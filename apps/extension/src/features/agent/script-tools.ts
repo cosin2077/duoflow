@@ -68,7 +68,7 @@ export function registerScriptTools(
   registry.register(
     defineTool(
       "manage_scripts",
-      "独立管理持久JS：lifecycle由页面事件执行；callable无triggers，仅call_script按需调用。list→get精确id和revision；test静态检查不执行；写入逐次审批，非create携带expectedRevision，保护源码/参数/说明回写携带对应编辑token。",
+      "独立管理持久JS：lifecycle由页面事件执行；callable无triggers，仅call_script按需调用。list→get精确id和revision；test静态检查不执行，以valid及code/errors判断；支持常用JSON Schema类型、组合与局部引用，callable根需additionalProperties:false。无效create/update先给字段或语法诊断再进入审批；写入逐次审批，非create携带expectedRevision，保护源码/参数/说明回写携带对应编辑token。",
       objectParameters(
         {
           action: { type: "string", enum: ScriptManagementCommandSchema.shape.action.options },
@@ -121,6 +121,8 @@ export function registerScriptTools(
       ["list", "get", "test"].includes(String(call.arguments.action))
         ? { ...managementCapability, effect: "read", risk: "low", replay: "safe" }
         : managementCapability,
+    undefined,
+    (call, context) => dependencies.manager.preflight(call.arguments, context),
   );
   return registry.register(
     defineTool(
@@ -158,5 +160,8 @@ export function registerScriptTools(
     },
     undefined,
     () => true,
+    async (call, context) => {
+      await dependencies.manager.callable(call.arguments, context);
+    },
   );
 }

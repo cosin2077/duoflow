@@ -4,7 +4,9 @@ import {
   domainError,
   type SettingsSnapshot,
   StoredSkillSchema,
+  type ToolCall,
   type ToolCapability,
+  validateToolParameterSchema,
 } from "@web-assist/contracts";
 import Dexie from "dexie";
 import { z } from "zod";
@@ -16,6 +18,7 @@ import { ExtensionSourceProtection, extensionRevision } from "./extension-source
 import type { FileSystemService } from "./file-system";
 import { validateCustomToolImplementation } from "./runtime-customization";
 import { defineTool, objectParameters } from "./tool-definition";
+import { toolValidationReport } from "./tool-validation";
 
 const READ_ACTIONS = new Set(["list", "get", "validate", "test"]);
 const MANAGEMENT_NAMES = new Set([
@@ -124,6 +127,7 @@ function validateTool(value: unknown): CustomTool {
     throw domainError("INVALID_CONFIGURATION", "凭据标记必须先通过 get 的编辑 token 恢复");
   if (JSON.stringify(tool.parameters).length > 32768)
     throw domainError("QUOTA_EXCEEDED", "参数 schema 最多32768字符");
+  validateToolParameterSchema(tool.parameters);
   validateCustomToolImplementation(tool.implementation);
   return tool;
 }
@@ -256,10 +260,98 @@ export function registerExtensionManagementTools(
       descriptionEditToken: description.editToken,
     };
   };
+  const mutationCandidate = async (
+    input: z.infer<typeof commandSchema>,
+    own: CustomTool[],
+    scope: "global" | "site",
+    site: string,
+  ) => {
+    const stored = own.find((tool) => tool.name === input.name);
+    let next: CustomTool | undefined;
+    if (input.action === "create") {
+      next = validateTool(input.tool);
+      if (input.name !== undefined && input.name !== next.name)
+        throw domainError("INVALID_CONFIGURATION", "create的name必须与tool.name一致");
+      if (own.some((tool) => tool.name === next?.name))
+        throw domainError("INVALID_CONFIGURATION", "Tool已存在，请使用update并提供版本");
+    } else {
+      if (!stored) throw domainError("NOT_FOUND", "Tool已删除，请重新list/get");
+      const revision = await revisionFor(stored);
+      assertVersion(stored.version, input.expectedVersion);
+      assertVersion(revision, input.expectedRevision);
+      if (input.action !== "delete") {
+        const resource = `tool:${scope}:${scope === "site" ? site : ""}:${stored.name}`;
+        const changes =
+          input.action === "enable" || input.action === "disable"
+            ? { enabled: input.action === "enable" }
+            : input.changes;
+        if (
+          !changes ||
+          !Object.keys(changes).length ||
+          Object.keys(changes).some(
+            (key) =>
+              ![
+                "name",
+                "description",
+                "parameters",
+                "implementation",
+                "runtime",
+                "connectOrigins",
+                "enabled",
+              ].includes(key),
+          )
+        )
+          throw domainError("INVALID_CONFIGURATION", "changes包含未知或不可修改字段");
+        const restored = { ...changes };
+        if (typeof restored.implementation === "string")
+          restored.implementation = protection.restoreSource(
+            restored.implementation,
+            stored.implementation,
+            resource,
+            revision,
+            input.sourceEditToken,
+          );
+        if (restored.parameters !== undefined)
+          restored.parameters = protection.restoreJson(
+            restored.parameters,
+            stored.parameters,
+            `${resource}:schema`,
+            revision,
+            input.schemaEditToken,
+          );
+        if (restored.description !== undefined)
+          restored.description = protection.restoreJson(
+            restored.description,
+            stored.description,
+            `${resource}:description`,
+            revision,
+            input.descriptionEditToken,
+          );
+        next = validateTool({ ...stored, ...restored, version: stored.version + 1 });
+      }
+    }
+    return next;
+  };
+  const preflightToolMutation = async (call: ToolCall, context: ToolExecutionContext) => {
+    assertManagementContext(context);
+    const input = commandSchema.parse(call.arguments);
+    if (!["create", "update"].includes(input.action)) return;
+    const scope = scopes(input.scope, false)[0];
+    if (!scope) throw domainError("INVALID_CONFIGURATION", "缺少scope");
+    const site = siteKey(context);
+    const snapshot = await adapter.load();
+    const configured = rows(snapshot, scope, site);
+    const own =
+      configured.some((tool) => tool.name === input.name) || input.action === "create"
+        ? configured
+        : await legacyRows(scope, site);
+    await mutationCandidate(input, own, scope, site);
+    context.signal?.throwIfAborted();
+  };
   registry.register(
     defineTool(
       "manage_tools",
-      "独立管理可调用 JS Tools。list目录→get精确name/scope；validate/test仅静态校验。非create修改携带expectedVersion/expectedRevision；遮蔽源码/参数/说明分别携带编辑token并原样保留每个标记一次。写入逐次审批，下一次Agent run生效。",
+      "独立管理可调用 JS Tools。list目录→get精确name/scope；validate/test仅静态校验，以valid及code/errors判断；支持常用JSON Schema类型、组合与局部引用，未知关键字拒绝；无效create/update先返回具体诊断再审批。非create修改携带expectedVersion/expectedRevision；遮蔽源码/参数/说明分别携带编辑token并原样保留每个标记一次。写入逐次审批，下一次Agent run生效。",
       objectParameters(
         {
           action: { type: "string", enum: commandSchema.shape.action.options },
@@ -322,16 +414,17 @@ export function registerExtensionManagementTools(
       const legacy = (await legacyRows(scope, site)).find(({ name }) => name === input.name);
       const current = configured ?? legacy;
       if (["validate", "test"].includes(input.action)) {
-        let valid = true;
+        let report: ReturnType<typeof toolValidationReport> | undefined;
         try {
           validateTool(current ?? input.tool);
-        } catch {
-          valid = false;
+        } catch (error) {
+          report = toolValidationReport(error);
         }
         return {
           observation: JSON.stringify({
             ok: true,
-            valid,
+            valid: report === undefined,
+            ...(report ?? {}),
             executed: false,
             validationLevel: "syntax_only",
           }),
@@ -372,69 +465,7 @@ export function registerExtensionManagementTools(
         await checkWrite(context);
         const index = own.findIndex(({ name }) => name === input.name);
         const stored = own[index];
-        let next: CustomTool | undefined;
-        if (input.action === "create") {
-          next = validateTool(input.tool);
-          if (input.name !== undefined && input.name !== next.name)
-            throw domainError("INVALID_CONFIGURATION", "create的name必须与tool.name一致");
-          if (own.some((tool) => tool.name === next?.name))
-            throw domainError("INVALID_CONFIGURATION", "Tool已存在，请使用update并提供版本");
-        } else {
-          if (!stored) throw domainError("NOT_FOUND", "Tool已删除，请重新list/get");
-          const revision = await revisionFor(stored);
-          assertVersion(stored.version, input.expectedVersion);
-          assertVersion(revision, input.expectedRevision);
-          if (input.action !== "delete") {
-            const resource = `tool:${scope}:${scope === "site" ? site : ""}:${stored.name}`;
-            const changes =
-              input.action === "enable" || input.action === "disable"
-                ? { enabled: input.action === "enable" }
-                : input.changes;
-            if (
-              !changes ||
-              !Object.keys(changes).length ||
-              Object.keys(changes).some(
-                (key) =>
-                  ![
-                    "name",
-                    "description",
-                    "parameters",
-                    "implementation",
-                    "runtime",
-                    "connectOrigins",
-                    "enabled",
-                  ].includes(key),
-              )
-            )
-              throw domainError("INVALID_CONFIGURATION", "changes包含未知或不可修改字段");
-            const restored = { ...changes };
-            if (typeof restored.implementation === "string")
-              restored.implementation = protection.restoreSource(
-                restored.implementation,
-                stored.implementation,
-                resource,
-                revision,
-                input.sourceEditToken,
-              );
-            if (restored.parameters !== undefined)
-              restored.parameters = protection.restoreJson(
-                restored.parameters,
-                stored.parameters,
-                `${resource}:schema`,
-                revision,
-                input.schemaEditToken,
-              );
-            if (restored.description !== undefined)
-              restored.description = protection.restoreJson(
-                restored.description,
-                stored.description,
-                `${resource}:description`,
-                revision,
-                input.descriptionEditToken,
-              );
-            next = validateTool({ ...stored, ...restored, version: stored.version + 1 });
-          }
-        }
+        let next = await mutationCandidate(input, own, scope, site);
         if (next) {
           const conflict =
             registry.get(next.name) ||
@@ -523,6 +554,8 @@ export function registerExtensionManagementTools(
       READ_ACTIONS.has(String(call.arguments.action))
         ? { ...capability, effect: "read", risk: "low", replay: "safe" }
         : capability,
+    undefined,
+    preflightToolMutation,
   );
 
   const promptRecord = async (

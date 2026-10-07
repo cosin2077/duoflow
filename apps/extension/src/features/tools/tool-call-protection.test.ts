@@ -226,3 +226,11 @@ it.each(["download_file", "llm_process"])(
     ).not.toContain(secret);
   },
 );
+
+it("labels omitted executable history as non-source without altering trusted input", () => {
+  const input = { action: "create", hook: { source: "async()=>{", name: "Fixture" } };
+  const projected = projectExtensionCallArguments("manage_scripts", input);
+  expect(JSON.stringify(projected)).toContain("仅为记录投影");
+  expect(JSON.stringify(projected)).toContain("禁止回写");
+  expect(input.hook.source).toBe("async()=>{");
+});

@@ -51,6 +51,7 @@ export type ToolExecutor = (
 export interface RegisteredTool {
   definition: ToolDefinition;
   execute: ToolExecutor;
+  validateInput?: (call: ToolCall, context: ToolExecutionContext) => void | Promise<void>;
   classifyCapability?: (call: ToolCall) => ToolCapability;
   requiresApproval?: (
     call: ToolCall,
@@ -66,6 +67,7 @@ export class ToolRegistry {
     execute: ToolExecutor,
     classifyCapability?: RegisteredTool["classifyCapability"],
     requiresApproval?: RegisteredTool["requiresApproval"],
+    validateInput?: RegisteredTool["validateInput"],
   ): this {
     if (this.tools.has(definition.name))
       throw new Error(`Tool already registered: ${definition.name}`);
@@ -74,6 +76,7 @@ export class ToolRegistry {
       execute,
       ...(classifyCapability === undefined ? {} : { classifyCapability }),
       ...(requiresApproval === undefined ? {} : { requiresApproval }),
+      ...(validateInput === undefined ? {} : { validateInput }),
     });
     return this;
   }

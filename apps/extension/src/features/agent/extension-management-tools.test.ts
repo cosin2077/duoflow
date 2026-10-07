@@ -462,3 +462,98 @@ describe("independent extension managers", () => {
     expect(current().extensions.sitePrompts["example.test"]).toBe("");
   });
 });
+
+describe("0.78.13 Tool validation and preflight", () => {
+  it("returns concrete validation errors without source values or evaluation", async () => {
+    const { run, current } = setup();
+    const before = JSON.stringify(current());
+    const result = await run("manage_tools", {
+      action: "validate",
+      scope: "global",
+      tool: {
+        ...sample(),
+        name: "bad",
+        parameters: { type: "object", properties: { value: { format: "email" } } },
+        implementation: "async()=>1",
+      },
+    });
+    expect(result).toMatchObject({
+      ok: true,
+      valid: false,
+      executed: false,
+      code: "invalid_schema",
+      errors: [expect.stringContaining("format")],
+    });
+    const syntax = await run("manage_tools", {
+      action: "test",
+      scope: "global",
+      tool: {
+        ...sample(),
+        name: "bad",
+        implementation: "(()=>{globalThis.validationMutation=true;return ()=>1})()",
+      },
+    });
+    expect(syntax).toMatchObject({ valid: false, code: "invalid_function_expression" });
+    expect(Reflect.get(globalThis, "validationMutation")).toBeUndefined();
+    expect(JSON.stringify(current())).toBe(before);
+  });
+  it("rejects invalid create/update before approval and rechecks stale revisions after valid preflight", async () => {
+    const { run, current, registry, context } = setup();
+    const definition = registry.get("manage_tools")?.definition;
+    if (!definition) throw Error("missing manager");
+    const grants = { verify: vi.fn(async () => false) };
+    const dispatcher = new ToolDispatcher(registry, grants as never);
+    const make = async (arguments_: Record<string, unknown>) =>
+      ToolCallSchema.parse({
+        id: `tool_${crypto.randomUUID()}`,
+        runId: `run_${crypto.randomUUID()}`,
+        name: "manage_tools",
+        arguments: arguments_,
+        status: "planned",
+        createdAt: 1,
+        updatedAt: 1,
+        definitionDigest: await toolDefinitionDigest(definition),
+        capability: definition.capability,
+        idempotencyKey: crypto.randomUUID(),
+      });
+    const before = JSON.stringify(current());
+    const bad = await make({
+      action: "create",
+      scope: "global",
+      tool: { ...sample(), name: "invalid", implementation: "async()=>{" },
+    });
+    expect(
+      await dispatcher.prepare(bad, {
+        ...context,
+        mode: "guarded",
+        approvalGranted: undefined,
+      } as never),
+    ).toMatchObject({
+      ok: false,
+      error: {
+        error: { code: "INVALID_CONFIGURATION", details: { validationCode: "js_syntax_error" } },
+      },
+    });
+    expect(grants.verify).not.toHaveBeenCalled();
+    expect(JSON.stringify(current())).toBe(before);
+    const got = await run("manage_tools", { action: "get", scope: "global", name: "fixture_tool" });
+    const input = {
+      action: "update",
+      scope: "global",
+      name: got.name,
+      expectedVersion: got.version,
+      expectedRevision: got.revision,
+      changes: { description: "Updated description" },
+    };
+    const call = await make(input);
+    expect(await dispatcher.preflight(call, { ...context, mode: "guarded" })).toBeUndefined();
+    await run("manage_tools", {
+      action: "disable",
+      scope: "global",
+      name: got.name,
+      expectedVersion: got.version,
+      expectedRevision: got.revision,
+    });
+    await expect(run("manage_tools", input)).rejects.toMatchObject({ code: "STALE_TARGET" });
+  });
+});

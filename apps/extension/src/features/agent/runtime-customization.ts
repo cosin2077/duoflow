@@ -8,12 +8,13 @@ import {
   type StoredSkill,
   type ToolDefinition,
   ToolDefinitionSchema,
+  validateToolArguments,
+  validateToolParameterSchema,
 } from "@web-assist/contracts";
-import { parse } from "acorn";
-
 import { compareMemoryOrder } from "../research/memory";
 import type { PersistentSiteTool } from "../runtime/site-tool-registration";
 import type { PrivilegedCustomToolFetchGrantIssuer } from "./privileged-custom-tool-fetch";
+import { validateFunctionSource } from "./tool-validation";
 
 export const RUNTIME_MEMORY_SCOPE_MAX_CHARS = 4_000;
 const MEMORY_OVERVIEW_MAX_ITEMS = 3;
@@ -120,6 +121,8 @@ function parseTools(raw: string): CustomTool[] {
 }
 
 function runtimeTool(tool: RuntimeToolSource): RuntimeCustomTool {
+  validateToolParameterSchema(tool.parameters);
+  validateCustomToolImplementation(tool.implementation);
   const privileged = tool.runtime === "privileged";
   return {
     definition: ToolDefinitionSchema.parse({
@@ -146,14 +149,7 @@ function runtimeTool(tool: RuntimeToolSource): RuntimeCustomTool {
 }
 
 export function validateCustomToolImplementation(implementation: string): void {
-  const program = parse(implementation, { ecmaVersion: "latest", sourceType: "script" });
-  const expression = program.body.length === 1 ? program.body[0] : undefined;
-  if (
-    expression?.type !== "ExpressionStatement" ||
-    !["ArrowFunctionExpression", "FunctionExpression"].includes(expression.expression.type)
-  ) {
-    throw new Error("Custom tool implementation must be one function expression");
-  }
+  validateFunctionSource(implementation);
 }
 
 export function buildAgentRuntimeCustomization(
@@ -326,6 +322,9 @@ export function executeCustomTool(
   },
   fetchBroker?: PrivilegedCustomToolFetchGrantIssuer,
 ): Promise<{ observation: string }> {
+  context.signal?.throwIfAborted();
+  validateToolArguments(args, tool.definition.parameters);
+  validateCustomToolImplementation(tool.implementation);
   if (tool.runtime === "privileged") {
     if (fetchBroker === undefined || context.target.chromeDocumentId === undefined) {
       throw new Error("Privileged custom tools require a bound document and fetch broker");
@@ -354,7 +353,7 @@ export function executeCustomTool(
       .finally(grant.revoke);
   }
   const code = `(async () => {
-  const implementation = (${tool.implementation});
+  const implementation = (${tool.implementation}\n);
   if (typeof implementation !== "function") throw new Error("Custom tool implementation must be a function");
   return await implementation(${JSON.stringify(args)}${
     tool.registrationContext === undefined ? "" : `, ${JSON.stringify(tool.registrationContext)}`
@@ -373,7 +372,7 @@ function privilegedCustomToolCode(
   registrationContext?: Record<string, unknown>,
 ): string {
   return `void (async () => {
-  const implementation = (${implementation});
+  const implementation = (${implementation}\n);
   if (typeof implementation !== "function") throw new Error("Custom tool implementation must be a function");
   const decode = (value) => {
     const binary = atob(value);

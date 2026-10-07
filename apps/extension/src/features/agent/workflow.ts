@@ -575,6 +575,7 @@ export interface AgentWorkflowOptions {
   ): Promise<CanonicalMessage[] | undefined>;
   tools: ToolDefinition[];
   dispatchTool(call: ToolCall, context: DispatchContext): Promise<DispatchResult>;
+  preflightTool?(call: ToolCall, context: DispatchContext): Promise<DispatchResult | undefined>;
   requiresToolApproval?(
     call: ToolCall,
     context: DispatchContext,
@@ -3870,6 +3871,8 @@ export class AgentWorkflow {
     const dispatchToolCall = async (call: ToolCall): Promise<DispatchResult> => {
       await currentRun();
       const context = dispatchContext();
+      const invalid = await this.options.preflightTool?.(call, context);
+      if (invalid) return invalid;
       const approvalRequirement = await this.options.requiresToolApproval?.(call, context);
       try {
         this.options.onTrajectoryEvent?.(run.id, "tool.policy", {
@@ -3979,6 +3982,7 @@ export class AgentWorkflow {
       return result;
     };
     const requiresToolApproval = this.options.requiresToolApproval;
+    const preflightTool = this.options.preflightTool;
     const dispatcher: AgentToolDispatcher = {
       dispatch: dispatchToolCall,
       async canDispatchBatch(calls) {
@@ -3986,6 +3990,7 @@ export class AgentWorkflow {
         await currentRun();
         const context = dispatchContext();
         for (const call of calls) {
+          if (await preflightTool?.(call, context)) continue;
           if (await requiresToolApproval(call, context)) return false;
         }
         return true;

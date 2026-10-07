@@ -109,3 +109,16 @@ it("masks credential arrays and objects in schema value trees while preserving s
     protector.restoreJson(view.value, original, "schema:fixture", "revision", view.editToken),
   ).toEqual(original);
 });
+
+it("protects anonymous function expressions and roundtrips offsets with trailing comments", () => {
+  const protection = new ExtensionSourceProtection();
+  const original =
+    "/* first */ function(args){const token='fixture-expression-private';return args.value;} // last";
+  const got = protection.source(original, "tool:fixture", "revision");
+  expect(got.source).not.toContain("fixture-expression-private");
+  expect(got.source).toContain("// last");
+  const edited = got.source.replace("args.value", "args.value+1");
+  expect(
+    protection.restoreSource(edited, original, "tool:fixture", "revision", got.sourceEditToken),
+  ).toBe(original.replace("args.value", "args.value+1"));
+});

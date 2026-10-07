@@ -333,6 +333,74 @@ describe("AgentWorkflow", () => {
     });
   });
 
+  it.each([false, true])(
+    "returns failed input to the model before approval or injection (discovered=%s)",
+    async (discovered) => {
+      const database = createDatabase();
+      const supervisor = await AgentSupervisor.open(database);
+      const facade = ToolDefinitionSchema.parse({ ...pageSnapshot, name: "call_tool" });
+      const policy = vi.fn(async () => true);
+      const execute = vi.fn();
+      const preflight = vi.fn(async (call: ToolCall) => ({
+        ok: false as const,
+        observation: JSON.stringify({
+          ok: false,
+          code: "invalid_arguments",
+          error: `${Object.hasOwn(call.arguments, "ratio") ? "ratio below minimum" : "missing ratio"}`,
+        }),
+        error: domainError("INVALID_MESSAGE", "ratio below minimum", false, {
+          validationCode: "invalid_arguments",
+        }),
+      }));
+      const workflow = new AgentWorkflow({
+        database,
+        supervisor,
+        loadProviderProfile: async () => profile,
+        createProvider: () =>
+          provider([
+            [
+              {
+                type: "tool-call",
+                id: "invalid",
+                name: discovered ? "call_tool" : "run_js",
+                arguments: discovered
+                  ? { name: "run_js", arguments: { ratio: -1 } }
+                  : { ratio: -1 },
+              },
+              { type: "finish", reason: "tool_calls", toolCallsPresent: true },
+            ],
+            [
+              { type: "text", delta: "修正参数" },
+              { type: "finish", reason: "stop" },
+            ],
+          ]),
+        tools: [facade, enhancedScript],
+        resolveDiscoveredTool: async () => ({ name: "run_js", arguments: { ratio: -1 } }),
+        preflightTool: preflight,
+        requiresToolApproval: policy,
+        dispatchTool: execute,
+      });
+      const started = await workflow.start({ prompt: "验证参数", target: target() });
+      await workflow.waitForIdle(started.run.id);
+      expect((await workflow.getSnapshot(started.run.id))?.run.status).toBe("completed");
+      expect(policy).not.toHaveBeenCalled();
+      expect(execute).not.toHaveBeenCalled();
+      expect(preflight.mock.calls[0]?.[0]).toMatchObject({
+        name: "run_js",
+        arguments: { ratio: -1 },
+        capability: enhancedScript.capability,
+      });
+      expect(await workflow.getPendingApproval(started.run.id)).toBeUndefined();
+      const calls = await database.toolCalls.where("runId").equals(started.run.id).toArray();
+      expect(calls).toContainEqual(
+        expect.objectContaining({
+          status: "failed",
+          observation: expect.stringContaining("ratio below minimum"),
+        }),
+      );
+    },
+  );
+
   it("runs eligible search calls concurrently and persists their results in model order", async () => {
     const database = createDatabase();
     const supervisor = await AgentSupervisor.open(database);

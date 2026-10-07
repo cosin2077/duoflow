@@ -102,7 +102,29 @@ export class ExtensionSourceProtection {
         onComment: (_block, value, start, end) => comments.push({ start, end, value }),
       }) as unknown as AstNode;
     } catch {
-      fail("源码无法安全遮蔽，请在用户编辑器修复；不会返回原始源码");
+      comments.length = 0;
+      try {
+        ast = parse(`(\n${source}\n)`, {
+          ecmaVersion: "latest",
+          sourceType: "script",
+          onComment: (_block, value, start, end) =>
+            comments.push({ start: start - 2, end: end - 2, value }),
+        }) as unknown as AstNode;
+        const shift = (value: unknown) => {
+          if (!value || typeof value !== "object") return;
+          if (Array.isArray(value)) {
+            for (const child of value) shift(child);
+            return;
+          }
+          const node = value as Record<string, unknown>;
+          if (typeof node.start === "number") node.start -= 2;
+          if (typeof node.end === "number") node.end -= 2;
+          for (const child of Object.values(node)) shift(child);
+        };
+        shift(ast);
+      } catch {
+        fail("源码无法安全遮蔽，请在用户编辑器修复；不会返回原始源码");
+      }
     }
     const ranges: { start: number; end: number; comment?: boolean }[] = [];
     const secrets = new Set<string>();
