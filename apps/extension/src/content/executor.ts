@@ -1,6 +1,10 @@
 import type { PageAnnotationRecord } from "@web-assist/contracts";
 import type { LifecycleHookCommand, LifecycleHookManager } from "../features/agent/lifecycle-hooks";
 import type {
+  OperationPointerActivity,
+  OperationPointerSessionSource,
+} from "../features/agent/operation-pointer-state";
+import type {
   PageAutomationCommand,
   PageAutomationManager,
 } from "../features/agent/page-automation";
@@ -339,6 +343,30 @@ export class ContentPageExecutor {
   >();
   private operationPointer: AgentOperationPointer | undefined;
   private operationPointerEnabled = true;
+  private operationPointerActivity: OperationPointerActivity = {
+    phase: "idle",
+    label: "Agent · 待机",
+    active: false,
+    canPause: false,
+  };
+  private operationPointerActions: Parameters<OperationPointerSessionSource["update"]>[1] = {};
+  readonly operationPointerSource: OperationPointerSessionSource = {
+    update: (activity, actions) => {
+      this.operationPointerActivity = { ...activity };
+      this.operationPointerActions = actions;
+      this.getOperationPointer()?.setAgentActivity(this.operationPointerActivity);
+    },
+    clear: () => {
+      this.operationPointerActions = {};
+      this.operationPointerActivity = {
+        phase: "idle",
+        label: "Agent · 待机",
+        active: false,
+        canPause: false,
+      };
+      this.operationPointer?.setAgentActivity(this.operationPointerActivity);
+    },
+  };
   private operationPointerPace: "normal" | "demo" = "normal";
   private skillRecording: SkillRecordingController | undefined;
   private skillRecordingConversationId: string | undefined;
@@ -415,6 +443,7 @@ export class ContentPageExecutor {
     }
     const pointer = this.getOperationPointer();
     pointer?.setEnabled(true);
+    pointer?.setAgentActivity(this.operationPointerActivity);
     if (pointer !== undefined && !pointer.root.classList.contains("is-visible")) {
       pointer.initialize();
     }
@@ -435,16 +464,23 @@ export class ContentPageExecutor {
     this.network.observe(observers?.network);
   }
   private getOperationPointer(): AgentOperationPointer | undefined {
-    if (!this.operationPointerEnabled) return undefined;
+    if (!this.operationPointerEnabled || this.lifetime.signal.aborted) return undefined;
+    if (this.operationPointer && !this.operationPointer.root.isConnected) {
+      this.operationPointer.dispose();
+      this.operationPointer = undefined;
+    }
     if (this.operationPointer === undefined) {
       const options = { document: this.document, enabled: true } as const;
       this.operationPointer = createAgentOperationPointer({
         ...options,
         pace: this.operationPointerPace,
         onActivity: (data) => this.trajectoryObservers?.pointer(data),
+        onPause: () => this.operationPointerActions.pause?.(),
+        onHideCommit: () => this.operationPointerActions.hide?.() ?? Promise.resolve(false),
         ...(this.document.defaultView === null ? {} : { window: this.document.defaultView }),
       });
     }
+    this.operationPointer.setAgentActivity(this.operationPointerActivity);
     return this.operationPointer;
   }
 

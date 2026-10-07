@@ -3,14 +3,24 @@ import { createRoot } from "react-dom/client";
 import { PageAgentApp } from "../app/PageAgentApp";
 import { LifecycleHookToolApprovalOverlay } from "../features/agent/LifecycleHookToolApprovalOverlay";
 import { getChromeLifecycleHookToolApprovalSource } from "../features/agent/lifecycle-hook-tool-approval-client";
+import type { OperationPointerSessionSource } from "../features/agent/operation-pointer-state";
 import { UiRootProvider } from "../platform/ui/ui-root";
 
-export function mountPageShell(container: HTMLElement): { unmount(): void } {
+export function mountPageShell(
+  container: HTMLElement,
+  operationPointerSource?: OperationPointerSessionSource,
+): { unmount(): void } {
   const rootNode = container.getRootNode();
   if (rootNode instanceof ShadowRoot && rootNode.host instanceof HTMLElement)
     rootNode.host.dataset.webAssistRoot = "";
   const appRoot = createRoot(container);
-  appRoot.render(createElement(UiRootProvider, { container }, createElement(PageAgentApp)));
+  appRoot.render(
+    createElement(
+      UiRootProvider,
+      { container },
+      createElement(PageAgentApp, operationPointerSource ? { operationPointerSource } : {}),
+    ),
+  );
 
   const document = container.ownerDocument;
   const approvalHost = document.createElement("div");
