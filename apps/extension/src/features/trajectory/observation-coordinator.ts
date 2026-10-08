@@ -1,5 +1,6 @@
 import type { PageTarget } from "@web-assist/contracts";
 import { z } from "zod";
+import { NETWORK_ERROR_NAMES } from "./network-metadata";
 import { type CaptureOwner, ObservationPacketSchema } from "./observations";
 import type { TrajectoryRecorder } from "./recorder";
 
@@ -9,16 +10,34 @@ const network = z
   .object({
     protocol: z.enum(["fetch", "xhr", "ws", "sse"]),
     url: text,
-    phase: z.enum(["request", "response", "error", "open", "close", "pending", "messages"]),
+    phase: z.enum([
+      "request",
+      "response",
+      "error",
+      "open",
+      "close",
+      "pending",
+      "messages",
+      "activity",
+    ]),
     networkId: z.string().max(160).optional(),
     method: z.string().max(20).optional(),
     status: number.optional(),
     contentType: z.string().max(100).optional(),
     durationMs: number.nonnegative().optional(),
+    requestBytes: number.int().nonnegative().max(Number.MAX_SAFE_INTEGER).optional(),
+    responseBytes: number.int().nonnegative().max(Number.MAX_SAFE_INTEGER).optional(),
+    error: z.enum(NETWORK_ERROR_NAMES).optional(),
     reason: z.string().max(100).optional(),
     direction: z.string().max(10).optional(),
     count: number.int().nonnegative().optional(),
     characters: number.int().nonnegative().optional(),
+    incoming: number.int().nonnegative().max(Number.MAX_SAFE_INTEGER).optional(),
+    outgoing: number.int().nonnegative().max(Number.MAX_SAFE_INTEGER).optional(),
+    incomingChars: number.int().nonnegative().max(Number.MAX_SAFE_INTEGER).optional(),
+    outgoingChars: number.int().nonnegative().max(Number.MAX_SAFE_INTEGER).optional(),
+    firstAt: number.nonnegative().optional(),
+    observedMidstream: z.boolean().optional(),
   })
   .strict();
 const mouse = z

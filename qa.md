@@ -354,3 +354,18 @@ Workflow在真实目标工具审批前执行只读preflight，直接调用与发
 
 
 已经75c992e合入main并重建：八文件240/240定向测试、扩展tsc、凭据审计通过；24份正式MV3产物与ea5d05f冻结候选逐字节一致。main六项关键实际Chromium复验通过，覆盖响应诊断故障、XHR三模式恢复、same-origin iframe边界及真实编辑区/指针过滤；完整15项范围属于最终候选。origin/main已fetch并完全包含于main。按授权删除已合并分支/worktree与本轮临时日志/测试产物，保留main正式MV3；结构账本继续通过、严格完成仍51个mapped，全面对齐及真实环境目标保持未完成。
+
+
+## 2026-10-08 网络轨迹概要时序、指标及连接生命周期
+
+基于main d6212fc，运行时6913963、恢复修复731e7d7。直接执行固定8dcf9ee的完整网络367行（SHA203de16ec28d68fa28b8a70c652120783758745a15ea121278c0c4733c4aa687）、createTrajectoryBrowserObserver95行（SHA9c7fa3417a321439556e2ee7c712cb1e044d51d34f79a209d12f8dde30f742aa）、captureTrajectoryNetwork7行（SHA58912f28cc876eecc193d49b6bdde9368d17ffafc55e74a9381c2ee55985be4d）。7项早响应/UTF-8/错误名实际失败、1项严格后台落盘失败及连接归属差异先复现再修复；源码Oracle未改写，读取固定Git对象且禁replacement。
+
+响应到达立即发送无正文/头值的network-status概要；采样只更新diagnostic history，晚到不重复记录或转移至下个Run。诊断clear将已排队捕获转为metadata-only保留，capture与diagnostic序号水位分开；sink异常不影响交通、dispose解绑。请求量只计可观察字符串的UTF-8（空串0、Unicode与未配对surrogate一致），不读取流；响应量仅有效安全整数Content-Length声明，缺失/非法/未知省略。Fetch保留原Response与原异常，错误仅标准名白名单；XHR保留load/error/abort/timeout终态、耗时与事件名。字段经物理frame/Run验证、严格schema和IndexedDB保存，非法尺寸/任意错误文本与header/body仍拒绝。
+
+连接按networkId固定原仍活跃Run/工具；双向activity保存连接ID、次数、字符串字符数和midstream标记，不当作wire bytes。独立1秒计时器、owner移除及dispose清理。Standards复核6913963确认P2：error清owner使SSE自动重连后归属另Run；731e7d7保留可恢复error的owner、实际close才释放，并包装SSE.close一次记录，原返回/异常保留。固定上游的error后重选owner与原生恢复语义分别断言；两轴最终确认P2关闭，复核只读/内存，不冒称其重复了浏览器。
+
+最终11文件279/279定向、扩展tsc、MV3构建、10文件Biome错误级、凭据/diff检查通过；未重跑全项目单测。一次选择器引号语法错误导致两份零业务测试，修正后才计上述结果。真实WS夹具初次误按running判断工具等待，依据RunStatus改waiting_tool且等待实际close后通过；保留业务归属断言。
+
+冻结最终候选/专属Chromium profile/实际MV3 0.77.1/本机HTTP、WS及脚本化Provider完整24/24通过（约1.1分钟）：既有网络/CSP/clear/原Response/身体异常/描述符、真实Worker两次停止与BFCache、轨迹分类ZIP/请求原文和原图/停止记录/失败反思；新增HTTP服务端只发3字节并保持10字节声明正文，任务已结束时request/response概要已落盘，真实POST“你😀”7字节、声明响应10字节、服务器只一次，原完整“响应😀”仍可读，ZIP无正文/无重复pending或响应；重复执行内容bundle仍单指针与入口；同页两Run waiting_tool时实际WS activity/close同原Run/call；EventSource第1连接发送后断开并自动第2次连接，另一Run成为当前工具后释放stage2，至少两批activity及error/显式close都属原Run/call，正文未入记录。SSE故障为本机服务端fixture，不能声称真实网站普遍兼容。
+
+全局账本继续固定0.77.1/51 mapped，完整最新367行和其余区域仍需全部行为/失败恢复/适用视觉验收；真实Provider、Google OAuth/Drive、用户Chrome/OOPIF、生产Server/Linux没有新增验收。总体目标保持未完成，本轮不发布新版本或改生产。

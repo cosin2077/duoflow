@@ -648,12 +648,16 @@
         "apps/extension/e2e/network-lifecycle.spec.ts",
         "apps/extension/e2e/fixtures/worker-lifecycle.ts",
         "apps/extension/src/content/network-observer-region.test.ts",
-        "apps/extension/src/content/network-observer-dom-latest.test.ts"
+        "apps/extension/src/content/network-observer-dom-latest.test.ts",
+        "apps/extension/src/content/network-trajectory-lifecycle.test.ts",
+        "apps/extension/src/content/trajectory-observer.test.ts",
+        "apps/extension/src/features/trajectory/observation-coordinator.test.ts",
+        "apps/extension/e2e/trajectory.spec.ts"
       ],
       "visualStates": [],
       "serverLinks": [],
       "nativeUpgrade": null,
-      "reviewNotes": "固定c2c8c47/Client0.77.1完整27982..28311共330行及SHA02b291f628237c5dc909f0e25ed9efcafc03c96376e02cfba02faac36c304a62直接执行，覆盖Fetch/XHR/WS/SSE、DOM、点击、容量及安装/异常分支。原生MAIN document_start，原Response即时返回且clone采样5MiB/1秒/两并发；敏感/残缺JSON/二进制省略，输入值不采，tuple headers归一化、XHR复用清旧headers及error/abort/timeout区别、SSE明确in，皆为登记差异。安装按协议隔离八类API/方法getter异常；七个失败setter槽位保留原value/descriptor后握手重试，成功包装不叠加，同步ready不重入，host替换后放弃旧槽，dispose只恢复持有项。headers/clone/read异常保留原请求/响应及诊断，无body、同源iframe双运行时已补：源按origin允许，原生按top source拒绝。已修复唯一selector/渲染文本/API描述符/回滚，read/clear通过MAIN确认及水位，晚消息拒绝、在途响应保留、失败保留历史。另直接执行固定8dc/Client0.78.13 installNetObserver77行及真实privacy helper，输入/编辑区mutation和含表单容器正文排除，公开标签/结构及非私有变化保留，自有指针/审批控件排除。最终ea5d05f两轴确认两P2关闭；75c992e合入main，八文件240项、候选15项实际MV3及main六项关键复验，24份产物与候选相同；CSP四协议、两次Worker停止/BFCache、原Response/各一次服务器请求等详见qa。完整新版网络/轨迹字段、observer幂等和生命周期全分支差分仍待验；真实用户Chrome/Provider/Google/生产/OOPIF未验，保持mapped，全局仍固定0.77.1。"
+      "reviewNotes": "固定c2c8c47/Client0.77.1完整27982..28311共330行及SHA02b291f628237c5dc909f0e25ed9efcafc03c96376e02cfba02faac36c304a62直接执行，覆盖Fetch/XHR/WS/SSE、DOM、点击、容量及安装/异常分支。原生MAIN document_start，原Response即时返回且clone采样5MiB/1秒/两并发；敏感/残缺JSON/二进制省略，输入值不采，tuple headers归一化、XHR复用清旧headers及error/abort/timeout区别、SSE明确in，皆为登记差异。安装按协议隔离八类API/方法getter异常；七个失败setter槽位保留原value/descriptor后握手重试，成功包装不叠加，同步ready不重入，host替换后放弃旧槽，dispose只恢复持有项。headers/clone/read异常保留原请求/响应及诊断，无body、同源iframe双运行时已补：源按origin允许，原生按top source拒绝。已修复唯一selector/渲染文本/API描述符/回滚，read/clear通过MAIN确认及水位，晚消息拒绝、在途响应保留、失败保留历史。另直接执行固定8dc/Client0.78.13 installNetObserver77行及真实privacy helper，输入/编辑区mutation和含表单容器正文排除，公开标签/结构及非私有变化保留，自有指针/审批控件排除。最终ea5d05f两轴确认两P2关闭；75c992e合入main，八文件240项、候选15项实际MV3及main六项关键复验，24份产物与候选相同；CSP四协议、两次Worker停止/BFCache、原Response/各一次服务器请求等详见qa。完整新版网络/轨迹字段、observer幂等和生命周期全分支差分仍待验；真实用户Chrome/Provider/Google/生产/OOPIF未验，保持mapped，全局仍固定0.77.1。 2026-10-08固定8dc最新367行及真实browser observer95行/capture adapter7行执行指标与生命周期差分；7处早响应/UTF-8/错误名缺口、严格后台schema拒绝、长连接跨Run归属已复现并修复。6913963/731e7d7记录响应概要早于采样，diagnostic-only晚回执不重复，clear保留捕获；安全byte/error字段严格落盘。WS/SSE连接pin owner与双向activity/midstream、独立计时器清理；原生error保留活跃owner并补SSE实际close，为明确上游差异。279定向、最终24项实际MV3包括持正文先结束任务/7与10实际计数/原正文与ZIP、双Run WS及SSE真实断线自动重连与实际关闭同Run/call、重复注入单指针/入口。完整最新367行仍未逐项完成，继续mapped；详细范围与指标含义见qa。"
     },
     {
       "file": "client",

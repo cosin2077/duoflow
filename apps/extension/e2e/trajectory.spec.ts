@@ -431,3 +431,281 @@ test("captures a failed main request and its terminal reflection before closing 
     delete providerServer.agentResponder;
   }
 });
+
+test("persists HTTP response metadata before a held diagnostic body finishes and exports actual byte counters", async ({
+  extension,
+  providerServer,
+}) => {
+  await extension.enableUserScripts();
+  await extension.enableEnhancedControl();
+  const settings = await extension.rpc<{ agent: Record<string, unknown> }>("settings.get", {});
+  await extension.rpc("settings.agent.save", {
+    settings: { ...settings.agent, trajectoryEnabled: true, llmRequestRecordingEnabled: false },
+  });
+  const marker = crypto.randomUUID();
+  providerServer.agentResponder = ({ prompt, messages }) => {
+    if (prompt !== "NETWORK_META_BEFORE_BODY") return undefined;
+    if (messages.some(({ role }) => role === "tool"))
+      return { content: "Headers complete; body remains held" };
+    return {
+      name: "run_js",
+      args: {
+        code: `(async()=>{const response=await fetch('/network-metrics-hold/${marker}',{method:'POST',body:'你😀'});window.metricsOriginalResponse=response;document.body.dataset.metricsHeaders='yes';return {status:response.status};})()`,
+      },
+    };
+  };
+  let options: import("@playwright/test").Page | undefined;
+  try {
+    await extension.page.getByRole("button", { name: "打开 Web Assist" }).click();
+    await extension.page
+      .getByRole("textbox", { name: "给 Agent 的指令" })
+      .fill("NETWORK_META_BEFORE_BODY");
+    await extension.page.getByRole("button", { name: "发送指令" }).click();
+    await extension.page.getByRole("button", { name: "批准并继续" }).click();
+    await expect(extension.page.locator("body")).toHaveAttribute("data-metrics-headers", "yes");
+    await expect.poll(() => extension.runStatuses()).toContain("completed");
+    options = await extension.openExtensionPage("options.html");
+    const read = async () => {
+      if (!options) throw Error("fixture storage page missing");
+      const state = await trajectoryState(options);
+      return (
+        JSON.parse(state.serialized) as Array<{
+          type: string;
+          data?: {
+            url?: string;
+            phase?: string;
+            requestBytes?: number;
+            responseBytes?: number;
+            durationMs?: number;
+          };
+        }>
+      ).filter((event) => event.type === "browser.network" && event.data?.url?.includes(marker));
+    };
+    await expect
+      .poll(async () => (await read()).map(({ data }) => data?.phase))
+      .toEqual(["request", "response"]);
+    expect(providerServer.metricsHeld(marker)).toBe(true);
+    const rows = await read();
+    expect(rows[0]?.data?.requestBytes).toBe(7);
+    expect(rows[1]?.data?.responseBytes).toBe(10);
+    expect(rows[1]?.data?.durationMs).toBeGreaterThanOrEqual(0);
+    expect(providerServer.metricRequests.get(marker)).toEqual({
+      count: 1,
+      requestBytes: 7,
+      responseBytes: 10,
+    });
+    providerServer.releaseMetrics(marker);
+    expect(
+      await extension.page.evaluate(
+        async () => (await Reflect.get(window, "metricsOriginalResponse").text()) as string,
+      ),
+    ).toBe("响应😀");
+    await options.close();
+    options = undefined;
+    await extension.page.getByRole("button", { name: "工作台" }).click();
+    await extension.page.getByRole("button", { name: "导出本会话轨迹" }).click();
+    const path = await completedBackgroundDownload(extension, "-trajectory.zip"),
+      files = readZip(new Uint8Array(await readFile(path)));
+    const network = new TextDecoder().decode(
+      [...files].find(([name]) => name.endsWith("/network.jsonl"))?.[1],
+    );
+    const exported = network
+      .trim()
+      .split("\n")
+      .map((line) => JSON.parse(line))
+      .filter((event) => event.data?.url?.includes(marker));
+    expect(exported.map((event) => event.data.phase)).toEqual(["request", "response"]);
+    expect(JSON.stringify(exported)).not.toContain("你😀");
+    expect(JSON.stringify(exported)).not.toContain("响应😀");
+  } finally {
+    await options?.close();
+    if (providerServer.metricsHeld(marker)) providerServer.releaseMetrics(marker);
+    delete providerServer.agentResponder;
+  }
+});
+
+test("keeps a real WebSocket activity bound to the first running tool while a second conversation sends on it", async ({
+  extension,
+  providerServer,
+}) => {
+  await extension.enableUserScripts();
+  await extension.enableEnhancedControl();
+  const settings = await extension.rpc<{ agent: Record<string, unknown> }>("settings.get", {});
+  await extension.rpc("settings.agent.save", {
+    settings: { ...settings.agent, trajectoryEnabled: true, llmRequestRecordingEnabled: false },
+  });
+  const marker = crypto.randomUUID();
+  providerServer.agentResponder = ({ prompt, messages }) => {
+    if (prompt !== "STREAM_OWNER_OPEN" && prompt !== "STREAM_OWNER_SEND") return undefined;
+    if (messages.some(({ role }) => role === "tool")) return { content: "Stream owner finished" };
+    const code =
+      prompt === "STREAM_OWNER_OPEN"
+        ? `(async()=>{const socket=new WebSocket(location.origin.replace('http','ws')+'/network-socket?marker=${marker}');window.ownerFixtureSocket=socket;await new Promise((resolve,reject)=>{socket.addEventListener('open',resolve,{once:true});socket.addEventListener('error',reject,{once:true});});document.body.dataset.ownerSocketReady='yes';await new Promise(resolve=>{const button=document.createElement('button');button.textContent='Finish first owner';button.onclick=resolve;document.body.append(button);});await new Promise(resolve=>{socket.addEventListener('close',resolve,{once:true});socket.close();});return {done:true};})()`
+        : `(async()=>{const socket=window.ownerFixtureSocket;const incoming=new Promise(resolve=>socket.addEventListener('message',resolve,{once:true}));socket.send('owner-fixture-message');await incoming;document.body.dataset.secondOwnerReady='yes';await new Promise(resolve=>{const button=document.createElement('button');button.textContent='Finish second owner';button.onclick=resolve;document.body.append(button);});return {done:true};})()`;
+    return { name: "run_js", args: { code } };
+  };
+  let options: import("@playwright/test").Page | undefined;
+  try {
+    await extension.page.getByRole("button", { name: "打开 Web Assist" }).click();
+    await extension.page
+      .getByRole("textbox", { name: "给 Agent 的指令" })
+      .fill("STREAM_OWNER_OPEN");
+    await extension.page.getByRole("button", { name: "发送指令" }).click();
+    await extension.page.getByRole("button", { name: "批准并继续" }).click();
+    await expect(extension.page.locator("body")).toHaveAttribute("data-owner-socket-ready", "yes");
+    await extension.page.getByRole("button", { name: "新建会话" }).click();
+    await extension.page
+      .getByRole("textbox", { name: "给 Agent 的指令" })
+      .fill("STREAM_OWNER_SEND");
+    await extension.page.getByRole("button", { name: "发送指令" }).click();
+    await extension.page.getByRole("button", { name: "批准并继续" }).click();
+    await expect(extension.page.locator("body")).toHaveAttribute("data-second-owner-ready", "yes");
+    await expect.poll(() => extension.runStatuses()).toEqual(["waiting_tool", "waiting_tool"]);
+    options = await extension.openExtensionPage("options.html");
+    const read = async () => {
+      if (!options) throw Error("fixture storage page missing");
+      const state = await trajectoryState(options);
+      return (
+        JSON.parse(state.serialized) as Array<{
+          type: string;
+          runId: string;
+          data?: {
+            url?: string;
+            phase?: string;
+            networkId?: string;
+            callId?: string;
+            incoming?: number;
+            outgoing?: number;
+          };
+        }>
+      ).filter((event) => event.type === "browser.network" && event.data?.url?.includes(marker));
+    };
+    await expect
+      .poll(async () => (await read()).some((event) => event.data?.phase === "activity"))
+      .toBe(true);
+    const rows = await read(),
+      open = rows.find((event) => event.data?.phase === "open"),
+      activity = rows.find((event) => event.data?.phase === "activity");
+    expect(open?.runId).toBeTruthy();
+    expect(activity?.runId).toBe(open?.runId);
+    expect(activity?.data?.callId).toBe(open?.data?.callId);
+    expect(activity?.data).toMatchObject({
+      networkId: open?.data?.networkId,
+      incoming: 1,
+      outgoing: 1,
+    });
+    expect(JSON.stringify(activity)).not.toContain("owner-fixture-message");
+    await extension.page.getByRole("button", { name: "Finish second owner" }).click();
+    await extension.page.getByRole("button", { name: "Finish first owner" }).click();
+    await expect.poll(() => extension.runStatuses()).toEqual(["completed", "completed"]);
+    await expect
+      .poll(async () => (await read()).some((event) => event.data?.phase === "close"))
+      .toBe(true);
+    expect((await read()).find((event) => event.data?.phase === "close")?.runId).toBe(open?.runId);
+  } finally {
+    await options?.close();
+    await extension.page
+      .evaluate(() => {
+        Reflect.get(window, "ownerFixtureSocket")?.close();
+        document.querySelectorAll("button").forEach((button) => {
+          if (button.textContent?.startsWith("Finish ")) button.click();
+        });
+      })
+      .catch(() => undefined);
+    delete providerServer.agentResponder;
+  }
+});
+
+test("keeps a real reconnecting EventSource owned by its original run through an error and explicit close", async ({
+  extension,
+  providerServer,
+}) => {
+  await extension.enableUserScripts();
+  await extension.enableEnhancedControl();
+  const settings = await extension.rpc<{ agent: Record<string, unknown> }>("settings.get", {});
+  await extension.rpc("settings.agent.save", {
+    settings: { ...settings.agent, trajectoryEnabled: true, llmRequestRecordingEnabled: false },
+  });
+  const marker = crypto.randomUUID();
+  providerServer.agentResponder = ({ prompt, messages }) => {
+    if (prompt !== "SSE_OWNER_OPEN" && prompt !== "SSE_OWNER_SEND") return undefined;
+    if (messages.some(({ role }) => role === "tool")) return { content: "Stream owner finished" };
+    const code =
+      prompt === "SSE_OWNER_OPEN"
+        ? `(async()=>{const events=new EventSource('/network-reconnect/${marker}');window.ownerFixtureEvents=events;events.addEventListener('message',event=>{if(event.data==='stage-one')document.body.dataset.ownerSocketReady='yes';if(event.data==='stage-two')document.body.dataset.secondOwnerReady='yes';});await new Promise(resolve=>{const button=document.createElement('button');button.textContent='Finish first owner';button.onclick=resolve;document.body.append(button);});events.close();return {done:true};})()`
+        : `(async()=>{await fetch('/network-reconnect-release/${marker}');while(document.body.dataset.secondOwnerReady!=='yes')await new Promise(resolve=>setTimeout(resolve,10));await new Promise(resolve=>{const button=document.createElement('button');button.textContent='Finish second owner';button.onclick=resolve;document.body.append(button);});return {done:true};})()`;
+    return { name: "run_js", args: { code } };
+  };
+  let options: import("@playwright/test").Page | undefined;
+  try {
+    await extension.page.getByRole("button", { name: "打开 Web Assist" }).click();
+    await extension.page.getByRole("textbox", { name: "给 Agent 的指令" }).fill("SSE_OWNER_OPEN");
+    await extension.page.getByRole("button", { name: "发送指令" }).click();
+    await extension.page.getByRole("button", { name: "批准并继续" }).click();
+    await expect(extension.page.locator("body")).toHaveAttribute("data-owner-socket-ready", "yes");
+    await expect.poll(() => providerServer.reconnectRequests.get(marker)).toBe(2);
+    await extension.page.getByRole("button", { name: "新建会话" }).click();
+    await extension.page.getByRole("textbox", { name: "给 Agent 的指令" }).fill("SSE_OWNER_SEND");
+    await extension.page.getByRole("button", { name: "发送指令" }).click();
+    await extension.page.getByRole("button", { name: "批准并继续" }).click();
+    await expect(extension.page.locator("body")).toHaveAttribute("data-second-owner-ready", "yes");
+    await expect.poll(() => extension.runStatuses()).toEqual(["waiting_tool", "waiting_tool"]);
+    options = await extension.openExtensionPage("options.html");
+    const read = async () => {
+      if (!options) throw Error("fixture storage page missing");
+      const state = await trajectoryState(options);
+      return (
+        JSON.parse(state.serialized) as Array<{
+          type: string;
+          runId: string;
+          data?: {
+            url?: string;
+            phase?: string;
+            networkId?: string;
+            callId?: string;
+            incoming?: number;
+            outgoing?: number;
+          };
+        }>
+      ).filter((event) => event.type === "browser.network" && event.data?.url?.includes(marker));
+    };
+    await expect
+      .poll(async () => (await read()).filter((event) => event.data?.phase === "activity").length)
+      .toBeGreaterThanOrEqual(2);
+    const rows = await read(),
+      open = rows.find((event) => event.data?.phase === "open"),
+      activity = rows.find((event) => event.data?.phase === "activity");
+    expect(open?.runId).toBeTruthy();
+    expect(activity?.runId).toBe(open?.runId);
+    expect(activity?.data?.callId).toBe(open?.data?.callId);
+    expect(activity?.data).toMatchObject({
+      networkId: open?.data?.networkId,
+      incoming: expect.any(Number),
+      outgoing: 0,
+    });
+    expect(JSON.stringify(rows)).not.toMatch(/stage-one|stage-two/);
+    expect(
+      rows
+        .filter((event) => event.data?.phase === "activity" || event.data?.phase === "error")
+        .every((event) => event.runId === open?.runId),
+    ).toBe(true);
+    await extension.page.getByRole("button", { name: "Finish second owner" }).click();
+    await extension.page.getByRole("button", { name: "Finish first owner" }).click();
+    await expect.poll(() => extension.runStatuses()).toEqual(["completed", "completed"]);
+    await expect
+      .poll(async () => (await read()).some((event) => event.data?.phase === "close"))
+      .toBe(true);
+    expect((await read()).find((event) => event.data?.phase === "close")?.runId).toBe(open?.runId);
+  } finally {
+    await options?.close();
+    await extension.page
+      .evaluate(() => {
+        Reflect.get(window, "ownerFixtureEvents")?.close();
+        document.querySelectorAll("button").forEach((button) => {
+          if (button.textContent?.startsWith("Finish ")) button.click();
+        });
+      })
+      .catch(() => undefined);
+    delete providerServer.agentResponder;
+  }
+});

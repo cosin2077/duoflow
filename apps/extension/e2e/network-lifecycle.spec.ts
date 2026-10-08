@@ -183,3 +183,21 @@ test.describe("actual back-forward cache", () => {
     }
   });
 });
+
+test("keeps one executor pointer after the same content bundle is injected again", async ({
+  extension,
+}) => {
+  const pointer = extension.page.locator("[data-web-assist-pointer-root]");
+  await expect(pointer).toHaveCount(1);
+  await (await extension.worker()).evaluate(async (url) => {
+    const tabs = await chrome.tabs.query({ url });
+    if (tabs.length !== 1 || tabs[0]?.id === undefined)
+      throw Error("owned fixture tab is not unique");
+    await chrome.scripting.executeScript({
+      target: { tabId: tabs[0].id },
+      files: ["content-scripts/content.js"],
+    });
+  }, extension.page.url());
+  await expect(pointer).toHaveCount(1);
+  await expect(extension.page.getByRole("button", { name: "打开 Web Assist" })).toHaveCount(1);
+});
