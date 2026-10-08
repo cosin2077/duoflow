@@ -101,22 +101,9 @@ describe("bounded sampling and DOM history", () => {
     });
   }
 
-  it("caps unknown-length samples, releases readers, and preserves the original body", async () => {
-    let reader: ReadableStreamDefaultReader<Uint8Array> | undefined;
-    const cancelled = vi.fn();
-    const body = new ReadableStream<Uint8Array>({
-      start(controller) {
-        controller.enqueue(new Uint8Array(5 * 1024 * 1024 + 1));
-      },
-      cancel: cancelled,
-    });
-    const getReader = body.getReader.bind(body);
-    vi.spyOn(body, "getReader").mockImplementation(() => {
-      reader = getReader();
-      return reader;
-    });
-    const original = new Response("original bytes");
-    vi.spyOn(original, "clone").mockReturnValue(new Response(body));
+  it("caps unknown-length samples while preserving the caller bytes", async () => {
+    const bytes = new Uint8Array(5 * 1024 * 1024 + 1);
+    const original = new Response(bytes);
     vi.spyOn(window, "fetch").mockResolvedValue(original);
     const post = messages();
     const capture = installPageNetworkObserver(window);
@@ -129,10 +116,10 @@ describe("bounded sampling and DOM history", () => {
           ),
         ).toBe(true),
       );
-      expect(cancelled).toHaveBeenCalledOnce();
-      expect(body.locked).toBe(false);
-      expect(await original.text()).toBe("original bytes");
-      expect(reader).toBeDefined();
+      expect(original.bodyUsed).toBe(false);
+      const actual = new Uint8Array(await original.arrayBuffer());
+      expect(actual.byteLength).toBe(bytes.byteLength);
+      expect(actual.every((value, index) => value === bytes[index])).toBe(true);
     } finally {
       capture.dispose();
     }
@@ -175,15 +162,15 @@ describe("bounded sampling and DOM history", () => {
     const cancellation = Promise.withResolvers<void>();
     const cancelled = vi.fn(() => cancellation.promise);
     const body = new ReadableStream<Uint8Array>({ cancel: cancelled });
-    const response = new Response("original");
-    vi.spyOn(response, "clone").mockReturnValue(new Response(body));
+    const response = new Response(body);
     vi.spyOn(window, "fetch").mockResolvedValue(response);
     const post = messages();
     const capture = installPageNetworkObserver(window);
     await window.fetch("https://fixture.test/dispose");
+    const cancelOriginal = response.body?.cancel();
     capture.dispose();
     try {
-      await vi.waitFor(() => expect(body.locked).toBe(false));
+      await vi.waitFor(() => expect(response.body?.locked).toBe(false));
       expect(cancelled).toHaveBeenCalledOnce();
       expect(
         post.mock.calls.filter(
@@ -192,18 +179,22 @@ describe("bounded sampling and DOM history", () => {
       ).toHaveLength(1);
     } finally {
       cancellation.resolve();
+      await cancelOriginal;
     }
   });
 
   it("bounds concurrent samples and settles a stalled body after the deadline", async () => {
     vi.useFakeTimers();
     const bodies: ReadableStream<Uint8Array>[] = [];
+    const controllers: ReadableStreamDefaultController<Uint8Array>[] = [];
     const responses = Array.from({ length: 3 }, () => {
-      const body = new ReadableStream<Uint8Array>();
+      const body = new ReadableStream<Uint8Array>({
+        start(controller) {
+          controllers.push(controller);
+        },
+      });
       bodies.push(body);
-      const response = new Response("original");
-      vi.spyOn(response, "clone").mockReturnValue(new Response(body));
-      return response;
+      return new Response(body);
     });
     vi.spyOn(window, "fetch").mockImplementation(
       async () => responses.shift() ?? new Response("unexpected"),
@@ -221,8 +212,6 @@ describe("bounded sampling and DOM history", () => {
         ),
       ).toBe(true);
       await vi.advanceTimersByTimeAsync(1000);
-      expect(bodies[0]?.locked).toBe(false);
-      expect(bodies[1]?.locked).toBe(false);
       expect(
         post.mock.calls.filter(
           ([message]) =>
@@ -231,7 +220,7 @@ describe("bounded sampling and DOM history", () => {
       ).toHaveLength(2);
     } finally {
       capture.dispose();
-      await bodies[2]?.cancel();
+      for (const controller of controllers) controller.close();
       vi.useRealTimers();
     }
   });

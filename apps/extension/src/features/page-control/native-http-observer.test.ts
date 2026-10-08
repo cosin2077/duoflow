@@ -39,6 +39,71 @@ afterEach(() => {
   vi.useRealTimers();
 });
 describe("browser-owned HTTP observations", () => {
+  it("recovers an initial storage read failure without replacing restored history", async () => {
+    const h = harness();
+    await h.observer.accept("request", event());
+    await h.observer.snapshot(1, "doc", 100);
+    const restored = new NativeHttpObserver(h.storage);
+    h.storage.get.mockRejectedValueOnce(Error("initial read failed"));
+    await expect(restored.snapshot(1, "doc", 100)).rejects.toThrow("initial read failed");
+    expect((await restored.snapshot(1, "doc", 100)).total).toBe(1);
+    await restored.accept("complete", event({ timeStamp: 2 }));
+    expect((await restored.snapshot(1, "doc", 100)).entries.map((row) => row.phase)).toEqual([
+      "request",
+      "complete",
+    ]);
+  });
+  it("never recreates a new owner from headers after pending eviction", async () => {
+    const h = harness();
+    let owner = { runId: "A", foreground: false };
+    const record = vi.fn();
+    const gap = vi.fn();
+    const observer = new NativeHttpObserver(h.storage, { owner: () => owner, record, gap });
+    await observer.accept("request", event({ requestId: "victim" }));
+    for (let i = 0; i < 256; i++)
+      await observer.accept("request", event({ requestId: `other-${i}` }));
+    owner = { runId: "B", foreground: false };
+    await observer.accept(
+      "headers",
+      event({ requestId: "victim", requestHeaders: [{ name: "x-fixture", value: "first" }] }),
+    );
+    await observer.accept("response", event({ requestId: "victim", timeStamp: 2 }));
+    expect(
+      record.mock.calls
+        .filter(([, entry]) => entry.requestId === "victim")
+        .map(([owner]) => owner.runId),
+    ).toEqual(["A"]);
+    expect(gap).toHaveBeenCalledWith(expect.objectContaining({ runId: "A" }));
+  });
+  it("reapplies the global character budget when sent headers grow a request", async () => {
+    const h = harness();
+    const url = `https://page.test/${"x".repeat(3800)}`;
+    for (let i = 0; i < 650; i++) {
+      await h.observer.accept("request", event({ requestId: `early-${i}`, url }));
+      await h.observer.accept("complete", event({ requestId: `early-${i}`, url, timeStamp: 2 }));
+    }
+    for (let i = 0; i < 256; i++)
+      await h.observer.accept("request", event({ requestId: `pending-${i}`, url }));
+    const before = await h.observer.snapshot(1, "doc", 100);
+    for (let i = 0; i < 256; i++)
+      await h.observer.accept(
+        "headers",
+        event({
+          requestId: `pending-${i}`,
+          url,
+          requestHeaders: [
+            { name: "x-one", value: "a".repeat(450) },
+            { name: "x-two", value: "b".repeat(450) },
+          ],
+        }),
+      );
+    const after = await h.observer.snapshot(1, "doc", 100);
+    const state = Object.values(h.data)[0] as { entries: unknown[] };
+    expect(
+      state.entries.reduce<number>((sum, row) => sum + JSON.stringify(row).length, 0),
+    ).toBeLessThanOrEqual(4_000_000);
+    expect(after.bufferDiscarded).toBeGreaterThan(before.bufferDiscarded);
+  });
   it("bounds history and in-flight state with durable loss counters", async () => {
     const h = harness();
     for (let i = 0; i < 1001; i++)

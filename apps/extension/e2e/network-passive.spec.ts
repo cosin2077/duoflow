@@ -279,7 +279,12 @@ test("normal MV3 preserves Proxy HTTP and native diagnostics across Worker resta
   await extension.configureProvider(providerServer.primaryUrl);
   let clear = false;
   providerServer.agentResponder = ({ prompt, messages }) => {
-    if (prompt !== marker && prompt !== `${marker}-second` && prompt !== `${marker}-clear`)
+    if (
+      prompt !== marker &&
+      prompt !== `${marker}-second` &&
+      prompt !== `${marker}-clear` &&
+      prompt !== `${marker}-after-clear`
+    )
       return undefined;
     const start = messages.findLastIndex(
       (message) => message.role === "user" && message.content === prompt,
@@ -331,9 +336,142 @@ test("normal MV3 preserves Proxy HTTP and native diagnostics across Worker resta
     clear = true;
     expect((await send(`${marker}-clear`)).cleared).toBeGreaterThan(0);
     clear = false;
-    const cleared = await send(`${marker}-second`);
+    const cleared = await send(`${marker}-after-clear`);
     expect(cleared.nativeHttp?.entries.some((row) => row.url.includes(marker))).toBe(false);
   } finally {
     delete providerServer.agentResponder;
   }
+});
+
+test("never reads Proxy Response metadata or damages its original streaming body", async ({
+  extension,
+  providerServer,
+}) => {
+  const marker = crypto.randomUUID();
+  await extension.configureProvider(providerServer.primaryUrl);
+  await extension.context.addInitScript(() => {
+    const hostFetch = window.fetch;
+    window.fetch = async function (...args) {
+      const response = await Reflect.apply(hostFetch, this, args);
+      if (typeof args[0] !== "string" || !args[0].includes("/network-metrics-hold/"))
+        return response;
+      const state = { traps: 0 };
+      Reflect.set(window, "proxyResponseState", state);
+      const controller = Reflect.get(window, "proxyResponseController") as AbortController;
+      const proxy = new Proxy(response, {
+        get(target, key) {
+          if (["headers", "status", "clone", "body"].includes(String(key))) {
+            state.traps++;
+            controller.abort();
+          }
+          if (key === "text") return target.text.bind(target);
+          return Reflect.get(target, key, target);
+        },
+        getOwnPropertyDescriptor(target, key) {
+          state.traps++;
+          controller.abort();
+          return Reflect.getOwnPropertyDescriptor(target, key);
+        },
+        getPrototypeOf(target) {
+          state.traps++;
+          controller.abort();
+          return Reflect.getPrototypeOf(target);
+        },
+      });
+      Reflect.set(window, "hostProxyResponse", proxy);
+      return proxy;
+    };
+  });
+  await extension.page.reload();
+  try {
+    const result = await extension.page.evaluate(async (marker) => {
+      const controller = new AbortController();
+      Reflect.set(window, "proxyResponseController", controller);
+      const response = await fetch(`/network-metrics-hold/${marker}`, {
+        method: "POST",
+        body: "你😀",
+        signal: controller.signal,
+      });
+      Reflect.set(window, "returnedProxyResponse", response);
+      return {
+        same: response === Reflect.get(window, "hostProxyResponse"),
+        traps: Reflect.get(window, "proxyResponseState").traps,
+        aborted: controller.signal.aborted,
+      };
+    }, marker);
+    expect(result).toEqual({ same: true, traps: 0, aborted: false });
+    expect(providerServer.metricsHeld(marker)).toBe(true);
+    providerServer.releaseMetrics(marker);
+    expect(
+      await extension.page.evaluate(async () =>
+        Reflect.get(window, "returnedProxyResponse").text(),
+      ),
+    ).toBe("响应😀");
+    expect(providerServer.metricRequests.get(marker)?.count).toBe(1);
+    expect(
+      await extension.page.evaluate(() => Reflect.get(window, "proxyResponseState").traps),
+    ).toBe(0);
+  } finally {
+    if (providerServer.metricsHeld(marker)) providerServer.releaseMetrics(marker);
+  }
+});
+
+test("keeps a native Chrome Response complete after an oversized diagnostic sample", async ({
+  extension,
+  providerServer,
+}) => {
+  await extension.configureProvider(providerServer.primaryUrl);
+  await extension.context.addInitScript(() => {
+    const hostFetch = window.fetch;
+    window.fetch = async function (...args) {
+      if (typeof args[0] !== "string" || !args[0].includes("/native-huge-response"))
+        return Reflect.apply(hostFetch, this, args);
+      const bytes = new Uint8Array(5 * 1024 * 1024 + 1);
+      bytes[0] = 11;
+      bytes[bytes.length - 1] = 22;
+      const response = new Response(bytes);
+      Reflect.set(window, "originalHugeResponse", response);
+      return response;
+    };
+  });
+  await extension.page.reload();
+  const result = await extension.page.evaluate(async () => {
+    const url = `${location.origin}/native-huge-response`;
+    const sampled = new Promise<void>((resolve, reject) => {
+      const timer = setTimeout(() => {
+        window.removeEventListener("message", listener);
+        reject(Error("Oversized sample result unavailable"));
+      }, 5000);
+      const listener = (event: MessageEvent) => {
+        if (
+          event.data?.channel === "web-assist-page-observer.v1" &&
+          event.data.entry?.url === url &&
+          event.data.entry?.note?.includes("5 MiB")
+        ) {
+          clearTimeout(timer);
+          window.removeEventListener("message", listener);
+          resolve();
+        }
+      };
+      window.addEventListener("message", listener);
+    });
+    const response = await fetch(url);
+    await sampled;
+    const untouched = !response.bodyUsed;
+    const bytes = new Uint8Array(await response.arrayBuffer());
+    return {
+      untouched,
+      same: response === Reflect.get(window, "originalHugeResponse"),
+      length: bytes.length,
+      preserved: bytes.every(
+        (value, index) => value === (index === 0 ? 11 : index === bytes.length - 1 ? 22 : 0),
+      ),
+    };
+  });
+  expect(result).toEqual({
+    untouched: true,
+    same: true,
+    length: 5 * 1024 * 1024 + 1,
+    preserved: true,
+  });
 });
