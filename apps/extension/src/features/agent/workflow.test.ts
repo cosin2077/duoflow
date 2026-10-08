@@ -6993,6 +6993,52 @@ describe("AgentWorkflow", () => {
     ).toBe(false);
   });
 
+  it("retains the exact fresh grant from consent reuse after the Core result checkpoint", async () => {
+    const database = createDatabase();
+    const supervisor = await AgentSupervisor.open(database);
+    const grant = createId("grant");
+    const dispatchTool = vi.fn(
+      async (call: ToolCall, context: DispatchContext): Promise<DispatchResult> => {
+        expect(call.approvalGrantId).toBe(grant);
+        expect(await context.verifyLease?.()).toBe(true);
+        return { ok: true, observation: "fixture done", outputTrust: "trusted-status" };
+      },
+    );
+    const workflow = new AgentWorkflow({
+      database,
+      supervisor,
+      loadProviderProfile: async () => profile,
+      createProvider: () =>
+        provider([
+          [
+            {
+              type: "tool-call",
+              id: "reuse-fresh",
+              name: "run_js",
+              arguments: { world: "MAIN", code: "fixture" },
+            },
+            { type: "finish", reason: "tool_calls" },
+          ],
+          [
+            { type: "text", delta: "done" },
+            { type: "finish", reason: "stop" },
+          ],
+        ]),
+      tools: [enhancedScript],
+      dispatchTool,
+      requiresToolApproval: () => true,
+      reuseToolApproval: async (call) => ({
+        call: ToolCallSchema.parse({ ...call, status: "approved", approvalGrantId: grant }),
+        verifyApproval: async () => true,
+      }),
+    });
+    const started = await workflow.start({ prompt: "fixture reuse", target: target() });
+    await workflow.waitForIdle(started.run.id);
+    expect(dispatchTool).toHaveBeenCalledTimes(1);
+    const saved = await database.toolCalls.where("runId").equals(started.run.id).first();
+    expect(saved).toMatchObject({ status: "committed", approvalGrantId: grant });
+  });
+
   it("pauses a critical tool until trusted UI grants and resumes the exact call", async () => {
     const database = createDatabase();
     const supervisor = await AgentSupervisor.open(database);

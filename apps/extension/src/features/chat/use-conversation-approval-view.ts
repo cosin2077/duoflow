@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { RpcClientError } from "../../platform/messaging/client";
 import type { AgentSource } from "../agent/source";
 
 /** Normal background browsing does not revoke the current approval view. */
@@ -24,7 +25,12 @@ export function useConversationApprovalView(
         .then(() => {
           if (active && current === generation) setReady(id);
         })
-        .catch(() => undefined);
+        .catch((error: unknown) => {
+          console.warn(
+            "[web-assist] approval view unavailable",
+            error instanceof RpcClientError ? error.code : "INTERNAL",
+          );
+        });
     };
     const open = () => report(conversationId);
     const close = () => report();

@@ -372,3 +372,14 @@ Workflow在真实目标工具审批前执行只读preflight，直接调用与发
 
 
 已经ecc3194合入main并重建：11文件279/279定向、扩展tsc、凭据审计通过，24份正式MV3与731e7d7候选逐字节一致。main六项关键实际Chromium复验通过：Worker停止/BFCache、重复注入单实例、HTTP持正文先结束任务的7/10字节落盘与ZIP、双Run WS归属、SSE实际断线自动重连与显式close归属；完整24项属于冻结候选。origin/main已fetch且完全包含于main；严格源码验收仍51 mapped。按授权清理已合并分支/worktree及任务日志/测试产物，保留main正式MV3；完整对齐和真实环境目标保持未完成。
+
+
+## 2026-10-08 会话管理许可与拒绝后续跑
+
+用户明确批准专项接线与配套文档；基于 main eca5b94，基础候选 f91ee94。本轮接入 Main/SidePanel 的“批准并继续”与黄色“本会话允许”，五管理域按同会话/origin/定义/目标物理文档及审批 UI 复用；每次仍签新 exact-call grant、预检并复核租约/取消。Inline、Hook、子任务、call_script 和其他工具独立授权，无持久 always。切换/刷新/关闭界面撤权，普通隐藏标签不撤权。
+
+七文件定向首次 **339/339**（实际命中六文件）；Core 上下文及运行链 **78/78**、扩展 tsc、MV3 build、凭据审计通过。此前 25 项 Grant 和六项固定 8dcf9ee 审批差分属于基础候选证据，不合并虚增本轮测试数。实际专属 Chromium/MV3、本机 HTTP 和脚本化 Provider：Main/SidePanel **2/2**，补充管理域隔离/切换 **1/1**。验证合成点击不能批准；同一 manager 不同动作/作用域得到三个不同 grant；实际 ServiceWorker.stopWorker 后页面 nonce 不变、第四次调用仍获新 grant；刷新/关闭/切换重新审批，拒绝不写入且能继续，另一 manager/非 manager 单独审批。
+
+浏览器拒绝续跑暴露真实产品缺陷：已终结的失败工具消息 status=error 被模型上下文过滤，导致模型收不到用户拒绝回执。现在保留有 linked toolResult 的终结失败消息，仍排除中断助手输出和 notice；单测验证工具配对，实际 HTTP 续跑证明拒绝可达模型。第三用例首次因两个“新对话”同名导致选择歧义，夹具通过真实 UI 重命名后唯一切换，未降低业务断言。
+
+以上尚不覆盖真实 Provider/Google/用户 Chrome/OOPIF/生产 Linux，也不提升 51 mapped 区域的完整验收状态；本轮复核和合入结果在最终段落补记。临时 profile/HTTP 由 runner 清理，无 push/deploy/publish。
