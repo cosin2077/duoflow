@@ -359,7 +359,7 @@ export class PageTrajectoryObserver {
         for (const [key, row] of this.streams)
           if (row.networkId === id && row.owner.runId === connection.owner.runId)
             this.flushStream(key, row);
-        this.streamOwners.delete(id);
+        if (entry.phase === "close") this.streamOwners.delete(id);
       }
     }
   }

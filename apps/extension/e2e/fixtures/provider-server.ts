@@ -195,6 +195,8 @@ export class ProviderFixtureServer {
     { count: number; requestBytes: number; responseBytes: number }
   >();
   private metricResponses = new Map<string, ServerResponse>();
+  readonly reconnectRequests = new Map<string, number>();
+  private reconnectResponses = new Map<string, ServerResponse>();
   primaryUrl = "";
   secondaryUrl = "";
   private serverConfig?: unknown;
@@ -289,6 +291,39 @@ export class ProviderFixtureServer {
       if (request.url === "/network-cache-next") {
         response.setHeader("cache-control", "public, max-age=60");
         response.end(html("Network cache destination", "<main>Lifecycle destination</main>"));
+        return;
+      }
+      if (request.url?.startsWith("/network-reconnect-release/")) {
+        const marker = request.url.slice("/network-reconnect-release/".length),
+          held = this.reconnectResponses.get(marker);
+        if (!held) {
+          response.writeHead(409);
+          response.end("not ready");
+          return;
+        }
+        held.write("data: stage-two\n\n");
+        response.end("released");
+        return;
+      }
+      if (request.url?.startsWith("/network-reconnect/")) {
+        const marker = request.url.slice("/network-reconnect/".length),
+          count = (this.reconnectRequests.get(marker) ?? 0) + 1;
+        this.reconnectRequests.set(marker, count);
+        response.writeHead(200, {
+          "content-type": "text/event-stream",
+          "cache-control": "no-cache",
+        });
+        response.flushHeaders();
+        if (count === 1) {
+          response.end("retry: 10\ndata: stage-one\n\n");
+          return;
+        }
+        this.reconnectResponses.set(marker, response);
+        this.pending.add(response);
+        response.once("close", () => {
+          this.pending.delete(response);
+          this.reconnectResponses.delete(marker);
+        });
         return;
       }
       if (request.url?.startsWith("/network-metrics-hold/")) {
