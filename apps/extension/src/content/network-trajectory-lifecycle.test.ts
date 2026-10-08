@@ -374,6 +374,55 @@ describe("fixed latest network metrics and capture timing", () => {
     },
   );
 
+  it.each(["ws", "sse"] as const)(
+    "preserves native %s connection ownership across a recoverable error until actual close",
+    async (type) => {
+      vi.useFakeTimers();
+      vi.setSystemTime(1000);
+      vi.spyOn(performance, "getEntriesByType").mockReturnValue([]);
+      const oracle = harness("upstream"),
+        native = harness("native");
+      for (const h of [oracle, native]) {
+        await h.begin("one");
+        h.signal({
+          type,
+          phase: "open",
+          networkId: "reconnect",
+          url: "https://metrics.test/stream",
+          timestamp: 1000,
+        });
+        await h.owners(["one", "two"], "two");
+        h.signal({
+          type,
+          phase: "error",
+          networkId: "reconnect",
+          url: "https://metrics.test/stream",
+          timestamp: 1010,
+        });
+        h.signal({
+          type,
+          phase: "message",
+          direction: "in",
+          bodyChars: 4,
+          networkId: "reconnect",
+          url: "https://metrics.test/stream",
+          timestamp: 1020,
+        });
+        h.signal({
+          type,
+          phase: "close",
+          networkId: "reconnect",
+          url: "https://metrics.test/stream",
+          timestamp: 1030,
+        });
+        await h.settle();
+      }
+      expect(oracle.rows.find(({ data }) => data.phase === "activity")?.owner.runId).toBe("two");
+      expect(native.rows.find(({ data }) => data.phase === "activity")?.owner.runId).toBe("one");
+      expect(native.rows.find(({ data }) => data.phase === "close")?.owner.runId).toBe("one");
+    },
+  );
+
   it("marks a connection observed after recording starts as midstream rather than inventing an open event", async () => {
     vi.useFakeTimers();
     vi.setSystemTime(1000);

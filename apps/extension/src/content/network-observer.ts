@@ -1309,7 +1309,8 @@ export function installPageNetworkObserver(target: Window = window): { dispose()
     }
     return true;
   };
-  const socketUrls = new WeakMap<WebSocket, string>();
+  const streamUrls = new WeakMap<object, string>();
+  const closedStreams = new WeakSet<object>();
   const socketIds = new WeakMap<object, string>();
   const installStream = (name: "WebSocket" | "EventSource") => {
     const streamConstructor = page[name];
@@ -1320,7 +1321,7 @@ export function installPageNetworkObserver(target: Window = window): { dispose()
       const observedSend = function (this: WebSocket, ...args: unknown[]) {
         if (!disposed) {
           try {
-            const url = socketUrls.get(this) ?? this.url;
+            const url = streamUrls.get(this) ?? this.url;
             let id = socketIds.get(this);
             if (!id) {
               id = networkId();
@@ -1345,6 +1346,24 @@ export function installPageNetworkObserver(target: Window = window): { dispose()
       };
       install(prototype, "send", observedSend, originalSend);
     }
+    if (name === "EventSource") {
+      const prototype = streamConstructor.prototype;
+      const originalClose = Reflect.get(prototype, "close");
+      if (typeof originalClose === "function") {
+        const observedClose = function (this: EventSource, ...args: unknown[]) {
+          const result = Reflect.apply(originalClose, this, args);
+          if (!disposed && !closedStreams.has(this)) {
+            closedStreams.add(this);
+            const id = socketIds.get(this),
+              url = streamUrls.get(this);
+            if (id && url)
+              post({ type: "sse", phase: "close", networkId: id, url, timestamp: Date.now() });
+          }
+          return result;
+        };
+        install(prototype, "close", observedClose, originalClose);
+      }
+    }
     const observed = new Proxy(streamConstructor, {
       construct(original, args, newTarget) {
         const instance = Reflect.construct(original, args, newTarget) as WebSocket | EventSource;
@@ -1358,6 +1377,7 @@ export function installPageNetworkObserver(target: Window = window): { dispose()
           }
           const id = networkId();
           socketIds.set(instance, id);
+          streamUrls.set(instance, url);
           post({ type, phase: "open", url, networkId: id, timestamp: Date.now() });
           instance.addEventListener("message", (event) => {
             if (disposed) return;
@@ -1384,10 +1404,11 @@ export function installPageNetworkObserver(target: Window = window): { dispose()
           );
           if (name === "WebSocket") {
             const socket = instance as WebSocket;
-            socketUrls.set(socket, url);
-            socket.addEventListener("close", () =>
-              post({ type, phase: "close", url, networkId: id, timestamp: Date.now() }),
-            );
+            socket.addEventListener("close", () => {
+              if (closedStreams.has(socket)) return;
+              closedStreams.add(socket);
+              post({ type, phase: "close", url, networkId: id, timestamp: Date.now() });
+            });
           }
         } catch {
           /* Observation cannot invalidate an established host instance. */

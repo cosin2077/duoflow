@@ -615,3 +615,97 @@ test("keeps a real WebSocket activity bound to the first running tool while a se
     delete providerServer.agentResponder;
   }
 });
+
+test("keeps a real reconnecting EventSource owned by its original run through an error and explicit close", async ({
+  extension,
+  providerServer,
+}) => {
+  await extension.enableUserScripts();
+  await extension.enableEnhancedControl();
+  const settings = await extension.rpc<{ agent: Record<string, unknown> }>("settings.get", {});
+  await extension.rpc("settings.agent.save", {
+    settings: { ...settings.agent, trajectoryEnabled: true, llmRequestRecordingEnabled: false },
+  });
+  const marker = crypto.randomUUID();
+  providerServer.agentResponder = ({ prompt, messages }) => {
+    if (prompt !== "SSE_OWNER_OPEN" && prompt !== "SSE_OWNER_SEND") return undefined;
+    if (messages.some(({ role }) => role === "tool")) return { content: "Stream owner finished" };
+    const code =
+      prompt === "SSE_OWNER_OPEN"
+        ? `(async()=>{const events=new EventSource('/network-reconnect/${marker}');window.ownerFixtureEvents=events;events.addEventListener('message',event=>{if(event.data==='stage-one')document.body.dataset.ownerSocketReady='yes';if(event.data==='stage-two')document.body.dataset.secondOwnerReady='yes';});await new Promise(resolve=>{const button=document.createElement('button');button.textContent='Finish first owner';button.onclick=resolve;document.body.append(button);});events.close();return {done:true};})()`
+        : `(async()=>{await fetch('/network-reconnect-release/${marker}');while(document.body.dataset.secondOwnerReady!=='yes')await new Promise(resolve=>setTimeout(resolve,10));await new Promise(resolve=>{const button=document.createElement('button');button.textContent='Finish second owner';button.onclick=resolve;document.body.append(button);});return {done:true};})()`;
+    return { name: "run_js", args: { code } };
+  };
+  let options: import("@playwright/test").Page | undefined;
+  try {
+    await extension.page.getByRole("button", { name: "打开 Web Assist" }).click();
+    await extension.page.getByRole("textbox", { name: "给 Agent 的指令" }).fill("SSE_OWNER_OPEN");
+    await extension.page.getByRole("button", { name: "发送指令" }).click();
+    await extension.page.getByRole("button", { name: "批准并继续" }).click();
+    await expect(extension.page.locator("body")).toHaveAttribute("data-owner-socket-ready", "yes");
+    await expect.poll(() => providerServer.reconnectRequests.get(marker)).toBe(2);
+    await extension.page.getByRole("button", { name: "新建会话" }).click();
+    await extension.page.getByRole("textbox", { name: "给 Agent 的指令" }).fill("SSE_OWNER_SEND");
+    await extension.page.getByRole("button", { name: "发送指令" }).click();
+    await extension.page.getByRole("button", { name: "批准并继续" }).click();
+    await expect(extension.page.locator("body")).toHaveAttribute("data-second-owner-ready", "yes");
+    await expect.poll(() => extension.runStatuses()).toEqual(["waiting_tool", "waiting_tool"]);
+    options = await extension.openExtensionPage("options.html");
+    const read = async () => {
+      if (!options) throw Error("fixture storage page missing");
+      const state = await trajectoryState(options);
+      return (
+        JSON.parse(state.serialized) as Array<{
+          type: string;
+          runId: string;
+          data?: {
+            url?: string;
+            phase?: string;
+            networkId?: string;
+            callId?: string;
+            incoming?: number;
+            outgoing?: number;
+          };
+        }>
+      ).filter((event) => event.type === "browser.network" && event.data?.url?.includes(marker));
+    };
+    await expect
+      .poll(async () => (await read()).filter((event) => event.data?.phase === "activity").length)
+      .toBeGreaterThanOrEqual(2);
+    const rows = await read(),
+      open = rows.find((event) => event.data?.phase === "open"),
+      activity = rows.find((event) => event.data?.phase === "activity");
+    expect(open?.runId).toBeTruthy();
+    expect(activity?.runId).toBe(open?.runId);
+    expect(activity?.data?.callId).toBe(open?.data?.callId);
+    expect(activity?.data).toMatchObject({
+      networkId: open?.data?.networkId,
+      incoming: expect.any(Number),
+      outgoing: 0,
+    });
+    expect(JSON.stringify(rows)).not.toMatch(/stage-one|stage-two/);
+    expect(
+      rows
+        .filter((event) => event.data?.phase === "activity" || event.data?.phase === "error")
+        .every((event) => event.runId === open?.runId),
+    ).toBe(true);
+    await extension.page.getByRole("button", { name: "Finish second owner" }).click();
+    await extension.page.getByRole("button", { name: "Finish first owner" }).click();
+    await expect.poll(() => extension.runStatuses()).toEqual(["completed", "completed"]);
+    await expect
+      .poll(async () => (await read()).some((event) => event.data?.phase === "close"))
+      .toBe(true);
+    expect((await read()).find((event) => event.data?.phase === "close")?.runId).toBe(open?.runId);
+  } finally {
+    await options?.close();
+    await extension.page
+      .evaluate(() => {
+        Reflect.get(window, "ownerFixtureEvents")?.close();
+        document.querySelectorAll("button").forEach((button) => {
+          if (button.textContent?.startsWith("Finish ")) button.click();
+        });
+      })
+      .catch(() => undefined);
+    delete providerServer.agentResponder;
+  }
+});
