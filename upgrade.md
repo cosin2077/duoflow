@@ -93,3 +93,5 @@ Script/Tool复用原生Acorn函数表达式与JSON Schema校验（含number/null
 
 
 网络轨迹在HTTP响应头到达时记录终态概要，诊断clone采样异步更新历史，不再把短任务的已到达响应误记pending。请求字节只表示可观察字符串的UTF-8编码量，响应字节只表示有效Content-Length声明；缺失/非法/未知省略，不当作零，不读取请求流来估算。流按连接和原活跃Run/工具记录双向消息次数与字符串字符数，非传输字节。原生error保留连接owner，实际close/owner结束/dispose释放，并补SSE.close单次终态；与上游error后重新选择owner的行为不同，已以固定源码差分和真实SSE自动重连登记。诊断clear不清除记录概要，采样晚到不重复入轨迹。
+
+主 Agent 五管理域提供显式“本会话允许”，许可绑定物理文档与审批界面；每次复用保留版本、预检、精确调用签名、租约及取消守卫。Chrome session 存储支持 Worker 重建，切换/刷新/关闭后撤销；普通后台浏览不撤权。其他工具和 callable 执行独立审批；无长期 always。证据见 qa。

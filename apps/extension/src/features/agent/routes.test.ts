@@ -833,4 +833,81 @@ describe("agent message routes", () => {
     expect(trusted).toMatchObject({ ok: true });
     expect(workflow.resolveApproval).toHaveBeenCalledTimes(2);
   });
+  it("persists a sender-scoped approval view before waiting for Workflow readiness", async () => {
+    const workflow = {
+      ...unusedConversationMethods(),
+      start: vi.fn(),
+      getSnapshot: vi.fn(),
+      findLatestForTab: vi.fn(),
+      steer: vi.fn(),
+      stop: vi.fn(),
+    };
+    let release = () => {};
+    const pending = new Promise<typeof workflow>((resolve) => {
+      release = () => resolve(workflow);
+    });
+    const order: string[] = [];
+    const handler = createAgentMessageHandler({
+      workflow: pending,
+      extensionId: "extension-id",
+      documents: { get: () => undefined },
+      approvalViewIntent: async (view) => {
+        order.push("intent");
+        expect(view.uiDocumentId).toBe("ui-doc");
+      },
+      activateApprovalView: async (view) => {
+        order.push("active");
+        expect(view.extensionPage).toBe(true);
+      },
+    });
+    const result = await handler(
+      request("agent.approval.view", {
+        viewId: crypto.randomUUID(),
+        revision: 1,
+        conversationId: createId("conversation"),
+      }),
+      {
+        id: "extension-id",
+        documentId: "ui-doc",
+        url: "chrome-extension://extension-id/sidepanel.html",
+      },
+    );
+    expect(result).toMatchObject({ ok: true });
+    expect(order).toEqual(["intent", "active"]);
+    release();
+  });
+  it.each(["foreign-extension", "child-frame", "missing-document"])(
+    "refuses %s before recording approval view intent",
+    async (kind) => {
+      const workflow = {
+        ...unusedConversationMethods(),
+        start: vi.fn(),
+        getSnapshot: vi.fn(),
+        findLatestForTab: vi.fn(),
+        steer: vi.fn(),
+        stop: vi.fn(),
+      };
+      const intent = vi.fn(async () => undefined);
+      const active = vi.fn(async () => undefined);
+      const handler = createAgentMessageHandler({
+        workflow: Promise.resolve(workflow),
+        documents: { get: () => undefined },
+        extensionId: "extension-id",
+        approvalViewIntent: intent,
+        activateApprovalView: active,
+      });
+      const result = await handler(
+        request("agent.approval.view", { viewId: crypto.randomUUID(), revision: 2 }),
+        {
+          id: kind === "foreign-extension" ? "foreign" : "extension-id",
+          url: "chrome-extension://extension-id/sidepanel.html",
+          ...(kind === "missing-document" ? {} : { documentId: "ui-doc" }),
+          frameId: kind === "child-frame" ? 1 : 0,
+        },
+      );
+      expect(result).toMatchObject({ ok: false, error: { code: "PERMISSION_DENIED" } });
+      expect(intent).not.toHaveBeenCalled();
+      expect(active).not.toHaveBeenCalled();
+    },
+  );
 });

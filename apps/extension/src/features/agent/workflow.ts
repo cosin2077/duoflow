@@ -88,6 +88,7 @@ import {
 import { finalizeRunStorageWithin } from "../supervisor/run-finalization";
 import { KeyedRunLease } from "../supervisor/run-lease";
 import type { AgentSupervisor } from "../supervisor/supervisor";
+import type { ApprovalSelection } from "../tools/approval-scope";
 import type { DispatchContext, DispatchResult } from "../tools/dispatcher";
 import { projectExtensionCallArguments } from "../tools/extension-call-protection";
 import {
@@ -584,6 +585,21 @@ export interface AgentWorkflowOptions {
     | { context: ToolApprovalContext }
     | Promise<boolean | { context: ToolApprovalContext }>;
   authorizeTool?(call: ToolCall, context: DispatchContext): Promise<ToolCall>;
+  rememberToolApproval?(
+    call: ToolCall,
+    context: DispatchContext,
+    viewId: string,
+  ): Promise<() => Promise<boolean>>;
+  reuseToolApproval?(
+    call: ToolCall,
+    context: DispatchContext,
+  ): Promise<
+    | {
+        call: ToolCall;
+        verifyApproval(): Promise<boolean>;
+      }
+    | undefined
+  >;
   onToolApprovalRejected?(call: ToolCall): Promise<void>;
   onRunStarted?(
     snapshot: AgentSessionSnapshot,
@@ -2981,7 +2997,11 @@ export class AgentWorkflow {
     return call?.status === "planned" ? call : undefined;
   }
 
-  async resolveApproval(runId: AgentRun["id"], decision: "approve" | "reject"): Promise<void> {
+  async resolveApproval(
+    runId: AgentRun["id"],
+    decision: "approve" | "reject",
+    selection?: ApprovalSelection,
+  ): Promise<void> {
     await this.waitForIdle(runId);
     if (this.resolvingApprovals.has(runId)) {
       throw domainError("INVALID_CONFIGURATION", "This approval is already being resolved");
@@ -2996,6 +3016,10 @@ export class AgentWorkflow {
       if (!snapshot || !pending) {
         throw domainError("NOT_FOUND", "No pending approval exists for this run");
       }
+      if (selection && selection.callId !== pending.id)
+        throw domainError("STALE_TARGET", "待审批调用已变化，请重新确认");
+      if (selection?.conversationViewId && decision !== "approve")
+        throw domainError("PERMISSION_DENIED", "仅明确批准可授予本会话许可");
       if (!(await this.durableConversationLease.acquire(snapshot.conversation.id, "running")))
         throw domainError("PERMISSION_DENIED", "当前会话已由其他执行器持有");
       approvalConversationId = snapshot.conversation.id;
@@ -3025,10 +3049,28 @@ export class AgentWorkflow {
         if (!this.options.authorizeTool) {
           throw domainError("INVALID_CONFIGURATION", "Tool authorization is unavailable");
         }
+        const executionPending =
+          (await this.options.toolCallProtection?.restore(pending)) ?? pending;
+        const invalid = await this.options.preflightTool?.(executionPending, context);
+        if (invalid && !invalid.ok) throw invalid.error;
+        approvalController.signal.throwIfAborted();
         call = ToolCallSchema.parse(await this.options.authorizeTool(pending, context));
         if (call.id !== pending.id || call.runId !== pending.runId || !call.approvalGrantId) {
           throw domainError("INVALID_MESSAGE", "Tool authorization changed the pending call");
         }
+        if (selection?.conversationViewId) {
+          if (!this.options.rememberToolApproval)
+            throw domainError("INVALID_CONFIGURATION", "本会话审批不可用");
+          const verifyApproval = await this.options.rememberToolApproval(
+            call,
+            context,
+            selection.conversationViewId,
+          );
+          const verifyLease = context.verifyLease;
+          context.verifyLease = async () =>
+            Boolean(await verifyLease?.()) && (await verifyApproval());
+        }
+        approvalController.signal.throwIfAborted();
         await this.toolCalls.save(call);
       }
       await this.options.supervisor.transition(runId, "resumed", {
@@ -3050,9 +3092,11 @@ export class AgentWorkflow {
           error: domainError("APPROVAL_REQUIRED", "用户拒绝了此工具调用"),
         };
       } else {
+        approvalController.signal.throwIfAborted();
         await this.toolCalls.save(
           ToolCallSchema.parse({ ...call, status: "dispatched", updatedAt: this.now() }),
         );
+        approvalController.signal.throwIfAborted();
         const dispatchedRun = await this.options.supervisor.transition(runId, "tool_dispatched", {
           toolCallId: call.id,
           approved: true,
@@ -3060,6 +3104,7 @@ export class AgentWorkflow {
         const dispatchStartedAt = this.now();
         try {
           executionCall = (await this.options.toolCallProtection?.restore(call)) ?? call;
+          approvalController.signal.throwIfAborted();
           result = await this.options.dispatchTool(executionCall, {
             ...context,
             mode: dispatchedRun.mode,
@@ -3882,7 +3927,21 @@ export class AgentWorkflow {
       const context = dispatchContext();
       const invalid = await this.options.preflightTool?.(call, context);
       if (invalid) return invalid;
-      const approvalRequirement = await this.options.requiresToolApproval?.(call, context);
+      let approvalRequirement = await this.options.requiresToolApproval?.(call, context);
+      if (approvalRequirement === true) {
+        const reused = await this.options.reuseToolApproval?.(call, context);
+        if (reused) {
+          const approved = ToolCallSchema.parse(reused.call);
+          if (approved.id !== call.id || approved.runId !== call.runId || !approved.approvalGrantId)
+            throw domainError("INVALID_MESSAGE", "Tool authorization changed the pending call");
+          call = approved;
+          const verifyLease = context.verifyLease;
+          context.verifyLease = async () =>
+            Boolean(await verifyLease?.()) && (await reused.verifyApproval());
+          approvalRequirement = false;
+        }
+      }
+      active.controller.signal.throwIfAborted();
       try {
         this.options.onTrajectoryEvent?.(run.id, "tool.policy", {
           callId: call.id,
@@ -5247,9 +5306,17 @@ export class AgentWorkflow {
         const result = checkpoint.result;
         const storedCall =
           (await this.options.toolCallProtection?.protect(checkpoint.call)) ?? checkpoint.call;
+        const executionRecord = await this.toolCalls.get(checkpoint.call.id);
+        const grantId =
+          executionRecord?.runId === checkpoint.call.runId &&
+          executionRecord.name === checkpoint.call.name &&
+          executionRecord.definitionDigest === checkpoint.call.definitionDigest
+            ? executionRecord.approvalGrantId
+            : undefined;
         await this.toolCalls.save(
           ToolCallSchema.parse({
             ...storedCall,
+            ...(grantId === undefined ? {} : { approvalGrantId: grantId }),
             status: result.ok ? "committed" : "failed",
             ...(result.observation === undefined ? {} : { observation: result.observation }),
             ...(result.artifactIds === undefined ? {} : { artifactIds: result.artifactIds }),
