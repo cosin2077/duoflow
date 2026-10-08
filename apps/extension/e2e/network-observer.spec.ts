@@ -687,10 +687,8 @@ test("keeps real page responses usable when diagnostic headers, clone or samplin
       expect(matching.filter(({ phase }) => phase === "request")).toHaveLength(1);
       expect(matching.filter(({ phase }) => phase === "response")).toHaveLength(1);
       const response = matching.find(({ phase }) => phase === "response");
-      if (mode === "clone" || mode === "body-read") {
-        expect(response?.note).toBe("response body unavailable");
-        expect(response?.summary).toBeUndefined();
-      } else if (mode === "no-body") expect(response?.summary).toBe("");
+      // Captured intrinsics bypass page-defined diagnostic accessors/methods.
+      if (mode === "no-body") expect(response?.summary).toBe("");
       else expect(response?.summary).toContain("network-fixture-response");
       expect(providerServer.networkDataRequests.get(`${marker}-${mode}`)).toBe(1);
     }

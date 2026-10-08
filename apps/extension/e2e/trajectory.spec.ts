@@ -473,13 +473,19 @@ test("persists HTTP response metadata before a held diagnostic body finishes and
           type: string;
           data?: {
             url?: string;
+            protocol?: string;
             phase?: string;
             requestBytes?: number;
             responseBytes?: number;
             durationMs?: number;
           };
         }>
-      ).filter((event) => event.type === "browser.network" && event.data?.url?.includes(marker));
+      ).filter(
+        (event) =>
+          event.type === "browser.network" &&
+          event.data?.protocol === "http" &&
+          event.data?.url?.includes(marker),
+      );
     };
     await expect
       .poll(async () => (await read()).map(({ data }) => data?.phase))
@@ -514,7 +520,14 @@ test("persists HTTP response metadata before a held diagnostic body finishes and
       .split("\n")
       .map((line) => JSON.parse(line))
       .filter((event) => event.data?.url?.includes(marker));
-    expect(exported.map((event) => event.data.phase)).toEqual(["request", "response"]);
+    expect(
+      exported.filter((event) => event.data.protocol === "http").map((event) => event.data.phase),
+    ).toEqual(["request", "response"]);
+    expect(
+      exported.filter((event) => event.data.protocol === "fetch").map((event) => event.data.phase),
+    ).toEqual(["request", "response"]);
+    // Two explicitly distinct observation sources describe one server request.
+    expect(providerServer.metricRequests.get(marker)?.count).toBe(1);
     expect(JSON.stringify(exported)).not.toContain("你😀");
     expect(JSON.stringify(exported)).not.toContain("响应😀");
   } finally {
@@ -571,6 +584,7 @@ test("keeps a real WebSocket activity bound to the first running tool while a se
           runId: string;
           data?: {
             url?: string;
+            protocol?: string;
             phase?: string;
             networkId?: string;
             callId?: string;
@@ -578,7 +592,12 @@ test("keeps a real WebSocket activity bound to the first running tool while a se
             outgoing?: number;
           };
         }>
-      ).filter((event) => event.type === "browser.network" && event.data?.url?.includes(marker));
+      ).filter(
+        (event) =>
+          event.type === "browser.network" &&
+          event.data?.protocol === "ws" &&
+          event.data?.url?.includes(marker),
+      );
     };
     await expect
       .poll(async () => (await read()).some((event) => event.data?.phase === "activity"))
@@ -660,6 +679,7 @@ test("keeps a real reconnecting EventSource owned by its original run through an
           runId: string;
           data?: {
             url?: string;
+            protocol?: string;
             phase?: string;
             networkId?: string;
             callId?: string;
@@ -667,7 +687,12 @@ test("keeps a real reconnecting EventSource owned by its original run through an
             outgoing?: number;
           };
         }>
-      ).filter((event) => event.type === "browser.network" && event.data?.url?.includes(marker));
+      ).filter(
+        (event) =>
+          event.type === "browser.network" &&
+          event.data?.protocol === "sse" &&
+          event.data?.url?.includes(marker),
+      );
     };
     await expect
       .poll(async () => (await read()).filter((event) => event.data?.phase === "activity").length)
