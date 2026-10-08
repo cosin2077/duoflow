@@ -5,6 +5,25 @@ import type {
 } from "../features/trajectory/observations";
 import type { NetworkObservation } from "./network-observer";
 
+interface StreamOwner {
+  owner: CaptureOwner;
+  startedAt: number;
+  url: string;
+  protocol: string;
+  method?: string | undefined;
+  observedMidstream?: boolean;
+}
+interface StreamActivity extends StreamOwner {
+  networkId: string;
+  firstAt: number;
+  lastAt: number;
+  incoming: number;
+  outgoing: number;
+  incomingChars: number;
+  outgoingChars: number;
+  timer?: ReturnType<typeof setTimeout>;
+}
+
 export class PageTrajectoryObserver {
   private owners: CaptureOwner[] = [];
   private generation = -1;
@@ -22,20 +41,9 @@ export class PageTrajectoryObserver {
       protocol: string;
     }
   >();
-  private streams = new Map<
-    string,
-    {
-      owner: CaptureOwner;
-      observedAt: number;
-      count: number;
-      characters: number;
-      url: string;
-      protocol: string;
-      direction?: string | undefined;
-    }
-  >();
+  private streamOwners = new Map<string, StreamOwner>();
+  private streams = new Map<string, StreamActivity>();
   private snapshotOwners = new Set<string>();
-  private streamTimer: ReturnType<typeof setTimeout> | undefined;
   private failed = false;
   deliveryFailed(): boolean {
     return this.failed;
@@ -87,7 +95,12 @@ export class PageTrajectoryObserver {
     );
   }
   private label(element: Element): string {
-    if (element.matches("input,textarea,select,[contenteditable],script,style,noscript")) return "";
+    if (
+      element.matches(
+        "input,textarea,select,[contenteditable],[role=textbox],script,style,noscript",
+      )
+    )
+      return "";
     const walker = this.document.createTreeWalker(
       element,
       NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT,
@@ -97,7 +110,7 @@ export class PageTrajectoryObserver {
             node instanceof Element &&
             (this.ignored(node) ||
               node.matches(
-                "input,textarea,select,[contenteditable],script,style,noscript,[hidden]",
+                "input,textarea,select,[contenteditable],[role=textbox],script,style,noscript,[hidden]",
               ) ||
               this.target.getComputedStyle(node).display === "none" ||
               this.target.getComputedStyle(node).visibility === "hidden")
@@ -154,6 +167,9 @@ export class PageTrajectoryObserver {
         }
     }
     await this.flush();
+    for (const [id, connection] of this.streamOwners)
+      if (removed.some((owner) => owner.runId === connection.owner.runId))
+        this.streamOwners.delete(id);
     if (config.generation < this.generation || this.disposed) return;
     this.owners = config.owners;
     this.generation = config.generation;
@@ -183,6 +199,7 @@ export class PageTrajectoryObserver {
     if (!this.owners.length) {
       this.pending.clear();
       this.streams.clear();
+      this.streamOwners.clear();
     }
   }
   network(entry: NetworkObservation) {
@@ -217,6 +234,7 @@ export class PageTrajectoryObserver {
             url: entry.url,
             method: entry.method,
             phase: "request",
+            ...(entry.requestBytes === undefined ? {} : { requestBytes: entry.requestBytes }),
           },
           "page",
           entry.timestamp,
@@ -237,7 +255,9 @@ export class PageTrajectoryObserver {
             phase: entry.phase,
             status: entry.status,
             contentType: entry.contentType,
-            durationMs: Math.max(0, entry.timestamp - request.startedAt),
+            durationMs: entry.durationMs ?? Math.max(0, entry.timestamp - request.startedAt),
+            ...(entry.responseBytes === undefined ? {} : { responseBytes: entry.responseBytes }),
+            ...(entry.error === undefined ? {} : { error: entry.error }),
           },
           "page",
           entry.timestamp,
@@ -245,10 +265,47 @@ export class PageTrajectoryObserver {
       }
       return;
     }
-    if (entry.phase === "message") {
+    if (!id) return;
+    let connection = this.streamOwners.get(id);
+    if (entry.phase === "open") {
       const owner = this.own();
       if (!owner) return;
-      const key = `${owner.runId}:${id ?? entry.url}:${entry.direction ?? "in"}`;
+      if (this.streamOwners.size >= 1000 && !connection) {
+        this.failed = true;
+        return;
+      }
+      connection = {
+        owner,
+        startedAt: entry.timestamp,
+        url: entry.url,
+        protocol: entry.type,
+        method: entry.method ?? "GET",
+      };
+      this.streamOwners.set(id, connection);
+    } else if (
+      !connection ||
+      !this.owners.some((owner) => owner.runId === connection?.owner.runId)
+    ) {
+      const owner = this.own();
+      if (!owner) {
+        this.streamOwners.delete(id);
+        return;
+      }
+      if (this.streamOwners.size >= 1000 && !connection) {
+        this.failed = true;
+        return;
+      }
+      connection = {
+        owner,
+        startedAt: entry.timestamp,
+        url: entry.url,
+        protocol: entry.type,
+        observedMidstream: true,
+      };
+      this.streamOwners.set(id, connection);
+    }
+    if (entry.phase === "message") {
+      const key = `${connection.owner.runId}:${id}`;
       let row = this.streams.get(key);
       if (!row) {
         if (this.streams.size >= 128) {
@@ -256,34 +313,78 @@ export class PageTrajectoryObserver {
           return;
         }
         row = {
-          owner,
-          observedAt: entry.timestamp,
-          count: 0,
-          characters: 0,
-          url: entry.url,
-          protocol: entry.type,
-          direction: entry.direction,
+          ...connection,
+          networkId: id,
+          firstAt: entry.timestamp,
+          lastAt: entry.timestamp,
+          incoming: 0,
+          outgoing: 0,
+          incomingChars: 0,
+          outgoingChars: 0,
         };
         this.streams.set(key, row);
-      }
-      if (!this.streamTimer)
-        this.streamTimer = setTimeout(() => {
-          this.streamTimer = undefined;
-          void this.flush();
+        const current = row;
+        current.timer = setTimeout(() => {
+          if (this.streams.get(key) === current) this.flushStream(key, current);
+          void this.flush(false);
         }, 1000);
-      row.count++;
-      row.characters += entry.bodyChars ?? 0;
+      }
+      row.lastAt = entry.timestamp;
+      const incoming = entry.direction !== "out";
+      if (incoming) {
+        row.incoming++;
+        row.incomingChars += entry.bodyChars ?? 0;
+      } else {
+        row.outgoing++;
+        row.outgoingChars += entry.bodyChars ?? 0;
+      }
     } else {
-      const owner = this.own();
-      if (owner)
-        this.add(
-          owner,
-          "network",
-          { protocol: entry.type, networkId: id, url: entry.url, phase: entry.phase },
-          "page",
-          entry.timestamp,
-        );
+      this.add(
+        connection.owner,
+        "network",
+        {
+          protocol: connection.protocol,
+          networkId: id,
+          url: connection.url,
+          phase: entry.phase,
+          ...(connection.method === undefined ? {} : { method: connection.method }),
+          ...(connection.observedMidstream ? { observedMidstream: true } : {}),
+          durationMs: Math.max(0, entry.timestamp - connection.startedAt),
+          ...(entry.error === undefined ? {} : { error: entry.error }),
+        },
+        "page",
+        entry.timestamp,
+      );
+      if (entry.phase === "close" || entry.phase === "error") {
+        for (const [key, row] of this.streams)
+          if (row.networkId === id && row.owner.runId === connection.owner.runId)
+            this.flushStream(key, row);
+        this.streamOwners.delete(id);
+      }
     }
+  }
+  private flushStream(key: string, row: StreamActivity) {
+    if (row.timer) clearTimeout(row.timer);
+    this.streams.delete(key);
+    this.add(
+      row.owner,
+      "network",
+      {
+        protocol: row.protocol,
+        networkId: row.networkId,
+        url: row.url,
+        phase: "activity",
+        ...(row.method === undefined ? {} : { method: row.method }),
+        ...(row.observedMidstream ? { observedMidstream: true } : {}),
+        incoming: row.incoming,
+        outgoing: row.outgoing,
+        incomingChars: row.incomingChars,
+        outgoingChars: row.outgoingChars,
+        firstAt: row.firstAt,
+      },
+      "page",
+      row.lastAt,
+    );
   }
   pointer(data: { kind: string; x: number; y: number }) {
     const owner = this.own();
@@ -304,7 +405,7 @@ export class PageTrajectoryObserver {
       const host = row.target instanceof Element ? row.target : row.target.parentElement;
       if (
         this.ignored(host ?? undefined) ||
-        host?.closest("input,textarea,select,[contenteditable]")
+        host?.closest("input,textarea,select,[contenteditable],[role=textbox]")
       )
         continue;
       if (row.type === "characterData") {
@@ -387,28 +488,7 @@ export class PageTrajectoryObserver {
       clearTimeout(this.timer);
       this.timer = undefined;
     }
-    if (forceStreams && this.streamTimer) {
-      clearTimeout(this.streamTimer);
-      this.streamTimer = undefined;
-    }
-    for (const [key, row] of this.streams) {
-      if (!forceStreams && Date.now() - row.observedAt < 1000) continue;
-      this.add(
-        row.owner,
-        "network",
-        {
-          protocol: row.protocol,
-          url: row.url,
-          phase: "messages",
-          direction: row.direction,
-          count: row.count,
-          characters: row.characters,
-        },
-        "page",
-        row.observedAt,
-      );
-      this.streams.delete(key);
-    }
+    if (forceStreams) for (const [key, row] of this.streams) this.flushStream(key, row);
     if (!this.rows.length) return this.chain;
     const rows = this.rows.splice(0);
     this.chain = this.chain
@@ -430,7 +510,11 @@ export class PageTrajectoryObserver {
   dispose() {
     this.disposed = true;
     if (this.timer) clearTimeout(this.timer);
-    if (this.streamTimer) clearTimeout(this.streamTimer);
+    for (const row of this.streams.values()) if (row.timer) clearTimeout(row.timer);
+    this.streams.clear();
+    this.streamOwners.clear();
+    this.pending.clear();
+    this.snapshotOwners.clear();
     this.mutation.disconnect();
     this.document.removeEventListener("mousemove", this.onMove);
     this.document.removeEventListener("click", this.onClick, true);
