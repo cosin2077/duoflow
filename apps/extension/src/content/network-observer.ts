@@ -695,16 +695,94 @@ export class NetworkObserver {
   };
 }
 
-function requestUrl(input: RequestInfo | URL): string {
-  if (typeof input === "string") return input;
+interface MetadataValue {
+  value?: unknown;
+  unavailable: boolean;
+}
+function nativeAccessor(prototype: object, key: string): (() => unknown) | undefined {
+  let owner: object | null = prototype;
+  const seen = new Set<object>();
+  while (owner && seen.size < 32 && !seen.has(owner)) {
+    seen.add(owner);
+    const descriptor = Object.getOwnPropertyDescriptor(owner, key);
+    if (descriptor) return descriptor.get;
+    owner = Object.getPrototypeOf(owner);
+  }
+  return undefined;
+}
+const requestGetters = (() => {
+  try {
+    if (typeof Request === "undefined") return {};
+    return {
+      url: nativeAccessor(Request.prototype, "url"),
+      method: nativeAccessor(Request.prototype, "method"),
+      headers: nativeAccessor(Request.prototype, "headers"),
+    };
+  } catch {
+    return {};
+  }
+})();
+const urlHrefGetter = (() => {
+  try {
+    return nativeAccessor(URL.prototype, "href");
+  } catch {
+    return undefined;
+  }
+})();
+const headersForEach = (() => {
+  try {
+    return Headers.prototype.forEach;
+  } catch {
+    return undefined;
+  }
+})();
+const mapForEach = Map.prototype.forEach;
+
+function metadataProperty(
+  input: unknown,
+  key: PropertyKey,
+  nativeGetter?: () => unknown,
+): MetadataValue {
+  if (input === null || (typeof input !== "object" && typeof input !== "function"))
+    return { unavailable: false };
+  if (nativeGetter) {
+    try {
+      return { value: Reflect.apply(nativeGetter, input, []), unavailable: false };
+    } catch {
+      /* This is not a native object of the expected type. */
+    }
+  }
+  try {
+    let owner: object | null = input;
+    const seen = new Set<object>();
+    while (owner && seen.size < 32 && !seen.has(owner)) {
+      seen.add(owner);
+      const descriptor = Object.getOwnPropertyDescriptor(owner, key);
+      if (descriptor)
+        return "value" in descriptor
+          ? { value: descriptor.value, unavailable: false }
+          : { unavailable: true };
+      owner = Object.getPrototypeOf(owner);
+    }
+    return { unavailable: owner !== null };
+  } catch {
+    return { unavailable: true };
+  }
+}
+function metadataString(value: unknown): string | undefined {
   if (
-    typeof input === "object" &&
-    input !== null &&
-    "href" in input &&
-    typeof input.href === "string"
+    value === null ||
+    ["string", "number", "boolean", "bigint", "undefined"].includes(typeof value)
   )
-    return input.href;
-  return (input as Request).url;
+    return String(value);
+  return undefined;
+}
+function requestUrl(input: RequestInfo | URL): string | undefined {
+  if (typeof input === "string") return input;
+  const url = metadataProperty(input, "url", requestGetters.url);
+  if (typeof url.value === "string") return url.value;
+  const href = metadataProperty(input, "href", urlHrefGetter);
+  return typeof href.value === "string" ? href.value : undefined;
 }
 
 function requestSummary(body: unknown): string | undefined {
@@ -721,20 +799,83 @@ function requestSummary(body: unknown): string | undefined {
   return "[binary body omitted]";
 }
 
-function safeRequestHeaders(value: HeadersInit | undefined): Record<string, string> | undefined {
-  if (value === undefined) return undefined;
+function safeRequestHeaders(value: unknown): {
+  headers?: Record<string, string>;
+  unavailable: boolean;
+} {
+  if (value === undefined) return { unavailable: false };
   try {
-    const headers = new Headers(value);
     const result: Record<string, string> = {};
-    headers.forEach((headerValue, name) => {
+    const add = (name: string, headerValue: string) => {
       if (Object.keys(result).length >= 100) return;
-      result[name] = SENSITIVE_PARAMETER.test(name)
-        ? "[redacted]"
-        : redactObservationSummary(headerValue).slice(0, 500);
+      Object.defineProperty(result, name, {
+        enumerable: true,
+        configurable: true,
+        writable: true,
+        value: SENSITIVE_PARAMETER.test(name)
+          ? "[redacted]"
+          : redactObservationSummary(headerValue).slice(0, 500),
+      });
+    };
+    if (headersForEach)
+      try {
+        Reflect.apply(headersForEach, value, [(text: string, name: string) => add(name, text)]);
+        return { headers: result, unavailable: false };
+      } catch {
+        /* Ordinary header dictionaries and tuple lists have no native header state. */
+      }
+    const entries: Array<[string, string]> = [];
+    let unavailable = false;
+    if (Array.isArray(value)) {
+      const length = metadataProperty(value, "length").value;
+      if (typeof length !== "number" || length > 100) return { unavailable: true };
+      for (let index = 0; index < length; index++) {
+        const pair = metadataProperty(value, String(index));
+        const name = metadataProperty(pair.value, "0"),
+          item = metadataProperty(pair.value, "1");
+        const field = name.unavailable ? undefined : metadataString(name.value);
+        const text = item.unavailable ? undefined : metadataString(item.value);
+        if (pair.unavailable || field === undefined || text === undefined) {
+          unavailable = true;
+          continue;
+        }
+        entries.push([field, text]);
+      }
+    } else if (value && typeof value === "object") {
+      let mapped = false;
+      try {
+        Reflect.apply(mapForEach, value, [
+          (item: unknown, name: unknown) => {
+            const field = metadataString(name),
+              text = metadataString(item);
+            if (field === undefined || text === undefined) unavailable = true;
+            else if (entries.length < 100) entries.push([field, text]);
+          },
+        ]);
+        mapped = true;
+      } catch {
+        /* This is a header dictionary or an unknown iterable. */
+      }
+      if (!mapped && metadataProperty(value, Symbol.iterator).value !== undefined)
+        return { unavailable: true };
+      const fields = mapped ? [] : Object.entries(Object.getOwnPropertyDescriptors(value));
+      for (const [name, descriptor] of fields.slice(0, 100)) {
+        if (!descriptor.enumerable) continue;
+        const text = "value" in descriptor ? metadataString(descriptor.value) : undefined;
+        if (text === undefined) {
+          unavailable = true;
+          continue;
+        }
+        entries.push([name, text]);
+      }
+    } else return { unavailable: true };
+    // Only primitive data reaches Headers normalization; host accessors/iterators stay untouched.
+    new Headers(entries).forEach((text, name) => {
+      add(name, text);
     });
-    return result;
+    return { headers: result, unavailable };
   } catch {
-    return undefined;
+    return { unavailable: true };
   }
 }
 
@@ -946,7 +1087,7 @@ export function installPageNetworkObserver(target: Window = window): { dispose()
   };
   const observeResponse = (
     response: Response,
-    metadata: { url: string; method: string; networkId: string; startedAt: number },
+    metadata: { url: string; method?: string; networkId: string; startedAt: number },
   ) => {
     const { startedAt, ...identity } = metadata;
     const timestamp = Date.now();
@@ -1062,49 +1203,71 @@ export function installPageNetworkObserver(target: Window = window): { dispose()
         this: unknown,
         ...args: Parameters<typeof fetch>
       ): Promise<Response> {
+        const startedAt = Date.now();
+        let request: Promise<Response>;
+        // Let the host consume its arguments first. Diagnostic reflection must not change transport.
+        try {
+          request = Reflect.apply(originalFetch, this, args);
+        } catch (error) {
+          request = Promise.reject(error);
+        }
         let metadata:
-          | { url: string; method: string; networkId: string; startedAt: number }
+          | { url: string; method?: string; networkId: string; startedAt: number }
           | undefined;
         try {
           const [input, init] = args;
           const url = requestUrl(input);
-          if (isNetworkUrl(url, target.location.href)) {
-            const method = (
-              init?.method ??
-              (typeof input === "object" && input !== null && "method" in input
-                ? String(input.method)
-                : "GET")
-            ).toUpperCase();
-            metadata = { url, method, networkId: networkId(), startedAt: Date.now() };
-            let headers: Record<string, string> | undefined;
+          if (url !== undefined && isNetworkUrl(url, target.location.href)) {
+            const unavailable: string[] = [];
+            const methodValue = metadataProperty(init, "method");
+            const methodInput =
+              methodValue.unavailable || methodValue.value !== undefined
+                ? methodValue
+                : metadataProperty(input, "method", requestGetters.method);
+            const methodText = methodInput.unavailable
+              ? undefined
+              : methodInput.value === undefined
+                ? "GET"
+                : metadataString(methodInput.value);
+            const method = methodText?.toUpperCase();
+            if (method === undefined) unavailable.push("method");
+            metadata = {
+              url,
+              ...(method === undefined ? {} : { method }),
+              networkId: networkId(),
+              startedAt,
+            };
+            const initHeaders = metadataProperty(init, "headers");
+            const headerValue =
+              initHeaders.unavailable || initHeaders.value !== undefined
+                ? initHeaders
+                : metadataProperty(input, "headers", requestGetters.headers);
+            const headerResult = headerValue.unavailable
+              ? { unavailable: true }
+              : safeRequestHeaders(headerValue.value);
+            if (headerResult.unavailable) unavailable.push("headers");
+            const body = metadataProperty(init, "body");
             let summary: string | undefined;
             let requestBytes: number | undefined;
-            let note: string | undefined;
-            try {
-              headers = safeRequestHeaders(
-                init?.headers ??
-                  (typeof input === "object" && input !== null && "headers" in input
-                    ? (input.headers as Headers)
-                    : undefined),
-              );
-            } catch {
-              note = "request headers unavailable";
-            }
-            try {
-              const body = init?.body;
-              summary = requestSummary(body);
-              requestBytes = stringBodyBytes(body);
-            } catch {
-              note = "request body unavailable";
+            if (body.unavailable) unavailable.push("body");
+            else {
+              try {
+                summary = requestSummary(body.value);
+                requestBytes = stringBodyBytes(body.value);
+              } catch {
+                unavailable.push("body");
+              }
             }
             post({
               type: "fetch",
               phase: "request",
               ...metadata,
-              timestamp: Date.now(),
-              ...(headers ? { headers } : {}),
+              timestamp: startedAt,
+              ...(headerResult.headers === undefined ? {} : { headers: headerResult.headers }),
               ...(summary === undefined ? {} : { summary }),
-              ...(note === undefined ? {} : { note }),
+              ...(unavailable.length
+                ? { note: `request ${unavailable.join(", ")} unavailable` }
+                : {}),
               ...(requestBytes === undefined ? {} : { requestBytes }),
             });
           }
@@ -1113,7 +1276,7 @@ export function installPageNetworkObserver(target: Window = window): { dispose()
         }
         let response: Response;
         try {
-          response = await Reflect.apply(originalFetch, this, args);
+          response = await request;
         } catch (error) {
           if (metadata) {
             const { startedAt, ...identity } = metadata,
@@ -1192,20 +1355,24 @@ export function installPageNetworkObserver(target: Window = window): { dispose()
         }
         return result;
       });
-      wrap("setRequestHeader", function (this: XMLHttpRequest, name: string, value: string) {
-        const result = Reflect.apply(originalSetHeader, this, [name, value]);
+      wrap("setRequestHeader", function (this: XMLHttpRequest, ...args: unknown[]) {
+        const result = Reflect.apply(originalSetHeader, this, args);
         if (disposed) return result;
         try {
+          const name = metadataString(args[0]),
+            value = metadataString(args[1]);
+          if (name === undefined || value === undefined) return result;
           const state = stateFor(this);
           if (Object.keys(state.headers).length < 100)
-            state.headers[String(name).slice(0, 100)] = SENSITIVE_PARAMETER.test(String(name))
+            state.headers[name.slice(0, 100)] = SENSITIVE_PARAMETER.test(name)
               ? "[redacted]"
-              : redactObservationSummary(String(value)).slice(0, 500);
+              : redactObservationSummary(value).slice(0, 500);
         } catch {
           /* The original header was accepted. */
         }
         return result;
       });
+
       wrap("send", function (this: XMLHttpRequest, ...args: unknown[]) {
         if (disposed) return Reflect.apply(originalSend, this, args);
         const state = stateFor(this);
