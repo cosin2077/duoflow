@@ -419,3 +419,5 @@ network_log 的原 API entries 保留响应 preview/WS/SSE/DOM/点击和既有 M
 修复后的正式正常manifest浏览器关键30案 **28/30**；两个失败分别是旧clone覆盖断言未按intrinsic更新，以及clear后复用旧prompt命中已有done。按真实合同和唯一新prompt修正，最终WeakMap构建受影响五案 **5/5**（13.2秒）：diagnostic override、Proxy入参/Worker/clear、Proxy返回、5MiB延后原件、HTTP7/10字节及双来源ZIP。其余网络/Worker/BFCache/WS/SSE本轮已经通过，不重复累计为一次全量绿色。过渡manifest探针与移除MAIN hook测试变体已删除，正式构建回归保留；临时调试导出/console已移除。最终两轴复核和main合入待补记。
 
 最终两轴固定21b7b18…b484c39通过：Standards复验初读失败后reads=2恢复原history、writes=0无空覆盖；Spec复验逐出/clear/Worker后headers不绑定Run B，header/restore都守4M并记损失，Response Proxy零trap及原件身份/正文保持。同一Response只采一次，无永久强根；Spec未独立做GC泄漏验证，两轴未重复浏览器。原四问题关闭，主线合入/复验随后记录。
+
+第1项已合 main af0c862；文档追加冲突核对后保留两侧证据。main 正式MV3重建、四文件 **87/87**、tsc 和关键真实Chrome **4/4**（10.6秒）通过：Proxy入参/原生日志/Worker/clear、Proxy返回开放流、5MiB后延读原件、HTTP7/10字节与双来源ZIP。全局账本仍51 mapped、真实账号/生产边界不变；按授权清理已合并网络worktree/分支及本任务临时诊断，保留main正式构建。没有push/deploy/publish。

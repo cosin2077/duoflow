@@ -33,4 +33,4 @@ Chrome后续增强按 [M0–M9](docs/research/kimi.md) 继续：任务基线/具
 
 - [x] 经用户明确授权完成主 Agent 五管理域的会话审批接线；浏览器验证及合入状态见 qa。
 
-- [ ] 第1项网络参数P1：零Proxy反射与正式只读webRequest已在隔离候选实施；API/HTTP来源明确分开、实际Run/call固定归属和预算缺段，定向/本机MV3已验；最终冻结复核和main集成待完成。
+- [x] 第1项网络参数P1：已合 main af0c862；零Proxy反射、只读webRequest、独立API/HTTP来源、事件时Run/call归属和预算缺段已验；完整区域和真实环境边界见 qa。
