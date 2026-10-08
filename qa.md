@@ -383,3 +383,5 @@ Workflow在真实目标工具审批前执行只读preflight，直接调用与发
 浏览器拒绝续跑暴露真实产品缺陷：已终结的失败工具消息 status=error 被模型上下文过滤，导致模型收不到用户拒绝回执。现在保留有 linked toolResult 的终结失败消息，仍排除中断助手输出和 notice；单测验证工具配对，实际 HTTP 续跑证明拒绝可达模型。第三用例首次因两个“新对话”同名导致选择歧义，夹具通过真实 UI 重命名后唯一切换，未降低业务断言。
 
 以上尚不覆盖真实 Provider/Google/用户 Chrome/OOPIF/生产 Linux，也不提升 51 mapped 区域的完整验收状态；本轮复核和合入结果在最终段落补记。临时 profile/HTTP 由 runner 清理，无 push/deploy/publish。
+
+两轴复核固定 eca5b94…6c7591d：Standards 未发现硬规范违反或新增确定阻断；Spec 静态及最小内存验证确认未确认 consent 不复用、manager/call_script 隔离、迟到切换跨 Worker 持久撤权及当前 UI 重新授权。复核未重复浏览器。另记录旧 UI 既有缺陷：审批异步完成回调可能使用旧 session 闭包，将已切换的对话选回；不影响本候选许可绑定，将在后续可用性修复中处理。
