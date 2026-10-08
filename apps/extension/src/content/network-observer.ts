@@ -828,13 +828,56 @@ function isNetworkUrl(input: string, base: string): boolean {
   }
 }
 
+const responseAccessors = (() => {
+  try {
+    return {
+      status: nativeAccessor(Response.prototype, "status"),
+      headers: nativeAccessor(Response.prototype, "headers"),
+      body: nativeAccessor(Response.prototype, "body"),
+    };
+  } catch {
+    return {};
+  }
+})();
+const responseClone = typeof Response === "undefined" ? undefined : Response.prototype.clone;
+const headerGet = typeof Headers === "undefined" ? undefined : Headers.prototype.get;
+const streamGetReader =
+  typeof ReadableStream === "undefined" ? undefined : ReadableStream.prototype.getReader;
+const readerRead =
+  typeof ReadableStreamDefaultReader === "undefined"
+    ? undefined
+    : ReadableStreamDefaultReader.prototype.read;
+const readerCancel =
+  typeof ReadableStreamDefaultReader === "undefined"
+    ? undefined
+    : ReadableStreamDefaultReader.prototype.cancel;
+const readerRelease =
+  typeof ReadableStreamDefaultReader === "undefined"
+    ? undefined
+    : ReadableStreamDefaultReader.prototype.releaseLock;
+function responseStatus(response: Response): number | undefined {
+  try {
+    return responseAccessors.status
+      ? (Reflect.apply(responseAccessors.status, response, []) as number)
+      : undefined;
+  } catch {
+    return undefined;
+  }
+}
 function responseHeader(response: Response, name: string): string {
   try {
-    return response.headers.get(name) ?? "";
+    if (!responseAccessors.headers || !headerGet) return "";
+    const headers = Reflect.apply(responseAccessors.headers, response, []);
+    return Reflect.apply(headerGet, headers, [name]) ?? "";
   } catch {
     return "";
   }
 }
+
+// A diagnostic clone must stay alive while its original remains owned by the caller.
+// In Node 22, Undici's clone finalizer can otherwise cancel the original tee branch.
+// Weak keys release both when the caller releases the original; never sample one twice.
+const diagnosticResponseClones = new WeakMap<Response, Response>();
 
 async function sampleResponse(
   response: Response,
@@ -844,11 +887,32 @@ async function sampleResponse(
   if (/event-stream/iu.test(contentType)) return { note: "event-stream body not sampled" };
   const length = Number.parseInt(responseHeader(response, "content-length") || "-1", 10);
   if (length > MAX_RESPONSE_BYTES) return { note: "response exceeds 5 MiB; body not sampled" };
-  const clone = response.clone();
-  if (!clone.body) return { summary: "" };
-  const reader = clone.body.getReader();
+  if (
+    responseStatus(response) === undefined ||
+    !responseClone ||
+    !responseAccessors.body ||
+    !streamGetReader ||
+    !readerRead ||
+    !readerCancel ||
+    !readerRelease
+  )
+    return { note: "response metadata unavailable" };
+  if (diagnosticResponseClones.has(response)) return { note: "response already sampled" };
+  const clone = Reflect.apply(responseClone, response, []) as Response;
+  diagnosticResponseClones.set(response, clone);
+  const body = Reflect.apply(
+    responseAccessors.body,
+    clone,
+    [],
+  ) as ReadableStream<Uint8Array> | null;
+  if (!body) return { summary: "" };
+  const reader = Reflect.apply(
+    streamGetReader,
+    body,
+    [],
+  ) as ReadableStreamDefaultReader<Uint8Array>;
   const cancel = () => {
-    void reader.cancel().catch(() => undefined);
+    void (Reflect.apply(readerCancel, reader, []) as Promise<void>).catch(() => undefined);
   };
   signal.addEventListener("abort", cancel, { once: true });
   const chunks: Uint8Array[] = [];
@@ -856,7 +920,9 @@ async function sampleResponse(
   try {
     signal.throwIfAborted();
     while (true) {
-      const { value, done } = await reader.read();
+      const { value, done } = await (Reflect.apply(readerRead, reader, []) as Promise<
+        ReadableStreamReadResult<Uint8Array>
+      >);
       signal.throwIfAborted();
       if (done) break;
       size += value.byteLength;
@@ -875,7 +941,7 @@ async function sampleResponse(
   } finally {
     signal.removeEventListener("abort", cancel);
     cancel();
-    reader.releaseLock();
+    Reflect.apply(readerRelease, reader, []);
   }
 }
 
@@ -1031,12 +1097,7 @@ export function installPageNetworkObserver(target: Window = window): { dispose()
     const { startedAt, ...identity } = metadata;
     const timestamp = Date.now();
     const responseBytes = declaredLength(responseHeader(response, "content-length"));
-    let status: number | undefined;
-    try {
-      status = response.status;
-    } catch {
-      /* Response metadata is optional. */
-    }
+    const status = responseStatus(response);
     const entry = {
       type: "fetch" as const,
       phase: "response" as const,

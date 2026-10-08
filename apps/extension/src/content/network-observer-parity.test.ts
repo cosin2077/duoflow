@@ -181,15 +181,14 @@ describe("fixed complete network observer source and request contract", () => {
         expect(await oracle.target.fetch("/diagnostic")).toBe(oracleResponse);
         expect(await native.target.fetch("/diagnostic")).toBe(nativeResponse);
         await vi.waitFor(() => expect(native.rows).toHaveLength(2));
-        if (mode === "clone" || mode === "body-read") {
-          expect(oracle.rows).toHaveLength(1);
-          expect(native.rows[1]).toMatchObject({
-            phase: "response",
-            status: 201,
-            note: "response body unavailable",
-          });
-          expect(native.rows[1]?.summary).toBeUndefined();
-        } else expect(normalize(native.rows)).toEqual(normalize(oracle.rows));
+        // Native intrinsics intentionally bypass caller-defined accessors/methods.
+        if (mode === "clone" || mode === "body-read") expect(oracle.rows).toHaveLength(1);
+        expect(native.rows[1]).toMatchObject({
+          phase: "response",
+          status: mode === "no-body" ? 204 : 201,
+          summary: mode === "no-body" ? "" : "fixture response",
+        });
+        expect(native.rows[1]?.contentType).toBe("text/plain");
         expect(await nativeResponse.text()).toBe(mode === "no-body" ? "" : "fixture response");
         expect(native.original).toHaveBeenCalledOnce();
       } finally {

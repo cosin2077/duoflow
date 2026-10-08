@@ -408,3 +408,10 @@ network_log 的原 API entries 保留响应 preview/WS/SSE/DOM/点击和既有 M
 原六个getter/继承/XHR浏览器合同全部通过，Proxy get/getOwnPropertyDescriptor/getPrototypeOf具有abort副作用时反射数为0、signal未abort、服务器恰好一次POST及正确body/header。初轮触发早于Worker就绪导致native历史缺失，前移同步监听注册并补夹具就绪预检；首安装监听前的历史不补造。clear测试曾按随机主键选择旧调用，改为当次新callId；Node Request本身会反射dict，零反射单测用宿主stub隔离增量，真实Chrome提供原生证据。API init元数据/UTF-8字节现在明确未知，实际字节在browser HTTP来源，Oracle保持原始结果并登记该差异。
 
 候选尚待两轴复核与 main 集成。整体账本仍固定0.77.1/51 mapped；真实Provider/Google/用户Chrome/OOPIF/生产Linux无新增，不push/deploy/publish。
+
+
+网络候选两轴固定21b7b18复现并修复四项：Spec P1的迟到onSendHeaders在pending逐出后把旧请求重建到新Run、Proxy Response诊断getter abort原流，以及P2 header补充越过4M预算；Standards P2首次storage.get失败永久不可恢复。现在before/headers分阶段，缺失headers状态不生成新owner；Response/Headers/clone/body/reader使用捕获intrinsic，未知或Proxy响应省略诊断；所有追加、header更新、恢复和持久化共用预算裁剪，缓存字符量避免每次全序列化；首次加载失败可在后续操作重试，不覆盖历史。新增迟到逐出、首读故障和header预算回归通过。
+
+同时定位Node22.12内置Undici回收问题：独立进程实际捕获原件stream被cancel，reason为“Response object has been garbage collected”，不是采样reader读错分支。弱键绑定原Response和diagnostic clone，一份原件仅采样一次，caller释放原件后可回收；Node延后读取原件的严格断言已恢复且通过。独立副本普通/强制GC共12次原件完整；共享最终代码10文件 **239/239**、tsc、凭据审计通过。原生Chrome同样验证诊断超5MiB后bodyUsed=false，5,242,881字节逐字节一致，以及Proxy Response零trap/未abort/原身份/完整开放正文/服务器一次。
+
+修复后的正式正常manifest浏览器关键30案 **28/30**；两个失败分别是旧clone覆盖断言未按intrinsic更新，以及clear后复用旧prompt命中已有done。按真实合同和唯一新prompt修正，最终WeakMap构建受影响五案 **5/5**（13.2秒）：diagnostic override、Proxy入参/Worker/clear、Proxy返回、5MiB延后原件、HTTP7/10字节及双来源ZIP。其余网络/Worker/BFCache/WS/SSE本轮已经通过，不重复累计为一次全量绿色。过渡manifest探针与移除MAIN hook测试变体已删除，正式构建回归保留；临时调试导出/console已移除。最终两轴复核和main合入待补记。

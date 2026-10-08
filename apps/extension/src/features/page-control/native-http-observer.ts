@@ -157,7 +157,8 @@ function bodySummary(
 export class NativeHttpObserver {
   private entries: Entry[] = [];
   private pending = new Map<string, RequestState>();
-  private readonly ready: Promise<void>;
+  private loaded = false;
+  private bufferChars = 0;
   private chain: Promise<void> = Promise.resolve();
   private dirty = false;
   private bufferDiscarded = 0;
@@ -173,19 +174,25 @@ export class NativeHttpObserver {
       record(owner: CaptureOwner, entry: NativeHttpEntry): void;
       gap?(owner: CaptureOwner): void;
     },
-  ) {
-    this.ready = storage.get(STORAGE_KEY).then((data) => {
-      const result = StateSchema.safeParse(data[STORAGE_KEY]);
-      if (result.success) {
-        this.entries = result.data.entries;
-        this.bufferDiscarded = result.data.bufferDiscarded;
-        this.pendingDiscarded = result.data.pendingDiscarded;
-        this.pending = new Map(result.data.pending.map((row) => [row.entry.requestId, row]));
-      }
-    });
+  ) {}
+  private async load(): Promise<void> {
+    if (this.loaded) return;
+    const data = await this.storage.get(STORAGE_KEY);
+    const result = StateSchema.safeParse(data[STORAGE_KEY]);
+    if (data[STORAGE_KEY] !== undefined && !result.success)
+      throw domainError("INVALID_MESSAGE", "Native HTTP history is invalid");
+    if (result.success) {
+      this.entries = result.data.entries;
+      this.bufferChars = this.entries.reduce((total, row) => total + JSON.stringify(row).length, 0);
+      this.bufferDiscarded = result.data.bufferDiscarded;
+      this.pendingDiscarded = result.data.pendingDiscarded;
+      this.pending = new Map(result.data.pending.map((row) => [row.entry.requestId, row]));
+    }
+    this.loaded = true;
+    if (this.trim()) this.saveSoon();
   }
   private work<T>(fn: () => T | Promise<T>): Promise<T> {
-    const next = this.chain.then(() => this.ready).then(fn);
+    const next = this.chain.then(() => this.load()).then(fn);
     this.chain = next.then(
       () => undefined,
       () => undefined,
@@ -202,6 +209,7 @@ export class NativeHttpObserver {
   }
   private async persist() {
     if (!this.dirty) return;
+    this.trim();
     await this.storage.set({
       [STORAGE_KEY]: {
         entries: this.entries,
@@ -221,17 +229,23 @@ export class NativeHttpObserver {
       }
     }
     this.entries.push(entry);
-    let chars = this.entries.reduce((total, row) => total + JSON.stringify(row).length, 0);
-    while (this.entries.length > MAX_ENTRIES || chars > MAX_CHARS) {
-      const removed = this.entries.shift();
-      if (removed) {
-        chars -= JSON.stringify(removed).length;
-        this.bufferDiscarded++;
-      }
-    }
+    this.bufferChars += JSON.stringify(entry).length;
+    this.trim();
     this.saveSoon();
   }
-  accept(phase: Entry["phase"], event: HttpEvent): Promise<void> {
+  private trim(): number {
+    let removedCount = 0;
+    while (this.entries.length > MAX_ENTRIES || this.bufferChars > MAX_CHARS) {
+      const removed = this.entries.shift();
+      if (removed) {
+        this.bufferChars -= JSON.stringify(removed).length;
+        this.bufferDiscarded++;
+        removedCount++;
+      }
+    }
+    return removedCount;
+  }
+  accept(phase: Entry["phase"] | "headers", event: HttpEvent): Promise<void> {
     // No blocking/auth callbacks, extension traffic, subframes or guessed physical documents.
     if (
       event.type !== "xmlhttprequest" ||
@@ -243,7 +257,9 @@ export class NativeHttpObserver {
       return Promise.resolve();
     // Sanitize before asynchronous storage; raw headers/body never enter persistent state.
     const safeUrl = redactNetworkUrl(event.url, event.url);
-    const safeHeaders = headers(phase === "request" ? event.requestHeaders : event.responseHeaders);
+    const safeHeaders = headers(
+      phase === "request" || phase === "headers" ? event.requestHeaders : event.responseHeaders,
+    );
     const safeBody = phase === "request" ? bodySummary(event.requestBody) : {};
     let observedOwner: CaptureOwner | undefined;
     try {
@@ -253,8 +269,18 @@ export class NativeHttpObserver {
     }
     return this.work(() => {
       let state = this.pending.get(event.requestId);
-      if (phase === "request") {
-        if (!state || state.entry.url !== safeUrl || state.entry.phase === "redirect") {
+      if (
+        phase === "headers" &&
+        (!state ||
+          state.entry.tabId !== event.tabId ||
+          (state.entry.documentId !== undefined && event.documentId !== state.entry.documentId))
+      )
+        return;
+      if (phase === "request" || phase === "headers") {
+        if (
+          phase === "request" &&
+          (!state || state.entry.url !== safeUrl || state.entry.phase === "redirect")
+        ) {
           const hop = state ? state.hop + 1 : 0;
           state = {
             hop,
@@ -287,6 +313,7 @@ export class NativeHttpObserver {
           }
           if (state.entry.documentId) this.append(EntrySchema.parse(state.entry), state.owner);
         }
+        if (!state) return;
         if (state.entry.documentId === undefined && event.documentId) {
           state.entry.documentId = event.documentId;
           this.append(EntrySchema.parse(state.entry), state.owner);
@@ -296,7 +323,12 @@ export class NativeHttpObserver {
           const row = this.entries.findLast(
             (entry) => entry.networkId === state?.entry.networkId && entry.phase === "request",
           );
-          if (row) row.headers = safeHeaders;
+          if (row) {
+            const before = JSON.stringify(row).length;
+            row.headers = safeHeaders;
+            this.bufferChars += JSON.stringify(row).length - before;
+            this.trim();
+          }
         }
         this.saveSoon();
         return;
@@ -378,6 +410,7 @@ export class NativeHttpObserver {
         },
       });
       this.entries = kept;
+      this.bufferChars = kept.reduce((total, row) => total + JSON.stringify(row).length, 0);
       this.dirty = false;
       return { cleared: old.length - kept.length };
     });
@@ -424,7 +457,7 @@ export function installNativeHttpObserver(
     return undefined;
   };
   const sent = (event: chrome.webRequest.OnSendHeadersDetails) => {
-    void observer.accept("request", event).catch(() => undefined);
+    void observer.accept("headers", event).catch(() => undefined);
   };
   const response = (event: chrome.webRequest.OnResponseStartedDetails) => {
     void observer.accept("response", event).catch(() => undefined);
