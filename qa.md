@@ -415,3 +415,5 @@ network_log 的原 API entries 保留响应 preview/WS/SSE/DOM/点击和既有 M
 同时定位Node22.12内置Undici回收问题：独立进程实际捕获原件stream被cancel，reason为“Response object has been garbage collected”，不是采样reader读错分支。弱键绑定原Response和diagnostic clone，一份原件仅采样一次，caller释放原件后可回收；Node延后读取原件的严格断言已恢复且通过。独立副本普通/强制GC共12次原件完整；共享最终代码10文件 **239/239**、tsc、凭据审计通过。原生Chrome同样验证诊断超5MiB后bodyUsed=false，5,242,881字节逐字节一致，以及Proxy Response零trap/未abort/原身份/完整开放正文/服务器一次。
 
 修复后的正式正常manifest浏览器关键30案 **28/30**；两个失败分别是旧clone覆盖断言未按intrinsic更新，以及clear后复用旧prompt命中已有done。按真实合同和唯一新prompt修正，最终WeakMap构建受影响五案 **5/5**（13.2秒）：diagnostic override、Proxy入参/Worker/clear、Proxy返回、5MiB延后原件、HTTP7/10字节及双来源ZIP。其余网络/Worker/BFCache/WS/SSE本轮已经通过，不重复累计为一次全量绿色。过渡manifest探针与移除MAIN hook测试变体已删除，正式构建回归保留；临时调试导出/console已移除。最终两轴复核和main合入待补记。
+
+最终两轴固定21b7b18…b484c39通过：Standards复验初读失败后reads=2恢复原history、writes=0无空覆盖；Spec复验逐出/clear/Worker后headers不绑定Run B，header/restore都守4M并记损失，Response Proxy零trap及原件身份/正文保持。同一Response只采一次，无永久强根；Spec未独立做GC泄漏验证，两轴未重复浏览器。原四问题关闭，主线合入/复验随后记录。
