@@ -188,6 +188,10 @@ export class ProviderFixtureServer {
   private pending = new Set<ServerResponse>();
   readonly barrierRequests = new Map<string, number>();
   readonly networkDataRequests = new Map<string, number>();
+  readonly passiveRequests = new Map<
+    string,
+    { count: number; method: string; body: string; header?: string }
+  >();
   readonly observedSocketSends: Array<{ marker: string | null; body: string }> = [];
   private barrierResponses = new Map<string, ServerResponse>();
   readonly metricRequests = new Map<
@@ -244,6 +248,26 @@ export class ProviderFixtureServer {
 
     this.primary = createServer(async (request, response) => {
       response.setHeader("access-control-allow-origin", "*");
+      if (request.url?.startsWith("/network-passive?")) {
+        const marker = new URL(request.url, "http://fixture.test").searchParams.get("marker");
+        const chunks: Buffer[] = [];
+        for await (const chunk of request) chunks.push(Buffer.from(chunk));
+        const payload = {
+          method: request.method ?? "",
+          body: Buffer.concat(chunks).toString("utf8"),
+          ...(request.headers["x-fixture"] === undefined
+            ? {}
+            : { header: String(request.headers["x-fixture"]) }),
+        };
+        if (marker)
+          this.passiveRequests.set(marker, {
+            count: (this.passiveRequests.get(marker)?.count ?? 0) + 1,
+            ...payload,
+          });
+        response.setHeader("content-type", "application/json");
+        response.end(JSON.stringify(payload));
+        return;
+      }
       if (request.url?.startsWith("/network-data")) {
         const marker = new URL(request.url, "http://fixture.test").searchParams.get("marker");
         if (marker)

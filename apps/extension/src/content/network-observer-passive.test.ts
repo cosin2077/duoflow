@@ -1,0 +1,317 @@
+import { createHash } from "node:crypto";
+import vm from "node:vm";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { readUpstreamFile } from "../../../../scripts/upstream-snapshot.mjs";
+import { installPageNetworkObserver, PAGE_OBSERVER_CHANNEL } from "./network-observer";
+
+const source = (
+  await readUpstreamFile(
+    "userscript/tampermonkey.web-assist.js",
+    process.cwd(),
+    "8dcf9eecec288abcf55e9ce8f3055e094d0535aa",
+  )
+).toString("utf8");
+const start = source.indexOf("  // ---------- D2.5. 网络/DOM"),
+  end = source.indexOf("  // ---------- D2. DOM 编辑工具辅助", start);
+if (start < 0 || end < start) throw Error("Fixed network region missing");
+const region = source.slice(start, end);
+const cleanups: Array<() => void> = [];
+afterEach(() => {
+  for (const cleanup of cleanups.splice(0)) cleanup();
+  vi.restoreAllMocks();
+});
+function harness(kind: "original" | "native" | "upstream") {
+  const rows: Array<Record<string, unknown>> = [];
+  const calls: Array<unknown[]> = [];
+  const original = vi.fn<typeof fetch>(async (input, init) => {
+    const request = new Request(
+      typeof input === "string" ? new URL(input, "https://passive.test") : input,
+      init,
+    );
+    return new Response(
+      JSON.stringify({
+        method: request.method,
+        body: await request.text(),
+        header: request.headers.get("x-fixture"),
+      }),
+      { headers: { "content-type": "application/json" } },
+    );
+  });
+  class Xhr extends EventTarget {
+    open() {
+      return "opened";
+    }
+    setRequestHeader(...args: unknown[]) {
+      calls.push(args);
+      return "header-result";
+    }
+    send() {
+      return "sent";
+    }
+  }
+  const target = Object.assign(new EventTarget(), {
+    location: { origin: "https://passive.test", href: "https://passive.test/page" },
+    fetch: original,
+    XMLHttpRequest: Xhr,
+    postMessage(message: Record<string, unknown>) {
+      if (message.direction === "observation") rows.push(message.entry as Record<string, unknown>);
+      if (message.webAssistNetwork) rows.push(message);
+    },
+  });
+  if (kind === "native") {
+    const capture = installPageNetworkObserver(target as unknown as Window);
+    cleanups.push(capture.dispose);
+    target.dispatchEvent(
+      new MessageEvent("message", {
+        source: target as unknown as MessageEventSource,
+        origin: target.location.origin,
+        data: { channel: PAGE_OBSERVER_CHANNEL, direction: "ready" },
+      }),
+    );
+  } else if (kind === "upstream") {
+    let nextId = 0;
+    vm.runInNewContext(`${region}\ninstallNetHook();`, {
+      window: target,
+      unsafeWindow: target,
+      location: target.location,
+      URL,
+      Date,
+      TextEncoder,
+      TextDecoder,
+      setTimeout,
+      clearTimeout,
+      console: { log() {} },
+      uid: () => `fixture-${++nextId}`,
+      captureTrajectoryNetwork() {},
+      trajectoryBrowserObserver: { resolve: () => null },
+    });
+  }
+  return { target, rows, calls, original };
+}
+function getterInit(field: "method" | "headers" | "body") {
+  let reads = 0;
+  const init: RequestInit = {
+    method: "POST",
+    body: "fixture body",
+    headers: { "x-fixture": "first" },
+  };
+  Object.defineProperty(init, field, {
+    get() {
+      ++reads;
+      return field === "method"
+        ? reads === 1
+          ? "POST"
+          : "GET"
+        : field === "body"
+          ? reads === 1
+            ? "fixture body"
+            : "changed body"
+          : { "x-fixture": reads === 1 ? "first" : "changed" };
+    },
+    enumerable: true,
+  });
+  return { init, reads: () => reads };
+}
+describe("passive network hooks preserve original argument consumption", () => {
+  it("pins the complete latest source for the differential", () => {
+    expect(createHash("sha256").update(region).digest("hex")).toBe(
+      "203de16ec28d68fa28b8a70c652120783758745a15ea121278c0c4733c4aa687",
+    );
+  });
+  it.each(["method", "headers", "body"] as const)(
+    "does not evaluate an init.%s getter before or after the original fetch",
+    async (field) => {
+      const base = harness("original"),
+        native = harness("native");
+      const baseline = getterInit(field),
+        observed = getterInit(field);
+      const expected = await (await base.target.fetch("/data", baseline.init)).json();
+      const response = await native.target.fetch("/data", observed.init);
+      expect(await response.json()).toEqual(expected);
+      expect(observed.reads()).toBe(baseline.reads());
+      if (field !== "body") expect(observed.reads()).toBe(1);
+      expect(native.original).toHaveBeenCalledOnce();
+      expect(native.original).toHaveBeenCalledWith("/data", observed.init);
+      const request = native.rows.find((row) => row.phase === "request");
+      expect(request?.note).toBe(`request ${field} unavailable`);
+      if (field === "method") expect(request?.method).toBeUndefined();
+      if (field === "headers") expect(request?.headers).toBeUndefined();
+      if (field === "body") {
+        expect(request?.summary).toBeUndefined();
+        expect(request?.requestBytes).toBeUndefined();
+      }
+    },
+  );
+  it("records the native fix to upstream's getter-induced invalid method", async () => {
+    const upstream = harness("upstream"),
+      params = getterInit("method");
+    await expect(upstream.target.fetch("/data", params.init)).rejects.toThrow();
+    expect(params.reads()).toBe(2);
+    expect(upstream.original).toHaveBeenCalledOnce();
+  });
+  it("preserves the original thrown getter error and invokes it exactly once", async () => {
+    const native = harness("native");
+    let reads = 0;
+    const failure = new TypeError("fixture-only getter failure");
+    const init: RequestInit = {};
+    Object.defineProperty(init, "method", {
+      get() {
+        reads++;
+        throw failure;
+      },
+    });
+    await expect(native.target.fetch("/error", init)).rejects.toBe(failure);
+    expect(reads).toBe(1);
+    expect(native.original).toHaveBeenCalledOnce();
+    expect(JSON.stringify(native.rows)).not.toContain(failure.message);
+  });
+  it("retains standard Request method and headers without consuming its input body", async () => {
+    const native = harness("native");
+    const input = new Request("https://passive.test/request", {
+      method: "POST",
+      headers: { "x-fixture": "request" },
+      body: "request body",
+    });
+    const response = await native.target.fetch(input);
+    expect(await response.json()).toMatchObject({ method: "POST", header: "request" });
+    const row = native.rows.find((row) => row.phase === "request");
+    expect(row).toMatchObject({
+      phase: "request",
+      method: "POST",
+      headers: Object.fromEntries(input.headers.entries()),
+    });
+    expect(row?.requestBytes).toBeUndefined();
+  });
+  it("forwards XHR header receiver, extra arguments and the original return exactly", () => {
+    const base = harness("original"),
+      native = harness("native"),
+      upstream = harness("upstream");
+    const marker = { fixture: "extra argument" };
+    for (const h of [base, native, upstream]) {
+      const xhr = new h.target.XMLHttpRequest();
+      expect(
+        Reflect.apply(h.target.XMLHttpRequest.prototype.setRequestHeader, xhr, [
+          "x-fixture",
+          "value",
+          marker,
+        ]),
+      ).toBe("header-result");
+      expect(h.calls).toEqual([["x-fixture", "value", marker]]);
+      expect(h.calls[0]?.[2]).toBe(marker);
+    }
+  });
+  it("does not coerce XHR header objects a second time solely for diagnostics", () => {
+    let reads = 0;
+    const value = {
+      toString() {
+        reads++;
+        return "fixture value";
+      },
+    };
+    class OriginalXhr extends EventTarget {
+      open() {}
+      send() {}
+      setRequestHeader(_name: unknown, header: unknown) {
+        String(header);
+        return "ok";
+      }
+    }
+    const target = Object.assign(new EventTarget(), {
+      location: { href: "https://passive.test", origin: "https://passive.test" },
+      XMLHttpRequest: OriginalXhr,
+      postMessage() {},
+    });
+    const capture = installPageNetworkObserver(target as unknown as Window);
+    cleanups.push(capture.dispose);
+    const xhr = new target.XMLHttpRequest();
+    expect(
+      Reflect.apply(target.XMLHttpRequest.prototype.setRequestHeader, xhr, ["x-fixture", value]),
+    ).toBe("ok");
+    expect(reads).toBe(1);
+  });
+  it("does not re-read header dictionary accessors or coerce their object values for diagnostics", async () => {
+    const native = harness("native");
+    let accessors = 0,
+      coercions = 0;
+    const headers = { "x-public": "public" };
+    Object.defineProperty(headers, "x-fixture", {
+      enumerable: true,
+      get() {
+        accessors++;
+        return {
+          toString() {
+            coercions++;
+            return "first";
+          },
+        };
+      },
+    });
+    expect(
+      await (await native.target.fetch("/headers", { method: "POST", headers })).json(),
+    ).toMatchObject({ header: "first" });
+    expect(accessors).toBe(1);
+    expect(coercions).toBe(1);
+    const row = native.rows.find((row) => row.phase === "request");
+    expect(row?.headers).toEqual({ "x-public": "public" });
+    expect(row?.note).toBe("request headers unavailable");
+  });
+  it("does not call a method object's coercion again", async () => {
+    const native = harness("native");
+    let calls = 0;
+    const method = {
+      toString() {
+        calls++;
+        return "POST";
+      },
+    };
+    const params: RequestInit = { body: "fixture body", headers: { "x-fixture": "first" } };
+    Object.defineProperty(params, "method", { value: method, enumerable: true });
+    expect(await (await native.target.fetch("/method", params)).json()).toMatchObject({
+      method: "POST",
+      body: "fixture body",
+      header: "first",
+    });
+    expect(calls).toBe(1);
+    const row = native.rows.find((row) => row.phase === "request");
+    expect(row?.method).toBeUndefined();
+    expect(row?.note).toBe("request method unavailable");
+    expect(row?.summary).toBe("fixture body");
+  });
+  it("captures native Map headers without invoking an overridden forEach", async () => {
+    const native = harness("native");
+    const headers = new Map([["x-fixture", "first"]]);
+    let custom = 0;
+    Object.defineProperty(headers, "forEach", {
+      value: () => {
+        custom++;
+        throw Error("fixture override");
+      },
+    });
+    const init: RequestInit = { method: "POST", headers: headers as unknown as HeadersInit };
+    expect(await (await native.target.fetch("/map", init)).json()).toMatchObject({
+      header: "first",
+    });
+    expect(custom).toBe(0);
+    expect(native.rows.find((row) => row.phase === "request")?.headers).toEqual({
+      "x-fixture": "first",
+    });
+  });
+  it("leaves an unknown custom header iterator solely to the original request", async () => {
+    const native = harness("native");
+    let iterations = 0;
+    const headers = {
+      *[Symbol.iterator]() {
+        iterations++;
+        yield ["x-fixture", "first"] as [string, string];
+      },
+    };
+    const init: RequestInit = { method: "POST", headers: headers as unknown as HeadersInit };
+    expect(await (await native.target.fetch("/iterator", init)).json()).toMatchObject({
+      header: "first",
+    });
+    expect(iterations).toBe(1);
+    const row = native.rows.find((row) => row.phase === "request");
+    expect(row?.headers).toBeUndefined();
+    expect(row?.note).toBe("request headers unavailable");
+  });
+});
