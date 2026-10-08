@@ -366,6 +366,9 @@ Workflow在真实目标工具审批前执行只读preflight，直接调用与发
 
 最终11文件279/279定向、扩展tsc、MV3构建、10文件Biome错误级、凭据/diff检查通过；未重跑全项目单测。一次选择器引号语法错误导致两份零业务测试，修正后才计上述结果。真实WS夹具初次误按running判断工具等待，依据RunStatus改waiting_tool且等待实际close后通过；保留业务归属断言。
 
-冻结最终候选/专属Chromium profile/实际MV3 0.77.1/本机HTTP、WS及脚本化Provider完整24/24通过（约1.1分钟）：既有网络/CSP/clear/原Response/身体异常/描述符、真实Worker两次停止与BFCache、轨迹分类ZIP/请求原文和原图/停止记录/失败反思；新增HTTP服务端只发3字节并保持10字节声明正文，任务已结束时request/response概要已落盘，真实POST“你😀”7字节、声明响应10字节、服务器只一次，原完整“响应😀”仍可读，ZIP无正文/无重复pending或响应；重复执行内容bundle仍单指针与入口；同页两Run waiting_tool时实际WS activity/close同原Run/call；EventSource第1连接发送后断开并自动第2次连接，另一Run成为当前工具后释放stage2，至少两批activity及error/显式close都属原Run/call，正文未入记录。SSE故障为本机服务端fixture，不能声称真实网站普遍兼容。
+冻结最终候选/专属Chromium profile/实际MV3 0.77.1/本机HTTP、WS及脚本化Provider完整24/24通过（约1.1分钟）：既有网络/CSP/clear/原Response/正文异常/描述符、真实Worker两次停止与BFCache、轨迹分类ZIP/请求原文和原图/停止记录/失败反思；新增HTTP服务端只发3字节并保持10字节声明正文，任务已结束时request/response概要已落盘，真实POST“你😀”7字节、声明响应10字节、服务器只一次，原完整“响应😀”仍可读，ZIP无正文/无重复pending或响应；重复执行内容bundle仍单指针与入口；同页两Run waiting_tool时实际WS activity/close同原Run/call；EventSource第1连接发送后断开并自动第2次连接，另一Run成为当前工具后释放stage2，至少两批activity及error/显式close都属原Run/call，正文未入记录。SSE故障为本机服务端fixture，不能声称真实网站普遍兼容。
 
 全局账本继续固定0.77.1/51 mapped，完整最新367行和其余区域仍需全部行为/失败恢复/适用视觉验收；真实Provider、Google OAuth/Drive、用户Chrome/OOPIF、生产Server/Linux没有新增验收。总体目标保持未完成，本轮不发布新版本或改生产。
+
+
+已经ecc3194合入main并重建：11文件279/279定向、扩展tsc、凭据审计通过，24份正式MV3与731e7d7候选逐字节一致。main六项关键实际Chromium复验通过：Worker停止/BFCache、重复注入单实例、HTTP持正文先结束任务的7/10字节落盘与ZIP、双Run WS归属、SSE实际断线自动重连与显式close归属；完整24项属于冻结候选。origin/main已fetch且完全包含于main；严格源码验收仍51 mapped。按授权清理已合并分支/worktree及任务日志/测试产物，保留main正式MV3；完整对齐和真实环境目标保持未完成。
