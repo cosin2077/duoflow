@@ -385,3 +385,5 @@ Workflow在真实目标工具审批前执行只读preflight，直接调用与发
 以上尚不覆盖真实 Provider/Google/用户 Chrome/OOPIF/生产 Linux，也不提升 51 mapped 区域的完整验收状态；本轮复核和合入结果在最终段落补记。临时 profile/HTTP 由 runner 清理，无 push/deploy/publish。
 
 两轴复核固定 eca5b94…6c7591d：Standards 未发现硬规范违反或新增确定阻断；Spec 静态及最小内存验证确认未确认 consent 不复用、manager/call_script 隔离、迟到切换跨 Worker 持久撤权及当前 UI 重新授权。复核未重复浏览器。另记录旧 UI 既有缺陷：审批异步完成回调可能使用旧 session 闭包，将已切换的对话选回；不影响本候选许可绑定，将在后续可用性修复中处理。
+
+会话审批已合 main（merge bb26a10）。main 正式 MV3 重建后 **75/75 审批/Grant/RPC、13/13 Core 上下文、3/3 真实专属 Chromium** 复验通过（11.1 秒）。无再次专项确认；已合并审批分支/worktree及本任务临时提案按授权清理，未合并网络候选保留。
