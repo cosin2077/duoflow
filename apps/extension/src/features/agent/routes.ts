@@ -12,10 +12,13 @@ import {
   RpcRequestSchema,
   type RpcResponse,
   RunIdSchema,
+  ToolCallIdSchema,
 } from "@web-assist/contracts";
 import { z } from "zod";
 import { isTrustedExtensionPage } from "../settings/access";
 import type { DocumentBinding } from "../supervisor/document-registry";
+import type { ApprovalSelection } from "../tools/approval-scope";
+import type { ConversationApprovalView } from "../tools/conversation-manager-approval";
 import { LatestRequestError } from "../trajectory/recorder";
 import type { FileRange, FileSystemService } from "./file-system";
 import type { StartAgentInput } from "./workflow";
@@ -113,7 +116,11 @@ interface AgentRouteWorkflow {
     request: { kind: "user" | "programmatic"; code: string },
   ): Promise<void>;
   getPendingApproval?(runId: AgentRun["id"]): Promise<unknown>;
-  resolveApproval?(runId: AgentRun["id"], decision: "approve" | "reject"): Promise<void>;
+  resolveApproval?(
+    runId: AgentRun["id"],
+    decision: "approve" | "reject",
+    selection?: ApprovalSelection,
+  ): Promise<void>;
 }
 
 interface AgentRouteDocuments {
@@ -139,6 +146,8 @@ export interface AgentMessageHandlerOptions {
   workflow: Promise<AgentRouteWorkflow>;
   documents: AgentRouteDocuments;
   extensionId: string;
+  activateApprovalView?(view: ConversationApprovalView): Promise<void>;
+  approvalViewIntent?(view: ConversationApprovalView): Promise<void>;
   getFileSystem?: () => FileSystemService | undefined;
   /**
    * Streams a file through the browser download manager. Keeping this behind
@@ -231,7 +240,24 @@ const QueueReorderSchema = z
   })
   .strict();
 const ResolveApprovalSchema = z
-  .object({ runId: RunIdSchema, decision: z.enum(["approve", "reject"]) })
+  .object({
+    runId: RunIdSchema,
+    decision: z.enum(["approve", "reject"]),
+    selection: z
+      .object({
+        callId: ToolCallIdSchema,
+        conversationViewId: z.string().uuid().optional(),
+      })
+      .strict()
+      .optional(),
+  })
+  .strict();
+const ApprovalViewSchema = z
+  .object({
+    viewId: z.string().uuid(),
+    revision: z.number().int().nonnegative(),
+    conversationId: ConversationIdSchema.optional(),
+  })
   .strict();
 const ResolveRecoverySchema = z
   .object({ runId: RunIdSchema, decision: z.enum(["resume", "discard"]) })
@@ -363,8 +389,36 @@ export function createAgentMessageHandler(options: AgentMessageHandlerOptions) {
     }
     const request = parsedRequest.data;
     try {
-      const workflow = await options.workflow;
       const trustedPage = isTrustedExtensionPage(sender, options.extensionId);
+      if (request.method === "agent.approval.view") {
+        const report = ApprovalViewSchema.parse(request.params);
+        if (
+          sender.id !== options.extensionId ||
+          !sender.documentId ||
+          (sender.frameId ?? 0) !== 0 ||
+          !options.activateApprovalView
+        )
+          throw domainError("PERMISSION_DENIED", "Invalid approval view sender");
+        const view: ConversationApprovalView = {
+          id: `${sender.documentId}:${report.viewId}`,
+          uiDocumentId: sender.documentId,
+          revision: report.revision,
+          extensionPage: trustedPage,
+          ...(sender.tab?.id === undefined ? {} : { tabId: sender.tab.id }),
+          ...(report.conversationId === undefined ? {} : { conversationId: report.conversationId }),
+        };
+        // Sender identity scopes this revocation to its own UI document.
+        // Record intent before any asynchronous document/recovery checks.
+        await options.approvalViewIntent?.(view);
+        if (!trustedPage) {
+          const target = await targetForSender(sender, options.documents, options.recoverDocument);
+          if (target.chromeDocumentId !== sender.documentId)
+            throw domainError("STALE_TARGET", "The approval view document changed");
+        }
+        await options.activateApprovalView(view);
+        return success(request, { accepted: true });
+      }
+      const workflow = await options.workflow;
       const authorizeRun = async (runId: AgentRun["id"]) => {
         if (trustedPage) return;
         const snapshot = await workflow.getSnapshot(runId);
@@ -654,12 +708,39 @@ export function createAgentMessageHandler(options: AgentMessageHandlerOptions) {
           return success(request, await workflow.getPendingApproval(runId));
         }
         case "agent.approval.resolve": {
-          const { runId, decision } = ResolveApprovalSchema.parse(request.params);
+          const { runId, decision, selection } = ResolveApprovalSchema.parse(request.params);
           await authorizeRun(runId);
           if (!workflow.resolveApproval) {
             throw domainError("NOT_FOUND", "Approval workflow is unavailable");
           }
-          await workflow.resolveApproval(runId, decision);
+          if (selection?.conversationViewId !== undefined) {
+            if (
+              decision !== "approve" ||
+              sender.id !== options.extensionId ||
+              !sender.documentId ||
+              (sender.frameId ?? 0) !== 0
+            )
+              throw domainError("PERMISSION_DENIED", "Invalid conversation approval sender");
+            if (!trustedPage) {
+              const target = await targetForSender(
+                sender,
+                options.documents,
+                options.recoverDocument,
+              );
+              if (target.chromeDocumentId !== sender.documentId)
+                throw domainError("STALE_TARGET", "The approval view document changed");
+            }
+          }
+          if (selection === undefined) await workflow.resolveApproval(runId, decision);
+          else
+            await workflow.resolveApproval(runId, decision, {
+              callId: selection.callId,
+              ...(selection.conversationViewId === undefined
+                ? {}
+                : {
+                    conversationViewId: `${sender.documentId}:${selection.conversationViewId}`,
+                  }),
+            });
           return success(request, { resolved: true });
         }
         case "agent.rename":

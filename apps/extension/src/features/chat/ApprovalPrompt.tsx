@@ -2,6 +2,7 @@ import type { CanonicalMessage, ToolCall } from "@web-assist/contracts";
 import { AlertTriangle } from "lucide-react";
 import { useEffect, useState } from "react";
 import { chromeArtifactSource } from "../artifacts/source";
+import { type ApprovalScope, isConversationManager } from "../tools/approval-scope";
 import {
   type ApprovalAttachmentMetadata,
   conversationAttachmentIds,
@@ -14,12 +15,14 @@ export function ApprovalPrompt({
   call,
   messages = [],
   error,
+  allowConversation = false,
   onResolve,
 }: {
   call: ToolCall;
   messages?: readonly CanonicalMessage[] | undefined;
   error?: string | undefined;
-  onResolve(decision: "approve" | "reject"): void;
+  allowConversation?: boolean | undefined;
+  onResolve(decision: "approve" | "reject", scope?: ApprovalScope): void;
 }) {
   const [attachmentMetadata, setAttachmentMetadata] = useState<
     ReadonlyMap<string, ApprovalAttachmentMetadata>
@@ -54,7 +57,10 @@ export function ApprovalPrompt({
   }, [call.name, conversationIdsKey, requestedIdsKey]);
 
   return (
-    <section className="wa-approval-prompt" aria-labelledby={`approval-title-${call.id}`}>
+    <section
+      className={`wa-approval-prompt${allowConversation && isConversationManager(call.name) ? " wa-approval-conversation" : ""}`}
+      aria-labelledby={`approval-title-${call.id}`}
+    >
       <AlertTriangle aria-hidden="true" />
       <div>
         <h3 id={`approval-title-${call.id}`}>需要批准的操作</h3>
@@ -63,14 +69,34 @@ export function ApprovalPrompt({
           {call.capability.risk} · {call.capability.effect} · 当前 Run 与站点
         </p>
         <pre>{toolApprovalDetails(call, attachmentMetadata)}</pre>
+        {allowConversation && isConversationManager(call.name) ? (
+          <p>
+            本会话允许后，此管理工具的后续写操作不再询问，包含不同正文、资源、操作类型和作用域；其他工具单独授权。切换对话、刷新或关闭审批界面后失效。
+          </p>
+        ) : null}
         {error ? <p role="alert">{error}</p> : null}
         <div className="wa-approval-actions">
           <button type="button" onClick={() => onResolve("reject")}>
             拒绝
           </button>
-          <button type="button" onClick={() => onResolve("approve")}>
+          <button
+            type="button"
+            onClick={(event) => {
+              if (event.isTrusted) onResolve("approve", "once");
+            }}
+          >
             批准并继续
           </button>
+          {allowConversation && isConversationManager(call.name) ? (
+            <button
+              type="button"
+              onClick={(event) => {
+                if (event.isTrusted) onResolve("approve", "conversation");
+              }}
+            >
+              本会话允许
+            </button>
+          ) : null}
         </div>
       </div>
     </section>

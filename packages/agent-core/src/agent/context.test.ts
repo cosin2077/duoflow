@@ -41,6 +41,37 @@ function message(
 }
 
 describe("projectModelContext", () => {
+  it("keeps finalized failed tool receipts while excluding interrupted assistant output", () => {
+    const callId = ToolCallIdSchema.parse(createId("tool"));
+    const assistant = CanonicalMessageSchema.parse({
+      ...message("assistant", ""),
+      toolCallIds: [callId],
+      toolCalls: [{ id: "rejected-write", name: "manage_system_prompt", arguments: {} }],
+    });
+    const failure = CanonicalMessageSchema.parse({
+      ...message("tool", "用户拒绝了此工具调用"),
+      status: "error",
+      toolCallIds: [callId],
+      toolResult: {
+        toolCallId: "rejected-write",
+        name: "manage_system_prompt",
+        result: "用户拒绝了此工具调用",
+        status: "failed",
+        outputTrust: "trusted-status",
+      },
+    });
+    const interrupted = CanonicalMessageSchema.parse({
+      ...message("assistant", "incomplete output"),
+      status: "error",
+    });
+    const messages = [message("user", "update prompt"), assistant, failure, interrupted];
+    for (const completeHistory of [false, true]) {
+      const projected = projectModelContext(messages, { contextWindow: 1000, completeHistory });
+      expect(projected).toEqual(messages.slice(0, 3));
+      expect(projected[2]?.toolResult?.toolCallId).toBe(projected[1]?.toolCalls?.[0]?.id);
+    }
+  });
+
   it("reduces local context budget by the model calibration factor", () => {
     const messages = [
       message("system", "system"),

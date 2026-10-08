@@ -18,6 +18,7 @@
 | 会话行最近LLM请求JSON导出、CSP沙箱viewer | 已合入main0ed8e21；HTTP原文、真实Worker停止后下载、停录拒绝旧请求、沙箱文本预览和原图字节通过本机MV3验证；默认手动开启是登记差异，真实账号与全区域仍待验 |
 | 网络安装恢复与编辑区过滤 | ea5d05f已随75c992e合入main，补齐API getter/失败slot/同步ready、头部和采样异常；固定8dc真实DOM/privacy函数及15项本机MV3通过，完整网络region继续mapped |
 | 网络概要时序、字节/耗时和长连接归属 | 6913963/731e7d7已随ecc3194合入main：响应到达即记录概要、采样只更新诊断；字符串UTF-8量/有效声明长度/安全错误名经严格后台落盘；按连接保留live owner，error后重连不转移，实际close释放；24项本机MV3通过，完整367行仍待验 |
+| 管理工具会话审批 | 用户本轮已明确批准；Main/SidePanel 接线完成，五管理域固定源差分及真实 MV3 回归见 qa；刷新/关闭/切换撤权为明确原生边界，每次仍签精确调用 grant |
 | Main/Inline操作指针同步、明确暂停及隐藏撤销、内嵌离线Logo | 768ae9c/74d53dd已随9c5ce32合入main；固定源状态差分及六项本机MV3通过；普通点击/输入不暂停，指针控件视口内定位并避让入口；全区域及真实环境仍待验 |
 
 ## 固定基线
@@ -33,7 +34,7 @@
 
 ## 已实施的本轮增量
 
-- Tools / Skills / Memory / System Prompt / Scripts五个独立管理域，版本/revision CAS、主Agent逐次审批、编辑源码/参数/说明遮蔽及原token回写；旧混合工具退休。
+- Tools / Skills / Memory / System Prompt / Scripts五个独立管理域，版本/revision CAS、主Agent一次审批或显式会话许可、编辑源码/参数/说明遮蔽及原token回写；旧混合工具退休。
 - callable脚本同run创建、读取和按需调用；真实文档/源码绑定、嵌套工具审批、停止/超时、归档往返；生命周期不自动执行callable。
 - 任务用量持久化、上下文估算、Remote Control 20秒短轮询、最大化/恢复、栈顶Esc、关闭设置确认及偏好保存、延迟布局折叠、通知投递未确认状态。
 - 最大输出预算默认60000，可配置1..1000000；按窗口20%收敛。UI/导入导出/管理工具、输入预算和Provider请求使用同一冻结值。

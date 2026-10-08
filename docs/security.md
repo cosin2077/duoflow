@@ -9,6 +9,7 @@
 - 页面和 content script 不接收 Provider、搜索或 Server 原始凭据；扩展页通过可信来源校验管理设置。
 - MAIN world 与网站共处，不是安全隔离沙箱。USER_SCRIPT 特权 broker 校验发送者、文档、Hook/代码 revision 和一次执行 token。
 - 工具定义摘要、调用参数、Run、站点和有效期决定授权；工具/代码变更需要重新核验。模型输出和网页文本不能生成有效授权。
+- 主 Agent 的 Tools/Skills/System Prompt/Scripts/Memory 写操作可选择“批准并继续”或黄色警示的“本会话允许”。后者仅复用同会话、同源、同工具定义及仍有效审批界面的明确许可；包含不同正文、资源、动作和作用域。切换对话、刷新/关闭审批界面后失效，普通隐藏标签不撤权。每次复用仍预检并签发精确调用 grant、复核文档/租约/取消；其他工具、call_script、Inline、Hook、子任务独立审批，没有持久 always。
 - `read_only` 阻止业务写入；`guarded` 按风险请求审批；`autonomous` 与用户启用的 full-access 会放宽部分审批。配置/Hook 等显式确认策略和工具专用策略仍由 Dispatcher 执行。
 - 中断工具按 `safe/reconcile/never` 恢复。未知外部写入不能因 HTTP 200、模型声称完成或 Run completed 就自动判定成功。
 - 页面动态工具与 Runtime Plugin 绑定当前文档，持久页面工具需可信扩展 UI 审批并绑定 Origin；导航、撤权、变更代码不能继承未经复核的权力。
