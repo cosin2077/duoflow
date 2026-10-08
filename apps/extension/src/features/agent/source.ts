@@ -12,9 +12,9 @@ import {
   ToolCallSchema,
 } from "@web-assist/contracts";
 import { z } from "zod";
-
 import { createChromeRpcClient } from "../../platform/messaging/client";
 import { subscribeChromeRunSnapshots } from "../../platform/messaging/streams";
+import type { ApprovalSelection, ApprovalViewReport } from "../tools/approval-scope";
 
 export interface AgentSource {
   current(): Promise<AgentSessionSnapshot | undefined>;
@@ -78,7 +78,12 @@ export interface AgentSource {
   runQueued(runId: AgentRun["id"]): Promise<AgentSessionSnapshot>;
   stop(runId: AgentRun["id"]): Promise<void>;
   getPendingApproval?(runId: AgentRun["id"]): Promise<ToolCall | undefined>;
-  resolveApproval?(runId: AgentRun["id"], decision: "approve" | "reject"): Promise<void>;
+  reportApprovalView?(report: ApprovalViewReport): Promise<void>;
+  resolveApproval?(
+    runId: AgentRun["id"],
+    decision: "approve" | "reject",
+    selection?: ApprovalSelection,
+  ): Promise<void>;
   subscribe(listener: (run: AgentRun, eventType?: RunEventType) => void): () => void;
 }
 
@@ -227,8 +232,15 @@ export const chromeAgentSource: AgentSource = {
     const value = await createChromeRpcClient().call("agent.approval.get", { runId });
     return value === undefined ? undefined : ToolCallSchema.parse(value);
   },
-  async resolveApproval(runId, decision) {
-    await createChromeRpcClient().call("agent.approval.resolve", { runId, decision });
+  async reportApprovalView(report) {
+    await createChromeRpcClient().call("agent.approval.view", report);
+  },
+  async resolveApproval(runId, decision, selection) {
+    await createChromeRpcClient().call("agent.approval.resolve", {
+      runId,
+      decision,
+      ...(selection === undefined ? {} : { selection }),
+    });
   },
   subscribe: subscribeChromeRunSnapshots,
 };

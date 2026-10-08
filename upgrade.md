@@ -96,3 +96,5 @@ Script/Tool复用原生Acorn函数表达式与JSON Schema校验（含number/null
 
 
 隔离网络参数消费候选：诊断不额外求值普通Fetch getter/对象转换，XHR保留全部参数与原生转换，未知method/headers显式省略；覆盖自定义iterator的unknown回执。仍有Proxy反射中断请求的P1，不作为main功能。Chrome webRequest在测试变体证明可无反射取得实际HTTP值，原生产品接线继续待完成，证据见qa。
+
+主 Agent 五管理域提供显式“本会话允许”，许可绑定物理文档与审批界面；每次复用保留版本、预检、精确调用签名、租约及取消守卫。Chrome session 存储支持 Worker 重建，切换/刷新/关闭后撤销；普通后台浏览不撤权。其他工具和 callable 执行独立审批；无长期 always。证据见 qa。

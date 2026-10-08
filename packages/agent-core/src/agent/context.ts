@@ -166,7 +166,12 @@ export function projectModelContext(
   options: ContextProjectionOptions,
 ): CanonicalMessage[] {
   const complete = messages.filter(
-    (message) => message.status === "complete" && message.kind !== "notice",
+    (message) =>
+      message.kind !== "notice" &&
+      (message.status === "complete" ||
+        (message.role === "tool" &&
+          message.status === "error" &&
+          message.toolResult !== undefined)),
   );
   const latestSummaryIndex = complete.findLastIndex(
     (message) => message.contextSummary !== undefined,

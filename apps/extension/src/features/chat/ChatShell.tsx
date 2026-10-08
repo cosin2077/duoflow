@@ -13,6 +13,7 @@ import type {
 import { type PointerEventHandler, useState } from "react";
 import type { ResolvedArtifact } from "../artifacts/service";
 import type { ClipEntry } from "../research/clips";
+import type { ApprovalScope } from "../tools/approval-scope";
 import { ActionMenu } from "./ActionMenu";
 import { ActivityBar } from "./ActivityBar";
 import { ApprovalPrompt } from "./ApprovalPrompt";
@@ -39,7 +40,8 @@ export interface ChatShellProps {
   activeRunId?: RunId | undefined;
   activity?: ConversationActivityState | undefined;
   onResolveRecovery?: ((decision: "resume" | "discard") => void) | undefined;
-  onResolveApproval?: ((decision: "approve" | "reject") => void) | undefined;
+  allowConversationApproval?: boolean;
+  onResolveApproval?: ((decision: "approve" | "reject", scope?: ApprovalScope) => void) | undefined;
   onSelectConversation?: ((runId: AgentRun["id"]) => void) | undefined;
   onStartTrajectoryRecording?: ((runId: AgentRun["id"]) => Promise<boolean> | boolean) | undefined;
   onPreviewLatestRequest?: ((runId: AgentRun["id"]) => Promise<{ record: unknown }>) | undefined;
@@ -151,6 +153,7 @@ export function ChatShell({
   activity,
   onResolveRecovery,
   onResolveApproval,
+  allowConversationApproval,
   onSelectConversation,
   onStartTrajectoryRecording,
   onExportTrajectory,
@@ -394,6 +397,7 @@ export function ChatShell({
       {pendingApproval && onResolveApproval ? (
         <ApprovalPrompt
           call={pendingApproval}
+          allowConversation={allowConversationApproval}
           messages={messages}
           error={approvalError}
           onResolve={onResolveApproval}
