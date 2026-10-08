@@ -113,8 +113,14 @@ describe("owned browser observations", () => {
       });
     await vi.advanceTimersByTimeAsync(1000);
     await observer.flush();
-    const stream = rows().find((r) => r.category === "network" && r.data.phase === "messages");
-    expect(stream?.data).toMatchObject({ count: 10, characters: 50 });
+    const stream = rows().find((r) => r.category === "network" && r.data.phase === "activity");
+    expect(stream?.data).toMatchObject({
+      networkId: "socket",
+      incoming: 10,
+      incomingChars: 50,
+      outgoing: 0,
+      outgoingChars: 0,
+    });
     expect(stream?.owner.runId).toBe("one");
     expect(JSON.stringify(rows())).not.toContain("socket-private");
   });

@@ -22,7 +22,7 @@
 - [ ] A04/A06：51个Client mapped区域的全部可观察行为/失败恢复/适用视觉差分；单测和映射数量不能替代区域完成证据。
 - [x] A06上下文主链：自动持久摘要、完整输入预算复检、摘要中Worker恢复与已存摘要幂等复用通过；全分支差分仍属于A06未完成范围。
 - [x] console-capture完整30行固定差分、页面500条历史/真实Worker恢复/clear/导航及文档水位防护通过；该区域提升native-upgrade-verified，见qa。
-- [x] 网络观察固定330行的Fetch/XHR/WS/SSE/DOM/点击差分补强，复核缺陷已修；真实MV3网络、Worker和BFCache9项通过。已追加部分安装失败/八类getter恢复/同步ready重入、Fetch headers/clone/read/无body固定源差分及最新编辑区过滤；本机MV315项通过，同源iframe仅top接收为登记原生差异。完整区域仍为mapped；最新网络/轨迹字段、DOM观察幂等及其全区域差分继续待验。
+- [x] 网络观察固定330行的Fetch/XHR/WS/SSE/DOM/点击差分补强，复核缺陷已修；真实MV3网络、Worker和BFCache9项通过。已追加部分安装失败/八类getter恢复/同步ready重入、Fetch headers/clone/read/无body固定源差分及最新编辑区过滤；本机MV315项通过，同源iframe仅top接收为登记原生差异。完整区域仍为mapped；最新响应概要时序、UTF-8请求量/声明响应长度、耗时/安全错误名与WS/SSE连接归属已补，严格落盘和实际MV324项通过；重复内容脚本注入保持单指针/入口已有现场证据。完整367行全部可观察分支及源码区域验收继续待完成。
 - [ ] A07：明确目标账号/数据后验真实Provider、OAuth/Drive、生产Server、用户Chrome/OOPIF和双向恢复；本轮本机fixture不代表外部验收。
 - [ ] 真实Linux/systemd/Bubblewrap隔离与沙箱可用性；本轮launcher握手测试不代替目标部署。
 - [ ] A09：大入口和历史内部兼容模块的独立维护评估，不删除旧用户数据。
