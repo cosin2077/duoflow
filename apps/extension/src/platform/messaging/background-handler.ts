@@ -59,6 +59,7 @@ export interface BackgroundMessageHandlerDependencies {
   lifecycleHooks?: (request: RpcRequest, sender: BackgroundMessageSender) => Promise<unknown>;
   registerDocument(request: RpcRequest, sender: BackgroundMessageSender): Promise<unknown>;
   captureRecording?: (request: RpcRequest, sender: BackgroundMessageSender) => Promise<unknown>;
+  captureNativeHttp?: (request: RpcRequest, sender: BackgroundMessageSender) => Promise<unknown>;
   captureConsole(request: RpcRequest, sender: BackgroundMessageSender): Promise<unknown> | unknown;
   routeAgent(request: RpcRequest, sender: BackgroundMessageSender): Promise<unknown>;
   fallback(message: unknown): Promise<unknown>;
@@ -230,6 +231,11 @@ export function createBackgroundMessageHandler(dependencies: BackgroundMessageHa
       request.method === "console.capture.snapshot"
     ) {
       return Promise.resolve(dependencies.captureConsole(request, sender));
+    }
+    if (request.method === "network.native.read" || request.method === "network.native.clear") {
+      if (!dependencies.captureNativeHttp)
+        return failure(request, "PERMISSION_DENIED", "Native HTTP observations unavailable");
+      return dependencies.captureNativeHttp(request, sender);
     }
     if (request.method === "recording.observations") {
       if (!dependencies.captureRecording)

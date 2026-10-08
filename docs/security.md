@@ -4,7 +4,7 @@
 
 ## 权限与执行
 
-默认 `<all_urls>`、`document_start` 页面注入是产品选择。Chrome 内部页面和商店不能普通注入；文件 URL 需要单独允许。`debugger` 用于 CDP，`tabs`/`webNavigation` 用于文档和导航，`userScripts` 用于受控用户代码；bookmarks/history/nativeMessaging 为可选权限。清单见 [wxt.config.ts](../apps/extension/wxt.config.ts)。
+默认 `<all_urls>`、`document_start` 页面注入是产品选择。Chrome 内部页面和商店不能普通注入；文件 URL 需要单独允许。`debugger` 用于 CDP，`tabs`/`webNavigation` 用于文档和导航，`webRequest` 仅被动读取浏览器 HTTP 事件（无 blocking/auth），`userScripts` 用于受控用户代码；bookmarks/history/nativeMessaging 为可选权限。清单见 [wxt.config.ts](../apps/extension/wxt.config.ts)。
 
 - 页面和 content script 不接收 Provider、搜索或 Server 原始凭据；扩展页通过可信来源校验管理设置。
 - MAIN world 与网站共处，不是安全隔离沙箱。USER_SCRIPT 特权 broker 校验发送者、文档、Hook/代码 revision 和一次执行 token。
@@ -30,7 +30,7 @@ OAuth 使用 PKCE/state、回调和 scope 绑定；managed broker 与直连授�
 
 ## 页面、网络与本机
 
-- DOM/网络记录、页面工具与 fetched content 都是不可信数据。网络观察不记录原始鉴权 Header，URL/请求摘要按规则脱敏。
+- DOM/网络记录、页面工具与 fetched content 都是不可信数据。网络观察不记录原始鉴权 Header，URL/请求摘要按规则脱敏。MAIN 不反射未知 Fetch 参数或遍历 XHR 非字符串正文；实际 HTTP 元数据由 Chrome webRequest 按顶层物理文档采集，排除扩展和子 frame 请求。原生日志不猜 Fetch/XHR/SSE 关联，正文只作有界诊断，不进入网络轨迹；文件路径、二进制/流式/超预算内容省略。
 - 可信点击通过 CDP Input 生成浏览器事件；这不承诺网站所有交互、权限提示或反自动化条件都可满足。
 - HTML 产物默认安全预览；显式运行预览在无同源权限的 sandbox 中执行内联脚本，限制网络、表单、子 frame 和 Worker。
 - 浏览器直连抓取路径限制公网 IP literal；域名抓取需要具备 DNS/IP 验证的 Server/Companion transport。Server 逐跳校验与 IP pinning 防止重定向/重绑定进入私网。

@@ -192,7 +192,12 @@ export const test = base.extend<TestFixtures & TestOptions, WorkerFixtures>({
         optional_permissions?: string[];
         [key: string]: unknown;
       };
-      manifest.permissions = [...new Set([...manifest.permissions, "nativeMessaging"])];
+      manifest.permissions = [
+        ...new Set([
+          ...manifest.permissions,
+          ...(nativeMessagingRequired ? ["nativeMessaging"] : []),
+        ]),
+      ];
       manifest.optional_permissions = (manifest.optional_permissions ?? []).filter(
         (permission) => permission !== "nativeMessaging",
       );

@@ -397,6 +397,23 @@ export function installContentExecutor(): InstalledContentExecutor {
     pageAutomation,
     lifecycleHooks,
     {
+      ...(topDocument
+        ? {
+            nativeHttp: {
+              read: async (limit: number) => {
+                await documentRegistrationReady();
+                return background.call("network.native.read", {
+                  documentId: identity.documentId,
+                  limit,
+                });
+              },
+              clear: async () => {
+                await documentRegistrationReady();
+                return background.call("network.native.clear", { documentId: identity.documentId });
+              },
+            },
+          }
+        : {}),
       retryPageAnnotation: (record) =>
         background.call("research.annotation.v3.retry", {
           pageUrl: record.pageKey,

@@ -374,6 +374,16 @@ Workflow在真实目标工具审批前执行只读preflight，直接调用与发
 已经ecc3194合入main并重建：11文件279/279定向、扩展tsc、凭据审计通过，24份正式MV3与731e7d7候选逐字节一致。main六项关键实际Chromium复验通过：Worker停止/BFCache、重复注入单实例、HTTP持正文先结束任务的7/10字节落盘与ZIP、双Run WS归属、SSE实际断线自动重连与显式close归属；完整24项属于冻结候选。origin/main已fetch且完全包含于main；严格源码验收仍51 mapped。按授权清理已合并分支/worktree及任务日志/测试产物，保留main正式MV3；完整对齐和真实环境目标保持未完成。
 
 
+## 2026-10-08：被动网络参数消费候选，尚未集成
+
+隔离 `feature/network-passive-contract` 基于main eca5b94；首候选92963cb。固定8dcf9ee完整367行仍为直接源码差分；最新b49f939165ecc487ab811829b3b4fa7a13637dc6 / Client0.78.14的该区域SHA仍203de16ec28d68fa28b8a70c652120783758745a15ea121278c0c4733c4aa687，没有继承整版本完成状态。0.78.14另有注解/锚点hover、focus与阅读结果类型增量待对齐。
+
+已复现并修正普通Fetch选项getter改变POST/headers/body、错误getter额外读取、XHR setRequestHeader丢额外参数/额外对象转换；两轴又复现XHR.open重复method/url对象转换及自定义Headers/Map/tuple/dictionary iterator导致日志记录未发送值，已加unknown处理和回归。最终8文件206/206定向、扩展完整tsc、MV3构建、Biome错误级/凭据/diff通过。专属Chromium/实际MV30.77.1/本机HTTP与脚本化Provider6/6通过：method/headers/body getter与未包装native iframe Fetch的返回及消费次数一致，服务器method/body/header与请求仅一次；继承数据字段、XHR header/open对象转换和状态保持；network_log未知字段不假造GET/0。
+
+未关闭的P1：metadataProperty的descriptor/prototype反射会执行Proxy traps；即使原fetch先调用，trap仍可abort当前请求，且虚拟method可被误记GET。两轴为只读/内存复验，不能据上述绿色范围宣称被动透明或整个区域完成。候选保持隔离，不合main。额外实际Chromium探针1/1通过：仅测试profile复制manifest加入webRequest并移除MAIN hook，Chrome onBeforeRequest/onSendHeaders/onResponseStarted取得Proxy实际POST/正文/头部/同requestId与物理docID，reflection=0；这是原生路径可行性，不是产品已接线，正式manifest没有新增权限。后续需接入不读取页面参数对象的原生采集、保留API类别/归属/clear/恢复及响应预览合同，全部验证后再复核合并。
+
+main仍eca5b94且干净；审批候选f91ee94及其待批准补丁保持独立。全局账本仍0.77.1/51 mapped，真实账号、Provider、OAuth/Drive、用户Chrome/OOPIF及生产Linux无新增验收。没有push/deploy/publish。
+
 ## 2026-10-08 会话管理许可与拒绝后续跑
 
 用户明确批准专项接线与配套文档；基于 main eca5b94，基础候选 f91ee94。本轮接入 Main/SidePanel 的“批准并继续”与黄色“本会话允许”，五管理域按同会话/origin/定义/目标物理文档及审批 UI 复用；每次仍签新 exact-call grant、预检并复核租约/取消。Inline、Hook、子任务、call_script 和其他工具独立授权，无持久 always。切换/刷新/关闭界面撤权，普通隐藏标签不撤权。
@@ -387,3 +397,25 @@ Workflow在真实目标工具审批前执行只读preflight，直接调用与发
 两轴复核固定 eca5b94…6c7591d：Standards 未发现硬规范违反或新增确定阻断；Spec 静态及最小内存验证确认未确认 consent 不复用、manager/call_script 隔离、迟到切换跨 Worker 持久撤权及当前 UI 重新授权。复核未重复浏览器。另记录旧 UI 既有缺陷：审批异步完成回调可能使用旧 session 闭包，将已切换的对话选回；不影响本候选许可绑定，将在后续可用性修复中处理。
 
 会话审批已合 main（merge bb26a10）。main 正式 MV3 重建后 **75/75 审批/Grant/RPC、13/13 Core 上下文、3/3 真实专属 Chromium** 复验通过（11.1 秒）。无再次专项确认；已合并审批分支/worktree及本任务临时提案按授权清理，未合并网络候选保留。
+
+
+## 2026-10-08 第1项：零参数反射与原生 HTTP 候选
+
+接续网络候选并同步 main bb26a10；文档冲突保留两侧证据。P1 修复方向已落地：metadataProperty 对未知对象不执行 descriptor/prototype 反射，Fetch 不读取 init 字典，XHR 非字符串正文不遍历/coerce；传输 method/headers/有界正文、requestId/redirect hop/物理文档来自正式 manifest 的只读 Chrome webRequest，无 blocking/auth，也不 attach debugger。
+
+network_log 的原 API entries 保留响应 preview/WS/SSE/DOM/点击和既有 MAIN 水位；nativeHttp 是独立 browser HTTP 来源，api=unknown，不把并发或重定向猜作 Fetch/XHR/SSE。原生历史全局 1000 条/4M字符、256 在途/正文8KiB/32段、100头/字段预算，排除 extension 和非顶层请求；原始鉴权头、文件路径、二进制和 streaming 正文不持久保存。buffer/pending 丢弃计数跨 Worker 保存；在途状态被逐出时，其原 recording owner 明确缺段。记录网络 metadata 时按最早事件 Run/call 固定并持久恢复，不把正文/头值写入轨迹，task结束后不迁移至新 Run。清空保留在途终态，持久清空失败保留原生历史。
+
+定向 10 文件 **235/235** 通过；新增预算/缺段后两文件 **22/22**、tsc、构建、Biome错误级、凭据/diff通过。真实专属 Chromium149/正式 MV3 0.77.1/本机 HTTP 与脚本化 Provider：首轮关键 **25/26** 通过，唯一失败是旧导出断言未分两条观察来源；HTTP7/10字节、原Response正文和服务器单请求断言已通过。修正来源断言后 **4/4** 通过（17.7秒），覆盖正式 Proxy零反射/Worker/clear、实际HTTP字节及双来源ZIP、WS/SSE跨Run和重连归属。此时最终预算计数修正仅单测/类型通过，最终冻结构建补验仍待完成。
+
+原六个getter/继承/XHR浏览器合同全部通过，Proxy get/getOwnPropertyDescriptor/getPrototypeOf具有abort副作用时反射数为0、signal未abort、服务器恰好一次POST及正确body/header。初轮触发早于Worker就绪导致native历史缺失，前移同步监听注册并补夹具就绪预检；首安装监听前的历史不补造。clear测试曾按随机主键选择旧调用，改为当次新callId；Node Request本身会反射dict，零反射单测用宿主stub隔离增量，真实Chrome提供原生证据。API init元数据/UTF-8字节现在明确未知，实际字节在browser HTTP来源，Oracle保持原始结果并登记该差异。
+
+候选尚待两轴复核与 main 集成。整体账本仍固定0.77.1/51 mapped；真实Provider/Google/用户Chrome/OOPIF/生产Linux无新增，不push/deploy/publish。
+
+
+网络候选两轴固定21b7b18复现并修复四项：Spec P1的迟到onSendHeaders在pending逐出后把旧请求重建到新Run、Proxy Response诊断getter abort原流，以及P2 header补充越过4M预算；Standards P2首次storage.get失败永久不可恢复。现在before/headers分阶段，缺失headers状态不生成新owner；Response/Headers/clone/body/reader使用捕获intrinsic，未知或Proxy响应省略诊断；所有追加、header更新、恢复和持久化共用预算裁剪，缓存字符量避免每次全序列化；首次加载失败可在后续操作重试，不覆盖历史。新增迟到逐出、首读故障和header预算回归通过。
+
+同时定位Node22.12内置Undici回收问题：独立进程实际捕获原件stream被cancel，reason为“Response object has been garbage collected”，不是采样reader读错分支。弱键绑定原Response和diagnostic clone，一份原件仅采样一次，caller释放原件后可回收；Node延后读取原件的严格断言已恢复且通过。独立副本普通/强制GC共12次原件完整；共享最终代码10文件 **239/239**、tsc、凭据审计通过。原生Chrome同样验证诊断超5MiB后bodyUsed=false，5,242,881字节逐字节一致，以及Proxy Response零trap/未abort/原身份/完整开放正文/服务器一次。
+
+修复后的正式正常manifest浏览器关键30案 **28/30**；两个失败分别是旧clone覆盖断言未按intrinsic更新，以及clear后复用旧prompt命中已有done。按真实合同和唯一新prompt修正，最终WeakMap构建受影响五案 **5/5**（13.2秒）：diagnostic override、Proxy入参/Worker/clear、Proxy返回、5MiB延后原件、HTTP7/10字节及双来源ZIP。其余网络/Worker/BFCache/WS/SSE本轮已经通过，不重复累计为一次全量绿色。过渡manifest探针与移除MAIN hook测试变体已删除，正式构建回归保留；临时调试导出/console已移除。最终两轴复核和main合入待补记。
+
+最终两轴固定21b7b18…b484c39通过：Standards复验初读失败后reads=2恢复原history、writes=0无空覆盖；Spec复验逐出/clear/Worker后headers不绑定Run B，header/restore都守4M并记损失，Response Proxy零trap及原件身份/正文保持。同一Response只采一次，无永久强根；Spec未独立做GC泄漏验证，两轴未重复浏览器。原四问题关闭，主线合入/复验随后记录。

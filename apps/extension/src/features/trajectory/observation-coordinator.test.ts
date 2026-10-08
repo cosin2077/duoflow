@@ -57,6 +57,47 @@ function setup() {
   return { database, recorder, coordinator, packet, sender, run, target, send };
 }
 describe("recording ownership boundary", () => {
+  it("records only native HTTP metadata and stops without moving completion to a later run", async () => {
+    const h = setup();
+    await h.coordinator.toolStart(h.run.id, "native-call", h.target);
+    const owner = h.coordinator.nativeHttpOwner(1, "chrome-doc");
+    expect(owner).toMatchObject({ runId: h.run.id, callId: "native-call" });
+    if (!owner) throw Error("native owner missing");
+    const entry = {
+      tabId: 1,
+      documentId: "chrome-doc",
+      requestId: "req",
+      networkId: "http_req_0",
+      phase: "request" as const,
+      timestamp: 10,
+      url: "https://page.test/data",
+      method: "POST",
+      summary: "private fixture body",
+      headers: { "x-private": "fixture-header" },
+      requestBytes: 7,
+    };
+    h.coordinator.recordNativeHttp(owner, entry);
+    await h.coordinator.stop(h.run.id);
+    h.coordinator.recordNativeHttp(owner, { ...entry, phase: "complete", timestamp: 20 });
+    expect(h.coordinator.nativeHttpOwner(1, "chrome-doc")).toBeUndefined();
+    await h.recorder.flush();
+    const records = await h.database.trajectoryEvents.toArray();
+    const native = records.filter(
+      (row) =>
+        row.type === "browser.network" &&
+        row.data !== null &&
+        typeof row.data === "object" &&
+        "protocol" in row.data &&
+        row.data.protocol === "http",
+    );
+    expect(native).toHaveLength(1);
+    expect(native[0]?.data).toMatchObject({
+      phase: "request",
+      requestBytes: 7,
+      callId: "native-call",
+    });
+    expect(JSON.stringify(native)).not.toMatch(/private fixture body|fixture-header/);
+  });
   it("does not send a visibility result arriving after setup timed out", async () => {
     const h = setup();
     await h.recorder.flush();

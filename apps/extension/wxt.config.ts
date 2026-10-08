@@ -26,6 +26,7 @@ export default defineConfig({
       "unlimitedStorage",
       "userScripts",
       "webNavigation",
+      "webRequest",
       "clipboardWrite",
     ],
     optional_permissions: ["bookmarks", "history", "nativeMessaging"],
