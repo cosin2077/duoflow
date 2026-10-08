@@ -737,6 +737,9 @@ const headersForEach = (() => {
   }
 })();
 const mapForEach = Map.prototype.forEach;
+const mapIterator = Map.prototype[Symbol.iterator];
+const arrayIterator = Array.prototype[Symbol.iterator];
+const headersIterator = Headers.prototype[Symbol.iterator];
 
 function metadataProperty(
   input: unknown,
@@ -805,6 +808,8 @@ function safeRequestHeaders(value: unknown): {
 } {
   if (value === undefined) return { unavailable: false };
   try {
+    const iterator = metadataProperty(value, Symbol.iterator);
+    if (iterator.unavailable) return { unavailable: true };
     const result: Record<string, string> = {};
     const add = (name: string, headerValue: string) => {
       if (Object.keys(result).length >= 100) return;
@@ -820,13 +825,16 @@ function safeRequestHeaders(value: unknown): {
     if (headersForEach)
       try {
         Reflect.apply(headersForEach, value, [(text: string, name: string) => add(name, text)]);
-        return { headers: result, unavailable: false };
+        return iterator.value === headersIterator
+          ? { headers: result, unavailable: false }
+          : { unavailable: true };
       } catch {
         /* Ordinary header dictionaries and tuple lists have no native header state. */
       }
     const entries: Array<[string, string]> = [];
     let unavailable = false;
     if (Array.isArray(value)) {
+      if (iterator.value !== arrayIterator) return { unavailable: true };
       const length = metadataProperty(value, "length").value;
       if (typeof length !== "number" || length > 100) return { unavailable: true };
       for (let index = 0; index < length; index++) {
@@ -853,11 +861,11 @@ function safeRequestHeaders(value: unknown): {
           },
         ]);
         mapped = true;
+        if (iterator.value !== mapIterator) return { unavailable: true };
       } catch {
         /* This is a header dictionary or an unknown iterable. */
       }
-      if (!mapped && metadataProperty(value, Symbol.iterator).value !== undefined)
-        return { unavailable: true };
+      if (!mapped && iterator.value !== undefined) return { unavailable: true };
       const fields = mapped ? [] : Object.entries(Object.getOwnPropertyDescriptors(value));
       for (const [name, descriptor] of fields.slice(0, 100)) {
         if (!descriptor.enumerable) continue;
@@ -1313,9 +1321,10 @@ export function installPageNetworkObserver(target: Window = window): { dispose()
       const originalSend = prototype.send;
       const originalSetHeader = prototype.setRequestHeader;
       interface XhrState {
-        method: string;
+        method?: string;
         url: string;
         headers: Record<string, string>;
+        headersUnavailable?: boolean;
         cleanup(): void;
         networkId: string;
       }
@@ -1343,9 +1352,10 @@ export function installPageNetworkObserver(target: Window = window): { dispose()
         if (disposed) return result;
         try {
           stateFor(this).cleanup();
+          const method = metadataString(args[0]);
           states.set(this, {
-            method: String(args[0] ?? "GET").toUpperCase(),
-            url: String(args[1] ?? ""),
+            ...(method === undefined ? {} : { method: method.toUpperCase() }),
+            url: metadataString(args[1]) ?? "",
             headers: {},
             cleanup() {},
             networkId: networkId(),
@@ -1361,8 +1371,11 @@ export function installPageNetworkObserver(target: Window = window): { dispose()
         try {
           const name = metadataString(args[0]),
             value = metadataString(args[1]);
-          if (name === undefined || value === undefined) return result;
           const state = stateFor(this);
+          if (name === undefined || value === undefined) {
+            state.headersUnavailable = true;
+            return result;
+          }
           if (Object.keys(state.headers).length < 100)
             state.headers[name.slice(0, 100)] = SENSITIVE_PARAMETER.test(name)
               ? "[redacted]"
@@ -1407,7 +1420,7 @@ export function installPageNetworkObserver(target: Window = window): { dispose()
           post({
             type: "xhr",
             phase,
-            method: state.method,
+            ...(state.method === undefined ? {} : { method: state.method }),
             url: state.url,
             networkId: state.networkId,
             contentType,
@@ -1456,12 +1469,17 @@ export function installPageNetworkObserver(target: Window = window): { dispose()
           post({
             type: "xhr",
             phase: "request",
-            method: state.method,
+            ...(state.method === undefined ? {} : { method: state.method }),
             url: state.url,
             networkId: state.networkId,
             timestamp: Date.now(),
             ...(Object.keys(state.headers).length ? { headers: { ...state.headers } } : {}),
             ...(summary === undefined ? {} : { summary }),
+            ...(state.method === undefined || state.headersUnavailable
+              ? {
+                  note: `request ${[...(state.method === undefined ? ["method"] : []), ...(state.headersUnavailable ? ["headers"] : [])].join(", ")} unavailable`,
+                }
+              : {}),
           });
         } catch {
           /* Failed metadata never prevents the original send. */

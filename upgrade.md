@@ -93,3 +93,6 @@ Script/Tool复用原生Acorn函数表达式与JSON Schema校验（含number/null
 
 
 网络轨迹在HTTP响应头到达时记录终态概要，诊断clone采样异步更新历史，不再把短任务的已到达响应误记pending。请求字节只表示可观察字符串的UTF-8编码量，响应字节只表示有效Content-Length声明；缺失/非法/未知省略，不当作零，不读取请求流来估算。流按连接和原活跃Run/工具记录双向消息次数与字符串字符数，非传输字节。原生error保留连接owner，实际close/owner结束/dispose释放，并补SSE.close单次终态；与上游error后重新选择owner的行为不同，已以固定源码差分和真实SSE自动重连登记。诊断clear不清除记录概要，采样晚到不重复入轨迹。
+
+
+隔离网络参数消费候选：诊断不额外求值普通Fetch getter/对象转换，XHR保留全部参数与原生转换，未知method/headers显式省略；覆盖自定义iterator的unknown回执。仍有Proxy反射中断请求的P1，不作为main功能。Chrome webRequest在测试变体证明可无反射取得实际HTTP值，原生产品接线继续待完成，证据见qa。

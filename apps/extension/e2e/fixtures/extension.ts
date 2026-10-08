@@ -125,6 +125,7 @@ interface TestFixtures {
 
 interface TestOptions {
   nativeMessagingRequired: boolean;
+  nativeNetworkProbe: boolean;
   backForwardCacheRequired: boolean;
 }
 
@@ -154,6 +155,7 @@ async function trustedRpc(page: Page, method: string, params: unknown): Promise<
 
 export const test = base.extend<TestFixtures & TestOptions, WorkerFixtures>({
   nativeMessagingRequired: [false, { option: true }],
+  nativeNetworkProbe: [false, { option: true }],
   backForwardCacheRequired: [false, { option: true }],
   providerServer: [
     // biome-ignore lint/correctness/noEmptyPattern: Playwright requires the fixture dependency parameter.
@@ -168,7 +170,10 @@ export const test = base.extend<TestFixtures & TestOptions, WorkerFixtures>({
     },
     { scope: "worker" },
   ],
-  extension: async ({ nativeMessagingRequired, backForwardCacheRequired, providerServer }, use) => {
+  extension: async (
+    { nativeMessagingRequired, nativeNetworkProbe, backForwardCacheRequired, providerServer },
+    use,
+  ) => {
     await assertExtensionBuild({
       extensionPath: EXTENSION_PATH,
       expectedVersion: WEB_ASSIST_VERSION,
@@ -183,7 +188,7 @@ export const test = base.extend<TestFixtures & TestOptions, WorkerFixtures>({
       ),
     );
     let extensionPath = EXTENSION_PATH;
-    if (nativeMessagingRequired) {
+    if (nativeMessagingRequired || nativeNetworkProbe) {
       extensionPath = join(nativeHome, "extension");
       await cp(EXTENSION_PATH, extensionPath, { recursive: true });
       const manifestPath = join(extensionPath, "manifest.json");
@@ -192,7 +197,19 @@ export const test = base.extend<TestFixtures & TestOptions, WorkerFixtures>({
         optional_permissions?: string[];
         [key: string]: unknown;
       };
-      manifest.permissions = [...new Set([...manifest.permissions, "nativeMessaging"])];
+      manifest.permissions = [
+        ...new Set([
+          ...manifest.permissions,
+          ...(nativeMessagingRequired ? ["nativeMessaging"] : []),
+          ...(nativeNetworkProbe ? ["webRequest"] : []),
+        ]),
+      ];
+      if (nativeNetworkProbe) {
+        const scripts = manifest.content_scripts as Array<{ js?: string[] }>;
+        manifest.content_scripts = scripts.filter(
+          (script) => !script.js?.some((file) => file.includes("network-capture")),
+        );
+      }
       manifest.optional_permissions = (manifest.optional_permissions ?? []).filter(
         (permission) => permission !== "nativeMessaging",
       );

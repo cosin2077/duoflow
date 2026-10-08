@@ -314,4 +314,75 @@ describe("passive network hooks preserve original argument consumption", () => {
     expect(row?.headers).toBeUndefined();
     expect(row?.note).toBe("request headers unavailable");
   });
+  it.each(["map", "array", "headers", "accessor"])(
+    "marks %s custom header iteration as unknown rather than recording stored values",
+    async (kind) => {
+      const native = harness("native");
+      let count = 0;
+      const values =
+        kind === "map"
+          ? new Map([["x-fixture", "stored"]])
+          : kind === "array"
+            ? [["x-fixture", "stored"]]
+            : kind === "headers"
+              ? new Headers({ "x-fixture": "stored" })
+              : { "x-fixture": "stored" };
+      const iterator = function* () {
+        count++;
+        yield ["x-fixture", "actual"] as [string, string];
+      };
+      if (kind === "accessor")
+        Object.defineProperty(values, Symbol.iterator, {
+          get() {
+            return iterator;
+          },
+        });
+      else Object.defineProperty(values, Symbol.iterator, { value: iterator });
+      expect(
+        await (
+          await native.target.fetch("/custom", {
+            method: "POST",
+            headers: values as unknown as HeadersInit,
+          })
+        ).json(),
+      ).toMatchObject({ header: "actual" });
+      const row = native.rows.find((row) => row.phase === "request");
+      expect(row?.headers).toBeUndefined();
+      expect(row?.note).toBe("request headers unavailable");
+      expect(count).toBe(1);
+    },
+  );
+  it("does not coerce XHR.open method/url objects after the original open", () => {
+    let conversions = 0,
+      aborted = false;
+    class Xhr extends EventTarget {
+      open(method: unknown, url: unknown) {
+        String(method);
+        String(url);
+        return "opened";
+      }
+      send() {
+        if (aborted) throw new DOMException("invalid", "InvalidStateError");
+        return "sent";
+      }
+      setRequestHeader() {}
+    }
+    const target = Object.assign(new EventTarget(), {
+      XMLHttpRequest: Xhr,
+      location: { href: "https://passive.test", origin: "https://passive.test" },
+      postMessage() {},
+    });
+    const capture = installPageNetworkObserver(target as unknown as Window);
+    cleanups.push(capture.dispose);
+    const method = {
+      toString() {
+        if (++conversions > 1) aborted = true;
+        return "POST";
+      },
+    };
+    const xhr = new target.XMLHttpRequest();
+    expect(xhr.open(method, "/xhr")).toBe("opened");
+    expect(xhr.send()).toBe("sent");
+    expect(conversions).toBe(1);
+  });
 });
