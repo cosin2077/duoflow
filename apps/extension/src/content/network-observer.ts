@@ -1,3 +1,7 @@
+import type {
+  NativeHttpSnapshot,
+  NativeHttpSource,
+} from "../features/page-control/native-http-observer";
 import { isNetworkErrorName } from "../features/trajectory/network-metadata";
 
 const SENSITIVE_PARAMETER =
@@ -74,6 +78,8 @@ export interface NetworkSnapshotOptions {
 }
 
 export interface NetworkSnapshot {
+  nativeHttp?: NativeHttpSnapshot;
+  nativeHttpError?: string;
   entries: NetworkObservation[];
   total: number;
   shown: number;
@@ -349,6 +355,7 @@ export class NetworkObserver {
     private readonly performance: Performance,
     private readonly target: Window = window,
     private readonly document: Document = target.document,
+    private readonly nativeHttp?: NativeHttpSource,
   ) {
     this.target.addEventListener("message", this.onMessage);
     this.document.addEventListener("click", this.onClick, true);
@@ -404,7 +411,16 @@ export class NetworkObserver {
     const records = this.mutationObserver?.takeRecords() ?? [];
     if (records.length > 0) this.onMutations(records);
     this.flushMutations();
-    return this.snapshot(options);
+    const result = this.snapshot(options);
+    if (this.nativeHttp && options.type === undefined) {
+      try {
+        result.nativeHttp = await this.nativeHttp.read(options.limit ?? 30);
+      } catch {
+        result.nativeHttpError = "Browser HTTP metadata unavailable";
+      }
+    }
+    if (this.disposed) throw new Error("Network observer has been disposed");
+    return result;
   }
 
   async clear(): Promise<{ cleared: number }> {
@@ -419,6 +435,7 @@ export class NetworkObserver {
     ).length;
     const { sequence, discarded } = await this.requestBarrier("clear");
     if (this.disposed) throw new Error("Network observer has been disposed");
+    const native = this.nativeHttp ? await this.nativeHttp.clear() : { cleared: 0 };
     this.clearedPageSequence = Math.max(this.clearedPageSequence, sequence);
     this.resourceCutoff = Math.max(this.resourceCutoff, resourceCutoff);
     let removed = 0;
@@ -434,7 +451,7 @@ export class NetworkObserver {
         removed++;
       }
     }
-    return { cleared: oldResources + removed + discarded };
+    return { cleared: oldResources + removed + discarded + native.cleared };
   }
 
   snapshot(options: NetworkSnapshotOptions & { clear: true }): { cleared: number };
@@ -736,10 +753,6 @@ const headersForEach = (() => {
     return undefined;
   }
 })();
-const mapForEach = Map.prototype.forEach;
-const mapIterator = Map.prototype[Symbol.iterator];
-const arrayIterator = Array.prototype[Symbol.iterator];
-const headersIterator = Headers.prototype[Symbol.iterator];
 
 function metadataProperty(
   input: unknown,
@@ -755,22 +768,9 @@ function metadataProperty(
       /* This is not a native object of the expected type. */
     }
   }
-  try {
-    let owner: object | null = input;
-    const seen = new Set<object>();
-    while (owner && seen.size < 32 && !seen.has(owner)) {
-      seen.add(owner);
-      const descriptor = Object.getOwnPropertyDescriptor(owner, key);
-      if (descriptor)
-        return "value" in descriptor
-          ? { value: descriptor.value, unavailable: false }
-          : { unavailable: true };
-      owner = Object.getPrototypeOf(owner);
-    }
-    return { unavailable: owner !== null };
-  } catch {
-    return { unavailable: true };
-  }
+  // Unknown objects include Proxies. Descriptor/prototype inspection itself executes traps.
+  // Browser-owned HTTP details are collected independently by chrome.webRequest.
+  return { unavailable: true };
 }
 function metadataString(value: unknown): string | undefined {
   if (
@@ -791,15 +791,7 @@ function requestUrl(input: RequestInfo | URL): string | undefined {
 function requestSummary(body: unknown): string | undefined {
   if (body === undefined || body === null) return undefined;
   if (typeof body === "string") return redactObservationSummary(body);
-  if (body instanceof URLSearchParams) {
-    return redactObservationSummary(JSON.stringify(Object.fromEntries(body.entries())));
-  }
-  if (body instanceof FormData) {
-    return redactObservationSummary(
-      JSON.stringify(Object.fromEntries([...body.keys()].map((key) => [key, "[form-data]"]))),
-    );
-  }
-  return "[binary body omitted]";
+  return "[body metadata unavailable]";
 }
 
 function safeRequestHeaders(value: unknown): {
@@ -807,84 +799,23 @@ function safeRequestHeaders(value: unknown): {
   unavailable: boolean;
 } {
   if (value === undefined) return { unavailable: false };
-  try {
-    const iterator = metadataProperty(value, Symbol.iterator);
-    if (iterator.unavailable) return { unavailable: true };
-    const result: Record<string, string> = {};
-    const add = (name: string, headerValue: string) => {
-      if (Object.keys(result).length >= 100) return;
-      Object.defineProperty(result, name, {
-        enumerable: true,
-        configurable: true,
-        writable: true,
-        value: SENSITIVE_PARAMETER.test(name)
-          ? "[redacted]"
-          : redactObservationSummary(headerValue).slice(0, 500),
-      });
-    };
-    if (headersForEach)
-      try {
-        Reflect.apply(headersForEach, value, [(text: string, name: string) => add(name, text)]);
-        return iterator.value === headersIterator
-          ? { headers: result, unavailable: false }
-          : { unavailable: true };
-      } catch {
-        /* Ordinary header dictionaries and tuple lists have no native header state. */
-      }
-    const entries: Array<[string, string]> = [];
-    let unavailable = false;
-    if (Array.isArray(value)) {
-      if (iterator.value !== arrayIterator) return { unavailable: true };
-      const length = metadataProperty(value, "length").value;
-      if (typeof length !== "number" || length > 100) return { unavailable: true };
-      for (let index = 0; index < length; index++) {
-        const pair = metadataProperty(value, String(index));
-        const name = metadataProperty(pair.value, "0"),
-          item = metadataProperty(pair.value, "1");
-        const field = name.unavailable ? undefined : metadataString(name.value);
-        const text = item.unavailable ? undefined : metadataString(item.value);
-        if (pair.unavailable || field === undefined || text === undefined) {
-          unavailable = true;
-          continue;
-        }
-        entries.push([field, text]);
-      }
-    } else if (value && typeof value === "object") {
-      let mapped = false;
-      try {
-        Reflect.apply(mapForEach, value, [
-          (item: unknown, name: unknown) => {
-            const field = metadataString(name),
-              text = metadataString(item);
-            if (field === undefined || text === undefined) unavailable = true;
-            else if (entries.length < 100) entries.push([field, text]);
-          },
-        ]);
-        mapped = true;
-        if (iterator.value !== mapIterator) return { unavailable: true };
-      } catch {
-        /* This is a header dictionary or an unknown iterable. */
-      }
-      if (!mapped && iterator.value !== undefined) return { unavailable: true };
-      const fields = mapped ? [] : Object.entries(Object.getOwnPropertyDescriptors(value));
-      for (const [name, descriptor] of fields.slice(0, 100)) {
-        if (!descriptor.enumerable) continue;
-        const text = "value" in descriptor ? metadataString(descriptor.value) : undefined;
-        if (text === undefined) {
-          unavailable = true;
-          continue;
-        }
-        entries.push([name, text]);
-      }
-    } else return { unavailable: true };
-    // Only primitive data reaches Headers normalization; host accessors/iterators stay untouched.
-    new Headers(entries).forEach((text, name) => {
-      add(name, text);
-    });
-    return { headers: result, unavailable };
-  } catch {
-    return { unavailable: true };
+  if (headersForEach) {
+    try {
+      const headers: Record<string, string> = {};
+      Reflect.apply(headersForEach, value, [
+        (item: string, name: string) => {
+          if (Object.keys(headers).length < 100)
+            headers[name.slice(0, 100)] = SENSITIVE_PARAMETER.test(name)
+              ? "[redacted]"
+              : redactObservationSummary(item).slice(0, 500);
+        },
+      ]);
+      return { headers, unavailable: false };
+    } catch {
+      /* Not a native Headers object; do not inspect it. */
+    }
   }
+  return { unavailable: true };
 }
 
 const installedPageObservers = new WeakMap<Window, { dispose(): void; retryInstall(): void }>();

@@ -164,6 +164,10 @@ import {
 import { installConsoleHistoryLifecycle } from "../src/features/page-control/cdp/console-lifecycle";
 import { CdpPageController } from "../src/features/page-control/cdp/controller";
 import { createTrustedPageCommandSender } from "../src/features/page-control/cdp/trusted-input";
+import {
+  installNativeHttpObserver,
+  NativeHttpObserver,
+} from "../src/features/page-control/native-http-observer";
 import { registerPageSourceRoutes } from "../src/features/page-source/routes";
 import { createChromePageSourceWorkspace } from "../src/features/page-source/source";
 import { RemoteControlCoordinator } from "../src/features/remote-control/coordinator";
@@ -418,6 +422,13 @@ function fileSystemWorkspaceId(ownerConvId?: string, site?: string): string {
 }
 
 export default defineBackground(() => {
+  let recordingObservers: ObservationCoordinator | undefined;
+  const nativeHttp = new NativeHttpObserver(chrome.storage.session, {
+    owner: (tabId, documentId) => recordingObservers?.nativeHttpOwner(tabId, documentId),
+    record: (owner, entry) => recordingObservers?.recordNativeHttp(owner, entry),
+    gap: (owner) => recordingObservers?.noteNativeHttpGap(owner),
+  });
+  installNativeHttpObserver(chrome.webRequest, nativeHttp);
   void configureSidePanel().catch(() => undefined);
   const database = new WebAssistDatabase();
   const offscreenCoordinator = new OffscreenDocumentCoordinator(
@@ -490,7 +501,6 @@ export default defineBackground(() => {
       return recorder;
     });
   let activeTrajectoryRecorder: TrajectoryRecorder | undefined;
-  let recordingObservers: ObservationCoordinator | undefined;
   void trajectoryRecorder.then((recorder) => {
     activeTrajectoryRecorder = recorder;
     recordingObservers = new ObservationCoordinator(
@@ -3222,6 +3232,12 @@ export default defineBackground(() => {
     captureVisible: (windowId) => chrome.tabs.captureVisibleTab(windowId, { format: "png" }),
     isTrusted: isTrustedExtensionPage,
     captureConsole,
+    captureNativeHttp: (request, sender) =>
+      nativeHttp.route(request, sender, chrome.runtime.id, async () => {
+        if (sender.tab?.id === undefined) return undefined;
+        return (await chrome.webNavigation.getFrame({ tabId: sender.tab.id, frameId: 0 }))
+          ?.documentId;
+      }),
     captureRecording: async (request, sender) => {
       if (sender.tab?.id === undefined || !sender.documentId)
         throw domainError("PERMISSION_DENIED", "缺少记录文档绑定");

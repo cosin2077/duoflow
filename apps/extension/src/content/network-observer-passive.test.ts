@@ -113,6 +113,37 @@ function getterInit(field: "method" | "headers" | "body") {
   return { init, reads: () => reads };
 }
 describe("passive network hooks preserve original argument consumption", () => {
+  it("never invokes descriptor or prototype Proxy traps after native argument consumption", async () => {
+    const native = harness("native");
+    let reflection = 0;
+    // Node's Request implementation reflects dictionaries; this host stub isolates
+    // the observer's additional reflection. Real Chrome is covered by the E2E.
+    native.original.mockImplementationOnce(
+      async (_url, init) =>
+        new Response(JSON.stringify({ method: init?.method, body: init?.body }), {
+          headers: { "content-type": "application/json" },
+        }),
+    );
+    const init = new Proxy(
+      { method: "POST", body: "fixture body" },
+      {
+        getOwnPropertyDescriptor() {
+          reflection++;
+          throw Error("observer must not reflect");
+        },
+        getPrototypeOf() {
+          reflection++;
+          throw Error("observer must not reflect");
+        },
+      },
+    );
+    expect(await (await native.target.fetch("/proxy", init)).json()).toMatchObject({
+      method: "POST",
+      body: "fixture body",
+    });
+    expect(reflection).toBe(0);
+    expect(native.rows.find((row) => row.phase === "request")?.method).toBeUndefined();
+  });
   it("pins the complete latest source for the differential", () => {
     expect(createHash("sha256").update(region).digest("hex")).toBe(
       "203de16ec28d68fa28b8a70c652120783758745a15ea121278c0c4733c4aa687",
@@ -133,7 +164,7 @@ describe("passive network hooks preserve original argument consumption", () => {
       expect(native.original).toHaveBeenCalledOnce();
       expect(native.original).toHaveBeenCalledWith("/data", observed.init);
       const request = native.rows.find((row) => row.phase === "request");
-      expect(request?.note).toBe(`request ${field} unavailable`);
+      expect(request?.note).toBe("request method, headers, body unavailable");
       if (field === "method") expect(request?.method).toBeUndefined();
       if (field === "headers") expect(request?.headers).toBeUndefined();
       if (field === "body") {
@@ -252,8 +283,8 @@ describe("passive network hooks preserve original argument consumption", () => {
     expect(accessors).toBe(1);
     expect(coercions).toBe(1);
     const row = native.rows.find((row) => row.phase === "request");
-    expect(row?.headers).toEqual({ "x-public": "public" });
-    expect(row?.note).toBe("request headers unavailable");
+    expect(row?.headers).toBeUndefined();
+    expect(row?.note).toBe("request method, headers, body unavailable");
   });
   it("does not call a method object's coercion again", async () => {
     const native = harness("native");
@@ -274,10 +305,10 @@ describe("passive network hooks preserve original argument consumption", () => {
     expect(calls).toBe(1);
     const row = native.rows.find((row) => row.phase === "request");
     expect(row?.method).toBeUndefined();
-    expect(row?.note).toBe("request method unavailable");
-    expect(row?.summary).toBe("fixture body");
+    expect(row?.note).toBe("request method, headers, body unavailable");
+    expect(row?.summary).toBeUndefined();
   });
-  it("captures native Map headers without invoking an overridden forEach", async () => {
+  it("leaves Map headers consumption solely to the original fetch", async () => {
     const native = harness("native");
     const headers = new Map([["x-fixture", "first"]]);
     let custom = 0;
@@ -292,9 +323,7 @@ describe("passive network hooks preserve original argument consumption", () => {
       header: "first",
     });
     expect(custom).toBe(0);
-    expect(native.rows.find((row) => row.phase === "request")?.headers).toEqual({
-      "x-fixture": "first",
-    });
+    expect(native.rows.find((row) => row.phase === "request")?.headers).toBeUndefined();
   });
   it("leaves an unknown custom header iterator solely to the original request", async () => {
     const native = harness("native");
@@ -312,7 +341,7 @@ describe("passive network hooks preserve original argument consumption", () => {
     expect(iterations).toBe(1);
     const row = native.rows.find((row) => row.phase === "request");
     expect(row?.headers).toBeUndefined();
-    expect(row?.note).toBe("request headers unavailable");
+    expect(row?.note).toBe("request method, headers, body unavailable");
   });
   it.each(["map", "array", "headers", "accessor"])(
     "marks %s custom header iteration as unknown rather than recording stored values",
@@ -348,7 +377,7 @@ describe("passive network hooks preserve original argument consumption", () => {
       ).toMatchObject({ header: "actual" });
       const row = native.rows.find((row) => row.phase === "request");
       expect(row?.headers).toBeUndefined();
-      expect(row?.note).toBe("request headers unavailable");
+      expect(row?.note).toBe("request method, headers, body unavailable");
       expect(count).toBe(1);
     },
   );

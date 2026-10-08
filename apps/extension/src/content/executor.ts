@@ -8,6 +8,7 @@ import type {
   PageAutomationCommand,
   PageAutomationManager,
 } from "../features/agent/page-automation";
+import type { NativeHttpSource } from "../features/page-control/native-http-observer";
 import {
   type ClickAtCommand,
   type ClickAtTargetResolution,
@@ -378,6 +379,7 @@ export class ContentPageExecutor {
     private readonly pageAutomation?: PageAutomationManager,
     private readonly lifecycleHooks?: LifecycleHookManager,
     options: {
+      nativeHttp?: NativeHttpSource;
       retryPageAnnotation?: PageAnnotationRetryHandler;
       mutatePageAnnotations?: PageAnnotationMutationHandler;
       refreshPageAnnotation?: PageAnnotationRefreshHandler;
@@ -403,6 +405,7 @@ export class ContentPageExecutor {
       document.defaultView?.performance ?? performance,
       document.defaultView ?? window,
       document,
+      options.nativeHttp,
     );
     this.pageContent = new PageContentService(document, documentId, (index) => this.resolve(index));
   }
