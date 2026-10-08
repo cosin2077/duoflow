@@ -344,7 +344,7 @@ describe("PageAgentApp agent workflow", () => {
     await waitFor(() => expect(extensionSource.readiness).toHaveBeenCalledTimes(2));
   });
 
-  it("shows and resolves the exact pending guarded tool approval in the page Agent", async () => {
+  it("shows the exact pending approval and refuses synthetic approval in the page Agent", async () => {
     const paused = session("paused", ["生成文件", ""]);
     const pending = ToolCallSchema.parse({
       id: createId("tool"),
@@ -390,7 +390,9 @@ describe("PageAgentApp agent workflow", () => {
     expect(screen.getByText(/report\.txt/u)).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "批准并继续" }));
 
-    await waitFor(() => expect(resolveApproval).toHaveBeenCalledWith(paused.run.id, "approve"));
+    expect(resolveApproval).not.toHaveBeenCalled();
+    expect(screen.getByRole("heading", { name: "需要批准的操作" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "本会话允许" })).not.toBeInTheDocument();
   });
 
   it("opens region capture from the configured screenshot shortcut", async () => {
@@ -1659,7 +1661,7 @@ describe("PageAgentApp agent workflow", () => {
     expect(screen.getByText("解释原文并给出例子")).toBeInTheDocument();
   });
 
-  it("shows and resolves a guarded tool approval inside the Inline Agent", async () => {
+  it("shows Inline approval and refuses synthetic approval", async () => {
     const paused = session("paused", ["生成 Inline 文件", ""]);
     const completed = session("completed", ["生成 Inline 文件", "文件已生成"]);
     const pending = ToolCallSchema.parse({
@@ -1711,8 +1713,10 @@ describe("PageAgentApp agent workflow", () => {
     expect(within(dialog).getByText(/inline-report\.txt/u)).toBeInTheDocument();
     await user.click(within(dialog).getByRole("button", { name: "批准并继续" }));
 
-    await waitFor(() => expect(resolveApproval).toHaveBeenCalledWith(paused.run.id, "approve"));
-    expect(await within(dialog).findByText("文件已生成")).toBeInTheDocument();
+    expect(resolveApproval).not.toHaveBeenCalled();
+    expect(within(dialog).getByRole("heading", { name: "需要批准的操作" })).toBeInTheDocument();
+    expect(within(dialog).queryByRole("button", { name: "本会话允许" })).not.toBeInTheDocument();
+    expect(within(dialog).queryByText("文件已生成")).not.toBeInTheDocument();
   });
 
   it("keeps the Inline composer available and queues follow-up instructions while running", async () => {
