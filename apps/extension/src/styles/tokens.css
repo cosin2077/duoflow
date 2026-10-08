@@ -108,6 +108,60 @@
   background: color-mix(in oklab, var(--wa-error) 8%, var(--wa-paper-raised));
   font-size: 0.78rem;
 }
+.wa-approval-prompt {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: var(--wa-md);
+  padding: var(--wa-lg);
+  border-block: 1px solid color-mix(in oklab, var(--wa-error) 40%, var(--wa-line));
+  color: var(--wa-ink);
+  background: color-mix(in oklab, var(--wa-error) 7%, var(--wa-paper-raised));
+}
+
+.wa-approval-conversation {
+  border-color: color-mix(in oklab, var(--wa-warning-ink) 40%, var(--wa-line));
+  background: var(--wa-warning);
+}
+.wa-approval-conversation > svg {
+  color: var(--wa-warning-ink);
+}
+
+.wa-approval-prompt h3,
+.wa-approval-prompt p {
+  margin: 0 0 var(--wa-sm);
+}
+
+.wa-approval-prompt pre {
+  max-height: 12rem;
+  overflow: auto;
+  padding: var(--wa-sm);
+  border: 1px solid var(--wa-line);
+  border-radius: var(--wa-radius-sm);
+  background: var(--wa-paper);
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.wa-approval-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: var(--wa-sm);
+}
+.wa-approval-actions button {
+  min-height: 2rem;
+  padding: var(--wa-xs) var(--wa-sm);
+  border: 1px solid var(--wa-line);
+  border-radius: var(--wa-radius-sm);
+  color: var(--wa-ink);
+  background: var(--wa-paper);
+  font: inherit;
+}
+.wa-approval-conversation .wa-approval-actions button:last-child {
+  border-color: var(--wa-warning-ink);
+  color: var(--wa-warning-ink);
+}
+
 .wa-recovery-prompt {
   display: flex;
   align-items: center;

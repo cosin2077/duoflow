@@ -207,7 +207,11 @@ import {
 } from "../src/features/supervisor/document-registry";
 import { NavigationService } from "../src/features/supervisor/navigation";
 import { AgentSupervisor } from "../src/features/supervisor/supervisor";
-import { ToolDispatcher } from "../src/features/tools/dispatcher";
+import {
+  type ConversationApprovalView,
+  ConversationManagerApproval,
+} from "../src/features/tools/conversation-manager-approval";
+import { type DispatchContext, ToolDispatcher } from "../src/features/tools/dispatcher";
 import { GrantService } from "../src/features/tools/grants";
 import type { ToolRegistry } from "../src/features/tools/registry";
 import { createSessionToolCallProtection } from "../src/features/tools/tool-call-protection";
@@ -1917,6 +1921,101 @@ export default defineBackground(() => {
     options?: { estimateOnly?: boolean },
   ) => runtimeCustomization.load(site, target, options);
   const grants = new GrantService();
+  const isMainApprovalConversation = async (id: string): Promise<boolean> => {
+    const conversation = await database.conversations.get(ConversationIdSchema.parse(id));
+    return Boolean(
+      conversation &&
+        conversation.ephemeralTask !== true &&
+        !(await database.researchAnchors.where("conversationId").equals(id).count()),
+    );
+  };
+  const isCurrentApprovalView = async (view: ConversationApprovalView): Promise<boolean> => {
+    try {
+      if (view.extensionPage !== true && view.tabId !== undefined) {
+        const frame = await chrome.webNavigation.getFrame({ tabId: view.tabId, frameId: 0 });
+        return frame?.documentId === view.uiDocumentId;
+      }
+      const contexts = await chrome.runtime.getContexts({ documentIds: [view.uiDocumentId] });
+      return contexts.some((context) => context.documentId === view.uiDocumentId);
+    } catch {
+      return false;
+    }
+  };
+  const conversationApprovals = new ConversationManagerApproval(
+    chrome.storage.session,
+    async (context) => {
+      const target = context.target;
+      if (
+        !context.conversationId ||
+        !target?.documentId ||
+        !target.chromeDocumentId ||
+        !(await isMainApprovalConversation(context.conversationId))
+      )
+        return false;
+      try {
+        const registered = documents.get(target.tabId, 0);
+        const frame = await chrome.webNavigation.getFrame({ tabId: target.tabId, frameId: 0 });
+        return (
+          registered?.documentId === target.documentId &&
+          registered.chromeDocumentId === target.chromeDocumentId &&
+          frame?.documentId === target.chromeDocumentId &&
+          new URL(frame.url).origin === new URL(context.site).origin
+        );
+      } catch {
+        return false;
+      }
+    },
+    isCurrentApprovalView,
+    async (consent) => {
+      const [call, run] = await Promise.all([
+        database.toolCalls.get(consent.consentToolCallId),
+        database.runs.get(consent.consentRunId),
+      ]);
+      if (
+        !call ||
+        !run ||
+        call.runId !== consent.consentRunId ||
+        call.approvalGrantId !== consent.consentGrantId ||
+        call.name !== consent.tool ||
+        call.definitionDigest !== consent.definitionDigest ||
+        !["dispatched", "committed", "failed", "uncertain"].includes(call.status) ||
+        run.conversationId !== consent.conversationId ||
+        (run.source ?? "user") !== "user" ||
+        run.target?.documentId !== consent.documentId ||
+        run.target.chromeDocumentId !== consent.chromeDocumentId ||
+        !run.target.url
+      )
+        return false;
+      try {
+        return new URL(run.target.url).origin === consent.origin;
+      } catch {
+        return false;
+      }
+    },
+  );
+  const issueExactToolGrant = async (
+    call: import("@web-assist/contracts").ToolCall,
+    context: DispatchContext,
+  ) => {
+    context.signal?.throwIfAborted();
+    const origin = new URL(context.site).origin;
+    const grant = await grants.issue({
+      runId: call.runId,
+      sitePattern: `${origin}/*`,
+      capabilities: [call.name],
+      definitionDigest: call.definitionDigest,
+      toolCallId: call.id,
+      ttlMs: 10 * 60 * 1_000,
+      replayAllowed: false,
+    });
+    context.signal?.throwIfAborted();
+    return ToolCallSchema.parse({
+      ...call,
+      status: "approved",
+      approvalGrantId: grant.id,
+      updatedAt: Date.now(),
+    });
+  };
   const resolveAppsTool = createAppsToolResolver(appsRegistry, appsConnections);
   toolDispatcher = new ToolDispatcher(
     pageTools,
@@ -2349,23 +2448,21 @@ export default defineBackground(() => {
           if (toolDispatcher.requiresApproval(call, context)) return true;
           return evaluateCoordinateClickApproval(pageCommandSender, call, context);
         },
-        authorizeTool: async (call, context) => {
-          const origin = new URL(context.site).origin;
-          const grant = await grants.issue({
-            runId: call.runId,
-            sitePattern: `${origin}/*`,
-            capabilities: [call.name],
-            definitionDigest: call.definitionDigest,
-            toolCallId: call.id,
-            ttlMs: 10 * 60 * 1_000,
-            replayAllowed: false,
-          });
-          return ToolCallSchema.parse({
-            ...call,
-            status: "approved",
-            approvalGrantId: grant.id,
-            updatedAt: Date.now(),
-          });
+        authorizeTool: issueExactToolGrant,
+        rememberToolApproval: async (call, context, viewId) => {
+          await conversationApprovals.allow(call, context, viewId);
+          return () => conversationApprovals.permits(call, context);
+        },
+        reuseToolApproval: async (call, context) => {
+          if (!(await conversationApprovals.permits(call, context))) return;
+          context.signal?.throwIfAborted();
+          if (!(await context.verifyLease?.())) return;
+          const approved = await issueExactToolGrant(call, context);
+          if (!(await conversationApprovals.permits(call, context))) return;
+          return {
+            call: approved,
+            verifyApproval: () => conversationApprovals.permits(call, context),
+          };
         },
         toolCallProtection,
         onRunTerminal: async (runId, status) => {
@@ -2587,6 +2684,36 @@ export default defineBackground(() => {
     workflow,
     documents,
     extensionId: chrome.runtime.id,
+    approvalViewIntent: (view) => conversationApprovals.noteView(view),
+    activateApprovalView: async (view) => {
+      if (!(await isCurrentApprovalView(view))) throw domainError("STALE_TARGET", "审批界面已关闭");
+      if (view.conversationId !== undefined) {
+        const conversation = await database.conversations.get(
+          ConversationIdSchema.parse(view.conversationId),
+        );
+        const targetMatches =
+          view.extensionPage === true ||
+          view.tabId === undefined ||
+          Boolean(
+            await database.runs
+              .filter(
+                (run) =>
+                  run.conversationId === view.conversationId && run.target?.tabId === view.tabId,
+              )
+              .first(),
+          );
+        if (
+          !conversation ||
+          !targetMatches ||
+          !(await isMainApprovalConversation(view.conversationId))
+        ) {
+          const { conversationId: _id, ...closed } = view;
+          await conversationApprovals.activateView(closed);
+          throw domainError("PERMISSION_DENIED", "仅主 Agent 对话可使用本会话审批");
+        }
+      }
+      await conversationApprovals.activateView(view);
+    },
     getFileSystem: () => fileSystem,
     downloadFile: async ({ filename, mimeType, bytes }) => {
       return persistentDownloads.download(

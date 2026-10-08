@@ -67,6 +67,7 @@ import {
   type PanelGeometry,
   resizePanel,
 } from "../features/chat/panel-geometry";
+import { useConversationApprovalView } from "../features/chat/use-conversation-approval-view";
 import { CompanionClient } from "../features/companion/client";
 import {
   derivePageAgentLauncherState,
@@ -2896,6 +2897,10 @@ export function PageAgentApp({
     previousLauncherRuns.current = new Map(launcherRuns.map((run) => [run.id, run.status]));
   }, [launcherRuns, viewedConversationIds]);
 
+  const conversationApprovalView = useConversationApprovalView(
+    browserAgentSource,
+    open && (session?.run.source ?? "user") === "user" ? session?.conversation.id : undefined,
+  );
   useEffect(() => {
     const report = () => {
       const visible = !document.hidden;
@@ -3090,12 +3095,24 @@ export function PageAgentApp({
                   setAgentError(visibleError(error, "无法恢复未完成任务")),
                 );
             }}
-            onResolveApproval={(decision) => {
+            allowConversationApproval={conversationApprovalView !== undefined}
+            onResolveApproval={(decision, scope) => {
               if (!session || !browserAgentSource?.resolveApproval) return;
               const runId = session.run.id;
               setApprovalError(undefined);
               void browserAgentSource
-                .resolveApproval(runId, decision)
+                .resolveApproval(
+                  runId,
+                  decision,
+                  pendingApproval
+                    ? {
+                        callId: pendingApproval.id,
+                        ...(scope === "conversation" && conversationApprovalView !== undefined
+                          ? { conversationViewId: conversationApprovalView }
+                          : {}),
+                      }
+                    : undefined,
+                )
                 .then(async () => {
                   setPendingApproval(undefined);
                   const updated = await browserAgentSource.get(runId);
@@ -3927,7 +3944,11 @@ export function PageAgentApp({
                   if (!runId) return;
                   setInlineApprovalError(undefined);
                   void browserAgentSource
-                    .resolveApproval?.(runId, decision)
+                    .resolveApproval?.(
+                      runId,
+                      decision,
+                      inlinePendingApproval ? { callId: inlinePendingApproval.id } : undefined,
+                    )
                     .then(async () => {
                       setInlinePendingApproval(undefined);
                       const updated = await browserAgentSource.get(runId);

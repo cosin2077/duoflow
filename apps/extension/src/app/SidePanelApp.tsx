@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import { type AgentSource, chromeAgentSource } from "../features/agent/source";
 import { ApprovalPrompt } from "../features/chat/ApprovalPrompt";
 import { MessageList } from "../features/chat/MessageList";
+import { useConversationApprovalView } from "../features/chat/use-conversation-approval-view";
 import { PageSourceView } from "../features/page-source/PageSourceView";
 import { RunList, runStatusLabel } from "../features/runs/RunList";
 import {
@@ -12,6 +13,7 @@ import {
   mergeRunSnapshot,
 } from "../features/runs/source";
 import { chromeExtensionSource } from "../features/shell/source";
+import type { ApprovalScope } from "../features/tools/approval-scope";
 import {
   chromeSidePanelBrowserActions,
   type SidePanelBrowserActions,
@@ -34,7 +36,7 @@ export function RunsView({
   initialRuns?: AgentRun[];
   runSource?: BrowserRunSource;
   agentSource?: Pick<AgentSource, "get"> &
-    Partial<Pick<AgentSource, "getPendingApproval" | "resolveApproval">>;
+    Partial<Pick<AgentSource, "getPendingApproval" | "resolveApproval" | "reportApprovalView">>;
   requestedRunId?: AgentRun["id"];
   onNewTask?: () => void | Promise<void>;
   onFocusTarget?: (run: AgentRun) => void | Promise<void>;
@@ -140,11 +142,26 @@ export function RunsView({
     }),
     [runs],
   );
-  const resolveApproval = (decision: "approve" | "reject") => {
+  const conversationApprovalView = useConversationApprovalView(
+    conversationSource,
+    (selected?.source ?? "user") === "user" ? selected?.conversationId : undefined,
+  );
+  const resolveApproval = (decision: "approve" | "reject", scope?: ApprovalScope) => {
     if (!selected || !conversationSource?.resolveApproval) return;
     setApprovalError(undefined);
     void conversationSource
-      .resolveApproval(selected.id, decision)
+      .resolveApproval(
+        selected.id,
+        decision,
+        pendingApproval
+          ? {
+              callId: pendingApproval.id,
+              ...(scope === "conversation" && conversationApprovalView !== undefined
+                ? { conversationViewId: conversationApprovalView }
+                : {}),
+            }
+          : undefined,
+      )
       .then(() => setPendingApproval(undefined))
       .catch((error: unknown) =>
         setApprovalError(error instanceof Error ? error.message : "无法处理此操作"),
@@ -237,6 +254,7 @@ export function RunsView({
               {pendingApproval ? (
                 <ApprovalPrompt
                   call={pendingApproval}
+                  allowConversation={conversationApprovalView !== undefined}
                   messages={messages}
                   error={approvalError}
                   onResolve={resolveApproval}

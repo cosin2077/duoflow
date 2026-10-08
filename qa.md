@@ -383,3 +383,15 @@ Workflow在真实目标工具审批前执行只读preflight，直接调用与发
 未关闭的P1：metadataProperty的descriptor/prototype反射会执行Proxy traps；即使原fetch先调用，trap仍可abort当前请求，且虚拟method可被误记GET。两轴为只读/内存复验，不能据上述绿色范围宣称被动透明或整个区域完成。候选保持隔离，不合main。额外实际Chromium探针1/1通过：仅测试profile复制manifest加入webRequest并移除MAIN hook，Chrome onBeforeRequest/onSendHeaders/onResponseStarted取得Proxy实际POST/正文/头部/同requestId与物理docID，reflection=0；这是原生路径可行性，不是产品已接线，正式manifest没有新增权限。后续需接入不读取页面参数对象的原生采集、保留API类别/归属/clear/恢复及响应预览合同，全部验证后再复核合并。
 
 main仍eca5b94且干净；审批候选f91ee94及其待批准补丁保持独立。全局账本仍0.77.1/51 mapped，真实账号、Provider、OAuth/Drive、用户Chrome/OOPIF及生产Linux无新增验收。没有push/deploy/publish。
+
+## 2026-10-08 会话管理许可与拒绝后续跑
+
+用户明确批准专项接线与配套文档；基于 main eca5b94，基础候选 f91ee94。本轮接入 Main/SidePanel 的“批准并继续”与黄色“本会话允许”，五管理域按同会话/origin/定义/目标物理文档及审批 UI 复用；每次仍签新 exact-call grant、预检并复核租约/取消。Inline、Hook、子任务、call_script 和其他工具独立授权，无持久 always。切换/刷新/关闭界面撤权，普通隐藏标签不撤权。
+
+七文件定向首次 **339/339**（实际命中六文件）；Core 上下文及运行链 **78/78**、扩展 tsc、MV3 build、凭据审计通过。此前 25 项 Grant 和六项固定 8dcf9ee 审批差分属于基础候选证据，不合并虚增本轮测试数。实际专属 Chromium/MV3、本机 HTTP 和脚本化 Provider：Main/SidePanel **2/2**，补充管理域隔离/切换 **1/1**。验证合成点击不能批准；同一 manager 不同动作/作用域得到三个不同 grant；实际 ServiceWorker.stopWorker 后页面 nonce 不变、第四次调用仍获新 grant；刷新/关闭/切换重新审批，拒绝不写入且能继续，另一 manager/非 manager 单独审批。
+
+浏览器拒绝续跑暴露真实产品缺陷：已终结的失败工具消息 status=error 被模型上下文过滤，导致模型收不到用户拒绝回执。现在保留有 linked toolResult 的终结失败消息，仍排除中断助手输出和 notice；单测验证工具配对，实际 HTTP 续跑证明拒绝可达模型。第三用例首次因两个“新对话”同名导致选择歧义，夹具通过真实 UI 重命名后唯一切换，未降低业务断言。
+
+以上尚不覆盖真实 Provider/Google/用户 Chrome/OOPIF/生产 Linux，也不提升 51 mapped 区域的完整验收状态；本轮复核和合入结果在最终段落补记。临时 profile/HTTP 由 runner 清理，无 push/deploy/publish。
+
+两轴复核固定 eca5b94…6c7591d：Standards 未发现硬规范违反或新增确定阻断；Spec 静态及最小内存验证确认未确认 consent 不复用、manager/call_script 隔离、迟到切换跨 Worker 持久撤权及当前 UI 重新授权。复核未重复浏览器。另记录旧 UI 既有缺陷：审批异步完成回调可能使用旧 session 闭包，将已切换的对话选回；不影响本候选许可绑定，将在后续可用性修复中处理。
