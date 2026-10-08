@@ -1,3 +1,5 @@
+import { isNetworkErrorName } from "../features/trajectory/network-metadata";
+
 const SENSITIVE_PARAMETER =
   /(?:api[_-]?key|(?:access[_-]?)?token|auth(?:orization)?|cookie|credential|password|secret|session)/i;
 const PAGE_ENTRY_TYPES = new Set(["fetch", "xhr", "ws", "sse"] as const);
@@ -27,6 +29,10 @@ interface PageNetworkObservation {
   timestamp: number;
   networkId?: string;
   bodyChars?: number;
+  requestBytes?: number;
+  responseBytes?: number;
+  durationMs?: number;
+  error?: string;
 }
 
 interface ResourceObservation {
@@ -123,6 +129,48 @@ export function redactNetworkUrl(input: string, base = location.href): string {
   }
 }
 
+function byteCount(value: unknown): number | undefined {
+  return typeof value === "number" && Number.isSafeInteger(value) && value >= 0 ? value : undefined;
+}
+function declaredLength(value: string): number | undefined {
+  const raw = value.trim();
+  return /^\d+$/u.test(raw) ? byteCount(Number(raw)) : undefined;
+}
+function stringBodyBytes(value: unknown): number | undefined {
+  if (typeof value !== "string") return undefined;
+  let bytes = 0;
+  for (let index = 0; index < value.length; index++) {
+    const code = value.charCodeAt(index);
+    if (code <= 0x7f) bytes++;
+    else if (code <= 0x7ff) bytes += 2;
+    else if (
+      code >= 0xd800 &&
+      code <= 0xdbff &&
+      index + 1 < value.length &&
+      value.charCodeAt(index + 1) >= 0xdc00 &&
+      value.charCodeAt(index + 1) <= 0xdfff
+    ) {
+      bytes += 4;
+      index++;
+    } else bytes += 3;
+  }
+  return bytes;
+}
+function errorName(cause: unknown): string {
+  try {
+    const name =
+      typeof cause === "object" && cause !== null && "name" in cause ? cause.name : undefined;
+    if (isNetworkErrorName(name)) return name;
+  } catch {
+    /* A private/custom name is not diagnostic metadata. */
+  }
+  return "NetworkError";
+}
+function metadataOnly(entry: PageNetworkObservation): PageNetworkObservation {
+  const { headers: _headers, summary: _summary, note: _note, ...metadata } = entry;
+  return metadata;
+}
+
 function pageObservation(input: unknown, base: string): PageNetworkObservation | undefined {
   if (!input || typeof input !== "object") return undefined;
   const value = input as Record<string, unknown>;
@@ -140,6 +188,8 @@ function pageObservation(input: unknown, base: string): PageNetworkObservation |
   const allowedPhases = new Set(["request", "response", "open", "message", "close", "error"]);
   if (!allowedPhases.has(value.phase)) return undefined;
   const headers = requestHeaders(value.headers);
+  const requestBytes = byteCount(value.requestBytes),
+    responseBytes = byteCount(value.responseBytes);
   return {
     type: value.type as PageNetworkObservation["type"],
     phase: value.phase as PageNetworkObservation["phase"],
@@ -151,6 +201,14 @@ function pageObservation(input: unknown, base: string): PageNetworkObservation |
     value.bodyChars >= 0
       ? { bodyChars: value.bodyChars }
       : {}),
+    ...(requestBytes === undefined ? {} : { requestBytes }),
+    ...(responseBytes === undefined ? {} : { responseBytes }),
+    ...(typeof value.durationMs === "number" &&
+    Number.isFinite(value.durationMs) &&
+    value.durationMs >= 0
+      ? { durationMs: value.durationMs }
+      : {}),
+    ...(isNetworkErrorName(value.error) ? { error: value.error } : {}),
     ...(typeof value.method === "string"
       ? { method: value.method.slice(0, 20).toUpperCase() }
       : {}),
@@ -277,6 +335,7 @@ export class NetworkObserver {
   private readonly entries: BufferedObservation[] = [];
   private readonly barriers = new Map<string, NetworkBarrierWaiter>();
   private clearedPageSequence = 0;
+  private capturedPageSequence = 0;
   private disposed = false;
   private observationOrder = 0;
   private readonly mutationObserver?: MutationObserver;
@@ -411,6 +470,7 @@ export class NetworkObserver {
   dispose(): void {
     if (this.disposed) return;
     this.disposed = true;
+    this.observationSink = undefined;
     for (const barrier of this.barriers.values()) {
       clearTimeout(barrier.timer);
       barrier.reject(new Error("Network observer has been disposed"));
@@ -443,12 +503,18 @@ export class NetworkObserver {
       });
   }
 
-  private push(entry: NetworkObservation, pageSequence?: number): void {
+  private notify(entry: NetworkObservation, pageSequence?: number): void {
+    if (this.disposed || (pageSequence !== undefined && pageSequence <= this.capturedPageSequence))
+      return;
+    if (pageSequence !== undefined) this.capturedPageSequence = pageSequence;
     try {
       this.observationSink?.(entry);
     } catch {
-      /* Sampling cannot change observation or traffic. */
+      /* Recording cannot change observation or traffic. */
     }
+  }
+  private push(entry: NetworkObservation, pageSequence?: number, capture = true): void {
+    if (capture) this.notify(entry, pageSequence);
     this.entries.push({
       entry,
       order: ++this.observationOrder,
@@ -469,6 +535,7 @@ export class NetworkObserver {
     this.observationSink = sink;
   }
   private readonly onMessage = (event: MessageEvent<unknown>): void => {
+    if (this.disposed) return;
     if (event.source !== null && event.source !== this.target) return;
     if (event.origin && event.origin !== this.target.location.origin) return;
     if (!event.data || typeof event.data !== "object") return;
@@ -510,14 +577,19 @@ export class NetworkObserver {
       return;
     }
     if (
-      message.direction !== "observation" ||
+      (message.direction !== "observation" && message.direction !== "network-status") ||
       typeof message.sequence !== "number" ||
       !Number.isSafeInteger(message.sequence) ||
-      message.sequence <= this.clearedPageSequence
+      message.sequence <= 0
     )
       return;
     const entry = pageObservation(message.entry, this.target.location.href);
-    if (entry) this.push(entry, message.sequence);
+    if (!entry) return;
+    if (message.direction === "network-status") {
+      this.notify(metadataOnly(entry), message.sequence);
+    } else if (message.sequence > this.clearedPageSequence) {
+      this.push(entry, message.sequence, message.capture !== false);
+    }
   };
 
   private readonly onClick = (event: MouseEvent): void => {
@@ -763,7 +835,12 @@ export function installPageNetworkObserver(target: Window = window): { dispose()
     }
   };
   let ready = false;
-  const queue: Array<{ entry: PageNetworkObservation; sequence: number }> = [];
+  const queue: Array<{
+    entry: PageNetworkObservation;
+    sequence: number;
+    direction: "observation" | "network-status";
+    capture: boolean;
+  }> = [];
   let sequence = 0;
   let queuedChars = 0;
   const flush = () => {
@@ -771,10 +848,10 @@ export function installPageNetworkObserver(target: Window = window): { dispose()
     while (queue.length > 0) {
       const row = queue[0];
       if (!row) break;
-      const { entry, sequence } = row;
+      const { entry, sequence, direction, capture } = row;
       try {
         target.postMessage(
-          { channel: PAGE_OBSERVER_CHANNEL, direction: "observation", entry, sequence },
+          { channel: PAGE_OBSERVER_CHANNEL, direction, capture, entry, sequence },
           "*",
         );
       } catch {
@@ -811,14 +888,21 @@ export function installPageNetworkObserver(target: Window = window): { dispose()
       message.requestId.length > 256
     )
       return;
-    const discarded = message.direction === "clear" ? queue.length : 0;
+    let discarded = 0;
     if (message.direction === "clear") {
-      queue.length = 0;
-      queuedChars = 0;
-    } else {
-      ready = true;
-      flush();
+      for (let index = queue.length - 1; index >= 0; index--) {
+        const row = queue[index];
+        if (!row || row.direction !== "observation") continue;
+        discarded++;
+        if (row.capture) {
+          row.entry = metadataOnly(row.entry);
+          row.direction = "network-status";
+        } else queue.splice(index, 1);
+      }
+      queuedChars = queue.reduce((size, row) => size + entrySize(row.entry), 0);
     }
+    ready = true;
+    flush();
     try {
       target.postMessage(
         {
@@ -836,12 +920,20 @@ export function installPageNetworkObserver(target: Window = window): { dispose()
     }
   };
   target.addEventListener("message", onReady);
-  const post = (entry: PageNetworkObservation) => {
+  const post = (
+    entry: PageNetworkObservation,
+    options: { capture?: boolean; history?: boolean } = {},
+  ) => {
     if (disposed || !isNetworkUrl(entry.url, target.location.href)) return;
     try {
       const safe = { ...entry, url: redactNetworkUrl(entry.url, target.location.href) };
       sequence++;
-      queue.push({ entry: safe, sequence });
+      queue.push({
+        entry: options.history === false ? metadataOnly(safe) : safe,
+        sequence,
+        direction: options.history === false ? "network-status" : "observation",
+        capture: options.capture !== false,
+      });
       queuedChars += entrySize(safe);
       while (queue.length > MAX_ENTRIES || (queuedChars > MAX_BUFFER_CHARS && queue.length > 20)) {
         const removed = queue.shift();
@@ -854,26 +946,38 @@ export function installPageNetworkObserver(target: Window = window): { dispose()
   };
   const observeResponse = (
     response: Response,
-    metadata: { url: string; method: string; networkId: string },
+    metadata: { url: string; method: string; networkId: string; startedAt: number },
   ) => {
+    const { startedAt, ...identity } = metadata;
+    const timestamp = Date.now();
+    const responseBytes = declaredLength(responseHeader(response, "content-length"));
+    let status: number | undefined;
+    try {
+      status = response.status;
+    } catch {
+      /* Response metadata is optional. */
+    }
     const entry = {
       type: "fetch" as const,
       phase: "response" as const,
-      ...metadata,
-      status: response.status,
+      ...identity,
+      ...(status === undefined ? {} : { status }),
       contentType: responseHeader(response, "content-type"),
-      timestamp: Date.now(),
+      timestamp,
+      durationMs: Math.max(0, timestamp - startedAt),
+      ...(responseBytes === undefined ? {} : { responseBytes }),
     };
+    post(entry, { history: false });
     if (samples.size >= MAX_ACTIVE_SAMPLES) {
-      post({ ...entry, note: "response sampling concurrency limit" });
+      post({ ...entry, note: "response sampling concurrency limit" }, { capture: false });
       return;
     }
     const controller = new AbortController();
     samples.add(controller);
     const timer = setTimeout(() => controller.abort(), SAMPLE_TIMEOUT_MS);
     void sampleResponse(response, controller.signal)
-      .then((result) => post({ ...entry, ...result }))
-      .catch(() => post({ ...entry, note: "response body unavailable" }))
+      .then((result) => post({ ...entry, ...result }, { capture: false }))
+      .catch(() => post({ ...entry, note: "response body unavailable" }, { capture: false }))
       .finally(() => {
         clearTimeout(timer);
         samples.delete(controller);
@@ -958,7 +1062,9 @@ export function installPageNetworkObserver(target: Window = window): { dispose()
         this: unknown,
         ...args: Parameters<typeof fetch>
       ): Promise<Response> {
-        let metadata: { url: string; method: string; networkId: string } | undefined;
+        let metadata:
+          | { url: string; method: string; networkId: string; startedAt: number }
+          | undefined;
         try {
           const [input, init] = args;
           const url = requestUrl(input);
@@ -969,9 +1075,10 @@ export function installPageNetworkObserver(target: Window = window): { dispose()
                 ? String(input.method)
                 : "GET")
             ).toUpperCase();
-            metadata = { url, method, networkId: networkId() };
+            metadata = { url, method, networkId: networkId(), startedAt: Date.now() };
             let headers: Record<string, string> | undefined;
             let summary: string | undefined;
+            let requestBytes: number | undefined;
             let note: string | undefined;
             try {
               headers = safeRequestHeaders(
@@ -984,7 +1091,9 @@ export function installPageNetworkObserver(target: Window = window): { dispose()
               note = "request headers unavailable";
             }
             try {
-              summary = requestSummary(init?.body);
+              const body = init?.body;
+              summary = requestSummary(body);
+              requestBytes = stringBodyBytes(body);
             } catch {
               note = "request body unavailable";
             }
@@ -996,6 +1105,7 @@ export function installPageNetworkObserver(target: Window = window): { dispose()
               ...(headers ? { headers } : {}),
               ...(summary === undefined ? {} : { summary }),
               ...(note === undefined ? {} : { note }),
+              ...(requestBytes === undefined ? {} : { requestBytes }),
             });
           }
         } catch {
@@ -1005,7 +1115,18 @@ export function installPageNetworkObserver(target: Window = window): { dispose()
         try {
           response = await Reflect.apply(originalFetch, this, args);
         } catch (error) {
-          if (metadata) post({ type: "fetch", phase: "error", ...metadata, timestamp: Date.now() });
+          if (metadata) {
+            const { startedAt, ...identity } = metadata,
+              timestamp = Date.now();
+            post({
+              type: "fetch",
+              phase: "error",
+              ...identity,
+              timestamp,
+              durationMs: Math.max(0, timestamp - startedAt),
+              error: errorName(error),
+            });
+          }
           throw error;
         }
         if (metadata && !disposed) {
@@ -1090,9 +1211,11 @@ export function installPageNetworkObserver(target: Window = window): { dispose()
         const state = stateFor(this);
         state.cleanup();
         let settled = false;
-        const finish = (phase: "response" | "error") => {
+        const startedAt = Date.now();
+        const finish = (phase: "response" | "error", error?: "error" | "abort" | "timeout") => {
           if (settled || disposed) return;
           state.cleanup();
+          const timestamp = Date.now();
           let contentType = "";
           let status: number | undefined;
           let summary: string | undefined;
@@ -1121,14 +1244,20 @@ export function installPageNetworkObserver(target: Window = window): { dispose()
             url: state.url,
             networkId: state.networkId,
             contentType,
-            timestamp: Date.now(),
+            timestamp,
+            durationMs: Math.max(0, timestamp - startedAt),
+            ...(error === undefined ? {} : { error }),
             ...(status === undefined ? {} : { status }),
             ...(summary === undefined ? {} : { summary }),
             ...(unavailable ? { note: "response body unavailable" } : {}),
           });
         };
         const load = () => finish("response");
-        const error = () => finish("error");
+        const error = (event: Event) =>
+          finish(
+            "error",
+            event.type === "abort" ? "abort" : event.type === "timeout" ? "timeout" : "error",
+          );
         const cleanup = () => {
           settled = true;
           activeXhrCleanups.delete(cleanup);

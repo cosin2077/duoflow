@@ -128,6 +128,97 @@ describe("recording ownership boundary", () => {
       await h.coordinator.accept({ ...h.packet, batchId: "late" }, h.sender, "chrome-doc"),
     ).toEqual({ accepted: 0 });
   });
+  it("persists declared byte counters and canonical error metadata once through the physical-frame boundary", async () => {
+    const h = setup();
+    const row = h.packet.rows[0];
+    if (!row) throw Error("missing fixture");
+    const packet = {
+      ...h.packet,
+      rows: [
+        {
+          ...row,
+          data: {
+            ...row.data,
+            phase: "error",
+            requestBytes: 7,
+            responseBytes: 10,
+            durationMs: 25,
+            error: "TypeError",
+          },
+        },
+      ],
+    };
+    await expect(h.coordinator.accept(packet, h.sender, "chrome-doc")).resolves.toEqual({
+      accepted: 1,
+    });
+    await expect(h.coordinator.accept(packet, h.sender, "chrome-doc")).resolves.toEqual({
+      accepted: 1,
+    });
+    await h.recorder.flush();
+    const events = (await h.database.trajectoryEvents.toArray()).filter(
+      (event) => event.type === "browser.network",
+    );
+    expect(events).toHaveLength(1);
+    expect(events[0]?.data).toMatchObject({
+      requestBytes: 7,
+      responseBytes: 10,
+      durationMs: 25,
+      error: "TypeError",
+      callId: "tool-call",
+    });
+  });
+
+  it.each([
+    { requestBytes: -1 },
+    { responseBytes: 1.5 },
+    { responseBytes: Number.MAX_SAFE_INTEGER + 1 },
+    { error: "fixture-private-error-name" },
+  ])("rejects unsafe network metadata %j before recording", async (extra) => {
+    const h = setup();
+    const row = h.packet.rows[0];
+    if (!row) throw Error("missing fixture");
+    await expect(
+      h.coordinator.accept(
+        { ...h.packet, rows: [{ ...row, data: { ...row.data, ...extra } }] },
+        h.sender,
+        "chrome-doc",
+      ),
+    ).rejects.toThrow();
+    await h.recorder.flush();
+    expect(
+      (await h.database.trajectoryEvents.toArray()).some(
+        (event) => event.type === "browser.network",
+      ),
+    ).toBe(false);
+  });
+
+  it("persists connection identity, midstream state and bidirectional activity counters", async () => {
+    const h = setup();
+    const row = h.packet.rows[0];
+    if (!row) throw Error("missing fixture");
+    const data = {
+      protocol: "ws",
+      phase: "activity",
+      url: "wss://page.test/stream",
+      networkId: "connection",
+      observedMidstream: true,
+      firstAt: 10,
+      incoming: 2,
+      outgoing: 1,
+      incomingChars: 7,
+      outgoingChars: 4,
+    };
+    expect(
+      await h.coordinator.accept({ ...h.packet, rows: [{ ...row, data }] }, h.sender, "chrome-doc"),
+    ).toEqual({ accepted: 1 });
+    await h.recorder.flush();
+    expect(
+      (await h.database.trajectoryEvents.toArray()).find(
+        (event) => event.type === "browser.network",
+      )?.data,
+    ).toMatchObject(data);
+  });
+
   it("rejects header/body fields rather than archiving them through an observation packet", async () => {
     const h = setup();
     const row = h.packet.rows[0];

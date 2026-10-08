@@ -190,6 +190,11 @@ export class ProviderFixtureServer {
   readonly networkDataRequests = new Map<string, number>();
   readonly observedSocketSends: Array<{ marker: string | null; body: string }> = [];
   private barrierResponses = new Map<string, ServerResponse>();
+  readonly metricRequests = new Map<
+    string,
+    { count: number; requestBytes: number; responseBytes: number }
+  >();
+  private metricResponses = new Map<string, ServerResponse>();
   primaryUrl = "";
   secondaryUrl = "";
   private serverConfig?: unknown;
@@ -284,6 +289,32 @@ export class ProviderFixtureServer {
       if (request.url === "/network-cache-next") {
         response.setHeader("cache-control", "public, max-age=60");
         response.end(html("Network cache destination", "<main>Lifecycle destination</main>"));
+        return;
+      }
+      if (request.url?.startsWith("/network-metrics-hold/")) {
+        const marker = request.url.slice("/network-metrics-hold/".length);
+        const chunks: Buffer[] = [];
+        for await (const chunk of request) chunks.push(Buffer.from(chunk));
+        const body = Buffer.concat(chunks),
+          reply = Buffer.from("响应😀");
+        const count = (this.metricRequests.get(marker)?.count ?? 0) + 1;
+        this.metricRequests.set(marker, {
+          count,
+          requestBytes: body.byteLength,
+          responseBytes: reply.byteLength,
+        });
+        this.metricResponses.set(marker, response);
+        this.pending.add(response);
+        response.once("close", () => {
+          this.pending.delete(response);
+          this.metricResponses.delete(marker);
+        });
+        response.writeHead(201, {
+          "content-type": "text/plain; charset=utf-8",
+          "content-length": reply.byteLength,
+        });
+        response.flushHeaders();
+        response.write(Buffer.from("响"));
         return;
       }
       if (request.url?.startsWith("/network-barrier-hold/")) {
@@ -1426,6 +1457,15 @@ export class ProviderFixtureServer {
 
   requestCount(prompt: string): number {
     return this.requests.get(prompt) ?? 0;
+  }
+
+  metricsHeld(marker: string): boolean {
+    return this.metricResponses.has(marker);
+  }
+  releaseMetrics(marker: string): void {
+    const response = this.metricResponses.get(marker);
+    if (!response) throw Error("Held metrics response unavailable");
+    response.end(Buffer.from("应😀"));
   }
 
   releaseBarrier(marker: string): void {
