@@ -712,10 +712,8 @@ describe("NetworkObserver", () => {
     expect(result.entries).toEqual([
       expect.objectContaining({
         phase: "request",
-        method: "POST",
         url: "https://api.example.test/run?token=%5Bredacted%5D",
-        headers: { authorization: "[redacted]", "x-trace-id": "trace-123" },
-        summary: '{"password":"[redacted]"}',
+        note: "request method, headers, body unavailable",
       }),
       expect.objectContaining({
         phase: "response",

@@ -288,7 +288,10 @@ describe("fixed latest network metrics and capture timing", () => {
     }
     expect(normalized(oracle.rows).map(({ phase }) => phase)).toEqual(["request", "response"]);
     expect(normalized(native.rows).map(({ phase }) => phase)).toEqual(["request", "response"]);
-    expect(normalized(native.rows)).toEqual(normalized(oracle.rows));
+    // MAIN no longer reflects opaque init dictionaries; exact bytes come from native HTTP.
+    expect(normalized(native.rows)).toEqual(
+      normalized(oracle.rows).map((row) => ({ ...row, requestBytes: undefined })),
+    );
     expect(native.history()?.entries).toHaveLength(1);
     for (const h of [oracle, native]) {
       await h.begin("two");
@@ -300,7 +303,7 @@ describe("fixed latest network metrics and capture timing", () => {
     expect(native.original).toHaveBeenCalledOnce();
   });
   it.each(["", "ASCII", "你😀", "\ud800", "a\udc00z"])(
-    "records exact UTF-8 request bytes for %j without reading a request body stream",
+    "omits opaque request bytes for %j while preserving response timing and owner",
     async (body) => {
       vi.useFakeTimers();
       vi.setSystemTime(1000);
@@ -312,8 +315,12 @@ describe("fixed latest network metrics and capture timing", () => {
         await h.target.fetch("/bytes", { method: "POST", body });
         await h.settle();
       }
-      expect(normalized(native.rows)).toEqual(normalized(oracle.rows));
-      expect(native.rows[0]?.data.requestBytes).toBe(new TextEncoder().encode(body).byteLength);
+      // MAIN no longer reflects opaque init dictionaries; exact bytes come from native HTTP.
+      expect(normalized(native.rows)).toEqual(
+        normalized(oracle.rows).map((row) => ({ ...row, requestBytes: undefined })),
+      );
+      expect(oracle.rows[0]?.data.requestBytes).toBe(new TextEncoder().encode(body).byteLength);
+      expect(native.rows[0]?.data.requestBytes).toBeUndefined();
     },
   );
   it.each(["ws", "sse"] as const)(
@@ -504,7 +511,10 @@ describe("fixed latest network metrics and capture timing", () => {
         await h.settle();
         expect(h.xhrCalls).toHaveLength(2);
       }
-      expect(normalized(native.rows)).toEqual(normalized(oracle.rows));
+      // MAIN no longer reflects opaque init dictionaries; exact bytes come from native HTTP.
+      expect(normalized(native.rows)).toEqual(
+        normalized(oracle.rows).map((row) => ({ ...row, requestBytes: undefined })),
+      );
     },
   );
 
@@ -522,7 +532,10 @@ describe("fixed latest network metrics and capture timing", () => {
       );
       await h.settle();
     }
-    expect(normalized(native.rows)).toEqual(normalized(oracle.rows));
+    // MAIN no longer reflects opaque init dictionaries; exact bytes come from native HTTP.
+    expect(normalized(native.rows)).toEqual(
+      normalized(oracle.rows).map((row) => ({ ...row, requestBytes: undefined })),
+    );
     expect(native.rows.at(-1)?.data.error).toBe("TypeError");
     expect(JSON.stringify(native.rows)).not.toContain("fixture-private-error-message");
     expect(native.original).toHaveBeenCalledOnce();

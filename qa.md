@@ -395,3 +395,16 @@ main仍eca5b94且干净；审批候选f91ee94及其待批准补丁保持独立�
 以上尚不覆盖真实 Provider/Google/用户 Chrome/OOPIF/生产 Linux，也不提升 51 mapped 区域的完整验收状态；本轮复核和合入结果在最终段落补记。临时 profile/HTTP 由 runner 清理，无 push/deploy/publish。
 
 两轴复核固定 eca5b94…6c7591d：Standards 未发现硬规范违反或新增确定阻断；Spec 静态及最小内存验证确认未确认 consent 不复用、manager/call_script 隔离、迟到切换跨 Worker 持久撤权及当前 UI 重新授权。复核未重复浏览器。另记录旧 UI 既有缺陷：审批异步完成回调可能使用旧 session 闭包，将已切换的对话选回；不影响本候选许可绑定，将在后续可用性修复中处理。
+
+
+## 2026-10-08 第1项：零参数反射与原生 HTTP 候选
+
+接续网络候选并同步 main bb26a10；文档冲突保留两侧证据。P1 修复方向已落地：metadataProperty 对未知对象不执行 descriptor/prototype 反射，Fetch 不读取 init 字典，XHR 非字符串正文不遍历/coerce；传输 method/headers/有界正文、requestId/redirect hop/物理文档来自正式 manifest 的只读 Chrome webRequest，无 blocking/auth，也不 attach debugger。
+
+network_log 的原 API entries 保留响应 preview/WS/SSE/DOM/点击和既有 MAIN 水位；nativeHttp 是独立 browser HTTP 来源，api=unknown，不把并发或重定向猜作 Fetch/XHR/SSE。原生历史全局 1000 条/4M字符、256 在途/正文8KiB/32段、100头/字段预算，排除 extension 和非顶层请求；原始鉴权头、文件路径、二进制和 streaming 正文不持久保存。buffer/pending 丢弃计数跨 Worker 保存；在途状态被逐出时，其原 recording owner 明确缺段。记录网络 metadata 时按最早事件 Run/call 固定并持久恢复，不把正文/头值写入轨迹，task结束后不迁移至新 Run。清空保留在途终态，持久清空失败保留原生历史。
+
+定向 10 文件 **235/235** 通过；新增预算/缺段后两文件 **22/22**、tsc、构建、Biome错误级、凭据/diff通过。真实专属 Chromium149/正式 MV3 0.77.1/本机 HTTP 与脚本化 Provider：首轮关键 **25/26** 通过，唯一失败是旧导出断言未分两条观察来源；HTTP7/10字节、原Response正文和服务器单请求断言已通过。修正来源断言后 **4/4** 通过（17.7秒），覆盖正式 Proxy零反射/Worker/clear、实际HTTP字节及双来源ZIP、WS/SSE跨Run和重连归属。此时最终预算计数修正仅单测/类型通过，最终冻结构建补验仍待完成。
+
+原六个getter/继承/XHR浏览器合同全部通过，Proxy get/getOwnPropertyDescriptor/getPrototypeOf具有abort副作用时反射数为0、signal未abort、服务器恰好一次POST及正确body/header。初轮触发早于Worker就绪导致native历史缺失，前移同步监听注册并补夹具就绪预检；首安装监听前的历史不补造。clear测试曾按随机主键选择旧调用，改为当次新callId；Node Request本身会反射dict，零反射单测用宿主stub隔离增量，真实Chrome提供原生证据。API init元数据/UTF-8字节现在明确未知，实际字节在browser HTTP来源，Oracle保持原始结果并登记该差异。
+
+候选尚待两轴复核与 main 集成。整体账本仍固定0.77.1/51 mapped；真实Provider/Google/用户Chrome/OOPIF/生产Linux无新增，不push/deploy/publish。

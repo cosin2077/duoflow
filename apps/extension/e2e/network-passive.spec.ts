@@ -1,4 +1,5 @@
 import { expect, test } from "./fixtures/extension";
+import { stopExtensionWorkerWithoutNavigating } from "./fixtures/worker-lifecycle";
 
 for (const field of ["method", "headers", "body", "inherited"] as const) {
   test(`preserves actual native fetch consumption and HTTP with ${field} options`, async ({
@@ -6,6 +7,7 @@ for (const field of ["method", "headers", "body", "inherited"] as const) {
     providerServer,
   }) => {
     const marker = `passive-${field}-${crypto.randomUUID()}`;
+    await extension.configureProvider(providerServer.primaryUrl);
     await expect(extension.page.getByRole("button", { name: "打开 Web Assist" })).toBeVisible();
     const result = await extension.page.evaluate(
       async ({ field, marker }) => {
@@ -116,23 +118,38 @@ for (const field of ["method", "headers", "body", "inherited"] as const) {
       if (!request) throw Error("Observed request missing");
       if (field === "method") {
         expect(request.method).toBeUndefined();
-        expect(request.note).toBe("request method unavailable");
+        expect(request.note).toBe("request method, headers, body unavailable");
       }
       if (field === "headers") {
         expect(request.headers).toBeUndefined();
-        expect(request.note).toBe("request headers unavailable");
+        expect(request.note).toBe("request method, headers, body unavailable");
       }
       if (field === "body") {
         expect(request.summary).toBeUndefined();
         expect(request.requestBytes).toBeUndefined();
-        expect(request.note).toBe("request body unavailable");
+        expect(request.note).toBe("request method, headers, body unavailable");
       }
-      if (field === "inherited")
-        expect(request).toMatchObject({
-          method: "POST",
-          summary: "fixture body",
-          headers: { "x-fixture": "first" },
-        });
+      expect(request.method).toBeUndefined();
+      const nativeHttp = (
+        JSON.parse(call.observation) as {
+          nativeHttp: {
+            api: string;
+            entries: Array<{
+              url: string;
+              phase: string;
+              method: string;
+              summary?: string;
+              headers?: Record<string, string>;
+            }>;
+          };
+        }
+      ).nativeHttp;
+      expect(nativeHttp.api).toBe("unknown");
+      const actualRequest = nativeHttp.entries.find(
+        (row) => row.url.includes(`${marker}-observed`) && row.phase === "request",
+      );
+      expect(actualRequest).toMatchObject({ method: "POST", summary: "fixture body" });
+      expect(actualRequest?.headers?.["x-fixture"]).toBe("first");
     } finally {
       delete providerServer.agentResponder;
     }
@@ -220,4 +237,103 @@ test("preserves real XHR.open object conversion and request state", async ({
     body: "fixture body",
     header: "first",
   });
+});
+
+test("normal MV3 preserves Proxy HTTP and native diagnostics across Worker restart and clear", async ({
+  extension,
+  providerServer,
+}) => {
+  const marker = `native-product-${crypto.randomUUID()}`;
+  await extension.configureProvider(providerServer.primaryUrl);
+  await expect(extension.page.getByRole("button", { name: "打开 Web Assist" })).toBeVisible();
+  const actual = await extension.page.evaluate(async (marker) => {
+    const controller = new AbortController();
+    let reflection = 0;
+    const init = new Proxy(
+      { body: "fixture body", headers: { "x-fixture": "first" }, signal: controller.signal },
+      {
+        get(target, key, receiver) {
+          return key === "method" ? "POST" : Reflect.get(target, key, receiver);
+        },
+        getOwnPropertyDescriptor(target, key) {
+          reflection++;
+          controller.abort();
+          return Reflect.getOwnPropertyDescriptor(target, key);
+        },
+        getPrototypeOf(target) {
+          reflection++;
+          controller.abort();
+          return Reflect.getPrototypeOf(target);
+        },
+      },
+    );
+    const response = await fetch(`/network-passive?marker=${marker}`, init);
+    return { data: await response.json(), reflection, aborted: controller.signal.aborted };
+  }, marker);
+  expect(actual).toEqual({
+    data: { method: "POST", body: "fixture body", header: "first" },
+    reflection: 0,
+    aborted: false,
+  });
+  expect(providerServer.passiveRequests.get(marker)?.count).toBe(1);
+  await extension.configureProvider(providerServer.primaryUrl);
+  let clear = false;
+  providerServer.agentResponder = ({ prompt, messages }) => {
+    if (prompt !== marker && prompt !== `${marker}-second` && prompt !== `${marker}-clear`)
+      return undefined;
+    const start = messages.findLastIndex(
+      (message) => message.role === "user" && message.content === prompt,
+    );
+    return messages.slice(start + 1).some((message) => message.role === "tool")
+      ? { content: `${prompt} done` }
+      : { name: "network_log", args: { limit: 100, ...(clear ? { clear: true } : {}) } };
+  };
+  const send = async (prompt: string) => {
+    const before = new Set((await extension.toolCalls("network_log")).map((call) => call.id));
+    await extension.page.getByRole("textbox", { name: "给 Agent 的指令" }).fill(prompt);
+    await extension.page.getByRole("button", { name: "发送指令" }).click();
+    await expect(extension.page.getByText(`${prompt} done`, { exact: true })).toBeVisible();
+    const call = (await extension.toolCalls("network_log")).find(
+      (call) => call.status === "committed" && !before.has(call.id),
+    );
+    if (!call?.observation) throw Error("Native product log missing");
+    return JSON.parse(call.observation) as {
+      cleared?: number;
+      nativeHttp?: {
+        source: string;
+        api: string;
+        entries: Array<{
+          url: string;
+          phase: string;
+          method: string;
+          requestId: string;
+          summary?: string;
+          headers?: Record<string, string>;
+        }>;
+      };
+    };
+  };
+  try {
+    await extension.page.getByRole("button", { name: "打开 Web Assist" }).click();
+    const first = await send(marker);
+    const requests = first.nativeHttp?.entries.filter((row) => row.url.includes(marker)) ?? [];
+    expect(first.nativeHttp).toMatchObject({ source: "chrome.webRequest", api: "unknown" });
+    expect(requests.find((row) => row.phase === "request")).toMatchObject({
+      method: "POST",
+      summary: "fixture body",
+      headers: expect.objectContaining({ "x-fixture": "first" }),
+    });
+    expect(requests.some((row) => row.phase === "response")).toBe(true);
+    expect(new Set(requests.map((row) => row.requestId)).size).toBe(1);
+    await stopExtensionWorkerWithoutNavigating(extension);
+    const second = await send(`${marker}-second`);
+    expect(second.nativeHttp?.entries.filter((row) => row.url.includes(marker))).toEqual(requests);
+    clear = true;
+    expect((await send(`${marker}-clear`)).cleared).toBeGreaterThan(0);
+    clear = false;
+    const cleared = await send(`${marker}-second`);
+    expect(cleared.nativeHttp?.entries.some((row) => row.url.includes(marker))).toBe(false);
+  } finally {
+    delete providerServer.agentResponder;
+  }
 });

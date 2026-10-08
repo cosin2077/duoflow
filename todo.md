@@ -32,3 +32,5 @@
 Chrome后续增强按 [M0–M9](docs/research/kimi.md) 继续：任务基线/具体写入对账已有局部证据，独立TaskOutcome、Skill执行证据与录制/评测仍按实际依赖推进。
 
 - [x] 经用户明确授权完成主 Agent 五管理域的会话审批接线；浏览器验证及合入状态见 qa。
+
+- [ ] 第1项网络参数P1：零Proxy反射与正式只读webRequest已在隔离候选实施；API/HTTP来源明确分开、实际Run/call固定归属和预算缺段，定向/本机MV3已验；最终冻结复核和main集成待完成。

@@ -110,14 +110,17 @@ describe("fixed complete network observer source and request contract", () => {
       expect((await oracle.target.fetch(url, init)).status).toBe(201);
       expect((await native.target.fetch(url, init)).status).toBe(201);
       if (!url.startsWith("data:")) await vi.waitFor(() => expect(native.rows).toHaveLength(2));
-      if (Array.isArray(init?.headers)) {
-        // The pinned duck-typed forEach branch treats tuple arrays as indexed values.
-        // Native Headers normalization intentionally preserves their actual header names.
-        expect(oracle.rows[0]?.headers).toEqual({ "0": ["x-fixture", "value"] });
-        expect(native.rows[0]?.headers).toEqual({ "x-fixture": "value" });
-        const withoutHeaders = (rows: Row[]) =>
-          normalize(rows).map(({ headers: _headers, ...row }) => row);
-        expect(withoutHeaders(native.rows)).toEqual(withoutHeaders(oracle.rows));
+      if (init) {
+        // Explicit native difference: opaque page init objects are not reflected.
+        // Actual transmitted metadata belongs to the separate browser HTTP channel.
+        expect(native.rows[0]?.method).toBeUndefined();
+        expect(native.rows[0]?.headers).toBeUndefined();
+        expect(native.rows[0]?.summary).toBeUndefined();
+        const response = normalize(native.rows)[1];
+        const expected = normalize(oracle.rows)[1];
+        expect(response).toEqual({ ...expected, method: undefined });
+        if (Array.isArray(init.headers))
+          expect(oracle.rows[0]?.headers).toEqual({ "0": ["x-fixture", "value"] });
       } else expect(normalize(native.rows)).toEqual(normalize(oracle.rows));
       expect(oracle.original).toHaveBeenCalledOnce();
       expect(native.original).toHaveBeenCalledOnce();
@@ -214,8 +217,7 @@ describe("fixed complete network observer source and request contract", () => {
       await vi.waitFor(() => expect(native.rows).toHaveLength(2));
       expect(native.rows[0]).toMatchObject({
         phase: "request",
-        method: "POST",
-        summary: "fixture body",
+        note: "request method, headers, body unavailable",
       });
       expect(native.rows[0]?.headers).toBeUndefined();
       expect(native.original).toHaveBeenCalledOnce();

@@ -1,5 +1,6 @@
 import type { PageTarget } from "@web-assist/contracts";
 import { z } from "zod";
+import type { NativeHttpEntry } from "../page-control/native-http-observer";
 import { NETWORK_ERROR_NAMES } from "./network-metadata";
 import { type CaptureOwner, ObservationPacketSchema } from "./observations";
 import type { TrajectoryRecorder } from "./recorder";
@@ -8,7 +9,7 @@ const number = z.number().finite();
 const text = z.string().max(4000);
 const network = z
   .object({
-    protocol: z.enum(["fetch", "xhr", "ws", "sse"]),
+    protocol: z.enum(["fetch", "xhr", "ws", "sse", "http"]),
     url: text,
     phase: z.enum([
       "request",
@@ -19,6 +20,8 @@ const network = z
       "pending",
       "messages",
       "activity",
+      "redirect",
+      "complete",
     ]),
     networkId: z.string().max(160).optional(),
     method: z.string().max(20).optional(),
@@ -81,6 +84,7 @@ const dom = z
 export class ObservationCoordinator {
   private generation = Date.now() * 1000;
   private calls = new Map<string, string>();
+  private nativeStopped = new Set<string>();
   private excluded = new Set<string>();
   private seen = new Set<string>();
   private chains = new Map<string, Promise<void>>();
@@ -147,6 +151,7 @@ export class ObservationCoordinator {
     await work;
   }
   async start(runId: string) {
+    this.nativeStopped.delete(runId);
     const target = this.recorder.contextForRun(runId)?.target;
     if (target) await this.sync(target);
   }
@@ -162,11 +167,73 @@ export class ObservationCoordinator {
     if (target) await this.sync(target);
   }
   async stop(runId: string) {
+    this.nativeStopped.add(runId);
     const target = this.recorder.contextForRun(runId)?.target;
     this.excluded.add(runId);
     if (target) await this.sync(target);
     this.excluded.delete(runId);
     this.calls.delete(runId);
+  }
+  nativeHttpOwner(tabId: number, documentId: string | undefined): CaptureOwner | undefined {
+    if (!documentId) return;
+    const contexts = this.recorder
+      .activeContexts()
+      .filter(
+        (ctx) =>
+          ctx.captureMode === "full" &&
+          !this.nativeStopped.has(ctx.runId) &&
+          ctx.target?.tabId === tabId &&
+          ctx.target.frameId === 0 &&
+          ctx.target.chromeDocumentId === documentId,
+      );
+    const tools = contexts.filter((ctx) => this.calls.has(ctx.runId));
+    const chosen =
+      tools.length === 1
+        ? tools[0]
+        : tools.length === 0 && contexts.length === 1
+          ? contexts[0]
+          : undefined;
+    if (!chosen) return;
+    return {
+      runId: chosen.runId,
+      foreground: false,
+      ...(this.calls.has(chosen.runId) ? { callId: this.calls.get(chosen.runId) } : {}),
+      ...(this.recorder.logicalRequestId(chosen.runId)
+        ? { logicalRequestId: this.recorder.logicalRequestId(chosen.runId) }
+        : {}),
+    };
+  }
+  noteNativeHttpGap(owner: CaptureOwner): void {
+    this.recorder.noteGap(owner.runId, "native_http_pending_evicted");
+  }
+  recordNativeHttp(owner: CaptureOwner, entry: NativeHttpEntry): void {
+    const ctx = this.recorder.contextForRun(owner.runId);
+    if (
+      !ctx ||
+      ctx.captureMode !== "full" ||
+      this.nativeStopped.has(owner.runId) ||
+      !this.recorder.activeContexts().some((active) => active.runId === owner.runId) ||
+      ctx.target?.tabId !== entry.tabId ||
+      ctx.target.frameId !== 0 ||
+      ctx.target.chromeDocumentId !== entry.documentId
+    )
+      return;
+    this.recorder.record(ctx, "browser.network", {
+      protocol: "http",
+      networkId: entry.networkId,
+      url: entry.url,
+      method: entry.method,
+      phase: entry.phase,
+      observedAt: entry.timestamp,
+      source: "page",
+      ...(entry.status === undefined ? {} : { status: entry.status }),
+      ...(entry.contentType === undefined ? {} : { contentType: entry.contentType }),
+      ...(entry.requestBytes === undefined ? {} : { requestBytes: entry.requestBytes }),
+      ...(entry.responseBytes === undefined ? {} : { responseBytes: entry.responseBytes }),
+      ...(entry.durationMs === undefined ? {} : { durationMs: entry.durationMs }),
+      ...(owner.callId ? { callId: owner.callId } : {}),
+      ...(owner.logicalRequestId ? { logicalRequestId: owner.logicalRequestId } : {}),
+    });
   }
   async accept(
     input: unknown,
