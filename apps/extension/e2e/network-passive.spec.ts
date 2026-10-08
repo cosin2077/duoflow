@@ -182,3 +182,42 @@ test("preserves real XHR header coercion and host extra arguments", async ({
     header: "first",
   });
 });
+
+test("preserves real XHR.open object conversion and request state", async ({
+  extension,
+  providerServer,
+}) => {
+  const marker = `passive-open-${crypto.randomUUID()}`;
+  await expect(extension.page.getByRole("button", { name: "打开 Web Assist" })).toBeVisible();
+  const actual = await extension.page.evaluate(async (marker) => {
+    const xhr = new XMLHttpRequest();
+    let conversions = 0;
+    const method = {
+      toString() {
+        if (++conversions > 1) xhr.abort();
+        return "POST";
+      },
+    };
+    Reflect.apply(XMLHttpRequest.prototype.open, xhr, [
+      method,
+      `/network-passive?marker=${marker}`,
+    ]);
+    xhr.setRequestHeader("x-fixture", "first");
+    const complete = new Promise((resolve, reject) => {
+      xhr.addEventListener("load", () => resolve(JSON.parse(xhr.responseText)), { once: true });
+      xhr.addEventListener("error", () => reject(Error("XHR open fixture error")), { once: true });
+    });
+    xhr.send("fixture body");
+    return { payload: await complete, conversions };
+  }, marker);
+  expect(actual).toEqual({
+    payload: { method: "POST", body: "fixture body", header: "first" },
+    conversions: 1,
+  });
+  expect(providerServer.passiveRequests.get(marker)).toMatchObject({
+    count: 1,
+    method: "POST",
+    body: "fixture body",
+    header: "first",
+  });
+});

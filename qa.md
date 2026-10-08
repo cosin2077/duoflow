@@ -372,3 +372,14 @@ Workflow在真实目标工具审批前执行只读preflight，直接调用与发
 
 
 已经ecc3194合入main并重建：11文件279/279定向、扩展tsc、凭据审计通过，24份正式MV3与731e7d7候选逐字节一致。main六项关键实际Chromium复验通过：Worker停止/BFCache、重复注入单实例、HTTP持正文先结束任务的7/10字节落盘与ZIP、双Run WS归属、SSE实际断线自动重连与显式close归属；完整24项属于冻结候选。origin/main已fetch且完全包含于main；严格源码验收仍51 mapped。按授权清理已合并分支/worktree及任务日志/测试产物，保留main正式MV3；完整对齐和真实环境目标保持未完成。
+
+
+## 2026-10-08：被动网络参数消费候选，尚未集成
+
+隔离 `feature/network-passive-contract` 基于main eca5b94；首候选92963cb。固定8dcf9ee完整367行仍为直接源码差分；最新b49f939165ecc487ab811829b3b4fa7a13637dc6 / Client0.78.14的该区域SHA仍203de16ec28d68fa28b8a70c652120783758745a15ea121278c0c4733c4aa687，没有继承整版本完成状态。0.78.14另有注解/锚点hover、focus与阅读结果类型增量待对齐。
+
+已复现并修正普通Fetch选项getter改变POST/headers/body、错误getter额外读取、XHR setRequestHeader丢额外参数/额外对象转换；两轴又复现XHR.open重复method/url对象转换及自定义Headers/Map/tuple/dictionary iterator导致日志记录未发送值，已加unknown处理和回归。最终8文件206/206定向、扩展完整tsc、MV3构建、Biome错误级/凭据/diff通过。专属Chromium/实际MV30.77.1/本机HTTP与脚本化Provider6/6通过：method/headers/body getter与未包装native iframe Fetch的返回及消费次数一致，服务器method/body/header与请求仅一次；继承数据字段、XHR header/open对象转换和状态保持；network_log未知字段不假造GET/0。
+
+未关闭的P1：metadataProperty的descriptor/prototype反射会执行Proxy traps；即使原fetch先调用，trap仍可abort当前请求，且虚拟method可被误记GET。两轴为只读/内存复验，不能据上述绿色范围宣称被动透明或整个区域完成。候选保持隔离，不合main。额外实际Chromium探针1/1通过：仅测试profile复制manifest加入webRequest并移除MAIN hook，Chrome onBeforeRequest/onSendHeaders/onResponseStarted取得Proxy实际POST/正文/头部/同requestId与物理docID，reflection=0；这是原生路径可行性，不是产品已接线，正式manifest没有新增权限。后续需接入不读取页面参数对象的原生采集、保留API类别/归属/clear/恢复及响应预览合同，全部验证后再复核合并。
+
+main仍eca5b94且干净；审批候选f91ee94及其待批准补丁保持独立。全局账本仍0.77.1/51 mapped，真实账号、Provider、OAuth/Drive、用户Chrome/OOPIF及生产Linux无新增验收。没有push/deploy/publish。
