@@ -3,6 +3,45 @@ import { describe, expect, it, vi } from "vitest";
 import { DriveClient } from "./client";
 
 describe("DriveClient", () => {
+  it("rejects incomplete or repeated-page listings before selecting a file", async () => {
+    const incomplete = vi
+      .fn<typeof fetch>()
+      .mockResolvedValue(new Response(JSON.stringify({ files: [], incompleteSearch: true })));
+    await expect(
+      new DriveClient({ accessToken: async () => "fixture" }, incomplete).listNamed(
+        "client",
+        "file",
+      ),
+    ).rejects.toMatchObject({ code: "UNCERTAIN_SIDE_EFFECT" });
+    const repeated = vi.fn<typeof fetch>(
+      async () => new Response(JSON.stringify({ files: [], nextPageToken: "same" })),
+    );
+    await expect(
+      new DriveClient({ accessToken: async () => "fixture" }, repeated).listNamed("client", "file"),
+    ).rejects.toMatchObject({ code: "UNCERTAIN_SIDE_EFFECT" });
+    expect(repeated).toHaveBeenCalledTimes(2);
+  });
+  it("cancels an oversized download and reports a conditional HTTP conflict accurately", async () => {
+    const cancel = vi.fn(),
+      stream = new ReadableStream<Uint8Array>({
+        start(controller) {
+          controller.enqueue(new Uint8Array(10));
+        },
+        cancel,
+      });
+    const request = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(new Response(stream))
+      .mockResolvedValueOnce(new Response("conflict", { status: 412 }));
+    const client = new DriveClient({ accessToken: async () => "fixture" }, request);
+    await expect(client.downloadFileId("client", "one", { maxBytes: 5 })).rejects.toMatchObject({
+      code: "PROVIDER_ERROR",
+    });
+    expect(cancel).toHaveBeenCalledOnce();
+    await expect(client.downloadFileId("client", "two")).rejects.toMatchObject({
+      code: "REVISION_CONFLICT",
+    });
+  });
   it("updates the newest exact backup file and never exposes the bearer token", async () => {
     const request = vi
       .fn<typeof fetch>()
@@ -15,6 +54,12 @@ describe("DriveClient", () => {
           }),
           { status: 200 },
         ),
+      )
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ id: "newest", name: "web-assist-backup.webassist" }), {
+          status: 200,
+          headers: { etag: '"revision-1"' },
+        }),
       )
       .mockResolvedValueOnce(
         new Response(
@@ -32,9 +77,11 @@ describe("DriveClient", () => {
     const listUrl = new URL(String(request.mock.calls[0]?.[0]));
     expect(listUrl.searchParams.get("q")).toContain("name = 'web-assist-backup.webassist'");
     expect(listUrl.searchParams.get("orderBy")).toBe("modifiedTime desc");
-    expect(String(request.mock.calls[1]?.[0])).toContain("/upload/drive/v3/files/newest");
-    expect(request.mock.calls[1]?.[1]?.method).toBe("PATCH");
-    expect(new Headers(request.mock.calls[1]?.[1]?.headers).get("Authorization")).toBe(
+    expect(String(request.mock.calls[2]?.[0])).toContain("/upload/drive/v3/files/newest");
+    expect(request.mock.calls[2]?.[1]?.method).toBe("PATCH");
+    expect(new Headers(request.mock.calls[2]?.[1]?.headers).get("If-Match")).toBe('"revision-1"');
+    expect(listUrl.searchParams.get("fields")).not.toContain("etag");
+    expect(new Headers(request.mock.calls[2]?.[1]?.headers).get("Authorization")).toBe(
       "Bearer drive-secret",
     );
     expect(JSON.stringify(await client.status("client-id"))).not.toContain("drive-secret");

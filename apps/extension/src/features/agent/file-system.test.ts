@@ -4,8 +4,8 @@ import Dexie from "dexie";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { type FileSystemVersionRecord, WebAssistDatabase } from "../../platform/storage/database";
 import { ConversationLeaseRepository } from "../../platform/storage/repositories";
-import { FileSystemService } from "./file-system";
 import { ConversationLeaseCoordinator } from "../supervisor/conversation-lease";
+import { FileSystemService } from "./file-system";
 
 const databases: WebAssistDatabase[] = [];
 

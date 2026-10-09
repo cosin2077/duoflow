@@ -7,7 +7,7 @@ import type { CdpLease } from "../page-control/cdp/controller";
 import type { ToolExecutionContext, ToolRegistry } from "../tools/registry";
 import { toolAbortSignal } from "../tools/registry";
 import { fileContentType } from "./file-content-type";
-import type { FileSystemService, FileContext } from "./file-system";
+import type { FileContext, FileSystemService } from "./file-system";
 import type { PageCommandSender } from "./page-tools";
 import type { VisionInterpretationInput } from "./providers";
 import { defineTool, objectParameters } from "./tool-definition";
