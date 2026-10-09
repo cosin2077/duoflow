@@ -76,6 +76,11 @@ export class DriveClient {
     const matches = await this.listNamed(clientId, name);
     if (matches.length > 1) throw domainError("REVISION_CONFLICT", "Google Drive 路径存在重复资源");
     const existing = matches[0] ? await this.metadata(clientId, matches[0].id) : undefined;
+    if (existing && !existing.etag)
+      throw domainError(
+        "UNCERTAIN_SIDE_EFFECT",
+        "Google Drive 未返回可验证的ETag，拒绝覆盖已有文件",
+      );
     if (options.ifMatch !== undefined && (!existing || existing.etag !== options.ifMatch))
       throw domainError("REVISION_CONFLICT", "Google Drive 资源版本不匹配");
     const url = existing
@@ -176,13 +181,17 @@ export class DriveClient {
     const files = await this.listNamed(clientId, name);
     if (files.length > 1) throw domainError("REVISION_CONFLICT", "Google Drive 路径存在重复资源");
     for (const file of files) {
-      const observed =
-        options.ifMatch === undefined ? file : await this.metadata(clientId, file.id);
+      const observed = await this.metadata(clientId, file.id);
+      if (!observed.etag)
+        throw domainError(
+          "UNCERTAIN_SIDE_EFFECT",
+          "Google Drive 未返回可验证的ETag，拒绝删除已有文件",
+        );
       if (options.ifMatch !== undefined && observed.etag !== options.ifMatch)
         throw domainError("REVISION_CONFLICT", "Google Drive 资源版本不匹配");
       await this.authorized(clientId, `${API_ROOT}/drive/v3/files/${encodeURIComponent(file.id)}`, {
         method: "DELETE",
-        ...(options.ifMatch === undefined ? {} : { headers: { "If-Match": options.ifMatch } }),
+        headers: { "If-Match": options.ifMatch ?? observed.etag },
       });
     }
   }

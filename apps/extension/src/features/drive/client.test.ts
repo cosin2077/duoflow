@@ -3,6 +3,25 @@ import { describe, expect, it, vi } from "vitest";
 import { DriveClient } from "./client";
 
 describe("DriveClient", () => {
+  it("does not silently replace an existing file when its metadata has no HTTP ETag", async () => {
+    const request = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ files: [{ id: "one", name: "existing" }] })),
+      )
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ id: "one", name: "existing", version: "123" })),
+      );
+    await expect(
+      new DriveClient({ accessToken: async () => "fixture" }, request).uploadNamed(
+        "client",
+        "existing",
+        new Uint8Array([1]),
+      ),
+    ).rejects.toMatchObject({ code: "UNCERTAIN_SIDE_EFFECT" });
+    expect(request).toHaveBeenCalledTimes(2);
+    expect(request.mock.calls.some(([, init]) => init?.method === "PATCH")).toBe(false);
+  });
   it("rejects incomplete or repeated-page listings before selecting a file", async () => {
     const incomplete = vi
       .fn<typeof fetch>()

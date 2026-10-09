@@ -87,6 +87,20 @@ function assertCallback(callback: URL, redirect: URL, state: string): string {
 }
 
 export class DriveAuthService {
+  private generation = 0;
+  private mutations: Promise<void> = Promise.resolve();
+  private mutate<T>(operation: () => Promise<T>, generation?: number): Promise<T> {
+    const result = this.mutations.then(() => {
+      if (generation !== undefined && generation !== this.generation)
+        throw domainError("ABORTED", "Google Drive 授权操作已被更新或断开");
+      return operation();
+    });
+    this.mutations = result.then(
+      () => undefined,
+      () => undefined,
+    );
+    return result;
+  }
   constructor(
     private readonly store: DriveTokenStore,
     private readonly pendingStore: DrivePendingAuthStore,
@@ -94,6 +108,7 @@ export class DriveAuthService {
   ) {}
 
   async connect(clientId: string): Promise<DriveAuthRecord> {
+    const generation = ++this.generation;
     const pending = await this.createPending(clientId);
     const callback = new URL(await this.adapters.launch(pending.authorizationUrl));
     const code = assertCallback(
@@ -110,21 +125,24 @@ export class DriveAuthService {
         grant_type: "authorization_code",
       }),
     );
-    return this.saveToken(pending.record.clientId, token);
+    return this.saveToken(pending.record.clientId, token, generation);
   }
 
   async startManual(clientId: string): Promise<void> {
+    const generation = ++this.generation;
     const pending = await this.createPending(clientId);
-    await this.pendingStore.save(pending.record);
+    await this.mutate(() => this.pendingStore.save(pending.record), generation);
     try {
       await this.adapters.open(pending.authorizationUrl);
     } catch (error) {
-      await this.pendingStore.clear();
+      if (generation === this.generation)
+        await this.mutate(() => this.pendingStore.clear(), generation);
       throw error;
     }
   }
 
   async completeManual(codeOrCallback: string): Promise<DriveAuthRecord> {
+    const generation = this.generation;
     const pending = await this.pendingStore.load();
     if (!pending) {
       throw domainError("INVALID_CONFIGURATION", "Google Drive authorization was not started");
@@ -151,13 +169,15 @@ export class DriveAuthService {
         grant_type: "authorization_code",
       }),
     );
-    const record = await this.saveToken(pending.clientId, token);
-    await this.pendingStore.clear();
+    const record = await this.saveToken(pending.clientId, token, generation);
+    await this.mutate(() => this.pendingStore.clear(), generation);
     return record;
   }
 
   async accessToken(clientId: string): Promise<string> {
+    const generation = this.generation;
     const current = await this.store.load();
+    if (generation !== this.generation) throw domainError("ABORTED", "Google Drive 授权状态已变化");
     if (!current || current.clientId !== clientId) {
       throw domainError("INVALID_CONFIGURATION", "Google Drive is not connected");
     }
@@ -179,7 +199,7 @@ export class DriveAuthService {
       expiresAt: this.adapters.now() + token.expires_in * 1_000,
       scope: token.scope,
     });
-    await this.store.save(refreshed);
+    await this.mutate(() => this.store.save(refreshed), generation);
     return refreshed.accessToken;
   }
 
@@ -193,7 +213,10 @@ export class DriveAuthService {
   }
 
   async disconnect(): Promise<void> {
-    await Promise.all([this.store.clear(), this.pendingStore.clear()]);
+    this.generation++;
+    await this.mutate(async () => {
+      await Promise.all([this.store.clear(), this.pendingStore.clear()]);
+    });
   }
 
   private async createPending(clientId: string): Promise<{
@@ -233,6 +256,7 @@ export class DriveAuthService {
   private async saveToken(
     clientId: string,
     token: z.infer<typeof TokenResponseSchema>,
+    generation: number,
   ): Promise<DriveAuthRecord> {
     const record = DriveAuthRecordSchema.parse({
       clientId,
@@ -241,7 +265,7 @@ export class DriveAuthService {
       expiresAt: this.adapters.now() + token.expires_in * 1_000,
       scope: token.scope,
     });
-    await this.store.save(record);
+    await this.mutate(() => this.store.save(record), generation);
     return record;
   }
 
