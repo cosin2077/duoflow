@@ -1,4 +1,5 @@
 import { decodeTrajectoryValue, hasMissingMarker, modelCaptureIncomplete } from "./analysis";
+import { summarizeTaskOutcomes } from "../agent/task-outcome";
 import type { TrajectorySnapshot } from "./recorder";
 import { createResponseAccumulator } from "./response";
 import { textChunks, type ZipInput } from "./zip";
@@ -35,6 +36,8 @@ export async function* sessionZipFiles(
   for (const [sessionId, inputs] of groups) {
     signal?.throwIfAborted();
     const prefix = pathPart(sessionId);
+    const taskOutcomes = inputs.flatMap((input) => input.taskOutcomes ?? []);
+    const taskOutcome = summarizeTaskOutcomes(taskOutcomes);
     const payloads = new Map(
       inputs.flatMap((input) =>
         input.payloads.map((row) => [`${input.manifest.traceId}:${row.hash}`, row.text] as const),
@@ -314,7 +317,7 @@ export async function* sessionZipFiles(
               startedAt: new Date(
                 Math.min(...inputs.map((i) => i.manifest.startedAt)),
               ).toISOString(),
-              taskOutcome: "not_evaluated",
+              taskOutcome,
             }) + "\n",
           );
         for (const event of rows) {
@@ -322,6 +325,16 @@ export async function* sessionZipFiles(
           if (row) yield* textChunks(JSON.stringify(await assetize(row)) + "\n");
         }
         if (stream === "session") {
+          for (const outcome of taskOutcomes)
+            yield* textChunks(
+              JSON.stringify({
+                type: "task_outcome",
+                sessionId,
+                data: outcome,
+                scope: "declared-conditions",
+                observedAt: outcome.updatedAt,
+              }) + "\n",
+            );
           for (const [requestId, accumulator] of latestLegacyFrames)
             if (!terminalRequests.has(requestId))
               yield* textChunks(
@@ -363,7 +376,7 @@ export async function* sessionZipFiles(
             stream,
             complete: !missing && inputs.every((input) => input.manifest.complete),
             pending: inputs.some((input) => input.manifest.status === "pending"),
-            taskOutcome: "not_evaluated",
+            taskOutcome,
           }) + "\n",
         );
       };

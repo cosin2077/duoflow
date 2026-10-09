@@ -1544,14 +1544,19 @@ export class FileSystemService {
     fingerprint: string | undefined,
   ): Promise<FileSystemOperationRecord | undefined> {
     if (!ctx.operationId) return;
-    const previous = await this.database.fileSystemOperations.get([ctx.workspaceId, ctx.operationId]);
+    const previous = await this.database.fileSystemOperations.get([
+      ctx.workspaceId,
+      ctx.operationId,
+    ]);
     if (!previous) return;
     if (previous.fingerprint !== undefined && previous.fingerprint !== fingerprint) {
       if (previous.fingerprint.startsWith("sha256:"))
         throw fsError("idempotency_conflict", "operationId 已用于另一份输入");
       const legacyCanonical = JSON.stringify(await Dexie.waitFor(fingerprintValue(raw)));
-      if (previous.fingerprint !== legacyCanonical &&
-        previous.fingerprint !== legacyActionFingerprint(raw))
+      if (
+        previous.fingerprint !== legacyCanonical &&
+        previous.fingerprint !== legacyActionFingerprint(raw)
+      )
         throw fsError("idempotency_conflict", "operationId 已用于另一份输入");
     }
     return previous;
@@ -1562,14 +1567,24 @@ export class FileSystemService {
     const ctx = contextValue(context);
     assertSignal(ctx.signal);
     const operation = await this.completedOperation(raw, ctx, await actionFingerprint(raw));
-    if (!operation || !operation.provenance || !ctx.provenance ||
+    if (
+      !operation ||
+      !operation.provenance ||
+      !ctx.provenance ||
       operation.provenance.runId !== ctx.provenance.runId ||
       operation.provenance.callId !== ctx.provenance.callId ||
-      operation.provenance.taskCycleId !== ctx.provenance.taskCycleId) return undefined;
-    const result = operation.result as {file?:{fileRef?:unknown;contentHash?:unknown;bytes?:unknown}};
+      operation.provenance.taskCycleId !== ctx.provenance.taskCycleId
+    )
+      return undefined;
+    const result = operation.result as {
+      file?: { fileRef?: unknown; contentHash?: unknown; bytes?: unknown };
+    };
     if (typeof result.file?.fileRef === "string") {
-      const original = await this.readOriginal({fileRef:result.file.fileRef},ctx);
-      if (original.file.contentHash !== result.file.contentHash || original.file.bytes !== result.file.bytes)
+      const original = await this.readOriginal({ fileRef: result.file.fileRef }, ctx);
+      if (
+        original.file.contentHash !== result.file.contentHash ||
+        original.file.bytes !== result.file.bytes
+      )
         throw fsError("content_hash_mismatch", "操作回执与持久文件不一致");
     }
     return { result: structuredClone(operation.result), completedAt: operation.createdAt };
@@ -1578,6 +1593,11 @@ export class FileSystemService {
   private async assertWriteContext(context: FileContext): Promise<void> {
     assertSignal(context.signal);
     await this.options.assertWritable?.(context);
+    await this.assertWriteLease(context);
+  }
+
+  private async assertWriteLease(context: FileContext): Promise<void> {
+    assertSignal(context.signal);
     if (context.verifyLease && !(await context.verifyLease()))
       throw fsError("file_scope_denied", "当前文件写入租约已失效");
     assertSignal(context.signal);
@@ -1591,30 +1611,47 @@ export class FileSystemService {
     write: () => Promise<unknown>,
   ): Promise<unknown> {
     await this.assertWriteContext(ctx);
-    return this.database.transaction("rw", this.database.fileSystemEntries,
-      this.database.fileSystemVersions, this.database.fileSystemChunks,
-      this.database.fileSystemOperations, async () => {
+    return this.database.transaction(
+      "rw",
+      this.database.fileSystemEntries,
+      this.database.fileSystemVersions,
+      this.database.fileSystemChunks,
+      this.database.fileSystemOperations,
+      this.database.conversationLeases,
+      async () => {
         assertSignal(ctx.signal);
         const previous = await this.completedOperation(raw, ctx, fingerprint);
         if (previous) return structuredClone(previous.result);
-        const entry = await this.database.fileSystemEntries.get([ctx.workspaceId, pathValue(raw.path)]);
-        const current = entry && !entry.deletedAt
-          ? await this.database.fileSystemVersions.get([ctx.workspaceId, entry.currentVersionId])
-          : undefined;
+        const entry = await this.database.fileSystemEntries.get([
+          ctx.workspaceId,
+          pathValue(raw.path),
+        ]);
+        const current =
+          entry && !entry.deletedAt
+            ? await this.database.fileSystemVersions.get([ctx.workspaceId, entry.currentVersionId])
+            : undefined;
         if (current?.revision !== preparedRevision)
           throw fsError("file_conflict", "文件在准备写入期间已变化");
-        assertSignal(ctx.signal);
+        // The workflow lease callback reads/recovers conversationLeases in this
+        // transaction's scope. Lease replacement/release and the file receipt
+        // therefore serialize together. Keep async callback work alive in IDB.
+        await Dexie.waitFor(this.assertWriteLease(ctx));
         const result = await write();
         assertSignal(ctx.signal);
-        if (ctx.operationId) await this.database.fileSystemOperations.put({
-          workspaceId: ctx.workspaceId, operationId: ctx.operationId, status: "completed",
-          ...(fingerprint === undefined ? {} : { fingerprint }),
-          ...(ctx.provenance === undefined ? {} : { provenance: ctx.provenance }),
-          result: structuredClone(result), createdAt: this.now(),
-        });
-        assertSignal(ctx.signal);
+        if (ctx.operationId)
+          await this.database.fileSystemOperations.put({
+            workspaceId: ctx.workspaceId,
+            operationId: ctx.operationId,
+            status: "completed",
+            ...(fingerprint === undefined ? {} : { fingerprint }),
+            ...(ctx.provenance === undefined ? {} : { provenance: ctx.provenance }),
+            result: structuredClone(result),
+            createdAt: this.now(),
+          });
+        await Dexie.waitFor(this.assertWriteLease(ctx));
         return result;
-      });
+      },
+    );
   }
 
   private async writeAction(
@@ -1640,7 +1677,8 @@ export class FileSystemService {
         throw fsError("file_conflict", "文件 revision 冲突");
       return this.commitWrite(raw, ctx, fingerprint, version.revision, async () => {
         await this.database.fileSystemEntries.update([ctx.workspaceId, path], {
-          deletedAt: this.now(), updatedAt: this.now(),
+          deletedAt: this.now(),
+          updatedAt: this.now(),
         });
         return { deleted: true, fileRef: version.fileRef };
       });
@@ -1780,25 +1818,25 @@ export class FileSystemService {
       updatedAt: now,
     };
     return this.commitWrite(raw, ctx, fingerprint, current?.revision, async () => {
-        const existingVersions = await this.database.fileSystemVersions.toArray();
-        const workspaceBytes = existingVersions
-          .filter((version) => version.workspaceId === ctx.workspaceId)
+      const existingVersions = await this.database.fileSystemVersions.toArray();
+      const workspaceBytes = existingVersions
+        .filter((version) => version.workspaceId === ctx.workspaceId)
+        .reduce((sum, version) => sum + version.bytes, 0);
+      if (workspaceBytes + inputBytes.byteLength > MAX_WORKSPACE_BYTES)
+        throw fsError("storage_quota_exceeded", "FileSystem 工作区配额不足");
+      const origin = archiveOrigin(ctx.workspaceId);
+      if (origin !== undefined) {
+        const originBytes = existingVersions
+          .filter((version) => archiveOrigin(version.workspaceId) === origin)
           .reduce((sum, version) => sum + version.bytes, 0);
-        if (workspaceBytes + inputBytes.byteLength > MAX_WORKSPACE_BYTES)
-          throw fsError("storage_quota_exceeded", "FileSystem 工作区配额不足");
-        const origin = archiveOrigin(ctx.workspaceId);
-        if (origin !== undefined) {
-          const originBytes = existingVersions
-            .filter((version) => archiveOrigin(version.workspaceId) === origin)
-            .reduce((sum, version) => sum + version.bytes, 0);
-          if (originBytes + inputBytes.byteLength > MAX_ORIGIN_BYTES)
-            throw fsError("storage_quota_exceeded", "FileSystem 来源配额不足");
-        }
-        await this.database.fileSystemVersions.put(version);
-        await this.database.fileSystemChunks.bulkPut(chunks);
-        await this.database.fileSystemEntries.put(nextEntry);
-        return { file: metadata(version) };
-      });
+        if (originBytes + inputBytes.byteLength > MAX_ORIGIN_BYTES)
+          throw fsError("storage_quota_exceeded", "FileSystem 来源配额不足");
+      }
+      await this.database.fileSystemVersions.put(version);
+      await this.database.fileSystemChunks.bulkPut(chunks);
+      await this.database.fileSystemEntries.put(nextEntry);
+      return { file: metadata(version) };
+    });
   }
 
   async readOriginal(target: { fileRef?: string; path?: string }, context: FileContext) {

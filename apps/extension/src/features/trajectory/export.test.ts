@@ -10,6 +10,7 @@ import {
 } from "./analysis";
 import { buildTrajectoryZip, trajectoryFilename } from "./export";
 import type { TrajectorySnapshot } from "./recorder";
+import { TaskOutcomeSchema } from "../agent/task-outcome";
 
 function snapshot(): TrajectorySnapshot {
   return {
@@ -67,6 +68,72 @@ function snapshot(): TrajectorySnapshot {
 }
 
 describe("trajectory export", () => {
+  it("carries explicit task evidence and its time through ZIP, report and recorded replay", async () => {
+    const value = snapshot(),
+      event = value.events[0];
+    if (!event) throw Error("fixture missing");
+    value.events = [
+      { ...event, type: "run_start", data: { run: { origin: event.origin } } },
+      {
+        ...event,
+        id: "end",
+        sequence: 2,
+        timestamp: 2,
+        type: "run_end",
+        data: { status: "completed" },
+      },
+    ];
+    const outcome = TaskOutcomeSchema.parse({
+      runId: event.runId,
+      conversationId: event.conversationId,
+      taskCycleId: event.taskCycleId,
+      origin: event.origin,
+      configurationId: crypto.randomUUID(),
+      evaluationId: crypto.randomUUID(),
+      declaredBy: "trusted-ui",
+      scope: "declared-conditions",
+      runtimeStatus: "completed",
+      status: "fail",
+      criteria: [{ kind: "page_text", text: "confirmed" }],
+      checks: [
+        {
+          criterion: { kind: "page_text", text: "confirmed" },
+          status: "fail",
+          source: "page",
+          observedAt: 3,
+          reason: "未找到",
+          evidence: { found: false },
+        },
+      ],
+      updatedAt: 3,
+      reason: "指定条件未通过",
+    });
+    value.taskOutcomes = [outcome];
+    const report = buildTrajectoryReport(value),
+      run = report.runs[0];
+    expect(report.taskOutcome).toBe("fail");
+    expect(run?.taskOutcomes).toEqual([outcome]);
+    if (!run) throw Error("run missing");
+    expect(replayTrajectoryRun(run)).toMatchObject({
+      taskOutcome: "fail",
+      taskOutcomes: [outcome],
+      externalEffectsExecuted: false,
+    });
+    const files = readZip(new Uint8Array(await (await buildTrajectoryZip(value)).arrayBuffer()));
+    const body = files.get("conversation-example/session.jsonl");
+    const rows = new TextDecoder()
+      .decode(body)
+      .trim()
+      .split("\n")
+      .map((line) => JSON.parse(line));
+    expect(rows[0].taskOutcome).toBe("fail");
+    expect(rows.find((row) => row.type === "task_outcome")).toMatchObject({
+      scope: "declared-conditions",
+      observedAt: 3,
+      data: { checks: [{ source: "page", observedAt: 3 }] },
+    });
+    expect(rows.at(-1).taskOutcome).toBe("fail");
+  });
   it("marks unavailable referenced data incomplete even without a pre-existing missing flag", async () => {
     const value = snapshot(),
       base = value.events[0];

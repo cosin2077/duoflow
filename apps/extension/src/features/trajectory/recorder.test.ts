@@ -11,6 +11,7 @@ import {
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { WebAssistDatabase } from "../../platform/storage/database";
 import { TrajectoryRecorder } from "./recorder";
+import { TaskOutcomeSchema, taskOutcomeKey } from "../agent/task-outcome";
 
 const databases: WebAssistDatabase[] = [];
 
@@ -79,6 +80,56 @@ afterEach(async () => {
 });
 
 describe("TrajectoryRecorder", () => {
+  it("exports only independently saved outcomes bound to the recorded run and task, with secrets redacted", async () => {
+    const database = createDatabase(),
+      recorder = new TrajectoryRecorder(database, settings(true), () => 100);
+    const agentRun = run("outcomes"),
+      input = messages(agentRun.conversationId);
+    const context = recorder.startRun({ run: agentRun, messages: input });
+    if (!context) throw Error("recording context missing");
+    recorder.endRun(context.runId, { status: "completed" });
+    const outcome = TaskOutcomeSchema.parse({
+      runId: context.runId,
+      conversationId: context.conversationId,
+      taskCycleId: context.taskCycleId,
+      origin: context.origin,
+      configurationId: crypto.randomUUID(),
+      evaluationId: crypto.randomUUID(),
+      declaredBy: "trusted-ui",
+      scope: "declared-conditions",
+      runtimeStatus: "completed",
+      status: "pass",
+      criteria: [{ kind: "page_text", text: "trajectory-secret-value" }],
+      checks: [
+        {
+          criterion: { kind: "page_text", text: "trajectory-secret-value" },
+          status: "pass",
+          source: "page",
+          observedAt: 100,
+          reason: "独立读取",
+          evidence: { found: true },
+        },
+      ],
+      updatedAt: 100,
+      reason: "指定条件通过",
+    });
+    await database.globalState.put({
+      key: taskOutcomeKey(context.conversationId, context.taskCycleId),
+      value: outcome,
+      updatedAt: 100,
+    });
+    await database.globalState.put({
+      key: taskOutcomeKey(context.conversationId, "other-task"),
+      value: { ...outcome, taskCycleId: "other-task", status: "fail" },
+      updatedAt: 100,
+    });
+    const snapshot = await recorder.snapshot(context.traceRecordId);
+    expect(snapshot.manifest.taskOutcome).toBe("pass");
+    expect(snapshot.taskOutcomes).toHaveLength(1);
+    expect(snapshot.taskOutcomes?.[0]?.checks[0]?.observedAt).toBe(100);
+    expect(JSON.stringify(snapshot.taskOutcomes)).not.toContain("trajectory-secret-value");
+    await recorder.dispose();
+  });
   it("keeps recording disabled by default and does not create data", async () => {
     const database = createDatabase();
     const recorder = new TrajectoryRecorder(
