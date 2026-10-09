@@ -36,6 +36,41 @@ function pendingStore(initial?: DrivePendingAuthRecord) {
 }
 
 describe("DriveAuthService", () => {
+  it("does not resurrect a connection when an older refresh resolves after disconnect", async () => {
+    const store = tokenStore({
+      clientId: "client",
+      accessToken: "expired-fixture",
+      refreshToken: "refresh-fixture",
+      expiresAt: 0,
+      scope: "https://www.googleapis.com/auth/drive.file",
+    });
+    const deferred = Promise.withResolvers<Response>(),
+      request = vi.fn<typeof fetch>(() => deferred.promise);
+    const auth = new DriveAuthService(store, pendingStore(), {
+      now: () => 1000,
+      randomBytes: (length) => new Uint8Array(length),
+      redirectUrl: () => "https://extension-id.chromiumapp.org/google-drive",
+      launch: vi.fn(),
+      open: vi.fn(),
+      request,
+    });
+    const refreshing = auth.accessToken("client");
+    await vi.waitFor(() => expect(request).toHaveBeenCalledOnce());
+    await auth.disconnect();
+    deferred.resolve(
+      new Response(
+        JSON.stringify({
+          access_token: "late-fixture",
+          expires_in: 3600,
+          scope: "https://www.googleapis.com/auth/drive.file",
+          token_type: "Bearer",
+        }),
+      ),
+    );
+    await expect(refreshing).rejects.toMatchObject({ code: "ABORTED" });
+    expect(await store.load()).toBeUndefined();
+    expect(store.save).not.toHaveBeenCalled();
+  });
   it("uses PKCE, validates OAuth state, and stores the token response", async () => {
     const store = tokenStore();
     let authorizationUrl = "";
