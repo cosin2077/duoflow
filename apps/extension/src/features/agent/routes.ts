@@ -22,6 +22,7 @@ import type { ConversationApprovalView } from "../tools/conversation-manager-app
 import { LatestRequestError } from "../trajectory/recorder";
 import type { FileRange, FileSystemService } from "./file-system";
 import type { StartAgentInput } from "./workflow";
+import { TaskCriteriaSchema, type TaskOutcomeService } from "./task-outcome";
 
 interface AgentRouteWorkflow {
   start(input: StartAgentInput): Promise<AgentSessionSnapshot>;
@@ -149,6 +150,7 @@ export interface AgentMessageHandlerOptions {
   activateApprovalView?(view: ConversationApprovalView): Promise<void>;
   approvalViewIntent?(view: ConversationApprovalView): Promise<void>;
   getFileSystem?: () => FileSystemService | undefined;
+  taskOutcomes?: Pick<TaskOutcomeService,"get"|"configure"|"evaluate">;
   /**
    * Streams a file through the browser download manager. Keeping this behind
    * the route dependency avoids sending large file contents through
@@ -458,6 +460,29 @@ export function createAgentMessageHandler(options: AgentMessageHandlerOptions) {
               ),
             ),
           );
+        }
+        case "agent.task-outcome.get":
+        case "agent.task-outcome.configure":
+        case "agent.task-outcome.evaluate": {
+          const input = request.method === "agent.task-outcome.configure"
+            ? z.object({runId:RunIdSchema,criteria:TaskCriteriaSchema}).strict().parse(request.params)
+            : RunSchema.parse(request.params);
+          await authorizeRun(input.runId);
+          if (sender.id !== options.extensionId || !sender.documentId || (sender.frameId ?? 0)!==0)
+            throw domainError("PERMISSION_DENIED","结果核验需要可信界面");
+          if (!options.taskOutcomes) throw domainError("NOT_FOUND","结果核验服务未启动");
+          const snapshot = await workflow.getSnapshot(input.runId);
+          if (!snapshot) throw domainError("NOT_FOUND","任务不存在");
+          if (!trustedPage) {
+            const target=await targetForSender(sender,options.documents,options.recoverDocument);
+            if (target.chromeDocumentId!==sender.documentId || !target.url ||
+              new URL(target.url).origin!==new URL(snapshot.run.target?.url ?? "about:blank").origin)
+              throw domainError("STALE_TARGET","核验界面所属文档或站点已变化");
+          }
+          const value = request.method === "agent.task-outcome.get" ? await options.taskOutcomes.get(snapshot)
+            : "criteria" in input ? await options.taskOutcomes.configure(snapshot,input.criteria)
+            : await options.taskOutcomes.evaluate(snapshot);
+          return success(request,value);
         }
         case "agent.files.info": {
           const input = FilesRunSchema.parse(request.params);

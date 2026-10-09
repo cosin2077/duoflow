@@ -39,6 +39,65 @@ function storedVersion(
 }
 
 describe("FileSystemService", () => {
+  it("commits file bytes and its operation receipt atomically", async () => {
+    const database = new WebAssistDatabase(`file-atomic-${crypto.randomUUID()}`);
+    databases.push(database);
+    const filesystem = new FileSystemService(database);
+    const context = { workspaceId: "atomic-workspace", operationId: "atomic-op" };
+    const put = vi.spyOn(database.fileSystemOperations, "put").mockRejectedValueOnce(Error("receipt write failed"));
+    await expect(filesystem.execute({ action: "write", path: "atomic.txt", content: "original" }, context)).rejects.toThrow("receipt write failed");
+    expect(await database.fileSystemEntries.count()).toBe(0);
+    expect(await database.fileSystemVersions.count()).toBe(0);
+    expect(await database.fileSystemChunks.count()).toBe(0);
+    put.mockRestore();
+    await filesystem.execute({ action: "write", path: "atomic.txt", content: "original" }, context);
+    expect(await database.fileSystemEntries.count()).toBe(1);
+    expect(await database.fileSystemOperations.count()).toBe(1);
+    expect((await database.fileSystemOperations.toArray())[0]?.fingerprint).toMatch(/^sha256:[a-f0-9]{64}$/u);
+  });
+
+  it("rejects a concurrent stale revision at commit instead of overwriting the winning write", async () => {
+    const database = new WebAssistDatabase(`file-cas-${crypto.randomUUID()}`);
+    databases.push(database);
+    const filesystem = new FileSystemService(database);
+    const context = { workspaceId: "cas-workspace" };
+    const initial = await filesystem.execute({action:"write",path:"value.txt",content:"base"},context) as {file:{revision:string}};
+    const results = await Promise.allSettled(["one", "two"].map((content)=>filesystem.execute({action:"write",path:"value.txt",mode:"replace",expectedRevision:initial.file.revision,content},context)));
+    expect(results.filter(result=>result.status==="fulfilled")).toHaveLength(1);
+    expect(results.find(result=>result.status==="rejected")).toMatchObject({reason:{code:"file_conflict"}});
+    expect(await database.fileSystemVersions.count()).toBe(2);
+  });
+
+  it("reconciles only the exact recorded task and call without replaying a write", async () => {
+    const database = new WebAssistDatabase(`file-reconcile-${crypto.randomUUID()}`);
+    databases.push(database);
+    const filesystem = new FileSystemService(database);
+    const input = {action:"write" as const,path:"result.txt",content:"evidence"};
+    const context = {workspaceId:"reconcile-workspace",operationId:"tool:call-one",provenance:{runId:"run-one",callId:"call-one",taskCycleId:"task-one"}};
+    const result=await filesystem.execute(input,context);
+    expect(await filesystem.reconcileOperation(input,context)).toMatchObject({result});
+    expect(await filesystem.reconcileOperation(input,{...context,provenance:{...context.provenance,taskCycleId:"task-two"}})).toBeUndefined();
+    await expect(filesystem.reconcileOperation({...input,content:"changed"},context)).rejects.toMatchObject({code:"idempotency_conflict"});
+    expect(await database.fileSystemVersions.count()).toBe(1);
+  });
+
+  it("rolls back the entire commit when cancellation happens after bytes were staged", async () => {
+    const database = new WebAssistDatabase(`file-cancel-${crypto.randomUUID()}`);
+    databases.push(database);
+    const filesystem = new FileSystemService(database);
+    const controller = new AbortController();
+    const original = database.fileSystemEntries.put.bind(database.fileSystemEntries);
+    const put=vi.spyOn(database.fileSystemEntries,"put").mockImplementation((...args)=>
+      original(...args).then((result)=>{controller.abort();return result;}),
+    );
+    await expect(filesystem.execute({action:"write",path:"cancelled.txt",content:"no late write"},{workspaceId:"cancel-workspace",operationId:"cancel-op",signal:controller.signal})).rejects.toMatchObject({code:"cancelled"});
+    put.mockRestore();
+    expect(await database.fileSystemEntries.count()).toBe(0);
+    expect(await database.fileSystemVersions.count()).toBe(0);
+    expect(await database.fileSystemChunks.count()).toBe(0);
+    expect(await database.fileSystemOperations.count()).toBe(0);
+  });
+
   it("returns hashed complete raw bytes and rejects corrupted file chunks", async () => {
     const database = new WebAssistDatabase(`file-original-${crypto.randomUUID()}`);
     databases.push(database);

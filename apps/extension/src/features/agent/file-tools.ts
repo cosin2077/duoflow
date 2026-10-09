@@ -1,13 +1,13 @@
-import { domainError, type PageTarget } from "@web-assist/contracts";
+import { domainError, type PageTarget, type ToolCall } from "@web-assist/contracts";
 import { parse as parseJavaScript } from "acorn";
 import { type DefaultTreeAdapterMap, type ParserError, parse as parseHtml } from "parse5";
 import { z } from "zod";
 import type { ArtifactService, CreateArtifactInput } from "../artifacts/service";
 import type { CdpLease } from "../page-control/cdp/controller";
-import type { ToolRegistry } from "../tools/registry";
+import type { ToolExecutionContext, ToolRegistry } from "../tools/registry";
 import { toolAbortSignal } from "../tools/registry";
 import { fileContentType } from "./file-content-type";
-import type { FileSystemService } from "./file-system";
+import type { FileSystemService, FileContext } from "./file-system";
 import type { PageCommandSender } from "./page-tools";
 import type { VisionInterpretationInput } from "./providers";
 import { defineTool, objectParameters } from "./tool-definition";
@@ -25,6 +25,38 @@ const CreateFileSchema = z
   .refine((value) => (value.content === undefined) !== (value.fileRef === undefined), {
     message: "必须提供 content 或 fileRef，且只能提供一个",
   });
+
+function createdFileContext(call: ToolCall, context: ToolExecutionContext): FileContext {
+  return {
+    workspaceId: fileSystemWorkspaceId(context),
+    ...(context.conversationId === undefined ? {} : { ownerConvId: context.conversationId }),
+    operationId: `tool:${call.id}`,
+    provenance: {runId:call.runId,callId:call.id,...(context.taskCycleId === undefined ? {} : {taskCycleId:context.taskCycleId})},
+    ...(context.taskCycleId === undefined ? {} : {generation:context.taskCycleId}),
+    ...(context.verifyLease === undefined ? {} : {verifyLease:context.verifyLease}),
+    ...(context.signal === undefined ? {} : {signal:context.signal}),
+    ...(context.target === undefined ? {} : {target:context.target}),
+  };
+}
+
+function createdFileAction(input: z.infer<typeof CreateFileSchema>) {
+  const safeName = input.filename.replace(/[^\w\u4e00-\u9fff.\- ]/gu,"_").trim();
+  if (!safeName) throw domainError("INVALID_MESSAGE", "文件名无效");
+  if (input.fileRef !== undefined) return {action:"stat" as const,fileRef:input.fileRef};
+  return {action:"write" as const,path:`outputs/${safeName}`,content:input.content ?? "",contentType:fileMimeType(input.filename),mode:"create" as const};
+}
+
+export async function reconcileCreatedFileCall(service: FileSystemService,call: ToolCall,context: ToolExecutionContext) {
+  if (call.name !== "create_file" || !context.conversationId) return undefined;
+  const input = CreateFileSchema.parse(call.arguments);
+  const recovered = await service.reconcileOperation(createdFileAction(input),createdFileContext(call,context));
+  if (!recovered) return undefined;
+  const file = (recovered.result as {file?:Record<string,unknown>}).file;
+  if (typeof file?.fileRef !== "string") return undefined;
+  const {operationId: _operation, ...readContext} = createdFileContext(call,context);
+  const preview = await service.execute({action:"read",fileRef:file.fileRef,maxChars:2000},readContext);
+  return {result:{ok:true,resultType:"file",filename:input.filename,file,fileRef:file.fileRef,...(preview as Record<string,unknown>)},completedAt:recovered.completedAt};
+}
 const VERIFY_SOURCE_MAX_CHARS = 500_000;
 const VerifyHtmlSchema = z
   .object({
@@ -330,32 +362,15 @@ export function registerFileTools(
         const name = input.filename;
         const mimeType = fileMimeType(name);
         if (dependencies.fileSystem && context.conversationId) {
-          const safeName = name.replace(/[^\w\u4e00-\u9fff.\- ]/gu, "_").trim();
-          if (!safeName) throw domainError("INVALID_MESSAGE", "文件名无效");
-          const outputPath = `outputs/${safeName}`;
+          const action = createdFileAction(input);
           const saved = await dependencies.fileSystem.execute(
-            input.fileRef === undefined
-              ? {
-                  action: "write",
-                  path: outputPath,
-                  content: input.content ?? "",
-                  contentType: mimeType,
-                  mode: "create",
-                }
-              : { action: "stat", fileRef: input.fileRef },
-            {
-              workspaceId: fileSystemWorkspaceId(context),
-              ownerConvId: context.conversationId,
-              ...(context.signal === undefined ? {} : { signal: context.signal }),
-              operationId: `tool:${call.id}`,
-              ...(context.target === undefined ? {} : { target: context.target }),
-            },
+            action, createdFileContext(call,context),
           );
           const file = (saved as { file?: Record<string, unknown> }).file;
           const preview = await dependencies.fileSystem.execute(
             {
               action: "read",
-              ...(input.fileRef ? { fileRef: input.fileRef } : { path: outputPath }),
+              ...(input.fileRef ? { fileRef: input.fileRef } : { path: action.action === "write" ? action.path : "" }),
               maxChars: 2_000,
             },
             {

@@ -10,7 +10,7 @@ import type {
   RuntimeTask,
   ToolCall,
 } from "@web-assist/contracts";
-import { type PointerEventHandler, useState } from "react";
+import { type PointerEventHandler, type ReactNode, useState } from "react";
 import type { ResolvedArtifact } from "../artifacts/service";
 import type { ClipEntry } from "../research/clips";
 import type { ApprovalScope } from "../tools/approval-scope";
@@ -31,6 +31,7 @@ export interface ChatShellProps {
   messages: CanonicalMessage[];
   status: RunStatus;
   title?: string;
+  taskVerification?: ReactNode;
   error?: string;
   recoveryPending?: boolean;
   recoveryCanResume?: boolean;
@@ -154,6 +155,7 @@ export function ChatShell({
   onResolveRecovery,
   onResolveApproval,
   allowConversationApproval,
+  taskVerification,
   onSelectConversation,
   onStartTrajectoryRecording,
   onExportTrajectory,
@@ -371,6 +373,7 @@ export function ChatShell({
           </button>
         </div>
       </header>
+      {taskVerification}
       <MessageList
         conversationKey={conversationId}
         messages={messages}

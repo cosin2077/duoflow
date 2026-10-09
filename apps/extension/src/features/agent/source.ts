@@ -15,6 +15,7 @@ import { z } from "zod";
 import { createChromeRpcClient } from "../../platform/messaging/client";
 import { subscribeChromeRunSnapshots } from "../../platform/messaging/streams";
 import type { ApprovalSelection, ApprovalViewReport } from "../tools/approval-scope";
+import { TaskOutcomeSchema, type TaskOutcome, type TaskCriterion } from "./task-outcome";
 
 export interface AgentSource {
   current(): Promise<AgentSessionSnapshot | undefined>;
@@ -79,6 +80,9 @@ export interface AgentSource {
   stop(runId: AgentRun["id"]): Promise<void>;
   getPendingApproval?(runId: AgentRun["id"]): Promise<ToolCall | undefined>;
   reportApprovalView?(report: ApprovalViewReport): Promise<void>;
+  getTaskOutcome?(runId:AgentRun["id"]):Promise<TaskOutcome|undefined>;
+  configureTaskOutcome?(runId:AgentRun["id"],criteria:TaskCriterion[]):Promise<TaskOutcome>;
+  evaluateTaskOutcome?(runId:AgentRun["id"]):Promise<TaskOutcome>;
   resolveApproval?(
     runId: AgentRun["id"],
     decision: "approve" | "reject",
@@ -94,6 +98,16 @@ function parseOptionalSnapshot(value: unknown): AgentSessionSnapshot | undefined
 }
 
 export const chromeAgentSource: AgentSource = {
+  async getTaskOutcome(runId) {
+    const result = await createChromeRpcClient().call("agent.task-outcome.get",{runId});
+    return result===undefined || result===null ? undefined : TaskOutcomeSchema.parse(result);
+  },
+  async configureTaskOutcome(runId,criteria) {
+    return TaskOutcomeSchema.parse(await createChromeRpcClient().call("agent.task-outcome.configure",{runId,criteria}));
+  },
+  async evaluateTaskOutcome(runId) {
+    return TaskOutcomeSchema.parse(await createChromeRpcClient().call("agent.task-outcome.evaluate",{runId}));
+  },
   async current() {
     return parseOptionalSnapshot(await createChromeRpcClient().call("agent.current", {}));
   },
