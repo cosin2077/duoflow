@@ -35,6 +35,7 @@ describe("ContentPageExecutor", () => {
       <button hidden>Hidden</button>
       <button class="fixture-hidden">Stylesheet hidden</button>
       <div data-web-assist-root><button>Extension control</button></div>
+      <div data-web-assist-owned="web-assist"><button>暂停 Agent 并由我接管</button><button>隐藏 Agent 操作指针</button></div>
     `;
 
     const snapshot = new ContentPageExecutor(document, "document-1").snapshot();

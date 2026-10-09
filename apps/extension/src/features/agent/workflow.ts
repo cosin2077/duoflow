@@ -3122,6 +3122,7 @@ export class AgentWorkflow {
           : { approvalContext: pending.approvalContext }),
       };
       let call = pending;
+      let preflightFailure: Extract<DispatchResult, { ok: false }> | undefined;
       if (decision === "approve") {
         if (!this.options.authorizeTool) {
           throw domainError("INVALID_CONFIGURATION", "Tool authorization is unavailable");
@@ -3129,26 +3130,28 @@ export class AgentWorkflow {
         const executionPending =
           (await this.options.toolCallProtection?.restore(pending)) ?? pending;
         const invalid = await this.options.preflightTool?.(executionPending, context);
-        if (invalid && !invalid.ok) throw invalid.error;
-        approvalController.signal.throwIfAborted();
-        call = ToolCallSchema.parse(await this.options.authorizeTool(pending, context));
-        if (call.id !== pending.id || call.runId !== pending.runId || !call.approvalGrantId) {
-          throw domainError("INVALID_MESSAGE", "Tool authorization changed the pending call");
+        if (invalid && !invalid.ok) preflightFailure = invalid;
+        if (!preflightFailure) {
+          approvalController.signal.throwIfAborted();
+          call = ToolCallSchema.parse(await this.options.authorizeTool(pending, context));
+          if (call.id !== pending.id || call.runId !== pending.runId || !call.approvalGrantId) {
+            throw domainError("INVALID_MESSAGE", "Tool authorization changed the pending call");
+          }
+          if (selection?.conversationViewId) {
+            if (!this.options.rememberToolApproval)
+              throw domainError("INVALID_CONFIGURATION", "本会话审批不可用");
+            const verifyApproval = await this.options.rememberToolApproval(
+              call,
+              context,
+              selection.conversationViewId,
+            );
+            const verifyLease = context.verifyLease;
+            context.verifyLease = async () =>
+              Boolean(await verifyLease?.()) && (await verifyApproval());
+          }
+          approvalController.signal.throwIfAborted();
+          await this.toolCalls.save(call);
         }
-        if (selection?.conversationViewId) {
-          if (!this.options.rememberToolApproval)
-            throw domainError("INVALID_CONFIGURATION", "本会话审批不可用");
-          const verifyApproval = await this.options.rememberToolApproval(
-            call,
-            context,
-            selection.conversationViewId,
-          );
-          const verifyLease = context.verifyLease;
-          context.verifyLease = async () =>
-            Boolean(await verifyLease?.()) && (await verifyApproval());
-        }
-        approvalController.signal.throwIfAborted();
-        await this.toolCalls.save(call);
       }
       await this.options.supervisor.transition(runId, "resumed", {
         approval: decision,
@@ -3162,7 +3165,9 @@ export class AgentWorkflow {
       );
       let result: DispatchResult;
       let executionCall = call;
-      if (decision === "reject") {
+      if (preflightFailure) {
+        result = preflightFailure;
+      } else if (decision === "reject") {
         await this.options.onToolApprovalRejected?.(pending);
         result = {
           ok: false,
@@ -5625,7 +5630,7 @@ export class AgentWorkflow {
   ): Promise<void> {
     const completedAt = this.now();
     const recorded = (await this.requireSnapshot(snapshot.run.id)).messages.findLast(
-      (item) => item.role === "tool" && item.toolResult?.toolCallId === call.idempotencyKey,
+      (item) => item.role === "tool" && item.toolCallIds.includes(call.id),
     );
     if (
       recorded &&
@@ -5650,11 +5655,11 @@ export class AgentWorkflow {
       const current = await this.requireSnapshot(snapshot.run.id);
       const message = recoveredToolMessage(current.conversation.id, call, result, completedAt);
       const existingResult = current.messages.findLast(
-        (item) => item.role === "tool" && item.toolResult?.toolCallId === call.idempotencyKey,
+        (item) => item.role === "tool" && item.toolCallIds.includes(call.id),
       );
       const assistantCallIndex = current.messages.findIndex(
         (item) =>
-          item.role === "assistant" && item.toolCalls?.some(({ id }) => id === call.idempotencyKey),
+          item.role === "assistant" && item.toolCallIds.includes(call.id),
       );
       const linkedAssistantCallIndex =
         assistantCallIndex >= 0

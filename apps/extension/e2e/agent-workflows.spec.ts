@@ -346,8 +346,9 @@ test("keeps conversation action menus operable after reopening the workbench", a
     await trigger.click();
     const menu = extension.page.getByRole("menu").last();
     const rename = menu.getByRole("menuitem", { name: /^重命名 /u });
-    await expect(rename).toBeFocused();
-    await rename.press("Escape");
+    const firstAction = menu.locator('button[role="menuitem"]:not(:disabled)').first();
+    await expect(firstAction).toBeFocused();
+    await firstAction.press("Escape");
     await expect(trigger).toBeFocused();
     await trigger.click();
     await rename.click();

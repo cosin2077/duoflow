@@ -28,7 +28,7 @@ const registration = (description: string, marker: string, replace = false) => (
   ],
 });
 
-test("rejects a hot-replaced page tool even after the old definition was approved", async ({
+test("rejects a hot-replaced page tool before granting its former definition", async ({
   extension,
   providerServer,
 }) => {
@@ -71,9 +71,11 @@ test("rejects a hot-replaced page tool even after the old definition was approve
     .toContainEqual(
       expect.objectContaining({
         status: "failed",
-        approvalGrantId: expect.stringMatching(/^grant_/u),
         observation: expect.stringContaining("definition changed"),
       }),
     );
   await expect(extension.page.locator("body")).not.toHaveAttribute("data-page-runtime-tool", /.+/u);
+  expect((await extension.toolCalls("site_runtime_marker"))[0]).not.toHaveProperty(
+    "approvalGrantId",
+  );
 });

@@ -270,13 +270,11 @@ test("seeds and records deterministic GM storage, tab-opening, download, and net
   expect(result.state?.operations.map((operation) => operation.name)).toEqual([
     "GM_addValueChangeListener",
     "GM_getValue",
-    "GM_info",
     "GM_setValue",
     "GM_openInTab",
     "GM_download",
     "GM_xmlhttpRequest",
     "GM_getValue",
-    "GM_info",
   ]);
 });
 

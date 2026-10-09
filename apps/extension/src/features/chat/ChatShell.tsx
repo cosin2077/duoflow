@@ -253,7 +253,7 @@ export function ChatShell({
     : undefined;
   return (
     <section
-      className={`wa-chat-shell${attachmentDrop.dragging ? " is-attachment-dragging" : ""}`}
+      className={`wa-chat-shell${attachmentDrop.dragging ? " is-attachment-dragging" : ""}${taskVerification ? " has-task-verification" : ""}`}
       aria-label="Web Assist 对话"
       {...attachmentDrop.handlers}
     >
