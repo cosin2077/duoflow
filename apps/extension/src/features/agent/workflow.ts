@@ -44,6 +44,7 @@ import {
   type Conversation,
   type ConversationId,
   ConversationIdSchema,
+  ConversationModelSchema,
   ConversationSchema,
   contextCalibrationModelKey,
   createId,
@@ -118,6 +119,8 @@ import {
 } from "./research-mode";
 import { RunQueueRepository } from "./run-queue";
 import { SharedStoreService, sharedStoreDirectoryPrompt } from "./shared-store";
+import { skillExecutionPrefix } from "./skill-execution";
+import { taskOutcomeConversationPrefix } from "./task-outcome";
 import {
   beginTaskRequest,
   currentTaskCycleId,
@@ -125,8 +128,6 @@ import {
   taskUsageFor,
 } from "./task-usage";
 import { type UsageCounters, usageCounters } from "./usage-counters";
-import { taskOutcomeConversationPrefix } from "./task-outcome";
-import { skillExecutionPrefix } from "./skill-execution";
 
 const StartAgentInputSchema = z
   .object({
@@ -1640,10 +1641,7 @@ export class AgentWorkflow {
     const model = modelInput?.trim();
     if (
       model !== undefined &&
-      (!model ||
-        model.length > 200 ||
-        /[\u0000-\u001f\u007f]/u.test(model) ||
-        model.startsWith("--"))
+      (!ConversationModelSchema.safeParse(model).success || model.startsWith("--"))
     )
       throw domainError(
         "INVALID_MESSAGE",

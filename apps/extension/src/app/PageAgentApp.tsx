@@ -47,7 +47,6 @@ import {
   type ScreenshotFrame,
 } from "../features/capture/source";
 import { ChatShell } from "../features/chat/ChatShell";
-import { TaskOutcomePanel } from "../features/chat/TaskOutcomePanel";
 import { conversationFileCount } from "../features/chat/conversation-file-count";
 import { ConversationDraftController } from "../features/chat/draft-controller";
 import {
@@ -68,6 +67,7 @@ import {
   type PanelGeometry,
   resizePanel,
 } from "../features/chat/panel-geometry";
+import { TaskOutcomePanel } from "../features/chat/TaskOutcomePanel";
 import { useConversationApprovalView } from "../features/chat/use-conversation-approval-view";
 import { CompanionClient } from "../features/companion/client";
 import {

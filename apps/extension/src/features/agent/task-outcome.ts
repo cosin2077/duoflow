@@ -3,8 +3,8 @@ import { z } from "zod";
 import type { WebAssistDatabase } from "../../platform/storage/database";
 import type { FileSystemService } from "./file-system";
 import { verifyResearchArtifacts } from "./research-verification";
-import { currentTaskCycleId } from "./task-usage";
 import { SkillExecutionSchema, skillExecutionPrefix } from "./skill-execution";
+import { currentTaskCycleId } from "./task-usage";
 
 const digest = z.string().regex(/^[a-f0-9]{64}$/u);
 const path = z.string().trim().min(1).max(1024);

@@ -26,6 +26,7 @@ import {
   SharedStoreService,
   sharedStoreToolCapability,
 } from "./shared-store";
+import { SkillExecutionSchema, skillExecutionPrefix } from "./skill-execution";
 import {
   renderSkillGuide,
   type SkillGuide,
@@ -39,7 +40,6 @@ import {
   validateSkillGuideParameters,
 } from "./skill-guides";
 import { defineTool, objectParameters } from "./tool-definition";
-import { SkillExecutionSchema, skillExecutionPrefix } from "./skill-execution";
 
 const KeySchema = z
   .string()

@@ -15,7 +15,7 @@ import { z } from "zod";
 import { createChromeRpcClient } from "../../platform/messaging/client";
 import { subscribeChromeRunSnapshots } from "../../platform/messaging/streams";
 import type { ApprovalSelection, ApprovalViewReport } from "../tools/approval-scope";
-import { TaskOutcomeSchema, type TaskOutcome, type TaskCriterion } from "./task-outcome";
+import { type TaskCriterion, type TaskOutcome, TaskOutcomeSchema } from "./task-outcome";
 
 export interface AgentSource {
   current(): Promise<AgentSessionSnapshot | undefined>;

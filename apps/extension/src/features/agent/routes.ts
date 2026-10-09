@@ -21,8 +21,8 @@ import type { ApprovalSelection } from "../tools/approval-scope";
 import type { ConversationApprovalView } from "../tools/conversation-manager-approval";
 import { LatestRequestError } from "../trajectory/recorder";
 import type { FileRange, FileSystemService } from "./file-system";
-import type { StartAgentInput } from "./workflow";
 import { TaskCriteriaSchema, type TaskOutcomeService } from "./task-outcome";
+import type { StartAgentInput } from "./workflow";
 
 interface AgentRouteWorkflow {
   start(input: StartAgentInput): Promise<AgentSessionSnapshot>;

@@ -35,14 +35,14 @@ import {
 import { ArtifactService } from "../artifacts/service";
 import { AgentSupervisor } from "../supervisor/supervisor";
 import type { DispatchContext, DispatchResult } from "../tools/dispatcher";
+import { ToolRegistry } from "../tools/registry";
 import { FileSystemService } from "./file-system";
+import { reconcileFileSystemCall, registerFileSystemTool } from "./file-system-tools";
 import { ModelCapabilityRepository } from "./model-capabilities";
 import { MultimodalFallback } from "./multimodal-fallback";
 import { createModelMessagePreparer } from "./providers";
 import { RunQueueRepository } from "./run-queue";
 import { AgentWorkflow } from "./workflow";
-import { ToolRegistry } from "../tools/registry";
-import { registerFileSystemTool, reconcileFileSystemCall } from "./file-system-tools";
 
 const databases: WebAssistDatabase[] = [];
 

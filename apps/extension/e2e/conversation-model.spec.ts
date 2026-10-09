@@ -1,4 +1,5 @@
 import { expect, test } from "./fixtures/extension";
+
 test("sets and clears the persisted conversation model without sending slash commands to the provider", async ({
   extension,
   providerServer,

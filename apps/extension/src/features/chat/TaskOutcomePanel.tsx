@@ -60,6 +60,7 @@ function TaskOutcomeSession({ runId, source }: { runId: RunId; source: AgentSour
   if (!source.configureTaskOutcome || !source.evaluateTaskOutcome || !source.getTaskOutcome)
     return null;
   const add = () => {
+    if (loading || busy) return;
     try {
       const sha256 = hash
         .trim()
@@ -111,7 +112,7 @@ function TaskOutcomeSession({ runId, source }: { runId: RunId; source: AgentSour
       <select
         id={`${id}-kind`}
         value={kind}
-        disabled={busy}
+        disabled={busy || loading}
         onChange={(event) => setKind(event.target.value as TaskCriterion["kind"])}
       >
         {Object.entries(labels).map(([key, label]) => (
@@ -126,7 +127,7 @@ function TaskOutcomeSession({ runId, source }: { runId: RunId; source: AgentSour
           <input
             value={value}
             maxLength={kind === "page_text" ? 2000 : 1024}
-            disabled={busy}
+            disabled={busy || loading}
             onChange={(event) => setValue(event.target.value)}
           />
         </label>
@@ -136,7 +137,7 @@ function TaskOutcomeSession({ runId, source }: { runId: RunId; source: AgentSour
           Prompt范围
           <select
             value={scope}
-            disabled={busy}
+            disabled={busy || loading}
             onChange={(event) => setScope(event.target.value as "global" | "site")}
           >
             <option value="site">本站</option>
@@ -150,13 +151,13 @@ function TaskOutcomeSession({ runId, source }: { runId: RunId; source: AgentSour
           <input
             value={hash}
             maxLength={71}
-            disabled={busy}
+            disabled={busy || loading}
             onChange={(event) => setHash(event.target.value)}
             placeholder="64位十六进制"
           />
         </label>
       ) : null}
-      <button type="button" disabled={busy || criteria.length >= 10} onClick={add}>
+      <button type="button" disabled={busy || loading || criteria.length >= 10} onClick={add}>
         添加条件
       </button>
       {criteria.length ? (
@@ -166,7 +167,7 @@ function TaskOutcomeSession({ runId, source }: { runId: RunId; source: AgentSour
               {description(criterion)}{" "}
               <button
                 type="button"
-                disabled={busy}
+                disabled={busy || loading}
                 aria-label={`删除验收条件 ${index + 1}`}
                 onClick={() => {
                   edited.current = true;

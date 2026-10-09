@@ -304,6 +304,18 @@ export const UsageContextSchema = z
   .strict();
 export type UsageContext = z.infer<typeof UsageContextSchema>;
 
+export const ConversationModelSchema = z
+  .string()
+  .trim()
+  .min(1)
+  .max(200)
+  .refine(
+    (value) =>
+      [...value].every(
+        (character) => character.charCodeAt(0) > 31 && character.charCodeAt(0) !== 127,
+      ),
+    "模型名不能包含控制字符",
+  );
 export const ConversationSchema = z.preprocess(
   normalizeLegacyConversation,
   z
@@ -325,13 +337,7 @@ export const ConversationSchema = z.preprocess(
       revision: z.number().int().nonnegative(),
       ephemeralTask: z.boolean().optional(),
       autoSteerPrompt: z.string().trim().max(4_000).optional(),
-      modelOverride: z
-        .string()
-        .trim()
-        .min(1)
-        .max(200)
-        .regex(/^[^\u0000-\u001f\u007f]+$/u)
-        .optional(),
+      modelOverride: ConversationModelSchema.optional(),
       agentStatus: AgentStatusNotebookSchema.optional(),
       stats: z
         .object({

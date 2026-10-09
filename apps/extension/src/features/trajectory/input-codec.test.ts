@@ -1,6 +1,7 @@
 // @vitest-environment node
 import { describe, expect, it } from "vitest";
 import { encodeRequestBody, expandRequestBody, type InputDefinition } from "./input-codec";
+
 describe("recording v3 input references", () => {
   it("deduplicates immutable definitions but preserves request order, repetitions and all fields", async () => {
     const definitions = new Map<string, InputDefinition>();

@@ -96,7 +96,11 @@ export function createDriveArchiveAdapter(
       const files =
         canonical.length > 0 ? canonical : await client.listNamed(clientId, legacyChunkName(hash));
       if (files.length === 0)
-        return decodeChunk(await client.downloadNamed(clientId, chunkName(hash)));
+        return decodeChunk(
+          await client.downloadNamed(clientId, chunkName(hash), {
+            maxBytes: CHUNK_RESPONSE_MAX_BYTES,
+          }),
+        );
       let lastError: unknown;
       for (const file of files) {
         try {
@@ -136,7 +140,9 @@ export function createDriveArchiveAdapter(
               return client.downloadFileId(clientId, legacy[0].id, {
                 maxBytes: SNAPSHOT_RESPONSE_MAX_BYTES,
               });
-            return client.downloadNamed(clientId, snapshotName(id));
+            return client.downloadNamed(clientId, snapshotName(id), {
+              maxBytes: SNAPSHOT_RESPONSE_MAX_BYTES,
+            });
           })();
       const manifest = ArchiveManifestSchema.parse(
         JSON.parse(new TextDecoder().decode(data)) as unknown,

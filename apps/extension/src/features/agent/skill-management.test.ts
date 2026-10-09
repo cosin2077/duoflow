@@ -1,10 +1,10 @@
 import "fake-indexeddb/auto";
+import { createId } from "@web-assist/contracts";
 import { afterEach, describe, expect, it } from "vitest";
 import { WebAssistDatabase } from "../../platform/storage/database";
+import { skillExecutionPrefix } from "./skill-execution";
 import { SkillGuideSchema, skillGuideStorageKey } from "./skill-guides";
 import { ToolStateService } from "./state-tools";
-import { createId } from "@web-assist/contracts";
-import { skillExecutionPrefix } from "./skill-execution";
 
 const databases: WebAssistDatabase[] = [];
 function setup() {

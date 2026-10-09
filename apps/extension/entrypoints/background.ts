@@ -29,6 +29,8 @@ import { loadCompanionTools } from "../src/features/agent/companion-tools";
 import { evaluateCoordinateClickApproval } from "../src/features/agent/coordinate-click-approval";
 import { createFailureReflector } from "../src/features/agent/failure-reflection";
 import { FileSystemService } from "../src/features/agent/file-system";
+import { reconcileFileSystemCall } from "../src/features/agent/file-system-tools";
+import { reconcileCreatedFileCall } from "../src/features/agent/file-tools";
 import {
   lifecycleHookMainWorldCode as buildLifecycleHookMainWorldCode,
   lifecycleHookCancelMainWorldCode,
@@ -93,6 +95,7 @@ import { SharedStoreService } from "../src/features/agent/shared-store";
 import { registerSharedStoreManagerRoutes } from "../src/features/agent/shared-store-routes";
 import { ToolStateService } from "../src/features/agent/state-tools";
 import { createSubAgentRunner } from "../src/features/agent/sub-agent";
+import { TaskOutcomeService } from "../src/features/agent/task-outcome";
 import { ToolDiscoveryService } from "../src/features/agent/tool-discovery";
 import {
   type BrowserToolDependencies,
@@ -169,10 +172,6 @@ import {
   NativeHttpObserver,
 } from "../src/features/page-control/native-http-observer";
 import { registerPageSourceRoutes } from "../src/features/page-source/routes";
-import { reconcileFileSystemCall } from "../src/features/agent/file-system-tools";
-import { reconcileCreatedFileCall } from "../src/features/agent/file-tools";
-import { TaskOutcomeService } from "../src/features/agent/task-outcome";
-import { settingsSiteKey } from "../src/features/settings/model";
 import { createChromePageSourceWorkspace } from "../src/features/page-source/source";
 import { RemoteControlCoordinator } from "../src/features/remote-control/coordinator";
 import { completeResearchRequest } from "../src/features/research/completion";
@@ -202,7 +201,11 @@ import { requireServerCapabilities, ServerClient } from "../src/features/server/
 import { registerServerRoutes } from "../src/features/server/routes";
 import { isTrustedExtensionPage } from "../src/features/settings/access";
 import { loadActiveSettingsContext } from "../src/features/settings/active-context";
-import { findActiveProvider, findProviderForSite } from "../src/features/settings/model";
+import {
+  findActiveProvider,
+  findProviderForSite,
+  settingsSiteKey,
+} from "../src/features/settings/model";
 import { testProviderConnection } from "../src/features/settings/provider-connection";
 import { createPublicSettingsMessageRoute } from "../src/features/settings/public-routes";
 import { registerSettingsRoutes } from "../src/features/settings/routes";
@@ -492,14 +495,9 @@ export default defineBackground(() => {
     .getSnapshot()
     .catch(() => SettingsSnapshotSchema.parse({ providers: { profiles: [] } }))
     .then(async (snapshot) => {
-      const recorder = new TrajectoryRecorder(
-        database,
-        snapshot,
-        Date.now,
-        (traceId, reason) => {
-          console.warn("[web-assist] Trajectory recording stopped", { traceId, reason });
-        },
-      );
+      const recorder = new TrajectoryRecorder(database, snapshot, Date.now, (traceId, reason) => {
+        console.warn("[web-assist] Trajectory recording stopped", { traceId, reason });
+      });
       await recorder.restoreActiveRuns().catch(() => undefined);
       return recorder;
     });
@@ -1084,7 +1082,9 @@ export default defineBackground(() => {
       }
       const conversationId = context.ownerConvId;
       if (conversationId === undefined) return;
-      const runs = await database.runs.filter((run)=>run.conversationId===conversationId).toArray();
+      const runs = await database.runs
+        .filter((run) => run.conversationId === conversationId)
+        .toArray();
       if (runs.some((run) => !["completed", "failed", "aborted"].includes(run.status))) {
         throw domainError(
           "CONVERSATION_BUSY",
@@ -1746,7 +1746,7 @@ export default defineBackground(() => {
           ),
         listPageTargets: () => documents.list().map(pageTargetFromDocument),
         revealConversation: async (id, origin) => {
-          const runs = (await database.runs.filter((run)=>run.conversationId===id).toArray())
+          const runs = (await database.runs.filter((run) => run.conversationId === id).toArray())
             .filter((run) => run.target?.tabId !== undefined && run.target.url !== undefined)
             .sort((left, right) => right.updatedAt - left.updatedAt);
           const tabIds = runs.flatMap((run) => {
@@ -2457,11 +2457,18 @@ export default defineBackground(() => {
         preflightTool: (call, context) => toolDispatcher.preflight(call, context),
         reconcileTool: async (call, context) => {
           if (!fileSystem) return undefined;
-          const reconciled = call.name === "file_system"
-            ? await reconcileFileSystemCall(fileSystem,call,context)
-            : call.name === "create_file" ? await reconcileCreatedFileCall(fileSystem,call,context) : undefined;
+          const reconciled =
+            call.name === "file_system"
+              ? await reconcileFileSystemCall(fileSystem, call, context)
+              : call.name === "create_file"
+                ? await reconcileCreatedFileCall(fileSystem, call, context)
+                : undefined;
           if (!reconciled) return undefined;
-          return {ok:true,observation:JSON.stringify(reconciled.result),outputTrust:"local-file"};
+          return {
+            ok: true,
+            observation: JSON.stringify(reconciled.result),
+            outputTrust: "local-file",
+          };
         },
         requiresToolApproval: async (call, context) => {
           if (call.name === "call_script")
@@ -2702,37 +2709,66 @@ export default defineBackground(() => {
     }
   };
   const taskOutcomes = new TaskOutcomeService({
-    database,files:fileSystem,
-    readPrompt: async (scope,url) => {
-      const snapshot=await settings.getSnapshot();
-      if (scope==="global") return snapshot.extensions.systemPrompt;
-      const key=settingsSiteKey(url);
-      if (!key) throw domainError("STALE_TARGET","站点Prompt缺少有效站点");
-      if (Object.hasOwn(snapshot.extensions.systemPromptOverrides,key))
-        throw domainError("UNCERTAIN_SIDE_EFFECT","旧Prompt覆盖尚未迁移，不能只凭新字段核验");
+    database,
+    files: fileSystem,
+    readPrompt: async (scope, url) => {
+      const snapshot = await settings.getSnapshot();
+      if (scope === "global") return snapshot.extensions.systemPrompt;
+      const key = settingsSiteKey(url);
+      if (!key) throw domainError("STALE_TARGET", "站点Prompt缺少有效站点");
+      if (Object.hasOwn(snapshot.extensions.systemPromptOverrides, key))
+        throw domainError("UNCERTAIN_SIDE_EFFECT", "旧Prompt覆盖尚未迁移，不能只凭新字段核验");
       return snapshot.extensions.sitePrompts[key] ?? "";
     },
-    readPage: async (snapshot,signal) => {
-      const target=snapshot.run.target;
-      if (!target?.chromeDocumentId || !target.documentId) throw domainError("STALE_TARGET","核验页面未绑定");
-      const current=await chrome.webNavigation.getFrame({tabId:target.tabId,frameId:target.frameId});
-      if (current?.documentId!==target.chromeDocumentId) throw domainError("STALE_TARGET","核验页面已变化");
-      let text="",cursor:string|undefined,complete=false;
-      for (let page=0;page<8;page++) {
+    readPage: async (snapshot, signal) => {
+      const target = snapshot.run.target;
+      if (!target?.chromeDocumentId || !target.documentId)
+        throw domainError("STALE_TARGET", "核验页面未绑定");
+      const current = await chrome.webNavigation.getFrame({
+        tabId: target.tabId,
+        frameId: target.frameId,
+      });
+      if (current?.documentId !== target.chromeDocumentId)
+        throw domainError("STALE_TARGET", "核验页面已变化");
+      let text = "",
+        cursor: string | undefined,
+        complete = false;
+      for (let page = 0; page < 8; page++) {
         signal.throwIfAborted();
-        const reply=await pageCommandSender(target,{type:"getPageText",scope:"page",segment:"paragraph",maxChars:32000,ownerConvId:snapshot.conversation.id,
-          ...(cursor?{cursor}:{}),
+        const reply = await pageCommandSender(target, {
+          type: "getPageText",
+          scope: "page",
+          segment: "paragraph",
+          maxChars: 32000,
+          ownerConvId: snapshot.conversation.id,
+          ...(cursor ? { cursor } : {}),
         });
-        const parsed=z.object({text:z.string().optional(),blocks:z.array(z.object({text:z.string()})).optional(),complete:z.boolean(),nextCursor:z.string().nullable().optional(),snapshotRef:z.string().optional()}).passthrough().parse(reply);
-        const part=parsed.text ?? parsed.blocks?.map(block=>block.text).join("\n") ?? "";
+        const parsed = z
+          .object({
+            text: z.string().optional(),
+            blocks: z.array(z.object({ text: z.string() })).optional(),
+            complete: z.boolean(),
+            nextCursor: z.string().nullable().optional(),
+            snapshotRef: z.string().optional(),
+          })
+          .passthrough()
+          .parse(reply);
+        const part = parsed.text ?? parsed.blocks?.map((block) => block.text).join("\n") ?? "";
         text += `${text && part ? "\n\n" : ""}${part}`;
-        if (parsed.complete) {complete=true;break;}
-        if (!parsed.nextCursor || parsed.nextCursor===cursor) break;
-        cursor=parsed.nextCursor;
+        if (parsed.complete) {
+          complete = true;
+          break;
+        }
+        if (!parsed.nextCursor || parsed.nextCursor === cursor) break;
+        cursor = parsed.nextCursor;
       }
-      const after=await chrome.webNavigation.getFrame({tabId:target.tabId,frameId:target.frameId});
-      if (after?.documentId!==target.chromeDocumentId) throw domainError("STALE_TARGET","核验期间页面已变化");
-      return {text,complete,documentId:target.chromeDocumentId};
+      const after = await chrome.webNavigation.getFrame({
+        tabId: target.tabId,
+        frameId: target.frameId,
+      });
+      if (after?.documentId !== target.chromeDocumentId)
+        throw domainError("STALE_TARGET", "核验期间页面已变化");
+      return { text, complete, documentId: target.chromeDocumentId };
     },
   });
   const handleAgentMessage = createAgentMessageHandler({

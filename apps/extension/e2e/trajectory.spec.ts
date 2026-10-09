@@ -1,10 +1,10 @@
 import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { PNG } from "pngjs";
+import { expandRequestBody, type InputDefinition } from "../src/features/trajectory/input-codec";
 import { type ExtensionHarness, expect, test } from "./fixtures/extension";
 import { stopExtensionWorkerWithoutNavigating } from "./fixtures/worker-lifecycle";
 import { readZip } from "./fixtures/zip-reader";
-import { expandRequestBody, type InputDefinition } from "../src/features/trajectory/input-codec";
 
 async function completedBackgroundDownload(extension: ExtensionHarness, suffix: string) {
   const worker = await extension.worker();

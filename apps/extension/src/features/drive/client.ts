@@ -14,6 +14,7 @@ const DriveFileSchema = z
     description: z.string().optional(),
     md5Checksum: z.string().optional(),
     etag: z.string().optional(),
+    version: z.string().optional(),
   })
   .passthrough();
 const DriveFileListSchema = z.object({ files: z.array(DriveFileSchema).default([]) }).passthrough();
@@ -74,7 +75,7 @@ export class DriveClient {
     payload.set(data);
     const matches = await this.listNamed(clientId, name);
     if (matches.length > 1) throw domainError("REVISION_CONFLICT", "Google Drive 路径存在重复资源");
-    const existing = matches[0];
+    const existing = matches[0] ? await this.metadata(clientId, matches[0].id) : undefined;
     if (options.ifMatch !== undefined && (!existing || existing.etag !== options.ifMatch))
       throw domainError("REVISION_CONFLICT", "Google Drive 资源版本不匹配");
     const url = existing
@@ -93,11 +94,12 @@ export class DriveClient {
         })
       : await this.create(clientId, url, payload, name);
     const file = DriveFileSchema.parse(await response.json());
+    const etag = response.headers.get("etag") ?? file.etag;
     return {
       id: file.id,
       name: file.name,
       bytes: data.byteLength,
-      ...(file.etag ? { etag: file.etag } : {}),
+      ...(etag ? { etag } : {}),
     };
   }
 
@@ -133,8 +135,10 @@ export class DriveClient {
     if (maxBytes !== undefined && (!Number.isSafeInteger(maxBytes) || maxBytes < 1))
       throw domainError("INVALID_MESSAGE", "Google Drive 响应大小上限无效");
     const declared = Number(response.headers.get("content-length"));
-    if (maxBytes !== undefined && Number.isFinite(declared) && declared > maxBytes)
+    if (maxBytes !== undefined && Number.isFinite(declared) && declared > maxBytes) {
+      void response.body?.cancel().catch(() => undefined);
       throw domainError("PROVIDER_ERROR", "Google Drive 响应超过允许大小", false);
+    }
     if (maxBytes === undefined || response.body === null)
       return new Uint8Array(await response.arrayBuffer());
     const reader = response.body.getReader();
@@ -149,6 +153,9 @@ export class DriveClient {
           throw domainError("PROVIDER_ERROR", "Google Drive 响应超过允许大小", false);
         chunks.push(next.value);
       }
+    } catch (error) {
+      void reader.cancel(error).catch(() => undefined);
+      throw error;
     } finally {
       reader.releaseLock();
     }
@@ -169,7 +176,9 @@ export class DriveClient {
     const files = await this.listNamed(clientId, name);
     if (files.length > 1) throw domainError("REVISION_CONFLICT", "Google Drive 路径存在重复资源");
     for (const file of files) {
-      if (options.ifMatch !== undefined && file.etag !== options.ifMatch)
+      const observed =
+        options.ifMatch === undefined ? file : await this.metadata(clientId, file.id);
+      if (options.ifMatch !== undefined && observed.etag !== options.ifMatch)
         throw domainError("REVISION_CONFLICT", "Google Drive 资源版本不匹配");
       await this.authorized(clientId, `${API_ROOT}/drive/v3/files/${encodeURIComponent(file.id)}`, {
         method: "DELETE",
@@ -181,7 +190,7 @@ export class DriveClient {
   async listNamed(clientId: string, name: string): Promise<z.infer<typeof DriveFileSchema>[]> {
     return this.listQuery(
       clientId,
-      `name = '${name.replaceAll("'", "\\'")}' and trashed = false`,
+      `name = '${name.replaceAll("\\", "\\\\").replaceAll("'", "\\'")}' and trashed = false`,
       name,
     );
   }
@@ -189,7 +198,7 @@ export class DriveClient {
   async listPrefix(clientId: string, prefix: string): Promise<z.infer<typeof DriveFileSchema>[]> {
     return this.listQuery(
       clientId,
-      `name contains '${prefix.replaceAll("'", "\\'")}' and trashed = false`,
+      `name contains '${prefix.replaceAll("\\", "\\\\").replaceAll("'", "\\'")}' and trashed = false`,
     );
   }
 
@@ -200,6 +209,7 @@ export class DriveClient {
   ): Promise<z.infer<typeof DriveFileSchema>[]> {
     const files: z.infer<typeof DriveFileSchema>[] = [];
     let pageToken: string | undefined;
+    const seenTokens = new Set<string>();
     do {
       const url = new URL(`${API_ROOT}/drive/v3/files`);
       url.searchParams.set("q", query);
@@ -207,17 +217,42 @@ export class DriveClient {
       url.searchParams.set("pageSize", "1000");
       url.searchParams.set(
         "fields",
-        "nextPageToken,files(id,name,etag,modifiedTime,size,mimeType,description,md5Checksum)",
+        "nextPageToken,incompleteSearch,files(id,name,version,modifiedTime,size,mimeType,description,md5Checksum)",
       );
       if (pageToken) url.searchParams.set("pageToken", pageToken);
       const response = await this.authorized(clientId, url.href);
-      const value = DriveFileListSchema.extend({ nextPageToken: z.string().optional() }).parse(
-        await response.json(),
-      );
+      const value = DriveFileListSchema.extend({
+        nextPageToken: z.string().optional(),
+        incompleteSearch: z.boolean().optional(),
+      }).parse(await response.json());
       files.push(...value.files);
       pageToken = value.nextPageToken;
+      if (
+        value.incompleteSearch ||
+        (pageToken && seenTokens.has(pageToken)) ||
+        files.length > 100000
+      )
+        throw domainError(
+          "UNCERTAIN_SIDE_EFFECT",
+          "Google Drive 文件列表不完整，拒绝据此选择或写入资源",
+        );
+      if (pageToken) seenTokens.add(pageToken);
     } while (pageToken);
     return files.filter((file) => exactName === undefined || file.name === exactName);
+  }
+
+  private async metadata(
+    clientId: string,
+    fileId: string,
+  ): Promise<z.infer<typeof DriveFileSchema>> {
+    const response = await this.authorized(
+      clientId,
+      `${API_ROOT}/drive/v3/files/${encodeURIComponent(fileId)}?fields=id,name,version`,
+    );
+    const file = DriveFileSchema.parse(await response.json());
+    if (file.id !== fileId) throw domainError("STALE_TARGET", "Google Drive 文件身份已变化");
+    const etag = response.headers.get("etag");
+    return { ...file, ...(etag ? { etag } : {}) };
   }
 
   private async create(
@@ -252,6 +287,9 @@ export class DriveClient {
     headers.set("Authorization", `Bearer ${accessToken}`);
     const response = await this.request(input, { ...init, headers });
     if (!response.ok) {
+      void response.body?.cancel().catch(() => undefined);
+      if ([409, 412].includes(response.status))
+        throw domainError("REVISION_CONFLICT", "Google Drive 资源版本冲突");
       throw domainError("PROVIDER_ERROR", "Google Drive request failed", response.status >= 500, {
         status: response.status,
       });

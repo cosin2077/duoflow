@@ -75,7 +75,7 @@ export function RunsView({
   }, [initialRuns.length, runSource]);
   const selected = runs.find((run) => run.id === selectedId) ?? runs[0];
   const selectedRunId = useRef(selected?.id);
-  selectedRunId.current=selected?.id;
+  selectedRunId.current = selected?.id;
   useEffect(() => {
     if (selected?.target?.tabId === undefined) return;
     const report = () => {
@@ -150,7 +150,8 @@ export function RunsView({
   );
   const resolveApproval = (decision: "approve" | "reject", scope?: ApprovalScope) => {
     if (!selected || !conversationSource?.resolveApproval) return;
-    const runId=selected.id,callId=pendingApproval?.id;
+    const runId = selected.id,
+      callId = pendingApproval?.id;
     setApprovalError(undefined);
     void conversationSource
       .resolveApproval(
@@ -165,9 +166,11 @@ export function RunsView({
             }
           : undefined,
       )
-      .then(() => setPendingApproval(current=>current?.id===callId?undefined:current))
+      .then(() => setPendingApproval((current) => (current?.id === callId ? undefined : current)))
       .catch((error: unknown) =>
-        selectedRunId.current===runId ? setApprovalError(error instanceof Error ? error.message : "无法处理此操作") : undefined,
+        selectedRunId.current === runId
+          ? setApprovalError(error instanceof Error ? error.message : "无法处理此操作")
+          : undefined,
       );
   };
   const runCommand = (

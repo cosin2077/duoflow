@@ -3,8 +3,8 @@ import { AgentSessionSnapshotSchema, createId } from "@web-assist/contracts";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { WebAssistDatabase } from "../../platform/storage/database";
 import { FileSystemService } from "./file-system";
-import { TaskOutcomeService } from "./task-outcome";
 import { SkillExecutionSchema, skillExecutionPrefix } from "./skill-execution";
+import { TaskOutcomeService } from "./task-outcome";
 
 const databases: WebAssistDatabase[] = [];
 afterEach(async () => {

@@ -1,5 +1,5 @@
-import { decodeTrajectoryValue, hasMissingMarker, modelCaptureIncomplete } from "./analysis";
 import { summarizeTaskOutcomes } from "../agent/task-outcome";
+import { decodeTrajectoryValue, hasMissingMarker, modelCaptureIncomplete } from "./analysis";
 import { encodeRequestBody, type InputDefinition } from "./input-codec";
 import { OFFLINE_EXPAND_SCRIPT, RECORDING_FORMAT } from "./offline-expand";
 import type { TrajectorySnapshot } from "./recorder";

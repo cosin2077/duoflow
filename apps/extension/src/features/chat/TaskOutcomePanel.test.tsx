@@ -22,6 +22,8 @@ it("waits for initial conditions before allowing a trusted save or evaluation", 
     />,
   );
   expect(screen.getByRole("button", { name: "保存条件", hidden: true })).toBeDisabled();
+  expect(screen.getByRole("button", { name: "添加条件", hidden: true })).toBeDisabled();
+  expect(screen.getByLabelText("预期文字")).toBeDisabled();
   expect(screen.getByRole("button", { name: "正在读取核验条件…", hidden: true })).toBeDisabled();
   await act(async () => pending.resolve(undefined));
   expect(screen.getByRole("button", { name: "核验结果", hidden: true })).toBeEnabled();
