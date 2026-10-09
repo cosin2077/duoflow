@@ -11,6 +11,7 @@
 | 独立业务结果 | 用户声明page_text、file_sha256、file_absent、system_prompt_sha256或research_delivery；重新读取证据，pass/fail/unknown，scope=declared-conditions。Run completed与模型文案不作证据；research_delivery仅核验交付结构。 |
 | 核验时效 | 包括Prompt哈希的整个证据链受20秒预算；持久evaluationId与configurationId防并发旧结果覆盖，开始即绑定确切Run；观察时间保留，结果不是未来状态保证。 |
 | 写入与恢复 | FileSystem字节/版本/确切operation receipt共事务，提交时CAS和只读持久lease fence；事务内不recover租约；Worker恢复按run/call/task+输入指纹读对账，不能自动重放未知写入。 |
+| 回执关联 | 工具恢复按内部调用ID关联确切回执；补投影中断assistant还需Provider调用ID和工具名一致，缺内部ID不回退全历史匹配；中断正文与reasoning仅留原始历史，不作为已执行证据。审批预检失败提交终态失败回执、不签grant、不派发，模型能够继续处理。 |
 | 结果导出 | ZIP、分析、记录回放含条件/证据/时间及每任务最近20次核验历史；缺条件/缺证据任务为unknown，录制完整性与核验分开。 |
 | Skill证据 | run_skill_guide记录实际加载版本、指南hash、参数名与Run；TaskOutcome关联同Run/任务/站点的回执。仅证明加载和声明条件，不证明指南所有步骤成功。 |
 | 会话模型 | `/model`查询、`/model <名称>`与`/model --clear`；当前运行及Worker恢复保持启动模型，下一任务使用覆盖；fork继承覆盖；空闲上下文窗口按下一模型估算。 |
@@ -20,6 +21,7 @@
 | 阅读交互 | 注解卡、锚点控件hover/focus保留与延迟关闭；结构化译文/解释拒绝对象、数组或非文字，不将类型错误转换为成功。 |
 | Server 0.23.0 | 即时pull、严格请求body不接受waitMs、取消意图在确认前重复返回；activePulls指标、WA_ROOT/WA_PORT、OAuth平坦token合同；未鉴权远程监听保护保留。 |
 | 网络与审批 | webRequest只读HTTP metadata与MAIN API观察独立来源；未知参数零反射。Main/SidePanel五管理域显式会话许可，每次仍预检与签精确调用grant，关闭/刷新/切换撤权。 |
+| 页面自有控件 | DOM快照排除data-web-assist-owned控件，操作指针不挤占业务元素编号；核验控件占独立auto行，消息区保留弹性空间。 |
 
 ## 固定输入证据
 

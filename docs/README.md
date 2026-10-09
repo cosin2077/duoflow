@@ -1,6 +1,6 @@
 # 文档索引
 
-2026-10-03 清理后继续实现对齐。每类事实只维护一个入口，历史过程通过 Git 查询。
+2026-10-09 更新。每类事实只维护一个入口，历史过程通过 Git 和注明日期的验证归档查询。
 
 | 文档 | 唯一职责 |
 | --- | --- |
@@ -11,11 +11,12 @@
 | [todo](../todo.md) | 按优先级排期，引用对齐项，不重复测试日志 |
 | [upgrade](../upgrade.md) | 已有 Chrome 原生增强与明确的设计差异 |
 | [qa](../qa.md) | 最近验证的命令、结果、环境和限制 |
+| [历史验证](validation/history-20261004-08.md) | 2026-10-04至08的证据快照，不继承为当前通过 |
 | [Kimi 研究](research/kimi.md) | 历史研究结论与 M0–M9 后续工作包 |
 | [Kimi 证据](research/kimi-evidence.md) | 2026-09-28 包指纹、来源与静态摘录 |
 | [Server README](../apps/server/README.md) | Server 独立开发、配置与部署入口 |
 
-## 本轮合并与删除
+## 初次清理（2026-10-03）
 
 | 原文档 | 处理 |
 | --- | --- |
@@ -25,9 +26,9 @@
 | 5 篇 `docs/kimi-*.md` | 合并为 research/kimi.md 和 kimi-evidence.md；保留来源和路线，删除旧分支操作记录与重复介绍 |
 | `qa.md`、`upgrade.md`、`docs/alignment.md`、`todo.md` | 重写为当前结果；移除逐轮堆叠的历史流水账 |
 | `README.md`、`docs/architecture.md`、`docs/security.md` | 按当前代码修正执行位置、恢复默认值、Server 合同、Drive scope 和备份格式 |
-| `docs/upstream-source-ledger.json`、`docs/upstream-surface-index.json` | 保留原样；审计和测试依赖的固定证据，本轮不重新生成或抬高状态 |
+| `docs/upstream-source-ledger.json`、`docs/upstream-surface-index.json` | 初次清理保留原样；后续实现按固定上游对象重新生成，源码变化的区域退回unreviewed，不凭映射抬高状态 |
 
-所有被删除内容都已在清理前的提交 `fd0fd75b98f507c602a2d4078ebc5772587bc115` 中，可用 `git show fd0fd75:<原路径>` 查阅。未把同样内容再复制到另一个 archive 文档树。
+初次清理删除的内容保留在提交 `fd0fd75b98f507c602a2d4078ebc5772587bc115`，可用 `git show fd0fd75:<原路径>` 查阅。后续qa历史单独归档，当前qa只保留本轮结果。
 
 ## 后续维护
 
