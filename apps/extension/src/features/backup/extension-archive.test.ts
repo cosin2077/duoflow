@@ -88,7 +88,7 @@ describe("extension archive", () => {
         ...settings.agent,
         showAdvancedSettings: true,
         skipSettingsCloseConfirmation: true,
-        trajectoryDetailedSse: true,
+        llmRequestRecordingEnabled: true,
       },
     });
     let restoredSettings = settings;
@@ -100,7 +100,7 @@ describe("extension archive", () => {
     expect(validated.globals.settings).toMatchObject({
       showAdvancedSettings: true,
       skipSettingsCloseConfirmation: true,
-      trajectoryDetailedSse: false,
+      llmRequestRecordingEnabled: true,
     });
 
     await restoreExtensionArchive(
@@ -116,7 +116,7 @@ describe("extension archive", () => {
     );
     expect(restoredSettings.agent.showAdvancedSettings).toBe(true);
     expect(restoredSettings.agent.skipSettingsCloseConfirmation).toBe(true);
-    expect(restoredSettings.agent.trajectoryDetailedSse).toBe(false);
+    expect(restoredSettings.agent.llmRequestRecordingEnabled).toBe(true);
   });
 
   it("derives site attachment and task counts from portable records", async () => {

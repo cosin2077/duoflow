@@ -1,4 +1,3 @@
-import { decodeTrajectoryValue } from "./analysis";
 import "fake-indexeddb/auto";
 
 import {
@@ -10,8 +9,8 @@ import {
 } from "@web-assist/contracts";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { WebAssistDatabase } from "../../platform/storage/database";
-import { TrajectoryRecorder } from "./recorder";
 import { TaskOutcomeSchema, taskOutcomeKey } from "../agent/task-outcome";
+import { TrajectoryRecorder } from "./recorder";
 
 const databases: WebAssistDatabase[] = [];
 
@@ -80,6 +79,72 @@ afterEach(async () => {
 });
 
 describe("TrajectoryRecorder", () => {
+  it("settles a closing recording within five seconds when auxiliary work never finishes", async () => {
+    const database = createDatabase(),
+      recorder = new TrajectoryRecorder(database, settings(true));
+    const agentRun = run("bounded-close"),
+      context = recorder.startRun({ run: agentRun, messages: messages(agentRun.conversationId) });
+    if (!context) throw Error("missing context");
+    await recorder.flush();
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      recorder.record(context, "run.auxiliary.start", { kind: "reflection" });
+      recorder.endRun(agentRun.id, { status: "failed" });
+      await vi.advanceTimersByTimeAsync(5000);
+      await recorder.flush();
+      const snapshot = await recorder.snapshot(context.traceRecordId);
+      expect(snapshot.manifest.status).toBe("incomplete");
+      expect(snapshot.manifest.integrity.failureReasons).toContain("auxiliary_timeout");
+      expect(snapshot.events.find((event) => event.type === "run_end")?.data).toMatchObject({
+        status: "failed",
+        auxiliaryPending: 1,
+        recordingIncomplete: true,
+      });
+      expect(recorder.contextForRun(agentRun.id)).toBeUndefined();
+    } finally {
+      vi.useRealTimers();
+      await recorder.dispose();
+    }
+  });
+  it("redacts credentials discovered in request metadata before input definitions persist", async () => {
+    const database = createDatabase(),
+      recorder = new TrajectoryRecorder(database, settings(true));
+    const agentRun = run("metadata-secrets"),
+      context = recorder.startRun({ run: agentRun, messages: messages(agentRun.conversationId) });
+    if (!context) throw Error("missing context");
+    const secret = "unconfigured-fixture-credential";
+    recorder.record(context, "model.http_request", {
+      requestId: "one",
+      headers: { authorization: `Bearer ${secret}` },
+      body: { messages: [{ role: "user", content: `text contains ${secret}` }] },
+    });
+    recorder.endRun(agentRun.id);
+    await recorder.flush();
+    expect(JSON.stringify(await database.trajectoryPayloads.toArray())).not.toContain(secret);
+    expect(
+      JSON.stringify((await recorder.latestRequest(agentRun.conversationId)).record.body),
+    ).not.toContain(secret);
+    await recorder.dispose();
+  });
+  it("rejects total queued inputs over the bound even if each string is individually allowed", async () => {
+    const database = createDatabase(),
+      recorder = new TrajectoryRecorder(database, settings(true));
+    const agentRun = run("queue-size"),
+      context = recorder.startRun({ run: agentRun, messages: messages(agentRun.conversationId) });
+    if (!context) throw Error("missing context");
+    await recorder.flush();
+    const part = "x".repeat(24 * 1024 * 1024);
+    recorder.record(context, "model.http_request", {
+      requestId: "large",
+      body: { messages: [{ content: part }, { content: part }, { content: part }] },
+    });
+    expect(recorder.activeContexts()).toHaveLength(0);
+    expect(
+      (await recorder.snapshot(context.traceRecordId)).manifest.integrity.failureReasons,
+    ).toContain("pending_queue_limit");
+    expect(await database.trajectoryPayloads.count()).toBe(0);
+    await recorder.dispose();
+  });
   it("deduplicates v3 definitions across Worker recreation and retries an aborted transaction atomically", async () => {
     const database = createDatabase(),
       configured = settings(true),

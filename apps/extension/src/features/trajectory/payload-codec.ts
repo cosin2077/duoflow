@@ -1,6 +1,14 @@
 import type { TrajectoryPayloadRecord } from "../../platform/storage/database";
 
 const MAX_RAW_BYTES = 32 * 1024 * 1024;
+export function assertPayloadExpansionBudget(rows: readonly TrajectoryPayloadRecord[]): void {
+  const total = rows.reduce(
+    (sum, row) => sum + (row.codec ? (row.rawBytes ?? Infinity) : row.bytes),
+    0,
+  );
+  if (!Number.isFinite(total) || total > 256 * 1024 * 1024)
+    throw Error("执行记录展开超过256MiB预算");
+}
 async function transform(
   bytes: Uint8Array,
   codec: CompressionStream | DecompressionStream,
@@ -39,8 +47,9 @@ export async function packTrajectoryPayload(
 ): Promise<TrajectoryPayloadRecord> {
   if (row.text.length < 2048 || typeof CompressionStream !== "function") return row;
   try {
-    const raw = new TextEncoder().encode(row.text),
-      compressed = await transform(raw, new CompressionStream("gzip"), MAX_RAW_BYTES);
+    const raw = new TextEncoder().encode(row.text);
+    if (raw.byteLength > MAX_RAW_BYTES) return row;
+    const compressed = await transform(raw, new CompressionStream("gzip"), MAX_RAW_BYTES);
     if (compressed.byteLength + 64 >= raw.byteLength) return row;
     return {
       ...row,
