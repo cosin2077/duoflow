@@ -23,3 +23,4 @@ export * from "./streams";
 export * from "./tool-identity";
 export * from "./tool-parameters";
 export * from "./tools";
+export * from "./user-input";

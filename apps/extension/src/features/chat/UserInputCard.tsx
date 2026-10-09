@@ -1,0 +1,466 @@
+import {
+  type AgentSessionSnapshot,
+  type CanonicalMessage,
+  type UserInputCommand,
+  type UserInputField,
+  type UserInputRequest,
+  type UserInputValues,
+  validateUserInputValues,
+} from "@web-assist/contracts";
+import { useEffect, useId, useRef, useState } from "react";
+import { resolveUserPasswordTarget } from "../../content/password-target";
+import { createChromeRpcClient, RpcClientError } from "../../platform/messaging/client";
+
+export type UserInputChange = (snapshot: AgentSessionSnapshot) => void;
+function targetForPassword(request: UserInputRequest, field: UserInputField): HTMLInputElement {
+  if (location.href !== request.target.url || !field.target)
+    throw new Error("密码目标页面已变化，请重新提问");
+  return resolveUserPasswordTarget(document, field.target.selector);
+}
+function defaultValues(r: UserInputRequest): UserInputValues {
+  return {
+    ...Object.fromEntries(
+      r.spec.fields.flatMap((f) =>
+        f.default !== undefined && f.type !== "password" ? [[f.id, f.default]] : [],
+      ),
+    ),
+    ...r.values,
+  };
+}
+export function UserInputCard({
+  message,
+  onChange,
+}: {
+  message: CanonicalMessage;
+  onChange?: UserInputChange | undefined;
+}) {
+  const original = message.userInput;
+  if (!original) throw new Error("Missing interaction request");
+  const [request, setRequest] = useState(original),
+    [values, setValues] = useState<UserInputValues>(() => defaultValues(original));
+  const [errors, setErrors] = useState<Record<string, string>>({}),
+    [busy, setBusy] = useState(false);
+  const lock = useRef(false),
+    latest = useRef(original),
+    draftQueue = useRef(Promise.resolve()),
+    locallyChanged = useRef(false),
+    formRef = useRef<HTMLFormElement>(null),
+    id = useId();
+  const valuesRef = useRef(values);
+  const persistRef = useRef<() => void>(() => undefined);
+  valuesRef.current = values;
+  useEffect(() => {
+    if (original.id === latest.current.id && original.revision < latest.current.revision) return;
+    latest.current = original;
+    setRequest(original);
+    if (original.kind === "card" && !locallyChanged.current) setValues(defaultValues(original));
+    if (!["pending", "filling"].includes(original.status)) {
+      formRef.current
+        ?.querySelectorAll<HTMLInputElement>('input[type="password"]')
+        .forEach((input) => {
+          input.value = "";
+        });
+    }
+  }, [original]);
+  const pending = request.status === "pending",
+    filling = request.status === "filling";
+  const card = "tabs" in request.spec ? request.spec : undefined;
+  const active = card?.tabs.find((t) => t.id === request.activeTab);
+  const content = request.contents[request.activeTab] ?? active?.content ?? card?.content ?? "";
+  const accept = (snapshot: AgentSessionSnapshot) => {
+    const r = snapshot.messages.find((m) => m.id === message.id)?.userInput;
+    if (r) {
+      const normalized = validateUserInputValues(
+        r.spec.fields.filter((f) => f.type !== "password"),
+        valuesRef.current,
+        true,
+      );
+      if (normalized.ok && JSON.stringify(normalized.values) === JSON.stringify(r.values))
+        locallyChanged.current = false;
+      latest.current = r;
+      setRequest(r);
+    }
+    onChange?.(snapshot);
+    return r;
+  };
+  const send = async (command: UserInputCommand, current = latest.current) => {
+    const snapshot = await createChromeRpcClient().call<AgentSessionSnapshot>(
+      "agent.user-input.respond",
+      { runId: current.runId, messageId: message.id, revision: current.revision, command },
+    );
+    return accept(snapshot) ?? current;
+  };
+  const act = async (command: UserInputCommand) => {
+    if (lock.current) return;
+    lock.current = true;
+    setBusy(true);
+    setErrors({});
+    try {
+      await draftQueue.current;
+      const r = await send(command);
+      if (
+        command.type === "action" &&
+        card?.actions.find((a) => a.id === command.id)?.type === "reset"
+      ) {
+        formRef.current
+          ?.querySelectorAll<HTMLInputElement>('input[type="password"]')
+          .forEach((input) => {
+            input.value = "";
+          });
+        locallyChanged.current = false;
+        setValues(defaultValues(r));
+      }
+    } catch (error) {
+      setErrors({ form: error instanceof Error ? error.message : "无法保存组件，请重试" });
+      if (error instanceof RpcClientError && error.details?.fields)
+        setErrors(error.details.fields as Record<string, string>);
+    } finally {
+      lock.current = false;
+      setBusy(false);
+    }
+  };
+  const submit = async (actionId?: string) => {
+    if (lock.current) return;
+    const checked = validateUserInputValues(
+      request.spec.fields.filter((f) => f.type !== "password"),
+      values,
+    );
+    if (!checked.ok) {
+      setErrors(checked.errors);
+      return;
+    }
+    lock.current = true;
+    setBusy(true);
+    setErrors({});
+    const secrets = new Map<string, { value: string; target: HTMLInputElement }>();
+    let current = latest.current;
+    try {
+      await draftQueue.current;
+      current = latest.current;
+      for (const field of request.spec.fields.filter((f) => f.type === "password")) {
+        const input = formRef.current?.elements.namedItem(`${id}-${field.id}`);
+        const value = input instanceof HTMLInputElement ? input.value : "";
+        const required = filling ? request.passwordStatus[field.id]?.provided : field.required;
+        if (!value) {
+          if (required) throw new Error(`请填写${field.label}`);
+          continue;
+        }
+        if (value.length > (field.maxLength ?? 4096)) throw new Error(`${field.label}超过长度限制`);
+        const target = targetForPassword(request, field);
+        if ([...secrets.values()].some((s) => s.target === target))
+          throw new Error("多个密码字段不能填写同一目标");
+        secrets.set(field.id, { value, target });
+      }
+      current = await send({
+        type: "submit",
+        values: checked.values,
+        provided: [...secrets.keys()],
+        ...(actionId ? { actionId } : {}),
+      });
+      if (current.status === "filling") {
+        for (const [fieldId, secret] of secrets) {
+          const field = current.spec.fields.find((f) => f.id === fieldId);
+          if (!field || targetForPassword(current, field) !== secret.target)
+            throw new Error("密码目标在提交期间发生变化");
+        }
+        for (const secret of secrets.values()) {
+          const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set;
+          if (!setter) throw new Error("密码填写不可用");
+          setter.call(secret.target, secret.value);
+          secret.target.dispatchEvent(new Event("input", { bubbles: true }));
+          secret.target.dispatchEvent(new Event("change", { bubbles: true }));
+          if (!secret.target.isConnected || secret.target.value !== secret.value)
+            throw new Error("密码目标在填写期间发生变化");
+        }
+        await send({ type: "filled", filled: [...secrets.keys()] }, current);
+      }
+    } catch (error) {
+      setErrors({ form: error instanceof Error ? error.message : "提交失败，请重试" });
+      try {
+        accept(
+          await createChromeRpcClient().call<AgentSessionSnapshot>("agent.get", {
+            runId: request.runId,
+          }),
+        );
+      } catch {
+        /* Preserve local controls when the background cannot be refreshed. */
+      }
+    } finally {
+      secrets.clear();
+      formRef.current
+        ?.querySelectorAll<HTMLInputElement>('input[type="password"]')
+        .forEach((input) => {
+          input.value = "";
+        });
+      lock.current = false;
+      setBusy(false);
+    }
+  };
+  const change = (field: UserInputField, value: UserInputValues[string]) => {
+    locallyChanged.current = true;
+    setValues((v) => ({ ...v, [field.id]: value }));
+  };
+  const persist = () => {
+    if (request.kind === "card" && pending && onChange) {
+      const draft = values;
+      draftQueue.current = draftQueue.current
+        .catch(() => undefined)
+        .then(async () => {
+          await send({ type: "draft", values: draft });
+        })
+        .catch((error) =>
+          setErrors({ form: error instanceof Error ? error.message : "草稿保存失败" }),
+        );
+    }
+  };
+  persistRef.current = persist;
+  useEffect(() => {
+    if (request.kind !== "card" || !pending || !onChange) return;
+    const ordinary = request.spec.fields.filter((f) => f.type !== "password");
+    const draft = validateUserInputValues(ordinary, values, true);
+    const stored = validateUserInputValues(ordinary, latest.current.values, true);
+    if (!draft.ok || (stored.ok && JSON.stringify(draft.values) === JSON.stringify(stored.values)))
+      return;
+    const timer = window.setTimeout(() => persistRef.current(), 200);
+    return () => window.clearTimeout(timer);
+  }, [values, pending, onChange, request.kind, request.spec.fields]);
+  const disabled = busy || (!pending && !filling) || !onChange;
+  return (
+    <section className="wa-user-input-card" aria-label={request.spec.title}>
+      <h3>{request.spec.title}</h3>
+      {request.spec.description ? <p>{request.spec.description}</p> : null}
+      {!pending && !filling ? (
+        <>
+          <p role="status">
+            {request.status === "submitted"
+              ? "已提交"
+              : request.status === "cancelled"
+                ? "已取消"
+                : "已失效"}
+          </p>
+          <pre>{JSON.stringify({ ...request.values, ...request.passwordStatus }, null, 2)}</pre>
+          {request.status === "submitted" && !request.resumedRunId ? (
+            <button
+              type="button"
+              disabled={busy || !onChange}
+              onClick={() => void act({ type: "resume" })}
+            >
+              继续任务
+            </button>
+          ) : null}
+        </>
+      ) : null}
+      {pending || filling ? (
+        <form
+          ref={formRef}
+          onSubmit={(e) => {
+            e.preventDefault();
+            void submit();
+          }}
+        >
+          {card?.tabs.length ? (
+            <div role="tablist" aria-label={`${request.spec.title}分类`}>
+              {card.tabs.map((tab, index) => (
+                <button
+                  type="button"
+                  role="tab"
+                  id={`${id}-tab-${tab.id}`}
+                  aria-controls={`${id}-panel`}
+                  aria-selected={request.activeTab === tab.id}
+                  tabIndex={request.activeTab === tab.id ? 0 : -1}
+                  key={tab.id}
+                  disabled={disabled || filling}
+                  onClick={() => void act({ type: "tab", id: tab.id })}
+                  onKeyDown={(e) => {
+                    const keys = ["ArrowLeft", "ArrowRight", "Home", "End"];
+                    if (!keys.includes(e.key)) return;
+                    e.preventDefault();
+                    const i =
+                      e.key === "Home"
+                        ? 0
+                        : e.key === "End"
+                          ? card.tabs.length - 1
+                          : (index + (e.key === "ArrowRight" ? 1 : -1) + card.tabs.length) %
+                            card.tabs.length;
+                    const next = card.tabs[i];
+                    if (next) {
+                      void act({ type: "tab", id: next.id });
+                      e.currentTarget.parentElement
+                        ?.querySelectorAll<HTMLButtonElement>("button")
+                        [i]?.focus();
+                    }
+                  }}
+                >
+                  {tab.label}
+                </button>
+              ))}
+            </div>
+          ) : null}
+          {card?.tabs.length ? (
+            <div
+              id={`${id}-panel`}
+              role="tabpanel"
+              aria-labelledby={active ? `${id}-tab-${active.id}` : undefined}
+              className="wa-user-input-content"
+            >
+              {content}
+            </div>
+          ) : card ? (
+            <p className="wa-user-input-content">{content}</p>
+          ) : null}
+          <fieldset disabled={disabled}>
+            <legend className="wa-sr-only">填写答案</legend>
+            {request.spec.fields.map((field) => {
+              const key = `${id}-${field.id}`,
+                value = values[field.id];
+              return (
+                <div className="wa-user-input-field" key={field.id}>
+                  <label htmlFor={key}>
+                    {field.label}
+                    {field.required ? " *" : ""}
+                  </label>
+                  {field.description ? <small>{field.description}</small> : null}
+                  {field.type === "single_select" ? (
+                    <select
+                      id={key}
+                      value={String(value ?? "")}
+                      onChange={(e) => change(field, e.target.value)}
+                      onBlur={persist}
+                    >
+                      <option value="">请选择</option>
+                      {field.options?.map((o) => (
+                        <option key={o.value} value={o.value}>
+                          {o.label}
+                        </option>
+                      ))}
+                    </select>
+                  ) : field.type === "multi_select" ? (
+                    <fieldset>
+                      <legend>{field.label}</legend>
+                      {field.options?.map((o) => (
+                        <label key={o.value}>
+                          <input
+                            type="checkbox"
+                            checked={Array.isArray(value) && value.includes(o.value)}
+                            onChange={(e) => {
+                              const selected = Array.isArray(value) ? value : [];
+                              change(
+                                field,
+                                e.target.checked
+                                  ? [...selected, o.value]
+                                  : selected.filter((v) => v !== o.value),
+                              );
+                            }}
+                            onBlur={persist}
+                          />
+                          {o.label}
+                          {o.description ? <small>{o.description}</small> : null}
+                        </label>
+                      ))}
+                    </fieldset>
+                  ) : field.type === "boolean" ? (
+                    <select
+                      id={key}
+                      value={typeof value === "boolean" ? String(value) : ""}
+                      onChange={(e) =>
+                        change(field, e.target.value === "" ? null : e.target.value === "true")
+                      }
+                      onBlur={persist}
+                    >
+                      <option value="">请选择</option>
+                      <option value="true">是</option>
+                      <option value="false">否</option>
+                    </select>
+                  ) : field.type === "textarea" ? (
+                    <textarea
+                      id={key}
+                      value={String(value ?? "")}
+                      placeholder={field.placeholder}
+                      maxLength={field.maxLength ?? 4096}
+                      onChange={(e) => change(field, e.target.value)}
+                      onBlur={persist}
+                    />
+                  ) : field.type === "password" ? (
+                    <>
+                      <input
+                        id={key}
+                        name={key}
+                        type="password"
+                        autoComplete="off"
+                        maxLength={field.maxLength ?? 4096}
+                      />
+                      <small>
+                        仅本地填写 {new URL(request.target.url ?? "about:blank").origin} ·{" "}
+                        {field.target?.selector}
+                        ；原值不发给模型。
+                      </small>
+                    </>
+                  ) : (
+                    <input
+                      id={key}
+                      type={field.type}
+                      value={value == null ? "" : String(value)}
+                      placeholder={field.placeholder}
+                      maxLength={field.maxLength ?? 4096}
+                      min={field.min}
+                      max={field.max}
+                      step={field.type === "number" ? "any" : undefined}
+                      onChange={(e) =>
+                        change(
+                          field,
+                          field.type === "number" && e.target.value !== ""
+                            ? Number(e.target.value)
+                            : e.target.value,
+                        )
+                      }
+                      onBlur={persist}
+                    />
+                  )}
+                  {errors[field.id] ? <small role="alert">{errors[field.id]}</small> : null}
+                </div>
+              );
+            })}
+          </fieldset>
+          <div className="wa-user-input-actions">
+            {!filling
+              ? card?.actions.map((a) => (
+                  <button
+                    type="button"
+                    key={a.id}
+                    disabled={disabled}
+                    onClick={() => {
+                      if (a.type === "submit") void submit(a.id);
+                      else if (a.type === "copy")
+                        void navigator.clipboard
+                          .writeText(
+                            a.source ? String(values[a.source] ?? "") : (a.text ?? content),
+                          )
+                          .catch(() => setErrors({ form: "复制失败" }));
+                      else void act({ type: "action", id: a.id });
+                    }}
+                  >
+                    {a.label}
+                  </button>
+                ))
+              : null}
+            {filling || !card?.actions.some((a) => a.type === "submit") ? (
+              <button type="submit" disabled={disabled}>
+                {filling ? "重新填写并继续" : "提交并继续"}
+              </button>
+            ) : null}
+            {!filling ? (
+              <button
+                type="button"
+                disabled={disabled}
+                onClick={() => void act({ type: "cancel" })}
+              >
+                取消
+              </button>
+            ) : null}
+          </div>
+        </form>
+      ) : null}
+      {errors.form ? <p role="alert">{errors.form}</p> : null}
+    </section>
+  );
+}

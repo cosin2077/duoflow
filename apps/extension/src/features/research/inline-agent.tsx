@@ -36,6 +36,7 @@ import { MessageQueue } from "../chat/MessageQueue";
 import { resizeComposerTextarea } from "../chat/resize-composer-textarea";
 import { SafeMarkdown } from "../chat/SafeMarkdown";
 import { expandComposerSlashPrompt, parseComposerSlashCommand } from "../chat/slash-commands";
+import type { UserInputChange } from "../chat/UserInputCard";
 import { useConversationDraft } from "../chat/use-conversation-draft";
 import { useSlashCommandAutocomplete } from "../chat/use-slash-command-autocomplete";
 import type { ResearchPopoverPosition } from "./floating-position";
@@ -82,6 +83,7 @@ export function InlineAgentCard({
   onSteer,
   onEdit,
   onRegenerate,
+  onUserInputChange,
   onToggleMessageCollapsed,
   onSteerQueued,
   onUpdateQueued,
@@ -115,6 +117,7 @@ export function InlineAgentCard({
   onSteer?: ((message: string) => Promise<boolean | undefined> | boolean | undefined) | undefined;
   onEdit?: ((message: CanonicalMessage, content: string) => MessageActionResult) | undefined;
   onRegenerate?: ((message: CanonicalMessage) => MessageActionResult) | undefined;
+  onUserInputChange?: UserInputChange | undefined;
   onToggleMessageCollapsed?:
     | ((message: CanonicalMessage, collapsed: boolean) => MessageActionResult)
     | undefined;
@@ -335,6 +338,7 @@ export function InlineAgentCard({
       {messages && messages.length > 0 ? (
         <div className="wa-inline-messages">
           <MessageList
+            onUserInputChange={onUserInputChange}
             messages={messages}
             followRequest={followRequest}
             conversationKey={conversationId}

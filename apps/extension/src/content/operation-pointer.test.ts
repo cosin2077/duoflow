@@ -54,13 +54,13 @@ describe("Agent operation pointer", () => {
     try {
       pointer.initialize();
       click("隐藏 Agent 操作指针");
-      vi.advanceTimersByTime(5000);
+      vi.advanceTimersByTime(3000);
       await Promise.resolve();
       expect(commit).toHaveBeenCalledOnce();
       expect(
         pointer.root.shadowRoot?.querySelector<HTMLButtonElement>(
           'button[aria-label="撤销隐藏操作指针"]',
-        )?.hidden,
+        )?.disabled,
       ).toBe(true);
       click("撤销隐藏操作指针");
       pointer.cancelTemporaryClose();
@@ -83,7 +83,7 @@ describe("Agent operation pointer", () => {
     try {
       pointer.initialize();
       click("隐藏 Agent 操作指针");
-      await vi.advanceTimersByTimeAsync(5000);
+      await vi.advanceTimersByTimeAsync(3000);
       expect(pointer.root.classList.contains("is-visible")).toBe(true);
       expect(
         pointer.root.shadowRoot?.querySelector<HTMLButtonElement>(
@@ -108,7 +108,7 @@ describe("Agent operation pointer", () => {
       try {
         pointer.initialize();
         click("隐藏 Agent 操作指针");
-        vi.advanceTimersByTime(5000);
+        vi.advanceTimersByTime(3000);
         if (action === "dispose") pointer.dispose();
         else pointer.setEnabled(false);
         await vi.runAllTimersAsync();

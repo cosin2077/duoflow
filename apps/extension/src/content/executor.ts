@@ -50,6 +50,7 @@ import { type NetworkObservation, NetworkObserver } from "./network-observer";
 import { type AgentOperationPointer, createAgentOperationPointer } from "./operation-pointer";
 import { PageContentService } from "./page-content";
 import { PageModificationRegistry, type RunUiTool } from "./page-modifications";
+import { resolveUserPasswordTarget } from "./password-target";
 import { isSensitiveField } from "./redaction";
 import { closeSandboxVerification, verifyInSandbox } from "./sandbox-verifier";
 import { createSkillRecordingController, type SkillRecordingController } from "./skill-recording";
@@ -907,6 +908,13 @@ export class ContentPageExecutor {
         return { waited: command.milliseconds };
       case "observeMonitor":
         return observeMonitor(this.document, command.selector);
+      case "validatePasswordTarget": {
+        const inputs = command.selectors.map((selector) =>
+          resolveUserPasswordTarget(this.document, selector),
+        );
+        if (new Set(inputs).size !== inputs.length) throw new Error("多个密码字段不能填写同一目标");
+        return { valid: true };
+      }
       case "waitFor": {
         const started = Date.now();
         const matches = () => {

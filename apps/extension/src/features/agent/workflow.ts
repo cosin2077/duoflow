@@ -68,10 +68,12 @@ import {
   type ToolApprovalContext,
   ToolApprovalContextSchema,
   type ToolCall,
+  ToolCallIdSchema,
   ToolCallSchema,
   type ToolCallStatus,
   type ToolDefinition,
   toolDefinitionDigest,
+  type UserInputCommand,
 } from "@web-assist/contracts";
 import { z } from "zod";
 import { safeErrorMessage } from "../../platform/logging/safe-error";
@@ -128,6 +130,7 @@ import {
   taskUsageFor,
 } from "./task-usage";
 import { type UsageCounters, usageCounters } from "./usage-counters";
+import { expireUserInputMessages, UserInputService, userInputAnswer } from "./user-input";
 
 const StartAgentInputSchema = z
   .object({
@@ -1426,6 +1429,7 @@ export class AgentWorkflow {
     queuedClaim?: QueuedContinuationClaim,
     source: AgentRunSource = "user",
     researchMode?: boolean,
+    interaction?: CanonicalMessage,
   ): Promise<AgentSessionSnapshot> {
     const snapshot = await this.requireSnapshot(runId);
     const isDraft = snapshot.run.status === "created" && !this.active.has(runId);
@@ -1449,8 +1453,10 @@ export class AgentWorkflow {
         : {}),
     });
     const taskCycleId = currentTaskCycleId(snapshot.messages);
+    const provider = this.options.createProvider(profile);
     const continuesTaskCycle = isContinuationOnlyUserText(stripDeepResearchCommand(prompt));
-    const messageTaskCycleId = continuesTaskCycle ? taskCycleId : undefined;
+    const messageTaskCycleId =
+      interaction?.userInput?.taskCycleId ?? (continuesTaskCycle ? taskCycleId : undefined);
     const enableResearchMode =
       researchMode === true ||
       isDeepResearchRequest(prompt) ||
@@ -1473,7 +1479,10 @@ export class AgentWorkflow {
       updatedAt: now,
       revision: snapshot.conversation.revision + 1,
     });
-    const messages = [...snapshot.messages, message];
+    const messages = [
+      ...(interaction ? snapshot.messages : expireUserInputMessages(snapshot.messages)),
+      message,
+    ];
     if (isDraft && queuedClaim) {
       throw domainError("INVALID_CONFIGURATION", "A queued continuation requires a terminal run");
     }
@@ -1506,6 +1515,7 @@ export class AgentWorkflow {
         this.options.database.runs,
         this.options.database.runEvents,
         this.options.database.queueClaims,
+        this.options.database.conversationLeases,
       ],
       async () => {
         if (queuedClaim) {
@@ -1521,6 +1531,29 @@ export class AgentWorkflow {
               "The queued instruction claim is no longer active",
             );
           }
+        }
+        if (interaction?.userInput) {
+          const stored = await this.options.database.messages.get(interaction.id);
+          const input = stored?.userInput;
+          const authority = this.durableConversationLease.authority(conversation.id);
+          if (
+            input?.status !== "submitted" ||
+            input.revision !== interaction.userInput.revision ||
+            input.resumedRunId ||
+            !authority ||
+            !(await this.durableConversationLease.verify(conversation.id))
+          )
+            throw domainError("REVISION_CONFLICT", "答案已接纳或会话权限已变化");
+          const index = messages.findIndex((m) => m.id === interaction.id);
+          messages[index] = CanonicalMessageSchema.parse({
+            ...stored,
+            userInput: {
+              ...input,
+              answerMessageId: message.id,
+              resumedRunId: runSeed?.id ?? runId,
+              revision: input.revision + 1,
+            },
+          });
         }
         await this.conversations.save(conversation, messages);
         return isDraft
@@ -1538,9 +1571,10 @@ export class AgentWorkflow {
       },
     );
     const started = { run, conversation, messages };
+    if (interaction) await this.durableConversationLease.release(conversation.id);
     this.launch(
       started,
-      this.options.createProvider(profile),
+      provider,
       "start",
       undefined,
       environmentMessages(conversation.id, environment, now),
@@ -1560,6 +1594,67 @@ export class AgentWorkflow {
       (snapshot): snapshot is AgentSessionSnapshot =>
         snapshot !== undefined && snapshot.conversation.ephemeralTask !== true,
     );
+  }
+
+  async respondToUserInput(
+    runId: AgentRun["id"],
+    messageId: CanonicalMessage["id"],
+    revision: number,
+    command: UserInputCommand,
+    target: PageTarget,
+  ): Promise<AgentSessionSnapshot> {
+    await this.waitForIdle(runId);
+    const snapshot = await this.requireSnapshot(runId);
+    return this.conversationLease.run(snapshot.conversation.id, async () => {
+      if (!(await this.durableConversationLease.acquire(snapshot.conversation.id, "running")))
+        throw domainError("CONVERSATION_BUSY", "会话正在其他任务处理");
+      const authority = this.durableConversationLease.authority(snapshot.conversation.id);
+      try {
+        let message = await this.options.database.messages.get(messageId);
+        if (
+          message?.conversationId !== snapshot.conversation.id ||
+          message.userInput?.runId !== runId
+        )
+          throw domainError("PERMISSION_DENIED", "交互组件不属于此任务");
+        if (!authority) throw domainError("CONVERSATION_BUSY", "会话租约失效");
+        if (command.type !== "resume")
+          message = await new UserInputService(this.options.database, this.now).mutate(
+            messageId,
+            revision,
+            command,
+            target,
+            authority,
+          );
+        else if (message.userInput?.revision !== revision)
+          throw domainError("REVISION_CONFLICT", "组件已更新");
+        const request = message.userInput;
+        if (request?.target.tabId !== target.tabId)
+          throw domainError("PERMISSION_DENIED", "原任务属于其他页面");
+        if (request?.status === "submitted") {
+          if (request.resumedRunId) return this.requireSnapshot(request.resumedRunId);
+          if (
+            currentTaskCycleId((await this.requireSnapshot(runId)).messages) !== request.taskCycleId
+          )
+            throw domainError("REVISION_CONFLICT", "原任务已变化");
+          await this.automation.clear(snapshot.conversation.id);
+          return await this.continueDraftLocked(
+            runId,
+            userInputAnswer(request),
+            target,
+            [],
+            undefined,
+            undefined,
+            "user",
+            snapshot.run.researchMode,
+            message,
+          );
+        }
+        return this.requireSnapshot(runId);
+      } finally {
+        if (this.durableConversationLease.authority(snapshot.conversation.id) === authority)
+          await this.durableConversationLease.release(snapshot.conversation.id);
+      }
+    });
   }
 
   async renameConversation(
@@ -3418,8 +3513,24 @@ export class AgentWorkflow {
       .get(runId)
       ?.abort(new DOMException("审批后的工具执行已停止", "AbortError"));
     const active = this.active.get(runId);
-    if (!active && !this.approvalExecutions.has(runId))
-      throw domainError("NOT_FOUND", "The run is not active");
+    if (!active && !this.approvalExecutions.has(runId)) {
+      const snapshot = await this.requireSnapshot(runId);
+      const pending = snapshot.messages.find(
+        (m) => m.userInput && ["pending", "filling"].includes(m.userInput.status),
+      );
+      if (!pending?.userInput || !snapshot.run.target)
+        throw domainError("NOT_FOUND", "The run is not active");
+      await this.respondToUserInput(
+        runId,
+        pending.id,
+        pending.userInput.revision,
+        { type: "cancel" },
+        snapshot.run.target,
+      );
+      if (request.kind === "user")
+        await this.automation.freeze(snapshot.conversation.id, request.code);
+      return;
+    }
     const run = await this.options.supervisor.getRun(runId);
     if (!run) throw domainError("NOT_FOUND", "The run is not available");
     this.recordTrajectory(runId, "user.stop_requested", {
@@ -3433,6 +3544,8 @@ export class AgentWorkflow {
         this.options.database.conversationAutomationStates,
         this.options.database.runs,
         this.options.database.runEvents,
+        this.options.database.conversations,
+        this.options.database.messages,
       ],
       async () => {
         await this.options.supervisor.setActivity(runId, "stopping", "正在结束当前任务");
@@ -3441,6 +3554,21 @@ export class AgentWorkflow {
         }
         if (!terminalStatuses.has(run.status)) {
           await this.options.supervisor.transition(runId, "aborted", request);
+        }
+        const aggregate = await this.conversations.get(run.conversationId);
+        if (
+          aggregate?.messages.some(
+            (m) => m.userInput && ["pending", "filling"].includes(m.userInput.status),
+          )
+        ) {
+          await this.conversations.save(
+            ConversationSchema.parse({
+              ...aggregate.conversation,
+              revision: aggregate.conversation.revision + 1,
+              updatedAt: this.now(),
+            }),
+            expireUserInputMessages(aggregate.messages),
+          );
         }
       },
     );
@@ -3599,6 +3727,16 @@ export class AgentWorkflow {
         ...message,
         id: MessageIdSchema.parse(createId("message")),
         conversationId,
+        ...(message.userInput
+          ? {
+              userInput: {
+                ...message.userInput,
+                conversationId,
+                status: "expired",
+                revision: message.userInput.revision + 1,
+              },
+            }
+          : {}),
         createdAt: now + index,
         updatedAt: now + index,
       }),
@@ -3688,6 +3826,13 @@ export class AgentWorkflow {
         if (!current) throw domainError("INTERNAL", "Run conversation is missing");
         const existingIndex = current.messages.findIndex(({ id }) => id === storedMessage.id);
         const nextMessages = [...current.messages];
+        if (
+          storedMessage.role === "user" &&
+          storedMessage.kind !== "background-tab-outcome" &&
+          (storedMessage.taskCycleId ?? storedMessage.id) !== currentTaskCycleId(current.messages)
+        ) {
+          nextMessages.splice(0, nextMessages.length, ...expireUserInputMessages(nextMessages));
+        }
         if (existingIndex === -1) nextMessages.push(storedMessage);
         else nextMessages[existingIndex] = storedMessage;
         const updatedAt = this.now();
@@ -4172,6 +4317,53 @@ export class AgentWorkflow {
       await this.options.supervisor.setActivity(run.id, "preparing", "准备上下文");
       let result: Awaited<ReturnType<typeof runAgent>>;
       while (true) {
+        const pendingInteraction = messages.find(
+          (m) =>
+            m.userInput?.runId === initial.run.id &&
+            ["pending", "filling"].includes(m.userInput.status),
+        );
+        if (pendingInteraction?.userInput && !active.steering.hasPending()) {
+          const call = await this.options.database.toolCalls.get(
+            ToolCallIdSchema.parse(pendingInteraction.userInput.id),
+          );
+          if (
+            call &&
+            call.runId === initial.run.id &&
+            !["committed", "failed"].includes(call.status)
+          ) {
+            await this.commitRecoveredTool(
+              initial,
+              provider,
+              call,
+              {
+                ok: true,
+                observation: JSON.stringify({
+                  ok: true,
+                  resultType: "user_input",
+                  placement: "conversation",
+                  status: "awaiting_user",
+                  requestId: pendingInteraction.userInput.id,
+                }),
+                outputTrust: "trusted-status",
+              },
+              false,
+            );
+            messages.splice(
+              0,
+              messages.length,
+              ...(await this.requireSnapshot(initial.run.id)).messages,
+            );
+          }
+          result = {
+            status: "completed",
+            messages,
+            turns: 0,
+            toolCalls: 0,
+            independentWait: true,
+            awaitingUser: true,
+          };
+          break;
+        }
         const runtime = await this.options.loadRuntimeContext?.(
           run.target?.url ?? "about:blank",
           run.target,
@@ -4392,9 +4584,8 @@ export class AgentWorkflow {
         }
 
         if (
-          result.independentWait &&
-          result.status === "completed" &&
-          !active.steering.hasPending()
+          result.awaitingUser ||
+          (result.independentWait && result.status === "completed" && !active.steering.hasPending())
         )
           break;
         const continuation = await this.decideAutoSteering(
@@ -4416,7 +4607,7 @@ export class AgentWorkflow {
       run = await currentRun();
       if (result.status === "completed" || result.status === "empty-response") {
         if (result.status === "completed") await finalizeLatestAssistant("success");
-        if (mode === "start" && this.options.autoNameConversations) {
+        if (mode === "start" && this.options.autoNameConversations && !result.awaitingUser) {
           await this.nameInitialConversation(initial, provider, active.controller.signal).catch(
             () => undefined,
           );
@@ -4885,6 +5076,12 @@ export class AgentWorkflow {
     const snapshot = await this.getSnapshot(runId);
     const target = options.target ?? snapshot?.run.target;
     if (snapshot?.run.status !== "completed" || !target?.documentId) return undefined;
+    if (
+      snapshot.messages.some(
+        (m) => m.userInput && ["pending", "filling"].includes(m.userInput.status),
+      )
+    )
+      return undefined;
     if (await this.automation.isFrozen(snapshot.conversation.id)) return;
     const claim = await this.queue.claimNext(snapshot.conversation.id, crypto.randomUUID());
     if (!claim) return undefined;

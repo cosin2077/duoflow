@@ -14,6 +14,7 @@ import { type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState }
 import type { ResolvedArtifact } from "../artifacts/service";
 import { SafeMarkdown } from "./SafeMarkdown";
 import { Trace } from "./Trace";
+import { UserInputCard, type UserInputChange } from "./UserInputCard";
 import { WebAssistIcon } from "./WebAssistIcon";
 
 const MESSAGE_RENDER_BATCH = 100;
@@ -183,6 +184,7 @@ function CollapsibleAssistantContent({
 }
 
 export interface MessageListProps {
+  onUserInputChange?: UserInputChange | undefined;
   messages: CanonicalMessage[];
   conversationKey?: string | undefined;
   onRegenerate?: ((message: CanonicalMessage) => MessageActionResult) | undefined;
@@ -204,6 +206,7 @@ export interface MessageListProps {
 }
 
 export function MessageList({
+  onUserInputChange,
   messages,
   conversationKey = "default",
   onRegenerate,
@@ -476,7 +479,11 @@ export function MessageList({
                   key={message.id}
                   role={message.noticeLevel === "error" ? "alert" : "status"}
                 >
-                  {message.content}
+                  {message.userInput ? (
+                    <UserInputCard message={message} onChange={onUserInputChange} />
+                  ) : (
+                    message.content
+                  )}
                 </li>
               ) : (
                 <li

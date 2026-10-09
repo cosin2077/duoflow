@@ -101,16 +101,17 @@ export async function readServerProject(
 }
 
 export const UPSTREAM_BASELINE = Object.freeze({
-  clientVersion: "0.78.16",
-  extensionVersion: "0.78.16",
-  clientSha256: "dcc2e13d86ff93786d1c8f9ae86618b964a70af0ee826558ccfa5f836d114285",
-  clientToolContractSha256: "b5ec5aeaaaebcd3e51cec0e47d23abee3923fefe1889a7179acfc679fbfda43b",
+  clientVersion: "0.79.3",
+  extensionVersion: "0.79.3",
+  clientSha256: "7ea0da7119bea1056768c0a11af19c1b02bc2c52d4c53f6fe95eb2c999cf30b8",
+  clientToolContractSha256: "563ff52dbe285f810a3ca49192f089aba1dcaeebcdf3e2e5c7f69d0877b7cde3",
   uiReferenceSha256: "7bf62b5d575fafc3e5c25bceae7b1d642277e728bc1176097d744d22363f58df",
-  behaviorTestsCount: 75,
-  behaviorTestsSha256: "ea31ffcbae975653bc6ea906124c8caa624d03b79a2319be28ee32ddb1b9f91b",
+  behaviorTestsCount: 77,
+  behaviorTestsSha256: "ab1ed14b1a99b31ed17adbd499a1a4e0ac1d5955bb36cd3168312724cefe3789",
   clientTools: [
     "add_element",
     "analyze_image",
+    "ask_user",
     "call_script",
     "call_tool",
     "check_element",
@@ -159,6 +160,7 @@ export const UPSTREAM_BASELINE = Object.freeze({
     "press_key",
     "read_result",
     "remove_element",
+    "render_ui",
     "resolve_text",
     "run_js",
     "scroll",
@@ -604,6 +606,32 @@ function staticLiteral(node, sourceFile, label, bindings = new Map(), resolving 
   if (!node) throw new Error(`${label} is missing`);
   if (ts.isParenthesizedExpression(node)) {
     return staticLiteral(node.expression, sourceFile, label, bindings, resolving);
+  }
+  if (
+    ts.isNewExpression(node) &&
+    ts.isIdentifier(node.expression) &&
+    node.expression.text === "Set" &&
+    node.arguments?.length === 1
+  ) {
+    if (bindings.has("Set")) throw new Error(`${label} references a shadowed Set constructor`);
+    const values = staticLiteral(node.arguments[0], sourceFile, label, bindings, resolving);
+    if (
+      !Array.isArray(values) ||
+      values.some((value) => value !== null && typeof value === "object")
+    )
+      throw new Error(`${label} has a non-primitive static Set`);
+    return [...new Set(values)];
+  }
+  if (ts.isPropertyAccessExpression(node)) {
+    const object = staticLiteral(node.expression, sourceFile, label, bindings, resolving);
+    if (
+      !object ||
+      typeof object !== "object" ||
+      Array.isArray(object) ||
+      !Object.hasOwn(object, node.name.text)
+    )
+      throw new Error(`${label} references a non-static property`);
+    return object[node.name.text];
   }
   if (ts.isObjectLiteralExpression(node)) {
     const value = {};

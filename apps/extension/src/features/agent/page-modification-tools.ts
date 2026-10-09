@@ -213,7 +213,7 @@ export function registerPageModificationTools(
     .register(
       defineTool(
         "create_ui",
-        "在页面中创建可回滚的结构化 UI 树，事件只能执行白名单动作",
+        "仅用于用户明确要求向宿主网页插入可回滚的结构化 UI 树，事件只能执行白名单动作；对话内卡片/Tab/按钮使用 render_ui，收集参数使用 ask_user",
         objectParameters(
           {
             spec: {

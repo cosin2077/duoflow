@@ -153,7 +153,20 @@ export async function restorePortableBackupUnlocked(
       backup.records.conversationAutomationStates,
     );
     await database.conversationDrafts.bulkPut(backup.records.conversationDrafts);
-    await database.messages.bulkPut(backup.records.messages);
+    await database.messages.bulkPut(
+      backup.records.messages.map((message) =>
+        message.userInput
+          ? {
+              ...message,
+              userInput: {
+                ...message.userInput,
+                status: "expired" as const,
+                revision: message.userInput.revision + 1,
+              },
+            }
+          : message,
+      ),
+    );
     await database.toolCalls.bulkPut(backup.records.toolCalls);
     await database.subAgentRuns.bulkPut(
       backup.records.subAgentRuns.map((run) => ({

@@ -47,6 +47,7 @@ export type DispatchResult =
       ok: true;
       observation: string;
       outputTrust: ToolDefinition["runtime"]["outputTrust"];
+      awaitingUser?: boolean;
       durationMs?: number;
       artifactIds?: string[];
       modelArtifactIds?: string[];

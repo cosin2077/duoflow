@@ -40,6 +40,7 @@ export function toolAbortSignal(context: ToolExecutionContext, timeoutMs: number
 }
 
 export interface ToolExecutionResult {
+  awaitingUser?: boolean;
   observation: string;
   artifactIds?: string[];
   modelArtifactIds?: string[];

@@ -739,12 +739,23 @@ export function PageAgentApp({
     [historyDisplayMode],
   );
   const upsertSnapshot = useCallback((snapshot: AgentSessionSnapshot) => {
-    setConversations((current) =>
-      [
+    setConversations((current) => {
+      const previous = current.find(
+        ({ conversation }) => conversation.id === snapshot.conversation.id,
+      );
+      if (
+        previous &&
+        (previous.conversation.revision > snapshot.conversation.revision ||
+          (previous.conversation.revision === snapshot.conversation.revision &&
+            previous.run.id === snapshot.run.id &&
+            previous.run.revision > snapshot.run.revision))
+      )
+        return current;
+      return [
         snapshot,
         ...current.filter(({ conversation }) => conversation.id !== snapshot.conversation.id),
-      ].sort((left, right) => right.conversation.updatedAt - left.conversation.updatedAt),
-    );
+      ].sort((left, right) => right.conversation.updatedAt - left.conversation.updatedAt);
+    });
   }, []);
   const dismissPageToast = useCallback((id: string) => {
     setPageToasts((current) => removePageToast(current, id));
@@ -3549,6 +3560,19 @@ export function PageAgentApp({
             }
             onStop={session && browserAgentSource ? () => stopRun(session.run.id) : undefined}
             stopping={session ? stoppingRunIds.has(session.run.id) : false}
+            onUserInputChange={(updated) => {
+              upsertSnapshot(updated);
+              if (
+                selectedRunId.current === session?.run.id &&
+                session?.conversation.id === updated.conversation.id
+              )
+                selectSnapshot(updated);
+              setInlineAgent((current) =>
+                current?.session?.conversation.id === updated.conversation.id
+                  ? inlineStateFromSnapshot(current, updated)
+                  : current,
+              );
+            }}
             onToggleMessageCollapsed={(message, collapsed) => {
               if (!session || !browserAgentSource) return false;
               const runId = session.run.id;
@@ -3839,6 +3863,19 @@ export function PageAgentApp({
               visibleInlineAgent,
             )
           }
+          onUserInputChange={(updated) => {
+            upsertSnapshot(updated);
+            setInlineAgent((current) =>
+              current?.session?.conversation.id === updated.conversation.id
+                ? inlineStateFromSnapshot(current, updated)
+                : current,
+            );
+            if (
+              selectedRunId.current === session?.run.id &&
+              session?.conversation.id === updated.conversation.id
+            )
+              selectSnapshot(updated);
+          }}
           onToggleMessageCollapsed={
             visibleInlineAgent.session && browserAgentSource
               ? (message, collapsed) => {
