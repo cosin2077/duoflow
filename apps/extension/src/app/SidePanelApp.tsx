@@ -1,6 +1,6 @@
 import type { AgentRun, CanonicalMessage, ToolCall } from "@web-assist/contracts";
 import { ExternalLink, PanelLeft, Plus } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { type AgentSource, chromeAgentSource } from "../features/agent/source";
 import { ApprovalPrompt } from "../features/chat/ApprovalPrompt";
 import { MessageList } from "../features/chat/MessageList";
@@ -74,6 +74,8 @@ export function RunsView({
     };
   }, [initialRuns.length, runSource]);
   const selected = runs.find((run) => run.id === selectedId) ?? runs[0];
+  const selectedRunId = useRef(selected?.id);
+  selectedRunId.current=selected?.id;
   useEffect(() => {
     if (selected?.target?.tabId === undefined) return;
     const report = () => {
@@ -148,6 +150,7 @@ export function RunsView({
   );
   const resolveApproval = (decision: "approve" | "reject", scope?: ApprovalScope) => {
     if (!selected || !conversationSource?.resolveApproval) return;
+    const runId=selected.id,callId=pendingApproval?.id;
     setApprovalError(undefined);
     void conversationSource
       .resolveApproval(
@@ -162,9 +165,9 @@ export function RunsView({
             }
           : undefined,
       )
-      .then(() => setPendingApproval(undefined))
+      .then(() => setPendingApproval(current=>current?.id===callId?undefined:current))
       .catch((error: unknown) =>
-        setApprovalError(error instanceof Error ? error.message : "无法处理此操作"),
+        selectedRunId.current===runId ? setApprovalError(error instanceof Error ? error.message : "无法处理此操作") : undefined,
       );
   };
   const runCommand = (

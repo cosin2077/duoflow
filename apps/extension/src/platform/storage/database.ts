@@ -193,6 +193,7 @@ export interface FileSystemOperationRecord {
   operationId: string;
   status: "completed";
   fingerprint?: string;
+  provenance?: { runId: string; callId: string; taskCycleId?: string };
   result: unknown;
   createdAt: number;
 }

@@ -41,6 +41,8 @@ import { MultimodalFallback } from "./multimodal-fallback";
 import { createModelMessagePreparer } from "./providers";
 import { RunQueueRepository } from "./run-queue";
 import { AgentWorkflow } from "./workflow";
+import { ToolRegistry } from "../tools/registry";
+import { registerFileSystemTool, reconcileFileSystemCall } from "./file-system-tools";
 
 const databases: WebAssistDatabase[] = [];
 
@@ -6206,6 +6208,28 @@ describe("AgentWorkflow", () => {
         { content: "最终完成" },
       ],
     });
+  });
+
+  it.each([true,false])("reconciles a recorded file write after lost receipt without replay: %s",async(recorded)=>{
+    const database=createDatabase(),conversationId=createId("conversation"),messageId=createId("message");
+    const files=new FileSystemService(database),registry=registerFileSystemTool(new ToolRegistry(),files);
+    const definition=registry.get("file_system")?.definition;if(!definition)throw Error("file_system missing");
+    const call=ToolCallSchema.parse({id:createId("tool"),runId:createId("run"),name:"file_system",arguments:{action:"write",path:"result.txt",content:"once"},capability:{...definition.capability,effect:"reversible-write",risk:"medium",replay:"reconcile"},definitionDigest:await toolDefinitionDigest(definition),status:"dispatched",idempotencyKey:"lost-file-receipt",createdAt:1,updatedAt:2});
+    const context={site:target().url,conversationId,taskCycleId:messageId,surface:"agent" as const,source:"user" as const};
+    if(recorded)await registry.get("file_system")?.execute(call,context);
+    const messages=[CanonicalMessageSchema.parse({id:messageId,conversationId,role:"user",taskCycleId:messageId,content:"写入一次",createdAt:1,updatedAt:1}),CanonicalMessageSchema.parse({id:createId("message"),conversationId,role:"assistant",content:"",toolCallIds:[call.id],createdAt:2,updatedAt:2})];
+    await new ConversationRepository(database).save(ConversationSchema.parse({id:conversationId,title:"lost receipt",messageIds:messages.map(message=>message.id),createdAt:1,updatedAt:2,revision:2}),messages);
+    const run=AgentRunSchema.parse({id:call.runId,sessionId:createId("session"),conversationId,mode:"guarded",status:"waiting_tool",target:target(),activeToolCallId:call.id,providerProfileId:profile.id,revision:3,eventSequence:3,createdAt:1,updatedAt:3});
+    await database.runs.put(run);await database.toolCalls.put(call);
+    const supervisor=await AgentSupervisor.open(database),dispatchTool=vi.fn();
+    const workflow=new AgentWorkflow({database,supervisor,loadProviderProfile:async()=>profile,createProvider:()=>provider([[{type:"text",delta:"对账完成"},{type:"finish",reason:"stop"}]]),tools:[definition],dispatchTool,reconcileTool:async(call,context)=>{
+      const receipt=await reconcileFileSystemCall(files,call,context);
+      return receipt?{ok:true,observation:JSON.stringify(receipt.result),outputTrust:"local-file"}:undefined;
+    }});
+    await workflow.recoverRun(run.id);await workflow.waitForIdle(run.id);
+    expect(dispatchTool).not.toHaveBeenCalled();
+    expect((await workflow.getSnapshot(run.id))?.run.status).toBe(recorded?"completed":"uncertain");
+    expect(await database.fileSystemVersions.count()).toBe(recorded?1:0);
   });
 
   it("replays a dispatched safe read tool and continues after worker restart", async () => {

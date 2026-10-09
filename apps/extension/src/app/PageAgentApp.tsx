@@ -47,6 +47,7 @@ import {
   type ScreenshotFrame,
 } from "../features/capture/source";
 import { ChatShell } from "../features/chat/ChatShell";
+import { TaskOutcomePanel } from "../features/chat/TaskOutcomePanel";
 import { conversationFileCount } from "../features/chat/conversation-file-count";
 import { ConversationDraftController } from "../features/chat/draft-controller";
 import {
@@ -2993,6 +2994,8 @@ export function PageAgentApp({
           }
         >
           <ChatShell
+            taskVerification={session && browserAgentSource && currentTaskCycleId(session.messages)
+              ? <TaskOutcomePanel key={session.run.id} runId={session.run.id} source={browserAgentSource}/> : undefined}
             messages={messages}
             status={session?.run.status ?? "paused"}
             conversationId={session?.conversation.id ?? newConversationId}
@@ -3099,6 +3102,7 @@ export function PageAgentApp({
             onResolveApproval={(decision, scope) => {
               if (!session || !browserAgentSource?.resolveApproval) return;
               const runId = session.run.id;
+              const callId = pendingApproval?.id;
               setApprovalError(undefined);
               void browserAgentSource
                 .resolveApproval(
@@ -3114,10 +3118,10 @@ export function PageAgentApp({
                     : undefined,
                 )
                 .then(async () => {
-                  setPendingApproval(undefined);
+                  setPendingApproval((current)=>current?.id===callId ? undefined : current);
                   const updated = await browserAgentSource.get(runId);
                   if (updated) {
-                    if (session?.run.id === runId) selectSnapshot(updated);
+                    if (selectedRunId.current === runId) selectSnapshot(updated);
                     upsertSnapshot(updated);
                     setInlineAgent((current) =>
                       current && current.session?.run.id === runId

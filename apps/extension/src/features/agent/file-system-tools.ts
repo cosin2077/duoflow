@@ -1,4 +1,4 @@
-import { domainError, type ToolCapability } from "@web-assist/contracts";
+import { domainError, type ToolCall, type ToolCapability } from "@web-assist/contracts";
 import { z } from "zod";
 import type { ToolExecutionContext, ToolRegistry } from "../tools/registry";
 import type { FileAction, FileRange, FileSystemService } from "./file-system";
@@ -341,11 +341,22 @@ function operationId(callId: string): string {
   return `tool:${callId}`;
 }
 
-function fileContext(context: ToolExecutionContext, callId: string, operationIdOverride?: string) {
+function fileContext(
+  context: ToolExecutionContext,
+  call: Pick<ToolCall, "id" | "runId">,
+  operationIdOverride?: string,
+) {
   return {
     workspaceId: workspaceId(context),
     ...(context.conversationId === undefined ? {} : { ownerConvId: context.conversationId }),
-    operationId: operationId(operationIdOverride ? `hook:${operationIdOverride}` : callId),
+    operationId: operationId(operationIdOverride ? `hook:${operationIdOverride}` : call.id),
+    provenance: {
+      runId: call.runId,
+      callId: call.id,
+      ...(context.taskCycleId === undefined ? {} : { taskCycleId: context.taskCycleId }),
+    },
+    ...(context.taskCycleId === undefined ? {} : { generation: context.taskCycleId }),
+    ...(context.verifyLease === undefined ? {} : { verifyLease: context.verifyLease }),
     ...(context.signal === undefined ? {} : { signal: context.signal }),
     ...(context.target === undefined ? {} : { target: context.target }),
     ...(context.subagentFileRefs === undefined
@@ -365,6 +376,38 @@ function withoutOperationId(input: FileSystemToolInput): FileSystemActionInput {
   if (input.action !== "write") return input;
   const { operationId: _ignored, ...write } = input;
   return write;
+}
+
+function fileAction(input: FileSystemToolInput): FileAction {
+  if (input.action === "write" && input.contentBytes !== undefined) {
+    const { contentBytes, operationId: _id, ...rest } = input;
+    return { ...rest, content: contentBytes } as FileAction;
+  }
+  if (input.action === "write" && input.contentBase64 !== undefined) {
+    const { contentBase64, operationId: _id, ...rest } = input;
+    let binary: string;
+    try { binary = atob(contentBase64); }
+    catch { throw domainError("INVALID_MESSAGE", "contentBase64 不是有效 Base64"); }
+    const content = Uint8Array.from(binary, (character) => character.charCodeAt(0));
+    if (content.byteLength > MAX_FILE_BYTES)
+      throw domainError("INVALID_MESSAGE", "文件超过单文件上限");
+    return { ...rest, content } as FileAction;
+  }
+  return withoutOperationId(input) as FileAction;
+}
+
+export async function reconcileFileSystemCall(
+  service: FileSystemService,
+  call: ToolCall,
+  context: ToolExecutionContext,
+) {
+  if (call.name !== "file_system" || !context.conversationId) return undefined;
+  const { scope: _scope, workspaceId: requestedWorkspace, ...raw } = call.arguments;
+  if (requestedWorkspace !== undefined && requestedWorkspace !== workspaceId(context)) return undefined;
+  const input = fileSystemInputSchema.parse(raw);
+  if (!isWrite(input.action)) return undefined;
+  return service.reconcileOperation(fileAction(input), fileContext(context, call,
+    input.action === "write" ? input.operationId : undefined));
 }
 
 export function registerFileSystemTool(
@@ -435,7 +478,7 @@ export function registerFileSystemTool(
             }),
           };
         }
-        const file = fileContext(context, call.id);
+        const file = fileContext(context, call);
         const result = await verifyResearchArtifacts(service, {
           workspaceId: file.workspaceId,
           taskCycleId: context.taskCycleId,
@@ -470,30 +513,7 @@ export function registerFileSystemTool(
           throw domainError("PERMISSION_DENIED", "工作区不存在或不在当前站点目录中");
         }
       }
-      let input: FileAction;
-      if (parsedInput.action === "write" && parsedInput.contentBytes !== undefined) {
-        const { contentBytes, ...rest } = parsedInput;
-        const action = { ...rest };
-        delete action.operationId;
-        input = { ...action, content: contentBytes } as FileAction;
-      } else if (parsedInput.action === "write" && parsedInput.contentBase64 !== undefined) {
-        const { contentBase64, ...rest } = parsedInput;
-        let binary: string;
-        try {
-          binary = atob(contentBase64);
-        } catch {
-          throw domainError("INVALID_MESSAGE", "contentBase64 不是有效 Base64");
-        }
-        const content = Uint8Array.from(binary, (character) => character.charCodeAt(0));
-        if (content.byteLength > 30 * 1024 * 1024) {
-          throw domainError("INVALID_MESSAGE", "文件超过单文件上限");
-        }
-        const action = { ...rest };
-        delete action.operationId;
-        input = { ...action, content } as FileAction;
-      } else {
-        input = withoutOperationId(parsedInput) as FileAction;
-      }
+      const input = fileAction(parsedInput);
       if (context.surface === "subagent") {
         if (!isWrite(input.action)) {
           if (input.action !== "stat" && input.action !== "read")
@@ -507,7 +527,7 @@ export function registerFileSystemTool(
       return {
         observation: JSON.stringify(
           await service.execute(input, {
-            ...fileContext(context, call.id, explicitOperationId),
+            ...fileContext(context, call, explicitOperationId),
             workspaceId: selectedId,
           }),
         ),

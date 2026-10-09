@@ -125,6 +125,7 @@ import {
   taskUsageFor,
 } from "./task-usage";
 import { type UsageCounters, usageCounters } from "./usage-counters";
+import { taskOutcomeConversationPrefix } from "./task-outcome";
 
 const StartAgentInputSchema = z
   .object({
@@ -601,6 +602,7 @@ export interface AgentWorkflowOptions {
     | undefined
   >;
   onToolApprovalRejected?(call: ToolCall): Promise<void>;
+  reconcileTool?(call: ToolCall, context: DispatchContext): Promise<DispatchResult | undefined>;
   onRunStarted?(
     snapshot: AgentSessionSnapshot,
     mode: "start" | "recover" | "continue",
@@ -2049,8 +2051,10 @@ export class AgentWorkflow {
         this.options.database.artifacts,
         this.options.database.artifactBlobs,
         this.options.database.researchAnchors,
+        this.options.database.globalState,
       ],
       async () => {
+        await this.options.database.globalState.where("key").startsWith(taskOutcomeConversationPrefix(snapshot.conversation.id)).delete();
         if (guard) {
           const [current, anchor] = await Promise.all([
             this.options.database.conversations.get(snapshot.conversation.id),
@@ -5356,6 +5360,30 @@ export class AgentWorkflow {
     }
     const callId = snapshot.run.activeToolCallId;
     const call = callId === undefined ? undefined : await this.toolCalls.get(callId);
+    if (call?.capability.replay === "reconcile" && await this.currentToolDefinitionMatches(call)) {
+      const executionCall = (await this.options.toolCallProtection?.restore(call)) ?? call;
+      const taskCycleId = currentTaskCycleId(snapshot.messages);
+      let result: DispatchResult | undefined;
+      try {
+        result = await this.options.reconcileTool?.(executionCall, {
+          mode:snapshot.run.mode,site:snapshot.run.target?.url ?? "about:blank",
+          conversationId:snapshot.conversation.id,source:"system",surface:"agent",
+          ...(taskCycleId === undefined ? {} : {taskCycleId}),
+          ...(snapshot.run.target === undefined ? {} : {target:snapshot.run.target}),
+        });
+      } catch {
+        this.recordTrajectory(snapshot.run.id,"tool.reconciliation",{
+          callId:call.id,name:call.name,status:"unknown",
+        });
+      }
+      if (result?.ok) {
+        await this.options.supervisor.transition(snapshot.run.id,"runtime_recovered",{
+          source:"service-worker",toolCallId:call.id,reconciled:true,
+        });
+        await this.commitRecoveredTool(snapshot,provider,executionCall,result);
+        return;
+      }
+    }
     if (call?.capability.replay !== "safe" || !(await this.currentToolDefinitionMatches(call))) {
       await this.options.supervisor.transition(snapshot.run.id, "uncertain", {
         recovery: true,
@@ -5517,6 +5545,11 @@ export class AgentWorkflow {
     resume = true,
   ): Promise<void> {
     const completedAt = this.now();
+    const recorded = (await this.requireSnapshot(snapshot.run.id)).messages.findLast((item) =>
+      item.role === "tool" && item.toolResult?.toolCallId === call.idempotencyKey,
+    );
+    if (recorded && ((recorded.toolResult?.status === "failed" || recorded.status === "error") === result.ok))
+      throw domainError("UNCERTAIN_SIDE_EFFECT", "已保存的工具结果与对账结论不一致");
     const storedCall = (await this.options.toolCallProtection?.protect(call)) ?? call;
     await this.toolCalls.save(
       ToolCallSchema.parse({
@@ -5534,6 +5567,9 @@ export class AgentWorkflow {
     await this.conversationLease.run(snapshot.conversation.id, async () => {
       const current = await this.requireSnapshot(snapshot.run.id);
       const message = recoveredToolMessage(current.conversation.id, call, result, completedAt);
+      const existingResult = current.messages.findLast((item) =>
+        item.role === "tool" && item.toolResult?.toolCallId === call.idempotencyKey,
+      );
       const assistantCallIndex = current.messages.findIndex(
         (item) =>
           item.role === "assistant" && item.toolCalls?.some(({ id }) => id === call.idempotencyKey),
@@ -5581,7 +5617,7 @@ export class AgentWorkflow {
       const messages = [
         ...finalizedMessages,
         ...(storedAssistantCall === undefined ? [] : [storedAssistantCall]),
-        message,
+        ...(existingResult ? [] : [message]),
       ];
       const conversation = ConversationSchema.parse({
         ...current.conversation,
