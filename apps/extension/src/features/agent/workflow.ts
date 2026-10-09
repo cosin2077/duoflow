@@ -5657,16 +5657,9 @@ export class AgentWorkflow {
       const existingResult = current.messages.findLast(
         (item) => item.role === "tool" && item.toolCallIds.includes(call.id),
       );
-      const assistantCallIndex = current.messages.findIndex(
-        (item) =>
-          item.role === "assistant" && item.toolCallIds.includes(call.id),
+      const linkedAssistantCallIndex = current.messages.findIndex(
+        (item) => item.role === "assistant" && item.toolCallIds.includes(call.id),
       );
-      const linkedAssistantCallIndex =
-        assistantCallIndex >= 0
-          ? assistantCallIndex
-          : current.messages.findIndex(
-              (item) => item.role === "assistant" && item.toolCallIds.includes(call.id),
-            );
       const finalizedMessages = current.messages.map((item, index) => {
         if (index !== linkedAssistantCallIndex || item.role !== "assistant") return item;
         const existingCall = item.toolCalls?.some(({ id }) => id === call.idempotencyKey);

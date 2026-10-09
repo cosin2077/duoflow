@@ -73,14 +73,17 @@ describe("projectModelContext", () => {
   });
 
   it("projects finalized call receipts without exposing interrupted assistant prose", () => {
+    const physicalId = ToolCallIdSchema.parse(createId("tool"));
     const call = CanonicalMessageSchema.parse({
       ...message("assistant", "interrupted prose"),
+      toolCallIds: [physicalId],
       status: "error",
       reasoning: "interrupted reasoning",
       toolCalls: [{ id: "settled-call", name: "run_js", arguments: {}, status: "failed" }],
     });
     const receipt = CanonicalMessageSchema.parse({
       ...message("tool", "version changed"),
+      toolCallIds: [physicalId],
       status: "error",
       toolResult: {
         toolCallId: "settled-call",
@@ -103,6 +106,80 @@ describe("projectModelContext", () => {
     expect(projected[2]?.content).toBe("version changed");
     expect(call.content).toBe("interrupted prose");
   });
+
+  it.each(["before", "after"])(
+    "does not settle an unidentified interrupted call from another task's receipt %s it",
+    (receiptOrder) => {
+      const physicalId = ToolCallIdSchema.parse(createId("tool"));
+      const completed = CanonicalMessageSchema.parse({
+        ...message("assistant", ""),
+        toolCallIds: [physicalId],
+        toolCalls: [{ id: "provider-reused", name: "run_js", arguments: { code: "old" } }],
+      });
+      const receipt = CanonicalMessageSchema.parse({
+        ...message("tool", "old task result"),
+        toolCallIds: [physicalId],
+        toolResult: {
+          toolCallId: "provider-reused",
+          name: "run_js",
+          status: "completed",
+          result: "old task result",
+          outputTrust: "trusted-status",
+        },
+      });
+      const interrupted = CanonicalMessageSchema.parse({
+        ...message("assistant", "unfinished task"),
+        status: "error",
+        toolCalls: [{ id: "provider-reused", name: "run_js", arguments: { code: "new" } }],
+      });
+      const finishedTask = [message("user", "finished task"), completed, receipt];
+      const unfinishedTask = [message("user", "unfinished task"), interrupted];
+      const messages =
+        receiptOrder === "before"
+          ? [...finishedTask, ...unfinishedTask]
+          : [...unfinishedTask, ...finishedTask];
+      for (const completeHistory of [false, true]) {
+        const projected = projectModelContext(messages, { contextWindow: 1000, completeHistory });
+        expect(projected).not.toContainEqual(expect.objectContaining({ id: interrupted.id }));
+        expect(projected).toContainEqual(completed);
+        expect(projected).toContainEqual(receipt);
+      }
+    },
+  );
+
+  it.each(["different physical call", "missing receipt identity", "different tool name"])(
+    "does not settle an interrupted call using a receipt with %s",
+    (mismatch) => {
+      const physicalId = ToolCallIdSchema.parse(createId("tool"));
+      const interrupted = CanonicalMessageSchema.parse({
+        ...message("assistant", "unfinished task"),
+        toolCallIds: [physicalId],
+        status: "error",
+        toolCalls: [{ id: "provider-reused", name: "run_js", arguments: {} }],
+      });
+      const receipt = CanonicalMessageSchema.parse({
+        ...message("tool", "unrelated result"),
+        toolCallIds:
+          mismatch === "missing receipt identity"
+            ? []
+            : [mismatch === "different physical call" ? createId("tool") : physicalId],
+        toolResult: {
+          toolCallId: "provider-reused",
+          name: mismatch === "different tool name" ? "other_alias" : "run_js",
+          status: "completed",
+          result: "unrelated result",
+          outputTrust: "trusted-status",
+        },
+      });
+      for (const completeHistory of [false, true]) {
+        const projected = projectModelContext([message("user", "task"), interrupted, receipt], {
+          contextWindow: 1000,
+          completeHistory,
+        });
+        expect(projected).not.toContainEqual(expect.objectContaining({ id: interrupted.id }));
+      }
+    },
+  );
 
   it("reduces local context budget by the model calibration factor", () => {
     const messages = [

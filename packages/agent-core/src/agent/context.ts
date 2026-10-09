@@ -178,8 +178,8 @@ export function projectModelContext(
         settledReceipts.some(
           (receipt) =>
             receipt.toolResult?.toolCallId === call.id &&
-            (!message.toolCallIds.length ||
-              receipt.toolCallIds.some((id) => message.toolCallIds.includes(id))),
+            receipt.toolResult.name === call.name &&
+            receipt.toolCallIds.some((id) => message.toolCallIds.includes(id)),
         ),
       ) ?? [];
     if (!linked.length) return [message];
