@@ -207,13 +207,24 @@
       "sourceSha256": "a7f508e2abfbedd59a19c53bcfb3c52dc92be9c0eb9f744cce4ff30a80c32b2d",
       "domain": "metadata/bootstrap",
       "status": "unreviewed",
-      "upstreamSymbols": [],
-      "extensionPaths": [],
-      "testPaths": [],
+      "upstreamSymbols": [
+        "disableServiceWorkerForHosts",
+        "toTrustedHTML",
+        "@run-at document-start",
+        "@noframes"
+      ],
+      "extensionPaths": [
+        "apps/extension/entrypoints/content.content/index.ts",
+        "apps/extension/entrypoints/frame.content.ts",
+        "apps/extension/wxt.config.ts"
+      ],
+      "testPaths": [
+        "apps/extension/e2e/host-bootstrap.spec.ts"
+      ],
       "visualStates": [],
       "serverLinks": [],
-      "nativeUpgrade": null,
-      "reviewNotes": ""
+      "nativeUpgrade": "MV3 document_start content scripts use Chrome's isolated world and the Shadow DOM page shell, preserving the site's Service Worker and Trusted Types default policy instead of unregistering Service Workers or patching the page's default policy.",
+      "reviewNotes": "0.78.16源块已变化，旧映射入口保留用于逐区复核；本轮新增合同/实现/验证见docs/alignment.md和qa.md。旧通过状态未继承，仍需完整行为/恢复/适用视觉差分。"
     },
     {
       "file": "client",
@@ -223,13 +234,53 @@
       "sourceSha256": "0a8909556acc30eceba8339921d6aaf1b4b08fe5ecb1416d46ac05ad0adf4306",
       "domain": "state",
       "status": "unreviewed",
-      "upstreamSymbols": [],
-      "extensionPaths": [],
-      "testPaths": [],
+      "upstreamSymbols": [
+        "finalizeRunStorageWithin",
+        "finalizeLeaseRecovery",
+        "normalizeCompactTimeoutSec",
+        "normalizeContextWindowValue",
+        "normalizeContextWindowByModel",
+        "resolveContextWindow",
+        "resolveMaxOutputTokens",
+        "resolveContextCompactionThreshold",
+        "contextCalibrationKey",
+        "normalizeContextCalibrationMap",
+        "resolveContextCalibrationFactor",
+        "recordContextOverflowCalibration",
+        "estimateRequestTokens",
+        "groupMessagesByRounds",
+        "normalizeSummaryInputMessages",
+        "normalizeLlmHeaders",
+        "mergeLlmCustomHeaders",
+        "buildLlmRequestHeaders",
+        "normalizeArchiveBackupSettings",
+        "normalizeTrajectoryRetentionDays",
+        "normalizeTrajectoryMaxMiB"
+      ],
+      "extensionPaths": [
+        "packages/contracts/src/messages.ts",
+        "packages/contracts/src/providers.ts",
+        "packages/contracts/src/settings.ts",
+        "packages/agent-core/src/agent/context.ts",
+        "apps/extension/src/features/agent/runtime-recovery.ts",
+        "apps/extension/src/features/agent/workflow.ts",
+        "apps/extension/src/features/server/config.ts",
+        "apps/extension/src/features/settings/ProviderForm.tsx",
+        "apps/extension/src/features/trajectory/recorder.ts"
+      ],
+      "testPaths": [
+        "packages/contracts/src/contracts.test.ts",
+        "packages/agent-core/src/agent/context.test.ts",
+        "apps/extension/src/features/agent/runtime-recovery.test.ts",
+        "apps/extension/src/features/agent/workflow.test.ts",
+        "apps/extension/src/features/server/config.test.ts",
+        "apps/extension/src/features/settings/SettingsView.test.tsx",
+        "apps/extension/src/features/trajectory/recorder.test.ts"
+      ],
       "visualStates": [],
       "serverLinks": [],
       "nativeUpgrade": null,
-      "reviewNotes": ""
+      "reviewNotes": "0.78.16源块已变化，旧映射入口保留用于逐区复核；本轮新增合同/实现/验证见docs/alignment.md和qa.md。旧通过状态未继承，仍需完整行为/恢复/适用视觉差分。"
     },
     {
       "file": "client",
@@ -239,13 +290,39 @@
       "sourceSha256": "ca79dc97eaad7980e92dd71ddb06d415532967b164aee59906ae9d1afe1cec30",
       "domain": "trajectory",
       "status": "unreviewed",
-      "upstreamSymbols": [],
-      "extensionPaths": [],
-      "testPaths": [],
+      "upstreamSymbols": [
+        "createTrajectoryRecorder",
+        "createTrajectoryGMStorageAdapter",
+        "createTrajectoryIndexedDBAdapter",
+        "createTrajectoryRecorderFacade",
+        "trajectoryRestoreSnapshot"
+      ],
+      "extensionPaths": [
+        "apps/extension/src/features/trajectory/recorder.ts",
+        "apps/extension/src/features/trajectory/provider.ts",
+        "apps/extension/src/features/trajectory/source.ts",
+        "apps/extension/src/platform/storage/database.ts",
+        "apps/extension/src/features/trajectory/response.ts",
+        "apps/extension/src/features/trajectory/observations.ts",
+        "apps/extension/src/features/trajectory/observation-coordinator.ts",
+        "apps/extension/src/content/trajectory-observer.ts",
+        "apps/extension/src/features/trajectory/session-export.ts",
+        "apps/extension/src/features/trajectory/zip.ts"
+      ],
+      "testPaths": [
+        "apps/extension/src/features/trajectory/recorder.test.ts",
+        "apps/extension/src/features/trajectory/provider.test.ts",
+        "apps/extension/src/features/trajectory/export.test.ts",
+        "apps/extension/e2e/trajectory.spec.ts",
+        "apps/extension/src/features/trajectory/response.test.ts",
+        "apps/extension/src/features/trajectory/observation-coordinator.test.ts",
+        "apps/extension/src/content/trajectory-observer.test.ts",
+        "apps/extension/src/features/trajectory/zip.test.ts"
+      ],
       "visualStates": [],
       "serverLinks": [],
       "nativeUpgrade": null,
-      "reviewNotes": ""
+      "reviewNotes": "0.78.16源块已变化，旧映射入口保留用于逐区复核；本轮新增合同/实现/验证见docs/alignment.md和qa.md。旧通过状态未继承，仍需完整行为/恢复/适用视觉差分。"
     },
     {
       "file": "client",
@@ -255,13 +332,54 @@
       "sourceSha256": "7d1a5d275b937573cbb65a9a23891a312c180ce03b8182eff9e6c693ae8c3b06",
       "domain": "runtime",
       "status": "unreviewed",
-      "upstreamSymbols": [],
-      "extensionPaths": [],
-      "testPaths": [],
+      "upstreamSymbols": [
+        "createRuntimeEventLoop",
+        "createRuntimeScheduler",
+        "finishTask",
+        "dispatchTask",
+        "handleClaimedTask",
+        "setConversationActivity",
+        "deriveConversationActivity",
+        "buildTaskCenterSnapshot",
+        "conversationDraftKey",
+        "loadConversationDraft",
+        "saveConversationDraft",
+        "enqueueAgentMessage",
+        "editQueuedMessage",
+        "removeQueuedMessage",
+        "reorderQueuedMessage"
+      ],
+      "extensionPaths": [
+        "apps/extension/src/features/agent/conversation-state.ts",
+        "apps/extension/src/features/agent/runtime-recovery.ts",
+        "apps/extension/src/features/chat/draft-controller.ts",
+        "apps/extension/src/features/chat/draft-routes.ts",
+        "apps/extension/src/features/chat/drafts.ts",
+        "apps/extension/src/features/runtime/agent-task-executor.ts",
+        "apps/extension/src/features/runtime/event-bus.ts",
+        "apps/extension/src/features/runtime/lifecycle.ts",
+        "apps/extension/src/features/runtime/scheduler.ts",
+        "apps/extension/src/features/runtime/monitor.ts"
+      ],
+      "testPaths": [
+        "apps/extension/src/features/agent/runtime-recovery.test.ts",
+        "apps/extension/src/features/chat/ChatShell.test.tsx",
+        "apps/extension/src/features/chat/draft-controller.test.ts",
+        "apps/extension/src/features/chat/draft-routes.test.ts",
+        "apps/extension/src/features/chat/drafts.test.ts",
+        "apps/extension/src/features/runtime/agent-task-executor.test.ts",
+        "apps/extension/src/features/runtime/event-bus.test.ts",
+        "apps/extension/src/features/runtime/lifecycle.test.ts",
+        "apps/extension/src/features/runtime/scheduler.test.ts",
+        "apps/extension/e2e/service-worker-recovery.spec.ts",
+        "apps/extension/src/features/runtime/monitor.test.ts",
+        "apps/extension/e2e/monitor.spec.ts",
+        "apps/extension/e2e/agent-evaluation.spec.ts"
+      ],
       "visualStates": [],
       "serverLinks": [],
       "nativeUpgrade": null,
-      "reviewNotes": ""
+      "reviewNotes": "0.78.16源块已变化，旧映射入口保留用于逐区复核；本轮新增合同/实现/验证见docs/alignment.md和qa.md。旧通过状态未继承，仍需完整行为/恢复/适用视觉差分。"
     },
     {
       "file": "client",
@@ -271,13 +389,33 @@
       "sourceSha256": "2d84d3c8f2233a4586f4438d367a595af0b8d24a94d3d41f425d91abfe18240d",
       "domain": "storage",
       "status": "unreviewed",
-      "upstreamSymbols": [],
-      "extensionPaths": [],
-      "testPaths": [],
+      "upstreamSymbols": [
+        "createBrowserIndexedDBFileSystemAdapter",
+        "createFileSystem",
+        "createAgentArchive",
+        "createArchiveTransfer"
+      ],
+      "extensionPaths": [
+        "apps/extension/src/features/agent/file-system.ts",
+        "apps/extension/src/features/agent/file-system-tools.ts",
+        "apps/extension/src/features/backup/extension-archive.ts",
+        "apps/extension/src/features/backup/archive-transfer.ts",
+        "apps/extension/src/platform/storage/database.ts"
+      ],
+      "testPaths": [
+        "apps/extension/src/features/agent/file-system.test.ts",
+        "apps/extension/src/features/agent/fork-parity.test.ts",
+        "apps/extension/src/features/agent/file-system-tools.test.ts",
+        "apps/extension/src/features/backup/extension-archive.test.ts",
+        "apps/extension/src/features/backup/archive.test.ts",
+        "apps/extension/src/features/chat/file-workspace-source.test.ts",
+        "apps/extension/src/features/agent/privileged-custom-tool-fetch.test.ts",
+        "apps/extension/src/features/agent/lifecycle-hook-runtime.test.ts"
+      ],
       "visualStates": [],
       "serverLinks": [],
       "nativeUpgrade": null,
-      "reviewNotes": ""
+      "reviewNotes": "0.78.16源块已变化，旧映射入口保留用于逐区复核；本轮新增合同/实现/验证见docs/alignment.md和qa.md。旧通过状态未继承，仍需完整行为/恢复/适用视觉差分。"
     },
     {
       "file": "client",
@@ -287,13 +425,33 @@
       "sourceSha256": "8bcd23e7d2df4e1d19a08aae03038a215f1a98d3cd7e7cb1e133b672426d23b5",
       "domain": "drive",
       "status": "unreviewed",
-      "upstreamSymbols": [],
-      "extensionPaths": [],
-      "testPaths": [],
+      "upstreamSymbols": [
+        "managedDriveAuthAvailable",
+        "normalizeDriveProductRole",
+        "getDriveConnections",
+        "managedDriveRefresh",
+        "managedDriveAuthorization",
+        "runDriveAutoBackup"
+      ],
+      "extensionPaths": [
+        "apps/extension/src/features/drive/auth.ts",
+        "apps/extension/src/features/drive/client.ts",
+        "apps/extension/src/features/drive/backup.ts",
+        "apps/extension/src/features/backup/drive-archive.ts",
+        "apps/extension/src/features/backup/archive-transfer.ts"
+      ],
+      "testPaths": [
+        "apps/extension/src/features/drive/auth.test.ts",
+        "apps/extension/src/features/drive/client.test.ts",
+        "apps/extension/src/features/drive/backup.test.ts",
+        "apps/extension/src/features/backup/drive-archive.test.ts",
+        "apps/extension/e2e/drive.spec.ts",
+        "apps/extension/e2e/archive.spec.ts"
+      ],
       "visualStates": [],
       "serverLinks": [],
       "nativeUpgrade": null,
-      "reviewNotes": ""
+      "reviewNotes": "0.78.16源块已变化，旧映射入口保留用于逐区复核；本轮新增合同/实现/验证见docs/alignment.md和qa.md。旧通过状态未继承，仍需完整行为/恢复/适用视觉差分。"
     },
     {
       "file": "client",
@@ -303,13 +461,42 @@
       "sourceSha256": "e1c641f6b40f4c55cd396a80b2d2b28f62e7fc9d3b91a1837ac15c97ec373707",
       "domain": "state-tools",
       "status": "unreviewed",
-      "upstreamSymbols": [],
-      "extensionPaths": [],
-      "testPaths": [],
+      "upstreamSymbols": [
+        "taskStateLoad",
+        "taskStateSave",
+        "varStoreSave",
+        "saveNavigationHandoff",
+        "taskStateResumeDetails",
+        "pendingTasksLoad",
+        "pendingTaskClaim"
+      ],
+      "extensionPaths": [
+        "apps/extension/src/features/agent/workflow.ts",
+        "apps/extension/src/features/agent/state-tools.ts",
+        "apps/extension/src/features/agent/conversation-state.ts",
+        "apps/extension/src/features/runtime/background-tab-task.ts",
+        "apps/extension/src/features/runtime/scheduler.ts",
+        "apps/extension/src/platform/storage/repositories.ts",
+        "apps/extension/src/features/runtime/monitor.ts",
+        "apps/extension/src/features/agent/memory-tools.ts"
+      ],
+      "testPaths": [
+        "apps/extension/src/features/agent/workflow.test.ts",
+        "apps/extension/src/features/agent/runtime.test.ts",
+        "apps/extension/src/features/agent/run-queue.test.ts",
+        "apps/extension/src/features/runtime/background-tab-task.test.ts",
+        "apps/extension/src/features/runtime/scheduler.test.ts",
+        "apps/extension/e2e/service-worker-recovery.spec.ts",
+        "apps/extension/src/features/runtime/monitor.test.ts",
+        "apps/extension/e2e/monitor.spec.ts",
+        "apps/extension/e2e/agent-evaluation.spec.ts",
+        "apps/extension/src/features/agent/memory-management.test.ts",
+        "apps/extension/src/features/agent/skill-management.test.ts"
+      ],
       "visualStates": [],
       "serverLinks": [],
       "nativeUpgrade": null,
-      "reviewNotes": ""
+      "reviewNotes": "0.78.16源块已变化，旧映射入口保留用于逐区复核；本轮新增合同/实现/验证见docs/alignment.md和qa.md。旧通过状态未继承，仍需完整行为/恢复/适用视觉差分。"
     },
     {
       "file": "client",
@@ -365,13 +552,36 @@
       "sourceSha256": "c3e8878149dab63f9a62086a7c7154204036c52e0d1a1658e93eae9c0cdc8458",
       "domain": "page-events",
       "status": "unreviewed",
-      "upstreamSymbols": [],
-      "extensionPaths": [],
-      "testPaths": [],
+      "upstreamSymbols": [
+        "createAgentOperationPointer",
+        "showAgentOperationPointerAt",
+        "showAgentOperationPointerForElement",
+        "dispatchMouseMoveSequence",
+        "dispatchMouseSequence",
+        "beginClickEffectObservation",
+        "normalizeClickAtCoordinates",
+        "resolveClickAtTarget",
+        "trySpaNavigate"
+      ],
+      "extensionPaths": [
+        "apps/extension/src/content/operation-pointer.ts",
+        "apps/extension/src/content/dom-actions.ts",
+        "apps/extension/src/content/executor.ts",
+        "apps/extension/src/features/agent/page-tools.ts"
+      ],
+      "testPaths": [
+        "apps/extension/src/content/operation-pointer.test.ts",
+        "apps/extension/src/content/executor.test.ts",
+        "apps/extension/e2e/trusted-input.spec.ts",
+        "apps/extension/e2e/runtime-tools.spec.ts",
+        "apps/extension/src/content/dom-actions-parity.test.ts",
+        "apps/extension/src/features/page-control/cdp/trusted-input.test.ts",
+        "apps/extension/e2e/agent-evaluation.spec.ts"
+      ],
       "visualStates": [],
       "serverLinks": [],
       "nativeUpgrade": null,
-      "reviewNotes": ""
+      "reviewNotes": "0.78.16源块已变化，旧映射入口保留用于逐区复核；本轮新增合同/实现/验证见docs/alignment.md和qa.md。旧通过状态未继承，仍需完整行为/恢复/适用视觉差分。"
     },
     {
       "file": "client",
@@ -381,13 +591,32 @@
       "sourceSha256": "78977a0cba568c905c51795f7725e4d1567959de6b280110475177d332f115e4",
       "domain": "selection",
       "status": "unreviewed",
-      "upstreamSymbols": [],
-      "extensionPaths": [],
-      "testPaths": [],
+      "upstreamSymbols": [
+        "getCurrentSelection",
+        "captureSelectionNow",
+        "captureSelectionFromPoints",
+        "getEffectiveSelection",
+        "updateSelectionBar"
+      ],
+      "extensionPaths": [
+        "apps/extension/src/features/research/selection-toolbar.tsx",
+        "apps/extension/src/features/research/reading-aid-context.ts",
+        "apps/extension/src/features/research/selection-operation-marker.ts",
+        "apps/extension/src/features/research/research-anchors.ts",
+        "apps/extension/src/app/PageAgentApp.tsx",
+        "apps/extension/src/content/page-content.ts"
+      ],
+      "testPaths": [
+        "apps/extension/src/features/research/reading-aid-context.test.ts",
+        "apps/extension/src/features/research/research.test.tsx",
+        "apps/extension/src/features/research/annotation-v3.test.ts",
+        "apps/extension/src/app/PageAgentApp.test.tsx",
+        "apps/extension/e2e/research.spec.ts"
+      ],
       "visualStates": [],
       "serverLinks": [],
       "nativeUpgrade": null,
-      "reviewNotes": ""
+      "reviewNotes": "0.78.16源块已变化，旧映射入口保留用于逐区复核；本轮新增合同/实现/验证见docs/alignment.md和qa.md。旧通过状态未继承，仍需完整行为/恢复/适用视觉差分。"
     },
     {
       "file": "client",
@@ -397,13 +626,38 @@
       "sourceSha256": "744f627db5f4858d89b787dcd749cddc66102f62a885211fc92d01d2307fa749",
       "domain": "observers",
       "status": "unreviewed",
-      "upstreamSymbols": [],
-      "extensionPaths": [],
-      "testPaths": [],
+      "upstreamSymbols": [
+        "netLogPush",
+        "installNetHook",
+        "installNetObserver",
+        "network_log"
+      ],
+      "extensionPaths": [
+        "apps/extension/src/content/network-observer.ts",
+        "apps/extension/src/content/page-tool-api.ts",
+        "apps/extension/src/content/executor.ts",
+        "apps/extension/entrypoints/network-capture.content.ts"
+      ],
+      "testPaths": [
+        "apps/extension/src/content/network-observer.test.ts",
+        "apps/extension/src/content/executor.test.ts",
+        "apps/extension/src/content/network-observer-parity.test.ts",
+        "apps/extension/src/content/page-tool-bridge.test.ts",
+        "apps/extension/e2e/network-observer.spec.ts",
+        "apps/extension/src/content/network-observer-barriers.test.ts",
+        "apps/extension/e2e/network-lifecycle.spec.ts",
+        "apps/extension/e2e/fixtures/worker-lifecycle.ts",
+        "apps/extension/src/content/network-observer-region.test.ts",
+        "apps/extension/src/content/network-observer-dom-latest.test.ts",
+        "apps/extension/src/content/network-trajectory-lifecycle.test.ts",
+        "apps/extension/src/content/trajectory-observer.test.ts",
+        "apps/extension/src/features/trajectory/observation-coordinator.test.ts",
+        "apps/extension/e2e/trajectory.spec.ts"
+      ],
       "visualStates": [],
       "serverLinks": [],
       "nativeUpgrade": null,
-      "reviewNotes": ""
+      "reviewNotes": "0.78.16源块已变化，旧映射入口保留用于逐区复核；本轮新增合同/实现/验证见docs/alignment.md和qa.md。旧通过状态未继承，仍需完整行为/恢复/适用视觉差分。"
     },
     {
       "file": "client",
@@ -413,13 +667,26 @@
       "sourceSha256": "f0d5d0271ebc880087b7b00c9afd293fb6654fac88e5dcdab49b14b002cbcaa3",
       "domain": "page-edit",
       "status": "unreviewed",
-      "upstreamSymbols": [],
-      "extensionPaths": [],
-      "testPaths": [],
+      "upstreamSymbols": [
+        "needConfirm",
+        "appendMemoryEntry",
+        "sanitizeHtmlForInsert",
+        "normalizeCssProp"
+      ],
+      "extensionPaths": [
+        "apps/extension/src/content/page-modifications.ts",
+        "apps/extension/src/features/agent/memory-tools.ts",
+        "apps/extension/src/features/research/memory.ts"
+      ],
+      "testPaths": [
+        "apps/extension/src/content/executor.test.ts",
+        "apps/extension/src/features/agent/complete-tools.test.ts",
+        "apps/extension/src/features/research/memory.test.ts"
+      ],
       "visualStates": [],
       "serverLinks": [],
       "nativeUpgrade": null,
-      "reviewNotes": ""
+      "reviewNotes": "0.78.16源块已变化，旧映射入口保留用于逐区复核；本轮新增合同/实现/验证见docs/alignment.md和qa.md。旧通过状态未继承，仍需完整行为/恢复/适用视觉差分。"
     },
     {
       "file": "client",
@@ -429,13 +696,30 @@
       "sourceSha256": "910d146c9347af4eed1054f2dec258b84963003020f1b7a868f53d04734d21ad",
       "domain": "page-ui",
       "status": "unreviewed",
-      "upstreamSymbols": [],
-      "extensionPaths": [],
-      "testPaths": [],
+      "upstreamSymbols": [
+        "collectUiRunToolNames",
+        "toolDescriptorIdentity",
+        "createUiContext",
+        "runUiAction",
+        "buildUiNode",
+        "describeUiTree",
+        "countUiNodes",
+        "askAgentFromUi"
+      ],
+      "extensionPaths": [
+        "apps/extension/src/content/page-modifications.ts",
+        "apps/extension/src/features/agent/page-modification-tools.ts",
+        "apps/extension/src/features/agent/ui-tool-runner.ts"
+      ],
+      "testPaths": [
+        "apps/extension/src/content/executor.test.ts",
+        "apps/extension/src/features/agent/page-modification-tools.test.ts",
+        "apps/extension/src/features/agent/ui-tool-runner.test.ts"
+      ],
       "visualStates": [],
       "serverLinks": [],
       "nativeUpgrade": null,
-      "reviewNotes": ""
+      "reviewNotes": "0.78.16源块已变化，旧映射入口保留用于逐区复核；本轮新增合同/实现/验证见docs/alignment.md和qa.md。旧通过状态未继承，仍需完整行为/恢复/适用视觉差分。"
     },
     {
       "file": "client",
@@ -513,13 +797,56 @@
       "sourceSha256": "9caec6f199e9e8489538e2da5eeed0141ea82696a4aa2866710c5d54d1556023",
       "domain": "tools",
       "status": "unreviewed",
-      "upstreamSymbols": [],
-      "extensionPaths": [],
-      "testPaths": [],
+      "upstreamSymbols": [
+        "anySearchFetch",
+        "validateManageAnnotationArgs",
+        "sendSystemNotification",
+        "executeAgentLibraryTool",
+        "sanitizeSkillText",
+        "validatePublishableImplementationSyntax",
+        "createSkillRecordingController",
+        "resolveConversationUploadFile"
+      ],
+      "extensionPaths": [
+        "apps/extension/src/features/agent/agent-config-tools.ts",
+        "apps/extension/src/features/agent/agent-status-tools.ts",
+        "apps/extension/src/features/agent/browser-runtime-tools.ts",
+        "apps/extension/src/features/agent/conversation-tools.ts",
+        "apps/extension/src/features/agent/file-system-tools.ts",
+        "apps/extension/src/features/agent/file-tools.ts",
+        "apps/extension/src/features/agent/library-tools.ts",
+        "apps/extension/src/features/agent/memory-tools.ts",
+        "apps/extension/src/features/agent/model-tools.ts",
+        "apps/extension/src/features/agent/page-modification-tools.ts",
+        "apps/extension/src/features/agent/page-tools.ts",
+        "apps/extension/src/features/agent/research-tools.ts",
+        "apps/extension/src/features/agent/skill-guides.ts",
+        "apps/extension/src/features/agent/state-tools.ts",
+        "apps/extension/src/features/agent/tools.ts",
+        "apps/extension/src/features/runtime/monitor.ts",
+        "apps/extension/src/features/agent/extension-management-tools.ts",
+        "apps/extension/src/features/agent/script-tools.ts",
+        "apps/extension/src/features/agent/tool-discovery.ts"
+      ],
+      "testPaths": [
+        "apps/extension/src/features/agent/agent-config-tools.test.ts",
+        "apps/extension/src/features/agent/complete-tools.test.ts",
+        "apps/extension/src/features/agent/file-system-tools.test.ts",
+        "apps/extension/src/features/agent/library-tools.test.ts",
+        "apps/extension/src/features/agent/runtime.test.ts",
+        "apps/extension/src/features/tools/dispatcher.test.ts",
+        "apps/extension/src/features/tools/tool-call-protection.test.ts",
+        "apps/extension/e2e/tool-runtime.spec.ts",
+        "apps/extension/src/features/runtime/monitor.test.ts",
+        "apps/extension/e2e/monitor.spec.ts",
+        "apps/extension/src/features/agent/extension-management-tools.test.ts",
+        "apps/extension/src/features/agent/tool-discovery.test.ts",
+        "apps/extension/e2e/callable-script.spec.ts"
+      ],
       "visualStates": [],
       "serverLinks": [],
       "nativeUpgrade": null,
-      "reviewNotes": ""
+      "reviewNotes": "0.78.16源块已变化，旧映射入口保留用于逐区复核；本轮新增合同/实现/验证见docs/alignment.md和qa.md。旧通过状态未继承，仍需完整行为/恢复/适用视觉差分。"
     },
     {
       "file": "client",
@@ -529,13 +856,26 @@
       "sourceSha256": "d5e54a6bd5afc5ecfa2b3798b93da592db8d6b87c89b7cd0137a7d3f7189f58c",
       "domain": "verification",
       "status": "unreviewed",
-      "upstreamSymbols": [],
-      "extensionPaths": [],
-      "testPaths": [],
+      "upstreamSymbols": [
+        "verify_html",
+        "verify_js"
+      ],
+      "extensionPaths": [
+        "apps/extension/src/features/agent/research-verification.ts",
+        "apps/extension/src/features/agent/file-tools.ts",
+        "apps/extension/src/content/sandbox-verifier.ts",
+        "apps/extension/src/content/executor.ts"
+      ],
+      "testPaths": [
+        "apps/extension/src/features/agent/research-verification.test.ts",
+        "apps/extension/src/features/agent/complete-tools.test.ts",
+        "apps/extension/e2e/sandbox-verification.spec.ts",
+        "apps/extension/src/content/sandbox-verifier.test.ts"
+      ],
       "visualStates": [],
       "serverLinks": [],
       "nativeUpgrade": null,
-      "reviewNotes": ""
+      "reviewNotes": "0.78.16源块已变化，旧映射入口保留用于逐区复核；本轮新增合同/实现/验证见docs/alignment.md和qa.md。旧通过状态未继承，仍需完整行为/恢复/适用视觉差分。"
     },
     {
       "file": "client",
@@ -545,13 +885,37 @@
       "sourceSha256": "a47772a6d9b03776e1f603da3c50a008462e814e3bd9a764846a91c98aafdb67",
       "domain": "tool-runtime",
       "status": "unreviewed",
-      "upstreamSymbols": [],
-      "extensionPaths": [],
-      "testPaths": [],
+      "upstreamSymbols": [
+        "serializeResult",
+        "normalizeToolResult",
+        "projectFileToolResult",
+        "toolResultString",
+        "toolResultForApi",
+        "serializeToolResultForApi",
+        "TOOL_TIMEOUT_MS"
+      ],
+      "extensionPaths": [
+        "apps/extension/src/features/tools/dispatcher.ts",
+        "apps/extension/src/features/tools/registry.ts",
+        "apps/extension/src/features/agent/workflow.ts",
+        "apps/extension/src/features/artifacts/service.ts",
+        "apps/extension/src/features/agent/file-system-tools.ts",
+        "packages/agent-core/src/agent/tool-output.ts",
+        "packages/agent-core/src/agent/run-agent.ts"
+      ],
+      "testPaths": [
+        "apps/extension/src/features/tools/dispatcher.test.ts",
+        "apps/extension/src/features/tools/grants.test.ts",
+        "apps/extension/src/features/artifacts/service.test.ts",
+        "apps/extension/src/features/agent/file-system-tools.test.ts",
+        "apps/extension/src/features/agent/workflow.test.ts",
+        "packages/agent-core/src/agent/tool-output.test.ts",
+        "packages/agent-core/src/agent/run-agent.test.ts"
+      ],
       "visualStates": [],
       "serverLinks": [],
       "nativeUpgrade": null,
-      "reviewNotes": ""
+      "reviewNotes": "0.78.16源块已变化，旧映射入口保留用于逐区复核；本轮新增合同/实现/验证见docs/alignment.md和qa.md。旧通过状态未继承，仍需完整行为/恢复/适用视觉差分。"
     },
     {
       "file": "client",
@@ -561,13 +925,35 @@
       "sourceSha256": "d38fe2689db6c61bf1b54d20d21008e81dfd1048138129697b785aa76b129fdb",
       "domain": "tool-runtime",
       "status": "unreviewed",
-      "upstreamSymbols": [],
-      "extensionPaths": [],
-      "testPaths": [],
+      "upstreamSymbols": [
+        "registerTool",
+        "toolDefinitionForSurface",
+        "withToolTimeout",
+        "classifyToolRisk",
+        "needsToolOperationJournal",
+        "executeToolCallInner"
+      ],
+      "extensionPaths": [
+        "apps/extension/src/features/tools/registry.ts",
+        "apps/extension/src/features/tools/dispatcher.ts",
+        "apps/extension/src/features/tools/grants.ts",
+        "apps/extension/src/features/tools/tool-call-protection.ts",
+        "apps/extension/src/features/agent/tools.ts",
+        "apps/extension/src/features/agent/workflow.ts"
+      ],
+      "testPaths": [
+        "apps/extension/src/features/tools/dispatcher.test.ts",
+        "apps/extension/src/features/tools/grants.test.ts",
+        "apps/extension/src/features/tools/tool-call-protection.test.ts",
+        "apps/extension/src/features/agent/complete-tools.test.ts",
+        "apps/extension/src/features/agent/workflow.test.ts",
+        "apps/extension/src/features/agent/tool-validation-parity.test.ts",
+        "apps/extension/e2e/tool-validation.spec.ts"
+      ],
       "visualStates": [],
       "serverLinks": [],
       "nativeUpgrade": null,
-      "reviewNotes": ""
+      "reviewNotes": "0.78.16源块已变化，旧映射入口保留用于逐区复核；本轮新增合同/实现/验证见docs/alignment.md和qa.md。旧通过状态未继承，仍需完整行为/恢复/适用视觉差分。"
     },
     {
       "file": "client",
@@ -610,13 +996,36 @@
       "sourceSha256": "1da34bc6623fbb5a8b42a5aa2f4ab302c409c83cbbf4b21ddf03ef73e93f4042",
       "domain": "tool-runtime",
       "status": "unreviewed",
-      "upstreamSymbols": [],
-      "extensionPaths": [],
-      "testPaths": [],
+      "upstreamSymbols": [
+        "buildAgentAppsContext",
+        "validateAppsToolAccess",
+        "registerAppsToolDescriptor",
+        "registerAppsTools",
+        "subagentResourceIdentity"
+      ],
+      "extensionPaths": [
+        "apps/extension/src/features/agent/tools.ts",
+        "apps/extension/src/features/agent/drive-adapter.ts",
+        "apps/extension/src/features/apps/tool-adapter.ts",
+        "apps/extension/src/features/apps/routes.ts",
+        "apps/extension/src/features/tools/registry.ts",
+        "apps/extension/src/features/runtime/monitor.ts",
+        "apps/extension/src/features/agent/tool-discovery.ts"
+      ],
+      "testPaths": [
+        "apps/extension/src/features/agent/complete-tools.test.ts",
+        "apps/extension/src/features/agent/drive-adapter.test.ts",
+        "apps/extension/src/features/apps/tool-adapter.test.ts",
+        "apps/extension/src/features/apps/routes.test.ts",
+        "apps/extension/e2e/tool-runtime.spec.ts",
+        "apps/extension/src/features/runtime/monitor.test.ts",
+        "apps/extension/e2e/monitor.spec.ts",
+        "apps/extension/src/features/agent/tool-discovery.test.ts"
+      ],
       "visualStates": [],
       "serverLinks": [],
       "nativeUpgrade": null,
-      "reviewNotes": ""
+      "reviewNotes": "0.78.16源块已变化，旧映射入口保留用于逐区复核；本轮新增合同/实现/验证见docs/alignment.md和qa.md。旧通过状态未继承，仍需完整行为/恢复/适用视觉差分。"
     },
     {
       "file": "client",
@@ -626,13 +1035,30 @@
       "sourceSha256": "7d5d0b37230731b2f960c8f42b9df90a2e99f736456e379a9c55ca95321a5976",
       "domain": "screenshot",
       "status": "unreviewed",
-      "upstreamSymbols": [],
-      "extensionPaths": [],
-      "testPaths": [],
+      "upstreamSymbols": [
+        "loadHtml2canvas",
+        "waitForScreenshotReadiness",
+        "boundedScreenshotRenderScale",
+        "renderScreenshot",
+        "describeScreenshot"
+      ],
+      "extensionPaths": [
+        "apps/extension/src/features/agent/screenshot-limits.ts",
+        "apps/extension/src/features/agent/page-tools.ts",
+        "apps/extension/src/features/artifacts/service.ts",
+        "apps/extension/src/features/artifacts/preview.tsx"
+      ],
+      "testPaths": [
+        "apps/extension/src/features/agent/screenshot-limits.test.ts",
+        "apps/extension/src/features/agent/complete-tools.test.ts",
+        "apps/extension/src/features/artifacts/service.test.ts",
+        "apps/extension/e2e/capture.spec.ts",
+        "apps/extension/e2e/cdp.spec.ts"
+      ],
       "visualStates": [],
       "serverLinks": [],
       "nativeUpgrade": null,
-      "reviewNotes": ""
+      "reviewNotes": "0.78.16源块已变化，旧映射入口保留用于逐区复核；本轮新增合同/实现/验证见docs/alignment.md和qa.md。旧通过状态未继承，仍需完整行为/恢复/适用视觉差分。"
     },
     {
       "file": "client",
@@ -671,13 +1097,28 @@
       "sourceSha256": "156f8224e089995dddb84dbc1e57356aca66670886c20f893ee4e1f3b90930eb",
       "domain": "attachments",
       "status": "unreviewed",
-      "upstreamSymbols": [],
-      "extensionPaths": [],
-      "testPaths": [],
+      "upstreamSymbols": [
+        "fileToPendingAtt",
+        "attachmentForTranscript",
+        "fileRef"
+      ],
+      "extensionPaths": [
+        "apps/extension/src/app/PageAgentApp.tsx",
+        "apps/extension/src/features/agent/file-system.ts",
+        "apps/extension/src/features/agent/file-system-tools.ts"
+      ],
+      "testPaths": [
+        "apps/extension/src/features/agent/file-system.test.ts",
+        "apps/extension/src/features/agent/file-system-tools.test.ts",
+        "apps/extension/src/features/backup/extension-archive.test.ts",
+        "apps/extension/src/features/agent/privileged-custom-tool-fetch.test.ts",
+        "apps/extension/src/features/agent/lifecycle-hook-runtime.test.ts",
+        "apps/extension/e2e/agent-evaluation.spec.ts"
+      ],
       "visualStates": [],
       "serverLinks": [],
       "nativeUpgrade": null,
-      "reviewNotes": ""
+      "reviewNotes": "0.78.16源块已变化，旧映射入口保留用于逐区复核；本轮新增合同/实现/验证见docs/alignment.md和qa.md。旧通过状态未继承，仍需完整行为/恢复/适用视觉差分。"
     },
     {
       "file": "client",
@@ -687,13 +1128,28 @@
       "sourceSha256": "4413522444de7759e991a8aa7a249aab7fa710f75185573a8e4add70a1cb72c0",
       "domain": "preview",
       "status": "unreviewed",
-      "upstreamSymbols": [],
-      "extensionPaths": [],
-      "testPaths": [],
+      "upstreamSymbols": [
+        "loadHtmlFrameCanvasSource",
+        "withDragMask",
+        "makeDraggable",
+        "ensureHtmlFramePreviewBox",
+        "createHtmlFrame"
+      ],
+      "extensionPaths": [
+        "apps/extension/src/features/artifacts/preview.tsx",
+        "apps/extension/src/features/artifacts/ArtifactView.tsx",
+        "apps/extension/src/features/artifacts/service.ts"
+      ],
+      "testPaths": [
+        "apps/extension/src/features/artifacts/artifacts.test.tsx",
+        "apps/extension/src/features/artifacts/service.test.ts",
+        "apps/extension/e2e/sandbox-verification.spec.ts",
+        "apps/extension/e2e/downloads.spec.ts"
+      ],
       "visualStates": [],
       "serverLinks": [],
       "nativeUpgrade": null,
-      "reviewNotes": ""
+      "reviewNotes": "0.78.16源块已变化，旧映射入口保留用于逐区复核；本轮新增合同/实现/验证见docs/alignment.md和qa.md。旧通过状态未继承，仍需完整行为/恢复/适用视觉差分。"
     },
     {
       "file": "client",
@@ -732,13 +1188,33 @@
       "sourceSha256": "9508e02f7dd61d1278c84b60e9c991fe17756aef004f9ba51cb10c11db3cc030",
       "domain": "provider-network",
       "status": "unreviewed",
-      "upstreamSymbols": [],
-      "extensionPaths": [],
-      "testPaths": [],
+      "upstreamSymbols": [
+        "gmFetch",
+        "gmFetchOnce",
+        "gmStreamFetch",
+        "requestLlmStream",
+        "createPrivateToolHelpers",
+        "runPageToolFunction"
+      ],
+      "extensionPaths": [
+        "packages/agent-core/src/providers/openai-compatible.ts",
+        "packages/agent-core/src/providers/anthropic.ts",
+        "packages/agent-core/src/providers/gemini.ts",
+        "apps/extension/src/content/network-observer.ts",
+        "apps/extension/src/content/page-tool-bridge.ts",
+        "apps/extension/src/features/agent/privileged-custom-tool-fetch.ts"
+      ],
+      "testPaths": [
+        "packages/agent-core/src/providers/providers.test.ts",
+        "apps/extension/src/content/network-observer.test.ts",
+        "apps/extension/src/content/page-tool-bridge.test.ts",
+        "apps/extension/src/features/agent/privileged-custom-tool-fetch.test.ts",
+        "apps/extension/e2e/tool-runtime.spec.ts"
+      ],
       "visualStates": [],
       "serverLinks": [],
       "nativeUpgrade": null,
-      "reviewNotes": ""
+      "reviewNotes": "0.78.16源块已变化，旧映射入口保留用于逐区复核；本轮新增合同/实现/验证见docs/alignment.md和qa.md。旧通过状态未继承，仍需完整行为/恢复/适用视觉差分。"
     },
     {
       "file": "client",
@@ -775,13 +1251,43 @@
       "sourceSha256": "8d8b14bc9ff43c4b9df5ddb75614f4d6a004af4f8e04e76d109a024740e68186",
       "domain": "research",
       "status": "unreviewed",
-      "upstreamSymbols": [],
-      "extensionPaths": [],
-      "testPaths": [],
+      "upstreamSymbols": [
+        "getAnchorConvos",
+        "buildInlineConversation",
+        "createAnchorForRange",
+        "positionAnchorIcon",
+        "renderAnchorConvos",
+        "deleteAnchorConv",
+        "openAnchorConversation",
+        "saveNoteDialog"
+      ],
+      "extensionPaths": [
+        "apps/extension/src/features/research/research-anchors.ts",
+        "apps/extension/src/features/research/anchor-deletion.ts",
+        "apps/extension/src/features/research/reading-aids.ts",
+        "apps/extension/src/features/research/annotation-renderer.ts",
+        "apps/extension/src/features/research/research-anchor-icons.tsx",
+        "apps/extension/src/features/research/inline-agent.tsx",
+        "apps/extension/src/features/research/annotation-v3.ts",
+        "apps/extension/src/features/research/selection-operation-marker.ts",
+        "apps/extension/src/features/research/routes.ts",
+        "apps/extension/src/app/PageAgentApp.tsx",
+        "apps/extension/src/platform/storage/database.ts"
+      ],
+      "testPaths": [
+        "apps/extension/src/features/research/research.test.tsx",
+        "apps/extension/src/features/research/anchor-deletion.test.ts",
+        "apps/extension/src/features/research/reading-aids.test.ts",
+        "apps/extension/src/features/research/annotation-v3.test.ts",
+        "apps/extension/src/features/research/research-anchor-icons.test.tsx",
+        "apps/extension/src/features/research/selection-operation-marker.test.ts",
+        "apps/extension/src/app/PageAgentApp.test.tsx",
+        "apps/extension/e2e/research.spec.ts"
+      ],
       "visualStates": [],
       "serverLinks": [],
       "nativeUpgrade": null,
-      "reviewNotes": ""
+      "reviewNotes": "0.78.16源块已变化，旧映射入口保留用于逐区复核；本轮新增合同/实现/验证见docs/alignment.md和qa.md。旧通过状态未继承，仍需完整行为/恢复/适用视觉差分。"
     },
     {
       "file": "client",
@@ -846,13 +1352,23 @@
       "sourceSha256": "73c800a69f733a776429a73aa91b0003d571e563cc11011a7f0ef4228d6148d2",
       "domain": "ui",
       "status": "unreviewed",
-      "upstreamSymbols": [],
-      "extensionPaths": [],
-      "testPaths": [],
+      "upstreamSymbols": [
+        "getAnchorActs",
+        "hideAnchorActs"
+      ],
+      "extensionPaths": [
+        "apps/extension/src/features/research/research-anchor-icons.tsx",
+        "apps/extension/src/app/PageAgentApp.tsx"
+      ],
+      "testPaths": [
+        "apps/extension/src/features/research/research-anchor-icons.test.tsx",
+        "apps/extension/src/app/PageAgentApp.test.tsx",
+        "apps/extension/e2e/research.spec.ts"
+      ],
       "visualStates": [],
       "serverLinks": [],
       "nativeUpgrade": null,
-      "reviewNotes": ""
+      "reviewNotes": "0.78.16源块已变化，旧映射入口保留用于逐区复核；本轮新增合同/实现/验证见docs/alignment.md和qa.md。旧通过状态未继承，仍需完整行为/恢复/适用视觉差分。"
     },
     {
       "file": "client",
@@ -862,13 +1378,25 @@
       "sourceSha256": "de13f29e86c06cc4c8018b14f6e1b68b5b3c45cf01cc0aee9170706406e89e17",
       "domain": "research",
       "status": "unreviewed",
-      "upstreamSymbols": [],
-      "extensionPaths": [],
-      "testPaths": [],
+      "upstreamSymbols": [
+        "translation",
+        "explanation",
+        "source"
+      ],
+      "extensionPaths": [
+        "apps/extension/src/features/research/translation.ts",
+        "apps/extension/src/features/research/inline-agent.tsx",
+        "apps/extension/src/app/PageAgentApp.tsx"
+      ],
+      "testPaths": [
+        "apps/extension/src/features/research/reading-aids.test.ts",
+        "apps/extension/src/features/research/research.test.tsx",
+        "apps/extension/src/app/PageAgentApp.test.tsx"
+      ],
       "visualStates": [],
       "serverLinks": [],
       "nativeUpgrade": null,
-      "reviewNotes": ""
+      "reviewNotes": "0.78.16源块已变化，旧映射入口保留用于逐区复核；本轮新增合同/实现/验证见docs/alignment.md和qa.md。旧通过状态未继承，仍需完整行为/恢复/适用视觉差分。"
     },
     {
       "file": "client",
@@ -878,13 +1406,30 @@
       "sourceSha256": "3ddb1950b56078783409b551eb6392b1bd7e4a6ac1b0507a6607395a4a845fbd",
       "domain": "ui",
       "status": "unreviewed",
-      "upstreamSymbols": [],
-      "extensionPaths": [],
-      "testPaths": [],
+      "upstreamSymbols": [
+        "openInlineChat",
+        "promoteInlineToMain",
+        "requestCloseInlineChat",
+        "hideInlineChat",
+        "closeInlineChat"
+      ],
+      "extensionPaths": [
+        "apps/extension/src/features/research/inline-agent.tsx",
+        "apps/extension/src/features/research/research-anchors.ts",
+        "apps/extension/src/features/research/source.ts",
+        "apps/extension/src/app/PageAgentApp.tsx"
+      ],
+      "testPaths": [
+        "apps/extension/src/features/research/research.test.tsx",
+        "apps/extension/src/features/research/annotation-v3.test.ts",
+        "apps/extension/src/features/research/research-anchor-icons.test.tsx",
+        "apps/extension/src/app/PageAgentApp.test.tsx",
+        "apps/extension/e2e/research.spec.ts"
+      ],
       "visualStates": [],
       "serverLinks": [],
       "nativeUpgrade": null,
-      "reviewNotes": ""
+      "reviewNotes": "0.78.16源块已变化，旧映射入口保留用于逐区复核；本轮新增合同/实现/验证见docs/alignment.md和qa.md。旧通过状态未继承，仍需完整行为/恢复/适用视觉差分。"
     },
     {
       "file": "client",
@@ -894,13 +1439,46 @@
       "sourceSha256": "e5a284ae8fde90af37c23e7d3ccde80667ab17c0eb349c2ece17d4ae85cf52f0",
       "domain": "provider",
       "status": "unreviewed",
-      "upstreamSymbols": [],
-      "extensionPaths": [],
-      "testPaths": [],
+      "upstreamSymbols": [
+        "mapMessagesForApi",
+        "extractProviderErrorFromRawText",
+        "isContextWindowExceededError",
+        "recordContextCalibration",
+        "normalizeCompletionUsage",
+        "completionStopReason",
+        "streamCompletionOnce",
+        "hasCompletionProgress",
+        "parseContextWindowUsage",
+        "recordContextOverflowCalibration",
+        "resolveContextInputLimit"
+      ],
+      "extensionPaths": [
+        "packages/agent-core/src/providers/openai-compatible.ts",
+        "packages/agent-core/src/providers/anthropic.ts",
+        "packages/agent-core/src/providers/gemini.ts",
+        "packages/agent-core/src/providers/errors.ts",
+        "packages/agent-core/src/providers/sse.ts",
+        "apps/extension/src/features/agent/model-processing.ts",
+        "apps/extension/src/features/agent/workflow.ts",
+        "packages/agent-core/src/agent/run-agent.ts"
+      ],
+      "testPaths": [
+        "packages/agent-core/src/providers/providers.test.ts",
+        "packages/agent-core/src/providers/provider-retry-parity.test.ts",
+        "packages/agent-core/src/providers/llm-client-parity.test.ts",
+        "packages/agent-core/src/agent/context.test.ts",
+        "apps/extension/src/features/agent/model-processing.test.ts",
+        "apps/extension/src/features/agent/failure-reflection.test.ts",
+        "packages/agent-core/src/agent/run-agent.test.ts",
+        "apps/extension/e2e/provider-stream-lifecycle.spec.ts",
+        "packages/agent-core/src/providers/stream-boundary.test.ts",
+        "packages/agent-core/src/providers/sse-cancellation.test.ts",
+        "packages/agent-core/src/providers/output-budget-compatibility.test.ts"
+      ],
       "visualStates": [],
       "serverLinks": [],
       "nativeUpgrade": null,
-      "reviewNotes": ""
+      "reviewNotes": "0.78.16源块已变化，旧映射入口保留用于逐区复核；本轮新增合同/实现/验证见docs/alignment.md和qa.md。旧通过状态未继承，仍需完整行为/恢复/适用视觉差分。"
     },
     {
       "file": "client",
@@ -910,13 +1488,31 @@
       "sourceSha256": "b04e558b9330c19f475cf10da536ff465577b99d403e5ec6ee1e2c1fb07bc144",
       "domain": "agent",
       "status": "unreviewed",
-      "upstreamSymbols": [],
-      "extensionPaths": [],
-      "testPaths": [],
+      "upstreamSymbols": [
+        "runSubAgent",
+        "resolveRecentHistoryBudget",
+        "createContextWindowError",
+        "assertApiMessagesWithinContext",
+        "compactToolArgumentsForHistory",
+        "compactToolArgumentsForApi"
+      ],
+      "extensionPaths": [
+        "packages/agent-core/src/agent/sub-agents.ts",
+        "apps/extension/src/features/agent/sub-agent.ts",
+        "apps/extension/src/features/agent/workflow.ts",
+        "apps/extension/src/features/agent/memory-tools.ts"
+      ],
+      "testPaths": [
+        "packages/agent-core/src/agent/sub-agents.test.ts",
+        "apps/extension/src/features/agent/sub-agent.test.ts",
+        "apps/extension/src/features/agent/workflow.test.ts",
+        "apps/extension/src/features/agent/context-summary.test.ts",
+        "packages/agent-core/src/agent/run-agent.test.ts"
+      ],
       "visualStates": [],
       "serverLinks": [],
       "nativeUpgrade": null,
-      "reviewNotes": ""
+      "reviewNotes": "0.78.16源块已变化，旧映射入口保留用于逐区复核；本轮新增合同/实现/验证见docs/alignment.md和qa.md。旧通过状态未继承，仍需完整行为/恢复/适用视觉差分。"
     },
     {
       "file": "client",
@@ -959,13 +1555,29 @@
       "sourceSha256": "438da9797940a466d198b0f6e5cc03e12b28e487ba7b78404dfc305015e5a4f2",
       "domain": "agent",
       "status": "unreviewed",
-      "upstreamSymbols": [],
-      "extensionPaths": [],
-      "testPaths": [],
+      "upstreamSymbols": [
+        "parseAutoSteerDecision",
+        "normalizeAutoSteerPrompt",
+        "buildAutoSteerJudgeUserMessage",
+        "maybeAutoSteer",
+        "scheduleAutoSteer"
+      ],
+      "extensionPaths": [
+        "apps/extension/src/features/agent/auto-steering-context.ts",
+        "apps/extension/src/features/agent/workflow.ts",
+        "apps/extension/src/features/agent/state-tools.ts",
+        "apps/extension/src/features/runtime/scheduler.ts"
+      ],
+      "testPaths": [
+        "apps/extension/src/features/agent/auto-steering-context.test.ts",
+        "apps/extension/src/features/agent/workflow.test.ts",
+        "apps/extension/src/features/agent/run-queue.test.ts",
+        "apps/extension/src/features/runtime/scheduler.test.ts"
+      ],
       "visualStates": [],
       "serverLinks": [],
       "nativeUpgrade": null,
-      "reviewNotes": ""
+      "reviewNotes": "0.78.16源块已变化，旧映射入口保留用于逐区复核；本轮新增合同/实现/验证见docs/alignment.md和qa.md。旧通过状态未继承，仍需完整行为/恢复/适用视觉差分。"
     },
     {
       "file": "client",
@@ -975,13 +1587,31 @@
       "sourceSha256": "6c2d2fea9b2cda2bb023bbcf854adce9e06098294a0d5d90bb4fc7538960db27",
       "domain": "agent",
       "status": "unreviewed",
-      "upstreamSymbols": [],
-      "extensionPaths": [],
-      "testPaths": [],
+      "upstreamSymbols": [
+        "shouldReflectOnFailure",
+        "appendFailureLesson",
+        "reflectOnFailure",
+        "prepareRunningAgentContext",
+        "runAgentCore",
+        "runAgent"
+      ],
+      "extensionPaths": [
+        "apps/extension/src/features/agent/failure-reflection.ts",
+        "apps/extension/src/features/research/memory.ts",
+        "apps/extension/src/features/agent/workflow.ts",
+        "packages/agent-core/src/agent/run-agent.ts",
+        "packages/agent-core/src/agent/context.ts"
+      ],
+      "testPaths": [
+        "apps/extension/src/features/agent/failure-reflection.test.ts",
+        "apps/extension/src/features/research/memory.test.ts",
+        "apps/extension/src/features/agent/workflow.test.ts",
+        "packages/agent-core/src/agent/context.test.ts"
+      ],
       "visualStates": [],
       "serverLinks": [],
       "nativeUpgrade": null,
-      "reviewNotes": ""
+      "reviewNotes": "0.78.16源块已变化，旧映射入口保留用于逐区复核；本轮新增合同/实现/验证见docs/alignment.md和qa.md。旧通过状态未继承，仍需完整行为/恢复/适用视觉差分。"
     },
     {
       "file": "client",
@@ -1027,13 +1657,32 @@
       "sourceSha256": "6830fb95aaec98d6c2859c20ef7d2bd8655e20bded8ef52e172a2c742df4f70c",
       "domain": "ui",
       "status": "unreviewed",
-      "upstreamSymbols": [],
-      "extensionPaths": [],
-      "testPaths": [],
+      "upstreamSymbols": [
+        "createCodeBlockElement",
+        "renderChatMarkdown",
+        "scopeWebAssistStyleRules",
+        "injectStyle",
+        "scrollAgentToBottom"
+      ],
+      "extensionPaths": [
+        "apps/extension/src/styles/tokens.css",
+        "apps/extension/src/content/mount-page-shell.tsx",
+        "apps/extension/src/features/chat/ChatShell.tsx",
+        "apps/extension/src/features/chat/SafeMarkdown.tsx",
+        "apps/extension/src/features/chat/MessageList.tsx",
+        "apps/extension/src/features/chat/ActionMenu.tsx"
+      ],
+      "testPaths": [
+        "apps/extension/src/styles/tokens.test.ts",
+        "apps/extension/src/features/chat/ChatShell.test.tsx",
+        "apps/extension/src/app/PageAgentApp.test.tsx",
+        "apps/extension/e2e/visual-oracle.spec.ts",
+        "apps/extension/src/features/chat/ActionMenu.test.tsx"
+      ],
       "visualStates": [],
       "serverLinks": [],
       "nativeUpgrade": null,
-      "reviewNotes": ""
+      "reviewNotes": "0.78.16源块已变化，旧映射入口保留用于逐区复核；本轮新增合同/实现/验证见docs/alignment.md和qa.md。旧通过状态未继承，仍需完整行为/恢复/适用视觉差分。"
     },
     {
       "file": "client",
@@ -1072,13 +1721,31 @@
       "sourceSha256": "ef39b71d38d14f21f3f66367fac50527792bcc1809d8296c6c3d69aa1a1cb690",
       "domain": "ui",
       "status": "unreviewed",
-      "upstreamSymbols": [],
-      "extensionPaths": [],
-      "testPaths": [],
+      "upstreamSymbols": [
+        "hostTakesSelection",
+        "getTextLocatability",
+        "clearSelectionState",
+        "runSelectionAction",
+        "showSessionSubtree"
+      ],
+      "extensionPaths": [
+        "apps/extension/src/content/mount-page-shell.tsx",
+        "apps/extension/src/content/page-content.ts",
+        "apps/extension/src/features/research/selection-toolbar.tsx",
+        "apps/extension/src/features/research/selection-operation-marker.ts",
+        "apps/extension/src/app/PageAgentApp.tsx"
+      ],
+      "testPaths": [
+        "apps/extension/src/content/page-content.test.ts",
+        "apps/extension/src/features/research/reading-aid-context.test.ts",
+        "apps/extension/src/app/PageAgentApp.test.tsx",
+        "apps/extension/e2e/host-bootstrap.spec.ts",
+        "apps/extension/e2e/research.spec.ts"
+      ],
       "visualStates": [],
       "serverLinks": [],
       "nativeUpgrade": null,
-      "reviewNotes": ""
+      "reviewNotes": "0.78.16源块已变化，旧映射入口保留用于逐区复核；本轮新增合同/实现/验证见docs/alignment.md和qa.md。旧通过状态未继承，仍需完整行为/恢复/适用视觉差分。"
     },
     {
       "file": "client",
@@ -1088,13 +1755,32 @@
       "sourceSha256": "71dec2b161ff003158e4656a10fe6532e874f1fa23dcd49ca0d3cb86f745eb9a",
       "domain": "ui",
       "status": "unreviewed",
-      "upstreamSymbols": [],
-      "extensionPaths": [],
-      "testPaths": [],
+      "upstreamSymbols": [
+        "openConvList",
+        "findConversationContentMatch",
+        "startConversationContentSearch",
+        "projectArchiveConversation",
+        "renderArchiveConvList"
+      ],
+      "extensionPaths": [
+        "apps/extension/src/features/chat/ConversationMenu.tsx",
+        "apps/extension/src/features/chat/history-display.ts",
+        "apps/extension/src/features/agent/library-tools.ts",
+        "apps/extension/src/features/agent/conversation-export.ts",
+        "apps/extension/src/features/chat/ActionMenu.tsx"
+      ],
+      "testPaths": [
+        "apps/extension/src/features/chat/history-display.test.ts",
+        "apps/extension/src/features/agent/library-tools.test.ts",
+        "apps/extension/src/features/agent/conversation-export.test.ts",
+        "apps/extension/e2e/archive.spec.ts",
+        "apps/extension/src/features/chat/ActionMenu.test.tsx",
+        "apps/extension/e2e/visual-oracle.spec.ts"
+      ],
       "visualStates": [],
       "serverLinks": [],
       "nativeUpgrade": null,
-      "reviewNotes": ""
+      "reviewNotes": "0.78.16源块已变化，旧映射入口保留用于逐区复核；本轮新增合同/实现/验证见docs/alignment.md和qa.md。旧通过状态未继承，仍需完整行为/恢复/适用视觉差分。"
     },
     {
       "file": "client",
@@ -1104,13 +1790,52 @@
       "sourceSha256": "0ce16aece35ba3aba0d3071c04a5ffa89a4767b344bfe15bbf9cc657936d05d0",
       "domain": "ui",
       "status": "unreviewed",
-      "upstreamSymbols": [],
-      "extensionPaths": [],
-      "testPaths": [],
+      "upstreamSymbols": [
+        "createUserMessageView",
+        "updateConversationProgressElapsed",
+        "renderConversationProgress",
+        "createAssistantMessageView",
+        "renderMessage",
+        "buildConversationExport",
+        "downloadConversationExport",
+        "createTrajectoryAnalysisApi",
+        "buildTrajectoryExport",
+        "openTrajectoryManager",
+        "workingSetRange",
+        "collectConversationWorkingSet",
+        "cloneForkFileSystem",
+        "forkAtAssistant",
+        "renderAssistantFromHistory",
+        "appendToolStep",
+        "updateToolStep"
+      ],
+      "extensionPaths": [
+        "apps/extension/src/features/chat/MessageList.tsx",
+        "apps/extension/src/features/chat/Trace.tsx",
+        "apps/extension/src/features/chat/ActivityBar.tsx",
+        "apps/extension/src/features/agent/conversation-export.ts",
+        "apps/extension/src/features/agent/workflow.ts",
+        "apps/extension/src/features/agent/file-system.ts",
+        "apps/extension/src/features/trajectory/analysis.ts",
+        "apps/extension/src/features/trajectory/export.ts",
+        "apps/extension/src/features/trajectory/viewer.ts",
+        "apps/extension/src/features/settings/TrajectoryView.tsx"
+      ],
+      "testPaths": [
+        "apps/extension/src/features/chat/ChatShell.test.tsx",
+        "apps/extension/src/features/agent/conversation-export.test.ts",
+        "apps/extension/src/features/agent/workflow.test.ts",
+        "apps/extension/src/features/trajectory/export.test.ts",
+        "apps/extension/src/features/trajectory/provider.test.ts",
+        "apps/extension/src/features/trajectory/recorder.test.ts",
+        "apps/extension/e2e/agent-workflows.spec.ts",
+        "apps/extension/e2e/research.spec.ts",
+        "apps/extension/e2e/trajectory.spec.ts"
+      ],
       "visualStates": [],
       "serverLinks": [],
       "nativeUpgrade": null,
-      "reviewNotes": ""
+      "reviewNotes": "0.78.16源块已变化，旧映射入口保留用于逐区复核；本轮新增合同/实现/验证见docs/alignment.md和qa.md。旧通过状态未继承，仍需完整行为/恢复/适用视觉差分。"
     },
     {
       "file": "client",
@@ -1120,13 +1845,32 @@
       "sourceSha256": "7040abba032180e0ff37fae7fc6d427b5bb895bb75b3d2188596c9252a98aad5",
       "domain": "ui",
       "status": "unreviewed",
-      "upstreamSymbols": [],
-      "extensionPaths": [],
-      "testPaths": [],
+      "upstreamSymbols": [
+        "ensureMainAssistantNode",
+        "updateAgentThinking",
+        "scheduleAgentContentRender",
+        "setAgentViewStatus",
+        "appendFileCard",
+        "openFileDescriptorHtmlPreview"
+      ],
+      "extensionPaths": [
+        "apps/extension/src/features/chat/MessageList.tsx",
+        "apps/extension/src/features/chat/Trace.tsx",
+        "apps/extension/src/features/chat/ActivityBar.tsx",
+        "apps/extension/src/features/chat/SafeMarkdown.tsx",
+        "apps/extension/src/features/chat/tool-presentation.ts"
+      ],
+      "testPaths": [
+        "apps/extension/src/features/chat/ChatShell.test.tsx",
+        "apps/extension/src/features/chat/tool-presentation.test.ts",
+        "apps/extension/src/features/agent/workflow.test.ts",
+        "apps/extension/e2e/visual-oracle.spec.ts",
+        "apps/extension/e2e/agent-workflows.spec.ts"
+      ],
       "visualStates": [],
       "serverLinks": [],
       "nativeUpgrade": null,
-      "reviewNotes": ""
+      "reviewNotes": "0.78.16源块已变化，旧映射入口保留用于逐区复核；本轮新增合同/实现/验证见docs/alignment.md和qa.md。旧通过状态未继承，仍需完整行为/恢复/适用视觉差分。"
     },
     {
       "file": "client",
@@ -1171,13 +1915,31 @@
       "sourceSha256": "16ce1ba00748fdba8a17b722144bac01ea818452b3614069f096f5157e36e2cc",
       "domain": "ui",
       "status": "unreviewed",
-      "upstreamSymbols": [],
-      "extensionPaths": [],
-      "testPaths": [],
+      "upstreamSymbols": [
+        "collectSessionAttachments",
+        "sessionFileWorkspaceOptions",
+        "refreshSessionFileWorkspaceCatalog",
+        "sessionFileUsageHasVersions",
+        "refreshAttachStrip"
+      ],
+      "extensionPaths": [
+        "apps/extension/src/features/chat/AttachmentTray.tsx",
+        "apps/extension/src/features/chat/AttachmentDropZone.tsx",
+        "apps/extension/src/features/chat/FileWorkspaceDialog.tsx",
+        "apps/extension/src/features/artifacts/source.ts",
+        "apps/extension/src/features/artifacts/service.ts"
+      ],
+      "testPaths": [
+        "apps/extension/src/features/chat/AttachmentTray.test.ts",
+        "apps/extension/src/features/artifacts/source.test.ts",
+        "apps/extension/src/features/artifacts/service.test.ts",
+        "apps/extension/src/features/chat/draft-controller.test.ts",
+        "apps/extension/e2e/agent-workflows.spec.ts"
+      ],
       "visualStates": [],
       "serverLinks": [],
       "nativeUpgrade": null,
-      "reviewNotes": ""
+      "reviewNotes": "0.78.16源块已变化，旧映射入口保留用于逐区复核；本轮新增合同/实现/验证见docs/alignment.md和qa.md。旧通过状态未继承，仍需完整行为/恢复/适用视觉差分。"
     },
     {
       "file": "client",
@@ -1187,13 +1949,37 @@
       "sourceSha256": "909d530d2f529134aff74a91ac7f90930284984bb5118bbd119f4ed2bd290750",
       "domain": "ui",
       "status": "unreviewed",
-      "upstreamSymbols": [],
-      "extensionPaths": [],
-      "testPaths": [],
+      "upstreamSymbols": [
+        "refreshSettingsOverview",
+        "normalizeSettingsDensity",
+        "enhanceSettingsSelects",
+        "refreshAutoSteeringControls",
+        "lifecycleHookEditorScopeLabel"
+      ],
+      "extensionPaths": [
+        "apps/extension/src/features/settings/SettingsShell.tsx",
+        "apps/extension/src/features/settings/SettingsView.tsx",
+        "apps/extension/src/features/settings/model.ts",
+        "apps/extension/src/features/settings/LifecycleHooksView.tsx",
+        "apps/extension/src/features/settings/DriveView.tsx",
+        "apps/extension/src/features/chat/ActionMenu.tsx",
+        "apps/extension/src/features/settings/ExtensionsView.tsx",
+        "apps/extension/src/features/settings/ProviderForm.tsx"
+      ],
+      "testPaths": [
+        "apps/extension/src/features/settings/SettingsView.test.tsx",
+        "apps/extension/src/features/settings/SettingsShell.test.tsx",
+        "apps/extension/src/features/settings/model.test.ts",
+        "apps/extension/e2e/settings.spec.ts",
+        "apps/extension/e2e/visual-oracle.spec.ts",
+        "apps/extension/src/features/chat/ActionMenu.test.tsx",
+        "apps/extension/src/platform/ui/use-managed-dialog.test.tsx",
+        "apps/extension/e2e/extension-management.spec.ts"
+      ],
       "visualStates": [],
       "serverLinks": [],
       "nativeUpgrade": null,
-      "reviewNotes": ""
+      "reviewNotes": "0.78.16源块已变化，旧映射入口保留用于逐区复核；本轮新增合同/实现/验证见docs/alignment.md和qa.md。旧通过状态未继承，仍需完整行为/恢复/适用视觉差分。"
     },
     {
       "file": "client",
@@ -1203,13 +1989,32 @@
       "sourceSha256": "a6604c12131063cf5648a15c56355eb313fa69dc4893c7c89accb881d117bca1",
       "domain": "ui",
       "status": "unreviewed",
-      "upstreamSymbols": [],
-      "extensionPaths": [],
-      "testPaths": [],
+      "upstreamSymbols": [
+        "newConversation",
+        "availableComposerSlashCommands",
+        "createSlashCommandAutocomplete",
+        "sendMessage",
+        "createQueuedMessageController",
+        "injectPendingSteers"
+      ],
+      "extensionPaths": [
+        "apps/extension/src/features/chat/Composer.tsx",
+        "apps/extension/src/features/chat/MessageQueue.tsx",
+        "apps/extension/src/features/chat/slash-commands.ts",
+        "apps/extension/src/features/chat/use-slash-command-autocomplete.tsx",
+        "apps/extension/src/app/PageAgentApp.tsx",
+        "apps/extension/src/features/agent/workflow.ts"
+      ],
+      "testPaths": [
+        "apps/extension/src/features/chat/ChatShell.test.tsx",
+        "apps/extension/src/features/chat/draft-controller.test.ts",
+        "apps/extension/src/features/agent/workflow.test.ts",
+        "apps/extension/e2e/agent-workflows.spec.ts"
+      ],
       "visualStates": [],
       "serverLinks": [],
       "nativeUpgrade": null,
-      "reviewNotes": ""
+      "reviewNotes": "0.78.16源块已变化，旧映射入口保留用于逐区复核；本轮新增合同/实现/验证见docs/alignment.md和qa.md。旧通过状态未继承，仍需完整行为/恢复/适用视觉差分。"
     },
     {
       "file": "client",
@@ -1219,13 +2024,32 @@
       "sourceSha256": "1ab03d7f38fd44bcb150a38e65047cd4b6e8ad2aab24d8f5c43dff3f0395a151",
       "domain": "ui",
       "status": "unreviewed",
-      "upstreamSymbols": [],
-      "extensionPaths": [],
-      "testPaths": [],
+      "upstreamSymbols": [
+        "openToolsDialog",
+        "renderToolsList",
+        "fillToolsConfig",
+        "bindToolsConfig",
+        "closeToolsDialog"
+      ],
+      "extensionPaths": [
+        "apps/extension/src/features/settings/ExtensionsView.tsx",
+        "apps/extension/src/features/settings/PageExtensionsView.tsx",
+        "apps/extension/src/features/settings/custom-tool-approval.ts",
+        "apps/extension/src/features/agent/runtime-customization.ts",
+        "apps/extension/src/features/agent/privileged-custom-tool-fetch.ts"
+      ],
+      "testPaths": [
+        "apps/extension/src/features/settings/SettingsView.test.tsx",
+        "apps/extension/src/features/settings/custom-tool-approval.test.ts",
+        "apps/extension/src/features/agent/runtime-customization.test.ts",
+        "apps/extension/src/features/agent/privileged-custom-tool-fetch.test.ts",
+        "apps/extension/e2e/settings.spec.ts",
+        "apps/extension/e2e/tool-runtime.spec.ts"
+      ],
       "visualStates": [],
       "serverLinks": [],
       "nativeUpgrade": null,
-      "reviewNotes": ""
+      "reviewNotes": "0.78.16源块已变化，旧映射入口保留用于逐区复核；本轮新增合同/实现/验证见docs/alignment.md和qa.md。旧通过状态未继承，仍需完整行为/恢复/适用视觉差分。"
     },
     {
       "file": "client",
@@ -1235,13 +2059,33 @@
       "sourceSha256": "76a31d199562c922fa3adabc9f16dac8eeef33c8c6825580caaa0da5e5f46e77",
       "domain": "ui",
       "status": "unreviewed",
-      "upstreamSymbols": [],
-      "extensionPaths": [],
-      "testPaths": [],
+      "upstreamSymbols": [
+        "mountChat",
+        "startBootChat",
+        "initializePageAutomationRuntime",
+        "handlePageAutomationLifecycle"
+      ],
+      "extensionPaths": [
+        "apps/extension/entrypoints/content.content/index.ts",
+        "apps/extension/entrypoints/frame.content.ts",
+        "apps/extension/src/content/mount-page-shell.tsx",
+        "apps/extension/src/app/PageAgentApp.tsx",
+        "apps/extension/src/features/agent/page-automation.test.ts",
+        "apps/extension/src/features/chat/ActionMenu.tsx"
+      ],
+      "testPaths": [
+        "apps/extension/src/app/PageAgentApp.test.tsx",
+        "apps/extension/src/features/agent/page-automation.test.ts",
+        "apps/extension/e2e/host-bootstrap.spec.ts",
+        "apps/extension/e2e/page-shell.spec.ts",
+        "apps/extension/e2e/lifecycle-hooks.spec.ts",
+        "apps/extension/src/features/chat/ActionMenu.test.tsx",
+        "apps/extension/e2e/visual-oracle.spec.ts"
+      ],
       "visualStates": [],
       "serverLinks": [],
       "nativeUpgrade": null,
-      "reviewNotes": ""
+      "reviewNotes": "0.78.16源块已变化，旧映射入口保留用于逐区复核；本轮新增合同/实现/验证见docs/alignment.md和qa.md。旧通过状态未继承，仍需完整行为/恢复/适用视觉差分。"
     },
     {
       "file": "client",
@@ -1251,13 +2095,44 @@
       "sourceSha256": "58cdaa8d94b39d5d2990ec35b75311954507a31ab1783befc5955e08cdbb80d9",
       "domain": "lifecycle-hooks",
       "status": "unreviewed",
-      "upstreamSymbols": [],
-      "extensionPaths": [],
-      "testPaths": [],
+      "upstreamSymbols": [
+        "lifecycleHookNormalize",
+        "lifecycleHookReviewSource",
+        "createPageLifecycleHookManager",
+        "initializeLifecycleHookRuntime",
+        "handleLifecycleHookEvent"
+      ],
+      "extensionPaths": [
+        "apps/extension/src/features/agent/lifecycle-hooks-schema.ts",
+        "apps/extension/src/features/agent/lifecycle-hooks.ts",
+        "apps/extension/src/features/agent/lifecycle-hook-runtime.ts",
+        "apps/extension/src/features/agent/lifecycle-hook-runtime-persistence.ts",
+        "apps/extension/src/features/agent/lifecycle-hook-main-world.ts",
+        "apps/extension/src/features/agent/lifecycle-hook-tool-approval.ts",
+        "apps/extension/src/features/agent/lifecycle-hook-tool-audit.ts",
+        "apps/extension/src/features/agent/lifecycle-hook-resources.ts",
+        "apps/extension/src/features/runtime/lifecycle.ts",
+        "apps/extension/src/features/agent/script-management.ts",
+        "apps/extension/src/features/agent/callable-script-executor.ts"
+      ],
+      "testPaths": [
+        "apps/extension/src/features/agent/lifecycle-hooks.test.ts",
+        "apps/extension/src/features/agent/lifecycle-hook-runtime.test.ts",
+        "apps/extension/src/features/agent/lifecycle-hook-main-world.test.ts",
+        "apps/extension/src/features/agent/lifecycle-hook-tool-approval.test.ts",
+        "apps/extension/src/features/agent/lifecycle-hook-tool-audit.test.ts",
+        "apps/extension/src/features/agent/lifecycle-hook-tool-approval-client.test.ts",
+        "apps/extension/src/features/runtime/lifecycle.test.ts",
+        "apps/extension/e2e/lifecycle-hooks.spec.ts",
+        "apps/extension/src/features/agent/script-management.test.ts",
+        "apps/extension/e2e/callable-script.spec.ts",
+        "apps/extension/src/features/agent/tool-validation-parity.test.ts",
+        "apps/extension/e2e/tool-validation.spec.ts"
+      ],
       "visualStates": [],
       "serverLinks": [],
       "nativeUpgrade": null,
-      "reviewNotes": ""
+      "reviewNotes": "0.78.16源块已变化，旧映射入口保留用于逐区复核；本轮新增合同/实现/验证见docs/alignment.md和qa.md。旧通过状态未继承，仍需完整行为/恢复/适用视觉差分。"
     },
     {
       "file": "client",

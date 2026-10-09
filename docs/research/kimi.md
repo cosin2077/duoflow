@@ -19,10 +19,10 @@
 | 工作包 | 当前基础 | 尚缺与验收条件 |
 | --- | --- | --- |
 | **M0 任务基线** | `scripts/agent-evaluation-{fixture,server,metrics}.mjs`：8 个可重置任务、独立验收与指标 | 真实扩展 Agent 跑完整任务集，同输入 Userscript 对照；多次尝试报告分布 |
-| **M1 写入对账/无进展** | Core 第 3 次同错提示、第 4 次停止；ToolCall replay/recovery、Apps journal 已有 | 先选 2–3 个可核验的写工具，绑定 taskCycle/toolCall，prepare/dispatch/settle；丢回执后只读对账和明确恢复 |
-| **M2 业务结果证据** | 工具结果、Run status、轨迹与 Artifact | 独立 TaskOutcome；页面记录再读、下载内容、研究资料等验收器；pass/fail/unknown 和证据来源/时效 |
-| **M3 Skill 验证** | guide draft/publish、version、structure_only、lastRun、演示步骤 | 版本+输入范围+真实验证 Run+outcome/evidence 绑定；改版本失效，换参数复验；用户审阅发布 |
-| **M4 录制会话基础** | 已有共享 OffscreenDocumentCoordinator、持久下载、TrajectoryRecorder、语义步骤录制 | 统一 semantic/DOM/video session、chunk 序号/ACK/缺段/GC/恢复；不能重新造互相关闭的宿主 |
+| **M1 写入对账/无进展** | Core重复失败停止；FileSystem/create_file原子回执与精确只读对账、Apps journal已有 | 本地文件链已实施；其余外部写入逐工具增加独立对账，不普遍重放 |
+| **M2 业务结果证据** | TaskOutcome声明条件/独立来源/pass-fail-unknown、时间/代际CAS和导出历史已接 | 更广业务验收器与真实样本；研究结构不等于事实质量 |
+| **M3 Skill 验证** | 指南加载版本/hash/参数名/Run回执，已接同Run独立outcome | 全步骤/参数取值覆盖的可复现验证与发布门控仍待实现 |
+| **M4 录制会话基础** | 共享Offscreen、持久下载、录制v3输入引用/gzip/原子恢复、语义步骤录制 | 统一 semantic/DOM/video session、chunk 序号/ACK/缺段/GC/恢复；不能重新造互相关闭的宿主 |
 | **M5 DOM 回放** | 当前语义轨迹报告和离线分析 | 尚无 rrweb 接线；按需启停、导航分段、隐私遮罩、隔离回放与缺段显示 |
 | **M6 单 Tab 视频** | Offscreen/Blob 下载基础 | 尚无 tabCapture/MediaRecorder 接线；用户手势、单 Tab/大小/时长上限、分块、停止导出；像素脱敏单独设计 |
 | **M7 上下文/复杂页面** | 文本块/refs、DOM snapshot、frame executor、CDP | 显式 @Tab 来源、虚拟长页有界遍历、覆盖率/截断/OOPIF；不能默认扫描所有打开标签 |
