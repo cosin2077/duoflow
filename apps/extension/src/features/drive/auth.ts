@@ -109,6 +109,7 @@ export class DriveAuthService {
 
   async connect(clientId: string): Promise<DriveAuthRecord> {
     const generation = ++this.generation;
+    await this.mutate(() => this.pendingStore.clear(), generation);
     const pending = await this.createPending(clientId);
     const callback = new URL(await this.adapters.launch(pending.authorizationUrl));
     const code = assertCallback(
@@ -130,6 +131,7 @@ export class DriveAuthService {
 
   async startManual(clientId: string): Promise<void> {
     const generation = ++this.generation;
+    await this.mutate(() => this.pendingStore.clear(), generation);
     const pending = await this.createPending(clientId);
     await this.mutate(() => this.pendingStore.save(pending.record), generation);
     try {
@@ -143,12 +145,12 @@ export class DriveAuthService {
 
   async completeManual(codeOrCallback: string): Promise<DriveAuthRecord> {
     const generation = this.generation;
-    const pending = await this.pendingStore.load();
+    const pending = await this.mutate(() => this.pendingStore.load(), generation);
     if (!pending) {
       throw domainError("INVALID_CONFIGURATION", "Google Drive authorization was not started");
     }
     if (pending.createdAt + MANUAL_AUTH_TTL_MS < this.adapters.now()) {
-      await this.pendingStore.clear();
+      await this.mutate(() => this.pendingStore.clear(), generation);
       throw domainError("PERMISSION_DENIED", "Google Drive authorization has expired");
     }
     const input = codeOrCallback.trim();
@@ -176,7 +178,7 @@ export class DriveAuthService {
 
   async accessToken(clientId: string): Promise<string> {
     const generation = this.generation;
-    const current = await this.store.load();
+    const current = await this.mutate(() => this.store.load(), generation);
     if (generation !== this.generation) throw domainError("ABORTED", "Google Drive 授权状态已变化");
     if (!current || current.clientId !== clientId) {
       throw domainError("INVALID_CONFIGURATION", "Google Drive is not connected");
@@ -204,7 +206,7 @@ export class DriveAuthService {
   }
 
   async isConnected(clientId: string): Promise<boolean> {
-    const current = await this.store.load();
+    const current = await this.mutate(() => this.store.load());
     return Boolean(
       current &&
         current.clientId === clientId &&
