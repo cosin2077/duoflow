@@ -116,9 +116,10 @@ async function harness(
     tools: registry.definitions(),
     onRunTerminal: terminalNotification,
     dispatchTool: async (call, ctx) => {
-      const result = await registry
-        .get(call.name)!
-        .execute(call, { ...ctx, parentRunId: call.runId });
+      const result = await required(registry.get(call.name)).execute(call, {
+        ...ctx,
+        parentRunId: call.runId,
+      });
       return { ok: true, ...result, outputTrust: "trusted-status" };
     },
   });
@@ -127,19 +128,23 @@ async function harness(
     target,
   });
   await workflow.waitForIdle(started.run.id);
-  const snapshot = (await workflow.getSnapshot(started.run.id))!;
+  const snapshot = required(await workflow.getSnapshot(started.run.id));
   const message = snapshot.messages.find((m) => m.userInput);
   return { db, workflow, started, snapshot, message, requests, dangerous, terminalNotification };
 }
+function required<T>(value: T | undefined): T {
+  if (value === undefined) throw new Error("fixture required value missing");
+  return value;
+}
 function requestMessage(m: CanonicalMessage | undefined) {
   if (!m?.userInput) throw new Error("no input request");
-  return m;
+  return { ...m, userInput: m.userInput };
 }
 describe("durable user input", () => {
   it("ends the run after an input request, rejects later batch calls and resumes the same task once", async () => {
     const h = await harness({ batch: true }),
       m = requestMessage(h.message),
-      input = m.userInput!;
+      input = m.userInput;
     expect(h.snapshot.run.status).toBe("completed");
     expect(h.requests).toHaveLength(1);
     expect(h.dangerous).not.toHaveBeenCalled();
@@ -162,7 +167,7 @@ describe("durable user input", () => {
     const result = results.find((r) => r.status === "fulfilled");
     if (result?.status !== "fulfilled") throw new Error("missing resume");
     await h.workflow.waitForIdle(result.value.run.id);
-    const resumed = (await h.workflow.getSnapshot(result.value.run.id))!;
+    const resumed = required(await h.workflow.getSnapshot(result.value.run.id));
     expect(resumed.run.status).toBe("completed");
     expect(resumed.messages.filter((m) => m.role === "user").at(-1)?.taskCycleId).toBe(
       input.taskCycleId,
@@ -188,7 +193,7 @@ describe("durable user input", () => {
       },
     });
     const m = requestMessage(h.message);
-    let revision = m.userInput!.revision;
+    let revision = m.userInput.revision;
     for (const command of [
       { type: "draft", values: { note: "saved" } },
       { type: "tab", id: "second" },
@@ -202,10 +207,10 @@ describe("durable user input", () => {
         command,
         target,
       );
-      revision = s.messages.find((x) => x.id === m.id)!.userInput!.revision;
+      revision = requestMessage(s.messages.find((x) => x.id === m.id)).userInput.revision;
     }
     expect(h.requests).toHaveLength(1);
-    const stored = (await h.db.messages.get(m.id))!.userInput!;
+    const stored = requestMessage(await h.db.messages.get(m.id)).userInput;
     expect(stored.values).toEqual({ note: "saved" });
     expect(stored.activeTab).toBe("second");
     expect(stored.contents.second).toBe("甲");
@@ -277,7 +282,7 @@ describe("durable user input", () => {
     async (persisted) => {
       const h = await harness(),
         m = requestMessage(h.message),
-        input = m.userInput!;
+        input = m.userInput;
       const call = await h.db.toolCalls.get(input.id);
       h.terminalNotification.mockClear();
       if (!call) throw new Error("call missing");

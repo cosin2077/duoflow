@@ -633,7 +633,10 @@
       "domain": "tools",
       "status": "unreviewed",
       "upstreamSymbols": [],
-      "extensionPaths": [],
+      "extensionPaths": [
+        "apps/extension/src/features/agent/user-input.ts",
+        "packages/contracts/src/user-input.ts"
+      ],
       "testPaths": [],
       "visualStates": [],
       "serverLinks": [],
@@ -1164,7 +1167,8 @@
         "apps/extension/src/features/research/inline-agent.tsx",
         "apps/extension/src/features/research/research-anchors.ts",
         "apps/extension/src/features/research/source.ts",
-        "apps/extension/src/app/PageAgentApp.tsx"
+        "apps/extension/src/app/PageAgentApp.tsx",
+        "apps/extension/src/features/chat/UserInputCard.tsx"
       ],
       "testPaths": [
         "apps/extension/src/features/research/research.test.tsx",
@@ -1467,7 +1471,9 @@
       "domain": "ui",
       "status": "unreviewed",
       "upstreamSymbols": [],
-      "extensionPaths": [],
+      "extensionPaths": [
+        "apps/extension/src/features/chat/UserInputCard.tsx"
+      ],
       "testPaths": [],
       "visualStates": [],
       "serverLinks": [],
@@ -1608,7 +1614,10 @@
       "domain": "ui",
       "status": "unreviewed",
       "upstreamSymbols": [],
-      "extensionPaths": [],
+      "extensionPaths": [
+        "apps/extension/src/features/agent/user-input.ts",
+        "apps/extension/src/features/agent/workflow.ts"
+      ],
       "testPaths": [],
       "visualStates": [],
       "serverLinks": [],

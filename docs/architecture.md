@@ -1,6 +1,6 @@
 # 当前架构
 
-以 `fd0fd75` 的生产代码为阅读基线，2026-10-03 核对。完成度与差异集中在 [alignment](alignment.md)。
+2026-10-09按当前main核对，固定上游0.79.3；完成度与差异集中在 [alignment](alignment.md)。
 
 ## 工作区与职责
 
@@ -38,6 +38,8 @@ flowchart TD
 - `resumeInterruptedRuns` 默认 `false`。自动恢复、文档导航恢复和用户显式恢复是不同入口；用户停止持久冻结会话。`uncertain` 不允许直接 resume。
 - [RuntimeStartupGate](../apps/extension/src/features/runtime/runtime-startup.ts) 先清理过期页面 owner，再启动 alarm scheduler；启动失败安排重试。
 - 浏览器彻底退出后无后台持续计算承诺。持久记录不是常驻进程。
+
+会话交互由[UserInputService](../apps/extension/src/features/agent/user-input.ts)及[UserInputCard](../apps/extension/src/features/chat/UserInputCard.tsx)共用有类型的notice消息，不增加独立会话存储。创建后Core结束本轮、拒绝同批次后续工具，Workflow释放运行租约。提交事务接纳同taskCycleId答案和唯一新Run；已接纳但未启动的created Run可重试启动，Worker中断则按确切physical call只读对账或在原用户上下文与租约下创建。终态沿既有钩子结束录制和观察owner；取消/停止/新任务/分叉/备份恢复不继承旧交互权力。密码通过页面私有封闭控件和两阶段状态确认处理，原值不经后台。
 
 ## 工具与执行世界
 
