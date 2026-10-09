@@ -54,7 +54,7 @@ test("surfaces active, recovered, and failed runs through the action badge and C
       edgeRadius: "15",
       innerRadius: "14px",
       figureOverflow: "hidden",
-      logoScale: "none",
+      logoScale: "matrix(1.16, 0, 0, 1.16, 0, 0)",
     });
   await expect
     .poll(() =>

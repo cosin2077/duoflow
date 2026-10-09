@@ -14,6 +14,7 @@
 - [x] Server即时pull、删除waitMs发送、当前OAuth token合同、metrics/config同步；固定71工具、75上游行为文件和38Server源文件。
 - [x] 网络Proxy参数零反射、原生webRequest双来源、存储恢复与预算缺段；已合main，不再是候选P1。
 - [x] 主Agent五管理域会话审批；旧worktree/分支已收拢，当前只保留main。
+- [x] 自有控件不进入业务DOM编号；修复审批预检失败终结、跨任务回执关联及缺内部ID的误投影；核验区布局与FAB共享视觉修正。
 
 ## 尚需完成
 
@@ -21,6 +22,7 @@
 - [ ] A07真实环境：现有Provider真实SSE和工具规划已通过；长流/取消、多模型仍待验。Google/Drive按用户本轮要求仅做逻辑检查，真实账号测试暂缓；Linux/非生产Server目标仍未指定。
 - [ ] 用户Chrome/真实登录态/OOPIF：Kevin桥接仍报 `Codex auth token is unavailable`，未接管或重新授权账号。
 - [ ] Linux/systemd/Bubblewrap实际隔离及双向外部归档恢复：本机fixture不能替代目标环境。
-- [x] 最终双轴复核、全量检查和最新授权竞态定向回归；证据已更新qa。
+- [ ] 定位本机Chromium回归中的偶发终态等待/Worker权限唤醒超时；新profile定向通过，尚不能据此确定根因。
+- [x] 最终双轴复核、扩展/Core全量检查、六包类型检查及非Google192项回归与失败项复验；证据已更新qa。
 
 任意网站表单或远程业务写入不能靠通用回执自动判成功；当前可对账范围是本地FileSystem/create_file。视频、rrweb、外部Agent入口与成功率对照属于后续增强，依赖见[M0–M9](docs/research/kimi.md)。
