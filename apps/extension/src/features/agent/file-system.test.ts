@@ -1,6 +1,9 @@
 import "fake-indexeddb/auto";
+import { createId } from "@web-assist/contracts";
+import Dexie from "dexie";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { type FileSystemVersionRecord, WebAssistDatabase } from "../../platform/storage/database";
+import { ConversationLeaseRepository } from "../../platform/storage/repositories";
 import { FileSystemService } from "./file-system";
 
 const databases: WebAssistDatabase[] = [];
@@ -39,13 +42,84 @@ function storedVersion(
 }
 
 describe("FileSystemService", () => {
+  it("rolls back file bytes and receipt if the lease becomes invalid while staging", async () => {
+    const database = new WebAssistDatabase(`file-lease-${crypto.randomUUID()}`);
+    databases.push(database);
+    const filesystem = new FileSystemService(database);
+    let valid = true;
+    const original = database.fileSystemEntries.put.bind(database.fileSystemEntries);
+    const put = vi.spyOn(database.fileSystemEntries, "put").mockImplementation((...args) =>
+      original(...args).then((result) => {
+        valid = false;
+        return result;
+      }),
+    );
+    await expect(
+      filesystem.execute(
+        { action: "write", path: "late.txt", content: "no stale commit" },
+        { workspaceId: "lease-workspace", operationId: "lease-op", verifyLease: async () => valid },
+      ),
+    ).rejects.toMatchObject({ code: "file_scope_denied" });
+    put.mockRestore();
+    expect(await database.fileSystemEntries.count()).toBe(0);
+    expect(await database.fileSystemVersions.count()).toBe(0);
+    expect(await database.fileSystemChunks.count()).toBe(0);
+    expect(await database.fileSystemOperations.count()).toBe(0);
+  });
+  it("checks the durable lease in the same transaction as the file commit", async () => {
+    const database = new WebAssistDatabase(`file-durable-lease-${crypto.randomUUID()}`);
+    databases.push(database);
+    const filesystem = new FileSystemService(database),
+      repository = new ConversationLeaseRepository(database);
+    const conversationId = createId("conversation");
+    const acquired = await repository.acquire(conversationId, "first", "running", 60_000);
+    if (!acquired.acquired) throw Error("lease not acquired");
+    const authority = { owner: acquired.lease.owner, token: acquired.lease.token };
+    let checks = 0,
+      sawCommitTransaction = false;
+    const verifyLease = async () => {
+      if (Dexie.currentTransaction) sawCommitTransaction = true;
+      const valid = await repository.verify(conversationId, authority);
+      if (++checks === 2) {
+        await repository.release(conversationId, authority);
+        await repository.acquire(conversationId, "replacement", "running", 60_000);
+      }
+      return valid;
+    };
+    await expect(
+      filesystem.execute(
+        { action: "write", path: "fenced.txt", content: "old owner" },
+        { workspaceId: "durable-workspace", operationId: "durable-op", verifyLease },
+      ),
+    ).rejects.toMatchObject({ code: "file_scope_denied" });
+    expect(sawCommitTransaction).toBe(true);
+    expect(await database.fileSystemEntries.count()).toBe(0);
+    expect(await database.fileSystemOperations.count()).toBe(0);
+    // A valid repository callback also commits successfully, without a nested
+    // transaction scope or premature-commit error.
+    const lease = await database.conversationLeases.get(conversationId);
+    if (!lease) throw Error("replacement missing");
+    await filesystem.execute(
+      { action: "write", path: "valid.txt", content: "new owner" },
+      {
+        workspaceId: "durable-workspace",
+        verifyLease: () =>
+          repository.verify(conversationId, { owner: lease.owner, token: lease.token }),
+      },
+    );
+    expect(await database.fileSystemEntries.count()).toBe(1);
+  });
   it("commits file bytes and its operation receipt atomically", async () => {
     const database = new WebAssistDatabase(`file-atomic-${crypto.randomUUID()}`);
     databases.push(database);
     const filesystem = new FileSystemService(database);
     const context = { workspaceId: "atomic-workspace", operationId: "atomic-op" };
-    const put = vi.spyOn(database.fileSystemOperations, "put").mockRejectedValueOnce(Error("receipt write failed"));
-    await expect(filesystem.execute({ action: "write", path: "atomic.txt", content: "original" }, context)).rejects.toThrow("receipt write failed");
+    const put = vi
+      .spyOn(database.fileSystemOperations, "put")
+      .mockRejectedValueOnce(Error("receipt write failed"));
+    await expect(
+      filesystem.execute({ action: "write", path: "atomic.txt", content: "original" }, context),
+    ).rejects.toThrow("receipt write failed");
     expect(await database.fileSystemEntries.count()).toBe(0);
     expect(await database.fileSystemVersions.count()).toBe(0);
     expect(await database.fileSystemChunks.count()).toBe(0);
@@ -53,7 +127,9 @@ describe("FileSystemService", () => {
     await filesystem.execute({ action: "write", path: "atomic.txt", content: "original" }, context);
     expect(await database.fileSystemEntries.count()).toBe(1);
     expect(await database.fileSystemOperations.count()).toBe(1);
-    expect((await database.fileSystemOperations.toArray())[0]?.fingerprint).toMatch(/^sha256:[a-f0-9]{64}$/u);
+    expect((await database.fileSystemOperations.toArray())[0]?.fingerprint).toMatch(
+      /^sha256:[a-f0-9]{64}$/u,
+    );
   });
 
   it("rejects a concurrent stale revision at commit instead of overwriting the winning write", async () => {
@@ -61,10 +137,28 @@ describe("FileSystemService", () => {
     databases.push(database);
     const filesystem = new FileSystemService(database);
     const context = { workspaceId: "cas-workspace" };
-    const initial = await filesystem.execute({action:"write",path:"value.txt",content:"base"},context) as {file:{revision:string}};
-    const results = await Promise.allSettled(["one", "two"].map((content)=>filesystem.execute({action:"write",path:"value.txt",mode:"replace",expectedRevision:initial.file.revision,content},context)));
-    expect(results.filter(result=>result.status==="fulfilled")).toHaveLength(1);
-    expect(results.find(result=>result.status==="rejected")).toMatchObject({reason:{code:"file_conflict"}});
+    const initial = (await filesystem.execute(
+      { action: "write", path: "value.txt", content: "base" },
+      context,
+    )) as { file: { revision: string } };
+    const results = await Promise.allSettled(
+      ["one", "two"].map((content) =>
+        filesystem.execute(
+          {
+            action: "write",
+            path: "value.txt",
+            mode: "replace",
+            expectedRevision: initial.file.revision,
+            content,
+          },
+          context,
+        ),
+      ),
+    );
+    expect(results.filter((result) => result.status === "fulfilled")).toHaveLength(1);
+    expect(results.find((result) => result.status === "rejected")).toMatchObject({
+      reason: { code: "file_conflict" },
+    });
     expect(await database.fileSystemVersions.count()).toBe(2);
   });
 
@@ -72,12 +166,23 @@ describe("FileSystemService", () => {
     const database = new WebAssistDatabase(`file-reconcile-${crypto.randomUUID()}`);
     databases.push(database);
     const filesystem = new FileSystemService(database);
-    const input = {action:"write" as const,path:"result.txt",content:"evidence"};
-    const context = {workspaceId:"reconcile-workspace",operationId:"tool:call-one",provenance:{runId:"run-one",callId:"call-one",taskCycleId:"task-one"}};
-    const result=await filesystem.execute(input,context);
-    expect(await filesystem.reconcileOperation(input,context)).toMatchObject({result});
-    expect(await filesystem.reconcileOperation(input,{...context,provenance:{...context.provenance,taskCycleId:"task-two"}})).toBeUndefined();
-    await expect(filesystem.reconcileOperation({...input,content:"changed"},context)).rejects.toMatchObject({code:"idempotency_conflict"});
+    const input = { action: "write" as const, path: "result.txt", content: "evidence" };
+    const context = {
+      workspaceId: "reconcile-workspace",
+      operationId: "tool:call-one",
+      provenance: { runId: "run-one", callId: "call-one", taskCycleId: "task-one" },
+    };
+    const result = await filesystem.execute(input, context);
+    expect(await filesystem.reconcileOperation(input, context)).toMatchObject({ result });
+    expect(
+      await filesystem.reconcileOperation(input, {
+        ...context,
+        provenance: { ...context.provenance, taskCycleId: "task-two" },
+      }),
+    ).toBeUndefined();
+    await expect(
+      filesystem.reconcileOperation({ ...input, content: "changed" }, context),
+    ).rejects.toMatchObject({ code: "idempotency_conflict" });
     expect(await database.fileSystemVersions.count()).toBe(1);
   });
 
@@ -87,10 +192,18 @@ describe("FileSystemService", () => {
     const filesystem = new FileSystemService(database);
     const controller = new AbortController();
     const original = database.fileSystemEntries.put.bind(database.fileSystemEntries);
-    const put=vi.spyOn(database.fileSystemEntries,"put").mockImplementation((...args)=>
-      original(...args).then((result)=>{controller.abort();return result;}),
+    const put = vi.spyOn(database.fileSystemEntries, "put").mockImplementation((...args) =>
+      original(...args).then((result) => {
+        controller.abort();
+        return result;
+      }),
     );
-    await expect(filesystem.execute({action:"write",path:"cancelled.txt",content:"no late write"},{workspaceId:"cancel-workspace",operationId:"cancel-op",signal:controller.signal})).rejects.toMatchObject({code:"cancelled"});
+    await expect(
+      filesystem.execute(
+        { action: "write", path: "cancelled.txt", content: "no late write" },
+        { workspaceId: "cancel-workspace", operationId: "cancel-op", signal: controller.signal },
+      ),
+    ).rejects.toMatchObject({ code: "cancelled" });
     put.mockRestore();
     expect(await database.fileSystemEntries.count()).toBe(0);
     expect(await database.fileSystemVersions.count()).toBe(0);

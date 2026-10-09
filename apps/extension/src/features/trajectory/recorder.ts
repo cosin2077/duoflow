@@ -8,6 +8,13 @@ import type {
 } from "../../platform/storage/database";
 import { WEB_ASSIST_VERSION } from "../../version";
 import { ExtensionSourceProtection } from "../agent/extension-source-protection";
+import {
+  TaskOutcomeSchema,
+  summarizeTaskOutcomes,
+  taskOutcomeConversationPrefix,
+  type TaskOutcome,
+  type TaskOutcomeStatus,
+} from "../agent/task-outcome";
 import { decodeTrajectoryValue, hasMissingMarker, modelCaptureIncomplete } from "./analysis";
 
 export type TrajectoryContext = {
@@ -45,12 +52,13 @@ export type TrajectorySnapshot = {
     integrity: { complete: boolean; failureReasons: string[]; truncated: boolean };
     coverage: "origin-only" | "trace-global";
     partial: boolean;
-    taskOutcome: "not_evaluated";
+    taskOutcome: TaskOutcomeStatus;
     runCount: number;
     bytes: number;
   };
   events: TrajectoryEventRecord[];
   payloads: TrajectoryPayloadRecord[];
+  taskOutcomes?: TaskOutcome[];
 };
 
 export type TrajectoryRunStart = {
@@ -1096,6 +1104,7 @@ export class TrajectoryRecorder {
       this.database.trajectoryTraces,
       this.database.trajectoryEvents,
       this.database.trajectoryPayloads,
+      this.database.globalState,
       () => Promise.all(traceRecordIds.map((id) => this.readSnapshot(id))),
     );
   }
@@ -1109,13 +1118,41 @@ export class TrajectoryRecorder {
   private async readSnapshot(traceRecordId: string): Promise<TrajectorySnapshot> {
     const trace = await this.database.trajectoryTraces.get(traceRecordId);
     if (!trace) throw new Error("执行轨迹不存在");
-    const [events, payloads] = await Promise.all([
+    const [events, payloads, outcomeRows] = await Promise.all([
       this.database.trajectoryEvents
         .where("traceRecordId")
         .equals(traceRecordId)
         .sortBy("sequence"),
       this.database.trajectoryPayloads.where("traceRecordId").equals(traceRecordId).toArray(),
+      this.database.globalState
+        .where("key")
+        .startsWith(taskOutcomeConversationPrefix(trace.conversationId))
+        .sortBy("updatedAt"),
     ]);
+    // Historical evaluations precede the current configuration when timestamps
+    // tie, so reconfiguration correctly changes the latest status to unknown.
+    outcomeRows.sort(
+      (a, b) =>
+        a.updatedAt - b.updatedAt ||
+        Number(a.key.split(":").length === 3) - Number(b.key.split(":").length === 3),
+    );
+    const taskOutcomes: TaskOutcome[] = [];
+    for (const row of outcomeRows) {
+      const parsed = TaskOutcomeSchema.safeParse(row.value);
+      if (
+        !parsed.success ||
+        !events.some(
+          (event) =>
+            event.runId === parsed.data.runId &&
+            event.taskCycleId === parsed.data.taskCycleId &&
+            event.origin === parsed.data.origin,
+        )
+      )
+        continue;
+      const projected = encodeValue(parsed.data, textSecrets(this.settings), true);
+      const safe = TaskOutcomeSchema.safeParse(projected.data);
+      if (safe.success && !projected.missing) taskOutcomes.push(safe.data);
+    }
     const active = trace.activeRuns.some((run) => run.leaseUntil > this.now());
     const payloadByHash = new Map(payloads.map((row) => [row.hash, row.text]));
     const truncated = events.some((event) => {
@@ -1147,12 +1184,13 @@ export class TrajectoryRecorder {
           !complete ||
           (trace.scope === "site" && trace.origins.length > 1) ||
           trace.partialStartRunIds.length > 0,
-        taskOutcome: "not_evaluated",
+        taskOutcome: summarizeTaskOutcomes(taskOutcomes),
         runCount: trace.runCount,
         bytes: trace.bytes,
       },
       events,
       payloads,
+      taskOutcomes,
     };
   }
 

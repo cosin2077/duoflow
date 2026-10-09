@@ -1,4 +1,10 @@
 import type { TrajectoryEventRecord } from "../../platform/storage/database";
+import {
+  latestTaskOutcomes,
+  summarizeTaskOutcomes,
+  type TaskOutcome,
+  type TaskOutcomeStatus,
+} from "../agent/task-outcome";
 import type { TrajectorySnapshot } from "./recorder";
 
 export type TrajectoryReportCall = {
@@ -45,7 +51,8 @@ export type TrajectoryReportRun = {
   endedAt: number | null;
   durationMs: number | null;
   outcome: string;
-  taskOutcome: "not_evaluated";
+  taskOutcome: TaskOutcomeStatus;
+  taskOutcomes: TaskOutcome[];
   recordingComplete: boolean;
   calls: TrajectoryReportCall[];
   tools: TrajectoryReportTool[];
@@ -64,7 +71,7 @@ export type TrajectoryReportRun = {
 export type TrajectoryReport = {
   format: "web-assist-trajectory-report";
   version: 1;
-  taskOutcome: "not_evaluated";
+  taskOutcome: TaskOutcomeStatus;
   runs: TrajectoryReportRun[];
 };
 
@@ -334,7 +341,10 @@ export function buildTrajectoryReport(
         endedAt: runEnd?.timestamp ?? null,
         durationMs,
         outcome: asString(endedData.status) ?? (runEnd ? "unknown" : "running"),
-        taskOutcome: "not_evaluated",
+        taskOutcome: summarizeTaskOutcomes(
+          (snapshot.taskOutcomes ?? []).filter((item) => item.runId === runId),
+        ),
+        taskOutcomes: (snapshot.taskOutcomes ?? []).filter((item) => item.runId === runId),
         recordingComplete,
         calls: callList,
         tools: toolList,
@@ -352,7 +362,12 @@ export function buildTrajectoryReport(
     }
   }
 
-  return { format: "web-assist-trajectory-report", version: 1, taskOutcome: "not_evaluated", runs };
+  return {
+    format: "web-assist-trajectory-report",
+    version: 1,
+    taskOutcome: summarizeTaskOutcomes(inputs.flatMap((input) => input.taskOutcomes ?? [])),
+    runs,
+  };
 }
 
 function canonical(value: unknown): string {
@@ -474,7 +489,8 @@ export function replayTrajectoryRun(run: TrajectoryReportRun) {
       result: tool.result,
       errors: tool.errors,
     })),
-    taskOutcome: "not_evaluated" as const,
+    taskOutcome: run.taskOutcome,
+    taskOutcomes: latestTaskOutcomes(run.taskOutcomes),
     externalEffectsExecuted: false as const,
   };
 }
