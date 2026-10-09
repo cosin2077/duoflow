@@ -36,6 +36,83 @@ function pendingStore(initial?: DrivePendingAuthRecord) {
 }
 
 describe("DriveAuthService", () => {
+  it("discards a former manual handoff when a different client connects", async () => {
+    const tokens = tokenStore(),
+      pending = pendingStore(),
+      request = vi.fn<typeof fetch>(
+        async (_url, init) =>
+          new Response(
+            JSON.stringify({
+              access_token: `fixture-${new URLSearchParams(String(init?.body)).get("client_id")}`,
+              expires_in: 3600,
+              scope: "https://www.googleapis.com/auth/drive.file",
+              token_type: "Bearer",
+            }),
+          ),
+      );
+    const auth = new DriveAuthService(tokens, pending, {
+      now: () => 1000,
+      randomBytes: (length) => new Uint8Array(length).fill(7),
+      redirectUrl: () => "https://extension-id.chromiumapp.org/google-drive",
+      launch: async (authorization) => {
+        const url = new URL(authorization);
+        return `https://extension-id.chromiumapp.org/google-drive?state=${url.searchParams.get("state")}&code=fixture-B`;
+      },
+      open: async () => {},
+      request,
+    });
+    await auth.startManual("A");
+    await auth.connect("B");
+    await expect(auth.completeManual("old-A-code")).rejects.toMatchObject({
+      code: "INVALID_CONFIGURATION",
+    });
+    expect((await tokens.load())?.clientId).toBe("B");
+    expect(request).toHaveBeenCalledOnce();
+  });
+  it("does not consume a stale manual handoff while disconnect storage clearing is pending", async () => {
+    const store = tokenStore({
+        clientId: "client",
+        accessToken: "initial-fixture",
+        expiresAt: 10000,
+        scope: "https://www.googleapis.com/auth/drive.file",
+      }),
+      pending = pendingStore({
+        clientId: "client",
+        createdAt: 1000,
+        redirectUrl: "https://extension-id.chromiumapp.org/google-drive",
+        state: "fixture-state",
+        verifier: "fixture-verifier",
+      });
+    const clearGate = Promise.withResolvers<void>(),
+      originalClear = store.clear;
+    const originalPendingClear = pending.clear;
+    store.clear = vi.fn(async () => {
+      await clearGate.promise;
+      await originalClear();
+    });
+    pending.clear = vi.fn(async () => {
+      await clearGate.promise;
+      await originalPendingClear();
+    });
+    const request = vi.fn<typeof fetch>();
+    const auth = new DriveAuthService(store, pending, {
+      now: () => 1000,
+      randomBytes: (length) => new Uint8Array(length),
+      redirectUrl: () => "https://extension-id.chromiumapp.org/google-drive",
+      launch: vi.fn(),
+      open: vi.fn(),
+      request,
+    });
+    const disconnecting = auth.disconnect(),
+      completion = auth.completeManual("fixture-code"),
+      access = auth.accessToken("client");
+    clearGate.resolve();
+    await disconnecting;
+    await expect(completion).rejects.toMatchObject({ code: "INVALID_CONFIGURATION" });
+    await expect(access).rejects.toMatchObject({ code: "INVALID_CONFIGURATION" });
+    expect(request).not.toHaveBeenCalled();
+    expect(await store.load()).toBeUndefined();
+  });
   it("does not resurrect a connection when an older refresh resolves after disconnect", async () => {
     const store = tokenStore({
       clientId: "client",
@@ -212,7 +289,7 @@ describe("DriveAuthService", () => {
     expect(tokenBody).toContain("code=pasted-code");
     expect(tokenBody).toContain("code_verifier=");
     expect(tokens.save).toHaveBeenCalledOnce();
-    expect(pending.clear).toHaveBeenCalledOnce();
+    expect(await pending.load()).toBeUndefined();
   });
 
   it("expires and clears a stale manual authorization before token exchange", async () => {
@@ -237,7 +314,7 @@ describe("DriveAuthService", () => {
       code: "PERMISSION_DENIED",
     });
     expect(request).not.toHaveBeenCalled();
-    expect(pending.clear).toHaveBeenCalledOnce();
+    expect(await pending.load()).toBeUndefined();
   });
 
   it("restores a pending manual authorization after service recreation", async () => {
@@ -279,7 +356,7 @@ describe("DriveAuthService", () => {
       ),
     ).resolves.toMatchObject({ accessToken: "recovered-access" });
     expect(String(vi.mocked(request).mock.calls[0]?.[1]?.body)).toContain("code=recovered-code");
-    expect(pending.clear).toHaveBeenCalledOnce();
+    expect(await pending.load()).toBeUndefined();
   });
 
   it("rejects a pasted callback URL with a mismatched state before token exchange", async () => {
