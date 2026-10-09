@@ -5652,6 +5652,7 @@ export class AgentWorkflow {
       if (!(await this.durableConversationLease.acquire(snapshot.conversation.id, "running")))
         throw domainError("CONVERSATION_BUSY", "交互恢复无法取得会话租约");
       let followup: AgentSessionSnapshot | undefined;
+      let inputWaitCompleted = false;
       try {
         await this.options.supervisor.transition(snapshot.run.id, "runtime_recovered", {
           source: "service-worker",
@@ -5694,16 +5695,21 @@ export class AgentWorkflow {
         if (result.ok && result.awaitingUser) {
           const authority = this.durableConversationLease.authority(snapshot.conversation.id);
           if (!authority) throw domainError("CONVERSATION_BUSY", "交互恢复租约失效");
-          await this.options.supervisor.transitionWithConversationLease(
+          const completed = await this.options.supervisor.transitionWithConversationLease(
             snapshot.run.id,
             snapshot.conversation.id,
             authority,
             "completed",
             { awaitingUser: true },
           );
+          inputWaitCompleted = completed?.status === "completed";
         } else followup = await this.requireSnapshot(snapshot.run.id);
       } finally {
-        await this.durableConversationLease.release(snapshot.conversation.id);
+        try {
+          await this.durableConversationLease.release(snapshot.conversation.id);
+        } finally {
+          if (inputWaitCompleted) await this.notifyRunTerminal(snapshot.run.id);
+        }
       }
       if (followup) this.launch(followup, provider, "continue");
       return;

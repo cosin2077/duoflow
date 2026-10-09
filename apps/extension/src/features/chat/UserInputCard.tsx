@@ -519,7 +519,7 @@ export function UserInputCard({
                 {filling ? "重新填写并继续" : "提交并继续"}
               </button>
             ) : null}
-            {!filling ? (
+            {pending || filling ? (
               <button
                 type="button"
                 disabled={disabled}

@@ -81,6 +81,7 @@ async function harness(
     dangerous,
   );
   const requests: unknown[] = [];
+  const terminalNotification = vi.fn(async () => undefined);
   const model: ModelProvider = {
     profile,
     async *stream(request) {
@@ -113,6 +114,7 @@ async function harness(
     loadProviderProfile: async () => profile,
     createProvider: () => model,
     tools: registry.definitions(),
+    onRunTerminal: terminalNotification,
     dispatchTool: async (call, ctx) => {
       const result = await registry
         .get(call.name)!
@@ -127,7 +129,7 @@ async function harness(
   await workflow.waitForIdle(started.run.id);
   const snapshot = (await workflow.getSnapshot(started.run.id))!;
   const message = snapshot.messages.find((m) => m.userInput);
-  return { db, workflow, started, snapshot, message, requests, dangerous };
+  return { db, workflow, started, snapshot, message, requests, dangerous, terminalNotification };
 }
 function requestMessage(m: CanonicalMessage | undefined) {
   if (!m?.userInput) throw new Error("no input request");
@@ -277,6 +279,7 @@ describe("durable user input", () => {
         m = requestMessage(h.message),
         input = m.userInput!;
       const call = await h.db.toolCalls.get(input.id);
+      h.terminalNotification.mockClear();
       if (!call) throw new Error("call missing");
       await h.db.runs.update(h.started.run.id, {
         status: "waiting_tool",
@@ -309,6 +312,7 @@ describe("durable user input", () => {
       );
       expect(h.requests).toHaveLength(1);
       expect(await h.db.conversationLeases.count()).toBe(0);
+      expect(h.terminalNotification).toHaveBeenCalledOnce();
     },
   );
   it.each(["cancel", "stop", "new task"])("expires pending components on %s", async (action) => {
