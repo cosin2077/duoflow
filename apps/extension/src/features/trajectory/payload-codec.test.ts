@@ -3,6 +3,19 @@ import { describe, expect, it } from "vitest";
 import { packTrajectoryPayload, unpackTrajectoryPayload } from "./payload-codec";
 
 describe("recording payload compression", () => {
+  it("preserves a leading Unicode BOM through gzip roundtrip", async () => {
+    const text = "\uFEFF" + "原文完整".repeat(1000);
+    const row = {
+      id: "bom",
+      traceRecordId: "trace",
+      hash: "hash",
+      text,
+      bytes: new TextEncoder().encode(text).byteLength,
+    };
+    const packed = await packTrajectoryPayload(row);
+    expect(packed.codec).toBe("gzip");
+    expect((await unpackTrajectoryPayload(packed)).text).toBe(text);
+  });
   it("keeps an oversized definition plain so its own output remains readable", async () => {
     const text = JSON.stringify({ data: { content: "x".repeat(32 * 1024 * 1024) } }),
       row = {

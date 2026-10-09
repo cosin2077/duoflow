@@ -81,5 +81,5 @@ export async function unpackTrajectoryPayload(
     row.rawBytes ?? 0,
   );
   if (bytes.byteLength !== row.rawBytes) throw Error("recording_payload_size_invalid");
-  return { ...row, text: new TextDecoder("utf-8", { fatal: true }).decode(bytes) };
+  return { ...row, text: new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes) };
 }

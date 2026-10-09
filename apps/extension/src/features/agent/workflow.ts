@@ -1631,7 +1631,18 @@ export class AgentWorkflow {
         if (request?.target.tabId !== target.tabId)
           throw domainError("PERMISSION_DENIED", "原任务属于其他页面");
         if (request?.status === "submitted") {
-          if (request.resumedRunId) return this.requireSnapshot(request.resumedRunId);
+          if (request.resumedRunId) {
+            const admitted = await this.requireSnapshot(request.resumedRunId);
+            if (admitted.run.status === "created" && !this.active.has(admitted.run.id)) {
+              const provider = this.options.createProvider(
+                await this.loadRunProviderProfile(admitted.run),
+              );
+              if (!(await this.durableConversationLease.release(snapshot.conversation.id)))
+                throw domainError("CONVERSATION_BUSY", "运行租约释放未确认，请重试");
+              this.launch(admitted, provider, "start");
+            }
+            return admitted;
+          }
           if (
             currentTaskCycleId((await this.requireSnapshot(runId)).messages) !== request.taskCycleId
           )
@@ -5631,6 +5642,72 @@ export class AgentWorkflow {
     }
     const callId = snapshot.run.activeToolCallId;
     const call = callId === undefined ? undefined : await this.toolCalls.get(callId);
+    if (
+      call &&
+      ["ask_user", "render_ui"].includes(call.name) &&
+      snapshot.run.source === "user" &&
+      (await this.currentToolDefinitionMatches(call))
+    ) {
+      const executionCall = (await this.options.toolCallProtection?.restore(call)) ?? call;
+      if (!(await this.durableConversationLease.acquire(snapshot.conversation.id, "running")))
+        throw domainError("CONVERSATION_BUSY", "交互恢复无法取得会话租约");
+      let followup: AgentSessionSnapshot | undefined;
+      try {
+        await this.options.supervisor.transition(snapshot.run.id, "runtime_recovered", {
+          source: "service-worker",
+          toolCallId: call.id,
+        });
+        const persisted = snapshot.messages.find(
+          (m) =>
+            m.userInput?.id === call.id &&
+            m.userInput.runId === call.runId &&
+            m.userInput.taskCycleId === currentTaskCycleId(snapshot.messages) &&
+            m.userInput.status === "pending",
+        )?.userInput;
+        const recoveryTaskCycleId = currentTaskCycleId(snapshot.messages);
+        const result: DispatchResult = persisted
+          ? {
+              ok: true,
+              observation: JSON.stringify({
+                ok: true,
+                resultType: "user_input",
+                placement: "conversation",
+                status: "awaiting_user",
+                requestId: persisted.id,
+              }),
+              outputTrust: "trusted-status",
+              awaitingUser: true,
+            }
+          : await this.options.dispatchTool(executionCall, {
+              mode: snapshot.run.mode,
+              site: snapshot.run.target?.url ?? "about:blank",
+              conversationId: snapshot.conversation.id,
+              surface: "agent",
+              source: "user",
+              ...(recoveryTaskCycleId ? { taskCycleId: recoveryTaskCycleId } : {}),
+              ...(snapshot.run.target ? { target: snapshot.run.target } : {}),
+              verifyLease: () => this.durableConversationLease.verify(snapshot.conversation.id),
+              verifyWriteLease: () =>
+                this.durableConversationLease.verify(snapshot.conversation.id),
+            });
+        await this.commitRecoveredTool(snapshot, provider, executionCall, result, false);
+        if (result.ok && result.awaitingUser) {
+          const authority = this.durableConversationLease.authority(snapshot.conversation.id);
+          if (!authority) throw domainError("CONVERSATION_BUSY", "交互恢复租约失效");
+          await this.options.supervisor.transitionWithConversationLease(
+            snapshot.run.id,
+            snapshot.conversation.id,
+            authority,
+            "completed",
+            { awaitingUser: true },
+          );
+        } else followup = await this.requireSnapshot(snapshot.run.id);
+      } finally {
+        await this.durableConversationLease.release(snapshot.conversation.id);
+      }
+      if (followup) this.launch(followup, provider, "continue");
+      return;
+    }
     if (
       call?.capability.replay === "reconcile" &&
       (await this.currentToolDefinitionMatches(call))
