@@ -13,6 +13,7 @@ import {
   type UserInputCommand,
   type UserInputRequest,
   UserInputRequestSchema,
+  userInputValueText,
   validateUserInputValues,
 } from "@web-assist/contracts";
 import { z } from "zod";
@@ -321,7 +322,7 @@ export class UserInputService {
               }
               if (a.type === "set_text")
                 next.contents[next.activeTab] = a.source
-                  ? String(next.values[a.source] ?? "")
+                  ? userInputValueText(next.values[a.source])
                   : (a.text ?? "");
               if (a.type === "cycle_text") {
                 const cycleKey = `${next.activeTab}:${a.id}`;

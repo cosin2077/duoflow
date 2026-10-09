@@ -34,13 +34,17 @@ export const UserInputFieldSchema = z
       "password",
     ]),
     label: text(160),
-    description: text(500).optional(),
+    description: z.string().trim().max(500).optional(),
     required: z.boolean().optional(),
     placeholder: text(200).optional(),
     options: z
       .array(
         z
-          .object({ value: text(120), label: text(160), description: text(500).optional() })
+          .object({
+            value: text(120),
+            label: text(160),
+            description: z.string().trim().max(500).optional(),
+          })
           .strict(),
       )
       .min(1)
@@ -106,7 +110,7 @@ const fields = z
   .array(UserInputFieldSchema)
   .max(8)
   .refine((items) => new Set(items.map(({ id }) => id)).size === items.length, "字段 ID 必须唯一");
-const base = { title: text(160), description: text(1000).optional(), fields };
+const base = { title: text(160), description: z.string().trim().max(1000).optional(), fields };
 export const AskUserSpecSchema = z.object({ ...base, fields: fields.min(1) }).strict();
 export const RenderUiSpecSchema = z
   .object({
@@ -166,6 +170,15 @@ export const RenderUiSpecSchema = z
   });
 export type UserInputField = z.infer<typeof UserInputFieldSchema>;
 export type UserInputValues = z.infer<typeof UserInputValuesSchema>;
+export function userInputValueText(value: UserInputValues[string] | undefined): string {
+  return Array.isArray(value)
+    ? value.join("、")
+    : typeof value === "boolean"
+      ? value
+        ? "是"
+        : "否"
+      : String(value ?? "");
+}
 export function validateUserInputValues(
   fields: readonly UserInputField[],
   values: UserInputValues,

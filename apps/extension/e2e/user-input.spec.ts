@@ -1,4 +1,5 @@
 import { expect, test } from "./fixtures/extension";
+import { stopExtensionWorkerWithoutNavigating } from "./fixtures/worker-lifecycle";
 
 test.beforeEach(async ({ extension, providerServer }) => {
   await extension.configureProvider(providerServer.primaryUrl);
@@ -212,4 +213,66 @@ test("refuses a second password target mutated by the first field's page event",
   await expect(extension.page.locator("#password-two")).toHaveValue("");
   expect(providerServer.modelRequestBodies.length).toBe(requests);
   expect(JSON.stringify(await extension.messages())).not.toContain("synthetic-second");
+});
+
+test("keeps an unanswered component through a real Worker stop and resumes it once", async ({
+  extension,
+  providerServer,
+}) => {
+  providerServer.agentResponder = ({ messages }) =>
+    messages.some((m) => m.role === "user" && String(m.content).includes('"requestId"'))
+      ? { content: "WORKER_INPUT_RESUMED" }
+      : {
+          name: "ask_user",
+          args: {
+            title: "Worker恢复参数",
+            fields: [{ id: "note", type: "text", label: "备注", required: true }],
+          },
+        };
+  await ask(extension, "WORKER_INPUT_REQUEST");
+  const card = extension.page.locator(".wa-user-input-card");
+  await expect(card.getByRole("heading", { name: "Worker恢复参数" })).toBeVisible();
+  await expect.poll(() => extension.runStatuses()).toContain("completed");
+  await stopExtensionWorkerWithoutNavigating(extension);
+  await extension.rpc("settings.get", {});
+  await card.getByLabel("备注").fill("恢复后的答案");
+  await card.getByRole("button", { name: "提交并继续" }).click();
+  await expect(extension.page.getByText("WORKER_INPUT_RESUMED", { exact: true })).toBeVisible();
+  expect(
+    (await extension.messages()).filter((m) => m.content.startsWith('{"requestId":')),
+  ).toHaveLength(1);
+});
+
+test("renders and resumes structured input within the originating Inline conversation", async ({
+  extension,
+  providerServer,
+}) => {
+  providerServer.agentResponder = ({ messages }) =>
+    messages.some((m) => m.role === "user" && String(m.content).includes('"requestId"'))
+      ? { content: "INLINE_INPUT_RESUMED" }
+      : {
+          name: "ask_user",
+          args: {
+            title: "Inline参数",
+            fields: [{ id: "subject", type: "text", label: "主题", required: true }],
+          },
+        };
+  const heading = extension.page.locator("h1"),
+    bounds = await heading.boundingBox();
+  if (!bounds) throw new Error("fixture heading missing");
+  await extension.page.mouse.move(bounds.x + 3, bounds.y + bounds.height / 2);
+  await extension.page.mouse.down();
+  await extension.page.mouse.move(bounds.x + bounds.width - 3, bounds.y + bounds.height / 2, {
+    steps: 8,
+  });
+  await extension.page.mouse.up();
+  await extension.page.getByRole("button", { name: "询问 Inline Agent" }).click();
+  const inline = extension.page.getByRole("dialog", { name: "Inline Agent" });
+  await inline.getByRole("textbox", { name: "围绕选区提问" }).fill("INLINE_INPUT_REQUEST");
+  await inline.getByRole("button", { name: "发送 Inline 问题" }).click();
+  const card = inline.locator(".wa-user-input-card");
+  await expect(card.getByRole("heading", { name: "Inline参数" })).toBeVisible();
+  await card.getByLabel("主题").fill("选区研究");
+  await card.getByRole("button", { name: "提交并继续" }).click();
+  await expect(inline.getByText("INLINE_INPUT_RESUMED", { exact: true })).toBeVisible();
 });

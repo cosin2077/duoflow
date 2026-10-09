@@ -5,6 +5,7 @@ import {
   type UserInputField,
   type UserInputRequest,
   type UserInputValues,
+  userInputValueText,
   validateUserInputValues,
 } from "@web-assist/contracts";
 import { useEffect, useId, useRef, useState } from "react";
@@ -272,7 +273,30 @@ export function UserInputCard({
                 ? "已取消"
                 : "已失效"}
           </p>
-          <pre>{JSON.stringify({ ...request.values, ...request.passwordStatus }, null, 2)}</pre>
+          <dl className="wa-user-input-summary">
+            {request.spec.fields.map((field) => {
+              const value = request.values[field.id],
+                password = request.passwordStatus[field.id];
+              const text =
+                field.type === "password"
+                  ? password?.provided
+                    ? password.filled
+                      ? "已填写"
+                      : "填写待确认"
+                    : "未提供"
+                  : field.options
+                    ? (Array.isArray(value) ? value : [value])
+                        .flatMap((v) => field.options?.find((o) => o.value === v)?.label ?? [])
+                        .join("、")
+                    : userInputValueText(value);
+              return (
+                <div key={field.id}>
+                  <dt>{field.label}</dt>
+                  <dd>{text || "未填写"}</dd>
+                </div>
+              );
+            })}
+          </dl>
           {request.status === "submitted" && needsResume ? (
             <button
               type="button"
@@ -498,7 +522,7 @@ export function UserInputCard({
                       else if (a.type === "copy")
                         void navigator.clipboard
                           .writeText(
-                            a.source ? String(values[a.source] ?? "") : (a.text ?? content),
+                            a.source ? userInputValueText(values[a.source]) : (a.text ?? content),
                           )
                           .catch(() => setErrors({ form: "复制失败" }));
                       else void act({ type: "action", id: a.id });

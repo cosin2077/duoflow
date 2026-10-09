@@ -193,7 +193,7 @@ test("matches the upstream empty page Agent geometry and pixels", async ({
   extension,
   providerServer,
 }, testInfo) => {
-  const oracle = await readUpstreamOracle("0.78.16");
+  const oracle = await readUpstreamOracle();
   const browser = await chromium.launch({ headless: true, channel: "chromium" });
   const upstreamContext = await browser.newContext({ viewport: { width: 1280, height: 900 } });
   const upstreamPage = await upstreamContext.newPage();
@@ -317,7 +317,7 @@ test("matches the upstream Settings shared structure before native upgrades", as
   extension,
   providerServer,
 }, testInfo) => {
-  const oracle = await readUpstreamOracle("0.78.16");
+  const oracle = await readUpstreamOracle();
   const browser = await chromium.launch({ headless: true, channel: "chromium" });
   const upstreamContext = await browser.newContext({ viewport: { width: 1280, height: 900 } });
   const upstreamPage = await upstreamContext.newPage();
@@ -862,7 +862,7 @@ test("matches the upstream pending site-save scope before pinning a provider dra
   extension,
   providerServer,
 }, testInfo) => {
-  const oracle = await readUpstreamOracle("0.78.16");
+  const oracle = await readUpstreamOracle();
   const browser = await chromium.launch({ headless: true, channel: "chromium" });
   const upstreamContext = await browser.newContext({ viewport: { width: 1280, height: 900 } });
   const upstreamPage = await upstreamContext.newPage();
@@ -1013,7 +1013,7 @@ test("matches the upstream completed conversation surface", async ({
   extension,
   providerServer,
 }, testInfo) => {
-  const oracle = await readUpstreamOracle("0.78.16");
+  const oracle = await readUpstreamOracle();
   const browser = await chromium.launch({ headless: true, channel: "chromium" });
   const upstreamContext = await browser.newContext({ viewport: { width: 1280, height: 900 } });
   const upstreamPage = await upstreamContext.newPage();
@@ -1122,7 +1122,7 @@ test("matches the upstream completed tool-call conversation surface", async ({
   extension,
   providerServer,
 }, testInfo) => {
-  const oracle = await readUpstreamOracle("0.78.16");
+  const oracle = await readUpstreamOracle();
   const browser = await chromium.launch({ headless: true, channel: "chromium" });
   const upstreamContext = await browser.newContext({ viewport: { width: 1280, height: 900 } });
   const upstreamPage = await upstreamContext.newPage();
@@ -1269,7 +1269,7 @@ test("matches the upstream in-flight streaming conversation surface", async ({
   extension,
   providerServer,
 }, testInfo) => {
-  const oracle = await readUpstreamOracle("0.78.16");
+  const oracle = await readUpstreamOracle();
   const browser = await chromium.launch({ headless: true, channel: "chromium" });
   const upstreamContext = await browser.newContext({ viewport: { width: 1280, height: 900 } });
   const upstreamPage = await upstreamContext.newPage();
@@ -1349,7 +1349,7 @@ for (const scenario of [
     extension,
     providerServer,
   }, testInfo) => {
-    const oracle = await readUpstreamOracle("0.78.16");
+    const oracle = await readUpstreamOracle();
     const browser = await chromium.launch({ headless: true, channel: "chromium" });
     const upstreamContext = await browser.newContext({
       colorScheme: scenario.colorScheme,
