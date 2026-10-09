@@ -496,7 +496,6 @@ export default defineBackground(() => {
         database,
         snapshot,
         Date.now,
-        undefined,
         (traceId, reason) => {
           console.warn("[web-assist] Trajectory recording stopped", { traceId, reason });
         },

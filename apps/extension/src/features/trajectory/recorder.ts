@@ -10,21 +10,25 @@ import type {
 import { WEB_ASSIST_VERSION } from "../../version";
 import { ExtensionSourceProtection } from "../agent/extension-source-protection";
 import {
-  TaskOutcomeSchema,
   summarizeTaskOutcomes,
-  taskOutcomeConversationPrefix,
   type TaskOutcome,
+  TaskOutcomeSchema,
   type TaskOutcomeStatus,
+  taskOutcomeConversationPrefix,
 } from "../agent/task-outcome";
 import { decodeTrajectoryValue, hasMissingMarker, modelCaptureIncomplete } from "./analysis";
 import {
   encodeRequestBody,
   expandRequestBody,
+  type InputDefinition,
   inputDefinitions,
   isEncodedRequestBody,
-  type InputDefinition,
 } from "./input-codec";
-import { packTrajectoryPayload, unpackTrajectoryPayload } from "./payload-codec";
+import {
+  assertPayloadExpansionBudget,
+  packTrajectoryPayload,
+  unpackTrajectoryPayload,
+} from "./payload-codec";
 
 export type TrajectoryContext = {
   traceId: string;
@@ -83,6 +87,12 @@ type EncodedValue = {
   payloads: Map<string, string>;
   missing: boolean;
   redacted: boolean;
+};
+type TrajectoryRunEnd = {
+  status?: string;
+  reason?: string;
+  result?: unknown;
+  auxiliaryPending?: number;
 };
 
 const MAX_EVENT_BYTES = 48 * 1024;
@@ -233,7 +243,11 @@ function encodeValue(input: unknown, secrets: readonly string[], inline = false)
   let secretDiscoveryIncomplete = false;
   const discoveredSecrets = new Set(secrets);
   const rememberSecret = (value: unknown) => {
-    if (typeof value === "string" && value) discoveredSecrets.add(value);
+    if (typeof value === "string" && value) {
+      discoveredSecrets.add(value);
+      const credential = /^(?:bearer|basic)\s+(.+)$/iu.exec(value.trim())?.[1];
+      if (credential) discoveredSecrets.add(credential);
+    }
   };
   const findEmbeddedJson = (text: string): unknown => {
     const start = text.search(/[[{]/u);
@@ -491,17 +505,13 @@ export class TrajectoryRecorder {
   private readonly watermarkFailures = new Set<string>();
   private watermarkChain: Promise<void> = Promise.resolve();
   private readonly auxiliaryCounts = new Map<string, number>();
-  private readonly closingRuns = new Map<
-    string,
-    { status?: string; reason?: string; result?: unknown }
-  >();
+  private readonly finalizationTimers = new Map<string, ReturnType<typeof setTimeout>>();
+  private readonly closingRuns = new Map<string, TrajectoryRunEnd>();
 
   constructor(
     private readonly database: WebAssistDatabase,
     settings: unknown,
     private readonly now: () => number = Date.now,
-    private readonly makeId: (prefix: string) => string = (prefix) =>
-      `${prefix}_${crypto.randomUUID()}`,
     private readonly onFailure?: (traceId: string, reason: string) => void,
   ) {
     this.settings = SettingsSnapshotSchema.parse(settings);
@@ -861,25 +871,41 @@ export class TrajectoryRecorder {
       this.logicalIds.set(context.runId, data.logicalRequestId);
     const sequence = (this.sequences.get(context.traceRecordId) ?? 0) + 1;
     this.sequences.set(context.traceRecordId, sequence);
-    const approximateBytes = estimateSize(data, MAX_INPUT_STRING_BYTES + 1) + 256;
+    const approximateBytes = estimateSize(data, MAX_PENDING_TOTAL + 1) + 256;
     const secrets = [...textSecrets(this.settings), ...redactionSecrets];
     const capturedAt = this.now();
     const capturedContext = { ...context };
     this.enqueue(context, approximateBytes, async () => {
       let captured = data;
       let requestIncomplete = false;
+      let requestRedacted = false;
       const definitions = new Map<string, InputDefinition>();
       if (type === "model.http_request" && data && typeof data === "object" && "body" in data) {
-        const projected = encodeValue(data.body, secrets, true);
+        const eventProjection = encodeValue(data, secrets, true);
+        requestRedacted = eventProjection.redacted;
+        const projected = {
+          data:
+            eventProjection.data &&
+            typeof eventProjection.data === "object" &&
+            "body" in eventProjection.data
+              ? eventProjection.data.body
+              : undefined,
+          missing: eventProjection.missing,
+        };
         requestIncomplete = projected.missing;
         const body =
           projected.data && typeof projected.data === "object" && !Array.isArray(projected.data)
             ? await encodeRequestBody(projected.data as Record<string, unknown>, definitions)
             : { $missing: true, reason: "invalid_request_body" };
-        captured = { ...data, body, incomplete: requestIncomplete };
+        captured = {
+          ...(eventProjection.data as Record<string, unknown>),
+          body,
+          incomplete: requestIncomplete,
+        };
       }
       const safe = encodeValue(captured, secrets);
       safe.missing ||= requestIncomplete;
+      safe.redacted ||= requestRedacted;
       const payloadRecords = await Promise.all(
         [...safe.payloads.values()].map(async (text): Promise<TrajectoryPayloadRecord> => {
           const hash = await sha256(text);
@@ -969,19 +995,38 @@ export class TrajectoryRecorder {
     return true;
   }
 
-  endRun(runId: string, result: { status?: string; reason?: string; result?: unknown } = {}): void {
+  endRun(runId: string, result: TrajectoryRunEnd = {}): void {
     const context = this.contexts.get(runId);
     if (!context) return;
     if ((this.auxiliaryCounts.get(runId) ?? 0) > 0) {
       this.closingRuns.set(runId, result);
+      if (!this.finalizationTimers.has(runId))
+        this.finalizationTimers.set(
+          runId,
+          setTimeout(() => {
+            const closing = this.closingRuns.get(runId);
+            if (!closing) return;
+            const pending = this.auxiliaryCounts.get(runId) ?? 0;
+            this.noteGap(runId, "auxiliary_timeout");
+            this.auxiliaryCounts.delete(runId);
+            this.endRun(runId, { ...closing, auxiliaryPending: pending });
+          }, 5000),
+        );
       return;
     }
+    const finalizationTimer = this.finalizationTimers.get(runId);
+    if (finalizationTimer) clearTimeout(finalizationTimer);
+    this.finalizationTimers.delete(runId);
+    this.closingRuns.delete(runId);
     this.auxiliaryCounts.delete(runId);
     this.record(context, "run_end", {
       status: result.status ?? "completed",
       reason: result.reason ?? result.status ?? "completed",
       result: result.result,
       endedAt: this.now(),
+      ...(result.auxiliaryPending
+        ? { auxiliaryPending: result.auxiliaryPending, recordingIncomplete: true }
+        : {}),
     });
     this.enqueue(context, 256, async () => {
       await this.database.trajectoryTraces.update(context.traceRecordId, (trace) => {
@@ -1018,6 +1063,9 @@ export class TrajectoryRecorder {
       });
       this.contexts.delete(context.runId);
       this.closingRuns.delete(context.runId);
+      const closingTimer = this.finalizationTimers.get(context.runId);
+      if (closingTimer) clearTimeout(closingTimer);
+      this.finalizationTimers.delete(context.runId);
       this.auxiliaryCounts.delete(context.runId);
       const timer = this.leaseTimers.get(context.runId);
       if (timer) clearInterval(timer);
@@ -1166,6 +1214,7 @@ export class TrajectoryRecorder {
         .startsWith(taskOutcomeConversationPrefix(trace.conversationId))
         .sortBy("updatedAt"),
     ]);
+    assertPayloadExpansionBudget(storedPayloads);
     const payloads = await Dexie.waitFor(Promise.all(storedPayloads.map(unpackTrajectoryPayload)));
     // Historical evaluations precede the current configuration when timestamps
     // tie, so reconfiguration correctly changes the latest status to unknown.
@@ -1196,6 +1245,7 @@ export class TrajectoryRecorder {
     const active = trace.activeRuns.some((run) => run.leaseUntil > this.now());
     const payloadByHash = new Map(payloads.map((row) => [row.hash, row.text]));
     const definitions = inputDefinitions(payloadByHash);
+    let expandedRequestBytes = 0;
     for (const event of events)
       if (event.type === "model.http_request") {
         const value = decodeTrajectoryValue(event.data, payloadByHash);
@@ -1207,16 +1257,22 @@ export class TrajectoryRecorder {
         )
           continue;
         try {
+          const body = JSON.stringify(
+            await Dexie.waitFor(expandRequestBody(value.body, (id) => definitions.get(id))),
+          );
+          expandedRequestBytes += utf8Size(body);
+          if (expandedRequestBytes > 256 * 1024 * 1024) throw Error("recording_expansion_budget");
+          event.data = { ...value, body };
+        } catch (error) {
           event.data = {
             ...value,
-            body: JSON.stringify(
-              await Dexie.waitFor(expandRequestBody(value.body, (id) => definitions.get(id))),
-            ),
-          };
-        } catch {
-          event.data = {
-            ...value,
-            body: { $missing: true, reason: "recording_input_invalid" },
+            body: {
+              $missing: true,
+              reason:
+                error instanceof Error && error.message === "recording_expansion_budget"
+                  ? "export_expansion_budget"
+                  : "recording_input_invalid",
+            },
             incomplete: true,
           };
           event.missing = true;
@@ -1323,7 +1379,11 @@ export class TrajectoryRecorder {
               .where("traceRecordId")
               .equals(recordId)
               .toArray();
-            const decodedRows = await Dexie.waitFor(Promise.all(rows.map(unpackTrajectoryPayload)));
+            const metadataRows = rows.filter((row) => !/^([mt])_[a-f0-9]{64}$/u.test(row.hash));
+            assertPayloadExpansionBudget(metadataRows);
+            const decodedRows = await Dexie.waitFor(
+              Promise.all(metadataRows.map(unpackTrajectoryPayload)),
+            );
             found = new Map(decodedRows.map((row) => [row.hash, row.text]));
             payloadCache.set(recordId, found);
           }
@@ -1407,7 +1467,21 @@ export class TrajectoryRecorder {
         }
         if (isEncodedRequestBody(value.body)) {
           try {
-            const definitions = inputDefinitions(await payloadsFor(latest.traceRecordId));
+            const ids = [
+              ...new Set([
+                ...(value.body.messageIds ?? []),
+                ...(value.body.toolsId ? [value.body.toolsId] : []),
+              ]),
+            ];
+            const stored = await this.database.trajectoryPayloads.bulkGet(
+              ids.map((id) => `${latest.traceRecordId}:${id}`),
+            );
+            const rows = stored.filter((row): row is TrajectoryPayloadRecord => row !== undefined);
+            assertPayloadExpansionBudget(rows);
+            const decoded = await Dexie.waitFor(Promise.all(rows.map(unpackTrajectoryPayload)));
+            const definitions = inputDefinitions(
+              new Map(decoded.map((row) => [row.hash, row.text])),
+            );
             value.body = JSON.stringify(
               await Dexie.waitFor(expandRequestBody(value.body, (id) => definitions.get(id))),
             );
@@ -1481,6 +1555,8 @@ export class TrajectoryRecorder {
     this.disposed = true;
     for (const timer of this.leaseTimers.values()) clearInterval(timer);
     this.leaseTimers.clear();
+    for (const timer of this.finalizationTimers.values()) clearTimeout(timer);
+    this.finalizationTimers.clear();
     await this.flush();
   }
 
@@ -1618,6 +1694,11 @@ export class TrajectoryRecorder {
     for (const [runId, active] of this.contexts) {
       if (active.traceRecordId !== context.traceRecordId) continue;
       this.contexts.delete(runId);
+      const closingTimer = this.finalizationTimers.get(runId);
+      if (closingTimer) clearTimeout(closingTimer);
+      this.finalizationTimers.delete(runId);
+      this.closingRuns.delete(runId);
+      this.auxiliaryCounts.delete(runId);
       const timer = this.leaseTimers.get(runId);
       if (timer) clearInterval(timer);
       this.leaseTimers.delete(runId);
@@ -1647,7 +1728,11 @@ function estimateSize(input: unknown, limit: number): number {
   let total = 0;
   let nodes = 0;
   const visit = (value: unknown): void => {
-    if (total >= limit || ++nodes > MAX_NODES) return;
+    if (total >= limit) return;
+    if (++nodes > MAX_NODES) {
+      total = limit;
+      return;
+    }
     if (typeof value === "string") {
       total += utf8Size(value);
       return;

@@ -1,7 +1,14 @@
 import { readZip } from "../../../e2e/fixtures/zip-reader";
+
 // @vitest-environment node
 
+import { execFile } from "node:child_process";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { promisify } from "node:util";
 import { describe, expect, it } from "vitest";
+import { TaskOutcomeSchema } from "../agent/task-outcome";
 import {
   buildTrajectoryReport,
   compareTrajectoryRuns,
@@ -10,12 +17,6 @@ import {
 } from "./analysis";
 import { buildTrajectoryZip, trajectoryFilename } from "./export";
 import type { TrajectorySnapshot } from "./recorder";
-import { TaskOutcomeSchema } from "../agent/task-outcome";
-import { mkdtemp, writeFile, rm } from "node:fs/promises";
-import { execFile } from "node:child_process";
-import { promisify } from "node:util";
-import { tmpdir } from "node:os";
-import path from "node:path";
 
 function snapshot(): TrajectorySnapshot {
   return {
@@ -118,6 +119,19 @@ describe("trajectory export", () => {
           directory,
         ]),
       ).rejects.toThrow();
+      await writeFile(
+        path.join(directory, "session.jsonl"),
+        JSON.stringify({ type: "error", reason: "request_capture_missing" }) +
+          "\n" +
+          JSON.stringify({ type: "session_end", complete: false }) +
+          "\n",
+      );
+      const incomplete = await promisify(execFile)(process.execPath, [
+        path.join(directory, "expand-requests.mjs"),
+        directory,
+      ]);
+      expect(incomplete.stdout).toBe("");
+      expect(incomplete.stderr).toContain("Source recording is incomplete");
     } finally {
       await rm(directory, { recursive: true, force: true });
     }

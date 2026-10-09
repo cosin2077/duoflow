@@ -34,9 +34,11 @@ function TaskOutcomeSession({ runId, source }: { runId: RunId; source: AgentSour
   const [outcome, setOutcome] = useState<TaskOutcome>();
   const [error, setError] = useState<string>();
   const [busy, setBusy] = useState(false);
+  const [loading, setLoading] = useState(true);
   const edited = useRef(false);
   useEffect(() => {
     let active = true;
+    setLoading(true);
     void source
       .getTaskOutcome?.(runId)
       .then((result) => {
@@ -47,6 +49,9 @@ function TaskOutcomeSession({ runId, source }: { runId: RunId; source: AgentSour
       })
       .catch(() => {
         if (active) setError("当前任务的核验记录暂不可读取");
+      })
+      .finally(() => {
+        if (active) setLoading(false);
       });
     return () => {
       active = false;
@@ -70,6 +75,8 @@ function TaskOutcomeSession({ runId, source }: { runId: RunId; source: AgentSour
               : kind === "system_prompt_sha256"
                 ? { kind, scope, sha256 }
                 : { kind };
+      if (criteria.some((current) => JSON.stringify(current) === JSON.stringify(criterion)))
+        throw Error("duplicate condition");
       setCriteria(TaskCriteriaSchema.parse([...criteria, criterion]));
       edited.current = true;
       setOutcome(undefined);
@@ -79,6 +86,8 @@ function TaskOutcomeSession({ runId, source }: { runId: RunId; source: AgentSour
     }
   };
   const execute = async (action: "save" | "evaluate") => {
+    if (loading) return;
+    edited.current = true;
     setBusy(true);
     setError(undefined);
     try {
@@ -153,7 +162,7 @@ function TaskOutcomeSession({ runId, source }: { runId: RunId; source: AgentSour
       {criteria.length ? (
         <ol>
           {criteria.map((criterion, index) => (
-            <li key={`${index}:${criterion.kind}`}>
+            <li key={JSON.stringify(criterion)}>
               {description(criterion)}{" "}
               <button
                 type="button"
@@ -174,7 +183,7 @@ function TaskOutcomeSession({ runId, source }: { runId: RunId; source: AgentSour
       <div className="wa-task-verification-actions">
         <button
           type="button"
-          disabled={busy}
+          disabled={busy || loading}
           onClick={(event) => {
             if (event.isTrusted) void execute("save");
           }}
@@ -183,12 +192,12 @@ function TaskOutcomeSession({ runId, source }: { runId: RunId; source: AgentSour
         </button>
         <button
           type="button"
-          disabled={busy}
+          disabled={busy || loading}
           onClick={(event) => {
             if (event.isTrusted) void execute("evaluate");
           }}
         >
-          {busy ? "正在核验…" : "核验结果"}
+          {loading ? "正在读取核验条件…" : busy ? "正在核验…" : "核验结果"}
         </button>
       </div>
       {error ? <p role="alert">{error}</p> : null}
@@ -196,8 +205,8 @@ function TaskOutcomeSession({ runId, source }: { runId: RunId; source: AgentSour
         <div role="status">
           <strong>{statuses[outcome.status]}</strong>
           <p>{outcome.reason}</p>
-          {outcome.checks.map((check, index) => (
-            <p key={`${index}:${check.criterion.kind}`}>
+          {outcome.checks.map((check) => (
+            <p key={JSON.stringify(check.criterion)}>
               {statuses[check.status]} · {check.reason}
             </p>
           ))}

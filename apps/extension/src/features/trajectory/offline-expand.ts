@@ -34,7 +34,11 @@ function resolve(id,type) {
   if(!definition || definition.type!==type)throw Error('missing input '+id);
   return definition.data;
 }
-for(const row of await lines('session.jsonl'))if(row.type==='request') {
+const session=await lines('session.jsonl');
+const footer=session.findLast(row=>row.type==='session_end');
+const incomplete=!footer || footer.complete!==true || session.some(row=>row.reason==='request_capture_missing' || row.incomplete===true);
+if(incomplete)process.stderr.write('Source recording is incomplete; only saved requests were expanded.\n');
+for(const row of session)if(row.type==='request') {
   if(row.encoding!=='input_refs_v1' || row.incomplete)throw Error('incomplete request '+row.id);
   const data={...row.data};
   if(Object.hasOwn(row,'messageIds')) {
