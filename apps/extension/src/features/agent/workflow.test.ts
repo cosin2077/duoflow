@@ -183,7 +183,14 @@ describe("AgentWorkflow", () => {
     const workflow = new AgentWorkflow({
       database,
       supervisor,
-      loadProviderProfile: async () => profile,
+      loadProviderProfile: async () =>
+        ProviderProfileSchema.parse({
+          ...profile,
+          contextWindowByModel: {
+            [`${profile.baseUrl}\nagent-model`]: 1000000,
+            [`${profile.baseUrl}\nnext-model`]: 16384,
+          },
+        }),
       createProvider: (selected) => ({
         profile: selected,
         async *stream() {
@@ -208,6 +215,9 @@ describe("AgentWorkflow", () => {
     expect((await workflow.getSnapshot(started.run.id))?.run.providerModel).toBe("agent-model");
     gate.resolve();
     await workflow.waitForIdle(started.run.id);
+    expect((await workflow.getSnapshot(started.run.id, true))?.usageContext?.contextWindow).toBe(
+      16384,
+    );
     const next = await workflow.continueDraft(started.run.id, "second task", target());
     await workflow.waitForIdle(next.run.id);
     expect(models).toEqual(["agent-model", "next-model"]);

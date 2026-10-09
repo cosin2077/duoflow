@@ -39,6 +39,7 @@ import {
   validateSkillGuideParameters,
 } from "./skill-guides";
 import { defineTool, objectParameters } from "./tool-definition";
+import { SkillExecutionSchema, skillExecutionPrefix } from "./skill-execution";
 
 const KeySchema = z
   .string()
@@ -1178,6 +1179,7 @@ export class ToolStateService {
   async useSkillGuide(
     input: { name: string; scope: "global" | "site"; parameters: Record<string, unknown> },
     pageUrl: string,
+    invocation?: { call: Pick<ToolCall, "id" | "runId">; context: ToolExecutionContext },
   ): Promise<string> {
     const site = input.scope === "site" ? new URL(pageUrl).hostname : undefined;
     const key = skillGuideStorageKey(input.scope, site, input.name);
@@ -1213,7 +1215,37 @@ export class ToolStateService {
     if (parameterErrors.length) {
       throw domainError("INVALID_MESSAGE", parameterErrors.join("；"));
     }
-    return renderSkillGuide({ ...guide, parameters }, input.parameters);
+    const rendered = renderSkillGuide({ ...guide, parameters }, input.parameters);
+    if (invocation?.context.conversationId && invocation.context.taskCycleId) {
+      invocation.context.signal?.throwIfAborted();
+      const hash = await crypto.subtle.digest(
+        "SHA-256",
+        new TextEncoder().encode(JSON.stringify(guide)),
+      );
+      const receipt = SkillExecutionSchema.parse({
+        runId: invocation.call.runId,
+        conversationId: invocation.context.conversationId,
+        taskCycleId: invocation.context.taskCycleId,
+        callId: invocation.call.id,
+        origin: new URL(pageUrl).origin,
+        name: guide.name,
+        scope: guide.scope,
+        version: guide.version,
+        guideSha256: [...new Uint8Array(hash)]
+          .map((byte) => byte.toString(16).padStart(2, "0"))
+          .join(""),
+        inputKeys: Object.keys(input.parameters).sort(),
+        observedAt: this.now(),
+        stage: "guide-loaded",
+      });
+      invocation.context.signal?.throwIfAborted();
+      await this.database.globalState.put({
+        key: `${skillExecutionPrefix(receipt.conversationId, receipt.taskCycleId)}${receipt.callId}`,
+        value: receipt,
+        updatedAt: receipt.observedAt,
+      });
+    }
+    return rendered;
   }
 }
 
@@ -1421,7 +1453,7 @@ export function registerStateTools(
           .strict()
           .parse(call.arguments);
         return {
-          observation: await state.useSkillGuide(input, context.site),
+          observation: await state.useSkillGuide(input, context.site, { call, context }),
         };
       },
     )

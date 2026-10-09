@@ -4,33 +4,23 @@ import type { RemoteClient, RemoteEndpoint } from "./model.js";
 const ENDPOINT_TTL = 90_000;
 const ENDPOINT_MAX = 100;
 
-// HTTP lifecycle stays here; the coordinator only sees endpoint facts and change notifications.
+// HTTP request lifecycle and endpoint ownership stay here; pulls return immediately.
 export interface EndpointRegistry {
   begin(endpoint: RemoteEndpoint, signal?: AbortSignal): { signal: AbortSignal; finish(): void };
-  wait(waitMs: number, observed: number, signal: AbortSignal): Promise<void>;
-  notify(): void;
   sweep(): void;
-  revision(): number;
   closed(): boolean;
   all(): RemoteEndpoint[];
   disconnect(clientId: string, tabId?: string, documentId?: string): void;
   clients(): RemoteClient[];
-  activeLongPolls(): number;
+  activePulls(): number;
   shutdown(): void;
 }
 export function createEndpointRegistry(now: () => number): EndpointRegistry {
   const endpoints = new Map<string, RemoteEndpoint>();
   const polls = new Map<string, AbortController>();
   const documents = new Map<string, { sequence: number; documentId: string; seenAt: number }>();
-  const waiters = new Set<() => void>();
-  let revision = 0;
   let closed = false;
   const key = (endpoint: RemoteEndpoint) => JSON.stringify([endpoint.clientId, endpoint.tab.tabId]);
-  const notify = () => {
-    revision += 1;
-    for (const resolve of waiters) resolve();
-    waiters.clear();
-  };
   const sweep = () => {
     for (const [id, document] of documents) {
       if (!endpoints.has(id) && now() - document.seenAt > ENDPOINT_TTL) documents.delete(id);
@@ -60,7 +50,8 @@ export function createEndpointRegistry(now: () => number): EndpointRegistry {
       polls.get(id)?.abort();
       polls.delete(id);
     }
-    if (polls.has(id)) throw new AppError(409, "REMOTE_POLL_ACTIVE", "同一 Tab 已有长轮询");
+    if (polls.has(id))
+      throw new AppError(409, "REMOTE_POLL_ACTIVE", "同一 Tab 已有正在处理的 pull");
     if (!previous && endpoints.size >= 1000)
       throw new AppError(429, "REMOTE_ENDPOINT_LIMIT", "在线端点已达租户上限");
     if (
@@ -94,29 +85,9 @@ export function createEndpointRegistry(now: () => number): EndpointRegistry {
       },
     };
   };
-  const wait = (waitMs: number, observed: number, signal: AbortSignal) =>
-    new Promise<void>((resolve) => {
-      let timer: NodeJS.Timeout | undefined;
-      let done = false;
-      const finish = () => {
-        if (done) return;
-        done = true;
-        if (timer) clearTimeout(timer);
-        signal.removeEventListener("abort", finish);
-        waiters.delete(finish);
-        resolve();
-      };
-      waiters.add(finish);
-      signal.addEventListener("abort", finish, { once: true });
-      if (revision !== observed || closed || signal.aborted) finish();
-      else timer = setTimeout(finish, waitMs);
-    });
   return {
     begin,
-    wait,
-    notify,
     sweep,
-    revision: () => revision,
     closed: () => closed,
     all: () => {
       sweep();
@@ -133,7 +104,6 @@ export function createEndpointRegistry(now: () => number): EndpointRegistry {
         polls.get(id)?.abort();
         endpoints.delete(id);
       }
-      notify();
     },
     clients(): RemoteClient[] {
       sweep();
@@ -151,12 +121,11 @@ export function createEndpointRegistry(now: () => number): EndpointRegistry {
       }
       return [...clients.values()].sort((a, b) => a.clientId.localeCompare(b.clientId));
     },
-    activeLongPolls: () => waiters.size,
+    activePulls: () => polls.size,
     shutdown() {
       closed = true;
       for (const controller of polls.values()) controller.abort();
       endpoints.clear();
-      notify();
     },
   };
 }

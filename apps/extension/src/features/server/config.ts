@@ -203,7 +203,10 @@ export function buildServerConfigPayload(settings: SettingsSnapshot): ServerConf
       compactTimeoutSec: settings.agent.compactTimeoutSec,
       crossTabAutoRun: settings.agent.crossTabAutoRun,
       reasoningBankEnabled: settings.agent.reasoningBankEnabled,
-      trajectoryDetailedSse: settings.agent.trajectoryDetailedSse,
+      llmRequestRecordingEnabled: settings.agent.llmRequestRecordingEnabled,
+      trajectoryEnabled: settings.agent.trajectoryEnabled,
+      trajectoryMaxMiB: settings.agent.trajectoryMaxMiB,
+      trajectoryRetentionDays: settings.agent.trajectoryRetentionDays,
       resumePending: settings.agent.resumeInterruptedRuns,
       shotKey: settings.shortcuts.screenshot,
       shotMode: settings.shortcuts.screenshotMode,
@@ -376,8 +379,17 @@ export function applyServerConfigPayload(
       ...(typeof chat.reasoningBankEnabled === "boolean"
         ? { reasoningBankEnabled: chat.reasoningBankEnabled }
         : {}),
-      ...(typeof chat.trajectoryDetailedSse === "boolean"
-        ? { trajectoryDetailedSse: chat.trajectoryDetailedSse }
+      ...(typeof chat.llmRequestRecordingEnabled === "boolean"
+        ? { llmRequestRecordingEnabled: chat.llmRequestRecordingEnabled }
+        : {}),
+      ...(typeof chat.trajectoryEnabled === "boolean"
+        ? { trajectoryEnabled: chat.trajectoryEnabled }
+        : {}),
+      ...(typeof chat.trajectoryMaxMiB === "number"
+        ? { trajectoryMaxMiB: chat.trajectoryMaxMiB }
+        : {}),
+      ...(typeof chat.trajectoryRetentionDays === "number"
+        ? { trajectoryRetentionDays: chat.trajectoryRetentionDays }
         : {}),
       ...(typeof chat.resumePending === "boolean"
         ? { resumeInterruptedRuns: chat.resumePending }

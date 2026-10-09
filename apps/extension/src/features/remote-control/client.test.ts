@@ -193,10 +193,10 @@ describe("RemoteControlClient", () => {
       }),
     );
 
-    const previousPull = client.pull(25_000);
+    const previousPull = client.pull();
     await vi.waitFor(() => expect(fetcher).toHaveBeenCalledTimes(1));
     currentEndpoints = [replacement];
-    await client.pull(0);
+    await client.pull();
 
     expect(fetcher).toHaveBeenCalledTimes(2);
     resolvePrevious?.(response({ task: null, claimToken: "", cancelCommands: [] }));
@@ -489,7 +489,6 @@ describe("RemoteControlClient", () => {
     expect(calls[1]?.body).toMatchObject({
       endpoint: { documentId: "document-next", tab: { tabId: "7" } },
       registerOnly: true,
-      waitMs: 0,
     });
     expect(calls[2]?.body).toMatchObject({
       executionToken: "exec_1",
@@ -621,7 +620,7 @@ describe("RemoteControlClient", () => {
     try {
       await client.start();
       expect(fetcher).toHaveBeenCalledOnce();
-      expect(JSON.parse(String(fetcher.mock.calls[0]?.[1]?.body))).toMatchObject({ waitMs: 0 });
+      expect(JSON.parse(String(fetcher.mock.calls[0]?.[1]?.body))).not.toHaveProperty("waitMs");
       await vi.advanceTimersByTimeAsync(19_999);
       expect(fetcher).toHaveBeenCalledOnce();
       await vi.advanceTimersByTimeAsync(1);

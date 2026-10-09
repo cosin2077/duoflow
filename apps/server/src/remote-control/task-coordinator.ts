@@ -27,7 +27,6 @@ const EXECUTION_STALE_MS = 5 * 60 * 1000;
 const LATE_RESULT_WINDOW_MS = 5 * 60 * 1000;
 const ACTIVE_TASK_MAX = 1000;
 const TERMINAL_RETENTION_MS = 7 * 24 * 60 * 60 * 1000;
-const CANCEL_RETRY_MS = 25_000;
 const DEADLINE_STATUSES = new Set<RemoteTaskStatus>(["cancel_requested", "uncertain"]);
 
 type UnknownRecord = Record<string, unknown>;
@@ -37,7 +36,6 @@ export interface RemoteTaskStoreOptions {
   readonly storagePolicy?: import("../storage/storage-policy.js").StoragePolicy;
   readonly now?: () => number;
   readonly randomId?: (prefix: string) => string;
-  readonly beforeWaitForChange?: () => Promise<void>;
   readonly warn?: (message: string) => void;
 }
 
@@ -46,9 +44,7 @@ export interface RemoteTaskStore {
   get(taskId: string): Promise<PublicRemoteTask | null>;
   claim(
     client: unknown,
-    waitMs?: number,
-    signal?: AbortSignal,
-    registerOnly?: boolean,
+    options?: { signal?: AbortSignal; registerOnly?: boolean },
   ): Promise<{
     task: PublicRemoteTask | null;
     claimToken: string;
@@ -96,7 +92,7 @@ export interface RemoteTaskStore {
 export interface RemoteTaskStats {
   readonly statusCounts: Readonly<Partial<Record<RemoteTaskStatus, number>>>;
   readonly onlineClients: number;
-  readonly activeLongPolls: number;
+  readonly activePulls: number;
 }
 
 function record(value: unknown): UnknownRecord {
@@ -274,7 +270,6 @@ export function createRemoteTaskStore(options: RemoteTaskStoreOptions): RemoteTa
   const tasks = new Map<string, RemoteTask>();
   const idempotency = new Map<string, string>();
   const registry = createEndpointRegistry(now);
-  const cancelDeliveredAt = new Map<string, number>();
   let initializePromise: Promise<void> | undefined;
   let mutationQueue: Promise<unknown> = Promise.resolve();
 
@@ -298,7 +293,6 @@ export function createRemoteTaskStore(options: RemoteTaskStoreOptions): RemoteTa
     await initializePromise;
   };
 
-  const notify = registry.notify;
   const taskMatchesEndpoint = (
     task: Pick<RemoteTask, "action" | "target">,
     endpoint: RemoteEndpoint,
@@ -319,7 +313,6 @@ export function createRemoteTaskStore(options: RemoteTaskStoreOptions): RemoteTa
       if (task.finishedAt !== null && timestamp - task.finishedAt > TERMINAL_RETENTION_MS) {
         await repository.delete(task.taskId);
         tasks.delete(task.taskId);
-        cancelDeliveredAt.delete(task.taskId);
         if (task.idempotencyKey) idempotency.delete(task.idempotencyKey);
         changed += 1;
         continue;
@@ -377,7 +370,6 @@ export function createRemoteTaskStore(options: RemoteTaskStoreOptions): RemoteTa
       tasks.set(next.taskId, next);
       changed += 1;
     }
-    if (changed) notify();
     return { changed };
   };
 
@@ -435,7 +427,6 @@ export function createRemoteTaskStore(options: RemoteTaskStoreOptions): RemoteTa
         await persist(task);
         tasks.set(task.taskId, task);
         if (task.idempotencyKey) idempotency.set(task.idempotencyKey, task.taskId);
-        notify();
         return { task: exposeTask(task), created: true };
       });
     },
@@ -444,14 +435,12 @@ export function createRemoteTaskStore(options: RemoteTaskStoreOptions): RemoteTa
       await serialize(sweepLocked);
       return publicRemoteTask(tasks.get(taskId) ?? null);
     },
-    async claim(rawEndpoint, waitMs = 0, signal, registerOnly = false) {
+    async claim(rawEndpoint, { signal, registerOnly = false } = {}) {
       await initialize();
       const endpoint = normalizeEndpoint(rawEndpoint, now());
       const poll = registry.begin(endpoint, signal);
       try {
-        const deadline = now() + Math.max(0, Math.min(25_000, Number(waitMs) || 0));
-        while (!registry.closed() && !poll.signal.aborted) {
-          const observed = registry.revision();
+        if (!registry.closed() && !poll.signal.aborted) {
           const claimed = await serialize(async () => {
             if (registry.closed() || poll.signal.aborted) return null;
             await sweepLocked();
@@ -468,7 +457,6 @@ export function createRemoteTaskStore(options: RemoteTaskStoreOptions): RemoteTa
               Object.assign(refreshed, { blockedReason, updatedAt: now() });
               await persist(refreshed);
               tasks.set(refreshed.taskId, refreshed);
-              notify();
             }
             if (registerOnly) return null;
             const task = [...tasks.values()]
@@ -498,7 +486,8 @@ export function createRemoteTaskStore(options: RemoteTaskStoreOptions): RemoteTa
             tasks.set(next.taskId, next);
             return { task: exposeTask(next), claimToken };
           });
-          if (registry.closed() || poll.signal.aborted) break;
+          if (registry.closed() || poll.signal.aborted)
+            return { task: null, claimToken: "", cancelCommands: [] };
           if (registerOnly) return { task: null, claimToken: "", cancelCommands: [] };
           const cancelCommands = [...tasks.values()]
             .filter(
@@ -512,16 +501,7 @@ export function createRemoteTaskStore(options: RemoteTaskStoreOptions): RemoteTa
               executionToken: task.execution.token,
               tabId: task.execution.tabId,
             }));
-          const newCancellation = cancelCommands.some(({ taskId }) => {
-            const delivered = cancelDeliveredAt.get(taskId);
-            return delivered === undefined || now() - delivered >= CANCEL_RETRY_MS;
-          });
-          if (claimed || newCancellation || now() >= deadline) {
-            for (const { taskId } of cancelCommands) cancelDeliveredAt.set(taskId, now());
-            return { ...(claimed ?? { task: null, claimToken: "" }), cancelCommands };
-          }
-          await options.beforeWaitForChange?.();
-          await registry.wait(Math.max(1, deadline - now()), observed, poll.signal);
+          return { ...(claimed ?? { task: null, claimToken: "" }), cancelCommands };
         }
         return { task: null, claimToken: "", cancelCommands: [] };
       } finally {
@@ -863,8 +843,6 @@ export function createRemoteTaskStore(options: RemoteTaskStoreOptions): RemoteTa
         next.updatedAt = timestamp;
         await persist(next);
         tasks.set(next.taskId, next);
-        if (TERMINAL.has(next.status)) cancelDeliveredAt.delete(taskId);
-        notify();
         return { task: exposeTask(next), duplicate: false };
       });
     },
@@ -889,8 +867,6 @@ export function createRemoteTaskStore(options: RemoteTaskStoreOptions): RemoteTa
         next.updatedAt = timestamp;
         await persist(next);
         tasks.set(next.taskId, next);
-        cancelDeliveredAt.delete(taskId);
-        notify();
         return exposeTask(next);
       });
     },
@@ -915,7 +891,6 @@ export function createRemoteTaskStore(options: RemoteTaskStoreOptions): RemoteTa
         registry.disconnect(id, tabId, documentId);
         let changed = 0;
         for (const task of tasks.values()) {
-          if (task.execution?.clientId === id) cancelDeliveredAt.delete(task.taskId);
           const next = cloneTask(task);
           const timestamp = now();
           if (
@@ -937,7 +912,6 @@ export function createRemoteTaskStore(options: RemoteTaskStoreOptions): RemoteTa
           tasks.set(next.taskId, next);
           changed += 1;
         }
-        notify();
         return { disconnected: true, changed };
       });
     },
@@ -967,7 +941,7 @@ export function createRemoteTaskStore(options: RemoteTaskStoreOptions): RemoteTa
       return {
         statusCounts,
         onlineClients: registry.clients().length,
-        activeLongPolls: registry.activeLongPolls(),
+        activePulls: registry.activePulls(),
       };
     },
   };

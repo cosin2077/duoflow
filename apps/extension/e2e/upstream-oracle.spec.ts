@@ -10,6 +10,7 @@ const expectedGmApis = [
   "GM_getResourceText",
   "GM_getTab",
   "GM_getValue",
+  "GM_info",
   "GM_listValues",
   "GM_notification",
   "GM_openInTab",
@@ -34,11 +35,11 @@ test.afterAll(async () => {
 test("loads the exact upstream userscript with complete GM coverage", async () => {
   const oracle = await readUpstreamOracle();
 
-  expect(oracle.version).toBe("0.77.1");
+  expect(oracle.version).toBe("0.78.16");
   expect(oracle.sha256).toMatch(/^[0-9a-f]{64}$/u);
-  expect(oracle.serverVersion).toBe("0.22.1");
+  expect(oracle.serverVersion).toBe("0.23.0");
   expect(oracle.serverSha256).toBe(
-    "120cdcae351bd1b52f3b13e9ae2cbfb703a0f3c48c9e22861291605d67b24981",
+    "7bcbda7d5019d5c0df33c11223d427262f611b284e2de8cdaba343ec23893954",
   );
   expect(oracle.uiSha256).toBe("7bf62b5d575fafc3e5c25bceae7b1d642277e728bc1176097d744d22363f58df");
   expect(oracle.grantedGmApis).toEqual(expectedGmApis);
@@ -56,7 +57,7 @@ test("keeps supported historical and default current Oracle inputs separate", as
   expect(current.sha256).toBe("3e6eac1a201e9966cda5044e683b3dab5a8f5dc56081341c85a148f5bc43a0c2");
   expect(historical.serverVersion).toBe("0.22.0");
   expect(current.serverVersion).toBe("0.22.0");
-  expect((await readUpstreamOracle()).version).toBe("0.77.1");
+  expect((await readUpstreamOracle()).version).toBe("0.78.16");
 });
 
 test("provides an executable html2canvas resource fixture to the upstream loader", async ({
@@ -269,11 +270,13 @@ test("seeds and records deterministic GM storage, tab-opening, download, and net
   expect(result.state?.operations.map((operation) => operation.name)).toEqual([
     "GM_addValueChangeListener",
     "GM_getValue",
+    "GM_info",
     "GM_setValue",
     "GM_openInTab",
     "GM_download",
     "GM_xmlhttpRequest",
     "GM_getValue",
+    "GM_info",
   ]);
 });
 

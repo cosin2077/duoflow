@@ -489,8 +489,7 @@ export class DriveAuthBroker implements DriveAuthBrokerLike {
   }
 
   private applyToken(tx: PendingAuthorization, body: Record<string, unknown>): void {
-    const tokenBody = body.token && typeof body.token === "object" ? bodyRecord(body.token) : body;
-    const token = this.parseToken(tokenBody, tx.scope);
+    const token = this.parseToken(body, tx.scope);
     tx.status = "completed";
     tx.token = token;
     delete tx.handoffCode;

@@ -1,5 +1,7 @@
 import { decodeTrajectoryValue, hasMissingMarker, modelCaptureIncomplete } from "./analysis";
 import { summarizeTaskOutcomes } from "../agent/task-outcome";
+import { encodeRequestBody, type InputDefinition } from "./input-codec";
+import { OFFLINE_EXPAND_SCRIPT, RECORDING_FORMAT } from "./offline-expand";
 import type { TrajectorySnapshot } from "./recorder";
 import { createResponseAccumulator } from "./response";
 import { textChunks, type ZipInput } from "./zip";
@@ -41,6 +43,8 @@ export async function* sessionZipFiles(
       taskOutcomes,
       inputs.flatMap((input) => input.events.map((event) => event.taskCycleId).filter(Boolean)),
     );
+    const definitions = new Map<string, InputDefinition>();
+    const projectedRequests = new Map<string, Row>();
     const payloads = new Map(
       inputs.flatMap((input) =>
         input.payloads.map((row) => [`${input.manifest.traceId}:${row.hash}`, row.text] as const),
@@ -296,12 +300,27 @@ export async function* sessionZipFiles(
         data,
       };
     };
-    // Inspect every category before emitting any completeness footer. Assets remain
-    // deduplicated; projected rows are discarded so JSONL output still streams.
+    // Freeze projected references before emitting the dictionary or completeness footer.
     for (const event of events) {
       const row = project(event);
-      if (row) await assetize(row);
+      if (row) {
+        const projected = record(await assetize(row));
+        if (projected.type === "request") {
+          if (!hasMissingMarker(projected.data))
+            Object.assign(projected, await encodeRequestBody(record(projected.data), definitions));
+          projectedRequests.set(event.id, projected);
+        }
+      }
     }
+    yield {
+      path: `${prefix}/inputs.jsonl`,
+      chunks: (async function* () {
+        for (const definition of definitions.values())
+          yield* textChunks(JSON.stringify(definition) + "\n");
+      })(),
+    };
+    yield { path: `${prefix}/FORMAT.md`, chunks: textChunks(RECORDING_FORMAT) };
+    yield { path: `${prefix}/expand-requests.mjs`, chunks: textChunks(OFFLINE_EXPAND_SCRIPT) };
     for (const stream of ["session", "tools", "dom", "mouse", "network"] as const) {
       const rows = events.filter(
         (event) =>
@@ -314,7 +333,7 @@ export async function* sessionZipFiles(
           yield* textChunks(
             JSON.stringify({
               type: "session",
-              version: 2,
+              version: 3,
               sessionId,
               captureModes: [...new Set(inputs.map((i) => i.manifest.captureMode ?? "full"))],
               startedAt: new Date(
@@ -324,8 +343,9 @@ export async function* sessionZipFiles(
             }) + "\n",
           );
         for (const event of rows) {
-          const row = project(event);
-          if (row) yield* textChunks(JSON.stringify(await assetize(row)) + "\n");
+          const raw = project(event);
+          const row = projectedRequests.get(event.id) ?? (raw ? await assetize(raw) : undefined);
+          if (row) yield* textChunks(JSON.stringify(row) + "\n");
         }
         if (stream === "session") {
           for (const outcome of taskOutcomes)

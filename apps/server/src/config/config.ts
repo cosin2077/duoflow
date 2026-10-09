@@ -200,14 +200,14 @@ export function loadConfig(
     ...fileEnvironment,
     ...Object.fromEntries(Object.entries(environment).filter(([, value]) => value !== undefined)),
   };
-  const root = path.resolve(cliValue(argv, "--root") ?? env.WA_ROOT ?? env.ROOT ?? projectDir);
+  const root = path.resolve(cliValue(argv, "--root") ?? env.WA_ROOT ?? projectDir);
   const authFileArgument = cliValue(argv, "--auth-file");
   const authFileFromEnvironment = env.WA_AUTH_FILE?.trim() || undefined;
   const authFileExplicit = authFileArgument !== undefined || authFileFromEnvironment !== undefined;
   const authFile = path.resolve(
     authFileArgument ?? authFileFromEnvironment ?? path.join(root, "wa_auth_users.env"),
   );
-  const portRaw = cliValue(argv, "--port") ?? env.WA_PORT ?? env.PORT ?? "8787";
+  const portRaw = cliValue(argv, "--port") ?? env.WA_PORT ?? "8787";
   const basePath = normalizeBasePath(
     cliValue(argv, "--base-path") ?? (env.WA_BASE_PATH?.trim() || "/web-assist"),
     "WA_BASE_PATH",

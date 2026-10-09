@@ -64,7 +64,7 @@ async function withFixture(run) {
       "serializeToolResultForApi",
       "stableCapabilityHash",
       "toolDescriptorIdentity",
-      "runtimePluginEventAllowed",
+      "createUiContext",
       "buildSiteToolRegistrationManifest",
       "normalizeCustomToolRuntime",
       'runtime === "privileged"',

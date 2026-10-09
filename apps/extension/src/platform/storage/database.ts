@@ -295,6 +295,9 @@ export interface TrajectoryPayloadRecord {
   hash: string;
   text: string;
   bytes: number;
+  codec?: "gzip";
+  compressed?: ArrayBuffer;
+  rawBytes?: number;
 }
 
 interface LegacyToolVariableRecord {

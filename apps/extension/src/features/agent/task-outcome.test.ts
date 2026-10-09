@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { WebAssistDatabase } from "../../platform/storage/database";
 import { FileSystemService } from "./file-system";
 import { TaskOutcomeService } from "./task-outcome";
+import { SkillExecutionSchema, skillExecutionPrefix } from "./skill-execution";
 
 const databases: WebAssistDatabase[] = [];
 afterEach(async () => {
@@ -73,6 +74,35 @@ function setup() {
   };
 }
 describe("independent task outcomes", () => {
+  it("links loaded skill version and input scope to an independent evaluation of the exact run", async () => {
+    const h = setup(),
+      taskCycleId = h.snapshot.messages[0]?.id;
+    if (!taskCycleId) throw Error("task missing");
+    const receipt = SkillExecutionSchema.parse({
+      runId: h.snapshot.run.id,
+      conversationId: h.snapshot.conversation.id,
+      taskCycleId,
+      origin: "https://outcome.test",
+      callId: "skill-call",
+      name: "check_page",
+      scope: "global",
+      version: 2,
+      guideSha256: "0".repeat(64),
+      inputKeys: ["term"],
+      observedAt: 1,
+      stage: "guide-loaded",
+    });
+    await h.database.globalState.put({
+      key: `${skillExecutionPrefix(receipt.conversationId, taskCycleId)}${receipt.callId}`,
+      value: receipt,
+      updatedAt: 1,
+    });
+    await h.service.configure(h.snapshot, [{ kind: "page_text", text: "success" }]);
+    const outcome = await h.service.evaluate(h.snapshot);
+    expect(outcome.status).toBe("fail");
+    expect(outcome.skillExecutions).toEqual([receipt]);
+    expect(outcome.checks[0]?.source).toBe("page");
+  });
   it("binds a pending same-task evaluation to its own run before reading evidence", async () => {
     const h = setup();
     await h.service.configure(h.snapshot, [{ kind: "page_text", text: "actual" }]);

@@ -79,7 +79,7 @@ test("SIGTERM 唤醒服务并在截止时间内干净退出", async (t) => {
   assert.deepEqual(exit, { code: 0, signal: null });
 });
 
-test("SIGTERM 立即中止 Remote Control 长轮询", async (t) => {
+test("短轮询结束后 SIGTERM 正常关闭 Server", async (t) => {
   const root = await mkdtemp(path.join(tmpdir(), "wa-shutdown-pull-"));
   t.after(() => rm(root, { recursive: true, force: true }));
   const port = await freePort();
@@ -118,14 +118,18 @@ test("SIGTERM 立即中止 Remote Control 长轮询", async (t) => {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify({
-      client: { clientId: "client-a", leaderTabId: "tab-a", tabs: [] },
-      waitMs: 25_000,
+      endpoint: {
+        clientId: "client-a",
+        documentId: "document",
+        documentSequence: 1,
+        tab: { tabId: "tab-a" },
+      },
     }),
   }).catch(() => null);
   await new Promise((resolve) => setTimeout(resolve, 100));
   const startedAt = Date.now();
   child.kill("SIGTERM");
-  const exit = await waitForExit(child, "长轮询阻止 Server 退出");
+  const exit = await waitForExit(child, "pull 后 Server 未及时退出");
   await pull;
   assert.deepEqual(exit, { code: 0, signal: null });
   assert.ok(Date.now() - startedAt < 3000);

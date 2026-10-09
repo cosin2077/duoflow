@@ -27,14 +27,6 @@ async function fixture(t: TestContext, now?: () => number) {
   return { store, taskId: created.task.taskId, token: accepted.executionToken };
 }
 
-async function waitForPoll(store: Awaited<ReturnType<typeof fixture>>["store"]) {
-  for (let attempt = 0; attempt < 100; attempt++) {
-    if ((await store.stats()).activeLongPolls) return;
-    await new Promise((resolve) => setTimeout(resolve, 5));
-  }
-  assert.fail("long poll did not start");
-}
-
 test("失联任务的取消意图跨 sweep、disconnect 和 uncertain 事件保留", async (t) => {
   let now = 1_000_000;
   const { store, taskId, token } = await fixture(t, () => now);
@@ -59,47 +51,27 @@ test("uncertain 事件不能覆盖终态及结果", async (t) => {
   assert.equal((await store.get(taskId))?.result, "done");
 });
 
-test("取消立即返回正在等待的 pull", async (t) => {
-  const { store, taskId } = await fixture(t);
-  const pull = store.claim(client, 2000);
-  await waitForPoll(store);
-  const start = performance.now();
-  await store.cancel(taskId);
-  assert.equal((await pull).cancelCommands[0]?.taskId, taskId);
-  assert.ok(performance.now() - start < 1000, "取消不应等到 pull deadline");
-});
-
-test("未确认取消按长轮询周期重传，不让客户端空转", async (t) => {
-  const { store, taskId } = await fixture(t);
+test("取消在下一次短轮询中返回，并在确认前重复返回", async (t) => {
+  const { store, taskId, token } = await fixture(t);
+  assert.equal((await store.claim(client)).task, null);
   await store.cancel(taskId);
   assert.equal((await store.claim(client)).cancelCommands[0]?.taskId, taskId);
-  const start = performance.now();
-  const repeated = await store.claim(client, 300);
-  assert.equal(repeated.cancelCommands[0]?.taskId, taskId);
-  assert.ok(performance.now() - start >= 200, "重复取消不能立即返回形成空转");
+  assert.equal((await store.claim(client)).cancelCommands[0]?.taskId, taskId);
+  await store.transition(taskId, token, { sequence: 1, type: "cancelled" });
+  assert.equal((await store.claim(client)).cancelCommands.length, 0);
 });
 
-test("disconnect 终止旧 pull，旧请求不会重新登记或抢回任务", async (t) => {
+test("已中止的 pull 不认领任务；新请求可以正常连接", async (t) => {
   const { store } = await fixture(t);
-  const pull = store.claim(client, 300);
-  await waitForPoll(store);
   await store.disconnect(client.clientId);
-  await pull;
-  assert.deepEqual(await store.clients(), []);
-  assert.equal((await store.stats()).activeLongPolls, 0);
-  await store.claim(client);
-  assert.equal((await store.clients()).length, 1, "新请求仍能重新连接");
-});
-
-test("请求中止释放 pull，不再认领后续任务", async (t) => {
-  const { store } = await fixture(t);
   const controller = new AbortController();
-  const pull = store.claim(client, 300, controller.signal);
-  await waitForPoll(store);
   controller.abort();
   const created = await store.create({ action: "agent.run", input: { text: "later" } });
-  assert.equal((await pull).task, null);
+  assert.equal((await store.claim(client, { signal: controller.signal })).task, null);
   assert.equal((await store.get(created.task.taskId))?.status, "queued");
+  assert.deepEqual(await store.clients(), []);
+  assert.equal((await store.stats()).activePulls, 0);
+  assert.equal((await store.claim(client)).task?.taskId, created.task.taskId);
 });
 
 test("Remote Control 为 uncertain 和 cancel_requested 限定迟到窗口并释放 active limit", async (t) => {

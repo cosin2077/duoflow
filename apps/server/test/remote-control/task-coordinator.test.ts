@@ -186,37 +186,12 @@ test("事件 sequence 缺口明确拒绝，不能跳过未持久化事件", asyn
 
 test("文档序号允许新文档接管；旧登记和 disconnect 不影响新文档", async () => {
   const { store, endpoint } = await memoryStore();
-  await store.claim(endpoint(), 0);
+  await store.claim(endpoint());
   await store.claim(endpoint("tab-a", "new-document"));
   await assert.rejects(store.claim(endpoint()), /旧文档不能重新登记/);
   await assert.rejects(store.claim({ ...endpoint(), documentId: "forged" }), /旧文档不能重新登记/);
   await store.disconnect("browser", "tab-a", "document");
   assert.equal((await store.clients())[0]?.tabs[0]?.tabId, "tab-a");
-  await store.shutdown();
-});
-
-test("同一端点只有一个长轮询，中止后新文档可登记", async () => {
-  const { store, endpoint } = await memoryStore();
-  const controller = new AbortController();
-  const pending = store.claim(endpoint(), 5000, controller.signal);
-  for (let attempt = 0; attempt < 100 && !(await store.stats()).activeLongPolls; attempt++)
-    await new Promise((resolve) => setTimeout(resolve, 1));
-  await assert.rejects(store.claim(endpoint()), /已有长轮询/);
-  controller.abort();
-  await pending;
-  await store.claim(endpoint("tab-a", "new-document"));
-  await store.shutdown();
-});
-test("新文档序号中止旧 poll；旧请求不能认领随后创建的任务", async () => {
-  const { store, endpoint } = await memoryStore();
-  const old = store.claim(endpoint(), 5000);
-  for (let count = 0; count < 100 && !(await store.stats()).activeLongPolls; count++)
-    await new Promise((resolve) => setTimeout(resolve, 1));
-  await store.claim(endpoint("tab-a", "next"), 0, undefined, true);
-  assert.equal((await old).task, null);
-  const created = await store.create({ action: "agent.run", input: { text: "new document" } });
-  await assert.rejects(store.claim(endpoint()), /旧文档不能重新登记/);
-  assert.equal((await store.claim(endpoint("tab-a", "next"))).task?.taskId, created.task.taskId);
   await store.shutdown();
 });
 
@@ -253,7 +228,7 @@ test("开页持久化一次，经目标登记和 handoff 后才 accept", async (
     (await store.open(created.task.taskId, claimed.claimToken, endpoint())).duplicate,
     true,
   );
-  await store.claim(endpoint("destination"), 0, undefined, true);
+  await store.claim(endpoint("destination"), { registerOnly: true });
   const handoff = await store.handoff(created.task.taskId, endpoint("destination"));
   const accepted = await store.accept(created.task.taskId, handoff.claimToken, {
     clientId: "browser",
@@ -276,9 +251,9 @@ test("开页交接只允许一个目标 Tab，错误 origin 和过期不能接�
   });
   const claimed = await store.claim(endpoint());
   await store.open(created.task.taskId, claimed.claimToken, endpoint());
-  await store.claim(endpoint("destination"), 0, undefined, true);
+  await store.claim(endpoint("destination"), { registerOnly: true });
   const bad = { ...endpoint("bad"), tab: { tabId: "bad", url: "https://different.test/a" } };
-  await store.claim(bad, 0, undefined, true);
+  await store.claim(bad, { registerOnly: true });
   await assert.rejects(store.handoff(created.task.taskId, bad), /不匹配/);
   await store.handoff(created.task.taskId, endpoint("destination"));
   advance(120_001);
@@ -310,9 +285,9 @@ test("导航与恢复绑定原物理 Tab、目标 URL 和当前登记文档", as
     documentSequence: 2,
     tab: { tabId: "tab-a", url: "https://target.test/path?q=1", host: "target.test" },
   };
-  await store.claim(destination, 0, undefined, true);
+  await store.claim(destination, { registerOnly: true });
   const bad = { ...destination, tab: { ...destination.tab, tabId: "other" } };
-  await store.claim(bad, 0, undefined, true);
+  await store.claim(bad, { registerOnly: true });
   await assert.rejects(
     store.resume(created.task.taskId, accepted.executionToken, bad, "next-conv"),
     /不匹配/,

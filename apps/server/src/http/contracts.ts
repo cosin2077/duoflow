@@ -81,10 +81,9 @@ export const RemoteTaskCreateBodySchema = z.looseObject({
     .max(7 * 24 * 60 * 60 * 1000)
     .optional(),
 });
-export const RemotePullBodySchema = z.looseObject({
+export const RemotePullBodySchema = z.strictObject({
   endpoint: RemoteEndpointSchema,
   registerOnly: z.boolean().optional(),
-  waitMs: z.number().int().min(0).max(25_000).optional(),
 });
 export const RemoteDisconnectBodySchema = z.object({
   clientId: NonEmptyStringSchema,

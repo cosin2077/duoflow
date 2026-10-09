@@ -3,76 +3,207 @@ import { useEffect, useId, useRef, useState } from "react";
 import type { AgentSource } from "../agent/source";
 import { TaskCriteriaSchema, type TaskCriterion, type TaskOutcome } from "../agent/task-outcome";
 
-const labels:Record<TaskCriterion["kind"],string>={page_text:"页面出现指定文字",file_sha256:"文件原件哈希匹配",file_absent:"文件已不存在",system_prompt_sha256:"已保存Prompt正文哈希匹配",research_delivery:"研究交付物完整性"};
-const statuses={pass:"条件已通过",fail:"条件未通过",unknown:"尚未确认"};
-function description(criterion:TaskCriterion) {
-  if (criterion.kind==="page_text") return `${labels[criterion.kind]}：${criterion.text.slice(0,160)}`;
-  if (criterion.kind==="file_sha256" || criterion.kind==="file_absent") return `${labels[criterion.kind]}：${criterion.path}`;
-  if (criterion.kind==="system_prompt_sha256") return `${labels[criterion.kind]}：${criterion.scope==="global"?"全局":"本站"}`;
+const labels: Record<TaskCriterion["kind"], string> = {
+  page_text: "页面出现指定文字",
+  file_sha256: "文件原件哈希匹配",
+  file_absent: "文件已不存在",
+  system_prompt_sha256: "已保存Prompt正文哈希匹配",
+  research_delivery: "研究交付物完整性",
+};
+const statuses = { pass: "条件已通过", fail: "条件未通过", unknown: "尚未确认" };
+function description(criterion: TaskCriterion) {
+  if (criterion.kind === "page_text")
+    return `${labels[criterion.kind]}：${criterion.text.slice(0, 160)}`;
+  if (criterion.kind === "file_sha256" || criterion.kind === "file_absent")
+    return `${labels[criterion.kind]}：${criterion.path}`;
+  if (criterion.kind === "system_prompt_sha256")
+    return `${labels[criterion.kind]}：${criterion.scope === "global" ? "全局" : "本站"}`;
   return labels[criterion.kind];
 }
 
-export function TaskOutcomePanel({runId,source}:{runId:RunId;source:AgentSource}) {
-  const id=useId();
-  const [criteria,setCriteria]=useState<TaskCriterion[]>([]);
-  const [kind,setKind]=useState<TaskCriterion["kind"]>("page_text");
-  const [value,setValue]=useState("");
-  const [hash,setHash]=useState("");
-  const [scope,setScope]=useState<"global"|"site">("site");
-  const [outcome,setOutcome]=useState<TaskOutcome>();
-  const [error,setError]=useState<string>();
-  const [busy,setBusy]=useState(false);
-  const edited=useRef(false);
-  useEffect(()=>{
-    let active=true;
-    void source.getTaskOutcome?.(runId).then(result=>{
-      if (active && !edited.current) {setOutcome(result);setCriteria(result?.criteria ?? []);}
-    }).catch(()=>{if(active)setError("当前任务的核验记录暂不可读取");});
-    return ()=>{active=false;};
-  },[source,runId]);
-  if (!source.configureTaskOutcome || !source.evaluateTaskOutcome || !source.getTaskOutcome) return null;
-  const add=()=>{
+export function TaskOutcomePanel({ runId, source }: { runId: RunId; source: AgentSource }) {
+  return <TaskOutcomeSession key={runId} runId={runId} source={source} />;
+}
+function TaskOutcomeSession({ runId, source }: { runId: RunId; source: AgentSource }) {
+  const id = useId();
+  const [criteria, setCriteria] = useState<TaskCriterion[]>([]);
+  const [kind, setKind] = useState<TaskCriterion["kind"]>("page_text");
+  const [value, setValue] = useState("");
+  const [hash, setHash] = useState("");
+  const [scope, setScope] = useState<"global" | "site">("site");
+  const [outcome, setOutcome] = useState<TaskOutcome>();
+  const [error, setError] = useState<string>();
+  const [busy, setBusy] = useState(false);
+  const edited = useRef(false);
+  useEffect(() => {
+    let active = true;
+    void source
+      .getTaskOutcome?.(runId)
+      .then((result) => {
+        if (active && !edited.current) {
+          setOutcome(result);
+          setCriteria(result?.criteria ?? []);
+        }
+      })
+      .catch(() => {
+        if (active) setError("当前任务的核验记录暂不可读取");
+      });
+    return () => {
+      active = false;
+    };
+  }, [source, runId]);
+  if (!source.configureTaskOutcome || !source.evaluateTaskOutcome || !source.getTaskOutcome)
+    return null;
+  const add = () => {
     try {
-      const sha256=hash.trim().replace(/^sha256:/u,"").toLowerCase();
-      const criterion:TaskCriterion=kind==="page_text"?{kind,text:value}:
-        kind==="file_sha256"?{kind,path:value,sha256}:
-        kind==="file_absent"?{kind,path:value}:
-        kind==="system_prompt_sha256"?{kind,scope,sha256}:{kind};
-      setCriteria(TaskCriteriaSchema.parse([...criteria,criterion]));edited.current=true;setOutcome(undefined);setError(undefined);
-    } catch {setError("请填写有效条件：文字或文件路径不能为空，SHA-256需要64位十六进制，最多10项。");}
+      const sha256 = hash
+        .trim()
+        .replace(/^sha256:/u, "")
+        .toLowerCase();
+      const criterion: TaskCriterion =
+        kind === "page_text"
+          ? { kind, text: value }
+          : kind === "file_sha256"
+            ? { kind, path: value, sha256 }
+            : kind === "file_absent"
+              ? { kind, path: value }
+              : kind === "system_prompt_sha256"
+                ? { kind, scope, sha256 }
+                : { kind };
+      setCriteria(TaskCriteriaSchema.parse([...criteria, criterion]));
+      edited.current = true;
+      setOutcome(undefined);
+      setError(undefined);
+    } catch {
+      setError("请填写有效条件：文字或文件路径不能为空，SHA-256需要64位十六进制，最多10项。");
+    }
   };
-  const execute=async (action:"save"|"evaluate")=>{
-    setBusy(true);setError(undefined);
+  const execute = async (action: "save" | "evaluate") => {
+    setBusy(true);
+    setError(undefined);
     try {
-      const saved=await source.configureTaskOutcome?.(runId,criteria);
+      const saved = await source.configureTaskOutcome?.(runId, criteria);
       if (saved) setOutcome(saved);
-      if (action==="evaluate") {
-        const result=await source.evaluateTaskOutcome?.(runId);
+      if (action === "evaluate") {
+        const result = await source.evaluateTaskOutcome?.(runId);
         if (result) setOutcome(result);
       }
-    } catch (failure) {setError(failure instanceof Error?failure.message:"结果核验失败");}
-    finally {setBusy(false);}
+    } catch (failure) {
+      setError(failure instanceof Error ? failure.message : "结果核验失败");
+    } finally {
+      setBusy(false);
+    }
   };
-  return <details className="wa-task-verification">
-    <summary>结果核验{outcome?` · ${statuses[outcome.status]}`:""}</summary>
-    <p>每项条件从实际页面或持久数据重新读取。未指定条件或证据不足时保持未确认。</p>
-    <label htmlFor={`${id}-kind`}>验收方式</label>
-    <select id={`${id}-kind`} value={kind} disabled={busy} onChange={event=>setKind(event.target.value as TaskCriterion["kind"])}>
-      {Object.entries(labels).map(([key,label])=><option key={key} value={key}>{label}</option>)}
-    </select>
-    {kind==="page_text" || kind==="file_sha256" || kind==="file_absent" ? <label>
-      {kind==="page_text"?"预期文字":"当前会话文件路径"}
-      <input value={value} maxLength={kind==="page_text"?2000:1024} disabled={busy} onChange={event=>setValue(event.target.value)}/>
-    </label>:null}
-    {kind==="system_prompt_sha256"?<label>Prompt范围<select value={scope} disabled={busy} onChange={event=>setScope(event.target.value as "global"|"site")}><option value="site">本站</option><option value="global">全局</option></select></label>:null}
-    {kind==="file_sha256" || kind==="system_prompt_sha256"?<label>预期SHA-256<input value={hash} maxLength={71} disabled={busy} onChange={event=>setHash(event.target.value)} placeholder="64位十六进制"/></label>:null}
-    <button type="button" disabled={busy || criteria.length>=10} onClick={add}>添加条件</button>
-    {criteria.length?<ol>{criteria.map((criterion,index)=><li key={`${index}:${criterion.kind}`}>{description(criterion)} <button type="button" disabled={busy} aria-label={`删除验收条件 ${index+1}`} onClick={()=>{edited.current=true;setOutcome(undefined);setCriteria(current=>current.filter((_,position)=>position!==index));}}>删除</button></li>)}</ol>:null}
-    <div className="wa-task-verification-actions">
-      <button type="button" disabled={busy} onClick={event=>{if(event.isTrusted)void execute("save");}}>保存条件</button>
-      <button type="button" disabled={busy} onClick={event=>{if(event.isTrusted)void execute("evaluate");}}>{busy?"正在核验…":"核验结果"}</button>
-    </div>
-    {error?<p role="alert">{error}</p>:null}
-    {outcome?<div role="status"><strong>{statuses[outcome.status]}</strong><p>{outcome.reason}</p>{outcome.checks.map((check,index)=><p key={`${index}:${check.criterion.kind}`}>{statuses[check.status]} · {check.reason}</p>)}<small>核验时间：{new Date(outcome.updatedAt).toLocaleString()}</small></div>:null}
-  </details>;
+  return (
+    <details className="wa-task-verification">
+      <summary>结果核验{outcome ? ` · ${statuses[outcome.status]}` : ""}</summary>
+      <p>每项条件从实际页面或持久数据重新读取。未指定条件或证据不足时保持未确认。</p>
+      <label htmlFor={`${id}-kind`}>验收方式</label>
+      <select
+        id={`${id}-kind`}
+        value={kind}
+        disabled={busy}
+        onChange={(event) => setKind(event.target.value as TaskCriterion["kind"])}
+      >
+        {Object.entries(labels).map(([key, label]) => (
+          <option key={key} value={key}>
+            {label}
+          </option>
+        ))}
+      </select>
+      {kind === "page_text" || kind === "file_sha256" || kind === "file_absent" ? (
+        <label>
+          {kind === "page_text" ? "预期文字" : "当前会话文件路径"}
+          <input
+            value={value}
+            maxLength={kind === "page_text" ? 2000 : 1024}
+            disabled={busy}
+            onChange={(event) => setValue(event.target.value)}
+          />
+        </label>
+      ) : null}
+      {kind === "system_prompt_sha256" ? (
+        <label>
+          Prompt范围
+          <select
+            value={scope}
+            disabled={busy}
+            onChange={(event) => setScope(event.target.value as "global" | "site")}
+          >
+            <option value="site">本站</option>
+            <option value="global">全局</option>
+          </select>
+        </label>
+      ) : null}
+      {kind === "file_sha256" || kind === "system_prompt_sha256" ? (
+        <label>
+          预期SHA-256
+          <input
+            value={hash}
+            maxLength={71}
+            disabled={busy}
+            onChange={(event) => setHash(event.target.value)}
+            placeholder="64位十六进制"
+          />
+        </label>
+      ) : null}
+      <button type="button" disabled={busy || criteria.length >= 10} onClick={add}>
+        添加条件
+      </button>
+      {criteria.length ? (
+        <ol>
+          {criteria.map((criterion, index) => (
+            <li key={`${index}:${criterion.kind}`}>
+              {description(criterion)}{" "}
+              <button
+                type="button"
+                disabled={busy}
+                aria-label={`删除验收条件 ${index + 1}`}
+                onClick={() => {
+                  edited.current = true;
+                  setOutcome(undefined);
+                  setCriteria((current) => current.filter((_, position) => position !== index));
+                }}
+              >
+                删除
+              </button>
+            </li>
+          ))}
+        </ol>
+      ) : null}
+      <div className="wa-task-verification-actions">
+        <button
+          type="button"
+          disabled={busy}
+          onClick={(event) => {
+            if (event.isTrusted) void execute("save");
+          }}
+        >
+          保存条件
+        </button>
+        <button
+          type="button"
+          disabled={busy}
+          onClick={(event) => {
+            if (event.isTrusted) void execute("evaluate");
+          }}
+        >
+          {busy ? "正在核验…" : "核验结果"}
+        </button>
+      </div>
+      {error ? <p role="alert">{error}</p> : null}
+      {outcome ? (
+        <div role="status">
+          <strong>{statuses[outcome.status]}</strong>
+          <p>{outcome.reason}</p>
+          {outcome.checks.map((check, index) => (
+            <p key={`${index}:${check.criterion.kind}`}>
+              {statuses[check.status]} · {check.reason}
+            </p>
+          ))}
+          <small>核验时间：{new Date(outcome.updatedAt).toLocaleString()}</small>
+        </div>
+      ) : null}
+    </details>
+  );
 }

@@ -403,6 +403,12 @@ class PageAnnotationCard {
     this.cancelHover();
     this.hideTimer = this.document.defaultView?.setTimeout(() => {
       this.hideTimer = undefined;
+      if (
+        this.panel?.matches(":hover") ||
+        this.host?.shadowRoot?.activeElement ||
+        this.anchor === this.document.activeElement
+      )
+        return;
       this.hide();
     }, 250);
   }
@@ -494,8 +500,21 @@ class PageAnnotationCard {
     };
     panel.addEventListener("pointerenter", pointerEnter);
     panel.addEventListener("pointerleave", pointerLeave);
+    const focusIn = () => this.cancelHide();
+    const focusOut = (event: FocusEvent) => {
+      if (
+        event.relatedTarget instanceof Node &&
+        (panel.contains(event.relatedTarget) || this.isAnnotationTarget(event.relatedTarget))
+      )
+        return;
+      this.scheduleHide();
+    };
+    panel.addEventListener("focusin", focusIn);
+    panel.addEventListener("focusout", focusOut);
     this.disposers.push(() => panel.removeEventListener("pointerenter", pointerEnter));
     this.disposers.push(() => panel.removeEventListener("pointerleave", pointerLeave));
+    this.disposers.push(() => panel.removeEventListener("focusin", focusIn));
+    this.disposers.push(() => panel.removeEventListener("focusout", focusOut));
     const onPointerDown = (event: PointerEvent) => {
       if (event.button != null && event.button !== 0) return;
       this.pointerGesture = { x: event.clientX, y: event.clientY };
@@ -1463,6 +1482,7 @@ export class PageAnnotationRenderer {
       this.card.scheduleShow(grouped, anchor, pin, candidates, event);
     };
     const onPointerEnter = (event: PointerEvent) => {
+      this.card.cancelHide();
       if (event.pointerType === "touch" || this.isInteractionLocked()) return;
       if (!this.card.isPinned) show(false, event);
       else this.card.cancelHide();
@@ -1482,14 +1502,25 @@ export class PageAnnotationRenderer {
       event.preventDefault();
       show(true);
     };
+    const onFocus = () => {
+      if (!this.isInteractionLocked()) this.card.cancelHide();
+    };
+    const onBlur = (event: FocusEvent) => {
+      if (event.relatedTarget instanceof Node && this.cardHostContains(event.relatedTarget)) return;
+      this.card.scheduleHide();
+    };
     element.addEventListener("pointerenter", onPointerEnter);
     element.addEventListener("pointerleave", onPointerLeave);
     element.addEventListener("click", onClick);
     element.addEventListener("keydown", onKeyDown);
+    element.addEventListener("focus", onFocus);
+    element.addEventListener("blur", onBlur);
     this.listeners.push(() => element.removeEventListener("pointerenter", onPointerEnter));
     this.listeners.push(() => element.removeEventListener("pointerleave", onPointerLeave));
     this.listeners.push(() => element.removeEventListener("click", onClick));
     this.listeners.push(() => element.removeEventListener("keydown", onKeyDown));
+    this.listeners.push(() => element.removeEventListener("focus", onFocus));
+    this.listeners.push(() => element.removeEventListener("blur", onBlur));
   }
 
   private isInteractionLocked(): boolean {
