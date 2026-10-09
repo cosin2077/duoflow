@@ -87,6 +87,18 @@ function DraftComposer(
 }
 
 describe("conversation model command", () => {
+  it("preserves typing entered while the model command receipt is pending", async () => {
+    const user = userEvent.setup(),
+      pending = Promise.withResolvers<boolean>();
+    render(<DraftComposer onSend={vi.fn()} onModel={() => pending.promise} />);
+    const input = await screen.findByRole("textbox");
+    await user.type(input, "/model next-model");
+    await user.keyboard("{Enter}");
+    await user.clear(input);
+    await user.type(input, "new unsent draft");
+    await act(async () => pending.resolve(true));
+    expect(input).toHaveValue("new unsent draft");
+  });
   it("handles model query, set and clear without sending them to the Agent", async () => {
     const user = userEvent.setup(),
       onSend = vi.fn(),

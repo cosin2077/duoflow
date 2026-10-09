@@ -11,6 +11,11 @@ import {
 import { buildTrajectoryZip, trajectoryFilename } from "./export";
 import type { TrajectorySnapshot } from "./recorder";
 import { TaskOutcomeSchema } from "../agent/task-outcome";
+import { mkdtemp, writeFile, rm } from "node:fs/promises";
+import { execFile } from "node:child_process";
+import { promisify } from "node:util";
+import { tmpdir } from "node:os";
+import path from "node:path";
 
 function snapshot(): TrajectorySnapshot {
   return {
@@ -68,6 +73,55 @@ function snapshot(): TrajectorySnapshot {
 }
 
 describe("trajectory export", () => {
+  it("ships a runnable offline expander that restores every request including duplicate positions", async () => {
+    const value = snapshot(),
+      event = value.events[0];
+    if (!event) throw Error("missing");
+    const body = {
+      model: "test",
+      messages: [
+        { role: "user", content: "same" },
+        { role: "user", content: "same" },
+      ],
+      tools: null,
+      future: { unknown: true },
+    };
+    value.events = [
+      {
+        ...event,
+        type: "model.http_request",
+        data: { requestId: "one", body: JSON.stringify(body) },
+      },
+    ];
+    const files = readZip(new Uint8Array(await (await buildTrajectoryZip(value)).arrayBuffer()));
+    const directory = await mkdtemp(path.join(tmpdir(), "web-assist-v3-expand-"));
+    try {
+      for (const name of ["inputs.jsonl", "session.jsonl", "expand-requests.mjs"]) {
+        const bytes = files.get(`conversation-example/${name}`);
+        if (!bytes) throw Error("file missing");
+        await writeFile(path.join(directory, name), bytes);
+      }
+      const result = await promisify(execFile)(process.execPath, [
+        path.join(directory, "expand-requests.mjs"),
+        directory,
+      ]);
+      expect(JSON.parse(result.stdout).data).toEqual(body);
+      const definitions = new TextDecoder()
+        .decode(files.get("conversation-example/inputs.jsonl"))
+        .trim()
+        .split("\n");
+      expect(definitions).toHaveLength(2);
+      await writeFile(path.join(directory, "inputs.jsonl"), "");
+      await expect(
+        promisify(execFile)(process.execPath, [
+          path.join(directory, "expand-requests.mjs"),
+          directory,
+        ]),
+      ).rejects.toThrow();
+    } finally {
+      await rm(directory, { recursive: true, force: true });
+    }
+  });
   it("carries explicit task evidence and its time through ZIP, report and recorded replay", async () => {
     const value = snapshot(),
       event = value.events[0];
@@ -155,7 +209,7 @@ describe("trajectory export", () => {
     value.payloads = [];
     const files = readZip(new Uint8Array(await (await buildTrajectoryZip(value)).arrayBuffer()));
     const rows = new TextDecoder()
-      .decode(files.values().next().value)
+      .decode(files.get("conversation-example/session.jsonl"))
       .trim()
       .split("\n")
       .map((line) => JSON.parse(line));
@@ -182,7 +236,7 @@ describe("trajectory export", () => {
     ];
     const files = readZip(new Uint8Array(await (await buildTrajectoryZip(value)).arrayBuffer()));
     const rows = new TextDecoder()
-      .decode(files.values().next().value)
+      .decode(files.get("conversation-example/session.jsonl"))
       .trim()
       .split("\n")
       .map((line) => JSON.parse(line));
@@ -220,17 +274,24 @@ describe("trajectory export", () => {
       },
     ];
     const files = readZip(new Uint8Array(await (await buildTrajectoryZip(value)).arrayBuffer()));
-    expect([...files.keys()]).toEqual(["conversation-example/session.jsonl"]);
+    expect([...files.keys()]).toEqual([
+      "conversation-example/inputs.jsonl",
+      "conversation-example/FORMAT.md",
+      "conversation-example/expand-requests.mjs",
+      "conversation-example/session.jsonl",
+    ]);
     const rows = new TextDecoder()
       .decode(files.get("conversation-example/session.jsonl"))
       .trim()
       .split("\n")
       .map((line) => JSON.parse(line));
-    expect(rows[0]).toMatchObject({ type: "session", version: 2 });
+    expect(rows[0]).toMatchObject({ type: "session", version: 3 });
     expect(rows[1]).toMatchObject({
       type: "request",
       id: "wire1",
-      data: { messages: [{ role: "user", content: "hello" }] },
+      encoding: "input_refs_v1",
+      messageIds: expect.any(Array),
+      data: {},
     });
     expect(rows.at(-1)).toMatchObject({
       type: "session_end",
@@ -251,8 +312,15 @@ describe("trajectory export", () => {
     const files = readZip(
       new Uint8Array(await (await buildTrajectoryZip([first, second])).arrayBuffer()),
     );
-    expect([...files.keys()]).toEqual(["conversation-example/session.jsonl"]);
-    expect(new TextDecoder().decode(files.values().next().value)).toContain("run-second");
+    expect([...files.keys()]).toEqual([
+      "conversation-example/inputs.jsonl",
+      "conversation-example/FORMAT.md",
+      "conversation-example/expand-requests.mjs",
+      "conversation-example/session.jsonl",
+    ]);
+    expect(new TextDecoder().decode(files.get("conversation-example/session.jsonl"))).toContain(
+      "run-second",
+    );
   });
   it("deduplicates actual image bytes and emits tool/DOM/mouse/network JSONL streams", async () => {
     const value = snapshot(),
@@ -297,10 +365,10 @@ describe("trajectory export", () => {
     ];
     const files = readZip(new Uint8Array(await (await buildTrajectoryZip(value)).arrayBuffer()));
     expect([...files.keys()].filter((path) => path.includes("/assets/"))).toHaveLength(1);
-    expect([...files.keys()].filter((path) => path.endsWith(".jsonl"))).toHaveLength(5);
+    expect([...files.keys()].filter((path) => path.endsWith(".jsonl"))).toHaveLength(6);
     const asset = [...files].find(([name]) => name.includes("/assets/"));
     expect(new TextDecoder().decode(asset?.[1])).toBe("image");
-    const body = new TextDecoder().decode(files.get("conversation-example/session.jsonl"));
+    const body = new TextDecoder().decode(files.get("conversation-example/inputs.jsonl"));
     expect(body).not.toContain(image);
     expect(body.match(/assets\/[a-f0-9]+\.png/gu)).toHaveLength(2);
   });
@@ -338,7 +406,7 @@ describe("trajectory export", () => {
       });
       const files = readZip(new Uint8Array(await (await buildTrajectoryZip(value)).arrayBuffer()));
       for (const [name, bytes] of files)
-        if (name.endsWith(".jsonl")) {
+        if (name.endsWith(".jsonl") && !name.endsWith("/inputs.jsonl")) {
           const rows = new TextDecoder()
             .decode(bytes)
             .trim()
@@ -366,7 +434,9 @@ describe("trajectory export", () => {
     expect(blob.size).toBeLessThan(100000);
     const files = readZip(new Uint8Array(await blob.arrayBuffer()));
     expect(
-      new TextDecoder().decode(files.values().next().value).match(/"type":"request"/gu),
+      new TextDecoder()
+        .decode(files.get("conversation-example/session.jsonl"))
+        .match(/"type":"request"/gu),
     ).toHaveLength(24);
   });
   it("builds a decoded report with measured usage and leaves business success unevaluated", () => {

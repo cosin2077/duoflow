@@ -142,8 +142,12 @@ export function ResearchAnchorIcons({
       if (hoverCloseTimer.current !== undefined) window.clearTimeout(hoverCloseTimer.current);
       hoverCloseTimer.current = window.setTimeout(() => {
         hoverCloseTimer.current = undefined;
+        const focused = document.activeElement?.closest<HTMLElement>(
+          "[data-web-assist-anchor-control]",
+        );
+        if (focused?.dataset.webAssistAnchorControl === id) return;
         setActiveId((current) => (current === id ? undefined : current));
-      }, 120);
+      }, 250);
     };
     document.addEventListener("mouseover", handleMouseOver);
     document.addEventListener("mouseout", handleMouseOut);
@@ -215,7 +219,13 @@ export function ResearchAnchorIcons({
             )
               return;
             if (confirming || deleting) return;
-            setActiveId((current) => (current === record.id ? undefined : current));
+            const control = event.currentTarget;
+            if (hoverCloseTimer.current !== undefined) window.clearTimeout(hoverCloseTimer.current);
+            hoverCloseTimer.current = window.setTimeout(() => {
+              hoverCloseTimer.current = undefined;
+              if (!control.contains(document.activeElement))
+                setActiveId((current) => (current === record.id ? undefined : current));
+            }, 250);
           };
           const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
             if (event.key === "Escape" && confirming && !deleting) {
@@ -276,7 +286,14 @@ export function ResearchAnchorIcons({
               onMouseLeave={(event) => {
                 if (event.currentTarget.contains(document.activeElement)) return;
                 if (confirming || deleting) return;
-                setActiveId((current) => (current === record.id ? undefined : current));
+                const control = event.currentTarget;
+                if (hoverCloseTimer.current !== undefined)
+                  window.clearTimeout(hoverCloseTimer.current);
+                hoverCloseTimer.current = window.setTimeout(() => {
+                  hoverCloseTimer.current = undefined;
+                  if (!control.contains(document.activeElement))
+                    setActiveId((current) => (current === record.id ? undefined : current));
+                }, 250);
               }}
               onFocusCapture={activateActions}
               onBlurCapture={onBlur}

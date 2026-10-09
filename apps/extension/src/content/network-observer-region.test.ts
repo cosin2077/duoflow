@@ -8,7 +8,9 @@ import {
   PAGE_OBSERVER_CHANNEL,
 } from "./network-observer";
 
-const source = (await readUpstreamFile()).toString("utf8");
+const source = (
+  await readUpstreamFile(undefined, undefined, "c2c8c4798c513d6bd58f08a476cbc8f98bc539c8")
+).toString("utf8");
 const region = source.split("\n").slice(27981, 28311).join("\n");
 function upstreamFunction(name: string) {
   const start = source.indexOf(`  function ${name}(`);

@@ -3,9 +3,9 @@ import { readUpstreamFile } from "../../../../scripts/upstream-snapshot.mjs";
 
 // Committed input; concurrent sibling edits cannot change a browser comparison.
 const expectedBaseline = {
-  clientSha256: "03c18612fb7e977d0eb6f5a82c791c05c7c0d92e86889647735bf192a9bcab2e",
-  serverVersion: "0.22.1",
-  serverSha256: "120cdcae351bd1b52f3b13e9ae2cbfb703a0f3c48c9e22861291605d67b24981",
+  clientSha256: "dcc2e13d86ff93786d1c8f9ae86618b964a70af0ee826558ccfa5f836d114285",
+  serverVersion: "0.23.0",
+  serverSha256: "7bcbda7d5019d5c0df33c11223d427262f611b284e2de8cdaba343ec23893954",
   uiSha256: "7bf62b5d575fafc3e5c25bceae7b1d642277e728bc1176097d744d22363f58df",
 } as const;
 
@@ -17,6 +17,7 @@ export const supportedGmApis = new Set([
   "GM_getTab",
   "GM_getResourceText",
   "GM_getValue",
+  "GM_info",
   "GM_listValues",
   "GM_notification",
   "GM_openInTab",
@@ -55,9 +56,9 @@ interface OracleCookie {
 }
 
 export async function readUpstreamOracle(
-  clientBaseline: "0.75.8" | "0.76.8" | "0.77.1" = "0.77.1",
+  clientBaseline: "0.75.8" | "0.76.8" | "0.78.16" = "0.78.16",
 ): Promise<UpstreamOracleSource> {
-  // All default comparisons use the committed 0.77.1 baseline; historical inputs stay explicit.
+  // All default comparisons use the committed 0.78.16 baseline; historical inputs stay explicit.
   const candidate = clientBaseline === "0.76.8";
   const commit = candidate
     ? "79969d2fc28219dc318e0c0534d44f97e6715eab"
@@ -97,9 +98,9 @@ export async function readUpstreamOracle(
     sha256,
     version,
     grantedGmApis,
-    serverVersion: clientBaseline === "0.77.1" ? expectedBaseline.serverVersion : "0.22.0",
+    serverVersion: clientBaseline === "0.78.16" ? expectedBaseline.serverVersion : "0.22.0",
     serverSha256:
-      clientBaseline === "0.77.1"
+      clientBaseline === "0.78.16"
         ? expectedBaseline.serverSha256
         : "e1389265d64d24291e1fabb43ded6126fb183dff633ab213d4b811021ed4ffe7",
     uiSha256,
@@ -128,6 +129,7 @@ function installGmOracleShim(seed: UpstreamOracleSeed = {}): void {
       unsupportedCalls: string[];
     };
     unsafeWindow?: Window;
+    GM_info?: { downloadMode: string; scriptHandler: string; version: string };
     GM_getValue?: (key: string, fallback?: unknown) => unknown;
     GM_getResourceText?: (name: string) => string;
     GM_setValue?: (key: string, value: unknown) => void;
@@ -197,6 +199,11 @@ function installGmOracleShim(seed: UpstreamOracleSeed = {}): void {
   };
   oracleWindow.__waOracle = state;
   oracleWindow.unsafeWindow = window;
+  oracleWindow.GM_info = {
+    downloadMode: "browser",
+    scriptHandler: "Web Assist Oracle fixture",
+    version: "0",
+  };
   const values = new Map<string, unknown>(Object.entries(structuredClone(seed.storage ?? {})));
   const tab: Record<string, unknown> = structuredClone(seed.tab ?? {});
   const html2canvasResourceFixture = [

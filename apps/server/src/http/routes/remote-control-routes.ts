@@ -69,14 +69,10 @@ export async function registerRemoteControlRoutes(
       try {
         return RemotePullResponseSchema.parse({
           ok: true,
-          ...(await context
-            .getTenant(request)
-            .remote.claim(
-              request.body.endpoint,
-              request.body.waitMs ?? 0,
-              controller.signal,
-              request.body.registerOnly,
-            )),
+          ...(await context.getTenant(request).remote.claim(request.body.endpoint, {
+            signal: controller.signal,
+            registerOnly: request.body.registerOnly === true,
+          })),
         });
       } finally {
         reply.raw.removeListener("close", abort);

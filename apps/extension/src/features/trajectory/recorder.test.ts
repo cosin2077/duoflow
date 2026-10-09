@@ -80,6 +80,76 @@ afterEach(async () => {
 });
 
 describe("TrajectoryRecorder", () => {
+  it("deduplicates v3 definitions across Worker recreation and retries an aborted transaction atomically", async () => {
+    const database = createDatabase(),
+      configured = settings(true),
+      first = new TrajectoryRecorder(database, configured);
+    const agentRun = run("v3"),
+      input = messages(agentRun.conversationId),
+      body = {
+        messages: [
+          { role: "user", content: "same task" },
+          { role: "user", content: "same task" },
+        ],
+        tools: [],
+        model: "model",
+      };
+    const context = first.startRun({ run: agentRun, messages: input });
+    if (!context) throw Error("context missing");
+    await first.flush();
+    const put = vi
+      .spyOn(database.trajectoryEvents, "put")
+      .mockRejectedValueOnce(new DOMException("retry this transaction", "AbortError"));
+    first.record(context, "model.http_request", { requestId: "first", body });
+    first.endRun(agentRun.id);
+    await first.flush();
+    put.mockRestore();
+    await first.dispose();
+    const second = new TrajectoryRecorder(database, configured),
+      next = { ...agentRun, id: createId("run") };
+    const nextContext = second.startRun({ run: next, messages: input });
+    if (!nextContext) throw Error("context missing");
+    second.record(nextContext, "model.http_request", { requestId: "second", body });
+    second.endRun(next.id);
+    await second.flush();
+    expect(
+      (await database.trajectoryPayloads.toArray()).filter((row) => /^[mt]_/.test(row.hash)),
+    ).toHaveLength(2);
+    expect(
+      (await database.trajectoryEvents.toArray()).filter(
+        (row) => row.type === "model.http_request",
+      ),
+    ).toHaveLength(2);
+    const snapshot = await second.snapshot(nextContext.traceRecordId);
+    expect(snapshot.manifest.integrity.failureReasons).toEqual([]);
+    expect((await second.latestRequest(agentRun.conversationId)).record.body).toEqual(body);
+    await second.dispose();
+  });
+  it("rejects corrupted immutable v3 input definitions rather than exporting a wrong latest request", async () => {
+    const database = createDatabase(),
+      recorder = new TrajectoryRecorder(database, settings(true));
+    const agentRun = run("v3-corrupt"),
+      context = recorder.startRun({ run: agentRun, messages: messages(agentRun.conversationId) });
+    if (!context) throw Error("missing");
+    recorder.record(context, "model.http_request", {
+      requestId: "corrupt",
+      body: { messages: [{ role: "user", content: "original" }] },
+    });
+    recorder.endRun(agentRun.id);
+    await recorder.flush();
+    const row = await database.trajectoryPayloads
+      .filter((row) => row.hash.startsWith("m_"))
+      .first();
+    if (!row) throw Error("definition missing");
+    const definition = JSON.parse(row.text);
+    definition.data.content = "corrupt";
+    await database.trajectoryPayloads.put({ ...row, text: JSON.stringify(definition) });
+    await expect(recorder.latestRequest(agentRun.conversationId)).rejects.toThrow(
+      "输入定义缺失或损坏",
+    );
+    expect((await recorder.snapshot(context.traceRecordId)).manifest.complete).toBe(false);
+    await recorder.dispose();
+  });
   it("exports only independently saved outcomes bound to the recorded run and task, with secrets redacted", async () => {
     const database = createDatabase(),
       recorder = new TrajectoryRecorder(database, settings(true), () => 100);

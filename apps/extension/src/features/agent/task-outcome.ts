@@ -4,6 +4,7 @@ import type { WebAssistDatabase } from "../../platform/storage/database";
 import type { FileSystemService } from "./file-system";
 import { verifyResearchArtifacts } from "./research-verification";
 import { currentTaskCycleId } from "./task-usage";
+import { SkillExecutionSchema, skillExecutionPrefix } from "./skill-execution";
 
 const digest = z.string().regex(/^[a-f0-9]{64}$/u);
 const path = z.string().trim().min(1).max(1024);
@@ -48,6 +49,7 @@ export const TaskOutcomeSchema = z
     runtimeStatus: z.string(),
     criteria: TaskCriteriaSchema,
     checks: z.array(CheckSchema).max(10),
+    skillExecutions: z.array(SkillExecutionSchema).max(50).default([]),
     reason: z.string().max(240),
     updatedAt: z.number().finite().nonnegative(),
   })
@@ -153,24 +155,30 @@ export class TaskOutcomeService {
   async configure(snapshot: AgentSessionSnapshot, raw: unknown): Promise<TaskOutcome> {
     const context = binding(snapshot),
       criteria = TaskCriteriaSchema.parse(raw);
-    const result = TaskOutcomeSchema.parse({
-      ...context,
-      configurationId: crypto.randomUUID(),
-      declaredBy: "trusted-ui",
-      scope: "declared-conditions",
-      status: "unknown",
-      runtimeStatus: snapshot.run.status,
-      criteria,
-      checks: [],
-      reason: criteria.length ? "尚未独立核验" : "未指定验收条件",
-      updatedAt: this.now(),
+    return this.options.database.transaction("rw", this.options.database.globalState, async () => {
+      const key = taskOutcomeKey(context.conversationId, context.taskCycleId);
+      const previous = TaskOutcomeSchema.safeParse(
+        (await this.options.database.globalState.get(key))?.value,
+      );
+      const result = TaskOutcomeSchema.parse({
+        ...context,
+        configurationId: crypto.randomUUID(),
+        declaredBy: "trusted-ui",
+        scope: "declared-conditions",
+        status: "unknown",
+        runtimeStatus: snapshot.run.status,
+        criteria,
+        checks: [],
+        reason: criteria.length ? "尚未独立核验" : "未指定验收条件",
+        updatedAt: Math.max(this.now(), previous.success ? previous.data.updatedAt + 1 : 0),
+      });
+      await this.options.database.globalState.put({
+        key: taskOutcomeKey(context.conversationId, context.taskCycleId),
+        value: result,
+        updatedAt: result.updatedAt,
+      });
+      return result;
     });
-    await this.options.database.globalState.put({
-      key: taskOutcomeKey(context.conversationId, context.taskCycleId),
-      value: result,
-      updatedAt: result.updatedAt,
-    });
-    return result;
   }
   async evaluate(snapshot: AgentSessionSnapshot): Promise<TaskOutcome> {
     const context = binding(snapshot),
@@ -194,7 +202,7 @@ export class TaskOutcomeService {
           status: "unknown",
           checks: [],
           reason: "正在独立核验",
-          updatedAt: this.now(),
+          updatedAt: Math.max(this.now(), previous.updatedAt + 1),
         });
         await this.options.database.globalState.put({
           key,
@@ -345,12 +353,27 @@ export class TaskOutcomeService {
       : checks.length && checks.every((check) => check.status === "pass")
         ? "pass"
         : "unknown";
+    const skillRows = await this.options.database.globalState
+      .where("key")
+      .startsWith(skillExecutionPrefix(context.conversationId, context.taskCycleId))
+      .sortBy("updatedAt");
+    const skillExecutions = skillRows
+      .flatMap((row) => {
+        const parsed = SkillExecutionSchema.safeParse(row.value);
+        return parsed.success &&
+          parsed.data.runId === context.runId &&
+          parsed.data.origin === context.origin
+          ? [parsed.data]
+          : [];
+      })
+      .slice(-50);
     const result = TaskOutcomeSchema.parse({
       ...saved,
       ...context,
       runtimeStatus: snapshot.run.status,
       status,
       checks,
+      skillExecutions,
       reason:
         status === "pass"
           ? "指定验收条件全部通过"
@@ -368,6 +391,7 @@ export class TaskOutcomeService {
         throw domainError("REVISION_CONFLICT", "验收条件已变化，请重新核验");
       if (parsed.data.evaluationId !== saved.evaluationId)
         throw domainError("REVISION_CONFLICT", "已有更新的核验，请使用最新结果");
+      result.updatedAt = Math.max(this.now(), parsed.data.updatedAt + 1);
       await this.options.database.globalState.put({
         key,
         value: result,

@@ -9,7 +9,9 @@ import {
   PAGE_CONSOLE_FLUSH_CHANNEL,
 } from "./page-console-channel";
 
-const source = (await readUpstreamFile()).toString("utf8");
+const source = (
+  await readUpstreamFile(undefined, undefined, "c2c8c4798c513d6bd58f08a476cbc8f98bc539c8")
+).toString("utf8");
 const region = source.split("\n").slice(29863, 29893).join("\n");
 const expectedHash = "4ce03d7c0a9dce9805912c6034b9462ab63a08c8937a6e67ac8ed5bb5ba7119f";
 const levels = ["log", "info", "warn", "error", "debug"] as const;

@@ -274,7 +274,10 @@ describe("Server config sync", () => {
       agent: {
         ...current.agent,
         showAdvancedSettings: true,
-        trajectoryDetailedSse: true,
+        llmRequestRecordingEnabled: true,
+        trajectoryEnabled: true,
+        trajectoryMaxMiB: 64,
+        trajectoryRetentionDays: 7,
       },
     });
 
@@ -283,8 +286,8 @@ describe("Server config sync", () => {
 
     expect(payload.chatSettings.showAdvancedSettings).toBe(true);
     expect(restored.agent.showAdvancedSettings).toBe(true);
-    expect(payload.chatSettings.trajectoryDetailedSse).toBe(true);
-    expect(restored.agent.trajectoryDetailedSse).toBe(true);
+    expect(payload.chatSettings.llmRequestRecordingEnabled).toBe(true);
+    expect(restored.agent.llmRequestRecordingEnabled).toBe(true);
     expect(
       applyServerConfigPayload(exported, {
         app: "web-assist",

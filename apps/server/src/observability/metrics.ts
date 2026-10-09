@@ -21,7 +21,7 @@ interface HttpMetric {
 export interface MetricsSnapshot {
   readonly remoteTaskCounts: Readonly<Partial<Record<RemoteTaskStatus, number>>>;
   readonly onlineClients: number;
-  readonly activeLongPolls: number;
+  readonly activePulls: number;
   readonly storageUsageBytes: number;
   readonly diskAvailableBytes: number;
 }
@@ -76,8 +76,8 @@ export class MetricsRegistry {
     lines.push(
       "# TYPE web_assist_remote_clients_online gauge",
       `web_assist_remote_clients_online ${snapshot.onlineClients}`,
-      "# TYPE web_assist_remote_long_polls_active gauge",
-      `web_assist_remote_long_polls_active ${snapshot.activeLongPolls}`,
+      "# TYPE web_assist_remote_pulls_active gauge",
+      `web_assist_remote_pulls_active ${snapshot.activePulls}`,
       "# TYPE web_assist_storage_usage_bytes gauge",
       `web_assist_storage_usage_bytes ${snapshot.storageUsageBytes}`,
       "# TYPE web_assist_disk_available_bytes gauge",

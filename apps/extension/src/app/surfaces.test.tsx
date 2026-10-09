@@ -214,7 +214,7 @@ describe("SidePanelApp", () => {
     expect(agentSource.get).toHaveBeenCalledWith(selected.id);
   });
 
-  it("shows a trusted approval prompt and resolves the exact pending tool", async () => {
+  it("shows the approval prompt and rejects synthetic approval clicks", async () => {
     const selected = run("paused", 10);
     const agentSource = {
       get: vi.fn(async () => undefined),
@@ -249,7 +249,7 @@ describe("SidePanelApp", () => {
     expect(await screen.findByRole("heading", { name: "需要批准的操作" })).toBeInTheDocument();
     expect(screen.getByText("run_js")).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "批准并继续" }));
-    expect(agentSource.resolveApproval).toHaveBeenCalledWith(selected.id, "approve");
+    expect(agentSource.resolveApproval).not.toHaveBeenCalled();
   });
 });
 

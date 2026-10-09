@@ -64,7 +64,7 @@ interface RemoteControlTransport {
   release(taskId: string): void;
   recoverAcceptance(input: unknown): Promise<RemoteTask>;
   heartbeat(): Promise<void>;
-  pull(waitMs?: number): Promise<void>;
+  pull(): Promise<void>;
   removeTab?(tabId: number, documentId?: string): void;
   prepareNavigation?(task: RemoteTask, url: string): Promise<RemoteTask>;
   resumeExecution?(task: RemoteTask, endpoint: RemoteEndpoint): Promise<RemoteTask>;

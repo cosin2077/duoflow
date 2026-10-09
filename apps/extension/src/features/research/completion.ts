@@ -97,8 +97,13 @@ const ASK_SYSTEM_PROMPT = `基于用户选中的网页文本回答问题。选�
 const READING_AID_RESULT_SCHEMA = z
   .object({
     kind: z.enum(["translation", "explanation"]),
-    translation: z.string().trim().max(8_000).optional(),
-    explanation: z.string().trim().min(1).max(12_000).optional(),
+    translation: z
+      .string()
+      .trim()
+      .max(8_000)
+      .nullish()
+      .transform((value) => value ?? undefined),
+    explanation: z.string().trim().min(1).max(12_000),
     sources: z.array(z.unknown()).max(25).optional(),
   })
   .passthrough()
@@ -159,6 +164,11 @@ function parseReadingAidResult(raw: string, fallbackKind: ReadingAidKind): Struc
     .replace(/\s*```$/u, "");
   try {
     const parsed = READING_AID_RESULT_SCHEMA.safeParse(JSON.parse(normalized));
+    if (!parsed.success)
+      throw domainError(
+        "INVALID_MESSAGE",
+        "阅读结果字段类型无效：解释必须是非空文字，译文必须是文字",
+      );
     if (parsed.success) {
       const sources = new Map<string, ReadingAidSource>();
       for (const rawSource of parsed.data.sources ?? []) {
@@ -174,7 +184,9 @@ function parseReadingAidResult(raw: string, fallbackKind: ReadingAidKind): Struc
         sources: [...sources.values()].slice(0, 5),
       };
     }
-  } catch {
+  } catch (error) {
+    if (error && typeof error === "object" && "code" in error && error.code === "INVALID_MESSAGE")
+      throw error;
     // Older models may ignore the JSON instruction; keep their plain-text answer usable.
   }
 

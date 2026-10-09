@@ -126,6 +126,7 @@ import {
 } from "./task-usage";
 import { type UsageCounters, usageCounters } from "./usage-counters";
 import { taskOutcomeConversationPrefix } from "./task-outcome";
+import { skillExecutionPrefix } from "./skill-execution";
 
 const StartAgentInputSchema = z
   .object({
@@ -2122,6 +2123,10 @@ export class AgentWorkflow {
           .where("key")
           .startsWith(taskOutcomeConversationPrefix(snapshot.conversation.id))
           .delete();
+        await this.options.database.globalState
+          .where("key")
+          .startsWith(skillExecutionPrefix(snapshot.conversation.id))
+          .delete();
         if (guard) {
           const [current, anchor] = await Promise.all([
             this.options.database.conversations.get(snapshot.conversation.id),
@@ -2312,7 +2317,12 @@ export class AgentWorkflow {
     let usageContext = aggregate.conversation.stats?.usageContext;
     if (includeUsageContext && (!this.active.has(runId) || terminalStatuses.has(run.status))) {
       try {
-        const profile = await this.options.loadProviderProfile(undefined, run.target?.url);
+        const profile = ProviderProfileSchema.parse({
+          ...(await this.options.loadProviderProfile(undefined, run.target?.url)),
+          ...(aggregate.conversation.modelOverride
+            ? { model: aggregate.conversation.modelOverride }
+            : {}),
+        });
         const contextWindow = resolveProviderContextWindow(profile);
         const runtime = await this.options.loadRuntimeContext?.(
           run.target?.url ?? "about:blank",

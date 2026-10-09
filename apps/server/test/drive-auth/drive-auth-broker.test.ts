@@ -101,7 +101,7 @@ test("Drive broker 拒绝带 query 的服务地址，避免路径拼接产生错
   );
 });
 
-test("Drive broker 兼容 handoff start 顶层省略 scope，但要求授权 URL 带精确权限", async () => {
+test("Drive broker 按当前 handoff start 契约从授权 URL 核对精确权限", async () => {
   const broker = new DriveAuthBroker({
     baseUrl: "https://drive-auth.example.test",
     apiKey: "broker-secret",

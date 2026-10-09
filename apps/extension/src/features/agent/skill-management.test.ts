@@ -3,6 +3,8 @@ import { afterEach, describe, expect, it } from "vitest";
 import { WebAssistDatabase } from "../../platform/storage/database";
 import { SkillGuideSchema, skillGuideStorageKey } from "./skill-guides";
 import { ToolStateService } from "./state-tools";
+import { createId } from "@web-assist/contracts";
+import { skillExecutionPrefix } from "./skill-execution";
 
 const databases: WebAssistDatabase[] = [];
 function setup() {
@@ -30,6 +32,52 @@ const guide = () => ({
 });
 
 describe("independent guide management", () => {
+  it("records the actual loaded guide version and parameter names without retaining values or claiming execution success", async () => {
+    const { run, state, database, context } = setup();
+    const created = await run({
+      action: "create",
+      scope: "global",
+      skill: {
+        ...guide(),
+        parameters: {
+          type: "object",
+          properties: { term: { type: "string" } },
+          required: ["term"],
+          additionalProperties: false,
+        },
+      },
+    });
+    const published = await run({
+      action: "publish",
+      scope: "global",
+      name: "check_page",
+      expectedVersion: created.version,
+      expectedRevision: created.revision,
+    });
+    const conversationId = createId("conversation"),
+      taskCycleId = createId("message"),
+      callId = createId("tool"),
+      runId = createId("run");
+    await state.useSkillGuide(
+      { name: "check_page", scope: "global", parameters: { term: "private-parameter-value" } },
+      context.site,
+      { call: { id: callId, runId }, context: { ...context, conversationId, taskCycleId } },
+    );
+    const records = await database.globalState
+      .where("key")
+      .startsWith(skillExecutionPrefix(conversationId, taskCycleId))
+      .toArray();
+    expect(records).toHaveLength(1);
+    expect(records[0]?.value).toMatchObject({
+      runId,
+      callId,
+      inputKeys: ["term"],
+      version: published.version,
+      stage: "guide-loaded",
+    });
+    expect(JSON.stringify(records)).not.toContain("private-parameter-value");
+    expect(records[0]?.value).not.toHaveProperty("status", "success");
+  });
   it("creates drafts, gets exact guides, publishes and disables without exposing executable Tools", async () => {
     const { run, state } = setup();
     await state.saveSkill(

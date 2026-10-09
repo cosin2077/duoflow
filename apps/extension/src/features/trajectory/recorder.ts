@@ -1,5 +1,6 @@
 import type { AgentRun, CanonicalMessage, SettingsSnapshot } from "@web-assist/contracts";
 import { SettingsSnapshotSchema } from "@web-assist/contracts";
+import Dexie from "dexie";
 import type {
   TrajectoryEventRecord,
   TrajectoryPayloadRecord,
@@ -16,6 +17,14 @@ import {
   type TaskOutcomeStatus,
 } from "../agent/task-outcome";
 import { decodeTrajectoryValue, hasMissingMarker, modelCaptureIncomplete } from "./analysis";
+import {
+  encodeRequestBody,
+  expandRequestBody,
+  inputDefinitions,
+  isEncodedRequestBody,
+  type InputDefinition,
+} from "./input-codec";
+import { packTrajectoryPayload, unpackTrajectoryPayload } from "./payload-codec";
 
 export type TrajectoryContext = {
   traceId: string;
@@ -78,8 +87,8 @@ type EncodedValue = {
 
 const MAX_EVENT_BYTES = 48 * 1024;
 const MAX_PAYLOAD_BYTES = 96 * 1024;
-const MAX_PENDING_PER_TRACE = 4 * 1024 * 1024;
-const MAX_PENDING_TOTAL = 8 * 1024 * 1024;
+const MAX_PENDING_PER_TRACE = 64 * 1024 * 1024;
+const MAX_PENDING_TOTAL = 128 * 1024 * 1024;
 const MAX_DEPTH = 64;
 const MAX_NODES = 30_000;
 const LARGE_STRING_BYTES = 512;
@@ -595,12 +604,9 @@ export class TrajectoryRecorder {
     const currentUserMessage = input.messages.findLast((message) => message.role === "user");
     const taskCycleId =
       input.taskCycleId ?? currentUserMessage?.taskCycleId ?? currentUserMessage?.id ?? "";
-    const traceId =
-      parent?.traceId ??
-      (taskCycleId.startsWith("message_")
-        ? `trace_${taskCycleId.slice("message_".length)}`
-        : this.makeId("trace"));
+    const traceId = parent?.traceId ?? `trace_${input.run.conversationId}`;
     const recordId = traceRecordId(scope, storageOrigin, traceId);
+    if (this.failedTraceIds.has(recordId)) return null;
     const context: TrajectoryContext = {
       traceId,
       traceRecordId: recordId,
@@ -666,6 +672,7 @@ export class TrajectoryRecorder {
           await this.database.trajectoryTraces.add(row);
           return;
         }
+        if (current.failureReasons.includes("quota")) throw Error("trajectory_storage_limit");
         current.activeRuns = [
           ...current.activeRuns.filter((item) => item.runId !== runId),
           {
@@ -854,18 +861,22 @@ export class TrajectoryRecorder {
       this.logicalIds.set(context.runId, data.logicalRequestId);
     const sequence = (this.sequences.get(context.traceRecordId) ?? 0) + 1;
     this.sequences.set(context.traceRecordId, sequence);
-    const approximateBytes =
-      Math.min(estimateSize(data, MAX_EVENT_BYTES + 1), MAX_EVENT_BYTES) + 256;
+    const approximateBytes = estimateSize(data, MAX_INPUT_STRING_BYTES + 1) + 256;
     const secrets = [...textSecrets(this.settings), ...redactionSecrets];
     const capturedAt = this.now();
     const capturedContext = { ...context };
     this.enqueue(context, approximateBytes, async () => {
       let captured = data;
       let requestIncomplete = false;
+      const definitions = new Map<string, InputDefinition>();
       if (type === "model.http_request" && data && typeof data === "object" && "body" in data) {
         const projected = encodeValue(data.body, secrets, true);
         requestIncomplete = projected.missing;
-        captured = { ...data, body: JSON.stringify(projected.data), incomplete: requestIncomplete };
+        const body =
+          projected.data && typeof projected.data === "object" && !Array.isArray(projected.data)
+            ? await encodeRequestBody(projected.data as Record<string, unknown>, definitions)
+            : { $missing: true, reason: "invalid_request_body" };
+        captured = { ...data, body, incomplete: requestIncomplete };
       }
       const safe = encodeValue(captured, secrets);
       safe.missing ||= requestIncomplete;
@@ -881,6 +892,16 @@ export class TrajectoryRecorder {
           };
         }),
       );
+      for (const definition of definitions.values()) {
+        const text = JSON.stringify(definition);
+        payloadRecords.push({
+          id: `${context.traceRecordId}:${definition.id}`,
+          traceRecordId: context.traceRecordId,
+          hash: definition.id,
+          text,
+          bytes: utf8Size(text),
+        });
+      }
       const payloadByText = new Map(
         [...safe.payloads.keys()].map((key, index) => [key, payloadRecords[index]?.hash ?? ""]),
       );
@@ -927,7 +948,23 @@ export class TrajectoryRecorder {
         missing: safe.missing,
         redacted: safe.redacted,
       };
-      await this.persistEvent(context, event, payloadRecords);
+      const packed = await Promise.all(payloadRecords.map(packTrajectoryPayload));
+      for (let attempt = 0; ; attempt++) {
+        try {
+          await this.persistEvent(context, event, packed);
+          break;
+        } catch (error) {
+          const name = error instanceof Error ? error.name : "";
+          if (
+            attempt >= 2 ||
+            !["AbortError", "UnknownError", "InvalidStateError", "DatabaseClosedError"].includes(
+              name,
+            )
+          )
+            throw error;
+          if (!this.database.isOpen()) await this.database.open();
+        }
+      }
     });
     return true;
   }
@@ -1118,7 +1155,7 @@ export class TrajectoryRecorder {
   private async readSnapshot(traceRecordId: string): Promise<TrajectorySnapshot> {
     const trace = await this.database.trajectoryTraces.get(traceRecordId);
     if (!trace) throw new Error("执行轨迹不存在");
-    const [events, payloads, outcomeRows] = await Promise.all([
+    const [events, storedPayloads, outcomeRows] = await Promise.all([
       this.database.trajectoryEvents
         .where("traceRecordId")
         .equals(traceRecordId)
@@ -1129,6 +1166,7 @@ export class TrajectoryRecorder {
         .startsWith(taskOutcomeConversationPrefix(trace.conversationId))
         .sortBy("updatedAt"),
     ]);
+    const payloads = await Dexie.waitFor(Promise.all(storedPayloads.map(unpackTrajectoryPayload)));
     // Historical evaluations precede the current configuration when timestamps
     // tie, so reconfiguration correctly changes the latest status to unknown.
     outcomeRows.sort(
@@ -1157,6 +1195,33 @@ export class TrajectoryRecorder {
     const taskOutcomes = [...outcomesByEvaluation.values()];
     const active = trace.activeRuns.some((run) => run.leaseUntil > this.now());
     const payloadByHash = new Map(payloads.map((row) => [row.hash, row.text]));
+    const definitions = inputDefinitions(payloadByHash);
+    for (const event of events)
+      if (event.type === "model.http_request") {
+        const value = decodeTrajectoryValue(event.data, payloadByHash);
+        if (
+          !value ||
+          typeof value !== "object" ||
+          !("body" in value) ||
+          !isEncodedRequestBody(value.body)
+        )
+          continue;
+        try {
+          event.data = {
+            ...value,
+            body: JSON.stringify(
+              await Dexie.waitFor(expandRequestBody(value.body, (id) => definitions.get(id))),
+            ),
+          };
+        } catch {
+          event.data = {
+            ...value,
+            body: { $missing: true, reason: "recording_input_invalid" },
+            incomplete: true,
+          };
+          event.missing = true;
+        }
+      }
     const truncated = events.some((event) => {
       const data = decodeTrajectoryValue(event.data, payloadByHash);
       return (
@@ -1258,7 +1323,8 @@ export class TrajectoryRecorder {
               .where("traceRecordId")
               .equals(recordId)
               .toArray();
-            found = new Map(rows.map((row) => [row.hash, row.text]));
+            const decodedRows = await Dexie.waitFor(Promise.all(rows.map(unpackTrajectoryPayload)));
+            found = new Map(decodedRows.map((row) => [row.hash, row.text]));
             payloadCache.set(recordId, found);
           }
           return found;
@@ -1338,6 +1404,16 @@ export class TrajectoryRecorder {
             )
           )
             throw new LatestRequestError("最新模型请求缺少可确认的实际快照，不能回退导出旧请求");
+        }
+        if (isEncodedRequestBody(value.body)) {
+          try {
+            const definitions = inputDefinitions(await payloadsFor(latest.traceRecordId));
+            value.body = JSON.stringify(
+              await Dexie.waitFor(expandRequestBody(value.body, (id) => definitions.get(id))),
+            );
+          } catch {
+            throw new LatestRequestError("最新LLM请求输入定义缺失或损坏");
+          }
         }
         if (typeof value.body !== "string" || value.incomplete === true)
           throw new LatestRequestError("最新LLM请求正文缺失或不完整");
@@ -1423,7 +1499,14 @@ export class TrajectoryRecorder {
     this.pendingTotal += bytes;
     const chain = (this.chains.get(key) ?? Promise.resolve())
       .then(operation)
-      .catch(() => this.fail(context, "storage_write_failed"))
+      .catch((error: unknown) =>
+        this.fail(
+          context,
+          error instanceof Error && error.message === "trajectory_storage_limit"
+            ? "quota"
+            : "storage_write_failed",
+        ),
+      )
       .finally(() => {
         this.pendingByTrace.set(key, Math.max(0, (this.pendingByTrace.get(key) ?? 0) - bytes));
         this.pendingTotal = Math.max(0, this.pendingTotal - bytes);
@@ -1446,9 +1529,20 @@ export class TrajectoryRecorder {
       async () => {
         const trace = await this.database.trajectoryTraces.get(context.traceRecordId);
         if (!trace) throw new Error("trajectory trace missing");
+        if (await this.database.trajectoryEvents.get(event.id)) return;
         const existingPayloads = await this.database.trajectoryPayloads.bulkGet(
           payloads.map((payload) => payload.id),
         );
+        for (let index = 0; index < payloads.length; index++) {
+          const previous = existingPayloads[index],
+            payload = payloads[index];
+          if (previous && payload) {
+            const [before, after] = await Dexie.waitFor(
+              Promise.all([unpackTrajectoryPayload(previous), unpackTrajectoryPayload(payload)]),
+            );
+            if (before.text !== after.text) throw Error("recording_input_collision");
+          }
+        }
         const newPayloadBytes = payloads.reduce(
           (sum, payload, index) => sum + (existingPayloads[index] ? 0 : payload.bytes),
           0,

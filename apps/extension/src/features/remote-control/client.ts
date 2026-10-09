@@ -222,7 +222,7 @@ export class RemoteControlClient {
       .catch(() => undefined);
   }
 
-  async pull(waitMs = 0): Promise<void> {
+  async pull(): Promise<void> {
     if (this.lifecycle.signal.aborted) return;
     const settings = await this.options.settings();
     if (!settings.url) return;
@@ -230,7 +230,7 @@ export class RemoteControlClient {
       RemoteEndpointSchema.parse(input),
     );
     const results = await Promise.allSettled(
-      endpoints.map((endpoint) => this.pollEndpoint(settings, endpoint, waitMs)),
+      endpoints.map((endpoint) => this.pollEndpoint(settings, endpoint)),
     );
     const errors = results.flatMap((result) =>
       result.status === "rejected" ? [result.reason] : [],
@@ -282,7 +282,6 @@ export class RemoteControlClient {
     await this.request(settings, "/remote-control/pull", "POST", {
       endpoint,
       registerOnly: true,
-      waitMs: 0,
     });
     const response = await this.request(
       settings,
@@ -382,14 +381,10 @@ export class RemoteControlClient {
     );
   }
 
-  private async pollEndpoint(
-    settings: ServerSettings,
-    endpoint: RemoteEndpoint,
-    waitMs: number,
-  ): Promise<void> {
+  private async pollEndpoint(settings: ServerSettings, endpoint: RemoteEndpoint): Promise<void> {
     const key = endpointKey(endpoint);
     if (this.polling.has(key)) return;
-    const operation = this.pullEndpoint(settings, endpoint, waitMs);
+    const operation = this.pullEndpoint(settings, endpoint);
     this.polling.set(key, operation);
     try {
       await operation;
@@ -398,17 +393,12 @@ export class RemoteControlClient {
     }
   }
 
-  private async pullEndpoint(
-    settings: ServerSettings,
-    endpoint: RemoteEndpoint,
-    waitMs: number,
-  ): Promise<void> {
+  private async pullEndpoint(settings: ServerSettings, endpoint: RemoteEndpoint): Promise<void> {
     const openingTaskId = this.options.openingTaskId(endpoint);
     let raw: unknown;
     if (openingTaskId) {
       await this.request(settings, "/remote-control/pull", "POST", {
         endpoint,
-        waitMs: 0,
         registerOnly: true,
       });
       const handoff = await this.request(
@@ -426,7 +416,6 @@ export class RemoteControlClient {
     } else {
       const response = await this.request(settings, "/remote-control/pull", "POST", {
         endpoint,
-        waitMs,
       });
       raw = await response.json();
     }

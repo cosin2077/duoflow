@@ -101,13 +101,13 @@ export async function readServerProject(
 }
 
 export const UPSTREAM_BASELINE = Object.freeze({
-  clientVersion: "0.77.1",
-  extensionVersion: "0.77.1",
-  clientSha256: "03c18612fb7e977d0eb6f5a82c791c05c7c0d92e86889647735bf192a9bcab2e",
-  clientToolContractSha256: "f9a4178ad5100c352520dfd2b9dbc7ea83256f6b29359132ee06bb2990802e7b",
+  clientVersion: "0.78.16",
+  extensionVersion: "0.78.16",
+  clientSha256: "dcc2e13d86ff93786d1c8f9ae86618b964a70af0ee826558ccfa5f836d114285",
+  clientToolContractSha256: "b5ec5aeaaaebcd3e51cec0e47d23abee3923fefe1889a7179acfc679fbfda43b",
   uiReferenceSha256: "7bf62b5d575fafc3e5c25bceae7b1d642277e728bc1176097d744d22363f58df",
-  behaviorTestsCount: 74,
-  behaviorTestsSha256: "e0c84b748b45718340bab3220cdba22aa8e4787a04c6f7b6f1583d3ff386311d",
+  behaviorTestsCount: 75,
+  behaviorTestsSha256: "ea31ffcbae975653bc6ea906124c8caa624d03b79a2319be28ee32ddb1b9f91b",
   clientTools: [
     "add_element",
     "analyze_image",
@@ -213,6 +213,7 @@ export const UPSTREAM_BASELINE = Object.freeze({
     "holdToExplainEnabled",
     "llmHeaders",
     "llmRequestMode",
+    "llmRequestRecordingEnabled",
     "maxConversations",
     "maxOutputTokens",
     "maxTurns",
@@ -245,7 +246,6 @@ export const UPSTREAM_BASELINE = Object.freeze({
     "siteMemoryRecordsRaw",
     "siteOverrides",
     "siteToolsRaw",
-    "trajectoryDetailedSse",
     "trajectoryEnabled",
     "trajectoryMaxMiB",
     "trajectoryRetentionDays",
@@ -253,8 +253,8 @@ export const UPSTREAM_BASELINE = Object.freeze({
     "visionModel",
     "xlateModel",
   ],
-  serverVersion: "0.22.1",
-  serverSha256: "120cdcae351bd1b52f3b13e9ae2cbfb703a0f3c48c9e22861291605d67b24981",
+  serverVersion: "0.23.0",
+  serverSha256: "7bcbda7d5019d5c0df33c11223d427262f611b284e2de8cdaba343ec23893954",
   serverTools: [
     "server_fetch",
     "server_fetch_batch",
@@ -359,11 +359,7 @@ const CLIENT_CAPABILITIES = Object.freeze({
     "审批后坐标命中目标已变化",
     "点击前坐标命中目标已变化",
   ],
-  dynamicCapabilities: [
-    "stableCapabilityHash",
-    "toolDescriptorIdentity",
-    "runtimePluginEventAllowed",
-  ],
+  dynamicCapabilities: ["stableCapabilityHash", "toolDescriptorIdentity", "createUiContext"],
   dynamicToolRuntimeDomains: [
     // 0.62.x exposes registration through the page bridge and the persisted
     // site-tool compiler; the older requestToolRegistration helper no longer

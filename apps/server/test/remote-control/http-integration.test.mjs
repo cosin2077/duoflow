@@ -105,7 +105,6 @@ test("Remote Control 完成 create -> pull -> accept -> running -> completed", a
       documentSequence: 1,
       tab: { tabId: "tab-a", host: "example.test", state: "idle" },
     },
-    waitMs: 0,
   });
   const pulled = await pulledResponse.json();
   assert.equal(pulledResponse.status, 200);
@@ -205,7 +204,6 @@ test("Remote Control 任务按鉴权用户隔离且取消 queued 任务", async 
         documentSequence: 1,
         tab: { tabId: "tab-b", host: "example.test" },
       },
-      waitMs: 0,
     },
     bob,
   );
@@ -268,8 +266,8 @@ test("RemoteTaskStore 竞争认领一次，claim 过期后允许重新认领且�
     tab: { tabId: "tab-a", host: "example.test" },
   };
   const [first, competing] = await Promise.all([
-    store.claim(client, 0),
-    store.claim({ ...client, tab: { tabId: "tab-b", host: "example.test" } }, 0),
+    store.claim(client),
+    store.claim({ ...client, tab: { tabId: "tab-b", host: "example.test" } }),
   ]);
   const claimed = first.task ? first : competing;
   const empty = first.task ? competing : first;
@@ -277,7 +275,7 @@ test("RemoteTaskStore 竞争认领一次，claim 过期后允许重新认领且�
   assert.equal(empty.task, null);
 
   clock += 30_001;
-  const reclaimed = await store.claim(client, 0);
+  const reclaimed = await store.claim(client);
   assert.equal(reclaimed.task.taskId, created.task.taskId);
   assert.notEqual(reclaimed.claimToken, claimed.claimToken);
   await assert.rejects(
@@ -514,36 +512,6 @@ test("RemoteTaskStore create 写盘失败不留下内存任务或占用 idempote
   assert.equal(retried.task.taskId, "rt-2");
 });
 
-test("RemoteTaskStore 长轮询不会丢失查空后、注册等待前到达的任务通知", async (t) => {
-  const root = await mkdtemp(path.join(tmpdir(), "wa-remote-store-wakeup-race-"));
-  t.after(() => rm(root, { recursive: true, force: true }));
-  let store;
-  let injected = false;
-  store = createRemoteTaskStore({
-    root,
-    async beforeWaitForChange() {
-      if (injected) return;
-      injected = true;
-      await store.create({
-        action: "agent.run",
-        target: { clientId: "client-a" },
-        input: { text: "arrived in race window" },
-      });
-    },
-  });
-
-  const pull = store.claim(
-    { clientId: "client-a", documentId: "document", documentSequence: 1, tab: { tabId: "tab-a" } },
-    5_000,
-  );
-  const result = await Promise.race([
-    pull,
-    new Promise((_, reject) => setTimeout(() => reject(new Error("lost wake-up")), 150)),
-  ]);
-
-  assert.equal(result.task.input.text, "arrived in race window");
-});
-
 test("RemoteTaskStore 执行 Client 失联满 5 分钟后才标记 uncertain", async (t) => {
   const root = await mkdtemp(path.join(tmpdir(), "wa-remote-store-stale-window-"));
   t.after(() => rm(root, { recursive: true, force: true }));
@@ -592,7 +560,7 @@ test("RemoteTaskStore 执行 Tab 仍在线但 5 分钟无事件时仍标记 unce
   });
 
   clock += 4 * 60 * 1000;
-  await store.claim(client, 0);
+  await store.claim(client);
   clock += 60 * 1000;
 
   assert.equal((await store.get(created.task.taskId)).status, "uncertain");

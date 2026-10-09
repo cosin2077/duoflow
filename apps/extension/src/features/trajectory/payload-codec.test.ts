@@ -1,0 +1,21 @@
+// @vitest-environment node
+import { describe, expect, it } from "vitest";
+import { packTrajectoryPayload, unpackTrajectoryPayload } from "./payload-codec";
+describe("recording payload compression", () => {
+  it("stores physical gzip bytes and transparently restores full Unicode text", async () => {
+    const text = "完整输入🙂".repeat(10000),
+      row = {
+        id: "one",
+        traceRecordId: "trace",
+        hash: "hash",
+        text,
+        bytes: new TextEncoder().encode(text).byteLength,
+      };
+    const packed = await packTrajectoryPayload(row);
+    expect(packed.codec).toBe("gzip");
+    expect(packed.text).toBe("");
+    expect(packed.bytes).toBeLessThan(row.bytes / 10);
+    expect((await unpackTrajectoryPayload(packed)).text).toBe(text);
+    await expect(unpackTrajectoryPayload({ ...packed, rawBytes: 1 })).rejects.toThrow();
+  });
+});

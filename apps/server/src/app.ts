@@ -290,7 +290,7 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
     const snapshot: MetricsSnapshot = {
       remoteTaskCounts: {},
       onlineClients: 0,
-      activeLongPolls: 0,
+      activePulls: 0,
       storageUsageBytes: 0,
       diskAvailableBytes: 0,
     };
@@ -298,7 +298,7 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
       Record<import("./remote-control/model.js").RemoteTaskStatus, number>
     > = {};
     let onlineClients = 0;
-    let activeLongPolls = 0;
+    let activePulls = 0;
     let storageUsageBytes = 0;
     let diskAvailableBytes = Number.POSITIVE_INFINITY;
     for (const tenant of metricsTenants) {
@@ -312,7 +312,7 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
         remoteTaskCounts[typedStatus] = (remoteTaskCounts[typedStatus] ?? 0) + (count ?? 0);
       }
       onlineClients += remote.onlineClients;
-      activeLongPolls += remote.activeLongPolls;
+      activePulls += remote.activePulls;
       storageUsageBytes += usage;
       diskAvailableBytes = Math.min(diskAvailableBytes, available);
     }
@@ -320,7 +320,7 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
       ...snapshot,
       remoteTaskCounts,
       onlineClients,
-      activeLongPolls,
+      activePulls,
       storageUsageBytes,
       diskAvailableBytes: Number.isFinite(diskAvailableBytes) ? diskAvailableBytes : 0,
     };

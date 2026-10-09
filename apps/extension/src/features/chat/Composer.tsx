@@ -167,7 +167,7 @@ function ComposerSession({
             : { kind: "get" as const };
       void Promise.resolve(onModel(command))
         .then((accepted) => {
-          if (accepted !== false) void draftController.setText(conversationId, "");
+          if (accepted !== false) void draftController.clearCommand(conversationId, message);
         })
         .catch((error: unknown) =>
           setAttachmentError(error instanceof Error ? error.message : "无法更新会话模型"),

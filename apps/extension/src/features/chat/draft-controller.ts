@@ -67,6 +67,31 @@ export class ConversationDraftController {
     );
   }
 
+  /** Consume only the acknowledged command; a late receipt cannot erase newer typing. */
+  clearCommand(
+    conversationId: ConversationId,
+    submittedText: string,
+  ): Promise<ConversationDraftView> {
+    return this.serialize(conversationId, async () => {
+      const draft = await this.source.get(conversationId);
+      const visible = this.optimisticText.get(conversationId)?.text ?? draft.text;
+      if (visible.trim() !== submittedText.trim() || draft.text.trim() !== submittedText.trim())
+        return this.refreshView(draft);
+      try {
+        return this.refreshView(
+          await this.source.consume(conversationId, draft.revision, {
+            text: draft.text,
+            artifactIds: [],
+          }),
+        );
+      } catch (error) {
+        if (error && typeof error === "object" && "code" in error && error.code === "STALE_TARGET")
+          return this.load(conversationId);
+        throw error;
+      }
+    });
+  }
+
   async addFiles(
     conversationId: ConversationId,
     files: readonly File[],

@@ -4,6 +4,7 @@ import { PNG } from "pngjs";
 import { type ExtensionHarness, expect, test } from "./fixtures/extension";
 import { stopExtensionWorkerWithoutNavigating } from "./fixtures/worker-lifecycle";
 import { readZip } from "./fixtures/zip-reader";
+import { expandRequestBody, type InputDefinition } from "../src/features/trajectory/input-codec";
 
 async function completedBackgroundDownload(extension: ExtensionHarness, suffix: string) {
   const worker = await extension.worker();
@@ -360,8 +361,11 @@ test("retains actual image bytes in request JSON and deduplicated ZIP assets", a
     const session = new TextDecoder().decode(
       [...files].find(([name]) => name.endsWith("/session.jsonl"))?.[1],
     );
+    const inputs = new TextDecoder().decode(
+      [...files].find(([name]) => name.endsWith("/inputs.jsonl"))?.[1],
+    );
     expect(session).not.toContain(dataUrl);
-    expect(session.match(/assets\/[a-f0-9]+\.png/gu)?.length).toBeGreaterThanOrEqual(2);
+    expect(inputs.match(/assets\/[a-f0-9]+\.png/gu)?.length).toBeGreaterThanOrEqual(2);
   } finally {
     delete providerServer.agentResponder;
   }
@@ -422,7 +426,23 @@ test("captures a failed main request and its terminal reflection before closing 
       .trim()
       .split("\n")
       .map((line) => JSON.parse(line));
-    expect(rows.filter((row) => row.type === "request").map((row) => row.data)).toEqual(
+    const definitions = new Map<string, InputDefinition>(
+      new TextDecoder()
+        .decode([...files].find(([name]) => name.endsWith("/inputs.jsonl"))?.[1])
+        .trim()
+        .split("\n")
+        .filter(Boolean)
+        .map((line) => {
+          const definition = JSON.parse(line);
+          return [definition.id, definition];
+        }),
+    );
+    const restored = await Promise.all(
+      rows
+        .filter((row) => row.type === "request")
+        .map((row) => expandRequestBody(row, (id) => definitions.get(id))),
+    );
+    expect(restored).toEqual(
       providerServer.modelRequestBodies.slice(requestOffset).map(({ body }) => body),
     );
     expect(rows.at(-1)).toMatchObject({ complete: true, taskOutcome: "not_evaluated" });
