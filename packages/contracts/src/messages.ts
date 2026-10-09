@@ -4,6 +4,7 @@ import { ArtifactIdSchema, ConversationIdSchema, MessageIdSchema, ToolCallIdSche
 import { ContextCalibrationMapSchema } from "./providers";
 import { AgentRunSchema } from "./runs";
 import { ToolCallStatusSchema, ToolOutputTrustSchema } from "./tools";
+import { UserInputRequestSchema } from "./user-input";
 
 const TimestampSchema = z.number().int().nonnegative();
 
@@ -172,6 +173,7 @@ export const CanonicalMessageSchema = z
     contextSummary: ContextSummaryBoundarySchema.optional(),
     toolCalls: z.array(CanonicalToolCallSchema).optional(),
     toolResult: CanonicalToolResultSchema.optional(),
+    userInput: UserInputRequestSchema.optional(),
     toolCallIds: z.array(ToolCallIdSchema).default([]),
     artifactIds: z.array(ArtifactIdSchema).default([]),
     modelArtifactIds: z.array(ArtifactIdSchema).default([]),
@@ -182,6 +184,16 @@ export const CanonicalMessageSchema = z
   })
   .strict()
   .superRefine((message, context) => {
+    if (
+      message.userInput &&
+      (message.kind !== "notice" || message.userInput.conversationId !== message.conversationId)
+    ) {
+      context.addIssue({
+        code: "custom",
+        path: ["userInput"],
+        message: "交互组件必须绑定所属会话的 notice 消息",
+      });
+    }
     if (message.taskCycleId !== undefined && message.role !== "user") {
       context.addIssue({
         code: "custom",

@@ -13,6 +13,8 @@ import {
   type RpcResponse,
   RunIdSchema,
   ToolCallIdSchema,
+  type UserInputCommand,
+  UserInputCommandSchema,
 } from "@web-assist/contracts";
 import { z } from "zod";
 import { isTrustedExtensionPage } from "../settings/access";
@@ -25,6 +27,13 @@ import { TaskCriteriaSchema, type TaskOutcomeService } from "./task-outcome";
 import type { StartAgentInput } from "./workflow";
 
 interface AgentRouteWorkflow {
+  respondToUserInput?(
+    runId: AgentRun["id"],
+    messageId: z.infer<typeof MessageIdSchema>,
+    revision: number,
+    command: UserInputCommand,
+    target: StartAgentInput["target"],
+  ): Promise<AgentSessionSnapshot>;
   start(input: StartAgentInput): Promise<AgentSessionSnapshot>;
   continueDraftFromUser?(
     runId: AgentRun["id"],
@@ -447,6 +456,43 @@ export function createAgentMessageHandler(options: AgentMessageHandlerOptions) {
         return { snapshot, filesystem };
       };
       switch (request.method) {
+        case "agent.user-input.respond": {
+          const input = z
+            .object({
+              runId: RunIdSchema,
+              messageId: MessageIdSchema,
+              revision: z.number().int().nonnegative(),
+              command: UserInputCommandSchema,
+            })
+            .strict()
+            .parse(request.params);
+          await authorizeRun(input.runId);
+          if (!workflow.respondToUserInput) throw domainError("NOT_FOUND", "交互运行时不可用");
+          const snapshot = await workflow.getSnapshot(input.runId);
+          const recorded = snapshot?.messages.find((m) => m.id === input.messageId)?.userInput;
+          if (!recorded) throw domainError("NOT_FOUND", "交互组件不存在");
+          if (
+            trustedPage &&
+            (input.command.type === "filled" ||
+              (input.command.type === "submit" && input.command.provided.length))
+          )
+            throw domainError("PERMISSION_DENIED", "请在目标网页本地填写密码");
+          const target = trustedPage
+            ? snapshot?.run.target
+            : await targetForSender(sender, options.documents, options.recoverDocument);
+          if (!target || (!trustedPage && target.chromeDocumentId !== sender.documentId))
+            throw domainError("STALE_TARGET", "交互页面身份已变化");
+          return success(
+            request,
+            await workflow.respondToUserInput(
+              input.runId,
+              input.messageId,
+              input.revision,
+              input.command,
+              target,
+            ),
+          );
+        }
         case "agent.files.list": {
           const input = FilesListSchema.parse(request.params);
           const { snapshot, filesystem } = await authorizeFilesRun(input.runId);

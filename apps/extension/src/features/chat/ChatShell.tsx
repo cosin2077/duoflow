@@ -24,6 +24,7 @@ import type { ConversationDraftController } from "./draft-controller";
 import { FileWorkspaceDialog } from "./FileWorkspaceDialog";
 import { type MessageActionResult, MessageList } from "./MessageList";
 import { MessageQueue } from "./MessageQueue";
+import type { UserInputChange } from "./UserInputCard";
 import { useConversationDraft } from "./use-conversation-draft";
 import { WebAssistIcon } from "./WebAssistIcon";
 
@@ -92,6 +93,7 @@ export interface ChatShellProps {
   onStop?: (() => void) | undefined;
   stopping?: boolean;
   onRegenerate?: ((message: CanonicalMessage) => MessageActionResult) | undefined;
+  onUserInputChange?: UserInputChange | undefined;
   onToggleMessageCollapsed?:
     | ((message: CanonicalMessage, collapsed: boolean) => MessageActionResult)
     | undefined;
@@ -196,6 +198,7 @@ export function ChatShell({
   onStop,
   stopping = false,
   onRegenerate,
+  onUserInputChange,
   onToggleMessageCollapsed,
   onEdit,
   onFork,
@@ -377,6 +380,7 @@ export function ChatShell({
       </header>
       {taskVerification}
       <MessageList
+        onUserInputChange={onUserInputChange}
         conversationKey={conversationId}
         messages={messages}
         onRegenerate={handleRegenerate}

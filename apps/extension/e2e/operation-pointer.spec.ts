@@ -107,6 +107,7 @@ test("lets a user undo hiding, then persists the preference and restores it when
 }) => {
   const pointer = extension.page.locator("#webassist-agent-pointer");
   await expect(pointer).toHaveClass(/is-visible/);
+  await pointer.locator(".wa-agent-operation-pointer__status").hover();
   await pointer.getByRole("button", { name: "隐藏 Agent 操作指针" }).click();
   await expect(pointer.getByRole("button", { name: "撤销隐藏操作指针" })).toBeVisible();
   await pointer.getByRole("button", { name: "撤销隐藏操作指针" }).click();
@@ -116,6 +117,7 @@ test("lets a user undo hiding, then persists the preference and restores it when
     {},
   );
   expect(initial.capabilities.agentOperationPointerEnabled).toBe(true);
+  await pointer.locator(".wa-agent-operation-pointer__status").hover();
   await pointer.getByRole("button", { name: "隐藏 Agent 操作指针" }).click();
   await expect
     .poll(
@@ -205,6 +207,7 @@ test("keeps edge controls visible through resize and accepts a trusted pause", a
     expect(bounds.y).toBeGreaterThanOrEqual(0);
     expect(bounds.x + bounds.width).toBeLessThanOrEqual(1280);
     expect(bounds.y + bounds.height).toBeLessThanOrEqual(900);
+    await pointer.locator(".wa-agent-operation-pointer__status").hover();
     await pointer.getByRole("button", { name: "隐藏 Agent 操作指针" }).click();
     await pointer.getByRole("button", { name: "撤销隐藏操作指针" }).click();
   }

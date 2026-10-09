@@ -41,6 +41,7 @@ const modelSetTimeout = globalThis.setTimeout.bind(globalThis);
 const modelClearTimeout = globalThis.clearTimeout.bind(globalThis);
 
 export interface AgentToolResult {
+  awaitingUser?: boolean;
   ok: boolean;
   durationMs?: number;
   observation?: string;
@@ -185,6 +186,7 @@ export interface RunAgentResult {
   toolCalls: number;
   incompleteReason?: string;
   independentWait?: boolean;
+  awaitingUser?: boolean;
 }
 
 interface CollectedRound {
@@ -1102,6 +1104,7 @@ export async function runAgent(options: RunAgentOptions): Promise<RunAgentResult
     }
 
     let callIndex = 0;
+    let awaitingUser = false;
     while (callIndex < plannedCalls.length) {
       const firstCall = plannedCalls[callIndex];
       if (!firstCall) break;
@@ -1131,9 +1134,14 @@ export async function runAgent(options: RunAgentOptions): Promise<RunAgentResult
         await options.checkpoint({ type: "tool-planned", call });
       }
 
-      const results = useBatch
-        ? await options.dispatcher.dispatchBatch?.(batch)
-        : [await options.dispatcher.dispatch(firstCall)];
+      const results: AgentToolResult[] | undefined = awaitingUser
+        ? batch.map(() => ({
+            ok: false,
+            error: { code: "AWAITING_USER", message: "正在等待用户提交；此调用未派发" },
+          }))
+        : useBatch
+          ? await options.dispatcher.dispatchBatch?.(batch)
+          : [await options.dispatcher.dispatch(firstCall)];
       if (results === undefined || results.length !== batch.length) {
         throw new Error("Tool dispatcher returned an invalid batch result count");
       }
@@ -1199,7 +1207,13 @@ export async function runAgent(options: RunAgentOptions): Promise<RunAgentResult
           result,
           ...(result.durationMs === undefined ? {} : { durationMs: result.durationMs }),
         });
-        if (!result.ok && !/^(wait|wait_for)$/.test(call.name)) {
+        if (
+          result.ok &&
+          result.awaitingUser === true &&
+          ["ask_user", "render_ui"].includes(call.name)
+        )
+          awaitingUser = true;
+        if (!awaitingUser && !result.ok && !/^(wait|wait_for)$/.test(call.name)) {
           const fingerprint = JSON.stringify({
             name: call.name,
             arguments: call.arguments,
@@ -1242,6 +1256,15 @@ export async function runAgent(options: RunAgentOptions): Promise<RunAgentResult
       }
       callIndex += batch.length;
     }
+    if (awaitingUser && !options.steering?.hasPending())
+      return {
+        status: "completed",
+        messages: transcript,
+        turns,
+        toolCalls,
+        independentWait: true,
+        awaitingUser: true,
+      };
     if (options.afterToolRound) {
       await verifyAuthority();
       signal.throwIfAborted();

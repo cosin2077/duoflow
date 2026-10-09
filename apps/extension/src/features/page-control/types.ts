@@ -13,6 +13,12 @@ export { ManageLifecycleHooksCommandSchema } from "../agent/lifecycle-hooks-sche
 export { ManagePageAutomationsCommandSchema } from "../agent/page-automation-schema";
 
 export const SnapshotCommandSchema = z.object({ type: z.literal("snapshot") }).strict();
+const ValidatePasswordTargetCommandSchema = z
+  .object({
+    type: z.literal("validatePasswordTarget"),
+    selectors: z.array(z.string().min(1).max(500)).min(1).max(8),
+  })
+  .strict();
 const ModifierSchema = z.enum(["shift", "ctrl", "alt", "meta"]);
 export const ClickCommandSchema = z
   .object({
@@ -661,6 +667,7 @@ const MonitorObserveCommandSchema = z
   .strict();
 
 export const PageCommandSchema = z.discriminatedUnion("type", [
+  ValidatePasswordTargetCommandSchema,
   MonitorObserveCommandSchema,
   SnapshotCommandSchema,
   ClickCommandSchema,

@@ -85,24 +85,81 @@ function savePosition(x: number, y: number, window: Window): void {
 
 function styleText(): string {
   return `
-
-.wa-agent-operation-pointer__status{position:absolute!important;display:flex!important;align-items:center!important;gap:6px!important;max-width:260px!important;box-sizing:border-box!important;padding:5px 7px!important;border:1px solid #e2e8f0!important;border-radius:8px!important;background:#fff!important;color:#0f172a!important;font:12px/1.35 system-ui,sans-serif!important;white-space:nowrap!important;pointer-events:auto!important;box-shadow:0 3px 10px #0f172a30!important}
-.wa-agent-operation-pointer__status-text{min-width:0!important;overflow:hidden!important;text-overflow:ellipsis!important}
-.wa-agent-operation-pointer__agent{display:grid!important;place-items:center!important;flex-shrink:0!important;background:#6366f1!important;color:white!important;font:700 9px/1 system-ui!important;width:20px!important;height:20px!important;border-radius:5px!important}
-button{all:initial!important;display:grid!important;place-items:center!important;box-sizing:border-box!important;min-width:28px!important;min-height:28px!important;border-radius:5px!important;color:#475569!important;font:14px/1 system-ui!important;cursor:pointer!important;flex-shrink:0!important}button:hover{background:#eef2ff!important}button:focus-visible{outline:2px solid #6366f1!important}button[hidden]{display:none!important}button:disabled{opacity:.5!important;cursor:default!important}
-:host([data-agent-phase=completed]) .wa-agent-operation-pointer__agent{background:#16a34a!important}
-:host([data-agent-phase=failed]) .wa-agent-operation-pointer__agent{background:#dc2626!important}
-:host([data-agent-phase=aborted]) .wa-agent-operation-pointer__agent,:host([data-agent-phase=stopping]) .wa-agent-operation-pointer__agent{background:#d97706!important}
-.wa-agent-operation-pointer__cursor{position:absolute!important;left:0!important;top:0!important;width:44px!important;height:44px!important;transform-origin:3px 3px!important;will-change:transform!important;transition:transform var(--wa-pointer-move-duration,120ms) cubic-bezier(.16,1,.3,1)!important}
-.wa-agent-operation-pointer__icon{display:block!important;width:44px!important;height:44px!important;overflow:visible!important;filter:drop-shadow(0 2px 3px rgba(15,23,42,.38))!important}
-.wa-agent-operation-pointer__ring{position:absolute!important;left:-13px!important;top:-15px!important;width:36px!important;height:36px!important;border:2px solid #6366f1!important;border-radius:50%!important;opacity:0!important;transform:scale(.2)!important;transform-origin:center!important}
-.wa-agent-operation-pointer__highlight{position:absolute!important;inset:0!important;pointer-events:none!important;overflow:visible!important}
-.wa-agent-operation-pointer__highlight-rect{position:absolute!important;box-sizing:border-box!important;pointer-events:none!important;border:2px solid rgba(99,102,241,.96)!important;border-radius:6px!important;background:rgba(99,102,241,.10)!important;opacity:0!important;transform:scale(.985)!important;transform-origin:center!important;transition:opacity 160ms cubic-bezier(.16,1,.3,1),transform 180ms cubic-bezier(.16,1,.3,1)!important}
-.wa-agent-operation-pointer__highlight.is-active .wa-agent-operation-pointer__highlight-rect{opacity:1!important;transform:scale(1)!important}
-.wa-agent-operation-pointer__highlight.is-fading .wa-agent-operation-pointer__highlight-rect{opacity:0!important;transform:scale(.995)!important}
-:host(.is-clicking) .wa-agent-operation-pointer__ring{animation:wa-agent-operation-pointer-ripple 360ms cubic-bezier(.16,1,.3,1) forwards!important}
-@keyframes wa-agent-operation-pointer-ripple{0%{opacity:.78!important;transform:scale(.2)!important}100%{opacity:0!important;transform:scale(1.9)!important}}
-@media (prefers-reduced-motion:reduce){.wa-agent-operation-pointer__cursor{transition:none!important}.wa-agent-operation-pointer__highlight-rect{transition:none!important;transform:none!important}.wa-agent-operation-pointer__highlight.is-active .wa-agent-operation-pointer__highlight-rect{transform:none!important}:host(.is-clicking) .wa-agent-operation-pointer__ring{animation:none!important;opacity:.45!important;transform:scale(1)!important}}
+:host{position:fixed!important;inset:0!important;z-index:2147483639!important;pointer-events:none!important;opacity:0!important;visibility:hidden!important;transition:opacity 120ms cubic-bezier(.16,1,.3,1),visibility 0s linear 120ms!important;contain:layout style paint!important;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif!important}
+:host(.is-visible){opacity:1!important;visibility:visible!important;transition-delay:0s!important}
+:host(.is-visible[data-phase="idle"]){opacity:.55!important}
+:host .wa-agent-operation-pointer__ambient{position:absolute!important;inset:0!important;overflow:hidden!important;pointer-events:none!important;opacity:0!important;transition:opacity 220ms cubic-bezier(.16,1,.3,1)!important;mask-image:linear-gradient(to right,#000,transparent 64px,transparent calc(100% - 64px),#000),linear-gradient(to bottom,#000,transparent 64px,transparent calc(100% - 64px),#000)!important}
+:host .wa-agent-operation-pointer__ambient::before{content:""!important;position:absolute!important;inset:-5%!important;background:radial-gradient(ellipse at 15% 100%,rgba(99,102,241,.24),transparent 55%),radial-gradient(ellipse at 90% 0%,rgba(56,189,248,.20),transparent 55%),radial-gradient(ellipse at 80% 100%,rgba(167,139,250,.16),transparent 50%)!important;animation:wa-agent-operation-pointer-flow 4s ease-in-out infinite alternate!important;animation-play-state:paused!important}
+:host(.is-operating) .wa-agent-operation-pointer__ambient{opacity:1!important}
+:host(.is-visible.is-operating:not([data-temporary-close="1"])) .wa-agent-operation-pointer__ambient::before{animation-play-state:running!important}
+:host([data-temporary-close="1"]) .wa-agent-operation-pointer__ambient{opacity:0!important}
+:host .wa-agent-operation-pointer__cursor{position:absolute!important;left:0!important;top:0!important;width:44px!important;height:50px!important;transform-origin:5px 3px!important;will-change:transform!important}
+:host .wa-agent-operation-pointer__icon{display:block!important;width:44px!important;height:50px!important;overflow:visible!important;opacity:1!important;visibility:visible!important;transform:translate3d(0,0,0) scale(1);transform-origin:5px 3px!important;filter:drop-shadow(0 1px 1px rgba(15,23,42,.12)) drop-shadow(0 4px 5px rgba(15,23,42,.16))!important;transition:opacity 200ms cubic-bezier(.16,1,.3,1),transform 220ms cubic-bezier(.16,1,.3,1),visibility 0s!important}
+:host .wa-agent-operation-pointer__glyph{fill:url(#wa-agent-pointer-fill)!important;stroke:url(#wa-agent-pointer-gradient)!important;stroke-width:2.8px!important;stroke-linejoin:round!important}
+:host .wa-agent-operation-pointer__ring{position:absolute!important;width:48px!important;height:48px!important;pointer-events:none!important}
+:host .wa-agent-operation-pointer__ring::before,:host .wa-agent-operation-pointer__ring::after{content:""!important;position:absolute!important;inset:0!important;box-sizing:border-box!important;border:1.5px solid #818cf8!important;border-radius:50%!important;opacity:0;transform:scale(.18);transform-origin:center!important}
+:host .wa-agent-operation-pointer__ring::before{background:radial-gradient(circle,rgba(129,140,248,.12),transparent 70%)!important}
+:host .wa-agent-operation-pointer__ring::after{border-color:#60a5fa!important}
+:host .wa-agent-operation-pointer__status{position:absolute!important;left:22px!important;top:36px!important;display:flex!important;align-items:center!important;gap:7px!important;box-sizing:border-box!important;min-height:30px!important;max-width:min(248px,calc(100vw - 24px))!important;padding:4px 7px!important;border:1px solid rgba(255,255,255,.14)!important;border-radius:10px!important;background:rgba(24,29,48,.94)!important;color:#f8fafc!important;box-shadow:0 3px 12px rgba(15,23,42,.16)!important;font-size:11px!important;font-weight:500!important;line-height:18px!important;letter-spacing:0!important;white-space:nowrap!important;transform:translateZ(0);pointer-events:auto!important}
+:host .wa-agent-operation-pointer__agent{display:block!important;flex:0 0 auto!important;width:6px!important;height:6px!important;margin:0 1px!important;border-radius:50%!important;background:#a5b4fc!important}
+:host .wa-agent-operation-pointer__status-text{display:block!important;flex:1 1 auto!important;min-width:0!important;max-width:190px!important;overflow:hidden!important;text-overflow:ellipsis!important;white-space:nowrap!important}
+:host .wa-agent-operation-pointer__pause{display:inline-flex!important;align-items:center!important;justify-content:center!important;flex:0 0 auto!important;width:22px!important;height:22px!important;padding:0!important;border:0!important;border-radius:4px!important;background:rgba(255,255,255,.14)!important;color:#fff!important;font:700 12px/1 sans-serif!important;cursor:pointer!important;pointer-events:auto!important}
+:host .wa-agent-operation-pointer__pause:hover{background:rgba(255,255,255,.24)!important}
+:host .wa-agent-operation-pointer__pause:focus-visible{outline:2px solid #fff!important;outline-offset:2px!important}
+:host .wa-agent-operation-pointer__pause[hidden]{display:none!important}
+:host .wa-agent-operation-pointer__close{position:absolute!important;top:-6px!important;right:-6px!important;display:inline-flex!important;align-items:center!important;justify-content:center!important;width:16px!important;height:16px!important;padding:0!important;border:1px solid rgba(255,255,255,.2)!important;border-radius:50%!important;background:rgba(24,29,48,.94)!important;color:#cbd5e1!important;box-shadow:0 1px 3px rgba(15,23,42,.12)!important;font:500 10px/1 sans-serif!important;cursor:pointer!important;opacity:0!important;pointer-events:none!important;transition:opacity 120ms ease,background 120ms ease!important}
+:host .wa-agent-operation-pointer__close::before{content:""!important;position:absolute!important;inset:-5px!important;border-radius:50%!important}
+:host .wa-agent-operation-pointer__status:hover .wa-agent-operation-pointer__close,
+:host .wa-agent-operation-pointer__status:focus-within .wa-agent-operation-pointer__close{opacity:1!important;pointer-events:auto!important}
+:host .wa-agent-operation-pointer__close svg{width:9px!important;height:9px!important;display:block!important}
+:host .wa-agent-operation-pointer__close:hover{background:#475569!important;color:#fff!important}
+:host .wa-agent-operation-pointer__close:focus-visible{outline:2px solid #fff!important;outline-offset:2px!important}
+:host .wa-agent-operation-pointer__close[hidden]{display:none!important}
+:host .wa-agent-operation-pointer__cursor.is-temporarily-hidden .wa-agent-operation-pointer__icon{visibility:hidden!important;opacity:0!important;transform:translate3d(0,4px,0) scale(.9);transition:opacity 140ms ease,transform 160ms cubic-bezier(.16,1,.3,1),visibility 0s linear 160ms!important}
+:host([data-temporary-close="1"]) .wa-agent-operation-pointer__ring{visibility:hidden!important;opacity:0!important}
+:host(.is-visible[data-temporary-close="1"]){opacity:1!important}
+:host([data-temporary-close="1"]) .wa-agent-operation-pointer__status{animation:wa-agent-operation-pointer-undo-enter 180ms cubic-bezier(.16,1,.3,1) both!important}
+:host .wa-agent-operation-pointer__undo{display:inline-flex!important;align-items:center!important;justify-content:center!important;gap:5px!important;flex:0 0 auto!important;min-height:28px!important;padding:4px 8px!important;border:1px solid rgba(165,180,252,.3)!important;border-radius:7px!important;background:rgba(129,140,248,.14)!important;color:#e0e7ff!important;font:500 11px/18px sans-serif!important;cursor:pointer!important;pointer-events:auto!important;transition:background 120ms ease!important}
+:host .wa-agent-operation-pointer__undo:hover{background:rgba(129,140,248,.25)!important}
+:host .wa-agent-operation-pointer__undo:focus-visible{outline:2px solid #c7d2fe!important;outline-offset:2px!important}
+:host .wa-agent-operation-pointer__undo svg{display:block!important;width:13px!important;height:13px!important}
+:host .wa-agent-operation-pointer__countdown{display:block!important;flex:0 0 auto!important;min-width:18px!important;color:#94a3b8!important;font-size:10px!important;font-variant-numeric:tabular-nums!important;text-align:center!important}
+:host .wa-agent-operation-pointer__close-progress{position:absolute!important;left:5px!important;right:5px!important;bottom:0!important;height:2px!important;overflow:hidden!important;border-radius:2px!important;background:rgba(165,180,252,.08)!important;pointer-events:none!important}
+:host .wa-agent-operation-pointer__close-progress::before{content:""!important;position:absolute!important;inset:0!important;background:linear-gradient(90deg,#818cf8,#c4b5fd)!important;transform-origin:left center!important;animation:wa-agent-operation-pointer-countdown 3s linear forwards!important}
+:host .wa-agent-operation-pointer__undo[hidden],:host .wa-agent-operation-pointer__countdown[hidden],:host .wa-agent-operation-pointer__close-progress[hidden],:host .wa-agent-operation-pointer__agent[hidden]{display:none!important}
+@keyframes wa-agent-operation-pointer-undo-enter{from{opacity:.5;transform:translate3d(0,3px,0)}to{opacity:1;transform:translate3d(0,0,0)}}
+@keyframes wa-agent-operation-pointer-countdown{from{transform:scaleX(1)}to{transform:scaleX(0)}}
+@media(hover:none),(pointer:coarse){:host .wa-agent-operation-pointer__close{opacity:1!important;pointer-events:auto!important}:host .wa-agent-operation-pointer__close::before{inset:-8px!important}:host .wa-agent-operation-pointer__undo{min-height:32px!important}}
+:host(.is-visible[data-phase="waiting"]) .wa-agent-operation-pointer__agent{animation:wa-agent-operation-pointer-breathe 900ms ease-in-out infinite alternate!important}
+:host([data-phase="success"]) .wa-agent-operation-pointer__agent{background:#16a34a!important}
+:host([data-phase="error"]) .wa-agent-operation-pointer__agent{background:#dc2626!important}
+:host([data-phase="paused"]) .wa-agent-operation-pointer__agent{background:#d97706!important}
+:host(.is-visible[data-phase="agent"][data-agent-phase="requesting"]) .wa-agent-operation-pointer__agent,
+:host(.is-visible[data-phase="agent"][data-agent-phase="waiting"]) .wa-agent-operation-pointer__agent,
+:host(.is-visible[data-phase="agent"][data-agent-phase="approval"]) .wa-agent-operation-pointer__agent,
+:host(.is-visible[data-phase="agent"][data-agent-phase="retrying"]) .wa-agent-operation-pointer__agent{animation:wa-agent-operation-pointer-breathe 900ms ease-in-out infinite alternate!important}
+:host([data-phase="agent"][data-agent-phase="completed"]) .wa-agent-operation-pointer__agent{background:#16a34a!important}
+:host([data-phase="agent"][data-agent-phase="failed"]) .wa-agent-operation-pointer__agent{background:#dc2626!important}
+:host([data-phase="agent"][data-agent-phase="aborted"]) .wa-agent-operation-pointer__agent{background:#d97706!important}
+:host .wa-agent-operation-pointer__highlight{position:absolute!important;inset:0!important;pointer-events:none!important;overflow:visible!important}
+:host .wa-agent-operation-pointer__highlight-rect{position:absolute!important;box-sizing:border-box!important;pointer-events:none!important;border:1px solid rgba(99,102,241,.72)!important;border-radius:8px;background:rgba(99,102,241,.025)!important;box-shadow:0 0 0 3px rgba(129,140,248,.08)!important;opacity:0!important;transform:scale(.985)!important;transform-origin:center!important;transition:opacity 160ms cubic-bezier(.16,1,.3,1),transform 180ms cubic-bezier(.16,1,.3,1)!important;isolation:isolate!important}
+:host .wa-agent-operation-pointer__highlight-rect::before{content:""!important;position:absolute!important;inset:-1px!important;padding:1.5px!important;border-radius:inherit!important;background:linear-gradient(115deg,#60a5fa,#818cf8 55%,#a78bfa)!important;mask:linear-gradient(#fff 0 0) content-box,linear-gradient(#fff 0 0)!important;mask-composite:exclude!important;pointer-events:none!important}
+:host .wa-agent-operation-pointer__highlight-rect::after{content:""!important;position:absolute!important;inset:-14px!important;border-radius:inherit!important;background:radial-gradient(ellipse at 20% 50%,rgba(96,165,250,.22),transparent 65%),radial-gradient(ellipse at 80% 50%,rgba(167,139,250,.18),transparent 65%)!important;filter:blur(10px)!important;z-index:-1!important;pointer-events:none!important;animation:wa-agent-operation-pointer-flow 1800ms ease-in-out infinite alternate!important;animation-play-state:paused!important}
+:host(.is-visible.is-operating) .wa-agent-operation-pointer__highlight.is-active .wa-agent-operation-pointer__highlight-rect::after{animation-play-state:running!important}
+:host .wa-agent-operation-pointer__highlight.is-active .wa-agent-operation-pointer__highlight-rect{opacity:1!important;transform:scale(1)!important}
+:host .wa-agent-operation-pointer__highlight.is-fading .wa-agent-operation-pointer__highlight-rect{opacity:0!important;transform:scale(.995)!important}
+:host(.is-clicking) .wa-agent-operation-pointer__ring::before{animation:wa-agent-operation-pointer-ripple 480ms cubic-bezier(.16,1,.3,1) forwards!important}
+:host(.is-clicking) .wa-agent-operation-pointer__ring::after{animation:wa-agent-operation-pointer-ripple 480ms 90ms cubic-bezier(.16,1,.3,1) forwards!important}
+@keyframes wa-agent-operation-pointer-ripple{0%{opacity:.65;transform:scale(.18)}100%{opacity:0;transform:scale(1.65)}}
+@keyframes wa-agent-operation-pointer-flow{from{transform:translate3d(-2%,0,0) scale(.98)}to{transform:translate3d(2%,1%,0) scale(1.04)}}
+@keyframes wa-agent-operation-pointer-breathe{from{opacity:.58}to{opacity:1}}
+/* Higher specificity keeps reduced motion above every operation-phase animation. */
+:host([data-web-assist-pointer-root][data-web-assist-pointer-root][data-reduced-motion="true"]),:host([data-web-assist-pointer-root][data-web-assist-pointer-root][data-reduced-motion="true"]) *,:host([data-web-assist-pointer-root][data-web-assist-pointer-root][data-reduced-motion="true"]) *::before,:host([data-web-assist-pointer-root][data-web-assist-pointer-root][data-reduced-motion="true"]) *::after{animation:none!important;transition:none!important}
+:host([data-web-assist-pointer-root][data-web-assist-pointer-root][data-reduced-motion="true"].is-clicking) .wa-agent-operation-pointer__ring::before{opacity:.45!important;transform:scale(.7)!important}
+@media (prefers-reduced-motion:reduce){:host([data-web-assist-pointer-root][data-web-assist-pointer-root]),:host([data-web-assist-pointer-root][data-web-assist-pointer-root]) *,:host([data-web-assist-pointer-root][data-web-assist-pointer-root]) *::before,:host([data-web-assist-pointer-root][data-web-assist-pointer-root]) *::after{animation:none!important;transition:none!important}:host([data-web-assist-pointer-root][data-web-assist-pointer-root]) .wa-agent-operation-pointer__highlight-rect{transform:none!important}:host([data-web-assist-pointer-root][data-web-assist-pointer-root].is-clicking) .wa-agent-operation-pointer__ring::before{opacity:.45!important;transform:scale(.7)!important}}
+@media (forced-colors:active){:host .wa-agent-operation-pointer__glyph{fill:Canvas!important;stroke:CanvasText!important}:host .wa-agent-operation-pointer__ambient,:host .wa-agent-operation-pointer__highlight-rect::before,:host .wa-agent-operation-pointer__highlight-rect::after{display:none!important}:host .wa-agent-operation-pointer__highlight-rect{border-color:Highlight!important}}
+.wa-agent-operation-pointer__cursor{transition:transform var(--wa-pointer-move-duration,120ms) cubic-bezier(.16,1,.3,1)!important}
+button:disabled{opacity:.5!important;cursor:default!important}
   `.trim();
 }
 
@@ -128,6 +185,8 @@ function createPointerRoot(document: Document): {
   pauseButton: HTMLButtonElement;
   closeButton: HTMLButtonElement;
   undoButton: HTMLButtonElement;
+  countdown: HTMLElement;
+  closeProgress: HTMLElement;
   svg: SVGSVGElement;
 } {
   const root = document.createElement("div");
@@ -150,18 +209,40 @@ function createPointerRoot(document: Document): {
     root.style.setProperty(property, value, "important");
   }
   const shadow = root.attachShadow({ mode: "open" });
+  const ambient = document.createElement("div");
+  ambient.className = "wa-agent-operation-pointer__ambient";
+  ambient.setAttribute("aria-hidden", "true");
 
   const cursor = document.createElement("div");
   cursor.className = "wa-agent-operation-pointer__cursor";
   const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
   svg.classList.add("wa-agent-operation-pointer__icon");
-  svg.setAttribute("viewBox", "0 0 40 44");
+  svg.setAttribute("viewBox", "0 0 44 50");
   svg.setAttribute("aria-hidden", "true");
+  const defs = document.createElementNS("http://www.w3.org/2000/svg", "defs");
+  for (const [id, colors] of [
+    ["wa-agent-pointer-gradient", ["#60a5fa", "#6366f1", "#a78bfa"]],
+    ["wa-agent-pointer-fill", ["#ffffff", "#eef2ff"]],
+  ] as const) {
+    const gradient = document.createElementNS("http://www.w3.org/2000/svg", "linearGradient");
+    gradient.id = id;
+    gradient.setAttribute("x2", "1");
+    gradient.setAttribute("y2", "1");
+    colors.forEach((color, index) => {
+      const stop = document.createElementNS("http://www.w3.org/2000/svg", "stop");
+      stop.setAttribute("offset", `${(index / (colors.length - 1)) * 100}%`);
+      stop.setAttribute("stop-color", color);
+      gradient.append(stop);
+    });
+    defs.append(gradient);
+  }
+  svg.append(defs);
   const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
-  path.setAttribute("d", "M 5 3 L 5 34 L 14 25 L 21 39 L 27 36 L 20 22 L 34 22 Z");
+  path.classList.add("wa-agent-operation-pointer__glyph");
+  path.setAttribute("d", "M5 3 L5 36 L14 27 L22.5 43 L29 39.5 L20.5 23.5 L37 23.5 Z");
   path.setAttribute("fill", "#ffffff");
-  path.setAttribute("stroke", "#4f46e5");
-  path.setAttribute("stroke-width", "5");
+  path.setAttribute("stroke", "url(#wa-agent-pointer-gradient)");
+  path.setAttribute("stroke-width", "2.8");
   path.setAttribute("stroke-linejoin", "round");
   svg.append(path);
   const ring = document.createElement("span");
@@ -170,7 +251,6 @@ function createPointerRoot(document: Document): {
   status.className = "wa-agent-operation-pointer__status";
   const agent = document.createElement("span");
   agent.className = "wa-agent-operation-pointer__agent";
-  agent.textContent = "AI";
   agent.setAttribute("aria-hidden", "true");
   const statusText = document.createElement("span");
   statusText.className = "wa-agent-operation-pointer__status-text";
@@ -178,28 +258,39 @@ function createPointerRoot(document: Document): {
   statusText.setAttribute("aria-live", "polite");
   const pauseButton = document.createElement("button");
   pauseButton.type = "button";
+  pauseButton.className = "wa-agent-operation-pointer__pause";
   pauseButton.textContent = "Ⅱ";
   pauseButton.setAttribute("aria-label", "暂停 Agent 并由我接管");
   pauseButton.title = "暂停 Agent 并由我接管";
   pauseButton.hidden = true;
   const closeButton = document.createElement("button");
   closeButton.type = "button";
+  closeButton.className = "wa-agent-operation-pointer__close";
   closeButton.textContent = "×";
   closeButton.setAttribute("aria-label", "隐藏 Agent 操作指针");
   closeButton.title = "隐藏 Agent 操作指针";
   const undoButton = document.createElement("button");
   undoButton.type = "button";
+  undoButton.className = "wa-agent-operation-pointer__undo";
   undoButton.textContent = "撤销";
   undoButton.setAttribute("aria-label", "撤销隐藏操作指针");
   undoButton.hidden = true;
-  status.append(agent, statusText, pauseButton, closeButton, undoButton);
-  cursor.append(svg, ring);
+  const countdown = document.createElement("span");
+  countdown.className = "wa-agent-operation-pointer__countdown";
+  countdown.hidden = true;
+  countdown.setAttribute("aria-hidden", "true");
+  const closeProgress = document.createElement("span");
+  closeProgress.className = "wa-agent-operation-pointer__close-progress";
+  closeProgress.hidden = true;
+  closeProgress.setAttribute("aria-hidden", "true");
+  status.append(agent, statusText, pauseButton, closeButton, countdown, undoButton, closeProgress);
+  cursor.append(svg);
   const highlight = document.createElement("div");
   highlight.className = "wa-agent-operation-pointer__highlight";
   highlight.dataset.webAssistOwned = "web-assist";
   highlight.dataset.webAssistSurface = "operation-pointer";
   highlight.style.pointerEvents = "none";
-  shadow.append(highlight, cursor, status);
+  shadow.append(ambient, highlight, ring, cursor, status);
   (document.documentElement ?? document.body)?.append(root);
   return {
     root,
@@ -212,6 +303,8 @@ function createPointerRoot(document: Document): {
     pauseButton,
     closeButton,
     undoButton,
+    countdown,
+    closeProgress,
     svg,
   };
 }
@@ -243,8 +336,11 @@ export function createAgentOperationPointer(
     pauseButton,
     closeButton,
     undoButton,
+    countdown,
+    closeProgress,
     svg,
   } = createPointerRoot(document);
+  root.dataset.reducedMotion = String(reducedMotion);
   const style = installStyle(document, shadow);
   let activity: OperationPointerActivity = {
     phase: "idle",
@@ -254,6 +350,7 @@ export function createAgentOperationPointer(
   };
   let temporaryClosed = false;
   let closeTimer: ReturnType<typeof setTimeout> | undefined;
+  let countdownTimer: ReturnType<typeof setInterval> | undefined;
   let closeGeneration = 0;
   let closeCommitting = false;
   let position = readPosition(window) ?? POINTER_DEFAULT_POSITION;
@@ -275,8 +372,8 @@ export function createAgentOperationPointer(
         ? position.x + 23
         : position.x - statusWidth - 16;
     const preferredY =
-      position.y + 27 + statusHeight <= height - padding
-        ? position.y + 27
+      position.y + 48 + statusHeight <= height - padding
+        ? position.y + 48
         : position.y - statusHeight - 16;
     let left = Math.max(padding, Math.min(width - statusWidth - padding, preferredX));
     let top = Math.max(padding, Math.min(height - statusHeight - padding, preferredY));
@@ -302,7 +399,11 @@ export function createAgentOperationPointer(
   window.addEventListener("resize", layoutStatus);
   const reveal = () => {
     root.classList.add("is-visible");
-    root.style.setProperty("opacity", ".82", "important");
+    root.style.setProperty(
+      "opacity",
+      temporaryClosed || activity.active ? "1" : ".55",
+      "important",
+    );
     root.style.setProperty("visibility", "visible", "important");
   };
   const renderActivity = () => {
@@ -310,6 +411,8 @@ export function createAgentOperationPointer(
     root.dataset.surface = activity.surface ?? "";
     root.dataset.agentPhase = activity.phase;
     root.dataset.agentActive = String(activity.active);
+    root.dataset.phase = "agent";
+    root.classList.toggle("is-operating", activity.active);
     statusText.textContent = activity.label;
     pauseButton.hidden = !activity.active || !activity.canPause || !options.onPause;
     pauseButton.disabled = activity.phase === "stopping";
@@ -319,13 +422,21 @@ export function createAgentOperationPointer(
     if (disposed || closeCommitting) return;
     ++closeGeneration;
     if (closeTimer) clearTimeout(closeTimer);
+    if (countdownTimer) clearInterval(countdownTimer);
+    countdownTimer = undefined;
     closeTimer = undefined;
     temporaryClosed = false;
+    root.removeAttribute("data-temporary-close");
+    cursor.classList.remove("is-temporarily-hidden");
     svg.style.removeProperty("display");
     undoButton.hidden = true;
     closeButton.hidden = false;
+    countdown.hidden = true;
+    closeProgress.hidden = true;
+    const restoreFocus = shadow.activeElement === undoButton;
     renderActivity();
     if (enabled) reveal();
+    if (restoreFocus) closeButton.focus({ preventScroll: true });
   };
   pauseButton.addEventListener("click", (event) => {
     if (
@@ -348,19 +459,34 @@ export function createAgentOperationPointer(
     if (!event.isTrusted || disposed || !enabled || temporaryClosed) return;
     event.stopPropagation();
     temporaryClosed = true;
+    root.dataset.temporaryClose = "1";
+    root.classList.remove("is-clicking");
+    cursor.classList.add("is-temporarily-hidden");
     const generation = ++closeGeneration;
     svg.style.setProperty("display", "none", "important");
     highlight.replaceChildren();
     pauseButton.hidden = true;
     closeButton.hidden = true;
     undoButton.hidden = false;
+    undoButton.disabled = false;
+    countdown.hidden = false;
+    closeProgress.hidden = false;
+    countdown.textContent = "3s";
+    const deadline = performance.now() + 3000;
+    countdownTimer = setInterval(() => {
+      countdown.textContent = `${Math.max(0, Math.ceil((deadline - performance.now()) / 1000))}s`;
+    }, 200);
     statusText.textContent = "操作指针已隐藏";
     layoutStatus();
     closeTimer = setTimeout(() => {
       closeTimer = undefined;
+      if (countdownTimer) clearInterval(countdownTimer);
+      countdownTimer = undefined;
       if (disposed || generation !== closeGeneration || !temporaryClosed || !enabled) return;
       closeCommitting = true;
-      undoButton.hidden = true;
+      undoButton.disabled = true;
+      countdown.hidden = true;
+      closeProgress.hidden = true;
       statusText.textContent = "正在保存隐藏设置";
       layoutStatus();
       void Promise.resolve()
@@ -385,7 +511,7 @@ export function createAgentOperationPointer(
             cancelTemporaryClose();
           }
         });
-    }, 5000);
+    }, 3000);
   });
   undoButton.addEventListener("click", (event) => {
     if (event.isTrusted && !disposed && temporaryClosed && !closeCommitting) {
@@ -452,6 +578,8 @@ export function createAgentOperationPointer(
     reveal();
     cursor.style.setProperty("--wa-pointer-move-duration", `${120 * paceFactor()}ms`);
     cursor.style.transform = `translate3d(${Math.round((x - 5) * 100) / 100}px, ${Math.round((y - 3) * 100) / 100}px, 0)`;
+    ring.style.setProperty("left", `${x - 24}px`, "important");
+    ring.style.setProperty("top", `${y - 24}px`, "important");
     try {
       options.onActivity?.({ kind: "move", x, y });
     } catch {
@@ -529,6 +657,8 @@ export function createAgentOperationPointer(
         ++closeGeneration;
         clearTimer(closeTimer);
         closeTimer = undefined;
+        if (countdownTimer) clearInterval(countdownTimer);
+        countdownTimer = undefined;
         temporaryClosed = false;
         closeCommitting = false;
         hideNow();
@@ -560,7 +690,7 @@ export function createAgentOperationPointer(
       clearTimer(pulseTimer);
       pulseTimer = setTimeout(
         () => root.classList.remove("is-clicking"),
-        reducedMotion ? 140 : 420,
+        reducedMotion ? 140 : 600,
       );
     },
     hideSoon(delayMs = 720) {
@@ -576,6 +706,7 @@ export function createAgentOperationPointer(
       clearTimer(hideTimer);
       clearTimer(pulseTimer);
       clearTimer(closeTimer);
+      if (countdownTimer) clearInterval(countdownTimer);
       ++closeGeneration;
       clearHighlightTimers();
       highlight.replaceChildren();

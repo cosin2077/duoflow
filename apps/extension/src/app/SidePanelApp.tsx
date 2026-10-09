@@ -267,7 +267,19 @@ export function RunsView({
                 />
               ) : null}
               {messages.length > 0 ? (
-                <MessageList messages={messages} />
+                <MessageList
+                  messages={messages}
+                  onUserInputChange={(snapshot) => {
+                    if (
+                      selectedRunId.current !== selected.id ||
+                      selected.conversationId !== snapshot.conversation.id
+                    )
+                      return;
+                    setMessages(snapshot.messages);
+                    setRuns((current) => mergeRunSnapshot(current, snapshot.run));
+                    setSelectedId(snapshot.run.id);
+                  }}
+                />
               ) : (
                 <div className="wa-run-placeholder">
                   <PanelLeft aria-hidden="true" />

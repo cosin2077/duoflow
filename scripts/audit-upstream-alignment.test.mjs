@@ -581,3 +581,32 @@ test("tool audit follows the live registry and excludes retired declarations", a
     ["manage_tools", "page_snapshot"],
   );
 });
+
+test("tool audit reads literal Set enums and nested schema references without executing code", async () => {
+  const { toolContractsInDefinitions } = await loadAuditModule();
+  const source = `const USER_INPUT_TYPES=new Set(["text","boolean","text"]);
+  const ASK_USER_DEF={function:{name:"ask_user",parameters:{type:"object",properties:{fields:{type:"array",items:{enum:[...USER_INPUT_TYPES]}}}}}};
+  const RENDER_UI_DEF={function:{name:"render_ui",parameters:{type:"object",properties:{fields:{...ASK_USER_DEF.function.parameters.properties.fields,minItems:0}}}}};
+  const TOOL_DEFS_BASE=[];function rebuildToolRegistry(){const staticDefinitions=[...TOOL_DEFS_BASE,ASK_USER_DEF,RENDER_UI_DEF];}`;
+  const contracts = toolContractsInDefinitions(source);
+  assert.equal(contracts.length, 2);
+  assert.deepEqual(contracts[0].schema.properties.fields.items.enum, ["boolean", "text"]);
+  assert.throws(
+    () =>
+      toolContractsInDefinitions(
+        source.replace('new Set(["text","boolean","text"])', "new Set(getFields())"),
+      ),
+    /not a static literal/u,
+  );
+  assert.throws(() => toolContractsInDefinitions(`const Set=()=>{};${source}`), /shadowed Set/u);
+  assert.throws(
+    () =>
+      toolContractsInDefinitions(
+        source.replace(
+          "ASK_USER_DEF.function.parameters.properties.fields",
+          "ASK_USER_DEF.__proto__",
+        ),
+      ),
+    /non-static property/u,
+  );
+});

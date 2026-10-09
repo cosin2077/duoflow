@@ -47,6 +47,7 @@ import { type ResearchToolDependencies, registerResearchTools } from "./research
 import { registerScriptTools, type ScriptToolDependencies } from "./script-tools";
 import { registerStateTools, ToolStateService } from "./state-tools";
 import { registerToolDiscovery, type ToolDiscoveryService } from "./tool-discovery";
+import { registerUserInputTools } from "./user-input";
 
 export type { BrowserNavigationExecutor, PageCommandSender } from "./page-tools";
 
@@ -286,6 +287,7 @@ export function createBrowserToolRegistry(
     dependencies.fileSystem,
     createUploadAttachmentResolver(dependencies.database, dependencies.artifacts),
   );
+  registerUserInputTools(registry, dependencies.database, send);
   registerMonitorTool(
     registry,
     dependencies.monitor ??
