@@ -82,6 +82,7 @@ export interface ChatShellProps {
   onQueue?: ((message: string) => Promise<boolean | undefined> | boolean | undefined) | undefined;
   onSteer?: ((message: string) => Promise<boolean | undefined> | boolean | undefined) | undefined;
   onAutoSteerPrompt?: ComposerProps["onAutoSteerPrompt"] | undefined;
+  onModel?: ComposerProps["onModel"] | undefined;
   onSteerQueued?: ((id: QueuedInstructionId) => void) | undefined;
   onUpdateQueued?:
     | ((id: QueuedInstructionId, content: string, researchMode?: boolean) => void)
@@ -187,6 +188,7 @@ export function ChatShell({
   onQueue,
   onSteer,
   onAutoSteerPrompt,
+  onModel,
   onSteerQueued,
   onUpdateQueued,
   onRemoveQueued,
@@ -515,6 +517,7 @@ export function ChatShell({
           onQueue={onQueue}
           onSteer={onSteer}
           {...(onAutoSteerPrompt === undefined ? {} : { onAutoSteerPrompt })}
+          {...(onModel === undefined ? {} : { onModel })}
           onNewConversation={onNewConversation}
           onCompact={onCompact}
           onStop={onStop}

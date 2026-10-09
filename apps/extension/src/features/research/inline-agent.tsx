@@ -93,6 +93,7 @@ export function InlineAgentCard({
   onSizeChange,
   onStop,
   onAutoSteerPrompt,
+  onModel,
   onCompact,
   onNewConversation,
   stopping = false,
@@ -129,6 +130,7 @@ export function InlineAgentCard({
   onSizeChange?(size: { width: number; height: number }): void;
   onStop?: (() => void) | undefined;
   onAutoSteerPrompt?: ComposerProps["onAutoSteerPrompt"] | undefined;
+  onModel?: ComposerProps["onModel"] | undefined;
   onCompact?: ComposerProps["onCompact"] | undefined;
   onNewConversation?: (() => void) | undefined;
   stopping?: boolean;
@@ -461,6 +463,26 @@ export function InlineAgentCard({
             }
             void draftController.setText(conversationId, "");
             onCompact(parsed.command.name === "/super-compact" ? "super" : "normal");
+            return;
+          }
+          if (parsed?.command.action === "model") {
+            if (!onModel) {
+              setAttachmentError("请先启动 Inline Agent，再设置模型");
+              return;
+            }
+            const command =
+              parsed.args.toLowerCase() === "--clear"
+                ? { kind: "clear" as const }
+                : parsed.args
+                  ? { kind: "set" as const, model: parsed.args }
+                  : { kind: "get" as const };
+            void Promise.resolve(onModel(command))
+              .then((accepted) => {
+                if (accepted !== false) void draftController.setText(conversationId, "");
+              })
+              .catch((error: unknown) =>
+                setAttachmentError(error instanceof Error ? error.message : "无法更新会话模型"),
+              );
             return;
           }
           if (parsed?.command.action === "auto-steering-prompt" && onAutoSteerPrompt) {

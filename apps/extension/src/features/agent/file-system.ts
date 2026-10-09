@@ -23,6 +23,7 @@ export type FileContext = {
   operationId?: string;
   provenance?: { runId: string; callId: string; taskCycleId?: string };
   verifyLease?: () => Promise<boolean>;
+  verifyWriteLease?: () => Promise<boolean>;
   signal?: AbortSignal;
   target?: PageTarget;
 };
@@ -1596,10 +1597,12 @@ export class FileSystemService {
     await this.assertWriteLease(context);
   }
 
-  private async assertWriteLease(context: FileContext): Promise<void> {
+  private async assertWriteLease(context: FileContext, committing = false): Promise<void> {
     assertSignal(context.signal);
-    if (context.verifyLease && !(await context.verifyLease()))
-      throw fsError("file_scope_denied", "当前文件写入租约已失效");
+    const verify = committing
+      ? (context.verifyWriteLease ?? context.verifyLease)
+      : context.verifyLease;
+    if (verify && !(await verify())) throw fsError("file_scope_denied", "当前文件写入租约已失效");
     assertSignal(context.signal);
   }
 
@@ -1632,10 +1635,10 @@ export class FileSystemService {
             : undefined;
         if (current?.revision !== preparedRevision)
           throw fsError("file_conflict", "文件在准备写入期间已变化");
-        // The workflow lease callback reads/recovers conversationLeases in this
+        // The workflow fence only reads conversationLeases in this
         // transaction's scope. Lease replacement/release and the file receipt
         // therefore serialize together. Keep async callback work alive in IDB.
-        await Dexie.waitFor(this.assertWriteLease(ctx));
+        await Dexie.waitFor(this.assertWriteLease(ctx, true));
         const result = await write();
         assertSignal(ctx.signal);
         if (ctx.operationId)
@@ -1648,7 +1651,7 @@ export class FileSystemService {
             result: structuredClone(result),
             createdAt: this.now(),
           });
-        await Dexie.waitFor(this.assertWriteLease(ctx));
+        await Dexie.waitFor(this.assertWriteLease(ctx, true));
         return result;
       },
     );

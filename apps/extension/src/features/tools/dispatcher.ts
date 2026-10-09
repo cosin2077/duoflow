@@ -34,6 +34,7 @@ export interface DispatchContext {
   target?: PageTarget;
   signal?: AbortSignal;
   verifyLease?: () => Promise<boolean>;
+  verifyWriteLease?: () => Promise<boolean>;
   approvalContext?: ToolApprovalContext;
   source?: "user" | "apps-ui" | "subagent" | "server-remote" | "page-ui" | "runtime" | "system";
   allowedConnectionIds?: readonly string[];
@@ -329,6 +330,9 @@ export class ToolDispatcher {
         ...(context.target === undefined ? {} : { target: context.target }),
         signal,
         ...(context.verifyLease === undefined ? {} : { verifyLease: context.verifyLease }),
+        ...(context.verifyWriteLease === undefined
+          ? {}
+          : { verifyWriteLease: context.verifyWriteLease }),
         ...(context.source === undefined ? {} : { source: context.source }),
         ...(context.allowedConnectionIds === undefined
           ? {}

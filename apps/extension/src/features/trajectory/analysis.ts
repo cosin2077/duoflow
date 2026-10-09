@@ -1,6 +1,5 @@
 import type { TrajectoryEventRecord } from "../../platform/storage/database";
 import {
-  latestTaskOutcomes,
   summarizeTaskOutcomes,
   type TaskOutcome,
   type TaskOutcomeStatus,
@@ -343,6 +342,7 @@ export function buildTrajectoryReport(
         outcome: asString(endedData.status) ?? (runEnd ? "unknown" : "running"),
         taskOutcome: summarizeTaskOutcomes(
           (snapshot.taskOutcomes ?? []).filter((item) => item.runId === runId),
+          events.map((event) => event.taskCycleId).filter(Boolean),
         ),
         taskOutcomes: (snapshot.taskOutcomes ?? []).filter((item) => item.runId === runId),
         recordingComplete,
@@ -365,7 +365,10 @@ export function buildTrajectoryReport(
   return {
     format: "web-assist-trajectory-report",
     version: 1,
-    taskOutcome: summarizeTaskOutcomes(inputs.flatMap((input) => input.taskOutcomes ?? [])),
+    taskOutcome: summarizeTaskOutcomes(
+      inputs.flatMap((input) => input.taskOutcomes ?? []),
+      inputs.flatMap((input) => input.events.map((event) => event.taskCycleId).filter(Boolean)),
+    ),
     runs,
   };
 }
@@ -490,7 +493,7 @@ export function replayTrajectoryRun(run: TrajectoryReportRun) {
       errors: tool.errors,
     })),
     taskOutcome: run.taskOutcome,
-    taskOutcomes: latestTaskOutcomes(run.taskOutcomes),
+    taskOutcomes: run.taskOutcomes,
     externalEffectsExecuted: false as const,
   };
 }

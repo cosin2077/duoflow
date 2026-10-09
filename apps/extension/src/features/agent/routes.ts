@@ -56,6 +56,13 @@ interface AgentRouteWorkflow {
   getAutoSteeringPrompt(
     runId: AgentRun["id"],
   ): Promise<{ text: string; source: "session" | "global" | "builtin" }>;
+  getConversationModel?(
+    runId: AgentRun["id"],
+  ): Promise<{ model: string; defaultModel: string; source: "session" | "default" }>;
+  setConversationModel?(
+    runId: AgentRun["id"],
+    model: string | undefined,
+  ): Promise<AgentSessionSnapshot>;
   forkConversation(
     runId: AgentRun["id"],
     messageId: string,
@@ -150,7 +157,7 @@ export interface AgentMessageHandlerOptions {
   activateApprovalView?(view: ConversationApprovalView): Promise<void>;
   approvalViewIntent?(view: ConversationApprovalView): Promise<void>;
   getFileSystem?: () => FileSystemService | undefined;
-  taskOutcomes?: Pick<TaskOutcomeService,"get"|"configure"|"evaluate">;
+  taskOutcomes?: Pick<TaskOutcomeService, "get" | "configure" | "evaluate">;
   /**
    * Streams a file through the browser download manager. Keeping this behind
    * the route dependency avoids sending large file contents through
@@ -464,25 +471,44 @@ export function createAgentMessageHandler(options: AgentMessageHandlerOptions) {
         case "agent.task-outcome.get":
         case "agent.task-outcome.configure":
         case "agent.task-outcome.evaluate": {
-          const input = request.method === "agent.task-outcome.configure"
-            ? z.object({runId:RunIdSchema,criteria:TaskCriteriaSchema}).strict().parse(request.params)
-            : RunSchema.parse(request.params);
+          const input =
+            request.method === "agent.task-outcome.configure"
+              ? z
+                  .object({ runId: RunIdSchema, criteria: TaskCriteriaSchema })
+                  .strict()
+                  .parse(request.params)
+              : RunSchema.parse(request.params);
           await authorizeRun(input.runId);
-          if (sender.id !== options.extensionId || !sender.documentId || (sender.frameId ?? 0)!==0)
-            throw domainError("PERMISSION_DENIED","结果核验需要可信界面");
-          if (!options.taskOutcomes) throw domainError("NOT_FOUND","结果核验服务未启动");
+          if (
+            sender.id !== options.extensionId ||
+            !sender.documentId ||
+            (sender.frameId ?? 0) !== 0
+          )
+            throw domainError("PERMISSION_DENIED", "结果核验需要可信界面");
+          if (!options.taskOutcomes) throw domainError("NOT_FOUND", "结果核验服务未启动");
           const snapshot = await workflow.getSnapshot(input.runId);
-          if (!snapshot) throw domainError("NOT_FOUND","任务不存在");
+          if (!snapshot) throw domainError("NOT_FOUND", "任务不存在");
           if (!trustedPage) {
-            const target=await targetForSender(sender,options.documents,options.recoverDocument);
-            if (target.chromeDocumentId!==sender.documentId || !target.url ||
-              new URL(target.url).origin!==new URL(snapshot.run.target?.url ?? "about:blank").origin)
-              throw domainError("STALE_TARGET","核验界面所属文档或站点已变化");
+            const target = await targetForSender(
+              sender,
+              options.documents,
+              options.recoverDocument,
+            );
+            if (
+              target.chromeDocumentId !== sender.documentId ||
+              !target.url ||
+              new URL(target.url).origin !==
+                new URL(snapshot.run.target?.url ?? "about:blank").origin
+            )
+              throw domainError("STALE_TARGET", "核验界面所属文档或站点已变化");
           }
-          const value = request.method === "agent.task-outcome.get" ? await options.taskOutcomes.get(snapshot)
-            : "criteria" in input ? await options.taskOutcomes.configure(snapshot,input.criteria)
-            : await options.taskOutcomes.evaluate(snapshot);
-          return success(request,value);
+          const value =
+            request.method === "agent.task-outcome.get"
+              ? await options.taskOutcomes.get(snapshot)
+              : "criteria" in input
+                ? await options.taskOutcomes.configure(snapshot, input.criteria)
+                : await options.taskOutcomes.evaluate(snapshot);
+          return success(request, value);
         }
         case "agent.files.info": {
           const input = FilesRunSchema.parse(request.params);
@@ -772,11 +798,17 @@ export function createAgentMessageHandler(options: AgentMessageHandlerOptions) {
         case "agent.message.collapse":
         case "agent.auto-steering-prompt.get":
         case "agent.auto-steering-prompt.set":
+        case "agent.model.get":
+        case "agent.model.set":
         case "agent.delete":
         case "agent.fork":
         case "agent.restart": {
-          const parsedRun =
-            request.method === "agent.rename"
+          const parsedRun = request.method.startsWith("agent.model.")
+            ? z
+                .object({ runId: RunIdSchema, model: z.string().optional() })
+                .strict()
+                .parse(request.params)
+            : request.method === "agent.rename"
               ? RenameSchema.parse(request.params)
               : request.method === "agent.message.collapse"
                 ? MessageCollapsedSchema.parse(request.params)
@@ -797,6 +829,20 @@ export function createAgentMessageHandler(options: AgentMessageHandlerOptions) {
           if (request.method === "agent.rename") {
             const { title } = RenameSchema.parse(request.params);
             return success(request, await workflow.renameConversation(parsedRun.runId, title));
+          }
+          if (request.method === "agent.model.get") {
+            if (!workflow.getConversationModel)
+              throw domainError("NOT_FOUND", "会话模型服务未启动");
+            return success(request, await workflow.getConversationModel(parsedRun.runId));
+          }
+          if (request.method === "agent.model.set") {
+            if (!workflow.setConversationModel)
+              throw domainError("NOT_FOUND", "会话模型服务未启动");
+            const input = z
+              .object({ runId: RunIdSchema, model: z.string().optional() })
+              .strict()
+              .parse(request.params);
+            return success(request, await workflow.setConversationModel(input.runId, input.model));
           }
           if (request.method === "agent.message.collapse") {
             const { messageId, collapsed } = MessageCollapsedSchema.parse(request.params);

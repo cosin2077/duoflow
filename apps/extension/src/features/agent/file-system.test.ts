@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { type FileSystemVersionRecord, WebAssistDatabase } from "../../platform/storage/database";
 import { ConversationLeaseRepository } from "../../platform/storage/repositories";
 import { FileSystemService } from "./file-system";
+import { ConversationLeaseCoordinator } from "../supervisor/conversation-lease";
 
 const databases: WebAssistDatabase[] = [];
 
@@ -42,6 +43,50 @@ function storedVersion(
 }
 
 describe("FileSystemService", () => {
+  it("never rotates cached lease authority inside a transaction that can roll back", async () => {
+    const database = new WebAssistDatabase(`file-lease-rollback-${crypto.randomUUID()}`);
+    databases.push(database);
+    let now = 0;
+    const repository = new ConversationLeaseRepository(database, () => now);
+    const coordinator = new ConversationLeaseCoordinator(repository, {
+      owner: "writer",
+      ttlMs: 1_000,
+    });
+    const conversationId = createId("conversation");
+    await coordinator.acquire(conversationId, "running");
+    const authority = coordinator.authority(conversationId);
+    const recover = vi.fn(() => coordinator.recover(conversationId, "running"));
+    const original = database.fileSystemEntries.put.bind(database.fileSystemEntries);
+    const put = vi.spyOn(database.fileSystemEntries, "put").mockImplementation((...args) =>
+      original(...args).then((result) => {
+        now = 2_000;
+        return result;
+      }),
+    );
+    try {
+      await expect(
+        new FileSystemService(database).execute(
+          { action: "write", path: "rollback.txt", content: "staged" },
+          {
+            workspaceId: "rollback",
+            operationId: "rollback-op",
+            verifyLease: recover,
+            verifyWriteLease: () => coordinator.verify(conversationId),
+          },
+        ),
+      ).rejects.toMatchObject({ code: "file_scope_denied" });
+      expect(recover).toHaveBeenCalledTimes(2);
+      expect(coordinator.authority(conversationId)).toEqual(authority);
+      expect((await database.conversationLeases.get(conversationId))?.token).toBe(authority?.token);
+      expect(await database.fileSystemOperations.count()).toBe(0);
+      expect(await database.fileSystemEntries.count()).toBe(0);
+      expect(await coordinator.recover(conversationId)).toBe(true);
+      expect(await coordinator.verify(conversationId)).toBe(true);
+    } finally {
+      put.mockRestore();
+      await coordinator.release(conversationId);
+    }
+  });
   it("rolls back file bytes and receipt if the lease becomes invalid while staging", async () => {
     const database = new WebAssistDatabase(`file-lease-${crypto.randomUUID()}`);
     databases.push(database);

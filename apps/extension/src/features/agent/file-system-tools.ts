@@ -357,6 +357,9 @@ function fileContext(
     },
     ...(context.taskCycleId === undefined ? {} : { generation: context.taskCycleId }),
     ...(context.verifyLease === undefined ? {} : { verifyLease: context.verifyLease }),
+    ...(context.verifyWriteLease === undefined
+      ? {}
+      : { verifyWriteLease: context.verifyWriteLease }),
     ...(context.signal === undefined ? {} : { signal: context.signal }),
     ...(context.target === undefined ? {} : { target: context.target }),
     ...(context.subagentFileRefs === undefined
@@ -386,8 +389,11 @@ function fileAction(input: FileSystemToolInput): FileAction {
   if (input.action === "write" && input.contentBase64 !== undefined) {
     const { contentBase64, operationId: _id, ...rest } = input;
     let binary: string;
-    try { binary = atob(contentBase64); }
-    catch { throw domainError("INVALID_MESSAGE", "contentBase64 不是有效 Base64"); }
+    try {
+      binary = atob(contentBase64);
+    } catch {
+      throw domainError("INVALID_MESSAGE", "contentBase64 不是有效 Base64");
+    }
     const content = Uint8Array.from(binary, (character) => character.charCodeAt(0));
     if (content.byteLength > MAX_FILE_BYTES)
       throw domainError("INVALID_MESSAGE", "文件超过单文件上限");
@@ -403,11 +409,14 @@ export async function reconcileFileSystemCall(
 ) {
   if (call.name !== "file_system" || !context.conversationId) return undefined;
   const { scope: _scope, workspaceId: requestedWorkspace, ...raw } = call.arguments;
-  if (requestedWorkspace !== undefined && requestedWorkspace !== workspaceId(context)) return undefined;
+  if (requestedWorkspace !== undefined && requestedWorkspace !== workspaceId(context))
+    return undefined;
   const input = fileSystemInputSchema.parse(raw);
   if (!isWrite(input.action)) return undefined;
-  return service.reconcileOperation(fileAction(input), fileContext(context, call,
-    input.action === "write" ? input.operationId : undefined));
+  return service.reconcileOperation(
+    fileAction(input),
+    fileContext(context, call, input.action === "write" ? input.operationId : undefined),
+  );
 }
 
 export function registerFileSystemTool(

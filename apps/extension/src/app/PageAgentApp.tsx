@@ -2031,6 +2031,54 @@ export function PageAgentApp({
     },
     [draftController, newConversationId, sendDraft, session?.conversation.id],
   );
+  const handleModel = useCallback(
+    async (
+      command: { kind: "get" | "clear" | "set"; model?: string },
+      targetRunId = session?.run.id,
+    ) => {
+      if (
+        !targetRunId ||
+        !browserAgentSource?.getConversationModel ||
+        !browserAgentSource.setConversationModel
+      ) {
+        pushPageToast("error", "请先打开一个 Agent 会话");
+        return false;
+      }
+      try {
+        if (command.kind === "get") {
+          const result = await browserAgentSource.getConversationModel(targetRunId);
+          pushPageToast(
+            "info",
+            `当前会话模型：${result.model}（${result.source === "session" ? "会话覆盖" : "默认"}；默认：${result.defaultModel}）`,
+          );
+          return true;
+        }
+        const updated = await browserAgentSource.setConversationModel(
+          targetRunId,
+          command.kind === "clear" ? undefined : command.model,
+        );
+        upsertSnapshot(updated);
+        // A late command receipt must not select a conversation the user left.
+        setSession((current) => (current?.run.id === targetRunId ? updated : current));
+        setInlineAgent((current) =>
+          current?.session?.run.id === targetRunId
+            ? inlineStateFromSnapshot(current, updated)
+            : current,
+        );
+        pushPageToast(
+          "success",
+          command.kind === "clear"
+            ? "后续任务已恢复默认模型；当前运行保持原模型"
+            : "已设置后续任务模型；当前运行保持原模型",
+        );
+        return true;
+      } catch (error: unknown) {
+        pushPageToast("error", visibleError(error, "无法更新会话模型"));
+        return false;
+      }
+    },
+    [browserAgentSource, pushPageToast, session?.run.id, upsertSnapshot],
+  );
   const handleAutoSteerPrompt = useCallback(
     async (
       command: { kind: "get" | "clear" | "set"; prompt?: string },
@@ -2994,8 +3042,15 @@ export function PageAgentApp({
           }
         >
           <ChatShell
-            taskVerification={session && browserAgentSource && currentTaskCycleId(session.messages)
-              ? <TaskOutcomePanel key={session.run.id} runId={session.run.id} source={browserAgentSource}/> : undefined}
+            taskVerification={
+              session && browserAgentSource && currentTaskCycleId(session.messages) ? (
+                <TaskOutcomePanel
+                  key={session.run.id}
+                  runId={session.run.id}
+                  source={browserAgentSource}
+                />
+              ) : undefined
+            }
             messages={messages}
             status={session?.run.status ?? "paused"}
             conversationId={session?.conversation.id ?? newConversationId}
@@ -3118,7 +3173,7 @@ export function PageAgentApp({
                     : undefined,
                 )
                 .then(async () => {
-                  setPendingApproval((current)=>current?.id===callId ? undefined : current);
+                  setPendingApproval((current) => (current?.id === callId ? undefined : current));
                   const updated = await browserAgentSource.get(runId);
                   if (updated) {
                     if (selectedRunId.current === runId) selectSnapshot(updated);
@@ -3470,6 +3525,7 @@ export function PageAgentApp({
                 : undefined
             }
             onAutoSteerPrompt={handleAutoSteerPrompt}
+            onModel={handleModel}
             onSteerQueued={
               mainQueueActions
                 ? (instructionId) => mainQueueActions.steer(instructionId)
@@ -3828,6 +3884,11 @@ export function PageAgentApp({
           onAutoSteerPrompt={
             visibleInlineAgent.session && browserAgentSource
               ? (command) => handleAutoSteerPrompt(command, visibleInlineAgent.session?.run.id)
+              : undefined
+          }
+          onModel={
+            visibleInlineAgent.session && browserAgentSource
+              ? (command) => handleModel(command, visibleInlineAgent.session?.run.id)
               : undefined
           }
           onCompact={

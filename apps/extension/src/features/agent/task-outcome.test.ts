@@ -73,6 +73,30 @@ function setup() {
   };
 }
 describe("independent task outcomes", () => {
+  it("binds a pending same-task evaluation to its own run before reading evidence", async () => {
+    const h = setup();
+    await h.service.configure(h.snapshot, [{ kind: "page_text", text: "actual" }]);
+    await h.service.evaluate(h.snapshot);
+    const pending = Promise.withResolvers<{
+      text: string;
+      complete: boolean;
+      documentId: string;
+    }>();
+    h.readPage.mockReturnValueOnce(pending.promise);
+    const next = AgentSessionSnapshotSchema.parse({
+      ...h.snapshot,
+      run: { ...h.snapshot.run, id: createId("run") },
+    });
+    const checking = h.service.evaluate(next);
+    await vi.waitFor(() => expect(h.readPage).toHaveBeenCalledTimes(2));
+    expect(await h.service.get(next)).toMatchObject({
+      runId: next.run.id,
+      status: "unknown",
+      reason: "正在独立核验",
+    });
+    pending.resolve({ text: "actual", complete: true, documentId: "physical" });
+    await checking;
+  });
   it("keeps timed-out prompt hashing unknown even when the digest arrives later", async () => {
     const h = setup(),
       pending = Promise.withResolvers<ArrayBuffer>(),
