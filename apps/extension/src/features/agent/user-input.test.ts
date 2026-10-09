@@ -7,6 +7,7 @@ import {
 } from "@web-assist/contracts";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { WebAssistDatabase } from "../../platform/storage/database";
+import { ConversationLeaseCoordinator } from "../supervisor/conversation-lease";
 import { AgentSupervisor } from "../supervisor/supervisor";
 import { ToolRegistry } from "../tools/registry";
 import { registerUserInputTools } from "./user-input";
@@ -239,6 +240,77 @@ describe("durable user input", () => {
     expect((await h.db.messages.get(m.id))?.userInput?.status).toBe("pending");
     expect(h.requests).toHaveLength(1);
   });
+  it("resumes an admitted run after a lease-release failure without a second answer", async () => {
+    const h = await harness(),
+      m = requestMessage(h.message);
+    const release = vi.spyOn(ConversationLeaseCoordinator.prototype, "release");
+    release.mockRejectedValueOnce(new Error("injected release interruption"));
+    await expect(
+      h.workflow.respondToUserInput(
+        h.started.run.id,
+        m.id,
+        0,
+        { type: "submit", values: { choice: "a" }, provided: [] },
+        target,
+      ),
+    ).rejects.toThrow("injected");
+    release.mockRestore();
+    const stored = (await h.db.messages.get(m.id))?.userInput;
+    if (!stored?.resumedRunId) throw new Error("admission missing");
+    expect((await h.db.runs.get(stored.resumedRunId))?.status).toBe("created");
+    const resumed = await h.workflow.respondToUserInput(
+      h.started.run.id,
+      m.id,
+      stored.revision,
+      { type: "resume" },
+      target,
+    );
+    await h.workflow.waitForIdle(resumed.run.id);
+    expect((await h.workflow.getSnapshot(resumed.run.id))?.run.status).toBe("completed");
+    expect(await h.db.runs.count()).toBe(2);
+    expect((await h.db.messages.toArray()).filter((m) => m.role === "user")).toHaveLength(2);
+  });
+  it.each([true, false])(
+    "recovers an interrupted input call with persisted request=%s without losing waiting state",
+    async (persisted) => {
+      const h = await harness(),
+        m = requestMessage(h.message),
+        input = m.userInput!;
+      const call = await h.db.toolCalls.get(input.id);
+      if (!call) throw new Error("call missing");
+      await h.db.runs.update(h.started.run.id, {
+        status: "waiting_tool",
+        activeToolCallId: call.id,
+        activeToolCallIds: [call.id],
+      });
+      await h.db.toolCalls.update(call.id, { status: "dispatched" });
+      await h.db.messages
+        .where("conversationId")
+        .equals(h.started.conversation.id)
+        .filter((row) => row.role === "tool")
+        .delete();
+      if (!persisted) {
+        await h.db.messages.delete(m.id);
+      }
+      const conversation = await h.db.conversations.get(h.started.conversation.id);
+      if (!conversation) throw new Error("conversation missing");
+      const saved = await h.db.messages.where("conversationId").equals(conversation.id).toArray();
+      await h.db.conversations.update(conversation.id, {
+        messageIds: conversation.messageIds.filter((id) => saved.some((m) => m.id === id)),
+      });
+      await h.workflow.recoverRun(h.started.run.id);
+      await h.workflow.waitForIdle(h.started.run.id);
+      const s = await h.workflow.getSnapshot(h.started.run.id);
+      expect(s?.run.status).toBe("completed");
+      expect(s?.messages.filter((m) => m.userInput)).toHaveLength(1);
+      expect(s?.messages.find((m) => m.userInput)?.userInput?.status).toBe("pending");
+      expect(s?.messages.find((m) => m.toolResult?.name === "ask_user")?.toolResult?.status).toBe(
+        "completed",
+      );
+      expect(h.requests).toHaveLength(1);
+      expect(await h.db.conversationLeases.count()).toBe(0);
+    },
+  );
   it.each(["cancel", "stop", "new task"])("expires pending components on %s", async (action) => {
     const h = await harness(),
       m = requestMessage(h.message);

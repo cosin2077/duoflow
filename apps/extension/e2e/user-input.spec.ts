@@ -40,15 +40,23 @@ test("validates a durable form, restores it after reload and resumes only the or
   await expect(card.getByRole("heading", { name: "参数确认" })).toBeVisible();
   await expect.poll(() => extension.runStatuses()).toContain("completed");
   const requests = providerServer.modelRequestBodies.length;
+  await card.evaluate((root) => {
+    root
+      .querySelector("form")
+      ?.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+    root.querySelector<HTMLButtonElement>("button")?.click();
+  });
+  await expect(card.getByText("请填写此项")).toHaveCount(0);
+  expect(providerServer.modelRequestBodies.length).toBe(requests);
   await extension.page.reload();
   await extension.page.getByRole("button", { name: "打开 Web Assist" }).click();
   await expect(card).toBeVisible();
   await card.getByRole("button", { name: "提交并继续" }).click();
   await expect(card.getByText("请填写此项").first()).toBeVisible();
   expect(providerServer.modelRequestBodies.length).toBe(requests);
-  await card.getByLabel("格式").selectOption("json");
+  await card.getByRole("radio", { name: "JSON", exact: true }).check();
   await card.getByLabel("数量").fill("2");
-  await card.getByLabel("附加内容").selectOption("false");
+  await card.getByRole("radio", { name: "否", exact: true }).check();
   await card.getByRole("button", { name: "提交并继续" }).click();
   await expect(extension.page.getByText("FORM_RESUMED", { exact: true })).toBeVisible();
   expect(JSON.stringify(providerServer.modelRequestBodies)).toContain('\\"extra\\":false');
@@ -130,11 +138,78 @@ test("fills a synthetic password locally and sends only its provided/filled rece
   await ask(extension, "PASSWORD_REQUEST");
   const card = extension.page.locator(".wa-user-input-card");
   await expect(card.getByRole("heading", { name: "本地密码" })).toBeVisible();
-  await card.getByLabel("密码", { exact: false }).fill("synthetic-local-value");
+  const passwordHost = card.locator('[data-password-field="secret"]');
+  expect(await passwordHost.evaluate((host) => host.shadowRoot)).toBeNull();
+  await passwordHost.click();
+  await extension.page.keyboard.type("synthetic-local-value");
   await card.getByRole("button", { name: "提交并继续" }).click();
   await expect(extension.page.getByText("PASSWORD_RESUMED", { exact: true })).toBeVisible();
   await expect(extension.page.locator("#local-secret")).toHaveValue("synthetic-local-value");
   expect(JSON.stringify(providerServer.modelRequestBodies)).not.toContain("synthetic-local-value");
   expect(JSON.stringify(await extension.messages())).not.toContain("synthetic-local-value");
   expect(JSON.stringify(providerServer.modelRequestBodies)).toContain('\\"filled\\":true');
+});
+
+test("refuses a second password target mutated by the first field's page event", async ({
+  extension,
+  providerServer,
+}) => {
+  await extension.page.evaluate(() => {
+    const first = document.createElement("input"),
+      second = document.createElement("input");
+    first.id = "password-one";
+    second.id = "password-two";
+    first.type = "password";
+    second.type = "password";
+    document.body.append(first, second);
+    first.addEventListener(
+      "input",
+      () => {
+        second.type = "text";
+      },
+      { once: true },
+    );
+  });
+  providerServer.agentResponder = ({ messages }) =>
+    messages.some((m) => m.role === "user" && String(m.content).includes('"requestId"'))
+      ? { content: "MULTI_RESUMED" }
+      : {
+          name: "ask_user",
+          args: {
+            title: "两项本地填写",
+            fields: [
+              {
+                id: "first",
+                type: "password",
+                label: "第一项",
+                required: true,
+                target: { selector: "#password-one" },
+              },
+              {
+                id: "second",
+                type: "password",
+                label: "第二项",
+                required: true,
+                target: { selector: "#password-two" },
+              },
+            ],
+          },
+        };
+  await ask(extension, "MULTI_PASSWORD_REQUEST");
+  const card = extension.page.locator(".wa-user-input-card");
+  await expect(card.getByRole("heading", { name: "两项本地填写" })).toBeVisible();
+  for (const [id, value] of [
+    ["first", "synthetic-first"],
+    ["second", "synthetic-second"],
+  ]) {
+    await card.locator(`[data-password-field="${id}"]`).click();
+    await extension.page.keyboard.type(value ?? "");
+  }
+  const requests = providerServer.modelRequestBodies.length;
+  await card.getByRole("button", { name: "提交并继续" }).click();
+  await expect(card.getByRole("alert")).toContainText("密码目标");
+  await expect(extension.page.locator("#password-two")).toHaveAttribute("type", "text");
+  await expect(extension.page.locator("#password-two")).toHaveValue("");
+  expect(providerServer.modelRequestBodies.length).toBe(requests);
+  expect(JSON.stringify(await extension.messages())).not.toContain("synthetic-second");
 });

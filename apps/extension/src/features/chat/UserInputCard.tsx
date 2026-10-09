@@ -10,6 +10,7 @@ import {
 import { useEffect, useId, useRef, useState } from "react";
 import { resolveUserPasswordTarget } from "../../content/password-target";
 import { createChromeRpcClient, RpcClientError } from "../../platform/messaging/client";
+import { ProtectedPasswordField } from "./ProtectedPasswordField";
 
 export type UserInputChange = (snapshot: AgentSessionSnapshot) => void;
 function targetForPassword(request: UserInputRequest, field: UserInputField): HTMLInputElement {
@@ -39,8 +40,10 @@ export function UserInputCard({
   const [request, setRequest] = useState(original),
     [values, setValues] = useState<UserInputValues>(() => defaultValues(original));
   const [errors, setErrors] = useState<Record<string, string>>({}),
-    [busy, setBusy] = useState(false);
+    [busy, setBusy] = useState(false),
+    [needsResume, setNeedsResume] = useState(false);
   const lock = useRef(false),
+    passwordInputs = useRef(new Map<string, HTMLInputElement>()),
     latest = useRef(original),
     draftQueue = useRef(Promise.resolve()),
     locallyChanged = useRef(false),
@@ -55,13 +58,33 @@ export function UserInputCard({
     setRequest(original);
     if (original.kind === "card" && !locallyChanged.current) setValues(defaultValues(original));
     if (!["pending", "filling"].includes(original.status)) {
-      formRef.current
-        ?.querySelectorAll<HTMLInputElement>('input[type="password"]')
-        .forEach((input) => {
-          input.value = "";
-        });
+      passwordInputs.current.forEach((input) => {
+        input.value = "";
+      });
     }
   }, [original]);
+  useEffect(() => {
+    if (request.status !== "submitted") {
+      setNeedsResume(false);
+      return;
+    }
+    if (!request.resumedRunId) {
+      setNeedsResume(true);
+      return;
+    }
+    let current = true;
+    void createChromeRpcClient()
+      .call<AgentSessionSnapshot>("agent.get", { runId: request.resumedRunId })
+      .then((snapshot) => {
+        if (current) setNeedsResume(snapshot.run.status === "created");
+      })
+      .catch(() => {
+        if (current) setNeedsResume(true);
+      });
+    return () => {
+      current = false;
+    };
+  }, [request]);
   const pending = request.status === "pending",
     filling = request.status === "filling";
   const card = "tabs" in request.spec ? request.spec : undefined;
@@ -102,11 +125,9 @@ export function UserInputCard({
         command.type === "action" &&
         card?.actions.find((a) => a.id === command.id)?.type === "reset"
       ) {
-        formRef.current
-          ?.querySelectorAll<HTMLInputElement>('input[type="password"]')
-          .forEach((input) => {
-            input.value = "";
-          });
+        passwordInputs.current.forEach((input) => {
+          input.value = "";
+        });
         locallyChanged.current = false;
         setValues(defaultValues(r));
       }
@@ -138,7 +159,7 @@ export function UserInputCard({
       await draftQueue.current;
       current = latest.current;
       for (const field of request.spec.fields.filter((f) => f.type === "password")) {
-        const input = formRef.current?.elements.namedItem(`${id}-${field.id}`);
+        const input = passwordInputs.current.get(field.id);
         const value = input instanceof HTMLInputElement ? input.value : "";
         const required = filling ? request.passwordStatus[field.id]?.provided : field.required;
         if (!value) {
@@ -163,14 +184,29 @@ export function UserInputCard({
           if (!field || targetForPassword(current, field) !== secret.target)
             throw new Error("密码目标在提交期间发生变化");
         }
-        for (const secret of secrets.values()) {
+        for (const [fieldId, secret] of secrets) {
+          const field = current.spec.fields.find((f) => f.id === fieldId);
+          if (!field || targetForPassword(current, field) !== secret.target)
+            throw new Error("密码目标在填写前发生变化");
           const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set;
           if (!setter) throw new Error("密码填写不可用");
           setter.call(secret.target, secret.value);
           secret.target.dispatchEvent(new Event("input", { bubbles: true }));
           secret.target.dispatchEvent(new Event("change", { bubbles: true }));
-          if (!secret.target.isConnected || secret.target.value !== secret.value)
+          if (
+            targetForPassword(current, field) !== secret.target ||
+            secret.target.value !== secret.value
+          )
             throw new Error("密码目标在填写期间发生变化");
+        }
+        for (const [fieldId, secret] of secrets) {
+          const field = current.spec.fields.find((f) => f.id === fieldId);
+          if (
+            !field ||
+            targetForPassword(current, field) !== secret.target ||
+            secret.target.value !== secret.value
+          )
+            throw new Error("密码目标在最终确认前发生变化");
         }
         await send({ type: "filled", filled: [...secrets.keys()] }, current);
       }
@@ -187,11 +223,9 @@ export function UserInputCard({
       }
     } finally {
       secrets.clear();
-      formRef.current
-        ?.querySelectorAll<HTMLInputElement>('input[type="password"]')
-        .forEach((input) => {
-          input.value = "";
-        });
+      passwordInputs.current.forEach((input) => {
+        input.value = "";
+      });
       lock.current = false;
       setBusy(false);
     }
@@ -201,7 +235,7 @@ export function UserInputCard({
     setValues((v) => ({ ...v, [field.id]: value }));
   };
   const persist = () => {
-    if (request.kind === "card" && pending && onChange) {
+    if (request.kind === "card" && pending && onChange && locallyChanged.current) {
       const draft = values;
       draftQueue.current = draftQueue.current
         .catch(() => undefined)
@@ -239,11 +273,13 @@ export function UserInputCard({
                 : "已失效"}
           </p>
           <pre>{JSON.stringify({ ...request.values, ...request.passwordStatus }, null, 2)}</pre>
-          {request.status === "submitted" && !request.resumedRunId ? (
+          {request.status === "submitted" && needsResume ? (
             <button
               type="button"
               disabled={busy || !onChange}
-              onClick={() => void act({ type: "resume" })}
+              onClick={(e) => {
+                if (e.isTrusted) void act({ type: "resume" });
+              }}
             >
               继续任务
             </button>
@@ -253,9 +289,25 @@ export function UserInputCard({
       {pending || filling ? (
         <form
           ref={formRef}
+          onChangeCapture={(e) => {
+            if (!e.isTrusted) {
+              e.preventDefault();
+              e.stopPropagation();
+            }
+          }}
           onSubmit={(e) => {
             e.preventDefault();
-            void submit();
+          }}
+          onKeyDown={(e) => {
+            if (!e.isTrusted || e.key !== "Enter" || e.defaultPrevented) return;
+            const node = e.target;
+            if (
+              (node instanceof HTMLInputElement && !["checkbox", "radio"].includes(node.type)) ||
+              (node instanceof HTMLElement && node.dataset.passwordField)
+            ) {
+              e.preventDefault();
+              void submit();
+            }
           }}
         >
           {card?.tabs.length ? (
@@ -270,10 +322,12 @@ export function UserInputCard({
                   tabIndex={request.activeTab === tab.id ? 0 : -1}
                   key={tab.id}
                   disabled={disabled || filling}
-                  onClick={() => void act({ type: "tab", id: tab.id })}
+                  onClick={(e) => {
+                    if (e.isTrusted) void act({ type: "tab", id: tab.id });
+                  }}
                   onKeyDown={(e) => {
                     const keys = ["ArrowLeft", "ArrowRight", "Home", "End"];
-                    if (!keys.includes(e.key)) return;
+                    if (!e.isTrusted || !keys.includes(e.key)) return;
                     e.preventDefault();
                     const i =
                       e.key === "Home"
@@ -321,19 +375,22 @@ export function UserInputCard({
                   </label>
                   {field.description ? <small>{field.description}</small> : null}
                   {field.type === "single_select" ? (
-                    <select
-                      id={key}
-                      value={String(value ?? "")}
-                      onChange={(e) => change(field, e.target.value)}
-                      onBlur={persist}
-                    >
-                      <option value="">请选择</option>
+                    <fieldset>
+                      <legend className="wa-sr-only">{field.label}</legend>
                       {field.options?.map((o) => (
-                        <option key={o.value} value={o.value}>
+                        <label key={o.value}>
+                          <input
+                            type="radio"
+                            name={key}
+                            checked={value === o.value}
+                            onChange={() => change(field, o.value)}
+                            onBlur={persist}
+                          />
                           {o.label}
-                        </option>
+                          {o.description ? <small>{o.description}</small> : null}
+                        </label>
                       ))}
-                    </select>
+                    </fieldset>
                   ) : field.type === "multi_select" ? (
                     <fieldset>
                       <legend>{field.label}</legend>
@@ -359,18 +416,21 @@ export function UserInputCard({
                       ))}
                     </fieldset>
                   ) : field.type === "boolean" ? (
-                    <select
-                      id={key}
-                      value={typeof value === "boolean" ? String(value) : ""}
-                      onChange={(e) =>
-                        change(field, e.target.value === "" ? null : e.target.value === "true")
-                      }
-                      onBlur={persist}
-                    >
-                      <option value="">请选择</option>
-                      <option value="true">是</option>
-                      <option value="false">否</option>
-                    </select>
+                    <fieldset>
+                      <legend className="wa-sr-only">{field.label}</legend>
+                      {[true, false].map((option) => (
+                        <label key={String(option)}>
+                          <input
+                            type="radio"
+                            name={key}
+                            checked={value === option}
+                            onChange={() => change(field, option)}
+                            onBlur={persist}
+                          />
+                          {option ? "是" : "否"}
+                        </label>
+                      ))}
+                    </fieldset>
                   ) : field.type === "textarea" ? (
                     <textarea
                       id={key}
@@ -382,12 +442,16 @@ export function UserInputCard({
                     />
                   ) : field.type === "password" ? (
                     <>
-                      <input
+                      <ProtectedPasswordField
                         id={key}
-                        name={key}
-                        type="password"
-                        autoComplete="off"
+                        label={field.label}
+                        fieldId={field.id}
+                        disabled={disabled}
                         maxLength={field.maxLength ?? 4096}
+                        onReady={(input) => {
+                          if (input) passwordInputs.current.set(field.id, input);
+                          else passwordInputs.current.delete(field.id);
+                        }}
                       />
                       <small>
                         仅本地填写 {new URL(request.target.url ?? "about:blank").origin} ·{" "}
@@ -428,7 +492,8 @@ export function UserInputCard({
                     type="button"
                     key={a.id}
                     disabled={disabled}
-                    onClick={() => {
+                    onClick={(e) => {
+                      if (!e.isTrusted) return;
                       if (a.type === "submit") void submit(a.id);
                       else if (a.type === "copy")
                         void navigator.clipboard
@@ -444,7 +509,13 @@ export function UserInputCard({
                 ))
               : null}
             {filling || !card?.actions.some((a) => a.type === "submit") ? (
-              <button type="submit" disabled={disabled}>
+              <button
+                type="button"
+                disabled={disabled}
+                onClick={(e) => {
+                  if (e.isTrusted) void submit();
+                }}
+              >
                 {filling ? "重新填写并继续" : "提交并继续"}
               </button>
             ) : null}
@@ -452,7 +523,9 @@ export function UserInputCard({
               <button
                 type="button"
                 disabled={disabled}
-                onClick={() => void act({ type: "cancel" })}
+                onClick={(e) => {
+                  if (e.isTrusted) void act({ type: "cancel" });
+                }}
               >
                 取消
               </button>
