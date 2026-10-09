@@ -4,7 +4,7 @@ import { packTrajectoryPayload, unpackTrajectoryPayload } from "./payload-codec"
 
 describe("recording payload compression", () => {
   it("preserves a leading Unicode BOM through gzip roundtrip", async () => {
-    const text = "\uFEFF" + "原文完整".repeat(1000);
+    const text = `\uFEFF${"原文完整".repeat(1000)}`;
     const row = {
       id: "bom",
       traceRecordId: "trace",

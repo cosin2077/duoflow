@@ -1,63 +1,47 @@
 # 当前验证记录
 
-2026-10-09。本轮固定上游 **73c23e348706d361752fb4f78662b243a9530e74，Client 0.78.16 / Server 0.23.0**。产品实现范围为 `68b923d` 至 `2fc6fc7`，均在main；后续仅夹具与文档收尾。本轮不push/deploy。旧证据已归档到[历史验证](docs/validation/history-20261004-08.md)，不能当作当前构建全量通过。
+2026-10-09。本轮基线固定为 **931c7bc3d259474161da02b97503a79f9ba6960f，Client 0.79.3 / Server 0.23.0**；实现提交为 `fa77c60`、`386f13e`、`a6b843f`、`f1e0ec3`，全部在main。本轮未push/deploy，也未修改上游。前一基线结果见[0.78.16历史快照](docs/validation/history-20261009-07816.md)，不继承为当前全量通过。
 
-## 当前结论
+## 结论与范围
 
-已知结果核验、文件提交、录制、Drive逻辑及本轮浏览器复核发现的缺陷已修复，核心实现与接线可运行、可供内部试用。完整上游区域行为仍待验收：Client40unreviewed/12mapped/1oracle/1native，Server36source/2native。mapped仅是源码/路径映射，不是行为等价。
+新增ask_user/render_ui已接入Main/Inline持久会话；表单校验、Tab/按钮本地动作、非密码草稿、原任务接续、密码本地填写及故障恢复已有本轮证据。操作指针对齐新尺寸、渐变/光晕/双波纹、悬停关闭与3秒撤销。录制保留原生IndexedDB原子提交，补齐gzip解码保留BOM；Server源码未变化。
 
-Google/Drive按用户本轮要求只检查逻辑，未发起真实OAuth、访问用户Drive或修改用户文件。无需等待Google账号专项确认。其余真实用户Chrome/OOPIF、Linux/systemd/Bubblewrap及双向外部恢复未完成环境验收。
+仍不能称完整对齐：Client **41unreviewed / 11mapped / 1oracle / 1native**，52区域缺完整行为/失败恢复/适用视觉证据；Server36source/2native。mapped和源码范围覆盖都不证明行为等价。Google/Drive继续仅逻辑检查，未访问账号、文件或授权流程。
 
 ## 本地检查
 
-执行环境：macOS、Node23.11.1、已安装/usr/local/bin/pnpm；所有测试使用本地数据或fixture，不输出真实凭据。
+macOS、Node23.11.1；使用已有pnpm/包内Vitest、tsc、WXT二进制，无新依赖下载。
 
-| 检查 | 结果与实际范围 |
+| 检查 | 本轮证据 |
 | --- | --- |
-| Typecheck | 最终2fc6fc7六包通过，使用已有wxt prepare与tsc；无禁用规则 |
-| Build | 最终2fc6fc7正式MV3 0.78.16通过，约6.30MB；本轮Server0.23.0、Companion构建通过，既有chunk warning保留 |
-| Biome | 全仓退出0，54 warnings/14 infos，主要是既有测试、CSS及字符串风格提示 |
-| Extension全量 | 最终2fc6fc7源码246文件、2,591项通过，另有Workflow140项定向通过；限制2个单测worker以减少与Chromium并行的负载 |
-| Contracts / Core | 本轮Contracts64项通过；最终Core13文件、288项通过，含回执缺内部ID、跨任务复用、不同工具名等负向回归 |
-| Server / Companion / scripts | 219 / 26 / 45项通过；Server使用node --import tsx，含本机HTTP和临时目录；没有Linux实机验证 |
-| upstream / surface / Server AST | 71工具、75行为文件、38Server源文件固定；36运行AST相同、2登记原生差异；surface一致 |
-| source ledger progress | 39文件/92区域/80,039行范围及hash覆盖通过；严格完成仍有52区缺完整行为证据 |
-| repository credential / diff | 通过；没有输出或持久化真实密钥 |
+| Extension全量 | 最终248文件、2,605项通过（79.3秒）；普通字段描述兼容/可读摘要另有153项与Contracts8项、6项实际交互。首次仅旧工具清单漏新2项，补齐清单后通过 |
+| Core / Contracts | 13文件288项 / 6文件72项通过 |
+| 恢复定向 | UserInput10项、可信组件3项、Workflow140项；两种waiting_tool断点及lease释放失败仅接纳一次，恢复终态通知一次 |
+| Typecheck | 六包最终tsc通过；无规则禁用 |
+| Build | MV3 0.79.3正式构建通过，约6.42MB；既有chunk警告保留，Server未改源码无需重构建 |
+| Biome | 全仓退出0，54个既有warnings/14infos；无新增规则禁用 |
+| Scripts | 46项通过；首次HTTP fixture被listen EPERM限制，授权本机重跑通过 |
+| 上游审计 / surface / Server AST | 73工具、77行为文件固定；surface一致，36运行AST相同、2登记原生差异 |
+| 账本 | 39文件/92区域/81,011行范围与hash覆盖通过；严格完成检查仍应因52区域缺证据失败 |
+| 凭据 / diff / 文档链接 | 最终检查通过，无真实凭据输出 |
 
-首轮扩展全量失败主要来自旧Oracle按行号切取新源码、旧SSE开关断言及JSDOM合成审批点击；按原固定Git对象保留历史对照，可信审批在MV3测试验收。Archive/Server config改验有效请求录制设置，随后全量通过。根pnpm脚本的内层包管理器尝试联网解析9.15.9失败，最终类型检查改用已有包内二进制；Server使用已有tsx loader和dist后219项通过，没有下载或更换依赖。
+## 实际Chromium
 
-## 实际Chromium扩展验证
+沿仓库runner，专属临时profile，显式加载实际MV3 0.79.3，本机HTTP与脚本化Provider；不使用用户Chrome、登录态或真实Google资源。
 
-仓库Playwright runner、专属临时profile、显式加载实际MV3构建、本机HTTP/脚本化Provider；不是用户登录态。
+- 最终新交互与指针10项通过：表单必填/类型校验与刷新恢复、卡片Tab键盘/按钮联动/草稿恢复、合成提交拒绝、closed密码控件、本地填写后仅状态回执、第一密码框事件将第二目标变为text时零误填/零模型接续；另6项指针所有权、可信暂停、普通输入共存、3秒撤销/持久设置/边缘定位及本地图标。
+- 0.79.3严格共享视觉3项与v3原图字节去重/失败请求导出2项通过。像素与几何阈值未放宽，原生核验区/自有指针仍按明确增强归一化。
+- 最终6项新交互完整套件通过（12.4秒）；包含真实Worker停止后的待回答组件及Inline原会话接续。Worker首轮实际成功接续，但答案计数夹具把工具requestId回执也计入；修正为精确用户答案形状后两项定向通过。
+- 最早新功能20项15通过/5失败：新RPC驼峰命名不符合合同、指针关闭需先悬停；修复后卡片/指针通过。另两次尾断言误取辅助标题请求，修为实际答案正文；密码可信控件修订后，macOS headless原生select键盘不产生change，改成与字段合同一致的原生radio选择。失败与后续修复不表述为一次全量通过。本轮未重跑前一基线192项全浏览器套件。
 
-- 新功能首轮20项：16通过，4失败是v3请求仍按全量正文断言及新Oracle GM_info/旧Server hash夹具。修正引用展开与GM_info后3项通过，最后固定元数据1项通过；不表述为一次20/20。
-- `fda88ab`实际MV3最终关键8项全部通过：/model设置/刷新/清除、注解刷新/编辑/删除、Inline锚点继续/删除、模型假完成仍失败到页面证据通过、完整文件hash核验、Worker恢复后最新JSON/安全预览、v3原图字节去重、主请求失败与反思终态完整导出。
-- 扩大非Google套件首轮192项：164通过、28失败，约13.3分钟；分别修复并定向复验。产品问题包括自有指针按钮污染DOM编号、审批版本预检失败不终结、Provider复用调用ID串回执、核验行挤压消息区及FAB图标常态缩放。夹具问题包括GM_info属性被当作函数、截图追加提示改变指令匹配、菜单新增首项及新核验区/指针未从共享视觉比较排除；保留独立功能断言与原像素/几何阈值。3项Worker权限唤醒波动在新隔离profile定向复验通过，没有修改产品或runner绕过。
-- 最终2fc6fc7完整非Google192项复跑：189通过、3失败，约9.8分钟。360px表格等待任务终态超时、discovered Tool的Worker唤醒失败，在新隔离profile按原断言及对照复验4项通过；前者根因未确定，保留波动限制。通知测试旧断言仍要求图标transform=none，修为与固定上游一致的1.16倍常态缩放后，徽标/恢复/失败通知单项通过（3.2秒）。本次复跑的失败项均有定向通过证据，不表述为一次192/192。
+## 独立复核与修复
 
-完整套件命令为包内 `playwright test --grep-invert 'Google|Drive|OAuth'`，显式加载最新构建；不是用户登录态验收。共享视觉仍按原阈值通过，fixture只归一化原生增强、自有指针及生命周期初始化，没有放宽失败阈值。
+固定提交双轴复核定位并修复：合成事件触发提交、密码逐目标填写竞态、已接纳created Run在lease释放失败后没有重试启动、waiting_tool恢复误入system来源限制，以及恢复completed遗漏终态钩子导致录制/观察owner未结束。Spec与Standards均已闭合原finding，末次终态遗漏在a6b843f的正常释放/释放抛错路径均确认只通知一次；不是全区域验收。
 
-## 真实Provider与Google逻辑
+卡片草稿在可信用户输入后200ms有界保存，未确认写入的最新输入不承诺跨刷新保留。密码原值只在私有封闭控件与提交期间变量中，赋值前/网站事件后/最终均重验；部分填写失败不自动继续，允许重新填写或取消。新任务、停止、取消、分叉及Portable恢复不继承交互授权；等待结束一段Run不证明业务成功，TaskOutcome仍独立。
 
-定位本机已有CLIProxyAPI配置，使用项目真实OpenAI-compatible Provider客户端调用 `https://cpa.example.test/v1`、模型gpt-6-luna。凭据仅从环境读取，正文录制开关保持用户手动控制。
+## 保留边界与资源
 
-| 小范围真实请求 | 结果 |
-| --- | --- |
-| SSE正文 | HTTP200、finish=completed、精确OK；usage输入11/输出5 |
-| 无副作用工具规划 | HTTP200、finish=tool_calls、report_check(ok=true)匹配；usage输入61/输出18；未实际派发外部工具 |
+新的真实Provider工具选择、用户Chrome/OOPIF、Linux/systemd/Bubblewrap和双向外部归档尚未验。本轮未重复真实Provider请求；前一固定基线的小范围SSE/工具规划证据仅在历史记录。Google/Drive无需等待专项确认，按用户要求不做实测。
 
-此证据不覆盖长流、取消、限流、多模型或真实任务成功率。本轮用户Chrome CUA最小预检是Kevin、tabs为空、`Codex auth token is unavailable`；这是桥接鉴权边界，未改账号/凭据或绕过。
-
-Google公开[Drive v3 Discovery schema](https://www.googleapis.com/discovery/v1/apis/drive/v3/rest) revision20261005确认File无etag字段；AnySearch官方HTML提取失败后使用该公开一手schema，不访问用户Google资源。逻辑检查覆盖OAuth state/redirect与PKCE、刷新token保留、手动授权恢复、目录精确选择与重复文件拒绝、v3合法字段/HTTP ETag条件写入、缺ETag零写入、分页不完整/重复cursor拒绝、下载大小与取消、归档hash/文件ID和恢复、断开/换账号后的旧授权拒绝。36项Drive定向通过。
-
-## 独立复核
-
-两轴复核定位并修复：超时hash误判、旧核验覆盖、Run归属/回放历史、lease恢复与事务回滚不一致、命令晚回执清草稿、空闲窗口忽略会话模型、初始核验UI旧回执/条件丢失、v3外层凭据漏入定义、pack/unpack边界不一致、队列低估、离线缺段无告知、Drive字段/无条件覆盖及授权断开竞态。
-
-随后9dc3cdc复核发现：无内部调用ID的中断assistant可借其他任务同Provider ID的回执。2fc6fc7删除该fallback，同时匹配内部ID、Provider ID和工具名；保留原始历史，只投影确切结构化调用，去除中断正文/reasoning。Spec与Standards均确认该P2关闭，最终固定提交未发现新增确定阻断；不等于52区完整行为通过。
-
-## 保留边界与清理
-
-TaskOutcome只核验声明条件，保留观察时刻和最近20次历史；研究交付仅结构证明，Skill guide-loaded仅加载证明。本地写入对账限FileSystem/create_file，任意网站/远程写入仍须独立验收器。录制等待辅助工作最多5秒后明确缺段；待写64/128MiB、展开256MiB预算不伪称完整。
-
-专属profile/HTTP fixture由runner清理，进程检查确认无本轮E2E浏览器残留；真实Provider临时探针、日志、公开schema、5个本轮output目录及test-results已删除。用户原有Chrome/profile/文件保留；当前仅main和主worktree。Google实测按用户要求暂缓，无权限问题待确认。
+隔离profile/HTTP fixture由runner关闭，进程核对无本轮E2E浏览器残留；12个本轮output目录及test-results已删除，临时日志收尾删除。不关闭用户浏览器或删除其数据。当前仅main和主worktree，未新增并行实施工作区。
