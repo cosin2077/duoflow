@@ -122,6 +122,9 @@
   background: var(--wa-paper-raised);
   box-shadow: var(--wa-shadow);
 }
+.wa-chat-shell.has-task-verification {
+  grid-template-rows: auto auto minmax(0, 1fr) auto auto auto;
+}
 .wa-attachment-drop-overlay {
   position: absolute;
   z-index: 20;
@@ -2568,6 +2571,7 @@
   height: 100%;
   border-radius: inherit;
   object-fit: contain;
+  transform: scale(1.16);
   pointer-events: none;
 }
 .wa-fab[data-phase]:not([data-phase="idle"]) .wa-fab-edge {

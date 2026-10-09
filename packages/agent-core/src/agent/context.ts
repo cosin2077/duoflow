@@ -165,7 +165,30 @@ export function projectModelContext(
   messages: readonly CanonicalMessage[],
   options: ContextProjectionOptions,
 ): CanonicalMessage[] {
-  const complete = messages.filter(
+  const settledReceipts = messages.filter(
+    (message) =>
+      message.role === "tool" &&
+      message.toolResult &&
+      (message.status === "complete" || message.status === "error"),
+  );
+  const readable = messages.flatMap((message) => {
+    if (message.role !== "assistant" || message.status === "complete") return [message];
+    const linked =
+      message.toolCalls?.filter((call) =>
+        settledReceipts.some(
+          (receipt) =>
+            receipt.toolResult?.toolCallId === call.id &&
+            (!message.toolCallIds.length ||
+              receipt.toolCallIds.some((id) => message.toolCallIds.includes(id))),
+        ),
+      ) ?? [];
+    if (!linked.length) return [message];
+    // Preserve interrupted prose in the transcript, but expose only the exact
+    // finalized call needed to link its independently committed receipt.
+    const { reasoning: _reasoning, ...proof } = message;
+    return [{ ...proof, content: "", toolCalls: linked, status: "complete" as const }];
+  });
+  const complete = readable.filter(
     (message) =>
       message.kind !== "notice" &&
       (message.status === "complete" ||

@@ -175,6 +175,112 @@ function parseAutoSteeringJudgeUserMessage(content: string): Record<string, unkn
 }
 
 describe("AgentWorkflow", () => {
+  it("keeps receipts separate when a provider reuses a call ID in a later task", async () => {
+    const database = createDatabase(),
+      supervisor = await AgentSupervisor.open(database);
+    const model: ModelProvider = {
+      profile,
+      async *stream(request) {
+        const index = request.messages.findLastIndex(
+          (message) =>
+            message.role === "user" &&
+            ["first-id-task", "second-id-task"].includes(String(message.content)),
+        );
+        const task = String(request.messages[index]?.content);
+        if (request.messages.slice(index + 1).some((message) => message.role === "tool")) {
+          yield { type: "text", delta: `done ${task}` };
+          yield { type: "finish", reason: "stop" };
+        } else {
+          yield {
+            type: "tool-call",
+            id: "provider-reused",
+            name: "run_js",
+            arguments: { world: "MAIN", code: task },
+          };
+          yield { type: "finish", reason: "tool_calls", toolCallsPresent: true };
+        }
+      },
+    };
+    const workflow = new AgentWorkflow({
+      database,
+      supervisor,
+      loadProviderProfile: async () => profile,
+      createProvider: () => model,
+      tools: [enhancedScript],
+      requiresToolApproval: async (call) => call.arguments.code === "second-id-task",
+      dispatchTool: async () => ({
+        ok: true,
+        observation: "first recorded",
+        outputTrust: "trusted-status",
+      }),
+    });
+    const first = await workflow.start({ prompt: "first-id-task", target: target() });
+    await workflow.waitForIdle(first.run.id);
+    const second = await workflow.continueDraft(first.run.id, "second-id-task", target());
+    await workflow.waitForIdle(second.run.id);
+    await workflow.resolveApproval(second.run.id, "reject");
+    await workflow.waitForIdle(second.run.id);
+    const messages =
+      (await workflow.getSnapshot(second.run.id))?.messages.filter(
+        (message) => message.role === "tool",
+      ) ?? [];
+    expect(messages).toHaveLength(2);
+    expect(messages.map((message) => message.toolResult?.status)).toEqual(["completed", "failed"]);
+    expect(messages[0]?.content).toBe("first recorded");
+    expect(messages[1]?.content).toContain("用户拒绝");
+    expect(messages[0]?.toolCallIds).not.toEqual(messages[1]?.toolCallIds);
+    expect((await workflow.getSnapshot(second.run.id))?.run.status).toBe("completed");
+  });
+  it("settles approval-time version rejection without granting or executing and returns its receipt to the model", async () => {
+    const database = createDatabase(),
+      supervisor = await AgentSupervisor.open(database);
+    let stale = false;
+    const execute = vi.fn(),
+      authorize = vi.fn();
+    const model: ModelProvider = {
+      profile,
+      async *stream(request) {
+        if (request.messages.some((message) => message.role === "tool")) {
+          expect(JSON.stringify(request.messages)).toContain("版本已变化");
+          yield { type: "text", delta: "已检查版本变化" };
+          yield { type: "finish", reason: "stop" };
+        } else {
+          yield {
+            type: "tool-call",
+            id: "stale-call",
+            name: "run_js",
+            arguments: { world: "MAIN", code: "1" },
+          };
+          yield { type: "finish", reason: "tool_calls", toolCallsPresent: true };
+        }
+      },
+    };
+    const workflow = new AgentWorkflow({
+      database,
+      supervisor,
+      loadProviderProfile: async () => profile,
+      createProvider: () => model,
+      tools: [enhancedScript],
+      requiresToolApproval: async () => true,
+      authorizeTool: authorize,
+      dispatchTool: execute,
+      preflightTool: async () =>
+        stale ? { ok: false, error: domainError("REVISION_CONFLICT", "版本已变化") } : undefined,
+    });
+    const started = await workflow.start({ prompt: "version-bound call", target: target() });
+    await workflow.waitForIdle(started.run.id);
+    expect((await workflow.getSnapshot(started.run.id))?.run.status).toBe("paused");
+    stale = true;
+    await workflow.resolveApproval(started.run.id, "approve");
+    await workflow.waitForIdle(started.run.id);
+    expect(execute).not.toHaveBeenCalled();
+    expect(authorize).not.toHaveBeenCalled();
+    expect((await database.toolCalls.toArray())[0]).toMatchObject({
+      status: "failed",
+      observation: "版本已变化",
+    });
+    expect((await workflow.getSnapshot(started.run.id))?.run.status).toBe("completed");
+  });
   it("applies /model to subsequent tasks and keeps a running task on its captured model", async () => {
     const database = createDatabase(),
       supervisor = await AgentSupervisor.open(database);

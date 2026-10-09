@@ -61,6 +61,7 @@ function isPromptUserMessage(
   return (
     message.role === "user" &&
     typeof message.content === "string" &&
+    message.content !== "查看上一条消息关联的页面截图。" &&
     !message.content.startsWith("<system-reminder>") &&
     !isRuntimeEnvelope(message.content)
   );

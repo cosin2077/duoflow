@@ -78,6 +78,7 @@ function isHidden(element: Element): boolean {
     const style = current.ownerDocument.defaultView?.getComputedStyle(current);
     if (
       current.hasAttribute("data-web-assist-root") ||
+      current.hasAttribute("data-web-assist-owned") ||
       current.hasAttribute("hidden") ||
       current.getAttribute("aria-hidden") === "true" ||
       current.hasAttribute("inert") ||

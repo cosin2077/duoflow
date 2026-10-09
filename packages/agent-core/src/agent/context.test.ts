@@ -72,6 +72,38 @@ describe("projectModelContext", () => {
     }
   });
 
+  it("projects finalized call receipts without exposing interrupted assistant prose", () => {
+    const call = CanonicalMessageSchema.parse({
+      ...message("assistant", "interrupted prose"),
+      status: "error",
+      reasoning: "interrupted reasoning",
+      toolCalls: [{ id: "settled-call", name: "run_js", arguments: {}, status: "failed" }],
+    });
+    const receipt = CanonicalMessageSchema.parse({
+      ...message("tool", "version changed"),
+      status: "error",
+      toolResult: {
+        toolCallId: "settled-call",
+        name: "run_js",
+        status: "failed",
+        result: "version changed",
+        outputTrust: "trusted-status",
+      },
+    });
+    const projected = projectModelContext([message("user", "task"), call, receipt], {
+      contextWindow: 1000,
+    });
+    expect(projected[1]).toMatchObject({
+      role: "assistant",
+      content: "",
+      status: "complete",
+      toolCalls: [{ id: "settled-call" }],
+    });
+    expect(projected[1]).not.toHaveProperty("reasoning");
+    expect(projected[2]?.content).toBe("version changed");
+    expect(call.content).toBe("interrupted prose");
+  });
+
   it("reduces local context budget by the model calibration factor", () => {
     const messages = [
       message("system", "system"),
