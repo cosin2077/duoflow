@@ -325,6 +325,13 @@ export const ConversationSchema = z.preprocess(
       revision: z.number().int().nonnegative(),
       ephemeralTask: z.boolean().optional(),
       autoSteerPrompt: z.string().trim().max(4_000).optional(),
+      modelOverride: z
+        .string()
+        .trim()
+        .min(1)
+        .max(200)
+        .regex(/^[^\u0000-\u001f\u007f]+$/u)
+        .optional(),
       agentStatus: AgentStatusNotebookSchema.optional(),
       stats: z
         .object({

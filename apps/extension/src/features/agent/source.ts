@@ -41,6 +41,13 @@ export interface AgentSource {
     runId: AgentRun["id"],
     prompt: string | undefined,
   ): Promise<AgentSessionSnapshot>;
+  getConversationModel?(
+    runId: AgentRun["id"],
+  ): Promise<{ model: string; defaultModel: string; source: "session" | "default" }>;
+  setConversationModel?(
+    runId: AgentRun["id"],
+    model: string | undefined,
+  ): Promise<AgentSessionSnapshot>;
   delete(runId: AgentRun["id"]): Promise<void>;
   compact(runId: AgentRun["id"], mode?: "normal" | "super"): Promise<AgentSessionSnapshot>;
   retryConversationSave(runId: AgentRun["id"]): Promise<AgentSessionSnapshot>;
@@ -80,9 +87,9 @@ export interface AgentSource {
   stop(runId: AgentRun["id"]): Promise<void>;
   getPendingApproval?(runId: AgentRun["id"]): Promise<ToolCall | undefined>;
   reportApprovalView?(report: ApprovalViewReport): Promise<void>;
-  getTaskOutcome?(runId:AgentRun["id"]):Promise<TaskOutcome|undefined>;
-  configureTaskOutcome?(runId:AgentRun["id"],criteria:TaskCriterion[]):Promise<TaskOutcome>;
-  evaluateTaskOutcome?(runId:AgentRun["id"]):Promise<TaskOutcome>;
+  getTaskOutcome?(runId: AgentRun["id"]): Promise<TaskOutcome | undefined>;
+  configureTaskOutcome?(runId: AgentRun["id"], criteria: TaskCriterion[]): Promise<TaskOutcome>;
+  evaluateTaskOutcome?(runId: AgentRun["id"]): Promise<TaskOutcome>;
   resolveApproval?(
     runId: AgentRun["id"],
     decision: "approve" | "reject",
@@ -98,15 +105,36 @@ function parseOptionalSnapshot(value: unknown): AgentSessionSnapshot | undefined
 }
 
 export const chromeAgentSource: AgentSource = {
-  async getTaskOutcome(runId) {
-    const result = await createChromeRpcClient().call("agent.task-outcome.get",{runId});
-    return result===undefined || result===null ? undefined : TaskOutcomeSchema.parse(result);
+  async getConversationModel(runId) {
+    return z
+      .object({
+        model: z.string(),
+        defaultModel: z.string(),
+        source: z.enum(["session", "default"]),
+      })
+      .parse(await createChromeRpcClient().call("agent.model.get", { runId }));
   },
-  async configureTaskOutcome(runId,criteria) {
-    return TaskOutcomeSchema.parse(await createChromeRpcClient().call("agent.task-outcome.configure",{runId,criteria}));
+  async setConversationModel(runId, model) {
+    return AgentSessionSnapshotSchema.parse(
+      await createChromeRpcClient().call("agent.model.set", {
+        runId,
+        ...(model === undefined ? {} : { model }),
+      }),
+    );
+  },
+  async getTaskOutcome(runId) {
+    const result = await createChromeRpcClient().call("agent.task-outcome.get", { runId });
+    return result === undefined || result === null ? undefined : TaskOutcomeSchema.parse(result);
+  },
+  async configureTaskOutcome(runId, criteria) {
+    return TaskOutcomeSchema.parse(
+      await createChromeRpcClient().call("agent.task-outcome.configure", { runId, criteria }),
+    );
   },
   async evaluateTaskOutcome(runId) {
-    return TaskOutcomeSchema.parse(await createChromeRpcClient().call("agent.task-outcome.evaluate",{runId}));
+    return TaskOutcomeSchema.parse(
+      await createChromeRpcClient().call("agent.task-outcome.evaluate", { runId }),
+    );
   },
   async current() {
     return parseOptionalSnapshot(await createChromeRpcClient().call("agent.current", {}));

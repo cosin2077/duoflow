@@ -86,6 +86,29 @@ function DraftComposer(
   ) : null;
 }
 
+describe("conversation model command", () => {
+  it("handles model query, set and clear without sending them to the Agent", async () => {
+    const user = userEvent.setup(),
+      onSend = vi.fn(),
+      onModel = vi.fn(
+        async (_command: Parameters<NonNullable<ComposerProps["onModel"]>>[0]) => true,
+      );
+    render(<DraftComposer onSend={onSend} onModel={onModel} />);
+    const input = await screen.findByRole("textbox");
+    for (const text of ["/model", "/model next-model", "/model --clear"]) {
+      await user.type(input, text);
+      await user.keyboard("{Enter}");
+      await waitFor(() => expect(input).toHaveValue(""));
+    }
+    expect(onModel.mock.calls.map((call) => call[0])).toEqual([
+      { kind: "get" },
+      { kind: "set", model: "next-model" },
+      { kind: "clear" },
+    ]);
+    expect(onSend).not.toHaveBeenCalled();
+  });
+});
+
 function ConversationSwitchingComposer() {
   const harness = useMemo(createDraftTestHarness, []);
   const alternateConversationId = useMemo(() => createId("conversation"), []);

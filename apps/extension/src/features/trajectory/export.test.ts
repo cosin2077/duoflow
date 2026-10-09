@@ -108,15 +108,21 @@ describe("trajectory export", () => {
       updatedAt: 3,
       reason: "指定条件未通过",
     });
-    value.taskOutcomes = [outcome];
+    const previous = {
+      ...outcome,
+      evaluationId: crypto.randomUUID(),
+      updatedAt: 2,
+      status: "pass" as const,
+    };
+    value.taskOutcomes = [previous, outcome];
     const report = buildTrajectoryReport(value),
       run = report.runs[0];
     expect(report.taskOutcome).toBe("fail");
-    expect(run?.taskOutcomes).toEqual([outcome]);
+    expect(run?.taskOutcomes).toEqual([previous, outcome]);
     if (!run) throw Error("run missing");
     expect(replayTrajectoryRun(run)).toMatchObject({
       taskOutcome: "fail",
-      taskOutcomes: [outcome],
+      taskOutcomes: [previous, outcome],
       externalEffectsExecuted: false,
     });
     const files = readZip(new Uint8Array(await (await buildTrajectoryZip(value)).arrayBuffer()));
@@ -127,7 +133,7 @@ describe("trajectory export", () => {
       .split("\n")
       .map((line) => JSON.parse(line));
     expect(rows[0].taskOutcome).toBe("fail");
-    expect(rows.find((row) => row.type === "task_outcome")).toMatchObject({
+    expect(rows.filter((row) => row.type === "task_outcome").at(-1)).toMatchObject({
       scope: "declared-conditions",
       observedAt: 3,
       data: { checks: [{ source: "page", observedAt: 3 }] },

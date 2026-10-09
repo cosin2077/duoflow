@@ -8,6 +8,7 @@ export interface ComposerSlashCommand {
     | "help"
     | "compact"
     | "auto-steering-prompt"
+    | "model"
     | "explain"
     | "research"
     | "summarize"
@@ -19,6 +20,13 @@ export interface ComposerSlashCommand {
 export const COMPOSER_SLASH_COMMANDS: readonly ComposerSlashCommand[] = [
   { name: "/help", description: "查看可用的斜杠命令", action: "help" },
   { name: "/compact", description: "压缩当前会话上下文", action: "compact" },
+  {
+    name: "/model",
+    acceptsArgs: true,
+    usage: "[模型名|--clear]",
+    description: "查看或切换本会话后续任务的模型",
+    action: "model",
+  },
   {
     name: "/super-compact",
     aliases: ["/supercompact"],

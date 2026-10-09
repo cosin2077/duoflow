@@ -1136,7 +1136,7 @@ export class TrajectoryRecorder {
         a.updatedAt - b.updatedAt ||
         Number(a.key.split(":").length === 3) - Number(b.key.split(":").length === 3),
     );
-    const taskOutcomes: TaskOutcome[] = [];
+    const outcomesByEvaluation = new Map<string, TaskOutcome>();
     for (const row of outcomeRows) {
       const parsed = TaskOutcomeSchema.safeParse(row.value);
       if (
@@ -1151,8 +1151,10 @@ export class TrajectoryRecorder {
         continue;
       const projected = encodeValue(parsed.data, textSecrets(this.settings), true);
       const safe = TaskOutcomeSchema.safeParse(projected.data);
-      if (safe.success && !projected.missing) taskOutcomes.push(safe.data);
+      if (safe.success && !projected.missing)
+        outcomesByEvaluation.set(safe.data.evaluationId ?? safe.data.configurationId, safe.data);
     }
+    const taskOutcomes = [...outcomesByEvaluation.values()];
     const active = trace.activeRuns.some((run) => run.leaseUntil > this.now());
     const payloadByHash = new Map(payloads.map((row) => [row.hash, row.text]));
     const truncated = events.some((event) => {
@@ -1184,7 +1186,10 @@ export class TrajectoryRecorder {
           !complete ||
           (trace.scope === "site" && trace.origins.length > 1) ||
           trace.partialStartRunIds.length > 0,
-        taskOutcome: summarizeTaskOutcomes(taskOutcomes),
+        taskOutcome: summarizeTaskOutcomes(
+          taskOutcomes,
+          events.map((event) => event.taskCycleId).filter(Boolean),
+        ),
         runCount: trace.runCount,
         bytes: trace.bytes,
       },

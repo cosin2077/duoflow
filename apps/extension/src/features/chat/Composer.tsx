@@ -37,6 +37,10 @@ export interface ComposerProps {
     kind: "get" | "clear" | "set";
     prompt?: string;
   }) => Promise<boolean | undefined> | boolean | undefined;
+  onModel?: (command: {
+    kind: "get" | "clear" | "set";
+    model?: string;
+  }) => Promise<boolean | undefined> | boolean | undefined;
   onNewConversation?: (() => void) | undefined;
   onCompact?: ((mode?: "normal" | "super") => void) | undefined;
   onStop?: (() => void) | undefined;
@@ -59,6 +63,7 @@ function ComposerSession({
   onQueue,
   onSteer,
   onAutoSteerPrompt,
+  onModel,
   onNewConversation,
   onCompact,
   onStop,
@@ -147,6 +152,26 @@ function ComposerSession({
       }
       void draftController.setText(conversationId, "");
       onCompact(parsed.command.name === "/super-compact" ? "super" : "normal");
+      return;
+    }
+    if (parsed?.command.action === "model") {
+      if (!onModel) {
+        setAttachmentError("请先打开一个 Agent 会话，再设置模型");
+        return;
+      }
+      const command =
+        parsed.args.toLowerCase() === "--clear"
+          ? { kind: "clear" as const }
+          : parsed.args
+            ? { kind: "set" as const, model: parsed.args }
+            : { kind: "get" as const };
+      void Promise.resolve(onModel(command))
+        .then((accepted) => {
+          if (accepted !== false) void draftController.setText(conversationId, "");
+        })
+        .catch((error: unknown) =>
+          setAttachmentError(error instanceof Error ? error.message : "无法更新会话模型"),
+        );
       return;
     }
     if (parsed?.command.action === "auto-steering-prompt" && onAutoSteerPrompt) {

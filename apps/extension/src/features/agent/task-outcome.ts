@@ -64,13 +64,17 @@ export function latestTaskOutcomes(outcomes: readonly TaskOutcome[]): TaskOutcom
   }
   return [...latest.values()];
 }
-export function summarizeTaskOutcomes(outcomes: readonly TaskOutcome[]): TaskOutcomeStatus {
+export function summarizeTaskOutcomes(
+  outcomes: readonly TaskOutcome[],
+  taskCycleIds: readonly string[] = [],
+): TaskOutcomeStatus {
   const latest = latestTaskOutcomes(outcomes);
   return !latest.length
     ? "not_evaluated"
     : latest.some((item) => item.status === "fail")
       ? "fail"
-      : latest.every((item) => item.status === "pass")
+      : latest.every((item) => item.status === "pass") &&
+          taskCycleIds.every((id) => latest.some((item) => item.taskCycleId === id))
         ? "pass"
         : "unknown";
 }
@@ -185,6 +189,7 @@ export class TaskOutcomeService {
         const previous = parsed.success ? parsed.data : await this.configure(snapshot, []);
         const started = TaskOutcomeSchema.parse({
           ...previous,
+          ...context,
           evaluationId: crypto.randomUUID(),
           status: "unknown",
           checks: [],

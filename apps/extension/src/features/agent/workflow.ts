@@ -1217,6 +1217,7 @@ export class AgentWorkflow {
         status: "created",
         target: parsed.target,
         providerProfileId: profile.id,
+        providerModel: profile.model,
         revision: 0,
         eventSequence: 0,
         createdAt: now,
@@ -1439,7 +1440,12 @@ export class AgentWorkflow {
     const target = PageTargetSchema.parse(targetInput);
     if (!target.documentId)
       throw domainError("STALE_TARGET", "The page document is not registered");
-    const profile = await this.options.loadProviderProfile(undefined, target.url);
+    const profile = ProviderProfileSchema.parse({
+      ...(await this.options.loadProviderProfile(undefined, target.url)),
+      ...(snapshot.conversation.modelOverride
+        ? { model: snapshot.conversation.modelOverride }
+        : {}),
+    });
     const taskCycleId = currentTaskCycleId(snapshot.messages);
     const continuesTaskCycle = isContinuationOnlyUserText(stripDeepResearchCommand(prompt));
     const messageTaskCycleId = continuesTaskCycle ? taskCycleId : undefined;
@@ -1481,6 +1487,7 @@ export class AgentWorkflow {
           status: "created",
           target,
           providerProfileId: profile.id,
+          providerModel: profile.model,
           revision: 0,
           eventSequence: 0,
           createdAt: now,
@@ -1521,6 +1528,7 @@ export class AgentWorkflow {
                 source,
                 target,
                 providerProfileId: profile.id,
+                providerModel: profile.model,
                 ...(enableResearchMode ? { researchMode: true } : {}),
               }),
             )
@@ -1610,6 +1618,55 @@ export class AgentWorkflow {
       await this.conversations.save(conversation, current.messages);
       return { ...current, conversation };
     });
+  }
+
+  async getConversationModel(
+    runId: AgentRun["id"],
+  ): Promise<{ model: string; defaultModel: string; source: "session" | "default" }> {
+    const snapshot = await this.requireSnapshot(runId);
+    const profile = await this.options.loadProviderProfile(undefined, snapshot.run.target?.url);
+    return {
+      model: snapshot.conversation.modelOverride ?? profile.model,
+      defaultModel: profile.model,
+      source: snapshot.conversation.modelOverride ? "session" : "default",
+    };
+  }
+
+  async setConversationModel(
+    runId: AgentRun["id"],
+    modelInput: string | undefined,
+  ): Promise<AgentSessionSnapshot> {
+    const model = modelInput?.trim();
+    if (
+      model !== undefined &&
+      (!model ||
+        model.length > 200 ||
+        /[\u0000-\u001f\u007f]/u.test(model) ||
+        model.startsWith("--"))
+    )
+      throw domainError(
+        "INVALID_MESSAGE",
+        "模型名不能为空、不能包含控制字符，最多200个字符；恢复默认请用 /model --clear",
+      );
+    const snapshot = await this.requireSnapshot(runId);
+    return this.conversationLease.run(snapshot.conversation.id, async () => {
+      const current = await this.requireSnapshot(runId);
+      const conversation = ConversationSchema.parse({
+        ...current.conversation,
+        modelOverride: model,
+        updatedAt: this.now(),
+        revision: current.conversation.revision + 1,
+      });
+      await this.conversations.save(conversation, current.messages);
+      return { ...current, conversation };
+    });
+  }
+
+  private async loadRunProviderProfile(run: AgentRun): Promise<ProviderProfile> {
+    const profile = await this.options.loadProviderProfile(run.providerProfileId, run.target?.url);
+    return run.providerModel
+      ? ProviderProfileSchema.parse({ ...profile, model: run.providerModel })
+      : profile;
   }
 
   async retryConversationSave(runId: AgentRun["id"]): Promise<AgentSessionSnapshot> {
@@ -1722,6 +1779,9 @@ export class AgentWorkflow {
         ...(snapshot.conversation.sharedTaskId === undefined
           ? {}
           : { sharedTaskId: snapshot.conversation.sharedTaskId }),
+        ...(snapshot.conversation.modelOverride
+          ? { modelOverride: snapshot.conversation.modelOverride }
+          : {}),
         messageIds: messages.map(({ id }) => id),
         createdAt: now,
         updatedAt: now,
@@ -1771,7 +1831,10 @@ export class AgentWorkflow {
     if (!target.documentId) {
       throw domainError("STALE_TARGET", "The page document is not registered");
     }
-    const profile = await this.options.loadProviderProfile(undefined, target.url);
+    const profile = ProviderProfileSchema.parse({
+      ...(await this.options.loadProviderProfile(undefined, target.url)),
+      ...(initial.conversation.modelOverride ? { model: initial.conversation.modelOverride } : {}),
+    });
     const settings = AgentBehaviorSettingsSchema.parse({
       ...defaultAgentSettings,
       ...(await this.options.loadAgentSettings?.()),
@@ -1865,6 +1928,7 @@ export class AgentWorkflow {
         ...(researchMode ? { researchMode: true } : {}),
         target,
         providerProfileId: profile.id,
+        providerModel: profile.model,
         revision: 0,
         eventSequence: 0,
         createdAt: now,
@@ -2054,7 +2118,10 @@ export class AgentWorkflow {
         this.options.database.globalState,
       ],
       async () => {
-        await this.options.database.globalState.where("key").startsWith(taskOutcomeConversationPrefix(snapshot.conversation.id)).delete();
+        await this.options.database.globalState
+          .where("key")
+          .startsWith(taskOutcomeConversationPrefix(snapshot.conversation.id))
+          .delete();
         if (guard) {
           const [current, anchor] = await Promise.all([
             this.options.database.conversations.get(snapshot.conversation.id),
@@ -2465,10 +2532,7 @@ export class AgentWorkflow {
     await this.options.supervisor.setActivity(snapshot.run.id, "compacting", "自动压缩历史");
     let compacted: AgentSessionSnapshot;
     try {
-      const profile = await this.options.loadProviderProfile(
-        snapshot.run.providerProfileId,
-        snapshot.run.target?.url,
-      );
+      const profile = await this.loadRunProviderProfile(snapshot.run);
       const provider = this.options.createProvider(profile);
       const contextWindow = resolveProviderContextWindow(profile);
       const contextCalibrationFactor = resolveConversationContextCalibrationFactor(
@@ -3031,6 +3095,7 @@ export class AgentWorkflow {
       const context: DispatchContext = {
         signal: approvalController.signal,
         verifyLease: () => this.verifyOrRecoverConversationLease(snapshot.conversation.id),
+        verifyWriteLease: () => this.durableConversationLease.verify(snapshot.conversation.id),
         mode: snapshot.run.mode,
         site: snapshot.run.target?.url ?? "about:blank",
         source: snapshot.run.source ?? "user",
@@ -3236,10 +3301,7 @@ export class AgentWorkflow {
     const lastMessage = snapshot.messages.at(-1);
     if (snapshot.run.status === "created" && lastMessage?.role !== "user") return;
     try {
-      const profile = await this.options.loadProviderProfile(
-        snapshot.run.providerProfileId,
-        snapshot.run.target?.url,
-      );
+      const profile = await this.loadRunProviderProfile(snapshot.run);
       const provider = this.options.createProvider(profile);
       const pendingAutoSteering = pendingAutoSteeringContinuation(snapshot.run);
       if (snapshot.run.status === "running" && pendingAutoSteering !== undefined) {
@@ -3924,6 +3986,7 @@ export class AgentWorkflow {
         ...(run.target === undefined ? {} : { target: run.target }),
         signal: active.controller.signal,
         verifyLease: () => this.verifyOrRecoverConversationLease(run.conversationId),
+        verifyWriteLease: () => this.durableConversationLease.verify(run.conversationId),
       };
     };
     const dispatchToolCall = async (call: ToolCall): Promise<DispatchResult> => {
@@ -5176,9 +5239,7 @@ export class AgentWorkflow {
   }
 
   private async providerFor(run: AgentRun): Promise<ModelProvider> {
-    return this.options.createProvider(
-      await this.options.loadProviderProfile(run.providerProfileId, run.target?.url),
-    );
+    return this.options.createProvider(await this.loadRunProviderProfile(run));
   }
 
   private async checkpoint(
@@ -5360,27 +5421,37 @@ export class AgentWorkflow {
     }
     const callId = snapshot.run.activeToolCallId;
     const call = callId === undefined ? undefined : await this.toolCalls.get(callId);
-    if (call?.capability.replay === "reconcile" && await this.currentToolDefinitionMatches(call)) {
+    if (
+      call?.capability.replay === "reconcile" &&
+      (await this.currentToolDefinitionMatches(call))
+    ) {
       const executionCall = (await this.options.toolCallProtection?.restore(call)) ?? call;
       const taskCycleId = currentTaskCycleId(snapshot.messages);
       let result: DispatchResult | undefined;
       try {
         result = await this.options.reconcileTool?.(executionCall, {
-          mode:snapshot.run.mode,site:snapshot.run.target?.url ?? "about:blank",
-          conversationId:snapshot.conversation.id,source:"system",surface:"agent",
-          ...(taskCycleId === undefined ? {} : {taskCycleId}),
-          ...(snapshot.run.target === undefined ? {} : {target:snapshot.run.target}),
+          mode: snapshot.run.mode,
+          site: snapshot.run.target?.url ?? "about:blank",
+          conversationId: snapshot.conversation.id,
+          source: "system",
+          surface: "agent",
+          ...(taskCycleId === undefined ? {} : { taskCycleId }),
+          ...(snapshot.run.target === undefined ? {} : { target: snapshot.run.target }),
         });
       } catch {
-        this.recordTrajectory(snapshot.run.id,"tool.reconciliation",{
-          callId:call.id,name:call.name,status:"unknown",
+        this.recordTrajectory(snapshot.run.id, "tool.reconciliation", {
+          callId: call.id,
+          name: call.name,
+          status: "unknown",
         });
       }
       if (result?.ok) {
-        await this.options.supervisor.transition(snapshot.run.id,"runtime_recovered",{
-          source:"service-worker",toolCallId:call.id,reconciled:true,
+        await this.options.supervisor.transition(snapshot.run.id, "runtime_recovered", {
+          source: "service-worker",
+          toolCallId: call.id,
+          reconciled: true,
         });
-        await this.commitRecoveredTool(snapshot,provider,executionCall,result);
+        await this.commitRecoveredTool(snapshot, provider, executionCall, result);
         return;
       }
     }
@@ -5545,10 +5616,13 @@ export class AgentWorkflow {
     resume = true,
   ): Promise<void> {
     const completedAt = this.now();
-    const recorded = (await this.requireSnapshot(snapshot.run.id)).messages.findLast((item) =>
-      item.role === "tool" && item.toolResult?.toolCallId === call.idempotencyKey,
+    const recorded = (await this.requireSnapshot(snapshot.run.id)).messages.findLast(
+      (item) => item.role === "tool" && item.toolResult?.toolCallId === call.idempotencyKey,
     );
-    if (recorded && ((recorded.toolResult?.status === "failed" || recorded.status === "error") === result.ok))
+    if (
+      recorded &&
+      (recorded.toolResult?.status === "failed" || recorded.status === "error") === result.ok
+    )
       throw domainError("UNCERTAIN_SIDE_EFFECT", "已保存的工具结果与对账结论不一致");
     const storedCall = (await this.options.toolCallProtection?.protect(call)) ?? call;
     await this.toolCalls.save(
@@ -5567,8 +5641,8 @@ export class AgentWorkflow {
     await this.conversationLease.run(snapshot.conversation.id, async () => {
       const current = await this.requireSnapshot(snapshot.run.id);
       const message = recoveredToolMessage(current.conversation.id, call, result, completedAt);
-      const existingResult = current.messages.findLast((item) =>
-        item.role === "tool" && item.toolResult?.toolCallId === call.idempotencyKey,
+      const existingResult = current.messages.findLast(
+        (item) => item.role === "tool" && item.toolResult?.toolCallId === call.idempotencyKey,
       );
       const assistantCallIndex = current.messages.findIndex(
         (item) =>

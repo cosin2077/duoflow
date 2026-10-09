@@ -37,7 +37,10 @@ export async function* sessionZipFiles(
     signal?.throwIfAborted();
     const prefix = pathPart(sessionId);
     const taskOutcomes = inputs.flatMap((input) => input.taskOutcomes ?? []);
-    const taskOutcome = summarizeTaskOutcomes(taskOutcomes);
+    const taskOutcome = summarizeTaskOutcomes(
+      taskOutcomes,
+      inputs.flatMap((input) => input.events.map((event) => event.taskCycleId).filter(Boolean)),
+    );
     const payloads = new Map(
       inputs.flatMap((input) =>
         input.payloads.map((row) => [`${input.manifest.traceId}:${row.hash}`, row.text] as const),

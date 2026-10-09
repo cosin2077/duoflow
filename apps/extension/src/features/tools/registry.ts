@@ -18,6 +18,8 @@ export interface ToolExecutionContext {
   approvalGranted?: boolean;
   signal?: AbortSignal;
   verifyLease?: () => Promise<boolean>;
+  /** Read-only lease fence for a transaction; must never recover/rotate authority. */
+  verifyWriteLease?: () => Promise<boolean>;
   researchMode?: boolean;
   taskCycleId?: string;
   approvalContext?: ToolApprovalContext;
