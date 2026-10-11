@@ -15,6 +15,14 @@ pnpm --filter @web-assist/extension build
 
 在 `chrome://extensions` 开启开发者模式，加载 `apps/extension/.output/chrome-mv3`。工具栏按钮打开 Side Panel；在设置中添加模型地址、模型名和凭据，再打开普通 HTTP(S) 页面使用页面 Agent。开发模式运行 `pnpm --filter @web-assist/extension dev`。
 
+真实 LLM 线上测试可使用以下 OpenAI-compatible 配置：
+
+```text
+https://run-aigate.ioplus.tech/openai/v1
+aigate
+web-assist-real-llm-test:123
+```
+
 模型支持 OpenAI-compatible、Anthropic、Gemini；基础聊天、网页读取和操作不要求启动 Server 或 Companion。搜索需要配置搜索服务。默认在 `<all_urls>` 的受支持页面注入，Chrome 内部页面和商店页面受浏览器限制；`file://` 另需允许文件网址访问。
 
 Enhanced Page Control、脚本执行、远程控制和本机能力按设置启用。使用用户脚本还需在扩展详情中打开“允许用户脚本”。中断自动恢复默认关闭；用户停止的会话保持冻结，不确定写入不会自动重放。

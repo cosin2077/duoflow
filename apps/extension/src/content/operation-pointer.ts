@@ -378,18 +378,24 @@ export function createAgentOperationPointer(
     let left = Math.max(padding, Math.min(width - statusWidth - padding, preferredX));
     let top = Math.max(padding, Math.min(height - statusHeight - padding, preferredY));
     for (const host of document.querySelectorAll<HTMLElement>("[data-web-assist-root]")) {
-      const entry = host.shadowRoot?.querySelector<HTMLElement>(".wa-fab")?.getBoundingClientRect();
-      if (!entry || !entry.width || !entry.height) continue;
-      if (
-        left < entry.right &&
-        left + statusWidth > entry.left &&
-        top < entry.bottom &&
-        top + statusHeight > entry.top
-      ) {
-        if (entry.left - statusWidth - padding >= padding) {
-          left = entry.left - statusWidth - padding;
-        } else {
-          top = Math.max(padding, entry.top - statusHeight - padding);
+      const candidates =
+        host.shadowRoot?.querySelectorAll<HTMLElement>(
+          ".wa-fab, .wa-selection-toolbar, .wa-annotation-editor, .wa-inline-agent, .wa-xlate-card",
+        ) ?? [];
+      for (const entry of candidates) {
+        const rect = entry.getBoundingClientRect();
+        if (!rect || !rect.width || !rect.height) continue;
+        if (
+          left < rect.right &&
+          left + statusWidth > rect.left &&
+          top < rect.bottom &&
+          top + statusHeight > rect.top
+        ) {
+          if (rect.left - statusWidth - padding >= padding) {
+            left = rect.left - statusWidth - padding;
+          } else {
+            top = Math.max(padding, rect.top - statusHeight - padding);
+          }
         }
       }
     }
