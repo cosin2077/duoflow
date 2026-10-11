@@ -1381,8 +1381,13 @@ export function PageAgentApp({
     upsertSnapshot,
   ]);
   useEffect(() => {
-    tabStatus.update(conversations.map(({ run }) => run));
-  }, [conversations, tabStatus]);
+    tabStatus.update(
+      inlineAgent?.session &&
+        !conversations.some(({ run }) => run.id === inlineAgent.session?.run.id)
+        ? [...conversations, inlineAgent.session]
+        : conversations,
+    );
+  }, [conversations, inlineAgent?.session, tabStatus]);
   useEffect(() => () => tabStatus.dispose(), [tabStatus]);
   useEffect(() => {
     let previous = location.href;

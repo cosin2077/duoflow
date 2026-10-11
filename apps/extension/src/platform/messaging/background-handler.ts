@@ -44,6 +44,7 @@ export interface BackgroundMessageHandlerDependencies {
     targetTabId?: number,
   ) => Promise<void>;
   readiness?: (request: RpcRequest, sender: BackgroundMessageSender) => Promise<unknown>;
+  readFavicon?: (url: string, sender: BackgroundMessageSender) => Promise<string>;
   trustedRoutes: {
     settings: Route;
     drive: Route;
@@ -162,6 +163,27 @@ export function createBackgroundMessageHandler(dependencies: BackgroundMessageHa
           ...(tab.id === undefined ? {} : { tabId: tab.id }),
         }),
       );
+    }
+
+    if (request.method === "extension.favicon.read") {
+      const params = z
+        .object({ url: z.string().url().max(8192) })
+        .strict()
+        .safeParse(request.params);
+      if (
+        !params.success ||
+        sender.id !== dependencies.extensionId ||
+        !sender.documentId ||
+        sender.tab?.id === undefined ||
+        sender.frameId !== 0 ||
+        !dependencies.readFavicon
+      ) {
+        return failure(request, "PERMISSION_DENIED", "Invalid favicon document request");
+      }
+      return dependencies
+        .readFavicon(params.data.url, sender)
+        .then((value) => success(request, value))
+        .catch(() => failure(request, "PERMISSION_DENIED", "The site favicon could not be read"));
     }
 
     if (request.method === "capture.visible") {

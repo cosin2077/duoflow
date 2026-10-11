@@ -37,6 +37,29 @@ function dependencies() {
 }
 
 describe("background runtime message handler", () => {
+  it("restricts favicon reads to authenticated top-level content documents", async () => {
+    const deps = {
+      ...dependencies(),
+      readFavicon: vi.fn(async () => "data:image/png;base64,AA=="),
+    };
+    const handle = createBackgroundMessageHandler(deps);
+    const input = request("extension.favicon.read", { url: "https://example.test/favicon.ico" });
+    const sender = { id: "extension-id", tab: { id: 7 }, frameId: 0, documentId: "doc" };
+    await expect(handle(input, sender)).resolves.toMatchObject({ ok: true });
+    for (const invalid of [
+      { ...sender, id: "other" },
+      { ...sender, frameId: 1 },
+      { ...sender, documentId: undefined },
+      { ...sender, tab: undefined },
+    ]) {
+      await expect(handle(input, invalid)).resolves.toMatchObject({
+        ok: false,
+        error: { code: "PERMISSION_DENIED" },
+      });
+    }
+    expect(deps.readFavicon).toHaveBeenCalledOnce();
+  });
+
   it("accepts visibility reports only from top-level extension documents", async () => {
     const deps = dependencies();
     const handle = createBackgroundMessageHandler(deps);

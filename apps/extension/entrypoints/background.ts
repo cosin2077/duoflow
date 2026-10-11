@@ -165,6 +165,10 @@ import {
   connectRunNotifications,
   RunNotificationService,
 } from "../src/features/notifications/run-notifications";
+import {
+  documentFaviconUrls,
+  loadDocumentFavicon,
+} from "../src/features/notifications/tab-favicon";
 import { ChromeDebuggerAdapter } from "../src/features/page-control/cdp/client";
 import {
   createPageConsoleCaptureRoute,
@@ -3384,6 +3388,15 @@ export default defineBackground(() => {
             await recordingObservers?.start(context.runId);
       });
     },
+    readFavicon: (url, sender) =>
+      loadDocumentFavicon(url, sender, async (tabId, documentId) => {
+        const result = await chrome.scripting.executeScript({
+          target: { tabId, documentIds: [documentId] },
+          world: "ISOLATED",
+          func: documentFaviconUrls,
+        });
+        return result[0]?.result ?? [];
+      }),
     readiness: async (_request, sender) => {
       const [status, snapshot] = await Promise.all([
         settings.getPublicStatus(),
