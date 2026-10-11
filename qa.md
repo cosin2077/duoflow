@@ -1,6 +1,14 @@
 # 当前验证记录
 
-2026-10-11。固定上游 **23b5c02f01b372733a52d4b370ba5464fa9e816a，Client 0.79.7 / Server 0.23.0**；实施主线已包含 `08e2839`、`1ab688a`、`3f16d14`、`d30c09c`、`0585047`、`f9b2157`；随后功能补齐见下方。上游 Git replacement 已禁用，两次完整快照一致；本轮未 push、deploy 或修改上游。上一轮记录见 [0.79.3 历史快照](docs/validation/history-20261009-0793.md)。
+2026-10-11。固定上游 **b2924db8270dac5a65c7d0682252dd2d67e40ee2，Client 0.79.8 / Server 0.23.0**；实施主线已包含 `08e2839`、`1ab688a`、`3f16d14`、`d30c09c`、`0585047`、`f9b2157`；随后功能补齐见下方。上游 Git replacement 已禁用，两次完整快照一致；本轮未 push、deploy 或修改上游。上一轮记录见 [0.79.3 历史快照](docs/validation/history-20261009-0793.md)。
+
+## 0.79.8标签状态对齐
+
+本轮在feature/tab-status-0798隔离工作区实施，保留既有trusted-input-reliability工作区。禁用replacement读取b2924db两次完整快照一致；74工具合同、38个Server源码和UI参考图不变。78行为文件摘要随标签状态用例更新，源码账本更新为81,253行/92区域；Client41unreviewed/11mapped等状态不提升。
+
+运行保留站点标题，favicon叠加静态角标；审批/待回复/完成/失败前缀与Main/Inline持久消息接线。并行批次保留失败，等待输入/用户停止不误计成功；当前Run与任务周期校验、宿主动态标题/icon、ownership恢复及晚到图标加载失效已覆盖。原生后台图标通道限定本扩展顶层发送文档，通过Chrome documentId检查该文档实际声明的icon，匿名读取限5秒/1MiB，失败使用内置图标。
+
+必要检查：标签状态、图标读取与后台路由3文件22项通过；既有PageAgentApp接线筛选1项通过（68项未运行）。初次检查遇到新工作区未生成WXT类型配置，生成后恢复；输入测试夹具的tool ID前缀/notice字段按已有合同修正后通过。最终类型检查、Biome修改文件检查、固定输入审计、完整账本覆盖检查及凭据审计通过；Chrome MV3构建通过，manifest/runtime/package均为0.79.8。既有CSS/chunk警告保留。以上为Node/JSDOM、静态与构建证据，未验证真实Chrome favicon显示、站点CSP和登录环境；Google/Drive真实测试继续后置。
 
 ## 0.79.7模型结果与交付补齐
 

@@ -1,6 +1,6 @@
 # 上游对齐与完整性清单
 
-本轮固定 **23b5c02f01b372733a52d4b370ba5464fa9e816a：Client 0.79.7 / Server 0.23.0**。读取Git对象并禁用replacement，两次完整快照一致后更新机器证据。本项目扩展版本为0.79.7；本轮未push、deploy或修改上游。
+本轮固定 **b2924db8270dac5a65c7d0682252dd2d67e40ee2：Client 0.79.8 / Server 0.23.0**。读取Git对象并禁用replacement，两次完整快照一致后更新机器证据。本项目扩展版本为0.79.8；本轮未push、deploy或修改上游。
 
 ## 功能对齐总览（实现优先）
 
@@ -69,6 +69,12 @@
 
 下一阶段继续细读模型处理/结果、文件、研究、脚本管理和会话交互的业务返回与失败分支；本表仅把上述具体缺口标为修正，不提升整区验收状态。
 
+## 0.79.8标签状态
+
+保留站点原favicon，以右下角静态点区分运行（蓝）、审批/待回复（橙）、完成（绿）、失败（红）。运行时保留站点标题；其余状态使用需确认、需回复、完成、失败前缀。Main/Inline共同聚合，审批优先于待回复，待回复优先于运行；持久交互仅接受当前Run/任务周期且未停止的请求。并行批次保留先前失败；独立等待输入和用户停止不计成功。切回页面立即恢复，宿主动态标题、图标替换及晚到异步读取受ownership与序号保护。
+
+原生后台图标读取限定本扩展的顶层发送文档，实际读取该文档声明的favicon；不接受调用方选择其他标签页，匿名请求限5秒/1MiB，解析失败使用内置图标。固定0.79.8不改变74工具合同与38个Server源文件。局部检查不会提升其余Client区域验收状态；真实Chrome视觉/站点CSP验收后置。
+
 ## 模型结果、文件和0.79.7交互补齐
 
 | 范围 | 本轮实施与剩余边界 |
@@ -109,12 +115,12 @@
 
 | 对象 | 当前固定证据 |
 | --- | --- |
-| Client源码 | SHA256 `c16d9f3ca59db4f30b9d4bfef519e254ed811662ec05252812c24bebb7adeb56` |
+| Client源码 | SHA256 `2e598fbbdde381769364e3fb2b3742ccf8a0a9f23c7c445a99ee5dbf6fb60fa6` |
 | 实际工具合同 | 74项；SHA256 `9e303582eb45908e32c3993ac5b972344594d701cb0328e55a0218d94055f099` |
-| 上游行为文件 | 78文件；SHA256 `d55c9ae3fb21a9507db0dd5f0d60e18143f6c0faef4ea0e785592641029a5119`；不是已全部双运行时验收 |
+| 上游行为文件 | 78文件；SHA256 `64aff60ddbd318af879bac672d2b427b839e79539a4f92a13bee4ea144b03452`；不是已全部双运行时验收 |
 | Server源码 | 38文件；SHA256 `7bcbda7d5019d5c0df33c11223d427262f611b284e2de8cdaba343ec23893954`；36运行AST相同、2登记原生差异 |
-| 源码账本 | 39文件、92区域、81,315行；Client41unreviewed/11mapped/1oracle/1native；Server36source/2native |
-| 历史Oracle | 原0.77.1网络/console/Archive比较显式固定c2c8c47；新默认Oracle固定0.79.6，历史通过不继承到新源码 |
+| 源码账本 | 39文件、92区域、81,253行；Client41unreviewed/11mapped/1oracle/1native；Server36source/2native |
+| 历史Oracle | 原0.77.1网络/console/Archive比较显式固定c2c8c47；新默认Oracle固定0.79.8，历史通过不继承到新源码 |
 
 机器细节见[source ledger](upstream-source-ledger.json)与[surface index](upstream-surface-index.json)。人工清单保留本地入口供复核，变动区域不继承旧完成状态；mapped仅证明源码/路径映射。全面完成必须每区包含可观察行为、失败恢复及适用视觉证据。
 

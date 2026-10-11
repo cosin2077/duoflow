@@ -101,13 +101,13 @@ export async function readServerProject(
 }
 
 export const UPSTREAM_BASELINE = Object.freeze({
-  clientVersion: "0.79.7",
-  extensionVersion: "0.79.7",
-  clientSha256: "c16d9f3ca59db4f30b9d4bfef519e254ed811662ec05252812c24bebb7adeb56",
+  clientVersion: "0.79.8",
+  extensionVersion: "0.79.8",
+  clientSha256: "2e598fbbdde381769364e3fb2b3742ccf8a0a9f23c7c445a99ee5dbf6fb60fa6",
   clientToolContractSha256: "9e303582eb45908e32c3993ac5b972344594d701cb0328e55a0218d94055f099",
   uiReferenceSha256: "7bf62b5d575fafc3e5c25bceae7b1d642277e728bc1176097d744d22363f58df",
   behaviorTestsCount: 78,
-  behaviorTestsSha256: "d55c9ae3fb21a9507db0dd5f0d60e18143f6c0faef4ea0e785592641029a5119",
+  behaviorTestsSha256: "64aff60ddbd318af879bac672d2b427b839e79539a4f92a13bee4ea144b03452",
   clientTools: [
     "add_element",
     "analyze_image",

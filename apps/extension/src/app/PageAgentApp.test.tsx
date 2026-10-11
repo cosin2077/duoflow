@@ -2598,7 +2598,8 @@ describe("PageAgentApp agent workflow", () => {
 
     render(<PageAgentApp agentSource={source} />);
 
-    await waitFor(() => expect(document.title).toBe(`[运行中] ${originalTitle}`));
+    await waitFor(() => expect(favicon.dataset.webAssistStatus).toBe("running"));
+    expect(document.title).toBe(originalTitle);
     expect(favicon.dataset.webAssistStatus).toBe("running");
 
     act(() => publish(completed.run));
