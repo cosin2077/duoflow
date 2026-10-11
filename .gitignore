@@ -12,3 +12,4 @@ output/playwright/
 .env
 .env.*
 !.env.example
+apps/extension/output/
