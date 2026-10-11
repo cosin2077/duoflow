@@ -12,6 +12,7 @@ import { createTrustedPageCommandSender } from "./trusted-input";
 class FakeDebugger implements CdpDebuggerAdapter {
   readonly commands: Array<{ method: string; params?: Record<string, unknown> }> = [];
   failAfterMousePress = false;
+  onCommand?: (method: string, params?: Record<string, unknown>) => Promise<void>;
   private readonly detachListeners = new Set<CdpDetachListener>();
   private readonly eventListeners = new Set<CdpDebuggerEventListener>();
 
@@ -23,6 +24,7 @@ class FakeDebugger implements CdpDebuggerAdapter {
     params?: Record<string, unknown>,
   ): Promise<unknown> {
     this.commands.push({ method, ...(params === undefined ? {} : { params }) });
+    await this.onCommand?.(method, params);
     if (
       this.failAfterMousePress &&
       method === "Input.dispatchMouseEvent" &&
@@ -85,6 +87,42 @@ function installPageRpc(
 }
 
 describe("trusted page input", () => {
+  it("serializes input sequences in one tab and refuses a cancelled queued write", async () => {
+    installPageRpc();
+    const firstPress = Promise.withResolvers<void>(),
+      release = Promise.withResolvers<void>();
+    const adapter = new FakeDebugger(),
+      controller = new CdpPageController(adapter, 60000);
+    let held = false;
+    adapter.onCommand = async (method, params) => {
+      if (!held && method === "Input.dispatchMouseEvent" && params?.type === "mousePressed") {
+        held = true;
+        firstPress.resolve();
+        await release.promise;
+      }
+    };
+    const send = createTrustedPageCommandSender(controller),
+      cancel = new AbortController();
+    try {
+      const first = send(target, { type: "input", index: 2, value: "first" });
+      await firstPress.promise;
+      const before = adapter.commands.length;
+      const queued = send(target, { type: "input", index: 2, value: "cancelled" }, cancel.signal);
+      const rejection = expect(queued).rejects.toMatchObject({ name: "AbortError" });
+      cancel.abort();
+      await Promise.resolve();
+      expect(adapter.commands).toHaveLength(before);
+      release.resolve();
+      await first;
+      await rejection;
+      expect(
+        adapter.commands.filter((c) => c.method === "Input.insertText").map((c) => c.params?.text),
+      ).toEqual(["first"]);
+    } finally {
+      release.resolve();
+      controller.dispose();
+    }
+  });
   it("selects the entire editable value with a browser editing command before inserting", async () => {
     const rpc = installPageRpc();
     const adapter = new FakeDebugger(),
