@@ -15,7 +15,12 @@ import { RpcClientError } from "../../platform/messaging/client";
 import { isExtensionManagementTool } from "../agent/extension-management-tools";
 import { toolValidationFailure } from "../agent/tool-validation";
 import type { GrantService } from "./grants";
-import type { RegisteredTool, ToolRegistry } from "./registry";
+import type {
+  RegisteredTool,
+  ToolExecutionContext,
+  ToolExecutionResult,
+  ToolRegistry,
+} from "./registry";
 
 interface PreparedToolExecution {
   registered: RegisteredTool;
@@ -171,6 +176,10 @@ export class ToolDispatcher {
       definition: ToolDefinition,
       context: DispatchContext,
     ) => boolean | Promise<boolean>,
+    private readonly normalizeResult?: (
+      result: ToolExecutionResult,
+      context: ToolExecutionContext,
+    ) => Promise<ToolExecutionResult>,
   ) {}
 
   async requiresApproval(call: ToolCall, context: DispatchContext): Promise<boolean> {
@@ -385,10 +394,22 @@ export class ToolDispatcher {
         ? timeout.signal
         : AbortSignal.any([context.signal, timeout.signal]);
     let onAbort: (() => void) | undefined;
+    let toolReturned = false;
 
     try {
       if (signal.aborted) throw signal.reason;
-      const execution = registered.execute(call, {
+      const toolContext: ToolExecutionContext = {
+        ...(registered.definition.capability.executor === "user-script" &&
+        !registered.definition.capability.permissions.includes("<all_urls>")
+          ? {
+              assetConnectOrigins: [
+                new URL(context.site).origin,
+                ...registered.definition.capability.permissions
+                  .filter((permission) => /^https?:\/\//u.test(permission))
+                  .map((permission) => new URL(permission).origin),
+              ],
+            }
+          : {}),
         approvalGranted,
         ...(context.approvalContext === undefined
           ? {}
@@ -418,6 +439,10 @@ export class ToolDispatcher {
         ...(context.subagentFileRefs === undefined
           ? {}
           : { subagentFileRefs: context.subagentFileRefs }),
+      };
+      const execution = registered.execute(call, toolContext).then((result) => {
+        toolReturned = true;
+        return this.normalizeResult ? this.normalizeResult(result, toolContext) : result;
       });
       void execution.catch(() => undefined);
       const aborted = new Promise<never>((_resolve, reject) => {
@@ -456,14 +481,43 @@ export class ToolDispatcher {
       if (timeout.signal.aborted) {
         return {
           ok: false,
-          error: domainError("TOOL_TIMEOUT", "The tool execution timed out", true),
+          error: domainError(
+            "TOOL_TIMEOUT",
+            toolReturned
+              ? "工具已返回结果，但结果交付超时；请检查原结果，勿自动重放原操作"
+              : "The tool execution timed out",
+            true,
+          ),
+          ...(toolReturned
+            ? {
+                observation: JSON.stringify({
+                  ok: false,
+                  code: "tool_result_delivery_interrupted",
+                  toolReturned: true,
+                  retryRecommended: false,
+                }),
+              }
+            : {}),
         };
       }
       if (
         context.signal?.aborted ||
         (error instanceof DOMException && error.name === "AbortError")
       ) {
-        return { ok: false, error: domainError("ABORTED", "The tool execution was aborted", true) };
+        return {
+          ok: false,
+          error: domainError("ABORTED", "The tool execution was aborted", true),
+          ...(toolReturned
+            ? {
+                observation: JSON.stringify({
+                  ok: false,
+                  code: "tool_result_delivery_interrupted",
+                  toolReturned: true,
+                  retryRecommended: false,
+                }),
+              }
+            : {}),
+        };
       }
       if (error instanceof RpcClientError) {
         return {

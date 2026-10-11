@@ -124,6 +124,7 @@ import {
 } from "../src/features/apps/tool-adapter";
 import { registerArtifactRoutes } from "../src/features/artifacts/routes";
 import { ArtifactService } from "../src/features/artifacts/service";
+import { createToolResultNormalizer } from "../src/features/artifacts/tool-result";
 import { registerArchiveRoutes } from "../src/features/backup/archive-routes";
 import { recoverPendingRestore } from "../src/features/backup/import";
 import { createServerArchiveService } from "../src/features/backup/server-archive-service";
@@ -2097,6 +2098,7 @@ export default defineBackground(() => {
       }
       return true;
     },
+    createToolResultNormalizer({ artifacts, fetch }),
   );
   executeStoredScript = createCallableScriptExecutor({
     executor: enhancedControl,
