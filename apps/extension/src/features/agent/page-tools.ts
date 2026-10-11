@@ -5,7 +5,7 @@ import {
   type RunId,
 } from "@web-assist/contracts";
 import { z } from "zod";
-
+import { abortableDelay } from "../../platform/async/abortable-delay";
 import { type PageCommand, UploadTargetSchema } from "../page-control/types";
 import {
   base64ByteLength,
@@ -14,7 +14,7 @@ import {
   MAX_UPLOAD_TOTAL_BYTES,
   uploadFileSizeViolation,
 } from "../page-control/upload-policy";
-import type { ToolRegistry } from "../tools/registry";
+import { isSubagentContext, type ToolExecutionContext, type ToolRegistry } from "../tools/registry";
 import type { FileSystemService } from "./file-system";
 import {
   ManagePageAutomationsCommandSchema,
@@ -270,7 +270,7 @@ const PageTextSchema = z
     cursor: z.string().min(1).optional(),
     textRef: z.string().min(1).optional(),
     elementRef: z.string().min(1).optional(),
-    maxChars: z.number().int().min(1).max(32_000).default(12_000),
+    maxChars: z.number().int().min(1).max(32_000).optional(),
     output: z
       .object({
         path: z.string().trim().min(1).max(1_024),
@@ -414,10 +414,7 @@ function observation(value: unknown): string {
   return JSON.stringify(value) ?? "null";
 }
 
-function hideUndelegatedResourceRefs(
-  value: unknown,
-  context: ToolExecutionContext,
-): unknown {
+function hideUndelegatedResourceRefs(value: unknown, context: ToolExecutionContext): unknown {
   if (!isSubagentContext(context) || !value || typeof value !== "object") return value;
   const refs = new Set(context.subagentResourceRefs ?? []);
   const result = { ...(value as Record<string, unknown>) };
@@ -989,7 +986,9 @@ export function registerPageTools(
             scope: "main",
             segment: "paragraph",
             maxChars: 32_000,
-            ...(isSubagentContext(context) ? { authorizedResourceRefs: [...delegatedRefs(context)] } : {}),
+            ...(isSubagentContext(context)
+              ? { authorizedResourceRefs: [...delegatedRefs(context)] }
+              : {}),
           });
         }
         return execute(context, { type: "snapshot" });
@@ -1437,13 +1436,13 @@ export function registerPageTools(
             additionalProperties: false,
           },
         }),
-        contentRead,
+        { ...contentRead, replay: "never" },
       ),
       async (call, context) =>
         (async () => {
           const input = PageTextSchema.parse(call.arguments);
           assertSubagentPageRead("get_page_text", input, context);
-          if (input.output !== undefined && context.readOnly) {
+          if (input.output !== undefined && (context.readOnly || isSubagentContext(context))) {
             throw domainError("PERMISSION_DENIED", "子代理不能把页面内容写入 FileSystem");
           }
           const { output, ...pageInput } = input;
@@ -1452,7 +1451,9 @@ export function registerPageTools(
             ...pageInput,
             ownerConvId: context.conversationId ?? "",
             pageKey: context.target?.url ?? context.site,
-            ...(isSubagentContext(context) ? { authorizedResourceRefs: [...delegatedRefs(context)] } : {}),
+            ...(isSubagentContext(context)
+              ? { authorizedResourceRefs: [...delegatedRefs(context)] }
+              : {}),
           } as const;
           if (output === undefined) return execute(context, command);
           if (!fileSystem) {
@@ -1465,34 +1466,60 @@ export function registerPageTools(
             };
           }
           const pages: Array<Record<string, unknown>> = [];
+          const seenCursors = new Set<string>();
           let paginationComplete = false;
+          let reason = "pagination_guard_exhausted";
+          let bytes = 0;
           let nextCommand: PageCommand = command;
-          for (let page = 0; page < 2_048; page += 1) {
-            const value = await send(requireTarget(context.target), nextCommand);
+          for (let page = 0; page < 2048; page += 1) {
+            context.signal?.throwIfAborted();
+            const value = await send(requireTarget(context.target), nextCommand, context.signal);
+            context.signal?.throwIfAborted();
             if (!value || typeof value !== "object")
               throw domainError("INVALID_MESSAGE", "页面正文返回格式无效");
             const pageValue = value as Record<string, unknown>;
+            if (pageValue.ok === false)
+              return {
+                observation: JSON.stringify({
+                  ...pageValue,
+                  output: { archiveError: true, saved: false },
+                }),
+              };
+            if (typeof pageValue.text !== "string")
+              throw domainError("INVALID_MESSAGE", "页面正文缺少文本");
+            bytes += new TextEncoder().encode(pageValue.text).byteLength;
+            if (bytes > 30 * 1024 * 1024)
+              throw domainError("QUOTA_EXCEEDED", "页面正文超过FileSystem单文件上限");
             pages.push(pageValue);
             const cursor = pageValue.nextCursor;
-            if (pageValue.complete !== false || typeof cursor !== "string" || !cursor) {
-              paginationComplete = true;
+            if (typeof cursor !== "string" || !cursor) {
+              paginationComplete = pageValue.complete === true;
+              reason = paginationComplete ? "" : "pagination_incomplete";
               break;
             }
+            if (seenCursors.has(cursor)) {
+              reason = "pagination_cursor_repeated";
+              break;
+            }
+            seenCursors.add(cursor);
             nextCommand = {
               type: "getPageText",
               scope: "main",
               segment: "paragraph",
-              maxChars: 32_000,
               ownerConvId: context.conversationId ?? "",
               cursor,
             };
-            if (page === 2_047) throw domainError("TOOL_TIMEOUT", "页面正文分页超过上限");
           }
-          const text = pages.map((page) => String(page.text ?? "")).join("");
-          const bytes = new TextEncoder().encode(text).byteLength;
-          if (bytes > 30 * 1024 * 1024)
-            throw domainError("TOOL_TIMEOUT", "页面正文超过 FileSystem 单文件上限");
+          const text = pages.map((page) => page.text).join("");
           const first = pages[0] ?? {};
+          const finalPage = pages.at(-1) ?? first;
+          const coverage =
+            finalPage.coverage && typeof finalPage.coverage === "object"
+              ? (finalPage.coverage as Record<string, unknown>)
+              : null;
+          const coverageComplete = coverage !== null && coverage.complete !== false;
+          const captureComplete = paginationComplete && coverageComplete;
+          if (!reason && !coverageComplete) reason = "coverage_incomplete";
           const saved = await fileSystem.execute(
             {
               action: "write",
@@ -1511,6 +1538,15 @@ export function registerPageTools(
                 : { ownerConvId: context.conversationId }),
               ...(context.signal === undefined ? {} : { signal: context.signal }),
               operationId: `tool:${call.id}`,
+              provenance: {
+                runId: call.runId,
+                callId: call.id,
+                ...(context.taskCycleId === undefined ? {} : { taskCycleId: context.taskCycleId }),
+              },
+              ...(context.verifyLease === undefined ? {} : { verifyLease: context.verifyLease }),
+              ...(context.verifyWriteLease === undefined
+                ? {}
+                : { verifyWriteLease: context.verifyWriteLease }),
               ...(context.target === undefined ? {} : { target: context.target }),
             },
           );
@@ -1520,17 +1556,27 @@ export function registerPageTools(
               ...(visibleFirst && typeof visibleFirst === "object" ? visibleFirst : {}),
               output: {
                 file: (saved as { file?: unknown }).file,
-                complete: paginationComplete,
+                complete: captureComplete,
+                captureComplete,
                 paginationComplete,
-                coverageComplete:
-                  !first.coverage ||
-                  typeof first.coverage !== "object" ||
-                  (first.coverage as { complete?: unknown }).complete !== false,
-                coverage: first.coverage ?? null,
+                coverageComplete,
+                coverage,
+                ...(reason ? { reason } : {}),
               },
             }),
           };
         })(),
+      (call) =>
+        call.arguments.output === undefined
+          ? { ...contentRead, permissions: [] }
+          : {
+              ...contentRead,
+              scope: "local",
+              effect: "reversible-write",
+              risk: "medium",
+              replay: "never",
+              permissions: [],
+            },
     )
     .register(
       defineTool(
@@ -1539,7 +1585,16 @@ export function registerPageTools(
         objectParameters(
           {
             snapshotRef: { type: "string", minLength: 1 },
-            queries: { type: "array", minItems: 1, maxItems: 100, items: { type: "object" } },
+            queries: {
+              type: "array",
+              minItems: 1,
+              maxItems: 100,
+              items: z.toJSONSchema(PageContentResolveQuerySchema, {
+                target: "draft-7",
+                unrepresentable: "any",
+                io: "input",
+              }),
+            },
           },
           ["snapshotRef", "queries"],
         ),
@@ -1554,7 +1609,9 @@ export function registerPageTools(
             ...input,
             ownerConvId: context.conversationId ?? "",
             pageKey: context.target?.url ?? context.site,
-            ...(isSubagentContext(context) ? { authorizedResourceRefs: [...delegatedRefs(context)] } : {}),
+            ...(isSubagentContext(context)
+              ? { authorizedResourceRefs: [...delegatedRefs(context)] }
+              : {}),
           });
         })(),
     )
@@ -1606,9 +1663,9 @@ export function registerPageTools(
         objectParameters({ ms: { type: "integer", minimum: 0, maximum: 30_000 } }, ["ms"]),
         contentRead,
       ),
-      async (call) => {
+      async (call, context) => {
         const { ms } = WaitSchema.parse(call.arguments);
-        await new Promise((resolve) => setTimeout(resolve, ms));
+        await abortableDelay(ms, context.signal);
         return { observation: `已等待 ${ms} 毫秒` };
       },
     )
@@ -1656,6 +1713,14 @@ export function registerPageTools(
       ),
       async (call, context) =>
         execute(context, { type: "storage", ...StorageSchema.parse(call.arguments) }),
+      (call) =>
+        ["list", "get"].includes(String(call.arguments.action ?? "list"))
+          ? { ...contentRead, permissions: [] }
+          : { ...sensitivePageWrite, permissions: [] },
+      undefined,
+      (call) => {
+        StorageSchema.parse(call.arguments);
+      },
     )
     .register(
       defineTool(

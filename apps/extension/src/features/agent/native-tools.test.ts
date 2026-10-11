@@ -182,6 +182,30 @@ describe("native browser tools", () => {
     });
   });
 
+  it("does not report a cookie set without a receipt as success or retryable", async () => {
+    const native = dependencies();
+    const registry = registerNativeBrowserTools(new ToolRegistry(), native);
+    const result = await execute(
+      registry,
+      "manage_cookies",
+      { action: "set", name: "sid", value: "fixture" },
+      { approvalGranted: true },
+    );
+    expect(JSON.parse(result.observation)).toMatchObject({
+      ok: false,
+      completionUnknown: true,
+      retryRecommended: false,
+    });
+    const tool = registry.get("manage_cookies");
+    if (!tool) throw new Error("cookie tool missing");
+    native.cookies.set = vi.fn(async () => ({ name: "sid" }));
+    await tool.execute(
+      call(registry, "manage_cookies", { action: "set", name: "sid", value: "fixture" }),
+      { site: "https://example.test", approvalGranted: true, verifyWriteLease: async () => false },
+    );
+    expect(native.cookies.set).not.toHaveBeenCalled();
+  });
+
   it("does not prompt or submit notifications when browser permission is denied", async () => {
     const native = dependencies();
     const notifications = {
@@ -226,6 +250,7 @@ describe("native browser tools", () => {
     expect(result).toEqual({
       ok: true,
       notificationId: `web-assist.tool:${planned.runId}:${planned.id}`,
+      status: "submitted",
       deliveryConfirmed: false,
       warning: "通知已提交，但系统未提供实际显示回执",
       title: "Web 助手",

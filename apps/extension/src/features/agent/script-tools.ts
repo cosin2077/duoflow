@@ -9,6 +9,7 @@ import { assertManagementWrite, boundedExtensionBody } from "./extension-managem
 import { extensionRevision } from "./extension-source-protection";
 import type { FileSystemService } from "./file-system";
 import type { LifecycleHook } from "./lifecycle-hooks";
+import { LIFECYCLE_HOOK_JSON_SCHEMA } from "./lifecycle-hooks-schema";
 import {
   CallableScriptCommandSchema,
   ScriptManagementCommandSchema,
@@ -73,7 +74,14 @@ export function registerScriptTools(
         {
           action: { type: "string", enum: ScriptManagementCommandSchema.shape.action.options },
           id: { type: "string" },
-          hook: { type: "object" },
+          hook: {
+            type: "object",
+            additionalProperties: false,
+            properties: {
+              ...LIFECYCLE_HOOK_JSON_SCHEMA.properties,
+              scope: { anyOf: [{ type: "string" }, { type: "object" }] },
+            },
+          },
           view: { type: "string", enum: ["metadata", "source", "definition"] },
           expectedRevision: { type: "integer", minimum: 1 },
           sourceEditToken: { type: "string" },
@@ -147,8 +155,7 @@ export function registerScriptTools(
       const hook = await dependencies.manager.callable(input, context);
       const approved = context.approvalContext;
       if (
-        !approved ||
-        approved.kind !== "callable_script" ||
+        approved?.kind !== "callable_script" ||
         approved.scriptId !== hook.id ||
         approved.revision !== hook.revision ||
         approved.sourceHash !== (await extensionRevision(hook)) ||

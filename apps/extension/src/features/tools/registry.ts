@@ -37,7 +37,9 @@ export interface ToolExecutionContext {
 }
 
 /** Delegation is a caller identity, separate from the main Agent's read-only mode. */
-export function isSubagentContext(context: Pick<ToolExecutionContext, "source" | "surface">): boolean {
+export function isSubagentContext(
+  context: Pick<ToolExecutionContext, "source" | "surface">,
+): boolean {
   return context.source === "subagent" || context.surface === "subagent";
 }
 

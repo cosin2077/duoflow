@@ -1,8 +1,15 @@
-import { type SettingsSnapshot, SettingsSnapshotSchema } from "@web-assist/contracts";
+import {
+  createId,
+  type SettingsSnapshot,
+  SettingsSnapshotSchema,
+  ToolCallSchema,
+  toolDefinitionDigest,
+} from "@web-assist/contracts";
 import { describe, expect, it, vi } from "vitest";
-
+import { ToolDispatcher } from "../tools/dispatcher";
+import { GrantService } from "../tools/grants";
 import { ToolRegistry } from "../tools/registry";
-import { registerAgentConfigTool } from "./agent-config-tools";
+import { type AgentConfigSettingsAdapter, registerAgentConfigTool } from "./agent-config-tools";
 
 function snapshot(): SettingsSnapshot {
   return SettingsSnapshotSchema.parse({
@@ -79,10 +86,150 @@ function setup() {
   const registry = registerAgentConfigTool(new ToolRegistry(), adapter);
   const tool = registry.get("manage_agent_config");
   if (!tool) throw new Error("manage_agent_config tool was not registered");
-  return { adapter, tool };
+  return { adapter, tool, registry };
 }
 
 describe("manage_agent_config", () => {
+  it("accepts declared changes through real preflight and exact approval", async () => {
+    const { adapter, registry, tool } = setup();
+    const values: Record<string, unknown> = {};
+    const grants = new GrantService({
+      get: async (key) => ({ [key]: values[key] }),
+      set: async (items) => {
+        Object.assign(values, items);
+      },
+      remove: async (key) => {
+        delete values[key];
+      },
+    });
+    const dispatcher = new ToolDispatcher(registry, grants);
+    const call = ToolCallSchema.parse({
+      id: createId("tool"),
+      runId: createId("run"),
+      name: tool.definition.name,
+      arguments: {
+        action: "set",
+        scope: "global",
+        changes: {
+          settingsDensity: "compact",
+          autoSteerMax: 4,
+          customSystemPrompt: "第一段\n第二段",
+        },
+      },
+      capability: tool.definition.capability,
+      definitionDigest: await toolDefinitionDigest(tool.definition),
+      status: "planned",
+      idempotencyKey: "config",
+      createdAt: 1,
+      updatedAt: 1,
+    });
+    const context = {
+      site: "https://example.test",
+      mode: "guarded" as const,
+      source: "user" as const,
+    };
+    expect(await dispatcher.preflight(call, context)).toBeUndefined();
+    expect(await dispatcher.dispatch(call, context)).toMatchObject({
+      ok: false,
+      error: { code: "APPROVAL_REQUIRED" },
+    });
+    const grant = await grants.issue({
+      runId: call.runId,
+      toolCallId: call.id,
+      sitePattern: "https://example.test/*",
+      capabilities: [call.name],
+      definitionDigest: call.definitionDigest,
+      ttlMs: 10000,
+      replayAllowed: false,
+    });
+    expect(
+      await dispatcher.dispatch({ ...call, approvalGrantId: grant.id }, context),
+    ).toMatchObject({ ok: true });
+    expect(adapter.saveAgent).toHaveBeenCalledWith(expect.objectContaining({ autoSteeringMax: 4 }));
+    expect(adapter.saveExtensions).toHaveBeenCalledWith(
+      expect.objectContaining({ systemPrompt: "第一段\n第二段" }),
+    );
+    const invalid = {
+      ...call,
+      arguments: {
+        action: "set",
+        scope: "global",
+        changes: { autoSteerMax: 4, autoSteeringMax: 5 },
+      },
+    };
+    expect(await dispatcher.preflight(invalid, context)).toMatchObject({ ok: false });
+  });
+
+  it("keeps site changes isolated in the production snapshot path and reports global model values", async () => {
+    let current = snapshot();
+    current.providers.siteOverrides["example.test"] = { model: "site-only" };
+    const adapter: AgentConfigSettingsAdapter = {
+      ...setup().adapter,
+      load: async () => current,
+      updateSnapshot: async (update, beforeCommit) => {
+        const next = await update(current);
+        await beforeCommit?.();
+        current = next;
+        return current;
+      },
+    };
+    const tool = registerAgentConfigTool(new ToolRegistry(), adapter).get("manage_agent_config");
+    if (!tool) throw new Error("config tool missing");
+    const global = await tool.execute({ arguments: { action: "get", scope: "global" } } as never, {
+      site: "https://example.test",
+      source: "user",
+    });
+    expect(JSON.parse(global.observation).values.model).toBe("model-a");
+    await tool.execute(
+      {
+        arguments: {
+          action: "set",
+          scope: "site",
+          changes: { holdToExplainEnabled: false, llmRequestMode: "gm" },
+        },
+      } as never,
+      { site: "https://example.test", source: "user", approvalGranted: true },
+    );
+    expect(current.agent.holdToExplainEnabled).toBe(true);
+    expect(current.agent.llmRequestMode).toBe("auto");
+    expect(current.extensions.siteAgentOverrides["example.test"]).toEqual({
+      holdToExplainEnabled: false,
+      llmRequestMode: "gm",
+    });
+  });
+
+  it("does not commit settings when stopped during snapshot preparation", async () => {
+    let current = snapshot();
+    const controller = new AbortController();
+    const adapter: AgentConfigSettingsAdapter = {
+      ...setup().adapter,
+      load: async () => current,
+      updateSnapshot: async (update, beforeCommit) => {
+        const next = await update(current);
+        controller.abort();
+        await beforeCommit?.();
+        current = next;
+        return current;
+      },
+    };
+    const tool = registerAgentConfigTool(new ToolRegistry(), adapter).get("manage_agent_config");
+    if (!tool) throw new Error("config tool missing");
+    await expect(
+      tool.execute(
+        {
+          arguments: { action: "set", scope: "global", changes: { settingsDensity: "compact" } },
+        } as never,
+        {
+          site: "https://example.test",
+          source: "user",
+          approvalGranted: true,
+          signal: controller.signal,
+          verifyWriteLease: async () => true,
+        },
+      ),
+    ).rejects.toMatchObject({ name: "AbortError" });
+    expect(current.agent.settingsDensity).toBe("medium");
+  });
   it("reads effective site values without exposing provider credentials", async () => {
     const { tool } = setup();
     const result = await tool.execute(

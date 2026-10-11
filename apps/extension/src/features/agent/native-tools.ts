@@ -1,5 +1,5 @@
 import { domainError, type ToolCapability } from "@web-assist/contracts";
-import type { ToolRegistry } from "../tools/registry";
+import type { ToolExecutionContext, ToolRegistry } from "../tools/registry";
 import { defineTool, objectParameters } from "./tool-definition";
 
 export interface NativeBrowserToolDependencies {
@@ -108,6 +108,14 @@ function classifyCookieCapability(call: { arguments: Record<string, unknown> }):
   };
 }
 
+async function assertCookieWrite(context: ToolExecutionContext): Promise<void> {
+  context.signal?.throwIfAborted();
+  if (context.readOnly) throw domainError("PERMISSION_DENIED", "只读模式不能修改Cookie");
+  const verify = context.verifyWriteLease ?? context.verifyLease;
+  if (verify && !(await verify())) throw domainError("PERMISSION_DENIED", "Cookie修改租约已失效");
+  context.signal?.throwIfAborted();
+}
+
 export function registerNativeBrowserTools(
   registry: ToolRegistry,
   dependencies: NativeBrowserToolDependencies,
@@ -176,7 +184,18 @@ export function registerNativeBrowserTools(
             }
             if (typeof args.httpOnly === "boolean") details.httpOnly = args.httpOnly;
             if (typeof args.secure === "boolean") details.secure = args.secure;
-            await dependencies.cookies.set(details);
+            await assertCookieWrite(context);
+            const stored = await dependencies.cookies.set(details);
+            if (!stored)
+              return {
+                observation: JSON.stringify({
+                  ok: false,
+                  code: "cookie_set_unconfirmed",
+                  completionUnknown: true,
+                  retryRecommended: false,
+                  error: "浏览器未返回Cookie设置回执，请先核实状态，勿自动重放",
+                }),
+              };
             return { observation: JSON.stringify({ ok: true, action, set: name }) };
           }
           if (action === "delete") {
@@ -185,6 +204,7 @@ export function registerNativeBrowserTools(
               return { observation: JSON.stringify({ ok: false, error: "delete 需要 name" }) };
             }
             const url = cookieRemovalUrl(args, context.site);
+            await assertCookieWrite(context);
             await dependencies.cookies.remove({ url, name });
             return { observation: JSON.stringify({ ok: true, action, deleted: name }) };
           }
@@ -195,6 +215,7 @@ export function registerNativeBrowserTools(
             }),
           };
         } catch (error) {
+          if (context.signal?.aborted) throw context.signal.reason;
           return {
             observation: JSON.stringify({
               ok: false,
@@ -204,6 +225,17 @@ export function registerNativeBrowserTools(
         }
       },
       classifyCookieCapability,
+      undefined,
+      (call, context) => {
+        const args = call.arguments;
+        const action = String(args.action ?? "list").toLowerCase();
+        if (action !== "list" && !String(args.name ?? "").trim())
+          throw domainError("INVALID_MESSAGE", `${action}需要name`);
+        if (action === "set" && args.value == null)
+          throw domainError("INVALID_MESSAGE", "set需要value");
+        if (action === "set") normalizeHttpUrl(String(args.url ?? context.site));
+        if (action === "delete") cookieRemovalUrl(args, context.site);
+      },
     )
     .register(
       defineTool(
@@ -246,6 +278,7 @@ export function registerNativeBrowserTools(
           return {
             observation: JSON.stringify({
               ok: true,
+              status: "submitted",
               notificationId,
               title,
               text,

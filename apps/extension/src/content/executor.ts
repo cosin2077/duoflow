@@ -31,6 +31,7 @@ import {
   ResearchAnchorRenderer,
 } from "../features/research/annotation-renderer";
 import { createTextQuoteForText } from "../features/research/text-quote";
+import { abortableDelay } from "../platform/async/abortable-delay";
 import { preferredScrollBehavior } from "../platform/ui/reduced-motion";
 import { waitForDocumentReady } from "./document-ready";
 import {
@@ -797,7 +798,7 @@ export class ContentPageExecutor {
           input !== null &&
           Object.keys(input).every((key) => key === "type" || key === "maxChars")
         ) {
-          return pageText(this.document, command.maxChars);
+          return pageText(this.document, command.maxChars ?? 12_000);
         }
         return this.pageContent.read(command);
       case "resolveText":
@@ -976,10 +977,19 @@ export class ContentPageExecutor {
           if (command.state === "visible") return element !== null && isVisible(element);
           if (command.state === "hidden") return element !== null && !isVisible(element);
           if (!element || !isVisible(element)) return false;
-          return !("disabled" in element && Boolean(element.disabled));
+          const control = element.closest("button,a,input,select,textarea,[role=button]");
+          return (
+            control !== null &&
+            isVisible(control) &&
+            !("disabled" in control && Boolean(control.disabled)) &&
+            control.getAttribute("aria-disabled") !== "true"
+          );
         };
         while (!matches() && Date.now() - started < command.timeout) {
-          await new Promise((resolve) => setTimeout(resolve, command.poll));
+          await abortableDelay(
+            Math.min(command.poll, Math.max(0, command.timeout - (Date.now() - started))),
+            this.lifetime.signal,
+          );
         }
         const elapsed = Date.now() - started;
         return {
