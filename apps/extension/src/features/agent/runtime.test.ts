@@ -580,7 +580,7 @@ describe("page tool registry", () => {
     await expect(
       registry.get("page_snapshot")?.execute(call, { site: target.url, target }),
     ).resolves.toEqual({ observation: '{"title":"Example","nodes":[]}' });
-    expect(send).toHaveBeenCalledWith(target, { type: "snapshot" });
+    expect(send).toHaveBeenCalledWith(target, { type: "snapshot" }, undefined);
   });
 
   it("restricts sub-agent page reads to explicitly delegated resources", async () => {
@@ -650,10 +650,12 @@ describe("page tool registry", () => {
         snapshotRef: "snapshot_parent",
         authorizedResourceRefs: ["snapshot_parent"],
       }),
+      undefined,
     );
   });
 
   it("preserves advanced page interaction options at the content boundary", async () => {
+    const signal = new AbortController().signal;
     const send = vi.fn(async () => ({ clicked: true }));
     const registry = createPageToolRegistry(send, navigation(), async () => true);
     const click = registry.get("click_element");
@@ -678,17 +680,21 @@ describe("page tool registry", () => {
         createdAt: 1,
         updatedAt: 1,
       }),
-      { site: "https://example.test", target },
+      { site: "https://example.test", target, signal },
     );
 
-    expect(send).toHaveBeenCalledWith(target, {
-      type: "click",
-      index: 3,
-      revision: 9,
-      button: "right",
-      clickCount: 2,
-      modifiers: ["ctrl", "shift"],
-    });
+    expect(send).toHaveBeenCalledWith(
+      target,
+      {
+        type: "click",
+        index: 3,
+        revision: 9,
+        button: "right",
+        clickCount: 2,
+        modifiers: ["ctrl", "shift"],
+      },
+      signal,
+    );
   });
 
   it("refuses a stale or missing document binding", async () => {
