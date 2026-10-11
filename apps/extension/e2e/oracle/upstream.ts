@@ -3,7 +3,7 @@ import { readUpstreamFile } from "../../../../scripts/upstream-snapshot.mjs";
 
 // Committed input; concurrent sibling edits cannot change a browser comparison.
 const expectedBaseline = {
-  clientSha256: "1671c64725cce42febc986007067c0d8d8615ebba645207dee35ce5080053f52",
+  clientSha256: "c16d9f3ca59db4f30b9d4bfef519e254ed811662ec05252812c24bebb7adeb56",
   serverVersion: "0.23.0",
   serverSha256: "7bcbda7d5019d5c0df33c11223d427262f611b284e2de8cdaba343ec23893954",
   uiSha256: "7bf62b5d575fafc3e5c25bceae7b1d642277e728bc1176097d744d22363f58df",
@@ -56,7 +56,7 @@ interface OracleCookie {
 }
 
 export async function readUpstreamOracle(
-  clientBaseline: "0.75.8" | "0.76.8" | "0.78.16" | "0.79.3" | "0.79.6" = "0.79.6",
+  clientBaseline: "0.75.8" | "0.76.8" | "0.78.16" | "0.79.3" | "0.79.6" | "0.79.7" = "0.79.7",
 ): Promise<UpstreamOracleSource> {
   // Default comparisons use the committed current baseline; historical inputs stay explicit.
   const candidate = clientBaseline === "0.76.8";
@@ -68,7 +68,9 @@ export async function readUpstreamOracle(
         ? "73c23e348706d361752fb4f78662b243a9530e74"
         : clientBaseline === "0.79.3"
           ? "931c7bc3d259474161da02b97503a79f9ba6960f"
-          : undefined;
+          : clientBaseline === "0.79.6"
+            ? "090e9cf41a5eb9161594d59307f532f6e4698b70"
+            : undefined;
   const expectedClientHash = candidate
     ? "3e6eac1a201e9966cda5044e683b3dab5a8f5dc56081341c85a148f5bc43a0c2"
     : clientBaseline === "0.75.8"
@@ -77,7 +79,9 @@ export async function readUpstreamOracle(
         ? "dcc2e13d86ff93786d1c8f9ae86618b964a70af0ee826558ccfa5f836d114285"
         : clientBaseline === "0.79.3"
           ? "7ea0da7119bea1056768c0a11af19c1b02bc2c52d4c53f6fe95eb2c999cf30b8"
-          : expectedBaseline.clientSha256;
+          : clientBaseline === "0.79.6"
+            ? "1671c64725cce42febc986007067c0d8d8615ebba645207dee35ce5080053f52"
+            : expectedBaseline.clientSha256;
   const [source, uiSource] = await Promise.all([
     readUpstreamFile(undefined, undefined, commit).then((buffer) => buffer.toString("utf8")),
     readUpstreamFile("userscript/assets/tampermonkey.web-assist-ui.png", undefined, commit),
@@ -106,10 +110,10 @@ export async function readUpstreamOracle(
     sha256,
     version,
     grantedGmApis,
-    serverVersion: ["0.78.16", "0.79.3", "0.79.6"].includes(clientBaseline)
+    serverVersion: ["0.78.16", "0.79.3", "0.79.6", "0.79.7"].includes(clientBaseline)
       ? expectedBaseline.serverVersion
       : "0.22.0",
-    serverSha256: ["0.78.16", "0.79.3", "0.79.6"].includes(clientBaseline)
+    serverSha256: ["0.78.16", "0.79.3", "0.79.6", "0.79.7"].includes(clientBaseline)
       ? expectedBaseline.serverSha256
       : "e1389265d64d24291e1fabb43ded6126fb183dff633ab213d4b811021ed4ffe7",
     uiSha256,
