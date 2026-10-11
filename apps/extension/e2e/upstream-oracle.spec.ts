@@ -35,7 +35,7 @@ test.afterAll(async () => {
 test("loads the exact upstream userscript with complete GM coverage", async () => {
   const oracle = await readUpstreamOracle();
 
-  expect(oracle.version).toBe("0.79.6");
+  expect(oracle.version).toBe("0.79.7");
   expect(oracle.sha256).toMatch(/^[0-9a-f]{64}$/u);
   expect(oracle.serverVersion).toBe("0.23.0");
   expect(oracle.serverSha256).toBe(
@@ -57,7 +57,7 @@ test("keeps supported historical and default current Oracle inputs separate", as
   expect(current.sha256).toBe("3e6eac1a201e9966cda5044e683b3dab5a8f5dc56081341c85a148f5bc43a0c2");
   expect(historical.serverVersion).toBe("0.22.0");
   expect(current.serverVersion).toBe("0.22.0");
-  expect((await readUpstreamOracle()).version).toBe("0.79.6");
+  expect((await readUpstreamOracle()).version).toBe("0.79.7");
 });
 
 test("provides an executable html2canvas resource fixture to the upstream loader", async ({
