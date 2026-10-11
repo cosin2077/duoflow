@@ -59,6 +59,7 @@ export default defineContentScript({
       name: "web-assist",
       position: "overlay",
       anchor: "html",
+      zIndex: 2147483642,
       onMount(container) {
         return mountPageShell(container, installedExecutor.executor.operationPointerSource);
       },
