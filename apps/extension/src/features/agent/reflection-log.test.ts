@@ -153,6 +153,32 @@ describe("independent reflection diagnostics", () => {
     await expect(log.record(report, context)).rejects.toThrow();
     expect(await db.reflectionLogs.get("corrupt")).toEqual(row);
   });
+  it.each(["abort", "lease"] as const)(
+    "rolls back the diagnostic if %s changes after the IDB add",
+    async (failure) => {
+      const db = database(),
+        log = new ReflectionLog(db),
+        controller = new AbortController();
+      await log.record(report, context);
+      const original = db.reflectionLogs.add.bind(db.reflectionLogs);
+      let validLease = true;
+      vi.spyOn(db.reflectionLogs, "add").mockImplementationOnce((entry) =>
+        original(entry).then((key) => {
+          if (failure === "abort") controller.abort();
+          else validLease = false;
+          return key;
+        }),
+      );
+      await expect(
+        log.record(
+          { ...report, title: "new report" },
+          { ...context, signal: controller.signal, verifyWriteLease: async () => validLease },
+        ),
+      ).rejects.toBeDefined();
+      expect(await log.count()).toBe(1);
+      expect((await log.export()).records[0]?.title).toBe(report.title);
+    },
+  );
   it("enforces UTF-8 capacity and the 200 record cap", async () => {
     const db = database(),
       log = new ReflectionLog(db);

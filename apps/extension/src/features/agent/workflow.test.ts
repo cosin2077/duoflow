@@ -281,6 +281,95 @@ describe("AgentWorkflow", () => {
     });
     expect((await workflow.getSnapshot(started.run.id))?.run.status).toBe("completed");
   });
+  it("does not overwrite a permission saved by another workflow while admission is pending", async () => {
+    const database = createDatabase(),
+      supervisor = await AgentSupervisor.open(database);
+    const entered = Promise.withResolvers<void>(),
+      gate = Promise.withResolvers<void>();
+    const options = {
+      database,
+      supervisor,
+      createProvider: () => ({
+        profile,
+        async *stream() {
+          yield { type: "finish" as const, reason: "stop" };
+        },
+      }),
+      tools: [],
+      dispatchTool: async () => {
+        throw new Error("no tools");
+      },
+    };
+    const first = new AgentWorkflow({
+      ...options,
+      loadProviderProfile: async () => {
+        entered.resolve();
+        await gate.promise;
+        return profile;
+      },
+    });
+    const second = new AgentWorkflow({ ...options, loadProviderProfile: async () => profile });
+    const draft = await first.createDraft(target());
+    await first.setConversationPermission(draft.run.id, "autonomous");
+    const pending = first.continueDraft(draft.run.id, "task", target());
+    const rejected = expect(pending).rejects.toMatchObject({ code: "REVISION_CONFLICT" });
+    await entered.promise;
+    await second.setConversationPermission(draft.run.id, "read_only");
+    gate.resolve();
+    await rejected;
+    expect((await second.getSnapshot(draft.run.id))?.conversation.executionMode).toBe("read_only");
+    expect(await database.runs.toArray()).toHaveLength(1);
+  });
+  it("blocks permission changes after acceptance even before a durable running lease exists", async () => {
+    const database = createDatabase(),
+      supervisor = await AgentSupervisor.open(database);
+    const entered = Promise.withResolvers<void>(),
+      gate = Promise.withResolvers<void>();
+    let held = false;
+    const options = {
+      database,
+      supervisor,
+      loadProviderProfile: async () => profile,
+      createProvider: () => ({
+        profile,
+        async *stream() {
+          yield { type: "finish" as const, reason: "stop" };
+        },
+      }),
+      tools: [],
+      dispatchTool: async () => {
+        throw new Error("no tools");
+      },
+    };
+    const first = new AgentWorkflow({
+      ...options,
+      loadAgentSettings: async () => {
+        if (
+          !held &&
+          (await database.runs.toArray()).some(
+            (run) => run.status === "created" && run.providerModel !== undefined,
+          )
+        ) {
+          held = true;
+          entered.resolve();
+          await gate.promise;
+        }
+        return {};
+      },
+    });
+    const second = new AgentWorkflow(options);
+    const draft = await first.createDraft(target());
+    const started = await first.continueDraft(draft.run.id, "task", target());
+    await entered.promise;
+    try {
+      await expect(
+        second.setConversationPermission(started.run.id, "read_only"),
+      ).rejects.toMatchObject({ code: "CONVERSATION_BUSY" });
+    } finally {
+      gate.resolve();
+      await first.waitForIdle(started.run.id);
+    }
+  });
   it("persists per-conversation permission and freezes full access for each accepted run", async () => {
     const database = createDatabase(),
       supervisor = await AgentSupervisor.open(database);

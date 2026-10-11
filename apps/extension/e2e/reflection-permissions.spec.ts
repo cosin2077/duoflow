@@ -1,5 +1,39 @@
 import { expect, test } from "./fixtures/extension";
 
+test("shares Inline permission with its promoted main conversation", async ({
+  extension,
+  providerServer,
+}) => {
+  await extension.configureProvider(providerServer.primaryUrl);
+  providerServer.agentResponder = () => ({ content: "INLINE_PERMISSION_DONE" });
+  const page = extension.page,
+    bounds = await page.locator("h1").boundingBox();
+  if (!bounds) throw new Error("fixture heading missing");
+  await page.mouse.move(bounds.x + 3, bounds.y + bounds.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(bounds.x + bounds.width - 3, bounds.y + bounds.height / 2, { steps: 8 });
+  await page.mouse.up();
+  await page.getByRole("button", { name: "询问 Inline Agent" }).click();
+  const inline = page.getByRole("dialog", { name: "Inline Agent" });
+  await inline.getByRole("button", { name: "会话运行权限：跟随全局设置" }).click();
+  await page.getByRole("menuitemradio", { name: "自动执行", exact: true }).click();
+  await expect(inline.getByRole("button", { name: "会话运行权限：自动执行" })).toBeEnabled();
+  await inline.getByRole("textbox", { name: "围绕选区提问" }).fill("INLINE_PERMISSION");
+  await inline.getByRole("button", { name: "发送 Inline 问题" }).click();
+  await expect(inline.getByText("INLINE_PERMISSION_DONE", { exact: true })).toBeVisible();
+  await inline.getByRole("button", { name: "打开主会话" }).click();
+  const main = page.locator(".wa-page-panel");
+  await expect(main.getByRole("button", { name: "会话运行权限：自动执行" })).toBeEnabled();
+  await page.setViewportSize({ width: 390, height: 844 });
+  const icon = main.getByRole("button", { name: "会话运行权限：自动执行" });
+  await expect.poll(async () => (await icon.boundingBox())?.width).toBe(44);
+  await icon.click();
+  await expect(page.getByRole("menuitemradio", { name: "自动执行", exact: true })).toHaveAttribute(
+    "aria-checked",
+    "true",
+  );
+});
+
 test("persists permission before the first message, blocks synthetic changes and restores menu focus", async ({
   extension,
   providerServer,
@@ -47,9 +81,7 @@ test("records a sanitized local diagnostic in read-only mode and exports it from
 }) => {
   await extension.configureProvider(providerServer.primaryUrl);
   providerServer.agentResponder = ({ messages }) =>
-    messages.some(
-      (message) => message.role === "tool",
-    )
+    messages.some((message) => message.role === "tool")
       ? { content: "REFLECTION_SAVED" }
       : {
           name: "record_reflection",
