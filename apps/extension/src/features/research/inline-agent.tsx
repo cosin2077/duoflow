@@ -720,12 +720,18 @@ export function TranslationCard({
     | undefined
   >(undefined);
   const cardRef = useRef<HTMLElement>(null);
+  const userMovedRef = useRef(false);
+  const onPositionChangeRef = useRef(onPositionChange);
+  onPositionChangeRef.current = onPositionChange;
+  const onSizeChangeRef = useRef(onSizeChange);
+  onSizeChangeRef.current = onSizeChange;
   useEffect(() => {
     const move = (event: PointerEvent) => {
       if (dragRef.current) {
+        userMovedRef.current = true;
         const width = dragRef.current.width;
         const height = dragRef.current.height;
-        onPositionChange?.({
+        onPositionChangeRef.current?.({
           x: Math.min(
             Math.max(8, dragRef.current.left + event.clientX - dragRef.current.startX),
             Math.max(8, window.innerWidth - width - 8),
@@ -741,7 +747,7 @@ export function TranslationCard({
       if (resizeRef.current) {
         const minWidth = Math.min(280, Math.max(0, window.innerWidth - 16));
         const minHeight = Math.min(200, Math.max(0, window.innerHeight - 16));
-        onSizeChange?.({
+        onSizeChangeRef.current?.({
           width: Math.min(
             Math.max(minWidth, resizeRef.current.width + event.clientX - resizeRef.current.startX),
             Math.min(600, Math.max(minWidth, window.innerWidth - 16)),
@@ -772,10 +778,11 @@ export function TranslationCard({
       window.removeEventListener("pointerup", up);
       window.removeEventListener("pointercancel", up);
     };
-  }, [onPositionChange, onSizeChange]);
+  }, []);
   useEffect(() => {
     if (!anchorRange) return;
     const reposition = () => {
+      if (userMovedRef.current) return;
       let rects: DOMRect[] = [];
       try {
         rects = [...anchorRange.getClientRects()].filter(
@@ -801,7 +808,7 @@ export function TranslationCard({
       const below = target.bottom + 8;
       const y =
         below + height <= window.innerHeight - 8 ? below : Math.max(8, target.top - height - 8);
-      onPositionChange?.({
+      onPositionChangeRef.current?.({
         x,
         y,
         placement: below + height <= window.innerHeight - 8 ? "bottom" : "top",
@@ -819,7 +826,7 @@ export function TranslationCard({
       window.visualViewport?.removeEventListener("scroll", reposition);
       window.visualViewport?.removeEventListener("resize", reposition);
     };
-  }, [anchorRange, onPositionChange, size?.height, size?.width]);
+  }, [anchorRange, size?.height, size?.width]);
   return (
     <section
       ref={cardRef}

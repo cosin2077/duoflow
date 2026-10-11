@@ -2207,7 +2207,7 @@
   --wa-font-display: var(--wa-font-body);
   --wa-shadow: 0 0.5rem 2rem rgb(0 0 0 / 0.16);
   position: fixed;
-  z-index: 2147483000;
+  z-index: 2147483640;
   inset: 0;
   width: 100vw;
   height: 100dvh;
