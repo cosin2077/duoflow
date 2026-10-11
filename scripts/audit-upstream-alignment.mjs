@@ -678,7 +678,7 @@ function staticLiteral(node, sourceFile, label, bindings = new Map(), resolving 
               : ts.factory.createNumericLiteral(value),
           );
         });
-        return staticLiteral(callback.body, sourceFile, label, locals, new Set());
+        return staticLiteral(callback.body, sourceFile, label, locals, new Set(resolving));
       });
     }
   }

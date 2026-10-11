@@ -17,6 +17,7 @@
       "!**/dist",
       "!**/playwright-report",
       "!**/test-results",
+      "!apps/extension/output",
       "!docs/upstream-source-ledger.json",
       "!docs/upstream-surface-index.json",
       "!apps/server/test/fixtures",

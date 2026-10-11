@@ -1,5 +1,10 @@
 import { expect, test } from "./fixtures/extension";
 
+test.afterEach(({ providerServer }) => {
+  // Provider is worker-scoped; do not leak this file's custom plans to later specs.
+  delete providerServer.agentResponder;
+});
+
 test("shares Inline permission with its promoted main conversation", async ({
   extension,
   providerServer,
