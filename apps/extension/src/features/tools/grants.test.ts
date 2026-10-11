@@ -79,7 +79,7 @@ describe("ToolDispatcher grants", () => {
     });
 
     expect(
-      dispatcher.requiresApproval(sensitiveCall, {
+      await dispatcher.requiresApproval(sensitiveCall, {
         mode: "autonomous",
         site: "https://example.test",
       }),
@@ -133,16 +133,19 @@ describe("ToolDispatcher grants", () => {
       });
 
     expect(
-      dispatcher.requiresApproval(dynamicCall({ action: "list", reveal: true }), {
+      await dispatcher.requiresApproval(dynamicCall({ action: "list", reveal: true }), {
         mode: "read_only",
         site: "https://example.test",
       }),
     ).toBe(true);
     expect(
-      dispatcher.requiresApproval(dynamicCall({ action: "set", name: "sid", value: "secret" }), {
-        mode: "read_only",
-        site: "https://example.test",
-      }),
+      await dispatcher.requiresApproval(
+        dynamicCall({ action: "set", name: "sid", value: "secret" }),
+        {
+          mode: "read_only",
+          site: "https://example.test",
+        },
+      ),
     ).toBe(false);
 
     await expect(
@@ -208,7 +211,7 @@ describe("ToolDispatcher grants", () => {
     });
 
     expect(
-      dispatcher.requiresApproval(statusCall, {
+      await dispatcher.requiresApproval(statusCall, {
         mode: RunModeSchema.parse("guarded"),
         site: "https://example.test",
       }),
@@ -401,6 +404,7 @@ describe("ToolDispatcher grants", () => {
     expect(resolve).toHaveBeenCalledWith("custom_submit", {
       mode: "guarded",
       site: "https://example.test/page",
+      signal: expect.any(AbortSignal),
     });
     expect(execute).toHaveBeenCalledWith(
       approved,

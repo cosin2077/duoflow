@@ -408,7 +408,7 @@ describe("independent extension managers", () => {
     });
     const dispatcher = new ToolDispatcher(registry, { verify: async () => false } as never);
     expect(
-      dispatcher.requiresApproval(call, {
+      await dispatcher.requiresApproval(call, {
         ...context,
         mode: "autonomous",
         fullAccessEnabled: true,

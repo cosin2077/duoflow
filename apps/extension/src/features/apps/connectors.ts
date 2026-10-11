@@ -1014,6 +1014,7 @@ export function createGoogleDriveConnector(
       prepare: AppsOperationDescriptor["prepare"];
       execute: AppsOperationDescriptor["execute"];
       resourceScope?: "file" | "folder";
+      effect?: "write" | "trash" | "restore";
       reconcile?: AppsOperationDescriptor["reconcile"];
     },
   ): AppsOperationDescriptor {
@@ -1022,7 +1023,7 @@ export function createGoogleDriveConnector(
       ...config,
       outputSchema: writeSchema,
       requiredCapabilities: ["drive.all_files"],
-      effect: "write",
+      effect: config.effect ?? "write",
       replay: "reconcile_only",
       timeoutMs: 60_000,
       resourceScope: config.resourceScope ?? "file",
@@ -1669,6 +1670,7 @@ export function createGoogleDriveConnector(
     }),
     mutation({
       id: "drive.files.trash",
+      effect: "trash",
       toolName: "drive_files_trash",
       title: "Move Drive file to trash",
       description: "Move a Drive file to the Google Drive trash",
@@ -1702,6 +1704,7 @@ export function createGoogleDriveConnector(
     }),
     mutation({
       id: "drive.files.restore",
+      effect: "restore",
       toolName: "drive_files_restore",
       title: "Restore Drive file",
       description: "Restore a Drive file from the Google Drive trash",

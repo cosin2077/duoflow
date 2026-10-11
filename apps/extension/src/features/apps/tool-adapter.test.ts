@@ -1,5 +1,13 @@
-import type { AppsConnectionSummary } from "@web-assist/contracts";
+import {
+  type AppsConnectionSummary,
+  createId,
+  ToolCallSchema,
+  toolDefinitionDigest,
+} from "@web-assist/contracts";
 import { describe, expect, it } from "vitest";
+import { ToolDispatcher } from "../tools/dispatcher";
+import { GrantService } from "../tools/grants";
+import { ToolRegistry } from "../tools/registry";
 import type { AppsConnectionStore } from "./connections";
 import { type AppsOperationDescriptor, AppsOperationRegistry } from "./registry";
 import { createAppsToolResolver, listAppsToolDefinitions, listAppsTools } from "./tool-adapter";
@@ -58,6 +66,55 @@ function setup() {
 }
 
 describe("Apps tool adapter", () => {
+  it.each(["trash", "restore"] as const)(
+    "requires an exact user grant for %s even in autonomous full access",
+    async (effect) => {
+      const store = { list: async () => [connection] } as unknown as AppsConnectionStore;
+      const descriptor: AppsOperationDescriptor = {
+        ...operation,
+        toolName: `drive_files_${effect}`,
+        id: `drive.files.${effect}`,
+        effect,
+        replay: "reconcile_only",
+      };
+      const registry = new AppsOperationRegistry(store, [
+        { appId: "google-drive", operations: [descriptor] },
+      ]);
+      const resolve = createAppsToolResolver(registry, store);
+      const context = {
+        site: "https://fixture.test",
+        source: "user" as const,
+        surface: "agent" as const,
+        mode: "autonomous" as const,
+        fullAccessEnabled: true,
+      };
+      const registered = await resolve(descriptor.toolName, context);
+      if (!registered) throw new Error("fixture Apps tool missing");
+      const storage = {
+        get: async () => ({}),
+        set: async (_items: Record<string, unknown>) => {},
+        remove: async (_key: string) => {},
+      };
+      const dispatcher = new ToolDispatcher(new ToolRegistry(), new GrantService(storage), resolve);
+      const call = ToolCallSchema.parse({
+        id: createId("tool"),
+        runId: createId("run"),
+        name: descriptor.toolName,
+        arguments: { connectionId: connection.id, fileId: "fixture-file" },
+        capability: registered.definition.capability,
+        definitionDigest: await toolDefinitionDigest(registered.definition),
+        status: "planned",
+        idempotencyKey: "fixture",
+        createdAt: 1,
+        updatedAt: 1,
+      });
+      expect(await dispatcher.requiresApproval(call, context)).toBe(true);
+      expect(await dispatcher.dispatch(call, context)).toMatchObject({
+        ok: false,
+        error: { code: "APPROVAL_REQUIRED" },
+      });
+    },
+  );
   it("only exposes catalog tools when the caller has an Apps connection and scope", async () => {
     const { registry, store } = setup();
     const withScope = await listAppsTools(registry, store, {
