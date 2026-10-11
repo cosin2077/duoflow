@@ -17,7 +17,7 @@
 | 会话交互 | ask_user九类字段与render_ui纯文本Tab/按钮；无HTML/CSS/JS，Main/Inline持久组件与非密码卡片草稿、同任务至多一次接续，等待释放lease。密码先存无原值意图，再在页面本地填写，仅投影provided/filled；新任务/停止/分叉/恢复使旧组件失效。 |
 | 操作指针 | 0.79.3渐变光标、边缘光晕、目标描边及双层点击波纹；悬停/焦点显示关闭、3秒撤销和保存失败恢复，缩减动态/强制颜色可用。普通输入不触发接管；仍用Shadow DOM隔离。 |
 | 反思日志0.79.6 | record_reflection独立诊断日志：主Agent三模式可写、200条/1MiB、去重与事务租约、凭据脱敏及设置导出；不注入长期记忆或备份，推测不是已验证事实。 |
-| 会话权限0.79.6 | Main/Inline四选项、首次消息前保存、图标与radio菜单、可信点击；新任务冻结mode/fullAccess，显式策略不继承全局完全访问，忙碌禁改与保存失败保留。 |
+| 会话权限0.79.6 | Main/Inline四选项、首次消息前保存、图标与radio菜单、可信点击；新任务冻结mode/fullAccess，显式策略不继承全局完全访问，忙碌禁改与保存失败保留；事务接纳revision CAS及旧UI快照防护。 |
 | 会话模型 | `/model`查询、`/model <名称>`与`/model --clear`；当前运行及Worker恢复保持启动模型，下一任务使用覆盖；fork继承覆盖；空闲上下文窗口按下一模型估算。 |
 | 录制v3 | 实际HTTP输入先脱敏后生成immutable消息/tools定义和有序引用，缺省/空/null/未知字段及Gemini contents保留；按会话及storage scope去重，定义+事件+占用共事务；gzip按实际封装字节计量，瞬态写入有限重试。 |
 | ZIP与最近请求 | inputs.jsonl、session.jsonl、tools/dom/mouse/network及assets；附FORMAT.md和校验hash的离线展开脚本。最新请求仍为完整HTTP body，缺引用/损坏拒绝回退旧请求。 |
