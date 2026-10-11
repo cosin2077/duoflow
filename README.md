@@ -2,7 +2,7 @@
 
 基于 `../web-assist-server` 演进的 Chrome Manifest V3 扩展：保留上游网页 Agent 的产品能力，用浏览器级任务、原生权限、跨页存储和 CDP 扩展能力。
 
-**当前结论（2026-10-09）：可供内部试用，尚未完成全区域行为验收。** 本轮固定 Client 0.79.3 / Server 0.23.0（931c7bc），补齐 ask_user 表单、render_ui 对话卡片及新版操作指针；原生会话事务保护提交、恢复和密码本地填写。52个Client区域仍缺完整行为证据，真实Chrome/OOPIF和Linux环境验收未完成。Google Drive按既有要求仅检查逻辑。当前结果见[qa.md](qa.md)，合同见[对齐清单](docs/alignment.md)。
+**当前结论（2026-10-11）：可供内部试用，尚未完成全区域行为验收。** 固定 Client 0.79.6 / Server 0.23.0（090e9cf），新增独立反思日志及导出、Main/Inline会话运行权限与紧凑图标；ask_user/render_ui及原生输入/OOPIF可靠性已有定向证据。52个Client区域仍缺完整行为证据，用户登录态和Linux环境验收未完成。Google Drive仅检查逻辑。当前结果见[qa.md](qa.md)，合同见[对齐清单](docs/alignment.md)。
 
 ## 本地运行
 
