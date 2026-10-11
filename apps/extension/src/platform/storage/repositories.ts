@@ -426,7 +426,7 @@ export class ConversationRepository {
           const stored = await this.database.messages.get(messageId);
           if (stored === undefined) throw new Error("Attachment message is missing");
           const message = CanonicalMessageSchema.parse(stored);
-          const allowedIds = new Set(message.artifactIds);
+          const allowedIds = new Set([...message.artifactIds, ...message.modelArtifactIds]);
           if (Object.keys(descriptions).some((id) => !allowedIds.has(id as ArtifactId))) {
             throw new Error("Attachment description does not belong to the message");
           }

@@ -1,8 +1,12 @@
-import { domainError } from "@web-assist/contracts";
+import {
+  domainError,
+  getToolImageResult,
+  MAX_IMAGE_OBSERVATION_BYTES,
+  ScreenshotToolMetadataSchema,
+} from "@web-assist/contracts";
 import type { ToolExecutionContext, ToolExecutionResult } from "../tools/registry";
 import type { ArtifactService } from "./service";
 
-const MAX_ASSET_CHARS = 20 * 1024 * 1024;
 const MAX_IMAGE_BYTES = 15 * 1024 * 1024;
 
 function imageMimeType(bytes: Uint8Array): string | undefined {
@@ -101,33 +105,47 @@ async function imageBlob(response: Response, signal?: AbortSignal): Promise<Blob
 
 /** Converts the upstream asset protocol into durable, UI-only extension artifacts. */
 export function createToolResultNormalizer(dependencies: {
-  artifacts: Pick<ArtifactService, "create">;
+  artifacts: Pick<ArtifactService, "create" | "discard">;
   fetch: typeof fetch;
+  shouldInterpretScreenshot?: (site: string) => Promise<boolean>;
+  interpretScreenshot?: (input: {
+    blob: Blob;
+    question: string;
+    signal: AbortSignal;
+    site: string;
+    sessionId?: string;
+  }) => Promise<string | undefined>;
 }) {
   return async (
     result: ToolExecutionResult,
     context: ToolExecutionContext,
   ): Promise<ToolExecutionResult> => {
-    if (!/"resultType"\s*:\s*"asset"/u.test(result.observation)) return result;
+    if (!/"resultType"\s*:\s*"(?:asset|screenshot)"/u.test(result.observation)) return result;
     let value: unknown;
     try {
       value = JSON.parse(result.observation);
     } catch {
       return result;
     }
-    if (
-      !value ||
-      typeof value !== "object" ||
-      Array.isArray(value) ||
-      !("resultType" in value) ||
-      value.resultType !== "asset"
-    )
-      return result;
-    const asset = value as Record<string, unknown>;
+    const asset = getToolImageResult(value);
+    if (!asset) return result;
+    const screenshot = asset.resultType === "screenshot";
+    const receipt = value as Record<string, unknown>;
+    const observation = (image: Record<string, unknown>) =>
+      JSON.stringify(
+        asset === value
+          ? image
+          : {
+              ok: receipt.ok !== false && image.ok !== false,
+              id: receipt.id,
+              revision: receipt.revision,
+              result: image,
+            },
+      );
     const failure = (code: string, error: string): ToolExecutionResult => ({
-      observation: JSON.stringify({
+      observation: observation({
         ok: false,
-        resultType: "asset",
+        resultType: screenshot ? "screenshot" : "asset",
         kind: "image",
         toolReturned: true,
         code,
@@ -137,31 +155,37 @@ export function createToolResultNormalizer(dependencies: {
       artifactIds: result.artifactIds ?? [],
       modelArtifactIds: [],
     });
-    if (asset.ok === false)
+    if (asset.ok === false || receipt.ok === false)
       return failure("asset_generation_failed", "工具返回资产生成失败，请检查生成工具的结果");
-    if (result.observation.length > MAX_ASSET_CHARS)
+    if (new TextEncoder().encode(result.observation).byteLength > MAX_IMAGE_OBSERVATION_BYTES)
       return failure("asset_too_large", "资产超过20MiB序列化上限，请缩小图片后重试");
+    const storedImages: Awaited<ReturnType<ArtifactService["create"]>>[] = [];
     try {
       context.signal?.throwIfAborted();
-      const source = imageSource(asset);
-      if (
-        new URL(source).protocol !== "data:" &&
-        context.assetConnectOrigins &&
-        !context.assetConnectOrigins.includes(new URL(source).origin)
-      )
-        return failure(
-          "asset_origin_not_allowed",
-          "图片来源未在函数connectOrigins中声明；请声明来源或返回图片Data URL",
+      const metadata = screenshot ? ScreenshotToolMetadataSchema.parse(asset) : {};
+      const load = async (image: Record<string, unknown>) => {
+        const source = imageSource(image);
+        const origins = result.assetConnectOrigins ?? context.assetConnectOrigins;
+        if (
+          new URL(source).protocol !== "data:" &&
+          origins &&
+          !origins.includes(new URL(source).origin)
+        )
+          throw domainError(
+            "PERMISSION_DENIED",
+            "图片来源未在connectOrigins中声明；请声明来源或返回图片Data URL",
+          );
+        return imageBlob(
+          await dependencies.fetch(source, {
+            credentials: "omit",
+            redirect: "error",
+            referrerPolicy: "no-referrer",
+            signal: context.signal ?? null,
+          }),
+          context.signal,
         );
-      const blob = await imageBlob(
-        await dependencies.fetch(source, {
-          credentials: "omit",
-          redirect: "error",
-          referrerPolicy: "no-referrer",
-          signal: context.signal ?? null,
-        }),
-        context.signal,
-      );
+      };
+      const blob = await load(asset);
       context.signal?.throwIfAborted();
       const extension =
         blob.type === "image/svg+xml"
@@ -182,27 +206,86 @@ export function createToolResultNormalizer(dependencies: {
               .join("")
               .trim()
               .slice(0, 255)
-          : `generated-image.${extension}`;
+          : `${screenshot ? "screenshot" : "generated-image"}.${extension}`;
       const stored = await dependencies.artifacts.create(
-        { kind: "file", mimeType: blob.type, name, blob },
+        { kind: screenshot ? "screenshot" : "file", mimeType: blob.type, name, blob },
         context.signal,
       );
+      storedImages.push(stored);
+      let display = stored;
+      if (
+        screenshot &&
+        typeof asset.hdUrl === "string" &&
+        asset.hdUrl &&
+        asset.hdUrl !== asset.dataUrl &&
+        asset.hdUrl !== asset.url
+      ) {
+        const hd = await load(
+          /^data:/iu.test(asset.hdUrl) ? { dataUrl: asset.hdUrl } : { url: asset.hdUrl },
+        );
+        display = await dependencies.artifacts.create(
+          { kind: "screenshot", mimeType: hd.type, name: `hd-${name}`, blob: hd },
+          context.signal,
+        );
+        storedImages.push(display);
+      }
+      let interpretation = "visionSummary" in metadata ? metadata.visionSummary : undefined;
+      let visionError = "visionError" in metadata ? metadata.visionError : undefined;
+      if (
+        screenshot &&
+        !interpretation &&
+        (await dependencies.shouldInterpretScreenshot?.(context.site))
+      ) {
+        try {
+          interpretation = await dependencies.interpretScreenshot?.({
+            blob,
+            question:
+              "question" in metadata
+                ? (metadata.question ?? "请描述截图的可见内容和关键文字")
+                : "请描述截图的可见内容和关键文字",
+            signal: context.signal ?? new AbortController().signal,
+            site: context.site,
+            ...(context.sessionId === undefined ? {} : { sessionId: context.sessionId }),
+          });
+          if (!interpretation) visionError = "当前模型不支持图片，且未配置可用视觉模型";
+        } catch {
+          context.signal?.throwIfAborted();
+          visionError = "辅助视觉解读失败；截图已保留供用户查看";
+        }
+      }
+      context.signal?.throwIfAborted();
       return {
         ...result,
-        observation: JSON.stringify({
+        observation: observation({
           ok: true,
-          resultType: "asset",
+          resultType: screenshot ? "screenshot" : "asset",
+          ...metadata,
+          ...(interpretation ? { visionSummary: interpretation.slice(0, 20000) } : {}),
+          ...(visionError ? { visionError } : {}),
           kind: "image",
-          filename: stored.name ?? name,
-          bytes: stored.size,
-          artifactId: stored.id,
+          filename: display.name ?? name,
+          bytes: display.size,
+          artifactId: display.id,
           saved: true,
         }),
-        artifactIds: [...new Set([...(result.artifactIds ?? []), stored.id])],
-        modelArtifactIds: [],
+        artifactIds: [...new Set([...(result.artifactIds ?? []), display.id])],
+        modelArtifactIds: screenshot && !interpretation ? [stored.id] : [],
       };
     } catch (error) {
+      await Promise.all(
+        storedImages.map((image) => dependencies.artifacts.discard(image.id).catch(() => false)),
+      );
       if (context.signal?.aborted) throw context.signal.reason;
+      if (
+        error &&
+        typeof error === "object" &&
+        "code" in error &&
+        error.code === "PERMISSION_DENIED"
+      )
+        return failure(
+          "asset_origin_not_allowed",
+          "图片来源未在connectOrigins中声明；请声明来源或返回图片Data URL",
+        );
       if (
         error &&
         typeof error === "object" &&

@@ -5,6 +5,7 @@ import {
   type AppsDiscoverResult,
   AppsDiscoverResultSchema,
   type AppsJson,
+  AppsJsonSchema,
   type AppsJsonSchemaNode,
   type AppsOperationSummary,
   AppsOperationSummarySchema,
@@ -12,9 +13,13 @@ import {
   AppsResourceRefSchema,
   type AppsResourceScope,
   AppsResourceScopeSchema,
+  canonicalSha256Digest,
+  domainError,
+  type ToolApprovalContext,
   validateAppsSchema,
   validateAppsValue,
 } from "@web-assist/contracts";
+import { z } from "zod";
 
 import type { AppsOperationJournal } from "./journal";
 
@@ -71,6 +76,9 @@ export interface AppsOperationRecord {
 export interface AppsOperationExecutionOptions extends AppsOperationVisibilityContext {
   /** Mutating operations are only dispatched after ToolDispatcher approval. */
   approvalGranted?: boolean;
+  preparedApproval?: Extract<ToolApprovalContext, { kind: "apps_operation" }>;
+  beforeDispatch?: () => Promise<void>;
+  approvalBinding?: { callId: string; runId: string };
 }
 
 export interface AppsReconcileResult {
@@ -159,6 +167,29 @@ export interface AppsConnector {
   operations: AppsOperationDescriptor[];
 }
 
+type AppsApproval = Extract<ToolApprovalContext, { kind: "apps_operation" }>;
+interface PreparedOperation {
+  operation: AppsOperationDescriptor;
+  record: AppsOperationRecord;
+  context: AppsConnectorContext;
+  change: AppsPreparedChange;
+}
+const approvalSnapshotSchema = z
+  .object({
+    change: z
+      .object({
+        args: AppsJsonSchema,
+        targets: z.array(AppsResourceRefSchema),
+        expected: AppsJsonSchema,
+        summary: z.string().max(2000),
+      })
+      .strict(),
+    binding: z.object({ callId: z.string(), runId: z.string() }).strict(),
+    requestKey: z.string(),
+    expiresAt: z.number(),
+  })
+  .strict();
+
 type RegisteredAppsOperation = AppsOperationDescriptor & { appId: string };
 
 export interface AppsConnectionCatalog {
@@ -236,6 +267,13 @@ function normaliseOperation(
 export class AppsOperationRegistry {
   private readonly operationsById = new Map<string, RegisteredAppsOperation>();
   private readonly operationsByToolName = new Map<string, RegisteredAppsOperation>();
+
+  private readonly pendingApprovals = new Map<
+    string,
+    { expiresAt: number; promise: Promise<AppsApproval> }
+  >();
+  private readonly volatileRecords = new Map<string, AppsOperationRecord>();
+  private readonly executing = new Set<string>();
 
   constructor(
     private readonly connections: AppsConnectionCatalog,
@@ -315,6 +353,140 @@ export class AppsOperationRegistry {
     return value;
   }
 
+  async prepareApproval(
+    operationName: string,
+    connectionId: string,
+    value: unknown,
+    binding: { callId: string; runId: string },
+    signal: AbortSignal = new AbortController().signal,
+    options: AppsOperationExecutionOptions = {},
+  ): Promise<AppsApproval> {
+    signal.throwIfAborted();
+    await this.retireApprovals();
+    signal.throwIfAborted();
+    const key = await canonicalSha256Digest({ operationName, connectionId, value, binding });
+    const now = Date.now();
+    for (const [id, entry] of this.pendingApprovals)
+      if (entry.expiresAt <= now) this.pendingApprovals.delete(id);
+    const existing = this.pendingApprovals.get(key);
+    if (existing) return clone(await existing.promise);
+    if (this.pendingApprovals.size >= 200)
+      throw domainError("QUOTA_EXCEEDED", "Apps待审批操作过多");
+    const expiresAt = now + 10 * 60_000;
+    const promise = (async () => {
+      const prepared = await this.prepareOperation(
+        operationName,
+        connectionId,
+        value,
+        signal,
+        options,
+      );
+      const { record, change, context } = prepared;
+      try {
+        const snapshot = approvalSnapshotSchema.parse({
+          change,
+          binding,
+          requestKey: key,
+          expiresAt,
+        });
+        const snapshotDigest = await canonicalSha256Digest(snapshot);
+        const reconcileData: AppsJson = {
+          targets: change.targets,
+          expected: change.expected,
+          approvalSnapshot: snapshot,
+          snapshotDigest,
+        };
+        signal.throwIfAborted();
+        if (this.journal)
+          await this.journal.mark(
+            record.id,
+            { state: "awaiting_approval", reconcileData },
+            { ownerId: this.ownerId },
+          );
+        else
+          this.volatileRecords.set(record.id, {
+            ...record,
+            state: "awaiting_approval",
+            reconcileData,
+          });
+        signal.throwIfAborted();
+        return {
+          kind: "apps_operation" as const,
+          operationId: record.id,
+          connectionId,
+          connectionLabel: context.connection.label.slice(0, 400),
+          summary: change.summary.slice(0, 2000),
+          targets: clone(change.targets),
+          snapshotDigest,
+          expiresAt,
+        };
+      } catch (error) {
+        if (this.journal)
+          await this.journal
+            .mark(
+              record.id,
+              { state: signal.aborted ? "cancelled" : "failed" },
+              { ownerId: this.ownerId },
+            )
+            .catch(() => undefined);
+        this.volatileRecords.delete(record.id);
+        throw error;
+      }
+    })();
+    this.pendingApprovals.set(key, { expiresAt, promise });
+    try {
+      return clone(await promise);
+    } catch (error) {
+      this.pendingApprovals.delete(key);
+      throw error;
+    }
+  }
+
+  async cancelApproval(approval: AppsApproval): Promise<void> {
+    const record = this.journal
+      ? await this.journal.get(approval.operationId)
+      : this.volatileRecords.get(approval.operationId);
+    if (
+      record?.ownerId === this.ownerId &&
+      record.state === "awaiting_approval" &&
+      !record.dispatched
+    ) {
+      if (this.journal)
+        await this.journal.mark(record.id, { state: "cancelled" }, { ownerId: this.ownerId });
+      this.volatileRecords.delete(record.id);
+      const snapshot = approvalSnapshotSchema.safeParse(
+        (record.reconcileData as Record<string, AppsJson>).approvalSnapshot,
+      );
+      if (snapshot.success) this.pendingApprovals.delete(snapshot.data.requestKey);
+    }
+  }
+
+  /** Retire only undispatched preparations; running writes remain available for reconciliation. */
+  async retireApprovals(runId?: string): Promise<void> {
+    const records = this.journal ? await this.journal.list() : [...this.volatileRecords.values()];
+    for (const record of records) {
+      if (
+        record.ownerId !== this.ownerId ||
+        record.dispatched ||
+        !["prepared", "awaiting_approval"].includes(record.state)
+      )
+        continue;
+      const snapshot = approvalSnapshotSchema.safeParse(
+        (record.reconcileData as Record<string, AppsJson>).approvalSnapshot,
+      );
+      if (
+        runId
+          ? !snapshot.success || snapshot.data.binding.runId !== runId
+          : record.createdAt + 10 * 60_000 > Date.now()
+      )
+        continue;
+      if (this.journal)
+        await this.journal.mark(record.id, { state: "cancelled" }, { ownerId: this.ownerId });
+      this.volatileRecords.delete(record.id);
+      if (snapshot.success) this.pendingApprovals.delete(snapshot.data.requestKey);
+    }
+  }
+
   async execute(
     operationName: string,
     connectionId: string,
@@ -324,11 +496,94 @@ export class AppsOperationRegistry {
   ): Promise<AppsConnectorResult> {
     const operation = this.getOperation(operationName);
     if (!operation) throw new Error(`Unknown Apps operation: ${operationName}`);
-    if (operation.effect !== "read" && options.approvalGranted !== true) {
+    if (operation.effect !== "read" && options.approvalGranted !== true)
       throw Object.assign(new Error("Apps mutating operation requires approval"), {
         code: "approval_required",
       });
+    const approved = options.preparedApproval;
+    if (!approved) {
+      const prepared = await this.prepareOperation(
+        operationName,
+        connectionId,
+        value,
+        signal,
+        options,
+      );
+      return this.executeChange(prepared, options);
     }
+    if (this.executing.has(approved.operationId))
+      throw domainError("STALE_TARGET", "Apps操作已执行或正在执行");
+    this.executing.add(approved.operationId);
+    try {
+      signal.throwIfAborted();
+      const record = this.journal
+        ? await this.journal.get(approved.operationId)
+        : this.volatileRecords.get(approved.operationId);
+      if (
+        !record ||
+        record.ownerId !== this.ownerId ||
+        record.state !== "awaiting_approval" ||
+        record.dispatched ||
+        record.connectionId !== connectionId ||
+        record.operationName !== operation.id ||
+        approved.expiresAt <= Date.now()
+      )
+        throw domainError("STALE_TARGET", "Apps准备结果已失效，请重新审批");
+      const data = record.reconcileData as Record<string, AppsJson>;
+      const snapshot = approvalSnapshotSchema.parse(data.approvalSnapshot);
+      if (
+        !snapshot ||
+        !options.approvalBinding ||
+        options.approvalBinding.callId !== snapshot.binding.callId ||
+        options.approvalBinding.runId !== snapshot.binding.runId ||
+        data.snapshotDigest !== approved.snapshotDigest ||
+        (await canonicalSha256Digest(snapshot)) !== approved.snapshotDigest ||
+        snapshot.expiresAt !== approved.expiresAt ||
+        (await canonicalSha256Digest({
+          operationName,
+          connectionId,
+          value,
+          binding: options.approvalBinding,
+        })) !== snapshot.requestKey
+      )
+        throw domainError("STALE_TARGET", "Apps参数或准备摘要已变化，请重新审批");
+      this.validateArguments(operationName, value);
+      if (options.allowedConnectionIds && !options.allowedConnectionIds.includes(connectionId))
+        throw domainError("PERMISSION_DENIED", "Apps连接超出当前范围");
+      assertAppsOperationResourceScope(operation, snapshot.change.args, options);
+      const connection = (await this.connections.list())
+        .map(projectAppsConnection)
+        .find((item) => item.id === connectionId);
+      if (!connection) throw domainError("STALE_TARGET", "Apps连接不可用");
+      const runtime = await this.connections.getRuntimeConnection?.(connectionId);
+      const context: AppsConnectorContext = {
+        connection: {
+          ...connection,
+          ...(runtime?.public.epoch === undefined ? {} : { epoch: runtime.public.epoch }),
+        },
+        signal,
+        operationId: record.id,
+      };
+      return await this.executeChange(
+        { operation, record, context, change: clone(snapshot.change) },
+        options,
+      );
+    } finally {
+      this.executing.delete(approved.operationId);
+      this.volatileRecords.delete(approved.operationId);
+    }
+  }
+
+  private async prepareOperation(
+    operationName: string,
+    connectionId: string,
+    value: unknown,
+    signal: AbortSignal = new AbortController().signal,
+    options: AppsOperationExecutionOptions = {},
+  ): Promise<PreparedOperation> {
+    const operation = this.getOperation(operationName);
+    if (!operation) throw new Error(`Unknown Apps operation: ${operationName}`);
+    signal.throwIfAborted();
     const connection = (await this.connections.list())
       .map(projectAppsConnection)
       .find((item) => item.id === connectionId);
@@ -380,7 +635,9 @@ export class AppsOperationRegistry {
     if (this.journal !== undefined) await this.journal.begin(operationRecord);
     let change: AppsPreparedChange;
     try {
-      change = await operation.prepare(args, context);
+      assertAppsOperationResourceScope(operation, args, options);
+      change = clone(await operation.prepare(clone(args), context));
+      signal.throwIfAborted();
       for (const target of change.targets) {
         AppsResourceRefSchema.parse(target);
         if (target.appId !== operation.appId || target.connectionId !== connection.id)
@@ -416,14 +673,43 @@ export class AppsOperationRegistry {
           .catch(() => undefined);
       throw caught;
     }
+    return { operation, record: operationRecord, context, change };
+  }
+
+  private async executeChange(
+    prepared: PreparedOperation,
+    options: AppsOperationExecutionOptions,
+  ): Promise<AppsConnectorResult> {
+    const { operation, record: operationRecord, context, change } = prepared;
+    let dispatched = false;
     try {
+      context.signal.throwIfAborted();
+      await options.beforeDispatch?.();
+      context.signal.throwIfAborted();
+      const current = (await this.connections.list()).find(
+        (item) => item.id === operationRecord.connectionId,
+      );
+      const runtime = await this.connections.getRuntimeConnection?.(operationRecord.connectionId);
+      if (
+        current?.status !== "ready" ||
+        current.appId !== operation.appId ||
+        !operation.requiredCapabilities.every((capability) =>
+          current.enabledCapabilities.includes(capability),
+        ) ||
+        (runtime?.public.epoch ?? `summary:${current.id}`) !== operationRecord.connectionEpoch
+      )
+        throw domainError("STALE_TARGET", "Apps连接或授权已变化，请重新准备并审批");
+      context.signal.throwIfAborted();
       if (this.journal !== undefined)
         await this.journal.mark(
           operationRecord.id,
           { state: "running", dispatched: true },
           { ownerId: this.ownerId },
         );
-      const result = await operation.execute(change, context);
+      await options.beforeDispatch?.();
+      context.signal.throwIfAborted();
+      dispatched = true;
+      const result = await operation.execute(clone(change), context);
       validateAppsValue(result.data, operation.outputSchema);
       for (const resource of result.resources) AppsResourceRefSchema.parse(resource);
       if (this.journal !== undefined) {
@@ -455,7 +741,7 @@ export class AppsOperationRegistry {
           .mark(
             operationRecord.id,
             {
-              state: "needs_verification",
+              state: dispatched ? "needs_verification" : "failed",
               result: { error: { code: "needs_verification", message: "外部结果需要核实" } },
             },
             { ownerId: this.ownerId },

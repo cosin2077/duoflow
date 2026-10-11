@@ -677,49 +677,53 @@ describe("storage repositories", () => {
     expect(await database.messages.count()).toBe(0);
   });
 
-  it("atomically adds artifact descriptions and advances the conversation revision", async () => {
-    const database = createDatabase();
-    const repository = new ConversationRepository(database);
-    const conversationId = createId("conversation");
-    const artifactId = ArtifactIdSchema.parse(createId("artifact"));
-    const message = CanonicalMessageSchema.parse({
-      id: createId("message"),
-      conversationId,
-      role: "user",
-      content: "Inspect the attachment",
-      artifactIds: [artifactId],
-      modelArtifactIds: [artifactId],
-      createdAt: 10,
-      updatedAt: 10,
-    });
-    const conversation = ConversationSchema.parse({
-      id: conversationId,
-      title: "Attachment",
-      messageIds: [message.id],
-      createdAt: 10,
-      updatedAt: 10,
-      revision: 1,
-    });
-    await repository.save(conversation, [message]);
+  it.each(["display", "model"])(
+    "atomically describes the %s artifact and advances the conversation revision",
+    async (kind) => {
+      const database = createDatabase();
+      const repository = new ConversationRepository(database);
+      const conversationId = createId("conversation");
+      const artifactId = ArtifactIdSchema.parse(createId("artifact"));
+      const message = CanonicalMessageSchema.parse({
+        id: createId("message"),
+        conversationId,
+        role: "user",
+        content: "Inspect the attachment",
+        artifactIds:
+          kind === "model" ? [ArtifactIdSchema.parse(createId("artifact"))] : [artifactId],
+        modelArtifactIds: [artifactId],
+        createdAt: 10,
+        updatedAt: 10,
+      });
+      const conversation = ConversationSchema.parse({
+        id: conversationId,
+        title: "Attachment",
+        messageIds: [message.id],
+        createdAt: 10,
+        updatedAt: 10,
+        revision: 1,
+      });
+      await repository.save(conversation, [message]);
 
-    await repository.saveArtifactDescriptions(
-      message.id,
-      { [artifactId]: "A visible dashboard" },
-      20,
-      new AbortController().signal,
-    );
+      await repository.saveArtifactDescriptions(
+        message.id,
+        { [artifactId]: "A visible dashboard" },
+        20,
+        new AbortController().signal,
+      );
 
-    await expect(repository.get(conversation.id)).resolves.toMatchObject({
-      conversation: { revision: 2, updatedAt: 20 },
-      messages: [
-        {
-          id: message.id,
-          updatedAt: 20,
-          artifactDescriptions: { [artifactId]: "A visible dashboard" },
-        },
-      ],
-    });
-  });
+      await expect(repository.get(conversation.id)).resolves.toMatchObject({
+        conversation: { revision: 2, updatedAt: 20 },
+        messages: [
+          {
+            id: message.id,
+            updatedAt: 20,
+            artifactDescriptions: { [artifactId]: "A visible dashboard" },
+          },
+        ],
+      });
+    },
+  );
 
   it("does not add artifact descriptions after the run signal is aborted", async () => {
     const database = createDatabase();

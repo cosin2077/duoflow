@@ -177,6 +177,7 @@ const TEXT_ATTACHMENT_NAME =
   /\.(?:txt|md|markdown|json|csv|tsv|js|mjs|cjs|ts|tsx|jsx|css|scss|less|py|sh|bash|zsh|ya?ml|xml|toml|ini|log|sql|go|rs|java|c|cpp|h|vue|svelte|html?)$/iu;
 
 interface ModelArtifact {
+  kind?: string;
   mimeType: string;
   blob: Blob;
   name?: string | undefined;
@@ -258,7 +259,8 @@ export function createModelMessagePreparer({
     );
     let remainingImageCount = MAX_MODEL_IMAGE_ATTACHMENTS;
     let remainingImageBytes = MAX_MODEL_IMAGE_BYTES;
-    for (const message of messages) {
+    const currentUserIndex = messages.findLastIndex((message) => message.role === "user");
+    for (const [messageIndex, message] of messages.entries()) {
       signal?.throwIfAborted();
       const modelMessage = toModelMessage(message);
       const artifacts: Array<{
@@ -273,9 +275,18 @@ export function createModelMessagePreparer({
       const images: typeof artifacts = [];
       const notes: string[] = [];
       let skippedImages = 0;
+      let historicalScreenshots = 0;
       for (const entry of artifacts) {
         const { artifact, id } = entry;
         if (artifact.mimeType.startsWith("image/")) {
+          if (
+            message.role === "tool" &&
+            artifact.kind === "screenshot" &&
+            messageIndex < currentUserIndex
+          ) {
+            historicalScreenshots += 1;
+            continue;
+          }
           const size = artifact.size ?? artifact.blob.size;
           if (remainingImageCount <= 0 || size > remainingImageBytes) skippedImages += 1;
           else {
@@ -292,6 +303,8 @@ export function createModelMessagePreparer({
       if (skippedImages > 0) {
         notes.push(`已省略 ${skippedImages} 个超出模型附件预算的图片。`);
       }
+      if (historicalScreenshots > 0)
+        notes.push("历史截图图片已省略；页面可能已变化，需要时重新截图。");
       const text =
         notes.length === 0 ? message.content : `${message.content}\n\n${notes.join("\n\n")}`;
       if (images.length === 0) {

@@ -1,6 +1,19 @@
 # 当前验证记录
 
-2026-10-11。固定上游 **090e9cf41a5eb9161594d59307f532f6e4698b70，Client 0.79.6 / Server 0.23.0**；实施提交 `08e2839`、`1ab688a`、`3f16d14` 在 main。上游 Git replacement 已禁用，两次完整快照一致；本轮未 push、deploy 或修改上游。上一轮记录见 [0.79.3 历史快照](docs/validation/history-20261009-0793.md)。
+2026-10-11。固定上游 **090e9cf41a5eb9161594d59307f532f6e4698b70，Client 0.79.6 / Server 0.23.0**；实施主线已包含 `08e2839`、`1ab688a`、`3f16d14`、`d30c09c`、`0585047`、`f9b2157`；随后功能补齐见下方。上游 Git replacement 已禁用，两次完整快照一致；本轮未 push、deploy 或修改上游。上一轮记录见 [0.79.3 历史快照](docs/validation/history-20261009-0793.md)。
+
+## 功能实现优先（本轮）
+
+按用户要求，先梳理74工具/17产品模块，再实施明确差异；不运行新的全量测试、浏览器或真实Google/Drive验收。详细功能状态见[对齐清单](docs/alignment.md)，52个待验收区域继续保留原状态。
+
+- 统一工具预检、取消/超时、界面来源和子代理只读；动态审批以及Drive trash/restore强制确认。Apps连接及子代理资源越界在审批前拒绝。
+- 图片资产支持直接返回与call_script的标准result包装；页面/用户脚本/函数各自connectOrigins约束。普通文本维持200000限额，合法图片协议的传输和交付保持20MiB序列化/15MiB原件上限；生成图片不进入模型正文或图片附件。
+- Apps准备在审批前完成；冻结目标/参数/期望版本/摘要，连接epoch、Run/Call绑定和10分钟有效期。准备日志跨Worker恢复，execute使用原准备结果，提交前验证租约与目标版本；已派发/未知结果不重放。精确grant签参数和审批上下文，保护后的参数签名先从session恢复，持久记录继续脱敏。根地址省略末尾斜杠也能正确匹配授权，其他origin拒绝。
+- 通用screenshot接入模型图/高清展示产物、坐标字段、当前任务图片输入、已知/首次识别无视觉降级，以及新任务的历史图片隔离。辅助描述允许绑定独立modelArtifactId；导入失败清理本批产物。run_js持久注册前后检查取消/租约/授权，失败只清理本次id。
+
+必要检查：Extension首批11文件139项通过；随后7文件108项中首次107通过，Apps端到端因根地址授权匹配失败，修正后最终审批/授权/派发3文件51项通过；保护参数签名8项通过；Agent Core输出投影13项通过。前后批次覆盖重叠，不累计成全量通过。Extension、Contracts、Agent Core的tsc通过，最终正式MV3构建通过（约6.47MB，已有chunk警告）；改动文件Biome与diff检查通过。无真实账号/生产证据。
+
+此前实现优先策略调整前已启动的Extension全量检查249文件2634项在maxWorkers=2下通过；默认并发首轮Settings计时失败，单文件57项通过。既有工具边界Chromium14项首轮13通过，独立新profile复验通过；Worker唤醒偶发问题根因仍未定位。这些结果不替代本轮新增功能的真实环境验收。
 
 ## 本轮增量
 
@@ -8,7 +21,7 @@
 - Main/Inline 输入栏权限菜单及紧凑图标；首次发送前可创建绑定现有草稿 ID 的会话并保存权限。四选项持久化，显式策略关闭全局完全访问继承；新任务冻结 mode/fullAccess，运行、压缩和 Auto Steering 禁改，失败不改变已存配置，保存期间禁用发送。合成点击不能改变权限；Esc 恢复焦点。跨实例接纳事务做revision CAS，已接纳created Run也禁改；Main/Inline拒绝晚到旧快照覆盖新权限。
 - 输入可靠性收尾：只用浏览器原生 isContentEditable；mousePressed/keyDown 回执丢失立即视为 UNCERTAIN_SIDE_EFFECT。已有值替换、焦点转 password 拒绝、按 Tab 排队与取消、实际 OOPIF 精确 frame/nonce 验收见 [具体证据](docs/validation/reliability-input-oopif.md)。
 
-## 验证
+## 先前0.79.6增量验证
 
 macOS、Node 23.11.1，复用现有依赖及仓库 runner，无依赖下载。单测/fixture不替代真实账号或生产验收。
 

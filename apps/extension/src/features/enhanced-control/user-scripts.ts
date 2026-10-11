@@ -115,20 +115,34 @@ export class UserScriptExecutor {
     context: EnhancedExecutionContext,
   ): Promise<{ id: string }> {
     const generation = this.generation;
+    context.signal?.throwIfAborted();
     await this.assertAvailable(request.world, context);
-    const id = `${runPrefix(context.runId)}${crypto.randomUUID()}`;
-    await this.api.register([
-      {
-        id,
-        js: [{ code: request.code }],
-        matches: [this.policy.sitePattern(context.site)],
-        runAt: "document_start",
-        world: request.world,
-      },
-    ]);
-    if (generation !== this.generation) {
-      await this.api.unregister({ ids: [id] }).catch(() => undefined);
+    context.signal?.throwIfAborted();
+    this.policy.assertEnabled(await this.loadSettings());
+    await context.beforeInject?.();
+    context.signal?.throwIfAborted();
+    if (generation !== this.generation)
       throw domainError("PERMISSION_DENIED", "Enhanced Page Control permission was revoked");
+    const id = `${runPrefix(context.runId)}${crypto.randomUUID()}`;
+    try {
+      await this.api.register([
+        {
+          id,
+          js: [{ code: request.code }],
+          matches: [this.policy.sitePattern(context.site)],
+          runAt: "document_start",
+          world: request.world,
+        },
+      ]);
+      context.signal?.throwIfAborted();
+      this.policy.assertEnabled(await this.loadSettings());
+      await context.beforeInject?.();
+      context.signal?.throwIfAborted();
+      if (generation !== this.generation)
+        throw domainError("PERMISSION_DENIED", "Enhanced Page Control permission was revoked");
+    } catch (error) {
+      await this.api.unregister({ ids: [id] }).catch(() => undefined);
+      throw error;
     }
     return { id };
   }

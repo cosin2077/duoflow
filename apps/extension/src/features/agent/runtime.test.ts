@@ -237,6 +237,25 @@ describe("agent provider selection", () => {
       },
     ]);
     expect(JSON.stringify(toolMessage)).not.toContain("aW1hZ2U=");
+    const historyPrepare = factory({
+      getArtifact: async () => ({
+        kind: "screenshot",
+        mimeType: "image/png",
+        blob: new Blob(["image"], { type: "image/png" }),
+      }),
+    }) as typeof prepare;
+    const newRequest = CanonicalMessageSchema.parse({
+      id: createId("message"),
+      conversationId,
+      role: "user",
+      content: "新的任务",
+      createdAt: 2,
+      updatedAt: 2,
+    });
+    const historical = await historyPrepare([toolMessage, newRequest]);
+    expect(historical).toHaveLength(2);
+    expect(JSON.stringify(historical)).not.toContain("aW1hZ2U=");
+    expect(JSON.stringify(historical)).toContain("历史截图图片已省略");
   });
 
   it("projects bounded text attachments and binary metadata without leaking binary bytes", async () => {

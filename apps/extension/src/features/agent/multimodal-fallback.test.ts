@@ -59,6 +59,9 @@ function fixture(
       sessionId?: string;
     }) => Promise<{ ok: true; text: string } | { ok: false; error: string }>;
     saveDescriptions?: (messageId: string, descriptions: Record<string, string>) => Promise<void>;
+    getArtifact?: (
+      id: ReturnType<typeof artifactId>,
+    ) => Promise<{ mimeType: string; blob: Blob; kind?: string }>;
   } = {},
 ) {
   const database = new WebAssistDatabase(`multimodal-${crypto.randomUUID()}`);
@@ -70,10 +73,12 @@ function fixture(
   const saveDescriptions = vi.fn(options.saveDescriptions ?? (async () => undefined));
   const fallback = new MultimodalFallback({
     capabilities,
-    getArtifact: async () => ({
-      mimeType: "image/png",
-      blob: new Blob(["image"], { type: "image/png" }),
-    }),
+    getArtifact:
+      options.getArtifact ??
+      (async () => ({
+        mimeType: "image/png",
+        blob: new Blob(["image"], { type: "image/png" }),
+      })),
     describeImage,
     saveDescriptions,
   });
@@ -81,6 +86,35 @@ function fixture(
 }
 
 describe("MultimodalFallback", () => {
+  it("describes only current task screenshots and persists the model artifact description", async () => {
+    const oldId = artifactId(),
+      modelId = artifactId();
+    const old = message({ role: "tool", artifactIds: [oldId] });
+    const current = message({});
+    const screenshot = message({ role: "tool", artifactIds: [modelId] });
+    const setup = fixture({
+      getArtifact: async () => ({
+        kind: "screenshot",
+        mimeType: "image/png",
+        blob: new Blob(["image"], { type: "image/png" }),
+      }),
+    });
+    await setup.capabilities.setVisionSupportFor(profile, "unsupported");
+    const projected = await setup.fallback.prepare([old, current, screenshot], {
+      profile,
+      signal: new AbortController().signal,
+      currentMessageId: current.id,
+    });
+    expect(setup.describeImage).toHaveBeenCalledOnce();
+    expect(setup.saveDescriptions).toHaveBeenCalledWith(
+      screenshot.id,
+      { [modelId]: "visible dashboard" },
+      expect.any(AbortSignal),
+    );
+    expect(projected[2]?.content).toContain("visible dashboard");
+    expect(projected[2]?.modelArtifactIds).toEqual([]);
+    expect(projected[0]?.artifactDescriptions).toEqual({});
+  });
   it("projects known descriptions for an estimate without calling or writing auxiliary models", async () => {
     const h = fixture();
     await h.capabilities.setVisionSupportFor(profile, "unsupported");

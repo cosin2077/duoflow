@@ -14,6 +14,33 @@ import { ToolRegistry } from "./registry";
 afterEach(() => vi.useRealTimers());
 
 describe("the common tool execution boundary", () => {
+  it("derives page image origins from the declared permissions", async () => {
+    const original = definition("page_image", "read");
+    const tool = ToolDefinitionSchema.parse({
+      ...original,
+      capability: { ...original.capability, executor: "page", permissions: ["https://image.test"] },
+    });
+    const normalize = vi.fn(async (result) => result);
+    const dispatcher = new ToolDispatcher(
+      new ToolRegistry().register(tool, async () => ({ observation: "image" })),
+      new GrantService(memoryStorage()),
+      undefined,
+      undefined,
+      normalize,
+    );
+    expect(
+      await dispatcher.dispatch(await callFor(tool), {
+        mode: "autonomous",
+        site: "https://fixture.test",
+      }),
+    ).toMatchObject({ ok: true });
+    expect(normalize).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({
+        assetConnectOrigins: ["https://fixture.test", "https://image.test"],
+      }),
+    );
+  });
   it("rejects a main-only tool from page UI before validation or execution", async () => {
     const tool = definition("main_only", "read"),
       execute = vi.fn(async () => ({ observation: "unexpected" })),

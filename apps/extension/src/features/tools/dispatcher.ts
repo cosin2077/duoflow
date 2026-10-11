@@ -26,6 +26,7 @@ interface PreparedToolExecution {
   registered: RegisteredTool;
   approvalGranted: boolean;
   approvalRequired: boolean;
+  approvalContext?: ToolApprovalContext;
 }
 
 const TOOL_PREFLIGHT_TIMEOUT_MS = 60_000;
@@ -185,6 +186,15 @@ export class ToolDispatcher {
   async requiresApproval(call: ToolCall, context: DispatchContext): Promise<boolean> {
     const prepared = await this.prepare(call, context, false);
     return prepared.ok && prepared.value.approvalRequired;
+  }
+
+  async approvalRequirement(
+    call: ToolCall,
+    context: DispatchContext,
+  ): Promise<boolean | { context: ToolApprovalContext }> {
+    const prepared = await this.prepare(call, context, false);
+    if (!prepared.ok || !prepared.value.approvalRequired) return false;
+    return prepared.value.approvalContext ? { context: prepared.value.approvalContext } : true;
   }
 
   async preflight(call: ToolCall, context: DispatchContext): Promise<DispatchResult | undefined> {
@@ -362,6 +372,17 @@ export class ToolDispatcher {
       registered.requiresApproval?.(call, context) === true;
     if (checkApproval && approvalRequired) {
       if (
+        registered.prepareApproval &&
+        (call.approvalContext ?? context.approvalContext)?.kind !== "apps_operation"
+      )
+        return {
+          ok: false,
+          error: {
+            ok: false,
+            error: domainError("APPROVAL_REQUIRED", "需要先准备Apps目标并审批变更摘要"),
+          },
+        };
+      if (
         !call.approvalGrantId ||
         !(await this.grants.verify(call.approvalGrantId, call, context.site))
       ) {
@@ -376,7 +397,26 @@ export class ToolDispatcher {
       context.signal?.throwIfAborted();
       approvalGranted = true;
     }
-    return { ok: true, value: { registered, approvalGranted, approvalRequired } };
+    const approvalContext =
+      !checkApproval && approvalRequired && registered.prepareApproval
+        ? call.approvalContext?.kind === "apps_operation"
+          ? call.approvalContext
+          : await registered.prepareApproval(call, {
+              ...context,
+              readOnly: context.mode === "read_only",
+              parentRunId: call.runId,
+            })
+        : undefined;
+    context.signal?.throwIfAborted();
+    return {
+      ok: true,
+      value: {
+        registered,
+        approvalGranted,
+        approvalRequired,
+        ...(approvalContext === undefined ? {} : { approvalContext }),
+      },
+    };
   }
 
   async dispatch(call: ToolCall, context: DispatchContext): Promise<DispatchResult> {
@@ -399,7 +439,7 @@ export class ToolDispatcher {
     try {
       if (signal.aborted) throw signal.reason;
       const toolContext: ToolExecutionContext = {
-        ...(registered.definition.capability.executor === "user-script" &&
+        ...(["user-script", "page"].includes(registered.definition.capability.executor) &&
         !registered.definition.capability.permissions.includes("<all_urls>")
           ? {
               assetConnectOrigins: [
@@ -411,9 +451,9 @@ export class ToolDispatcher {
             }
           : {}),
         approvalGranted,
-        ...(context.approvalContext === undefined
+        ...((call.approvalContext ?? context.approvalContext) === undefined
           ? {}
-          : { approvalContext: context.approvalContext }),
+          : { approvalContext: call.approvalContext ?? context.approvalContext }),
         site: context.site,
         readOnly: context.mode === "read_only",
         ...(context.surface === undefined ? {} : { surface: context.surface }),

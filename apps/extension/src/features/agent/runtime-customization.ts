@@ -2,6 +2,7 @@ import { stringifyPromptEnvelope } from "@web-assist/agent-core";
 import {
   type CustomTool,
   CustomToolSchema,
+  isImageToolObservation,
   type MemoryEntry,
   RunIdSchema,
   type SettingsSnapshot,
@@ -467,11 +468,12 @@ function privilegedCustomToolCode(
   };
   let result;
   try {
+    const isImageObservation = (${isImageToolObservation.toString()});
     const value = await implementation(${JSON.stringify(args)}, Object.freeze({ fetch: Object.freeze(Object.assign(privilegedFetch, { gm: privilegedFetch })), files: Object.freeze({ readBytes, stat }) })${
       registrationContext === undefined ? "" : `, ${JSON.stringify(registrationContext)}`
     });
     const observation = JSON.stringify(value) ?? "null";
-    if (observation.length > 200000) throw new Error("Custom tool result exceeds 200,000 characters");
+    if (observation.length > 200000 && !isImageObservation(observation)) throw new Error("Custom tool result exceeds the text or image limit");
     result = { ok: true, observation };
   } catch (error) {
     result = {

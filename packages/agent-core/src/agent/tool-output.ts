@@ -1,4 +1,8 @@
-import type { ToolOutputTrust } from "@web-assist/contracts";
+import {
+  getToolImageResult,
+  ScreenshotToolMetadataSchema,
+  type ToolOutputTrust,
+} from "@web-assist/contracts";
 
 import { stringifyUntrustedEnvelope } from "./prompt-envelope";
 
@@ -157,35 +161,52 @@ function projectToolObservation(observation: string): string {
   try {
     const value: unknown = JSON.parse(observation);
     if (!isRecord(value)) return observation;
-    if (value.resultType === "asset") {
-      // Asset pixels belong to the user-facing artifact, never to model history.
-      return JSON.stringify({
-        ok: value.ok !== false,
-        resultType: "asset",
-        kind: "image",
-        ...(typeof value.filename === "string" ? { filename: value.filename.slice(0, 255) } : {}),
-        ...(typeof value.artifactId === "string" ? { artifactId: value.artifactId } : {}),
-        ...(typeof value.bytes === "number" ? { bytes: value.bytes } : {}),
-        ...(typeof value.saved === "boolean" ? { saved: value.saved } : {}),
-        ...(value.ok === false
-          ? {
-              error:
-                typeof value.error === "string" ? value.error.slice(0, 512) : "图片资产交付失败",
-            }
-          : {}),
-        ...(typeof value.code === "string" ? { code: value.code.slice(0, 128) } : {}),
-        ...(typeof value.retryRecommended === "boolean"
-          ? { retryRecommended: value.retryRecommended }
-          : {}),
-        ...(typeof value.toolReturned === "boolean" ? { toolReturned: value.toolReturned } : {}),
-        contentOmitted: true,
-      });
+    const asset = getToolImageResult(value);
+    if (asset) {
+      const image = projectAssetResult(asset);
+      return JSON.stringify(
+        asset === value
+          ? image
+          : {
+              ok: value.ok !== false && asset.ok !== false,
+              id: value.id,
+              revision: value.revision,
+              result: image,
+            },
+      );
     }
     if (value.resultType !== "file") return observation;
     return JSON.stringify(projectFileToolResultForApi(value));
   } catch {
     return observation;
   }
+}
+
+function projectAssetResult(value: Record<string, unknown>): Record<string, unknown> {
+  // Asset pixels belong to the user-facing artifact, never to model history.
+  return {
+    ok: value.ok !== false,
+    resultType: value.resultType,
+    ...(value.resultType === "screenshot"
+      ? (ScreenshotToolMetadataSchema.safeParse(value).data ?? {})
+      : {}),
+    kind: "image",
+    ...(typeof value.filename === "string" ? { filename: value.filename.slice(0, 255) } : {}),
+    ...(typeof value.artifactId === "string" ? { artifactId: value.artifactId } : {}),
+    ...(typeof value.bytes === "number" ? { bytes: value.bytes } : {}),
+    ...(typeof value.saved === "boolean" ? { saved: value.saved } : {}),
+    ...(value.ok === false
+      ? {
+          error: typeof value.error === "string" ? value.error.slice(0, 512) : "图片资产交付失败",
+        }
+      : {}),
+    ...(typeof value.code === "string" ? { code: value.code.slice(0, 128) } : {}),
+    ...(typeof value.retryRecommended === "boolean"
+      ? { retryRecommended: value.retryRecommended }
+      : {}),
+    ...(typeof value.toolReturned === "boolean" ? { toolReturned: value.toolReturned } : {}),
+    contentOmitted: true,
+  };
 }
 
 export function projectToolOutput({ tool, trust, observation }: ToolOutputProjection): string {

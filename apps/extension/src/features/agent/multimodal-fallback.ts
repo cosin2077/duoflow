@@ -26,7 +26,7 @@ interface MultimodalFallbackOptions {
   capabilities: ModelCapabilityRepository;
   getArtifact(
     id: CanonicalMessage["modelArtifactIds"][number],
-  ): Promise<{ mimeType: string; blob: Blob } | undefined>;
+  ): Promise<{ mimeType: string; blob: Blob; kind?: string } | undefined>;
   describeImage(input: {
     blob: Blob;
     question: string;
@@ -139,8 +139,20 @@ export class MultimodalFallback {
       artifacts.set(id, artifact);
       if (artifact?.mimeType.startsWith("image/")) imageIds.add(id);
     }
-    const descriptions = { ...(current?.artifactDescriptions ?? {}) };
-    const pending = (current?.modelArtifactIds ?? [])
+    const currentIndex = current ? messages.indexOf(current) : -1;
+    const active = messages.filter(
+      (message, index) =>
+        message.id === current?.id ||
+        (currentIndex >= 0 &&
+          index > currentIndex &&
+          message.role === "tool" &&
+          message.modelArtifactIds.some((id) => artifacts.get(id)?.kind === "screenshot")),
+    );
+    const descriptions = Object.assign(
+      {},
+      ...active.map((message) => message.artifactDescriptions),
+    ) as Record<string, string>;
+    const pending = [...new Set(active.flatMap((message) => message.modelArtifactIds))]
       .filter((id) => imageIds.has(id) && descriptions[id] === undefined)
       .slice(0, DESCRIPTION_LIMIT);
     const created: Record<string, string> = {};
@@ -166,10 +178,18 @@ export class MultimodalFallback {
       context.signal,
     );
     if (context.signal.aborted) throw abortError();
-    if (current !== undefined && Object.keys(created).length > 0) {
-      await this.options.saveDescriptions(current.id, created, context.signal);
+    for (const message of active) {
+      const additions = Object.fromEntries(
+        Object.entries(created).filter(([id]) =>
+          message.modelArtifactIds.includes(id as CanonicalMessage["modelArtifactIds"][number]),
+        ),
+      );
+      if (Object.keys(additions).length > 0)
+        await this.options.saveDescriptions(message.id, additions, context.signal);
     }
+    const activeIds = new Set(active.map((message) => message.id));
     const allDescriptions = { ...descriptions, ...created };
+
     return messages.map((message) =>
       message.modelArtifactIds.length === 0
         ? message
@@ -180,12 +200,29 @@ export class MultimodalFallback {
                 ...message,
                 modelArtifactIds: message.modelArtifactIds.filter((id) => imageIds.has(id)),
               },
-              message.id === current?.id ? allDescriptions : message.artifactDescriptions,
+              activeIds.has(message.id)
+                ? {
+                    ...message.artifactDescriptions,
+                    ...Object.fromEntries(
+                      message.modelArtifactIds
+                        .filter((id) => allDescriptions[id])
+                        .map((id) => [id, allDescriptions[id]]),
+                    ),
+                  }
+                : message.artifactDescriptions,
             ),
             modelArtifactIds: message.modelArtifactIds.filter((id) => !imageIds.has(id)),
-            artifactDescriptions:
-              message.id === current?.id ? allDescriptions : message.artifactDescriptions,
-            updatedAt: message.id === current?.id ? Date.now() : message.updatedAt,
+            artifactDescriptions: activeIds.has(message.id)
+              ? {
+                  ...message.artifactDescriptions,
+                  ...Object.fromEntries(
+                    message.modelArtifactIds
+                      .filter((id) => allDescriptions[id])
+                      .map((id) => [id, allDescriptions[id]]),
+                  ),
+                }
+              : message.artifactDescriptions,
+            updatedAt: activeIds.has(message.id) ? Date.now() : message.updatedAt,
           }),
     );
   }

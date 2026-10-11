@@ -1,4 +1,4 @@
-import { domainError, RunIdSchema } from "@web-assist/contracts";
+import { domainError, isImageToolObservation, RunIdSchema } from "@web-assist/contracts";
 import { z } from "zod";
 import type { UserScriptExecutor } from "../enhanced-control/user-scripts";
 import type { ToolExecutionContext, ToolExecutionResult } from "../tools/registry";
@@ -178,9 +178,15 @@ export function createCallableScriptExecutor(options: CallableScriptExecutorOpti
         revision: hook.revision,
         result: value,
       });
-      if (new TextEncoder().encode(observation).byteLength > 200_000)
+      if (
+        new TextEncoder().encode(observation).byteLength > 200_000 &&
+        !isImageToolObservation(observation)
+      )
         throw domainError("QUOTA_EXCEEDED", "可调用函数返回值超过200000字节");
-      return { observation };
+      return {
+        observation,
+        assetConnectOrigins: [new URL(context.site).origin, ...hook.connectOrigins],
+      };
     } finally {
       clearTimeout(timer);
       if (onAbort) signal.removeEventListener("abort", onAbort);

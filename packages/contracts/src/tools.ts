@@ -140,6 +140,29 @@ export const ToolCallStatusSchema = z.enum([
 export const ToolApprovalContextSchema = z.discriminatedUnion("kind", [
   z
     .object({
+      kind: z.literal("apps_operation"),
+      operationId: z.string().min(1).max(256),
+      connectionId: z.string().min(1).max(200),
+      connectionLabel: z.string().max(400),
+      summary: z.string().max(2000),
+      targets: z
+        .array(
+          z
+            .object({
+              appId: z.string(),
+              connectionId: z.string(),
+              kind: z.string(),
+              id: z.string(),
+            })
+            .strict(),
+        )
+        .max(100),
+      snapshotDigest: Sha256DigestSchema,
+      expiresAt: z.number().int().positive(),
+    })
+    .strict(),
+  z
+    .object({
       kind: z.literal("click_at_target"),
       documentId: z.string().min(1),
       targetToken: z.string().min(1),
@@ -199,6 +222,7 @@ export const ApprovalGrantSchema = z
     capabilities: z.array(z.string().min(1)).min(1),
     definitionDigest: Sha256DigestSchema,
     toolCallId: ToolCallIdSchema.optional(),
+    requestDigest: Sha256DigestSchema.optional(),
     expiresAt: TimestampSchema,
     replayAllowed: z.boolean(),
     createdAt: TimestampSchema,

@@ -1,5 +1,6 @@
 import {
   ApprovalGrantIdSchema,
+  canonicalSha256Digest,
   createId,
   domainError,
   RunModeSchema,
@@ -61,6 +62,35 @@ function call(approvalGrantId?: string) {
 }
 
 describe("ToolDispatcher grants", () => {
+  it("binds exact approvals to parameters and the prepared snapshot", async () => {
+    const grants = new GrantService(memoryStorage());
+    const planned = call();
+    const grant = await grants.issue({
+      runId: planned.runId,
+      sitePattern: "https://fixture.test/*",
+      capabilities: [planned.name],
+      definitionDigest: planned.definitionDigest,
+      toolCallId: planned.id,
+      requestDigest: await canonicalSha256Digest({
+        arguments: planned.arguments,
+        approvalContext: null,
+      }),
+      ttlMs: 10000,
+      replayAllowed: false,
+    });
+    expect(await grants.verify(grant.id, planned, "https://fixture.test/page")).toBe(true);
+    expect(await grants.verify(grant.id, planned, "https://fixture.test")).toBe(true);
+    expect(await grants.verify(grant.id, planned, "https://fixture.test.evil.test/page")).toBe(
+      false,
+    );
+    expect(
+      await grants.verify(
+        grant.id,
+        { ...planned, arguments: { confirmed: false } },
+        "https://fixture.test/page",
+      ),
+    ).toBe(false);
+  });
   it("requires an exact-call grant for parameter-sensitive tools in autonomous mode", async () => {
     const execute = vi.fn(async () => ({ observation: "must not run" }));
     const registry = new ToolRegistry().register(

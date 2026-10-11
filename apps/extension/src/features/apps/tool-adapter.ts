@@ -207,6 +207,29 @@ export function createAppsToolResolver(
       requiresApproval: (_call, dispatchContext) =>
         ["trash", "restore"].includes(operation.effect) ||
         (dispatchContext.mode === "guarded" && operation.effect !== "read"),
+      prepareApproval: async (call, executionContext) => {
+        const scoped = scopeContext(executionContext);
+        const selected = validateAppsOperationInput(
+          operation,
+          connection.id,
+          call.arguments as AppsJson,
+          scoped,
+        );
+        return registry.prepareApproval(
+          operation.toolName,
+          selected.requestedConnectionId,
+          call.arguments,
+          { callId: call.id, runId: call.runId },
+          scoped.signal,
+          {
+            source: selected.source,
+            allowedConnectionIds: selected.allowedConnectionIds,
+            ...(scoped.allowedResources === undefined
+              ? {}
+              : { allowedResources: scoped.allowedResources }),
+          },
+        );
+      },
       execute: async (call, executionContext) => ({
         observation: JSON.stringify(
           await executeAppsOperation(
@@ -215,6 +238,7 @@ export function createAppsToolResolver(
             connection.id,
             call.arguments as AppsJson,
             scopeContext(executionContext),
+            { callId: call.id, runId: call.runId },
           ),
         ),
       }),
@@ -286,6 +310,7 @@ async function executeAppsOperation(
   fallbackConnectionId: string,
   args: Parameters<AppsOperationDescriptor["prepare"]>[0],
   context: ToolExecutionContext,
+  binding: { callId: string; runId: string },
 ) {
   const { source, allowedConnectionIds, requestedConnectionId } = validateAppsOperationInput(
     operation,
@@ -297,6 +322,16 @@ async function executeAppsOperation(
     source,
     approvalGranted: context.approvalGranted === true,
     allowedConnectionIds,
+    approvalBinding: binding,
+    ...(context.approvalContext?.kind === "apps_operation"
+      ? { preparedApproval: context.approvalContext }
+      : {}),
+    beforeDispatch: async () => {
+      context.signal?.throwIfAborted();
+      const verify = context.verifyWriteLease ?? context.verifyLease;
+      if (verify && !(await verify())) throw domainError("STALE_TARGET", "Apps执行租约已失效");
+      context.signal?.throwIfAborted();
+    },
     ...(context.allowedResources === undefined
       ? {}
       : { allowedResources: context.allowedResources }),

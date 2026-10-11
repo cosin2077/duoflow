@@ -2,6 +2,7 @@ import {
   type ApprovalGrant,
   ApprovalGrantIdSchema,
   ApprovalGrantSchema,
+  canonicalSha256Digest,
   createId,
   type ToolCall,
 } from "@web-assist/contracts";
@@ -18,6 +19,7 @@ export interface GrantRequest {
   capabilities: string[];
   definitionDigest: ToolCall["definitionDigest"];
   toolCallId?: ToolCall["id"];
+  requestDigest?: string;
   ttlMs: number;
   replayAllowed: boolean;
 }
@@ -33,6 +35,7 @@ function grantPayload(grant: Omit<ApprovalGrant, "signature">): string {
     [...grant.capabilities].sort(),
     grant.definitionDigest,
     grant.toolCallId ?? null,
+    grant.requestDigest ?? null,
     grant.expiresAt,
     grant.replayAllowed,
     grant.createdAt,
@@ -52,8 +55,12 @@ function hexToBytes(hex: string): Uint8Array<ArrayBuffer> {
 
 function siteMatches(pattern: string, site: string): boolean {
   try {
-    if (pattern.endsWith("/*")) return site.startsWith(pattern.slice(0, -1));
-    return new URL(pattern).origin === new URL(site).origin;
+    const expected = new URL(pattern.endsWith("/*") ? pattern.slice(0, -1) : pattern);
+    const actual = new URL(site);
+    return (
+      expected.origin === actual.origin &&
+      (!pattern.endsWith("/*") || actual.pathname.startsWith(expected.pathname))
+    );
   } catch {
     return false;
   }
@@ -77,6 +84,7 @@ export class GrantService {
       capabilities: [...new Set(request.capabilities)].sort(),
       definitionDigest: request.definitionDigest,
       ...(request.toolCallId ? { toolCallId: request.toolCallId } : {}),
+      ...(request.requestDigest ? { requestDigest: request.requestDigest } : {}),
       expiresAt: createdAt + request.ttlMs,
       replayAllowed: request.replayAllowed,
       createdAt,
@@ -92,6 +100,15 @@ export class GrantService {
     const parsed = ApprovalGrantSchema.safeParse(stored[`${GRANT_PREFIX}${grantId}`]);
     if (!parsed.success) return false;
     const grant = parsed.data;
+    if (
+      grant.requestDigest !== undefined &&
+      grant.requestDigest !==
+        (await canonicalSha256Digest({
+          arguments: call.arguments,
+          approvalContext: call.approvalContext ?? null,
+        }))
+    )
+      return false;
     if (
       grant.expiresAt < this.now() ||
       grant.runId !== call.runId ||
