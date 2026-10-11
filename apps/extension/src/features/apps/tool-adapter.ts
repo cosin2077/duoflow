@@ -1,4 +1,4 @@
-import type { AppsJson, ToolDefinition } from "@web-assist/contracts";
+import { type AppsJson, domainError, type ToolDefinition } from "@web-assist/contracts";
 import { defineTool } from "../agent/tool-definition";
 import type { RegisteredTool, ToolExecutionContext } from "../tools/registry";
 import type { AppsConnectionStore } from "./connections";
@@ -179,8 +179,31 @@ export function createAppsToolResolver(
       isConnectionUsable(candidate, operation),
     );
     if (!connection) return undefined;
+    const scopeContext = (executionContext: ToolExecutionContext): ToolExecutionContext => ({
+      ...executionContext,
+      allowedConnectionIds: executionContext.allowedConnectionIds ?? allowedConnectionIds,
+    });
     return {
       definition,
+      validateInput: (call, executionContext) => {
+        const selected = validateAppsOperationInput(
+          operation,
+          connection.id,
+          call.arguments as AppsJson,
+          scopeContext(executionContext),
+        );
+        if (
+          !visible.connections.some(
+            (candidate) =>
+              candidate.id === selected.requestedConnectionId &&
+              isConnectionUsable(candidate, operation),
+          )
+        )
+          throw domainError(
+            "PERMISSION_DENIED",
+            "Apps connection is unavailable for this operation",
+          );
+      },
       requiresApproval: (_call, dispatchContext) =>
         ["trash", "restore"].includes(operation.effect) ||
         (dispatchContext.mode === "guarded" && operation.effect !== "read"),
@@ -191,7 +214,7 @@ export function createAppsToolResolver(
             operation,
             connection.id,
             call.arguments as AppsJson,
-            executionContext,
+            scopeContext(executionContext),
           ),
         ),
       }),
@@ -222,8 +245,7 @@ function isConnectionUsable(
   );
 }
 
-async function executeAppsOperation(
-  registry: AppsOperationRegistry,
+function validateAppsOperationInput(
   operation: AppsOperationDescriptor,
   fallbackConnectionId: string,
   args: Parameters<AppsOperationDescriptor["prepare"]>[0],
@@ -241,19 +263,36 @@ async function executeAppsOperation(
     typeof (args as Record<string, unknown>).connectionId === "string"
       ? String((args as Record<string, unknown>).connectionId)
       : fallbackConnectionId;
-  if (
-    context.allowedConnectionIds !== undefined &&
-    !context.allowedConnectionIds.includes(requestedConnectionId)
-  ) {
-    throw new Error("Apps connection is outside the caller scope");
+  if (!allowedConnectionIds.includes(requestedConnectionId)) {
+    throw domainError("PERMISSION_DENIED", "Apps connection is outside the caller scope");
   }
-  assertAppsOperationResourceScope(operation, args, {
-    source,
-    allowedConnectionIds,
-    ...(context.allowedResources === undefined
-      ? {}
-      : { allowedResources: context.allowedResources }),
-  });
+  try {
+    assertAppsOperationResourceScope(operation, args, {
+      source,
+      allowedConnectionIds,
+      ...(context.allowedResources === undefined
+        ? {}
+        : { allowedResources: context.allowedResources }),
+    });
+  } catch {
+    throw domainError("PERMISSION_DENIED", "Apps operation resource is outside the caller scope");
+  }
+  return { source, allowedConnectionIds, requestedConnectionId };
+}
+
+async function executeAppsOperation(
+  registry: AppsOperationRegistry,
+  operation: AppsOperationDescriptor,
+  fallbackConnectionId: string,
+  args: Parameters<AppsOperationDescriptor["prepare"]>[0],
+  context: ToolExecutionContext,
+) {
+  const { source, allowedConnectionIds, requestedConnectionId } = validateAppsOperationInput(
+    operation,
+    fallbackConnectionId,
+    args,
+    context,
+  );
   return registry.execute(operation.toolName, requestedConnectionId, args, context.signal, {
     source,
     approvalGranted: context.approvalGranted === true,
