@@ -446,6 +446,10 @@ export const RestoreSnapshotRecordSchema = z
 export type RestoreSnapshotRecord = z.infer<typeof RestoreSnapshotRecordSchema>;
 
 export class WebAssistDatabase extends Dexie {
+  reflectionLogs!: EntityTable<
+    import("../../features/agent/reflection-log").ReflectionRecord,
+    "id"
+  >;
   runs!: EntityTable<AgentRun, "id">;
   subAgentRuns!: EntityTable<SubAgentRunRecord, "id">;
   runEvents!: EntityTable<RunEvent, "id">;
@@ -667,5 +671,6 @@ export class WebAssistDatabase extends Dexie {
     this.version(27).stores({
       pendingDownloads: "id,createdAt,downloadId",
     });
+    this.version(28).stores({ reflectionLogs: "id,createdAt" });
   }
 }

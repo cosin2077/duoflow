@@ -78,7 +78,7 @@ function isInternalAgentStatusCapability(
   capability: ToolCapability,
 ): boolean {
   return (
-    toolName === "update_agent_status" &&
+    (toolName === "update_agent_status" || toolName === "record_reflection") &&
     capability.scope === "local" &&
     capability.effect === "reversible-write" &&
     capability.risk === "low" &&
@@ -226,6 +226,20 @@ export class ToolDispatcher {
       };
     }
     const capability = registered.classifyCapability?.(call) ?? call.capability;
+
+    if (
+      call.name === "record_reflection" &&
+      ((context.surface ?? "agent") !== "agent" ||
+        !["user", "server-remote"].includes(context.source ?? ""))
+    ) {
+      return {
+        ok: false,
+        error: {
+          ok: false,
+          error: domainError("PERMISSION_DENIED", "反思记录仅允许主 Agent 使用"),
+        },
+      };
+    }
 
     if (
       context.mode === "read_only" &&

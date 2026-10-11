@@ -456,6 +456,7 @@ describe("page tool registry", () => {
         "page_snapshot",
         "press_key",
         "read_result",
+        "record_reflection",
         "remove_element",
         "render_ui",
         "resolve_text",

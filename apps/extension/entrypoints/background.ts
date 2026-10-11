@@ -77,6 +77,7 @@ import {
   createModelProvider,
   createVisionInterpreter,
 } from "../src/features/agent/providers";
+import { ReflectionLog } from "../src/features/agent/reflection-log";
 import {
   type AgentDocumentRecoveryInput,
   createAgentMessageHandler,
@@ -467,7 +468,11 @@ export default defineBackground(() => {
   });
   void persistentDownloads.start().catch(() => undefined);
   const runtimeEvents = new RuntimeEventBus(database);
-  const toolCallProtection = createSessionToolCallProtection(chrome.storage.session);
+  let reflectionSettings: SettingsSnapshot | undefined;
+  const toolCallProtection = createSessionToolCallProtection(
+    chrome.storage.session,
+    () => reflectionSettings,
+  );
   const scriptStore = new ScriptStore(chrome.storage.local);
   const scriptManager = new ScriptManagementService(scriptStore);
   let executeStoredScript: ScriptToolDependencies["execute"] = async () => {
@@ -495,6 +500,7 @@ export default defineBackground(() => {
     .getSnapshot()
     .catch(() => SettingsSnapshotSchema.parse({ providers: { profiles: [] } }))
     .then(async (snapshot) => {
+      reflectionSettings = snapshot;
       const recorder = new TrajectoryRecorder(database, snapshot, Date.now, (traceId, reason) => {
         console.warn("[web-assist] Trajectory recording stopped", { traceId, reason });
       });
@@ -2807,6 +2813,7 @@ export default defineBackground(() => {
       await conversationApprovals.activateView(view);
     },
     getFileSystem: () => fileSystem,
+    reflectionLog: new ReflectionLog(database, () => settings.getSnapshot()),
     downloadFile: async ({ filename, mimeType, bytes }) => {
       return persistentDownloads.download(
         new Blob([bytes.slice().buffer as ArrayBuffer], { type: mimeType }),
@@ -3110,6 +3117,8 @@ export default defineBackground(() => {
     }
     if (changes[SETTINGS_STORAGE_KEY] === undefined) return;
     const settingsChange = changes[SETTINGS_STORAGE_KEY];
+    const reflectionSnapshot = SettingsSnapshotSchema.safeParse(settingsChange?.newValue);
+    if (reflectionSnapshot.success) reflectionSettings = reflectionSnapshot.data;
     const revocation = pageCapabilityRevocation(settingsChange);
     if (revocation.enhancedControl) {
       void enhancedControl.cleanupAll().catch(() => undefined);

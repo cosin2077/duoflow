@@ -347,6 +347,7 @@ describe("SettingsView", () => {
       "shortcuts",
       "conversation-export",
       "trajectory",
+      "reflections",
       "extensions",
       "services",
       "native-services",

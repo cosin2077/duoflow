@@ -43,6 +43,7 @@ import {
   type UploadAttachmentResolver,
 } from "./page-tools";
 import { registerReadingAidTools } from "./reading-aid-tools";
+import { ReflectionLog, registerReflectionTool } from "./reflection-log";
 import { type ResearchToolDependencies, registerResearchTools } from "./research-tools";
 import { registerScriptTools, type ScriptToolDependencies } from "./script-tools";
 import { registerStateTools, ToolStateService } from "./state-tools";
@@ -288,6 +289,10 @@ export function createBrowserToolRegistry(
     createUploadAttachmentResolver(dependencies.database, dependencies.artifacts),
   );
   registerUserInputTools(registry, dependencies.database, send);
+  registerReflectionTool(
+    registry,
+    new ReflectionLog(dependencies.database, dependencies.agentConfig?.load),
+  );
   registerMonitorTool(
     registry,
     dependencies.monitor ??

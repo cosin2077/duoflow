@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { PageCommandSchema } from "../types";
 
 import type {
   CdpDebuggerAdapter,
@@ -247,9 +248,15 @@ describe("trusted page input", () => {
     };
     const controller = new CdpPageController(adapter, 60000);
     try {
-      await expect(createTrustedPageCommandSender(controller)(target, command)).rejects.toMatchObject({ code: "UNCERTAIN_SIDE_EFFECT" });
-      expect(adapter.commands.filter((c) => c.method === method && c.params?.type === type)).toHaveLength(1);
-    } finally { controller.dispose(); }
+      await expect(
+        createTrustedPageCommandSender(controller)(target, PageCommandSchema.parse(command)),
+      ).rejects.toMatchObject({ code: "UNCERTAIN_SIDE_EFFECT" });
+      expect(
+        adapter.commands.filter((c) => c.method === method && c.params?.type === type),
+      ).toHaveLength(1);
+    } finally {
+      controller.dispose();
+    }
   });
 
   it("routes indexed subframe actions to the exact document without claiming trusted input", async () => {

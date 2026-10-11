@@ -4369,3 +4369,9 @@ button[aria-busy="true"]:not([data-busy-cancellable])::after {
     font-size: 16px;
   }
 }
+
+/* Compact composer controls share the managed action menu. */
+.wa-root .wa-deep-research-toggle, .wa-root .wa-research-mode-toggle, .wa-root .wa-permission-control .wa-more-button { width:38px; height:38px; min-height:38px; padding:0; display:inline-flex; align-items:center; justify-content:center; flex:none; }
+.wa-root .wa-permission-control { display:inline-flex; align-items:center; }
+.wa-root .wa-action-popover [role="menuitemradio"][aria-checked="true"] { background:var(--wa-accent-soft); color:var(--wa-accent); }
+@media (max-width:480px),(hover:none),(pointer:coarse) { .wa-root .wa-deep-research-toggle, .wa-root .wa-research-mode-toggle, .wa-root .wa-permission-control .wa-more-button { width:44px; height:44px; min-height:44px; } }

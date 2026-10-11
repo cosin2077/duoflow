@@ -15,6 +15,7 @@ import {
 import type { StoredArtifact } from "../../platform/storage/database";
 import { isDeepResearchRequest } from "../agent/research-mode";
 import { AttachmentTray, clipboardFiles, pastedTextAttachment } from "./AttachmentTray";
+import { ConversationPermission, type ConversationPermissionProps } from "./ConversationPermission";
 import type { ConversationDraftController } from "./draft-controller";
 import { resizeComposerTextarea } from "./resize-composer-textarea";
 import { expandComposerSlashPrompt, parseComposerSlashCommand } from "./slash-commands";
@@ -22,6 +23,7 @@ import { useSlashCommandAutocomplete } from "./use-slash-command-autocomplete";
 import { WebAssistIcon } from "./WebAssistIcon";
 
 export interface ComposerProps {
+  permission?: ConversationPermissionProps | undefined;
   running?: boolean;
   stopping?: boolean;
   activityPhase?: ConversationActivityPhase | undefined;
@@ -51,6 +53,7 @@ export function Composer({ ...props }: ComposerProps) {
 }
 
 function ComposerSession({
+  permission,
   running = false,
   stopping = false,
   activityPhase,
@@ -68,6 +71,7 @@ function ComposerSession({
   onCompact,
   onStop,
 }: ComposerProps) {
+  const [permissionSaving, setPermissionSaving] = useState(false);
   const [attachmentError, setAttachmentError] = useState<string>();
   const [pendingAttachments, setPendingAttachments] = useState(0);
   const [researchArmed, setResearchArmed] = useState(false);
@@ -100,7 +104,7 @@ function ComposerSession({
   });
   const submit = () => {
     const message = draft.text.trim() || (attachments.length > 0 ? "请分析这些附件" : "");
-    if (!message || disabled || pendingAttachments > 0) return;
+    if (!message || disabled || pendingAttachments > 0 || permissionSaving) return;
     if (running && attachments.length > 0) {
       setAttachmentError("带附件的消息请等待当前运行结束");
       return;
@@ -300,7 +304,7 @@ function ComposerSession({
         ref={composerInput}
         id="wa-agent-composer"
         aria-label={running ? "给 Agent 的补充指令" : "给 Agent 的指令"}
-        disabled={disabled}
+        disabled={disabled || permissionSaving}
         placeholder="告诉我你想在这页面上做什么…"
         rows={1}
         value={draft.text}
@@ -340,8 +344,16 @@ function ComposerSession({
           onClick={() => setResearchArmed((armed) => !armed)}
         >
           <Search aria-hidden="true" size={13} />
-          <span>深度调研</span>
         </button>
+        {permission ? (
+          <ConversationPermission
+            {...permission}
+            disabled={
+              permission.disabled || running || autoSteering || activityPhase === "compacting"
+            }
+            onSaving={setPermissionSaving}
+          />
+        ) : null}
         {onStop && (running || autoSteering) ? (
           <button
             type="button"
@@ -359,6 +371,7 @@ function ComposerSession({
           type="submit"
           disabled={
             stopping ||
+            permissionSaving ||
             disabled ||
             (!running && pendingAttachments > 0) ||
             (running && (!hasText || attachments.length > 0)) ||

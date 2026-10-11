@@ -15,17 +15,26 @@ import { createPortal } from "react-dom";
 import { deepActiveElement, useUiRoot } from "../../platform/ui/ui-root";
 import { useManagedDialog } from "../../platform/ui/use-managed-dialog";
 
-type ActionButton = ReactElement<{ title?: string; children?: ReactNode; role?: string }>;
+type ActionButton = ReactElement<{
+  title?: string;
+  children?: ReactNode;
+  role?: string;
+  "aria-checked"?: boolean;
+}>;
 
 /** Shared overflow menu; portal avoids clipping by the conversation scroll container. */
 export function ActionMenu({
   label,
   children,
   inline = false,
+  icon,
+  disabled = false,
 }: {
   label: string;
   children: ReactNode;
   inline?: boolean;
+  icon?: ReactNode;
+  disabled?: boolean;
 }) {
   const id = useId();
   const uiRoot = useUiRoot();
@@ -33,10 +42,13 @@ export function ActionMenu({
   const [open, setOpen] = useState(false);
   const menu = useManagedDialog<HTMLDivElement>(
     () => setOpen(false),
-    '[role="menuitem"]:not(:disabled)',
+    '[role^="menuitem"]:not(:disabled)',
     { enabled: open, trigger: trigger.current, modal: false, trapFocus: false },
   );
   const [position, setPosition] = useState({ left: 8, top: 8 });
+  useEffect(() => {
+    if (disabled) setOpen(false);
+  }, [disabled]);
   const buttons = Children.toArray(children).filter(isValidElement) as ActionButton[];
   const close = (restore = false) => {
     setOpen(false);
@@ -95,6 +107,7 @@ export function ActionMenu({
     <div className={`wa-action-menu${inline ? " wa-header-action-menu" : ""}`}>
       <button
         ref={trigger}
+        disabled={disabled}
         type="button"
         className="wa-header-button wa-more-button"
         title={label}
@@ -121,7 +134,7 @@ export function ActionMenu({
           }
         }}
       >
-        <MoreHorizontal aria-hidden="true" size={16} />
+        {icon ?? <MoreHorizontal aria-hidden="true" size={16} />}
       </button>
       {inline && !open ? <div className="wa-action-inline">{children}</div> : null}
       {open
@@ -172,7 +185,7 @@ export function ActionMenu({
             >
               {buttons.map((button) =>
                 cloneElement(button, {
-                  role: "menuitem",
+                  role: button.props["aria-checked"] === undefined ? "menuitem" : "menuitemradio",
                   children: (
                     <>
                       {button.props.children}

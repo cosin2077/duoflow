@@ -12,6 +12,7 @@ import {
   RpcRequestSchema,
   type RpcResponse,
   RunIdSchema,
+  RunModeSchema,
   ToolCallIdSchema,
   type UserInputCommand,
   UserInputCommandSchema,
@@ -43,7 +44,10 @@ interface AgentRouteWorkflow {
     environment?: StartAgentInput["environment"],
     researchMode?: boolean,
   ): Promise<AgentSessionSnapshot>;
-  createDraft(target: StartAgentInput["target"]): Promise<AgentSessionSnapshot>;
+  createDraft(
+    target: StartAgentInput["target"],
+    conversationId?: import("@web-assist/contracts").ConversationId,
+  ): Promise<AgentSessionSnapshot>;
   continueDraft(
     runId: AgentRun["id"],
     prompt: string,
@@ -68,6 +72,10 @@ interface AgentRouteWorkflow {
   getConversationModel?(
     runId: AgentRun["id"],
   ): Promise<{ model: string; defaultModel: string; source: "session" | "default" }>;
+  setConversationPermission?(
+    runId: AgentRun["id"],
+    mode: import("@web-assist/contracts").RunMode | undefined,
+  ): Promise<AgentSessionSnapshot>;
   setConversationModel?(
     runId: AgentRun["id"],
     model: string | undefined,
@@ -166,6 +174,7 @@ export interface AgentMessageHandlerOptions {
   activateApprovalView?(view: ConversationApprovalView): Promise<void>;
   approvalViewIntent?(view: ConversationApprovalView): Promise<void>;
   getFileSystem?: () => FileSystemService | undefined;
+  reflectionLog?: import("./reflection-log").ReflectionLog;
   taskOutcomes?: Pick<TaskOutcomeService, "get" | "configure" | "evaluate">;
   /**
    * Streams a file through the browser download manager. Keeping this behind
@@ -456,6 +465,19 @@ export function createAgentMessageHandler(options: AgentMessageHandlerOptions) {
         return { snapshot, filesystem };
       };
       switch (request.method) {
+        case "agent.reflections.count":
+        case "agent.reflections.export": {
+          z.object({}).strict().parse(request.params);
+          if (!trustedPage)
+            await targetForSender(sender, options.documents, options.recoverDocument);
+          if (!options.reflectionLog) throw domainError("NOT_FOUND", "反思日志服务未启动");
+          return success(
+            request,
+            request.method.endsWith(".count")
+              ? await options.reflectionLog.count()
+              : await options.reflectionLog.export(),
+          );
+        }
         case "agent.user-input.respond": {
           const input = z
             .object({
@@ -762,11 +784,15 @@ export function createAgentMessageHandler(options: AgentMessageHandlerOptions) {
           return success(request, await workflow.listForTab(requireTab(sender)));
         }
         case "agent.new": {
-          EmptySchema.parse(request.params);
+          const { conversationId } = z
+            .object({ conversationId: ConversationIdSchema.optional() })
+            .strict()
+            .parse(request.params);
           return success(
             request,
             await workflow.createDraft(
               await targetForSender(sender, options.documents, options.recoverDocument),
+              ...(conversationId === undefined ? [] : [conversationId]),
             ),
           );
         }
@@ -846,26 +872,33 @@ export function createAgentMessageHandler(options: AgentMessageHandlerOptions) {
         case "agent.auto-steering-prompt.set":
         case "agent.model.get":
         case "agent.model.set":
+        case "agent.permission.set":
         case "agent.delete":
         case "agent.fork":
         case "agent.restart": {
-          const parsedRun = request.method.startsWith("agent.model.")
-            ? z
-                .object({ runId: RunIdSchema, model: z.string().optional() })
-                .strict()
-                .parse(request.params)
-            : request.method === "agent.rename"
-              ? RenameSchema.parse(request.params)
-              : request.method === "agent.message.collapse"
-                ? MessageCollapsedSchema.parse(request.params)
-                : request.method === "agent.auto-steering-prompt.get" ||
-                    request.method === "agent.auto-steering-prompt.set"
-                  ? AutoSteeringPromptSchema.parse(request.params)
-                  : request.method === "agent.restart"
-                    ? RestartSchema.parse(request.params)
-                    : request.method === "agent.fork"
-                      ? MessageActionSchema.parse(request.params)
-                      : RunSchema.parse(request.params);
+          const parsedRun =
+            request.method === "agent.permission.set"
+              ? z
+                  .object({ runId: RunIdSchema, mode: RunModeSchema.optional() })
+                  .strict()
+                  .parse(request.params)
+              : request.method.startsWith("agent.model.")
+                ? z
+                    .object({ runId: RunIdSchema, model: z.string().optional() })
+                    .strict()
+                    .parse(request.params)
+                : request.method === "agent.rename"
+                  ? RenameSchema.parse(request.params)
+                  : request.method === "agent.message.collapse"
+                    ? MessageCollapsedSchema.parse(request.params)
+                    : request.method === "agent.auto-steering-prompt.get" ||
+                        request.method === "agent.auto-steering-prompt.set"
+                      ? AutoSteeringPromptSchema.parse(request.params)
+                      : request.method === "agent.restart"
+                        ? RestartSchema.parse(request.params)
+                        : request.method === "agent.fork"
+                          ? MessageActionSchema.parse(request.params)
+                          : RunSchema.parse(request.params);
           const snapshot = await workflow.getSnapshot(parsedRun.runId);
           if (!snapshot) throw domainError("NOT_FOUND", "Run not found");
           const target = await targetForSender(sender, options.documents, options.recoverDocument);
@@ -875,6 +908,18 @@ export function createAgentMessageHandler(options: AgentMessageHandlerOptions) {
           if (request.method === "agent.rename") {
             const { title } = RenameSchema.parse(request.params);
             return success(request, await workflow.renameConversation(parsedRun.runId, title));
+          }
+          if (request.method === "agent.permission.set") {
+            if (!workflow.setConversationPermission)
+              throw domainError("NOT_FOUND", "会话权限服务未启动");
+            const input = z
+              .object({ runId: RunIdSchema, mode: RunModeSchema.optional() })
+              .strict()
+              .parse(request.params);
+            return success(
+              request,
+              await workflow.setConversationPermission(input.runId, input.mode),
+            );
           }
           if (request.method === "agent.model.get") {
             if (!workflow.getConversationModel)
