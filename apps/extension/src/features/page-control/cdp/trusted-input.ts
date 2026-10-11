@@ -1,6 +1,7 @@
 import { domainError, type PageTarget } from "@web-assist/contracts";
 
 import { createRpcClient } from "../../../platform/messaging/client";
+import { KeyedRunLease } from "../../supervisor/run-lease";
 import type { PageCommand } from "../types";
 import type { CdpPageController } from "./controller";
 
@@ -14,6 +15,7 @@ interface ElementRect {
   height: number;
   disabled?: boolean;
   sensitive?: boolean;
+  editable: boolean;
 }
 
 interface LayoutMetrics {
@@ -62,6 +64,7 @@ function parseRect(value: unknown): ElementRect {
     height: record.height as number,
     disabled: record.disabled === true,
     sensitive: record.sensitive === true,
+    editable: record.editable === true,
   };
 }
 
@@ -69,6 +72,7 @@ async function elementRect(
   target: PageTarget,
   index: number,
   revision?: number,
+  pointerAction: "点击" | "输入" | "按键" = "点击",
 ): Promise<ElementRect> {
   await contentClient(target).call("page.execute", {
     documentId: target.documentId,
@@ -76,7 +80,12 @@ async function elementRect(
   });
   const result = await contentClient(target).call("page.execute", {
     documentId: target.documentId,
-    command: { type: "getElementRect", index, ...(revision === undefined ? {} : { revision }) },
+    command: {
+      type: "getElementRect",
+      index,
+      pointerAction,
+      ...(revision === undefined ? {} : { revision }),
+    },
   });
   const rect = parseRect(result);
   if (rect.width <= 0 || rect.height <= 0) {
@@ -90,6 +99,8 @@ function assertWritable(rect: ElementRect, kind: "click" | "input"): void {
   if (kind === "input" && rect.sensitive) {
     throw domainError("PERMISSION_DENIED", "Sensitive fields require direct user input");
   }
+  if (kind === "input" && !rect.editable)
+    throw domainError("PERMISSION_DENIED", "目标不是可编辑文本控件");
 }
 
 async function layoutOffset(lease: Awaited<ReturnType<CdpPageController["acquire"]>>): Promise<{
@@ -109,11 +120,13 @@ async function dispatchTrustedClick(
   x: number,
   y: number,
   options: { button: MouseButton; clickCount: number; modifiers: Modifier[] },
+  signal?: AbortSignal,
 ): Promise<TrustedInputResult> {
   const modifiers = modifiersValue(options.modifiers);
   const button = buttonValue(options.button);
   let committed = false;
   try {
+    signal?.throwIfAborted();
     await lease.send("Input.dispatchMouseEvent", {
       type: "mouseMoved",
       x,
@@ -121,6 +134,7 @@ async function dispatchTrustedClick(
       button: "none",
       modifiers,
     });
+    signal?.throwIfAborted();
     await lease.send("Input.dispatchMouseEvent", {
       type: "mousePressed",
       x,
@@ -140,6 +154,7 @@ async function dispatchTrustedClick(
       clickCount: options.clickCount,
       modifiers,
     });
+    signal?.throwIfAborted();
     return { inputTrust: "trusted", eventTrust: "browser" };
   } catch (error) {
     if (committed) {
@@ -190,11 +205,14 @@ async function dispatchTrustedKey(
   lease: Awaited<ReturnType<CdpPageController["acquire"]>>,
   key: string,
   modifiersList: Modifier[],
+  commands: readonly string[] = [],
+  signal?: AbortSignal,
 ): Promise<TrustedInputResult> {
   const details = keyDetails(key);
   const modifiers = modifiersValue(modifiersList);
   let committed = false;
   try {
+    signal?.throwIfAborted();
     await lease.send("Input.dispatchKeyEvent", {
       type: "keyDown",
       key: details.key,
@@ -202,7 +220,11 @@ async function dispatchTrustedKey(
       windowsVirtualKeyCode: details.keyCode,
       nativeVirtualKeyCode: details.keyCode,
       modifiers,
-      ...(details.text === undefined ? {} : { text: details.text }),
+      ...(commands.length
+        ? { commands: [...commands] }
+        : details.text === undefined
+          ? {}
+          : { text: details.text }),
     });
     committed = true;
     await lease.send("Input.dispatchKeyEvent", {
@@ -213,6 +235,7 @@ async function dispatchTrustedKey(
       nativeVirtualKeyCode: details.keyCode,
       modifiers,
     });
+    signal?.throwIfAborted();
     return { inputTrust: "trusted", eventTrust: "browser" };
   } catch (error) {
     if (committed) {
@@ -248,11 +271,13 @@ function coordinateInput(
 
 export function createTrustedPageCommandSender(
   cdp: CdpPageController,
-): (target: PageTarget, command: PageCommand) => Promise<unknown> {
+): (target: PageTarget, command: PageCommand, signal?: AbortSignal) => Promise<unknown> {
+  const inputQueue = new KeyedRunLease<number>();
   const synthetic = (target: PageTarget, command: PageCommand) =>
     contentClient(target).call("page.execute", { documentId: target.documentId, command });
 
-  return async (target, command) => {
+  const execute = async (target: PageTarget, command: PageCommand, signal?: AbortSignal) => {
+    signal?.throwIfAborted();
     if (
       command.type !== "click" &&
       command.type !== "clickAt" &&
@@ -298,6 +323,7 @@ export function createTrustedPageCommandSender(
             clickCount: command.clickCount ?? 1,
             modifiers: command.modifiers ?? [],
           },
+          signal,
         );
         return { clicked: true, verified: "trusted-input-submitted", ...result };
       }
@@ -321,11 +347,17 @@ export function createTrustedPageCommandSender(
         });
         const offset = await layoutOffset(lease);
         const coordinates = coordinateInput(command, offset.pageX, offset.pageY);
-        const result = await dispatchTrustedClick(lease, coordinates.x, coordinates.y, {
-          button: command.button ?? "left",
-          clickCount: command.clickCount ?? 1,
-          modifiers: command.modifiers ?? [],
-        });
+        const result = await dispatchTrustedClick(
+          lease,
+          coordinates.x,
+          coordinates.y,
+          {
+            button: command.button ?? "left",
+            clickCount: command.clickCount ?? 1,
+            modifiers: command.modifiers ?? [],
+          },
+          signal,
+        );
         return {
           clicked: true,
           verified: "trusted-input-submitted",
@@ -335,7 +367,7 @@ export function createTrustedPageCommandSender(
         };
       }
       if (command.type === "input") {
-        const rect = await elementRect(target, command.index, command.revision);
+        const rect = await elementRect(target, command.index, command.revision, "输入");
         assertWritable(rect, "input");
         await synthetic(target, {
           type: "verifyElementHit",
@@ -353,9 +385,31 @@ export function createTrustedPageCommandSender(
             clickCount: 1,
             modifiers: [],
           },
+          signal,
         );
-        await dispatchTrustedKey(lease, "a", ["ctrl"]);
-        await lease.send("Input.insertText", { text: command.value });
+        const verifyFocus = async () => {
+          const result = await synthetic(target, {
+            type: "verifyElementFocus",
+            index: command.index,
+            ...(command.revision === undefined ? {} : { revision: command.revision }),
+          });
+          if (
+            !result ||
+            typeof result !== "object" ||
+            !("verified" in result) ||
+            result.verified !== true
+          )
+            throw domainError("STALE_TARGET", "无法确认输入焦点，请重新读取页面");
+        };
+        await verifyFocus();
+        await dispatchTrustedKey(lease, "a", ["ctrl"], ["selectAll"], signal);
+        await verifyFocus();
+        signal?.throwIfAborted();
+        try {
+          await lease.send("Input.insertText", { text: command.value });
+        } catch {
+          throw domainError("UNCERTAIN_SIDE_EFFECT", "文字输入回执未确认，禁止自动重放", true);
+        }
         return { input: true, inputTrust: "trusted", eventTrust: "browser" };
       }
       if (command.index !== undefined) {
@@ -377,12 +431,23 @@ export function createTrustedPageCommandSender(
             clickCount: 1,
             modifiers: [],
           },
+          signal,
         );
       }
-      const result = await dispatchTrustedKey(lease, command.key, command.modifiers ?? []);
+      const result = await dispatchTrustedKey(
+        lease,
+        command.key,
+        command.modifiers ?? [],
+        [],
+        signal,
+      );
       return { pressed: command.key, ...result };
     } finally {
       lease.release();
     }
   };
+  return (target, command, signal) =>
+    ["click", "clickAt", "input", "pressKey"].includes(command.type)
+      ? inputQueue.run(target.tabId, () => execute(target, command, signal))
+      : execute(target, command, signal);
 }

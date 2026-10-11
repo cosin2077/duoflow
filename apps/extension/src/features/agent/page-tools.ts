@@ -23,7 +23,11 @@ import {
 } from "./page-automation-schema";
 import { defineTool, emptyParameters, objectParameters } from "./tool-definition";
 
-export type PageCommandSender = (target: PageTarget, command: PageCommand) => Promise<unknown>;
+export type PageCommandSender = (
+  target: PageTarget,
+  command: PageCommand,
+  signal?: AbortSignal,
+) => Promise<unknown>;
 
 export type UploadAttachmentResolver = (
   input: { fileRef: string; name?: string; maxBytes?: number },
@@ -469,10 +473,15 @@ export function registerPageTools(
   resolveUploadAttachment?: UploadAttachmentResolver,
 ): ToolRegistry {
   const execute = async (
-    context: { target?: PageTarget; readOnly?: boolean; subagentResourceRefs?: readonly string[] },
+    context: {
+      target?: PageTarget;
+      readOnly?: boolean;
+      subagentResourceRefs?: readonly string[];
+      signal?: AbortSignal;
+    },
     command: PageCommand,
   ): Promise<{ observation: string }> => {
-    const value = await send(requireTarget(context.target), command);
+    const value = await send(requireTarget(context.target), command, context.signal);
     return { observation: observation(hideUndelegatedResourceRefs(value, context)) };
   };
   let skillRecordingCancelPromise: Promise<{ observation: string }> | undefined;

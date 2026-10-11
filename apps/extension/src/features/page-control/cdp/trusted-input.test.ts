@@ -63,14 +63,21 @@ function installPageRpc(
     height: 40,
     disabled: false,
     sensitive: false,
+    editable: true,
   },
 ) {
   const sendMessage = vi.fn(
-    async (_tabId: number, request: { id: string; params: { command: { type: string } } }) => ({
+    async (
+      _tabId: number,
+      request: { id: string; params: { command: { type: string } } },
+    ): Promise<unknown> => ({
       version: 1,
       id: request.id,
       ok: true,
-      value: request.params.command.type === "getElementRect" ? rect : { scrolled: true },
+      value:
+        request.params.command.type === "getElementRect"
+          ? rect
+          : { scrolled: true, verified: true },
     }),
   );
   vi.stubGlobal("chrome", { tabs: { sendMessage } });
@@ -78,6 +85,63 @@ function installPageRpc(
 }
 
 describe("trusted page input", () => {
+  it("selects the entire editable value with a browser editing command before inserting", async () => {
+    const rpc = installPageRpc();
+    const adapter = new FakeDebugger(),
+      controller = new CdpPageController(adapter, 60000);
+    try {
+      await expect(
+        createTrustedPageCommandSender(controller)(target, {
+          type: "input",
+          index: 2,
+          value: "replacement",
+        }),
+      ).resolves.toMatchObject({ input: true, inputTrust: "trusted" });
+      const key = adapter.commands.find(
+        (c) => c.method === "Input.dispatchKeyEvent" && c.params?.type === "keyDown",
+      );
+      expect(key?.params?.commands).toEqual(["selectAll"]);
+      expect(key?.params).not.toHaveProperty("text");
+      expect(
+        rpc.mock.calls.filter(([, r]) => r.params.command.type === "verifyElementFocus"),
+      ).toHaveLength(2);
+    } finally {
+      controller.dispose();
+    }
+  });
+  it("rejects changed focus before selecting or inserting text", async () => {
+    const rpc = installPageRpc();
+    const original = rpc.getMockImplementation();
+    if (!original) throw new Error("fixture RPC missing");
+    rpc.mockImplementation(async (tab, request) =>
+      request.params.command.type === "verifyElementFocus"
+        ? {
+            version: 1,
+            id: request.id,
+            ok: false,
+            error: { code: "STALE_TARGET", message: "focus changed", retryable: false },
+          }
+        : original(tab, request),
+    );
+    const adapter = new FakeDebugger(),
+      controller = new CdpPageController(adapter, 60000);
+    try {
+      await expect(
+        createTrustedPageCommandSender(controller)(target, {
+          type: "input",
+          index: 2,
+          value: "replacement",
+        }),
+      ).rejects.toMatchObject({ code: "STALE_TARGET" });
+      expect(
+        adapter.commands.some(
+          (c) => c.method.startsWith("Input.") && c.method !== "Input.dispatchMouseEvent",
+        ),
+      ).toBe(false);
+    } finally {
+      controller.dispose();
+    }
+  });
   it("uses browser input events and reports trusted status", async () => {
     installPageRpc();
     const debuggerAdapter = new FakeDebugger();
