@@ -101,13 +101,13 @@ export async function readServerProject(
 }
 
 export const UPSTREAM_BASELINE = Object.freeze({
-  clientVersion: "0.79.3",
-  extensionVersion: "0.79.3",
-  clientSha256: "7ea0da7119bea1056768c0a11af19c1b02bc2c52d4c53f6fe95eb2c999cf30b8",
-  clientToolContractSha256: "563ff52dbe285f810a3ca49192f089aba1dcaeebcdf3e2e5c7f69d0877b7cde3",
+  clientVersion: "0.79.6",
+  extensionVersion: "0.79.6",
+  clientSha256: "1671c64725cce42febc986007067c0d8d8615ebba645207dee35ce5080053f52",
+  clientToolContractSha256: "9e303582eb45908e32c3993ac5b972344594d701cb0328e55a0218d94055f099",
   uiReferenceSha256: "7bf62b5d575fafc3e5c25bceae7b1d642277e728bc1176097d744d22363f58df",
-  behaviorTestsCount: 77,
-  behaviorTestsSha256: "ab1ed14b1a99b31ed17adbd499a1a4e0ac1d5955bb36cd3168312724cefe3789",
+  behaviorTestsCount: 78,
+  behaviorTestsSha256: "a73d837a9be8be568cdd3362d25d7dc498ede83b7b5b2ed1c4940585ee3366b1",
   clientTools: [
     "add_element",
     "analyze_image",
@@ -159,6 +159,7 @@ export const UPSTREAM_BASELINE = Object.freeze({
     "page_snapshot",
     "press_key",
     "read_result",
+    "record_reflection",
     "remove_element",
     "render_ui",
     "resolve_text",
@@ -331,6 +332,7 @@ const CLIENT_TOOL_DEFINITION_NAMES = [
   "MANAGE_SYSTEM_PROMPT_DEF",
   "MANAGE_SCRIPTS_DEF",
   "CALL_SCRIPT_DEF",
+  "RECORD_REFLECTION_DEF",
 ];
 
 const CLIENT_CAPABILITIES = Object.freeze({
@@ -607,6 +609,79 @@ function staticLiteral(node, sourceFile, label, bindings = new Map(), resolving 
   if (ts.isParenthesizedExpression(node)) {
     return staticLiteral(node.expression, sourceFile, label, bindings, resolving);
   }
+  if (ts.isElementAccessExpression(node)) {
+    const value = staticLiteral(node.expression, sourceFile, label, bindings, resolving);
+    const key = staticLiteral(node.argumentExpression, sourceFile, label, bindings, resolving);
+    if (!value || typeof value !== "object" || !Object.hasOwn(value, key))
+      throw new Error(`${label} references a non-static element`);
+    return value[key];
+  }
+  if (ts.isCallExpression(node) && ts.isPropertyAccessExpression(node.expression)) {
+    const access = node.expression;
+    if (
+      ts.isIdentifier(access.expression) &&
+      access.expression.text === "Object" &&
+      !bindings.has("Object") &&
+      node.arguments.length === 1
+    ) {
+      const value = staticLiteral(node.arguments[0], sourceFile, label, bindings, resolving);
+      if (
+        access.name.text === "entries" &&
+        value &&
+        typeof value === "object" &&
+        !Array.isArray(value)
+      )
+        return Object.entries(value);
+      if (
+        access.name.text === "fromEntries" &&
+        Array.isArray(value) &&
+        value.every(
+          (entry) => Array.isArray(entry) && entry.length === 2 && typeof entry[0] === "string",
+        )
+      )
+        return Object.fromEntries(value);
+    }
+    if (access.name.text === "map" && node.arguments.length === 1) {
+      const values = staticLiteral(access.expression, sourceFile, label, bindings, resolving);
+      const callback = node.arguments[0];
+      if (
+        !Array.isArray(values) ||
+        values.length > 1000 ||
+        !ts.isArrowFunction(callback) ||
+        callback.parameters.length !== 1 ||
+        ts.isBlock(callback.body)
+      )
+        throw new Error(`${label} has a non-static map`);
+      const parameter = callback.parameters[0].name;
+      if (
+        !ts.isArrayBindingPattern(parameter) ||
+        parameter.elements.some(
+          (element) =>
+            !ts.isBindingElement(element) ||
+            !ts.isIdentifier(element.name) ||
+            element.initializer ||
+            element.dotDotDotToken,
+        )
+      )
+        throw new Error(`${label} has an unsupported map parameter`);
+      return values.map((entry) => {
+        if (!Array.isArray(entry)) throw new Error(`${label} has a non-array map entry`);
+        const locals = new Map(bindings);
+        parameter.elements.forEach((element, index) => {
+          const value = entry[index];
+          if (typeof value !== "string" && typeof value !== "number")
+            throw new Error(`${label} has a non-primitive map binding`);
+          locals.set(
+            element.name.text,
+            typeof value === "string"
+              ? ts.factory.createStringLiteral(value)
+              : ts.factory.createNumericLiteral(value),
+          );
+        });
+        return staticLiteral(callback.body, sourceFile, label, locals, new Set());
+      });
+    }
+  }
   if (
     ts.isNewExpression(node) &&
     ts.isIdentifier(node.expression) &&
@@ -636,6 +711,16 @@ function staticLiteral(node, sourceFile, label, bindings = new Map(), resolving 
   if (ts.isObjectLiteralExpression(node)) {
     const value = {};
     for (const property of node.properties) {
+      if (ts.isShorthandPropertyAssignment(property) && !property.objectAssignmentInitializer) {
+        value[property.name.text] = staticLiteral(
+          property.name,
+          sourceFile,
+          label,
+          bindings,
+          resolving,
+        );
+        continue;
+      }
       if (ts.isSpreadAssignment(property)) {
         const spread = staticLiteral(
           property.expression,

@@ -2,7 +2,7 @@ import { z } from "zod";
 import { AgentStatusNotebookSchema } from "./agent-status";
 import { ArtifactIdSchema, ConversationIdSchema, MessageIdSchema, ToolCallIdSchema } from "./ids";
 import { ContextCalibrationMapSchema } from "./providers";
-import { AgentRunSchema } from "./runs";
+import { AgentRunSchema, RunModeSchema } from "./runs";
 import { ToolCallStatusSchema, ToolOutputTrustSchema } from "./tools";
 import { UserInputRequestSchema } from "./user-input";
 
@@ -350,6 +350,7 @@ export const ConversationSchema = z.preprocess(
       ephemeralTask: z.boolean().optional(),
       autoSteerPrompt: z.string().trim().max(4_000).optional(),
       modelOverride: ConversationModelSchema.optional(),
+      executionMode: RunModeSchema.optional(),
       agentStatus: AgentStatusNotebookSchema.optional(),
       stats: z
         .object({

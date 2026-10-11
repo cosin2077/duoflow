@@ -20,7 +20,9 @@ import { type TaskCriterion, type TaskOutcome, TaskOutcomeSchema } from "./task-
 export interface AgentSource {
   current(): Promise<AgentSessionSnapshot | undefined>;
   list(): Promise<AgentSessionSnapshot[]>;
-  create(): Promise<AgentSessionSnapshot>;
+  create(
+    conversationId?: import("@web-assist/contracts").ConversationId,
+  ): Promise<AgentSessionSnapshot>;
   start(
     prompt: string,
     draftRunId?: AgentRun["id"],
@@ -44,6 +46,10 @@ export interface AgentSource {
   getConversationModel?(
     runId: AgentRun["id"],
   ): Promise<{ model: string; defaultModel: string; source: "session" | "default" }>;
+  setConversationPermission?(
+    runId: AgentRun["id"],
+    mode: import("@web-assist/contracts").RunMode | undefined,
+  ): Promise<AgentSessionSnapshot>;
   setConversationModel?(
     runId: AgentRun["id"],
     model: string | undefined,
@@ -105,6 +111,14 @@ function parseOptionalSnapshot(value: unknown): AgentSessionSnapshot | undefined
 }
 
 export const chromeAgentSource: AgentSource = {
+  async setConversationPermission(runId, mode) {
+    return AgentSessionSnapshotSchema.parse(
+      await createChromeRpcClient().call("agent.permission.set", {
+        runId,
+        ...(mode === undefined ? {} : { mode }),
+      }),
+    );
+  },
   async getConversationModel(runId) {
     return z
       .object({
@@ -144,8 +158,13 @@ export const chromeAgentSource: AgentSource = {
       await createChromeRpcClient().call("agent.list", {}),
     );
   },
-  async create() {
-    return AgentSessionSnapshotSchema.parse(await createChromeRpcClient().call("agent.new", {}));
+  async create(conversationId) {
+    return AgentSessionSnapshotSchema.parse(
+      await createChromeRpcClient().call(
+        "agent.new",
+        conversationId === undefined ? {} : { conversationId },
+      ),
+    );
   },
   async start(prompt, draftRunId, artifactIds = [], environment, conversationId) {
     return AgentSessionSnapshotSchema.parse(

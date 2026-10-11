@@ -610,3 +610,23 @@ test("tool audit reads literal Set enums and nested schema references without ex
     /non-static property/u,
   );
 });
+
+test("extracts bounded literal map schemas without running upstream code", async () => {
+  const { toolContractsInDefinitions } = await loadAuditModule();
+  const source = `const LIMITS={title:160,context:2000}; const RECORD_REFLECTION_DEF={function:{name:"record_reflection",parameters:{type:"object",properties:{...Object.fromEntries(Object.entries(LIMITS).map(([name,maxLength])=>[name,{type:"string",maxLength,description:{title:"Title",context:"Context"}[name]}]))}}}};`;
+  const contracts = toolContractsInDefinitions(source, ["RECORD_REFLECTION_DEF"]);
+  assert.deepEqual(contracts[0].schema.properties.title, {
+    type: "string",
+    maxLength: 160,
+    description: "Title",
+  });
+  assert.throws(() =>
+    toolContractsInDefinitions(
+      source.replace("=>[name,", "=>dangerous([name,").replace("}[name]}]))", "}[name]}])))"),
+      ["RECORD_REFLECTION_DEF"],
+    ),
+  );
+  assert.throws(() =>
+    toolContractsInDefinitions(`const Object={};${source}`, ["RECORD_REFLECTION_DEF"]),
+  );
+});

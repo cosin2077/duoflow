@@ -48,6 +48,7 @@ import {
   type PermissionName,
   permissionUpdate,
 } from "./permission-state";
+import { ReflectionSettings } from "./ReflectionSettings";
 import { ServerView } from "./ServerView";
 import { SettingsCloseConfirmation } from "./SettingsCloseConfirmation";
 import { SettingsHeader } from "./SettingsHeader";
@@ -80,6 +81,7 @@ const categoryBySection: Record<string, (typeof settingsCategories)[number][0]> 
   shortcuts: "interaction",
   "conversation-export": "interaction",
   trajectory: "interaction",
+  reflections: "interaction",
   extensions: "extensions",
   "page-extensions": "extensions",
   "page-source-control": "extensions",
@@ -778,6 +780,7 @@ export function SettingsView({
                 save({ ...settingsRef.current, agent }, settingsSource.saveAgent(agent))
               }
             />
+            <ReflectionSettings />
             <ExtensionsView
               settings={settings.extensions}
               {...(siteOrigin === undefined ? {} : { siteOrigin })}

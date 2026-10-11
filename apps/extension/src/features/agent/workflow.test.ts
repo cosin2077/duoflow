@@ -281,6 +281,62 @@ describe("AgentWorkflow", () => {
     });
     expect((await workflow.getSnapshot(started.run.id))?.run.status).toBe("completed");
   });
+  it("persists per-conversation permission and freezes full access for each accepted run", async () => {
+    const database = createDatabase(),
+      supervisor = await AgentSupervisor.open(database);
+    let executionMode: "autonomous" | "guarded" = "autonomous",
+      fullAccessEnabled = true;
+    const gate = Promise.withResolvers<void>();
+    let hold = false;
+    const workflow = new AgentWorkflow({
+      database,
+      supervisor,
+      loadProviderProfile: async () => profile,
+      loadAgentSettings: async () => ({ executionMode, fullAccessEnabled }),
+      createProvider: () => ({
+        profile,
+        async *stream() {
+          if (hold) await gate.promise;
+          yield { type: "text" as const, delta: "done" };
+          yield { type: "finish" as const, reason: "stop" };
+        },
+      }),
+      tools: [],
+      dispatchTool: async () => {
+        throw new Error("no tools");
+      },
+    });
+    const draft = await workflow.createDraft(target());
+    const changed = await workflow.setConversationPermission(draft.run.id, "guarded");
+    expect(changed.conversation.executionMode).toBe("guarded");
+    hold = true;
+    const first = await workflow.continueDraft(draft.run.id, "first", target());
+    expect(first.run).toMatchObject({ mode: "guarded", fullAccessEnabled: false });
+    await expect(workflow.setConversationPermission(first.run.id, "autonomous")).rejects.toThrow();
+    gate.resolve();
+    await workflow.waitForIdle(first.run.id);
+    hold = false;
+    const other = await workflow.createDraft(target());
+    expect(other.conversation.executionMode).toBeUndefined();
+    await workflow.setConversationPermission(first.run.id, "read_only");
+    const second = await workflow.continueDraft(first.run.id, "second", target());
+    expect(second.run).toMatchObject({ mode: "read_only", fullAccessEnabled: false });
+    await workflow.waitForIdle(second.run.id);
+    await workflow.setConversationPermission(second.run.id, undefined);
+    executionMode = "guarded";
+    fullAccessEnabled = false;
+    const third = await workflow.continueDraft(second.run.id, "third", target());
+    expect(third.run).toMatchObject({ mode: "guarded", fullAccessEnabled: false });
+    await workflow.waitForIdle(third.run.id);
+    const save = vi
+      .spyOn(database.conversations, "put")
+      .mockRejectedValueOnce(new Error("save failed"));
+    await expect(workflow.setConversationPermission(third.run.id, "autonomous")).rejects.toThrow(
+      "save failed",
+    );
+    save.mockRestore();
+    expect((await workflow.getSnapshot(third.run.id))?.conversation.executionMode).toBeUndefined();
+  });
   it("applies /model to subsequent tasks and keeps a running task on its captured model", async () => {
     const database = createDatabase(),
       supervisor = await AgentSupervisor.open(database);

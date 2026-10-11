@@ -1,0 +1,80 @@
+import type { RunMode } from "@web-assist/contracts";
+import { Eye, Play, Settings, Shield } from "lucide-react";
+import { useState } from "react";
+import { ActionMenu } from "./ActionMenu";
+
+export interface ConversationPermissionProps {
+  mode?: RunMode | undefined;
+  disabled?: boolean | undefined;
+  onChange(mode: RunMode | undefined): Promise<void>;
+  onSaving?(saving: boolean): void;
+}
+const options = [
+  {
+    mode: undefined,
+    label: "跟随全局设置",
+    description: "使用插件设置中的运行权限",
+    Icon: Settings,
+  },
+  { mode: "read_only", label: "只读", description: "仅允许读取，不修改页面或数据", Icon: Eye },
+  {
+    mode: "guarded",
+    label: "按需确认",
+    description: "浏览与普通交互直接执行；提交、写入和代码需确认",
+    Icon: Shield,
+  },
+  {
+    mode: "autonomous",
+    label: "自动执行",
+    description: "允许提交、写入和代码执行；强制确认项仍会询问",
+    Icon: Play,
+  },
+] as const;
+export function ConversationPermission({
+  mode,
+  disabled,
+  onChange,
+  onSaving,
+}: ConversationPermissionProps) {
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string>();
+  const selected = options.find((option) => option.mode === mode) ?? options[0];
+  return (
+    <div className="wa-permission-control">
+      <ActionMenu
+        label={`会话运行权限：${selected.label}`}
+        icon={<selected.Icon aria-hidden="true" size={18} />}
+        disabled={disabled || saving}
+      >
+        {options.map((option) => (
+          <button
+            key={option.label}
+            type="button"
+            role="menuitemradio"
+            title={option.label}
+            aria-description={option.description}
+            aria-checked={option.mode === mode}
+            disabled={disabled || saving}
+            onClick={(event) => {
+              if (!event.nativeEvent.isTrusted || disabled || saving) return;
+              setSaving(true);
+              onSaving?.(true);
+              setError(undefined);
+              void onChange(option.mode)
+                .catch((cause: unknown) =>
+                  setError(cause instanceof Error ? cause.message : "权限保存失败"),
+                )
+                .finally(() => {
+                  setSaving(false);
+                  onSaving?.(false);
+                });
+            }}
+          >
+            <option.Icon aria-hidden="true" size={16} />
+          </button>
+        ))}
+      </ActionMenu>
+      {error ? <span role="alert">{error}</span> : null}
+    </div>
+  );
+}

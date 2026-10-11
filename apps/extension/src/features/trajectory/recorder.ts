@@ -1,5 +1,5 @@
 import type { AgentRun, CanonicalMessage, SettingsSnapshot } from "@web-assist/contracts";
-import { SettingsSnapshotSchema } from "@web-assist/contracts";
+import { domainError, SettingsSnapshotSchema } from "@web-assist/contracts";
 import Dexie from "dexie";
 import type {
   TrajectoryEventRecord,
@@ -172,6 +172,13 @@ function textSecrets(settings: SettingsSnapshot): string[] {
     if (value) values.add(value);
   }
   return [...values].sort((left, right) => right.length - left.length);
+}
+
+/** Reuses the bounded credential scanner for independent local diagnostic logs. */
+export function sanitizeDiagnosticData(value: unknown, settings?: SettingsSnapshot): unknown {
+  const result = encodeValue(value, settings ? textSecrets(settings) : [], true);
+  if (result.missing) throw domainError("INVALID_MESSAGE", "诊断内容无法完整脱敏");
+  return result.data;
 }
 
 function redactText(

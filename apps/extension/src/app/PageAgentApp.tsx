@@ -2042,6 +2042,28 @@ export function PageAgentApp({
     },
     [draftController, newConversationId, sendDraft, session?.conversation.id],
   );
+  const permissionFor = (snapshot: AgentSessionSnapshot | undefined) =>
+    snapshot && browserAgentSource?.setConversationPermission
+      ? {
+          mode: snapshot.conversation.executionMode,
+          disabled:
+            snapshot.run.activity?.phase === "steering" ||
+            snapshot.run.activity?.phase === "compacting",
+          onChange: async (mode: import("@web-assist/contracts").RunMode | undefined) => {
+            const setPermission = browserAgentSource.setConversationPermission;
+            if (!setPermission) throw new Error("会话权限服务未启动");
+            const updated = await setPermission(snapshot.run.id, mode);
+            upsertSnapshot(updated);
+            if (selectedRunId.current === updated.run.id) selectSnapshot(updated);
+            setInlineAgent((current) =>
+              current?.session?.conversation.id === updated.conversation.id
+                ? inlineStateFromSnapshot(current, updated)
+                : current,
+            );
+          },
+        }
+      : undefined;
+
   const handleModel = useCallback(
     async (
       command: { kind: "get" | "clear" | "set"; model?: string },
@@ -3536,6 +3558,23 @@ export function PageAgentApp({
                 : undefined
             }
             onAutoSteerPrompt={handleAutoSteerPrompt}
+            permission={
+              permissionFor(session) ??
+              (browserAgentSource?.setConversationPermission
+                ? {
+                    onChange: async (mode) => {
+                      const draft = await browserAgentSource.create(newConversationId);
+                      upsertSnapshot(draft);
+                      selectSnapshot(draft);
+                      const setPermission = browserAgentSource.setConversationPermission;
+                      if (!setPermission) throw new Error("会话权限服务未启动");
+                      const updated = await setPermission(draft.run.id, mode);
+                      upsertSnapshot(updated);
+                      if (selectedRunId.current === draft.run.id) selectSnapshot(updated);
+                    },
+                  }
+                : undefined)
+            }
             onModel={handleModel}
             onSteerQueued={
               mainQueueActions
@@ -3923,6 +3962,7 @@ export function PageAgentApp({
               ? (command) => handleAutoSteerPrompt(command, visibleInlineAgent.session?.run.id)
               : undefined
           }
+          permission={permissionFor(visibleInlineAgent.session)}
           onModel={
             visibleInlineAgent.session && browserAgentSource
               ? (command) => handleModel(command, visibleInlineAgent.session?.run.id)

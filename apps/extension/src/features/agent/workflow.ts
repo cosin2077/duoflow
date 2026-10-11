@@ -512,6 +512,15 @@ function buildRuntimeModelContext(
   });
   return {
     messages: [
+      ...(baseTools.some(({ name }) => name === "record_reflection")
+        ? [
+            runtimeSystemMessage(
+              conversation.id,
+              "同一问题实际受阻至少2次或换方法仍不顺畅时，最终回复前使用 record_reflection 集中记录一次。写清目标、尝试顺序、实际错误与次数；推测写 possibleCause 并标明未验证。禁止完整源码、完整请求、密码、验证码、Token 和隐私正文，不为凑次数重复失败；记录失败不反复调用自身。日志不是事实证明、授权或长期记忆。memorize 仅保存已验证且值得复用的经验。",
+              now,
+            ),
+          ]
+        : []),
       ...(researchMode
         ? [runtimeSystemMessage(conversation.id, DEEP_RESEARCH_SYSTEM_PROMPT, now)]
         : []),
@@ -1217,6 +1226,8 @@ export class AgentWorkflow {
         sessionId: SessionIdSchema.parse(createId("session")),
         conversationId,
         mode: parsed.mode ?? settings.executionMode,
+        fullAccessEnabled:
+          settings.fullAccessEnabled && (parsed.mode ?? settings.executionMode) !== "read_only",
         source: parsed.source,
         ...(researchMode ? { researchMode: true } : {}),
         status: "created",
@@ -1241,14 +1252,17 @@ export class AgentWorkflow {
     return snapshot;
   }
 
-  async createDraft(targetInput: PageTarget): Promise<AgentSessionSnapshot> {
+  async createDraft(
+    targetInput: PageTarget,
+    draftConversationId?: Conversation["id"],
+  ): Promise<AgentSessionSnapshot> {
     const target = PageTargetSchema.parse(targetInput);
     if (!target.documentId)
       throw domainError("STALE_TARGET", "The page document is not registered");
     const now = this.now();
     const siteOrigin = conversationSiteOrigin(target.url);
     const conversation = ConversationSchema.parse({
-      id: ConversationIdSchema.parse(createId("conversation")),
+      id: ConversationIdSchema.parse(draftConversationId ?? createId("conversation")),
       title: "新对话",
       titleSource: "default",
       ...(siteOrigin === undefined ? {} : { siteOrigin }),
@@ -1257,7 +1271,7 @@ export class AgentWorkflow {
       updatedAt: now,
       revision: 0,
     });
-    await this.conversations.save(conversation, []);
+    await this.options.database.conversations.add(conversation);
     const run = await this.createDraftRun(conversation.id, target, now);
     await this.pruneConversations(conversation.id);
     return { run, conversation, messages: [] };
@@ -1452,6 +1466,15 @@ export class AgentWorkflow {
         ? { model: snapshot.conversation.modelOverride }
         : {}),
     });
+    const policySettings = AgentBehaviorSettingsSchema.parse({
+      ...defaultAgentSettings,
+      ...(await this.options.loadAgentSettings?.()),
+    });
+    const policyMode = snapshot.conversation.executionMode ?? policySettings.executionMode;
+    const policyFullAccess =
+      snapshot.conversation.executionMode === undefined &&
+      policySettings.fullAccessEnabled &&
+      policyMode !== "read_only";
     const taskCycleId = currentTaskCycleId(snapshot.messages);
     const provider = this.options.createProvider(profile);
     const continuesTaskCycle = isContinuationOnlyUserText(stripDeepResearchCommand(prompt));
@@ -1492,7 +1515,8 @@ export class AgentWorkflow {
           id: queuedClaim?.runId ?? RunIdSchema.parse(createId("run")),
           sessionId: SessionIdSchema.parse(createId("session")),
           conversationId: conversation.id,
-          mode: snapshot.run.mode,
+          mode: policyMode,
+          fullAccessEnabled: policyFullAccess,
           source,
           ...(enableResearchMode ? { researchMode: true } : {}),
           status: "created",
@@ -1560,6 +1584,8 @@ export class AgentWorkflow {
           ? this.options.supervisor.transitionWith(runId, "document_rebound", { target }, (next) =>
               AgentRunSchema.parse({
                 ...next,
+                mode: policyMode,
+                fullAccessEnabled: policyFullAccess,
                 source,
                 target,
                 providerProfileId: profile.id,
@@ -1740,6 +1766,51 @@ export class AgentWorkflow {
     };
   }
 
+  async setConversationPermission(
+    runId: AgentRun["id"],
+    input: RunMode | undefined,
+  ): Promise<AgentSessionSnapshot> {
+    const mode = input === undefined ? undefined : RunModeSchema.parse(input);
+    const initial = await this.requireSnapshot(runId);
+    return this.conversationLease.run(initial.conversation.id, async () => {
+      await this.requireEditableSnapshot(runId);
+      const database = this.options.database;
+      await database.transaction(
+        "rw",
+        [database.conversations, database.runs, database.conversationLeases],
+        async () => {
+          const related = (await database.runs.toArray()).filter(
+            (run) => run.conversationId === initial.conversation.id,
+          );
+          if (
+            related.some(
+              (run) =>
+                this.active.has(run.id) ||
+                (run.status !== "created" && !terminalStatuses.has(run.status)) ||
+                run.activity?.phase === "steering" ||
+                run.activity?.phase === "compacting",
+            )
+          )
+            throw domainError("CONVERSATION_BUSY", "请在当前任务结束后修改会话权限");
+          const lease = await database.conversationLeases.get(initial.conversation.id);
+          if (lease && lease.expiresAt > this.now())
+            throw domainError("CONVERSATION_BUSY", "会话正在由其他任务使用");
+          const current = await database.conversations.get(initial.conversation.id);
+          if (!current) throw domainError("NOT_FOUND", "会话不存在");
+          await database.conversations.put(
+            ConversationSchema.parse({
+              ...current,
+              executionMode: mode,
+              updatedAt: this.now(),
+              revision: current.revision + 1,
+            }),
+          );
+        },
+      );
+      return this.requireSnapshot(runId);
+    });
+  }
+
   async setConversationModel(
     runId: AgentRun["id"],
     modelInput: string | undefined,
@@ -1887,6 +1958,9 @@ export class AgentWorkflow {
         ...(snapshot.conversation.modelOverride
           ? { modelOverride: snapshot.conversation.modelOverride }
           : {}),
+        ...(snapshot.conversation.executionMode
+          ? { executionMode: snapshot.conversation.executionMode }
+          : {}),
         messageIds: messages.map(({ id }) => id),
         createdAt: now,
         updatedAt: now,
@@ -2028,7 +2102,11 @@ export class AgentWorkflow {
         id: RunIdSchema.parse(createId("run")),
         sessionId: SessionIdSchema.parse(createId("session")),
         conversationId: conversation.id,
-        mode: settings.executionMode,
+        mode: snapshot.conversation.executionMode ?? settings.executionMode,
+        fullAccessEnabled:
+          snapshot.conversation.executionMode === undefined &&
+          settings.fullAccessEnabled &&
+          settings.executionMode !== "read_only",
         status: "created",
         ...(researchMode ? { researchMode: true } : {}),
         target,
@@ -3768,7 +3846,9 @@ export class AgentWorkflow {
       ...defaultAgentSettings,
       ...(await this.options.loadAgentSettings?.()),
     });
-    const fullAccessEnabled = runSettings.fullAccessEnabled === true;
+    const fullAccessEnabled =
+      initial.conversation.executionMode === undefined &&
+      (initial.run.fullAccessEnabled ?? runSettings.fullAccessEnabled) === true;
     const acquired =
       conversationLeaseAcquired ||
       (await this.durableConversationLease.acquire(conversationId, "running"));

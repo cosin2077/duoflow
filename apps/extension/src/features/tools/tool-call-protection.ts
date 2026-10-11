@@ -2,11 +2,13 @@ import {
   type CanonicalMessage,
   CanonicalMessageSchema,
   domainError,
+  type SettingsSnapshot,
   type ToolCall,
   ToolCallSchema,
 } from "@web-assist/contracts";
 
 import { extensionRevision } from "../agent/extension-source-protection";
+import { sanitizeReflectionData } from "../agent/reflection-log";
 import { projectExtensionCallArguments } from "./extension-call-protection";
 import type { SessionStorageArea } from "./grants";
 
@@ -33,7 +35,17 @@ function protectedHeaders(call: Pick<ToolCall, "name" | "arguments">): unknown {
   return Object.keys(filtered).length === 0 ? undefined : filtered;
 }
 
-function redactArguments(call: Pick<ToolCall, "name" | "arguments">): Record<string, unknown> {
+function redactArguments(
+  call: Pick<ToolCall, "name" | "arguments">,
+  settings?: SettingsSnapshot,
+): Record<string, unknown> {
+  if (call.name === "record_reflection") {
+    try {
+      return sanitizeReflectionData(call.arguments, settings) as Record<string, unknown>;
+    } catch {
+      return { omitted: "反思参数无法完整脱敏" };
+    }
+  }
   const extension = projectExtensionCallArguments(call.name, call.arguments);
   if (extension) return extension;
   const headers = protectedHeaders(call);
@@ -46,9 +58,14 @@ function redactArguments(call: Pick<ToolCall, "name" | "arguments">): Record<str
   return { ...visible, headerNames };
 }
 
-export function createSessionToolCallProtection(storage: SessionStorageArea) {
+export function createSessionToolCallProtection(
+  storage: SessionStorageArea,
+  getSettings?: () => SettingsSnapshot | undefined,
+) {
   return {
     async protect(call: ToolCall): Promise<ToolCall> {
+      if (call.name === "record_reflection")
+        return ToolCallSchema.parse({ ...call, arguments: redactArguments(call, getSettings?.()) });
       const visible = projectExtensionCallArguments(call.name, call.arguments);
       if (visible) {
         if (call.arguments.protectedArguments !== true)
@@ -131,10 +148,13 @@ export function createSessionToolCallProtection(storage: SessionStorageArea) {
                   typeof call.arguments === "object" &&
                   call.arguments !== null &&
                   !Array.isArray(call.arguments)
-                    ? redactArguments({
-                        name: call.name,
-                        arguments: call.arguments as Record<string, unknown>,
-                      })
+                    ? redactArguments(
+                        {
+                          name: call.name,
+                          arguments: call.arguments as Record<string, unknown>,
+                        },
+                        getSettings?.(),
+                      )
                     : call.arguments,
               })),
             }),
@@ -143,7 +163,7 @@ export function createSessionToolCallProtection(storage: SessionStorageArea) {
           : {
               toolCalls: message.toolCalls.map((call) => ({
                 ...call,
-                arguments: redactArguments(call),
+                arguments: redactArguments(call, getSettings?.()),
               })),
             }),
       });

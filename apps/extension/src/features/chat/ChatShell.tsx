@@ -84,6 +84,7 @@ export interface ChatShellProps {
   onSteer?: ((message: string) => Promise<boolean | undefined> | boolean | undefined) | undefined;
   onAutoSteerPrompt?: ComposerProps["onAutoSteerPrompt"] | undefined;
   onModel?: ComposerProps["onModel"] | undefined;
+  permission?: ComposerProps["permission"] | undefined;
   onSteerQueued?: ((id: QueuedInstructionId) => void) | undefined;
   onUpdateQueued?:
     | ((id: QueuedInstructionId, content: string, researchMode?: boolean) => void)
@@ -191,6 +192,7 @@ export function ChatShell({
   onSteer,
   onAutoSteerPrompt,
   onModel,
+  permission,
   onSteerQueued,
   onUpdateQueued,
   onRemoveQueued,
@@ -510,6 +512,7 @@ export function ChatShell({
       ) : null}
       {draftView ? (
         <Composer
+          permission={permission}
           running={active.includes(status)}
           stopping={stopping}
           activityPhase={activity?.phase}

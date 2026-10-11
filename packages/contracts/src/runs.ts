@@ -151,6 +151,7 @@ export const AgentRunSchema = z
     sessionId: SessionIdSchema,
     conversationId: ConversationIdSchema,
     mode: RunModeSchema,
+    fullAccessEnabled: z.boolean().optional(),
     source: AgentRunSourceSchema.optional(),
     researchMode: z.boolean().optional(),
     status: RunStatusSchema,

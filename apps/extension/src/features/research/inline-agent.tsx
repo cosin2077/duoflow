@@ -30,6 +30,7 @@ import { ApprovalPrompt } from "../chat/ApprovalPrompt";
 import { AttachmentDropOverlay, useAttachmentDrop } from "../chat/AttachmentDropZone";
 import { AttachmentTray, clipboardFiles, pastedTextAttachment } from "../chat/AttachmentTray";
 import type { ComposerProps } from "../chat/Composer";
+import { ConversationPermission } from "../chat/ConversationPermission";
 import type { ConversationDraftController } from "../chat/draft-controller";
 import { type MessageActionResult, MessageList } from "../chat/MessageList";
 import { MessageQueue } from "../chat/MessageQueue";
@@ -96,6 +97,7 @@ export function InlineAgentCard({
   onStop,
   onAutoSteerPrompt,
   onModel,
+  permission,
   onCompact,
   onNewConversation,
   stopping = false,
@@ -134,11 +136,13 @@ export function InlineAgentCard({
   onStop?: (() => void) | undefined;
   onAutoSteerPrompt?: ComposerProps["onAutoSteerPrompt"] | undefined;
   onModel?: ComposerProps["onModel"] | undefined;
+  permission?: ComposerProps["permission"] | undefined;
   onCompact?: ComposerProps["onCompact"] | undefined;
   onNewConversation?: (() => void) | undefined;
   stopping?: boolean;
   onClose(): void;
 }) {
+  const [permissionSaving, setPermissionSaving] = useState(false);
   const [attachmentError, setAttachmentError] = useState<string>();
   const [pendingAttachments, setPendingAttachments] = useState(0);
   const [followRequest, setFollowRequest] = useState(0);
@@ -409,6 +413,7 @@ export function InlineAgentCard({
       <form
         onSubmit={(event) => {
           event.preventDefault();
+          if (permissionSaving) return;
           if (stopAvailable && onStop) {
             onStop();
             return;
@@ -614,14 +619,21 @@ export function InlineAgentCard({
             onClick={() => setResearchArmed((armed) => !armed)}
           >
             <Search aria-hidden="true" size={15} />
-            <span>深度调研</span>
           </button>
+          {permission ? (
+            <ConversationPermission
+              {...permission}
+              disabled={permission.disabled || mode === "loading" || stopping}
+              onSaving={setPermissionSaving}
+            />
+          ) : null}
           <button
             className="wa-icon-button wa-inline-submit"
             type={stopping ? "button" : "submit"}
             aria-label={stopping ? "停止中" : stopAvailable ? "停止运行" : "发送 Inline 问题"}
             disabled={
               stopping ||
+              permissionSaving ||
               (pendingAttachments > 0 && !stopAvailable) ||
               (mode !== "loading" &&
                 !draftView?.draft.text.trim() &&
