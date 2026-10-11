@@ -47,7 +47,16 @@ export function registerEnhancedControlTool(
     const executionContext = {
       runId: call.runId,
       site: context.site,
-      target: context.target,
+      target: {
+        tabId: context.target.tabId,
+        frameId: context.target.frameId,
+        ...(context.target.documentId === undefined
+          ? {}
+          : { documentId: context.target.documentId }),
+        ...(context.target.chromeDocumentId === undefined
+          ? {}
+          : { chromeDocumentId: context.target.chromeDocumentId }),
+      },
       approvalGranted: context.approvalGranted === true,
       ...(context.signal ? { signal: context.signal } : {}),
       beforeInject: async () => {

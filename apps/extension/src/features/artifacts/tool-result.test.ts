@@ -1,7 +1,7 @@
 import "fake-indexeddb/auto";
 import { Blob as NodeBlob } from "node:buffer";
 import { projectToolOutput } from "@web-assist/agent-core";
-import { ArtifactIdSchema } from "@web-assist/contracts";
+import { ArtifactIdSchema, isImageToolObservation } from "@web-assist/contracts";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { WebAssistDatabase } from "../../platform/storage/database";
 import { readBlobBytes } from "./blob-bytes";
@@ -30,6 +30,100 @@ const context = {
 };
 
 describe("generated image delivery", () => {
+  it("uses the same bounded image exception in isolated script transport", () => {
+    const isolated = new Function(
+      `return (${isImageToolObservation.toString()})`,
+    )() as typeof isImageToolObservation;
+    const image = JSON.stringify({
+      ok: true,
+      id: "callable",
+      revision: 1,
+      result: { resultType: "asset", dataUrl: `data:image/png;base64,${"A".repeat(300000)}` },
+    });
+    expect(isolated(image)).toBe(true);
+    expect(isolated(JSON.stringify({ text: "A".repeat(300000) }))).toBe(false);
+    expect(
+      isolated(
+        JSON.stringify({
+          resultType: "asset",
+          dataUrl: "data:text/plain,a",
+          content: "A".repeat(300000),
+        }),
+      ),
+    ).toBe(false);
+    expect(
+      isolated(
+        JSON.stringify({
+          resultType: "asset",
+          dataUrl: `data:image/png;base64,${"A".repeat(21 * 1024 * 1024)}`,
+        }),
+      ),
+    ).toBe(false);
+  });
+  it("delivers generic screenshots with coordinate metadata and transient model attachments", async () => {
+    const { artifacts } = setup();
+    const observation = JSON.stringify({
+      resultType: "screenshot",
+      dataUrl,
+      hdUrl: dataUrl,
+      thumbUrl: dataUrl,
+      width: 1,
+      height: 1,
+      area: "element",
+      coord_space: "element",
+      coord_scale: 2,
+      coord_scale_y: 3,
+      origin_x: 10,
+      origin_y: 20,
+    });
+    const delivered = await createToolResultNormalizer({ artifacts, fetch })(
+      { observation },
+      context,
+    );
+    expect(delivered.modelArtifactIds).toEqual(delivered.artifactIds);
+    expect(JSON.parse(delivered.observation)).toMatchObject({
+      resultType: "screenshot",
+      coord_scale_y: 3,
+      origin_x: 10,
+      saved: true,
+    });
+    expect(delivered.observation).not.toContain(png);
+    expect(
+      projectToolOutput({ tool: "custom_screenshot", trust: "page", observation }),
+    ).not.toContain(png);
+    const interpreted = await createToolResultNormalizer({
+      artifacts,
+      fetch,
+      shouldInterpretScreenshot: async () => true,
+      interpretScreenshot: async () => "截图中有按钮",
+    })({ observation }, context);
+    expect(interpreted.modelArtifactIds).toEqual([]);
+    expect(interpreted.observation).toContain("截图中有按钮");
+  });
+  it("delivers a callable script receipt while preserving its identity and stripping nested pixels", async () => {
+    const { artifacts } = setup();
+    const observation = JSON.stringify({
+      ok: true,
+      id: "image-script",
+      revision: 3,
+      result: { resultType: "asset", dataUrl },
+    });
+    expect(
+      projectToolOutput({ tool: "call_script", trust: "generated-data", observation }),
+    ).not.toContain(png);
+    const delivered = await createToolResultNormalizer({ artifacts, fetch })(
+      { observation },
+      context,
+    );
+    expect(JSON.parse(delivered.observation)).toMatchObject({
+      ok: true,
+      id: "image-script",
+      revision: 3,
+      result: { resultType: "asset", saved: true },
+    });
+    expect(delivered.artifactIds).toHaveLength(1);
+    expect(delivered.observation).not.toContain(png);
+  });
   it("stores actual image bytes for user preview/download and keeps them out of model context", async () => {
     const { db, artifacts } = setup();
     const fetchImage = vi.fn(fetch);

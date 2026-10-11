@@ -5,6 +5,7 @@ import {
   AgentStorageListResultSchema,
   AgentStoragePutResultSchema,
   ConversationIdSchema,
+  canonicalSha256Digest,
   createId,
   DomainErrorSchema,
   domainError,
@@ -693,7 +694,7 @@ export default defineBackground(() => {
   void appsConnections.migrateLegacy().catch(() => undefined);
   const appsJournal = new AppsOperationJournal(
     createChromeStorageArea(chrome.storage.local),
-    `extension-${crypto.randomUUID()}`,
+    "extension-local",
   );
   const appsRegistry = new AppsOperationRegistry(
     appsConnections,
@@ -718,6 +719,7 @@ export default defineBackground(() => {
       }),
     ],
     appsJournal,
+    "extension-local",
   );
   const supervisor = recoverPendingRestore(database, settings).then(() =>
     AgentSupervisor.open(database),
@@ -2018,6 +2020,8 @@ export default defineBackground(() => {
     context: DispatchContext,
   ) => {
     context.signal?.throwIfAborted();
+    const executionCall = await toolCallProtection.restore(call);
+    context.signal?.throwIfAborted();
     const origin = new URL(context.site).origin;
     const grant = await grants.issue({
       runId: call.runId,
@@ -2025,6 +2029,10 @@ export default defineBackground(() => {
       capabilities: [call.name],
       definitionDigest: call.definitionDigest,
       toolCallId: call.id,
+      requestDigest: await canonicalSha256Digest({
+        arguments: executionCall.arguments,
+        approvalContext: executionCall.approvalContext ?? null,
+      }),
       ttlMs: 10 * 60 * 1_000,
       replayAllowed: false,
     });
@@ -2098,7 +2106,15 @@ export default defineBackground(() => {
       }
       return true;
     },
-    createToolResultNormalizer({ artifacts, fetch }),
+    createToolResultNormalizer({
+      artifacts,
+      fetch,
+      interpretScreenshot,
+      shouldInterpretScreenshot: async (site) =>
+        (await modelCapabilities.getVisionSupportFor(
+          await loadProviderProfile(undefined, site),
+        )) === "unsupported",
+    }),
   );
   executeStoredScript = createCallableScriptExecutor({
     executor: enhancedControl,
@@ -2481,7 +2497,8 @@ export default defineBackground(() => {
         requiresToolApproval: async (call, context) => {
           if (call.name === "call_script")
             return { context: await scriptApprovalContext(scriptTools, call, context) };
-          if (await toolDispatcher.requiresApproval(call, context)) return true;
+          const requirement = await toolDispatcher.approvalRequirement(call, context);
+          if (requirement) return requirement;
           return evaluateCoordinateClickApproval(pageCommandSender, call, context);
         },
         authorizeTool: issueExactToolGrant,
@@ -2513,21 +2530,28 @@ export default defineBackground(() => {
           const serverSettings = (await settings.getSnapshot()).services.server;
           await Promise.all([
             ...toolCalls.flatMap((call) =>
-              call.approvalContext?.kind === "server_shell"
-                ? [
-                    denyServerShellApproval(server, serverSettings, call.approvalContext).catch(
-                      () => undefined,
-                    ),
-                  ]
-                : [],
+              call.approvalContext?.kind === "apps_operation"
+                ? [appsRegistry.cancelApproval(call.approvalContext).catch(() => undefined)]
+                : call.approvalContext?.kind === "server_shell"
+                  ? [
+                      denyServerShellApproval(server, serverSettings, call.approvalContext).catch(
+                        () => undefined,
+                      ),
+                    ]
+                  : [],
             ),
             enhancedControl.cleanupRun(runId),
+            appsRegistry.retireApprovals(runId),
             Promise.resolve(privilegedCustomToolFetch.revokeRun(runId)),
             cleanupPageModifications(pageCommandSender, run?.target, runId),
             ...toolCalls.map(({ id }) => toolCallProtection.clear(id)),
           ]);
         },
         onToolApprovalRejected: async (call) => {
+          if (call.approvalContext?.kind === "apps_operation") {
+            await appsRegistry.cancelApproval(call.approvalContext);
+            return;
+          }
           if (call.approvalContext?.kind !== "server_shell") return;
           await denyServerShellApproval(
             server,

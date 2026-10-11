@@ -2,7 +2,55 @@
 
 本轮固定 **090e9cf41a5eb9161594d59307f532f6e4698b70：Client 0.79.6 / Server 0.23.0**。读取Git对象并禁用replacement，两次完整快照一致后更新机器证据。本项目扩展版本为0.79.6；本轮未push、deploy或修改上游。
 
-当前结论：核心链路具备内部试用基础。已知核验/写入竞态及最新增量已实施，完整区域行为与真实账号/服务验收仍未完成。当前运行证据只维护于[qa](../qa.md)，待办只维护于[todo](../todo.md)。
+## 功能对齐总览（实现优先）
+
+这里回答“功能有没有、哪里仍缺实现”；下方源码账本回答“有没有完成整区验收”。**52个待验收区域不等于52个功能未实现。** 当前74个上游工具（71个直接defineTool，另3个为ask_user/render_ui/run_js）均有对应注册/配置入口，模型、页面Agent、会话、脚本、文件、备份、Apps、Server及Companion主体已实现；工具集合会按权限与组件配置裁剪。存在入口不代表所有参数和输出分支已对齐。
+
+### 全部上游工具
+
+| 功能组 | 工具 | 实现入口 |
+| --- | --- | --- |
+| 页面读取与定位 | `page_snapshot`, `get_page_text`, `get_page_html`, `get_element_text`, `resolve_text`, `get_mouse_activity`, `wait`, `wait_for` | [page-tools.ts](../apps/extension/src/features/agent/page-tools.ts) |
+| 页面操作与导航 | `click_element`, `click_at`, `input_text`, `press_key`, `select_option`, `check_element`, `hover_element`, `drag_element`, `scroll`, `navigate`, `go_back`, `open_tab`, `upload_files` | [browser-runtime-tools.ts](../apps/extension/src/features/agent/browser-runtime-tools.ts), [page-tools.ts](../apps/extension/src/features/agent/page-tools.ts) |
+| 页面改造与可交互UI | `add_element`, `remove_element`, `set_style`, `inject_css`, `create_ui` | [page-modification-tools.ts](../apps/extension/src/features/agent/page-modification-tools.ts) |
+| 截图与图像 | `take_screenshot`, `analyze_image` | [file-tools.ts](../apps/extension/src/features/agent/file-tools.ts), [research-tools.ts](../apps/extension/src/features/agent/research-tools.ts) |
+| 搜索与外部读取 | `web_search`, `web_extract`, `fetch_url`, `search_magnet` | [research-tools.ts](../apps/extension/src/features/agent/research-tools.ts) |
+| 页面观测与浏览器状态 | `console_logs`, `network_log`, `storage`, `manage_cookies`, `copy_text`, `notify_user`, `download_file` | [browser-runtime-tools.ts](../apps/extension/src/features/agent/browser-runtime-tools.ts), [native-tools.ts](../apps/extension/src/features/agent/native-tools.ts), [page-tools.ts](../apps/extension/src/features/agent/page-tools.ts), [research-tools.ts](../apps/extension/src/features/agent/research-tools.ts) |
+| 会话交互与维护 | `ask_user`, `render_ui`, `compact_history`, `export_conversation`, `update_agent_status`, `record_reflection`, `manage_agent_config`, `manage_agent_library` | [agent-config-tools.ts](../apps/extension/src/features/agent/agent-config-tools.ts), [agent-status-tools.ts](../apps/extension/src/features/agent/agent-status-tools.ts), [browser-runtime-tools.ts](../apps/extension/src/features/agent/browser-runtime-tools.ts), [conversation-export.ts](../apps/extension/src/features/agent/conversation-export.ts), [library-tools.ts](../apps/extension/src/features/agent/library-tools.ts), [reflection-log.ts](../apps/extension/src/features/agent/reflection-log.ts), [user-input.ts](../apps/extension/src/features/agent/user-input.ts) |
+| 任务状态与记忆 | `var_save`, `var_load`, `var_clear`, `global_store`, `memo`, `cross_page`, `memorize`, `manage_memory` | [memory-tools.ts](../apps/extension/src/features/agent/memory-tools.ts), [state-tools.ts](../apps/extension/src/features/agent/state-tools.ts) |
+| 技能、脚本与工具扩展 | `manage_skills`, `manage_skill_recording`, `manage_scripts`, `call_script`, `manage_tools`, `manage_system_prompt`, `run_js`, `search_tools`, `call_tool` | [extension-management-tools.ts](../apps/extension/src/features/agent/extension-management-tools.ts), [page-tools.ts](../apps/extension/src/features/agent/page-tools.ts), [script-tools.ts](../apps/extension/src/features/agent/script-tools.ts), [state-tools.ts](../apps/extension/src/features/agent/state-tools.ts), [tool-discovery.ts](../apps/extension/src/features/agent/tool-discovery.ts), [tool.ts](../apps/extension/src/features/enhanced-control/tool.ts) |
+| 独立任务、模型处理与文件 | `spawn_sub_agent`, `llm_process`, `read_result`, `file_system`, `create_file`, `verify_html`, `verify_js` | [file-system-tools.ts](../apps/extension/src/features/agent/file-system-tools.ts), [file-tools.ts](../apps/extension/src/features/agent/file-tools.ts), [model-tools.ts](../apps/extension/src/features/agent/model-tools.ts), [research-tools.ts](../apps/extension/src/features/agent/research-tools.ts) |
+| 注解与独立自动任务 | `manage_annotations`, `manage_page_automations`, `monitor` | [page-tools.ts](../apps/extension/src/features/agent/page-tools.ts), [research-tools.ts](../apps/extension/src/features/agent/research-tools.ts), [monitor.ts](../apps/extension/src/features/runtime/monitor.ts) |
+
+### 产品模块与原生增强
+
+| 模块 | 当前实现 | 明确的边界或缺口 |
+| --- | --- | --- |
+| Provider与模型 | OpenAI-compatible、Anthropic、Gemini，SSE、工具调用、视觉、模型覆盖、输出预算、上下文压缩与用量。 | 真实服务兼容性属于后续验收；无需额外Server即可聊天/页面操作。 |
+| Main／Inline／Side Panel | 主面板、选区会话、任务入口、草稿/附件、队列、分叉、重试、搜索、模型与会话权限。 | 适配仍需按实际UI差异逐项确认；已修旧快照覆盖权限。 |
+| Agent运行与恢复 | Worker调度、IndexedDB会话、任务周期、队列/租约、停止冻结、恢复、Auto Steering、独立TaskOutcome。 | 浏览器退出不持续执行；未知外部写入不自动重放，具体业务成功仍需可观察条件。 |
+| DOM与原生输入 | document_start、Shadow DOM隔离、Frame身份、跨站OOPIF执行、CDP可信顶层输入、指针、文件控件填入。 | 子Frame部分动作仍为合成事件；Chrome保护页面受平台限制。 |
+| 截图与图像 | 视口/元素/长页截图、裁剪、视觉解读、原始字节及模型图片附件。 | 通用screenshot已接入原图/高清产物、坐标元数据、当前任务多模态与无视觉降级；新任务历史不重复注入旧截图图片。原生take_screenshot独立链路保留。 |
+| 生成资产与附件 | 用户文件、剪贴板/拖放、生成文件及图片预览/下载。 | 本轮补通用asset图片的本地存储、HTTP/Data URL导入和模型正文隔离；20MiB序列化/15MiB图片容量上限；HTTP图像按声明MIME或文件签名识别，页面/用户脚本/call_script图片读取保持各自connectOrigins约束，call_script标准包装也能交付；普通文本仍保持原200000限额。 |
+| 页面改造 | CSS/DOM、结构化UI、可撤销变更、页面扩展、Overlay和独立页面源码工作区。 | 任意JS使用独立高级能力和浏览器userScripts，不把页面内容当执行授权。 |
+| 阅读与研究 | 翻译/解释、选区Agent、锚点、注解/颜色/备注、摘录库、站点记忆、搜索/提取/深度研究。 | 研究交付核验的是声明条件与结构，不是所有内容真实性的自动证明。 |
+| Skill／Script／Tool | 全局/站点资源、函数表达式校验、可调用脚本、生命周期Hook、操作录制、指南、工具发现与委派。 | 不能把资源存储成功当作指南或代码执行成功；作用域/定义变化需重新接纳；run_js已补Chrome documentId和取消/注入前租约传递；持久注册前后检查取消/租约/授权，失败仅清理本次唯一脚本id。 |
+| FileSystem与共享状态 | 原件版本/fileRef、读写搜索、具体回执、跨页消息、变量、global_store/memo和授权子代理读取。 | 不同资源域有独立授权；远程业务没有通用可自动对账协议。 |
+| 轨迹与导出 | 请求定义/有序引用、去重/gzip、页面观测、完整请求、ZIP与离线展开、分析/回放/独立结果关联。 | rrweb/video等研究方案属于后续增强，不当作既有上游功能缺失。 |
+| Google与Drive Apps | OAuth/PKCE、账号/连接、能力作用域、13个Drive操作、分页/内容、写入日志和对账。 | 本轮修正trash/restore强制审批、审批前连接/子代理资源范围校验；prepare在审批前冻结参数/目标/期望版本/摘要，绑定Run/Call与连接epoch；审批可跨Worker恢复，执行只用原准备结果并检查租约，不重放已派发操作。Google本轮仅检查逻辑。 |
+| 备份与Archive | Portable Backup v6、Archive v5、加密本地/旧Drive备份、Server/Companion归档、冲突和恢复。 | 外部真实恢复未验；协议不同，不能混称“所有备份全部加密”。 |
+| Server | 0.23.0抓取、文件、远程任务、TTS、OAuth broker/VPS，38模块已迁移并保留原生安全差异。 | 远程运行需配置鉴权；Server为可选组件。 |
+| Companion | Native Messaging、本地受控目录、文件/进程/TTS、归档和动态工具。 | OS/外部运行环境尚待验收，不影响浏览器内主体功能。 |
+| 设置与配置 | 分类/搜索/密度/高级设置、Provider/站点覆盖、扩展编辑器、服务连接、权限、自动保存、脱敏导出。 | 配置、扩展管理和破坏性Apps操作继续强制审批，模型不能自我放权。 |
+| 扩展附加能力 | tabs/tabGroups、浏览器级捕获、源码/资源检索、offscreen、原生webRequest与通知、跨站统一持久存储。 | 能力取决于浏览器权限和启用配置；增强不替代基础功能。 |
+
+### 已实施与后续功能梳理
+
+1. 工具统一执行入口与动态审批：已补界面/来源、只读子代理、参数预检、预检取消/超时、动态强制审批以及Drive回收/恢复分类。
+2. 生成资产交付：已补通用图片asset → 本地Artifact → 会话预览/下载，模型只收到元数据，交付失败不诱导重放生成操作。
+3. Apps两阶段执行：已接通prepare → 冻结目标/摘要 → 审批 → 原准备结果execute；连接epoch、调用绑定、10分钟有效期与提交租约复核，停止/拒绝/过期只清理未派发准备。精确grant签名同时覆盖参数与approvalContext。
+4. 通用截图结果：已接通自定义/服务工具返回screenshot协议的图片存储、坐标元数据、当前任务多模态、无视觉降级与历史隔离。call_script包装同样支持；高清展示图与模型图可分别保存。
+5. 继续按以上产品模块核对细节，发现明确功能差异即实施。实际环境和整区行为验收最后集中处理；当前不以测试区域数量驱动功能清单。
 
 ## 本轮合同与实现
 

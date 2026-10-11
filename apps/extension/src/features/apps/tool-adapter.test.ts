@@ -66,6 +66,80 @@ function setup() {
 }
 
 describe("Apps tool adapter", () => {
+  it("shows a frozen change before approval and dispatches that exact change", async () => {
+    const store = { list: async () => [connection] } as unknown as AppsConnectionStore;
+    const prepare = vi.fn(async (args) => ({
+      args,
+      targets: [],
+      expected: { version: 1 },
+      summary: "修改原始文件",
+    }));
+    const execute = vi.fn(operation.execute);
+    const descriptor = { ...operation, effect: "write" as const, prepare, execute };
+    const registry = new AppsOperationRegistry(store, [
+      { appId: "google-drive", operations: [descriptor] },
+    ]);
+    const resolve = createAppsToolResolver(registry, store);
+    const context = {
+      site: "https://fixture.test",
+      source: "user" as const,
+      surface: "agent" as const,
+      mode: "guarded" as const,
+      verifyWriteLease: async () => true,
+    };
+    const registered = await resolve(descriptor.toolName, context);
+    if (!registered) throw new Error("Apps tool missing");
+    const values: Record<string, unknown> = {};
+    const grants = new GrantService({
+      get: async (key) => ({ [key]: values[key] }),
+      set: async (items) => {
+        Object.assign(values, items);
+      },
+      remove: async (key) => {
+        delete values[key];
+      },
+    });
+    const dispatcher = new ToolDispatcher(new ToolRegistry(), grants, resolve);
+    const call = ToolCallSchema.parse({
+      id: createId("tool"),
+      runId: createId("run"),
+      name: descriptor.toolName,
+      arguments: { connectionId: connection.id, fileId: "file-1" },
+      capability: registered.definition.capability,
+      definitionDigest: await toolDefinitionDigest(registered.definition),
+      status: "planned",
+      idempotencyKey: "frozen",
+      createdAt: 1,
+      updatedAt: 1,
+    });
+    expect(await dispatcher.preflight(call, context)).toBeUndefined();
+    const requirement = await dispatcher.approvalRequirement(call, context);
+    if (typeof requirement !== "object") throw new Error("prepared approval missing");
+    expect(requirement.context).toMatchObject({ kind: "apps_operation", summary: "修改原始文件" });
+    expect(execute).not.toHaveBeenCalled();
+    const grant = await grants.issue({
+      runId: call.runId,
+      sitePattern: "https://fixture.test/*",
+      capabilities: [call.name],
+      definitionDigest: call.definitionDigest,
+      toolCallId: call.id,
+      ttlMs: 10000,
+      replayAllowed: false,
+    });
+    expect(
+      await dispatcher.dispatch({ ...call, approvalGrantId: grant.id }, context),
+    ).toMatchObject({ ok: false, error: { code: "APPROVAL_REQUIRED" } });
+    const dispatched = await dispatcher.dispatch(
+      { ...call, approvalGrantId: grant.id, approvalContext: requirement.context },
+      context,
+    );
+    expect(dispatched.ok, JSON.stringify(dispatched)).toBe(true);
+    expect(prepare).toHaveBeenCalledOnce();
+    expect(execute).toHaveBeenCalledWith(
+      expect.objectContaining({ expected: { version: 1 } }),
+      expect.anything(),
+    );
+  });
   it.each(["connection", "resource"] as const)(
     "rejects out-of-scope %s arguments before any approval or execution",
     async (invalid) => {

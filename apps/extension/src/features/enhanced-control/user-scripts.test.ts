@@ -33,6 +33,30 @@ const context = {
 };
 
 describe("UserScriptExecutor", () => {
+  it("removes only the newly registered script when cancellation arrives during registration", async () => {
+    const userScripts = api();
+    const executor = new UserScriptExecutor(userScripts, async () => ({
+      enabled: true,
+      acknowledgedAt: 1,
+    }));
+    const original = await executor.registerForRun(
+      { world: "USER_SCRIPT", code: "void 0" },
+      context,
+    );
+    const register = userScripts.register;
+    const controller = new AbortController();
+    userScripts.register = vi.fn(async (scripts) => {
+      await register(scripts);
+      controller.abort();
+    });
+    await expect(
+      executor.registerForRun(
+        { world: "USER_SCRIPT", code: "void 0" },
+        { ...context, signal: controller.signal },
+      ),
+    ).rejects.toMatchObject({ name: "AbortError" });
+    expect(await userScripts.getScripts()).toEqual([expect.objectContaining({ id: original.id })]);
+  });
   it.each(["permission", "world"])(
     "never injects after cancellation while awaiting %s readiness",
     async (stage) => {

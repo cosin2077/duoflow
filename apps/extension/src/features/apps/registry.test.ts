@@ -1,5 +1,5 @@
 import type { AppsConnectionSummary, AppsStorageArea } from "@web-assist/contracts";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { AppsOperationJournal } from "./journal";
 import {
   type AppsOperationDescriptor,
@@ -40,6 +40,122 @@ const operation = (overrides: Partial<AppsOperationDescriptor> = {}): AppsOperat
 });
 
 describe("AppsOperationRegistry", () => {
+  it("keeps the approved change across Worker recreation and rejects replay", async () => {
+    const values = new Map<string, unknown>();
+    const storage: AppsStorageArea = {
+      get: async <T>(key: string) => values.get(key) as T | undefined,
+      set: async (key, value) => {
+        values.set(key, structuredClone(value));
+      },
+      remove: async (key) => {
+        values.delete(key);
+      },
+      keys: async (prefix) => [...values.keys()].filter((key) => key.startsWith(prefix)),
+    };
+    const prepare = vi.fn(async (args) => ({
+      args,
+      targets: [],
+      expected: { version: 1 },
+      summary: "修改版本1",
+    }));
+    const execute = vi.fn(async () => ({
+      data: {},
+      resources: [],
+      verification: "provider_response" as const,
+    }));
+    const descriptor = operation({ effect: "write", prepare, execute });
+    const create = () =>
+      new AppsOperationRegistry(
+        { list: () => [connection()] },
+        [{ appId: "notes", operations: [descriptor] }],
+        new AppsOperationJournal(storage, "stable-owner"),
+        "stable-owner",
+      );
+    const first = create();
+    const binding = { callId: "call-1", runId: "run-1" };
+    const approval = await first.prepareApproval(descriptor.toolName, "notes-a", {}, binding);
+    expect(execute).not.toHaveBeenCalled();
+    expect(approval.summary).toBe("修改版本1");
+    prepare.mockImplementation(async (args) => ({
+      args,
+      targets: [],
+      expected: { version: 2 },
+      summary: "修改版本2",
+    }));
+    const restarted = create();
+    await restarted.execute(descriptor.toolName, "notes-a", {}, undefined, {
+      approvalGranted: true,
+      preparedApproval: approval,
+      approvalBinding: binding,
+    });
+    expect(prepare).toHaveBeenCalledOnce();
+    expect(execute).toHaveBeenCalledWith(
+      expect.objectContaining({ expected: { version: 1 } }),
+      expect.anything(),
+    );
+    await expect(
+      restarted.execute(descriptor.toolName, "notes-a", {}, undefined, {
+        approvalGranted: true,
+        preparedApproval: approval,
+        approvalBinding: binding,
+      }),
+    ).rejects.toMatchObject({ code: "STALE_TARGET" });
+    expect(execute).toHaveBeenCalledOnce();
+  });
+
+  it.each(["epoch", "lease", "binding", "arguments"])(
+    "does not dispatch after approval %s changes",
+    async (reason) => {
+      let epoch = "one";
+      const execute = vi.fn(async () => ({
+        data: {},
+        resources: [],
+        verification: "provider_response" as const,
+      }));
+      const descriptor = operation({
+        effect: "write",
+        execute,
+        inputSchema: {
+          type: "object",
+          properties: { name: { type: "string" } },
+          required: ["name"],
+          additionalProperties: false,
+        },
+      });
+      const catalog = {
+        list: () => [connection()],
+        getRuntimeConnection: () => ({ public: { epoch } }),
+      } as unknown as ConstructorParameters<typeof AppsOperationRegistry>[0];
+      const registry = new AppsOperationRegistry(catalog, [
+        { appId: "notes", operations: [descriptor] },
+      ]);
+      const binding = { callId: "call-1", runId: "run-1" };
+      const approval = await registry.prepareApproval(
+        descriptor.toolName,
+        "notes-a",
+        { name: "before" },
+        binding,
+      );
+      if (reason === "epoch") epoch = "two";
+      await expect(
+        registry.execute(
+          descriptor.toolName,
+          "notes-a",
+          { name: reason === "arguments" ? "after" : "before" },
+          undefined,
+          {
+            approvalGranted: true,
+            preparedApproval: approval,
+            approvalBinding: reason === "binding" ? { ...binding, callId: "other" } : binding,
+            beforeDispatch: async () => {
+              if (reason === "lease") throw new Error("lease expired");
+            },
+          },
+        ),
+      ).rejects.toThrow();
+      expect(execute).not.toHaveBeenCalled();
+    },
+  );
   it("requires approval for writes and scopes reconciliation to prepared targets", async () => {
     const values = new Map<string, unknown>();
     const storage: AppsStorageArea = {

@@ -1,5 +1,6 @@
 import {
   CanonicalMessageSchema,
+  canonicalSha256Digest,
   createId,
   ToolCallSchema,
   ToolDefinitionSchema,
@@ -8,7 +9,7 @@ import {
 import { describe, expect, it } from "vitest";
 import { projectExtensionCallArguments } from "./extension-call-protection";
 
-import type { SessionStorageArea } from "./grants";
+import { GrantService, type SessionStorageArea } from "./grants";
 import { createSessionToolCallProtection } from "./tool-call-protection";
 
 function memoryStorage(): SessionStorageArea {
@@ -65,6 +66,39 @@ async function downloadCall() {
 }
 
 describe("session tool call protection", () => {
+  it("signs restored execution parameters while keeping persisted approval parameters redacted", async () => {
+    const storage = memoryStorage();
+    const protection = createSessionToolCallProtection(storage);
+    const original = await downloadCall();
+    const visible = await protection.protect(original);
+    const execution = await protection.restore(visible);
+    const grants = new GrantService(storage);
+    const grant = await grants.issue({
+      runId: visible.runId,
+      sitePattern: "https://fixture.test/*",
+      capabilities: [visible.name],
+      definitionDigest: visible.definitionDigest,
+      toolCallId: visible.id,
+      requestDigest: await canonicalSha256Digest({
+        arguments: execution.arguments,
+        approvalContext: execution.approvalContext ?? null,
+      }),
+      ttlMs: 10000,
+      replayAllowed: false,
+    });
+    const approved = { ...visible, approvalGrantId: grant.id };
+    expect(JSON.stringify(approved.arguments)).not.toContain("secret-token");
+    expect(
+      await grants.verify(grant.id, await protection.restore(approved), "https://fixture.test"),
+    ).toBe(true);
+    expect(
+      await grants.verify(
+        grant.id,
+        { ...execution, arguments: { ...execution.arguments, url: "https://other.test/file" } },
+        "https://fixture.test",
+      ),
+    ).toBe(false);
+  });
   it("hides executable extension secrets in calls/messages and restores only the bound session arguments", async () => {
     const protection = createSessionToolCallProtection(memoryStorage());
     const original = await downloadCall();

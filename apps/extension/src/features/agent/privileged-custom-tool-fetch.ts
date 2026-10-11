@@ -2,6 +2,8 @@ import {
   type DomainError,
   DomainErrorCodeSchema,
   domainError,
+  isImageToolObservation,
+  MAX_IMAGE_OBSERVATION_BYTES,
   type RunId,
 } from "@web-assist/contracts";
 import { z } from "zod";
@@ -63,7 +65,13 @@ const ResultMessageSchema = z
       z
         .object({
           ok: z.literal(true),
-          observation: z.string().max(MAX_OBSERVATION_CHARS),
+          observation: z
+            .string()
+            .max(MAX_IMAGE_OBSERVATION_BYTES)
+            .refine(
+              (value) => value.length <= MAX_OBSERVATION_CHARS || isImageToolObservation(value),
+              "普通工具返回值超过200000字符或图片资产无效",
+            ),
         })
         .strict(),
       z

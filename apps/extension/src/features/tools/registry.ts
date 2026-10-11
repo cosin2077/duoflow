@@ -42,6 +42,8 @@ export function toolAbortSignal(context: ToolExecutionContext, timeoutMs: number
 }
 
 export interface ToolExecutionResult {
+  /** Host-derived source permissions for callable scripts; never read from the script receipt. */
+  assetConnectOrigins?: readonly string[];
   awaitingUser?: boolean;
   observation: string;
   artifactIds?: string[];
@@ -57,6 +59,7 @@ export interface RegisteredTool {
   definition: ToolDefinition;
   execute: ToolExecutor;
   validateInput?: (call: ToolCall, context: ToolExecutionContext) => void | Promise<void>;
+  prepareApproval?: (call: ToolCall, context: ToolExecutionContext) => Promise<ToolApprovalContext>;
   classifyCapability?: (call: ToolCall) => ToolCapability;
   requiresApproval?: (
     call: ToolCall,
