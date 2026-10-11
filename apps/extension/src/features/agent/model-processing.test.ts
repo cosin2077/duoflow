@@ -1,7 +1,10 @@
+import "fake-indexeddb/auto";
 import type { ModelEvent, ModelProvider, ModelRequest } from "@web-assist/agent-core";
 import { ProviderProfileSchema } from "@web-assist/contracts";
 import { describe, expect, it, vi } from "vitest";
+import { WebAssistDatabase } from "../../platform/storage/database";
 import { ModelProcessingService } from "./model-processing";
+import { IndexedDbModelResultStore } from "./model-result-store";
 
 const profile = ProviderProfileSchema.parse({
   id: "main",
@@ -38,6 +41,190 @@ function service(
 }
 
 describe("ModelProcessingService", () => {
+  it("counts Chinese input in the same budget units as normal model requests", async () => {
+    const createProvider = vi.fn(() => providerFor(() => "ok"));
+    const runner = service(() => "ok", {
+      loadProfile: async () => ({ ...profile, contextWindow: 1500 }),
+      createProvider,
+    });
+    expect(
+      await runner.process({
+        instruction: "处理",
+        execution: "independent",
+        items: [{ id: "a", input: [{ text: "中".repeat(1200) }] }],
+        outputSchema: stringSchema,
+        maxOutputTokens: 512,
+      }),
+    ).toMatchObject({ ok: false, error: { code: "input_too_large" } });
+    expect(createProvider).not.toHaveBeenCalled();
+  });
+
+  it("times out during input preparation and releases a lease that arrives later", async () => {
+    let unlock: () => void = () => undefined;
+    const gate = new Promise<void>((resolve) => {
+      unlock = resolve;
+    });
+    const release = vi.fn();
+    const readResource = vi.fn(async () => "data");
+    const runner = service(() => "ok", {
+      retainResource: async () => {
+        await gate;
+        return release;
+      },
+      readResource,
+    });
+    const result = await runner.process({
+      instruction: "处理",
+      timeoutSec: 0.01,
+      items: [{ id: "a", input: [{ ref: "text_late" }] }],
+      outputSchema: stringSchema,
+    });
+    expect(result).toMatchObject({
+      ok: false,
+      status: "cancelled",
+      error: { code: "model_timeout" },
+    });
+    unlock();
+    await vi.waitFor(() => expect(release).toHaveBeenCalledOnce());
+    expect(readResource).not.toHaveBeenCalled();
+  });
+
+  it("returns failure summaries without crashing or reporting success for failed items", async () => {
+    const runner = service(() => 42);
+    const result = await runner.process({
+      instruction: "处理",
+      execution: "independent",
+      items: [{ id: "bad", input: [{ text: "x" }] }],
+      outputSchema: stringSchema,
+    });
+    expect(result).toMatchObject({ ok: false, status: "failed", counts: { failed: 1 } });
+    if (!result.resultRef) throw new Error("failed result ref missing");
+    expect(await runner.readResult({ resultRef: result.resultRef })).toMatchObject({
+      ok: true,
+      items: [{ id: "bad", status: "failed", error: { code: "schema_invalid" } }],
+    });
+  });
+
+  it("preserves item/field selection and preceding small items across fragment pages", async () => {
+    const runner = service((request) =>
+      String(request.messages[0]?.content).includes('"id":"a"')
+        ? { public: "short", private: "omit" }
+        : { public: "x".repeat(250), private: "omit" },
+    );
+    const result = await runner.process({
+      instruction: "处理",
+      execution: "independent",
+      items: ["a", "b", "hidden"].map((id) => ({ id, input: [{ text: id }] })),
+      outputSchema: {
+        type: "object",
+        properties: { public: { type: "string" }, private: { type: "string" } },
+        additionalProperties: false,
+      },
+    });
+    if (!result.resultRef) throw new Error("result missing");
+    const pages: unknown[] = [];
+    let page = await runner.readResult({
+      resultRef: result.resultRef,
+      itemIds: ["a", "b"],
+      fields: ["public"],
+      maxChars: 140,
+    });
+    for (let round = 0; round < 20 && page.ok; round++) {
+      pages.push(...page.items);
+      if (page.complete || !page.nextCursor) break;
+      page = await runner.readResult({ cursor: page.nextCursor });
+    }
+    expect(page).toMatchObject({ ok: true, complete: true });
+    const rows = pages as Array<{ id: string; value?: unknown; text?: string }>;
+    expect(rows.find((item) => item.id === "a")).toMatchObject({ value: { public: "short" } });
+    const fragments = rows
+      .filter((item) => item.id === "b")
+      .map((item) => item.text ?? "")
+      .join("");
+    expect(JSON.parse(fragments)).toEqual({ public: "x".repeat(250) });
+    expect(JSON.stringify(rows)).not.toContain('"private"');
+    expect(rows.some((item) => item.id === "hidden")).toBe(false);
+    expect(JSON.stringify(result.items)).not.toContain("x".repeat(250));
+    await expect(runner.readResult({ cursor: "cursor", maxChars: 8000 })).rejects.toThrow();
+  });
+
+  it("retains partial results across Worker recreation without writing the requested file after stop", async () => {
+    const db = new WebAssistDatabase(`model-result-cache-${crypto.randomUUID()}`);
+    let now = 1000;
+    const store = new IndexedDbModelResultStore(db, () => now);
+    const controller = new AbortController();
+    const writeFileOutput = vi.fn(async () => ({}));
+    const context = { ownerConvId: "conv", documentId: "doc", pageKey: "https://example.test/" };
+    try {
+      const runner = service(() => "kept", {
+        resultStorage: store,
+        now: () => now,
+        writeFileOutput,
+        onProgress: () => controller.abort(),
+      });
+      const result = await runner.process(
+        {
+          instruction: "处理",
+          execution: "independent",
+          items: ["a", "b", "c"].map((id) => ({ id, input: [{ text: id }] })),
+          outputSchema: stringSchema,
+          output: { path: "existing.json", mode: "replace", expectedRevision: "rev" },
+        },
+        { ...context, signal: controller.signal },
+      );
+      expect(result).toMatchObject({ status: "cancelled" });
+      expect(result.counts?.completed).toBeGreaterThan(0);
+      expect(writeFileOutput).not.toHaveBeenCalled();
+      if (!result.resultRef) throw new Error("partial result missing");
+      const recreated = service(
+        () => {
+          throw new Error("read must not call provider");
+        },
+        { resultStorage: store, now: () => now },
+      );
+      const recovered = await recreated.readResult({ resultRef: result.resultRef }, context);
+      expect(recovered).toMatchObject({ ok: true, complete: true });
+      expect(JSON.stringify(recovered)).toContain("kept");
+      expect(
+        await recreated.readResult({ resultRef: result.resultRef }, { ownerConvId: "conv" }),
+      ).toMatchObject({ ok: false, error: { code: "stale_ref" } });
+      now += 31 * 60 * 1000;
+      await expect(recreated.readRawResult(result.resultRef, context)).rejects.toMatchObject({
+        code: "stale_ref",
+      });
+    } finally {
+      await db.delete();
+    }
+  });
+
+  it("rejects duplicate IDs, invalid file ranges and incomplete file sources before a model request", async () => {
+    const createProvider = vi.fn(() => providerFor(() => "ok"));
+    const runner = service(() => "ok", {
+      createProvider,
+      readFileSource: async () => ({ text: "truncated", complete: false }),
+    });
+    const base = { instruction: "处理", execution: "independent", outputSchema: stringSchema };
+    expect(
+      await runner.process({
+        ...base,
+        items: [
+          { id: "a", input: [{ text: "x" }] },
+          { id: "a", input: [{ text: "y" }] },
+        ],
+      }),
+    ).toMatchObject({ ok: false, error: { code: "invalid_arguments" } });
+    expect(
+      await runner.process({
+        ...base,
+        items: [{ id: "a", input: [{ fileRef: "file", range: { startLine: 2, endLine: 1 } }] }],
+      }),
+    ).toMatchObject({ ok: false, error: { code: "invalid_arguments" } });
+    expect(
+      await runner.process({ ...base, items: [{ id: "a", input: [{ fileRef: "file" }] }] }),
+    ).toMatchObject({ ok: false, error: { code: "file_scope_denied" } });
+    expect(createProvider).not.toHaveBeenCalled();
+  });
+
   it("在无工具模式下执行 joint，并保存不可信结果引用", async () => {
     const requests: ModelRequest[] = [];
     const runner = service((request) => {

@@ -60,7 +60,9 @@ import {
   LifecycleHookTriggerSchema,
 } from "../src/features/agent/lifecycle-hooks-schema";
 import { ModelCapabilityRepository } from "../src/features/agent/model-capabilities";
+import { readModelPageResource } from "../src/features/agent/model-input-readers";
 import { ModelProcessingService } from "../src/features/agent/model-processing";
+import { IndexedDbModelResultStore } from "../src/features/agent/model-result-store";
 import { MultimodalFallback } from "../src/features/agent/multimodal-fallback";
 import {
   PAGE_AUTOMATION_STORAGE_KEY,
@@ -123,6 +125,7 @@ import {
   listAppsToolDefinitions,
   listAppsTools,
 } from "../src/features/apps/tool-adapter";
+import { readConversationArtifact } from "../src/features/artifacts/conversation-access";
 import { registerArtifactRoutes } from "../src/features/artifacts/routes";
 import { ArtifactService } from "../src/features/artifacts/service";
 import { createToolResultNormalizer } from "../src/features/artifacts/tool-result";
@@ -1107,39 +1110,39 @@ export default defineBackground(() => {
       const ref = sourceRef.fileRef ?? sourceRef.ref ?? sourceRef.id;
       if (!ref) throw domainError("INVALID_MESSAGE", "sourceRef 缺少引用");
       if (["model_result", "result"].includes(kind)) {
-        const items = modelProcessing.readRawResult(ref, {
+        const items = await modelProcessing.readRawResult(ref, {
           ownerConvId: context.ownerConvId ?? "",
+          ...(context.target?.documentId === undefined
+            ? {}
+            : { documentId: context.target.documentId }),
+          ...(context.target?.url === undefined ? {} : { pageKey: context.target.url }),
           ...(context.signal === undefined ? {} : { signal: context.signal }),
         });
         return { content: JSON.stringify(items, null, 2), contentType: "application/json" };
       }
       if (["page_text", "text"].includes(kind)) {
-        if (!context.target) throw domainError("STALE_TARGET", "页面 sourceRef 缺少当前目标");
-        const response = await pageCommandSender(context.target, {
-          type: "getPageText",
-          textRef: ref,
-          scope: "main",
-          segment: "paragraph",
-          maxChars: 200_000,
+        const text = await readModelPageResource(pageCommandSender, ref, {
           ownerConvId: context.ownerConvId ?? "",
-          authorizedResourceRefs: [ref],
+          ...(context.target === undefined ? {} : { target: context.target }),
+          ...(context.target?.url === undefined ? {} : { pageKey: context.target.url }),
+          ...(context.signal === undefined ? {} : { signal: context.signal }),
         });
-        if (!response || typeof response !== "object")
-          throw domainError("STALE_TARGET", "页面 sourceRef 已失效");
-        const text =
-          "text" in response && typeof response.text === "string" ? response.text : undefined;
-        if (!text) throw domainError("STALE_TARGET", "页面 sourceRef 没有文本内容");
         return { content: text, contentType: "text/plain" };
       }
       if (["upload", "upload_attachment", "attachment", "capture"].includes(kind)) {
-        const artifact = await artifacts.get(ref as never);
-        if (!artifact) throw domainError("NOT_FOUND", "附件引用不存在");
+        const artifact = await readConversationArtifact(
+          database,
+          artifacts,
+          ref,
+          context.ownerConvId,
+        );
         return { content: artifact.blob, contentType: artifact.mimeType };
       }
       throw domainError("PERMISSION_DENIED", "sourceRef 类型未获授权");
     },
   });
   modelProcessing = new ModelProcessingService({
+    resultStorage: new IndexedDbModelResultStore(database),
     loadProfile: async (model, site) => {
       const profile = await loadProviderProfile(undefined, site);
       if (model !== "helper" || !profile.translationModel.trim()) return profile;
@@ -1150,41 +1153,21 @@ export default defineBackground(() => {
       };
     },
     createProvider: createTrajectoryAwareModelProvider,
-    readResource: async (ref, context) => {
-      if (!context.target) throw domainError("STALE_TARGET", "页面资源引用已失效");
-      const response = await pageCommandSender(context.target, {
-        type: "getPageText",
-        ...(ref.startsWith("element_")
-          ? { elementRef: ref, scope: "main", segment: "paragraph" }
-          : ref.startsWith("text_")
-            ? { textRef: ref, scope: "main", segment: "paragraph" }
-            : { snapshotRef: ref, scope: "main", segment: "paragraph" }),
-        maxChars: 32_000,
-        ownerConvId: context.ownerConvId ?? "",
-        pageKey: context.pageKey,
-        authorizedResourceRefs: [ref],
-      });
-      if (!response || typeof response !== "object")
-        throw domainError("STALE_TARGET", "页面资源引用已失效");
-      const value = response as {
-        text?: unknown;
-        blocks?: Array<{ textRef?: string; text?: string }>;
-      };
-      const block = value.blocks?.find((entry) => entry.textRef === ref);
-      if (typeof block?.text === "string") return block.text;
-      if (typeof value.text === "string") return value.text;
-      throw domainError("STALE_TARGET", "页面资源引用已失效");
-    },
+    readResource: (ref, context) => readModelPageResource(pageCommandSender, ref, context),
     retainResource: async (ref, context) => {
       const target = context.target;
       if (!target?.documentId) throw domainError("STALE_TARGET", "页面资源引用已失效");
-      const retained = await pageCommandSender(target, {
-        type: "retainPageResource",
-        ref,
-        ownerConvId: context.ownerConvId ?? "",
-        ...(context.pageKey === undefined ? {} : { pageKey: context.pageKey }),
-        authorizedResourceRefs: [ref],
-      });
+      const retained = await pageCommandSender(
+        target,
+        {
+          type: "retainPageResource",
+          ref,
+          ownerConvId: context.ownerConvId ?? "",
+          ...(context.pageKey === undefined ? {} : { pageKey: context.pageKey }),
+          authorizedResourceRefs: [ref],
+        },
+        context.signal,
+      );
       if (
         !retained ||
         typeof retained !== "object" ||
@@ -1253,6 +1236,21 @@ export default defineBackground(() => {
           ...(context.signal === undefined ? {} : { signal: context.signal }),
           ...(context.operationId === undefined ? {} : { operationId: context.operationId }),
           ...(context.target === undefined ? {} : { target: context.target }),
+          ...(context.verifyLease === undefined ? {} : { verifyLease: context.verifyLease }),
+          ...(context.verifyWriteLease === undefined
+            ? {}
+            : { verifyWriteLease: context.verifyWriteLease }),
+          ...(context.runId === undefined || context.callId === undefined
+            ? {}
+            : {
+                provenance: {
+                  runId: context.runId,
+                  callId: context.callId,
+                  ...(context.taskCycleId === undefined
+                    ? {}
+                    : { taskCycleId: context.taskCycleId }),
+                },
+              }),
         },
       );
       return result;

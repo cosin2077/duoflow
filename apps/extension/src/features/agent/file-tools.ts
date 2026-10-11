@@ -46,14 +46,14 @@ function createdFileContext(call: ToolCall, context: ToolExecutionContext): File
   };
 }
 
-function createdFileAction(input: z.infer<typeof CreateFileSchema>) {
+function createdFileAction(input: z.infer<typeof CreateFileSchema>, callId: string) {
   const safeName = input.filename.replace(/[^\w\u4e00-\u9fff.\- ]/gu, "_").trim();
   if (!safeName) throw domainError("INVALID_MESSAGE", "文件名无效");
   if (input.fileRef !== undefined) return { action: "stat" as const, fileRef: input.fileRef };
   return {
     action: "write" as const,
-    path: `outputs/${safeName}`,
-    content: input.content ?? "",
+    path: `outputs/${callId.replace(/[^A-Za-z0-9_-]/gu, "_")}-${safeName}`,
+    content: fileContent(input.filename, input.content ?? "", fileMimeType(input.filename)),
     contentType: fileMimeType(input.filename),
     mode: "create" as const,
   };
@@ -67,7 +67,7 @@ export async function reconcileCreatedFileCall(
   if (call.name !== "create_file" || !context.conversationId) return undefined;
   const input = CreateFileSchema.parse(call.arguments);
   const recovered = await service.reconcileOperation(
-    createdFileAction(input),
+    createdFileAction(input, call.id),
     createdFileContext(call, context),
   );
   if (!recovered) return undefined;
@@ -254,20 +254,27 @@ function fileMimeType(name: string): string {
     : type;
 }
 
-function artifactBlob(filename: string, content: string, mimeType: string): Blob {
-  if (!mimeType.startsWith("image/") || mimeType === "image/svg+xml") {
-    return new Blob([content], { type: mimeType });
-  }
+function fileContent(
+  filename: string,
+  content: string,
+  mimeType: string,
+): string | Uint8Array<ArrayBuffer> {
+  if (!mimeType.startsWith("image/")) return content;
   const dataUrl = content.match(/^data:(image\/[a-z0-9.+-]+);base64,([a-z\d+/=\s]+)$/iu);
+  if (mimeType === "image/svg+xml" && !dataUrl) return content;
   const encoded = dataUrl?.[2] ?? content;
-  if (!/^[a-z\d+/=\s]+$/iu.test(encoded)) {
-    throw domainError("INVALID_MESSAGE", `${filename} must contain base64 image data`);
-  }
+  if (dataUrl?.[1] && dataUrl[1].toLowerCase() !== mimeType)
+    throw domainError("INVALID_MESSAGE", `${filename}的图片MIME与Data URL不一致`);
+  if (!/^[a-z\d+/=\s]+$/iu.test(encoded))
+    throw domainError("INVALID_MESSAGE", `${filename}必须包含Base64图片数据`);
   try {
-    return new Blob([decodeBase64(encoded.replace(/\s+/gu, ""))], { type: mimeType });
+    return decodeBase64(encoded.replace(/\s+/gu, ""));
   } catch {
-    throw domainError("INVALID_MESSAGE", `${filename} must contain valid base64 image data`);
+    throw domainError("INVALID_MESSAGE", `${filename}必须包含有效Base64图片数据`);
   }
+}
+function artifactBlob(filename: string, content: string, mimeType: string): Blob {
+  return new Blob([fileContent(filename, content, mimeType)], { type: mimeType });
 }
 
 export interface FileToolRuntimeDependencies {
@@ -379,7 +386,7 @@ export function registerFileTools(
     .register(
       defineTool(
         "create_file",
-        "创建文本文件产物并返回 Artifact ID",
+        "交付文本或图片文件，返回当前会话的原件fileRef与版本；同名内容按调用分别保存。图片content使用Base64/Data URL，已有原件提供fileRef且不重复编码。",
         objectParameters(
           {
             filename: { type: "string", maxLength: 255 },
@@ -395,7 +402,7 @@ export function registerFileTools(
         const name = input.filename;
         const mimeType = fileMimeType(name);
         if (dependencies.fileSystem && context.conversationId) {
-          const action = createdFileAction(input);
+          const action = createdFileAction(input, call.id);
           const saved = await dependencies.fileSystem.execute(
             action,
             createdFileContext(call, context),
@@ -439,7 +446,7 @@ export function registerFileTools(
           mimeType,
           blob: artifactBlob(name, input.content, mimeType),
         };
-        const artifact = await artifacts.create(createInput);
+        const artifact = await artifacts.create(createInput, context.signal);
         return { observation: `文件已保存为产物 ${artifact.id}`, artifactIds: [artifact.id] };
       },
     )

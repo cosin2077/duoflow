@@ -1,6 +1,6 @@
 # 上游对齐与完整性清单
 
-本轮固定 **090e9cf41a5eb9161594d59307f532f6e4698b70：Client 0.79.6 / Server 0.23.0**。读取Git对象并禁用replacement，两次完整快照一致后更新机器证据。本项目扩展版本为0.79.6；本轮未push、deploy或修改上游。
+本轮固定 **23b5c02f01b372733a52d4b370ba5464fa9e816a：Client 0.79.7 / Server 0.23.0**。读取Git对象并禁用replacement，两次完整快照一致后更新机器证据。本项目扩展版本为0.79.7；本轮未push、deploy或修改上游。
 
 ## 功能对齐总览（实现优先）
 
@@ -69,6 +69,19 @@
 
 下一阶段继续细读模型处理/结果、文件、研究、脚本管理和会话交互的业务返回与失败分支；本表仅把上述具体缺口标为修正，不提升整区验收状态。
 
+## 模型结果、文件和0.79.7交互补齐
+
+| 范围 | 本轮实施与剩余边界 |
+| --- | --- |
+| llm_process输入 | 文件range声明offset/limit/startLine/endLine，混用范围、反向行号和重复item ID在请求前拒绝。页面ref读取全部授权分页，失败/缺cursor/重复cursor不把首段冒充完整输入；输入及配置准备纳入整体超时，晚到租约释放；中文预算复用主请求估算，端点/鉴权变化阻止排队请求继续使用旧配置。 |
+| 结果状态 | 全部失败返回ok=false，取消与超时有明确代码；public items只返回状态/绑定/用量，不内联完整value。partial/cancelled保留已完成条目，停止后不写用户指定output；写入继承任务/调用归属与提交租约，未知调用不自动重放。 |
+| read_result | 可读取失败条目；itemIds/fields与offset/页大小在cursor中保持，之前的小条目及后续大条目不会丢失或串页。fields只用于object value；cursor只带cursor。原始引用和分页引用保持owner/document/pageKey及30分钟有效期。 |
+| 原生结果暂存 | 已生成结果进入独立前缀的IndexedDB缓存，单条2MiB、200条/总32MiB；已提交结果可由新Worker服务实例读取，存储失败明确resultStorageError。缓存不进入Portable Backup或Archive；恢复/清理后的内存旧副本不能绕过存储失效。请求中途强制终止的完整任务恢复仍后置验收。 |
+| 文件交付 | 同名create_file按确切调用ID分别保存，原件与恢复对账使用同一确定路径；PNG/JPEG/WebP/GIF/BMP及Data URL按图片字节保存，SVG仍支持源文本。图片MIME不匹配或非法Base64拒绝；Artifact后备也传取消信号。page_text sourceRef复用完整授权分页，修正原200000字符超过页面协议上限的路径；附件/capture原件只允许当前会话的用户/工具产物。 |
+| Composer 0.79.7 | Main/Inline停止与发送置于同一任务操作组。Inline有草稿时仍可独立停止，空提交不再隐式停止；保留发送/队列、Ctrl/Command Enter、附件等待和stopping禁用。共享焦点/分隔线及44px触控样式；真实视觉验收后置。 |
+
+固定0.79.7只新增Composer分组及版本；74工具合同、38个Server源文件不变。账本按新hash更新，未提升52个待验收区域状态。
+
 ## 本轮合同与实现
 
 | 合同 | 实现与边界 |
@@ -96,11 +109,11 @@
 
 | 对象 | 当前固定证据 |
 | --- | --- |
-| Client源码 | SHA256 `1671c64725cce42febc986007067c0d8d8615ebba645207dee35ce5080053f52` |
+| Client源码 | SHA256 `c16d9f3ca59db4f30b9d4bfef519e254ed811662ec05252812c24bebb7adeb56` |
 | 实际工具合同 | 74项；SHA256 `9e303582eb45908e32c3993ac5b972344594d701cb0328e55a0218d94055f099` |
-| 上游行为文件 | 78文件；SHA256 `a73d837a9be8be568cdd3362d25d7dc498ede83b7b5b2ed1c4940585ee3366b1`；不是已全部双运行时验收 |
+| 上游行为文件 | 78文件；SHA256 `d55c9ae3fb21a9507db0dd5f0d60e18143f6c0faef4ea0e785592641029a5119`；不是已全部双运行时验收 |
 | Server源码 | 38文件；SHA256 `7bcbda7d5019d5c0df33c11223d427262f611b284e2de8cdaba343ec23893954`；36运行AST相同、2登记原生差异 |
-| 源码账本 | 39文件、92区域、81,300行；Client41unreviewed/11mapped/1oracle/1native；Server36source/2native |
+| 源码账本 | 39文件、92区域、81,315行；Client41unreviewed/11mapped/1oracle/1native；Server36source/2native |
 | 历史Oracle | 原0.77.1网络/console/Archive比较显式固定c2c8c47；新默认Oracle固定0.79.6，历史通过不继承到新源码 |
 
 机器细节见[source ledger](upstream-source-ledger.json)与[surface index](upstream-surface-index.json)。人工清单保留本地入口供复核，变动区域不继承旧完成状态；mapped仅证明源码/路径映射。全面完成必须每区包含可观察行为、失败恢复及适用视觉证据。

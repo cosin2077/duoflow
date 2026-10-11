@@ -354,68 +354,73 @@ function ComposerSession({
             onSaving={setPermissionSaving}
           />
         ) : null}
-        {onStop && (running || autoSteering) ? (
+        <fieldset className="wa-submit-group">
+          <legend className="wa-sr-only">任务操作</legend>
+          {onStop && (running || autoSteering) ? (
+            <button
+              type="button"
+              className="wa-icon-button wa-stop-button"
+              aria-label={
+                stopping ? "停止中" : autoSteering ? "停止 Auto Steering" : "停止当前任务"
+              }
+              title={stopping ? "正在停止" : autoSteering ? "停止 Auto Steering" : "停止当前任务"}
+              disabled={stopping || disabled}
+              onClick={onStop}
+            >
+              <Square aria-hidden="true" size={15} strokeWidth={2.6} />
+            </button>
+          ) : null}
           <button
-            type="button"
-            className="wa-icon-button wa-stop-button"
-            aria-label={stopping ? "停止中" : autoSteering ? "停止 Auto Steering" : "停止当前任务"}
-            title={stopping ? "正在停止" : autoSteering ? "停止 Auto Steering" : "停止当前任务"}
-            disabled={stopping || disabled}
-            onClick={onStop}
+            className="wa-send-button"
+            type="submit"
+            disabled={
+              stopping ||
+              permissionSaving ||
+              disabled ||
+              (!running && pendingAttachments > 0) ||
+              (running && (!hasText || attachments.length > 0)) ||
+              (autoSteering && !hasText && attachments.length === 0)
+            }
+            aria-label={
+              stopping
+                ? "任务正在停止"
+                : autoSteering
+                  ? hasText || attachments.length > 0
+                    ? "Auto Steering 运行中，发送新指令"
+                    : "自动续跑判断中"
+                  : running && (!hasText || attachments.length > 0)
+                    ? "任务运行中"
+                    : running
+                      ? "加入待运行队列"
+                      : "发送指令"
+            }
+            title={
+              stopping
+                ? "任务正在停止"
+                : autoSteering
+                  ? hasText || attachments.length > 0
+                    ? "Auto Steering 运行中，发送新指令"
+                    : "自动续跑判断中"
+                  : running && (!hasText || attachments.length > 0)
+                    ? "任务运行中"
+                    : running
+                      ? "加入待运行队列"
+                      : "发送指令"
+            }
           >
-            <Square aria-hidden="true" size={15} strokeWidth={2.6} />
+            {stopping
+              ? "正在停止"
+              : autoSteering
+                ? hasText || attachments.length > 0
+                  ? "调整 ↵"
+                  : "判断中"
+                : running && (!hasText || attachments.length > 0)
+                  ? "任务运行中"
+                  : running && hasText
+                    ? "排队 ↵"
+                    : "发送"}
           </button>
-        ) : null}
-        <button
-          className="wa-send-button"
-          type="submit"
-          disabled={
-            stopping ||
-            permissionSaving ||
-            disabled ||
-            (!running && pendingAttachments > 0) ||
-            (running && (!hasText || attachments.length > 0)) ||
-            (autoSteering && !hasText && attachments.length === 0)
-          }
-          aria-label={
-            stopping
-              ? "任务正在停止"
-              : autoSteering
-                ? hasText || attachments.length > 0
-                  ? "Auto Steering 运行中，发送新指令"
-                  : "自动续跑判断中"
-                : running && (!hasText || attachments.length > 0)
-                  ? "任务运行中"
-                  : running
-                    ? "加入待运行队列"
-                    : "发送指令"
-          }
-          title={
-            stopping
-              ? "任务正在停止"
-              : autoSteering
-                ? hasText || attachments.length > 0
-                  ? "Auto Steering 运行中，发送新指令"
-                  : "自动续跑判断中"
-                : running && (!hasText || attachments.length > 0)
-                  ? "任务运行中"
-                  : running
-                    ? "加入待运行队列"
-                    : "发送指令"
-          }
-        >
-          {stopping
-            ? "正在停止"
-            : autoSteering
-              ? hasText || attachments.length > 0
-                ? "调整 ↵"
-                : "判断中"
-              : running && (!hasText || attachments.length > 0)
-                ? "任务运行中"
-                : running && hasText
-                  ? "排队 ↵"
-                  : "发送"}
-        </button>
+        </fieldset>
       </fieldset>
     </form>
   );

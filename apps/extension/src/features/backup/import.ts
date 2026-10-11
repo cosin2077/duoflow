@@ -188,7 +188,9 @@ export async function restorePortableBackupUnlocked(
     await database.memories.bulkPut(backup.records.memories);
     await database.skills.bulkPut(backup.records.skills);
     await database.toolVariables.bulkPut(backup.records.toolVariables);
-    await database.globalState.bulkPut(backup.records.globalState);
+    await database.globalState.bulkPut(
+      backup.records.globalState.filter((row) => !row.key.startsWith("model-result-cache:v1:")),
+    );
     await database.crossPageMailbox.bulkPut(backup.records.crossPageMailbox);
     await database.queuedInstructions.bulkPut(backup.records.queuedInstructions);
     await database.runtimeTasks.bulkPut(
