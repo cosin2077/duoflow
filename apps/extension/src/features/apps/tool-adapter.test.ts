@@ -4,7 +4,7 @@ import {
   ToolCallSchema,
   toolDefinitionDigest,
 } from "@web-assist/contracts";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { ToolDispatcher } from "../tools/dispatcher";
 import { GrantService } from "../tools/grants";
 import { ToolRegistry } from "../tools/registry";
@@ -66,6 +66,70 @@ function setup() {
 }
 
 describe("Apps tool adapter", () => {
+  it.each(["connection", "resource"] as const)(
+    "rejects out-of-scope %s arguments before any approval or execution",
+    async (invalid) => {
+      const store = { list: async () => [connection] } as unknown as AppsConnectionStore;
+      const execute = vi.fn(operation.execute);
+      const descriptor: AppsOperationDescriptor = {
+        ...operation,
+        effect: invalid === "resource" ? "read" : "trash",
+        execute,
+      };
+      const registry = new AppsOperationRegistry(store, [
+        { appId: "google-drive", operations: [descriptor] },
+      ]);
+      const resolve = createAppsToolResolver(registry, store);
+      const context = {
+        site: "https://fixture.test",
+        source: invalid === "resource" ? ("subagent" as const) : ("user" as const),
+        surface: invalid === "resource" ? ("subagent" as const) : ("agent" as const),
+        mode: "guarded" as const,
+        allowedConnectionIds: [connection.id],
+        allowedResources: [
+          {
+            appId: "google-drive",
+            connectionId: connection.id,
+            kind: "file" as const,
+            id: "allowed-file",
+          },
+        ],
+      };
+      const registered = await resolve(descriptor.toolName, context);
+      if (!registered) throw new Error("fixture Apps tool missing");
+      const storage = {
+        get: async () => ({}),
+        set: async (_items: Record<string, unknown>) => {},
+        remove: async (_key: string) => {},
+      };
+      const dispatcher = new ToolDispatcher(new ToolRegistry(), new GrantService(storage), resolve);
+      const call = ToolCallSchema.parse({
+        id: createId("tool"),
+        runId: createId("run"),
+        name: descriptor.toolName,
+        arguments: {
+          connectionId: invalid === "connection" ? "drive-b" : connection.id,
+          fileId: invalid === "resource" ? "other-file" : "allowed-file",
+        },
+        capability: registered.definition.capability,
+        definitionDigest: await toolDefinitionDigest(registered.definition),
+        status: "planned",
+        idempotencyKey: "fixture",
+        createdAt: 1,
+        updatedAt: 1,
+      });
+      expect(await dispatcher.preflight(call, context)).toMatchObject({
+        ok: false,
+        error: { code: "PERMISSION_DENIED" },
+      });
+      expect(await dispatcher.requiresApproval(call, context)).toBe(false);
+      expect(await dispatcher.dispatch(call, context)).toMatchObject({
+        ok: false,
+        error: { code: "PERMISSION_DENIED" },
+      });
+      expect(execute).not.toHaveBeenCalled();
+    },
+  );
   it.each(["trash", "restore"] as const)(
     "requires an exact user grant for %s even in autonomous full access",
     async (effect) => {
