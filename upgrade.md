@@ -117,3 +117,12 @@ Main/Inline输入区提供跟随全局、只读、按需确认、自动执行。
 主Agent只读与子代理委派分开处理：只读主Agent可读取当前页面与Storage，子代理维持明确资源授权。配置changes参数由运行时白名单生成，autoSteerMax对齐上游；site修改不污染全局，global查询不混入站点模型覆盖。配置写入保留逐次审批和提交取消/租约检查，runJsEnabled继续由用户的Enhanced Control及Chrome权限控制。
 
 页面正文游标固定初次分页大小；归档按每页回执收集，错误页不写、重复游标及覆盖不全只报告部分结果，写入继承任务/调用身份和租约；get_page_text的持久合同保守禁止未知结果自动重放，避免重复归档。wait释放停止后的定时器，wait_for排除普通可见文本和禁用控件。Cookie缺回执保留未知结果、禁止自动重放；系统通知只报告已提交。
+
+
+## 0.79.7模型结果与发送操作
+
+Main/Inline共用紧凑的停止/发送操作组；Inline停止与草稿独立，空发送不再触发停止。用原生fieldset及已有主题变量，支持焦点环、按钮分隔线和44px触控目标；运行中仍能发补充指令，停止中禁止重复提交。
+
+llm_process公开回执保留状态与引用，完整值仅通过read_result读取。临时IndexedDB结果有30分钟有效期、单条2MiB/200条/总32MiB预算，Worker服务重建可读已保存结果；不进入备份，存储失败不冒充持久化成功。partial/cancelled保留已确认数据并避免覆盖用户output，输出提交复核租约。模型引用读取完整授权分页，range/重复ID在请求前校验；JSON片段分页保留筛选与偏移，失败条目可读。
+
+create_file同名按调用ID隔离；图片Base64/Data URL保存原始字节，图片MIME与文件名不一致拒绝，FileSystem与Artifact后备使用同一解码合同。页面sourceRef复用完整授权分页；附件/capture来源检查当前会话归属，允许已交付的本会话生成产物，拒绝跨会话原件。服务中途被强制终止的完整任务恢复及真实Provider/Chrome视觉仍保留原验收边界。

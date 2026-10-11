@@ -637,6 +637,7 @@ describe("complete browser Agent tools", () => {
       2,
       expect.anything(),
       expect.objectContaining({ type: "getPageText", cursor: "cursor-1" }),
+      undefined,
     );
     expect(result.observation).toContain('"paginationComplete":true');
     await expect(

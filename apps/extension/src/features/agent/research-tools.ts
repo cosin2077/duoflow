@@ -1325,7 +1325,7 @@ async function resolveAnnotationChangesRef(
   if (!service) {
     throw domainError("INVALID_CONFIGURATION", "changesRef requires the llm_process result store");
   }
-  const items = service.readRawResult(ref.resultRef, {
+  const items = await service.readRawResult(ref.resultRef, {
     ownerConvId: context.ownerConvId,
     ...(context.documentId === undefined ? {} : { documentId: context.documentId }),
     pageKey: context.pageUrl,

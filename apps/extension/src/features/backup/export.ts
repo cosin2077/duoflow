@@ -200,7 +200,7 @@ export async function createPortableBackup(
       toolVariables: toolVariables.filter(
         ({ conversationId }) => !ephemeralConversationIds.has(conversationId),
       ),
-      globalState,
+      globalState: globalState.filter((row) => !row.key.startsWith("model-result-cache:v1:")),
       // Mailbox entries can outlive their source run (for example after a
       // completed cross-tab handoff). Preserve those entries; only suppress
       // entries that are provably owned by an ephemeral background run.

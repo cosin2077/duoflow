@@ -151,8 +151,7 @@ export function InlineAgentCard({
   const draftView = useConversationDraft(draftController, conversationId);
   const hasDraftText = Boolean(draftView?.draft.text.trim());
   const hasDraftAttachments = (draftView?.attachments.length ?? 0) > 0;
-  const stopAvailable =
-    mode === "loading" && (pendingAttachments > 0 || (!hasDraftText && !hasDraftAttachments));
+  const stopAvailable = mode === "loading" && Boolean(onStop);
   const addFiles = async (files: readonly File[]) => {
     setPendingAttachments((count) => count + 1);
     try {
@@ -413,18 +412,10 @@ export function InlineAgentCard({
       <form
         onSubmit={(event) => {
           event.preventDefault();
-          if (permissionSaving) return;
-          if (stopAvailable && onStop) {
-            onStop();
-            return;
-          }
+          if (permissionSaving || stopping) return;
           const value =
             draftView?.draft.text.trim() ||
             ((draftView?.attachments.length ?? 0) > 0 ? "请分析这些附件" : "");
-          if (!value && mode === "loading" && onStop) {
-            onStop();
-            return;
-          }
           if (!value) return;
           if (!draftView) return;
           if (pendingAttachments > 0) return;
@@ -627,30 +618,34 @@ export function InlineAgentCard({
               onSaving={setPermissionSaving}
             />
           ) : null}
-          <button
-            className="wa-icon-button wa-inline-submit"
-            type={stopping ? "button" : "submit"}
-            aria-label={stopping ? "停止中" : stopAvailable ? "停止运行" : "发送 Inline 问题"}
-            disabled={
-              stopping ||
-              permissionSaving ||
-              (pendingAttachments > 0 && !stopAvailable) ||
-              (mode !== "loading" &&
-                !draftView?.draft.text.trim() &&
-                (draftView?.attachments.length ?? 0) === 0)
-            }
-          >
-            {stopping ? (
-              "停止中…"
-            ) : stopAvailable ? (
-              <>
+          <fieldset className="wa-submit-group">
+            <legend className="wa-sr-only">任务操作</legend>
+            {stopAvailable ? (
+              <button
+                type="button"
+                className="wa-icon-button wa-stop-button"
+                aria-label={stopping ? "停止中" : "停止运行"}
+                title={stopping ? "正在停止" : "停止当前任务"}
+                disabled={stopping || permissionSaving}
+                onClick={onStop}
+              >
                 <Square aria-hidden="true" size={13} fill="currentColor" />
-                停止
-              </>
-            ) : (
+              </button>
+            ) : null}
+            <button
+              className="wa-icon-button wa-inline-submit"
+              type="submit"
+              aria-label="发送 Inline 问题"
+              disabled={
+                stopping ||
+                permissionSaving ||
+                pendingAttachments > 0 ||
+                (!hasDraftText && !hasDraftAttachments)
+              }
+            >
               <Send aria-hidden="true" size={15} />
-            )}
-          </button>
+            </button>
+          </fieldset>
         </fieldset>
       </form>
     </section>

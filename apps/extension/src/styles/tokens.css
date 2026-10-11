@@ -4400,3 +4400,66 @@ button[aria-busy="true"]:not([data-busy-cancellable])::after {
     min-height: 44px;
   }
 }
+
+/* Shared Main/Inline task actions, aligned with Client 0.79.7. */
+.wa-root .wa-submit-group {
+  border: 0;
+  margin: 0;
+  padding: 0;
+  min-inline-size: 0;
+  display: inline-flex;
+  align-items: stretch;
+  align-self: stretch;
+  flex: none;
+  gap: 0;
+  min-height: 38px;
+  border-radius: 10px;
+  background: var(--wa-accent);
+  overflow: hidden;
+}
+.wa-root .wa-submit-group:focus-within {
+  outline: 2px solid var(--wa-accent);
+  outline-offset: 2px;
+}
+.wa-root .wa-submit-group > button {
+  align-self: stretch;
+  min-height: 38px;
+  border: 0;
+  border-radius: 0;
+  color: var(--wa-on-accent);
+  background: transparent;
+}
+.wa-root .wa-submit-group > .wa-stop-button {
+  width: 32px;
+  min-width: 32px;
+}
+.wa-root .wa-submit-group > .wa-stop-button + button {
+  border-inline-start: 1px solid color-mix(in srgb, var(--wa-on-accent) 25%, transparent);
+}
+.wa-root .wa-submit-group > button:hover:not(:disabled) {
+  color: var(--wa-on-accent);
+  background: color-mix(in srgb, var(--wa-on-accent) 14%, transparent);
+}
+.wa-root .wa-submit-group > button:focus-visible {
+  outline: 2px solid var(--wa-on-accent);
+  outline-offset: -3px;
+}
+.wa-root .wa-inline-agent .wa-submit-group {
+  min-height: 32px;
+  border-radius: 8px;
+}
+.wa-root .wa-inline-agent .wa-submit-group > button {
+  min-height: 32px;
+}
+@media (max-width: 480px), (hover: none), (pointer: coarse) {
+  .wa-root .wa-submit-group,
+  .wa-root .wa-submit-group > button,
+  .wa-root .wa-inline-agent .wa-submit-group,
+  .wa-root .wa-inline-agent .wa-submit-group > button {
+    min-height: 44px;
+  }
+  .wa-root .wa-submit-group > .wa-stop-button {
+    width: 44px;
+    min-width: 44px;
+  }
+}

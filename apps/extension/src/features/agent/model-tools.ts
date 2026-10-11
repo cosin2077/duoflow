@@ -1,9 +1,11 @@
 import {
   domainError,
+  ModelFileRangeSchema,
   ModelProcessingInputSchema,
   ReadModelResultInputSchema,
   type ToolCapability,
 } from "@web-assist/contracts";
+import { z } from "zod";
 import type { ToolExecutionContext, ToolRegistry } from "../tools/registry";
 import type { ModelProcessingService } from "./model-processing";
 import { defineTool, objectParameters } from "./tool-definition";
@@ -24,6 +26,12 @@ const modelWrite = {
   risk: "medium",
   replay: "reconcile",
 } as const;
+
+const modelFileRangeParameters = z.toJSONSchema(ModelFileRangeSchema, {
+  target: "draft-7",
+  io: "input",
+  unrepresentable: "any",
+});
 
 const outputSchema = {
   type: "object",
@@ -50,7 +58,7 @@ export function registerModelProcessingTools(
                 ref: { type: "string" },
                 text: { type: "string" },
                 fileRef: { type: "string", minLength: 1, maxLength: 4_096 },
-                range: { type: "object", additionalProperties: false },
+                range: modelFileRangeParameters,
               },
               additionalProperties: false,
             },
@@ -73,7 +81,7 @@ export function registerModelProcessingTools(
                       ref: { type: "string" },
                       text: { type: "string" },
                       fileRef: { type: "string", minLength: 1, maxLength: 4_096 },
-                      range: { type: "object", additionalProperties: false },
+                      range: modelFileRangeParameters,
                     },
                     additionalProperties: false,
                   },
@@ -108,7 +116,7 @@ export function registerModelProcessingTools(
               "仅覆盖本次 llm_process 请求的额外 HTTP headers；设置页 headers 仍会保留。不能覆盖鉴权、Content-Type、Cookie、Host、Origin、Sec-*、Proxy-* 等协议字段；值不会保存到会话记录。",
             additionalProperties: { type: "string" },
           },
-          timeoutSec: { type: "number", minimum: 0, maximum: 600, default: 180 },
+          timeoutSec: { type: "number", exclusiveMinimum: 0, maximum: 600, default: 180 },
           maxOutputTokens: { type: "integer", minimum: 1, maximum: 8192, default: 2048 },
           output: {
             type: "object",
@@ -123,7 +131,7 @@ export function registerModelProcessingTools(
         },
         ["instruction", "items", "outputSchema"],
       ),
-      modelRead,
+      { ...modelRead, replay: "never" },
     ),
     async (call, context) => {
       if (!service)
@@ -134,6 +142,8 @@ export function registerModelProcessingTools(
           await service.process(input, {
             ...modelContext(context),
             operationId: call.id,
+            callId: call.id,
+            runId: call.runId,
             ...(context.subagentFileRefs === undefined
               ? {}
               : { allowedFileRefs: context.subagentFileRefs }),
@@ -149,6 +159,10 @@ export function registerModelProcessingTools(
       return (output && typeof output === "object"
         ? modelWrite
         : modelRead) as unknown as ToolCapability;
+    },
+    undefined,
+    (call) => {
+      ModelProcessingInputSchema.parse(call.arguments);
     },
   );
   registry.register(
@@ -167,10 +181,16 @@ export function registerModelProcessingTools(
     async (call, context) => {
       if (!service)
         throw domainError("INVALID_CONFIGURATION", "当前扩展未配置 ModelProcessing provider");
-      const input = ReadModelResultInputSchema.parse(call.arguments);
       return {
-        observation: JSON.stringify(await service.readResult(input, modelContext(context))),
+        observation: JSON.stringify(
+          await service.readResult(call.arguments, modelContext(context)),
+        ),
       };
+    },
+    undefined,
+    undefined,
+    (call) => {
+      ReadModelResultInputSchema.parse(call.arguments);
     },
   );
   return registry;
@@ -184,6 +204,14 @@ function modelContext(context: ToolExecutionContext) {
     ...(context.target?.url ? { pageKey: context.target.url } : {}),
     site: context.site,
     ...(context.signal ? { signal: context.signal } : {}),
+    ...(context.readOnly === undefined ? {} : { readOnly: context.readOnly }),
     ...(context.target ? { target: context.target } : {}),
+    ...(context.verifyLease === undefined ? {} : { verifyLease: context.verifyLease }),
+    ...(context.verifyWriteLease === undefined
+      ? {}
+      : { verifyWriteLease: context.verifyWriteLease }),
+    ...(context.parentRunId === undefined ? {} : { runId: context.parentRunId }),
+    ...(context.toolCallId === undefined ? {} : { callId: context.toolCallId }),
+    ...(context.taskCycleId === undefined ? {} : { taskCycleId: context.taskCycleId }),
   };
 }

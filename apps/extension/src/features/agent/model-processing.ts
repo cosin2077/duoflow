@@ -1,4 +1,5 @@
 import {
+  estimateModelRequestTokens,
   isNormalModelCompletion,
   type ModelMessage,
   type ModelProvider,
@@ -6,6 +7,7 @@ import {
 } from "@web-assist/agent-core";
 import type { PageTarget, ProviderProfile } from "@web-assist/contracts";
 import {
+  canonicalSha256Digest,
   type ModelItem,
   type ModelOutputSchema,
   ModelOutputSchemaSchema,
@@ -16,16 +18,22 @@ import {
   ReadModelResultInputSchema,
 } from "@web-assist/contracts";
 
-type ProcessingContext = {
+export type ProcessingContext = {
   ownerConvId?: string;
   sessionId?: string;
-  documentId?: string;
-  pageKey?: string;
+  documentId?: string | undefined;
+  pageKey?: string | undefined;
   site?: string;
   signal?: AbortSignal;
   target?: PageTarget;
   operationId?: string;
   allowedFileRefs?: readonly string[];
+  readOnly?: boolean;
+  verifyLease?: () => Promise<boolean>;
+  verifyWriteLease?: () => Promise<boolean>;
+  runId?: string;
+  callId?: string;
+  taskCycleId?: string;
 };
 
 type Usage = {
@@ -40,24 +48,31 @@ type ItemResult = {
   status: "pending" | "completed" | "failed" | "cancelled";
   attempts: number;
   value?: unknown;
-  error?: { code: string; message: string };
+  error?: { code: string; message: string } | undefined;
   inputRefs: string[];
   binding?: ModelItem["binding"];
 };
 
-type StoredResult = {
+export type StoredModelResult = {
   resultRef: string;
   ownerConvId: string;
-  documentId?: string;
-  pageKey?: string;
+  documentId?: string | undefined;
+  pageKey?: string | undefined;
   expiresAt: number;
   items: ItemResult[];
   status: "completed" | "partial" | "failed" | "cancelled";
   counts: { requested: number; completed: number; failed: number; cancelled: number };
   usage: Usage;
+  output?: unknown;
 };
 
+export interface ModelResultStorage {
+  get(resultRef: string): Promise<StoredModelResult | undefined>;
+  put(result: StoredModelResult): Promise<void>;
+}
+
 export interface ModelProcessingDependencies {
+  resultStorage?: ModelResultStorage;
   loadProfile(model: "default" | "helper", site?: string): Promise<ProviderProfile>;
   createProvider(profile: ProviderProfile): ModelProvider;
   readResource?(ref: string, context: ProcessingContext): Promise<string>;
@@ -91,11 +106,12 @@ export type ModelProcessingResponse =
   | {
       ok: true;
       resultRef: string;
-      status: StoredResult["status"];
-      counts: StoredResult["counts"];
+      status: StoredModelResult["status"];
+      counts: StoredModelResult["counts"];
       usage: Usage;
       items: ItemResult[];
       output?: unknown;
+      resultStorageError?: boolean;
     }
   | {
       ok: false;
@@ -107,9 +123,11 @@ export type ModelProcessingResponse =
         limit?: number;
       };
       items?: ItemResult[];
-      counts?: StoredResult["counts"];
+      counts?: StoredModelResult["counts"];
       resultRef?: string;
       output?: unknown;
+      status?: StoredModelResult["status"];
+      usage?: Usage;
     };
 
 const RESULT_TTL_MS = 30 * 60 * 1000;
@@ -157,20 +175,11 @@ function stableStringify(value: unknown): string {
   return `{${entries.map(([key, child]) => `${JSON.stringify(key)}:${stableStringify(child)}`).join(",")}}`;
 }
 
-function hash(value: string): string {
-  let result = 2166136261;
-  for (let index = 0; index < value.length; index += 1) {
-    result ^= value.charCodeAt(index);
-    result = Math.imul(result, 16777619);
-  }
-  return (result >>> 0).toString(16).padStart(8, "0");
-}
-
 function error(code: string, message: string, retryable = false) {
   return { code, message, ...(retryable ? { retryable: true } : {}) };
 }
 
-function countResults(items: ItemResult[], requested: number): StoredResult["counts"] {
+function countResults(items: ItemResult[], requested: number): StoredModelResult["counts"] {
   return {
     requested,
     completed: items.filter((item) => item.status === "completed").length,
@@ -231,7 +240,7 @@ function validateSchema(value: unknown): ModelOutputSchema {
           "invalid_output_schema",
           "object schema 必须声明 additionalProperties=false",
         );
-      const properties: Record<string, unknown> = {};
+      const properties: Record<string, unknown> = Object.create(null);
       for (const [name, child] of Object.entries(node.properties as Record<string, unknown>)) {
         if (!name || name.length > 128)
           throw processingError("invalid_output_schema", "outputSchema 字段名无效");
@@ -433,6 +442,24 @@ function untrustedPrompt(source: unknown): string {
   });
 }
 
+function awaitSignal<T>(operation: Promise<T>, signal: AbortSignal): Promise<T> {
+  return new Promise((resolve, reject) => {
+    const abort = () => reject(signal.reason);
+    signal.addEventListener("abort", abort, { once: true });
+    operation.then(
+      (value) => {
+        signal.removeEventListener("abort", abort);
+        resolve(value);
+      },
+      (cause) => {
+        signal.removeEventListener("abort", abort);
+        reject(cause);
+      },
+    );
+    if (signal.aborted) abort();
+  });
+}
+
 async function readStream(
   provider: ModelProvider,
   request: ModelRequest,
@@ -458,7 +485,7 @@ async function readStream(
 }
 
 export class ModelProcessingService {
-  private readonly results = new Map<string, StoredResult>();
+  private readonly results = new Map<string, StoredModelResult>();
   private readonly requests = new Map<
     string,
     { identity: string; resultRef: string; expiresAt: number }
@@ -471,6 +498,7 @@ export class ModelProcessingService {
       offset: number;
       maxChars: number;
       ownerConvId: string;
+      expiresAt: number;
       itemIds?: string[];
       fields?: string[];
     }
@@ -491,16 +519,64 @@ export class ModelProcessingService {
     const now = this.now();
     for (const [ref, value] of this.results) if (value.expiresAt <= now) this.results.delete(ref);
     for (const [key, value] of this.requests) if (value.expiresAt <= now) this.requests.delete(key);
-    for (const [key, value] of this.cursors)
-      if (!this.results.has(value.resultRef)) this.cursors.delete(key);
+    for (const [key, value] of this.cursors) if (value.expiresAt <= now) this.cursors.delete(key);
+    for (const cache of [this.requests, this.cursors])
+      while (cache.size > 1000) {
+        const key = cache.keys().next().value;
+        if (key === undefined) break;
+        cache.delete(key);
+      }
+    let resultBytes = [...this.results.values()].reduce(
+      (total, result) => total + new TextEncoder().encode(JSON.stringify(result)).byteLength,
+      0,
+    );
+    while (this.results.size > 200 || resultBytes > 32 * 1024 * 1024) {
+      const ref = this.results.keys().next().value;
+      if (ref === undefined) break;
+      const result = this.results.get(ref);
+      resultBytes -= new TextEncoder().encode(JSON.stringify(result)).byteLength;
+      this.results.delete(ref);
+    }
   }
-  private checkOwner(result: StoredResult, context: ProcessingContext) {
+  private async loadResult(ref: string): Promise<StoredModelResult | undefined> {
+    this.prune();
+    const result = this.deps.resultStorage
+      ? await this.deps.resultStorage.get(ref)
+      : this.results.get(ref);
+    if (!result || result.expiresAt <= this.now()) {
+      this.results.delete(ref);
+      return undefined;
+    }
+    this.results.set(ref, result);
+    return result;
+  }
+  private publicResponse(result: StoredModelResult): ModelProcessingResponse {
+    const common = {
+      resultRef: result.resultRef,
+      status: result.status,
+      counts: clone(result.counts),
+      usage: clone(result.usage),
+      items: result.items.map(({ value: _value, ...item }) => clone(item)),
+      ...(result.output === undefined ? {} : { output: clone(result.output) }),
+    };
+    if (result.counts.completed > 0) return { ...common, ok: true };
+    return {
+      ...common,
+      ok: false,
+      error:
+        result.items.find((item) => item.error)?.error ??
+        error(
+          result.status === "cancelled" ? "model_cancelled" : "provider_error",
+          "没有已完成的模型结果",
+        ),
+    };
+  }
+  private checkOwner(result: StoredModelResult, context: ProcessingContext) {
     if (result.ownerConvId !== (context.ownerConvId ?? ""))
       throw processingError("target_outside_context");
-    if (result.documentId && context.documentId && result.documentId !== context.documentId)
+    if (result.documentId && result.documentId !== context.documentId)
       throw processingError("stale_ref");
-    if (result.pageKey && context.pageKey && result.pageKey !== context.pageKey)
-      throw processingError("stale_ref");
+    if (result.pageKey && result.pageKey !== context.pageKey) throw processingError("stale_ref");
   }
   private async resolveInput(
     input: {
@@ -511,7 +587,9 @@ export class ModelProcessingService {
     },
     context: ProcessingContext,
     releases?: Array<() => void>,
+    canRetain?: () => boolean,
   ): Promise<{ text: string; ref?: string }> {
+    context.signal?.throwIfAborted();
     if (input.text !== undefined) return { text: input.text };
     if (input.fileRef !== undefined) {
       if (!this.deps.readFileSource) throw processingError("file_scope_denied");
@@ -527,17 +605,26 @@ export class ModelProcessingService {
           | undefined,
         context,
       );
+      if (file.complete === false)
+        throw processingError("file_scope_denied", "模型输入文件未读完整");
       return { text: file.text, ref: input.fileRef };
     }
     if (!input.ref || !this.deps.readResource) throw processingError("stale_ref");
     const release = await this.deps.retainResource?.(input.ref, context);
+    if (canRetain && !canRetain()) {
+      release?.();
+      throw processingError("model_cancelled", "输入准备已结束");
+    }
     if (release) releases?.push(release);
     try {
       return { text: await this.deps.readResource(input.ref, context), ref: input.ref };
     } catch (cause) {
       if (release) {
-        releases?.splice(releases.indexOf(release), 1);
-        release();
+        const index = releases?.indexOf(release) ?? -1;
+        if (index >= 0) {
+          releases?.splice(index, 1);
+          release();
+        }
       }
       throw cause;
     }
@@ -546,8 +633,19 @@ export class ModelProcessingService {
   async process(raw: unknown, context: ProcessingContext = {}): Promise<ModelProcessingResponse> {
     this.prune();
     let input: ModelProcessingInput;
+    const parsedInput = ModelProcessingInputSchema.safeParse(raw);
+    if (!parsedInput.success)
+      return {
+        ok: false,
+        error: error(
+          parsedInput.error.issues.some((issue) => issue.path[0] === "outputSchema")
+            ? "invalid_output_schema"
+            : "invalid_arguments",
+          "模型处理参数无效",
+        ),
+      };
     try {
-      input = ModelProcessingInputSchema.parse(raw);
+      input = parsedInput.data;
       input = { ...input, outputSchema: validateSchema(input.outputSchema) };
     } catch (cause) {
       return {
@@ -555,32 +653,73 @@ export class ModelProcessingService {
         error: error("invalid_output_schema", cause instanceof Error ? cause.message : "参数无效"),
       };
     }
+    if (input.output !== undefined && context.readOnly)
+      return { ok: false, error: error("file_scope_denied", "只读执行不能保存指定输出") };
     if (input.output !== undefined && !this.deps.writeFileOutput) {
       return {
         ok: false,
         error: error("file_scope_denied", "当前扩展尚未启用本地 FileSystem 输出"),
       };
     }
+    const processingSignal =
+      context.signal === undefined
+        ? AbortSignal.timeout(Math.ceil(input.timeoutSec * 1_000))
+        : AbortSignal.any([
+            context.signal,
+            AbortSignal.timeout(Math.ceil(input.timeoutSec * 1_000)),
+          ]);
+    const cancelledCode = () =>
+      processingSignal.reason &&
+      typeof processingSignal.reason === "object" &&
+      "name" in processingSignal.reason &&
+      processingSignal.reason.name === "TimeoutError"
+        ? "model_timeout"
+        : "model_cancelled";
+    context = { ...context, signal: processingSignal };
     let resolvedContext: Array<{ text: string; ref?: string }>;
     let resolvedItems: Array<ModelItem & { inputs: Array<{ text: string; ref?: string }> }>;
     const resourceReleases: Array<() => void> = [];
+    let resourcesReleased = false;
     const releaseResources = () => {
-      while (resourceReleases.length) resourceReleases.pop()?.();
+      resourcesReleased = true;
+      while (resourceReleases.length) {
+        try {
+          resourceReleases.pop()?.();
+        } catch {
+          /* Release the remaining owned leases. */
+        }
+      }
     };
     try {
-      resolvedContext = await Promise.all(
-        input.context.map((entry) => this.resolveInput(entry, context, resourceReleases)),
-      );
-      resolvedItems = await Promise.all(
-        input.items.map(async (item) => ({
-          ...item,
-          inputs: await Promise.all(
-            item.input.map((entry) => this.resolveInput(entry, context, resourceReleases)),
+      resolvedContext = await awaitSignal(
+        Promise.all(
+          input.context.map((entry) =>
+            this.resolveInput(entry, context, resourceReleases, () => !resourcesReleased),
           ),
-        })),
+        ),
+        processingSignal,
+      );
+      resolvedItems = await awaitSignal(
+        Promise.all(
+          input.items.map(async (item) => ({
+            ...item,
+            inputs: await Promise.all(
+              item.input.map((entry) =>
+                this.resolveInput(entry, context, resourceReleases, () => !resourcesReleased),
+              ),
+            ),
+          })),
+        ),
+        processingSignal,
       );
     } catch (cause) {
       releaseResources();
+      if (processingSignal.aborted)
+        return {
+          ok: false,
+          status: "cancelled",
+          error: error(cancelledCode(), "模型输入准备已停止"),
+        };
       return {
         ok: false,
         error: error(
@@ -613,9 +752,18 @@ export class ModelProcessingService {
     }
     let profile: ProviderProfile;
     try {
-      profile = await this.deps.loadProfile(input.model, context.site);
+      profile = await awaitSignal(
+        this.deps.loadProfile(input.model, context.site),
+        processingSignal,
+      );
     } catch (cause) {
       releaseResources();
+      if (processingSignal.aborted)
+        return {
+          ok: false,
+          status: "cancelled",
+          error: error(cancelledCode(), "模型配置准备已停止"),
+        };
       return {
         ok: false,
         error: error(
@@ -626,6 +774,9 @@ export class ModelProcessingService {
     }
     const profileIdentity = stableStringify({
       id: profile.id,
+      kind: profile.kind,
+      baseUrl: profile.baseUrl,
+      apiKey: profile.apiKey,
       model: profile.model,
       contextWindow: profile.contextWindow,
       translationModel: profile.translationModel,
@@ -641,6 +792,9 @@ export class ModelProcessingService {
         return (
           stableStringify({
             id: current.id,
+            kind: current.kind,
+            baseUrl: current.baseUrl,
+            apiKey: current.apiKey,
             model: current.model,
             contextWindow: current.contextWindow,
             translationModel: current.translationModel,
@@ -651,14 +805,20 @@ export class ModelProcessingService {
         return true;
       }
     };
-    const inputTokens = Math.ceil(
-      JSON.stringify({
-        instruction: input.instruction,
-        context: resolvedContext,
-        items: resolvedItems,
-        schema: input.outputSchema,
-      }).length / 4,
-    );
+    const inputTokens = estimateModelRequestTokens({
+      messages: [
+        {
+          role: "user",
+          content: JSON.stringify({
+            instruction: input.instruction,
+            context: resolvedContext,
+            items: resolvedItems,
+            schema: input.outputSchema,
+          }),
+        },
+      ],
+      tools: [],
+    });
     const outputReserve =
       input.maxOutputTokens * (input.execution === "joint" ? resolvedItems.length : 1);
     const estimate = inputTokens + outputReserve;
@@ -671,34 +831,34 @@ export class ModelProcessingService {
       };
     }
     const ownerConvId = context.ownerConvId ?? "";
-    const identity = hash(
-      stableStringify({
-        input,
-        resolvedContext,
-        resolvedItems,
+    const identity = await canonicalSha256Digest({
+      input,
+      resolvedContext,
+      resolvedItems,
+      model: profile.model,
+      profile: {
+        id: profile.id,
         model: profile.model,
-        profile: { id: profile.id, contextWindow: profile.contextWindow },
-      }),
-    );
+        baseUrl: profile.baseUrl,
+        contextWindow: profile.contextWindow,
+      },
+      profileIdentity,
+      documentId: context.documentId ?? null,
+      pageKey: context.pageKey ?? null,
+    });
     if (input.requestKey) {
-      const key = `${ownerConvId}:${input.requestKey}`;
+      const key = JSON.stringify([ownerConvId, input.requestKey]);
       const previous = this.requests.get(key);
       if (previous && previous.expiresAt > this.now()) {
         if (previous.identity !== identity) {
           releaseResources();
           return { ok: false, error: error("idempotency_conflict", "requestKey 已绑定其他输入") };
         }
-        const stored = this.results.get(previous.resultRef);
+        const stored = await this.loadResult(previous.resultRef);
         if (stored) {
           releaseResources();
-          return {
-            ok: true,
-            resultRef: stored.resultRef,
-            status: stored.status,
-            counts: clone(stored.counts),
-            usage: clone(stored.usage),
-            items: clone(stored.items),
-          };
+          this.checkOwner(stored, context);
+          return this.publicResponse(stored);
         }
       }
     }
@@ -711,10 +871,6 @@ export class ModelProcessingService {
     }));
     const usage: Usage = { promptTokens: 0, completionTokens: 0, totalTokens: 0, estimated: true };
     const startedAt = this.now();
-    const processingSignal =
-      context.signal === undefined
-        ? AbortSignal.timeout(input.timeoutSec * 1_000)
-        : AbortSignal.any([context.signal, AbortSignal.timeout(input.timeoutSec * 1_000)]);
     const runOne = async (index: number) => {
       const item = resolvedItems[index];
       const record = records[index];
@@ -728,6 +884,7 @@ export class ModelProcessingService {
       for (; record.attempts < MAX_ATTEMPTS; record.attempts += 1) {
         if (processingSignal.aborted || this.now() - startedAt > input.timeoutSec * 1000) {
           record.status = "cancelled";
+          record.error = error(cancelledCode(), "模型处理已停止");
           return;
         }
         try {
@@ -866,9 +1023,10 @@ export class ModelProcessingService {
           };
         }
         for (const record of records) {
-          record.status = context.signal?.aborted ? "cancelled" : "failed";
+          if (record.status === "completed") continue;
+          record.status = processingSignal.aborted ? "cancelled" : "failed";
           record.error = error(
-            "schema_invalid",
+            processingSignal.aborted ? cancelledCode() : "provider_error",
             cause instanceof Error ? cause.message : "模型处理失败",
           );
         }
@@ -878,7 +1036,25 @@ export class ModelProcessingService {
       let scheduleStopped = false;
       const worker = async () => {
         while (cursor < records.length) {
-          if (scheduleStopped || (await configurationChanged())) {
+          const cancelPending = () => {
+            for (const pending of records)
+              if (pending.status === "pending") {
+                pending.status = "cancelled";
+                pending.error = error(cancelledCode(), "模型处理已停止");
+              }
+          };
+          if (processingSignal.aborted) {
+            cancelPending();
+            return;
+          }
+          let changed: boolean;
+          try {
+            changed = await awaitSignal(configurationChanged(), processingSignal);
+          } catch {
+            cancelPending();
+            return;
+          }
+          if (scheduleStopped || changed) {
             scheduleStopped = true;
             for (const pending of records) {
               if (pending.status === "pending") {
@@ -900,7 +1076,7 @@ export class ModelProcessingService {
       );
     }
     const counts = countResults(records, records.length);
-    const status: StoredResult["status"] =
+    const status: StoredModelResult["status"] =
       counts.cancelled > 0
         ? "cancelled"
         : counts.completed === counts.requested
@@ -908,7 +1084,7 @@ export class ModelProcessingService {
           : counts.completed > 0
             ? "partial"
             : "failed";
-    const stored: StoredResult = {
+    const stored: StoredModelResult = {
       resultRef: this.makeId("model_result"),
       ownerConvId,
       ...(context.documentId ? { documentId: context.documentId } : {}),
@@ -921,20 +1097,22 @@ export class ModelProcessingService {
     };
     this.results.set(stored.resultRef, stored);
     if (input.requestKey)
-      this.requests.set(`${ownerConvId}:${input.requestKey}`, {
+      this.requests.set(JSON.stringify([ownerConvId, input.requestKey]), {
         identity,
         resultRef: stored.resultRef,
         expiresAt: stored.expiresAt,
       });
-    const response: Extract<ModelProcessingResponse, { ok: true }> = {
-      ok: true,
-      resultRef: stored.resultRef,
-      status,
-      counts,
-      usage,
-      items: clone(records),
+    let resultStorageError = false;
+    try {
+      await this.deps.resultStorage?.put(stored);
+    } catch {
+      resultStorageError = true;
+    }
+    const response = {
+      ...this.publicResponse(stored),
+      ...(resultStorageError ? { resultStorageError: true } : {}),
     };
-    if (input.output !== undefined && this.deps.writeFileOutput) {
+    if (input.output !== undefined && this.deps.writeFileOutput && status === "completed") {
       try {
         const content = JSON.stringify(
           {
@@ -947,6 +1125,11 @@ export class ModelProcessingService {
           null,
           2,
         );
+        context.signal?.throwIfAborted();
+        const verify = context.verifyWriteLease ?? context.verifyLease;
+        if (verify && !(await verify()))
+          throw processingError("file_scope_denied", "模型结果写入租约已失效");
+        context.signal?.throwIfAborted();
         const output = await this.deps.writeFileOutput(
           input.output.path,
           content,
@@ -954,8 +1137,14 @@ export class ModelProcessingService {
           input.output.expectedRevision,
           { ...context, operationId: `${stored.resultRef}:output` },
         );
+        stored.output = clone(output);
+        try {
+          await this.deps.resultStorage?.put(stored);
+        } catch {
+          resultStorageError = true;
+        }
         releaseResources();
-        return { ...response, output };
+        return { ...response, output, ...(resultStorageError ? { resultStorageError: true } : {}) };
       } catch (cause) {
         releaseResources();
         const code =
@@ -993,7 +1182,7 @@ export class ModelProcessingService {
       selectedItemIds = state.itemIds;
       selectedFields = state.fields;
     }
-    const result = resultRef ? this.results.get(resultRef) : undefined;
+    const result = resultRef ? await this.loadResult(resultRef) : undefined;
     if (!result || !resultRef)
       return { ok: false as const, error: error("stale_ref", "结果引用已失效", true) };
     try {
@@ -1015,79 +1204,83 @@ export class ModelProcessingService {
         ? result.items.filter((item) => input.itemIds?.includes(item.id))
         : result.items;
     const output: unknown[] = [];
-    let used = 0;
-    for (let position = index; position < selected.length; position += 1) {
+    let remaining = maxChars;
+    let position = index;
+    const page = (nextIndex: number, nextOffset: number) => {
+      const cursor = this.makeId("result_cursor");
+      this.cursors.set(cursor, {
+        resultRef,
+        index: nextIndex,
+        offset: nextOffset,
+        maxChars,
+        ownerConvId: result.ownerConvId,
+        expiresAt: result.expiresAt,
+        ...((selectedItemIds ?? input.itemIds)
+          ? { itemIds: [...(selectedItemIds ?? input.itemIds ?? [])] }
+          : {}),
+        ...(selectedFields === undefined ? {} : { fields: [...selectedFields] }),
+      });
+      return { ok: true as const, resultRef, items: output, complete: false, nextCursor: cursor };
+    };
+    while (position < selected.length) {
       const item = selected[position];
-      if (!item) continue;
-      const value =
-        selectedFields && valueObject(item.value)
-          ? Object.fromEntries(
-              selectedFields
-                .filter((field) => Object.hasOwn(item.value as object, field))
-                .map((field) => [field, (item.value as Record<string, unknown>)[field]]),
-            )
-          : item.value;
-      const serialized = JSON.stringify(value);
-      if (used + serialized.length > maxChars && output.length > 0) {
-        const cursor = this.makeId("result_cursor");
-        this.cursors.set(cursor, {
-          resultRef,
-          index: position,
-          offset: 0,
-          maxChars,
-          ownerConvId: result.ownerConvId,
-          ...(input.itemIds === undefined ? {} : { itemIds: [...input.itemIds] }),
-          ...(input.fields === undefined ? {} : { fields: [...input.fields] }),
-        });
-        return { ok: true as const, resultRef, items: output, complete: false, nextCursor: cursor };
-      }
-      if (serialized.length > maxChars) {
-        const chunk = serialized.slice(offset, offset + maxChars);
-        const nextOffset = offset + chunk.length;
-        const complete = nextOffset >= serialized.length;
-        if (!complete) {
-          const cursor = this.makeId("result_cursor");
-          this.cursors.set(cursor, {
-            resultRef,
-            index: position,
-            offset: nextOffset,
-            maxChars,
-            ownerConvId: result.ownerConvId,
-            ...(input.itemIds === undefined ? {} : { itemIds: [...input.itemIds] }),
-            ...(input.fields === undefined ? {} : { fields: [...input.fields] }),
-          });
-          return {
-            ok: true as const,
-            resultRef,
-            items: [
-              { id: item.id, encoding: "json-fragment" as const, text: chunk, complete: false },
-            ],
-            complete: false,
-            nextCursor: cursor,
-          };
-        }
-        output.push({
-          id: item.id,
-          encoding: "json-fragment" as const,
-          text: chunk,
-          complete: true,
-        });
-        used += chunk.length;
+      if (!item) {
+        position++;
         continue;
       }
-      output.push({
-        id: item.id,
-        status: item.status,
-        ...(item.error ? { error: item.error } : {}),
-        value,
-      });
-      used += serialized.length;
+      const { value: rawValue, ...summary } = item;
+      if (item.status !== "completed") {
+        const size = JSON.stringify(summary).length;
+        if (output.length && size > remaining) return page(position, 0);
+        output.push(clone(summary));
+        remaining -= Math.min(size, remaining);
+        position++;
+        offset = 0;
+      } else {
+        if (selectedFields && !valueObject(rawValue))
+          return {
+            ok: false as const,
+            error: error("invalid_arguments", "fields只能筛选object value"),
+          };
+        const value = selectedFields
+          ? Object.fromEntries(
+              selectedFields
+                .filter((field) => Object.hasOwn(rawValue as object, field))
+                .map((field) => [field, (rawValue as Record<string, unknown>)[field]]),
+            )
+          : rawValue;
+        const serialized = JSON.stringify(value) ?? "null";
+        const projected = { ...summary, value };
+        const size = JSON.stringify(projected).length;
+        if (offset === 0 && size <= remaining) {
+          output.push(clone(projected));
+          remaining -= size;
+          position++;
+        } else {
+          const chunk = serialized.slice(offset, offset + remaining);
+          const nextOffset = offset + chunk.length;
+          output.push({
+            ...summary,
+            encoding: "json-fragment",
+            text: chunk,
+            offset,
+            totalChars: serialized.length,
+            complete: nextOffset >= serialized.length,
+          });
+          if (nextOffset < serialized.length) return page(position, nextOffset);
+          remaining -= chunk.length;
+          position++;
+          offset = 0;
+        }
+      }
+      if (remaining <= 0 && position < selected.length) return page(position, 0);
     }
-    return { ok: true as const, resultRef, items: output, complete: true };
+    return { ok: true as const, resultRef, items: output, complete: true, nextCursor: null };
   }
 
-  readRawResult(resultRef: string, context: ProcessingContext = {}): ItemResult[] {
-    const result = this.results.get(resultRef);
+  async readRawResult(resultRef: string, context: ProcessingContext = {}): Promise<ItemResult[]> {
+    this.prune();
+    const result = await this.loadResult(resultRef);
     if (!result) throw processingError("stale_ref");
     this.checkOwner(result, context);
     return clone(result.items);

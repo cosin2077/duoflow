@@ -20,6 +20,7 @@ const types: Record<string, string> = {
   jpeg: "image/jpeg",
   webp: "image/webp",
   gif: "image/gif",
+  bmp: "image/bmp",
   svg: "image/svg+xml",
   pdf: "application/pdf",
 };

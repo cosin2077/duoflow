@@ -1,11 +1,29 @@
 import { z } from "zod";
 import { LlmHeadersSchema } from "./providers";
 
+export const ModelFileRangeSchema = z
+  .object({
+    offset: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER).optional(),
+    limit: z.number().int().min(1).max(Number.MAX_SAFE_INTEGER).optional(),
+    startLine: z.number().int().min(1).max(1000000000).optional(),
+    endLine: z.number().int().min(1).max(1000000000).optional(),
+  })
+  .strict()
+  .superRefine((value, context) => {
+    if (
+      (value.startLine !== undefined || value.endLine !== undefined) &&
+      (value.offset !== undefined || value.limit !== undefined)
+    )
+      context.addIssue({ code: "custom", message: "行范围与字符范围不能混用" });
+    if (value.endLine !== undefined && value.endLine < (value.startLine ?? 1))
+      context.addIssue({ code: "custom", message: "endLine不能小于startLine" });
+  });
+
 const RefOrTextBaseSchema = z.object({
   ref: z.string().trim().min(1).max(512).optional(),
   text: z.string().max(100_000).optional(),
   fileRef: z.string().trim().min(1).max(4_096).optional(),
-  range: z.record(z.string(), z.unknown()).optional(),
+  range: ModelFileRangeSchema.optional(),
 });
 
 export const ModelInputValueSchema = RefOrTextBaseSchema.strict()
@@ -169,7 +187,14 @@ export const ModelProcessingInputSchema = z
   .object({
     instruction: z.string().trim().min(1).max(100_000),
     context: z.array(ModelInputValueSchema).max(20).default([]),
-    items: z.array(ModelItemSchema).min(1).max(20),
+    items: z
+      .array(ModelItemSchema)
+      .min(1)
+      .max(20)
+      .refine(
+        (items) => new Set(items.map((item) => item.id)).size === items.length,
+        "item id不能重复",
+      ),
     execution: z.enum(["joint", "independent"]).default("joint"),
     outputSchema: ModelOutputSchemaSchema,
     model: z.enum(["default", "helper"]).default("default"),
@@ -194,7 +219,7 @@ export const ReadModelResultInputSchema = z
     itemIds: z.array(z.string().trim().min(1).max(128)).max(20).optional(),
     fields: z.array(z.string().trim().min(1).max(128)).max(20).optional(),
     cursor: z.string().trim().min(1).max(16_384).optional(),
-    maxChars: z.number().int().min(1).max(32_000).default(8_000),
+    maxChars: z.number().int().min(1).max(32_000).optional(),
   })
   .strict()
   .superRefine((value, context) => {
@@ -203,11 +228,12 @@ export const ReadModelResultInputSchema = z
     }
     if (
       value.cursor !== undefined &&
-      (value.itemIds !== undefined || value.fields !== undefined || value.maxChars !== 8_000)
+      (value.itemIds !== undefined || value.fields !== undefined || value.maxChars !== undefined)
     ) {
       context.addIssue({ code: "custom", message: "cursor 续页不能携带筛选或 maxChars" });
     }
-  });
+  })
+  .transform((value) => ({ ...value, maxChars: value.maxChars ?? 8000 }));
 
 export type ModelInputValue = z.infer<typeof ModelInputValueSchema>;
 export type ModelBindingTarget = z.infer<typeof ModelBindingTargetSchema>;
