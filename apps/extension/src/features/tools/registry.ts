@@ -36,6 +36,11 @@ export interface ToolExecutionContext {
   subagentFileRefs?: readonly string[];
 }
 
+/** Delegation is a caller identity, separate from the main Agent's read-only mode. */
+export function isSubagentContext(context: Pick<ToolExecutionContext, "source" | "surface">): boolean {
+  return context.source === "subagent" || context.surface === "subagent";
+}
+
 export function toolAbortSignal(context: ToolExecutionContext, timeoutMs: number): AbortSignal {
   const timeout = AbortSignal.timeout(timeoutMs);
   return context.signal === undefined ? timeout : AbortSignal.any([context.signal, timeout]);

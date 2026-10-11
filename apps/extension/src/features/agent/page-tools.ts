@@ -333,20 +333,17 @@ const elementTextParameters = objectParameters({
   elementRef: { type: "string", minLength: 1 },
 });
 
-function delegatedRefs(context: {
-  readOnly?: boolean;
-  subagentResourceRefs?: readonly string[];
-}): readonly string[] {
-  return context.readOnly ? (context.subagentResourceRefs ?? []) : [];
+function delegatedRefs(context: ToolExecutionContext): readonly string[] {
+  return isSubagentContext(context) ? (context.subagentResourceRefs ?? []) : [];
 }
 
 function requireDelegatedResource(
-  context: { readOnly?: boolean; subagentResourceRefs?: readonly string[] },
+  context: ToolExecutionContext,
   ref: unknown,
   kind: "snapshot" | "text" | "element",
 ): string {
   const value = typeof ref === "string" ? ref.trim() : "";
-  if (!context.readOnly) return value;
+  if (!isSubagentContext(context)) return value;
   const refs = delegatedRefs(context);
   const prefix = kind === "snapshot" ? "snapshot_" : kind === "text" ? "text_" : "element_";
   if (!refs.length || !value || !refs.includes(value) || !value.startsWith(prefix)) {
@@ -358,9 +355,9 @@ function requireDelegatedResource(
 function assertSubagentPageRead(
   name: string,
   input: Record<string, unknown>,
-  context: { readOnly?: boolean; subagentResourceRefs?: readonly string[] },
+  context: ToolExecutionContext,
 ): void {
-  if (!context.readOnly) return;
+  if (!isSubagentContext(context)) return;
   if (name === "get_page_html") {
     throw domainError("PERMISSION_DENIED", "只读子代理不能读取整页 HTML");
   }
@@ -419,9 +416,9 @@ function observation(value: unknown): string {
 
 function hideUndelegatedResourceRefs(
   value: unknown,
-  context: { readOnly?: boolean; subagentResourceRefs?: readonly string[] },
+  context: ToolExecutionContext,
 ): unknown {
-  if (!context.readOnly || !value || typeof value !== "object") return value;
+  if (!isSubagentContext(context) || !value || typeof value !== "object") return value;
   const refs = new Set(context.subagentResourceRefs ?? []);
   const result = { ...(value as Record<string, unknown>) };
   if (Array.isArray(result.blocks)) {
@@ -473,12 +470,7 @@ export function registerPageTools(
   resolveUploadAttachment?: UploadAttachmentResolver,
 ): ToolRegistry {
   const execute = async (
-    context: {
-      target?: PageTarget;
-      readOnly?: boolean;
-      subagentResourceRefs?: readonly string[];
-      signal?: AbortSignal;
-    },
+    context: ToolExecutionContext,
     command: PageCommand,
   ): Promise<{ observation: string }> => {
     const value = await send(requireTarget(context.target), command, context.signal);
@@ -988,7 +980,7 @@ export function registerPageTools(
       async (call, context) => {
         const input = PageSnapshotSchema.parse(call.arguments);
         assertSubagentPageRead("page_snapshot", input, context);
-        if (context.readOnly) {
+        if (isSubagentContext(context)) {
           return execute(context, {
             type: "getPageText",
             snapshotRef: requireDelegatedResource(context, input.snapshotRef, "snapshot"),
@@ -997,7 +989,7 @@ export function registerPageTools(
             scope: "main",
             segment: "paragraph",
             maxChars: 32_000,
-            ...(context.readOnly ? { authorizedResourceRefs: [...delegatedRefs(context)] } : {}),
+            ...(isSubagentContext(context) ? { authorizedResourceRefs: [...delegatedRefs(context)] } : {}),
           });
         }
         return execute(context, { type: "snapshot" });
@@ -1394,7 +1386,7 @@ export function registerPageTools(
             })
             .strict()
             .parse(call.arguments);
-          if (context.readOnly) {
+          if (isSubagentContext(context)) {
             assertSubagentPageRead("get_element_text", input, context);
             return execute(context, {
               type: "getPageText",
@@ -1460,7 +1452,7 @@ export function registerPageTools(
             ...pageInput,
             ownerConvId: context.conversationId ?? "",
             pageKey: context.target?.url ?? context.site,
-            ...(context.readOnly ? { authorizedResourceRefs: [...delegatedRefs(context)] } : {}),
+            ...(isSubagentContext(context) ? { authorizedResourceRefs: [...delegatedRefs(context)] } : {}),
           } as const;
           if (output === undefined) return execute(context, command);
           if (!fileSystem) {
@@ -1562,7 +1554,7 @@ export function registerPageTools(
             ...input,
             ownerConvId: context.conversationId ?? "",
             pageKey: context.target?.url ?? context.site,
-            ...(context.readOnly ? { authorizedResourceRefs: [...delegatedRefs(context)] } : {}),
+            ...(isSubagentContext(context) ? { authorizedResourceRefs: [...delegatedRefs(context)] } : {}),
           });
         })(),
     )

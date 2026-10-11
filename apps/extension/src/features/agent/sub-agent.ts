@@ -365,15 +365,13 @@ export function createSubAgentRunner(dependencies: SubAgentRunnerDependencies) {
                   };
                 }
               }
-              const executionContext = dependencies.listTools
-                ? {
+              const executionContext = {
                     ...context,
                     sessionId,
                     readOnly: true as const,
                     surface: "subagent" as const,
                     source: "subagent" as const,
-                  }
-                : { ...context, sessionId, readOnly: true as const };
+                  };
               if (validatedResourceRefs.length > 0) {
                 executionContext.subagentResourceRefs = validatedResourceRefs;
               }

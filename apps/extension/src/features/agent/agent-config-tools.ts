@@ -58,6 +58,7 @@ const SAFE_KEYS = new Set([
   "autoSteeringModel",
   "autoSteerModel",
   "autoSteeringMax",
+  "autoSteerMax",
   "autoSteerOnComplete",
   "autoSteerPrompt",
   "reasoningBankEnabled",
@@ -72,6 +73,20 @@ const SAFE_KEYS = new Set([
   "hlEngine",
   "shotMode",
 ]);
+
+const CONFIG_STRING_KEYS = new Set(["model", "xlateModel", "visionModel", "autoSteeringModel", "autoSteerModel", "autoSteerPrompt", "customSystemPrompt"]);
+const CONFIG_NUMBER_LIMITS: Record<string, [number, number]> = {
+  contextWindow: [16384, 8000000], maxOutputTokens: [1, 1000000], compactTimeoutSec: [10, 3600], maxTurns: [1, 10000], maxConversations: [1, 100000], autoSteeringMax: [0,20], autoSteerMax: [0,20],
+};
+const CONFIG_ENUM_VALUES: Record<string, readonly string[]> = {
+  historyDisplayMode: ["context", "full"], conversationExportFormat: ["json", "markdown", "html"], settingsDensity: ["compact", "medium", "spacious"], executionMode: ["guarded", "read_only", "autonomous"], llmRequestMode: ["auto", "fetch", "gm"], defaultStorageProvider: ["", "drive", "server"], archiveBackupProvider: ["", "drive", "server"], hlColor: ["yellow", "green", "blue", "pink"], noteColor: ["yellow", "green", "blue", "pink"], hlEngine: ["mark", "highlight"], shotMode: ["page", "screen"],
+};
+const configStringLimit = (key: string) => key === "customSystemPrompt" ? 12000 : key === "autoSteerPrompt" ? 4000 : 200;
+const CONFIG_CHANGE_PARAMETERS = {
+  type: "object", properties: Object.fromEntries([...SAFE_KEYS].map((key) => [key,
+    CONFIG_STRING_KEYS.has(key) ? { type: "string", maxLength: configStringLimit(key) } : CONFIG_NUMBER_LIMITS[key] ? { type: "integer", minimum: CONFIG_NUMBER_LIMITS[key][0], maximum: CONFIG_NUMBER_LIMITS[key][1] } : CONFIG_ENUM_VALUES[key] ? { type: "string", enum: [...CONFIG_ENUM_VALUES[key]] } : { type: "boolean" },
+  ])), additionalProperties: false,
+};
 
 export interface AgentConfigSettingsAdapter {
   load(): Promise<SettingsSnapshot>;
@@ -99,7 +114,7 @@ function valueForScope(snapshot: SettingsSnapshot, scope: "site" | "global", sit
   const active = snapshot.providers.profiles.find(
     (profile) => profile.id === snapshot.providers.activeProfileId,
   );
-  const override = siteKey ? snapshot.providers.siteOverrides[siteKey] : undefined;
+  const override = scope === "site" && siteKey ? snapshot.providers.siteOverrides[siteKey] : undefined;
   const provider = active
     ? {
         model: override?.model ?? active.model,
@@ -121,6 +136,7 @@ function valueForScope(snapshot: SettingsSnapshot, scope: "site" | "global", sit
           ...provider,
           ...snapshot.agent,
           autoSteerModel: snapshot.agent.autoSteeringModel,
+          autoSteerMax: snapshot.agent.autoSteeringMax,
           domToolsEnabled: snapshot.capabilities.domToolsEnabled,
           showUsageStats: snapshot.capabilities.showUsageStats,
           agentOperationPointerEnabled: snapshot.capabilities.agentOperationPointerEnabled,
@@ -156,92 +172,15 @@ function validateChanges(scope: "site" | "global", changes: unknown): Record<str
       errors.push(`${key} 只能修改全局配置，不能设置为本站覆盖`);
       continue;
     }
-    if (
-      [
-        "model",
-        "xlateModel",
-        "visionModel",
-        "autoSteeringModel",
-        "autoSteerModel",
-        "autoSteerPrompt",
-        "customSystemPrompt",
-      ].includes(key)
-    ) {
-      if (
-        typeof value !== "string" ||
-        value.length >
-          (key === "customSystemPrompt" ? 12_000 : key === "autoSteerPrompt" ? 4_000 : 200) ||
-        [...value].some((character) => {
-          const code = character.codePointAt(0);
-          return code !== undefined && (code <= 0x1f || code === 0x7f);
-        })
-      ) {
-        errors.push(`${key} 必须是有效字符串`);
-        continue;
-      }
-      if (key === "model" && !value.trim()) {
-        errors.push("model 不能为空");
-        continue;
-      }
-    } else if (
-      [
-        "contextWindow",
-        "maxOutputTokens",
-        "compactTimeoutSec",
-        "maxTurns",
-        "maxConversations",
-        "autoSteeringMax",
-      ].includes(key)
-    ) {
-      const limits: Record<string, [number, number]> = {
-        contextWindow: [16_384, 8_000_000],
-        maxOutputTokens: [1, 1_000_000],
-        compactTimeoutSec: [10, 3_600],
-        maxTurns: [1, 10_000],
-        maxConversations: [1, 100_000],
-        autoSteeringMax: [0, 20],
-      };
-      const range = limits[key];
-      if (!range || !Number.isSafeInteger(value) || value < range[0] || value > range[1]) {
-        errors.push(`${key} 超出允许范围`);
-        continue;
-      }
-    } else if (
-      [
-        "historyDisplayMode",
-        "conversationExportFormat",
-        "settingsDensity",
-        "executionMode",
-        "llmRequestMode",
-        "defaultStorageProvider",
-        "archiveBackupProvider",
-        "hlColor",
-        "noteColor",
-        "hlEngine",
-        "shotMode",
-      ].includes(key)
-    ) {
-      const allowed: Record<string, readonly string[]> = {
-        historyDisplayMode: ["context", "full"],
-        conversationExportFormat: ["json", "markdown", "html"],
-        settingsDensity: ["compact", "medium", "spacious"],
-        executionMode: ["guarded", "read_only", "autonomous"],
-        llmRequestMode: ["auto", "fetch", "gm"],
-        defaultStorageProvider: ["", "drive", "server"],
-        archiveBackupProvider: ["", "drive", "server"],
-        hlColor: ["yellow", "green", "blue", "pink"],
-        noteColor: ["yellow", "green", "blue", "pink"],
-        hlEngine: ["mark", "highlight"],
-        shotMode: ["page", "screen"],
-      };
-      if (typeof value !== "string" || !allowed[key]?.includes(value)) {
-        errors.push(`${key} 的值无效`);
-        continue;
-      }
-    } else if (typeof value !== "boolean") {
-      errors.push(`${key} 必须是 boolean`);
-      continue;
-    }
+    if (CONFIG_STRING_KEYS.has(key)) {
+      if (typeof value !== "string" || value.length > configStringLimit(key) || [...value].some((character) => { const code = character.codePointAt(0); return code !== undefined && (code <= 0x1f || code === 0x7f); })) { errors.push(`${key} 必须是有效字符串`); continue; }
+      if (key === "model" && !value.trim()) { errors.push("model 不能为空"); continue; }
+    } else if (CONFIG_NUMBER_LIMITS[key]) {
+      const range = CONFIG_NUMBER_LIMITS[key];
+      if (!Number.isSafeInteger(value) || value < range[0] || value > range[1]) { errors.push(`${key} 超出允许范围`); continue; }
+    } else if (CONFIG_ENUM_VALUES[key]) {
+      if (typeof value !== "string" || !CONFIG_ENUM_VALUES[key].includes(value)) { errors.push(`${key} 的值无效`); continue; }
+    } else if (typeof value !== "boolean") { errors.push(`${key} 必须是 boolean`); continue; }
     result[key] = value;
   }
   if (errors.length) throw domainError("INVALID_CONFIGURATION", errors.join("；"));
@@ -254,6 +193,7 @@ async function applyChanges(
   scope: "site" | "global",
   site: string,
   changes: Record<string, unknown>,
+  beforeCommit: () => Promise<void>,
 ): Promise<SettingsSnapshot> {
   const siteKey = siteKeyFor(site);
   if (scope === "site" && siteKey === undefined) {
@@ -308,10 +248,11 @@ async function applyChanges(
         else siteOverrides[siteKey] = override;
       }
       const agentPatch: Record<string, unknown> = {};
-      for (const key of Object.keys(AgentBehaviorSettingsSchema.shape)) {
+      for (const key of scope === "global" ? Object.keys(AgentBehaviorSettingsSchema.shape) : []) {
         if (key in changes) agentPatch[key] = changes[key];
       }
       if ("autoSteerModel" in changes) agentPatch.autoSteeringModel = changes.autoSteerModel;
+      if ("autoSteerMax" in changes) agentPatch.autoSteeringMax = changes.autoSteerMax;
       const capabilityPatch: Record<string, unknown> = {};
       for (const key of ["domToolsEnabled", "showUsageStats", "agentOperationPointerEnabled"])
         if (key in changes) capabilityPatch[key] = changes[key];
@@ -381,8 +322,9 @@ async function applyChanges(
           },
         }),
       });
-    });
+    }, beforeCommit);
   }
+  await beforeCommit();
   let next = snapshot;
   const providerKeys = new Set([
     "model",
@@ -469,6 +411,7 @@ async function applyChanges(
   for (const [key, value] of Object.entries(changes))
     if (agentKeys.has(key)) agentPatch[key] = value;
   if ("autoSteerModel" in changes) agentPatch.autoSteeringModel = changes.autoSteerModel;
+  if ("autoSteerMax" in changes) agentPatch.autoSteeringMax = changes.autoSteerMax;
   if (Object.keys(agentPatch).length) {
     next = await adapter.saveAgent(
       AgentBehaviorSettingsSchema.parse({ ...next.agent, ...agentPatch }),
@@ -551,7 +494,7 @@ export function registerAgentConfigTool(
         {
           action: { type: "string", enum: ["get", "set"] },
           scope: { type: "string", enum: ["site", "global"], default: "site" },
-          changes: { type: "object", additionalProperties: false },
+          changes: CONFIG_CHANGE_PARAMETERS,
         },
         ["action"],
       ),
@@ -581,7 +524,15 @@ export function registerAgentConfigTool(
         };
       }
       const changes = validateChanges(input.scope, input.changes);
-      const next = await applyChanges(adapter, snapshot, input.scope, context.site, changes);
+      const beforeCommit = async () => {
+        context.signal?.throwIfAborted();
+        if (context.readOnly) throw domainError("PERMISSION_DENIED", "只读模式不能修改配置");
+        const verify = context.verifyWriteLease ?? context.verifyLease;
+        if (verify && !await verify()) throw domainError("PERMISSION_DENIED", "当前配置修改租约已失效");
+        context.signal?.throwIfAborted();
+      };
+      await beforeCommit();
+      const next = await applyChanges(adapter, snapshot, input.scope, context.site, changes, beforeCommit);
       return {
         observation: JSON.stringify({
           ok: true,
@@ -600,6 +551,10 @@ export function registerAgentConfigTool(
       return (
         typeof args === "object" && args !== null && !Array.isArray(args) && args.action === "set"
       );
+    },
+    (call) => {
+      const input = AgentConfigInputSchema.parse(call.arguments);
+      if (input.action === "set") validateChanges(input.scope, input.changes);
     },
   );
 }

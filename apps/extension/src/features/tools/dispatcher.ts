@@ -61,6 +61,7 @@ export interface DispatchContext {
   allowedConnectionIds?: readonly string[];
   allowedResources?: readonly AppsResourceRef[];
   subagentFileRefs?: readonly string[];
+  subagentResourceRefs?: readonly string[];
 }
 
 export type DispatchResult =
@@ -479,6 +480,9 @@ export class ToolDispatcher {
         ...(context.subagentFileRefs === undefined
           ? {}
           : { subagentFileRefs: context.subagentFileRefs }),
+        ...(context.subagentResourceRefs === undefined
+          ? {}
+          : { subagentResourceRefs: context.subagentResourceRefs }),
       };
       const execution = registered.execute(call, toolContext).then((result) => {
         toolReturned = true;
