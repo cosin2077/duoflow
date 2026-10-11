@@ -1,9 +1,9 @@
 # Web Assist UI/UX 优化建议与设计审查报告
 
-> **审查对象**：Web Assist Chrome 原生扩展配置面板与用户交互界面  
-> **核心模块**：[`apps/extension/src/features/settings/SettingsView.tsx`](file:///root/web-assist/apps/extension/src/features/settings/SettingsView.tsx) / [`SettingsShell.tsx`](file:///root/web-assist/apps/extension/src/features/settings/SettingsShell.tsx) / [`tokens.css`](file:///root/web-assist/apps/extension/src/styles/tokens.css)  
-> **历史对比**：油猴版本历史面板（[`archived/web-assist-settings.jpg`](file:///root/web-assist/archived/web-assist-settings.jpg)）  
-> **生成时间**：2026-10-11  
+> **审查对象**：Web Assist Chrome 原生扩展配置面板与用户交互界面\
+> **核心模块**：[`apps/extension/src/features/settings/SettingsView.tsx`](file:///root/web-assist/apps/extension/src/features/settings/SettingsView.tsx) / [`SettingsShell.tsx`](file:///root/web-assist/apps/extension/src/features/settings/SettingsShell.tsx) / [`tokens.css`](file:///root/web-assist/apps/extension/src/styles/tokens.css)\
+> **历史对比**：油猴版本历史面板（[`archived/web-assist-settings.jpg`](file:///root/web-assist/archived/web-assist-settings.jpg)）\
+> **生成时间**：2026-10-11\
 
 ---
 
