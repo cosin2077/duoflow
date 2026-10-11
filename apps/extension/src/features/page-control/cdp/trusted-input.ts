@@ -135,6 +135,7 @@ async function dispatchTrustedClick(
       modifiers,
     });
     signal?.throwIfAborted();
+    committed = true;
     await lease.send("Input.dispatchMouseEvent", {
       type: "mousePressed",
       x,
@@ -144,7 +145,6 @@ async function dispatchTrustedClick(
       clickCount: options.clickCount,
       modifiers,
     });
-    committed = true;
     await lease.send("Input.dispatchMouseEvent", {
       type: "mouseReleased",
       x,
@@ -213,6 +213,7 @@ async function dispatchTrustedKey(
   let committed = false;
   try {
     signal?.throwIfAborted();
+    committed = true;
     await lease.send("Input.dispatchKeyEvent", {
       type: "keyDown",
       key: details.key,
@@ -226,7 +227,6 @@ async function dispatchTrustedKey(
           ? {}
           : { text: details.text }),
     });
-    committed = true;
     await lease.send("Input.dispatchKeyEvent", {
       type: "keyUp",
       key: details.key,

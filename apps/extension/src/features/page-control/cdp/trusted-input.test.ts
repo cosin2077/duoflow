@@ -236,6 +236,22 @@ describe("trusted page input", () => {
     controller.dispose();
   });
 
+  it.each([
+    ["Input.dispatchMouseEvent", "mousePressed", { type: "click", index: 2 }],
+    ["Input.dispatchKeyEvent", "keyDown", { type: "pressKey", key: "Enter" }],
+  ] as const)("does not replay a lost %s %s receipt", async (method, type, command) => {
+    installPageRpc();
+    const adapter = new FakeDebugger();
+    adapter.onCommand = async (sentMethod, params) => {
+      if (sentMethod === method && params?.type === type) throw new Error("receipt lost");
+    };
+    const controller = new CdpPageController(adapter, 60000);
+    try {
+      await expect(createTrustedPageCommandSender(controller)(target, command)).rejects.toMatchObject({ code: "UNCERTAIN_SIDE_EFFECT" });
+      expect(adapter.commands.filter((c) => c.method === method && c.params?.type === type)).toHaveLength(1);
+    } finally { controller.dispose(); }
+  });
+
   it("routes indexed subframe actions to the exact document without claiming trusted input", async () => {
     const rpc = installPageRpc();
     const debuggerAdapter = new FakeDebugger();

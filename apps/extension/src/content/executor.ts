@@ -226,12 +226,7 @@ function textEditable(element: Element): boolean {
       "range",
     ].includes(element.type);
   if (element instanceof HTMLTextAreaElement) return true;
-  return (
-    element instanceof HTMLElement &&
-    (element.isContentEditable ||
-      (element.hasAttribute("contenteditable") &&
-        element.getAttribute("contenteditable")?.toLowerCase() !== "false"))
-  );
+  return element instanceof HTMLElement && element.isContentEditable === true;
 }
 
 function pageText(document: Document, maxChars: number): { text: string; truncated: boolean } {
