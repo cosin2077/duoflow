@@ -28,6 +28,8 @@ export interface ToolExecutionContext {
   source?: "user" | "apps-ui" | "subagent" | "server-remote" | "page-ui" | "runtime" | "system";
   allowedConnectionIds?: readonly string[];
   allowedResources?: readonly AppsResourceRef[];
+  /** Host-derived origins for importing a user-script's returned image URL. */
+  assetConnectOrigins?: readonly string[];
   /** PageContent refs explicitly delegated by the parent Agent to a sub-agent. */
   subagentResourceRefs?: readonly string[];
   /** Local FileSystem fileRefs explicitly delegated by the parent Agent to a sub-agent. */

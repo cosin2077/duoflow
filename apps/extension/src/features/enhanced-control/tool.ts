@@ -47,8 +47,15 @@ export function registerEnhancedControlTool(
     const executionContext = {
       runId: call.runId,
       site: context.site,
-      target: { tabId: context.target.tabId, frameId: context.target.frameId },
+      target: context.target,
       approvalGranted: context.approvalGranted === true,
+      ...(context.signal ? { signal: context.signal } : {}),
+      beforeInject: async () => {
+        context.signal?.throwIfAborted();
+        if (context.verifyLease && !(await context.verifyLease()))
+          throw domainError("REVISION_CONFLICT", "脚本运行租约已失效，未派发执行");
+        context.signal?.throwIfAborted();
+      },
     };
     if (request.persistAcrossNavigation) {
       const registered = await executor.registerForRun(request, executionContext);
