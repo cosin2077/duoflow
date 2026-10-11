@@ -1,47 +1,35 @@
 # 当前验证记录
 
-2026-10-09。本轮基线固定为 **931c7bc3d259474161da02b97503a79f9ba6960f，Client 0.79.3 / Server 0.23.0**；实现提交为 `fa77c60`、`386f13e`、`a6b843f`、`f1e0ec3`，全部在main。本轮未push/deploy，也未修改上游。前一基线结果见[0.78.16历史快照](docs/validation/history-20261009-07816.md)，不继承为当前全量通过。
+2026-10-11。固定上游 **090e9cf41a5eb9161594d59307f532f6e4698b70，Client 0.79.6 / Server 0.23.0**；实施提交 `08e2839` 在 main。上游 Git replacement 已禁用，两次完整快照一致；本轮未 push、deploy 或修改上游。上一轮记录见 [0.79.3 历史快照](docs/validation/history-20261009-0793.md)。
 
-## 结论与范围
+## 本轮增量
 
-新增ask_user/render_ui已接入Main/Inline持久会话；表单校验、Tab/按钮本地动作、非密码草稿、原任务接续、密码本地填写及故障恢复已有本轮证据。操作指针对齐新尺寸、渐变/光晕/双波纹、悬停关闭与3秒撤销。录制保留原生IndexedDB原子提交，补齐gzip解码保留BOM；Server源码未变化。
+- `record_reflection` 独立 IndexedDB 日志，主 Agent 在三种运行模式均可写，无额外模型请求或逐条审批；页面 UI、子 Agent、runtime 来源拒绝。200 条 / 1 MiB UTF-8 容量、事务串行、同站同会话重复报告去重；参数历史、写入和导出均脱敏，损坏数据保留，取消/失租约/写入失败不宣称已保存。不自动注入上下文、长期记忆或全量备份。
+- Main/Inline 输入栏权限菜单及紧凑图标；首次发送前可创建绑定现有草稿 ID 的会话并保存权限。四选项持久化，显式策略关闭全局完全访问继承；新任务冻结 mode/fullAccess，运行、压缩和 Auto Steering 禁改，失败不改变已存配置，保存期间禁用发送。合成点击不能改变权限；Esc 恢复焦点。
+- 输入可靠性收尾：只用浏览器原生 isContentEditable；mousePressed/keyDown 回执丢失立即视为 UNCERTAIN_SIDE_EFFECT。已有值替换、焦点转 password 拒绝、按 Tab 排队与取消、实际 OOPIF 精确 frame/nonce 验收见 [具体证据](docs/validation/reliability-input-oopif.md)。
 
-仍不能称完整对齐：Client **41unreviewed / 11mapped / 1oracle / 1native**，52区域缺完整行为/失败恢复/适用视觉证据；Server36source/2native。mapped和源码范围覆盖都不证明行为等价。Google/Drive继续仅逻辑检查，未访问账号、文件或授权流程。
+## 验证
 
-## 本地检查
+macOS、Node 23.11.1，复用现有依赖及仓库 runner，无依赖下载。单测/fixture不替代真实账号或生产验收。
 
-macOS、Node23.11.1；使用已有pnpm/包内Vitest、tsc、WXT二进制，无新依赖下载。
-
-| 检查 | 本轮证据 |
+| 检查 | 证据 |
 | --- | --- |
-| Extension全量 | 最终248文件、2,605项通过（79.3秒）；普通字段描述兼容/可读摘要另有153项与Contracts8项、6项实际交互。首次仅旧工具清单漏新2项，补齐清单后通过 |
-| Core / Contracts | 13文件288项 / 6文件72项通过 |
-| 恢复定向 | UserInput10项、可信组件3项、Workflow140项；两种waiting_tool断点及lease释放失败仅接纳一次，恢复终态通知一次 |
-| Typecheck | 六包最终tsc通过；无规则禁用 |
-| Build | MV3 0.79.3正式构建通过，约6.42MB；既有chunk警告保留，Server未改源码无需重构建 |
-| Biome | 全仓退出0，54个既有warnings/14infos；无新增规则禁用 |
-| Scripts | 46项通过；首次HTTP fixture被listen EPERM限制，授权本机重跑通过 |
-| 上游审计 / surface / Server AST | 73工具、77行为文件固定；surface一致，36运行AST相同、2登记原生差异 |
-| 账本 | 39文件/92区域/81,011行范围与hash覆盖通过；严格完成检查仍应因52区域缺证据失败 |
-| 凭据 / diff / 文档链接 | 最终检查通过，无真实凭据输出 |
+| 新功能与输入定向 | 314 项通过；包含 Workflow、反思事务/容量/脱敏/策略、输入故障路径、消息保护、聊天菜单与 Inline。|
+| 接线与存储回归 | 176 项中首次仅设置 section 清单漏新增项；修正后相应 Settings/Workflow/保护等 270 项中仅工具清单漏 record_reflection；该清单修正后 Runtime 21 项通过。非一次全量通过。|
+| Contracts | 51 项通过。|
+| Typecheck / Build | Extension tsc 和正式 MV3 0.79.6 构建通过，约 6.44 MB；已有 chunk 警告保留。|
+| Scripts | 47 项通过；首次本机 HTTP 夹具 listen EPERM，授权本机重跑通过。|
+| 固定上游 / Server AST / 账本 | 74 工具、78 行为文件；38 Server 源文件未变，36 AST 相同/2原生差异；39 文件/92区域/81,300行范围与hash检查通过。严格完成检查仍应失败。|
+| 实际扩展 Chromium | 独立临时 profile 显式加载 0.79.6；本机 HTTP /脚本化 Provider。首轮8项7通过，反思工具已提交但Provider夹具未识别封装正文而重复规划；修正夹具后该项独立通过（4.6秒）。覆盖权限首次保存/刷新/隔离/禁改/合成拒绝/Esc，日志实际写入/脱敏/设置下载，可信输入5项与真实OOPIF1项。|
 
-## 实际Chromium
+## 完整性边界
 
-沿仓库runner，专属临时profile，显式加载实际MV3 0.79.3，本机HTTP与脚本化Provider；不使用用户Chrome、登录态或真实Google资源。
+仍为内部试用基础，**不是全面行为对齐完成**：Client 41 unreviewed / 11 mapped / 1 oracle / 1 native，52 区域缺完整行为、失败恢复及适用视觉证据；Server 36 source / 2 native。mapped只是源码/路径映射。本轮没有继承旧全量浏览器/视觉结果为0.79.6通过。
 
-- 最终新交互与指针10项通过：表单必填/类型校验与刷新恢复、卡片Tab键盘/按钮联动/草稿恢复、合成提交拒绝、closed密码控件、本地填写后仅状态回执、第一密码框事件将第二目标变为text时零误填/零模型接续；另6项指针所有权、可信暂停、普通输入共存、3秒撤销/持久设置/边缘定位及本地图标。
-- 0.79.3严格共享视觉3项与v3原图字节去重/失败请求导出2项通过。像素与几何阈值未放宽，原生核验区/自有指针仍按明确增强归一化。
-- 最终6项新交互完整套件通过（12.4秒）；包含真实Worker停止后的待回答组件及Inline原会话接续。Worker首轮实际成功接续，但答案计数夹具把工具requestId回执也计入；修正为精确用户答案形状后两项定向通过。
-- 最早新功能20项15通过/5失败：新RPC驼峰命名不符合合同、指针关闭需先悬停；修复后卡片/指针通过。另两次尾断言误取辅助标题请求，修为实际答案正文；密码可信控件修订后，macOS headless原生select键盘不产生change，改成与字段合同一致的原生radio选择。失败与后续修复不表述为一次全量通过。本轮未重跑前一基线192项全浏览器套件。
+Google/Drive按用户要求只检查逻辑，没有访问账号或资源。真实 Provider 长流/取消、多模型、用户 Chrome 登录态，以及 Linux/systemd/Bubblewrap、双向外部归档恢复仍未验收。本机 OrbStack 状态 Stopped，VM启动等待超时，没有据此声称 Linux 验证通过。
 
-## 独立复核与修复
+沿用 code-review 双轴固定提交复核；新增发现与收尾结果在本轮完成后补充。
 
-固定提交双轴复核定位并修复：合成事件触发提交、密码逐目标填写竞态、已接纳created Run在lease释放失败后没有重试启动、waiting_tool恢复误入system来源限制，以及恢复completed遗漏终态钩子导致录制/观察owner未结束。Spec与Standards均已闭合原finding，末次终态遗漏在a6b843f的正常释放/释放抛错路径均确认只通知一次；不是全区域验收。
+## 资源与工作区
 
-卡片草稿在可信用户输入后200ms有界保存，未确认写入的最新输入不承诺跨刷新保留。密码原值只在私有封闭控件与提交期间变量中，赋值前/网站事件后/最终均重验；部分填写失败不自动继续，允许重新填写或取消。新任务、停止、取消、分叉及Portable恢复不继承交互授权；等待结束一段Run不证明业务成功，TaskOutcome仍独立。
-
-## 保留边界与资源
-
-新的真实Provider工具选择、用户Chrome/OOPIF、Linux/systemd/Bubblewrap和双向外部归档尚未验。本轮未重复真实Provider请求；前一固定基线的小范围SSE/工具规划证据仅在历史记录。Google/Drive无需等待专项确认，按用户要求不做实测。
-
-隔离profile/HTTP fixture由runner关闭，进程核对无本轮E2E浏览器残留；12个本轮output目录及test-results已删除，临时日志收尾删除。不关闭用户浏览器或删除其数据。当前仅main和主worktree，未新增并行实施工作区。
+可靠性分支通过保留式提交/合并收拢到 main，没有恢复覆盖主工作区测试副本。旧 worktree 与其验证产物原地保留：自动审批拒绝 git restore、递归删除和整树复制，原因是不能证明全部内容归属/可能包含敏感状态，不换工具绕过。新的 runner 临时 profile、HTTP服务和页面随fixture关闭；不关闭用户浏览器或触碰用户数据。本轮输出目录被 .gitignore 排除，没有新产物入提交。

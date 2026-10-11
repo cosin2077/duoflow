@@ -1,6 +1,6 @@
 # 上游对齐与完整性清单
 
-本轮固定 **931c7bc3d259474161da02b97503a79f9ba6960f：Client 0.79.3 / Server 0.23.0**。读取Git对象并禁用replacement，两次完整快照一致后更新机器证据。本项目扩展版本为0.79.3；本轮未push、deploy或修改上游。
+本轮固定 **090e9cf41a5eb9161594d59307f532f6e4698b70：Client 0.79.6 / Server 0.23.0**。读取Git对象并禁用replacement，两次完整快照一致后更新机器证据。本项目扩展版本为0.79.6；本轮未push、deploy或修改上游。
 
 当前结论：核心链路具备内部试用基础。已知核验/写入竞态及最新增量已实施，完整区域行为与真实账号/服务验收仍未完成。当前运行证据只维护于[qa](../qa.md)，待办只维护于[todo](../todo.md)。
 
@@ -16,6 +16,8 @@
 | Skill证据 | run_skill_guide记录实际加载版本、指南hash、参数名与Run；TaskOutcome关联同Run/任务/站点的回执。仅证明加载和声明条件，不证明指南所有步骤成功。 |
 | 会话交互 | ask_user九类字段与render_ui纯文本Tab/按钮；无HTML/CSS/JS，Main/Inline持久组件与非密码卡片草稿、同任务至多一次接续，等待释放lease。密码先存无原值意图，再在页面本地填写，仅投影provided/filled；新任务/停止/分叉/恢复使旧组件失效。 |
 | 操作指针 | 0.79.3渐变光标、边缘光晕、目标描边及双层点击波纹；悬停/焦点显示关闭、3秒撤销和保存失败恢复，缩减动态/强制颜色可用。普通输入不触发接管；仍用Shadow DOM隔离。 |
+| 反思日志0.79.6 | record_reflection独立诊断日志：主Agent三模式可写、200条/1MiB、去重与事务租约、凭据脱敏及设置导出；不注入长期记忆或备份，推测不是已验证事实。 |
+| 会话权限0.79.6 | Main/Inline四选项、首次消息前保存、图标与radio菜单、可信点击；新任务冻结mode/fullAccess，显式策略不继承全局完全访问，忙碌禁改与保存失败保留。 |
 | 会话模型 | `/model`查询、`/model <名称>`与`/model --clear`；当前运行及Worker恢复保持启动模型，下一任务使用覆盖；fork继承覆盖；空闲上下文窗口按下一模型估算。 |
 | 录制v3 | 实际HTTP输入先脱敏后生成immutable消息/tools定义和有序引用，缺省/空/null/未知字段及Gemini contents保留；按会话及storage scope去重，定义+事件+占用共事务；gzip按实际封装字节计量，瞬态写入有限重试。 |
 | ZIP与最近请求 | inputs.jsonl、session.jsonl、tools/dom/mouse/network及assets；附FORMAT.md和校验hash的离线展开脚本。最新请求仍为完整HTTP body，缺引用/损坏拒绝回退旧请求。 |
@@ -29,12 +31,12 @@
 
 | 对象 | 当前固定证据 |
 | --- | --- |
-| Client源码 | SHA256 `7ea0da7119bea1056768c0a11af19c1b02bc2c52d4c53f6fe95eb2c999cf30b8` |
-| 实际工具合同 | 73项；SHA256 `563ff52dbe285f810a3ca49192f089aba1dcaeebcdf3e2e5c7f69d0877b7cde3` |
-| 上游行为文件 | 77文件；SHA256 `ab1ed14b1a99b31ed17adbd499a1a4e0ac1d5955bb36cd3168312724cefe3789`；不是已全部双运行时验收 |
+| Client源码 | SHA256 `1671c64725cce42febc986007067c0d8d8615ebba645207dee35ce5080053f52` |
+| 实际工具合同 | 74项；SHA256 `9e303582eb45908e32c3993ac5b972344594d701cb0328e55a0218d94055f099` |
+| 上游行为文件 | 78文件；SHA256 `a73d837a9be8be568cdd3362d25d7dc498ede83b7b5b2ed1c4940585ee3366b1`；不是已全部双运行时验收 |
 | Server源码 | 38文件；SHA256 `7bcbda7d5019d5c0df33c11223d427262f611b284e2de8cdaba343ec23893954`；36运行AST相同、2登记原生差异 |
-| 源码账本 | 39文件、92区域、81,011行；Client41unreviewed/11mapped/1oracle/1native；Server36source/2native |
-| 历史Oracle | 原0.77.1网络/console/Archive比较显式固定c2c8c47；新默认Oracle固定0.79.3，历史通过不继承到新源码 |
+| 源码账本 | 39文件、92区域、81,300行；Client41unreviewed/11mapped/1oracle/1native；Server36source/2native |
+| 历史Oracle | 原0.77.1网络/console/Archive比较显式固定c2c8c47；新默认Oracle固定0.79.6，历史通过不继承到新源码 |
 
 机器细节见[source ledger](upstream-source-ledger.json)与[surface index](upstream-surface-index.json)。人工清单保留本地入口供复核，变动区域不继承旧完成状态；mapped仅证明源码/路径映射。全面完成必须每区包含可观察行为、失败恢复及适用视觉证据。
 
@@ -42,7 +44,7 @@
 
 Shadow DOM和原生document_start注入；不可变fileRef历史；研究锚点持久化与不限20条投影；会话搜索分页保留命中；浏览器权限、USER_SCRIPT、Companion及Apps独立授权。LLM正文录制仍默认由用户手动开启。范围与收益见[upgrade](../upgrade.md)。
 
-原生扩展仍不能访问Chrome保护页面；浏览器退出不持续运行；本地fixture不证明真实OAuth、OOPIF或Linux隔离。任意外部业务写入没有通用自动对账能力。
+原生扩展仍不能访问Chrome保护页面；浏览器退出不持续运行；本地fixture不证明真实OAuth、用户登录态或Linux隔离；实际OOPIF另有本轮定向证据。任意外部业务写入没有通用自动对账能力。
 
 ## Client逐区清单
 
