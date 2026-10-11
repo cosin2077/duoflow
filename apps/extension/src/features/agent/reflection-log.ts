@@ -109,8 +109,10 @@ export class ReflectionLog {
       !context.conversationId
     )
       throw domainError("PERMISSION_DENIED", "反思记录仅供主 Agent 记录实际任务经过");
+    context.signal?.throwIfAborted();
+    const settings = await this.loadSettings?.();
     const report = ReflectionReportSchema.parse(
-      sanitizeReflectionData(ReflectionReportSchema.parse(input), await this.loadSettings?.()),
+      sanitizeReflectionData(ReflectionReportSchema.parse(input), settings),
     );
     const source = SourceSchema.parse(
       sanitizeReflectionData(
@@ -121,7 +123,7 @@ export class ReflectionLog {
           taskCycleId: (context.taskCycleId ?? "").slice(0, 256),
           toolCallId: (context.toolCallId ?? "").slice(0, 256),
         },
-        await this.loadSettings?.(),
+        settings,
       ),
     );
     const fingerprint = JSON.stringify({
@@ -129,48 +131,67 @@ export class ReflectionLog {
       origin: source.origin,
       conversationId: source.conversationId,
     });
-    return this.database.transaction(
-      "rw",
-      [this.database.reflectionLogs, this.database.conversationLeases],
-      async () => {
-        context.signal?.throwIfAborted();
-        if (context.verifyWriteLease && !(await context.verifyWriteLease()))
-          throw domainError("REVISION_CONFLICT", "会话租约已变化");
-        const records = await this.records();
-        const existing = records.find((row) => row.fingerprint === fingerprint);
-        if (existing)
-          return { ok: true, saved: true, duplicate: true, id: existing.id, count: records.length };
-        const entry: ReflectionRecord = {
-          ...report,
-          id: `reflection_${crypto.randomUUID()}`,
-          createdAt: new Date().toISOString(),
-          author: "agent",
-          source,
-          fingerprint,
-        };
-        records.push(entry);
-        const dropped: string[] = [];
-        while (
-          records.length > MAX_RECORDS ||
-          new TextEncoder().encode(serialized(records)).byteLength > MAX_BYTES
-        ) {
-          const first = records.shift();
-          if (first) dropped.push(first.id);
-        }
-        context.signal?.throwIfAborted();
-        if (context.verifyWriteLease && !(await context.verifyWriteLease()))
-          throw domainError("REVISION_CONFLICT", "会话租约已变化");
-        await this.database.reflectionLogs.bulkDelete(dropped);
-        await this.database.reflectionLogs.add(entry);
-        return {
-          ok: true,
-          saved: true,
-          id: entry.id,
-          count: records.length,
-          dropped: dropped.length,
-        };
-      },
-    );
+    let activeTransaction: { abort(): void } | undefined;
+    const abort = () => activeTransaction?.abort();
+    context.signal?.throwIfAborted();
+    context.signal?.addEventListener("abort", abort, { once: true });
+    try {
+      return await this.database.transaction(
+        "rw",
+        [this.database.reflectionLogs, this.database.conversationLeases],
+        async (transaction) => {
+          activeTransaction = transaction;
+          context.signal?.throwIfAborted();
+          if (context.verifyWriteLease && !(await context.verifyWriteLease()))
+            throw domainError("REVISION_CONFLICT", "会话租约已变化");
+          const records = await this.records();
+          const existing = records.find((row) => row.fingerprint === fingerprint);
+          if (existing)
+            return {
+              ok: true,
+              saved: true,
+              duplicate: true,
+              id: existing.id,
+              count: records.length,
+            };
+          const entry: ReflectionRecord = {
+            ...report,
+            id: `reflection_${crypto.randomUUID()}`,
+            createdAt: new Date().toISOString(),
+            author: "agent",
+            source,
+            fingerprint,
+          };
+          records.push(entry);
+          const dropped: string[] = [];
+          while (
+            records.length > MAX_RECORDS ||
+            new TextEncoder().encode(serialized(records)).byteLength > MAX_BYTES
+          ) {
+            const first = records.shift();
+            if (first) dropped.push(first.id);
+          }
+          context.signal?.throwIfAborted();
+          if (context.verifyWriteLease && !(await context.verifyWriteLease()))
+            throw domainError("REVISION_CONFLICT", "会话租约已变化");
+          await this.database.reflectionLogs.bulkDelete(dropped);
+          await this.database.reflectionLogs.add(entry);
+          context.signal?.throwIfAborted();
+          if (context.verifyWriteLease && !(await context.verifyWriteLease()))
+            throw domainError("REVISION_CONFLICT", "会话租约已变化");
+          context.signal?.throwIfAborted();
+          return {
+            ok: true,
+            saved: true,
+            id: entry.id,
+            count: records.length,
+            dropped: dropped.length,
+          };
+        },
+      );
+    } finally {
+      context.signal?.removeEventListener("abort", abort);
+    }
   }
 }
 

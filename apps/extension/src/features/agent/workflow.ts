@@ -1542,6 +1542,7 @@ export class AgentWorkflow {
         this.options.database.conversationLeases,
       ],
       async () => {
+        await this.assertAdmissionRevision(snapshot.conversation);
         if (queuedClaim) {
           const bound = await this.queue.bindClaim(
             conversation.id,
@@ -1787,6 +1788,8 @@ export class AgentWorkflow {
               (run) =>
                 this.active.has(run.id) ||
                 (run.status !== "created" && !terminalStatuses.has(run.status)) ||
+                (run.status === "created" &&
+                  (run.providerModel !== undefined || run.fullAccessEnabled !== undefined)) ||
                 run.activity?.phase === "steering" ||
                 run.activity?.phase === "compacting",
             )
@@ -2129,6 +2132,7 @@ export class AgentWorkflow {
           this.options.database.conversationLeases,
         ],
         async () => {
+          await this.assertAdmissionRevision(snapshot.conversation);
           await this.conversations.save(conversation, messages, { lease: authority });
           return this.options.supervisor.createRun(runSeed);
         },
@@ -3769,6 +3773,12 @@ export class AgentWorkflow {
         updatedAt: now,
       }),
     );
+  }
+
+  private async assertAdmissionRevision(expected: Conversation): Promise<void> {
+    const current = await this.options.database.conversations.get(expected.id);
+    if (!current || current.revision !== expected.revision)
+      throw domainError("REVISION_CONFLICT", "会话配置已变化，请重新发送指令");
   }
 
   private async requireSnapshot(runId: AgentRun["id"]): Promise<AgentSessionSnapshot> {
