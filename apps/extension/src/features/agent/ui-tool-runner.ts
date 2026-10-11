@@ -39,6 +39,8 @@ export class UiToolRunner {
     }
     if (!run.target.url) throw domainError("STALE_TARGET", "Run target URL is unavailable");
     const context: DispatchContext = {
+      surface: "page-ui",
+      source: "page-ui",
       mode: run.mode,
       site: run.target.url,
       conversationId: run.conversationId,

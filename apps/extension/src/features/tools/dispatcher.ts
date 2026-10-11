@@ -9,6 +9,7 @@ import {
   type ToolCapability,
   type ToolDefinition,
   toolDefinitionDigest,
+  validateToolArguments,
 } from "@web-assist/contracts";
 import { RpcClientError } from "../../platform/messaging/client";
 import { isExtensionManagementTool } from "../agent/extension-management-tools";
@@ -19,6 +20,20 @@ import type { RegisteredTool, ToolRegistry } from "./registry";
 interface PreparedToolExecution {
   registered: RegisteredTool;
   approvalGranted: boolean;
+  approvalRequired: boolean;
+}
+
+const TOOL_PREFLIGHT_TIMEOUT_MS = 60_000;
+
+function executionContext(context: DispatchContext): DispatchContext {
+  if (
+    context.surface === "subagent" ||
+    context.surface === "translation" ||
+    context.source === "subagent"
+  ) {
+    return { ...context, mode: "read_only", fullAccessEnabled: false };
+  }
+  return context;
 }
 
 export interface DispatchContext {
@@ -158,17 +173,9 @@ export class ToolDispatcher {
     ) => boolean | Promise<boolean>,
   ) {}
 
-  requiresApproval(call: ToolCall, context: DispatchContext): boolean {
-    const registered = this.registry.get(call.name);
-    const capability = registered?.classifyCapability?.(call) ?? call.capability;
-    if (registered && requiresExplicitConfirmation(call)) return true;
-    if (isFullAccessContext(context)) {
-      return registered?.requiresApproval?.(call, context) === true;
-    }
-    return (
-      requiresGrant(capability, context.mode, call.name) ||
-      registered?.requiresApproval?.(call, context) === true
-    );
+  async requiresApproval(call: ToolCall, context: DispatchContext): Promise<boolean> {
+    const prepared = await this.prepare(call, context, false);
+    return prepared.ok && prepared.value.approvalRequired;
   }
 
   async preflight(call: ToolCall, context: DispatchContext): Promise<DispatchResult | undefined> {
@@ -181,8 +188,48 @@ export class ToolDispatcher {
     context: DispatchContext,
     checkApproval = true,
   ): Promise<{ ok: true; value: PreparedToolExecution } | { ok: false; error: DispatchResult }> {
+    const timeout = new AbortController();
+    const timeoutReason = new DOMException("Tool preparation timed out", "TimeoutError");
+    const timer = setTimeout(() => timeout.abort(timeoutReason), TOOL_PREFLIGHT_TIMEOUT_MS);
+    const signal = context.signal
+      ? AbortSignal.any([context.signal, timeout.signal])
+      : timeout.signal;
+    let onAbort: (() => void) | undefined;
+    try {
+      signal.throwIfAborted();
+      const preparation = this.prepareInner(
+        call,
+        { ...executionContext(context), signal },
+        checkApproval,
+      );
+      const aborted = new Promise<never>((_resolve, reject) => {
+        onAbort = () => reject(signal.reason);
+        signal.addEventListener("abort", onAbort, { once: true });
+        if (signal.aborted) onAbort();
+      });
+      return await Promise.race([preparation, aborted]);
+    } catch (error) {
+      const failure = signal.aborted
+        ? signal.reason === timeoutReason
+          ? domainError("TOOL_TIMEOUT", "工具预检超时，未派发执行", true)
+          : domainError("ABORTED", "工具预检已取消，未派发执行", true)
+        : toolValidationFailure(error);
+      return { ok: false, error: { ok: false, error: failure } };
+    } finally {
+      clearTimeout(timer);
+      if (onAbort) signal.removeEventListener("abort", onAbort);
+    }
+  }
+
+  private async prepareInner(
+    call: ToolCall,
+    context: DispatchContext,
+    checkApproval: boolean,
+  ): Promise<{ ok: true; value: PreparedToolExecution } | { ok: false; error: DispatchResult }> {
+    context.signal?.throwIfAborted();
     const registered =
       this.registry.get(call.name) ?? (await this.resolveTool?.(call.name, context));
+    context.signal?.throwIfAborted();
     if (
       !registered ||
       (await toolDefinitionDigest(registered.definition)) !== call.definitionDigest ||
@@ -200,6 +247,16 @@ export class ToolDispatcher {
       };
     }
 
+    // Child Agents share the Agent catalog but are always read-only; page UI
+    // uses its own catalog permission and never inherits a main-run identity.
+    const surface = context.surface === "page-ui" ? "page-ui" : "agent";
+    if (!registered.definition.runtime.surfaces.includes(surface)) {
+      return {
+        ok: false,
+        error: { ok: false, error: domainError("PERMISSION_DENIED", "当前界面不允许使用此工具") },
+      };
+    }
+
     if (this.isToolAvailable && !(await this.isToolAvailable(registered.definition, context))) {
       return {
         ok: false,
@@ -209,6 +266,7 @@ export class ToolDispatcher {
         },
       };
     }
+    context.signal?.throwIfAborted();
 
     if (
       isExtensionManagementTool(call.name) &&
@@ -257,6 +315,7 @@ export class ToolDispatcher {
 
     try {
       context.signal?.throwIfAborted();
+      validateToolArguments(call.arguments, registered.definition.parameters);
       await registered.validateInput?.(call, {
         ...context,
         readOnly: context.mode === "read_only",
@@ -288,12 +347,11 @@ export class ToolDispatcher {
         capability.risk === "high" ||
         capability.risk === "critical");
     if (fullAccess && capability.effect !== "read") approvalGranted = true;
-    if (
-      checkApproval &&
-      ((!fullAccess && requiresGrant(capability, context.mode, call.name)) ||
-        requiresExplicitConfirmation(call) ||
-        registered.requiresApproval?.(call, context) === true)
-    ) {
+    const approvalRequired =
+      (!fullAccess && requiresGrant(capability, context.mode, call.name)) ||
+      requiresExplicitConfirmation(call) ||
+      registered.requiresApproval?.(call, context) === true;
+    if (checkApproval && approvalRequired) {
       if (
         !call.approvalGrantId ||
         !(await this.grants.verify(call.approvalGrantId, call, context.site))
@@ -306,12 +364,14 @@ export class ToolDispatcher {
           },
         };
       }
+      context.signal?.throwIfAborted();
       approvalGranted = true;
     }
-    return { ok: true, value: { registered, approvalGranted } };
+    return { ok: true, value: { registered, approvalGranted, approvalRequired } };
   }
 
   async dispatch(call: ToolCall, context: DispatchContext): Promise<DispatchResult> {
+    context = executionContext(context);
     const prepared = await this.prepare(call, context);
     if (!prepared.ok) return prepared.error;
     const { registered, approvalGranted } = prepared.value;

@@ -4,12 +4,172 @@ import {
   ToolDefinitionSchema,
   toolDefinitionDigest,
 } from "@web-assist/contracts";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { RpcClientError } from "../../platform/messaging/client";
 import { resolveToolTimeoutMs, ToolDispatcher } from "./dispatcher";
 import { GrantService } from "./grants";
 import { ToolRegistry } from "./registry";
+
+afterEach(() => vi.useRealTimers());
+
+describe("the common tool execution boundary", () => {
+  it("rejects a main-only tool from page UI before validation or execution", async () => {
+    const tool = definition("main_only", "read"),
+      execute = vi.fn(async () => ({ observation: "unexpected" })),
+      validate = vi.fn();
+    const registry = new ToolRegistry().register(tool, execute, undefined, undefined, validate);
+    const dispatcher = new ToolDispatcher(registry, new GrantService(memoryStorage()));
+    expect(
+      await dispatcher.preflight(await callFor(tool), {
+        mode: "autonomous",
+        site: "https://fixture.test",
+        surface: "page-ui",
+        source: "page-ui",
+      }),
+    ).toMatchObject({ ok: false, error: { code: "PERMISSION_DENIED" } });
+    expect(validate).not.toHaveBeenCalled();
+    expect(execute).not.toHaveBeenCalled();
+  });
+  it("validates static schemas before issuing or consuming approval", async () => {
+    const tool = definition("validated_write"),
+      execute = vi.fn(async () => ({ observation: "unexpected" }));
+    const registry = new ToolRegistry().register(tool, execute);
+    const dispatcher = new ToolDispatcher(registry, new GrantService(memoryStorage()));
+    expect(
+      await dispatcher.preflight(await callFor(tool, { unexpected: "value" }), {
+        mode: "guarded",
+        site: "https://fixture.test",
+      }),
+    ).toMatchObject({ ok: false, error: { code: "INVALID_MESSAGE" } });
+    expect(execute).not.toHaveBeenCalled();
+  });
+  it.each(["subagent", "translation"] as const)(
+    "forces %s to read-only even when the caller passes autonomous",
+    async (surface) => {
+      const tool = definition("mutating_readonly_surface"),
+        execute = vi.fn(async () => ({ observation: "unexpected" }));
+      const registry = new ToolRegistry().register(tool, execute);
+      const dispatcher = new ToolDispatcher(registry, new GrantService(memoryStorage()));
+      expect(
+        await dispatcher.dispatch(await callFor(tool), {
+          mode: "autonomous",
+          fullAccessEnabled: true,
+          site: "https://fixture.test",
+          surface,
+          source: "user",
+        }),
+      ).toMatchObject({ ok: false, error: { code: "PERMISSION_DENIED" } });
+      expect(execute).not.toHaveBeenCalled();
+    },
+  );
+  it("uses a dynamic tool's mandatory approval predicate before granting autonomous execution", async () => {
+    const tool = definition("resolved_confirmation", "read"),
+      execute = vi.fn(async () => ({ observation: "unexpected" }));
+    const dispatcher = new ToolDispatcher(
+      new ToolRegistry(),
+      new GrantService(memoryStorage()),
+      async () => ({ definition: tool, execute, requiresApproval: () => true }),
+    );
+    const call = await callFor(tool),
+      context = {
+        mode: "autonomous" as const,
+        fullAccessEnabled: true,
+        surface: "agent" as const,
+        source: "user" as const,
+        site: "https://fixture.test",
+      };
+    expect(await dispatcher.requiresApproval(call, context)).toBe(true);
+    expect(await dispatcher.dispatch(call, context)).toMatchObject({
+      ok: false,
+      error: { code: "APPROVAL_REQUIRED" },
+    });
+    expect(execute).not.toHaveBeenCalled();
+  });
+  it("times out a hung validator before execution and discards its late success", async () => {
+    vi.useFakeTimers();
+    const tool = definition("hung_validation", "read"),
+      execute = vi.fn(async () => ({ observation: "unexpected" }));
+    const entered = Promise.withResolvers<void>(),
+      release = Promise.withResolvers<void>();
+    const registry = new ToolRegistry().register(tool, execute, undefined, undefined, async () => {
+      entered.resolve();
+      await release.promise;
+    });
+    const dispatcher = new ToolDispatcher(registry, new GrantService(memoryStorage()));
+    const pending = dispatcher.dispatch(await callFor(tool), {
+      mode: "autonomous",
+      site: "https://fixture.test",
+    });
+    await entered.promise;
+    await vi.advanceTimersByTimeAsync(60000);
+    expect(await pending).toMatchObject({ ok: false, error: { code: "TOOL_TIMEOUT" } });
+    release.resolve();
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(execute).not.toHaveBeenCalled();
+    expect(vi.getTimerCount()).toBe(0);
+  });
+  it("retains the first cancellation outcome and releases the preflight timer", async () => {
+    vi.useFakeTimers();
+    const tool = definition("aborted_validation", "read"),
+      execute = vi.fn(async () => ({ observation: "unexpected" }));
+    const entered = Promise.withResolvers<void>(),
+      release = Promise.withResolvers<void>(),
+      cancel = new AbortController();
+    const registry = new ToolRegistry().register(tool, execute, undefined, undefined, async () => {
+      entered.resolve();
+      await release.promise;
+    });
+    const dispatcher = new ToolDispatcher(registry, new GrantService(memoryStorage()));
+    const pending = dispatcher.dispatch(await callFor(tool), {
+      mode: "autonomous",
+      site: "https://fixture.test",
+      signal: cancel.signal,
+    });
+    await entered.promise;
+    cancel.abort();
+    expect(await pending).toMatchObject({ ok: false, error: { code: "ABORTED" } });
+    await vi.advanceTimersByTimeAsync(60000);
+    release.resolve();
+    await Promise.resolve();
+    expect(execute).not.toHaveBeenCalled();
+    expect(vi.getTimerCount()).toBe(0);
+  });
+  it("settles cancellation during a hung resolver and never validates or dispatches its late result", async () => {
+    const tool = definition("late_resolver", "read"),
+      execute = vi.fn(async () => ({ observation: "unexpected" })),
+      validate = vi.fn();
+    const resolved = Promise.withResolvers<{
+      definition: typeof tool;
+      execute: typeof execute;
+      validateInput: typeof validate;
+    }>();
+    const resolving = vi.fn(() => resolved.promise),
+      cancel = new AbortController();
+    const dispatcher = new ToolDispatcher(
+      new ToolRegistry(),
+      new GrantService(memoryStorage()),
+      resolving,
+    );
+    const pending = dispatcher.preflight(await callFor(tool), {
+      mode: "autonomous",
+      site: "https://fixture.test",
+      signal: cancel.signal,
+    });
+    await vi.waitFor(() => expect(resolving).toHaveBeenCalled());
+    cancel.abort();
+    const result = await Promise.race([
+      pending,
+      new Promise((resolve) => setTimeout(() => resolve("hung"), 30)),
+    ]);
+    resolved.resolve({ definition: tool, execute, validateInput: validate });
+    await pending;
+    expect(result).toMatchObject({ ok: false, error: { code: "ABORTED" } });
+    expect(validate).not.toHaveBeenCalled();
+    expect(execute).not.toHaveBeenCalled();
+  });
+});
 
 function definition(name: string, effect: "read" | "reversible-write" = "reversible-write") {
   return ToolDefinitionSchema.parse({
@@ -160,7 +320,7 @@ describe("full access policy", () => {
     const call = await callFor(write);
 
     expect(
-      dispatcher.requiresApproval(call, {
+      await dispatcher.requiresApproval(call, {
         mode: "guarded",
         site: "https://example.test",
         fullAccessEnabled: true,
@@ -188,7 +348,7 @@ describe("full access policy", () => {
     const call = await callFor(write);
 
     expect(
-      dispatcher.requiresApproval(call, {
+      await dispatcher.requiresApproval(call, {
         mode: "read_only",
         site: "https://example.test",
         fullAccessEnabled: true,
@@ -207,7 +367,7 @@ describe("full access policy", () => {
     ).resolves.toMatchObject({ ok: false, error: { code: "PERMISSION_DENIED" } });
 
     expect(
-      dispatcher.requiresApproval(call, {
+      await dispatcher.requiresApproval(call, {
         mode: "guarded",
         site: "https://example.test",
         fullAccessEnabled: true,
@@ -217,7 +377,7 @@ describe("full access policy", () => {
     ).toBe(true);
 
     expect(
-      dispatcher.requiresApproval(call, {
+      await dispatcher.requiresApproval(call, {
         mode: "guarded",
         site: "https://example.test",
         fullAccessEnabled: true,
@@ -227,7 +387,19 @@ describe("full access policy", () => {
   });
 
   it("always requires approval for manage_agent_config writes", async () => {
-    const config = definition("manage_agent_config");
+    const config = ToolDefinitionSchema.parse({
+      ...definition("manage_agent_config"),
+      parameters: {
+        type: "object",
+        properties: {
+          action: { type: "string", enum: ["set"] },
+          scope: { type: "string" },
+          changes: { type: "object" },
+        },
+        required: ["action", "changes"],
+        additionalProperties: false,
+      },
+    });
     const registry = new ToolRegistry();
     registry.register(config, async () => ({ observation: "unexpected" }));
     const dispatcher = new ToolDispatcher(registry, new GrantService(memoryStorage()));
@@ -239,7 +411,7 @@ describe("full access policy", () => {
       source: "user" as const,
       surface: "agent" as const,
     };
-    expect(dispatcher.requiresApproval(call, context)).toBe(true);
+    expect(await dispatcher.requiresApproval(call, context)).toBe(true);
     await expect(dispatcher.dispatch(call, context)).resolves.toMatchObject({
       ok: false,
       error: { code: "APPROVAL_REQUIRED" },

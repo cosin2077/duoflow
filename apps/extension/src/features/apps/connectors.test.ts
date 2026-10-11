@@ -58,6 +58,9 @@ describe("Google Drive Apps connector", () => {
       "drive_files_upload",
       "drive_folders_create",
     ]);
+    expect(registry.getOperation("drive_files_trash")?.effect).toBe("trash");
+    expect(registry.getOperation("drive_files_restore")?.effect).toBe("restore");
+    expect(registry.getOperation("drive_files_copy")?.effect).toBe("write");
   });
 
   it("does not expose generic file operations to drive.file connections", async () => {

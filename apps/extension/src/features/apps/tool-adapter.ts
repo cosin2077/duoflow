@@ -81,7 +81,7 @@ function capabilityForEffect(effect: "read" | "local_download" | "write" | "tras
     };
   return {
     effect: "external-write" as const,
-    risk: effect === "restore" ? ("high" as const) : ("medium" as const),
+    risk: effect === "restore" || effect === "trash" ? ("high" as const) : ("medium" as const),
     replay: "reconcile" as const,
   };
 }
@@ -182,7 +182,8 @@ export function createAppsToolResolver(
     return {
       definition,
       requiresApproval: (_call, dispatchContext) =>
-        dispatchContext.mode === "guarded" && operation.effect !== "read",
+        ["trash", "restore"].includes(operation.effect) ||
+        (dispatchContext.mode === "guarded" && operation.effect !== "read"),
       execute: async (call, executionContext) => ({
         observation: JSON.stringify(
           await executeAppsOperation(

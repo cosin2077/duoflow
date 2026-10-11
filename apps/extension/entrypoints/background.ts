@@ -2479,7 +2479,7 @@ export default defineBackground(() => {
         requiresToolApproval: async (call, context) => {
           if (call.name === "call_script")
             return { context: await scriptApprovalContext(scriptTools, call, context) };
-          if (toolDispatcher.requiresApproval(call, context)) return true;
+          if (await toolDispatcher.requiresApproval(call, context)) return true;
           return evaluateCoordinateClickApproval(pageCommandSender, call, context);
         },
         authorizeTool: issueExactToolGrant,

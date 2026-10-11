@@ -1714,20 +1714,30 @@ describe("complete browser Agent tools", () => {
       value: "ready",
     });
 
-    expect(send).toHaveBeenNthCalledWith(1, expect.objectContaining({ documentId: "document-1" }), {
-      type: "waitFor",
-      selector: "[data-ready]",
-      state: "clickable",
-      timeout: 2_000,
-      poll: 100,
-    });
-    expect(send).toHaveBeenNthCalledWith(2, expect.objectContaining({ documentId: "document-1" }), {
-      type: "storage",
-      area: "sessionStorage",
-      action: "set",
-      key: "step",
-      value: "ready",
-    });
+    expect(send).toHaveBeenNthCalledWith(
+      1,
+      expect.objectContaining({ documentId: "document-1" }),
+      {
+        type: "waitFor",
+        selector: "[data-ready]",
+        state: "clickable",
+        timeout: 2_000,
+        poll: 100,
+      },
+      undefined,
+    );
+    expect(send).toHaveBeenNthCalledWith(
+      2,
+      expect.objectContaining({ documentId: "document-1" }),
+      {
+        type: "storage",
+        area: "sessionStorage",
+        action: "set",
+        key: "step",
+        value: "ready",
+      },
+      undefined,
+    );
   });
 
   it("persists conversation variables, global values, and executable skills", async () => {
@@ -3706,9 +3716,13 @@ describe("complete browser Agent tools", () => {
     await expect(execute(registry, "get_mouse_activity", { limit: 12 })).resolves.toEqual({
       observation: JSON.stringify({ trail: { count: 0 }, segments: [] }),
     });
-    expect(send).toHaveBeenCalledWith(expect.objectContaining({ documentId: "document-1" }), {
-      type: "getMouseActivity",
-      limit: 12,
-    });
+    expect(send).toHaveBeenCalledWith(
+      expect.objectContaining({ documentId: "document-1" }),
+      {
+        type: "getMouseActivity",
+        limit: 12,
+      },
+      undefined,
+    );
   });
 });
