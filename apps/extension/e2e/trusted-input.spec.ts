@@ -117,3 +117,29 @@ test("keeps trusted navigation and refuses covered targets", async ({
     .toContainEqual(expect.objectContaining({ status: "failed" }));
   await expect(extension.page.locator("body")).not.toHaveAttribute("data-covered", "button");
 });
+
+
+test("rejects invalid and inherited false contenteditable targets using native browser semantics", async ({ extension, providerServer }) => {
+  await extension.configureProvider(providerServer.primaryUrl);
+  await extension.page.goto(`${providerServer.primaryUrl}/trusted-input`);
+  await extension.page.evaluate(() => {
+    const input = document.querySelector("#trusted-input");
+    const wrapper = document.createElement("div");
+    wrapper.contentEditable = "false";
+    const target = document.createElement("div");
+    target.id = "trusted-input";
+    target.setAttribute("role", "textbox");
+    target.setAttribute("aria-label", "Trusted input");
+    target.setAttribute("tabindex", "0");
+    target.setAttribute("contenteditable", "invalid");
+    target.textContent = "original";
+    wrapper.append(target);
+    input?.replaceWith(wrapper);
+  });
+  await extension.page.getByRole("button", { name: "打开 Web Assist" }).click();
+  await extension.page.getByRole("textbox", { name: "给 Agent 的指令" }).fill("TRUSTED_INPUT");
+  await extension.page.getByRole("button", { name: "发送指令" }).click();
+  await expect.poll(() => extension.toolCalls("input_text")).toContainEqual(expect.objectContaining({ status: "failed" }));
+  await expect(extension.page.locator("#trusted-input")).toHaveText("original");
+  expect(await extension.page.locator("#trusted-input").evaluate((el) => (el as HTMLElement).isContentEditable)).toBe(false);
+});
