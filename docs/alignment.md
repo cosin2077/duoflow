@@ -52,6 +52,23 @@
 4. 通用截图结果：已接通自定义/服务工具返回screenshot协议的图片存储、坐标元数据、当前任务多模态、无视觉降级与历史隔离。call_script包装同样支持；高清展示图与模型图可分别保存。
 5. 继续按以上产品模块核对细节，发现明确功能差异即实施。实际环境和整区行为验收最后集中处理；当前不以测试区域数量驱动功能清单。
 
+## 参数、返回值与异常分支梳理
+
+固定0.79.6的74个上游实际合同与扩展运行时注册结果逐项比较：工具名、顶层字段、必填项和枚举全部检查；嵌套字段进一步追到实际解析器。扩展共79个入口，74个上游工具均在其中；这是结构比对范围，不等于74项完整行为验收。
+
+| 范围 | 本轮差异与实施结果 |
+| --- | --- |
+| 配置合同 | changes原先additionalProperties:false却未声明任何属性，统一预检后所有set都会失败；现由同一白名单/范围生成字段合同。补autoSteerMax别名、别名冲突拒绝、多行Prompt、审批前输入校验及提交取消/租约检查。 |
+| 配置作用域 | global查询只返回全局模型；生产updateSnapshot路径的site开关只写siteAgentOverrides，不污染全局agent；停止于提交准备期间不保存。 |
+| 主Agent与子代理 | readOnly是运行模式，subagent是调用身份；主Agent只读模式可读快照/正文/HTML及Storage。子代理始终带source/surface身份，仅能读明确授权资源；只读写入仍拒绝。 |
+| 正文分页与归档 | 游标固定页大小，续页不再重分段或改变maxChars。output收集每页的文本/错误，重复游标/覆盖不全/缺完整终态明确partial；失败页不写文件。存文件的capability按参数分类，并传递提交租约和确切操作归属。该工具的持久合同保守禁止未知结果自动重放，防止output写入被静态read合同当成安全重试。 |
+| 等待与条件 | wait取消释放计时器；wait_for的clickable要求真实语义控件且未禁用，普通可见div不算可点击；页面执行器关闭时停止轮询。 |
+| Cookie与通知 | Cookie缺name/value/URL先于审批校验，写入前复核只读/取消/租约；缺浏览器设置回执报告completionUnknown并禁止自动重放。通知补status=submitted，仍不宣称用户已收到。 |
+| 嵌套参数描述 | manage_scripts.hook复用既有字段定义，保留update部分修改；resolve_text.queries复用实际Zod输入schema，模型可看到id/quote/slice/merge/element字段。upload_files的fileRef位于原件/文本/二进制联合分支，并未缺实现。 |
+| 明确原生差异 | 8个工具的上游confirmed属于油猴运行时授权/导航保护；扩展采用精确grant和持久导航，不增加模型自行授权的布尔开关。runJsEnabled由用户Enhanced Control和Chrome userScripts授权共同管理，配置工具继续拒绝代改权限。drag支持小数偏移是扩展增强。 |
+
+下一阶段继续细读模型处理/结果、文件、研究、脚本管理和会话交互的业务返回与失败分支；本表仅把上述具体缺口标为修正，不提升整区验收状态。
+
 ## 本轮合同与实现
 
 | 合同 | 实现与边界 |

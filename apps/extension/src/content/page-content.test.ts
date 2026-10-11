@@ -3,6 +3,35 @@ import { describe, expect, it } from "vitest";
 import { PageContentService } from "./page-content";
 
 describe("PageContentService", () => {
+  it("freezes page size in a cursor and rejects an explicit size change", () => {
+    document.body.innerHTML = "<main><p>一二三四五六七八九十</p></main>";
+    const service = new PageContentService(
+      document,
+      "cursor-doc",
+      () => document.querySelector("main") ?? document.body,
+    );
+    const first = service.read({
+      scope: "main",
+      maxChars: 4,
+      ownerConvId: "conversation",
+      pageKey: location.href,
+    });
+    if (!first.ok || !first.nextCursor) throw new Error("first page missing");
+    expect(
+      service.read({
+        cursor: first.nextCursor,
+        ownerConvId: "conversation",
+        pageKey: location.href,
+        maxChars: 5,
+      }),
+    ).toMatchObject({ ok: false, code: "invalid_arguments" });
+    const second = service.read({
+      cursor: first.nextCursor,
+      ownerConvId: "conversation",
+      pageKey: location.href,
+    });
+    expect(second).toMatchObject({ ok: true, text: "五六七八" });
+  });
   it("creates a bounded snapshot, paginates it, and resolves an exact quote", () => {
     document.body.innerHTML = `
       <main>

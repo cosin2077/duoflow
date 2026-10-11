@@ -1397,6 +1397,41 @@ describe("ContentPageExecutor", () => {
     ).resolves.toMatchObject({ matched: false, state: "visible", elapsed: 0 });
   });
 
+  it("does not call a plain visible div clickable and cancels polling on disposal", async () => {
+    document.body.innerHTML =
+      '<div id="plain">文字</div><button id="disabled" aria-disabled="true">不可用</button><button id="active">可用</button>';
+    const executor = new ContentPageExecutor(document, "wait-doc");
+    for (const selector of ["#plain", "#disabled"])
+      expect(
+        await executor.execute({
+          type: "waitFor",
+          selector,
+          state: "clickable",
+          timeout: 0,
+          poll: 10,
+        }),
+      ).toMatchObject({ matched: false });
+    expect(
+      await executor.execute({
+        type: "waitFor",
+        selector: "#active",
+        state: "clickable",
+        timeout: 0,
+        poll: 10,
+      }),
+    ).toMatchObject({ matched: true });
+    const result = executor.execute({
+      type: "waitFor",
+      selector: ".missing",
+      state: "present",
+      timeout: 60000,
+      poll: 2000,
+    });
+    const assertion = expect(result).rejects.toMatchObject({ code: "STALE_TARGET" });
+    executor.dispose();
+    await assertion;
+  });
+
   it("reads and writes page storage through structured commands", async () => {
     const executor = new ContentPageExecutor(document, "document-1");
 

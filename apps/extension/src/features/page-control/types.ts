@@ -227,7 +227,7 @@ export const GetPageTextCommandSchema = z
     textRef: z.string().min(1).optional(),
     elementRef: z.string().min(1).optional(),
     cursor: z.string().min(1).optional(),
-    maxChars: z.number().int().min(1).max(32_000).default(12_000),
+    maxChars: z.number().int().min(1).max(32_000).optional(),
     ownerConvId: z.string().max(256).default(""),
     pageKey: z.string().url().optional(),
     authorizedResourceRefs: z.array(z.string().min(1).max(256)).max(32).optional(),

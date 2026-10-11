@@ -639,6 +639,7 @@ describe("page tool registry", () => {
         site: target.url,
         target,
         readOnly: true,
+        surface: "subagent",
       }),
     ).rejects.toMatchObject({ code: "PERMISSION_DENIED" });
     await expect(
@@ -646,6 +647,7 @@ describe("page tool registry", () => {
         site: target.url,
         target,
         readOnly: true,
+        surface: "subagent",
         subagentResourceRefs: ["snapshot_parent"],
       }),
     ).rejects.toMatchObject({ code: "PERMISSION_DENIED" });
@@ -657,6 +659,7 @@ describe("page tool registry", () => {
           site: target.url,
           target,
           readOnly: true,
+          surface: "subagent",
           subagentResourceRefs: ["snapshot_parent"],
         }),
     ).resolves.toEqual({

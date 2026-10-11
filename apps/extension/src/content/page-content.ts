@@ -44,7 +44,7 @@ interface Snapshot {
   blocks: Block[];
   textRefs: Map<string, { block: Block; start: number; end: number; text: string }>;
   elementRefs: Map<string, { element: Element; text: string }>;
-  cursors: Map<string, number>;
+  cursors: Map<string, { pageIndex: number; maxChars: number }>;
   textCursors: Map<string, { textRef: string; offset: number; maxChars: number }>;
   selectionRange?: Range;
   createdAt: number;
@@ -301,7 +301,7 @@ export class PageContentService {
     try {
       const ownerConvId = input.ownerConvId ?? "";
       const currentPageKey = pageKey(input.pageKey ?? "", this.document.location.href);
-      const maxChars = input.maxChars ?? 12_000;
+      let maxChars = input.maxChars ?? 12_000;
       if (!Number.isInteger(maxChars) || maxChars < 1 || maxChars > 32_000)
         throw contentError("invalid_arguments", "maxChars 必须是 1-32000 的整数");
       let snapshot: Snapshot | undefined;
@@ -482,11 +482,14 @@ export class PageContentService {
               },
             };
           }
-          const index = candidate.cursors.get(input.cursor);
-          if (index !== undefined) {
+          const cursor = candidate.cursors.get(input.cursor);
+          if (cursor !== undefined) {
             snapshot = this.assertSnapshot(candidate, ownerConvId, currentPageKey);
             this.assertAuthorizedResource(snapshot.ref, input.authorizedResourceRefs);
-            pageIndex = index;
+            if (input.maxChars !== undefined && input.maxChars !== cursor.maxChars)
+              throw contentError("invalid_arguments", "分页续读不能改变maxChars");
+            pageIndex = cursor.pageIndex;
+            maxChars = cursor.maxChars;
             break;
           }
         }
@@ -508,7 +511,7 @@ export class PageContentService {
       const payload = pages[pageIndex];
       if (!payload) throw contentError("stale_ref", "分页 cursor 已失效");
       const nextCursor = pageIndex + 1 < pages.length ? newRef("cursor") : null;
-      if (nextCursor) snapshot.cursors.set(nextCursor, pageIndex + 1);
+      if (nextCursor) snapshot.cursors.set(nextCursor, { pageIndex: pageIndex + 1, maxChars });
       const allText = snapshot.blocks.map((block) => block.text).join("\n\n");
       return {
         ok: true,

@@ -165,6 +165,8 @@ describe("createSubAgentRunner", () => {
     expect(loadProvider).toHaveBeenCalledWith(target.url);
     expect(execute).toHaveBeenCalledWith(expect.objectContaining({ name: "get_page_text" }), {
       readOnly: true,
+      source: "subagent",
+      surface: "subagent",
       site: target.url,
       sessionId: expect.stringMatching(/^session_/u),
       target,
