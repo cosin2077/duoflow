@@ -1,5 +1,56 @@
 import { expect, test } from "./fixtures/extension";
 
+test("replaces existing input contents rather than appending", async ({
+  extension,
+  providerServer,
+}, testInfo) => {
+  await extension.configureProvider(providerServer.primaryUrl);
+  await extension.page.goto(`${providerServer.primaryUrl}/trusted-input`);
+  await extension.page.locator("#trusted-input").fill("existing content");
+  await extension.page.getByRole("button", { name: "打开 Web Assist" }).click();
+  await extension.page.getByRole("textbox", { name: "给 Agent 的指令" }).fill("TRUSTED_INPUT");
+  await extension.page.getByRole("button", { name: "发送指令" }).click();
+  await expect
+    .poll(() => extension.toolCalls("input_text"))
+    .toContainEqual(expect.objectContaining({ status: expect.stringMatching(/committed|failed/) }));
+  await testInfo.attach("input-receipts", {
+    body: JSON.stringify((await extension.messages()).map((m) => m.content)),
+    contentType: "application/json",
+  });
+  expect(await extension.toolCalls("input_text")).toContainEqual(
+    expect.objectContaining({ status: "committed" }),
+  );
+  await expect(extension.page.locator("#trusted-input")).toHaveValue("trusted input");
+});
+
+test("does not type into a password field when the page redirects focus after the planned input click", async ({
+  extension,
+  providerServer,
+}) => {
+  await extension.configureProvider(providerServer.primaryUrl);
+  await extension.page.goto(`${providerServer.primaryUrl}/trusted-input`);
+  await extension.page.evaluate(() => {
+    const original = document.querySelector<HTMLInputElement>("#trusted-input");
+    const redirected = document.createElement("input");
+    redirected.id = "redirected-password";
+    redirected.type = "password";
+    document.body.append(redirected);
+    original?.addEventListener("click", () => {
+      document.body.dataset.focusRedirected = "true";
+      redirected.focus();
+    });
+  });
+  await extension.page.getByRole("button", { name: "打开 Web Assist" }).click();
+  await extension.page.getByRole("textbox", { name: "给 Agent 的指令" }).fill("TRUSTED_INPUT");
+  await extension.page.getByRole("button", { name: "发送指令" }).click();
+  await expect
+    .poll(() => extension.toolCalls("input_text"))
+    .toContainEqual(expect.objectContaining({ status: "failed" }));
+  await expect(extension.page.locator("#redirected-password")).toHaveValue("");
+  await expect(extension.page.locator("body")).toHaveAttribute("data-focus-redirected", "true");
+  await expect(extension.page.locator("#trusted-input")).toHaveValue("");
+});
+
 test("submits browser-trusted click, text, and key events through CDP", async ({
   extension,
   providerServer,

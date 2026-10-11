@@ -23,6 +23,22 @@ describe("ContentPageExecutor", () => {
     localStorage.clear();
     sessionStorage.clear();
   });
+  it("checks focused editable identity and refuses focus redirected to a sensitive field", async () => {
+    document.body.innerHTML =
+      '<input id="ordinary" aria-label="Ordinary"><input id="password" type="password">';
+    const executor = new ContentPageExecutor(document, "focus-doc");
+    const snap = executor.snapshot(),
+      index = snap.nodes.find((n) => n.name === "Ordinary")?.index;
+    if (!index) throw new Error("fixture index missing");
+    document.querySelector<HTMLInputElement>("#ordinary")?.focus();
+    await expect(
+      executor.execute({ type: "verifyElementFocus", index, revision: snap.revision }),
+    ).resolves.toEqual({ verified: true });
+    document.querySelector<HTMLInputElement>("#password")?.focus();
+    await expect(
+      executor.execute({ type: "verifyElementFocus", index, revision: snap.revision }),
+    ).rejects.toMatchObject({ code: "PERMISSION_DENIED" });
+  });
 
   it("indexes visible actionable elements with positive integers", () => {
     document.head.insertAdjacentHTML(

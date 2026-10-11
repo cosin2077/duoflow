@@ -211,6 +211,29 @@ function elementText(element: Element): string {
     .slice(0, 50_000);
 }
 
+function textEditable(element: Element): boolean {
+  if (element instanceof HTMLInputElement)
+    return ![
+      "button",
+      "submit",
+      "reset",
+      "image",
+      "hidden",
+      "file",
+      "checkbox",
+      "radio",
+      "color",
+      "range",
+    ].includes(element.type);
+  if (element instanceof HTMLTextAreaElement) return true;
+  return (
+    element instanceof HTMLElement &&
+    (element.isContentEditable ||
+      (element.hasAttribute("contenteditable") &&
+        element.getAttribute("contenteditable")?.toLowerCase() !== "false"))
+  );
+}
+
 function pageText(document: Document, maxChars: number): { text: string; truncated: boolean } {
   const body = document.body.cloneNode(true);
   if (!(body instanceof HTMLElement)) return { text: "", truncated: false };
@@ -718,6 +741,7 @@ export class ContentPageExecutor {
         return { text: elementText(this.resolve(command.index, command.revision)) };
       case "getElementRect": {
         const element = this.resolve(command.index, command.revision);
+        if (command.pointerAction) this.showOperationPointer(element, command.pointerAction);
         const rect = element.getBoundingClientRect();
         const view = this.document.defaultView;
         return {
@@ -729,8 +753,12 @@ export class ContentPageExecutor {
           height: rect.height,
           disabled:
             ("disabled" in element && Boolean((element as HTMLButtonElement).disabled)) ||
-            element.getAttribute("aria-disabled") === "true",
+            element.matches(":disabled") ||
+            element.getAttribute("aria-disabled") === "true" ||
+            ((element instanceof HTMLInputElement || element instanceof HTMLTextAreaElement) &&
+              element.readOnly),
           sensitive: isSensitiveField(element),
+          editable: textEditable(element),
         };
       }
       case "verifyElementHit": {
@@ -742,6 +770,30 @@ export class ContentPageExecutor {
             "The target is covered or changed; refresh the page snapshot before retrying",
           );
         }
+        return { verified: true };
+      }
+      case "verifyElementFocus": {
+        const element = this.resolve(command.index, command.revision);
+        let focused = this.document.activeElement;
+        while (focused?.shadowRoot?.activeElement) focused = focused.shadowRoot.activeElement;
+        if (!focused || isSensitiveField(focused) || isSensitiveField(element))
+          throw new PageControlError("PERMISSION_DENIED", "敏感字段需要用户直接输入");
+        const withinEditor =
+          element instanceof HTMLElement &&
+          element.isContentEditable &&
+          focused instanceof HTMLElement &&
+          focused.isContentEditable &&
+          element.contains(focused);
+        if (focused !== element && !withinEditor)
+          throw new PageControlError("STALE_TARGET", "输入焦点已变化，请重新读取页面");
+        if (
+          !textEditable(element) ||
+          element.matches(":disabled") ||
+          element.getAttribute("aria-disabled") === "true" ||
+          ((element instanceof HTMLInputElement || element instanceof HTMLTextAreaElement) &&
+            element.readOnly)
+        )
+          throw new PageControlError("PERMISSION_DENIED", "目标不是可编辑文本控件");
         return { verified: true };
       }
       case "getPageText":

@@ -199,7 +199,11 @@ export const GetElementTextCommandSchema = z
   .object({ type: z.literal("getElementText"), ...IndexedCommandFields })
   .strict();
 export const GetElementRectCommandSchema = z
-  .object({ type: z.literal("getElementRect"), ...IndexedCommandFields })
+  .object({
+    type: z.literal("getElementRect"),
+    ...IndexedCommandFields,
+    pointerAction: z.enum(["点击", "输入", "按键"]).optional(),
+  })
   .strict();
 export const VerifyElementHitCommandSchema = z
   .object({
@@ -208,6 +212,9 @@ export const VerifyElementHitCommandSchema = z
     x: z.number().finite(),
     y: z.number().finite(),
   })
+  .strict();
+export const VerifyElementFocusCommandSchema = z
+  .object({ type: z.literal("verifyElementFocus"), ...IndexedCommandFields })
   .strict();
 export const GetPageTextCommandSchema = z
   .object({
@@ -686,6 +693,7 @@ export const PageCommandSchema = z.discriminatedUnion("type", [
   GetElementTextCommandSchema,
   GetElementRectCommandSchema,
   VerifyElementHitCommandSchema,
+  VerifyElementFocusCommandSchema,
   GetPageTextCommandSchema,
   ResolveTextCommandSchema,
   GetPageHtmlCommandSchema,
