@@ -629,4 +629,12 @@ test("extracts bounded literal map schemas without running upstream code", async
   assert.throws(() =>
     toolContractsInDefinitions(`const Object={};${source}`, ["RECORD_REFLECTION_DEF"]),
   );
+  assert.throws(
+    () =>
+      toolContractsInDefinitions(
+        source.replace("maxLength,description", "maxLength:RECORD_REFLECTION_DEF,description"),
+        ["RECORD_REFLECTION_DEF"],
+      ),
+    /circular/u,
+  );
 });

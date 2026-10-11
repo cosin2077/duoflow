@@ -215,6 +215,37 @@ function publicSettingsSnapshot() {
 }
 
 describe("PageAgentApp agent workflow", () => {
+  it("keeps saved conversation permissions when an older snapshot arrives later", async () => {
+    const old = session("completed", ["newer"]);
+    const saved = {
+      ...old,
+      conversation: ConversationSchema.parse({
+        ...old.conversation,
+        executionMode: "read_only",
+        revision: old.conversation.revision + 1,
+      }),
+    };
+    let publish: Parameters<AgentSource["subscribe"]>[0] | undefined;
+    const source = agentSource({
+      current: vi.fn(async () => saved),
+      list: vi.fn(async () => [saved]),
+      get: vi.fn(async () => old),
+      setConversationPermission: vi.fn(async () => saved),
+      subscribe(listener) {
+        publish = listener;
+        return () => {};
+      },
+    });
+    render(<PageAgentApp agentSource={source} />);
+    await userEvent.setup().click(screen.getByRole("button", { name: "打开 Web Assist" }));
+    await screen.findByRole("button", { name: "会话运行权限：只读" });
+    await act(async () => {
+      publish?.(old.run);
+      await Promise.resolve();
+    });
+    await waitFor(() => expect(source.get).toHaveBeenCalled());
+    expect(screen.getByRole("button", { name: "会话运行权限：只读" })).toBeInTheDocument();
+  });
   it("loads persisted runtime tasks into the page workbench and disables one", async () => {
     const task = RuntimeTaskSchema.parse({
       id: "daily-check",

@@ -395,10 +395,24 @@ function sameSelectionAnchor(left: TextQuoteAnchor, right: TextQuoteAnchor): boo
   );
 }
 
+function isOlderSnapshot(
+  current: AgentSessionSnapshot | undefined,
+  next: AgentSessionSnapshot,
+): boolean {
+  return (
+    current?.conversation.id === next.conversation.id &&
+    (current.conversation.revision > next.conversation.revision ||
+      (current.conversation.revision === next.conversation.revision &&
+        current.run.id === next.run.id &&
+        current.run.revision > next.run.revision))
+  );
+}
+
 function inlineStateFromSnapshot(
   current: InlineAgentState,
   snapshot: AgentSessionSnapshot,
 ): InlineAgentState {
+  if (isOlderSnapshot(current.session, snapshot)) return current;
   const response = [...snapshot.messages]
     .reverse()
     .find((message) => message.role === "assistant" && message.content.trim())?.content;
@@ -596,6 +610,10 @@ export function PageAgentApp({
   const [pageUrl, setPageUrl] = useState(() => location.href);
   const [messages, setMessages] = useState<CanonicalMessage[]>([]);
   const [session, setSession] = useState<AgentSessionSnapshot>();
+  const selectedSession = useRef<AgentSessionSnapshot | undefined>(undefined);
+  useLayoutEffect(() => {
+    selectedSession.current = session;
+  }, [session]);
   const [pendingApproval, setPendingApproval] = useState<ToolCall>();
   const [approvalError, setApprovalError] = useState<string>();
   const [inlinePendingApproval, setInlinePendingApproval] = useState<ToolCall>();
@@ -732,6 +750,8 @@ export function PageAgentApp({
   }, [browserExtensionSource]);
   const selectSnapshot = useCallback(
     (snapshot: AgentSessionSnapshot | undefined) => {
+      if (snapshot && isOlderSnapshot(selectedSession.current, snapshot)) return;
+      selectedSession.current = snapshot;
       selectedRunId.current = snapshot?.run.id;
       setSession(snapshot);
       setMessages(projectHistoryForDisplay(snapshot?.messages ?? [], historyDisplayMode));
@@ -743,14 +763,7 @@ export function PageAgentApp({
       const previous = current.find(
         ({ conversation }) => conversation.id === snapshot.conversation.id,
       );
-      if (
-        previous &&
-        (previous.conversation.revision > snapshot.conversation.revision ||
-          (previous.conversation.revision === snapshot.conversation.revision &&
-            previous.run.id === snapshot.run.id &&
-            previous.run.revision > snapshot.run.revision))
-      )
-        return current;
+      if (isOlderSnapshot(previous, snapshot)) return current;
       return [
         snapshot,
         ...current.filter(({ conversation }) => conversation.id !== snapshot.conversation.id),
