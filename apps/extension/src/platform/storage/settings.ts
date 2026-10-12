@@ -222,6 +222,16 @@ export class SettingsStore {
       ) {
         throw domainError("STALE_TARGET", "记忆已被其他页面修改，请重新读取后保存");
       }
+      // The last conversation selection is a remembered UI preference, not an
+      // editable agent form field. A stale settings form must not reset it.
+      if (domain === "agent")
+        return SettingsSnapshotSchema.parse({
+          ...current,
+          agent: {
+            ...value,
+            defaultConversationExecutionMode: current.agent.defaultConversationExecutionMode,
+          },
+        });
       if (domain !== "services" || !current.permissions.remoteControl.enabled) {
         return SettingsSnapshotSchema.parse({ ...current, [domain]: value });
       }

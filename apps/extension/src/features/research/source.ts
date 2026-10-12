@@ -15,6 +15,7 @@ import { z } from "zod";
 
 import { createChromeRpcClient } from "../../platform/messaging/client";
 import type { ResearchCompletionInput, ResearchCompletionResult } from "./completion";
+import { streamTranslation } from "./translation-stream";
 
 export interface ResearchSource {
   listPageAnnotations(pageUrl: string): Promise<PageAnnotationRecord[]>;
@@ -51,6 +52,10 @@ export interface ResearchSource {
   ): Promise<ResearchAnchorRecord>;
   deleteResearchAnchor(id: ResearchAnchorRecord["id"]): Promise<void>;
   complete(input: ResearchCompletionInput): Promise<ResearchCompletionResult>;
+  completeStreaming?(
+    input: ResearchCompletionInput,
+    onContent: (text: string) => void,
+  ): Promise<ResearchCompletionResult>;
 }
 
 export const chromeResearchSource: ResearchSource = {
@@ -163,6 +168,11 @@ export const chromeResearchSource: ResearchSource = {
   },
   async deleteResearchAnchor(id) {
     await createChromeRpcClient().call("research.anchor.delete", { id });
+  },
+  async completeStreaming(input, onContent) {
+    return input.kind === "translate"
+      ? streamTranslation(input, onContent)
+      : createChromeRpcClient().call("research.complete", input);
   },
   async complete(input) {
     return createChromeRpcClient().call("research.complete", input);

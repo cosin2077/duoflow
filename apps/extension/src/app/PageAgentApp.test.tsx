@@ -1949,6 +1949,115 @@ describe("PageAgentApp agent workflow", () => {
     expect(queue).toHaveTextContent("再检查发布日期");
   });
 
+  it("shows the remembered permission before the first message creates a conversation", async () => {
+    const extensionSource = {
+      readiness: vi.fn(async () => ({
+        providerConfigured: true,
+        defaultConversationExecutionMode: "read_only" as const,
+        historyDisplayMode: "context" as const,
+        showUsageStats: false,
+        maxTurns: 2000,
+        contextWindow: 1000000,
+        shortcuts: defaultShortcuts,
+      })),
+      openSettings: vi.fn(async () => undefined),
+    };
+    render(
+      <PageAgentApp
+        agentSource={agentSource({
+          setConversationPermission: vi.fn(async () => session("created", [])),
+        })}
+        extensionSource={extensionSource}
+      />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "打开 Web Assist" }));
+    expect(await screen.findByRole("button", { name: "会话运行权限：只读" })).toBeInTheDocument();
+  });
+  it("does not reopen a closed translation card when its stream finishes late", async () => {
+    const gate = Promise.withResolvers<{ text: string; model: string }>();
+    let content: (text: string) => void = () => undefined;
+    const research = researchSource({
+      completeStreaming: vi.fn(async (_input, progress) => {
+        content = progress;
+        return gate.promise;
+      }),
+    });
+    render(<PageAgentApp researchSource={research} />);
+    act(() =>
+      window.dispatchEvent(
+        new CustomEvent("web-assist:shell-command", {
+          detail: {
+            type: "web-assist.shell.translate-selection",
+            selectionText: "close selection",
+          },
+        }),
+      ),
+    );
+    await waitFor(() => expect(research.completeStreaming).toHaveBeenCalledOnce());
+    act(() => content("译文：预览正文"));
+    expect(await screen.findByText("预览正文")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "关闭翻译" }));
+    act(() => content("译文：晚到正文"));
+    await act(async () => {
+      gate.resolve({ text: "译文：晚到最终结果", model: "fixture" });
+      await gate.promise;
+    });
+    expect(screen.queryByRole("dialog", { name: "翻译" })).not.toBeInTheDocument();
+  });
+
+  it("streams translation into the card and fences callbacks from an older selection", async () => {
+    const first = Promise.withResolvers<{ text: string; model: string }>();
+    const second = Promise.withResolvers<{ text: string; model: string }>();
+    const progress: Array<(text: string) => void> = [];
+    const research = researchSource({
+      completeStreaming: vi.fn(async (_input, onContent) => {
+        progress.push(onContent);
+        return progress.length === 1 ? first.promise : second.promise;
+      }),
+    });
+    render(<PageAgentApp researchSource={research} />);
+    const select = (text: string) =>
+      act(() =>
+        window.dispatchEvent(
+          new CustomEvent("web-assist:shell-command", {
+            detail: { type: "web-assist.shell.translate-selection", selectionText: text },
+          }),
+        ),
+      );
+    select("first selection");
+    await waitFor(() => expect(progress).toHaveLength(1));
+    act(() => progress[0]?.("译文：首段正文"));
+    expect(await screen.findByText("首段正文")).toBeInTheDocument();
+    expect(screen.getByText("首段正文").closest(".wa-xlate-body")).toHaveAttribute(
+      "aria-busy",
+      "true",
+    );
+    expect(screen.queryByRole("button", { name: "打开主会话" })).not.toBeInTheDocument();
+    select("second selection");
+    await waitFor(() => expect(progress).toHaveLength(2));
+    act(() => {
+      progress[0]?.("译文：旧请求晚到正文");
+      progress[1]?.("译文：新选区正文");
+    });
+    expect(await screen.findByText("新选区正文")).toBeInTheDocument();
+    expect(screen.queryByText("旧请求晚到正文")).not.toBeInTheDocument();
+    await act(async () => {
+      first.resolve({ text: "旧请求最终结果", model: "fixture" });
+      await first.promise;
+    });
+    expect(screen.queryByText("旧请求最终结果")).not.toBeInTheDocument();
+    await act(async () => {
+      second.resolve({ text: "译文：最终正文", model: "fixture" });
+      await second.promise;
+    });
+    expect(await screen.findByText("最终正文")).toBeInTheDocument();
+    expect(screen.getByText("最终正文").closest(".wa-xlate-body")).toHaveAttribute(
+      "aria-busy",
+      "false",
+    );
+    expect(research.complete).not.toHaveBeenCalled();
+  });
+
   it("translates a browser context-menu selection inline", async () => {
     const research = researchSource({
       complete: vi.fn(async () => ({ text: "浏览器入口译文", model: "translation-model" })),

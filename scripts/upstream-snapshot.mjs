@@ -4,7 +4,7 @@ import path from "node:path";
 import { promisify } from "node:util";
 
 const exec = promisify(execFile);
-export const UPSTREAM_COMMIT = "b2924db8270dac5a65c7d0682252dd2d67e40ee2";
+export const UPSTREAM_COMMIT = "b84e93b4f13487733ecf39aa9f45e820ac655ad0";
 const CLIENT_PATH = "userscript/tampermonkey.web-assist.js";
 const sha256 = (value) => createHash("sha256").update(value).digest("hex");
 

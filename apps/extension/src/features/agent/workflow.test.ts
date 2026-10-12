@@ -370,6 +370,95 @@ describe("AgentWorkflow", () => {
       await first.waitForIdle(started.run.id);
     }
   });
+  it("remembers the last committed permission for new drafts, start and forks without changing old conversations", async () => {
+    const database = createDatabase(),
+      supervisor = await AgentSupervisor.open(database);
+    let remembered: "inherit" | "read_only" | "guarded" | "autonomous" = "inherit";
+    const options = {
+      database,
+      supervisor,
+      loadProviderProfile: async () => profile,
+      loadAgentSettings: async () => ({
+        executionMode: "autonomous" as const,
+        fullAccessEnabled: true,
+        defaultConversationExecutionMode: remembered,
+      }),
+      saveDefaultConversationExecutionMode: async (mode: typeof remembered) => {
+        remembered = mode;
+      },
+      createProvider: () => ({
+        profile,
+        async *stream() {
+          yield { type: "text" as const, delta: "done" };
+          yield { type: "finish" as const, reason: "stop" };
+        },
+      }),
+      tools: [],
+      dispatchTool: async () => {
+        throw new Error("no tools");
+      },
+    };
+    const workflow = new AgentWorkflow(options);
+    const old = await workflow.createDraft(target());
+    await workflow.setConversationPermission(old.run.id, "read_only");
+    const restarted = new AgentWorkflow(options);
+    const fresh = await restarted.createDraft(target());
+    expect(fresh.conversation.executionMode).toBe("read_only");
+    const running = await restarted.continueDraft(fresh.run.id, "first", target());
+    expect(running.run).toMatchObject({ mode: "read_only", fullAccessEnabled: false });
+    await restarted.waitForIdle(running.run.id);
+    const another = await restarted.createDraft(target());
+    await restarted.setConversationPermission(another.run.id, "guarded");
+    const latest = await restarted.getSnapshot(running.run.id);
+    const answer = latest?.messages.find((m) => m.role === "assistant");
+    if (!answer) throw new Error("Missing answer");
+    const fork = await restarted.forkConversation(running.run.id, answer.id, target());
+    expect(fork.conversation.executionMode).toBe("guarded");
+    expect((await restarted.getSnapshot(old.run.id))?.conversation.executionMode).toBe("read_only");
+    const started = await restarted.start({ prompt: "new", target: target() });
+    expect(started.run).toMatchObject({ mode: "guarded", fullAccessEnabled: false });
+    await restarted.waitForIdle(started.run.id);
+    await restarted.setConversationPermission(another.run.id, undefined);
+    expect(remembered).toBe("inherit");
+    expect((await restarted.createDraft(target())).conversation.executionMode).toBeUndefined();
+  });
+  it("keeps a committed conversation permission when saving the next default fails", async () => {
+    const database = createDatabase(),
+      supervisor = await AgentSupervisor.open(database);
+    const save = vi.fn(async () => {
+      throw new Error("Settings storage unavailable");
+    });
+    const workflow = new AgentWorkflow({
+      database,
+      supervisor,
+      loadProviderProfile: async () => profile,
+      createProvider: () => ({
+        profile,
+        async *stream() {
+          yield { type: "finish" as const, reason: "stop" };
+        },
+      }),
+      tools: [],
+      dispatchTool: async () => {
+        throw new Error("no tools");
+      },
+      saveDefaultConversationExecutionMode: save,
+    });
+    const draft = await workflow.createDraft(target());
+    await expect(workflow.setConversationPermission(draft.run.id, "guarded")).rejects.toMatchObject(
+      { code: "INVALID_CONFIGURATION", message: expect.stringContaining("当前会话权限已保存") },
+    );
+    expect((await workflow.getSnapshot(draft.run.id))?.conversation.executionMode).toBe("guarded");
+    save.mockClear();
+    const put = vi
+      .spyOn(database.conversations, "put")
+      .mockRejectedValueOnce(new Error("conversation write failed"));
+    await expect(workflow.setConversationPermission(draft.run.id, "autonomous")).rejects.toThrow(
+      "conversation write failed",
+    );
+    expect(save).not.toHaveBeenCalled();
+    put.mockRestore();
+  });
   it("persists per-conversation permission and freezes full access for each accepted run", async () => {
     const database = createDatabase(),
       supervisor = await AgentSupervisor.open(database);

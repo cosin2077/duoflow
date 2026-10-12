@@ -39,6 +39,9 @@
 .wa-root {
   color: var(--wa-ink);
   font: 14px / 1.65 var(--wa-font-body);
+  text-align: left;
+  text-transform: none;
+  font-style: normal;
   font-kerning: normal;
   letter-spacing: 0;
   -webkit-font-smoothing: antialiased;
@@ -4462,4 +4465,74 @@ button[aria-busy="true"]:not([data-busy-cancellable])::after {
     width: 44px;
     min-width: 44px;
   }
+}
+
+/* Native task feedback, with no change to button interaction. */
+.wa-root .wa-submit-group > .wa-stop-button {
+  position: relative;
+}
+.wa-root .wa-submit-group > .wa-stop-button svg rect {
+  fill: currentColor;
+  stroke: none;
+}
+.wa-root .wa-submit-group > .wa-submit-status:disabled {
+  opacity: 1;
+  font-weight: 500;
+  cursor: default;
+}
+.wa-root
+  .wa-submit-group:is([data-task-state="running"], [data-task-state="steering"])
+  > .wa-stop-button::before {
+  position: absolute;
+  inset: 0;
+  margin: auto;
+  width: 20px;
+  height: 20px;
+  border: 1.5px solid rgb(255 255 255 / 0.28);
+  border-top-color: currentColor;
+  border-right-color: currentColor;
+  border-radius: 50%;
+  pointer-events: none;
+  content: "";
+  animation: wa-task-spin 1.15s linear infinite;
+}
+@keyframes wa-task-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .wa-root
+    .wa-submit-group:is([data-task-state="running"], [data-task-state="steering"])
+    > .wa-stop-button::before {
+    animation: none;
+  }
+}
+.wa-root .wa-inline-task-label {
+  padding-inline: 4px;
+  white-space: nowrap;
+  font-size: 12px;
+}
+.wa-root .wa-xlate-body {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  min-width: 0;
+  gap: 12px;
+  overscroll-behavior: contain;
+}
+.wa-root .wa-xlate-body > * {
+  flex: none;
+  min-width: 0;
+}
+.wa-root .wa-xlate-result {
+  white-space: normal;
+  line-height: 1.65;
+}
+.wa-root .wa-xlate-result p {
+  margin: 0 0 6px;
+  padding: 0;
+}
+.wa-root .wa-xlate-result p:last-child {
+  margin-bottom: 0;
 }

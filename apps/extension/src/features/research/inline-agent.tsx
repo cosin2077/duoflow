@@ -41,6 +41,7 @@ import type { UserInputChange } from "../chat/UserInputCard";
 import { useConversationDraft } from "../chat/use-conversation-draft";
 import { useSlashCommandAutocomplete } from "../chat/use-slash-command-autocomplete";
 import type { ResearchPopoverPosition } from "./floating-position";
+import { isPlaceholderTranslation, translationPreview } from "./translation-output";
 
 export function createInlineAgentSession(
   anchor: TextQuoteAnchor,
@@ -152,6 +153,13 @@ export function InlineAgentCard({
   const hasDraftText = Boolean(draftView?.draft.text.trim());
   const hasDraftAttachments = (draftView?.attachments.length ?? 0) > 0;
   const stopAvailable = mode === "loading" && Boolean(onStop);
+  const taskState = stopping
+    ? "stopping"
+    : pendingApproval
+      ? "approval"
+      : mode === "loading"
+        ? "running"
+        : "idle";
   const addFiles = async (files: readonly File[]) => {
     setPendingAttachments((count) => count + 1);
     try {
@@ -618,7 +626,7 @@ export function InlineAgentCard({
               onSaving={setPermissionSaving}
             />
           ) : null}
-          <fieldset className="wa-submit-group">
+          <fieldset className="wa-submit-group" data-task-state={taskState}>
             <legend className="wa-sr-only">任务操作</legend>
             {stopAvailable ? (
               <button
@@ -633,7 +641,7 @@ export function InlineAgentCard({
               </button>
             ) : null}
             <button
-              className="wa-icon-button wa-inline-submit"
+              className={`wa-icon-button wa-inline-submit${mode === "loading" && !hasDraftText ? " wa-submit-status" : ""}`}
               type="submit"
               aria-label="发送 Inline 问题"
               disabled={
@@ -643,7 +651,11 @@ export function InlineAgentCard({
                 (!hasDraftText && !hasDraftAttachments)
               }
             >
-              <Send aria-hidden="true" size={15} />
+              {taskState === "approval" && !hasDraftText ? (
+                <span className="wa-inline-task-label">等待确认</span>
+              ) : (
+                <Send aria-hidden="true" size={15} />
+              )}
             </button>
           </fieldset>
         </fieldset>
@@ -684,10 +696,16 @@ export function TranslationCard({
   onSizeChange?(size: { width: number; height: number }): void;
 }) {
   const label = kind === "explanation" ? "解释" : "翻译";
-  const sections = readingAid
+  const displayedAid =
+    readingAid ?? (kind === "translation" && result ? translationPreview(result) : undefined);
+  const sections = displayedAid
     ? [
-        ...(readingAid.translation ? [{ title: "译文", content: readingAid.translation }] : []),
-        ...(readingAid.explanation ? [{ title: "释义", content: readingAid.explanation }] : []),
+        ...(displayedAid.translation && !isPlaceholderTranslation(displayedAid.translation)
+          ? [{ title: "译文", content: displayedAid.translation }]
+          : []),
+        ...(displayedAid.explanation
+          ? [{ title: kind === "explanation" ? "解释" : "释义", content: displayedAid.explanation }]
+          : []),
       ]
     : result
       ? [{ title: kind === "explanation" ? "解释" : "译文", content: result }]
@@ -872,6 +890,7 @@ export function TranslationCard({
               type="button"
               aria-label={`重新${label}`}
               title={`重新${label}`}
+              disabled={loading}
               onClick={onRetry}
             >
               <RotateCw aria-hidden="true" size={15} />
@@ -882,8 +901,8 @@ export function TranslationCard({
           </button>
         </span>
       </header>
-      <div className="wa-xlate-body">
-        <div className="wa-xlate-src">「{selectedText}」</div>
+      <div className="wa-xlate-body" aria-busy={loading}>
+        {selectedText.trim() ? <div className="wa-xlate-src">「{selectedText.trim()}」</div> : null}
         {loading ? (
           <p className="wa-xlate-status" role="status">
             {label}中...
@@ -920,7 +939,7 @@ export function TranslationCard({
             </ul>
           </section>
         ) : null}
-        {sections.length > 0 && onPromote ? (
+        {sections.length > 0 && !loading && !error && onPromote ? (
           <button
             type="button"
             className="wa-xlate-promote"
