@@ -188,6 +188,10 @@ import { completeResearchRequest } from "../src/features/research/completion";
 import { MemoryService } from "../src/features/research/memory";
 import { createMemorySummarizer } from "../src/features/research/memory-summarizer";
 import { registerResearchRoutes } from "../src/features/research/routes";
+import {
+  registerTranslationStream,
+  TRANSLATION_STREAM_PORT,
+} from "../src/features/research/translation-stream";
 import { AgentTaskExecutor } from "../src/features/runtime/agent-task-executor";
 import {
   BACKGROUND_TAB_TASK_SWEEP_ALARM,
@@ -2415,6 +2419,12 @@ export default defineBackground(() => {
         loadProviderProfile,
         resolveDiscoveredTool: (input, context) => toolDiscovery.resolve(input, context),
         loadAgentSettings: async () => (await settings.getSnapshot()).agent,
+        saveDefaultConversationExecutionMode: async (mode) => {
+          await settings.updateSnapshotForAgentConfig((current) => ({
+            ...current,
+            agent: { ...current.agent, defaultConversationExecutionMode: mode },
+          }));
+        },
         loadRuntimeContext: async (site, target, options) => {
           const runtime = await loadRuntimeCustomization(site, target, options);
           const appsTools = await listAppsToolDefinitions(appsRegistry, appsConnections);
@@ -2919,6 +2929,7 @@ export default defineBackground(() => {
               const activeProfile = findActiveProvider(snapshot);
               return {
                 providerConfigured: status.providerConfigured,
+                defaultConversationExecutionMode: snapshot.agent.defaultConversationExecutionMode,
                 historyDisplayMode: snapshot.agent.historyDisplayMode,
                 holdToExplainEnabled: snapshot.agent.holdToExplainEnabled,
                 showUsageStats: snapshot.capabilities.showUsageStats,
@@ -3416,6 +3427,7 @@ export default defineBackground(() => {
       }
       return {
         providerConfigured: status.providerConfigured,
+        defaultConversationExecutionMode: snapshot.agent.defaultConversationExecutionMode,
         historyDisplayMode: snapshot.agent.historyDisplayMode,
         holdToExplainEnabled:
           siteOverride?.holdToExplainEnabled ?? snapshot.agent.holdToExplainEnabled,
@@ -3972,6 +3984,25 @@ export default defineBackground(() => {
     tabCloseListeners.delete(tabId);
   });
   chrome.runtime.onConnect.addListener((port) => {
+    if (port.name === TRANSLATION_STREAM_PORT) {
+      registerTranslationStream(
+        port,
+        chrome.runtime.id,
+        (input, signal, onContent) =>
+          completeResearchRequest(
+            input,
+            {
+              loadProfile: (pageUrl) => loadProviderProfile(undefined, pageUrl),
+              createProvider: createTrajectoryAwareModelProvider,
+              search: researchSearch,
+            },
+            signal,
+            onContent,
+          ),
+        safeErrorMessage,
+      );
+      return;
+    }
     if (port.name === LIFECYCLE_HOOK_TOOL_APPROVAL_PORT) {
       lifecycleHookToolApproval.connect(port);
       return;

@@ -103,6 +103,19 @@ describe("public settings projection", () => {
     expect(next.extensions.globalMemory).toBe("private");
   });
 
+  it("preserves the last conversation permission when a stale agent form saves unrelated settings", async () => {
+    const store = new SettingsStore(storageArea(settings()));
+    const stale = (await store.getSnapshot()).agent;
+    await store.updateSnapshotForAgentConfig((current) => ({
+      ...current,
+      agent: { ...current.agent, defaultConversationExecutionMode: "read_only" },
+    }));
+    await store.saveDomain("agent", { ...stale, settingsDensity: "compact" });
+    const current = await store.getSnapshot();
+    expect(current.agent.defaultConversationExecutionMode).toBe("read_only");
+    expect(current.agent.settingsDensity).toBe("compact");
+  });
+
   it("serializes public and trusted writes so neither update overwrites the other", async () => {
     const storage = storageArea(settings());
     const store = new SettingsStore(storage);

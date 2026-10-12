@@ -1285,10 +1285,9 @@ describe("translation and inline agent", () => {
     await expect(
       completeResearchRequest(
         {
-          kind: "translate",
+          kind: "explain",
           text: "term",
-          targetLanguage: "zh-CN",
-          pageUrl: "https://example.test",
+            pageUrl: "https://example.test",
         },
         { loadProfile: async () => profile, createProvider, search },
       ),

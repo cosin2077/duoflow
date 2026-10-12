@@ -615,6 +615,8 @@ export function PageAgentApp({
     selectedSession.current = session;
   }, [session]);
   const [pendingApproval, setPendingApproval] = useState<ToolCall>();
+  const [defaultConversationMode, setDefaultConversationMode] =
+    useState<import("@web-assist/contracts").RunMode>();
   const [approvalError, setApprovalError] = useState<string>();
   const [inlinePendingApproval, setInlinePendingApproval] = useState<ToolCall>();
   const [inlineApprovalError, setInlineApprovalError] = useState<string>();
@@ -722,6 +724,11 @@ export function PageAgentApp({
       const readiness = await browserExtensionSource?.readiness();
       if (!readiness || requestId !== readinessRequest.current) return;
       setProviderConfigured(readiness.providerConfigured);
+      setDefaultConversationMode(
+        readiness.defaultConversationExecutionMode === "inherit"
+          ? undefined
+          : readiness.defaultConversationExecutionMode,
+      );
       setHistoryDisplayMode(readiness.historyDisplayMode);
       setHoldToExplainEnabled(readiness.holdToExplainEnabled ?? true);
       setShowUsageStats(readiness.showUsageStats);
@@ -1475,6 +1482,39 @@ export function PageAgentApp({
     selectionRef.current = selection;
   }, [selection]);
 
+  const completeWithTranslationPreview = useCallback(
+    (
+      input: import("../features/research/completion").ResearchCompletionInput,
+      current: TranslationCardState,
+      taskId: number,
+    ) => {
+      if (input.kind !== "translate" || !source.completeStreaming) return source.complete(input);
+      let frame = 0;
+      let latest = "";
+      return source
+        .completeStreaming(input, (text) => {
+          if (/^\s*(?:[{[]|```)/u.test(text)) return;
+          latest = text;
+          if (frame) return;
+          frame = requestAnimationFrame(() => {
+            frame = 0;
+            if (translationTaskId.current !== taskId) return;
+            setTranslationCard((active) => {
+              if (active?.mode !== "loading" || active.selectedText !== current.selectedText)
+                return active;
+              const next = { ...active, response: latest };
+              delete next.readingAid;
+              return next;
+            });
+          });
+        })
+        .finally(() => {
+          if (frame) cancelAnimationFrame(frame);
+        });
+    },
+    [source],
+  );
+
   const completeTranslation = useCallback(
     (
       input:
@@ -1562,7 +1602,7 @@ export function PageAgentApp({
           }
         }
         try {
-          const result = await source.complete(completionInput);
+          const result = await completeWithTranslationPreview(completionInput, current, taskId);
           const { text, model } = result;
           const parsedReadingAid = ReadingAidResultSchema.safeParse({
             kind: result.kind ?? recordKind,
@@ -1679,7 +1719,7 @@ export function PageAgentApp({
         }
       })();
     },
-    [researchAnchors, siteResearchAnchors, source],
+    [researchAnchors, siteResearchAnchors, source, completeWithTranslationPreview],
   );
 
   const openExplanationForHoldSelection = useCallback(
@@ -2060,6 +2100,29 @@ export function PageAgentApp({
     },
     [draftController, newConversationId, sendDraft, session?.conversation.id],
   );
+  const changeConversationPermission = async (
+    runId: import("@web-assist/contracts").AgentRun["id"],
+    mode: import("@web-assist/contracts").RunMode | undefined,
+  ) => {
+    if (!browserAgentSource?.setConversationPermission) throw new Error("会话权限服务未启动");
+    const publish = (updated: AgentSessionSnapshot) => {
+      upsertSnapshot(updated);
+      if (selectedRunId.current === updated.run.id) selectSnapshot(updated);
+      setInlineAgent((current) =>
+        current?.session?.conversation.id === updated.conversation.id
+          ? inlineStateFromSnapshot(current, updated)
+          : current,
+      );
+    };
+    try {
+      publish(await browserAgentSource.setConversationPermission(runId, mode));
+      setDefaultConversationMode(mode);
+    } catch (error) {
+      const committed = await browserAgentSource.get(runId).catch(() => undefined);
+      if (committed) publish(committed);
+      throw error;
+    }
+  };
   const permissionFor = (snapshot: AgentSessionSnapshot | undefined) =>
     snapshot && browserAgentSource?.setConversationPermission
       ? {
@@ -2068,16 +2131,7 @@ export function PageAgentApp({
             snapshot.run.activity?.phase === "steering" ||
             snapshot.run.activity?.phase === "compacting",
           onChange: async (mode: import("@web-assist/contracts").RunMode | undefined) => {
-            const setPermission = browserAgentSource.setConversationPermission;
-            if (!setPermission) throw new Error("会话权限服务未启动");
-            const updated = await setPermission(snapshot.run.id, mode);
-            upsertSnapshot(updated);
-            if (selectedRunId.current === updated.run.id) selectSnapshot(updated);
-            setInlineAgent((current) =>
-              current?.session?.conversation.id === updated.conversation.id
-                ? inlineStateFromSnapshot(current, updated)
-                : current,
-            );
+            await changeConversationPermission(snapshot.run.id, mode);
           },
         }
       : undefined;
@@ -2337,8 +2391,7 @@ export function PageAgentApp({
       const loading = { ...current, mode: "loading" as const };
       delete loading.error;
       setTranslationCard(loading);
-      void source
-        .complete(completionInput)
+      void completeWithTranslationPreview(completionInput, current, taskId)
         .then(async (result) => {
           const { text, model } = result;
           const parsedReadingAid = ReadingAidResultSchema.safeParse({
@@ -2405,7 +2458,7 @@ export function PageAgentApp({
         })
         .finally(() => selectionMarker?.clear());
     },
-    [source],
+    [source, completeWithTranslationPreview],
   );
   useEffect(() => {
     const handleShortcut = (event: KeyboardEvent) => {
@@ -3580,15 +3633,12 @@ export function PageAgentApp({
               permissionFor(session) ??
               (browserAgentSource?.setConversationPermission
                 ? {
+                    mode: defaultConversationMode,
                     onChange: async (mode) => {
                       const draft = await browserAgentSource.create(newConversationId);
                       upsertSnapshot(draft);
                       selectSnapshot(draft);
-                      const setPermission = browserAgentSource.setConversationPermission;
-                      if (!setPermission) throw new Error("会话权限服务未启动");
-                      const updated = await setPermission(draft.run.id, mode);
-                      upsertSnapshot(updated);
-                      if (selectedRunId.current === draft.run.id) selectSnapshot(updated);
+                      await changeConversationPermission(draft.run.id, mode);
                     },
                   }
                 : undefined)

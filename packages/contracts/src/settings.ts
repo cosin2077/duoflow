@@ -43,6 +43,9 @@ export const CapabilitySettingsSchema = z
 export const AgentBehaviorSettingsSchema = z
   .object({
     executionMode: RunModeSchema.default("guarded"),
+    defaultConversationExecutionMode: z
+      .enum(["inherit", "read_only", "guarded", "autonomous"])
+      .default("inherit"),
     fullAccessEnabled: z.boolean().default(false),
     resumeInterruptedRuns: z.boolean().default(false),
     holdToExplainEnabled: z.boolean().default(true),
@@ -321,6 +324,7 @@ export const SettingsSnapshotSchema = z
     pageLayout: PageLayoutSettingsSchema.default({}),
     agent: AgentBehaviorSettingsSchema.default({
       executionMode: "guarded",
+      defaultConversationExecutionMode: "inherit",
       fullAccessEnabled: false,
       resumeInterruptedRuns: false,
       holdToExplainEnabled: true,

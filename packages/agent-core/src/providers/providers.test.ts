@@ -629,6 +629,28 @@ describe("model provider adapters", () => {
     });
   });
 
+  it("serializes disabled thinking only when explicitly requested", async () => {
+    const bodies: unknown[] = [];
+    const fetch: ProviderFetch = vi.fn(async (_input, init) => {
+      bodies.push(JSON.parse(String(init?.body)));
+      return fragmentedResponse(
+        'data: {"choices":[{"delta":{"content":"Done"},"finish_reason":"stop"}]}\n\ndata: [DONE]\n\n',
+      );
+    });
+    const provider = new OpenAiCompatibleProvider(profile("openai-compatible"), fetch);
+    for await (const _event of provider.stream(
+      { ...request(), thinking: false },
+      new AbortController().signal,
+    )) {
+      /* drain */
+    }
+    for await (const _event of provider.stream(request(), new AbortController().signal)) {
+      /* drain */
+    }
+    expect(bodies[0]).toMatchObject({ thinking: { type: "disabled" } });
+    expect(bodies[1]).not.toHaveProperty("thinking");
+  });
+
   it("returns prior assistant reasoning to OpenAI-compatible providers", async () => {
     let body: unknown;
     const fetch: ProviderFetch = vi.fn(async (_input, init) => {

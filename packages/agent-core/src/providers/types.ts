@@ -26,6 +26,7 @@ export interface ModelRequest {
   tools: ToolDefinition[];
   maxOutputTokens?: number;
   temperature?: number;
+  thinking?: false;
   responseFormat?: {
     type: "json_schema";
     json_schema: {

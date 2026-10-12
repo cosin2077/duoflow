@@ -243,6 +243,7 @@ export class OpenAiCompatibleProvider implements ModelProvider {
             model: this.profile.model,
             stream: true,
             stream_options: { include_usage: true },
+            ...(request.thinking === false ? { thinking: { type: "disabled" } } : {}),
             messages: request.messages.map(openAiMessage),
             tools: request.tools.map((tool) => ({
               type: "function",

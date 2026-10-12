@@ -559,6 +559,7 @@ export interface AgentWorkflowOptions {
   autoNameConversations?: boolean;
   loadProviderProfile(profileId?: string, site?: string): Promise<ProviderProfile>;
   loadAgentSettings?(): Promise<Partial<AgentBehaviorSettings>>;
+  saveDefaultConversationExecutionMode?(mode: RunMode | "inherit"): Promise<void>;
   loadRuntimeContext?(
     site: string,
     target?: PageTarget,
@@ -1214,6 +1215,10 @@ export class AgentWorkflow {
       title: "新对话",
       titleSource: "default",
       ...(siteOrigin === undefined ? {} : { siteOrigin }),
+      executionMode:
+        settings.defaultConversationExecutionMode === "inherit"
+          ? undefined
+          : settings.defaultConversationExecutionMode,
       messageIds: [firstMessage.id],
       createdAt: now,
       updatedAt: now,
@@ -1225,9 +1230,11 @@ export class AgentWorkflow {
         id: RunIdSchema.parse(createId("run")),
         sessionId: SessionIdSchema.parse(createId("session")),
         conversationId,
-        mode: parsed.mode ?? settings.executionMode,
+        mode: parsed.mode ?? conversation.executionMode ?? settings.executionMode,
         fullAccessEnabled:
-          settings.fullAccessEnabled && (parsed.mode ?? settings.executionMode) !== "read_only",
+          conversation.executionMode === undefined &&
+          settings.fullAccessEnabled &&
+          (parsed.mode ?? settings.executionMode) !== "read_only",
         source: parsed.source,
         ...(researchMode ? { researchMode: true } : {}),
         status: "created",
@@ -1252,6 +1259,15 @@ export class AgentWorkflow {
     return snapshot;
   }
 
+  private async defaultConversationMode(): Promise<RunMode | undefined> {
+    const settings = AgentBehaviorSettingsSchema.parse(
+      (await this.options.loadAgentSettings?.()) ?? defaultAgentSettings,
+    );
+    return settings.defaultConversationExecutionMode === "inherit"
+      ? undefined
+      : settings.defaultConversationExecutionMode;
+  }
+
   async createDraft(
     targetInput: PageTarget,
     draftConversationId?: Conversation["id"],
@@ -1261,8 +1277,10 @@ export class AgentWorkflow {
       throw domainError("STALE_TARGET", "The page document is not registered");
     const now = this.now();
     const siteOrigin = conversationSiteOrigin(target.url);
+    const initialMode = await this.defaultConversationMode();
     const conversation = ConversationSchema.parse({
       id: ConversationIdSchema.parse(draftConversationId ?? createId("conversation")),
+      executionMode: initialMode,
       title: "新对话",
       titleSource: "default",
       ...(siteOrigin === undefined ? {} : { siteOrigin }),
@@ -1810,6 +1828,14 @@ export class AgentWorkflow {
           );
         },
       );
+      try {
+        await this.options.saveDefaultConversationExecutionMode?.(mode ?? "inherit");
+      } catch {
+        throw domainError(
+          "INVALID_CONFIGURATION",
+          "当前会话权限已保存，但新会话默认权限保存失败，请重试",
+        );
+      }
       return this.requireSnapshot(runId);
     });
   }
@@ -1961,9 +1987,7 @@ export class AgentWorkflow {
         ...(snapshot.conversation.modelOverride
           ? { modelOverride: snapshot.conversation.modelOverride }
           : {}),
-        ...(snapshot.conversation.executionMode
-          ? { executionMode: snapshot.conversation.executionMode }
-          : {}),
+        executionMode: await this.defaultConversationMode(),
         messageIds: messages.map(({ id }) => id),
         createdAt: now,
         updatedAt: now,

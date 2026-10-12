@@ -80,6 +80,18 @@ function ComposerSession({
   const composerInput = useRef<HTMLTextAreaElement>(null);
   const hasText = Boolean(draft.text.trim());
   const autoSteering = activityPhase === "steering";
+  const taskState = stopping
+    ? "stopping"
+    : activityPhase === "approval"
+      ? "approval"
+      : running
+        ? "running"
+        : autoSteering
+          ? "steering"
+          : "idle";
+  const runningLabel = taskState === "approval" ? "等待确认" : "任务运行中";
+  const statusOnly =
+    stopping || ((running || taskState === "approval") && (!hasText || attachments.length > 0));
   useLayoutEffect(() => {
     const input = composerInput.current;
     if (input) resizeComposerTextarea(input);
@@ -354,9 +366,9 @@ function ComposerSession({
             onSaving={setPermissionSaving}
           />
         ) : null}
-        <fieldset className="wa-submit-group">
+        <fieldset className="wa-submit-group" data-task-state={taskState}>
           <legend className="wa-sr-only">任务操作</legend>
-          {onStop && (running || autoSteering) ? (
+          {onStop && (running || autoSteering || taskState === "approval") ? (
             <button
               type="button"
               className="wa-icon-button wa-stop-button"
@@ -367,18 +379,18 @@ function ComposerSession({
               disabled={stopping || disabled}
               onClick={onStop}
             >
-              <Square aria-hidden="true" size={15} strokeWidth={2.6} />
+              <Square aria-hidden="true" size={15} fill="currentColor" strokeWidth={0} />
             </button>
           ) : null}
           <button
-            className="wa-send-button"
+            className={`wa-send-button${statusOnly ? " wa-submit-status" : ""}`}
             type="submit"
             disabled={
               stopping ||
               permissionSaving ||
               disabled ||
               (!running && pendingAttachments > 0) ||
-              (running && (!hasText || attachments.length > 0)) ||
+              ((running || taskState === "approval") && (!hasText || attachments.length > 0)) ||
               (autoSteering && !hasText && attachments.length === 0)
             }
             aria-label={
@@ -388,8 +400,8 @@ function ComposerSession({
                   ? hasText || attachments.length > 0
                     ? "Auto Steering 运行中，发送新指令"
                     : "自动续跑判断中"
-                  : running && (!hasText || attachments.length > 0)
-                    ? "任务运行中"
+                  : (running || taskState === "approval") && (!hasText || attachments.length > 0)
+                    ? runningLabel
                     : running
                       ? "加入待运行队列"
                       : "发送指令"
@@ -401,8 +413,8 @@ function ComposerSession({
                   ? hasText || attachments.length > 0
                     ? "Auto Steering 运行中，发送新指令"
                     : "自动续跑判断中"
-                  : running && (!hasText || attachments.length > 0)
-                    ? "任务运行中"
+                  : (running || taskState === "approval") && (!hasText || attachments.length > 0)
+                    ? runningLabel
                     : running
                       ? "加入待运行队列"
                       : "发送指令"
@@ -414,8 +426,8 @@ function ComposerSession({
                 ? hasText || attachments.length > 0
                   ? "调整 ↵"
                   : "判断中"
-                : running && (!hasText || attachments.length > 0)
-                  ? "任务运行中"
+                : (running || taskState === "approval") && (!hasText || attachments.length > 0)
+                  ? runningLabel
                   : running && hasText
                     ? "排队 ↵"
                     : "发送"}

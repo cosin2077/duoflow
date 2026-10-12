@@ -1444,6 +1444,41 @@ describe("ChatShell", () => {
     expect(head).toContainElement(toggle as HTMLElement);
   });
 
+  it("keeps a paused approval visible and stoppable while its empty send remains a status", async () => {
+    const onStop = vi.fn();
+    render(
+      <DraftChatShell
+        messages={[]}
+        status="paused"
+        activity={{ phase: "approval", detail: "确认", startedAt: 1 }}
+        onStop={onStop}
+        onSend={() => undefined}
+      />,
+    );
+    expect(await screen.findByRole("button", { name: "等待确认" })).toBeDisabled();
+    await userEvent.click(screen.getByRole("button", { name: "停止当前任务" }));
+    expect(onStop).toHaveBeenCalledOnce();
+  });
+
+  it("projects approval state into the composer task group without changing stop handling", async () => {
+    const onStop = vi.fn();
+    render(
+      <DraftChatShell
+        messages={[]}
+        status="running"
+        activity={{ phase: "approval", detail: "等待工具确认", startedAt: 1 }}
+        onStop={onStop}
+        onSend={() => undefined}
+      />,
+    );
+    const status = await screen.findByRole("button", { name: "等待确认" });
+    expect(status).toBeDisabled();
+    expect(status).toHaveClass("wa-submit-status");
+    expect(status.closest(".wa-submit-group")).toHaveAttribute("data-task-state", "approval");
+    await userEvent.click(screen.getByRole("button", { name: "停止当前任务" }));
+    expect(onStop).toHaveBeenCalledOnce();
+  });
+
   it("keeps stop separate from the empty running composer send control", async () => {
     const onStop = vi.fn();
     const user = userEvent.setup();
