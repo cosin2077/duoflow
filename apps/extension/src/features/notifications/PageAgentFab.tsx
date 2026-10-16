@@ -208,7 +208,7 @@ export function PageAgentFab({
             <rect x="33.4" y="26" width="3.6" height="12" rx="1.6" />
           </g>
         </svg>
-        <span className="af-tip">Web 助手 · 点击打开，拖动可移动</span>
+        <span className="af-tip">Web Assist · 点击打开，拖动可移动</span>
       </button>
       <button
         className="af-tools"
@@ -220,7 +220,12 @@ export function PageAgentFab({
         <Settings2 className="af-badge" aria-hidden="true" />
       </button>
       {status.approvals > 0 ? (
-        <span className="af-approval" role="status" aria-label={`有 ${status.approvals} 项待审批`}>
+        <span
+          className="af-approval"
+          role="status"
+          title={`有 ${status.approvals} 项操作等待你批准`}
+          aria-label={`有 ${status.approvals} 项待审批`}
+        >
           {status.approvals > 9 ? "9+" : status.approvals}
         </span>
       ) : null}

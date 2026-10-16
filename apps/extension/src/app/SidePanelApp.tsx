@@ -1,4 +1,9 @@
-import type { AgentRun, CanonicalMessage, ToolCall } from "@web-assist/contracts";
+import type {
+  AgentRun,
+  AgentSessionSnapshot,
+  CanonicalMessage,
+  ToolCall,
+} from "@web-assist/contracts";
 import { ExternalLink, PanelLeft, Plus } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { type AgentSource, chromeAgentSource } from "../features/agent/source";
@@ -26,6 +31,36 @@ import {
 } from "../platform/side-panel-intent";
 import { ExtensionShell, type ExtensionView } from "./ExtensionShell";
 
+const RUNNING_STATUSES = ["running", "waiting_model", "waiting_tool", "waiting_document"];
+
+/** Task title: explicit conversation title, else the first user message (never the domain). */
+export function snapshotTaskTitle(
+  snapshot: Pick<AgentSessionSnapshot, "conversation" | "messages">,
+): string | undefined {
+  const { conversation } = snapshot;
+  if (conversation.titleSource && conversation.titleSource !== "default") return conversation.title;
+  const first = snapshot.messages.find((message) => message.role === "user" && message.content.trim());
+  const text = first?.content.replace(/\s+/g, " ").trim();
+  if (text) return text.length > 60 ? `${text.slice(0, 60)}…` : text;
+  return undefined;
+}
+
+/** One row per conversation (latest run) and no empty never-started drafts. */
+export function visibleTaskRuns(
+  runs: AgentRun[],
+  titles: ReadonlyMap<string, string>,
+  selectedId?: string,
+): AgentRun[] {
+  const latest = new Map<string, AgentRun>();
+  for (const run of runs) {
+    const current = latest.get(run.conversationId);
+    if (!current || run.updatedAt >= current.updatedAt) latest.set(run.conversationId, run);
+  }
+  return [...latest.values()]
+    .filter((run) => run.status !== "created" || titles.has(run.id) || run.id === selectedId)
+    .sort((a, b) => b.updatedAt - a.updatedAt);
+}
+
 export function RunsView({
   initialRuns = [],
   runSource,
@@ -48,6 +83,7 @@ export function RunsView({
   const [pendingApproval, setPendingApproval] = useState<ToolCall>();
   const [approvalError, setApprovalError] = useState<string>();
   const [actionError, setActionError] = useState<string>();
+  const [titles, setTitles] = useState<ReadonlyMap<string, string>>(new Map());
   useEffect(() => {
     if (requestedRunId) setSelectedId(requestedRunId);
   }, [requestedRunId]);
@@ -74,7 +110,12 @@ export function RunsView({
       unsubscribe();
     };
   }, [initialRuns.length, runSource]);
-  const selected = runs.find((run) => run.id === selectedId) ?? runs[0];
+  const visibleRuns = useMemo(
+    () => visibleTaskRuns(runs, titles, selectedId),
+    [runs, titles, selectedId],
+  );
+  const selected =
+    runs.find((run) => run.id === selectedId) ?? visibleRuns[0] ?? runs[0];
   const selectedRunId = useRef(selected?.id);
   selectedRunId.current = selected?.id;
   useEffect(() => {
@@ -134,16 +175,36 @@ export function RunsView({
       active = false;
     };
   }, [conversationSource, selected]);
+  const titleKey = runs.map((run) => `${run.id}:${run.revision}`).join(",");
+  useEffect(() => {
+    const list = (conversationSource as Partial<Pick<AgentSource, "list">> | undefined)?.list;
+    if (!list) return;
+    let active = true;
+    void list()
+      .then((snapshots) => {
+        if (!active) return;
+        const next = new Map<string, string>();
+        for (const snapshot of snapshots) {
+          const title = snapshotTaskTitle(snapshot);
+          if (title) next.set(snapshot.run.id, title);
+        }
+        setTitles(next);
+      })
+      .catch(() => undefined);
+    return () => {
+      active = false;
+    };
+  }, [conversationSource, titleKey]);
+  // Counts follow the visible list (latest run per conversation) so stale runs don't inflate 运行中.
   const counts = useMemo(
     () => ({
-      running: runs.filter((run) =>
-        ["running", "waiting_model", "waiting_tool", "waiting_document"].includes(run.status),
-      ).length,
-      uncertain: runs.filter((run) => run.status === "uncertain").length,
-      paused: runs.filter((run) => run.status === "paused").length,
-      done: runs.filter((run) => ["completed", "failed", "aborted"].includes(run.status)).length,
+      running: visibleRuns.filter((run) => RUNNING_STATUSES.includes(run.status)).length,
+      uncertain: visibleRuns.filter((run) => run.status === "uncertain").length,
+      paused: visibleRuns.filter((run) => run.status === "paused").length,
+      done: visibleRuns.filter((run) => ["completed", "failed", "aborted"].includes(run.status))
+        .length,
     }),
-    [runs],
+    [visibleRuns],
   );
   const conversationApprovalView = useConversationApprovalView(
     conversationSource,
@@ -189,10 +250,7 @@ export function RunsView({
   return (
     <main className="wa-surface wa-side-panel">
       <header className="wa-surface-bar">
-        <div>
-          <span>WEB ASSIST / SUPERVISOR</span>
-          <h1>浏览器任务</h1>
-        </div>
+        <h1>浏览器任务</h1>
         <button
           type="button"
           aria-label="新建浏览器任务"
@@ -216,7 +274,8 @@ export function RunsView({
       <div className="wa-task-layout">
         <nav aria-label="运行列表">
           <RunList
-            runs={runs}
+            runs={visibleRuns}
+            titles={titles}
             {...(selected ? { selectedId: selected.id } : {})}
             onSelect={(run) => setSelectedId(run.id)}
           />
@@ -226,8 +285,11 @@ export function RunsView({
             <>
               <header>
                 <div>
-                  <span>{selected.target ? `Tab ${selected.target.tabId}` : "未绑定 Tab"}</span>
-                  <h2>{runStatusLabel(selected.status)}</h2>
+                  <h2>{titles.get(selected.id) ?? "未命名任务"}</h2>
+                  <span>
+                    {runStatusLabel(selected.status)}
+                    {selected.target ? ` · Tab ${selected.target.tabId}` : ""}
+                  </span>
                 </div>
                 <button
                   type="button"
@@ -252,10 +314,6 @@ export function RunsView({
                         ? "只读"
                         : "智能保护"}
                   </dd>
-                </div>
-                <div className="wa-run-fact">
-                  <dt>审计序号</dt>
-                  <dd>{selected.eventSequence}</dd>
                 </div>
               </dl>
               {pendingApproval ? (

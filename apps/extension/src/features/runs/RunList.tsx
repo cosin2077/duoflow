@@ -29,9 +29,11 @@ export function runStatusLabel(status: RunStatus): string {
 export function RunList({
   runs,
   selectedId,
+  titles,
   onSelect,
 }: {
   runs: AgentRun[];
+  titles?: ReadonlyMap<string, string>;
   selectedId?: string;
   onSelect(run: AgentRun): void;
 }) {
@@ -48,22 +50,24 @@ export function RunList({
       {runs.map((run) => {
         const Icon = statusIcon(run.status);
         const url = run.target?.url ?? "尚未绑定网页";
+        const host = run.target?.url
+          ? new URL(run.target.url, "https://invalid.local").hostname
+          : "未绑定";
+        const title = titles?.get(run.id) ?? "新任务";
         return (
           <li key={run.id}>
             <button
               type="button"
               className={selectedId === run.id ? "is-selected" : ""}
-              aria-label={`打开任务 ${url}`}
+              aria-label={`打开任务 ${title}（${url}）`}
+              title={url}
               onClick={() => onSelect(run)}
             >
               <Icon aria-hidden="true" size={16} />
               <span className="wa-run-copy">
-                <strong>
-                  {new URL(url, "https://invalid.local").pathname.replace(/^\//, "") ||
-                    new URL(url, "https://invalid.local").hostname}
-                </strong>
+                <strong>{title}</strong>
                 <small>
-                  {run.target ? `Tab ${run.target.tabId}` : "未绑定"} · {runStatusLabel(run.status)}
+                  {host} · {runStatusLabel(run.status)}
                 </small>
               </span>
             </button>
