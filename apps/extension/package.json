@@ -9,7 +9,8 @@
     "pretest:e2e": "pnpm --filter @web-assist/server build && pnpm run build",
     "test": "vitest run",
     "test:e2e": "playwright test",
-    "typecheck": "wxt prepare && tsc --noEmit"
+    "typecheck": "wxt prepare && tsc --noEmit",
+    "e2e:server": "npx -y tsx scripts/server-e2e.mts"
   },
   "dependencies": {
     "@radix-ui/react-tabs": "1.1.21",

@@ -57,3 +57,13 @@
 - `pnpm typecheck`、`pnpm check`（仓库已有存量 lint 问题，未在本轮处理）、`pnpm test`（Node 22）。
 - 产物：`apps/extension/.output/chrome-mv3`。
 - 真实调用：网关 chat/completions（带工具 schema）、AnySearch `/v1/search`，以与扩展相同的请求形状验证。
+
+## 6. 进度（第二轮）
+
+- 侧边栏成为主聊天面：`SidePanelChat` 复用 `ChatShell`（输入框、流式、审批卡、ask_user/render_ui、历史、停止/补充指令/排队），跟随当前窗口的活动标签页；Agent RPC 通过 `targetTabId` 绑定到该标签页（仅无 tab 的受信扩展页可用，后台剥离后按该 tab 顶层 frame 处理）。
+- Provider：OpenAI-compatible SSE 容忍 `choices/delta/tool_calls` 为 null/缺失与缺 `index` 的工具增量；无效流报错带字段路径与脱敏片段。测试连接接受 `truncated`（provider 把 `length` 归一化为 truncated），失败时显示脱敏详情。
+- 守卫：`tool-schema-keywords.test.ts` 禁止内置工具 schema 使用校验器不支持的关键字（`format` 等）。
+- 设置对齐：`settings-parity.test.ts` 用油猴 0.81.0 `DEFAULT_CHAT_SETTINGS` 逐字段比对可移植配置；默认值无差异；补齐指针、导出格式、轨迹范围的可移植导出/导入；其余差异在测试中逐条注明原因。
+- Server E2E：`apps/extension/scripts/server-e2e.mts` 用扩展自己的 ServerClient/RemoteControlClient 对真实 Server 走 probe→tools→fs 写读→fetch→建任务→pull/claim/accept→执行→事件→completed，已通过（fetch 在沙箱 DNS 下被 SSRF 守卫拒绝，非扩展问题）。
+
+下一步：侧栏内文件区/附件/模型切换/权限菜单接线；侧栏与页面内主面板同会话互斥编辑；Options 全屏工作台布局。
