@@ -11,6 +11,19 @@ export default defineContentScript({
   matches: ["<all_urls>"],
   runAt: "document_start",
   async main(ctx) {
+    // After the extension reloads, this orphaned script's chrome.* calls throw
+    // "Extension context invalidated". That is expected; swallow it instead of
+    // surfacing an uncaught error on the host page.
+    const isInvalidated = (reason: unknown) =>
+      /Extension context invalidated/i.test(
+        reason instanceof Error ? reason.message : String(reason ?? ""),
+      );
+    window.addEventListener("unhandledrejection", (event) => {
+      if (isInvalidated(event.reason)) event.preventDefault();
+    });
+    window.addEventListener("error", (event) => {
+      if (isInvalidated(event.error ?? event.message)) event.preventDefault();
+    });
     installChromeLifecycleHookToolApprovalSource();
     const installedExecutor = installContentExecutor();
     const handlePageMessage = (message: unknown) => {
