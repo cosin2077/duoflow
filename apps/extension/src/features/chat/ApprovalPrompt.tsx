@@ -79,7 +79,30 @@ export function ApprovalPrompt({
             </p>
           </>
         )}
-        <pre>{toolApprovalDetails(call, attachmentMetadata)}</pre>
+        {call.approvalContext?.kind === "page_commit" ? (
+          <dl className="wa-approval-fields">
+            <div>
+              <dt>目标元素</dt>
+              <dd>{call.approvalContext.target}</dd>
+            </div>
+            {call.approvalContext.formAction ? (
+              <div>
+                <dt>提交到</dt>
+                <dd>
+                  {call.approvalContext.method ?? "GET"} {call.approvalContext.formAction}
+                </dd>
+              </div>
+            ) : null}
+            {call.approvalContext.fields.map((field) => (
+              <div key={field.name}>
+                <dt>{field.name}</dt>
+                <dd>{field.value || "（空）"}</dd>
+              </div>
+            ))}
+          </dl>
+        ) : (
+          <pre>{toolApprovalDetails(call, attachmentMetadata)}</pre>
+        )}
         {allowConversation && isConversationManager(call.name) ? (
           <p>
             本会话允许后，此管理工具的后续写操作不再询问，包含不同正文、资源、操作类型和作用域；其他工具单独授权。切换对话、刷新或关闭审批界面后失效。

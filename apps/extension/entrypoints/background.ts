@@ -1292,11 +1292,19 @@ export default defineBackground(() => {
     settings: async () => ({
       desktopNotifications: (await settings.getSnapshot()).agent.desktopNotifications,
     }),
-    isTargetConversationVisible: (run) => {
+    isTargetConversationVisible: async (run) => {
       const tabId = run.target?.tabId;
-      return tabId === undefined
-        ? Promise.resolve(false)
-        : conversationVisibility.isVisible(run.conversationId, tabId);
+      if (tabId === undefined) return false;
+      if (await conversationVisibility.isVisible(run.conversationId, tabId)) return true;
+      // Round 6: the user is on that tab (in-page panel or side panel) in a focused window.
+      try {
+        const tab = await chrome.tabs.get(tabId);
+        if (!tab.active) return false;
+        const window = await chrome.windows.get(tab.windowId);
+        return window.focused === true;
+      } catch {
+        return false;
+      }
     },
     shouldDisplayRun: async (run) => {
       const conversation = await database.conversations.get(run.conversationId);

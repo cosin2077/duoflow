@@ -33,6 +33,7 @@ export function registerPort(port: RuntimePort, router: RpcRouter): () => void {
     });
   };
   const cleanup = () => {
+    consumeLastError();
     if (!connected) return;
     connected = false;
     port.onMessage.removeListener(handleMessage);
@@ -64,6 +65,7 @@ export function registerRunSnapshotPort(port: RuntimePort, source: RunSnapshotSo
     else post(run, eventType);
   });
   const cleanup = () => {
+    consumeLastError();
     if (!connected) return;
     connected = false;
     unsubscribe();
@@ -82,4 +84,13 @@ export function registerRunSnapshotPort(port: RuntimePort, source: RunSnapshotSo
     pending.clear();
   });
   return cleanup;
+}
+
+/** Reading lastError marks bfcache/closed-port disconnects as handled (no "Unchecked runtime.lastError"). */
+function consumeLastError(): void {
+  try {
+    void (globalThis as { chrome?: { runtime?: { lastError?: unknown } } }).chrome?.runtime?.lastError;
+  } catch {
+    // Not in an extension context.
+  }
 }

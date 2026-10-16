@@ -20,6 +20,7 @@ export function subscribeRunSnapshots(
     if (parsed.success) listener(parsed.data.run, parsed.data.eventType);
   };
   const cleanupListeners = () => {
+    consumeLastError();
     if (!connected) return;
     connected = false;
     port.onMessage.removeListener(handleMessage);
@@ -72,6 +73,7 @@ export function subscribeReconnectingRunSnapshots(
       port.onDisconnect.removeListener(handleDisconnect);
     };
     const handleDisconnect = () => {
+    consumeLastError();
       if (!connected) return;
       detach();
       if (active) cancelReconnect = schedule(open);
@@ -100,4 +102,13 @@ export function subscribeChromeRunSnapshots(
     () => chrome.runtime.connect({ name: RUN_SNAPSHOT_PORT }),
     listener,
   );
+}
+
+/** Reading lastError marks bfcache/closed-port disconnects as handled (no "Unchecked runtime.lastError"). */
+function consumeLastError(): void {
+  try {
+    void (globalThis as { chrome?: { runtime?: { lastError?: unknown } } }).chrome?.runtime?.lastError;
+  } catch {
+    // Not in an extension context.
+  }
 }
