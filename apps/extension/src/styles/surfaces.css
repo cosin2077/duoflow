@@ -3733,7 +3733,7 @@ select:focus-visible {
   flex-direction: column;
 }
 .wa-side-panel .wa-task-layout > nav {
-  max-height: 9.5rem;
+  max-height: 40vh;
   overflow-y: auto;
   border-right: 0;
   border-bottom: 1px solid var(--wa-line);
@@ -3802,4 +3802,33 @@ select:focus-visible {
   border: 0;
   border-radius: 0;
   box-shadow: none;
+}
+
+/* Round 3: one stable, labelled tab strip at the top of every side panel view
+   (no overlap with view titles, same order/position everywhere). */
+.wa-extension-nav,
+.wa-extension-shell.is-chat > .wa-extension-nav {
+  position: sticky;
+  top: 0;
+  right: auto;
+  z-index: 20;
+  display: flex;
+  flex: none;
+  justify-content: flex-start;
+  gap: 2px;
+  padding: 4px 8px;
+  border-bottom: 1px solid var(--wa-line);
+  background: var(--wa-paper-raised);
+}
+.wa-extension-nav button {
+  display: inline-flex;
+  width: auto;
+  height: 1.9rem;
+  align-items: center;
+  gap: 4px;
+  padding: 0 10px;
+  font-size: 0.78rem;
+}
+.wa-side-panel .wa-surface-bar {
+  top: 2.45rem;
 }

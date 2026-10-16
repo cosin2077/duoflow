@@ -3173,7 +3173,11 @@ export function PageAgentApp({
         >
           <ChatShell
             taskVerification={
-              session && browserAgentSource && currentTaskCycleId(session.messages) ? (
+              // Review 1.2: a failed run has nothing to verify; the error card owns that state.
+              session &&
+              browserAgentSource &&
+              session.run.status !== "failed" &&
+              currentTaskCycleId(session.messages) ? (
                 <TaskOutcomePanel
                   key={session.run.id}
                   runId={session.run.id}

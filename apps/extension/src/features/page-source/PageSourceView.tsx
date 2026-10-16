@@ -12,7 +12,10 @@ import { chromePageSourceUiSource, type PageSourceUiSource } from "./ui-source";
 function errorMessage(error: unknown): { message: string; protected: boolean } {
   const value = error as { code?: string; message?: string };
   return {
-    message: value.message || "页面源码操作失败",
+    message:
+      value.code === "PERMISSION_DENIED" && /permission is disabled/iu.test(value.message ?? "")
+        ? "页面源码权限未开启：请在 设置 → Agent 与安全 中开启“页面源码”后重试。"
+        : value.message || "页面源码操作失败",
     protected: value.code === "PROTECTED_TARGET",
   };
 }

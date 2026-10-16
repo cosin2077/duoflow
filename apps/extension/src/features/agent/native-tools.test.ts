@@ -242,7 +242,7 @@ describe("native browser tools", () => {
       {
         type: "basic",
         iconUrl: "chrome-extension://test/icons/icon-128.png",
-        title: "Web 助手",
+        title: "Web Assist",
         message: "任务完成",
         priority: 1,
       },
@@ -253,7 +253,7 @@ describe("native browser tools", () => {
       status: "submitted",
       deliveryConfirmed: false,
       warning: "通知已提交，但系统未提供实际显示回执",
-      title: "Web 助手",
+      title: "Web Assist",
       text: "任务完成",
     });
   });

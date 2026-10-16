@@ -5022,7 +5022,7 @@ export class AgentWorkflow {
       }
     }
     if (titleRequestError && !generated) {
-      console.warn("[web-assist] 自动命名请求失败，将使用本地标题兜底:", {
+      console.info("[web-assist] 自动命名请求失败，将使用本地标题兜底:", {
         runId: initial.run.id,
         message: safeErrorMessage(titleRequestError),
       });

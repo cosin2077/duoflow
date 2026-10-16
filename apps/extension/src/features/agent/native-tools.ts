@@ -251,7 +251,7 @@ export function registerNativeBrowserTools(
         { ...browserWrite, permissions: ["notifications"] },
       ),
       async (call) => {
-        const title = String(call.arguments.title ?? "").trim() || "Web 助手";
+        const title = String(call.arguments.title ?? "").trim() || "Web Assist";
         const text = String(call.arguments.text ?? "").trim();
         if (!text) return { observation: JSON.stringify({ ok: false, error: "缺少 text" }) };
         if (title.length > 128 || text.length > 2000) {

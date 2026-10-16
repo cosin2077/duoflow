@@ -4331,3 +4331,41 @@ button[aria-busy="true"]:not([data-busy-cancellable])::after {
   pointer-events: none;
   animation: wa-panel-enter 120ms var(--wa-ease-out) 250ms both;
 }
+
+/* Review 1.6: the 工作台 (≡) trigger shows it is open, and its popover stacks above the transcript. */
+.wa-conversation-popover {
+  z-index: 40;
+  animation: wa-panel-enter 140ms var(--wa-ease-out) both;
+}
+.wa-header-button[aria-expanded="true"] {
+  color: var(--wa-accent, #2563eb);
+  background: color-mix(in srgb, var(--wa-accent, #2563eb) 14%, transparent);
+}
+.wa-chat-header button[aria-expanded="true"]::after {
+  display: none;
+}
+
+/* Round 3 P1: the 测试连接 result is always visible next to the button. */
+.wa-provider-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.wa-provider-test-result {
+  max-width: 100%;
+  padding: 4px 10px;
+  border-radius: 6px;
+  font-size: 0.8rem;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+.wa-provider-test-result.is-ok {
+  color: #166534;
+  background: #dcfce7;
+}
+.wa-provider-test-result.is-error {
+  color: #991b1b;
+  background: #fee2e2;
+}

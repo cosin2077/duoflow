@@ -491,8 +491,18 @@ export function ProviderForm({
             aria-busy={testing}
             onClick={() => void test()}
           >
-            测试连接
+            {testing ? "正在测试…" : "测试连接"}
           </button>
+          {testStatus ? (
+            <output
+              className={`wa-provider-test-result ${
+                testStatus.startsWith("连接成功") ? "is-ok" : "is-error"
+              }`}
+              role={testStatus.startsWith("连接成功") ? "status" : "alert"}
+            >
+              {testStatus}
+            </output>
+          ) : null}
         </div>
         <div className="wa-field wa-span-two" data-settings-level="advanced">
           <label className="wa-field-label" htmlFor="wa-provider-custom-headers">
@@ -739,11 +749,6 @@ export function ProviderForm({
         </p>
       ) : null}
 
-      {testStatus ? (
-        <p className="wa-inline-status" role="status">
-          {testStatus}
-        </p>
-      ) : null}
     </form>
   );
 }

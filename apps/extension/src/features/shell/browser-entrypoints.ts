@@ -97,14 +97,14 @@ export function registerBrowserEntrypoints(
           .sendMessage(tabId, { type: "web-assist.shell.toggle" })
           .catch(() => undefined);
       }
-    });
+    }).catch(() => undefined); // Round 3: unhandled rejections surface as SW "Errors".
   });
 
   dependencies.contextMenus.onClicked.addListener((info, tab) => {
     if (tab?.id === undefined) return;
     const menuItemId = String(info.menuItemId);
     if (menuItemId === BROWSER_MENU_IDS.open) {
-      void dependencies.sidePanel.open({ tabId: tab.id });
+      void Promise.resolve(dependencies.sidePanel.open({ tabId: tab.id })).catch(() => undefined);
       return;
     }
     const messageType =
@@ -135,7 +135,7 @@ export function registerBrowserEntrypoints(
       await dependencies.tabs.update(run.target.tabId, { active: true });
       await dependencies.setSidePanelIntent({ view: "runs", runId: run.id });
       await dependencies.sidePanel.open({ tabId: run.target.tabId });
-    });
+    }).catch(() => undefined);
   });
 
   return () => undefined;

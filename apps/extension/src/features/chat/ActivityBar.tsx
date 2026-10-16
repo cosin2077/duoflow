@@ -56,7 +56,8 @@ export function ActivityBar({
     return () => window.clearInterval(timer);
   }, [projection.active, projection.startedAt]);
 
-  if (!projection.active) return null;
+  // Round 3: an idle (never started) conversation shows no "准备上下文" strip, even with stale activity.
+  if (!projection.active || status === "created") return null;
   const canStop = activeStatuses.has(status) && onStop !== undefined;
   return (
     <div
