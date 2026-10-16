@@ -1019,6 +1019,7 @@ export function registerPageTools(
         return execute(context, {
           type: "click",
           ...indexed(input),
+          commitApproved: context.approvalGranted === true,
           button: input.button,
           clickCount: input.clickCount,
           modifiers: input.modifiers,
@@ -1113,6 +1114,7 @@ export function registerPageTools(
         const input = PressKeySchema.parse(call.arguments);
         return execute(context, {
           type: "pressKey",
+          commitApproved: context.approvalGranted === true,
           ...(input.idx === undefined ? {} : { index: input.idx }),
           ...(input.revision === undefined ? {} : { revision: input.revision }),
           key: input.key,

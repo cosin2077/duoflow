@@ -264,7 +264,7 @@ describe("ContentPageExecutor", () => {
     input.addEventListener("keydown", pressed);
 
     await executor.execute({ type: "input", index: 1, value: "query" });
-    await executor.execute({ type: "pressKey", key: "Enter", modifiers: [] });
+    await executor.execute({ type: "pressKey", key: "Enter", modifiers: [], commitApproved: true });
     await executor.execute({ type: "click", index: 2 });
 
     expect(input.value).toBe("query");
@@ -607,6 +607,36 @@ describe("ContentPageExecutor", () => {
     await expect(
       executor.execute({ type: "clickAt", x: 25, y: 40, space: "element" }),
     ).rejects.toThrow();
+  });
+
+  it("refuses an unapproved form submit click and Enter, and classifies them as commits", async () => {
+    document.body.innerHTML =
+      '<form action="/post" method="post"><input name="custname"><button>Submit order</button></form>';
+    const form = document.querySelector("form");
+    if (!form) throw new Error("form missing");
+    const submitted = vi.fn((event: Event) => event.preventDefault());
+    form.addEventListener("submit", submitted);
+    const executor = new ContentPageExecutor(document, "document-1");
+    const snapshot = (await executor.execute({ type: "snapshot" })) as {
+      nodes: Array<{ index: number; tag: string }>;
+    };
+    const button = snapshot.nodes.find((node) => node.tag === "button");
+    const input = snapshot.nodes.find((node) => node.tag === "input");
+    if (!button || !input) throw new Error("snapshot nodes missing");
+
+    await expect(
+      executor.execute({ type: "classifyTarget", index: button.index }),
+    ).resolves.toMatchObject({ risk: "page-commit" });
+    await expect(
+      executor.execute({ type: "classifyTarget", index: input.index, key: "Enter" }),
+    ).resolves.toMatchObject({ risk: "page-commit" });
+    await expect(executor.execute({ type: "click", index: button.index })).rejects.toThrow(
+      /需要用户批准/u,
+    );
+    await expect(
+      executor.execute({ type: "pressKey", index: input.index, key: "Enter" }),
+    ).rejects.toThrow(/需要用户批准/u);
+    expect(submitted).not.toHaveBeenCalled();
   });
 
   it("rejects an approved coordinate click when the resolved target changed", async () => {

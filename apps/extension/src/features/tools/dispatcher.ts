@@ -397,6 +397,15 @@ export class ToolDispatcher {
       }
       context.signal?.throwIfAborted();
       approvalGranted = true;
+    } else if (
+      checkApproval &&
+      !approvalGranted &&
+      call.approvalGrantId &&
+      (await this.grants.verify(call.approvalGrantId, call, context.site))
+    ) {
+      // Approval demanded by an outer policy (e.g. page-commit clicks) is honoured here too.
+      context.signal?.throwIfAborted();
+      approvalGranted = true;
     }
     const approvalContext =
       !checkApproval && approvalRequired && registered.prepareApproval

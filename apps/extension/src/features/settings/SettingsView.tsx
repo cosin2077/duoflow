@@ -661,6 +661,13 @@ export function SettingsView({
                       const section = settingsFlow.current?.querySelector<HTMLElement>(
                         `[data-settings-category="${key}"]`,
                       );
+                      // Review 1.10: land on the section heading, below the sticky search/category bar.
+                      const sticky = section
+                        ?.closest(".wa-settings-body")
+                        ?.querySelector<HTMLElement>(".wa-settings-discovery");
+                      if (section && sticky) {
+                        section.style.scrollMarginTop = `${sticky.offsetHeight + 12}px`;
+                      }
                       if (typeof section?.scrollIntoView === "function") {
                         section.scrollIntoView({
                           block: "start",

@@ -712,6 +712,7 @@ describe("page tool registry", () => {
         type: "click",
         index: 3,
         revision: 9,
+        commitApproved: false,
         button: "right",
         clickCount: 2,
         modifiers: ["ctrl", "shift"],
