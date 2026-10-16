@@ -3,7 +3,7 @@ import { currentTaskCycleId } from "../agent/task-usage";
 import { readTabFavicon } from "./tab-favicon";
 
 type ManagedStatus = "running" | "approval" | "input" | "success" | "error";
-type TabSession = { run: AgentRun; messages: readonly CanonicalMessage[] };
+export type TabSession = { run: AgentRun; messages: readonly CanonicalMessage[] };
 interface FaviconEntry {
   link: HTMLLinkElement;
   originalHref: string | null;
@@ -41,7 +41,7 @@ function badge(status: ManagedStatus, source: string): string {
     .replaceAll(">", "&gt;");
   return `data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" data-web-assist-status="true" width="32" height="32" viewBox="0 0 32 32"><image href="${escaped}" width="32" height="32" preserveAspectRatio="xMidYMid meet"/><circle cx="27" cy="27" r="4" fill="${colors[status]}" stroke="white" stroke-width="2"/></svg>`)}`;
 }
-function needsInput(session: TabSession): boolean {
+export function needsUserInput(session: TabSession): boolean {
   if (["aborted", "failed", "uncertain", "paused"].includes(session.run.status)) return false;
   const cycle = currentTaskCycleId(session.messages);
   return session.messages.some(
@@ -57,7 +57,7 @@ function activeStatus(sessions: readonly TabSession[]): ManagedStatus | undefine
     sessions.some(({ run }) => activeStatuses.has(run.status) && run.activity?.phase === "approval")
   )
     return "approval";
-  if (sessions.some(needsInput)) return "input";
+  if (sessions.some(needsUserInput)) return "input";
   if (sessions.some(({ run }) => activeStatuses.has(run.status))) return "running";
   return undefined;
 }
@@ -83,9 +83,11 @@ export class TabStatusController {
   ) {
     this.baseTitle = document.title;
     document.addEventListener("visibilitychange", this.handleVisibilityChange);
+    document.defaultView?.addEventListener("focus", this.restoreForeground);
+    document.defaultView?.addEventListener("pageshow", this.restoreForeground);
     const Observer = document.defaultView?.MutationObserver;
     if (document.documentElement && Observer) {
-      this.observer = new Observer(() => this.handleDocumentMutation());
+      this.observer = new Observer((records) => this.handleDocumentMutation(records));
       this.observer.observe(document.documentElement, {
         childList: true,
         characterData: true,
@@ -108,7 +110,7 @@ export class TabStatusController {
       if (["failed", "uncertain"].includes(session.run.status)) this.pendingOutcome = "error";
       else if (
         session.run.status === "completed" &&
-        !needsInput(session) &&
+        !needsUserInput(session) &&
         this.pendingOutcome !== "error"
       )
         this.pendingOutcome = "success";
@@ -125,6 +127,8 @@ export class TabStatusController {
   dispose(): void {
     this.abort.abort();
     this.document.removeEventListener("visibilitychange", this.handleVisibilityChange);
+    this.document.defaultView?.removeEventListener("focus", this.restoreForeground);
+    this.document.defaultView?.removeEventListener("pageshow", this.restoreForeground);
     this.observer?.disconnect();
     this.restore();
     this.cache.clear();
@@ -138,6 +142,11 @@ export class TabStatusController {
     const status = activeStatus(this.sessions);
     if (status) this.apply(status);
   };
+  private readonly restoreForeground = () => {
+    if (this.document.hidden || this.abort.signal.aborted) return;
+    this.pendingOutcome = undefined;
+    this.restore();
+  };
   private captureTitle(): void {
     const title = this.document.title;
     if (title === this.appliedTitle) return;
@@ -147,7 +156,21 @@ export class TabStatusController {
         ? title.replace(this.appliedTitle, this.baseTitle)
         : title;
   }
-  private handleDocumentMutation(): void {
+  private handleDocumentMutation(records: readonly MutationRecord[]): void {
+    if (!this.document.hidden) {
+      const iconsChanged = records.some((record) =>
+        record.type === "attributes"
+          ? record.target instanceof Element && record.target.matches(selector)
+          : [...record.addedNodes].some(
+              (node) =>
+                node instanceof Element &&
+                (node.matches(selector) || node.querySelector(selector) !== null),
+            ),
+      );
+      if (this.mode || this.faviconEntries.length > 0 || iconsChanged) this.restoreForeground();
+      this.baseTitle = this.document.title;
+      return;
+    }
     if (!this.mode) {
       this.baseTitle = this.document.title;
       return;
@@ -175,13 +198,7 @@ export class TabStatusController {
     this.faviconEntries = this.faviconEntries.filter(({ link }) => links.includes(link));
     for (const link of links) {
       if (!this.faviconEntries.some((entry) => entry.link === link)) {
-        this.faviconEntries.push({
-          link,
-          originalHref: link.getAttribute("href"),
-          originalType: link.getAttribute("type"),
-          created: false,
-          sequence: 0,
-        });
+        this.faviconEntries.push(this.captureFavicon(link));
       }
     }
     if (this.faviconEntries.length === 0 && this.document.head) {
@@ -214,6 +231,8 @@ export class TabStatusController {
         continue;
       entry.link.dataset.webAssistStatus = status;
       entry.link.dataset.webAssistOriginalFaviconHref = entry.originalHref ?? "";
+      entry.link.dataset.webAssistOriginalFaviconType = entry.originalType ?? "";
+      entry.link.dataset.webAssistCreatedFavicon = String(entry.created);
       let source: string;
       try {
         source = new URL(entry.originalHref || "/favicon.ico", this.document.baseURI).href;
@@ -239,6 +258,7 @@ export class TabStatusController {
       void pending.then((dataUrl) => {
         if (
           this.abort.signal.aborted ||
+          !this.document.hidden ||
           entry.sequence !== sequence ||
           this.mode !== status ||
           !entry.link.isConnected ||
@@ -254,11 +274,32 @@ export class TabStatusController {
     entry.link.setAttribute("type", "image/svg+xml");
     if (entry.link.getAttribute("href") !== href) entry.link.setAttribute("href", href);
   }
+  private captureFavicon(link: HTMLLinkElement): FaviconEntry {
+    const href = link.getAttribute("href");
+    const owned = Boolean(
+      link.dataset.webAssistStatus &&
+        link.dataset.webAssistOriginalFaviconHref !== undefined &&
+        href?.startsWith("data:image/svg+xml,") &&
+        href.includes(encodeURIComponent('data-web-assist-status="true"')),
+    );
+    return {
+      link,
+      originalHref: owned ? link.dataset.webAssistOriginalFaviconHref || null : href,
+      originalType: owned
+        ? link.dataset.webAssistOriginalFaviconType || null
+        : link.getAttribute("type"),
+      ...(owned && href ? { appliedHref: href } : {}),
+      created: owned && link.dataset.webAssistCreatedFavicon === "true",
+      sequence: 0,
+    };
+  }
   private restoreEntry(entry: FaviconEntry): void {
     entry.sequence++;
     const owned = entry.link.getAttribute("href") === entry.appliedHref;
     delete entry.link.dataset.webAssistStatus;
     delete entry.link.dataset.webAssistOriginalFaviconHref;
+    delete entry.link.dataset.webAssistOriginalFaviconType;
+    delete entry.link.dataset.webAssistCreatedFavicon;
     if (!owned) {
       if (entry.link.getAttribute("type") === "image/svg+xml") {
         if (entry.originalType === null) entry.link.removeAttribute("type");
@@ -283,6 +324,11 @@ export class TabStatusController {
     }
     this.mode = undefined;
     this.appliedTitle = undefined;
+    // Sites can clone/replace head nodes before the observer gets a turn.
+    for (const link of this.document.querySelectorAll<HTMLLinkElement>(selector)) {
+      if (link.dataset.webAssistStatus && !this.faviconEntries.some((entry) => entry.link === link))
+        this.faviconEntries.push(this.captureFavicon(link));
+    }
     for (const entry of this.faviconEntries) this.restoreEntry(entry);
     this.faviconEntries = [];
   }

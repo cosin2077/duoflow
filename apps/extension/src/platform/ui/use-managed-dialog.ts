@@ -1,4 +1,5 @@
-import { type RefObject, useEffect, useRef } from "react";
+import { type RefObject, useEffect, useRef, useSyncExternalStore } from "react";
+import { pageUiStateFor } from "./page-ui-state";
 import { deepActiveElement, getFocusableElements } from "./ui-root";
 
 export interface ManagedDialogOptions {
@@ -98,7 +99,10 @@ export function useManagedDialog<T extends HTMLElement>(
   closeRef.current = onClose;
   const escapeRef = useRef(typeof options === "boolean" ? undefined : options.onEscape);
   escapeRef.current = typeof options === "boolean" ? undefined : options.onEscape;
-  const enabled = typeof options === "boolean" ? options : (options.enabled ?? true);
+  const pageUiState = pageUiStateFor(document);
+  const dismissed = useSyncExternalStore(pageUiState.subscribe, pageUiState.snapshot);
+  const enabled =
+    !dismissed && (typeof options === "boolean" ? options : (options.enabled ?? true));
   const modal = typeof options === "boolean" ? true : (options.modal ?? true);
   const trapFocus = typeof options === "boolean" ? true : (options.trapFocus ?? true);
   const explicitTrigger = typeof options === "boolean" ? undefined : options.trigger;
@@ -189,11 +193,11 @@ export function useManagedDialog<T extends HTMLElement>(
       if (index >= 0) stack.splice(index, 1);
       if (stack.length === 0) dialogStacks.delete(scope);
       refreshInertState();
-      if (entry.trigger?.isConnected && !entry.trigger.inert) {
+      if (entry.trigger?.isConnected && !entry.trigger.inert && !pageUiState.snapshot()) {
         entry.trigger.focus({ preventScroll: true });
       }
     };
-  }, [enabled, explicitTrigger, initialFocus, modal, trapFocus]);
+  }, [enabled, explicitTrigger, initialFocus, modal, trapFocus, pageUiState]);
 
   return dialogRef;
 }

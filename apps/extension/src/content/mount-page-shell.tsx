@@ -4,6 +4,7 @@ import { PageAgentApp } from "../app/PageAgentApp";
 import { LifecycleHookToolApprovalOverlay } from "../features/agent/LifecycleHookToolApprovalOverlay";
 import { getChromeLifecycleHookToolApprovalSource } from "../features/agent/lifecycle-hook-tool-approval-client";
 import type { OperationPointerSessionSource } from "../features/agent/operation-pointer-state";
+import { pageUiStateFor } from "../platform/ui/page-ui-state";
 import { UiRootProvider } from "../platform/ui/ui-root";
 
 export function mountPageShell(
@@ -38,17 +39,26 @@ export function mountPageShell(
   closedRoot.append(approvalMount);
   const approvalRoot = createRoot(approvalMount);
   const source = getChromeLifecycleHookToolApprovalSource();
-  approvalRoot.render(
-    createElement(LifecycleHookToolApprovalOverlay, {
-      ...(source === undefined ? {} : { source }),
-      onVisibilityChange: (visible: boolean) => {
-        approvalHost.dataset.state = visible ? "pending" : "idle";
-      },
-    }),
-  );
+  const pageUiState = pageUiStateFor(document);
+  const renderApproval = () => {
+    const enabled = !pageUiState.snapshot();
+    approvalHost.style.setProperty("display", enabled ? "block" : "none", "important");
+    approvalHost.inert = !enabled;
+    approvalRoot.render(
+      createElement(LifecycleHookToolApprovalOverlay, {
+        enabled,
+        ...(source === undefined ? {} : { source }),
+        onVisibilityChange: (visible: boolean) => {
+          approvalHost.dataset.state = visible ? "pending" : "idle";
+        },
+      }),
+    );
+  };
+  renderApproval();
+  const unsubscribe = pageUiState.subscribe(renderApproval);
   document.documentElement.append(approvalHost);
   const approvalObserver = new MutationObserver(() => {
-    if (!approvalHost.isConnected && document.documentElement) {
+    if (!pageUiState.snapshot() && !approvalHost.isConnected && document.documentElement) {
       document.documentElement.append(approvalHost);
     }
   });
@@ -56,6 +66,7 @@ export function mountPageShell(
 
   return {
     unmount() {
+      unsubscribe();
       appRoot.unmount();
       approvalRoot.unmount();
       approvalObserver.disconnect();

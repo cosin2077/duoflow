@@ -6,9 +6,11 @@ import type { LifecycleHookToolApprovalSource } from "./lifecycle-hook-tool-appr
 export function LifecycleHookToolApprovalOverlay({
   source,
   onVisibilityChange,
+  enabled = true,
 }: {
   source?: LifecycleHookToolApprovalSource;
   onVisibilityChange?: (visible: boolean) => void;
+  enabled?: boolean;
 }) {
   const [requests, setRequests] = useState<LifecycleHookToolApprovalRequestMessage[]>([]);
   const [busy, setBusy] = useState(false);
@@ -22,12 +24,14 @@ export function LifecycleHookToolApprovalOverlay({
   const request = requests[0];
   const isSiteToolRegistration = request?.toolName === "register_site_tools";
   useEffect(() => {
-    onVisibilityChange?.(request !== undefined);
-    if (request) requestAnimationFrame(() => denyRef.current?.focus());
-  }, [onVisibilityChange, request]);
+    onVisibilityChange?.(enabled && request !== undefined);
+    if (!request || !enabled) return;
+    const frame = requestAnimationFrame(() => denyRef.current?.focus());
+    return () => cancelAnimationFrame(frame);
+  }, [enabled, onVisibilityChange, request]);
 
   const decide = async (isTrusted: boolean, approved: boolean) => {
-    if (!isTrusted || !request || !source || busy) return;
+    if (!enabled || !isTrusted || !request || !source || busy) return;
     setBusy(true);
     setError("");
     try {
@@ -62,7 +66,7 @@ export function LifecycleHookToolApprovalOverlay({
     }
   };
 
-  if (!request) return <style>{styles}</style>;
+  if (!enabled || !request) return <style>{styles}</style>;
 
   return (
     <>

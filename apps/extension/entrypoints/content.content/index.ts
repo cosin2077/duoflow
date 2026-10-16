@@ -4,6 +4,7 @@ import {
   disposeChromeLifecycleHookToolApprovalSource,
   installChromeLifecycleHookToolApprovalSource,
 } from "../../src/features/agent/lifecycle-hook-tool-approval-client";
+import { pageUiStateFor } from "../../src/platform/ui/page-ui-state";
 import "../../src/styles/highlights.css";
 
 export default defineContentScript({
@@ -72,7 +73,7 @@ export default defineContentScript({
     let shellUnavailableReported = false;
     const ensurePageShellConnected = () => {
       shellCheckQueued = false;
-      if (disposed || ui.shadowHost.isConnected) {
+      if (disposed || pageUiStateFor(document).snapshot() || ui.shadowHost.isConnected) {
         if (ui.shadowHost.isConnected) shellUnavailableReported = false;
         return;
       }

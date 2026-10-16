@@ -22,8 +22,15 @@ import {
   type TextQuoteAnchor,
   type ToolCall,
 } from "@web-assist/contracts";
-import { Check, Puzzle, X } from "lucide-react";
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
 import {
   type OperationPointerSessionSource,
   selectOperationPointerActivity,
@@ -62,7 +69,6 @@ import {
   createDefaultPanel,
   type LauncherPosition,
   mobileKeyboardPanelViewport,
-  moveLauncher,
   movePanel,
   type PanelGeometry,
   resizePanel,
@@ -70,6 +76,7 @@ import {
 import { TaskOutcomePanel } from "../features/chat/TaskOutcomePanel";
 import { useConversationApprovalView } from "../features/chat/use-conversation-approval-view";
 import { CompanionClient } from "../features/companion/client";
+import { PageAgentFab } from "../features/notifications/PageAgentFab";
 import {
   derivePageAgentLauncherState,
   type PageAgentLauncherOutcome,
@@ -82,7 +89,7 @@ import {
   dismissPageToast as removePageToast,
   upsertPageToast,
 } from "../features/notifications/page-toasts";
-import { TabStatusController } from "../features/notifications/tab-status";
+import { needsUserInput, TabStatusController } from "../features/notifications/tab-status";
 import { AnnotationManager } from "../features/research/AnnotationManager";
 import { stopAnchoredConversation } from "../features/research/anchor-deletion";
 import { AnnotationEditor } from "../features/research/annotation-editor";
@@ -116,6 +123,7 @@ import { chromePublicSettingsSource, type PublicSettingsSource } from "../featur
 import { SettingsShell } from "../features/settings/SettingsShell";
 import { chromeExtensionSource, type ExtensionSource } from "../features/shell/source";
 import { chromeTrajectorySource, type TrajectorySource } from "../features/trajectory/source";
+import { type PageUiState, pageUiStateFor } from "../platform/ui/page-ui-state";
 import { preferredScrollBehavior } from "../platform/ui/reduced-motion";
 import { deepActiveElement } from "../platform/ui/ui-root";
 import styles from "../styles/tokens.css?inline";
@@ -325,12 +333,6 @@ interface PanelInteraction {
   pointerX: number;
   pointerY: number;
   panel: PanelGeometry;
-}
-
-interface LauncherInteraction {
-  pointerX: number;
-  pointerY: number;
-  launcher: LauncherPosition;
 }
 
 interface InlineAgentState {
@@ -561,6 +563,7 @@ export function PageAgentApp({
   captureSource,
   runtimeTaskSource,
   operationPointerSource,
+  pageUiState: providedPageUiState,
 }: {
   researchSource?: ResearchSource;
   agentSource?: AgentSource;
@@ -573,7 +576,10 @@ export function PageAgentApp({
   captureSource?: ScreenshotCaptureSource;
   runtimeTaskSource?: RuntimeTaskSource;
   operationPointerSource?: OperationPointerSessionSource;
+  pageUiState?: PageUiState;
 }) {
+  const pageUiState = providedPageUiState ?? pageUiStateFor(document);
+  const dismissed = useSyncExternalStore(pageUiState.subscribe, pageUiState.snapshot);
   const source = researchSource ?? chromeResearchSource;
   const memoryArtifacts = useMemo(() => createMemoryArtifactSource(), []);
   const artifacts =
@@ -630,6 +636,7 @@ export function PageAgentApp({
   const [providerConfigured, setProviderConfigured] = useState<boolean>();
   const [historyDisplayMode, setHistoryDisplayMode] = useState<"context" | "full">("context");
   const [holdToExplainEnabled, setHoldToExplainEnabled] = useState(true);
+  const [fabHoldReady, setFabHoldReady] = useState(false);
   const [showUsageStats, setShowUsageStats] = useState(false);
   const [usageLimits, setUsageLimits] = useState({ maxTurns: 2_000, contextWindow: 1_000_000 });
   const [shortcuts, setShortcuts] = useState<ShortcutSettings>(defaultShortcuts);
@@ -667,7 +674,6 @@ export function PageAgentApp({
   const [launcher, setLauncher] = useState<LauncherPosition>(() =>
     createDefaultLauncher(viewportSize()),
   );
-  const [launcherInteraction, setLauncherInteraction] = useState<LauncherInteraction>();
   const [selection, setSelection] = useState<SelectionState>();
   const [editingAnnotation, setEditingAnnotation] = useState(false);
   const [editingAnnotationSelection, setEditingAnnotationSelection] = useState<SelectionState>();
@@ -696,8 +702,6 @@ export function PageAgentApp({
   );
   const readinessRequest = useRef(0);
   const pageLayout = useRef<PageLayoutSettings>({});
-  const launcherMoved = useRef(false);
-  const launcherDraggedAt = useRef(0);
   const knownRuns = useRef(new Map<string, AgentSessionSnapshot["run"]>());
   const translationTaskId = useRef(0);
   const readingAidTasks = useRef(new Map<string, number>());
@@ -816,7 +820,7 @@ export function PageAgentApp({
     [browserAgentSource, setRunStopping],
   );
   const beginRegionCapture = useCallback(async () => {
-    if (!browserCaptureSource) return;
+    if (pageUiState.snapshot() || !browserCaptureSource) return;
     const rootNode = rootRef.current?.getRootNode();
     const host =
       rootNode instanceof ShadowRoot && rootNode.host instanceof HTMLElement
@@ -825,13 +829,14 @@ export function PageAgentApp({
     const previousVisibility = host?.style.visibility;
     if (host) host.style.visibility = "hidden";
     try {
-      setCaptureFrame(await browserCaptureSource.capture(shortcuts.screenshotMode));
+      const frame = await browserCaptureSource.capture(shortcuts.screenshotMode);
+      if (!pageUiState.snapshot()) setCaptureFrame(frame);
     } catch (error) {
       pushPageToast("error", visibleError(error, "无法开始截图，请检查页面权限后重试"));
     } finally {
       if (host) host.style.visibility = previousVisibility ?? "";
     }
-  }, [browserCaptureSource, pushPageToast, shortcuts.screenshotMode]);
+  }, [browserCaptureSource, pushPageToast, shortcuts.screenshotMode, pageUiState]);
   const highlightRange = useCallback(
     (range: Range, existingMarker?: ReturnType<typeof beginSelectionOperationMarker>) => {
       const operationMarker = existingMarker ?? beginSelectionOperationMarker(range, "highlight");
@@ -1091,8 +1096,10 @@ export function PageAgentApp({
     };
   }, [browserAgentSource, inlineAgent?.session?.run.id]);
   const savePageLayout = useCallback(() => {
-    void browserExtensionSource?.savePageLayout?.(pageLayout.current).catch(() => undefined);
-  }, [browserExtensionSource]);
+    void browserExtensionSource
+      ?.savePageLayout?.(pageLayout.current)
+      .catch(() => pushPageToast("error", "页面布局保存失败，刷新后可能无法恢复，请重试"));
+  }, [browserExtensionSource, pushPageToast]);
   useEffect(() => {
     const visualViewport = window.visualViewport;
     if (!visualViewport) {
@@ -1207,32 +1214,6 @@ export function PageAgentApp({
       window.removeEventListener("pointercancel", handleEnd);
     };
   }, [panelInteraction, savePageLayout]);
-  useEffect(() => {
-    if (!launcherInteraction) return;
-    launcherMoved.current = false;
-    const handleMove = (event: PointerEvent) => {
-      const deltaX = event.clientX - launcherInteraction.pointerX;
-      const deltaY = event.clientY - launcherInteraction.pointerY;
-      if (Math.abs(deltaX) + Math.abs(deltaY) >= 4) launcherMoved.current = true;
-      const next = moveLauncher(launcherInteraction.launcher, deltaX, deltaY, viewportSize());
-      pageLayout.current = { ...pageLayout.current, launcher: next };
-      setLauncher(next);
-    };
-    const handleEnd = () => {
-      setLauncherInteraction(undefined);
-      if (!launcherMoved.current) return;
-      launcherDraggedAt.current = Date.now();
-      savePageLayout();
-    };
-    window.addEventListener("pointermove", handleMove);
-    window.addEventListener("pointerup", handleEnd, { once: true });
-    window.addEventListener("pointercancel", handleEnd, { once: true });
-    return () => {
-      window.removeEventListener("pointermove", handleMove);
-      window.removeEventListener("pointerup", handleEnd);
-      window.removeEventListener("pointercancel", handleEnd);
-    };
-  }, [launcherInteraction, savePageLayout]);
   useEffect(() => {
     const onPageShow = (event: PageTransitionEvent) => {
       if (event.persisted) setBfcacheRevision((revision) => revision + 1);
@@ -1766,7 +1747,10 @@ export function PageAgentApp({
       }
     };
     const controller = new HoldToExplainController({
-      enabled: () => holdToExplainEnabled && !shortcuts.hostSelectionBySite[location.hostname],
+      enabled: () =>
+        !pageUiState.snapshot() &&
+        holdToExplainEnabled &&
+        !shortcuts.hostSelectionBySite[location.hostname],
       hasBlockingModal: () =>
         Boolean(
           settingsOpen ||
@@ -1777,6 +1761,7 @@ export function PageAgentApp({
         ),
       getSelection: readSelection,
       onTrigger: openExplanationForHoldSelection,
+      onStateChange: (state) => setFabHoldReady(state === "armed" || state === "selecting"),
     });
     const onKeyDown = (event: KeyboardEvent) => {
       controller.handleKeyDown(event);
@@ -1821,8 +1806,10 @@ export function PageAgentApp({
     settingsOpen,
     shortcuts.hostSelectionBySite,
     translationCard,
+    pageUiState,
   ]);
   useEffect(() => {
+    if (dismissed) return;
     const captureSelection = (event: Event) => {
       if (isWebAssistEvent(event)) return;
       const current = document.getSelection();
@@ -1940,7 +1927,7 @@ export function PageAgentApp({
       document.removeEventListener("pointerup", captureSelection, true);
       document.removeEventListener("keyup", captureSelection);
     };
-  }, []);
+  }, [dismissed]);
   const addLocalUserMessage = useCallback(
     (content: string, artifactIds: CanonicalMessage["artifactIds"] = []) => {
       const now = Date.now();
@@ -1960,6 +1947,7 @@ export function PageAgentApp({
     [],
   );
   const openSettings = useCallback(() => {
+    if (pageUiState.snapshot()) return;
     if (publicSettingsSource !== undefined) {
       const activeElement = deepActiveElement(document);
       settingsTrigger.current = activeElement instanceof HTMLElement ? activeElement : null;
@@ -1972,7 +1960,7 @@ export function PageAgentApp({
       return;
     }
     void operation.catch(() => pushPageToast("error", "无法打开设置，请重新加载扩展后重试"));
-  }, [browserExtensionSource, publicSettingsSource, pushPageToast]);
+  }, [browserExtensionSource, publicSettingsSource, pushPageToast, pageUiState]);
   const openCustomTools = useCallback(() => {
     const operation = browserExtensionSource?.openCustomTools?.();
     if (operation === undefined) {
@@ -2462,7 +2450,13 @@ export function PageAgentApp({
   );
   useEffect(() => {
     const handleShortcut = (event: KeyboardEvent) => {
-      if (event.defaultPrevented || event.repeat || acceptsTextInput(event.target)) return;
+      if (
+        pageUiState.snapshot() ||
+        event.defaultPrevented ||
+        event.repeat ||
+        acceptsTextInput(event.target)
+      )
+        return;
       if (matchesShortcut(event, shortcuts.panel)) {
         event.preventDefault();
         setOpen((current) => !current);
@@ -2508,7 +2502,14 @@ export function PageAgentApp({
     };
     document.addEventListener("keydown", handleShortcut);
     return () => document.removeEventListener("keydown", handleShortcut);
-  }, [beginRegionCapture, completeTranslation, handleSelectedAnnotation, selection, shortcuts]);
+  }, [
+    beginRegionCapture,
+    completeTranslation,
+    handleSelectedAnnotation,
+    selection,
+    shortcuts,
+    pageUiState,
+  ]);
   const downloadArtifact = (artifact: ResolvedArtifact) => {
     const url = URL.createObjectURL(artifact.blob);
     const anchor = document.createElement("a");
@@ -2520,6 +2521,7 @@ export function PageAgentApp({
 
   useEffect(() => {
     const handleShellCommand = (event: Event) => {
+      if (pageUiState.snapshot()) return;
       if (!(event instanceof CustomEvent) || typeof event.detail !== "object" || !event.detail) {
         return;
       }
@@ -2599,7 +2601,7 @@ export function PageAgentApp({
     };
     window.addEventListener("web-assist:shell-command", handleShellCommand);
     return () => window.removeEventListener("web-assist:shell-command", handleShellCommand);
-  }, [completeTranslation, handleSelectedAnnotation, pushPageToast, sendMessage]);
+  }, [completeTranslation, handleSelectedAnnotation, pushPageToast, sendMessage, pageUiState]);
 
   const mainQueueActions =
     session && browserAgentSource
@@ -2694,6 +2696,7 @@ export function PageAgentApp({
   );
   const revealResearchAnchorById = useCallback(
     (id: string): boolean => {
+      if (pageUiState.snapshot()) return false;
       const record = researchAnchors.find((candidate) => candidate.id === id);
       const mark = [
         ...document.querySelectorAll<HTMLElement>("mark[data-web-assist-research]"),
@@ -2704,10 +2707,11 @@ export function PageAgentApp({
       openResearchAnchor(record, bounds.left, bounds.bottom + 8);
       return true;
     },
-    [openResearchAnchor, researchAnchors],
+    [openResearchAnchor, researchAnchors, pageUiState],
   );
   const openInlineSelection = useCallback(
     (current: InlineSelectionInput) => {
+      if (pageUiState.snapshot()) return;
       const pageUrl = window.location.href;
       const marker = current.range
         ? [...document.querySelectorAll<HTMLElement>("mark[data-web-assist-research]")].find(
@@ -2831,7 +2835,15 @@ export function PageAgentApp({
         }
       })();
     },
-    [browserAgentSource, conversations, pushPageToast, researchAnchors, source, upsertSnapshot],
+    [
+      browserAgentSource,
+      conversations,
+      pushPageToast,
+      researchAnchors,
+      source,
+      upsertSnapshot,
+      pageUiState,
+    ],
   );
   useEffect(() => {
     openInlineSelectionRef.current = openInlineSelection;
@@ -2924,11 +2936,12 @@ export function PageAgentApp({
   const activeConversationId = session?.conversation.id;
   const inlineConversationId = visibleInlineAgent?.session?.conversation.id;
   const visibleConversationIds = useMemo(() => {
+    if (dismissed) return [];
     const ids = new Set<string>();
     if (open && activeConversationId) ids.add(activeConversationId);
     if (inlineConversationId) ids.add(inlineConversationId);
     return [...ids];
-  }, [open, activeConversationId, inlineConversationId]);
+  }, [open, activeConversationId, inlineConversationId, dismissed]);
   const viewedConversationIds = useMemo(
     () => new Set(pageVisible ? visibleConversationIds : []),
     [pageVisible, visibleConversationIds],
@@ -2938,6 +2951,10 @@ export function PageAgentApp({
   const pointerOwnerId = useRef<AgentSessionSnapshot["run"]["id"] | undefined>(undefined);
   useLayoutEffect(() => {
     if (!operationPointerSource) return;
+    if (dismissed) {
+      operationPointerSource.clear();
+      return;
+    }
     const presentation = selectOperationPointerActivity({
       ...(activeRun ? { main: activeRun } : {}),
       ...(inlineRun ? { inline: inlineRun } : {}),
@@ -2974,65 +2991,56 @@ export function PageAgentApp({
     publicSettingsSource,
     stopRun,
     pushPageToast,
+    dismissed,
   ]);
   useEffect(() => () => operationPointerSource?.clear(), [operationPointerSource]);
-  const launcherRuns = useMemo(() => {
-    const byId = new Map(conversations.map(({ run }) => [run.id, run]));
-    if (activeRun) byId.set(activeRun.id, activeRun);
-    if (inlineRun) byId.set(inlineRun.id, inlineRun);
-    return [...byId.values()];
-  }, [conversations, activeRun, inlineRun]);
+  const launcherSessions = useMemo(() => {
+    const byId = new Map(conversations.map((snapshot) => [snapshot.run.id, snapshot]));
+    if (session) byId.set(session.run.id, session);
+    if (inlineAgent?.session) byId.set(inlineAgent.session.run.id, inlineAgent.session);
+    return [...byId.values()].filter(({ conversation }) => !conversation.ephemeralTask);
+  }, [conversations, session, inlineAgent?.session]);
+  const launcherRuns = useMemo(() => launcherSessions.map(({ run }) => run), [launcherSessions]);
   const persistentOutcome = [...unseenLauncherOutcomes.values()].includes("error")
     ? "error"
     : unseenLauncherOutcomes.size > 0
       ? "success"
       : undefined;
-  const launcherStatus = derivePageAgentLauncherState(launcherRuns, persistentOutcome);
+  const launcherStatus = derivePageAgentLauncherState(launcherRuns, persistentOutcome, {
+    sessions: launcherSessions,
+    approvals: new Set(
+      [pendingApproval, inlinePendingApproval]
+        .filter((call) => call?.status === "planned")
+        .map((call) => call?.id),
+    ).size,
+    pending: launcherRuns.some((run) => recoveryRunIds.has(run.id)),
+  });
+  const saveLauncherPosition = useCallback(
+    (next: LauncherPosition) => {
+      if (pageUiState.snapshot()) return;
+      pageLayout.current = { ...pageLayout.current, launcher: next };
+      setLauncher(next);
+      savePageLayout();
+    },
+    [pageUiState, savePageLayout],
+  );
+  const wasPanelOpen = useRef(open);
+  useEffect(() => {
+    if (wasPanelOpen.current && !open && !dismissed)
+      rootRef.current?.querySelector<HTMLButtonElement>(".wa-fab")?.focus({ preventScroll: true });
+    wasPanelOpen.current = open;
+  }, [open, dismissed]);
   const previousLauncherRuns = useRef(new Map<string, AgentSessionSnapshot["run"]["status"]>());
   const unseenLauncherOutcomesRef = useRef(unseenLauncherOutcomes);
-  const [launcherStatusPeek, setLauncherStatusPeek] = useState(false);
-  const launcherStatusPeekTimer = useRef<number | undefined>(undefined);
-  const previousLauncherStatus = useRef({
-    phase: "idle",
-    outcome: undefined as PageAgentLauncherOutcome,
-  });
-
   useEffect(() => {
-    const previous = previousLauncherStatus.current;
-    previousLauncherStatus.current = {
-      phase: launcherStatus.phase,
-      outcome: launcherStatus.outcome,
-    };
-    const changed =
-      previous.phase !== launcherStatus.phase || previous.outcome !== launcherStatus.outcome;
-    if (!changed || (!launcherStatus.label && launcherStatus.phase === "idle")) {
-      if (!launcherStatus.label && launcherStatus.phase === "idle") {
-        window.clearTimeout(launcherStatusPeekTimer.current);
-        launcherStatusPeekTimer.current = undefined;
-        setLauncherStatusPeek(false);
-      }
-      return;
-    }
-    window.clearTimeout(launcherStatusPeekTimer.current);
-    setLauncherStatusPeek(true);
-    const duration =
-      launcherStatus.phase === "approval"
-        ? 5_000
-        : launcherStatus.outcome !== undefined
-          ? 3_200
-          : 1_800;
-    launcherStatusPeekTimer.current = window.setTimeout(() => {
-      setLauncherStatusPeek(false);
-      launcherStatusPeekTimer.current = undefined;
-    }, duration);
-  }, [launcherStatus.phase, launcherStatus.outcome, launcherStatus.label]);
-
-  useEffect(() => () => window.clearTimeout(launcherStatusPeekTimer.current), []);
-
-  useEffect(() => {
-    const transitions = launcherRuns.map((run) => {
+    const transitions = launcherSessions.map((snapshot) => {
+      const run = snapshot.run;
       const previousStatus = previousLauncherRuns.current.get(run.id);
-      return { run, ...(previousStatus === undefined ? {} : { previousStatus }) };
+      return {
+        run,
+        awaitingInput: needsUserInput(snapshot),
+        ...(previousStatus === undefined ? {} : { previousStatus }),
+      };
     });
     const nextUnseen = updateUnseenLauncherOutcomes(
       unseenLauncherOutcomesRef.current,
@@ -3048,7 +3056,7 @@ export function PageAgentApp({
       setUnseenLauncherOutcomes(nextUnseen);
     }
     previousLauncherRuns.current = new Map(launcherRuns.map((run) => [run.id, run.status]));
-  }, [launcherRuns, viewedConversationIds]);
+  }, [launcherRuns, launcherSessions, viewedConversationIds]);
 
   const conversationApprovalView = useConversationApprovalView(
     browserAgentSource,
@@ -3118,6 +3126,13 @@ export function PageAgentApp({
     },
     [artifacts],
   );
+
+  if (dismissed)
+    return (
+      <div ref={rootRef} className="wa-root wa-page-root" hidden inert>
+        <style>{styles}</style>
+      </div>
+    );
 
   return (
     <div ref={rootRef} className="wa-root wa-page-root">
@@ -4346,94 +4361,31 @@ export function PageAgentApp({
             settingsTrigger.current = null;
           }}
           onOpenTrustedSettings={() => browserExtensionSource?.openSettings()}
+          onDismissPage={() => {
+            pageUiState.dismiss();
+            setSettingsOpen(false);
+            setOpen(false);
+            selectionRef.current = undefined;
+            recentSelection.current = undefined;
+            setSelection(undefined);
+            annotationOperationMarker.current?.clear();
+            operationPointerSource?.clear();
+            const active = deepActiveElement(document);
+            if (active instanceof HTMLElement && rootRef.current?.contains(active)) active.blur();
+          }}
         />
       ) : null}
       <PageToastViewport toasts={pageToasts} onDismiss={dismissPageToast} />
-      <div className="wa-fab-anchor" style={{ left: launcher.x, top: launcher.y }}>
-        <button
-          className="wa-fab"
-          data-phase={launcherStatus.phase}
-          data-outcome={launcherStatus.outcome ?? ""}
-          aria-busy={launcherStatus.phase !== "idle"}
-          data-status-peek={launcherStatusPeek}
-          data-status-side={launcher.x < window.innerWidth / 2 ? "right" : "left"}
-          type="button"
-          style={{ left: 0, top: 0, right: "auto", bottom: "auto" }}
-          aria-label={
-            open
-              ? "隐藏 Web Assist"
-              : `打开 Web Assist${launcherStatus.label ? `，${launcherStatus.label}` : ""}`
-          }
-          aria-expanded={open}
-          onPointerDown={(event) => {
-            event.preventDefault();
-            setLauncherInteraction({
-              pointerX: event.clientX,
-              pointerY: event.clientY,
-              launcher,
-            });
-          }}
-          onClick={() => {
-            if (Date.now() - launcherDraggedAt.current < 250) return;
-            setOpen((current) => !current);
-          }}
-        >
-          <span className="wa-fab-art" aria-hidden="true">
-            <svg className="wa-fab-edge" viewBox="0 0 62 62" focusable="false" aria-hidden="true">
-              <rect
-                className="wa-fab-edge__track"
-                x="4"
-                y="4"
-                width="54"
-                height="54"
-                rx="15"
-                pathLength="100"
-              />
-              <rect
-                className="wa-fab-edge__trail"
-                x="4"
-                y="4"
-                width="54"
-                height="54"
-                rx="15"
-                pathLength="100"
-              />
-            </svg>
-            <span className="wa-fab-figure">
-              <img
-                className="wa-fab-logo"
-                src={
-                  typeof chrome !== "undefined" && chrome.runtime?.getURL
-                    ? chrome.runtime.getURL("icons/web-assist-logo.png")
-                    : "/icons/web-assist-logo.png"
-                }
-                alt=""
-                draggable={false}
-                width={54}
-                height={54}
-              />
-            </span>
-          </span>
-          {launcherStatus.label ? (
-            <span className="wa-fab-status" aria-hidden="true">
-              {launcherStatus.label}
-            </span>
-          ) : null}
-          <span className="wa-fab-result" aria-hidden="true">
-            <Check className="wa-fab-result-success" aria-hidden="true" />
-            <X className="wa-fab-result-error" aria-hidden="true" />
-          </span>
-        </button>
-        <button
-          className="wa-tools-badge"
-          type="button"
-          aria-label="打开自定义工具设置"
-          title="自定义工具"
-          onClick={openCustomTools}
-        >
-          <Puzzle aria-hidden="true" />
-        </button>
-      </div>
+      <PageAgentFab
+        position={launcher}
+        status={launcherStatus}
+        expanded={open}
+        hiddenTab={!pageVisible}
+        holdReady={fabHoldReady}
+        onToggle={() => setOpen((current) => !current)}
+        onTools={openCustomTools}
+        onPositionChange={saveLauncherPosition}
+      />
     </div>
   );
 }

@@ -4,6 +4,22 @@ import { chromeExtensionSource } from "./source";
 
 afterEach(() => vi.unstubAllGlobals());
 describe("system readiness response", () => {
+  it("saves content-page geometry through the document-bound public settings route", async () => {
+    const sendMessage = vi.fn(async (request: { id: string }) => ({
+      version: 1,
+      id: request.id,
+      ok: true,
+      value: {},
+    }));
+    vi.stubGlobal("chrome", { runtime: { sendMessage } });
+    await chromeExtensionSource.savePageLayout?.({ launcher: { x: 24, y: 32 } });
+    expect(sendMessage).toHaveBeenCalledWith(
+      expect.objectContaining({
+        method: "settings.public.patch",
+        params: { patch: { pageLayout: { launcher: { x: 24, y: 32 } } } },
+      }),
+    );
+  });
   it("accepts the real pointer pace field without discarding the persisted usage setting", async () => {
     vi.stubGlobal("chrome", {
       runtime: {

@@ -30,40 +30,12 @@ test("surfaces active, recovered, and failed runs through the action badge and C
   const worker = await extension.worker();
   await expect.poll(() => worker.evaluate(() => chrome.action.getBadgeText({}))).toBe("1");
   await expect.poll(() => launcher.getAttribute("data-phase")).not.toBe("idle");
-  await expect
-    .poll(() => launcher.locator(".wa-fab-edge").evaluate((edge) => getComputedStyle(edge).display))
-    .toBe("block");
-  await expect
-    .poll(() =>
-      launcher.evaluate((button) => {
-        const edge = button.querySelector<HTMLElement>(".wa-fab-edge");
-        const figure = button.querySelector<HTMLElement>(".wa-fab-figure");
-        const logo = button.querySelector<HTMLElement>(".wa-fab-logo");
-        if (!edge || !figure || !logo) return null;
-        return {
-          edgeInset: getComputedStyle(edge).top,
-          edgeRadius: edge.querySelector("rect")?.getAttribute("rx"),
-          innerRadius: getComputedStyle(figure).borderRadius,
-          figureOverflow: getComputedStyle(figure).overflow,
-          logoScale: getComputedStyle(logo).transform,
-        };
-      }),
-    )
-    .toEqual({
-      edgeInset: "-3px",
-      edgeRadius: "15",
-      innerRadius: "14px",
-      figureOverflow: "hidden",
-      logoScale: "matrix(1.16, 0, 0, 1.16, 0, 0)",
-    });
-  await expect
-    .poll(() =>
-      launcher
-        .locator(".wa-fab-edge")
-        .locator(".wa-fab-edge__trail")
-        .evaluate((trail) => getComputedStyle(trail).animationName),
-    )
-    .toBe("wa-fab-orbit");
+  await expect(launcher.locator(".af-corners .af-c")).toHaveCount(4);
+  await expect(launcher.locator(".af-tile")).toBeVisible();
+  await expect(extension.page.locator(".wa-fab-anchor")).toHaveAttribute(
+    "data-state",
+    /waiting|running/u,
+  );
   await extension.page.getByRole("button", { name: "关闭 Web Assist" }).click();
   await expect
     .poll(() => launcher.getAttribute("aria-label"))
@@ -115,7 +87,10 @@ test("surfaces active, recovered, and failed runs through the action badge and C
 
     await expect.poll(() => worker.evaluate(() => chrome.action.getBadgeText({}))).toBe("!");
     await expect(launcher).toHaveAttribute("data-outcome", "error");
-    await expect(launcher.locator(".wa-fab-result-error")).toBeVisible();
+    await expect(extension.page.locator(".wa-fab-anchor")).toHaveAttribute("data-state", "error");
+    await expect
+      .poll(() => launcher.locator(".af-core").evaluate((core) => getComputedStyle(core).fill))
+      .toBe("rgb(248, 113, 113)");
     await expect(
       extension.page.getByRole("status").filter({ hasText: "Agent 任务失败" }),
     ).toBeVisible();

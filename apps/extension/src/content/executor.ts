@@ -32,6 +32,7 @@ import {
 } from "../features/research/annotation-renderer";
 import { createTextQuoteForText } from "../features/research/text-quote";
 import { abortableDelay } from "../platform/async/abortable-delay";
+import { pageUiStateFor } from "../platform/ui/page-ui-state";
 import { preferredScrollBehavior } from "../platform/ui/reduced-motion";
 import { waitForDocumentReady } from "./document-ready";
 import {
@@ -391,6 +392,7 @@ export class ContentPageExecutor {
   private operationPointerPace: "normal" | "demo" = "normal";
   private skillRecording: SkillRecordingController | undefined;
   private skillRecordingConversationId: string | undefined;
+  private readonly releasePageUi: () => void;
 
   constructor(
     private readonly document: Document,
@@ -428,6 +430,11 @@ export class ContentPageExecutor {
       options.nativeHttp,
     );
     this.pageContent = new PageContentService(document, documentId, (index) => this.resolve(index));
+    this.releasePageUi = pageUiStateFor(document).subscribe(() => {
+      if (!pageUiStateFor(document).snapshot()) return;
+      this.operationPointer?.dispose();
+      this.operationPointer = undefined;
+    });
   }
 
   snapshot(): PageSnapshot {
@@ -438,6 +445,7 @@ export class ContentPageExecutor {
   }
 
   dispose(): void {
+    this.releasePageUi();
     this.lifetime.abort(new PageControlError("STALE_TARGET", "页面执行器已关闭"));
     this.pageAutomation?.dispose("executor_dispose");
     this.lifecycleHooks?.dispose("executor_dispose");
@@ -487,7 +495,12 @@ export class ContentPageExecutor {
     this.network.observe(observers?.network);
   }
   private getOperationPointer(): AgentOperationPointer | undefined {
-    if (!this.operationPointerEnabled || this.lifetime.signal.aborted) return undefined;
+    if (
+      !this.operationPointerEnabled ||
+      this.lifetime.signal.aborted ||
+      pageUiStateFor(this.document).snapshot()
+    )
+      return undefined;
     if (this.operationPointer && !this.operationPointer.root.isConnected) {
       this.operationPointer.dispose();
       this.operationPointer = undefined;

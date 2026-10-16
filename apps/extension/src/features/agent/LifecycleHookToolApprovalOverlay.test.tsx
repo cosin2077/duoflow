@@ -18,6 +18,31 @@ const request: LifecycleHookToolApprovalRequestMessage = {
 afterEach(cleanup);
 
 describe("LifecycleHookToolApprovalOverlay", () => {
+  it("keeps pending requests without rendering or focusing them after page dismissal", async () => {
+    const decide = vi.fn(async () => true);
+    const source: LifecycleHookToolApprovalSource = {
+      subscribe(listener) {
+        listener([request]);
+        return () => undefined;
+      },
+      decide,
+    };
+    const onVisibilityChange = vi.fn();
+    const view = render(
+      <LifecycleHookToolApprovalOverlay source={source} onVisibilityChange={onVisibilityChange} />,
+    );
+    expect(screen.getByRole("alertdialog")).toBeVisible();
+    view.rerender(
+      <LifecycleHookToolApprovalOverlay
+        source={source}
+        enabled={false}
+        onVisibilityChange={onVisibilityChange}
+      />,
+    );
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    expect(onVisibilityChange).toHaveBeenLastCalledWith(false);
+    expect(decide).not.toHaveBeenCalled();
+  });
   it("requires a browser-trusted input event before submitting a decision", () => {
     const decide = vi.fn(async () => true);
     const source: LifecycleHookToolApprovalSource = {
