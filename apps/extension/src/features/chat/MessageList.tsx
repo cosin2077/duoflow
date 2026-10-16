@@ -600,6 +600,12 @@ export function MessageList({
                             traceDurationMs={message.traceDurationMs}
                             runDurationMs={message.runDurationMs}
                             streaming={messageStreaming}
+                            thinking={
+                              messageStreaming &&
+                              Boolean(message.reasoning?.trim()) &&
+                              !message.content.trim() &&
+                              !message.toolCalls?.length
+                            }
                             activity={messageStreaming ? activity : undefined}
                           />
                         ) : null}

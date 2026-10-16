@@ -4423,3 +4423,10 @@ button.is-copied {
   color: var(--wa-ink-soft);
   font-size: 0.75rem;
 }
+.wa-execution-trace-detail.is-live {
+  max-height: 8.5rem;
+  overflow-y: auto;
+  color: var(--wa-ink-soft);
+  font-size: 0.8rem;
+  white-space: pre-wrap;
+}
