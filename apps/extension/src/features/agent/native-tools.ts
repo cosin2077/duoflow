@@ -89,7 +89,7 @@ const manageCookies = defineTool(
     domain: { type: "string" },
     name: { type: "string" },
     value: { type: "string" },
-    url: { type: "string", format: "uri" },
+    url: { type: "string" },
     path: { type: "string" },
     expires: { type: "number" },
     httpOnly: { type: "boolean" },

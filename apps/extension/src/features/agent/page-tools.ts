@@ -1726,7 +1726,7 @@ export function registerPageTools(
       defineTool(
         "navigate",
         "在当前运行标签页导航到 HTTP(S) 地址并等待新文档",
-        objectParameters({ url: { type: "string", format: "uri" } }, ["url"]),
+        objectParameters({ url: { type: "string" } }, ["url"]),
         browserWrite,
       ),
       async (call) => {

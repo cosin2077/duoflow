@@ -899,7 +899,7 @@ export function registerResearchTools(
         "通过搜索服务提取公开网页正文",
         objectParameters(
           {
-            url: { type: "string", format: "uri" },
+            url: { type: "string" },
             max_chars: { type: "integer", minimum: 1, maximum: 50_000, default: 20_000 },
           },
           ["url"],
@@ -923,7 +923,7 @@ export function registerResearchTools(
         "浏览器直抓不允许重定向的公网 IP HTTP(S) 文本；域名请使用 Companion 或 Server 抓取",
         objectParameters(
           {
-            url: { type: "string", format: "uri" },
+            url: { type: "string" },
             max_chars: { type: "integer", minimum: 1, maximum: 200_000, default: 50_000 },
           },
           ["url"],

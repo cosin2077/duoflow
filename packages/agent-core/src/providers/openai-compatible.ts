@@ -1,7 +1,13 @@
 import { createId, ProviderProfileSchema } from "@web-assist/contracts";
 import { z } from "zod";
 import { ProviderStreamError, providerStreamError, redactProviderErrorText } from "./errors";
-import { commonHeaders, endpoint, fetchProviderStream, requireApiKey } from "./shared";
+import {
+  commonHeaders,
+  endpoint,
+  fetchProviderStream,
+  requireApiKey,
+  sanitizeToolSchema,
+} from "./shared";
 import { parseEventStream, parseProviderJson } from "./sse";
 import type {
   ModelContentPart,
@@ -250,7 +256,7 @@ export class OpenAiCompatibleProvider implements ModelProvider {
               function: {
                 name: tool.name,
                 description: tool.description,
-                parameters: tool.parameters,
+                parameters: sanitizeToolSchema(tool.parameters),
               },
             })),
             ...(request.maxOutputTokens === undefined

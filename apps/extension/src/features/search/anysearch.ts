@@ -110,7 +110,7 @@ export class AnySearchProvider implements SearchProvider {
 
   constructor(options: AnySearchProviderOptions = {}) {
     this.apiKeys = parseApiKeys(options.apiKey);
-    this.fetchImplementation = options.fetch ?? fetch;
+    this.fetchImplementation = options.fetch ?? ((input, init) => fetch(input, init));
   }
 
   async search(input: SearchQuery, signal: AbortSignal): Promise<SearchResult> {
@@ -239,7 +239,7 @@ export class DynamicAnySearchProvider implements SearchProvider {
   private readonly fetchImplementation: typeof fetch;
 
   constructor(private readonly options: DynamicAnySearchProviderOptions) {
-    this.fetchImplementation = options.fetch ?? fetch;
+    this.fetchImplementation = options.fetch ?? ((input, init) => fetch(input, init));
   }
 
   private async current(): Promise<AnySearchProvider> {

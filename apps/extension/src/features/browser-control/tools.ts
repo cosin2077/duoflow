@@ -119,7 +119,7 @@ export function registerBrowserControlTools(
         "browser_tab_open",
         "原生打开任意 Chrome 可访问目标，包括普通网页和受保护浏览器页面",
         objectParameters({
-          url: { type: "string", format: "uri" },
+          url: { type: "string" },
           active: { type: "boolean", default: true },
           window_id: { type: "integer", minimum: 0 },
         }),
