@@ -577,7 +577,8 @@ export class ToolDispatcher {
           ok: false,
           error: domainError(
             error.code,
-            error.code === "STALE_TARGET" ? "页面文档已更新，请重新读取" : "页面 RPC 调用失败",
+            error.code === "STALE_TARGET" ? "页面文档已更新，请重新读取"
+              : "页面暂时没有响应（可能正在加载或跳转），稍后可重试",
             error.retryable,
           ),
         };

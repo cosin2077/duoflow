@@ -296,6 +296,7 @@ export function ConversationMenu({
       ? conversationSearchState.results
       : []
     : conversations
+        .filter((conversation) => !isEmptyDraftConversation(conversation, activeRunId))
         .filter(
           (conversation) =>
             conversationStatus === "all" ||
@@ -698,7 +699,7 @@ export function ConversationMenu({
                           >
                             <span className="wa-conversation-item-copy">
                               <span className="wa-conversation-title-line">
-                                <strong>{conversation.title}</strong>
+                                <strong title={conversation.title}>{conversation.title}</strong>
                                 {conversation.fileCount && conversation.fileCount > 0 ? (
                                   <span
                                     className="wa-conversation-files"
@@ -713,6 +714,13 @@ export function ConversationMenu({
                               </span>
                               <small>
                                 {activeStatuses.includes(conversation.status) ? "运行中" : "已保存"}
+                                {" · "}
+                                <time
+                                  className="wa-conversation-time"
+                                  dateTime={new Date(conversation.updatedAt).toISOString()}
+                                >
+                                  {formatConversationTime(conversation.updatedAt)}
+                                </time>
                               </small>
                               {snippet ? (
                                 <small className="wa-conversation-snippet">{snippet}</small>
@@ -1029,4 +1037,30 @@ export function ConversationMenu({
       ) : null}
     </div>
   );
+}
+
+/** A never-used 新对话 (no user message, nothing queued, not running) is noise in history. */
+export function isEmptyDraftConversation(
+  conversation: ConversationListItem,
+  activeRunId?: string,
+): boolean {
+  if (conversation.runId === activeRunId) return false;
+  if (conversation.messages === undefined) return false;
+  if (activeStatuses.includes(conversation.status)) return false;
+  if ((conversation.queueCount ?? 0) > 0 || (conversation.fileCount ?? 0) > 0) return false;
+  return !conversation.messages.some((message) => message.role === "user");
+}
+
+export function formatConversationTime(timestamp: number, now = Date.now()): string {
+  const date = new Date(timestamp);
+  const today = new Date(now);
+  const pad = (value: number) => String(value).padStart(2, "0");
+  const time = `${pad(date.getHours())}:${pad(date.getMinutes())}`;
+  if (date.toDateString() === today.toDateString()) return time;
+  const yesterday = new Date(now - 86_400_000);
+  if (date.toDateString() === yesterday.toDateString()) return `昨天 ${time}`;
+  const day = `${date.getMonth() + 1}月${date.getDate()}日`;
+  return date.getFullYear() === today.getFullYear()
+    ? `${day} ${time}`
+    : `${date.getFullYear()}年${day}`;
 }

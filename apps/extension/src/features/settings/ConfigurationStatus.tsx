@@ -2,7 +2,13 @@ import type { SettingsSnapshot } from "@web-assist/contracts";
 import { WebAssistIcon } from "../chat/WebAssistIcon";
 import { findActiveProvider } from "./model";
 
-export function ConfigurationStatus({ settings }: { settings: SettingsSnapshot }) {
+export function ConfigurationStatus({
+  settings,
+  loaded = true,
+}: {
+  settings: SettingsSnapshot;
+  loaded?: boolean;
+}) {
   const provider = findActiveProvider(settings);
   const companion = settings.permissions.companion.enabled;
   const server = Boolean(settings.services.server.url);
@@ -21,7 +27,7 @@ export function ConfigurationStatus({ settings }: { settings: SettingsSnapshot }
           </span>
           <span className="wa-status-copy">
             <strong>模型</strong>
-            <small>{provider ? `已配置 · ${provider.name}` : "未配置"}</small>
+            <small>{!loaded ? "读取中…" : provider ? `已配置 · ${provider.name}` : "未配置"}</small>
           </span>
         </div>
         <div className={server || companion ? "is-ready" : undefined}>
@@ -30,7 +36,13 @@ export function ConfigurationStatus({ settings }: { settings: SettingsSnapshot }
           </span>
           <span className="wa-status-copy">
             <strong>服务</strong>
-            <small>{server ? "HTTP Server" : companion ? "Native Companion" : "未配置"}</small>
+            <small>{!loaded
+                ? "读取中…"
+                : server
+                  ? "HTTP Server"
+                  : companion
+                    ? "Native Companion"
+                    : "未连接（可选）"}</small>
           </span>
         </div>
         <div className={drive ? "is-ready" : undefined}>

@@ -1922,7 +1922,7 @@
 }
 .wa-conversation-item-copy strong {
   color: var(--wa-ink);
-  font-size: 0.78rem;
+  font-size: 0.84rem;
 }
 .wa-conversation-item-copy small {
   font-size: 0.66rem;
@@ -4429,4 +4429,15 @@ button.is-copied {
   color: var(--wa-ink-soft);
   font-size: 0.8rem;
   white-space: pre-wrap;
+}
+
+.wa-conversation-item-copy strong {
+  /* Two-line clamp so long titles are readable instead of cut at one line. */
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  white-space: normal;
+}
+.wa-conversation-time {
+  font-variant-numeric: tabular-nums;
 }
