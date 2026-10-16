@@ -15,6 +15,12 @@ import type { ResolvedArtifact } from "../artifacts/service";
 import type { ClipEntry } from "../research/clips";
 import type { ApprovalScope } from "../tools/approval-scope";
 import { ActionMenu } from "./ActionMenu";
+import {
+  conversationJson,
+  conversationMarkdown,
+  downloadText,
+  exportFileBase,
+} from "./conversation-download";
 import { ActivityBar } from "./ActivityBar";
 import { ApprovalPrompt } from "./ApprovalPrompt";
 import { AttachmentDropOverlay, useAttachmentDrop } from "./AttachmentDropZone";
@@ -340,6 +346,40 @@ export function ChatShell({
             <WebAssistIcon name="plus" aria-hidden="true" />
           </button>
           <ActionMenu label="更多对话操作" inline>
+            <button
+              type="button"
+              className="wa-header-button"
+              aria-label="导出会话为 Markdown"
+              title="导出 Markdown"
+              disabled={messages.length === 0}
+              onClick={() =>
+                downloadText(
+                  `${exportFileBase(title ?? "Web Assist")}.md`,
+                  conversationMarkdown(title ?? "Web Assist 会话", messages),
+                  "text/markdown",
+                )
+              }
+            >
+              <WebAssistIcon name="download" aria-hidden="true" />
+            </button>
+            <button
+              type="button"
+              className="wa-header-button"
+              aria-label="导出会话为 JSON"
+              title="导出 JSON"
+              disabled={messages.length === 0}
+              onClick={() =>
+                downloadText(
+                  `${exportFileBase(title ?? "Web Assist")}.json`,
+                  conversationJson(title ?? "Web Assist 会话", messages),
+                  "application/json",
+                )
+              }
+            >
+              <span className="wa-header-text" aria-hidden="true">
+                {"{}"}
+              </span>
+            </button>
             <button
               type="button"
               className="wa-header-button"
