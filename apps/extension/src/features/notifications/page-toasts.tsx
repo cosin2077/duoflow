@@ -71,12 +71,18 @@ function ToastIcon({ kind }: { kind: PageToast["kind"] }) {
 function PageToastItem({ toast, onDismiss }: { toast: PageToast; onDismiss(id: string): void }) {
   const timer = useRef<number | undefined>(undefined);
   const durationMs =
-    toast.persistent === true || (toast.persistent === undefined && toast.kind === "error")
+    toast.persistent === true
       ? 0
       : Math.max(
           0,
           toast.durationMs ??
-            (toast.kind === "warning" ? 7_000 : toast.kind === "success" ? 3_000 : 4_000),
+            (toast.kind === "error"
+              ? 8_000
+              : toast.kind === "warning"
+                ? 6_000
+                : toast.kind === "success"
+                  ? 3_000
+                  : 4_000),
         );
   const remaining = useRef(durationMs);
   const startedAt = useRef(0);

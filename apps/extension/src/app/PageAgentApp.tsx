@@ -607,6 +607,8 @@ export function PageAgentApp({
     runtimeTaskSource ?? (typeof chrome === "undefined" ? undefined : chromeRuntimeTaskSource);
   const rootRef = useRef<HTMLDivElement>(null);
   const [open, setOpen] = useState(false);
+  const panelOpenRef = useRef(false);
+  panelOpenRef.current = open;
   const [pageVisible, setPageVisible] = useState(() => !document.hidden);
   const [unseenLauncherOutcomes, setUnseenLauncherOutcomes] = useState<
     ReadonlyMap<string, Exclude<PageAgentLauncherOutcome, undefined>>
@@ -1014,6 +1016,13 @@ export function PageAgentApp({
       if (!previous) return;
       const toast = pageToastForTransition(previous, run, eventType);
       if (!toast) return;
+      // The open conversation already shows the outcome inline (single error surface).
+      if (
+        panelOpenRef.current &&
+        run.id === selectedRunId.current &&
+        (toast.kind === "error" || toast.kind === "success")
+      )
+        return;
       setPageToasts((current) => upsertPageToast(current, toast));
     },
     [],
@@ -1997,6 +2006,8 @@ export function PageAgentApp({
     };
   }, [browserAgentSource, showUsageStats, usageLimits, session?.run.id]);
 
+  // A failed run is reported once: inline by its error notice when present (ChatShell
+  // then hides this footer); otherwise this generic guidance is the only surface.
   const visibleAgentError =
     agentError ??
     (session?.run.status === "failed" ? "Agent 运行失败，请检查模型配置和网络后重试" : undefined);

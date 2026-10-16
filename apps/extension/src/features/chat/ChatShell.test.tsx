@@ -848,8 +848,33 @@ describe("MessageList", () => {
 
     render(<MessageList messages={[notice]} />);
 
-    expect(screen.getByRole("alert")).toHaveTextContent("请求失败：模型服务暂时不可用");
+    expect(screen.getByRole("alert")).toHaveTextContent("模型服务暂时不可用");
     expect(screen.queryByRole("group", { name: "消息操作" })).not.toBeInTheDocument();
+  });
+
+  it("offers retry, edit-resend, settings and details on the latest failure only", async () => {
+    const user = userEvent.setup();
+    const ask = message("user", "总结页面");
+    const notice = CanonicalMessageSchema.parse({
+      ...message("system", "请求失败：Provider HTTP 401: unauthorized"),
+      kind: "notice",
+      noticeLevel: "error",
+    });
+    const onEdit = vi.fn(async () => true);
+    const onOpenSettings = vi.fn();
+    render(
+      <MessageList messages={[ask, notice]} onEdit={onEdit} onOpenSettings={onOpenSettings} />,
+    );
+
+    expect(screen.getByRole("alert")).toHaveTextContent("API 密钥无效或已过期");
+    await user.click(screen.getByRole("button", { name: "详情" }));
+    expect(screen.getByText("Provider HTTP 401: unauthorized")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "打开设置" }));
+    expect(onOpenSettings).toHaveBeenCalled();
+    await user.click(screen.getByRole("button", { name: "重试" }));
+    expect(onEdit).toHaveBeenCalledWith(ask, "总结页面");
+    await user.click(screen.getByRole("button", { name: "编辑后重发" }));
+    expect(screen.getByDisplayValue("总结页面")).toBeInTheDocument();
   });
 
   it("renders only approved Markdown images without leaking the page referrer", () => {

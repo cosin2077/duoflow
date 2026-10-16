@@ -21,6 +21,7 @@ import { AttachmentDropOverlay, useAttachmentDrop } from "./AttachmentDropZone";
 import { Composer, type ComposerProps } from "./Composer";
 import { type ConversationListItem, ConversationMenu } from "./ConversationMenu";
 import type { ConversationDraftController } from "./draft-controller";
+import { presentError } from "./error-presentation";
 import { FileWorkspaceDialog } from "./FileWorkspaceDialog";
 import { type MessageActionResult, MessageList } from "./MessageList";
 import { MessageQueue } from "./MessageQueue";
@@ -242,6 +243,8 @@ export function ChatShell({
     if (accepted !== false) setFollowRequest((current) => current + 1);
     return accepted;
   };
+  const lastMessage = messages.at(-1);
+  const lastMessageIsError = lastMessage?.kind === "notice" && lastMessage.noticeLevel === "error";
   const handleRegenerate = onRegenerate
     ? async (message: CanonicalMessage) => {
         const accepted = await onRegenerate(message);
@@ -398,6 +401,7 @@ export function ChatShell({
         streaming={active.includes(status)}
         stopping={stopping}
         activity={activity}
+        onOpenSettings={onOpenSettings}
         onEmptyPrompt={(prompt) => {
           setShortcutError(undefined);
           void draftController
@@ -432,9 +436,10 @@ export function ChatShell({
           </div>
         </div>
       ) : null}
-      {error ? (
+      {error && !lastMessageIsError ? (
         <p className="wa-agent-error" role="alert">
-          {error}
+          {presentError(error).summary}
+          {presentError(error).hint ? `，${presentError(error).hint}` : ""}
         </p>
       ) : null}
       {shortcutError ? (
