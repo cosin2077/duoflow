@@ -197,6 +197,26 @@ function clickTargetRisk(element: Element): ClickAtTargetResolution["risk"] {
     : "page-reversible";
 }
 
+/** Enter on a form field (or Ctrl/Cmd+Enter in a textarea/editor) can submit; treat as a commit. */
+export function keyTargetRisk(
+  element: Element,
+  key: string,
+  modifiers: readonly string[],
+): "page-reversible" | "page-commit" {
+  if (!/^(enter|numpadenter)$/iu.test(key)) return "page-reversible";
+  if (element.closest("form")) return "page-commit";
+  const editable =
+    element instanceof HTMLInputElement ||
+    element instanceof HTMLTextAreaElement ||
+    (element instanceof HTMLElement && element.isContentEditable);
+  if (!editable) return clickTargetRisk(element) === "page-commit" ? "page-commit" : "page-reversible";
+  // Single-line inputs and chat-style editors commonly send on Enter.
+  if (element instanceof HTMLTextAreaElement && modifiers.length === 0) return "page-reversible";
+  return "page-commit";
+}
+
+export { clickTargetRisk };
+
 function elementText(element: Element): string {
   if (isSensitiveField(element)) {
     throw new PageControlError("PERMISSION_DENIED", "拒绝读取敏感字段");
@@ -532,6 +552,10 @@ export class ContentPageExecutor {
   async click(command: ClickCommand): Promise<ClickOutcome> {
     const parsed = ClickCommandSchema.parse({ type: "click", ...command });
     const target = this.resolve(parsed.index, parsed.revision);
+    // Fail closed: submit/commit clicks run only when the background vouches for approval.
+    if (!parsed.commitApproved && clickTargetRisk(target) === "page-commit") {
+      throw new PageControlError("PERMISSION_DENIED", "该点击可能提交表单或产生不可撤销操作，需要用户批准后执行");
+    }
     target.scrollIntoView?.({ block: "center", inline: "center" });
     const bounds = target.getBoundingClientRect();
     const x = bounds.left + bounds.width / 2;
@@ -577,6 +601,19 @@ export class ContentPageExecutor {
     switch (command.type) {
       case "snapshot":
         return this.snapshot();
+      case "classifyTarget": {
+        const target =
+          command.index === undefined
+            ? (this.document.activeElement ?? this.document.body)
+            : this.resolve(command.index, command.revision);
+        return {
+          risk:
+            command.key === undefined
+              ? clickTargetRisk(target)
+              : keyTargetRisk(target, command.key, command.modifiers),
+          hit: hitDescription(target).slice(0, 200),
+        };
+      }
       case "click":
         return this.click(command);
       case "clickAt":
@@ -599,6 +636,10 @@ export class ContentPageExecutor {
           command.index === undefined
             ? (this.document.activeElement ?? this.document.body)
             : this.resolve(command.index, command.revision);
+        // Fail closed: a submitting key needs the background to vouch for approval.
+        if (!command.commitApproved && keyTargetRisk(target, command.key, command.modifiers) === "page-commit") {
+          throw new PageControlError("PERMISSION_DENIED", "该按键可能提交表单或发送内容，需要用户批准后执行");
+        }
         this.showOperationPointer(target, "按键");
         try {
           pressElementKey(target, command.key, command.modifiers);

@@ -27,7 +27,10 @@ import { z } from "zod";
 import { type AgentStorageAdapter, AgentStorageService } from "../src/features/agent/agent-storage";
 import { createCallableScriptExecutor } from "../src/features/agent/callable-script-executor";
 import { loadCompanionTools } from "../src/features/agent/companion-tools";
-import { evaluateCoordinateClickApproval } from "../src/features/agent/coordinate-click-approval";
+import {
+  evaluateCommitActionApproval,
+  evaluateCoordinateClickApproval,
+} from "../src/features/agent/coordinate-click-approval";
 import { createFailureReflector } from "../src/features/agent/failure-reflection";
 import { FileSystemService } from "../src/features/agent/file-system";
 import { reconcileFileSystemCall } from "../src/features/agent/file-system-tools";
@@ -2511,6 +2514,8 @@ export default defineBackground(() => {
             return { context: await scriptApprovalContext(scriptTools, call, context) };
           const requirement = await toolDispatcher.approvalRequirement(call, context);
           if (requirement) return requirement;
+          // Round 4 P0: submit-like clicks / Enter must pause for approval (fail closed).
+          if (await evaluateCommitActionApproval(pageCommandSender, call, context)) return true;
           return evaluateCoordinateClickApproval(pageCommandSender, call, context);
         },
         authorizeTool: issueExactToolGrant,

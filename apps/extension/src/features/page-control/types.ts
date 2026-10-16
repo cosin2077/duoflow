@@ -28,6 +28,8 @@ export const ClickCommandSchema = z
     button: z.enum(["left", "right", "middle"]).default("left"),
     clickCount: z.number().int().min(1).max(3).default(1),
     modifiers: z.array(ModifierSchema).max(4).default([]),
+    /** Set by the background only when policy allowed a page-commit click (approval/autonomous). */
+    commitApproved: z.boolean().optional(),
   })
   .strict();
 const ClickAtCoordinateFields = {
@@ -99,6 +101,7 @@ export const PressKeyCommandSchema = z
     revision: z.number().int().positive().optional(),
     key: z.string().min(1).max(64),
     modifiers: z.array(ModifierSchema).max(4).default([]),
+    commitApproved: z.boolean().optional(),
   })
   .strict();
 export const SelectOptionCommandSchema = z
@@ -673,7 +676,26 @@ const MonitorObserveCommandSchema = z
   .object({ type: z.literal("observeMonitor"), selector: z.string().trim().min(1).max(1000) })
   .strict();
 
+/** Read-only risk probe used by the approval policy before click_element / press_key. */
+export const ClassifyTargetCommandSchema = z
+  .object({
+    type: z.literal("classifyTarget"),
+    index: z.number().int().positive().optional(),
+    revision: z.number().int().positive().optional(),
+    key: z.string().min(1).max(64).optional(),
+    modifiers: z.array(ModifierSchema).max(4).default([]),
+  })
+  .strict();
+export const TargetRiskSchema = z
+  .object({
+    risk: z.enum(["page-reversible", "navigation", "page-commit"]),
+    hit: z.string().max(200),
+  })
+  .strict();
+export type TargetRisk = z.infer<typeof TargetRiskSchema>;
+
 export const PageCommandSchema = z.discriminatedUnion("type", [
+  ClassifyTargetCommandSchema,
   ValidatePasswordTargetCommandSchema,
   MonitorObserveCommandSchema,
   SnapshotCommandSchema,

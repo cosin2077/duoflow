@@ -46,3 +46,11 @@
 | 3.5 | P2 | 空标签页侧栏仍显示“准备任务 准备上下文” | ✅ | 未开始的会话（created）不显示活动条。 |
 | 3.6 | P2 | 源码视图英文 “The pageSource permission is disabled” | ✅ | 中文提示并指向设置位置。 |
 | 3.7–3.15 | P2/P3 | 首响应慢无流式、导航点击审批策略、“任务运行中”不可点、长粘贴 Enter、双面板不同步、状态胶囊滞留、chrome:// 失败后输入残留、等宽字体、chips 出现在 chrome:// | ⏳ | 排在 round 2 之前按优先级处理。 |
+
+## Round 4（17:18，写操作 / 多步 / 渲染 / SW 错误）
+
+| # | 级别 | 问题 | 状态 | 处理 |
+| --- | --- | --- | --- | --- |
+| 4.1 | P0 | 智能保护下点击表单提交未经审批即发出 POST（审批 fail-open） | ✅ | 根因：`click_element`/`press_key` 属于中风险可逆写，只有 `click_at` 做了提交识别。现在：① 后台审批策略对 `click_element` 与 Enter 类 `press_key` 先向页面询问目标风险（`classifyTarget`），提交按钮/表单内按钮/提交语义按钮/表单内或单行输入的 Enter 一律暂停等待审批；**询问失败也按需要审批处理**（fail-closed）。② 内容脚本二次把关：没有后台背书（`commitApproved`，仅在已审批/自动执行/完全访问时为真）的提交点击或 Enter 直接拒绝。③ 审批授予后 dispatcher 会识别外部策略要求的授权。回归测试：`commit-action-approval.test.ts`、`executor.test.ts`（httpbin 式表单 submit 事件不触发）。审批卡无法打开时任务保持暂停，不会继续执行。 |
+| 4.2 | P2 | SW 日志 “[object Object]”、Hook 启动失败、HN CSP 阻止状态 svg 等 | ⏳ | 下一批。 |
+| 4.3–4.14 | P2/P3 | 见 round4.md | ⏳ | |

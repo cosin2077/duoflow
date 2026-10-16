@@ -688,6 +688,7 @@ describe("complete browser Agent tools", () => {
       {
         type: "click",
         index: 2,
+        commitApproved: false,
         button: "left",
         clickCount: 1,
         modifiers: [],
@@ -704,7 +705,7 @@ describe("complete browser Agent tools", () => {
         modifiers: ["ctrl"],
       },
       { type: "input", index: 3, value: "Web Assist" },
-      { type: "pressKey", key: "Enter", modifiers: ["ctrl"] },
+      { type: "pressKey", commitApproved: false, key: "Enter", modifiers: ["ctrl"] },
       { type: "selectOption", index: 4, values: ["China"] },
       {
         type: "drag",

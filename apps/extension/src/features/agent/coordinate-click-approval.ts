@@ -1,6 +1,10 @@
 import type { ToolCall } from "@web-assist/contracts";
 
-import { ClickAtTargetResolutionSchema, type PageCommand } from "../page-control/types";
+import {
+  ClickAtTargetResolutionSchema,
+  type PageCommand,
+  TargetRiskSchema,
+} from "../page-control/types";
 import type { DispatchContext } from "../tools/dispatcher";
 import { ClickAtArgumentsSchema, type PageCommandSender } from "./page-tools";
 
@@ -31,4 +35,50 @@ export async function evaluateCoordinateClickApproval(
       hit: resolution.hit,
     },
   };
+}
+
+/**
+ * Guarded-mode policy for indexed clicks and key presses: anything that may submit a form or
+ * commit an irreversible action pauses for approval. Classification failures fail CLOSED.
+ */
+export async function evaluateCommitActionApproval(
+  send: PageCommandSender,
+  call: ToolCall,
+  context: DispatchContext,
+): Promise<boolean> {
+  if (context.mode !== "guarded" || !context.target) return false;
+  if (call.name !== "click_element" && call.name !== "press_key") return false;
+  if (
+    context.fullAccessEnabled === true &&
+    (context.surface ?? "agent") === "agent" &&
+    context.source === "user"
+  ) {
+    return false;
+  }
+  const args = (call.arguments ?? {}) as Record<string, unknown>;
+  const index = typeof args.idx === "number" ? args.idx : undefined;
+  const revision = typeof args.revision === "number" ? args.revision : undefined;
+  const key = call.name === "press_key" && typeof args.key === "string" ? args.key : undefined;
+  if (call.name === "press_key" && (key === undefined || !/^(enter|numpadenter)$/iu.test(key))) {
+    return false;
+  }
+  const modifiers = Array.isArray(args.modifiers)
+    ? args.modifiers.filter((value): value is "shift" | "ctrl" | "alt" | "meta" =>
+        ["shift", "ctrl", "alt", "meta"].includes(String(value)),
+      )
+    : [];
+  try {
+    const result = TargetRiskSchema.parse(
+      await send(context.target, {
+        type: "classifyTarget",
+        ...(index === undefined ? {} : { index }),
+        ...(revision === undefined ? {} : { revision }),
+        ...(key === undefined ? {} : { key }),
+        modifiers,
+      }),
+    );
+    return result.risk === "page-commit";
+  } catch {
+    return true;
+  }
 }
