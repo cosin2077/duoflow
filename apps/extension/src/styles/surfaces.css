@@ -3843,3 +3843,21 @@ select:focus-visible {
   min-width: 0;
   flex: 1;
 }
+/* Round 4: keep the category tabs clear of the toolbar on narrow widths so a
+   tab click can never land on the 显示高级 / 紧凑 controls. */
+.wa-settings-advanced-control {
+  justify-self: start;
+  width: max-content;
+}
+.wa-settings-category-nav {
+  position: relative;
+  z-index: 1;
+}
+@media (max-width: 720px) {
+  .wa-settings-toolbar {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  .wa-settings-toolbar > .wa-density-toolbar {
+    grid-column: 1 / -1;
+  }
+}
