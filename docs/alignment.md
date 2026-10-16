@@ -1,10 +1,10 @@
 # 上游对齐与完整性清单
 
-本轮固定 **b84e93b4f13487733ecf39aa9f45e820ac655ad0：Client 0.79.12 / Server 0.23.0**。读取Git对象并禁用replacement，两次完整快照一致后更新机器证据。本项目扩展版本为0.79.12；本轮未push、deploy或修改上游。
+本轮固定 **515c4a42649967f8593019dbb00a8869ed46a34e：Client 0.81.0 / Server 0.23.0**。读取Git对象并禁用replacement，两次完整快照一致后更新机器证据。本项目扩展版本为0.81.0；本轮未push、deploy或修改上游。
 
 ## 功能对齐总览（实现优先）
 
-这里回答“功能有没有、哪里仍缺实现”；下方源码账本回答“有没有完成整区验收”。**52个待验收区域不等于52个功能未实现。** 当前74个上游工具（71个直接defineTool，另3个为ask_user/render_ui/run_js）均有对应注册/配置入口，模型、页面Agent、会话、脚本、文件、备份、Apps、Server及Companion主体已实现；工具集合会按权限与组件配置裁剪。存在入口不代表所有参数和输出分支已对齐。
+这里回答“功能有没有、哪里仍缺实现”；下方源码账本回答“有没有完成整区验收”。**53个待验收区域不等于53个功能未实现。** 当前74个上游工具（71个直接defineTool，另3个为ask_user/render_ui/run_js）均有对应注册/配置入口，模型、页面Agent、会话、脚本、文件、备份、Apps、Server及Companion主体已实现；工具集合会按权限与组件配置裁剪。存在入口不代表所有参数和输出分支已对齐。
 
 ### 全部上游工具
 
@@ -69,6 +69,16 @@
 
 下一阶段继续细读模型处理/结果、文件、研究、脚本管理和会话交互的业务返回与失败分支；本表仅把上述具体缺口标为修正，不提升整区验收状态。
 
+## 0.80.0—0.81.0 新增与独立使用修正
+
+- 当前页关闭：页面设置提供明确二次确认，默认聚焦取消；等待挂起设置保存，失败可重试。状态仅存在文档内存；主/Inline/选区界面、模态审批和操作指针隐藏，Worker 任务继续。快捷键、Shell 入口和 SPA 自愈不能重开；刷新创建新文档后恢复，其他标签页不受影响。
+- FAB：原生 React 组件承接 N3 图形、胶囊和动画，统一快照决定运行、等待、审批/待回复、中断、成功与失败；排除临时任务，等待回复不记作完成。64px 图标、左右吸边、44px 独立工具入口、原生键盘与焦点恢复；取消/失去捕获/其他指针不会保存或误点。布局沿用原生设置，工具入口在空目录时也保留以便配置。
+- 独立性缺口：布局从内容页不可调用的特权接口改走现有文档鉴权公共设置路由，失败可见；忙碌 FAB 保持图形与可点击入口，不被通用加载样式覆盖；面板层级高于 FAB 提示，发送组内边距对齐上游。
+- 站点状态：补 focus/pageshow、克隆/替换 favicon 元数据恢复及前台晚到结果拦截，保留宿主自行更新的图标。
+- 脚本：目标验证、资源读取、授权初始化和注入前复核共用整体超时/取消；准备超时立即返回并撤销授权，晚到准备不进入执行。复用模型处理的取消等待函数，注入前再查租约。
+
+本轮仅确认当前上游增量和具体缺口。74 工具 schema、Server 源码和 UI 参考 PNG 未变；行为文件增为79。源hash变化后原鼠标区域的 Oracle 状态降级，当前 Client 42 unreviewed / 11 mapped / 1 native，**53 区域待整区验收**；Server 36 source / 2 native。局部回归与一张空面板视觉对照不能替代全部双运行时行为验证。
+
 ## 0.79.9—0.79.12新增功能
 
 | 新增合同 | 本项目实现与边界 |
@@ -127,12 +137,12 @@
 
 | 对象 | 当前固定证据 |
 | --- | --- |
-| Client源码 | SHA256 `7e46a9cf88290d9781726e586079419838e1c7cd2f1391296f9f96610675c3b2` |
+| Client源码 | SHA256 `f9069751513616ae2a2e1b7b3c0f6e2f2ca4a1a97a6783afeea35fa06d1534ce` |
 | 实际工具合同 | 74项；SHA256 `9e303582eb45908e32c3993ac5b972344594d701cb0328e55a0218d94055f099` |
-| 上游行为文件 | 78文件；SHA256 `fe9e8eff31608ee487f456a17aea8bed25e8001e0ea1a4e7a556591d97bfa8a8`；不是已全部双运行时验收 |
+| 上游行为文件 | 79文件；SHA256 `9522f5739032725f34ac7cc956b3f866c38214e72b1bd17f699da57c8f393c17`；不是已全部双运行时验收 |
 | Server源码 | 38文件；SHA256 `7bcbda7d5019d5c0df33c11223d427262f611b284e2de8cdaba343ec23893954`；36运行AST相同、2登记原生差异 |
-| 源码账本 | 39文件、92区域、81,349行；Client41unreviewed/11mapped/1oracle/1native；Server36source/2native |
-| 历史Oracle | 原0.77.1网络/console/Archive比较显式固定c2c8c47；新默认Oracle固定0.79.12，历史通过不继承到新源码 |
+| 源码账本 | 39文件、92区域、81,475行；Client42unreviewed/11mapped/1native；Server36source/2native |
+| 历史Oracle | 原0.77.1网络/console/Archive比较显式固定c2c8c47；新默认Oracle固定0.81.0，历史0.79.12单独固定b84e93b；历史通过不继承到新源码 |
 
 机器细节见[source ledger](upstream-source-ledger.json)与[surface index](upstream-surface-index.json)。人工清单保留本地入口供复核，变动区域不继承旧完成状态；mapped仅证明源码/路径映射。全面完成必须每区包含可观察行为、失败恢复及适用视觉证据。
 
@@ -176,7 +186,7 @@ Shadow DOM和原生document_start注入；不可变fileRef历史；研究锚点�
 | `annotations` | mapped | [annotation-renderer.ts](../apps/extension/src/features/research/annotation-renderer.ts)、[annotation-v3.ts](../apps/extension/src/features/research/annotation-v3.ts) | 完整行为/恢复/适用视觉 |
 | `conversation-anchors` | unreviewed | [research-anchors.ts](../apps/extension/src/features/research/research-anchors.ts)、[anchor-deletion.ts](../apps/extension/src/features/research/anchor-deletion.ts) | 完整行为/恢复/适用视觉 |
 | `selection-toolbar` | mapped | [selection-toolbar.tsx](../apps/extension/src/features/research/selection-toolbar.tsx)、[selection-operation-marker.ts](../apps/extension/src/features/research/selection-operation-marker.ts) | 完整行为/恢复/适用视觉 |
-| `mouse-activity` | oracle-verified | [mouse-activity.ts](../apps/extension/src/content/mouse-activity.ts)、[executor.ts](../apps/extension/src/content/executor.ts) | 完整行为/恢复/适用视觉 |
+| `mouse-activity` | unreviewed | [mouse-activity.ts](../apps/extension/src/content/mouse-activity.ts)、[executor.ts](../apps/extension/src/content/executor.ts) | 完整行为/恢复/适用视觉 |
 | `annotation-toolbar` | unreviewed | [research-anchor-icons.tsx](../apps/extension/src/features/research/research-anchor-icons.tsx)、[PageAgentApp.tsx](../apps/extension/src/app/PageAgentApp.tsx) | 完整行为/恢复/适用视觉 |
 | `translation` | unreviewed | [translation.ts](../apps/extension/src/features/research/translation.ts)、[inline-agent.tsx](../apps/extension/src/features/research/inline-agent.tsx) | 完整行为/恢复/适用视觉 |
 | `inline-agent` | unreviewed | [inline-agent.tsx](../apps/extension/src/features/research/inline-agent.tsx)、[research-anchors.ts](../apps/extension/src/features/research/research-anchors.ts) | 完整行为/恢复/适用视觉 |
