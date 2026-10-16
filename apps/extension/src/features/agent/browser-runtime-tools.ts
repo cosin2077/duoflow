@@ -282,7 +282,7 @@ export function registerBrowserRuntimeTools(
         "在后台新标签页启动独立 Agent 任务；fire-and-forget 立即返回，任务到达成功、失败或中止终态后自动关闭标签页；wait 超时返回 pending 且任务继续运行",
         objectParameters(
           {
-            url: { type: "string", format: "uri" },
+            url: { type: "string" },
             instruction: { type: "string" },
             wait: { type: "boolean", default: false },
           },
@@ -362,7 +362,7 @@ export function registerBrowserRuntimeTools(
         "浏览器直抓不允许重定向且不超过 20 MiB 的公网 IP HTTP(S) 文件；域名请使用 Companion 或 Server",
         objectParameters(
           {
-            url: { type: "string", format: "uri" },
+            url: { type: "string" },
             filename: { type: "string", maxLength: 240 },
             path: {
               type: "string",

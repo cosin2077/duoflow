@@ -817,6 +817,7 @@ describe("shared contracts", () => {
       conversationExportIncludeExecution: false,
       conversationExportIncludeAttachments: false,
       crossTabAutoRun: false,
+      defaultConversationExecutionMode: "inherit",
       autoSteering: false,
       autoSteerOnComplete: false,
       autoSteeringModel: "",

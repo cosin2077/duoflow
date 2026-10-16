@@ -62,7 +62,7 @@ export class HttpMcpConnector {
     this.headers = Object.fromEntries(
       Object.entries(options.headers ?? {}).map(([name, value]) => [name.toLowerCase(), value]),
     );
-    this.fetchImplementation = options.fetch ?? fetch;
+    this.fetchImplementation = options.fetch ?? ((input, init) => fetch(input, init));
     this.secrets = secretValues(this.headers);
   }
 

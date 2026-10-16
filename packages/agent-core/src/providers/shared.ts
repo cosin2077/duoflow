@@ -71,3 +71,35 @@ export function commonHeaders(
   if (disabledSessionHeader) delete customHeaders[disabledSessionHeader];
   return { "content-type": "application/json", ...customHeaders };
 }
+
+const UNSUPPORTED_SCHEMA_KEYWORDS = new Set(["format", "$schema", "$id", "examples"]);
+
+/**
+ * Strips JSON-schema keywords some OpenAI-compatible gateways reject
+ * (e.g. `format: "uri"` -> "parameters.properties.url.format 不支持此关键字").
+ * Property names are preserved: only keyword positions are filtered.
+ */
+export function sanitizeToolSchema(schema: unknown): unknown {
+  if (Array.isArray(schema)) return schema.map(sanitizeToolSchema);
+  if (schema === null || typeof schema !== "object") return schema;
+  const output: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(schema as Record<string, unknown>)) {
+    if (UNSUPPORTED_SCHEMA_KEYWORDS.has(key) && typeof value !== "object") continue;
+    if (
+      (key === "properties" || key === "$defs" || key === "definitions") &&
+      value &&
+      typeof value === "object" &&
+      !Array.isArray(value)
+    ) {
+      output[key] = Object.fromEntries(
+        Object.entries(value as Record<string, unknown>).map(([name, child]) => [
+          name,
+          sanitizeToolSchema(child),
+        ]),
+      );
+      continue;
+    }
+    output[key] = sanitizeToolSchema(value);
+  }
+  return output;
+}

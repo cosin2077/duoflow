@@ -223,7 +223,7 @@ export function createCompanionTools(client: CompanionToolClient): RegisteredToo
         "通过 Native Companion 抓取公开 HTTP(S) 文本；拒绝私网、凭据、重定向并限制响应大小",
         objectParameters(
           {
-            url: { type: "string", format: "uri" },
+            url: { type: "string" },
             maxBytes: { type: "integer", minimum: 1, maximum: 10_485_760, default: 2_097_152 },
           },
           ["url"],
@@ -250,7 +250,7 @@ export function createCompanionTools(client: CompanionToolClient): RegisteredToo
           {
             urls: {
               type: "array",
-              items: { type: "string", format: "uri" },
+              items: { type: "string" },
               minItems: 1,
               maxItems: 20,
             },

@@ -200,7 +200,7 @@ export const LIFECYCLE_HOOK_JSON_SCHEMA = {
           required: ["type", "origin"],
           properties: {
             type: { const: "origin" },
-            origin: { type: "string", format: "uri" },
+            origin: { type: "string" },
           },
         },
       ],
@@ -216,7 +216,7 @@ export const LIFECYCLE_HOOK_JSON_SCHEMA = {
       type: "array",
       maxItems: 50,
       uniqueItems: true,
-      items: { type: "string", format: "uri" },
+      items: { type: "string" },
       default: [],
     },
     allowedToolNames: {

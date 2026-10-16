@@ -43,13 +43,17 @@ export async function testProviderConnection(
         sessionId: conversationId,
         messages: [message],
         tools: [],
-        maxOutputTokens: 1,
+        maxOutputTokens: 16,
         temperature: 0,
       },
       controller.signal,
     )) {
       if (event.type === "finish") {
-        finished = isNormalModelCompletion(event.reason);
+        // A length-truncated reply (tiny budget, reasoning models spending it on
+        // reasoning tokens) still proves the endpoint, key and model work.
+        finished =
+          isNormalModelCompletion(event.reason) ||
+          ["length", "max_tokens", "max_output_tokens"].includes(event.reason.trim().toLowerCase());
         break;
       }
     }
