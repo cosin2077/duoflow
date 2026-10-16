@@ -4395,7 +4395,11 @@ button[aria-busy="true"]:not([data-busy-cancellable])::after {
 }
 
 .wa-header-text {
-  font: 600 0.72rem/1 ui-monospace, SFMono-Regular, Menlo, monospace;
+  font:
+    600 0.72rem / 1 ui-monospace,
+    SFMono-Regular,
+    Menlo,
+    monospace;
 }
 .wa-message-actions button.is-copied,
 button.is-copied {
@@ -4440,4 +4444,21 @@ button.is-copied {
 }
 .wa-conversation-time {
   font-variant-numeric: tabular-nums;
+}
+.wa-steer-button {
+  flex: none;
+  padding: 0 0.6rem;
+  border: 1px solid var(--wa-accent, #2563eb);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--wa-accent, #2563eb);
+  font-size: 0.75rem;
+  cursor: pointer;
+}
+.wa-steer-button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.wa-execution-trace-result {
+  color: var(--wa-ink-soft);
 }

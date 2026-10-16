@@ -6,7 +6,13 @@ import type {
 import { Box, Sparkles } from "lucide-react";
 import { useEffect, useId, useRef, useState } from "react";
 import { safeErrorMessage } from "../../platform/logging/safe-error";
-import { firstSentence, toolOutputSourceLabel, toolSummary } from "./tool-presentation";
+import {
+  firstSentence,
+  toolElementLabel,
+  toolOutputSourceLabel,
+  toolResultSummary,
+  toolSummary,
+} from "./tool-presentation";
 
 interface TraceProps {
   reasoning?: string | undefined;
@@ -187,14 +193,14 @@ export function Trace({
           {thinking
             ? "思考中…"
             : streaming
-            ? activity?.phase === "streaming"
-              ? "生成中…"
-              : activity?.phase === "approval"
-                ? "等待授权"
-                : activity?.phase === "tool"
-                  ? "执行工具"
-                  : "正在处理"
-            : terminalStatus}
+              ? activity?.phase === "streaming"
+                ? "生成中…"
+                : activity?.phase === "approval"
+                  ? "等待授权"
+                  : activity?.phase === "tool"
+                    ? "执行工具"
+                    : "正在处理"
+              : terminalStatus}
         </span>
         <span className="wa-execution-trace-summary" title={traceSummary}>
           {traceSummary}
@@ -296,6 +302,8 @@ export function Trace({
                           ? "待执行"
                           : "";
           const durationMs = result?.durationMs ?? call.durationMs;
+          const resultSummary =
+            callStatus === "completed" ? toolResultSummary(call, result?.result) : undefined;
           const callStatusText = `${callStatusLabel}${durationMs === undefined ? "" : ` · ${(durationMs / 1000).toFixed(1)}s`}`;
           return (
             <div
@@ -314,7 +322,12 @@ export function Trace({
                   <Box />
                 </span>
                 <span className="wa-execution-trace-name">{call.targetName ?? call.name}</span>
-                <span className="wa-execution-trace-summary">{toolSummary(call)}</span>
+                <span className="wa-execution-trace-summary">
+                  {toolSummary(call, toolElementLabel(result?.result))}
+                  {resultSummary ? (
+                    <span className="wa-execution-trace-result"> → {resultSummary}</span>
+                  ) : null}
+                </span>
                 <span className="wa-execution-trace-time">{callStatusText}</span>
               </button>
               {failureReason ? (

@@ -1446,6 +1446,18 @@ describe("ChatShell", () => {
     expect(onStop).toHaveBeenCalledOnce();
   });
 
+  it("offers an explicit steer-now button next to 排队 while running", async () => {
+    const onSteer = vi.fn(async () => true);
+    const onQueue = vi.fn();
+    render(<DraftComposer running onSend={vi.fn()} onQueue={onQueue} onSteer={onSteer} />);
+    const textbox = await screen.findByRole("textbox", { name: "给 Agent 的补充指令" });
+    fireEvent.change(textbox, { target: { value: "改查价格" } });
+    await waitFor(() => expect(textbox).toHaveValue("改查价格"));
+    fireEvent.click(await screen.findByRole("button", { name: /立即插话/ }));
+    await waitFor(() => expect(onSteer).toHaveBeenCalledWith("改查价格"));
+    expect(onQueue).not.toHaveBeenCalled();
+  });
+
   it("shows reasoning live, then renders content deltas incrementally (fake stream)", () => {
     const user = message("user", "介绍杭州");
     const base = message("assistant", "");

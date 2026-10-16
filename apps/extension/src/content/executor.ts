@@ -59,6 +59,7 @@ import { createSkillRecordingController, type SkillRecordingController } from ".
 
 interface ClickOutcome {
   clicked: true;
+  label?: string;
   verified: boolean;
   hit?: string;
   message?: string;
@@ -209,13 +210,41 @@ export function keyTargetRisk(
     element instanceof HTMLInputElement ||
     element instanceof HTMLTextAreaElement ||
     (element instanceof HTMLElement && element.isContentEditable);
-  if (!editable) return clickTargetRisk(element) === "page-commit" ? "page-commit" : "page-reversible";
+  if (!editable)
+    return clickTargetRisk(element) === "page-commit" ? "page-commit" : "page-reversible";
   // Single-line inputs and chat-style editors commonly send on Enter.
   if (element instanceof HTMLTextAreaElement && modifiers.length === 0) return "page-reversible";
   return "page-commit";
 }
 
 export { clickTargetRisk };
+
+/** Short human label for tool cards. Never reads typed values of text fields. */
+export function elementDisplayLabel(element: Element): string | undefined {
+  const control = element.closest("button,input,select,textarea,a,[role]") ?? element;
+  const isButtonInput =
+    control instanceof HTMLInputElement && /^(submit|button|reset)$/u.test(control.type);
+  const labels =
+    "labels" in control && (control as HTMLInputElement).labels
+      ? [...((control as HTMLInputElement).labels ?? [])].map((label) => label.textContent)
+      : [];
+  const isField =
+    control instanceof HTMLInputElement ||
+    control instanceof HTMLTextAreaElement ||
+    control instanceof HTMLSelectElement;
+  return [
+    control.getAttribute("aria-label"),
+    ...labels,
+    isButtonInput ? (control as HTMLInputElement).value : undefined,
+    control.getAttribute("placeholder"),
+    control.getAttribute("title"),
+    control.getAttribute("alt"),
+    isField ? control.getAttribute("name") : control.textContent,
+  ]
+    .map((value) => value?.replace(/\s+/gu, " ").trim())
+    .find(Boolean)
+    ?.slice(0, 40);
+}
 
 /** Human-readable approval facts: control label and a redacted summary of the owning form. */
 export function commitTargetFacts(element: Element): {
@@ -605,7 +634,10 @@ export class ContentPageExecutor {
     const target = this.resolve(parsed.index, parsed.revision);
     // Fail closed: submit/commit clicks run only when the background vouches for approval.
     if (!parsed.commitApproved && clickTargetRisk(target) === "page-commit") {
-      throw new PageControlError("PERMISSION_DENIED", "该点击可能提交表单或产生不可撤销操作，需要用户批准后执行");
+      throw new PageControlError(
+        "PERMISSION_DENIED",
+        "该点击可能提交表单或产生不可撤销操作，需要用户批准后执行",
+      );
     }
     target.scrollIntoView?.({ block: "center", inline: "center" });
     const bounds = target.getBoundingClientRect();
@@ -628,7 +660,11 @@ export class ContentPageExecutor {
           "聚焦后点击目标已变化，请重新获取页面快照后重试",
         );
       }
-      return await this.observeClickEffect(target, () => clickElementAt(target, x, y, parsed));
+      const label = elementDisplayLabel(target);
+      const outcome = await this.observeClickEffect(target, () =>
+        clickElementAt(target, x, y, parsed),
+      );
+      return label ? { ...outcome, label } : outcome;
     } finally {
       this.hideOperationPointer();
     }
@@ -681,17 +717,30 @@ export class ContentPageExecutor {
         }
         return resolution;
       }
-      case "input":
+      case "input": {
         await this.input(command);
-        return { input: true };
+        let label: string | undefined;
+        try {
+          label = elementDisplayLabel(this.resolve(command.index, command.revision));
+        } catch {
+          label = undefined;
+        }
+        return label ? { input: true, label } : { input: true };
+      }
       case "pressKey": {
         const target =
           command.index === undefined
             ? (this.document.activeElement ?? this.document.body)
             : this.resolve(command.index, command.revision);
         // Fail closed: a submitting key needs the background to vouch for approval.
-        if (!command.commitApproved && keyTargetRisk(target, command.key, command.modifiers) === "page-commit") {
-          throw new PageControlError("PERMISSION_DENIED", "该按键可能提交表单或发送内容，需要用户批准后执行");
+        if (
+          !command.commitApproved &&
+          keyTargetRisk(target, command.key, command.modifiers) === "page-commit"
+        ) {
+          throw new PageControlError(
+            "PERMISSION_DENIED",
+            "该按键可能提交表单或发送内容，需要用户批准后执行",
+          );
         }
         this.showOperationPointer(target, "按键");
         try {
