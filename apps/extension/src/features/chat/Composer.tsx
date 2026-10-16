@@ -124,7 +124,8 @@ function ComposerSession({
     setShowCommandHelp(false);
   });
   const submit = (liveText?: string) => {
-    const message = (liveText ?? draft.text).trim() || (attachments.length > 0 ? "请分析这些附件" : "");
+    const message =
+      (liveText ?? draft.text).trim() || (attachments.length > 0 ? "请分析这些附件" : "");
     if (!message || disabled || pendingAttachments > 0 || permissionSaving) return;
     if (running && attachments.length > 0) {
       setAttachmentError("带附件的消息请等待当前运行结束");
@@ -272,6 +273,23 @@ function ComposerSession({
     event.preventDefault();
     submitLive();
   };
+  const steerNow = () => {
+    const message = (composerInput.current?.value ?? draft.text).trim();
+    if (!message || disabled || pendingAttachments > 0 || !onSteer) return;
+    if (parseComposerSlashCommand(message) || isDeepResearchRequest(message)) {
+      submit();
+      return;
+    }
+    void (async () => {
+      await draftController.prepareSubmission(conversationId, message);
+      const accepted = await onSteer(message);
+      if (accepted === false) return;
+      await draftController.setText(conversationId, "");
+      setAttachmentError(undefined);
+    })().catch((error: unknown) =>
+      setAttachmentError(error instanceof Error ? error.message : "无法立即调整方向"),
+    );
+  };
   const handleKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
     autocomplete.onKeyDown(event);
     if (event.defaultPrevented) return;
@@ -282,21 +300,7 @@ function ComposerSession({
         setAttachmentError("带附件的消息请等待当前运行结束");
         return;
       }
-      const message = draft.text.trim();
-      if (!message || disabled || pendingAttachments > 0 || !onSteer) return;
-      if (parseComposerSlashCommand(message) || isDeepResearchRequest(message)) {
-        submit();
-        return;
-      }
-      void (async () => {
-        await draftController.prepareSubmission(conversationId, message);
-        const accepted = await onSteer(message);
-        if (accepted === false) return;
-        await draftController.setText(conversationId, "");
-        setAttachmentError(undefined);
-      })().catch((error: unknown) =>
-        setAttachmentError(error instanceof Error ? error.message : "无法立即调整方向"),
-      );
+      steerNow();
       return;
     }
     submitLive();
@@ -417,56 +421,77 @@ function ComposerSession({
               {runningLabel}
             </button>
           ) : (
-          <button
-            className={`wa-send-button${statusOnly ? " wa-submit-status" : ""}`}
-            type="submit"
-            disabled={
-              stopping ||
-              permissionSaving ||
-              disabled ||
-              (!running && pendingAttachments > 0) ||
-              ((running || taskState === "approval") && (!hasText || attachments.length > 0)) ||
-              (autoSteering && !hasText && attachments.length === 0)
-            }
-            aria-label={
-              stopping
-                ? "任务正在停止"
-                : autoSteering
-                  ? hasText || attachments.length > 0
-                    ? "Auto Steering 运行中，发送新指令"
-                    : "自动续跑判断中"
-                  : (running || taskState === "approval") && (!hasText || attachments.length > 0)
-                    ? runningLabel
-                    : running
-                      ? "加入待运行队列"
-                      : "发送指令"
-            }
-            title={
-              stopping
-                ? "任务正在停止"
-                : autoSteering
-                  ? hasText || attachments.length > 0
-                    ? "Auto Steering 运行中，发送新指令"
-                    : "自动续跑判断中"
-                  : (running || taskState === "approval") && (!hasText || attachments.length > 0)
-                    ? runningLabel
-                    : running
-                      ? "加入待运行队列"
-                      : "发送指令"
-            }
-          >
-            {stopping
-              ? "正在停止"
-              : autoSteering
-                ? hasText || attachments.length > 0
-                  ? "调整 ↵"
-                  : "判断中"
-                : (running || taskState === "approval") && (!hasText || attachments.length > 0)
-                  ? runningLabel
-                  : running && hasText
-                    ? "排队 ↵"
-                    : "发送"}
-          </button>
+            <>
+              {running &&
+              !autoSteering &&
+              !stopping &&
+              hasText &&
+              attachments.length === 0 &&
+              onSteer ? (
+                <button
+                  className="wa-steer-button"
+                  type="button"
+                  aria-label="立即插话：打断当前步骤并按新指令调整"
+                  title="立即插话（Ctrl/⌘+Enter）· 排队则等当前任务结束后再运行"
+                  disabled={disabled || pendingAttachments > 0}
+                  onClick={steerNow}
+                >
+                  插话
+                </button>
+              ) : null}
+              <button
+                className={`wa-send-button${statusOnly ? " wa-submit-status" : ""}`}
+                type="submit"
+                disabled={
+                  stopping ||
+                  permissionSaving ||
+                  disabled ||
+                  (!running && pendingAttachments > 0) ||
+                  ((running || taskState === "approval") && (!hasText || attachments.length > 0)) ||
+                  (autoSteering && !hasText && attachments.length === 0)
+                }
+                aria-label={
+                  stopping
+                    ? "任务正在停止"
+                    : autoSteering
+                      ? hasText || attachments.length > 0
+                        ? "Auto Steering 运行中，发送新指令"
+                        : "自动续跑判断中"
+                      : (running || taskState === "approval") &&
+                          (!hasText || attachments.length > 0)
+                        ? runningLabel
+                        : running
+                          ? "加入待运行队列"
+                          : "发送指令"
+                }
+                title={
+                  stopping
+                    ? "任务正在停止"
+                    : autoSteering
+                      ? hasText || attachments.length > 0
+                        ? "Auto Steering 运行中，发送新指令"
+                        : "自动续跑判断中"
+                      : (running || taskState === "approval") &&
+                          (!hasText || attachments.length > 0)
+                        ? runningLabel
+                        : running
+                          ? "加入待运行队列"
+                          : "发送指令"
+                }
+              >
+                {stopping
+                  ? "正在停止"
+                  : autoSteering
+                    ? hasText || attachments.length > 0
+                      ? "调整 ↵"
+                      : "判断中"
+                    : (running || taskState === "approval") && (!hasText || attachments.length > 0)
+                      ? runningLabel
+                      : running && hasText
+                        ? "排队 ↵"
+                        : "发送"}
+              </button>
+            </>
           )}
         </fieldset>
       </fieldset>

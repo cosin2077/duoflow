@@ -4,6 +4,7 @@ import {
   type ConversationId,
   ConversationIdSchema,
   createId,
+  type QueuedInstruction,
   type ToolCall,
 } from "@web-assist/contracts";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -205,6 +206,31 @@ export function SidePanelChat({
     [draftController, source],
   );
 
+  const [queued, setQueued] = useState<QueuedInstruction[]>([]);
+  const queueRunId = session?.run.id;
+  const queueVersion = session?.run.updatedAt;
+  const reloadQueue = useCallback(() => {
+    if (!queueRunId || !source) {
+      setQueued([]);
+      return;
+    }
+    void Promise.resolve()
+      .then(() => source.listQueue(queueRunId))
+      .then((items) => setQueued(Array.isArray(items) ? items : []))
+      .catch(() => undefined);
+  }, [queueRunId, source]);
+  useEffect(() => {
+    void queueVersion;
+    reloadQueue();
+  }, [reloadQueue, queueVersion]);
+  const queueAction = (action: (runId: AgentSessionSnapshot["run"]["id"]) => Promise<unknown>) =>
+    session && source
+      ? run(async () => {
+          await action(session.run.id);
+          reloadQueue();
+        }, "无法更新待运行队列")
+      : undefined;
+
   const resolveApproval = (decision: "approve" | "reject", scope?: ApprovalScope) => {
     if (!session || !source?.resolveApproval) return;
     const callId = pendingApproval?.id;
@@ -297,10 +323,14 @@ export function SidePanelChat({
               }
             : undefined
         }
+        queuedInstructions={queued}
+        onSteerQueued={(id) => queueAction((runId) => source!.steerQueued(runId, id))}
+        onRemoveQueued={(id) => queueAction((runId) => source!.removeQueued(runId, id))}
         onQueue={
           session && source
             ? async (message) => {
                 await source.enqueue(session.run.id, message);
+                reloadQueue();
                 return true;
               }
             : undefined

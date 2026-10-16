@@ -42,7 +42,55 @@ export function toolOutputSourceLabel(outputTrust: ToolOutputTrust): string {
   return TOOL_SOURCE_LABELS[outputTrust];
 }
 
-export function toolSummary(call: CanonicalToolCall): string {
+function parseToolResult(result: string | undefined): Record<string, unknown> | undefined {
+  if (!result) return undefined;
+  try {
+    const parsed: unknown = JSON.parse(result);
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return undefined;
+    const record = parsed as Record<string, unknown>;
+    for (const key of ["data", "result", "value"]) {
+      const inner = record[key];
+      if (inner && typeof inner === "object" && !Array.isArray(inner))
+        return { ...record, ...(inner as Record<string, unknown>) };
+    }
+    return record;
+  } catch {
+    return undefined;
+  }
+}
+
+/** Element label reported by the page (e.g. "Submit order"), when the tool returned one. */
+export function toolElementLabel(result: string | undefined): string | undefined {
+  const label = parseToolResult(result)?.label;
+  return typeof label === "string" && label.trim() ? label.trim().slice(0, 40) : undefined;
+}
+
+/** One short, human line describing what a finished tool returned. */
+export function toolResultSummary(
+  call: CanonicalToolCall,
+  result: string | undefined,
+): string | undefined {
+  const parsed = parseToolResult(result);
+  if (!parsed) return result ? firstSentence(result, 60) || undefined : undefined;
+  if (parsed.ok === false) return undefined;
+  const name = call.targetName ?? call.name;
+  const count = (value: unknown) => (Array.isArray(value) ? value.length : undefined);
+  if (typeof parsed.verified === "boolean" && parsed.clicked)
+    return parsed.verified ? "页面已响应" : "已点击，未观察到页面变化";
+  if (parsed.input === true) return "已填入";
+  if (typeof parsed.pressed === "string") return `已按下 ${parsed.pressed}`;
+  const text = parsed.text ?? parsed.content ?? parsed.markdown;
+  if (typeof text === "string" && /page_text|element_text|web_extract|fetch_url/u.test(name))
+    return `${text.length.toLocaleString()} 字${parsed.truncated ? "（已截断）" : ""}`;
+  const results = count(parsed.results) ?? count(parsed.items) ?? count(parsed.elements);
+  if (results !== undefined) return `${results} 条结果`;
+  if (typeof parsed.title === "string" && parsed.title) return firstSentence(parsed.title, 40);
+  if (typeof parsed.message === "string" && parsed.message)
+    return firstSentence(parsed.message, 60);
+  return undefined;
+}
+
+export function toolSummary(call: CanonicalToolCall, elementLabel?: string): string {
   const delegatedName = call.arguments.name;
   const name =
     call.targetName ??
@@ -61,9 +109,11 @@ export function toolSummary(call: CanonicalToolCall): string {
     case "get_page_text":
       return "读取页面正文";
     case "get_element_text":
-      return `读取元素 ${String(args.idx ?? "")} 的文本`;
+      return elementLabel
+        ? `读取「${elementLabel}」的文本`
+        : `读取元素 ${String(args.idx ?? "")} 的文本`;
     case "click_element":
-      return `点击元素 ${String(args.idx ?? "")}`;
+      return elementLabel ? `点击「${elementLabel}」` : `点击元素 ${String(args.idx ?? "")}`;
     case "click_at":
       return `点击坐标 (${String(args.x ?? "")}, ${String(args.y ?? "")})`;
     case "manage_cookies": {
@@ -76,13 +126,15 @@ export function toolSummary(call: CanonicalToolCall): string {
     case "copy_text":
       return "复制文本到剪贴板";
     case "input_text":
-      return `向元素 ${String(args.idx ?? "")} 输入文本`;
+      return elementLabel
+        ? `在「${elementLabel}」中输入`
+        : `向元素 ${String(args.idx ?? "")} 输入文本`;
     case "press_key":
       return `按下 ${String(args.key ?? "按键")}`;
     case "select_option":
       return `选择下拉项「${String(args.value ?? "").slice(0, 20)}」`;
     case "hover_element":
-      return `悬停元素 ${String(args.idx ?? "")}`;
+      return elementLabel ? `悬停「${elementLabel}」` : `悬停元素 ${String(args.idx ?? "")}`;
     case "scroll":
       return `滚动页面（${String(args.direction ?? "down")}）`;
     case "wait":
@@ -351,12 +403,17 @@ export function toolApprovalDetails(
     details.push(`操作：${sanitizeSkillGuideText(commit.action, 300)}`);
     details.push(`目标元素：${sanitizeSkillGuideText(commit.target, 160)}`);
     if (commit.formAction) {
-      details.push(`提交地址：${commit.method ?? "GET"} ${sanitizeSkillGuideText(commit.formAction, 400)}`);
+      details.push(
+        `提交地址：${commit.method ?? "GET"} ${sanitizeSkillGuideText(commit.formAction, 400)}`,
+      );
     }
     if (commit.fields.length) {
       details.push(
         `表单内容：\n${commit.fields
-          .map((field) => `  ${sanitizeSkillGuideText(field.name, 80)}：${sanitizeSkillGuideText(field.value, 120) || "（空）"}`)
+          .map(
+            (field) =>
+              `  ${sanitizeSkillGuideText(field.name, 80)}：${sanitizeSkillGuideText(field.value, 120) || "（空）"}`,
+          )
           .join("\n")}`,
       );
     }
