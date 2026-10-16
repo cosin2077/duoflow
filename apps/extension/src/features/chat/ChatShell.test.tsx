@@ -1521,9 +1521,11 @@ describe("ChatShell", () => {
     const composer = textbox.closest(".wa-composer");
     if (!(composer instanceof HTMLElement)) throw new Error("composer fixture is missing");
     const stop = within(composer).getByRole("button", { name: "停止当前任务" });
-    expect(within(composer).getByRole("button", { name: "任务运行中" })).toBeDisabled();
     await user.click(stop);
     expect(onStop).toHaveBeenCalledOnce();
+    // The running status label is also a stop control (round 3).
+    await user.click(within(composer).getByRole("button", { name: "任务运行中，点击停止" }));
+    expect(onStop).toHaveBeenCalledTimes(2);
   });
 
   it("shows Auto Steering state and sends typed text as immediate steering", async () => {

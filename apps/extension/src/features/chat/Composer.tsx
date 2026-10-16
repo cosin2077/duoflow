@@ -92,6 +92,15 @@ function ComposerSession({
   const runningLabel = taskState === "approval" ? "等待确认" : "任务运行中";
   const statusOnly =
     stopping || ((running || taskState === "approval") && (!hasText || attachments.length > 0));
+  // Round 3: the "任务运行中" status is itself a stop control (not only the small ■).
+  const stopFromStatus =
+    !stopping &&
+    !autoSteering &&
+    running &&
+    taskState !== "approval" &&
+    !hasText &&
+    attachments.length === 0 &&
+    onStop !== undefined;
   useLayoutEffect(() => {
     const input = composerInput.current;
     if (input) resizeComposerTextarea(input);
@@ -397,6 +406,17 @@ function ComposerSession({
               <Square aria-hidden="true" size={15} fill="currentColor" strokeWidth={0} />
             </button>
           ) : null}
+          {stopFromStatus ? (
+            <button
+              className="wa-send-button wa-submit-status is-stoppable"
+              type="button"
+              aria-label="任务运行中，点击停止"
+              title="任务运行中 · 点击停止"
+              onClick={onStop}
+            >
+              {runningLabel}
+            </button>
+          ) : (
           <button
             className={`wa-send-button${statusOnly ? " wa-submit-status" : ""}`}
             type="submit"
@@ -447,6 +467,7 @@ function ComposerSession({
                     ? "排队 ↵"
                     : "发送"}
           </button>
+          )}
         </fieldset>
       </fieldset>
     </form>
