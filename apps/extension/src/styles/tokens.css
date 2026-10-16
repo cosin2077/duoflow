@@ -3897,15 +3897,15 @@ mark.wa-research-text.is-pending {
   width: 14px;
   height: 14px;
 }
-button[aria-busy="true"]:not([data-busy-cancellable]) {
+button[aria-busy="true"]:not([data-busy-cancellable]):not([data-busy-label]) {
   position: relative;
   color: transparent;
   cursor: wait;
 }
-button[aria-busy="true"]:not([data-busy-cancellable]) > * {
+button[aria-busy="true"]:not([data-busy-cancellable]):not([data-busy-label]) > * {
   opacity: 0;
 }
-button[aria-busy="true"]:not([data-busy-cancellable])::after {
+button[aria-busy="true"]:not([data-busy-cancellable]):not([data-busy-label])::after {
   content: "";
   position: absolute;
   inset: 0;
@@ -4348,11 +4348,13 @@ button[aria-busy="true"]:not([data-busy-cancellable])::after {
 /* Round 3 P1: the 测试连接 result is always visible next to the button. */
 .wa-provider-actions {
   display: flex;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   align-items: center;
   gap: 8px;
 }
 .wa-provider-test-result {
+  flex: 1 1 auto;
+  min-width: 0;
   max-width: 100%;
   padding: 4px 10px;
   border-radius: 6px;
@@ -4489,4 +4491,29 @@ button.is-copied {
   overflow: hidden;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 4;
+}
+/* Instant hover labels for icon-only page toolbars (native title tooltips are slow). */
+.wa-selection-toolbar button[data-tip],
+.wa-region-capture button[data-tip],
+button.is-close[data-tip] {
+  position: relative;
+}
+.wa-selection-toolbar button[data-tip]:hover::after,
+.wa-selection-toolbar button[data-tip]:focus-visible::after,
+button.is-close[data-tip]:hover::after,
+button.is-close[data-tip]:focus-visible::after {
+  position: absolute;
+  top: calc(100% + 4px);
+  left: 50%;
+  z-index: 2;
+  padding: 2px 6px;
+  border-radius: 4px;
+  background: rgba(17, 24, 39, 0.92);
+  color: #fff;
+  content: attr(data-tip);
+  font-size: 11px;
+  line-height: 1.4;
+  pointer-events: none;
+  transform: translateX(-50%);
+  white-space: nowrap;
 }

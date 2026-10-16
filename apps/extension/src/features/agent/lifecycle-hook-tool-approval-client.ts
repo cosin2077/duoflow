@@ -110,13 +110,17 @@ export class ChromeLifecycleHookToolApprovalSource implements LifecycleHookToolA
   }
 }
 
-export function createChromeLifecycleHookToolApprovalSource(): ChromeLifecycleHookToolApprovalSource {
-  return new ChromeLifecycleHookToolApprovalSource(
-    chrome.runtime.connect({ name: LIFECYCLE_HOOK_TOOL_APPROVAL_PORT }),
-  );
-}
-
 let installedSource: ChromeLifecycleHookToolApprovalSource | undefined;
+
+export function createChromeLifecycleHookToolApprovalSource(): ChromeLifecycleHookToolApprovalSource {
+  const port = chrome.runtime.connect({ name: LIFECYCLE_HOOK_TOOL_APPROVAL_PORT });
+  const source = new ChromeLifecycleHookToolApprovalSource(port);
+  // Reading lastError marks bfcache / service-worker-restart closures as handled.
+  port.onDisconnect.addListener(() => {
+    void chrome.runtime.lastError;
+  });
+  return source;
+}
 
 export function installChromeLifecycleHookToolApprovalSource(): ChromeLifecycleHookToolApprovalSource {
   installedSource ??= createChromeLifecycleHookToolApprovalSource();

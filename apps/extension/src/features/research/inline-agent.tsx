@@ -752,6 +752,7 @@ export function TranslationCard({
   >(undefined);
   const cardRef = useRef<HTMLElement>(null);
   const userMovedRef = useRef(false);
+  const placementRef = useRef<"top" | "bottom" | undefined>(undefined);
   const onPositionChangeRef = useRef(onPositionChange);
   onPositionChangeRef.current = onPositionChange;
   const onSizeChangeRef = useRef(onSizeChange);
@@ -837,14 +838,13 @@ export function TranslationCard({
       const height = card?.getBoundingClientRect().height ?? size?.height ?? 240;
       const x = Math.max(8, Math.min(target.left, window.innerWidth - width - 8));
       const below = target.bottom + 8;
-      const y =
-        below + height <= window.innerHeight - 8 ? below : Math.max(8, target.top - height - 8);
-      onPositionChangeRef.current?.({
-        x,
-        y,
-        placement: below + height <= window.innerHeight - 8 ? "bottom" : "top",
-        alignment: "left",
-      });
+      // Decide above/below once; growing content (streamed result) must not
+      // flip the card. Below-placed cards scroll internally instead.
+      placementRef.current ??=
+        below + Math.max(height, 200) <= window.innerHeight - 8 ? "bottom" : "top";
+      const placement = placementRef.current;
+      const y = placement === "bottom" ? below : Math.max(8, target.top - height - 8);
+      onPositionChangeRef.current?.({ x, y, placement, alignment: "left" });
     };
     document.addEventListener("scroll", reposition, true);
     window.addEventListener("resize", reposition);
@@ -867,6 +867,9 @@ export function TranslationCard({
       style={{
         left: position.x,
         top: position.y,
+        ...(position.placement === "bottom" && typeof window !== "undefined"
+          ? { maxHeight: Math.max(160, window.innerHeight - position.y - 8) }
+          : {}),
         ...(size ? { width: size.width, height: size.height } : {}),
       }}
     >

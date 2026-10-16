@@ -6,7 +6,6 @@ import {
   SettingsSnapshotSchema,
 } from "@web-assist/contracts";
 import { useEffect, useRef, useState } from "react";
-import { preferredScrollBehavior } from "../../platform/ui/reduced-motion";
 import { deepActiveElement } from "../../platform/ui/ui-root";
 import { useSettingsEscape } from "../../platform/ui/use-managed-dialog";
 import { WebAssistIcon } from "../chat/WebAssistIcon";
@@ -344,7 +343,7 @@ export function SettingsView({
           `[data-settings-section="${initialSection ?? initialCategory}"]`,
         );
     if (typeof target?.scrollIntoView === "function") {
-      target.scrollIntoView({ block: "start", behavior: preferredScrollBehavior(window) });
+      target.scrollIntoView({ block: "start", behavior: "instant" });
     }
   }, [initialCategory, initialExtensionSection, initialSection]);
 
@@ -673,7 +672,7 @@ export function SettingsView({
                       if (typeof section?.scrollIntoView === "function") {
                         section.scrollIntoView({
                           block: "start",
-                          behavior: preferredScrollBehavior(window),
+                          behavior: "instant",
                         });
                       }
                     });

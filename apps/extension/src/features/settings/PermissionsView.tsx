@@ -150,10 +150,7 @@ export function PermissionsView({
               onAgentChange({ ...agent, executionMode });
             }}
           />
-          <small>
-            智能保护只确认提交、持久化写入和代码执行；子代理与翻译始终只读。自动执行仍受工具开关、导航恢复和
-            Remote Control 授权约束。
-          </small>
+          <small>智能保护只在提交、持久化写入和执行代码前确认；子代理与翻译始终只读。</small>
         </div>
         <CapabilityRow
           id="wa-full-access"

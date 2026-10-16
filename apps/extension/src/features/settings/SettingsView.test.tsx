@@ -507,7 +507,7 @@ describe("SettingsView", () => {
     expect(screen.getByLabelText("主模型")).toHaveAttribute("name", "model");
     expect(screen.getByLabelText("LLM 自定义 Headers")).toHaveAttribute("name", "customHeaders");
     expect(
-      screen.getByText(/默认按会话发送 x-session-id，可在此覆盖，设为空字符串则关闭/u),
+      screen.getByText(/可覆盖默认的 x-session-id（空字符串关闭）/u),
     ).toBeInTheDocument();
 
     await user.type(screen.getByLabelText("API Base"), "https://provider.example/v1");

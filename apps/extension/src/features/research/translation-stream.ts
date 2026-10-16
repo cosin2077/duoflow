@@ -96,7 +96,14 @@ export function streamTranslation(
         }
       }
     };
-    const disconnected = () => finish(new Error("翻译连接中断，请重试"));
+    const disconnected = () => {
+      try {
+        void globalThis.chrome?.runtime?.lastError;
+      } catch {
+        // Not in an extension context.
+      }
+      finish(new Error("翻译连接中断，请重试"));
+    };
     port.onMessage.addListener(message);
     port.onDisconnect.addListener(disconnected);
     try {
@@ -144,6 +151,11 @@ export function registerTranslationStream(
     port.disconnect();
   }, 10_000);
   const cleanup = () => {
+    try {
+      void globalThis.chrome?.runtime?.lastError;
+    } catch {
+      // Not in an extension context.
+    }
     if (!connected) return;
     connected = false;
     clearTimeout(idle);

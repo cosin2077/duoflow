@@ -251,7 +251,14 @@ export function RegionCapture({
         >
           <MessageSquareText aria-hidden="true" size={15} /> 交给 Agent
         </button>
-        <button type="button" className="is-close" aria-label="取消截图" onClick={onCancel}>
+        <button
+          type="button"
+          className="is-close"
+          aria-label="取消截图"
+          title="取消（Esc）"
+          data-tip="取消"
+          onClick={onCancel}
+        >
           <X aria-hidden="true" size={16} />
         </button>
       </div>

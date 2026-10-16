@@ -489,9 +489,10 @@ export function ProviderForm({
             className="wa-outline-command"
             disabled={testing}
             aria-busy={testing}
+            data-busy-label=""
             onClick={() => void test()}
           >
-            {testing ? "正在测试…" : "测试连接"}
+            {testing ? "测试中…" : "测试连接"}
           </button>
           {testStatus ? (
             <output
@@ -528,10 +529,8 @@ export function ProviderForm({
               <small role="alert">{errors.customHeaders.message}</small>
             ) : null}
             <small>
-              JSON 字符串对象；最多 32 项。默认按会话发送
-              x-session-id，可在此覆盖，设为空字符串则关闭。禁止
-              Authorization、Content-Type、Cookie、Host、Origin、Sec-* 和 Proxy-*
-              等鉴权及浏览器管理字段。敏感值保存在本地设置，不会写入对话或便携备份。
+              JSON 对象，最多 32 项；可覆盖默认的
+              x-session-id（空字符串关闭）。不允许鉴权与浏览器管理字段。仅保存在本地。
             </small>
           </div>
         </div>
@@ -596,10 +595,7 @@ export function ProviderForm({
               }
             }}
           />
-          <small>
-            逗号分隔可填多个 Key：按序自动轮换，单个 Key
-            配额不足/限流时换下一个。仅保存在扩展本地设置，不同步到自定义 Server。
-          </small>
+          <small>多个 Key 用逗号分隔，限流时自动轮换。仅保存在本地。</small>
         </label>
         <label className="wa-field" data-settings-level="advanced">
           <span>Context 窗口</span>
@@ -748,7 +744,6 @@ export function ProviderForm({
           {errors.root.message}
         </p>
       ) : null}
-
     </form>
   );
 }
