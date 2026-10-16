@@ -3383,7 +3383,7 @@ export class AgentWorkflow {
         await this.options.onToolApprovalRejected?.(pending);
         result = {
           ok: false,
-          error: domainError("APPROVAL_REQUIRED", "用户拒绝了此工具调用"),
+          error: domainError("APPROVAL_REQUIRED", "用户拒绝了此工具调用。原因：用户拒绝执行该操作。不要重试，也不要用其他工具或方式绕过；向用户说明该操作未执行并结束本轮。"),
         };
       } else {
         approvalController.signal.throwIfAborted();

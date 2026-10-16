@@ -8221,7 +8221,7 @@ describe("AgentWorkflow", () => {
     await expect(workflow.getSnapshot(started.run.id)).resolves.toMatchObject({
       run: { status: "completed" },
       messages: expect.arrayContaining([
-        expect.objectContaining({ role: "tool", content: "用户拒绝了此工具调用" }),
+        expect.objectContaining({ role: "tool", content: expect.stringContaining("用户拒绝了此工具调用") }),
       ]),
     });
   });

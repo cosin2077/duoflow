@@ -63,11 +63,22 @@ export function ApprovalPrompt({
     >
       <AlertTriangle aria-hidden="true" />
       <div>
-        <h3 id={`approval-title-${call.id}`}>需要批准的操作</h3>
-        <strong>{call.name}</strong>
-        <p>
-          {call.capability.risk} · {call.capability.effect} · 当前 Run 与站点
-        </p>
+        <h3 id={`approval-title-${call.id}`}>Agent 请求权限</h3>
+        {call.approvalContext?.kind === "page_commit" ? (
+          <>
+            <strong className="wa-approval-action">{call.approvalContext.action}</strong>
+            <p>
+              {call.name} · 风险 PAGE_COMMIT · 拒绝后不会执行，Agent 将停止该操作
+            </p>
+          </>
+        ) : (
+          <>
+            <strong>{call.name}</strong>
+            <p>
+              {call.capability.risk} · {call.capability.effect} · 当前 Run 与站点
+            </p>
+          </>
+        )}
         <pre>{toolApprovalDetails(call, attachmentMetadata)}</pre>
         {allowConversation && isConversationManager(call.name) ? (
           <p>

@@ -494,13 +494,13 @@ describe("PageAgentApp agent workflow", () => {
     );
     await user.click(await screen.findByRole("button", { name: "打开 Web Assist" }));
 
-    expect(await screen.findByRole("heading", { name: "需要批准的操作" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Agent 请求权限" })).toBeInTheDocument();
     expect(screen.getByText("create_file")).toBeInTheDocument();
     expect(screen.getByText(/report\.txt/u)).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "批准并继续" }));
 
     expect(resolveApproval).not.toHaveBeenCalled();
-    expect(screen.getByRole("heading", { name: "需要批准的操作" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Agent 请求权限" })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "本会话允许" })).not.toBeInTheDocument();
   });
 
@@ -1817,13 +1817,13 @@ describe("PageAgentApp agent workflow", () => {
 
     const dialog = screen.getByRole("dialog", { name: "Inline Agent" });
     expect(
-      await within(dialog).findByRole("heading", { name: "需要批准的操作" }),
+      await within(dialog).findByRole("heading", { name: "Agent 请求权限" }),
     ).toBeInTheDocument();
     expect(within(dialog).getByText(/inline-report\.txt/u)).toBeInTheDocument();
     await user.click(within(dialog).getByRole("button", { name: "批准并继续" }));
 
     expect(resolveApproval).not.toHaveBeenCalled();
-    expect(within(dialog).getByRole("heading", { name: "需要批准的操作" })).toBeInTheDocument();
+    expect(within(dialog).getByRole("heading", { name: "Agent 请求权限" })).toBeInTheDocument();
     expect(within(dialog).queryByRole("button", { name: "本会话允许" })).not.toBeInTheDocument();
     expect(within(dialog).queryByText("文件已生成")).not.toBeInTheDocument();
   });

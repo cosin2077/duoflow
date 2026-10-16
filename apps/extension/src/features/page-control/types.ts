@@ -690,6 +690,13 @@ export const TargetRiskSchema = z
   .object({
     risk: z.enum(["page-reversible", "navigation", "page-commit"]),
     hit: z.string().max(200),
+    label: z.string().max(160).optional(),
+    formAction: z.string().max(400).optional(),
+    method: z.string().max(10).optional(),
+    fields: z
+      .array(z.object({ name: z.string().max(80), value: z.string().max(120) }).strict())
+      .max(12)
+      .optional(),
   })
   .strict();
 export type TargetRisk = z.infer<typeof TargetRiskSchema>;

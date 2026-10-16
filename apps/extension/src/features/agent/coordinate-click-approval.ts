@@ -3,6 +3,7 @@ import type { ToolCall } from "@web-assist/contracts";
 import {
   ClickAtTargetResolutionSchema,
   type PageCommand,
+  type TargetRisk,
   TargetRiskSchema,
 } from "../page-control/types";
 import type { DispatchContext } from "../tools/dispatcher";
@@ -45,7 +46,7 @@ export async function evaluateCommitActionApproval(
   send: PageCommandSender,
   call: ToolCall,
   context: DispatchContext,
-): Promise<boolean> {
+): Promise<false | true | { context: NonNullable<ToolCall["approvalContext"]> }> {
   if (context.mode !== "guarded" || !context.target) return false;
   if (call.name !== "click_element" && call.name !== "press_key") return false;
   if (
@@ -77,8 +78,39 @@ export async function evaluateCommitActionApproval(
         modifiers,
       }),
     );
-    return result.risk === "page-commit";
+    if (result.risk !== "page-commit") return false;
+    return { context: pageCommitApprovalContext(result, key, context.target.documentId) };
   } catch {
     return true;
   }
+}
+
+export function pageCommitApprovalContext(
+  result: TargetRisk,
+  key: string | undefined,
+  documentId: string | undefined,
+): NonNullable<ToolCall["approvalContext"]> {
+  const label = result.label ?? result.hit;
+  let destination = "";
+  if (result.formAction) {
+    try {
+      const url = new URL(result.formAction);
+      destination = `${url.host}${url.pathname === "/" ? "" : url.pathname}`;
+    } catch {
+      destination = result.formAction;
+    }
+  }
+  const verb = key ? `在「${label}」中按 ${key}` : `点击「${label}」`;
+  const action = destination
+    ? `${verb}，${result.method === "GET" ? "提交查询到" : "提交表单到"} ${destination}`
+    : `${verb}（可能提交或产生不可撤销操作）`;
+  return {
+    kind: "page_commit",
+    ...(documentId === undefined ? {} : { documentId }),
+    action: action.slice(0, 300),
+    target: result.hit.slice(0, 160),
+    ...(result.formAction ? { formAction: result.formAction.slice(0, 400) } : {}),
+    ...(result.method ? { method: result.method } : {}),
+    fields: result.fields ?? [],
+  };
 }

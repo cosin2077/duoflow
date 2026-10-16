@@ -172,6 +172,35 @@ export function createContentLifecycleMessageHandler(
   };
 }
 
+/** Chrome's Errors page prints objects as "[object Object]"; always log code + message. */
+function describeFailure(value: unknown): string {
+  if (value instanceof Error) return `${value.name}: ${value.message}${value.stack ? `\n${value.stack}` : ""}`;
+  if (value && typeof value === "object") {
+    const record = value as { code?: unknown; error?: unknown; message?: unknown };
+    const code = record.code === undefined ? "" : `${String(record.code)} `;
+    const message = record.error ?? record.message;
+    if (message !== undefined) return `${code}${String(message)}`.trim();
+    try {
+      return JSON.stringify(value).slice(0, 500);
+    } catch {
+      return Object.prototype.toString.call(value);
+    }
+  }
+  return String(value);
+}
+
+/** Hooks/automation can't start on protected or not-yet-registered pages; that is not an error. */
+function benignStartupFailure(value: unknown): boolean {
+  const code = (value as { code?: unknown } | undefined)?.code;
+  return (
+    value === undefined ||
+    code === "PERMISSION_DENIED" ||
+    code === "PROTECTED_TARGET" ||
+    code === "STALE_TARGET" ||
+    code === "EXTENSION_CONTEXT_INVALIDATED"
+  );
+}
+
 export function installContentExecutor(): InstalledContentExecutor {
   const identity = createDocumentIdentity();
   const background = createChromeRpcClient();
@@ -790,14 +819,14 @@ export function installContentExecutor(): InstalledContentExecutor {
         const lifecycleStarted =
           lifecycleResult.status === "fulfilled" ? lifecycleResult.value : undefined;
         if (pageResult.status === "rejected") {
-          console.error("[web-assist] page automation startup failed", pageResult.reason);
-        } else if (pageStarted?.ok !== true) {
-          console.error("[web-assist] page automation startup failed", pageStarted);
+          console.warn(`[web-assist] page automation startup failed: ${describeFailure(pageResult.reason)}`);
+        } else if (pageStarted?.ok !== true && !benignStartupFailure(pageStarted)) {
+          console.warn(`[web-assist] page automation startup failed: ${describeFailure(pageStarted)}`);
         }
         if (lifecycleResult.status === "rejected") {
-          console.error("[web-assist] lifecycle Hook startup failed", lifecycleResult.reason);
-        } else if (lifecycleStarted?.ok !== true) {
-          console.error("[web-assist] lifecycle Hook startup failed", lifecycleStarted);
+          console.warn(`[web-assist] lifecycle Hook startup failed: ${describeFailure(lifecycleResult.reason)}`);
+        } else if (lifecycleStarted?.ok !== true && !benignStartupFailure(lifecycleStarted)) {
+          console.warn(`[web-assist] lifecycle Hook startup failed: ${describeFailure(lifecycleStarted)}`);
         }
         pageAutomationStarted = pageStarted?.ok === true || lifecycleStarted?.ok === true;
         if (pageStarted?.ok === true) {

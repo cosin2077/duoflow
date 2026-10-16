@@ -626,7 +626,12 @@ describe("ContentPageExecutor", () => {
 
     await expect(
       executor.execute({ type: "classifyTarget", index: button.index }),
-    ).resolves.toMatchObject({ risk: "page-commit" });
+    ).resolves.toMatchObject({
+      risk: "page-commit",
+      label: "Submit order",
+      method: "POST",
+      fields: [{ name: "custname", value: "" }],
+    });
     await expect(
       executor.execute({ type: "classifyTarget", index: input.index, key: "Enter" }),
     ).resolves.toMatchObject({ risk: "page-commit" });
