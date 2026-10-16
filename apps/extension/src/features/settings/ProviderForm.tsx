@@ -359,8 +359,11 @@ export function ProviderForm({
       } catch {
         setTestStatus("连接成功，但配置保存失败，请重试");
       }
-    } catch {
-      setTestStatus("连接测试失败，请检查 API 地址、密钥和模型");
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "";
+      setTestStatus(
+        message.startsWith("连接测试") ? message : "连接测试失败，请检查 API 地址、密钥和模型",
+      );
     } finally {
       testPending.current = false;
       setTesting(false);

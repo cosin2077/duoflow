@@ -53,17 +53,28 @@ export async function testProviderConnection(
         // reasoning tokens) still proves the endpoint, key and model work.
         finished =
           isNormalModelCompletion(event.reason) ||
-          ["length", "max_tokens", "max_output_tokens"].includes(event.reason.trim().toLowerCase());
+          ["length", "truncated", "max_tokens", "max_output_tokens"].includes(
+            event.reason.trim().toLowerCase(),
+          );
         break;
       }
     }
     if (!finished) throw new Error("Provider stream ended before finish");
     return { latencyMs: Math.max(0, Math.round(dependencies.now() - startedAt)) };
-  } catch {
+  } catch (cause) {
     if (controller.signal.aborted) {
       throw domainError("PROVIDER_TIMEOUT", "连接测试超时，请稍后重试", true);
     }
-    throw domainError("PROVIDER_ERROR", "连接测试失败，请检查 API 地址、密钥和模型");
+    const secrets = [profile.apiKey ?? "", ...Object.values(profile.customHeaders ?? {})].filter(
+      (value) => value.length >= 4,
+    );
+    let detail = cause instanceof Error ? cause.message : "";
+    for (const secret of secrets) detail = detail.split(secret).join("[redacted]");
+    detail = detail.replace(/\s+/g, " ").trim().slice(0, 300);
+    throw domainError(
+      "PROVIDER_ERROR",
+      `连接测试失败，请检查 API 地址、密钥和模型${detail ? `（${detail}）` : ""}`,
+    );
   } finally {
     clearTimeout(timeout);
   }
