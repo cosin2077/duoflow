@@ -292,11 +292,18 @@ function reportBackgroundFailure(
   error: unknown,
   context: Record<string, unknown> = {},
 ): void {
-  console.error("[web-assist] Background operation failed", {
-    stage,
-    ...context,
-    error: safeErrorMessage(error, "Background operation failed"),
-  });
+  const message = safeErrorMessage(error, "Background operation failed");
+  // The bfcache / closed-tab cases are routine and must not light up chrome://extensions Errors.
+  if (/message port closed|receiving end does not exist|No tab with id|Extension context invalidated/iu.test(message)) {
+    return;
+  }
+  let details = "";
+  try {
+    details = Object.keys(context).length ? ` ${JSON.stringify(context).slice(0, 300)}` : "";
+  } catch {
+    details = "";
+  }
+  console.error(`[web-assist] Background operation failed (${stage}): ${message}${details}`);
 }
 
 const DocumentRegistrationSchema = z
@@ -2515,7 +2522,8 @@ export default defineBackground(() => {
           const requirement = await toolDispatcher.approvalRequirement(call, context);
           if (requirement) return requirement;
           // Round 4 P0: submit-like clicks / Enter must pause for approval (fail closed).
-          if (await evaluateCommitActionApproval(pageCommandSender, call, context)) return true;
+          const commit = await evaluateCommitActionApproval(pageCommandSender, call, context);
+          if (commit) return commit;
           return evaluateCoordinateClickApproval(pageCommandSender, call, context);
         },
         authorizeTool: issueExactToolGrant,

@@ -217,6 +217,52 @@ export function keyTargetRisk(
 
 export { clickTargetRisk };
 
+/** Human-readable approval facts: control label and a redacted summary of the owning form. */
+export function commitTargetFacts(element: Element): {
+  label?: string;
+  formAction?: string;
+  method?: string;
+  fields?: Array<{ name: string; value: string }>;
+} {
+  const control = element.closest("button,input,select,textarea,a,[role='button']") ?? element;
+  const label = [
+    control.getAttribute("aria-label"),
+    control instanceof HTMLInputElement ? control.value : control.textContent,
+    control.getAttribute("title"),
+    control.getAttribute("name"),
+  ]
+    .map((value) => value?.replace(/\s+/gu, " ").trim())
+    .find(Boolean)
+    ?.slice(0, 160);
+  const form =
+    (control as HTMLButtonElement | HTMLInputElement).form ?? control.closest("form") ?? undefined;
+  if (!form) return label ? { label } : {};
+  const fields: Array<{ name: string; value: string }> = [];
+  for (const field of form.elements) {
+    if (fields.length >= 12) break;
+    if (
+      !(field instanceof HTMLInputElement) &&
+      !(field instanceof HTMLTextAreaElement) &&
+      !(field instanceof HTMLSelectElement)
+    )
+      continue;
+    const type = field instanceof HTMLInputElement ? field.type : "";
+    if (["submit", "button", "reset", "image", "hidden", "file"].includes(type)) continue;
+    if ((type === "checkbox" || type === "radio") && !(field as HTMLInputElement).checked) continue;
+    const name = (field.name || field.id || field.getAttribute("aria-label") || "").slice(0, 80);
+    if (!name) continue;
+    const sensitive = type === "password" || isSensitiveField(field);
+    const raw = sensitive ? "••••" : field.value.replace(/\s+/gu, " ").trim();
+    fields.push({ name, value: raw.length > 120 ? `${raw.slice(0, 117)}…` : raw });
+  }
+  return {
+    ...(label ? { label } : {}),
+    formAction: form.action.slice(0, 400),
+    method: (form.getAttribute("method") || "get").toUpperCase().slice(0, 10),
+    fields,
+  };
+}
+
 function elementText(element: Element): string {
   if (isSensitiveField(element)) {
     throw new PageControlError("PERMISSION_DENIED", "拒绝读取敏感字段");
@@ -606,12 +652,14 @@ export class ContentPageExecutor {
           command.index === undefined
             ? (this.document.activeElement ?? this.document.body)
             : this.resolve(command.index, command.revision);
+        const risk =
+          command.key === undefined
+            ? clickTargetRisk(target)
+            : keyTargetRisk(target, command.key, command.modifiers);
         return {
-          risk:
-            command.key === undefined
-              ? clickTargetRisk(target)
-              : keyTargetRisk(target, command.key, command.modifiers),
+          risk,
           hit: hitDescription(target).slice(0, 200),
+          ...(risk === "page-commit" ? commitTargetFacts(target) : {}),
         };
       }
       case "click":

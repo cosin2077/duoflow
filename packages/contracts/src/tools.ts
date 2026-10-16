@@ -163,6 +163,20 @@ export const ToolApprovalContextSchema = z.discriminatedUnion("kind", [
     .strict(),
   z
     .object({
+      kind: z.literal("page_commit"),
+      documentId: z.string().min(1).optional(),
+      action: z.string().min(1).max(300),
+      target: z.string().max(160),
+      formAction: z.string().max(400).optional(),
+      method: z.string().max(10).optional(),
+      fields: z
+        .array(z.object({ name: z.string().max(80), value: z.string().max(120) }).strict())
+        .max(12)
+        .default([]),
+    })
+    .strict(),
+  z
+    .object({
       kind: z.literal("click_at_target"),
       documentId: z.string().min(1),
       targetToken: z.string().min(1),

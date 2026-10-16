@@ -346,6 +346,21 @@ export function toolApprovalDetails(
       `审查意见：${sanitizeSkillGuideText(call.approvalContext.reason, 400) || "服务端要求人工确认"}`,
       `审批有效期：${new Date(call.approvalContext.expiresAt).toLocaleString("zh-CN")}`,
     );
+  } else if (call.approvalContext?.kind === "page_commit") {
+    const commit = call.approvalContext;
+    details.push(`操作：${sanitizeSkillGuideText(commit.action, 300)}`);
+    details.push(`目标元素：${sanitizeSkillGuideText(commit.target, 160)}`);
+    if (commit.formAction) {
+      details.push(`提交地址：${commit.method ?? "GET"} ${sanitizeSkillGuideText(commit.formAction, 400)}`);
+    }
+    if (commit.fields.length) {
+      details.push(
+        `表单内容：\n${commit.fields
+          .map((field) => `  ${sanitizeSkillGuideText(field.name, 80)}：${sanitizeSkillGuideText(field.value, 120) || "（空）"}`)
+          .join("\n")}`,
+      );
+    }
+    return details.join("\n");
   } else if (call.approvalContext?.kind === "click_at_target") {
     details.push(`命中目标：${sanitizeSkillGuideText(call.approvalContext.hit, 240)}`);
   }

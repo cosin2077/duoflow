@@ -51,6 +51,6 @@
 
 | # | 级别 | 问题 | 状态 | 处理 |
 | --- | --- | --- | --- | --- |
-| 4.1 | P0 | 智能保护下点击表单提交未经审批即发出 POST（审批 fail-open） | ✅ | 根因：`click_element`/`press_key` 属于中风险可逆写，只有 `click_at` 做了提交识别。现在：① 后台审批策略对 `click_element` 与 Enter 类 `press_key` 先向页面询问目标风险（`classifyTarget`），提交按钮/表单内按钮/提交语义按钮/表单内或单行输入的 Enter 一律暂停等待审批；**询问失败也按需要审批处理**（fail-closed）。② 内容脚本二次把关：没有后台背书（`commitApproved`，仅在已审批/自动执行/完全访问时为真）的提交点击或 Enter 直接拒绝。③ 审批授予后 dispatcher 会识别外部策略要求的授权。回归测试：`commit-action-approval.test.ts`、`executor.test.ts`（httpbin 式表单 submit 事件不触发）。审批卡无法打开时任务保持暂停，不会继续执行。 |
-| 4.2 | P2 | SW 日志 “[object Object]”、Hook 启动失败、HN CSP 阻止状态 svg 等 | ⏳ | 下一批。 |
+| 4.1 | P0 | 智能保护下点击表单提交未经审批即发出 POST（审批 fail-open） | ✅ | 根因：`click_element`/`press_key` 属于中风险可逆写，只有 `click_at` 做了提交识别。现在：① 后台审批策略对 `click_element` 与 Enter 类 `press_key` 先向页面询问目标风险（`classifyTarget`），提交按钮/表单内按钮/提交语义按钮/表单内或单行输入的 Enter 一律暂停等待审批；**询问失败也按需要审批处理**（fail-closed）。② 内容脚本二次把关：没有后台背书（`commitApproved`，仅在已审批/自动执行/完全访问时为真）的提交点击或 Enter 直接拒绝。③ 审批授予后 dispatcher 会识别外部策略要求的授权。回归测试：`commit-action-approval.test.ts`、`executor.test.ts`（httpbin 式表单 submit 事件不触发）。审批卡无法打开时任务保持暂停，不会继续执行。对齐油猴（round5）：卡片标题“Agent 请求权限”，并显示人类可读操作（如“点击「Submit order」，提交表单到 httpbin.org/post”）、目标元素、提交地址与表单内容摘要（密码等敏感字段打码、hidden 字段不显示）；拒绝后工具结果明确要求 Agent 不重试、不绕过并结束。 |
+| 4.2 | P2 | SW 日志 “[object Object]”、Hook 启动失败、HN CSP 阻止状态 svg 等 | 🟡 | 错误统一输出 code+message（含普通对象错误）；页面受保护/未注册等预期情况的 Hook/自动化启动不再报错；端口关闭/标签不存在/上下文失效不再计入 Errors；页面 CSP 拒绝 data: 图片时停止改 favicon，仅保留标题标记。“Extension context invalidated” 重载后的未捕获异常待查。 |
 | 4.3–4.14 | P2/P3 | 见 round4.md | ⏳ | |

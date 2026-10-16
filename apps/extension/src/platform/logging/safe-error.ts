@@ -1,5 +1,10 @@
 export function safeErrorMessage(error: unknown, fallback = "Operation failed"): string {
-  const raw = error instanceof Error ? error.message : String(error || fallback);
+  const raw =
+    error instanceof Error
+      ? error.message
+      : error && typeof error === "object"
+        ? objectErrorText(error) || fallback
+        : String(error || fallback);
   const message = raw
     .replace(/\s+/gu, " ")
     .trim()
@@ -27,4 +32,23 @@ export function safeErrorMessage(error: unknown, fallback = "Operation failed"):
       "$1: ***",
     );
   return (message || fallback).slice(0, 500);
+}
+
+/** Plain-object errors (RPC results, chrome.runtime.lastError) would otherwise print "[object Object]". */
+function objectErrorText(error: object): string {
+  const record = error as { code?: unknown; message?: unknown; error?: unknown };
+  const nested =
+    record.error && typeof record.error === "object"
+      ? objectErrorText(record.error)
+      : record.error === undefined
+        ? ""
+        : String(record.error);
+  const message = record.message === undefined ? nested : String(record.message);
+  const code = record.code === undefined ? "" : String(record.code);
+  if (code || message) return [code, message].filter(Boolean).join(": ");
+  try {
+    return JSON.stringify(error).slice(0, 300);
+  } catch {
+    return "";
+  }
 }

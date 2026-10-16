@@ -70,6 +70,16 @@ export class TabStatusController {
   private baseTitle: string;
   private appliedTitle: string | undefined;
   private faviconEntries: FaviconEntry[] = [];
+  /** Pages whose CSP blocks data: images (e.g. HN) keep their favicon; the title marker remains. */
+  private faviconBlocked = false;
+  private readonly handleCspViolation = (event: Event) => {
+    const violation = event as SecurityPolicyViolationEvent;
+    if (!String(violation.blockedURI ?? "").startsWith("data")) return;
+    if (this.faviconBlocked) return;
+    this.faviconBlocked = true;
+    for (const entry of this.faviconEntries) this.restoreEntry(entry);
+    this.faviconEntries = [];
+  };
   private readonly cache = new Map<string, Promise<string>>();
   private readonly abort = new AbortController();
   private readonly observer?: MutationObserver;
@@ -83,6 +93,7 @@ export class TabStatusController {
   ) {
     this.baseTitle = document.title;
     document.addEventListener("visibilitychange", this.handleVisibilityChange);
+    document.addEventListener("securitypolicyviolation", this.handleCspViolation);
     document.defaultView?.addEventListener("focus", this.restoreForeground);
     document.defaultView?.addEventListener("pageshow", this.restoreForeground);
     const Observer = document.defaultView?.MutationObserver;
@@ -127,6 +138,7 @@ export class TabStatusController {
   dispose(): void {
     this.abort.abort();
     this.document.removeEventListener("visibilitychange", this.handleVisibilityChange);
+    this.document.removeEventListener("securitypolicyviolation", this.handleCspViolation);
     this.document.defaultView?.removeEventListener("focus", this.restoreForeground);
     this.document.defaultView?.removeEventListener("pageshow", this.restoreForeground);
     this.observer?.disconnect();
@@ -191,6 +203,7 @@ export class TabStatusController {
     if (this.document.title !== this.appliedTitle) this.document.title = this.appliedTitle;
   }
   private setFavicons(status: ManagedStatus): void {
+    if (this.faviconBlocked) return;
     const links = [...this.document.querySelectorAll<HTMLLinkElement>(selector)];
     for (const entry of this.faviconEntries) {
       if (!links.includes(entry.link)) this.restoreEntry(entry);
