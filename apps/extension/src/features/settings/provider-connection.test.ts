@@ -31,7 +31,19 @@ describe("testProviderConnection", () => {
     );
   });
 
-  it("maps provider failures without exposing their raw message or secret", async () => {
+  it("accepts a length-truncated probe reply as a working connection", async () => {
+    const createProvider = () => ({
+      profile,
+      async *stream() {
+        yield { type: "finish" as const, reason: "truncated" };
+      },
+    });
+    await expect(
+      testProviderConnection(profile, { createProvider, now: Date.now, timeoutMs: 1_000 }),
+    ).resolves.toMatchObject({ latencyMs: expect.any(Number) });
+  });
+
+  it("maps provider failures with a redacted detail and never the secret", async () => {
     const createProvider = () => ({
       profile,
       async *stream() {
@@ -43,8 +55,13 @@ describe("testProviderConnection", () => {
       testProviderConnection(profile, { createProvider, now: Date.now, timeoutMs: 1_000 }),
     ).rejects.toMatchObject({
       code: "PROVIDER_ERROR",
-      message: "连接测试失败，请检查 API 地址、密钥和模型",
+      message: expect.stringContaining(
+        "连接测试失败，请检查 API 地址、密钥和模型（upstream rejected",
+      ),
     });
+    await expect(
+      testProviderConnection(profile, { createProvider, now: Date.now, timeoutMs: 1_000 }),
+    ).rejects.not.toMatchObject({ message: expect.stringContaining("secret-value") });
   });
 
   it("aborts a provider test that exceeds the timeout", async () => {

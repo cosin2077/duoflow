@@ -22,35 +22,43 @@ import type {
 
 const ToolDeltaSchema = z
   .object({
-    index: z.number().int().nonnegative(),
-    id: z.string().optional(),
+    // Some OpenAI-compatible gateways (Gemini/GLM fallbacks) omit `index` or
+    // send explicit nulls; tolerate both.
+    index: z.number().int().nonnegative().nullish(),
+    id: z.string().nullish(),
     function: z
-      .object({ name: z.string().optional(), arguments: z.string().optional() })
+      .object({ name: z.string().nullish(), arguments: z.string().nullish() })
       .passthrough()
-      .optional(),
+      .nullish(),
   })
   .passthrough();
 
 const OpenAiChunkSchema = z
   .object({
-    choices: z.array(
-      z
-        .object({
-          delta: z
-            .object({
-              content: z.string().nullable().optional(),
-              reasoning_content: z.unknown().optional(),
-              reasoning: z.unknown().optional(),
-              thinking: z.unknown().optional(),
-              reasoning_details: z.unknown().optional(),
-              tool_calls: z.array(ToolDeltaSchema).optional(),
-            })
-            .passthrough(),
-          finish_reason: z.unknown().optional(),
-          native_finish_reason: z.unknown().optional(),
-        })
-        .passthrough(),
-    ),
+    choices: z
+      .array(
+        z
+          .object({
+            delta: z
+              .object({
+                content: z.string().nullable().optional(),
+                reasoning_content: z.unknown().optional(),
+                reasoning: z.unknown().optional(),
+                thinking: z.unknown().optional(),
+                reasoning_details: z.unknown().optional(),
+                tool_calls: z.array(ToolDeltaSchema).nullish(),
+              })
+              .passthrough()
+              .nullish()
+              .transform((delta) => delta ?? ({} as NonNullable<typeof delta>)),
+            message: z.unknown().optional(),
+            finish_reason: z.unknown().optional(),
+            native_finish_reason: z.unknown().optional(),
+          })
+          .passthrough(),
+      )
+      .nullish()
+      .transform((choices) => choices ?? []),
     usage: z.unknown().optional(),
   })
   .passthrough();
@@ -321,9 +329,15 @@ export class OpenAiCompatibleProvider implements ModelProvider {
         }
         const parsed = OpenAiChunkSchema.safeParse(rawChunk);
         if (!parsed.success) {
+          const issue = parsed.error.issues[0];
+          const where = issue ? `${issue.path.join(".") || "(root)"}: ${issue.message}` : "";
+          const preview = redactProviderErrorText(event.data.slice(0, 240), [
+            apiKey,
+            ...Object.values(this.profile.customHeaders ?? {}),
+          ]);
           throw new ProviderStreamError(
             "PROVIDER_ERROR",
-            "The OpenAI-compatible stream is invalid",
+            `The OpenAI-compatible stream is invalid (${where}) ${preview}`.trim(),
           );
         }
         const chunk = parsed.data;
@@ -367,7 +381,8 @@ export class OpenAiCompatibleProvider implements ModelProvider {
           if (choice.delta.content) yield { type: "text", delta: choice.delta.content };
           const reasoning = reasoningDelta(choice.delta);
           if (reasoning) yield { type: "reasoning", delta: reasoning };
-          for (const delta of choice.delta.tool_calls ?? []) {
+          for (const [position, rawDelta] of (choice.delta.tool_calls ?? []).entries()) {
+            const delta = { ...rawDelta, index: rawDelta.index ?? position };
             if (delta.id || delta.function?.name || delta.function?.arguments) {
               yield { type: "tool-call-progress" };
             }
