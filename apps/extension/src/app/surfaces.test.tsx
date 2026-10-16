@@ -42,18 +42,19 @@ function run(status: "running" | "paused" | "uncertain" | "failed" | "completed"
 }
 
 describe("SidePanelApp", () => {
-  it("opens the complete settings surface by default", () => {
+  it("opens the browser task view by default", () => {
     render(<SidePanelApp />);
 
-    expect(screen.getByRole("heading", { name: "Web Assist" })).toBeInTheDocument();
-    expect(screen.getByRole("region", { name: "模型与 API" })).toBeInTheDocument();
-    expect(screen.queryByRole("heading", { name: "浏览器任务" })).not.toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "浏览器任务" })).toBeInTheDocument();
+    expect(screen.queryByRole("region", { name: "模型与 API" })).not.toBeInTheDocument();
   });
 
   it("returns from Side Panel settings to the browser task view", async () => {
     const user = userEvent.setup();
     render(<SidePanelApp />);
 
+    await user.click(screen.getByRole("button", { name: "设置" }));
+    expect(screen.getByRole("region", { name: "模型与 API" })).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "关闭设置" }));
 
     expect(screen.getByRole("heading", { name: "浏览器任务" })).toBeInTheDocument();
