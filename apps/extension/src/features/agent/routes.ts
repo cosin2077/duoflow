@@ -408,15 +408,44 @@ async function targetForSender(
   };
 }
 
+/**
+ * The Side Panel is a trusted extension page without a tab of its own. It binds
+ * its requests to the browser tab it is currently following by sending
+ * `targetTabId`; only tab-less trusted extension pages may do this. The field is
+ * stripped before route schemas run and the request is then evaluated as if it
+ * came from that tab's top frame (trusted-page privileges are retained).
+ */
+export function applySidePanelTarget(
+  input: unknown,
+  sender: AgentMessageSender,
+  extensionId: string,
+): { input: unknown; sender: AgentMessageSender } {
+  if (sender.tab !== undefined || !isTrustedExtensionPage(sender, extensionId))
+    return { input, sender };
+  if (!input || typeof input !== "object") return { input, sender };
+  const params = (input as { params?: unknown }).params;
+  if (!params || typeof params !== "object" || Array.isArray(params)) return { input, sender };
+  const { targetTabId, ...rest } = params as Record<string, unknown>;
+  if (targetTabId === undefined) return { input, sender };
+  if (typeof targetTabId !== "number" || !Number.isSafeInteger(targetTabId) || targetTabId < 0)
+    return { input: { ...(input as object), params: rest }, sender };
+  const { documentId: _documentId, url: _url, ...base } = sender;
+  return {
+    input: { ...(input as object), params: rest },
+    sender: { ...base, tab: { id: targetTabId }, frameId: 0 },
+  };
+}
+
 export function createAgentMessageHandler(options: AgentMessageHandlerOptions) {
-  return async (input: unknown, sender: AgentMessageSender): Promise<RpcResponse> => {
+  return async (rawInput: unknown, rawSender: AgentMessageSender): Promise<RpcResponse> => {
+    const { input, sender } = applySidePanelTarget(rawInput, rawSender, options.extensionId);
     const parsedRequest = RpcRequestSchema.safeParse(input);
     if (!parsedRequest.success) {
       throw new Error("Agent handler requires a valid RPC request");
     }
     const request = parsedRequest.data;
     try {
-      const trustedPage = isTrustedExtensionPage(sender, options.extensionId);
+      const trustedPage = isTrustedExtensionPage(rawSender, options.extensionId);
       if (request.method === "agent.approval.view") {
         const report = ApprovalViewSchema.parse(request.params);
         if (

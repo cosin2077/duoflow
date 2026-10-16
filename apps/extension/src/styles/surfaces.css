@@ -3777,3 +3777,29 @@ select:focus-visible {
 .wa-side-panel .wa-run-placeholder {
   min-height: 6rem;
 }
+
+/* Side Panel chat: full-height ChatShell with a compact top navigation strip. */
+.wa-extension-shell.is-chat {
+  display: flex;
+  height: 100vh;
+  min-height: 0;
+  flex-direction: column;
+}
+.wa-extension-shell.is-chat > .wa-extension-nav {
+  position: static;
+  flex: none;
+  justify-content: flex-end;
+  padding: 4px 8px;
+  border-bottom: 1px solid var(--wa-line);
+  background: var(--wa-paper-raised);
+}
+.wa-sidepanel-chat {
+  display: flex;
+  min-height: 0;
+  flex: 1;
+}
+.wa-sidepanel-chat > .wa-chat-shell {
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+}

@@ -1,0 +1,318 @@
+import {
+  type AgentSessionSnapshot,
+  type ConversationDraft,
+  type ConversationId,
+  ConversationIdSchema,
+  createId,
+  type ToolCall,
+} from "@web-assist/contracts";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { type AgentSource, chromeAgentSource } from "../agent/source";
+import { type ArtifactSource, chromeArtifactSource } from "../artifacts/source";
+import { ChatShell } from "../chat/ChatShell";
+import { ConversationDraftController } from "../chat/draft-controller";
+import { type ConversationDraftSource, chromeConversationDraftSource } from "../chat/draft-source";
+import { useConversationApprovalView } from "../chat/use-conversation-approval-view";
+import type { ApprovalScope } from "../tools/approval-scope";
+import { type ActiveTabSource, chromeActiveTabSource, type FollowedTab } from "./active-tab";
+
+const RESUMABLE = new Set(["created", "completed", "failed", "aborted"]);
+
+function newConversationId(): ConversationId {
+  return ConversationIdSchema.parse(createId("conversation"));
+}
+
+function errorText(error: unknown, fallback: string): string {
+  const message = error instanceof Error ? error.message : "";
+  if (/sender document is not registered|STALE_TARGET/i.test(message))
+    return "当前标签页无法运行 Agent（浏览器内部页面或页面尚未加载完成）。请切换到普通网页或刷新页面后重试。";
+  if (/no active provider|配置.*模型/i.test(message)) return "尚未配置模型，请先在设置中填写 API。";
+  return message || fallback;
+}
+
+export interface SidePanelChatProps {
+  agentSource?: AgentSource | undefined;
+  draftSource?: ConversationDraftSource | undefined;
+  artifactSource?: ArtifactSource | undefined;
+  tabSource?: ActiveTabSource | undefined;
+  onOpenSettings?: (() => void) | undefined;
+}
+
+/**
+ * Side Panel primary chat surface: follows the active browser tab and drives the
+ * same ChatShell used by the in-page main panel (userscript parity), with all
+ * agent RPCs bound to the followed tab.
+ */
+export function SidePanelChat({
+  agentSource,
+  draftSource,
+  artifactSource,
+  tabSource,
+  onOpenSettings,
+}: SidePanelChatProps) {
+  const hasChrome = typeof chrome !== "undefined";
+  const source = agentSource ?? (hasChrome ? chromeAgentSource : undefined);
+  const tabs = tabSource ?? (hasChrome ? chromeActiveTabSource : undefined);
+  const drafts = draftSource ?? chromeConversationDraftSource;
+  const artifacts = artifactSource ?? chromeArtifactSource;
+  const draftController = useMemo(
+    () => new ConversationDraftController(drafts, artifacts),
+    [drafts, artifacts],
+  );
+  const [tab, setTab] = useState<FollowedTab>();
+  const [session, setSession] = useState<AgentSessionSnapshot>();
+  const [history, setHistory] = useState<AgentSessionSnapshot[]>([]);
+  const [draftConversationId, setDraftConversationId] = useState(newConversationId);
+  const [error, setError] = useState<string>();
+  const [pendingApproval, setPendingApproval] = useState<ToolCall>();
+  const [approvalError, setApprovalError] = useState<string>();
+  const [stopping, setStopping] = useState(false);
+  const tabRef = useRef<FollowedTab | undefined>(undefined);
+  tabRef.current = tab;
+  const sessionRef = useRef<AgentSessionSnapshot | undefined>(undefined);
+  sessionRef.current = session;
+
+  useEffect(() => {
+    if (!tabs) return;
+    return tabs.follow((next) => setTab(next));
+  }, [tabs]);
+
+  const refreshHistory = useCallback(
+    async (tabId: number) => {
+      if (!source) return;
+      const listed = await source.list().catch(() => []);
+      if (tabRef.current?.id !== tabId) return;
+      setHistory(
+        listed
+          .filter((snapshot) => snapshot.run.target?.tabId === tabId)
+          .sort((a, b) => b.conversation.updatedAt - a.conversation.updatedAt),
+      );
+    },
+    [source],
+  );
+
+  // Load the followed tab's latest conversation when the tab changes.
+  useEffect(() => {
+    setSession(undefined);
+    setError(undefined);
+    setPendingApproval(undefined);
+    setDraftConversationId(newConversationId());
+    if (!source || tab?.id === undefined) return;
+    const tabId = tab.id;
+    let active = true;
+    void source
+      .current()
+      .then((current) => {
+        if (active && tabRef.current?.id === tabId) setSession(current);
+      })
+      .catch(() => undefined);
+    void refreshHistory(tabId);
+    return () => {
+      active = false;
+    };
+  }, [refreshHistory, source, tab?.id]);
+
+  // Stream run updates for the followed tab; coalesce snapshot reloads.
+  useEffect(() => {
+    if (!source) return;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let pendingRunId: string | undefined;
+    const flush = () => {
+      timer = undefined;
+      const runId = pendingRunId;
+      pendingRunId = undefined;
+      if (!runId) return;
+      void source
+        .get(runId as AgentSessionSnapshot["run"]["id"])
+        .then((snapshot) => {
+          if (!snapshot || snapshot.run.target?.tabId !== tabRef.current?.id) return;
+          const current = sessionRef.current;
+          if (
+            !current ||
+            current.run.id === snapshot.run.id ||
+            current.conversation.id === snapshot.conversation.id
+          )
+            setSession(snapshot);
+          if (tabRef.current?.id !== undefined) void refreshHistory(tabRef.current.id);
+        })
+        .catch(() => undefined);
+    };
+    const unsubscribe = source.subscribe((run) => {
+      if (run.target?.tabId === undefined || run.target.tabId !== tabRef.current?.id) return;
+      pendingRunId = run.id;
+      timer ??= setTimeout(flush, 120);
+    });
+    return () => {
+      if (timer) clearTimeout(timer);
+      unsubscribe();
+    };
+  }, [refreshHistory, source]);
+
+  useEffect(() => {
+    if (!session || !source?.getPendingApproval) {
+      setPendingApproval(undefined);
+      return;
+    }
+    let active = true;
+    void source
+      .getPendingApproval(session.run.id)
+      .then((call) => {
+        if (active) setPendingApproval(call);
+      })
+      .catch(() => undefined);
+    return () => {
+      active = false;
+    };
+  }, [session, source]);
+
+  useEffect(() => {
+    if (
+      session &&
+      !["running", "waiting_model", "waiting_tool", "waiting_document"].includes(session.run.status)
+    )
+      setStopping(false);
+  }, [session]);
+
+  const conversationId = session?.conversation.id ?? draftConversationId;
+  const approvalView = useConversationApprovalView(source, session?.conversation.id);
+
+  const onSend = useCallback(
+    async (draft: ConversationDraft): Promise<boolean> => {
+      if (!source) return false;
+      setError(undefined);
+      try {
+        const current = sessionRef.current;
+        const started = await source.start(
+          draft.text,
+          current && RESUMABLE.has(current.run.status) ? current.run.id : undefined,
+          draft.artifactIds,
+          undefined,
+          draft.conversationId,
+        );
+        setSession(started);
+        await draftController
+          .consume(draft.conversationId, draft.revision, {
+            text: draft.text,
+            artifactIds: draft.artifactIds,
+          })
+          .catch(() => draftController.load(draft.conversationId).catch(() => undefined));
+        return true;
+      } catch (cause) {
+        setError(errorText(cause, "无法启动 Agent"));
+        return false;
+      }
+    },
+    [draftController, source],
+  );
+
+  const resolveApproval = (decision: "approve" | "reject", scope?: ApprovalScope) => {
+    if (!session || !source?.resolveApproval) return;
+    const callId = pendingApproval?.id;
+    setApprovalError(undefined);
+    void source
+      .resolveApproval(
+        session.run.id,
+        decision,
+        pendingApproval
+          ? {
+              callId: pendingApproval.id,
+              ...(scope === "conversation" && approvalView !== undefined
+                ? { conversationViewId: approvalView }
+                : {}),
+            }
+          : undefined,
+      )
+      .then(() => setPendingApproval((current) => (current?.id === callId ? undefined : current)))
+      .catch((cause: unknown) => setApprovalError(errorText(cause, "无法处理此操作")));
+  };
+
+  const run = (action: () => Promise<unknown>, fallback: string) => {
+    setError(undefined);
+    void action().catch((cause: unknown) => setError(errorText(cause, fallback)));
+  };
+
+  const title = tab ? tab.title || tab.url || "当前页面" : "未选择网页";
+  return (
+    <section className="wa-sidepanel-chat" aria-label="侧边栏对话">
+      <ChatShell
+        title={title}
+        messages={session?.messages ?? []}
+        status={session?.run.status ?? "created"}
+        {...(error === undefined ? {} : { error })}
+        pendingApproval={pendingApproval}
+        approvalError={approvalError}
+        allowConversationApproval={approvalView !== undefined}
+        onResolveApproval={resolveApproval}
+        activeRunId={session?.run.id}
+        activity={session?.run.activity}
+        conversations={history.map(({ run: r, conversation, messages }) => ({
+          runId: r.id,
+          conversationId: conversation.id,
+          title: conversation.title,
+          status: r.status,
+          updatedAt: conversation.updatedAt,
+          messages,
+        }))}
+        onSelectConversation={(runId) =>
+          run(async () => setSession(await source?.get(runId)), "无法打开会话")
+        }
+        onNewConversation={() => {
+          setSession(undefined);
+          setPendingApproval(undefined);
+          setDraftConversationId(newConversationId());
+        }}
+        onRenameConversation={(runId, value) =>
+          run(async () => {
+            await source?.rename(runId, value);
+            if (tab?.id !== undefined) await refreshHistory(tab.id);
+          }, "无法重命名会话")
+        }
+        onDeleteConversation={(runId) =>
+          run(async () => {
+            await source?.delete(runId);
+            if (sessionRef.current?.run.id === runId) setSession(undefined);
+            if (tab?.id !== undefined) await refreshHistory(tab.id);
+          }, "无法删除会话")
+        }
+        onStop={
+          session
+            ? () => {
+                setStopping(true);
+                run(() => source?.stop(session.run.id) ?? Promise.resolve(), "无法停止任务");
+              }
+            : undefined
+        }
+        stopping={stopping}
+        onSteer={
+          session && source
+            ? async (message) => {
+                await source.steer(session.run.id, message);
+                return true;
+              }
+            : undefined
+        }
+        onQueue={
+          session && source
+            ? async (message) => {
+                await source.enqueue(session.run.id, message);
+                return true;
+              }
+            : undefined
+        }
+        onUserInputChange={(snapshot) => {
+          if (snapshot.run.target?.tabId === tabRef.current?.id) setSession(snapshot);
+        }}
+        onOpenSettings={onOpenSettings}
+        onCompact={
+          session
+            ? (mode) =>
+                run(async () => setSession(await source?.compact(session.run.id, mode)), "压缩失败")
+            : undefined
+        }
+        conversationId={conversationId}
+        draftController={draftController}
+        onSend={onSend}
+      />
+    </section>
+  );
+}

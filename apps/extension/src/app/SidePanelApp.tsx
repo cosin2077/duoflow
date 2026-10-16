@@ -13,6 +13,7 @@ import {
   mergeRunSnapshot,
 } from "../features/runs/source";
 import { chromeExtensionSource } from "../features/shell/source";
+import { SidePanelChat } from "../features/sidepanel/SidePanelChat";
 import type { ApprovalScope } from "../features/tools/approval-scope";
 import {
   chromeSidePanelBrowserActions,
@@ -23,7 +24,7 @@ import {
   type SidePanelIntent,
   type SidePanelIntentSource,
 } from "../platform/side-panel-intent";
-import { ExtensionShell } from "./ExtensionShell";
+import { ExtensionShell, type ExtensionView } from "./ExtensionShell";
 
 export function RunsView({
   initialRuns = [],
@@ -307,13 +308,16 @@ export function SidePanelApp({
   browserActions?: SidePanelBrowserActions;
 }) {
   const [intent, setIntent] = useState<SidePanelIntent>();
+  const [requestedView, setRequestedView] = useState<ExtensionView>();
   useEffect(() => {
     const source =
       intentSource ?? (typeof chrome === "undefined" ? undefined : chromeSidePanelIntentSource);
     if (!source) return;
     let active = true;
     const applyIntent = (nextIntent: SidePanelIntent) => {
-      if (active) setIntent(nextIntent);
+      if (!active) return;
+      setRequestedView(undefined);
+      setIntent(nextIntent);
     };
     const unsubscribe = source.subscribe(applyIntent);
     void source.consume().then((pendingIntent) => {
@@ -327,8 +331,16 @@ export function SidePanelApp({
 
   return (
     <ExtensionShell
-      defaultView="runs"
-      {...(intent?.view === undefined ? {} : { requestedView: intent.view })}
+      defaultView="chat"
+      {...((requestedView ?? intent?.view) === undefined
+        ? {}
+        : { requestedView: (requestedView ?? intent?.view) as ExtensionView })}
+      onViewChange={() => setRequestedView(undefined)}
+      chat={
+        typeof chrome === "undefined" ? undefined : (
+          <SidePanelChat onOpenSettings={() => setRequestedView("settings")} />
+        )
+      }
       runs={
         <RunsView
           {...(intent?.runId === undefined ? {} : { requestedRunId: intent.runId })}
