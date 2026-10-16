@@ -653,7 +653,17 @@ export function createAgentOperationPointer(
       activity = { ...value };
       if (disposed || temporaryClosed) return;
       renderActivity();
-      if (enabled) reveal();
+      if (!enabled) return;
+      // Only stay on the page while the Agent is working; once the run ends
+      // (idle/completed/failed) show the final state briefly, then get out of the way.
+      if (activity.active) {
+        clearTimer(hideTimer);
+        hideTimer = undefined;
+        reveal();
+      } else if (root.classList.contains("is-visible")) {
+        clearTimer(hideTimer);
+        hideTimer = setTimeout(hideNow, 4_000);
+      }
     },
     cancelTemporaryClose,
     setEnabled(value) {

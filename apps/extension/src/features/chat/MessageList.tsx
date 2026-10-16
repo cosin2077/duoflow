@@ -12,6 +12,7 @@ import {
 } from "lucide-react";
 import { type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { ResolvedArtifact } from "../artifacts/service";
+import { presentError } from "./error-presentation";
 import { SafeMarkdown } from "./SafeMarkdown";
 import { Trace } from "./Trace";
 import { UserInputCard, type UserInputChange } from "./UserInputCard";
@@ -198,6 +199,7 @@ export interface MessageListProps {
   onLoadArtifact?: ((artifactId: string) => Promise<ResolvedArtifact>) | undefined;
   onDownloadArtifact?: ((artifactId: string) => void) | undefined;
   onEmptyPrompt?: ((prompt: string) => void) | undefined;
+  onOpenSettings?: (() => void) | undefined;
   followRequest?: number | undefined;
   searchTarget?: { messageId: CanonicalMessage["id"]; request: number } | undefined;
   streaming?: boolean | undefined;
@@ -218,6 +220,7 @@ export function MessageList({
   onLoadArtifact,
   onDownloadArtifact,
   onEmptyPrompt,
+  onOpenSettings,
   followRequest,
   searchTarget,
   streaming = false,
@@ -228,6 +231,14 @@ export function MessageList({
   const [draft, setDraft] = useState("");
   const [editingPending, setEditingPending] = useState(false);
   const [activityNow, setActivityNow] = useState(() => Date.now());
+  const latestErrorNoticeId = useMemo(() => {
+    const last = messages.at(-1);
+    return last?.kind === "notice" && last.noticeLevel === "error" ? last.id : undefined;
+  }, [messages]);
+  const lastUserMessage = useMemo(
+    () => [...messages].reverse().find((message) => message.role === "user" && message.content),
+    [messages],
+  );
   const [, setScrollRevision] = useState(0);
   const [highlightedMessageId, setHighlightedMessageId] = useState<CanonicalMessage["id"]>();
   const [animatedMessageIds, setAnimatedMessageIds] = useState<ReadonlySet<string>>(
@@ -481,6 +492,25 @@ export function MessageList({
                 >
                   {message.userInput ? (
                     <UserInputCard message={message} onChange={onUserInputChange} />
+                  ) : message.noticeLevel === "error" ? (
+                    <ErrorNotice
+                      message={message}
+                      latest={message.id === latestErrorNoticeId && !streaming}
+                      onRetry={
+                        lastUserMessage && onEdit
+                          ? () => onEdit(lastUserMessage, lastUserMessage.content)
+                          : undefined
+                      }
+                      onEditResend={
+                        lastUserMessage && onEdit
+                          ? () => {
+                              setEditingId(lastUserMessage.id);
+                              setDraft(lastUserMessage.content);
+                            }
+                          : undefined
+                      }
+                      onOpenSettings={onOpenSettings}
+                    />
                   ) : (
                     message.content
                   )}
@@ -790,5 +820,65 @@ function MessageArtifactPreview({
       <span>{failed ? `附件 ${index + 1}` : label}</span>
       {!imageUrl ? <Eye aria-hidden="true" size={13} /> : null}
     </button>
+  );
+}
+
+function ErrorNotice({
+  message,
+  latest,
+  onRetry,
+  onEditResend,
+  onOpenSettings,
+}: {
+  message: CanonicalMessage;
+  latest: boolean;
+  onRetry?: (() => MessageActionResult) | undefined;
+  onEditResend?: (() => void) | undefined;
+  onOpenSettings?: (() => void) | undefined;
+}) {
+  const presented = presentError(message.content);
+  const [detailsOpen, setDetailsOpen] = useState(false);
+  const [retrying, setRetrying] = useState(false);
+  return (
+    <div className="wa-error-card">
+      <strong>{presented.summary}</strong>
+      {presented.hint ? <span className="wa-error-hint">{presented.hint}</span> : null}
+      {latest ? (
+        <div className="wa-error-actions">
+          {onRetry ? (
+            <button
+              type="button"
+              disabled={retrying}
+              onClick={() => {
+                setRetrying(true);
+                void Promise.resolve(onRetry()).finally(() => setRetrying(false));
+              }}
+            >
+              {retrying ? "重试中…" : "重试"}
+            </button>
+          ) : null}
+          {onEditResend ? (
+            <button type="button" onClick={onEditResend}>
+              编辑后重发
+            </button>
+          ) : null}
+          {onOpenSettings && presented.settingsRelated ? (
+            <button type="button" onClick={onOpenSettings}>
+              打开设置
+            </button>
+          ) : null}
+          {presented.detail && presented.detail !== presented.summary ? (
+            <button
+              type="button"
+              aria-expanded={detailsOpen}
+              onClick={() => setDetailsOpen((open) => !open)}
+            >
+              {detailsOpen ? "收起详情" : "详情"}
+            </button>
+          ) : null}
+        </div>
+      ) : null}
+      {detailsOpen ? <pre className="wa-error-detail">{presented.detail}</pre> : null}
+    </div>
   );
 }

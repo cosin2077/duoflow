@@ -1,0 +1,100 @@
+/**
+ * Turns raw provider/runtime failures (often English, often verbose) into one
+ * short Chinese summary plus an optional hint, keeping the raw text as details.
+ */
+export interface PresentedError {
+  summary: string;
+  hint?: string;
+  detail: string;
+  settingsRelated: boolean;
+}
+
+const RULES: Array<{ test: RegExp; summary: string; hint?: string; settings?: boolean }> = [
+  {
+    test: /no active provider|未配置.*模型|配置.*模型|missing api key|api key is required/iu,
+    summary: "尚未配置模型",
+    hint: "请在设置中填写 API 地址、密钥和模型。",
+    settings: true,
+  },
+  {
+    test: /\b401\b|unauthori[sz]ed|invalid api key|incorrect api key|authentication/iu,
+    summary: "API 密钥无效或已过期",
+    hint: "请在设置中检查 API 密钥。",
+    settings: true,
+  },
+  {
+    test: /\b403\b|forbidden|permission denied/iu,
+    summary: "没有权限使用该模型或接口",
+    hint: "请检查密钥权限或更换模型。",
+    settings: true,
+  },
+  {
+    test: /\b404\b|not found|model .*does not exist|unknown model|no such model/iu,
+    summary: "接口地址或模型不存在",
+    hint: "请检查 API 地址和模型名称。",
+    settings: true,
+  },
+  {
+    test: /\b429\b|rate.?limit|quota|too many requests|insufficient.?(balance|quota)/iu,
+    summary: "请求过于频繁或额度不足",
+    hint: "稍后重试，或检查账户额度。",
+  },
+  {
+    test: /provider.*unavailable|temporarily unavailable|\b50[0-4]\b|overloaded|upstream|bad gateway/iu,
+    summary: "模型服务暂时不可用",
+    hint: "稍后重试，或在设置中换一个模型。",
+  },
+  {
+    test: /stream is invalid|invalid json|unexpected token|malformed/iu,
+    summary: "模型返回的数据无法解析",
+    hint: "可能是网关或模型兼容问题，可重试或更换模型。",
+  },
+  {
+    test: /timed? ?out|超时|deadline/iu,
+    summary: "请求超时",
+    hint: "网络较慢或模型响应过久，可重试。",
+  },
+  {
+    test: /failed to fetch|fetch failed|network|ECONN|ENOTFOUND|CORS|socket|网络/iu,
+    summary: "网络连接失败",
+    hint: "请检查网络、代理或 API 地址。",
+    settings: true,
+  },
+  {
+    test: /sender document is not registered|STALE_TARGET/iu,
+    summary: "当前页面无法运行 Agent",
+    hint: "请刷新页面，或切换到普通网页后重试。",
+  },
+];
+
+const PREFIX = /^(请求失败|模型请求失败|Agent 运行失败)[：:]\s*/u;
+
+export function presentError(raw: string | undefined): PresentedError {
+  const detail = String(raw ?? "")
+    .replace(PREFIX, "")
+    .trim();
+  // Short Chinese messages are already user-facing; keep them verbatim.
+  if (/[\u4e00-\u9fff]/u.test(detail) && detail.length <= 120 && !/[A-Za-z]{12,}/u.test(detail))
+    return {
+      summary: detail,
+      detail,
+      settingsRelated: /密钥|API|模型|配置|地址/u.test(detail),
+    };
+  for (const rule of RULES) {
+    if (rule.test.test(detail))
+      return {
+        summary: rule.summary,
+        ...(rule.hint ? { hint: rule.hint } : {}),
+        detail,
+        settingsRelated: rule.settings === true,
+      };
+  }
+  // Already-Chinese messages are shown as-is; anything else gets a generic summary.
+  const looksChinese = /[\u4e00-\u9fff]/u.test(detail) && detail.length <= 120;
+  return {
+    summary: looksChinese ? detail : "请求失败",
+    ...(looksChinese ? {} : { hint: "可以重试，或查看详情排查原因。" }),
+    detail,
+    settingsRelated: false,
+  };
+}

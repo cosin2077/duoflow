@@ -1,5 +1,6 @@
 import { conversationActivityLabels, deriveRunConversationActivity } from "@web-assist/agent-core";
 import { type AgentRun, type RunEventType, type RunId, RunIdSchema } from "@web-assist/contracts";
+import { presentError } from "../chat/error-presentation";
 
 interface ActionApi {
   setBadgeText(details: { text: string }): Promise<void>;
@@ -152,17 +153,23 @@ export class RunNotificationService {
   ): Promise<void> {
     const title = notificationTitle(run.status, previousStatus, eventType);
     if (!title || !(await this.dependencies.settings()).desktopNotifications) return;
-    if (run.status === "completed" && (await this.dependencies.isTargetConversationVisible(run))) {
-      return;
-    }
+    // The user is looking at this conversation: the inline result is enough.
+    if (await this.dependencies.isTargetConversationVisible(run)) return;
 
     const notificationId = RunNotificationService.notificationId(run);
-    if (this.notified.has(notificationId)) return;
+    // One OS notification per run outcome, regardless of revision churn.
+    const outcomeKey = `${run.id}:${run.status}`;
+    if (this.notified.has(notificationId) || this.notified.has(outcomeKey)) return;
+    this.notified.add(outcomeKey);
+    const reason =
+      run.status === "failed" && run.taskError?.message
+        ? ` · ${presentError(run.taskError.message).summary}`
+        : "";
     const options = {
       type: "basic",
       iconUrl: this.dependencies.runtime.getURL("icons/icon-128.png"),
       title,
-      message: safeTargetLabel(run),
+      message: `${safeTargetLabel(run)}${reason}`,
       priority: run.status === "completed" ? 0 : 2,
     } as const;
     try {

@@ -38,7 +38,20 @@ describe("PageToastViewport", () => {
     expect(onDismiss).toHaveBeenCalledWith("toast-1");
   });
 
-  it("keeps errors until dismissed and exposes one retry action", async () => {
+  it("auto-dismisses non-persistent errors so they never block the page", () => {
+    vi.useFakeTimers();
+    const onDismiss = vi.fn();
+    render(
+      <PageToastViewport
+        toasts={[{ id: "toast-error-2", kind: "error", title: "请求失败" }]}
+        onDismiss={onDismiss}
+      />,
+    );
+    vi.advanceTimersByTime(8_100);
+    expect(onDismiss).toHaveBeenCalledWith("toast-error-2");
+  });
+
+  it("keeps persistent errors until dismissed and exposes one retry action", async () => {
     vi.useFakeTimers();
     const onDismiss = vi.fn();
     const onRetry = vi.fn(async () => undefined);
@@ -50,6 +63,7 @@ describe("PageToastViewport", () => {
             key: "agent:run-1",
             kind: "error",
             title: "请求失败：连接模型超时",
+            persistent: true,
             action: { label: "重试任务", onClick: onRetry },
           },
         ]}
