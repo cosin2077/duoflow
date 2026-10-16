@@ -231,7 +231,13 @@ export function SidePanelChat({
     void action().catch((cause: unknown) => setError(errorText(cause, fallback)));
   };
 
-  const title = tab ? tab.title || tab.url || "当前页面" : "未选择网页";
+  const conversationTitle = session?.conversation.title;
+  const title =
+    conversationTitle && conversationTitle !== "新对话"
+      ? conversationTitle
+      : tab
+        ? tab.title || tab.url || "当前页面"
+        : "未选择网页";
   return (
     <section className="wa-sidepanel-chat" aria-label="侧边栏对话">
       <ChatShell

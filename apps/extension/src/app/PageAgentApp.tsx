@@ -1317,7 +1317,13 @@ export function PageAgentApp({
         .then((updated) => {
           if (!active || !updated) return;
           upsertSnapshot(updated);
-          if (selectedRunId.current === run.id) selectSnapshot(updated);
+          // Follow the same conversation even when another surface (side panel)
+          // started a new run in it, so both views stay live.
+          if (
+            selectedRunId.current === run.id ||
+            selectedSession.current?.conversation.id === updated.conversation.id
+          )
+            selectSnapshot(updated);
           setInlineAgent((current) =>
             current?.session?.conversation.id === updated.conversation.id
               ? inlineStateFromSnapshot(current, updated)

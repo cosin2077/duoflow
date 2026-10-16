@@ -161,6 +161,7 @@ export function SettingsView({
   onClose?: () => void;
 }) {
   const [settings, setSettings] = useState<SettingsSnapshot>(emptySettings);
+  const [settingsLoaded, setSettingsLoaded] = useState(false);
   const [closeConfirmation, setCloseConfirmation] = useState(false);
   const [closePreferenceError, setClosePreferenceError] = useState<string>();
   const closeAfterSave = useRef(false);
@@ -232,6 +233,7 @@ export function SettingsView({
       .then((loaded) => {
         if (active) {
           setSettings(loaded);
+          setSettingsLoaded(true);
           if (!showAdvancedDirty.current) setShowAdvanced(loaded.agent.showAdvancedSettings);
         }
       })
@@ -686,7 +688,7 @@ export function SettingsView({
             没有匹配的设置
           </p>
           <div className="wa-settings-flow" ref={settingsFlow}>
-            <ConfigurationStatus settings={settings} />
+            <ConfigurationStatus settings={settings} loaded={settingsLoaded} />
             <section
               className="wa-settings-section"
               aria-labelledby="provider-title"

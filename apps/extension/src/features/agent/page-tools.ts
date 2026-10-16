@@ -6,6 +6,7 @@ import {
 } from "@web-assist/contracts";
 import { z } from "zod";
 import { abortableDelay } from "../../platform/async/abortable-delay";
+import { RpcClientError } from "../../platform/messaging/client";
 import { type PageCommand, UploadTargetSchema } from "../page-control/types";
 import {
   base64ByteLength,
@@ -1457,7 +1458,7 @@ export function registerPageTools(
               ? { authorizedResourceRefs: [...delegatedRefs(context)] }
               : {}),
           } as const;
-          if (output === undefined) return execute(context, command);
+          if (output === undefined) return retryTransientPageRead(() => execute(context, command), context.signal);
           if (!fileSystem) {
             return {
               observation: JSON.stringify({
@@ -1747,4 +1748,27 @@ export function registerPageTools(
       },
     );
   return registry;
+}
+
+/** Read-only page RPCs can fail transiently while the page is navigating or the
+ * content script is re-attaching; retry once silently before surfacing. */
+export async function retryTransientPageRead<T>(
+  run: () => Promise<T>,
+  signal?: AbortSignal,
+  delayMs = 600,
+): Promise<T> {
+  try {
+    return await run();
+  } catch (error) {
+    if (
+      !(error instanceof RpcClientError) ||
+      error.code === "STALE_TARGET" ||
+      error.code === "PERMISSION_DENIED" ||
+      signal?.aborted
+    )
+      throw error;
+    await new Promise((resolve) => setTimeout(resolve, delayMs));
+    signal?.throwIfAborted();
+    return run();
+  }
 }
