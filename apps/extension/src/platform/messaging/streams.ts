@@ -73,7 +73,7 @@ export function subscribeReconnectingRunSnapshots(
       port.onDisconnect.removeListener(handleDisconnect);
     };
     const handleDisconnect = () => {
-    consumeLastError();
+      consumeLastError();
       if (!connected) return;
       detach();
       if (active) cancelReconnect = schedule(open);
@@ -88,8 +88,27 @@ export function subscribeReconnectingRunSnapshots(
   };
 
   open();
+  // Close the port ourselves before the page enters the back/forward cache
+  // (otherwise Chrome closes it and logs an unchecked lastError), and
+  // reconnect when the page is restored.
+  const view = typeof window === "undefined" ? undefined : window;
+  const onPageHide = (event: Event) => {
+    if (!(event as PageTransitionEvent).persisted) return;
+    cancelReconnect?.();
+    cancelReconnect = undefined;
+    disconnectCurrent?.();
+    disconnectCurrent = undefined;
+  };
+  const onPageShow = (event: Event) => {
+    if (!(event as PageTransitionEvent).persisted || !active || disconnectCurrent) return;
+    open();
+  };
+  view?.addEventListener?.("pagehide", onPageHide);
+  view?.addEventListener?.("pageshow", onPageShow);
   return () => {
     active = false;
+    view?.removeEventListener?.("pagehide", onPageHide);
+    view?.removeEventListener?.("pageshow", onPageShow);
     cancelReconnect?.();
     disconnectCurrent?.();
   };
@@ -107,7 +126,8 @@ export function subscribeChromeRunSnapshots(
 /** Reading lastError marks bfcache/closed-port disconnects as handled (no "Unchecked runtime.lastError"). */
 function consumeLastError(): void {
   try {
-    void (globalThis as { chrome?: { runtime?: { lastError?: unknown } } }).chrome?.runtime?.lastError;
+    void (globalThis as { chrome?: { runtime?: { lastError?: unknown } } }).chrome?.runtime
+      ?.lastError;
   } catch {
     // Not in an extension context.
   }

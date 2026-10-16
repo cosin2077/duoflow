@@ -175,7 +175,9 @@ export function SidePanelChat({
   }, [session]);
 
   const conversationId = session?.conversation.id ?? draftConversationId;
-  const approvalView = useConversationApprovalView(source, session?.conversation.id);
+  // The side panel has no page document, so the background always rejects a
+  // per-conversation approval view from it; don't ask (it only logged errors).
+  const approvalView = useConversationApprovalView(undefined, session?.conversation.id);
 
   const onSend = useCallback(
     async (draft: ConversationDraft): Promise<boolean> => {

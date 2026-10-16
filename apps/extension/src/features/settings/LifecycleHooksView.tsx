@@ -575,10 +575,7 @@ export function LifecycleHooksView({ siteOrigin }: { siteOrigin?: string }) {
                   </label>
                   <div className="wa-extension-field">
                     <span>逐项授权可直接调用的工具</span>
-                    <small>
-                      默认全部关闭。Hook 每次调用都要在 Chrome
-                      通知中再次确认；只开放扩展内置工具，调用权限不会继承 Agent 自主模式。
-                    </small>
+                    <small>默认关闭。Hook 每次调用都需在通知中确认，只能用内置工具。</small>
                     <div className="wa-hook-tool-list">
                       {toolCatalog.map((tool) => (
                         <label className="wa-hook-option" key={tool.name}>

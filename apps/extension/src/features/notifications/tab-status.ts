@@ -77,6 +77,7 @@ export class TabStatusController {
     if (!String(violation.blockedURI ?? "").startsWith("data")) return;
     if (this.faviconBlocked) return;
     this.faviconBlocked = true;
+    rememberFaviconBlocked(this.document);
     for (const entry of this.faviconEntries) this.restoreEntry(entry);
     this.faviconEntries = [];
   };
@@ -92,6 +93,9 @@ export class TabStatusController {
     ) => Promise<string> = readTabFavicon,
   ) {
     this.baseTitle = document.title;
+    // Header CSP is invisible to scripts: after one violation per origin we
+    // remember it; meta CSP we can read up front. Either way no data: favicon.
+    if (faviconLikelyBlocked(document)) this.faviconBlocked = true;
     document.addEventListener("visibilitychange", this.handleVisibilityChange);
     document.addEventListener("securitypolicyviolation", this.handleCspViolation);
     document.defaultView?.addEventListener("focus", this.restoreForeground);
@@ -345,4 +349,31 @@ export class TabStatusController {
     for (const entry of this.faviconEntries) this.restoreEntry(entry);
     this.faviconEntries = [];
   }
+}
+
+const FAVICON_BLOCKED_KEY = "web-assist:status-favicon-blocked";
+
+function rememberFaviconBlocked(document: Document): void {
+  try {
+    document.defaultView?.sessionStorage.setItem(FAVICON_BLOCKED_KEY, "1");
+  } catch {
+    // Storage may be disabled.
+  }
+}
+
+/** True when a data: favicon would violate the page CSP (meta) or did so before. */
+export function faviconLikelyBlocked(document: Document): boolean {
+  try {
+    if (document.defaultView?.sessionStorage.getItem(FAVICON_BLOCKED_KEY) === "1") return true;
+  } catch {
+    // Ignore storage access errors.
+  }
+  for (const meta of document.querySelectorAll('meta[http-equiv="Content-Security-Policy" i]')) {
+    const policy = meta.getAttribute("content") ?? "";
+    const directive =
+      policy.match(/(?:^|;)\s*img-src\s+([^;]*)/iu)?.[1] ??
+      policy.match(/(?:^|;)\s*default-src\s+([^;]*)/iu)?.[1];
+    if (directive !== undefined && !/(^|\s)data:/iu.test(directive)) return true;
+  }
+  return false;
 }

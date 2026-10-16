@@ -129,6 +129,16 @@ export function ConversationMenu({
   onDeleteClip,
 }: ConversationMenuProps) {
   const [open, setOpen] = useState(false);
+  // The overlay belongs to this tab: close it when the user switches away so it
+  // never lingers (stale) when they come back.
+  useEffect(() => {
+    if (!open) return;
+    const close = () => {
+      if (document.visibilityState === "hidden") setOpen(false);
+    };
+    document.addEventListener("visibilitychange", close);
+    return () => document.removeEventListener("visibilitychange", close);
+  }, [open]);
   const [view, setView] = useState<"conversations" | "clips" | "tasks">("conversations");
   const [conversationQuery, setConversationQuery] = useState("");
   const [conversationStatus, setConversationStatus] = useState<
@@ -659,7 +669,7 @@ export function ConversationMenu({
                     ? "正在搜索会话正文…"
                     : normalizedConversationQuery
                       ? "没有匹配的会话"
-                      : "暂无会话"}
+                      : "此标签页还没有会话（历史按标签页保存，其他页面的会话请在对应标签页打开）"}
                 </p>
               ) : (
                 <>

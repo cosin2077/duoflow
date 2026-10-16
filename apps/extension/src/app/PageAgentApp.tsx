@@ -1320,9 +1320,20 @@ export function PageAgentApp({
           upsertSnapshot(updated);
           // Follow the same conversation even when another surface (side panel)
           // started a new run in it, so both views stay live.
+          // agent.get only succeeds for runs bound to this tab, so a run that
+          // another surface (side panel) drives here is adopted when this panel
+          // is idle on an empty draft.
+          const selected = selectedSession.current;
+          const selectedIsEmptyDraft =
+            !selected ||
+            (!selected.messages.some((message) => message.role === "user") &&
+              !activeRunStatuses.has(selected.run.status));
           if (
             selectedRunId.current === run.id ||
-            selectedSession.current?.conversation.id === updated.conversation.id
+            selected?.conversation.id === updated.conversation.id ||
+            (selectedIsEmptyDraft &&
+              updated.run.target?.tabId !== undefined &&
+              updated.messages.some((message) => message.role === "user"))
           )
             selectSnapshot(updated);
           setInlineAgent((current) =>

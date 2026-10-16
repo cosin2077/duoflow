@@ -426,7 +426,7 @@ export function registerFileSystemTool(
   registry.register(
     defineTool(
       "file_system",
-      "管理同源会话文件工作区。当前会话可读写，workspaces 列出同源会话工作区；指定其他 workspaceId 时只读。修改已有文件须携带 expectedRevision；长正文按行或 offset/limit 范围读取。verify_research 核验当前任务的研究产物。文件引用不会联网。跨站 JSON 数据使用 global_store，交接说明与待办使用 memo。",
+      "管理同源会话文件工作区。仅在用户要求保存/导出/整理文件、或任务需要读写已有工作区文件时使用；普通阅读、总结、问答等只读任务直接回答，不要调用本工具。当前会话可读写，workspaces 列出同源会话工作区；指定其他 workspaceId 时只读。修改已有文件须携带 expectedRevision；长正文按行或 offset/limit 范围读取。verify_research 核验当前任务的研究产物。文件引用不会联网。跨站 JSON 数据使用 global_store，交接说明与待办使用 memo。",
       fileSystemParameters,
       fileSystemRead,
     ),

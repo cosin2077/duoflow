@@ -42,6 +42,81 @@ export function toolOutputSourceLabel(outputTrust: ToolOutputTrust): string {
   return TOOL_SOURCE_LABELS[outputTrust];
 }
 
+const TOOL_LABELS: Record<string, string> = {
+  agent_storage: "读写 Agent 存储",
+  analyze_image: "分析图片",
+  browser_capture_visible: "截取可见区域",
+  browser_tab_group: "整理标签页分组",
+  browser_tab_open: "打开新标签页",
+  browser_tab_update: "更新标签页",
+  browser_tabs_close: "关闭标签页",
+  browser_tabs_list: "列出标签页",
+  call_script: "运行脚本",
+  check_element: "检查元素",
+  compact_history: "压缩上下文",
+  companion_info: "读取本地助手信息",
+  console_logs: "读取控制台日志",
+  conversation_get: "读取会话",
+  conversation_search: "搜索会话",
+  create_file: "创建文件",
+  cross_page: "跨页面操作",
+  download_file: "下载文件",
+  drag_element: "拖动元素",
+  export_conversation: "导出会话",
+  file_system: "文件工作区",
+  filesystem_list: "列出文件",
+  filesystem_read: "读取文件",
+  filesystem_write: "写入文件",
+  get_mouse_activity: "读取鼠标轨迹",
+  get_page_html: "读取页面 HTML",
+  global_store: "读写全局存储",
+  http_fetch: "HTTP 请求",
+  http_fetch_batch: "批量 HTTP 请求",
+  llm_process: "模型处理文本",
+  manage_agent_config: "管理 Agent 配置",
+  manage_cookies: "管理 Cookie",
+  manage_memory: "管理记忆",
+  manage_page_automations: "管理页面自动化",
+  manage_reading_aids: "管理阅读辅助",
+  manage_scripts: "管理脚本",
+  manage_skill_recording: "录制 skill",
+  manage_system_prompt: "管理系统提示词",
+  manage_tools: "管理工具",
+  memo: "记录备忘",
+  memorize: "保存记忆",
+  monitor: "监控页面",
+  network_log: "读取网络日志",
+  open_tab: "打开标签页",
+  page_source_capture: "抓取页面源码",
+  page_source_overlay_apply: "应用源码覆盖",
+  page_source_overlay_remove: "移除源码覆盖",
+  page_source_read: "读取页面源码",
+  page_source_search: "搜索页面源码",
+  read_result: "读取工具结果",
+  record_reflection: "记录反思",
+  resolve_text: "定位页面文本",
+  run_skill_guide: "运行 skill 指南",
+  search_magnet: "搜索磁力链接",
+  storage: "读写页面存储",
+  take_screenshot: "截图",
+  tts: "朗读文本",
+  update_agent_status: "更新状态",
+  upload_files: "上传文件",
+  var_clear: "清除变量",
+  var_load: "读取变量",
+  var_save: "保存变量",
+  verify_html: "校验 HTML",
+  verify_js: "校验 JS",
+  wait_for: "等待页面条件",
+  web_search_batch: "批量网页搜索",
+  web_search_domains: "按站点搜索",
+};
+
+/** Chinese label for any tool name; unknown tools keep their raw name. */
+export function toolDisplayName(name: string): string {
+  return TOOL_LABELS[name] ?? name;
+}
+
 function parseToolResult(result: string | undefined): Record<string, unknown> | undefined {
   if (!result) return undefined;
   try {
@@ -71,7 +146,12 @@ export function toolResultSummary(
   result: string | undefined,
 ): string | undefined {
   const parsed = parseToolResult(result);
-  if (!parsed) return result ? firstSentence(result, 60) || undefined : undefined;
+  if (!parsed) {
+    if (!result) return undefined;
+    return result.length > 120
+      ? `${result.length.toLocaleString()} 字`
+      : firstSentence(result, 60) || undefined;
+  }
   if (parsed.ok === false) return undefined;
   const name = call.targetName ?? call.name;
   const count = (value: unknown) => (Array.isArray(value) ? value.length : undefined);
@@ -79,9 +159,12 @@ export function toolResultSummary(
     return parsed.verified ? "页面已响应" : "已点击，未观察到页面变化";
   if (parsed.input === true) return "已填入";
   if (typeof parsed.pressed === "string") return `已按下 ${parsed.pressed}`;
-  const text = parsed.text ?? parsed.content ?? parsed.markdown;
-  if (typeof text === "string" && /page_text|element_text|web_extract|fetch_url/u.test(name))
+  const text = parsed.text ?? parsed.content ?? parsed.markdown ?? parsed.html ?? parsed.source;
+  if (typeof text === "string")
     return `${text.length.toLocaleString()} 字${parsed.truncated ? "（已截断）" : ""}`;
+  const elements = count(parsed.elements) ?? count(parsed.nodes) ?? count(parsed.controls);
+  if (name === "page_snapshot" && elements !== undefined)
+    return `${elements} 个控件${parsed.truncated ? "（已截断）" : ""}`;
   const results = count(parsed.results) ?? count(parsed.items) ?? count(parsed.elements);
   if (results !== undefined) return `${results} 条结果`;
   if (typeof parsed.title === "string" && parsed.title) return firstSentence(parsed.title, 40);
@@ -180,7 +263,7 @@ export function toolSummary(call: CanonicalToolCall, elementLabel?: string): str
     case "spawn_sub_agent":
       return "启动子代理调研";
     default:
-      return name;
+      return toolDisplayName(name);
   }
 }
 

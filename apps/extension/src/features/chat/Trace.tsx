@@ -10,6 +10,7 @@ import {
   firstSentence,
   toolElementLabel,
   toolOutputSourceLabel,
+  toolDisplayName,
   toolResultSummary,
   toolSummary,
 } from "./tool-presentation";
@@ -321,7 +322,9 @@ export function Trace({
                 <span className="wa-execution-trace-icon" aria-hidden="true">
                   <Box />
                 </span>
-                <span className="wa-execution-trace-name">{call.targetName ?? call.name}</span>
+                <span className="wa-execution-trace-name" title={call.targetName ?? call.name}>
+                  {toolDisplayName(call.targetName ?? call.name)}
+                </span>
                 <span className="wa-execution-trace-summary">
                   {toolSummary(call, toolElementLabel(result?.result))}
                   {resultSummary ? (
