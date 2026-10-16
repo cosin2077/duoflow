@@ -6,6 +6,7 @@ import { useUiRoot } from "../../platform/ui/ui-root";
 import { useManagedDialog } from "../../platform/ui/use-managed-dialog";
 import { WebAssistIcon } from "../chat/WebAssistIcon";
 import { extensionVersion } from "./model";
+import { PageDismissConfirmation } from "./PageDismissConfirmation";
 import {
   applyPublicSettingsSnapshotPatch,
   chromePublicSettingsSource,
@@ -58,11 +59,13 @@ export function SettingsShell({
   onClose,
   onOpenTrustedSettings,
   trigger,
+  onDismissPage,
 }: {
   source?: PublicSettingsSource;
   onClose(): void;
   onOpenTrustedSettings?: () => void | Promise<void>;
   trigger?: HTMLElement | null;
+  onDismissPage?: () => void;
 }) {
   const uiRoot = useUiRoot();
   const [portalContainer, setPortalContainer] = useState<HTMLElement | null>(null);
@@ -71,6 +74,11 @@ export function SettingsShell({
   const [saveError, setSaveError] = useState<string>();
   const [trustedSettingsError, setTrustedSettingsError] = useState<string>();
   const [closeConfirmation, setCloseConfirmation] = useState(false);
+  const [dismissConfirmation, setDismissConfirmation] = useState(false);
+  const [dismissRequested, setDismissRequested] = useState(false);
+  const dismissAfterSave = useRef(false);
+  const dismissRef = useRef(onDismissPage);
+  dismissRef.current = onDismissPage;
   const closeAfterSave = useRef(false);
   const closeRef = useRef(onClose);
   closeRef.current = onClose;
@@ -115,7 +123,10 @@ export function SettingsShell({
     pendingPatches.current = [];
     failedPatch.current = undefined;
     closeAfterSave.current = false;
+    dismissAfterSave.current = false;
     setCloseConfirmation(false);
+    setDismissConfirmation(false);
+    setDismissRequested(false);
     saveInFlight.current = false;
     setSettings(undefined);
     setSaveError(undefined);
@@ -184,7 +195,10 @@ export function SettingsShell({
             runNext();
           } else {
             setSaveState("saved");
-            if (closeAfterSave.current) {
+            if (dismissAfterSave.current) {
+              dismissAfterSave.current = false;
+              dismissRef.current?.();
+            } else if (closeAfterSave.current) {
               closeAfterSave.current = false;
               closeRef.current();
             }
@@ -198,6 +212,8 @@ export function SettingsShell({
           saveInFlight.current = false;
           failedPatch.current = nextPatch;
           closeAfterSave.current = false;
+          dismissAfterSave.current = false;
+          setDismissRequested(false);
           const confirmed = confirmedSettings.current;
           if (confirmed !== undefined) {
             const optimistic = applyPendingPatches(confirmed, pendingPatches.current);
@@ -257,6 +273,25 @@ export function SettingsShell({
       aria-label="页面设置"
       data-settings-shell
     >
+      {dismissConfirmation ? (
+        <PageDismissConfirmation
+          onCancel={() => {
+            dismissAfterSave.current = false;
+            setDismissRequested(false);
+            setDismissConfirmation(false);
+          }}
+          onConfirm={() => {
+            dismissAfterSave.current = true;
+            setDismissRequested(true);
+            closeAfterSave.current = false;
+            if (failedPatch.current) retryFailedPatch();
+            else if (!saveInFlight.current && pendingPatches.current.length === 0)
+              dismissRef.current?.();
+          }}
+          saving={dismissRequested && saveState === "saving"}
+          error={saveError}
+        />
+      ) : null}
       {closeConfirmation ? (
         <SettingsCloseConfirmation
           onCancel={() => {
@@ -390,6 +425,22 @@ export function SettingsShell({
               settings={publicShortcutSettings(settings.shortcuts)}
               onSave={(next) => patch({ shortcuts: safeShortcutPatch(next) })}
             />
+
+            {onDismissPage ? (
+              <section className="wa-settings-shell-section" aria-label="本页界面">
+                <button
+                  type="button"
+                  className="wa-settings-button"
+                  onClick={() => {
+                    closeAfterSave.current = false;
+                    setDismissConfirmation(true);
+                  }}
+                >
+                  关闭本页 Web Assist
+                </button>
+                <p>仅本页暂时隐藏，刷新后恢复；正在运行的任务继续执行。</p>
+              </section>
+            ) : null}
 
             <footer className={`wa-settings-shell-footer is-${saveState}`} role="status">
               <span>

@@ -202,12 +202,7 @@ test("matches the upstream empty page Agent geometry and pixels", async ({
     await upstreamPage.goto(`${providerServer.primaryUrl}/basic`);
     const upstreamFab = upstreamPage.locator("#webassist-fab");
     await settleAnimations(upstreamFab);
-    await upstreamFab.locator("img").evaluate((logo: HTMLImageElement) => logo.decode());
-    // The extension exposes custom tools as a native sibling button; the userscript
-    // nests its equivalent badge inside the FAB. Compare the shared launcher artwork.
-    await upstreamPage.locator(".wa-tools-badge").evaluate((badge) => {
-      (badge as HTMLElement).style.visibility = "hidden";
-    });
+    await expect(upstreamFab).toHaveAttribute("data-state", "idle");
     const upstreamFabBox = await upstreamFab.boundingBox();
     const upstreamFabPng = await upstreamFab.screenshot({
       path: testInfo.outputPath("upstream-fab.png"),
@@ -221,8 +216,8 @@ test("matches the upstream empty page Agent geometry and pixels", async ({
     await extension.page.goto(`${providerServer.primaryUrl}/basic`);
     const extensionFab = extension.page.getByRole("button", { name: "打开 Web Assist" });
     await settleAnimations(extensionFab);
-    await extensionFab.locator("img").evaluate((logo: HTMLImageElement) => logo.decode());
-    await extension.page.locator(".wa-tools-badge").evaluate((badge) => {
+    // Native tools remain a keyboard-accessible sibling; compare shared FAB artwork here.
+    await extension.page.locator(".af-tools").evaluate((badge) => {
       (badge as HTMLElement).style.visibility = "hidden";
     });
     const extensionFabBox = await extensionFab.boundingBox();
@@ -283,6 +278,10 @@ test("matches the upstream empty page Agent geometry and pixels", async ({
         attachIcon: ".wa-attach-button svg",
       }),
     ]);
+    await testInfo.attach("main-element-comparison", {
+      body: JSON.stringify({ upstreamElements, extensionElements }, null, 2),
+      contentType: "application/json",
+    });
     for (const key of ["composer", "actions", "researchToggle", "input", "attach", "send"]) {
       const upstreamElement = upstreamElements[key] as { box: Parameters<typeof roundedBox>[0] };
       const extensionElement = extensionElements[key] as { box: Parameters<typeof roundedBox>[0] };

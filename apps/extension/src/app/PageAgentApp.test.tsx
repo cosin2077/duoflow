@@ -28,6 +28,7 @@ import {
   PublicSettingsSnapshotSchema,
   type PublicSettingsSource,
 } from "../features/settings/public";
+import { PageUiState } from "../platform/ui/page-ui-state";
 import { PageAgentApp } from "./PageAgentApp";
 
 const defaultShortcuts = SettingsSnapshotSchema.parse({
@@ -215,6 +216,83 @@ function publicSettingsSnapshot() {
 }
 
 describe("PageAgentApp agent workflow", () => {
+  it("dismisses only this document's UI, keeps live tasks subscribed and blocks reopening until a new document", async () => {
+    const pageUiState = new PageUiState();
+    const running = session("running", ["后台继续"]);
+    let publish: Parameters<AgentSource["subscribe"]>[0] = () => undefined;
+    const source = agentSource({
+      current: vi.fn(async () => running),
+      list: vi.fn(async () => [running]),
+      get: vi.fn(async () => running),
+      subscribe: (listener) => {
+        publish = listener;
+        return () => undefined;
+      },
+    });
+    const settingsSource: PublicSettingsSource = {
+      load: vi.fn(async () => publicSettingsSnapshot()),
+      patch: vi.fn(async () => publicSettingsSnapshot()),
+      openTrustedSettings: vi.fn(async () => undefined),
+    };
+    const extensionSource = {
+      readiness: vi.fn(async () => extensionReadiness()),
+      openSettings: vi.fn(async () => undefined),
+      reportVisibleConversations: vi.fn(async () => undefined),
+    };
+    const user = userEvent.setup();
+    const host = document.createElement("button");
+    host.textContent = "宿主按钮";
+    document.body.append(host);
+    const view = render(
+      <PageAgentApp
+        pageUiState={pageUiState}
+        agentSource={source}
+        researchSource={researchSource()}
+        extensionSource={extensionSource}
+        settingsSource={settingsSource}
+      />,
+    );
+    await user.click(screen.getByRole("button", { name: /打开 Web Assist/u }));
+    await user.click(screen.getByRole("button", { name: "打开设置" }));
+    await user.click(await screen.findByRole("button", { name: "关闭本页 Web Assist" }));
+    await user.click(screen.getByRole("button", { name: "确认关闭本页" }));
+    await waitFor(() =>
+      expect(view.container.querySelector(".wa-page-root")).toHaveAttribute("hidden"),
+    );
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(host.inert).toBeFalsy();
+    expect(source.stop).not.toHaveBeenCalled();
+    expect(settingsSource.patch).not.toHaveBeenCalled();
+    await waitFor(() =>
+      expect(extensionSource.reportVisibleConversations).toHaveBeenLastCalledWith([]),
+    );
+    const shortcut = new KeyboardEvent("keydown", {
+      key: defaultShortcuts.panel,
+      cancelable: true,
+      bubbles: true,
+    });
+    fireEvent(document, shortcut);
+    expect(shortcut.defaultPrevented).toBe(false);
+    act(() =>
+      window.dispatchEvent(
+        new CustomEvent("web-assist:shell-command", { detail: { type: "web-assist.shell.open" } }),
+      ),
+    );
+    expect(screen.queryByRole("button", { name: /打开 Web Assist/u })).toBeNull();
+    const reads = vi.mocked(source.get).mock.calls.length;
+    act(() => publish({ ...running.run, revision: running.run.revision + 1 }));
+    await waitFor(() => expect(vi.mocked(source.get).mock.calls.length).toBeGreaterThan(reads));
+    view.unmount();
+    const remount = render(
+      <PageAgentApp pageUiState={pageUiState} researchSource={researchSource()} />,
+    );
+    expect(remount.container.querySelector(".wa-page-root")).toHaveAttribute("hidden");
+    remount.unmount();
+    render(<PageAgentApp pageUiState={new PageUiState()} researchSource={researchSource()} />);
+    expect(screen.getByRole("button", { name: "打开 Web Assist" })).toBeVisible();
+    host.remove();
+  });
+
   it("keeps saved conversation permissions when an older snapshot arrives later", async () => {
     const old = session("completed", ["newer"]);
     const saved = {
@@ -661,7 +739,7 @@ describe("PageAgentApp agent workflow", () => {
     );
   });
 
-  it("moves and saves the launcher without opening the panel", async () => {
+  it("snaps and saves the launcher without opening the panel", async () => {
     const savePageLayout = vi.fn(async () => undefined);
     const extensionSource = {
       readiness: vi.fn(async () => ({
@@ -684,7 +762,7 @@ describe("PageAgentApp agent workflow", () => {
 
     await waitFor(() =>
       expect(savePageLayout).toHaveBeenCalledWith({
-        launcher: { x: 64, y: 82 },
+        launcher: { x: 24, y: 82 },
       }),
     );
     expect(screen.queryByRole("region", { name: "Web Assist 对话" })).not.toBeInTheDocument();
@@ -2611,8 +2689,8 @@ describe("PageAgentApp agent workflow", () => {
     );
     const launcher = document.querySelector(".wa-fab");
     if (!(launcher instanceof HTMLButtonElement)) throw new Error("launcher fixture is missing");
-    expect(launcher.querySelector(".wa-fab-edge")).toBeInTheDocument();
-    expect(launcher.querySelector(".wa-fab-logo")?.parentElement).toHaveClass("wa-fab-figure");
+    expect(launcher.querySelectorAll(".af-corners .af-c")).toHaveLength(4);
+    expect(launcher.querySelector(".af-core")).toBeInTheDocument();
     await waitFor(() => expect(launcher).toHaveAttribute("data-phase", "responding"));
     await waitFor(() =>
       expect(extensionSource.reportVisibleConversations).toHaveBeenLastCalledWith([
@@ -2626,7 +2704,7 @@ describe("PageAgentApp agent workflow", () => {
     act(() => publish(completed.run));
     await waitFor(() => expect(source.get).toHaveBeenCalledWith(running.run.id));
     await waitFor(() => expect(launcher).toHaveAttribute("data-outcome", "success"));
-    expect(launcher.querySelector(".wa-fab-result-success")).toBeInTheDocument();
+    expect(launcher.parentElement).toHaveAttribute("data-state", "done");
   });
 
   it("shows stopping immediately while the main stop request is settling", async () => {

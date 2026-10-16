@@ -60,6 +60,58 @@ function deferred<T>() {
 }
 
 describe("SettingsShell", () => {
+  it("confirms page dismissal with cancel focused and waits for every queued save", async () => {
+    const source = sourceFor();
+    const first = deferred<ReturnType<typeof snapshot>>();
+    const second = deferred<ReturnType<typeof snapshot>>();
+    vi.mocked(source.patch)
+      .mockImplementationOnce(() => first.promise)
+      .mockImplementationOnce(() => second.promise);
+    const onDismissPage = vi.fn();
+    const onClose = vi.fn();
+    const user = userEvent.setup();
+    render(<SettingsShell source={source} onClose={onClose} onDismissPage={onDismissPage} />);
+    await screen.findByText("模型已配置");
+    await user.click(screen.getByRole("checkbox", { name: "显示使用统计" }));
+    await user.click(screen.getByRole("checkbox", { name: "桌面通知" }));
+    await user.click(screen.getByRole("button", { name: "关闭本页 Web Assist" }));
+    const confirm = await screen.findByRole("alertdialog", { name: "关闭本页 Web Assist" });
+    await waitFor(() => expect(screen.getByRole("button", { name: "取消" })).toHaveFocus());
+    expect(confirm).toHaveTextContent("正在运行的任务继续执行");
+    await user.click(screen.getByRole("button", { name: "确认关闭本页" }));
+    expect(onDismissPage).not.toHaveBeenCalled();
+    first.resolve(snapshot());
+    await waitFor(() => expect(source.patch).toHaveBeenCalledTimes(2));
+    expect(onDismissPage).not.toHaveBeenCalled();
+    second.resolve(snapshot());
+    await waitFor(() => expect(onDismissPage).toHaveBeenCalledOnce());
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
+  it("cancels page dismissal and requires a failed save to succeed before dismissal", async () => {
+    const source = sourceFor();
+    vi.mocked(source.patch)
+      .mockRejectedValueOnce(new Error("private failure"))
+      .mockResolvedValueOnce(snapshot());
+    const onDismissPage = vi.fn();
+    const user = userEvent.setup();
+    render(
+      <SettingsShell source={source} onClose={() => undefined} onDismissPage={onDismissPage} />,
+    );
+    await screen.findByText("模型已配置");
+    await user.click(screen.getByRole("button", { name: "关闭本页 Web Assist" }));
+    await user.click(screen.getByRole("button", { name: "取消" }));
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    expect(onDismissPage).not.toHaveBeenCalled();
+    await user.click(screen.getByRole("checkbox", { name: "显示使用统计" }));
+    await screen.findByRole("button", { name: "重试保存" });
+    await user.click(screen.getByRole("button", { name: "关闭本页 Web Assist" }));
+    await user.click(screen.getByRole("button", { name: "重试保存并关闭本页" }));
+    await waitFor(() => expect(onDismissPage).toHaveBeenCalledOnce());
+    expect(source.patch).toHaveBeenCalledTimes(2);
+    expect(screen.queryByText("private failure")).toBeNull();
+  });
+
   it("renders safe same-page controls and closes through Escape", async () => {
     const source = sourceFor();
     const onClose = vi.fn();

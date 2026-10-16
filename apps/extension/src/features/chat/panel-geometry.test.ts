@@ -12,7 +12,7 @@ describe("page Agent panel geometry", () => {
   it("matches the upstream desktop panel size and FAB-relative opening position", () => {
     expect(createDefaultPanel({ width: 1280, height: 900 })).toEqual({
       x: 868,
-      y: 198.9,
+      y: 188.9,
       width: 400,
       height: 630,
     });

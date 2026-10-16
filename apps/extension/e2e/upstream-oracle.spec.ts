@@ -35,7 +35,7 @@ test.afterAll(async () => {
 test("loads the exact upstream userscript with complete GM coverage", async () => {
   const oracle = await readUpstreamOracle();
 
-  expect(oracle.version).toBe("0.79.12");
+  expect(oracle.version).toBe("0.81.0");
   expect(oracle.sha256).toMatch(/^[0-9a-f]{64}$/u);
   expect(oracle.serverVersion).toBe("0.23.0");
   expect(oracle.serverSha256).toBe(
@@ -57,7 +57,7 @@ test("keeps supported historical and default current Oracle inputs separate", as
   expect(current.sha256).toBe("3e6eac1a201e9966cda5044e683b3dab5a8f5dc56081341c85a148f5bc43a0c2");
   expect(historical.serverVersion).toBe("0.22.0");
   expect(current.serverVersion).toBe("0.22.0");
-  expect((await readUpstreamOracle()).version).toBe("0.79.12");
+  expect((await readUpstreamOracle()).version).toBe("0.81.0");
 });
 
 test("provides an executable html2canvas resource fixture to the upstream loader", async ({
@@ -289,7 +289,7 @@ test("renders upstream FAB, main panel and Settings in isolated Chromium", async
   const fab = page.locator("#webassist-fab");
   await expect(page.locator("#webassist-root")).toHaveCount(1);
   await expect(fab).toBeVisible();
-  await expect(fab).toHaveAttribute("aria-label", "Web 助手");
+  await expect(fab).toHaveAttribute("data-state", "idle");
   await page.screenshot({ path: testInfo.outputPath("upstream-fab.png") });
 
   await fab.click();
@@ -304,7 +304,8 @@ test("renders upstream FAB, main panel and Settings in isolated Chromium", async
   const settings = page.locator("#pc-settings");
   await expect(settings).toBeVisible();
   await expect(settings.locator("#pc-settings-title")).toHaveText("Web Assist");
-  await expect(settings.locator(".pc-settings-section")).toHaveCount(8);
+  await expect(settings.locator(".pc-settings-section")).toHaveCount(9);
+  await expect(settings.locator("#pc-dismiss-web-assist")).toBeAttached();
   await page.screenshot({
     path: testInfo.outputPath("upstream-settings-desktop.png"),
     fullPage: true,

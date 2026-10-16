@@ -57,7 +57,9 @@ export const chromeExtensionSource: ExtensionSource = {
     await createChromeRpcClient().call("extension.url.open", { url });
   },
   async savePageLayout(settings) {
-    await createChromeRpcClient().call("settings.page-layout.save", { settings });
+    await createChromeRpcClient().call("settings.public.patch", {
+      patch: { pageLayout: settings },
+    });
   },
   async reportVisibleConversations(conversationIds, targetTabId) {
     await createChromeRpcClient().call("agent.ui.visibility", {

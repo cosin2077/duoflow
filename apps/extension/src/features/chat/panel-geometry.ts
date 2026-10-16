@@ -29,7 +29,7 @@ const DEFAULT_HEIGHT = 640;
 const DEFAULT_PANEL_VIEWPORT_RATIO = 0.7;
 const PANEL_ENTRY_SCALE = 0.97;
 const PANEL_LAUNCHER_GAP = 12;
-const LAUNCHER_SIZE = 54;
+const LAUNCHER_SIZE = 64;
 const LAUNCHER_GAP = 24;
 
 function clamp(value: number, minimum: number, maximum: number): number {
@@ -83,10 +83,26 @@ export function clampLauncher(
   position: LauncherPosition,
   viewport: ViewportSize,
 ): LauncherPosition {
+  const marginX = Math.min(LAUNCHER_GAP, Math.max(0, (viewport.width - LAUNCHER_SIZE) / 2));
+  const marginY = Math.min(LAUNCHER_GAP, Math.max(0, (viewport.height - LAUNCHER_SIZE) / 2));
   return {
-    x: clamp(position.x, EDGE_GAP, viewport.width - LAUNCHER_SIZE - EDGE_GAP),
-    y: clamp(position.y, EDGE_GAP, viewport.height - LAUNCHER_SIZE - EDGE_GAP),
+    x: clamp(position.x, marginX, Math.max(marginX, viewport.width - LAUNCHER_SIZE - marginX)),
+    y: clamp(position.y, marginY, Math.max(marginY, viewport.height - LAUNCHER_SIZE - marginY)),
   };
+}
+
+export function snapLauncher(position: LauncherPosition, viewport: ViewportSize): LauncherPosition {
+  const margin = Math.max(0, Math.min(LAUNCHER_GAP, (viewport.width - LAUNCHER_SIZE) / 2));
+  return clampLauncher(
+    {
+      ...position,
+      x:
+        position.x + LAUNCHER_SIZE / 2 < viewport.width / 2
+          ? margin
+          : viewport.width - LAUNCHER_SIZE - margin,
+    },
+    viewport,
+  );
 }
 
 export function createDefaultLauncher(viewport: ViewportSize): LauncherPosition {
