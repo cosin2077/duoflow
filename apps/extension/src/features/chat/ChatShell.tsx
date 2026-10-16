@@ -468,6 +468,14 @@ export function ChatShell({
             .catch(() => setShortcutError("无法发送快捷指令"));
         }}
       />
+      {status === "aborted" &&
+      messages.length > 0 &&
+      !(messages.at(-1)?.role === "assistant" && messages.at(-1)?.runOutcome === "aborted") ? (
+        // Round 4: a stop always leaves a visible marker, even before any answer was produced.
+        <p className="wa-stopped-marker" role="status">
+          已停止
+        </p>
+      ) : null}
       {pendingApproval && onResolveApproval ? (
         <ApprovalPrompt
           call={pendingApproval}

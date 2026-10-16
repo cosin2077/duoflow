@@ -132,6 +132,19 @@ describe("SidePanelApp", () => {
     expect(screen.getByText("需要确认 · Tab 3")).toBeInTheDocument();
   });
 
+  it("lists tasks across all sites and filters by site", async () => {
+    const user = userEvent.setup();
+    const a = run("completed", 31);
+    const b = AgentRunSchema.parse({
+      ...run("completed", 32),
+      target: { tabId: 32, frameId: 0, url: "https://news.ycombinator.com/" },
+    });
+    render(<RunsView initialRuns={[a, b]} />);
+    expect(screen.getAllByRole("button", { name: /打开任务/ })).toHaveLength(2);
+    await user.selectOptions(screen.getByLabelText("按站点筛选任务"), "news.ycombinator.com");
+    expect(screen.getAllByRole("button", { name: /打开任务/ })).toHaveLength(1);
+  });
+
   it("runs the new-task and target-focus commands from the Supervisor", async () => {
     const selected = run("paused", 6);
     const onNewTask = vi.fn();
