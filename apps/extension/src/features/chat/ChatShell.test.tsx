@@ -1446,6 +1446,41 @@ describe("ChatShell", () => {
     expect(onStop).toHaveBeenCalledOnce();
   });
 
+  it("shows reasoning live, then renders content deltas incrementally (fake stream)", () => {
+    const user = message("user", "介绍杭州");
+    const base = message("assistant", "");
+    const frame = (content: string, reasoning: string) =>
+      CanonicalMessageSchema.parse({ ...base, content, reasoning, status: "streaming" });
+    const props = {
+      status: "running" as const,
+      activity: { phase: "streaming" as const, detail: "模型正在生成回复", startedAt: 1 },
+      onStop: vi.fn(),
+      onSend: () => undefined,
+    };
+    const view = render(<DraftChatShell messages={[user, frame("", "先想想杭州的")]} {...props} />);
+    expect(screen.getByText("思考中…")).toBeInTheDocument();
+    const live = () => document.querySelector(".wa-execution-trace-detail.is-live");
+    expect(live()).toHaveTextContent("先想想杭州的");
+    expect(live()).toBeVisible();
+
+    view.rerender(
+      <DraftChatShell messages={[user, frame("", "先想想杭州的历史与西湖。")]} {...props} />,
+    );
+    expect(live()).toHaveTextContent("先想想杭州的历史与西湖。");
+
+    const chunks = ["杭州", "是浙江", "省会，", "以西湖闻名。"];
+    let content = "";
+    for (const chunk of chunks) {
+      content += chunk;
+      view.rerender(
+        <DraftChatShell messages={[user, frame(content, "先想想杭州的历史与西湖。")]} {...props} />,
+      );
+      // Each delta is on screen before the stream completes.
+      expect(screen.getByText(content)).toBeInTheDocument();
+      expect(screen.queryByText("思考中…")).toBeNull();
+    }
+  });
+
   it("renders streaming activity inside the active assistant message", () => {
     render(
       <DraftChatShell

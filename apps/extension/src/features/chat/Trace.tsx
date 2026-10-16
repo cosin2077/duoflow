@@ -4,7 +4,7 @@ import type {
   ConversationActivityState,
 } from "@web-assist/contracts";
 import { Box, Sparkles } from "lucide-react";
-import { useEffect, useId, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { safeErrorMessage } from "../../platform/logging/safe-error";
 import { firstSentence, toolOutputSourceLabel, toolSummary } from "./tool-presentation";
 
@@ -18,6 +18,8 @@ interface TraceProps {
   traceDurationMs?: number | undefined;
   runDurationMs?: number | undefined;
   streaming?: boolean | undefined;
+  /** Reasoning is streaming and no answer/tool call has started yet. */
+  thinking?: boolean | undefined;
   activity?: ConversationActivityState | undefined;
 }
 
@@ -31,13 +33,19 @@ export function Trace({
   traceDurationMs,
   runDurationMs,
   streaming = false,
+  thinking = false,
   activity,
 }: TraceProps) {
+  const reasoningTail = useRef<HTMLDivElement>(null);
   const [collapsed, setCollapsed] = useState(!streaming);
   const [openSteps, setOpenSteps] = useState<ReadonlySet<string>>(new Set());
   const bodyId = useId();
   const normalizedReasoning = reasoning?.trim() ?? "";
   useEffect(() => setCollapsed(!streaming), [streaming]);
+  useEffect(() => {
+    const node = reasoningTail.current;
+    if (thinking && node) node.scrollTop = node.scrollHeight;
+  }, [thinking, normalizedReasoning]);
   if (
     !streaming &&
     !runOutcome &&
@@ -176,7 +184,9 @@ export function Trace({
         <span
           className={`wa-execution-trace-status${streaming ? " is-active" : ""}${failed ? " is-failed" : ""}`}
         >
-          {streaming
+          {thinking
+            ? "思考中…"
+            : streaming
             ? activity?.phase === "streaming"
               ? "生成中…"
               : activity?.phase === "approval"
@@ -224,7 +234,13 @@ export function Trace({
                 {firstSentence(normalizedReasoning)}
               </span>
             </button>
-            <div className="wa-execution-trace-detail" hidden={!openSteps.has("reasoning")}>
+            <div
+              ref={reasoningTail}
+              className={`wa-execution-trace-detail${thinking ? " is-live" : ""}`}
+              // While thinking, show the reasoning live (userscript parity); collapsible after.
+              hidden={!openSteps.has("reasoning") && !thinking}
+              aria-live={thinking ? "polite" : undefined}
+            >
               {normalizedReasoning}
             </div>
           </div>
