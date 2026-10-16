@@ -327,6 +327,7 @@ export function SidePanelApp({
 
   return (
     <ExtensionShell
+      defaultView="runs"
       {...(intent?.view === undefined ? {} : { requestedView: intent.view })}
       runs={
         <RunsView

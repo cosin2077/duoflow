@@ -3694,3 +3694,86 @@ select:focus-visible {
   font-size: var(--wa-settings-caption-size);
   line-height: 1.5;
 }
+
+/* Side panel: narrow, chat-first layout (Chrome side panel is ~320-480px). */
+.wa-side-panel {
+  display: flex;
+  min-height: 100vh;
+  flex-direction: column;
+}
+.wa-side-panel .wa-surface-bar {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  padding: 8px 12px;
+}
+.wa-side-panel .wa-surface-bar h1 {
+  font-size: 1rem;
+}
+.wa-side-panel .wa-surface-bar button {
+  width: 2rem;
+  height: 2rem;
+}
+.wa-side-panel .wa-run-summary {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  padding: 6px 12px;
+}
+.wa-side-panel .wa-run-summary span {
+  padding: 2px 8px;
+  border: 1px solid var(--wa-line);
+  border-radius: 999px;
+  font-size: 0.7rem;
+}
+.wa-side-panel .wa-task-layout {
+  display: flex;
+  min-height: 0;
+  flex: 1;
+  flex-direction: column;
+}
+.wa-side-panel .wa-task-layout > nav {
+  max-height: 9.5rem;
+  overflow-y: auto;
+  border-right: 0;
+  border-bottom: 1px solid var(--wa-line);
+}
+.wa-side-panel .wa-run-list {
+  padding: 4px;
+}
+.wa-side-panel .wa-run-list button {
+  min-height: 2.5rem;
+  padding: 6px 8px;
+}
+.wa-side-panel .wa-run-detail {
+  display: flex;
+  min-height: 0;
+  flex: 1;
+  flex-direction: column;
+  padding: 10px 12px;
+}
+.wa-side-panel .wa-run-detail > header {
+  align-items: center;
+  padding-bottom: 8px;
+}
+.wa-side-panel .wa-run-detail h2 {
+  font-size: 1.05rem;
+}
+.wa-side-panel .wa-run-detail button {
+  width: 2rem;
+  height: 2rem;
+}
+.wa-side-panel .wa-run-detail dl {
+  grid-template-columns: 1fr auto auto;
+  gap: 8px;
+  margin: 8px 0;
+  font-size: 0.75rem;
+}
+.wa-side-panel .wa-run-detail dl dd {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.wa-side-panel .wa-run-placeholder {
+  min-height: 6rem;
+}
