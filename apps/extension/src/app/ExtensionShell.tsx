@@ -1,28 +1,49 @@
-import { Code2, ListChecks, Settings } from "lucide-react";
+import { Code2, ListChecks, MessageSquare, Settings } from "lucide-react";
 import { type ReactNode, useEffect, useState } from "react";
 
 import { OptionsApp } from "./OptionsApp";
 
-export type ExtensionView = "settings" | "runs" | "source";
+export type ExtensionView = "chat" | "settings" | "runs" | "source";
 
 export function ExtensionShell({
   defaultView = "settings",
   requestedView,
   runs,
   source,
+  chat,
+  onViewChange,
 }: {
   defaultView?: ExtensionView;
   requestedView?: ExtensionView;
   runs: ReactNode;
   source: ReactNode;
+  chat?: ReactNode;
+  onViewChange?: (view: ExtensionView) => void;
 }) {
-  const [view, setView] = useState<ExtensionView>(defaultView);
+  const [view, setViewState] = useState<ExtensionView>(
+    defaultView === "chat" && !chat ? "runs" : defaultView,
+  );
+  const setView = (next: ExtensionView) => {
+    setViewState(next);
+    onViewChange?.(next);
+  };
   useEffect(() => {
-    if (requestedView) setView(requestedView);
-  }, [requestedView]);
+    if (requestedView) setViewState(requestedView === "chat" && !chat ? "runs" : requestedView);
+  }, [requestedView, chat]);
   return (
     <main className={`wa-extension-shell is-${view}`}>
       <nav className="wa-extension-nav" aria-label="Web Assist 导航">
+        {chat ? (
+          <button
+            type="button"
+            className={view === "chat" ? "is-active" : undefined}
+            aria-label="对话"
+            title="对话"
+            onClick={() => setView("chat")}
+          >
+            <MessageSquare aria-hidden="true" size={16} />
+          </button>
+        ) : null}
         <button
           type="button"
           className={view === "settings" ? "is-active" : undefined}
@@ -51,8 +72,10 @@ export function ExtensionShell({
           <Code2 aria-hidden="true" size={16} />
         </button>
       </nav>
-      {view === "settings" ? (
-        <OptionsApp surface="sidepanel" onClose={() => setView("runs")} />
+      {view === "chat" && chat ? (
+        chat
+      ) : view === "settings" ? (
+        <OptionsApp surface="sidepanel" onClose={() => setView(chat ? "chat" : "runs")} />
       ) : view === "runs" ? (
         runs
       ) : (

@@ -52,6 +52,26 @@ export function createRpcClient(transport: RpcTransport): RpcClient {
   };
 }
 
+let rpcTargetTabId: number | undefined;
+const UNTARGETED_METHODS = new Set(["agent.approval.view", "agent.ui.visibility"]);
+
+/**
+ * Side Panel only: bind agent RPCs to the browser tab the panel follows. The
+ * background honours this only for tab-less trusted extension pages.
+ */
+export function setRpcTargetTab(tabId: number | undefined): void {
+  rpcTargetTabId = tabId;
+}
+
+export function withRpcTarget(request: RpcRequest, tabId = rpcTargetTabId): RpcRequest {
+  if (tabId === undefined || UNTARGETED_METHODS.has(request.method)) return request;
+  if (!request.method.startsWith("agent.") && !request.method.startsWith("trajectory."))
+    return request;
+  const params = request.params;
+  if (params === null || typeof params !== "object" || Array.isArray(params)) return request;
+  return { ...request, params: { ...params, targetTabId: tabId } };
+}
+
 export function createChromeRpcClient(): RpcClient {
-  return createRpcClient((request) => chrome.runtime.sendMessage(request));
+  return createRpcClient((request) => chrome.runtime.sendMessage(withRpcTarget(request)));
 }
