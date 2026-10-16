@@ -105,6 +105,7 @@ import {
 } from "../features/research/floating-position";
 import { type HoldSelection, HoldToExplainController } from "../features/research/hold-to-explain";
 import { InlineAgentCard, TranslationCard } from "../features/research/inline-agent";
+import { trimSelectionRange } from "../features/research/selection-range";
 import { readingAidContextFromRange } from "../features/research/reading-aid-context";
 import { ResearchAnchorIcons } from "../features/research/research-anchor-icons";
 import { beginSelectionOperationMarker } from "../features/research/selection-operation-marker";
@@ -1753,7 +1754,7 @@ export function PageAgentApp({
             }
           : undefined;
       }
-      const range = current.getRangeAt(0).cloneRange();
+      const range = trimSelectionRange(current.getRangeAt(0).cloneRange());
       try {
         const anchor = createTextQuote(range);
         return { text: anchor.exact, range };

@@ -696,6 +696,19 @@ export function TranslationCard({
   onSizeChange?(size: { width: number; height: number }): void;
 }) {
   const label = kind === "explanation" ? "解释" : "翻译";
+  const [loadingSeconds, setLoadingSeconds] = useState(0);
+  useEffect(() => {
+    if (!loading) {
+      setLoadingSeconds(0);
+      return;
+    }
+    const startedAt = Date.now();
+    const timer = window.setInterval(
+      () => setLoadingSeconds(Math.floor((Date.now() - startedAt) / 1000)),
+      1000,
+    );
+    return () => window.clearInterval(timer);
+  }, [loading]);
   const displayedAid =
     readingAid ?? (kind === "translation" && result ? translationPreview(result) : undefined);
   const sections = displayedAid
@@ -905,7 +918,9 @@ export function TranslationCard({
         {selectedText.trim() ? <div className="wa-xlate-src">「{selectedText.trim()}」</div> : null}
         {loading ? (
           <p className="wa-xlate-status" role="status">
-            {label}中...
+            <span className="wa-xlate-spinner" aria-hidden="true" />
+            {sections.length ? `${label}中，正在输出…` : `${label}中…`}
+            {loadingSeconds >= 2 ? ` ${loadingSeconds}s` : ""}
           </p>
         ) : null}
         {error ? (

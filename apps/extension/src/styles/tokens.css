@@ -2942,7 +2942,7 @@ mark.wa-research-text.is-pending {
 }
 .wa-xlate-card {
   display: flex;
-  width: min(21.25rem, calc(100vw - 2rem));
+  width: min(26rem, calc(100vw - 2rem));
   min-width: min(17.5rem, calc(100vw - 1rem));
   min-height: min(12.5rem, calc(100dvh - 1rem));
   max-width: min(37.5rem, calc(100vw - 1rem));
@@ -4461,4 +4461,32 @@ button.is-copied {
 }
 .wa-execution-trace-result {
   color: var(--wa-ink-soft);
+}
+
+.wa-xlate-spinner {
+  display: inline-block;
+  width: 0.7rem;
+  height: 0.7rem;
+  margin-right: 0.35rem;
+  border: 2px solid currentColor;
+  border-right-color: transparent;
+  border-radius: 50%;
+  vertical-align: -0.1rem;
+  animation: wa-xlate-spin 0.8s linear infinite;
+}
+@keyframes wa-xlate-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .wa-xlate-spinner {
+    animation: none;
+  }
+}
+.wa-xlate-src {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 4;
 }
