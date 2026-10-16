@@ -114,8 +114,8 @@ function ComposerSession({
     void draftController.setText(conversationId, value);
     setShowCommandHelp(false);
   });
-  const submit = () => {
-    const message = draft.text.trim() || (attachments.length > 0 ? "请分析这些附件" : "");
+  const submit = (liveText?: string) => {
+    const message = (liveText ?? draft.text).trim() || (attachments.length > 0 ? "请分析这些附件" : "");
     if (!message || disabled || pendingAttachments > 0 || permissionSaving) return;
     if (running && attachments.length > 0) {
       setAttachmentError("带附件的消息请等待当前运行结束");
@@ -244,9 +244,24 @@ function ComposerSession({
       )
       .finally(() => setPendingAttachments((count) => count - 1));
   };
+  /**
+   * The draft round-trips through the background (slower from the side panel), so Enter right
+   * after typing/pasting could see a stale or empty draft. Send what is actually in the box.
+   */
+  const submitLive = () => {
+    const live = composerInput.current?.value;
+    if (live === undefined || live === draft.text) {
+      submit();
+      return;
+    }
+    void draftController
+      .setText(conversationId, live)
+      .catch(() => undefined)
+      .then(() => submit(live));
+  };
   const handleSubmit = (event: FormEvent) => {
     event.preventDefault();
-    submit();
+    submitLive();
   };
   const handleKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
     autocomplete.onKeyDown(event);
@@ -275,7 +290,7 @@ function ComposerSession({
       );
       return;
     }
-    submit();
+    submitLive();
   };
 
   return (

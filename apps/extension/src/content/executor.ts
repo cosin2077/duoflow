@@ -251,7 +251,12 @@ export function commitTargetFacts(element: Element): {
     if ((type === "checkbox" || type === "radio") && !(field as HTMLInputElement).checked) continue;
     const name = (field.name || field.id || field.getAttribute("aria-label") || "").slice(0, 80);
     if (!name) continue;
-    const sensitive = type === "password" || isSensitiveField(field);
+    // Show what the user is about to send (phone, email, address…); mask only real secrets.
+    const autocomplete = field.getAttribute("autocomplete")?.toLowerCase() ?? "";
+    const sensitive =
+      type === "password" ||
+      /^cc-|one-time-code|current-password|new-password/u.test(autocomplete) ||
+      /pass(word|code)?|secret|token|otp|cvv|cvc|card.?num|密码|验证码/iu.test(name);
     const raw = sensitive ? "••••" : field.value.replace(/\s+/gu, " ").trim();
     fields.push({ name, value: raw.length > 120 ? `${raw.slice(0, 117)}…` : raw });
   }

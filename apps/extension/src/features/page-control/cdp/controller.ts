@@ -198,8 +198,8 @@ export class CdpPageController {
 
   constructor(
     private readonly debuggerAdapter: CdpDebuggerAdapter,
-    // Round 3: detach quickly so Chrome's "started debugging" infobar disappears right after use.
-    private readonly idleTimeoutMs = 2_000,
+    // Round 3: detach soon (5s: short enough to clear, long enough not to flicker between steps) so Chrome's "started debugging" infobar disappears right after use.
+    private readonly idleTimeoutMs = 5_000,
   ) {
     debuggerAdapter.addDetachListener(this.onDetach);
     debuggerAdapter.addEventListener(this.onEvent);

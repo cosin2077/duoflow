@@ -1627,7 +1627,11 @@ describe("SettingsView", () => {
     await user.click(await screen.findByRole("button", { name: "从 Server 恢复配置" }));
     await vi.advanceTimersByTimeAsync(600);
 
-    expect(screen.getByDisplayValue("alt+shift+r")).toBeInTheDocument();
+    // The restore chain is several async hops; wait for it instead of racing it (was flaky).
+    await vi.waitFor(() => expect(screen.getByDisplayValue("alt+shift+r")).toBeInTheDocument(), {
+      timeout: 3_000,
+    });
+    await vi.advanceTimersByTimeAsync(600);
     expect(source.saveShortcuts).not.toHaveBeenCalled();
     vi.useRealTimers();
   });
