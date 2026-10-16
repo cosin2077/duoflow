@@ -156,6 +156,7 @@ export interface BrowserToolDependencies {
   legacyAnnotationTools?: boolean;
   interpretScreenshot?: ResearchToolDependencies["interpretScreenshot"];
   shouldInterpretScreenshot?: ResearchToolDependencies["shouldInterpretScreenshot"];
+  captureVisibleViewport?: ResearchToolDependencies["captureVisibleViewport"];
   requestCompaction: BrowserRuntimeToolDependencies["requestCompaction"];
   openBackgroundTask?: BrowserRuntimeToolDependencies["openBackgroundTask"];
   renameConversation?: (
@@ -326,6 +327,9 @@ export function createBrowserToolRegistry(
     ...(dependencies.legacyAnnotationTools === undefined
       ? {}
       : { legacyAnnotationTools: dependencies.legacyAnnotationTools }),
+    ...(dependencies.captureVisibleViewport
+      ? { captureVisibleViewport: dependencies.captureVisibleViewport }
+      : {}),
     ...(dependencies.shouldInterpretScreenshot
       ? { shouldInterpretScreenshot: dependencies.shouldInterpretScreenshot }
       : {}),

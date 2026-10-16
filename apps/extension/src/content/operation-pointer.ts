@@ -580,6 +580,8 @@ export function createAgentOperationPointer(
     y = clamped.y;
     clearTimer(hideTimer);
     hideTimer = undefined;
+    // Round 3: when no run is active (page load / after finish) never pin the pill; fade out.
+    if (!activity.active) hideTimer = setTimeout(hideNow, 4_000);
     if (action !== undefined) root.dataset.action = action;
     reveal();
     cursor.style.setProperty("--wa-pointer-move-duration", `${120 * paceFactor()}ms`);

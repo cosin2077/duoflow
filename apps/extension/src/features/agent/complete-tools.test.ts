@@ -100,6 +100,7 @@ function createRegistry(
     search?: SearchProvider;
     cdp?: BrowserToolDependencies["cdp"];
     interpretScreenshot?: BrowserToolDependencies["interpretScreenshot"];
+    captureVisibleViewport?: BrowserToolDependencies["captureVisibleViewport"];
     openBackgroundTask?: BrowserToolDependencies["openBackgroundTask"];
     crossTab?: BrowserToolDependencies["crossTab"];
     pageSource?: Pick<
@@ -157,6 +158,9 @@ function createRegistry(
       },
       fetch: overrides.fetch ?? vi.fn(),
       ...(overrides.safeFetchText === undefined ? {} : { safeFetchText: overrides.safeFetchText }),
+      ...(overrides.captureVisibleViewport === undefined
+        ? {}
+        : { captureVisibleViewport: overrides.captureVisibleViewport }),
       ...(overrides.modelProcessing === undefined
         ? {}
         : { modelProcessing: overrides.modelProcessing }),
@@ -3309,6 +3313,29 @@ describe("complete browser Agent tools", () => {
       clip: { x: 10, y: 20, width: 640, height: 480, scale: 1 },
     });
     expect(release).toHaveBeenCalledOnce();
+  });
+
+  it("captures a viewport screenshot without the debugger when the tab is visible", async () => {
+    const database = new WebAssistDatabase(`complete-tools-${crypto.randomUUID()}`);
+    databases.push(database);
+    const acquire = vi.fn();
+    const captureVisibleViewport = vi.fn(async () => ({
+      blob: new Blob(["png"], { type: "image/png" }),
+      coordScale: 1.5,
+    }));
+    const registry = createRegistry(database, {
+      cdp: { acquire, consoleLogs: vi.fn(() => []) } as never,
+      captureVisibleViewport,
+    });
+
+    const result = await execute(registry, "take_screenshot", { area: "viewport", maxWidth: 800 });
+
+    expect(result).toMatchObject({
+      artifactIds: [expect.any(String)],
+      observation: expect.stringContaining("coord_scale=1.5; coord_space=viewport"),
+    });
+    expect(captureVisibleViewport).toHaveBeenCalledWith(expect.any(Number), 800);
+    expect(acquire).not.toHaveBeenCalled();
   });
 
   it("dispatches open_tab through the background task service with validated options", async () => {

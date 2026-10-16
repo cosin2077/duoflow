@@ -287,6 +287,31 @@ type LifecycleHookToolCallRequest = {
   signal: AbortSignal;
 };
 
+/** Viewport screenshot without chrome.debugger; only for the tab currently shown in its window. */
+async function captureVisibleViewport(
+  tabId: number,
+  maxWidth: number,
+): Promise<{ blob: Blob; coordScale: number } | undefined> {
+  const tab = await chrome.tabs.get(tabId);
+  if (!tab.active || tab.windowId === undefined || !tab.width) return undefined;
+  const dataUrl = await chrome.tabs.captureVisibleTab(tab.windowId, { format: "png" });
+  const source = await (await fetch(dataUrl)).blob();
+  const bitmap = await createImageBitmap(source);
+  try {
+    const cssWidth = tab.width;
+    const width = Math.min(bitmap.width, Math.max(1, Math.round(Math.min(maxWidth, cssWidth))));
+    const height = Math.max(1, Math.round((bitmap.height * width) / bitmap.width));
+    const canvas = new OffscreenCanvas(width, height);
+    const context = canvas.getContext("2d");
+    if (!context) return undefined;
+    context.drawImage(bitmap, 0, 0, width, height);
+    const blob = await canvas.convertToBlob({ type: "image/png" });
+    return { blob, coordScale: cssWidth / width };
+  } finally {
+    bitmap.close();
+  }
+}
+
 function reportBackgroundFailure(
   stage: string,
   error: unknown,
@@ -1909,6 +1934,7 @@ export default defineBackground(() => {
             settings.updateSnapshotForAgentConfig(update, beforeCommit),
         },
         legacyAnnotationTools: false,
+        captureVisibleViewport,
         interpretScreenshot,
         shouldInterpretScreenshot: async (site) =>
           (await modelCapabilities.getVisionSupportFor(

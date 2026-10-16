@@ -60,6 +60,14 @@ export interface ResearchToolDependencies {
     create(input: CreateArtifactInput, signal?: AbortSignal): Promise<{ id: string }>;
   };
   shouldInterpretScreenshot?(site: string): Promise<boolean>;
+  /**
+   * Debugger-free viewport capture (chrome.tabs.captureVisibleTab). Returns undefined when the
+   * tab is not the visible one; the CDP path is then used.
+   */
+  captureVisibleViewport?(
+    tabId: number,
+    maxWidth: number,
+  ): Promise<{ blob: Blob; coordScale: number } | undefined>;
   interpretScreenshot?: (input: VisionInterpretationInput) => Promise<string | undefined>;
   runSubAgent(
     input: {
@@ -1081,6 +1089,38 @@ export function registerResearchTools(
         const signal = toolAbortSignal(context, 120_000);
         signal.throwIfAborted();
         const { area, idx, maxWidth, question, analyze } = ScreenshotSchema.parse(call.arguments);
+        if (area === "viewport" && dependencies.captureVisibleViewport) {
+          // Round 3: avoid attaching the debugger (and its infobar) for plain viewport shots.
+          const captured = await dependencies
+            .captureVisibleViewport(context.target.tabId, maxWidth)
+            .catch(() => undefined);
+          signal.throwIfAborted();
+          if (captured) {
+            const artifact = await dependencies.artifacts.create(
+              { kind: "screenshot", mimeType: "image/png", name: "viewport.png", blob: captured.blob },
+              signal,
+            );
+            const sessionId = context.sessionId ?? context.conversationId;
+            const interpretation =
+              analyze || (await dependencies.shouldInterpretScreenshot?.(context.site))
+                ? await dependencies.interpretScreenshot?.({
+                    blob: captured.blob,
+                    question,
+                    signal,
+                    ...(sessionId === undefined ? {} : { sessionId }),
+                    site: context.target.url ?? context.site,
+                  })
+                : undefined;
+            const hint = `coord_scale=${Number(captured.coordScale.toFixed(3))}; coord_space=viewport; 图内坐标乘 coord_scale 后调用 click_at`;
+            return {
+              observation: interpretation
+                ? `截图已保存为高清产物 ${artifact.id}\n${hint}\n\n视觉模型解读：\n${interpretation}`
+                : `截图已保存为高清产物 ${artifact.id}\n${hint}`,
+              artifactIds: [artifact.id],
+              modelArtifactIds: interpretation ? [] : [artifact.id],
+            };
+          }
+        }
         const lease = await dependencies.cdp.acquire(context.target.tabId);
         try {
           signal.throwIfAborted();
