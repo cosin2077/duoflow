@@ -2470,17 +2470,20 @@ export function PageAgentApp({
         return;
       if (matchesShortcut(event, shortcuts.panel)) {
         event.preventDefault();
+        event.stopImmediatePropagation(); // round 2: beat site accesskeys/handlers
         setOpen((current) => !current);
         return;
       }
       if (matchesShortcut(event, shortcuts.screenshot)) {
         event.preventDefault();
+        event.stopImmediatePropagation(); // round 2: beat site accesskeys/handlers
         void beginRegionCapture();
         return;
       }
       if (!selection) return;
       if (matchesShortcut(event, shortcuts.translate)) {
         event.preventDefault();
+        event.stopImmediatePropagation(); // round 2: beat site accesskeys/handlers
         const current: TranslationCardState = {
           mode: "loading",
           selectedText: selection.text,
@@ -2503,16 +2506,19 @@ export function PageAgentApp({
       }
       if (matchesShortcut(event, shortcuts.highlight)) {
         event.preventDefault();
+        event.stopImmediatePropagation(); // round 2: beat site accesskeys/handlers
         void handleSelectedAnnotation(selection.range, "highlight");
         return;
       }
       if (matchesShortcut(event, shortcuts.note)) {
         event.preventDefault();
+        event.stopImmediatePropagation(); // round 2: beat site accesskeys/handlers
         void handleSelectedAnnotation(selection.range, "note");
       }
     };
-    document.addEventListener("keydown", handleShortcut);
-    return () => document.removeEventListener("keydown", handleShortcut);
+    // Capture on window so site accesskeys (alt+T etc.) and page handlers never see our shortcut.
+    window.addEventListener("keydown", handleShortcut, true);
+    return () => window.removeEventListener("keydown", handleShortcut, true);
   }, [
     beginRegionCapture,
     completeTranslation,

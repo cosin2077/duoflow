@@ -6,10 +6,12 @@ import {
   ChevronUp,
   Download,
   Eye,
+  Check,
   Paperclip,
   Pencil,
   Volume2,
 } from "lucide-react";
+import { copyText } from "./conversation-download";
 import { type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { ResolvedArtifact } from "../artifacts/service";
 import { presentError } from "./error-presentation";
@@ -228,6 +230,7 @@ export function MessageList({
   activity,
 }: MessageListProps) {
   const [editingId, setEditingId] = useState<string>();
+  const [copiedId, setCopiedId] = useState<string>();
   const [draft, setDraft] = useState("");
   const [editingPending, setEditingPending] = useState(false);
   const [activityNow, setActivityNow] = useState(() => Date.now());
@@ -651,11 +654,21 @@ export function MessageList({
                     ) : null}
                     <button
                       type="button"
-                      aria-label="复制这条消息"
-                      title="复制"
-                      onClick={() => void navigator.clipboard.writeText(message.content)}
+                      aria-label={copiedId === message.id ? "已复制" : "复制这条消息"}
+                      title={copiedId === message.id ? "已复制" : "复制"}
+                      className={copiedId === message.id ? "is-copied" : undefined}
+                      onClick={() =>
+                        void copyText(message.content).then((ok) => {
+                          setCopiedId(ok ? message.id : undefined);
+                          if (ok) window.setTimeout(() => setCopiedId(undefined), 1_500);
+                        })
+                      }
                     >
-                      <WebAssistIcon name="copy" aria-hidden="true" />
+                      {copiedId === message.id ? (
+                        <Check aria-hidden="true" size={14} />
+                      ) : (
+                        <WebAssistIcon name="copy" aria-hidden="true" />
+                      )}
                     </button>
                     {message.role === "assistant" && onSpeak ? (
                       <button
