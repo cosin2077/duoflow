@@ -1,5 +1,6 @@
 import { domainError, isImageToolObservation, RunIdSchema } from "@web-assist/contracts";
 import { z } from "zod";
+import { awaitSignal } from "../../platform/async/await-signal";
 import type { UserScriptExecutor } from "../enhanced-control/user-scripts";
 import type { ToolExecutionContext, ToolExecutionResult } from "../tools/registry";
 import { assertManagementWrite } from "./extension-management-tools";
@@ -52,9 +53,6 @@ export function createCallableScriptExecutor(options: CallableScriptExecutorOpti
     context: ToolExecutionContext,
   ): Promise<ToolExecutionResult> => {
     context.signal?.throwIfAborted();
-    const target = await options.validateTarget(context);
-    const runId = RunIdSchema.parse(context.parentRunId);
-    const executionId = `callable_${crypto.randomUUID()}`;
     const world = hook.executionWorld;
     const worldId = world === "USER_SCRIPT" ? `wa-callable-${crypto.randomUUID()}` : undefined;
     const controller = new AbortController();
@@ -69,7 +67,12 @@ export function createCallableScriptExecutor(options: CallableScriptExecutorOpti
     let fetchGrant: ReturnType<PrivilegedCustomToolFetchGrantIssuer["issue"]> | undefined;
     let onAbort: (() => void) | undefined;
     try {
-      const resourceText = await options.readResources(hook.source);
+      const boundedContext = { ...context, signal };
+      const target = await awaitSignal(options.validateTarget(boundedContext), signal);
+      signal.throwIfAborted();
+      const runId = RunIdSchema.parse(context.parentRunId);
+      const executionId = `callable_${crypto.randomUUID()}`;
+      const resourceText = await awaitSignal(options.readResources(hook.source), signal);
       signal.throwIfAborted();
       const capabilityTarget = {
         tabId: target.tabId,
@@ -90,7 +93,8 @@ export function createCallableScriptExecutor(options: CallableScriptExecutorOpti
             : { stateConversationId: context.conversationId }),
           allowedToolNames: hook.allowedToolNames.filter((name) => !options.blockedTools.has(name)),
         });
-        await runtimeGrant.ready;
+        await awaitSignal(runtimeGrant.ready, signal);
+        signal.throwIfAborted();
         fetchGrant = options.fetchBroker.issue({
           runId,
           target: { ...capabilityTarget, chromeDocumentId: target.chromeDocumentId },
@@ -101,10 +105,10 @@ export function createCallableScriptExecutor(options: CallableScriptExecutorOpti
           signal,
         });
       }
-      const current = await options.readCurrent(hook, args, context);
+      const current = await awaitSignal(options.readCurrent(hook, args, boundedContext), signal);
       if ((await extensionRevision(current)) !== (await extensionRevision(hook)))
         throw domainError("STALE_TARGET", "函数在准备执行期间发生变化，请重新审批");
-      await options.validateTarget(context);
+      await awaitSignal(options.validateTarget(boundedContext), signal);
       signal.throwIfAborted();
       const code = lifecycleHookMainWorldCode(
         hook.source,
@@ -154,12 +158,16 @@ export function createCallableScriptExecutor(options: CallableScriptExecutorOpti
           approvalGranted: context.approvalGranted === true,
           signal,
           beforeInject: async () => {
-            await assertManagementWrite(context);
-            await options.validateTarget(context);
-            const latest = await options.readCurrent(hook, args, context);
+            await awaitSignal(assertManagementWrite(boundedContext), signal);
+            await awaitSignal(options.validateTarget(boundedContext), signal);
+            const latest = await awaitSignal(
+              options.readCurrent(hook, args, boundedContext),
+              signal,
+            );
             if ((await extensionRevision(latest)) !== (await extensionRevision(hook)))
               throw domainError("STALE_TARGET", "函数在注入前发生变化，请重新审批");
-            await options.validateTarget(context);
+            await awaitSignal(options.validateTarget(boundedContext), signal);
+            await awaitSignal(assertManagementWrite(boundedContext), signal);
             signal.throwIfAborted();
           },
         },
