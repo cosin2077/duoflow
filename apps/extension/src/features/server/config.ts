@@ -207,6 +207,12 @@ export function buildServerConfigPayload(settings: SettingsSnapshot): ServerConf
       trajectoryEnabled: settings.agent.trajectoryEnabled,
       trajectoryMaxMiB: settings.agent.trajectoryMaxMiB,
       trajectoryRetentionDays: settings.agent.trajectoryRetentionDays,
+      trajectoryScope: settings.agent.trajectoryScope,
+      conversationExportFormat: settings.agent.conversationExportFormat,
+      conversationExportIncludeExecution: settings.agent.conversationExportIncludeExecution,
+      conversationExportIncludeAttachments: settings.agent.conversationExportIncludeAttachments,
+      agentOperationPointerEnabled: settings.capabilities.agentOperationPointerEnabled,
+      agentOperationPointerPace: settings.capabilities.agentOperationPointerPace,
       resumePending: settings.agent.resumeInterruptedRuns,
       shotKey: settings.shortcuts.screenshot,
       shotMode: settings.shortcuts.screenshotMode,
@@ -293,6 +299,12 @@ export function applyServerConfigPayload(
         ? { domToolsEnabled: chat.domToolsEnabled }
         : {}),
       ...(typeof chat.showUsageStats === "boolean" ? { showUsageStats: chat.showUsageStats } : {}),
+      ...(typeof chat.agentOperationPointerEnabled === "boolean"
+        ? { agentOperationPointerEnabled: chat.agentOperationPointerEnabled }
+        : {}),
+      ...(chat.agentOperationPointerPace === "normal" || chat.agentOperationPointerPace === "demo"
+        ? { agentOperationPointerPace: chat.agentOperationPointerPace }
+        : {}),
     },
     shortcuts: {
       ...current.shortcuts,
@@ -387,6 +399,20 @@ export function applyServerConfigPayload(
         : {}),
       ...(typeof chat.trajectoryMaxMiB === "number"
         ? { trajectoryMaxMiB: chat.trajectoryMaxMiB }
+        : {}),
+      ...(chat.trajectoryScope === "site" || chat.trajectoryScope === "global"
+        ? { trajectoryScope: chat.trajectoryScope }
+        : {}),
+      ...(chat.conversationExportFormat === "json" ||
+      chat.conversationExportFormat === "markdown" ||
+      chat.conversationExportFormat === "html"
+        ? { conversationExportFormat: chat.conversationExportFormat }
+        : {}),
+      ...(typeof chat.conversationExportIncludeExecution === "boolean"
+        ? { conversationExportIncludeExecution: chat.conversationExportIncludeExecution }
+        : {}),
+      ...(typeof chat.conversationExportIncludeAttachments === "boolean"
+        ? { conversationExportIncludeAttachments: chat.conversationExportIncludeAttachments }
         : {}),
       ...(typeof chat.trajectoryRetentionDays === "number"
         ? { trajectoryRetentionDays: chat.trajectoryRetentionDays }
