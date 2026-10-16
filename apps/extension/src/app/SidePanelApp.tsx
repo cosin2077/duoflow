@@ -31,6 +31,14 @@ import {
 } from "../platform/side-panel-intent";
 import { ExtensionShell, type ExtensionView } from "./ExtensionShell";
 
+function runHost(run: AgentRun): string {
+  try {
+    return run.target?.url ? new URL(run.target.url).hostname : "";
+  } catch {
+    return "";
+  }
+}
+
 const RUNNING_STATUSES = ["running", "waiting_model", "waiting_tool", "waiting_document"];
 
 /** Task title: explicit conversation title, else the first user message (never the domain). */
@@ -84,6 +92,7 @@ export function RunsView({
   const [approvalError, setApprovalError] = useState<string>();
   const [actionError, setActionError] = useState<string>();
   const [titles, setTitles] = useState<ReadonlyMap<string, string>>(new Map());
+  const [siteFilter, setSiteFilter] = useState("");
   useEffect(() => {
     if (requestedRunId) setSelectedId(requestedRunId);
   }, [requestedRunId]);
@@ -110,9 +119,19 @@ export function RunsView({
       unsubscribe();
     };
   }, [initialRuns.length, runSource]);
-  const visibleRuns = useMemo(
+  const allVisibleRuns = useMemo(
     () => visibleTaskRuns(runs, titles, selectedId),
     [runs, titles, selectedId],
+  );
+  // Round 2: one list across all sites, with a site filter (trusted extension page only).
+  const sites = useMemo(
+    () => [...new Set(allVisibleRuns.map((run) => runHost(run)).filter(Boolean))].sort(),
+    [allVisibleRuns],
+  );
+  const visibleRuns = useMemo(
+    () =>
+      siteFilter ? allVisibleRuns.filter((run) => runHost(run) === siteFilter) : allVisibleRuns,
+    [allVisibleRuns, siteFilter],
   );
   const selected =
     runs.find((run) => run.id === selectedId) ?? visibleRuns[0] ?? runs[0];
@@ -266,6 +285,23 @@ export function RunsView({
         <span>已暂停 {counts.paused}</span>
         <span>已结束 {counts.done}</span>
       </div>
+      {sites.length > 1 ? (
+        <label className="wa-run-site-filter">
+          <span>站点</span>
+          <select
+            aria-label="按站点筛选任务"
+            value={siteFilter}
+            onChange={(event) => setSiteFilter(event.currentTarget.value)}
+          >
+            <option value="">全部站点（{allVisibleRuns.length}）</option>
+            {sites.map((site) => (
+              <option key={site} value={site}>
+                {site}（{allVisibleRuns.filter((run) => runHost(run) === site).length}）
+              </option>
+            ))}
+          </select>
+        </label>
+      ) : null}
       {actionError ? (
         <p className="wa-supervisor-error" role="alert">
           {actionError}

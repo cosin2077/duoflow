@@ -3832,3 +3832,14 @@ select:focus-visible {
 .wa-side-panel .wa-surface-bar {
   top: 2.45rem;
 }
+.wa-run-site-filter {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 12px;
+  font-size: 0.75rem;
+}
+.wa-run-site-filter select {
+  min-width: 0;
+  flex: 1;
+}

@@ -4401,3 +4401,25 @@ button[aria-busy="true"]:not([data-busy-cancellable])::after {
 button.is-copied {
   color: #16a34a;
 }
+
+/* Round 4: fit tables to the panel by wrapping cells (scroll only as a last resort). */
+.wa-table-scroll table {
+  width: 100%;
+  font-size: 0.85em;
+}
+.wa-table-scroll th,
+.wa-table-scroll td {
+  min-width: 4em;
+  padding: 0.3rem 0.45rem;
+  overflow-wrap: anywhere;
+  vertical-align: top;
+}
+.wa-stopped-marker {
+  align-self: center;
+  margin: 4px auto;
+  padding: 2px 10px;
+  border: 1px solid var(--wa-line);
+  border-radius: 999px;
+  color: var(--wa-ink-soft);
+  font-size: 0.75rem;
+}
