@@ -17,6 +17,7 @@ import {
   ProviderProfileSchema,
   ReadModelResultInputSchema,
 } from "@web-assist/contracts";
+import { awaitSignal } from "../../platform/async/await-signal";
 
 export type ProcessingContext = {
   ownerConvId?: string;
@@ -439,24 +440,6 @@ function untrustedPrompt(source: unknown): string {
   return JSON.stringify({
     __wa_message: { version: 1, kind: "data", source: "model-process-input", trust: "untrusted" },
     payload: source,
-  });
-}
-
-function awaitSignal<T>(operation: Promise<T>, signal: AbortSignal): Promise<T> {
-  return new Promise((resolve, reject) => {
-    const abort = () => reject(signal.reason);
-    signal.addEventListener("abort", abort, { once: true });
-    operation.then(
-      (value) => {
-        signal.removeEventListener("abort", abort);
-        resolve(value);
-      },
-      (cause) => {
-        signal.removeEventListener("abort", abort);
-        reject(cause);
-      },
-    );
-    if (signal.aborted) abort();
   });
 }
 
