@@ -99,7 +99,6 @@ export function deriveRunConversationActivity(
     return deriveConversationActivity({ queuedCount }, now);
   }
   const fallback: Partial<Record<AgentRun["status"], [ConversationActivityPhase, string]>> = {
-    created: ["preparing", "准备上下文"],
     running: ["streaming", "模型正在生成回复"],
     waiting_model: ["requesting", "等待模型响应"],
     waiting_tool: ["tool", "执行工具"],

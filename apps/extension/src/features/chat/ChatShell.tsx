@@ -264,6 +264,23 @@ export function ChatShell({
       className={`wa-chat-shell${attachmentDrop.dragging ? " is-attachment-dragging" : ""}${taskVerification ? " has-task-verification" : ""}`}
       aria-label="Web Assist 对话"
       {...attachmentDrop.handlers}
+      onKeyDown={(event) => {
+        // Esc (userscript parity): leave a focused field first, then minimise the panel.
+        if (event.key !== "Escape" || event.defaultPrevented || event.nativeEvent.isComposing) return;
+        const target = event.target as HTMLElement;
+        if (target.closest("[role='dialog'],[role='menu'],[role='listbox']")) return;
+        if (target instanceof HTMLTextAreaElement || target instanceof HTMLInputElement) {
+          if (target.value) {
+            target.blur();
+            event.preventDefault();
+            return;
+          }
+        }
+        if (onClose) {
+          event.preventDefault();
+          onClose();
+        }
+      }}
     >
       {attachmentDrop.dragging ? <AttachmentDropOverlay /> : null}
       <header className="wa-chat-header" onPointerDown={onHeaderPointerDown}>
@@ -376,7 +393,7 @@ export function ChatShell({
             type="button"
             className="wa-header-button"
             aria-label="关闭 Web Assist"
-            title="关闭 Web Assist"
+            title="关闭 Web Assist（Esc）"
             onClick={onClose}
           >
             <WebAssistIcon name="x" aria-hidden="true" />
@@ -404,9 +421,11 @@ export function ChatShell({
         onOpenSettings={onOpenSettings}
         onEmptyPrompt={(prompt) => {
           setShortcutError(undefined);
+          // Userscript parity: a starter chip fills the input and sends right away.
           void draftController
             .setText(conversationId, prompt)
-            .catch(() => setShortcutError("无法填写快捷指令"));
+            .then(({ draft }) => handleSend(draft))
+            .catch(() => setShortcutError("无法发送快捷指令"));
         }}
       />
       {pendingApproval && onResolveApproval ? (

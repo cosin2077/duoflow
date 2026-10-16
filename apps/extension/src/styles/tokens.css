@@ -4308,3 +4308,26 @@ button[aria-busy="true"]:not([data-busy-cancellable])::after {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
+
+/* Instant, readable labels for icon-only header buttons (native title is slow). */
+.wa-chat-header button[aria-label] {
+  position: relative;
+}
+.wa-chat-header button[aria-label]:hover::after,
+.wa-chat-header button[aria-label]:focus-visible::after {
+  content: attr(aria-label);
+  position: absolute;
+  z-index: 30;
+  top: calc(100% + 4px);
+  right: 0;
+  padding: 3px 8px;
+  border-radius: 4px;
+  color: #fff;
+  background: rgb(20 22 30 / 88%);
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 1.4;
+  white-space: nowrap;
+  pointer-events: none;
+  animation: wa-panel-enter 120ms var(--wa-ease-out) 250ms both;
+}

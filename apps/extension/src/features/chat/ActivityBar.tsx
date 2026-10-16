@@ -14,7 +14,6 @@ function fallbackActivity(status: RunStatus, now: number): ConversationActivityS
   const mapped: Partial<
     Record<RunStatus, [Exclude<ConversationActivityState["phase"], "idle">, string]>
   > = {
-    created: ["preparing", "准备上下文"],
     running: ["streaming", "模型正在生成回复"],
     waiting_model: ["requesting", "等待模型响应"],
     waiting_tool: ["tool", "执行工具"],
