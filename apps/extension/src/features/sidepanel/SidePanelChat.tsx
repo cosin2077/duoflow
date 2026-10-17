@@ -5,6 +5,7 @@ import {
   ConversationIdSchema,
   createId,
   type QueuedInstruction,
+  type RunMode,
   type ToolCall,
 } from "@web-assist/contracts";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -68,6 +69,7 @@ export function SidePanelChat({
   const [pendingApproval, setPendingApproval] = useState<ToolCall>();
   const [approvalError, setApprovalError] = useState<string>();
   const [stopping, setStopping] = useState(false);
+  const [defaultConversationMode, setDefaultConversationMode] = useState<RunMode | undefined>(undefined);
   const tabRef = useRef<FollowedTab | undefined>(undefined);
   tabRef.current = tab;
   const sessionRef = useRef<AgentSessionSnapshot | undefined>(undefined);
@@ -179,6 +181,28 @@ export function SidePanelChat({
   // per-conversation approval view from it; don't ask (it only logged errors).
   const approvalView = useConversationApprovalView(undefined, session?.conversation.id);
 
+  const permission = session && source?.setConversationPermission
+    ? {
+        mode: session.conversation.executionMode ?? defaultConversationMode,
+        disabled:
+          session.run.activity?.phase === "steering" ||
+          session.run.activity?.phase === "compacting",
+        onChange: async (mode: RunMode | undefined) => {
+          if (!source?.setConversationPermission) return;
+          const updated = await source.setConversationPermission(session.run.id, mode);
+          setSession(updated);
+          setDefaultConversationMode(mode);
+        },
+      }
+    : source?.setConversationPermission
+      ? {
+          mode: defaultConversationMode,
+          onChange: async (mode: RunMode | undefined) => {
+            setDefaultConversationMode(mode);
+          },
+        }
+      : undefined;
+
   const onSend = useCallback(
     async (draft: ConversationDraft): Promise<boolean> => {
       if (!source) return false;
@@ -192,7 +216,14 @@ export function SidePanelChat({
           undefined,
           draft.conversationId,
         );
-        setSession(started);
+        if (defaultConversationMode && source.setConversationPermission) {
+          const updated = await source
+            .setConversationPermission(started.run.id, defaultConversationMode)
+            .catch(() => undefined);
+          setSession(updated ?? started);
+        } else {
+          setSession(started);
+        }
         await draftController
           .consume(draft.conversationId, draft.revision, {
             text: draft.text,
@@ -205,7 +236,7 @@ export function SidePanelChat({
         return false;
       }
     },
-    [draftController, source],
+    [defaultConversationMode, draftController, source],
   );
 
   const [queued, setQueued] = useState<QueuedInstruction[]>([]);
@@ -349,6 +380,7 @@ export function SidePanelChat({
         }
         conversationId={conversationId}
         draftController={draftController}
+        permission={permission}
         onSend={onSend}
       />
     </section>

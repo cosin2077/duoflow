@@ -2,6 +2,7 @@ import type {
   ConversationActivityPhase,
   ConversationDraft,
   ConversationId,
+  RunMode,
 } from "@web-assist/contracts";
 import { Search, Square } from "lucide-react";
 import {
@@ -72,6 +73,13 @@ function ComposerSession({
   onStop,
 }: ComposerProps) {
   const [permissionSaving, setPermissionSaving] = useState(false);
+  const [internalMode, setInternalMode] = useState<RunMode | undefined>(undefined);
+  const activePermission = permission ?? {
+    mode: internalMode,
+    onChange: async (mode) => {
+      setInternalMode(mode);
+    },
+  };
   const [attachmentError, setAttachmentError] = useState<string>();
   const [pendingAttachments, setPendingAttachments] = useState(0);
   const [researchArmed, setResearchArmed] = useState(false);
@@ -375,7 +383,7 @@ function ComposerSession({
             <legend className="wa-sr-only">消息发送选项</legend>
         <button
           type="button"
-          className={`wa-deep-research-toggle${researchArmed ? " is-armed" : ""}`}
+          className={`wa-deep-research-toggle wa-sr-only${researchArmed ? " is-armed" : ""}`}
           aria-label="单次深度调研"
           aria-pressed={researchArmed}
           title={
@@ -387,15 +395,13 @@ function ComposerSession({
         >
           <Search aria-hidden="true" size={15} />
         </button>
-        {permission ? (
-          <ConversationPermission
-            {...permission}
-            disabled={
-              permission.disabled || running || autoSteering || activityPhase === "compacting"
-            }
-            onSaving={setPermissionSaving}
-          />
-        ) : null}
+        <ConversationPermission
+          {...activePermission}
+          disabled={
+            activePermission.disabled || running || autoSteering || activityPhase === "compacting"
+          }
+          onSaving={setPermissionSaving}
+        />
         <fieldset className="wa-submit-group" data-task-state={taskState}>
           <legend className="wa-sr-only">任务操作</legend>
           {onStop && (running || autoSteering || taskState === "approval") ? (

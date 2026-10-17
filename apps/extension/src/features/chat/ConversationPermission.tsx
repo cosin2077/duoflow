@@ -14,7 +14,7 @@ const options = [
     mode: undefined,
     label: "跟随全局设置",
     description: "使用插件设置中的运行权限",
-    Icon: Settings,
+    Icon: Shield,
   },
   { mode: "read_only", label: "只读", description: "仅允许读取，不修改页面或数据", Icon: Eye },
   {
@@ -43,13 +43,14 @@ export function ConversationPermission({
     <div className="wa-permission-control">
       <ActionMenu
         label={`会话运行权限：${selected.label}`}
-        icon={<selected.Icon aria-hidden="true" size={18} />}
+        icon={<selected.Icon aria-hidden="true" size={15} />}
         disabled={disabled || saving}
       >
         {options.map((option) => (
           <button
             key={option.label}
             type="button"
+            className="wa-permission-item"
             role="menuitemradio"
             title={option.label}
             aria-description={option.description}
