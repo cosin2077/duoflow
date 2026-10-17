@@ -328,49 +328,51 @@ function ComposerSession({
       <label className="wa-sr-only" htmlFor="wa-agent-composer">
         {running ? "给 Agent 的补充指令" : "给 Agent 的指令"}
       </label>
-      <label className="wa-icon-button wa-attach-button" title="添加附件">
-        <WebAssistIcon name="paperclip" aria-hidden="true" />
-        <input
-          ref={fileInput}
-          type="file"
-          multiple
-          aria-label="添加附件"
-          onChange={(event) => {
-            addFiles([...(event.currentTarget.files ?? [])]);
+      <div className="wa-composer-card">
+        <textarea
+          ref={composerInput}
+          id="wa-agent-composer"
+          aria-label={running ? "给 Agent 的补充指令" : "给 Agent 的指令"}
+          disabled={disabled || permissionSaving}
+          placeholder="告诉我你想在这页面上做什么…"
+          rows={1}
+          value={draft.text}
+          onChange={(event) =>
+            void draftController
+              .setText(conversationId, event.currentTarget.value)
+              .catch((error: unknown) =>
+                setAttachmentError(error instanceof Error ? error.message : "无法保存草稿"),
+              )
+          }
+          onKeyDown={handleKeyDown}
+          onPaste={(event) => {
+            const selected = clipboardFiles(event.clipboardData);
+            if (selected.length > 0) {
+              event.preventDefault();
+              addFiles(selected);
+              return;
+            }
+            const pastedText = pastedTextAttachment(event.clipboardData);
+            if (!pastedText) return;
+            event.preventDefault();
+            addFiles([pastedText]);
           }}
         />
-      </label>
-      <textarea
-        ref={composerInput}
-        id="wa-agent-composer"
-        aria-label={running ? "给 Agent 的补充指令" : "给 Agent 的指令"}
-        disabled={disabled || permissionSaving}
-        placeholder="告诉我你想在这页面上做什么…"
-        rows={1}
-        value={draft.text}
-        onChange={(event) =>
-          void draftController
-            .setText(conversationId, event.currentTarget.value)
-            .catch((error: unknown) =>
-              setAttachmentError(error instanceof Error ? error.message : "无法保存草稿"),
-            )
-        }
-        onKeyDown={handleKeyDown}
-        onPaste={(event) => {
-          const selected = clipboardFiles(event.clipboardData);
-          if (selected.length > 0) {
-            event.preventDefault();
-            addFiles(selected);
-            return;
-          }
-          const pastedText = pastedTextAttachment(event.clipboardData);
-          if (!pastedText) return;
-          event.preventDefault();
-          addFiles([pastedText]);
-        }}
-      />
-      <fieldset className="wa-composer-actions">
-        <legend className="wa-sr-only">消息发送选项</legend>
+        <div className="wa-composer-toolbar">
+          <label className="wa-icon-button wa-attach-button" title="添加附件">
+            <WebAssistIcon name="paperclip" aria-hidden="true" />
+            <input
+              ref={fileInput}
+              type="file"
+              multiple
+              aria-label="添加附件"
+              onChange={(event) => {
+                addFiles([...(event.currentTarget.files ?? [])]);
+              }}
+            />
+          </label>
+          <fieldset className="wa-composer-actions">
+            <legend className="wa-sr-only">消息发送选项</legend>
         <button
           type="button"
           className={`wa-deep-research-toggle${researchArmed ? " is-armed" : ""}`}
@@ -495,6 +497,9 @@ function ComposerSession({
           )}
         </fieldset>
       </fieldset>
-    </form>
+    </div>
+  </div>
+</form>
   );
 }
+
