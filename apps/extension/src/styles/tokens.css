@@ -1183,29 +1183,6 @@
   min-height: 38px;
   box-sizing: border-box;
 }
-.wa-composer-card .wa-attach-button {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 32px;
-  min-width: 32px;
-  height: 32px;
-  min-height: 32px;
-  border: none !important;
-  border-radius: 8px;
-  background: transparent;
-  color: var(--wa-ink-soft);
-  cursor: pointer;
-  transition: background 0.15s ease, color 0.15s ease;
-}
-.wa-composer-card .wa-attach-button:hover {
-  background: var(--wa-paper-muted);
-  color: var(--wa-ink);
-}
-.wa-composer-card .wa-attach-button svg {
-  width: 17px;
-  height: 17px;
-}
 .wa-composer-actions {
   display: inline-flex;
   min-width: 0;
@@ -1215,6 +1192,79 @@
   border: 0;
   margin: 0;
   white-space: nowrap;
+}
+
+/* Unified Composer Card Toolbar Buttons: strict 32px height, 8px radius */
+.wa-root .wa-composer-card .wa-attach-button,
+.wa-root .wa-composer-card .wa-permission-control .wa-more-button,
+.wa-root .wa-composer-card .wa-submit-group,
+.wa-root .wa-composer-card .wa-submit-group > button,
+.wa-root .wa-composer-card .wa-send-button {
+  height: 32px !important;
+  min-height: 32px !important;
+  max-height: 32px !important;
+  box-sizing: border-box;
+}
+
+.wa-root .wa-composer-card .wa-attach-button,
+.wa-root .wa-composer-card .wa-permission-control .wa-more-button,
+.wa-root .wa-composer-card .wa-submit-group {
+  border-radius: 8px;
+}
+
+.wa-root .wa-composer-card .wa-attach-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px !important;
+  min-width: 32px !important;
+  max-width: 32px !important;
+  border: none !important;
+  background: transparent;
+  color: var(--wa-ink-soft);
+  cursor: pointer;
+  transition: background 0.15s ease, color 0.15s ease;
+}
+.wa-root .wa-composer-card .wa-attach-button:hover {
+  background: var(--wa-paper-muted);
+  color: var(--wa-ink);
+}
+.wa-root .wa-composer-card .wa-attach-button svg {
+  width: 17px !important;
+  height: 17px !important;
+}
+
+.wa-root .wa-composer-card .wa-permission-control .wa-more-button {
+  width: 32px !important;
+  min-width: 32px !important;
+  max-width: 32px !important;
+  padding: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.wa-root .wa-composer-card .wa-submit-group {
+  overflow: hidden;
+  display: inline-flex;
+  align-items: center;
+}
+
+.wa-root .wa-composer-card .wa-submit-group > .wa-send-button {
+  padding: 0 12px;
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 32px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+}
+
+.wa-root .wa-composer-card .wa-submit-group > .wa-stop-button {
+  width: 32px !important;
+  min-width: 32px !important;
+  max-width: 32px !important;
 }
 .wa-root .wa-deep-research-toggle {
   display: inline-flex;
@@ -3329,35 +3379,35 @@ mark.wa-research-text.is-pending {
     width: 15px;
     height: 15px;
   }
-  .wa-composer textarea,
-  .wa-send-button {
+  .wa-composer:not(:has(.wa-composer-card)) textarea,
+  .wa-composer:not(:has(.wa-composer-card)) .wa-send-button {
     min-height: 44px;
   }
-  .wa-composer textarea {
+  .wa-composer:not(:has(.wa-composer-card)) textarea {
     font-size: 16px;
     line-height: 24px;
   }
   .wa-conversation-empty-state button {
     min-height: 44px;
   }
-  .wa-send-button {
+  .wa-composer:not(:has(.wa-composer-card)) .wa-send-button {
     height: 44px;
   }
-  .wa-composer .wa-attach-button {
+  .wa-composer:not(:has(.wa-composer-card)) .wa-attach-button {
     width: 44px;
     min-width: 44px;
     height: 44px;
     min-height: 44px;
   }
   .wa-composer-actions .wa-deep-research-toggle {
-    min-height: 44px;
+    min-height: 32px;
   }
-  .wa-composer-actions .wa-stop-button {
+  .wa-composer:not(:has(.wa-composer-card)) .wa-composer-actions .wa-stop-button {
     width: 44px;
     min-width: 44px;
     min-height: 44px;
   }
-  .wa-composer .wa-attach-button svg {
+  .wa-composer:not(:has(.wa-composer-card)) .wa-attach-button svg {
     width: 42px;
     height: 42px;
   }
@@ -4272,13 +4322,13 @@ button[aria-busy="true"]:not([data-busy-cancellable]):not([data-busy-label])::af
   min-height: 32px;
 }
 @media (max-width: 480px), (hover: none), (pointer: coarse) {
-  .wa-root .wa-submit-group,
-  .wa-root .wa-submit-group > button,
+  .wa-root:not(:has(.wa-composer-card)) .wa-submit-group,
+  .wa-root:not(:has(.wa-composer-card)) .wa-submit-group > button,
   .wa-root .wa-inline-agent .wa-submit-group,
   .wa-root .wa-inline-agent .wa-submit-group > button {
     min-height: 44px;
   }
-  .wa-root .wa-submit-group > .wa-stop-button {
+  .wa-root:not(:has(.wa-composer-card)) .wa-submit-group > .wa-stop-button {
     width: 44px;
     min-width: 44px;
   }
