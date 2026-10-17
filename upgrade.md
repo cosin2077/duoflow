@@ -147,7 +147,10 @@ N3 FAB 作为原生组件接入统一状态快照，复用 IndexedDB 会话的�
 
 站点标题/favicon增加 focus/pageshow 与克隆图标恢复；异步读取在前台失效。可调用脚本准备也受整体超时/取消控制，授权及时撤销，晚到准备不会注入，注入前复核租约。均沿用现有本地存储和权限边界，浏览器内主体不依赖可选 Server/Companion。
 
-## 侧边栏（Side Panel）与宿主样式隔离规范
+## 侧边栏（Side Panel）与多端输入框（Composer）一体化卡片重构
 
-在原生 Chrome 侧边栏与嵌入式 UI 宿主中规范统一 `.wa-root` 根容器作用域，避免扩展独立页面脱离 Shadow DOM 宿主时 CSS Token 与样式脱落（防止原生 `<fieldset>` 边框及灰色按键退化）；统一深度调研（Deep Research）与发送控制组高度、微阴影、圆角与状态反馈，保障多端投影交互视觉一致。
+- **根容器样式隔离**：在原生 Chrome 侧边栏与嵌入式 UI 宿主中规范统一 `.wa-root` 根容器作用域，避免扩展独立页面脱离 Shadow DOM 宿主时 CSS Token 与样式脱落（防止原生 `<fieldset>` 边框及灰色按键退化）。
+- **一体化输入卡片架构**：摒弃传统多元素分散孤岛框设计（上文本框+下独立浮动按钮），重构为类似 ChatGPT/Claude/Cursor 的现代一体化圆角卡片容器（`.wa-composer-card`），输入区无缝内嵌、底部操作工具栏（`.wa-composer-toolbar`）贴合卡片底部，集成了幽灵附件按钮（Ghost Attach Button）、微边框深度调研开关与圆角品牌主色发送组。
+- **自适应聚焦与微交互**：全局支持 `:focus-within` 柔和外发光环绕卡片、悬浮过渡动效以及 Armed 深度调研模式的高亮态与微阴影，全面提升交互美观度与操作流畅感。
+
 
