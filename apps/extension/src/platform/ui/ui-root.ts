@@ -22,6 +22,7 @@ export function ensureOpenUiShadowRoot(
     shadow.append(style);
   }
   const mount = host.ownerDocument.createElement("div");
+  mount.className = "wa-root";
   mount.setAttribute(UI_SHADOW_MOUNT_ATTRIBUTE, "");
   shadow.append(mount);
   return mount;

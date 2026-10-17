@@ -1157,28 +1157,32 @@
   align-items: center;
   justify-content: center;
   gap: 5px;
-  padding: 7px 10px;
+  padding: 0 10px;
   border: 1px solid var(--wa-line);
   border-radius: 10px;
   color: var(--wa-ink-soft);
-  background: transparent;
+  background: var(--wa-paper-raised);
   cursor: pointer;
   font: inherit;
   font-size: 12px;
   line-height: 1;
+  transition: border-color 0.15s ease-out, background 0.15s ease-out, color 0.15s ease-out;
 }
 .wa-root .wa-deep-research-toggle svg {
-  width: 13px;
-  height: 13px;
+  width: 15px;
+  height: 15px;
 }
-.wa-root .wa-deep-research-toggle:hover,
+.wa-root .wa-deep-research-toggle:hover {
+  border-color: var(--wa-line-strong);
+  color: var(--wa-ink);
+  background: var(--wa-paper-muted);
+}
 .wa-root .wa-deep-research-toggle.is-armed {
   border-color: var(--wa-accent);
   color: var(--wa-accent);
   background: var(--wa-accent-soft);
-}
-.wa-root .wa-deep-research-toggle.is-armed {
   font-weight: 650;
+  box-shadow: 0 0 0 2px var(--wa-accent-soft);
 }
 .wa-command-suggestions,
 .wa-command-help {
@@ -4144,6 +4148,12 @@ button[aria-busy="true"]:not([data-busy-cancellable]):not([data-busy-label])::af
   border-radius: 10px;
   background: var(--wa-accent);
   overflow: hidden;
+  box-shadow: 0 1px 3px rgba(87, 71, 238, 0.18);
+  transition: background 0.15s ease-out, box-shadow 0.15s ease-out;
+}
+.wa-root .wa-submit-group:hover:not(:has(:disabled)) {
+  background: var(--wa-accent-strong);
+  box-shadow: 0 2px 8px color-mix(in srgb, var(--wa-accent) 30%, transparent);
 }
 .wa-root .wa-submit-group:focus-within {
   outline: 2px solid var(--wa-accent);

@@ -31,7 +31,7 @@ export function ExtensionShell({
     if (requestedView) setViewState(requestedView === "chat" && !chat ? "runs" : requestedView);
   }, [requestedView, chat]);
   return (
-    <main className={`wa-extension-shell is-${view}`}>
+    <main className={`wa-root wa-extension-shell is-${view}`}>
       <nav className="wa-extension-nav" aria-label="Web Assist 导航">
         {chat ? (
           <button
