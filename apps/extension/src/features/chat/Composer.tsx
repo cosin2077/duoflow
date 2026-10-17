@@ -383,7 +383,7 @@ function ComposerSession({
           }
           onClick={() => setResearchArmed((armed) => !armed)}
         >
-          <Search aria-hidden="true" size={13} />
+          <Search aria-hidden="true" size={15} />
         </button>
         {permission ? (
           <ConversationPermission
