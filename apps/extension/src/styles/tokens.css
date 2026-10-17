@@ -4155,31 +4155,58 @@ button[aria-busy="true"]:not([data-busy-cancellable]):not([data-busy-label])::af
 .wa-root .wa-deep-research-toggle,
 .wa-root .wa-research-mode-toggle,
 .wa-root .wa-permission-control .wa-more-button {
-  width: 38px;
-  height: 38px;
-  min-height: 38px;
+  width: 32px;
+  min-width: 32px;
+  height: 32px;
+  min-height: 32px;
   padding: 0;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   flex: none;
+  border: 1px solid var(--wa-line);
+  border-radius: 8px;
+  background: var(--wa-paper-raised);
+  color: var(--wa-ink-soft);
+  cursor: pointer;
+  transition: all 0.15s ease-out;
+}
+.wa-root .wa-permission-control .wa-more-button:hover {
+  border-color: var(--wa-line-strong);
+  color: var(--wa-ink);
+  background: var(--wa-paper-muted);
+}
+.wa-root .wa-permission-control .wa-more-button svg {
+  width: 15px;
+  height: 15px;
 }
 .wa-root .wa-permission-control {
   display: inline-flex;
   align-items: center;
 }
+.wa-root .wa-action-popover .wa-permission-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 6px 10px;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--wa-ink);
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+  text-align: left;
+  transition: background 0.12s ease;
+}
+.wa-root .wa-action-popover .wa-permission-item:hover {
+  background: var(--wa-paper-muted);
+}
 .wa-root .wa-action-popover [role="menuitemradio"][aria-checked="true"] {
   background: var(--wa-accent-soft);
   color: var(--wa-accent);
-}
-@media (max-width: 480px), (hover: none), (pointer: coarse) {
-  .wa-root .wa-deep-research-toggle,
-  .wa-root .wa-research-mode-toggle,
-  .wa-root .wa-permission-control .wa-more-button {
-    width: 44px;
-    height: 44px;
-    min-height: 44px;
-  }
+  font-weight: 550;
 }
 
 /* Shared Main/Inline task actions, aligned with Client 0.79.7. */
