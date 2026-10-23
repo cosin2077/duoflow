@@ -30,10 +30,126 @@ export interface OperationPointerOptions {
 const POINTER_STYLE_ID = "webassist-agent-pointer-style";
 const POINTER_ROOT_ID = "webassist-agent-pointer";
 const POINTER_POSITION_KEY = "wa_agent_operation_pointer_position_v1";
-const POINTER_DEFAULT_POSITION = Object.freeze({ x: 24, y: 24 });
+/**
+ * The top-left corner belongs to the host page's heading, and the bottom-right corner to the
+ * FAB. The idle pointer parks just inside the FAB corner, offset far enough that the status
+ * pill (drawn at the pointer plus a fixed gap) stays clear of both.
+ */
+const POINTER_EDGE = 8;
+const POINTER_STATUS_GAP_X = 23;
+const POINTER_STATUS_GAP_Y = 48;
+/** The page's own text starts at the very top of the viewport; the pill must not join it there. */
+const POINTER_HEADING_BAND = 80;
+const LAUNCHER_SIZE = 64;
+const LAUNCHER_GAP = 24;
+
+function viewportSize(window: Window): { width: number; height: number } {
+  return {
+    width: Math.max(
+      1,
+      Number(window.innerWidth) || Number(window.document.documentElement?.clientWidth) || 1024,
+    ),
+    height: Math.max(
+      1,
+      Number(window.innerHeight) || Number(window.document.documentElement?.clientHeight) || 768,
+    ),
+  };
+}
+
+function defaultPosition(window: Window): { x: number; y: number } {
+  const { width, height } = viewportSize(window);
+  return {
+    x: Math.max(POINTER_EDGE, width - LAUNCHER_SIZE - LAUNCHER_GAP - POINTER_STATUS_GAP_X - 96),
+    y: Math.max(POINTER_EDGE, height - LAUNCHER_SIZE - LAUNCHER_GAP - POINTER_STATUS_GAP_Y - 44),
+  };
+}
 
 function finitePoint(value: number): boolean {
   return Number.isFinite(value);
+}
+
+function intersects(
+  left: number,
+  top: number,
+  width: number,
+  height: number,
+  rect: { left: number; top: number; right: number; bottom: number },
+): boolean {
+  return (
+    left < rect.right && left + width > rect.left && top < rect.bottom && top + height > rect.top
+  );
+}
+
+/** The first visible prose block after the heading — what sits immediately under the h1. */
+function findLeadTextElement(
+  heading: HTMLElement,
+  viewportHeight: number,
+): HTMLElement | undefined {
+  let node: Element | null = heading.nextElementSibling;
+  while (node) {
+    if (node instanceof HTMLElement && node.dataset.webAssistOwned === undefined) {
+      const rect = node.getBoundingClientRect();
+      if (rect.width > 0 && rect.height > 0 && rect.bottom > 0 && rect.top < viewportHeight) {
+        return node;
+      }
+    }
+    node = node.nextElementSibling;
+  }
+  return undefined;
+}
+
+interface ProseRegion {
+  /** Anything left of this x inside the top band is the page's own text column. */
+  leftLimit: number;
+  /** Top of the first paragraph (or the heading band when the page has no h1). */
+  topLimit: number;
+  headingRect: DOMRect | undefined;
+}
+
+/** Where the host page's own heading and lead paragraph live in the viewport. */
+function proseRegion(document: Document, window: Window): ProseRegion {
+  const { width, height } = viewportSize(window);
+  const heading = document.querySelector<HTMLElement>("h1");
+  const headingRect = heading?.getBoundingClientRect();
+  const headingVisible =
+    headingRect !== undefined &&
+    headingRect.width > 0 &&
+    headingRect.height > 0 &&
+    headingRect.bottom > 0 &&
+    headingRect.top < height;
+  const leadRect = headingVisible
+    ? findLeadTextElement(heading as HTMLElement, height)?.getBoundingClientRect()
+    : undefined;
+  const leadVisible =
+    leadRect !== undefined &&
+    leadRect.width > 0 &&
+    leadRect.height > 0 &&
+    leadRect.bottom > 0 &&
+    leadRect.top < height;
+  return {
+    leftLimit: width / 2,
+    topLimit: leadVisible ? Math.max(leadRect.top, headingRect?.bottom ?? 0) : POINTER_HEADING_BAND,
+    headingRect: headingVisible ? headingRect : undefined,
+  };
+}
+
+/**
+ * A landing spot that would sit on the page's heading or lead paragraph. Only used when the
+ * pointer has no element to follow — following a real element keeps the pointer on it.
+ */
+function landsOnProse(x: number, y: number, region: ProseRegion): boolean {
+  return x < region.leftLimit && y < region.topLimit;
+}
+
+/** The open conversation panel's rectangle, when one is on screen. */
+function openPanelRect(document: Document): DOMRect | undefined {
+  for (const host of document.querySelectorAll<HTMLElement>("[data-web-assist-root]")) {
+    const panel = host.shadowRoot?.querySelector<HTMLElement>(".wa-page-panel");
+    if (!panel) continue;
+    const rect = panel.getBoundingClientRect();
+    if (rect.width > 0 && rect.height > 0) return rect;
+  }
+  return undefined;
 }
 
 function clampPosition(x: number, y: number, window: Window): { x: number; y: number } {
@@ -353,7 +469,13 @@ export function createAgentOperationPointer(
   let countdownTimer: ReturnType<typeof setInterval> | undefined;
   let closeGeneration = 0;
   let closeCommitting = false;
-  let position = readPosition(window) ?? POINTER_DEFAULT_POSITION;
+  let position = readPosition(window) ?? defaultPosition(window);
+  /**
+   * True while the pointer is being placed without an element to follow (initialize, a restored
+   * stored position, or an explicit moveTo). Following a real element clears it, so the pointer
+   * and pill stay next to that element even when it sits in the page's top-left prose area.
+   */
+  let relocating = true;
   const layoutStatus = () => {
     if (disposed) return;
     const width = Math.max(1, window.innerWidth || document.documentElement.clientWidth || 1024);
@@ -377,10 +499,77 @@ export function createAgentOperationPointer(
         : position.y - statusHeight - 16;
     let left = Math.max(padding, Math.min(width - statusWidth - padding, preferredX));
     let top = Math.max(padding, Math.min(height - statusHeight - padding, preferredY));
+    // The top-left of the viewport belongs to the page: its heading and the prose right under
+    // it. Nudging the pill down a few pixels just lands it on the first paragraph, and a stale
+    // stored position (the legacy (24, 24) default) always aims there. When the pointer has no
+    // element to follow — idle, or a restored stored position — the whole pointer relocates to
+    // the FAB corner. While following a real element the pill may step aside, but the pointer
+    // stays on its target.
+    const region = proseRegion(document, window);
+    // An open panel owns its rectangle. With no element to follow, the pointer steps out of the
+    // panel's way entirely (it would otherwise be painted under it and look stuck). The panel can
+    // open *after* the pointer parked, so this is re-evaluated on every layout pass, not just on
+    // moveTo.
+    const panelRect = openPanelRect(document);
+    if (panelRect && relocating) {
+      const overlapsPanel =
+        position.x > panelRect.left - POINTER_STATUS_GAP_X - 40 &&
+        position.y > panelRect.top - POINTER_STATUS_GAP_Y - 60;
+      if (overlapsPanel) {
+        // Park in the page gutter left of the panel, low enough to clear the panel's bottom edge.
+        // The cursor graphic extends ~44x50 from its hotspot, so keep a full cursor-width clear.
+        const target = clampPosition(
+          Math.max(padding, panelRect.left - 64),
+          Math.max(padding, panelRect.bottom - 30),
+          window,
+        );
+        if (target.x !== position.x || target.y !== position.y) {
+          position = target;
+          cursor.style.transform = `translate3d(${Math.round((target.x - 5) * 100) / 100}px, ${Math.round((target.y - 3) * 100) / 100}px, 0)`;
+          ring.style.setProperty("left", `${target.x - 24}px`, "important");
+          ring.style.setProperty("top", `${target.y - 24}px`, "important");
+        }
+      }
+    }
+    const inTopLeftProse = left < region.leftLimit && top < region.topLimit;
+    const underPanel =
+      panelRect !== undefined &&
+      position.x > panelRect.left - POINTER_STATUS_GAP_X &&
+      position.y > panelRect.top - POINTER_STATUS_GAP_Y;
+    if (inTopLeftProse || (underPanel && relocating)) {
+      if (relocating) {
+        // Park on whichever side of the panel has room, preferring the pointer's current side.
+        const parked = panelRect
+          ? {
+              x: Math.max(padding, panelRect.left - POINTER_STATUS_GAP_X - statusWidth - padding),
+              y: Math.max(padding, panelRect.bottom - statusHeight - POINTER_STATUS_GAP_Y),
+            }
+          : defaultPosition(window);
+        const parkedX =
+          parked.x + POINTER_STATUS_GAP_X + statusWidth <= width - padding
+            ? parked.x + POINTER_STATUS_GAP_X
+            : parked.x - statusWidth - 16;
+        const parkedY =
+          parked.y + POINTER_STATUS_GAP_Y + statusHeight <= height - padding
+            ? parked.y + POINTER_STATUS_GAP_Y
+            : parked.y - statusHeight - 16;
+        left = Math.max(padding, Math.min(width - statusWidth - padding, parkedX));
+        top = Math.max(padding, Math.min(height - statusHeight - padding, parkedY));
+      }
+      // Slide the pill below the heading if it still intersects (narrow viewports, or a
+      // followed element that happens to be the heading itself).
+      if (
+        region.headingRect &&
+        intersects(left, top, statusWidth, statusHeight, region.headingRect)
+      ) {
+        const below = region.headingRect.bottom + padding;
+        if (below + statusHeight <= height - padding && below > top) top = below;
+      }
+    }
     for (const host of document.querySelectorAll<HTMLElement>("[data-web-assist-root]")) {
       const candidates =
         host.shadowRoot?.querySelectorAll<HTMLElement>(
-          ".wa-fab, .wa-selection-toolbar, .wa-annotation-editor, .wa-inline-agent, .wa-xlate-card",
+          ".wa-page-panel, .wa-fab, .wa-selection-toolbar, .wa-annotation-editor, .wa-inline-agent, .wa-xlate-card",
         ) ?? [];
       for (const entry of candidates) {
         const rect = entry.getBoundingClientRect();
@@ -403,6 +592,35 @@ export function createAgentOperationPointer(
     status.style.setProperty("top", `${top}px`, "important");
   };
   window.addEventListener("resize", layoutStatus);
+  // The panel can open or close while the pointer sits idle, which changes what the pointer must
+  // avoid. The panel mounts *inside* a UI host's shadow root, so a document-level observer never
+  // sees it; observe each host's shadow root instead.
+  const panelObservers: MutationObserver[] = [];
+  if (typeof MutationObserver === "function") {
+    const watchedRoots = new Set<ShadowRoot>();
+    const watchHosts = () => {
+      for (const host of document.querySelectorAll<HTMLElement>("[data-web-assist-root]")) {
+        const root = host.shadowRoot;
+        if (!root || watchedRoots.has(root)) continue;
+        watchedRoots.add(root);
+        let sawPanel = root.querySelector(".wa-page-panel") !== null;
+        const observer = new MutationObserver(() => {
+          if (disposed) return;
+          const hasPanel = root.querySelector(".wa-page-panel") !== null;
+          if (hasPanel === sawPanel) return;
+          sawPanel = hasPanel;
+          layoutStatus();
+        });
+        observer.observe(root, { childList: true, subtree: true });
+        panelObservers.push(observer);
+      }
+    };
+    watchHosts();
+    // Hosts themselves can be (re)mounted on navigation.
+    const hostObserver = new MutationObserver(() => watchHosts());
+    hostObserver.observe(document.documentElement, { childList: true });
+    panelObservers.push(hostObserver);
+  }
   const reveal = () => {
     root.classList.add("is-visible");
     root.style.setProperty(
@@ -563,7 +781,7 @@ export function createAgentOperationPointer(
   };
   const initialize = () => {
     if (disposed || !enabled) return false;
-    const position = readPosition(window) ?? POINTER_DEFAULT_POSITION;
+    const position = readPosition(window) ?? defaultPosition(window);
     renderActivity();
     return moveTo(position.x, position.y, true, "待机");
   };
@@ -575,9 +793,33 @@ export function createAgentOperationPointer(
     }
     const clamped = clampPosition(x, y, window);
     position = clamped;
+    // A plain moveTo has no element to follow; if it lands on the page's prose, the pointer
+    // relocates to the FAB corner along with the status pill.
+    const panelRect = relocating ? openPanelRect(document) : undefined;
+    const landsUnderPanel =
+      panelRect !== undefined &&
+      clamped.x > panelRect.left - POINTER_STATUS_GAP_X &&
+      clamped.y > panelRect.top - POINTER_STATUS_GAP_Y;
+    if (
+      relocating &&
+      (landsOnProse(clamped.x, clamped.y, proseRegion(document, window)) || landsUnderPanel)
+    ) {
+      // With a panel open, park just left of it and above its bottom edge; otherwise the FAB corner.
+      const target = panelRect
+        ? {
+            x: Math.max(8, panelRect.left - 40),
+            y: Math.max(8, panelRect.bottom - 60),
+          }
+        : defaultPosition(window);
+      const parked = clampPosition(target.x, target.y, window);
+      position = parked;
+      x = parked.x;
+      y = parked.y;
+    } else {
+      x = clamped.x;
+      y = clamped.y;
+    }
     layoutStatus();
-    x = clamped.x;
-    y = clamped.y;
     clearTimer(hideTimer);
     hideTimer = undefined;
     // Round 3: when no run is active (page load / after finish) never pin the pill; fade out.
@@ -694,6 +936,8 @@ export function createAgentOperationPointer(
       if (!element.isConnected) return false;
       const rect = element.getBoundingClientRect();
       if (!rect || (!rect.width && !rect.height)) return false;
+      // Following a concrete element: the pointer stays beside it, even in the top-left prose.
+      relocating = false;
       root.dataset.action = action;
       const moved = moveTo(rect.left + rect.width / 2, rect.top + rect.height / 2, true, action);
       if (moved) highlightElement(element, action);
@@ -721,6 +965,8 @@ export function createAgentOperationPointer(
       if (disposed) return;
       disposed = true;
       window.removeEventListener("resize", layoutStatus);
+      for (const observer of panelObservers) observer.disconnect();
+      panelObservers.length = 0;
       clearTimer(hideTimer);
       clearTimer(pulseTimer);
       clearTimer(closeTimer);

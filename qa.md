@@ -1,5 +1,56 @@
 # 当前验证记录
 
+2026-10-23 提交前回归修复。范围包含 `cd0fbbe` 之后的 5 个本地提交及现有工作区改动；保持上游固定 `515c4a4`。本机只有当前 Codex 执行源码写入，Paseo 交叉审阅限定只读。
+
+## 当前修复
+
+- 侧栏会话权限先保存到 canonical 草稿，再启动首个任务；保存失败不吞错，并重新读取可能已经提交的状态。异步请求返回时检查当前标签页、会话，避免覆盖已切换的界面。
+- 初始化 `current()` 读取绑定代际；用户选择权限、发送、新建/选择会话或接收更新后，使旧初始化读取失效，防止晚到的空会话清掉已保存草稿。补充「权限保存后旧读取晚到」和「新会话不被旧读取替换」回归。
+- 正文留白只在页面面板需要时设置；保存、恢复原 inline 值与优先级，清理不覆盖宿主后来写入的新值。初始关闭状态不改宿主留白。
+- 窗口跨 480px 断点时，同步更新正文让位、页面抽屉及引用计数滚动锁。
+- 原生侧栏的输入控件保持 32px；44px 触控规则限定页面内界面，合并重复媒体规则。桌面、抽屉关闭与卸载窗口统一 260ms；三处 toggle 复用纯事件回调。
+- 整理本轮相关文件的格式与 import，修复新增 Hook 依赖检查错误，保留思考内容更新时的自动滚动。
+- 恢复单次深度调研按钮的可见性，移除错误的屏幕阅读器专用裁剪类，并以研究图标区分默认联网与会话权限；明确对应文档。
+
+## 当前验证
+
+- 11 个定向测试文件 **380 项通过**。新增回归先失败后通过，覆盖侧栏首次只读、权限部分提交失败、旧初始化读取失效、宿主留白/优先级/新值、两个方向的视口断点切换。
+- extension 类型检查、正式 MV3 构建通过（最终约 6.71MB，保留 chunk 大小提示）；相关 25 个代码/样式文件 Biome 检查 **0 error / 75 warning**。warning 主要是 CSS specificity 与 `!important`，不将其写成无告警。
+- 相对 `cd0fbbe` 的 `git diff --check` 通过。
+- 独立 managed-task，Chrome 154，420px 视口，使用当前 `tokens.css` 的 CSS 集成夹具：修复前侧栏附件/权限/发送组/发送按钮为 44px；修复后四者均 32px，页面抽屉同组仍 44px。属于实际浏览器样式测量，不代表完整扩展、真实 Provider 或用户登录态验收。截图与构建日志保留于 `/tmp/web-assist-fixes-Ibh0cB/`；临时 HTTP 服务已停止，task 已释放。
+- 深调研裁剪回归使用当前 Composer 的 class 与真实样式表：修复前 Chrome 计算 `clip=rect(0px,0px,0px,0px)`，命中断言失败；修复后 `clip=auto`，侧栏点击成功（32px）、页面抽屉命中成功（44px）。组件测试不证明实际 CSS 点击命中，不将原有 getByRole 测试当作视觉验收。
+
+## Paseo 交叉审阅收尾
+
+- Antigravity（`12f53302-1d36-4f31-a462-ff0f4df607f4`）：复核并确认初始化读取晚到问题；读取代际增量和按钮可见性增量的文字复核均无新确认问题。
+- Claude（`e2cd1444-0a8d-46f1-bb2d-43ce8a8fcc26`）：确认深调研按钮被视觉隐藏；恢复可见性、区分研究图标并澄清文档后，最终复核无新确认问题。r2 读取代际复核通过。
+- Grok（`f017fce9-aab5-48da-abf2-3b51128341cb`）：确认同一初始化读取竞态；r2 及可见性增量文字复核均无新确认问题。其 JSDOM 可信点击探针未作为产品通过/失败证据。
+- 以上是代码/差异复核意见，主验证由本会话执行，不把多模型意见数量当作运行成功证明。最终功能源码与审阅增量一致；原始报告、各版差异、hash、构建日志及截图在 `/tmp/web-assist-fixes-Ibh0cB/`。
+- Antigravity 给出最终可见性复核文字后，客户端出现函数调用格式错误，会话显示 error；原始输出保留。只引用其已产出的文字意见，不将该会话记为成功完成工具或端到端验收。
+- 本轮修复与交叉审阅已收尾；用户独立修改的 AGENTS.md 保留在工作区。
+
+以下为前轮历史记录，测试数量与证据范围不代替上面的当前验证。
+
+2026-10-17 UX review 修复轮。基线 cd0fbbe，未改上游。按 `web-assist-grok-review.md`（2026-10-17 实机交互审查）逐项核实：7 项确认为真实缺陷并修复，其余为设计行为误报（FAB 吸边、右下角对角 resize 语义、设置灰幕不点关、标题省略宽度取舍）。
+
+## 本轮实施（review 修复）
+
+- 补 `@keyframes wa-pending-pulse` 定义（tokens.css 两处引用此前悬空，等待圆点与待批注 mark 的脉冲不生效）。
+- 面板打开时 FAB 退场：`PageAgentFab` 新增 `data-expanded`，CSS 过渡隐藏本体；忙碌 FAB 保持可点的约束不受影响（ expanded 仅由面板开合驱动）。
+- 最大化/恢复从硬切改为 220ms 几何过渡；拖拽/resize 期间以 `data-interacting` 关闭过渡保证 1:1 跟手。
+- 工作台浮层左溢修复：`.wa-conversation-menu` 在 header 内改 static，popover 锚定 header 行 `right:12px`；原 `right:-6.3rem` 在默认 400px 面板必然越界（按钮组 177px + 浮层 320px > 面板宽）。
+- 消息操作条补 `visibility:hidden` 配套 `opacity:0`，消除"Tab 聚焦到不可见按钮"的焦点序缺陷。
+- `.wa-action-popover`（更多菜单）补 140ms 入场动画，与工作台 popover 同款。
+- 面板 resize 手柄命中区 16×16→24×24（角标视觉不变）。
+
+## 验证（review 修复轮）
+
+- 新增 `PageAgentFab.expanded.test.tsx` 先红后绿（data-expanded 标记）；extension 全量 2764 项通过，0 失败。
+- `tsc --noEmit` 通过；正式 MV3 构建通过（6.68MB）。Biome 对改动文件无新增 finding（tokens.css 既有 noImportantStyles 警告、PageAgentApp 既有 import 排序问题在 clean tree 同样存在）。
+- 实机 Chromium（Bot Screen :98，chromium-1247 + 新构建加载）：FAB 点击开面板后 FAB 退场；工作台浮层完整收在面板内（修复前"工作台/会话"左缘截字）；最大化/恢复往返正常。等待脉冲、消息操作条 visibility、popover 动画经构建产物断言确认进入 content.js（未逐项实机截图）。
+- `pnpm --filter @web-assist/server test` 218 过 1 失败（deploy corepack 夹具），clean tree 同样失败，与本轮无关。
+- 顺带核实：本机 Bot Screen Chrome 缺失的 chromium-1247 与 Tampermonkey Beta 已按 AGENTS.md FLEET-BOT-SCREEN 节补装（CFT 155.0.8059.12；TM Beta 5.5.1 官方 CRX 解包，需删 `_metadata` 才能加载）。
+
 2026-10-16。固定上游 **515c4a42649967f8593019dbb00a8869ed46a34e：Client 0.81.0 / Server 0.23.0**；Git replacement 禁用，两次完整对象快照一致。扩展 package/runtime/manifest 同步0.81.0。未修改上游或生产环境。上轮记录见[0.79.12历史](docs/validation/history-20261012-07912.md)。
 
 ## 本轮实施

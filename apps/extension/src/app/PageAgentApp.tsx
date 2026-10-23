@@ -65,6 +65,7 @@ import { projectHistoryForDisplay } from "../features/chat/history-display";
 import {
   clampLauncher,
   clampPanel,
+  clampSheetDragHeight,
   createDefaultLauncher,
   createDefaultPanel,
   type LauncherPosition,
@@ -72,6 +73,8 @@ import {
   movePanel,
   type PanelGeometry,
   resizePanel,
+  resolveSheetDrag,
+  SHEET_PEEK_VH,
 } from "../features/chat/panel-geometry";
 import { TaskOutcomePanel } from "../features/chat/TaskOutcomePanel";
 import { useConversationApprovalView } from "../features/chat/use-conversation-approval-view";
@@ -105,10 +108,10 @@ import {
 } from "../features/research/floating-position";
 import { type HoldSelection, HoldToExplainController } from "../features/research/hold-to-explain";
 import { InlineAgentCard, TranslationCard } from "../features/research/inline-agent";
-import { trimSelectionRange } from "../features/research/selection-range";
 import { readingAidContextFromRange } from "../features/research/reading-aid-context";
 import { ResearchAnchorIcons } from "../features/research/research-anchor-icons";
 import { beginSelectionOperationMarker } from "../features/research/selection-operation-marker";
+import { trimSelectionRange } from "../features/research/selection-range";
 import { SelectionToolbar } from "../features/research/selection-toolbar";
 import { chromeResearchSource, type ResearchSource } from "../features/research/source";
 import {
@@ -126,7 +129,7 @@ import { chromeExtensionSource, type ExtensionSource } from "../features/shell/s
 import { chromeTrajectorySource, type TrajectorySource } from "../features/trajectory/source";
 import { type PageUiState, pageUiStateFor } from "../platform/ui/page-ui-state";
 import { preferredScrollBehavior } from "../platform/ui/reduced-motion";
-import { deepActiveElement } from "../platform/ui/ui-root";
+import { deepActiveElement, lockDocumentScroll } from "../platform/ui/ui-root";
 import styles from "../styles/tokens.css?inline";
 
 const serverSpeech = {
@@ -608,8 +611,31 @@ export function PageAgentApp({
     runtimeTaskSource ?? (typeof chrome === "undefined" ? undefined : chromeRuntimeTaskSource);
   const rootRef = useRef<HTMLDivElement>(null);
   const [open, setOpen] = useState(false);
+  // Review: closing keeps the panel mounted for the exit animation before the real unmount.
+  const [closing, setClosing] = useState(false);
+  const closePanel = useCallback(() => {
+    setOpen(false);
+    setClosing(true);
+  }, []);
+  useEffect(() => {
+    if (!closing) return;
+    if (open) {
+      // Reopened while the exit animation is still playing; cancel the unmount.
+      setClosing(false);
+      return;
+    }
+    const timer = window.setTimeout(() => setClosing(false), 260);
+    return () => window.clearTimeout(timer);
+  }, [closing, open]);
   const panelOpenRef = useRef(false);
   panelOpenRef.current = open;
+  const togglePanel = useCallback(() => {
+    if (panelOpenRef.current) closePanel();
+    else {
+      setClosing(false);
+      setOpen(true);
+    }
+  }, [closePanel]);
   const [pageVisible, setPageVisible] = useState(() => !document.hidden);
   const [unseenLauncherOutcomes, setUnseenLauncherOutcomes] = useState<
     ReadonlyMap<string, Exclude<PageAgentLauncherOutcome, undefined>>
@@ -651,20 +677,80 @@ export function PageAgentApp({
   const [panelMaximized, setPanelMaximized] = useState(false);
   const panelMaximizedRef = useRef(false);
   panelMaximizedRef.current = panelMaximized;
+  /**
+   * Mobile bottom sheet: drag the handle to resize between peek/expanded, or dismiss.
+   * `height` is the live value (dvh units) so the finger never lags the sheet.
+   */
+  const [sheetHeight, setSheetHeight] = useState<number | undefined>(undefined);
+  const [sheetDragging, setSheetDragging] = useState(false);
+  const sheetDrag = useRef<
+    { id: number; startY: number; startHeight: number; moved: boolean } | undefined
+  >(undefined);
+  const [pageViewportWidth, setPageViewportWidth] = useState(() => window.innerWidth);
+  const narrowViewport = pageViewportWidth <= 480;
   const [maximizedViewport, setMaximizedViewport] = useState(() => ({
     x: window.visualViewport?.offsetLeft ?? 0,
     y: window.visualViewport?.offsetTop ?? 0,
     width: window.visualViewport?.width ?? window.innerWidth,
     height: window.visualViewport?.height ?? window.innerHeight,
   }));
+  // Review round 1: reserve real layout space beside the panel. The panel is fixed-positioned
+  // so the host document must give way: padding on the scroll root (documentElement), sized to
+  // the panel's overlap with the viewport plus one gutter. The padding holds while the panel is
+  // on screen — including the data-closing exit window — and clears once it actually unmounts,
+  // on maximize (the panel owns the whole viewport), and on narrow viewports.
   useEffect(() => {
-    const refresh = () =>
+    if (dismissed || (!open && !closing) || panelMaximized || narrowViewport) return;
+    const root = document.documentElement;
+    const reserve = 12;
+    const onRightHalf = panel.x + panel.width / 2 > pageViewportWidth / 2;
+    const property = onRightHalf ? "padding-right" : "padding-left";
+    const previous = root.style.getPropertyValue(property);
+    const priority = root.style.getPropertyPriority(property);
+    const existing =
+      Number.parseFloat(window.getComputedStyle(root).getPropertyValue(property)) || 0;
+    const overlap = onRightHalf ? pageViewportWidth - panel.x : panel.x + panel.width;
+    const reserved = `${Math.max(existing, Math.round(overlap + reserve))}px`;
+    root.style.setProperty(property, reserved, priority);
+    return () => {
+      // The host may have updated its own layout while the panel was open.
+      if (
+        root.style.getPropertyValue(property) !== reserved ||
+        root.style.getPropertyPriority(property) !== priority
+      )
+        return;
+      if (previous) root.style.setProperty(property, previous, priority);
+      else root.style.removeProperty(property);
+    };
+  }, [
+    dismissed,
+    open,
+    closing,
+    panelMaximized,
+    panel.x,
+    panel.width,
+    pageViewportWidth,
+    narrowViewport,
+  ]);
+  // Mobile counterpart of the padding reservation: the narrow drawer leaves the host page
+  // exposed above it, and that exposed part must not scroll underneath. Reuse the shared
+  // refcounted scroll lock (ui-root, same one the image lightbox uses) while the sheet is
+  // mounted — including the data-closing exit window — and release on close/unmount.
+  useEffect(() => {
+    if (dismissed || (!open && !closing)) return;
+    if (!narrowViewport) return;
+    return lockDocumentScroll(document);
+  }, [dismissed, open, closing, narrowViewport]);
+  useEffect(() => {
+    const refresh = () => {
+      setPageViewportWidth(window.innerWidth);
       setMaximizedViewport({
         x: window.visualViewport?.offsetLeft ?? 0,
         y: window.visualViewport?.offsetTop ?? 0,
         width: window.visualViewport?.width ?? window.innerWidth,
         height: window.visualViewport?.height ?? window.innerHeight,
       });
+    };
     window.addEventListener("resize", refresh);
     window.visualViewport?.addEventListener("resize", refresh);
     window.visualViewport?.addEventListener("scroll", refresh);
@@ -1199,6 +1285,57 @@ export function PageAgentApp({
   useEffect(() => {
     if (inlineAgent && window.innerWidth <= 480) setOpen(false);
   }, [inlineAgent]);
+  // Mobile bottom sheet: the handle drives height live, then snaps to peek/expanded or dismisses.
+  useEffect(() => {
+    if (!sheetDragging) return;
+    const move = (event: PointerEvent) => {
+      const active = sheetDrag.current;
+      if (!active || event.pointerId !== active.id) return;
+      const deltaY = event.clientY - active.startY;
+      if (!active.moved && Math.abs(deltaY) < 4) return;
+      active.moved = true;
+      setSheetHeight(
+        clampSheetDragHeight(
+          active.startHeight,
+          deltaY,
+          window.visualViewport?.height ?? window.innerHeight,
+        ),
+      );
+    };
+    const end = (event: PointerEvent) => {
+      const active = sheetDrag.current;
+      if (!active || event.pointerId !== active.id) return;
+      const deltaY = event.clientY - active.startY;
+      sheetDrag.current = undefined;
+      setSheetDragging(false);
+      if (!active.moved) return;
+      const resolved = resolveSheetDrag(
+        active.startHeight,
+        deltaY,
+        window.visualViewport?.height ?? window.innerHeight,
+      );
+      if (resolved.dismiss) {
+        setSheetHeight(undefined);
+        closePanel();
+        return;
+      }
+      setSheetHeight(resolved.height);
+    };
+    const cancel = () => {
+      const active = sheetDrag.current;
+      sheetDrag.current = undefined;
+      setSheetDragging(false);
+      if (active?.moved) setSheetHeight(active.startHeight);
+    };
+    window.addEventListener("pointermove", move);
+    window.addEventListener("pointerup", end);
+    window.addEventListener("pointercancel", cancel);
+    return () => {
+      window.removeEventListener("pointermove", move);
+      window.removeEventListener("pointerup", end);
+      window.removeEventListener("pointercancel", cancel);
+    };
+  }, [sheetDragging, closePanel]);
   useEffect(() => {
     if (!panelInteraction) return;
     const handleMove = (event: PointerEvent) => {
@@ -2489,7 +2626,7 @@ export function PageAgentApp({
       if (matchesShortcut(event, shortcuts.panel)) {
         event.preventDefault();
         event.stopImmediatePropagation(); // round 2: beat site accesskeys/handlers
-        setOpen((current) => !current);
+        togglePanel();
         return;
       }
       if (matchesShortcut(event, shortcuts.screenshot)) {
@@ -2544,6 +2681,7 @@ export function PageAgentApp({
     selection,
     shortcuts,
     pageUiState,
+    togglePanel,
   ]);
   const downloadArtifact = (artifact: ResolvedArtifact) => {
     const url = URL.createObjectURL(artifact.blob);
@@ -2566,7 +2704,7 @@ export function PageAgentApp({
         return;
       }
       if (type === "web-assist.shell.toggle") {
-        setOpen((current) => !current);
+        togglePanel();
         return;
       }
       if (type === "web-assist.shell.notify") {
@@ -2636,7 +2774,14 @@ export function PageAgentApp({
     };
     window.addEventListener("web-assist:shell-command", handleShellCommand);
     return () => window.removeEventListener("web-assist:shell-command", handleShellCommand);
-  }, [completeTranslation, handleSelectedAnnotation, pushPageToast, sendMessage, pageUiState]);
+  }, [
+    completeTranslation,
+    handleSelectedAnnotation,
+    pushPageToast,
+    sendMessage,
+    pageUiState,
+    togglePanel,
+  ]);
 
   const mainQueueActions =
     session && browserAgentSource
@@ -3172,9 +3317,12 @@ export function PageAgentApp({
   return (
     <div ref={rootRef} className="wa-root wa-page-root">
       <style>{styles}</style>
-      {open ? (
+      {open || closing ? (
         <div
           className={`wa-page-panel${panelMaximized ? " is-maximized" : ""}`}
+          {...(panelInteraction ? { "data-interacting": "" } : {})}
+          {...(sheetDragging ? { "data-sheet-dragging": "" } : {})}
+          {...(closing && !open ? { "data-closing": "" } : {})}
           style={
             panelMaximized
               ? {
@@ -3192,7 +3340,14 @@ export function PageAgentApp({
                     width: panel.width,
                     height: panel.height,
                   }
-                : mobilePanelViewport
+                : {
+                    ...mobilePanelViewport,
+                    // The sheet's height is a CSS variable so the drag gesture can drive it
+                    // without fighting the desktop inline geometry.
+                    ...(sheetHeight === undefined
+                      ? {}
+                      : ({ "--wa-sheet-height": `${sheetHeight}dvh` } as React.CSSProperties)),
+                  }
           }
         >
           <ChatShell
@@ -3636,7 +3791,7 @@ export function PageAgentApp({
                 .then(downloadArtifact)
                 .catch((error: unknown) => setAgentError(visibleError(error, "无法下载这个附件")));
             }}
-            onClose={() => setOpen(false)}
+            onClose={closePanel}
             maximized={panelMaximized}
             onToggleMaximized={() => {
               setPanelInteraction(undefined);
@@ -3659,6 +3814,27 @@ export function PageAgentApp({
                 panel,
               });
             }}
+            onSheetDrag={
+              narrowViewport
+                ? (event) => {
+                    if (panelMaximized || event.button !== 0) return;
+                    event.preventDefault();
+                    event.stopPropagation();
+                    try {
+                      event.currentTarget.setPointerCapture?.(event.pointerId);
+                    } catch {
+                      /* Capture is best-effort; window listeners still track the gesture. */
+                    }
+                    sheetDrag.current = {
+                      id: event.pointerId,
+                      startY: event.clientY,
+                      startHeight: sheetHeight ?? SHEET_PEEK_VH,
+                      moved: false,
+                    };
+                    setSheetDragging(true);
+                  }
+                : undefined
+            }
             {...(visibleAgentError === undefined ? {} : { error: visibleAgentError })}
             onSend={sendDraft}
             queuedInstructions={queuedInstructions}
@@ -4421,7 +4597,7 @@ export function PageAgentApp({
         expanded={open}
         hiddenTab={!pageVisible}
         holdReady={fabHoldReady}
-        onToggle={() => setOpen((current) => !current)}
+        onToggle={togglePanel}
         onTools={openCustomTools}
         onPositionChange={saveLauncherPosition}
       />

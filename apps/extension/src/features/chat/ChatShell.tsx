@@ -15,17 +15,17 @@ import type { ResolvedArtifact } from "../artifacts/service";
 import type { ClipEntry } from "../research/clips";
 import type { ApprovalScope } from "../tools/approval-scope";
 import { ActionMenu } from "./ActionMenu";
+import { ActivityBar } from "./ActivityBar";
+import { ApprovalPrompt } from "./ApprovalPrompt";
+import { AttachmentDropOverlay, useAttachmentDrop } from "./AttachmentDropZone";
+import { Composer, type ComposerProps } from "./Composer";
+import { type ConversationListItem, ConversationMenu } from "./ConversationMenu";
 import {
   conversationJson,
   conversationMarkdown,
   downloadText,
   exportFileBase,
 } from "./conversation-download";
-import { ActivityBar } from "./ActivityBar";
-import { ApprovalPrompt } from "./ApprovalPrompt";
-import { AttachmentDropOverlay, useAttachmentDrop } from "./AttachmentDropZone";
-import { Composer, type ComposerProps } from "./Composer";
-import { type ConversationListItem, ConversationMenu } from "./ConversationMenu";
 import type { ConversationDraftController } from "./draft-controller";
 import { presentError } from "./error-presentation";
 import { FileWorkspaceDialog } from "./FileWorkspaceDialog";
@@ -81,6 +81,8 @@ export interface ChatShellProps {
   maximized?: boolean;
   onToggleMaximized?: () => void;
   onHeaderPointerDown?: PointerEventHandler<HTMLElement> | undefined;
+  /** Mobile bottom sheet: drag the handle to resize or dismiss. Absent on desktop. */
+  onSheetDrag?: PointerEventHandler<HTMLElement> | undefined;
   conversationId: ConversationId;
   draftController: ConversationDraftController;
   onSend(
@@ -191,6 +193,7 @@ export function ChatShell({
   maximized,
   onToggleMaximized,
   onHeaderPointerDown,
+  onSheetDrag,
   conversationId,
   draftController,
   onSend,
@@ -272,7 +275,8 @@ export function ChatShell({
       {...attachmentDrop.handlers}
       onKeyDown={(event) => {
         // Esc (userscript parity): leave a focused field first, then minimise the panel.
-        if (event.key !== "Escape" || event.defaultPrevented || event.nativeEvent.isComposing) return;
+        if (event.key !== "Escape" || event.defaultPrevented || event.nativeEvent.isComposing)
+          return;
         const target = event.target as HTMLElement;
         if (target.closest("[role='dialog'],[role='menu'],[role='listbox']")) return;
         if (target instanceof HTMLTextAreaElement || target instanceof HTMLInputElement) {
@@ -289,6 +293,15 @@ export function ChatShell({
       }}
     >
       {attachmentDrop.dragging ? <AttachmentDropOverlay /> : null}
+      {onSheetDrag ? (
+        <button
+          type="button"
+          className="wa-sheet-handle"
+          aria-label="拖动调整面板高度"
+          title="上滑展开，下滑关闭"
+          onPointerDown={onSheetDrag}
+        />
+      ) : null}
       <header className="wa-chat-header" onPointerDown={onHeaderPointerDown}>
         <div className="wa-chat-identity">
           <span className="wa-chat-mark" aria-hidden="true">

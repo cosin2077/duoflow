@@ -4,7 +4,7 @@ import type {
   ConversationId,
   RunMode,
 } from "@web-assist/contracts";
-import { Search, Square } from "lucide-react";
+import { Square, Telescope } from "lucide-react";
 import {
   type FormEvent,
   type KeyboardEvent,
@@ -381,131 +381,137 @@ function ComposerSession({
           </label>
           <fieldset className="wa-composer-actions">
             <legend className="wa-sr-only">消息发送选项</legend>
-        <button
-          type="button"
-          className={`wa-deep-research-toggle wa-sr-only${researchArmed ? " is-armed" : ""}`}
-          aria-label="单次深度调研"
-          aria-pressed={researchArmed}
-          title={
-            researchArmed
-              ? "取消单次深度调研"
-              : "开启后仅应用于下一条成功提交的消息；不会自动判断或触发"
-          }
-          onClick={() => setResearchArmed((armed) => !armed)}
-        >
-          <Search aria-hidden="true" size={15} />
-        </button>
-        <ConversationPermission
-          {...activePermission}
-          disabled={
-            activePermission.disabled || running || autoSteering || activityPhase === "compacting"
-          }
-          onSaving={setPermissionSaving}
-        />
-        <fieldset className="wa-submit-group" data-task-state={taskState}>
-          <legend className="wa-sr-only">任务操作</legend>
-          {onStop && (running || autoSteering || taskState === "approval") ? (
             <button
               type="button"
-              className="wa-icon-button wa-stop-button"
-              aria-label={
-                stopping ? "停止中" : autoSteering ? "停止 Auto Steering" : "停止当前任务"
+              className={`wa-deep-research-toggle${researchArmed ? " is-armed" : ""}`}
+              aria-label="单次深度调研"
+              aria-pressed={researchArmed}
+              title={
+                researchArmed
+                  ? "取消单次深度调研"
+                  : "开启后仅应用于下一条成功提交的消息；不会自动判断或触发"
               }
-              title={stopping ? "正在停止" : autoSteering ? "停止 Auto Steering" : "停止当前任务"}
-              disabled={stopping || disabled}
-              onClick={onStop}
+              onClick={() => setResearchArmed((armed) => !armed)}
             >
-              <Square aria-hidden="true" size={15} fill="currentColor" strokeWidth={0} />
+              <Telescope aria-hidden="true" size={15} />
             </button>
-          ) : null}
-          {stopFromStatus ? (
-            <button
-              className="wa-send-button wa-submit-status is-stoppable"
-              type="button"
-              aria-label="任务运行中，点击停止"
-              title="任务运行中 · 点击停止"
-              onClick={onStop}
-            >
-              {runningLabel}
-            </button>
-          ) : (
-            <>
-              {running &&
-              !autoSteering &&
-              !stopping &&
-              hasText &&
-              attachments.length === 0 &&
-              onSteer ? (
+            <ConversationPermission
+              {...activePermission}
+              disabled={
+                activePermission.disabled ||
+                running ||
+                autoSteering ||
+                activityPhase === "compacting"
+              }
+              onSaving={setPermissionSaving}
+            />
+            <fieldset className="wa-submit-group" data-task-state={taskState}>
+              <legend className="wa-sr-only">任务操作</legend>
+              {onStop && (running || autoSteering || taskState === "approval") ? (
                 <button
-                  className="wa-steer-button"
                   type="button"
-                  aria-label="立即插话：打断当前步骤并按新指令调整"
-                  title="立即插话（Ctrl/⌘+Enter）· 排队则等当前任务结束后再运行"
-                  disabled={disabled || pendingAttachments > 0}
-                  onClick={steerNow}
+                  className="wa-icon-button wa-stop-button"
+                  aria-label={
+                    stopping ? "停止中" : autoSteering ? "停止 Auto Steering" : "停止当前任务"
+                  }
+                  title={
+                    stopping ? "正在停止" : autoSteering ? "停止 Auto Steering" : "停止当前任务"
+                  }
+                  disabled={stopping || disabled}
+                  onClick={onStop}
                 >
-                  插话
+                  <Square aria-hidden="true" size={15} fill="currentColor" strokeWidth={0} />
                 </button>
               ) : null}
-              <button
-                className={`wa-send-button${statusOnly ? " wa-submit-status" : ""}`}
-                type="submit"
-                disabled={
-                  stopping ||
-                  permissionSaving ||
-                  disabled ||
-                  (!running && pendingAttachments > 0) ||
-                  ((running || taskState === "approval") && (!hasText || attachments.length > 0)) ||
-                  (autoSteering && !hasText && attachments.length === 0)
-                }
-                aria-label={
-                  stopping
-                    ? "任务正在停止"
-                    : autoSteering
-                      ? hasText || attachments.length > 0
-                        ? "Auto Steering 运行中，发送新指令"
-                        : "自动续跑判断中"
-                      : (running || taskState === "approval") &&
-                          (!hasText || attachments.length > 0)
-                        ? runningLabel
-                        : running
-                          ? "加入待运行队列"
-                          : "发送指令"
-                }
-                title={
-                  stopping
-                    ? "任务正在停止"
-                    : autoSteering
-                      ? hasText || attachments.length > 0
-                        ? "Auto Steering 运行中，发送新指令"
-                        : "自动续跑判断中"
-                      : (running || taskState === "approval") &&
-                          (!hasText || attachments.length > 0)
-                        ? runningLabel
-                        : running
-                          ? "加入待运行队列"
-                          : "发送指令"
-                }
-              >
-                {stopping
-                  ? "正在停止"
-                  : autoSteering
-                    ? hasText || attachments.length > 0
-                      ? "调整 ↵"
-                      : "判断中"
-                    : (running || taskState === "approval") && (!hasText || attachments.length > 0)
-                      ? runningLabel
-                      : running && hasText
-                        ? "排队 ↵"
-                        : "发送"}
-              </button>
-            </>
-          )}
-        </fieldset>
-      </fieldset>
-    </div>
-  </div>
-</form>
+              {stopFromStatus ? (
+                <button
+                  className="wa-send-button wa-submit-status is-stoppable"
+                  type="button"
+                  aria-label="任务运行中，点击停止"
+                  title="任务运行中 · 点击停止"
+                  onClick={onStop}
+                >
+                  {runningLabel}
+                </button>
+              ) : (
+                <>
+                  {running &&
+                  !autoSteering &&
+                  !stopping &&
+                  hasText &&
+                  attachments.length === 0 &&
+                  onSteer ? (
+                    <button
+                      className="wa-steer-button"
+                      type="button"
+                      aria-label="立即插话：打断当前步骤并按新指令调整"
+                      title="立即插话（Ctrl/⌘+Enter）· 排队则等当前任务结束后再运行"
+                      disabled={disabled || pendingAttachments > 0}
+                      onClick={steerNow}
+                    >
+                      插话
+                    </button>
+                  ) : null}
+                  <button
+                    className={`wa-send-button${statusOnly ? " wa-submit-status" : ""}`}
+                    type="submit"
+                    disabled={
+                      stopping ||
+                      permissionSaving ||
+                      disabled ||
+                      (!running && pendingAttachments > 0) ||
+                      ((running || taskState === "approval") &&
+                        (!hasText || attachments.length > 0)) ||
+                      (autoSteering && !hasText && attachments.length === 0)
+                    }
+                    aria-label={
+                      stopping
+                        ? "任务正在停止"
+                        : autoSteering
+                          ? hasText || attachments.length > 0
+                            ? "Auto Steering 运行中，发送新指令"
+                            : "自动续跑判断中"
+                          : (running || taskState === "approval") &&
+                              (!hasText || attachments.length > 0)
+                            ? runningLabel
+                            : running
+                              ? "加入待运行队列"
+                              : "发送指令"
+                    }
+                    title={
+                      stopping
+                        ? "任务正在停止"
+                        : autoSteering
+                          ? hasText || attachments.length > 0
+                            ? "Auto Steering 运行中，发送新指令"
+                            : "自动续跑判断中"
+                          : (running || taskState === "approval") &&
+                              (!hasText || attachments.length > 0)
+                            ? runningLabel
+                            : running
+                              ? "加入待运行队列"
+                              : "发送指令"
+                    }
+                  >
+                    {stopping
+                      ? "正在停止"
+                      : autoSteering
+                        ? hasText || attachments.length > 0
+                          ? "调整 ↵"
+                          : "判断中"
+                        : (running || taskState === "approval") &&
+                            (!hasText || attachments.length > 0)
+                          ? runningLabel
+                          : running && hasText
+                            ? "排队 ↵"
+                            : "发送"}
+                  </button>
+                </>
+              )}
+            </fieldset>
+          </fieldset>
+        </div>
+      </div>
+    </form>
   );
 }
-

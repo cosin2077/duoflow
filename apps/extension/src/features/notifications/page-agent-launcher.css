@@ -45,6 +45,12 @@
   right: auto;
   left: calc(100% + 12px);
 }
+/* Review round 2: the pill hugs the FAB, never the page heading band (viewport y < 80).
+   When the FAB sits near the top, drop the pill below the button instead of beside it. */
+.wa-fab-anchor[data-near-top] .af-pill {
+  top: calc(100% + 8px);
+  transform: none;
+}
 .af-dot {
   width: 7px;
   height: 7px;
@@ -413,6 +419,28 @@
 .wa-root .wa-fab-anchor[data-hidden-tab] * {
   animation-play-state: paused;
 }
+/* Review: while the panel is open the FAB retires; the panel itself is the entry point. */
+.wa-fab-anchor[data-expanded] {
+  opacity: 0;
+  pointer-events: none;
+  visibility: hidden;
+  z-index: 2147483639;
+  transform: translateY(16px) scale(0.9);
+  transition:
+    opacity 180ms var(--af-ease, ease-out),
+    transform 180ms var(--af-ease, ease-out),
+    visibility 0s 180ms;
+}
+/* The status pill must never sit over the host heading, even during the retire fade. */
+.wa-fab-anchor[data-expanded] .af-pill {
+  opacity: 0;
+  transition: none;
+}
+.wa-fab-anchor:not([data-expanded]) {
+  transition:
+    opacity 180ms var(--af-ease, ease-out),
+    transform 180ms var(--af-ease, ease-out);
+}
 @media (prefers-reduced-motion: reduce) {
   .wa-root .wa-fab-anchor[data-state] * {
     animation: none;
@@ -429,5 +457,12 @@
 @media (max-width: 180px) {
   .af-pill {
     display: none;
+  }
+}
+
+@media (max-width: 640px) {
+  .wa-fab-anchor {
+    max-inline-size: calc(100vw - max(20px, env(safe-area-inset-right, 0px)));
+    max-block-size: calc(100dvh - max(20px, env(safe-area-inset-bottom, 0px)));
   }
 }

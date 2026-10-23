@@ -4,6 +4,11 @@
 
 ## 本轮已实施
 
+- [x] 2026-10-23 提交前修复：侧栏权限保存后才启动草稿，旧初始化读取不覆盖用户选择；宿主留白原值/优先级恢复；跨 480px 断点滚动锁与留白同步；侧栏 32px 与页面触控 44px 隔离。380 项定向测试、类型检查、MV3 构建及差异空白检查通过；Biome 0 error，警告与浏览器夹具边界见 qa。
+- [x] 完成 Paseo 的 Antigravity、Claude、Grok 只读交叉审阅；补修初始化读取晚到覆盖草稿、深调研按钮被隐藏两项发现，增量复核无新确认问题。真实 Provider/完整扩展验收和 Antigravity 客户端尾部错误边界见 qa。
+
+- [x] UX review（web-assist-grok-review.md）修复：补缺失的 wa-pending-pulse keyframes；面板打开时 FAB 退场（data-expanded）；最大化/恢复几何过渡 + 拖拽 data-interacting 隔离；工作台浮层锚定 header 修复左溢；消息操作条 visibility 防隐形聚焦；更多菜单入场动画；resize 手柄命中区 24px。2764 项测试通过，实机 Chromium 复验面板/FAB/浮层三项。
+
 - [x] CR双轴审查；修复前台普通正文变更反复全页扫描favicon的P2，保留focus/pageshow及晚插入克隆图标恢复；提交前定向验证。
 
 - [x] 固定 0.81.0 上游：74 工具合同、79 行为文件、38 Server 源文件；更新快照、索引与账本，失效 Oracle 证据不继承。

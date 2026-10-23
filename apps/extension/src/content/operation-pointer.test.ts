@@ -120,6 +120,177 @@ describe("Agent operation pointer", () => {
     },
   );
 
+  it("parks the status pill in the FAB corner for the legacy (24, 24) position instead of on the prose", () => {
+    // The page in the field report: h1 bottom at y=58, the first paragraph starting at y=80.
+    const heading = document.createElement("h1");
+    heading.textContent = "Herman Melville";
+    document.body.append(heading);
+    vi.spyOn(heading, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 10, 200, 48));
+    const lead = document.createElement("p");
+    lead.textContent = "Availing himself of the mild, summer-cool weather...";
+    document.body.append(lead);
+    vi.spyOn(lead, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 80, 400, 240));
+
+    const pointer = createAgentOperationPointer({ document, window, reducedMotion: true });
+    const status = pointer.root.shadowRoot?.querySelector<HTMLElement>(
+      ".wa-agent-operation-pointer__status",
+    );
+    if (!status) throw Error("pointer status missing");
+    const rect = vi
+      .spyOn(status, "getBoundingClientRect")
+      .mockReturnValue(new DOMRect(0, 0, 164, 32));
+    try {
+      pointer.moveTo(24, 24);
+      const left = Number.parseFloat(status.style.left);
+      const top = Number.parseFloat(status.style.top);
+      // The pill must not sit on the heading or the paragraph under it: either it moved to the
+      // right half, or it sits far below the h1. A bare "top >= 80" would have passed the bug.
+      expect(top - (58 + 200) >= 0 || left > 600).toBe(true);
+      expect(left).toBeGreaterThan(24);
+      expect(left + 164).toBeLessThanOrEqual(window.innerWidth - 8);
+      expect(top + 32).toBeLessThanOrEqual(window.innerHeight - 8);
+    } finally {
+      rect.mockRestore();
+      heading.remove();
+      lead.remove();
+      pointer.dispose();
+    }
+  });
+
+  it("starts in the bottom-right corner instead of the top-left", () => {
+    const pointer = createAgentOperationPointer({ document, window, reducedMotion: true });
+    const status = pointer.root.shadowRoot?.querySelector<HTMLElement>(
+      ".wa-agent-operation-pointer__status",
+    );
+    if (!status) throw Error("pointer status missing");
+    const rect = vi
+      .spyOn(status, "getBoundingClientRect")
+      .mockReturnValue(new DOMRect(0, 0, 240, 44));
+    try {
+      pointer.initialize();
+      const top = Number.parseFloat(status.style.top);
+      const left = Number.parseFloat(status.style.left);
+      expect(left).toBeGreaterThan(window.innerWidth / 2);
+      expect(top).toBeGreaterThan(400);
+      expect(left + 240).toBeLessThanOrEqual(window.innerWidth - 8);
+      expect(top + 44).toBeLessThanOrEqual(window.innerHeight - 8);
+    } finally {
+      rect.mockRestore();
+      pointer.dispose();
+    }
+  });
+
+  it("relocates the cursor and the pill together when a bare moveTo lands on the page prose", () => {
+    const heading = document.createElement("h1");
+    heading.textContent = "Herman Melville";
+    document.body.append(heading);
+    vi.spyOn(heading, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 10, 200, 48));
+    const lead = document.createElement("p");
+    lead.textContent = "Availing himself of the mild, summer-cool weather...";
+    document.body.append(lead);
+    vi.spyOn(lead, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 80, 400, 240));
+
+    const pointer = createAgentOperationPointer({ document, window, reducedMotion: true });
+    const shadow = pointer.root.shadowRoot;
+    const status = shadow?.querySelector<HTMLElement>(".wa-agent-operation-pointer__status");
+    const cursor = shadow?.querySelector<HTMLElement>(".wa-agent-operation-pointer__cursor");
+    if (!status || !cursor) throw Error("pointer nodes missing");
+    const rect = vi
+      .spyOn(status, "getBoundingClientRect")
+      .mockReturnValue(new DOMRect(0, 0, 164, 32));
+    // Match the field report's viewport so the expected numbers are literal.
+    vi.stubGlobal("innerWidth", 1440);
+    vi.stubGlobal("innerHeight", 900);
+    try {
+      pointer.moveTo(24, 24);
+      expect(Number.parseFloat(status.style.top)).toBeGreaterThan(400);
+      const translate = cursor.style.transform;
+      const x = Number.parseFloat(translate.match(/translate3d\((-?[\d.]+)px/u)?.[1] ?? "NaN");
+      const y = Number.parseFloat(
+        translate.match(/translate3d\(-?[\d.]+px,\s*(-?[\d.]+)px/u)?.[1] ?? "NaN",
+      );
+      // Corner park on a 1440x900 viewport: the cursor follows the pill off the heading.
+      expect(x).toBeGreaterThan(1000);
+      expect(y).toBeGreaterThan(600);
+    } finally {
+      rect.mockRestore();
+      heading.remove();
+      lead.remove();
+      vi.unstubAllGlobals();
+      pointer.dispose();
+    }
+  });
+
+  it("keeps the pointer and pill outside an open conversation panel", () => {
+    // A panel host carrying .wa-page-panel in its shadow root, as the real page shell does.
+    const host = document.createElement("div");
+    host.setAttribute("data-web-assist-root", "");
+    const shadow = host.attachShadow({ mode: "open" });
+    const panel = document.createElement("div");
+    panel.className = "wa-page-panel";
+    shadow.append(panel);
+    document.body.append(host);
+    vi.spyOn(panel, "getBoundingClientRect").mockReturnValue(new DOMRect(1028, 189, 400, 630));
+
+    const pointer = createAgentOperationPointer({ document, window, reducedMotion: true });
+    const shadowRoot = pointer.root.shadowRoot;
+    const status = shadowRoot?.querySelector<HTMLElement>(".wa-agent-operation-pointer__status");
+    const cursor = shadowRoot?.querySelector<HTMLElement>(".wa-agent-operation-pointer__cursor");
+    if (!status || !cursor) throw Error("pointer nodes missing");
+    const statusRect = vi
+      .spyOn(status, "getBoundingClientRect")
+      .mockReturnValue(new DOMRect(0, 0, 164, 32));
+    try {
+      // jsdom is 1024x768, so scale the panel to sit at the right edge like 1440x900 would.
+      panel.getBoundingClientRect = () => new DOMRect(624, 100, 400, 600);
+      pointer.moveTo(900, 700);
+      const translate = cursor.style.transform;
+      const x = Number.parseFloat(translate.match(/translate3d\((-?[\d.]+)px/u)?.[1] ?? "NaN");
+      // The cursor is parked left of the panel (624), never inside it.
+      expect(x).toBeLessThan(624);
+      const left = Number.parseFloat(status.style.left);
+      expect(left + 164).toBeLessThanOrEqual(624);
+    } finally {
+      statusRect.mockRestore();
+      host.remove();
+      pointer.dispose();
+    }
+  });
+
+  it("keeps the cursor beside a followed top-left element instead of relocating it", () => {
+    const target = document.createElement("button");
+    target.textContent = "顶栏链接";
+    document.body.append(target);
+    const rectSpy = vi
+      .spyOn(target, "getBoundingClientRect")
+      .mockReturnValue(new DOMRect(40, 20, 80, 24));
+
+    const pointer = createAgentOperationPointer({ document, window, reducedMotion: true });
+    const shadow = pointer.root.shadowRoot;
+    const cursor = shadow?.querySelector<HTMLElement>(".wa-agent-operation-pointer__cursor");
+    const status = shadow?.querySelector<HTMLElement>(".wa-agent-operation-pointer__status");
+    if (!cursor || !status) throw Error("pointer nodes missing");
+    const statusRect = vi
+      .spyOn(status, "getBoundingClientRect")
+      .mockReturnValue(new DOMRect(0, 0, 164, 32));
+    try {
+      expect(pointer.showForElement(target)).toBe(true);
+      const translate = cursor.style.transform;
+      const x = Number.parseFloat(translate.match(/translate3d\((-?[\d.]+)px/u)?.[1] ?? "NaN");
+      const y = Number.parseFloat(
+        translate.match(/translate3d\(-?[\d.]+px,\s*(-?[\d.]+)px/u)?.[1] ?? "NaN",
+      );
+      // Stays on the element (its centre is (80, 32)), never parked in the corner.
+      expect(x).toBeLessThan(200);
+      expect(y).toBeLessThan(200);
+    } finally {
+      statusRect.mockRestore();
+      rectSpy.mockRestore();
+      target.remove();
+      pointer.dispose();
+    }
+  });
+
   it("keeps the status and controls within the viewport after edge movement and resize", () => {
     const pointer = createAgentOperationPointer({ document, window, reducedMotion: true });
     const status = pointer.root.shadowRoot?.querySelector<HTMLElement>(

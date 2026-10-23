@@ -23,7 +23,7 @@ export function PermissionSwitch({
   onChange(enabled: boolean): void;
 }) {
   return (
-    <div className="wa-switch-line is-risk">
+    <label className="wa-switch-line is-risk">
       <span>
         <strong>{label}</strong>
         <small>{description}</small>
@@ -43,7 +43,7 @@ export function PermissionSwitch({
         disabled={!availability.available}
         onChange={(event) => onChange(event.currentTarget.checked)}
       />
-    </div>
+    </label>
   );
 }
 

@@ -126,6 +126,48 @@ export function mobileKeyboardPanelViewport(
   return { bottom, height, minHeight: height };
 }
 
+/** Bottom-sheet sizing: the peek height, the expanded height, and the dismiss threshold. */
+export const SHEET_PEEK_VH = 88;
+export const SHEET_EXPANDED_VH = 100;
+/** Dragging past this fraction of the peek height dismisses the sheet. */
+export const SHEET_DISMISS_RATIO = 0.28;
+
+export interface SheetDragResolution {
+  /** Resolved height in dvh units. */
+  height: number;
+  /** True when the gesture should close the sheet instead of resizing it. */
+  dismiss: boolean;
+}
+
+/**
+ * Resolve a finished sheet drag. `deltaY` is positive when the finger moved down.
+ * Dragging down past the dismiss threshold closes; otherwise the sheet snaps to the
+ * nearer of peek and expanded.
+ */
+export function resolveSheetDrag(
+  startHeightVh: number,
+  deltaY: number,
+  viewportHeight: number,
+): SheetDragResolution {
+  const deltaVh = viewportHeight > 0 ? (deltaY / viewportHeight) * 100 : 0;
+  const height = startHeightVh - deltaVh;
+  if (startHeightVh - height >= startHeightVh * SHEET_DISMISS_RATIO) {
+    return { height, dismiss: true };
+  }
+  const midpoint = (SHEET_PEEK_VH + SHEET_EXPANDED_VH) / 2;
+  return { height: height >= midpoint ? SHEET_EXPANDED_VH : SHEET_PEEK_VH, dismiss: false };
+}
+
+/** Live height while the finger is down, clamped so the sheet stays usable and on-screen. */
+export function clampSheetDragHeight(
+  startHeightVh: number,
+  deltaY: number,
+  viewportHeight: number,
+) {
+  const deltaVh = viewportHeight > 0 ? (deltaY / viewportHeight) * 100 : 0;
+  return Math.min(SHEET_EXPANDED_VH, Math.max(30, startHeightVh - deltaVh));
+}
+
 export function moveLauncher(
   position: LauncherPosition,
   deltaX: number,

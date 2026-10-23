@@ -1,28 +1,47 @@
 import "@testing-library/jest-dom/vitest";
-import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import {
   AgentRunSchema,
   type AgentSessionSnapshot,
   CanonicalMessageSchema,
+  type ConversationId,
   ConversationSchema,
   createId,
 } from "@web-assist/contracts";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { AgentSource } from "../agent/source";
 import { createMemoryArtifactSource } from "../artifacts/source";
+import type { ConversationPermissionProps } from "../chat/ConversationPermission";
 import { createMemoryConversationDraftSource } from "../chat/draft-source";
 import type { ActiveTabSource, FollowedTab } from "./active-tab";
 import { SidePanelChat } from "./SidePanelChat";
 
-afterEach(cleanup);
+const permissionView = vi.hoisted(() => ({
+  props: undefined as ConversationPermissionProps | undefined,
+}));
+
+vi.mock("../chat/ConversationPermission", async (importOriginal) => {
+  const original = await importOriginal<typeof import("../chat/ConversationPermission")>();
+  return {
+    ConversationPermission(props: ConversationPermissionProps) {
+      permissionView.props = props;
+      return <original.ConversationPermission {...props} />;
+    },
+  };
+});
+
+afterEach(() => {
+  cleanup();
+  permissionView.props = undefined;
+});
 
 function snapshot(
   tabId: number,
-  status: "running" | "completed",
+  status: "created" | "running" | "completed",
   texts: string[],
+  conversationId: ConversationId = createId("conversation"),
 ): AgentSessionSnapshot {
-  const conversationId = createId("conversation");
   const messages = texts.map((content, index) =>
     CanonicalMessageSchema.parse({
       id: createId("message"),
@@ -121,5 +140,148 @@ describe("SidePanelChat", () => {
     render(<SidePanelChat {...props()} agentSource={source({ start })} tabSource={tabs()} />);
     await user.type(await screen.findByRole("textbox", { name: "给 Agent 的指令" }), "hi{Enter}");
     expect(await screen.findByText(/当前标签页无法运行 Agent/u)).toBeInTheDocument();
+  });
+
+  it("persists the selected permission on a draft before starting its first task", async () => {
+    const calls: string[] = [];
+    let saved: AgentSessionSnapshot | undefined;
+    const create = vi.fn<AgentSource["create"]>(async (conversationId) => {
+      calls.push("create");
+      saved = snapshot(1, "created", [], conversationId);
+      return saved;
+    });
+    const setConversationPermission = vi.fn<NonNullable<AgentSource["setConversationPermission"]>>(
+      async (runId, mode) => {
+        calls.push("permission");
+        if (!saved || saved.run.id !== runId || saved.run.status !== "created")
+          throw new Error("请在当前任务结束后修改会话权限");
+        saved = { ...saved, conversation: { ...saved.conversation, executionMode: mode } };
+        return saved;
+      },
+    );
+    const start = vi.fn<AgentSource["start"]>(async (_prompt, runId) => {
+      calls.push("start");
+      if (!saved || saved.run.id !== runId) throw new Error("没有已保存的草稿会话");
+      saved = {
+        ...saved,
+        run: {
+          ...saved.run,
+          mode: saved.conversation.executionMode ?? "autonomous",
+          status: "running",
+        },
+      };
+      return saved;
+    });
+    const agent = source({ create, setConversationPermission, start });
+    render(<SidePanelChat {...props()} agentSource={agent} tabSource={tabs()} />);
+    await screen.findByRole("textbox", { name: "给 Agent 的指令" });
+
+    // Exercise the public callback; the native-event trust guard is a browser concern.
+    await act(async () => permissionView.props?.onChange("read_only"));
+    expect(calls).toEqual(["create", "permission"]);
+    expect(start).not.toHaveBeenCalled();
+    expect(screen.getByRole("button", { name: "会话运行权限：只读" })).toBeInTheDocument();
+
+    const user = userEvent.setup();
+    await user.type(screen.getByRole("textbox", { name: "给 Agent 的指令" }), "只读取页面{Enter}");
+    await waitFor(() => expect(start).toHaveBeenCalledOnce());
+    expect(calls).toEqual(["create", "permission", "start"]);
+    expect(start).toHaveBeenCalledWith(
+      "只读取页面",
+      saved?.run.id,
+      [],
+      undefined,
+      saved?.conversation.id,
+    );
+    expect(saved?.run.mode).toBe("read_only");
+  });
+
+  it("propagates a permission failure and refreshes a partially committed draft", async () => {
+    let draft: AgentSessionSnapshot | undefined;
+    const failure = new Error("当前会话权限已保存，但新会话默认权限保存失败，请重试");
+    const agent = source({
+      create: vi.fn(async (conversationId) => {
+        draft = snapshot(1, "created", [], conversationId);
+        return draft;
+      }),
+      get: vi.fn(
+        async () =>
+          draft && {
+            ...draft,
+            conversation: { ...draft.conversation, executionMode: "read_only" as const },
+          },
+      ),
+      setConversationPermission: vi.fn(async () => {
+        throw failure;
+      }),
+    });
+    render(<SidePanelChat {...props()} agentSource={agent} tabSource={tabs()} />);
+    await screen.findByRole("textbox", { name: "给 Agent 的指令" });
+
+    await act(async () => {
+      await expect(permissionView.props?.onChange("read_only")).rejects.toThrow(failure.message);
+    });
+    expect(agent.start).not.toHaveBeenCalled();
+    expect(agent.get).toHaveBeenCalledWith(draft?.run.id);
+    expect(screen.getByRole("button", { name: "会话运行权限：只读" })).toBeInTheDocument();
+  });
+
+  it("keeps a saved permission draft when the earlier current read returns late", async () => {
+    let finishCurrent: (value: undefined) => void = () => undefined;
+    const pendingCurrent = new Promise<undefined>((resolve) => {
+      finishCurrent = resolve;
+    });
+    let draft: AgentSessionSnapshot | undefined;
+    const start = vi.fn<AgentSource["start"]>(async () => {
+      if (!draft) throw new Error("draft is missing");
+      return { ...draft, run: { ...draft.run, status: "running" } };
+    });
+    const agent = source({
+      current: vi.fn(() => pendingCurrent),
+      create: vi.fn(async (conversationId) => {
+        draft = snapshot(1, "created", [], conversationId);
+        return draft;
+      }),
+      setConversationPermission: vi.fn(async (_runId, mode) => {
+        if (!draft) throw new Error("draft is missing");
+        draft = { ...draft, conversation: { ...draft.conversation, executionMode: mode } };
+        return draft;
+      }),
+      start,
+    });
+    render(<SidePanelChat {...props()} agentSource={agent} tabSource={tabs()} />);
+    await screen.findByRole("textbox", { name: "给 Agent 的指令" });
+    await act(async () => {
+      await permissionView.props?.onChange("read_only");
+    });
+    expect(draft).toBeDefined();
+    await act(async () => {
+      finishCurrent(undefined);
+    });
+    await userEvent
+      .setup()
+      .type(screen.getByRole("textbox", { name: "给 Agent 的指令" }), "读取页面{Enter}");
+    await waitFor(() => expect(start).toHaveBeenCalledOnce());
+    expect(start.mock.calls[0]?.[1]).toBe(draft?.run.id);
+  });
+
+  it("does not replace a new conversation with the initial current read", async () => {
+    const old = snapshot(1, "completed", ["旧会话", "旧回复"]);
+    let finishCurrent: (value: AgentSessionSnapshot) => void = () => undefined;
+    const pendingCurrent = new Promise<AgentSessionSnapshot>((resolve) => {
+      finishCurrent = resolve;
+    });
+    render(
+      <SidePanelChat
+        {...props()}
+        agentSource={source({ current: vi.fn(() => pendingCurrent) })}
+        tabSource={tabs()}
+      />,
+    );
+    await userEvent.setup().click(screen.getByRole("button", { name: "新建会话" }));
+    await act(async () => {
+      finishCurrent(old);
+    });
+    expect(screen.queryByText("旧回复")).not.toBeInTheDocument();
   });
 });
