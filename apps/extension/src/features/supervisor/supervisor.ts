@@ -13,7 +13,7 @@ import type {
   ConversationLeaseAuthority,
   WebAssistDatabase,
 } from "../../platform/storage/database";
-import { RunService } from "./run-service";
+import { RunService, type RunServiceOptions } from "./run-service";
 
 const terminalStatuses = new Set(["completed", "failed", "aborted"]);
 
@@ -23,8 +23,11 @@ export class AgentSupervisor {
     private readonly runs: RunService,
   ) {}
 
-  static async open(database: WebAssistDatabase): Promise<AgentSupervisor> {
-    const supervisor = new AgentSupervisor(database, new RunService(database));
+  static async open(
+    database: WebAssistDatabase,
+    options: RunServiceOptions = {},
+  ): Promise<AgentSupervisor> {
+    const supervisor = new AgentSupervisor(database, new RunService(database, options));
     await supervisor.recoverInterruptedTools();
     return supervisor;
   }

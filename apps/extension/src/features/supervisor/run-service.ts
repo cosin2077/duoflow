@@ -7,6 +7,7 @@ import {
   type RunEventType,
   type RunId,
 } from "@web-assist/contracts";
+import Dexie, { type Transaction } from "dexie";
 
 import type {
   ConversationLeaseAuthority,
@@ -22,27 +23,60 @@ interface Subscriber {
   listener: (event: RunEvent) => void;
   replaying: boolean;
   pending: RunEvent[];
+  failed: boolean;
 }
 
+export interface RunServiceOptions {
+  onPublicationError?: (
+    error: unknown,
+    context: {
+      stage: "run-event-deliver" | "run-snapshot-publish";
+      runId: RunId;
+      eventId: RunEvent["id"];
+      eventType: RunEventType;
+    },
+  ) => void;
+}
+
+type SnapshotSubscriber = (run: AgentRun, event: RunEvent) => void;
+
+interface Publication {
+  run: AgentRun;
+  event: RunEvent;
+  subscribers: Subscriber[];
+  snapshots: SnapshotSubscriber[];
+}
+
+interface PublicationQueue {
+  status: "pending" | "committed" | "aborted";
+  publications: Publication[];
+}
+
+// Commands join the caller's transaction; awaiting one does not commit that
+// outer transaction. Both observation channels publish only after its root commits.
 export class RunService {
   private readonly repository: RunRepository;
   private readonly lease = new KeyedRunLease<RunId>();
   private readonly subscribers = new Map<RunId, Set<Subscriber>>();
-  private readonly snapshotSubscribers = new Set<(run: AgentRun, event: RunEvent) => void>();
+  private readonly snapshotSubscribers = new Set<SnapshotSubscriber>();
+  private readonly publicationQueues = new WeakMap<Transaction, PublicationQueue>();
 
-  constructor(private readonly database: WebAssistDatabase) {
+  constructor(
+    private readonly database: WebAssistDatabase,
+    private readonly options: RunServiceOptions = {},
+  ) {
     this.repository = new RunRepository(database);
   }
 
   create(input: unknown): Promise<AgentRun> {
     const seed = AgentRunSchema.parse(input);
     return this.lease.run(seed.id, async () => {
+      const publicationQueue = this.capturePublicationQueue();
       if (await this.repository.get(seed.id)) throw new Error(`Run already exists: ${seed.id}`);
       const event = createRunEvent(seed, "created", {}, seed.createdAt);
       const created = transitionRun(seed, event);
       await commitRunTransition(this.database, created, event);
-      this.publish(event);
-      for (const listener of this.snapshotSubscribers) listener(created, event);
+      this.publishCommitted(publicationQueue, created, event);
       return created;
     });
   }
@@ -89,13 +123,13 @@ export class RunService {
     mutate: (run: AgentRun) => AgentRun,
   ): Promise<AgentRun> {
     return this.lease.run(id, async () => {
+      const publicationQueue = this.capturePublicationQueue();
       const current = await this.repository.get(id);
       if (!current) throw new Error(`Run not found: ${id}`);
       const event = createRunEvent(current, type, payload);
       const next = AgentRunSchema.parse(mutate(transitionRun(current, event)));
       await commitRunTransition(this.database, next, event);
-      this.publish(event);
-      for (const listener of this.snapshotSubscribers) listener(next, event);
+      this.publishCommitted(publicationQueue, next, event);
       return next;
     });
   }
@@ -110,6 +144,7 @@ export class RunService {
     now = Date.now(),
   ): Promise<AgentRun | undefined> {
     return this.lease.run(id, async () => {
+      const publicationQueue = this.capturePublicationQueue();
       const committed = await this.database.transaction(
         "rw",
         [this.database.runs, this.database.runEvents, this.database.conversationLeases],
@@ -138,13 +173,13 @@ export class RunService {
         },
       );
       if (!committed) return undefined;
-      this.publish(committed.event);
-      for (const listener of this.snapshotSubscribers) listener(committed.run, committed.event);
+      this.publishCommitted(publicationQueue, committed.run, committed.event);
       return committed.run;
     });
   }
 
-  subscribeSnapshots(listener: (run: AgentRun, event: RunEvent) => void): () => void {
+  // Disconnect stops new acceptance; updates accepted before it still drain on commit.
+  subscribeSnapshots(listener: SnapshotSubscriber): () => void {
     this.snapshotSubscribers.add(listener);
     return () => this.snapshotSubscribers.delete(listener);
   }
@@ -154,41 +189,156 @@ export class RunService {
     cursor: number,
     listener: (event: RunEvent) => void,
   ): Promise<() => void> {
-    const subscriber: Subscriber = { cursor, listener, replaying: true, pending: [] };
+    // An independent replay read could wait for the transaction awaiting subscribe.
+    const transaction = Dexie.currentTransaction;
+    if (
+      transaction?.db === this.database &&
+      transaction.active &&
+      transaction.mode === "readwrite"
+    ) {
+      throw new Error("Cannot subscribe to run replay inside a write transaction");
+    }
+    const subscriber: Subscriber = {
+      cursor,
+      listener,
+      replaying: true,
+      pending: [],
+      failed: false,
+    };
     const subscribers = this.subscribers.get(runId) ?? new Set<Subscriber>();
     subscribers.add(subscriber);
     this.subscribers.set(runId, subscribers);
 
-    const replay = await this.database.runEvents
-      .where("[runId+sequence]")
-      .between([runId, cursor + 1], [runId, Number.MAX_SAFE_INTEGER], true, true)
-      .sortBy("sequence");
-    this.deliver(subscriber, replay);
-    subscriber.replaying = false;
-    this.deliver(
-      subscriber,
-      subscriber.pending.sort((left, right) => left.sequence - right.sequence),
-    );
-    subscriber.pending = [];
-
-    return () => {
-      subscribers.delete(subscriber);
-      if (subscribers.size === 0) this.subscribers.delete(runId);
-    };
+    try {
+      const replay = await Dexie.ignoreTransaction(() =>
+        this.database.runEvents
+          .where("[runId+sequence]")
+          .between([runId, cursor + 1], [runId, Number.MAX_SAFE_INTEGER], true, true)
+          .sortBy("sequence"),
+      );
+      Dexie.ignoreTransaction(() => {
+        this.deliver(subscriber, replay);
+        subscriber.replaying = false;
+        this.deliver(
+          subscriber,
+          subscriber.pending.sort((left, right) => left.sequence - right.sequence),
+        );
+        subscriber.pending = [];
+      });
+      return () => this.removeSubscriber(runId, subscriber);
+    } catch (error) {
+      subscriber.failed = true;
+      subscriber.pending.length = 0;
+      this.removeSubscriber(runId, subscriber);
+      throw error;
+    }
   }
 
-  private publish(event: RunEvent): void {
-    for (const subscriber of this.subscribers.get(event.runId) ?? []) {
-      if (subscriber.replaying) subscriber.pending.push(event);
-      else this.deliver(subscriber, [event]);
+  private capturePublicationQueue(): PublicationQueue | undefined {
+    let transaction = Dexie.currentTransaction;
+    if (!transaction || transaction.db !== this.database) return undefined;
+    while (transaction.parent) {
+      const parent = transaction.parent;
+      if (parent.db !== this.database || parent.idbtrans !== transaction.idbtrans) {
+        throw new Error("Run publication transaction does not share its parent database");
+      }
+      transaction = parent;
+    }
+    if (!transaction.active) throw new Error("Cannot publish runs from an inactive transaction");
+    const existing = this.publicationQueues.get(transaction);
+    if (existing) return existing;
+    const root = transaction;
+    const queue: PublicationQueue = { status: "pending", publications: [] };
+    this.publicationQueues.set(root, queue);
+    // Inner scopes can complete before the caller commits. Only the root IDB
+    // transaction owns publication, and its hooks must be installed before awaits.
+    root.on("complete", () => {
+      queue.status = "committed";
+      this.publicationQueues.delete(root);
+      const publications = queue.publications.splice(0);
+      Dexie.ignoreTransaction(() => {
+        for (const publication of publications) this.deliverPublication(publication);
+      });
+    });
+    root.on("abort", () => {
+      queue.status = "aborted";
+      queue.publications.length = 0;
+      this.publicationQueues.delete(root);
+    });
+    return queue;
+  }
+
+  private publishCommitted(
+    queue: PublicationQueue | undefined,
+    run: AgentRun,
+    event: RunEvent,
+  ): void {
+    const publication: Publication = {
+      run: structuredClone(run),
+      event: structuredClone(event),
+      subscribers: [...(this.subscribers.get(run.id) ?? [])],
+      snapshots: [...this.snapshotSubscribers],
+    };
+    if (queue?.status === "aborted") return;
+    if (queue?.status === "pending") queue.publications.push(publication);
+    else Dexie.ignoreTransaction(() => this.deliverPublication(publication));
+  }
+
+  private deliverPublication(publication: Publication): void {
+    this.publish(publication.event, publication.subscribers);
+    for (const listener of publication.snapshots) {
+      try {
+        listener(structuredClone(publication.run), structuredClone(publication.event));
+      } catch (error) {
+        this.reportPublicationError(error, "run-snapshot-publish", publication.event);
+      }
+    }
+  }
+
+  private publish(event: RunEvent, subscribers: readonly Subscriber[]): void {
+    for (const subscriber of subscribers) {
+      if (subscriber.failed) continue;
+      try {
+        if (subscriber.replaying) subscriber.pending.push(event);
+        else this.deliver(subscriber, [event]);
+      } catch {
+        subscriber.failed = true;
+        subscriber.pending.length = 0;
+        this.removeSubscriber(event.runId, subscriber);
+      }
     }
   }
 
   private deliver(subscriber: Subscriber, events: readonly RunEvent[]): void {
     for (const event of events) {
       if (event.sequence <= subscriber.cursor) continue;
-      subscriber.listener(event);
+      try {
+        subscriber.listener(structuredClone(event));
+      } catch (error) {
+        this.reportPublicationError(error, "run-event-deliver", event);
+        throw error;
+      }
       subscriber.cursor = event.sequence;
+    }
+  }
+
+  private removeSubscriber(runId: RunId, subscriber: Subscriber): void {
+    const subscribers = this.subscribers.get(runId);
+    subscribers?.delete(subscriber);
+    if (subscribers?.size === 0) this.subscribers.delete(runId);
+  }
+
+  private reportPublicationError(
+    error: unknown,
+    stage: "run-event-deliver" | "run-snapshot-publish",
+    event: RunEvent,
+  ): void {
+    const context = { stage, runId: event.runId, eventId: event.id, eventType: event.type };
+    try {
+      if (this.options.onPublicationError) this.options.onPublicationError(error, context);
+      else console.error("[web-assist] Run publication failed", context, error);
+    } catch {
+      // Observers and diagnostics cannot roll back a committed run or stop the queue.
     }
   }
 }
