@@ -45,6 +45,30 @@ afterEach(async () => {
 });
 
 describe("committed run lifecycle", () => {
+  it("orders one run's lifecycle events across concurrent root transactions", async () => {
+    const { database, service, bus, run, scope } = await setup();
+    const errors: unknown[] = [];
+    connectRunLifecycle(service, bus, { onError: (error) => errors.push(error) });
+
+    await Promise.all([
+      database.transaction("rw", [database.runs, database.runEvents], () =>
+        service.transition(run.id, "document_waiting"),
+      ),
+      database.transaction("rw", [database.runs, database.runEvents], () =>
+        service.transition(run.id, "document_bound", {
+          target: { ...run.target, documentId: "concurrent-document" },
+        }),
+      ),
+    ]);
+
+    await vi.waitFor(async () => expect(await bus.replay({ scope })).toHaveLength(2));
+    expect((await bus.replay({ scope })).map((event) => [event.type, event.sequence])).toEqual([
+      ["navigation.resume.requested", 1],
+      ["navigation.resume.completed", 2],
+    ]);
+    expect(errors).toEqual([]);
+  });
+
   it("preserves both navigation correlations and event order without waiting for slow hooks", async () => {
     const { database, service, bus, run, scope } = await setup();
     const errors: unknown[] = [];

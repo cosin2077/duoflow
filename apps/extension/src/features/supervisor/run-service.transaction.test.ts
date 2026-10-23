@@ -35,6 +35,26 @@ afterEach(async () => {
 });
 
 describe("RunService transaction publication", () => {
+  it("rejects an uncloneable payload before committing and permits a valid retry", async () => {
+    const database = createDatabase();
+    const service = new RunService(database);
+    const run = makeRun();
+    await database.runs.add(run);
+    const observed: RunEvent[] = [];
+    await service.subscribe(run.id, 0, (event) => observed.push(event));
+
+    await expect(
+      service.transition(run.id, "resumed", { uncloneable: () => undefined }),
+    ).rejects.toMatchObject({ name: "DataCloneError" });
+    await expect(service.getRun(run.id)).resolves.toMatchObject({
+      status: "paused",
+      eventSequence: 0,
+    });
+    expect(observed).toEqual([]);
+    await service.transition(run.id, "resumed");
+    expect(observed.map((event) => event.sequence)).toEqual([1]);
+  });
+
   it.each(["create", "transition", "lease"] as const)(
     "publishes %s only after the root commits, retaining accepted observers and values",
     async (entry) => {
