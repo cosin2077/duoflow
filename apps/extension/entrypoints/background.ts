@@ -319,7 +319,11 @@ function reportBackgroundFailure(
 ): void {
   const message = safeErrorMessage(error, "Background operation failed");
   // The bfcache / closed-tab cases are routine and must not light up chrome://extensions Errors.
-  if (/message port closed|receiving end does not exist|No tab with id|Extension context invalidated/iu.test(message)) {
+  if (
+    /message port closed|receiving end does not exist|No tab with id|Extension context invalidated/iu.test(
+      message,
+    )
+  ) {
     return;
   }
   let details = "";
@@ -768,7 +772,14 @@ export default defineBackground(() => {
     "extension-local",
   );
   const supervisor = recoverPendingRestore(database, settings).then(() =>
-    AgentSupervisor.open(database),
+    AgentSupervisor.open(database, {
+      onPublicationError: (error, context) =>
+        reportBackgroundFailure(context.stage, error, {
+          runId: context.runId,
+          eventId: context.eventId,
+          eventType: context.eventType,
+        }),
+    }),
   );
   const listVisibleRuns = async () => {
     const runs = await (await supervisor).listRuns();
