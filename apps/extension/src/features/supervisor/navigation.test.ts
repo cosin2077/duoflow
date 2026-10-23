@@ -46,6 +46,95 @@ afterEach(async () => {
 });
 
 describe("NavigationService", () => {
+  it("binds a document once when the tool wait and content registration finish together", async () => {
+    const database = createDatabase();
+    const run = runningRun();
+    await database.runs.add(run);
+    const supervisor = await AgentSupervisor.open(database);
+    const documents = new DocumentRegistry();
+    const tabs = { update: vi.fn(async () => undefined), create: vi.fn(), goBack: vi.fn() };
+    const resumeNavigation = vi.fn(async () => true);
+    const service = new NavigationService(supervisor, documents, tabs, {
+      prepareNavigation: async () => undefined,
+      resumeNavigation,
+    });
+    await service.navigateRun(run.id, "https://replacement.example/next");
+    const binding = {
+      tabId: 5,
+      frameId: 0,
+      documentId: "replacement-document",
+      url: "https://replacement.example/next",
+      navigationEpoch: 1,
+      registeredAt: 20,
+    };
+    documents.register(binding);
+
+    await Promise.all([service.waitForDocument(run.id), service.rebindWaitingDocument(binding)]);
+
+    await expect(supervisor.getRun(run.id)).resolves.toMatchObject({
+      status: "running",
+      target: { documentId: binding.documentId },
+    });
+    const received: string[] = [];
+    await supervisor.subscribe(run.id, 0, (event) => received.push(event.type));
+    expect(received.filter((type) => type === "document_bound")).toHaveLength(1);
+    expect(resumeNavigation).toHaveBeenCalledOnce();
+  });
+
+  it("does not revive a run stopped while a document registration is being bound", async () => {
+    const database = createDatabase();
+    const run = AgentRunSchema.parse({
+      ...runningRun(),
+      status: "waiting_document",
+      target: { tabId: 5, frameId: 0, url: "https://replacement.example/", navigationEpoch: 1 },
+    });
+    await database.runs.add(run);
+    const supervisor = await AgentSupervisor.open(database);
+    const navigation = new NavigationService(supervisor, new DocumentRegistry());
+    const binding = {
+      tabId: 5,
+      frameId: 0,
+      documentId: "new-document",
+      url: "https://replacement.example/",
+      navigationEpoch: 2,
+      registeredAt: 20,
+    };
+
+    await Promise.all([
+      navigation.rebindRunTarget(run.id, binding),
+      supervisor.transition(run.id, "aborted", { code: "USER_STOPPED" }),
+    ]);
+
+    await expect(supervisor.getRun(run.id)).resolves.toMatchObject({ status: "aborted" });
+  });
+
+  it("ignores a delayed document from an older navigation epoch", async () => {
+    const database = createDatabase();
+    const run = AgentRunSchema.parse({
+      ...runningRun(),
+      status: "waiting_document",
+      target: { tabId: 5, frameId: 0, url: "https://latest.example/", navigationEpoch: 3 },
+    });
+    await database.runs.add(run);
+    const supervisor = await AgentSupervisor.open(database);
+    const navigation = new NavigationService(supervisor, new DocumentRegistry());
+
+    await navigation.rebindRunTarget(run.id, {
+      tabId: 5,
+      frameId: 0,
+      documentId: "old-document",
+      url: "https://old.example/",
+      navigationEpoch: 2,
+      registeredAt: 20,
+    });
+
+    await expect(supervisor.getRun(run.id)).resolves.toMatchObject({
+      status: "waiting_document",
+      eventSequence: 0,
+      target: { url: "https://latest.example/", navigationEpoch: 3 },
+    });
+  });
+
   it("keeps the executor's document ID instead of Chrome's unrelated sender ID", () => {
     const documents = new DocumentRegistry();
 
