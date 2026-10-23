@@ -1,3 +1,4 @@
+import { RunTransitionError } from "@web-assist/agent-core";
 import { type AgentRun, AgentRunSchema, type RunId } from "@web-assist/contracts";
 
 import {
@@ -6,6 +7,7 @@ import {
   type HistoryDocumentRegistration,
   registerHistoryDocument,
 } from "./document-registry";
+import { KeyedRunLease } from "./run-lease";
 import type { AgentSupervisor } from "./supervisor";
 
 export interface TabsAdapter {
@@ -37,6 +39,8 @@ export class ChromeTabsAdapter implements TabsAdapter {
 }
 
 export class NavigationService {
+  private readonly documentBindings = new KeyedRunLease<RunId>();
+
   constructor(
     private readonly supervisor: AgentSupervisor,
     private readonly documents: DocumentRegistry,
@@ -133,31 +137,56 @@ export class NavigationService {
     return binding;
   }
 
-  async rebindRunTarget(runId: RunId, binding: DocumentBinding): Promise<AgentRun> {
-    const target = {
-      tabId: binding.tabId,
-      frameId: binding.frameId,
-      documentId: binding.documentId,
-      ...(binding.chromeDocumentId === undefined
-        ? {}
-        : { chromeDocumentId: binding.chromeDocumentId }),
-      url: binding.url,
-      navigationEpoch: binding.navigationEpoch,
-    };
-    const rebound = await this.supervisor.transitionWith(
-      runId,
-      "document_bound",
-      { documentId: binding.documentId, navigationEpoch: binding.navigationEpoch, target },
-      (next) =>
-        AgentRunSchema.parse({
-          ...next,
-          target,
-        }),
-    );
-    if (this.remote && !(await this.remote.resumeNavigation(runId, binding))) {
-      throw new Error("Remote Agent execution could not resume in the new document");
-    }
-    return rebound;
+  async rebindRunTarget(runId: RunId, binding: DocumentBinding): Promise<AgentRun | undefined> {
+    return this.documentBindings.run(runId, async () => {
+      // The tool waiter and content registration can observe the same pending
+      // navigation. Recheck after taking ownership rather than binding it twice.
+      const current = await this.requireRun(runId);
+      const pendingTarget = current.target;
+      if (
+        current.status !== "waiting_document" ||
+        !pendingTarget ||
+        pendingTarget.tabId !== binding.tabId ||
+        (pendingTarget.frameId ?? 0) !== binding.frameId ||
+        (pendingTarget.navigationEpoch ?? 0) >= binding.navigationEpoch
+      )
+        return undefined;
+      const target = {
+        tabId: binding.tabId,
+        frameId: binding.frameId,
+        documentId: binding.documentId,
+        ...(binding.chromeDocumentId === undefined
+          ? {}
+          : { chromeDocumentId: binding.chromeDocumentId }),
+        url: binding.url,
+        navigationEpoch: binding.navigationEpoch,
+      };
+      let rebound: AgentRun;
+      try {
+        rebound = await this.supervisor.transitionWith(
+          runId,
+          "document_bound",
+          { documentId: binding.documentId, navigationEpoch: binding.navigationEpoch, target },
+          (next) =>
+            AgentRunSchema.parse({
+              ...next,
+              target,
+            }),
+        );
+      } catch (error) {
+        // A stop can win the supervisor lease after the navigation snapshot read.
+        if (
+          error instanceof RunTransitionError &&
+          (await this.requireRun(runId)).status !== "waiting_document"
+        )
+          return undefined;
+        throw error;
+      }
+      if (this.remote && !(await this.remote.resumeNavigation(runId, binding))) {
+        throw new Error("Remote Agent execution could not resume in the new document");
+      }
+      return rebound;
+    });
   }
 
   async rebindActiveDocument(binding: DocumentBinding): Promise<void> {
@@ -226,7 +255,8 @@ export class NavigationService {
         run.target.frameId === binding.frameId &&
         (run.target.navigationEpoch ?? 0) < binding.navigationEpoch,
     );
-    return Promise.all(runs.map((run) => this.rebindRunTarget(run.id, binding)));
+    const rebound = await Promise.all(runs.map((run) => this.rebindRunTarget(run.id, binding)));
+    return rebound.filter((run): run is AgentRun => run !== undefined);
   }
 
   private async requireRun(runId: RunId): Promise<AgentRun> {
