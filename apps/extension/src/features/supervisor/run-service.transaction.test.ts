@@ -286,6 +286,41 @@ describe("RunService transaction publication", () => {
     expect(observer).not.toHaveBeenCalled();
   });
 
+  it.each([false, true])(
+    "rejects replay from a readonly child of a write root without committing early (rollback=%s)",
+    async (rollback) => {
+      const database = createDatabase();
+      const service = new RunService(database);
+      const run = makeRun();
+      await database.runs.add(run);
+      const observer = vi.fn();
+      const operation = database.transaction(
+        "rw",
+        [database.runs, database.runEvents],
+        async () => {
+          await service.transition(run.id, "resumed");
+          await database.transaction("r", [database.runEvents], async () => {
+            expect(Dexie.currentTransaction?.mode).toBe("readonly");
+            await expect(service.subscribe(run.id, 0, observer)).rejects.toThrow(
+              "Cannot subscribe to run replay inside a write transaction",
+            );
+          });
+          await service.transition(run.id, "paused");
+          if (rollback) throw new Error("rollback after rejected replay");
+        },
+      );
+      if (rollback) await expect(operation).rejects.toThrow("rollback after rejected replay");
+      else await operation;
+
+      await expect(service.getRun(run.id)).resolves.toMatchObject({
+        status: "paused",
+        eventSequence: rollback ? 0 : 2,
+      });
+      await service.transition(run.id, "resumed");
+      expect(observer).not.toHaveBeenCalled();
+    },
+  );
+
   it("isolates failed observers, reports them and continues accepted publications", async () => {
     const database = createDatabase();
     const onPublicationError = vi.fn(() => {

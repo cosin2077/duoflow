@@ -190,7 +190,7 @@ export class RunService {
     listener: (event: RunEvent) => void,
   ): Promise<() => void> {
     // An independent replay read could wait for the transaction awaiting subscribe.
-    const transaction = Dexie.currentTransaction;
+    const transaction = this.currentRootTransaction();
     if (
       transaction?.db === this.database &&
       transaction.active &&
@@ -234,7 +234,7 @@ export class RunService {
     }
   }
 
-  private capturePublicationQueue(): PublicationQueue | undefined {
+  private currentRootTransaction(): Transaction | undefined {
     let transaction = Dexie.currentTransaction;
     if (!transaction || transaction.db !== this.database) return undefined;
     while (transaction.parent) {
@@ -244,6 +244,12 @@ export class RunService {
       }
       transaction = parent;
     }
+    return transaction;
+  }
+
+  private capturePublicationQueue(): PublicationQueue | undefined {
+    const transaction = this.currentRootTransaction();
+    if (!transaction) return undefined;
     if (!transaction.active) throw new Error("Cannot publish runs from an inactive transaction");
     const existing = this.publicationQueues.get(transaction);
     if (existing) return existing;
