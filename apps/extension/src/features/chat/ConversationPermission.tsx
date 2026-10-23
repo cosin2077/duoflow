@@ -1,5 +1,5 @@
 import type { RunMode } from "@web-assist/contracts";
-import { Eye, Play, Settings, Shield } from "lucide-react";
+import { Eye, Play, Shield } from "lucide-react";
 import { useState } from "react";
 import { ActionMenu } from "./ActionMenu";
 

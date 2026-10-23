@@ -707,6 +707,80 @@ describe("PageAgentApp agent workflow", () => {
     }
   });
 
+  it("locks host page scroll while the mobile sheet is open and releases it after close", async () => {
+    const originalInnerWidth = Object.getOwnPropertyDescriptor(window, "innerWidth");
+    Object.defineProperty(window, "innerWidth", { configurable: true, value: 390 });
+    try {
+      render(<PageAgentApp />);
+      await userEvent.setup().click(await screen.findByRole("button", { name: "打开 Web Assist" }));
+      expect(document.body.style.overflow).toBe("hidden");
+
+      // The exit animation keeps the panel mounted, so the lock holds through data-closing.
+      await userEvent.setup().click(screen.getByRole("button", { name: "关闭 Web Assist" }));
+      expect(document.body.style.overflow).toBe("hidden");
+
+      // Once the 260ms exit window ends, the host page scrolls again.
+      await waitFor(() => expect(document.body.style.overflow).toBe(""));
+    } finally {
+      if (originalInnerWidth) Object.defineProperty(window, "innerWidth", originalInnerWidth);
+      else Reflect.deleteProperty(window, "innerWidth");
+    }
+  });
+
+  it("does not lock host page scroll on desktop where the panel reserves padding instead", async () => {
+    render(<PageAgentApp />);
+    await userEvent.setup().click(await screen.findByRole("button", { name: "打开 Web Assist" }));
+    expect(document.body.style.overflow).toBe("");
+    await userEvent.setup().click(screen.getByRole("button", { name: "关闭 Web Assist" }));
+    await waitFor(() => {
+      expect(screen.queryByRole("region", { name: "Web Assist 对话" })).not.toBeInTheDocument();
+    });
+    expect(document.body.style.overflow).toBe("");
+  });
+
+  it.each([
+    [390, 1024],
+    [1024, 390],
+  ])(
+    "updates host layout and scroll locking when the open panel crosses %ipx to %ipx",
+    async (from, to) => {
+      const originalWidth = Object.getOwnPropertyDescriptor(window, "innerWidth");
+      const originalRootStyle = document.documentElement.style.cssText;
+      const originalBodyStyle = document.body.style.cssText;
+      Object.defineProperty(window, "innerWidth", { configurable: true, value: from });
+      document.documentElement.style.paddingLeft = "";
+      document.documentElement.style.paddingRight = "48px";
+      document.body.style.overflow = "auto";
+      try {
+        const view = render(<PageAgentApp />);
+        await userEvent.setup().click(screen.getByRole("button", { name: "打开 Web Assist" }));
+        expect(document.body.style.overflow).toBe(from <= 480 ? "hidden" : "auto");
+        act(() => {
+          Object.defineProperty(window, "innerWidth", { configurable: true, value: to });
+          window.dispatchEvent(new Event("resize"));
+        });
+        await waitFor(() =>
+          expect(document.body.style.overflow).toBe(to <= 480 ? "hidden" : "auto"),
+        );
+        if (to <= 480) expect(document.documentElement.style.paddingRight).toBe("48px");
+        else
+          expect([
+            document.documentElement.style.paddingLeft,
+            document.documentElement.style.paddingRight,
+          ]).not.toEqual(["", "48px"]);
+        view.unmount();
+        expect(document.body.style.overflow).toBe("auto");
+        expect(document.documentElement.style.paddingRight).toBe("48px");
+      } finally {
+        cleanup();
+        document.documentElement.style.cssText = originalRootStyle;
+        document.body.style.cssText = originalBodyStyle;
+        if (originalWidth) Object.defineProperty(window, "innerWidth", originalWidth);
+        else Reflect.deleteProperty(window, "innerWidth");
+      }
+    },
+  );
+
   it("saves panel geometry after a completed drag", async () => {
     const savePageLayout = vi.fn(async () => undefined);
     const extensionSource = {
@@ -2705,6 +2779,129 @@ describe("PageAgentApp agent workflow", () => {
     await waitFor(() => expect(source.get).toHaveBeenCalledWith(running.run.id));
     await waitFor(() => expect(launcher).toHaveAttribute("data-outcome", "success"));
     expect(launcher.parentElement).toHaveAttribute("data-state", "done");
+  });
+
+  it("plays the panel exit animation before unmounting on close", async () => {
+    const running = session("running", ["读取标题"]);
+    const source = agentSource({
+      current: vi.fn(async () => running),
+      list: vi.fn(async () => [running]),
+      stop: vi.fn(async () => undefined),
+    });
+    // Fake timers must wrap userEvent so its own delays advance deterministically.
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    try {
+      render(<PageAgentApp agentSource={source} />);
+      await user.click(screen.getByRole("button", { name: "打开 Web Assist" }));
+      expect(document.querySelector(".wa-page-panel")).not.toBeNull();
+
+      await act(async () => {
+        fireEvent.click(screen.getByRole("button", { name: "关闭 Web Assist" }));
+      });
+      // During the exit window the panel stays mounted with data-closing.
+      const panel = document.querySelector(".wa-page-panel");
+      expect(panel).not.toBeNull();
+      expect(panel).toHaveAttribute("data-closing");
+
+      await act(async () => {
+        vi.advanceTimersByTime(260);
+      });
+      expect(document.querySelector(".wa-page-panel")).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("reserves host layout space beside the panel and restores the page only after unmount", async () => {
+    const running = session("running", ["读取标题"]);
+    const source = agentSource({
+      current: vi.fn(async () => running),
+      list: vi.fn(async () => [running]),
+      stop: vi.fn(async () => undefined),
+    });
+    const user = userEvent.setup();
+    render(<PageAgentApp agentSource={source} />);
+    await user.click(screen.getByRole("button", { name: "打开 Web Assist" }));
+
+    const root = document.documentElement;
+    // jsdom innerWidth 1024; the default panel sits on the right half → padding-right on <html>.
+    expect(root.style.paddingRight).not.toBe("");
+    expect(root.style.paddingLeft).toBe("");
+
+    await user.click(screen.getByRole("button", { name: "关闭 Web Assist" }));
+    // While the exiting panel is still on screen (data-closing), the host keeps yielding.
+    expect(document.querySelector(".wa-page-panel")).not.toBeNull();
+    expect(document.querySelector(".wa-page-panel")).toHaveAttribute("data-closing");
+    expect(root.style.paddingRight).not.toBe("");
+
+    await waitFor(() => {
+      expect(document.querySelector(".wa-page-panel")).toBeNull();
+    });
+    expect(root.style.paddingRight).toBe("");
+    expect(root.style.paddingLeft).toBe("");
+  });
+
+  it("preserves the host's existing padding before the panel is opened", () => {
+    const root = document.documentElement;
+    const originalStyle = root.style.cssText;
+    try {
+      root.style.setProperty("padding-left", "36px", "important");
+      root.style.setProperty("padding-right", "48px", "important");
+      render(<PageAgentApp />);
+      expect(root.style.paddingLeft).toBe("36px");
+      expect(root.style.paddingRight).toBe("48px");
+      expect(root.style.getPropertyPriority("padding-left")).toBe("important");
+      expect(root.style.getPropertyPriority("padding-right")).toBe("important");
+    } finally {
+      cleanup();
+      root.style.cssText = originalStyle;
+    }
+  });
+
+  it.each(["close", "unmount"])(
+    "restores host padding and its priority after panel %s",
+    async (action) => {
+      const root = document.documentElement;
+      const originalStyle = root.style.cssText;
+      try {
+        root.style.setProperty("padding-left", "36px", "important");
+        root.style.setProperty("padding-right", "48px", "important");
+        const view = render(<PageAgentApp />);
+        await userEvent.setup().click(screen.getByRole("button", { name: "打开 Web Assist" }));
+        expect(root.style.paddingRight).not.toBe("48px");
+        expect(root.style.paddingLeft).toBe("36px");
+        if (action === "close") {
+          await userEvent.setup().click(screen.getByRole("button", { name: "关闭 Web Assist" }));
+          await waitFor(() => expect(document.querySelector(".wa-page-panel")).toBeNull());
+        } else {
+          view.unmount();
+        }
+        expect(root.style.paddingLeft).toBe("36px");
+        expect(root.style.paddingRight).toBe("48px");
+        expect(root.style.getPropertyPriority("padding-left")).toBe("important");
+        expect(root.style.getPropertyPriority("padding-right")).toBe("important");
+      } finally {
+        cleanup();
+        root.style.cssText = originalStyle;
+      }
+    },
+  );
+
+  it("keeps a newer host padding update when the panel unmounts", async () => {
+    const root = document.documentElement;
+    const originalStyle = root.style.cssText;
+    try {
+      root.style.paddingRight = "48px";
+      const view = render(<PageAgentApp />);
+      await userEvent.setup().click(screen.getByRole("button", { name: "打开 Web Assist" }));
+      root.style.paddingRight = "72px";
+      view.unmount();
+      expect(root.style.paddingRight).toBe("72px");
+    } finally {
+      cleanup();
+      root.style.cssText = originalStyle;
+    }
   });
 
   it("shows stopping immediately while the main stop request is settling", async () => {

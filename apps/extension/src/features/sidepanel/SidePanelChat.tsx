@@ -69,11 +69,14 @@ export function SidePanelChat({
   const [pendingApproval, setPendingApproval] = useState<ToolCall>();
   const [approvalError, setApprovalError] = useState<string>();
   const [stopping, setStopping] = useState(false);
-  const [defaultConversationMode, setDefaultConversationMode] = useState<RunMode | undefined>(undefined);
+  const [defaultConversationMode, setDefaultConversationMode] = useState<RunMode | undefined>(
+    undefined,
+  );
   const tabRef = useRef<FollowedTab | undefined>(undefined);
   tabRef.current = tab;
   const sessionRef = useRef<AgentSessionSnapshot | undefined>(undefined);
   sessionRef.current = session;
+  const currentReadVersion = useRef(0);
 
   useEffect(() => {
     if (!tabs) return;
@@ -96,6 +99,8 @@ export function SidePanelChat({
 
   // Load the followed tab's latest conversation when the tab changes.
   useEffect(() => {
+    const version = ++currentReadVersion.current;
+    sessionRef.current = undefined;
     setSession(undefined);
     setError(undefined);
     setPendingApproval(undefined);
@@ -106,7 +111,8 @@ export function SidePanelChat({
     void source
       .current()
       .then((current) => {
-        if (active && tabRef.current?.id === tabId) setSession(current);
+        if (active && tabRef.current?.id === tabId && currentReadVersion.current === version)
+          setSession(current);
       })
       .catch(() => undefined);
     void refreshHistory(tabId);
@@ -134,8 +140,10 @@ export function SidePanelChat({
             !current ||
             current.run.id === snapshot.run.id ||
             current.conversation.id === snapshot.conversation.id
-          )
+          ) {
+            currentReadVersion.current += 1;
             setSession(snapshot);
+          }
           if (tabRef.current?.id !== undefined) void refreshHistory(tabRef.current.id);
         })
         .catch(() => undefined);
@@ -177,35 +185,52 @@ export function SidePanelChat({
   }, [session]);
 
   const conversationId = session?.conversation.id ?? draftConversationId;
+  const permissionContext = useRef({ tabId: tab?.id, conversationId });
+  permissionContext.current = { tabId: tab?.id, conversationId };
   // The side panel has no page document, so the background always rejects a
   // per-conversation approval view from it; don't ask (it only logged errors).
   const approvalView = useConversationApprovalView(undefined, session?.conversation.id);
 
-  const permission = session && source?.setConversationPermission
+  const permission = source?.setConversationPermission
     ? {
-        mode: session.conversation.executionMode ?? defaultConversationMode,
+        mode: session ? session.conversation.executionMode : defaultConversationMode,
         disabled:
-          session.run.activity?.phase === "steering" ||
-          session.run.activity?.phase === "compacting",
+          session?.run.activity?.phase === "steering" ||
+          session?.run.activity?.phase === "compacting",
         onChange: async (mode: RunMode | undefined) => {
           if (!source?.setConversationPermission) return;
-          const updated = await source.setConversationPermission(session.run.id, mode);
-          setSession(updated);
-          setDefaultConversationMode(mode);
+          currentReadVersion.current += 1;
+          const target = permissionContext.current;
+          const isCurrent = () =>
+            permissionContext.current.tabId === target.tabId &&
+            permissionContext.current.conversationId === target.conversationId;
+          const publish = (updated: AgentSessionSnapshot) => {
+            if (!isCurrent()) return;
+            sessionRef.current = updated;
+            setSession(updated);
+          };
+          let current = sessionRef.current;
+          if (!current) {
+            current = await source.create(target.conversationId);
+            if (!isCurrent()) throw new Error("当前标签页或会话已切换，请重新选择权限");
+            publish(current);
+          }
+          try {
+            publish(await source.setConversationPermission(current.run.id, mode));
+            if (isCurrent()) setDefaultConversationMode(mode);
+          } catch (cause) {
+            const committed = await source.get(current.run.id).catch(() => undefined);
+            if (committed) publish(committed);
+            throw cause;
+          }
         },
       }
-    : source?.setConversationPermission
-      ? {
-          mode: defaultConversationMode,
-          onChange: async (mode: RunMode | undefined) => {
-            setDefaultConversationMode(mode);
-          },
-        }
-      : undefined;
+    : undefined;
 
   const onSend = useCallback(
     async (draft: ConversationDraft): Promise<boolean> => {
       if (!source) return false;
+      currentReadVersion.current += 1;
       setError(undefined);
       try {
         const current = sessionRef.current;
@@ -216,14 +241,7 @@ export function SidePanelChat({
           undefined,
           draft.conversationId,
         );
-        if (defaultConversationMode && source.setConversationPermission) {
-          const updated = await source
-            .setConversationPermission(started.run.id, defaultConversationMode)
-            .catch(() => undefined);
-          setSession(updated ?? started);
-        } else {
-          setSession(started);
-        }
+        setSession(started);
         await draftController
           .consume(draft.conversationId, draft.revision, {
             text: draft.text,
@@ -236,7 +254,7 @@ export function SidePanelChat({
         return false;
       }
     },
-    [defaultConversationMode, draftController, source],
+    [draftController, source],
   );
 
   const [queued, setQueued] = useState<QueuedInstruction[]>([]);
@@ -318,10 +336,13 @@ export function SidePanelChat({
           updatedAt: conversation.updatedAt,
           messages,
         }))}
-        onSelectConversation={(runId) =>
-          run(async () => setSession(await source?.get(runId)), "无法打开会话")
-        }
+        onSelectConversation={(runId) => {
+          currentReadVersion.current += 1;
+          run(async () => setSession(await source?.get(runId)), "无法打开会话");
+        }}
         onNewConversation={() => {
+          currentReadVersion.current += 1;
+          sessionRef.current = undefined;
           setSession(undefined);
           setPendingApproval(undefined);
           setDraftConversationId(newConversationId());

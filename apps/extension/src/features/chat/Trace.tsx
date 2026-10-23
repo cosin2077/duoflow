@@ -8,9 +8,9 @@ import { useEffect, useId, useRef, useState } from "react";
 import { safeErrorMessage } from "../../platform/logging/safe-error";
 import {
   firstSentence,
+  toolDisplayName,
   toolElementLabel,
   toolOutputSourceLabel,
-  toolDisplayName,
   toolResultSummary,
   toolSummary,
 } from "./tool-presentation";
@@ -51,7 +51,7 @@ export function Trace({
   useEffect(() => setCollapsed(!streaming), [streaming]);
   useEffect(() => {
     const node = reasoningTail.current;
-    if (thinking && node) node.scrollTop = node.scrollHeight;
+    if (thinking && normalizedReasoning && node) node.scrollTop = node.scrollHeight;
   }, [thinking, normalizedReasoning]);
   if (
     !streaming &&
@@ -237,7 +237,7 @@ export function Trace({
               <span className="wa-execution-trace-icon" aria-hidden="true">
                 <Sparkles />
               </span>
-              <span className="wa-execution-trace-summary">
+              <span className="wa-execution-trace-summary" title={normalizedReasoning}>
                 {firstSentence(normalizedReasoning)}
               </span>
             </button>

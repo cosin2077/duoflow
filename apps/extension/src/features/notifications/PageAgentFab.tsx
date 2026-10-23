@@ -8,6 +8,24 @@ function viewport() {
   return { width: window.innerWidth, height: window.innerHeight };
 }
 
+function clampLauncherToSafeHeading(
+  pos: LauncherPosition,
+  vp: { width: number; height: number },
+): LauncherPosition {
+  const base = clampLauncher(pos, vp);
+  if (vp.width <= 640) {
+    const minTop = 88;
+    const maxTop = Math.max(minTop, vp.height - 64 - 20);
+    const minLeft = 20;
+    const maxLeft = Math.max(minLeft, vp.width - 64 - 20);
+    return {
+      x: Math.min(Math.max(minLeft, base.x), maxLeft),
+      y: Math.min(Math.max(minTop, base.y), maxTop),
+    };
+  }
+  return base;
+}
+
 export function PageAgentFab({
   position,
   status,
@@ -54,7 +72,10 @@ export function PageAgentFab({
       drag.current = undefined;
       setPreview(undefined);
       if (cancelled || active.moved) suppressClickUntil.current = Date.now() + 500;
-      if (!cancelled && active.moved) onPositionChange(snapLauncher(active.next, viewport()));
+      if (!cancelled && active.moved) {
+        const snapped = snapLauncher(active.next, viewport());
+        onPositionChange(clampLauncherToSafeHeading(snapped, viewport()));
+      }
       try {
         button.current?.releasePointerCapture?.(active.id);
       } catch {
@@ -68,7 +89,10 @@ export function PageAgentFab({
       const dy = event.clientY - active.y;
       if (!active.moved && Math.hypot(dx, dy) < 4) return;
       active.moved = true;
-      active.next = clampLauncher({ x: active.origin.x + dx, y: active.origin.y + dy }, viewport());
+      active.next = clampLauncherToSafeHeading(
+        { x: active.origin.x + dx, y: active.origin.y + dy },
+        viewport(),
+      );
       setPreview(active.next);
     };
     const end = (event: PointerEvent) => finish(event);
@@ -103,15 +127,37 @@ export function PageAgentFab({
     };
   }, [onPositionChange]);
 
+  const isMobile = typeof window !== "undefined" && window.innerWidth <= 640;
+
+  const displayY = isMobile
+    ? Math.min(Math.max(88, current.y), Math.max(88, window.innerHeight - 64 - 20))
+    : current.y;
+
+  const displayX = isMobile
+    ? Math.min(Math.max(20, current.x), Math.max(20, window.innerWidth - 64 - 20))
+    : current.x;
+
+  const fabStyle: React.CSSProperties = isMobile
+    ? {
+        left: `clamp(max(20px, env(safe-area-inset-left, 0px)), ${displayX}px, calc(100vw - 64px - max(20px, env(safe-area-inset-right, 0px))))`,
+        top: `clamp(88px, ${displayY}px, calc(100dvh - 64px - max(20px, env(safe-area-inset-bottom, 0px))))`,
+      }
+    : {
+        left: current.x,
+        top: current.y,
+      };
+
   return (
     <div
       className="wa-fab-anchor"
-      style={{ left: current.x, top: current.y }}
+      style={fabStyle}
       data-state={status.state}
       data-phase={status.phase}
       data-outcome={status.outcome ?? ""}
       data-tools=""
       data-side={left ? "left" : "right"}
+      data-near-top={displayY < 88 ? "" : undefined}
+      data-expanded={expanded ? "" : undefined}
       data-dragging={preview ? "" : undefined}
       data-explain-ready={holdReady ? "" : undefined}
       data-hidden-tab={hiddenTab ? "" : undefined}

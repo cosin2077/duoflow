@@ -53,7 +53,7 @@ export function ExtensionShell({
           onClick={() => setView("settings")}
         >
           <Settings aria-hidden="true" size={15} />
-            <span>设置</span>
+          <span>设置</span>
         </button>
         <button
           type="button"
@@ -63,7 +63,7 @@ export function ExtensionShell({
           onClick={() => setView("runs")}
         >
           <ListChecks aria-hidden="true" size={15} />
-            <span>任务</span>
+          <span>任务</span>
         </button>
         <button
           type="button"
@@ -73,7 +73,7 @@ export function ExtensionShell({
           onClick={() => setView("source")}
         >
           <Code2 aria-hidden="true" size={15} />
-            <span>源码</span>
+          <span>源码</span>
         </button>
       </nav>
       {view === "chat" && chat ? (

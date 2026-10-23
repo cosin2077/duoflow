@@ -251,6 +251,7 @@
   background: var(--wa-accent);
 }
 .wa-chat-header {
+  position: relative;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -261,6 +262,17 @@
   user-select: none;
   touch-action: none;
   min-width: 0;
+}
+/* The workbench sheet anchors to the full header row so a narrow panel cannot clip it. */
+.wa-chat-header > .wa-header-actions {
+  position: static;
+}
+.wa-chat-header .wa-conversation-menu {
+  position: static;
+}
+.wa-chat-header .wa-conversation-menu .wa-conversation-popover {
+  right: 12px;
+  top: calc(100% + 0.35rem);
 }
 .wa-chat-header:active {
   cursor: grabbing;
@@ -312,8 +324,8 @@
 .wa-message-actions button,
 .wa-icon-button {
   display: inline-grid;
-  min-width: 28px;
-  min-height: 28px;
+  min-width: 36px;
+  min-height: 36px;
   place-items: center;
   border: 0;
   border-radius: 6px;
@@ -408,14 +420,18 @@
   font-weight: 400;
   white-space: nowrap;
 }
-.wa-conversation-progress-label::before {
-  content: "";
+/* Review: the waiting dot is a real node (not ::before) so getComputedStyle can verify the pulse. */
+.wa-conversation-progress-dot {
+  display: block;
   width: 7px;
   height: 7px;
   flex: none;
   border-radius: 50%;
   background: currentColor;
-  animation: wa-trace-dot-pulse 1.5s ease-in-out infinite;
+  animation-name: wa-trace-dot-pulse;
+  animation-duration: 1.5s;
+  animation-timing-function: ease-in-out;
+  animation-iteration-count: infinite;
 }
 .wa-conversation-progress-detail {
   min-width: 0;
@@ -424,6 +440,45 @@
 .wa-conversation-progress time {
   flex: none;
   font-variant-numeric: tabular-nums;
+}
+/* Waiting skeleton: a visible in-progress placeholder that yields once the reply arrives. */
+.wa-waiting-skeleton {
+  display: grid;
+  gap: 10px;
+  margin-top: 2px;
+  padding: 12px;
+  border-radius: 8px;
+}
+.wa-waiting-skeleton-line {
+  display: block;
+  width: 100%;
+  height: 12px;
+  border-radius: 6px;
+  background: var(--wa-paper-muted);
+  background-image: linear-gradient(
+    90deg,
+    transparent 0%,
+    color-mix(in srgb, var(--wa-accent) 12%, transparent) 50%,
+    transparent 100%
+  );
+  background-size: 220% 100%;
+  background-position: 120% 0;
+  animation: wa-skeleton-sweep 1.6s ease-in-out infinite;
+}
+.wa-waiting-skeleton-line.is-title {
+  width: 42%;
+  height: 14px;
+}
+.wa-waiting-skeleton-line.is-short {
+  width: 64%;
+}
+@keyframes wa-skeleton-sweep {
+  from {
+    background-position: 120% 0;
+  }
+  to {
+    background-position: -100% 0;
+  }
 }
 .wa-conversation-empty-state {
   display: flex;
@@ -782,11 +837,18 @@
   border: 0;
   margin: 4px 0 0;
   opacity: 0;
-  transition: opacity 150ms;
+  visibility: hidden;
+  transition:
+    opacity 150ms,
+    visibility 0s 150ms;
 }
 .wa-message:hover .wa-message-actions,
 .wa-message:focus-within .wa-message-actions {
   opacity: 1;
+  visibility: visible;
+  transition:
+    opacity 150ms,
+    visibility 0s;
 }
 .wa-message-artifacts,
 .wa-attachment-tray {
@@ -1145,12 +1207,16 @@
   border-radius: 14px;
   background: var(--wa-paper-raised);
   box-shadow: 0 1px 3px rgba(0, 0, 0, 0.04);
-  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+  transition:
+    border-color 0.15s ease,
+    box-shadow 0.15s ease;
   min-width: 0;
 }
 .wa-composer-card:focus-within {
   border-color: var(--wa-accent);
-  box-shadow: 0 0 0 3px var(--wa-accent-soft), 0 2px 8px rgba(87, 71, 238, 0.08);
+  box-shadow:
+    0 0 0 3px var(--wa-accent-soft),
+    0 2px 8px rgba(87, 71, 238, 0.08);
 }
 .wa-composer-card textarea {
   display: block;
@@ -1223,7 +1289,9 @@
   background: transparent;
   color: var(--wa-ink-soft);
   cursor: pointer;
-  transition: background 0.15s ease, color 0.15s ease;
+  transition:
+    background 0.15s ease,
+    color 0.15s ease;
 }
 .wa-root .wa-composer-card .wa-attach-button:hover {
   background: var(--wa-paper-muted);
@@ -1282,7 +1350,10 @@
   font: inherit;
   font-size: 12px;
   line-height: 1;
-  transition: border-color 0.15s ease-out, background 0.15s ease-out, color 0.15s ease-out;
+  transition:
+    border-color 0.15s ease-out,
+    background 0.15s ease-out,
+    color 0.15s ease-out;
 }
 .wa-root .wa-deep-research-toggle svg {
   width: 14px;
@@ -1493,6 +1564,10 @@
   clip-path: inset(50%);
   white-space: nowrap;
 }
+label.wa-attach-button:focus-within {
+  outline: 2px solid var(--wa-accent);
+  outline-offset: 2px;
+}
 .wa-composer textarea {
   display: block;
   width: 100%;
@@ -1621,7 +1696,7 @@
   position: absolute;
   z-index: 5;
   top: calc(100% + 0.55rem);
-  right: -6.3rem;
+  right: 0;
   display: flex;
   width: 20rem;
   max-width: calc(100vw - 3rem);
@@ -2464,6 +2539,15 @@
   background: var(--wa-accent);
   animation: wa-pending-pulse 1.6s ease-in-out infinite;
 }
+@keyframes wa-pending-pulse {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.35;
+  }
+}
 .wa-activity-copy {
   display: flex;
   min-width: 0;
@@ -2603,14 +2687,38 @@
   min-height: 22.5rem;
   transform-origin: bottom right;
   animation: wa-panel-enter 260ms var(--wa-ease-out);
+  transition:
+    left 220ms var(--wa-ease-out),
+    top 220ms var(--wa-ease-out),
+    width 220ms var(--wa-ease-out),
+    height 220ms var(--wa-ease-out);
+}
+/* Geometry follows the pointer 1:1 while dragging or resizing; transitions only frame discrete jumps. */
+.wa-page-panel[data-interacting] {
+  transition: none;
+}
+/* Exit mirrors the 260ms entry; the app unmounts the node after the animation ends. */
+.wa-page-panel[data-closing] {
+  animation: wa-panel-exit 260ms var(--wa-ease-out) both;
+  pointer-events: none;
+}
+@keyframes wa-panel-exit {
+  from {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+  to {
+    opacity: 0;
+    transform: translateY(0.5rem) scale(0.98);
+  }
 }
 .wa-panel-resize {
   position: absolute;
   z-index: 3;
   right: 1px;
   bottom: 1px;
-  width: 16px;
-  height: 16px;
+  width: 24px;
+  height: 24px;
   border: 0;
   border-radius: 0;
   background: transparent;
@@ -3347,13 +3455,67 @@ mark.wa-research-text.is-pending {
     left: 0;
     width: 100vw;
     min-width: 0;
-    height: 80dvh;
-    min-height: 22.5rem;
+    /* A real bottom sheet: full height minus the collapsed peek, never taller than the viewport. */
+    height: var(--wa-sheet-height, 88dvh);
+    min-height: 0;
+    max-height: 100dvh;
+    border-radius: 16px 16px 0 0;
     animation-name: wa-sheet-enter;
+    animation-duration: 320ms;
+    animation-timing-function: cubic-bezier(0.16, 1, 0.3, 1);
+    /* The sheet owns vertical gestures on its own surface. */
+    touch-action: none;
+    will-change: transform;
+  }
+  /* Sheet height is driven by the drag gesture; while dragging, geometry must not lag the finger. */
+  .wa-page-panel[data-sheet-dragging] {
+    transition: none;
+  }
+  .wa-page-panel[data-closing] {
+    animation: wa-sheet-exit 260ms var(--wa-ease-out) both;
   }
   .wa-chat-shell {
-    border-radius: 14px 14px 0 0;
+    border-radius: 16px 16px 0 0;
   }
+  /* Grab handle: a wide invisible hit area with a visible pill, the standard sheet affordance. */
+  .wa-sheet-handle {
+    position: absolute;
+    top: 0;
+    left: 0;
+    z-index: 6;
+    display: grid;
+    width: 100%;
+    height: 28px;
+    place-items: center;
+    border: 0;
+    padding: 0;
+    background: transparent;
+    cursor: grab;
+    touch-action: none;
+  }
+  .wa-sheet-handle::after {
+    width: 40px;
+    height: 4px;
+    border-radius: 999px;
+    background: var(--wa-line-strong);
+    content: "";
+    opacity: 0.7;
+  }
+  .wa-sheet-handle:active {
+    cursor: grabbing;
+  }
+  .wa-sheet-handle:focus-visible {
+    outline: 2px solid var(--wa-accent);
+    outline-offset: -2px;
+  }
+  /* The header sits below the handle and no longer pretends to be draggable on touch. */
+  .wa-chat-header {
+    cursor: default;
+    touch-action: auto;
+    padding-top: 14px;
+  }
+  /* Header icons are 44px touch targets. The overflow menu's items also carry this class,
+     but they are list rows, not icons — scope them out so their text is not squeezed. */
   .wa-root .wa-header-button {
     display: inline-grid;
     width: 44px;
@@ -3362,8 +3524,27 @@ mark.wa-research-text.is-pending {
     padding: 9px 10px;
     place-items: center start;
   }
+  /* Menu rows: full-width single-line rows (matches the desktop menu's 148x36 shape). */
+  .wa-root .wa-action-popover button.wa-header-button {
+    display: flex;
+    width: auto;
+    min-width: 0;
+    max-width: none;
+    min-height: 36px;
+    padding: 0.4rem 0.65rem;
+    place-items: initial;
+    white-space: nowrap;
+  }
+  /* The sheet is narrow, but the menu must still fit its longest label on one line. */
+  .wa-action-popover {
+    min-width: 11rem;
+  }
   .wa-header-actions {
-    min-width: 265px;
+    min-width: 0;
+  }
+  /* Keep the title clear of the action cluster instead of butting against it. */
+  .wa-chat-header h1 {
+    margin-right: 8px;
   }
   .wa-chat-identity {
     overflow: hidden;
@@ -3411,16 +3592,32 @@ mark.wa-research-text.is-pending {
     width: 42px;
     height: 42px;
   }
+  /* Bottom sheet: keep the input clear of the home indicator and the rounded corner. */
+  .wa-page-root .wa-composer {
+    padding-bottom: max(10px, env(safe-area-inset-bottom, 0px));
+    padding-left: max(12px, env(safe-area-inset-left, 0px));
+    padding-right: max(12px, env(safe-area-inset-right, 0px));
+  }
+  /* Message and queue actions are tapped with a thumb too. */
+  .wa-message-actions button,
+  .wa-attachment-tray button,
+  .wa-queue-actions button,
+  .wa-activity-stop {
+    min-width: 44px;
+    min-height: 44px;
+  }
   .wa-panel-resize {
     display: none;
   }
-  .wa-conversation-popover {
+  .wa-conversation-popover,
+  .wa-chat-header .wa-conversation-menu .wa-conversation-popover {
     position: fixed;
     top: calc(20dvh + 3.25rem);
     right: 0.5rem;
     bottom: auto;
     left: 0.5rem;
     width: auto;
+    max-width: none;
   }
   .wa-clip-action {
     width: 2.75rem;
@@ -3495,11 +3692,22 @@ mark.wa-research-text.is-pending {
 @keyframes wa-sheet-enter {
   from {
     opacity: 0;
-    transform: translateY(1rem);
+    transform: translateY(100%);
   }
   to {
     opacity: 1;
     transform: translateY(0);
+  }
+}
+/* The sheet leaves the way it came: back down past the bottom edge. */
+@keyframes wa-sheet-exit {
+  from {
+    opacity: 1;
+    transform: translateY(0);
+  }
+  to {
+    opacity: 0;
+    transform: translateY(100%);
   }
 }
 .wa-capture-overlay {
@@ -3685,6 +3893,13 @@ mark.wa-research-text.is-pending {
 }
 @media (prefers-reduced-motion: reduce) {
   .wa-message.wa-message-new {
+    animation: none;
+  }
+  .wa-waiting-skeleton-line {
+    animation: none;
+    background-image: none;
+  }
+  .wa-conversation-progress-dot {
     animation: none;
   }
   .wa-execution-trace-status.is-active::before {
@@ -3895,6 +4110,8 @@ mark.wa-research-text.is-pending {
   border-radius: 0.5rem;
   background: var(--wa-paper-raised);
   box-shadow: var(--wa-shadow);
+  animation: wa-panel-enter 140ms var(--wa-ease-out) both;
+  transform-origin: top right;
 }
 .wa-root .wa-action-popover button {
   display: flex;
@@ -3914,6 +4131,14 @@ mark.wa-research-text.is-pending {
 }
 .wa-action-popover button:disabled {
   opacity: 0.45;
+}
+/* This animation is declared after the shared reduced-motion block, so the blanket
+   duration override never reaches it; opt out explicitly. */
+@media (prefers-reduced-motion: reduce) {
+  .wa-action-popover,
+  .wa-conversation-popover {
+    animation: none;
+  }
 }
 @container (max-width: 30rem) {
   .wa-root .wa-header-actions {
@@ -4036,10 +4261,10 @@ button[aria-busy="true"]:not([data-busy-cancellable]):not([data-busy-label])::af
   height: 28px;
 }
 .wa-message-actions button {
-  width: 28px;
-  height: 28px;
-  min-width: 28px;
-  min-height: 28px;
+  width: 36px;
+  height: 36px;
+  min-width: 36px;
+  min-height: 36px;
   padding: 4px;
 }
 .wa-root .wa-message-actions button svg {
@@ -4055,6 +4280,9 @@ button[aria-busy="true"]:not([data-busy-cancellable]):not([data-busy-label])::af
   max-width: none;
   max-height: none;
   min-height: 0;
+  border-radius: 0;
+}
+.wa-page-panel.is-maximized .wa-chat-shell {
   border-radius: 0;
 }
 .wa-page-panel.is-maximized .wa-panel-resize {
@@ -4276,7 +4504,9 @@ button[aria-busy="true"]:not([data-busy-cancellable]):not([data-busy-label])::af
   background: var(--wa-accent);
   overflow: hidden;
   box-shadow: 0 1px 3px rgba(87, 71, 238, 0.18);
-  transition: background 0.15s ease-out, box-shadow 0.15s ease-out;
+  transition:
+    background 0.15s ease-out,
+    box-shadow 0.15s ease-out;
 }
 .wa-root .wa-submit-group:hover:not(:has(:disabled)) {
   background: var(--wa-accent-strong);
@@ -4331,6 +4561,35 @@ button[aria-busy="true"]:not([data-busy-cancellable]):not([data-busy-label])::af
   .wa-root:not(:has(.wa-composer-card)) .wa-submit-group > .wa-stop-button {
     width: 44px;
     min-width: 44px;
+  }
+  /* In-page touch surfaces use 44px targets; a narrow native Side Panel stays compact. */
+  .wa-page-root .wa-composer-card textarea {
+    font-size: 16px;
+    line-height: 1.45;
+  }
+  .wa-page-root .wa-composer-card .wa-attach-button,
+  .wa-page-root .wa-composer-card .wa-permission-control .wa-more-button,
+  .wa-page-root .wa-composer-card .wa-deep-research-toggle,
+  .wa-page-root .wa-composer-card .wa-submit-group,
+  .wa-page-root .wa-composer-card .wa-submit-group > button,
+  .wa-page-root .wa-composer-card .wa-send-button,
+  .wa-page-root .wa-composer-card .wa-stop-button {
+    height: 44px !important;
+    min-height: 44px !important;
+    max-height: 44px !important;
+  }
+  .wa-page-root .wa-composer-card .wa-attach-button,
+  .wa-page-root .wa-composer-card .wa-permission-control .wa-more-button,
+  .wa-page-root .wa-composer-card .wa-deep-research-toggle,
+  .wa-page-root .wa-composer-card .wa-submit-group > .wa-stop-button {
+    width: 44px !important;
+    min-width: 44px !important;
+    max-width: 44px !important;
+  }
+  .wa-page-root .wa-composer-card .wa-submit-group > .wa-send-button {
+    padding: 0 16px;
+    font-size: 14px;
+    line-height: 44px;
   }
 }
 

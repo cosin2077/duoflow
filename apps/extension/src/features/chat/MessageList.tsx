@@ -2,18 +2,18 @@ import { deriveConversationActivity } from "@web-assist/agent-core";
 import type { CanonicalMessage, ConversationActivityState } from "@web-assist/contracts";
 import {
   ArrowDown,
+  Check,
   ChevronDown,
   ChevronUp,
   Download,
   Eye,
-  Check,
   Paperclip,
   Pencil,
   Volume2,
 } from "lucide-react";
-import { copyText } from "./conversation-download";
 import { type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { ResolvedArtifact } from "../artifacts/service";
+import { copyText } from "./conversation-download";
 import { presentError } from "./error-presentation";
 import { SafeMarkdown } from "./SafeMarkdown";
 import { Trace } from "./Trace";
@@ -724,7 +724,11 @@ export function MessageList({
                 aria-label="Agent 活动"
               >
                 <span className="wa-conversation-progress-status">
-                  <span className="wa-conversation-progress-label">{activityProjection.label}</span>
+                  <span className="wa-conversation-progress-label">
+                    {/* Review: a real node so the pulse is directly sampleable via getComputedStyle. */}
+                    <span className="wa-conversation-progress-dot" aria-hidden="true" />
+                    {activityProjection.label}
+                  </span>
                   {progressDetail ? (
                     <span className="wa-conversation-progress-detail">{progressDetail}</span>
                   ) : null}
@@ -735,6 +739,15 @@ export function MessageList({
                     {formatConversationProgressElapsed(activityProjection.elapsedMs)}
                   </time>
                 ) : null}
+              </li>
+            ) : null}
+            {showConversationProgress &&
+            ["requesting", "waiting", "retrying"].includes(activityProjection.phase) ? (
+              <li className="wa-waiting-skeleton" aria-hidden="true">
+                <span className="wa-waiting-skeleton-line is-title" />
+                <span className="wa-waiting-skeleton-line" />
+                <span className="wa-waiting-skeleton-line" />
+                <span className="wa-waiting-skeleton-line is-short" />
               </li>
             ) : null}
           </ol>

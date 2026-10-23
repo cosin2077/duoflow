@@ -2,10 +2,14 @@ import { describe, expect, it } from "vitest";
 
 import {
   clampPanel,
+  clampSheetDragHeight,
   createDefaultPanel,
   mobileKeyboardPanelViewport,
   movePanel,
   resizePanel,
+  resolveSheetDrag,
+  SHEET_EXPANDED_VH,
+  SHEET_PEEK_VH,
 } from "./panel-geometry";
 
 describe("page Agent panel geometry", () => {
@@ -65,5 +69,32 @@ describe("page Agent panel geometry", () => {
   it("leaves the mobile panel layout unchanged when the keyboard is closed", () => {
     expect(mobileKeyboardPanelViewport(844, { offsetTop: 0, height: 844 })).toBeUndefined();
     expect(mobileKeyboardPanelViewport(844, undefined)).toBeUndefined();
+  });
+
+  it("clamps a live sheet drag between a usable minimum and full height", () => {
+    // 844px viewport: dragging up 200px from the 88dvh peek expands toward full.
+    expect(clampSheetDragHeight(SHEET_PEEK_VH, -200, 844)).toBeGreaterThan(SHEET_PEEK_VH);
+    expect(clampSheetDragHeight(SHEET_PEEK_VH, -200, 844)).toBeLessThanOrEqual(SHEET_EXPANDED_VH);
+    // Dragging far down never collapses the sheet past the floor, so it stays grabbable.
+    expect(clampSheetDragHeight(SHEET_PEEK_VH, 900, 844)).toBe(30);
+  });
+
+  it("dismisses the sheet when dragged down past the threshold", () => {
+    // 88dvh peek on an 844px viewport: the dismiss threshold is ~28% of 88 = 24.6dvh ≈ 208px.
+    expect(resolveSheetDrag(SHEET_PEEK_VH, 260, 844).dismiss).toBe(true);
+    // A small downward nudge only snaps back, it does not close the sheet.
+    expect(resolveSheetDrag(SHEET_PEEK_VH, 40, 844).dismiss).toBe(false);
+  });
+
+  it("snaps to peek or expanded when the drag does not dismiss", () => {
+    expect(resolveSheetDrag(SHEET_PEEK_VH, 0, 844)).toEqual({
+      height: SHEET_PEEK_VH,
+      dismiss: false,
+    });
+    // A large upward drag resolves to the expanded height.
+    expect(resolveSheetDrag(SHEET_PEEK_VH, -200, 844)).toEqual({
+      height: SHEET_EXPANDED_VH,
+      dismiss: false,
+    });
   });
 });

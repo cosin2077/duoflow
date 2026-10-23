@@ -36,6 +36,83 @@ function harness() {
 }
 
 describe("native agent FAB", () => {
+  it("anchors the status pill to the FAB and flags a near-top FAB so it cannot cover the heading band", () => {
+    const view = render(
+      <PageAgentFab
+        position={{ x: 900, y: 700 }}
+        status={derivePageAgentLauncherState([], undefined, {})}
+        expanded={false}
+        hiddenTab={false}
+        holdReady={false}
+        onPositionChange={vi.fn()}
+        onToggle={vi.fn()}
+        onTools={vi.fn()}
+      />,
+    );
+    const anchor = view.container.querySelector(".wa-fab-anchor");
+    // The pill lives inside the anchor: its coordinates are relative to the FAB, not the viewport.
+    expect(anchor?.querySelector(".af-pill")).not.toBeNull();
+    expect(anchor).not.toHaveAttribute("data-near-top");
+
+    view.rerender(
+      <PageAgentFab
+        position={{ x: 900, y: 24 }}
+        status={derivePageAgentLauncherState([], undefined, {})}
+        expanded={false}
+        hiddenTab={false}
+        holdReady={false}
+        onPositionChange={vi.fn()}
+        onToggle={vi.fn()}
+        onTools={vi.fn()}
+      />,
+    );
+    const nearTop = view.container.querySelector(".wa-fab-anchor");
+    expect(nearTop).toHaveAttribute("data-near-top");
+    expect(nearTop?.querySelector(".af-pill")).not.toBeNull();
+  });
+
+  it("hides the pill while the panel is expanded", () => {
+    const view = render(
+      <PageAgentFab
+        position={{ x: 900, y: 700 }}
+        status={derivePageAgentLauncherState([], undefined, {})}
+        expanded
+        hiddenTab={false}
+        holdReady={false}
+        onPositionChange={vi.fn()}
+        onToggle={vi.fn()}
+        onTools={vi.fn()}
+      />,
+    );
+    const pill = view.container.querySelector<HTMLElement>(".af-pill");
+    expect(pill?.hidden).toBe(true);
+  });
+
+  it("keeps the visible pill inside the FAB anchor while a background task runs with the panel closed", () => {
+    // Panel closed (expanded=false) and a non-empty label: the pill must render inside the anchor,
+    // so its coordinates follow the FAB — never the viewport's top-left corner.
+    const view = render(
+      <PageAgentFab
+        position={{ x: 900, y: 760 }}
+        status={derivePageAgentLauncherState([], undefined, { pending: true })}
+        expanded={false}
+        hiddenTab={false}
+        holdReady={false}
+        onPositionChange={vi.fn()}
+        onToggle={vi.fn()}
+        onTools={vi.fn()}
+      />,
+    );
+    const anchor = view.container.querySelector(".wa-fab-anchor");
+    const pill = anchor?.querySelector<HTMLElement>(".af-pill");
+    expect(pill).not.toBeNull();
+    expect(pill?.hidden).toBe(false);
+    expect(pill?.textContent).toContain("有任务被打断");
+    // Anchor carries the FAB coordinates; the pill is a child, so it inherits that origin.
+    expect(anchor).toHaveStyle({ left: "900px", top: "760px" });
+    expect(anchor?.contains(pill ?? null)).toBe(true);
+  });
+
   it("uses native keyboard activation and keeps the tools button independent", async () => {
     const { button, onToggle, onTools } = harness();
     const user = userEvent.setup();

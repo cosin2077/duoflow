@@ -442,10 +442,13 @@ describe("MessageList", () => {
     expect(progress).toHaveClass("wa-conversation-progress");
     expect(progress).toHaveTextContent("请求模型等待模型响应");
     expect(progress.querySelector(".wa-conversation-progress-label")).toHaveTextContent("请求模型");
+    // The waiting dot is a real node now — getComputedStyle-able, animation from tokens.css.
+    expect(progress.querySelector(".wa-conversation-progress-dot")).not.toBeNull();
     expect(progress.querySelector("strong")).not.toBeInTheDocument();
     expect(progress.querySelector("time")).toHaveTextContent("已等待");
     expect(container.querySelectorAll("[data-message-id]")).toHaveLength(1);
-    expect(progress.closest("ol")?.lastElementChild).toBe(progress);
+    // Waiting phases show a skeleton placeholder below the progress row.
+    expect(container.querySelector(".wa-waiting-skeleton")).not.toBeNull();
 
     rerender(
       <MessageList
@@ -457,9 +460,21 @@ describe("MessageList", () => {
     expect(screen.getByRole("status")).toHaveTextContent("执行工具page_snapshot");
     expect(screen.getByRole("status").querySelector("time")).toHaveTextContent("已用");
     expect(container.querySelectorAll(".wa-conversation-progress")).toHaveLength(1);
+    // Tool phases own the row; the skeleton yields.
+    expect(container.querySelector(".wa-waiting-skeleton")).toBeNull();
+
+    rerender(
+      <MessageList
+        messages={[userMessage, message("assistant", "这是页面摘要。")]}
+        streaming
+        activity={{ phase: "streaming", detail: "模型正在生成回复", startedAt: 1_400 }}
+      />,
+    );
+    expect(container.querySelector(".wa-waiting-skeleton")).toBeNull();
 
     rerender(<MessageList messages={[userMessage]} />);
     expect(container.querySelector(".wa-conversation-progress")).toBeNull();
+    expect(container.querySelector(".wa-waiting-skeleton")).toBeNull();
   });
 
   it("keeps long assistant messages expanded by default and persists toggle choices", async () => {
