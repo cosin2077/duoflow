@@ -30,7 +30,7 @@ export interface RunServiceOptions {
   onPublicationError?: (
     error: unknown,
     context: {
-      stage: "run-event-deliver" | "run-snapshot-publish";
+      stage: "run-event-deliver" | "run-snapshot-publish" | "run-publication-invariant";
       runId: RunId;
       eventId: RunEvent["id"];
       eventType: RunEventType;
@@ -184,6 +184,7 @@ export class RunService {
     return () => this.snapshotSubscribers.delete(listener);
   }
 
+  // As with snapshots, disconnect does not cancel updates already accepted for delivery.
   async subscribe(
     runId: RunId,
     cursor: number,
@@ -279,13 +280,20 @@ export class RunService {
     run: AgentRun,
     event: RunEvent,
   ): void {
+    if (queue?.status === "aborted") {
+      this.reportPublicationError(
+        new Error("Run publication was accepted after its transaction aborted"),
+        "run-publication-invariant",
+        event,
+      );
+      return;
+    }
     const publication: Publication = {
       run: structuredClone(run),
       event: structuredClone(event),
       subscribers: [...(this.subscribers.get(run.id) ?? [])],
       snapshots: [...this.snapshotSubscribers],
     };
-    if (queue?.status === "aborted") return;
     if (queue?.status === "pending") queue.publications.push(publication);
     else Dexie.ignoreTransaction(() => this.deliverPublication(publication));
   }
@@ -336,7 +344,7 @@ export class RunService {
 
   private reportPublicationError(
     error: unknown,
-    stage: "run-event-deliver" | "run-snapshot-publish",
+    stage: "run-event-deliver" | "run-snapshot-publish" | "run-publication-invariant",
     event: RunEvent,
   ): void {
     const context = { stage, runId: event.runId, eventId: event.id, eventType: event.type };
