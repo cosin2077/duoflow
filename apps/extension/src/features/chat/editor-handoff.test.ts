@@ -59,6 +59,17 @@ function setup() {
 }
 
 describe("conversation editor handoff", () => {
+  it("opening another editor preserves the existing owner without preparing a transfer", async () => {
+    const { service, page, panel, conversation } = setup();
+    const owner = await service.select(page.id, conversation.runId, true);
+    await expect(service.select(panel.id, conversation.runId, true)).resolves.toEqual(owner);
+    expect(page.prepare).not.toHaveBeenCalled();
+    expect(panel.prepare).not.toHaveBeenCalled();
+    expect(page.ownerChanged).not.toHaveBeenCalledWith(
+      expect.objectContaining({ surface: "sidepanel" }),
+    );
+  });
+
   it.each([true, false])(
     "keeps a failed compensation unresolved until retry restores the previous owner (%s)",
     async (hasOwner) => {
