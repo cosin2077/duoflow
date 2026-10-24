@@ -4,6 +4,8 @@
   "private": true,
   "packageManager": "pnpm@9.15.9",
   "scripts": {
+    "branding:sync": "node scripts/sync-branding.mjs",
+    "branding:check": "node scripts/sync-branding.mjs --check",
     "audit:repo": "node scripts/audit-repository.mjs",
     "audit:source-ledger": "node scripts/audit-upstream-source-ledger.mjs",
     "audit:source-ledger:progress": "node scripts/audit-upstream-source-ledger.mjs --allow-incomplete",
@@ -22,7 +24,7 @@
     "website:dev": "pnpm --filter @web-assist/website dev",
     "website:build": "pnpm --filter @web-assist/website build",
     "website:preview": "pnpm --filter @web-assist/website preview",
-    "website:release": "pnpm --filter @web-assist/website release",
+    "website:release": "pnpm branding:check && pnpm --filter @web-assist/website release",
     "audit:upstream:live": "node scripts/audit-upstream-alignment.mjs --live"
   },
   "devDependencies": {

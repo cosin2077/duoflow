@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
@@ -91,6 +91,15 @@ test("OpenAPI 与 Scalar 使用运行时路由契约并受鉴权保护", async (
   assert.match(docs.body, /<title>Web Assist Server · API 文档<\/title>/);
   assert.match(docs.body, /<link rel="icon" type="image\/png" href="data:image\/png;base64,/);
   assert.match(docs.body, /<header class="wa-server-brand"><img src="data:image\/png;base64,/);
+  const expectedLogo = await readFile(new URL("../../assets/web-assist-icon.png", import.meta.url));
+  for (const pattern of [
+    /<link rel="icon" type="image\/png" href="data:image\/png;base64,([A-Za-z0-9+/=]+)"/,
+    /<header class="wa-server-brand"><img src="data:image\/png;base64,([A-Za-z0-9+/=]+)"/,
+  ]) {
+    const match = docs.body.match(pattern);
+    assert.ok(match, "API 文档应内嵌品牌图像");
+    assert.deepEqual(Buffer.from(match[1], "base64"), expectedLogo);
+  }
 });
 
 test("health 使用 package.json 的唯一 Server 版本", async (t) => {

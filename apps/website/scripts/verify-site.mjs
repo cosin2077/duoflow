@@ -3,8 +3,14 @@ import { createHash } from "node:crypto";
 
 const args = process.argv.slice(2);
 const requireDownload = args.includes("--require-download");
+const expectedLogoSha256 = args.find((arg) => arg.startsWith("--logo-sha256="))?.split("=")[1];
 assert(
-  args.every((arg) => !arg.startsWith("--") || arg === "--require-download"),
+  args.every(
+    (arg) =>
+      !arg.startsWith("--") ||
+      arg === "--require-download" ||
+      /^--logo-sha256=[a-f0-9]{64}$/.test(arg),
+  ),
   "Unknown verification option",
 );
 const base = new URL(args.find((arg) => !arg.startsWith("--")) ?? "http://127.0.0.1:8790");
@@ -76,6 +82,7 @@ for (const [path, target] of [
   ["/privacy.html", "/privacy/"],
   ["/tos.html", "/tos/"],
   ["/en", "/en/"],
+  ["/favicon.svg", "/web-assist-logo.png"],
 ]) {
   const response = await request(path, { redirect: "manual" });
   check(
@@ -100,6 +107,34 @@ check(unsupported.status === 405, "Unsupported methods must return 405");
 const index = await request("/");
 const cached = await request("/", { headers: { "If-None-Match": index.headers.get("etag") } });
 check(cached.status === 304, "ETag conditional requests must return 304");
+const logo = await request("/web-assist-logo.png");
+check(
+  logo.status === 200 && logo.headers.get("content-type") === "image/png",
+  "Canonical logo must be served as PNG",
+);
+check(
+  !logo.headers.get("cache-control")?.includes("immutable"),
+  "Unversioned branding must remain revalidatable",
+);
+const logoBytes = Buffer.from(await logo.arrayBuffer());
+const logoSha256 = createHash("sha256").update(logoBytes).digest("hex");
+check(
+  logoBytes.subarray(0, 8).equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10])),
+  "Logo must contain actual PNG bytes",
+);
+if (expectedLogoSha256)
+  check(logoSha256 === expectedLogoSha256, "Served logo must match the expected canonical image");
+const legacyLogo = await request("/favicon.svg");
+check(
+  Buffer.from(await legacyLogo.arrayBuffer()).equals(logoBytes),
+  "Legacy favicon URL must resolve to the canonical logo",
+);
+for (const [route, html] of pageBodies) {
+  check(
+    html.includes('<link rel="icon" href="/web-assist-logo.png" type="image/png">'),
+    `${route} must use the canonical favicon`,
+  );
+}
 const metadata = await request("/downloads/release.json");
 let release = null;
 if (metadata.status === 200) {
@@ -161,6 +196,16 @@ check(
   image.status === 200 && image.headers.get("content-type") === "image/png",
   "Social image must be available",
 );
+const imageVersion = createHash("sha256")
+  .update(Buffer.from(await image.arrayBuffer()))
+  .digest("hex")
+  .slice(0, 12);
+for (const [route, html] of pageBodies) {
+  check(
+    html.includes(`/og-image.png?v=${imageVersion}`),
+    `${route} must version the social image by its actual content`,
+  );
+}
 console.log(
   JSON.stringify(
     {
@@ -170,6 +215,7 @@ console.log(
       resources: resources.size,
       downloadBundle: release ? "verified" : "not bundled",
       extensionVersion: release?.version ?? null,
+      logoSha256,
     },
     null,
     2,

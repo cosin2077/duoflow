@@ -98,6 +98,7 @@ export interface Page {
   body: string;
   noindex?: boolean;
   alternative?: string;
+  imageVersion?: string;
 }
 
 export function document(page: Page): string {
@@ -105,6 +106,7 @@ export function document(page: Page): string {
   const title = escapeHtml(page.title);
   const description = escapeHtml(page.description);
   const language = page.locale === "zh" ? "zh-CN" : "en";
+  const image = `${origin}/og-image.png${page.imageVersion ? `?v=${escapeHtml(page.imageVersion)}` : ""}`;
   return `<!doctype html>
 <html lang="${language}"><head>
 <meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1">
@@ -112,7 +114,7 @@ export function document(page: Page): string {
 <meta name="theme-color" content="#ffffff"><meta name="color-scheme" content="light">
 ${page.noindex ? '<meta name="robots" content="noindex, follow">' : `<link rel="canonical" href="${origin}${page.path}">`}
 ${page.alternative ? `<link rel="alternate" hreflang="${page.locale === "zh" ? "en" : "zh-CN"}" href="${origin}${page.alternative}"><link rel="alternate" hreflang="${language}" href="${origin}${page.path}">` : ""}
-<meta property="og:type" content="website"><meta property="og:site_name" content="Web Assist"><meta property="og:title" content="${title}"><meta property="og:description" content="${description}"><meta property="og:url" content="${origin}${page.path}"><meta property="og:image" content="${origin}/og-image.png"><meta property="og:image:width" content="1200"><meta property="og:image:height" content="630"><meta name="twitter:card" content="summary_large_image">
+<meta property="og:type" content="website"><meta property="og:site_name" content="Web Assist"><meta property="og:title" content="${title}"><meta property="og:description" content="${description}"><meta property="og:url" content="${origin}${page.path}"><meta property="og:image" content="${image}"><meta property="og:image:width" content="1200"><meta property="og:image:height" content="630"><meta name="twitter:card" content="summary_large_image">
 <link rel="icon" href="/web-assist-logo.png" type="image/png">
 <link rel="stylesheet" href="/styles.css"><script type="module" src="/client.ts"></script>
 </head><body>${page.body}</body></html>`;
