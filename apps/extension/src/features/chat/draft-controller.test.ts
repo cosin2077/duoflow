@@ -81,6 +81,107 @@ function setup() {
 }
 
 describe("ConversationDraftController", () => {
+  it("sends the prepared command while preserving typing made during its save", async () => {
+    const { source, controller } = setup();
+    const conversationId = createId("conversation");
+    await controller.setText(conversationId, "first command");
+    let release: (() => void) | undefined;
+    const update = source.update.bind(source);
+    vi.spyOn(source, "update").mockImplementationOnce(async (...args) => {
+      await new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      return update(...args);
+    });
+    const preparing = controller.prepareSubmission(conversationId, "expanded first command");
+    await vi.waitFor(() => expect(release).toBeDefined());
+    const typing = controller.setText(conversationId, "next command");
+    release?.();
+    const prepared = await preparing;
+    expect(prepared.draft.text).toBe("expanded first command");
+    await typing;
+    await expect(
+      controller.consume(conversationId, prepared.draft.revision, {
+        text: prepared.draft.text,
+        artifactIds: [],
+      }),
+    ).rejects.toThrow("stale");
+    expect((await controller.load(conversationId)).draft.text).toBe("next command");
+    expect((await source.get(conversationId)).text).toBe("next command");
+  });
+
+  it("does not restore failed typing after a successful submission consumes it", async () => {
+    const { source, controller } = setup();
+    const conversationId = createId("conversation");
+    vi.spyOn(source, "update").mockRejectedValueOnce(new Error("temporary write failure"));
+    await expect(controller.setText(conversationId, "send this once")).rejects.toThrow("temporary");
+    const prepared = await controller.prepareSubmission(conversationId, "send this once");
+    await controller.consume(conversationId, prepared.draft.revision, {
+      text: prepared.draft.text,
+      artifactIds: [],
+    });
+    expect((await controller.flush(conversationId)).draft.text).toBe("");
+    expect((await source.get(conversationId)).text).toBe("");
+  });
+
+  it.each(["add", "remove"] as const)(
+    "flush persists failed text even after a successful %s attachment operation",
+    async (operation) => {
+      const { source, artifactSource, controller } = setup();
+      const conversationId = createId("conversation");
+      await controller.setText(conversationId, "saved");
+      const attached = await controller.addFiles(conversationId, [new File(["a"], "old.txt")]);
+      vi.spyOn(source, "update").mockRejectedValueOnce(new Error("storage failed"));
+      await expect(controller.setText(conversationId, "UNSAVED")).rejects.toThrow("storage failed");
+      if (operation === "add") {
+        await controller.addFiles(conversationId, [new File(["b"], "new.txt")]);
+      } else {
+        const id = attached.draft.artifactIds[0];
+        if (!id) throw new Error("missing fixture attachment");
+        await controller.removeAttachment(conversationId, id);
+      }
+      const flushed = await controller.flush(conversationId);
+      const receiver = new ConversationDraftController(source, artifactSource);
+      const received = await receiver.load(conversationId);
+      expect(received.draft).toEqual(flushed.draft);
+      expect(received.draft.text).toBe("UNSAVED");
+    },
+  );
+
+  it("rejects flush when attachment success is followed by another failed text retry", async () => {
+    const { source, controller } = setup();
+    const conversationId = createId("conversation");
+    const update = source.update.bind(source);
+    vi.spyOn(source, "update").mockImplementation((id, revision, patch) => {
+      if (patch.text !== undefined) throw new Error("text storage unavailable");
+      return update(id, revision, patch);
+    });
+    await expect(controller.setText(conversationId, "keep this")).rejects.toThrow("text storage");
+    await controller.addFiles(conversationId, [new File(["a"], "saved.txt")]);
+    expect(controller.hasPendingChanges(conversationId)).toBe(true);
+    await expect(controller.flush(conversationId)).rejects.toThrow("text storage");
+    expect((await controller.load(conversationId)).draft.text).toBe("keep this");
+  });
+
+  it("does not acknowledge a handoff flush after a draft write failed", async () => {
+    const { source, artifactSource } = setup();
+    const controller = new ConversationDraftController(
+      {
+        ...source,
+        update: async () => {
+          throw new Error("磁盘写入失败");
+        },
+      },
+      artifactSource,
+    );
+    const conversationId = createId("conversation");
+    await controller.load(conversationId);
+    await expect(controller.setText(conversationId, "必须保留的草稿")).rejects.toThrow(
+      "磁盘写入失败",
+    );
+    await expect(controller.flush(conversationId)).rejects.toThrow("磁盘写入失败");
+  });
+
   it("persists a selected file before appending only its Artifact ID", async () => {
     const { controller } = setup();
     const conversationId = createId("conversation");

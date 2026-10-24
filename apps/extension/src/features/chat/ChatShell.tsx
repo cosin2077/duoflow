@@ -10,6 +10,7 @@ import type {
   RuntimeTask,
   ToolCall,
 } from "@web-assist/contracts";
+import { ArrowRightLeft } from "lucide-react";
 import { type PointerEventHandler, type ReactNode, useState } from "react";
 import type { ResolvedArtifact } from "../artifacts/service";
 import type { ClipEntry } from "../research/clips";
@@ -78,6 +79,12 @@ export interface ChatShellProps {
   onCompact?: ((mode?: "normal" | "super") => void) | undefined;
   onOpenFiles?: (() => void) | undefined;
   onClose?: (() => void) | undefined;
+  editorDisabled?: boolean;
+  editorBusy?: boolean;
+  editorNotice?: string;
+  onRetryEditor?: () => void | Promise<void>;
+  continueLabel?: string;
+  onContinueElsewhere?: () => void;
   maximized?: boolean;
   onToggleMaximized?: () => void;
   onHeaderPointerDown?: PointerEventHandler<HTMLElement> | undefined;
@@ -190,6 +197,12 @@ export function ChatShell({
   onCompact,
   onOpenFiles,
   onClose,
+  editorDisabled = false,
+  editorBusy = false,
+  editorNotice,
+  onRetryEditor,
+  continueLabel,
+  onContinueElsewhere,
   maximized,
   onToggleMaximized,
   onHeaderPointerDown,
@@ -239,6 +252,7 @@ export function ChatShell({
   const draftView = useConversationDraft(draftController, conversationId);
   const attachmentDrop = useAttachmentDrop({
     onFiles: async (files) => {
+      if (editorDisabled) throw new Error("请先在这里继续编辑，再添加附件");
       const view = await draftController.addFiles(conversationId, files);
       if (view.attachmentWarnings?.length) throw new Error(view.attachmentWarnings.join("；"));
     },
@@ -248,26 +262,29 @@ export function ChatShell({
     stopping ||
     (activity !== undefined && !["idle", "completed", "failed"].includes(activity.phase));
   const handleSend = async (draft: import("@web-assist/contracts").ConversationDraft) => {
+    if (editorDisabled) return false;
     const accepted = await onSend(draft);
     if (accepted !== false) setFollowRequest((current) => current + 1);
     return accepted;
   };
   const lastMessage = messages.at(-1);
   const lastMessageIsError = lastMessage?.kind === "notice" && lastMessage.noticeLevel === "error";
-  const handleRegenerate = onRegenerate
-    ? async (message: CanonicalMessage) => {
-        const accepted = await onRegenerate(message);
-        if (accepted !== false) setFollowRequest((current) => current + 1);
-        return accepted;
-      }
-    : undefined;
-  const handleEdit = onEdit
-    ? async (message: CanonicalMessage, content: string) => {
-        const accepted = await onEdit(message, content);
-        if (accepted !== false) setFollowRequest((current) => current + 1);
-        return accepted;
-      }
-    : undefined;
+  const handleRegenerate =
+    onRegenerate && !editorDisabled
+      ? async (message: CanonicalMessage) => {
+          const accepted = await onRegenerate(message);
+          if (accepted !== false) setFollowRequest((current) => current + 1);
+          return accepted;
+        }
+      : undefined;
+  const handleEdit =
+    onEdit && !editorDisabled
+      ? async (message: CanonicalMessage, content: string) => {
+          const accepted = await onEdit(message, content);
+          if (accepted !== false) setFollowRequest((current) => current + 1);
+          return accepted;
+        }
+      : undefined;
   return (
     <section
       className={`wa-chat-shell${attachmentDrop.dragging ? " is-attachment-dragging" : ""}${taskVerification ? " has-task-verification" : ""}`}
@@ -310,6 +327,18 @@ export function ChatShell({
           <h1 title={title}>{title}</h1>
         </div>
         <div className="wa-header-actions">
+          {onContinueElsewhere && continueLabel ? (
+            <button
+              type="button"
+              className="wa-header-button"
+              aria-label={continueLabel}
+              title={continueLabel}
+              disabled={editorBusy}
+              onClick={onContinueElsewhere}
+            >
+              <ArrowRightLeft size={16} aria-hidden="true" />
+            </button>
+          ) : null}
           <ConversationMenu
             closeRequest={libraryCloseRequest}
             conversations={conversations}
@@ -442,17 +471,41 @@ export function ChatShell({
               <WebAssistIcon name={maximized ? "restore" : "maximize"} aria-hidden="true" />
             </button>
           ) : null}
-          <button
-            type="button"
-            className="wa-header-button"
-            aria-label="关闭 Web Assist"
-            title="关闭 Web Assist（Esc）"
-            onClick={onClose}
-          >
-            <WebAssistIcon name="x" aria-hidden="true" />
-          </button>
+          {onClose ? (
+            <button
+              type="button"
+              className="wa-header-button"
+              aria-label="关闭 Web Assist"
+              title="关闭 Web Assist（Esc）"
+              onClick={onClose}
+            >
+              <WebAssistIcon name="x" aria-hidden="true" />
+            </button>
+          ) : null}
         </div>
       </header>
+      {editorDisabled ? (
+        <div className="wa-editor-handoff-notice" role="status">
+          <span>
+            {editorNotice ?? (editorBusy ? "正在保存草稿，请稍候…" : "草稿正在另一界面编辑。")}
+          </span>
+          {onRetryEditor ? (
+            <button type="button" onClick={() => void onRetryEditor()}>
+              重试确认
+            </button>
+          ) : null}
+          {!editorBusy && onContinueElsewhere ? (
+            <button type="button" onClick={onContinueElsewhere}>
+              {continueLabel}
+            </button>
+          ) : null}
+          {onStop && active.includes(status) ? (
+            <button type="button" onClick={onStop} disabled={stopping}>
+              停止任务
+            </button>
+          ) : null}
+        </div>
+      ) : null}
       {taskVerification}
       <MessageList
         onUserInputChange={onUserInputChange}
@@ -473,6 +526,7 @@ export function ChatShell({
         activity={activity}
         onOpenSettings={onOpenSettings}
         onEmptyPrompt={(prompt) => {
+          if (editorDisabled) return;
           setShortcutError(undefined);
           // Userscript parity: a starter chip fills the input and sends right away.
           void draftController
@@ -595,26 +649,28 @@ export function ChatShell({
       {filesOpen && activeRunId ? (
         <FileWorkspaceDialog runId={activeRunId} onClose={() => setFilesOpen(false)} />
       ) : null}
-      {draftView ? (
-        <Composer
-          permission={permission}
-          running={active.includes(status)}
-          stopping={stopping}
-          activityPhase={activity?.phase}
-          conversationId={conversationId}
-          draft={draftView.draft}
-          attachments={draftView.attachments}
-          draftController={draftController}
-          onSend={handleSend}
-          onQueue={onQueue}
-          onSteer={onSteer}
-          {...(onAutoSteerPrompt === undefined ? {} : { onAutoSteerPrompt })}
-          {...(onModel === undefined ? {} : { onModel })}
-          onNewConversation={onNewConversation}
-          onCompact={onCompact}
-          onStop={onStop}
-        />
-      ) : null}
+      <div className="wa-chat-composer-slot" hidden={editorDisabled}>
+        {draftView ? (
+          <Composer
+            permission={permission}
+            running={active.includes(status)}
+            stopping={stopping}
+            activityPhase={activity?.phase}
+            conversationId={conversationId}
+            draft={draftView.draft}
+            attachments={draftView.attachments}
+            draftController={draftController}
+            onSend={handleSend}
+            onQueue={onQueue}
+            onSteer={onSteer}
+            {...(onAutoSteerPrompt === undefined ? {} : { onAutoSteerPrompt })}
+            {...(onModel === undefined ? {} : { onModel })}
+            onNewConversation={onNewConversation}
+            onCompact={onCompact}
+            onStop={onStop}
+          />
+        ) : null}
+      </div>
     </section>
   );
 }

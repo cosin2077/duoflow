@@ -1,5 +1,3 @@
-import { setRpcTargetTab } from "../../platform/messaging/client";
-
 export interface FollowedTab {
   id: number;
   windowId?: number | undefined;
@@ -26,7 +24,6 @@ export const chromeActiveTabSource: ActiveTabSource = {
       if (!active) return;
       const followed = toFollowed(tab);
       currentId = followed?.id;
-      setRpcTargetTab(currentId);
       listener(followed);
     };
     const refresh = () => {
@@ -57,7 +54,6 @@ export const chromeActiveTabSource: ActiveTabSource = {
     chrome.tabs.onUpdated.addListener(onUpdated);
     return () => {
       active = false;
-      setRpcTargetTab(undefined);
       chrome.tabs.onActivated.removeListener(onActivated);
       chrome.tabs.onUpdated.removeListener(onUpdated);
     };

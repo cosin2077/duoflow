@@ -8,12 +8,14 @@ import {
   type ConversationId,
   ConversationSchema,
   createId,
+  SettingsSnapshotSchema,
 } from "@web-assist/contracts";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { AgentSource } from "../agent/source";
 import { createMemoryArtifactSource } from "../artifacts/source";
 import type { ConversationPermissionProps } from "../chat/ConversationPermission";
 import { createMemoryConversationDraftSource } from "../chat/draft-source";
+import { projectPublicSettings } from "../settings/public";
 import type { ActiveTabSource, FollowedTab } from "./active-tab";
 import { SidePanelChat } from "./SidePanelChat";
 
@@ -80,6 +82,7 @@ function snapshot(
 function source(overrides: Partial<AgentSource>): AgentSource {
   const base = {
     current: vi.fn(async () => undefined),
+    create: vi.fn(async (conversationId) => snapshot(1, "created", [], conversationId)),
     list: vi.fn(async () => []),
     get: vi.fn(async () => undefined),
     start: vi.fn(async () => snapshot(1, "running", ["hi"])),
@@ -108,7 +111,114 @@ const props = () => ({
 });
 
 describe("SidePanelChat", () => {
-  it("shows the followed tab's current conversation and switches with the active tab", async () => {
+  it("keeps the last completion update while saving before a failed task switch", async () => {
+    const running = snapshot(1, "running", ["运行中的任务"]);
+    const completed = snapshot(
+      1,
+      "completed",
+      ["运行中的任务", "最终结果已到达"],
+      running.conversation.id,
+    );
+    completed.run.id = running.run.id;
+    const other = snapshot(1, "completed", ["已删除的任务"]);
+    let update: Parameters<AgentSource["subscribe"]>[0] = () => undefined;
+    const agent = source({
+      current: async () => running,
+      get: async (id) => (id === running.run.id ? completed : undefined),
+      subscribe(listener) {
+        update = listener;
+        return () => undefined;
+      },
+    });
+    const dependencies = props();
+    const tabSource = tabs();
+    const view = render(
+      <SidePanelChat {...dependencies} agentSource={agent} tabSource={tabSource} />,
+    );
+    await waitFor(() =>
+      expect(screen.getByText("运行中的任务", { selector: ".wa-message-content" })).toBeVisible(),
+    );
+    let release: (() => void) | undefined;
+    const get = dependencies.draftSource.get.bind(dependencies.draftSource);
+    vi.spyOn(dependencies.draftSource, "get").mockImplementationOnce(async (id) => {
+      await new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      return get(id);
+    });
+    view.rerender(
+      <SidePanelChat
+        {...dependencies}
+        agentSource={agent}
+        tabSource={tabSource}
+        request={{ kind: "open", requestId: 1, run: other.run }}
+      />,
+    );
+    await waitFor(() => expect(release).toBeDefined());
+    act(() => update(completed.run));
+    // Cross the stream's coalescing window while the draft save is still pending.
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 180));
+    });
+    await act(async () => release?.());
+    expect(await screen.findByText("找不到这个会话")).toBeVisible();
+    expect(await screen.findByText("最终结果已到达")).toBeVisible();
+  });
+
+  it("keeps a new task isolated from a delayed old stream receipt and later old events", async () => {
+    const old = snapshot(1, "completed", ["旧任务", "迟到的旧回复"]);
+    let update: Parameters<AgentSource["subscribe"]>[0] = () => undefined;
+    let finish: ((value: AgentSessionSnapshot) => void) | undefined;
+    const get = vi
+      .fn<AgentSource["get"]>()
+      .mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            finish = resolve;
+          }),
+      )
+      .mockResolvedValue(old);
+    const start = vi.fn<AgentSource["start"]>(async (_text, _runId, _ids, _mode, conversationId) =>
+      snapshot(1, "running", ["新任务"], conversationId),
+    );
+    const agent = source({
+      current: async () => old,
+      get,
+      start,
+      subscribe(listener) {
+        update = listener;
+        return () => undefined;
+      },
+    });
+    const dependencies = props();
+    const tabSource = tabs();
+    const view = render(
+      <SidePanelChat {...dependencies} agentSource={agent} tabSource={tabSource} />,
+    );
+    expect(await screen.findByText("迟到的旧回复")).toBeVisible();
+    act(() => update(old.run));
+    await waitFor(() => expect(finish).toBeDefined());
+    view.rerender(
+      <SidePanelChat
+        {...dependencies}
+        agentSource={agent}
+        tabSource={tabSource}
+        request={{ kind: "new", requestId: 1 }}
+      />,
+    );
+    await waitFor(() => expect(screen.queryByText("迟到的旧回复")).not.toBeInTheDocument());
+    const user = userEvent.setup();
+    await user.type(screen.getByRole("textbox", { name: "给 Agent 的指令" }), "新任务");
+    await act(async () => finish?.(old));
+    expect(screen.queryByText("迟到的旧回复")).not.toBeInTheDocument();
+    act(() => update(old.run));
+    expect(screen.queryByText("迟到的旧回复")).not.toBeInTheDocument();
+    await user.keyboard("{Enter}");
+    await waitFor(() => expect(start).toHaveBeenCalledOnce());
+    expect(start.mock.calls[0]?.[4]).not.toBe(old.conversation.id);
+  });
+
+  it("keeps a selected result when browsing another tab until the user switches tasks", async () => {
     const first = snapshot(1, "completed", ["总结页面", "这是摘要"]);
     const second = snapshot(2, "completed", ["第二个标签页", "另一段回复"]);
     const tabSource = tabs();
@@ -117,7 +227,10 @@ describe("SidePanelChat", () => {
     render(<SidePanelChat {...props()} agentSource={agent} tabSource={tabSource} />);
     expect(await screen.findByText("这是摘要")).toBeInTheDocument();
     current = second;
-    tabSource.emit({ id: 2, title: "Tab 2" });
+    act(() => tabSource.emit({ id: 2, title: "Tab 2" }));
+    expect(screen.getByText("这是摘要")).toBeInTheDocument();
+    expect(screen.getByText(/正在浏览：Tab 2/u)).toBeInTheDocument();
+    await userEvent.setup().click(screen.getByRole("button", { name: "切换到当前网页" }));
     expect(await screen.findByText("另一段回复")).toBeInTheDocument();
     expect(screen.queryByText("这是摘要")).not.toBeInTheDocument();
   });
@@ -130,6 +243,93 @@ describe("SidePanelChat", () => {
     await user.type(input, "帮我总结{Enter}");
     await waitFor(() => expect(start).toHaveBeenCalled());
     expect(start.mock.calls[0]?.[0]).toBe("帮我总结");
+  });
+
+  it("guides an unconfigured user to connect a model while retaining the instruction", async () => {
+    const user = userEvent.setup();
+    const start = vi.fn();
+    const openSettings = vi.fn();
+    const readinessSource = {
+      load: async () =>
+        projectPublicSettings(SettingsSnapshotSchema.parse({ providers: { profiles: [] } })),
+    };
+    render(
+      <SidePanelChat
+        {...props()}
+        agentSource={source({ start })}
+        tabSource={tabs()}
+        readinessSource={readinessSource}
+        onOpenSettings={openSettings}
+      />,
+    );
+    const input = await screen.findByRole("textbox", { name: "给 Agent 的指令" });
+    await user.type(input, "先保留这个任务{Enter}");
+    await user.click(await screen.findByRole("button", { name: "连接模型" }));
+    expect(openSettings).toHaveBeenCalledOnce();
+    expect(input).toHaveValue("先保留这个任务");
+    expect(start).not.toHaveBeenCalled();
+  });
+
+  it("uses extension readiness for a tab-less native panel rather than content-only settings", async () => {
+    const defaults = SettingsSnapshotSchema.parse({ providers: { profiles: [] } });
+    const sendMessage = vi.fn(async (request: { id: string; method: string }) => ({
+      version: 1,
+      id: request.id,
+      ok: request.method === "system.readiness",
+      ...(request.method === "system.readiness"
+        ? {
+            value: {
+              providerConfigured: false,
+              historyDisplayMode: "context",
+              showUsageStats: false,
+              maxTurns: 2000,
+              contextWindow: 128000,
+              shortcuts: defaults.shortcuts,
+            },
+          }
+        : {
+            error: {
+              code: "PERMISSION_DENIED",
+              message: "Content document required",
+              retryable: false,
+            },
+          }),
+    }));
+    vi.stubGlobal("chrome", { runtime: { sendMessage } });
+    try {
+      render(
+        <SidePanelChat
+          {...props()}
+          agentSource={source({})}
+          tabSource={tabs()}
+          onOpenSettings={vi.fn()}
+        />,
+      );
+      expect(await screen.findByRole("button", { name: "连接模型" })).toBeVisible();
+      expect(sendMessage).toHaveBeenCalledWith(
+        expect.objectContaining({ method: "system.readiness" }),
+      );
+    } finally {
+      cleanup();
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("keeps an unsent draft with its target and restores it after an explicit page switch", async () => {
+    const user = userEvent.setup();
+    const tabSource = tabs();
+    render(<SidePanelChat {...props()} agentSource={source({})} tabSource={tabSource} />);
+    await user.type(await screen.findByRole("textbox", { name: "给 Agent 的指令" }), "A页的草稿");
+    act(() => tabSource.emit({ id: 2, title: "Tab 2" }));
+    expect(screen.getByRole("textbox", { name: "给 Agent 的指令" })).toHaveValue("A页的草稿");
+    await user.click(screen.getByRole("button", { name: "切换到当前网页" }));
+    await waitFor(() =>
+      expect(screen.getByRole("textbox", { name: "给 Agent 的指令" })).toHaveValue(""),
+    );
+    act(() => tabSource.emit({ id: 1, title: "Example 页面" }));
+    await waitFor(() =>
+      expect(screen.getByRole("textbox", { name: "给 Agent 的指令" })).toHaveValue("A页的草稿"),
+    );
   });
 
   it("explains when the followed tab cannot host the agent", async () => {

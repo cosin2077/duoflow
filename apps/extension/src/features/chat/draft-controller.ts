@@ -26,6 +26,7 @@ export class ConversationDraftController {
   private readonly views = new Map<ConversationId, ConversationDraftView>();
   private readonly listeners = new Map<ConversationId, Set<DraftViewListener>>();
   private readonly mutations = new Map<ConversationId, Promise<void>>();
+  private readonly writeErrors = new Map<ConversationId, unknown>();
   private readonly optimisticText = new Map<ConversationId, { revision: number; text: string }>();
   private optimisticRevision = 0;
 
@@ -59,7 +60,6 @@ export class ConversationDraftController {
       },
       async (error: unknown) => {
         if (this.optimisticText.get(conversationId)?.revision === revision) {
-          this.optimisticText.delete(conversationId);
           await this.load(conversationId).catch(() => undefined);
         }
         throw error;
@@ -162,10 +162,18 @@ export class ConversationDraftController {
   }
 
   prepareSubmission(conversationId: ConversationId, text: string): Promise<ConversationDraftView> {
+    const submitted = this.optimisticText.get(conversationId);
     return this.serialize(conversationId, async () => {
       const current = await this.source.get(conversationId);
-      if (current.text === text) return this.refreshView(current);
-      return this.refreshView(await this.source.update(conversationId, current.revision, { text }));
+      const draft =
+        current.text === text
+          ? current
+          : await this.source.update(conversationId, current.revision, { text });
+      if (submitted && this.optimisticText.get(conversationId)?.revision === submitted.revision)
+        this.optimisticText.delete(conversationId);
+      const view = await this.refreshView(draft);
+      // Send the saved command, while the UI may already project newer typing.
+      return { ...view, draft };
     });
   }
 
@@ -190,6 +198,28 @@ export class ConversationDraftController {
       listeners.delete(listener);
       if (listeners.size === 0) this.listeners.delete(conversationId);
     };
+  }
+
+  hasPendingChanges(conversationId: ConversationId): boolean {
+    return this.mutations.has(conversationId) || this.optimisticText.has(conversationId);
+  }
+
+  /** Wait for queued text and attachment writes before handing a draft to another view. */
+  async flush(conversationId: ConversationId): Promise<ConversationDraftView> {
+    for (;;) {
+      while (this.mutations.has(conversationId)) {
+        await this.mutations.get(conversationId);
+      }
+      // Attachment writes cannot acknowledge an earlier failed text write.
+      const unsaved = this.optimisticText.get(conversationId);
+      if (unsaved) {
+        await this.setText(conversationId, unsaved.text);
+        continue;
+      }
+      if (this.writeErrors.has(conversationId)) throw this.writeErrors.get(conversationId);
+      const view = await this.load(conversationId);
+      if (!this.hasPendingChanges(conversationId)) return view;
+    }
   }
 
   private mutate(
@@ -240,8 +270,12 @@ export class ConversationDraftController {
     const previous = this.mutations.get(conversationId) ?? Promise.resolve();
     const result = previous.then(operation, operation);
     const settled = result.then(
-      () => undefined,
-      () => undefined,
+      () => {
+        this.writeErrors.delete(conversationId);
+      },
+      (error: unknown) => {
+        this.writeErrors.set(conversationId, error);
+      },
     );
     this.mutations.set(conversationId, settled);
     void settled.finally(() => {
