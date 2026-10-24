@@ -379,10 +379,6 @@ interface PageAnnotationEditorState {
   position: ResearchPopoverPosition;
 }
 
-function sameResearchAnchor(left: TextQuoteAnchor, right: TextQuoteAnchor): boolean {
-  return left.exact === right.exact && left.prefix === right.prefix && left.suffix === right.suffix;
-}
-
 function readingAidFromRecord(
   record: Extract<ResearchAnchorRecord, { kind: "translation" | "explanation" }>,
 ): ReadingAidResult | undefined {
@@ -406,7 +402,7 @@ function sameSelectionAnchor(left: TextQuoteAnchor, right: TextQuoteAnchor): boo
 }
 
 function readingAidTaskKey(pageUrl: string, anchor: TextQuoteAnchor): string {
-  return `${normalizePageKey(pageUrl)}\0${anchor.exact}\0${anchor.prefix}\0${anchor.suffix}`;
+  return `${normalizePageKey(pageUrl)}\0${anchor.start}\0${anchor.end}\0${anchor.exact}\0${anchor.prefix}\0${anchor.suffix}`;
 }
 
 function matchesTranslationTarget(
@@ -1738,7 +1734,7 @@ export function PageAgentApp({
             ): record is Extract<ResearchAnchorRecord, { kind: "translation" | "explanation" }> =>
               (record.kind === "translation" || record.kind === "explanation") &&
               record.pageKey === normalizePageKey(input.pageUrl) &&
-              sameResearchAnchor(record.anchor, anchor),
+              sameSelectionAnchor(record.anchor, anchor),
           )
         : undefined;
       if (existing) {
