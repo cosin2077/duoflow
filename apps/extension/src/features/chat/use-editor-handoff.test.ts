@@ -68,6 +68,7 @@ function setup(surface: EditorSurface = "page") {
     ...hook,
     conversation,
     drafts,
+    bridge,
     restore,
     away,
     onError,
@@ -80,6 +81,33 @@ function setup(surface: EditorSurface = "page") {
 }
 
 describe("editor handoff view state", () => {
+  it("keeps the original view pending after failed recovery and permits an explicit retry", async () => {
+    const h = setup();
+    act(() => h.events().connected({ windowId: 1, tabId: 3 }));
+    await waitFor(() => expect(h.result.current.readOnly).toBe(false));
+    await act(async () =>
+      h
+        .events()
+        .prepare(
+          "recovery-failed",
+          "outgoing",
+          h.conversation,
+          undefined,
+          new AbortController().signal,
+        ),
+    );
+    vi.mocked(h.bridge.select).mockRejectedValueOnce(new Error("recovery storage unavailable"));
+    await act(async () => h.events().cancel("recovery-failed"));
+    expect(h.result.current.busy).toBe(true);
+    expect(h.result.current.needsRecovery).toBe(true);
+    expect(h.away).not.toHaveBeenCalled();
+    await act(async () => h.result.current.retryConfirmation());
+    expect(h.result.current.needsRecovery).toBe(false);
+    expect(h.result.current.busy).toBe(false);
+    expect(h.result.current.readOnly).toBe(false);
+    expect(h.away).not.toHaveBeenCalled();
+  });
+
   it("locks the source while preparing and releases it only after a committed receiver acknowledgement", async () => {
     const h = setup();
     act(() => h.events().connected({ windowId: 1, tabId: 3 }));

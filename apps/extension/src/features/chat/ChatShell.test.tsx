@@ -28,6 +28,30 @@ import { useConversationDraft } from "./use-conversation-draft";
 
 afterEach(cleanup);
 
+describe("editor handoff recovery", () => {
+  it("offers retry confirmation while the original editor remains locked", async () => {
+    const { conversationId, controller } = createDraftTestHarness();
+    const retry = vi.fn();
+    render(
+      <ChatShell
+        conversationId={conversationId}
+        draftController={controller}
+        messages={[]}
+        status="created"
+        onSend={vi.fn()}
+        editorDisabled
+        editorBusy
+        onRetryEditor={retry}
+      />,
+    );
+    const button = screen.getByRole("button", { name: "重试确认" });
+    expect(button).toBeEnabled();
+    expect(screen.queryByRole("textbox", { name: "给 Agent 的指令" })).not.toBeInTheDocument();
+    await userEvent.setup().click(button);
+    expect(retry).toHaveBeenCalledOnce();
+  });
+});
+
 function message(role: "user" | "assistant" | "system" | "tool", content: string) {
   return CanonicalMessageSchema.parse({
     id: createId("message"),

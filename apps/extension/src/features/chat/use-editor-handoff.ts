@@ -39,6 +39,8 @@ export function useEditorHandoff(options: {
   const connected = useRef(false);
   const [epoch, setEpoch] = useState(0);
   const [busy, setBusy] = useState(false);
+  const [needsRecovery, setNeedsRecovery] = useState(false);
+  const retrying = useRef(false);
   const [state, setState] = useState<{
     conversationId: EditorOwner["conversationId"];
     owner?: EditorOwner;
@@ -58,6 +60,7 @@ export function useEditorHandoff(options: {
     const prepared = pending.current.get(owner.transferId);
     if (!prepared || prepared.conversation.conversationId !== owner.conversationId) return;
     pending.current.delete(owner.transferId);
+    if (pending.current.size === 0) setNeedsRecovery(false);
     if (incomingId.current === owner.transferId) incomingId.current = undefined;
     setBusy(pending.current.size > 0);
     if (!ourOwner(owner) && latest.current.run?.conversationId === owner.conversationId)
@@ -78,6 +81,7 @@ export function useEditorHandoff(options: {
         incomingId.current = undefined;
       }
       pending.current.delete(id);
+      if (pending.current.size === 0) setNeedsRecovery(false);
       setBusy(pending.current.size > 0);
       if (owner && latest.current.run?.conversationId === owner.conversationId)
         setState({ conversationId: owner.conversationId, owner });
@@ -86,6 +90,7 @@ export function useEditorHandoff(options: {
       else setState(undefined);
       setEpoch((n) => n + 1);
     } catch {
+      setNeedsRecovery(true);
       latest.current.onError("交接状态尚未确认，草稿仍保留。请稍后重试或刷新界面。");
     }
   };
@@ -175,6 +180,17 @@ export function useEditorHandoff(options: {
   return {
     available,
     busy,
+    needsRecovery,
+    async retryConfirmation() {
+      if (retrying.current) return;
+      retrying.current = true;
+      setNeedsRecovery(false);
+      try {
+        await Promise.all([...pending.current.keys()].map((id) => reconcile.current(id)));
+      } finally {
+        retrying.current = false;
+      }
+    },
     readOnly,
     pending:
       available &&

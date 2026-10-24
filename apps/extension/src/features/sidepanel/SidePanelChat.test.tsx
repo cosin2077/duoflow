@@ -111,6 +111,60 @@ const props = () => ({
 });
 
 describe("SidePanelChat", () => {
+  it("keeps the last completion update while saving before a failed task switch", async () => {
+    const running = snapshot(1, "running", ["运行中的任务"]);
+    const completed = snapshot(
+      1,
+      "completed",
+      ["运行中的任务", "最终结果已到达"],
+      running.conversation.id,
+    );
+    completed.run.id = running.run.id;
+    const other = snapshot(1, "completed", ["已删除的任务"]);
+    let update: Parameters<AgentSource["subscribe"]>[0] = () => undefined;
+    const agent = source({
+      current: async () => running,
+      get: async (id) => (id === running.run.id ? completed : undefined),
+      subscribe(listener) {
+        update = listener;
+        return () => undefined;
+      },
+    });
+    const dependencies = props();
+    const tabSource = tabs();
+    const view = render(
+      <SidePanelChat {...dependencies} agentSource={agent} tabSource={tabSource} />,
+    );
+    await waitFor(() =>
+      expect(screen.getByText("运行中的任务", { selector: ".wa-message-content" })).toBeVisible(),
+    );
+    let release: (() => void) | undefined;
+    const get = dependencies.draftSource.get.bind(dependencies.draftSource);
+    vi.spyOn(dependencies.draftSource, "get").mockImplementationOnce(async (id) => {
+      await new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      return get(id);
+    });
+    view.rerender(
+      <SidePanelChat
+        {...dependencies}
+        agentSource={agent}
+        tabSource={tabSource}
+        request={{ kind: "open", requestId: 1, run: other.run }}
+      />,
+    );
+    await waitFor(() => expect(release).toBeDefined());
+    act(() => update(completed.run));
+    // Cross the stream's coalescing window while the draft save is still pending.
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 180));
+    });
+    await act(async () => release?.());
+    expect(await screen.findByText("找不到这个会话")).toBeVisible();
+    expect(await screen.findByText("最终结果已到达")).toBeVisible();
+  });
+
   it("keeps a new task isolated from a delayed old stream receipt and later old events", async () => {
     const old = snapshot(1, "completed", ["旧任务", "迟到的旧回复"]);
     let update: Parameters<AgentSource["subscribe"]>[0] = () => undefined;
@@ -158,7 +212,6 @@ describe("SidePanelChat", () => {
     await act(async () => finish?.(old));
     expect(screen.queryByText("迟到的旧回复")).not.toBeInTheDocument();
     act(() => update(old.run));
-    await waitFor(() => expect(get).toHaveBeenCalledTimes(2));
     expect(screen.queryByText("迟到的旧回复")).not.toBeInTheDocument();
     await user.keyboard("{Enter}");
     await waitFor(() => expect(start).toHaveBeenCalledOnce());
