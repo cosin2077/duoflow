@@ -175,7 +175,7 @@ test("loads the fixed 128px brand locally and uses it for all installed icons wi
     expect(bytes.readUInt32BE(20)).toBe(size);
     if (size === 128)
       expect(createHash("sha256").update(bytes).digest("hex")).toBe(
-        "7acc09409be450128a17a7405d4b26953dc98ff3259e0a77d636bd237e6c6543",
+        "e27db103b7a4119205c2d40e685b5b7d84538eeaa391a2f0b339939e6b186860",
       );
   }
   expect(failures).toEqual([]);
