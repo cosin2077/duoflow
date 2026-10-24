@@ -62,17 +62,15 @@ function extensionReadiness(shortcuts: typeof defaultShortcuts = defaultShortcut
 afterEach(cleanup);
 
 describe("selection card ownership", () => {
-  const passages: HTMLElement[] = [];
   const passage = (text: string) => {
     const element = document.createElement("p");
     element.textContent = text;
     document.body.append(element);
-    passages.push(element);
     return element;
   };
   afterEach(() => {
     cleanup();
-    for (const element of passages.splice(0)) element.remove();
+    document.body.replaceChildren();
     document.getSelection()?.removeAllRanges();
   });
 
@@ -188,6 +186,221 @@ describe("selection card ownership", () => {
       "A late answer",
     );
     expect(screen.getByRole("textbox", { name: "围绕选区提问" })).toHaveValue("B unsent draft");
+  });
+
+  it.each(["succeeds", "fails"])(
+    "keeps a later Inline selection when an earlier /new request %s",
+    async (outcome) => {
+      const first = passage("First selection A");
+      const second = passage("Second selection B");
+      const pending = Promise.withResolvers<AgentSessionSnapshot>();
+      const agents = agentSource({
+        create: vi
+          .fn()
+          .mockResolvedValueOnce(session("created", []))
+          .mockReturnValueOnce(pending.promise)
+          .mockResolvedValueOnce(session("created", [])),
+      });
+      const user = userEvent.setup();
+      render(<PageAgentApp agentSource={agents} researchSource={researchSource()} />);
+      selectPassage(first);
+      await user.click(await screen.findByRole("button", { name: "询问 Inline Agent" }));
+      await user.type(await screen.findByRole("textbox", { name: "围绕选区提问" }), "/new");
+      await user.click(screen.getByRole("button", { name: "发送 Inline 问题" }));
+      await waitFor(() => expect(agents.create).toHaveBeenCalledTimes(2));
+      selectPassage(second);
+      await user.click(await screen.findByRole("button", { name: "询问 Inline Agent" }));
+      await waitFor(() => expect(agents.create).toHaveBeenCalledTimes(3));
+      expect(await screen.findByRole("dialog", { name: "Inline Agent" })).toHaveTextContent(
+        "Second selection B",
+      );
+      await user.type(screen.getByRole("textbox", { name: "围绕选区提问" }), "B unsent draft");
+      await act(async () => {
+        if (outcome === "succeeds") pending.resolve(session("created", []));
+        else pending.reject(new Error("A new conversation failed"));
+      });
+      const card = screen.getByRole("dialog", { name: "Inline Agent" });
+      expect(card).toHaveTextContent("Second selection B");
+      expect(card).not.toHaveTextContent("A new conversation failed");
+      expect(within(card).getByRole("textbox", { name: "围绕选区提问" })).toHaveValue(
+        "B unsent draft",
+      );
+    },
+  );
+
+  it("keeps a reopened saved translation when another same-text request finishes", async () => {
+    const first = passage("A context Shared quote A tail");
+    const second = passage("B context Shared quote B tail");
+    const pending = Promise.withResolvers<{ text: string; model: string }>();
+    const saved = new Map<string, ReturnType<typeof ResearchAnchorRecordSchema.parse>>();
+    const research = researchSource({
+      complete: vi
+        .fn()
+        .mockResolvedValueOnce({ text: "B saved translation", model: "model-b" })
+        .mockReturnValueOnce(pending.promise),
+      createResearchAnchor: vi.fn(async (input) => {
+        const { pageUrl, ...payload } = input;
+        const record = ResearchAnchorRecordSchema.parse({
+          id: createId("research"),
+          ...payload,
+          pageKey: pageUrl,
+          createdAt: 1,
+          updatedAt: 1,
+        });
+        saved.set(record.id, record);
+        return record;
+      }),
+      updateResearchTranslation: vi.fn(async (id, input) => {
+        const current = saved.get(id);
+        if (!current) throw new Error("Missing saved translation fixture");
+        const next = ResearchAnchorRecordSchema.parse({
+          ...current,
+          content: input.content,
+          model: input.model,
+          updatedAt: 2,
+        });
+        saved.set(id, next);
+        return next;
+      }),
+    });
+    const user = userEvent.setup();
+    render(<PageAgentApp researchSource={research} />);
+    selectPassage(second, "Shared quote");
+    await user.click(await screen.findByRole("button", { name: "翻译选中文本" }));
+    expect(await screen.findByText("B saved translation")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "关闭翻译" }));
+    selectPassage(first, "Shared quote");
+    await user.click(await screen.findByRole("button", { name: "翻译选中文本" }));
+    await waitFor(() => expect(research.complete).toHaveBeenCalledTimes(2));
+    await user.click(screen.getByRole("button", { name: "关闭翻译" }));
+    const mark = second.querySelector("mark.wa-research-text");
+    if (!mark) throw new Error("Saved B translation is missing its marker");
+    await user.click(mark);
+    expect(await screen.findByText("B saved translation")).toBeInTheDocument();
+    await act(async () => pending.resolve({ text: "A late translation", model: "model-a" }));
+    await waitFor(() => expect(research.updateResearchTranslation).toHaveBeenCalledTimes(2));
+    expect(screen.getByRole("dialog", { name: "翻译" })).toHaveTextContent("B saved translation");
+    expect(
+      [...saved.values()].map((record) => (record.kind === "agent" ? undefined : record.content)),
+    ).toEqual(["B saved translation", "A late translation"]);
+  });
+
+  it("saves a late translation to its original page without adding its marker to a new SPA page", async () => {
+    const originalUrl = location.href;
+    const pageA = new URL("/ownership-page-a", originalUrl).href;
+    const pageB = new URL("/ownership-page-b", originalUrl).href;
+    history.replaceState({}, "", pageA);
+    const article = passage("A passage shared by both SPA pages");
+    const pending = Promise.withResolvers<{ text: string; model: string }>();
+    let record: ReturnType<typeof ResearchAnchorRecordSchema.parse> | undefined;
+    const research = researchSource({
+      complete: vi.fn(() => pending.promise),
+      createResearchAnchor: vi.fn(async (input) => {
+        const { pageUrl, ...payload } = input;
+        record = ResearchAnchorRecordSchema.parse({
+          id: createId("research"),
+          ...payload,
+          pageKey: pageUrl,
+          createdAt: 1,
+          updatedAt: 1,
+        });
+        return record;
+      }),
+      updateResearchTranslation: vi.fn(async (id, input) => {
+        if (!record || record.id !== id) throw new Error("Unknown original-page anchor");
+        record = ResearchAnchorRecordSchema.parse({
+          ...record,
+          content: input.content,
+          model: input.model,
+          updatedAt: 2,
+        });
+        return record;
+      }),
+    });
+    const user = userEvent.setup();
+    try {
+      render(<PageAgentApp researchSource={research} />);
+      selectPassage(article);
+      await user.click(await screen.findByRole("button", { name: "翻译选中文本" }));
+      await waitFor(() => expect(research.complete).toHaveBeenCalledOnce());
+      await waitFor(() => expect(article.querySelector("mark.wa-research-text")).not.toBeNull());
+      act(() => {
+        history.pushState({}, "", pageB);
+        window.dispatchEvent(new PopStateEvent("popstate"));
+      });
+      await waitFor(() => expect(research.listResearchAnchors).toHaveBeenCalledWith(pageB));
+      await waitFor(() => expect(article.querySelector("mark.wa-research-text")).toBeNull());
+      await act(async () =>
+        pending.resolve({ text: "A result saved after navigation", model: "model-a" }),
+      );
+      await waitFor(() => expect(research.updateResearchTranslation).toHaveBeenCalledOnce());
+      expect(record).toMatchObject({ pageKey: pageA, content: "A result saved after navigation" });
+      expect(article.querySelector("mark.wa-research-text")).toBeNull();
+      expect(screen.queryByRole("dialog", { name: "翻译" })).not.toBeInTheDocument();
+    } finally {
+      await act(async () =>
+        pending.resolve({ text: "A result saved after navigation", model: "model-a" }),
+      );
+      history.replaceState({}, "", originalUrl);
+    }
+  });
+
+  it("finishes a pending translation reopened from its own marker after a hash-only navigation", async () => {
+    const originalUrl = location.href;
+    const article = passage("Pending translation to reopen");
+    const pending = Promise.withResolvers<{ text: string; model: string }>();
+    let saved: ReturnType<typeof ResearchAnchorRecordSchema.parse> | undefined;
+    const research = researchSource({
+      complete: vi.fn(() => pending.promise),
+      createResearchAnchor: vi.fn(async (input) => {
+        const { pageUrl, ...payload } = input;
+        saved = ResearchAnchorRecordSchema.parse({
+          id: createId("research"),
+          ...payload,
+          pageKey: pageUrl,
+          createdAt: 1,
+          updatedAt: 1,
+        });
+        return saved;
+      }),
+      updateResearchTranslation: vi.fn(async (id, input) => {
+        if (!saved || saved.id !== id) throw new Error("Missing pending translation");
+        saved = ResearchAnchorRecordSchema.parse({
+          ...saved,
+          content: input.content,
+          model: input.model,
+          updatedAt: 2,
+        });
+        return saved;
+      }),
+    });
+    const user = userEvent.setup();
+    try {
+      render(<PageAgentApp researchSource={research} />);
+      selectPassage(article);
+      await user.click(await screen.findByRole("button", { name: "翻译选中文本" }));
+      await waitFor(() => expect(research.complete).toHaveBeenCalledOnce());
+      await user.click(screen.getByRole("button", { name: "关闭翻译" }));
+      const marker = article.querySelector("mark.wa-research-text");
+      if (!marker) throw new Error("Missing pending translation marker");
+      await user.click(marker);
+      expect(await screen.findByRole("dialog", { name: "翻译" })).toBeInTheDocument();
+      act(() => {
+        history.pushState({}, "", `${originalUrl}#same-page-section`);
+        window.dispatchEvent(new PopStateEvent("popstate"));
+      });
+      expect(screen.getByRole("dialog", { name: "翻译" })).toBeInTheDocument();
+      await act(async () =>
+        pending.resolve({ text: "Reopened translation result", model: "model-a" }),
+      );
+      expect(await screen.findByText("Reopened translation result")).toBeInTheDocument();
+      expect(research.complete).toHaveBeenCalledOnce();
+    } finally {
+      await act(async () =>
+        pending.resolve({ text: "Reopened translation result", model: "model-a" }),
+      );
+      history.replaceState({}, "", originalUrl);
+    }
   });
 });
 
@@ -1239,15 +1452,13 @@ describe("PageAgentApp agent workflow", () => {
       provenance: { source: "user" },
       tombstone: false,
     });
-    const annotationsLoaded = Promise.withResolvers<PageAnnotationRecord[]>();
     const source = researchSource({
-      listPageAnnotations: vi.fn(() => annotationsLoaded.promise),
+      listPageAnnotations: vi.fn(async () => [record]),
       updatePageAnnotation: vi.fn(async () => {
         throw new Error("REVISION_CONFLICT");
       }),
     });
     render(<PageAgentApp researchSource={source} />);
-    await act(async () => annotationsLoaded.resolve([record]));
 
     fireEvent.pointerUp(document);
     await userEvent.click(await screen.findByRole("button", { name: "添加批注" }));
