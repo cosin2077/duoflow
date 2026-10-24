@@ -35,6 +35,19 @@ const defaultShortcuts = SettingsSnapshotSchema.parse({
   providers: { profiles: [] },
 }).shortcuts;
 
+function selectPassage(element: HTMLElement, selectedText = element.textContent ?? "") {
+  const text = element.firstChild;
+  if (!(text instanceof Text)) throw new Error("Selection fixture has no text");
+  const start = text.data.indexOf(selectedText);
+  if (start < 0) throw new Error("Selection fixture does not contain the requested text");
+  const range = document.createRange();
+  range.setStart(text, start);
+  range.setEnd(text, start + selectedText.length);
+  document.getSelection()?.removeAllRanges();
+  document.getSelection()?.addRange(range);
+  fireEvent.pointerUp(document);
+}
+
 function extensionReadiness(shortcuts: typeof defaultShortcuts = defaultShortcuts) {
   return {
     providerConfigured: true,
@@ -47,6 +60,136 @@ function extensionReadiness(shortcuts: typeof defaultShortcuts = defaultShortcut
 }
 
 afterEach(cleanup);
+
+describe("selection card ownership", () => {
+  const passages: HTMLElement[] = [];
+  const passage = (text: string) => {
+    const element = document.createElement("p");
+    element.textContent = text;
+    document.body.append(element);
+    passages.push(element);
+    return element;
+  };
+  afterEach(() => {
+    cleanup();
+    for (const element of passages.splice(0)) element.remove();
+    document.getSelection()?.removeAllRanges();
+  });
+
+  it("keeps the latest Inline selection when draft creation replies arrive out of order", async () => {
+    const first = passage("First selection A");
+    const second = passage("Second selection B");
+    const createA = Promise.withResolvers<AgentSessionSnapshot>();
+    const createB = Promise.withResolvers<AgentSessionSnapshot>();
+    const agents = agentSource({
+      create: vi.fn().mockReturnValueOnce(createA.promise).mockReturnValueOnce(createB.promise),
+    });
+    const research = researchSource();
+    const user = userEvent.setup();
+    render(<PageAgentApp agentSource={agents} researchSource={research} />);
+    selectPassage(first);
+    await user.click(await screen.findByRole("button", { name: "询问 Inline Agent" }));
+    await waitFor(() => expect(agents.create).toHaveBeenCalledTimes(1));
+    selectPassage(second);
+    await user.click(await screen.findByRole("button", { name: "询问 Inline Agent" }));
+    await waitFor(() => expect(agents.create).toHaveBeenCalledTimes(2));
+    await act(async () => createB.resolve(session("created", [])));
+    expect(await screen.findByRole("dialog", { name: "Inline Agent" })).toHaveTextContent(
+      "Second selection B",
+    );
+    await act(async () => createA.resolve(session("created", [])));
+    await waitFor(() => expect(research.createResearchAnchor).toHaveBeenCalledTimes(2));
+    expect(screen.getByRole("dialog", { name: "Inline Agent" })).toHaveTextContent(
+      "Second selection B",
+    );
+  });
+
+  it.each(["closed", "another selection"])(
+    "does not restore an old Inline card after its start fails while %s is current",
+    async (destination) => {
+      const first = passage("First selection A");
+      const second = passage("Second selection B");
+      const pending = Promise.withResolvers<AgentSessionSnapshot>();
+      const agents = agentSource({ start: vi.fn(() => pending.promise) });
+      const user = userEvent.setup();
+      render(<PageAgentApp agentSource={agents} researchSource={researchSource()} />);
+      selectPassage(first);
+      await user.click(await screen.findByRole("button", { name: "询问 Inline Agent" }));
+      await user.type(await screen.findByRole("textbox", { name: "围绕选区提问" }), "Question A");
+      await user.click(screen.getByRole("button", { name: "发送 Inline 问题" }));
+      await waitFor(() => expect(agents.start).toHaveBeenCalledOnce());
+      await user.click(screen.getByRole("button", { name: "关闭 Inline Agent" }));
+      if (destination === "another selection") {
+        selectPassage(second);
+        await user.click(await screen.findByRole("button", { name: "询问 Inline Agent" }));
+        expect(await screen.findByRole("dialog", { name: "Inline Agent" })).toHaveTextContent(
+          "Second selection B",
+        );
+      }
+      await act(async () => pending.reject(new Error("Start A failed")));
+      if (destination === "closed") {
+        expect(screen.queryByRole("dialog", { name: "Inline Agent" })).not.toBeInTheDocument();
+      } else {
+        expect(screen.getByRole("dialog", { name: "Inline Agent" })).toHaveTextContent(
+          "Second selection B",
+        );
+      }
+    },
+  );
+
+  it("keeps a different same-text Inline conversation isolated from a late start result", async () => {
+    const first = passage("A context Shared inline A tail");
+    const second = passage("B context Shared inline B tail");
+    const firstSession = session("created", []);
+    const secondSession = session("created", []);
+    const pending = Promise.withResolvers<AgentSessionSnapshot>();
+    const agents = agentSource({
+      create: vi.fn().mockResolvedValueOnce(firstSession).mockResolvedValueOnce(secondSession),
+      start: vi.fn(() => pending.promise),
+    });
+    const drafts = createMemoryConversationDraftSource();
+    const consume = vi.spyOn(drafts, "consume");
+    const user = userEvent.setup();
+    render(
+      <PageAgentApp agentSource={agents} researchSource={researchSource()} draftSource={drafts} />,
+    );
+    selectPassage(first, "Shared inline");
+    await user.click(await screen.findByRole("button", { name: "询问 Inline Agent" }));
+    await user.type(await screen.findByRole("textbox", { name: "围绕选区提问" }), "Question A");
+    await user.click(screen.getByRole("button", { name: "发送 Inline 问题" }));
+    await waitFor(() => expect(agents.start).toHaveBeenCalledOnce());
+    await user.click(screen.getByRole("button", { name: "关闭 Inline Agent" }));
+    selectPassage(second, "Shared inline");
+    await user.click(await screen.findByRole("button", { name: "询问 Inline Agent" }));
+    await user.type(await screen.findByRole("textbox", { name: "围绕选区提问" }), "B unsent draft");
+    const answer = CanonicalMessageSchema.parse({
+      id: createId("message"),
+      conversationId: firstSession.conversation.id,
+      role: "assistant",
+      content: "A late answer",
+      createdAt: 4,
+      updatedAt: 4,
+    });
+    await act(async () =>
+      pending.resolve({
+        ...firstSession,
+        run: { ...firstSession.run, status: "completed", revision: 4, updatedAt: 4 },
+        conversation: {
+          ...firstSession.conversation,
+          messageIds: [answer.id],
+          revision: 4,
+          updatedAt: 4,
+        },
+        messages: [answer],
+      }),
+    );
+    await waitFor(() => expect(consume).toHaveBeenCalledOnce());
+    expect(screen.getByRole("dialog", { name: "Inline Agent" })).not.toHaveTextContent(
+      "A late answer",
+    );
+    expect(screen.getByRole("textbox", { name: "围绕选区提问" })).toHaveValue("B unsent draft");
+  });
+});
 
 function session(
   status: "created" | "running" | "waiting_model" | "paused" | "completed" | "failed" | "aborted",
