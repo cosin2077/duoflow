@@ -20,7 +20,7 @@ export interface EditorRuntimePort extends ClientRuntimePort {
 }
 
 export function createEditorOwnerStore(
-  storage: Pick<chrome.storage.SessionStorageArea, "get" | "set">,
+  storage: Pick<chrome.storage.SessionStorageArea, "get" | "set" | "remove">,
 ): EditorOwnerStore {
   const key = (id: EditorOwner["conversationId"]) => `web-assist.editor-owner.${id}`;
   return {
@@ -31,6 +31,9 @@ export function createEditorOwnerStore(
     },
     async set(owner) {
       await storage.set({ [key(owner.conversationId)]: owner });
+    },
+    async delete(id) {
+      await storage.remove(key(id));
     },
   };
 }

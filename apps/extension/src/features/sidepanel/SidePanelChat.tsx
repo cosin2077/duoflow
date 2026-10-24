@@ -69,9 +69,8 @@ export interface SidePanelChatProps {
 }
 
 /**
- * Side Panel primary chat surface: follows the active browser tab and drives the
- * same ChatShell used by the in-page main panel (userscript parity), with all
- * agent RPCs bound to the followed tab.
+ * Follow the active browser tab while idle; keep selected work and bind Agent
+ * requests to its target while the user browses elsewhere.
  */
 export function SidePanelChat({
   agentSource,
@@ -255,11 +254,15 @@ export function SidePanelChat({
       timer = undefined;
       const runId = pendingRunId;
       pendingRunId = undefined;
-      if (!runId) return;
+      if (!runId || editorStatus.current.busy) return;
+      const version = currentReadVersion.current;
+      const conversation = sessionRef.current?.conversation.id ?? draftIdRef.current;
       void source
         .get(runId as AgentSessionSnapshot["run"]["id"])
         .then((snapshot) => {
           if (!snapshot || snapshot.run.target?.tabId !== tabRef.current?.id) return;
+          if (version !== currentReadVersion.current || snapshot.conversation.id !== conversation)
+            return;
           const current = sessionRef.current;
           if (
             !current ||
@@ -267,6 +270,7 @@ export function SidePanelChat({
             current.conversation.id === snapshot.conversation.id
           ) {
             currentReadVersion.current += 1;
+            sessionRef.current = snapshot;
             setSession(snapshot);
           }
           if (tabRef.current?.id !== undefined) void refreshHistory(tabRef.current.id);

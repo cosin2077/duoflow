@@ -111,6 +111,60 @@ const props = () => ({
 });
 
 describe("SidePanelChat", () => {
+  it("keeps a new task isolated from a delayed old stream receipt and later old events", async () => {
+    const old = snapshot(1, "completed", ["旧任务", "迟到的旧回复"]);
+    let update: Parameters<AgentSource["subscribe"]>[0] = () => undefined;
+    let finish: ((value: AgentSessionSnapshot) => void) | undefined;
+    const get = vi
+      .fn<AgentSource["get"]>()
+      .mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            finish = resolve;
+          }),
+      )
+      .mockResolvedValue(old);
+    const start = vi.fn<AgentSource["start"]>(async (_text, _runId, _ids, _mode, conversationId) =>
+      snapshot(1, "running", ["新任务"], conversationId),
+    );
+    const agent = source({
+      current: async () => old,
+      get,
+      start,
+      subscribe(listener) {
+        update = listener;
+        return () => undefined;
+      },
+    });
+    const dependencies = props();
+    const tabSource = tabs();
+    const view = render(
+      <SidePanelChat {...dependencies} agentSource={agent} tabSource={tabSource} />,
+    );
+    expect(await screen.findByText("迟到的旧回复")).toBeVisible();
+    act(() => update(old.run));
+    await waitFor(() => expect(finish).toBeDefined());
+    view.rerender(
+      <SidePanelChat
+        {...dependencies}
+        agentSource={agent}
+        tabSource={tabSource}
+        request={{ kind: "new", requestId: 1 }}
+      />,
+    );
+    await waitFor(() => expect(screen.queryByText("迟到的旧回复")).not.toBeInTheDocument());
+    const user = userEvent.setup();
+    await user.type(screen.getByRole("textbox", { name: "给 Agent 的指令" }), "新任务");
+    await act(async () => finish?.(old));
+    expect(screen.queryByText("迟到的旧回复")).not.toBeInTheDocument();
+    act(() => update(old.run));
+    await waitFor(() => expect(get).toHaveBeenCalledTimes(2));
+    expect(screen.queryByText("迟到的旧回复")).not.toBeInTheDocument();
+    await user.keyboard("{Enter}");
+    await waitFor(() => expect(start).toHaveBeenCalledOnce());
+    expect(start.mock.calls[0]?.[4]).not.toBe(old.conversation.id);
+  });
+
   it("keeps a selected result when browsing another tab until the user switches tasks", async () => {
     const first = snapshot(1, "completed", ["总结页面", "这是摘要"]);
     const second = snapshot(2, "completed", ["第二个标签页", "另一段回复"]);

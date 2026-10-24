@@ -81,6 +81,45 @@ function setup() {
 }
 
 describe("ConversationDraftController", () => {
+  it.each(["add", "remove"] as const)(
+    "flush persists failed text even after a successful %s attachment operation",
+    async (operation) => {
+      const { source, artifactSource, controller } = setup();
+      const conversationId = createId("conversation");
+      await controller.setText(conversationId, "saved");
+      const attached = await controller.addFiles(conversationId, [new File(["a"], "old.txt")]);
+      vi.spyOn(source, "update").mockRejectedValueOnce(new Error("storage failed"));
+      await expect(controller.setText(conversationId, "UNSAVED")).rejects.toThrow("storage failed");
+      if (operation === "add") {
+        await controller.addFiles(conversationId, [new File(["b"], "new.txt")]);
+      } else {
+        const id = attached.draft.artifactIds[0];
+        if (!id) throw new Error("missing fixture attachment");
+        await controller.removeAttachment(conversationId, id);
+      }
+      const flushed = await controller.flush(conversationId);
+      const receiver = new ConversationDraftController(source, artifactSource);
+      const received = await receiver.load(conversationId);
+      expect(received.draft).toEqual(flushed.draft);
+      expect(received.draft.text).toBe("UNSAVED");
+    },
+  );
+
+  it("rejects flush when attachment success is followed by another failed text retry", async () => {
+    const { source, controller } = setup();
+    const conversationId = createId("conversation");
+    const update = source.update.bind(source);
+    vi.spyOn(source, "update").mockImplementation((id, revision, patch) => {
+      if (patch.text !== undefined) throw new Error("text storage unavailable");
+      return update(id, revision, patch);
+    });
+    await expect(controller.setText(conversationId, "keep this")).rejects.toThrow("text storage");
+    await controller.addFiles(conversationId, [new File(["a"], "saved.txt")]);
+    expect(controller.hasPendingChanges(conversationId)).toBe(true);
+    await expect(controller.flush(conversationId)).rejects.toThrow("text storage");
+    expect((await controller.load(conversationId)).draft.text).toBe("keep this");
+  });
+
   it("does not acknowledge a handoff flush after a draft write failed", async () => {
     const { source, artifactSource } = setup();
     const controller = new ConversationDraftController(

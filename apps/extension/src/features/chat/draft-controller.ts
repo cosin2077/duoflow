@@ -193,20 +193,25 @@ export class ConversationDraftController {
   }
 
   hasPendingChanges(conversationId: ConversationId): boolean {
-    return this.mutations.has(conversationId);
+    return this.mutations.has(conversationId) || this.optimisticText.has(conversationId);
   }
 
   /** Wait for queued text and attachment writes before handing a draft to another view. */
   async flush(conversationId: ConversationId): Promise<ConversationDraftView> {
-    while (this.mutations.has(conversationId)) {
-      await this.mutations.get(conversationId);
-    }
-    if (this.writeErrors.has(conversationId)) {
+    for (;;) {
+      while (this.mutations.has(conversationId)) {
+        await this.mutations.get(conversationId);
+      }
+      // Attachment writes cannot acknowledge an earlier failed text write.
       const unsaved = this.optimisticText.get(conversationId);
-      if (unsaved) return this.setText(conversationId, unsaved.text);
-      throw this.writeErrors.get(conversationId);
+      if (unsaved) {
+        await this.setText(conversationId, unsaved.text);
+        continue;
+      }
+      if (this.writeErrors.has(conversationId)) throw this.writeErrors.get(conversationId);
+      const view = await this.load(conversationId);
+      if (!this.hasPendingChanges(conversationId)) return view;
     }
-    return this.load(conversationId);
   }
 
   private mutate(
