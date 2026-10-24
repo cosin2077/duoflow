@@ -1239,13 +1239,15 @@ describe("PageAgentApp agent workflow", () => {
       provenance: { source: "user" },
       tombstone: false,
     });
+    const annotationsLoaded = Promise.withResolvers<PageAnnotationRecord[]>();
     const source = researchSource({
-      listPageAnnotations: vi.fn(async () => [record]),
+      listPageAnnotations: vi.fn(() => annotationsLoaded.promise),
       updatePageAnnotation: vi.fn(async () => {
         throw new Error("REVISION_CONFLICT");
       }),
     });
     render(<PageAgentApp researchSource={source} />);
+    await act(async () => annotationsLoaded.resolve([record]));
 
     fireEvent.pointerUp(document);
     await userEvent.click(await screen.findByRole("button", { name: "添加批注" }));
