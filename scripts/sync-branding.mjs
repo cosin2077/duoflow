@@ -138,6 +138,7 @@ const targets = [
   ["apps/website/public/og-image.png", socialImage],
   ["media/promo-video/public/web-assist-logo.png", image],
   ["media/promo-video/public/logo.svg", svg],
+  ["media/promo-video/public/web-assist-logo.svg", svg],
 ];
 const mismatches = [];
 for (const [name, expected] of targets) {
