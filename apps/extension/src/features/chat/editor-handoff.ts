@@ -57,6 +57,7 @@ export class EditorHandoffService {
   private readonly queues = new Map<ConversationId, Promise<void>>();
   private readonly arrivals = new Set<() => void>();
   private readonly reservations = new Map<string, string>();
+  private readonly recoveries = new Map<ConversationId, EditorOwner | undefined>();
 
   constructor(
     private readonly dependencies: {
@@ -101,6 +102,7 @@ export class EditorHandoffService {
     this.checkPageTarget(peer, conversation);
     this.selections.set(peerId, conversation.conversationId);
     return this.serialize(conversation.conversationId, async () => {
+      await this.recoverOwnership(conversation.conversationId);
       checkSelection();
       let owner = await this.dependencies.owners.get(conversation.conversationId);
       checkSelection();
@@ -110,7 +112,8 @@ export class EditorHandoffService {
         try {
           checkSelection();
         } catch (error) {
-          await this.dependencies.owners.delete(conversation.conversationId);
+          this.recoveries.set(conversation.conversationId, undefined);
+          await this.recoverOwnership(conversation.conversationId);
           throw error;
         }
         this.publish(owner);
@@ -130,6 +133,8 @@ export class EditorHandoffService {
     this.checkPageTarget(requester, conversation);
     this.selections.set(peerId, conversation.conversationId);
     return this.serialize(conversation.conversationId, async () => {
+      await this.recoverOwnership(conversation.conversationId);
+      this.checkConnected(requester);
       const transferId = crypto.randomUUID();
       const prepared = new Set<EditorPeer>();
       const reserved = new Set<string>();
@@ -178,8 +183,8 @@ export class EditorHandoffService {
         } catch (error) {
           // A UI that disappeared while storage was pending never accepted
           // the commit. Restore durable ownership before cancelling the views.
-          if (previous) await this.dependencies.owners.set(previous);
-          else await this.dependencies.owners.delete(conversation.conversationId);
+          this.recoveries.set(conversation.conversationId, previous);
+          await this.recoverOwnership(conversation.conversationId);
           throw error;
         }
         this.selections.set(destination.id, conversation.conversationId);
@@ -227,6 +232,15 @@ export class EditorHandoffService {
 
   private checkConnected(peer: EditorPeer): void {
     if (this.peers.get(peer.id) !== peer) throw new Error("界面连接已断开，请重试");
+  }
+
+  /** Runs inside the conversation queue; a failed rollback is never a committed owner. */
+  private async recoverOwnership(conversationId: ConversationId): Promise<void> {
+    if (!this.recoveries.has(conversationId)) return;
+    const previous = this.recoveries.get(conversationId);
+    if (previous) await this.dependencies.owners.set(previous);
+    else await this.dependencies.owners.delete(conversationId);
+    this.recoveries.delete(conversationId);
   }
 
   private publish(owner: EditorOwner, participants: Iterable<EditorPeer> = []): void {

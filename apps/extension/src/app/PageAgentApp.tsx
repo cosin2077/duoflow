@@ -3424,6 +3424,12 @@ export function PageAgentApp({
             editorDisabled={startingHandoff || editorHandoff.busy || editorHandoff.readOnly}
             editorBusy={startingHandoff || editorHandoff.busy || editorHandoff.pending}
             {...(editorHandoff.pending ? { editorNotice: "正在确认草稿归属，请稍候…" } : {})}
+            {...(editorHandoff.needsRecovery
+              ? {
+                  editorNotice: "草稿归属尚未确认，原草稿已保留。",
+                  onRetryEditor: editorHandoff.retryConfirmation,
+                }
+              : {})}
             {...(editorHandoff.available
               ? {
                   continueLabel: editorHandoff.readOnly ? "在页面继续" : "在侧栏继续",

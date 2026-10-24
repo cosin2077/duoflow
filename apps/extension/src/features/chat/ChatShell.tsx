@@ -82,6 +82,7 @@ export interface ChatShellProps {
   editorDisabled?: boolean;
   editorBusy?: boolean;
   editorNotice?: string;
+  onRetryEditor?: () => void | Promise<void>;
   continueLabel?: string;
   onContinueElsewhere?: () => void;
   maximized?: boolean;
@@ -199,6 +200,7 @@ export function ChatShell({
   editorDisabled = false,
   editorBusy = false,
   editorNotice,
+  onRetryEditor,
   continueLabel,
   onContinueElsewhere,
   maximized,
@@ -487,6 +489,11 @@ export function ChatShell({
           <span>
             {editorNotice ?? (editorBusy ? "正在保存草稿，请稍候…" : "草稿正在另一界面编辑。")}
           </span>
+          {onRetryEditor ? (
+            <button type="button" onClick={() => void onRetryEditor()}>
+              重试确认
+            </button>
+          ) : null}
           {!editorBusy && onContinueElsewhere ? (
             <button type="button" onClick={onContinueElsewhere}>
               {continueLabel}

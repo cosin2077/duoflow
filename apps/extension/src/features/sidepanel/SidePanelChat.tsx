@@ -136,6 +136,7 @@ export function SidePanelChat({
   const sessionRef = useRef<AgentSessionSnapshot | undefined>(undefined);
   sessionRef.current = session;
   const currentReadVersion = useRef(0);
+  const snapshotReadVersion = useRef(0);
   const editorStatus = useRef({ busy: false, readOnly: false });
   const [changingTask, setChangingTask] = useState(false);
   const targetRef = useRef(tab);
@@ -217,6 +218,7 @@ export function SidePanelChat({
   // Keep selected tasks while browsing; explicit target changes restore cached drafts.
   useEffect(() => {
     const version = ++currentReadVersion.current;
+    const readVersion = ++snapshotReadVersion.current;
     setError(undefined);
     setPendingApproval(undefined);
     if (!source || tab?.id === undefined) return;
@@ -233,7 +235,12 @@ export function SidePanelChat({
           : source.current()
     )
       .then((current) => {
-        if (active && tabRef.current?.id === tabId && currentReadVersion.current === version) {
+        if (
+          active &&
+          tabRef.current?.id === tabId &&
+          currentReadVersion.current === version &&
+          snapshotReadVersion.current === readVersion
+        ) {
           sessionRef.current = current ?? saved;
           setSession(current ?? saved);
         }
@@ -249,19 +256,24 @@ export function SidePanelChat({
   useEffect(() => {
     if (!source) return;
     let timer: ReturnType<typeof setTimeout> | undefined;
-    let pendingRunId: string | undefined;
+    let pendingRun: AgentSessionSnapshot["run"] | undefined;
     const flush = () => {
       timer = undefined;
-      const runId = pendingRunId;
-      pendingRunId = undefined;
-      if (!runId || editorStatus.current.busy) return;
-      const version = currentReadVersion.current;
+      const run = pendingRun;
+      pendingRun = undefined;
       const conversation = sessionRef.current?.conversation.id ?? draftIdRef.current;
+      if (!run || run.conversationId !== conversation) return;
+      const version = currentReadVersion.current;
+      const readVersion = ++snapshotReadVersion.current;
       void source
-        .get(runId as AgentSessionSnapshot["run"]["id"])
+        .get(run.id)
         .then((snapshot) => {
           if (!snapshot || snapshot.run.target?.tabId !== tabRef.current?.id) return;
-          if (version !== currentReadVersion.current || snapshot.conversation.id !== conversation)
+          if (
+            version !== currentReadVersion.current ||
+            readVersion !== snapshotReadVersion.current ||
+            snapshot.conversation.id !== conversation
+          )
             return;
           const current = sessionRef.current;
           if (
@@ -269,7 +281,6 @@ export function SidePanelChat({
             current.run.id === snapshot.run.id ||
             current.conversation.id === snapshot.conversation.id
           ) {
-            currentReadVersion.current += 1;
             sessionRef.current = snapshot;
             setSession(snapshot);
           }
@@ -279,7 +290,9 @@ export function SidePanelChat({
     };
     const unsubscribe = source.subscribe((run) => {
       if (run.target?.tabId === undefined || run.target.tabId !== tabRef.current?.id) return;
-      pendingRunId = run.id;
+      if (run.conversationId !== (sessionRef.current?.conversation.id ?? draftIdRef.current))
+        return;
+      pendingRun = run;
       timer ??= setTimeout(flush, 120);
     });
     return () => {
@@ -637,6 +650,12 @@ export function SidePanelChat({
         editorDisabled={editorStatus.current.busy || handoff.readOnly}
         editorBusy={editorStatus.current.busy || handoff.pending}
         {...(handoff.pending ? { editorNotice: "正在确认草稿归属，请稍候…" } : {})}
+        {...(handoff.needsRecovery
+          ? {
+              editorNotice: "草稿归属尚未确认，原草稿已保留。",
+              onRetryEditor: handoff.retryConfirmation,
+            }
+          : {})}
         {...(handoff.available ? { continueLabel, onContinueElsewhere: continueElsewhere } : {})}
         title={title}
         messages={session?.messages ?? []}

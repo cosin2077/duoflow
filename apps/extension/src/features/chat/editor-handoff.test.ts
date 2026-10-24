@@ -59,6 +59,53 @@ function setup() {
 }
 
 describe("conversation editor handoff", () => {
+  it.each([true, false])(
+    "keeps a failed compensation unresolved until retry restores the previous owner (%s)",
+    async (hasOwner) => {
+      const { service, page, panel, conversation, dependencies } = setup();
+      const original = hasOwner
+        ? await service.select(page.id, conversation.runId, true)
+        : undefined;
+      const disconnect = service.connect(panel);
+      let finish: (() => void) | undefined;
+      let unavailable = true;
+      const persist = dependencies.owners.set;
+      const remove = dependencies.owners.delete;
+      vi.spyOn(dependencies.owners, "set").mockImplementation(async (owner) => {
+        if (owner.surface === "sidepanel")
+          await new Promise<void>((resolve) => {
+            finish = resolve;
+          });
+        else if (unavailable) throw new Error("recovery storage unavailable");
+        await persist(owner);
+      });
+      vi.spyOn(dependencies.owners, "delete").mockImplementation(async (id) => {
+        if (unavailable) throw new Error("recovery storage unavailable");
+        await remove(id);
+      });
+      const transfer = service.transfer(page.id, conversation.runId, "sidepanel");
+      const failed = expect(transfer).rejects.toThrow("recovery storage");
+      await vi.waitFor(() => expect(finish).toBeDefined());
+      disconnect();
+      finish?.();
+      await failed;
+      await expect(service.select(page.id, conversation.runId, false)).rejects.toThrow(
+        "recovery storage",
+      );
+      await expect(service.transfer(page.id, conversation.runId, "page")).rejects.toThrow(
+        "recovery storage",
+      );
+      unavailable = false;
+      await expect(service.select(page.id, conversation.runId, false)).resolves.toEqual(original);
+      expect(page.ownerChanged).not.toHaveBeenCalledWith(
+        expect.objectContaining({ surface: "sidepanel" }),
+      );
+      await expect(service.select(page.id, conversation.runId, true)).resolves.toMatchObject({
+        surface: "page",
+      });
+    },
+  );
+
   it("removes an unacknowledged first transfer so the source can reclaim its editor", async () => {
     const { service, page, panel, conversation, dependencies, stored } = setup();
     const disconnect = service.connect(panel);
