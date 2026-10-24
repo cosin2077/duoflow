@@ -1,0 +1,68 @@
+{
+  "environment": "managed-task; caller-owned Chrome page; local production static server",
+  "ok": true,
+  "assertions": 254,
+  "viewports": [
+    {
+      "language": "zh",
+      "width": 320,
+      "scenarios": 3
+    },
+    {
+      "language": "zh",
+      "width": 390,
+      "scenarios": 3
+    },
+    {
+      "language": "zh",
+      "width": 681,
+      "scenarios": 3
+    },
+    {
+      "language": "zh",
+      "width": 768,
+      "scenarios": 3
+    },
+    {
+      "language": "zh",
+      "width": 960,
+      "scenarios": 3
+    },
+    {
+      "language": "zh",
+      "width": 1440,
+      "scenarios": 3
+    },
+    {
+      "language": "en",
+      "width": 320,
+      "scenarios": 3
+    },
+    {
+      "language": "en",
+      "width": 390,
+      "scenarios": 3
+    },
+    {
+      "language": "en",
+      "width": 681,
+      "scenarios": 3
+    },
+    {
+      "language": "en",
+      "width": 768,
+      "scenarios": 3
+    },
+    {
+      "language": "en",
+      "width": 960,
+      "scenarios": 3
+    },
+    {
+      "language": "en",
+      "width": 1440,
+      "scenarios": 3
+    }
+  ],
+  "base": "http://127.0.0.1:4328"
+}

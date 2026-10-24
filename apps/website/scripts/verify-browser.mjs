@@ -92,6 +92,30 @@ export async function verifyBrowser(page, base = "http://127.0.0.1:4328") {
     }
     await page.setViewportSize({ width: 1280, height: 900 });
     await page.goto(url);
+    const preview = page.locator("#demo-panel-research");
+    await preview
+      .getByRole("button", { name: zh ? "关闭示例对话" : "Close example conversation" })
+      .click();
+    const reopen = preview.getByRole("button", {
+      name: zh ? "重新打开示例对话" : "Reopen example conversation",
+    });
+    check(
+      (await preview.locator(".demo-chat").isHidden()) && (await reopen.isVisible()),
+      "Closing the conversation must reveal its page entry",
+    );
+    check(
+      await reopen.evaluate((el) => el === document.activeElement),
+      "Closing must move focus to the page entry",
+    );
+    await page.keyboard.press("Enter");
+    check(
+      (await preview.locator(".demo-chat").isVisible()) && (await reopen.isHidden()),
+      "Opening must hide the floating entry",
+    );
+    check(
+      await preview.locator("[data-demo-result]").isVisible(),
+      "Reopening must preserve the conversation",
+    );
     const product = page.getByRole("button", { name: zh ? "产品" : "Product", exact: true });
     await product.hover();
     await product.click();

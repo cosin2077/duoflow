@@ -24,4 +24,21 @@
 
 ## 第三轮
 
-待执行。
+最终交叉复审未发现新的业务流程阻塞项。修复三位评审剩余问题：旧品牌分享图（SVG/PNG）与当前机器人图标、定位同步；键盘焦点线换成深色；安装/隐私正文、行内命令、复制按钮及提示加深。补充核对真实 `PageAgentFab` 的展开状态，演示现支持关闭/重开对话，面板与页面悬浮入口互斥，重开保留已显示的回复。
+
+最终验证：
+
+- 网站类型检查、生产构建、Biome 和 `git diff --check` 通过；仅覆盖本次官网改动。
+- `verify-browser.mjs` 在同一受管理 Chrome 环境、正式静态服务器上通过 **254 项断言**，结果见[机器记录](website-demo-20261024/browser-verification.json)。较第二轮增加关闭/重开、焦点归还和回复保留断言。
+- `verify-site.mjs` 通过 **679 项检查**；本次普通构建未附扩展 ZIP，下载回退已验证，严格发布模式按预期拒绝缺包。
+- 另外实测 7 个正常页面在 390px、1280px 无横向溢出；草稿复制得到成功反馈，未读取系统剪贴板内容；下载在 Chrome 下载列表和实际中英文 Markdown 文件中核验，未将 CDP 事件超时误认为产品失败。
+- 浏览器实测安装/隐私页 8 类修复文字的对比度为 **5.13–5.60:1**，白底焦点线 **5.93:1**；这是定点检查，不是全站 WCAG 合规认证。正式网站正常页面控制台无错误或警告。
+- 使用独立 `managed-task`，没有接管 `managed-main`、真实用户登录态或生产服务。产品一致性依据当前扩展源码；未调用真实模型任务或将示例称为真实扩展运行结果。
+
+## 截图与重现
+
+[修改前](website-demo-20261024/before.png) · [最终桌面首屏](website-demo-20261024/desktop.png) · [网页旁对话](website-demo-20261024/demo.png) · [具体操作确认](website-demo-20261024/approval.png) · [移动端英文](website-demo-20261024/mobile.png) · [键盘焦点](website-demo-20261024/focus.png)
+
+本地重现：在仓库根目录运行 `pnpm website:build`，用 `node apps/website/scripts/serve.mjs --port 4328` 启动本次构建，再运行 `node apps/website/scripts/verify-site.mjs http://127.0.0.1:4328`。浏览器回归函数用法见[官网 README](../../apps/website/README.md)。发布验收另加 `--require-download`。
+
+三轮分别提交，未 push 或部署；保留用户原有 `AGENTS.md` 修改。评审与截图反映本地构建，线上官网须另行发布后才会更新。
