@@ -81,6 +81,25 @@ function setup() {
 }
 
 describe("ConversationDraftController", () => {
+  it("does not acknowledge a handoff flush after a draft write failed", async () => {
+    const { source, artifactSource } = setup();
+    const controller = new ConversationDraftController(
+      {
+        ...source,
+        update: async () => {
+          throw new Error("磁盘写入失败");
+        },
+      },
+      artifactSource,
+    );
+    const conversationId = createId("conversation");
+    await controller.load(conversationId);
+    await expect(controller.setText(conversationId, "必须保留的草稿")).rejects.toThrow(
+      "磁盘写入失败",
+    );
+    await expect(controller.flush(conversationId)).rejects.toThrow("磁盘写入失败");
+  });
+
   it("persists a selected file before appending only its Artifact ID", async () => {
     const { controller } = setup();
     const conversationId = createId("conversation");

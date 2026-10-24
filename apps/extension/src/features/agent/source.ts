@@ -110,198 +110,193 @@ function parseOptionalSnapshot(value: unknown): AgentSessionSnapshot | undefined
     : AgentSessionSnapshotSchema.parse(value);
 }
 
-export const chromeAgentSource: AgentSource = {
-  async setConversationPermission(runId, mode) {
-    return AgentSessionSnapshotSchema.parse(
-      await createChromeRpcClient().call("agent.permission.set", {
+/** Bind a side-panel task to its selected tab independently of browsing focus. */
+export function createChromeAgentSource(targetTabId?: number): AgentSource {
+  const client = () => createChromeRpcClient(targetTabId);
+  return {
+    async setConversationPermission(runId, mode) {
+      return AgentSessionSnapshotSchema.parse(
+        await client().call("agent.permission.set", {
+          runId,
+          ...(mode === undefined ? {} : { mode }),
+        }),
+      );
+    },
+    async getConversationModel(runId) {
+      return z
+        .object({
+          model: z.string(),
+          defaultModel: z.string(),
+          source: z.enum(["session", "default"]),
+        })
+        .parse(await client().call("agent.model.get", { runId }));
+    },
+    async setConversationModel(runId, model) {
+      return AgentSessionSnapshotSchema.parse(
+        await client().call("agent.model.set", {
+          runId,
+          ...(model === undefined ? {} : { model }),
+        }),
+      );
+    },
+    async getTaskOutcome(runId) {
+      const result = await client().call("agent.task-outcome.get", { runId });
+      return result === undefined || result === null ? undefined : TaskOutcomeSchema.parse(result);
+    },
+    async configureTaskOutcome(runId, criteria) {
+      return TaskOutcomeSchema.parse(
+        await client().call("agent.task-outcome.configure", { runId, criteria }),
+      );
+    },
+    async evaluateTaskOutcome(runId) {
+      return TaskOutcomeSchema.parse(await client().call("agent.task-outcome.evaluate", { runId }));
+    },
+    async current() {
+      return parseOptionalSnapshot(await client().call("agent.current", {}));
+    },
+    async list() {
+      return AgentSessionSnapshotSchema.array().parse(await client().call("agent.list", {}));
+    },
+    async create(conversationId) {
+      return AgentSessionSnapshotSchema.parse(
+        await client().call("agent.new", conversationId === undefined ? {} : { conversationId }),
+      );
+    },
+    async start(prompt, draftRunId, artifactIds = [], environment, conversationId) {
+      return AgentSessionSnapshotSchema.parse(
+        await client().call("agent.start", {
+          prompt,
+          ...(draftRunId === undefined ? {} : { runId: draftRunId }),
+          artifactIds,
+          ...(environment === undefined ? {} : { environment }),
+          ...(conversationId === undefined ? {} : { conversationId }),
+        }),
+      );
+    },
+    async rename(runId, title) {
+      return AgentSessionSnapshotSchema.parse(
+        await client().call("agent.rename", { runId, title }),
+      );
+    },
+    async setMessageCollapsed(runId, messageId, collapsed) {
+      return AgentSessionSnapshotSchema.parse(
+        await client().call("agent.message.collapse", {
+          runId,
+          messageId,
+          collapsed,
+        }),
+      );
+    },
+    async getAutoSteeringPrompt(runId) {
+      return z
+        .object({ text: z.string(), source: z.enum(["session", "global", "builtin"]) })
+        .parse(await client().call("agent.auto-steering-prompt.get", { runId }));
+    },
+    async setAutoSteeringPrompt(runId, prompt) {
+      return AgentSessionSnapshotSchema.parse(
+        await client().call("agent.auto-steering-prompt.set", {
+          runId,
+          ...(prompt === undefined ? {} : { prompt }),
+        }),
+      );
+    },
+    async delete(runId) {
+      await client().call("agent.delete", { runId });
+    },
+    async compact(runId, mode = "normal") {
+      return AgentSessionSnapshotSchema.parse(
+        await client().call("agent.compact", { runId, mode }),
+      );
+    },
+    async retryConversationSave(runId) {
+      return AgentSessionSnapshotSchema.parse(await client().call("agent.save.retry", { runId }));
+    },
+    async dismissTaskError(runId) {
+      return AgentSessionSnapshotSchema.parse(
+        await client().call("agent.error.dismiss", { runId }),
+      );
+    },
+    async fork(runId, messageId) {
+      return AgentSessionSnapshotSchema.parse(
+        await client().call("agent.fork", { runId, messageId }),
+      );
+    },
+    async restart(runId, messageId, input) {
+      return AgentSessionSnapshotSchema.parse(
+        await client().call("agent.restart", { runId, messageId, ...input }),
+      );
+    },
+    async get(runId) {
+      return parseOptionalSnapshot(await client().call("agent.get", { runId }));
+    },
+    async recoveryPending(runId) {
+      return z.boolean().parse(await client().call("agent.recovery.get", { runId }));
+    },
+    async resolveRecovery(runId, decision) {
+      return AgentSessionSnapshotSchema.parse(
+        await client().call("agent.recovery.resolve", { runId, decision }),
+      );
+    },
+    async steer(runId, message) {
+      await client().call("agent.steer", { runId, message });
+    },
+    async listQueue(runId) {
+      return QueuedInstructionSchema.array().parse(
+        await client().call("agent.queue.list", { runId }),
+      );
+    },
+    async enqueue(runId, content, researchMode) {
+      return QueuedInstructionSchema.parse(
+        await client().call("agent.queue.add", {
+          runId,
+          content,
+          ...(researchMode === undefined ? {} : { researchMode }),
+        }),
+      );
+    },
+    async updateQueued(runId, instructionId, content, researchMode) {
+      return QueuedInstructionSchema.parse(
+        await client().call("agent.queue.update", {
+          runId,
+          instructionId,
+          content,
+          ...(researchMode === undefined ? {} : { researchMode }),
+        }),
+      );
+    },
+    async removeQueued(runId, instructionId) {
+      await client().call("agent.queue.remove", { runId, instructionId });
+    },
+    async reorderQueue(runId, instructionIds) {
+      return QueuedInstructionSchema.array().parse(
+        await client().call("agent.queue.reorder", { runId, instructionIds }),
+      );
+    },
+    async steerQueued(runId, instructionId) {
+      await client().call("agent.queue.steer", { runId, instructionId });
+    },
+    async runQueued(runId) {
+      return AgentSessionSnapshotSchema.parse(await client().call("agent.queue.run", { runId }));
+    },
+    async stop(runId) {
+      await client().call("agent.stop", { runId });
+    },
+    async getPendingApproval(runId) {
+      const value = await client().call("agent.approval.get", { runId });
+      return value === undefined ? undefined : ToolCallSchema.parse(value);
+    },
+    async reportApprovalView(report) {
+      await client().call("agent.approval.view", report);
+    },
+    async resolveApproval(runId, decision, selection) {
+      await client().call("agent.approval.resolve", {
         runId,
-        ...(mode === undefined ? {} : { mode }),
-      }),
-    );
-  },
-  async getConversationModel(runId) {
-    return z
-      .object({
-        model: z.string(),
-        defaultModel: z.string(),
-        source: z.enum(["session", "default"]),
-      })
-      .parse(await createChromeRpcClient().call("agent.model.get", { runId }));
-  },
-  async setConversationModel(runId, model) {
-    return AgentSessionSnapshotSchema.parse(
-      await createChromeRpcClient().call("agent.model.set", {
-        runId,
-        ...(model === undefined ? {} : { model }),
-      }),
-    );
-  },
-  async getTaskOutcome(runId) {
-    const result = await createChromeRpcClient().call("agent.task-outcome.get", { runId });
-    return result === undefined || result === null ? undefined : TaskOutcomeSchema.parse(result);
-  },
-  async configureTaskOutcome(runId, criteria) {
-    return TaskOutcomeSchema.parse(
-      await createChromeRpcClient().call("agent.task-outcome.configure", { runId, criteria }),
-    );
-  },
-  async evaluateTaskOutcome(runId) {
-    return TaskOutcomeSchema.parse(
-      await createChromeRpcClient().call("agent.task-outcome.evaluate", { runId }),
-    );
-  },
-  async current() {
-    return parseOptionalSnapshot(await createChromeRpcClient().call("agent.current", {}));
-  },
-  async list() {
-    return AgentSessionSnapshotSchema.array().parse(
-      await createChromeRpcClient().call("agent.list", {}),
-    );
-  },
-  async create(conversationId) {
-    return AgentSessionSnapshotSchema.parse(
-      await createChromeRpcClient().call(
-        "agent.new",
-        conversationId === undefined ? {} : { conversationId },
-      ),
-    );
-  },
-  async start(prompt, draftRunId, artifactIds = [], environment, conversationId) {
-    return AgentSessionSnapshotSchema.parse(
-      await createChromeRpcClient().call("agent.start", {
-        prompt,
-        ...(draftRunId === undefined ? {} : { runId: draftRunId }),
-        artifactIds,
-        ...(environment === undefined ? {} : { environment }),
-        ...(conversationId === undefined ? {} : { conversationId }),
-      }),
-    );
-  },
-  async rename(runId, title) {
-    return AgentSessionSnapshotSchema.parse(
-      await createChromeRpcClient().call("agent.rename", { runId, title }),
-    );
-  },
-  async setMessageCollapsed(runId, messageId, collapsed) {
-    return AgentSessionSnapshotSchema.parse(
-      await createChromeRpcClient().call("agent.message.collapse", {
-        runId,
-        messageId,
-        collapsed,
-      }),
-    );
-  },
-  async getAutoSteeringPrompt(runId) {
-    return z
-      .object({ text: z.string(), source: z.enum(["session", "global", "builtin"]) })
-      .parse(await createChromeRpcClient().call("agent.auto-steering-prompt.get", { runId }));
-  },
-  async setAutoSteeringPrompt(runId, prompt) {
-    return AgentSessionSnapshotSchema.parse(
-      await createChromeRpcClient().call("agent.auto-steering-prompt.set", {
-        runId,
-        ...(prompt === undefined ? {} : { prompt }),
-      }),
-    );
-  },
-  async delete(runId) {
-    await createChromeRpcClient().call("agent.delete", { runId });
-  },
-  async compact(runId, mode = "normal") {
-    return AgentSessionSnapshotSchema.parse(
-      await createChromeRpcClient().call("agent.compact", { runId, mode }),
-    );
-  },
-  async retryConversationSave(runId) {
-    return AgentSessionSnapshotSchema.parse(
-      await createChromeRpcClient().call("agent.save.retry", { runId }),
-    );
-  },
-  async dismissTaskError(runId) {
-    return AgentSessionSnapshotSchema.parse(
-      await createChromeRpcClient().call("agent.error.dismiss", { runId }),
-    );
-  },
-  async fork(runId, messageId) {
-    return AgentSessionSnapshotSchema.parse(
-      await createChromeRpcClient().call("agent.fork", { runId, messageId }),
-    );
-  },
-  async restart(runId, messageId, input) {
-    return AgentSessionSnapshotSchema.parse(
-      await createChromeRpcClient().call("agent.restart", { runId, messageId, ...input }),
-    );
-  },
-  async get(runId) {
-    return parseOptionalSnapshot(await createChromeRpcClient().call("agent.get", { runId }));
-  },
-  async recoveryPending(runId) {
-    return z.boolean().parse(await createChromeRpcClient().call("agent.recovery.get", { runId }));
-  },
-  async resolveRecovery(runId, decision) {
-    return AgentSessionSnapshotSchema.parse(
-      await createChromeRpcClient().call("agent.recovery.resolve", { runId, decision }),
-    );
-  },
-  async steer(runId, message) {
-    await createChromeRpcClient().call("agent.steer", { runId, message });
-  },
-  async listQueue(runId) {
-    return QueuedInstructionSchema.array().parse(
-      await createChromeRpcClient().call("agent.queue.list", { runId }),
-    );
-  },
-  async enqueue(runId, content, researchMode) {
-    return QueuedInstructionSchema.parse(
-      await createChromeRpcClient().call("agent.queue.add", {
-        runId,
-        content,
-        ...(researchMode === undefined ? {} : { researchMode }),
-      }),
-    );
-  },
-  async updateQueued(runId, instructionId, content, researchMode) {
-    return QueuedInstructionSchema.parse(
-      await createChromeRpcClient().call("agent.queue.update", {
-        runId,
-        instructionId,
-        content,
-        ...(researchMode === undefined ? {} : { researchMode }),
-      }),
-    );
-  },
-  async removeQueued(runId, instructionId) {
-    await createChromeRpcClient().call("agent.queue.remove", { runId, instructionId });
-  },
-  async reorderQueue(runId, instructionIds) {
-    return QueuedInstructionSchema.array().parse(
-      await createChromeRpcClient().call("agent.queue.reorder", { runId, instructionIds }),
-    );
-  },
-  async steerQueued(runId, instructionId) {
-    await createChromeRpcClient().call("agent.queue.steer", { runId, instructionId });
-  },
-  async runQueued(runId) {
-    return AgentSessionSnapshotSchema.parse(
-      await createChromeRpcClient().call("agent.queue.run", { runId }),
-    );
-  },
-  async stop(runId) {
-    await createChromeRpcClient().call("agent.stop", { runId });
-  },
-  async getPendingApproval(runId) {
-    const value = await createChromeRpcClient().call("agent.approval.get", { runId });
-    return value === undefined ? undefined : ToolCallSchema.parse(value);
-  },
-  async reportApprovalView(report) {
-    await createChromeRpcClient().call("agent.approval.view", report);
-  },
-  async resolveApproval(runId, decision, selection) {
-    await createChromeRpcClient().call("agent.approval.resolve", {
-      runId,
-      decision,
-      ...(selection === undefined ? {} : { selection }),
-    });
-  },
-  subscribe: subscribeChromeRunSnapshots,
-};
+        decision,
+        ...(selection === undefined ? {} : { selection }),
+      });
+    },
+    subscribe: subscribeChromeRunSnapshots,
+  };
+}
+
+export const chromeAgentSource = createChromeAgentSource();

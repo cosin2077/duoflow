@@ -79,6 +79,24 @@ function serverSourceWithDiagnostics(restored: SettingsSnapshot): ServerSource {
 }
 
 describe("SettingsView", () => {
+  it("starts side-panel settings at model setup and lets users reveal the complete controls", async () => {
+    const user = userEvent.setup();
+    const openFullSettings = vi.fn();
+    render(
+      <SettingsView
+        surface="sidepanel"
+        settingsSource={sourceFor(snapshot())}
+        onOpenFullSettings={openFullSettings}
+      />,
+    );
+    expect(await screen.findByRole("region", { name: "模型与 API" })).toBeVisible();
+    expect(screen.queryByRole("switch", { name: "页面源码" })).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "显示所有设置" }));
+    expect(screen.getByRole("switch", { name: "页面源码" })).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "打开完整设置" }));
+    expect(openFullSettings).toHaveBeenCalledOnce();
+  });
+
   it("opens trajectory settings from a conversation-scoped options URL", async () => {
     const originalUrl = window.location.href;
     window.history.replaceState(
@@ -506,9 +524,7 @@ describe("SettingsView", () => {
     expect(screen.getByLabelText("API Key")).toHaveAttribute("name", "apiKey");
     expect(screen.getByLabelText("主模型")).toHaveAttribute("name", "model");
     expect(screen.getByLabelText("LLM 自定义 Headers")).toHaveAttribute("name", "customHeaders");
-    expect(
-      screen.getByText(/可覆盖默认的 x-session-id（空字符串关闭）/u),
-    ).toBeInTheDocument();
+    expect(screen.getByText(/可覆盖默认的 x-session-id（空字符串关闭）/u)).toBeInTheDocument();
 
     await user.type(screen.getByLabelText("API Base"), "https://provider.example/v1");
     await user.type(screen.getByLabelText("API Key"), "secret-value");

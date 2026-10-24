@@ -147,6 +147,7 @@ export function SettingsView({
   initialTrajectoryManagerOpen = false,
   initialExtensionSection,
   onClose,
+  onOpenFullSettings,
 }: {
   settingsSource?: SettingsSource;
   serverSource?: ServerSource;
@@ -158,6 +159,7 @@ export function SettingsView({
   initialTrajectoryManagerOpen?: boolean;
   initialExtensionSection?: "tools";
   onClose?: () => void;
+  onOpenFullSettings?: () => void | Promise<void>;
 }) {
   const [settings, setSettings] = useState<SettingsSnapshot>(emptySettings);
   const [settingsLoaded, setSettingsLoaded] = useState(false);
@@ -185,7 +187,12 @@ export function SettingsView({
   const [settingsQuery, setSettingsQuery] = useState("");
   const [showAdvanced, setShowAdvanced] = useState(false);
   const [hasInvalidSettings, setHasInvalidSettings] = useState(false);
-  const [activeCategory, setActiveCategory] = useState(initialCategory ?? "overview");
+  const [activeCategory, setActiveCategory] = useState(
+    initialCategory ?? (surface === "sidepanel" ? "model" : "overview"),
+  );
+  const [expandedSettings, setExpandedSettings] = useState(false);
+  const compactSection =
+    surface === "sidepanel" && !expandedSettings ? (initialSection ?? "provider") : undefined;
   const [runtimeTaskSummary, setRuntimeTaskSummary] = useState<RuntimeTaskSummary>({
     count: 0,
     enabledCount: 0,
@@ -311,7 +318,7 @@ export function SettingsView({
         ),
       ].filter((unit) => !unit.parentElement?.closest(".wa-field,.wa-switch-line,.wa-toggle-row"));
       if (!query) {
-        section.hidden = false;
+        section.hidden = compactSection !== undefined && sectionKey !== compactSection;
         for (const unit of units) {
           unit.hidden = unit.dataset.settingsLevel === "advanced" && !showAdvanced;
         }
@@ -333,7 +340,7 @@ export function SettingsView({
     if (settingsSearchEmpty.current) {
       settingsSearchEmpty.current.hidden = !query || visibleSections > 0;
     }
-  }, [settingsQuery, showAdvanced]);
+  }, [compactSection, settingsQuery, showAdvanced]);
   useEffect(() => {
     const flow = settingsFlow.current;
     if (!flow || (!initialCategory && !initialSection && !initialExtensionSection)) return;
@@ -565,10 +572,36 @@ export function SettingsView({
         onDismiss={(id) => setToasts((current) => dismissPageToast(current, id))}
       />
       <div className="wa-settings-card">
-        <SettingsHeader
-          version={extensionVersion()}
-          {...(onClose === undefined ? {} : { onClose })}
-        />
+        {surface === "sidepanel" ? null : (
+          <SettingsHeader
+            version={extensionVersion()}
+            {...(onClose === undefined ? {} : { onClose })}
+          />
+        )}
+        {surface === "sidepanel" ? (
+          <div className="wa-sidepanel-settings-actions">
+            {onClose ? (
+              <button type="button" aria-label="关闭设置" onClick={onClose}>
+                返回
+              </button>
+            ) : null}
+            <button type="button" onClick={() => setExpandedSettings((current) => !current)}>
+              {expandedSettings ? "返回精简设置" : "显示所有设置"}
+            </button>
+            {onOpenFullSettings ? (
+              <button
+                type="button"
+                onClick={() => {
+                  void Promise.resolve()
+                    .then(onOpenFullSettings)
+                    .catch(() => setError("无法打开完整设置，请重试"));
+                }}
+              >
+                打开完整设置
+              </button>
+            ) : null}
+          </div>
+        ) : null}
         <footer
           className={`wa-save-footer is-${
             hasInvalidSettings
@@ -598,7 +631,10 @@ export function SettingsView({
           {error ? <strong role="alert">{error}</strong> : null}
         </footer>
         <div className="wa-settings-body">
-          <div className="wa-settings-discovery">
+          <div
+            className="wa-settings-discovery"
+            hidden={surface === "sidepanel" && !expandedSettings}
+          >
             <div className="wa-settings-toolbar">
               <label className="wa-settings-search-wrap">
                 <span className="wa-sr-only">搜索设置</span>
