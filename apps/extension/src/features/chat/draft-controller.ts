@@ -162,10 +162,18 @@ export class ConversationDraftController {
   }
 
   prepareSubmission(conversationId: ConversationId, text: string): Promise<ConversationDraftView> {
+    const submitted = this.optimisticText.get(conversationId);
     return this.serialize(conversationId, async () => {
       const current = await this.source.get(conversationId);
-      if (current.text === text) return this.refreshView(current);
-      return this.refreshView(await this.source.update(conversationId, current.revision, { text }));
+      const draft =
+        current.text === text
+          ? current
+          : await this.source.update(conversationId, current.revision, { text });
+      if (submitted && this.optimisticText.get(conversationId)?.revision === submitted.revision)
+        this.optimisticText.delete(conversationId);
+      const view = await this.refreshView(draft);
+      // Send the saved command, while the UI may already project newer typing.
+      return { ...view, draft };
     });
   }
 

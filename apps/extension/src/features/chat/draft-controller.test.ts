@@ -81,6 +81,49 @@ function setup() {
 }
 
 describe("ConversationDraftController", () => {
+  it("sends the prepared command while preserving typing made during its save", async () => {
+    const { source, controller } = setup();
+    const conversationId = createId("conversation");
+    await controller.setText(conversationId, "first command");
+    let release: (() => void) | undefined;
+    const update = source.update.bind(source);
+    vi.spyOn(source, "update").mockImplementationOnce(async (...args) => {
+      await new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      return update(...args);
+    });
+    const preparing = controller.prepareSubmission(conversationId, "expanded first command");
+    await vi.waitFor(() => expect(release).toBeDefined());
+    const typing = controller.setText(conversationId, "next command");
+    release?.();
+    const prepared = await preparing;
+    expect(prepared.draft.text).toBe("expanded first command");
+    await typing;
+    await expect(
+      controller.consume(conversationId, prepared.draft.revision, {
+        text: prepared.draft.text,
+        artifactIds: [],
+      }),
+    ).rejects.toThrow("stale");
+    expect((await controller.load(conversationId)).draft.text).toBe("next command");
+    expect((await source.get(conversationId)).text).toBe("next command");
+  });
+
+  it("does not restore failed typing after a successful submission consumes it", async () => {
+    const { source, controller } = setup();
+    const conversationId = createId("conversation");
+    vi.spyOn(source, "update").mockRejectedValueOnce(new Error("temporary write failure"));
+    await expect(controller.setText(conversationId, "send this once")).rejects.toThrow("temporary");
+    const prepared = await controller.prepareSubmission(conversationId, "send this once");
+    await controller.consume(conversationId, prepared.draft.revision, {
+      text: prepared.draft.text,
+      artifactIds: [],
+    });
+    expect((await controller.flush(conversationId)).draft.text).toBe("");
+    expect((await source.get(conversationId)).text).toBe("");
+  });
+
   it.each(["add", "remove"] as const)(
     "flush persists failed text even after a successful %s attachment operation",
     async (operation) => {
