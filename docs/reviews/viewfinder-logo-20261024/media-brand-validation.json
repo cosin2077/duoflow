@@ -1,0 +1,40 @@
+{
+  "source_commit": "bb5607bb180ae84befba51219f3376efaaccd671",
+  "official_logo": "PageAgentFab.tsx idle: blue viewfinder, white corners, yellow center",
+  "canonical_svg_sha256": "a9e427b9c1ea40cfb0e9d0c595af8ef9bab0be1fd41d4f5c757c23be34fbab6e",
+  "canonical_png_sha256": "e27db103b7a4119205c2d40e685b5b7d84538eeaa391a2f0b339939e6b186860",
+  "true_vector_svg": true,
+  "reference_and_keyframes_visually_reviewed": true,
+  "frozen_website_matches_corrected_source": true,
+  "audio_and_timeline_unchanged": true,
+  "editable_archive_matches_all_tracked_media_files": true,
+  "editable_archive_checked_files": 61,
+  "rendering": {
+    "concurrency": 1,
+    "guarded_explicit_control_target": true
+  },
+  "files": {
+    "web-assist-promo.mp4": {
+      "bytes": 7743268,
+      "sha256": "a6105494212c06881a1460682d96dc54f0926a968de643d0fe848ca516074a22"
+    },
+    "web-assist-promo-no-music.mp4": {
+      "bytes": 7255202,
+      "sha256": "a8ac8c1c67b8ce7ac1647f2f88b242409b3a446f669fd0881ab6b695ec268c44"
+    },
+    "web-assist-style-12s.mp4": {
+      "bytes": 3452656,
+      "sha256": "177b5b95ea35b4dab12c6e094ad0979ff1acda53793641cc71f09a0fa5f09ae9"
+    },
+    "web-assist-editable-project.zip": {
+      "bytes": 9310069,
+      "sha256": "44a8735fbc4bca4058a0a5f35758fe50b9b9ce9b1b0ab4af2a93c9e92adee21b"
+    }
+  },
+  "resource_cleanup": {
+    "headless_browser_processes_remaining": 0,
+    "guard_released": true,
+    "temporary_dependency_symlink_removed": true,
+    "temporary_python_cache_removed": true
+  }
+}
