@@ -25,6 +25,8 @@ pnpm website:preview
 pnpm --filter @web-assist/website typecheck
 ```
 
+品牌源是 `apps/extension/public/icons/web-assist-logo.png`。更新它后，在仓库根目录执行 `pnpm branding:sync`，将官网、服务端、宣传片和兼容 SVG 一起同步；`pnpm branding:check` 验证各份资源一致。根命令 `website:release` 会先执行这项检查。旧 `/favicon.svg` 由正式服务器重定向到同一 PNG，避免旧客户端继续取到 W 标记。
+
 普通构建不依赖扩展构建：没有下载元数据时，安装页展示源码构建和联系入口。正式交付使用以下命令，先构建扩展、打包 ZIP、计算校验信息，再生成官网和发布包：
 
 ```bash
@@ -54,7 +56,10 @@ pnpm --filter @web-assist/website verify
 ```bash
 pnpm --filter @web-assist/website verify http://127.0.0.1:4322
 pnpm --filter @web-assist/website verify http://127.0.0.1:4322 --require-download
+pnpm --filter @web-assist/website verify http://127.0.0.1:4322 --require-download --logo-sha256=7acc09409be450128a17a7405d4b26953dc98ff3259e0a77d636bd237e6c6543
 ```
+
+`--logo-sha256` 可由待发布的 canonical PNG 计算，验收时核对实际响应字节；分享图 URL 按文件内容附加版本，正文与图片更新可使用新的缓存键。扩展打包还会核对包中图标与官网是否一致。
 
 `scripts/verify-browser.mjs` 导出 `verifyBrowser(page, baseURL)`，接收调用方已取得控制权的 Playwright Page，不创建浏览器。覆盖双语、6 种宽度、三场景、批准/拒绝/重播、关闭/重开、键盘、深链接和平板导航。文件下载内容、剪贴板、控制台、对比度和截图须另外核验，不能由该脚本的状态断言代替。
 

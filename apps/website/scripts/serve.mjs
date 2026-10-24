@@ -45,6 +45,7 @@ const pages = new Set([
   "/404/",
 ]);
 const aliases = new Map([
+  ["/favicon.svg", "/web-assist-logo.png"],
   ["/privacy.html", "/privacy/"],
   ["/tos.html", "/tos/"],
   ["/terms", "/tos/"],

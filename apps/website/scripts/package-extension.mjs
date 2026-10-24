@@ -28,6 +28,15 @@ if (
   throw new Error("Build a matching Web Assist MV3 extension before packaging.");
 }
 if (!/^\d+\.\d+\.\d+$/.test(manifest.version)) throw new Error("Unexpected extension version.");
+const websiteLogo = await readFile(new URL("../public/web-assist-logo.png", import.meta.url));
+for (const filename of ["web-assist-logo.png", "icon-128.png"]) {
+  const packagedLogo = await readFile(join(source, "icons", filename));
+  if (!packagedLogo.equals(websiteLogo)) {
+    throw new Error(
+      `Extension ${filename} differs from the website logo. Sync branding and rebuild.`,
+    );
+  }
+}
 
 async function checkDirectory(directory) {
   for (const name of await readdir(directory)) {

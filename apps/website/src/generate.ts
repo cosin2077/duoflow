@@ -118,10 +118,14 @@ pages.push({
   body: `${header("zh")}<main id="main" class="container not-found"><span class="eyebrow">404 · PAGE NOT FOUND</span><h1>这个页面，<br>暂时不在这里。</h1><p>地址可能已变更，回到首页继续探索。</p><a class="button" href="/">返回首页 <span aria-hidden="true">↗</span></a></main>${footer("zh")}`,
 });
 
+const imageVersion = createHash("sha256")
+  .update(await readFile(new URL("public/og-image.png", root)))
+  .digest("hex")
+  .slice(0, 12);
 for (const page of pages) {
   const directory = new URL(`.pages${page.path}`, root);
   await mkdir(directory, { recursive: true });
-  await writeFile(new URL("index.html", directory), document(page));
+  await writeFile(new URL("index.html", directory), document({ ...page, imageVersion }));
 }
 for (const filename of ["client.ts", "styles.css", "demo.css"]) {
   await copyFile(new URL(filename, import.meta.url), new URL(`.pages/${filename}`, root));
