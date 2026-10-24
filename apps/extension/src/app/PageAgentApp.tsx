@@ -775,6 +775,11 @@ export function PageAgentApp({
     AnnotationRecord[]
   >([]);
   const [inlineAgent, setInlineAgent] = useState<InlineAgentState>();
+  const inlineViewVersion = useRef(0);
+  const closeInlineAgent = useCallback(() => {
+    inlineViewVersion.current += 1;
+    setInlineAgent(undefined);
+  }, []);
   const [translationCard, setTranslationCard] = useState<TranslationCardState>();
   const [previewArtifact, setPreviewArtifact] = useState<ResolvedArtifact>();
   const [pageToasts, setPageToasts] = useState<PageToast[]>([]);
@@ -1559,7 +1564,7 @@ export function PageAgentApp({
       setManagingAnnotationCandidates([]);
       annotationOperationMarker.current?.clear();
       annotationOperationMarker.current = undefined;
-      setInlineAgent(undefined);
+      closeInlineAgent();
     };
     window.addEventListener("popstate", refresh);
     const interval = window.setInterval(refresh, 400);
@@ -1567,7 +1572,7 @@ export function PageAgentApp({
       window.removeEventListener("popstate", refresh);
       window.clearInterval(interval);
     };
-  }, []);
+  }, [closeInlineAgent]);
   useEffect(() => {
     void bfcacheRevision;
     let active = true;
@@ -2396,6 +2401,7 @@ export function PageAgentApp({
       },
       current: InlineAgentState,
     ) => {
+      const viewVersion = inlineViewVersion.current;
       const operationMarker = beginSelectionOperationMarker(current.range, "conversation");
       if (!browserAgentSource) {
         operationMarker?.clear();
@@ -2497,7 +2503,8 @@ export function PageAgentApp({
             setSiteResearchAnchors((records) => [...records, persisted]);
           }
           setInlineAgent((active) =>
-            active?.selectedText === current.selectedText
+            inlineViewVersion.current === viewVersion &&
+            active?.conversationId === current.conversationId
               ? (() => {
                   const next = inlineStateFromSnapshot(active, started);
                   const researchAnchorId = persisted?.id ?? active.researchAnchorId;
@@ -2514,11 +2521,16 @@ export function PageAgentApp({
           operationMarker?.clear();
         })
         .catch((error: unknown) =>
-          setInlineAgent({
-            ...current,
-            mode: "answer",
-            response: visibleError(error, "Inline Agent 启动失败，请检查模型连接后重试"),
-          }),
+          setInlineAgent((active) =>
+            inlineViewVersion.current === viewVersion &&
+            active?.conversationId === current.conversationId
+              ? {
+                  ...active,
+                  mode: "answer",
+                  response: visibleError(error, "Inline Agent 启动失败，请检查模型连接后重试"),
+                }
+              : active,
+          ),
         )
         .finally(() => operationMarker?.clear());
       return true;
@@ -2861,6 +2873,7 @@ export function PageAgentApp({
         pushPageToast("error", "未找到这段 Inline 对话，请重新加载页面后重试");
         return;
       }
+      inlineViewVersion.current += 1;
       setInlineAgent(
         inlineStateFromSnapshot(
           {
@@ -2896,6 +2909,11 @@ export function PageAgentApp({
     (current: InlineSelectionInput) => {
       if (pageUiState.snapshot()) return;
       const pageUrl = window.location.href;
+      const viewVersion = ++inlineViewVersion.current;
+      const isCurrent = () =>
+        inlineViewVersion.current === viewVersion &&
+        window.location.href === pageUrl &&
+        !pageUiState.snapshot();
       const marker = current.range
         ? [...document.querySelectorAll<HTMLElement>("mark[data-web-assist-research]")].find(
             (element) => {
@@ -2932,7 +2950,7 @@ export function PageAgentApp({
           if (!anchoredSession && browserAgentSource) {
             try {
               const listed = await browserAgentSource.list();
-              if (window.location.href !== pageUrl) return;
+              if (!isCurrent()) return;
               setConversations(
                 [...listed].sort(
                   (left, right) => right.conversation.updatedAt - left.conversation.updatedAt,
@@ -2945,6 +2963,7 @@ export function PageAgentApp({
               // Report the missing canonical session below; do not create a duplicate anchor.
             }
           }
+          if (!isCurrent()) return;
           setSelection(undefined);
           if (!anchoredSession) {
             pushPageToast("error", "未找到这段 Inline 对话，请从摘录中检查其会话状态");
@@ -2996,6 +3015,7 @@ export function PageAgentApp({
           upsertSnapshot(draft);
           setResearchAnchors((records) => [...records, anchor]);
           setSiteResearchAnchors((records) => [...records, anchor]);
+          if (!isCurrent()) return;
           setInlineAgent(
             inlineStateFromSnapshot(
               {
@@ -3012,7 +3032,8 @@ export function PageAgentApp({
           );
         } catch (error: unknown) {
           if (draft) await browserAgentSource.delete(draft.run.id).catch(() => undefined);
-          pushPageToast("error", visibleError(error, "无法创建 Inline 对话锚点，请重试"));
+          if (isCurrent())
+            pushPageToast("error", visibleError(error, "无法创建 Inline 对话锚点，请重试"));
         } finally {
           operationMarker?.clear();
         }
@@ -3079,7 +3100,7 @@ export function PageAgentApp({
             current.filter(({ conversation }) => conversation.id !== deletedConversationId),
           );
           if (session?.conversation.id === deletedConversationId) selectSnapshot(undefined);
-          if (inlineAgent?.conversationId === deletedConversationId) setInlineAgent(undefined);
+          if (inlineAgent?.conversationId === deletedConversationId) closeInlineAgent();
         }
         const keepAnchor = (candidate: ResearchAnchorRecord) =>
           candidate.id !== record.id &&
@@ -3104,6 +3125,7 @@ export function PageAgentApp({
     },
     [
       browserAgentSource,
+      closeInlineAgent,
       conversations,
       inlineAgent?.conversationId,
       pushPageToast,
@@ -4388,7 +4410,7 @@ export function PageAgentApp({
                     .then((created) => {
                       selectSnapshot(created);
                       upsertSnapshot(created);
-                      setInlineAgent(undefined);
+                      closeInlineAgent();
                     })
                     .catch((error: unknown) =>
                       setInlineAgent((current) =>
@@ -4496,7 +4518,7 @@ export function PageAgentApp({
             if (visibleInlineAgent.session) {
               selectSnapshot(visibleInlineAgent.session);
               upsertSnapshot(visibleInlineAgent.session);
-              setInlineAgent(undefined);
+              closeInlineAgent();
               pushPageToast("success", "已打开同一主会话");
               return;
             }
@@ -4504,7 +4526,7 @@ export function PageAgentApp({
               `继续讨论以下选中文本和研究结果：\n\n选中文本：${visibleInlineAgent.selectedText}\n\n研究结果：${response}`,
               true,
             );
-            setInlineAgent(undefined);
+            closeInlineAgent();
           }}
           onSteerQueued={
             inlineQueueActions
@@ -4555,7 +4577,7 @@ export function PageAgentApp({
               ? stoppingRunIds.has(visibleInlineAgent.session.run.id)
               : false
           }
-          onClose={() => setInlineAgent(undefined)}
+          onClose={closeInlineAgent}
         />
       ) : null}
       {managingAnnotationId ? (
