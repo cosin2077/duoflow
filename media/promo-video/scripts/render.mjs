@@ -49,7 +49,17 @@ const options = {
 };
 try {
   if (guardScript) {
-    const target = await browser.waitForTarget((t) => t.type() === "page");
+    // Remotion 4.0.538 closes its startup page before openBrowser resolves.
+    // Keep an explicit control target for this reservation instead of waiting
+    // for a rendering page that selectComposition has not created yet.
+    const {
+      value: { targetId },
+    } = await browser.connection.send("Target.createTarget", {
+      url: "about:blank",
+    });
+    await browser.waitForTarget((target) => target._targetId === targetId, {
+      timeout: 10_000,
+    });
     await guard(
       "bind",
       guardResource,
@@ -60,10 +70,10 @@ try {
       "--window-id",
       browser.id,
       "--tab-id",
-      target._targetId,
+      targetId,
       "--replace",
     );
-    console.log("Bound isolated renderer:", browser.id, target._targetId);
+    console.log("Bound isolated renderer:", browser.id, targetId);
   }
   const checkGuard = () =>
     guardScript
