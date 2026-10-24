@@ -25,7 +25,7 @@ pnpm website:preview
 pnpm --filter @web-assist/website typecheck
 ```
 
-品牌源是 `apps/extension/public/icons/web-assist-logo.png`。更新它后，在仓库根目录执行 `pnpm branding:sync`，将官网、服务端、宣传片和兼容 SVG 一起同步；`pnpm branding:check` 验证各份资源一致。根命令 `website:release` 会先执行这项检查。旧 `/favicon.svg` 由正式服务器重定向到同一 PNG，避免旧客户端继续取到 W 标记。
+品牌源是 `apps/extension/src/features/notifications/PageAgentFab.tsx` 的 idle SVG：蓝色渐变圆角底、四个白色取景角和中央黄点。根目录执行 `pnpm branding:sync`，用固定 Resvg 2.6.2 导出 `assets/branding/web-assist-logo.svg`、各尺寸 PNG、官网 favicon/分享图、服务端及宣传片静态图。`pnpm branding:check` 从组件重新渲染并比较实际资源，同时检查黄心、白角、蓝底和透明外角。根命令 `website:release` 会先执行检查。页面使用新 SVG URL，旧 `/favicon.svg` 重定向到它；兼容 PNG 也更新为取景框。生成分享图需系统可用 DejaVu Sans 字体。
 
 普通构建不依赖扩展构建：没有下载元数据时，安装页展示源码构建和联系入口。正式交付使用以下命令，先构建扩展、打包 ZIP、计算校验信息，再生成官网和发布包：
 
@@ -36,7 +36,7 @@ pnpm website:release
 产物：
 
 - `dist/`：可直接托管的静态站点，含扩展 ZIP。
-- `release/web-assist-website-1.2.0.tar.gz`：静态文件、零依赖 Node 静态服务器及版本信息。
+- `release/web-assist-website-1.3.1.tar.gz`：静态文件、零依赖 Node 静态服务器及版本信息。
 - 同名 `.sha256`：发布包校验文件。
 
 打包依赖本机 `zip` 与 `tar`。扩展 ZIP、发布包与 `.pages` 均不纳入 Git。每次发布重新构建；扩展压缩包根目录直接包含 `manifest.json`，解压后可在 Chrome 加载。
@@ -56,7 +56,7 @@ pnpm --filter @web-assist/website verify
 ```bash
 pnpm --filter @web-assist/website verify http://127.0.0.1:4322
 pnpm --filter @web-assist/website verify http://127.0.0.1:4322 --require-download
-pnpm --filter @web-assist/website verify http://127.0.0.1:4322 --require-download --logo-sha256=7acc09409be450128a17a7405d4b26953dc98ff3259e0a77d636bd237e6c6543
+pnpm --filter @web-assist/website verify http://127.0.0.1:4322 --require-download --logo-sha256=e27db103b7a4119205c2d40e685b5b7d84538eeaa391a2f0b339939e6b186860
 ```
 
 `--logo-sha256` 可由待发布的 canonical PNG 计算，验收时核对实际响应字节；分享图 URL 按文件内容附加版本，正文与图片更新可使用新的缓存键。扩展打包还会核对包中图标与官网是否一致。
@@ -79,7 +79,7 @@ pnpm --filter @web-assist/website verify http://127.0.0.1:4322 --require-downloa
 
 ## germany 部署
 
-2026-10-24 已部署官网 **1.3.0**，统一当前 Logo、兼容 favicon、分享图及对话式 demo，下载扩展为 **0.81.0**。公网页面/资源/下载与浏览器交互验证通过；当前配置和回滚点见[部署记录](../../docs/deployments/website-20261024.md)。此前 1.2.0 记录保留为历史与回滚参考。
+2026-10-24 的 **1.3.0** 发布误把旧机器人当作品牌源；其“字节一致”检查不能证明 Logo 正确。[历史记录](../../docs/deployments/website-20261024.md)保留并已标记更正。本轮 **1.3.1** / 扩展 **0.81.1** 改为真正取景框，评审与发布状态见[纠错记录](../../docs/reviews/viewfinder-logo-20261024.md)。
 
 此前只读核对的旧站基线：
 

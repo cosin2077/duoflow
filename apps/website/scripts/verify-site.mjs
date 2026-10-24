@@ -82,7 +82,7 @@ for (const [path, target] of [
   ["/privacy.html", "/privacy/"],
   ["/tos.html", "/tos/"],
   ["/en", "/en/"],
-  ["/favicon.svg", "/web-assist-logo.png"],
+  ["/favicon.svg", "/web-assist-logo.svg"],
 ]) {
   const response = await request(path, { redirect: "manual" });
   check(
@@ -125,13 +125,25 @@ check(
 if (expectedLogoSha256)
   check(logoSha256 === expectedLogoSha256, "Served logo must match the expected canonical image");
 const legacyLogo = await request("/favicon.svg");
+const vectorLogo = await request("/web-assist-logo.svg");
 check(
-  Buffer.from(await legacyLogo.arrayBuffer()).equals(logoBytes),
-  "Legacy favicon URL must resolve to the canonical logo",
+  vectorLogo.status === 200 && vectorLogo.headers.get("content-type") === "image/svg+xml",
+  "The canonical viewfinder SVG must be available",
+);
+const vectorBytes = Buffer.from(await vectorLogo.arrayBuffer());
+check(
+  Buffer.from(await legacyLogo.arrayBuffer()).equals(vectorBytes),
+  "Legacy favicon URL must resolve to the canonical SVG",
+);
+const vector = vectorBytes.toString("utf8");
+check(
+  (vector.match(/<path\b/g) ?? []).length === 4 &&
+    vector.includes('cx="32" cy="32" r="6" fill="#FDE047"'),
+  "The vector mark must be the four-corner viewfinder and yellow centre",
 );
 for (const [route, html] of pageBodies) {
   check(
-    html.includes('<link rel="icon" href="/web-assist-logo.png" type="image/png">'),
+    html.includes('<link rel="icon" href="/web-assist-logo.svg" type="image/svg+xml">'),
     `${route} must use the canonical favicon`,
   );
 }
