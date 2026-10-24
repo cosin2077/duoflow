@@ -21,4 +21,6 @@
 
 新官网 **1.3.2** / 扩展下载 **0.81.2** 已构建发布；本地、生产候选与正式各通过 **704 项**严格检查。21 个公网文件与构建相同，旧 0.81.0/0.81.1 下载均为 404；官网与 API 健康正常。[公网检查](retired-branding-20261024/public-verification.json) · [生产验收](retired-branding-20261024/production-verification.json) · [生产旧图审计](retired-branding-20261024/retired-branding-audit.json)。
 
+合回 main 并同步正式构建后，[两个仓库最终审计](retired-branding-20261024/local-final-audit.json)无命中。当前 MP4/工程包完整性与全部 61 个 ZIP 条目由另一审查员独立比对通过。旧离线 Logo E2E 中的机器人正向期望也改为正确取景框 SHA，避免测试继续要求恢复旧图；这次只核对构建字节与新期望，未将其称为已重跑整套 E2E。
+
 生产发布目录为 `/opt/web-assist-website/releases/1.3.2-20261024-5ba2b5640c2e`，发布包 SHA-256 为 `5ba2b5640c2ebb9146f7c34a1fb6996f0cc203cad6887c67091c2eeeaa1790bd`；扩展 ZIP 为 `14b2b90bf8c7bb55a03345524ecee30ffb37efc907b94060d8d4ef65e8be5011`。当前正确宣传片与工程包保持上轮交付字节不变。
