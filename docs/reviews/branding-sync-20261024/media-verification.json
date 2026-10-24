@@ -1,0 +1,36 @@
+{
+  "web-assist-promo.mp4": {
+    "seconds": 50.005,
+    "frames": 1500,
+    "dimensions": "1920×1080",
+    "fps": 30,
+    "video_codec": "h264",
+    "audio_codec": "aac",
+    "peak_dbfs": -1.8,
+    "bytes": 7746278,
+    "black_intervals": []
+  },
+  "web-assist-promo-no-music.mp4": {
+    "seconds": 50.0,
+    "frames": 1500,
+    "dimensions": "1920×1080",
+    "fps": 30,
+    "video_codec": "h264",
+    "audio_codec": "aac",
+    "peak_dbfs": -1.9,
+    "bytes": 7258212,
+    "black_intervals": []
+  },
+  "web-assist-style-12s.mp4": {
+    "seconds": 12.011,
+    "frames": 360,
+    "dimensions": "1920×1080",
+    "fps": 30,
+    "video_codec": "h264",
+    "audio_codec": "aac",
+    "peak_dbfs": -5.0,
+    "bytes": 3453968,
+    "black_intervals": []
+  },
+  "picture_streams_identical": true
+}
