@@ -1,5 +1,6 @@
 """Reproducible local font subsets, public brand assets, voiceover, original score."""
 import asyncio
+import base64
 import json
 import math
 from pathlib import Path
@@ -41,7 +42,11 @@ def prepare_fonts():
         font.save(target / ('web-assist-zh-' + weight + '.woff2'))
     shutil.copy2(REPO / 'apps/website/public/fonts/inter-variable.woff2', target)
     shutil.copy2(REPO / 'apps/website/public/fonts/OFL-Inter.txt', target)
-    shutil.copy2(REPO / 'apps/website/public/favicon.svg', PUBLIC / 'logo.svg')
+    # Keep the raster master intact; do not restore an obsolete favicon drawing.
+    brand = (REPO / 'apps/extension/public/icons/web-assist-logo.png').read_bytes()
+    (PUBLIC / 'web-assist-logo.png').write_bytes(brand)
+    embedded = base64.b64encode(brand).decode('ascii')
+    (PUBLIC / 'logo.svg').write_text(f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128">\n  <title>Web Assist</title>\n  <image width="128" height="128" href="data:image/png;base64,{embedded}"/>\n</svg>\n', encoding='utf-8')
     print('Prepared local Chinese fonts and repository brand assets.')
 
 async def prepare_voice():

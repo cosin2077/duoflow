@@ -22,7 +22,7 @@ export const Closing: React.FC<{ tagline?: string }> = ({
           background: "radial-gradient(ellipse at 50% 44%,#edf2ff,#f7f8fa 65%)",
         }}
       />
-      {["页面资料", "通知草稿", "行动清单"].map((title, i) => {
+      {["页面选区", "对话草稿", "操作确认"].map((title, i) => {
         const p = ramp(f, 2 + i * 3, 31, smooth);
         const x = [390, 960, 1530][i];
         const y = [340, 740, 360][i];

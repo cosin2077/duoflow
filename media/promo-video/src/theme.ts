@@ -3,7 +3,7 @@ export const C = {
   paper: "#f7f8fa",
   surface: "#ffffff",
   ink: "#1c1d1f",
-  muted: "#707a8b",
+  muted: "#62677b",
   line: "#e1e5ec",
   blue: "#316bfa",
   pale: "#edf2ff",

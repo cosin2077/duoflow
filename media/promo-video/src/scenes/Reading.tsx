@@ -45,7 +45,7 @@ export const Reading: React.FC = () => {
               width: 1710,
               height: 865,
               left: mix(0, -120, focus),
-              top: mix(-102, -175, focus),
+              top: mix(-54, -110, focus),
               transform: `scale(${mix(1, 1.12, focus)})`,
               transformOrigin: "55% 30%",
             }}

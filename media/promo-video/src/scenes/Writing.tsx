@@ -37,7 +37,7 @@ export const Writing: React.FC = () => {
               width: 1710,
               height: 865,
               left: mix(0, -200, close),
-              top: -116,
+              top: -54,
               transform: `scale(${mix(1, 1.2, close)})`,
               transformOrigin: "72% 35%",
             }}
@@ -100,12 +100,14 @@ export const Writing: React.FC = () => {
             justifyContent: "space-between",
           }}
         >
-          <span>团队通知 · 草稿</span>
+          <span style={{ display: "flex", alignItems: "center", gap: 14 }}>
+            <Logo size={34} /> Web Assist · 对话回复
+          </span>
           <span>尚未发送</span>
         </div>
         <div style={{ padding: "24px 36px" }}>
           <div style={{ fontSize: 43, fontWeight: 650, letterSpacing: -1 }}>
-            API 升级，准备好下一步。
+            团队通知 · 示例草稿
           </div>
           <Reveal
             from={155}
@@ -135,7 +137,7 @@ export const Writing: React.FC = () => {
             }}
           >
             <Check size={24} />
-            表达已调整，等待你的审阅。
+            回复留在对话中，尚未发送。
           </Reveal>
         </div>
       </div>

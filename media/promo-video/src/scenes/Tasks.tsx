@@ -4,7 +4,7 @@ import { C, mix, ramp } from "../theme";
 
 const cards = [
   {
-    title: "页面资料",
+    title: "页面选区",
     detail: "原文与选区",
     tag: "READ",
     x: 120,
@@ -13,18 +13,18 @@ const cards = [
     angle: -7,
   },
   {
-    title: "通知草稿",
-    detail: "清晰的下一步",
-    tag: "WRITE",
+    title: "对话指令",
+    detail: "说明目标与操作范围",
+    tag: "ASK",
     x: 705,
     y: 410,
     from: 38,
     angle: 0,
   },
   {
-    title: "迁移清单.md",
-    detail: "保留你的工作成果",
-    tag: "KEEP",
+    title: "操作确认",
+    detail: "提交前审阅具体内容",
+    tag: "REVIEW",
     x: 1290,
     y: 410,
     from: 52,
@@ -117,8 +117,8 @@ export const Tasks: React.FC = () => {
                 opacity: ramp(f, 108 + i * 18, 18),
               }}
             >
-              <Check size={25} />
-              {i === 2 ? "结果可保留" : "上下文已连接"}
+              {i < 2 && <Check size={25} />}
+              {i === 2 ? "按需确认，等待决定" : "在同一段对话中"}
             </div>
           </div>
         );

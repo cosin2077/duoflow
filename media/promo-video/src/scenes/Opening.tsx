@@ -61,7 +61,7 @@ export const Opening: React.FC = () => {
         }}
       />
       <div style={{ opacity: exit }}>
-        <Header section="YOUR BROWSER. NOW WITH AI." />
+        <Header section="YOUR PAGE. YOUR AI. SIDE BY SIDE." />
         <div
           style={{
             position: "absolute",
@@ -76,7 +76,7 @@ export const Opening: React.FC = () => {
             transform: `translateY(${20 * (1 - ramp(f, 8, 22))}px)`,
           }}
         >
-          为你的浏览器，
+          网页在眼前，
         </div>
         <div
           style={{
@@ -91,7 +91,7 @@ export const Opening: React.FC = () => {
             opacity: ramp(f, 20, 24),
           }}
         >
-          加入 AI。
+          助手在身边。
         </div>
       </div>
       <AbsoluteFill

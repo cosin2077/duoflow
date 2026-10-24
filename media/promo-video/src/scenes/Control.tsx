@@ -47,12 +47,12 @@ export const Control: React.FC = () => {
         >
           <div style={{ fontSize: 35, color: C.muted }}>为任务设定执行范围</div>
           <div style={{ marginTop: 36, display: "flex", gap: 16 }}>
-            {["只读", "按需确认", "自主"].map((t, i) => (
+            {["只读", "按需确认", "自动执行"].map((t, i) => (
               <div
                 key={t}
                 style={{
                   fontSize: 36,
-                  padding: "20px 22px",
+                  padding: "20px 18px",
                   borderRadius: 12,
                   border: `1px solid ${i === 1 ? C.blue : C.line}`,
                   background: i === 1 ? C.pale : "white",
