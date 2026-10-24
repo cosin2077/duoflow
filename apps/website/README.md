@@ -79,7 +79,7 @@ pnpm --filter @web-assist/website verify http://127.0.0.1:4322 --require-downloa
 
 ## germany 部署
 
-2026-10-24 的 **1.3.0** 发布误把旧机器人当作品牌源；其“字节一致”检查不能证明 Logo 正确。[历史记录](../../docs/deployments/website-20261024.md)保留并已标记更正。本轮 **1.3.1** / 扩展 **0.81.1** 改为真正取景框，评审与发布状态见[纠错记录](../../docs/reviews/viewfinder-logo-20261024.md)。
+2026-10-24 的 **1.3.0** 发布误把旧机器人当作品牌源；其“字节一致”检查不能证明 Logo 正确。[历史记录](../../docs/deployments/website-20261024.md)保留并已标记更正。**1.3.1** / 扩展 **0.81.1** 已上线真正取景框，见[发布与回滚记录](../../docs/deployments/viewfinder-20261024.md)及[三轮纠错复核](../../docs/reviews/viewfinder-logo-20261024.md)。
 
 此前只读核对的旧站基线：
 
