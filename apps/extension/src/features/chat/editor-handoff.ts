@@ -23,6 +23,7 @@ export interface EditorOwner extends EditorLocation {
 export interface EditorOwnerStore {
   get(conversationId: ConversationId): Promise<EditorOwner | undefined>;
   set(owner: EditorOwner): Promise<void>;
+  delete(conversationId: ConversationId): Promise<void>;
 }
 
 export interface EditorPeer {
@@ -52,7 +53,7 @@ function matches(peer: EditorPeer, location: EditorLocation): boolean {
 export class EditorHandoffService {
   private readonly peers = new Map<string, EditorPeer>();
   private readonly selections = new Map<string, ConversationId>();
-  private readonly selectionVersions = new Map<string, number>();
+  private readonly selectionVersions = new Map<string, object>();
   private readonly queues = new Map<ConversationId, Promise<void>>();
   private readonly arrivals = new Set<() => void>();
   private readonly reservations = new Map<string, string>();
@@ -73,14 +74,14 @@ export class EditorHandoffService {
       if (this.peers.get(peer.id) === peer) {
         this.peers.delete(peer.id);
         this.selections.delete(peer.id);
-        this.selectionVersions.set(peer.id, (this.selectionVersions.get(peer.id) ?? 0) + 1);
+        this.selectionVersions.delete(peer.id);
       }
     };
   }
 
   deselect(peerId: string): void {
     this.selections.delete(peerId);
-    this.selectionVersions.set(peerId, (this.selectionVersions.get(peerId) ?? 0) + 1);
+    this.selectionVersions.delete(peerId);
   }
 
   async select(
@@ -89,20 +90,29 @@ export class EditorHandoffService {
     editing: boolean,
   ): Promise<EditorOwner | undefined> {
     const peer = this.requirePeer(peerId);
-    const version = (this.selectionVersions.get(peerId) ?? 0) + 1;
+    const version = {};
     this.selectionVersions.set(peerId, version);
+    const checkSelection = () => {
+      this.checkConnected(peer);
+      if (this.selectionVersions.get(peerId) !== version) throw new Error("界面选择已变更");
+    };
     const conversation = await this.dependencies.conversation(runId, peer.windowId);
-    if (this.selectionVersions.get(peerId) !== version || !this.peers.has(peerId))
-      throw new Error("界面选择已变更");
+    checkSelection();
     this.checkPageTarget(peer, conversation);
     this.selections.set(peerId, conversation.conversationId);
     return this.serialize(conversation.conversationId, async () => {
-      if (this.selectionVersions.get(peerId) !== version || !this.peers.has(peerId))
-        throw new Error("界面选择已变更");
+      checkSelection();
       let owner = await this.dependencies.owners.get(conversation.conversationId);
+      checkSelection();
       if (!owner && editing) {
         owner = this.makeOwner(peer, conversation);
         await this.dependencies.owners.set(owner);
+        try {
+          checkSelection();
+        } catch (error) {
+          await this.dependencies.owners.delete(conversation.conversationId);
+          throw error;
+        }
         this.publish(owner);
       }
       return owner;
@@ -116,6 +126,7 @@ export class EditorHandoffService {
   ): Promise<EditorOwner> {
     const requester = this.requirePeer(peerId);
     const conversation = await this.dependencies.conversation(runId);
+    this.checkConnected(requester);
     this.checkPageTarget(requester, conversation);
     this.selections.set(peerId, conversation.conversationId);
     return this.serialize(conversation.conversationId, async () => {
@@ -155,12 +166,22 @@ export class EditorHandoffService {
           received !== (await this.dependencies.draftRevision(conversation.conversationId))
         )
           throw new Error("草稿在交接时发生变化，请重试");
-        this.requirePeer(requester.id);
-        this.requirePeer(destination.id);
+        this.checkConnected(requester);
+        this.checkConnected(destination);
         const owner = { ...this.makeOwner(destination, conversation), transferId };
         // Commit ownership before publishing or replying. A lost reply is
         // reconciled from this session record after a worker/port reconnect.
         await this.dependencies.owners.set(owner);
+        try {
+          this.checkConnected(requester);
+          this.checkConnected(destination);
+        } catch (error) {
+          // A UI that disappeared while storage was pending never accepted
+          // the commit. Restore durable ownership before cancelling the views.
+          if (previous) await this.dependencies.owners.set(previous);
+          else await this.dependencies.owners.delete(conversation.conversationId);
+          throw error;
+        }
         this.selections.set(destination.id, conversation.conversationId);
         this.publish(owner, prepared);
         return owner;
@@ -202,6 +223,10 @@ export class EditorHandoffService {
     const peer = this.peers.get(id);
     if (!peer) throw new Error("界面连接已断开，请重试");
     return peer;
+  }
+
+  private checkConnected(peer: EditorPeer): void {
+    if (this.peers.get(peer.id) !== peer) throw new Error("界面连接已断开，请重试");
   }
 
   private publish(owner: EditorOwner, participants: Iterable<EditorPeer> = []): void {

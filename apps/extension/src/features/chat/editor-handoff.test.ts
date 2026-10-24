@@ -19,6 +19,9 @@ function setup() {
         if (failCommit) throw new Error("保存交接状态失败");
         stored.set(owner.conversationId, owner);
       },
+      delete: async (id: typeof conversation.conversationId) => {
+        stored.delete(id);
+      },
     },
     conversation: async () => conversation,
     draftRevision: async () => revision,
@@ -44,6 +47,7 @@ function setup() {
     panel,
     conversation,
     dependencies,
+    stored,
     makePeer,
     changeDraft: () => {
       revision += 1;
@@ -55,6 +59,100 @@ function setup() {
 }
 
 describe("conversation editor handoff", () => {
+  it("removes an unacknowledged first transfer so the source can reclaim its editor", async () => {
+    const { service, page, panel, conversation, dependencies, stored } = setup();
+    const disconnect = service.connect(panel);
+    let finish: (() => void) | undefined;
+    const persist = dependencies.owners.set;
+    vi.spyOn(dependencies.owners, "set").mockImplementationOnce(async (owner) => {
+      await new Promise<void>((resolve) => {
+        finish = resolve;
+      });
+      await persist(owner);
+    });
+    const transfer = service.transfer(page.id, conversation.runId, "sidepanel");
+    const rejected = expect(transfer).rejects.toThrow("断开");
+    await vi.waitFor(() => expect(finish).toBeDefined());
+    disconnect();
+    finish?.();
+    await rejected;
+    expect(stored.has(conversation.conversationId)).toBe(false);
+    await expect(service.select(page.id, conversation.runId, true)).resolves.toMatchObject({
+      surface: "page",
+    });
+  });
+
+  it.each(["requester", "receiver"] as const)(
+    "restores the original persisted owner when the %s disconnects during commit",
+    async (disconnected) => {
+      const { service, page, panel, conversation, dependencies, stored } = setup();
+      const original = await service.select(page.id, conversation.runId, true);
+      const peer = disconnected === "requester" ? page : panel;
+      const disconnect = service.connect(peer);
+      let finish: (() => void) | undefined;
+      const persist = dependencies.owners.set;
+      vi.spyOn(dependencies.owners, "set").mockImplementationOnce(async (owner) => {
+        await new Promise<void>((resolve) => {
+          finish = resolve;
+        });
+        await persist(owner);
+      });
+      const pending = service.transfer(page.id, conversation.runId, "sidepanel");
+      const rejected = expect(pending).rejects.toThrow("断开");
+      await vi.waitFor(() => expect(finish).toBeDefined());
+      disconnect();
+      finish?.();
+      await rejected;
+      expect(stored.get(conversation.conversationId)).toEqual(original);
+      expect(page.ownerChanged).not.toHaveBeenCalledWith(
+        expect.objectContaining({ surface: "sidepanel" }),
+      );
+      expect(panel.cancel).toHaveBeenCalledOnce();
+      expect(page.cancel).toHaveBeenCalledOnce();
+      service.connect(peer);
+      await expect(service.select(page.id, conversation.runId, false)).resolves.toEqual(original);
+    },
+  );
+
+  it.each([
+    ["disconnect", "get"],
+    ["clear", "get"],
+    ["disconnect", "set"],
+    ["clear", "set"],
+  ] as const)(
+    "does not register an initial owner after %s while storage %s is pending",
+    async (action, operation) => {
+      const { service, page, conversation, dependencies, stored } = setup();
+      const disconnect = service.connect(page);
+      let finish: (() => void) | undefined;
+      const wait = () =>
+        new Promise<void>((resolve) => {
+          finish = resolve;
+        });
+      if (operation === "get") {
+        vi.spyOn(dependencies.owners, "get").mockImplementationOnce(async () => {
+          await wait();
+          return undefined;
+        });
+      } else {
+        const persist = dependencies.owners.set;
+        vi.spyOn(dependencies.owners, "set").mockImplementationOnce(async (owner) => {
+          await wait();
+          await persist(owner);
+        });
+      }
+      const selecting = service.select(page.id, conversation.runId, true);
+      const rejected = expect(selecting).rejects.toThrow(/断开|选择/u);
+      await vi.waitFor(() => expect(finish).toBeDefined());
+      if (action === "disconnect") disconnect();
+      else service.deselect(page.id);
+      finish?.();
+      await rejected;
+      expect(stored.has(conversation.conversationId)).toBe(false);
+      expect(page.ownerChanged).not.toHaveBeenCalled();
+    },
+  );
+
   it("keeps the original editor until the receiver confirms the saved draft", async () => {
     const { service, page, panel, conversation } = setup();
     await service.select(page.id, conversation.runId, true);

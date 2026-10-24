@@ -98,6 +98,7 @@ export function connectEditorHandoff(options: {
           ...(value.tabId === undefined ? {} : { tabId: value.tabId }),
         });
       } else if (value.type === "owner") {
+        preparations.delete(value.owner.transferId);
         options.callbacks.ownerChanged(value.owner);
       } else if (value.type === "result") {
         const request = requests.get(value.requestId);

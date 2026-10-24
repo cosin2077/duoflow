@@ -93,6 +93,9 @@ function setup() {
       set: async (owner) => {
         owners.set(owner.conversationId, owner);
       },
+      delete: async (id) => {
+        owners.delete(id);
+      },
     },
     conversation: async () => conversation,
     draftRevision: async (id) => (await drafts.get(id)).revision,
@@ -148,6 +151,22 @@ function setup() {
 }
 
 describe("editor handoff transport", () => {
+  it("releases a completed preparation before the client is later closed", async () => {
+    const { page, panel, conversation, panelCallbacks } = setup();
+    const prepare = panelCallbacks.prepare;
+    let signal: AbortSignal | undefined;
+    vi.spyOn(panelCallbacks, "prepare").mockImplementation(async (...args) => {
+      signal = args[4];
+      return prepare(...args);
+    });
+    await page.select(conversation.runId, true);
+    await page.transfer(conversation.runId, "sidepanel");
+    expect(signal).toBeDefined();
+    expect(signal?.aborted).toBe(false);
+    panel.close();
+    expect(signal?.aborted).toBe(false);
+  });
+
   it("moves a saved instruction and attachment to the panel and returns its edited draft to the page", async () => {
     const { page, panel, pageDrafts, panelDrafts, conversation, pageCallbacks } = setup();
     await pageDrafts.setText(conversation.conversationId, "请结合附件检查这一页");
@@ -199,7 +218,11 @@ describe("editor handoff transport", () => {
   ])("refuses a foreign, child-frame or regular-tab panel connection", (sender) => {
     const pair = link(sender);
     const service = new EditorHandoffService({
-      owners: { get: async () => undefined, set: async () => undefined },
+      owners: {
+        get: async () => undefined,
+        set: async () => undefined,
+        delete: async () => undefined,
+      },
       conversation: async () => {
         throw new Error("Must not resolve a conversation");
       },
