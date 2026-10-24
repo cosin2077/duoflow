@@ -268,6 +268,23 @@ describe("0.79.8 tab status", () => {
     expect(document.querySelector('link[rel="icon"]')).toBeNull();
   });
 
+  it("uses the viewfinder when the page has no favicon", () => {
+    const { controller, link } = harness();
+    controller.dispose();
+    link.remove();
+    const fallback = new TabStatusController(document, async () => originalIcon);
+    controllers.push(fallback);
+    fallback.update([session()]);
+    const icon = document.querySelector<HTMLLinkElement>('link[rel="icon"]');
+    expect(icon).not.toBeNull();
+    const source = svg(icon as HTMLLinkElement).match(/<image href="([^"]+)"/);
+    expect(source).not.toBeNull();
+    const mark = decodeURIComponent((source?.[1] ?? "").split(",").slice(1).join(","));
+    expect(mark.match(/<path\b/g)).toHaveLength(4);
+    expect(mark).toContain('cx="32" cy="32" r="6" fill="#FDE047"');
+    expect(mark).toContain('stop-color="#3B82F6"');
+  });
+
   it.each(["focus", "pageshow"])(
     "restores on %s without requiring visibilitychange, including cloned icons",
     async (event) => {

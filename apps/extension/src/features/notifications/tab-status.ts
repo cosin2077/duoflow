@@ -1,5 +1,6 @@
 import type { AgentRun, CanonicalMessage } from "@web-assist/contracts";
 import { currentTaskCycleId } from "../agent/task-usage";
+import brandMark from "./brand-mark.svg?raw";
 import { readTabFavicon } from "./tab-favicon";
 
 type ManagedStatus = "running" | "approval" | "input" | "success" | "error";
@@ -32,7 +33,7 @@ const markers: Partial<Record<ManagedStatus, string>> = {
   error: "[失败]",
 };
 const selector = 'link[rel~="icon"], link[rel="shortcut icon"]';
-const fallbackIcon = `data:image/svg+xml,${encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><rect width="32" height="32" rx="8" fill="#4f46e5"/><path d="M9 16a7 7 0 1 1 4.5 6.55L9 25l1.1-4A6.96 6.96 0 0 1 9 16Z" fill="white"/></svg>')}`;
+const fallbackIcon = `data:image/svg+xml,${encodeURIComponent(brandMark)}`;
 function badge(status: ManagedStatus, source: string): string {
   const escaped = source
     .replaceAll("&", "&amp;")

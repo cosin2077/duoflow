@@ -66,6 +66,12 @@ try {
   await mkdir(output, { recursive: true });
   await copyFile(archive, join(output, filename));
   await writeFile(join(output, "release.json"), `${JSON.stringify(release, null, 2)}\n`);
+  // Only the current reviewed bundle belongs in the public download directory.
+  for (const name of await readdir(output)) {
+    if (/^Web-Assist-\d+\.\d+\.\d+\.zip$/.test(name) && name !== filename) {
+      await rm(join(output, name));
+    }
+  }
   console.log(`Packaged ${filename}: ${release.bytes} bytes; SHA-256 ${release.sha256}`);
 } finally {
   await rm(temporary, { recursive: true, force: true });
