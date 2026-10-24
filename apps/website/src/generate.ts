@@ -123,7 +123,7 @@ for (const page of pages) {
   await mkdir(directory, { recursive: true });
   await writeFile(new URL("index.html", directory), document(page));
 }
-for (const filename of ["client.ts", "styles.css"]) {
+for (const filename of ["client.ts", "styles.css", "demo.css"]) {
   await copyFile(new URL(filename, import.meta.url), new URL(`.pages/${filename}`, root));
 }
 console.log(
