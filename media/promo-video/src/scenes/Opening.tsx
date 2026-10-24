@@ -37,17 +37,9 @@ export const Opening: React.FC = () => {
             height: 971,
             objectFit: "cover",
             marginTop: 64,
-            filter: `invert(${0.92 * (1 - land)}) brightness(${mix(0.82, 1, land)}) contrast(${mix(1.15, 1, land)})`,
           }}
         />
       </div>
-      <AbsoluteFill
-        style={{
-          background: C.blue,
-          mixBlendMode: "color",
-          opacity: 0.32 * (1 - land),
-        }}
-      />
     </AbsoluteFill>
   );
   return (
@@ -96,23 +88,30 @@ export const Opening: React.FC = () => {
       </div>
       <AbsoluteFill
         style={{
-          transform: `translate(${dx}px,${dy}px) scale(${scale})`,
-          transformOrigin: `${OX}px ${OY}px`,
-          maskImage: mask,
-          WebkitMaskImage: mask,
-          maskSize: "1920px 1080px",
-          WebkitMaskSize: "1920px 1080px",
-          maskRepeat: "no-repeat",
-          clipPath: `inset(0 0 ${(1 - intro) * 800}px 0)`,
+          // Separate the light page from the light background without recoloring it.
+          filter: `drop-shadow(0 0 2px rgba(50,70,105,${0.5 * (1 - land)}))`,
         }}
       >
         <AbsoluteFill
           style={{
-            transform: `scale(${1 / scale}) translate(${-dx}px,${-dy}px)`,
+            transform: `translate(${dx}px,${dy}px) scale(${scale})`,
             transformOrigin: `${OX}px ${OY}px`,
+            maskImage: mask,
+            WebkitMaskImage: mask,
+            maskSize: "1920px 1080px",
+            WebkitMaskSize: "1920px 1080px",
+            maskRepeat: "no-repeat",
+            clipPath: `inset(0 0 ${(1 - intro) * 800}px 0)`,
           }}
         >
-          {product}
+          <AbsoluteFill
+            style={{
+              transform: `scale(${1 / scale}) translate(${-dx}px,${-dy}px)`,
+              transformOrigin: `${OX}px ${OY}px`,
+            }}
+          >
+            {product}
+          </AbsoluteFill>
         </AbsoluteFill>
       </AbsoluteFill>
       {cover > 0 && (
