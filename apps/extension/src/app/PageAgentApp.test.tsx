@@ -345,6 +345,115 @@ describe("selection card ownership", () => {
     }
   });
 
+  it.each(["original request", "reopened retry"])(
+    "finishes an original-page pending translation explicitly reopened from the site library: %s",
+    async (sourceTask) => {
+      const originalUrl = location.href;
+      const pageA = new URL("/pending-source-page", originalUrl).href;
+      const pageB = new URL("/pending-viewing-page", originalUrl).href;
+      history.replaceState({}, "", pageA);
+      const article = passage("Cross-page pending translation");
+      const pending = Promise.withResolvers<{ text: string; model: string }>();
+      const retry = Promise.withResolvers<{ text: string; model: string }>();
+      let saved: ReturnType<typeof ResearchAnchorRecordSchema.parse> | undefined;
+      const research = researchSource({
+        complete: vi.fn().mockReturnValueOnce(pending.promise).mockReturnValueOnce(retry.promise),
+        listLibrary: vi.fn(async () => ({
+          annotations: [],
+          researchAnchors: saved ? [saved] : [],
+        })),
+        createResearchAnchor: vi.fn(async (input) => {
+          const { pageUrl, ...payload } = input;
+          saved = ResearchAnchorRecordSchema.parse({
+            id: createId("research"),
+            ...payload,
+            pageKey: pageUrl,
+            createdAt: 1,
+            updatedAt: 1,
+          });
+          return saved;
+        }),
+        updateResearchTranslation: vi.fn(async (id, input) => {
+          if (!saved || saved.id !== id) throw new Error("Missing original-page translation");
+          saved = ResearchAnchorRecordSchema.parse({
+            ...saved,
+            content: input.content,
+            model: input.model,
+            updatedAt: 2,
+          });
+          return saved;
+        }),
+      });
+      const user = userEvent.setup();
+      try {
+        render(<PageAgentApp agentSource={agentSource({})} researchSource={research} />);
+        selectPassage(article);
+        await user.click(await screen.findByRole("button", { name: "翻译选中文本" }));
+        await waitFor(() => expect(research.complete).toHaveBeenCalledOnce());
+        act(() => {
+          history.pushState({}, "", pageB);
+          window.dispatchEvent(new PopStateEvent("popstate"));
+        });
+        await waitFor(() => expect(research.listResearchAnchors).toHaveBeenCalledWith(pageB));
+        await waitFor(() => expect(article.querySelector("mark.wa-research-text")).toBeNull());
+        await user.click(screen.getByRole("button", { name: "打开 Web Assist" }));
+        await user.click(screen.getByRole("button", { name: "工作台" }));
+        await user.click(screen.getByRole("tab", { name: "摘录" }));
+        await user.click(
+          within(screen.getByRole("tabpanel", { name: "摘录" })).getByRole("button", {
+            name: "当前网站",
+          }),
+        );
+        await user.click(
+          await screen.findByRole("button", { name: "查看翻译：Cross-page pending translation" }),
+        );
+        expect(await screen.findByRole("dialog", { name: "翻译" })).toHaveTextContent("正在翻译");
+        if (sourceTask === "reopened retry") {
+          await user.click(screen.getByRole("button", { name: "重新翻译" }));
+          await waitFor(() => expect(research.complete).toHaveBeenCalledTimes(2));
+          await user.click(screen.getByRole("button", { name: "关闭翻译" }));
+          await user.click(screen.getByRole("button", { name: "工作台" }));
+          await user.click(
+            await screen.findByRole("button", { name: "查看翻译：Cross-page pending translation" }),
+          );
+        }
+        await act(async () =>
+          (sourceTask === "reopened retry" ? retry : pending).resolve({
+            text: "Finished original-page translation",
+            model: "model-a",
+          }),
+        );
+        await waitFor(() => expect(research.updateResearchTranslation).toHaveBeenCalledOnce());
+        expect(screen.getByRole("dialog", { name: "翻译" })).toHaveTextContent(
+          "Finished original-page translation",
+        );
+        expect(saved).toMatchObject({
+          pageKey: pageA,
+          content: "Finished original-page translation",
+        });
+        expect(article.querySelector("mark.wa-research-text")).toBeNull();
+        if (sourceTask === "reopened retry") {
+          expect(research.complete).toHaveBeenLastCalledWith(
+            expect.objectContaining({ pageUrl: pageA }),
+          );
+          await act(async () =>
+            pending.resolve({ text: "Superseded original translation", model: "old-model" }),
+          );
+          expect(research.updateResearchTranslation).toHaveBeenCalledOnce();
+          expect(saved).toMatchObject({ content: "Finished original-page translation" });
+        }
+      } finally {
+        await act(async () =>
+          pending.resolve({ text: "Finished original-page translation", model: "model-a" }),
+        );
+        await act(async () =>
+          retry.resolve({ text: "Finished original-page translation", model: "model-a" }),
+        );
+        history.replaceState({}, "", originalUrl);
+      }
+    },
+  );
+
   it("finishes a pending translation reopened from its own marker after a hash-only navigation", async () => {
     const originalUrl = location.href;
     const article = passage("Pending translation to reopen");

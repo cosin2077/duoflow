@@ -366,6 +366,7 @@ interface TranslationCardState {
   anchor?: TextQuoteAnchor;
   range?: Range;
   researchAnchorId?: ResearchAnchorRecord["id"];
+  pageKey?: string;
   response?: string;
   readingAid?: ReadingAidResult;
   error?: string;
@@ -799,7 +800,15 @@ export function PageAgentApp({
     setInlineAgent(undefined);
   }, []);
   const [translationCard, setTranslationCard] = useState<TranslationCardState>();
-  const visibleTranslationTask = useRef<number | undefined>(undefined);
+  const visibleTranslationTask = useRef<{ taskId: number; pageKey: string } | undefined>(undefined);
+  const bindTranslationTask = useCallback((taskId: number | undefined) => {
+    visibleTranslationTask.current =
+      taskId === undefined ? undefined : { taskId, pageKey: normalizePageKey(location.href) };
+  }, []);
+  const isTranslationTaskVisible = useCallback((taskId: number) => {
+    const active = visibleTranslationTask.current;
+    return active?.taskId === taskId && active.pageKey === normalizePageKey(location.href);
+  }, []);
   const closeTranslationCard = useCallback(() => {
     visibleTranslationTask.current = undefined;
     setTranslationCard(undefined);
@@ -1688,15 +1697,10 @@ export function PageAgentApp({
           if (frame) return;
           frame = requestAnimationFrame(() => {
             frame = 0;
-            if (
-              visibleTranslationTask.current !== taskId ||
-              normalizePageKey(location.href) !== normalizePageKey(input.pageUrl)
-            )
-              return;
+            if (!isTranslationTaskVisible(taskId)) return;
             setTranslationCard((active) => {
               if (
-                visibleTranslationTask.current !== taskId ||
-                normalizePageKey(location.href) !== normalizePageKey(input.pageUrl) ||
+                !isTranslationTaskVisible(taskId) ||
                 active?.mode !== "loading" ||
                 !matchesTranslationTarget(active, current)
               )
@@ -1711,7 +1715,7 @@ export function PageAgentApp({
           if (frame) cancelAnimationFrame(frame);
         });
     },
-    [source],
+    [source, isTranslationTaskVisible],
   );
 
   const completeTranslation = useCallback(
@@ -1725,7 +1729,7 @@ export function PageAgentApp({
       const anchor = current.anchor;
       const taskKey = anchor ? readingAidTaskKey(input.pageUrl, anchor) : undefined;
       const pendingTask = taskKey ? readingAidTasks.current.get(taskKey) : undefined;
-      visibleTranslationTask.current = pendingTask;
+      bindTranslationTask(pendingTask);
       if (pendingTask !== undefined) return;
       const existing = anchor
         ? [...researchAnchors, ...siteResearchAnchors].find(
@@ -1744,25 +1748,29 @@ export function PageAgentApp({
           kind: existing.kind,
           mode: "answer",
           researchAnchorId: existing.id,
+          pageKey: existing.pageKey,
           response: existing.content ?? existing.explanation ?? existing.translation ?? "",
           ...(readingAid === undefined ? {} : { readingAid }),
         });
         return;
       }
       const taskId = ++translationTaskId.current;
-      visibleTranslationTask.current = taskId;
+      bindTranslationTask(taskId);
       if (taskKey) readingAidTasks.current.set(taskKey, taskId);
       const isLatest = () => !taskKey || readingAidTasks.current.get(taskKey) === taskId;
-      const isVisible = () =>
-        visibleTranslationTask.current === taskId &&
-        normalizePageKey(location.href) === normalizePageKey(input.pageUrl);
+      const isVisible = () => isTranslationTaskVisible(taskId);
       const selectionMarker = beginSelectionOperationMarker(
         current.range,
         input.kind === "explain" ? "explanation" : "translation",
       );
       const context = current.range ? readingAidContextFromRange(current.range) : undefined;
       const completionInput = context ? { ...input, context } : input;
-      setTranslationCard({ ...current, kind: recordKind, mode: "loading" });
+      setTranslationCard({
+        ...current,
+        pageKey: normalizePageKey(input.pageUrl),
+        kind: recordKind,
+        mode: "loading",
+      });
       void (async () => {
         let persisted: ResearchAnchorRecord | undefined;
         if (current.anchor) {
@@ -1909,6 +1917,8 @@ export function PageAgentApp({
       source,
       completeWithTranslationPreview,
       publishReadingAidRecord,
+      bindTranslationTask,
+      isTranslationTaskVisible,
     ],
   );
 
@@ -2579,8 +2589,9 @@ export function PageAgentApp({
       const anchorId = current.researchAnchorId;
       if (!anchorId) return;
       const taskId = ++translationTaskId.current;
-      visibleTranslationTask.current = taskId;
-      const taskKey = current.anchor ? readingAidTaskKey(location.href, current.anchor) : undefined;
+      bindTranslationTask(taskId);
+      const pageUrl = current.pageKey ?? location.href;
+      const taskKey = current.anchor ? readingAidTaskKey(pageUrl, current.anchor) : undefined;
       if (taskKey) readingAidTasks.current.set(taskKey, taskId);
       const selectionMarker = beginSelectionOperationMarker(
         current.range,
@@ -2588,19 +2599,17 @@ export function PageAgentApp({
       );
       const input =
         current.kind === "explanation"
-          ? ({ kind: "explain", text: current.selectedText, pageUrl: location.href } as const)
+          ? ({ kind: "explain", text: current.selectedText, pageUrl } as const)
           : ({
               kind: "translate",
               text: current.selectedText,
               targetLanguage: "zh-CN",
-              pageUrl: location.href,
+              pageUrl,
             } as const);
       const context = current.range ? readingAidContextFromRange(current.range) : undefined;
       const completionInput = context ? { ...input, context } : input;
       const isLatest = () => !taskKey || readingAidTasks.current.get(taskKey) === taskId;
-      const isVisible = () =>
-        visibleTranslationTask.current === taskId &&
-        normalizePageKey(location.href) === normalizePageKey(input.pageUrl);
+      const isVisible = () => isTranslationTaskVisible(taskId);
       const loading = { ...current, mode: "loading" as const };
       delete loading.error;
       setTranslationCard(loading);
@@ -2667,7 +2676,13 @@ export function PageAgentApp({
             readingAidTasks.current.delete(taskKey);
         });
     },
-    [source, completeWithTranslationPreview, publishReadingAidRecord],
+    [
+      source,
+      completeWithTranslationPreview,
+      publishReadingAidRecord,
+      bindTranslationTask,
+      isTranslationTaskVisible,
+    ],
   );
   useEffect(() => {
     const handleShortcut = (event: KeyboardEvent) => {
@@ -2876,8 +2891,8 @@ export function PageAgentApp({
     (record: ResearchAnchorRecord, x: number, y: number) => {
       const position = { x, y, placement: "bottom" as const };
       if (record.kind === "translation" || record.kind === "explanation")
-        visibleTranslationTask.current = readingAidTasks.current.get(
-          readingAidTaskKey(record.pageKey, record.anchor),
+        bindTranslationTask(
+          readingAidTasks.current.get(readingAidTaskKey(record.pageKey, record.anchor)),
         );
       if (record.kind === "translation") {
         const range = resolveTextQuote(record.anchor, document.body);
@@ -2889,6 +2904,7 @@ export function PageAgentApp({
           anchor: record.anchor,
           ...(range === undefined ? {} : { range }),
           researchAnchorId: record.id,
+          pageKey: record.pageKey,
           ...(record.content === undefined ? {} : { response: record.content }),
           ...(readingAid === undefined ? {} : { readingAid }),
         });
@@ -2905,6 +2921,7 @@ export function PageAgentApp({
           anchor: record.anchor,
           ...(range === undefined ? {} : { range }),
           researchAnchorId: record.id,
+          pageKey: record.pageKey,
           response: record.explanation ?? record.content ?? "",
           ...(readingAid === undefined ? {} : { readingAid }),
         });
@@ -2932,7 +2949,7 @@ export function PageAgentApp({
         ),
       );
     },
-    [conversations, pushPageToast],
+    [conversations, pushPageToast, bindTranslationTask],
   );
   const revealResearchAnchorById = useCallback(
     (id: string): boolean => {
@@ -3863,10 +3880,13 @@ export function PageAgentApp({
             onOpenClipTranslation={(entry) => {
               const record = researchAnchorForClip(entry);
               if (record?.kind !== "translation" && record?.kind !== "explanation") return;
-              visibleTranslationTask.current = readingAidTasks.current.get(
-                readingAidTaskKey(record.pageKey, record.anchor),
+              bindTranslationTask(
+                readingAidTasks.current.get(readingAidTaskKey(record.pageKey, record.anchor)),
               );
-              const range = resolveTextQuote(record.anchor, document.body);
+              const range =
+                record.pageKey === normalizePageKey(location.href)
+                  ? resolveTextQuote(record.anchor, document.body)
+                  : undefined;
               const response = record.content ?? record.explanation ?? record.translation;
               const readingAid = readingAidFromRecord(record);
               setTranslationCard({
@@ -3877,6 +3897,7 @@ export function PageAgentApp({
                 anchor: record.anchor,
                 ...(range === undefined ? {} : { range }),
                 researchAnchorId: record.id,
+                pageKey: record.pageKey,
                 ...(response === undefined ? {} : { response }),
                 ...(readingAid === undefined ? {} : { readingAid }),
               });
@@ -3884,7 +3905,10 @@ export function PageAgentApp({
             onRetranslateClip={(entry) => {
               const record = researchAnchorForClip(entry);
               if (record?.kind !== "translation" && record?.kind !== "explanation") return;
-              const range = resolveTextQuote(record.anchor, document.body);
+              const range =
+                record.pageKey === normalizePageKey(location.href)
+                  ? resolveTextQuote(record.anchor, document.body)
+                  : undefined;
               const response = record.content ?? record.explanation ?? record.translation;
               const readingAid = readingAidFromRecord(record);
               retryTranslation({
@@ -3895,6 +3919,7 @@ export function PageAgentApp({
                 anchor: record.anchor,
                 ...(range === undefined ? {} : { range }),
                 researchAnchorId: record.id,
+                pageKey: record.pageKey,
                 ...(response === undefined ? {} : { response }),
                 ...(readingAid === undefined ? {} : { readingAid }),
               });
