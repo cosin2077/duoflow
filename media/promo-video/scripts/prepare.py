@@ -1,8 +1,8 @@
 """Reproducible local font subsets, public brand assets, voiceover, original score."""
 import asyncio
-import base64
 import json
 import math
+import os
 from pathlib import Path
 import re
 import shutil
@@ -12,6 +12,7 @@ import wave
 
 ROOT = Path(__file__).resolve().parents[1]
 REPO = ROOT.parents[1]
+SOURCE_REPO = Path(os.environ.get('WEB_ASSIST_SOURCE_ROOT', REPO))
 PUBLIC = ROOT / 'public'
 
 def command(args):
@@ -24,7 +25,7 @@ def prepare_fonts():
     target.mkdir(parents=True, exist_ok=True)
     source_text = ''.join(p.read_text(encoding='utf-8') for p in ROOT.rglob('*.tsx') if 'node_modules' not in p.parts)
     source_text += ''.join(p.read_text(encoding='utf-8') for p in (ROOT / 'src').rglob('*.ts'))
-    source_text += ''.join((REPO / 'apps/website/src' / f).read_text(encoding='utf-8') for f in ['home.ts','product-demo.ts','html.ts'])
+    source_text += ''.join((SOURCE_REPO / 'apps/website/src' / f).read_text(encoding='utf-8') for f in ['home.ts','product-demo.ts','html.ts'])
     source_text += ''.join(chr(i) for i in range(32,127)) + '→↗✓✦·—，。！？：；（）「」“”'
     for weight, source in [('400','NotoSansCJK-Regular.ttc'),('700','NotoSansCJK-Bold.ttc')]:
         font = TTFont('/usr/share/fonts/opentype/noto/' + source, fontNumber=2)
@@ -40,13 +41,13 @@ def prepare_fonts():
                     record.string = value.encode(record.getEncoding())
         font.flavor = 'woff2'
         font.save(target / ('web-assist-zh-' + weight + '.woff2'))
-    shutil.copy2(REPO / 'apps/website/public/fonts/inter-variable.woff2', target)
-    shutil.copy2(REPO / 'apps/website/public/fonts/OFL-Inter.txt', target)
-    # Keep the raster master intact; do not restore an obsolete favicon drawing.
-    brand = (REPO / 'apps/extension/public/icons/web-assist-logo.png').read_bytes()
-    (PUBLIC / 'web-assist-logo.png').write_bytes(brand)
-    embedded = base64.b64encode(brand).decode('ascii')
-    (PUBLIC / 'logo.svg').write_text(f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128">\n  <title>Web Assist</title>\n  <image width="128" height="128" href="data:image/png;base64,{embedded}"/>\n</svg>\n', encoding='utf-8')
+    shutil.copy2(SOURCE_REPO / 'apps/website/public/fonts/inter-variable.woff2', target)
+    shutil.copy2(SOURCE_REPO / 'apps/website/public/fonts/OFL-Inter.txt', target)
+    # Use the real vector exported from the FAB idle state, never a PNG wrapper.
+    brand = SOURCE_REPO / 'assets/branding/web-assist-logo.svg'
+    shutil.copy2(brand, PUBLIC / 'logo.svg')
+    shutil.copy2(brand, PUBLIC / 'web-assist-logo.svg')
+    shutil.copy2(SOURCE_REPO / 'apps/website/public/web-assist-logo.png', PUBLIC / 'web-assist-logo.png')
     print('Prepared local Chinese fonts and repository brand assets.')
 
 async def prepare_voice():
