@@ -36,7 +36,7 @@ pnpm website:release
 产物：
 
 - `dist/`：可直接托管的静态站点，含扩展 ZIP。
-- `release/web-assist-website-1.3.1.tar.gz`：静态文件、零依赖 Node 静态服务器及版本信息。
+- `release/web-assist-website-1.3.2.tar.gz`：静态文件、零依赖 Node 静态服务器及版本信息。
 - 同名 `.sha256`：发布包校验文件。
 
 打包依赖本机 `zip` 与 `tar`。扩展 ZIP、发布包与 `.pages` 均不纳入 Git。每次发布重新构建；扩展压缩包根目录直接包含 `manifest.json`，解压后可在 Chrome 加载。
@@ -79,7 +79,7 @@ pnpm --filter @web-assist/website verify http://127.0.0.1:4322 --require-downloa
 
 ## germany 部署
 
-2026-10-24 的 **1.3.0** 发布误把旧机器人当作品牌源；其“字节一致”检查不能证明 Logo 正确。[历史记录](../../docs/deployments/website-20261024.md)保留并已标记更正。**1.3.1** / 扩展 **0.81.1** 已上线真正取景框，见[发布与回滚记录](../../docs/deployments/viewfinder-20261024.md)及[三轮纠错复核](../../docs/reviews/viewfinder-logo-20261024.md)。
+2026-10-24 的 **1.3.0** 发布误把旧机器人当作品牌源；其“字节一致”检查不能证明 Logo 正确。[历史记录](../../docs/deployments/website-20261024.md)保留并已标记更正。当前为 **1.3.2** / 扩展 **0.81.2**，仅使用取景框，旧素材/备份/发布包已清除，见[清理与发布记录](../../docs/reviews/retired-branding-20261024.md)。
 
 此前只读核对的旧站基线：
 
