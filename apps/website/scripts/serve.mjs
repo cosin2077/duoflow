@@ -135,7 +135,9 @@ const server = createServer(async (req, res) => {
     }
     if (
       /^\/(assets|fonts|downloads)\/[a-zA-Z0-9._-]+\.(css|js|woff2|txt|zip|json)$/.test(pathname) ||
-      /^\/(favicon\.svg|og-image\.(png|svg)|robots\.txt|sitemap\.xml)$/.test(pathname)
+      /^\/(favicon\.svg|web-assist-logo\.png|og-image\.(png|svg)|robots\.txt|sitemap\.xml)$/.test(
+        pathname,
+      )
     ) {
       try {
         await sendFile(req, res, pathname.slice(1));

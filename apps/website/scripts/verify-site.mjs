@@ -1,8 +1,13 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { readFile } from "node:fs/promises";
 
-const base = new URL(process.argv[2] ?? "http://127.0.0.1:8790");
+const args = process.argv.slice(2);
+const requireDownload = args.includes("--require-download");
+assert(
+  args.every((arg) => !arg.startsWith("--") || arg === "--require-download"),
+  "Unknown verification option",
+);
+const base = new URL(args.find((arg) => !arg.startsWith("--")) ?? "http://127.0.0.1:8790");
 assert(
   ["localhost", "127.0.0.1", "[::1]"].includes(base.hostname),
   "Verification is for a local website instance.",
@@ -95,25 +100,62 @@ check(unsupported.status === 405, "Unsupported methods must return 405");
 const index = await request("/");
 const cached = await request("/", { headers: { "If-None-Match": index.headers.get("etag") } });
 check(cached.status === 304, "ETag conditional requests must return 304");
-const release = await readFile(
-  new URL("../dist/downloads/release.json", import.meta.url),
-  "utf8",
-).then(JSON.parse);
-const download = await request(`/downloads/${release.filename}`);
-check(
-  download.status === 200 && download.headers.get("content-type") === "application/zip",
-  "Extension ZIP must be downloadable",
-);
-check(
-  download.headers.get("content-disposition")?.includes("attachment"),
-  "Download must have attachment disposition",
-);
-const bytes = Buffer.from(await download.arrayBuffer());
-check(
-  bytes.byteLength === release.bytes &&
-    createHash("sha256").update(bytes).digest("hex") === release.sha256,
-  "Served extension ZIP must match its release checksum",
-);
+const metadata = await request("/downloads/release.json");
+let release = null;
+if (metadata.status === 200) {
+  release = await metadata.json();
+  check(
+    release &&
+      typeof release === "object" &&
+      typeof release.version === "string" &&
+      /^\d+\.\d+\.\d+$/.test(release.version) &&
+      typeof release.filename === "string" &&
+      /^Web-Assist-\d+\.\d+\.\d+\.zip$/.test(release.filename) &&
+      typeof release.sha256 === "string" &&
+      /^[a-f0-9]{64}$/.test(release.sha256) &&
+      Number.isSafeInteger(release.bytes) &&
+      release.bytes > 0 &&
+      typeof release.minimumChromeVersion === "string" &&
+      /^\d+(?:\.\d+)*$/.test(release.minimumChromeVersion),
+    "Served extension release metadata must be valid",
+  );
+  for (const route of ["/install/", "/en/install/"]) {
+    check(
+      pageBodies.get(route).includes(`href="/downloads/${release.filename}"`),
+      `${route} must link to the served release`,
+    );
+  }
+  const download = await request(`/downloads/${release.filename}`);
+  check(
+    download.status === 200 && download.headers.get("content-type") === "application/zip",
+    "Extension ZIP must be downloadable",
+  );
+  check(
+    download.headers.get("content-disposition")?.includes("attachment"),
+    "Download must have attachment disposition",
+  );
+  const bytes = Buffer.from(await download.arrayBuffer());
+  check(
+    bytes.byteLength === release.bytes &&
+      createHash("sha256").update(bytes).digest("hex") === release.sha256,
+    "Served extension ZIP must match its release checksum",
+  );
+} else {
+  check(metadata.status === 404, "Missing metadata must return 404");
+  check(!requireDownload, "Release verification requires an extension download bundle");
+  for (const route of ["/install/", "/en/install/"]) {
+    const html = pageBodies.get(route);
+    check(
+      !/href="\/downloads\/[^"]+\.zip"/.test(html),
+      `${route} must not advertise a missing ZIP`,
+    );
+    check(
+      html.includes('href="mailto:swiftmatrixo2@example.test"') &&
+        html.includes("pnpm --filter @web-assist/extension build"),
+      `${route} must offer contact and source-build alternatives`,
+    );
+  }
+}
 const image = await request("/og-image.png");
 check(
   image.status === 200 && image.headers.get("content-type") === "image/png",
@@ -126,7 +168,8 @@ console.log(
       assertions,
       pages: routes.length,
       resources: resources.size,
-      extensionVersion: release.version,
+      downloadBundle: release ? "verified" : "not bundled",
+      extensionVersion: release?.version ?? null,
     },
     null,
     2,

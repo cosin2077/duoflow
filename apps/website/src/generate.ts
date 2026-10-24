@@ -64,9 +64,9 @@ for (const locale of ["zh", "en"] as const) {
       locale,
       path: pathFor(locale),
       alternative: pathFor(alternative),
-      title: en ? "Web Assist — Your browser. Now with AI." : "Web Assist — 为你的浏览器加入 AI",
+      title: en ? "Web Assist — Your AI, beside the page." : "Web Assist — 网页旁的 AI 对话助手",
       description: en
-        ? "An AI workspace right in your browser. Understand pages, write beside the text, and move tasks forward with the model you choose."
+        ? "An AI assistant beside your web page. Understand pages, write beside the text, and move tasks forward with the model you choose."
         : "就在浏览器里的 AI 工作伙伴。读懂页面、写好内容、推进任务，选择你信赖的模型，让工作在当前页面自然发生。",
       body: home(locale),
     },
