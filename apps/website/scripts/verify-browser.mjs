@@ -167,6 +167,7 @@ export async function verifyBrowser(page, base = "http://127.0.0.1:4328") {
       "Tablet navigation must fit the viewport and scroll",
     );
     await page.locator('.nav-panel-main a[href$="#writing"]').click();
+    await page.locator("#writing").waitFor({ state: "visible", timeout: 5000 });
     check(
       (await page.locator(".menu-toggle").getAttribute("aria-expanded")) === "false",
       "Mobile navigation must close after choosing a link",
