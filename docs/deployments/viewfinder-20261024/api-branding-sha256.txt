@@ -1,0 +1,3 @@
+948951bcd6bf6ce3427b918100ba4581aecb141332d32552502049aa0046f78a  /opt/web-assist-server/source/web-assist.png
+e27db103b7a4119205c2d40e685b5b7d84538eeaa391a2f0b339939e6b186860  /opt/web-assist-server/source/assets/web-assist-icon.png
+efa2d8cfe4cb17b3d488654f8f4b3f6f24332063f95132f50df85bd36c0421d0  /opt/web-assist-server/source/userscript/tampermonkey.web-assist.js

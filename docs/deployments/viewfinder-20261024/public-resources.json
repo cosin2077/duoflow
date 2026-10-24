@@ -1,0 +1,139 @@
+{
+  "ok": true,
+  "checkedAt": "2026-10-24T07:57:59.423Z",
+  "origin": "https://wa.example.test",
+  "files": 21,
+  "apiHealth": {
+    "ok": true,
+    "name": "web-assist-server",
+    "status": "live"
+  },
+  "results": [
+    {
+      "route": "/404/",
+      "status": 404,
+      "bytes": 6750,
+      "sha256": "d8304d6881f44f5d01a378bdebe6893743081ed0036ff1e04c327c621f59fd6f"
+    },
+    {
+      "route": "/assets/client-BWIbtSaD.css",
+      "status": 200,
+      "bytes": 34921,
+      "sha256": "cd26b03f633c55af10c164d623e13c0f53b79b93fb7f3d85137fa82804eb4599"
+    },
+    {
+      "route": "/assets/client-BwznFnCx.js",
+      "status": 200,
+      "bytes": 8679,
+      "sha256": "704206a14fefeab68c5f9ea1850fc740b9f1c920d50fec1b94766e0a939aa5a3"
+    },
+    {
+      "route": "/downloads/Web-Assist-0.81.1.zip",
+      "status": 200,
+      "bytes": 1927799,
+      "sha256": "243ded031ee03d883c986f4cdfd0a71e8476934ae2489af94965d32fbed7abbf"
+    },
+    {
+      "route": "/downloads/release.json",
+      "status": 200,
+      "bytes": 198,
+      "sha256": "674c63cbd8bdea7f343615bcc8e932ceebde9cfb69f66131e753f66300d965e8"
+    },
+    {
+      "route": "/en/",
+      "status": 200,
+      "bytes": 34526,
+      "sha256": "95766ee81d9b9564107819928c8196a076e8b0eb35a2e01f83ae6ca239082b2b"
+    },
+    {
+      "route": "/en/install/",
+      "status": 200,
+      "bytes": 11997,
+      "sha256": "392656a07383bac17f2ae888ac7e4f1f29e3ef61cbcfe259988f348cc1ce95d9"
+    },
+    {
+      "route": "/en/privacy/",
+      "status": 200,
+      "bytes": 15761,
+      "sha256": "129242761fff920acdae532d37a8d0a2eeccc66e5000fc944837581e91b09351"
+    },
+    {
+      "route": "/favicon.svg",
+      "status": 200,
+      "bytes": 700,
+      "sha256": "a9e427b9c1ea40cfb0e9d0c595af8ef9bab0be1fd41d4f5c757c23be34fbab6e"
+    },
+    {
+      "route": "/fonts/OFL-Inter.txt",
+      "status": 200,
+      "bytes": 4380,
+      "sha256": "262481e844521b326f5ecd053e59b98c8b2da78c8ee1bdbb6e8174305e54935a"
+    },
+    {
+      "route": "/fonts/inter-variable.woff2",
+      "status": 200,
+      "bytes": 352240,
+      "sha256": "693b77d4f32ee9b8bfc995589b5fad5e99adf2832738661f5402f9978429a8e3"
+    },
+    {
+      "route": "/",
+      "status": 200,
+      "bytes": 34130,
+      "sha256": "df39876351f43300a47a3b43b558cc3cb55471ecd7d7c870771372e2cc497447"
+    },
+    {
+      "route": "/install/",
+      "status": 200,
+      "bytes": 11761,
+      "sha256": "05c9bd80ceb06abb09060b563e1361695696fd734351b4fb95c2a2815ca48bce"
+    },
+    {
+      "route": "/og-image.png",
+      "status": 200,
+      "bytes": 42478,
+      "sha256": "d8c76c44f495e0ed0f0b858fb97abedecc7ff706be13bae2df3dad225dae413b"
+    },
+    {
+      "route": "/og-image.svg",
+      "status": 200,
+      "bytes": 1551,
+      "sha256": "9008f8a5e8143f50c8522094360df89ff3ea218f835a00d8824ecf199ead9c98"
+    },
+    {
+      "route": "/privacy/",
+      "status": 200,
+      "bytes": 14641,
+      "sha256": "13e68fbf1a70b3ca2dff1860d0bed3e8bf378b199d354ca9a94fae77ce33d6be"
+    },
+    {
+      "route": "/robots.txt",
+      "status": 200,
+      "bytes": 84,
+      "sha256": "0d5bb30512ffb3ebb1cb9ca84d6fba7223b77450758d20811457a69e35d64fec"
+    },
+    {
+      "route": "/sitemap.xml",
+      "status": 200,
+      "bytes": 1522,
+      "sha256": "360a30a1f7259e82b5a9b4d1a41c42844c77a20808b8375306a4ff70f013ae2a"
+    },
+    {
+      "route": "/tos/",
+      "status": 200,
+      "bytes": 21654,
+      "sha256": "4a4646e2b8b6b599964504dc05ce9de9c42ee9be0d231f08527334c794b12562"
+    },
+    {
+      "route": "/web-assist-logo.png",
+      "status": 200,
+      "bytes": 9107,
+      "sha256": "e27db103b7a4119205c2d40e685b5b7d84538eeaa391a2f0b339939e6b186860"
+    },
+    {
+      "route": "/web-assist-logo.svg",
+      "status": 200,
+      "bytes": 700,
+      "sha256": "a9e427b9c1ea40cfb0e9d0c595af8ef9bab0be1fd41d4f5c757c23be34fbab6e"
+    }
+  ]
+}
