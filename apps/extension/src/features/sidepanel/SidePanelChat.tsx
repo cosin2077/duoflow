@@ -1,4 +1,5 @@
 import {
+  type AgentRun,
   type AgentSessionSnapshot,
   type ConversationDraft,
   type ConversationId,
@@ -8,21 +9,44 @@ import {
   type RunMode,
   type ToolCall,
 } from "@web-assist/contracts";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { type AgentSource, chromeAgentSource } from "../agent/source";
+import {
+  useCallback,
+  useContext,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
+import { flushSync } from "react-dom";
+import { ExtensionViewContext } from "../../app/ExtensionShell";
+import { setRpcTargetTab } from "../../platform/messaging/client";
+import { type AgentSource, createChromeAgentSource } from "../agent/source";
 import { type ArtifactSource, chromeArtifactSource } from "../artifacts/source";
 import { ChatShell } from "../chat/ChatShell";
 import { ConversationDraftController } from "../chat/draft-controller";
 import { type ConversationDraftSource, chromeConversationDraftSource } from "../chat/draft-source";
 import { useConversationApprovalView } from "../chat/use-conversation-approval-view";
+import { useEditorHandoff } from "../chat/use-editor-handoff";
+import { chromeExtensionSource } from "../shell/source";
 import type { ApprovalScope } from "../tools/approval-scope";
 import { type ActiveTabSource, chromeActiveTabSource, type FollowedTab } from "./active-tab";
 
 const RESUMABLE = new Set(["created", "completed", "failed", "aborted"]);
+const chromePanelReadiness = {
+  async load() {
+    const readiness = await chromeExtensionSource.readiness();
+    return { status: { providerConfigured: readiness.providerConfigured } };
+  },
+};
 
 function newConversationId(): ConversationId {
   return ConversationIdSchema.parse(createId("conversation"));
 }
+
+export type SidePanelChatRequest =
+  | { kind: "new"; requestId: number }
+  | { kind: "open"; requestId: number; run: AgentRun };
 
 function errorText(error: unknown, fallback: string): string {
   const message = error instanceof Error ? error.message : "";
@@ -38,12 +62,15 @@ export interface SidePanelChatProps {
   artifactSource?: ArtifactSource | undefined;
   tabSource?: ActiveTabSource | undefined;
   onOpenSettings?: (() => void) | undefined;
+  request?: SidePanelChatRequest;
+  readinessSource?: { load(): Promise<{ status: { providerConfigured: boolean } }> };
+  readinessRevision?: number;
+  onActivateChat?: () => void;
 }
 
 /**
- * Side Panel primary chat surface: follows the active browser tab and drives the
- * same ChatShell used by the in-page main panel (userscript parity), with all
- * agent RPCs bound to the followed tab.
+ * Follow the active browser tab while idle; keep selected work and bind Agent
+ * requests to its target while the user browses elsewhere.
  */
 export function SidePanelChat({
   agentSource,
@@ -51,17 +78,49 @@ export function SidePanelChat({
   artifactSource,
   tabSource,
   onOpenSettings,
+  request,
+  readinessSource,
+  readinessRevision,
+  onActivateChat,
 }: SidePanelChatProps) {
+  const [tab, setTab] = useState<FollowedTab>();
+  const [browsedTab, setBrowsedTab] = useState<FollowedTab>();
+  const [loadRequest, setLoadRequest] = useState<{
+    tabId: number;
+    runId?: AgentRun["id"];
+    empty?: true;
+  }>();
   const hasChrome = typeof chrome !== "undefined";
-  const source = agentSource ?? (hasChrome ? chromeAgentSource : undefined);
+  const source = useMemo(
+    () => agentSource ?? (hasChrome ? createChromeAgentSource(tab?.id) : undefined),
+    [agentSource, hasChrome, tab?.id],
+  );
   const tabs = tabSource ?? (hasChrome ? chromeActiveTabSource : undefined);
+  const configuration = readinessSource ?? (hasChrome ? chromePanelReadiness : undefined);
+  const [providerConfigured, setProviderConfigured] = useState<boolean>();
+  useEffect(() => {
+    // Returning from setup or changing browser context refreshes readiness.
+    void browsedTab?.id;
+    void readinessRevision;
+    void request;
+    if (!configuration) return;
+    let active = true;
+    void configuration
+      .load()
+      .then((settings) => {
+        if (active) setProviderConfigured(settings.status.providerConfigured);
+      })
+      .catch(() => undefined);
+    return () => {
+      active = false;
+    };
+  }, [browsedTab?.id, configuration, readinessRevision, request]);
   const drafts = draftSource ?? chromeConversationDraftSource;
   const artifacts = artifactSource ?? chromeArtifactSource;
   const draftController = useMemo(
     () => new ConversationDraftController(drafts, artifacts),
     [drafts, artifacts],
   );
-  const [tab, setTab] = useState<FollowedTab>();
   const [session, setSession] = useState<AgentSessionSnapshot>();
   const [history, setHistory] = useState<AgentSessionSnapshot[]>([]);
   const [draftConversationId, setDraftConversationId] = useState(newConversationId);
@@ -77,11 +136,70 @@ export function SidePanelChat({
   const sessionRef = useRef<AgentSessionSnapshot | undefined>(undefined);
   sessionRef.current = session;
   const currentReadVersion = useRef(0);
+  const snapshotReadVersion = useRef(0);
+  const editorStatus = useRef({ busy: false, readOnly: false });
+  const [changingTask, setChangingTask] = useState(false);
+  const targetRef = useRef(tab);
+  targetRef.current = tab;
+  const draftIdRef = useRef(draftConversationId);
+  draftIdRef.current = draftConversationId;
+  const draftHasContent = useRef(false);
+  const visitedTabs = useRef(
+    new Map<
+      number,
+      {
+        tab: FollowedTab;
+        session: AgentSessionSnapshot | undefined;
+        draftId: ConversationId;
+      }
+    >(),
+  );
+
+  const switchTarget = useCallback((next: FollowedTab | undefined) => {
+    const previous = targetRef.current;
+    if (previous)
+      visitedTabs.current.set(previous.id, {
+        tab: previous,
+        session: sessionRef.current,
+        draftId: draftIdRef.current,
+      });
+    currentReadVersion.current += 1;
+    const saved = next && visitedTabs.current.get(next.id);
+    targetRef.current = next;
+    sessionRef.current = saved?.session;
+    setSession(saved?.session);
+    setDraftConversationId(saved?.draftId ?? newConversationId());
+    draftHasContent.current = false;
+    setPendingApproval(undefined);
+    setError(undefined);
+    setLoadRequest(undefined);
+    setTab(next);
+  }, []);
+
+  useLayoutEffect(() => {
+    setRpcTargetTab(tab?.id);
+    return () => setRpcTargetTab(undefined);
+  }, [tab?.id]);
 
   useEffect(() => {
     if (!tabs) return;
-    return tabs.follow((next) => setTab(next));
-  }, [tabs]);
+    return tabs.follow((next) => {
+      setBrowsedTab(next);
+      const previous = targetRef.current;
+      if (previous?.id === next?.id) {
+        setTab(next);
+        return;
+      }
+      if (
+        previous &&
+        (sessionRef.current ||
+          draftHasContent.current ||
+          draftController.hasPendingChanges(draftIdRef.current))
+      )
+        return;
+      switchTarget(next);
+    });
+  }, [draftController, switchTarget, tabs]);
 
   const refreshHistory = useCallback(
     async (tabId: number) => {
@@ -97,51 +215,73 @@ export function SidePanelChat({
     [source],
   );
 
-  // Load the followed tab's latest conversation when the tab changes.
+  // Keep selected tasks while browsing; explicit target changes restore cached drafts.
   useEffect(() => {
     const version = ++currentReadVersion.current;
-    sessionRef.current = undefined;
-    setSession(undefined);
+    const readVersion = ++snapshotReadVersion.current;
     setError(undefined);
     setPendingApproval(undefined);
-    setDraftConversationId(newConversationId());
     if (!source || tab?.id === undefined) return;
     const tabId = tab.id;
+    if (loadRequest?.tabId === tabId && loadRequest.empty) return;
     let active = true;
-    void source
-      .current()
+    const requestedRunId = loadRequest?.tabId === tabId ? loadRequest.runId : undefined;
+    const saved = requestedRunId ? undefined : visitedTabs.current.get(tabId)?.session;
+    void (
+      requestedRunId
+        ? source.get(requestedRunId)
+        : saved
+          ? source.get(saved.run.id)
+          : source.current()
+    )
       .then((current) => {
-        if (active && tabRef.current?.id === tabId && currentReadVersion.current === version)
-          setSession(current);
+        if (
+          active &&
+          tabRef.current?.id === tabId &&
+          currentReadVersion.current === version &&
+          snapshotReadVersion.current === readVersion
+        ) {
+          sessionRef.current = current ?? saved;
+          setSession(current ?? saved);
+        }
       })
       .catch(() => undefined);
     void refreshHistory(tabId);
     return () => {
       active = false;
     };
-  }, [refreshHistory, source, tab?.id]);
+  }, [loadRequest, refreshHistory, source, tab?.id]);
 
   // Stream run updates for the followed tab; coalesce snapshot reloads.
   useEffect(() => {
     if (!source) return;
     let timer: ReturnType<typeof setTimeout> | undefined;
-    let pendingRunId: string | undefined;
+    let pendingRun: AgentSessionSnapshot["run"] | undefined;
     const flush = () => {
       timer = undefined;
-      const runId = pendingRunId;
-      pendingRunId = undefined;
-      if (!runId) return;
+      const run = pendingRun;
+      pendingRun = undefined;
+      const conversation = sessionRef.current?.conversation.id ?? draftIdRef.current;
+      if (!run || run.conversationId !== conversation) return;
+      const version = currentReadVersion.current;
+      const readVersion = ++snapshotReadVersion.current;
       void source
-        .get(runId as AgentSessionSnapshot["run"]["id"])
+        .get(run.id)
         .then((snapshot) => {
           if (!snapshot || snapshot.run.target?.tabId !== tabRef.current?.id) return;
+          if (
+            version !== currentReadVersion.current ||
+            readVersion !== snapshotReadVersion.current ||
+            snapshot.conversation.id !== conversation
+          )
+            return;
           const current = sessionRef.current;
           if (
             !current ||
             current.run.id === snapshot.run.id ||
             current.conversation.id === snapshot.conversation.id
           ) {
-            currentReadVersion.current += 1;
+            sessionRef.current = snapshot;
             setSession(snapshot);
           }
           if (tabRef.current?.id !== undefined) void refreshHistory(tabRef.current.id);
@@ -150,7 +290,9 @@ export function SidePanelChat({
     };
     const unsubscribe = source.subscribe((run) => {
       if (run.target?.tabId === undefined || run.target.tabId !== tabRef.current?.id) return;
-      pendingRunId = run.id;
+      if (run.conversationId !== (sessionRef.current?.conversation.id ?? draftIdRef.current))
+        return;
+      pendingRun = run;
       timer ??= setTimeout(flush, 120);
     });
     return () => {
@@ -185,6 +327,77 @@ export function SidePanelChat({
   }, [session]);
 
   const conversationId = session?.conversation.id ?? draftConversationId;
+  const conversationRef = useRef(conversationId);
+  conversationRef.current = conversationId;
+  const preserveCurrentDraft = useCallback(async () => {
+    const id = conversationRef.current;
+    const targetId = tabRef.current?.id;
+    const view = await draftController.flush(id);
+    if (!sessionRef.current && source && (view.draft.text || view.draft.artifactIds.length)) {
+      const created = await source.create(id);
+      if (conversationRef.current === id && tabRef.current?.id === targetId) {
+        sessionRef.current = created;
+        setSession(created);
+      }
+    }
+    if (targetId !== undefined) await refreshHistory(targetId);
+  }, [draftController, refreshHistory, source]);
+  const selectBrowsedTab = () => {
+    if (editorStatus.current.busy || !browsedTab) return;
+    const next = browsedTab;
+    const version = ++currentReadVersion.current;
+    setChangingTask(true);
+    void preserveCurrentDraft()
+      .then(() => {
+        if (version === currentReadVersion.current) switchTarget(next);
+      })
+      .catch(() => setError("草稿尚未保存，已保留原任务，请重试"))
+      .finally(() => setChangingTask(false));
+  };
+  useEffect(() => {
+    draftHasContent.current = false;
+    return draftController.subscribe(conversationId, ({ draft }) => {
+      draftHasContent.current = draft.text.length > 0 || draft.artifactIds.length > 0;
+    });
+  }, [conversationId, draftController]);
+  const handledRequest = useRef<SidePanelChatRequest | undefined>(undefined);
+  useEffect(() => {
+    if (!request || handledRequest.current === request) return;
+    handledRequest.current = request;
+    if (editorStatus.current.busy) {
+      setError("正在交接草稿，请稍后再切换任务");
+      return;
+    }
+    const nextTab =
+      request.kind === "open" && request.run.target
+        ? {
+            id: request.run.target.tabId,
+            windowId: request.run.target.windowId,
+            url: request.run.target.url,
+            title: request.run.target.url,
+          }
+        : browsedTab;
+    if (!nextTab) {
+      setError("请先选择一个可用的网页");
+      return;
+    }
+    const version = ++currentReadVersion.current;
+    setChangingTask(true);
+    void (async () => {
+      await preserveCurrentDraft();
+      const scoped = agentSource ?? (hasChrome ? createChromeAgentSource(nextTab.id) : undefined);
+      const snapshot = request.kind === "open" ? await scoped?.get(request.run.id) : undefined;
+      if (request.kind === "open" && !snapshot) throw new Error("找不到这个会话");
+      if (version !== currentReadVersion.current) return;
+      switchTarget(nextTab);
+      setLoadRequest({ tabId: nextTab.id, empty: true });
+      sessionRef.current = snapshot;
+      setSession(snapshot);
+      setDraftConversationId(snapshot?.conversation.id ?? newConversationId());
+    })()
+      .catch((cause: unknown) => setError(errorText(cause, "草稿尚未保存，已保留原任务")))
+      .finally(() => setChangingTask(false));
+  }, [agentSource, browsedTab, hasChrome, preserveCurrentDraft, request, switchTarget]);
   const permissionContext = useRef({ tabId: tab?.id, conversationId });
   permissionContext.current = { tabId: tab?.id, conversationId };
   // The side panel has no page document, so the background always rejects a
@@ -230,8 +443,14 @@ export function SidePanelChat({
   const onSend = useCallback(
     async (draft: ConversationDraft): Promise<boolean> => {
       if (!source) return false;
+      if (editorStatus.current.busy || editorStatus.current.readOnly) return false;
+      if (providerConfigured === false) {
+        setError("请先连接模型，再发送指令。草稿已为你保留。");
+        return false;
+      }
       currentReadVersion.current += 1;
       setError(undefined);
+      const targetId = tabRef.current?.id;
       try {
         const current = sessionRef.current;
         const started = await source.start(
@@ -241,7 +460,13 @@ export function SidePanelChat({
           undefined,
           draft.conversationId,
         );
-        setSession(started);
+        if (tabRef.current?.id === targetId && conversationRef.current === draft.conversationId) {
+          sessionRef.current = started;
+          setSession(started);
+        } else if (targetId !== undefined) {
+          const previous = visitedTabs.current.get(targetId);
+          if (previous) visitedTabs.current.set(targetId, { ...previous, session: started });
+        }
         await draftController
           .consume(draft.conversationId, draft.revision, {
             text: draft.text,
@@ -250,11 +475,12 @@ export function SidePanelChat({
           .catch(() => draftController.load(draft.conversationId).catch(() => undefined));
         return true;
       } catch (cause) {
-        setError(errorText(cause, "无法启动 Agent"));
+        if (tabRef.current?.id === targetId && conversationRef.current === draft.conversationId)
+          setError(errorText(cause, "无法启动 Agent"));
         return false;
       }
     },
-    [draftController, source],
+    [draftController, providerConfigured, source],
   );
 
   const [queued, setQueued] = useState<QueuedInstruction[]>([]);
@@ -315,9 +541,122 @@ export function SidePanelChat({
       : tab
         ? tab.title || tab.url || "当前页面"
         : "未选择网页";
+  const activeView = useContext(ExtensionViewContext);
+  const [startingHandoff, setStartingHandoff] = useState(false);
+  const handoff = useEditorHandoff({
+    surface: "sidepanel",
+    run: session?.run,
+    editing: activeView === "chat",
+    // Custom AgentSources opt in via a separate bridge instead of publishing
+    // their private/local run IDs into Chrome's conversation broker.
+    enabled: agentSource === undefined,
+    drafts: draftController,
+    onError: setError,
+    transferredAway() {},
+    async prepareIncoming(conversation, revision, signal) {
+      const previousTab = targetRef.current;
+      let previousSession = sessionRef.current;
+      const previousDraft = draftIdRef.current;
+      const oldConversation = previousSession?.conversation.id ?? previousDraft;
+      const oldDraft = await draftController.flush(oldConversation);
+      signal.throwIfAborted();
+      if (!previousSession && (oldDraft.draft.text || oldDraft.draft.artifactIds.length) && source)
+        previousSession = await source.create(oldConversation);
+      signal.throwIfAborted();
+      const incoming = await createChromeAgentSource(conversation.tabId).get(conversation.runId);
+      if (!incoming || incoming.conversation.id !== conversation.conversationId)
+        throw new Error("找不到要继续的会话");
+      const view = await draftController.load(conversation.conversationId);
+      if (view.draft.revision < revision) throw new Error("草稿尚未保存完成");
+      signal.throwIfAborted();
+      const nextTab = {
+        id: conversation.tabId,
+        windowId: conversation.windowId,
+        url: incoming.run.target?.url,
+        title: browsedTab?.id === conversation.tabId ? browsedTab.title : incoming.run.target?.url,
+      };
+      flushSync(() => {
+        sessionRef.current = previousSession;
+        switchTarget(nextTab);
+        setLoadRequest({ tabId: conversation.tabId, empty: true });
+        sessionRef.current = incoming;
+        setSession(incoming);
+        setDraftConversationId(conversation.conversationId);
+        onActivateChat?.();
+      });
+      return {
+        revision: view.draft.revision,
+        restore() {
+          if (sessionRef.current?.conversation.id !== conversation.conversationId) return;
+          flushSync(() => {
+            switchTarget(previousTab);
+            sessionRef.current = previousSession;
+            setSession(previousSession);
+            setDraftConversationId(previousDraft);
+            if (previousTab) setLoadRequest({ tabId: previousTab.id, empty: true });
+          });
+        },
+      };
+    },
+  });
+  editorStatus.current = {
+    busy: handoff.busy || startingHandoff || changingTask,
+    readOnly: handoff.readOnly,
+  };
+  const continueLabel = handoff.readOnly ? "在侧栏继续" : "在页面继续";
+  const continueElsewhere = () => {
+    if (!source || editorStatus.current.busy) return;
+    setStartingHandoff(true);
+    setError(undefined);
+    void (async () => {
+      const current = sessionRef.current ?? (await source.create(conversationRef.current));
+      sessionRef.current = current;
+      setSession(current);
+      await draftController.flush(current.conversation.id);
+      const owner = await handoff.transfer(current.run.id, handoff.readOnly ? "sidepanel" : "page");
+      if (owner.surface === "page") {
+        await chrome.windows.update(owner.windowId, { focused: true });
+        await chrome.tabs.update(owner.tabId, { active: true });
+      }
+    })()
+      .catch((cause: unknown) => setError(errorText(cause, "无法交接草稿")))
+      .finally(() => setStartingHandoff(false));
+  };
   return (
     <section className="wa-sidepanel-chat" aria-label="侧边栏对话">
+      {providerConfigured === false ? (
+        <div className="wa-sidepanel-onboarding" role="status">
+          <strong>连接模型，开始第一个任务</strong>
+          <span>基础对话与网页操作无需配置其他服务。</span>
+          {onOpenSettings ? (
+            <button type="button" onClick={onOpenSettings}>
+              连接模型
+            </button>
+          ) : null}
+        </div>
+      ) : null}
+      <section className="wa-task-context" aria-label="任务上下文">
+        <span title={tab?.url}>任务目标：{tab?.title || tab?.url || "未选择网页"}</span>
+        {browsedTab?.id !== tab?.id && browsedTab ? (
+          <div>
+            <span>正在浏览：{browsedTab.title || browsedTab.url || "其他网页"}</span>
+            <button type="button" disabled={editorStatus.current.busy} onClick={selectBrowsedTab}>
+              切换到当前网页
+            </button>
+          </div>
+        ) : null}
+      </section>
       <ChatShell
+        editorDisabled={editorStatus.current.busy || handoff.readOnly}
+        editorBusy={editorStatus.current.busy || handoff.pending}
+        {...(handoff.pending ? { editorNotice: "正在确认草稿归属，请稍候…" } : {})}
+        {...(handoff.needsRecovery
+          ? {
+              editorNotice: "草稿归属尚未确认，原草稿已保留。",
+              onRetryEditor: handoff.retryConfirmation,
+            }
+          : {})}
+        {...(handoff.available ? { continueLabel, onContinueElsewhere: continueElsewhere } : {})}
         title={title}
         messages={session?.messages ?? []}
         status={session?.run.status ?? "created"}
@@ -337,15 +676,35 @@ export function SidePanelChat({
           messages,
         }))}
         onSelectConversation={(runId) => {
-          currentReadVersion.current += 1;
-          run(async () => setSession(await source?.get(runId)), "无法打开会话");
+          if (editorStatus.current.busy) return;
+          const version = ++currentReadVersion.current;
+          setChangingTask(true);
+          void preserveCurrentDraft()
+            .then(async () => {
+              const snapshot = await source?.get(runId);
+              if (version !== currentReadVersion.current) return;
+              if (!snapshot) throw new Error("找不到这个会话");
+              sessionRef.current = snapshot;
+              setSession(snapshot);
+            })
+            .catch(() => setError("无法打开会话，原草稿已保留"))
+            .finally(() => setChangingTask(false));
         }}
         onNewConversation={() => {
-          currentReadVersion.current += 1;
-          sessionRef.current = undefined;
-          setSession(undefined);
-          setPendingApproval(undefined);
-          setDraftConversationId(newConversationId());
+          if (editorStatus.current.busy) return;
+          const version = ++currentReadVersion.current;
+          setChangingTask(true);
+          void preserveCurrentDraft()
+            .then(() => {
+              if (version !== currentReadVersion.current) return;
+              sessionRef.current = undefined;
+              setSession(undefined);
+              setPendingApproval(undefined);
+              setDraftConversationId(newConversationId());
+              if (tabRef.current) setLoadRequest({ tabId: tabRef.current.id, empty: true });
+            })
+            .catch(() => setError("草稿尚未保存，已保留原任务，请重试"))
+            .finally(() => setChangingTask(false));
         }}
         onRenameConversation={(runId, value) =>
           run(async () => {

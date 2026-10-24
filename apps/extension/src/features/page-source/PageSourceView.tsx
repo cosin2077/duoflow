@@ -9,14 +9,20 @@ import { useEffect, useMemo, useState } from "react";
 
 import { chromePageSourceUiSource, type PageSourceUiSource } from "./ui-source";
 
-function errorMessage(error: unknown): { message: string; protected: boolean } {
+function errorMessage(error: unknown): {
+  message: string;
+  protected: boolean;
+  needsPermission: boolean;
+} {
   const value = error as { code?: string; message?: string };
   return {
     message:
       value.code === "PERMISSION_DENIED" && /permission is disabled/iu.test(value.message ?? "")
-        ? "页面源码权限未开启：请在 设置 → Agent 与安全 中开启“页面源码”后重试。"
+        ? "页面源码权限未开启。开启后可采集、搜索和读取已授权网页的源码；CSS Overlay 可修改网页样式。"
         : value.message || "页面源码操作失败",
     protected: value.code === "PROTECTED_TARGET",
+    needsPermission:
+      value.code === "PERMISSION_DENIED" && /permission is disabled/iu.test(value.message ?? ""),
   };
 }
 
@@ -45,8 +51,10 @@ function unavailableLabel(reason: string | undefined): string {
 
 export function PageSourceView({
   source = chromePageSourceUiSource,
+  onOpenSettings,
 }: {
   source?: PageSourceUiSource;
+  onOpenSettings?: () => void;
 }) {
   const [tab, setTab] = useState<{ id: number; url: string; title: string }>();
   const [resources, setResources] = useState<PageSourceResource[]>([]);
@@ -58,7 +66,7 @@ export function PageSourceView({
   const [overlayKind, setOverlayKind] = useState<"css" | "javascript">("css");
   const [persistent, setPersistent] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<{ message: string; protected: boolean }>();
+  const [error, setError] = useState<ReturnType<typeof errorMessage>>();
 
   useEffect(() => {
     let active = true;
@@ -138,6 +146,11 @@ export function PageSourceView({
       {error ? (
         <div className="wa-source-error" role="alert">
           <strong>{error.message}</strong>
+          {error.needsPermission && onOpenSettings ? (
+            <button type="button" onClick={onOpenSettings}>
+              开启页面源码权限
+            </button>
+          ) : null}
           {error.protected ? (
             <span>仍可打开、聚焦、刷新或关闭标签页，但不能注入或读取 HTML、JS、CSS。</span>
           ) : null}

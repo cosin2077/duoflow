@@ -2,13 +2,39 @@ import "@testing-library/jest-dom/vitest";
 
 import { cleanup, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { domainError } from "@web-assist/contracts";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { PageSourceView } from "./PageSourceView";
+import type { PageSourceUiSource } from "./ui-source";
 
 afterEach(cleanup);
 
 describe("PageSourceView", () => {
+  it("offers a direct path to the page-source permission when access is disabled", async () => {
+    const unused = async () => {
+      throw new Error("Not used in this scenario");
+    };
+    const source: PageSourceUiSource = {
+      activeTab: async () => ({ id: 8, url: "https://example.test/", title: "Fixture" }),
+      list: async () => {
+        throw domainError("PERMISSION_DENIED", "Page source permission is disabled");
+      },
+      listOverlays: async () => [],
+      capture: async () => [],
+      search: async () => [],
+      read: unused,
+      applyOverlay: unused,
+      setOverlayEnabled: unused,
+      removeOverlay: async () => false,
+      downloadArtifact: async () => undefined,
+    };
+    const openSettings = vi.fn();
+    render(<PageSourceView source={source} onOpenSettings={openSettings} />);
+    await userEvent.setup().click(await screen.findByRole("button", { name: "开启页面源码权限" }));
+    expect(openSettings).toHaveBeenCalledOnce();
+  });
+
   it("captures, searches and reads a selected resource without loading all source text", async () => {
     const resource = {
       id: "source-1",

@@ -31,6 +31,7 @@ import {
   useState,
   useSyncExternalStore,
 } from "react";
+import { flushSync } from "react-dom";
 import {
   type OperationPointerSessionSource,
   selectOperationPointerActivity,
@@ -61,6 +62,7 @@ import {
   chromeConversationDraftSource,
   createMemoryConversationDraftSource,
 } from "../features/chat/draft-source";
+import { openSidePanelForHandoff } from "../features/chat/editor-handoff-client";
 import { projectHistoryForDisplay } from "../features/chat/history-display";
 import {
   clampLauncher,
@@ -78,6 +80,7 @@ import {
 } from "../features/chat/panel-geometry";
 import { TaskOutcomePanel } from "../features/chat/TaskOutcomePanel";
 import { useConversationApprovalView } from "../features/chat/use-conversation-approval-view";
+import { useEditorHandoff } from "../features/chat/use-editor-handoff";
 import { CompanionClient } from "../features/companion/client";
 import { PageAgentFab } from "../features/notifications/PageAgentFab";
 import {
@@ -3307,6 +3310,73 @@ export function PageAgentApp({
     [artifacts],
   );
 
+  const [startingHandoff, setStartingHandoff] = useState(false);
+  const editorHandoff = useEditorHandoff({
+    surface: "page",
+    run: session?.run,
+    editing: open && !dismissed,
+    enabled: agentSource === undefined,
+    drafts: draftController,
+    onError: setAgentError,
+    transferredAway: closePanel,
+    async prepareIncoming(conversation, revision, signal) {
+      if (pageUiState.snapshot() || !browserAgentSource)
+        throw new Error("页面界面已关闭，请刷新网页后重试");
+      let previous = selectedSession.current;
+      const wasOpen = panelOpenRef.current;
+      const oldConversation = previous?.conversation.id ?? newConversationId;
+      const oldDraft = await draftController.flush(oldConversation);
+      signal.throwIfAborted();
+      if (!previous && (oldDraft.draft.text || oldDraft.draft.artifactIds.length)) {
+        previous = await browserAgentSource.create(oldConversation);
+        upsertSnapshot(previous);
+      }
+      const incoming = await browserAgentSource.get(conversation.runId);
+      if (!incoming || incoming.conversation.id !== conversation.conversationId)
+        throw new Error("这个会话不能在当前网页继续");
+      const view = await draftController.load(conversation.conversationId);
+      if (view.draft.revision < revision) throw new Error("草稿尚未保存完成");
+      signal.throwIfAborted();
+      flushSync(() => {
+        selectSnapshot(incoming);
+        setClosing(false);
+        setOpen(true);
+      });
+      return {
+        revision: view.draft.revision,
+        restore() {
+          if (selectedSession.current?.conversation.id !== conversation.conversationId) return;
+          flushSync(() => {
+            selectSnapshot(previous);
+            setOpen(wasOpen);
+            setClosing(false);
+          });
+        },
+      };
+    },
+  });
+  const continueEditor = () => {
+    if (!browserAgentSource || startingHandoff || editorHandoff.busy) return;
+    const target = editorHandoff.readOnly ? "page" : "sidepanel";
+    // Opening is the first operation of this trusted click, before any await.
+    const opening = target === "sidepanel" ? openSidePanelForHandoff() : Promise.resolve();
+    setStartingHandoff(true);
+    setAgentError(undefined);
+    void (async () => {
+      await opening;
+      const current =
+        selectedSession.current ?? (await browserAgentSource.create(newConversationId));
+      selectSnapshot(current);
+      upsertSnapshot(current);
+      await draftController.flush(current.conversation.id);
+      await editorHandoff.transfer(current.run.id, target);
+    })()
+      .catch((error: unknown) =>
+        setAgentError(error instanceof Error ? error.message : "无法交接草稿"),
+      )
+      .finally(() => setStartingHandoff(false));
+  };
+
   if (dismissed)
     return (
       <div ref={rootRef} className="wa-root wa-page-root" hidden inert>
@@ -3351,6 +3421,21 @@ export function PageAgentApp({
           }
         >
           <ChatShell
+            editorDisabled={startingHandoff || editorHandoff.busy || editorHandoff.readOnly}
+            editorBusy={startingHandoff || editorHandoff.busy || editorHandoff.pending}
+            {...(editorHandoff.pending ? { editorNotice: "正在确认草稿归属，请稍候…" } : {})}
+            {...(editorHandoff.needsRecovery
+              ? {
+                  editorNotice: "草稿归属尚未确认，原草稿已保留。",
+                  onRetryEditor: editorHandoff.retryConfirmation,
+                }
+              : {})}
+            {...(editorHandoff.available
+              ? {
+                  continueLabel: editorHandoff.readOnly ? "在页面继续" : "在侧栏继续",
+                  onContinueElsewhere: continueEditor,
+                }
+              : {})}
             taskVerification={
               // Review 1.2: a failed run has nothing to verify; the error card owns that state.
               session &&

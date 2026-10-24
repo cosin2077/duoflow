@@ -139,6 +139,15 @@ import { classifyChromeTarget } from "../src/features/browser-control/controller
 import { createChromeBrowserController } from "../src/features/browser-control/source";
 import { registerConversationDraftRoutes } from "../src/features/chat/draft-routes";
 import { ConversationDraftRepository } from "../src/features/chat/drafts";
+import { EditorHandoffService } from "../src/features/chat/editor-handoff";
+import {
+  createEditorOwnerStore,
+  registerEditorHandoffPort,
+} from "../src/features/chat/editor-handoff-port";
+import {
+  EDITOR_HANDOFF_PORT,
+  OPEN_HANDOFF_PANEL,
+} from "../src/features/chat/editor-handoff-protocol";
 import { OffscreenClipboardService } from "../src/features/clipboard/offscreen";
 import { OffscreenDocumentCoordinator } from "../src/features/clipboard/offscreen-document";
 import { createChromeCompanionBackupService } from "../src/features/companion/backup";
@@ -987,6 +996,30 @@ export default defineBackground(() => {
   void chrome.alarms.create(REMOTE_CONTROL_ALARM, { periodInMinutes: 1 });
   artifacts = new ArtifactService(database);
   const conversationDrafts = new ConversationDraftRepository(database);
+  const editorHandoff = new EditorHandoffService({
+    owners: createEditorOwnerStore(chrome.storage.session),
+    async conversation(runId, fallbackWindowId) {
+      const run = await (await supervisor).getRun(runId);
+      if (!run?.target) throw new Error("这个会话尚未绑定网页");
+      let windowId: number;
+      try {
+        windowId = (await chrome.tabs.get(run.target.tabId)).windowId;
+      } catch (error) {
+        // Reading editor state may outlive its tab. A transfer itself must
+        // still resolve a live target and therefore gets no fallback.
+        if (fallbackWindowId === undefined) throw error;
+        windowId = run.target.windowId ?? fallbackWindowId;
+      }
+      return {
+        runId: run.id,
+        conversationId: run.conversationId,
+        tabId: run.target.tabId,
+        windowId,
+      };
+    },
+    draftRevision: async (conversationId) =>
+      (await conversationDrafts.get(conversationId)).revision,
+  });
   const browserControl = createChromeBrowserController();
   const clipboard = new OffscreenClipboardService({
     coordinator: offscreenCoordinator,
@@ -3986,7 +4019,29 @@ export default defineBackground(() => {
     },
     fallback: (message) => router.dispatch(message),
   });
-  chrome.runtime.onMessage.addListener(handleBackgroundMessage);
+  chrome.runtime.onMessage.addListener((message: unknown, sender) => {
+    if (
+      message &&
+      typeof message === "object" &&
+      "type" in message &&
+      message.type === OPEN_HANDOFF_PANEL
+    ) {
+      if (
+        sender.id !== chrome.runtime.id ||
+        sender.tab?.id === undefined ||
+        (sender.frameId ?? 0) !== 0 ||
+        !sender.documentId
+      )
+        return Promise.resolve({ ok: false });
+      // Keep this native call before the first await so the page click's
+      // user activation can open the panel. Draft preparation happens later.
+      return chrome.sidePanel.open({ tabId: sender.tab.id }).then(
+        () => ({ ok: true }),
+        () => ({ ok: false }),
+      );
+    }
+    return handleBackgroundMessage(message, sender);
+  });
   installConsoleHistoryLifecycle(chrome, cdp);
   const handleHistoryDocument = (
     details: chrome.webNavigation.WebNavigationTransitionCallbackDetails,
@@ -4042,6 +4097,10 @@ export default defineBackground(() => {
     tabCloseListeners.delete(tabId);
   });
   chrome.runtime.onConnect.addListener((port) => {
+    if (port.name === EDITOR_HANDOFF_PORT) {
+      registerEditorHandoffPort(port, editorHandoff, chrome.runtime.id);
+      return;
+    }
     if (port.name === TRANSLATION_STREAM_PORT) {
       registerTranslationStream(
         port,

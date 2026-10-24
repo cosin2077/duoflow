@@ -1,0 +1,260 @@
+import type { AgentRun } from "@web-assist/contracts";
+import type { ClientRuntimePort } from "../../platform/messaging/streams";
+import type { EditorOwner, EditorSurface, HandoffConversation } from "./editor-handoff";
+import {
+  EDITOR_HANDOFF_PORT,
+  EditorServerMessageSchema,
+  OPEN_HANDOFF_PANEL,
+} from "./editor-handoff-protocol";
+
+export interface EditorClientCallbacks {
+  connected(location: { windowId: number; tabId?: number }): void;
+  disconnected(): void;
+  ownerChanged(owner: EditorOwner): void;
+  prepare(
+    id: string,
+    phase: "outgoing" | "incoming",
+    conversation: HandoffConversation,
+    revision: number | undefined,
+    signal: AbortSignal,
+  ): Promise<number>;
+  cancel(id: string): void | Promise<void>;
+}
+
+export interface EditorHandoffClient {
+  select(runId: AgentRun["id"], editing: boolean): Promise<EditorOwner | undefined>;
+  clear(): void;
+  transfer(runId: AgentRun["id"], target: EditorSurface): Promise<EditorOwner | undefined>;
+  close(): void;
+}
+
+/** Port reconnects only restore ownership state; they never replay transfer commands. */
+export function connectEditorHandoff(options: {
+  surface: EditorSurface;
+  connect(): ClientRuntimePort;
+  windowId?(): Promise<number>;
+  callbacks: EditorClientCallbacks;
+}): EditorHandoffClient {
+  let active = true;
+  let port: ClientRuntimePort | undefined;
+  let reconnect: ReturnType<typeof setTimeout> | undefined;
+  let detach: (() => void) | undefined;
+  let ready = false;
+  const waiting = new Set<{ resolve(): void; reject(error: Error): void }>();
+  const requests = new Map<
+    string,
+    {
+      resolve(owner: EditorOwner | undefined): void;
+      reject(error: Error): void;
+      timer: ReturnType<typeof setTimeout>;
+    }
+  >();
+  const preparations = new Map<string, AbortController>();
+
+  const rejectRequests = () => {
+    const error = new Error("界面连接已断开，正在确认交接状态");
+    for (const request of requests.values()) {
+      clearTimeout(request.timer);
+      request.reject(error);
+    }
+    requests.clear();
+    for (const wait of waiting) wait.reject(error);
+    waiting.clear();
+  };
+  const open = () => {
+    if (!active) return;
+    reconnect = undefined;
+    ready = false;
+    let connected = true;
+    let current: ClientRuntimePort;
+    const disconnect = () => {
+      if (!connected) return;
+      connected = false;
+      try {
+        void chrome.runtime.lastError;
+      } catch {
+        /* Test transports have no Chrome global. */
+      }
+      current?.onMessage.removeListener(message);
+      current?.onDisconnect.removeListener(disconnect);
+      if (port === current) port = undefined;
+      ready = false;
+      for (const controller of preparations.values()) controller.abort();
+      preparations.clear();
+      rejectRequests();
+      options.callbacks.disconnected();
+      if (active) reconnect = setTimeout(open, 250);
+    };
+    const message = (input: unknown) => {
+      const parsed = EditorServerMessageSchema.safeParse(input);
+      if (!parsed.success || !connected) return;
+      const value = parsed.data;
+      if (value.type === "welcome") {
+        ready = true;
+        for (const wait of waiting) wait.resolve();
+        waiting.clear();
+        options.callbacks.connected({
+          windowId: value.windowId,
+          ...(value.tabId === undefined ? {} : { tabId: value.tabId }),
+        });
+      } else if (value.type === "owner") {
+        preparations.delete(value.owner.transferId);
+        options.callbacks.ownerChanged(value.owner);
+      } else if (value.type === "result") {
+        const request = requests.get(value.requestId);
+        if (!request) return;
+        requests.delete(value.requestId);
+        clearTimeout(request.timer);
+        if (value.ok) request.resolve(value.owner);
+        else request.reject(new Error(value.error || "交接未完成，请重试"));
+      } else if (value.type === "cancel") {
+        preparations.get(value.transferId)?.abort();
+        preparations.delete(value.transferId);
+        void Promise.resolve(options.callbacks.cancel(value.transferId)).catch(() => undefined);
+      } else {
+        const controller = new AbortController();
+        preparations.get(value.transferId)?.abort();
+        preparations.set(value.transferId, controller);
+        void options.callbacks
+          .prepare(
+            value.transferId,
+            value.phase,
+            value.conversation,
+            value.expectedRevision,
+            controller.signal,
+          )
+          .then(
+            (revision) => {
+              if (!connected || controller.signal.aborted) return;
+              current.postMessage({
+                type: "prepared",
+                transferId: value.transferId,
+                phase: value.phase,
+                ok: true,
+                revision,
+              });
+            },
+            (error: unknown) => {
+              if (!connected || controller.signal.aborted) return;
+              current.postMessage({
+                type: "prepared",
+                transferId: value.transferId,
+                phase: value.phase,
+                ok: false,
+                error: error instanceof Error ? error.message.slice(0, 2048) : "无法读取草稿",
+              });
+            },
+          );
+      }
+    };
+    try {
+      current = options.connect();
+      port = current;
+      current.onMessage.addListener(message);
+      current.onDisconnect.addListener(disconnect);
+      detach = () => {
+        if (!connected) return;
+        connected = false;
+        current.onMessage.removeListener(message);
+        current.onDisconnect.removeListener(disconnect);
+        current.disconnect();
+      };
+      void (options.windowId?.() ?? Promise.resolve(undefined)).then((windowId) => {
+        if (connected)
+          current.postMessage({
+            type: "hello",
+            surface: options.surface,
+            ...(windowId === undefined ? {} : { windowId }),
+          });
+      }, disconnect);
+    } catch {
+      disconnect();
+    }
+  };
+  const request = async (
+    input:
+      | { type: "select"; runId: AgentRun["id"]; editing: boolean }
+      | { type: "transfer"; runId: AgentRun["id"]; target: EditorSurface },
+  ) => {
+    if (!active) throw new Error("界面已关闭");
+    if (!ready)
+      await new Promise<void>((resolve, reject) => {
+        const wait = {
+          resolve() {
+            clearTimeout(timer);
+            resolve();
+          },
+          reject(error: Error) {
+            clearTimeout(timer);
+            reject(error);
+          },
+        };
+        const timer = setTimeout(() => {
+          waiting.delete(wait);
+          reject(new Error("界面连接超时，原草稿仍然保留"));
+        }, 10_000);
+        waiting.add(wait);
+      });
+    const current = port;
+    if (!current || !active) throw new Error("界面连接已断开");
+    const requestId = crypto.randomUUID();
+    return new Promise<EditorOwner | undefined>((resolve, reject) => {
+      const timer = setTimeout(() => {
+        requests.delete(requestId);
+        reject(new Error("交接响应超时，正在确认草稿归属"));
+      }, 35_000);
+      requests.set(requestId, { resolve, reject, timer });
+      try {
+        current.postMessage({ ...input, requestId });
+      } catch {
+        requests.delete(requestId);
+        clearTimeout(timer);
+        reject(new Error("界面连接已断开"));
+      }
+    });
+  };
+  open();
+  return {
+    select: (runId, editing) => request({ type: "select", runId, editing }),
+    clear() {
+      if (ready && port) port.postMessage({ type: "clear" });
+    },
+    transfer: (runId, target) => request({ type: "transfer", runId, target }),
+    close() {
+      active = false;
+      if (reconnect) clearTimeout(reconnect);
+      for (const controller of preparations.values()) controller.abort();
+      preparations.clear();
+      rejectRequests();
+      detach?.();
+      port = undefined;
+    },
+  };
+}
+
+export function connectChromeEditorHandoff(
+  surface: EditorSurface,
+  callbacks: EditorClientCallbacks,
+): EditorHandoffClient {
+  return connectEditorHandoff({
+    surface,
+    callbacks,
+    connect: () => chrome.runtime.connect({ name: EDITOR_HANDOFF_PORT }),
+    ...(surface === "sidepanel"
+      ? {
+          windowId: async () => {
+            const id = (await chrome.windows.getCurrent()).id;
+            if (id === undefined) throw new Error("找不到侧栏所属窗口");
+            return id;
+          },
+        }
+      : {}),
+  });
+}
+
+/** Invoke directly from the page click, before awaiting draft/database work. */
+export async function openSidePanelForHandoff(): Promise<void> {
+  const result: unknown = await chrome.runtime.sendMessage({ type: OPEN_HANDOFF_PANEL });
+  if (!result || typeof result !== "object" || !("ok" in result) || result.ok !== true)
+    throw new Error("无法打开原生侧栏，请点击浏览器工具栏中的 Web Assist 后重试");
+}
