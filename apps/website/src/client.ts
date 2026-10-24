@@ -2,7 +2,6 @@ const menu = document.querySelector<HTMLButtonElement>(".menu-toggle");
 const navigation = document.querySelector<HTMLElement>("#navigation");
 const disclosures = [...document.querySelectorAll<HTMLButtonElement>("[data-menu]")];
 const desktop = window.matchMedia("(min-width: 961px)");
-const pointerHover = window.matchMedia("(hover: hover)");
 
 function closeDisclosures(except?: HTMLButtonElement): void {
   for (const trigger of disclosures) {
@@ -21,26 +20,9 @@ function openDisclosure(trigger: HTMLButtonElement): void {
   }
 }
 for (const trigger of disclosures) {
-  let closeTimer: ReturnType<typeof setTimeout> | undefined;
   trigger.addEventListener("click", () => {
     if (trigger.getAttribute("aria-expanded") === "true") closeDisclosures();
     else openDisclosure(trigger);
-  });
-  trigger.parentElement?.addEventListener("pointerenter", () => {
-    if (closeTimer) clearTimeout(closeTimer);
-    if (desktop.matches && pointerHover.matches) openDisclosure(trigger);
-  });
-  trigger.parentElement?.addEventListener("pointerleave", () => {
-    if (desktop.matches && pointerHover.matches) {
-      closeTimer = setTimeout(() => {
-        const parent = trigger.parentElement;
-        if (parent && !parent.contains(document.activeElement)) {
-          trigger.setAttribute("aria-expanded", "false");
-          const panel = document.getElementById(trigger.dataset.menu ?? "");
-          if (panel) panel.hidden = true;
-        }
-      }, 160);
-    }
   });
   trigger.addEventListener("keydown", (event) => {
     if (event.key === "ArrowDown") {
@@ -137,9 +119,9 @@ for (const group of document.querySelectorAll<HTMLElement>('[role="tablist"]')) 
     tab.addEventListener("click", () => activateTab(tab));
     tab.addEventListener("keydown", (event) => {
       let index = tabs.indexOf(tab);
-      if (event.key === "ArrowRight" || event.key === "ArrowDown")
-        index = (index + 1) % tabs.length;
-      else if (event.key === "ArrowLeft" || event.key === "ArrowUp")
+      const vertical = group.getAttribute("aria-orientation") === "vertical";
+      if (event.key === (vertical ? "ArrowDown" : "ArrowRight")) index = (index + 1) % tabs.length;
+      else if (event.key === (vertical ? "ArrowUp" : "ArrowLeft"))
         index = (index - 1 + tabs.length) % tabs.length;
       else if (event.key === "Home") index = 0;
       else if (event.key === "End") index = tabs.length - 1;
@@ -150,10 +132,7 @@ for (const group of document.querySelectorAll<HTMLElement>('[role="tablist"]')) 
     });
   }
 }
-for (const [groupName, breakpoint] of [
-  ["workspace", 680],
-  ["capability", 960],
-] as const) {
+for (const [groupName, breakpoint] of [["capability", 960]] as const) {
   const group = document.querySelector<HTMLElement>(`[data-tab-group="${groupName}"]`);
   if (!group) continue;
   const query = window.matchMedia(`(max-width: ${breakpoint}px)`);
@@ -180,33 +159,58 @@ for (const link of document.querySelectorAll<HTMLAnchorElement>('a[href*="#"]'))
     if (new URL(link.href).hash === location.hash) showHashPanel();
   });
 }
-for (const button of document.querySelectorAll<HTMLButtonElement>(
-  "[data-demo-review], [data-demo-followup]",
-)) {
-  button.addEventListener("click", () => {
-    const feedback = document.getElementById(button.getAttribute("aria-controls") ?? "");
-    if (feedback) {
-      feedback.hidden = !feedback.hidden;
-      button.setAttribute("aria-expanded", String(!feedback.hidden));
-    }
-  });
-}
-for (const button of document.querySelectorAll<HTMLButtonElement>("[data-source-view]")) {
-  button.addEventListener("click", () => {
-    const panel = button.closest(".workspace-panel");
-    const original = panel?.querySelector<HTMLElement>(".workspace-original");
-    const records = document.getElementById(button.getAttribute("aria-controls") ?? "");
-    const assistant = panel?.querySelector<HTMLElement>(".assistant-card");
-    if (!original || !records || !assistant) return;
-    const showRecords = button.getAttribute("aria-expanded") !== "true";
-    records.hidden = !showRecords;
-    original.hidden = showRecords;
-    assistant.hidden = showRecords;
-    button.setAttribute("aria-expanded", String(showRecords));
-    button.textContent = showRecords
-      ? (button.dataset.pageLabel ?? "Back to page")
-      : (button.dataset.listLabel ?? "View sources");
-  });
+const zh = document.documentElement.lang.startsWith("zh");
+for (const scenario of document.querySelectorAll<HTMLElement>("[data-demo-scenario]")) {
+  const result = scenario.querySelector<HTMLElement>("[data-demo-result]");
+  const empty = scenario.querySelector<HTMLElement>("[data-demo-empty]");
+  const status = scenario.querySelector<HTMLElement>("[data-demo-status]");
+  const approval = scenario.querySelector<HTMLElement>("[data-demo-approval]");
+  const outcome = scenario.querySelector<HTMLElement>("[data-demo-decision-result]");
+  const pageStatus = scenario.querySelector<HTMLElement>("[data-demo-page-status]");
+  scenario
+    .querySelector<HTMLFormElement>("[data-demo-form]")
+    ?.addEventListener("submit", (event) => {
+      event.preventDefault();
+      if (!result || !empty || !status) return;
+      result.hidden = false;
+      empty.hidden = true;
+      if (approval && outcome && pageStatus) {
+        approval.hidden = false;
+        outcome.hidden = true;
+        pageStatus.textContent = zh ? "尚未提交" : "Not submitted";
+        status.textContent = zh
+          ? "等待你确认示例提交。"
+          : "Waiting for your approval of the example submission.";
+      } else {
+        status.textContent = zh
+          ? "示例回答已生成，未调用模型。"
+          : "Preset answer ready. No model was called.";
+      }
+    });
+  for (const button of scenario.querySelectorAll<HTMLButtonElement>("[data-demo-decision]")) {
+    button.addEventListener("click", () => {
+      if (!approval || !outcome || !pageStatus || !status) return;
+      const approved = button.dataset.demoDecision === "approve";
+      approval.hidden = true;
+      outcome.hidden = false;
+      outcome.textContent = approved
+        ? zh
+          ? "已批准：示例登记已提交。没有操作真实网页。"
+          : "Approved: the example registration is submitted. No real page was changed."
+        : zh
+          ? "已拒绝：登记未提交。可以重新发送示例再试。"
+          : "Rejected: nothing was submitted. Send the example again to retry.";
+      pageStatus.textContent = approved
+        ? zh
+          ? "示例已提交"
+          : "Example submitted"
+        : zh
+          ? "尚未提交"
+          : "Not submitted";
+      status.textContent = outcome.textContent;
+      outcome.focus({ preventScroll: true });
+    });
+  }
 }
 function downloadExample(content: string, filename: string, contentType: string): void {
   const url = URL.createObjectURL(new Blob(["\ufeff", content], { type: contentType }));
@@ -218,28 +222,34 @@ function downloadExample(content: string, filename: string, contentType: string)
   anchor.remove();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
-for (const button of document.querySelectorAll<HTMLButtonElement>("[data-export-demo]")) {
-  button.addEventListener("click", () => {
-    const content = button.dataset.csv;
-    if (!content) return;
-    downloadExample(content, "web-assist-demo-sources.csv", "text/csv;charset=utf-8");
-    const feedback = document.querySelector<HTMLElement>("[data-export-feedback]");
-    if (feedback)
-      feedback.textContent = document.documentElement.lang.startsWith("zh")
-        ? "示例资料已导出"
-        : "Demo sources exported";
-  });
-}
 for (const button of document.querySelectorAll<HTMLButtonElement>("[data-download-checklist]")) {
   button.addEventListener("click", () => {
     const content = button.dataset.content;
     if (!content) return;
     downloadExample(content, "web-assist-example-checklist.md", "text/markdown;charset=utf-8");
-    const feedback = document.querySelector<HTMLElement>("[data-export-feedback]");
+    const feedback = button
+      .closest("[data-demo-scenario]")
+      ?.querySelector<HTMLElement>("[data-demo-status]");
     if (feedback)
       feedback.textContent = document.documentElement.lang.startsWith("zh")
         ? "示例清单已下载"
         : "Example checklist downloaded";
+  });
+}
+for (const button of document.querySelectorAll<HTMLButtonElement>("[data-copy-demo]")) {
+  button.addEventListener("click", async () => {
+    const feedback = button
+      .closest("[data-demo-scenario]")
+      ?.querySelector<HTMLElement>("[data-demo-status]");
+    if (!feedback || !button.dataset.content) return;
+    try {
+      await navigator.clipboard.writeText(button.dataset.content);
+      feedback.textContent = zh ? "示例草稿已复制。" : "Example draft copied.";
+    } catch {
+      feedback.textContent = zh
+        ? "无法自动复制，请选中上方草稿手动复制。"
+        : "Select the draft above and copy it manually.";
+    }
   });
 }
 for (const button of document.querySelectorAll<HTMLButtonElement>("[data-copy]")) {

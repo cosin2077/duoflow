@@ -19,7 +19,7 @@ export function pathFor(locale: Locale, page = ""): string {
 
 export const arrow = `<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M5 12h14m-6-6 6 6-6 6"/></svg>`;
 export const check = `<svg viewBox="0 0 20 20" aria-hidden="true" focusable="false"><path d="m5 10 3 3 7-7"/></svg>`;
-export const logo = `<svg class="brand-mark" viewBox="0 0 36 36" aria-hidden="true" focusable="false"><rect width="36" height="36" rx="10"/><path d="m7 12 5 13 6-13 6 13 5-13"/></svg>`;
+export const logo = `<img class="brand-mark" src="/web-assist-logo.png" alt="" width="36" height="36">`;
 export const chevron = `<svg class="chevron" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><path d="m4 6 4 4 4-4"/></svg>`;
 
 export function icon(name: "read" | "write" | "act" | "lock" | "sliders" | "server"): string {
@@ -50,7 +50,7 @@ export function header(locale: Locale, page = ""): string {
     [
       "write",
       "writing",
-      en ? "Writing workspace" : "内容工作台",
+      en ? "Writing in chat" : "对话改写",
       en ? "From first thought to final draft" : "让想法成为清楚的表达",
     ],
     [
@@ -62,12 +62,12 @@ export function header(locale: Locale, page = ""): string {
   ] as const;
   return `<a class="skip-link" href="#main">${en ? "Skip to content" : "跳转到内容"}</a>
     <header class="site-header" id="top">
-      <div class="announcement"><a href="${home}#workflow">${en ? "One workspace for your pages, ideas, and next steps" : "从页面、想法，到下一步。一个工作台，连贯完成。"}${arrow}</a><button type="button" class="announcement-close" aria-label="${en ? "Dismiss announcement" : "关闭公告"}" data-dismiss-announcement hidden><span aria-hidden="true">×</span></button></div>
+      <div class="announcement"><a href="${home}#workflow">${en ? "Read, write and act — right beside your page" : "读网页、改文字、做任务。就在你正在看的页面旁。"}${arrow}</a><button type="button" class="announcement-close" aria-label="${en ? "Dismiss announcement" : "关闭公告"}" data-dismiss-announcement hidden><span aria-hidden="true">×</span></button></div>
       <div class="container header-inner">
         <a class="brand" href="${home}" aria-label="Web Assist ${en ? "home" : "首页"}">${logo}<span>Web Assist</span></a>
         <button class="menu-toggle" type="button" aria-expanded="false" aria-controls="navigation" aria-label="${en ? "Open navigation" : "打开导航"}" data-open-label="${en ? "Open navigation" : "打开导航"}" data-close-label="${en ? "Close navigation" : "关闭导航"}" hidden><span></span><span></span></button>
         <nav class="navigation" id="navigation" aria-label="${en ? "Main navigation" : "主导航"}">
-          <div class="nav-disclosure"><button class="nav-trigger" type="button" aria-expanded="false" aria-controls="product-menu" data-menu="product-menu">${en ? "Product" : "产品"}${chevron}</button><div class="nav-panel" id="product-menu" hidden><div class="nav-panel-main"><span class="nav-caption">${en ? "YOUR BROWSER WORKSPACE" : "你的浏览器工作台"}</span>${productLinks.map(([name, target, title, description]) => `<a class="nav-feature" href="${home}#${target}">${icon(name)}<span><strong>${title}</strong><small>${description}</small></span>${arrow}</a>`).join("")}</div><div class="nav-panel-aside"><span class="nav-caption">${en ? "MAKE IT YOURS" : "按你的方式工作"}</span><a href="${home}#control">${en ? "Models & permissions" : "模型与权限"}</a><a href="${home}#workflow">${en ? "Connected context" : "连贯的上下文"}</a><a href="${home}#demo">${en ? "Try the interface" : "体验交互演示"}${arrow}</a></div></div></div>
+          <div class="nav-disclosure"><button class="nav-trigger" type="button" aria-expanded="false" aria-controls="product-menu" data-menu="product-menu">${en ? "Product" : "产品"}${chevron}</button><div class="nav-panel" id="product-menu" hidden><div class="nav-panel-main"><span class="nav-caption">${en ? "YOUR IN-PAGE AI ASSISTANT" : "页面旁的 AI 助手"}</span>${productLinks.map(([name, target, title, description]) => `<a class="nav-feature" href="${home}#${target}">${icon(name)}<span><strong>${title}</strong><small>${description}</small></span>${arrow}</a>`).join("")}</div><div class="nav-panel-aside"><span class="nav-caption">${en ? "MAKE IT YOURS" : "按你的方式工作"}</span><a href="${home}#control">${en ? "Models & permissions" : "模型与权限"}</a><a href="${home}#workflow">${en ? "Connected context" : "连贯的上下文"}</a><a href="${home}#demo">${en ? "Try the interface" : "体验交互演示"}${arrow}</a></div></div></div>
           <div class="nav-disclosure"><button class="nav-trigger" type="button" aria-expanded="false" aria-controls="resources-menu" data-menu="resources-menu">${en ? "Resources" : "资源"}${chevron}</button><div class="nav-panel nav-resources" id="resources-menu" hidden><span class="nav-caption">${en ? "GET TO KNOW WEB ASSIST" : "了解 WEB ASSIST"}</span><a href="${pathFor(locale, "install")}">${en ? "Installation guide" : "安装指南"}${arrow}</a><a href="${home}#faq">${en ? "Common questions" : "常见问题"}${arrow}</a><a href="${pathFor(locale, "privacy")}">${en ? "Privacy policy" : "隐私政策"}${arrow}</a><a href="/tos/">${en ? "Terms of service" : "服务条款"}${arrow}</a></div></div>
           <a href="${home}#control">${en ? "Your control" : "自主掌控"}</a>
           <a href="mailto:swiftmatrixo2@example.test">${en ? "Contact" : "联系我们"}</a>
@@ -82,7 +82,7 @@ export function footer(locale: Locale): string {
   const en = locale === "en";
   const home = pathFor(locale);
   return `<footer class="site-footer"><div class="container">
-    <div class="footer-top"><div><a class="brand" href="${home}">${logo}<span>Web Assist</span></a><p>${en ? "An AI workspace.<br>Inside your browser." : "就在浏览器里。<br>和 AI 一起，把事情做完。"}</p></div>
+    <div class="footer-top"><div><a class="brand" href="${home}">${logo}<span>Web Assist</span></a><p>${en ? "Your AI assistant.<br>Right beside the page." : "就在浏览器里。<br>和 AI 一起，把事情做完。"}</p></div>
     <div class="footer-links"><div><span>${en ? "Explore" : "探索产品"}</span><a href="${home}#product">${en ? "Capabilities" : "产品能力"}</a><a href="${home}#demo">${en ? "Interactive demo" : "交互演示"}</a><a href="${pathFor(locale, "install")}">${en ? "Installation guide" : "安装指南"}</a></div>
     <div><span>${en ? "Resources" : "了解更多"}</span><a href="${home}#faq">${en ? "Common questions" : "常见问题"}</a><a href="${pathFor(locale, "privacy")}">${en ? "Privacy policy" : "隐私政策"}</a><a href="/tos/">${en ? "Terms of service" : "服务条款"}</a></div>
     <div><span>${en ? "Say hello" : "联系团队"}</span><a href="mailto:swiftmatrixo2@example.test">${en ? "Get in touch" : "邮件联系"}${arrow}</a><span class="footer-contact">swiftmatrixo2@example.test</span></div></div></div>
@@ -113,7 +113,7 @@ export function document(page: Page): string {
 ${page.noindex ? '<meta name="robots" content="noindex, follow">' : `<link rel="canonical" href="${origin}${page.path}">`}
 ${page.alternative ? `<link rel="alternate" hreflang="${page.locale === "zh" ? "en" : "zh-CN"}" href="${origin}${page.alternative}"><link rel="alternate" hreflang="${language}" href="${origin}${page.path}">` : ""}
 <meta property="og:type" content="website"><meta property="og:site_name" content="Web Assist"><meta property="og:title" content="${title}"><meta property="og:description" content="${description}"><meta property="og:url" content="${origin}${page.path}"><meta property="og:image" content="${origin}/og-image.png"><meta property="og:image:width" content="1200"><meta property="og:image:height" content="630"><meta name="twitter:card" content="summary_large_image">
-<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="icon" href="/web-assist-logo.png" type="image/png">
 <link rel="stylesheet" href="/styles.css"><script type="module" src="/client.ts"></script>
 </head><body>${page.body}</body></html>`;
 }
