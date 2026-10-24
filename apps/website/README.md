@@ -79,7 +79,7 @@ pnpm --filter @web-assist/website verify http://127.0.0.1:4322 --require-downloa
 
 ## germany 部署
 
-2026-10-05 已部署官网 **1.2.0**，公网页面/资源/下载及浏览器交互验证通过。当前配置和回滚点见[部署记录](../../docs/deployments/website-20261005.md)。
+2026-10-24 已部署官网 **1.3.0**，统一当前 Logo、兼容 favicon、分享图及对话式 demo，下载扩展为 **0.81.0**。公网页面/资源/下载与浏览器交互验证通过；当前配置和回滚点见[部署记录](../../docs/deployments/website-20261024.md)。此前 1.2.0 记录保留为历史与回滚参考。
 
 此前只读核对的旧站基线：
 
