@@ -81,6 +81,15 @@ function setup(surface: EditorSurface = "page") {
 }
 
 describe("editor handoff view state", () => {
+  it("does not close the original view on an ownership notification without a prepared transfer", async () => {
+    const h = setup();
+    act(() => h.events().connected({ windowId: 1, tabId: 3 }));
+    await waitFor(() => expect(h.result.current.readOnly).toBe(false));
+    act(() => h.events().ownerChanged(h.moved("initial-selection")));
+    expect(h.away).not.toHaveBeenCalled();
+    expect(h.result.current.busy).toBe(false);
+  });
+
   it("keeps the original view pending after failed recovery and permits an explicit retry", async () => {
     const h = setup();
     act(() => h.events().connected({ windowId: 1, tabId: 3 }));

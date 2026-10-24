@@ -615,8 +615,12 @@ export function SidePanelChat({
       await draftController.flush(current.conversation.id);
       const owner = await handoff.transfer(current.run.id, handoff.readOnly ? "sidepanel" : "page");
       if (owner.surface === "page") {
-        await chrome.windows.update(owner.windowId, { focused: true });
-        await chrome.tabs.update(owner.tabId, { active: true });
+        try {
+          await chrome.windows.update(owner.windowId, { focused: true });
+          await chrome.tabs.update(owner.tabId, { active: true });
+        } catch {
+          setError("草稿已交给页面，但无法切换到该网页。请手动打开目标标签页。");
+        }
       }
     })()
       .catch((cause: unknown) => setError(errorText(cause, "无法交接草稿")))
