@@ -1,0 +1,110 @@
+[
+  {
+    "sha256": "8ea21a0deae4f09899ab9ce1dbc5470c833ce4fd17e452c8ee385a59dd13c09e",
+    "description": "Retired brand capture: demo.png"
+  },
+  {
+    "sha256": "fe41599eed2c8d55b643f1c9fac6007c2e5589e5c6b8a7406ab7885c061e8b68",
+    "description": "Retired brand capture: desktop.png"
+  },
+  {
+    "sha256": "637ce3a18fb428a891fa9b9471332472e679949f835e047e029656841c393e2a",
+    "description": "Retired brand capture: mobile.png"
+  },
+  {
+    "sha256": "97be0d2c11a1c37fbd68e093964790157ad8a3cc77f3418c57d99526ced48a0c",
+    "description": "Retired brand capture: approval.png"
+  },
+  {
+    "sha256": "472b0d45a772f88cde7a4150c2a401aa192e2f548fec747cd5391c01f1bc8f76",
+    "description": "Retired brand capture: before.png"
+  },
+  {
+    "sha256": "baef0f56b26f1a051b3ec47d0ce98deab1c3cdf20219af6966a1981e4cfb326f",
+    "description": "Retired brand capture: focus.png"
+  },
+  {
+    "sha256": "da4ef8b1106b51196061e36dabd11a8d461b8057b8d373b646a1e133ca89939a",
+    "description": "Retired brand capture: storyboard.jpg"
+  },
+  {
+    "sha256": "7bf62b5d575fafc3e5c25bceae7b1d642277e728bc1176097d744d22363f58df",
+    "description": "Retired brand capture: tampermonkey.web-assist-ui.png"
+  },
+  {
+    "sha256": "762e03c545f534c626bdda65c644da90bdcb78ca06d967b4e88f2ebe20dbd260",
+    "description": "Retired brand capture: web-assist-settings.jpg"
+  },
+  {
+    "sha256": "7acc09409be450128a17a7405d4b26953dc98ff3259e0a77d636bd237e6c6543",
+    "description": "Retired logo: apps/extension/public/icons/web-assist-logo.png"
+  },
+  {
+    "sha256": "c8536e3a95c89b6368821639397db34194f7f29d355e1bdf420261986fe5f79e",
+    "description": "Retired logo: apps/extension/public/icons/icon-16.png"
+  },
+  {
+    "sha256": "a1f885738c8038fb6d2e6212921b1c029c5251e1a3bf3c1ac8c38f2766a93688",
+    "description": "Retired logo: apps/extension/public/icons/icon-32.png"
+  },
+  {
+    "sha256": "2f33cfa8ed1d11fd1e05abe4ea13596f4d138ecc70b3479feead766d1c46e42a",
+    "description": "Retired logo: apps/extension/public/icons/icon-48.png"
+  },
+  {
+    "sha256": "7571c3a88187bbaa09a076316475cfd2d6a5761a7dee3916b793780aa586bb81",
+    "description": "Retired logo: apps/website/public/favicon.svg"
+  },
+  {
+    "sha256": "9a882a691fb3bafbb56effb70460253de618189ea54589c02c490450d603a9fb",
+    "description": "Retired robot original"
+  },
+  {
+    "sha256": "ab3bc88c1a644ad67e082a97e2c8790fae1f44313e63f0e1994d80829f4604e1",
+    "description": "Retired archive metadata bubble SVG"
+  },
+  {
+    "sha256": "aae6712a0e203332b36456705a25e5671c8a1635a1610b2050bfba51357f0283",
+    "description": "Retired archive header bubble SVG"
+  },
+  {
+    "sha256": "c4a58aff16b3505112504bf07da61ba1cfc5ba170f1b6ac1030cc210e0747413",
+    "description": "Retired fallback bubble SVG"
+  },
+  {
+    "sha256": "5f025a12307d17e7a56960b494cb29856c65361158629dccb603188d4cb61e37",
+    "description": "Retired capture/archive: apps/extension/output/playwright/reliability-before/trusted-input-replaces-exi-5a233-tents-rather-than-appending/trace.zip"
+  },
+  {
+    "sha256": "6813ffeb361c2de076a4704cfb4625bdc9c702528cdedbeb549d208cdacec5b3",
+    "description": "Retired capture/archive: apps/extension/output/playwright/reliability-before/trusted-input-replaces-exi-5a233-tents-rather-than-appending/test-failed-1.png"
+  },
+  {
+    "sha256": "443a4533629d47a1c92e59b7425549b484b225cd441b8be530d9fe45d948a635",
+    "description": "Retired capture/archive: apps/extension/output/playwright/reliability-after/trusted-input-replaces-exi-5a233-tents-rather-than-appending/trace.zip"
+  },
+  {
+    "sha256": "4b1d633a5c272d011e2b1056c50864c4da9de8e201530d52245f3e83b6b9ff87",
+    "description": "Retired capture/archive: apps/extension/output/playwright/reliability-after/trusted-input-replaces-exi-5a233-tents-rather-than-appending/test-failed-1.png"
+  },
+  {
+    "sha256": "d5b6ef1b6bc0c01d2bc0b4af694ab8f33f74a2b536e8d06bef2aa90f1c7a0350",
+    "description": "Retired capture/archive: apps/extension/output/playwright/reliability-oopif/oopif-verifies-an-actual-O-5a484-n-old-document-after-reload/trace.zip"
+  },
+  {
+    "sha256": "cce520c621a3ba02f7ff0560b26b440ab7f9ff3882f1670e2a4f7704f557810c",
+    "description": "Retired capture/archive: apps/extension/output/playwright/reliability-oopif/oopif-verifies-an-actual-O-5a484-n-old-document-after-reload/test-failed-1.png"
+  },
+  {
+    "sha256": "a1124354dff1c4853e8838426aa304db94028a053e08c88031521e505e7b2259",
+    "description": "Retired W vector: e8f2e73:apps/website/public/favicon.svg"
+  },
+  {
+    "sha256": "5be1c0ac9eeb9c8c8a8aa7f1aef089bddfc3eeb60f5f413f978a4c0d91484b29",
+    "description": "Retired W vector: b9a34cf:apps/website/public/favicon.svg"
+  },
+  {
+    "sha256": "b39b001b79dffc56e7ef46b5646bb5da396806a1bb4526fac339eefa0a339526",
+    "description": "Retired W vector: b9a34cf:apps/website/public/favicon.svg"
+  }
+]

@@ -5,7 +5,8 @@
   "packageManager": "pnpm@9.15.9",
   "scripts": {
     "branding:sync": "node scripts/sync-branding.mjs",
-    "branding:check": "node scripts/sync-branding.mjs --check",
+    "branding:check": "node scripts/sync-branding.mjs --check && pnpm branding:audit",
+    "branding:audit": "python3 scripts/check-retired-branding.py",
     "audit:repo": "node scripts/audit-repository.mjs",
     "audit:source-ledger": "node scripts/audit-upstream-source-ledger.mjs",
     "audit:source-ledger:progress": "node scripts/audit-upstream-source-ledger.mjs --allow-incomplete",

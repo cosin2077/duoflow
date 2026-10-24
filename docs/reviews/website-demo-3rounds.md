@@ -24,7 +24,7 @@
 
 ## 第三轮
 
-最终交叉复审未发现新的业务流程阻塞项。修复三位评审剩余问题：旧品牌分享图（SVG/PNG）与当前机器人图标、定位同步；键盘焦点线换成深色；安装/隐私正文、行内命令、复制按钮及提示加深。补充核对真实 `PageAgentFab` 的展开状态，演示现支持关闭/重开对话，面板与页面悬浮入口互斥，重开保留已显示的回复。
+最终交叉复审未发现新的业务流程阻塞项。键盘焦点线换成深色；安装/隐私正文、行内命令、复制按钮及提示加深。原品牌判断错误，分享图与图标已在后续取景框发布更正。补充核对真实 `PageAgentFab` 的展开状态，演示现支持关闭/重开对话，面板与页面悬浮入口互斥，重开保留已显示的回复。
 
 最终验证：
 
@@ -37,7 +37,7 @@
 
 ## 截图与重现
 
-[修改前](website-demo-20261024/before.png) · [最终桌面首屏](website-demo-20261024/desktop.png) · [网页旁对话](website-demo-20261024/demo.png) · [具体操作确认](website-demo-20261024/approval.png) · [移动端英文](website-demo-20261024/mobile.png) · [键盘焦点](website-demo-20261024/focus.png)
+本轮旧品牌截图已清除。使用当前[桌面](../deployments/viewfinder-20261024/desktop.png)、[demo](../deployments/viewfinder-20261024/demo.png)和[移动英文](../deployments/viewfinder-20261024/mobile.png)截图。
 
 本地重现：在仓库根目录运行 `pnpm website:build`，用 `node apps/website/scripts/serve.mjs --port 4328` 启动本次构建，再运行 `node apps/website/scripts/verify-site.mjs http://127.0.0.1:4328`。浏览器回归函数用法见[官网 README](../../apps/website/README.md)。发布验收另加 `--require-download`。
 

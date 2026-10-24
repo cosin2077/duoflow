@@ -59,7 +59,7 @@ pnpm --filter @web-assist/website verify http://127.0.0.1:4322 --require-downloa
 pnpm --filter @web-assist/website verify http://127.0.0.1:4322 --require-download --logo-sha256=e27db103b7a4119205c2d40e685b5b7d84538eeaa391a2f0b339939e6b186860
 ```
 
-`--logo-sha256` 可由待发布的 canonical PNG 计算，验收时核对实际响应字节；分享图 URL 按文件内容附加版本，正文与图片更新可使用新的缓存键。扩展打包还会核对包中图标与官网是否一致。
+`--logo-sha256` 可由待发布的 canonical PNG 计算，验收时核对实际响应字节；分享图 URL 按文件内容附加版本，正文与图片更新可使用新的缓存键。扩展打包还会核对包中图标与官网是否一致，并清除旧版下载 ZIP。`branding:check` 包含需要 Python 3 的退休素材指纹审计，检查内嵌图和归档成员，拒绝旧品牌回流。
 
 `scripts/verify-browser.mjs` 导出 `verifyBrowser(page, baseURL)`，接收调用方已取得控制权的 Playwright Page，不创建浏览器。覆盖双语、6 种宽度、三场景、批准/拒绝/重播、关闭/重开、键盘、深链接和平板导航。文件下载内容、剪贴板、控制台、对比度和截图须另外核验，不能由该脚本的状态断言代替。
 

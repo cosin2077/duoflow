@@ -71,7 +71,7 @@
     "ok": true,
     "assertions": 14,
     "origin": "https://wa.example.test",
-    "logo": "canonical blue robot",
+    "logo": "retired robot; do not reuse",
     "extensionVersion": "0.81.0"
   },
   "productionConsole": {

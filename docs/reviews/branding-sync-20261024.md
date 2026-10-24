@@ -18,7 +18,7 @@ PNG 副本字节、冻结 CSS 的完整展开、发布检查、favicon 兼容重
 
 最终 **0 个阻塞发现**，未发现需求遗漏、范围扩张或实现错误。
 
-- canonical 蓝色机器人、官网、扩展、两个 Server 源图、油猴内嵌图和宣传片一致。旧 favicon、分享图版本、下载 ZIP 与当前网页旁对话 demo 的链路完整。
+- 当时官网、扩展、Server 与宣传片错误地同步到同一退休品牌；该结论已失效。唯一可用品牌与验证结果见取景框纠错记录。
 - 宣传片的当前 demo、CSS、三张纹理及各镜头同步；没有把资料库、富文本编辑器或 Kanban 当作真实产品导航。画面持续标明预设示意，50 秒时序和音轨未变。
 - [部署证据](../deployments/website-20261024.md)覆盖候选/正式检查、公网正文与图片字节、浏览器交互、下载和回滚点。独立 API 的运行路径、品牌文件和进程边界也有单独记录。
 - 三份 MP4 实际大小及 SHA 与[最终记录](branding-sync-20261024/media-brand-validation.json)一致；两版 50 秒成片均 1500 帧，视频流相同，无检出的黑帧段；[流检查](branding-sync-20261024/media-verification.json)包含时长、编码、峰值。
@@ -38,7 +38,7 @@ PNG 副本字节、冻结 CSS 的完整展开、发布检查、favicon 兼容重
 - `web-assist-editable-project.zip`：最终可编辑工程，9,355,765 字节。
 - `watch.html`、`poster.png`、`storyboard.jpg` 与 `qa/`：预览及检查记录。
 
-[分镜图](branding-sync-20261024/storyboard.jpg) · [线上桌面](../deployments/website-20261024/desktop.png) · [线上 demo](../deployments/website-20261024/demo.png) · [线上手机](../deployments/website-20261024/mobile.png)
+旧品牌分镜与截图已按用户要求删除，禁止复用。当前[分镜](viewfinder-logo-20261024/storyboard.jpg)与[线上截图](../deployments/viewfinder-20261024/demo.png)可用于展示。
 
 代码已合回本地 main，用户既有 `AGENTS.md` 修改保留；未 push，未发送外部消息。线上旧发布和旧视频都保留回滚/查阅副本。
 

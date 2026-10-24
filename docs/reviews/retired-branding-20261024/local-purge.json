@@ -1,0 +1,46 @@
+[
+  {
+    "path": "media/promo-video/out/previous-20261024-brand-sync",
+    "files": 249
+  },
+  {
+    "path": "media/promo-video/out/previous-20261024-viewfinder-correction",
+    "files": 39
+  },
+  {
+    "path": "apps/website/release/web-assist-website-1.3.0.tar.gz",
+    "files": 1
+  },
+  {
+    "path": "apps/website/release/web-assist-website-1.3.0.tar.gz.sha256",
+    "files": 1
+  },
+  {
+    "path": "apps/website/release/web-assist-website-1.3.1.tar.gz",
+    "files": 1
+  },
+  {
+    "path": "apps/website/release/web-assist-website-1.3.1.tar.gz.sha256",
+    "files": 1
+  },
+  {
+    "path": "apps/website/public/downloads/Web-Assist-0.81.0.zip",
+    "files": 1
+  },
+  {
+    "path": "apps/website/public/downloads/Web-Assist-0.81.1.zip",
+    "files": 1
+  },
+  {
+    "path": "apps/website/dist/downloads/Web-Assist-0.81.1.zip",
+    "files": 1
+  },
+  {
+    "path": "apps/extension/test-results/review-phase6-stress-multi-3fce5-orker-restart-and-dark-mode/trace.zip",
+    "files": 1
+  },
+  {
+    "path": "apps/extension/test-results/review-phase6-stress-multi-3fce5-orker-restart-and-dark-mode/test-failed-2.png",
+    "files": 1
+  }
+]

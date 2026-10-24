@@ -1,6 +1,5 @@
 {
   "source_commit": "d9fa2c11b7f59afbc92ed9cfa314604aeb2a02b8",
-  "canonical_logo_sha256": "7acc09409be450128a17a7405d4b26953dc98ff3259e0a77d636bd237e6c6543",
   "frozen_website_matches_current_source": true,
   "audio_and_timeline_unchanged": true,
   "guarded_control_target_still": 1490,
@@ -18,5 +17,7 @@
       "bytes": 7258212,
       "sha256": "4bea20144d37ea9b4e6dec010172e6f33bfd31d96bffa520def80d86642fae0a"
     }
-  }
+  },
+  "retired_logo_sha256_do_not_reuse": "7acc09409be450128a17a7405d4b26953dc98ff3259e0a77d636bd237e6c6543",
+  "status": "superseded; assets purged; not a source of brand materials"
 }
