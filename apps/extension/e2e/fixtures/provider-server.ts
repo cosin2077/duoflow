@@ -1483,8 +1483,10 @@ export class ProviderFixtureServer {
         default:
           sendText(
             response,
-            prompt.startsWith("请将选区内容翻译成") || prompt.startsWith("把以下网页选中文本翻译为")
-              ? "网页助手端到端"
+            prompt.startsWith("请将外语选区翻译成") ||
+              prompt.startsWith("请将选区内容翻译成") ||
+              prompt.startsWith("把以下网页选中文本翻译为")
+              ? "译文：网页助手端到端"
               : prompt.startsWith("基于网页选中文本回答问题")
                 ? "这是选区回答"
                 : prompt === "RECOVER_WORKER"

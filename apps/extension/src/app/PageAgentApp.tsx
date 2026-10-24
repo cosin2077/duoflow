@@ -366,6 +366,7 @@ interface TranslationCardState {
   anchor?: TextQuoteAnchor;
   range?: Range;
   researchAnchorId?: ResearchAnchorRecord["id"];
+  pageKey?: string;
   response?: string;
   readingAid?: ReadingAidResult;
   error?: string;
@@ -402,6 +403,24 @@ function sameSelectionAnchor(left: TextQuoteAnchor, right: TextQuoteAnchor): boo
     left.start === right.start &&
     left.end === right.end
   );
+}
+
+function readingAidTaskKey(pageUrl: string, anchor: TextQuoteAnchor): string {
+  return `${normalizePageKey(pageUrl)}\0${anchor.exact}\0${anchor.prefix}\0${anchor.suffix}`;
+}
+
+function matchesTranslationTarget(
+  active: TranslationCardState | undefined,
+  requested: TranslationCardState,
+  recordId = requested.researchAnchorId,
+): active is TranslationCardState {
+  if (!active) return false;
+  if (recordId && active.researchAnchorId) return recordId === active.researchAnchorId;
+  if (requested.anchor || active.anchor)
+    return (
+      !!requested.anchor && !!active.anchor && sameSelectionAnchor(active.anchor, requested.anchor)
+    );
+  return active.selectedText === requested.selectedText && active.range === requested.range;
 }
 
 function isOlderSnapshot(
@@ -775,7 +794,25 @@ export function PageAgentApp({
     AnnotationRecord[]
   >([]);
   const [inlineAgent, setInlineAgent] = useState<InlineAgentState>();
+  const inlineViewVersion = useRef(0);
+  const closeInlineAgent = useCallback(() => {
+    inlineViewVersion.current += 1;
+    setInlineAgent(undefined);
+  }, []);
   const [translationCard, setTranslationCard] = useState<TranslationCardState>();
+  const visibleTranslationTask = useRef<{ taskId: number; pageKey: string } | undefined>(undefined);
+  const bindTranslationTask = useCallback((taskId: number | undefined) => {
+    visibleTranslationTask.current =
+      taskId === undefined ? undefined : { taskId, pageKey: normalizePageKey(location.href) };
+  }, []);
+  const isTranslationTaskVisible = useCallback((taskId: number) => {
+    const active = visibleTranslationTask.current;
+    return active?.taskId === taskId && active.pageKey === normalizePageKey(location.href);
+  }, []);
+  const closeTranslationCard = useCallback(() => {
+    visibleTranslationTask.current = undefined;
+    setTranslationCard(undefined);
+  }, []);
   const [previewArtifact, setPreviewArtifact] = useState<ResolvedArtifact>();
   const [pageToasts, setPageToasts] = useState<PageToast[]>([]);
   const [captureFrame, setCaptureFrame] = useState<ScreenshotFrame>();
@@ -797,6 +834,18 @@ export function PageAgentApp({
   const knownRuns = useRef(new Map<string, AgentSessionSnapshot["run"]>());
   const translationTaskId = useRef(0);
   const readingAidTasks = useRef(new Map<string, number>());
+  const publishReadingAidRecord = useCallback((record: ResearchAnchorRecord) => {
+    setResearchAnchors((records) =>
+      record.pageKey === normalizePageKey(location.href)
+        ? [...records.filter(({ id }) => id !== record.id), record]
+        : records,
+    );
+    setSiteResearchAnchors((records) =>
+      new URL(record.pageKey).origin === location.origin
+        ? [...records.filter(({ id }) => id !== record.id), record]
+        : records,
+    );
+  }, []);
   const recentSelection = useRef<
     | {
         value: SelectionState;
@@ -1548,6 +1597,7 @@ export function PageAgentApp({
     let previous = location.href;
     const refresh = () => {
       if (location.href === previous) return;
+      const pageChanged = normalizePageKey(location.href) !== normalizePageKey(previous);
       previous = location.href;
       setPageUrl(previous);
       selectionRef.current = undefined;
@@ -1559,7 +1609,8 @@ export function PageAgentApp({
       setManagingAnnotationCandidates([]);
       annotationOperationMarker.current?.clear();
       annotationOperationMarker.current = undefined;
-      setInlineAgent(undefined);
+      closeInlineAgent();
+      if (pageChanged) closeTranslationCard();
     };
     window.addEventListener("popstate", refresh);
     const interval = window.setInterval(refresh, 400);
@@ -1567,7 +1618,7 @@ export function PageAgentApp({
       window.removeEventListener("popstate", refresh);
       window.clearInterval(interval);
     };
-  }, []);
+  }, [closeInlineAgent, closeTranslationCard]);
   useEffect(() => {
     void bfcacheRevision;
     let active = true;
@@ -1646,9 +1697,13 @@ export function PageAgentApp({
           if (frame) return;
           frame = requestAnimationFrame(() => {
             frame = 0;
-            if (translationTaskId.current !== taskId) return;
+            if (!isTranslationTaskVisible(taskId)) return;
             setTranslationCard((active) => {
-              if (active?.mode !== "loading" || active.selectedText !== current.selectedText)
+              if (
+                !isTranslationTaskVisible(taskId) ||
+                active?.mode !== "loading" ||
+                !matchesTranslationTarget(active, current)
+              )
                 return active;
               const next = { ...active, response: latest };
               delete next.readingAid;
@@ -1660,7 +1715,7 @@ export function PageAgentApp({
           if (frame) cancelAnimationFrame(frame);
         });
     },
-    [source],
+    [source, isTranslationTaskVisible],
   );
 
   const completeTranslation = useCallback(
@@ -1672,10 +1727,10 @@ export function PageAgentApp({
     ) => {
       const recordKind = input.kind === "explain" ? "explanation" : "translation";
       const anchor = current.anchor;
-      const taskKey = anchor
-        ? `${normalizePageKey(input.pageUrl)}\0${anchor.exact}\0${anchor.prefix}\0${anchor.suffix}`
-        : undefined;
-      if (taskKey && readingAidTasks.current.has(taskKey)) return;
+      const taskKey = anchor ? readingAidTaskKey(input.pageUrl, anchor) : undefined;
+      const pendingTask = taskKey ? readingAidTasks.current.get(taskKey) : undefined;
+      bindTranslationTask(pendingTask);
+      if (pendingTask !== undefined) return;
       const existing = anchor
         ? [...researchAnchors, ...siteResearchAnchors].find(
             (
@@ -1693,20 +1748,29 @@ export function PageAgentApp({
           kind: existing.kind,
           mode: "answer",
           researchAnchorId: existing.id,
+          pageKey: existing.pageKey,
           response: existing.content ?? existing.explanation ?? existing.translation ?? "",
           ...(readingAid === undefined ? {} : { readingAid }),
         });
         return;
       }
       const taskId = ++translationTaskId.current;
+      bindTranslationTask(taskId);
       if (taskKey) readingAidTasks.current.set(taskKey, taskId);
+      const isLatest = () => !taskKey || readingAidTasks.current.get(taskKey) === taskId;
+      const isVisible = () => isTranslationTaskVisible(taskId);
       const selectionMarker = beginSelectionOperationMarker(
         current.range,
         input.kind === "explain" ? "explanation" : "translation",
       );
       const context = current.range ? readingAidContextFromRange(current.range) : undefined;
       const completionInput = context ? { ...input, context } : input;
-      setTranslationCard({ ...current, kind: recordKind, mode: "loading" });
+      setTranslationCard({
+        ...current,
+        pageKey: normalizePageKey(input.pageUrl),
+        kind: recordKind,
+        mode: "loading",
+      });
       void (async () => {
         let persisted: ResearchAnchorRecord | undefined;
         if (current.anchor) {
@@ -1730,17 +1794,10 @@ export function PageAgentApp({
                   },
             );
             const pendingRecord = persisted;
-            setResearchAnchors((records) => [
-              ...records.filter(({ id }) => id !== pendingRecord.id),
-              pendingRecord,
-            ]);
-            setSiteResearchAnchors((records) => [
-              ...records.filter(({ id }) => id !== pendingRecord.id),
-              pendingRecord,
-            ]);
-            if (translationTaskId.current === taskId) {
+            publishReadingAidRecord(pendingRecord);
+            if (isVisible()) {
               setTranslationCard((active) =>
-                active?.selectedText === current.selectedText
+                isVisible() && matchesTranslationTarget(active, current, pendingRecord.id)
                   ? { ...active, researchAnchorId: pendingRecord.id }
                   : active,
               );
@@ -1750,7 +1807,9 @@ export function PageAgentApp({
           }
         }
         try {
-          const result = await completeWithTranslationPreview(completionInput, current, taskId);
+          const requested = persisted ? { ...current, researchAnchorId: persisted.id } : current;
+          const result = await completeWithTranslationPreview(completionInput, requested, taskId);
+          if (!isLatest()) return;
           const { text, model } = result;
           const parsedReadingAid = ReadingAidResultSchema.safeParse({
             kind: result.kind ?? recordKind,
@@ -1794,24 +1853,15 @@ export function PageAgentApp({
           } catch {
             // The model result remains useful even when persistence is temporarily unavailable.
           }
-          selectionMarker?.clear();
+          if (!isLatest()) return;
           const completedRecord = persisted;
-          if (completedRecord) {
-            setResearchAnchors((records) => [
-              ...records.filter(({ id }) => id !== completedRecord.id),
-              completedRecord,
-            ]);
-            setSiteResearchAnchors((records) => [
-              ...records.filter(({ id }) => id !== completedRecord.id),
-              completedRecord,
-            ]);
-          }
-          if (translationTaskId.current === taskId) {
+          if (completedRecord) publishReadingAidRecord(completedRecord);
+          if (isVisible()) {
             setTranslationCard((active) =>
-              active?.selectedText !== current.selectedText
+              !isVisible() || !matchesTranslationTarget(active, current, persisted?.id)
                 ? active
                 : {
-                    ...current,
+                    ...active,
                     kind: completedKind,
                     mode: "answer",
                     response: text,
@@ -1821,6 +1871,7 @@ export function PageAgentApp({
             );
           }
         } catch (error: unknown) {
+          if (!isLatest()) return;
           const message = visibleError(
             error,
             input.kind === "explain"
@@ -1835,25 +1886,17 @@ export function PageAgentApp({
                 readingAid: null,
               });
               const failedRecord = persisted;
-              setResearchAnchors((records) => [
-                ...records.filter(({ id }) => id !== failedRecord.id),
-                failedRecord,
-              ]);
-              setSiteResearchAnchors((records) => [
-                ...records.filter(({ id }) => id !== failedRecord.id),
-                failedRecord,
-              ]);
+              if (isLatest()) publishReadingAidRecord(failedRecord);
             } catch {
               // Preserve the pending marker when the failure result cannot be stored.
             }
           }
-          selectionMarker?.clear();
-          if (translationTaskId.current === taskId) {
+          if (isVisible()) {
             setTranslationCard((active) =>
-              active?.selectedText !== current.selectedText
+              !isVisible() || !matchesTranslationTarget(active, current, persisted?.id)
                 ? active
                 : {
-                    ...current,
+                    ...active,
                     kind: recordKind,
                     mode: "error",
                     ...(persisted === undefined ? {} : { researchAnchorId: persisted.id }),
@@ -1862,12 +1905,21 @@ export function PageAgentApp({
             );
           }
         }
-        if (taskKey && readingAidTasks.current.get(taskKey) === taskId) {
+      })().finally(() => {
+        selectionMarker?.clear();
+        if (taskKey && readingAidTasks.current.get(taskKey) === taskId)
           readingAidTasks.current.delete(taskKey);
-        }
-      })();
+      });
     },
-    [researchAnchors, siteResearchAnchors, source, completeWithTranslationPreview],
+    [
+      researchAnchors,
+      siteResearchAnchors,
+      source,
+      completeWithTranslationPreview,
+      publishReadingAidRecord,
+      bindTranslationTask,
+      isTranslationTaskVisible,
+    ],
   );
 
   const openExplanationForHoldSelection = useCallback(
@@ -2396,6 +2448,7 @@ export function PageAgentApp({
       },
       current: InlineAgentState,
     ) => {
+      const viewVersion = inlineViewVersion.current;
       const operationMarker = beginSelectionOperationMarker(current.range, "conversation");
       if (!browserAgentSource) {
         operationMarker?.clear();
@@ -2497,7 +2550,8 @@ export function PageAgentApp({
             setSiteResearchAnchors((records) => [...records, persisted]);
           }
           setInlineAgent((active) =>
-            active?.selectedText === current.selectedText
+            inlineViewVersion.current === viewVersion &&
+            active?.conversationId === current.conversationId
               ? (() => {
                   const next = inlineStateFromSnapshot(active, started);
                   const researchAnchorId = persisted?.id ?? active.researchAnchorId;
@@ -2514,11 +2568,16 @@ export function PageAgentApp({
           operationMarker?.clear();
         })
         .catch((error: unknown) =>
-          setInlineAgent({
-            ...current,
-            mode: "answer",
-            response: visibleError(error, "Inline Agent 启动失败，请检查模型连接后重试"),
-          }),
+          setInlineAgent((active) =>
+            inlineViewVersion.current === viewVersion &&
+            active?.conversationId === current.conversationId
+              ? {
+                  ...active,
+                  mode: "answer",
+                  response: visibleError(error, "Inline Agent 启动失败，请检查模型连接后重试"),
+                }
+              : active,
+          ),
         )
         .finally(() => operationMarker?.clear());
       return true;
@@ -2530,26 +2589,33 @@ export function PageAgentApp({
       const anchorId = current.researchAnchorId;
       if (!anchorId) return;
       const taskId = ++translationTaskId.current;
+      bindTranslationTask(taskId);
+      const pageUrl = current.pageKey ?? location.href;
+      const taskKey = current.anchor ? readingAidTaskKey(pageUrl, current.anchor) : undefined;
+      if (taskKey) readingAidTasks.current.set(taskKey, taskId);
       const selectionMarker = beginSelectionOperationMarker(
         current.range,
         current.kind === "explanation" ? "explanation" : "translation",
       );
       const input =
         current.kind === "explanation"
-          ? ({ kind: "explain", text: current.selectedText, pageUrl: location.href } as const)
+          ? ({ kind: "explain", text: current.selectedText, pageUrl } as const)
           : ({
               kind: "translate",
               text: current.selectedText,
               targetLanguage: "zh-CN",
-              pageUrl: location.href,
+              pageUrl,
             } as const);
       const context = current.range ? readingAidContextFromRange(current.range) : undefined;
       const completionInput = context ? { ...input, context } : input;
+      const isLatest = () => !taskKey || readingAidTasks.current.get(taskKey) === taskId;
+      const isVisible = () => isTranslationTaskVisible(taskId);
       const loading = { ...current, mode: "loading" as const };
       delete loading.error;
       setTranslationCard(loading);
       void completeWithTranslationPreview(completionInput, current, taskId)
         .then(async (result) => {
+          if (!isLatest()) return;
           const { text, model } = result;
           const parsedReadingAid = ReadingAidResultSchema.safeParse({
             kind: result.kind ?? current.kind ?? "translation",
@@ -2563,15 +2629,10 @@ export function PageAgentApp({
             model,
             readingAid: readingAid ?? null,
           });
-          setResearchAnchors((records) =>
-            records.map((record) => (record.id === updated.id ? updated : record)),
-          );
-          setSiteResearchAnchors((records) =>
-            records.map((record) => (record.id === updated.id ? updated : record)),
-          );
+          if (!isLatest()) return;
+          publishReadingAidRecord(updated);
           setTranslationCard((active) => {
-            if (translationTaskId.current !== taskId || active?.researchAnchorId !== anchorId)
-              return active;
+            if (!isVisible() || active?.researchAnchorId !== anchorId) return active;
             const next = {
               ...active,
               kind: readingAid?.kind ?? active.kind ?? current.kind ?? "translation",
@@ -2585,6 +2646,7 @@ export function PageAgentApp({
           });
         })
         .catch(async (error: unknown) => {
+          if (!isLatest()) return;
           const label = current.kind === "explanation" ? "解释" : "翻译";
           const message = visibleError(error, `重新${label}失败，请稍后重试`);
           try {
@@ -2593,18 +2655,13 @@ export function PageAgentApp({
               model: "pending",
               readingAid: null,
             });
-            setResearchAnchors((records) =>
-              records.map((record) => (record.id === failed.id ? failed : record)),
-            );
-            setSiteResearchAnchors((records) =>
-              records.map((record) => (record.id === failed.id ? failed : record)),
-            );
+            if (isLatest()) publishReadingAidRecord(failed);
           } catch {
             // Keep the last persisted result if the failure write is unavailable.
           }
-          if (translationTaskId.current !== taskId) return;
+          if (!isVisible()) return;
           setTranslationCard((active) =>
-            active?.researchAnchorId === anchorId
+            isVisible() && active?.researchAnchorId === anchorId
               ? (() => {
                   const next = { ...active, mode: "error" as const, error: message };
                   delete next.readingAid;
@@ -2613,9 +2670,19 @@ export function PageAgentApp({
               : active,
           );
         })
-        .finally(() => selectionMarker?.clear());
+        .finally(() => {
+          selectionMarker?.clear();
+          if (taskKey && readingAidTasks.current.get(taskKey) === taskId)
+            readingAidTasks.current.delete(taskKey);
+        });
     },
-    [source, completeWithTranslationPreview],
+    [
+      source,
+      completeWithTranslationPreview,
+      publishReadingAidRecord,
+      bindTranslationTask,
+      isTranslationTaskVisible,
+    ],
   );
   useEffect(() => {
     const handleShortcut = (event: KeyboardEvent) => {
@@ -2823,6 +2890,10 @@ export function PageAgentApp({
   const openResearchAnchor = useCallback(
     (record: ResearchAnchorRecord, x: number, y: number) => {
       const position = { x, y, placement: "bottom" as const };
+      if (record.kind === "translation" || record.kind === "explanation")
+        bindTranslationTask(
+          readingAidTasks.current.get(readingAidTaskKey(record.pageKey, record.anchor)),
+        );
       if (record.kind === "translation") {
         const range = resolveTextQuote(record.anchor, document.body);
         const readingAid = readingAidFromRecord(record);
@@ -2833,6 +2904,7 @@ export function PageAgentApp({
           anchor: record.anchor,
           ...(range === undefined ? {} : { range }),
           researchAnchorId: record.id,
+          pageKey: record.pageKey,
           ...(record.content === undefined ? {} : { response: record.content }),
           ...(readingAid === undefined ? {} : { readingAid }),
         });
@@ -2849,6 +2921,7 @@ export function PageAgentApp({
           anchor: record.anchor,
           ...(range === undefined ? {} : { range }),
           researchAnchorId: record.id,
+          pageKey: record.pageKey,
           response: record.explanation ?? record.content ?? "",
           ...(readingAid === undefined ? {} : { readingAid }),
         });
@@ -2861,6 +2934,7 @@ export function PageAgentApp({
         pushPageToast("error", "未找到这段 Inline 对话，请重新加载页面后重试");
         return;
       }
+      inlineViewVersion.current += 1;
       setInlineAgent(
         inlineStateFromSnapshot(
           {
@@ -2875,7 +2949,7 @@ export function PageAgentApp({
         ),
       );
     },
-    [conversations, pushPageToast],
+    [conversations, pushPageToast, bindTranslationTask],
   );
   const revealResearchAnchorById = useCallback(
     (id: string): boolean => {
@@ -2896,6 +2970,11 @@ export function PageAgentApp({
     (current: InlineSelectionInput) => {
       if (pageUiState.snapshot()) return;
       const pageUrl = window.location.href;
+      const viewVersion = ++inlineViewVersion.current;
+      const isCurrent = () =>
+        inlineViewVersion.current === viewVersion &&
+        window.location.href === pageUrl &&
+        !pageUiState.snapshot();
       const marker = current.range
         ? [...document.querySelectorAll<HTMLElement>("mark[data-web-assist-research]")].find(
             (element) => {
@@ -2932,7 +3011,7 @@ export function PageAgentApp({
           if (!anchoredSession && browserAgentSource) {
             try {
               const listed = await browserAgentSource.list();
-              if (window.location.href !== pageUrl) return;
+              if (!isCurrent()) return;
               setConversations(
                 [...listed].sort(
                   (left, right) => right.conversation.updatedAt - left.conversation.updatedAt,
@@ -2945,6 +3024,7 @@ export function PageAgentApp({
               // Report the missing canonical session below; do not create a duplicate anchor.
             }
           }
+          if (!isCurrent()) return;
           setSelection(undefined);
           if (!anchoredSession) {
             pushPageToast("error", "未找到这段 Inline 对话，请从摘录中检查其会话状态");
@@ -2996,6 +3076,7 @@ export function PageAgentApp({
           upsertSnapshot(draft);
           setResearchAnchors((records) => [...records, anchor]);
           setSiteResearchAnchors((records) => [...records, anchor]);
+          if (!isCurrent()) return;
           setInlineAgent(
             inlineStateFromSnapshot(
               {
@@ -3012,7 +3093,8 @@ export function PageAgentApp({
           );
         } catch (error: unknown) {
           if (draft) await browserAgentSource.delete(draft.run.id).catch(() => undefined);
-          pushPageToast("error", visibleError(error, "无法创建 Inline 对话锚点，请重试"));
+          if (isCurrent())
+            pushPageToast("error", visibleError(error, "无法创建 Inline 对话锚点，请重试"));
         } finally {
           operationMarker?.clear();
         }
@@ -3079,7 +3161,7 @@ export function PageAgentApp({
             current.filter(({ conversation }) => conversation.id !== deletedConversationId),
           );
           if (session?.conversation.id === deletedConversationId) selectSnapshot(undefined);
-          if (inlineAgent?.conversationId === deletedConversationId) setInlineAgent(undefined);
+          if (inlineAgent?.conversationId === deletedConversationId) closeInlineAgent();
         }
         const keepAnchor = (candidate: ResearchAnchorRecord) =>
           candidate.id !== record.id &&
@@ -3104,6 +3186,7 @@ export function PageAgentApp({
     },
     [
       browserAgentSource,
+      closeInlineAgent,
       conversations,
       inlineAgent?.conversationId,
       pushPageToast,
@@ -3797,7 +3880,13 @@ export function PageAgentApp({
             onOpenClipTranslation={(entry) => {
               const record = researchAnchorForClip(entry);
               if (record?.kind !== "translation" && record?.kind !== "explanation") return;
-              const range = resolveTextQuote(record.anchor, document.body);
+              bindTranslationTask(
+                readingAidTasks.current.get(readingAidTaskKey(record.pageKey, record.anchor)),
+              );
+              const range =
+                record.pageKey === normalizePageKey(location.href)
+                  ? resolveTextQuote(record.anchor, document.body)
+                  : undefined;
               const response = record.content ?? record.explanation ?? record.translation;
               const readingAid = readingAidFromRecord(record);
               setTranslationCard({
@@ -3808,6 +3897,7 @@ export function PageAgentApp({
                 anchor: record.anchor,
                 ...(range === undefined ? {} : { range }),
                 researchAnchorId: record.id,
+                pageKey: record.pageKey,
                 ...(response === undefined ? {} : { response }),
                 ...(readingAid === undefined ? {} : { readingAid }),
               });
@@ -3815,7 +3905,10 @@ export function PageAgentApp({
             onRetranslateClip={(entry) => {
               const record = researchAnchorForClip(entry);
               if (record?.kind !== "translation" && record?.kind !== "explanation") return;
-              const range = resolveTextQuote(record.anchor, document.body);
+              const range =
+                record.pageKey === normalizePageKey(location.href)
+                  ? resolveTextQuote(record.anchor, document.body)
+                  : undefined;
               const response = record.content ?? record.explanation ?? record.translation;
               const readingAid = readingAidFromRecord(record);
               retryTranslation({
@@ -3826,6 +3919,7 @@ export function PageAgentApp({
                 anchor: record.anchor,
                 ...(range === undefined ? {} : { range }),
                 researchAnchorId: record.id,
+                pageKey: record.pageKey,
                 ...(response === undefined ? {} : { response }),
                 ...(readingAid === undefined ? {} : { readingAid }),
               });
@@ -4249,9 +4343,9 @@ export function PageAgentApp({
               `继续讨论以下选中文本和${translationCard.kind === "explanation" ? "解释结果" : "翻译结果"}：\n\n选中文本：${translationCard.selectedText}\n\n${translationCard.kind === "explanation" ? "解释结果" : "翻译结果"}：\n${response}`,
               true,
             );
-            setTranslationCard(undefined);
+            closeTranslationCard();
           }}
-          onClose={() => setTranslationCard(undefined)}
+          onClose={closeTranslationCard}
         />
       ) : null}
       {visibleInlineAgent ? (
@@ -4382,17 +4476,21 @@ export function PageAgentApp({
           onNewConversation={
             browserAgentSource
               ? () => {
+                  const viewVersion = inlineViewVersion.current;
+                  const conversationId = visibleInlineAgent.conversationId;
                   setOpen(true);
                   void browserAgentSource
                     .create()
                     .then((created) => {
-                      selectSnapshot(created);
                       upsertSnapshot(created);
-                      setInlineAgent(undefined);
+                      if (inlineViewVersion.current !== viewVersion) return;
+                      selectSnapshot(created);
+                      closeInlineAgent();
                     })
                     .catch((error: unknown) =>
                       setInlineAgent((current) =>
-                        current
+                        inlineViewVersion.current === viewVersion &&
+                        current?.conversationId === conversationId
                           ? { ...current, queueError: visibleError(error, "无法新建会话") }
                           : current,
                       ),
@@ -4496,7 +4594,7 @@ export function PageAgentApp({
             if (visibleInlineAgent.session) {
               selectSnapshot(visibleInlineAgent.session);
               upsertSnapshot(visibleInlineAgent.session);
-              setInlineAgent(undefined);
+              closeInlineAgent();
               pushPageToast("success", "已打开同一主会话");
               return;
             }
@@ -4504,7 +4602,7 @@ export function PageAgentApp({
               `继续讨论以下选中文本和研究结果：\n\n选中文本：${visibleInlineAgent.selectedText}\n\n研究结果：${response}`,
               true,
             );
-            setInlineAgent(undefined);
+            closeInlineAgent();
           }}
           onSteerQueued={
             inlineQueueActions
@@ -4555,7 +4653,7 @@ export function PageAgentApp({
               ? stoppingRunIds.has(visibleInlineAgent.session.run.id)
               : false
           }
-          onClose={() => setInlineAgent(undefined)}
+          onClose={closeInlineAgent}
         />
       ) : null}
       {managingAnnotationId ? (
