@@ -4,10 +4,10 @@ import { Frame, Header, Texture } from "../components";
 import { C, mix, ramp, smooth } from "../theme";
 
 const layers = [
-  { x: 0, y: 50, w: 244, h: 790, z: 140 },
-  { x: 244, y: 50, w: 1536, h: 78, z: 520 },
-  { x: 244, y: 128, w: 1536, h: 285, z: 270 },
-  { x: 244, y: 413, w: 1536, h: 427, z: 390 },
+  { x: 0, y: 0, w: 1780, h: 56, z: 140 },
+  { x: 0, y: 56, w: 930, h: 844, z: 270 },
+  { x: 930, y: 56, w: 850, h: 620, z: 520 },
+  { x: 930, y: 676, w: 850, h: 224, z: 390 },
 ];
 export const Context: React.FC = () => {
   const f = useCurrentFrame();

@@ -12,31 +12,18 @@ export const Logo: React.FC<{
   size?: number;
   dark?: boolean;
   style?: CSSProperties;
-}> = ({ size = 48, dark = false, style }) => (
-  <div
+}> = ({ size = 48, style }) => (
+  <Img
+    src={staticFile("web-assist-logo.png")}
+    alt=""
     style={{
       width: size,
       height: size,
-      borderRadius: size * 0.27,
-      background: dark ? "#f7f8fa" : C.ink,
-      display: "flex",
-      alignItems: "center",
-      justifyContent: "center",
+      objectFit: "contain",
       flexShrink: 0,
       ...style,
     }}
-  >
-    <svg width={size * 0.72} height={size * 0.72} viewBox="0 0 48 48">
-      <path
-        d="M6 12l8 24 10-24 10 24 8-24"
-        fill="none"
-        stroke={dark ? C.ink : "#fafaf6"}
-        strokeWidth="4.2"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
-    </svg>
-  </div>
+  />
 );
 export const Frame: React.FC<{ children: ReactNode; dark?: boolean }> = ({
   children,
