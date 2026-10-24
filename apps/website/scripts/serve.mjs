@@ -45,7 +45,7 @@ const pages = new Set([
   "/404/",
 ]);
 const aliases = new Map([
-  ["/favicon.svg", "/web-assist-logo.png"],
+  ["/favicon.svg", "/web-assist-logo.svg"],
   ["/privacy.html", "/privacy/"],
   ["/tos.html", "/tos/"],
   ["/terms", "/tos/"],
@@ -136,7 +136,7 @@ const server = createServer(async (req, res) => {
     }
     if (
       /^\/(assets|fonts|downloads)\/[a-zA-Z0-9._-]+\.(css|js|woff2|txt|zip|json)$/.test(pathname) ||
-      /^\/(favicon\.svg|web-assist-logo\.png|og-image\.(png|svg)|robots\.txt|sitemap\.xml)$/.test(
+      /^\/(favicon\.svg|web-assist-logo\.(png|svg)|og-image\.(png|svg)|robots\.txt|sitemap\.xml)$/.test(
         pathname,
       )
     ) {

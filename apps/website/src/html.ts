@@ -19,7 +19,7 @@ export function pathFor(locale: Locale, page = ""): string {
 
 export const arrow = `<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M5 12h14m-6-6 6 6-6 6"/></svg>`;
 export const check = `<svg viewBox="0 0 20 20" aria-hidden="true" focusable="false"><path d="m5 10 3 3 7-7"/></svg>`;
-export const logo = `<img class="brand-mark" src="/web-assist-logo.png" alt="" width="36" height="36">`;
+export const logo = `<img class="brand-mark" src="/web-assist-logo.svg" alt="" width="36" height="36">`;
 export const chevron = `<svg class="chevron" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><path d="m4 6 4 4 4-4"/></svg>`;
 
 export function icon(name: "read" | "write" | "act" | "lock" | "sliders" | "server"): string {
@@ -115,7 +115,7 @@ export function document(page: Page): string {
 ${page.noindex ? '<meta name="robots" content="noindex, follow">' : `<link rel="canonical" href="${origin}${page.path}">`}
 ${page.alternative ? `<link rel="alternate" hreflang="${page.locale === "zh" ? "en" : "zh-CN"}" href="${origin}${page.alternative}"><link rel="alternate" hreflang="${language}" href="${origin}${page.path}">` : ""}
 <meta property="og:type" content="website"><meta property="og:site_name" content="Web Assist"><meta property="og:title" content="${title}"><meta property="og:description" content="${description}"><meta property="og:url" content="${origin}${page.path}"><meta property="og:image" content="${image}"><meta property="og:image:width" content="1200"><meta property="og:image:height" content="630"><meta name="twitter:card" content="summary_large_image">
-<link rel="icon" href="/web-assist-logo.png" type="image/png">
+<link rel="icon" href="/web-assist-logo.svg" type="image/svg+xml">
 <link rel="stylesheet" href="/styles.css"><script type="module" src="/client.ts"></script>
 </head><body>${page.body}</body></html>`;
 }
