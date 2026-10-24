@@ -142,7 +142,7 @@ for (const [groupName, breakpoint] of [["capability", 960]] as const) {
   query.addEventListener("change", update);
 }
 
-function showHashPanel(scroll = true): void {
+function showHashPanel(focus = false): void {
   const id = location.hash.slice(1);
   const panel = document.getElementById(id);
   if (panel?.getAttribute("role") !== "tabpanel") return;
@@ -150,13 +150,16 @@ function showHashPanel(scroll = true): void {
     (candidate) => candidate.getAttribute("aria-controls") === id,
   );
   if (tab) activateTab(tab);
-  if (scroll) panel.scrollIntoView({ block: "start" });
+  if (focus) panel.focus({ preventScroll: true });
+  panel.scrollIntoView({ block: "start" });
 }
-window.addEventListener("hashchange", () => showHashPanel());
+window.addEventListener("hashchange", () => showHashPanel(true));
 showHashPanel();
 for (const link of document.querySelectorAll<HTMLAnchorElement>('a[href*="#"]')) {
   link.addEventListener("click", () => {
-    if (new URL(link.href).hash === location.hash) showHashPanel();
+    const destination = new URL(link.href);
+    if (destination.pathname === location.pathname && destination.hash === location.hash)
+      showHashPanel(true);
   });
 }
 const zh = document.documentElement.lang.startsWith("zh");
@@ -167,6 +170,10 @@ for (const scenario of document.querySelectorAll<HTMLElement>("[data-demo-scenar
   const approval = scenario.querySelector<HTMLElement>("[data-demo-approval]");
   const outcome = scenario.querySelector<HTMLElement>("[data-demo-decision-result]");
   const pageStatus = scenario.querySelector<HTMLElement>("[data-demo-page-status]");
+  const pageField = scenario.querySelector<HTMLElement>("[data-demo-field-state]");
+  const description = scenario.querySelector<HTMLElement>("[data-demo-action-description]");
+  const user = scenario.querySelector<HTMLElement>("[data-demo-user]");
+  const sendLabel = scenario.querySelector<HTMLElement>("[data-demo-send-label]");
   scenario
     .querySelector<HTMLFormElement>("[data-demo-form]")
     ?.addEventListener("submit", (event) => {
@@ -174,10 +181,17 @@ for (const scenario of document.querySelectorAll<HTMLElement>("[data-demo-scenar
       if (!result || !empty || !status) return;
       result.hidden = false;
       empty.hidden = true;
+      if (user) user.hidden = false;
+      if (sendLabel) sendLabel.textContent = zh ? "重播示例" : "Replay example";
       if (approval && outcome && pageStatus) {
         approval.hidden = false;
         outcome.hidden = true;
         pageStatus.textContent = zh ? "尚未提交" : "Not submitted";
+        if (pageField) pageField.textContent = zh ? "已完成" : "Complete";
+        if (description)
+          description.textContent = zh
+            ? "页面已填写。提交登记前，需要你的确认。"
+            : "The example form is filled in. Submitting it needs your approval.";
         status.textContent = zh
           ? "等待你确认示例提交。"
           : "Waiting for your approval of the example submission.";
@@ -186,6 +200,8 @@ for (const scenario of document.querySelectorAll<HTMLElement>("[data-demo-scenar
           ? "示例回答已生成，未调用模型。"
           : "Preset answer ready. No model was called.";
       }
+      result.focus({ preventScroll: true });
+      result.scrollIntoView({ block: "nearest", behavior: "instant" });
     });
   for (const button of scenario.querySelectorAll<HTMLButtonElement>("[data-demo-decision]")) {
     button.addEventListener("click", () => {
@@ -207,7 +223,17 @@ for (const scenario of document.querySelectorAll<HTMLElement>("[data-demo-scenar
         : zh
           ? "尚未提交"
           : "Not submitted";
-      status.textContent = outcome.textContent;
+      if (description)
+        description.textContent = approved
+          ? zh
+            ? "示例操作已获批准。"
+            : "The example action was approved."
+          : zh
+            ? "示例操作已被拒绝。"
+            : "The example action was rejected.";
+      status.textContent = zh
+        ? "示例已结束。重播会重置这个本地示例。"
+        : "Example finished. Replaying resets this local example.";
       outcome.focus({ preventScroll: true });
     });
   }
@@ -232,8 +258,8 @@ for (const button of document.querySelectorAll<HTMLButtonElement>("[data-downloa
       ?.querySelector<HTMLElement>("[data-demo-status]");
     if (feedback)
       feedback.textContent = document.documentElement.lang.startsWith("zh")
-        ? "示例清单已下载"
-        : "Example checklist downloaded";
+        ? "已发起示例清单下载，请查看浏览器下载列表。"
+        : "Example download started. Check your browser’s downloads.";
   });
 }
 for (const button of document.querySelectorAll<HTMLButtonElement>("[data-copy-demo]")) {
