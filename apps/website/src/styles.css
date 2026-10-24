@@ -11,7 +11,7 @@
   --canvas: #ffffff;
   --surface: #ffffff;
   --ink: #1c1d1f;
-  --muted: #707a8b;
+  --muted: #5f687a;
   --line: #e6e7ec;
   --soft: #f7f7f9;
   --panel: #f3f4f6;
@@ -87,7 +87,7 @@ svg {
   color: #192c5a;
 }
 :focus-visible {
-  outline: 3px solid #b3cdfc;
+  outline: 3px solid #5747ee;
   outline-offset: 3px;
   border-radius: 5px;
 }
@@ -1097,7 +1097,7 @@ details[open] > summary .details-icon::after {
 .legal-content li {
   font-size: 15px;
   line-height: 1.95;
-  color: #6f7989;
+  color: #5f687a;
 }
 .guide-step ol,
 .guide-step ul,
@@ -1157,7 +1157,7 @@ details[open] > summary .details-icon::after {
   overflow: auto;
   font-size: 13px;
   line-height: 1.9;
-  color: #697991;
+  color: #5f687a;
 }
 code {
   font-family: "SFMono-Regular", Consolas, monospace;
@@ -1166,7 +1166,7 @@ code {
 .code-block button {
   border: 1px solid #dfe6f3;
   background: var(--surface);
-  color: #7386a6;
+  color: #5f687a;
   padding: 6px 11px;
   border-radius: 6px;
   font-size: 12px;
@@ -1175,14 +1175,14 @@ code {
 .code-block [role="status"] {
   display: block;
   font-size: 12px;
-  color: #8c9ab0;
+  color: #5f687a;
   margin-top: 10px;
 }
 .inline-code {
   padding: 3px 6px;
   background: #f2f5fb;
   border-radius: 4px;
-  color: #758aac;
+  color: #5f687a;
   overflow-wrap: anywhere;
 }
 .legal-summary {
@@ -1190,7 +1190,7 @@ code {
   background: #f9fbfd;
   border-radius: 10px;
   padding: 25px 28px;
-  color: #8392a7;
+  color: #5f687a;
   font-size: 15px;
   line-height: 1.9;
   margin-bottom: 37px;
@@ -1238,16 +1238,6 @@ code {
     opacity: 1;
     transform: translateY(0);
   }
-}
-#workspace-panel-research {
-  display: grid;
-  grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr);
-  grid-template-rows: auto 1fr auto;
-  min-height: 474px;
-}
-#workspace-records {
-  grid-column: 1 / -1;
-  min-width: 0;
 }
 .capability-rail button {
   position: relative;
@@ -1740,10 +1730,6 @@ code {
   .hero-actions .button {
     min-height: 44px;
     font-size: 14px;
-  }
-  #workspace-panel-research {
-    grid-template-columns: 1fr;
-    min-height: 0;
   }
   .capability-rail button {
     padding-left: 0;

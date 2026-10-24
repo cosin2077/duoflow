@@ -164,6 +164,23 @@ for (const link of document.querySelectorAll<HTMLAnchorElement>('a[href*="#"]'))
 }
 const zh = document.documentElement.lang.startsWith("zh");
 for (const scenario of document.querySelectorAll<HTMLElement>("[data-demo-scenario]")) {
+  const chat = scenario.querySelector<HTMLElement>(".demo-chat");
+  const open = scenario.querySelector<HTMLButtonElement>("[data-demo-open]");
+  const close = scenario.querySelector<HTMLButtonElement>("[data-demo-close]");
+  if (chat && open && close) {
+    close.addEventListener("click", () => {
+      chat.hidden = true;
+      open.hidden = false;
+      scenario.setAttribute("data-chat-collapsed", "");
+      open.focus({ preventScroll: true });
+    });
+    open.addEventListener("click", () => {
+      chat.hidden = false;
+      open.hidden = true;
+      scenario.removeAttribute("data-chat-collapsed");
+      close.focus({ preventScroll: true });
+    });
+  }
   const result = scenario.querySelector<HTMLElement>("[data-demo-result]");
   const empty = scenario.querySelector<HTMLElement>("[data-demo-empty]");
   const status = scenario.querySelector<HTMLElement>("[data-demo-status]");
