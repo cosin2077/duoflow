@@ -64,8 +64,8 @@ const modeCss = (mode: string) => `
 // These are completed preset examples for film textures, not a task recording.
 const snapshot = demo.html
   .replaceAll(
-    'src="/web-assist-logo.png"',
-    `src="${staticFile("web-assist-logo.png")}"`,
+    'src="/web-assist-logo.svg"',
+    `src="${staticFile("web-assist-logo.svg")}"`,
   )
   .replaceAll(/(data-demo-(?:result|user)) hidden/g, "$1")
   .replaceAll(

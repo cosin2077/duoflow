@@ -10,7 +10,7 @@
 - `out/qa/`：关键帧与质量检查。
 - `public/captions.zh-CN.srt`：外置中文字幕。
 
-片中使用本仓库官网当前「网页旁对话」预设演示与独立概念组件，持续标注「产品交互示意」。这些素材没有实际调用模型、执行业务写入，也不构成原生扩展的功能验收记录。`src/website-demo.json`、`src/capture-website.css` 是官网演示源码与完整样式（含 `demo.css`）的冻结快照，高清纹理保存在 `public/textures/`。标志直接复用扩展的 canonical 蓝色机器人 PNG，`public/logo.svg` 仅是内嵌该 PNG 的独立包装。
+片中使用本仓库官网当前「网页旁对话」预设演示与独立概念组件，持续标注「产品交互示意」。这些素材没有实际调用模型、执行业务写入，也不构成原生扩展的功能验收记录。`src/website-demo.json`、`src/capture-website.css` 是官网演示源码与完整样式（含 `demo.css`）的冻结快照，高清纹理保存在 `public/textures/`。官方标志是 `PageAgentFab.tsx` idle 图形导出的蓝色取景框与黄色圆心；`public/logo.svg` 和 `public/web-assist-logo.svg` 均为真正向量，PNG 是同一 SVG 的栅格副本。
 
 无配乐版的音轨由同一 Remotion 时间轴以 `bgm:false` 单独渲染，再与配乐版的视频流封装，保证画面逐帧一致；不从混合音轨中分离或消除音乐。请先渲染配乐版再生成无配乐版。
 
@@ -37,7 +37,7 @@ pnpm render:no-music
 
 渲染并发最多为 2（可通过 `REMOTION_CONCURRENCY=1` 进一步降低）。共享主机可设置 `REMOTION_GUARD_SCRIPT`、`REMOTION_GUARD_RESOURCE` 与 `REMOTION_GUARD_SESSION`，将隔离浏览器绑定到已申请的协作资源；脚本在每次渲染前检查登记，不会接管持久浏览器。
 
-工程已经包含渲染所需的字体、图片、音频，正常渲染不依赖相邻的 Web Assist 应用或任何模型凭据。若要更新官网素材，放在原仓库内运行 `node scripts/snapshot-website.mjs` 再执行 `pnpm capture`。字幕文案变化后需重新合成对应语音，不能只改显示字幕。
+工程已经包含渲染所需的字体、图片、音频，正常渲染不依赖相邻的 Web Assist 应用或任何模型凭据。若要更新官网素材，放在原仓库内运行 `node scripts/snapshot-website.mjs` 再执行 `pnpm capture`；从另一个已核对的仓库副本取素材时可设置 `WEB_ASSIST_SOURCE_ROOT`。字幕文案变化后需重新合成对应语音，不能只改显示字幕。
 
 ## 重新生成音频与字体
 

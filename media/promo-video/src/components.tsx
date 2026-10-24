@@ -14,7 +14,7 @@ export const Logo: React.FC<{
   style?: CSSProperties;
 }> = ({ size = 48, style }) => (
   <Img
-    src={staticFile("web-assist-logo.png")}
+    src={staticFile("web-assist-logo.svg")}
     alt=""
     style={{
       width: size,
