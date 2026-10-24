@@ -7,11 +7,13 @@ export function OptionsApp({
   serverSource,
   surface = "options",
   onClose,
+  focus,
 }: {
   settingsSource?: SettingsSource;
   serverSource?: ServerSource;
   surface?: "options" | "sidepanel";
   onClose?: () => void;
+  focus?: "model" | "page-source";
 }) {
   const options =
     typeof window === "undefined" ? undefined : new URLSearchParams(window.location.search);
@@ -21,6 +23,28 @@ export function OptionsApp({
   return (
     <SettingsView
       surface={surface}
+      {...(surface === "sidepanel" && typeof chrome !== "undefined"
+        ? {
+            onOpenFullSettings: () =>
+              chrome.tabs
+                .create({
+                  url: `${chrome.runtime.getURL("options.html")}?focus=${focus ?? "model"}`,
+                  active: true,
+                })
+                .then(() => undefined),
+          }
+        : {})}
+      {...(focus === "page-source" || options?.get("focus") === "page-source"
+        ? {
+            initialCategory: "extensions",
+            initialSection: "page-source-control",
+          }
+        : focus === "model" || options?.get("focus") === "model"
+          ? {
+              initialCategory: "model",
+              initialSection: "provider",
+            }
+          : {})}
       {...(focusTrajectory
         ? {
             initialCategory: "interaction" as const,

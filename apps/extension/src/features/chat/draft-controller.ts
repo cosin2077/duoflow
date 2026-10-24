@@ -26,6 +26,7 @@ export class ConversationDraftController {
   private readonly views = new Map<ConversationId, ConversationDraftView>();
   private readonly listeners = new Map<ConversationId, Set<DraftViewListener>>();
   private readonly mutations = new Map<ConversationId, Promise<void>>();
+  private readonly writeErrors = new Map<ConversationId, unknown>();
   private readonly optimisticText = new Map<ConversationId, { revision: number; text: string }>();
   private optimisticRevision = 0;
 
@@ -59,7 +60,6 @@ export class ConversationDraftController {
       },
       async (error: unknown) => {
         if (this.optimisticText.get(conversationId)?.revision === revision) {
-          this.optimisticText.delete(conversationId);
           await this.load(conversationId).catch(() => undefined);
         }
         throw error;
@@ -192,6 +192,23 @@ export class ConversationDraftController {
     };
   }
 
+  hasPendingChanges(conversationId: ConversationId): boolean {
+    return this.mutations.has(conversationId);
+  }
+
+  /** Wait for queued text and attachment writes before handing a draft to another view. */
+  async flush(conversationId: ConversationId): Promise<ConversationDraftView> {
+    while (this.mutations.has(conversationId)) {
+      await this.mutations.get(conversationId);
+    }
+    if (this.writeErrors.has(conversationId)) {
+      const unsaved = this.optimisticText.get(conversationId);
+      if (unsaved) return this.setText(conversationId, unsaved.text);
+      throw this.writeErrors.get(conversationId);
+    }
+    return this.load(conversationId);
+  }
+
   private mutate(
     conversationId: ConversationId,
     update: (current: ConversationDraft) => Promise<ConversationDraft>,
@@ -240,8 +257,12 @@ export class ConversationDraftController {
     const previous = this.mutations.get(conversationId) ?? Promise.resolve();
     const result = previous.then(operation, operation);
     const settled = result.then(
-      () => undefined,
-      () => undefined,
+      () => {
+        this.writeErrors.delete(conversationId);
+      },
+      (error: unknown) => {
+        this.writeErrors.set(conversationId, error);
+      },
     );
     this.mutations.set(conversationId, settled);
     void settled.finally(() => {

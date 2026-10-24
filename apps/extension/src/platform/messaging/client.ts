@@ -72,6 +72,8 @@ export function withRpcTarget(request: RpcRequest, tabId = rpcTargetTabId): RpcR
   return { ...request, params: { ...params, targetTabId: tabId } };
 }
 
-export function createChromeRpcClient(): RpcClient {
-  return createRpcClient((request) => chrome.runtime.sendMessage(withRpcTarget(request)));
+export function createChromeRpcClient(targetTabId?: number): RpcClient {
+  return createRpcClient((request) =>
+    chrome.runtime.sendMessage(withRpcTarget(request, targetTabId)),
+  );
 }

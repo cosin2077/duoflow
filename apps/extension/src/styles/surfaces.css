@@ -3907,8 +3907,91 @@ select:focus-visible {
   display: flex;
   min-height: 0;
   flex: 1;
+  flex-direction: column;
+}
+.wa-extension-chat {
+  display: flex;
+  min-width: 0;
+  min-height: 0;
+  flex: 1;
+}
+.wa-extension-chat[hidden] {
+  display: none;
+}
+.wa-task-context {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: 4px;
+  padding: 7px 12px;
+  border-bottom: 1px solid var(--wa-line);
+  font-size: 0.75rem;
+}
+.wa-task-context > span,
+.wa-task-context > div > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.wa-task-context > div {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.wa-task-context button {
+  width: auto;
+  height: 28px;
+  flex: none;
+  padding: 0 8px;
+  font-size: 0.75rem;
+}
+.wa-sidepanel-onboarding {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  padding: 12px;
+  border-bottom: 1px solid var(--wa-line);
+  background: var(--wa-accent-soft);
+  font-size: 0.8rem;
+}
+.wa-sidepanel-onboarding button {
+  width: auto;
+  height: 30px;
+  padding: 0 10px;
+}
+.wa-editor-handoff-notice {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--wa-line);
+  background: var(--wa-accent-soft);
+  font-size: 0.78rem;
+}
+.wa-editor-handoff-notice > span {
+  flex: 1 1 100%;
+}
+.wa-editor-handoff-notice button {
+  width: auto;
+  height: 30px;
+  padding: 0 8px;
+}
+.wa-chat-composer-slot {
+  min-width: 0;
+  flex: none;
+}
+.wa-chat-composer-slot[hidden] {
+  display: none;
 }
 .wa-sidepanel-chat > .wa-chat-shell {
+  min-height: 0;
+  flex: 1;
   border: 0;
   border-radius: 0;
   box-shadow: none;
@@ -3979,4 +4062,109 @@ select:focus-visible {
 }
 .wa-settings-view .wa-provider-actions > button {
   flex: none;
+}
+
+/* Native side panels have their own viewport; modal/mobile settings geometry
+   must not impose another viewport height or a minimum-content grid width. */
+.wa-extension-shell {
+  display: flex;
+  width: 100%;
+  height: 100dvh;
+  min-width: 0;
+  min-height: 0;
+  flex-direction: column;
+  overflow: hidden;
+}
+.wa-extension-shell > :is(.wa-side-panel, .wa-source-workspace) {
+  min-height: 0;
+  flex: 1;
+  overflow: auto;
+}
+.wa-extension-shell > .wa-settings-sidepanel {
+  height: auto;
+  min-width: 0;
+  min-height: 0;
+  flex: 1;
+  align-items: stretch;
+  padding: 0;
+  background: var(--wa-paper);
+}
+.wa-settings-sidepanel .wa-settings-card {
+  min-width: 0;
+  max-width: 100%;
+  max-height: 100%;
+  flex: 1;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+}
+.wa-settings-sidepanel .wa-settings-body {
+  min-width: 0;
+  min-height: 0;
+  padding-inline: 10px;
+}
+.wa-settings-sidepanel .wa-settings-flow {
+  width: auto;
+  min-width: 0;
+  grid-template-columns: minmax(0, 1fr);
+}
+.wa-settings-sidepanel
+  :is(.wa-settings-section, .wa-provider-form, .wa-field-control, .wa-secret-input) {
+  min-width: 0;
+  max-width: 100%;
+}
+.wa-settings-sidepanel .wa-settings-category-nav {
+  flex-wrap: wrap;
+  overflow-x: visible;
+}
+.wa-settings-sidepanel :is(input:not([type="checkbox"]):not([type="radio"]), select, textarea) {
+  box-sizing: border-box;
+  min-width: 0;
+  max-width: 100%;
+}
+.wa-settings-sidepanel .wa-provider-actions {
+  flex-direction: column;
+  align-items: stretch;
+}
+.wa-sidepanel-settings-actions {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 6px 10px;
+  border-bottom: 1px solid var(--wa-line);
+}
+.wa-sidepanel-settings-actions button {
+  width: auto;
+  height: 30px;
+  padding: 0 8px;
+  font-size: 0.75rem;
+}
+.wa-task-context button,
+.wa-sidepanel-onboarding button,
+.wa-editor-handoff-notice button,
+.wa-sidepanel-settings-actions button,
+.wa-side-panel .wa-run-placeholder button {
+  border: 1px solid var(--wa-line);
+  border-radius: 8px;
+  color: var(--wa-ink);
+  background: var(--wa-paper-raised);
+  font: inherit;
+  cursor: pointer;
+}
+.wa-sidepanel-onboarding button,
+.wa-side-panel .wa-run-placeholder button {
+  padding: 6px 12px;
+  border-color: var(--wa-accent);
+  color: #fff;
+  background: var(--wa-accent);
+}
+.wa-task-context button:focus-visible,
+.wa-sidepanel-onboarding button:focus-visible,
+.wa-editor-handoff-notice button:focus-visible,
+.wa-sidepanel-settings-actions button:focus-visible,
+.wa-side-panel .wa-run-placeholder button:focus-visible {
+  outline: 2px solid var(--wa-accent);
+  outline-offset: 2px;
 }

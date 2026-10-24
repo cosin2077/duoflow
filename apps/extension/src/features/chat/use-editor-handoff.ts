@@ -1,0 +1,203 @@
+import type { AgentSessionSnapshot } from "@web-assist/contracts";
+import { useEffect, useRef, useState } from "react";
+import type { ConversationDraftController } from "./draft-controller";
+import type { EditorOwner, EditorSurface, HandoffConversation } from "./editor-handoff";
+import {
+  connectChromeEditorHandoff,
+  type EditorClientCallbacks,
+  type EditorHandoffClient,
+} from "./editor-handoff-client";
+
+export interface PreparedEditor {
+  revision: number;
+  restore(): void;
+}
+
+export function useEditorHandoff(options: {
+  surface: EditorSurface;
+  run: AgentSessionSnapshot["run"] | undefined;
+  editing: boolean;
+  drafts: ConversationDraftController;
+  prepareIncoming(
+    conversation: HandoffConversation,
+    revision: number,
+    signal: AbortSignal,
+  ): Promise<PreparedEditor>;
+  transferredAway(): void;
+  onError(message: string): void;
+  connect?: (callbacks: EditorClientCallbacks) => EditorHandoffClient;
+  enabled?: boolean;
+}) {
+  const available =
+    options.enabled !== false &&
+    (!!options.connect ||
+      (typeof chrome !== "undefined" && typeof chrome.runtime?.connect === "function"));
+  const latest = useRef(options);
+  latest.current = options;
+  const client = useRef<EditorHandoffClient | undefined>(undefined);
+  const location = useRef<{ windowId: number; tabId?: number } | undefined>(undefined);
+  const connected = useRef(false);
+  const [epoch, setEpoch] = useState(0);
+  const [busy, setBusy] = useState(false);
+  const [state, setState] = useState<{
+    conversationId: EditorOwner["conversationId"];
+    owner?: EditorOwner;
+  }>();
+  const pending = useRef(
+    new Map<string, { conversation: HandoffConversation; restore?: () => void }>(),
+  );
+  const incomingId = useRef<string | undefined>(undefined);
+  const ourOwner = (owner: EditorOwner) =>
+    owner.surface === latest.current.surface &&
+    owner.windowId === location.current?.windowId &&
+    (owner.surface === "sidepanel" || owner.tabId === location.current?.tabId);
+  const acceptOwner = useRef<(owner: EditorOwner) => void>(() => undefined);
+  acceptOwner.current = (owner) => {
+    if (latest.current.run?.conversationId === owner.conversationId)
+      setState({ conversationId: owner.conversationId, owner });
+    const prepared = pending.current.get(owner.transferId);
+    if (!prepared || prepared.conversation.conversationId !== owner.conversationId) return;
+    pending.current.delete(owner.transferId);
+    if (incomingId.current === owner.transferId) incomingId.current = undefined;
+    setBusy(pending.current.size > 0);
+    if (!ourOwner(owner) && latest.current.run?.conversationId === owner.conversationId)
+      latest.current.transferredAway();
+  };
+  const reconcile = useRef(async (_id: string) => undefined);
+  reconcile.current = async (id) => {
+    const prepared = pending.current.get(id);
+    if (!prepared || !connected.current || !client.current) return;
+    try {
+      const owner = await client.current.select(prepared.conversation.runId, false);
+      if (owner?.transferId === id) {
+        acceptOwner.current(owner);
+        return;
+      }
+      if (incomingId.current === id) {
+        prepared.restore?.();
+        incomingId.current = undefined;
+      }
+      pending.current.delete(id);
+      setBusy(pending.current.size > 0);
+      if (owner && latest.current.run?.conversationId === owner.conversationId)
+        setState({ conversationId: owner.conversationId, owner });
+      else if (latest.current.run?.conversationId === prepared.conversation.conversationId)
+        setState({ conversationId: prepared.conversation.conversationId });
+      else setState(undefined);
+      setEpoch((n) => n + 1);
+    } catch {
+      latest.current.onError("交接状态尚未确认，草稿仍保留。请稍后重试或刷新界面。");
+    }
+  };
+
+  useEffect(() => {
+    if (!available) return;
+    const callbacks: EditorClientCallbacks = {
+      connected(value) {
+        location.current = value;
+        connected.current = true;
+        setEpoch((n) => n + 1);
+        for (const id of pending.current.keys()) void reconcile.current(id);
+      },
+      disconnected() {
+        connected.current = false;
+        setState(undefined);
+        setEpoch((n) => n + 1);
+      },
+      ownerChanged(owner) {
+        acceptOwner.current(owner);
+      },
+      async prepare(id, phase, conversation, revision, signal) {
+        pending.current.set(id, { conversation });
+        if (
+          phase === "incoming" ||
+          latest.current.run?.conversationId === conversation.conversationId
+        )
+          setBusy(true);
+        if (phase === "outgoing") {
+          const view = await latest.current.drafts.flush(conversation.conversationId);
+          signal.throwIfAborted();
+          return view.draft.revision;
+        }
+        incomingId.current = id;
+        const prepared = await latest.current.prepareIncoming(conversation, revision ?? 0, signal);
+        signal.throwIfAborted();
+        pending.current.set(id, { conversation, restore: prepared.restore });
+        return prepared.revision;
+      },
+      cancel(id) {
+        return reconcile.current(id);
+      },
+    };
+    const connection =
+      options.connect?.(callbacks) ?? connectChromeEditorHandoff(options.surface, callbacks);
+    client.current = connection;
+    return () => {
+      client.current = undefined;
+      connected.current = false;
+      connection.close();
+    };
+  }, [available, options.connect, options.surface]);
+
+  const selectedRunId = options.run?.id;
+  const selectedConversationId = options.run?.conversationId;
+  useEffect(() => {
+    void epoch; // Reconcile the current selection after a port reconnect.
+    const connection = client.current;
+    if (!connection || !connected.current) return;
+    if (!selectedRunId || !selectedConversationId) {
+      connection.clear();
+      setState(undefined);
+      return;
+    }
+    let active = true;
+    void connection
+      .select(selectedRunId, options.editing && pending.current.size === 0)
+      .then((owner) => {
+        if (active && latest.current.run?.id === selectedRunId)
+          setState({ conversationId: selectedConversationId, ...(owner ? { owner } : {}) });
+      })
+      .catch((error: unknown) => {
+        if (active)
+          latest.current.onError(error instanceof Error ? error.message : "无法确认会话归属");
+      });
+    return () => {
+      active = false;
+    };
+  }, [epoch, options.editing, selectedConversationId, selectedRunId]);
+
+  const readOnly =
+    available &&
+    !!options.run &&
+    (!connected.current ||
+      state?.conversationId !== options.run.conversationId ||
+      (!!state?.owner && !ourOwner(state.owner)));
+  return {
+    available,
+    busy,
+    readOnly,
+    pending:
+      available &&
+      !!options.run &&
+      (!connected.current || state?.conversationId !== options.run.conversationId),
+    async transfer(runId: AgentSessionSnapshot["run"]["id"], target: EditorSurface) {
+      const connection = client.current;
+      if (!connection) throw new Error("界面尚未连接，请稍后重试");
+      setBusy(true);
+      try {
+        const owner = await connection.transfer(runId, target);
+        if (!owner) throw new Error("没有收到交接确认");
+        acceptOwner.current(owner);
+        return owner;
+      } catch (error) {
+        if (connected.current) {
+          const owner = await connection.select(runId, false).catch(() => undefined);
+          if (owner) acceptOwner.current(owner);
+        }
+        throw error;
+      } finally {
+        setBusy(pending.current.size > 0);
+      }
+    },
+  };
+}
