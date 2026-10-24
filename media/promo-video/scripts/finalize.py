@@ -60,7 +60,7 @@ with zipfile.ZipFile(archive,'w',zipfile.ZIP_DEFLATED,compresslevel=6) as z:
         for item in (ROOT/folder).rglob('*'):
             if item.is_file() and '__pycache__' not in item.parts:
                 z.write(item,'web-assist-promo/'+str(item.relative_to(ROOT)))
-    for name in ['package.json','pnpm-lock.yaml','pnpm-workspace.yaml','tsconfig.json','remotion.config.ts','eslint.config.mjs','README.md','DESIGN.md','CREDITS.md','.gitignore']:
+    for name in ['package.json','pnpm-lock.yaml','pnpm-workspace.yaml','tsconfig.json','remotion.config.ts','eslint.config.mjs','README.md','DESIGN.md','CREDITS.md','.gitignore','.prettierrc']:
         item=ROOT/name
         if item.exists():z.write(item,'web-assist-promo/'+name)
 print(json.dumps({'verification':results,'project_archive_bytes':archive.stat().st_size},ensure_ascii=False,indent=2))
