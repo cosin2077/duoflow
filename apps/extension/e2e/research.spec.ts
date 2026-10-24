@@ -152,7 +152,7 @@ test("projects same-site clips across pages and opens the source through a nativ
   await extension.page.getByRole("button", { name: "打开来源页：Web Assist E2E" }).click();
   const sourcePage = await opened;
   await sourcePage.waitForLoadState("domcontentloaded");
-  expect(sourcePage.url()).toBe(`${providerServer.primaryUrl}/basic`);
+  await expect(sourcePage).toHaveURL(`${providerServer.primaryUrl}/basic`);
   await sourcePage.close();
 });
 
