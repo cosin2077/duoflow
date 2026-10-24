@@ -228,6 +228,82 @@ describe("selection card ownership", () => {
     },
   );
 
+  it.each(["pending", "saved"])(
+    "translates a repeated passage at its own location when the first result is %s",
+    async (firstStatus) => {
+      const text = `${"x".repeat(80)}Shared quote${"y".repeat(80)}`;
+      const first = passage(text);
+      const second = passage(text);
+      const pending = Promise.withResolvers<{ text: string; model: string }>();
+      const saved = new Map<string, ReturnType<typeof ResearchAnchorRecordSchema.parse>>();
+      const research = researchSource({
+        complete: vi
+          .fn()
+          .mockReturnValueOnce(pending.promise)
+          .mockResolvedValueOnce({ text: "Second location result", model: "model-b" }),
+        createResearchAnchor: vi.fn(async (input) => {
+          const { pageUrl, ...payload } = input;
+          const record = ResearchAnchorRecordSchema.parse({
+            id: createId("research"),
+            ...payload,
+            pageKey: pageUrl,
+            createdAt: 1,
+            updatedAt: 1,
+          });
+          saved.set(record.id, record);
+          return record;
+        }),
+        updateResearchTranslation: vi.fn(async (id, input) => {
+          const current = saved.get(id);
+          if (!current) throw new Error("Missing translation at the requested location");
+          const updated = ResearchAnchorRecordSchema.parse({
+            ...current,
+            content: input.content,
+            model: input.model,
+            updatedAt: 2,
+          });
+          saved.set(id, updated);
+          return updated;
+        }),
+      });
+      const user = userEvent.setup();
+      try {
+        render(<PageAgentApp researchSource={research} />);
+        selectPassage(first, "Shared quote");
+        await user.click(await screen.findByRole("button", { name: "翻译选中文本" }));
+        await waitFor(() => expect(research.complete).toHaveBeenCalledOnce());
+        if (firstStatus === "saved") {
+          await act(async () =>
+            pending.resolve({ text: "First location result", model: "model-a" }),
+          );
+          expect(await screen.findByText("First location result")).toBeInTheDocument();
+        }
+        await user.click(screen.getByRole("button", { name: "关闭翻译" }));
+        selectPassage(second, "Shared quote");
+        await user.click(await screen.findByRole("button", { name: "翻译选中文本" }));
+        await waitFor(() => expect(research.complete).toHaveBeenCalledTimes(2));
+        expect(await screen.findByText("Second location result")).toBeInTheDocument();
+        await act(async () => pending.resolve({ text: "First location result", model: "model-a" }));
+        await waitFor(() => expect(research.updateResearchTranslation).toHaveBeenCalledTimes(2));
+        expect(screen.getByRole("dialog", { name: "翻译" })).toHaveTextContent(
+          "Second location result",
+        );
+        expect(screen.getByRole("dialog", { name: "翻译" })).not.toHaveTextContent(
+          "First location result",
+        );
+        const records = [...saved.values()].sort(
+          (left, right) => left.anchor.start - right.anchor.start,
+        );
+        expect(records.map((record) => record.anchor.start)).toEqual([80, 252]);
+        expect(
+          records.map((record) => (record.kind === "agent" ? undefined : record.content)),
+        ).toEqual(["First location result", "Second location result"]);
+      } finally {
+        await act(async () => pending.resolve({ text: "First location result", model: "model-a" }));
+      }
+    },
+  );
+
   it("keeps a reopened saved translation when another same-text request finishes", async () => {
     const first = passage("A context Shared quote A tail");
     const second = passage("B context Shared quote B tail");
