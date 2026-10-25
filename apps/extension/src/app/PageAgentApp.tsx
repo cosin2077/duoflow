@@ -79,6 +79,7 @@ import {
 import { TaskOutcomePanel } from "../features/chat/TaskOutcomePanel";
 import { useConversationApprovalView } from "../features/chat/use-conversation-approval-view";
 import { CompanionClient } from "../features/companion/client";
+import { MiniHud } from "../features/mini-hud/MiniHud";
 import { PageAgentFab } from "../features/notifications/PageAgentFab";
 import {
   derivePageAgentLauncherState,
@@ -611,6 +612,9 @@ export function PageAgentApp({
     runtimeTaskSource ?? (typeof chrome === "undefined" ? undefined : chromeRuntimeTaskSource);
   const rootRef = useRef<HTMLDivElement>(null);
   const [open, setOpen] = useState(false);
+  const [uiMode, setUiMode] = useState<"full" | "mini">("full");
+  const [miniHudOpen, setMiniHudOpen] = useState(false);
+  const miniAutoOpened = useRef(false);
   // Review: closing keeps the panel mounted for the exit animation before the real unmount.
   const [closing, setClosing] = useState(false);
   const closePanel = useCallback(() => {
@@ -629,7 +633,14 @@ export function PageAgentApp({
   }, [closing, open]);
   const panelOpenRef = useRef(false);
   panelOpenRef.current = open;
+  const uiModeRef = useRef(uiMode);
+  uiModeRef.current = uiMode;
   const togglePanel = useCallback(() => {
+    // mini 模式下 FAB 与全局快捷键只切换 HUD 显隐，不打开完整面板。
+    if (uiModeRef.current === "mini") {
+      setMiniHudOpen((current) => !current);
+      return;
+    }
     if (panelOpenRef.current) closePanel();
     else {
       setClosing(false);
@@ -643,6 +654,7 @@ export function PageAgentApp({
   const [settingsOpen, setSettingsOpen] = useState(false);
   const settingsTrigger = useRef<HTMLElement | null>(null);
   const [pageUrl, setPageUrl] = useState(() => location.href);
+  const [miniDraft, setMiniDraft] = useState("");
   const [messages, setMessages] = useState<CanonicalMessage[]>([]);
   const [session, setSession] = useState<AgentSessionSnapshot>();
   const selectedSession = useRef<AgentSessionSnapshot | undefined>(undefined);
@@ -823,6 +835,11 @@ export function PageAgentApp({
           : readiness.defaultConversationExecutionMode,
       );
       setHistoryDisplayMode(readiness.historyDisplayMode);
+      setUiMode(readiness.uiMode ?? "full");
+      if (readiness.uiMode === "mini" && !miniAutoOpened.current) {
+        miniAutoOpened.current = true;
+        setMiniHudOpen(true);
+      }
       setHoldToExplainEnabled(readiness.holdToExplainEnabled ?? true);
       setShowUsageStats(readiness.showUsageStats);
       setUsageLimits({
@@ -883,6 +900,22 @@ export function PageAgentApp({
       setPageToasts((current) => upsertPageToast(current, toast));
     },
     [],
+  );
+  const changeUiMode = useCallback(
+    (next: "full" | "mini") => {
+      setUiMode(next);
+      if (next === "mini") {
+        setMiniHudOpen(true);
+      } else {
+        setMiniHudOpen(false);
+      }
+      void publicSettingsSource
+        ?.patch({ agent: { uiMode: next } })
+        .catch((error: unknown) =>
+          pushPageToast("error", visibleError(error, "无法保存界面模式")),
+        );
+    },
+    [publicSettingsSource, pushPageToast],
   );
   const setRunStopping = useCallback((runId: string, stopping: boolean) => {
     setStoppingRunIds((current) => {
@@ -3317,7 +3350,37 @@ export function PageAgentApp({
   return (
     <div ref={rootRef} className="wa-root wa-page-root">
       <style>{styles}</style>
-      {open || closing ? (
+      {uiMode === "mini" && miniHudOpen ? (
+        <MiniHud
+          messages={messages}
+          running={
+            session !== undefined &&
+            ["running", "waiting_model", "waiting_tool", "waiting_document"].includes(
+              session.run.status,
+            )
+          }
+          stopping={session ? stoppingRunIds.has(session.run.id) : false}
+          launcher={launcher}
+          draft={miniDraft}
+          onDraftChange={(text) => {
+            setMiniDraft(text);
+            void draftController
+              .setText(session?.conversation.id ?? newConversationId, text)
+              .catch(() => undefined);
+          }}
+          onSubmit={() => {
+            const text = miniDraft.trim();
+            if (!text) return;
+            setMiniDraft("");
+            void sendMessage(text);
+          }}
+          onStop={() => {
+            if (session) stopRun(session.run.id);
+          }}
+          onExpandPanel={() => changeUiMode("full")}
+        />
+      ) : null}
+      {uiMode === "full" && (open || closing) ? (
         <div
           className={`wa-page-panel${panelMaximized ? " is-maximized" : ""}`}
           {...(panelInteraction ? { "data-interacting": "" } : {})}
