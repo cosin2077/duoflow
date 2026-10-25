@@ -174,15 +174,34 @@ describe("text quote anchors", () => {
     expect(
       positionResearchPopover({ left: 100, top: 300, bottom: 340, width: 500 }, 1280, {
         alignment: "left",
-        width: 228,
+        width: 320,
       }),
     ).toEqual({ x: 100, y: 292, placement: "top", alignment: "left" });
     expect(
       positionResearchPopover({ left: 1200, top: 300, bottom: 340, width: 70 }, 1280, {
         alignment: "left",
-        width: 228,
+        width: 320,
       }),
-    ).toEqual({ x: 1044, y: 292, placement: "top", alignment: "left" });
+    ).toEqual({ x: 952, y: 292, placement: "top", alignment: "left" });
+  });
+
+  it("clamps the toolbar x so its 320px width stays inside the viewport near the right edge", () => {
+    const position = positionResearchPopover(
+      { left: 1000, top: 400, bottom: 440, width: 200 },
+      1280,
+      { alignment: "left", width: 320 },
+    );
+    expect(position.x).toBe(952);
+    expect(position.x + 320).toBeLessThanOrEqual(1280 - 8);
+
+    const narrow = positionResearchPopover(
+      { left: 240, top: 400, bottom: 440, width: 40 },
+      320,
+      { alignment: "left", width: 320 },
+    );
+    // 窄视口下工具栏按 CSS 收缩为 100vw - 1rem，起点固定贴左 8px
+    expect(narrow.x).toBe(8);
+    expect(narrow.x + Math.min(320, 320 - 16)).toBeLessThanOrEqual(320);
   });
 
   it("moves an overlapping Inline Agent to the nearest visible side of the main panel", () => {

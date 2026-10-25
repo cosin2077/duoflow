@@ -1444,12 +1444,13 @@ describe("PageAgentApp agent workflow", () => {
         new MouseEvent("pointerup", { bubbles: true, clientX: 1_080, clientY: 320 }),
       );
       const toolbar = screen.getByRole("toolbar", { name: /缩放后仍可操作的选区/ });
-      expect(toolbar).toHaveStyle({ left: "1000px" });
+      expect(toolbar).toHaveStyle({ left: "952px" });
+      expect((toolbar as HTMLElement).style.left).toBe(`${1_280 - 320 - 8}px`);
 
       Object.defineProperty(window, "innerWidth", { configurable: true, value: 600 });
       fireEvent(window, new Event("resize"));
 
-      await waitFor(() => expect(toolbar).toHaveStyle({ left: "364px" }));
+      await waitFor(() => expect(toolbar).toHaveStyle({ left: "272px" }));
     } finally {
       article.remove();
       document.getSelection()?.removeAllRanges();
@@ -1510,7 +1511,7 @@ describe("PageAgentApp agent workflow", () => {
     fireEvent(document, new MouseEvent("pointerup", { bubbles: true, clientX: 700, clientY: 420 }));
 
     expect(screen.getByRole("toolbar", { name: /零尺寸选区/ })).toHaveStyle({
-      left: "700px",
+      left: "696px",
       top: "412px",
     });
     article.remove();
