@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { install } from "../src/install.ts";
 import { createHash } from "node:crypto";
 
 const args = process.argv.slice(2);
@@ -66,6 +67,22 @@ for (const label of ["读一篇文章", "改一段工作通知", "操作与确�
 for (const [key, attribute] of [["research", "data-download-checklist"], ["writing", "data-copy-demo"], ["actions", 'data-demo-decision="approve"']]) {
   const panel = zhHome.split(`data-demo-scenario="${key}"`)[1]?.split('class="demo-caption"')[0]?.split('data-demo-scenario=')[0];
   check((panel?.match(new RegExp(`<button[^>]*${attribute}`, "g")) ?? []).length === 1, `${key} must have one primary result button`);
+}
+check(!pageBodies.get("/privacy/").includes(">服务条款<"), "Chinese privacy must not contain unqualified terms link text");
+check(pageBodies.get("/en/privacy/").includes('href="/tos/">Terms of service'), "English privacy must keep English terms text");
+const versionSentence = "分发包 0.81.2；能力对齐上游 Client 0.81.0。";
+const englishVersionSentence = "Distributed package 0.81.2; capability aligned with upstream Client 0.81.0.";
+for (const route of ["/install/", "/en/install/"]) {
+  check(pageBodies.get(route).includes(versionSentence), `${route} must show the Chinese version sentence`);
+  if (route.startsWith("/en/")) check(pageBodies.get(route).includes(englishVersionSentence), "English install must explain versions in English");
+}
+// Exercise both template branches without packaging or modifying the extension.
+for (const locale of ["zh", "en"]) {
+  for (const release of [null, { version: "0.81.2", filename: "Web-Assist-0.81.2.zip", sha256: "0".repeat(64), bytes: 1024, minimumChromeVersion: "138" }]) {
+    const html = install(locale, release);
+    check(html.includes(versionSentence), `${locale} install must show Chinese versions with release=${Boolean(release)}`);
+    if (locale === "en") check(html.includes(englishVersionSentence), `English install must explain versions with release=${Boolean(release)}`);
+  }
 }
 const installCopy = pageBodies.get("/install/");
 check(installCopy.includes("分发包 0.81.2；能力对齐上游 Client 0.81.0。"), "Install must distinguish distribution and upstream versions");
