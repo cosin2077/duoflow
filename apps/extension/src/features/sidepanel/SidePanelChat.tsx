@@ -132,6 +132,8 @@ export function SidePanelChat({
   const [history, setHistory] = useState<AgentSessionSnapshot[]>([]);
   const [draftConversationId, setDraftConversationId] = useState(newConversationId);
   const [error, setError] = useState<string>();
+  const [loadError, setLoadError] = useState<string>();
+  const [loadRetry, setLoadRetry] = useState(0);
   const [pendingApproval, setPendingApproval] = useState<ToolCall>();
   const [approvalError, setApprovalError] = useState<string>();
   const [stopping, setStopping] = useState(false);
@@ -228,6 +230,7 @@ export function SidePanelChat({
     const readVersion = ++snapshotReadVersion.current;
     setError(undefined);
     setPendingApproval(undefined);
+    setLoadError(undefined);
     if (!source || tab?.id === undefined) return;
     const tabId = tab.id;
     if (loadRequest?.tabId === tabId && loadRequest.empty) return;
@@ -253,12 +256,26 @@ export function SidePanelChat({
           setSession(current ?? saved);
         }
       })
-      .catch(() => undefined);
+      .catch(() => {
+        // 读取失败保留存储的活动任务，只提示可重试，不当作空会话。
+        if (
+          active &&
+          tabRef.current?.id === tabId &&
+          currentReadVersion.current === version &&
+          snapshotReadVersion.current === readVersion
+        )
+          setLoadError("读不到这个标签页的会话");
+      });
     void refreshHistory(tabId);
     return () => {
       active = false;
     };
-  }, [loadRequest, refreshHistory, source, tab?.id]);
+  }, [loadRequest, loadRetry, refreshHistory, source, tab?.id]);
+
+  const retryLoad = useCallback(() => {
+    setLoadError(undefined);
+    setLoadRetry((attempt) => attempt + 1);
+  }, []);
 
   useEffect(() => {
     if (
@@ -688,7 +705,7 @@ export function SidePanelChat({
   };
   return (
     <section className="wa-sidepanel-chat" aria-label="侧边栏对话">
-      {providerConfigured === false ? (
+      {providerConfigured === false && loadError === undefined ? (
         <div className="wa-sidepanel-onboarding" role="status">
           <strong>{PROVIDER_ONBOARDING_TITLE}</strong>
           <span>{PROVIDER_ONBOARDING_HINT}</span>
@@ -697,6 +714,14 @@ export function SidePanelChat({
               {PROVIDER_ONBOARDING_ACTION}
             </button>
           ) : null}
+        </div>
+      ) : null}
+      {loadError !== undefined ? (
+        <div className="wa-sidepanel-load-error" role="alert">
+          <span>{loadError}</span>
+          <button type="button" onClick={retryLoad}>
+            重试
+          </button>
         </div>
       ) : null}
       <section className="wa-task-context" aria-label="任务上下文">

@@ -528,6 +528,80 @@ describe("SidePanelChat", () => {
     });
     expect(screen.queryByText("旧回复")).not.toBeInTheDocument();
   });
+
+  it("alerts with a retry when reading the tab's conversations fails", async () => {
+    const user = userEvent.setup();
+    let currentImpl: () => Promise<AgentSessionSnapshot | undefined> = async () => {
+      throw new Error("boom");
+    };
+    const current = vi.fn(() => currentImpl());
+    render(
+      <SidePanelChat
+        {...props()}
+        agentSource={source({ current })}
+        tabSource={tabs()}
+        readinessSource={{
+          load: async () =>
+            projectPublicSettings(SettingsSnapshotSchema.parse({ providers: { profiles: [] } })),
+        }}
+        onOpenSettings={vi.fn()}
+      />,
+    );
+    expect(await screen.findByRole("alert")).toHaveTextContent("读不到这个标签页的会话");
+    expect(screen.getByRole("button", { name: "重试" })).toBeVisible();
+    expect(screen.queryByText("连接模型，开始第一个任务")).not.toBeInTheDocument();
+
+    // 重试重跑读取；这次 current 返回空，恢复空会话并让连接引导回来。
+    currentImpl = async () => undefined;
+    await user.click(screen.getByRole("button", { name: "重试" }));
+    expect(await screen.findByRole("button", { name: "连接模型" })).toBeVisible();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    expect(current).toHaveBeenCalledTimes(2);
+  });
+
+  it("alerts with a retry when a stored active run cannot be loaded", async () => {
+    const user = userEvent.setup();
+    const stored = snapshot(1, "completed", ["已选会话"]);
+    let getImpl: (id: string) => Promise<AgentSessionSnapshot | undefined> = async () => {
+      throw new Error("boom");
+    };
+    const agent = source({
+      get: vi.fn((id: string) => getImpl(id)),
+      current: vi.fn(async () => undefined),
+    });
+    vi.stubGlobal("chrome", {
+      storage: { session: { get: async () => ({ "wa-active-run:1": stored.run.id }) } },
+    });
+    try {
+      render(<SidePanelChat {...props()} agentSource={agent} tabSource={tabs()} />);
+      expect(await screen.findByRole("alert")).toHaveTextContent("读不到这个标签页的会话");
+      expect(agent.current).not.toHaveBeenCalled();
+
+      // 重试重跑 getActiveRun + source.get；这次 get 成功，恢复会话并移除 alert。
+      getImpl = async (id) => (id === stored.run.id ? stored : undefined);
+      await user.click(screen.getByRole("button", { name: "重试" }));
+      expect(
+        await screen.findByText("已选会话", { selector: ".wa-message-content" }),
+      ).toBeVisible();
+      expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+      expect(agent.get).toHaveBeenCalledTimes(2);
+    } finally {
+      cleanup();
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("keeps the empty conversation without a load alert when the tab has none", async () => {
+    render(
+      <SidePanelChat
+        {...props()}
+        agentSource={source({ current: async () => undefined })}
+        tabSource={tabs()}
+      />,
+    );
+    await screen.findByRole("textbox", { name: "给 Agent 的指令" });
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
 });
 
 it("opens the tab's selected run and follows another surface without clearing a failed selection", async () => {
