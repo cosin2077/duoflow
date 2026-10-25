@@ -7,8 +7,8 @@ export function productDemo(locale: Locale): string {
   const en = locale === "en";
   const t = (zh: string, english: string) => (en ? english : zh);
   const checklist = t(
-    "# API 迁移清单（官网示例）\n\n截止日期：10 月 28 日\n\n- [ ] 检查仍在使用旧版密钥的服务。\n- [ ] 更新密钥与接入配置，并验证运行。\n\n这是官网预设示例，不执行真实迁移操作。\n",
-    "# API migration checklist (website example)\n\nDeadline: 28 October\n\n- [ ] Find services using legacy keys.\n- [ ] Update keys and integration settings, then verify each service.\n\nThis is a preset website example. It does not execute a migration.\n",
+    "# 文章阅读笔记（官网示例）\n\n主题：用短暂休息恢复注意力。\n\n- 连续工作后安排短暂休息。\n- 休息时离开屏幕，走动片刻。\n\n这是本地预设阅读示例。\n",
+    "# Article notes (website example)\n\nTopic: restore attention with short breaks.\n\n- Take short breaks between work sessions.\n- Step away from the screen and move around.\n\nThis is a local preset reading example.\n",
   );
   const draft = t(
     "大家好，团队 API 即将升级。请在周五前检查负责的服务，并同步接入情况。需要帮助可以直接回复，我们一起解决。",
@@ -17,19 +17,19 @@ export function productDemo(locale: Locale): string {
   const scenarios = [
     {
       key: "research",
-      label: t("读懂网页", "Read a page"),
+      label: t("读一篇文章", "Read an article"),
       symbol: "read",
-      title: t("API 更新说明", "API update notice"),
+      title: t("短暂休息与注意力", "Short breaks and attention"),
       prompt: t(
-        "这次更新需要做什么？给我截止时间和行动清单。",
-        "What should I do for this update? Give me the deadline and action items.",
+        "总结这篇文章的观点，给我两条可实践的建议。",
+        "Summarize this article and give me two practical suggestions.",
       ),
-      page: migrationSource(locale),
-      answer: `<h3>${t("10 月 28 日前，完成两件事。", "Two things to do by 28 October.")}</h3><ol><li>${t("检查仍在使用旧版密钥的服务。", "Find services that still use legacy keys.")}</li><li>${t("更新密钥与接入配置，并验证运行。", "Update keys and integration settings, then verify each service.")}</li></ol><p class="demo-grounding">${t("依据：页面中选中的迁移说明。", "Based on the selected migration notice.")}</p><button type="button" class="demo-file" data-download-checklist data-content="${escapeHtml(checklist)}">${icon("write")}<span>${t("下载示例清单.md", "Download example checklist.md")}</span>${arrow}</button>`,
+      page: `<article class="demo-document"><span class="demo-document-kicker">${t("阅读笔记 · 示例文章", "READING · EXAMPLE ARTICLE")}</span><h3>${t("短暂休息，让注意力回来", "Restore attention with short breaks")}</h3><p>${t("连续工作容易让人分心。适时暂停，有助于重新整理思路。", "Long work sessions can scatter attention. A pause helps you gather your thoughts.")}</p><mark>${t("在工作间隙安排短暂休息，离开屏幕走动片刻，再回到手头的任务。", "Take short breaks between work sessions. Step away from the screen and move before returning to your task.")}</mark><span class="demo-selection-label">${t("已选中的文章段落", "Selected article passage")}</span></article>`,
+      answer: `<h3>${t("短暂休息，帮助恢复注意力。", "Short breaks help restore attention.")}</h3><ol><li>${t("连续工作后，安排一次短暂休息。", "Take a short break after a work session.")}</li><li>${t("离开屏幕，走动片刻再继续。", "Step away from the screen and move before continuing.")}</li></ol><p class="demo-grounding">${t("依据：文章中选中的段落。", "Based on the selected article passage.")}</p><button type="button" class="demo-file" data-download-checklist data-content="${escapeHtml(checklist)}">${icon("write")}<span>${t("下载阅读笔记.md", "Download article notes.md")}</span>${arrow}</button>`,
     },
     {
       key: "writing",
-      label: t("改写文字", "Rewrite text"),
+      label: t("改一段工作通知", "Rewrite a work notice"),
       symbol: "write",
       title: t("团队通知", "Team announcement"),
       prompt: t(
@@ -61,7 +61,7 @@ export function productDemo(locale: Locale): string {
           s,
           i,
         ) => `<section class="demo-scenario" role="tabpanel" id="demo-panel-${s.key}" aria-labelledby="demo-tab-${s.key}" tabindex="0" data-demo-scenario="${s.key}" ${i ? "hidden" : ""}>
-      <div class="demo-browser-bar"><span class="demo-browser-dots" aria-hidden="true"><i></i><i></i><i></i></span><span class="demo-address">${icon("lock")}docs.example.com / ${s.key === "actions" ? "migration" : s.key === "writing" ? "team-notes" : "api-update"}</span><span class="demo-browser-label">${t("示例网页", "Example page")}</span></div>
+      <div class="demo-browser-bar"><span class="demo-browser-dots" aria-hidden="true"><i></i><i></i><i></i></span><span class="demo-address">${icon("lock")}docs.example.com / ${s.key === "actions" ? "migration" : s.key === "writing" ? "team-notes" : "article"}</span><span class="demo-browser-label">${t("示例网页", "Example page")}</span></div>
       <div class="demo-browser-body"><div class="demo-page">${s.page}<button type="button" class="demo-page-fab" data-demo-open aria-label="${t("重新打开示例对话", "Reopen example conversation")}" aria-controls="demo-chat-${s.key}" hidden>${logo}</button></div>
       <section class="demo-chat" id="demo-chat-${s.key}" aria-label="${t("Web Assist 对话示例", "Web Assist example conversation")}"><header class="demo-chat-header">${logo}<strong>${s.title}</strong><button type="button" class="demo-close" data-demo-close aria-label="${t("关闭示例对话", "Close example conversation")}" aria-controls="demo-chat-${s.key}"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="m6 6 12 12M6 18 18 6"/></svg></button></header>
         <div class="demo-messages"><div class="demo-user-message" data-demo-user ${i ? "hidden" : ""}>${s.prompt}</div><div class="demo-assistant-message" tabindex="-1" data-demo-result ${i ? "hidden" : ""}><div class="demo-speaker">${logo}<strong>Web Assist</strong></div>${s.answer}</div><p class="demo-empty" data-demo-empty ${i ? "" : "hidden"}>${t("发送下面的预设指令，看看助手如何回应。", "Send the preset prompt below to see the assistant’s response.")}</p></div>
