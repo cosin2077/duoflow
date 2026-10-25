@@ -39,6 +39,7 @@ function extensionReadiness(shortcuts: typeof defaultShortcuts = defaultShortcut
   return {
     providerConfigured: true,
     historyDisplayMode: "context" as const,
+    uiMode: "full" as const,
     showUsageStats: true,
     maxTurns: 2_000,
     contextWindow: 1_000_000,
@@ -1292,6 +1293,7 @@ describe("PageAgentApp agent workflow", () => {
       readiness: vi.fn(async () => ({
         providerConfigured: true,
         historyDisplayMode: "context" as const,
+        uiMode: "full" as const,
         showUsageStats: true,
         maxTurns: 2_000,
         contextWindow: 1_000_000,
@@ -2107,6 +2109,7 @@ describe("PageAgentApp agent workflow", () => {
         providerConfigured: true,
         defaultConversationExecutionMode: "read_only" as const,
         historyDisplayMode: "context" as const,
+        uiMode: "full" as const,
         showUsageStats: false,
         maxTurns: 2000,
         contextWindow: 1000000,
@@ -3374,6 +3377,7 @@ describe("PageAgentApp agent workflow", () => {
       readiness: vi.fn(async () => ({
         providerConfigured: false,
         historyDisplayMode: "context" as const,
+        uiMode: "full" as const,
         showUsageStats: true,
         maxTurns: 2_000,
         contextWindow: 1_000_000,
@@ -3401,6 +3405,7 @@ describe("PageAgentApp agent workflow", () => {
       readiness: vi.fn(async () => ({
         providerConfigured: true,
         historyDisplayMode: "context" as const,
+        uiMode: "full" as const,
         showUsageStats: true,
         maxTurns: 2_000,
         contextWindow: 1_000_000,
