@@ -353,6 +353,19 @@ export function SettingsShell({
                 <h2 id="page-settings-title">当前页面设置</h2>
               </header>
               <fieldset className="wa-settings-shell-density">
+                <legend>界面模式</legend>
+                {(["full", "mini"] as const).map((mode) => (
+                  <button
+                    key={mode}
+                    type="button"
+                    aria-pressed={settings.agent.uiMode === mode}
+                    onClick={() => patch({ agent: { uiMode: mode } })}
+                  >
+                    {mode === "full" ? "完整面板" : "Mini HUD"}
+                  </button>
+                ))}
+              </fieldset>
+              <fieldset className="wa-settings-shell-density">
                 <legend>界面密度</legend>
                 {(["compact", "medium", "spacious"] as const).map((density) => (
                   <button

@@ -28,6 +28,7 @@ import {
   PublicSettingsSnapshotSchema,
   type PublicSettingsSource,
 } from "../features/settings/public";
+import type { ExtensionSource } from "../features/shell/source";
 import { PageUiState } from "../platform/ui/page-ui-state";
 import { PageAgentApp } from "./PageAgentApp";
 
@@ -52,6 +53,7 @@ function extensionReadiness(shortcuts: typeof defaultShortcuts = defaultShortcut
   return {
     providerConfigured: true,
     historyDisplayMode: "context" as const,
+    uiMode: "full" as const,
     showUsageStats: true,
     maxTurns: 2_000,
     contextWindow: 1_000_000,
@@ -1833,6 +1835,7 @@ describe("PageAgentApp agent workflow", () => {
       readiness: vi.fn(async () => ({
         providerConfigured: true,
         historyDisplayMode: "context" as const,
+        uiMode: "full" as const,
         showUsageStats: true,
         maxTurns: 2_000,
         contextWindow: 1_000_000,
@@ -2648,6 +2651,7 @@ describe("PageAgentApp agent workflow", () => {
         providerConfigured: true,
         defaultConversationExecutionMode: "read_only" as const,
         historyDisplayMode: "context" as const,
+        uiMode: "full" as const,
         showUsageStats: false,
         maxTurns: 2000,
         contextWindow: 1000000,
@@ -3915,6 +3919,7 @@ describe("PageAgentApp agent workflow", () => {
       readiness: vi.fn(async () => ({
         providerConfigured: false,
         historyDisplayMode: "context" as const,
+        uiMode: "full" as const,
         showUsageStats: true,
         maxTurns: 2_000,
         contextWindow: 1_000_000,
@@ -3942,6 +3947,7 @@ describe("PageAgentApp agent workflow", () => {
       readiness: vi.fn(async () => ({
         providerConfigured: true,
         historyDisplayMode: "context" as const,
+        uiMode: "full" as const,
         showUsageStats: true,
         maxTurns: 2_000,
         contextWindow: 1_000_000,
@@ -3969,5 +3975,77 @@ describe("PageAgentApp agent workflow", () => {
       ),
     );
     expect(screen.queryByText("配置模型后即可开始使用 Web Assist")).not.toBeInTheDocument();
+  });
+
+  it("opens the Mini HUD instead of the panel when uiMode is mini", async () => {
+    const settingsSnapshot = publicSettingsSnapshot();
+    const settingsSource = {
+      load: vi.fn(async () => settingsSnapshot),
+      patch: vi.fn(async () => settingsSnapshot),
+      openTrustedSettings: vi.fn(async () => undefined),
+    };
+    const extensionSource = {
+      readiness: vi.fn(async () => ({ ...extensionReadiness(), uiMode: "mini" as const })),
+      openSettings: vi.fn(async () => undefined),
+    };
+    render(
+      <PageAgentApp
+        extensionSource={extensionSource as unknown as ExtensionSource}
+        settingsSource={settingsSource}
+      />,
+    );
+    await waitFor(() => expect(extensionSource.readiness).toHaveBeenCalled());
+    expect(await screen.findByRole("textbox", { name: "给 Agent 的指令" })).toBeInTheDocument();
+    expect(document.querySelector(".wa-page-panel")).toBeNull();
+  });
+
+  it("opens the full panel when leaving mini mode", async () => {
+    const settingsSnapshot = publicSettingsSnapshot();
+    const settingsSource = {
+      load: vi.fn(async () => settingsSnapshot),
+      patch: vi.fn(async () => settingsSnapshot),
+      openTrustedSettings: vi.fn(async () => undefined),
+    };
+    const extensionSource = {
+      readiness: vi.fn(async () => ({ ...extensionReadiness(), uiMode: "mini" as const })),
+      openSettings: vi.fn(async () => undefined),
+    };
+    render(
+      <PageAgentApp
+        extensionSource={extensionSource as unknown as ExtensionSource}
+        settingsSource={settingsSource}
+      />,
+    );
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole("button", { name: "切换到完整面板" }));
+    await waitFor(() => expect(document.querySelector(".wa-page-panel")).not.toBeNull());
+    expect(document.querySelector("[data-mini-hud]")).toBeNull();
+  });
+
+  it("never shows both surfaces at once when a shell command opens the UI", async () => {
+    const settingsSnapshot = publicSettingsSnapshot();
+    const settingsSource = {
+      load: vi.fn(async () => settingsSnapshot),
+      patch: vi.fn(async () => settingsSnapshot),
+      openTrustedSettings: vi.fn(async () => undefined),
+    };
+    const extensionSource = {
+      readiness: vi.fn(async () => ({ ...extensionReadiness(), uiMode: "mini" as const })),
+      openSettings: vi.fn(async () => undefined),
+    };
+    render(
+      <PageAgentApp
+        extensionSource={extensionSource as unknown as ExtensionSource}
+        settingsSource={settingsSource}
+      />,
+    );
+    await waitFor(() => expect(document.querySelector("[data-mini-hud]")).not.toBeNull());
+    act(() => {
+      window.dispatchEvent(
+        new CustomEvent("web-assist:shell-command", { detail: { type: "web-assist.shell.open" } }),
+      );
+    });
+    expect(document.querySelector(".wa-page-panel")).toBeNull();
+    expect(document.querySelector("[data-mini-hud]")).not.toBeNull();
   });
 });

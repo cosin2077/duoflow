@@ -108,6 +108,7 @@ export interface ChatShellProps {
   onRemoveQueued?: ((id: QueuedInstructionId) => void) | undefined;
   onReorderQueue?: ((ids: QueuedInstructionId[]) => void) | undefined;
   onStop?: (() => void) | undefined;
+  onSwitchToMiniHud?: (() => void) | undefined;
   stopping?: boolean;
   onRegenerate?: ((message: CanonicalMessage) => MessageActionResult) | undefined;
   onUserInputChange?: UserInputChange | undefined;
@@ -221,6 +222,7 @@ export function ChatShell({
   onRemoveQueued,
   onReorderQueue,
   onStop,
+  onSwitchToMiniHud,
   stopping = false,
   onRegenerate,
   onUserInputChange,
@@ -446,6 +448,20 @@ export function ChatShell({
             >
               <WebAssistIcon name="archive" aria-hidden="true" />
             </button>
+            {onSwitchToMiniHud ? (
+              <button
+                type="button"
+                className="wa-header-button"
+                aria-label="切换到 Mini HUD"
+                title="切换到 Mini HUD"
+                onClick={() => {
+                  setLibraryCloseRequest((current) => current + 1);
+                  onSwitchToMiniHud();
+                }}
+              >
+                <WebAssistIcon name="sparkles" aria-hidden="true" />
+              </button>
+            ) : null}
             <button
               type="button"
               className="wa-header-button"
