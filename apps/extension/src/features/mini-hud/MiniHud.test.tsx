@@ -34,6 +34,10 @@ const baseProps: ComponentProps<typeof MiniHud> = {
 };
 
 function setup(overrides: Partial<ComponentProps<typeof MiniHud>> = {}) {
+  // baseProps 的 vi.fn 是模块级共享实例，逐个用例重置，避免调用计数跨用例累积。
+  for (const value of Object.values(baseProps)) {
+    if (typeof value === "function" && "mockClear" in value) value.mockClear();
+  }
   const props = { ...baseProps, ...overrides };
   render(<MiniHud {...props} />);
   return props;

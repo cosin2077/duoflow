@@ -11,7 +11,7 @@
 }
 .mini-answer {
   position: fixed;
-  width: 360px;
+  width: var(--mini-hud-width, 360px);
   max-height: 40vh;
   overflow-y: auto;
   padding: 10px 12px;
@@ -63,8 +63,8 @@
   position: fixed;
   left: 50%;
   transform: translateX(-50%);
-  bottom: var(--mini-bottom-gap, 24px);
-  width: 360px;
+  bottom: var(--mini-bottom-gap, calc(24px + env(safe-area-inset-bottom, 0px)));
+  width: var(--mini-hud-width, 360px);
   display: flex;
   align-items: flex-end;
   gap: 6px;
@@ -141,12 +141,6 @@
 }
 .mini-action[hidden] {
   display: none;
-}
-@media (max-width: 480px) {
-  .mini-answer,
-  .mini-composer {
-    width: calc(100vw - 24px);
-  }
 }
 @media (prefers-reduced-motion: reduce) {
   .mini-composer::before {

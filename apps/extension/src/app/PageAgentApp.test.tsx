@@ -22,13 +22,13 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { AgentSource } from "../features/agent/source";
 import type { ArtifactSource } from "../features/artifacts/source";
 import { createMemoryConversationDraftSource } from "../features/chat/draft-source";
-import type { ExtensionSource } from "../features/shell/source";
 import type { ResearchSource } from "../features/research/source";
 import {
   applyPublicSettingsSnapshotPatch,
   PublicSettingsSnapshotSchema,
   type PublicSettingsSource,
 } from "../features/settings/public";
+import type { ExtensionSource } from "../features/shell/source";
 import { PageUiState } from "../platform/ui/page-ui-state";
 import { PageAgentApp } from "./PageAgentApp";
 
@@ -3479,5 +3479,32 @@ describe("PageAgentApp agent workflow", () => {
     await user.click(await screen.findByRole("button", { name: "切换到完整面板" }));
     await waitFor(() => expect(document.querySelector(".wa-page-panel")).not.toBeNull());
     expect(document.querySelector("[data-mini-hud]")).toBeNull();
+  });
+
+  it("never shows both surfaces at once when a shell command opens the UI", async () => {
+    const settingsSnapshot = publicSettingsSnapshot();
+    const settingsSource = {
+      load: vi.fn(async () => settingsSnapshot),
+      patch: vi.fn(async () => settingsSnapshot),
+      openTrustedSettings: vi.fn(async () => undefined),
+    };
+    const extensionSource = {
+      readiness: vi.fn(async () => ({ ...extensionReadiness(), uiMode: "mini" as const })),
+      openSettings: vi.fn(async () => undefined),
+    };
+    render(
+      <PageAgentApp
+        extensionSource={extensionSource as unknown as ExtensionSource}
+        settingsSource={settingsSource}
+      />,
+    );
+    await waitFor(() => expect(document.querySelector("[data-mini-hud]")).not.toBeNull());
+    act(() => {
+      window.dispatchEvent(
+        new CustomEvent("web-assist:shell-command", { detail: { type: "web-assist.shell.open" } }),
+      );
+    });
+    expect(document.querySelector(".wa-page-panel")).toBeNull();
+    expect(document.querySelector("[data-mini-hud]")).not.toBeNull();
   });
 });

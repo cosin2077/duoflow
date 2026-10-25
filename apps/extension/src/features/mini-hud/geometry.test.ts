@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { miniAnswerPosition } from "./geometry";
+import { miniAnswerPosition, miniAnswerWidth } from "./geometry";
 
 const viewport = { width: 1200, height: 800 };
 const answer = { width: 360, height: 240 };
@@ -25,5 +25,13 @@ describe("miniAnswerPosition", () => {
       left: 8,
       top: 8,
     });
+  });
+});
+
+describe("miniAnswerWidth", () => {
+  it("keeps the design width on wide viewports and shrinks with gutters on narrow ones", () => {
+    expect(miniAnswerWidth(1200)).toBe(360);
+    expect(miniAnswerWidth(480)).toBe(360);
+    expect(miniAnswerWidth(320)).toBe(304);
   });
 });

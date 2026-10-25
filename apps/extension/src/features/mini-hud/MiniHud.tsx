@@ -1,15 +1,16 @@
 import type { CanonicalMessage } from "@web-assist/contracts";
 import { ChevronDown, ChevronUp, Maximize2, Square } from "lucide-react";
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { type CSSProperties, useEffect, useLayoutEffect, useRef, useState } from "react";
 
 import type { LauncherPosition } from "../chat/panel-geometry";
 import { resizeComposerTextarea } from "../chat/resize-composer-textarea";
 import { SafeMarkdown } from "../chat/SafeMarkdown";
 import {
   MINI_COLLAPSE_SIZE,
-  MINI_HUD_SIZE,
+  MINI_FAB_RADIUS,
   MINI_VIEWPORT_MARGIN,
   miniAnswerPosition,
+  miniAnswerWidth,
 } from "./geometry";
 import styles from "./mini-hud.css?inline";
 import { miniEntries } from "./transcript";
@@ -76,8 +77,8 @@ export function MiniHud({
     if (inputRef.current) resizeComposerTextarea(inputRef.current);
   }, [draft]);
 
-  // 答案区宽度与 CSS 同源；高度用实测值参与定位，避免流式增长后 top 漂移。
-  const answerWidth = Math.min(MINI_HUD_SIZE, viewport.width - MINI_VIEWPORT_MARGIN * 2);
+  // 宽度是单一真值：同一数值同时喂给 CSS 变量与几何计算，窄屏不会各算一套。
+  const answerWidth = miniAnswerWidth(viewport.width);
   const [answerHeight, setAnswerHeight] = useState(240);
   // biome-ignore lint/correctness/useExhaustiveDependencies: entries 长度与展开态是重新挂载 observer 的触发器
   useLayoutEffect(() => {
@@ -97,10 +98,18 @@ export function MiniHud({
     viewport,
     answer: { width: answerWidth, height: answerHeight },
   });
-  // 折叠后答案区不再渲染位置，折叠控件退回 FAB 正上方，保持可点。
+  // 折叠后答案区不再渲染位置，折叠控件退回 FAB 上方；两个方向都 clamp，避免跑出视口。
+  const clampLeft = (value: number) =>
+    Math.max(MINI_VIEWPORT_MARGIN, Math.min(value, viewport.width - MINI_COLLAPSE_SIZE - MINI_VIEWPORT_MARGIN));
   const collapseStyle = expanded
-    ? { left: anchor.left + answerWidth - MINI_COLLAPSE_SIZE, top: anchor.top }
-    : { left: Math.min(launcher.x, viewport.width - MINI_COLLAPSE_SIZE), top: launcher.y - 32 };
+    ? {
+        left: clampLeft(anchor.left + answerWidth - MINI_COLLAPSE_SIZE),
+        top: Math.max(MINI_VIEWPORT_MARGIN, anchor.top),
+      }
+    : {
+        left: clampLeft(launcher.x),
+        top: Math.max(MINI_VIEWPORT_MARGIN, launcher.y - MINI_FAB_RADIUS),
+      };
 
   const toggleExpanded = () => {
     setExpanded((current) => !current);
@@ -108,7 +117,11 @@ export function MiniHud({
   };
 
   return (
-    <div data-mini-hud="" {...(running ? { "data-running": "" } : {})}>
+    <div
+      data-mini-hud=""
+      style={{ "--mini-hud-width": `${answerWidth}px` } as CSSProperties}
+      {...(running ? { "data-running": "" } : {})}
+    >
       <style>{styles}</style>
       <button
         type="button"
