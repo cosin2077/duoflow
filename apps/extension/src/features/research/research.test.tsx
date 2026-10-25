@@ -956,6 +956,21 @@ describe("AnnotationRenderer", () => {
 });
 
 describe("translation and inline agent", () => {
+  it("titles the inline card as a selection conversation separate from the main session", () => {
+    render(
+      <DraftInlineAgentCard
+        mode="question"
+        selectedText="目标文本"
+        position={{ x: 120, y: 100, placement: "top" }}
+        onAsk={() => undefined}
+        onPromote={() => undefined}
+        onClose={() => undefined}
+      />,
+    );
+
+    expect(screen.getByRole("heading", { name: "选区对话，不是当前主会话" })).toBeInTheDocument();
+  });
+
   it("groups Inline research actions and gives the composer a four-line height cap", () => {
     render(
       <DraftInlineAgentCard

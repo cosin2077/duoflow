@@ -24,3 +24,21 @@ it("retains the current editor when viewing tasks and returning to chat", async 
   await user.click(screen.getByRole("button", { name: "对话" }));
   expect(screen.getByRole("textbox", { name: "草稿" })).toHaveValue("保留当前任务的草稿");
 });
+
+it("keeps 源码 behind 更多 instead of a top-level nav button", async () => {
+  const user = userEvent.setup();
+  render(
+    <ExtensionShell
+      defaultView="chat"
+      chat={<textarea aria-label="草稿" />}
+      runs={<p>任务列表</p>}
+      source={<p>页面源码</p>}
+    />,
+  );
+  expect(screen.queryByRole("button", { name: "源码" })).not.toBeInTheDocument();
+  await user.click(screen.getByRole("button", { name: "更多" }));
+  const sourceButton = screen.getByRole("button", { name: "源码" });
+  expect(sourceButton).toBeVisible();
+  await user.click(sourceButton);
+  expect(screen.getByText("页面源码")).toBeVisible();
+});

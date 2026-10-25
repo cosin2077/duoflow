@@ -1,4 +1,4 @@
-import { Code2, ListChecks, MessageSquare, Settings } from "lucide-react";
+import { Code2, Ellipsis, ListChecks, MessageSquare, Settings } from "lucide-react";
 import { createContext, type ReactNode, useEffect, useRef, useState } from "react";
 
 import { OptionsApp } from "./OptionsApp";
@@ -27,18 +27,40 @@ export function ExtensionShell({
     defaultView === "chat" && !chat ? "runs" : defaultView,
   );
   const returnView = useRef<ExtensionView>(chat ? "chat" : "runs");
+  const [moreOpen, setMoreOpen] = useState(false);
   const setView = (next: ExtensionView) => {
     if (next === "settings" && view !== "settings") returnView.current = view;
+    setMoreOpen(false);
     setViewState(next);
     onViewChange?.(next);
   };
   useEffect(() => {
-    if (requestedView)
+    if (requestedView) {
+      setMoreOpen(false);
       setViewState((current) => {
         if (requestedView === "settings" && current !== "settings") returnView.current = current;
         return requestedView === "chat" && !chat ? "runs" : requestedView;
       });
+    }
   }, [requestedView, chat]);
+  useEffect(() => {
+    if (!moreOpen) return;
+    const close = (event: Event) => {
+      if (event instanceof KeyboardEvent) {
+        if (event.key === "Escape") setMoreOpen(false);
+        return;
+      }
+      const target = event.target;
+      if (target instanceof Element && target.closest(".wa-extension-more")) return;
+      setMoreOpen(false);
+    };
+    document.addEventListener("pointerdown", close);
+    document.addEventListener("keydown", close);
+    return () => {
+      document.removeEventListener("pointerdown", close);
+      document.removeEventListener("keydown", close);
+    };
+  }, [moreOpen]);
   return (
     <ExtensionViewContext.Provider value={view}>
       <main className={`wa-root wa-extension-shell is-${view}`}>
@@ -75,16 +97,34 @@ export function ExtensionShell({
             <ListChecks aria-hidden="true" size={15} />
             <span>任务</span>
           </button>
-          <button
-            type="button"
-            className={view === "source" ? "is-active" : undefined}
-            aria-label="源码"
-            title="源码"
-            onClick={() => setView("source")}
-          >
-            <Code2 aria-hidden="true" size={15} />
-            <span>源码</span>
-          </button>
+          <div className="wa-extension-more">
+            <button
+              type="button"
+              className={view === "source" || moreOpen ? "is-active" : undefined}
+              aria-label="更多"
+              title="更多"
+              aria-expanded={moreOpen}
+              aria-haspopup="true"
+              onClick={() => setMoreOpen((open) => !open)}
+            >
+              <Ellipsis aria-hidden="true" size={15} />
+              <span>更多</span>
+            </button>
+            {moreOpen ? (
+              <div className="wa-extension-more-menu">
+                <button
+                  type="button"
+                  className={view === "source" ? "is-active" : undefined}
+                  aria-label="源码"
+                  title="源码"
+                  onClick={() => setView("source")}
+                >
+                  <Code2 aria-hidden="true" size={15} />
+                  <span>源码</span>
+                </button>
+              </div>
+            ) : null}
+          </div>
         </nav>
         {chat ? (
           <div className="wa-extension-chat" hidden={view !== "chat"}>

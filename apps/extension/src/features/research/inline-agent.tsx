@@ -304,7 +304,7 @@ export function InlineAgentCard({
           };
         }}
       >
-        <h2>问 Agent</h2>
+        <h2>选区对话，不是当前主会话</h2>
         <span className="wa-inline-head-actions">
           {response ? (
             <button

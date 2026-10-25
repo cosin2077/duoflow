@@ -82,10 +82,12 @@ describe("SidePanelApp", () => {
     expect(screen.queryByRole("region", { name: "模型与 API" })).not.toBeInTheDocument();
   });
 
-  it("opens the page source workspace from the persistent top-level navigation", async () => {
+  it("opens the page source workspace from the persistent navigation", async () => {
     const user = userEvent.setup();
     render(<SidePanelApp />);
 
+    expect(screen.queryByRole("button", { name: "源码" })).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "更多" }));
     await user.click(screen.getByRole("button", { name: "源码" }));
 
     expect(screen.getByRole("heading", { name: "页面源码" })).toBeInTheDocument();
