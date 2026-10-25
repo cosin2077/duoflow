@@ -138,4 +138,20 @@ describe("MiniHud", () => {
     rerender(<MiniHud {...baseProps} messages={[{ ...first, content: "第一段，继续输出" }]} />);
     expect(screen.getByTestId("mini-collapse-dot")).not.toHaveAttribute("hidden");
   });
+
+  it("guides an unconfigured provider and drops the composer until configured", async () => {
+    const props = setup({ providerNotConfigured: true, onOpenSettings: vi.fn() });
+    expect(screen.getByRole("status")).toHaveTextContent("连接模型，开始第一个任务");
+    expect(screen.getByRole("button", { name: "连接模型" })).toBeVisible();
+    expect(screen.queryByRole("textbox", { name: "给 Agent 的指令" })).not.toBeInTheDocument();
+    await userEvent.setup().click(screen.getByRole("button", { name: "连接模型" }));
+    expect(props.onOpenSettings).toHaveBeenCalledTimes(1);
+    expect(props.onSubmit).not.toHaveBeenCalled();
+  });
+
+  it("keeps the composer and hides the guidance while provider state is still loading", () => {
+    setup({ providerNotConfigured: undefined });
+    expect(screen.queryByText("连接模型，开始第一个任务")).not.toBeInTheDocument();
+    expect(screen.getByRole("textbox", { name: "给 Agent 的指令" })).toBeVisible();
+  });
 });

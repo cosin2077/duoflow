@@ -2410,6 +2410,31 @@ describe("ChatShell", () => {
     );
   });
 
+  it("routes the empty-conversation shortcuts to settings while the provider is unconfigured", async () => {
+    const user = userEvent.setup();
+    const onOpenSettings = vi.fn();
+    const onSend = vi.fn(() => true);
+    render(
+      <DraftChatShell
+        messages={[]}
+        status="paused"
+        onSend={onSend}
+        providerNotConfigured
+        onOpenSettings={onOpenSettings}
+      />,
+    );
+
+    expect(screen.getByRole("status")).toHaveTextContent("连接模型，开始第一个任务");
+    expect(
+      screen.queryByPlaceholderText("告诉我你想在这页面上做什么…"),
+    ).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "总结当前页" }));
+
+    expect(onOpenSettings).toHaveBeenCalledOnce();
+    expect(onSend).not.toHaveBeenCalled();
+  });
+
   it("keeps long message content inside a scroll boundary", () => {
     render(
       <DraftChatShell

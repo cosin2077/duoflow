@@ -26,6 +26,12 @@ import { type ArtifactSource, chromeArtifactSource } from "../artifacts/source";
 import { ChatShell } from "../chat/ChatShell";
 import { ConversationDraftController } from "../chat/draft-controller";
 import { type ConversationDraftSource, chromeConversationDraftSource } from "../chat/draft-source";
+import {
+  PROVIDER_NOT_CONFIGURED_ERROR,
+  PROVIDER_ONBOARDING_ACTION,
+  PROVIDER_ONBOARDING_HINT,
+  PROVIDER_ONBOARDING_TITLE,
+} from "../chat/provider-onboarding";
 import { useConversationApprovalView } from "../chat/use-conversation-approval-view";
 import { useEditorHandoff } from "../chat/use-editor-handoff";
 import { chromeExtensionSource } from "../shell/source";
@@ -445,7 +451,7 @@ export function SidePanelChat({
       if (!source) return false;
       if (editorStatus.current.busy || editorStatus.current.readOnly) return false;
       if (providerConfigured === false) {
-        setError("请先连接模型，再发送指令。草稿已为你保留。");
+        setError(PROVIDER_NOT_CONFIGURED_ERROR);
         return false;
       }
       currentReadVersion.current += 1;
@@ -630,11 +636,11 @@ export function SidePanelChat({
     <section className="wa-sidepanel-chat" aria-label="侧边栏对话">
       {providerConfigured === false ? (
         <div className="wa-sidepanel-onboarding" role="status">
-          <strong>连接模型，开始第一个任务</strong>
-          <span>基础对话与网页操作无需配置其他服务。</span>
+          <strong>{PROVIDER_ONBOARDING_TITLE}</strong>
+          <span>{PROVIDER_ONBOARDING_HINT}</span>
           {onOpenSettings ? (
             <button type="button" onClick={onOpenSettings}>
-              连接模型
+              {PROVIDER_ONBOARDING_ACTION}
             </button>
           ) : null}
         </div>

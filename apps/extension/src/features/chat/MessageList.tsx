@@ -202,6 +202,8 @@ export interface MessageListProps {
   onDownloadArtifact?: ((artifactId: string) => void) | undefined;
   onEmptyPrompt?: ((prompt: string) => void) | undefined;
   onOpenSettings?: (() => void) | undefined;
+  /** 未配置时快捷项改为打开设置而不是直接发送。 */
+  providerNotConfigured?: boolean | undefined;
   followRequest?: number | undefined;
   searchTarget?: { messageId: CanonicalMessage["id"]; request: number } | undefined;
   streaming?: boolean | undefined;
@@ -223,6 +225,7 @@ export function MessageList({
   onDownloadArtifact,
   onEmptyPrompt,
   onOpenSettings,
+  providerNotConfigured,
   followRequest,
   searchTarget,
   streaming = false,
@@ -452,7 +455,18 @@ export function MessageList({
                 ["解释页面", "解释当前页面的主要内容"],
               ] as const
             ).map(([label, prompt]) => (
-              <button key={label} type="button" onClick={() => onEmptyPrompt?.(prompt)}>
+              <button
+                key={label}
+                type="button"
+                onClick={() => {
+                  // 未配置模型时发送必然被拦截，快捷项直接带用户去设置。
+                  if (providerNotConfigured) {
+                    onOpenSettings?.();
+                    return;
+                  }
+                  onEmptyPrompt?.(prompt);
+                }}
+              >
                 {label}
               </button>
             ))}

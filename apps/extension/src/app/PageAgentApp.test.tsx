@@ -3620,7 +3620,9 @@ describe("PageAgentApp agent workflow", () => {
     });
     fireEvent.click(screen.getByRole("button", { name: "发送指令" }));
 
-    expect(await screen.findByRole("alert")).toHaveTextContent("请先配置活动模型服务");
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "请先连接模型，再发送指令。草稿已为你保留。",
+    );
   });
 
   it("shows actionable guidance when a background run fails", async () => {
@@ -3906,38 +3908,58 @@ describe("PageAgentApp agent workflow", () => {
     expect(screen.queryByText(/provider-secret/i)).not.toBeInTheDocument();
   });
 
-  it("keeps the draft and opens settings instead of creating a run when no model is configured", async () => {
+  it("guides an unconfigured provider before send in the page panel without locking during load", async () => {
     const source = agentSource({
       current: vi.fn(async () => undefined),
       start: vi.fn(async () => session("running", ["不应启动"])),
-      get: vi.fn(async () => undefined),
-      steer: vi.fn(async () => undefined),
-      stop: vi.fn(async () => undefined),
       subscribe: () => () => undefined,
     });
+    // 先用挂起的 promise 模拟加载窗口（providerConfigured === undefined），
+    // 再落到 false 验证空状态——组件 state 本来就从 undefined 起步。
+    type ReadinessResult = {
+      providerConfigured: boolean;
+      historyDisplayMode: "context" | "full";
+      uiMode: "full" | "mini";
+      showUsageStats: boolean;
+      maxTurns: number;
+      contextWindow: number;
+      shortcuts: typeof defaultShortcuts;
+    };
+    let resolveReadiness: ((value: ReadinessResult) => void) | undefined;
     const extensionSource = {
-      readiness: vi.fn(async () => ({
-        providerConfigured: false,
-        historyDisplayMode: "context" as const,
-        uiMode: "full" as const,
-        showUsageStats: true,
-        maxTurns: 2_000,
-        contextWindow: 1_000_000,
-        shortcuts: defaultShortcuts,
-      })),
+      readiness: vi.fn(
+        () =>
+          new Promise<ReadinessResult>((resolve) => {
+            resolveReadiness = resolve;
+          }),
+      ),
       openSettings: vi.fn(async () => undefined),
     };
     render(<PageAgentApp agentSource={source} extensionSource={extensionSource} />);
     fireEvent.click(screen.getByRole("button", { name: "打开 Web Assist" }));
-    const composer = await screen.findByRole("textbox", { name: "给 Agent 的指令" });
     await waitFor(() => expect(extensionSource.readiness).toHaveBeenCalled());
-    expect(screen.queryByText("配置模型后即可开始使用 Web Assist")).not.toBeInTheDocument();
-    fireEvent.change(composer, { target: { value: "读取标题" } });
-    fireEvent.click(screen.getByRole("button", { name: "发送指令" }));
 
-    expect(composer).toHaveValue("读取标题");
+    // 加载中（undefined）：不显示引导，也不锁输入框。
+    expect(screen.queryByText("连接模型，开始第一个任务")).not.toBeInTheDocument();
+    expect(screen.getByPlaceholderText("告诉我你想在这页面上做什么…")).toBeVisible();
+
+    resolveReadiness?.({
+      providerConfigured: false,
+      historyDisplayMode: "context",
+      uiMode: "full",
+      showUsageStats: true,
+      maxTurns: 2_000,
+      contextWindow: 1_000_000,
+      shortcuts: defaultShortcuts,
+    });
+    expect(await screen.findByRole("status")).toHaveTextContent("连接模型，开始第一个任务");
+    expect(screen.getByRole("button", { name: "连接模型" })).toBeVisible();
+    expect(
+      screen.queryByPlaceholderText("告诉我你想在这页面上做什么…"),
+    ).not.toBeInTheDocument();
+    await userEvent.setup().click(screen.getByRole("button", { name: "连接模型" }));
+    expect(extensionSource.openSettings).toHaveBeenCalledOnce();
     expect(source.start).not.toHaveBeenCalled();
-    await waitFor(() => expect(extensionSource.openSettings).toHaveBeenCalledOnce());
   });
 
   it("refreshes provider readiness when the page Agent opens after settings changed", async () => {
