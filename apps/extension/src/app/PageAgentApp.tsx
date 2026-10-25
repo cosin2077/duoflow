@@ -3959,6 +3959,7 @@ export function PageAgentApp({
                 : undefined
             }
             onStop={session && browserAgentSource ? () => stopRun(session.run.id) : undefined}
+            onSwitchToMiniHud={() => changeUiMode("mini")}
             stopping={session ? stoppingRunIds.has(session.run.id) : false}
             onUserInputChange={(updated) => {
               upsertSnapshot(updated);

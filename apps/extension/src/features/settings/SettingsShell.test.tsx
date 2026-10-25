@@ -309,4 +309,13 @@ describe("SettingsShell", () => {
     await user.click(await screen.findByRole("button", { name: /^确认关闭$/u }));
     expect(close).toHaveBeenCalledOnce();
   });
+
+  it("switches the interface mode", async () => {
+    const source = sourceFor();
+    const user = userEvent.setup();
+    render(<SettingsShell source={source} onClose={vi.fn()} />);
+    await screen.findByText("模型已配置");
+    await user.click(screen.getByRole("button", { name: "Mini HUD" }));
+    expect(source.patch).toHaveBeenCalledWith({ agent: { uiMode: "mini" } });
+  });
 });
