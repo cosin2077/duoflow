@@ -36,4 +36,11 @@ describe("miniEntries", () => {
     ]);
     expect(entries).toEqual([]);
   });
+
+  it("keeps background-tab outcomes because they are user-visible context", () => {
+    const entries = miniEntries([
+      msg("user", "后台标签页结果", { kind: "background-tab-outcome" }),
+    ]);
+    expect(entries).toHaveLength(1);
+  });
 });

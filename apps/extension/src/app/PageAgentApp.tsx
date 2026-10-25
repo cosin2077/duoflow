@@ -616,7 +616,9 @@ export function PageAgentApp({
   const [uiMode, setUiMode] = useState<"full" | "mini">("full");
   const [miniHudOpen, setMiniHudOpen] = useState(false);
   const miniAutoOpened = useRef(false);
-  const uiModeTouched = useRef(false);
+  const uiModeSaveSeq = useRef(0);
+  /** 本页用户显式选择的界面模式；undefined 表示跟随设置。 */
+  const userUiMode = useRef<"full" | "mini" | undefined>(undefined);
   // Review: closing keeps the panel mounted for the exit animation before the real unmount.
   const [closing, setClosing] = useState(false);
   const closePanel = useCallback(() => {
@@ -856,8 +858,18 @@ export function PageAgentApp({
           : readiness.defaultConversationExecutionMode,
       );
       setHistoryDisplayMode(readiness.historyDisplayMode);
-      // 用户刚切换过界面模式时，晚到的 readiness 不能把它覆盖回去（保存可能仍在途中）。
-      if (!uiModeTouched.current) setUiMode(readiness.uiMode ?? "full");
+      // 本页没有用户显式选择时，跟随 readiness（设置页/其他标签页的变更）。
+      // 用户选择过之后，在途的旧 readiness 不得把它翻回去；保存失败会清空该选择。
+      if (userUiMode.current === undefined) {
+        const nextMode = readiness.uiMode ?? "full";
+        setUiMode(nextMode);
+        // 外部切到 mini 时必须收起完整面板，否则两个表面同时存在，
+        // 且 FAB 的 expanded 会保持 true 把 HUD 入口一并隐藏。
+        if (nextMode === "mini") {
+          setOpen(false);
+          setMiniHudOpen(true);
+        }
+      }
       if (readiness.uiMode === "mini" && !miniAutoOpened.current) {
         miniAutoOpened.current = true;
         setMiniHudOpen(true);
@@ -926,7 +938,9 @@ export function PageAgentApp({
   const changeUiMode = useCallback(
     (next: "full" | "mini") => {
       const previous = uiModeRef.current;
-      uiModeTouched.current = true;
+      const previousOpen = panelOpenRef.current;
+      const pending = ++uiModeSaveSeq.current;
+      userUiMode.current = next;
       setUiMode(next);
       if (next === "mini") {
         // 互斥：切到 mini 必须收起已打开的完整面板。
@@ -940,10 +954,12 @@ export function PageAgentApp({
       }
       void Promise.resolve(publicSettingsSource?.patch({ agent: { uiMode: next } })).catch(
         (error: unknown) => {
-          // 保存失败回滚界面，避免显示与已持久化设置不一致。
+          if (uiModeSaveSeq.current !== pending) return;
+          // 保存失败回滚界面并恢复跟随设置，避免显示与已持久化设置不一致。
+          userUiMode.current = undefined;
           setUiMode(previous);
           setMiniHudOpen(previous === "mini");
-          if (previous === "mini") setOpen(false);
+          setOpen(previous === "full" && previousOpen);
           pushPageToast("error", visibleError(error, "无法保存界面模式"));
         },
       );
@@ -3391,6 +3407,8 @@ export function PageAgentApp({
           stopping={session ? stoppingRunIds.has(session.run.id) : false}
           launcher={launcher}
           draft={miniDraft}
+          approvalPending={pendingApproval !== undefined}
+          error={visibleAgentError}
           onDraftChange={(text) => {
             setMiniDraft(text);
             void draftController.setText(miniConversationId, text).catch(() => undefined);
@@ -3399,6 +3417,21 @@ export function PageAgentApp({
             const text = miniDraft.trim();
             if (!text) return;
             setMiniDraft("");
+            // 运行中必须排队，不能 sendMessage：sendDraft 会以同一 conversationId 重新 start，
+            // 而 conversations.save 会删除不在新 messageIds 里的旧消息，直接清空历史。
+            if (session && activeRunStatuses.has(session.run.status) && browserAgentSource) {
+              void browserAgentSource
+                .enqueue(session.run.id, text)
+                .then((instruction) =>
+                  setQueuedInstructions((current) => [...current, instruction]),
+                )
+                .then(() => draftController.setText(miniConversationId, ""))
+                .catch((error: unknown) => {
+                  setMiniDraft(text);
+                  pushPageToast("error", visibleError(error, "无法排队补充指令"));
+                });
+              return;
+            }
             void sendMessage(text);
           }}
           onStop={() => {
@@ -4685,7 +4718,7 @@ export function PageAgentApp({
       <PageAgentFab
         position={launcher}
         status={launcherStatus}
-        expanded={open}
+        expanded={uiMode === "full" && open}
         hiddenTab={!pageVisible}
         holdReady={fabHoldReady}
         onToggle={togglePanel}

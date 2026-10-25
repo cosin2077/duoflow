@@ -27,6 +27,7 @@ const baseProps: ComponentProps<typeof MiniHud> = {
   stopping: false,
   launcher: { x: 1000, y: 600 },
   draft: "",
+  approvalPending: false,
   onDraftChange: vi.fn(),
   onSubmit: vi.fn(),
   onStop: vi.fn(),
@@ -116,5 +117,25 @@ describe("MiniHud", () => {
     Object.defineProperty(composing, "isComposing", { value: true });
     fireEvent(input, composing);
     expect(onSubmit).toHaveBeenCalledTimes(1);
+  });
+
+  it("surfaces a pending approval with a route to the full panel", async () => {
+    const props = setup({ approvalPending: true });
+    expect(screen.getByText("有操作等待确认。")).toBeInTheDocument();
+    await userEvent.setup().click(screen.getByRole("button", { name: "打开完整面板" }));
+    expect(props.onExpandPanel).toHaveBeenCalled();
+  });
+
+  it("shows the agent error inside the HUD", () => {
+    setup({ error: "模型未配置" });
+    expect(screen.getByRole("alert")).toHaveTextContent("模型未配置");
+  });
+
+  it("flags growth of the last assistant message while collapsed", () => {
+    const first = message("assistant", "第一段");
+    const { rerender } = render(<MiniHud {...baseProps} messages={[first]} />);
+    fireEvent.click(screen.getByRole("button", { name: "折叠答案区" }));
+    rerender(<MiniHud {...baseProps} messages={[{ ...first, content: "第一段，继续输出" }]} />);
+    expect(screen.getByTestId("mini-collapse-dot")).not.toHaveAttribute("hidden");
   });
 });
