@@ -24,6 +24,7 @@ import {
   validateToolArguments,
 } from "@web-assist/contracts";
 import { z } from "zod";
+import { getActiveRun, setActiveRun } from "../src/features/agent/active-run";
 import { type AgentStorageAdapter, AgentStorageService } from "../src/features/agent/agent-storage";
 import { createCallableScriptExecutor } from "../src/features/agent/callable-script-executor";
 import { loadCompanionTools } from "../src/features/agent/companion-tools";
@@ -4022,6 +4023,35 @@ export default defineBackground(() => {
     fallback: (message) => router.dispatch(message),
   });
   chrome.runtime.onMessage.addListener((message: unknown, sender) => {
+    if (
+      message &&
+      typeof message === "object" &&
+      "type" in message &&
+      typeof message.type === "string" &&
+      message.type.startsWith("wa.active-run.")
+    ) {
+      if (sender.id !== chrome.runtime.id || (sender.frameId ?? 0) !== 0) return;
+      if (message.type === "wa.active-run.tab") return Promise.resolve(sender.tab?.id);
+      const value = message as { type: string; tabId?: number; runId?: unknown };
+      const tabId = value.tabId;
+      if (
+        !Number.isInteger(tabId) ||
+        tabId === undefined ||
+        tabId < 0 ||
+        (sender.tab && sender.tab.id !== tabId)
+      )
+        return;
+      if (value.type === "wa.active-run.get") return getActiveRun(tabId);
+      if (value.type === "wa.active-run.set") {
+        if (value.runId !== undefined && typeof value.runId !== "string") return;
+        return setActiveRun(tabId, value.runId as string | undefined);
+      }
+      if (value.type === "wa.active-run.changed") {
+        return chrome.tabs.sendMessage(tabId, message, { frameId: 0 }).catch(() => undefined);
+      }
+      return;
+    }
+
     if (
       message &&
       typeof message === "object" &&
