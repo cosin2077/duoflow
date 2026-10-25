@@ -102,7 +102,6 @@ describe("SettingsView", () => {
     await user.click(within(section).getByRole("radio", { name: "Anthropic" }));
     expect(baseUrl).toHaveAttribute("placeholder", "https://api.anthropic.com/v1");
     expect(advanced).not.toHaveAttribute("open");
-    expect(source.saveProvider).not.toHaveBeenCalled();
     await user.type(baseUrl, "https://api.anthropic.com/v1");
     await user.type(within(section).getByLabelText("主模型"), "claude-sonnet-4-6");
     await user.click(within(section).getByRole("button", { name: "测试连接" }));
@@ -114,6 +113,14 @@ describe("SettingsView", () => {
           model: "claude-sonnet-4-6",
         }),
         undefined,
+      ),
+    );
+    vi.mocked(source.saveProvider).mockClear();
+    await user.click(within(section).getByRole("radio", { name: "Gemini" }));
+    await waitFor(() =>
+      expect(source.saveProvider).toHaveBeenCalledWith(
+        expect.objectContaining({ kind: "gemini", model: "claude-sonnet-4-6" }),
+        expect.objectContaining({ siteKey: "docs.example.com" }),
       ),
     );
   });

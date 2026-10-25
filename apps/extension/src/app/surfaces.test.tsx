@@ -1,6 +1,6 @@
 import "@testing-library/jest-dom/vitest";
 
-import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import {
   AgentRunSchema,
@@ -430,7 +430,11 @@ describe("OptionsApp", () => {
     render(<OptionsApp settingsSource={settingsSource} />);
 
     expect(await screen.findByDisplayValue("已加载模型")).toBeInTheDocument();
-    expect(screen.getByLabelText("Provider 协议")).toHaveValue("anthropic");
+    expect(
+      within(screen.getByRole("group", { name: "Provider 协议" })).getByRole("radio", {
+        name: "Anthropic",
+      }),
+    ).toBeChecked();
     expect(screen.queryByDisplayValue("stored-secret")).not.toBeInTheDocument();
     const profileName = screen.getByLabelText("配置名称");
     await user.clear(profileName);
