@@ -825,6 +825,7 @@ describe("shared contracts", () => {
       autoSteerPrompt: "",
       maxConversations: 10_000,
       historyDisplayMode: "context",
+      uiMode: "full",
       settingsDensity: "medium",
       showAdvancedSettings: false,
       skipSettingsCloseConfirmation: false,
@@ -1170,5 +1171,20 @@ describe("shared contracts", () => {
     expect(nativeCapabilityForMethod("tools.call")).toBe("tools");
     expect(nativeCapabilityForMethod("http.fetch")).toBe("http");
     expect(nativeCapabilityForMethod("http.fetch_batch")).toBe("http");
+  });
+});
+
+describe("uiMode", () => {
+  it("defaults to full and rejects unknown modes", () => {
+    const base = SettingsSnapshotSchema.parse({ providers: { profiles: [] } });
+    expect(base.agent.uiMode).toBe("full");
+    expect(
+      SettingsSnapshotSchema.parse({ providers: { profiles: [] }, agent: { uiMode: "mini" } }).agent
+        .uiMode,
+    ).toBe("mini");
+    expect(
+      SettingsSnapshotSchema.safeParse({ providers: { profiles: [] }, agent: { uiMode: "hud" } })
+        .success,
+    ).toBe(false);
   });
 });
