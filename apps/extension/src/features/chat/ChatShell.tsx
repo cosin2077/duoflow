@@ -83,6 +83,8 @@ export interface ChatShellProps {
   onOpenSettings?: (() => void) | undefined;
   /** 只有显式 false 才是未配置；undefined 表示仍在加载，不得显示引导或锁输入。 */
   providerNotConfigured?: boolean | undefined;
+  /** 仅路由空会话快捷项到设置：侧栏已有自己的引导与可用 composer，不隐藏输入。 */
+  routeEmptyChipsToSettings?: boolean | undefined;
   onCompact?: ((mode?: "normal" | "super") => void) | undefined;
   onOpenFiles?: (() => void) | undefined;
   onClose?: (() => void) | undefined;
@@ -203,6 +205,7 @@ export function ChatShell({
   onDisableRuntimeTask,
   onOpenSettings,
   providerNotConfigured,
+  routeEmptyChipsToSettings,
   onCompact,
   onOpenFiles,
   onClose,
@@ -560,7 +563,7 @@ export function ChatShell({
         stopping={stopping}
         activity={activity}
         onOpenSettings={onOpenSettings}
-        providerNotConfigured={providerNotConfigured}
+        providerNotConfigured={providerNotConfigured || routeEmptyChipsToSettings}
         onEmptyPrompt={(prompt) => {
           if (editorDisabled) return;
           setShortcutError(undefined);

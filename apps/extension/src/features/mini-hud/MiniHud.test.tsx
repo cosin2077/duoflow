@@ -144,6 +144,8 @@ describe("MiniHud", () => {
     expect(screen.getByRole("status")).toHaveTextContent("连接模型，开始第一个任务");
     expect(screen.getByRole("button", { name: "连接模型" })).toBeVisible();
     expect(screen.queryByRole("textbox", { name: "给 Agent 的指令" })).not.toBeInTheDocument();
+    // 去掉输入框不能困住用户：切回完整面板的入口必须还在。
+    expect(screen.getByRole("button", { name: "切换到完整面板" })).toBeVisible();
     await userEvent.setup().click(screen.getByRole("button", { name: "连接模型" }));
     expect(props.onOpenSettings).toHaveBeenCalledTimes(1);
     expect(props.onSubmit).not.toHaveBeenCalled();

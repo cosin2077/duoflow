@@ -762,6 +762,8 @@ export function SidePanelChat({
           if (snapshot.run.target?.tabId === tabRef.current?.id) setSession(snapshot);
         }}
         onOpenSettings={onOpenSettings}
+        // 侧栏已有自己的连接引导和可用 composer；这里只让空会话快捷项带用户去设置。
+        {...(providerConfigured === false ? { routeEmptyChipsToSettings: true } : {})}
         onCompact={
           session
             ? (mode) =>

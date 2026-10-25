@@ -239,6 +239,20 @@ export function MiniHud({
           </button>
         </div>
       )}
+      {/* 未配置时输入框整体移除，但切回完整面板的入口必须在，否则用户被困在 HUD 里。 */}
+      {providerNotConfigured ? (
+        <div className="mini-composer">
+          <button
+            type="button"
+            className="mini-action"
+            aria-label="切换到完整面板"
+            title="切换到完整面板"
+            onClick={onExpandPanel}
+          >
+            <Maximize2 size={14} />
+          </button>
+        </div>
+      ) : null}
     </div>
   );
 }

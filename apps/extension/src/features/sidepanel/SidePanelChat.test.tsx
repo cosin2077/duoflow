@@ -270,6 +270,50 @@ describe("SidePanelChat", () => {
     expect(start).not.toHaveBeenCalled();
   });
 
+  it("routes empty-conversation chips to settings while unconfigured and keeps them drafting while loading", async () => {
+    const user = userEvent.setup();
+    const start = vi.fn();
+    const openSettings = vi.fn();
+    const readinessSource = {
+      load: async () =>
+        projectPublicSettings(SettingsSnapshotSchema.parse({ providers: { profiles: [] } })),
+    };
+    render(
+      <SidePanelChat
+        {...props()}
+        agentSource={source({ start })}
+        tabSource={tabs()}
+        readinessSource={readinessSource}
+        onOpenSettings={openSettings}
+      />,
+    );
+
+    // 未配置：快捷项打开设置，不发送。
+    await user.click(await screen.findByRole("button", { name: "总结当前页" }));
+    expect(openSettings).toHaveBeenCalledTimes(1);
+    expect(start).not.toHaveBeenCalled();
+
+    // undefined（加载中/未返回）：快捷项保持原有填充草稿行为，不路由到设置。
+    // start 用挂起 promise，草稿填充后不会被 consume 清空。
+    cleanup();
+    const pendingStart = vi.fn(() => new Promise<AgentSessionSnapshot>(() => undefined));
+    const loadingReadiness = {
+      load: () => new Promise<{ status: { providerConfigured: boolean } }>(() => undefined),
+    };
+    render(
+      <SidePanelChat
+        {...props()}
+        agentSource={source({ start: pendingStart })}
+        tabSource={tabs()}
+        readinessSource={loadingReadiness}
+        onOpenSettings={openSettings}
+      />,
+    );
+    const draftInput = await screen.findByRole("textbox", { name: "给 Agent 的指令" });
+    await user.click(screen.getByRole("button", { name: "总结当前页" }));
+    await waitFor(() => expect(draftInput).toHaveValue("总结当前页面"));
+  });
+
   it("uses extension readiness for a tab-less native panel rather than content-only settings", async () => {
     const defaults = SettingsSnapshotSchema.parse({ providers: { profiles: [] } });
     const sendMessage = vi.fn(async (request: { id: string; method: string }) => ({
