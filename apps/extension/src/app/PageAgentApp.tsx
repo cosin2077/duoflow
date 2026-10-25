@@ -78,6 +78,7 @@ import {
 } from "../features/chat/panel-geometry";
 import { TaskOutcomePanel } from "../features/chat/TaskOutcomePanel";
 import { useConversationApprovalView } from "../features/chat/use-conversation-approval-view";
+import { useConversationDraft } from "../features/chat/use-conversation-draft";
 import { CompanionClient } from "../features/companion/client";
 import { MiniHud } from "../features/mini-hud/MiniHud";
 import { PageAgentFab } from "../features/notifications/PageAgentFab";
@@ -789,6 +790,13 @@ export function PageAgentApp({
   const [pageToasts, setPageToasts] = useState<PageToast[]>([]);
   const [captureFrame, setCaptureFrame] = useState<ScreenshotFrame>();
   const [newConversationId] = useState<ConversationId>(() => createId("conversation"));
+  const miniConversationId = session?.conversation.id ?? newConversationId;
+  const miniCanonicalDraft = useConversationDraft(draftController, miniConversationId);
+  const miniCanonicalText = miniCanonicalDraft?.draft.text;
+  // Mini HUD 不持有第二份草稿真值：canonical 草稿变化（刷新恢复、其他表面编辑）时同步回来。
+  useEffect(() => {
+    setMiniDraft(miniCanonicalText ?? "");
+  }, [miniCanonicalText]);
   const [annotations, setAnnotations] = useState<
     Awaited<ReturnType<ResearchSource["listAnnotations"]>>
   >([]);
