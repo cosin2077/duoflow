@@ -383,7 +383,7 @@ export function RunsView({
                         ? "自动执行"
                         : selected.mode === "read_only"
                           ? "只读"
-                          : "智能保护"}
+                          : "按需确认"}
                     </dd>
                   </div>
                 </dl>
