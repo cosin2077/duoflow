@@ -81,3 +81,21 @@ CR修复后17文件228项定向检查、20项固定输入/生成器检查及tsc�
 Client 42 unreviewed / 11 mapped / 1 native；53区域仍缺整区行为/恢复/适用视觉，原鼠标Oracle因新hash降级；Server 36 source / 2 native。严格完成审计继续应当失败。未访问真实Provider、用户Chrome登录态、Google/Drive或生产Server，未验Linux/systemd/Bubblewrap与真实外部归档恢复。标签焦点/favicon改动的证明来自定向DOM测试，不代表全部站点CSP已验。
 
 只使用仓库依赖、本机HTTP和独立临时Chromium profile；旧trusted-input-reliability工作区保留。测试profile和HTTP服务随fixture关闭；本任务5个临时产物目录及构建日志已按确切路径删除并核验不存在。正式扩展构建保留在apps/extension/.output/chrome-mv3。
+
+## Mini HUD（2026-10-25）
+
+- `pnpm --filter @web-assist/contracts test`：73 项通过；`uiMode` 默认 `full`、非法值被拒。
+- `pnpm --filter @web-assist/extension test`：275 文件 2837 项通过（含新增 13 项 mini-hud 与 2 项 PageAgentApp 集成用例）。
+- `pnpm --filter @web-assist/extension typecheck`：0 error。
+- 已覆盖：过滤投影只保留 user/assistant 正文；答案区几何三条 clamp 边界；折叠控件在折叠后仍可点；折叠期间新结论点亮圆点；Enter 发送、Shift+Enter 换行、IME 组合态不误发；运行中才显示停止；`uiMode=mini` 启动自动展开且不渲染完整面板；切回完整面板确实打开面板；晚到 readiness 不覆盖用户刚切换的模式。
+- 未覆盖（需真实浏览器手测）：真实站点窄屏与深浅色视觉、流式增长时答案区跟随精度、FAB 拖动过程中的实时跟随、`prefers-reduced-motion` 下的流光静止。
+
+## Mini HUD 第二轮审查修复（2026-10-25）
+
+- 修复运行中提交会以同一 conversationId 重新 start、导致 `conversations.save` 删除历史消息的缺陷；mini 运行中改为 enqueue。
+- 外部（设置页/其他标签页）切到 mini 时收起完整面板；FAB 的 `expanded` 按 `uiMode` 计算，避免 HUD 入口被隐藏。
+- HUD 内显示待审批提示（含跳转完整面板）与 agent 错误，不再只有 FAB 状态。
+- 保存失败回滚 `uiMode` 与面板可见性，并恢复跟随 readiness；不再一次性永久闩锁。
+- 保留 `background-tab-outcome` 消息，仅过滤 notice。
+- 折叠提醒改为按末条 assistant 内容增长判断，流式更新可点亮。
+- 全量：275 文件 2843 项通过；typecheck 0 error。既有 `reflection-log` 容量用例在 main 上同样失败，非本分支引入。

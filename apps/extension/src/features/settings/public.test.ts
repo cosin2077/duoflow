@@ -136,3 +136,12 @@ describe("public settings projection", () => {
     expect(persisted.providers.profiles[0]?.apiKey).toBe("provider-secret");
   });
 });
+
+describe("uiMode in public settings", () => {
+  it("projects and patches uiMode", () => {
+    const snapshot = SettingsSnapshotSchema.parse({ providers: { profiles: [] } });
+    expect(projectPublicSettings(snapshot).agent.uiMode).toBe("full");
+    const patched = applyPublicSettingsPatch(snapshot, { agent: { uiMode: "mini" } });
+    expect(patched.agent.uiMode).toBe("mini");
+  });
+});

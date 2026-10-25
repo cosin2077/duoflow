@@ -78,7 +78,9 @@ import {
 } from "../features/chat/panel-geometry";
 import { TaskOutcomePanel } from "../features/chat/TaskOutcomePanel";
 import { useConversationApprovalView } from "../features/chat/use-conversation-approval-view";
+import { useConversationDraft } from "../features/chat/use-conversation-draft";
 import { CompanionClient } from "../features/companion/client";
+import { MiniHud } from "../features/mini-hud/MiniHud";
 import { PageAgentFab } from "../features/notifications/PageAgentFab";
 import {
   derivePageAgentLauncherState,
@@ -611,6 +613,12 @@ export function PageAgentApp({
     runtimeTaskSource ?? (typeof chrome === "undefined" ? undefined : chromeRuntimeTaskSource);
   const rootRef = useRef<HTMLDivElement>(null);
   const [open, setOpen] = useState(false);
+  const [uiMode, setUiMode] = useState<"full" | "mini">("full");
+  const [miniHudOpen, setMiniHudOpen] = useState(false);
+  const miniAutoOpened = useRef(false);
+  const uiModeSaveSeq = useRef(0);
+  /** 本页用户显式选择的界面模式；undefined 表示跟随设置。 */
+  const userUiMode = useRef<"full" | "mini" | undefined>(undefined);
   // Review: closing keeps the panel mounted for the exit animation before the real unmount.
   const [closing, setClosing] = useState(false);
   const closePanel = useCallback(() => {
@@ -629,13 +637,32 @@ export function PageAgentApp({
   }, [closing, open]);
   const panelOpenRef = useRef(false);
   panelOpenRef.current = open;
+  const uiModeRef = useRef(uiMode);
+  uiModeRef.current = uiMode;
   const togglePanel = useCallback(() => {
+    // mini 模式下 FAB 与全局快捷键只切换 HUD 显隐，不打开完整面板。
+    if (uiModeRef.current === "mini") {
+      setMiniHudOpen((current) => !current);
+      return;
+    }
     if (panelOpenRef.current) closePanel();
     else {
       setClosing(false);
       setOpen(true);
     }
   }, [closePanel]);
+  /**
+   * 单一入口：任何需要「让用户看到对话」的路径都走这里，保证 mini 与完整面板互斥，
+   * 不会出现两个表面同时可见。
+   */
+  const openSurface = useCallback(() => {
+    if (uiModeRef.current === "mini") {
+      setMiniHudOpen(true);
+    } else {
+      setClosing(false);
+      setOpen(true);
+    }
+  }, []);
   const [pageVisible, setPageVisible] = useState(() => !document.hidden);
   const [unseenLauncherOutcomes, setUnseenLauncherOutcomes] = useState<
     ReadonlyMap<string, Exclude<PageAgentLauncherOutcome, undefined>>
@@ -643,6 +670,7 @@ export function PageAgentApp({
   const [settingsOpen, setSettingsOpen] = useState(false);
   const settingsTrigger = useRef<HTMLElement | null>(null);
   const [pageUrl, setPageUrl] = useState(() => location.href);
+  const [miniDraft, setMiniDraft] = useState("");
   const [messages, setMessages] = useState<CanonicalMessage[]>([]);
   const [session, setSession] = useState<AgentSessionSnapshot>();
   const selectedSession = useRef<AgentSessionSnapshot | undefined>(undefined);
@@ -777,6 +805,13 @@ export function PageAgentApp({
   const [pageToasts, setPageToasts] = useState<PageToast[]>([]);
   const [captureFrame, setCaptureFrame] = useState<ScreenshotFrame>();
   const [newConversationId] = useState<ConversationId>(() => createId("conversation"));
+  const miniConversationId = session?.conversation.id ?? newConversationId;
+  const miniCanonicalDraft = useConversationDraft(draftController, miniConversationId);
+  const miniCanonicalText = miniCanonicalDraft?.draft.text;
+  // Mini HUD 不持有第二份草稿真值：canonical 草稿变化（刷新恢复、其他表面编辑）时同步回来。
+  useEffect(() => {
+    setMiniDraft(miniCanonicalText ?? "");
+  }, [miniCanonicalText]);
   const [annotations, setAnnotations] = useState<
     Awaited<ReturnType<ResearchSource["listAnnotations"]>>
   >([]);
@@ -823,6 +858,22 @@ export function PageAgentApp({
           : readiness.defaultConversationExecutionMode,
       );
       setHistoryDisplayMode(readiness.historyDisplayMode);
+      // 本页没有用户显式选择时，跟随 readiness（设置页/其他标签页的变更）。
+      // 用户选择过之后，在途的旧 readiness 不得把它翻回去；保存失败会清空该选择。
+      if (userUiMode.current === undefined) {
+        const nextMode = readiness.uiMode ?? "full";
+        setUiMode(nextMode);
+        // 外部切到 mini 时必须收起完整面板，否则两个表面同时存在，
+        // 且 FAB 的 expanded 会保持 true 把 HUD 入口一并隐藏。
+        if (nextMode === "mini") {
+          setOpen(false);
+          setMiniHudOpen(true);
+        }
+      }
+      if (readiness.uiMode === "mini" && !miniAutoOpened.current) {
+        miniAutoOpened.current = true;
+        setMiniHudOpen(true);
+      }
       setHoldToExplainEnabled(readiness.holdToExplainEnabled ?? true);
       setShowUsageStats(readiness.showUsageStats);
       setUsageLimits({
@@ -883,6 +934,37 @@ export function PageAgentApp({
       setPageToasts((current) => upsertPageToast(current, toast));
     },
     [],
+  );
+  const changeUiMode = useCallback(
+    (next: "full" | "mini") => {
+      const previous = uiModeRef.current;
+      const previousOpen = panelOpenRef.current;
+      const pending = ++uiModeSaveSeq.current;
+      userUiMode.current = next;
+      setUiMode(next);
+      if (next === "mini") {
+        // 互斥：切到 mini 必须收起已打开的完整面板。
+        setOpen(false);
+        setMiniHudOpen(true);
+      } else {
+        setMiniHudOpen(false);
+        // mini 自动展开时完整面板可能从未打开过，切回必须显式打开，否则两个表面都不可见。
+        setClosing(false);
+        setOpen(true);
+      }
+      void Promise.resolve(publicSettingsSource?.patch({ agent: { uiMode: next } })).catch(
+        (error: unknown) => {
+          if (uiModeSaveSeq.current !== pending) return;
+          // 保存失败回滚界面并恢复跟随设置，避免显示与已持久化设置不一致。
+          userUiMode.current = undefined;
+          setUiMode(previous);
+          setMiniHudOpen(previous === "mini");
+          setOpen(previous === "full" && previousOpen);
+          pushPageToast("error", visibleError(error, "无法保存界面模式"));
+        },
+      );
+    },
+    [publicSettingsSource, pushPageToast],
   );
   const setRunStopping = useCallback((runId: string, stopping: boolean) => {
     setStoppingRunIds((current) => {
@@ -2700,7 +2782,7 @@ export function PageAgentApp({
       }
       const type = "type" in event.detail ? event.detail.type : undefined;
       if (type === "web-assist.shell.open") {
-        setOpen(true);
+        openSurface();
         return;
       }
       if (type === "web-assist.shell.toggle") {
@@ -2723,7 +2805,7 @@ export function PageAgentApp({
             ? event.detail.question.trim()
             : "";
         if (!question) return;
-        setOpen(true);
+        openSurface();
         sendMessage(question);
         return;
       }
@@ -2777,6 +2859,7 @@ export function PageAgentApp({
   }, [
     completeTranslation,
     handleSelectedAnnotation,
+    openSurface,
     pushPageToast,
     sendMessage,
     pageUiState,
@@ -3317,7 +3400,47 @@ export function PageAgentApp({
   return (
     <div ref={rootRef} className="wa-root wa-page-root">
       <style>{styles}</style>
-      {open || closing ? (
+      {uiMode === "mini" && miniHudOpen ? (
+        <MiniHud
+          messages={messages}
+          running={session !== undefined && activeRunStatuses.has(session.run.status)}
+          stopping={session ? stoppingRunIds.has(session.run.id) : false}
+          launcher={launcher}
+          draft={miniDraft}
+          approvalPending={pendingApproval !== undefined}
+          error={visibleAgentError}
+          onDraftChange={(text) => {
+            setMiniDraft(text);
+            void draftController.setText(miniConversationId, text).catch(() => undefined);
+          }}
+          onSubmit={() => {
+            const text = miniDraft.trim();
+            if (!text) return;
+            setMiniDraft("");
+            // 运行中必须排队，不能 sendMessage：sendDraft 会以同一 conversationId 重新 start，
+            // 而 conversations.save 会删除不在新 messageIds 里的旧消息，直接清空历史。
+            if (session && activeRunStatuses.has(session.run.status) && browserAgentSource) {
+              void browserAgentSource
+                .enqueue(session.run.id, text)
+                .then((instruction) =>
+                  setQueuedInstructions((current) => [...current, instruction]),
+                )
+                .then(() => draftController.setText(miniConversationId, ""))
+                .catch((error: unknown) => {
+                  setMiniDraft(text);
+                  pushPageToast("error", visibleError(error, "无法排队补充指令"));
+                });
+              return;
+            }
+            void sendMessage(text);
+          }}
+          onStop={() => {
+            if (session) stopRun(session.run.id);
+          }}
+          onExpandPanel={() => changeUiMode("full")}
+        />
+      ) : null}
+      {uiMode === "full" && (open || closing) ? (
         <div
           className={`wa-page-panel${panelMaximized ? " is-maximized" : ""}`}
           {...(panelInteraction ? { "data-interacting": "" } : {})}
@@ -3755,7 +3878,7 @@ export function PageAgentApp({
                 return;
               }
               selectSnapshot(selected);
-              setOpen(true);
+              openSurface();
             }}
             onDeleteClip={(entry) => {
               const annotation = annotationForClip(entry);
@@ -3896,6 +4019,7 @@ export function PageAgentApp({
                 : undefined
             }
             onStop={session && browserAgentSource ? () => stopRun(session.run.id) : undefined}
+            onSwitchToMiniHud={() => changeUiMode("mini")}
             stopping={session ? stoppingRunIds.has(session.run.id) : false}
             onUserInputChange={(updated) => {
               upsertSnapshot(updated);
@@ -4159,7 +4283,7 @@ export function PageAgentApp({
             setTranslationCard((current) => (current ? { ...current, size } : current))
           }
           onPromote={(response) => {
-            setOpen(true);
+            openSurface();
             sendMessage(
               `继续讨论以下选中文本和${translationCard.kind === "explanation" ? "解释结果" : "翻译结果"}：\n\n选中文本：${translationCard.selectedText}\n\n${translationCard.kind === "explanation" ? "解释结果" : "翻译结果"}：\n${response}`,
               true,
@@ -4297,7 +4421,7 @@ export function PageAgentApp({
           onNewConversation={
             browserAgentSource
               ? () => {
-                  setOpen(true);
+                  openSurface();
                   void browserAgentSource
                     .create()
                     .then((created) => {
@@ -4407,7 +4531,7 @@ export function PageAgentApp({
               : undefined
           }
           onPromote={(response) => {
-            setOpen(true);
+            openSurface();
             if (visibleInlineAgent.session) {
               selectSnapshot(visibleInlineAgent.session);
               upsertSnapshot(visibleInlineAgent.session);
@@ -4546,7 +4670,7 @@ export function PageAgentApp({
           onAttach={(region) =>
             runCaptureAction(region, (file) => {
               setCaptureFrame(undefined);
-              if (!inlineAgent) setOpen(true);
+              if (!inlineAgent) openSurface();
               const conversationId =
                 inlineAgent?.conversationId ?? session?.conversation.id ?? newConversationId;
               void draftController
@@ -4594,7 +4718,7 @@ export function PageAgentApp({
       <PageAgentFab
         position={launcher}
         status={launcherStatus}
-        expanded={open}
+        expanded={uiMode === "full" && open}
         hiddenTab={!pageVisible}
         holdReady={fabHoldReady}
         onToggle={togglePanel}
