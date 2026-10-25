@@ -18,6 +18,7 @@ import type { ApprovalSelection, ApprovalViewReport } from "../tools/approval-sc
 import { type TaskCriterion, type TaskOutcome, TaskOutcomeSchema } from "./task-outcome";
 
 export interface AgentSource {
+  getTabId?(): Promise<number | undefined>;
   current(): Promise<AgentSessionSnapshot | undefined>;
   list(): Promise<AgentSessionSnapshot[]>;
   create(
@@ -114,6 +115,9 @@ function parseOptionalSnapshot(value: unknown): AgentSessionSnapshot | undefined
 export function createChromeAgentSource(targetTabId?: number): AgentSource {
   const client = () => createChromeRpcClient(targetTabId);
   return {
+    async getTabId() {
+      return targetTabId ?? (await chrome.runtime.sendMessage({ type: "wa.active-run.tab" }));
+    },
     async setConversationPermission(runId, mode) {
       return AgentSessionSnapshotSchema.parse(
         await client().call("agent.permission.set", {

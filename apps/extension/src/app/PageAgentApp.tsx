@@ -32,6 +32,7 @@ import {
   useSyncExternalStore,
 } from "react";
 import { flushSync } from "react-dom";
+import { getActiveRun, setActiveRun, subscribeActiveRun } from "../features/agent/active-run";
 import {
   type OperationPointerSessionSource,
   selectOperationPointerActivity,
@@ -64,7 +65,6 @@ import {
 } from "../features/chat/draft-source";
 import { openSidePanelForHandoff } from "../features/chat/editor-handoff-client";
 import { projectHistoryForDisplay } from "../features/chat/history-display";
-import { PROVIDER_NOT_CONFIGURED_ERROR } from "../features/chat/provider-onboarding";
 import {
   clampLauncher,
   clampPanel,
@@ -79,6 +79,7 @@ import {
   resolveSheetDrag,
   SHEET_PEEK_VH,
 } from "../features/chat/panel-geometry";
+import { PROVIDER_NOT_CONFIGURED_ERROR } from "../features/chat/provider-onboarding";
 import { TaskOutcomePanel } from "../features/chat/TaskOutcomePanel";
 import { useConversationApprovalView } from "../features/chat/use-conversation-approval-view";
 import { useConversationDraft } from "../features/chat/use-conversation-draft";
@@ -958,6 +959,18 @@ export function PageAgentApp({
     },
     [historyDisplayMode],
   );
+  const rememberSelection = useCallback(
+    (snapshot: AgentSessionSnapshot | undefined) => {
+      selectSnapshot(snapshot);
+      void browserAgentSource
+        ?.getTabId?.()
+        .then((tabId) => {
+          if (tabId !== undefined) return setActiveRun(tabId, snapshot?.run.id);
+        })
+        .catch(() => setAgentError("无法同步当前会话"));
+    },
+    [browserAgentSource, selectSnapshot],
+  );
   const upsertSnapshot = useCallback((snapshot: AgentSessionSnapshot) => {
     setConversations((current) => {
       const previous = current.find(
@@ -1588,20 +1601,10 @@ export function PageAgentApp({
           upsertSnapshot(updated);
           // Follow the same conversation even when another surface (side panel)
           // started a new run in it, so both views stay live.
-          // agent.get only succeeds for runs bound to this tab, so a run that
-          // another surface (side panel) drives here is adopted when this panel
-          // is idle on an empty draft.
           const selected = selectedSession.current;
-          const selectedIsEmptyDraft =
-            !selected ||
-            (!selected.messages.some((message) => message.role === "user") &&
-              !activeRunStatuses.has(selected.run.status));
           if (
             selectedRunId.current === run.id ||
-            selected?.conversation.id === updated.conversation.id ||
-            (selectedIsEmptyDraft &&
-              updated.run.target?.tabId !== undefined &&
-              updated.messages.some((message) => message.role === "user"))
+            selected?.conversation.id === updated.conversation.id
           )
             selectSnapshot(updated);
           setInlineAgent((current) =>
@@ -1623,7 +1626,16 @@ export function PageAgentApp({
         })
         .catch(() => undefined);
     };
-    void Promise.all([browserAgentSource.current(), browserAgentSource.list()])
+    void Promise.all([
+      (async () => {
+        const tabId = await browserAgentSource.getTabId?.();
+        const runId = tabId === undefined ? undefined : await getActiveRun(tabId);
+        return runId
+          ? browserAgentSource.get(runId as AgentSessionSnapshot["run"]["id"])
+          : browserAgentSource.current();
+      })(),
+      browserAgentSource.list(),
+    ])
       .then(async ([current, listed]) => {
         const loadedQueueCounts = await Promise.all(
           listed.map(async ({ run, conversation }) => {
@@ -1663,6 +1675,37 @@ export function PageAgentApp({
     setConversationQueueCount,
     upsertSnapshot,
   ]);
+  useEffect(() => {
+    if (!browserAgentSource?.getTabId) return;
+    let active = true;
+    let version = 0;
+    let unsubscribe: (() => void) | undefined;
+    void browserAgentSource
+      .getTabId()
+      .then((tabId) => {
+        if (!active || tabId === undefined) return;
+        unsubscribe = subscribeActiveRun(tabId, (runId) => {
+          const request = ++version;
+          if (!runId) {
+            selectSnapshot(undefined);
+            return;
+          }
+          void browserAgentSource
+            .get(runId as AgentSessionSnapshot["run"]["id"])
+            .then((snapshot) => {
+              if (active && request === version && snapshot) selectSnapshot(snapshot);
+            })
+            .catch(() => {
+              if (active) setAgentError("无法打开当前会话");
+            });
+        });
+      })
+      .catch(() => undefined);
+    return () => {
+      active = false;
+      unsubscribe?.();
+    };
+  }, [browserAgentSource, selectSnapshot]);
   useEffect(() => {
     tabStatus.update(
       inlineAgent?.session &&
@@ -2330,7 +2373,7 @@ export function PageAgentApp({
           environment,
           draft.conversationId,
         );
-        selectSnapshot(started);
+        rememberSelection(started);
         upsertSnapshot(started);
         try {
           await draftController.consume(draft.conversationId, draft.revision, {
@@ -2367,6 +2410,7 @@ export function PageAgentApp({
       providerConfigured,
       pushPageToast,
       selectSnapshot,
+      rememberSelection,
       selection,
       session,
       siteAnnotations,
@@ -3481,7 +3525,7 @@ export function PageAgentApp({
     enabled: agentSource === undefined,
     drafts: draftController,
     onError: setAgentError,
-    transferredAway: closePanel,
+    transferredAway() {},
     async prepareIncoming(conversation, revision, signal) {
       if (pageUiState.snapshot() || !browserAgentSource)
         throw new Error("页面界面已关闭，请刷新网页后重试");
@@ -3529,7 +3573,7 @@ export function PageAgentApp({
       await opening;
       const current =
         selectedSession.current ?? (await browserAgentSource.create(newConversationId));
-      selectSnapshot(current);
+      rememberSelection(current);
       upsertSnapshot(current);
       await draftController.flush(current.conversation.id);
       await editorHandoff.transfer(current.run.id, target);
@@ -3625,6 +3669,7 @@ export function PageAgentApp({
                   }
           }
         >
+          {editorHandoff.readOnly ? <div role="status">正在侧栏编辑</div> : null}
           <ChatShell
             editorDisabled={startingHandoff || editorHandoff.busy || editorHandoff.readOnly}
             editorBusy={startingHandoff || editorHandoff.busy || editorHandoff.pending}
@@ -3793,14 +3838,14 @@ export function PageAgentApp({
             }}
             onSelectConversation={(runId) => {
               const selected = conversations.find(({ run }) => run.id === runId);
-              if (selected) selectSnapshot(selected);
+              if (selected) rememberSelection(selected);
             }}
             onNewConversation={() => {
               setAgentError(undefined);
               void browserAgentSource
                 ?.create()
                 .then((created) => {
-                  selectSnapshot(created);
+                  rememberSelection(created);
                   upsertSnapshot(created);
                 })
                 .catch((error: unknown) => setAgentError(visibleError(error, "无法新建会话")));
@@ -4056,7 +4101,7 @@ export function PageAgentApp({
                 pushPageToast("error", "未找到这段 Inline 对话");
                 return;
               }
-              selectSnapshot(selected);
+              rememberSelection(selected);
               openSurface();
             }}
             onDeleteClip={(entry) => {
@@ -4716,7 +4761,7 @@ export function PageAgentApp({
           onPromote={(response) => {
             openSurface();
             if (visibleInlineAgent.session) {
-              selectSnapshot(visibleInlineAgent.session);
+              rememberSelection(visibleInlineAgent.session);
               upsertSnapshot(visibleInlineAgent.session);
               closeInlineAgent();
               pushPageToast("success", "已打开同一主会话");

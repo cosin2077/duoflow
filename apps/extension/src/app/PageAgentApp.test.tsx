@@ -20,7 +20,7 @@ import {
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import type { AgentSource } from "../features/agent/source";
-import type { ArtifactSource } from "../features/artifacts/source";
+import { type ArtifactSource, createMemoryArtifactSource } from "../features/artifacts/source";
 import { createMemoryConversationDraftSource } from "../features/chat/draft-source";
 import type { ResearchSource } from "../features/research/source";
 import {
@@ -3954,9 +3954,7 @@ describe("PageAgentApp agent workflow", () => {
     });
     expect(await screen.findByRole("status")).toHaveTextContent("连接模型，开始第一个任务");
     expect(screen.getByRole("button", { name: "连接模型" })).toBeVisible();
-    expect(
-      screen.queryByPlaceholderText("告诉我你想在这页面上做什么…"),
-    ).not.toBeInTheDocument();
+    expect(screen.queryByPlaceholderText("告诉我你想在这页面上做什么…")).not.toBeInTheDocument();
     await userEvent.setup().click(screen.getByRole("button", { name: "连接模型" }));
     expect(extensionSource.openSettings).toHaveBeenCalledOnce();
     expect(source.start).not.toHaveBeenCalled();
@@ -4070,4 +4068,59 @@ describe("PageAgentApp agent workflow", () => {
     expect(document.querySelector(".wa-page-panel")).toBeNull();
     expect(document.querySelector("[data-mini-hud]")).not.toBeNull();
   });
+});
+
+it("restores the shared selection and follows another surface without selecting Inline runs", async () => {
+  const selected = session("completed", ["shared selected"]);
+  const other = session("completed", ["other selected"]);
+  const listeners = new Set<(message: unknown) => void>();
+  vi.stubGlobal("chrome", {
+    storage: { session: { get: async () => ({ "wa-active-run:7": selected.run.id }) } },
+    runtime: {
+      onMessage: {
+        addListener: (listener: (message: unknown) => void) => listeners.add(listener),
+        removeListener: (listener: (message: unknown) => void) => listeners.delete(listener),
+      },
+    },
+  });
+  let publish: Parameters<AgentSource["subscribe"]>[0] = () => undefined;
+  const inline = session("running", ["inline only"]);
+  const source = agentSource({
+    getTabId: async () => 7,
+    current: vi.fn(async () => other),
+    list: vi.fn(async () => [other, selected]),
+    get: vi.fn(async (id) =>
+      id === selected.run.id ? selected : id === inline.run.id ? inline : other,
+    ),
+    subscribe: (listener) => {
+      publish = listener;
+      return () => undefined;
+    },
+  });
+  try {
+    render(
+      <PageAgentApp
+        agentSource={source}
+        researchSource={researchSource()}
+        draftSource={createMemoryConversationDraftSource()}
+        artifactSource={createMemoryArtifactSource()}
+      />,
+    );
+    await userEvent.setup().click(screen.getByRole("button", { name: /打开 Web Assist/u }));
+    await screen.findAllByText("shared selected");
+    expect(source.current).not.toHaveBeenCalled();
+    await act(async () => {
+      for (const listener of listeners)
+        listener({ type: "wa.active-run.changed", tabId: 7, runId: other.run.id });
+    });
+    await screen.findAllByText("other selected");
+    act(() => publish(inline.run));
+    await waitFor(() => expect(source.get).toHaveBeenCalledWith(inline.run.id));
+    expect(
+      screen.queryByText("inline only", { selector: ".wa-chat-message-text" }),
+    ).not.toBeInTheDocument();
+  } finally {
+    cleanup();
+    vi.unstubAllGlobals();
+  }
 });

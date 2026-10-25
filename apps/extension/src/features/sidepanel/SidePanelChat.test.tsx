@@ -529,3 +529,50 @@ describe("SidePanelChat", () => {
     expect(screen.queryByText("旧回复")).not.toBeInTheDocument();
   });
 });
+
+it("opens the tab's selected run and follows another surface without clearing a failed selection", async () => {
+  const selected = snapshot(1, "completed", ["selected conversation"]);
+  const latest = snapshot(1, "completed", ["latest conversation"]);
+  const listeners = new Set<(message: unknown) => void>();
+  const set = vi.fn();
+  const remove = vi.fn();
+  vi.stubGlobal("chrome", {
+    storage: {
+      session: { get: async () => ({ "wa-active-run:1": selected.run.id }), set, remove },
+    },
+    runtime: {
+      onMessage: {
+        addListener: (listener: (message: unknown) => void) => listeners.add(listener),
+        removeListener: (listener: (message: unknown) => void) => listeners.delete(listener),
+      },
+    },
+  });
+  const agent = source({
+    current: vi.fn(async () => latest),
+    get: vi.fn(async (id) => {
+      if (id === "missing") throw new Error("unavailable");
+      return id === selected.run.id ? selected : latest;
+    }),
+  });
+  try {
+    render(<SidePanelChat {...props()} agentSource={agent} tabSource={tabs()} />);
+    await screen.findAllByText("selected conversation");
+    expect(agent.current).not.toHaveBeenCalled();
+    await act(async () => {
+      for (const listener of listeners)
+        listener({ type: "wa.active-run.changed", tabId: 1, runId: latest.run.id });
+    });
+    await screen.findAllByText("latest conversation");
+    await act(async () => {
+      for (const listener of listeners)
+        listener({ type: "wa.active-run.changed", tabId: 1, runId: "missing" });
+    });
+    await screen.findByText("无法打开当前会话");
+    expect(set).not.toHaveBeenCalled();
+    expect(remove).not.toHaveBeenCalled();
+    expect(screen.getAllByText("latest conversation").length).toBeGreaterThan(0);
+  } finally {
+    cleanup();
+    vi.unstubAllGlobals();
+  }
+});
