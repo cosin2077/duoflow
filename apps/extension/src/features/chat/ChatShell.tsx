@@ -463,8 +463,8 @@ export function ChatShell({
               <button
                 type="button"
                 className="wa-header-button"
-                aria-label="切换到 Mini HUD"
-                title="切换到 Mini HUD"
+                aria-label="切换到 迷你对话"
+                title="切换到 迷你对话"
                 onClick={() => {
                   setLibraryCloseRequest((current) => current + 1);
                   onSwitchToMiniHud();

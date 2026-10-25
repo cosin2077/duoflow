@@ -3982,6 +3982,12 @@ mark.wa-research-text.is-pending {
   color: var(--wa-ink-soft);
   font-size: 0.75rem;
 }
+.wa-settings-shell-density > span {
+  width: 100%;
+  margin-top: 0.25rem;
+  color: var(--wa-ink-soft);
+  font-size: 0.75rem;
+}
 .wa-settings-shell-density button,
 .wa-settings-shell-footer button,
 .wa-settings-shell-state button {

@@ -32,6 +32,7 @@ const baseProps: ComponentProps<typeof MiniHud> = {
   onSubmit: vi.fn(),
   onStop: vi.fn(),
   onExpandPanel: vi.fn(),
+  onExpandForApproval: vi.fn(),
 };
 
 function setup(overrides: Partial<ComponentProps<typeof MiniHud>> = {}) {
@@ -74,7 +75,7 @@ describe("MiniHud", () => {
   it("collapses the answer area and toggles the control label", async () => {
     const props = setup();
     await userEvent.setup().click(screen.getByRole("button", { name: "折叠答案区" }));
-    expect(screen.getByLabelText("Mini HUD 对话", { selector: ".mini-answer" })).not.toBeVisible();
+    expect(screen.getByLabelText("迷你对话", { selector: ".mini-answer" })).not.toBeVisible();
     expect(screen.getByTestId("mini-collapse-dot")).toHaveAttribute("hidden");
     expect(screen.getByRole("button", { name: "展开答案区" })).toBeInTheDocument();
     expect(props.onExpandPanel).not.toHaveBeenCalled();
@@ -123,7 +124,8 @@ describe("MiniHud", () => {
     const props = setup({ approvalPending: true });
     expect(screen.getByText("有操作等待确认。")).toBeInTheDocument();
     await userEvent.setup().click(screen.getByRole("button", { name: "打开完整面板" }));
-    expect(props.onExpandPanel).toHaveBeenCalled();
+    expect(props.onExpandForApproval).toHaveBeenCalled();
+    expect(props.onExpandPanel).not.toHaveBeenCalled();
   });
 
   it("shows the agent error inside the HUD", () => {
