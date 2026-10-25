@@ -4040,6 +4040,59 @@ describe("PageAgentApp agent workflow", () => {
     await user.click(await screen.findByRole("button", { name: "切换到完整面板" }));
     await waitFor(() => expect(document.querySelector(".wa-page-panel")).not.toBeNull());
     expect(document.querySelector("[data-mini-hud]")).toBeNull();
+    expect(settingsSource.patch).toHaveBeenCalledWith({ agent: { uiMode: "full" } });
+  });
+
+  it("opens the full panel for approval without persisting uiMode", async () => {
+    const settingsSnapshot = publicSettingsSnapshot();
+    const settingsSource = {
+      load: vi.fn(async () => settingsSnapshot),
+      patch: vi.fn(async () => settingsSnapshot),
+      openTrustedSettings: vi.fn(async () => undefined),
+    };
+    const paused = session("paused", ["等待审批"]);
+    const pending = ToolCallSchema.parse({
+      id: createId("tool"),
+      runId: paused.run.id,
+      name: "create_file",
+      arguments: { name: "report.txt", mimeType: "text/plain" },
+      capability: {
+        scope: "local",
+        effect: "reversible-write",
+        risk: "medium",
+        executor: "background",
+        replay: "reconcile",
+        permissions: ["storage"],
+      },
+      definitionDigest: "a".repeat(64),
+      status: "planned",
+      idempotencyKey: "approval-fixture",
+      createdAt: 1,
+      updatedAt: 1,
+    });
+    const agents = agentSource({
+      current: vi.fn(async () => paused),
+      list: vi.fn(async () => [paused]),
+      getPendingApproval: vi.fn(async () => pending),
+    });
+    const extensionSource = {
+      readiness: vi.fn(async () => ({ ...extensionReadiness(), uiMode: "mini" as const })),
+      openSettings: vi.fn(async () => undefined),
+    };
+    render(
+      <PageAgentApp
+        agentSource={agents}
+        extensionSource={extensionSource as unknown as ExtensionSource}
+        settingsSource={settingsSource}
+      />,
+    );
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole("button", { name: "打开完整面板" }));
+    await waitFor(() => expect(document.querySelector(".wa-page-panel")).not.toBeNull());
+    expect(document.querySelector("[data-mini-hud]")).toBeNull();
+    expect(settingsSource.patch).not.toHaveBeenCalledWith(
+      expect.objectContaining({ agent: { uiMode: "full" } }),
+    );
   });
 
   it("never shows both surfaces at once when a shell command opens the UI", async () => {

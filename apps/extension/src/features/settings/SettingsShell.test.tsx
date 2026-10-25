@@ -1,10 +1,11 @@
 import "@testing-library/jest-dom/vitest";
 
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
+  applyPublicSettingsSnapshotPatch,
   type PublicSettingsPatch,
   PublicSettingsSnapshotSchema,
   type PublicSettingsSource,
@@ -42,9 +43,13 @@ function snapshot() {
 }
 
 function sourceFor(initial = snapshot()): PublicSettingsSource {
+  let current = initial;
   return {
-    load: vi.fn(async () => initial),
-    patch: vi.fn(async () => initial),
+    load: vi.fn(async () => current),
+    patch: vi.fn(async (patch) => {
+      current = applyPublicSettingsSnapshotPatch(current, patch);
+      return current;
+    }),
     openTrustedSettings: vi.fn(async () => undefined),
   };
 }
@@ -315,7 +320,13 @@ describe("SettingsShell", () => {
     const user = userEvent.setup();
     render(<SettingsShell source={source} onClose={vi.fn()} />);
     await screen.findByText("模型已配置");
-    await user.click(screen.getByRole("button", { name: "Mini HUD" }));
+    expect(screen.getByRole("button", { name: "完整面板" })).toBeVisible();
+    const miniButton = screen.getByRole("button", { name: "迷你对话" });
+    expect(miniButton).toBeVisible();
+    expect(screen.queryByText("所有网页都改用这种界面")).toBeNull();
+    await user.click(miniButton);
     expect(source.patch).toHaveBeenCalledWith({ agent: { uiMode: "mini" } });
+    const fieldset = screen.getByRole("group", { name: "界面模式" });
+    expect(within(fieldset).getByText("所有网页都改用这种界面")).toBeVisible();
   });
 });

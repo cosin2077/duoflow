@@ -39,6 +39,7 @@ export interface MiniHudProps {
   onSubmit(): void;
   onStop(): void;
   onExpandPanel(): void;
+  onExpandForApproval?: (() => void) | undefined;
   onOpenSettings?: (() => void) | undefined;
 }
 
@@ -55,6 +56,7 @@ export function MiniHud({
   onSubmit,
   onStop,
   onExpandPanel,
+  onExpandForApproval,
   onOpenSettings,
 }: MiniHudProps) {
   const [expanded, setExpanded] = useState(true);
@@ -162,7 +164,7 @@ export function MiniHud({
         ref={answerRef}
         className="mini-answer"
         role="log"
-        aria-label="Mini HUD 对话"
+        aria-label="迷你对话"
         aria-live="polite"
         hidden={!expanded}
         style={expanded ? { left: anchor.left, top: anchor.top } : undefined}
@@ -190,7 +192,11 @@ export function MiniHud({
         {approvalPending ? (
           <div className="mini-entry mini-notice" role="status">
             有操作等待确认。
-            <button type="button" className="mini-link" onClick={onExpandPanel}>
+            <button
+              type="button"
+              className="mini-link"
+              onClick={onExpandForApproval ?? onExpandPanel}
+            >
               打开完整面板
             </button>
           </div>

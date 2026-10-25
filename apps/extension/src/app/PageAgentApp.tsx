@@ -635,6 +635,9 @@ export function PageAgentApp({
   const [open, setOpen] = useState(false);
   const [uiMode, setUiMode] = useState<"full" | "mini">("full");
   const [miniHudOpen, setMiniHudOpen] = useState(false);
+  const [expandedForApproval, setExpandedForApproval] = useState(false);
+  const expandedForApprovalRef = useRef(false);
+  expandedForApprovalRef.current = expandedForApproval;
   const miniAutoOpened = useRef(false);
   const uiModeSaveSeq = useRef(0);
   /** 本页用户显式选择的界面模式；undefined 表示跟随设置。 */
@@ -644,6 +647,10 @@ export function PageAgentApp({
   const closePanel = useCallback(() => {
     setOpen(false);
     setClosing(true);
+    if (expandedForApprovalRef.current) {
+      setExpandedForApproval(false);
+      setMiniHudOpen(true);
+    }
   }, []);
   useEffect(() => {
     if (!closing) return;
@@ -661,7 +668,7 @@ export function PageAgentApp({
   uiModeRef.current = uiMode;
   const togglePanel = useCallback(() => {
     // mini 模式下 FAB 与全局快捷键只切换 HUD 显隐，不打开完整面板。
-    if (uiModeRef.current === "mini") {
+    if (uiModeRef.current === "mini" && !expandedForApprovalRef.current) {
       setMiniHudOpen((current) => !current);
       return;
     }
@@ -676,7 +683,7 @@ export function PageAgentApp({
    * 不会出现两个表面同时可见。
    */
   const openSurface = useCallback(() => {
-    if (uiModeRef.current === "mini") {
+    if (uiModeRef.current === "mini" && !expandedForApprovalRef.current) {
       setMiniHudOpen(true);
     } else {
       setClosing(false);
@@ -915,7 +922,8 @@ export function PageAgentApp({
         setUiMode(nextMode);
         // 外部切到 mini 时必须收起完整面板，否则两个表面同时存在，
         // 且 FAB 的 expanded 会保持 true 把 HUD 入口一并隐藏。
-        if (nextMode === "mini") {
+        // 若当前正是为看审批而临时展开，不得被 readiness 重新压回。
+        if (nextMode === "mini" && !expandedForApprovalRef.current) {
           setOpen(false);
           setMiniHudOpen(true);
         }
@@ -999,6 +1007,7 @@ export function PageAgentApp({
   );
   const changeUiMode = useCallback(
     (next: "full" | "mini") => {
+      setExpandedForApproval(false);
       const previous = uiModeRef.current;
       const previousOpen = panelOpenRef.current;
       const pending = ++uiModeSaveSeq.current;
@@ -1028,6 +1037,12 @@ export function PageAgentApp({
     },
     [publicSettingsSource, pushPageToast],
   );
+  const expandForApproval = useCallback(() => {
+    setExpandedForApproval(true);
+    setMiniHudOpen(false);
+    setClosing(false);
+    setOpen(true);
+  }, []);
   const setRunStopping = useCallback((runId: string, stopping: boolean) => {
     setStoppingRunIds((current) => {
       const next = new Set(current);
@@ -3594,7 +3609,7 @@ export function PageAgentApp({
   return (
     <div ref={rootRef} className="wa-root wa-page-root">
       <style>{styles}</style>
-      {uiMode === "mini" && miniHudOpen ? (
+      {uiMode === "mini" && !expandedForApproval && miniHudOpen ? (
         <MiniHud
           messages={messages}
           running={session !== undefined && activeRunStatuses.has(session.run.status)}
@@ -3633,10 +3648,11 @@ export function PageAgentApp({
             if (session) stopRun(session.run.id);
           }}
           onExpandPanel={() => changeUiMode("full")}
+          onExpandForApproval={expandForApproval}
           onOpenSettings={openSettings}
         />
       ) : null}
-      {uiMode === "full" && (open || closing) ? (
+      {(uiMode === "full" || expandedForApproval) && (open || closing) ? (
         <div
           className={`wa-page-panel${panelMaximized ? " is-maximized" : ""}`}
           {...(panelInteraction ? { "data-interacting": "" } : {})}
@@ -4931,6 +4947,7 @@ export function PageAgentApp({
           onDismissPage={() => {
             pageUiState.dismiss();
             setSettingsOpen(false);
+            setExpandedForApproval(false);
             setOpen(false);
             selectionRef.current = undefined;
             recentSelection.current = undefined;
@@ -4946,7 +4963,7 @@ export function PageAgentApp({
       <PageAgentFab
         position={launcher}
         status={launcherStatus}
-        expanded={uiMode === "full" && open}
+        expanded={(uiMode === "full" || expandedForApproval) && open}
         hiddenTab={!pageVisible}
         holdReady={fabHoldReady}
         onToggle={togglePanel}
