@@ -99,4 +99,18 @@ describe("MiniHud", () => {
     setup({ running: true });
     expect(document.querySelector("[data-mini-hud]")).toHaveAttribute("data-running", "");
   });
+
+  it("ignores Enter while an IME composition is active", () => {
+    const onSubmit = vi.fn();
+    setup({ draft: "继续", onSubmit });
+    const input = screen.getByRole("textbox", { name: "给 Agent 的指令" });
+    fireEvent.keyDown(input, { key: "Enter" });
+    expect(onSubmit).toHaveBeenCalledTimes(1);
+
+    // 组合态由原生事件标记，React 经 nativeEvent 读取。
+    const composing = new KeyboardEvent("keydown", { key: "Enter", bubbles: true });
+    Object.defineProperty(composing, "isComposing", { value: true });
+    fireEvent(input, composing);
+    expect(onSubmit).toHaveBeenCalledTimes(1);
+  });
 });

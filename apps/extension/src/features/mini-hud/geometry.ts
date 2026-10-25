@@ -3,6 +3,8 @@ import type { LauncherPosition } from "../chat/panel-geometry";
 export const MINI_HUD_SIZE = 360;
 export const MINI_ANSWER_GAP = 12;
 export const MINI_VIEWPORT_MARGIN = 8;
+export const MINI_COLLAPSE_SIZE = 24;
+export const MINI_FAB_SIZE = 32;
 
 /**
  * 答案区水平居中于 FAB、底边贴 FAB 顶边上方 `MINI_ANSWER_GAP`，并 clamp 在视口内。

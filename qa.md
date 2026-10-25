@@ -81,3 +81,11 @@ CR修复后17文件228项定向检查、20项固定输入/生成器检查及tsc�
 Client 42 unreviewed / 11 mapped / 1 native；53区域仍缺整区行为/恢复/适用视觉，原鼠标Oracle因新hash降级；Server 36 source / 2 native。严格完成审计继续应当失败。未访问真实Provider、用户Chrome登录态、Google/Drive或生产Server，未验Linux/systemd/Bubblewrap与真实外部归档恢复。标签焦点/favicon改动的证明来自定向DOM测试，不代表全部站点CSP已验。
 
 只使用仓库依赖、本机HTTP和独立临时Chromium profile；旧trusted-input-reliability工作区保留。测试profile和HTTP服务随fixture关闭；本任务5个临时产物目录及构建日志已按确切路径删除并核验不存在。正式扩展构建保留在apps/extension/.output/chrome-mv3。
+
+## Mini HUD（2026-10-25）
+
+- `pnpm --filter @web-assist/contracts test`：73 项通过；`uiMode` 默认 `full`、非法值被拒。
+- `pnpm --filter @web-assist/extension test`：275 文件 2837 项通过（含新增 13 项 mini-hud 与 2 项 PageAgentApp 集成用例）。
+- `pnpm --filter @web-assist/extension typecheck`：0 error。
+- 已覆盖：过滤投影只保留 user/assistant 正文；答案区几何三条 clamp 边界；折叠控件在折叠后仍可点；折叠期间新结论点亮圆点；Enter 发送、Shift+Enter 换行、IME 组合态不误发；运行中才显示停止；`uiMode=mini` 启动自动展开且不渲染完整面板；切回完整面板确实打开面板；晚到 readiness 不覆盖用户刚切换的模式。
+- 未覆盖（需真实浏览器手测）：真实站点窄屏与深浅色视觉、流式增长时答案区跟随精度、FAB 拖动过程中的实时跟随、`prefers-reduced-motion` 下的流光静止。

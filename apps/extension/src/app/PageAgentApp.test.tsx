@@ -3457,4 +3457,27 @@ describe("PageAgentApp agent workflow", () => {
     expect(await screen.findByRole("textbox", { name: "给 Agent 的指令" })).toBeInTheDocument();
     expect(document.querySelector(".wa-page-panel")).toBeNull();
   });
+
+  it("opens the full panel when leaving mini mode", async () => {
+    const settingsSnapshot = publicSettingsSnapshot();
+    const settingsSource = {
+      load: vi.fn(async () => settingsSnapshot),
+      patch: vi.fn(async () => settingsSnapshot),
+      openTrustedSettings: vi.fn(async () => undefined),
+    };
+    const extensionSource = {
+      readiness: vi.fn(async () => ({ ...extensionReadiness(), uiMode: "mini" as const })),
+      openSettings: vi.fn(async () => undefined),
+    };
+    render(
+      <PageAgentApp
+        extensionSource={extensionSource as unknown as ExtensionSource}
+        settingsSource={settingsSource}
+      />,
+    );
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole("button", { name: "切换到完整面板" }));
+    await waitFor(() => expect(document.querySelector(".wa-page-panel")).not.toBeNull());
+    expect(document.querySelector("[data-mini-hud]")).toBeNull();
+  });
 });
