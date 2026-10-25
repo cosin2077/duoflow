@@ -64,6 +64,7 @@ import {
 } from "../features/chat/draft-source";
 import { openSidePanelForHandoff } from "../features/chat/editor-handoff-client";
 import { projectHistoryForDisplay } from "../features/chat/history-display";
+import { PROVIDER_NOT_CONFIGURED_ERROR } from "../features/chat/provider-onboarding";
 import {
   clampLauncher,
   clampPanel,
@@ -146,7 +147,7 @@ const serverSpeech = {
   },
 };
 const tts = new TtsService(new CompanionClient(), browserSpeech, serverSpeech);
-const CONFIGURATION_ERROR = "请先配置活动模型服务";
+const CONFIGURATION_ERROR = PROVIDER_NOT_CONFIGURED_ERROR;
 const START_ERROR = "Agent 启动失败，请检查模型连接后重试";
 const resumableStatuses = new Set<AgentSessionSnapshot["run"]["status"]>([
   "created",
@@ -3557,6 +3558,7 @@ export function PageAgentApp({
           launcher={launcher}
           draft={miniDraft}
           approvalPending={pendingApproval !== undefined}
+          {...(providerConfigured === false ? { providerNotConfigured: true as const } : {})}
           error={visibleAgentError}
           onDraftChange={(text) => {
             setMiniDraft(text);
@@ -3587,6 +3589,7 @@ export function PageAgentApp({
             if (session) stopRun(session.run.id);
           }}
           onExpandPanel={() => changeUiMode("full")}
+          onOpenSettings={openSettings}
         />
       ) : null}
       {uiMode === "full" && (open || closing) ? (
@@ -3625,6 +3628,7 @@ export function PageAgentApp({
           <ChatShell
             editorDisabled={startingHandoff || editorHandoff.busy || editorHandoff.readOnly}
             editorBusy={startingHandoff || editorHandoff.busy || editorHandoff.pending}
+            {...(providerConfigured === false ? { providerNotConfigured: true } : {})}
             {...(editorHandoff.pending ? { editorNotice: "正在确认草稿归属，请稍候…" } : {})}
             {...(editorHandoff.needsRecovery
               ? {

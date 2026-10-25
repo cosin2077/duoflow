@@ -32,6 +32,11 @@ import { presentError } from "./error-presentation";
 import { FileWorkspaceDialog } from "./FileWorkspaceDialog";
 import { type MessageActionResult, MessageList } from "./MessageList";
 import { MessageQueue } from "./MessageQueue";
+import {
+  PROVIDER_ONBOARDING_ACTION,
+  PROVIDER_ONBOARDING_HINT,
+  PROVIDER_ONBOARDING_TITLE,
+} from "./provider-onboarding";
 import type { UserInputChange } from "./UserInputCard";
 import { useConversationDraft } from "./use-conversation-draft";
 import { WebAssistIcon } from "./WebAssistIcon";
@@ -76,6 +81,8 @@ export interface ChatShellProps {
   runtimeTasks?: RuntimeTask[];
   onDisableRuntimeTask?: ((id: RuntimeTask["id"]) => void) | undefined;
   onOpenSettings?: (() => void) | undefined;
+  /** 只有显式 false 才是未配置；undefined 表示仍在加载，不得显示引导或锁输入。 */
+  providerNotConfigured?: boolean | undefined;
   onCompact?: ((mode?: "normal" | "super") => void) | undefined;
   onOpenFiles?: (() => void) | undefined;
   onClose?: (() => void) | undefined;
@@ -195,6 +202,7 @@ export function ChatShell({
   runtimeTasks = [],
   onDisableRuntimeTask,
   onOpenSettings,
+  providerNotConfigured,
   onCompact,
   onOpenFiles,
   onClose,
@@ -500,6 +508,17 @@ export function ChatShell({
           ) : null}
         </div>
       </header>
+      {providerNotConfigured ? (
+        <div className="wa-sidepanel-onboarding" role="status">
+          <strong>{PROVIDER_ONBOARDING_TITLE}</strong>
+          <span>{PROVIDER_ONBOARDING_HINT}</span>
+          {onOpenSettings ? (
+            <button type="button" onClick={onOpenSettings}>
+              {PROVIDER_ONBOARDING_ACTION}
+            </button>
+          ) : null}
+        </div>
+      ) : null}
       {editorDisabled ? (
         <div className="wa-editor-handoff-notice" role="status">
           <span>
@@ -541,6 +560,7 @@ export function ChatShell({
         stopping={stopping}
         activity={activity}
         onOpenSettings={onOpenSettings}
+        providerNotConfigured={providerNotConfigured}
         onEmptyPrompt={(prompt) => {
           if (editorDisabled) return;
           setShortcutError(undefined);
@@ -665,8 +685,11 @@ export function ChatShell({
       {filesOpen && activeRunId ? (
         <FileWorkspaceDialog runId={activeRunId} onClose={() => setFilesOpen(false)} />
       ) : null}
-      <div className="wa-chat-composer-slot" hidden={editorDisabled}>
-        {draftView ? (
+      <div
+        className="wa-chat-composer-slot"
+        hidden={editorDisabled || providerNotConfigured}
+      >
+        {draftView && !providerNotConfigured ? (
           <Composer
             permission={permission}
             running={active.includes(status)}
