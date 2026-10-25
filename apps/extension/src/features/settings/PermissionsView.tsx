@@ -133,7 +133,7 @@ export function PermissionsView({
             ariaLabel="工具执行模式"
             value={agent.executionMode}
             options={[
-              { value: "guarded", label: "智能保护（推荐）" },
+              { value: "guarded", label: "按需确认（推荐）" },
               { value: "read_only", label: "只读" },
               { value: "autonomous", label: "自动执行" },
             ]}
@@ -150,7 +150,7 @@ export function PermissionsView({
               onAgentChange({ ...agent, executionMode });
             }}
           />
-          <small>智能保护只在提交、持久化写入和执行代码前确认；子代理与翻译始终只读。</small>
+          <small>按需确认只在提交、持久化写入和执行代码前确认；子代理与翻译始终只读。</small>
         </div>
         <CapabilityRow
           id="wa-full-access"
@@ -170,6 +170,9 @@ export function PermissionsView({
             onAgentChange({ ...agent, fullAccessEnabled });
           }}
         />
+        <small>
+          只在本会话选择跟随全局、且全局不是只读时生效。本会话若选了自动执行，不会打开完全访问。
+        </small>
         <div
           className="wa-field wa-capability-mode wa-capability-transport"
           data-settings-level="advanced"

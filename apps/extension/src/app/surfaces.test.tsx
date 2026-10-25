@@ -130,6 +130,7 @@ describe("SidePanelApp", () => {
     await user.click(screen.getByRole("button", { name: /task-3/ }));
 
     expect(screen.getByText("需要确认 · Tab 3")).toBeInTheDocument();
+    expect(screen.getByText("按需确认")).toBeVisible();
   });
 
   it("lists tasks across all sites and filters by site", async () => {

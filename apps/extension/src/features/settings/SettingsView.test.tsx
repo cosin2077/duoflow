@@ -936,6 +936,9 @@ describe("SettingsView", () => {
     await screen.findByRole("region", { name: "能力开关" });
     await user.click(screen.getByRole("checkbox", { name: "显示高级选项" }));
     const executionMode = screen.getByLabelText("工具执行模式");
+    expect(executionMode).toHaveTextContent("按需确认（推荐）");
+    expect(executionMode).not.toHaveTextContent("智能保护");
+    expect(screen.getByText("只在本会话选择跟随全局、且全局不是只读时生效。本会话若选了自动执行，不会打开完全访问。")).toBeVisible();
     const recovery = screen.getByRole("switch", {
       name: "刷新/重开后自动继续上次任务",
     });
