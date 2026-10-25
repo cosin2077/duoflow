@@ -79,6 +79,45 @@ function serverSourceWithDiagnostics(restored: SettingsSnapshot): ServerSource {
 }
 
 describe("SettingsView", () => {
+  it("puts protocol radios before empty model fields and saves the existing provider profile", async () => {
+    const source = sourceFor(snapshot());
+    const user = userEvent.setup();
+    render(<SettingsView settingsSource={source} />);
+    const section = await screen.findByRole("region", { name: "模型与 API" });
+    const baseUrl = within(section).getByLabelText("API Base");
+    const advanced = screen.getByText("Chrome Provider 高级设置").closest("details");
+    for (const name of ["OpenAI-compatible", "Anthropic", "Gemini"]) {
+      const radio = within(section).getByRole("radio", { name });
+      expect(radio).toBeVisible();
+      expect(
+        radio.compareDocumentPosition(baseUrl) & Node.DOCUMENT_POSITION_FOLLOWING,
+      ).toBeTruthy();
+    }
+    expect(baseUrl).toHaveAttribute("placeholder", "https://api.openai.com/v1");
+    await user.click(within(section).getByRole("radio", { name: "Gemini" }));
+    expect(baseUrl).toHaveAttribute(
+      "placeholder",
+      "https://generativelanguage.googleapis.com/v1beta",
+    );
+    await user.click(within(section).getByRole("radio", { name: "Anthropic" }));
+    expect(baseUrl).toHaveAttribute("placeholder", "https://api.anthropic.com/v1");
+    expect(advanced).not.toHaveAttribute("open");
+    expect(source.saveProvider).not.toHaveBeenCalled();
+    await user.type(baseUrl, "https://api.anthropic.com/v1");
+    await user.type(within(section).getByLabelText("主模型"), "claude-sonnet-4-6");
+    await user.click(within(section).getByRole("button", { name: "测试连接" }));
+    await waitFor(() =>
+      expect(source.saveProvider).toHaveBeenCalledWith(
+        expect.objectContaining({
+          kind: "anthropic",
+          baseUrl: "https://api.anthropic.com/v1",
+          model: "claude-sonnet-4-6",
+        }),
+        undefined,
+      ),
+    );
+  });
+
   it("starts side-panel settings at model setup and lets users reveal the complete controls", async () => {
     const user = userEvent.setup();
     const openFullSettings = vi.fn();
@@ -938,7 +977,11 @@ describe("SettingsView", () => {
     const executionMode = screen.getByLabelText("工具执行模式");
     expect(executionMode).toHaveTextContent("按需确认（推荐）");
     expect(executionMode).not.toHaveTextContent("智能保护");
-    expect(screen.getByText("只在本会话选择跟随全局、且全局不是只读时生效。本会话若选了自动执行，不会打开完全访问。")).toBeVisible();
+    expect(
+      screen.getByText(
+        "只在本会话选择跟随全局、且全局不是只读时生效。本会话若选了自动执行，不会打开完全访问。",
+      ),
+    ).toBeVisible();
     const recovery = screen.getByRole("switch", {
       name: "刷新/重开后自动继续上次任务",
     });

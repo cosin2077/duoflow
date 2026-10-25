@@ -127,6 +127,7 @@ export function ProviderForm({
   } = useDebouncedCommit({ value: search, onCommit: onSearchSave, resetSignal });
   const {
     register,
+    watch,
     handleSubmit,
     getValues,
     reset,
@@ -149,6 +150,15 @@ export function ProviderForm({
       customHeaders: JSON.stringify(profile?.customHeaders ?? {}, null, 2),
     },
   });
+  const kind = watch("kind");
+  const examples = {
+    "openai-compatible": { baseUrl: "https://api.openai.com/v1", model: "gpt-4.1-mini" },
+    anthropic: { baseUrl: "https://api.anthropic.com/v1", model: "claude-sonnet-4-6" },
+    gemini: {
+      baseUrl: "https://generativelanguage.googleapis.com/v1beta",
+      model: "gemini-2.5-flash",
+    },
+  }[kind];
   useEffect(() => {
     const previousProfile = previousProfileRef.current;
     const unchanged =
@@ -411,6 +421,21 @@ export function ProviderForm({
       onInput={autoSave}
       onBlur={commitSiteDraftOnBlur}
     >
+      <fieldset aria-label="Provider 协议">
+        <legend>Provider 协议</legend>
+        {(
+          [
+            ["openai-compatible", "OpenAI-compatible"],
+            ["anthropic", "Anthropic"],
+            ["gemini", "Gemini"],
+          ] as const
+        ).map(([value, label]) => (
+          <label key={value}>
+            <input type="radio" value={value} {...register("kind")} />
+            {label}
+          </label>
+        ))}
+      </fieldset>
       <div className="wa-form-grid">
         <div className="wa-field wa-span-two">
           <label className="wa-field-label" htmlFor="wa-provider-base-url">
@@ -424,7 +449,7 @@ export function ProviderForm({
               data-provider-field="true"
               data-provider-site-key="baseUrl"
               data-site-draft-pending={pendingSiteDraftKeys.includes("baseUrl") ? "1" : undefined}
-              placeholder="https://api.deepseek.com/v1"
+              placeholder={examples.baseUrl}
               {...register("baseUrl", { required: true })}
             />
             {siteToggle("baseUrl", "API Base")}
@@ -476,7 +501,7 @@ export function ProviderForm({
               data-provider-field="true"
               data-provider-site-key="model"
               data-site-draft-pending={pendingSiteDraftKeys.includes("model") ? "1" : undefined}
-              placeholder="deepseek-chat"
+              placeholder={examples.model}
               {...register("model", { required: true })}
             />
             {siteToggle("model", "主模型")}
@@ -781,27 +806,6 @@ export function NativeProviderSettings({
               onChange={(event) => setProfileName(event.currentTarget.value)}
               onBlur={flushProfileName}
             />
-          </label>
-          <label className="wa-field">
-            <span>Provider 协议</span>
-            <select
-              key={`${profile?.id ?? "empty"}:${profile?.kind ?? ""}`}
-              aria-label="Provider 协议"
-              defaultValue={profile?.kind ?? "openai-compatible"}
-              disabled={profile === undefined}
-              onChange={(event) => {
-                if (profile) {
-                  onSave({
-                    ...profile,
-                    kind: event.currentTarget.value as ProviderProfile["kind"],
-                  });
-                }
-              }}
-            >
-              <option value="openai-compatible">OpenAI-compatible</option>
-              <option value="anthropic">Anthropic</option>
-              <option value="gemini">Gemini</option>
-            </select>
           </label>
         </div>
       </details>
