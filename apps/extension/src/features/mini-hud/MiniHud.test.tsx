@@ -1,0 +1,102 @@
+import "@testing-library/jest-dom/vitest";
+
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { CanonicalMessageSchema, createId } from "@web-assist/contracts";
+import type { ComponentProps } from "react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+
+import { MiniHud } from "./MiniHud";
+
+afterEach(cleanup);
+
+function message(role: "user" | "assistant", content: string) {
+  return CanonicalMessageSchema.parse({
+    id: createId("message"),
+    conversationId: createId("conversation"),
+    role,
+    content,
+    createdAt: 1,
+    updatedAt: 1,
+  });
+}
+
+const baseProps: ComponentProps<typeof MiniHud> = {
+  messages: [message("user", "总结这一页"), message("assistant", "**要点** 三条")],
+  running: false,
+  stopping: false,
+  launcher: { x: 1000, y: 600 },
+  draft: "",
+  onDraftChange: vi.fn(),
+  onSubmit: vi.fn(),
+  onStop: vi.fn(),
+  onExpandPanel: vi.fn(),
+};
+
+function setup(overrides: Partial<ComponentProps<typeof MiniHud>> = {}) {
+  const props = { ...baseProps, ...overrides };
+  render(<MiniHud {...props} />);
+  return props;
+}
+
+describe("MiniHud", () => {
+  it("renders only user and assistant text", () => {
+    setup();
+    expect(screen.getByText("总结这一页")).toBeInTheDocument();
+    expect(screen.getByText("要点")).toBeInTheDocument();
+  });
+
+  it("submits on Enter and keeps Shift+Enter as newline", async () => {
+    const props = setup({ draft: "继续" });
+    const input = screen.getByRole("textbox", { name: "给 Agent 的指令" });
+    const user = userEvent.setup();
+    await user.click(input);
+    await user.keyboard("{Shift>}{Enter}{/Shift}");
+    expect(props.onSubmit).not.toHaveBeenCalled();
+    await user.keyboard("{Enter}");
+    expect(props.onSubmit).toHaveBeenCalledTimes(1);
+  });
+
+  it("shows stop only while running and calls it once", async () => {
+    setup();
+    expect(screen.queryByRole("button", { name: "停止任务" })).toBeNull();
+    cleanup();
+    const props = setup({ running: true });
+    await userEvent.setup().click(screen.getByRole("button", { name: "停止任务" }));
+    expect(props.onStop).toHaveBeenCalledTimes(1);
+  });
+
+  it("collapses the answer area and toggles the control label", async () => {
+    const props = setup();
+    await userEvent.setup().click(screen.getByRole("button", { name: "折叠答案区" }));
+    expect(screen.getByLabelText("Mini HUD 对话", { selector: ".mini-answer" })).not.toBeVisible();
+    expect(screen.getByTestId("mini-collapse-dot")).toHaveAttribute("hidden");
+    expect(screen.getByRole("button", { name: "展开答案区" })).toBeInTheDocument();
+    expect(props.onExpandPanel).not.toHaveBeenCalled();
+  });
+
+  it("flags unseen output that arrives while collapsed", () => {
+    const { rerender } = render(
+      <MiniHud {...baseProps} messages={[message("user", "总结这一页")]} />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "折叠答案区" }));
+    rerender(
+      <MiniHud
+        {...baseProps}
+        messages={[message("user", "总结这一页"), message("assistant", "新的结论")]}
+      />,
+    );
+    expect(screen.getByTestId("mini-collapse-dot")).not.toHaveAttribute("hidden");
+  });
+
+  it("switches back to the full panel", async () => {
+    const props = setup();
+    await userEvent.setup().click(screen.getByRole("button", { name: "切换到完整面板" }));
+    expect(props.onExpandPanel).toHaveBeenCalledTimes(1);
+  });
+
+  it("marks the running state for the glow animation", () => {
+    setup({ running: true });
+    expect(document.querySelector("[data-mini-hud]")).toHaveAttribute("data-running", "");
+  });
+});

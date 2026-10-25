@@ -1,0 +1,154 @@
+[data-mini-hud] {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 2147483640;
+  font-family: var(--wa-font-body);
+  color: var(--wa-ink);
+}
+[data-mini-hud] > * {
+  pointer-events: auto;
+}
+.mini-answer {
+  position: fixed;
+  width: 360px;
+  max-height: 40vh;
+  overflow-y: auto;
+  padding: 10px 12px;
+  border-radius: var(--wa-radius-md);
+  border: 1px solid var(--wa-line);
+  background: color-mix(in srgb, var(--wa-paper) 97%, transparent);
+  backdrop-filter: blur(2px);
+  box-shadow: var(--wa-shadow);
+  font-size: 13px;
+  line-height: 1.55;
+}
+.mini-answer[hidden] {
+  display: none;
+}
+.mini-entry + .mini-entry {
+  margin-top: 8px;
+}
+.mini-entry[data-role="user"] {
+  color: var(--wa-ink-soft);
+}
+.mini-collapse {
+  position: absolute;
+  top: 2px;
+  right: 4px;
+  border: 0;
+  background: transparent;
+  color: var(--wa-ink-soft);
+  cursor: pointer;
+  padding: 2px 4px;
+  border-radius: var(--wa-radius-sm);
+}
+.mini-collapse:focus-visible {
+  outline: 2px solid var(--wa-accent);
+}
+.mini-collapse-dot {
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  margin-left: 4px;
+  border-radius: 999px;
+  background: var(--wa-accent);
+}
+.mini-collapse-dot[hidden] {
+  display: none;
+}
+.mini-composer {
+  position: fixed;
+  left: 50%;
+  transform: translateX(-50%);
+  bottom: var(--mini-bottom-gap, 24px);
+  width: 360px;
+  display: flex;
+  align-items: flex-end;
+  gap: 6px;
+  padding: 6px 8px;
+  border-radius: 999px;
+  background: var(--wa-paper-raised);
+  box-shadow: var(--wa-shadow);
+}
+@supports (background: paint(something)) {
+  .mini-composer::before {
+    content: "";
+    position: absolute;
+    inset: -1px;
+    border-radius: inherit;
+    padding: 1px;
+    background: conic-gradient(
+      from var(--mini-spin-angle),
+      transparent 0%,
+      var(--wa-accent) 20%,
+      transparent 40%
+    );
+    mask:
+      linear-gradient(#000 0 0) content-box,
+      linear-gradient(#000 0 0);
+    mask-composite: exclude;
+    animation: mini-spin 3s linear infinite;
+    opacity: 0.5;
+    pointer-events: none;
+  }
+  [data-mini-hud][data-running] .mini-composer::before {
+    animation-duration: 1s;
+    opacity: 1;
+  }
+}
+@property --mini-spin-angle {
+  syntax: "<angle>";
+  initial-value: 0deg;
+  inherits: false;
+}
+@keyframes mini-spin {
+  to {
+    --mini-spin-angle: 360deg;
+  }
+}
+.mini-input {
+  flex: 1;
+  min-height: 38px;
+  max-height: 120px;
+  resize: none;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  line-height: 1.5;
+  padding: 8px 4px;
+}
+.mini-input:focus {
+  outline: none;
+}
+.mini-action {
+  flex: none;
+  width: 32px;
+  height: 32px;
+  border-radius: 999px;
+  border: 1px solid var(--wa-line);
+  background: var(--wa-paper);
+  color: var(--wa-ink-soft);
+  cursor: pointer;
+  display: grid;
+  place-items: center;
+}
+.mini-action:focus-visible {
+  outline: 2px solid var(--wa-accent);
+}
+.mini-action[hidden] {
+  display: none;
+}
+@media (max-width: 480px) {
+  .mini-answer,
+  .mini-composer {
+    width: calc(100vw - 24px);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .mini-composer::before {
+    animation: none;
+    opacity: 0.4;
+  }
+}
