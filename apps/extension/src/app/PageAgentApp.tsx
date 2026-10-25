@@ -649,6 +649,18 @@ export function PageAgentApp({
       setOpen(true);
     }
   }, [closePanel]);
+  /**
+   * 单一入口：任何需要「让用户看到对话」的路径都走这里，保证 mini 与完整面板互斥，
+   * 不会出现两个表面同时可见。
+   */
+  const openSurface = useCallback(() => {
+    if (uiModeRef.current === "mini") {
+      setMiniHudOpen(true);
+    } else {
+      setClosing(false);
+      setOpen(true);
+    }
+  }, []);
   const [pageVisible, setPageVisible] = useState(() => !document.hidden);
   const [unseenLauncherOutcomes, setUnseenLauncherOutcomes] = useState<
     ReadonlyMap<string, Exclude<PageAgentLauncherOutcome, undefined>>
@@ -917,6 +929,8 @@ export function PageAgentApp({
       uiModeTouched.current = true;
       setUiMode(next);
       if (next === "mini") {
+        // 互斥：切到 mini 必须收起已打开的完整面板。
+        setOpen(false);
         setMiniHudOpen(true);
       } else {
         setMiniHudOpen(false);
@@ -2752,9 +2766,7 @@ export function PageAgentApp({
       }
       const type = "type" in event.detail ? event.detail.type : undefined;
       if (type === "web-assist.shell.open") {
-        // mini 模式只暴露 HUD；外部 shell 命令同样按 uiMode 分发，避免打开不可见的面板。
-        if (uiModeRef.current === "mini") setMiniHudOpen(true);
-        else setOpen(true);
+        openSurface();
         return;
       }
       if (type === "web-assist.shell.toggle") {
@@ -2777,8 +2789,7 @@ export function PageAgentApp({
             ? event.detail.question.trim()
             : "";
         if (!question) return;
-        if (uiModeRef.current === "mini") setMiniHudOpen(true);
-        else setOpen(true);
+        openSurface();
         sendMessage(question);
         return;
       }
@@ -2832,6 +2843,7 @@ export function PageAgentApp({
   }, [
     completeTranslation,
     handleSelectedAnnotation,
+    openSurface,
     pushPageToast,
     sendMessage,
     pageUiState,
@@ -3833,7 +3845,7 @@ export function PageAgentApp({
                 return;
               }
               selectSnapshot(selected);
-              setOpen(true);
+              openSurface();
             }}
             onDeleteClip={(entry) => {
               const annotation = annotationForClip(entry);
@@ -4238,7 +4250,7 @@ export function PageAgentApp({
             setTranslationCard((current) => (current ? { ...current, size } : current))
           }
           onPromote={(response) => {
-            setOpen(true);
+            openSurface();
             sendMessage(
               `继续讨论以下选中文本和${translationCard.kind === "explanation" ? "解释结果" : "翻译结果"}：\n\n选中文本：${translationCard.selectedText}\n\n${translationCard.kind === "explanation" ? "解释结果" : "翻译结果"}：\n${response}`,
               true,
@@ -4376,7 +4388,7 @@ export function PageAgentApp({
           onNewConversation={
             browserAgentSource
               ? () => {
-                  setOpen(true);
+                  openSurface();
                   void browserAgentSource
                     .create()
                     .then((created) => {
@@ -4486,7 +4498,7 @@ export function PageAgentApp({
               : undefined
           }
           onPromote={(response) => {
-            setOpen(true);
+            openSurface();
             if (visibleInlineAgent.session) {
               selectSnapshot(visibleInlineAgent.session);
               upsertSnapshot(visibleInlineAgent.session);
@@ -4625,7 +4637,7 @@ export function PageAgentApp({
           onAttach={(region) =>
             runCaptureAction(region, (file) => {
               setCaptureFrame(undefined);
-              if (!inlineAgent) setOpen(true);
+              if (!inlineAgent) openSurface();
               const conversationId =
                 inlineAgent?.conversationId ?? session?.conversation.id ?? newConversationId;
               void draftController
