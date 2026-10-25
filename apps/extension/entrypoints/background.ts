@@ -2989,6 +2989,7 @@ export default defineBackground(() => {
                 providerConfigured: status.providerConfigured,
                 defaultConversationExecutionMode: snapshot.agent.defaultConversationExecutionMode,
                 historyDisplayMode: snapshot.agent.historyDisplayMode,
+                uiMode: snapshot.agent.uiMode,
                 holdToExplainEnabled: snapshot.agent.holdToExplainEnabled,
                 showUsageStats: snapshot.capabilities.showUsageStats,
                 maxTurns: activeProfile?.maxTurns ?? 2_000,
@@ -3487,6 +3488,7 @@ export default defineBackground(() => {
         providerConfigured: status.providerConfigured,
         defaultConversationExecutionMode: snapshot.agent.defaultConversationExecutionMode,
         historyDisplayMode: snapshot.agent.historyDisplayMode,
+        uiMode: snapshot.agent.uiMode,
         holdToExplainEnabled:
           siteOverride?.holdToExplainEnabled ?? snapshot.agent.holdToExplainEnabled,
         showUsageStats: snapshot.capabilities.showUsageStats,

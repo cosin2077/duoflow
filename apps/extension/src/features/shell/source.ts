@@ -14,6 +14,7 @@ const ReadinessSchema = z
       .enum(["inherit", "read_only", "guarded", "autonomous"])
       .optional(),
     historyDisplayMode: z.enum(["context", "full"]),
+    uiMode: z.enum(["full", "mini"]),
     holdToExplainEnabled: z.boolean().optional(),
     llmRequestMode: z.enum(["auto", "fetch", "gm"]).optional(),
     showUsageStats: z.boolean(),
