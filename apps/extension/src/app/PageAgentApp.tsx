@@ -616,6 +616,7 @@ export function PageAgentApp({
   const [uiMode, setUiMode] = useState<"full" | "mini">("full");
   const [miniHudOpen, setMiniHudOpen] = useState(false);
   const miniAutoOpened = useRef(false);
+  const uiModeTouched = useRef(false);
   // Review: closing keeps the panel mounted for the exit animation before the real unmount.
   const [closing, setClosing] = useState(false);
   const closePanel = useCallback(() => {
@@ -843,7 +844,8 @@ export function PageAgentApp({
           : readiness.defaultConversationExecutionMode,
       );
       setHistoryDisplayMode(readiness.historyDisplayMode);
-      setUiMode(readiness.uiMode ?? "full");
+      // 用户刚切换过界面模式时，晚到的 readiness 不能把它覆盖回去（保存可能仍在途中）。
+      if (!uiModeTouched.current) setUiMode(readiness.uiMode ?? "full");
       if (readiness.uiMode === "mini" && !miniAutoOpened.current) {
         miniAutoOpened.current = true;
         setMiniHudOpen(true);
@@ -911,17 +913,26 @@ export function PageAgentApp({
   );
   const changeUiMode = useCallback(
     (next: "full" | "mini") => {
+      const previous = uiModeRef.current;
+      uiModeTouched.current = true;
       setUiMode(next);
       if (next === "mini") {
         setMiniHudOpen(true);
       } else {
         setMiniHudOpen(false);
+        // mini 自动展开时完整面板可能从未打开过，切回必须显式打开，否则两个表面都不可见。
+        setClosing(false);
+        setOpen(true);
       }
-      void publicSettingsSource
-        ?.patch({ agent: { uiMode: next } })
-        .catch((error: unknown) =>
-          pushPageToast("error", visibleError(error, "无法保存界面模式")),
-        );
+      void Promise.resolve(publicSettingsSource?.patch({ agent: { uiMode: next } })).catch(
+        (error: unknown) => {
+          // 保存失败回滚界面，避免显示与已持久化设置不一致。
+          setUiMode(previous);
+          setMiniHudOpen(previous === "mini");
+          if (previous === "mini") setOpen(false);
+          pushPageToast("error", visibleError(error, "无法保存界面模式"));
+        },
+      );
     },
     [publicSettingsSource, pushPageToast],
   );
@@ -2741,7 +2752,9 @@ export function PageAgentApp({
       }
       const type = "type" in event.detail ? event.detail.type : undefined;
       if (type === "web-assist.shell.open") {
-        setOpen(true);
+        // mini 模式只暴露 HUD；外部 shell 命令同样按 uiMode 分发，避免打开不可见的面板。
+        if (uiModeRef.current === "mini") setMiniHudOpen(true);
+        else setOpen(true);
         return;
       }
       if (type === "web-assist.shell.toggle") {
@@ -2764,7 +2777,8 @@ export function PageAgentApp({
             ? event.detail.question.trim()
             : "";
         if (!question) return;
-        setOpen(true);
+        if (uiModeRef.current === "mini") setMiniHudOpen(true);
+        else setOpen(true);
         sendMessage(question);
         return;
       }
@@ -3361,20 +3375,13 @@ export function PageAgentApp({
       {uiMode === "mini" && miniHudOpen ? (
         <MiniHud
           messages={messages}
-          running={
-            session !== undefined &&
-            ["running", "waiting_model", "waiting_tool", "waiting_document"].includes(
-              session.run.status,
-            )
-          }
+          running={session !== undefined && activeRunStatuses.has(session.run.status)}
           stopping={session ? stoppingRunIds.has(session.run.id) : false}
           launcher={launcher}
           draft={miniDraft}
           onDraftChange={(text) => {
             setMiniDraft(text);
-            void draftController
-              .setText(session?.conversation.id ?? newConversationId, text)
-              .catch(() => undefined);
+            void draftController.setText(miniConversationId, text).catch(() => undefined);
           }}
           onSubmit={() => {
             const text = miniDraft.trim();

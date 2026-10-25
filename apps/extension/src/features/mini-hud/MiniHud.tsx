@@ -1,13 +1,22 @@
 import type { CanonicalMessage } from "@web-assist/contracts";
 import { ChevronDown, ChevronUp, Maximize2, Square } from "lucide-react";
-import { useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 
 import type { LauncherPosition } from "../chat/panel-geometry";
 import { resizeComposerTextarea } from "../chat/resize-composer-textarea";
 import { SafeMarkdown } from "../chat/SafeMarkdown";
-import { MINI_HUD_SIZE, miniAnswerPosition } from "./geometry";
+import {
+  MINI_COLLAPSE_SIZE,
+  MINI_HUD_SIZE,
+  MINI_VIEWPORT_MARGIN,
+  miniAnswerPosition,
+} from "./geometry";
 import styles from "./mini-hud.css?inline";
 import { miniEntries } from "./transcript";
+
+function viewportSize() {
+  return { width: window.innerWidth, height: window.innerHeight };
+}
 
 export interface MiniHudProps {
   messages: readonly CanonicalMessage[];
@@ -34,9 +43,21 @@ export function MiniHud({
 }: MiniHudProps) {
   const [expanded, setExpanded] = useState(true);
   const [unseen, setUnseen] = useState(false);
+  const [viewport, setViewport] = useState(() => viewportSize());
   const answerRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const entries = miniEntries(messages);
+
+  // 答案区按视口 clamp，窗口缩放或移动端地址栏变化后必须重算。
+  useEffect(() => {
+    const sync = () => setViewport(viewportSize());
+    window.addEventListener("resize", sync);
+    window.visualViewport?.addEventListener("resize", sync);
+    return () => {
+      window.removeEventListener("resize", sync);
+      window.visualViewport?.removeEventListener("resize", sync);
+    };
+  }, []);
 
   // 折叠期间 assistant 条数增长即点亮提醒点；展开后清除。
   const assistantCount = entries.filter((entry) => entry.role === "assistant").length;
@@ -55,18 +76,31 @@ export function MiniHud({
     if (inputRef.current) resizeComposerTextarea(inputRef.current);
   }, [draft]);
 
+  // 答案区宽度与 CSS 同源；高度用实测值参与定位，避免流式增长后 top 漂移。
+  const answerWidth = Math.min(MINI_HUD_SIZE, viewport.width - MINI_VIEWPORT_MARGIN * 2);
+  const [answerHeight, setAnswerHeight] = useState(240);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: entries 长度与展开态是重新挂载 observer 的触发器
+  useLayoutEffect(() => {
+    const measure = () => {
+      const height = answerRef.current?.offsetHeight;
+      if (height) setAnswerHeight(height);
+    };
+    measure();
+    if (typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(measure);
+    if (answerRef.current) observer.observe(answerRef.current);
+    return () => observer.disconnect();
+  }, [entries.length, expanded]);
+
   const anchor = miniAnswerPosition({
     launcher,
-    viewport: { width: window.innerWidth, height: window.innerHeight },
-    answer: {
-      width: Math.min(MINI_HUD_SIZE, window.innerWidth - 24),
-      height: answerRef.current?.offsetHeight || 240,
-    },
+    viewport,
+    answer: { width: answerWidth, height: answerHeight },
   });
   // 折叠后答案区不再渲染位置，折叠控件退回 FAB 正上方，保持可点。
   const collapseStyle = expanded
-    ? { left: anchor.left + Math.min(MINI_HUD_SIZE, window.innerWidth - 24) - 32, top: anchor.top }
-    : { left: Math.min(launcher.x, window.innerWidth - 32), top: launcher.y - 32 };
+    ? { left: anchor.left + answerWidth - MINI_COLLAPSE_SIZE, top: anchor.top }
+    : { left: Math.min(launcher.x, viewport.width - MINI_COLLAPSE_SIZE), top: launcher.y - 32 };
 
   const toggleExpanded = () => {
     setExpanded((current) => !current);
@@ -115,7 +149,8 @@ export function MiniHud({
           value={draft}
           onChange={(event) => onDraftChange(event.currentTarget.value)}
           onKeyDown={(event) => {
-            if (event.key !== "Enter" || event.shiftKey) return;
+            // 与 Composer 一致：输入法选词回车不触发发送。
+            if (event.key !== "Enter" || event.shiftKey || event.nativeEvent.isComposing) return;
             event.preventDefault();
             if (draft.trim()) onSubmit();
           }}

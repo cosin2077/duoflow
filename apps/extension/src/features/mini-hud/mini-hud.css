@@ -33,15 +33,17 @@
   color: var(--wa-ink-soft);
 }
 .mini-collapse {
-  position: absolute;
-  top: 2px;
-  right: 4px;
+  position: fixed;
+  width: 24px;
+  height: 24px;
   border: 0;
   background: transparent;
   color: var(--wa-ink-soft);
   cursor: pointer;
-  padding: 2px 4px;
+  padding: 0;
   border-radius: var(--wa-radius-sm);
+  display: grid;
+  place-items: center;
 }
 .mini-collapse:focus-visible {
   outline: 2px solid var(--wa-accent);
