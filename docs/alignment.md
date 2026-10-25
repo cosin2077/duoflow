@@ -28,6 +28,7 @@
 | --- | --- | --- |
 | Provider与模型 | OpenAI-compatible、Anthropic、Gemini，SSE、工具调用、视觉、模型覆盖、输出预算、上下文压缩与用量。 | 真实服务兼容性属于后续验收；无需额外Server即可聊天/页面操作。 |
 | Main／Inline／Side Panel | 主面板、选区会话、任务入口、草稿/附件、队列、分叉、重试、搜索、模型与会话权限。 | 适配仍需按实际UI差异逐项确认；已修旧快照覆盖权限。 |
+| Mini HUD 界面模式 | `uiMode` 全局设置（full/mini），底部输入条 + FAB 锚定可折叠答案区；复用 canonical 会话过滤投影，运行中切换不中断，草稿单一真值。 | 真实站点窄屏/深浅色/长答案滚动视觉待手测；v1 无附件与会话列表。 |
 | Agent运行与恢复 | Worker调度、IndexedDB会话、任务周期、队列/租约、停止冻结、恢复、Auto Steering、独立TaskOutcome。 | 浏览器退出不持续执行；未知外部写入不自动重放，具体业务成功仍需可观察条件。 |
 | DOM与原生输入 | document_start、Shadow DOM隔离、Frame身份、跨站OOPIF执行、CDP可信顶层输入、指针、文件控件填入。 | 子Frame部分动作仍为合成事件；Chrome保护页面受平台限制。 |
 | 截图与图像 | 视口/元素/长页截图、裁剪、视觉解读、原始字节及模型图片附件。 | 通用screenshot已接入原图/高清产物、坐标元数据、当前任务多模态与无视觉降级；新任务历史不重复注入旧截图图片。原生take_screenshot独立链路保留。 |
