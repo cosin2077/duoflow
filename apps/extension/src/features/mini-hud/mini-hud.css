@@ -32,6 +32,29 @@
 .mini-entry[data-role="user"] {
   color: var(--wa-ink-soft);
 }
+.mini-notice {
+  padding: 6px 8px;
+  border-radius: var(--wa-radius-sm);
+  background: var(--wa-warning);
+  color: var(--wa-warning-ink);
+}
+.mini-notice[data-level="error"] {
+  background: color-mix(in srgb, var(--wa-error) 12%, transparent);
+  color: var(--wa-error);
+}
+.mini-link {
+  margin-left: 6px;
+  border: 0;
+  background: transparent;
+  color: var(--wa-accent-strong);
+  cursor: pointer;
+  text-decoration: underline;
+  font: inherit;
+  padding: 0;
+}
+.mini-link:focus-visible {
+  outline: 2px solid var(--wa-accent);
+}
 .mini-collapse {
   position: fixed;
   width: 24px;

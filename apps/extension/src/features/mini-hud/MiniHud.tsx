@@ -25,6 +25,9 @@ export interface MiniHudProps {
   stopping: boolean;
   launcher: LauncherPosition;
   draft: string;
+  /** 有待审批工具调用时给出提示，审批本身仍在完整面板完成。 */
+  approvalPending: boolean;
+  error?: string | undefined;
   onDraftChange(text: string): void;
   onSubmit(): void;
   onStop(): void;
@@ -37,6 +40,8 @@ export function MiniHud({
   stopping,
   launcher,
   draft,
+  approvalPending,
+  error,
   onDraftChange,
   onSubmit,
   onStop,
@@ -60,16 +65,22 @@ export function MiniHud({
     };
   }, []);
 
-  // 折叠期间 assistant 条数增长即点亮提醒点；展开后清除。
-  const assistantCount = entries.filter((entry) => entry.role === "assistant").length;
-  const seenAssistantCount = useRef(assistantCount);
+  // 流式更新复用同一条消息，条数不变；用末条 assistant 的长度判断是否有新结论。
+  const lastAssistantLength = (() => {
+    for (let index = entries.length - 1; index >= 0; index -= 1) {
+      const entry = entries[index];
+      if (entry?.role === "assistant") return entry.content.length;
+    }
+    return 0;
+  })();
+  const seenAssistantLength = useRef(lastAssistantLength);
   useLayoutEffect(() => {
     if (expanded) {
-      seenAssistantCount.current = assistantCount;
+      seenAssistantLength.current = lastAssistantLength;
       return;
     }
-    if (assistantCount > seenAssistantCount.current) setUnseen(true);
-  }, [assistantCount, expanded]);
+    if (lastAssistantLength > seenAssistantLength.current) setUnseen(true);
+  }, [lastAssistantLength, expanded]);
 
   // 草稿长度变化会改变文本域高度，需要在每次 draft 更新后重算。
   // biome-ignore lint/correctness/useExhaustiveDependencies: draft 是重算触发器，函数体不读取它
@@ -100,7 +111,10 @@ export function MiniHud({
   });
   // 折叠后答案区不再渲染位置，折叠控件退回 FAB 上方；两个方向都 clamp，避免跑出视口。
   const clampLeft = (value: number) =>
-    Math.max(MINI_VIEWPORT_MARGIN, Math.min(value, viewport.width - MINI_COLLAPSE_SIZE - MINI_VIEWPORT_MARGIN));
+    Math.max(
+      MINI_VIEWPORT_MARGIN,
+      Math.min(value, viewport.width - MINI_COLLAPSE_SIZE - MINI_VIEWPORT_MARGIN),
+    );
   const collapseStyle = expanded
     ? {
         left: clampLeft(anchor.left + answerWidth - MINI_COLLAPSE_SIZE),
@@ -152,6 +166,19 @@ export function MiniHud({
             )}
           </div>
         ))}
+        {approvalPending ? (
+          <div className="mini-entry mini-notice" role="status">
+            有操作等待确认。
+            <button type="button" className="mini-link" onClick={onExpandPanel}>
+              打开完整面板
+            </button>
+          </div>
+        ) : null}
+        {error ? (
+          <div className="mini-entry mini-notice" data-level="error" role="alert">
+            {error}
+          </div>
+        ) : null}
       </div>
       <div className="mini-composer">
         <textarea
