@@ -22,6 +22,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { AgentSource } from "../features/agent/source";
 import type { ArtifactSource } from "../features/artifacts/source";
 import { createMemoryConversationDraftSource } from "../features/chat/draft-source";
+import type { ExtensionSource } from "../features/shell/source";
 import type { ResearchSource } from "../features/research/source";
 import {
   applyPublicSettingsSnapshotPatch,
@@ -3433,5 +3434,27 @@ describe("PageAgentApp agent workflow", () => {
       ),
     );
     expect(screen.queryByText("配置模型后即可开始使用 Web Assist")).not.toBeInTheDocument();
+  });
+
+  it("opens the Mini HUD instead of the panel when uiMode is mini", async () => {
+    const settingsSnapshot = publicSettingsSnapshot();
+    const settingsSource = {
+      load: vi.fn(async () => settingsSnapshot),
+      patch: vi.fn(async () => settingsSnapshot),
+      openTrustedSettings: vi.fn(async () => undefined),
+    };
+    const extensionSource = {
+      readiness: vi.fn(async () => ({ ...extensionReadiness(), uiMode: "mini" as const })),
+      openSettings: vi.fn(async () => undefined),
+    };
+    render(
+      <PageAgentApp
+        extensionSource={extensionSource as unknown as ExtensionSource}
+        settingsSource={settingsSource}
+      />,
+    );
+    await waitFor(() => expect(extensionSource.readiness).toHaveBeenCalled());
+    expect(await screen.findByRole("textbox", { name: "给 Agent 的指令" })).toBeInTheDocument();
+    expect(document.querySelector(".wa-page-panel")).toBeNull();
   });
 });

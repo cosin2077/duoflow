@@ -30,6 +30,7 @@ describe("system readiness response", () => {
           value: {
             providerConfigured: true,
             historyDisplayMode: "context",
+            uiMode: "full",
             showUsageStats: true,
             agentOperationPointerPace: "demo",
             maxTurns: 2000,
