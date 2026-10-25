@@ -1137,7 +1137,7 @@ export function PageAgentApp({
               position: positionResearchPopover(bounds, window.innerWidth),
               toolbarPosition: positionResearchPopover(bounds, window.innerWidth, {
                 alignment: "left",
-                width: 228,
+                width: 320,
               }),
             };
       const clearSelectionIfCurrent = () => {
@@ -1433,7 +1433,7 @@ export function PageAgentApp({
           position: positionResearchPopover(bounds, window.innerWidth),
           toolbarPosition: positionResearchPopover(bounds, window.innerWidth, {
             alignment: "left",
-            width: 228,
+            width: 320,
           }),
         };
       });
@@ -2255,7 +2255,7 @@ export function PageAgentApp({
           position: positionResearchPopover(bounds, window.innerWidth),
           toolbarPosition: positionResearchPopover(bounds, window.innerWidth, {
             alignment: "left",
-            width: 228,
+            width: 320,
           }),
         };
         const pointerEvent = event.type === "pointerup" ? (event as MouseEvent) : undefined;

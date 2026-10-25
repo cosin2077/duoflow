@@ -97,7 +97,14 @@ export function ExtensionShell({
             <ListChecks aria-hidden="true" size={15} />
             <span>任务</span>
           </button>
-          <div className="wa-extension-more">
+          <div
+            className="wa-extension-more"
+            onBlur={(event) => {
+              const next = event.relatedTarget;
+              if (next instanceof Node && event.currentTarget.contains(next)) return;
+              setMoreOpen(false);
+            }}
+          >
             <button
               type="button"
               className={view === "source" || moreOpen ? "is-active" : undefined}
