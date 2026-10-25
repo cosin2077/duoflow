@@ -275,6 +275,22 @@ select:focus-visible {
   color: var(--wa-accent-strong);
   background: var(--wa-accent-soft);
 }
+.wa-extension-more {
+  position: relative;
+  display: flex;
+}
+.wa-extension-more-menu {
+  position: absolute;
+  top: calc(100% + 0.25rem);
+  right: 0;
+  display: grid;
+  gap: 0.25rem;
+  padding: 0.25rem;
+  border: 1px solid var(--wa-line);
+  border-radius: var(--wa-radius-sm);
+  background: var(--wa-paper-raised);
+  box-shadow: var(--wa-shadow);
+}
 .wa-options-sidepanel {
   padding: 1.25rem;
 }

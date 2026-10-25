@@ -54,6 +54,7 @@ export function SelectionToolbar({
         onClick={onTranslate}
       >
         <Languages aria-hidden="true" size={16} />
+        <span className="wa-selection-label">翻译</span>
       </button>
       <button
         type="button"
@@ -63,6 +64,7 @@ export function SelectionToolbar({
         onClick={onAsk}
       >
         <MessageSquareText aria-hidden="true" size={16} />
+        <span className="wa-selection-label">问这段</span>
       </button>
       <button
         type="button"
