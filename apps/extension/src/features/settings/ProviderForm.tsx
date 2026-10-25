@@ -421,7 +421,7 @@ export function ProviderForm({
       onInput={autoSave}
       onBlur={commitSiteDraftOnBlur}
     >
-      <fieldset aria-label="Provider 协议">
+      <fieldset className="wa-settings-shell-density" aria-label="Provider 协议">
         <legend>Provider 协议</legend>
         {(
           [
@@ -431,7 +431,7 @@ export function ProviderForm({
           ] as const
         ).map(([value, label]) => (
           <label key={value}>
-            <input type="radio" value={value} {...register("kind")} />
+            <input type="radio" data-provider-field="true" value={value} {...register("kind")} />
             {label}
           </label>
         ))}
