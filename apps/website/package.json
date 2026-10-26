@@ -13,6 +13,7 @@
     "start": "node scripts/serve.mjs",
     "bundle": "node scripts/bundle-site.mjs",
     "verify": "node scripts/verify-site.mjs",
+    "test": "node --experimental-strip-types --test src/*.test.ts",
     "typecheck": "tsc --noEmit",
     "package:extension": "node scripts/package-extension.mjs",
     "release": "pnpm --filter @web-assist/extension build && pnpm run package:extension && pnpm run build && pnpm run bundle"
