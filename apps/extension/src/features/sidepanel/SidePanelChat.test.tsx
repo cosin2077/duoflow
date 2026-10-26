@@ -419,6 +419,22 @@ describe("SidePanelChat", () => {
     expect(screen.getByRole("textbox", { name: "给 Agent 的指令" })).toHaveValue("帮我总结");
   });
 
+  it("allows tasks on file URLs when Chrome has granted file access", async () => {
+    const start = vi.fn(async () => snapshot(1, "running", ["本地文件摘要"]));
+    render(
+      <SidePanelChat
+        {...props()}
+        agentSource={source({ start })}
+        tabSource={tabs({ id: 1, url: "file:///tmp/article.html" })}
+      />,
+    );
+    await userEvent
+      .setup()
+      .type(await screen.findByRole("textbox", { name: "给 Agent 的指令" }), "本地文件摘要{Enter}");
+    await waitFor(() => expect(start).toHaveBeenCalled());
+    expect(screen.queryByText(/浏览器内部页不支持/u)).not.toBeInTheDocument();
+  });
+
   it("persists the selected permission on a draft before starting its first task", async () => {
     const calls: string[] = [];
     let saved: AgentSessionSnapshot | undefined;
