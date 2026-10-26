@@ -11,6 +11,7 @@ import {
   rename,
   rm,
   stat,
+  symlink,
   writeFile,
 } from "node:fs/promises";
 import os from "node:os";
@@ -102,11 +103,27 @@ async function harness(t: TestContext, serverSubdir = "apps/server") {
     );
     await chmod(executable, 0o755);
   }
+  // A PATH that still reaches /usr/bin exposes the host pnpm and never exercises corepack.
+  // Keep the minimal remote utilities in the fixture directory so the fallback is real.
+  for (const name of [
+    "git",
+    "base64",
+    "awk",
+    "mktemp",
+    "rm",
+    "mkdir",
+    "seq",
+    "dirname",
+    "cat",
+    "bash",
+  ]) {
+    await symlink(`/usr/bin/${name}`, path.join(binWithoutPnpm, name));
+  }
   const run = (ref = "main", extra: NodeJS.ProcessEnv = {}) => {
     const env: NodeJS.ProcessEnv = {
       ...process.env,
       PATH: extra.DEPLOY_TEST_HIDE_PNPM
-        ? `${binWithoutPnpm}${path.delimiter}/usr/sbin${path.delimiter}/usr/bin${path.delimiter}/sbin${path.delimiter}/bin`
+        ? binWithoutPnpm
         : `${bin}${path.delimiter}${process.env.PATH}`,
       WA_DEPLOY_HOST: "fixture",
       WA_REPO_URL: origin,
