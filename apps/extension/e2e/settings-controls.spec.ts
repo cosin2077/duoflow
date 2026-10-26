@@ -81,6 +81,9 @@ test("opens and dismisses every visible settings select without native menus or 
     for (let index = 0; index < (await controls.count()); index += 1) {
       const control = controls.nth(index);
       if (!(await control.isVisible()) || (await control.isDisabled())) continue;
+      expect(await control.evaluate((node) => getComputedStyle(node, "::after").display)).toBe(
+        "none",
+      );
       await control.click();
       const popup = options.getByRole("listbox");
       await expect(popup).toBeVisible();

@@ -3,9 +3,10 @@ import "@testing-library/jest-dom/vitest";
 
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { type SettingsSnapshot, SettingsSnapshotSchema } from "@web-assist/contracts";
+import { domainError, type SettingsSnapshot, SettingsSnapshotSchema } from "@web-assist/contracts";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { OptionsApp } from "../../app/OptionsApp";
+import { RpcClientError } from "../../platform/messaging/client";
 import type { ServerSource } from "../server/source";
 import type { ServerHealth } from "../server/types";
 import { SettingsView } from "./SettingsView";
@@ -80,6 +81,69 @@ function serverSourceWithDiagnostics(restored: SettingsSnapshot): ServerSource {
 }
 
 describe("SettingsView", () => {
+  it("does not silently clamp and autosave an out-of-range provider number", async () => {
+    const initial = SettingsSnapshotSchema.parse({
+      providers: {
+        activeProfileId: "primary",
+        profiles: [
+          {
+            id: "primary",
+            name: "Main",
+            kind: "openai-compatible",
+            baseUrl: "https://provider.example/v1",
+            model: "test-model",
+          },
+        ],
+      },
+    });
+    const source = sourceFor(initial);
+    render(<OptionsApp settingsSource={source} />);
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole("checkbox", { name: "显示高级选项" }));
+    const input = screen.getByLabelText("Context 窗口");
+    await user.clear(input);
+    await user.type(input, "999999999");
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 650));
+    });
+    expect(input).toHaveAttribute("aria-invalid", "true");
+    expect(source.saveProvider).not.toHaveBeenCalled();
+    await user.clear(input);
+    await user.type(input, "65536");
+    await user.tab();
+    await waitFor(() =>
+      expect(vi.mocked(source.saveProvider).mock.lastCall?.[0].contextWindow).toBe(65536),
+    );
+  });
+
+  it("retains committed settings and warns when follow-up cleanup fails", async () => {
+    const initial = snapshot();
+    const committed = snapshot({
+      ...initial,
+      agent: { ...initial.agent, showAdvancedSettings: true, maxConversations: 5 },
+    });
+    const source = sourceFor(initial);
+    vi.mocked(source.load).mockResolvedValueOnce(initial).mockResolvedValue(committed);
+    const user = userEvent.setup();
+    render(<OptionsApp settingsSource={source} />);
+    await user.click(await screen.findByRole("checkbox", { name: "显示高级选项" }));
+    await waitFor(() => expect(source.saveAgent).toHaveBeenCalledOnce());
+    vi.mocked(source.saveAgent).mockRejectedValue(
+      new RpcClientError(
+        domainError("INTERNAL", "配置已保存，但会话清理未完成", false, {
+          settingsPersisted: true,
+        }),
+      ),
+    );
+    const limit = screen.getByLabelText("最大会话数");
+    await user.clear(limit);
+    await user.type(limit, "5");
+    await user.tab();
+    await waitFor(() => expect(source.load).toHaveBeenCalledTimes(2));
+    expect(screen.getByLabelText("最大会话数")).toHaveValue(5);
+    expect(screen.queryByText("全局配置保存失败，请重试")).toBeNull();
+    expect(screen.getAllByText("配置已保存，但会话清理未完成").length).toBeGreaterThan(0);
+  });
   it("keeps out-of-range numbers local instead of reporting a global save failure", async () => {
     const source = sourceFor(snapshot());
     const user = userEvent.setup();
