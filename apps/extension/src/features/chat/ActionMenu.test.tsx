@@ -38,11 +38,14 @@ describe("ActionMenu", () => {
   it("announces titled actions once and does not duplicate an existing visible label", () => {
     render(
       <ActionMenu label="更多">
-        <button type="button" title="导出"><svg role="img" aria-label="导出" /><span>导出</span></button>
+        <button type="button" title="导出">
+          <svg role="img" aria-label="导出" />
+          <span>导出</span>
+        </button>
       </ActionMenu>,
     );
     fireEvent.click(screen.getByRole("button", { name: "更多" }));
-    const item = screen.getByRole("menuitem", { name: "导出", exact: true });
+    const item = screen.getByRole("menuitem", { name: "导出" });
     expect(item).toHaveTextContent(/^导出$/);
   });
   it("lets Tab and Shift+Tab leave the menu without a focus trap", () => {

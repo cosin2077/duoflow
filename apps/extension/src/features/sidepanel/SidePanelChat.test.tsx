@@ -93,7 +93,9 @@ function source(overrides: Partial<AgentSource>): AgentSource {
   return { ...base, ...overrides } as unknown as AgentSource;
 }
 
-function tabs(initial: FollowedTab = { id: 1, title: "Example 页面", url: "https://example.test/" }): ActiveTabSource & { emit(tab: FollowedTab | undefined): void } {
+function tabs(
+  initial: FollowedTab = { id: 1, title: "Example 页面", url: "https://example.test/" },
+): ActiveTabSource & { emit(tab: FollowedTab | undefined): void } {
   let listener: (tab: FollowedTab | undefined) => void = () => undefined;
   return {
     follow(next) {
@@ -396,10 +398,18 @@ describe("SidePanelChat", () => {
     ["chrome-extension://mhjfbmdgcfjbbpaeojofohoefgiehjaihj/index.html", "PDF"],
   ])("explains unavailable page %s before a task starts", async (url, label) => {
     const start = vi.fn();
-    render(<SidePanelChat {...props()} agentSource={source({ start })} tabSource={tabs({ id: 1, url })} />);
+    render(
+      <SidePanelChat
+        {...props()}
+        agentSource={source({ start })}
+        tabSource={tabs({ id: 1, url })}
+      />,
+    );
     const notice = await screen.findByText(new RegExp(`${label}.*复制.*粘贴`, "u"));
     expect(notice).toBeVisible();
-    await userEvent.setup().type(await screen.findByRole("textbox", { name: "给 Agent 的指令" }), "帮我总结{Enter}");
+    await userEvent
+      .setup()
+      .type(await screen.findByRole("textbox", { name: "给 Agent 的指令" }), "帮我总结{Enter}");
     expect(start).not.toHaveBeenCalled();
     expect(screen.getByRole("textbox", { name: "给 Agent 的指令" })).toHaveValue("帮我总结");
   });
