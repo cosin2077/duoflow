@@ -93,7 +93,11 @@ describe("SettingsView", () => {
         radio.compareDocumentPosition(baseUrl) & Node.DOCUMENT_POSITION_FOLLOWING,
       ).toBeTruthy();
     }
-    expect(baseUrl).toHaveAttribute("placeholder", "https://api.openai.com/v1");
+    expect(baseUrl).toHaveAttribute("placeholder", "https://api.example.com/v1");
+    expect(within(section).getByLabelText("主模型")).toHaveAttribute(
+      "placeholder",
+      "your-model-id",
+    );
     await user.click(within(section).getByRole("radio", { name: "Gemini" }));
     expect(baseUrl).toHaveAttribute(
       "placeholder",

@@ -44,6 +44,7 @@ for (const route of routes) {
     `${route} must have the site CSP`,
   );
   const html = await response.text();
+  check(!/deepseek/i.test(html), `${route} must avoid vendor-promotional placeholders`);
   check((html.match(/<h1[\s>]/g) ?? []).length === 1, `${route} must have one main heading`);
   check(html.includes('<link rel="canonical"'), `${route} must have a canonical URL`);
   const ids = [...html.matchAll(/\bid="([^"\s]+)"/g)].map((match) => match[1]);
