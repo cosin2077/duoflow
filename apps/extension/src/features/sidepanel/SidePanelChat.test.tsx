@@ -270,6 +270,50 @@ describe("SidePanelChat", () => {
     expect(start).not.toHaveBeenCalled();
   });
 
+  it("routes empty-conversation chips to settings while unconfigured and keeps them drafting while loading", async () => {
+    const user = userEvent.setup();
+    const start = vi.fn();
+    const openSettings = vi.fn();
+    const readinessSource = {
+      load: async () =>
+        projectPublicSettings(SettingsSnapshotSchema.parse({ providers: { profiles: [] } })),
+    };
+    render(
+      <SidePanelChat
+        {...props()}
+        agentSource={source({ start })}
+        tabSource={tabs()}
+        readinessSource={readinessSource}
+        onOpenSettings={openSettings}
+      />,
+    );
+
+    // 未配置：快捷项打开设置，不发送。
+    await user.click(await screen.findByRole("button", { name: "总结当前页" }));
+    expect(openSettings).toHaveBeenCalledTimes(1);
+    expect(start).not.toHaveBeenCalled();
+
+    // undefined（加载中/未返回）：快捷项保持原有填充草稿行为，不路由到设置。
+    // start 用挂起 promise，草稿填充后不会被 consume 清空。
+    cleanup();
+    const pendingStart = vi.fn(() => new Promise<AgentSessionSnapshot>(() => undefined));
+    const loadingReadiness = {
+      load: () => new Promise<{ status: { providerConfigured: boolean } }>(() => undefined),
+    };
+    render(
+      <SidePanelChat
+        {...props()}
+        agentSource={source({ start: pendingStart })}
+        tabSource={tabs()}
+        readinessSource={loadingReadiness}
+        onOpenSettings={openSettings}
+      />,
+    );
+    const draftInput = await screen.findByRole("textbox", { name: "给 Agent 的指令" });
+    await user.click(screen.getByRole("button", { name: "总结当前页" }));
+    await waitFor(() => expect(draftInput).toHaveValue("总结当前页面"));
+  });
+
   it("uses extension readiness for a tab-less native panel rather than content-only settings", async () => {
     const defaults = SettingsSnapshotSchema.parse({ providers: { profiles: [] } });
     const sendMessage = vi.fn(async (request: { id: string; method: string }) => ({
@@ -281,6 +325,7 @@ describe("SidePanelChat", () => {
             value: {
               providerConfigured: false,
               historyDisplayMode: "context",
+              uiMode: "full",
               showUsageStats: false,
               maxTurns: 2000,
               contextWindow: 128000,
@@ -484,4 +529,125 @@ describe("SidePanelChat", () => {
     });
     expect(screen.queryByText("旧回复")).not.toBeInTheDocument();
   });
+
+  it("alerts with a retry when reading the tab's conversations fails", async () => {
+    const user = userEvent.setup();
+    let currentImpl: () => Promise<AgentSessionSnapshot | undefined> = async () => {
+      throw new Error("boom");
+    };
+    const current = vi.fn(() => currentImpl());
+    render(
+      <SidePanelChat
+        {...props()}
+        agentSource={source({ current })}
+        tabSource={tabs()}
+        readinessSource={{
+          load: async () =>
+            projectPublicSettings(SettingsSnapshotSchema.parse({ providers: { profiles: [] } })),
+        }}
+        onOpenSettings={vi.fn()}
+      />,
+    );
+    expect(await screen.findByRole("alert")).toHaveTextContent("读不到这个标签页的会话");
+    expect(screen.getByRole("button", { name: "重试" })).toBeVisible();
+    expect(screen.queryByText("连接模型，开始第一个任务")).not.toBeInTheDocument();
+
+    // 重试重跑读取；这次 current 返回空，恢复空会话并让连接引导回来。
+    currentImpl = async () => undefined;
+    await user.click(screen.getByRole("button", { name: "重试" }));
+    expect(await screen.findByRole("button", { name: "连接模型" })).toBeVisible();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    expect(current).toHaveBeenCalledTimes(2);
+  });
+
+  it("alerts with a retry when a stored active run cannot be loaded", async () => {
+    const user = userEvent.setup();
+    const stored = snapshot(1, "completed", ["已选会话"]);
+    let getImpl: (id: string) => Promise<AgentSessionSnapshot | undefined> = async () => {
+      throw new Error("boom");
+    };
+    const agent = source({
+      get: vi.fn((id: string) => getImpl(id)),
+      current: vi.fn(async () => undefined),
+    });
+    vi.stubGlobal("chrome", {
+      storage: { session: { get: async () => ({ "wa-active-run:1": stored.run.id }) } },
+    });
+    try {
+      render(<SidePanelChat {...props()} agentSource={agent} tabSource={tabs()} />);
+      expect(await screen.findByRole("alert")).toHaveTextContent("读不到这个标签页的会话");
+      expect(agent.current).not.toHaveBeenCalled();
+
+      // 重试重跑 getActiveRun + source.get；这次 get 成功，恢复会话并移除 alert。
+      getImpl = async (id) => (id === stored.run.id ? stored : undefined);
+      await user.click(screen.getByRole("button", { name: "重试" }));
+      expect(
+        await screen.findByText("已选会话", { selector: ".wa-message-content" }),
+      ).toBeVisible();
+      expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+      expect(agent.get).toHaveBeenCalledTimes(2);
+    } finally {
+      cleanup();
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("keeps the empty conversation without a load alert when the tab has none", async () => {
+    render(
+      <SidePanelChat
+        {...props()}
+        agentSource={source({ current: async () => undefined })}
+        tabSource={tabs()}
+      />,
+    );
+    await screen.findByRole("textbox", { name: "给 Agent 的指令" });
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+});
+
+it("opens the tab's selected run and follows another surface without clearing a failed selection", async () => {
+  const selected = snapshot(1, "completed", ["selected conversation"]);
+  const latest = snapshot(1, "completed", ["latest conversation"]);
+  const listeners = new Set<(message: unknown) => void>();
+  const set = vi.fn();
+  const remove = vi.fn();
+  vi.stubGlobal("chrome", {
+    storage: {
+      session: { get: async () => ({ "wa-active-run:1": selected.run.id }), set, remove },
+    },
+    runtime: {
+      onMessage: {
+        addListener: (listener: (message: unknown) => void) => listeners.add(listener),
+        removeListener: (listener: (message: unknown) => void) => listeners.delete(listener),
+      },
+    },
+  });
+  const agent = source({
+    current: vi.fn(async () => latest),
+    get: vi.fn(async (id) => {
+      if (id === "missing") throw new Error("unavailable");
+      return id === selected.run.id ? selected : latest;
+    }),
+  });
+  try {
+    render(<SidePanelChat {...props()} agentSource={agent} tabSource={tabs()} />);
+    await screen.findAllByText("selected conversation");
+    expect(agent.current).not.toHaveBeenCalled();
+    await act(async () => {
+      for (const listener of listeners)
+        listener({ type: "wa.active-run.changed", tabId: 1, runId: latest.run.id });
+    });
+    await screen.findAllByText("latest conversation");
+    await act(async () => {
+      for (const listener of listeners)
+        listener({ type: "wa.active-run.changed", tabId: 1, runId: "missing" });
+    });
+    await screen.findByText("无法打开当前会话");
+    expect(set).not.toHaveBeenCalled();
+    expect(remove).not.toHaveBeenCalled();
+    expect(screen.getAllByText("latest conversation").length).toBeGreaterThan(0);
+  } finally {
+    cleanup();
+    vi.unstubAllGlobals();
+  }
 });

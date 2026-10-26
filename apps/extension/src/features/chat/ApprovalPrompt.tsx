@@ -11,6 +11,15 @@ import {
   toolApprovalDetails,
 } from "./tool-presentation";
 
+function siteHost(formAction: string | undefined): string | undefined {
+  if (!formAction) return undefined;
+  try {
+    return new URL(formAction).host || undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 export function ApprovalPrompt({
   call,
   messages = [],
@@ -66,10 +75,36 @@ export function ApprovalPrompt({
         <h3 id={`approval-title-${call.id}`}>Agent 请求权限</h3>
         {call.approvalContext?.kind === "page_commit" ? (
           <>
-            <strong className="wa-approval-action">{call.approvalContext.action}</strong>
-            <p>
-              {call.name} · 风险 PAGE_COMMIT · 拒绝后不会执行，Agent 将停止该操作
-            </p>
+            <strong className="wa-approval-action">将向此站提交</strong>
+            <p>{call.approvalContext.action}</p>
+            {siteHost(call.approvalContext.formAction) ? (
+              <p className="wa-approval-site">站点 {siteHost(call.approvalContext.formAction)}</p>
+            ) : null}
+            <details className="wa-approval-technical">
+              <summary>技术信息</summary>
+              <p>{call.name} · 风险 PAGE_COMMIT</p>
+              <dl className="wa-approval-fields">
+                <div>
+                  <dt>目标元素</dt>
+                  <dd>{call.approvalContext.target}</dd>
+                </div>
+                {call.approvalContext.formAction ? (
+                  <div>
+                    <dt>提交到</dt>
+                    <dd>
+                      {call.approvalContext.method ?? "GET"} {call.approvalContext.formAction}
+                    </dd>
+                  </div>
+                ) : null}
+                {call.approvalContext.fields.map((field) => (
+                  <div key={field.name}>
+                    <dt>{field.name}</dt>
+                    <dd>{field.value || "（空）"}</dd>
+                  </div>
+                ))}
+              </dl>
+            </details>
+            <p>拒绝后不会执行，Agent 将停止该操作</p>
           </>
         ) : (
           <>
@@ -77,31 +112,8 @@ export function ApprovalPrompt({
             <p>
               {call.capability.risk} · {call.capability.effect} · 当前 Run 与站点
             </p>
+            <pre>{toolApprovalDetails(call, attachmentMetadata)}</pre>
           </>
-        )}
-        {call.approvalContext?.kind === "page_commit" ? (
-          <dl className="wa-approval-fields">
-            <div>
-              <dt>目标元素</dt>
-              <dd>{call.approvalContext.target}</dd>
-            </div>
-            {call.approvalContext.formAction ? (
-              <div>
-                <dt>提交到</dt>
-                <dd>
-                  {call.approvalContext.method ?? "GET"} {call.approvalContext.formAction}
-                </dd>
-              </div>
-            ) : null}
-            {call.approvalContext.fields.map((field) => (
-              <div key={field.name}>
-                <dt>{field.name}</dt>
-                <dd>{field.value || "（空）"}</dd>
-              </div>
-            ))}
-          </dl>
-        ) : (
-          <pre>{toolApprovalDetails(call, attachmentMetadata)}</pre>
         )}
         {allowConversation && isConversationManager(call.name) ? (
           <p>

@@ -1,6 +1,6 @@
 import "@testing-library/jest-dom/vitest";
 
-import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import {
   AgentRunSchema,
@@ -82,10 +82,12 @@ describe("SidePanelApp", () => {
     expect(screen.queryByRole("region", { name: "模型与 API" })).not.toBeInTheDocument();
   });
 
-  it("opens the page source workspace from the persistent top-level navigation", async () => {
+  it("opens the page source workspace from the persistent navigation", async () => {
     const user = userEvent.setup();
     render(<SidePanelApp />);
 
+    expect(screen.queryByRole("button", { name: "源码" })).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "更多" }));
     await user.click(screen.getByRole("button", { name: "源码" }));
 
     expect(screen.getByRole("heading", { name: "页面源码" })).toBeInTheDocument();
@@ -130,6 +132,7 @@ describe("SidePanelApp", () => {
     await user.click(screen.getByRole("button", { name: /task-3/ }));
 
     expect(screen.getByText("需要确认 · Tab 3")).toBeInTheDocument();
+    expect(screen.getByText("按需确认")).toBeVisible();
   });
 
   it("lists tasks across all sites and filters by site", async () => {
@@ -427,7 +430,11 @@ describe("OptionsApp", () => {
     render(<OptionsApp settingsSource={settingsSource} />);
 
     expect(await screen.findByDisplayValue("已加载模型")).toBeInTheDocument();
-    expect(screen.getByLabelText("Provider 协议")).toHaveValue("anthropic");
+    expect(
+      within(screen.getByRole("group", { name: "Provider 协议" })).getByRole("radio", {
+        name: "Anthropic",
+      }),
+    ).toBeChecked();
     expect(screen.queryByDisplayValue("stored-secret")).not.toBeInTheDocument();
     const profileName = screen.getByLabelText("配置名称");
     await user.clear(profileName);

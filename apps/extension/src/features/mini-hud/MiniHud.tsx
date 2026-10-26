@@ -3,6 +3,11 @@ import { ChevronDown, ChevronUp, Maximize2, Square } from "lucide-react";
 import { type CSSProperties, useEffect, useLayoutEffect, useRef, useState } from "react";
 
 import type { LauncherPosition } from "../chat/panel-geometry";
+import {
+  PROVIDER_ONBOARDING_ACTION,
+  PROVIDER_ONBOARDING_HINT,
+  PROVIDER_ONBOARDING_TITLE,
+} from "../chat/provider-onboarding";
 import { resizeComposerTextarea } from "../chat/resize-composer-textarea";
 import { SafeMarkdown } from "../chat/SafeMarkdown";
 import {
@@ -27,11 +32,15 @@ export interface MiniHudProps {
   draft: string;
   /** 有待审批工具调用时给出提示，审批本身仍在完整面板完成。 */
   approvalPending: boolean;
+  /** 只有显式 false 才是未配置；undefined 表示仍在加载，不得显示引导或锁输入。 */
+  providerNotConfigured?: boolean | undefined;
   error?: string | undefined;
   onDraftChange(text: string): void;
   onSubmit(): void;
   onStop(): void;
   onExpandPanel(): void;
+  onExpandForApproval?: (() => void) | undefined;
+  onOpenSettings?: (() => void) | undefined;
 }
 
 export function MiniHud({
@@ -41,11 +50,14 @@ export function MiniHud({
   launcher,
   draft,
   approvalPending,
+  providerNotConfigured,
   error,
   onDraftChange,
   onSubmit,
   onStop,
   onExpandPanel,
+  onExpandForApproval,
+  onOpenSettings,
 }: MiniHudProps) {
   const [expanded, setExpanded] = useState(true);
   const [unseen, setUnseen] = useState(false);
@@ -152,7 +164,7 @@ export function MiniHud({
         ref={answerRef}
         className="mini-answer"
         role="log"
-        aria-label="Mini HUD 对话"
+        aria-label="迷你对话"
         aria-live="polite"
         hidden={!expanded}
         style={expanded ? { left: anchor.left, top: anchor.top } : undefined}
@@ -166,10 +178,25 @@ export function MiniHud({
             )}
           </div>
         ))}
+        {providerNotConfigured ? (
+          <div className="mini-entry mini-notice" role="status">
+            <strong>{PROVIDER_ONBOARDING_TITLE}</strong>
+            <span>{PROVIDER_ONBOARDING_HINT}</span>
+            {onOpenSettings ? (
+              <button type="button" className="mini-link" onClick={onOpenSettings}>
+                {PROVIDER_ONBOARDING_ACTION}
+              </button>
+            ) : null}
+          </div>
+        ) : null}
         {approvalPending ? (
           <div className="mini-entry mini-notice" role="status">
             有操作等待确认。
-            <button type="button" className="mini-link" onClick={onExpandPanel}>
+            <button
+              type="button"
+              className="mini-link"
+              onClick={onExpandForApproval ?? onExpandPanel}
+            >
               打开完整面板
             </button>
           </div>
@@ -181,20 +208,22 @@ export function MiniHud({
         ) : null}
       </div>
       <div className="mini-composer">
-        <textarea
-          ref={inputRef}
-          className="mini-input"
-          aria-label="给 Agent 的指令"
-          rows={1}
-          value={draft}
-          onChange={(event) => onDraftChange(event.currentTarget.value)}
-          onKeyDown={(event) => {
-            // 与 Composer 一致：输入法选词回车不触发发送。
-            if (event.key !== "Enter" || event.shiftKey || event.nativeEvent.isComposing) return;
-            event.preventDefault();
-            if (draft.trim()) onSubmit();
-          }}
-        />
+        {providerNotConfigured ? null : (
+          <textarea
+            ref={inputRef}
+            className="mini-input"
+            aria-label="给 Agent 的指令"
+            rows={1}
+            value={draft}
+            onChange={(event) => onDraftChange(event.currentTarget.value)}
+            onKeyDown={(event) => {
+              // 与 Composer 一致：输入法选词回车不触发发送。
+              if (event.key !== "Enter" || event.shiftKey || event.nativeEvent.isComposing) return;
+              event.preventDefault();
+              if (draft.trim()) onSubmit();
+            }}
+          />
+        )}
         <button
           type="button"
           className="mini-action"

@@ -48,7 +48,7 @@ export function privacy(locale: Locale): string {
         [
           "control",
           "Permissions and execution modes",
-          "<p>Approval behavior depends on the selected permission mode and the specific action. Read-only mode blocks business writes; guarded mode reviews actions by risk; autonomous and full-access configurations permit broader execution. Some explicit confirmations and tool-specific checks still apply. Review your configuration before running tasks; not every operation is guaranteed to display a confirmation.</p>",
+          "<p>Approval behavior depends on the selected permission mode and the specific action. The permission modes are read-only, confirm as needed, and automatic. Read-only blocks business writes; confirm as needed reviews actions by risk; automatic permits broader execution. Some explicit confirmations and tool-specific checks still apply. Review your configuration before running tasks; not every operation is guaranteed to display a confirmation.</p>",
         ],
         [
           "security",
@@ -115,7 +115,7 @@ export function privacy(locale: Locale): string {
         [
           "control",
           "权限与执行模式",
-          "<p>审批取决于权限模式和具体操作。只读模式阻止业务写入；受保护模式按风险审阅；自主模式与 full-access 配置允许更广泛的执行。部分显式确认和工具专项检查仍然适用。开始任务前请检查配置；并非每个操作都会弹出确认。</p>",
+          "<p>审批取决于权限模式和具体操作。权限模式为只读、按需确认、自动执行。只读阻止业务写入；按需确认按风险审阅操作；自动执行允许更广泛的执行。部分显式确认和工具专项检查仍然适用。开始任务前请检查配置；并非每个操作都会弹出确认。</p>",
         ],
         [
           "security",
@@ -135,7 +135,7 @@ export function privacy(locale: Locale): string {
         [
           "contact",
           "联系我们",
-          '<p>隐私问题或相关请求，请联系 <a href="mailto:swiftmatrixo2@example.test">swiftmatrixo2@example.test</a>。另请参阅 <a href="/tos/">服务条款</a>。</p>',
+          '<p>隐私问题或相关请求，请联系 <a href="mailto:swiftmatrixo2@example.test">swiftmatrixo2@example.test</a>。另请参阅 <a href="/tos/">服务条款（英文）</a>。</p>',
         ],
       ];
   const toc = sections.map((s) => `<li><a href="#${s[0]}">${s[1]}</a></li>`).join("");

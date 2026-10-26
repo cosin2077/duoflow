@@ -32,6 +32,7 @@ import {
   useSyncExternalStore,
 } from "react";
 import { flushSync } from "react-dom";
+import { getActiveRun, setActiveRun, subscribeActiveRun } from "../features/agent/active-run";
 import {
   type OperationPointerSessionSource,
   selectOperationPointerActivity,
@@ -78,6 +79,7 @@ import {
   resolveSheetDrag,
   SHEET_PEEK_VH,
 } from "../features/chat/panel-geometry";
+import { PROVIDER_NOT_CONFIGURED_ERROR } from "../features/chat/provider-onboarding";
 import { TaskOutcomePanel } from "../features/chat/TaskOutcomePanel";
 import { useConversationApprovalView } from "../features/chat/use-conversation-approval-view";
 import { useConversationDraft } from "../features/chat/use-conversation-draft";
@@ -146,7 +148,7 @@ const serverSpeech = {
   },
 };
 const tts = new TtsService(new CompanionClient(), browserSpeech, serverSpeech);
-const CONFIGURATION_ERROR = "请先配置活动模型服务";
+const CONFIGURATION_ERROR = PROVIDER_NOT_CONFIGURED_ERROR;
 const START_ERROR = "Agent 启动失败，请检查模型连接后重试";
 const resumableStatuses = new Set<AgentSessionSnapshot["run"]["status"]>([
   "created",
@@ -633,6 +635,9 @@ export function PageAgentApp({
   const [open, setOpen] = useState(false);
   const [uiMode, setUiMode] = useState<"full" | "mini">("full");
   const [miniHudOpen, setMiniHudOpen] = useState(false);
+  const [expandedForApproval, setExpandedForApproval] = useState(false);
+  const expandedForApprovalRef = useRef(false);
+  expandedForApprovalRef.current = expandedForApproval;
   const miniAutoOpened = useRef(false);
   const uiModeSaveSeq = useRef(0);
   /** 本页用户显式选择的界面模式；undefined 表示跟随设置。 */
@@ -642,6 +647,10 @@ export function PageAgentApp({
   const closePanel = useCallback(() => {
     setOpen(false);
     setClosing(true);
+    if (expandedForApprovalRef.current) {
+      setExpandedForApproval(false);
+      setMiniHudOpen(true);
+    }
   }, []);
   useEffect(() => {
     if (!closing) return;
@@ -659,7 +668,7 @@ export function PageAgentApp({
   uiModeRef.current = uiMode;
   const togglePanel = useCallback(() => {
     // mini 模式下 FAB 与全局快捷键只切换 HUD 显隐，不打开完整面板。
-    if (uiModeRef.current === "mini") {
+    if (uiModeRef.current === "mini" && !expandedForApprovalRef.current) {
       setMiniHudOpen((current) => !current);
       return;
     }
@@ -674,7 +683,7 @@ export function PageAgentApp({
    * 不会出现两个表面同时可见。
    */
   const openSurface = useCallback(() => {
-    if (uiModeRef.current === "mini") {
+    if (uiModeRef.current === "mini" && !expandedForApprovalRef.current) {
       setMiniHudOpen(true);
     } else {
       setClosing(false);
@@ -913,7 +922,8 @@ export function PageAgentApp({
         setUiMode(nextMode);
         // 外部切到 mini 时必须收起完整面板，否则两个表面同时存在，
         // 且 FAB 的 expanded 会保持 true 把 HUD 入口一并隐藏。
-        if (nextMode === "mini") {
+        // 若当前正是为看审批而临时展开，不得被 readiness 重新压回。
+        if (nextMode === "mini" && !expandedForApprovalRef.current) {
           setOpen(false);
           setMiniHudOpen(true);
         }
@@ -957,6 +967,18 @@ export function PageAgentApp({
     },
     [historyDisplayMode],
   );
+  const rememberSelection = useCallback(
+    (snapshot: AgentSessionSnapshot | undefined) => {
+      selectSnapshot(snapshot);
+      void browserAgentSource
+        ?.getTabId?.()
+        .then((tabId) => {
+          if (tabId !== undefined) return setActiveRun(tabId, snapshot?.run.id);
+        })
+        .catch(() => setAgentError("无法同步当前会话"));
+    },
+    [browserAgentSource, selectSnapshot],
+  );
   const upsertSnapshot = useCallback((snapshot: AgentSessionSnapshot) => {
     setConversations((current) => {
       const previous = current.find(
@@ -985,6 +1007,7 @@ export function PageAgentApp({
   );
   const changeUiMode = useCallback(
     (next: "full" | "mini") => {
+      setExpandedForApproval(false);
       const previous = uiModeRef.current;
       const previousOpen = panelOpenRef.current;
       const pending = ++uiModeSaveSeq.current;
@@ -1014,6 +1037,12 @@ export function PageAgentApp({
     },
     [publicSettingsSource, pushPageToast],
   );
+  const expandForApproval = useCallback(() => {
+    setExpandedForApproval(true);
+    setMiniHudOpen(false);
+    setClosing(false);
+    setOpen(true);
+  }, []);
   const setRunStopping = useCallback((runId: string, stopping: boolean) => {
     setStoppingRunIds((current) => {
       const next = new Set(current);
@@ -1108,7 +1137,7 @@ export function PageAgentApp({
               position: positionResearchPopover(bounds, window.innerWidth),
               toolbarPosition: positionResearchPopover(bounds, window.innerWidth, {
                 alignment: "left",
-                width: 228,
+                width: 320,
               }),
             };
       const clearSelectionIfCurrent = () => {
@@ -1404,7 +1433,7 @@ export function PageAgentApp({
           position: positionResearchPopover(bounds, window.innerWidth),
           toolbarPosition: positionResearchPopover(bounds, window.innerWidth, {
             alignment: "left",
-            width: 228,
+            width: 320,
           }),
         };
       });
@@ -1587,20 +1616,10 @@ export function PageAgentApp({
           upsertSnapshot(updated);
           // Follow the same conversation even when another surface (side panel)
           // started a new run in it, so both views stay live.
-          // agent.get only succeeds for runs bound to this tab, so a run that
-          // another surface (side panel) drives here is adopted when this panel
-          // is idle on an empty draft.
           const selected = selectedSession.current;
-          const selectedIsEmptyDraft =
-            !selected ||
-            (!selected.messages.some((message) => message.role === "user") &&
-              !activeRunStatuses.has(selected.run.status));
           if (
             selectedRunId.current === run.id ||
-            selected?.conversation.id === updated.conversation.id ||
-            (selectedIsEmptyDraft &&
-              updated.run.target?.tabId !== undefined &&
-              updated.messages.some((message) => message.role === "user"))
+            selected?.conversation.id === updated.conversation.id
           )
             selectSnapshot(updated);
           setInlineAgent((current) =>
@@ -1622,7 +1641,16 @@ export function PageAgentApp({
         })
         .catch(() => undefined);
     };
-    void Promise.all([browserAgentSource.current(), browserAgentSource.list()])
+    void Promise.all([
+      (async () => {
+        const tabId = await browserAgentSource.getTabId?.();
+        const runId = tabId === undefined ? undefined : await getActiveRun(tabId);
+        return runId
+          ? browserAgentSource.get(runId as AgentSessionSnapshot["run"]["id"])
+          : browserAgentSource.current();
+      })(),
+      browserAgentSource.list(),
+    ])
       .then(async ([current, listed]) => {
         const loadedQueueCounts = await Promise.all(
           listed.map(async ({ run, conversation }) => {
@@ -1662,6 +1690,37 @@ export function PageAgentApp({
     setConversationQueueCount,
     upsertSnapshot,
   ]);
+  useEffect(() => {
+    if (!browserAgentSource?.getTabId) return;
+    let active = true;
+    let version = 0;
+    let unsubscribe: (() => void) | undefined;
+    void browserAgentSource
+      .getTabId()
+      .then((tabId) => {
+        if (!active || tabId === undefined) return;
+        unsubscribe = subscribeActiveRun(tabId, (runId) => {
+          const request = ++version;
+          if (!runId) {
+            selectSnapshot(undefined);
+            return;
+          }
+          void browserAgentSource
+            .get(runId as AgentSessionSnapshot["run"]["id"])
+            .then((snapshot) => {
+              if (active && request === version && snapshot) selectSnapshot(snapshot);
+            })
+            .catch(() => {
+              if (active) setAgentError("无法打开当前会话");
+            });
+        });
+      })
+      .catch(() => undefined);
+    return () => {
+      active = false;
+      unsubscribe?.();
+    };
+  }, [browserAgentSource, selectSnapshot]);
   useEffect(() => {
     tabStatus.update(
       inlineAgent?.session &&
@@ -2196,7 +2255,7 @@ export function PageAgentApp({
           position: positionResearchPopover(bounds, window.innerWidth),
           toolbarPosition: positionResearchPopover(bounds, window.innerWidth, {
             alignment: "left",
-            width: 228,
+            width: 320,
           }),
         };
         const pointerEvent = event.type === "pointerup" ? (event as MouseEvent) : undefined;
@@ -2329,7 +2388,7 @@ export function PageAgentApp({
           environment,
           draft.conversationId,
         );
-        selectSnapshot(started);
+        rememberSelection(started);
         upsertSnapshot(started);
         try {
           await draftController.consume(draft.conversationId, draft.revision, {
@@ -2366,6 +2425,7 @@ export function PageAgentApp({
       providerConfigured,
       pushPageToast,
       selectSnapshot,
+      rememberSelection,
       selection,
       session,
       siteAnnotations,
@@ -3480,7 +3540,7 @@ export function PageAgentApp({
     enabled: agentSource === undefined,
     drafts: draftController,
     onError: setAgentError,
-    transferredAway: closePanel,
+    transferredAway() {},
     async prepareIncoming(conversation, revision, signal) {
       if (pageUiState.snapshot() || !browserAgentSource)
         throw new Error("页面界面已关闭，请刷新网页后重试");
@@ -3528,7 +3588,7 @@ export function PageAgentApp({
       await opening;
       const current =
         selectedSession.current ?? (await browserAgentSource.create(newConversationId));
-      selectSnapshot(current);
+      rememberSelection(current);
       upsertSnapshot(current);
       await draftController.flush(current.conversation.id);
       await editorHandoff.transfer(current.run.id, target);
@@ -3549,7 +3609,7 @@ export function PageAgentApp({
   return (
     <div ref={rootRef} className="wa-root wa-page-root">
       <style>{styles}</style>
-      {uiMode === "mini" && miniHudOpen ? (
+      {uiMode === "mini" && !expandedForApproval && miniHudOpen ? (
         <MiniHud
           messages={messages}
           running={session !== undefined && activeRunStatuses.has(session.run.status)}
@@ -3557,6 +3617,7 @@ export function PageAgentApp({
           launcher={launcher}
           draft={miniDraft}
           approvalPending={pendingApproval !== undefined}
+          {...(providerConfigured === false ? { providerNotConfigured: true as const } : {})}
           error={visibleAgentError}
           onDraftChange={(text) => {
             setMiniDraft(text);
@@ -3587,9 +3648,11 @@ export function PageAgentApp({
             if (session) stopRun(session.run.id);
           }}
           onExpandPanel={() => changeUiMode("full")}
+          onExpandForApproval={expandForApproval}
+          onOpenSettings={openSettings}
         />
       ) : null}
-      {uiMode === "full" && (open || closing) ? (
+      {(uiMode === "full" || expandedForApproval) && (open || closing) ? (
         <div
           className={`wa-page-panel${panelMaximized ? " is-maximized" : ""}`}
           {...(panelInteraction ? { "data-interacting": "" } : {})}
@@ -3622,9 +3685,11 @@ export function PageAgentApp({
                   }
           }
         >
+          {editorHandoff.readOnly ? <div role="status">正在侧栏编辑</div> : null}
           <ChatShell
             editorDisabled={startingHandoff || editorHandoff.busy || editorHandoff.readOnly}
             editorBusy={startingHandoff || editorHandoff.busy || editorHandoff.pending}
+            {...(providerConfigured === false ? { providerNotConfigured: true } : {})}
             {...(editorHandoff.pending ? { editorNotice: "正在确认草稿归属，请稍候…" } : {})}
             {...(editorHandoff.needsRecovery
               ? {
@@ -3789,14 +3854,14 @@ export function PageAgentApp({
             }}
             onSelectConversation={(runId) => {
               const selected = conversations.find(({ run }) => run.id === runId);
-              if (selected) selectSnapshot(selected);
+              if (selected) rememberSelection(selected);
             }}
             onNewConversation={() => {
               setAgentError(undefined);
               void browserAgentSource
                 ?.create()
                 .then((created) => {
-                  selectSnapshot(created);
+                  rememberSelection(created);
                   upsertSnapshot(created);
                 })
                 .catch((error: unknown) => setAgentError(visibleError(error, "无法新建会话")));
@@ -4052,7 +4117,7 @@ export function PageAgentApp({
                 pushPageToast("error", "未找到这段 Inline 对话");
                 return;
               }
-              selectSnapshot(selected);
+              rememberSelection(selected);
               openSurface();
             }}
             onDeleteClip={(entry) => {
@@ -4712,7 +4777,7 @@ export function PageAgentApp({
           onPromote={(response) => {
             openSurface();
             if (visibleInlineAgent.session) {
-              selectSnapshot(visibleInlineAgent.session);
+              rememberSelection(visibleInlineAgent.session);
               upsertSnapshot(visibleInlineAgent.session);
               closeInlineAgent();
               pushPageToast("success", "已打开同一主会话");
@@ -4882,6 +4947,7 @@ export function PageAgentApp({
           onDismissPage={() => {
             pageUiState.dismiss();
             setSettingsOpen(false);
+            setExpandedForApproval(false);
             setOpen(false);
             selectionRef.current = undefined;
             recentSelection.current = undefined;
@@ -4897,7 +4963,7 @@ export function PageAgentApp({
       <PageAgentFab
         position={launcher}
         status={launcherStatus}
-        expanded={uiMode === "full" && open}
+        expanded={(uiMode === "full" || expandedForApproval) && open}
         hiddenTab={!pageVisible}
         holdReady={fabHoldReady}
         onToggle={togglePanel}

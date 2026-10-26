@@ -21,11 +21,18 @@ import {
 import { flushSync } from "react-dom";
 import { ExtensionViewContext } from "../../app/ExtensionShell";
 import { setRpcTargetTab } from "../../platform/messaging/client";
+import { getActiveRun, setActiveRun, subscribeActiveRun } from "../agent/active-run";
 import { type AgentSource, createChromeAgentSource } from "../agent/source";
 import { type ArtifactSource, chromeArtifactSource } from "../artifacts/source";
 import { ChatShell } from "../chat/ChatShell";
 import { ConversationDraftController } from "../chat/draft-controller";
 import { type ConversationDraftSource, chromeConversationDraftSource } from "../chat/draft-source";
+import {
+  PROVIDER_NOT_CONFIGURED_ERROR,
+  PROVIDER_ONBOARDING_ACTION,
+  PROVIDER_ONBOARDING_HINT,
+  PROVIDER_ONBOARDING_TITLE,
+} from "../chat/provider-onboarding";
 import { useConversationApprovalView } from "../chat/use-conversation-approval-view";
 import { useEditorHandoff } from "../chat/use-editor-handoff";
 import { chromeExtensionSource } from "../shell/source";
@@ -125,6 +132,8 @@ export function SidePanelChat({
   const [history, setHistory] = useState<AgentSessionSnapshot[]>([]);
   const [draftConversationId, setDraftConversationId] = useState(newConversationId);
   const [error, setError] = useState<string>();
+  const [loadError, setLoadError] = useState<string>();
+  const [loadRetry, setLoadRetry] = useState(0);
   const [pendingApproval, setPendingApproval] = useState<ToolCall>();
   const [approvalError, setApprovalError] = useState<string>();
   const [stopping, setStopping] = useState(false);
@@ -221,19 +230,21 @@ export function SidePanelChat({
     const readVersion = ++snapshotReadVersion.current;
     setError(undefined);
     setPendingApproval(undefined);
+    setLoadError(undefined);
     if (!source || tab?.id === undefined) return;
     const tabId = tab.id;
     if (loadRequest?.tabId === tabId && loadRequest.empty) return;
     let active = true;
     const requestedRunId = loadRequest?.tabId === tabId ? loadRequest.runId : undefined;
     const saved = requestedRunId ? undefined : visitedTabs.current.get(tabId)?.session;
-    void (
-      requestedRunId
-        ? source.get(requestedRunId)
-        : saved
-          ? source.get(saved.run.id)
-          : source.current()
-    )
+    void (async () => {
+      const activeRunId =
+        typeof chrome !== "undefined" && chrome.storage?.session
+          ? await getActiveRun(tabId)
+          : undefined;
+      const runId = requestedRunId ?? activeRunId ?? saved?.run.id;
+      return runId ? source.get(runId as AgentSessionSnapshot["run"]["id"]) : source.current();
+    })()
       .then((current) => {
         if (
           active &&
@@ -245,12 +256,67 @@ export function SidePanelChat({
           setSession(current ?? saved);
         }
       })
-      .catch(() => undefined);
+      .catch(() => {
+        // 读取失败保留存储的活动任务，只提示可重试，不当作空会话。
+        if (
+          active &&
+          tabRef.current?.id === tabId &&
+          currentReadVersion.current === version &&
+          snapshotReadVersion.current === readVersion
+        )
+          setLoadError("读不到这个标签页的会话");
+      });
     void refreshHistory(tabId);
     return () => {
       active = false;
     };
-  }, [loadRequest, refreshHistory, source, tab?.id]);
+  }, [loadRequest, loadRetry, refreshHistory, source, tab?.id]);
+
+  const retryLoad = useCallback(() => {
+    setLoadError(undefined);
+    setLoadRetry((attempt) => attempt + 1);
+  }, []);
+
+  useEffect(() => {
+    if (
+      typeof chrome === "undefined" ||
+      !chrome.runtime?.onMessage ||
+      tab?.id === undefined ||
+      !source
+    )
+      return;
+    const tabId = tab.id;
+    let active = true;
+    let version = 0;
+    const unsubscribe = subscribeActiveRun(tabId, (runId) => {
+      const request = ++version;
+      ++currentReadVersion.current;
+      if (!runId) {
+        sessionRef.current = undefined;
+        setSession(undefined);
+        setDraftConversationId(newConversationId());
+        return;
+      }
+      void source
+        .get(runId as AgentSessionSnapshot["run"]["id"])
+        .then((snapshot) => {
+          if (!active || request !== version || !snapshot) return;
+          sessionRef.current = snapshot;
+          setSession(snapshot);
+        })
+        .catch(() => {
+          if (active) setError("无法打开当前会话");
+        });
+    });
+    return () => {
+      active = false;
+      unsubscribe();
+    };
+  }, [source, tab?.id]);
+  const rememberRun = useCallback((runId: string | undefined, tabId = tabRef.current?.id) => {
+    if (typeof chrome !== "undefined" && chrome.storage?.session && tabId !== undefined)
+      void setActiveRun(tabId, runId).catch(() => setError("无法同步当前会话"));
+  }, []);
 
   // Stream run updates for the followed tab; coalesce snapshot reloads.
   useEffect(() => {
@@ -386,10 +452,12 @@ export function SidePanelChat({
     void (async () => {
       await preserveCurrentDraft();
       const scoped = agentSource ?? (hasChrome ? createChromeAgentSource(nextTab.id) : undefined);
-      const snapshot = request.kind === "open" ? await scoped?.get(request.run.id) : undefined;
+      const snapshot =
+        request.kind === "open" ? await scoped?.get(request.run.id) : await scoped?.create();
       if (request.kind === "open" && !snapshot) throw new Error("找不到这个会话");
       if (version !== currentReadVersion.current) return;
       switchTarget(nextTab);
+      rememberRun(snapshot?.run.id, nextTab.id);
       setLoadRequest({ tabId: nextTab.id, empty: true });
       sessionRef.current = snapshot;
       setSession(snapshot);
@@ -397,7 +465,15 @@ export function SidePanelChat({
     })()
       .catch((cause: unknown) => setError(errorText(cause, "草稿尚未保存，已保留原任务")))
       .finally(() => setChangingTask(false));
-  }, [agentSource, browsedTab, hasChrome, preserveCurrentDraft, request, switchTarget]);
+  }, [
+    agentSource,
+    browsedTab,
+    hasChrome,
+    preserveCurrentDraft,
+    request,
+    switchTarget,
+    rememberRun,
+  ]);
   const permissionContext = useRef({ tabId: tab?.id, conversationId });
   permissionContext.current = { tabId: tab?.id, conversationId };
   // The side panel has no page document, so the background always rejects a
@@ -445,7 +521,7 @@ export function SidePanelChat({
       if (!source) return false;
       if (editorStatus.current.busy || editorStatus.current.readOnly) return false;
       if (providerConfigured === false) {
-        setError("请先连接模型，再发送指令。草稿已为你保留。");
+        setError(PROVIDER_NOT_CONFIGURED_ERROR);
         return false;
       }
       currentReadVersion.current += 1;
@@ -460,6 +536,7 @@ export function SidePanelChat({
           undefined,
           draft.conversationId,
         );
+        rememberRun(started.run.id, targetId);
         if (tabRef.current?.id === targetId && conversationRef.current === draft.conversationId) {
           sessionRef.current = started;
           setSession(started);
@@ -480,7 +557,7 @@ export function SidePanelChat({
         return false;
       }
     },
-    [draftController, providerConfigured, source],
+    [draftController, providerConfigured, source, rememberRun],
   );
 
   const [queued, setQueued] = useState<QueuedInstruction[]>([]);
@@ -628,15 +705,23 @@ export function SidePanelChat({
   };
   return (
     <section className="wa-sidepanel-chat" aria-label="侧边栏对话">
-      {providerConfigured === false ? (
+      {providerConfigured === false && loadError === undefined ? (
         <div className="wa-sidepanel-onboarding" role="status">
-          <strong>连接模型，开始第一个任务</strong>
-          <span>基础对话与网页操作无需配置其他服务。</span>
+          <strong>{PROVIDER_ONBOARDING_TITLE}</strong>
+          <span>{PROVIDER_ONBOARDING_HINT}</span>
           {onOpenSettings ? (
             <button type="button" onClick={onOpenSettings}>
-              连接模型
+              {PROVIDER_ONBOARDING_ACTION}
             </button>
           ) : null}
+        </div>
+      ) : null}
+      {loadError !== undefined ? (
+        <div className="wa-sidepanel-load-error" role="alert">
+          <span>{loadError}</span>
+          <button type="button" onClick={retryLoad}>
+            重试
+          </button>
         </div>
       ) : null}
       <section className="wa-task-context" aria-label="任务上下文">
@@ -650,6 +735,7 @@ export function SidePanelChat({
           </div>
         ) : null}
       </section>
+      {handoff.readOnly ? <div role="status">正在页面编辑</div> : null}
       <ChatShell
         editorDisabled={editorStatus.current.busy || handoff.readOnly}
         editorBusy={editorStatus.current.busy || handoff.pending}
@@ -690,6 +776,7 @@ export function SidePanelChat({
               if (!snapshot) throw new Error("找不到这个会话");
               sessionRef.current = snapshot;
               setSession(snapshot);
+              rememberRun(snapshot.run.id);
             })
             .catch(() => setError("无法打开会话，原草稿已保留"))
             .finally(() => setChangingTask(false));
@@ -699,12 +786,14 @@ export function SidePanelChat({
           const version = ++currentReadVersion.current;
           setChangingTask(true);
           void preserveCurrentDraft()
-            .then(() => {
+            .then(async () => {
+              const created = await source?.create();
               if (version !== currentReadVersion.current) return;
-              sessionRef.current = undefined;
-              setSession(undefined);
+              rememberRun(created?.run.id);
+              sessionRef.current = created;
+              setSession(created);
               setPendingApproval(undefined);
-              setDraftConversationId(newConversationId());
+              setDraftConversationId(created?.conversation.id ?? newConversationId());
               if (tabRef.current) setLoadRequest({ tabId: tabRef.current.id, empty: true });
             })
             .catch(() => setError("草稿尚未保存，已保留原任务，请重试"))
@@ -756,6 +845,8 @@ export function SidePanelChat({
           if (snapshot.run.target?.tabId === tabRef.current?.id) setSession(snapshot);
         }}
         onOpenSettings={onOpenSettings}
+        // 侧栏已有自己的连接引导和可用 composer；这里只让空会话快捷项带用户去设置。
+        {...(providerConfigured === false ? { routeEmptyChipsToSettings: true } : {})}
         onCompact={
           session
             ? (mode) =>

@@ -1,5 +1,5 @@
 import type { RunMode } from "@web-assist/contracts";
-import { Eye, Play, Shield } from "lucide-react";
+import { Eye, Play, Settings, Shield } from "lucide-react";
 import { useState } from "react";
 import { ActionMenu } from "./ActionMenu";
 
@@ -14,7 +14,7 @@ const options = [
     mode: undefined,
     label: "跟随全局设置",
     description: "使用插件设置中的运行权限",
-    Icon: Shield,
+    Icon: Settings,
   },
   { mode: "read_only", label: "只读", description: "仅允许读取，不修改页面或数据", Icon: Eye },
   {
@@ -52,7 +52,7 @@ export function ConversationPermission({
             type="button"
             className="wa-permission-item"
             role="menuitemradio"
-            title={option.label}
+            aria-label={option.label}
             aria-description={option.description}
             aria-checked={option.mode === mode}
             disabled={disabled || saving}
@@ -72,6 +72,8 @@ export function ConversationPermission({
             }}
           >
             <option.Icon aria-hidden="true" size={16} />
+            <span>{option.label}</span>
+            <small>{option.description}</small>
           </button>
         ))}
       </ActionMenu>
