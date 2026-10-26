@@ -4006,6 +4006,11 @@ mark.wa-research-text.is-pending {
 .wa-settings-shell-section .wa-section-heading {
   margin-bottom: 0.75rem;
 }
+.wa-settings-shell-section .wa-section-heading > svg {
+  width: 18px;
+  height: 18px;
+  flex: none;
+}
 .wa-settings-shell-density {
   display: flex;
   flex-wrap: wrap;
