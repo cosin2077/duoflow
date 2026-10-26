@@ -463,8 +463,8 @@ export function ChatShell({
               <button
                 type="button"
                 className="wa-header-button"
-                aria-label="切换到 迷你对话"
-                title="切换到 迷你对话"
+                aria-label="切换到迷你对话"
+                title="切换到迷你对话"
                 onClick={() => {
                   setLibraryCloseRequest((current) => current + 1);
                   onSwitchToMiniHud();
@@ -688,10 +688,7 @@ export function ChatShell({
       {filesOpen && activeRunId ? (
         <FileWorkspaceDialog runId={activeRunId} onClose={() => setFilesOpen(false)} />
       ) : null}
-      <div
-        className="wa-chat-composer-slot"
-        hidden={editorDisabled || providerNotConfigured}
-      >
+      <div className="wa-chat-composer-slot" hidden={editorDisabled || providerNotConfigured}>
         {draftView && !providerNotConfigured ? (
           <Composer
             permission={permission}

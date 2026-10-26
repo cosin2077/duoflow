@@ -50,6 +50,23 @@ describe("editor handoff recovery", () => {
     await userEvent.setup().click(button);
     expect(retry).toHaveBeenCalledOnce();
   });
+
+  it("switches to mini chat without an extra word space in the accessible name", async () => {
+    const { conversationId, controller } = createDraftTestHarness();
+    const onSwitchToMiniHud = vi.fn();
+    render(
+      <ChatShell
+        conversationId={conversationId}
+        draftController={controller}
+        messages={[]}
+        status="created"
+        onSend={vi.fn()}
+        onSwitchToMiniHud={onSwitchToMiniHud}
+      />,
+    );
+    await userEvent.setup().click(screen.getByRole("button", { name: "切换到迷你对话" }));
+    expect(onSwitchToMiniHud).toHaveBeenCalledOnce();
+  });
 });
 
 function message(role: "user" | "assistant" | "system" | "tool", content: string) {
@@ -2425,9 +2442,7 @@ describe("ChatShell", () => {
     );
 
     expect(screen.getByRole("status")).toHaveTextContent("连接模型，开始第一个任务");
-    expect(
-      screen.queryByPlaceholderText("告诉我你想在这页面上做什么…"),
-    ).not.toBeInTheDocument();
+    expect(screen.queryByPlaceholderText("告诉我你想在这页面上做什么…")).not.toBeInTheDocument();
 
     await user.click(screen.getByRole("button", { name: "总结当前页" }));
 
