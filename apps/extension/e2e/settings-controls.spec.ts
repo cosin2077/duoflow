@@ -103,11 +103,13 @@ test("opens and dismisses every visible settings select without native menus or 
   }
 });
 
-test("retains the native side panel composer when switching settings and chat", async ({
+test("retains the side-panel page composer when switching settings and chat", async ({
   extension,
   providerServer,
 }, testInfo) => {
   await extension.configureProvider(providerServer.primaryUrl);
+  // The harness renders sidepanel.html in a tab; native side-panel sender/RPC
+  // behavior is covered separately by route tests, not by this layout check.
   const sidepanel = await extension.openExtensionPage("sidepanel.html");
   await sidepanel.setViewportSize({ width: 400, height: 800 });
   await extension.page.bringToFront();
