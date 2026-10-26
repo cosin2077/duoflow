@@ -207,8 +207,8 @@ export function MiniHud({
           </div>
         ) : null}
       </div>
-      {providerNotConfigured ? null : (
-        <div className="mini-composer">
+      <div className="mini-composer">
+        {providerNotConfigured ? null : (
           <textarea
             ref={inputRef}
             className="mini-input"
@@ -223,42 +223,28 @@ export function MiniHud({
               if (draft.trim()) onSubmit();
             }}
           />
-          <button
-            type="button"
-            className="mini-action"
-            aria-label="停止任务"
-            title="停止任务"
-            hidden={!running}
-            disabled={stopping}
-            onClick={onStop}
-          >
-            <Square size={14} />
-          </button>
-          <button
-            type="button"
-            className="mini-action"
-            aria-label="切换到完整面板"
-            title="切换到完整面板"
-            onClick={onExpandPanel}
-          >
-            <Maximize2 size={14} />
-          </button>
-        </div>
-      )}
-      {/* 未配置时输入框整体移除，但切回完整面板的入口必须在，否则用户被困在 HUD 里。 */}
-      {providerNotConfigured ? (
-        <div className="mini-composer">
-          <button
-            type="button"
-            className="mini-action"
-            aria-label="切换到完整面板"
-            title="切换到完整面板"
-            onClick={onExpandPanel}
-          >
-            <Maximize2 size={14} />
-          </button>
-        </div>
-      ) : null}
+        )}
+        <button
+          type="button"
+          className="mini-action"
+          aria-label="停止任务"
+          title="停止任务"
+          hidden={!running}
+          disabled={stopping}
+          onClick={onStop}
+        >
+          <Square size={14} />
+        </button>
+        <button
+          type="button"
+          className="mini-action"
+          aria-label="切换到完整面板"
+          title="切换到完整面板"
+          onClick={onExpandPanel}
+        >
+          <Maximize2 size={14} />
+        </button>
+      </div>
     </div>
   );
 }
