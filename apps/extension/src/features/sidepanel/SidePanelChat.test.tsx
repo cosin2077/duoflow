@@ -379,14 +379,19 @@ describe("SidePanelChat", () => {
     );
   });
 
-  it("explains when the followed tab cannot host the agent", async () => {
+  it.each([
+    "The sender document is not registered",
+    "STALE_TARGET: page changed",
+    "STALE_TARGET: approval view closed",
+  ])("explains lost page context without assuming installation: %s", async (message) => {
     const user = userEvent.setup();
     const start = vi.fn(async () => {
-      throw new Error("The sender document is not registered");
+      throw new Error(message);
     });
     render(<SidePanelChat {...props()} agentSource={source({ start })} tabSource={tabs()} />);
     await user.type(await screen.findByRole("textbox", { name: "给 Agent 的指令" }), "hi{Enter}");
-    expect(await screen.findByText(/刷新此页后重试/u)).toBeInTheDocument();
+    expect(await screen.findByText(/页面连接已失效.*回到目标网页/u)).toBeInTheDocument();
+    expect(screen.queryByText(/安装或更新前/u)).not.toBeInTheDocument();
     expect(screen.getByRole("textbox", { name: "给 Agent 的指令" })).toHaveValue("hi");
   });
 

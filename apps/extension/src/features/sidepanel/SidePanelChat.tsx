@@ -27,6 +27,7 @@ import { type ArtifactSource, chromeArtifactSource } from "../artifacts/source";
 import { ChatShell } from "../chat/ChatShell";
 import { ConversationDraftController } from "../chat/draft-controller";
 import { type ConversationDraftSource, chromeConversationDraftSource } from "../chat/draft-source";
+import { PAGE_CONTEXT_ERROR } from "../chat/error-presentation";
 import {
   PROVIDER_NOT_CONFIGURED_ERROR,
   PROVIDER_ONBOARDING_ACTION,
@@ -79,7 +80,7 @@ function unavailablePageHint(rawUrl: string | undefined): string | undefined {
 function errorText(error: unknown, fallback: string): string {
   const message = error instanceof Error ? error.message : "";
   if (/sender document is not registered|STALE_TARGET/i.test(message))
-    return "当前网页尚未连接扩展，可能在安装或更新前已打开。请等待加载完成并刷新此页后重试；输入已保留。";
+    return `${PAGE_CONTEXT_ERROR.summary}。${PAGE_CONTEXT_ERROR.hint}输入已保留。`;
   if (/no active provider|配置.*模型/i.test(message)) return "尚未配置模型，请先在设置中填写 API。";
   return message || fallback;
 }
