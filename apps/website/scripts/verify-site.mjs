@@ -48,6 +48,7 @@ for (const route of routes) {
     `${route} must have the site CSP`,
   );
   const html = await response.text();
+  check(!/deepseek/i.test(html), `${route} must avoid vendor-promotional placeholders`);
   check((html.match(/<h1[\s>]/g) ?? []).length === 1, `${route} must have one main heading`);
   check(html.includes('<link rel="canonical"'), `${route} must have a canonical URL`);
   const ids = [...html.matchAll(/\bid="([^"\s]+)"/g)].map((match) => match[1]);
@@ -87,6 +88,16 @@ for (const locale of ["zh", "en"]) {
     check(html.includes(chineseVersionSentence), `${locale} install must show Chinese versions with release=${Boolean(release)}`);
     if (locale === "en") check(html.includes(englishVersionSentence), `English install must explain versions with release=${Boolean(release)}`);
   }
+}
+for (const [route, warning] of [["/install/", "读取和更改您在所有网站上的数据"], ["/en/install/", "Read and change all your data on all websites"]]) {
+  check(pageBodies.get(route).includes(warning), `${route} must preview Chrome's site-data permission warning`);
+  check(pageBodies.get(route).includes(route.startsWith("/en/") ? "page reading and actions" : "读取网页和执行页面操作"), `${route} must explain the permission`);
+}
+for (const [route, phrase] of [["/install/", "PDF 阅读器"], ["/en/install/", "PDF viewer"]]) {
+  check(pageBodies.get(route).includes(phrase), `${route} must explain PDF page restrictions`);
+}
+for (const [route, warnings] of [["/install/", ["读取您的浏览记录", "显示通知"]], ["/en/install/", ["Read your browsing history", "Display notifications"]]]) {
+  for (const warning of warnings) check(pageBodies.get(route).includes(warning), `${route} must preview ${warning}`);
 }
 const installCopy = pageBodies.get("/install/");
 check(installCopy.includes(chineseVersionSentence), "Install must distinguish distribution and upstream versions");

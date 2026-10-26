@@ -9,6 +9,11 @@ export interface PresentedError {
   settingsRelated: boolean;
 }
 
+export const PAGE_CONTEXT_ERROR = {
+  summary: "页面连接已失效",
+  hint: "请回到目标网页，等待加载完成后重试；仍不可用时刷新页面。",
+};
+
 const RULES: Array<{ test: RegExp; summary: string; hint?: string; settings?: boolean }> = [
   {
     test: /no active provider|未配置.*模型|配置.*模型|missing api key|api key is required/iu,
@@ -62,8 +67,7 @@ const RULES: Array<{ test: RegExp; summary: string; hint?: string; settings?: bo
   },
   {
     test: /sender document is not registered|STALE_TARGET/iu,
-    summary: "当前页面无法运行 Agent",
-    hint: "请刷新页面，或切换到普通网页后重试。",
+    ...PAGE_CONTEXT_ERROR,
   },
 ];
 

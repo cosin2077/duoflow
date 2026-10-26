@@ -21,7 +21,7 @@ it("shows short visible labels without duplicating them as tooltips", () => {
 
   expect(screen.getByText("翻译")).toBeVisible();
   expect(screen.getByText("问这段")).toBeVisible();
-  for (const name of ["翻译选中文本", "询问 Inline Agent"]) {
+  for (const name of ["翻译选中文本", "问这段"]) {
     const button = screen.getByRole("button", { name });
     expect(button).not.toHaveAttribute("title");
     expect(button).not.toHaveAttribute("data-tip");
