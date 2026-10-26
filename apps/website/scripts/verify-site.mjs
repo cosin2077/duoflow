@@ -84,6 +84,10 @@ for (const locale of ["zh", "en"]) {
     if (locale === "en") check(html.includes(englishVersionSentence), `English install must explain versions with release=${Boolean(release)}`);
   }
 }
+for (const [route, warning] of [["/install/", "读取和更改您在所有网站上的数据"], ["/en/install/", "Read and change all your data on all websites"]]) {
+  check(pageBodies.get(route).includes(warning), `${route} must preview Chrome's site-data permission warning`);
+  check(pageBodies.get(route).includes(route.startsWith("/en/") ? "page reading and actions" : "读取网页和执行页面操作"), `${route} must explain the permission`);
+}
 const installCopy = pageBodies.get("/install/");
 check(installCopy.includes("分发包 0.81.2；能力对齐上游 Client 0.81.0。"), "Install must distinguish distribution and upstream versions");
 check(installCopy.includes("未上架商店的提示属于正常情况。<br>更新需要重新解压新版安装包。<br>请勿删除扩展文件夹。"), "Install must open with three setup warnings");
