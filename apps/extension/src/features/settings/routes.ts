@@ -71,8 +71,12 @@ export function registerSettingsRoutes<T extends RpcRouter>(
       "settings.agent.save",
       z.object({ settings: AgentBehaviorSettingsSchema }).strict(),
       async ({ settings: value }) => {
+        const previous = await settings.getSnapshot();
         const snapshot = await settings.saveDomain("agent", value);
-        await services.afterAgentSave?.(value);
+        // Ordinary appearance/behavior saves must not depend on the Agent
+        // workflow or prune conversations. Cleanup is only needed on a decrease.
+        if (value.maxConversations < previous.agent.maxConversations)
+          await services.afterAgentSave?.(value);
         return snapshot;
       },
     )
