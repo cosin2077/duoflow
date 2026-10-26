@@ -48,6 +48,36 @@ function createPort() {
 }
 
 describe("RpcRouter", () => {
+  it("identifies a committed setting when decreasing the limit cannot finish cleanup", async () => {
+    const snapshot = SettingsSnapshotSchema.parse({ providers: { profiles: [] } });
+    const store = {
+      getSnapshot: async () => snapshot,
+      saveProviderProfile: vi.fn(),
+      savePermissions: vi.fn(),
+      saveDomain: vi.fn(async () => snapshot),
+    };
+    const afterAgentSave = vi.fn().mockRejectedValue(new Error("cleanup unavailable"));
+    const router = registerSettingsRoutes(new RpcRouter(), store, {
+      afterAgentSave,
+      countConversations: async () => 0,
+      testProvider: async () => ({ latencyMs: 1 }),
+      loadContext: async () => ({}),
+    });
+    const response = await router.dispatch({
+      version: 1,
+      id: createId("request"),
+      method: "settings.agent.save",
+      params: { settings: { ...snapshot.agent, maxConversations: 5 } },
+    });
+    expect(store.saveDomain).toHaveBeenCalledOnce();
+    expect(response).toMatchObject({
+      ok: false,
+      error: {
+        details: { settingsPersisted: true },
+        message: expect.stringContaining("配置已保存"),
+      },
+    });
+  });
   it("does not fail ordinary global saves because conversation cleanup is unavailable", async () => {
     const snapshot = SettingsSnapshotSchema.parse({ providers: { profiles: [] } });
     const afterAgentSave = vi.fn().mockRejectedValue(new Error("workflow unavailable"));

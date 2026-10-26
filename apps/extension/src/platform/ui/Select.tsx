@@ -57,10 +57,11 @@ export function Select({
   const search = useRef({ text: "", at: 0 });
   const selected = options.findIndex((option) => option.value === value);
   const shown = open && !disabled && options.length > 0;
-  const openAt = (index = selected) => {
-    const found = options.findIndex((option, i) => i >= Math.max(0, index) && !option.disabled);
+  const openAt = (index = selected, direction = 1) => {
+    let found = Math.max(0, index);
+    while (found >= 0 && found < options.length && options[found]?.disabled) found += direction;
     setActive(
-      found < 0
+      found < 0 || found >= options.length
         ? Math.max(
             0,
             options.findIndex((option) => !option.disabled),
@@ -139,7 +140,10 @@ export function Select({
       event.preventDefault();
       event.stopPropagation();
       if (!shown) {
-        openAt(event.key === "End" ? options.length - 1 : selected);
+        openAt(
+          event.key === "Home" ? 0 : event.key === "End" ? options.length - 1 : selected,
+          event.key === "End" || event.key === "ArrowUp" ? -1 : 1,
+        );
         return;
       }
       if (event.key === "Enter" || event.key === " ") {

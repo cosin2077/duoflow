@@ -116,6 +116,7 @@ export function ProviderForm({
     String(agent.maxConversations),
   );
   const saveTimer = useRef<number | undefined>(undefined);
+  const formRef = useRef<HTMLFormElement>(null);
   const pendingSiteDraftKeysRef = useRef<ProviderSiteOverrideKey[]>([]);
   const [pendingSiteDraftKeys, setPendingSiteDraftKeysState] = useState<ProviderSiteOverrideKey[]>(
     [],
@@ -223,6 +224,9 @@ export function ProviderForm({
   };
 
   const parse = (values: ProviderFormValues, silent = false): ProviderProfile | undefined => {
+    // The shared contract normalizes/clamps imported settings. Live edits must
+    // pass the field constraints before entering that import normalization.
+    if (formRef.current && !formRef.current.checkValidity()) return undefined;
     let customHeaders: unknown;
     try {
       customHeaders = values.customHeaders.trim() ? JSON.parse(values.customHeaders) : {};
@@ -405,6 +409,7 @@ export function ProviderForm({
 
   return (
     <form
+      ref={formRef}
       className="wa-provider-form"
       onSubmit={submit}
       onInput={autoSave}
@@ -639,6 +644,7 @@ export function ProviderForm({
           <span>压缩超时</span>
           <NumberInput
             id="wa-compact-timeout"
+            required
             aria-label="压缩超时（秒）"
             type="number"
             min={10}
@@ -657,6 +663,7 @@ export function ProviderForm({
           <span>每站点会话上限</span>
           <NumberInput
             id="wa-conversation-limit"
+            required
             aria-label="最大会话数"
             type="number"
             min={1}
@@ -720,6 +727,7 @@ export function ProviderForm({
           <span>Auto Steering 最大连续次数</span>
           <NumberInput
             id="wa-auto-steering-limit"
+            required
             aria-label="Auto Steering 连续上限"
             type="number"
             min={0}

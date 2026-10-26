@@ -1547,16 +1547,6 @@ input:focus-visible,
   text-align: left;
   cursor: pointer;
 }
-.wa-capability-mode > .wa-select-trigger::after {
-  width: 7px;
-  height: 7px;
-  flex: none;
-  border-right: 1.5px solid currentColor;
-  border-bottom: 1.5px solid currentColor;
-  color: var(--wa-settings-muted);
-  content: "";
-  transform: rotate(45deg) translateY(-2px);
-}
 .wa-capability-transport-indicator {
   position: absolute;
   top: 22px;
@@ -1587,16 +1577,6 @@ input:focus-visible,
   font: 13px / 1.4 var(--wa-font-body);
   text-align: left;
   cursor: pointer;
-}
-.wa-shot-mode > .wa-select-trigger::after {
-  width: 7px;
-  height: 7px;
-  flex: none;
-  border-right: 1.5px solid currentColor;
-  border-bottom: 1.5px solid currentColor;
-  color: var(--wa-settings-muted);
-  content: "";
-  transform: rotate(45deg) translateY(-2px);
 }
 .wa-shot-mode > .wa-select-trigger:disabled {
   cursor: not-allowed;

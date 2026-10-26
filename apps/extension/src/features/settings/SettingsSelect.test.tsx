@@ -10,6 +10,15 @@ const options = [
   { value: "b", label: "Beta" },
 ];
 
+it("starts at the first option when Home opens a closed list", async () => {
+  const user = userEvent.setup();
+  const onChange = vi.fn();
+  render(<SettingsSelect ariaLabel="模式" value="b" options={options} onChange={onChange} />);
+  screen.getByRole("combobox").focus();
+  await user.keyboard("{Home}{Enter}");
+  expect(onChange).toHaveBeenCalledWith("a");
+});
+
 it("opens one custom control, selects by keyboard and returns focus", async () => {
   const user = userEvent.setup();
   const onChange = vi.fn();
