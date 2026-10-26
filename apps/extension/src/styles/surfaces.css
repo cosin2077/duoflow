@@ -20,12 +20,12 @@ body:has(.wa-settings-options) {
 }
 button,
 input,
-select {
+.wa-custom-select {
   font: inherit;
 }
 button:focus-visible,
 input:focus-visible,
-select:focus-visible {
+.wa-custom-select:focus-visible {
   outline: 2px solid var(--wa-accent);
   outline-offset: 2px;
 }
@@ -119,7 +119,7 @@ select:focus-visible {
   border-bottom: 1px solid var(--wa-line);
 }
 .wa-source-search input,
-.wa-source-overlay-editor select,
+.wa-source-overlay-editor .wa-custom-select,
 .wa-source-overlay-editor textarea {
   min-width: 0;
   border: 1px solid var(--wa-line);
@@ -1235,7 +1235,7 @@ select:focus-visible {
   flex: 0 0 min(220px, 36%);
 }
 .wa-field input,
-.wa-field select,
+.wa-field .wa-custom-select,
 .wa-field textarea {
   width: 100%;
   min-width: 0;
@@ -1273,6 +1273,23 @@ select:focus-visible {
 .wa-secret-input {
   position: relative;
   display: block;
+}
+.wa-secret-input:not(:has(.wa-site-toggle)) {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.wa-secret-input:not(:has(.wa-site-toggle)) > input {
+  flex: 1;
+  min-width: 0;
+  width: 100%;
+  padding-right: 10px;
+}
+.wa-secret-input:not(:has(.wa-site-toggle)) > button,
+.wa-secret-input:not(:has(.wa-site-toggle)) > button:active {
+  position: static;
+  flex: none;
+  transform: none;
 }
 .wa-secret-textarea {
   position: relative;
@@ -1500,27 +1517,12 @@ select:focus-visible {
   font-size: 13px;
   line-height: 1.4;
 }
-.wa-capability-mode > select,
+.wa-capability-mode > .wa-custom-select,
 .wa-capability-mode > small {
   grid-column: 2;
 }
 .wa-capability-mode {
   position: relative;
-}
-.wa-select-native {
-  position: absolute;
-  z-index: -1;
-  width: 1px !important;
-  height: 36px !important;
-  min-height: 36px !important;
-  margin: -1px !important;
-  padding: 0 !important;
-  overflow: hidden !important;
-  clip: rect(0 0 0 0) !important;
-  white-space: nowrap !important;
-  border: 0 !important;
-  opacity: 0 !important;
-  pointer-events: none !important;
 }
 .wa-shot-mode {
   position: relative;
@@ -1599,38 +1601,6 @@ select:focus-visible {
 .wa-shot-mode > .wa-select-trigger:disabled {
   cursor: not-allowed;
   opacity: 0.55;
-}
-.wa-select-layer {
-  position: absolute;
-  top: 52px;
-  right: 0;
-  left: 160px;
-  z-index: 2147483647;
-  display: grid;
-  gap: 2px;
-  min-width: 180px;
-  padding: 4px;
-  border: 1px solid var(--wa-settings-line);
-  border-radius: 8px;
-  background: var(--wa-settings-surface);
-  box-shadow: 0 12px 30px rgb(25 28 45 / 20%);
-}
-.wa-shot-mode > .wa-select-layer {
-  top: 42px;
-  right: 0;
-  left: 0;
-}
-.wa-select-option {
-  min-height: 36px;
-  border: 0;
-  border-radius: 6px;
-  padding: 7px 9px;
-  color: var(--wa-settings-text);
-  background: transparent;
-  font-size: 13px;
-  line-height: 1.4;
-  text-align: left;
-  cursor: pointer;
 }
 .wa-capability-list > .wa-switch-line {
   box-sizing: content-box;
@@ -1881,7 +1851,7 @@ select:focus-visible {
   font-size: 13px;
 }
 .wa-provider-form .wa-field input,
-.wa-provider-form .wa-field select,
+.wa-provider-form .wa-field .wa-custom-select,
 .wa-provider-form .wa-field textarea {
   padding: 8px 10px;
   border-radius: 8px;
@@ -1985,7 +1955,7 @@ select:focus-visible {
   grid-row: 1 / span 2;
 }
 .wa-provider-form .wa-field > input,
-.wa-provider-form .wa-field > select,
+.wa-provider-form .wa-field > .wa-custom-select,
 .wa-provider-form .wa-field > .wa-field-control,
 .wa-provider-form .wa-field > .wa-secret-input {
   grid-column: 2;
@@ -3334,7 +3304,7 @@ select:focus-visible {
 }
 .wa-settings-sidepanel .wa-provider-form .wa-field > :is(.wa-field-label, span:first-child),
 .wa-settings-sidepanel .wa-provider-form .wa-field > input,
-.wa-settings-sidepanel .wa-provider-form .wa-field > select,
+.wa-settings-sidepanel .wa-provider-form .wa-field > .wa-custom-select,
 .wa-settings-sidepanel .wa-provider-form .wa-field > .wa-field-control,
 .wa-settings-sidepanel .wa-provider-form .wa-field > .wa-secret-input,
 .wa-settings-sidepanel .wa-provider-form .wa-field > small,
@@ -3543,7 +3513,7 @@ select:focus-visible {
   }
   .wa-provider-form .wa-field > :is(.wa-field-label, span:first-child),
   .wa-provider-form .wa-field > input,
-  .wa-provider-form .wa-field > select,
+  .wa-provider-form .wa-field > .wa-custom-select,
   .wa-provider-form .wa-field > .wa-field-control,
   .wa-provider-form .wa-field > .wa-secret-input,
   .wa-provider-form .wa-field > small,
@@ -3635,7 +3605,7 @@ select:focus-visible {
   }
   .wa-settings-search-wrap input,
   .wa-field input,
-  .wa-field select,
+  .wa-field .wa-custom-select,
   .wa-field textarea,
   .wa-input-f {
     min-height: 44px;
@@ -4065,7 +4035,7 @@ select:focus-visible {
   padding: 4px 12px;
   font-size: 0.75rem;
 }
-.wa-run-site-filter select {
+.wa-run-site-filter .wa-custom-select {
   min-width: 0;
   flex: 1;
 }
@@ -4150,7 +4120,7 @@ select:focus-visible {
   flex-wrap: wrap;
   overflow-x: visible;
 }
-.wa-settings-sidepanel :is(input:not([type="checkbox"]):not([type="radio"]), select, textarea) {
+.wa-settings-sidepanel :is(input:not([type="checkbox"]):not([type="radio"]), .wa-custom-select, textarea) {
   box-sizing: border-box;
   min-width: 0;
   max-width: 100%;

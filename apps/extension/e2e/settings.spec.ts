@@ -1,6 +1,6 @@
 import type { Page } from "@playwright/test";
-
 import { expect, test } from "./fixtures/extension";
+import { selectOption } from "./fixtures/select-option";
 
 const sectionNames = [
   "配置状态",
@@ -240,7 +240,7 @@ test("connects to the HTTP Server while keeping archive ownership separate", asy
   const userServerUrl = `${providerServer.primaryUrl}/remote/assist`;
   try {
     await options.getByLabel("Server 地址").fill(userServerUrl);
-    await options.getByLabel("鉴权方式").selectOption("token");
+    await selectOption(options.getByLabel("鉴权方式"), "token");
     await options.getByLabel("Server Token", { exact: true }).fill("e2e-server-token");
     await expect(options.getByText("所有更改已保存")).toBeVisible();
 

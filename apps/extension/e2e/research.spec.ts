@@ -1,4 +1,5 @@
 import { expect, test } from "./fixtures/extension";
+import { selectOption } from "./fixtures/select-option";
 
 async function selectText(page: import("@playwright/test").Page, selector: string): Promise<void> {
   await page.getByRole("button", { name: "打开 Web Assist" }).waitFor();
@@ -40,7 +41,7 @@ test("persists annotations across reload and supports editing and deletion", asy
   await expect(extension.page.getByText("首次批注")).toBeVisible();
 
   await extension.page.getByRole("button", { name: "编辑注释：Web Assist E2E" }).click();
-  await extension.page.getByRole("combobox", { name: "编辑批注颜色" }).selectOption("blue");
+  await selectOption(extension.page.getByRole("combobox", { name: "编辑批注颜色" }), "blue");
   await extension.page.getByRole("textbox", { name: "编辑批注备注" }).fill("刷新后修改");
   await extension.page.getByRole("button", { name: "保存批注修改" }).click();
   await extension.page.getByRole("button", { name: "关闭批注管理" }).click();

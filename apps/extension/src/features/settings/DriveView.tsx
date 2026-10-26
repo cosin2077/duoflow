@@ -1,6 +1,7 @@
 import type { ServiceSettings } from "@web-assist/contracts";
 import { Cloud, CloudDownload, CloudUpload, Unplug } from "lucide-react";
 import { useEffect, useState } from "react";
+import { Select } from "../../platform/ui/Select";
 
 import type { ArchiveSummary } from "../backup/archive";
 import type { DriveConnectionStatus } from "../drive/contracts";
@@ -260,11 +261,11 @@ export function DriveView({
         </div>
         {archiveAvailable && archiveHistory.length > 0 ? (
           <div className="wa-drive-archive-history">
-            <select
+            <Select
               className="wa-input-f"
               aria-label="选择归档版本"
               value={selectedArchive}
-              onChange={(event) => setSelectedArchive(event.currentTarget.value)}
+              onChange={(value) => setSelectedArchive(value)}
             >
               {archiveHistory.map((archive) => (
                 <option key={archiveSelectionKey(archive)} value={archiveSelectionKey(archive)}>
@@ -272,7 +273,7 @@ export function DriveView({
                   {archive.counts.conversations} 个会话
                 </option>
               ))}
-            </select>
+            </Select>
             {archiveHistory.find((archive) => archiveSelectionKey(archive) === selectedArchive) ? (
               <section className="wa-drive-archive-preview" aria-label="归档预览">
                 {(() => {

@@ -132,7 +132,7 @@ function settingsSaveScope(previous: SettingsSnapshot, next: SettingsSnapshot): 
 function isSettingsEditor(target: EventTarget | null): target is HTMLElement {
   return (
     target instanceof HTMLElement &&
-    target.matches('input,textarea,select,[contenteditable="true"]')
+    target.matches('input,textarea,select,[role="combobox"],[contenteditable="true"]')
   );
 }
 
@@ -216,7 +216,7 @@ export function SettingsView({
       .find(
         (node): node is HTMLElement =>
           node instanceof HTMLElement &&
-          node.matches("input,textarea,select,[contenteditable='true']") &&
+          node.matches("input,textarea,select,[role='combobox'],[contenteditable='true']") &&
           node.closest(".wa-settings-view") !== null,
       );
     if (editor) {

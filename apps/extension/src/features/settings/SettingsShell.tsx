@@ -1,6 +1,7 @@
 import type { ShortcutSettings } from "@web-assist/contracts";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
+import { Select } from "../../platform/ui/Select";
 
 import { useUiRoot } from "../../platform/ui/ui-root";
 import { useManagedDialog } from "../../platform/ui/use-managed-dialog";
@@ -151,7 +152,7 @@ export function SettingsShell({
         .find(
           (node): node is HTMLElement =>
             node instanceof HTMLElement &&
-            node.matches("input,textarea,select,[contenteditable='true']") &&
+            node.matches("input,textarea,select,[role='combobox'],[contenteditable='true']") &&
             node.closest(".wa-settings-shell") !== null,
         );
       if (editor) {
@@ -364,9 +365,7 @@ export function SettingsShell({
                     {mode === "full" ? "完整面板" : "迷你对话"}
                   </button>
                 ))}
-                {settings.agent.uiMode === "mini" ? (
-                  <span>所有网页都改用这种界面</span>
-                ) : null}
+                {settings.agent.uiMode === "mini" ? <span>所有网页都改用这种界面</span> : null}
               </fieldset>
               <fieldset className="wa-settings-shell-density">
                 <legend>界面密度</legend>
@@ -381,22 +380,23 @@ export function SettingsShell({
                   </button>
                 ))}
               </fieldset>
-              <label className="wa-settings-shell-field">
+              <label className="wa-settings-shell-field" htmlFor="wa-shell-history-display">
                 <span>历史消息显示</span>
-                <select
+                <Select
+                  id="wa-shell-history-display"
                   aria-label="历史消息显示"
                   value={settings.agent.historyDisplayMode}
-                  onChange={(event) =>
+                  onChange={(value) =>
                     patch({
                       agent: {
-                        historyDisplayMode: event.currentTarget.value as "context" | "full",
+                        historyDisplayMode: value as "context" | "full",
                       },
                     })
                   }
                 >
                   <option value="context">上下文摘要</option>
                   <option value="full">完整消息</option>
-                </select>
+                </Select>
               </label>
               <label className="wa-settings-shell-check">
                 <input

@@ -1,3 +1,4 @@
+import { selectOption } from "../../../tests/select-option";
 import "@testing-library/jest-dom/vitest";
 
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
@@ -79,6 +80,20 @@ function serverSourceWithDiagnostics(restored: SettingsSnapshot): ServerSource {
 }
 
 describe("SettingsView", () => {
+  it("keeps out-of-range numbers local instead of reporting a global save failure", async () => {
+    const source = sourceFor(snapshot());
+    const user = userEvent.setup();
+    render(<OptionsApp settingsSource={source} />);
+    await user.click(await screen.findByRole("checkbox", { name: "显示高级选项" }));
+    vi.mocked(source.saveAgent).mockClear();
+    const limit = screen.getByLabelText("Auto Steering 连续上限");
+    await user.clear(limit);
+    await user.type(limit, "99");
+    await user.tab();
+    expect(source.saveAgent).not.toHaveBeenCalled();
+    expect(limit).toHaveAttribute("aria-invalid", "true");
+    expect(screen.queryByText("全局配置保存失败，请重试")).toBeNull();
+  });
   it("puts protocol radios before empty model fields and saves the existing provider profile", async () => {
     const source = sourceFor(snapshot());
     const user = userEvent.setup();
@@ -337,7 +352,7 @@ describe("SettingsView", () => {
     const search = await screen.findByLabelText("AnySearch API Key");
     const token = screen.getByLabelText("Server Token");
     expect(search).toHaveAttribute("type", "password");
-    expect(search).toHaveValue("");
+    expect(search).toHaveValue("search-secret");
     expect(token).toHaveAttribute("type", "password");
     expect(token).toHaveValue("");
 
@@ -345,6 +360,10 @@ describe("SettingsView", () => {
     await user.click(screen.getByRole("button", { name: "显示 Server Token" }));
 
     expect(search).toHaveAttribute("type", "text");
+    expect(search).toHaveValue("search-secret");
+    expect(
+      screen.queryByRole("button", { name: "清除 AnySearch API Key" }),
+    ).not.toBeInTheDocument();
     expect(token).toHaveAttribute("type", "text");
   });
 
@@ -369,7 +388,9 @@ describe("SettingsView", () => {
     vi.spyOn(window, "confirm").mockReturnValue(true);
     render(<OptionsApp settingsSource={source} />);
 
-    await user.click(await screen.findByRole("button", { name: "清除 AnySearch API Key" }));
+    const search = await screen.findByLabelText("AnySearch API Key");
+    await user.clear(search);
+    await user.tab();
     await waitFor(() =>
       expect(source.saveServices).toHaveBeenLastCalledWith(
         expect.objectContaining({ search: { apiKey: "" } }),
@@ -383,7 +404,7 @@ describe("SettingsView", () => {
       ),
     );
 
-    await user.selectOptions(screen.getByLabelText("鉴权方式"), "basic");
+    await selectOption(user, screen.getByLabelText("鉴权方式"), "basic");
     const password = await screen.findByLabelText("密码");
     expect(password).toHaveValue("");
     await user.click(screen.getByRole("button", { name: "清除 Server 密码" }));
@@ -436,7 +457,7 @@ describe("SettingsView", () => {
       "placeholder",
       "alt+s",
     );
-    expect(within(section).getByLabelText("截图识别模式")).toHaveDisplayValue("页面内选区");
+    expect(within(section).getByLabelText("截图识别模式")).toHaveTextContent("页面内选区");
     expect(within(section).getByText("选中文本后的快捷操作")).toBeVisible();
     expect(within(section).getByPlaceholderText("alt+t")).toBeVisible();
     expect(within(section).getByPlaceholderText("alt+y")).toBeVisible();
@@ -447,11 +468,9 @@ describe("SettingsView", () => {
         "隐藏脚本的选中操作条，改用上方快捷键；适合微信读书等已有划线/笔记功能的站点。",
       ),
     ).toBeVisible();
-    expect(within(section).getByLabelText("高亮引擎")).toHaveDisplayValue(
-      "mark 标记（兼容性最好）",
-    );
-    expect(within(section).getByLabelText("高亮颜色")).toHaveDisplayValue("柔黄");
-    expect(within(section).getByLabelText("注释默认颜色")).toHaveDisplayValue("柔蓝");
+    expect(within(section).getByLabelText("高亮引擎")).toHaveTextContent("mark 标记（兼容性最好）");
+    expect(within(section).getByLabelText("高亮颜色")).toHaveTextContent("柔黄");
+    expect(within(section).getByLabelText("注释默认颜色")).toHaveTextContent("柔蓝");
   });
 
   it("shows browser control as a separately revoked risky permission", async () => {
@@ -874,7 +893,7 @@ describe("SettingsView", () => {
     expect(source.loadContext).toHaveBeenCalledOnce();
   });
 
-  it("keeps restored AnySearch credentials redacted in the settings input", async () => {
+  it("keeps restored AnySearch credentials masked and available to reveal", async () => {
     const base = snapshot();
     const initial = snapshot({
       services: {
@@ -891,8 +910,8 @@ describe("SettingsView", () => {
     render(<OptionsApp settingsSource={source} serverSource={serverSource} />);
 
     const input = await screen.findByLabelText("AnySearch API Key");
-    expect(input).toHaveValue("");
-    expect(input).toHaveAttribute("placeholder", "已配置，留空保持原值");
+    expect(input).toHaveValue("before-secret");
+    expect(input).toHaveAttribute("type", "password");
     await userEvent.setup().click(screen.getByRole("button", { name: "检测连接" }));
     await waitFor(() =>
       expect(screen.getByRole("button", { name: "从 Server 恢复配置" })).toBeEnabled(),
@@ -900,7 +919,8 @@ describe("SettingsView", () => {
     await userEvent.setup().click(screen.getByRole("button", { name: "从 Server 恢复配置" }));
 
     await waitFor(() => expect(screen.getByText("旧版配置已读取，请迁移到归档中心")).toBeVisible());
-    expect(input).toHaveValue("");
+    expect(input).toHaveValue("restored-secret");
+    expect(input).toHaveAttribute("type", "password");
   });
 
   it("rolls back AnySearch state when saving fails", async () => {
@@ -1011,7 +1031,7 @@ describe("SettingsView", () => {
     expect(requestTransport).toHaveAttribute("aria-disabled", "true");
     expect(requestTransport).toBeDisabled();
 
-    await user.selectOptions(executionMode, "read_only");
+    await selectOption(user, executionMode, "read_only");
     await waitFor(() =>
       expect(source.saveAgent).toHaveBeenCalledWith(
         expect.objectContaining({ executionMode: "read_only" }),
@@ -1051,7 +1071,7 @@ describe("SettingsView", () => {
     await user.clear(capacity);
     await user.type(capacity, "12000");
     await user.tab();
-    await user.selectOptions(screen.getByLabelText("压缩后的历史显示"), "full");
+    await selectOption(user, screen.getByLabelText("压缩后的历史显示"), "full");
 
     await waitFor(() =>
       expect(source.saveAgent).toHaveBeenCalledWith(
@@ -1111,7 +1131,7 @@ describe("SettingsView", () => {
     await user.clear(shortcut);
     await user.type(shortcut, "ctrl+shift+s");
     await user.tab();
-    await user.selectOptions(screen.getByLabelText("截图识别模式"), "screen");
+    await selectOption(user, screen.getByLabelText("截图识别模式"), "screen");
 
     await waitFor(() =>
       expect(source.saveShortcuts).toHaveBeenCalledWith(
@@ -1725,7 +1745,7 @@ describe("SettingsView", () => {
     expect(screen.queryByLabelText("密码")).toBeNull();
     expect(within(authMode).queryByRole("option", { name: /无鉴权/ })).toBeNull();
 
-    await user.selectOptions(authMode, "basic");
+    await selectOption(user, authMode, "basic");
     expect(await screen.findByLabelText("用户名")).toBeVisible();
     expect(screen.getByLabelText("密码")).toBeVisible();
     expect(screen.queryByLabelText("Server Token")).toBeNull();

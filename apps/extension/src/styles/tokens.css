@@ -71,7 +71,7 @@
   margin: 6px 0;
 }
 .wa-task-verification input,
-.wa-task-verification select {
+.wa-task-verification .wa-custom-select {
   display: block;
   width: 100%;
   margin-top: 3px;
@@ -96,7 +96,7 @@
 .wa-root button,
 .wa-root input,
 .wa-root textarea,
-.wa-root select {
+.wa-root .wa-custom-select {
   font: inherit;
   letter-spacing: 0;
   margin: 0;
@@ -3385,7 +3385,7 @@ mark.wa-research-text.is-pending {
   color: var(--wa-ink-soft);
   font-size: 0.72rem;
 }
-.wa-annotation-manager select,
+.wa-annotation-manager .wa-custom-select,
 .wa-annotation-manager textarea {
   width: 100%;
   border: 1px solid var(--wa-line);
@@ -4059,7 +4059,7 @@ mark.wa-research-text.is-pending {
   color: var(--wa-ink-soft);
   font-size: 0.8rem;
 }
-.wa-settings-shell-field select {
+.wa-settings-shell-field .wa-custom-select {
   min-width: 9rem;
   min-height: 2rem;
   border: 1px solid var(--wa-line-strong);
@@ -4410,7 +4410,7 @@ button[aria-busy="true"]:not([data-busy-cancellable]):not([data-busy-label])::af
 }
 .wa-user-input-card input:not([type="checkbox"]),
 .wa-user-input-card textarea,
-.wa-user-input-card select {
+.wa-user-input-card .wa-custom-select {
   width: 100%;
   min-width: 0;
   box-sizing: border-box;
@@ -4472,7 +4472,7 @@ button[aria-busy="true"]:not([data-busy-cancellable]):not([data-busy-label])::af
     min-height: 44px;
   }
   .wa-user-input-card input,
-  .wa-user-input-card select,
+  .wa-user-input-card .wa-custom-select,
   .wa-user-input-card textarea {
     font-size: 16px;
   }
@@ -4963,4 +4963,154 @@ button.is-close[data-tip]:focus-visible::after {
   pointer-events: none;
   transform: translateX(-50%);
   white-space: nowrap;
+}
+
+/* Shared controls: use platform semantics with Web Assist's own appearance. */
+.wa-root .wa-custom-select,
+.wa-settings-view .wa-custom-select {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  min-width: 0;
+  min-height: var(--wa-settings-control-height, 36px);
+  padding: 7px 10px;
+  border: 1px solid var(--wa-line);
+  border-radius: 8px;
+  background: var(--wa-paper-raised);
+  color: var(--wa-ink);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.wa-custom-select > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.wa-custom-select > svg {
+  flex: none;
+  color: var(--wa-ink-soft);
+}
+.wa-custom-select::after {
+  display: none;
+}
+.wa-custom-select:focus-visible,
+.wa-custom-select[aria-expanded="true"] {
+  outline: 2px solid var(--wa-accent);
+  outline-offset: 2px;
+}
+.wa-custom-select:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+.wa-select-portal {
+  position: relative;
+  z-index: 2147483647;
+}
+.wa-select-popup {
+  z-index: 2147483647;
+  box-sizing: border-box;
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 4px;
+  border: 1px solid var(--wa-line);
+  border-radius: 10px;
+  background: var(--wa-paper-raised);
+  color: var(--wa-ink);
+  box-shadow: var(--wa-shadow);
+  font: 13px / 1.5 var(--wa-font-body);
+}
+.wa-select-item {
+  appearance: none;
+  width: 100%;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 10px;
+  min-height: 34px;
+  border-radius: 6px;
+  cursor: pointer;
+}
+.wa-select-item > span {
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+.wa-select-item > svg {
+  flex: none;
+}
+.wa-select-item[data-active="true"] {
+  background: var(--wa-accent-soft);
+}
+.wa-select-item[aria-selected="true"] {
+  color: var(--wa-accent-strong);
+  font-weight: 600;
+}
+.wa-select-item[aria-disabled="true"] {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+:is(.wa-root, .wa-settings-view) input:is([type="checkbox"], [type="radio"]) {
+  appearance: none;
+  -webkit-appearance: none;
+  display: inline-grid;
+  place-content: center;
+  flex: none;
+  width: 16px;
+  height: 16px;
+  min-height: 16px;
+  padding: 0;
+  border: 1px solid var(--wa-line-strong);
+  border-radius: 4px;
+  vertical-align: middle;
+  background: var(--wa-paper-raised);
+  color: var(--wa-on-accent);
+  cursor: pointer;
+}
+:is(.wa-root, .wa-settings-view) input[type="radio"] {
+  border-radius: 50%;
+}
+:is(.wa-root, .wa-settings-view) input:is([type="checkbox"], [type="radio"]):checked {
+  border-color: var(--wa-accent);
+  background: var(--wa-accent);
+}
+:is(.wa-root, .wa-settings-view) input[type="checkbox"]:checked::after {
+  content: "";
+  width: 7px;
+  height: 4px;
+  border-left: 2px solid;
+  border-bottom: 2px solid;
+  transform: rotate(-45deg) translateY(-1px);
+}
+:is(.wa-root, .wa-settings-view) input[type="radio"]:checked::after {
+  content: "";
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
+}
+:is(.wa-root, .wa-settings-view) input:is([type="checkbox"], [type="radio"]):focus-visible {
+  outline: 2px solid var(--wa-accent);
+  outline-offset: 2px;
+}
+:is(.wa-root, .wa-settings-view) input:is([type="checkbox"], [type="radio"]):disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+:is(.wa-root, .wa-settings-view) input[type="number"] {
+  appearance: textfield;
+  -moz-appearance: textfield;
+}
+:is(.wa-root, .wa-settings-view) input[type="number"]::-webkit-inner-spin-button,
+:is(.wa-root, .wa-settings-view) input[type="number"]::-webkit-outer-spin-button {
+  appearance: none;
+  margin: 0;
 }
