@@ -152,7 +152,7 @@ export function ProviderForm({
   });
   const kind = watch("kind");
   const examples = {
-    "openai-compatible": { baseUrl: "https://api.openai.com/v1", model: "gpt-4.1-mini" },
+    "openai-compatible": { baseUrl: "https://api.example.com/v1", model: "your-model-id" },
     anthropic: { baseUrl: "https://api.anthropic.com/v1", model: "claude-sonnet-4-6" },
     gemini: {
       baseUrl: "https://generativelanguage.googleapis.com/v1beta",
@@ -506,7 +506,7 @@ export function ProviderForm({
             />
             {siteToggle("model", "主模型")}
           </span>
-          <small>建议填写非思考的快速模型，日常网页操作响应更快。</small>
+          <small>示例仅说明格式，请填写服务商提供的地址与模型 ID。</small>
         </div>
         <div className="wa-provider-actions">
           <button
