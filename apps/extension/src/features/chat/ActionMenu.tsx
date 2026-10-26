@@ -20,12 +20,13 @@ type ActionButton = ReactElement<{
   children?: ReactNode;
   role?: string;
   "aria-checked"?: boolean;
-  "aria-label"?: string;
+  "aria-label"?: string | undefined;
 }>;
 
 function hasVisibleText(node: ReactNode): boolean {
   return Children.toArray(node).some((child) => {
-    if (typeof child === "string" || typeof child === "number") return String(child).trim().length > 0;
+    if (typeof child === "string" || typeof child === "number")
+      return String(child).trim().length > 0;
     return isValidElement<{ children?: ReactNode }>(child) && hasVisibleText(child.props.children);
   });
 }
@@ -198,7 +199,9 @@ export function ActionMenu({
                   children: (
                     <>
                       {button.props.children}
-                      {hasVisibleText(button.props.children) ? null : <span>{button.props.title}</span>}
+                      {hasVisibleText(button.props.children) ? null : (
+                        <span>{button.props.title}</span>
+                      )}
                     </>
                   ),
                 }),

@@ -58,12 +58,18 @@ export type SidePanelChatRequest =
 function unavailablePageHint(rawUrl: string | undefined): string | undefined {
   if (!rawUrl) return undefined;
   let url: URL;
-  try { url = new URL(rawUrl); } catch { return undefined; }
+  try {
+    url = new URL(rawUrl);
+  } catch {
+    return undefined;
+  }
   const next = "请打开普通网页后重试；如需处理此页内容，请复制文字，在普通网页的对话中粘贴。";
   if (/\.pdf$/i.test(url.pathname) || url.hostname === "mhjfbmdgcfjbbpaeojofohoefgiehjaihj")
     return `Chrome PDF 阅读器不支持页面读取与操作。${next}`;
-  if (url.hostname === "chromewebstore.google.com" ||
-      (url.hostname === "chrome.google.com" && url.pathname.startsWith("/webstore")))
+  if (
+    url.hostname === "chromewebstore.google.com" ||
+    (url.hostname === "chrome.google.com" && url.pathname.startsWith("/webstore"))
+  )
     return `Chrome 扩展商店禁止扩展读取和操作页面。${next}`;
   if (!["http:", "https:", "file:"].includes(url.protocol))
     return `浏览器内部页不支持页面读取与操作。${next}`;
@@ -733,7 +739,9 @@ export function SidePanelChat({
         </div>
       ) : null}
       {unavailablePageHint(tab?.url) ? (
-        <div className="wa-sidepanel-load-error" role="status">{unavailablePageHint(tab?.url)}</div>
+        <div className="wa-sidepanel-load-error" role="status">
+          {unavailablePageHint(tab?.url)}
+        </div>
       ) : null}
       {loadError !== undefined ? (
         <div className="wa-sidepanel-load-error" role="alert">
