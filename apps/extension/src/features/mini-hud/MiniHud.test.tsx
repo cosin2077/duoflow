@@ -153,6 +153,14 @@ describe("MiniHud", () => {
     expect(props.onSubmit).not.toHaveBeenCalled();
   });
 
+  it("keeps stop available for an active run without a configured provider", async () => {
+    const props = setup({ providerNotConfigured: true, running: true });
+    expect(screen.queryByRole("textbox", { name: "给 Agent 的指令" })).not.toBeInTheDocument();
+    await userEvent.setup().click(screen.getByRole("button", { name: "停止任务" }));
+    expect(props.onStop).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole("button", { name: "切换到完整面板" })).toBeVisible();
+  });
+
   it("keeps the composer and hides the guidance while provider state is still loading", () => {
     setup({ providerNotConfigured: undefined });
     expect(screen.queryByText("连接模型，开始第一个任务")).not.toBeInTheDocument();
