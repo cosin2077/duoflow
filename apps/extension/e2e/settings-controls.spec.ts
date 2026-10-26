@@ -107,6 +107,7 @@ test("retains the native side panel composer when switching settings and chat", 
   await extension.configureProvider(providerServer.primaryUrl);
   const sidepanel = await extension.openExtensionPage("sidepanel.html");
   await sidepanel.setViewportSize({ width: 400, height: 800 });
+  await extension.page.bringToFront();
   await sidepanel
     .getByRole("navigation", { name: "Web Assist 导航" })
     .getByRole("button", { name: "对话", exact: true })

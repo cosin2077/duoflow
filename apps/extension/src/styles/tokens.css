@@ -36,6 +36,33 @@
 .wa-root * {
   box-sizing: border-box;
 }
+/* Semantic HTML keeps focus, IME and form behavior; its browser skin is replaced. */
+:where(.wa-root, .wa-settings-view) :where(button) {
+  appearance: none;
+  border: 1px solid var(--wa-line);
+  border-radius: var(--wa-radius-md);
+  padding: 6px 10px;
+  background: var(--wa-paper-raised);
+  color: var(--wa-ink);
+  font: inherit;
+  cursor: pointer;
+}
+:where(.wa-root, .wa-settings-view) :where(button:hover:not(:disabled)) {
+  background: var(--wa-paper-muted);
+}
+:where(.wa-root, .wa-settings-view) :where(button:disabled) {
+  cursor: not-allowed;
+  opacity: 0.55;
+}
+:where(.wa-root, .wa-settings-view) :where(input:not([type="file"]), textarea) {
+  appearance: none;
+  border: 1px solid var(--wa-line);
+  border-radius: var(--wa-radius-md);
+  padding: 8px 10px;
+  color: var(--wa-ink);
+  background: var(--wa-paper-raised);
+  font: inherit;
+}
 .wa-root {
   color: var(--wa-ink);
   font: 14px / 1.65 var(--wa-font-body);
