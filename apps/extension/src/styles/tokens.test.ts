@@ -70,3 +70,11 @@ describe("popover reduced motion", () => {
     expect(block).not.toBeNull();
   });
 });
+
+describe("page settings shell icons", () => {
+  it("sizes the inline settings icon without loading the full surfaces stylesheet", () => {
+    expect(tokens).toMatch(
+      /\.wa-settings-shell-section \.wa-section-heading > svg\s*\{[^}]*width:\s*18px;[^}]*height:\s*18px;/u,
+    );
+  });
+});
