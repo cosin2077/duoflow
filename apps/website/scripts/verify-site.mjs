@@ -88,6 +88,9 @@ for (const [route, warning] of [["/install/", "读取和更改您在所有网站
   check(pageBodies.get(route).includes(warning), `${route} must preview Chrome's site-data permission warning`);
   check(pageBodies.get(route).includes(route.startsWith("/en/") ? "page reading and actions" : "读取网页和执行页面操作"), `${route} must explain the permission`);
 }
+for (const [route, phrase] of [["/install/", "PDF 阅读器"], ["/en/install/", "PDF viewer"]]) {
+  check(pageBodies.get(route).includes(phrase), `${route} must explain PDF page restrictions`);
+}
 const installCopy = pageBodies.get("/install/");
 check(installCopy.includes("分发包 0.81.2；能力对齐上游 Client 0.81.0。"), "Install must distinguish distribution and upstream versions");
 check(installCopy.includes("未上架商店的提示属于正常情况。<br>更新需要重新解压新版安装包。<br>请勿删除扩展文件夹。"), "Install must open with three setup warnings");

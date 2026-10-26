@@ -93,12 +93,12 @@ function source(overrides: Partial<AgentSource>): AgentSource {
   return { ...base, ...overrides } as unknown as AgentSource;
 }
 
-function tabs(): ActiveTabSource & { emit(tab: FollowedTab | undefined): void } {
+function tabs(initial: FollowedTab = { id: 1, title: "Example 页面", url: "https://example.test/" }): ActiveTabSource & { emit(tab: FollowedTab | undefined): void } {
   let listener: (tab: FollowedTab | undefined) => void = () => undefined;
   return {
     follow(next) {
       listener = next;
-      next({ id: 1, title: "Example 页面", url: "https://example.test/" });
+      next(initial);
       return () => undefined;
     },
     emit: (tab) => listener(tab),
@@ -325,6 +325,7 @@ describe("SidePanelChat", () => {
             value: {
               providerConfigured: false,
               historyDisplayMode: "context",
+              uiMode: "full",
               showUsageStats: false,
               maxTurns: 2000,
               contextWindow: 128000,
@@ -383,7 +384,24 @@ describe("SidePanelChat", () => {
     });
     render(<SidePanelChat {...props()} agentSource={source({ start })} tabSource={tabs()} />);
     await user.type(await screen.findByRole("textbox", { name: "给 Agent 的指令" }), "hi{Enter}");
-    expect(await screen.findByText(/当前标签页无法运行 Agent/u)).toBeInTheDocument();
+    expect(await screen.findByText(/刷新此页后重试/u)).toBeInTheDocument();
+    expect(screen.getByRole("textbox", { name: "给 Agent 的指令" })).toHaveValue("hi");
+  });
+
+  it.each([
+    ["chrome://extensions/", "浏览器内部页"],
+    ["https://chromewebstore.google.com/detail/example", "扩展商店"],
+    ["https://chrome.google.com/webstore/detail/example", "扩展商店"],
+    ["https://example.test/manual.PDF?download=1", "PDF"],
+    ["chrome-extension://mhjfbmdgcfjbbpaeojofohoefgiehjaihj/index.html", "PDF"],
+  ])("explains unavailable page %s before a task starts", async (url, label) => {
+    const start = vi.fn();
+    render(<SidePanelChat {...props()} agentSource={source({ start })} tabSource={tabs({ id: 1, url })} />);
+    const notice = await screen.findByText(new RegExp(`${label}.*复制.*粘贴`, "u"));
+    expect(notice).toBeVisible();
+    await userEvent.setup().type(await screen.findByRole("textbox", { name: "给 Agent 的指令" }), "帮我总结{Enter}");
+    expect(start).not.toHaveBeenCalled();
+    expect(screen.getByRole("textbox", { name: "给 Agent 的指令" })).toHaveValue("帮我总结");
   });
 
   it("persists the selected permission on a draft before starting its first task", async () => {
