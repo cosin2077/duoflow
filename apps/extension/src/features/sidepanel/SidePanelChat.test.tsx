@@ -395,7 +395,7 @@ describe("SidePanelChat", () => {
     ["https://chromewebstore.google.com/detail/example", "扩展商店"],
     ["https://chrome.google.com/webstore/detail/example", "扩展商店"],
     ["https://example.test/manual.PDF?download=1", "PDF"],
-    ["chrome-extension://mhjfbmdgcfjbbpaeojofohoefgiehjaihj/index.html", "PDF"],
+    ["chrome-extension://mhjfbmdgcfjbbpaeojofohoefgiehjai/index.html", "PDF"],
   ])("explains unavailable page %s before a task starts", async (url, label) => {
     const start = vi.fn();
     render(
