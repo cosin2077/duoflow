@@ -58,9 +58,9 @@ export function SelectionToolbar({
       </button>
       <button
         type="button"
-        aria-label="询问 Inline Agent"
-        title="询问"
-        data-tip="询问"
+        aria-label="问这段"
+        title="问这段"
+        data-tip="问这段"
         onClick={onAsk}
       >
         <MessageSquareText aria-hidden="true" size={16} />

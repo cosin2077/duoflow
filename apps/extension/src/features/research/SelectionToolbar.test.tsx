@@ -22,5 +22,5 @@ it("shows short visible labels at wide widths while keeping tooltip names", () =
   expect(screen.getByText("翻译")).toBeVisible();
   expect(screen.getByText("问这段")).toBeVisible();
   expect(screen.getByRole("button", { name: "翻译选中文本" })).toHaveAttribute("title", "翻译");
-  expect(screen.getByRole("button", { name: "询问 Inline Agent" })).toHaveAttribute("title", "询问");
+  expect(screen.getByRole("button", { name: "问这段" })).toHaveAttribute("title", "问这段");
 });
