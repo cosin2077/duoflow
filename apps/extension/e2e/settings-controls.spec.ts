@@ -124,10 +124,9 @@ test("retains the side-panel page composer when switching settings and chat", as
     .getByRole("navigation")
     .getByRole("button", { name: "设置", exact: true })
     .click();
-  await sidepanel
-    .getByRole("navigation", { name: "Web Assist 导航" })
-    .getByRole("button", { name: "对话", exact: true })
-    .click();
+  const close = sidepanel.getByRole("button", { name: "关闭设置", exact: true });
+  await expect(close).toHaveCount(1);
+  await close.click();
   await expect(editor).toHaveValue("切换设置后保留的草稿");
   await expect(editor).toBeInViewport();
   await sidepanel.screenshot({ path: testInfo.outputPath("sidepanel-composer.png") });
