@@ -110,6 +110,7 @@ describe("native agent FAB", () => {
     expect(pill?.textContent).toContain("有任务被打断");
     // Anchor carries the FAB coordinates; the pill is a child, so it inherits that origin.
     expect(anchor).toHaveStyle({ left: "900px", top: "760px" });
+    expect(anchor).not.toHaveAttribute("data-snapping");
     expect(anchor?.contains(pill ?? null)).toBe(true);
   });
 
@@ -137,6 +138,7 @@ describe("native agent FAB", () => {
     expect(button.parentElement).toHaveStyle({ left: "64px", top: "82px" });
     pointer(window, "pointerup", 70, 90);
     expect(onPositionChange).toHaveBeenCalledExactlyOnceWith({ x: 24, y: 82 });
+    expect(button.parentElement).toHaveAttribute("data-snapping");
     fireEvent.click(button);
     expect(onToggle).not.toHaveBeenCalled();
   });

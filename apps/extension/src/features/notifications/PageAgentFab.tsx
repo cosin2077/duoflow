@@ -50,6 +50,8 @@ export function PageAgentFab({
   const positionRef = useRef(position);
   positionRef.current = position;
   const [preview, setPreview] = useState<LauncherPosition>();
+  const [snapping, setSnapping] = useState(false);
+  const snapTimer = useRef<number | undefined>(undefined);
   const drag = useRef<
     | {
         id: number;
@@ -74,6 +76,12 @@ export function PageAgentFab({
       if (cancelled || active.moved) suppressClickUntil.current = Date.now() + 500;
       if (!cancelled && active.moved) {
         const snapped = snapLauncher(active.next, viewport());
+        if (snapTimer.current !== undefined) window.clearTimeout(snapTimer.current);
+        setSnapping(true);
+        snapTimer.current = window.setTimeout(() => {
+          snapTimer.current = undefined;
+          setSnapping(false);
+        }, 240);
         onPositionChange(clampLauncherToSafeHeading(snapped, viewport()));
       }
       try {
@@ -89,6 +97,11 @@ export function PageAgentFab({
       const dy = event.clientY - active.y;
       if (!active.moved && Math.hypot(dx, dy) < 4) return;
       active.moved = true;
+      if (snapTimer.current !== undefined) {
+        window.clearTimeout(snapTimer.current);
+        snapTimer.current = undefined;
+      }
+      setSnapping(false);
       active.next = clampLauncherToSafeHeading(
         { x: active.origin.x + dx, y: active.origin.y + dy },
         viewport(),
@@ -127,6 +140,13 @@ export function PageAgentFab({
     };
   }, [onPositionChange]);
 
+  useEffect(
+    () => () => {
+      if (snapTimer.current !== undefined) window.clearTimeout(snapTimer.current);
+    },
+    [],
+  );
+
   const isMobile = typeof window !== "undefined" && window.innerWidth <= 640;
 
   const displayY = isMobile
@@ -159,6 +179,7 @@ export function PageAgentFab({
       data-near-top={displayY < 88 ? "" : undefined}
       data-expanded={expanded ? "" : undefined}
       data-dragging={preview ? "" : undefined}
+      data-snapping={!preview && snapping ? "" : undefined}
       data-explain-ready={holdReady ? "" : undefined}
       data-hidden-tab={hiddenTab ? "" : undefined}
     >

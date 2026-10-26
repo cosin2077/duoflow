@@ -6,6 +6,17 @@
   pointer-events: auto;
   touch-action: none;
 }
+/* Snap after a drag slides to the nearer edge. Dragging itself stays immediate. */
+.wa-fab-anchor[data-snapping] {
+  transition:
+    left 0.22s cubic-bezier(0.2, 0.8, 0.2, 1),
+    top 0.22s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+@media (prefers-reduced-motion: reduce) {
+  .wa-fab-anchor[data-snapping] {
+    transition: none;
+  }
+}
 
 .wa-fab-anchor *,
 .wa-fab-anchor *::before,

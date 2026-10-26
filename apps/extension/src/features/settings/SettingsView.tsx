@@ -1,4 +1,5 @@
 import {
+  AgentBehaviorSettingsSchema,
   type PermissionSettings,
   type ProviderProfile,
   type ProviderSiteOverride,
@@ -433,7 +434,10 @@ export function SettingsView({
 
   const rememberClosePreference = () => {
     const current = settingsRef.current;
-    const agent = { ...current.agent, skipSettingsCloseConfirmation: true };
+    const agent = AgentBehaviorSettingsSchema.parse({
+      ...current.agent,
+      skipSettingsCloseConfirmation: true,
+    });
     setClosePreferenceError(undefined);
     closeAfterSave.current = true;
     savingClosePreference.current = true;
@@ -572,12 +576,11 @@ export function SettingsView({
         onDismiss={(id) => setToasts((current) => dismissPageToast(current, id))}
       />
       <div className="wa-settings-card">
-        {surface === "sidepanel" ? null : (
-          <SettingsHeader
-            version={extensionVersion()}
-            {...(onClose === undefined ? {} : { onClose })}
-          />
-        )}
+        <SettingsHeader
+          version={extensionVersion()}
+          surface={surface}
+          {...(onClose === undefined ? {} : { onClose })}
+        />
         {surface === "sidepanel" ? (
           <div className="wa-sidepanel-settings-actions">
             {onClose ? (
@@ -656,7 +659,10 @@ export function SettingsView({
                     const next = event.currentTarget.checked;
                     showAdvancedDirty.current = true;
                     setShowAdvanced(next);
-                    const agent = { ...settingsRef.current.agent, showAdvancedSettings: next };
+                    const agent = AgentBehaviorSettingsSchema.parse({
+                      ...settingsRef.current.agent,
+                      showAdvancedSettings: next,
+                    });
                     save({ ...settingsRef.current, agent }, settingsSource.saveAgent(agent), true);
                   }}
                 />
@@ -676,7 +682,10 @@ export function SettingsView({
                     type="button"
                     aria-pressed={settings.agent.settingsDensity === value}
                     onClick={() => {
-                      const agent = { ...settings.agent, settingsDensity: value };
+                      const agent = AgentBehaviorSettingsSchema.parse({
+                        ...settings.agent,
+                        settingsDensity: value,
+                      });
                       save({ ...settings, agent }, settingsSource.saveAgent(agent));
                     }}
                   >
@@ -752,9 +761,10 @@ export function SettingsView({
                 onPendingSiteDraftChange={(pending) =>
                   setPendingSiteDrafts((current) => ({ ...current, provider: pending }))
                 }
-                onAgentChange={(agent) =>
-                  save({ ...settings, agent }, settingsSource.saveAgent(agent))
-                }
+                onAgentChange={(agent) => {
+                  const next = AgentBehaviorSettingsSchema.parse(agent);
+                  save({ ...settings, agent: next }, settingsSource.saveAgent(next));
+                }}
                 onSave={(nextProfile) => {
                   return saveProviderProfile(nextProfile);
                 }}
@@ -768,9 +778,10 @@ export function SettingsView({
                 save({ ...settings, capabilities }, settingsSource.saveCapabilities(capabilities))
               }
               onPermissionChange={savePermission}
-              onAgentChange={(agent) =>
-                save({ ...settings, agent }, settingsSource.saveAgent(agent))
-              }
+              onAgentChange={(agent) => {
+                const next = AgentBehaviorSettingsSchema.parse(agent);
+                save({ ...settings, agent: next }, settingsSource.saveAgent(next));
+              }}
             />
             <section
               className="wa-settings-section"
@@ -804,15 +815,17 @@ export function SettingsView({
               onSave={(shortcuts) =>
                 save({ ...settings, shortcuts }, settingsSource.saveShortcuts(shortcuts))
               }
-              onAgentChange={(agent) =>
-                save({ ...settings, agent }, settingsSource.saveAgent(agent))
-              }
+              onAgentChange={(agent) => {
+                const next = AgentBehaviorSettingsSchema.parse(agent);
+                save({ ...settings, agent: next }, settingsSource.saveAgent(next));
+              }}
             />
             <ConversationExportView
               agent={settings.agent}
-              onAgentChange={(agent) =>
-                save({ ...settingsRef.current, agent }, settingsSource.saveAgent(agent))
-              }
+              onAgentChange={(agent) => {
+                const next = AgentBehaviorSettingsSchema.parse(agent);
+                save({ ...settingsRef.current, agent: next }, settingsSource.saveAgent(next));
+              }}
             />
             <TrajectoryView
               settings={settings}
@@ -820,9 +833,10 @@ export function SettingsView({
                 ? {}
                 : { initialConversationId: initialTrajectoryConversationId })}
               initialManagerOpen={initialTrajectoryManagerOpen}
-              onAgentChange={(agent) =>
-                save({ ...settingsRef.current, agent }, settingsSource.saveAgent(agent))
-              }
+              onAgentChange={(agent) => {
+                const next = AgentBehaviorSettingsSchema.parse(agent);
+                save({ ...settingsRef.current, agent: next }, settingsSource.saveAgent(next));
+              }}
             />
             <ReflectionSettings />
             <ExtensionsView
@@ -906,9 +920,10 @@ export function SettingsView({
               permissionAvailability={permissionAvailability}
               agent={settings.agent}
               onPermissionChange={savePermission}
-              onAgentChange={(agent) =>
-                save({ ...settings, agent }, settingsSource.saveAgent(agent))
-              }
+              onAgentChange={(agent) => {
+                const next = AgentBehaviorSettingsSchema.parse(agent);
+                save({ ...settings, agent: next }, settingsSource.saveAgent(next));
+              }}
             />
             <section
               className="wa-settings-section"
