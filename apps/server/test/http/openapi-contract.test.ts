@@ -98,7 +98,9 @@ test("OpenAPI 与 Scalar 使用运行时路由契约并受鉴权保护", async (
   ]) {
     const match = docs.body.match(pattern);
     assert.ok(match, "API 文档应内嵌品牌图像");
-    assert.deepEqual(Buffer.from(match[1], "base64"), expectedLogo);
+    const encoded = match[1];
+    assert.ok(encoded, "API 文档品牌图像应包含 Base64 数据");
+    assert.deepEqual(Buffer.from(encoded, "base64"), expectedLogo);
   }
 });
 
