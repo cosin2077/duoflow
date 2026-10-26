@@ -21,8 +21,8 @@ describe("ActionMenu", () => {
     );
     const trigger = screen.getByRole("button", { name: "会话操作" });
     fireEvent.keyDown(trigger, { key: "ArrowDown" });
-    const first = screen.getByRole("menuitem", { name: /A\s*重命名/u });
-    const last = screen.getByRole("menuitem", { name: /C\s*删除/u });
+    const first = screen.getByRole("menuitem", { name: "重命名" });
+    const last = screen.getByRole("menuitem", { name: "删除" });
     expect(first).toHaveFocus();
     fireEvent.keyDown(first, { key: "ArrowDown" });
     expect(last).toHaveFocus();
@@ -34,6 +34,16 @@ describe("ActionMenu", () => {
     await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
     expect(trigger).toHaveFocus();
     expect(trigger).toHaveAttribute("aria-expanded", "false");
+  });
+  it("announces titled actions once and does not duplicate an existing visible label", () => {
+    render(
+      <ActionMenu label="更多">
+        <button type="button" title="导出"><svg role="img" aria-label="导出" /><span>导出</span></button>
+      </ActionMenu>,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "更多" }));
+    const item = screen.getByRole("menuitem", { name: "导出", exact: true });
+    expect(item).toHaveTextContent(/^导出$/);
   });
   it("lets Tab and Shift+Tab leave the menu without a focus trap", () => {
     render(

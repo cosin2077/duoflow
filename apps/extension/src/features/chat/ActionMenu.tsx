@@ -20,7 +20,15 @@ type ActionButton = ReactElement<{
   children?: ReactNode;
   role?: string;
   "aria-checked"?: boolean;
+  "aria-label"?: string;
 }>;
+
+function hasVisibleText(node: ReactNode): boolean {
+  return Children.toArray(node).some((child) => {
+    if (typeof child === "string" || typeof child === "number") return String(child).trim().length > 0;
+    return isValidElement<{ children?: ReactNode }>(child) && hasVisibleText(child.props.children);
+  });
+}
 
 /** Shared overflow menu; portal avoids clipping by the conversation scroll container. */
 export function ActionMenu({
@@ -185,11 +193,12 @@ export function ActionMenu({
             >
               {buttons.map((button) =>
                 cloneElement(button, {
+                  "aria-label": button.props["aria-label"] ?? button.props.title,
                   role: button.props["aria-checked"] === undefined ? "menuitem" : "menuitemradio",
                   children: (
                     <>
                       {button.props.children}
-                      <span>{button.props.title}</span>
+                      {hasVisibleText(button.props.children) ? null : <span>{button.props.title}</span>}
                     </>
                   ),
                 }),
