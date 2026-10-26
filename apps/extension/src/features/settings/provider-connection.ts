@@ -44,7 +44,6 @@ export async function testProviderConnection(
         messages: [message],
         tools: [],
         maxOutputTokens: 1024,
-        thinking: false,
       },
       controller.signal,
     )) {

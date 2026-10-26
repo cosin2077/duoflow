@@ -46,10 +46,8 @@ describe("testProviderConnection", () => {
       timeoutMs: 1000,
     });
     expect(bodies).toHaveLength(1);
-    expect(bodies[0]).toMatchObject({
-      max_completion_tokens: 1024,
-      thinking: { type: "disabled" },
-    });
+    expect(bodies[0]).toMatchObject({ max_completion_tokens: 1024 });
+    expect(bodies[0]).not.toHaveProperty("thinking");
     expect(bodies[0]).not.toHaveProperty("tools");
     expect(bodies[0]).not.toHaveProperty("temperature");
   });
