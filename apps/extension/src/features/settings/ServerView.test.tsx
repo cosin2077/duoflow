@@ -1,3 +1,4 @@
+import { changeSelect } from "../../../tests/select-option";
 import "@testing-library/jest-dom/vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -95,7 +96,7 @@ describe("ServerView connection lifecycle", () => {
       screen.getByRole("checkbox", { name: "会话变更后自动创建 Archive v5 归档" }),
     ).toBeChecked();
 
-    fireEvent.change(provider, { target: { value: "" } });
+    changeSelect(provider, "");
     expect(onArchiveChange).toHaveBeenCalledWith({ backupProvider: "", autoBackup: false });
   });
 });

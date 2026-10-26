@@ -6,6 +6,7 @@ import type {
 } from "@web-assist/contracts";
 import { Code2, Download, RefreshCw, Search, Trash2 } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
+import { Select } from "../../platform/ui/Select";
 
 import { chromePageSourceUiSource, type PageSourceUiSource } from "./ui-source";
 
@@ -287,14 +288,14 @@ export function PageSourceView({
           <h2 id="source-overlays-title">Overlay</h2>
         </header>
         <div className="wa-source-overlay-editor">
-          <select
+          <Select
             aria-label="Overlay 类型"
             value={overlayKind}
-            onChange={(event) => setOverlayKind(event.currentTarget.value as "css" | "javascript")}
+            onChange={(value) => setOverlayKind(value as "css" | "javascript")}
           >
             <option value="css">CSS</option>
             <option value="javascript">JavaScript</option>
-          </select>
+          </Select>
           <label>
             <input
               type="checkbox"

@@ -1,5 +1,6 @@
 import type { AgentBehaviorSettings } from "@web-assist/contracts";
 import { Download } from "lucide-react";
+import { Select } from "../../platform/ui/Select";
 
 export function ConversationExportView({
   agent,
@@ -19,23 +20,23 @@ export function ConversationExportView({
         <Download aria-hidden="true" />
         <h2 id="conversation-export-title">对话导出</h2>
       </header>
-      <label className="wa-field" data-settings-level="advanced">
+      <label className="wa-field" data-settings-level="advanced" htmlFor="wa-export-format">
         <span className="wa-field-label">导出格式</span>
-        <select
+        <Select
+          id="wa-export-format"
           aria-label="对话导出格式"
           value={agent.conversationExportFormat}
-          onChange={(event) =>
+          onChange={(value) =>
             onAgentChange({
               ...agent,
-              conversationExportFormat: event.currentTarget
-                .value as AgentBehaviorSettings["conversationExportFormat"],
+              conversationExportFormat: value as AgentBehaviorSettings["conversationExportFormat"],
             })
           }
         >
           <option value="json">JSON</option>
           <option value="markdown">Markdown</option>
           <option value="html">HTML</option>
-        </select>
+        </Select>
       </label>
       <label className="wa-check-line" data-settings-level="advanced">
         <input

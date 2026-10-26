@@ -1,3 +1,4 @@
+import { selectOption } from "../../tests/select-option";
 import "@testing-library/jest-dom/vitest";
 
 import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
@@ -45,7 +46,11 @@ describe("side panel task list", () => {
   it("titles tasks by first user message, keeps one row per conversation, hides empty drafts", async () => {
     const { snapshotTaskTitle, visibleTaskRuns } = await import("./SidePanelApp");
     const base = run("completed", 21);
-    const conversation = { id: base.conversationId, title: "新对话", titleSource: "default" as const };
+    const conversation = {
+      id: base.conversationId,
+      title: "新对话",
+      titleSource: "default" as const,
+    };
     expect(
       snapshotTaskTitle({
         conversation,
@@ -53,10 +58,21 @@ describe("side panel task list", () => {
       } as never),
     ).toBe("总结 这个页面");
     expect(
-      snapshotTaskTitle({ conversation: { ...conversation, titleSource: "auto", title: "页面摘要" }, messages: [] } as never),
+      snapshotTaskTitle({
+        conversation: { ...conversation, titleSource: "auto", title: "页面摘要" },
+        messages: [],
+      } as never),
     ).toBe("页面摘要");
-    const older = AgentRunSchema.parse({ ...run("running", 21), conversationId: base.conversationId, updatedAt: 1 });
-    const draft = AgentRunSchema.parse({ ...run("completed", 22), status: "created", target: undefined });
+    const older = AgentRunSchema.parse({
+      ...run("running", 21),
+      conversationId: base.conversationId,
+      updatedAt: 1,
+    });
+    const draft = AgentRunSchema.parse({
+      ...run("completed", 22),
+      status: "created",
+      target: undefined,
+    });
     const visible = visibleTaskRuns([older, base, draft], new Map());
     expect(visible.map((item) => item.id)).toEqual([base.id]);
   });
@@ -144,7 +160,7 @@ describe("SidePanelApp", () => {
     });
     render(<RunsView initialRuns={[a, b]} />);
     expect(screen.getAllByRole("button", { name: /打开任务/ })).toHaveLength(2);
-    await user.selectOptions(screen.getByLabelText("按站点筛选任务"), "news.ycombinator.com");
+    await selectOption(user, screen.getByLabelText("按站点筛选任务"), "news.ycombinator.com");
     expect(screen.getAllByRole("button", { name: /打开任务/ })).toHaveLength(1);
   });
 
