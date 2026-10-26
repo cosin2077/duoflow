@@ -325,6 +325,7 @@ describe("SidePanelChat", () => {
             value: {
               providerConfigured: false,
               historyDisplayMode: "context",
+              uiMode: "full",
               showUsageStats: false,
               maxTurns: 2000,
               contextWindow: 128000,
