@@ -757,7 +757,6 @@ describe("model provider adapters", () => {
           tool_call_id: "provider-call-1",
         },
       ],
-      tools: [],
     });
   });
 

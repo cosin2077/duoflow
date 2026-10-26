@@ -43,8 +43,7 @@ export async function testProviderConnection(
         sessionId: conversationId,
         messages: [message],
         tools: [],
-        maxOutputTokens: 16,
-        temperature: 0,
+        maxOutputTokens: 1024,
       },
       controller.signal,
     )) {

@@ -1,5 +1,6 @@
 import type { ServiceSettings, SettingsSnapshot } from "@web-assist/contracts";
 import { useEffect, useRef, useState } from "react";
+import { Select } from "../../platform/ui/Select";
 
 import { WebAssistIcon } from "../chat/WebAssistIcon";
 import { chromeServerSource, type ServerSource } from "../server/source";
@@ -242,17 +243,15 @@ export function ServerView({
         </div>
       ) : null}
       <div className="wa-server-auth-grid">
-        <select
+        <Select
           className="wa-input-f"
           aria-label="鉴权方式"
           value={server.authMode}
-          onChange={(event) =>
-            update({ authMode: event.currentTarget.value as typeof server.authMode }, true)
-          }
+          onChange={(value) => update({ authMode: value as typeof server.authMode }, true)}
         >
           <option value="token">Bearer Token</option>
           <option value="basic">用户名与密码</option>
-        </select>
+        </Select>
         {server.authMode === "token" ? (
           <div>
             <SecretInput
@@ -321,22 +320,22 @@ export function ServerView({
         <div className="wa-service-archive-settings" data-archive-settings>
           <label className="wa-field" htmlFor="wa-archive-provider">
             <span>Archive v5 自动备份目标</span>
-            <select
+            <Select
               id="wa-archive-provider"
               className="wa-input-f"
               value={archive.backupProvider}
-              onChange={(event) =>
+              onChange={(value) =>
                 onArchiveChange?.({
                   ...archive,
-                  backupProvider: event.currentTarget.value as typeof archive.backupProvider,
-                  ...(event.currentTarget.value === "" ? { autoBackup: false } : {}),
+                  backupProvider: value as typeof archive.backupProvider,
+                  ...(value === "" ? { autoBackup: false } : {}),
                 })
               }
             >
               <option value="">关闭自动归档</option>
               <option value="drive">Google Drive</option>
               <option value="server">Web Assist Server</option>
-            </select>
+            </Select>
           </label>
           <label className="wa-check-line wa-service-check">
             <input

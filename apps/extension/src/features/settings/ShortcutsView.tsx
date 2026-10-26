@@ -3,6 +3,7 @@ import {
   type ShortcutSettings,
   ShortcutSettingsSchema,
 } from "@web-assist/contracts";
+import { Select } from "../../platform/ui/Select";
 import { WebAssistIcon } from "../chat/WebAssistIcon";
 import { SettingsSelect } from "./SettingsSelect";
 import { SiteOverrideButton } from "./SiteOverrideButton";
@@ -218,55 +219,47 @@ export function ShortcutsView({
       <div className="wa-select-grid" data-settings-level="advanced">
         <div className="wa-select-field">
           <label htmlFor="wa-highlight-engine">高亮引擎</label>
-          <select
+          <Select
             id="wa-highlight-engine"
             className="wa-input-f"
             value={draft.highlightEngine}
-            onChange={(event) =>
-              commit(
-                "highlightEngine",
-                event.currentTarget.value as ShortcutSettings["highlightEngine"],
-              )
+            onChange={(value) =>
+              commit("highlightEngine", value as ShortcutSettings["highlightEngine"])
             }
           >
             <option value="mark">mark 标记（兼容性最好）</option>
             <option value="highlight">CSS Highlight（零 DOM 污染）</option>
-          </select>
+          </Select>
         </div>
         <div className="wa-select-field">
           <label htmlFor="wa-highlight-color">高亮颜色</label>
-          <select
+          <Select
             id="wa-highlight-color"
             className="wa-input-f"
             value={draft.highlightColor}
-            onChange={(event) =>
-              commit(
-                "highlightColor",
-                event.currentTarget.value as ShortcutSettings["highlightColor"],
-              )
+            onChange={(value) =>
+              commit("highlightColor", value as ShortcutSettings["highlightColor"])
             }
           >
             <option value="yellow">柔黄</option>
             <option value="green">柔绿</option>
             <option value="blue">柔蓝</option>
             <option value="pink">柔粉</option>
-          </select>
+          </Select>
         </div>
         <div className="wa-select-field">
           <label htmlFor="wa-note-color">注释默认颜色</label>
-          <select
+          <Select
             id="wa-note-color"
             className="wa-input-f"
             value={draft.noteColor}
-            onChange={(event) =>
-              commit("noteColor", event.currentTarget.value as ShortcutSettings["noteColor"])
-            }
+            onChange={(value) => commit("noteColor", value as ShortcutSettings["noteColor"])}
           >
             <option value="yellow">柔黄</option>
             <option value="green">柔绿</option>
             <option value="blue">柔蓝</option>
             <option value="pink">柔粉</option>
-          </select>
+          </Select>
         </div>
       </div>
     </section>

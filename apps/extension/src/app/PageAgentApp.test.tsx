@@ -1,3 +1,4 @@
+import { selectOption } from "../../tests/select-option";
 import "@testing-library/jest-dom/vitest";
 
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
@@ -3187,7 +3188,7 @@ describe("PageAgentApp agent workflow", () => {
     await user.click(await screen.findByRole("button", { name: "工作台" }));
     await user.click(screen.getByRole("tab", { name: "摘录" }));
     await user.click(screen.getByRole("button", { name: "编辑注释：目标文本" }));
-    await user.selectOptions(screen.getByRole("combobox", { name: "编辑批注颜色" }), "blue");
+    await selectOption(user, screen.getByRole("combobox", { name: "编辑批注颜色" }), "blue");
     const note = screen.getByRole("textbox", { name: "编辑批注备注" });
     await user.clear(note);
     await user.type(note, "新备注");

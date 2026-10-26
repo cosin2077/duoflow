@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import { expect, test } from "./fixtures/extension";
+import { selectOption } from "./fixtures/select-option";
 
 test("keeps model-completed work failed until independent page evidence exists", async ({
   extension,
@@ -61,7 +62,7 @@ test("verifies actual created file bytes under the current conversation instead 
     await page.getByRole("button", { name: "批准并继续", exact: true }).click();
     await expect(page.getByText("文件已生成", { exact: true })).toBeVisible();
     await page.locator(".wa-task-verification summary").click();
-    await page.getByLabel("验收方式", { exact: true }).selectOption("file_sha256");
+    await selectOption(page.getByLabel("验收方式", { exact: true }), "file_sha256");
     await page.getByLabel("当前会话文件路径", { exact: true }).fill("outputs/outcome.txt");
     await page.getByLabel("预期SHA-256", { exact: true }).fill(sha256);
     await page.getByRole("button", { name: "添加条件", exact: true }).click();

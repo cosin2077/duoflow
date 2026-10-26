@@ -7,6 +7,7 @@ import {
   SettingsSnapshotSchema,
 } from "@web-assist/contracts";
 import { useEffect, useRef, useState } from "react";
+import { RpcClientError } from "../../platform/messaging/client";
 import { deepActiveElement } from "../../platform/ui/ui-root";
 import { useSettingsEscape } from "../../platform/ui/use-managed-dialog";
 import { WebAssistIcon } from "../chat/WebAssistIcon";
@@ -133,7 +134,7 @@ function settingsSaveScope(previous: SettingsSnapshot, next: SettingsSnapshot): 
 function isSettingsEditor(target: EventTarget | null): target is HTMLElement {
   return (
     target instanceof HTMLElement &&
-    target.matches('input,textarea,select,[contenteditable="true"]')
+    target.matches('input,textarea,select,[role="combobox"],[contenteditable="true"]')
   );
 }
 
@@ -217,7 +218,7 @@ export function SettingsView({
       .find(
         (node): node is HTMLElement =>
           node instanceof HTMLElement &&
-          node.matches("input,textarea,select,[contenteditable='true']") &&
+          node.matches("input,textarea,select,[role='combobox'],[contenteditable='true']") &&
           node.closest(".wa-settings-view") !== null,
       );
     if (editor) {
@@ -395,8 +396,36 @@ export function SettingsView({
           }),
         );
       })
-      .catch((cause: unknown) => {
+      .catch(async (cause: unknown) => {
         pendingSaves.current.delete(operation);
+        if (cause instanceof RpcClientError && cause.details?.settingsPersisted === true) {
+          const persisted = await settingsSource
+            .load()
+            .catch(() => queuedExternalSettings.current ?? optimistic);
+          if (sequence !== saveSequence.current) return;
+          saving.current = false;
+          showAdvancedDirty.current = false;
+          savingClosePreference.current = false;
+          queuedExternalSettings.current = undefined;
+          settingsRef.current = persisted;
+          setSettings(persisted);
+          if (syncAdvanced) setShowAdvanced(persisted.agent.showAdvancedSettings);
+          setSaveState("saved");
+          setError(cause.message);
+          setToasts((current) =>
+            upsertPageToast(current, {
+              id: `settings:${sequence}:cleanup`,
+              key: "settings-save",
+              kind: "warning",
+              title: cause.message,
+            }),
+          );
+          if (closeAfterSave.current && pendingSaves.current.size === 0) {
+            closeAfterSave.current = false;
+            onCloseRef.current();
+          }
+          return;
+        }
         if (closeAfterSave.current || operation === closePreferenceOperation.current) {
           setClosePreferenceError(
             operation === closePreferenceOperation.current

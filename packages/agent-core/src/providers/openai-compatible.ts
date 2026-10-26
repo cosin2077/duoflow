@@ -259,14 +259,18 @@ export class OpenAiCompatibleProvider implements ModelProvider {
             stream_options: { include_usage: true },
             ...(request.thinking === false ? { thinking: { type: "disabled" } } : {}),
             messages: request.messages.map(openAiMessage),
-            tools: request.tools.map((tool) => ({
-              type: "function",
-              function: {
-                name: tool.name,
-                description: tool.description,
-                parameters: sanitizeToolSchema(tool.parameters),
-              },
-            })),
+            ...(request.tools.length === 0
+              ? {}
+              : {
+                  tools: request.tools.map((tool) => ({
+                    type: "function",
+                    function: {
+                      name: tool.name,
+                      description: tool.description,
+                      parameters: sanitizeToolSchema(tool.parameters),
+                    },
+                  })),
+                }),
             ...(request.maxOutputTokens === undefined
               ? {}
               : { [outputTokenParameter]: request.maxOutputTokens }),

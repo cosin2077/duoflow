@@ -33,6 +33,7 @@ import {
   type SidePanelIntent,
   type SidePanelIntentSource,
 } from "../platform/side-panel-intent";
+import { Select } from "../platform/ui/Select";
 import { ExtensionShell, type ExtensionView } from "./ExtensionShell";
 import { OptionsApp } from "./OptionsApp";
 
@@ -303,12 +304,13 @@ export function RunsView({
         </div>
       ) : null}
       {sites.length > 1 ? (
-        <label className="wa-run-site-filter">
+        <label className="wa-run-site-filter" htmlFor="wa-run-site-filter">
           <span>站点</span>
-          <select
+          <Select
+            id="wa-run-site-filter"
             aria-label="按站点筛选任务"
             value={siteFilter}
-            onChange={(event) => setSiteFilter(event.currentTarget.value)}
+            onChange={(value) => setSiteFilter(value)}
           >
             <option value="">全部站点（{allVisibleRuns.length}）</option>
             {sites.map((site) => (
@@ -316,7 +318,7 @@ export function RunsView({
                 {site}（{allVisibleRuns.filter((run) => runHost(run) === site).length}）
               </option>
             ))}
-          </select>
+          </Select>
         </label>
       ) : null}
       {actionError ? (
