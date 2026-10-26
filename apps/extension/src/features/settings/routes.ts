@@ -1,6 +1,7 @@
 import {
   AgentBehaviorSettingsSchema,
   CapabilitySettingsSchema,
+  domainError,
   ExtensionSettingsSchema,
   PageLayoutSettingsSchema,
   PermissionSettingsSchema,
@@ -71,8 +72,22 @@ export function registerSettingsRoutes<T extends RpcRouter>(
       "settings.agent.save",
       z.object({ settings: AgentBehaviorSettingsSchema }).strict(),
       async ({ settings: value }) => {
+        const previous = await settings.getSnapshot();
         const snapshot = await settings.saveDomain("agent", value);
-        await services.afterAgentSave?.(value);
+        // Ordinary appearance/behavior saves must not depend on the Agent
+        // workflow or prune conversations. Cleanup is only needed on a decrease.
+        if (value.maxConversations < previous.agent.maxConversations) {
+          try {
+            await services.afterAgentSave?.(value);
+          } catch {
+            throw domainError(
+              "INTERNAL",
+              "配置已保存，但会话清理未完成；下次创建会话时会重试。",
+              false,
+              { settingsPersisted: true },
+            );
+          }
+        }
         return snapshot;
       },
     )

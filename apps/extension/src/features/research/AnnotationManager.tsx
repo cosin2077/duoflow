@@ -1,6 +1,7 @@
 import type { AnnotationColor, AnnotationRecord } from "@web-assist/contracts";
 import { Save, Trash2, X } from "lucide-react";
 import { useState } from "react";
+import { Select } from "../../platform/ui/Select";
 import { useManagedDialog } from "../../platform/ui/use-managed-dialog";
 
 const colors: AnnotationColor[] = ["yellow", "pink", "red", "blue", "green"];
@@ -72,19 +73,20 @@ export function AnnotationManager({
             setEditing(undefined);
           }}
         >
-          <label>
+          <label htmlFor="wa-annotation-color">
             颜色
-            <select
+            <Select
+              id="wa-annotation-color"
               aria-label="编辑批注颜色"
               value={color}
-              onChange={(event) => setColor(event.currentTarget.value as AnnotationColor)}
+              onChange={(value) => setColor(value as AnnotationColor)}
             >
               {colors.map((value) => (
                 <option key={value} value={value}>
                   {value}
                 </option>
               ))}
-            </select>
+            </Select>
           </label>
           <label>
             备注

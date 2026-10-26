@@ -2,6 +2,7 @@ import type { AgentBehaviorSettings, SettingsSnapshot } from "@web-assist/contra
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { TrajectoryTraceRecord } from "../../platform/storage/database";
 import { WebAssistDatabase } from "../../platform/storage/database";
+import { Select } from "../../platform/ui/Select";
 import { useManagedDialog } from "../../platform/ui/use-managed-dialog";
 import { WebAssistIcon } from "../chat/WebAssistIcon";
 import { buildTrajectoryZip, trajectoryFilename } from "../trajectory/export";
@@ -203,16 +204,14 @@ export function TrajectoryView({
           存储范围
         </label>
         <div className="wa-field-control">
-          <select
+          <Select
             id="wa-trajectory-scope"
             value={settings.agent.trajectoryScope}
-            onChange={(event) =>
-              updateAgent({ trajectoryScope: event.currentTarget.value as "site" | "global" })
-            }
+            onChange={(value) => updateAgent({ trajectoryScope: value as "site" | "global" })}
           >
             <option value="site">按站点保存</option>
             <option value="global">全站集中保存</option>
-          </select>
+          </Select>
           <small>切换范围仅影响新运行。</small>
         </div>
       </div>
@@ -414,16 +413,17 @@ function TrajectoryManagerDialog({
         </header>
         <div className="wa-trajectory-manager">
           <div className="wa-trajectory-manager-filters">
-            <label className="wa-field">
+            <label className="wa-field" htmlFor="wa-trajectory-manager-scope">
               <span className="wa-sr-only">查看范围</span>
-              <select
+              <Select
+                id="wa-trajectory-manager-scope"
                 aria-label="查看范围"
                 value={scope}
-                onChange={(event) => onScopeChange(event.currentTarget.value as "site" | "global")}
+                onChange={(value) => onScopeChange(value as "site" | "global")}
               >
                 <option value="site">按站点保存</option>
                 <option value="global">全站集中保存</option>
-              </select>
+              </Select>
             </label>
             <label className="wa-field wa-trajectory-search">
               <span className="wa-sr-only">筛选执行轨迹</span>

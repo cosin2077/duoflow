@@ -10,6 +10,8 @@ import {
 } from "@web-assist/contracts";
 import { type FocusEvent, type FormEvent, useEffect, useRef, useState } from "react";
 import { useForm } from "react-hook-form";
+import { NumberInput } from "../../platform/ui/NumberInput";
+import { Select } from "../../platform/ui/Select";
 import type { ProviderConnectionResult } from "./contracts";
 import { SecretInput } from "./SecretInput";
 import { SecretTextarea } from "./SecretTextarea";
@@ -104,8 +106,6 @@ export function ProviderForm({
 }) {
   const [clearApiKey, setClearApiKey] = useState(false);
   const clearApiKeyRef = useRef(false);
-  const [searchSecretDraft, setSearchSecretDraft] = useState("");
-  const searchSecretResetSignalRef = useRef(resetSignal);
   const profileIdRef = useRef(profile?.id);
   const previousProfileRef = useRef(profile);
   const resetSignalRef = useRef(resetSignal);
@@ -116,6 +116,7 @@ export function ProviderForm({
     String(agent.maxConversations),
   );
   const saveTimer = useRef<number | undefined>(undefined);
+  const formRef = useRef<HTMLFormElement>(null);
   const pendingSiteDraftKeysRef = useRef<ProviderSiteOverrideKey[]>([]);
   const [pendingSiteDraftKeys, setPendingSiteDraftKeysState] = useState<ProviderSiteOverrideKey[]>(
     [],
@@ -199,11 +200,6 @@ export function ProviderForm({
   useEffect(() => {
     setMaxConversationsDraft(String(agent.maxConversations));
   }, [agent.maxConversations]);
-  useEffect(() => {
-    if (searchSecretResetSignalRef.current === resetSignal) return;
-    searchSecretResetSignalRef.current = resetSignal;
-    setSearchSecretDraft("");
-  }, [resetSignal]);
 
   const cancelAutoSave = () => {
     if (saveTimer.current === undefined) return;
@@ -228,6 +224,9 @@ export function ProviderForm({
   };
 
   const parse = (values: ProviderFormValues, silent = false): ProviderProfile | undefined => {
+    // The shared contract normalizes/clamps imported settings. Live edits must
+    // pass the field constraints before entering that import normalization.
+    if (formRef.current && !formRef.current.checkValidity()) return undefined;
     let customHeaders: unknown;
     try {
       customHeaders = values.customHeaders.trim() ? JSON.parse(values.customHeaders) : {};
@@ -307,12 +306,6 @@ export function ProviderForm({
     setClearApiKey(true);
     setValue("apiKey", "", { shouldDirty: true });
     scheduleAutoSave();
-  };
-  const clearSearchApiKey = () => {
-    if (!window.confirm("确认清除 AnySearch API Key？搜索功能将停止工作。")) return;
-    setSearchSecretDraft("");
-    setSearchDraft({ apiKey: "" });
-    flushSearch();
   };
   const autoSave = (event: FormEvent<HTMLFormElement>) => {
     if (!(event.target instanceof HTMLElement) || !event.target.dataset.providerField) return;
@@ -416,6 +409,7 @@ export function ProviderForm({
 
   return (
     <form
+      ref={formRef}
       className="wa-provider-form"
       onSubmit={submit}
       onInput={autoSave}
@@ -605,26 +599,20 @@ export function ProviderForm({
             label="AnySearch API Key"
             autoComplete="new-password"
             configured={Boolean(searchDraft.apiKey)}
-            onClear={clearSearchApiKey}
-            value={searchSecretDraft}
-            placeholder={searchDraft.apiKey ? "已配置，留空保持原值" : "未配置"}
+            value={searchDraft.apiKey}
+            placeholder="未配置"
             onChange={(event) => {
               const next = event.currentTarget.value;
-              setSearchSecretDraft(next);
-              if (next) setSearchDraft({ apiKey: next });
+              setSearchDraft({ apiKey: next });
             }}
-            onBlur={() => {
-              if (searchSecretDraft) {
-                flushSearch();
-                setSearchSecretDraft("");
-              }
-            }}
+            onBlur={() => flushSearch()}
           />
           <small>多个 Key 用逗号分隔，限流时自动轮换。仅保存在本地。</small>
         </label>
-        <label className="wa-field" data-settings-level="advanced">
+        <label className="wa-field" data-settings-level="advanced" htmlFor="wa-context-window">
           <span>Context 窗口</span>
-          <input
+          <NumberInput
+            id="wa-context-window"
             aria-label="Context 窗口"
             aria-invalid={Boolean(errors.contextWindow)}
             data-provider-field="true"
@@ -635,9 +623,10 @@ export function ProviderForm({
           />
           <small>token，0 或留空为默认 100 万；超过窗口 80% 自动压缩历史。</small>
         </label>
-        <label className="wa-field" data-settings-level="advanced">
+        <label className="wa-field" data-settings-level="advanced" htmlFor="wa-output-limit">
           <span>单轮输出上限</span>
-          <input
+          <NumberInput
+            id="wa-output-limit"
             aria-label="单轮输出上限"
             aria-invalid={Boolean(errors.maxOutputTokens)}
             data-provider-field="true"
@@ -651,9 +640,11 @@ export function ProviderForm({
             20%。请按模型服务支持的输出上限设置；下一次运行生效。
           </small>
         </label>
-        <label className="wa-field" data-settings-level="advanced">
+        <label className="wa-field" data-settings-level="advanced" htmlFor="wa-compact-timeout">
           <span>压缩超时</span>
-          <input
+          <NumberInput
+            id="wa-compact-timeout"
+            required
             aria-label="压缩超时（秒）"
             type="number"
             min={10}
@@ -668,9 +659,11 @@ export function ProviderForm({
           />
           <small>秒，范围 10–3600，默认 300；单次历史压缩的总时限。大历史/慢模型可调大。</small>
         </label>
-        <label className="wa-field" data-settings-level="advanced">
+        <label className="wa-field" data-settings-level="advanced" htmlFor="wa-conversation-limit">
           <span>每站点会话上限</span>
-          <input
+          <NumberInput
+            id="wa-conversation-limit"
+            required
             aria-label="最大会话数"
             type="number"
             min={1}
@@ -700,22 +693,22 @@ export function ProviderForm({
           />
           <small>当前 origin 最多保存的独立主会话数，默认 10000；调低并触发删除时会先确认。</small>
         </label>
-        <label className="wa-field" data-settings-level="advanced">
+        <label className="wa-field" data-settings-level="advanced" htmlFor="wa-history-display">
           <span>压缩后的历史显示</span>
-          <select
+          <Select
+            id="wa-history-display"
             aria-label="压缩后的历史显示"
             value={agent.historyDisplayMode}
-            onChange={(event) =>
+            onChange={(value) =>
               onAgentChange({
                 ...agent,
-                historyDisplayMode: event.currentTarget
-                  .value as AgentBehaviorSettings["historyDisplayMode"],
+                historyDisplayMode: value as AgentBehaviorSettings["historyDisplayMode"],
               })
             }
           >
             <option value="context">模型上下文（推荐）</option>
             <option value="full">完整历史</option>
-          </select>
+          </Select>
           <small>模型上下文显示摘要与近期原文；完整历史仍按每批 100 条渐进加载。</small>
         </label>
         <label className="wa-field" data-settings-level="advanced">
@@ -730,9 +723,11 @@ export function ProviderForm({
           />
           <small>对话停止时判断是否继续所用的轻量模型（可选）；留空用主模型。</small>
         </label>
-        <label className="wa-field" data-settings-level="advanced">
+        <label className="wa-field" data-settings-level="advanced" htmlFor="wa-auto-steering-limit">
           <span>Auto Steering 最大连续次数</span>
-          <input
+          <NumberInput
+            id="wa-auto-steering-limit"
+            required
             aria-label="Auto Steering 连续上限"
             type="number"
             min={0}

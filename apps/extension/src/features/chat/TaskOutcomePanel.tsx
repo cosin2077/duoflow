@@ -1,5 +1,6 @@
 import type { RunId } from "@web-assist/contracts";
 import { useEffect, useId, useRef, useState } from "react";
+import { Select } from "../../platform/ui/Select";
 import type { AgentSource } from "../agent/source";
 import { TaskCriteriaSchema, type TaskCriterion, type TaskOutcome } from "../agent/task-outcome";
 
@@ -111,18 +112,18 @@ function TaskOutcomeSession({ runId, source }: { runId: RunId; source: AgentSour
       </summary>
       <p>每项条件从实际页面或持久数据重新读取。未指定条件或证据不足时保持未确认。</p>
       <label htmlFor={`${id}-kind`}>验收方式</label>
-      <select
+      <Select
         id={`${id}-kind`}
         value={kind}
         disabled={busy || loading}
-        onChange={(event) => setKind(event.target.value as TaskCriterion["kind"])}
+        onChange={(value) => setKind(value as TaskCriterion["kind"])}
       >
         {Object.entries(labels).map(([key, label]) => (
           <option key={key} value={key}>
             {label}
           </option>
         ))}
-      </select>
+      </Select>
       {kind === "page_text" || kind === "file_sha256" || kind === "file_absent" ? (
         <label>
           {kind === "page_text" ? "预期文字" : "当前会话文件路径"}
@@ -135,16 +136,17 @@ function TaskOutcomeSession({ runId, source }: { runId: RunId; source: AgentSour
         </label>
       ) : null}
       {kind === "system_prompt_sha256" ? (
-        <label>
+        <label htmlFor={`${id}-scope`}>
           Prompt范围
-          <select
+          <Select
+            id={`${id}-scope`}
             value={scope}
             disabled={busy || loading}
-            onChange={(event) => setScope(event.target.value as "global" | "site")}
+            onChange={(value) => setScope(value as "global" | "site")}
           >
             <option value="site">本站</option>
             <option value="global">全局</option>
-          </select>
+          </Select>
         </label>
       ) : null}
       {kind === "file_sha256" || kind === "system_prompt_sha256" ? (

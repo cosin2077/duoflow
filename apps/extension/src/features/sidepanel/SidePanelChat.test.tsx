@@ -208,7 +208,7 @@ describe("SidePanelChat", () => {
     );
     await waitFor(() => expect(screen.queryByText("迟到的旧回复")).not.toBeInTheDocument());
     const user = userEvent.setup();
-    await user.type(screen.getByRole("textbox", { name: "给 Agent 的指令" }), "新任务");
+    await user.type(await screen.findByRole("textbox", { name: "给 Agent 的指令" }), "新任务");
     await act(async () => finish?.(old));
     expect(screen.queryByText("迟到的旧回复")).not.toBeInTheDocument();
     act(() => update(old.run));
