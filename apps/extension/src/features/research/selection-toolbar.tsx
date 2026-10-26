@@ -46,23 +46,11 @@ export function SelectionToolbar({
       >
         <PenLine aria-hidden="true" size={16} />
       </button>
-      <button
-        type="button"
-        aria-label="翻译选中文本"
-        title="翻译"
-        data-tip="翻译"
-        onClick={onTranslate}
-      >
+      <button type="button" aria-label="翻译选中文本" onClick={onTranslate}>
         <Languages aria-hidden="true" size={16} />
         <span className="wa-selection-label">翻译</span>
       </button>
-      <button
-        type="button"
-        aria-label="询问 Inline Agent"
-        title="询问"
-        data-tip="询问"
-        onClick={onAsk}
-      >
+      <button type="button" aria-label="询问 Inline Agent" onClick={onAsk}>
         <MessageSquareText aria-hidden="true" size={16} />
         <span className="wa-selection-label">问这段</span>
       </button>

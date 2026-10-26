@@ -6,7 +6,7 @@ import { SelectionToolbar } from "./selection-toolbar";
 
 afterEach(cleanup);
 
-it("shows short visible labels at wide widths while keeping tooltip names", () => {
+it("shows short visible labels without duplicating them as tooltips", () => {
   render(
     <SelectionToolbar
       text="示例选区"
@@ -21,6 +21,10 @@ it("shows short visible labels at wide widths while keeping tooltip names", () =
 
   expect(screen.getByText("翻译")).toBeVisible();
   expect(screen.getByText("问这段")).toBeVisible();
-  expect(screen.getByRole("button", { name: "翻译选中文本" })).toHaveAttribute("title", "翻译");
-  expect(screen.getByRole("button", { name: "询问 Inline Agent" })).toHaveAttribute("title", "询问");
+  for (const name of ["翻译选中文本", "询问 Inline Agent"]) {
+    const button = screen.getByRole("button", { name });
+    expect(button).not.toHaveAttribute("title");
+    expect(button).not.toHaveAttribute("data-tip");
+  }
+  expect(screen.getByRole("button", { name: "高亮选中文本" })).toHaveAttribute("data-tip", "高亮");
 });
