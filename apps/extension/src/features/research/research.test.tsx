@@ -2050,7 +2050,7 @@ describe("SelectionToolbar", () => {
     await user.click(screen.getByRole("button", { name: "高亮选中文本" }));
     await user.click(screen.getByRole("button", { name: "添加批注" }));
     await user.click(screen.getByRole("button", { name: "翻译选中文本" }));
-    await user.click(screen.getByRole("button", { name: "询问 Inline Agent" }));
+    await user.click(screen.getByRole("button", { name: "问这段" }));
     await user.click(screen.getByRole("button", { name: "朗读选中文本" }));
 
     expect(onHighlight).toHaveBeenCalledOnce();
