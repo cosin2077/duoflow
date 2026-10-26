@@ -558,15 +558,23 @@ test("upstream audit includes the registry status tool and nested schema constra
   });
 });
 
-test("extension product metadata follows the pinned client baseline", async () => {
+test("extension product metadata follows the pinned distribution version", async () => {
   const module = await loadAuditModule();
   const root = path.resolve(import.meta.dirname, "..");
-  const [packageSource, configSource] = await Promise.all([
+  const [packageSource, versionSource, configSource] = await Promise.all([
     readFile(path.join(root, "apps/extension/package.json"), "utf8"),
+    readFile(path.join(root, "apps/extension/src/version.ts"), "utf8"),
     readFile(path.join(root, "apps/extension/wxt.config.ts"), "utf8"),
   ]);
 
   assert.equal(JSON.parse(packageSource).version, module.UPSTREAM_BASELINE.extensionVersion);
+  assert.match(
+    versionSource,
+    new RegExp(
+      `WEB_ASSIST_VERSION\\s*=\\s*"${module.UPSTREAM_BASELINE.extensionVersion.replaceAll(".", "\\.")}"`,
+      "u",
+    ),
+  );
   assert.match(configSource, /\bversion:\s*WEB_ASSIST_VERSION/u);
 });
 
