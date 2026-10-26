@@ -136,6 +136,8 @@ describe("SettingsView", () => {
       />,
     );
     expect(await screen.findByRole("region", { name: "模型与 API" })).toBeVisible();
+    expect(screen.queryByRole("heading", { name: "Web Assist" })).not.toBeInTheDocument();
+    expect(screen.getByText("插件设置")).toBeVisible();
     expect(screen.queryByRole("switch", { name: "页面源码" })).not.toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "显示所有设置" }));
     expect(screen.getByRole("switch", { name: "页面源码" })).toBeInTheDocument();

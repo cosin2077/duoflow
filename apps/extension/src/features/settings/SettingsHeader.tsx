@@ -6,13 +6,25 @@ function webAssistLogoUrl(): string {
     : "/icons/web-assist-logo.png";
 }
 
-export function SettingsHeader({ version, onClose }: { version: string; onClose?: () => void }) {
+export function SettingsHeader({
+  version,
+  onClose,
+  surface = "options",
+}: {
+  version: string;
+  onClose?: () => void;
+  surface?: "options" | "sidepanel";
+}) {
   return (
     <header className="wa-settings-header">
-      <div className="wa-brand-mark" aria-hidden="true">
-        <img src={webAssistLogoUrl()} alt="" width={128} height={128} draggable={false} />
-      </div>
-      <h1>Web Assist</h1>
+      {surface === "sidepanel" ? null : (
+        <>
+          <div className="wa-brand-mark" aria-hidden="true">
+            <img src={webAssistLogoUrl()} alt="" width={128} height={128} draggable={false} />
+          </div>
+          <h1>Web Assist</h1>
+        </>
+      )}
       <span className="wa-settings-page-name">插件设置</span>
       <span className="wa-version">v{version}</span>
       <button
