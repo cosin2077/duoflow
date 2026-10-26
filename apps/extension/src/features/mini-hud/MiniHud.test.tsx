@@ -32,6 +32,7 @@ const baseProps: ComponentProps<typeof MiniHud> = {
   onSubmit: vi.fn(),
   onStop: vi.fn(),
   onExpandPanel: vi.fn(),
+  onExpandForApproval: vi.fn(),
 };
 
 function setup(overrides: Partial<ComponentProps<typeof MiniHud>> = {}) {
@@ -74,7 +75,7 @@ describe("MiniHud", () => {
   it("collapses the answer area and toggles the control label", async () => {
     const props = setup();
     await userEvent.setup().click(screen.getByRole("button", { name: "折叠答案区" }));
-    expect(screen.getByLabelText("Mini HUD 对话", { selector: ".mini-answer" })).not.toBeVisible();
+    expect(screen.getByLabelText("迷你对话", { selector: ".mini-answer" })).not.toBeVisible();
     expect(screen.getByTestId("mini-collapse-dot")).toHaveAttribute("hidden");
     expect(screen.getByRole("button", { name: "展开答案区" })).toBeInTheDocument();
     expect(props.onExpandPanel).not.toHaveBeenCalled();
@@ -123,7 +124,8 @@ describe("MiniHud", () => {
     const props = setup({ approvalPending: true });
     expect(screen.getByText("有操作等待确认。")).toBeInTheDocument();
     await userEvent.setup().click(screen.getByRole("button", { name: "打开完整面板" }));
-    expect(props.onExpandPanel).toHaveBeenCalled();
+    expect(props.onExpandForApproval).toHaveBeenCalled();
+    expect(props.onExpandPanel).not.toHaveBeenCalled();
   });
 
   it("shows the agent error inside the HUD", () => {
@@ -137,5 +139,31 @@ describe("MiniHud", () => {
     fireEvent.click(screen.getByRole("button", { name: "折叠答案区" }));
     rerender(<MiniHud {...baseProps} messages={[{ ...first, content: "第一段，继续输出" }]} />);
     expect(screen.getByTestId("mini-collapse-dot")).not.toHaveAttribute("hidden");
+  });
+
+  it("guides an unconfigured provider and drops the composer until configured", async () => {
+    const props = setup({ providerNotConfigured: true, onOpenSettings: vi.fn() });
+    expect(screen.getByRole("status")).toHaveTextContent("连接模型，开始第一个任务");
+    expect(screen.getByRole("button", { name: "连接模型" })).toBeVisible();
+    expect(screen.queryByRole("textbox", { name: "给 Agent 的指令" })).not.toBeInTheDocument();
+    // 去掉输入框不能困住用户：切回完整面板的入口必须还在。
+    expect(screen.getByRole("button", { name: "切换到完整面板" })).toBeVisible();
+    await userEvent.setup().click(screen.getByRole("button", { name: "连接模型" }));
+    expect(props.onOpenSettings).toHaveBeenCalledTimes(1);
+    expect(props.onSubmit).not.toHaveBeenCalled();
+  });
+
+  it("keeps stop available for an active run without a configured provider", async () => {
+    const props = setup({ providerNotConfigured: true, running: true });
+    expect(screen.queryByRole("textbox", { name: "给 Agent 的指令" })).not.toBeInTheDocument();
+    await userEvent.setup().click(screen.getByRole("button", { name: "停止任务" }));
+    expect(props.onStop).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole("button", { name: "切换到完整面板" })).toBeVisible();
+  });
+
+  it("keeps the composer and hides the guidance while provider state is still loading", () => {
+    setup({ providerNotConfigured: undefined });
+    expect(screen.queryByText("连接模型，开始第一个任务")).not.toBeInTheDocument();
+    expect(screen.getByRole("textbox", { name: "给 Agent 的指令" })).toBeVisible();
   });
 });

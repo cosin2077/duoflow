@@ -20,7 +20,7 @@ import {
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import type { AgentSource } from "../features/agent/source";
-import type { ArtifactSource } from "../features/artifacts/source";
+import { type ArtifactSource, createMemoryArtifactSource } from "../features/artifacts/source";
 import { createMemoryConversationDraftSource } from "../features/chat/draft-source";
 import type { ResearchSource } from "../features/research/source";
 import {
@@ -1444,12 +1444,13 @@ describe("PageAgentApp agent workflow", () => {
         new MouseEvent("pointerup", { bubbles: true, clientX: 1_080, clientY: 320 }),
       );
       const toolbar = screen.getByRole("toolbar", { name: /缩放后仍可操作的选区/ });
-      expect(toolbar).toHaveStyle({ left: "1000px" });
+      expect(toolbar).toHaveStyle({ left: "952px" });
+      expect((toolbar as HTMLElement).style.left).toBe(`${1_280 - 320 - 8}px`);
 
       Object.defineProperty(window, "innerWidth", { configurable: true, value: 600 });
       fireEvent(window, new Event("resize"));
 
-      await waitFor(() => expect(toolbar).toHaveStyle({ left: "364px" }));
+      await waitFor(() => expect(toolbar).toHaveStyle({ left: "272px" }));
     } finally {
       article.remove();
       document.getSelection()?.removeAllRanges();
@@ -1510,7 +1511,7 @@ describe("PageAgentApp agent workflow", () => {
     fireEvent(document, new MouseEvent("pointerup", { bubbles: true, clientX: 700, clientY: 420 }));
 
     expect(screen.getByRole("toolbar", { name: /零尺寸选区/ })).toHaveStyle({
-      left: "700px",
+      left: "696px",
       top: "412px",
     });
     article.remove();
@@ -3620,7 +3621,9 @@ describe("PageAgentApp agent workflow", () => {
     });
     fireEvent.click(screen.getByRole("button", { name: "发送指令" }));
 
-    expect(await screen.findByRole("alert")).toHaveTextContent("请先配置活动模型服务");
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "请先连接模型，再发送指令。草稿已为你保留。",
+    );
   });
 
   it("shows actionable guidance when a background run fails", async () => {
@@ -3906,38 +3909,56 @@ describe("PageAgentApp agent workflow", () => {
     expect(screen.queryByText(/provider-secret/i)).not.toBeInTheDocument();
   });
 
-  it("keeps the draft and opens settings instead of creating a run when no model is configured", async () => {
+  it("guides an unconfigured provider before send in the page panel without locking during load", async () => {
     const source = agentSource({
       current: vi.fn(async () => undefined),
       start: vi.fn(async () => session("running", ["不应启动"])),
-      get: vi.fn(async () => undefined),
-      steer: vi.fn(async () => undefined),
-      stop: vi.fn(async () => undefined),
       subscribe: () => () => undefined,
     });
+    // 先用挂起的 promise 模拟加载窗口（providerConfigured === undefined），
+    // 再落到 false 验证空状态——组件 state 本来就从 undefined 起步。
+    type ReadinessResult = {
+      providerConfigured: boolean;
+      historyDisplayMode: "context" | "full";
+      uiMode: "full" | "mini";
+      showUsageStats: boolean;
+      maxTurns: number;
+      contextWindow: number;
+      shortcuts: typeof defaultShortcuts;
+    };
+    let resolveReadiness: ((value: ReadinessResult) => void) | undefined;
     const extensionSource = {
-      readiness: vi.fn(async () => ({
-        providerConfigured: false,
-        historyDisplayMode: "context" as const,
-        uiMode: "full" as const,
-        showUsageStats: true,
-        maxTurns: 2_000,
-        contextWindow: 1_000_000,
-        shortcuts: defaultShortcuts,
-      })),
+      readiness: vi.fn(
+        () =>
+          new Promise<ReadinessResult>((resolve) => {
+            resolveReadiness = resolve;
+          }),
+      ),
       openSettings: vi.fn(async () => undefined),
     };
     render(<PageAgentApp agentSource={source} extensionSource={extensionSource} />);
     fireEvent.click(screen.getByRole("button", { name: "打开 Web Assist" }));
-    const composer = await screen.findByRole("textbox", { name: "给 Agent 的指令" });
     await waitFor(() => expect(extensionSource.readiness).toHaveBeenCalled());
-    expect(screen.queryByText("配置模型后即可开始使用 Web Assist")).not.toBeInTheDocument();
-    fireEvent.change(composer, { target: { value: "读取标题" } });
-    fireEvent.click(screen.getByRole("button", { name: "发送指令" }));
 
-    expect(composer).toHaveValue("读取标题");
+    // 加载中（undefined）：不显示引导，也不锁输入框。
+    expect(screen.queryByText("连接模型，开始第一个任务")).not.toBeInTheDocument();
+    expect(screen.getByPlaceholderText("告诉我你想在这页面上做什么…")).toBeVisible();
+
+    resolveReadiness?.({
+      providerConfigured: false,
+      historyDisplayMode: "context",
+      uiMode: "full",
+      showUsageStats: true,
+      maxTurns: 2_000,
+      contextWindow: 1_000_000,
+      shortcuts: defaultShortcuts,
+    });
+    expect(await screen.findByRole("status")).toHaveTextContent("连接模型，开始第一个任务");
+    expect(screen.getByRole("button", { name: "连接模型" })).toBeVisible();
+    expect(screen.queryByPlaceholderText("告诉我你想在这页面上做什么…")).not.toBeInTheDocument();
+    await userEvent.setup().click(screen.getByRole("button", { name: "连接模型" }));
+    expect(extensionSource.openSettings).toHaveBeenCalledOnce();
     expect(source.start).not.toHaveBeenCalled();
-    await waitFor(() => expect(extensionSource.openSettings).toHaveBeenCalledOnce());
   });
 
   it("refreshes provider readiness when the page Agent opens after settings changed", async () => {
@@ -4020,6 +4041,59 @@ describe("PageAgentApp agent workflow", () => {
     await user.click(await screen.findByRole("button", { name: "切换到完整面板" }));
     await waitFor(() => expect(document.querySelector(".wa-page-panel")).not.toBeNull());
     expect(document.querySelector("[data-mini-hud]")).toBeNull();
+    expect(settingsSource.patch).toHaveBeenCalledWith({ agent: { uiMode: "full" } });
+  });
+
+  it("opens the full panel for approval without persisting uiMode", async () => {
+    const settingsSnapshot = publicSettingsSnapshot();
+    const settingsSource = {
+      load: vi.fn(async () => settingsSnapshot),
+      patch: vi.fn(async () => settingsSnapshot),
+      openTrustedSettings: vi.fn(async () => undefined),
+    };
+    const paused = session("paused", ["等待审批"]);
+    const pending = ToolCallSchema.parse({
+      id: createId("tool"),
+      runId: paused.run.id,
+      name: "create_file",
+      arguments: { name: "report.txt", mimeType: "text/plain" },
+      capability: {
+        scope: "local",
+        effect: "reversible-write",
+        risk: "medium",
+        executor: "background",
+        replay: "reconcile",
+        permissions: ["storage"],
+      },
+      definitionDigest: "a".repeat(64),
+      status: "planned",
+      idempotencyKey: "approval-fixture",
+      createdAt: 1,
+      updatedAt: 1,
+    });
+    const agents = agentSource({
+      current: vi.fn(async () => paused),
+      list: vi.fn(async () => [paused]),
+      getPendingApproval: vi.fn(async () => pending),
+    });
+    const extensionSource = {
+      readiness: vi.fn(async () => ({ ...extensionReadiness(), uiMode: "mini" as const })),
+      openSettings: vi.fn(async () => undefined),
+    };
+    render(
+      <PageAgentApp
+        agentSource={agents}
+        extensionSource={extensionSource as unknown as ExtensionSource}
+        settingsSource={settingsSource}
+      />,
+    );
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole("button", { name: "打开完整面板" }));
+    await waitFor(() => expect(document.querySelector(".wa-page-panel")).not.toBeNull());
+    expect(document.querySelector("[data-mini-hud]")).toBeNull();
+    expect(settingsSource.patch).not.toHaveBeenCalledWith(
+      expect.objectContaining({ agent: { uiMode: "full" } }),
+    );
   });
 
   it("never shows both surfaces at once when a shell command opens the UI", async () => {
@@ -4048,4 +4122,59 @@ describe("PageAgentApp agent workflow", () => {
     expect(document.querySelector(".wa-page-panel")).toBeNull();
     expect(document.querySelector("[data-mini-hud]")).not.toBeNull();
   });
+});
+
+it("restores the shared selection and follows another surface without selecting Inline runs", async () => {
+  const selected = session("completed", ["shared selected"]);
+  const other = session("completed", ["other selected"]);
+  const listeners = new Set<(message: unknown) => void>();
+  vi.stubGlobal("chrome", {
+    storage: { session: { get: async () => ({ "wa-active-run:7": selected.run.id }) } },
+    runtime: {
+      onMessage: {
+        addListener: (listener: (message: unknown) => void) => listeners.add(listener),
+        removeListener: (listener: (message: unknown) => void) => listeners.delete(listener),
+      },
+    },
+  });
+  let publish: Parameters<AgentSource["subscribe"]>[0] = () => undefined;
+  const inline = session("running", ["inline only"]);
+  const source = agentSource({
+    getTabId: async () => 7,
+    current: vi.fn(async () => other),
+    list: vi.fn(async () => [other, selected]),
+    get: vi.fn(async (id) =>
+      id === selected.run.id ? selected : id === inline.run.id ? inline : other,
+    ),
+    subscribe: (listener) => {
+      publish = listener;
+      return () => undefined;
+    },
+  });
+  try {
+    render(
+      <PageAgentApp
+        agentSource={source}
+        researchSource={researchSource()}
+        draftSource={createMemoryConversationDraftSource()}
+        artifactSource={createMemoryArtifactSource()}
+      />,
+    );
+    await userEvent.setup().click(screen.getByRole("button", { name: /打开 Web Assist/u }));
+    await screen.findAllByText("shared selected");
+    expect(source.current).not.toHaveBeenCalled();
+    await act(async () => {
+      for (const listener of listeners)
+        listener({ type: "wa.active-run.changed", tabId: 7, runId: other.run.id });
+    });
+    await screen.findAllByText("other selected");
+    act(() => publish(inline.run));
+    await waitFor(() => expect(source.get).toHaveBeenCalledWith(inline.run.id));
+    expect(
+      screen.queryByText("inline only", { selector: ".wa-chat-message-text" }),
+    ).not.toBeInTheDocument();
+  } finally {
+    cleanup();
+    vi.unstubAllGlobals();
+  }
 });
