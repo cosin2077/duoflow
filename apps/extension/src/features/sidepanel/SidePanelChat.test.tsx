@@ -93,12 +93,14 @@ function source(overrides: Partial<AgentSource>): AgentSource {
   return { ...base, ...overrides } as unknown as AgentSource;
 }
 
-function tabs(): ActiveTabSource & { emit(tab: FollowedTab | undefined): void } {
+function tabs(
+  initial: FollowedTab = { id: 1, title: "Example 页面", url: "https://example.test/" },
+): ActiveTabSource & { emit(tab: FollowedTab | undefined): void } {
   let listener: (tab: FollowedTab | undefined) => void = () => undefined;
   return {
     follow(next) {
       listener = next;
-      next({ id: 1, title: "Example 页面", url: "https://example.test/" });
+      next(initial);
       return () => undefined;
     },
     emit: (tab) => listener(tab),
@@ -377,14 +379,60 @@ describe("SidePanelChat", () => {
     );
   });
 
-  it("explains when the followed tab cannot host the agent", async () => {
+  it.each([
+    "The sender document is not registered",
+    "STALE_TARGET: page changed",
+    "STALE_TARGET: approval view closed",
+  ])("explains lost page context without assuming installation: %s", async (message) => {
     const user = userEvent.setup();
     const start = vi.fn(async () => {
-      throw new Error("The sender document is not registered");
+      throw new Error(message);
     });
     render(<SidePanelChat {...props()} agentSource={source({ start })} tabSource={tabs()} />);
     await user.type(await screen.findByRole("textbox", { name: "给 Agent 的指令" }), "hi{Enter}");
-    expect(await screen.findByText(/当前标签页无法运行 Agent/u)).toBeInTheDocument();
+    expect(await screen.findByText(/页面连接已失效.*回到目标网页/u)).toBeInTheDocument();
+    expect(screen.queryByText(/安装或更新前/u)).not.toBeInTheDocument();
+    expect(screen.getByRole("textbox", { name: "给 Agent 的指令" })).toHaveValue("hi");
+  });
+
+  it.each([
+    ["chrome://extensions/", "浏览器内部页"],
+    ["https://chromewebstore.google.com/detail/example", "扩展商店"],
+    ["https://chrome.google.com/webstore/detail/example", "扩展商店"],
+    ["https://example.test/manual.PDF?download=1", "PDF"],
+    ["chrome-extension://mhjfbmdgcfjbbpaeojofohoefgiehjai/index.html", "PDF"],
+  ])("explains unavailable page %s before a task starts", async (url, label) => {
+    const start = vi.fn();
+    render(
+      <SidePanelChat
+        {...props()}
+        agentSource={source({ start })}
+        tabSource={tabs({ id: 1, url })}
+      />,
+    );
+    const notice = await screen.findByText(new RegExp(`${label}.*复制.*粘贴`, "u"));
+    expect(notice).toBeVisible();
+    await userEvent
+      .setup()
+      .type(await screen.findByRole("textbox", { name: "给 Agent 的指令" }), "帮我总结{Enter}");
+    expect(start).not.toHaveBeenCalled();
+    expect(screen.getByRole("textbox", { name: "给 Agent 的指令" })).toHaveValue("帮我总结");
+  });
+
+  it("allows tasks on file URLs when Chrome has granted file access", async () => {
+    const start = vi.fn(async () => snapshot(1, "running", ["本地文件摘要"]));
+    render(
+      <SidePanelChat
+        {...props()}
+        agentSource={source({ start })}
+        tabSource={tabs({ id: 1, url: "file:///tmp/article.html" })}
+      />,
+    );
+    await userEvent
+      .setup()
+      .type(await screen.findByRole("textbox", { name: "给 Agent 的指令" }), "本地文件摘要{Enter}");
+    await waitFor(() => expect(start).toHaveBeenCalled());
+    expect(screen.queryByText(/浏览器内部页不支持/u)).not.toBeInTheDocument();
   });
 
   it("persists the selected permission on a draft before starting its first task", async () => {

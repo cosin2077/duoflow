@@ -27,6 +27,7 @@ import { type ArtifactSource, chromeArtifactSource } from "../artifacts/source";
 import { ChatShell } from "../chat/ChatShell";
 import { ConversationDraftController } from "../chat/draft-controller";
 import { type ConversationDraftSource, chromeConversationDraftSource } from "../chat/draft-source";
+import { PAGE_CONTEXT_ERROR } from "../chat/error-presentation";
 import {
   PROVIDER_NOT_CONFIGURED_ERROR,
   PROVIDER_ONBOARDING_ACTION,
@@ -55,10 +56,31 @@ export type SidePanelChatRequest =
   | { kind: "new"; requestId: number }
   | { kind: "open"; requestId: number; run: AgentRun };
 
+function unavailablePageHint(rawUrl: string | undefined): string | undefined {
+  if (!rawUrl) return undefined;
+  let url: URL;
+  try {
+    url = new URL(rawUrl);
+  } catch {
+    return undefined;
+  }
+  const next = "请打开普通网页后重试；如需处理此页内容，请复制文字，在普通网页的对话中粘贴。";
+  if (/\.pdf$/i.test(url.pathname) || url.hostname === "mhjfbmdgcfjbbpaeojofohoefgiehjai")
+    return `Chrome PDF 阅读器不支持页面读取与操作。${next}`;
+  if (
+    url.hostname === "chromewebstore.google.com" ||
+    (url.hostname === "chrome.google.com" && url.pathname.startsWith("/webstore"))
+  )
+    return `Chrome 扩展商店禁止扩展读取和操作页面。${next}`;
+  if (!["http:", "https:", "file:"].includes(url.protocol))
+    return `浏览器内部页不支持页面读取与操作。${next}`;
+  return undefined;
+}
+
 function errorText(error: unknown, fallback: string): string {
   const message = error instanceof Error ? error.message : "";
   if (/sender document is not registered|STALE_TARGET/i.test(message))
-    return "当前标签页无法运行 Agent（浏览器内部页面或页面尚未加载完成）。请切换到普通网页或刷新页面后重试。";
+    return `${PAGE_CONTEXT_ERROR.summary}。${PAGE_CONTEXT_ERROR.hint}输入已保留。`;
   if (/no active provider|配置.*模型/i.test(message)) return "尚未配置模型，请先在设置中填写 API。";
   return message || fallback;
 }
@@ -520,6 +542,7 @@ export function SidePanelChat({
     async (draft: ConversationDraft): Promise<boolean> => {
       if (!source) return false;
       if (editorStatus.current.busy || editorStatus.current.readOnly) return false;
+      if (unavailablePageHint(tabRef.current?.url)) return false;
       if (providerConfigured === false) {
         setError(PROVIDER_NOT_CONFIGURED_ERROR);
         return false;
@@ -714,6 +737,11 @@ export function SidePanelChat({
               {PROVIDER_ONBOARDING_ACTION}
             </button>
           ) : null}
+        </div>
+      ) : null}
+      {unavailablePageHint(tab?.url) ? (
+        <div className="wa-sidepanel-load-error" role="status">
+          {unavailablePageHint(tab?.url)}
         </div>
       ) : null}
       {loadError !== undefined ? (

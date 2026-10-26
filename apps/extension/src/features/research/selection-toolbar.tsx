@@ -50,7 +50,7 @@ export function SelectionToolbar({
         <Languages aria-hidden="true" size={16} />
         <span className="wa-selection-label">翻译</span>
       </button>
-      <button type="button" aria-label="询问 Inline Agent" onClick={onAsk}>
+      <button type="button" aria-label="问这段" onClick={onAsk}>
         <MessageSquareText aria-hidden="true" size={16} />
         <span className="wa-selection-label">问这段</span>
       </button>
