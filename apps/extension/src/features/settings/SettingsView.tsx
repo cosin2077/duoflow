@@ -612,11 +612,6 @@ export function SettingsView({
         />
         {surface === "sidepanel" ? (
           <div className="wa-sidepanel-settings-actions">
-            {onClose ? (
-              <button type="button" aria-label="关闭设置" onClick={onClose}>
-                返回
-              </button>
-            ) : null}
             <button type="button" onClick={() => setExpandedSettings((current) => !current)}>
               {expandedSettings ? "返回精简设置" : "显示所有设置"}
             </button>
