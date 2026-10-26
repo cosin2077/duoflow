@@ -48,6 +48,30 @@ function createPort() {
 }
 
 describe("RpcRouter", () => {
+  it("does not fail ordinary global saves because conversation cleanup is unavailable", async () => {
+    const snapshot = SettingsSnapshotSchema.parse({ providers: { profiles: [] } });
+    const afterAgentSave = vi.fn().mockRejectedValue(new Error("workflow unavailable"));
+    const store = {
+      getSnapshot: vi.fn(async () => snapshot),
+      saveProviderProfile: vi.fn(),
+      savePermissions: vi.fn(),
+      saveDomain: vi.fn(async () => snapshot),
+    };
+    const router = registerSettingsRoutes(new RpcRouter(), store, {
+      afterAgentSave,
+      countConversations: async () => 0,
+      testProvider: async () => ({ latencyMs: 1 }),
+      loadContext: async () => ({}),
+    });
+    const result = await router.dispatch({
+      version: 1,
+      id: createId("request"),
+      method: "settings.agent.save",
+      params: { settings: { ...snapshot.agent, showAdvancedSettings: true } },
+    });
+    expect(result).toMatchObject({ ok: true });
+    expect(afterAgentSave).not.toHaveBeenCalled();
+  });
   it("rejects an unversioned message without invoking a handler", async () => {
     const handler = vi.fn();
     const router = new RpcRouter().register("run.list", z.object({}).strict(), handler);
