@@ -17,6 +17,7 @@
     "build": "pnpm --recursive --if-present run build",
     "check": "biome check .",
     "check:write": "biome check --write .",
+    "dev": "pnpm --filter @web-assist/extension dev",
     "generate:upstream:index": "node scripts/generate-upstream-surface-index.mjs --write",
     "test": "pnpm run test:scripts && pnpm --recursive --if-present run test",
     "test:e2e": "pnpm --filter @web-assist/extension test:e2e",
