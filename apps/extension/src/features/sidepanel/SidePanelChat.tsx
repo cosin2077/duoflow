@@ -64,7 +64,7 @@ function unavailablePageHint(rawUrl: string | undefined): string | undefined {
     return undefined;
   }
   const next = "请打开普通网页后重试；如需处理此页内容，请复制文字，在普通网页的对话中粘贴。";
-  if (/\.pdf$/i.test(url.pathname) || url.hostname === "mhjfbmdgcfjbbpaeojofohoefgiehjaihj")
+  if (/\.pdf$/i.test(url.pathname) || url.hostname === "mhjfbmdgcfjbbpaeojofohoefgiehjai")
     return `Chrome PDF 阅读器不支持页面读取与操作。${next}`;
   if (
     url.hostname === "chromewebstore.google.com" ||
