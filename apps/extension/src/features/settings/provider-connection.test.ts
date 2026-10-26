@@ -1,3 +1,4 @@
+import { OpenAiCompatibleProvider } from "@web-assist/agent-core";
 import { ProviderProfileSchema } from "@web-assist/contracts";
 import { describe, expect, it, vi } from "vitest";
 
@@ -26,9 +27,31 @@ describe("testProviderConnection", () => {
     ).resolves.toEqual({ latencyMs: 42 });
     expect(createProvider).toHaveBeenCalledWith(profile);
     expect(stream).toHaveBeenCalledWith(
-      expect.objectContaining({ sessionId: expect.any(String), maxOutputTokens: 16, tools: [] }),
+      expect.objectContaining({ sessionId: expect.any(String), maxOutputTokens: 1024, tools: [] }),
       expect.any(AbortSignal),
     );
+  });
+
+  it("sends a compatible probe without empty tools or forced sampling parameters", async () => {
+    const bodies: Record<string, unknown>[] = [];
+    const fetch = vi.fn(async (_input: unknown, init?: RequestInit) => {
+      bodies.push(JSON.parse(String(init?.body)));
+      return new Response(
+        'data: {"choices":[{"delta":{"content":"OK"},"finish_reason":"stop"}]}\n\ndata: [DONE]\n\n',
+      );
+    });
+    await testProviderConnection(profile, {
+      createProvider: (input) => new OpenAiCompatibleProvider(input, fetch),
+      now: Date.now,
+      timeoutMs: 1000,
+    });
+    expect(bodies).toHaveLength(1);
+    expect(bodies[0]).toMatchObject({
+      max_completion_tokens: 1024,
+      thinking: { type: "disabled" },
+    });
+    expect(bodies[0]).not.toHaveProperty("tools");
+    expect(bodies[0]).not.toHaveProperty("temperature");
   });
 
   it("accepts a length-truncated probe reply as a working connection", async () => {
