@@ -28,6 +28,24 @@ import { useConversationDraft } from "./use-conversation-draft";
 
 afterEach(cleanup);
 
+it("shows a recoverable composer when the persisted draft cannot be loaded", async () => {
+  const harness = createDraftTestHarness();
+  vi.spyOn(harness.controller, "load").mockRejectedValueOnce(new Error("storage unavailable"));
+  render(
+    <ChatShell
+      conversationId={harness.conversationId}
+      draftController={harness.controller}
+      messages={[]}
+      status="created"
+      onSend={vi.fn()}
+    />,
+  );
+  expect(await screen.findByText("草稿读取失败，请重试")).toBeVisible();
+  expect(screen.getByRole("textbox", { name: "给 Agent 的指令" })).toBeDisabled();
+  await userEvent.setup().click(screen.getByRole("button", { name: "重新读取草稿" }));
+  expect(await screen.findByRole("textbox", { name: "给 Agent 的指令" })).toBeEnabled();
+});
+
 describe("editor handoff recovery", () => {
   it("offers retry confirmation while the original editor remains locked", async () => {
     const { conversationId, controller } = createDraftTestHarness();

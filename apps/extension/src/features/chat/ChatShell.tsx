@@ -38,7 +38,7 @@ import {
   PROVIDER_ONBOARDING_TITLE,
 } from "./provider-onboarding";
 import type { UserInputChange } from "./UserInputCard";
-import { useConversationDraft } from "./use-conversation-draft";
+import { useConversationDraftState } from "./use-conversation-draft";
 import { WebAssistIcon } from "./WebAssistIcon";
 
 export interface ChatShellProps {
@@ -262,7 +262,11 @@ export function ChatShell({
   const [libraryCloseRequest, setLibraryCloseRequest] = useState(0);
   const [filesOpen, setFilesOpen] = useState(false);
   const [shortcutError, setShortcutError] = useState<string>();
-  const draftView = useConversationDraft(draftController, conversationId);
+  const {
+    view: draftView,
+    error: draftLoadError,
+    retry: retryDraft,
+  } = useConversationDraftState(draftController, conversationId);
   const attachmentDrop = useAttachmentDrop({
     onFiles: async (files) => {
       if (editorDisabled) throw new Error("请先在这里继续编辑，再添加附件");
@@ -708,6 +712,22 @@ export function ChatShell({
             onCompact={onCompact}
             onStop={onStop}
           />
+        ) : !providerNotConfigured && !editorDisabled ? (
+          <div className="wa-composer wa-composer-loading">
+            <textarea
+              aria-label={draftLoadError ? "给 Agent 的指令" : "正在读取草稿"}
+              disabled
+              placeholder={draftLoadError ? "草稿读取失败" : "正在读取草稿…"}
+            />
+            <div role={draftLoadError ? "alert" : "status"}>
+              {draftLoadError ? "草稿读取失败，请重试" : "正在读取草稿…"}
+              {draftLoadError ? (
+                <button type="button" onClick={retryDraft}>
+                  重新读取草稿
+                </button>
+              ) : null}
+            </div>
+          </div>
         ) : null}
       </div>
     </section>
