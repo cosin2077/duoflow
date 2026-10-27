@@ -1,0 +1,236 @@
+{
+  "date": "2026-10-27",
+  "commit": "c4e1245",
+  "scope": "first full Playwright run, before subsequent test fixes",
+  "workers": 2,
+  "total": 218,
+  "passed": 162,
+  "failed": 56,
+  "note": "Failure names and locations only. Failures were not all independently attributed to the baseline or to the environment.",
+  "failures": [
+    {
+      "name": "agent-evaluation.spec.ts >> verifies cross-tab from independent fixture state after real Agent tools",
+      "location": "e2e/agent-evaluation.spec.ts:82:3"
+    },
+    {
+      "name": "agent-evaluation.spec.ts >> verifies long-page from independent fixture state after real Agent tools",
+      "location": "e2e/agent-evaluation.spec.ts:82:3"
+    },
+    {
+      "name": "agent-workflows.spec.ts >> forks a conversation with its referenced FileSystem file and reads the copied file",
+      "location": "e2e/agent-workflows.spec.ts:91:1"
+    },
+    {
+      "name": "agent-workflows.spec.ts >> moves the run into an agent-created tab and continues there",
+      "location": "e2e/agent-workflows.spec.ts:294:1"
+    },
+    {
+      "name": "alignment-0771.spec.ts >> searches a tool and preserves actual mutation approval before the proxy executes",
+      "location": "e2e/alignment-0771.spec.ts:13:1"
+    },
+    {
+      "name": "callable-script.spec.ts >> cancels a cooperative callable on stop without a late page write",
+      "location": "e2e/callable-script.spec.ts:293:3"
+    },
+    {
+      "name": "callable-script.spec.ts >> cancels a cooperative callable on timeout without a late page write",
+      "location": "e2e/callable-script.spec.ts:293:3"
+    },
+    {
+      "name": "callable-script.spec.ts >> creates, reads and calls a saved function in one run with version-bound approvals",
+      "location": "e2e/callable-script.spec.ts:3:1"
+    },
+    {
+      "name": "callable-script.spec.ts >> keeps nested tools independently approved and bound to the calling conversation",
+      "location": "e2e/callable-script.spec.ts:165:1"
+    },
+    {
+      "name": "callable-script.spec.ts >> rejects a saved function changed while its old approval is pending",
+      "location": "e2e/callable-script.spec.ts:100:1"
+    },
+    {
+      "name": "companion.spec.ts >> falls back to browser speech when Companion TTS is unavailable",
+      "location": "e2e/companion.spec.ts:30:1"
+    },
+    {
+      "name": "companion.spec.ts >> isolated Native Companion host >> runs the complete protocol and enforces app revocation after restore",
+      "location": "e2e/companion.spec.ts:55:3"
+    },
+    {
+      "name": "conversation-manager-approval.spec.ts >> expires SidePanel manager consent when its approving UI closes and keeps other tools separate",
+      "location": "e2e/conversation-manager-approval.spec.ts:137:1"
+    },
+    {
+      "name": "drive.spec.ts >> backs up, restores, tests, and disconnects Google Drive through the settings UI",
+      "location": "e2e/drive.spec.ts:3:1"
+    },
+    {
+      "name": "enhanced-control.spec.ts >> requires trusted approval before a MAIN-world user script runs",
+      "location": "e2e/enhanced-control.spec.ts:3:1"
+    },
+    {
+      "name": "extension-management.spec.ts >> isolates Tools, guides and Prompt through real approvals, reload and protected history",
+      "location": "e2e/extension-management.spec.ts:3:1"
+    },
+    {
+      "name": "lifecycle-hooks.spec.ts >> streams a Hook FileSystem write through approval and reads the committed body back",
+      "location": "e2e/lifecycle-hooks.spec.ts:396:1"
+    },
+    {
+      "name": "markdown.spec.ts >> renders the same safe table at 1280px with keyboard scroll containment",
+      "location": "e2e/markdown.spec.ts:6:3"
+    },
+    {
+      "name": "markdown.spec.ts >> renders the same safe table at 360px with keyboard scroll containment",
+      "location": "e2e/markdown.spec.ts:6:3"
+    },
+    {
+      "name": "memory-management.spec.ts >> excludes a disabled indexed Memory body from the next run after reload",
+      "location": "e2e/memory-management.spec.ts:165:1"
+    },
+    {
+      "name": "memory-management.spec.ts >> manages old text and new Memory through real approvals, reload and active text",
+      "location": "e2e/memory-management.spec.ts:4:1"
+    },
+    {
+      "name": "notifications.spec.ts >> surfaces active, recovered, and failed runs through the action badge and Chrome notifications",
+      "location": "e2e/notifications.spec.ts:3:1"
+    },
+    {
+      "name": "reflection-permissions.spec.ts >> persists permission before the first message, blocks synthetic changes and restores menu focus",
+      "location": "e2e/reflection-permissions.spec.ts:42:1"
+    },
+    {
+      "name": "runtime-tools.spec.ts >> executes an approved privileged custom tool through the background origin broker",
+      "location": "e2e/runtime-tools.spec.ts:198:1"
+    },
+    {
+      "name": "runtime-tools.spec.ts >> executes an explicitly approved page-provided runtime tool",
+      "location": "e2e/runtime-tools.spec.ts:36:1"
+    },
+    {
+      "name": "runtime-tools.spec.ts >> restores an approved persistent site tool in a new document on the same origin",
+      "location": "e2e/runtime-tools.spec.ts:114:1"
+    },
+    {
+      "name": "sandbox-verification.spec.ts >> fails verification for actual resource without claiming success",
+      "location": "e2e/sandbox-verification.spec.ts:84:3"
+    },
+    {
+      "name": "sandbox-verification.spec.ts >> fails verification for actual syntax without claiming success",
+      "location": "e2e/sandbox-verification.spec.ts:84:3"
+    },
+    {
+      "name": "sandbox-verification.spec.ts >> fails verification for actual blocked-html without claiming success",
+      "location": "e2e/sandbox-verification.spec.ts:84:3"
+    },
+    {
+      "name": "sandbox-verification.spec.ts >> fails verification for actual blocked-js without claiming success",
+      "location": "e2e/sandbox-verification.spec.ts:84:3"
+    },
+    {
+      "name": "sandbox-verification.spec.ts >> verifies sandbox runtime errors, CSP isolation, visual pixels, and cleanup",
+      "location": "e2e/sandbox-verification.spec.ts:3:1"
+    },
+    {
+      "name": "service-worker-recovery.spec.ts >> keeps a user-stopped conversation frozen across a service worker restart",
+      "location": "e2e/service-worker-recovery.spec.ts:33:1"
+    },
+    {
+      "name": "settings.spec.ts >> captures the settings reference at the desktop reference width",
+      "location": "e2e/settings.spec.ts:203:1"
+    },
+    {
+      "name": "settings.spec.ts >> keeps every settings section in the narrow side panel",
+      "location": "e2e/settings.spec.ts:154:1"
+    },
+    {
+      "name": "settings.spec.ts >> keeps the complete settings flow aligned at options widths",
+      "location": "e2e/settings.spec.ts:65:1"
+    },
+    {
+      "name": "task-outcome.spec.ts >> verifies actual created file bytes under the current conversation instead of the tool claim",
+      "location": "e2e/task-outcome.spec.ts:44:1"
+    },
+    {
+      "name": "tool-runtime.spec.ts >> rejects a hot-replaced page tool before granting its former definition",
+      "location": "e2e/tool-runtime.spec.ts:31:1"
+    },
+    {
+      "name": "trusted-input.spec.ts >> submits browser-trusted click, text, and key events through CDP",
+      "location": "e2e/trusted-input.spec.ts:54:1"
+    },
+    {
+      "name": "upstream-oracle.spec.ts >> emulates current GM native streams before EOF and records consumer cancellation",
+      "location": "e2e/upstream-oracle.spec.ts:331:1"
+    },
+    {
+      "name": "upstream-oracle.spec.ts >> exposes a streamed HTTP error body to the GM error handler without a success consumer",
+      "location": "e2e/upstream-oracle.spec.ts:375:1"
+    },
+    {
+      "name": "upstream-oracle.spec.ts >> finishes a GM Oracle reader when abort races with a transport EOF",
+      "location": "e2e/upstream-oracle.spec.ts:461:1"
+    },
+    {
+      "name": "upstream-oracle.spec.ts >> provides an executable html2canvas resource fixture to the upstream loader",
+      "location": "e2e/upstream-oracle.spec.ts:68:1"
+    },
+    {
+      "name": "upstream-oracle.spec.ts >> records deterministic cookie, notification, and clipboard GM behavior",
+      "location": "e2e/upstream-oracle.spec.ts:139:1"
+    },
+    {
+      "name": "upstream-oracle.spec.ts >> records one GM stream abort and preserves the terminal outcome after its timeout deadline",
+      "location": "e2e/upstream-oracle.spec.ts:410:1"
+    },
+    {
+      "name": "upstream-oracle.spec.ts >> rejects unknown upstream resources instead of silently returning empty text",
+      "location": "e2e/upstream-oracle.spec.ts:115:1"
+    },
+    {
+      "name": "upstream-oracle.spec.ts >> renders upstream FAB, main panel and Settings in isolated Chromium",
+      "location": "e2e/upstream-oracle.spec.ts:286:1"
+    },
+    {
+      "name": "upstream-oracle.spec.ts >> seeds and records deterministic GM storage, tab-opening, download, and network behavior",
+      "location": "e2e/upstream-oracle.spec.ts:194:1"
+    },
+    {
+      "name": "visual-oracle.spec.ts >> matches the upstream Settings shared structure before native upgrades",
+      "location": "e2e/visual-oracle.spec.ts:315:1"
+    },
+    {
+      "name": "visual-oracle.spec.ts >> matches the upstream in-flight streaming conversation surface",
+      "location": "e2e/visual-oracle.spec.ts:1267:1"
+    },
+    {
+      "name": "visual-oracle.spec.ts >> matches the upstream completed conversation surface",
+      "location": "e2e/visual-oracle.spec.ts:1011:1"
+    },
+    {
+      "name": "visual-oracle.spec.ts >> matches the upstream pending site-save scope before pinning a provider draft",
+      "location": "e2e/visual-oracle.spec.ts:860:1"
+    },
+    {
+      "name": "visual-oracle.spec.ts >> matches the upstream empty page Agent geometry and pixels",
+      "location": "e2e/visual-oracle.spec.ts:192:1"
+    },
+    {
+      "name": "visual-oracle.spec.ts >> matches the upstream completed tool-call conversation surface",
+      "location": "e2e/visual-oracle.spec.ts:1120:1"
+    },
+    {
+      "name": "visual-oracle.spec.ts >> matches upstream critical surfaces in desktop-dark",
+      "location": "e2e/visual-oracle.spec.ts:1347:3"
+    },
+    {
+      "name": "visual-oracle.spec.ts >> matches upstream critical surfaces in mobile-light",
+      "location": "e2e/visual-oracle.spec.ts:1347:3"
+    },
+    {
+      "name": "visual-oracle.spec.ts >> matches upstream critical surfaces in mobile-dark",
+      "location": "e2e/visual-oracle.spec.ts:1347:3"
+    }
+  ]
+}
