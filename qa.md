@@ -106,9 +106,10 @@ Client 42 unreviewed / 11 mapped / 1 native；53区域仍缺整区行为/恢复/
 
 ## 2026-10-27 清理批次（死代码、样式、文档、上游快照）
 
-- 基线 `e0068ef`（origin/main）。改动分三批：删除 5 个无引用模块、修正失效 e2e 断言、清理 CSS 死规则、修复文档链接与过期基线、移除 0.4.1 油猴快照。
-- `pnpm typecheck`：0 error。此前 `tokens.test.ts` 的 `possibly undefined` 在 origin/main 就存在，本轮一并修正。
-- `pnpm test`：290 文件 2996 项通过；scripts 47 项、agent-core 291 项通过。
-- `pnpm build`：MV3 构建成功。`pnpm branding:check`、`pnpm audit:upstream`、`pnpm audit:source-ledger:progress`、`pnpm audit:upstream:index` 均通过。
-- 受影响 e2e 实跑：page-shell 12 项、research 12 项、settings-controls、capture、operation-pointer、user-input、reflection-permissions、task-outcome、alignment-0830 全绿，唯一例外见下条。
-- 以下失败在基线 `e0068ef` 的干净 worktree 上同样复现，非本轮引入：`settings.spec.ts` 三例（设置页在 805px 下 reference 高度与 fit 断言）、`reflection-permissions.spec.ts` 首条（只读权限按钮在本应可用时是 disabled）、`task-outcome.spec.ts` 文件字节核对。三者均为行为/布局问题，本轮只做清理，未改动产品逻辑。
+- 基线 `e0068ef`（origin/main）。分三批删除 5 个无引用模块和 0.4.1 油猴快照，清理 CSS 死规则，并修复部分过时的 E2E 断言和文档链接。
+- `pnpm typecheck`：0 error。此前 `tokens.test.ts` 的 `possibly undefined` 在基线已存在，本轮一并修正。
+- `pnpm test`：扩展 290 文件 2996 项通过，scripts 47 项、agent-core 291 项通过；`pnpm build` 的 MV3 构建成功。`pnpm branding:check`、`pnpm audit:upstream`、`pnpm audit:source-ledger:progress`、`pnpm audit:upstream:index` 均通过。
+- 完整 Playwright 首轮对 `c4e1245` 使用两个 worker（配置默认一个）：218 项中 162 通过、56 失败。至少 9 项 `upstream-oracle` 失败是本机缺少 Playwright Chromium headless shell；其他失败不能全部归因于这一环境问题。首轮命令使用管道，测试结果以上述 Playwright 汇总为准，不把管道最后命令的退出码当作成功。
+- 使用独立构建的基线 `e0068ef`，逐项抽样复现了 callable-script 审批、两个 Markdown 表格滚动、旧设置布局、task-outcome 文件核验、agent-evaluation 跨标签、reflection-permissions 权限和 sandbox-verification 审批的失败；又复现了 Settings 结构、流式会话和 mobile-light 三项视觉对照失败。这些对照只覆盖上述用例，不能推断其余失败均为基线问题。
+- 针对审阅指出的覆盖收缩，恢复设置页到任务页的切换检查，以及工作台打开时跨断点缩放的检查；窄侧栏测试按七个分类分别检查三个宽度。修正后这三个用例使用一个 worker 全部通过。五张新增 Linux 窄侧栏截图先由清理分支生成，随后用同一浏览器及阈值对基线构建比较通过；这只能证明这些截图范围内与基线接近，不代表所有布局已验收。未在 macOS 重验现有截图基准。
+- 完整回归还包含停止相关用例失败。此清理批次没有修改停止逻辑，也没有证明用户报告的「请求失败／一直正在停止」已解决；失败原因尚待单独定位。

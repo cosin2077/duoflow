@@ -32,10 +32,15 @@ test("returns from Side Panel settings to the persistent task supervisor", async
   try {
     await sidepanel
       .getByRole("navigation", { name: "Web Assist 导航" })
+      .getByRole("button", { name: "设置", exact: true })
+      .click();
+    await expect(sidepanel.getByRole("region", { name: "模型与 API" })).toBeVisible();
+    await sidepanel
+      .getByRole("navigation", { name: "Web Assist 导航" })
       .getByRole("button", { name: "任务", exact: true })
       .click();
     await expect(sidepanel.getByRole("heading", { name: "浏览器任务" })).toBeVisible();
-    await expect(sidepanel.getByRole("region", { name: "Web Assist 对话" })).toBeHidden();
+    await expect(sidepanel.getByRole("region", { name: "模型与 API" })).toHaveCount(0);
   } finally {
     await sidepanel.close();
   }

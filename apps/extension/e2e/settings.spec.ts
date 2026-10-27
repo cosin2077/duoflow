@@ -11,9 +11,9 @@ const sectionNames = [
   "服务与备份",
 ];
 
-async function expectSettingsFit(page: Page) {
-  await expect(page.getByRole("heading", { name: "Web Assist" })).toBeVisible();
-  for (const name of sectionNames) {
+async function expectSettingsFit(page: Page, names = sectionNames, expectHeading = true) {
+  if (expectHeading) await expect(page.getByRole("heading", { name: "Web Assist" })).toBeVisible();
+  for (const name of names) {
     await expect(page.getByRole("region", { name })).toBeVisible();
   }
   const layout = await page.evaluate(() => ({
@@ -154,46 +154,88 @@ test("keeps the complete settings flow aligned at options widths", async ({
 test("keeps every settings section in the narrow side panel", async ({ extension }, testInfo) => {
   const sidepanel = await extension.openExtensionPage("sidepanel.html");
   try {
-    const nativeServices = sidepanel.getByRole("region", {
-      name: "Chrome 原生服务、数据与诊断",
-    });
-    await nativeServices.locator("details.wa-capability-advanced > summary").click();
+    await sidepanel
+      .getByRole("navigation", { name: "Web Assist 导航" })
+      .getByRole("button", { name: "设置", exact: true })
+      .click();
+    const categories = [
+      ["概览", "配置状态", "status"],
+      ["模型", "模型与 API", "provider"],
+      ["Agent 与安全", "能力开关", "capabilities"],
+      ["交互", "快捷键与标注", "shortcuts"],
+      ["自定义扩展", "自定义扩展", "extensions"],
+      ["任务", "定时任务", undefined],
+      ["服务与备份", "服务与备份", undefined],
+    ] as const;
+    const navigation = sidepanel.getByRole("navigation", { name: "设置分类" });
     for (const width of [360, 480, 600]) {
       await sidepanel.setViewportSize({ width, height: 900 });
-      await sidepanel.evaluate(() => scrollTo(0, 0));
-      await expectSettingsFit(sidepanel);
-      const geometry = await sidepanel.evaluate(() => {
-        const root = document.querySelector<HTMLElement>("#root")?.shadowRoot ?? document;
-        const label = root.querySelector<HTMLElement>(
-          ".wa-provider-form .wa-field > :is(.wa-field-label, span:first-child)",
-        );
-        const control = root.querySelector<HTMLElement>(
-          ".wa-provider-form .wa-field > input, .wa-provider-form .wa-field > .wa-secret-input",
-        );
-        const statusItems = [...root.querySelectorAll<HTMLElement>(".wa-status-grid > div")];
-        const companionStatus = root.querySelector<HTMLElement>(
-          ".wa-service-disclosure > summary .wa-status-pill",
-        );
-        const driveActions = root.querySelector<HTMLElement>(".wa-service-actions");
-        const lastDriveAction = driveActions?.lastElementChild as HTMLElement | null;
-        return {
-          labelTop: Math.round(label?.getBoundingClientRect().top ?? 0),
-          controlTop: Math.round(control?.getBoundingClientRect().top ?? 0),
-          statusTops: statusItems.map((item) => Math.round(item.getBoundingClientRect().top)),
-          companionStatusHeight: Math.round(companionStatus?.getBoundingClientRect().height ?? 0),
-          driveActionsWidth: Math.round(driveActions?.getBoundingClientRect().width ?? 0),
-          lastDriveActionWidth: Math.round(lastDriveAction?.getBoundingClientRect().width ?? 0),
-        };
-      });
-      expect(geometry.controlTop).toBeGreaterThan(geometry.labelTop);
-      expect(new Set(geometry.statusTops).size).toBe(3);
-      expect(geometry.companionStatusHeight).toBeLessThanOrEqual(28);
-      expect(geometry.lastDriveActionWidth).toBeGreaterThan(geometry.driveActionsWidth * 0.9);
-      await sidepanel.screenshot({
-        path: testInfo.outputPath(`sidepanel-${width}.png`),
-        fullPage: true,
-      });
-      if (width === 360) await expectSharedSettingsSnapshots(sidepanel, "narrow");
+      for (const [category, section, snapshot] of categories) {
+        await navigation.getByRole("button", { name: category, exact: true }).click();
+        await expectSettingsFit(sidepanel, [section], false);
+        if (width === 360 && snapshot) {
+          await expect(sidepanel.getByRole("region", { name: section })).toHaveScreenshot(
+            `settings-${snapshot}-narrow.png`,
+            { animations: "disabled", maxDiffPixelRatio: 0.002 },
+          );
+        }
+        if (category === "概览") {
+          const statusTops = await sidepanel
+            .locator(".wa-status-grid > div")
+            .evaluateAll((items) =>
+              items.map((item) => Math.round(item.getBoundingClientRect().top)),
+            );
+          expect(new Set(statusTops).size).toBe(3);
+        }
+        if (category === "模型") {
+          const geometry = await sidepanel.evaluate(() => {
+            const root = document.querySelector<HTMLElement>("#root")?.shadowRoot ?? document;
+            const label = root.querySelector<HTMLElement>(
+              ".wa-provider-form .wa-field > :is(.wa-field-label, span:first-child)",
+            );
+            const control = root.querySelector<HTMLElement>(
+              ".wa-provider-form .wa-field > input, .wa-provider-form .wa-field > .wa-secret-input",
+            );
+            return {
+              labelTop: Math.round(label?.getBoundingClientRect().top ?? 0),
+              controlTop: Math.round(control?.getBoundingClientRect().top ?? 0),
+            };
+          });
+          expect(geometry.controlTop).toBeGreaterThan(geometry.labelTop);
+        }
+        if (category === "服务与备份") {
+          const nativeServices = sidepanel.getByRole("region", {
+            name: "Chrome 原生服务、数据与诊断",
+          });
+          const details = nativeServices.locator("details.wa-capability-advanced");
+          if (!(await details.evaluate((element) => element.hasAttribute("open")))) {
+            await details.locator("summary").first().click();
+          }
+          const geometry = await sidepanel.evaluate(() => {
+            const root = document.querySelector<HTMLElement>("#root")?.shadowRoot ?? document;
+            const companionStatus = root.querySelector<HTMLElement>(
+              ".wa-service-disclosure > summary .wa-status-pill",
+            );
+            const driveActions = root.querySelector<HTMLElement>(".wa-service-actions");
+            const lastDriveAction = driveActions?.lastElementChild as HTMLElement | null;
+            return {
+              companionStatusHeight: Math.round(
+                companionStatus?.getBoundingClientRect().height ?? 0,
+              ),
+              driveActionsWidth: Math.round(driveActions?.getBoundingClientRect().width ?? 0),
+              lastDriveActionWidth: Math.round(lastDriveAction?.getBoundingClientRect().width ?? 0),
+            };
+          });
+          expect(geometry.companionStatusHeight).toBeGreaterThan(0);
+          expect(geometry.companionStatusHeight).toBeLessThanOrEqual(28);
+          expect(geometry.driveActionsWidth).toBeGreaterThan(0);
+          expect(geometry.lastDriveActionWidth).toBeGreaterThan(geometry.driveActionsWidth * 0.9);
+        }
+        await sidepanel.screenshot({
+          path: testInfo.outputPath(`sidepanel-${width}-${category}.png`),
+          fullPage: true,
+        });
+      }
     }
   } finally {
     await sidepanel.close();

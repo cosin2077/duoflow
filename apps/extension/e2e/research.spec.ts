@@ -228,31 +228,46 @@ test("matches the upstream clip-library geometry on desktop and narrow viewports
   );
   await library.screenshot({ path: testInfo.outputPath("clip-library-desktop.png") });
 
-  // The page panel sizes itself when it opens, so the narrow layout has to open at that width.
+  const expectNarrowLibrary = async () => {
+    await expect
+      .poll(async () => {
+        const bounds = await action.boundingBox();
+        return bounds ? [bounds.width, bounds.height] : [];
+      })
+      .toEqual([44, 44]);
+    // Resizing the open panel animates its geometry; measure after it has settled.
+    await expect
+      .poll(() =>
+        extension.page
+          .locator(".wa-page-panel")
+          .evaluate((element) =>
+            element.getAnimations().some((animation) => animation.playState === "running"),
+          ),
+      )
+      .toBe(false);
+    expect(await library.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(
+      true,
+    );
+    const bounds = await library.boundingBox();
+    expect(bounds?.x).toBeGreaterThanOrEqual(8);
+    expect(bounds?.y).toBeGreaterThanOrEqual(8);
+    expect((bounds?.x ?? 0) + (bounds?.width ?? 0)).toBeLessThanOrEqual(382);
+    expect((bounds?.y ?? 0) + (bounds?.height ?? 0)).toBeLessThanOrEqual(836);
+  };
+
+  // Cover both a live breakpoint change and opening directly at the narrow width.
+  await extension.page.setViewportSize({ width: 390, height: 844 });
+  await expectNarrowLibrary();
+  await library.screenshot({ path: testInfo.outputPath("clip-library-narrow-resized.png") });
+
   await extension.page.getByRole("button", { name: "关闭工作台" }).click();
   await extension.page.getByRole("button", { name: "关闭 Web Assist" }).click();
-  await extension.page.setViewportSize({ width: 390, height: 844 });
   await openAgent(extension.page);
   await extension.page.getByRole("button", { name: "工作台" }).click();
   await extension.page.getByRole("tab", { name: "摘录" }).click();
-  const narrowLibrary = extension.page.getByRole("dialog", { name: "工作台" });
-  const narrowAction = narrowLibrary.getByRole("button", { name: "定位原文：Web Assist E2E" });
-  await expect(narrowLibrary).toBeVisible();
-  await expect
-    .poll(async () => {
-      const bounds = await narrowAction.boundingBox();
-      return bounds ? [bounds.width, bounds.height] : [];
-    })
-    .toEqual([44, 44]);
-  expect(
-    await narrowLibrary.evaluate((element) => element.scrollWidth <= element.clientWidth),
-  ).toBe(true);
-  const narrowBounds = await narrowLibrary.boundingBox();
-  expect(narrowBounds?.x).toBeGreaterThanOrEqual(8);
-  expect(narrowBounds?.y).toBeGreaterThanOrEqual(8);
-  expect((narrowBounds?.x ?? 0) + (narrowBounds?.width ?? 0)).toBeLessThanOrEqual(382);
-  expect((narrowBounds?.y ?? 0) + (narrowBounds?.height ?? 0)).toBeLessThanOrEqual(836);
-  await narrowLibrary.screenshot({ path: testInfo.outputPath("clip-library-narrow.png") });
+  await expect(library).toBeVisible();
+  await expectNarrowLibrary();
+  await library.screenshot({ path: testInfo.outputPath("clip-library-narrow.png") });
 });
 
 test("translates a selection inline, restores its marker, and promotes the result", async ({
