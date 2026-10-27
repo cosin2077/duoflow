@@ -89,10 +89,10 @@ describe("selection card ownership", () => {
     const user = userEvent.setup();
     render(<PageAgentApp agentSource={agents} researchSource={research} />);
     selectPassage(first);
-    await user.click(await screen.findByRole("button", { name: "问这段" }));
+    await user.click(await screen.findByRole("button", { name: "问 Agent" }));
     await waitFor(() => expect(agents.create).toHaveBeenCalledTimes(1));
     selectPassage(second);
-    await user.click(await screen.findByRole("button", { name: "问这段" }));
+    await user.click(await screen.findByRole("button", { name: "问 Agent" }));
     await waitFor(() => expect(agents.create).toHaveBeenCalledTimes(2));
     await act(async () => createB.resolve(session("created", [])));
     expect(await screen.findByRole("dialog", { name: "Inline Agent" })).toHaveTextContent(
@@ -115,14 +115,14 @@ describe("selection card ownership", () => {
       const user = userEvent.setup();
       render(<PageAgentApp agentSource={agents} researchSource={researchSource()} />);
       selectPassage(first);
-      await user.click(await screen.findByRole("button", { name: "问这段" }));
+      await user.click(await screen.findByRole("button", { name: "问 Agent" }));
       await user.type(await screen.findByRole("textbox", { name: "围绕选区提问" }), "Question A");
       await user.click(screen.getByRole("button", { name: "发送 Inline 问题" }));
       await waitFor(() => expect(agents.start).toHaveBeenCalledOnce());
       await user.click(screen.getByRole("button", { name: "关闭 Inline Agent" }));
       if (destination === "another selection") {
         selectPassage(second);
-        await user.click(await screen.findByRole("button", { name: "问这段" }));
+        await user.click(await screen.findByRole("button", { name: "问 Agent" }));
         expect(await screen.findByRole("dialog", { name: "Inline Agent" })).toHaveTextContent(
           "Second selection B",
         );
@@ -155,13 +155,13 @@ describe("selection card ownership", () => {
       <PageAgentApp agentSource={agents} researchSource={researchSource()} draftSource={drafts} />,
     );
     selectPassage(first, "Shared inline");
-    await user.click(await screen.findByRole("button", { name: "问这段" }));
+    await user.click(await screen.findByRole("button", { name: "问 Agent" }));
     await user.type(await screen.findByRole("textbox", { name: "围绕选区提问" }), "Question A");
     await user.click(screen.getByRole("button", { name: "发送 Inline 问题" }));
     await waitFor(() => expect(agents.start).toHaveBeenCalledOnce());
     await user.click(screen.getByRole("button", { name: "关闭 Inline Agent" }));
     selectPassage(second, "Shared inline");
-    await user.click(await screen.findByRole("button", { name: "问这段" }));
+    await user.click(await screen.findByRole("button", { name: "问 Agent" }));
     await user.type(await screen.findByRole("textbox", { name: "围绕选区提问" }), "B unsent draft");
     const answer = CanonicalMessageSchema.parse({
       id: createId("message"),
@@ -207,12 +207,12 @@ describe("selection card ownership", () => {
       const user = userEvent.setup();
       render(<PageAgentApp agentSource={agents} researchSource={researchSource()} />);
       selectPassage(first);
-      await user.click(await screen.findByRole("button", { name: "问这段" }));
+      await user.click(await screen.findByRole("button", { name: "问 Agent" }));
       await user.type(await screen.findByRole("textbox", { name: "围绕选区提问" }), "/new");
       await user.click(screen.getByRole("button", { name: "发送 Inline 问题" }));
       await waitFor(() => expect(agents.create).toHaveBeenCalledTimes(2));
       selectPassage(second);
-      await user.click(await screen.findByRole("button", { name: "问这段" }));
+      await user.click(await screen.findByRole("button", { name: "问 Agent" }));
       await waitFor(() => expect(agents.create).toHaveBeenCalledTimes(3));
       expect(await screen.findByRole("dialog", { name: "Inline Agent" })).toHaveTextContent(
         "Second selection B",
@@ -273,7 +273,7 @@ describe("selection card ownership", () => {
       try {
         render(<PageAgentApp researchSource={research} />);
         selectPassage(first, "Shared quote");
-        await user.click(await screen.findByRole("button", { name: "翻译选中文本" }));
+        await user.click(await screen.findByRole("button", { name: "翻译" }));
         await waitFor(() => expect(research.complete).toHaveBeenCalledOnce());
         if (firstStatus === "saved") {
           await act(async () =>
@@ -283,7 +283,7 @@ describe("selection card ownership", () => {
         }
         await user.click(screen.getByRole("button", { name: "关闭翻译" }));
         selectPassage(second, "Shared quote");
-        await user.click(await screen.findByRole("button", { name: "翻译选中文本" }));
+        await user.click(await screen.findByRole("button", { name: "翻译" }));
         await waitFor(() => expect(research.complete).toHaveBeenCalledTimes(2));
         expect(await screen.findByText("Second location result")).toBeInTheDocument();
         await act(async () => pending.resolve({ text: "First location result", model: "model-a" }));
@@ -345,11 +345,11 @@ describe("selection card ownership", () => {
     const user = userEvent.setup();
     render(<PageAgentApp researchSource={research} />);
     selectPassage(second, "Shared quote");
-    await user.click(await screen.findByRole("button", { name: "翻译选中文本" }));
+    await user.click(await screen.findByRole("button", { name: "翻译" }));
     expect(await screen.findByText("B saved translation")).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "关闭翻译" }));
     selectPassage(first, "Shared quote");
-    await user.click(await screen.findByRole("button", { name: "翻译选中文本" }));
+    await user.click(await screen.findByRole("button", { name: "翻译" }));
     await waitFor(() => expect(research.complete).toHaveBeenCalledTimes(2));
     await user.click(screen.getByRole("button", { name: "关闭翻译" }));
     const mark = second.querySelector("mark.wa-research-text");
@@ -400,7 +400,7 @@ describe("selection card ownership", () => {
     try {
       render(<PageAgentApp researchSource={research} />);
       selectPassage(article);
-      await user.click(await screen.findByRole("button", { name: "翻译选中文本" }));
+      await user.click(await screen.findByRole("button", { name: "翻译" }));
       await waitFor(() => expect(research.complete).toHaveBeenCalledOnce());
       await waitFor(() => expect(article.querySelector("mark.wa-research-text")).not.toBeNull());
       act(() => {
@@ -467,7 +467,7 @@ describe("selection card ownership", () => {
       try {
         render(<PageAgentApp agentSource={agentSource({})} researchSource={research} />);
         selectPassage(article);
-        await user.click(await screen.findByRole("button", { name: "翻译选中文本" }));
+        await user.click(await screen.findByRole("button", { name: "翻译" }));
         await waitFor(() => expect(research.complete).toHaveBeenCalledOnce());
         act(() => {
           history.pushState({}, "", pageB);
@@ -566,7 +566,7 @@ describe("selection card ownership", () => {
     try {
       render(<PageAgentApp researchSource={research} />);
       selectPassage(article);
-      await user.click(await screen.findByRole("button", { name: "翻译选中文本" }));
+      await user.click(await screen.findByRole("button", { name: "翻译" }));
       await waitFor(() => expect(research.complete).toHaveBeenCalledOnce());
       await user.click(screen.getByRole("button", { name: "关闭翻译" }));
       const marker = article.querySelector("mark.wa-research-text");
@@ -1650,7 +1650,7 @@ describe("PageAgentApp agent workflow", () => {
     render(<PageAgentApp researchSource={source} />);
 
     fireEvent.pointerUp(document);
-    await userEvent.click(await screen.findByRole("button", { name: "添加批注" }));
+    await userEvent.click(await screen.findByRole("button", { name: "注释" }));
 
     const editor = await screen.findByRole("dialog", { name: "编辑批注" });
     const note = within(editor).getByRole("textbox", { name: "批注备注" });
@@ -1984,7 +1984,7 @@ describe("PageAgentApp agent workflow", () => {
       render(<PageAgentApp />);
       fireEvent.pointerUp(document, { clientX: 150, clientY: 110 });
 
-      await screen.findByRole("button", { name: "问这段" });
+      await screen.findByRole("button", { name: "问 Agent" });
       const getSelection = vi.spyOn(document, "getSelection").mockReturnValue({
         isCollapsed: true,
         rangeCount: 0,
@@ -1992,7 +1992,7 @@ describe("PageAgentApp agent workflow", () => {
       act(() => document.dispatchEvent(new Event("selectionchange")));
       getSelection.mockRestore();
 
-      expect(await screen.findByRole("button", { name: "问这段" })).toBeVisible();
+      expect(await screen.findByRole("button", { name: "问 Agent" })).toBeVisible();
       expect(screen.getByText("宿主页面会主动清除选区")).toBeInTheDocument();
     } finally {
       document.getSelection()?.removeAllRanges();
@@ -2161,7 +2161,7 @@ describe("PageAgentApp agent workflow", () => {
     document.getSelection()?.addRange(range);
     expect(range.intersectsNode(mark)).toBe(true);
     fireEvent.pointerUp(document);
-    await user.click(await screen.findByRole("button", { name: "问这段" }));
+    await user.click(await screen.findByRole("button", { name: "问 Agent" }));
 
     expect(await screen.findByText("已有回答")).toBeInTheDocument();
     expect(agents.create).not.toHaveBeenCalled();
@@ -2205,7 +2205,7 @@ describe("PageAgentApp agent workflow", () => {
     render(<PageAgentApp agentSource={agents} researchSource={research} />);
 
     fireEvent.pointerUp(document);
-    await user.click(await screen.findByRole("button", { name: "问这段" }));
+    await user.click(await screen.findByRole("button", { name: "问 Agent" }));
     await waitFor(() => {
       expect(agents.create).toHaveBeenCalledOnce();
       expect(research.createResearchAnchor).toHaveBeenCalledWith({
@@ -3016,7 +3016,7 @@ describe("PageAgentApp agent workflow", () => {
     render(<PageAgentApp agentSource={source} researchSource={research} />);
 
     fireEvent.pointerUp(document);
-    await user.click(await screen.findByRole("button", { name: "翻译选中文本" }));
+    await user.click(await screen.findByRole("button", { name: "翻译" }));
 
     expect(await screen.findByText("Translated answer")).toBeInTheDocument();
     expect(await screen.findByText("这是该选区的简短解释。")).toBeInTheDocument();
@@ -3088,7 +3088,7 @@ describe("PageAgentApp agent workflow", () => {
     const user = userEvent.setup();
     render(<PageAgentApp researchSource={research} />);
     fireEvent.pointerUp(document);
-    await user.click(await screen.findByRole("button", { name: "翻译选中文本" }));
+    await user.click(await screen.findByRole("button", { name: "翻译" }));
     await waitFor(() => expect(research.createResearchAnchor).toHaveBeenCalledOnce());
     await user.click(screen.getByRole("button", { name: "关闭翻译" }));
     expect(screen.queryByRole("dialog", { name: "翻译" })).not.toBeInTheDocument();
@@ -3146,7 +3146,7 @@ describe("PageAgentApp agent workflow", () => {
     render(<PageAgentApp researchSource={research} />);
 
     fireEvent.pointerUp(document);
-    await user.click(await screen.findByRole("button", { name: "翻译选中文本" }));
+    await user.click(await screen.findByRole("button", { name: "翻译" }));
     expect(await screen.findByText("第一次译文")).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "重新翻译" }));
 

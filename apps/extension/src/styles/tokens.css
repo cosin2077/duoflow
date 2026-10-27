@@ -2869,7 +2869,6 @@ mark.wa-research-text.is-pending {
   text-decoration-style: dashed;
   animation: wa-pending-pulse 1.6s ease-in-out infinite;
 }
-.wa-selection-toolbar,
 .wa-annotation-editor,
 .wa-inline-agent,
 .wa-xlate-card,
@@ -2915,7 +2914,6 @@ mark.wa-research-text.is-pending {
   color: var(--wa-ink);
   background: var(--wa-paper-muted);
 }
-.wa-selection-toolbar.is-top,
 .wa-annotation-editor.is-top,
 .wa-inline-agent.is-top {
   transform: translate(-50%, -100%);
@@ -2923,7 +2921,6 @@ mark.wa-research-text.is-pending {
 .wa-xlate-card.is-top {
   transform: translate(-50%, -100%);
 }
-.wa-selection-toolbar.is-bottom,
 .wa-annotation-editor.is-bottom,
 .wa-inline-agent.is-bottom {
   transform: translate(-50%, 0);
@@ -2931,21 +2928,6 @@ mark.wa-research-text.is-pending {
 .wa-xlate-card.is-bottom {
   transform: translate(-50%, 0);
 }
-.wa-selection-toolbar.is-top.is-left {
-  transform: translate(0, -100%);
-}
-.wa-selection-toolbar.is-bottom.is-left {
-  transform: none;
-}
-.wa-selection-toolbar {
-  display: flex;
-  width: min(20rem, calc(100vw - 1rem));
-  min-height: 2.75rem;
-  align-items: center;
-  justify-content: center;
-  padding: 0.25rem;
-}
-.wa-selection-toolbar button,
 .wa-annotation-actions button {
   display: grid;
   width: 2.75rem;
@@ -2956,36 +2938,80 @@ mark.wa-research-text.is-pending {
   color: var(--wa-ink-soft);
   background: transparent;
 }
-.wa-selection-toolbar button:has(.wa-selection-label) {
-  display: inline-flex;
-  width: auto;
-  gap: 0.3rem;
-  align-items: center;
-  padding-inline: 0.55rem;
-  font: inherit;
-  font-size: 0.78rem;
-  white-space: nowrap;
-}
-.wa-selection-label {
-  color: currentColor;
-}
-@media (max-width: 480px) {
-  .wa-selection-toolbar {
-    width: min(14.25rem, calc(100vw - 1rem));
-  }
-  .wa-selection-toolbar button:has(.wa-selection-label) {
-    display: grid;
-    width: 2.75rem;
-    padding-inline: 0;
-  }
-  .wa-selection-label {
-    display: none;
-  }
-}
-.wa-selection-toolbar button:hover,
 .wa-annotation-actions button:hover {
   color: var(--wa-ink);
   background: var(--wa-paper-muted);
+}
+/* Copied from the userscript #wa-sel-bar so the selection toolbar matches it. */
+@keyframes wa-fade-up-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+.wa-sel-bar {
+  position: fixed;
+  z-index: 2147483645;
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 4px;
+  background: var(--wa-paper-raised);
+  border: 1px solid var(--wa-line);
+  border-radius: 8px;
+  box-shadow: var(--wa-shadow);
+  padding: 3px 4px;
+  font-size: 12px;
+  color: var(--wa-ink);
+  animation: wa-fade-up-in 0.16s var(--wa-ease-out);
+}
+.wa-sel-bar.is-top.is-left {
+  transform: translate(0, -100%);
+}
+.wa-sel-bar button {
+  background: none;
+  border: none;
+  color: var(--wa-ink);
+  cursor: pointer;
+  padding: 3px 8px;
+  border-radius: 6px;
+  font-size: 12px;
+  line-height: 1.2;
+  white-space: nowrap;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  justify-content: flex-start;
+  transition:
+    transform 0.12s var(--wa-ease-out),
+    background-color 0.15s ease,
+    color 0.15s ease;
+}
+.wa-sel-bar button svg {
+  width: 12px;
+  height: 12px;
+  flex: none;
+}
+.wa-sel-bar button:hover {
+  background: var(--wa-accent-soft);
+}
+.wa-sel-bar button:active {
+  transform: scale(0.94);
+}
+@media (max-width: 480px) {
+  .wa-sel-bar button {
+    padding: 10px 12px;
+    font-size: 13px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .wa-sel-bar,
+  .wa-sel-bar button {
+    animation: none;
+    transition: none;
+  }
 }
 .wa-annotation-editor {
   display: grid;
@@ -5114,13 +5140,10 @@ button.is-copied {
   -webkit-line-clamp: 4;
 }
 /* Instant hover labels for icon-only page toolbars (native title tooltips are slow). */
-.wa-selection-toolbar button[data-tip],
 .wa-region-capture button[data-tip],
 button.is-close[data-tip] {
   position: relative;
 }
-.wa-selection-toolbar button[data-tip]:hover::after,
-.wa-selection-toolbar button[data-tip]:focus-visible::after,
 button.is-close[data-tip]:hover::after,
 button.is-close[data-tip]:focus-visible::after {
   position: absolute;

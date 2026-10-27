@@ -2035,7 +2035,7 @@ describe("SelectionToolbar", () => {
     const onTranslate = vi.fn();
     const onAsk = vi.fn();
     const onSpeak = vi.fn();
-    render(
+    const view = render(
       <SelectionToolbar
         text="目标文本"
         position={{ x: 120, y: 80, placement: "top" }}
@@ -2047,11 +2047,24 @@ describe("SelectionToolbar", () => {
       />,
     );
 
-    await user.click(screen.getByRole("button", { name: "高亮选中文本" }));
-    await user.click(screen.getByRole("button", { name: "添加批注" }));
-    await user.click(screen.getByRole("button", { name: "翻译选中文本" }));
-    await user.click(screen.getByRole("button", { name: "问这段" }));
-    await user.click(screen.getByRole("button", { name: "朗读选中文本" }));
+    await user.click(screen.getByRole("button", { name: "高亮" }));
+    await user.click(screen.getByRole("button", { name: "注释" }));
+    await user.click(screen.getByRole("button", { name: "翻译" }));
+    await user.click(screen.getByRole("button", { name: "问 Agent" }));
+    expect(screen.queryByRole("button", { name: "朗读" })).not.toBeInTheDocument();
+    view.rerender(
+      <SelectionToolbar
+        text="目标文本"
+        position={{ x: 120, y: 80, placement: "top" }}
+        speakEnabled
+        onHighlight={onHighlight}
+        onAnnotate={onAnnotate}
+        onTranslate={onTranslate}
+        onAsk={onAsk}
+        onSpeak={onSpeak}
+      />,
+    );
+    await user.click(screen.getByRole("button", { name: "朗读" }));
 
     expect(onHighlight).toHaveBeenCalledOnce();
     expect(onAnnotate).toHaveBeenCalledOnce();
@@ -2083,7 +2096,7 @@ describe("SelectionToolbar", () => {
     render(<PageAgentApp researchSource={source} />);
 
     fireEvent.pointerUp(document);
-    await userEvent.click(await screen.findByRole("button", { name: "高亮选中文本" }));
+    await userEvent.click(await screen.findByRole("button", { name: "高亮" }));
 
     await waitFor(() =>
       expect(source.createAnnotation).toHaveBeenCalledWith(
@@ -2141,7 +2154,7 @@ describe("SelectionToolbar", () => {
     render(<PageAgentApp researchSource={source} />);
 
     fireEvent.pointerUp(document);
-    await userEvent.click(await screen.findByRole("button", { name: "高亮选中文本" }));
+    await userEvent.click(await screen.findByRole("button", { name: "高亮" }));
 
     await waitFor(() =>
       expect(source.updatePageAnnotation).toHaveBeenCalledWith(
@@ -2192,7 +2205,7 @@ describe("SelectionToolbar", () => {
     render(<PageAgentApp researchSource={source} />);
 
     fireEvent.pointerUp(document);
-    await userEvent.click(await screen.findByRole("button", { name: "高亮选中文本" }));
+    await userEvent.click(await screen.findByRole("button", { name: "高亮" }));
 
     expect(await screen.findByText("已高亮选中文本")).toBeInTheDocument();
     expect(source.createAnnotation).not.toHaveBeenCalled();
@@ -2237,7 +2250,7 @@ describe("SelectionToolbar", () => {
     render(<PageAgentApp researchSource={source} />);
 
     fireEvent.pointerUp(document);
-    await userEvent.click(await screen.findByRole("button", { name: "高亮选中文本" }));
+    await userEvent.click(await screen.findByRole("button", { name: "高亮" }));
 
     const dialog = await screen.findByRole("dialog", { name: "管理批注" });
     expect(within(dialog).getAllByText("第一条批注")).toHaveLength(2);
@@ -2260,13 +2273,15 @@ describe("SelectionToolbar", () => {
         throw new Error("speech unavailable");
       }),
     };
+    vi.stubGlobal("chrome", undefined);
     render(<PageAgentApp ttsSource={ttsSource} />);
 
     fireEvent.pointerUp(document);
-    await userEvent.click(await screen.findByRole("button", { name: "朗读选中文本" }));
+    await userEvent.click(await screen.findByRole("button", { name: "朗读" }));
 
     expect(ttsSource.speak).toHaveBeenCalledWith("需要朗读");
     expect(await screen.findByText("朗读失败，请检查语音服务后重试")).toBeInTheDocument();
+    vi.unstubAllGlobals();
   });
 
   it("connects a real page selection to the background annotation source", async () => {
@@ -2294,7 +2309,7 @@ describe("SelectionToolbar", () => {
 
     fireEvent.pointerUp(document);
     const user = userEvent.setup();
-    await user.click(await screen.findByRole("button", { name: "添加批注" }));
+    await user.click(await screen.findByRole("button", { name: "注释" }));
     expect(screen.getByRole("dialog", { name: "编辑批注" })).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "保存批注" }));
 
@@ -2327,7 +2342,7 @@ describe("SelectionToolbar", () => {
 
     fireEvent.pointerUp(document);
     const user = userEvent.setup();
-    await user.click(await screen.findByRole("button", { name: "添加批注" }));
+    await user.click(await screen.findByRole("button", { name: "注释" }));
     await user.click(screen.getByRole("button", { name: "保存批注" }));
 
     expect(await screen.findByText("批注保存失败，请重新选择文本后重试")).toBeInTheDocument();
