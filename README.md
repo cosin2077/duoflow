@@ -96,4 +96,4 @@ pnpm audit:server-parity
 - [当前待办](todo.md)、[原生增强](upgrade.md)、[验证记录](qa.md)
 - [Kimi 研究与后续路线](docs/research/kimi.md)
 
-`archived/` 保留早期参考材料，不参与运行。唯一当前上游为 `../web-assist-server`。
+唯一当前上游为 `../web-assist-server`；仓库内不再保留上游脚本快照。

@@ -21,7 +21,6 @@
       "!docs/upstream-source-ledger.json",
       "!docs/upstream-surface-index.json",
       "!apps/server/test/fixtures",
-      "!archived",
       "!apps/extension/public/vendor"
     ]
   },

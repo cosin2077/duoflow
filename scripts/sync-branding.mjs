@@ -3,7 +3,6 @@ import { createHash } from "node:crypto";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { Script } from "node:vm";
 import { Resvg } from "@resvg/resvg-js";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
@@ -99,30 +98,6 @@ for (const size of [16, 32, 48, 128]) {
   images.set(size, rendered.asPng());
 }
 const image = images.get(128);
-// Keep the archived implementation usable without retaining its retired mark.
-const archivedFile = "archived/tampermonkey.web-assist.js";
-const archived = await readFile(resolve(root, archivedFile), "utf8");
-assert((archived.match(/^\/\/ @icon\s+/gm) ?? []).length === 1);
-assert((archived.match(/logo\.innerHTML\s*=/g) ?? []).length === 1);
-const archivedSvg = markup
-  .replace('width="128" height="128"', 'width="16" height="16"')
-  .replace(/\s+/g, " ");
-const archivedSource = archived
-  .replace(
-    /^\/\/ @icon\s+[^\r\n]+/m,
-    `// @icon         data:image/png;base64,${image.toString("base64")}`,
-  )
-  .replace(/logo\.innerHTML\s*=\s*\n\s*'[^']+';/, `logo.innerHTML =\n      '${archivedSvg}';`)
-  .replace(
-    /const FALLBACK_TAB_FAVICON = [\s\S]*?;\n/,
-    `const FALLBACK_TAB_FAVICON = "data:image/png;base64,${image.toString("base64")}";\n`,
-  )
-  .replace("左上角 logo（渐变对话气泡，同 @icon 图形", "左上角 logo（取景框，同 @icon 图形");
-assert(
-  archivedSource.includes(archivedSvg),
-  "The archived header must use the exported viewfinder",
-);
-new Script(archivedSource, { filename: archivedFile });
 const socialSource = await readFile(resolve(root, "apps/website/public/og-image.svg"), "utf8");
 assert(
   socialSource.includes('href="web-assist-logo.png"'),
@@ -151,7 +126,6 @@ assert(
 );
 const targets = [
   [exportedSvg, svg],
-  [archivedFile, Buffer.from(archivedSource)],
   ["apps/extension/public/icons/web-assist-logo.png", image],
   ["apps/extension/src/features/notifications/brand-mark.svg", svg],
   ...[16, 32, 48, 128].map((size) => [
