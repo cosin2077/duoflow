@@ -3465,6 +3465,7 @@ describe("PageAgentApp agent workflow", () => {
 
     await user.click(screen.getByRole("button", { name: "打开 Web Assist" }));
     await user.click(await screen.findByRole("button", { name: "停止当前任务" }));
+    await user.click(await screen.findByRole("button", { name: "确认停止" }));
 
     expect(stop).toHaveBeenCalledWith(running.run.id);
     expect(screen.getByRole("button", { name: "停止中" })).toBeDisabled();
