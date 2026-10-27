@@ -550,5 +550,5 @@ function installGmOracleShim(seed: UpstreamOracleSeed = {}): void {
 }
 
 export function buildUpstreamInitScript(source: string, seed: UpstreamOracleSeed = {}): string {
-  return `if (window.top === window) {\n;(${installGmOracleShim.toString()})(${JSON.stringify(seed)});\n${source}\n}`;
+  return `if (window.top === window) {\nvar __name = (target, value) => target;\n;(${installGmOracleShim.toString()})(${JSON.stringify(seed)});\n${source}\n}`;
 }

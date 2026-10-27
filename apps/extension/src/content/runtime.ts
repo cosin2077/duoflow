@@ -655,9 +655,7 @@ export function installContentExecutor(): InstalledContentExecutor {
       document.removeEventListener("DOMContentLoaded", onDomReady),
     );
   };
-  if (topDocument) {
-    executor.initializeOperationPointer();
-  } else {
+  if (!topDocument) {
     // A subframe can execute page commands, but the visual pointer is owned by
     // the top document so embedded pages do not create duplicate overlays.
     executor.setOperationPointerEnabled(false);
@@ -674,6 +672,9 @@ export function installContentExecutor(): InstalledContentExecutor {
       if (typeof enabled === "boolean") executor.setOperationPointerEnabled(enabled);
       const pace = snapshot.capabilities?.agentOperationPointerPace;
       if (pace === "normal" || pace === "demo") executor.setOperationPointerPace(pace);
+      if (topDocument && enabled !== false) {
+        executor.initializeOperationPointer();
+      }
     })
     .catch(() => undefined);
   const trajectory = new PageTrajectoryObserver(document, window, identity.documentId, (packet) =>

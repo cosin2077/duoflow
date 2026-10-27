@@ -418,7 +418,7 @@ describe("Composer", () => {
       await screen.findByLabelText("添加附件"),
       new File(["evidence"], "pending.txt", { type: "text/plain" }),
     );
-    const stop = screen.getByRole("button", { name: "停止当前任务" });
+    const stop = await screen.findByRole("button", { name: "停止当前任务" });
     expect(stop).toBeEnabled();
     await user.click(stop);
     expect(onStop).toHaveBeenCalledOnce();
@@ -1649,6 +1649,33 @@ describe("ChatShell", () => {
     expect(onStop).toHaveBeenCalledTimes(2);
   });
 
+  it("opens a secondary confirmation dialog when confirmStop is true, and stops on confirmation", async () => {
+    const onStop = vi.fn();
+    const user = userEvent.setup();
+    render(
+      <DraftChatShell
+        messages={[]}
+        status="running"
+        activity={{ phase: "streaming", detail: "模型正在生成回复", startedAt: 1 }}
+        confirmStop
+        onStop={onStop}
+        onSend={() => undefined}
+      />,
+    );
+    const stop = await screen.findByRole("button", { name: "停止当前任务" });
+    await user.click(stop);
+    expect(screen.getByText("确认停止当前任务？已生成内容和未发送附件会保留。")).toBeInTheDocument();
+    expect(onStop).not.toHaveBeenCalled();
+
+    await user.click(screen.getByRole("button", { name: "取消" }));
+    expect(screen.queryByText("确认停止当前任务？已生成内容和未发送附件会保留。")).not.toBeInTheDocument();
+    expect(onStop).not.toHaveBeenCalled();
+
+    await user.click(stop);
+    await user.click(screen.getByRole("button", { name: "确认停止" }));
+    expect(onStop).toHaveBeenCalledOnce();
+  });
+
   it("shows Auto Steering state and sends typed text as immediate steering", async () => {
     const onSteer = vi.fn(async () => true);
     const user = userEvent.setup();
@@ -2460,7 +2487,8 @@ describe("ChatShell", () => {
     );
 
     expect(screen.getByRole("status")).toHaveTextContent("连接模型，开始第一个任务");
-    expect(screen.getByRole("status")).toHaveTextContent("读取和更改您在所有网站上的数据");
+    expect(screen.getByRole("status")).toHaveTextContent("对话和页面操作只需要一个模型");
+    expect(screen.getByRole("status")).not.toHaveTextContent("读取和更改您在所有网站上的数据");
     expect(screen.getByRole("status")).not.toHaveTextContent(
       "Read and change all your data on all websites",
     );

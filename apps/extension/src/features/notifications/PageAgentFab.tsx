@@ -81,7 +81,7 @@ export function PageAgentFab({
         snapTimer.current = window.setTimeout(() => {
           snapTimer.current = undefined;
           setSnapping(false);
-        }, 240);
+        }, 300);
         onPositionChange(clampLauncherToSafeHeading(snapped, viewport()));
       }
       try {

@@ -12,6 +12,11 @@ import { type FocusEvent, type FormEvent, useEffect, useRef, useState } from "re
 import { useForm } from "react-hook-form";
 import { NumberInput } from "../../platform/ui/NumberInput";
 import { Select } from "../../platform/ui/Select";
+import {
+  ConfigurableWebSearch,
+  defaultSearchEndpoint,
+  type WebSearchProviderId,
+} from "../search/web-search";
 import type { ProviderConnectionResult } from "./contracts";
 import { SecretInput } from "./SecretInput";
 import { SecretTextarea } from "./SecretTextarea";
@@ -110,6 +115,8 @@ export function ProviderForm({
   const previousProfileRef = useRef(profile);
   const resetSignalRef = useRef(resetSignal);
   const [testing, setTesting] = useState(false);
+  const [testingSearch, setTestingSearch] = useState(false);
+  const [searchStatus, setSearchStatus] = useState<string>();
   const testPending = useRef(false);
   const [testStatus, setTestStatus] = useState<string>();
   const [maxConversationsDraft, setMaxConversationsDraft] = useState(
@@ -223,6 +230,21 @@ export function ProviderForm({
     if (next !== current) setPendingSiteDraftKeys(next);
   };
 
+  const validateTouched = (event: FocusEvent<HTMLFormElement>) => {
+    const target = event.target;
+    if (!(target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement)) return;
+    if (!target.dataset.providerField) return;
+    if (target.id === "wa-provider-base-url") {
+      const value = target.value.trim();
+      if (!value) setError("baseUrl", { message: "API Base 需要是完整的 URL" });
+      else if (URL.canParse(value)) clearErrors("baseUrl");
+      else setError("baseUrl", { message: "API Base 需要是完整的 URL" });
+    }
+    if (target.id === "wa-provider-model") {
+      if (target.value.trim()) clearErrors("model");
+      else setError("model", { message: "请填写主模型" });
+    }
+  };
   const parse = (values: ProviderFormValues, silent = false): ProviderProfile | undefined => {
     // The shared contract normalizes/clamps imported settings. Live edits must
     // pass the field constraints before entering that import normalization.
@@ -294,7 +316,8 @@ export function ProviderForm({
     if (saveTimer.current !== undefined) window.clearTimeout(saveTimer.current);
     saveTimer.current = window.setTimeout(() => {
       saveTimer.current = undefined;
-      const parsed = parse(getValues());
+      // Typing must not paint field errors. Persist only when the draft is already valid.
+      const parsed = parse(getValues(), true);
       if (!parsed) return;
       const projected = projectPendingSiteDrafts(parsed);
       if (!profile || !sameProviderProfile(profile, projected)) void onSave(projected);
@@ -413,7 +436,13 @@ export function ProviderForm({
       className="wa-provider-form"
       onSubmit={submit}
       onInput={autoSave}
-      onBlur={commitSiteDraftOnBlur}
+      onBlur={(event) => {
+        commitSiteDraftOnBlur(event);
+        const relatedTarget = event.relatedTarget;
+        const movingToSiteToggle =
+          relatedTarget instanceof HTMLElement && relatedTarget.closest(".wa-site-toggle") !== null;
+        if (!movingToSiteToggle) validateTouched(event);
+      }}
     >
       <fieldset className="wa-settings-shell-density" aria-label="Provider 协议">
         <legend>Provider 协议</legend>
@@ -592,23 +621,87 @@ export function ProviderForm({
           </span>
           <small>主模型不支持图片时配置，截图将先由视觉模型解读。</small>
         </div>
-        <label className="wa-field" htmlFor="wa-provider-anysearch-api-key">
-          <span>AnySearch Key（可选）</span>
+        <fieldset className="wa-field wa-span-two" aria-label="联网搜索">
+          <legend>联网搜索（可选）</legend>
+          <div className="wa-settings-shell-density">
+            {(
+              [
+                ["tavily", "Tavily"],
+                ["brave", "Brave"],
+                ["anysearch", "AnySearch"],
+                ["searxng", "SearXNG"],
+              ] as const
+            ).map(([value, label]) => (
+              <label key={value}>
+                <input
+                  type="radio"
+                  name="wa-provider-search"
+                  value={value}
+                  checked={searchDraft.provider === value}
+                  onChange={() => {
+                    const next = { ...searchDraft, provider: value };
+                    setSearchDraft(next);
+                    onSearchSave(next);
+                  }}
+                />
+                {label}
+              </label>
+            ))}
+          </div>
+          {searchDraft.provider === "searxng" ? (
+            <input
+              aria-label="SearXNG 地址"
+              value={searchDraft.endpoint}
+              placeholder="https://searx.example"
+              onChange={(event) =>
+                setSearchDraft({ ...searchDraft, endpoint: event.currentTarget.value })
+              }
+              onBlur={() => flushSearch()}
+            />
+          ) : (
+            <small>默认 {defaultSearchEndpoint(searchDraft.provider as WebSearchProviderId)}</small>
+          )}
           <SecretInput
-            id="wa-provider-anysearch-api-key"
-            label="AnySearch API Key"
+            id="wa-provider-search-api-key"
+            label="搜索 API Key"
             autoComplete="new-password"
             configured={Boolean(searchDraft.apiKey)}
             value={searchDraft.apiKey}
-            placeholder="未配置"
-            onChange={(event) => {
-              const next = event.currentTarget.value;
-              setSearchDraft({ apiKey: next });
-            }}
+            placeholder={searchDraft.provider === "searxng" ? "可选" : "未配置"}
+            onChange={(event) =>
+              setSearchDraft({ ...searchDraft, apiKey: event.currentTarget.value })
+            }
             onBlur={() => flushSearch()}
           />
-          <small>多个 Key 用逗号分隔，限流时自动轮换。仅保存在本地。</small>
-        </label>
+          <div className="wa-provider-actions">
+            <button
+              type="button"
+              className="wa-outline-command"
+              disabled={testingSearch}
+              onClick={() => {
+                setTestingSearch(true);
+                setSearchStatus(undefined);
+                void new ConfigurableWebSearch({
+                  provider: searchDraft.provider,
+                  apiKey: searchDraft.apiKey,
+                  endpoint: searchDraft.endpoint,
+                })
+                  .test()
+                  .then((result) => setSearchStatus(`搜索可用（${result.latencyMs}ms）`))
+                  .catch(() => setSearchStatus("搜索测试失败，请检查地址和密钥"))
+                  .finally(() => setTestingSearch(false));
+              }}
+            >
+              {testingSearch ? "测试中…" : "测试搜索"}
+            </button>
+            {searchStatus ? (
+              <output className={searchStatus.startsWith("搜索可用") ? "is-ok" : "is-error"}>
+                {searchStatus}
+              </output>
+            ) : null}
+          </div>
+          <small>任选一种。AnySearch 可填多个 Key，限流时轮换。仅保存在本地。</small>
+        </fieldset>
         <label className="wa-field" data-settings-level="advanced" htmlFor="wa-context-window">
           <span>Context 窗口</span>
           <NumberInput
