@@ -118,6 +118,7 @@ test("forks a conversation with its referenced FileSystem file and reads the cop
   const parentConversationId = sourceEntry.workspaceId.split(":conversation:").at(-1);
   expect(parentConversationId).toBeTruthy();
 
+  await createAnswer.hover();
   await extension.page.getByRole("button", { name: "从这条消息分叉" }).last().click();
 
   await expect.poll(async () => (await readForkStorage(extension)).conversations.length).toBe(2);
