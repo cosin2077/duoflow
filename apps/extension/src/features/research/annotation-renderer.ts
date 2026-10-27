@@ -14,6 +14,38 @@ interface HighlightRegistry {
 
 type HighlightFactory = (...ranges: Range[]) => unknown;
 
+/** Wrap only selected text leaves; extracting a cross-element Range clones host ancestors. */
+function wrapTextRange(range: Range, createMark: () => HTMLElement): HTMLElement[] {
+  const document = range.startContainer.ownerDocument;
+  if (!document || range.collapsed) return [];
+  const root = range.commonAncestorContainer;
+  const nodes: Text[] = [];
+  if (root.nodeType === Node.TEXT_NODE) nodes.push(root as Text);
+  else {
+    const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+    while (walker.nextNode()) nodes.push(walker.currentNode as Text);
+  }
+  // Snapshot offsets before splitting, since live Range endpoints move with DOM mutations.
+  const slices = nodes
+    .filter((node) => range.intersectsNode(node))
+    .map((node) => ({
+      node,
+      start: node === range.startContainer ? range.startOffset : 0,
+      end: node === range.endContainer ? range.endOffset : node.length,
+    }))
+    .filter(({ start, end }) => end > start);
+  const marks: HTMLElement[] = [];
+  for (const { node, start, end } of slices.reverse()) {
+    if (end < node.length) node.splitText(end);
+    const selected = start ? node.splitText(start) : node;
+    const mark = createMark();
+    selected.replaceWith(mark);
+    mark.append(selected);
+    marks.unshift(mark);
+  }
+  return marks;
+}
+
 const colors: AnnotationColor[] = ["yellow", "pink", "red", "blue", "green"];
 
 export interface BrowserAnnotationRenderer {
@@ -28,16 +60,19 @@ export class ResearchAnchorRenderer {
     const scope = root instanceof Document || root instanceof HTMLElement ? root : root.parentNode;
     const existing = [
       ...(scope?.querySelectorAll<HTMLElement>("mark[data-web-assist-research]") ?? []),
-    ].find((mark) => mark.dataset.webAssistResearch === id);
-    if (!existing) return;
-    existing.replaceWith(...existing.childNodes);
-    existing.parentNode?.normalize();
+    ].filter((mark) => mark.dataset.webAssistResearch === id);
+    for (const mark of existing) {
+      const parent = mark.parentNode;
+      mark.replaceWith(...mark.childNodes);
+      parent?.normalize();
+    }
   }
 
   render(records: readonly ResearchAnchorRecord[], root: Node): ResearchAnchorRecord[] {
     this.clear();
     const unresolved: ResearchAnchorRecord[] = [];
     const resolved: Array<{ record: ResearchAnchorRecord; range: Range }> = [];
+    for (const record of records) this.removeExistingRecordMark(root, record.id);
     for (const record of records) {
       const range = resolveTextQuote(record.anchor, root);
       if (range) resolved.push({ record, range });
@@ -48,7 +83,6 @@ export class ResearchAnchorRenderer {
     );
     for (const { record, range } of resolved) {
       try {
-        this.removeExistingRecordMark(root, record.id);
         const mark = document.createElement("mark");
         const pending =
           (record.kind === "translation" || record.kind === "explanation") &&
@@ -61,9 +95,7 @@ export class ResearchAnchorRenderer {
             : record.kind === "explanation"
               ? "解释（点击查看）"
               : "Inline 对话（点击继续）";
-        mark.append(range.extractContents());
-        range.insertNode(mark);
-        this.marks.push(mark);
+        this.marks.push(...wrapTextRange(range, () => mark.cloneNode(false) as HTMLElement));
       } catch {
         unresolved.push(record);
       }
@@ -133,9 +165,7 @@ export class MarkAnnotationRenderer implements BrowserAnnotationRenderer {
       try {
         const mark = document.createElement("mark");
         mark.dataset.webAssistHighlight = annotation.color;
-        mark.append(range.extractContents());
-        range.insertNode(mark);
-        this.marks.push(mark);
+        this.marks.push(...wrapTextRange(range, () => mark.cloneNode(false) as HTMLElement));
       } catch {
         unresolved.push(annotation);
       }
@@ -1287,10 +1317,9 @@ export class PageAnnotationRenderer {
           mark.style.borderBottom = `2px dotted ${color}`;
           mark.title = record.content?.title ?? record.content?.sections?.[0]?.markdown ?? "";
         }
-        mark.append(range.extractContents());
-        range.insertNode(mark);
-        this.marks.push(mark);
-        this.attachInteractions(mark, record);
+        const marks = wrapTextRange(range, () => mark.cloneNode(false) as HTMLElement);
+        this.marks.push(...marks);
+        for (const fragment of marks) this.attachInteractions(fragment, record);
         results.push({ id: record.id, status: "rendered" });
       } catch {
         results.push({ id: record.id, status: "unresolved", reason: "range_render_failed" });
