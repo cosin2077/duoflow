@@ -4,7 +4,7 @@
 - [x] FAB的左右吸附任然有问题，没有过渡效果
   - **修复状态**：已修复。修复 CSS 特异性导致 `[data-snapping]` 的 `left/top` transition 被后置规则覆盖的缺陷，恢复 0.28s `cubic-bezier(0.2, 0.8, 0.2, 1)` 平滑吸附动效。
 - [x] 发送信息后会显示这个“无法同步当前会话“
-  - **修复状态**：已修复。在 Background 启动时赋予 `chrome.storage.session` `TRUSTED_AND_UNTRUSTED_CONTEXTS` 权限，并在 `active-run.ts` 中针对 Content Script 限制增加完整的 try-catch 与 background 消息代理兜底。
+  - **修复状态**：已修复。Background 保持 `chrome.storage.session` 为 `TRUSTED_CONTEXTS`；`active-run.ts` 在 Content Script 访问受限时改走后台消息代理，配合异步 `sendResponse` 保持会话同步，无需开放整个 session 区域。
 - [x] 点击停止按钮无效，并且没有二次确认
   - **修复状态**：已修复。修复 routes.ts 中 target 为空时的权限拦截；在 PageAgentApp 与 Mini HUD 停止流程中对齐 upstream 二次确认模态框，提供“确认停止”与“取消”。
 - [x] 设置页面样式错乱
