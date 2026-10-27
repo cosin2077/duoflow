@@ -7,6 +7,7 @@ import {
   PROVIDER_ONBOARDING_ACTION,
   PROVIDER_ONBOARDING_HINT,
   PROVIDER_ONBOARDING_TITLE,
+  providerOnboardingPermissions,
 } from "../chat/provider-onboarding";
 import { resizeComposerTextarea } from "../chat/resize-composer-textarea";
 import { SafeMarkdown } from "../chat/SafeMarkdown";
@@ -35,6 +36,7 @@ export interface MiniHudProps {
   /** 只有显式 false 才是未配置；undefined 表示仍在加载，不得显示引导或锁输入。 */
   providerNotConfigured?: boolean | undefined;
   error?: string | undefined;
+  confirmStop?: boolean | undefined;
   onDraftChange(text: string): void;
   onSubmit(): void;
   onStop(): void;
@@ -52,6 +54,7 @@ export function MiniHud({
   approvalPending,
   providerNotConfigured,
   error,
+  confirmStop = false,
   onDraftChange,
   onSubmit,
   onStop,
@@ -59,6 +62,7 @@ export function MiniHud({
   onExpandForApproval,
   onOpenSettings,
 }: MiniHudProps) {
+  const [confirmingStop, setConfirmingStop] = useState(false);
   const [expanded, setExpanded] = useState(true);
   const [unseen, setUnseen] = useState(false);
   const [viewport, setViewport] = useState(() => viewportSize());
@@ -182,6 +186,10 @@ export function MiniHud({
           <div className="mini-entry mini-notice" role="status">
             <strong>{PROVIDER_ONBOARDING_TITLE}</strong>
             <span>{PROVIDER_ONBOARDING_HINT}</span>
+            <details>
+              <summary>权限说明</summary>
+              <span>{providerOnboardingPermissions()}</span>
+            </details>
             {onOpenSettings ? (
               <button type="button" className="mini-link" onClick={onOpenSettings}>
                 {PROVIDER_ONBOARDING_ACTION}
@@ -231,7 +239,13 @@ export function MiniHud({
           title="停止任务"
           hidden={!running}
           disabled={stopping}
-          onClick={onStop}
+          onClick={() => {
+            if (confirmStop) {
+              setConfirmingStop(true);
+            } else {
+              onStop();
+            }
+          }}
         >
           <Square size={14} />
         </button>
@@ -245,6 +259,38 @@ export function MiniHud({
           <Maximize2 size={14} />
         </button>
       </div>
+      {confirmingStop ? (
+        <div className="wa-confirm-backdrop" role="presentation">
+          <div
+            className="wa-confirm-dialog"
+            role="alertdialog"
+            aria-modal="true"
+            aria-label="确认停止"
+            aria-describedby="wa-mini-confirm-message"
+          >
+            <p id="wa-mini-confirm-message">确认停止当前任务？已生成内容和未发送附件会保留。</p>
+            <div className="wa-confirm-actions">
+              <button
+                type="button"
+                data-confirm-cancel
+                onClick={() => setConfirmingStop(false)}
+              >
+                取消
+              </button>
+              <button
+                type="button"
+                className="is-danger"
+                onClick={() => {
+                  setConfirmingStop(false);
+                  onStop();
+                }}
+              >
+                确认停止
+              </button>
+            </div>
+          </div>
+        </div>
+      ) : null}
     </div>
   );
 }

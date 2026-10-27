@@ -14,6 +14,7 @@ import { createChromeRpcClient } from "../../platform/messaging/client";
 const PublicAgentSettingsSchema = AgentBehaviorSettingsSchema.pick({
   historyDisplayMode: true,
   uiMode: true,
+  extensionEnabled: true,
   settingsDensity: true,
   desktopNotifications: true,
   skipSettingsCloseConfirmation: true,
@@ -101,6 +102,7 @@ export function projectPublicSettings(settings: SettingsSnapshot): PublicSetting
     agent: {
       historyDisplayMode: settings.agent.historyDisplayMode,
       uiMode: settings.agent.uiMode,
+      extensionEnabled: settings.agent.extensionEnabled,
       settingsDensity: settings.agent.settingsDensity,
       desktopNotifications: settings.agent.desktopNotifications,
       skipSettingsCloseConfirmation: settings.agent.skipSettingsCloseConfirmation,

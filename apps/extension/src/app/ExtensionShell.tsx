@@ -1,5 +1,6 @@
 import { Code2, Ellipsis, ListChecks, MessageSquare, Settings } from "lucide-react";
 import { createContext, type ReactNode, useEffect, useRef, useState } from "react";
+import { chromePublicSettingsSource } from "../features/settings/public";
 
 import { OptionsApp } from "./OptionsApp";
 
@@ -28,6 +29,32 @@ export function ExtensionShell({
   );
   const returnView = useRef<ExtensionView>(chat ? "chat" : "runs");
   const [moreOpen, setMoreOpen] = useState(false);
+  const [extensionEnabled, setExtensionEnabled] = useState(true);
+  const [extensionPending, setExtensionPending] = useState(false);
+  useEffect(() => {
+    const source = chromePublicSettingsSource;
+    let active = true;
+    void source
+      .load()
+      .then((snapshot) => {
+        if (active) setExtensionEnabled(snapshot.agent.extensionEnabled);
+      })
+      .catch(() => undefined);
+    return () => {
+      active = false;
+    };
+  }, []);
+  const toggleExtension = () => {
+    if (extensionPending) return;
+    const next = !extensionEnabled;
+    setExtensionPending(true);
+    setExtensionEnabled(next);
+    void chromePublicSettingsSource
+      .patch({ agent: { extensionEnabled: next } })
+      .then((snapshot) => setExtensionEnabled(snapshot.agent.extensionEnabled))
+      .catch(() => setExtensionEnabled(!next))
+      .finally(() => setExtensionPending(false));
+  };
   const setView = (next: ExtensionView) => {
     if (next === "settings" && view !== "settings") returnView.current = view;
     setMoreOpen(false);
@@ -132,6 +159,18 @@ export function ExtensionShell({
               </div>
             ) : null}
           </div>
+          <button
+            type="button"
+            className="wa-extension-power"
+            role="switch"
+            aria-checked={extensionEnabled}
+            aria-label={extensionEnabled ? "关闭 Web Assist" : "打开 Web Assist"}
+            title={extensionEnabled ? "关闭页面上的 Web Assist" : "打开页面上的 Web Assist"}
+            disabled={extensionPending}
+            onClick={toggleExtension}
+          >
+            <span className="wa-extension-power-label">{extensionEnabled ? "开" : "关"}</span>
+          </button>
         </nav>
         {chat ? (
           <div className="wa-extension-chat" hidden={view !== "chat"}>

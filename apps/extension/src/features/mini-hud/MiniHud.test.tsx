@@ -72,6 +72,21 @@ describe("MiniHud", () => {
     expect(props.onStop).toHaveBeenCalledTimes(1);
   });
 
+  it("opens confirmation before stopping when confirmStop is true", async () => {
+    const props = setup({ running: true, confirmStop: true });
+    await userEvent.setup().click(screen.getByRole("button", { name: "停止任务" }));
+    expect(screen.getByText("确认停止当前任务？已生成内容和未发送附件会保留。")).toBeInTheDocument();
+    expect(props.onStop).not.toHaveBeenCalled();
+
+    await userEvent.setup().click(screen.getByRole("button", { name: "取消" }));
+    expect(screen.queryByText("确认停止当前任务？已生成内容和未发送附件会保留。")).not.toBeInTheDocument();
+    expect(props.onStop).not.toHaveBeenCalled();
+
+    await userEvent.setup().click(screen.getByRole("button", { name: "停止任务" }));
+    await userEvent.setup().click(screen.getByRole("button", { name: "确认停止" }));
+    expect(props.onStop).toHaveBeenCalledOnce();
+  });
+
   it("collapses the answer area and toggles the control label", async () => {
     const props = setup();
     await userEvent.setup().click(screen.getByRole("button", { name: "折叠答案区" }));

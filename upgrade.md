@@ -184,3 +184,23 @@ N3 FAB 作为原生组件接入统一状态快照，复用 IndexedDB 会话的�
 ## 同一标签页共享当前会话
 
 页面面板与原生侧栏通过 `chrome.storage.session` 保存并同步每个标签页当前选择的会话；新建或切换会话后另一表面随之更新，Inline 新建不覆盖主会话。交接草稿后保留两个表面，并显示当前编辑位置，草稿锁继续生效。浏览器安装和实际交互尚未手测。
+
+## 0.81.2 油猴限制突破与 Chrome 原生能力升级总结
+
+基于对 upstream userscript（v0.83.0）与原生 Chrome MV3 扩展的多 Agent 交叉审阅与端到端实机验证，原生扩展优雅解决了油猴受限于单页面与脚本沙箱的一系列历史妥协：
+
+1. **跨标签页生命周期与后台常驻任务**：
+   - **油猴限制**：页面刷新、重定向、跨域跳转或 Tab 关闭会导致运行中的 Agent 任务与 SSE 流中断丢失，无法在后台持续执行或跨标签页协作。
+   - **原生升级**：核心调度移至 MV3 Background Service Worker；结合 Chrome 原生 Side Panel（侧边栏），实现跨 Tab 无缝保持会话、草稿与执行状态，支持后台异步长任务与持久恢复。
+2. **完全免疫宿主污染的 ShadowRoot 隔离体系**：
+   - **油猴限制**：主面板直接挂载在宿主 DOM，容易受到页面全局 CSS 重置（如 `* { box-sizing: border-box; }`、全局 line-height、z-index 竞争）影响，必须使用巨量 `!important` 妥协，且 FAB 只能以 closed shadow root 割裂维护。
+   - **原生升级**：采用统一的 WXT `createShadowRootUi` 开放 Shadow Root（`.wa-root` 作用域），将 FAB、主面板、浮动工具栏、设置弹层整体置于隔离环境，既不被宿主样式污染，也不破坏宿主网页结构。
+3. **可信硬件事件与浏览器底层能力（CDP & Tabs）**：
+   - **油猴限制**：仅能通过 `document.dispatchEvent` 模拟合成 DOM 事件（`isTrusted === false`），极易被现代前端框架合成事件系统或反自动化机制忽略，且无法操作跨域 OOPIF iframe 与浏览器原生标签。
+   - **原生升级**：集成 Chrome DevTools Protocol（CDP）可信输入与 `chrome.tabs` 原生 API，派发硬件级真实鼠标与键盘输入，支持全页面截屏及跨域 iframe 深度自动化。
+4. **大容量结构化存储与事务保障**：
+   - **油猴限制**：受限于 `GM_setValue` / `localStorage` 单键限制（5MB~10MB 上限）与同步序列化卡顿，多轮深度长会话、复杂图片附件或轨迹归档极易超限。
+   - **原生升级**：组合采用 `chrome.storage.local`（配置跨页面广播）、`chrome.storage.session`（敏感内存级隔离）及海量异步 IndexedDB 事务存储（文件快照分块、不可变 fileRef、ZIP 轨迹导出）。
+5. **分层设置体系与独立管理中心**：
+   - **油猴限制**：受限于单页视口，全部复杂配置（Provider、模型、系统 Prompt、JS 脚本、记忆）必须挤在页面内的浮层 Modal 中，严重遮挡网页。
+   - **原生升级**：实现双层分工架构——网页内保留轻量快捷的 `SettingsShell` 满足即时调整；完整设置与高级权限统一收拢于 Chrome 原生独立的 `options.html` 宽屏配置中心。

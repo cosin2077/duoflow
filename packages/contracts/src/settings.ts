@@ -84,6 +84,8 @@ export const AgentBehaviorSettingsSchema = z
     skipSettingsCloseConfirmation: z.boolean().default(false),
     reasoningBankEnabled: z.boolean().default(false),
     desktopNotifications: z.boolean().default(true),
+    // Page surfaces only. The side panel stays available so the extension can be turned back on.
+    extensionEnabled: z.boolean().default(true),
   })
   .strict();
 
@@ -156,9 +158,13 @@ export const ExtensionSettingsSchema = z
 export const ServiceSettingsSchema = z
   .object({
     search: z
-      .object({ apiKey: z.string().max(2_000).default("") })
+      .object({
+        provider: z.enum(["anysearch", "tavily", "brave", "searxng"]).default("anysearch"),
+        apiKey: z.string().max(2_000).default(""),
+        endpoint: z.string().max(2_000).default(""),
+      })
       .strict()
-      .default({ apiKey: "" }),
+      .default({ provider: "anysearch", apiKey: "", endpoint: "" }),
     server: z
       .object({
         url: z.string().trim().max(2_000).default(""),
@@ -316,7 +322,7 @@ export const SettingsSnapshotSchema = z
       siteAgentOverrides: {},
     }),
     services: ServiceSettingsSchema.default({
-      search: { apiKey: "" },
+      search: { provider: "anysearch", apiKey: "", endpoint: "" },
       server: { url: "", authMode: "token", username: "", password: "", token: "" },
       companion: { hostName: "com.web_assist.companion" },
       drive: { clientId: "", autoBackup: false },
@@ -354,6 +360,7 @@ export const SettingsSnapshotSchema = z
       skipSettingsCloseConfirmation: false,
       reasoningBankEnabled: false,
       desktopNotifications: true,
+      extensionEnabled: true,
     }),
   })
   .strict();

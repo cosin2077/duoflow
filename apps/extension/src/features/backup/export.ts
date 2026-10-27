@@ -33,7 +33,7 @@ function portableSettings(
     providers,
     services: {
       ...settings.services,
-      search: { apiKey: "" },
+      search: { provider: "anysearch", apiKey: "", endpoint: "" },
       server: { url: "", authMode: "token", username: "", password: "", token: "" },
     },
     permissions: {

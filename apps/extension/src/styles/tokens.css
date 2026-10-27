@@ -152,8 +152,56 @@
   background: var(--wa-paper-raised);
   box-shadow: var(--wa-shadow);
 }
+.wa-chat-shell.has-provider-onboarding {
+  grid-template-rows: auto auto minmax(0, 1fr) auto auto auto;
+}
+.wa-chat-shell.has-provider-onboarding.has-task-verification {
+  grid-template-rows: auto auto auto minmax(0, 1fr) auto auto auto;
+}
 .wa-chat-shell.has-task-verification {
   grid-template-rows: auto auto minmax(0, 1fr) auto auto auto;
+}
+.wa-chat-shell > .wa-sidepanel-onboarding {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  min-width: 0;
+  padding: 12px;
+  border-bottom: 1px solid var(--wa-line);
+  background: var(--wa-accent-soft);
+  font-size: 0.8rem;
+  line-height: 1.45;
+}
+.wa-chat-shell > .wa-sidepanel-onboarding strong,
+.wa-chat-shell > .wa-sidepanel-onboarding span,
+.wa-chat-shell > .wa-sidepanel-onboarding p {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.wa-chat-shell > .wa-sidepanel-onboarding button {
+  width: auto;
+  height: 30px;
+  padding: 6px 12px;
+  border: 1px solid var(--wa-accent);
+  border-radius: 8px;
+  color: #fff;
+  background: var(--wa-accent);
+  font: inherit;
+  cursor: pointer;
+}
+.wa-onboarding-permissions {
+  width: 100%;
+  color: var(--wa-ink-soft);
+  font-size: 0.75rem;
+}
+.wa-onboarding-permissions summary {
+  width: max-content;
+  cursor: pointer;
+}
+.wa-onboarding-permissions p {
+  margin: 6px 0 0;
 }
 .wa-attachment-drop-overlay {
   position: absolute;
@@ -2103,16 +2151,19 @@ label.wa-attach-button:focus-within {
     Menlo,
     monospace;
 }
-.wa-file-workspace-confirm-backdrop {
+.wa-file-workspace-confirm-backdrop,
+.wa-confirm-backdrop {
   position: absolute;
-  z-index: 2;
+  z-index: 100;
   inset: 0;
   display: grid;
   place-items: center;
   padding: 1rem;
   background: color-mix(in srgb, #000 28%, transparent);
+  border-radius: inherit;
 }
-.wa-file-workspace-confirm {
+.wa-file-workspace-confirm,
+.wa-confirm-dialog {
   width: min(100%, 24rem);
   border: 1px solid var(--wa-line-strong);
   border-radius: var(--wa-radius-md);
@@ -2121,28 +2172,34 @@ label.wa-attach-button:focus-within {
   color: var(--wa-ink);
   box-shadow: 0 0.8rem 2.4rem rgb(0 0 0 / 30%);
 }
-.wa-file-workspace-confirm p {
+.wa-file-workspace-confirm p,
+.wa-confirm-dialog p {
   margin: 0;
   font-size: 0.8rem;
   line-height: 1.5;
 }
-.wa-file-workspace-confirm-actions {
+.wa-file-workspace-confirm-actions,
+.wa-confirm-actions {
   display: flex;
   justify-content: flex-end;
   gap: 0.4rem;
   margin-top: 0.9rem;
 }
-.wa-file-workspace-confirm-actions button {
+.wa-file-workspace-confirm-actions button,
+.wa-confirm-actions button {
   min-height: 2rem;
   border: 1px solid var(--wa-line);
   border-radius: 0.35rem;
   padding: 0 0.7rem;
   color: var(--wa-ink);
   background: var(--wa-paper-raised);
+  cursor: pointer;
 }
-.wa-file-workspace-confirm-actions button.is-danger {
+.wa-file-workspace-confirm-actions button.is-danger,
+.wa-confirm-actions button.is-danger {
   border-color: var(--wa-error);
-  color: var(--wa-error);
+  color: #fff;
+  background: var(--wa-error);
 }
 .wa-conversation-item-copy strong,
 .wa-conversation-item-copy small {
@@ -2455,7 +2512,7 @@ label.wa-attach-button:focus-within {
 }
 .wa-page-toasts {
   position: fixed;
-  z-index: 2147483004;
+  z-index: 2147483648;
   /* Bottom-left: stays clear of site headers/nav and of the FAB (bottom-right). */
   bottom: max(1rem, env(safe-area-inset-bottom));
   left: max(1rem, env(safe-area-inset-left));
@@ -2776,7 +2833,7 @@ label.wa-attach-button:focus-within {
 }
 .wa-research-anchor {
   position: fixed;
-  z-index: 2147483001;
+  z-index: 2147483645;
   display: grid;
   width: 1.75rem;
   height: 1.75rem;
@@ -2819,12 +2876,44 @@ mark.wa-research-text.is-pending {
 .wa-annotation-manager,
 .wa-artifact-dialog {
   position: fixed;
-  z-index: 2147483001;
+  z-index: 2147483645;
   border: 1px solid var(--wa-line);
   border-radius: var(--wa-radius-sm);
   color: var(--wa-ink);
   background: var(--wa-paper-raised);
   box-shadow: var(--wa-shadow);
+}
+.wa-selection-context-bar {
+  display: flex;
+  align-items: center;
+  gap: 0.375rem;
+  padding: 0.375rem 0.75rem;
+  font-size: 0.75rem;
+  color: var(--wa-accent);
+  background: var(--wa-accent-soft);
+  border-bottom: 1px solid var(--wa-line);
+  animation: wa-fade-in 200ms ease;
+}
+.wa-selection-context-text {
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.wa-selection-context-clear {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0.125rem;
+  border: none;
+  background: transparent;
+  color: var(--wa-ink-soft);
+  cursor: pointer;
+  border-radius: var(--wa-radius-xs);
+}
+.wa-selection-context-clear:hover {
+  color: var(--wa-ink);
+  background: var(--wa-paper-muted);
 }
 .wa-selection-toolbar.is-top,
 .wa-annotation-editor.is-top,

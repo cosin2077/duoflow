@@ -3374,6 +3374,7 @@ describe("PageAgentApp agent workflow", () => {
     const root = document.documentElement;
     // jsdom innerWidth 1024; the default panel sits on the right half → padding-right on <html>.
     expect(root.style.paddingRight).not.toBe("");
+    expect(Number.parseFloat(root.style.paddingRight)).toBeLessThanOrEqual(1024 - 280);
     expect(root.style.paddingLeft).toBe("");
 
     await user.click(screen.getByRole("button", { name: "关闭 Web Assist" }));
@@ -4095,6 +4096,23 @@ describe("PageAgentApp agent workflow", () => {
     expect(settingsSource.patch).not.toHaveBeenCalledWith(
       expect.objectContaining({ agent: { uiMode: "full" } }),
     );
+  });
+
+  it("hides the page launcher when the extension is off and restores it when turned back on", async () => {
+    let enabled = false;
+    const extensionSource = {
+      readiness: vi.fn(async () => ({ ...extensionReadiness(), extensionEnabled: enabled })),
+      openSettings: vi.fn(async () => undefined),
+    };
+    render(<PageAgentApp extensionSource={extensionSource as unknown as ExtensionSource} />);
+    await waitFor(() => expect(extensionSource.readiness).toHaveBeenCalled());
+    expect(screen.queryByRole("button", { name: "打开 Web Assist" })).not.toBeInTheDocument();
+
+    enabled = true;
+    act(() => {
+      window.dispatchEvent(new Event("web-assist:settings-changed"));
+    });
+    expect(await screen.findByRole("button", { name: "打开 Web Assist" })).toBeVisible();
   });
 
   it("never shows both surfaces at once when a shell command opens the UI", async () => {

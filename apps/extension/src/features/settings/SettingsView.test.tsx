@@ -397,9 +397,12 @@ describe("SettingsView", () => {
     const model = screen.getByLabelText("主模型");
     const user = userEvent.setup();
     await user.clear(model);
+    expect(model).not.toHaveAttribute("aria-invalid", "true");
+    fireEvent.blur(model);
     await waitFor(() => expect(model).toHaveAttribute("aria-invalid", "true"));
     expect(await screen.findByText("配置存在无效字段，请修正后保存")).toBeInTheDocument();
     await user.type(model, "valid-model");
+    fireEvent.blur(model);
     await waitFor(() => expect(model).toHaveAttribute("aria-invalid", "false"));
   });
 
@@ -461,27 +464,27 @@ describe("SettingsView", () => {
     const initial = snapshot({
       services: {
         ...base.services,
-        search: { apiKey: "search-secret" },
+        search: { provider: "anysearch", apiKey: "search-secret", endpoint: "" },
         server: { ...base.services.server, url: "https://server.example", token: "token-secret" },
       },
     });
     const user = userEvent.setup();
     render(<OptionsApp settingsSource={sourceFor(initial)} />);
 
-    const search = await screen.findByLabelText("AnySearch API Key");
+    const search = await screen.findByLabelText("搜索 API Key");
     const token = screen.getByLabelText("Server Token");
     expect(search).toHaveAttribute("type", "password");
     expect(search).toHaveValue("search-secret");
     expect(token).toHaveAttribute("type", "password");
     expect(token).toHaveValue("");
 
-    await user.click(screen.getByRole("button", { name: "显示 AnySearch API Key" }));
+    await user.click(screen.getByRole("button", { name: "显示 搜索 API Key" }));
     await user.click(screen.getByRole("button", { name: "显示 Server Token" }));
 
     expect(search).toHaveAttribute("type", "text");
     expect(search).toHaveValue("search-secret");
     expect(
-      screen.queryByRole("button", { name: "清除 AnySearch API Key" }),
+      screen.queryByRole("button", { name: "清除 搜索 API Key" }),
     ).not.toBeInTheDocument();
     expect(token).toHaveAttribute("type", "text");
   });
@@ -491,7 +494,7 @@ describe("SettingsView", () => {
     const initial = snapshot({
       services: {
         ...base.services,
-        search: { apiKey: "search-secret" },
+        search: { provider: "anysearch", apiKey: "search-secret", endpoint: "" },
         server: {
           ...base.services.server,
           url: "https://server.example",
@@ -507,12 +510,12 @@ describe("SettingsView", () => {
     vi.spyOn(window, "confirm").mockReturnValue(true);
     render(<OptionsApp settingsSource={source} />);
 
-    const search = await screen.findByLabelText("AnySearch API Key");
+    const search = await screen.findByLabelText("搜索 API Key");
     await user.clear(search);
     await user.tab();
     await waitFor(() =>
       expect(source.saveServices).toHaveBeenLastCalledWith(
-        expect.objectContaining({ search: { apiKey: "" } }),
+        expect.objectContaining({ search: { provider: "anysearch", apiKey: "", endpoint: "" } }),
       ),
     );
 
@@ -1017,18 +1020,18 @@ describe("SettingsView", () => {
     const initial = snapshot({
       services: {
         ...base.services,
-        search: { apiKey: "before-secret" },
+        search: { provider: "anysearch", apiKey: "before-secret", endpoint: "" },
         server: { ...base.services.server, url: "http://127.0.0.1:8787" },
       },
     });
     const restored = snapshot({
-      services: { ...initial.services, search: { apiKey: "restored-secret" } },
+      services: { ...initial.services, search: { provider: "anysearch", apiKey: "restored-secret", endpoint: "" } },
     });
     const source = sourceFor(initial);
     const serverSource = serverSourceFor(restored);
     render(<OptionsApp settingsSource={source} serverSource={serverSource} />);
 
-    const input = await screen.findByLabelText("AnySearch API Key");
+    const input = await screen.findByLabelText("搜索 API Key");
     expect(input).toHaveValue("before-secret");
     expect(input).toHaveAttribute("type", "password");
     await userEvent.setup().click(screen.getByRole("button", { name: "检测连接" }));
@@ -1048,7 +1051,7 @@ describe("SettingsView", () => {
     const user = userEvent.setup();
     render(<OptionsApp settingsSource={source} />);
 
-    const input = await screen.findByLabelText("AnySearch API Key");
+    const input = await screen.findByLabelText("搜索 API Key");
     await user.type(input, "temporary-secret");
     await waitFor(() => expect(source.saveServices).toHaveBeenCalled());
     await waitFor(() => expect(input).toHaveValue(""));
@@ -1263,14 +1266,14 @@ describe("SettingsView", () => {
     const source = sourceFor(snapshot());
     render(<OptionsApp settingsSource={source} />);
 
-    const apiKey = await screen.findByLabelText("AnySearch API Key");
+    const apiKey = await screen.findByLabelText("搜索 API Key");
     fireEvent.change(apiKey, { target: { value: "search-secret" } });
 
     expect(source.saveServices).not.toHaveBeenCalled();
 
     await waitFor(() =>
       expect(source.saveServices).toHaveBeenLastCalledWith(
-        expect.objectContaining({ search: { apiKey: "search-secret" } }),
+        expect.objectContaining({ search: { provider: "anysearch", apiKey: "search-secret", endpoint: "" } }),
       ),
     );
   });
@@ -1743,7 +1746,7 @@ describe("SettingsView", () => {
 
     const services = await screen.findByRole("region", { name: "服务与备份" });
     expect(services.querySelectorAll(".wa-service-box")).toHaveLength(2);
-    expect(screen.getByLabelText("AnySearch API Key")).toBeVisible();
+    expect(screen.getByLabelText("搜索 API Key")).toBeVisible();
     expect(within(services).getByText("本地服务")).toBeVisible();
     expect(within(services).queryByText("Native Companion")).toBeNull();
     expect(within(services).getByLabelText("Google Drive OAuth 授权码")).toBeVisible();
