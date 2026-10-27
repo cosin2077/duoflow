@@ -35,15 +35,15 @@
 
 | 序号 | 交互状态 / 界面 | 原生扩展截图 | 油猴脚本截图 | 对齐判定 | 视觉与交互说明 |
 |:---|:---|:---|:---|:---:|:---|
-| **01** | FAB 常态（Idle） | [`01_fab_idle_ext.png`](screenshots/01_fab_idle_ext.png) | [`01_fab_idle_upstream.png`](screenshots/01_fab_idle_upstream.png) | **100% 对齐** | 40x40 圆形取景框，蓝底白角黄心，底色阴影与页面边缘距离（24px）对齐。 |
-| **02** | FAB 悬停态（Hover） | [`02_fab_hover_ext.png`](screenshots/02_fab_hover_ext.png) | [`02_fab_hover_upstream.png`](screenshots/02_fab_hover_upstream.png) | **100% 对齐** | 鼠标悬停微放大动画、光晕渐变与点击反馈完全一致。 |
-| **03** | 主面板空状态（Empty） | [`03_main_panel_empty_ext.png`](screenshots/03_main_panel_empty_ext.png) | [`03_main_panel_empty_upstream.png`](screenshots/03_main_panel_empty_upstream.png) | **高度对齐** | Header（Logo+标题+操作按钮）、从当前页面开始欢迎区、预设卡片、底栏 Composer 结构一致。 |
-| **04** | Composer 输入态（Typing） | [`04_composer_typing_ext.png`](screenshots/04_composer_typing_ext.png) | [`04_composer_typing_upstream.png`](screenshots/04_composer_typing_upstream.png) | **100% 对齐** | 输入文本时光标聚焦，发送按钮由禁用置灰激活为高亮，支持 Enter 触发。 |
-| **05** | 对话富文本与表格渲染 | [`05_conversation_markdown_ext.png`](screenshots/05_conversation_markdown_ext.png) | [`05_conversation_markdown_upstream.png`](screenshots/05_conversation_markdown_upstream.png) | **100% 对齐** | GFM Markdown 表格排版整齐，代码块语言标签与一键复制功能对齐。 |
-| **06** | 划词工具栏（Selbar） | [`06_selection_toolbar_ext.png`](screenshots/06_selection_toolbar_ext.png) | [`06_selection_toolbar_upstream.png`](screenshots/06_selection_toolbar_upstream.png) | **高度对齐** | 选中文本后跟随光标浮出：高亮、注释、翻译、问这段、朗读等操作按钮对齐。 |
-| **08** | 设置配置面板 | [`08_settings_provider_ext.png`](screenshots/08_settings_provider_ext.png) | [`08_settings_provider_upstream.png`](screenshots/08_settings_provider_upstream.png) | **高度对齐** | API Base、API Key、主模型选择、传输协议及失焦自动保存交互对齐；扩展版增加了 Combobox 检索和明密文切换。 |
-| **12** | Chrome 原生侧边栏工作台 | [`12_native_sidepanel_ext.png`](screenshots/12_native_sidepanel_ext.png) | *油猴无此能力* | **原生增强** | 独立于宿主 DOM 的 Side Panel，跨 Tab 保持任务运行不中断。 |
-| **13** | 原生完整设置页（options） | [`13_native_options_ext.png`](screenshots/13_native_options_ext.png) | *油猴无此能力* | **原生增强** | 独立全页设置中心，支持系统级权限审查与扩展运行时管理。 |
+| **01** | FAB 常态（Idle） | [`01_fab_idle_ext.png`](alignment-check/screenshots/01_fab_idle_ext.png) | [`01_fab_idle_upstream.png`](alignment-check/screenshots/01_fab_idle_upstream.png) | **100% 对齐** | 40x40 圆形取景框，蓝底白角黄心，底色阴影与页面边缘距离（24px）对齐。 |
+| **02** | FAB 悬停态（Hover） | [`02_fab_hover_ext.png`](alignment-check/screenshots/02_fab_hover_ext.png) | [`02_fab_hover_upstream.png`](alignment-check/screenshots/02_fab_hover_upstream.png) | **100% 对齐** | 鼠标悬停微放大动画、光晕渐变与点击反馈完全一致。 |
+| **03** | 主面板空状态（Empty） | [`03_main_panel_empty_ext.png`](alignment-check/screenshots/03_main_panel_empty_ext.png) | [`03_main_panel_empty_upstream.png`](alignment-check/screenshots/03_main_panel_empty_upstream.png) | **高度对齐** | Header（Logo+标题+操作按钮）、从当前页面开始欢迎区、预设卡片、底栏 Composer 结构一致。 |
+| **04** | Composer 输入态（Typing） | [`04_composer_typing_ext.png`](alignment-check/screenshots/04_composer_typing_ext.png) | [`04_composer_typing_upstream.png`](alignment-check/screenshots/04_composer_typing_upstream.png) | **100% 对齐** | 输入文本时光标聚焦，发送按钮由禁用置灰激活为高亮，支持 Enter 触发。 |
+| **05** | 对话富文本与表格渲染 | [`05_conversation_markdown_ext.png`](alignment-check/screenshots/05_conversation_markdown_ext.png) | [`05_conversation_markdown_upstream.png`](alignment-check/screenshots/05_conversation_markdown_upstream.png) | **100% 对齐** | GFM Markdown 表格排版整齐，代码块语言标签与一键复制功能对齐。 |
+| **06** | 划词工具栏（Selbar） | [`06_selection_toolbar_ext.png`](alignment-check/screenshots/06_selection_toolbar_ext.png) | [`06_selection_toolbar_upstream.png`](alignment-check/screenshots/06_selection_toolbar_upstream.png) | **高度对齐** | 选中文本后跟随光标浮出：高亮、注释、翻译、问这段、朗读等操作按钮对齐。 |
+| **08** | 设置配置面板 | [`08_settings_provider_ext.png`](alignment-check/screenshots/08_settings_provider_ext.png) | [`08_settings_provider_upstream.png`](alignment-check/screenshots/08_settings_provider_upstream.png) | **高度对齐** | API Base、API Key、主模型选择、传输协议及失焦自动保存交互对齐；扩展版增加了 Combobox 检索和明密文切换。 |
+| **12** | Chrome 原生侧边栏工作台 | [`12_native_sidepanel_ext.png`](alignment-check/screenshots/12_native_sidepanel_ext.png) | *油猴无此能力* | **原生增强** | 独立于宿主 DOM 的 Side Panel，跨 Tab 保持任务运行不中断。 |
+| **13** | 原生完整设置页（options） | [`13_native_options_ext.png`](alignment-check/screenshots/13_native_options_ext.png) | *油猴无此能力* | **原生增强** | 独立全页设置中心，支持系统级权限审查与扩展运行时管理。 |
 
 ---
 

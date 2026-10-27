@@ -1,7 +1,7 @@
 # Web Assist UI/UX 优化建议与设计审查报告
 
 > **审查对象**：Web Assist Chrome 原生扩展配置面板与用户交互界面\
-> **核心模块**：[`apps/extension/src/features/settings/SettingsView.tsx`](file:///root/web-assist/apps/extension/src/features/settings/SettingsView.tsx) / [`SettingsShell.tsx`](file:///root/web-assist/apps/extension/src/features/settings/SettingsShell.tsx) / [`tokens.css`](file:///root/web-assist/apps/extension/src/styles/tokens.css)\
+> **核心模块**：[`apps/extension/src/features/settings/SettingsView.tsx`](apps/extension/src/features/settings/SettingsView.tsx) / [`SettingsShell.tsx`](apps/extension/src/features/settings/SettingsShell.tsx) / [`tokens.css`](apps/extension/src/styles/tokens.css)\
 > **历史对比**：旧油猴面板截图已因含退休品牌删除。\
 > **生成时间**：2026-10-11\
 
@@ -124,7 +124,7 @@ graph LR
 
 当前界面略偏向早期平铺表单，建议引入类似 Tailwind / Radix 的微质感阴影：
 
-#### CSS Token 调整建议（在 [`tokens.css`](file:///root/web-assist/apps/extension/src/styles/tokens.css) 中扩充）：
+#### CSS Token 调整建议（在 [`tokens.css`](apps/extension/src/styles/tokens.css) 中扩充）：
 ```css
 :root {
   /* 微卡片层级与阴影 */
@@ -193,10 +193,10 @@ flowchart TD
 ```
 
 1. **第一阶段（视觉与状态速赢）**：
-   - 调整 [`ConfigurationStatus.tsx`](file:///root/web-assist/apps/extension/src/features/settings/ConfigurationStatus.tsx)，为模型/服务/云盘状态添加色彩徽标，并挂载点击跳转事件；
-   - 调整 [`ProviderForm.tsx`](file:///root/web-assist/apps/extension/src/features/settings/ProviderForm.tsx)，强化“测试连接”按钮的 Loading / Success 动效与错误提示展开；
-   - 补充 [`tokens.css`](file:///root/web-assist/apps/extension/src/styles/tokens.css) 中的阴影和卡片悬浮样式。
+   - 调整 [`ConfigurationStatus.tsx`](apps/extension/src/features/settings/ConfigurationStatus.tsx)，为模型/服务/云盘状态添加色彩徽标，并挂载点击跳转事件；
+   - 调整 [`ProviderForm.tsx`](apps/extension/src/features/settings/ProviderForm.tsx)，强化“测试连接”按钮的 Loading / Success 动效与错误提示展开；
+   - 补充 [`tokens.css`](apps/extension/src/styles/tokens.css) 中的阴影和卡片悬浮样式。
 2. **第二阶段（选项页双模态重构）**：
-   - 在 [`OptionsApp.tsx`](file:///root/web-assist/apps/extension/src/app/OptionsApp.tsx) 中识别独立页面形态，引入侧边栏导航布局，彻底摆脱全屏黑灰遮罩；
+   - 在 [`OptionsApp.tsx`](apps/extension/src/app/OptionsApp.tsx) 中识别独立页面形态，引入侧边栏导航布局，彻底摆脱全屏黑灰遮罩；
 3. **第三阶段（交互细节打磨）**：
    - 增加站点覆写 Tooltip、Tab 滑动过渡动效及更完备的键盘快捷操作。

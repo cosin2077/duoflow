@@ -1,6 +1,6 @@
 # 文档索引
 
-2026-10-09 更新。每类事实只维护一个入口，历史过程通过 Git 和注明日期的验证归档查询。
+2026-10-27 更新。每类事实只维护一个入口，历史过程通过 Git 和注明日期的验证归档查询。
 
 | 文档 | 唯一职责 |
 | --- | --- |
@@ -16,6 +16,17 @@
 | [Kimi 研究](research/kimi.md) | 历史研究结论与 M0–M9 后续工作包 |
 | [Kimi 证据](research/kimi-evidence.md) | 2026-09-28 包指纹、来源与静态摘录 |
 | [Server README](../apps/server/README.md) | Server 独立开发、配置与部署入口 |
+| [reviews](reviews/experience-20261027/README.md) | 2026-10-26—27 体验评审快照、覆盖矩阵与证据索引 |
+| [deployments](deployments/website-20261024.md) | 官网与取景 Logo 的部署记录 |
+| [alignment-plan](alignment-plan.md) | 0.81.0 阶段的执行计划（历史，现状见 alignment 与 todo） |
+
+## 历史评审归档
+
+| 文档 | 范围 |
+| --- | --- |
+| [web-assist-agy-review](reviews/web-assist-agy-review.md) | 0.81.0 实机全链路体验与代码审查（2026-10） |
+| [web-assist-grok-review](reviews/web-assist-grok-review.md) | 2026-10-17 交互与动效复验 |
+| [review-prompt](reviews/review-prompt.md) | 三种角色多轮体验评审的提问模板 |
 
 ## 初次清理（2026-10-03）
 
