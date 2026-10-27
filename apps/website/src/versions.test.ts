@@ -19,3 +19,19 @@ test("install copy derives both version numbers from shared sources", () => {
   }
   assert.ok(install("en", null).includes(english));
 });
+
+test("download verification identifies the exact extension build", () => {
+  for (const locale of ["zh", "en"] as const) {
+    const html = install(locale, {
+      version: DISTRIBUTION_VERSION,
+      buildId: "0123456789abcdef",
+      sourceCommit: "abc123",
+      filename: `Web-Assist-${DISTRIBUTION_VERSION}.zip`,
+      sha256: "a".repeat(64),
+      bytes: 1_900_000,
+      minimumChromeVersion: "138",
+    });
+    assert.ok(html.includes("build 0123456789abcdef"));
+    assert.ok(html.includes("commit <code>abc123</code>"));
+  }
+});

@@ -1,0 +1,57 @@
+import { execFileSync } from "node:child_process";
+import { createHash } from "node:crypto";
+import { readdir, readFile, writeFile } from "node:fs/promises";
+import { join, relative, resolve } from "node:path";
+
+const output = resolve(import.meta.dirname, "../.output/chrome-mv3");
+const repository = resolve(import.meta.dirname, "../../..");
+
+async function files(directory) {
+  const result = [];
+  for (const entry of await readdir(directory, { withFileTypes: true })) {
+    const path = join(directory, entry.name);
+    if (entry.isDirectory()) result.push(...(await files(path)));
+    else if (path !== join(output, "build-info.json")) result.push(path);
+  }
+  return result;
+}
+
+const manifest = JSON.parse(await readFile(join(output, "manifest.json"), "utf8"));
+const digest = createHash("sha256");
+for (const path of (await files(output)).sort()) {
+  digest.update(relative(output, path).replaceAll("\\", "/"));
+  digest.update("\0");
+  digest.update(
+    createHash("sha256")
+      .update(await readFile(path))
+      .digest("hex"),
+  );
+  digest.update("\0");
+}
+const bundleHash = digest.digest("hex");
+const git = (args) => {
+  try {
+    return execFileSync("git", args, {
+      cwd: repository,
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "ignore"],
+    }).trim();
+  } catch {
+    return null;
+  }
+};
+const sourceCommit = git(["rev-parse", "HEAD"]);
+const status = git(["status", "--porcelain"]);
+const build = {
+  format: "web-assist-build",
+  version: manifest.version,
+  buildId: bundleHash.slice(0, 16),
+  bundleHash,
+  sourceCommit,
+  sourceDirty: status === null ? null : status.length > 0,
+  builtAt: new Date().toISOString(),
+};
+await writeFile(join(output, "build-info.json"), `${JSON.stringify(build, null, 2)}\n`);
+console.log(
+  `Build ${build.version} · ${build.buildId}${build.sourceCommit ? ` · ${build.sourceCommit.slice(0, 12)}` : ""}`,
+);

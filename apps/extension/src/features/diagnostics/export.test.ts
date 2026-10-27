@@ -105,6 +105,7 @@ describe("createDiagnosticSource", () => {
       loadRuntime: async () => ({ runs: 2 }),
       getExtensionVersion: () => "0.1.0",
       getPlatform: async () => "mac/arm64",
+      getBuild: async () => ({ buildId: "0123456789abcdef", sourceDirty: false }),
       download: (data) => {
         downloaded = data;
       },
@@ -115,6 +116,7 @@ describe("createDiagnosticSource", () => {
 
     expect(result).toMatchObject({ fileName: "web-assist-diagnostics.json" });
     expect(serialized).toContain('"runs": 2');
+    expect(serialized).toContain('"buildId": "0123456789abcdef"');
     expect(serialized).not.toContain("diagnostic-secret");
   });
 

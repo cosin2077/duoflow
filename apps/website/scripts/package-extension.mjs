@@ -17,6 +17,7 @@ import { fileURLToPath } from "node:url";
 const source = fileURLToPath(new URL("../../extension/.output/chrome-mv3/", import.meta.url));
 const output = fileURLToPath(new URL("../public/downloads/", import.meta.url));
 const manifest = JSON.parse(await readFile(join(source, "manifest.json"), "utf8"));
+const buildInfo = JSON.parse(await readFile(join(source, "build-info.json"), "utf8"));
 const pkg = JSON.parse(
   await readFile(new URL("../../extension/package.json", import.meta.url), "utf8"),
 );
@@ -28,6 +29,9 @@ if (
   throw new Error("Build a matching Web Assist MV3 extension before packaging.");
 }
 if (!/^\d+\.\d+\.\d+$/.test(manifest.version)) throw new Error("Unexpected extension version.");
+if (buildInfo.format !== "web-assist-build" || buildInfo.version !== manifest.version) {
+  throw new Error("Build a matching Web Assist MV3 extension before packaging.");
+}
 const websiteLogo = await readFile(new URL("../public/web-assist-logo.png", import.meta.url));
 for (const filename of ["web-assist-logo.png", "icon-128.png"]) {
   const packagedLogo = await readFile(join(source, "icons", filename));
@@ -58,6 +62,8 @@ try {
   const bytes = await readFile(archive);
   const release = {
     version: manifest.version,
+    buildId: buildInfo.buildId,
+    sourceCommit: buildInfo.sourceCommit,
     minimumChromeVersion: manifest.minimum_chrome_version,
     filename,
     bytes: bytes.byteLength,
