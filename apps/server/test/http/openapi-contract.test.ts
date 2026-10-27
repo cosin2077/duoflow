@@ -69,6 +69,10 @@ test("OpenAPI 与 Scalar 使用运行时路由契约并受鉴权保护", async (
   const archiveManifestSchema =
     document.paths[`${API}/backups/snapshots`].post.requestBody.content["application/json"].schema;
   assert.match(JSON.stringify(archiveManifestSchema), /"enum":\[5\]/);
+  const archiveChunkPut =
+    document.paths[`${API}/backups/chunks/{hash}`].post.requestBody.content["application/json"]
+      .schema;
+  assert.match(JSON.stringify(archiveChunkPut), /原始 UTF-8 文本明文/);
   assert.ok(document.paths[`${API}/backups/snapshots/{id}`].delete);
   assert.match(
     JSON.stringify(document.paths[`${API}/backups/snapshots`].get.responses["200"]),

@@ -39,6 +39,14 @@ const EXPECTED_NATIVE_UPGRADES = {
     reviewNotes:
       "本地以有界候选路径替代单一 package.json 相对路径；OpenAPI contract test 验证 /health 和 OpenAPI 暴露的版本。",
   },
+  "server/http/archive-contracts": {
+    testPaths: ["apps/server/test/http/openapi-contract.test.ts"],
+    requiredLocalEvidence: ["原始 UTF-8 文本明文", "上传时的同一份原始 UTF-8 文本明文"],
+    nativeUpgrade:
+      "补充 Archive v5 chunk 的编码说明：data 是原始 UTF-8 文本明文而非 base64，chunk hash 对应其 UTF-8 字节。",
+    reviewNotes:
+      "运行时 schema 值未改；仅补充 OpenAPI 描述，减少集成者按 base64 发送后得到 hash mismatch 的试错。openapi-contract.test.ts 锁定文档。",
+  },
 };
 const SERVER_RUNTIME_ALIASES = {
   "server/vps/exec-gateway": { childEvents: "child" },

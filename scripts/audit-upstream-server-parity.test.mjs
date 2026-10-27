@@ -8,9 +8,10 @@ import {
 test("server sources match the upstream runtime AST", async () => {
   const report = await auditUpstreamServerParity();
 
-  assert.equal(report.verified.length, 36);
+  assert.equal(report.verified.length, 35);
   assert.deepEqual(report.mismatches.map(({ key }) => key).sort(), [
     "server/auth/auth-tenant",
+    "server/http/archive-contracts",
     "server/version",
   ]);
 });
