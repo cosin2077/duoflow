@@ -1,0 +1,6 @@
+[
+  {
+    "type": "confirm",
+    "message": "允许保存并启用这些自定义工具？\n\n持久化范围：所有站点\n工具：techb_echo\n运行域：页面权限（techb_echo）\n声明连接 Origin：无\n内容标识：29dd7fa1c28372046e09398934e4afd4b7b6759c41afb9743e9ba8a84e5ef337\n\n仅保存完全信任的代码；代码、运行域或连接权限变化时会重新询问。"
+  }
+]

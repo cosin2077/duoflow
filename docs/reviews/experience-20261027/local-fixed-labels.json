@@ -1,0 +1,11 @@
+{
+  "apps/extension/src/features/settings/PermissionsView.tsx": {
+    "按需确认（推荐）": true
+  },
+  "apps/website/src/html.ts": {
+    "服务条款（英文）": true
+  },
+  "apps/website/src/privacy.ts": {
+    "权限模式为只读、按需确认、自动执行": true
+  }
+}

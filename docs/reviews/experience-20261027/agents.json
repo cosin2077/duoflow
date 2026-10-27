@@ -1,0 +1,32 @@
+[
+  {
+    "code": "user-a",
+    "provider": "claude/aigate",
+    "id": "03d23645-5cbd-4b4e-8fad-3d4503e834ea"
+  },
+  {
+    "code": "user-b",
+    "provider": "grok/cpa-grok-4.7",
+    "id": "82bfb914-f6c9-42d7-b15e-f81a0691a1c4"
+  },
+  {
+    "code": "tech-a",
+    "provider": "grok/cpa-grok-4.7",
+    "id": "73e49d46-821e-45bc-a6d9-0e6862371c68"
+  },
+  {
+    "code": "product-a",
+    "provider": "codex/gpt-6.1-sol",
+    "id": "4f2e747b-0ab6-442f-b00c-a89cc8f69d5e"
+  },
+  {
+    "code": "product-b",
+    "provider": "claude/aigate",
+    "id": "bbcdd2e0-61e6-4ae1-9a1f-7cf56ccbd021"
+  },
+  {
+    "code": "tech-b",
+    "provider": "codex/gpt-6.1-sol",
+    "id": "2b5f1e04-6118-405d-a5cd-27333282959a"
+  }
+]

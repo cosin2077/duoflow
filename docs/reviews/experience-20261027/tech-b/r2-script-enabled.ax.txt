@@ -1,0 +1,56 @@
+- region "自定义扩展":
+  - heading "自定义扩展" [level=2]
+  - navigation "扩展配置导航":
+    - button "Tools"
+    - button "Skills"
+    - button "System Prompt"
+    - button "JS 脚本"
+    - button "记忆"
+  - text: 全局用户指令
+  - textbox "全局用户指令":
+    - /placeholder: 例如：回答时先列要点再展开；操作页面先说明影响…
+    - text: 仅在tech-b虚构验收任务中优先引用当前页面。
+  - text: 站点配置 · 当前网页
+  - textbox "站点配置 · 当前网页" [disabled]:
+    - /placeholder: 例如：本站回答必须引用页面内数据…
+  - strong: Tools · 具名可调用能力
+  - text: 下一次Agent run生效 JS implementation属于Tool实现。Agent通过manage_tools读取与管理；保存这里仅替换Tools，保留现有Skills。 全局工具
+  - textbox "全局工具 JSON":
+    - /placeholder: "[{\"name\":\"my_global_tool\",\"description\":\"全局工具说明\",\"implementation\":\"async (args) => ({ ok: true })\"}]"
+    - text: "[]"
+  - text: 本站工具
+  - textbox "本站工具 JSON" [disabled]:
+    - /placeholder: "[{\"name\":\"my_site_tool\",\"description\":\"本站工具说明\",\"implementation\":\"async (args) => ({ ok: true })\"}]"
+    - text: "[]"
+  - strong: Skills · 流程指南
+  - text: 草稿与发布 组合能力的步骤、前置条件与成功判据。Agent通过manage_skills创建草稿、检查和发布；流程变更后需重新发布。保存仅替换Skills，保留Tools。 全局Skills
+  - textbox "全局Skills JSON":
+    - /placeholder: "[{\"type\":\"guide\",\"name\":\"workflow\",\"description\":\"流程用途\",\"steps\":[{\"action\":\"note\",\"instruction\":\"操作步骤\"}],\"status\":\"draft\"}]"
+    - text: "[]"
+  - text: 本站Skills
+  - textbox "本站Skills JSON" [disabled]:
+    - /placeholder: "[]"
+    - text: "[]"
+  - strong: JS 脚本与函数
+  - text: 1 个适用脚本
+  - button "刷新"
+  - button "新建脚本"
+  - strong: tech-b 虚构验收脚本 v2
+  - text: 全局 · 所有网站 · DOM 就绪 · 页面主世界 运行中
+  - button "查看"
+  - button "编辑"
+  - button "停用"
+  - button "删除"
+  - strong: tech-b 虚构验收脚本 v2
+  - text: 全局 · 所有网站
+  - button "编辑"
+  - text: "async ({ document }) => ({ ok: true, title: document.title, marker: \"TECHB_ONLY\" })"
+  - note: 生命周期脚本自动执行；可调用函数通过 call_script 按需执行，由 Agent 根据结果推进任务。源码不是安全沙箱，提供页面、网络、GM、存储与工具能力；保存前进行静态预检，执行受现有权限与中止规则约束。
+  - text: 长期记忆 · 全局
+  - textbox "全局长期记忆":
+    - /placeholder: "- 用户偏好：TypeScript + pnpm\n- 全局常用流程说明…"
+    - text: tech-b 虚构偏好：所有活动提醒使用24小时制。
+  - text: 长期记忆 · 本站
+  - textbox "本站长期记忆" [disabled]:
+    - /placeholder: "- 本站操作流程：定位回复区域后插入…"
+  - text: Agent 可在流程层及后用 memorize 自动追加，也可直接在此编辑。设置页 implementation 默认使用 Web Assist 全权限，可操作页面、使用 GM API 与 runtime 辅助函数；仅保存可信代码。

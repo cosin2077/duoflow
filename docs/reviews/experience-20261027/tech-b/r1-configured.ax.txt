@@ -1,0 +1,282 @@
+- main:
+  - heading "Web Assist" [level=1]
+  - text: 插件设置 v0.81.2
+  - button "关闭设置"
+  - status: 所有更改已保存
+  - text: 搜索设置
+  - searchbox "搜索设置"
+  - checkbox "显示高级选项"
+  - text: 显示高级
+  - group "设置布局":
+    - text: 设置布局
+    - button "紧凑"
+    - button "中等" [pressed]
+    - button "宽松"
+  - navigation "设置分类":
+    - button "概览"
+    - button "模型"
+    - button "Agent 与安全"
+    - button "交互"
+    - button "自定义扩展"
+    - button "任务"
+    - button "服务与备份"
+  - region "配置状态":
+    - heading "配置状态" [level=2]
+    - strong: 模型
+    - text: 已配置 · 主模型
+    - strong: 服务
+    - text: 未连接（可选）
+    - strong: Google Drive
+    - text: 需连接托管授权 Server
+  - region "模型与 API":
+    - heading "模型与 API" [level=2]
+    - text: 已配置 API Base
+    - textbox "API Base":
+      - /placeholder: https://api.deepseek.com/v1
+      - text: https://run-aigate.ioplus.tech/openai/v1
+    - button "此配置仅本站生效：API Base" [disabled]
+    - text: API Key
+    - textbox "API Key":
+      - /placeholder: 已配置，留空保持原值
+    - button "显示 API Key"
+    - button "清除 API Key"
+    - button "此配置仅本站生效：API Key" [disabled]
+    - text: 主模型
+    - textbox "主模型":
+      - /placeholder: deepseek-chat
+      - text: aigate
+    - button "此配置仅本站生效：主模型" [disabled]
+    - text: 建议填写非思考的快速模型，日常网页操作响应更快。
+    - button "测试连接"
+    - status: 连接成功（耗时 1074ms）
+    - text: AnySearch Key（可选）
+    - textbox "AnySearch API Key":
+      - /placeholder: 未配置
+    - button "显示 AnySearch API Key"
+    - button "清除 AnySearch API Key" [disabled]
+    - text: 多个 Key 用逗号分隔，限流时自动轮换。仅保存在本地。
+  - region "能力开关":
+    - heading "能力开关" [level=2]
+    - text: 执行与权限 工具执行模式
+    - combobox "工具执行模式":
+      - option "智能保护（推荐）" [selected]
+      - option "只读"
+      - option "自动执行"
+    - button "工具执行模式选项": 智能保护（推荐）
+    - text: 智能保护只在提交、持久化写入和执行代码前确认；子代理与翻译始终只读。
+    - strong: 完全访问权限
+    - text: 允许主 Agent 自动执行页面提交、持久化写入、代码工具、Server 文件与命令等高风险操作；仍受硬性安全规则限制。
+    - switch "完全访问权限"
+    - text: 自动运行
+    - strong: 刷新/重开后自动继续上次任务
+    - text: 刷新页面或重新打开页面时，继续上一次未完成的任务（关闭时刷新后弹框确认）
+    - switch "刷新/重开后自动继续上次任务"
+    - strong: 启用 Auto Steering !
+    - text: 对话停止时（错误/正常结束/轮数上限等，用户主动停止除外），对照任务目标分析停止原因，判断是否自动模拟用户继续推进任务（可能自动推进，请谨慎开启）
+    - switch "启用 Auto Steering"
+    - text: 请求与显示
+    - strong: 显示用量总览
+    - text: 展示本次任务轮次、当前上下文、本次用量和上轮耗时；上下文前的 ~ 表示估算。
+    - switch "显示用量总览"
+    - strong: 显示 Agent 操作指针
+    - text: 显示 Agent 点击、输入、拖拽等页面操作的鼠标路径；关闭后不影响页面操作，仅隐藏视觉反馈
+    - switch "显示 Agent 操作指针" [checked]
+    - text: 操作演示节奏
+    - combobox "操作演示节奏":
+      - option "标准" [selected]
+      - option "慢速演示"
+    - button "操作演示节奏选项": 标准
+    - text: 慢速演示会延长指针移动和结果停留，适合录屏或现场讲解。
+  - region "定时任务":
+    - heading "定时任务" [level=2]
+    - text: 暂无定时任务 任务由 Runtime 插件或页面 API 创建；浏览器关闭且没有匹配页面时不会后台执行，重新打开后按任务策略补偿。
+  - region "快捷键与标注":
+    - heading "快捷键与标注" [level=2]
+    - text: 面板快捷键
+    - textbox "面板快捷键":
+      - /placeholder: a 或 ctrl+shift+a
+      - text: a
+    - text: 打开/关闭 截图识别
+    - textbox "截图识别快捷键":
+      - /placeholder: alt+s
+      - text: alt+s
+    - text: 选区截图
+    - combobox "截图识别模式":
+      - option "页面内选区" [selected]
+      - option "屏幕级（需授权共享）"
+    - button "截图识别模式选项": 页面内选区
+    - text: 选中文本后的快捷操作 翻译
+    - textbox "翻译快捷键":
+      - /placeholder: alt+t
+      - text: alt+t
+    - text: 高亮
+    - textbox "高亮快捷键":
+      - /placeholder: alt+y
+      - text: alt+y
+    - text: 注释
+    - textbox "注释快捷键":
+      - /placeholder: alt+n
+      - text: alt+n
+    - strong: 按住 Alt/Option 拖选后立即理解
+    - text: 松开鼠标后自动选择翻译或解释；与站点快捷键冲突时可仅对本站关闭。
+    - switch "按住 Alt/Option 拖选后立即理解" [checked]
+    - button "此配置仅本站生效：按住 Alt/Option 拖选后立即理解" [disabled]
+  - region "对话导出":
+    - heading "对话导出" [level=2]
+  - region "会话执行记录":
+    - heading "会话执行记录" [level=2]
+    - text: 默认关闭
+    - strong: 记录执行过程
+    - text: 保存 Agent 的执行过程，便于复盘与排查。
+    - checkbox "记录执行过程"
+    - strong: 记录每次 LLM 请求 messages
+    - text: 开启后在本机保存实际提交的完整请求（含提示与对话），凭据脱敏，沿用保留期和容量限制。
+    - checkbox "记录每次 LLM 请求 messages"
+    - text: 存储范围
+    - combobox "存储范围":
+      - option "按站点保存" [selected]
+      - option "全站集中保存"
+    - text: 切换范围仅影响新运行。 保留时间
+    - spinbutton "保留时间": "7"
+    - text: 天 存储上限
+    - spinbutton "存储上限": "128"
+    - text: MiB 当前占用
+    - status: 0 B · 0 条记录
+    - button "刷新"
+    - button "管理记录"
+    - group: 存储与备份说明 展开
+  - region "反思记录":
+    - heading "反思记录" [level=2]
+    - paragraph: Agent 记录反复受阻的目标、尝试、错误、可能原因与结果。记录是 Agent 自述，原因仍需核实，不自动进入长期记忆。
+    - paragraph: 仅在本地保留最近 200 条，最多 1 MiB，超限移除最早记录；不包含在全量备份中。
+    - status: 0 条记录
+    - button "导出反思 JSON" [disabled]
+  - region "自定义扩展":
+    - heading "自定义扩展" [level=2]
+    - navigation "扩展配置导航":
+      - button "Tools"
+      - button "Skills"
+      - button "System Prompt"
+      - button "JS 脚本"
+      - button "记忆"
+    - text: 全局用户指令
+    - textbox "全局用户指令":
+      - /placeholder: 例如：回答时先列要点再展开；操作页面先说明影响…
+    - text: 站点配置 · 当前网页
+    - textbox "站点配置 · 当前网页" [disabled]:
+      - /placeholder: 例如：本站回答必须引用页面内数据…
+    - strong: Tools · 具名可调用能力
+    - text: 下一次Agent run生效 JS implementation属于Tool实现。Agent通过manage_tools读取与管理；保存这里仅替换Tools，保留现有Skills。 全局工具
+    - textbox "全局工具 JSON":
+      - /placeholder: "[{\"name\":\"my_global_tool\",\"description\":\"全局工具说明\",\"implementation\":\"async (args) => ({ ok: true })\"}]"
+      - text: "[]"
+    - text: 本站工具
+    - textbox "本站工具 JSON" [disabled]:
+      - /placeholder: "[{\"name\":\"my_site_tool\",\"description\":\"本站工具说明\",\"implementation\":\"async (args) => ({ ok: true })\"}]"
+      - text: "[]"
+    - strong: Skills · 流程指南
+    - text: 草稿与发布 组合能力的步骤、前置条件与成功判据。Agent通过manage_skills创建草稿、检查和发布；流程变更后需重新发布。保存仅替换Skills，保留Tools。 全局Skills
+    - textbox "全局Skills JSON":
+      - /placeholder: "[{\"type\":\"guide\",\"name\":\"workflow\",\"description\":\"流程用途\",\"steps\":[{\"action\":\"note\",\"instruction\":\"操作步骤\"}],\"status\":\"draft\"}]"
+      - text: "[]"
+    - text: 本站Skills
+    - textbox "本站Skills JSON" [disabled]:
+      - /placeholder: "[]"
+      - text: "[]"
+    - strong: JS 脚本与函数
+    - text: 0 个适用脚本
+    - button "刷新"
+    - button "新建脚本"
+    - strong: 还没有适用的 JS 脚本
+    - text: 可以新建生命周期脚本或可调用函数，也可以让 Agent 通过 manage_scripts 创建。
+    - note: 生命周期脚本自动执行；可调用函数通过 call_script 按需执行，由 Agent 根据结果推进任务。源码不是安全沙箱，提供页面、网络、GM、存储与工具能力；保存前进行静态预检，执行受现有权限与中止规则约束。
+    - text: 长期记忆 · 全局
+    - textbox "全局长期记忆":
+      - /placeholder: "- 用户偏好：TypeScript + pnpm\n- 全局常用流程说明…"
+    - text: 长期记忆 · 本站
+    - textbox "本站长期记忆" [disabled]:
+      - /placeholder: "- 本站操作流程：定位回复区域后插入…"
+    - text: Agent 可在流程层及后用 memorize 自动追加，也可直接在此编辑。设置页 implementation 默认使用 Web Assist 全权限，可操作页面、使用 GM API 与 runtime 辅助函数；仅保存可信代码。
+  - region "服务与备份":
+    - heading "服务与备份" [level=2]
+    - heading "Apps 连接" [level=2]
+    - paragraph: 连接凭据只保存在扩展后台；页面和模型仅看到账号、能力和状态。
+    - text: Profile ID
+    - textbox "Profile ID"
+    - text: OAuth Client ID
+    - textbox "OAuth Client ID"
+    - text: OAuth Client 密钥
+    - textbox "OAuth Client 密钥"
+    - text: Redirect URI
+    - textbox "Redirect URI": http://localhost/
+    - button "保存 profile"
+    - button "连接 Google Drive" [disabled]
+    - list "Apps 连接列表"
+    - text: 本地服务 API 根地址；留空禁用服务端抓取、本地文件读写与归档备份。远程部署必须使用 HTTPS。
+    - textbox "Server 地址":
+      - /placeholder: https://wa.example.test/web-assist
+    - button "检测连接": 测试
+    - combobox "鉴权方式":
+      - option "Bearer Token" [selected]
+      - option "用户名与密码"
+    - textbox "Server Token":
+      - /placeholder: Token
+    - button "显示 Server Token"
+    - button "清除 Server Token" [disabled]
+    - text: Archive v5 自动备份目标
+    - combobox "Archive v5 自动备份目标":
+      - option "关闭自动归档" [selected]
+      - option "Google Drive"
+      - option "Web Assist Server"
+    - checkbox "会话变更后自动创建 Archive v5 归档" [disabled]
+    - text: 会话变更后自动创建 Archive v5 归档 Archive v5 与旧版加密备份独立；启用后会在会话变更后合并调度一次，未连接目标时保留失败状态并等待下一次变更。
+    - checkbox "允许 Server Remote Control"
+    - text: 允许 Server Remote Control
+    - textbox "远程控制客户端名称":
+      - /placeholder: 留空自动生成浏览器名称
+    - text: 已关闭 Google Drive 备份 OAuth 授权后可手动或自动备份配置与会话。
+    - textbox "Google Drive OAuth 授权码":
+      - /placeholder: 授权后粘贴地址栏 URL 中 code= 的参数
+    - button "提交"
+    - button "连接"
+    - button "测试" [disabled]
+    - button "断开" [disabled]
+    - button "立即归档" [disabled]
+    - button "归档历史" [disabled]
+    - button "立即备份" [disabled]
+    - button "从云端恢复" [disabled]
+    - checkbox "会话变更后自动备份到 Google Drive"
+    - text: 会话变更后自动备份到 Google Drive
+    - region "共享资料管理":
+      - heading "共享资料" [level=3]
+      - paragraph: 0 项数据 · 0 篇备忘录 · 0.0 / 3072 KiB
+      - button "刷新共享资料"
+      - tablist "资料类型":
+        - tab "结构化数据" [selected]
+        - tab "备忘录"
+      - searchbox "搜索共享数据"
+      - button "搜索"
+      - paragraph: 没有共享资料
+      - navigation "共享资料分页":
+        - button "上一页" [disabled]
+        - text: "0"
+        - button "下一页" [disabled]
+  - group: Chrome Provider 高级设置
+  - group: Chrome 原生授权与通知
+  - region "Chrome 原生服务、数据与诊断":
+    - group: Chrome 原生服务、数据与诊断
+  - region "浏览器控制":
+    - heading "浏览器控制" [level=2]
+    - strong: 浏览器控制
+    - text: 可读取和修改浏览器标签页、分组与窗口状态。
+    - switch "浏览器控制"
+  - region "页面源码":
+    - heading "页面源码" [level=2]
+    - strong: 页面源码
+    - text: 允许采集、搜索和按行读取当前页面及网络资源源码，并通过 CSS Overlay 修改已授权页面；JavaScript Overlay 还需增强页面控制权限。
+    - switch "页面源码"
+  - region "页面扩展":
+    - heading "页面扩展" [level=2]
+    - strong: 页面扩展
+    - text: 允许当前网页注册 Page Tool 与 Runtime Plugin；每次执行仍校验文档身份。 当前浏览器未提供 Chrome User Scripts
+    - switch "页面扩展" [disabled]
