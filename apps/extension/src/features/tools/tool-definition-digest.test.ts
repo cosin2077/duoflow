@@ -28,7 +28,7 @@ const definition: ToolDefinition = {
 };
 
 async function digest(value: ToolDefinition): Promise<string> {
-  const module = await import("./identity");
+  const module = await import("@web-assist/contracts");
   return module.toolDefinitionDigest(value);
 }
 
