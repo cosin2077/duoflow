@@ -23,7 +23,7 @@ describe("createDiagnosticExport", () => {
           "docs.example.com": { apiKey: "site-diagnostic-secret" },
         },
       },
-      services: { search: { apiKey: "search-diagnostic-secret" } },
+      services: { search: { provider: "anysearch", apiKey: "search-diagnostic-secret", endpoint: "" } },
     });
 
     const report = createDiagnosticExport({

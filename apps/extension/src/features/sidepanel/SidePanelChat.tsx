@@ -33,6 +33,7 @@ import {
   PROVIDER_ONBOARDING_ACTION,
   PROVIDER_ONBOARDING_HINT,
   PROVIDER_ONBOARDING_TITLE,
+  providerOnboardingPermissions,
 } from "../chat/provider-onboarding";
 import { useConversationApprovalView } from "../chat/use-conversation-approval-view";
 import { useEditorHandoff } from "../chat/use-editor-handoff";
@@ -732,6 +733,10 @@ export function SidePanelChat({
         <div className="wa-sidepanel-onboarding" role="status">
           <strong>{PROVIDER_ONBOARDING_TITLE}</strong>
           <span>{PROVIDER_ONBOARDING_HINT}</span>
+          <details className="wa-onboarding-permissions">
+            <summary>权限说明</summary>
+            <p>{providerOnboardingPermissions()}</p>
+          </details>
           {onOpenSettings ? (
             <button type="button" onClick={onOpenSettings}>
               {PROVIDER_ONBOARDING_ACTION}
@@ -840,6 +845,7 @@ export function SidePanelChat({
             if (tab?.id !== undefined) await refreshHistory(tab.id);
           }, "无法删除会话")
         }
+        confirmStop
         onStop={
           session
             ? () => {

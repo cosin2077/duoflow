@@ -5,8 +5,13 @@ export const PROVIDER_ONBOARDING_TITLE = "连接模型，开始第一个任务";
 // 英文界面接入时由调用者显式传入界面语言。
 export function providerOnboardingHint(language: "zh-CN" | "en" = "zh-CN"): string {
   return language === "en"
-    ? "Basic chat and page actions need no extra services. Chrome may warn “Read and change all your data on all websites” for page reading and actions; “Read your browsing history” lets Web Assist identify tab URLs and titles to follow the current page; “Display notifications” reports task results. Debugging permission supports enhanced page control. Continue only if you trust this extension."
-    : "基础对话与网页操作无需配置其他服务。Chrome 可能提示“读取和更改您在所有网站上的数据”，用于读取网页和执行页面操作；“读取您的浏览记录”用于识别标签页地址与标题、跟随当前网页；“显示通知”用于提示任务结果。调试权限用于增强页面控制。请仅在信任本扩展时继续。";
+    ? "Chat and page actions only need a model. Continue if you trust this extension."
+    : "对话和页面操作只需要一个模型。请在信任本扩展时继续。";
+}
+export function providerOnboardingPermissions(language: "zh-CN" | "en" = "zh-CN"): string {
+  return language === "en"
+    ? "Chrome may ask to read and change site data (page actions), read browsing history (follow the current tab), show notifications (task results), and use the debugger (enhanced page control)."
+    : "Chrome 可能会请求：读取和更改网站数据（页面操作）、浏览记录（跟随当前标签页）、通知（任务结果）、调试权限（增强页面控制）。";
 }
 export const PROVIDER_ONBOARDING_HINT = providerOnboardingHint("zh-CN");
 export const PROVIDER_ONBOARDING_ACTION = "连接模型";

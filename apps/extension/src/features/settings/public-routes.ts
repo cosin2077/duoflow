@@ -10,6 +10,7 @@ import { z } from "zod";
 
 import type { BackgroundMessageSender } from "../../platform/messaging/background-handler";
 import { RpcRouter } from "../../platform/messaging/router";
+import { isTrustedExtensionPage } from "./access";
 import { PublicSettingsPatchSchema, type PublicSettingsSnapshot } from "./public";
 
 export interface PublicSettingsRouteStore {
@@ -128,7 +129,12 @@ export function createPublicSettingsMessageRoute({
         error: domainError("INVALID_MESSAGE", "Invalid RPC request"),
       };
     }
-    if (bindPublicSettingsSender(sender, extensionId, getDocument) === undefined) {
+    // The side panel and options page have no content-document binding, but they are
+    // the surfaces that must still read and save this public projection.
+    if (
+      bindPublicSettingsSender(sender, extensionId, getDocument) === undefined &&
+      !isTrustedExtensionPage(sender, extensionId)
+    ) {
       return responseError(
         parsedRequest.data,
         "PERMISSION_DENIED",

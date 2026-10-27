@@ -31,7 +31,7 @@ function settings() {
         username: "",
         password: "",
       },
-      search: { apiKey: "search-secret" },
+      search: { provider: "anysearch", apiKey: "search-secret", endpoint: "" },
     },
     extensions: { globalMemory: "private" },
   });
@@ -141,6 +141,9 @@ describe("uiMode in public settings", () => {
   it("projects and patches uiMode", () => {
     const snapshot = SettingsSnapshotSchema.parse({ providers: { profiles: [] } });
     expect(projectPublicSettings(snapshot).agent.uiMode).toBe("full");
+    expect(projectPublicSettings(snapshot).agent.extensionEnabled).toBe(true);
+    const disabled = applyPublicSettingsPatch(snapshot, { agent: { extensionEnabled: false } });
+    expect(disabled.agent.extensionEnabled).toBe(false);
     const patched = applyPublicSettingsPatch(snapshot, { agent: { uiMode: "mini" } });
     expect(patched.agent.uiMode).toBe("mini");
   });

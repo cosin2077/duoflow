@@ -35,7 +35,7 @@ function settings(enabled: boolean, scope: "site" | "global" = "site") {
         },
       ],
     },
-    services: { search: { apiKey: "trajectory-header-secret" } },
+    services: { search: { provider: "anysearch", apiKey: "trajectory-header-secret", endpoint: "" } },
     agent: {
       trajectoryEnabled: enabled,
       trajectoryDetailedSse: false,

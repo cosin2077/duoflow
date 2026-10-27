@@ -742,6 +742,9 @@ export function PageAgentApp({
     { id: number; startY: number; startHeight: number; moved: boolean } | undefined
   >(undefined);
   const [pageViewportWidth, setPageViewportWidth] = useState(() => window.innerWidth);
+  // False only after readiness says the extension is off. A user dismiss stays in pageUiState
+  // and must not be undone when this flips back to true.
+  const [extensionEnabled, setExtensionEnabled] = useState(true);
   const narrowViewport = pageViewportWidth <= 480;
   const [maximizedViewport, setMaximizedViewport] = useState(() => ({
     x: window.visualViewport?.offsetLeft ?? 0,
@@ -765,7 +768,13 @@ export function PageAgentApp({
     const existing =
       Number.parseFloat(window.getComputedStyle(root).getPropertyValue(property)) || 0;
     const overlap = onRightHalf ? pageViewportWidth - panel.x : panel.x + panel.width;
-    const reserved = `${Math.max(existing, Math.round(overlap + reserve))}px`;
+    // Keep at least 280px of host page so a narrow dashboard does not collapse into vertical text.
+    const hostFloor = 280;
+    const capped = Math.max(
+      0,
+      Math.min(Math.round(overlap + reserve), pageViewportWidth - hostFloor),
+    );
+    const reserved = `${Math.max(existing, capped)}px`;
     root.style.setProperty(property, reserved, priority);
     return () => {
       // The host may have updated its own layout while the panel was open.
@@ -933,6 +942,13 @@ export function PageAgentApp({
         setMiniHudOpen(true);
       }
       setHoldToExplainEnabled(readiness.holdToExplainEnabled ?? true);
+      if (readiness.extensionEnabled === false) {
+        setExtensionEnabled(false);
+        setOpen(false);
+        setMiniHudOpen(false);
+      } else {
+        setExtensionEnabled(true);
+      }
       setShowUsageStats(readiness.showUsageStats);
       setUsageLimits({
         maxTurns: readiness.maxTurns,
@@ -3599,7 +3615,7 @@ export function PageAgentApp({
       .finally(() => setStartingHandoff(false));
   };
 
-  if (dismissed)
+  if (dismissed || !extensionEnabled)
     return (
       <div ref={rootRef} className="wa-root wa-page-root" hidden inert>
         <style>{styles}</style>
@@ -3614,6 +3630,7 @@ export function PageAgentApp({
           messages={messages}
           running={session !== undefined && activeRunStatuses.has(session.run.status)}
           stopping={session ? stoppingRunIds.has(session.run.id) : false}
+          confirmStop
           launcher={launcher}
           draft={miniDraft}
           approvalPending={pendingApproval !== undefined}
@@ -3687,6 +3704,8 @@ export function PageAgentApp({
         >
           {editorHandoff.readOnly ? <div role="status">正在侧栏编辑</div> : null}
           <ChatShell
+            selectionText={selection?.text}
+            onClearSelection={() => setSelection(undefined)}
             editorDisabled={startingHandoff || editorHandoff.busy || editorHandoff.readOnly}
             editorBusy={startingHandoff || editorHandoff.busy || editorHandoff.pending}
             {...(providerConfigured === false ? { providerNotConfigured: true } : {})}
@@ -4258,6 +4277,7 @@ export function PageAgentApp({
                 ? (instructionIds) => mainQueueActions.reorder(instructionIds)
                 : undefined
             }
+            confirmStop
             onStop={session && browserAgentSource ? () => stopRun(session.run.id) : undefined}
             onSwitchToMiniHud={() => changeUiMode("mini")}
             stopping={session ? stoppingRunIds.has(session.run.id) : false}

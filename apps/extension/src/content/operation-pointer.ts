@@ -727,7 +727,11 @@ export function createAgentOperationPointer(
             return;
           }
           enabled = false;
-          hideNow();
+          root.classList.remove("is-visible", "is-clicking");
+          setTimeout(() => {
+            if (disposed || generation !== closeGeneration) return;
+            hideNow();
+          }, reducedMotion ? 0 : 160);
         })
         .catch(() => {
           if (!disposed && generation === closeGeneration) {

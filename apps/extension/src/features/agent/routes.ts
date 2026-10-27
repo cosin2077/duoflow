@@ -1032,12 +1032,21 @@ export function createAgentMessageHandler(options: AgentMessageHandlerOptions) {
                         : RunSchema.parse(request.params).runId;
           const snapshot = await workflow.getSnapshot(runId);
           if (!snapshot) throw domainError("NOT_FOUND", "Run not found");
-          if (!trustedPage && snapshot.run.target?.tabId !== requireTab(sender)) {
+          if (
+            !trustedPage &&
+            snapshot.run.target?.tabId !== undefined &&
+            snapshot.run.target.tabId !== requireTab(sender)
+          ) {
             throw domainError("PERMISSION_DENIED", "Run belongs to another tab");
           }
           if (request.method === "agent.get") {
             const current = await workflow.getSnapshot(runId, true);
-            if (current && !trustedPage && current.run.target?.tabId !== requireTab(sender))
+            if (
+              current &&
+              !trustedPage &&
+              current.run.target?.tabId !== undefined &&
+              current.run.target.tabId !== requireTab(sender)
+            )
               throw domainError("PERMISSION_DENIED", "Run belongs to another tab");
             return success(request, current);
           }

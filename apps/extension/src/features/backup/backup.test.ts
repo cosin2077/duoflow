@@ -64,7 +64,7 @@ const settings = SettingsSnapshotSchema.parse({
     },
   },
   services: {
-    search: { apiKey: "anysearch-secret" },
+    search: { provider: "anysearch", apiKey: "anysearch-secret", endpoint: "" },
     server: {
       url: "https://server.example/assist",
       authMode: "basic",

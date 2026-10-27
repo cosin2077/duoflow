@@ -58,6 +58,10 @@ const contentRead = {
   permissions: [],
   runtime: { outputTrust: "page", timeoutMs: 30_000, surfaces: ["agent", "page-ui"] },
 } as const;
+const contentWait = {
+  ...contentRead,
+  runtime: { outputTrust: "page", timeoutMs: 65_000, surfaces: ["agent", "page-ui"] },
+} as const;
 const contentWrite = {
   scope: "page",
   effect: "reversible-write",
@@ -297,7 +301,7 @@ const PageHtmlSchema = z
 const MouseActivitySchema = z
   .object({ limit: z.number().int().min(1).max(200).default(40) })
   .strict();
-const WaitSchema = z.object({ ms: z.number().int().min(0).max(30_000) }).strict();
+const WaitSchema = z.object({ ms: z.number().int().min(0).max(60_000) }).strict();
 const WaitForSchema = z
   .object({
     selector: z.string().trim().min(1).max(4_000),
@@ -1662,9 +1666,9 @@ export function registerPageTools(
     .register(
       defineTool(
         "wait",
-        "等待页面状态变化一段有限时间",
-        objectParameters({ ms: { type: "integer", minimum: 0, maximum: 30_000 } }, ["ms"]),
-        contentRead,
+        "等待页面状态变化一段有限时间，最大 60 秒",
+        objectParameters({ ms: { type: "integer", minimum: 0, maximum: 60_000 } }, ["ms"]),
+        contentWait,
       ),
       async (call, context) => {
         const { ms } = WaitSchema.parse(call.arguments);
@@ -1689,7 +1693,7 @@ export function registerPageTools(
           },
           ["selector"],
         ),
-        contentRead,
+        contentWait,
       ),
       async (call, context) =>
         execute(context, { type: "waitFor", ...WaitForSchema.parse(call.arguments) }),

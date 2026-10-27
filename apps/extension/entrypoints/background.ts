@@ -223,7 +223,7 @@ import { RuntimePluginManager } from "../src/features/runtime/plugins";
 import { RuntimeStartupGate } from "../src/features/runtime/runtime-startup";
 import { RUNTIME_TASK_ALARM, RuntimeScheduler } from "../src/features/runtime/scheduler";
 import { SiteToolRegistrationStore } from "../src/features/runtime/site-tool-registration";
-import { DynamicAnySearchProvider } from "../src/features/search/anysearch";
+import { DynamicWebSearch } from "../src/features/search/web-search";
 import { requireServerCapabilities, ServerClient } from "../src/features/server/client";
 import { registerServerRoutes } from "../src/features/server/routes";
 import { isTrustedExtensionPage } from "../src/features/settings/access";
@@ -1756,8 +1756,13 @@ export default defineBackground(() => {
       });
     },
   });
-  const researchSearch = new DynamicAnySearchProvider({
-    loadApiKey: async () => (await settings.getSnapshot()).services.search.apiKey || undefined,
+  const researchSearch = new DynamicWebSearch(async () => {
+    const search = (await settings.getSnapshot()).services.search;
+    return {
+      provider: search.provider,
+      apiKey: search.apiKey,
+      endpoint: search.endpoint,
+    };
   });
   const observedMonitorDocuments = new WeakMap<
     object,
@@ -3024,6 +3029,7 @@ export default defineBackground(() => {
                 defaultConversationExecutionMode: snapshot.agent.defaultConversationExecutionMode,
                 historyDisplayMode: snapshot.agent.historyDisplayMode,
                 uiMode: snapshot.agent.uiMode,
+                extensionEnabled: snapshot.agent.extensionEnabled,
                 holdToExplainEnabled: snapshot.agent.holdToExplainEnabled,
                 showUsageStats: snapshot.capabilities.showUsageStats,
                 maxTurns: activeProfile?.maxTurns ?? 2_000,
@@ -3523,6 +3529,7 @@ export default defineBackground(() => {
         defaultConversationExecutionMode: snapshot.agent.defaultConversationExecutionMode,
         historyDisplayMode: snapshot.agent.historyDisplayMode,
         uiMode: snapshot.agent.uiMode,
+        extensionEnabled: snapshot.agent.extensionEnabled,
         holdToExplainEnabled:
           siteOverride?.holdToExplainEnabled ?? snapshot.agent.holdToExplainEnabled,
         showUsageStats: snapshot.capabilities.showUsageStats,
@@ -4023,7 +4030,7 @@ export default defineBackground(() => {
     },
     fallback: (message) => router.dispatch(message),
   });
-  chrome.runtime.onMessage.addListener((message: unknown, sender) => {
+  chrome.runtime.onMessage.addListener((message: unknown, sender, sendResponse) => {
     if (
       message &&
       typeof message === "object" &&
@@ -4032,7 +4039,10 @@ export default defineBackground(() => {
       message.type.startsWith("wa.active-run.")
     ) {
       if (sender.id !== chrome.runtime.id || (sender.frameId ?? 0) !== 0) return;
-      if (message.type === "wa.active-run.tab") return Promise.resolve(sender.tab?.id);
+      if (message.type === "wa.active-run.tab") {
+        sendResponse(sender.tab?.id);
+        return false;
+      }
       const value = message as { type: string; tabId?: number; runId?: unknown };
       const tabId = value.tabId;
       if (
@@ -4040,15 +4050,22 @@ export default defineBackground(() => {
         tabId === undefined ||
         tabId < 0 ||
         (sender.tab && sender.tab.id !== tabId)
-      )
+      ) {
         return;
-      if (value.type === "wa.active-run.get") return getActiveRun(tabId);
+      }
+      if (value.type === "wa.active-run.get") {
+        void getActiveRun(tabId).then(sendResponse);
+        return true;
+      }
       if (value.type === "wa.active-run.set") {
         if (value.runId !== undefined && typeof value.runId !== "string") return;
-        return setActiveRun(tabId, value.runId as string | undefined);
+        void setActiveRun(tabId, value.runId as string | undefined).then(() => sendResponse(true));
+        return true;
       }
       if (value.type === "wa.active-run.changed") {
-        return chrome.tabs.sendMessage(tabId, message, { frameId: 0 }).catch(() => undefined);
+        void chrome.tabs.sendMessage(tabId, message, { frameId: 0 }).catch(() => undefined);
+        sendResponse(true);
+        return false;
       }
       return;
     }
@@ -4064,16 +4081,23 @@ export default defineBackground(() => {
         sender.tab?.id === undefined ||
         (sender.frameId ?? 0) !== 0 ||
         !sender.documentId
-      )
-        return Promise.resolve({ ok: false });
+      ) {
+        sendResponse({ ok: false });
+        return false;
+      }
       // Keep this native call before the first await so the page click's
       // user activation can open the panel. Draft preparation happens later.
-      return chrome.sidePanel.open({ tabId: sender.tab.id }).then(
-        () => ({ ok: true }),
-        () => ({ ok: false }),
+      chrome.sidePanel.open({ tabId: sender.tab.id }).then(
+        () => sendResponse({ ok: true }),
+        () => sendResponse({ ok: false }),
       );
+      return true;
     }
-    return handleBackgroundMessage(message, sender);
+    const result = handleBackgroundMessage(message, sender);
+    if (result instanceof Promise) {
+      result.then(sendResponse, (error) => sendResponse({ ok: false, error }));
+      return true;
+    }
   });
   installConsoleHistoryLifecycle(chrome, cdp);
   const handleHistoryDocument = (
