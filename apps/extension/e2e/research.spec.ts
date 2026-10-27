@@ -16,6 +16,51 @@ async function openAgent(page: import("@playwright/test").Page): Promise<void> {
   await page.getByRole("button", { name: "打开 Web Assist" }).click();
 }
 
+test("preserves paragraph structure and layout when highlighting and restoring a partial selection", async ({
+  extension,
+  providerServer,
+}, testInfo) => {
+  const page = extension.page;
+  await page.route("**/highlight-structure", (route) =>
+    route.fulfill({
+      contentType: "text/html",
+      body: '<!doctype html><style>p{font:16px/1.5 sans-serif}mark{padding:0}</style><article><p id="before">Previous paragraph</p><p id="draft">Please send the revised draft tomorrow morning.</p><p id="after">Next paragraph</p></article>',
+    }),
+  );
+  await page.goto(`${providerServer.primaryUrl}/highlight-structure`);
+  await page.getByRole("button", { name: "打开 Web Assist" }).waitFor();
+  const measure = () =>
+    page.locator("article").evaluate((article) => ({
+      text: article.textContent,
+      ids: [...article.querySelectorAll("[id]")].map((element) => element.id),
+      height: article.getBoundingClientRect().height,
+    }));
+  const before = await measure();
+  const points = await page.locator("#draft").evaluate((element) => {
+    const text = element.firstChild;
+    if (!text) throw new Error("Missing paragraph text");
+    const range = document.createRange();
+    range.setStart(text, 0);
+    range.setEnd(text, 1);
+    const first = range.getBoundingClientRect();
+    range.setStart(text, 10);
+    range.setEnd(text, 11);
+    const last = range.getBoundingClientRect();
+    return { x1: first.left + 1, x2: last.right - 1, y: first.top + first.height / 2 };
+  });
+  await page.mouse.move(points.x1, points.y);
+  await page.mouse.down();
+  await page.mouse.move(points.x2, points.y, { steps: 12 });
+  await page.mouse.up();
+  await page.getByRole("button", { name: "高亮选中文本", exact: true }).click();
+  await expect(page.locator("#draft mark").first()).toBeVisible();
+  expect(await measure()).toEqual(before);
+  await page.reload();
+  await expect(page.locator("#draft mark").first()).toBeVisible();
+  expect(await measure()).toEqual(before);
+  await page.screenshot({ path: testInfo.outputPath("highlight-restored.png") });
+});
+
 test.beforeEach(async ({ extension, providerServer }) => {
   await extension.configureProvider(providerServer.primaryUrl);
   await extension.page.goto(`${providerServer.primaryUrl}/basic`);
