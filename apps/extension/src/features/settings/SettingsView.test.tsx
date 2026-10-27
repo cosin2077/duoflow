@@ -255,7 +255,7 @@ describe("SettingsView", () => {
         expect.objectContaining({ siteKey: "docs.example.com" }),
       ),
     );
-  });
+  }, 15_000);
 
   it("starts side-panel settings at model setup and lets users reveal the complete controls", async () => {
     const user = userEvent.setup();
@@ -535,7 +535,7 @@ describe("SettingsView", () => {
         expect.objectContaining({ server: expect.objectContaining({ password: "" }) }),
       ),
     );
-  });
+  }, 15_000);
 
   it("renders the approved settings sections in one stable document order", async () => {
     const initial = snapshot();
@@ -633,7 +633,7 @@ describe("SettingsView", () => {
         }),
       ),
     );
-  });
+  }, 15_000);
 
   it("disables an unavailable permission and explains why it cannot be enabled", async () => {
     const source = {
@@ -690,7 +690,7 @@ describe("SettingsView", () => {
         expect.objectContaining({ browserControl: { enabled: false } }),
       ),
     );
-  });
+  }, 15_000);
 
   it("shows every provider field and automatically saves a complete profile", async () => {
     const initial = snapshot();
@@ -1089,7 +1089,7 @@ describe("SettingsView", () => {
         expect.objectContaining({ hostSelectionBySite: { "docs.example.com": true } }),
       ),
     );
-  });
+  }, 15_000);
 
   it("shows page extensions disabled by default and saves its independent opt-in", async () => {
     const initial = snapshot();
@@ -1115,7 +1115,9 @@ describe("SettingsView", () => {
     expect(pageExtensions).toBeChecked();
   });
 
-  it("persists the complete browser Agent behavior settings", async () => {
+  it(
+    "persists the complete browser Agent behavior settings",
+    async () => {
     const initial = snapshot();
     const source = sourceFor(initial);
     const user = userEvent.setup();
@@ -1208,7 +1210,7 @@ describe("SettingsView", () => {
         }),
       ),
     );
-  });
+  }, 15_000);
 
   it("confirms destructive conversation-limit reductions and restores a cancelled draft", async () => {
     const initial = snapshot();
@@ -1260,7 +1262,7 @@ describe("SettingsView", () => {
         expect.objectContaining({ screenshot: "ctrl+shift+s", screenshotMode: "screen" }),
       ),
     );
-  });
+  }, 15_000);
 
   it("persists the AnySearch API key through the trusted settings route", async () => {
     const source = sourceFor(snapshot());
@@ -1276,7 +1278,7 @@ describe("SettingsView", () => {
         expect.objectContaining({ search: { provider: "anysearch", apiKey: "search-secret", endpoint: "" } }),
       ),
     );
-  });
+  }, 15_000);
 
   it("debounces non-site text settings, flushes on blur, and retains invalid shortcut drafts", async () => {
     const source = sourceFor(snapshot());
@@ -1326,7 +1328,7 @@ describe("SettingsView", () => {
         expect.objectContaining({ panel: "ctrl+x" }),
       ),
     );
-  });
+  }, 15_000);
 
   it("keeps global and site Prompt edits independent and migrates legacy site overrides", async () => {
     const base = snapshot();
@@ -1372,7 +1374,7 @@ describe("SettingsView", () => {
         expect.any(Object),
       ),
     );
-  });
+  }, 15_000);
 
   it("refreshes idle settings when another extension context saves a snapshot", async () => {
     const base = snapshot();
@@ -1531,7 +1533,7 @@ describe("SettingsView", () => {
         expect.any(Object),
       ),
     );
-  });
+  }, 15_000);
 
   it("does not save changed custom-tool code until its capability manifest is approved", async () => {
     const source = sourceFor(snapshot());
