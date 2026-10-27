@@ -622,6 +622,24 @@ export const test = base.extend<TestFixtures & TestOptions, WorkerFixtures>({
                   }
                   window.clearTimeout(timer);
                   port.disconnect();
+                  if (
+                    "ok" in response &&
+                    response.ok === false &&
+                    "error" in response &&
+                    typeof response.error === "object" &&
+                    response.error !== null &&
+                    "code" in response.error &&
+                    typeof response.error.code === "string" &&
+                    "message" in response.error &&
+                    typeof response.error.message === "string"
+                  ) {
+                    reject(
+                      new Error(
+                        `Native Companion E2E request failed: ${response.error.code}: ${response.error.message}`,
+                      ),
+                    );
+                    return;
+                  }
                   if (!("ok" in response) || response.ok !== true || !("value" in response)) {
                     reject(new Error("Native Companion E2E request failed"));
                     return;
