@@ -410,7 +410,7 @@ describe("SidePanelChat", () => {
         tabSource={tabs({ id: 1, url })}
       />,
     );
-    const notice = await screen.findByText(new RegExp(`${label}.*复制.*粘贴`, "u"));
+    const notice = await screen.findByTitle(new RegExp(`${label}.*复制.*粘贴`, "u"));
     expect(notice).toBeVisible();
     await userEvent
       .setup()

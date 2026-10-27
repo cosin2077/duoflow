@@ -53,7 +53,7 @@ test("preserves paragraph structure and layout when highlighting and restoring a
   await page.mouse.down();
   await page.mouse.move(points.x2, points.y, { steps: 12 });
   await page.mouse.up();
-  await page.getByRole("button", { name: "高亮选中文本", exact: true }).click();
+  await page.getByRole("button", { name: "高亮", exact: true }).click();
   await expect(page.locator("#draft mark").first()).toBeVisible();
   expect(await measure()).toEqual(before);
   await page.reload();
@@ -72,7 +72,7 @@ test("persists annotations across reload and supports editing and deletion", asy
 }) => {
   const pageUrl = extension.page.url();
   await selectText(extension.page, "h1");
-  await extension.page.getByRole("button", { name: "添加批注" }).click();
+  await extension.page.getByRole("button", { name: "注释" }).click();
   await extension.page.getByRole("radio", { name: "黄色批注" }).click();
   await extension.page.getByRole("textbox", { name: "批注备注" }).fill("首次批注");
   await extension.page.getByRole("button", { name: "保存批注" }).click();
@@ -181,7 +181,7 @@ test("projects same-site clips across pages and opens the source through a nativ
   providerServer,
 }) => {
   await selectText(extension.page, "h1");
-  await extension.page.getByRole("button", { name: "高亮选中文本" }).click();
+  await extension.page.getByRole("button", { name: "高亮" }).click();
   await expect.poll(() => extension.annotations(extension.page.url())).toHaveLength(1);
 
   await extension.page.goto(`${providerServer.primaryUrl}/page-source`);
@@ -207,7 +207,7 @@ test("matches the upstream clip-library geometry on desktop and narrow viewports
   extension,
 }, testInfo) => {
   await selectText(extension.page, "h1");
-  await extension.page.getByRole("button", { name: "高亮选中文本" }).click();
+  await extension.page.getByRole("button", { name: "高亮" }).click();
   await extension.page.getByRole("button", { name: "关闭通知：已高亮选中文本" }).click();
   await openAgent(extension.page);
   await extension.page.getByRole("button", { name: "工作台" }).click();
@@ -250,7 +250,7 @@ test("translates a selection inline, restores its marker, and promotes the resul
   extension,
 }, testInfo) => {
   await selectText(extension.page, "h1");
-  await extension.page.getByRole("button", { name: "翻译选中文本" }).click();
+  await extension.page.getByRole("button", { name: "翻译" }).click();
 
   const translation = extension.page.getByRole("dialog", { name: "翻译" });
   await expect(translation).toBeVisible();
@@ -403,7 +403,7 @@ test("keeps Inline and translation actions at least 44px on narrow touch layouts
   await inline.getByRole("button", { name: "关闭 Inline Agent" }).click();
 
   await selectText(extension.page, "h1");
-  await extension.page.getByRole("button", { name: "翻译选中文本" }).click();
+  await extension.page.getByRole("button", { name: "翻译" }).click();
   const translation = extension.page.getByRole("dialog", { name: "翻译" });
   for (const control of [
     translation.getByRole("button", { name: "重新翻译" }),

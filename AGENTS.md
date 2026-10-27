@@ -23,3 +23,12 @@
 给已有 agent 派任务同样先切到上表，再 send_agent_prompt。已有 grok 会话用 set_agent 无法改 feature 时，新建一个带 auto_accept=true 的会话。
 
 Claude 的 IS_SANDBOX=1：本机 paseo.service 已注入，经 Paseo 创建的 claude 会继承，不要在 prompt 或 mode 里再设一遍。只有绕过 Paseo、直接在 root shell 里跑 claude --dangerously-skip-permissions 时才要自己加 IS_SANDBOX=1（Claude Code 在 root 下否则拒绝该 flag）。
+
+## 改完即提交
+
+本仓库每次改完代码，在同一轮收尾时提交、并入 `main`、推到 `origin/main`。不要等用户提醒。
+
+- 已在 `main`：先提交，再 `git pull` 并入远端 `main`，然后 `git push origin HEAD`。
+- 在功能分支：提交后合并进 `main`，再推 `origin/main`。
+- 只提交本轮改动。别人留在工作区、与本轮无关的未提交文件不要带上。
+- 合并冲突先解决再推。推送失败要在同一轮修好，不要把未推送的提交留在本地就结束。

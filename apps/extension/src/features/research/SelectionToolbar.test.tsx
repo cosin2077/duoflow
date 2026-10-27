@@ -6,11 +6,11 @@ import { SelectionToolbar } from "./selection-toolbar";
 
 afterEach(cleanup);
 
-it("shows short visible labels without duplicating them as tooltips", () => {
-  render(
+it("matches the userscript selection bar: icon plus label, speak hidden until enabled", () => {
+  const { rerender } = render(
     <SelectionToolbar
       text="示例选区"
-      position={{ x: 40, y: 60, placement: "top" }}
+      position={{ x: 40, y: 60, placement: "top", alignment: "left" }}
       onHighlight={vi.fn()}
       onAnnotate={vi.fn()}
       onTranslate={vi.fn()}
@@ -19,12 +19,27 @@ it("shows short visible labels without duplicating them as tooltips", () => {
     />,
   );
 
-  expect(screen.getByText("翻译")).toBeVisible();
-  expect(screen.getByText("问这段")).toBeVisible();
-  for (const name of ["翻译选中文本", "问这段"]) {
-    const button = screen.getByRole("button", { name });
-    expect(button).not.toHaveAttribute("title");
-    expect(button).not.toHaveAttribute("data-tip");
+  for (const label of ["高亮", "注释", "翻译", "问 Agent"]) {
+    expect(screen.getByText(label)).toBeVisible();
   }
-  expect(screen.getByRole("button", { name: "高亮选中文本" })).toHaveAttribute("data-tip", "高亮");
+  expect(screen.queryByText("朗读")).not.toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "高亮" })).toHaveAttribute(
+    "title",
+    expect.stringContaining("高亮颜色"),
+  );
+  expect(screen.getByRole("toolbar")).toHaveClass("wa-sel-bar");
+
+  rerender(
+    <SelectionToolbar
+      text="示例选区"
+      position={{ x: 40, y: 60, placement: "top", alignment: "left" }}
+      speakEnabled
+      onHighlight={vi.fn()}
+      onAnnotate={vi.fn()}
+      onTranslate={vi.fn()}
+      onAsk={vi.fn()}
+      onSpeak={vi.fn()}
+    />,
+  );
+  expect(screen.getByRole("button", { name: "朗读" })).toBeVisible();
 });
