@@ -1245,38 +1245,6 @@
   white-space: pre-wrap;
   word-break: break-all;
 }
-.wa-empty-state {
-  display: grid;
-  justify-items: center;
-  align-content: center;
-  min-height: 100%;
-  padding: 2rem 1.5rem;
-  text-align: center;
-}
-.wa-empty-mark {
-  display: grid;
-  width: 3rem;
-  height: 3rem;
-  place-items: center;
-  border-radius: 50%;
-  color: var(--wa-accent);
-  background: var(--wa-accent-soft);
-}
-.wa-empty-mark path {
-  fill: color-mix(in oklab, var(--wa-accent) 13%, transparent);
-  stroke: currentColor;
-  stroke-width: 1.5;
-}
-.wa-empty-state h2 {
-  margin: 0.8rem 0 0.35rem;
-  font: 650 1rem / 1.35 var(--wa-font-display);
-}
-.wa-empty-state p {
-  max-width: 30ch;
-  margin: 0;
-  color: var(--wa-ink-soft);
-  font-size: 0.78rem;
-}
 .wa-composer {
   position: relative;
   display: grid;
@@ -1524,32 +1492,6 @@
   color: var(--wa-ink-soft);
   font-size: 0.75rem;
   line-height: 1.6;
-}
-.wa-composer-mode {
-  display: flex;
-  grid-column: 1 / -1;
-  align-items: center;
-  gap: 2px;
-  border: 0;
-  margin: -10px -12px 0;
-  padding: 5px 10px 0;
-  background: var(--wa-paper-raised);
-}
-.wa-composer-mode button {
-  min-height: 27px;
-  border: 0;
-  border-radius: 6px;
-  padding: 4px 9px;
-  color: var(--wa-ink-soft);
-  background: transparent;
-  font: inherit;
-  font-size: 11px;
-  cursor: pointer;
-}
-.wa-composer-mode button[aria-pressed="true"] {
-  color: var(--wa-accent);
-  background: var(--wa-accent-soft);
-  font-weight: 650;
 }
 .wa-message-queue {
   max-height: 10.5rem;
@@ -2855,25 +2797,6 @@ label.wa-attach-button:focus-within {
   content: "";
   opacity: 0.65;
 }
-.wa-research-anchor {
-  position: fixed;
-  z-index: 2147483645;
-  display: grid;
-  width: 1.75rem;
-  height: 1.75rem;
-  place-items: center;
-  border: 1px solid color-mix(in oklab, var(--wa-accent) 30%, var(--wa-line));
-  border-radius: 50%;
-  color: var(--wa-accent);
-  background: var(--wa-paper-raised);
-  box-shadow: 0 0.2rem 0.65rem rgb(0 0 0 / 0.16);
-  cursor: pointer;
-}
-.wa-research-anchor:hover,
-.wa-research-anchor:focus-visible {
-  color: var(--wa-paper-raised);
-  background: var(--wa-accent);
-}
 mark.wa-research-text {
   color: inherit;
   background: transparent;
@@ -3187,19 +3110,6 @@ mark.wa-research-text.is-pending {
   align-items: center;
   gap: 0.15rem;
 }
-.wa-inline-stop {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 0.35rem;
-  width: fit-content;
-  border: 1px solid var(--wa-line);
-  border-radius: var(--wa-radius-sm);
-  padding: 0.3rem 0.55rem;
-  color: var(--wa-ink-soft);
-  background: var(--wa-paper-raised);
-  margin: 0.5rem 0.75rem;
-}
 .wa-inline-agent header button,
 .wa-annotation-manager button,
 .wa-artifact-dialog button {
@@ -3225,7 +3135,6 @@ mark.wa-research-text.is-pending {
 .wa-inline-agent > [role="status"],
 .wa-inline-agent > [role="alert"],
 .wa-inline-agent > .wa-inline-response,
-.wa-inline-agent > .wa-agent-queue,
 .wa-inline-agent > .wa-attachment-tray {
   margin-inline: 0.75rem;
 }
@@ -3471,9 +3380,6 @@ mark.wa-research-text.is-pending {
 .wa-inline-messages .wa-message-scroll {
   max-height: 18rem;
 }
-.wa-inline-messages .wa-empty-state {
-  display: none;
-}
 .wa-annotation-manager,
 .wa-artifact-dialog {
   top: 50%;
@@ -3619,21 +3525,6 @@ mark.wa-research-text.is-pending {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
-.wa-panel-close {
-  position: absolute;
-  z-index: 2;
-  top: 0.55rem;
-  right: -2.95rem;
-  display: grid;
-  width: 2.5rem;
-  height: 2.5rem;
-  place-items: center;
-  border: 1px solid var(--wa-line);
-  border-radius: var(--wa-radius-sm);
-  color: var(--wa-ink);
-  background: var(--wa-paper-raised);
-  cursor: pointer;
-}
 @keyframes wa-panel-enter {
   from {
     opacity: 0;
@@ -3642,12 +3533,6 @@ mark.wa-research-text.is-pending {
   to {
     opacity: 1;
     transform: translateY(0) scale(1);
-  }
-}
-@media (max-width: 380px) {
-  .wa-composer-hint,
-  .wa-run-status {
-    display: none;
   }
 }
 @media (max-width: 480px) {
@@ -3878,19 +3763,6 @@ mark.wa-research-text.is-pending {
     min-width: 2.75rem;
     height: 2.75rem;
     min-height: 2.75rem;
-  }
-}
-@container (max-width: 30rem) {
-  .wa-run-status-label {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    overflow: hidden;
-    clip-path: inset(50%);
-  }
-  .wa-run-status {
-    width: 1.75rem;
-    justify-content: center;
   }
 }
 @keyframes wa-sheet-enter {
@@ -4421,9 +4293,6 @@ mark.wa-research-text.is-pending {
     width: auto;
     max-width: 100%;
   }
-  .wa-header-action-menu > .wa-action-inline {
-    display: none;
-  }
 }
 
 .wa-action-inline {
@@ -4452,10 +4321,6 @@ mark.wa-research-text.is-pending {
 }
 .wa-header-actions {
   min-width: 0;
-}
-.wa-composer .wa-attach-button svg {
-  width: 18px;
-  height: 18px;
 }
 @container (max-width: 30rem) {
   .wa-chat-header {
@@ -4491,10 +4356,6 @@ mark.wa-research-text.is-pending {
 .wa-chat-mark {
   margin-right: 6px;
 }
-.wa-composer .wa-attach-button svg {
-  width: 18px;
-  height: 18px;
-}
 
 .wa-composer textarea::placeholder {
   color: #62677b;
@@ -4512,10 +4373,6 @@ mark.wa-research-text.is-pending {
 .wa-root .wa-header-button svg {
   width: 16px;
   height: 16px;
-}
-.wa-root .wa-deep-research-toggle svg {
-  width: 18px;
-  height: 18px;
 }
 button[aria-busy="true"]:not([data-busy-cancellable]):not([data-busy-label]) {
   position: relative;
@@ -5180,7 +5037,6 @@ button.is-copied {
   -webkit-line-clamp: 4;
 }
 /* Instant hover labels for icon-only page toolbars (native title tooltips are slow). */
-.wa-region-capture button[data-tip],
 button.is-close[data-tip] {
   position: relative;
 }
