@@ -1,199 +1,199 @@
 {
   "schemaVersion": 1,
-  "baselineDate": "2026-10-16",
+  "baselineDate": "2026-10-27",
   "files": {
     "client": {
-      "path": "git:515c4a42649967f8593019dbb00a8869ed46a34e:userscript/tampermonkey.web-assist.js",
-      "lineCount": 74236,
-      "sha256": "f9069751513616ae2a2e1b7b3c0f6e2f2ca4a1a97a6783afeea35fa06d1534ce"
+      "path": "git:7ad6548e6678b47423d71118936c59d99dd37b89:userscript/tampermonkey.web-assist.js",
+      "lineCount": 75112,
+      "sha256": "da60515d176048ce2b1056a8282c175ce43dc7a8927b01473862aea21103e311"
     },
     "server/app": {
-      "path": "git:515c4a42649967f8593019dbb00a8869ed46a34e:src/app.ts",
+      "path": "git:7ad6548e6678b47423d71118936c59d99dd37b89:src/app.ts",
       "lineCount": 361,
       "sha256": "558da0213e7ceef4061f0fd209d7df3b9e37096216c83758f85dd8aebff4259c"
     },
     "server/auth/auth-tenant": {
-      "path": "git:515c4a42649967f8593019dbb00a8869ed46a34e:src/auth/auth-tenant.ts",
+      "path": "git:7ad6548e6678b47423d71118936c59d99dd37b89:src/auth/auth-tenant.ts",
       "lineCount": 128,
       "sha256": "c5e61b587879a0d922e0b1ea50abe654889170843ff20e9371f62da3cd1957ee"
     },
     "server/branding/logo": {
-      "path": "git:515c4a42649967f8593019dbb00a8869ed46a34e:src/branding/logo.ts",
+      "path": "git:7ad6548e6678b47423d71118936c59d99dd37b89:src/branding/logo.ts",
       "lineCount": 6,
-      "sha256": "537fc6abfd541b97241c921e493627a75b419007cfe728047b72c1bd1cfc13bc"
+      "sha256": "ee7f9a8416c45a09229ac9532da67c5d78b4bd543def713279b7d0a5574a6ccb"
     },
     "server/config/config": {
-      "path": "git:515c4a42649967f8593019dbb00a8869ed46a34e:src/config/config.ts",
+      "path": "git:7ad6548e6678b47423d71118936c59d99dd37b89:src/config/config.ts",
       "lineCount": 279,
       "sha256": "e63a9013e3e38788d3e47578e274b40d3fae956ce2621de6110b6bdad8ae9486"
     },
     "server/drive-auth/drive-auth-broker": {
-      "path": "git:515c4a42649967f8593019dbb00a8869ed46a34e:src/drive-auth/drive-auth-broker.ts",
+      "path": "git:7ad6548e6678b47423d71118936c59d99dd37b89:src/drive-auth/drive-auth-broker.ts",
       "lineCount": 571,
       "sha256": "b8d4c028b59a62759ec64b27a831c3473b0abacd189b2ff028f6144311057162"
     },
     "server/fetch/fetch-gateway": {
-      "path": "git:515c4a42649967f8593019dbb00a8869ed46a34e:src/fetch/fetch-gateway.ts",
+      "path": "git:7ad6548e6678b47423d71118936c59d99dd37b89:src/fetch/fetch-gateway.ts",
       "lineCount": 313,
       "sha256": "745c3ab3290b138c628bdb4645bed72bf863abb8dc23735aabd7b222c4f03268"
     },
     "server/files/file-workspace": {
-      "path": "git:515c4a42649967f8593019dbb00a8869ed46a34e:src/files/file-workspace.ts",
+      "path": "git:7ad6548e6678b47423d71118936c59d99dd37b89:src/files/file-workspace.ts",
       "lineCount": 129,
       "sha256": "4f4d5c308d1612c1463e8caebab9613f483d3ca389ea49f68bf1c3e2d8ef8409"
     },
     "server/http/archive-contracts": {
-      "path": "git:515c4a42649967f8593019dbb00a8869ed46a34e:src/http/archive-contracts.ts",
+      "path": "git:7ad6548e6678b47423d71118936c59d99dd37b89:src/http/archive-contracts.ts",
       "lineCount": 355,
       "sha256": "50ffcfea090737059cdd2d40818c3dab7726c0c08f617c28dfa052a8bd685a83"
     },
     "server/http/content-contracts": {
-      "path": "git:515c4a42649967f8593019dbb00a8869ed46a34e:src/http/content-contracts.ts",
+      "path": "git:7ad6548e6678b47423d71118936c59d99dd37b89:src/http/content-contracts.ts",
       "lineCount": 28,
       "sha256": "9657f2474f4334168be66f60f8efd9efc372dc16ddc2302634bfdeaab9d3019e"
     },
     "server/http/contracts": {
-      "path": "git:515c4a42649967f8593019dbb00a8869ed46a34e:src/http/contracts.ts",
+      "path": "git:7ad6548e6678b47423d71118936c59d99dd37b89:src/http/contracts.ts",
       "lineCount": 282,
       "sha256": "1df34522b92331c0be5d54def1c31eb339528a9d34efc04399e8911facbab118"
     },
     "server/http/openapi": {
-      "path": "git:515c4a42649967f8593019dbb00a8869ed46a34e:src/http/openapi.ts",
+      "path": "git:7ad6548e6678b47423d71118936c59d99dd37b89:src/http/openapi.ts",
       "lineCount": 59,
       "sha256": "001cf8251a4ca0e5f1de5189d663ce68ddf6640234495310e4a5eb0fe7bd5834"
     },
     "server/http/route-context": {
-      "path": "git:515c4a42649967f8593019dbb00a8869ed46a34e:src/http/route-context.ts",
+      "path": "git:7ad6548e6678b47423d71118936c59d99dd37b89:src/http/route-context.ts",
       "lineCount": 38,
       "sha256": "4aa5af44577dc28466444fbaa966c7d7e62d6d34c99381f8ddeda2014a527178"
     },
     "server/http/routes/archive-routes": {
-      "path": "git:515c4a42649967f8593019dbb00a8869ed46a34e:src/http/routes/archive-routes.ts",
+      "path": "git:7ad6548e6678b47423d71118936c59d99dd37b89:src/http/routes/archive-routes.ts",
       "lineCount": 134,
       "sha256": "2396d0bf57bb3ae11f024cc579505df23b1d2a979f1c4e2ab414938e1fc031fb"
     },
     "server/http/routes/drive-auth-routes": {
-      "path": "git:515c4a42649967f8593019dbb00a8869ed46a34e:src/http/routes/drive-auth-routes.ts",
+      "path": "git:7ad6548e6678b47423d71118936c59d99dd37b89:src/http/routes/drive-auth-routes.ts",
       "lineCount": 97,
       "sha256": "6a78c02df2afebef95fa0e6421d281ed7ef69872971102a3e81ec46ef707ddd5"
     },
     "server/http/routes/fetch-file-routes": {
-      "path": "git:515c4a42649967f8593019dbb00a8869ed46a34e:src/http/routes/fetch-file-routes.ts",
+      "path": "git:7ad6548e6678b47423d71118936c59d99dd37b89:src/http/routes/fetch-file-routes.ts",
       "lineCount": 60,
       "sha256": "cc042dd84819ea59fecf4ee0c7f27985ca4c0b4e52ce570612449b935a95fb6d"
     },
     "server/http/routes/health-routes": {
-      "path": "git:515c4a42649967f8593019dbb00a8869ed46a34e:src/http/routes/health-routes.ts",
+      "path": "git:7ad6548e6678b47423d71118936c59d99dd37b89:src/http/routes/health-routes.ts",
       "lineCount": 108,
       "sha256": "b6f0f16f9615884b3473720e1d1858b8b76a729c2fc143cd10e4be2b3861775a"
     },
     "server/http/routes/remote-control-routes": {
-      "path": "git:515c4a42649967f8593019dbb00a8869ed46a34e:src/http/routes/remote-control-routes.ts",
+      "path": "git:7ad6548e6678b47423d71118936c59d99dd37b89:src/http/routes/remote-control-routes.ts",
       "lineCount": 199,
       "sha256": "46412d4bae4b0a449fc168f4633855a98718cb2a5ce41834adcfedb901ae8951"
     },
     "server/http/routes/tts-routes": {
-      "path": "git:515c4a42649967f8593019dbb00a8869ed46a34e:src/http/routes/tts-routes.ts",
+      "path": "git:7ad6548e6678b47423d71118936c59d99dd37b89:src/http/routes/tts-routes.ts",
       "lineCount": 39,
       "sha256": "9ef628ba3ba9bdc8df4bf8525c4cd47acf919edafd1eca114375e520c059d4f9"
     },
     "server/http/routes/vps-routes": {
-      "path": "git:515c4a42649967f8593019dbb00a8869ed46a34e:src/http/routes/vps-routes.ts",
+      "path": "git:7ad6548e6678b47423d71118936c59d99dd37b89:src/http/routes/vps-routes.ts",
       "lineCount": 159,
       "sha256": "e436394499d36f956e5fb31c76b4669cc386fd8c0c35d8de6b639e9212010d8c"
     },
     "server/main": {
-      "path": "git:515c4a42649967f8593019dbb00a8869ed46a34e:src/main.ts",
+      "path": "git:7ad6548e6678b47423d71118936c59d99dd37b89:src/main.ts",
       "lineCount": 61,
       "sha256": "a992a17f45c0a1b231f681b2ddab6b148c4a9ae3479cc18a6c596072d86749ff"
     },
     "server/observability/metrics": {
-      "path": "git:515c4a42649967f8593019dbb00a8869ed46a34e:src/observability/metrics.ts",
+      "path": "git:7ad6548e6678b47423d71118936c59d99dd37b89:src/observability/metrics.ts",
       "lineCount": 81,
       "sha256": "d3a43595833117068d09a7eb5b9c415784c39b993d11c86447709a5cd8ec90bf"
     },
     "server/remote-control/endpoint-registry": {
-      "path": "git:515c4a42649967f8593019dbb00a8869ed46a34e:src/remote-control/endpoint-registry.ts",
+      "path": "git:7ad6548e6678b47423d71118936c59d99dd37b89:src/remote-control/endpoint-registry.ts",
       "lineCount": 122,
       "sha256": "4724d9effdc6c395a10444ca5ddc070064f88fd0c9e7213022a1a842075fe2dd"
     },
     "server/remote-control/json-task-repository": {
-      "path": "git:515c4a42649967f8593019dbb00a8869ed46a34e:src/remote-control/json-task-repository.ts",
+      "path": "git:7ad6548e6678b47423d71118936c59d99dd37b89:src/remote-control/json-task-repository.ts",
       "lineCount": 144,
       "sha256": "f1c7ce1a370bb31617b594abc1a24fbf278a85a830c6526fccf4c190e57c2d43"
     },
     "server/remote-control/model": {
-      "path": "git:515c4a42649967f8593019dbb00a8869ed46a34e:src/remote-control/model.ts",
+      "path": "git:7ad6548e6678b47423d71118936c59d99dd37b89:src/remote-control/model.ts",
       "lineCount": 116,
       "sha256": "5907b7268644bce012be3c988c054489da21d64f4ef3b62b3646131101d60bf5"
     },
     "server/remote-control/task-coordinator": {
-      "path": "git:515c4a42649967f8593019dbb00a8869ed46a34e:src/remote-control/task-coordinator.ts",
+      "path": "git:7ad6548e6678b47423d71118936c59d99dd37b89:src/remote-control/task-coordinator.ts",
       "lineCount": 837,
       "sha256": "9616bdd0b513bec269875d4bf88e488b92365b5507c49dceb23c02e94295134a"
     },
     "server/remote-control/task-repository": {
-      "path": "git:515c4a42649967f8593019dbb00a8869ed46a34e:src/remote-control/task-repository.ts",
+      "path": "git:7ad6548e6678b47423d71118936c59d99dd37b89:src/remote-control/task-repository.ts",
       "lineCount": 8,
       "sha256": "e70a10b1fb50168bc4b2588825d22b0cf18080db5ea1753b69f9d73e869bb67e"
     },
     "server/shared/archive-limits": {
-      "path": "git:515c4a42649967f8593019dbb00a8869ed46a34e:src/shared/archive-limits.ts",
+      "path": "git:7ad6548e6678b47423d71118936c59d99dd37b89:src/shared/archive-limits.ts",
       "lineCount": 84,
       "sha256": "407fb3c94c8f05cf14389c1ae3a9900637102b95db9873d79b26b4b63de9526d"
     },
     "server/shared/errors": {
-      "path": "git:515c4a42649967f8593019dbb00a8869ed46a34e:src/shared/errors.ts",
+      "path": "git:7ad6548e6678b47423d71118936c59d99dd37b89:src/shared/errors.ts",
       "lineCount": 21,
       "sha256": "4da50441b0e1ffdce67c594fe38ffa629919049dcd2c08f1e49483248883bed6"
     },
     "server/storage/archive-repository": {
-      "path": "git:515c4a42649967f8593019dbb00a8869ed46a34e:src/storage/archive-repository.ts",
+      "path": "git:7ad6548e6678b47423d71118936c59d99dd37b89:src/storage/archive-repository.ts",
       "lineCount": 879,
       "sha256": "74c9b9b51ae0efb32dfcc1ddeec9e5eec261166cd46013b886541a9312573120"
     },
     "server/storage/durable-file": {
-      "path": "git:515c4a42649967f8593019dbb00a8869ed46a34e:src/storage/durable-file.ts",
+      "path": "git:7ad6548e6678b47423d71118936c59d99dd37b89:src/storage/durable-file.ts",
       "lineCount": 68,
       "sha256": "ceea30c7140b35a7554f63299d0d406f62cee25e219b2cff9d821fe052fbcc13"
     },
     "server/storage/storage-policy": {
-      "path": "git:515c4a42649967f8593019dbb00a8869ed46a34e:src/storage/storage-policy.ts",
+      "path": "git:7ad6548e6678b47423d71118936c59d99dd37b89:src/storage/storage-policy.ts",
       "lineCount": 233,
       "sha256": "4734bd0ac9a32608f01aaca5efe0d48b106d8bda867c6444c3d56b0b3ab1b7a8"
     },
     "server/storage/tenant-storage": {
-      "path": "git:515c4a42649967f8593019dbb00a8869ed46a34e:src/storage/tenant-storage.ts",
+      "path": "git:7ad6548e6678b47423d71118936c59d99dd37b89:src/storage/tenant-storage.ts",
       "lineCount": 43,
       "sha256": "e6b9c366ff0bb52bc3ff49c005637c95c189cc288feaee3e776df7e5e7cdb38d"
     },
     "server/tools": {
-      "path": "git:515c4a42649967f8593019dbb00a8869ed46a34e:src/tools.ts",
+      "path": "git:7ad6548e6678b47423d71118936c59d99dd37b89:src/tools.ts",
       "lineCount": 97,
       "sha256": "a9dc9ccac27907dd2826f366780486199e242c55f53f6a3b0ea6f110c9274e50"
     },
     "server/tts/edge-tts-adapter": {
-      "path": "git:515c4a42649967f8593019dbb00a8869ed46a34e:src/tts/edge-tts-adapter.ts",
+      "path": "git:7ad6548e6678b47423d71118936c59d99dd37b89:src/tts/edge-tts-adapter.ts",
       "lineCount": 100,
       "sha256": "66b38cb5e2b0dd7a00af1b71a23841d76e67e9710c39e55a9edcef0db724632c"
     },
     "server/version": {
-      "path": "git:515c4a42649967f8593019dbb00a8869ed46a34e:src/version.ts",
+      "path": "git:7ad6548e6678b47423d71118936c59d99dd37b89:src/version.ts",
       "lineCount": 10,
       "sha256": "9da59097df75546750e43912661786c4ede79095cc38e4566a3db7d2de4f3402"
     },
     "server/vps/approval-store": {
-      "path": "git:515c4a42649967f8593019dbb00a8869ed46a34e:src/vps/approval-store.ts",
+      "path": "git:7ad6548e6678b47423d71118936c59d99dd37b89:src/vps/approval-store.ts",
       "lineCount": 253,
       "sha256": "06a6642503f2e9f5608d6ed6104ca89bc0017ce3637867b30428e533d03285d5"
     },
     "server/vps/command-judge": {
-      "path": "git:515c4a42649967f8593019dbb00a8869ed46a34e:src/vps/command-judge.ts",
+      "path": "git:7ad6548e6678b47423d71118936c59d99dd37b89:src/vps/command-judge.ts",
       "lineCount": 239,
       "sha256": "2c54ed64d4657a81b8e4490b26aa11448e806a9583fc40bff7d04e3528571fd4"
     },
     "server/vps/exec-gateway": {
-      "path": "git:515c4a42649967f8593019dbb00a8869ed46a34e:src/vps/exec-gateway.ts",
+      "path": "git:7ad6548e6678b47423d71118936c59d99dd37b89:src/vps/exec-gateway.ts",
       "lineCount": 498,
       "sha256": "b6306bb28c654e83f01c1200a8fb9c665d82173811a0f48ff8102b21cf2d5193"
     }
@@ -204,7 +204,7 @@
       "id": "metadata-bootstrap",
       "startLine": 1,
       "endLine": 263,
-      "sourceSha256": "6715c18def7e0eb3273a77c13d7aa661c964b2fb5163403e996e469b894e2780",
+      "sourceSha256": "7069df890c59f9ef51b81dec576e241b9300291760be955b085e00bcf46c553c",
       "domain": "metadata/bootstrap",
       "status": "unreviewed",
       "upstreamSymbols": [],
@@ -219,8 +219,8 @@
       "file": "client",
       "id": "constants-shared-state",
       "startLine": 264,
-      "endLine": 836,
-      "sourceSha256": "8a2f2ad0fd4f4614ac08aa06e446de5d1572b789325a5805a3ed02d8d06aa648",
+      "endLine": 866,
+      "sourceSha256": "445068cad6abe1f7aa8271566f5638823f434f3f50ff0448e32b13f016876f98",
       "domain": "state",
       "status": "unreviewed",
       "upstreamSymbols": [],
@@ -234,8 +234,8 @@
     {
       "file": "client",
       "id": "trajectory-recorder",
-      "startLine": 837,
-      "endLine": 2366,
+      "startLine": 867,
+      "endLine": 2396,
       "sourceSha256": "ffe431fe60a22736df6821777ed99ae2131ee657165c3904b73d4b34b1133537",
       "domain": "trajectory",
       "status": "unreviewed",
@@ -250,66 +250,25 @@
     {
       "file": "client",
       "id": "multi-session-runtime",
-      "startLine": 2367,
-      "endLine": 4474,
-      "sourceSha256": "7d1a5d275b937573cbb65a9a23891a312c180ce03b8182eff9e6c693ae8c3b06",
+      "startLine": 2397,
+      "endLine": 4505,
+      "sourceSha256": "093c1e2f72921ead1581446a48288bc28c10528243705fa7465489cfc9c06a76",
       "domain": "runtime",
       "status": "unreviewed",
-      "upstreamSymbols": [
-        "createRuntimeEventLoop",
-        "createRuntimeScheduler",
-        "finishTask",
-        "dispatchTask",
-        "handleClaimedTask",
-        "setConversationActivity",
-        "deriveConversationActivity",
-        "buildTaskCenterSnapshot",
-        "conversationDraftKey",
-        "loadConversationDraft",
-        "saveConversationDraft",
-        "enqueueAgentMessage",
-        "editQueuedMessage",
-        "removeQueuedMessage",
-        "reorderQueuedMessage"
-      ],
-      "extensionPaths": [
-        "apps/extension/src/features/agent/conversation-state.ts",
-        "apps/extension/src/features/agent/runtime-recovery.ts",
-        "apps/extension/src/features/chat/draft-controller.ts",
-        "apps/extension/src/features/chat/draft-routes.ts",
-        "apps/extension/src/features/chat/drafts.ts",
-        "apps/extension/src/features/runtime/agent-task-executor.ts",
-        "apps/extension/src/features/runtime/event-bus.ts",
-        "apps/extension/src/features/runtime/lifecycle.ts",
-        "apps/extension/src/features/runtime/scheduler.ts",
-        "apps/extension/src/features/runtime/monitor.ts"
-      ],
-      "testPaths": [
-        "apps/extension/src/features/agent/runtime-recovery.test.ts",
-        "apps/extension/src/features/chat/ChatShell.test.tsx",
-        "apps/extension/src/features/chat/draft-controller.test.ts",
-        "apps/extension/src/features/chat/draft-routes.test.ts",
-        "apps/extension/src/features/chat/drafts.test.ts",
-        "apps/extension/src/features/runtime/agent-task-executor.test.ts",
-        "apps/extension/src/features/runtime/event-bus.test.ts",
-        "apps/extension/src/features/runtime/lifecycle.test.ts",
-        "apps/extension/src/features/runtime/scheduler.test.ts",
-        "apps/extension/e2e/service-worker-recovery.spec.ts",
-        "apps/extension/src/features/runtime/monitor.test.ts",
-        "apps/extension/e2e/monitor.spec.ts",
-        "apps/extension/e2e/agent-evaluation.spec.ts"
-      ],
+      "upstreamSymbols": [],
+      "extensionPaths": [],
+      "testPaths": [],
       "visualStates": [],
       "serverLinks": [],
       "nativeUpgrade": null,
-      "reviewNotes": "0.78.16源块已变化，旧映射入口保留用于逐区复核；本轮新增合同/实现/验证见docs/alignment.md和qa.md。旧通过状态未继承，仍需完整行为/恢复/适用视觉差分。"
+      "reviewNotes": ""
     },
     {
       "file": "client",
       "id": "config-storage",
-      "startLine": 4475,
-      "endLine": 9664,
-      "sourceSha256": "a68743dd5488497c30ae43922c3ffa711908d121fce915610a54b40beaa5fd95",
+      "startLine": 4506,
+      "endLine": 9695,
+      "sourceSha256": "71fbe56620313ee538c5dc031f7df124eca0fb9fa5e9aed6848148976828ad8e",
       "domain": "storage",
       "status": "unreviewed",
       "upstreamSymbols": [],
@@ -323,8 +282,8 @@
     {
       "file": "client",
       "id": "drive-backup",
-      "startLine": 9665,
-      "endLine": 10944,
+      "startLine": 9696,
+      "endLine": 10975,
       "sourceSha256": "8bcd23e7d2df4e1d19a08aae03038a215f1a98d3cd7e7cb1e133b672426d23b5",
       "domain": "drive",
       "status": "unreviewed",
@@ -359,9 +318,9 @@
     {
       "file": "client",
       "id": "long-running-state-tools",
-      "startLine": 10945,
-      "endLine": 17632,
-      "sourceSha256": "8b089c536ccd2d18c0dbecb9766ca634dc0c7701e0fa1c4dd94b116ce802a4ed",
+      "startLine": 10976,
+      "endLine": 17675,
+      "sourceSha256": "ddf5f55a16958237e0f30c1f4c7cda4ef9ee317cf1d9bb85d26e914bef5440ae",
       "domain": "state-tools",
       "status": "unreviewed",
       "upstreamSymbols": [],
@@ -375,8 +334,8 @@
     {
       "file": "client",
       "id": "dom-snapshot",
-      "startLine": 17633,
-      "endLine": 17853,
+      "startLine": 17676,
+      "endLine": 17896,
       "sourceSha256": "72d2f094a340bd8d3a12d62cc6705c3393f7d174b61cc1a5d09a9e754e718ca5",
       "domain": "page-snapshot",
       "status": "mapped",
@@ -421,8 +380,8 @@
     {
       "file": "client",
       "id": "page-events",
-      "startLine": 17854,
-      "endLine": 19129,
+      "startLine": 17897,
+      "endLine": 19172,
       "sourceSha256": "0cedbdd67ca68b21cb743e83b2ea2f66bed0c75e94276c9711def6ec9c952f7e",
       "domain": "page-events",
       "status": "unreviewed",
@@ -437,9 +396,9 @@
     {
       "file": "client",
       "id": "selection-context",
-      "startLine": 19130,
-      "endLine": 27591,
-      "sourceSha256": "7ca5936f027526947cfb8358d89e81cbc1c4e3cf8fe8b322af459e3c8574de98",
+      "startLine": 19173,
+      "endLine": 27675,
+      "sourceSha256": "f4a5782aa5e0f01693388fe687a518d55bf64dc7b84c6a4922f2562fe5c73ea5",
       "domain": "selection",
       "status": "unreviewed",
       "upstreamSymbols": [],
@@ -453,8 +412,8 @@
     {
       "file": "client",
       "id": "network-dom-observer",
-      "startLine": 27592,
-      "endLine": 27959,
+      "startLine": 27676,
+      "endLine": 28043,
       "sourceSha256": "744f627db5f4858d89b787dcd749cddc66102f62a885211fc92d01d2307fa749",
       "domain": "observers",
       "status": "unreviewed",
@@ -494,8 +453,8 @@
     {
       "file": "client",
       "id": "dom-edit-helpers",
-      "startLine": 27960,
-      "endLine": 28851,
+      "startLine": 28044,
+      "endLine": 28935,
       "sourceSha256": "f0d5d0271ebc880087b7b00c9afd293fb6654fac88e5dcdab49b14b002cbcaa3",
       "domain": "page-edit",
       "status": "unreviewed",
@@ -523,9 +482,9 @@
     {
       "file": "client",
       "id": "structured-ui",
-      "startLine": 28852,
-      "endLine": 30018,
-      "sourceSha256": "afeda85b5c9bdbe7687de183d3c68764298f71b08717ca976dad9c395161a3d0",
+      "startLine": 28936,
+      "endLine": 30102,
+      "sourceSha256": "fada3b9c3713a44c552adb2030f93db77e7a1961f07568c317e2e4e28ff9a0d4",
       "domain": "page-ui",
       "status": "unreviewed",
       "upstreamSymbols": [],
@@ -539,8 +498,8 @@
     {
       "file": "client",
       "id": "magnet-search",
-      "startLine": 30019,
-      "endLine": 30142,
+      "startLine": 30103,
+      "endLine": 30226,
       "sourceSha256": "7907bf56e27bc6dee13c94d8d5609f7dd2e84e4ebc7bf20308307ae00486dd83",
       "domain": "search",
       "status": "mapped",
@@ -563,8 +522,8 @@
     {
       "file": "client",
       "id": "console-capture",
-      "startLine": 30143,
-      "endLine": 30172,
+      "startLine": 30227,
+      "endLine": 30256,
       "sourceSha256": "4ce03d7c0a9dce9805912c6034b9462ab63a08c8937a6e67ac8ed5bb5ba7119f",
       "domain": "observers",
       "status": "native-upgrade-verified",
@@ -607,8 +566,8 @@
     {
       "file": "client",
       "id": "builtin-tools",
-      "startLine": 30173,
-      "endLine": 34231,
+      "startLine": 30257,
+      "endLine": 34315,
       "sourceSha256": "b5ee48e176f65cbced2e3fe7733eaba360461741931a2857bd02e49eaf5b572e",
       "domain": "tools",
       "status": "unreviewed",
@@ -623,8 +582,8 @@
     {
       "file": "client",
       "id": "verification-tools",
-      "startLine": 34232,
-      "endLine": 34346,
+      "startLine": 34316,
+      "endLine": 34430,
       "sourceSha256": "d5e54a6bd5afc5ecfa2b3798b93da592db8d6b87c89b7cd0137a7d3f7189f58c",
       "domain": "verification",
       "status": "unreviewed",
@@ -652,8 +611,8 @@
     {
       "file": "client",
       "id": "result-timeout",
-      "startLine": 34347,
-      "endLine": 34546,
+      "startLine": 34431,
+      "endLine": 34630,
       "sourceSha256": "a47772a6d9b03776e1f603da3c50a008462e814e3bd9a764846a91c98aafdb67",
       "domain": "tool-runtime",
       "status": "unreviewed",
@@ -692,9 +651,9 @@
     {
       "file": "client",
       "id": "tool-execution-boundary",
-      "startLine": 34547,
-      "endLine": 37215,
-      "sourceSha256": "14094e686d2d9b6dcd7007ecb091cb992f549f596a3e08e182624bf857983313",
+      "startLine": 34631,
+      "endLine": 37305,
+      "sourceSha256": "535f11ac564f97745d75d9be6c25ff2a5b53e32463cdaa5c7f9c824f47140a2a",
       "domain": "tool-runtime",
       "status": "unreviewed",
       "upstreamSymbols": [],
@@ -708,8 +667,8 @@
     {
       "file": "client",
       "id": "server-tools",
-      "startLine": 37216,
-      "endLine": 37725,
+      "startLine": 37306,
+      "endLine": 37815,
       "sourceSha256": "b04c93348e690c089db88972b993c7fadb08fd8f9d0a90956e64921b7068b4c0",
       "domain": "server-client",
       "status": "mapped",
@@ -741,8 +700,8 @@
     {
       "file": "client",
       "id": "tool-registry",
-      "startLine": 37726,
-      "endLine": 38492,
+      "startLine": 37816,
+      "endLine": 38582,
       "sourceSha256": "f8e852a209121fefafb393977a200237c6331cf830e5fe6d5fc9956ffb6ebcd2",
       "domain": "tool-runtime",
       "status": "unreviewed",
@@ -757,8 +716,8 @@
     {
       "file": "client",
       "id": "screenshot-engine",
-      "startLine": 38493,
-      "endLine": 38957,
+      "startLine": 38583,
+      "endLine": 39047,
       "sourceSha256": "7d5d0b37230731b2f960c8f42b9df90a2e99f736456e379a9c55ca95321a5976",
       "domain": "screenshot",
       "status": "unreviewed",
@@ -790,37 +749,24 @@
     {
       "file": "client",
       "id": "screenshot-recognition",
-      "startLine": 38958,
-      "endLine": 39543,
-      "sourceSha256": "77f698509a4f935e56a518358432457da3726d9831b28bd3b77797f0602f91e5",
+      "startLine": 39048,
+      "endLine": 39633,
+      "sourceSha256": "25c1f4093464b9d330e649548e31112a6752421f66ee8fe7a6f0416105cfa602",
       "domain": "screenshot-ui",
-      "status": "mapped",
-      "upstreamSymbols": [
-        "bindShotShortcut/startShotCapture",
-        "captureScreenFrame/showShotMask",
-        "clipShotSelection/shotCopy/shotDownload/shotAskAgent"
-      ],
-      "extensionPaths": [
-        "apps/extension/src/app/PageAgentApp.tsx",
-        "apps/extension/src/features/capture/source.ts",
-        "apps/extension/src/features/capture/RegionCapture.tsx",
-        "apps/extension/src/features/settings/ShortcutsView.tsx"
-      ],
-      "testPaths": [
-        "apps/extension/src/app/PageAgentApp.test.tsx",
-        "apps/extension/src/features/capture/RegionCapture.test.tsx",
-        "apps/extension/src/features/capture/source.test.ts"
-      ],
+      "status": "unreviewed",
+      "upstreamSymbols": [],
+      "extensionPaths": [],
+      "testPaths": [],
       "visualStates": [],
       "serverLinks": [],
       "nativeUpgrade": null,
-      "reviewNotes": "0.81.0 固定源码增量复核：保留并更新原生入口映射；局部测试不代表整区行为、失败恢复或视觉验收完成。"
+      "reviewNotes": ""
     },
     {
       "file": "client",
       "id": "attachments",
-      "startLine": 39544,
-      "endLine": 40201,
+      "startLine": 39634,
+      "endLine": 40291,
       "sourceSha256": "156f8224e089995dddb84dbc1e57356aca66670886c20f893ee4e1f3b90930eb",
       "domain": "attachments",
       "status": "unreviewed",
@@ -850,8 +796,8 @@
     {
       "file": "client",
       "id": "iframe-renderer",
-      "startLine": 40202,
-      "endLine": 40536,
+      "startLine": 40292,
+      "endLine": 40626,
       "sourceSha256": "4413522444de7759e991a8aa7a249aab7fa710f75185573a8e4add70a1cb72c0",
       "domain": "preview",
       "status": "unreviewed",
@@ -881,8 +827,8 @@
     {
       "file": "client",
       "id": "custom-tools",
-      "startLine": 40537,
-      "endLine": 40539,
+      "startLine": 40627,
+      "endLine": 40629,
       "sourceSha256": "158f8e63d4ca825e29b9b5243245b29ef9f34e5160bff03b0b78a838eb60a757",
       "domain": "custom-tools",
       "status": "mapped",
@@ -910,8 +856,8 @@
     {
       "file": "client",
       "id": "network-layer",
-      "startLine": 40540,
-      "endLine": 41736,
+      "startLine": 40630,
+      "endLine": 41826,
       "sourceSha256": "dc1e69511ec77926f8feef0893b2126a080d117fda44c83146d0988aadbb52d2",
       "domain": "provider-network",
       "status": "unreviewed",
@@ -926,8 +872,8 @@
     {
       "file": "client",
       "id": "annotations",
-      "startLine": 41737,
-      "endLine": 42483,
+      "startLine": 41827,
+      "endLine": 42573,
       "sourceSha256": "fb28c579c3825acb584052e3bc54e40caad5373f69c5ee48f16922c75c6b7c51",
       "domain": "research",
       "status": "mapped",
@@ -953,8 +899,8 @@
     {
       "file": "client",
       "id": "conversation-anchors",
-      "startLine": 42484,
-      "endLine": 43353,
+      "startLine": 42574,
+      "endLine": 43443,
       "sourceSha256": "d143baf745c6d92248b9b1e3a29332c8f716c2fd7ebfa46330dede2645b279e8",
       "domain": "research",
       "status": "unreviewed",
@@ -969,8 +915,8 @@
     {
       "file": "client",
       "id": "selection-toolbar",
-      "startLine": 43354,
-      "endLine": 43457,
+      "startLine": 43444,
+      "endLine": 43547,
       "sourceSha256": "db28ab9647eed1d71f5cc344cbc5f0cf2ccfa3e0fe2b0b893c8a807af6a39442",
       "domain": "ui",
       "status": "mapped",
@@ -994,9 +940,9 @@
     {
       "file": "client",
       "id": "mouse-activity",
-      "startLine": 43458,
-      "endLine": 43612,
-      "sourceSha256": "8ada6d3b30cc4067cc5bd5cc2e4dc12d30977440e3d1b7629763dd88f8e1811e",
+      "startLine": 43548,
+      "endLine": 43709,
+      "sourceSha256": "391768557c26034cc7a83e7944910fac355c8c0014d7fce8ea36c0478af15190",
       "domain": "observers",
       "status": "unreviewed",
       "upstreamSymbols": [],
@@ -1010,34 +956,24 @@
     {
       "file": "client",
       "id": "annotation-toolbar",
-      "startLine": 43613,
-      "endLine": 43653,
-      "sourceSha256": "73c800a69f733a776429a73aa91b0003d571e563cc11011a7f0ef4228d6148d2",
+      "startLine": 43710,
+      "endLine": 43752,
+      "sourceSha256": "004175499a4085c597b0082e4f15ba6007947dd54011ee42dabc0d375d92dafe",
       "domain": "ui",
       "status": "unreviewed",
-      "upstreamSymbols": [
-        "getAnchorActs",
-        "hideAnchorActs"
-      ],
-      "extensionPaths": [
-        "apps/extension/src/features/research/research-anchor-icons.tsx",
-        "apps/extension/src/app/PageAgentApp.tsx"
-      ],
-      "testPaths": [
-        "apps/extension/src/features/research/research-anchor-icons.test.tsx",
-        "apps/extension/src/app/PageAgentApp.test.tsx",
-        "apps/extension/e2e/research.spec.ts"
-      ],
+      "upstreamSymbols": [],
+      "extensionPaths": [],
+      "testPaths": [],
       "visualStates": [],
       "serverLinks": [],
       "nativeUpgrade": null,
-      "reviewNotes": "0.78.16源块已变化，旧映射入口保留用于逐区复核；本轮新增合同/实现/验证见docs/alignment.md和qa.md。旧通过状态未继承，仍需完整行为/恢复/适用视觉差分。"
+      "reviewNotes": ""
     },
     {
       "file": "client",
       "id": "translation",
-      "startLine": 43654,
-      "endLine": 44952,
+      "startLine": 43753,
+      "endLine": 45051,
       "sourceSha256": "6cc6235860eec29e49804b54b0d2c620ca3fd664b4b7eb58067222b1ccc987a5",
       "domain": "research",
       "status": "unreviewed",
@@ -1052,9 +988,9 @@
     {
       "file": "client",
       "id": "inline-agent",
-      "startLine": 44953,
-      "endLine": 46034,
-      "sourceSha256": "156c11e64be4e70ff04f1318aad977b4d7a7c2a5e5cb38bf37c7dc7679be8501",
+      "startLine": 45052,
+      "endLine": 46416,
+      "sourceSha256": "e6bc7b093e1ed6bdf177dacff0c905ffd85a296a908fec2faf2fa0425ff6549d",
       "domain": "ui",
       "status": "unreviewed",
       "upstreamSymbols": [],
@@ -1068,8 +1004,8 @@
     {
       "file": "client",
       "id": "llm-client",
-      "startLine": 46035,
-      "endLine": 47226,
+      "startLine": 46417,
+      "endLine": 47608,
       "sourceSha256": "a02eeef4878bf818a3702e679bc69a3d30b3a0f081b2d11d61a259cb425985ba",
       "domain": "provider",
       "status": "unreviewed",
@@ -1084,9 +1020,9 @@
     {
       "file": "client",
       "id": "agent-subagents",
-      "startLine": 47227,
-      "endLine": 50143,
-      "sourceSha256": "99db4e67c661e23bb3a7869dbce50da6a33245846e4eae15e1859a507a9a55d2",
+      "startLine": 47609,
+      "endLine": 50525,
+      "sourceSha256": "ab8e5566186546f4681f5d8f5dba7f63d99a854a9ade1c654cc5fd87d8816a74",
       "domain": "agent",
       "status": "unreviewed",
       "upstreamSymbols": [],
@@ -1100,8 +1036,8 @@
     {
       "file": "client",
       "id": "usage",
-      "startLine": 50144,
-      "endLine": 50262,
+      "startLine": 50526,
+      "endLine": 50644,
       "sourceSha256": "57f2986acfb626de7112a1f98260e494d51ccb6aad16f93c4afa1f440ba0ada6",
       "domain": "usage",
       "status": "mapped",
@@ -1133,8 +1069,8 @@
     {
       "file": "client",
       "id": "auto-steering",
-      "startLine": 50263,
-      "endLine": 50885,
+      "startLine": 50645,
+      "endLine": 51267,
       "sourceSha256": "d25701bb67c4377500296bf6d60d3f114dd84f6da0d22d07d70988104e47f3cf",
       "domain": "agent",
       "status": "unreviewed",
@@ -1149,9 +1085,9 @@
     {
       "file": "client",
       "id": "reasoning-bank",
-      "startLine": 50886,
-      "endLine": 53226,
-      "sourceSha256": "62cc02a1f8af570f3481f040ce4c91e9c9aa2d6adc2c3d308af128b3435a8fd4",
+      "startLine": 51268,
+      "endLine": 53642,
+      "sourceSha256": "0109900bcd616020b6d5d37affec230f0cb9c4041727d449953716ee06d7e724",
       "domain": "agent",
       "status": "unreviewed",
       "upstreamSymbols": [],
@@ -1165,8 +1101,8 @@
     {
       "file": "client",
       "id": "markdown",
-      "startLine": 53227,
-      "endLine": 53413,
+      "startLine": 53643,
+      "endLine": 53829,
       "sourceSha256": "20bfd5fbafd3b954f738c157bf936bf36dea4c8ff41c1f8304636176ebd6c194",
       "domain": "ui",
       "status": "mapped",
@@ -1201,9 +1137,9 @@
     {
       "file": "client",
       "id": "ui-css",
-      "startLine": 53414,
-      "endLine": 55997,
-      "sourceSha256": "8bb84255b8393e18fafc92ba4b37e8d08cbe46081697236c9b93a200923bda69",
+      "startLine": 53830,
+      "endLine": 56528,
+      "sourceSha256": "8e1a0371956a547201258837d279f3cf117964f3b5f60037ca199b308c0a4233",
       "domain": "ui",
       "status": "unreviewed",
       "upstreamSymbols": [],
@@ -1217,8 +1153,8 @@
     {
       "file": "client",
       "id": "floating-layout",
-      "startLine": 55998,
-      "endLine": 56239,
+      "startLine": 56529,
+      "endLine": 56770,
       "sourceSha256": "c35950a9429f9b31cbb6006fae033bc7f00eef4d504c829649c212fb19e09ce6",
       "domain": "ui",
       "status": "mapped",
@@ -1249,9 +1185,9 @@
     {
       "file": "client",
       "id": "host-accommodation",
-      "startLine": 56240,
-      "endLine": 56772,
-      "sourceSha256": "39ed3f4c38c84500cd99c9ae02a12bf1ddf79b9085413c70aac77e564e325ace",
+      "startLine": 56771,
+      "endLine": 57354,
+      "sourceSha256": "4a7f5fe20e017b049c0e8de3c0fb2627e50153181af712469fab4c432f4e1189",
       "domain": "ui",
       "status": "unreviewed",
       "upstreamSymbols": [],
@@ -1265,44 +1201,25 @@
     {
       "file": "client",
       "id": "conversation-list",
-      "startLine": 56773,
-      "endLine": 58024,
-      "sourceSha256": "71dec2b161ff003158e4656a10fe6532e874f1fa23dcd49ca0d3cb86f745eb9a",
+      "startLine": 57355,
+      "endLine": 58604,
+      "sourceSha256": "3222b110ab24399c4c951c2fe73b59741c590544f237ed3e230128f7a37ae17b",
       "domain": "ui",
       "status": "unreviewed",
-      "upstreamSymbols": [
-        "openConvList",
-        "findConversationContentMatch",
-        "startConversationContentSearch",
-        "projectArchiveConversation",
-        "renderArchiveConvList"
-      ],
-      "extensionPaths": [
-        "apps/extension/src/features/chat/ConversationMenu.tsx",
-        "apps/extension/src/features/chat/history-display.ts",
-        "apps/extension/src/features/agent/library-tools.ts",
-        "apps/extension/src/features/agent/conversation-export.ts",
-        "apps/extension/src/features/chat/ActionMenu.tsx"
-      ],
-      "testPaths": [
-        "apps/extension/src/features/chat/history-display.test.ts",
-        "apps/extension/src/features/agent/library-tools.test.ts",
-        "apps/extension/src/features/agent/conversation-export.test.ts",
-        "apps/extension/e2e/archive.spec.ts",
-        "apps/extension/src/features/chat/ActionMenu.test.tsx",
-        "apps/extension/e2e/visual-oracle.spec.ts"
-      ],
+      "upstreamSymbols": [],
+      "extensionPaths": [],
+      "testPaths": [],
       "visualStates": [],
       "serverLinks": [],
       "nativeUpgrade": null,
-      "reviewNotes": "0.78.16源块已变化，旧映射入口保留用于逐区复核；本轮新增合同/实现/验证见docs/alignment.md和qa.md。旧通过状态未继承，仍需完整行为/恢复/适用视觉差分。"
+      "reviewNotes": ""
     },
     {
       "file": "client",
       "id": "message-render",
-      "startLine": 58025,
-      "endLine": 60479,
-      "sourceSha256": "59450541e01cc6a15d290cd4f881775abca51c065bbff4d281495b5158d40e0a",
+      "startLine": 58605,
+      "endLine": 61064,
+      "sourceSha256": "3e3a20963ae67ff967d853e27759092f0edd2e9013d22dc2e684b3427b071bcf",
       "domain": "ui",
       "status": "unreviewed",
       "upstreamSymbols": [],
@@ -1316,44 +1233,25 @@
     {
       "file": "client",
       "id": "stream-render",
-      "startLine": 60480,
-      "endLine": 61069,
-      "sourceSha256": "7040abba032180e0ff37fae7fc6d427b5bb895bb75b3d2188596c9252a98aad5",
+      "startLine": 61065,
+      "endLine": 61669,
+      "sourceSha256": "3c254e5fdb6bc9ed4c3562cdbd0ac4b090871514d9553f9f50ff2b43cdcc37eb",
       "domain": "ui",
       "status": "unreviewed",
-      "upstreamSymbols": [
-        "ensureMainAssistantNode",
-        "updateAgentThinking",
-        "scheduleAgentContentRender",
-        "setAgentViewStatus",
-        "appendFileCard",
-        "openFileDescriptorHtmlPreview"
-      ],
-      "extensionPaths": [
-        "apps/extension/src/features/chat/MessageList.tsx",
-        "apps/extension/src/features/chat/Trace.tsx",
-        "apps/extension/src/features/chat/ActivityBar.tsx",
-        "apps/extension/src/features/chat/SafeMarkdown.tsx",
-        "apps/extension/src/features/chat/tool-presentation.ts"
-      ],
-      "testPaths": [
-        "apps/extension/src/features/chat/ChatShell.test.tsx",
-        "apps/extension/src/features/chat/tool-presentation.test.ts",
-        "apps/extension/src/features/agent/workflow.test.ts",
-        "apps/extension/e2e/visual-oracle.spec.ts",
-        "apps/extension/e2e/agent-workflows.spec.ts"
-      ],
+      "upstreamSymbols": [],
+      "extensionPaths": [],
+      "testPaths": [],
       "visualStates": [],
       "serverLinks": [],
       "nativeUpgrade": null,
-      "reviewNotes": "0.78.16源块已变化，旧映射入口保留用于逐区复核；本轮新增合同/实现/验证见docs/alignment.md和qa.md。旧通过状态未继承，仍需完整行为/恢复/适用视觉差分。"
+      "reviewNotes": ""
     },
     {
       "file": "client",
       "id": "tool-render",
-      "startLine": 61070,
-      "endLine": 61404,
-      "sourceSha256": "18bb593b0796a3db77cf155308cb7726b5e3b76d32c3ec6109c65657dfe83644",
+      "startLine": 61670,
+      "endLine": 62179,
+      "sourceSha256": "7720c09e8d79611dfd041509d9a58c0aa5476dd986b7a9d4194b1a263237fcc7",
       "domain": "ui",
       "status": "unreviewed",
       "upstreamSymbols": [],
@@ -1367,8 +1265,8 @@
     {
       "file": "client",
       "id": "attachment-tray",
-      "startLine": 61405,
-      "endLine": 62487,
+      "startLine": 62180,
+      "endLine": 63262,
       "sourceSha256": "16ce1ba00748fdba8a17b722144bac01ea818452b3614069f096f5157e36e2cc",
       "domain": "ui",
       "status": "unreviewed",
@@ -1401,9 +1299,9 @@
     {
       "file": "client",
       "id": "settings-ui",
-      "startLine": 62488,
-      "endLine": 64470,
-      "sourceSha256": "bd971014222a30ba08ee549ad8d27e1f70a87dc5e696186e5cb48a4293894d87",
+      "startLine": 63263,
+      "endLine": 65261,
+      "sourceSha256": "2a36860174bc1dc26b3e220ee597928c60928fb1f243b0416cdf88352687238b",
       "domain": "ui",
       "status": "unreviewed",
       "upstreamSymbols": [],
@@ -1417,9 +1315,9 @@
     {
       "file": "client",
       "id": "conversation-operations",
-      "startLine": 64471,
-      "endLine": 65845,
-      "sourceSha256": "48c8e1d09c13f74711482f479cd0adc0149c38af6bdae1b35a38272bced2d303",
+      "startLine": 65262,
+      "endLine": 66667,
+      "sourceSha256": "a8ebe58b3f7645fe13c6c771c5e72fdb057d1a0e906d00855d8206dd6a23085b",
       "domain": "ui",
       "status": "unreviewed",
       "upstreamSymbols": [],
@@ -1433,8 +1331,8 @@
     {
       "file": "client",
       "id": "custom-tool-modal",
-      "startLine": 65846,
-      "endLine": 67382,
+      "startLine": 66668,
+      "endLine": 68204,
       "sourceSha256": "3935fa1d34f6815a4f9eca7c45af8b933819c8993b7c4284cd7e0961725472df",
       "domain": "ui",
       "status": "unreviewed",
@@ -1449,9 +1347,9 @@
     {
       "file": "client",
       "id": "mount-chat",
-      "startLine": 67383,
-      "endLine": 69183,
-      "sourceSha256": "59e377911b720f7d39e7bda3a186fbd32dac0a66c9460c950dfd3f36fb0178a6",
+      "startLine": 68205,
+      "endLine": 70059,
+      "sourceSha256": "91f8634e786f0b7a4b84becb82658002618b4ff837eece60ef70afaca1935d84",
       "domain": "ui",
       "status": "unreviewed",
       "upstreamSymbols": [],
@@ -1465,8 +1363,8 @@
     {
       "file": "client",
       "id": "lifecycle-hooks",
-      "startLine": 69184,
-      "endLine": 73950,
+      "startLine": 70060,
+      "endLine": 74826,
       "sourceSha256": "58cdaa8d94b39d5d2990ec35b75311954507a31ab1783befc5955e08cdbb80d9",
       "domain": "lifecycle-hooks",
       "status": "unreviewed",
@@ -1512,8 +1410,8 @@
     {
       "file": "client",
       "id": "startup",
-      "startLine": 73951,
-      "endLine": 74236,
+      "startLine": 74827,
+      "endLine": 75112,
       "sourceSha256": "8e678e80e4af913ab5f66618f66d444702af9693b05761ac4ddb466a7521b4d6",
       "domain": "startup",
       "status": "mapped",
@@ -1608,22 +1506,16 @@
       "id": "server-module-branding-logo",
       "startLine": 1,
       "endLine": 6,
-      "sourceSha256": "6114dac57a27b0638f091b533f9c14a0078408ed758065a35ed3f6bdb9169d4b",
+      "sourceSha256": "465dd283f32a0f63427da939cc0fc94ad3310c0cbbb2e9acf416cbc613f7dbb8",
       "domain": "server",
-      "status": "source-verified",
-      "upstreamSymbols": [
-        "WEB_ASSIST_LOGO_DATA_URL"
-      ],
-      "extensionPaths": [
-        "apps/server/src/branding/logo.ts"
-      ],
-      "testPaths": [
-        "scripts/audit-upstream-server-parity.test.mjs"
-      ],
+      "status": "unreviewed",
+      "upstreamSymbols": [],
+      "extensionPaths": [],
+      "testPaths": [],
       "visualStates": [],
       "serverLinks": [],
       "nativeUpgrade": null,
-      "reviewNotes": "同一 TypeScript 编译器转译后的 JavaScript AST 与当前上游相同；专用审计测试锁定此证据。源码一致不代表生产配置、跨进程互操作或真实 OAuth 已验收。"
+      "reviewNotes": ""
     },
     {
       "file": "server/config/config",
@@ -2564,5 +2456,5 @@
       "reviewNotes": "同一 TypeScript 编译器转译后的 JavaScript AST 与当前上游相同；专用审计测试锁定此证据。源码一致不代表生产配置、跨进程互操作或真实 OAuth 已验收。"
     }
   ],
-  "baselineCommit": "515c4a42649967f8593019dbb00a8869ed46a34e"
+  "baselineCommit": "7ad6548e6678b47423d71118936c59d99dd37b89"
 }

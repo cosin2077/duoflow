@@ -4025,13 +4025,17 @@ describe("PageAgentApp agent workflow", () => {
 
   it("opens the full panel when leaving mini mode", async () => {
     const settingsSnapshot = publicSettingsSnapshot();
+    let mode: "full" | "mini" = "mini";
     const settingsSource = {
       load: vi.fn(async () => settingsSnapshot),
-      patch: vi.fn(async () => settingsSnapshot),
+      patch: vi.fn(async () => {
+        mode = "full";
+        return settingsSnapshot;
+      }),
       openTrustedSettings: vi.fn(async () => undefined),
     };
     const extensionSource = {
-      readiness: vi.fn(async () => ({ ...extensionReadiness(), uiMode: "mini" as const })),
+      readiness: vi.fn(async () => ({ ...extensionReadiness(), uiMode: mode })),
       openSettings: vi.fn(async () => undefined),
     };
     render(
@@ -4045,6 +4049,40 @@ describe("PageAgentApp agent workflow", () => {
     await waitFor(() => expect(document.querySelector(".wa-page-panel")).not.toBeNull());
     expect(document.querySelector("[data-mini-hud]")).toBeNull();
     expect(settingsSource.patch).toHaveBeenCalledWith({ agent: { uiMode: "full" } });
+  });
+
+  it("follows later external mode changes without reopening a manually hidden mini HUD", async () => {
+    let mode: "full" | "mini" = "mini";
+    const settingsSnapshot = publicSettingsSnapshot();
+    const settingsSource = {
+      load: vi.fn(async () => settingsSnapshot),
+      patch: vi.fn(async () => {
+        mode = "full";
+        return settingsSnapshot;
+      }),
+      openTrustedSettings: vi.fn(async () => undefined),
+    };
+    const extensionSource = {
+      readiness: vi.fn(async () => ({ ...extensionReadiness(), uiMode: mode })),
+      openSettings: vi.fn(async () => undefined),
+    };
+    render(
+      <PageAgentApp
+        extensionSource={extensionSource as unknown as ExtensionSource}
+        settingsSource={settingsSource}
+      />,
+    );
+    await userEvent.setup().click(await screen.findByRole("button", { name: "切换到完整面板" }));
+    await waitFor(() => expect(document.querySelector(".wa-page-panel")).not.toBeNull());
+    await waitFor(() => expect(extensionSource.readiness.mock.calls.length).toBeGreaterThan(1));
+    mode = "mini";
+    act(() => window.dispatchEvent(new Event("web-assist:settings-changed")));
+    await waitFor(() => expect(document.querySelector("[data-mini-hud]")).not.toBeNull());
+    fireEvent.click(screen.getByRole("button", { name: "打开 Web Assist" }));
+    expect(document.querySelector("[data-mini-hud]")).toBeNull();
+    act(() => window.dispatchEvent(new Event("web-assist:settings-changed")));
+    await waitFor(() => expect(extensionSource.readiness.mock.calls.length).toBeGreaterThan(2));
+    expect(document.querySelector("[data-mini-hud]")).toBeNull();
   });
 
   it("opens the full panel for approval without persisting uiMode", async () => {

@@ -6,6 +6,7 @@ import { getChromeLifecycleHookToolApprovalSource } from "../features/agent/life
 import type { OperationPointerSessionSource } from "../features/agent/operation-pointer-state";
 import { pageUiStateFor } from "../platform/ui/page-ui-state";
 import { UiRootProvider } from "../platform/ui/ui-root";
+import { installUiInputIsolation } from "./ui-input-isolation";
 
 export function mountPageShell(
   container: HTMLElement,
@@ -24,6 +25,7 @@ export function mountPageShell(
   );
 
   const document = container.ownerDocument;
+  const disposeInputIsolation = installUiInputIsolation(document.defaultView ?? window);
   const approvalHost = document.createElement("div");
   approvalHost.dataset.webAssistHookApproval = "";
   approvalHost.style.setProperty("all", "initial", "important");
@@ -66,6 +68,7 @@ export function mountPageShell(
 
   return {
     unmount() {
+      disposeInputIsolation();
       unsubscribe();
       appRoot.unmount();
       approvalRoot.unmount();

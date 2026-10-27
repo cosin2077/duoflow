@@ -390,7 +390,7 @@ describe("independent extension managers", () => {
     );
     await expect(run("manage_tools", request, { signal: AbortSignal.abort() })).rejects.toThrow();
   });
-  it("requires individual management approval even in full access and denies non-main reads", async () => {
+  it("honors frozen user-autonomous mode for management writes while preserving guarded and non-main boundaries", async () => {
     const { registry, context } = setup();
     const tool = registry.get("manage_tools");
     if (!tool) throw new Error("missing tool");
@@ -407,16 +407,20 @@ describe("independent extension managers", () => {
       idempotencyKey: "key",
     });
     const dispatcher = new ToolDispatcher(registry, { verify: async () => false } as never);
-    expect(
-      await dispatcher.requiresApproval(call, {
-        ...context,
-        mode: "autonomous",
-        fullAccessEnabled: true,
-      }),
-    ).toBe(true);
-    expect(
-      await dispatcher.prepare(call, { ...context, mode: "autonomous", fullAccessEnabled: true }),
-    ).toMatchObject({ ok: false, error: { error: { code: "APPROVAL_REQUIRED" } } });
+    for (const fullAccessEnabled of [false, true]) {
+      const autonomous = { ...context, mode: "autonomous" as const, fullAccessEnabled };
+      expect(await dispatcher.requiresApproval(call, autonomous)).toBe(false);
+      expect(await dispatcher.prepare(call, autonomous)).toMatchObject({
+        ok: true,
+        value: { approvalGranted: true, approvalRequired: false },
+      });
+    }
+    const guarded = { ...context, mode: "guarded" as const };
+    expect(await dispatcher.requiresApproval(call, guarded)).toBe(true);
+    expect(await dispatcher.prepare(call, guarded)).toMatchObject({
+      ok: false,
+      error: { error: { code: "APPROVAL_REQUIRED" } },
+    });
     expect(
       await dispatcher.prepare(
         { ...call, arguments: { action: "list" } },

@@ -7,6 +7,7 @@ import {
   type ConversationDraft,
   type ConversationId,
   createId,
+  DEFAULT_STARTER_TEMPLATES,
   type PageAnnotationRecord,
   type PageLayoutSettings,
   type QueuedInstruction,
@@ -19,6 +20,7 @@ import {
   type RuntimeTask,
   SettingsSnapshotSchema,
   type ShortcutSettings,
+  type StarterTemplate,
   type TextQuoteAnchor,
   type ToolCall,
 } from "@web-assist/contracts";
@@ -634,6 +636,13 @@ export function PageAgentApp({
   const rootRef = useRef<HTMLDivElement>(null);
   const [open, setOpen] = useState(false);
   const [uiMode, setUiMode] = useState<"full" | "mini">("full");
+  const [panelOpacity, setPanelOpacity] = useState(100);
+  const [miniPosition, setMiniPosition] = useState<{ left: number; bottom: number } | null>(null);
+  const [miniAnswerExpanded, setMiniAnswerExpanded] = useState(true);
+  const miniPositionSave = useRef({ sequence: 0, pending: false });
+  const miniExpandedSave = useRef({ sequence: 0, pending: false });
+  const [starterTemplates, setStarterTemplates] =
+    useState<readonly StarterTemplate[]>(DEFAULT_STARTER_TEMPLATES);
   const [miniHudOpen, setMiniHudOpen] = useState(false);
   const [expandedForApproval, setExpandedForApproval] = useState(false);
   const expandedForApprovalRef = useRef(false);
@@ -918,28 +927,33 @@ export function PageAgentApp({
       const readiness = await browserExtensionSource?.readiness();
       if (!readiness || requestId !== readinessRequest.current) return;
       setProviderConfigured(readiness.providerConfigured);
+      if (readiness.starterTemplates) setStarterTemplates(readiness.starterTemplates);
+      setPanelOpacity(readiness.panelOpacity ?? 100);
+      if (!miniExpandedSave.current.pending)
+        setMiniAnswerExpanded(readiness.miniAnswerExpanded ?? true);
+      if (!miniPositionSave.current.pending) setMiniPosition(readiness.pageLayout?.miniHud ?? null);
       setDefaultConversationMode(
         readiness.defaultConversationExecutionMode === "inherit"
           ? undefined
           : readiness.defaultConversationExecutionMode,
       );
       setHistoryDisplayMode(readiness.historyDisplayMode);
-      // 本页没有用户显式选择时，跟随 readiness（设置页/其他标签页的变更）。
-      // 用户选择过之后，在途的旧 readiness 不得把它翻回去；保存失败会清空该选择。
+      // 等本页模式保存结束后继续跟随其他标签页；普通刷新不能重开用户隐藏的 HUD。
       if (userUiMode.current === undefined) {
         const nextMode = readiness.uiMode ?? "full";
+        const changed = uiModeRef.current !== nextMode;
         setUiMode(nextMode);
-        // 外部切到 mini 时必须收起完整面板，否则两个表面同时存在，
-        // 且 FAB 的 expanded 会保持 true 把 HUD 入口一并隐藏。
-        // 若当前正是为看审批而临时展开，不得被 readiness 重新压回。
-        if (nextMode === "mini" && !expandedForApprovalRef.current) {
+        if (
+          nextMode === "mini" &&
+          !expandedForApprovalRef.current &&
+          (changed || !miniAutoOpened.current)
+        ) {
+          miniAutoOpened.current = true;
           setOpen(false);
           setMiniHudOpen(true);
+        } else if (nextMode === "full" && changed) {
+          setMiniHudOpen(false);
         }
-      }
-      if (readiness.uiMode === "mini" && !miniAutoOpened.current) {
-        miniAutoOpened.current = true;
-        setMiniHudOpen(true);
       }
       setHoldToExplainEnabled(readiness.holdToExplainEnabled ?? true);
       if (readiness.extensionEnabled === false) {
@@ -973,6 +987,48 @@ export function PageAgentApp({
       // Keep the last known settings when the background is temporarily unavailable.
     }
   }, [browserExtensionSource]);
+  const saveMiniPosition = (position: { left: number; bottom: number } | null) => {
+    setMiniPosition(position);
+    if (!publicSettingsSource) return;
+    const state = miniPositionSave.current;
+    const sequence = ++state.sequence;
+    state.pending = true;
+    readinessRequest.current += 1;
+    void publicSettingsSource
+      .patch({ pageLayout: { miniHud: position } })
+      .then((saved) => {
+        if (state.sequence !== sequence) return;
+        state.pending = false;
+        setMiniPosition(saved.pageLayout.miniHud ?? null);
+      })
+      .catch(() => {
+        if (state.sequence !== sequence) return;
+        state.pending = false;
+        pushPageToast("error", "迷你对话位置保存失败，请重试");
+        void refreshReadiness();
+      });
+  };
+  const saveMiniExpanded = (expanded: boolean) => {
+    setMiniAnswerExpanded(expanded);
+    if (!publicSettingsSource) return;
+    const state = miniExpandedSave.current;
+    const sequence = ++state.sequence;
+    state.pending = true;
+    readinessRequest.current += 1;
+    void publicSettingsSource
+      .patch({ agent: { miniAnswerExpanded: expanded } })
+      .then((saved) => {
+        if (state.sequence !== sequence) return;
+        state.pending = false;
+        setMiniAnswerExpanded(saved.agent.miniAnswerExpanded);
+      })
+      .catch(() => {
+        if (state.sequence !== sequence) return;
+        state.pending = false;
+        pushPageToast("error", "迷你对话展开状态保存失败，请重试");
+        void refreshReadiness();
+      });
+  };
   const selectSnapshot = useCallback(
     (snapshot: AgentSessionSnapshot | undefined) => {
       if (snapshot && isOlderSnapshot(selectedSession.current, snapshot)) return;
@@ -1028,6 +1084,7 @@ export function PageAgentApp({
       const previousOpen = panelOpenRef.current;
       const pending = ++uiModeSaveSeq.current;
       userUiMode.current = next;
+      readinessRequest.current += 1;
       setUiMode(next);
       if (next === "mini") {
         // 互斥：切到 mini 必须收起已打开的完整面板。
@@ -1039,8 +1096,13 @@ export function PageAgentApp({
         setClosing(false);
         setOpen(true);
       }
-      void Promise.resolve(publicSettingsSource?.patch({ agent: { uiMode: next } })).catch(
-        (error: unknown) => {
+      void Promise.resolve(publicSettingsSource?.patch({ agent: { uiMode: next } }))
+        .then(() => {
+          if (uiModeSaveSeq.current !== pending) return;
+          userUiMode.current = undefined;
+          void refreshReadiness();
+        })
+        .catch((error: unknown) => {
           if (uiModeSaveSeq.current !== pending) return;
           // 保存失败回滚界面并恢复跟随设置，避免显示与已持久化设置不一致。
           userUiMode.current = undefined;
@@ -1048,10 +1110,9 @@ export function PageAgentApp({
           setMiniHudOpen(previous === "mini");
           setOpen(previous === "full" && previousOpen);
           pushPageToast("error", visibleError(error, "无法保存界面模式"));
-        },
-      );
+        });
     },
-    [publicSettingsSource, pushPageToast],
+    [publicSettingsSource, pushPageToast, refreshReadiness],
   );
   const expandForApproval = useCallback(() => {
     setExpandedForApproval(true);
@@ -3632,6 +3693,10 @@ export function PageAgentApp({
           stopping={session ? stoppingRunIds.has(session.run.id) : false}
           confirmStop
           launcher={launcher}
+          position={miniPosition}
+          expanded={miniAnswerExpanded}
+          onPositionChange={saveMiniPosition}
+          onExpandedChange={saveMiniExpanded}
           draft={miniDraft}
           approvalPending={pendingApproval !== undefined}
           {...(providerConfigured === false ? { providerNotConfigured: true as const } : {})}
@@ -3678,6 +3743,7 @@ export function PageAgentApp({
           style={
             panelMaximized
               ? {
+                  opacity: panelOpacity / 100,
                   left: maximizedViewport.x,
                   top: maximizedViewport.y,
                   width: maximizedViewport.width,
@@ -3687,6 +3753,7 @@ export function PageAgentApp({
                 }
               : window.innerWidth > 480
                 ? {
+                    opacity: panelOpacity / 100,
                     left: panel.x,
                     top: panel.y,
                     width: panel.width,
@@ -3694,6 +3761,7 @@ export function PageAgentApp({
                   }
                 : {
                     ...mobilePanelViewport,
+                    opacity: panelOpacity / 100,
                     // The sheet's height is a CSS variable so the drag gesture can drive it
                     // without fighting the desktop inline geometry.
                     ...(sheetHeight === undefined
@@ -3704,6 +3772,17 @@ export function PageAgentApp({
         >
           {editorHandoff.readOnly ? <div role="status">正在侧栏编辑</div> : null}
           <ChatShell
+            starterTemplates={starterTemplates}
+            onSaveStarterTemplates={
+              publicSettingsSource
+                ? async (templates) => {
+                    const saved = await publicSettingsSource.patch({
+                      agent: { starterTemplates: templates },
+                    });
+                    setStarterTemplates(saved.agent.starterTemplates);
+                  }
+                : undefined
+            }
             selectionText={selection?.text}
             onClearSelection={() => setSelection(undefined)}
             editorDisabled={startingHandoff || editorHandoff.busy || editorHandoff.readOnly}
@@ -3878,7 +3957,7 @@ export function PageAgentApp({
             onNewConversation={() => {
               setAgentError(undefined);
               void browserAgentSource
-                ?.create()
+                ?.create(undefined, { reuseEmpty: true })
                 .then((created) => {
                   rememberSelection(created);
                   upsertSnapshot(created);
@@ -4958,6 +5037,7 @@ export function PageAgentApp({
       {settingsOpen && publicSettingsSource ? (
         <SettingsShell
           source={publicSettingsSource}
+          onOpacityPreview={setPanelOpacity}
           trigger={settingsTrigger.current}
           onClose={() => {
             setSettingsOpen(false);

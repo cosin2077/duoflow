@@ -500,7 +500,7 @@ describe("agent message routes", () => {
     };
 
     await handler(request("agent.list", {}), sender);
-    await handler(request("agent.new", {}), sender);
+    await handler(request("agent.new", { reuseEmpty: true }), sender);
     await handler(request("agent.start", { prompt: "继续", runId: draftRun.id }), sender);
     await handler(request("agent.rename", { runId: draftRun.id, title: "研究" }), sender);
     await handler(
@@ -536,7 +536,7 @@ describe("agent message routes", () => {
       navigationEpoch: 2,
     };
     expect(workflow.listForTab).toHaveBeenCalledWith(7);
-    expect(workflow.createDraft).toHaveBeenCalledWith(target);
+    expect(workflow.createDraft).toHaveBeenCalledWith(target, undefined, { reuseEmpty: true });
     expect(workflow.continueDraft).toHaveBeenCalledWith(draftRun.id, "继续", target, []);
     expect(workflow.renameConversation).toHaveBeenCalledWith(draftRun.id, "研究");
     expect(workflow.setMessageCollapsed).toHaveBeenCalledWith(draftRun.id, messageId, true);

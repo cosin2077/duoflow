@@ -35,13 +35,13 @@ test.afterAll(async () => {
 test("loads the exact upstream userscript with complete GM coverage", async () => {
   const oracle = await readUpstreamOracle();
 
-  expect(oracle.version).toBe("0.81.0");
+  expect(oracle.version).toBe("0.83.0");
   expect(oracle.sha256).toMatch(/^[0-9a-f]{64}$/u);
   expect(oracle.serverVersion).toBe("0.23.0");
   expect(oracle.serverSha256).toBe(
-    "7bcbda7d5019d5c0df33c11223d427262f611b284e2de8cdaba343ec23893954",
+    "ec71c0c71738b53138378356c08d4717f030be508047465bad15f71e977fed25",
   );
-  expect(oracle.uiSha256).toBe("7bf62b5d575fafc3e5c25bceae7b1d642277e728bc1176097d744d22363f58df");
+  expect(oracle.uiSha256).toBeNull();
   expect(oracle.grantedGmApis).toEqual(expectedGmApis);
   expect([...supportedGmApis].sort()).toEqual(expectedGmApis);
 });
@@ -49,6 +49,7 @@ test("loads the exact upstream userscript with complete GM coverage", async () =
 test("keeps supported historical and default current Oracle inputs separate", async () => {
   const historical = await readUpstreamOracle("0.75.8");
   const current = await readUpstreamOracle("0.76.8");
+  const previous = await readUpstreamOracle("0.81.0");
   expect(historical.version).toBe("0.75.8");
   expect(historical.sha256).toBe(
     "c20748c4f82f3f4f6193780a4ae7e6e10e7666b4058ca1ba9d4ff09b8b858b3b",
@@ -57,7 +58,11 @@ test("keeps supported historical and default current Oracle inputs separate", as
   expect(current.sha256).toBe("3e6eac1a201e9966cda5044e683b3dab5a8f5dc56081341c85a148f5bc43a0c2");
   expect(historical.serverVersion).toBe("0.22.0");
   expect(current.serverVersion).toBe("0.22.0");
-  expect((await readUpstreamOracle()).version).toBe("0.81.0");
+  expect(previous.version).toBe("0.81.0");
+  expect(previous.uiSha256).toBe(
+    "7bf62b5d575fafc3e5c25bceae7b1d642277e728bc1176097d744d22363f58df",
+  );
+  expect((await readUpstreamOracle()).version).toBe("0.83.0");
 });
 
 test("provides an executable html2canvas resource fixture to the upstream loader", async ({

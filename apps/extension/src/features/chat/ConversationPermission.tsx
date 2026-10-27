@@ -26,7 +26,7 @@ const options = [
   {
     mode: "autonomous",
     label: "自动执行",
-    description: "允许提交、写入和代码执行；强制确认项仍会询问",
+    description: "允许主 Agent 自动执行提交、写入和代码；部分原生能力仍需确认",
     Icon: Play,
   },
 ] as const;

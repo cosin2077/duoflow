@@ -1,5 +1,10 @@
 import { deriveConversationActivity } from "@web-assist/agent-core";
-import type { CanonicalMessage, ConversationActivityState } from "@web-assist/contracts";
+import {
+  type CanonicalMessage,
+  type ConversationActivityState,
+  DEFAULT_STARTER_TEMPLATES,
+  type StarterTemplate,
+} from "@web-assist/contracts";
 import {
   ArrowDown,
   Check,
@@ -16,6 +21,7 @@ import type { ResolvedArtifact } from "../artifacts/service";
 import { copyText } from "./conversation-download";
 import { presentError } from "./error-presentation";
 import { SafeMarkdown } from "./SafeMarkdown";
+import { StarterTemplatesDialog } from "./StarterTemplatesDialog";
 import { Trace } from "./Trace";
 import { UserInputCard, type UserInputChange } from "./UserInputCard";
 import { WebAssistIcon } from "./WebAssistIcon";
@@ -201,6 +207,8 @@ export interface MessageListProps {
   onLoadArtifact?: ((artifactId: string) => Promise<ResolvedArtifact>) | undefined;
   onDownloadArtifact?: ((artifactId: string) => void) | undefined;
   onEmptyPrompt?: ((prompt: string) => void) | undefined;
+  starterTemplates?: readonly StarterTemplate[] | undefined;
+  onSaveStarterTemplates?: ((templates: StarterTemplate[]) => Promise<void>) | undefined;
   onOpenSettings?: (() => void) | undefined;
   /** 未配置时快捷项改为打开设置而不是直接发送。 */
   providerNotConfigured?: boolean | undefined;
@@ -224,6 +232,8 @@ export function MessageList({
   onLoadArtifact,
   onDownloadArtifact,
   onEmptyPrompt,
+  starterTemplates = DEFAULT_STARTER_TEMPLATES,
+  onSaveStarterTemplates,
   onOpenSettings,
   providerNotConfigured,
   followRequest,
@@ -232,6 +242,16 @@ export function MessageList({
   stopping = false,
   activity,
 }: MessageListProps) {
+  const [templatesOpen, setTemplatesOpen] = useState(false);
+  const keyedStarterTemplates = useMemo(() => {
+    const occurrences = new Map<string, number>();
+    return starterTemplates.map((template) => {
+      const identity = JSON.stringify([template.label, template.prompt]);
+      const occurrence = occurrences.get(identity) ?? 0;
+      occurrences.set(identity, occurrence + 1);
+      return { ...template, key: JSON.stringify([identity, occurrence]) };
+    });
+  }, [starterTemplates]);
   const [editingId, setEditingId] = useState<string>();
   const [copiedId, setCopiedId] = useState<string>();
   const [draft, setDraft] = useState("");
@@ -448,18 +468,12 @@ export function MessageList({
         <div className="wa-conversation-empty-state">
           <strong>从当前页面开始</strong>
           <div>
-            {(
-              [
-                ["总结当前页", "总结当前页面"],
-                ["提取要点", "提取当前页面的关键要点"],
-                ["解释页面", "解释当前页面的主要内容"],
-              ] as const
-            ).map(([label, prompt]) => (
+            {keyedStarterTemplates.map(({ key, label, prompt }) => (
               <button
-                key={label}
+                key={key}
                 type="button"
+                title={prompt}
                 onClick={() => {
-                  // 未配置模型时发送必然被拦截，快捷项直接带用户去设置。
                   if (providerNotConfigured) {
                     onOpenSettings?.();
                     return;
@@ -470,6 +484,23 @@ export function MessageList({
                 {label}
               </button>
             ))}
+            {onSaveStarterTemplates ? (
+              <button
+                type="button"
+                aria-label="管理首屏预设模板"
+                aria-haspopup="dialog"
+                onClick={() => setTemplatesOpen(true)}
+              >
+                +
+              </button>
+            ) : null}
+            {templatesOpen && onSaveStarterTemplates ? (
+              <StarterTemplatesDialog
+                templates={starterTemplates}
+                onSave={onSaveStarterTemplates}
+                onClose={() => setTemplatesOpen(false)}
+              />
+            ) : null}
           </div>
         </div>
       ) : (

@@ -41,6 +41,7 @@ import {
 } from "./model";
 import { PageExtensionsView } from "./PageExtensionsView";
 import { PageSourceControlView } from "./PageSourceControlView";
+import { PanelAppearanceView } from "./PanelAppearanceView";
 import { NativePermissionsView, PermissionsView } from "./PermissionsView";
 import { NativeProviderSettings, ProviderForm } from "./ProviderForm";
 import {
@@ -79,6 +80,7 @@ const categoryBySection: Record<string, (typeof settingsCategories)[number][0]> 
   capabilities: "agent",
   "native-permissions": "agent",
   "browser-control": "agent",
+  appearance: "interaction",
   shortcuts: "interaction",
   "conversation-export": "interaction",
   trajectory: "interaction",
@@ -872,6 +874,14 @@ export function SettingsView({
                 </span>
               </div>
             </section>
+            <PanelAppearanceView
+              agent={settings.agent}
+              resetSignal={formResetRevision}
+              onChange={(patch) => {
+                const next = { ...settingsRef.current.agent, ...patch };
+                save({ ...settingsRef.current, agent: next }, settingsSource.saveAgent(next));
+              }}
+            />
             <ShortcutsView
               settings={settings.shortcuts}
               agent={settings.agent}

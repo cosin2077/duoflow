@@ -42,13 +42,13 @@ describe("page Agent panel geometry", () => {
 
     expect(resizePanel(panel, -500, -500, { width: 1280, height: 900 })).toEqual({
       ...panel,
-      width: 320,
-      height: 360,
+      width: 400,
+      height: 300,
     });
     expect(resizePanel(panel, 2_000, 2_000, { width: 1280, height: 900 })).toEqual({
       ...panel,
       width: 768,
-      height: 788,
+      height: 720,
     });
   });
 

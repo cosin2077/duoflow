@@ -413,7 +413,7 @@ describe("full access policy", () => {
     ).toBe(true);
   });
 
-  it("always requires approval for manage_agent_config writes", async () => {
+  it("allows user-autonomous configuration writes but retains confirmation for guarded and remote runs", async () => {
     const config = ToolDefinitionSchema.parse({
       ...definition("manage_agent_config"),
       parameters: {
@@ -438,11 +438,18 @@ describe("full access policy", () => {
       source: "user" as const,
       surface: "agent" as const,
     };
-    expect(await dispatcher.requiresApproval(call, context)).toBe(true);
-    await expect(dispatcher.dispatch(call, context)).resolves.toMatchObject({
-      ok: false,
-      error: { code: "APPROVAL_REQUIRED" },
-    });
+    expect(await dispatcher.requiresApproval(call, context)).toBe(false);
+    await expect(dispatcher.dispatch(call, context)).resolves.toMatchObject({ ok: true });
+    for (const restricted of [
+      { ...context, mode: "guarded" as const, fullAccessEnabled: false },
+      { ...context, source: "server-remote" as const },
+    ]) {
+      expect(await dispatcher.requiresApproval(call, restricted)).toBe(true);
+      await expect(dispatcher.dispatch(call, restricted)).resolves.toMatchObject({
+        ok: false,
+        error: { code: "APPROVAL_REQUIRED" },
+      });
+    }
   });
 });
 

@@ -5,8 +5,10 @@ import {
   type ConversationId,
   ConversationIdSchema,
   createId,
+  DEFAULT_STARTER_TEMPLATES,
   type QueuedInstruction,
   type RunMode,
+  type StarterTemplate,
   type ToolCall,
 } from "@web-assist/contracts";
 import {
@@ -37,6 +39,7 @@ import {
 } from "../chat/provider-onboarding";
 import { useConversationApprovalView } from "../chat/use-conversation-approval-view";
 import { useEditorHandoff } from "../chat/use-editor-handoff";
+import { chromePublicSettingsSource } from "../settings/public";
 import { chromeExtensionSource } from "../shell/source";
 import type { ApprovalScope } from "../tools/approval-scope";
 import { type ActiveTabSource, chromeActiveTabSource, type FollowedTab } from "./active-tab";
@@ -45,7 +48,10 @@ const RESUMABLE = new Set(["created", "completed", "failed", "aborted"]);
 const chromePanelReadiness = {
   async load() {
     const readiness = await chromeExtensionSource.readiness();
-    return { status: { providerConfigured: readiness.providerConfigured } };
+    return {
+      status: { providerConfigured: readiness.providerConfigured },
+      starterTemplates: readiness.starterTemplates,
+    };
   },
 };
 
@@ -93,7 +99,12 @@ export interface SidePanelChatProps {
   tabSource?: ActiveTabSource | undefined;
   onOpenSettings?: (() => void) | undefined;
   request?: SidePanelChatRequest;
-  readinessSource?: { load(): Promise<{ status: { providerConfigured: boolean } }> };
+  readinessSource?: {
+    load(): Promise<{
+      status: { providerConfigured: boolean };
+      starterTemplates?: readonly StarterTemplate[] | undefined;
+    }>;
+  };
   readinessRevision?: number;
   onActivateChat?: () => void;
 }
@@ -128,9 +139,21 @@ export function SidePanelChat({
   const tabs = tabSource ?? (hasChrome ? chromeActiveTabSource : undefined);
   const configuration = readinessSource ?? (hasChrome ? chromePanelReadiness : undefined);
   const [providerConfigured, setProviderConfigured] = useState<boolean>();
+  const [starterTemplates, setStarterTemplates] =
+    useState<readonly StarterTemplate[]>(DEFAULT_STARTER_TEMPLATES);
+  const [settingsRevision, setSettingsRevision] = useState(0);
   useEffect(() => {
-    // Returning from setup or changing browser context refreshes readiness.
+    if (!hasChrome || !chrome.storage?.onChanged) return;
+    const listener = (_changes: unknown, area: string) => {
+      if (area === "local") setSettingsRevision((value) => value + 1);
+    };
+    chrome.storage.onChanged.addListener(listener);
+    return () => chrome.storage.onChanged.removeListener(listener);
+  }, [hasChrome]);
+  useEffect(() => {
+    // Returning from setup, storage changes, or changing browser context refreshes readiness.
     void browsedTab?.id;
+    void settingsRevision;
     void readinessRevision;
     void request;
     if (!configuration) return;
@@ -138,13 +161,16 @@ export function SidePanelChat({
     void configuration
       .load()
       .then((settings) => {
-        if (active) setProviderConfigured(settings.status.providerConfigured);
+        if (active) {
+          setProviderConfigured(settings.status.providerConfigured);
+          if (settings.starterTemplates) setStarterTemplates(settings.starterTemplates);
+        }
       })
       .catch(() => undefined);
     return () => {
       active = false;
     };
-  }, [browsedTab?.id, configuration, readinessRevision, request]);
+  }, [browsedTab?.id, configuration, readinessRevision, request, settingsRevision]);
   const drafts = draftSource ?? chromeConversationDraftSource;
   const artifacts = artifactSource ?? chromeArtifactSource;
   const draftController = useMemo(
@@ -249,6 +275,8 @@ export function SidePanelChat({
 
   // Keep selected tasks while browsing; explicit target changes restore cached drafts.
   useEffect(() => {
+    // An explicit retry must reload even if the selected task has not changed.
+    void loadRetry;
     const version = ++currentReadVersion.current;
     const readVersion = ++snapshotReadVersion.current;
     setError(undefined);
@@ -770,6 +798,17 @@ export function SidePanelChat({
       </section>
       {handoff.readOnly ? <div role="status">正在页面编辑</div> : null}
       <ChatShell
+        starterTemplates={starterTemplates}
+        onSaveStarterTemplates={
+          hasChrome
+            ? async (templates) => {
+                const saved = await chromePublicSettingsSource.patch({
+                  agent: { starterTemplates: templates },
+                });
+                setStarterTemplates(saved.agent.starterTemplates);
+              }
+            : undefined
+        }
         editorDisabled={editorStatus.current.busy || handoff.readOnly}
         editorBusy={editorStatus.current.busy || handoff.pending}
         {...(handoff.pending ? { editorNotice: "正在确认草稿归属，请稍候…" } : {})}
@@ -820,7 +859,7 @@ export function SidePanelChat({
           setChangingTask(true);
           void preserveCurrentDraft()
             .then(async () => {
-              const created = await source?.create();
+              const created = await source?.create(undefined, { reuseEmpty: true });
               if (version !== currentReadVersion.current) return;
               rememberRun(created?.run.id);
               sessionRef.current = created;

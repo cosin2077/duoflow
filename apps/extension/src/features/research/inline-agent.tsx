@@ -23,12 +23,13 @@ import {
   Square,
   X,
 } from "lucide-react";
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { subscribeIsolatedPaste } from "../../content/ui-input-isolation";
 import { useManagedDialog } from "../../platform/ui/use-managed-dialog";
 import { isDeepResearchRequest } from "../agent/research-mode";
 import { ApprovalPrompt } from "../chat/ApprovalPrompt";
 import { AttachmentDropOverlay, useAttachmentDrop } from "../chat/AttachmentDropZone";
-import { AttachmentTray, clipboardFiles, pastedTextAttachment } from "../chat/AttachmentTray";
+import { AttachmentTray, clipboardAttachmentFiles } from "../chat/AttachmentTray";
 import type { ComposerProps } from "../chat/Composer";
 import { ConversationPermission } from "../chat/ConversationPermission";
 import type { ConversationDraftController } from "../chat/draft-controller";
@@ -160,23 +161,36 @@ export function InlineAgentCard({
       : mode === "loading"
         ? "running"
         : "idle";
-  const addFiles = async (files: readonly File[]) => {
-    setPendingAttachments((count) => count + 1);
-    try {
-      await draftController.addFiles(conversationId, files);
-    } catch (error) {
-      setAttachmentError(error instanceof Error ? error.message : "无法添加附件");
-      throw error;
-    } finally {
-      setPendingAttachments((count) => count - 1);
-    }
-  };
+  const addFiles = useCallback(
+    async (files: readonly File[]) => {
+      setPendingAttachments((count) => count + 1);
+      try {
+        await draftController.addFiles(conversationId, files);
+      } catch (error) {
+        setAttachmentError(error instanceof Error ? error.message : "无法添加附件");
+        throw error;
+      } finally {
+        setPendingAttachments((count) => count - 1);
+      }
+    },
+    [conversationId, draftController],
+  );
   const attachmentDrop = useAttachmentDrop({
     onFiles: addFiles,
   });
   const dialogRef = useManagedDialog<HTMLElement>(onClose, "textarea");
   const questionRef = useRef<HTMLTextAreaElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    const input = questionRef.current;
+    if (!input) return;
+    return subscribeIsolatedPaste(input, (clipboardData) => {
+      const files = clipboardAttachmentFiles(clipboardData);
+      if (files.length === 0) return false;
+      void addFiles(files);
+      return true;
+    });
+  }, [addFiles]);
   useLayoutEffect(() => {
     const input = questionRef.current;
     if (input) resizeComposerTextarea(input);
@@ -576,10 +590,7 @@ export function InlineAgentCard({
               )
           }
           onPaste={(event) => {
-            const selected = clipboardFiles(event.clipboardData);
-            const pastedText =
-              selected.length > 0 ? undefined : pastedTextAttachment(event.clipboardData);
-            const files = selected.length > 0 ? selected : pastedText ? [pastedText] : [];
+            const files = clipboardAttachmentFiles(event.clipboardData);
             if (files.length === 0) return;
             event.preventDefault();
             void addFiles(files).catch((error: unknown) =>

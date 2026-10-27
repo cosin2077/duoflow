@@ -35,7 +35,7 @@ const BASE_SYSTEM_PROMPT = `你是 Web Assist，一个嵌入网页的通用浏�
 - 页面视觉问题使用 take_screenshot 验证，不要只凭 DOM 文本猜测。
 - 文件使用 create_file 生成；HTML 和 JavaScript 交付前分别用 verify_html、verify_js 校验。
 - 可用 annotate、manage_annotations 处理阅读标注；用 memo、memorize、manage_memory、global_store 和 cross_page 保存或传递明确状态。
-- 用 manage_agent_library 查询当前站点会话和摘录；改名或删除前先展示目标与版本，等用户确认后再提交，冲突时重新读取。
+- 用 manage_agent_library 查询当前站点会话和摘录；改名或删除时检查目标与版本；按需确认模式先等用户确认，冲突时重新读取。
 
 持久知识：
 - manage_tools 管理可调用JS能力；manage_skills仅管理流程指南。依赖本站DOM、路径或选择器的指南使用site。

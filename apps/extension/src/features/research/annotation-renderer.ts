@@ -4,6 +4,7 @@ import type {
   PageAnnotationRecord,
   ResearchAnchorRecord,
 } from "@web-assist/contracts";
+import { HOVER_DISMISS_DELAY_MS } from "./hover-surface";
 import { appendSafeMarkdown } from "./safe-markdown";
 import { normalizeQuoteText, resolveTextQuote } from "./text-quote";
 
@@ -253,6 +254,7 @@ class PageAnnotationCard {
   private retryBatchActive = false;
   private visible = false;
   private hideTimer: number | undefined;
+  private motion: { animation: Animation; phase: "enter" | "exit" } | undefined;
   private hoverTimer: number | undefined;
   private hoverCandidateKey = "";
   private pointerGesture: { x: number; y: number } | undefined;
@@ -289,8 +291,8 @@ class PageAnnotationCard {
     pin: boolean,
     candidates: readonly PageAnnotationRecord[] = records,
   ): void {
-    if (this.hideTimer !== undefined) this.document.defaultView?.clearTimeout(this.hideTimer);
-    this.hideTimer = undefined;
+    const wasVisible = this.visible;
+    this.cancelHide();
     this.cancelHover();
     const sameGroup =
       this.records.length === records.length &&
@@ -317,6 +319,7 @@ class PageAnnotationCard {
       this.host.style.display = "block";
     }
     this.position();
+    if (!wasVisible) this.runMotion("enter");
   }
 
   scheduleShow(
@@ -420,6 +423,7 @@ class PageAnnotationCard {
   }
 
   hide(): void {
+    this.cancelMotion();
     if (this.host) {
       this.host.hidden = true;
       this.host.style.display = "none";
@@ -439,17 +443,72 @@ class PageAnnotationCard {
         this.anchor === this.document.activeElement
       )
         return;
-      this.hide();
-    }, 250);
+      this.runMotion("exit", () => this.hide());
+    }, HOVER_DISMISS_DELAY_MS);
   }
 
   cancelHide(): void {
     if (this.hideTimer !== undefined) this.document.defaultView?.clearTimeout(this.hideTimer);
     this.hideTimer = undefined;
+    this.cancelMotion("exit");
+  }
+
+  private cancelMotion(phase?: "enter" | "exit"): void {
+    const current = this.motion;
+    if (!current || (phase && current.phase !== phase)) return;
+    this.motion = undefined;
+    current.animation.cancel();
+  }
+
+  private runMotion(phase: "enter" | "exit", onComplete: () => void = () => {}): void {
+    this.cancelMotion();
+    const panel = this.panel;
+    const view = this.document.defaultView;
+    if (
+      !panel ||
+      typeof panel.animate !== "function" ||
+      view?.matchMedia?.("(prefers-reduced-motion: reduce)").matches
+    ) {
+      onComplete();
+      return;
+    }
+    let animation: Animation;
+    try {
+      animation = panel.animate(
+        phase === "exit"
+          ? [
+              { opacity: 1, transform: "translateY(0)" },
+              { opacity: 0, transform: "translateY(3px)" },
+            ]
+          : [
+              { opacity: 0, transform: "translateY(4px)" },
+              { opacity: 1, transform: "translateY(0)" },
+            ],
+        {
+          duration: phase === "exit" ? 120 : 160,
+          easing: phase === "exit" ? "cubic-bezier(.7,0,.84,0)" : "cubic-bezier(.16,1,.3,1)",
+          fill: "both",
+        },
+      );
+    } catch {
+      onComplete();
+      return;
+    }
+    this.motion = { animation, phase };
+    animation.onfinish = () => {
+      if (this.motion?.animation !== animation) return;
+      this.motion = undefined;
+      try {
+        onComplete();
+      } finally {
+        animation.cancel();
+      }
+    };
   }
 
   clear(): void {
     this.cancelHide();
+    this.cancelMotion();
     this.cancelHover();
     if (this.layoutFrame) this.document.defaultView?.cancelAnimationFrame(this.layoutFrame);
     this.layoutFrame = 0;
@@ -508,6 +567,8 @@ class PageAnnotationCard {
       a{color:#2563eb;text-decoration:underline;overflow-wrap:anywhere}
       button.action{margin-top:7px;border:1px solid #cbd5e1;border-radius:7px;background:#f8fafc;color:#1f2937;padding:4px 8px;font:inherit;cursor:pointer}
       button.action:hover{background:#eff6ff;border-color:#93c5fd}
+      button{transition:background-color 140ms cubic-bezier(.16,1,.3,1),border-color 140ms cubic-bezier(.16,1,.3,1),color 140ms cubic-bezier(.16,1,.3,1)}
+      @media (prefers-reduced-motion:reduce){button{transition:none}}
       button.action:disabled{cursor:wait;opacity:.65}
       .colors{display:flex;align-items:center;gap:7px;margin-top:9px}
       button.swatch{width:20px;height:20px;padding:0;border:1px solid rgba(15,23,42,.28);border-radius:50%;background:var(--swatch);cursor:pointer}

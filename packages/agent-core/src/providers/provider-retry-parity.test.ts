@@ -93,7 +93,7 @@ const upstreamContext = runInNewContext(
   {
     Error,
     DEFAULT_CONTEXT_WINDOW: 1000000,
-    UNKNOWN_MODEL_CONTEXT_WINDOW: 128000,
+    UNKNOWN_MODEL_CONTEXT_WINDOW: 1000000,
     DEFAULT_MAX_OUTPUT_TOKENS: 60000,
     COMPACT_RATIO: 0.8,
     chatSettings: {},

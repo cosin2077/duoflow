@@ -838,6 +838,67 @@ describe("PageAnnotationService", () => {
     renderer.clear();
   });
 
+  it("keeps a hovered detail card open for two seconds and cancels an in-flight exit on re-entry", async () => {
+    vi.useFakeTimers();
+    document.body.innerHTML = "<article>Hover target</article>";
+    const record = PageAnnotationRecordSchema.parse({
+      schemaVersion: 3,
+      id: createId("annotation"),
+      pageKey: context.pageUrl,
+      target: { kind: "text", anchor: { exact: "Hover target" } },
+      presentation: { style: "highlight", color: "yellow" },
+      purpose: "research",
+      revision: 1,
+      createdAt: 1,
+      updatedAt: 1,
+      provenance: { source: "user" },
+      tombstone: false,
+    });
+    const renderer = new PageAnnotationRenderer(undefined, document, false);
+    const descriptor = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "animate");
+    const animations: Array<{ cancel: ReturnType<typeof vi.fn>; onfinish: (() => void) | null }> =
+      [];
+    Object.defineProperty(HTMLElement.prototype, "animate", {
+      configurable: true,
+      value: () => {
+        const animation = { cancel: vi.fn(), onfinish: null };
+        animations.push(animation);
+        return animation;
+      },
+    });
+    try {
+      renderer.render([record], document.body);
+      const mark = document.querySelector<HTMLElement>(
+        `mark[data-web-assist-annotation-v3="${record.id}"]`,
+      );
+      if (!mark) throw new Error("annotation mark not rendered");
+      mark.dispatchEvent(new MouseEvent("pointerenter", { bubbles: true }));
+      await vi.advanceTimersByTimeAsync(180);
+      const host = document.querySelector<HTMLElement>("[data-web-assist-annotation-card]");
+      expect(host?.hidden).toBe(false);
+      animations[0]?.onfinish?.();
+      mark.dispatchEvent(new MouseEvent("pointerleave", { bubbles: true }));
+      await vi.advanceTimersByTimeAsync(1_999);
+      expect(host?.hidden).toBe(false);
+      await vi.advanceTimersByTimeAsync(1);
+      const firstExit = animations[1];
+      expect(firstExit).toBeDefined();
+      mark.dispatchEvent(new MouseEvent("pointerenter", { bubbles: true }));
+      expect(firstExit?.cancel).toHaveBeenCalledOnce();
+      firstExit?.onfinish?.();
+      expect(host?.hidden).toBe(false);
+      mark.dispatchEvent(new MouseEvent("pointerleave", { bubbles: true }));
+      await vi.advanceTimersByTimeAsync(2_000);
+      animations[2]?.onfinish?.();
+      expect(host?.hidden).toBe(true);
+    } finally {
+      renderer.clear();
+      if (descriptor) Object.defineProperty(HTMLElement.prototype, "animate", descriptor);
+      else Reflect.deleteProperty(HTMLElement.prototype, "animate");
+      vi.useRealTimers();
+    }
+  });
+
   it("dismisses the detail card when a blocking Web Assist dialog opens in its Shadow DOM", async () => {
     document.body.innerHTML = "<div data-web-assist-root></div><article>Example</article>";
     const uiHost = document.querySelector<HTMLElement>("[data-web-assist-root]");

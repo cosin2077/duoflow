@@ -370,6 +370,41 @@ describe("AgentWorkflow", () => {
       await first.waitForIdle(started.run.id);
     }
   });
+  it("reuses only an empty draft when requested and keeps explicit creation independent", async () => {
+    const database = createDatabase(),
+      supervisor = await AgentSupervisor.open(database);
+    const workflow = new AgentWorkflow({
+      database,
+      supervisor,
+      loadProviderProfile: async () => profile,
+      createProvider: () => ({
+        profile,
+        async *stream() {
+          yield { type: "finish" as const, reason: "stop" };
+        },
+      }),
+      tools: [],
+      dispatchTool: async () => {
+        throw new Error("no tools");
+      },
+    });
+    const draft = await workflow.createDraft(target());
+    const reused = await workflow.createDraft(target(), undefined, { reuseEmpty: true });
+    expect(reused.run.id).toBe(draft.run.id);
+    const explicit = await workflow.createDraft(target());
+    expect(explicit.conversation.id).not.toBe(draft.conversation.id);
+    await database.conversationDrafts.put({
+      conversationId: draft.conversation.id,
+      text: "保留中的草稿",
+      artifactIds: [],
+      revision: 1,
+      updatedAt: Date.now(),
+    });
+    const afterDraft = await workflow.createDraft(target(), undefined, { reuseEmpty: true });
+    expect(afterDraft.conversation.id).not.toBe(draft.conversation.id);
+    expect(afterDraft.messages).toHaveLength(0);
+  });
+
   it("remembers the last committed permission for new drafts, start and forks without changing old conversations", async () => {
     const database = createDatabase(),
       supervisor = await AgentSupervisor.open(database);
@@ -1324,6 +1359,141 @@ describe("AgentWorkflow", () => {
     });
   });
 
+  it("publishes a generated title while a first-turn tool is still running", async () => {
+    const database = createDatabase();
+    const supervisor = await AgentSupervisor.open(database);
+    let releaseTool: (() => void) | undefined;
+    let reportToolStarted: (() => void) | undefined;
+    const toolStarted = new Promise<void>((resolve) => {
+      reportToolStarted = resolve;
+    });
+    const toolReleased = new Promise<void>((resolve) => {
+      releaseTool = resolve;
+    });
+    const events: string[] = [];
+    const unsubscribe = supervisor.subscribeSnapshots((_run, event) => {
+      if (event.type === "transcript_updated" && event.payload.titleUpdated)
+        events.push(event.type);
+    });
+    const workflow = new AgentWorkflow({
+      database,
+      supervisor,
+      autoNameConversations: true,
+      loadProviderProfile: async () => profile,
+      createProvider: () => ({
+        profile,
+        async *stream(request) {
+          if (String(request.messages[0]?.content).includes("对话标题命名助手")) {
+            yield { type: "text" as const, delta: "活动要点" };
+            yield { type: "finish" as const, reason: "stop" };
+          } else if (request.messages.some((message) => message.role === "tool")) {
+            yield { type: "text" as const, delta: "已完成" };
+            yield { type: "finish" as const, reason: "stop" };
+          } else {
+            yield {
+              type: "tool-call" as const,
+              id: "long-tool",
+              name: "page_snapshot",
+              arguments: {},
+            };
+            yield { type: "finish" as const, reason: "tool_calls", toolCallsPresent: true };
+          }
+        },
+      }),
+      tools: [pageSnapshot],
+      dispatchTool: async () => {
+        reportToolStarted?.();
+        await toolReleased;
+        return { ok: true, observation: "page", outputTrust: "page" };
+      },
+    });
+    const started = await workflow.start({ prompt: "总结活动", target: target() });
+    try {
+      await toolStarted;
+      await vi.waitFor(async () => {
+        const snapshot = await workflow.getSnapshot(started.run.id);
+        expect(snapshot?.run.status).toBe("waiting_tool");
+        expect(snapshot?.conversation).toMatchObject({ title: "活动要点", titleSource: "auto" });
+        expect(events).toContain("transcript_updated");
+      });
+    } finally {
+      releaseTool?.();
+      await workflow.waitForIdle(started.run.id);
+      unsubscribe();
+    }
+  });
+
+  it("does not publish a late generated title after the run is stopped", async () => {
+    const database = createDatabase();
+    const supervisor = await AgentSupervisor.open(database);
+    let releaseTitle: (() => void) | undefined;
+    let reportTitleStarted: (() => void) | undefined;
+    let reportTitleFinished: (() => void) | undefined;
+    let reportToolStarted: (() => void) | undefined;
+    const titleStarted = new Promise<void>((resolve) => {
+      reportTitleStarted = resolve;
+    });
+    const titleFinished = new Promise<void>((resolve) => {
+      reportTitleFinished = resolve;
+    });
+    const titleReleased = new Promise<void>((resolve) => {
+      releaseTitle = resolve;
+    });
+    const toolStarted = new Promise<void>((resolve) => {
+      reportToolStarted = resolve;
+    });
+    const workflow = new AgentWorkflow({
+      database,
+      supervisor,
+      autoNameConversations: true,
+      loadProviderProfile: async () => profile,
+      createProvider: () => ({
+        profile,
+        async *stream(request) {
+          if (String(request.messages[0]?.content).includes("对话标题命名助手")) {
+            reportTitleStarted?.();
+            await titleReleased; // Deliberately ignore abort to emulate a late provider response.
+            yield { type: "text" as const, delta: "不应保存" };
+            yield { type: "finish" as const, reason: "stop" };
+            reportTitleFinished?.();
+          } else {
+            yield {
+              type: "tool-call" as const,
+              id: "long-tool",
+              name: "page_snapshot",
+              arguments: {},
+            };
+            yield { type: "finish" as const, reason: "tool_calls", toolCallsPresent: true };
+          }
+        },
+      }),
+      tools: [pageSnapshot],
+      dispatchTool: async (_call, context) => {
+        reportToolStarted?.();
+        await new Promise<void>((_resolve, reject) => {
+          const abort = () => reject(new DOMException("aborted", "AbortError"));
+          if (context.signal?.aborted) abort();
+          else context.signal?.addEventListener("abort", abort, { once: true });
+        });
+        return { ok: true, observation: "unused", outputTrust: "page" };
+      },
+    });
+    const started = await workflow.start({ prompt: "原始标题", target: target() });
+    try {
+      await Promise.all([titleStarted, toolStarted]);
+      await workflow.stop(started.run.id, { kind: "user", code: "USER_STOPPED" });
+      await workflow.waitForIdle(started.run.id);
+      releaseTitle?.();
+      await titleFinished;
+      await expect(workflow.getSnapshot(started.run.id)).resolves.toMatchObject({
+        run: { status: "aborted" },
+        conversation: { title: "原始标题", titleSource: "default" },
+      });
+    } finally {
+      releaseTitle?.();
+    }
+  });
+
   it("falls back to the first user message when first-turn conversation naming fails", async () => {
     const database = createDatabase();
     const supervisor = await AgentSupervisor.open(database);
@@ -1523,7 +1693,7 @@ describe("AgentWorkflow", () => {
 
     const started = await workflow.start({ prompt: "流式回答", target: target() });
     try {
-      expect(started.conversation.title).toBe("新对话");
+      expect(started.conversation).toMatchObject({ title: "流式回答", titleSource: "default" });
     } catch (error) {
       releaseStream?.();
       await workflow.waitForIdle(started.run.id);
@@ -2268,7 +2438,7 @@ describe("AgentWorkflow", () => {
       },
     });
     await expect(workflow.getSnapshot(started.run.id)).resolves.toMatchObject({
-      conversation: { title: "新对话" },
+      conversation: { title: "解释这段", titleSource: "default" },
       messages: [
         { role: "user", content: "解释这段" },
         { role: "assistant", content: "这段内容描述了测试目标" },
@@ -8221,7 +8391,10 @@ describe("AgentWorkflow", () => {
     await expect(workflow.getSnapshot(started.run.id)).resolves.toMatchObject({
       run: { status: "completed" },
       messages: expect.arrayContaining([
-        expect.objectContaining({ role: "tool", content: expect.stringContaining("用户拒绝了此工具调用") }),
+        expect.objectContaining({
+          role: "tool",
+          content: expect.stringContaining("用户拒绝了此工具调用"),
+        }),
       ]),
     });
   });

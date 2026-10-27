@@ -2,6 +2,7 @@ import {
   type PageLayoutSettings,
   PageLayoutSettingsSchema,
   ShortcutSettingsSchema,
+  StarterTemplatesSchema,
 } from "@web-assist/contracts";
 import { z } from "zod";
 
@@ -15,6 +16,9 @@ const ReadinessSchema = z
       .optional(),
     historyDisplayMode: z.enum(["context", "full"]),
     uiMode: z.enum(["full", "mini"]),
+    panelOpacity: z.number().min(20).max(100).optional(),
+    miniAnswerExpanded: z.boolean().optional(),
+    starterTemplates: StarterTemplatesSchema.optional(),
     extensionEnabled: z.boolean().optional(),
     holdToExplainEnabled: z.boolean().optional(),
     llmRequestMode: z.enum(["auto", "fetch", "gm"]).optional(),

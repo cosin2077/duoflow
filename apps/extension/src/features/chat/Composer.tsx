@@ -8,14 +8,16 @@ import { Square, Telescope } from "lucide-react";
 import {
   type FormEvent,
   type KeyboardEvent,
+  useCallback,
   useEffect,
   useLayoutEffect,
   useRef,
   useState,
 } from "react";
+import { subscribeIsolatedPaste } from "../../content/ui-input-isolation";
 import type { StoredArtifact } from "../../platform/storage/database";
 import { isDeepResearchRequest } from "../agent/research-mode";
-import { AttachmentTray, clipboardFiles, pastedTextAttachment } from "./AttachmentTray";
+import { AttachmentTray, clipboardAttachmentFiles } from "./AttachmentTray";
 import { ConversationPermission, type ConversationPermissionProps } from "./ConversationPermission";
 import type { ConversationDraftController } from "./draft-controller";
 import { resizeComposerTextarea } from "./resize-composer-textarea";
@@ -252,20 +254,33 @@ function ComposerSession({
       setAttachmentError(error instanceof Error ? error.message : "无法更新草稿"),
     );
   };
-  const addFiles = (files: readonly File[]) => {
-    setPendingAttachments((count) => count + 1);
-    void draftController
-      .addFiles(conversationId, files)
-      .then((view) => setAttachmentError(view.attachmentWarnings?.join("；")))
-      .catch((error: unknown) =>
-        setAttachmentError(error instanceof Error ? error.message : "无法添加附件"),
-      )
-      .finally(() => setPendingAttachments((count) => count - 1));
-  };
+  const addFiles = useCallback(
+    (files: readonly File[]) => {
+      setPendingAttachments((count) => count + 1);
+      void draftController
+        .addFiles(conversationId, files)
+        .then((view) => setAttachmentError(view.attachmentWarnings?.join("；")))
+        .catch((error: unknown) =>
+          setAttachmentError(error instanceof Error ? error.message : "无法添加附件"),
+        )
+        .finally(() => setPendingAttachments((count) => count - 1));
+    },
+    [conversationId, draftController],
+  );
   /**
    * The draft round-trips through the background (slower from the side panel), so Enter right
    * after typing/pasting could see a stale or empty draft. Send what is actually in the box.
    */
+  useEffect(() => {
+    const input = composerInput.current;
+    if (!input) return;
+    return subscribeIsolatedPaste(input, (clipboardData) => {
+      const files = clipboardAttachmentFiles(clipboardData);
+      if (files.length === 0) return false;
+      addFiles(files);
+      return true;
+    });
+  }, [addFiles]);
   const submitLive = () => {
     const live = composerInput.current?.value;
     if (live === undefined || live === draft.text) {
@@ -354,16 +369,10 @@ function ComposerSession({
           }
           onKeyDown={handleKeyDown}
           onPaste={(event) => {
-            const selected = clipboardFiles(event.clipboardData);
-            if (selected.length > 0) {
-              event.preventDefault();
-              addFiles(selected);
-              return;
-            }
-            const pastedText = pastedTextAttachment(event.clipboardData);
-            if (!pastedText) return;
+            const files = clipboardAttachmentFiles(event.clipboardData);
+            if (files.length === 0) return;
             event.preventDefault();
-            addFiles([pastedText]);
+            addFiles(files);
           }}
         />
         <div className="wa-composer-toolbar">

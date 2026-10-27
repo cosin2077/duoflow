@@ -12,9 +12,10 @@ import {
 import { resizeComposerTextarea } from "../chat/resize-composer-textarea";
 import { SafeMarkdown } from "../chat/SafeMarkdown";
 import {
+  clampMiniPosition,
   MINI_COLLAPSE_SIZE,
-  MINI_FAB_RADIUS,
   MINI_VIEWPORT_MARGIN,
+  type MiniHudPosition,
   miniAnswerPosition,
   miniAnswerWidth,
 } from "./geometry";
@@ -30,6 +31,10 @@ export interface MiniHudProps {
   running: boolean;
   stopping: boolean;
   launcher: LauncherPosition;
+  position?: MiniHudPosition | null | undefined;
+  expanded?: boolean | undefined;
+  onPositionChange?: ((position: MiniHudPosition | null) => void) | undefined;
+  onExpandedChange?: ((expanded: boolean) => void) | undefined;
   draft: string;
   /** 有待审批工具调用时给出提示，审批本身仍在完整面板完成。 */
   approvalPending: boolean;
@@ -49,7 +54,10 @@ export function MiniHud({
   messages,
   running,
   stopping,
-  launcher,
+  position,
+  expanded: savedExpanded,
+  onPositionChange,
+  onExpandedChange,
   draft,
   approvalPending,
   providerNotConfigured,
@@ -63,7 +71,14 @@ export function MiniHud({
   onOpenSettings,
 }: MiniHudProps) {
   const [confirmingStop, setConfirmingStop] = useState(false);
-  const [expanded, setExpanded] = useState(true);
+  const [localExpanded, setLocalExpanded] = useState(true);
+  const expanded = savedExpanded ?? localExpanded;
+  const [dragPosition, setDragPosition] = useState<MiniHudPosition | null>(null);
+  const dragRef = useRef<
+    { id: number; x: number; y: number; initial: MiniHudPosition } | undefined
+  >(undefined);
+  const composerRef = useRef<HTMLDivElement>(null);
+  const [composerHeight, setComposerHeight] = useState(50);
   const [unseen, setUnseen] = useState(false);
   const [viewport, setViewport] = useState(() => viewportSize());
   const answerRef = useRef<HTMLDivElement>(null);
@@ -120,29 +135,49 @@ export function MiniHud({
     return () => observer.disconnect();
   }, [entries.length, expanded]);
 
-  const anchor = miniAnswerPosition({
-    launcher,
-    viewport,
-    answer: { width: answerWidth, height: answerHeight },
-  });
-  // 折叠后答案区不再渲染位置，折叠控件退回 FAB 上方；两个方向都 clamp，避免跑出视口。
-  const clampLeft = (value: number) =>
-    Math.max(
-      MINI_VIEWPORT_MARGIN,
-      Math.min(value, viewport.width - MINI_COLLAPSE_SIZE - MINI_VIEWPORT_MARGIN),
-    );
-  const collapseStyle = expanded
-    ? {
-        left: clampLeft(anchor.left + answerWidth - MINI_COLLAPSE_SIZE),
-        top: Math.max(MINI_VIEWPORT_MARGIN, anchor.top),
-      }
-    : {
-        left: clampLeft(launcher.x),
-        top: Math.max(MINI_VIEWPORT_MARGIN, launcher.y - MINI_FAB_RADIUS),
-      };
+  useLayoutEffect(() => {
+    const element = composerRef.current;
+    if (!element) return;
+    const measure = () => setComposerHeight(element.offsetHeight || 50);
+    measure();
+    if (typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(measure);
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, []);
 
+  const defaultPosition = {
+    left: Math.max(MINI_VIEWPORT_MARGIN, (viewport.width - answerWidth) / 2),
+    bottom: 24,
+  };
+  const currentPosition = clampMiniPosition(
+    dragPosition ?? position ?? defaultPosition,
+    viewport,
+    answerWidth,
+    composerHeight,
+  );
+  const anchor = miniAnswerPosition({
+    position: currentPosition,
+    viewport,
+    answerHeight,
+    composerHeight,
+  });
+  const hasAnswer =
+    entries.length > 0 || Boolean(providerNotConfigured || approvalPending || error);
+  const collapseStyle = {
+    left: Math.max(MINI_VIEWPORT_MARGIN, currentPosition.left + answerWidth - MINI_COLLAPSE_SIZE),
+    top:
+      expanded && hasAnswer
+        ? anchor.top
+        : Math.max(
+            MINI_VIEWPORT_MARGIN,
+            viewport.height - currentPosition.bottom - composerHeight - MINI_COLLAPSE_SIZE,
+          ),
+  };
   const toggleExpanded = () => {
-    setExpanded((current) => !current);
+    const next = !expanded;
+    setLocalExpanded(next);
+    onExpandedChange?.(next);
     setUnseen(false);
   };
 
@@ -157,6 +192,7 @@ export function MiniHud({
         type="button"
         className="mini-collapse"
         aria-label={expanded ? "折叠答案区" : "展开答案区"}
+        aria-expanded={expanded}
         title={expanded ? "折叠答案区" : "展开答案区"}
         style={collapseStyle}
         onClick={toggleExpanded}
@@ -170,8 +206,8 @@ export function MiniHud({
         role="log"
         aria-label="迷你对话"
         aria-live="polite"
-        hidden={!expanded}
-        style={expanded ? { left: anchor.left, top: anchor.top } : undefined}
+        hidden={!expanded || !hasAnswer}
+        style={expanded && hasAnswer ? { left: anchor.left, top: anchor.top } : undefined}
       >
         {entries.map((entry) => (
           <div key={entry.id} className="mini-entry" data-role={entry.role}>
@@ -215,7 +251,69 @@ export function MiniHud({
           </div>
         ) : null}
       </div>
-      <div className="mini-composer">
+      <div
+        ref={composerRef}
+        className="mini-composer"
+        style={{ left: currentPosition.left, bottom: currentPosition.bottom, transform: "none" }}
+      >
+        <button
+          type="button"
+          className="mini-drag"
+          aria-label="拖动迷你对话"
+          title="拖动调整位置，双击复位"
+          onPointerDown={(event) => {
+            if (event.button !== 0) return;
+            dragRef.current = {
+              id: event.pointerId,
+              x: event.clientX,
+              y: event.clientY,
+              initial: currentPosition,
+            };
+            event.currentTarget.setPointerCapture?.(event.pointerId);
+          }}
+          onPointerMove={(event) => {
+            const drag = dragRef.current;
+            if (!drag || drag.id !== event.pointerId) return;
+            setDragPosition(
+              clampMiniPosition(
+                {
+                  left: drag.initial.left + event.clientX - drag.x,
+                  bottom: drag.initial.bottom + drag.y - event.clientY,
+                },
+                viewport,
+                answerWidth,
+                composerHeight,
+              ),
+            );
+          }}
+          onPointerUp={(event) => {
+            const drag = dragRef.current;
+            if (!drag || drag.id !== event.pointerId) return;
+            dragRef.current = undefined;
+            const next = clampMiniPosition(
+              {
+                left: drag.initial.left + event.clientX - drag.x,
+                bottom: drag.initial.bottom + drag.y - event.clientY,
+              },
+              viewport,
+              answerWidth,
+              composerHeight,
+            );
+            setDragPosition(null);
+            if (next.left !== drag.initial.left || next.bottom !== drag.initial.bottom)
+              onPositionChange?.(next);
+          }}
+          onPointerCancel={() => {
+            dragRef.current = undefined;
+            setDragPosition(null);
+          }}
+          onDoubleClick={() => {
+            setDragPosition(null);
+            onPositionChange?.(null);
+          }}
+        >
+          ⋮⋮
+        </button>
         {providerNotConfigured ? null : (
           <textarea
             ref={inputRef}
@@ -270,11 +368,7 @@ export function MiniHud({
           >
             <p id="wa-mini-confirm-message">确认停止当前任务？已生成内容和未发送附件会保留。</p>
             <div className="wa-confirm-actions">
-              <button
-                type="button"
-                data-confirm-cancel
-                onClick={() => setConfirmingStop(false)}
-              >
+              <button type="button" data-confirm-cancel onClick={() => setConfirmingStop(false)}>
                 取消
               </button>
               <button

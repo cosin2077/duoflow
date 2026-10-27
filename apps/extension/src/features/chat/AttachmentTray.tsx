@@ -19,6 +19,13 @@ export function pastedTextAttachment(clipboardData: DataTransfer | null): File |
   return new File([text], "粘贴的文本.txt", { type: "text/plain" });
 }
 
+export function clipboardAttachmentFiles(clipboardData: DataTransfer | null): File[] {
+  const selected = clipboardFiles(clipboardData);
+  if (selected.length > 0) return selected;
+  const text = pastedTextAttachment(clipboardData);
+  return text ? [text] : [];
+}
+
 export function AttachmentTray({
   artifacts,
   onRemove,
