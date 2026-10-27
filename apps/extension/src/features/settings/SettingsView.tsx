@@ -380,6 +380,24 @@ export function SettingsView({
     operation: Promise<SettingsSnapshot>,
     syncAdvanced = false,
   ) => {
+    const parsed = SettingsSnapshotSchema.safeParse(optimistic);
+    if (!parsed.success) {
+      // Keep temporary form drafts local. Passing an invalid optimistic snapshot
+      // into consumers such as the trajectory recorder would throw during render
+      // and blank the entire side-panel surface.
+      setSaveState("error");
+      setError("设置值无效，请修正标红项后重试");
+      setToasts((current) =>
+        upsertPageToast(current, {
+          id: "settings:invalid",
+          key: "settings-save",
+          kind: "error",
+          title: "设置值无效，请修正标红项后重试",
+        }),
+      );
+      void operation.catch(() => undefined);
+      return;
+    }
     const previous = settingsRef.current;
     const scope = settingsSaveScope(previous, optimistic);
     const sequence = ++saveSequence.current;
@@ -474,7 +492,10 @@ export function SettingsView({
             id: `settings:${sequence}:error`,
             key: "settings-save",
             kind: "error",
-            title: `${scope}配置保存失败，请重试`,
+            title:
+              cause instanceof RpcClientError && cause.code === "INVALID_CONFIGURATION"
+                ? cause.message
+                : `${scope}配置保存失败，请重试`,
           }),
         );
       });
@@ -805,7 +826,7 @@ export function SettingsView({
                   setPendingSiteDrafts((current) => ({ ...current, provider: pending }))
                 }
                 onAgentChange={(agent) => {
-                  const next = AgentBehaviorSettingsSchema.parse(agent);
+                  const next = agent;
                   save({ ...settings, agent: next }, settingsSource.saveAgent(next));
                 }}
                 onSave={(nextProfile) => {
@@ -823,7 +844,7 @@ export function SettingsView({
               }
               onPermissionChange={savePermission}
               onAgentChange={(agent) => {
-                const next = AgentBehaviorSettingsSchema.parse(agent);
+                const next = agent;
                 save({ ...settings, agent: next }, settingsSource.saveAgent(next));
               }}
             />
@@ -860,14 +881,14 @@ export function SettingsView({
                 save({ ...settings, shortcuts }, settingsSource.saveShortcuts(shortcuts))
               }
               onAgentChange={(agent) => {
-                const next = AgentBehaviorSettingsSchema.parse(agent);
+                const next = agent;
                 save({ ...settings, agent: next }, settingsSource.saveAgent(next));
               }}
             />
             <ConversationExportView
               agent={settings.agent}
               onAgentChange={(agent) => {
-                const next = AgentBehaviorSettingsSchema.parse(agent);
+                const next = agent;
                 save({ ...settingsRef.current, agent: next }, settingsSource.saveAgent(next));
               }}
             />
@@ -878,7 +899,7 @@ export function SettingsView({
                 : { initialConversationId: initialTrajectoryConversationId })}
               initialManagerOpen={initialTrajectoryManagerOpen}
               onAgentChange={(agent) => {
-                const next = AgentBehaviorSettingsSchema.parse(agent);
+                const next = agent;
                 save({ ...settingsRef.current, agent: next }, settingsSource.saveAgent(next));
               }}
             />
@@ -965,7 +986,7 @@ export function SettingsView({
               agent={settings.agent}
               onPermissionChange={savePermission}
               onAgentChange={(agent) => {
-                const next = AgentBehaviorSettingsSchema.parse(agent);
+                const next = agent;
                 save({ ...settings, agent: next }, settingsSource.saveAgent(next));
               }}
             />

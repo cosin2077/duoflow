@@ -715,7 +715,9 @@ export function ProviderForm({
         <label className="wa-field" data-settings-level="advanced">
           <span>Auto Steering 判断模型</span>
           <input
+            key={`auto-steering-model:${agent.autoSteeringModel}:${resetSignal ?? 0}`}
             aria-label="Auto Steering 判断模型（可选）"
+            maxLength={200}
             defaultValue={agent.autoSteeringModel}
             placeholder="留空用主模型"
             onBlur={(event) =>
