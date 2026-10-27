@@ -506,7 +506,7 @@ describe("encrypted backup", () => {
 
     await expect(importEncryptedBackup(encoded, "wrong passphrase")).rejects.toMatchObject({
       code: "INVALID_CONFIGURATION",
-      message: "Backup passphrase is incorrect or the file is corrupted",
+      message: "无法解密备份：请核对备份密码，并确认文件完整且由 Web Assist 导出。",
     });
   });
 
