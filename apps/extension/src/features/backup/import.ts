@@ -88,7 +88,7 @@ export async function importEncryptedBackup(
   } catch {
     throw domainError(
       "INVALID_CONFIGURATION",
-      "Backup passphrase is incorrect or the file is corrupted",
+      "无法解密备份：请核对备份密码，并确认文件完整且由 Web Assist 导出。",
     );
   }
 }

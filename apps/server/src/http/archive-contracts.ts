@@ -320,6 +320,9 @@ export const ArchiveChunkPutBodySchema = z
   .object({
     data: z
       .string()
+      .describe(
+        "原始 UTF-8 文本明文（不是 base64）。chunk hash 是该字符串 UTF-8 编码字节的 SHA-256。",
+      )
       .refine((value) => Buffer.byteLength(value, "utf8") <= MAX_ARCHIVE_CHUNK_BYTES, {
         message: "归档块 UTF-8 字节数不能超过 512 KiB",
       }),
@@ -344,7 +347,10 @@ export const ArchiveChunkPutResponseSchema = z.object({
   hash: ArchiveChunkHashSchema,
   bytes: z.number().int().nonnegative(),
 });
-export const ArchiveChunkGetResponseSchema = z.object({ ok: z.literal(true), data: z.string() });
+export const ArchiveChunkGetResponseSchema = z.object({
+  ok: z.literal(true),
+  data: z.string().describe("上传时的同一份原始 UTF-8 文本明文（不是 base64）。"),
+});
 export const ArchiveSnapshotPutResponseSchema = z.object({
   ok: z.literal(true),
   id: ArchiveSnapshotIdSchema,
