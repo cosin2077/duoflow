@@ -6,231 +6,508 @@
   "total": 218,
   "passed": 162,
   "failed": 56,
-  "note": "Failure names and locations only. Failures were not all independently attributed to the baseline or to the environment.",
+  "note": "Failure names and locations from the first candidate run; a failure on both builds does not prove the same cause.",
   "failures": [
     {
       "name": "agent-evaluation.spec.ts >> verifies cross-tab from independent fixture state after real Agent tools",
-      "location": "e2e/agent-evaluation.spec.ts:82:3"
+      "location": "e2e/agent-evaluation.spec.ts:82:3",
+      "baseline": {
+        "result": "failed",
+        "evidence": "interrupted batch error-context",
+        "artifact": "agent-evaluation-verifies--0d047-tate-after-real-Agent-tools"
+      }
     },
     {
       "name": "agent-evaluation.spec.ts >> verifies long-page from independent fixture state after real Agent tools",
-      "location": "e2e/agent-evaluation.spec.ts:82:3"
+      "location": "e2e/agent-evaluation.spec.ts:82:3",
+      "baseline": {
+        "result": "failed",
+        "evidence": "interrupted batch error-context",
+        "artifact": "agent-evaluation-verifies--ca87d-tate-after-real-Agent-tools"
+      }
     },
     {
       "name": "agent-workflows.spec.ts >> forks a conversation with its referenced FileSystem file and reads the copied file",
-      "location": "e2e/agent-workflows.spec.ts:91:1"
+      "location": "e2e/agent-workflows.spec.ts:91:1",
+      "baseline": {
+        "result": "failed",
+        "evidence": "interrupted batch error-context",
+        "artifact": "agent-workflows-forks-a-co-17483-e-and-reads-the-copied-file"
+      }
     },
     {
       "name": "agent-workflows.spec.ts >> moves the run into an agent-created tab and continues there",
-      "location": "e2e/agent-workflows.spec.ts:294:1"
+      "location": "e2e/agent-workflows.spec.ts:294:1",
+      "baseline": {
+        "result": "failed",
+        "evidence": "interrupted batch error-context",
+        "artifact": "agent-workflows-moves-the--e4e5e-ted-tab-and-continues-there"
+      }
     },
     {
       "name": "alignment-0771.spec.ts >> searches a tool and preserves actual mutation approval before the proxy executes",
-      "location": "e2e/alignment-0771.spec.ts:13:1"
+      "location": "e2e/alignment-0771.spec.ts:13:1",
+      "baseline": {
+        "result": "failed",
+        "evidence": "interrupted batch error-context",
+        "artifact": "alignment-0771-searches-a--c7137-l-before-the-proxy-executes"
+      }
     },
     {
       "name": "callable-script.spec.ts >> cancels a cooperative callable on stop without a late page write",
-      "location": "e2e/callable-script.spec.ts:293:3"
+      "location": "e2e/callable-script.spec.ts:293:3",
+      "baseline": {
+        "result": "failed",
+        "evidence": "interrupted batch error-context",
+        "artifact": "callable-script-cancels-a--912e7-p-without-a-late-page-write"
+      }
     },
     {
       "name": "callable-script.spec.ts >> cancels a cooperative callable on timeout without a late page write",
-      "location": "e2e/callable-script.spec.ts:293:3"
+      "location": "e2e/callable-script.spec.ts:293:3",
+      "baseline": {
+        "result": "failed",
+        "evidence": "interrupted batch error-context",
+        "artifact": "callable-script-cancels-a--f7c1a-t-without-a-late-page-write"
+      }
     },
     {
       "name": "callable-script.spec.ts >> creates, reads and calls a saved function in one run with version-bound approvals",
-      "location": "e2e/callable-script.spec.ts:3:1"
+      "location": "e2e/callable-script.spec.ts:3:1",
+      "baseline": {
+        "result": "failed",
+        "evidence": "interrupted batch error-context",
+        "artifact": "callable-script-creates-re-3bf24-ith-version-bound-approvals"
+      }
     },
     {
       "name": "callable-script.spec.ts >> keeps nested tools independently approved and bound to the calling conversation",
-      "location": "e2e/callable-script.spec.ts:165:1"
+      "location": "e2e/callable-script.spec.ts:165:1",
+      "baseline": {
+        "result": "failed",
+        "evidence": "interrupted batch error-context",
+        "artifact": "callable-script-keeps-nest-7abe3-to-the-calling-conversation"
+      }
     },
     {
       "name": "callable-script.spec.ts >> rejects a saved function changed while its old approval is pending",
-      "location": "e2e/callable-script.spec.ts:100:1"
+      "location": "e2e/callable-script.spec.ts:100:1",
+      "baseline": {
+        "result": "failed",
+        "evidence": "interrupted batch error-context",
+        "artifact": "callable-script-rejects-a--ccea6-its-old-approval-is-pending"
+      }
     },
     {
       "name": "companion.spec.ts >> falls back to browser speech when Companion TTS is unavailable",
-      "location": "e2e/companion.spec.ts:30:1"
+      "location": "e2e/companion.spec.ts:30:1",
+      "baseline": {
+        "result": "failed",
+        "evidence": "interrupted batch error-context",
+        "artifact": "companion-falls-back-to-br-16ef5-ompanion-TTS-is-unavailable"
+      }
     },
     {
       "name": "companion.spec.ts >> isolated Native Companion host >> runs the complete protocol and enforces app revocation after restore",
-      "location": "e2e/companion.spec.ts:55:3"
+      "location": "e2e/companion.spec.ts:55:3",
+      "baseline": {
+        "result": "failed",
+        "evidence": "interrupted batch error-context",
+        "artifact": "companion-isolated-Native--b4662-pp-revocation-after-restore"
+      }
     },
     {
       "name": "conversation-manager-approval.spec.ts >> expires SidePanel manager consent when its approving UI closes and keeps other tools separate",
-      "location": "e2e/conversation-manager-approval.spec.ts:137:1"
+      "location": "e2e/conversation-manager-approval.spec.ts:137:1",
+      "baseline": {
+        "result": "failed",
+        "evidence": "interrupted batch error-context",
+        "artifact": "conversation-manager-appro-96888--keeps-other-tools-separate"
+      }
     },
     {
       "name": "drive.spec.ts >> backs up, restores, tests, and disconnects Google Drive through the settings UI",
-      "location": "e2e/drive.spec.ts:3:1"
+      "location": "e2e/drive.spec.ts:3:1",
+      "baseline": {
+        "result": "failed",
+        "evidence": "interrupted batch error-context",
+        "artifact": "drive-backs-up-restores-te-bec47-ive-through-the-settings-UI"
+      }
     },
     {
       "name": "enhanced-control.spec.ts >> requires trusted approval before a MAIN-world user script runs",
-      "location": "e2e/enhanced-control.spec.ts:3:1"
+      "location": "e2e/enhanced-control.spec.ts:3:1",
+      "baseline": {
+        "result": "failed",
+        "evidence": "interrupted batch error-context",
+        "artifact": "enhanced-control-requires--de419-MAIN-world-user-script-runs"
+      }
     },
     {
       "name": "extension-management.spec.ts >> isolates Tools, guides and Prompt through real approvals, reload and protected history",
-      "location": "e2e/extension-management.spec.ts:3:1"
+      "location": "e2e/extension-management.spec.ts:3:1",
+      "baseline": {
+        "result": "failed",
+        "evidence": "interrupted batch error-context",
+        "artifact": "extension-management-isola-c20a5-eload-and-protected-history"
+      }
     },
     {
       "name": "lifecycle-hooks.spec.ts >> streams a Hook FileSystem write through approval and reads the committed body back",
-      "location": "e2e/lifecycle-hooks.spec.ts:396:1"
+      "location": "e2e/lifecycle-hooks.spec.ts:396:1",
+      "baseline": {
+        "result": "failed",
+        "evidence": "interrupted batch error-context",
+        "artifact": "lifecycle-hooks-streams-a--c52fb-ads-the-committed-body-back"
+      }
     },
     {
       "name": "markdown.spec.ts >> renders the same safe table at 1280px with keyboard scroll containment",
-      "location": "e2e/markdown.spec.ts:6:3"
+      "location": "e2e/markdown.spec.ts:6:3",
+      "baseline": {
+        "result": "failed",
+        "evidence": "interrupted batch error-context",
+        "artifact": "markdown-renders-the-same--58429-keyboard-scroll-containment"
+      }
     },
     {
       "name": "markdown.spec.ts >> renders the same safe table at 360px with keyboard scroll containment",
-      "location": "e2e/markdown.spec.ts:6:3"
+      "location": "e2e/markdown.spec.ts:6:3",
+      "baseline": {
+        "result": "failed",
+        "evidence": "interrupted batch error-context",
+        "artifact": "markdown-renders-the-same--98702-keyboard-scroll-containment"
+      }
     },
     {
       "name": "memory-management.spec.ts >> excludes a disabled indexed Memory body from the next run after reload",
-      "location": "e2e/memory-management.spec.ts:165:1"
+      "location": "e2e/memory-management.spec.ts:165:1",
+      "baseline": {
+        "result": "failed",
+        "evidence": "interrupted batch error-context",
+        "artifact": "memory-management-excludes-88b15-m-the-next-run-after-reload"
+      }
     },
     {
       "name": "memory-management.spec.ts >> manages old text and new Memory through real approvals, reload and active text",
-      "location": "e2e/memory-management.spec.ts:4:1"
+      "location": "e2e/memory-management.spec.ts:4:1",
+      "baseline": {
+        "result": "failed",
+        "evidence": "interrupted batch error-context",
+        "artifact": "memory-management-manages--3e7ed-vals-reload-and-active-text"
+      }
     },
     {
       "name": "notifications.spec.ts >> surfaces active, recovered, and failed runs through the action badge and Chrome notifications",
-      "location": "e2e/notifications.spec.ts:3:1"
+      "location": "e2e/notifications.spec.ts:3:1",
+      "baseline": {
+        "result": "failed",
+        "evidence": "interrupted batch error-context",
+        "artifact": "notifications-surfaces-act-d578c-ge-and-Chrome-notifications"
+      }
     },
     {
       "name": "reflection-permissions.spec.ts >> persists permission before the first message, blocks synthetic changes and restores menu focus",
-      "location": "e2e/reflection-permissions.spec.ts:42:1"
+      "location": "e2e/reflection-permissions.spec.ts:42:1",
+      "baseline": {
+        "result": "failed",
+        "evidence": "interrupted batch error-context",
+        "artifact": "reflection-permissions-per-5bd43-ges-and-restores-menu-focus"
+      }
     },
     {
       "name": "runtime-tools.spec.ts >> executes an approved privileged custom tool through the background origin broker",
-      "location": "e2e/runtime-tools.spec.ts:198:1"
+      "location": "e2e/runtime-tools.spec.ts:198:1",
+      "baseline": {
+        "result": "failed",
+        "evidence": "interrupted batch error-context",
+        "artifact": "runtime-tools-executes-an--5312a-he-background-origin-broker"
+      }
     },
     {
       "name": "runtime-tools.spec.ts >> executes an explicitly approved page-provided runtime tool",
-      "location": "e2e/runtime-tools.spec.ts:36:1"
+      "location": "e2e/runtime-tools.spec.ts:36:1",
+      "baseline": {
+        "result": "failed",
+        "evidence": "interrupted batch error-context",
+        "artifact": "runtime-tools-executes-an--aee61--page-provided-runtime-tool"
+      }
     },
     {
       "name": "runtime-tools.spec.ts >> restores an approved persistent site tool in a new document on the same origin",
-      "location": "e2e/runtime-tools.spec.ts:114:1"
+      "location": "e2e/runtime-tools.spec.ts:114:1",
+      "baseline": {
+        "result": "failed",
+        "evidence": "interrupted batch error-context",
+        "artifact": "runtime-tools-restores-an--a0451-document-on-the-same-origin"
+      }
     },
     {
       "name": "sandbox-verification.spec.ts >> fails verification for actual resource without claiming success",
-      "location": "e2e/sandbox-verification.spec.ts:84:3"
+      "location": "e2e/sandbox-verification.spec.ts:84:3",
+      "baseline": {
+        "result": "failed",
+        "evidence": "interrupted batch error-context",
+        "artifact": "sandbox-verification-fails-11030-ce-without-claiming-success"
+      }
     },
     {
       "name": "sandbox-verification.spec.ts >> fails verification for actual syntax without claiming success",
-      "location": "e2e/sandbox-verification.spec.ts:84:3"
+      "location": "e2e/sandbox-verification.spec.ts:84:3",
+      "baseline": {
+        "result": "failed",
+        "evidence": "interrupted batch error-context",
+        "artifact": "sandbox-verification-fails-8c4cf-ax-without-claiming-success"
+      }
     },
     {
       "name": "sandbox-verification.spec.ts >> fails verification for actual blocked-html without claiming success",
-      "location": "e2e/sandbox-verification.spec.ts:84:3"
+      "location": "e2e/sandbox-verification.spec.ts:84:3",
+      "baseline": {
+        "result": "failed",
+        "evidence": "interrupted batch error-context",
+        "artifact": "sandbox-verification-fails-9ed57-ml-without-claiming-success"
+      }
     },
     {
       "name": "sandbox-verification.spec.ts >> fails verification for actual blocked-js without claiming success",
-      "location": "e2e/sandbox-verification.spec.ts:84:3"
+      "location": "e2e/sandbox-verification.spec.ts:84:3",
+      "baseline": {
+        "result": "failed",
+        "evidence": "interrupted batch error-context",
+        "artifact": "sandbox-verification-fails-da3bc-js-without-claiming-success"
+      }
     },
     {
       "name": "sandbox-verification.spec.ts >> verifies sandbox runtime errors, CSP isolation, visual pixels, and cleanup",
-      "location": "e2e/sandbox-verification.spec.ts:3:1"
+      "location": "e2e/sandbox-verification.spec.ts:3:1",
+      "baseline": {
+        "result": "failed",
+        "evidence": "interrupted batch error-context",
+        "artifact": "sandbox-verification-verif-249d4-n-visual-pixels-and-cleanup"
+      }
     },
     {
       "name": "service-worker-recovery.spec.ts >> keeps a user-stopped conversation frozen across a service worker restart",
-      "location": "e2e/service-worker-recovery.spec.ts:33:1"
+      "location": "e2e/service-worker-recovery.spec.ts:33:1",
+      "baseline": {
+        "result": "failed",
+        "evidence": "interrupted batch error-context",
+        "artifact": "service-worker-recovery-ke-8dfca-ss-a-service-worker-restart"
+      }
     },
     {
       "name": "settings.spec.ts >> captures the settings reference at the desktop reference width",
-      "location": "e2e/settings.spec.ts:203:1"
+      "location": "e2e/settings.spec.ts:203:1",
+      "baseline": {
+        "result": "failed",
+        "evidence": "interrupted batch error-context",
+        "artifact": "settings-captures-the-sett-e9266-the-desktop-reference-width"
+      }
     },
     {
       "name": "settings.spec.ts >> keeps every settings section in the narrow side panel",
-      "location": "e2e/settings.spec.ts:154:1"
+      "location": "e2e/settings.spec.ts:154:1",
+      "baseline": {
+        "result": "failed",
+        "evidence": "interrupted batch error-context",
+        "artifact": "settings-keeps-every-setti-b868e-on-in-the-narrow-side-panel"
+      }
     },
     {
       "name": "settings.spec.ts >> keeps the complete settings flow aligned at options widths",
-      "location": "e2e/settings.spec.ts:65:1"
+      "location": "e2e/settings.spec.ts:65:1",
+      "baseline": {
+        "result": "failed",
+        "evidence": "interrupted batch error-context",
+        "artifact": "settings-keeps-the-complet-ceb04-w-aligned-at-options-widths"
+      }
     },
     {
       "name": "task-outcome.spec.ts >> verifies actual created file bytes under the current conversation instead of the tool claim",
-      "location": "e2e/task-outcome.spec.ts:44:1"
+      "location": "e2e/task-outcome.spec.ts:44:1",
+      "baseline": {
+        "result": "failed",
+        "evidence": "interrupted batch error-context",
+        "artifact": "task-outcome-verifies-actu-813d3-n-instead-of-the-tool-claim"
+      }
     },
     {
       "name": "tool-runtime.spec.ts >> rejects a hot-replaced page tool before granting its former definition",
-      "location": "e2e/tool-runtime.spec.ts:31:1"
+      "location": "e2e/tool-runtime.spec.ts:31:1",
+      "baseline": {
+        "result": "failed",
+        "evidence": "interrupted batch error-context",
+        "artifact": "tool-runtime-rejects-a-hot-2036f-nting-its-former-definition"
+      }
     },
     {
       "name": "trusted-input.spec.ts >> submits browser-trusted click, text, and key events through CDP",
-      "location": "e2e/trusted-input.spec.ts:54:1"
+      "location": "e2e/trusted-input.spec.ts:54:1",
+      "baseline": {
+        "result": "failed",
+        "evidence": "interrupted batch error-context",
+        "artifact": "trusted-input-submits-brow-36581--and-key-events-through-CDP"
+      }
     },
     {
       "name": "upstream-oracle.spec.ts >> emulates current GM native streams before EOF and records consumer cancellation",
-      "location": "e2e/upstream-oracle.spec.ts:331:1"
+      "location": "e2e/upstream-oracle.spec.ts:331:1",
+      "baseline": {
+        "result": "not compared",
+        "reason": "missing Chromium headless shell in candidate run"
+      }
     },
     {
       "name": "upstream-oracle.spec.ts >> exposes a streamed HTTP error body to the GM error handler without a success consumer",
-      "location": "e2e/upstream-oracle.spec.ts:375:1"
+      "location": "e2e/upstream-oracle.spec.ts:375:1",
+      "baseline": {
+        "result": "not compared",
+        "reason": "missing Chromium headless shell in candidate run"
+      }
     },
     {
       "name": "upstream-oracle.spec.ts >> finishes a GM Oracle reader when abort races with a transport EOF",
-      "location": "e2e/upstream-oracle.spec.ts:461:1"
+      "location": "e2e/upstream-oracle.spec.ts:461:1",
+      "baseline": {
+        "result": "not compared",
+        "reason": "missing Chromium headless shell in candidate run"
+      }
     },
     {
       "name": "upstream-oracle.spec.ts >> provides an executable html2canvas resource fixture to the upstream loader",
-      "location": "e2e/upstream-oracle.spec.ts:68:1"
+      "location": "e2e/upstream-oracle.spec.ts:68:1",
+      "baseline": {
+        "result": "not compared",
+        "reason": "missing Chromium headless shell in candidate run"
+      }
     },
     {
       "name": "upstream-oracle.spec.ts >> records deterministic cookie, notification, and clipboard GM behavior",
-      "location": "e2e/upstream-oracle.spec.ts:139:1"
+      "location": "e2e/upstream-oracle.spec.ts:139:1",
+      "baseline": {
+        "result": "not compared",
+        "reason": "missing Chromium headless shell in candidate run"
+      }
     },
     {
       "name": "upstream-oracle.spec.ts >> records one GM stream abort and preserves the terminal outcome after its timeout deadline",
-      "location": "e2e/upstream-oracle.spec.ts:410:1"
+      "location": "e2e/upstream-oracle.spec.ts:410:1",
+      "baseline": {
+        "result": "not compared",
+        "reason": "missing Chromium headless shell in candidate run"
+      }
     },
     {
       "name": "upstream-oracle.spec.ts >> rejects unknown upstream resources instead of silently returning empty text",
-      "location": "e2e/upstream-oracle.spec.ts:115:1"
+      "location": "e2e/upstream-oracle.spec.ts:115:1",
+      "baseline": {
+        "result": "not compared",
+        "reason": "missing Chromium headless shell in candidate run"
+      }
     },
     {
       "name": "upstream-oracle.spec.ts >> renders upstream FAB, main panel and Settings in isolated Chromium",
-      "location": "e2e/upstream-oracle.spec.ts:286:1"
+      "location": "e2e/upstream-oracle.spec.ts:286:1",
+      "baseline": {
+        "result": "not compared",
+        "reason": "missing Chromium headless shell in candidate run"
+      }
     },
     {
       "name": "upstream-oracle.spec.ts >> seeds and records deterministic GM storage, tab-opening, download, and network behavior",
-      "location": "e2e/upstream-oracle.spec.ts:194:1"
+      "location": "e2e/upstream-oracle.spec.ts:194:1",
+      "baseline": {
+        "result": "not compared",
+        "reason": "missing Chromium headless shell in candidate run"
+      }
     },
     {
       "name": "visual-oracle.spec.ts >> matches the upstream Settings shared structure before native upgrades",
-      "location": "e2e/visual-oracle.spec.ts:315:1"
+      "location": "e2e/visual-oracle.spec.ts:315:1",
+      "baseline": {
+        "result": "failed",
+        "evidence": "interrupted batch error-context",
+        "artifact": "visual-oracle-matches-the--0a70e-ture-before-native-upgrades"
+      }
     },
     {
       "name": "visual-oracle.spec.ts >> matches the upstream in-flight streaming conversation surface",
-      "location": "e2e/visual-oracle.spec.ts:1267:1"
+      "location": "e2e/visual-oracle.spec.ts:1267:1",
+      "baseline": {
+        "result": "failed",
+        "evidence": "interrupted batch error-context",
+        "artifact": "visual-oracle-matches-the--11929-eaming-conversation-surface"
+      }
     },
     {
       "name": "visual-oracle.spec.ts >> matches the upstream completed conversation surface",
-      "location": "e2e/visual-oracle.spec.ts:1011:1"
+      "location": "e2e/visual-oracle.spec.ts:1011:1",
+      "baseline": {
+        "result": "failed",
+        "evidence": "interrupted batch error-context",
+        "artifact": "visual-oracle-matches-the--1698b-pleted-conversation-surface"
+      }
     },
     {
       "name": "visual-oracle.spec.ts >> matches the upstream pending site-save scope before pinning a provider draft",
-      "location": "e2e/visual-oracle.spec.ts:860:1"
+      "location": "e2e/visual-oracle.spec.ts:860:1",
+      "baseline": {
+        "result": "failed",
+        "evidence": "interrupted batch error-context",
+        "artifact": "visual-oracle-matches-the--3eda9-re-pinning-a-provider-draft"
+      }
     },
     {
       "name": "visual-oracle.spec.ts >> matches the upstream empty page Agent geometry and pixels",
-      "location": "e2e/visual-oracle.spec.ts:192:1"
+      "location": "e2e/visual-oracle.spec.ts:192:1",
+      "baseline": {
+        "result": "failed",
+        "evidence": "interrupted batch error-context",
+        "artifact": "visual-oracle-matches-the--40aaf-e-Agent-geometry-and-pixels"
+      }
     },
     {
       "name": "visual-oracle.spec.ts >> matches the upstream completed tool-call conversation surface",
-      "location": "e2e/visual-oracle.spec.ts:1120:1"
+      "location": "e2e/visual-oracle.spec.ts:1120:1",
+      "baseline": {
+        "result": "failed",
+        "evidence": "interrupted batch error-context",
+        "artifact": "visual-oracle-matches-the--417ad-l-call-conversation-surface"
+      }
     },
     {
       "name": "visual-oracle.spec.ts >> matches upstream critical surfaces in desktop-dark",
-      "location": "e2e/visual-oracle.spec.ts:1347:3"
+      "location": "e2e/visual-oracle.spec.ts:1347:3",
+      "baseline": {
+        "result": "failed",
+        "evidence": "separate three-test JSON report"
+      }
     },
     {
       "name": "visual-oracle.spec.ts >> matches upstream critical surfaces in mobile-light",
-      "location": "e2e/visual-oracle.spec.ts:1347:3"
+      "location": "e2e/visual-oracle.spec.ts:1347:3",
+      "baseline": {
+        "result": "failed",
+        "evidence": "separate three-test JSON report"
+      }
     },
     {
       "name": "visual-oracle.spec.ts >> matches upstream critical surfaces in mobile-dark",
-      "location": "e2e/visual-oracle.spec.ts:1347:3"
+      "location": "e2e/visual-oracle.spec.ts:1347:3",
+      "baseline": {
+        "result": "failed",
+        "evidence": "separate three-test JSON report"
+      }
     }
-  ]
+  ],
+  "baseline_comparison": {
+    "commit": "e0068ef6f66a07ac05a35a9ba83319192d26ef20",
+    "workers": 2,
+    "failed": 47,
+    "not_compared": 9,
+    "evidence": "44 failed error-context files from an interrupted batch and 3 failures in a separate JSON report.",
+    "test_files": "Candidate settings and reflection-permissions tests were used in the batch against the baseline build.",
+    "limitation": "Failure causes were not exhaustively matched. The isolated Native Companion case failed at installation on baseline and at an approval assertion in the candidate."
+  }
 }

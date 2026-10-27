@@ -151,6 +151,66 @@ test("keeps the complete settings flow aligned at options widths", async ({
   }
 });
 
+// The side panel clips long sections at its scroll container. Capture overlapping
+// viewport slices as well as the existing section screenshot, so their lower
+// content is compared on Linux without changing the unverified macOS baselines.
+async function expectNarrowSectionSlices(page: Page, name: string, sectionKey: string) {
+  const body = page.locator(".wa-settings-body");
+  const bounds = await body.evaluate((element, key) => {
+    const section = element.querySelector<HTMLElement>(`[data-settings-section="${key}"]`);
+    const discovery = element.querySelector<HTMLElement>(".wa-settings-discovery");
+    if (!section || !discovery) throw new Error(`Missing narrow settings section: ${key}`);
+    const bodyRect = element.getBoundingClientRect();
+    const sectionRect = section.getBoundingClientRect();
+    const start = sectionRect.top - bodyRect.top + element.scrollTop;
+    const end = sectionRect.bottom - bodyRect.top + element.scrollTop;
+    const stickyHeight = discovery.getBoundingClientRect().height;
+    const step = element.clientHeight - stickyHeight - 100;
+    if (step <= 0) throw new Error("Settings viewport is too small for overlapping screenshots");
+    const first = Math.max(0, Math.floor(start - stickyHeight - 8));
+    const last = Math.min(
+      element.scrollHeight - element.clientHeight,
+      Math.ceil(end - element.clientHeight),
+    );
+    return { start, end, first, last, step };
+  }, sectionKey);
+  let previousEnd = bounds.start;
+  let index = 0;
+  for (let offset = bounds.first; ; offset = Math.min(offset + bounds.step, bounds.last)) {
+    await body.evaluate((element, scrollTop) => {
+      element.scrollTop = scrollTop;
+    }, offset);
+    const visible = await body.evaluate((element, key) => {
+      const section = element.querySelector<HTMLElement>(`[data-settings-section="${key}"]`);
+      const discovery = element.querySelector<HTMLElement>(".wa-settings-discovery");
+      if (!section || !discovery) throw new Error(`Missing narrow settings section: ${key}`);
+      const bodyRect = element.getBoundingClientRect();
+      const sectionRect = section.getBoundingClientRect();
+      return {
+        top: Math.max(
+          sectionRect.top - bodyRect.top + element.scrollTop,
+          discovery.getBoundingClientRect().bottom - bodyRect.top + element.scrollTop,
+        ),
+        bottom: Math.min(
+          sectionRect.bottom - bodyRect.top + element.scrollTop,
+          element.clientHeight + element.scrollTop,
+        ),
+        scrollTop: element.scrollTop,
+      };
+    }, sectionKey);
+    expect(visible.top).toBeLessThanOrEqual(previousEnd + 1);
+    expect(visible.bottom).toBeGreaterThan(visible.top);
+    await expect(body).toHaveScreenshot(`settings-${name}-narrow-scroll-${++index}.png`, {
+      animations: "disabled",
+      maxDiffPixelRatio: 0.002,
+    });
+    expect(await body.evaluate((element) => element.scrollTop)).toBeCloseTo(visible.scrollTop, 0);
+    previousEnd = visible.bottom;
+    if (offset >= bounds.last) break;
+  }
+  expect(previousEnd).toBeGreaterThanOrEqual(bounds.end - 1);
+}
+
 test("keeps every settings section in the narrow side panel", async ({ extension }, testInfo) => {
   const sidepanel = await extension.openExtensionPage("sidepanel.html");
   try {
@@ -159,25 +219,60 @@ test("keeps every settings section in the narrow side panel", async ({ extension
       .getByRole("button", { name: "设置", exact: true })
       .click();
     const categories = [
-      ["概览", "配置状态", "status"],
-      ["模型", "模型与 API", "provider"],
-      ["Agent 与安全", "能力开关", "capabilities"],
-      ["交互", "快捷键与标注", "shortcuts"],
-      ["自定义扩展", "自定义扩展", "extensions"],
-      ["任务", "定时任务", undefined],
-      ["服务与备份", "服务与备份", undefined],
+      { category: "概览", section: "配置状态", keys: ["status"], snapshot: "status" },
+      {
+        category: "模型",
+        section: "模型与 API",
+        keys: ["provider", "native-provider"],
+        snapshot: "provider",
+      },
+      {
+        category: "Agent 与安全",
+        section: "能力开关",
+        keys: ["capabilities", "native-permissions", "browser-control"],
+        snapshot: "capabilities",
+      },
+      {
+        category: "交互",
+        section: "快捷键与标注",
+        keys: ["appearance", "shortcuts", "conversation-export", "trajectory", "reflections"],
+        snapshot: "shortcuts",
+      },
+      {
+        category: "自定义扩展",
+        section: "自定义扩展",
+        keys: ["extensions", "page-extensions", "page-source-control"],
+        snapshot: "extensions",
+      },
+      { category: "任务", section: "定时任务", keys: ["runtime"], snapshot: undefined },
+      {
+        category: "服务与备份",
+        section: "服务与备份",
+        keys: ["services", "apps-runtime", "native-services"],
+        snapshot: undefined,
+      },
     ] as const;
     const navigation = sidepanel.getByRole("navigation", { name: "设置分类" });
     for (const width of [360, 480, 600]) {
       await sidepanel.setViewportSize({ width, height: 900 });
-      for (const [category, section, snapshot] of categories) {
+      await expect(sidepanel.getByRole("navigation", { name: "Web Assist 导航" })).toBeVisible();
+      for (const { category, section, keys, snapshot } of categories) {
         await navigation.getByRole("button", { name: category, exact: true }).click();
         await expectSettingsFit(sidepanel, [section], false);
+        for (const key of keys) {
+          await expect(sidepanel.locator(`[data-settings-section="${key}"]`)).toBeVisible();
+        }
         if (width === 360 && snapshot) {
           await expect(sidepanel.getByRole("region", { name: section })).toHaveScreenshot(
             `settings-${snapshot}-narrow.png`,
             { animations: "disabled", maxDiffPixelRatio: 0.002 },
           );
+          if (
+            process.platform === "linux" &&
+            ["provider", "capabilities", "extensions"].includes(snapshot)
+          ) {
+            await expectNarrowSectionSlices(sidepanel, snapshot, snapshot);
+          }
         }
         if (category === "概览") {
           const statusTops = await sidepanel
@@ -211,6 +306,7 @@ test("keeps every settings section in the narrow side panel", async ({ extension
           if (!(await details.evaluate((element) => element.hasAttribute("open")))) {
             await details.locator("summary").first().click();
           }
+          await expectSettingsFit(sidepanel, [section], false);
           const geometry = await sidepanel.evaluate(() => {
             const root = document.querySelector<HTMLElement>("#root")?.shadowRoot ?? document;
             const companionStatus = root.querySelector<HTMLElement>(
