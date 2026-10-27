@@ -26,7 +26,9 @@ async function selectCaptureRegion(page: import("@playwright/test").Page): Promi
 
 test("captures a nonblank visible page and attaches the selected region to the Agent", async ({
   extension,
+  providerServer,
 }) => {
+  await extension.configureProvider(providerServer.primaryUrl);
   await extension.page.keyboard.press("Alt+s");
 
   const dialog = extension.page.getByRole("dialog", { name: "区域截图" });
@@ -80,7 +82,7 @@ test("captures a nonblank visible page and attaches the selected region to the A
 
 test("routes an Agent screenshot to the open Inline conversation", async ({ extension }) => {
   await selectText(extension.page, "h1");
-  await extension.page.getByRole("button", { name: "询问 Inline Agent" }).click();
+  await extension.page.getByRole("button", { name: "问 Agent" }).click();
   const inline = extension.page.getByRole("dialog", { name: "Inline Agent" });
   await expect(inline).toBeVisible();
 

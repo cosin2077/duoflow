@@ -266,7 +266,7 @@ test("renders and resumes structured input within the originating Inline convers
     steps: 8,
   });
   await extension.page.mouse.up();
-  await extension.page.getByRole("button", { name: "询问 Inline Agent" }).click();
+  await extension.page.getByRole("button", { name: "问 Agent" }).click();
   const inline = extension.page.getByRole("dialog", { name: "Inline Agent" });
   await inline.getByRole("textbox", { name: "围绕选区提问" }).fill("INLINE_INPUT_REQUEST");
   await inline.getByRole("button", { name: "发送 Inline 问题" }).click();

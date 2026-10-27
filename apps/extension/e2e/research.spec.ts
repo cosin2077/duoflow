@@ -228,22 +228,31 @@ test("matches the upstream clip-library geometry on desktop and narrow viewports
   );
   await library.screenshot({ path: testInfo.outputPath("clip-library-desktop.png") });
 
+  // The page panel sizes itself when it opens, so the narrow layout has to open at that width.
+  await extension.page.getByRole("button", { name: "关闭工作台" }).click();
+  await extension.page.getByRole("button", { name: "关闭 Web Assist" }).click();
   await extension.page.setViewportSize({ width: 390, height: 844 });
+  await openAgent(extension.page);
+  await extension.page.getByRole("button", { name: "工作台" }).click();
+  await extension.page.getByRole("tab", { name: "摘录" }).click();
+  const narrowLibrary = extension.page.getByRole("dialog", { name: "工作台" });
+  const narrowAction = narrowLibrary.getByRole("button", { name: "定位原文：Web Assist E2E" });
+  await expect(narrowLibrary).toBeVisible();
   await expect
     .poll(async () => {
-      const bounds = await action.boundingBox();
+      const bounds = await narrowAction.boundingBox();
       return bounds ? [bounds.width, bounds.height] : [];
     })
     .toEqual([44, 44]);
-  expect(await library.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(
-    true,
-  );
-  const narrowBounds = await library.boundingBox();
+  expect(
+    await narrowLibrary.evaluate((element) => element.scrollWidth <= element.clientWidth),
+  ).toBe(true);
+  const narrowBounds = await narrowLibrary.boundingBox();
   expect(narrowBounds?.x).toBeGreaterThanOrEqual(8);
   expect(narrowBounds?.y).toBeGreaterThanOrEqual(8);
   expect((narrowBounds?.x ?? 0) + (narrowBounds?.width ?? 0)).toBeLessThanOrEqual(382);
   expect((narrowBounds?.y ?? 0) + (narrowBounds?.height ?? 0)).toBeLessThanOrEqual(836);
-  await library.screenshot({ path: testInfo.outputPath("clip-library-narrow.png") });
+  await narrowLibrary.screenshot({ path: testInfo.outputPath("clip-library-narrow.png") });
 });
 
 test("translates a selection inline, restores its marker, and promotes the result", async ({
@@ -311,10 +320,10 @@ test("renders the Inline Agent card with the reference interaction model", async
   extension,
 }, testInfo) => {
   await selectText(extension.page, "h1");
-  await extension.page.getByRole("button", { name: "询问 Inline Agent" }).click();
+  await extension.page.getByRole("button", { name: "问 Agent" }).click();
   const inline = extension.page.getByRole("dialog", { name: "Inline Agent" });
   await expect(inline).toBeVisible();
-  await expect(inline.getByRole("heading", { name: "问 Agent" })).toBeVisible();
+  await expect(inline.getByRole("heading", { name: "选区对话，不是当前主会话" })).toBeVisible();
   await expect(inline.getByRole("button", { name: "发送 Inline 问题" })).toBeDisabled();
   await extension.page.screenshot({ path: testInfo.outputPath("inline-agent-card.png") });
 });
@@ -324,7 +333,7 @@ test("restores an unsent Inline question from its persisted page anchor after re
 }) => {
   const question = "刷新后继续追问这段内容";
   await selectText(extension.page, "h1");
-  await extension.page.getByRole("button", { name: "询问 Inline Agent" }).click();
+  await extension.page.getByRole("button", { name: "问 Agent" }).click();
 
   const inline = extension.page.getByRole("dialog", { name: "Inline Agent" });
   const composer = inline.getByRole("textbox", { name: "围绕选区提问" });
@@ -353,7 +362,7 @@ test("continues and deletes an Inline anchor from its text hover strip", async (
   const pageUrl = extension.page.url();
   const question = "保留并删除锚点会话";
   await selectText(extension.page, "h1");
-  await extension.page.getByRole("button", { name: "询问 Inline Agent" }).click();
+  await extension.page.getByRole("button", { name: "问 Agent" }).click();
   const inline = extension.page.getByRole("dialog", { name: "Inline Agent" });
   await inline.getByRole("textbox", { name: "围绕选区提问" }).fill(question);
   await expect
@@ -389,7 +398,7 @@ test("keeps Inline and translation actions at least 44px on narrow touch layouts
 }) => {
   await extension.page.setViewportSize({ width: 390, height: 844 });
   await selectText(extension.page, "h1");
-  await extension.page.getByRole("button", { name: "询问 Inline Agent" }).click();
+  await extension.page.getByRole("button", { name: "问 Agent" }).click();
   const inline = extension.page.getByRole("dialog", { name: "Inline Agent" });
   for (const control of [
     inline.getByRole("button", { name: "关闭 Inline Agent" }),

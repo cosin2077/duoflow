@@ -81,7 +81,7 @@ test("uses Inline ownership and returns to Main when Inline closes, without stop
   providerServer,
 }) => {
   await selectText(extension.page);
-  await extension.page.getByRole("button", { name: "询问 Inline Agent" }).click();
+  await extension.page.getByRole("button", { name: "问 Agent" }).click();
   const inline = extension.page.getByRole("dialog", { name: "Inline Agent" });
   await inline.getByRole("textbox", { name: "围绕选区提问" }).fill("POINTER_INLINE");
   await inline.getByRole("button", { name: "发送 Inline 问题" }).click();
