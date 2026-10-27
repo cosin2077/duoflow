@@ -7,14 +7,18 @@
   touch-action: none;
 }
 /* Snap after a drag slides to the nearer edge. Dragging itself stays immediate. */
-.wa-fab-anchor[data-snapping] {
+.wa-fab-anchor[data-snapping],
+.wa-fab-anchor[data-snapping]:not([data-expanded]) {
   transition:
-    left 0.22s cubic-bezier(0.2, 0.8, 0.2, 1),
-    top 0.22s cubic-bezier(0.2, 0.8, 0.2, 1);
+    left 0.28s cubic-bezier(0.2, 0.8, 0.2, 1),
+    top 0.28s cubic-bezier(0.2, 0.8, 0.2, 1),
+    opacity 180ms var(--af-ease, ease-out),
+    transform 180ms var(--af-ease, ease-out) !important;
 }
 @media (prefers-reduced-motion: reduce) {
-  .wa-fab-anchor[data-snapping] {
-    transition: none;
+  .wa-fab-anchor[data-snapping],
+  .wa-fab-anchor[data-snapping]:not([data-expanded]) {
+    transition: none !important;
   }
 }
 
@@ -447,7 +451,7 @@
   opacity: 0;
   transition: none;
 }
-.wa-fab-anchor:not([data-expanded]) {
+.wa-fab-anchor:not([data-expanded]):not([data-snapping]) {
   transition:
     opacity 180ms var(--af-ease, ease-out),
     transform 180ms var(--af-ease, ease-out);

@@ -37,7 +37,7 @@ test("saves global settings from real controls and reveals AnySearch without a d
           .agent.showAdvancedSettings,
     )
     .toBe(true);
-  const key = options.getByLabel("AnySearch API Key", { exact: true });
+  const key = options.getByLabel("搜索 API Key", { exact: true });
   await key.fill("fixture-search-key");
   await key.blur();
   await expect
@@ -47,11 +47,11 @@ test("saves global settings from real controls and reveals AnySearch without a d
           .services.search.apiKey,
     )
     .toBe("fixture-search-key");
-  await options.getByRole("button", { name: "显示 AnySearch API Key" }).click();
+  await options.getByRole("button", { name: "显示 搜索 API Key" }).click();
   await expect(key).toHaveAttribute("type", "text");
   await expect(key).toHaveValue("fixture-search-key");
-  await options.getByRole("button", { name: "隐藏 AnySearch API Key" }).click();
-  await expect(options.getByRole("button", { name: "清除 AnySearch API Key" })).toHaveCount(0);
+  await options.getByRole("button", { name: "隐藏 搜索 API Key" }).click();
+  await expect(options.getByRole("button", { name: "清除 搜索 API Key" })).toHaveCount(0);
   const history = options.getByRole("combobox", { name: "压缩后的历史显示" });
   await history.click();
   await options.getByRole("option", { name: "完整历史", exact: true }).click();

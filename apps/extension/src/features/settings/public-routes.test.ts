@@ -87,6 +87,42 @@ describe("public settings RPC", () => {
     expect(store.getPublicSnapshot).not.toHaveBeenCalled();
   });
 
+  it("accepts the side panel, which has no content document", async () => {
+    const { messageRoute, store } = route();
+
+    await expect(
+      messageRoute(
+        request("settings.public.patch", { patch: { agent: { extensionEnabled: false } } }),
+        sender({
+          url: "chrome-extension://extension-id/sidepanel.html",
+          tab: undefined,
+          documentId: undefined,
+          frameId: undefined,
+        }),
+      ),
+    ).resolves.toMatchObject({ ok: true });
+    expect(store.savePublicSettings).toHaveBeenCalledWith(
+      expect.objectContaining({ agent: expect.objectContaining({ extensionEnabled: false }) }),
+    );
+  });
+
+  it("rejects another extension page before storage access", async () => {
+    const { messageRoute, store } = route();
+
+    await expect(
+      messageRoute(
+        request("settings.public.get"),
+        sender({
+          url: "chrome-extension://someone-else/sidepanel.html",
+          tab: undefined,
+          documentId: undefined,
+          frameId: undefined,
+        }),
+      ),
+    ).resolves.toMatchObject({ ok: false, error: { code: "PERMISSION_DENIED" } });
+    expect(store.getPublicSnapshot).not.toHaveBeenCalled();
+  });
+
   it("validates a public patch and never dispatches privileged fields", async () => {
     const { messageRoute, store } = route();
 

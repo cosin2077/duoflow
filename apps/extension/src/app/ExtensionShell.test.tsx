@@ -1,11 +1,83 @@
 import "@testing-library/jest-dom/vitest";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { afterEach, expect, it } from "vitest";
+import { PageLayoutSettingsSchema } from "@web-assist/contracts";
+import { afterEach, expect, it, vi } from "vitest";
 
+import {
+  PublicSettingsSnapshotSchema,
+  type PublicShortcutSettings,
+} from "../features/settings/public";
 import { ExtensionShell } from "./ExtensionShell";
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
+
+it("toggles the page extension from the side-panel switch", async () => {
+  const user = userEvent.setup();
+  const snapshot = (extensionEnabled: boolean) =>
+    PublicSettingsSnapshotSchema.parse({
+      status: {
+        providerConfigured: false,
+        enhancedControlEnabled: false,
+        companionEnabled: false,
+        driveConfigured: false,
+      },
+      agent: {
+        historyDisplayMode: "context",
+        uiMode: "full",
+        extensionEnabled,
+        settingsDensity: "medium",
+        desktopNotifications: true,
+        skipSettingsCloseConfirmation: false,
+      },
+      capabilities: {
+        showUsageStats: false,
+        agentOperationPointerEnabled: true,
+        agentOperationPointerPace: "normal",
+      },
+      shortcuts: {
+        panel: "a",
+        translate: "alt+t",
+        highlight: "alt+y",
+        note: "alt+n",
+        screenshot: "alt+s",
+        screenshotMode: "page",
+        highlightEngine: "mark",
+        highlightColor: "yellow",
+        noteColor: "blue",
+      } satisfies PublicShortcutSettings,
+      pageLayout: PageLayoutSettingsSchema.parse({}),
+    });
+  const sendMessage = vi.fn(async (request: { id: string; method: string }) => ({
+    version: 1,
+    id: request.id,
+    ok: true,
+    value: snapshot(request.method === "settings.public.patch" ? false : true),
+  }));
+  vi.stubGlobal("chrome", { runtime: { sendMessage } });
+  render(
+    <ExtensionShell
+      defaultView="chat"
+      chat={<p>对话</p>}
+      runs={<p>任务</p>}
+      source={<p>源码</p>}
+    />,
+  );
+  const power = await screen.findByRole("switch", { name: "关闭 Web Assist" });
+  expect(power).toHaveAttribute("aria-checked", "true");
+  await user.click(power);
+  const switched = await screen.findByRole("switch", { name: "打开 Web Assist" });
+  expect(switched).toHaveAttribute("aria-checked", "false");
+  expect(sendMessage).toHaveBeenCalledWith(
+    expect.objectContaining({
+      method: "settings.public.patch",
+      params: { patch: { agent: { extensionEnabled: false } } },
+    }),
+  );
+});
 
 it("retains the current editor when viewing tasks and returning to chat", async () => {
   const user = userEvent.setup();

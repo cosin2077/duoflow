@@ -11,7 +11,7 @@ import type {
   ToolCall,
 } from "@web-assist/contracts";
 import { ArrowRightLeft } from "lucide-react";
-import { type PointerEventHandler, type ReactNode, useState } from "react";
+import { type PointerEventHandler, type ReactNode, useCallback, useState } from "react";
 import type { ResolvedArtifact } from "../artifacts/service";
 import type { ClipEntry } from "../research/clips";
 import type { ApprovalScope } from "../tools/approval-scope";
@@ -36,6 +36,7 @@ import {
   PROVIDER_ONBOARDING_ACTION,
   PROVIDER_ONBOARDING_HINT,
   PROVIDER_ONBOARDING_TITLE,
+  providerOnboardingPermissions,
 } from "./provider-onboarding";
 import type { UserInputChange } from "./UserInputCard";
 import { useConversationDraftState } from "./use-conversation-draft";
@@ -117,6 +118,7 @@ export interface ChatShellProps {
   onRemoveQueued?: ((id: QueuedInstructionId) => void) | undefined;
   onReorderQueue?: ((ids: QueuedInstructionId[]) => void) | undefined;
   onStop?: (() => void) | undefined;
+  confirmStop?: boolean;
   onSwitchToMiniHud?: (() => void) | undefined;
   stopping?: boolean;
   onRegenerate?: ((message: CanonicalMessage) => MessageActionResult) | undefined;
@@ -147,6 +149,8 @@ export interface ChatShellProps {
       })
     | undefined;
   usageLimits?: { maxTurns: number; contextWindow: number } | undefined;
+  selectionText?: string | undefined;
+  onClearSelection?: (() => void) | undefined;
 }
 
 const active: RunStatus[] = ["running", "waiting_model", "waiting_tool", "waiting_document"];
@@ -233,6 +237,7 @@ export function ChatShell({
   onRemoveQueued,
   onReorderQueue,
   onStop,
+  confirmStop = false,
   onSwitchToMiniHud,
   stopping = false,
   onRegenerate,
@@ -254,7 +259,15 @@ export function ChatShell({
   onDeleteClip,
   usage,
   usageLimits,
+  selectionText,
+  onClearSelection,
 }: ChatShellProps) {
+  const [confirmingStop, setConfirmingStop] = useState(false);
+  const handleStopClick = useCallback(() => {
+    if (!onStop) return;
+    if (confirmStop) setConfirmingStop(true);
+    else onStop();
+  }, [confirmStop, onStop]);
   const [followRequest, setFollowRequest] = useState(0);
   const [searchTarget, setSearchTarget] = useState<
     { messageId: CanonicalMessage["id"]; request: number } | undefined
@@ -304,7 +317,7 @@ export function ChatShell({
       : undefined;
   return (
     <section
-      className={`wa-chat-shell${attachmentDrop.dragging ? " is-attachment-dragging" : ""}${taskVerification ? " has-task-verification" : ""}`}
+      className={`wa-chat-shell${attachmentDrop.dragging ? " is-attachment-dragging" : ""}${providerNotConfigured ? " has-provider-onboarding" : ""}${taskVerification ? " has-task-verification" : ""}`}
       aria-label="Web Assist 对话"
       {...attachmentDrop.handlers}
       onKeyDown={(event) => {
@@ -515,10 +528,30 @@ export function ChatShell({
           ) : null}
         </div>
       </header>
+      {selectionText ? (
+        <div className="wa-selection-context-bar" role="status">
+          <span className="wa-selection-context-text">已选中：{selectionText}</span>
+          {onClearSelection ? (
+            <button
+              type="button"
+              className="wa-selection-context-clear"
+              title="清除选中上下文"
+              aria-label="清除选中上下文"
+              onClick={onClearSelection}
+            >
+              <WebAssistIcon name="x" aria-hidden="true" />
+            </button>
+          ) : null}
+        </div>
+      ) : null}
       {providerNotConfigured ? (
         <div className="wa-sidepanel-onboarding" role="status">
           <strong>{PROVIDER_ONBOARDING_TITLE}</strong>
           <span>{PROVIDER_ONBOARDING_HINT}</span>
+          <details className="wa-onboarding-permissions">
+            <summary>权限说明</summary>
+            <p>{providerOnboardingPermissions()}</p>
+          </details>
           {onOpenSettings ? (
             <button type="button" onClick={onOpenSettings}>
               {PROVIDER_ONBOARDING_ACTION}
@@ -542,7 +575,7 @@ export function ChatShell({
             </button>
           ) : null}
           {onStop && active.includes(status) ? (
-            <button type="button" onClick={onStop} disabled={stopping}>
+            <button type="button" onClick={handleStopClick} disabled={stopping}>
               停止任务
             </button>
           ) : null}
@@ -710,7 +743,7 @@ export function ChatShell({
             {...(onModel === undefined ? {} : { onModel })}
             onNewConversation={onNewConversation}
             onCompact={onCompact}
-            onStop={onStop}
+            onStop={onStop ? handleStopClick : undefined}
           />
         ) : !providerNotConfigured && !editorDisabled ? (
           <div className="wa-composer wa-composer-loading">
@@ -730,6 +763,38 @@ export function ChatShell({
           </div>
         ) : null}
       </div>
+      {confirmingStop ? (
+        <div className="wa-confirm-backdrop" role="presentation">
+          <div
+            className="wa-confirm-dialog"
+            role="alertdialog"
+            aria-modal="true"
+            aria-label="确认停止"
+            aria-describedby="wa-confirm-message"
+          >
+            <p id="wa-confirm-message">确认停止当前任务？已生成内容和未发送附件会保留。</p>
+            <div className="wa-confirm-actions">
+              <button
+                type="button"
+                data-confirm-cancel
+                onClick={() => setConfirmingStop(false)}
+              >
+                取消
+              </button>
+              <button
+                type="button"
+                className="is-danger"
+                onClick={() => {
+                  setConfirmingStop(false);
+                  onStop?.();
+                }}
+              >
+                确认停止
+              </button>
+            </div>
+          </div>
+        </div>
+      ) : null}
     </section>
   );
 }
