@@ -337,127 +337,130 @@ export function SettingsShell({
             )}
           </div>
         ) : (
-          <div className="wa-settings-shell-body">
-            <section className="wa-settings-shell-status" aria-label="配置状态">
-              <strong>{settings.status.providerConfigured ? "模型已配置" : "模型未配置"}</strong>
-              <span>
-                {settings.status.enhancedControlEnabled ? "增强页面控制已启用" : "基础页面控制"}
-              </span>
-              <span>
-                {settings.status.companionEnabled ? "Native Companion 已授权" : "未授权 Companion"}
-              </span>
-            </section>
-
-            <section className="wa-settings-shell-section" aria-labelledby="page-settings-title">
-              <header className="wa-section-heading">
-                <WebAssistIcon name="settings" aria-hidden="true" />
-                <h2 id="page-settings-title">当前页面设置</h2>
-              </header>
-              <fieldset className="wa-settings-shell-density">
-                <legend>界面模式</legend>
-                {(["full", "mini"] as const).map((mode) => (
-                  <button
-                    key={mode}
-                    type="button"
-                    aria-pressed={settings.agent.uiMode === mode}
-                    onClick={() => patch({ agent: { uiMode: mode } })}
-                  >
-                    {mode === "full" ? "完整面板" : "迷你对话"}
-                  </button>
-                ))}
-                {settings.agent.uiMode === "mini" ? <span>所有网页都改用这种界面</span> : null}
-              </fieldset>
-              <fieldset className="wa-settings-shell-density">
-                <legend>界面密度</legend>
-                {(["compact", "medium", "spacious"] as const).map((density) => (
-                  <button
-                    key={density}
-                    type="button"
-                    aria-pressed={settings.agent.settingsDensity === density}
-                    onClick={() => patch({ agent: { settingsDensity: density } })}
-                  >
-                    {density === "compact" ? "紧凑" : density === "medium" ? "中等" : "宽松"}
-                  </button>
-                ))}
-              </fieldset>
-              <label className="wa-settings-shell-field" htmlFor="wa-shell-history-display">
-                <span>历史消息显示</span>
-                <Select
-                  id="wa-shell-history-display"
-                  aria-label="历史消息显示"
-                  value={settings.agent.historyDisplayMode}
-                  onChange={(value) =>
-                    patch({
-                      agent: {
-                        historyDisplayMode: value as "context" | "full",
-                      },
-                    })
-                  }
-                >
-                  <option value="context">上下文摘要</option>
-                  <option value="full">完整消息</option>
-                </Select>
-              </label>
-              <label className="wa-settings-shell-check">
-                <input
-                  type="checkbox"
-                  aria-label="显示使用统计"
-                  checked={settings.capabilities.showUsageStats}
-                  onChange={(event) =>
-                    patch({ capabilities: { showUsageStats: event.currentTarget.checked } })
-                  }
-                />
-                <span>显示使用统计</span>
-              </label>
-              <label className="wa-settings-shell-check">
-                <input
-                  type="checkbox"
-                  aria-label="显示 Agent 操作指针"
-                  checked={settings.capabilities.agentOperationPointerEnabled}
-                  onChange={(event) =>
-                    patch({
-                      capabilities: {
-                        agentOperationPointerEnabled: event.currentTarget.checked,
-                      },
-                    })
-                  }
-                />
-                <span>显示 Agent 操作指针</span>
-              </label>
-              <label className="wa-settings-shell-check">
-                <input
-                  type="checkbox"
-                  aria-label="桌面通知"
-                  checked={settings.agent.desktopNotifications}
-                  onChange={(event) =>
-                    patch({ agent: { desktopNotifications: event.currentTarget.checked } })
-                  }
-                />
-                <span>桌面通知</span>
-              </label>
-            </section>
-
-            <ShortcutsView
-              settings={publicShortcutSettings(settings.shortcuts)}
-              onSave={(next) => patch({ shortcuts: safeShortcutPatch(next) })}
-            />
-
-            {onDismissPage ? (
-              <section className="wa-settings-shell-section" aria-label="本页界面">
-                <button
-                  type="button"
-                  className="wa-settings-button"
-                  onClick={() => {
-                    closeAfterSave.current = false;
-                    setDismissConfirmation(true);
-                  }}
-                >
-                  关闭本页 Web Assist
-                </button>
-                <p>仅本页暂时隐藏，刷新后恢复；正在运行的任务继续执行。</p>
+          <>
+            <div className="wa-settings-shell-body">
+              <section className="wa-settings-shell-status" aria-label="配置状态">
+                <strong>{settings.status.providerConfigured ? "模型已配置" : "模型未配置"}</strong>
+                <span>
+                  {settings.status.enhancedControlEnabled ? "增强页面控制已启用" : "基础页面控制"}
+                </span>
+                <span>
+                  {settings.status.companionEnabled
+                    ? "Native Companion 已授权"
+                    : "未授权 Companion"}
+                </span>
               </section>
-            ) : null}
 
+              <section className="wa-settings-shell-section" aria-labelledby="page-settings-title">
+                <header className="wa-section-heading">
+                  <WebAssistIcon name="settings" aria-hidden="true" />
+                  <h2 id="page-settings-title">当前页面设置</h2>
+                </header>
+                <fieldset className="wa-settings-shell-density">
+                  <legend>界面模式</legend>
+                  {(["full", "mini"] as const).map((mode) => (
+                    <button
+                      key={mode}
+                      type="button"
+                      aria-pressed={settings.agent.uiMode === mode}
+                      onClick={() => patch({ agent: { uiMode: mode } })}
+                    >
+                      {mode === "full" ? "完整面板" : "迷你对话"}
+                    </button>
+                  ))}
+                  {settings.agent.uiMode === "mini" ? <span>所有网页都改用这种界面</span> : null}
+                </fieldset>
+                <fieldset className="wa-settings-shell-density">
+                  <legend>界面密度</legend>
+                  {(["compact", "medium", "spacious"] as const).map((density) => (
+                    <button
+                      key={density}
+                      type="button"
+                      aria-pressed={settings.agent.settingsDensity === density}
+                      onClick={() => patch({ agent: { settingsDensity: density } })}
+                    >
+                      {density === "compact" ? "紧凑" : density === "medium" ? "中等" : "宽松"}
+                    </button>
+                  ))}
+                </fieldset>
+                <label className="wa-settings-shell-field" htmlFor="wa-shell-history-display">
+                  <span>历史消息显示</span>
+                  <Select
+                    id="wa-shell-history-display"
+                    aria-label="历史消息显示"
+                    value={settings.agent.historyDisplayMode}
+                    onChange={(value) =>
+                      patch({
+                        agent: {
+                          historyDisplayMode: value as "context" | "full",
+                        },
+                      })
+                    }
+                  >
+                    <option value="context">上下文摘要</option>
+                    <option value="full">完整消息</option>
+                  </Select>
+                </label>
+                <label className="wa-settings-shell-check">
+                  <input
+                    type="checkbox"
+                    aria-label="显示使用统计"
+                    checked={settings.capabilities.showUsageStats}
+                    onChange={(event) =>
+                      patch({ capabilities: { showUsageStats: event.currentTarget.checked } })
+                    }
+                  />
+                  <span>显示使用统计</span>
+                </label>
+                <label className="wa-settings-shell-check">
+                  <input
+                    type="checkbox"
+                    aria-label="显示 Agent 操作指针"
+                    checked={settings.capabilities.agentOperationPointerEnabled}
+                    onChange={(event) =>
+                      patch({
+                        capabilities: {
+                          agentOperationPointerEnabled: event.currentTarget.checked,
+                        },
+                      })
+                    }
+                  />
+                  <span>显示 Agent 操作指针</span>
+                </label>
+                <label className="wa-settings-shell-check">
+                  <input
+                    type="checkbox"
+                    aria-label="桌面通知"
+                    checked={settings.agent.desktopNotifications}
+                    onChange={(event) =>
+                      patch({ agent: { desktopNotifications: event.currentTarget.checked } })
+                    }
+                  />
+                  <span>桌面通知</span>
+                </label>
+              </section>
+
+              <ShortcutsView
+                settings={publicShortcutSettings(settings.shortcuts)}
+                onSave={(next) => patch({ shortcuts: safeShortcutPatch(next) })}
+              />
+
+              {onDismissPage ? (
+                <section className="wa-settings-shell-section" aria-label="本页界面">
+                  <button
+                    type="button"
+                    className="wa-settings-button"
+                    onClick={() => {
+                      closeAfterSave.current = false;
+                      setDismissConfirmation(true);
+                    }}
+                  >
+                    关闭本页 Web Assist
+                  </button>
+                  <p>仅本页暂时隐藏，刷新后恢复；正在运行的任务继续执行。</p>
+                </section>
+              ) : null}
+            </div>
             <footer className={`wa-settings-shell-footer is-${saveState}`} role="status">
               <span>
                 {saveState === "saving"
@@ -480,7 +483,7 @@ export function SettingsShell({
                 关闭
               </button>
             </footer>
-          </div>
+          </>
         )}
       </div>
     </div>,

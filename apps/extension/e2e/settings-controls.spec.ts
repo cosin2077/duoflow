@@ -21,6 +21,46 @@ test("restores saved agent numeric fields after loading settings", async ({ exte
   }
 });
 
+test("keeps page settings icons and fields visible from both entry points", async ({
+  extension,
+}, testInfo) => {
+  const page = extension.page;
+  for (const width of [1280, 400]) {
+    await page.setViewportSize({ width, height: 900 });
+    await page.reload();
+    await page.getByRole("button", { name: "打开 Web Assist", exact: true }).click();
+    for (const entry of ["onboarding", "menu"]) {
+      if (entry === "onboarding")
+        await page.getByRole("button", { name: "连接模型", exact: true }).click();
+      else {
+        await page.getByRole("button", { name: "更多对话操作", exact: true }).click();
+        await page.getByRole("menuitem", { name: "打开设置", exact: true }).click();
+      }
+      const dialog = page.getByRole("dialog", { name: "页面设置", exact: true });
+      await expect(dialog).toBeVisible();
+      const sizes = await dialog.locator("svg").evaluateAll((icons) =>
+        icons.map((icon) => ({
+          width: icon.getBoundingClientRect().width,
+          height: icon.getBoundingClientRect().height,
+        })),
+      );
+      expect(sizes.length).toBeGreaterThan(1);
+      for (const size of sizes) {
+        expect(size.width).toBeLessThanOrEqual(32);
+        expect(size.height).toBeLessThanOrEqual(32);
+      }
+      await expect(
+        dialog.getByRole("button", { name: "打开完整设置", exact: true }),
+      ).toBeInViewport();
+      await page.screenshot({ path: testInfo.outputPath(`page-settings-${entry}-${width}.png`) });
+      await dialog.getByRole("button", { name: "关闭设置", exact: true }).click();
+      const confirmation = page.getByRole("alertdialog", { name: "确认关闭设置" });
+      if (await confirmation.isVisible())
+        await confirmation.getByRole("button", { name: "不再提醒", exact: true }).click();
+    }
+  }
+});
+
 test("keeps the composer inside the page panel at desktop and narrow sizes", async ({
   extension,
   providerServer,
