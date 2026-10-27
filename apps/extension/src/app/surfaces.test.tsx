@@ -324,7 +324,7 @@ describe("ProviderForm", () => {
             providers: { profiles: [] },
           }).agent
         }
-        search={{ apiKey: "" }}
+        search={{ provider: "anysearch", apiKey: "", endpoint: "" }}
         onAgentChange={() => undefined}
         onSearchSave={() => undefined}
         onConversationCount={async () => 0}
@@ -350,7 +350,7 @@ describe("ProviderForm", () => {
             providers: { profiles: [] },
           }).agent
         }
-        search={{ apiKey: "" }}
+        search={{ provider: "anysearch", apiKey: "", endpoint: "" }}
         onAgentChange={() => undefined}
         onSearchSave={() => undefined}
         onConversationCount={async () => 0}

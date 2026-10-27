@@ -245,9 +245,9 @@ export class DynamicWebSearch implements SearchProvider {
     return (await this.current()).batchSearch(input, signal);
   }
 
-  async getSubDomains(input: Parameters<SearchProvider["getSubDomains"]>[0]) {
-    SubDomainRequestSchema.parse(input);
-    return (await this.current()).getSubDomains();
+  async getSubDomains(input: Parameters<SearchProvider["getSubDomains"]>[0], signal: AbortSignal) {
+    const parsed = SubDomainRequestSchema.parse(input);
+    return (await this.current()).getSubDomains(parsed, signal);
   }
 
   async extract(input: Parameters<SearchProvider["extract"]>[0], signal: AbortSignal) {

@@ -1,13 +1,9 @@
-import { execFile } from "node:child_process";
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { promisify } from "node:util";
-import { chromium, type Page } from "@playwright/test";
-import { buildUpstreamInitScript } from "../e2e/oracle/upstream";
+import { chromium } from "@playwright/test";
 import { ProviderFixtureServer } from "../e2e/fixtures/provider-server";
-
-const execFileAsync = promisify(execFile);
+import { buildUpstreamInitScript } from "../e2e/oracle/upstream";
 
 interface ScreenshotItem {
   id: string;
@@ -30,9 +26,6 @@ async function main() {
   await server.start();
   const primaryUrl = server.primaryUrl;
   console.log(`Server started at ${primaryUrl}`);
-  server.primary.on("request", (req) => {
-    console.log(`[HTTP Request] ${req.method} ${req.url}`);
-  });
   server.agentResponder = ({ prompt, messages }) => {
     console.log(`[agentResponder prompt]: "${prompt}"`);
     console.log(`[agentResponder last message]:`, JSON.stringify(messages.at(-1)));
@@ -167,11 +160,13 @@ async function main() {
     evidenceList.push({
       id: "03_main_panel_empty",
       name: "主对话面板空状态（Empty State）",
-      description: "展开后的主面板：Header（Logo、标题、模型状态、操作按钮）、空状态欢迎区与提示词卡片、底栏 Composer",
+      description:
+        "展开后的主面板：Header（Logo、标题、模型状态、操作按钮）、空状态欢迎区与提示词卡片、底栏 Composer",
       extensionFile: "03_main_panel_empty_ext.png",
       upstreamFile: "03_main_panel_empty_upstream.png",
       status: "aligned",
-      notes: "结构一致：Header 包括 Logo + 标题 Web Assist + 归档/设置/最大化/关闭；空状态展示快捷 prompt 提示卡片；底栏含附件按钮、多行输入框、深度调研切换及发送按钮。",
+      notes:
+        "结构一致：Header 包括 Logo + 标题 Web Assist + 归档/设置/最大化/关闭；空状态展示快捷 prompt 提示卡片；底栏含附件按钮、多行输入框、深度调研切换及发送按钮。",
     });
 
     console.log("=== 6. Capturing Composer Typing State ===");
@@ -209,17 +204,28 @@ async function main() {
     if (!extHtml.includes("成本")) {
       console.log("extPanel snippet:", extHtml.slice(0, 500));
     }
-    await extPanel.locator("table").or(extPanel.locator(".wa-message-bubble")).first().waitFor({ timeout: 15000 });
-    await upPanel.locator("table").or(upPanel.locator(".pc-message")).first().waitFor({ timeout: 15000 });
+    await extPanel
+      .locator("table")
+      .or(extPanel.locator(".wa-message-bubble"))
+      .first()
+      .waitFor({ timeout: 15000 });
+    await upPanel
+      .locator("table")
+      .or(upPanel.locator(".pc-message"))
+      .first()
+      .waitFor({ timeout: 15000 });
     await extPage.waitForTimeout(600);
     await upPage.waitForTimeout(600);
 
     await extPanel.screenshot({ path: path.join(outputDir, "05_conversation_markdown_ext.png") });
-    await upPanel.screenshot({ path: path.join(outputDir, "05_conversation_markdown_upstream.png") });
+    await upPanel.screenshot({
+      path: path.join(outputDir, "05_conversation_markdown_upstream.png"),
+    });
     evidenceList.push({
       id: "05_conversation_markdown",
       name: "富文本 Markdown 与表格展示",
-      description: "模型回复渲染：GFM Markdown 表格、单元格转义与对齐、带代码高亮与复制按钮的代码块",
+      description:
+        "模型回复渲染：GFM Markdown 表格、单元格转义与对齐、带代码高亮与复制按钮的代码块",
       extensionFile: "05_conversation_markdown_ext.png",
       upstreamFile: "05_conversation_markdown_upstream.png",
       status: "aligned",
@@ -251,14 +257,18 @@ async function main() {
     const extSelbar = extPage.locator(".wa-selection-toolbar");
     const upSelbar = upPage.locator("#wa-sel-bar");
 
-    if (await extSelbar.count() > 0 && await extSelbar.first().isVisible()) {
-      await extSelbar.first().screenshot({ path: path.join(outputDir, "06_selection_toolbar_ext.png") });
+    if ((await extSelbar.count()) > 0 && (await extSelbar.first().isVisible())) {
+      await extSelbar
+        .first()
+        .screenshot({ path: path.join(outputDir, "06_selection_toolbar_ext.png") });
     } else {
       await extPage.screenshot({ path: path.join(outputDir, "06_selection_toolbar_ext.png") });
     }
 
-    if (await upSelbar.count() > 0 && await upSelbar.first().isVisible()) {
-      await upSelbar.first().screenshot({ path: path.join(outputDir, "06_selection_toolbar_upstream.png") });
+    if ((await upSelbar.count()) > 0 && (await upSelbar.first().isVisible())) {
+      await upSelbar
+        .first()
+        .screenshot({ path: path.join(outputDir, "06_selection_toolbar_upstream.png") });
     } else {
       await upPage.screenshot({ path: path.join(outputDir, "06_selection_toolbar_upstream.png") });
     }
@@ -286,7 +296,9 @@ async function main() {
       }
     }
 
-    const upSetBtn = upPanel.locator("#pc-settings-btn").or(upPanel.getByRole("button", { name: "打开设置" }));
+    const upSetBtn = upPanel
+      .locator("#pc-settings-btn")
+      .or(upPanel.getByRole("button", { name: "打开设置" }));
     if (await upSetBtn.isVisible()) {
       await upSetBtn.click();
     } else {
@@ -299,14 +311,20 @@ async function main() {
     await extPage.waitForTimeout(600);
     await upPage.waitForTimeout(600);
 
-    const extSettings = extPage.locator(".wa-settings-shell").or(extPage.locator('[role="dialog"]').filter({ hasText: /设置|API Base/ }));
+    const extSettings = extPage
+      .locator(".wa-settings-shell")
+      .or(extPage.locator('[role="dialog"]').filter({ hasText: /设置|API Base/ }));
     const upSettings = upPage.locator("#pc-settings");
 
     if (await extSettings.first().isVisible()) {
-      await extSettings.first().screenshot({ path: path.join(outputDir, "08_settings_provider_ext.png") });
+      await extSettings
+        .first()
+        .screenshot({ path: path.join(outputDir, "08_settings_provider_ext.png") });
     }
     if (await upSettings.isVisible()) {
-      await upSettings.screenshot({ path: path.join(outputDir, "08_settings_provider_upstream.png") });
+      await upSettings.screenshot({
+        path: path.join(outputDir, "08_settings_provider_upstream.png"),
+      });
     }
 
     evidenceList.push({
@@ -316,7 +334,8 @@ async function main() {
       extensionFile: "08_settings_provider_ext.png",
       upstreamFile: "08_settings_provider_upstream.png",
       status: "aligned",
-      notes: "字段排布、说明文案及失焦自动保存机制一致；Chrome 扩展版提供了更加清晰的 Combobox 及密码明密文切换支持。",
+      notes:
+        "字段排布、说明文案及失焦自动保存机制一致；Chrome 扩展版提供了更加清晰的 Combobox 及密码明密文切换支持。",
     });
 
     console.log("=== 10. Capturing Chrome Extension Native Upgrades ===");
@@ -333,7 +352,8 @@ async function main() {
       description: "Chrome 原生侧边栏支持（无需侵入网页 DOM，跨 Tab 保持任务）",
       extensionFile: "12_native_sidepanel_ext.png",
       status: "upgraded",
-      notes: "油猴受限于单页面上下文无法实现浏览器级原生侧边栏；Chrome 扩展提供原生 sidepanel.html，会话草稿与状态双向同步。",
+      notes:
+        "油猴受限于单页面上下文无法实现浏览器级原生侧边栏；Chrome 扩展提供原生 sidepanel.html，会话草稿与状态双向同步。",
     });
 
     // Native Options Page
@@ -349,7 +369,8 @@ async function main() {
       description: "独立全页配置中心，管理受限权限、本地存储、Prompt库与扩展运行时",
       extensionFile: "13_native_options_ext.png",
       status: "upgraded",
-      notes: "油猴仅能在浮层中展示简略设置；原生扩展拥有独立 options.html 页面，支持更完整的权限授权与备份管理。",
+      notes:
+        "油猴仅能在浮层中展示简略设置；原生扩展拥有独立 options.html 页面，支持更完整的权限授权与备份管理。",
     });
 
     // Write evidence JSON
