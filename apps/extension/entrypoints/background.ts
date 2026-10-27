@@ -3240,7 +3240,7 @@ export default defineBackground(() => {
 
   void settings.restrictToTrustedContexts().catch(() => undefined);
   void chrome.storage.session
-    ?.setAccessLevel?.({ accessLevel: "TRUSTED_AND_UNTRUSTED_CONTEXTS" })
+    ?.setAccessLevel?.({ accessLevel: "TRUSTED_CONTEXTS" })
     .catch(() => undefined);
   chrome.storage.onChanged.addListener((changes, areaName) => {
     if (areaName !== "local") return;

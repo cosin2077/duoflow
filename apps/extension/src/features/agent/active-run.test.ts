@@ -72,3 +72,38 @@ it("uses the background session proxy from a content script", async () => {
     runId: "run-next",
   });
 });
+
+it("uses the session proxy when Chrome exposes the API but rejects content-script access", async () => {
+  const denied = () => Promise.reject(new Error("Access to storage is not allowed"));
+  const get = vi.fn(denied);
+  const set = vi.fn(denied);
+  const remove = vi.fn(denied);
+  const sendMessage = vi.fn(async (message: { type: string }) =>
+    message.type === "wa.active-run.get" ? "run-restored" : true,
+  );
+  vi.stubGlobal("chrome", {
+    storage: { session: { get, set, remove } },
+    runtime: { sendMessage },
+  });
+
+  expect(await getActiveRun(7)).toBe("run-restored");
+  expect(sendMessage).toHaveBeenLastCalledWith({ type: "wa.active-run.get", tabId: 7 });
+  await setActiveRun(7, "run-next");
+  expect(sendMessage).toHaveBeenLastCalledWith({
+    type: "wa.active-run.set",
+    tabId: 7,
+    runId: "run-next",
+  });
+  await setActiveRun(7, undefined);
+  expect(sendMessage).toHaveBeenLastCalledWith({
+    type: "wa.active-run.set",
+    tabId: 7,
+    runId: undefined,
+  });
+  expect(get).toHaveBeenCalledOnce();
+  expect(set).toHaveBeenCalledOnce();
+  expect(remove).toHaveBeenCalledOnce();
+  expect(sendMessage).not.toHaveBeenCalledWith(
+    expect.objectContaining({ type: "wa.active-run.changed" }),
+  );
+});

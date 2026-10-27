@@ -210,7 +210,7 @@ N3 FAB 作为原生组件接入统一状态快照，复用 IndexedDB 会话的�
 针对实测与多 Agent 交叉核实中发现的 6 项体验与对齐细节进行了闭环优化与修复：
 1. **操作指针持久化与防闪烁**：移除未读取配置前过早的指针初始化，仅在设置启用时才加载；优化淡出动画延时，刷新页面时不再闪现。
 2. **FAB 左右吸附平滑过渡**：修复选择器优先级被 `:not([data-expanded])` 覆盖的动效阻断缺陷，吸附时赋予 `left/top` 0.28s `cubic-bezier(0.2, 0.8, 0.2, 1)` 丝滑过渡。
-3. **会话同步稳定性**：解决 MV3 Content Script 访问 `chrome.storage.session` 的上下文权限限制，Service Worker 初始化开启跨上下文访问，并在前端增加双重容错与 background 消息中继兜底，根除“无法同步当前会话”告警。
+3. **会话同步稳定性**：Content Script 无法直接访问 `chrome.storage.session` 时，使用 background 消息中继与异步响应完成同步。session 仍保持 `TRUSTED_CONTEXTS`，不会为修复同步问题向内容脚本开放其中的授权签名密钥或 Drive 备份密码。
 4. **任务停止二次确认**：在页面主面板与 Mini HUD 中完整对齐 upstream 停止任务二次确认弹窗交互（“确认停止当前任务？已生成内容和未发送附件会保留。”），支持取消与确认停止，防止用户误触打断长任务。
 5. **设置页面控件美化**：补齐协议（OpenAI / Anthropic / Gemini / DeepSeek 等）及搜索提供商的单选样式，封装为整洁优雅的 Segmented Choice Chips。
 6. **独立配置页（options.html）去弹层化**：移除单页设置中多余的黑色半透明遮罩与弹窗固定高度限制，重构为浅色背景、900px 居中卡片及页面级滚动，提供清晰舒适的独立配置中心体验。

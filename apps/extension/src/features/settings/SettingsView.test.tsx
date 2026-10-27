@@ -483,9 +483,7 @@ describe("SettingsView", () => {
 
     expect(search).toHaveAttribute("type", "text");
     expect(search).toHaveValue("search-secret");
-    expect(
-      screen.queryByRole("button", { name: "清除 搜索 API Key" }),
-    ).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "清除 搜索 API Key" })).not.toBeInTheDocument();
     expect(token).toHaveAttribute("type", "text");
   });
 
@@ -1025,7 +1023,10 @@ describe("SettingsView", () => {
       },
     });
     const restored = snapshot({
-      services: { ...initial.services, search: { provider: "anysearch", apiKey: "restored-secret", endpoint: "" } },
+      services: {
+        ...initial.services,
+        search: { provider: "anysearch", apiKey: "restored-secret", endpoint: "" },
+      },
     });
     const source = sourceFor(initial);
     const serverSource = serverSourceFor(restored);
@@ -1115,9 +1116,7 @@ describe("SettingsView", () => {
     expect(pageExtensions).toBeChecked();
   });
 
-  it(
-    "persists the complete browser Agent behavior settings",
-    async () => {
+  it("persists the complete browser Agent behavior settings", async () => {
     const initial = snapshot();
     const source = sourceFor(initial);
     const user = userEvent.setup();
@@ -1275,7 +1274,9 @@ describe("SettingsView", () => {
 
     await waitFor(() =>
       expect(source.saveServices).toHaveBeenLastCalledWith(
-        expect.objectContaining({ search: { provider: "anysearch", apiKey: "search-secret", endpoint: "" } }),
+        expect.objectContaining({
+          search: { provider: "anysearch", apiKey: "search-secret", endpoint: "" },
+        }),
       ),
     );
   }, 15_000);
