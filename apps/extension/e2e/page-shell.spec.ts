@@ -30,7 +30,10 @@ test("returns from Side Panel settings to the persistent task supervisor", async
 }) => {
   const sidepanel = await extension.openExtensionPage("sidepanel.html");
   try {
-    await sidepanel.getByRole("button", { name: "关闭设置" }).click();
+    await sidepanel
+      .getByRole("navigation", { name: "Web Assist 导航" })
+      .getByRole("button", { name: "任务", exact: true })
+      .click();
     await expect(sidepanel.getByRole("heading", { name: "浏览器任务" })).toBeVisible();
     await expect(sidepanel.getByRole("region", { name: "模型与 API" })).toHaveCount(0);
   } finally {

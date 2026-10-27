@@ -4107,6 +4107,17 @@ input:focus-visible,
   border-bottom: 0;
   padding-bottom: 0;
 }
+.wa-settings-sidepanel .wa-extension-master {
+  align-items: start;
+  min-height: 0;
+  padding-block: 8px 4px;
+}
+.wa-settings-sidepanel .wa-extension-master .wa-capability-copy > span {
+  display: block;
+  color: var(--wa-settings-muted);
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
 .wa-side-panel .wa-surface-bar {
   top: 2.45rem;
 }
@@ -4211,25 +4222,52 @@ input:focus-visible,
   flex-direction: column;
   align-items: stretch;
 }
-.wa-sidepanel-settings-actions {
-  display: flex;
-  flex: none;
-  flex-wrap: wrap;
-  justify-content: space-between;
-  gap: 6px;
-  padding: 6px 10px;
-  border-bottom: 1px solid var(--wa-line);
+.wa-settings-sidepanel .wa-settings-discovery {
+  gap: 0;
+  padding-top: 4px;
 }
-.wa-sidepanel-settings-actions button {
-  width: auto;
-  height: 30px;
-  padding: 0 8px;
-  font-size: 0.75rem;
+.wa-sidepanel-settings-tools {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 4px;
+  min-height: 28px;
+}
+.wa-sidepanel-tools-toggle,
+.wa-sidepanel-full-settings {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 26px;
+  border: 0;
+  border-radius: 6px;
+  padding: 0 6px;
+  color: var(--wa-settings-muted);
+  background: transparent;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.wa-sidepanel-tools-toggle svg {
+  width: 13px;
+  height: 13px;
+}
+.wa-sidepanel-tools-toggle[aria-expanded="true"],
+.wa-sidepanel-tools-toggle:hover,
+.wa-sidepanel-full-settings:hover {
+  color: var(--wa-settings-accent);
+  background: var(--wa-settings-accent-soft);
+}
+.wa-settings-sidepanel .wa-settings-toolbar {
+  margin-top: 6px;
+}
+.wa-settings-sidepanel .wa-save-footer[hidden] {
+  display: none;
 }
 .wa-task-context button,
 .wa-sidepanel-onboarding button,
 .wa-editor-handoff-notice button,
-.wa-sidepanel-settings-actions button,
 .wa-side-panel .wa-run-placeholder button {
   border: 1px solid var(--wa-line);
   border-radius: 8px;
@@ -4248,7 +4286,8 @@ input:focus-visible,
 .wa-task-context button:focus-visible,
 .wa-sidepanel-onboarding button:focus-visible,
 .wa-editor-handoff-notice button:focus-visible,
-.wa-sidepanel-settings-actions button:focus-visible,
+.wa-sidepanel-tools-toggle:focus-visible,
+.wa-sidepanel-full-settings:focus-visible,
 .wa-side-panel .wa-run-placeholder button:focus-visible {
   outline: 2px solid var(--wa-accent);
   outline-offset: 2px;
