@@ -108,7 +108,7 @@ test.describe("isolated Native Companion host", () => {
       });
     } else {
       await expect(extension.nativeCall("tts.speak", { text: " ", rate: 500 })).rejects.toThrow(
-        "Native Companion E2E request failed",
+        "Native Companion E2E request failed: NOT_FOUND: TTS is unavailable",
       );
     }
 
