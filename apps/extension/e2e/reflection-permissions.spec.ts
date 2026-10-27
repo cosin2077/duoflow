@@ -18,7 +18,7 @@ test("shares Inline permission with its promoted main conversation", async ({
   await page.mouse.down();
   await page.mouse.move(bounds.x + bounds.width - 3, bounds.y + bounds.height / 2, { steps: 8 });
   await page.mouse.up();
-  await page.getByRole("button", { name: "询问 Inline Agent" }).click();
+  await page.getByRole("button", { name: "问 Agent" }).click();
   const inline = page.getByRole("dialog", { name: "Inline Agent" });
   await inline.getByRole("button", { name: "会话运行权限：跟随全局设置" }).click();
   await page.getByRole("menuitemradio", { name: "自动执行", exact: true }).click();

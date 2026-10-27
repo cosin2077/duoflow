@@ -1,6 +1,6 @@
 import { expect, test } from "./fixtures/extension";
 
-test("registers the toolbar action and opens Settings as the Side Panel default", async ({
+test("registers the toolbar action and opens the Side Panel on the conversation view", async ({
   extension,
 }) => {
   await expect
@@ -18,7 +18,7 @@ test("registers the toolbar action and opens Settings as the Side Panel default"
   const sidepanel = await extension.openExtensionPage("sidepanel.html");
   try {
     await expect(sidepanel.getByRole("heading", { name: "Web Assist" })).toBeVisible();
-    await expect(sidepanel.getByRole("region", { name: "模型与 API" })).toBeVisible();
+    await expect(sidepanel.getByRole("region", { name: "Web Assist 对话" })).toBeVisible();
     await expect(sidepanel.getByRole("heading", { name: "浏览器任务" })).toHaveCount(0);
   } finally {
     await sidepanel.close();
@@ -35,7 +35,7 @@ test("returns from Side Panel settings to the persistent task supervisor", async
       .getByRole("button", { name: "任务", exact: true })
       .click();
     await expect(sidepanel.getByRole("heading", { name: "浏览器任务" })).toBeVisible();
-    await expect(sidepanel.getByRole("region", { name: "模型与 API" })).toHaveCount(0);
+    await expect(sidepanel.getByRole("region", { name: "Web Assist 对话" })).toBeHidden();
   } finally {
     await sidepanel.close();
   }
@@ -92,7 +92,9 @@ test("injects one persistent page shell and registers the cross-origin frame exe
 
 test("keeps the same page Agent instance when an SPA replaces document.body", async ({
   extension,
+  providerServer,
 }) => {
+  await extension.configureProvider(providerServer.primaryUrl);
   await extension.page.getByRole("button", { name: "打开 Web Assist" }).click();
   const composer = extension.page.getByRole("textbox", { name: "给 Agent 的指令" });
   await composer.fill("保留这段未发送的草稿");
@@ -110,7 +112,9 @@ test("keeps the same page Agent instance when an SPA replaces document.body", as
 
 test("reattaches the live page Agent when the host page removes its shadow host", async ({
   extension,
+  providerServer,
 }) => {
+  await extension.configureProvider(providerServer.primaryUrl);
   await extension.page.getByRole("button", { name: "打开 Web Assist" }).click();
   const composer = extension.page.getByRole("textbox", { name: "给 Agent 的指令" });
   await composer.fill("主面板重挂后仍需保留的草稿");
@@ -150,8 +154,8 @@ test("moves and resizes the desktop page Agent without leaving the viewport", as
   await extension.page.setViewportSize({ width: 1280, height: 900 });
   const launcher = extension.page.getByRole("button", { name: "打开 Web Assist" });
   const launcherBounds = await launcher.boundingBox();
-  expect(launcherBounds?.width).toBe(54);
-  expect(launcherBounds?.height).toBe(54);
+  expect(launcherBounds?.width).toBe(64);
+  expect(launcherBounds?.height).toBe(64);
   await extension.page.getByRole("button", { name: "打开 Web Assist" }).click();
   const panel = extension.page.locator(".wa-page-panel");
   await expect
