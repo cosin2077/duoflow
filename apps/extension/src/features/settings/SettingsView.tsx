@@ -701,7 +701,6 @@ export function SettingsView({
           <div className="wa-capability-row wa-extension-master">
             <label className="wa-capability-copy" htmlFor="wa-extension-enabled">
               <strong>启用 Web Assist</strong>
-              <span>关闭后不再向任何网页注入 Web Assist 助手，已有会话与任务数据保留。</span>
             </label>
             <label className="wa-switch" htmlFor="wa-extension-enabled">
               <input
