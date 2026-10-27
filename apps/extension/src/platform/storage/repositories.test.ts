@@ -970,11 +970,44 @@ describe("SettingsStore", () => {
         ...(await settings.getSnapshot()).permissions,
         enhancedControl: { enabled: true, acknowledgedAt: 10 },
       }),
-    ).rejects.toThrow("Chrome User Scripts must be enabled for Web Assist");
+    ).rejects.toThrow("请在 Chrome 扩展详情中开启“允许用户脚本”，然后重试。");
     await expect(settings.getSnapshot()).resolves.toMatchObject({
       permissions: { enhancedControl: { enabled: false } },
     });
     expect(verifyUserScripts).toHaveBeenCalledOnce();
+  });
+
+  it("allows unrelated permission changes and revocation after User Scripts access is lost", async () => {
+    const verifyUserScripts = vi.fn(async () => undefined);
+    const settings = new SettingsStore(createStorageArea(), verifyUserScripts);
+    await settings.savePermissions({
+      ...(await settings.getSnapshot()).permissions,
+      enhancedControl: { enabled: true, acknowledgedAt: 10 },
+    });
+    verifyUserScripts.mockRejectedValue(new Error("User Scripts revoked"));
+    await settings.savePermissions({
+      ...(await settings.getSnapshot()).permissions,
+      browserControl: { enabled: true, acknowledgedAt: 11 },
+    });
+    expect((await settings.getSnapshot()).permissions.browserControl.enabled).toBe(true);
+    await settings.savePermissions({
+      ...(await settings.getSnapshot()).permissions,
+      enhancedControl: { enabled: false },
+    });
+    expect((await settings.getSnapshot()).permissions.enhancedControl.enabled).toBe(false);
+    expect(verifyUserScripts).toHaveBeenCalledOnce();
+  });
+
+  it("still verifies User Scripts before enabling page extensions", async () => {
+    const verifyUserScripts = vi.fn().mockRejectedValue(new Error("Access revoked"));
+    const settings = new SettingsStore(createStorageArea(), verifyUserScripts);
+    await expect(
+      settings.savePermissions({
+        ...(await settings.getSnapshot()).permissions,
+        pageExtensions: { enabled: true, acknowledgedAt: 10 },
+      }),
+    ).rejects.toMatchObject({ code: "INVALID_CONFIGURATION" });
+    expect((await settings.getSnapshot()).permissions.pageExtensions.enabled).toBe(false);
   });
 
   it("replaces the complete trusted settings snapshot during backup restore", async () => {

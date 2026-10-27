@@ -1,5 +1,26 @@
 import { expect, test } from "./fixtures/extension";
 
+test("restores saved agent numeric fields after loading settings", async ({ extension }) => {
+  const options = await extension.openExtensionPage("options.html");
+  await options.getByRole("checkbox", { name: "显示高级选项" }).check();
+  for (const [label, key, value] of [
+    ["压缩超时（秒）", "compactTimeoutSec", 777],
+    ["Auto Steering 连续上限", "autoSteeringMax", 9],
+  ] as const) {
+    const field = options.getByLabel(label, { exact: true });
+    await field.fill(String(value));
+    await field.blur();
+    await expect
+      .poll(
+        async () =>
+          (await extension.rpc<{ agent: Record<string, number> }>("settings.get", {})).agent[key],
+      )
+      .toBe(value);
+    await options.reload();
+    await expect(options.getByLabel(label, { exact: true })).toHaveValue(String(value));
+  }
+});
+
 test("keeps the composer inside the page panel at desktop and narrow sizes", async ({
   extension,
   providerServer,

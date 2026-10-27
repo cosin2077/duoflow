@@ -644,6 +644,7 @@ export function ProviderForm({
           <span>压缩超时</span>
           <NumberInput
             id="wa-compact-timeout"
+            key={`compact-timeout:${agent.compactTimeoutSec}:${resetSignal ?? 0}`}
             required
             aria-label="压缩超时（秒）"
             type="number"
@@ -727,6 +728,7 @@ export function ProviderForm({
           <span>Auto Steering 最大连续次数</span>
           <NumberInput
             id="wa-auto-steering-limit"
+            key={`auto-steering-limit:${agent.autoSteeringMax}:${resetSignal ?? 0}`}
             required
             aria-label="Auto Steering 连续上限"
             type="number"

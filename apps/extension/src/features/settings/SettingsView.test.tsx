@@ -25,6 +25,51 @@ function snapshot(input: Partial<SettingsSnapshot> = {}): SettingsSnapshot {
   return SettingsSnapshotSchema.parse({ ...base, ...input });
 }
 
+it("loads saved agent numeric values instead of the initial form defaults", async () => {
+  const initial = snapshot();
+  initial.agent.compactTimeoutSec = 777;
+  initial.agent.autoSteeringMax = 9;
+  initial.agent.showAdvancedSettings = true;
+  const source = sourceFor(initial);
+  render(<SettingsView settingsSource={source} />);
+  await waitFor(() => expect(screen.getByLabelText("压缩超时（秒）")).toHaveValue(777));
+  expect(screen.getByLabelText("Auto Steering 连续上限")).toHaveValue(9);
+});
+
+it("explains the user-script prerequisite on the run_js switch and still allows revocation", async () => {
+  const initial = snapshot();
+  initial.agent.showAdvancedSettings = true;
+  const source = {
+    ...sourceFor(initial),
+    loadPermissionAvailability: vi.fn(async () => ({
+      remoteControl: { available: true },
+      browserControl: { available: true },
+      pageSource: { available: true },
+      companion: { available: true },
+      enhancedControl: { available: false, reason: "请在 Chrome 扩展详情开启允许用户脚本" },
+      pageExtensions: { available: false, reason: "请在 Chrome 扩展详情开启允许用户脚本" },
+    })),
+  };
+  render(<SettingsView settingsSource={source} />);
+  await waitFor(() =>
+    expect(screen.getByRole("switch", { name: "启用 run_js 工具" })).toBeDisabled(),
+  );
+  expect(screen.getAllByText(/请在 Chrome 扩展详情开启允许用户脚本/).length).toBeGreaterThan(0);
+  cleanup();
+  initial.permissions.enhancedControl = { enabled: true, acknowledgedAt: 10 };
+  render(<SettingsView settingsSource={source} />);
+  await waitFor(() =>
+    expect(screen.getByRole("switch", { name: "启用 run_js 工具" })).toBeChecked(),
+  );
+  expect(screen.getByRole("switch", { name: "启用 run_js 工具" })).toBeEnabled();
+  await userEvent.setup().click(screen.getByRole("switch", { name: "启用 run_js 工具" }));
+  await waitFor(() =>
+    expect(source.savePermissions).toHaveBeenCalledWith(
+      expect.objectContaining({ enhancedControl: { enabled: false } }),
+    ),
+  );
+});
+
 function sourceFor(initial: SettingsSnapshot): SettingsSource {
   return {
     countConversations: vi.fn(async () => 0),

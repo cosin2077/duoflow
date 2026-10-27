@@ -40,7 +40,7 @@ export function PermissionSwitch({
         aria-label={label}
         aria-checked={permission.enabled}
         checked={permission.enabled}
-        disabled={!availability.available}
+        disabled={!availability.available && !permission.enabled}
         onChange={(event) => onChange(event.currentTarget.checked)}
       />
     </label>
@@ -56,6 +56,7 @@ function CapabilityRow({
   riskLite,
   code,
   advanced,
+  disabled = false,
   onChange,
 }: {
   id: string;
@@ -66,6 +67,7 @@ function CapabilityRow({
   riskLite?: boolean;
   code?: string;
   advanced?: boolean;
+  disabled?: boolean;
   onChange(value: boolean): void;
 }) {
   return (
@@ -92,6 +94,7 @@ function CapabilityRow({
           aria-label={label}
           aria-checked={checked}
           checked={checked}
+          disabled={disabled}
           onChange={(event) => onChange(event.currentTarget.checked)}
         />
         <span className="wa-switch-track" aria-hidden="true" />
@@ -104,6 +107,7 @@ export function PermissionsView({
   capabilities,
   permissions,
   agent,
+  enhancedControlAvailability = { available: true },
   onCapabilitiesChange,
   onPermissionChange,
   onAgentChange,
@@ -111,6 +115,7 @@ export function PermissionsView({
   capabilities: CapabilitySettings;
   permissions: PermissionSettings;
   agent: AgentBehaviorSettings;
+  enhancedControlAvailability?: PermissionAvailability["enhancedControl"];
   onCapabilitiesChange(settings: CapabilitySettings): void;
   onPermissionChange(name: PermissionName, enabled: boolean): void;
   onAgentChange(settings: AgentBehaviorSettings): void;
@@ -207,8 +212,13 @@ export function PermissionsView({
         <CapabilityRow
           id="wa-run-js"
           label="启用 run_js 工具"
-          description="允许 Agent 执行任意页面 JS，能力强，请谨慎开启"
+          description={
+            !enhancedControlAvailability.available
+              ? (enhancedControlAvailability.reason ?? "请先在 Chrome 扩展详情允许用户脚本")
+              : "允许 Agent 执行任意页面 JS，能力强，请谨慎开启"
+          }
           checked={permissions.enhancedControl.enabled}
+          disabled={!enhancedControlAvailability.available && !permissions.enhancedControl.enabled}
           riskLite
           advanced
           onChange={(enabled) => onPermissionChange("enhancedControl", enabled)}
