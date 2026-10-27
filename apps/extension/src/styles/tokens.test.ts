@@ -15,9 +15,10 @@ describe("surface theme tokens", () => {
       ...tokens.matchAll(/@media\s*\(prefers-color-scheme:\s*dark\)\s*\{([\s\S]*?)\n\}/g),
     ]
       .map((match) => match[1])
-      .find((block) => block.includes("--wa-paper:"));
+      .find((block) => block?.includes("--wa-paper:") ?? false);
 
     expect(darkTheme).toBeDefined();
+    if (darkTheme === undefined) throw new Error("dark theme block is missing");
 
     expect(darkTheme).toContain("color-scheme: dark");
     for (const token of [
