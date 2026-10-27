@@ -253,14 +253,18 @@ test("keeps every settings section in the narrow side panel", async ({ extension
       },
     ] as const;
     const navigation = sidepanel.getByRole("navigation", { name: "设置分类" });
+    const allKeys = categories.flatMap(({ keys }) => [...keys]);
     for (const width of [360, 480, 600]) {
       await sidepanel.setViewportSize({ width, height: 900 });
       await expect(sidepanel.getByRole("navigation", { name: "Web Assist 导航" })).toBeVisible();
       for (const { category, section, keys, snapshot } of categories) {
         await navigation.getByRole("button", { name: category, exact: true }).click();
         await expectSettingsFit(sidepanel, [section], false);
-        for (const key of keys) {
-          await expect(sidepanel.locator(`[data-settings-section="${key}"]`)).toBeVisible();
+        const visibleKeys = new Set<string>(keys);
+        for (const key of allKeys) {
+          const target = sidepanel.locator(`[data-settings-section="${key}"]`);
+          if (visibleKeys.has(key)) await expect(target).toBeVisible();
+          else await expect(target).toBeHidden();
         }
         if (width === 360 && snapshot) {
           await expect(sidepanel.getByRole("region", { name: section })).toHaveScreenshot(
@@ -305,6 +309,12 @@ test("keeps every settings section in the narrow side panel", async ({ extension
           const details = nativeServices.locator("details.wa-capability-advanced");
           if (!(await details.evaluate((element) => element.hasAttribute("open")))) {
             await details.locator("summary").first().click();
+          }
+          const companion = nativeServices
+            .locator("details.wa-service-disclosure")
+            .filter({ hasText: "Native Companion" });
+          if (!(await companion.evaluate((element) => element.hasAttribute("open")))) {
+            await companion.locator("summary").first().click();
           }
           await expectSettingsFit(sidepanel, [section], false);
           const geometry = await sidepanel.evaluate(() => {

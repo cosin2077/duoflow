@@ -67,11 +67,11 @@ test.describe("isolated Native Companion host", () => {
       await expect(disclosure).toHaveAttribute("open", "");
       await nativeServices.getByRole("button", { name: "连接 Companion" }).click();
       await expect(nativeServices.getByText("已连接 · 0.1.0", { exact: true })).toBeVisible();
-      await expect(
-        nativeServices.getByText("文件系统 v1 · TTS v1 · 备份 v1 · HTTP 代理 v1", {
-          exact: true,
-        }),
-      ).toBeVisible();
+      const capabilities =
+        process.platform === "darwin"
+          ? "文件系统 v1 · TTS v1 · 备份 v1 · HTTP 代理 v1"
+          : "文件系统 v1 · 备份 v1 · HTTP 代理 v1";
+      await expect(nativeServices.getByText(capabilities, { exact: true })).toBeVisible();
     } finally {
       await options.close();
     }
@@ -102,9 +102,15 @@ test.describe("isolated Native Companion host", () => {
       "native-companion-e2e",
     );
 
-    await expect(extension.nativeCall("tts.speak", { text: " ", rate: 500 })).resolves.toEqual({
-      spoken: true,
-    });
+    if (process.platform === "darwin") {
+      await expect(extension.nativeCall("tts.speak", { text: " ", rate: 500 })).resolves.toEqual({
+        spoken: true,
+      });
+    } else {
+      await expect(extension.nativeCall("tts.speak", { text: " ", rate: 500 })).rejects.toThrow(
+        "Native Companion E2E request failed",
+      );
+    }
 
     const marker = "native-e2e-encrypted-marker";
     const initial = await extension.rpc<{
