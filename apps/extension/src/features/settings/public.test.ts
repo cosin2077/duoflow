@@ -70,6 +70,69 @@ describe("public settings projection", () => {
     expect(projected).not.toHaveProperty("services");
   });
 
+  it("persists starter templates, opacity and mini state without changing private configuration", async () => {
+    const store = new SettingsStore(storageArea(settings()));
+    const saved = await store.savePublicSettings({
+      agent: {
+        starterTemplates: [{ label: "自定义", prompt: "执行测试" }],
+        panelOpacity: 60,
+        miniAnswerExpanded: false,
+      },
+      pageLayout: { miniHud: { left: 120, bottom: 80 } },
+    });
+    expect((await store.getPublicSnapshot()).agent).toMatchObject(saved.agent);
+    expect((await store.getPublicSnapshot()).pageLayout.miniHud).toEqual({ left: 120, bottom: 80 });
+    expect((await store.getSnapshot()).providers.profiles[0]?.apiKey).toBe("provider-secret");
+    expect(PublicSettingsPatchSchema.safeParse({ agent: { panelOpacity: 19 } }).success).toBe(
+      false,
+    );
+    expect(
+      PublicSettingsPatchSchema.safeParse({
+        agent: {
+          starterTemplates: Array.from({ length: 13 }, () => ({ label: "x", prompt: "y" })),
+        },
+      }).success,
+    ).toBe(false);
+    await store.savePublicSettings({
+      agent: { starterTemplates: [] },
+      pageLayout: { miniHud: null },
+    });
+    expect((await store.getPublicSnapshot()).agent.starterTemplates).toEqual([]);
+    expect((await store.getPublicSnapshot()).pageLayout.miniHud).toBeNull();
+  });
+
+  it("keeps previously saved public fields when separate partial patches are applied", async () => {
+    const store = new SettingsStore(storageArea(settings()));
+    expect(PublicSettingsPatchSchema.parse({ agent: { uiMode: "mini" } })).toEqual({
+      agent: { uiMode: "mini" },
+    });
+    expect(PublicSettingsPatchSchema.parse({ shortcuts: { panel: "ctrl+a" } })).toEqual({
+      shortcuts: { panel: "ctrl+a" },
+    });
+    await store.savePublicSettings({
+      agent: { starterTemplates: [{ label: "检查", prompt: "检查页面" }] },
+    });
+    await store.savePublicSettings({ agent: { panelOpacity: 60 } });
+    await store.savePublicSettings({ agent: { uiMode: "mini" } });
+    await store.savePublicSettings({ agent: { miniAnswerExpanded: false } });
+    await store.savePublicSettings({ capabilities: { showUsageStats: true } });
+    await store.savePublicSettings({ capabilities: { agentOperationPointerPace: "demo" } });
+    await store.savePublicSettings({ shortcuts: { panel: "ctrl+a" } });
+    await store.savePublicSettings({ shortcuts: { translate: "alt+g" } });
+    const result = await store.getSnapshot();
+    expect(result.agent).toMatchObject({
+      starterTemplates: [{ label: "检查", prompt: "检查页面" }],
+      panelOpacity: 60,
+      uiMode: "mini",
+      miniAnswerExpanded: false,
+    });
+    expect(result.capabilities).toMatchObject({
+      showUsageStats: true,
+      agentOperationPointerPace: "demo",
+    });
+    expect(result.shortcuts).toMatchObject({ panel: "ctrl+a", translate: "alt+g" });
+  });
+
   it("rejects unknown and permission or secret fields in a public patch", () => {
     expect(
       PublicSettingsPatchSchema.safeParse({ permissions: { enhancedControl: { enabled: true } } })

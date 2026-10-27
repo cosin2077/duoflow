@@ -18,6 +18,6 @@ it("shows each permission mode and its consequences", async () => {
     "使用插件设置中的运行权限",
   );
   expect(screen.getByRole("menuitemradio", { name: "自动执行" })).toHaveTextContent(
-    "强制确认项仍会询问",
+    "部分原生能力仍需确认",
   );
 });

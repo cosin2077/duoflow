@@ -40,6 +40,29 @@ it("loads saved agent numeric values instead of the initial form defaults", asyn
   );
 }, 15_000);
 
+it("saves panel appearance from the full settings page and rolls back a failed save", async () => {
+  const initial = snapshot();
+  const source = sourceFor(initial);
+  vi.mocked(source.saveAgent).mockRejectedValueOnce(new Error("storage unavailable"));
+  render(<SettingsView settingsSource={source} />);
+  const slider = await screen.findByRole("slider", { name: "面板不透明度" });
+  fireEvent.change(slider, { target: { value: "60" } });
+  expect(source.saveAgent).not.toHaveBeenCalled();
+  fireEvent.pointerUp(slider);
+  await waitFor(() =>
+    expect(source.saveAgent).toHaveBeenCalledWith(expect.objectContaining({ panelOpacity: 60 })),
+  );
+  await waitFor(() => expect(slider).toHaveValue("100"));
+  fireEvent.change(slider, { target: { value: "70" } });
+  fireEvent.pointerUp(slider);
+  await waitFor(() =>
+    expect(source.saveAgent).toHaveBeenLastCalledWith(
+      expect.objectContaining({ panelOpacity: 70 }),
+    ),
+  );
+  expect(slider).toHaveValue("70");
+});
+
 it("explains the user-script prerequisite on the run_js switch and still allows revocation", async () => {
   const initial = snapshot();
   initial.agent.showAdvancedSettings = true;
@@ -549,6 +572,7 @@ describe("SettingsView", () => {
       "provider",
       "capabilities",
       "runtime",
+      "appearance",
       "shortcuts",
       "conversation-export",
       "trajectory",

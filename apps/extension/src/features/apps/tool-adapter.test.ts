@@ -205,7 +205,7 @@ describe("Apps tool adapter", () => {
     },
   );
   it.each(["trash", "restore"] as const)(
-    "requires an exact user grant for %s even in autonomous full access",
+    "allows user-autonomous %s but requires approval in guarded mode",
     async (effect) => {
       const store = { list: async () => [connection] } as unknown as AppsConnectionStore;
       const descriptor: AppsOperationDescriptor = {
@@ -246,8 +246,10 @@ describe("Apps tool adapter", () => {
         createdAt: 1,
         updatedAt: 1,
       });
-      expect(await dispatcher.requiresApproval(call, context)).toBe(true);
-      expect(await dispatcher.dispatch(call, context)).toMatchObject({
+      expect(await dispatcher.requiresApproval(call, context)).toBe(false);
+      const guarded = { ...context, mode: "guarded" as const, fullAccessEnabled: false };
+      expect(await dispatcher.requiresApproval(call, guarded)).toBe(true);
+      expect(await dispatcher.dispatch(call, guarded)).toMatchObject({
         ok: false,
         error: { code: "APPROVAL_REQUIRED" },
       });

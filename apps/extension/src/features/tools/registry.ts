@@ -70,7 +70,13 @@ export interface RegisteredTool {
   classifyCapability?: (call: ToolCall) => ToolCapability;
   requiresApproval?: (
     call: ToolCall,
-    context: { mode: RunMode; site: string; target?: PageTarget },
+    context: {
+      mode: RunMode;
+      site: string;
+      target?: PageTarget;
+      surface?: ToolExecutionContext["surface"];
+      source?: ToolExecutionContext["source"];
+    },
   ) => boolean;
 }
 

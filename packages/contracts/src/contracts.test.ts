@@ -725,6 +725,21 @@ describe("shared contracts", () => {
     expect(profile.visionModel).toBe("vision-model");
   });
 
+  it("uses the default context window for an unseen model without reusing another limit", () => {
+    const previous = ProviderProfileSchema.parse({
+      id: "primary",
+      name: "Primary",
+      kind: "openai-compatible",
+      baseUrl: "https://provider.example/v1",
+      model: "new-model",
+      apiKey: "secret",
+      contextWindow: 32_768,
+      contextWindowByModel: { "https://provider.example/v1\nold-model": 32_768 },
+    });
+    expect(resolveProviderContextWindow(previous)).toBe(1_000_000);
+    expect(resolveProviderContextWindow({ ...previous, model: "old-model" })).toBe(32_768);
+  });
+
   it("clamps provider context windows to the upstream limit and keeps the latest 100 model entries", () => {
     const contextWindowByModel = Object.fromEntries(
       Array.from({ length: 101 }, (_, index) => [
@@ -826,6 +841,13 @@ describe("shared contracts", () => {
       maxConversations: 10_000,
       historyDisplayMode: "context",
       uiMode: "full",
+      panelOpacity: 100,
+      miniAnswerExpanded: true,
+      starterTemplates: [
+        { label: "总结当前页", prompt: "总结当前页面" },
+        { label: "提取要点", prompt: "提取当前页面的关键要点" },
+        { label: "解释页面", prompt: "解释当前页面的主要内容" },
+      ],
       settingsDensity: "medium",
       showAdvancedSettings: false,
       skipSettingsCloseConfirmation: false,
@@ -839,6 +861,7 @@ describe("shared contracts", () => {
       trajectoryRetentionDays: 7,
       trajectoryScope: "site",
       desktopNotifications: true,
+      extensionEnabled: true,
     });
   });
 

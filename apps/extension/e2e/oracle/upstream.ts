@@ -3,9 +3,9 @@ import { readUpstreamFile } from "../../../../scripts/upstream-snapshot.mjs";
 
 // Committed input; concurrent sibling edits cannot change a browser comparison.
 const expectedBaseline = {
-  clientSha256: "f9069751513616ae2a2e1b7b3c0f6e2f2ca4a1a97a6783afeea35fa06d1534ce",
+  clientSha256: "da60515d176048ce2b1056a8282c175ce43dc7a8927b01473862aea21103e311",
   serverVersion: "0.23.0",
-  serverSha256: "7bcbda7d5019d5c0df33c11223d427262f611b284e2de8cdaba343ec23893954",
+  serverSha256: "ec71c0c71738b53138378356c08d4717f030be508047465bad15f71e977fed25",
   uiSha256: "7bf62b5d575fafc3e5c25bceae7b1d642277e728bc1176097d744d22363f58df",
 } as const;
 
@@ -35,7 +35,7 @@ export interface UpstreamOracleSource {
   grantedGmApis: string[];
   serverVersion: string;
   serverSha256: string;
-  uiSha256: string;
+  uiSha256: string | null;
 }
 
 export interface UpstreamOracleSeed {
@@ -65,7 +65,8 @@ export async function readUpstreamOracle(
     | "0.79.7"
     | "0.79.8"
     | "0.79.12"
-    | "0.81.0" = "0.81.0",
+    | "0.81.0"
+    | "0.83.0" = "0.83.0",
 ): Promise<UpstreamOracleSource> {
   // Default comparisons use the committed current baseline; historical inputs stay explicit.
   const candidate = clientBaseline === "0.76.8";
@@ -85,7 +86,9 @@ export async function readUpstreamOracle(
                 ? "b2924db8270dac5a65c7d0682252dd2d67e40ee2"
                 : clientBaseline === "0.79.12"
                   ? "b84e93b4f13487733ecf39aa9f45e820ac655ad0"
-                  : undefined;
+                  : clientBaseline === "0.81.0"
+                    ? "515c4a42649967f8593019dbb00a8869ed46a34e"
+                    : undefined;
   const expectedClientHash = candidate
     ? "3e6eac1a201e9966cda5044e683b3dab5a8f5dc56081341c85a148f5bc43a0c2"
     : clientBaseline === "0.75.8"
@@ -102,10 +105,14 @@ export async function readUpstreamOracle(
                 ? "2e598fbbdde381769364e3fb2b3742ccf8a0a9f23c7c445a99ee5dbf6fb60fa6"
                 : clientBaseline === "0.79.12"
                   ? "7e46a9cf88290d9781726e586079419838e1c7cd2f1391296f9f96610675c3b2"
-                  : expectedBaseline.clientSha256;
+                  : clientBaseline === "0.81.0"
+                    ? "f9069751513616ae2a2e1b7b3c0f6e2f2ca4a1a97a6783afeea35fa06d1534ce"
+                    : expectedBaseline.clientSha256;
   const [source, uiSource] = await Promise.all([
     readUpstreamFile(undefined, undefined, commit).then((buffer) => buffer.toString("utf8")),
-    readUpstreamFile("userscript/assets/tampermonkey.web-assist-ui.png", undefined, commit),
+    clientBaseline === "0.83.0"
+      ? null
+      : readUpstreamFile("userscript/assets/tampermonkey.web-assist-ui.png", undefined, commit),
   ]);
   const version = source.match(/^\s*\/\/\s*@version\s+([^\s]+)\s*$/mu)?.[1];
   if (!version) throw new Error("Upstream userscript version is missing");
@@ -118,10 +125,12 @@ export async function readUpstreamOracle(
     throw new Error(`Unsupported upstream GM APIs: ${unsupported.join(", ")}`);
   }
   const sha256 = createHash("sha256").update(source).digest("hex");
-  const uiSha256 = createHash("sha256").update(uiSource).digest("hex");
+  const uiSha256 = uiSource === null ? null : createHash("sha256").update(uiSource).digest("hex");
   const mismatches = [
     sha256 !== expectedClientHash ? `Client ${sha256}` : undefined,
-    uiSha256 === expectedBaseline.uiSha256 ? undefined : `UI ${uiSha256}`,
+    uiSha256 === (clientBaseline === "0.83.0" ? null : expectedBaseline.uiSha256)
+      ? undefined
+      : `UI ${uiSha256}`,
   ].filter((value): value is string => value !== undefined);
   if (mismatches.length > 0) {
     throw new Error(`Upstream Oracle baseline drifted: ${mismatches.join(", ")}`);
@@ -139,14 +148,18 @@ export async function readUpstreamOracle(
       "0.79.8",
       "0.79.12",
       "0.81.0",
+      "0.83.0",
     ].includes(clientBaseline)
       ? expectedBaseline.serverVersion
       : "0.22.0",
-    serverSha256: ["0.78.16", "0.79.3", "0.79.6", "0.79.7", "0.79.8", "0.79.12", "0.81.0"].includes(
-      clientBaseline,
-    )
-      ? expectedBaseline.serverSha256
-      : "e1389265d64d24291e1fabb43ded6126fb183dff633ab213d4b811021ed4ffe7",
+    serverSha256:
+      clientBaseline === "0.83.0"
+        ? expectedBaseline.serverSha256
+        : ["0.78.16", "0.79.3", "0.79.6", "0.79.7", "0.79.8", "0.79.12", "0.81.0"].includes(
+              clientBaseline,
+            )
+          ? "7bcbda7d5019d5c0df33c11223d427262f611b284e2de8cdaba343ec23893954"
+          : "e1389265d64d24291e1fabb43ded6126fb183dff633ab213d4b811021ed4ffe7",
     uiSha256,
   };
 }

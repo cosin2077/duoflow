@@ -14,6 +14,9 @@ import { createChromeRpcClient } from "../../platform/messaging/client";
 const PublicAgentSettingsSchema = AgentBehaviorSettingsSchema.pick({
   historyDisplayMode: true,
   uiMode: true,
+  panelOpacity: true,
+  miniAnswerExpanded: true,
+  starterTemplates: true,
   extensionEnabled: true,
   settingsDensity: true,
   desktopNotifications: true,
@@ -50,13 +53,53 @@ export const PublicSettingsSnapshotSchema = z
   })
   .strict();
 
+// Zod 4 applies defaults inside .partial(). A patch must preserve every omitted field.
+const PublicAgentPatchSchema = z
+  .object({
+    historyDisplayMode: PublicAgentSettingsSchema.shape.historyDisplayMode.unwrap().optional(),
+    uiMode: PublicAgentSettingsSchema.shape.uiMode.unwrap().optional(),
+    panelOpacity: PublicAgentSettingsSchema.shape.panelOpacity.unwrap().optional(),
+    miniAnswerExpanded: PublicAgentSettingsSchema.shape.miniAnswerExpanded.unwrap().optional(),
+    starterTemplates: PublicAgentSettingsSchema.shape.starterTemplates.unwrap().optional(),
+    extensionEnabled: PublicAgentSettingsSchema.shape.extensionEnabled.unwrap().optional(),
+    settingsDensity: PublicAgentSettingsSchema.shape.settingsDensity.unwrap().optional(),
+    desktopNotifications: PublicAgentSettingsSchema.shape.desktopNotifications.unwrap().optional(),
+    skipSettingsCloseConfirmation: PublicAgentSettingsSchema.shape.skipSettingsCloseConfirmation
+      .unwrap()
+      .optional(),
+  })
+  .strict();
+const PublicCapabilityPatchSchema = z
+  .object({
+    showUsageStats: PublicCapabilitySettingsSchema.shape.showUsageStats.unwrap().optional(),
+    agentOperationPointerEnabled: PublicCapabilitySettingsSchema.shape.agentOperationPointerEnabled
+      .unwrap()
+      .optional(),
+    agentOperationPointerPace: PublicCapabilitySettingsSchema.shape.agentOperationPointerPace
+      .unwrap()
+      .optional(),
+  })
+  .strict();
+const PublicShortcutPatchSchema = z
+  .object({
+    panel: PublicShortcutSettingsSchema.shape.panel.unwrap().optional(),
+    translate: PublicShortcutSettingsSchema.shape.translate.unwrap().optional(),
+    highlight: PublicShortcutSettingsSchema.shape.highlight.unwrap().optional(),
+    note: PublicShortcutSettingsSchema.shape.note.unwrap().optional(),
+    screenshot: PublicShortcutSettingsSchema.shape.screenshot.unwrap().optional(),
+    screenshotMode: PublicShortcutSettingsSchema.shape.screenshotMode.unwrap().optional(),
+    highlightEngine: PublicShortcutSettingsSchema.shape.highlightEngine.unwrap().optional(),
+    highlightColor: PublicShortcutSettingsSchema.shape.highlightColor.unwrap().optional(),
+    noteColor: PublicShortcutSettingsSchema.shape.noteColor.unwrap().optional(),
+  })
+  .strict();
 const PublicPageLayoutPatchSchema = PageLayoutSettingsSchema.partial().strict();
 
 export const PublicSettingsPatchSchema = z
   .object({
-    agent: PublicAgentSettingsSchema.partial().optional(),
-    capabilities: PublicCapabilitySettingsSchema.partial().optional(),
-    shortcuts: PublicShortcutSettingsSchema.partial().optional(),
+    agent: PublicAgentPatchSchema.optional(),
+    capabilities: PublicCapabilityPatchSchema.optional(),
+    shortcuts: PublicShortcutPatchSchema.optional(),
     pageLayout: PublicPageLayoutPatchSchema.optional(),
   })
   .strict();
@@ -102,6 +145,9 @@ export function projectPublicSettings(settings: SettingsSnapshot): PublicSetting
     agent: {
       historyDisplayMode: settings.agent.historyDisplayMode,
       uiMode: settings.agent.uiMode,
+      panelOpacity: settings.agent.panelOpacity,
+      miniAnswerExpanded: settings.agent.miniAnswerExpanded,
+      starterTemplates: settings.agent.starterTemplates,
       extensionEnabled: settings.agent.extensionEnabled,
       settingsDensity: settings.agent.settingsDensity,
       desktopNotifications: settings.agent.desktopNotifications,

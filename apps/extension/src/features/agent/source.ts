@@ -23,6 +23,7 @@ export interface AgentSource {
   list(): Promise<AgentSessionSnapshot[]>;
   create(
     conversationId?: import("@web-assist/contracts").ConversationId,
+    options?: { reuseEmpty?: boolean },
   ): Promise<AgentSessionSnapshot>;
   start(
     prompt: string,
@@ -161,9 +162,12 @@ export function createChromeAgentSource(targetTabId?: number): AgentSource {
     async list() {
       return AgentSessionSnapshotSchema.array().parse(await client().call("agent.list", {}));
     },
-    async create(conversationId) {
+    async create(conversationId, options) {
       return AgentSessionSnapshotSchema.parse(
-        await client().call("agent.new", conversationId === undefined ? {} : { conversationId }),
+        await client().call("agent.new", {
+          ...(conversationId === undefined ? {} : { conversationId }),
+          ...(options?.reuseEmpty === true ? { reuseEmpty: true } : {}),
+        }),
       );
     },
     async start(prompt, draftRunId, artifactIds = [], environment, conversationId) {

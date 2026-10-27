@@ -117,6 +117,24 @@ describe("SettingsShell", () => {
     expect(screen.queryByText("private failure")).toBeNull();
   });
 
+  it("previews opacity before saving and restores it when saving fails", async () => {
+    const source = sourceFor();
+    const preview = vi.fn();
+    vi.mocked(source.patch).mockRejectedValueOnce(new Error("storage unavailable"));
+    render(<SettingsShell source={source} onClose={() => undefined} onOpacityPreview={preview} />);
+    const slider = await screen.findByRole("slider", { name: "面板不透明度" });
+    fireEvent.change(slider, { target: { value: "60" } });
+    expect(preview).toHaveBeenLastCalledWith(60);
+    expect(source.patch).not.toHaveBeenCalled();
+    fireEvent.pointerUp(slider);
+    expect(await screen.findByRole("alert")).toHaveTextContent("页面设置保存失败");
+    expect(preview).toHaveBeenLastCalledWith(100);
+    expect(slider).toHaveValue("100");
+    await userEvent.setup().click(screen.getByRole("button", { name: "重试保存" }));
+    await waitFor(() => expect(preview).toHaveBeenLastCalledWith(60));
+    expect(slider).toHaveValue("60");
+  });
+
   it("renders safe same-page controls and closes through Escape", async () => {
     const source = sourceFor();
     const onClose = vi.fn();

@@ -4,7 +4,7 @@ import path from "node:path";
 import { promisify } from "node:util";
 
 const exec = promisify(execFile);
-export const UPSTREAM_COMMIT = "515c4a42649967f8593019dbb00a8869ed46a34e";
+export const UPSTREAM_COMMIT = "7ad6548e6678b47423d71118936c59d99dd37b89";
 const CLIENT_PATH = "userscript/tampermonkey.web-assist.js";
 const sha256 = (value) => createHash("sha256").update(value).digest("hex");
 
@@ -69,10 +69,11 @@ export async function readPinnedUpstreamSnapshot(root = process.cwd()) {
       sha256(await readUpstreamFile(file, root)),
     ]),
   );
+  const uiPath = "userscript/assets/tampermonkey.web-assist-ui.png";
   const [client, manifest, ui] = await Promise.all([
     readUpstreamFile(CLIENT_PATH, root),
     readUpstreamFile("package.json", root),
-    readUpstreamFile("userscript/assets/tampermonkey.web-assist-ui.png", root),
+    paths.includes(uiPath) ? readUpstreamFile(uiPath, root) : undefined,
   ]);
   return {
     commit: UPSTREAM_COMMIT,
@@ -88,10 +89,9 @@ export async function readPinnedUpstreamSnapshot(root = process.cwd()) {
       ),
       source: sources.map(({ source }) => source).join("\n"),
     },
-    uiReference: {
-      path: `git:${UPSTREAM_COMMIT}:userscript/assets/tampermonkey.web-assist-ui.png`,
-      sha256: sha256(ui),
-    },
+    ...(ui
+      ? { uiReference: { path: `git:${UPSTREAM_COMMIT}:${uiPath}`, sha256: sha256(ui) } }
+      : {}),
     behaviorTests: {
       directory: `git:${UPSTREAM_COMMIT}:userscript/test`,
       count: tests.length,

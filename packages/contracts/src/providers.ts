@@ -27,7 +27,7 @@ export const ModelCapabilityRecordSchema = z
 
 export const DEFAULT_CONTEXT_WINDOW = 1_000_000;
 export const MAX_CONTEXT_WINDOW = 8_000_000;
-export const UNKNOWN_MODEL_CONTEXT_WINDOW = 128_000;
+export const UNKNOWN_MODEL_CONTEXT_WINDOW = DEFAULT_CONTEXT_WINDOW;
 export const DEFAULT_MAX_OUTPUT_TOKENS = 60_000;
 export const MAX_OUTPUT_TOKENS = 1_000_000;
 

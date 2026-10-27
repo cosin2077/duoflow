@@ -2779,8 +2779,8 @@ label.wa-attach-button:focus-within {
 .wa-page-panel {
   position: fixed;
   z-index: 2147483642;
-  min-width: min(20rem, calc(100vw - 1rem));
-  min-height: 22.5rem;
+  min-width: min(25rem, calc(100vw - 1rem));
+  min-height: 18.75rem;
   transform-origin: bottom right;
   animation: wa-panel-enter 260ms var(--wa-ease-out);
   transition:
@@ -5288,3 +5288,25 @@ button.is-close[data-tip]:focus-visible::after {
   appearance: none;
   margin: 0;
 }
+
+.wa-starter-dialog {
+  width: min(520px, calc(100vw - 32px));
+  max-height: min(80vh, 720px);
+  overflow: auto;
+  padding: 20px;
+  border-radius: var(--wa-radius-md);
+  background: var(--wa-paper-raised);
+  color: var(--wa-ink);
+  box-shadow: var(--wa-shadow);
+}
+.wa-starter-dialog h2 { margin: 0 0 8px; font-size: 18px; }
+.wa-starter-dialog p { margin: 8px 0; }
+.wa-starter-list { display: grid; gap: 10px; }
+.wa-starter-list fieldset { display: grid; gap: 8px; border: 1px solid var(--wa-line); border-radius: var(--wa-radius-sm); }
+.wa-starter-list label { display: grid; gap: 4px; }
+.wa-starter-list input, .wa-starter-list textarea { width: 100%; }
+.wa-starter-list textarea { min-height: 70px; resize: vertical; }
+.wa-starter-actions { display: flex; gap: 8px; margin-top: 12px; }
+.wa-settings-opacity { display: grid; gap: 5px; margin: 12px 0; }
+.wa-settings-opacity input { width: 100%; }
+.wa-settings-opacity small { color: var(--wa-ink-soft); }

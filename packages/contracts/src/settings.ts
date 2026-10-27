@@ -22,6 +22,14 @@ const ScreenPointSchema = z
 export const PageLayoutSettingsSchema = z
   .object({
     launcher: ScreenPointSchema.optional(),
+    miniHud: z
+      .object({
+        left: z.number().finite().nonnegative(),
+        bottom: z.number().finite().nonnegative(),
+      })
+      .strict()
+      .nullable()
+      .optional(),
     panel: ScreenPointSchema.extend({
       width: z.number().finite().positive(),
       height: z.number().finite().positive(),
@@ -39,6 +47,21 @@ export const CapabilitySettingsSchema = z
     agentOperationPointerPace: z.enum(["normal", "demo"]).default("normal"),
   })
   .strict();
+
+export const DEFAULT_STARTER_TEMPLATES = [
+  { label: "总结当前页", prompt: "总结当前页面" },
+  { label: "提取要点", prompt: "提取当前页面的关键要点" },
+  { label: "解释页面", prompt: "解释当前页面的主要内容" },
+] as const;
+
+export const StarterTemplateSchema = z
+  .object({
+    label: z.string().trim().min(1).max(24),
+    prompt: z.string().trim().min(1).max(4_000),
+  })
+  .strict();
+export const StarterTemplatesSchema = z.array(StarterTemplateSchema).max(12);
+export type StarterTemplate = z.infer<typeof StarterTemplateSchema>;
 
 export const AgentBehaviorSettingsSchema = z
   .object({
@@ -79,6 +102,11 @@ export const AgentBehaviorSettingsSchema = z
     maxConversations: z.number().int().min(1).max(100_000).default(10_000),
     historyDisplayMode: z.enum(["context", "full"]).default("context"),
     uiMode: z.enum(["full", "mini"]).default("full"),
+    panelOpacity: z.number().finite().min(20).max(100).default(100),
+    miniAnswerExpanded: z.boolean().default(true),
+    starterTemplates: StarterTemplatesSchema.default(() =>
+      DEFAULT_STARTER_TEMPLATES.map((item) => ({ ...item })),
+    ),
     settingsDensity: z.enum(["compact", "medium", "spacious"]).default("medium"),
     showAdvancedSettings: z.boolean().default(false),
     skipSettingsCloseConfirmation: z.boolean().default(false),
@@ -355,6 +383,9 @@ export const SettingsSnapshotSchema = z
       maxConversations: 10_000,
       historyDisplayMode: "context",
       uiMode: "full",
+      panelOpacity: 100,
+      miniAnswerExpanded: true,
+      starterTemplates: DEFAULT_STARTER_TEMPLATES.map((item) => ({ ...item })),
       settingsDensity: "medium",
       showAdvancedSettings: false,
       skipSettingsCloseConfirmation: false,

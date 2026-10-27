@@ -205,7 +205,12 @@ export function createAppsToolResolver(
           );
       },
       requiresApproval: (_call, dispatchContext) =>
-        ["trash", "restore"].includes(operation.effect) ||
+        (["trash", "restore"].includes(operation.effect) &&
+          !(
+            dispatchContext.mode === "autonomous" &&
+            (dispatchContext.surface ?? "agent") === "agent" &&
+            dispatchContext.source === "user"
+          )) ||
         (dispatchContext.mode === "guarded" && operation.effect !== "read"),
       prepareApproval: async (call, executionContext) => {
         const scoped = scopeContext(executionContext);

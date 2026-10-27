@@ -20,6 +20,7 @@ const allowedEvents: Record<RunStatus, ReadonlySet<RunEventType>> = {
   ]),
   running: new Set([
     "activity_changed",
+    "transcript_updated",
     "model_requested",
     "auto_steered",
     "compaction_requested",
@@ -50,6 +51,7 @@ const allowedEvents: Record<RunStatus, ReadonlySet<RunEventType>> = {
   ]),
   waiting_tool: new Set([
     "activity_changed",
+    "transcript_updated",
     "tool_planned",
     "tool_dispatched",
     "compaction_requested",
@@ -64,6 +66,7 @@ const allowedEvents: Record<RunStatus, ReadonlySet<RunEventType>> = {
   ]),
   waiting_document: new Set([
     "activity_changed",
+    "transcript_updated",
     "document_bound",
     "tab_opened",
     "paused",

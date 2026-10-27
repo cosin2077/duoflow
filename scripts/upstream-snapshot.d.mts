@@ -13,6 +13,6 @@ export function readPinnedUpstreamSnapshot(root?: string): Promise<{
   serverDir: string;
   serverSources: Array<{ path: string; source: string }>;
   serverProject: { version: string; fileCount: number; sha256: string; source: string };
-  uiReference: { path: string; sha256: string };
+  uiReference?: { path: string; sha256: string };
   behaviorTests: { directory: string; count: number; sha256: string };
 }>;

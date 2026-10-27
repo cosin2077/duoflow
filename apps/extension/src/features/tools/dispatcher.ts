@@ -139,11 +139,21 @@ function isFullAccessContext(context: DispatchContext): boolean {
   );
 }
 
-function requiresExplicitConfirmation(call: ToolCall): boolean {
+function isUserAutonomous(context: DispatchContext): boolean {
+  return (
+    context.mode === "autonomous" &&
+    (context.surface ?? "agent") === "agent" &&
+    context.source === "user"
+  );
+}
+
+function requiresExplicitConfirmation(call: ToolCall, context: DispatchContext): boolean {
   const action =
     call.arguments && typeof call.arguments === "object" && !Array.isArray(call.arguments)
       ? String((call.arguments as { action?: unknown }).action ?? "").toLowerCase()
       : "";
+  if (call.name === "manage_lifecycle_hooks" && !["list", "test"].includes(action)) return true;
+  if (isUserAutonomous(context)) return false;
   if (
     isExtensionManagementTool(call.name) &&
     !["list", "get", "search", "verify", "validate", "test"].includes(action)
@@ -156,9 +166,7 @@ function requiresExplicitConfirmation(call: ToolCall): boolean {
   ) {
     return true;
   }
-  if (call.name === "manage_lifecycle_hooks" && !["list", "test"].includes(action)) {
-    return true;
-  }
+  if (call.name === "manage_agent_library" && ["rename", "delete"].includes(action)) return true;
   return false;
 }
 
@@ -360,7 +368,7 @@ export class ToolDispatcher {
       };
     }
 
-    const fullAccess = isFullAccessContext(context) && !requiresExplicitConfirmation(call);
+    const fullAccess = isFullAccessContext(context) && !requiresExplicitConfirmation(call, context);
     let approvalGranted =
       context.mode === "autonomous" &&
       (capability.effect !== "read" ||
@@ -369,7 +377,7 @@ export class ToolDispatcher {
     if (fullAccess && capability.effect !== "read") approvalGranted = true;
     const approvalRequired =
       (!fullAccess && requiresGrant(capability, context.mode, call.name)) ||
-      requiresExplicitConfirmation(call) ||
+      requiresExplicitConfirmation(call, context) ||
       registered.requiresApproval?.(call, context) === true;
     if (checkApproval && approvalRequired) {
       if (
@@ -577,7 +585,8 @@ export class ToolDispatcher {
           ok: false,
           error: domainError(
             error.code,
-            error.code === "STALE_TARGET" ? "页面文档已更新，请重新读取"
+            error.code === "STALE_TARGET"
+              ? "页面文档已更新，请重新读取"
               : "页面暂时没有响应（可能正在加载或跳转），稍后可重试",
             error.retryable,
           ),

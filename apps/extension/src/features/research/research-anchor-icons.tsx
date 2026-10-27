@@ -11,6 +11,7 @@ import {
 } from "react";
 import { createPortal } from "react-dom";
 
+import { HOVER_DISMISS_DELAY_MS } from "./hover-surface";
 import { resolveTextQuote } from "./text-quote";
 
 interface PositionedAnchor {
@@ -147,7 +148,7 @@ export function ResearchAnchorIcons({
         );
         if (focused?.dataset.webAssistAnchorControl === id) return;
         setActiveId((current) => (current === id ? undefined : current));
-      }, 250);
+      }, HOVER_DISMISS_DELAY_MS);
     };
     document.addEventListener("mouseover", handleMouseOver);
     document.addEventListener("mouseout", handleMouseOut);
@@ -225,7 +226,7 @@ export function ResearchAnchorIcons({
               hoverCloseTimer.current = undefined;
               if (!control.contains(document.activeElement))
                 setActiveId((current) => (current === record.id ? undefined : current));
-            }, 250);
+            }, HOVER_DISMISS_DELAY_MS);
           };
           const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
             if (event.key === "Escape" && confirming && !deleting) {
@@ -293,7 +294,7 @@ export function ResearchAnchorIcons({
                   hoverCloseTimer.current = undefined;
                   if (!control.contains(document.activeElement))
                     setActiveId((current) => (current === record.id ? undefined : current));
-                }, 250);
+                }, HOVER_DISMISS_DELAY_MS);
               }}
               onFocusCapture={activateActions}
               onBlurCapture={onBlur}

@@ -1212,7 +1212,8 @@ export class AgentWorkflow {
     const siteOrigin = conversationSiteOrigin(parsed.target.url);
     const conversation = ConversationSchema.parse({
       id: conversationId,
-      title: "新对话",
+      title:
+        deriveConversationTitleFromUserText(firstMessage.content) || CONVERSATION_TITLE_DEFAULT,
       titleSource: "default",
       ...(siteOrigin === undefined ? {} : { siteOrigin }),
       executionMode:
@@ -1271,6 +1272,7 @@ export class AgentWorkflow {
   async createDraft(
     targetInput: PageTarget,
     draftConversationId?: Conversation["id"],
+    options: { reuseEmpty?: boolean } = {},
   ): Promise<AgentSessionSnapshot> {
     const target = PageTargetSchema.parse(targetInput);
     if (!target.documentId)
@@ -1278,6 +1280,15 @@ export class AgentWorkflow {
     const now = this.now();
     const siteOrigin = conversationSiteOrigin(target.url);
     const initialMode = await this.defaultConversationMode();
+    if (draftConversationId === undefined && options.reuseEmpty === true) {
+      const candidates = (await this.listForTab(target.tabId)).sort(
+        (left, right) => right.conversation.updatedAt - left.conversation.updatedAt,
+      );
+      for (const candidate of candidates) {
+        if (await this.isReusableEmptyDraft(candidate, target, siteOrigin, initialMode))
+          return candidate;
+      }
+    }
     const conversation = ConversationSchema.parse({
       id: ConversationIdSchema.parse(draftConversationId ?? createId("conversation")),
       executionMode: initialMode,
@@ -1293,6 +1304,43 @@ export class AgentWorkflow {
     const run = await this.createDraftRun(conversation.id, target, now);
     await this.pruneConversations(conversation.id);
     return { run, conversation, messages: [] };
+  }
+
+  private async isReusableEmptyDraft(
+    snapshot: AgentSessionSnapshot,
+    target: PageTarget,
+    siteOrigin: string | undefined,
+    executionMode: RunMode | undefined,
+  ): Promise<boolean> {
+    const { conversation, messages, run } = snapshot;
+    if (
+      run.status !== "created" ||
+      this.active.has(run.id) ||
+      run.target?.tabId !== target.tabId ||
+      run.target?.frameId !== target.frameId ||
+      run.source !== "user" ||
+      run.researchMode === true ||
+      messages.length > 0 ||
+      conversation.ephemeralTask === true ||
+      conversation.title !== "新对话" ||
+      (conversation.titleSource !== undefined && conversation.titleSource !== "default") ||
+      conversation.messageIds.length > 0 ||
+      conversation.modelOverride !== undefined ||
+      conversation.sharedTaskId !== undefined ||
+      conversation.autoSteerPrompt !== undefined ||
+      conversation.agentStatus !== undefined ||
+      conversation.siteOrigin !== siteOrigin ||
+      conversation.executionMode !== executionMode ||
+      (conversation.stats?.turns ?? 0) > 0
+    )
+      return false;
+    const [draft, queued] = await Promise.all([
+      this.options.database.conversationDrafts.get(conversation.id),
+      this.queue.list(conversation.id),
+    ]);
+    return (
+      !(draft && (draft.text.length > 0 || draft.artifactIds.length > 0)) && queued.length === 0
+    );
   }
 
   async createEphemeralDraft(targetInput: PageTarget): Promise<AgentSessionSnapshot> {
@@ -1513,9 +1561,18 @@ export class AgentWorkflow {
       artifactIds,
       messageTaskCycleId,
     );
+    const firstUser = snapshot.messages.find((item) => item.role === "user") ?? message;
+    const mayUseFallbackTitle =
+      !snapshot.conversation.ephemeralTask &&
+      normalizeConversationTitleSource(
+        snapshot.conversation.titleSource,
+        snapshot.conversation.title,
+      ) === "default";
     const conversation = ConversationSchema.parse({
       ...snapshot.conversation,
-      title: snapshot.conversation.title,
+      title: mayUseFallbackTitle
+        ? deriveConversationTitleFromUserText(firstUser.content) || snapshot.conversation.title
+        : snapshot.conversation.title,
       messageIds: [...snapshot.conversation.messageIds, message.id],
       updatedAt: now,
       revision: snapshot.conversation.revision + 1,
@@ -3383,7 +3440,10 @@ export class AgentWorkflow {
         await this.options.onToolApprovalRejected?.(pending);
         result = {
           ok: false,
-          error: domainError("APPROVAL_REQUIRED", "用户拒绝了此工具调用。原因：用户拒绝执行该操作。不要重试，也不要用其他工具或方式绕过；向用户说明该操作未执行并结束本轮。"),
+          error: domainError(
+            "APPROVAL_REQUIRED",
+            "用户拒绝了此工具调用。原因：用户拒绝执行该操作。不要重试，也不要用其他工具或方式绕过；向用户说明该操作未执行并结束本轮。",
+          ),
         };
       } else {
         approvalController.signal.throwIfAborted();
@@ -4430,6 +4490,17 @@ export class AgentWorkflow {
       },
     };
 
+    // The first model response can precede long-running tools. Start naming in parallel
+    // while the run still holds its conversation lease; cancel it if the run exits early.
+    const titleController = new AbortController();
+    const titleSignal = AbortSignal.any([active.controller.signal, titleController.signal]);
+    let titlePromise: Promise<void> | undefined;
+    const startTitle = () => {
+      titlePromise ??= this.nameInitialConversation(initial, provider, titleSignal).catch(
+        () => undefined,
+      );
+      return titlePromise;
+    };
     try {
       run =
         mode === "continue"
@@ -4690,14 +4761,22 @@ export class AgentWorkflow {
           parallelToolNames: PARALLEL_TOOL_NAMES,
           maxParallelTools: 3,
           transientMessages: [...active.transientMessages, ...preparedContext.transient],
-          checkpoint: (checkpoint) =>
-            this.checkpoint(
+          checkpoint: async (checkpoint) => {
+            await this.checkpoint(
               initial.run.id,
               checkpoint,
               saveMessage,
               updateConversationUsage,
               updateAssistantToolCallStatus,
-            ),
+            );
+            if (
+              mode === "start" &&
+              this.options.autoNameConversations &&
+              checkpoint.type === "assistant"
+            ) {
+              void startTitle();
+            }
+          },
           verifyAuthority: () => this.verifyOrRecoverConversationLease(conversationId),
         });
         run = await currentRun();
@@ -4733,9 +4812,7 @@ export class AgentWorkflow {
       if (result.status === "completed" || result.status === "empty-response") {
         if (result.status === "completed") await finalizeLatestAssistant("success");
         if (mode === "start" && this.options.autoNameConversations && !result.awaitingUser) {
-          await this.nameInitialConversation(initial, provider, active.controller.signal).catch(
-            () => undefined,
-          );
+          await startTitle();
         }
         const authority = this.durableConversationLease.authority(conversationId);
         if (authority) {
@@ -4842,6 +4919,7 @@ export class AgentWorkflow {
         this.now(),
       );
     } finally {
+      titleController.abort();
       const finalization = await finalizeRunStorageWithin({
         verifyLease: () => this.verifyOrRecoverConversationLease(conversationId),
         persist: async () => {
@@ -5031,18 +5109,20 @@ export class AgentWorkflow {
       normalizeConversationTitle(generated) ||
       deriveConversationTitleFromUserText(firstUser.content);
     if (!title || signal.aborted) return;
-    await this.conversationLease.run(initial.conversation.id, async () => {
+    const saved = await this.conversationLease.run(initial.conversation.id, async () => {
+      if (signal.aborted) return false;
       const current = await this.conversations.get(initial.conversation.id);
       if (
+        signal.aborted ||
         !current ||
         normalizeConversationTitleSource(
           current.conversation.titleSource,
           current.conversation.title,
         ) !== "default"
       )
-        return;
+        return false;
       const authority = this.durableConversationLease.authority(initial.conversation.id);
-      if (!authority) return;
+      if (!authority) return false;
       await this.conversations.save(
         ConversationSchema.parse({
           ...current.conversation,
@@ -5054,7 +5134,17 @@ export class AgentWorkflow {
         current.messages,
         { lease: authority },
       );
+      return true;
     });
+    // Notify open surfaces while the current run is waiting on a tool or another model turn.
+    // A concurrently completed/paused run already sends its own terminal update.
+    if (saved && !signal.aborted) {
+      await this.options.supervisor
+        .transition(initial.run.id, "transcript_updated", {
+          titleUpdated: true,
+        })
+        .catch(() => undefined);
+    }
   }
 
   private async verifyOrRecoverConversationLease(conversationId: ConversationId): Promise<boolean> {

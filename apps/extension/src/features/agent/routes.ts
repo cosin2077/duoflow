@@ -47,6 +47,7 @@ interface AgentRouteWorkflow {
   createDraft(
     target: StartAgentInput["target"],
     conversationId?: import("@web-assist/contracts").ConversationId,
+    options?: { reuseEmpty?: boolean },
   ): Promise<AgentSessionSnapshot>;
   continueDraft(
     runId: AgentRun["id"],
@@ -813,15 +814,19 @@ export function createAgentMessageHandler(options: AgentMessageHandlerOptions) {
           return success(request, await workflow.listForTab(requireTab(sender)));
         }
         case "agent.new": {
-          const { conversationId } = z
-            .object({ conversationId: ConversationIdSchema.optional() })
+          const { conversationId, reuseEmpty } = z
+            .object({
+              conversationId: ConversationIdSchema.optional(),
+              reuseEmpty: z.boolean().optional(),
+            })
             .strict()
             .parse(request.params);
           return success(
             request,
             await workflow.createDraft(
               await targetForSender(sender, options.documents, options.recoverDocument),
-              ...(conversationId === undefined ? [] : [conversationId]),
+              conversationId,
+              reuseEmpty === undefined ? {} : { reuseEmpty },
             ),
           );
         }

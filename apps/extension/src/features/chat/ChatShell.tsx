@@ -81,6 +81,10 @@ export interface ChatShellProps {
     | undefined;
   runtimeTasks?: RuntimeTask[];
   onDisableRuntimeTask?: ((id: RuntimeTask["id"]) => void) | undefined;
+  starterTemplates?: readonly import("@web-assist/contracts").StarterTemplate[] | undefined;
+  onSaveStarterTemplates?:
+    | ((templates: import("@web-assist/contracts").StarterTemplate[]) => Promise<void>)
+    | undefined;
   onOpenSettings?: (() => void) | undefined;
   /** 只有显式 false 才是未配置；undefined 表示仍在加载，不得显示引导或锁输入。 */
   providerNotConfigured?: boolean | undefined;
@@ -208,6 +212,8 @@ export function ChatShell({
   runtimeTasks = [],
   onDisableRuntimeTask,
   onOpenSettings,
+  starterTemplates,
+  onSaveStarterTemplates,
   providerNotConfigured,
   routeEmptyChipsToSettings,
   onCompact,
@@ -600,6 +606,8 @@ export function ChatShell({
         stopping={stopping}
         activity={activity}
         onOpenSettings={onOpenSettings}
+        starterTemplates={starterTemplates}
+        onSaveStarterTemplates={onSaveStarterTemplates}
         providerNotConfigured={providerNotConfigured || routeEmptyChipsToSettings}
         onEmptyPrompt={(prompt) => {
           if (editorDisabled) return;
@@ -774,11 +782,7 @@ export function ChatShell({
           >
             <p id="wa-confirm-message">确认停止当前任务？已生成内容和未发送附件会保留。</p>
             <div className="wa-confirm-actions">
-              <button
-                type="button"
-                data-confirm-cancel
-                onClick={() => setConfirmingStop(false)}
-              >
+              <button type="button" data-confirm-cancel onClick={() => setConfirmingStop(false)}>
                 取消
               </button>
               <button

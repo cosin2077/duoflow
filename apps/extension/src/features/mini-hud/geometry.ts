@@ -1,37 +1,46 @@
-import type { LauncherPosition } from "../chat/panel-geometry";
-
 export const MINI_HUD_SIZE = 360;
 export const MINI_ANSWER_GAP = 12;
 export const MINI_VIEWPORT_MARGIN = 8;
 export const MINI_COLLAPSE_SIZE = 24;
-/** FAB 在 `page-agent-launcher.css` 中固定 64px，中心偏移为其一半。 */
-export const MINI_FAB_RADIUS = 32;
+export type MiniHudPosition = { left: number; bottom: number };
 
-/**
- * 答案区宽度是唯一真值：CSS 用 `--mini-answer-width` 消费同一数值，
- * 避免窄屏断点下 JS 与 CSS 各算一套导致定位偏心。
- */
 export function miniAnswerWidth(viewportWidth: number): number {
-  return Math.min(MINI_HUD_SIZE, viewportWidth - MINI_VIEWPORT_MARGIN * 2);
+  return Math.max(0, Math.min(MINI_HUD_SIZE, viewportWidth - MINI_VIEWPORT_MARGIN * 2));
 }
 
-/**
- * 答案区水平居中于 FAB、底边贴 FAB 顶边上方 `MINI_ANSWER_GAP`，并 clamp 在视口内。
- */
-export function miniAnswerPosition(input: {
-  launcher: LauncherPosition;
-  viewport: { width: number; height: number };
-  answer: { width: number; height: number };
-}): { left: number; top: number } {
-  const { launcher, viewport, answer } = input;
-  const rawLeft = launcher.x + MINI_FAB_RADIUS - answer.width / 2;
-  const maxLeft = viewport.width - answer.width - MINI_VIEWPORT_MARGIN;
-  const rawTop = launcher.y - MINI_ANSWER_GAP - answer.height;
+export function clampMiniPosition(
+  position: MiniHudPosition,
+  viewport: { width: number; height: number },
+  width: number,
+  composerHeight: number,
+): MiniHudPosition {
+  const maxLeft = Math.max(MINI_VIEWPORT_MARGIN, viewport.width - width - MINI_VIEWPORT_MARGIN);
+  const maxBottom = Math.max(
+    MINI_VIEWPORT_MARGIN,
+    viewport.height - composerHeight - MINI_VIEWPORT_MARGIN,
+  );
   return {
-    left: Math.max(
+    left: Math.round(Math.max(MINI_VIEWPORT_MARGIN, Math.min(position.left, maxLeft))),
+    bottom: Math.round(Math.max(MINI_VIEWPORT_MARGIN, Math.min(position.bottom, maxBottom))),
+  };
+}
+
+/** The input's bottom edge remains fixed when the answer area expands or collapses. */
+export function miniAnswerPosition(input: {
+  position: MiniHudPosition;
+  viewport: { width: number; height: number };
+  answerHeight: number;
+  composerHeight: number;
+}): { left: number; top: number } {
+  return {
+    left: input.position.left,
+    top: Math.max(
       MINI_VIEWPORT_MARGIN,
-      Math.min(rawLeft, Math.max(MINI_VIEWPORT_MARGIN, maxLeft)),
+      input.viewport.height -
+        input.position.bottom -
+        input.composerHeight -
+        MINI_ANSWER_GAP -
+        input.answerHeight,
     ),
-    top: Math.max(MINI_VIEWPORT_MARGIN, rawTop),
   };
 }

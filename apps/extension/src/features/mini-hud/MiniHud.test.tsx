@@ -52,6 +52,18 @@ describe("MiniHud", () => {
     expect(screen.getByText("要点")).toBeInTheDocument();
   });
 
+  it("hides an empty answer while keeping the expansion control available", async () => {
+    setup({ messages: [] });
+    expect(screen.getByLabelText("迷你对话", { selector: ".mini-answer" })).not.toBeVisible();
+    const toggle = screen.getByRole("button", { name: "折叠答案区" });
+    expect(toggle).toHaveAttribute("aria-expanded", "true");
+    await userEvent.setup().click(toggle);
+    expect(screen.getByRole("button", { name: "展开答案区" })).toHaveAttribute(
+      "aria-expanded",
+      "false",
+    );
+  });
+
   it("submits on Enter and keeps Shift+Enter as newline", async () => {
     const props = setup({ draft: "继续" });
     const input = screen.getByRole("textbox", { name: "给 Agent 的指令" });
@@ -75,11 +87,15 @@ describe("MiniHud", () => {
   it("opens confirmation before stopping when confirmStop is true", async () => {
     const props = setup({ running: true, confirmStop: true });
     await userEvent.setup().click(screen.getByRole("button", { name: "停止任务" }));
-    expect(screen.getByText("确认停止当前任务？已生成内容和未发送附件会保留。")).toBeInTheDocument();
+    expect(
+      screen.getByText("确认停止当前任务？已生成内容和未发送附件会保留。"),
+    ).toBeInTheDocument();
     expect(props.onStop).not.toHaveBeenCalled();
 
     await userEvent.setup().click(screen.getByRole("button", { name: "取消" }));
-    expect(screen.queryByText("确认停止当前任务？已生成内容和未发送附件会保留。")).not.toBeInTheDocument();
+    expect(
+      screen.queryByText("确认停止当前任务？已生成内容和未发送附件会保留。"),
+    ).not.toBeInTheDocument();
     expect(props.onStop).not.toHaveBeenCalled();
 
     await userEvent.setup().click(screen.getByRole("button", { name: "停止任务" }));
@@ -94,6 +110,35 @@ describe("MiniHud", () => {
     expect(screen.getByTestId("mini-collapse-dot")).toHaveAttribute("hidden");
     expect(screen.getByRole("button", { name: "展开答案区" })).toBeInTheDocument();
     expect(props.onExpandPanel).not.toHaveBeenCalled();
+  });
+
+  it("reflects shared expanded state and reports reset of a saved position", async () => {
+    const onExpandedChange = vi.fn();
+    const onPositionChange = vi.fn();
+    const { rerender } = render(
+      <MiniHud
+        {...baseProps}
+        expanded={false}
+        position={{ left: 150, bottom: 100 }}
+        onExpandedChange={onExpandedChange}
+        onPositionChange={onPositionChange}
+      />,
+    );
+    expect(screen.getByLabelText("迷你对话", { selector: ".mini-answer" })).not.toBeVisible();
+    await userEvent.setup().click(screen.getByRole("button", { name: "展开答案区" }));
+    expect(onExpandedChange).toHaveBeenCalledWith(true);
+    rerender(
+      <MiniHud
+        {...baseProps}
+        expanded
+        position={{ left: 150, bottom: 100 }}
+        onExpandedChange={onExpandedChange}
+        onPositionChange={onPositionChange}
+      />,
+    );
+    expect(screen.getByLabelText("迷你对话", { selector: ".mini-answer" })).toBeVisible();
+    await userEvent.setup().dblClick(screen.getByRole("button", { name: "拖动迷你对话" }));
+    expect(onPositionChange).toHaveBeenCalledWith(null);
   });
 
   it("flags unseen output that arrives while collapsed", () => {

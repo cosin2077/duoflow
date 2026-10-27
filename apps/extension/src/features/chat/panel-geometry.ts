@@ -22,8 +22,10 @@ export interface MobilePanelViewport {
 }
 
 const EDGE_GAP = 12;
-const MIN_WIDTH = 320;
-const MIN_HEIGHT = 360;
+const MIN_WIDTH = 400;
+const MIN_HEIGHT = 300;
+const MAX_WIDTH = 900;
+const MAX_HEIGHT = 720;
 const DEFAULT_WIDTH = 400;
 const DEFAULT_HEIGHT = 640;
 const DEFAULT_PANEL_VIEWPORT_RATIO = 0.7;
@@ -43,13 +45,12 @@ function cssPixel(value: number): number {
 export function clampPanel(panel: PanelGeometry, viewport: ViewportSize): PanelGeometry {
   const availableWidth = Math.max(0, viewport.width - EDGE_GAP * 2);
   const availableHeight = Math.max(0, viewport.height - EDGE_GAP * 2);
-  const width = Math.min(
-    Math.max(panel.width, Math.min(MIN_WIDTH, availableWidth)),
-    availableWidth,
-  );
+  const maximumWidth = Math.min(MAX_WIDTH, availableWidth);
+  const maximumHeight = Math.min(MAX_HEIGHT, availableHeight);
+  const width = Math.min(Math.max(panel.width, Math.min(MIN_WIDTH, maximumWidth)), maximumWidth);
   const height = Math.min(
-    Math.max(panel.height, Math.min(MIN_HEIGHT, availableHeight)),
-    availableHeight,
+    Math.max(panel.height, Math.min(MIN_HEIGHT, maximumHeight)),
+    maximumHeight,
   );
   return {
     x: clamp(panel.x, EDGE_GAP, viewport.width - width - EDGE_GAP),
@@ -192,8 +193,8 @@ export function resizePanel(
   deltaY: number,
   viewport: ViewportSize,
 ): PanelGeometry {
-  const maximumWidth = Math.max(0, viewport.width - panel.x - EDGE_GAP);
-  const maximumHeight = Math.max(0, viewport.height - panel.y - EDGE_GAP);
+  const maximumWidth = Math.min(MAX_WIDTH, Math.max(0, viewport.width - panel.x - EDGE_GAP));
+  const maximumHeight = Math.min(MAX_HEIGHT, Math.max(0, viewport.height - panel.y - EDGE_GAP));
   return {
     ...panel,
     width: clamp(panel.width + deltaX, Math.min(MIN_WIDTH, maximumWidth), maximumWidth),

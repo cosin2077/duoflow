@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 
 import { createHash } from "node:crypto";
+import { existsSync } from "node:fs";
 import { readdir, readFile } from "node:fs/promises";
 import path from "node:path";
 import process from "node:process";
@@ -101,13 +102,13 @@ export async function readServerProject(
 }
 
 export const UPSTREAM_BASELINE = Object.freeze({
-  clientVersion: "0.81.0",
-  extensionVersion: "0.81.2",
-  clientSha256: "f9069751513616ae2a2e1b7b3c0f6e2f2ca4a1a97a6783afeea35fa06d1534ce",
+  clientVersion: "0.83.0",
+  extensionVersion: "0.83.0",
+  clientSha256: "da60515d176048ce2b1056a8282c175ce43dc7a8927b01473862aea21103e311",
   clientToolContractSha256: "9e303582eb45908e32c3993ac5b972344594d701cb0328e55a0218d94055f099",
-  uiReferenceSha256: "7bf62b5d575fafc3e5c25bceae7b1d642277e728bc1176097d744d22363f58df",
+  uiReferenceAbsent: true,
   behaviorTestsCount: 79,
-  behaviorTestsSha256: "9522f5739032725f34ac7cc956b3f866c38214e72b1bd17f699da57c8f393c17",
+  behaviorTestsSha256: "882285ecd0ff4669984811d54919180bd2059882ce3c34a7eaef30af6eedeed6",
   clientTools: [
     "add_element",
     "analyze_image",
@@ -224,7 +225,10 @@ export const UPSTREAM_BASELINE = Object.freeze({
     "memoryRaw",
     "memoryRecordsRaw",
     "model",
+    "miniAnswerExpanded",
+    "miniHudPos",
     "noteColor",
+    "panelOpacity",
     "panelPos",
     "panelSize",
     "reasoningBankEnabled",
@@ -250,15 +254,17 @@ export const UPSTREAM_BASELINE = Object.freeze({
     "siteMemoryRecordsRaw",
     "siteOverrides",
     "siteToolsRaw",
+    "starterTemplates",
     "trajectoryEnabled",
     "trajectoryMaxMiB",
     "trajectoryRetentionDays",
     "trajectoryScope",
+    "uiMode",
     "visionModel",
     "xlateModel",
   ],
   serverVersion: "0.23.0",
-  serverSha256: "7bcbda7d5019d5c0df33c11223d427262f611b284e2de8cdaba343ec23893954",
+  serverSha256: "ec71c0c71738b53138378356c08d4717f030be508047465bad15f71e977fed25",
   serverTools: [
     "server_fetch",
     "server_fetch_batch",
@@ -1066,6 +1072,9 @@ export async function auditUpstreamFiles({
   assertExpectedList("server tools", server.tools, expected.serverTools);
   assertExpectedList("server routes", server.routes, expected.serverRoutes);
   assertExpectedList("server remote actions", server.remoteActions, expected.remoteActions);
+  if (expected.uiReferenceAbsent === true && uiReference !== undefined) {
+    throw new Error("UI reference unexpectedly present");
+  }
   if (uiReference !== undefined) {
     assertExpected("UI reference SHA-256", uiReference.sha256, expected.uiReferenceSha256);
   }
@@ -1090,7 +1099,14 @@ async function main() {
     ? {
         clientPath: path.join(repository, "userscript/tampermonkey.web-assist.js"),
         serverDir: repository,
-        uiReferencePath: path.join(repository, "userscript/assets/tampermonkey.web-assist-ui.png"),
+        ...(existsSync(path.join(repository, "userscript/assets/tampermonkey.web-assist-ui.png"))
+          ? {
+              uiReferencePath: path.join(
+                repository,
+                "userscript/assets/tampermonkey.web-assist-ui.png",
+              ),
+            }
+          : {}),
         behaviorTestsDirectory: path.join(repository, "userscript/test"),
       }
     : snapshot;
