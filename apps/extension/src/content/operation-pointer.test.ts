@@ -167,6 +167,12 @@ describe("Agent operation pointer", () => {
       .spyOn(status, "getBoundingClientRect")
       .mockReturnValue(new DOMRect(0, 0, 240, 44));
     try {
+      pointer.setAgentActivity({
+        phase: "tool",
+        label: "Agent · 执行工具",
+        active: true,
+        canPause: true,
+      });
       pointer.initialize();
       const top = Number.parseFloat(status.style.top);
       const left = Number.parseFloat(status.style.left);
@@ -391,6 +397,12 @@ describe("Agent operation pointer", () => {
     expect(pointer.root.dataset.webAssistPointerRoot).toBe("true");
     expect(pointer.root.getAttribute("aria-hidden")).toBeNull();
     expect(pointer.root.style.pointerEvents).toBe("none");
+    pointer.setAgentActivity({
+      phase: "tool",
+      label: "Agent · 执行工具",
+      active: true,
+      canPause: true,
+    });
     expect(pointer.moveTo(120, 80)).toBe(true);
     expect(pointer.root.classList.contains("is-visible")).toBe(true);
     expect(pointer.root.shadowRoot?.querySelector("svg")).not.toBeNull();
@@ -429,6 +441,7 @@ describe("Agent operation pointer", () => {
     const pointer = createAgentOperationPointer({ document, window, reducedMotion: true });
 
     expect(pointer.initialize()).toBe(true);
+    expect(pointer.root.classList.contains("is-visible")).toBe(false);
     expect(pointer.root.dataset.action).toBe("待机");
     expect(
       pointer.root.shadowRoot
@@ -438,12 +451,58 @@ describe("Agent operation pointer", () => {
 
     pointer.setEnabled(false);
     expect(pointer.root.classList.contains("is-visible")).toBe(false);
+    pointer.setAgentActivity({
+      phase: "tool",
+      label: "Agent · 执行工具",
+      active: true,
+      canPause: true,
+    });
     pointer.setEnabled(true);
     expect(pointer.root.classList.contains("is-visible")).toBe(true);
     expect(window.sessionStorage.getItem("wa_agent_operation_pointer_position_v1")).toContain(
       '"x":180',
     );
     pointer.dispose();
+  });
+
+  it("stays hidden while idle or stopped, and only lingers after a run that was already on screen", () => {
+    vi.useFakeTimers();
+    const pointer = createAgentOperationPointer({ document, window, reducedMotion: true });
+    try {
+      expect(pointer.initialize()).toBe(true);
+      expect(pointer.root.classList.contains("is-visible")).toBe(false);
+      pointer.setAgentActivity({
+        phase: "aborted",
+        label: "Agent · 已停止",
+        active: false,
+        canPause: false,
+      });
+      expect(pointer.root.classList.contains("is-visible")).toBe(false);
+      expect(pointer.moveTo(24, 24)).toBe(true);
+      expect(pointer.root.classList.contains("is-visible")).toBe(false);
+
+      pointer.setAgentActivity({
+        phase: "tool",
+        label: "Agent · 执行工具",
+        active: true,
+        canPause: true,
+      });
+      expect(pointer.root.classList.contains("is-visible")).toBe(true);
+      pointer.setAgentActivity({
+        phase: "aborted",
+        label: "Agent · 已停止",
+        active: false,
+        canPause: false,
+      });
+      expect(pointer.root.classList.contains("is-visible")).toBe(true);
+      vi.advanceTimersByTime(3_999);
+      expect(pointer.root.classList.contains("is-visible")).toBe(true);
+      vi.advanceTimersByTime(1);
+      expect(pointer.root.classList.contains("is-visible")).toBe(false);
+    } finally {
+      pointer.dispose();
+      vi.useRealTimers();
+    }
   });
 
   it("highlights the real target in an extension-owned overlay without mutating the page", () => {

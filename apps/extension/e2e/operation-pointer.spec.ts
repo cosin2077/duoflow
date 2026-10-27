@@ -106,6 +106,10 @@ test("lets a user undo hiding, then persists the preference and restores it when
   extension,
 }) => {
   const pointer = extension.page.locator("#webassist-agent-pointer");
+  await expect(pointer).not.toHaveClass(/is-visible/);
+  await extension.page.getByRole("button", { name: "打开 Web Assist" }).click();
+  await extension.page.getByRole("textbox", { name: "给 Agent 的指令" }).fill("POINTER_HIDE");
+  await extension.page.getByRole("button", { name: "发送指令" }).click();
   await expect(pointer).toHaveClass(/is-visible/);
   await pointer.locator(".wa-agent-operation-pointer__status").hover();
   await pointer.getByRole("button", { name: "隐藏 Agent 操作指针" }).click();
@@ -130,6 +134,7 @@ test("lets a user undo hiding, then persists the preference and restores it when
   await extension.rpc("settings.capabilities.save", {
     settings: { ...initial.capabilities, agentOperationPointerEnabled: true },
   });
+  await expect(pointer).toHaveAttribute("data-agent-phase", "streaming");
   await expect(pointer).toHaveClass(/is-visible/);
   await expect(pointer.getByRole("button", { name: "隐藏 Agent 操作指针" })).toBeVisible();
 });
@@ -200,16 +205,20 @@ test("keeps edge controls visible through resize and accepts a trusted pause", a
       { x, y },
     );
     await extension.page.reload();
-    await expect(pointer).toHaveClass(/is-visible/);
-    const bounds = await status.boundingBox();
+    await expect(pointer).not.toHaveClass(/is-visible/);
+    const bounds = await pointer.evaluate((root) => {
+      const status = root.shadowRoot?.querySelector<HTMLElement>(
+        ".wa-agent-operation-pointer__status",
+      );
+      const rect = status?.getBoundingClientRect();
+      if (!rect) return null;
+      return { x: rect.x, y: rect.y, width: rect.width, height: rect.height };
+    });
     if (!bounds) throw Error("pointer controls missing");
     expect(bounds.x).toBeGreaterThanOrEqual(0);
     expect(bounds.y).toBeGreaterThanOrEqual(0);
     expect(bounds.x + bounds.width).toBeLessThanOrEqual(1280);
     expect(bounds.y + bounds.height).toBeLessThanOrEqual(900);
-    await pointer.locator(".wa-agent-operation-pointer__status").hover();
-    await pointer.getByRole("button", { name: "隐藏 Agent 操作指针" }).click();
-    await pointer.getByRole("button", { name: "撤销隐藏操作指针" }).click();
   }
   await extension.page.getByRole("button", { name: "打开 Web Assist" }).click();
   await extension.page.getByRole("textbox", { name: "给 Agent 的指令" }).fill("POINTER_EDGE");
