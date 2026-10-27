@@ -178,5 +178,23 @@ export class UserScriptExecutor {
 }
 
 export function getChromeUserScriptsApi(): UserScriptsApi {
-  return chrome.userScripts;
+  // Chrome can grant/revoke this API while the MV3 worker remains alive.
+  // Resolve it for each operation rather than capturing an unavailable API at startup.
+  const current = () => {
+    if (!chrome.userScripts) {
+      throw domainError(
+        "INVALID_CONFIGURATION",
+        "请在 Chrome 扩展详情中开启“允许用户脚本”，然后重试。",
+      );
+    }
+    return chrome.userScripts;
+  };
+  return {
+    configureWorld: async (properties) => current().configureWorld(properties),
+    getScripts: async (filter) => current().getScripts(filter),
+    execute: async (injection) => current().execute(injection),
+    register: async (scripts) => current().register(scripts),
+    resetWorldConfiguration: async (worldId) => current().resetWorldConfiguration?.(worldId),
+    unregister: async (filter) => current().unregister(filter),
+  };
 }

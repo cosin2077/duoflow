@@ -3,7 +3,21 @@ import { describe, expect, it, vi } from "vitest";
 import { ToolRegistry } from "../tools/registry";
 import { registerEnhancedControlTool } from "./tool";
 import type { UserScriptsApi } from "./user-scripts";
-import { UserScriptExecutor } from "./user-scripts";
+import { getChromeUserScriptsApi, UserScriptExecutor } from "./user-scripts";
+
+it("observes User Scripts being granted and revoked after the background starts", async () => {
+  const chromeApi: { userScripts?: UserScriptsApi } = {};
+  vi.stubGlobal("chrome", chromeApi);
+  try {
+    const adapter = getChromeUserScriptsApi();
+    chromeApi.userScripts = api();
+    await expect(adapter.getScripts()).resolves.toEqual([]);
+    delete chromeApi.userScripts;
+    await expect(adapter.getScripts()).rejects.toMatchObject({ code: "INVALID_CONFIGURATION" });
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
 
 function api(): UserScriptsApi {
   const scripts: chrome.userScripts.RegisteredUserScript[] = [];

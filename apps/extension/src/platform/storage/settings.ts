@@ -183,13 +183,16 @@ export class SettingsStore {
   async savePermissions(input: unknown): Promise<SettingsSnapshot> {
     const permissions: PermissionSettings = PermissionSettingsSchema.parse(input);
     return this.updateSnapshot(async (current) => {
-      if (permissions.enhancedControl.enabled) {
+      if (
+        (permissions.enhancedControl.enabled && !current.permissions.enhancedControl.enabled) ||
+        (permissions.pageExtensions.enabled && !current.permissions.pageExtensions.enabled)
+      ) {
         try {
           await this.verifyUserScripts();
         } catch {
           throw domainError(
             "INVALID_CONFIGURATION",
-            "Chrome User Scripts must be enabled for Web Assist",
+            "请在 Chrome 扩展详情中开启“允许用户脚本”，然后重试。",
           );
         }
       }

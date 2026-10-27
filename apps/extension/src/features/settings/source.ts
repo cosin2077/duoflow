@@ -73,17 +73,18 @@ export const chromeSettingsSource: SettingsSource = {
     chrome.storage.onChanged.addListener(handleChange);
     return () => chrome.storage.onChanged.removeListener(handleChange);
   },
-  loadPermissionAvailability: async () => ({
-    ...availablePermissions,
-    enhancedControl:
-      chrome.userScripts === undefined
-        ? { available: false, reason: "当前浏览器未提供 Chrome User Scripts" }
-        : { available: true },
-    pageExtensions:
-      chrome.userScripts === undefined
-        ? { available: false, reason: "当前浏览器未提供 Chrome User Scripts" }
-        : { available: true },
-  }),
+  loadPermissionAvailability: async () => {
+    let userScripts = { available: true, reason: "" };
+    try {
+      await chrome.userScripts.getScripts();
+    } catch {
+      userScripts = {
+        available: false,
+        reason: "请在 Chrome 扩展详情中开启“允许用户脚本”，然后返回此处。",
+      };
+    }
+    return { ...availablePermissions, enhancedControl: userScripts, pageExtensions: userScripts };
+  },
   testProvider: async (profile) =>
     ProviderConnectionResultSchema.parse(
       await createChromeRpcClient().call("settings.provider.test", { profile }),

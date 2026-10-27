@@ -200,8 +200,15 @@ export function SettingsView({
     enabledCount: 0,
     nextRunAt: null,
   });
-  const [permissionAvailability, setPermissionAvailability] =
-    useState<PermissionAvailability>(availablePermissions);
+  const [permissionAvailability, setPermissionAvailability] = useState<PermissionAvailability>(
+    settingsSource.loadPermissionAvailability
+      ? {
+          ...availablePermissions,
+          enhancedControl: { available: false, reason: "正在检查 Chrome 用户脚本授权…" },
+          pageExtensions: { available: false, reason: "正在检查 Chrome 用户脚本授权…" },
+        }
+      : availablePermissions,
+  );
   const saveSequence = useRef(0);
   const saving = useRef(false);
   const editing = useRef(false);
@@ -283,14 +290,26 @@ export function SettingsView({
   useEffect(() => {
     if (settingsSource.loadPermissionAvailability === undefined) return;
     let active = true;
-    void settingsSource
-      .loadPermissionAvailability()
-      .then((availability) => {
-        if (active) setPermissionAvailability(availability);
-      })
-      .catch(() => undefined);
+    let revision = 0;
+    const loadAvailability = () => {
+      const current = ++revision;
+      void settingsSource
+        .loadPermissionAvailability?.()
+        .then((availability) => {
+          if (active && current === revision) setPermissionAvailability(availability);
+        })
+        .catch(() => undefined);
+    };
+    const onVisible = () => {
+      if (document.visibilityState === "visible") loadAvailability();
+    };
+    loadAvailability();
+    window.addEventListener("focus", loadAvailability);
+    document.addEventListener("visibilitychange", onVisible);
     return () => {
       active = false;
+      window.removeEventListener("focus", loadAvailability);
+      document.removeEventListener("visibilitychange", onVisible);
     };
   }, [settingsSource]);
   useEffect(() => {
@@ -798,6 +817,7 @@ export function SettingsView({
               capabilities={settings.capabilities}
               permissions={settings.permissions}
               agent={settings.agent}
+              enhancedControlAvailability={permissionAvailability.enhancedControl}
               onCapabilitiesChange={(capabilities) =>
                 save({ ...settings, capabilities }, settingsSource.saveCapabilities(capabilities))
               }
