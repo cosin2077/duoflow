@@ -9,16 +9,9 @@ import {
   type RunMode,
   type ToolCall,
 } from "@web-assist/contracts";
-import {
-  useCallback,
-  useContext,
-  useEffect,
-  useLayoutEffect,
-  useMemo,
-  useRef,
-  useState,
-} from "react";
+import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { flushSync } from "react-dom";
+import { CircleAlert } from "lucide-react";
 import { ExtensionViewContext } from "../../app/ExtensionShell";
 import { setRpcTargetTab } from "../../platform/messaging/client";
 import { getActiveRun, setActiveRun, subscribeActiveRun } from "../agent/active-run";
@@ -727,6 +720,7 @@ export function SidePanelChat({
       .catch((cause: unknown) => setError(errorText(cause, "无法交接草稿")))
       .finally(() => setStartingHandoff(false));
   };
+  const pageUnavailableHint = unavailablePageHint(tab?.url);
   return (
     <section className="wa-sidepanel-chat" aria-label="侧边栏对话">
       {providerConfigured === false && loadError === undefined ? (
@@ -744,11 +738,6 @@ export function SidePanelChat({
           ) : null}
         </div>
       ) : null}
-      {unavailablePageHint(tab?.url) ? (
-        <div className="wa-sidepanel-load-error" role="status">
-          {unavailablePageHint(tab?.url)}
-        </div>
-      ) : null}
       {loadError !== undefined ? (
         <div className="wa-sidepanel-load-error" role="alert">
           <span>{loadError}</span>
@@ -758,7 +747,19 @@ export function SidePanelChat({
         </div>
       ) : null}
       <section className="wa-task-context" aria-label="任务上下文">
-        <span title={tab?.url}>任务目标：{tab?.title || tab?.url || "未选择网页"}</span>
+        <span title={tab?.url}>
+          任务目标：{tab?.title || tab?.url || "未选择网页"}
+          {pageUnavailableHint ? (
+            <span
+              className="wa-sidepanel-unavailable"
+              role="img"
+              aria-label={pageUnavailableHint}
+              title={pageUnavailableHint}
+            >
+              <CircleAlert aria-hidden="true" size={14} />
+            </span>
+          ) : null}
+        </span>
         {browsedTab?.id !== tab?.id && browsedTab ? (
           <div>
             <span>正在浏览：{browsedTab.title || browsedTab.url || "其他网页"}</span>
