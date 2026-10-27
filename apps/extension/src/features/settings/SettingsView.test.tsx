@@ -29,12 +29,16 @@ it("loads saved agent numeric values instead of the initial form defaults", asyn
   const initial = snapshot();
   initial.agent.compactTimeoutSec = 777;
   initial.agent.autoSteeringMax = 9;
+  initial.agent.autoSteeringModel = "saved-steering-model";
   initial.agent.showAdvancedSettings = true;
   const source = sourceFor(initial);
   render(<SettingsView settingsSource={source} />);
   await waitFor(() => expect(screen.getByLabelText("压缩超时（秒）")).toHaveValue(777));
   expect(screen.getByLabelText("Auto Steering 连续上限")).toHaveValue(9);
-});
+  expect(screen.getByLabelText("Auto Steering 判断模型（可选）")).toHaveValue(
+    "saved-steering-model",
+  );
+}, 15_000);
 
 it("explains the user-script prerequisite on the run_js switch and still allows revocation", async () => {
   const initial = snapshot();

@@ -38,7 +38,11 @@ export function TrajectoryView({
   const listRequest = useRef(0);
 
   useEffect(() => {
-    storage.recorder.updateSettings(settings);
+    try {
+      storage.recorder.updateSettings(settings);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "执行记录设置无效");
+    }
   }, [settings, storage]);
 
   useEffect(

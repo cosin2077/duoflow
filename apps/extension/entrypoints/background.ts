@@ -2246,7 +2246,7 @@ export default defineBackground(() => {
       };
     },
     cancel: ({ code, world, worldId, tabId, documentId }) =>
-      chrome.userScripts.execute({
+      userScriptsApi.execute({
         target: { tabId, documentIds: [documentId] },
         world,
         ...(worldId === undefined ? {} : { worldId }),
@@ -3727,12 +3727,13 @@ export default defineBackground(() => {
               error: domainError("PERMISSION_DENIED", "隔离世界 Hook 需要先启用并确认增强页面控制"),
             };
           }
-          if (chrome.userScripts.configureWorld === undefined) {
+          const configureWorld = userScriptsApi.configureWorld;
+          if (configureWorld === undefined) {
             return {
               version: 1 as const,
               id: request.id,
               ok: false as const,
-              error: domainError("INVALID_CONFIGURATION", "Chrome userScripts 消息通道不可用"),
+              error: domainError("INVALID_CONFIGURATION", "当前浏览器不支持用户脚本消息通道"),
             };
           }
           worldId = `wa-lifecycle-${crypto.randomUUID()}`;
@@ -3801,9 +3802,9 @@ export default defineBackground(() => {
         let results: chrome.userScripts.InjectionResult[] = [];
         try {
           if (worldId !== undefined) {
-            await chrome.userScripts.configureWorld({ worldId, messaging: true });
+            await userScriptsApi.configureWorld?.({ worldId, messaging: true });
           }
-          results = await chrome.userScripts.execute({
+          results = await userScriptsApi.execute({
             target:
               sender.documentId === undefined
                 ? { tabId: sender.tab.id, frameIds: [0] }
@@ -3826,7 +3827,7 @@ export default defineBackground(() => {
           activeLifecycleExecutions.delete(execute.executionId);
           revokeCapabilities();
           if (worldId !== undefined) {
-            await chrome.userScripts.resetWorldConfiguration(worldId).catch(() => undefined);
+            await userScriptsApi.resetWorldConfiguration?.(worldId).catch(() => undefined);
           }
         }
         const failure = results.find((result) => result.error !== undefined);
@@ -3883,7 +3884,7 @@ export default defineBackground(() => {
         }
         active.revokeCapabilities();
         try {
-          await chrome.userScripts.execute({
+          await userScriptsApi.execute({
             target:
               active.chromeDocumentId === undefined
                 ? { tabId: active.tabId, frameIds: [0] }

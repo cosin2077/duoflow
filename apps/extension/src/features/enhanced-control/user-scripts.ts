@@ -171,7 +171,7 @@ export class UserScriptExecutor {
     } catch {
       throw domainError(
         "INVALID_CONFIGURATION",
-        "Chrome User Scripts must be enabled for Web Assist",
+        "请在 Chrome 扩展详情中开启“允许用户脚本”，然后重试。",
       );
     }
   }
@@ -190,7 +190,12 @@ export function getChromeUserScriptsApi(): UserScriptsApi {
     return chrome.userScripts;
   };
   return {
-    configureWorld: async (properties) => current().configureWorld(properties),
+    configureWorld: async (properties) => {
+      const api = current();
+      if (typeof api.configureWorld !== "function")
+        throw domainError("INVALID_CONFIGURATION", "当前浏览器不支持用户脚本消息通道");
+      return api.configureWorld(properties);
+    },
     getScripts: async (filter) => current().getScripts(filter),
     execute: async (injection) => current().execute(injection),
     register: async (scripts) => current().register(scripts),

@@ -24,7 +24,7 @@ test("preserves paragraph structure and layout when highlighting and restoring a
   await page.route("**/highlight-structure", (route) =>
     route.fulfill({
       contentType: "text/html",
-      body: '<!doctype html><style>p{font:16px/1.5 sans-serif}mark{padding:0}</style><article><p id="before">Previous paragraph</p><p id="draft">Please send the revised draft tomorrow morning.</p><p id="after">Next paragraph</p></article>',
+      body: '<!doctype html><style>p{font:16px/1.5 sans-serif}mark{padding:0}</style><article><p id="before">Previous paragraph</p><p id="draft">Please send the <a id="link" href="#review">revised draft</a> tomorrow morning.</p><p id="after">Next paragraph</p></article>',
     }),
   );
   await page.goto(`${providerServer.primaryUrl}/highlight-structure`);
@@ -36,15 +36,16 @@ test("preserves paragraph structure and layout when highlighting and restoring a
       height: article.getBoundingClientRect().height,
     }));
   const before = await measure();
-  const points = await page.locator("#draft").evaluate((element) => {
-    const text = element.firstChild;
-    if (!text) throw new Error("Missing paragraph text");
+  const points = await page.evaluate(() => {
+    const text = document.querySelector("#draft")?.firstChild;
+    const link = document.querySelector("#link")?.firstChild;
+    if (!text || !link) throw new Error("Missing paragraph text");
     const range = document.createRange();
     range.setStart(text, 0);
     range.setEnd(text, 1);
     const first = range.getBoundingClientRect();
-    range.setStart(text, 10);
-    range.setEnd(text, 11);
+    range.setStart(link, 0);
+    range.setEnd(link, 1);
     const last = range.getBoundingClientRect();
     return { x1: first.left + 1, x2: last.right - 1, y: first.top + first.height / 2 };
   });
