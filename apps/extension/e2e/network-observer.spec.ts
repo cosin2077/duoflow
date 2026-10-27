@@ -890,6 +890,14 @@ test("excludes real editable contents and owned pointer controls while retaining
       .fill("fixture-private-live-edited-content");
     await extension.page.getByRole("textbox", { name: "Public editor label" }).click();
     const pointer = extension.page.locator("#webassist-agent-pointer");
+    await expect(pointer).not.toHaveClass(/is-visible/);
+    await extension.page.evaluate(() => {
+      const root = document.getElementById("webassist-agent-pointer");
+      root?.classList.add("is-visible");
+      root?.style.setProperty("opacity", "1", "important");
+      root?.style.setProperty("visibility", "visible", "important");
+    });
+    await pointer.locator(".wa-agent-operation-pointer__status").hover();
     await pointer.getByRole("button", { name: "隐藏 Agent 操作指针" }).click();
     await pointer.getByRole("button", { name: "撤销隐藏操作指针" }).click();
     const marker = crypto.randomUUID();

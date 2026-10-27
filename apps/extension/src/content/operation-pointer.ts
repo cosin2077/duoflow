@@ -525,9 +525,7 @@ export function createAgentOperationPointer(
         );
         if (target.x !== position.x || target.y !== position.y) {
           position = target;
-          cursor.style.transform = `translate3d(${Math.round((target.x - 5) * 100) / 100}px, ${Math.round((target.y - 3) * 100) / 100}px, 0)`;
-          ring.style.setProperty("left", `${target.x - 24}px`, "important");
-          ring.style.setProperty("top", `${target.y - 24}px`, "important");
+          placeCursor(target.x, target.y);
         }
       }
     }
@@ -539,12 +537,18 @@ export function createAgentOperationPointer(
     if (inTopLeftProse || (underPanel && relocating)) {
       if (relocating) {
         // Park on whichever side of the panel has room, preferring the pointer's current side.
+        // The cursor moves with the pill. Leaving it at the stored point puts the arrow in the
+        // page heading while the status sits at the bottom.
         const parked = panelRect
           ? {
               x: Math.max(padding, panelRect.left - POINTER_STATUS_GAP_X - statusWidth - padding),
               y: Math.max(padding, panelRect.bottom - statusHeight - POINTER_STATUS_GAP_Y),
             }
           : defaultPosition(window);
+        if (parked.x !== position.x || parked.y !== position.y) {
+          position = parked;
+          placeCursor(parked.x, parked.y);
+        }
         const parkedX =
           parked.x + POINTER_STATUS_GAP_X + statusWidth <= width - padding
             ? parked.x + POINTER_STATUS_GAP_X
@@ -621,6 +625,12 @@ export function createAgentOperationPointer(
     hostObserver.observe(document.documentElement, { childList: true });
     panelObservers.push(hostObserver);
   }
+  const placeCursor = (x: number, y: number) => {
+    cursor.style.setProperty("--wa-pointer-move-duration", `${120 * paceFactor()}ms`);
+    cursor.style.transform = `translate3d(${Math.round((x - 5) * 100) / 100}px, ${Math.round((y - 3) * 100) / 100}px, 0)`;
+    ring.style.setProperty("left", `${x - 24}px`, "important");
+    ring.style.setProperty("top", `${y - 24}px`, "important");
+  };
   const reveal = () => {
     root.classList.add("is-visible");
     root.style.setProperty(
@@ -824,22 +834,29 @@ export function createAgentOperationPointer(
       y = clamped.y;
     }
     layoutStatus();
+    // layoutStatus may park the pointer away from the requested point. Draw and persist that
+    // final point, or a later placeCursor puts the arrow back on the heading while the pill stays.
+    x = position.x;
+    y = position.y;
     clearTimer(hideTimer);
     hideTimer = undefined;
-    // Round 3: when no run is active (page load / after finish) never pin the pill; fade out.
-    if (!activity.active) hideTimer = setTimeout(hideNow, 4_000);
+    // Idle, stopped, or finished runs have nothing to point at. Keep the overlay hidden
+    // instead of flashing it for a few seconds. A run that just ended still shows its
+    // final state briefly, then leaves.
+    if (!activity.active) {
+      if (root.classList.contains("is-visible")) hideTimer = setTimeout(hideNow, 4_000);
+      else hideNow();
+    }
     if (action !== undefined) root.dataset.action = action;
+    placeCursor(x, y);
+    if (persist) savePosition(x, y, window);
+    if (!activity.active && !root.classList.contains("is-visible")) return true;
     reveal();
-    cursor.style.setProperty("--wa-pointer-move-duration", `${120 * paceFactor()}ms`);
-    cursor.style.transform = `translate3d(${Math.round((x - 5) * 100) / 100}px, ${Math.round((y - 3) * 100) / 100}px, 0)`;
-    ring.style.setProperty("left", `${x - 24}px`, "important");
-    ring.style.setProperty("top", `${y - 24}px`, "important");
     try {
       options.onActivity?.({ kind: "move", x, y });
     } catch {
       /* Recording cannot change the pointer. */
     }
-    if (persist) savePosition(x, y, window);
     return true;
   };
   const highlightElement = (element: Element, action = "页面操作"): boolean => {
