@@ -103,3 +103,12 @@ Client 42 unreviewed / 11 mapped / 1 native；53区域仍缺整区行为/恢复/
 - 保留 `background-tab-outcome` 消息，仅过滤 notice。
 - 折叠提醒改为按末条 assistant 内容增长判断，流式更新可点亮。
 - 全量：275 文件 2843 项通过；typecheck 0 error。既有 `reflection-log` 容量用例在 main 上同样失败，非本分支引入。
+
+## 2026-10-27 清理批次（死代码、样式、文档、上游快照）
+
+- 基线 `e0068ef`（origin/main）。改动分三批：删除 5 个无引用模块、修正失效 e2e 断言、清理 CSS 死规则、修复文档链接与过期基线、移除 0.4.1 油猴快照。
+- `pnpm typecheck`：0 error。此前 `tokens.test.ts` 的 `possibly undefined` 在 origin/main 就存在，本轮一并修正。
+- `pnpm test`：290 文件 2996 项通过；scripts 47 项、agent-core 291 项通过。
+- `pnpm build`：MV3 构建成功。`pnpm branding:check`、`pnpm audit:upstream`、`pnpm audit:source-ledger:progress`、`pnpm audit:upstream:index` 均通过。
+- 受影响 e2e 实跑：page-shell 12 项、research 12 项、settings-controls、capture、operation-pointer、user-input、reflection-permissions、task-outcome、alignment-0830 全绿，唯一例外见下条。
+- 以下失败在基线 `e0068ef` 的干净 worktree 上同样复现，非本轮引入：`settings.spec.ts` 三例（设置页在 805px 下 reference 高度与 fit 断言）、`reflection-permissions.spec.ts` 首条（只读权限按钮在本应可用时是 disabled）、`task-outcome.spec.ts` 文件字节核对。三者均为行为/布局问题，本轮只做清理，未改动产品逻辑。
