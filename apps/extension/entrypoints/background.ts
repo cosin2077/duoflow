@@ -3239,6 +3239,9 @@ export default defineBackground(() => {
   const appsRouter = registerAppsRoutes(new RpcRouter(), appsConnections, appsRegistry);
 
   void settings.restrictToTrustedContexts().catch(() => undefined);
+  void chrome.storage.session
+    ?.setAccessLevel?.({ accessLevel: "TRUSTED_AND_UNTRUSTED_CONTEXTS" })
+    .catch(() => undefined);
   chrome.storage.onChanged.addListener((changes, areaName) => {
     if (areaName !== "local") return;
     if (changes[LIFECYCLE_HOOK_STORAGE_KEY] !== undefined) {
