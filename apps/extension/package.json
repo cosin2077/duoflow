@@ -4,7 +4,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "build": "wxt build",
+    "build": "wxt build && node scripts/build-info.mjs",
     "dev": "wxt",
     "pretest:e2e": "pnpm --filter @web-assist/server build && pnpm run build",
     "test": "vitest run",

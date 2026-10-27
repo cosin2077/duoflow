@@ -13,6 +13,7 @@ export interface DiagnosticInput {
   extensionVersion: string;
   platform: string;
   runtime: Record<string, unknown>;
+  build?: Record<string, unknown>;
 }
 
 export interface DiagnosticReport {
@@ -23,6 +24,7 @@ export interface DiagnosticReport {
   platform: string;
   settings: DiagnosticSettings;
   runtime: Record<string, unknown>;
+  build?: Record<string, unknown>;
 }
 
 interface DiagnosticSettings {
@@ -203,5 +205,6 @@ export function createDiagnosticExport(input: DiagnosticInput): DiagnosticReport
     platform: input.platform,
     settings: diagnosticSettings(input.settings),
     runtime: redact(input.runtime, secrets) as Record<string, unknown>,
+    ...(input.build ? { build: input.build } : {}),
   };
 }

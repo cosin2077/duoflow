@@ -11,6 +11,7 @@ interface DiagnosticSourceDependencies {
   loadRuntime(): Promise<Record<string, unknown>>;
   getExtensionVersion(): string;
   getPlatform(): Promise<string>;
+  getBuild?(): Promise<Record<string, unknown> | undefined>;
   download(data: Uint8Array<ArrayBuffer>, fileName: string): void;
 }
 
@@ -19,16 +20,18 @@ export function createDiagnosticSource(
 ): DiagnosticSource {
   return {
     async exportDiagnostics() {
-      const [settings, runtime, platform] = await Promise.all([
+      const [settings, runtime, platform, build] = await Promise.all([
         dependencies.loadSettings(),
         dependencies.loadRuntime(),
         dependencies.getPlatform(),
+        dependencies.getBuild?.() ?? Promise.resolve(undefined),
       ]);
       const report = createDiagnosticExport({
         settings,
         runtime,
         platform,
         extensionVersion: dependencies.getExtensionVersion(),
+        ...(build ? { build } : {}),
       });
       const data = new TextEncoder().encode(JSON.stringify(report, null, 2));
       const fileName = "web-assist-diagnostics.json";
@@ -59,6 +62,14 @@ export function createChromeDiagnosticSource(
     async getPlatform() {
       const platform = await chrome.runtime.getPlatformInfo();
       return `${platform.os}/${platform.arch}`;
+    },
+    async getBuild() {
+      try {
+        const response = await fetch(chrome.runtime.getURL("build-info.json"));
+        return response.ok ? ((await response.json()) as Record<string, unknown>) : undefined;
+      } catch {
+        return undefined;
+      }
     },
     download(data, fileName) {
       const url = URL.createObjectURL(new Blob([data], { type: "application/json" }));
