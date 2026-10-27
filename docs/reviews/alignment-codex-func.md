@@ -245,27 +245,27 @@ Quality distribution: 22 primary · 0 secondary · 0 tertiary。均为本地文�
 | # | Title | URL | Quality | Accessed |
 |---|---|---|---|---|
 | 1 | 油猴当前实现 | file:///root/web-assist-server/userscript/tampermonkey.web-assist.js | primary | 2026-10-27 |
-| 2 | 工具抽取与固定索引 | file:///root/web-assist/scripts/audit-upstream-alignment.mjs | primary | 2026-10-27 |
-| 3 | 工具覆盖与契约测试 | file:///root/web-assist/apps/extension/src/features/agent/complete-tools.test.ts | primary | 2026-10-27 |
-| 4 | 扩展工具注册和可用性 | file:///root/web-assist/apps/extension/src/features/agent/tools.ts | primary | 2026-10-27 |
-| 5 | 工具运行时契约 | file:///root/web-assist/packages/contracts/src/tools.ts | primary | 2026-10-27 |
-| 6 | 统一执行器 | file:///root/web-assist/apps/extension/src/features/tools/dispatcher.ts | primary | 2026-10-27 |
-| 7 | 交互输入服务 | file:///root/web-assist/apps/extension/src/features/agent/user-input.ts | primary | 2026-10-27 |
-| 8 | 交互卡片界面 | file:///root/web-assist/apps/extension/src/features/chat/UserInputCard.tsx | primary | 2026-10-27 |
-| 9 | 持久化运行与恢复 | file:///root/web-assist/apps/extension/src/features/agent/workflow.ts | primary | 2026-10-27 |
-| 10 | Agent 工具执行循环 | file:///root/web-assist/packages/agent-core/src/agent/run-agent.ts | primary | 2026-10-27 |
-| 11 | SSE 解析器 | file:///root/web-assist/packages/agent-core/src/providers/sse.ts | primary | 2026-10-27 |
-| 12 | 页面工具定义 | file:///root/web-assist/apps/extension/src/features/agent/page-tools.ts | primary | 2026-10-27 |
-| 13 | 设置存储与权限隔离 | file:///root/web-assist/apps/extension/src/platform/storage/settings.ts | primary | 2026-10-27 |
-| 14 | 设置契约与默认值 | file:///root/web-assist/packages/contracts/src/settings.ts | primary | 2026-10-27 |
-| 15 | Provider 工厂 | file:///root/web-assist/apps/extension/src/features/agent/providers.ts | primary | 2026-10-27 |
-| 16 | 凭据导入保护 | file:///root/web-assist/apps/extension/src/platform/storage/provider-secrets.ts | primary | 2026-10-27 |
-| 17 | 流式快照连接 | file:///root/web-assist/apps/extension/src/platform/messaging/streams.ts | primary | 2026-10-27 |
-| 18 | 原生浏览器工具 | file:///root/web-assist/apps/extension/src/features/agent/native-tools.ts | primary | 2026-10-27 |
-| 19 | 后台跨页与截图工具 | file:///root/web-assist/apps/extension/src/features/agent/browser-runtime-tools.ts | primary | 2026-10-27 |
-| 20 | 脚本工具与审批绑定 | file:///root/web-assist/apps/extension/src/features/agent/script-tools.ts | primary | 2026-10-27 |
-| 21 | 会话管理工具授权 | file:///root/web-assist/apps/extension/src/features/tools/conversation-manager-approval.ts | primary | 2026-10-27 |
-| 22 | 授权签名和校验 | file:///root/web-assist/apps/extension/src/features/tools/grants.ts | primary | 2026-10-27 |
+| 2 | 工具抽取与固定索引 | ../../scripts/audit-upstream-alignment.mjs | primary | 2026-10-27 |
+| 3 | 工具覆盖与契约测试 | ../../apps/extension/src/features/agent/complete-tools.test.ts | primary | 2026-10-27 |
+| 4 | 扩展工具注册和可用性 | ../../apps/extension/src/features/agent/tools.ts | primary | 2026-10-27 |
+| 5 | 工具运行时契约 | ../../packages/contracts/src/tools.ts | primary | 2026-10-27 |
+| 6 | 统一执行器 | ../../apps/extension/src/features/tools/dispatcher.ts | primary | 2026-10-27 |
+| 7 | 交互输入服务 | ../../apps/extension/src/features/agent/user-input.ts | primary | 2026-10-27 |
+| 8 | 交互卡片界面 | ../../apps/extension/src/features/chat/UserInputCard.tsx | primary | 2026-10-27 |
+| 9 | 持久化运行与恢复 | ../../apps/extension/src/features/agent/workflow.ts | primary | 2026-10-27 |
+| 10 | Agent 工具执行循环 | ../../packages/agent-core/src/agent/run-agent.ts | primary | 2026-10-27 |
+| 11 | SSE 解析器 | ../../packages/agent-core/src/providers/sse.ts | primary | 2026-10-27 |
+| 12 | 页面工具定义 | ../../apps/extension/src/features/agent/page-tools.ts | primary | 2026-10-27 |
+| 13 | 设置存储与权限隔离 | ../../apps/extension/src/platform/storage/settings.ts | primary | 2026-10-27 |
+| 14 | 设置契约与默认值 | ../../packages/contracts/src/settings.ts | primary | 2026-10-27 |
+| 15 | Provider 工厂 | ../../apps/extension/src/features/agent/providers.ts | primary | 2026-10-27 |
+| 16 | 凭据导入保护 | ../../apps/extension/src/platform/storage/provider-secrets.ts | primary | 2026-10-27 |
+| 17 | 流式快照连接 | ../../apps/extension/src/platform/messaging/streams.ts | primary | 2026-10-27 |
+| 18 | 原生浏览器工具 | ../../apps/extension/src/features/agent/native-tools.ts | primary | 2026-10-27 |
+| 19 | 后台跨页与截图工具 | ../../apps/extension/src/features/agent/browser-runtime-tools.ts | primary | 2026-10-27 |
+| 20 | 脚本工具与审批绑定 | ../../apps/extension/src/features/agent/script-tools.ts | primary | 2026-10-27 |
+| 21 | 会话管理工具授权 | ../../apps/extension/src/features/tools/conversation-manager-approval.ts | primary | 2026-10-27 |
+| 22 | 授权签名和校验 | ../../apps/extension/src/features/tools/grants.ts | primary | 2026-10-27 |
 
 Evidence key — [VERIFIED] 两个独立来源佐证；[SOURCED] 单个一手来源；[REASONED] 源码分析推论/建议；[ESTIMATED] 有假设的估计。本报告未使用 VERIFIED 或 ESTIMATED 作为事实等级。
 
