@@ -195,7 +195,7 @@ test("keeps a hovered annotation available before its delayed dismissal", async 
   await page.mouse.down();
   await page.mouse.move(bounds.x + bounds.width - 3, bounds.y + bounds.height / 2, { steps: 8 });
   await page.mouse.up();
-  await page.getByRole("button", { name: "高亮选中文本", exact: true }).click();
+  await page.locator("#wa-sel-bar").getByRole("button", { name: "高亮", exact: true }).click();
   const mark = page.locator("mark[data-web-assist-annotation-v3]").first();
   await expect(mark).toBeVisible();
   check();
