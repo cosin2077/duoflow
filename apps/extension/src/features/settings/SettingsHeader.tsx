@@ -15,9 +15,10 @@ export function SettingsHeader({
   onClose?: () => void;
   surface?: "options" | "sidepanel";
 }) {
+  if (surface === "sidepanel") return null;
   return (
     <header className="wa-settings-header">
-      {surface === "sidepanel" ? null : (
+      {(
         <>
           <div className="wa-brand-mark" aria-hidden="true">
             <img src={webAssistLogoUrl()} alt="" width={128} height={128} draggable={false} />

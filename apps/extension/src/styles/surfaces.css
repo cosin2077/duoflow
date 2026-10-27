@@ -275,22 +275,6 @@ input:focus-visible,
   color: var(--wa-accent-strong);
   background: var(--wa-accent-soft);
 }
-.wa-extension-more {
-  position: relative;
-  display: flex;
-}
-.wa-extension-more-menu {
-  position: absolute;
-  top: calc(100% + 0.25rem);
-  right: 0;
-  display: grid;
-  gap: 0.25rem;
-  padding: 0.25rem;
-  border: 1px solid var(--wa-line);
-  border-radius: var(--wa-radius-sm);
-  background: var(--wa-paper-raised);
-  box-shadow: var(--wa-shadow);
-}
 .wa-options-sidepanel {
   padding: 1.25rem;
 }
@@ -3999,6 +3983,14 @@ input:focus-visible,
   border-bottom: 1px solid var(--wa-line);
   font-size: 0.75rem;
 }
+.wa-sidepanel-unavailable {
+  display: inline-flex;
+  flex: none;
+  margin-left: 4px;
+  vertical-align: -2px;
+  color: var(--wa-error);
+  cursor: help;
+}
 .wa-task-context > span,
 .wa-task-context > div > span {
   min-width: 0;
@@ -4111,36 +4103,20 @@ input:focus-visible,
   padding: 0 10px;
   font-size: 0.78rem;
 }
-.wa-extension-power {
-  margin-left: auto;
-  width: 2.55rem;
-  justify-content: flex-end;
-  gap: 5px;
-  padding: 0 3px 0 8px;
-  border: 1px solid var(--wa-line);
-  border-radius: 999px;
-  color: var(--wa-ink-soft);
-  background: var(--wa-paper);
+.wa-extension-master {
+  border-bottom: 0;
+  padding-bottom: 0;
 }
-.wa-extension-power::before {
-  width: 0.7rem;
-  height: 0.7rem;
-  border-radius: 999px;
-  background: var(--wa-line-strong);
-  content: "";
-  order: 1;
+.wa-settings-sidepanel .wa-extension-master {
+  align-items: start;
+  min-height: 0;
+  padding-block: 8px 4px;
 }
-.wa-extension-power[aria-checked="true"] {
-  border-color: color-mix(in oklab, var(--wa-accent) 45%, var(--wa-line));
-  color: var(--wa-accent-strong);
-  background: var(--wa-accent-soft);
-}
-.wa-extension-power[aria-checked="true"]::before {
-  background: var(--wa-accent);
-}
-.wa-extension-power-label {
-  font-size: 0.72rem;
-  font-weight: 650;
+.wa-settings-sidepanel .wa-extension-master .wa-capability-copy > span {
+  display: block;
+  color: var(--wa-settings-muted);
+  overflow-wrap: anywhere;
+  white-space: normal;
 }
 .wa-side-panel .wa-surface-bar {
   top: 2.45rem;
@@ -4246,25 +4222,52 @@ input:focus-visible,
   flex-direction: column;
   align-items: stretch;
 }
-.wa-sidepanel-settings-actions {
-  display: flex;
-  flex: none;
-  flex-wrap: wrap;
-  justify-content: space-between;
-  gap: 6px;
-  padding: 6px 10px;
-  border-bottom: 1px solid var(--wa-line);
+.wa-settings-sidepanel .wa-settings-discovery {
+  gap: 0;
+  padding-top: 4px;
 }
-.wa-sidepanel-settings-actions button {
-  width: auto;
-  height: 30px;
-  padding: 0 8px;
-  font-size: 0.75rem;
+.wa-sidepanel-settings-tools {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 4px;
+  min-height: 28px;
+}
+.wa-sidepanel-tools-toggle,
+.wa-sidepanel-full-settings {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 26px;
+  border: 0;
+  border-radius: 6px;
+  padding: 0 6px;
+  color: var(--wa-settings-muted);
+  background: transparent;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.wa-sidepanel-tools-toggle svg {
+  width: 13px;
+  height: 13px;
+}
+.wa-sidepanel-tools-toggle[aria-expanded="true"],
+.wa-sidepanel-tools-toggle:hover,
+.wa-sidepanel-full-settings:hover {
+  color: var(--wa-settings-accent);
+  background: var(--wa-settings-accent-soft);
+}
+.wa-settings-sidepanel .wa-settings-toolbar {
+  margin-top: 6px;
+}
+.wa-settings-sidepanel .wa-save-footer[hidden] {
+  display: none;
 }
 .wa-task-context button,
 .wa-sidepanel-onboarding button,
 .wa-editor-handoff-notice button,
-.wa-sidepanel-settings-actions button,
 .wa-side-panel .wa-run-placeholder button {
   border: 1px solid var(--wa-line);
   border-radius: 8px;
@@ -4283,7 +4286,8 @@ input:focus-visible,
 .wa-task-context button:focus-visible,
 .wa-sidepanel-onboarding button:focus-visible,
 .wa-editor-handoff-notice button:focus-visible,
-.wa-sidepanel-settings-actions button:focus-visible,
+.wa-sidepanel-tools-toggle:focus-visible,
+.wa-sidepanel-full-settings:focus-visible,
 .wa-side-panel .wa-run-placeholder button:focus-visible {
   outline: 2px solid var(--wa-accent);
   outline-offset: 2px;

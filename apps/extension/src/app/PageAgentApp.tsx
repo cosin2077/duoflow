@@ -729,6 +729,7 @@ export function PageAgentApp({
   const [providerConfigured, setProviderConfigured] = useState<boolean>();
   const [historyDisplayMode, setHistoryDisplayMode] = useState<"context" | "full">("context");
   const [holdToExplainEnabled, setHoldToExplainEnabled] = useState(true);
+  const [selectionSpeakEnabled, setSelectionSpeakEnabled] = useState(false);
   const [fabHoldReady, setFabHoldReady] = useState(false);
   const [showUsageStats, setShowUsageStats] = useState(false);
   const [usageLimits, setUsageLimits] = useState({ maxTurns: 2_000, contextWindow: 1_000_000 });
@@ -1326,7 +1327,7 @@ export function PageAgentApp({
       const operationMarker = beginSelectionOperationMarker(range, "tts");
       void speech
         .speak(text)
-        .then(() => pushPageToast("success", "朗读已完成"))
+        .then(() => pushPageToast("success", "已开始朗读"))
         .catch(() => pushPageToast("error", "朗读失败，请检查语音服务后重试"))
         .finally(() => operationMarker?.clear());
     },
@@ -1616,6 +1617,21 @@ export function PageAgentApp({
     window.addEventListener("web-assist:settings-changed", refresh);
     return () => window.removeEventListener("web-assist:settings-changed", refresh);
   }, [refreshReadiness]);
+  useEffect(() => {
+    if (typeof chrome === "undefined") return;
+    let active = true;
+    void chromeServerSource
+      .health()
+      .then((health) => {
+        if (active) setSelectionSpeakEnabled(health.ok === true && health.capabilities.includes("tts"));
+      })
+      .catch(() => {
+        if (active) setSelectionSpeakEnabled(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
   useEffect(() => {
     if (session) setMessages(projectHistoryForDisplay(session.messages, historyDisplayMode));
   }, [historyDisplayMode, session]);
@@ -4467,6 +4483,7 @@ export function PageAgentApp({
         <SelectionToolbar
           text={selection.text}
           position={selection.toolbarPosition}
+          speakEnabled={ttsSource !== undefined || selectionSpeakEnabled}
           onHighlight={() => void handleSelectedAnnotation(selection.range, "highlight")}
           onAnnotate={() => void handleSelectedAnnotation(selection.range, "note")}
           onTranslate={() => {

@@ -9,9 +9,15 @@ describe("surface theme tokens", () => {
   });
 
   it("provides a complete dark color scheme for extension and injected surfaces", () => {
-    const darkTheme = tokens.match(
-      /@media\s*\(prefers-color-scheme:\s*dark\)\s*\{([\s\S]*?)\n\}/,
-    )?.[1];
+    // Several dark-mode blocks exist (for example the composer placeholder); pick the one that
+    // defines the color tokens rather than whichever comes first in the file.
+    const darkTheme = [
+      ...tokens.matchAll(/@media\s*\(prefers-color-scheme:\s*dark\)\s*\{([\s\S]*?)\n\}/g),
+    ]
+      .map((match) => match[1])
+      .find((block) => block.includes("--wa-paper:"));
+
+    expect(darkTheme).toBeDefined();
 
     expect(darkTheme).toContain("color-scheme: dark");
     for (const token of [
