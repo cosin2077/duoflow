@@ -273,7 +273,7 @@ describe("SettingsView", () => {
     );
   }, 15_000);
 
-  it("starts side-panel settings at model setup and lets users reveal the complete controls", async () => {
+  it("starts side-panel settings at the model category and keeps discovery behind one control", async () => {
     const user = userEvent.setup();
     const openFullSettings = vi.fn();
     render(
@@ -285,11 +285,17 @@ describe("SettingsView", () => {
     );
     expect(await screen.findByRole("region", { name: "模型与 API" })).toBeVisible();
     expect(screen.queryByRole("heading", { name: "Web Assist" })).not.toBeInTheDocument();
-    expect(screen.getByText("插件设置")).toBeVisible();
+    expect(screen.queryByText("插件设置")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "关闭设置" })).not.toBeInTheDocument();
+    expect(screen.queryByText("所有更改已保存")).not.toBeInTheDocument();
+    expect(screen.queryByRole("searchbox", { name: "搜索设置" })).not.toBeInTheDocument();
     expect(screen.queryByRole("switch", { name: "页面源码" })).not.toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: "显示所有设置" }));
-    expect(screen.getByRole("switch", { name: "页面源码" })).toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: "打开完整设置" }));
+    await user.click(screen.getByRole("button", { name: "自定义扩展" }));
+    expect(screen.getByRole("switch", { name: "页面源码" })).toBeVisible();
+    expect(screen.queryByRole("region", { name: "模型与 API" })).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "搜索和布局" }));
+    expect(screen.getByRole("searchbox", { name: "搜索设置" })).toBeVisible();
+    await user.click(screen.getByRole("button", { name: "完整设置" }));
     expect(openFullSettings).toHaveBeenCalledOnce();
   });
 

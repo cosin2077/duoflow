@@ -92,7 +92,11 @@ describe("SidePanelApp", () => {
 
     await user.click(screen.getByRole("button", { name: "设置" }));
     expect(screen.getByRole("region", { name: "模型与 API" })).toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: "关闭设置" }));
+    await user.click(
+      within(screen.getByRole("navigation", { name: "Web Assist 导航" })).getByRole("button", {
+        name: "任务",
+      }),
+    );
 
     expect(screen.getByRole("heading", { name: "浏览器任务" })).toBeInTheDocument();
     expect(screen.queryByRole("region", { name: "模型与 API" })).not.toBeInTheDocument();

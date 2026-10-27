@@ -192,9 +192,7 @@ export function SettingsView({
   const [activeCategory, setActiveCategory] = useState(
     initialCategory ?? (surface === "sidepanel" ? "model" : "overview"),
   );
-  const [expandedSettings, setExpandedSettings] = useState(false);
-  const compactSection =
-    surface === "sidepanel" && !expandedSettings ? (initialSection ?? "provider") : undefined;
+  const [sidepanelToolsOpen, setSidepanelToolsOpen] = useState(false);
   const [runtimeTaskSummary, setRuntimeTaskSummary] = useState<RuntimeTaskSummary>({
     count: 0,
     enabledCount: 0,
@@ -339,11 +337,11 @@ export function SettingsView({
         ),
       ].filter((unit) => !unit.parentElement?.closest(".wa-field,.wa-switch-line,.wa-toggle-row"));
       if (!query) {
-        section.hidden = compactSection !== undefined && sectionKey !== compactSection;
+        section.hidden = surface === "sidepanel" && category !== activeCategory;
         for (const unit of units) {
           unit.hidden = unit.dataset.settingsLevel === "advanced" && !showAdvanced;
         }
-        visibleSections += 1;
+        if (!section.hidden) visibleSections += 1;
         continue;
       }
       const heading = section.querySelector("h2,summary");
@@ -361,7 +359,7 @@ export function SettingsView({
     if (settingsSearchEmpty.current) {
       settingsSearchEmpty.current.hidden = !query || visibleSections > 0;
     }
-  }, [compactSection, settingsQuery, showAdvanced]);
+  }, [activeCategory, settingsQuery, showAdvanced, surface]);
   useEffect(() => {
     const flow = settingsFlow.current;
     if (!flow || (!initialCategory && !initialSection && !initialExtensionSection)) return;
@@ -587,6 +585,14 @@ export function SettingsView({
   };
   const saveProviderProfile = (nextProfile: ProviderProfile) =>
     commitProvider(nextProfile, siteOverride);
+  const saveQuiet =
+    !hasInvalidSettings &&
+    saveState !== "error" &&
+    saveState !== "saving" &&
+    !pendingSiteDrafts.provider &&
+    !pendingSiteDrafts.systemPrompt &&
+    !error;
+  const hideQuietSave = surface === "sidepanel" && saveQuiet;
   return (
     <main
       ref={closeDialogRef}
@@ -650,25 +656,6 @@ export function SettingsView({
           surface={surface}
           {...(onClose === undefined ? {} : { onClose })}
         />
-        {surface === "sidepanel" ? (
-          <div className="wa-sidepanel-settings-actions">
-            <button type="button" onClick={() => setExpandedSettings((current) => !current)}>
-              {expandedSettings ? "返回精简设置" : "显示所有设置"}
-            </button>
-            {onOpenFullSettings ? (
-              <button
-                type="button"
-                onClick={() => {
-                  void Promise.resolve()
-                    .then(onOpenFullSettings)
-                    .catch(() => setError("无法打开完整设置，请重试"));
-                }}
-              >
-                打开完整设置
-              </button>
-            ) : null}
-          </div>
-        ) : null}
         <footer
           className={`wa-save-footer is-${
             hasInvalidSettings
@@ -680,6 +667,7 @@ export function SettingsView({
                   : saveState
           }`}
           role="status"
+          hidden={hideQuietSave}
         >
           <span className="wa-save-dot" aria-hidden="true" />
           <span className="wa-save-copy">
@@ -722,11 +710,39 @@ export function SettingsView({
               <span className="wa-switch-track" aria-hidden="true" />
             </label>
           </div>
-          <div
-            className="wa-settings-discovery"
-            hidden={surface === "sidepanel" && !expandedSettings}
-          >
-            <div className="wa-settings-toolbar">
+          <div className="wa-settings-discovery">
+            {surface === "sidepanel" ? (
+              <div className="wa-sidepanel-settings-tools">
+                <button
+                  type="button"
+                  className="wa-sidepanel-tools-toggle"
+                  aria-expanded={sidepanelToolsOpen}
+                  aria-controls="wa-sidepanel-settings-tools"
+                  onClick={() => setSidepanelToolsOpen((current) => !current)}
+                >
+                  <WebAssistIcon name="search" aria-hidden="true" />
+                  <span>搜索和布局</span>
+                </button>
+                {onOpenFullSettings ? (
+                  <button
+                    type="button"
+                    className="wa-sidepanel-full-settings"
+                    onClick={() => {
+                      void Promise.resolve()
+                        .then(onOpenFullSettings)
+                        .catch(() => setError("无法打开完整设置，请重试"));
+                    }}
+                  >
+                    完整设置
+                  </button>
+                ) : null}
+              </div>
+            ) : null}
+            {surface === "sidepanel" && !sidepanelToolsOpen ? null : (
+            <div
+              className="wa-settings-toolbar"
+              {...(surface === "sidepanel" ? { id: "wa-sidepanel-settings-tools" } : {})}
+            >
               <label className="wa-settings-search-wrap">
                 <span className="wa-sr-only">搜索设置</span>
                 <WebAssistIcon name="search" aria-hidden="true" />
@@ -782,6 +798,7 @@ export function SettingsView({
                 ))}
               </fieldset>
             </div>
+            )}
             <nav className="wa-settings-category-nav" aria-label="设置分类">
               {settingsCategories.map(([key, label]) => (
                 <button
@@ -792,17 +809,18 @@ export function SettingsView({
                     setSettingsQuery("");
                     setActiveCategory(key);
                     queueMicrotask(() => {
-                      const section = settingsFlow.current?.querySelector<HTMLElement>(
+                      const flow = settingsFlow.current;
+                      const body = flow?.closest<HTMLElement>(".wa-settings-body");
+                      if (surface === "sidepanel" && body) body.scrollTop = 0;
+                      const section = flow?.querySelector<HTMLElement>(
                         `[data-settings-category="${key}"]`,
                       );
                       // Review 1.10: land on the section heading, below the sticky search/category bar.
-                      const sticky = section
-                        ?.closest(".wa-settings-body")
-                        ?.querySelector<HTMLElement>(".wa-settings-discovery");
+                      const sticky = body?.querySelector<HTMLElement>(".wa-settings-discovery");
                       if (section && sticky) {
                         section.style.scrollMarginTop = `${sticky.offsetHeight + 12}px`;
                       }
-                      if (typeof section?.scrollIntoView === "function") {
+                      if (surface !== "sidepanel" && typeof section?.scrollIntoView === "function") {
                         section.scrollIntoView({
                           block: "start",
                           behavior: "instant",
