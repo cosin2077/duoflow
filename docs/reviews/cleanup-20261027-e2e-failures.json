@@ -113,7 +113,8 @@
       "baseline": {
         "result": "failed",
         "evidence": "interrupted batch error-context",
-        "artifact": "companion-isolated-Native--b4662-pp-revocation-after-restore"
+        "artifact": "companion-isolated-Native--b4662-pp-revocation-after-restore",
+        "followup": "After building Companion, baseline and candidate both failed on the same capability text; the Linux-aware candidate test passed afterward."
       }
     },
     {
@@ -508,6 +509,6 @@
     "not_compared": 9,
     "evidence": "44 failed error-context files from an interrupted batch and 3 failures in a separate JSON report.",
     "test_files": "Candidate settings and reflection-permissions tests were used in the batch against the baseline build.",
-    "limitation": "Failure causes were not exhaustively matched. The isolated Native Companion case failed at installation on baseline and at an approval assertion in the candidate."
+    "limitation": "Failure causes were not exhaustively matched. The isolated Native Companion case initially failed during baseline installation; after its host bundle was built, baseline and candidate both failed on the same platform-specific capability-text assertion. The corrected Linux test subsequently passed on the candidate."
   }
 }
