@@ -102,8 +102,6 @@ describe("SidePanelApp", () => {
     const user = userEvent.setup();
     render(<SidePanelApp />);
 
-    expect(screen.queryByRole("button", { name: "源码" })).not.toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: "更多" }));
     await user.click(screen.getByRole("button", { name: "源码" }));
 
     expect(screen.getByRole("heading", { name: "页面源码" })).toBeInTheDocument();

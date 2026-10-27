@@ -698,6 +698,30 @@ export function SettingsView({
           {error ? <strong role="alert">{error}</strong> : null}
         </footer>
         <div className="wa-settings-body">
+          <div className="wa-capability-row wa-extension-master">
+            <label className="wa-capability-copy" htmlFor="wa-extension-enabled">
+              <strong>启用 Web Assist</strong>
+              <span>关闭后不再向任何网页注入 Web Assist 助手，已有会话与任务数据保留。</span>
+            </label>
+            <label className="wa-switch" htmlFor="wa-extension-enabled">
+              <input
+                id="wa-extension-enabled"
+                type="checkbox"
+                role="switch"
+                aria-label="启用 Web Assist"
+                aria-checked={settings.agent.extensionEnabled}
+                checked={settings.agent.extensionEnabled}
+                onChange={(event) => {
+                  const agent = AgentBehaviorSettingsSchema.parse({
+                    ...settingsRef.current.agent,
+                    extensionEnabled: event.currentTarget.checked,
+                  });
+                  save({ ...settingsRef.current, agent }, settingsSource.saveAgent(agent));
+                }}
+              />
+              <span className="wa-switch-track" aria-hidden="true" />
+            </label>
+          </div>
           <div
             className="wa-settings-discovery"
             hidden={surface === "sidepanel" && !expandedSettings}

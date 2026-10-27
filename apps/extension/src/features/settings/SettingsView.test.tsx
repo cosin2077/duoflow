@@ -40,6 +40,22 @@ it("loads saved agent numeric values instead of the initial form defaults", asyn
   );
 }, 15_000);
 
+it("toggles the global Web Assist injection switch from settings", async () => {
+  const initial = snapshot();
+  initial.agent.extensionEnabled = true;
+  const source = sourceFor(initial);
+  render(<SettingsView settingsSource={source} />);
+  const power = await screen.findByRole("switch", { name: "启用 Web Assist" });
+  expect(power).toBeChecked();
+  await userEvent.setup().click(power);
+  await waitFor(() =>
+    expect(source.saveAgent).toHaveBeenCalledWith(
+      expect.objectContaining({ extensionEnabled: false }),
+    ),
+  );
+  expect(await screen.findByRole("switch", { name: "启用 Web Assist" })).not.toBeChecked();
+});
+
 it("explains the user-script prerequisite on the run_js switch and still allows revocation", async () => {
   const initial = snapshot();
   initial.agent.showAdvancedSettings = true;
