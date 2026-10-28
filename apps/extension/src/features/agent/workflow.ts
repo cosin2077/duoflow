@@ -3200,18 +3200,20 @@ export class AgentWorkflow {
           await this.toolCalls.save(call);
         }
       }
+      // Both transitions below may lose a race against a concurrent stop. The call cannot have
+      // run yet, so keep it identified until the approval has been recorded as planned.
       resumingApproval = call;
       await this.options.supervisor.transition(runId, "resumed", {
         approval: decision,
         toolCallId: call.id,
       });
-      resumingApproval = undefined;
       await this.options.supervisor.transitionWith(
         runId,
         "tool_planned",
         { toolCallId: call.id, approval: decision },
         (next) => addActiveToolCall(next, call.id),
       );
+      resumingApproval = undefined;
       let result: DispatchResult;
       let executionCall = call;
       if (preflightFailure) {
