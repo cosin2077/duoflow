@@ -1,0 +1,149 @@
+/* 欢迎页样式（WA-043）：独立 CSS，不依赖扩展 surfaces。 */
+* {
+  box-sizing: border-box;
+}
+body {
+  margin: 0;
+  color: #202439;
+  background: #f7f8fc;
+  font: 14px / 1.65 "system-ui", "PingFang SC", "Microsoft YaHei", sans-serif;
+}
+a {
+  color: #5747ee;
+}
+.wa-welcome {
+  max-width: 720px;
+  margin: 0 auto;
+  padding: 40px 24px 64px;
+  display: grid;
+  gap: 20px;
+}
+.wa-welcome-hero {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+}
+.wa-welcome-hero img {
+  border-radius: 16px;
+}
+.wa-welcome-hero h1 {
+  margin: 0;
+  font-size: 24px;
+}
+.wa-welcome-hero p {
+  margin: 4px 0 0;
+  color: #6b7084;
+}
+.wa-welcome-hero .wa-welcome-quiet {
+  margin-left: auto;
+}
+.wa-welcome-quiet {
+  border: 1px solid #e2e4ee;
+  border-radius: 8px;
+  padding: 8px 14px;
+  background: #fdfdff;
+  color: #202439;
+  font-size: 13px;
+}
+.wa-welcome-card {
+  border: 1px solid #e2e4ee;
+  border-radius: 12px;
+  padding: 18px 20px;
+  background: #fdfdff;
+}
+.wa-welcome-card h2 {
+  margin: 0 0 10px;
+  font-size: 16px;
+}
+.wa-welcome-card p {
+  margin: 6px 0;
+  color: #4a4f63;
+}
+.wa-welcome-form {
+  display: grid;
+  gap: 12px;
+  margin-top: 8px;
+}
+.wa-welcome-form label {
+  display: grid;
+  gap: 4px;
+  font-size: 13px;
+}
+.wa-welcome-form label > span {
+  font-weight: 650;
+}
+.wa-welcome-form input,
+.wa-welcome-form select {
+  height: 36px;
+  border: 1px solid #e2e4ee;
+  border-radius: 8px;
+  padding: 0 10px;
+  color: #202439;
+  background: #fff;
+  font: inherit;
+  font-size: 13px;
+}
+.wa-welcome-form small {
+  color: #6b7084;
+  font-size: 12px;
+}
+.wa-welcome-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.wa-welcome-actions button {
+  height: 36px;
+  border: 0;
+  border-radius: 8px;
+  padding: 0 18px;
+  color: #fff;
+  background: #5747ee;
+  font-size: 13px;
+}
+.wa-welcome-actions output.is-ok {
+  color: #1f7a49;
+}
+.wa-welcome-actions output.is-error {
+  color: #b3303a;
+}
+.wa-welcome-tasks {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+}
+.wa-welcome-task {
+  border: 1px solid #e2e4ee;
+  border-radius: 10px;
+  padding: 14px;
+  display: grid;
+  gap: 6px;
+  align-content: start;
+}
+.wa-welcome-task h3 {
+  margin: 0;
+  font-size: 14px;
+}
+.wa-welcome-task p {
+  margin: 0;
+  color: #6b7084;
+  font-size: 12px;
+}
+.wa-welcome-task button {
+  justify-self: start;
+  border: 1px solid #d5d2f5;
+  border-radius: 8px;
+  padding: 6px 10px;
+  color: #5747ee;
+  background: #eeecff;
+  font-size: 12px;
+}
+.wa-welcome-note {
+  color: #6b7084;
+  font-size: 12px;
+}
+@media (max-width: 640px) {
+  .wa-welcome-tasks {
+    grid-template-columns: 1fr;
+  }
+}
