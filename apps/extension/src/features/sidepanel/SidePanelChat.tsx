@@ -30,6 +30,7 @@ import { type ArtifactSource, chromeArtifactSource } from "../artifacts/source";
 import { ChatShell } from "../chat/ChatShell";
 import { ConversationDraftController } from "../chat/draft-controller";
 import { type ConversationDraftSource, chromeConversationDraftSource } from "../chat/draft-source";
+import type { EditorClientCallbacks, EditorHandoffClient } from "../chat/editor-handoff-client";
 import { PAGE_CONTEXT_ERROR } from "../chat/error-presentation";
 import {
   PROVIDER_NOT_CONFIGURED_ERROR,
@@ -129,6 +130,8 @@ export interface SidePanelChatProps {
   };
   readinessRevision?: number;
   onActivateChat?: () => void;
+  connectHandoff?: ((callbacks: EditorClientCallbacks) => EditorHandoffClient) | undefined;
+  handoffEnabled?: boolean | undefined;
 }
 
 /**
@@ -145,6 +148,8 @@ export function SidePanelChat({
   readinessSource,
   readinessRevision,
   onActivateChat,
+  connectHandoff,
+  handoffEnabled,
 }: SidePanelChatProps) {
   const [tab, setTab] = useState<FollowedTab>();
   const [browsedTab, setBrowsedTab] = useState<FollowedTab>();
@@ -1058,7 +1063,8 @@ export function SidePanelChat({
     editing: activeView === "chat",
     // Custom AgentSources opt in via a separate bridge instead of publishing
     // their private/local run IDs into Chrome's conversation broker.
-    enabled: agentSource === undefined,
+    enabled: handoffEnabled ?? agentSource === undefined,
+    ...(connectHandoff ? { connect: connectHandoff } : {}),
     drafts: draftController,
     onError: setError,
     transferredAway() {},
@@ -1145,11 +1151,18 @@ export function SidePanelChat({
     selectBrowsedTab,
   ]);
 
-  const continueLabel = handoff.readOnly ? "在侧栏继续" : "在页面继续";
+  const continueLabel = handoff.connectionLost
+    ? "在这里继续"
+    : handoff.readOnly
+      ? "在侧栏继续"
+      : "在页面继续";
   const continueElsewhere = () => {
     if (!source || editorStatus.current.busy) return;
     setStartingHandoff(true);
     setError(undefined);
+    if (handoff.connectionLost || !handoff.connected) {
+      handoff.reconnect();
+    }
     void (async () => {
       const current = sessionRef.current ?? (await source.create(conversationRef.current));
       sessionRef.current = current;
@@ -1306,6 +1319,12 @@ export function SidePanelChat({
           ? {
               editorNotice: "草稿归属尚未确认，原草稿已保留。",
               onRetryEditor: handoff.retryConfirmation,
+            }
+          : {})}
+        {...(handoff.connectionLost
+          ? {
+              editorNotice: "与另一界面的草稿连接已断开。",
+              onReconnectEditor: handoff.reconnect,
             }
           : {})}
         {...(handoff.available ? { continueLabel, onContinueElsewhere: continueElsewhere } : {})}

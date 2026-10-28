@@ -54,7 +54,7 @@ describe("MiniHud", () => {
 
   it("hides an empty answer while keeping the expansion control available", async () => {
     setup({ messages: [] });
-    expect(screen.getByLabelText("迷你对话", { selector: ".mini-answer" })).not.toBeVisible();
+    expect(screen.getByLabelText("迷你助手", { selector: ".mini-answer" })).not.toBeVisible();
     const toggle = screen.getByRole("button", { name: "折叠答案区" });
     expect(toggle).toHaveAttribute("aria-expanded", "true");
     await userEvent.setup().click(toggle);
@@ -106,7 +106,7 @@ describe("MiniHud", () => {
   it("collapses the answer area and toggles the control label", async () => {
     const props = setup();
     await userEvent.setup().click(screen.getByRole("button", { name: "折叠答案区" }));
-    expect(screen.getByLabelText("迷你对话", { selector: ".mini-answer" })).not.toBeVisible();
+    expect(screen.getByLabelText("迷你助手", { selector: ".mini-answer" })).not.toBeVisible();
     expect(screen.getByTestId("mini-collapse-dot")).toHaveAttribute("hidden");
     expect(screen.getByRole("button", { name: "展开答案区" })).toBeInTheDocument();
     expect(props.onExpandPanel).not.toHaveBeenCalled();
@@ -124,7 +124,7 @@ describe("MiniHud", () => {
         onPositionChange={onPositionChange}
       />,
     );
-    expect(screen.getByLabelText("迷你对话", { selector: ".mini-answer" })).not.toBeVisible();
+    expect(screen.getByLabelText("迷你助手", { selector: ".mini-answer" })).not.toBeVisible();
     await userEvent.setup().click(screen.getByRole("button", { name: "展开答案区" }));
     expect(onExpandedChange).toHaveBeenCalledWith(true);
     rerender(
@@ -136,8 +136,8 @@ describe("MiniHud", () => {
         onPositionChange={onPositionChange}
       />,
     );
-    expect(screen.getByLabelText("迷你对话", { selector: ".mini-answer" })).toBeVisible();
-    await userEvent.setup().dblClick(screen.getByRole("button", { name: "拖动迷你对话" }));
+    expect(screen.getByLabelText("迷你助手", { selector: ".mini-answer" })).toBeVisible();
+    await userEvent.setup().dblClick(screen.getByRole("button", { name: "拖动迷你助手" }));
     expect(onPositionChange).toHaveBeenCalledWith(null);
   });
 

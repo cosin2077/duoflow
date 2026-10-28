@@ -326,3 +326,17 @@ WP3 浏览器补充证据（2026-10-28）：独立 coding 账号的 Chromium 155
 `apps/server/test/security/dependency-regressions.test.ts` 覆盖三类回归：畸形百分号编码 URL 配未注册方法时不能触发带鉴权 preHandler 的封装 not-found 兜底（修补后此类请求在鉴权生命周期前返回 400，测试接受 400/401/404 并断言兜底未被调用）；真实 loopback 服务器上保持原始请求目标，验证 `%2e%2e`、`%68ealth`、`%2f`、`%252e%252e` 等编码路径与双斜杠变体一律 401/404，正确 Bearer 下正常端点仍 200；schema 数组上限 10001 条返回 400、超过 `MAX_ARCHIVE_CHUNK_BODY_BYTES` 返回 413。
 
 验证边界：两仓库 typecheck/test/build 通过，audit 无 high/moderate；未做真机 Chrome、真实 Provider 网络与线上服务账号验收。API Key 明文存储的实际行为与备份剔除策略见 [security](security.md)，本轮未做静态加密。
+
+## WP6 页内面板、HUD 与视觉打磨（2026-10）
+
+本节追加更新本包相关验收边界，前文历史验收状态不代表此轮改动已完成真实 Chrome 验收。
+
+| 问题 / 对应区域 | 本轮行为与证据范围 | 尚待验收 |
+|---|---|---|
+| WA-031 / 页内面板推页与居中保护 | 默认悬浮不改 `documentElement.style` padding；仅在显式 dock 且贴边（≤24px）时推页；最小宿主保护由 280px 提升至 480px；居中面板无 padding 侵入。由 `PageAgentApp.test.tsx` 单元覆盖。 | 复杂 SPA（如 Notion/Google Docs）动态修改根布局时的互操作。 |
+| WA-056 / 页面 FAB | 采用 `--wa-accent` 主题色与 16px 徽标；面板打开时隐藏 FAB 避免叠盖；在 `upgrade.md` 记录基线差异。单测覆盖渲染与显隐。 | 真实站点右下角悬浮客服组件的重叠与点击穿透。 |
+| WA-014 / 状态去重 | 面板开启时不弹出重复的正在运行状态 toast，对话流为主视图，HUD 保留图标级状态。由 `PageAgentApp.test.tsx`（显式断言面板打开时不弹 toast）覆盖。 | 多轮长时间工具调用切换时的视觉节奏。 |
+| WA-030, WA-051 / 宽面板与顶栏响应式 | 最大化调整为 60% 视口宽面板并靠右贴边；resize / restore 后执行 clamp；容器宽 ≤ 420px 时折叠顶栏图标进更多操作。由 `panel-geometry.test.ts`（calculateWidePanel 与 clampPanel 断言）、`PageAgentApp.test.tsx`、`tokens.test.ts`（420px 容器查询规则断言）及 `ChatShell.test.tsx` 覆盖。 | 极窄视口（< 360px）下的极端排版。 |
+| WA-052, WA-061 / Mini HUD 视口锚点与避让 | 保存相对视口锚点双轨存储；展开时检测网页聚焦输入框并自动向上/向左/向右避让；文案统一为「迷你助手」。由 `geometry.test.ts`（多向避让与锚点换算单测）、`MiniHud.test.tsx` 覆盖。 | iframe 内部聚焦输入框的视口坐标计算。 |
+| WA-029, WA-050 / 标题与弹层 | 提取首句前 12 字符命名会话；菜单弹层设定 `min-width: 15rem` 与 `white-space: nowrap` 消除文字竖排。由 `workflow.test.ts`（前缀过滤、标点截断与 12 字符提取单测）、样式 token 审计覆盖。 | 超长复合词/外语文本的第一句截断合理性。 |
+| WA-027, WA-026, WA-045, WA-049, WA-055, WA-059, WA-065 | Markdown 关闭 email autolink；选区卡片增加复制；完成标准折叠；复制失败如实提示；草稿条 ≤ 32px 可关闭；JSON 导出图标+文字；流式卡片 CSS Grid 0fr↔1fr 180ms 高度过渡及 reduced-motion 兼容。由 `Trace.test.tsx`、`tokens.test.ts`、`ChatShell.test.tsx`、`SafeMarkdown.test.tsx` 等单测覆盖。 | 跨平台系统剪贴板限制与真机减弱动态效果体验。 |

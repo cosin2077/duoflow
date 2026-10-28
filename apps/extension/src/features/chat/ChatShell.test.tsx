@@ -116,7 +116,7 @@ describe("editor handoff recovery", () => {
         onSwitchToMiniHud={onSwitchToMiniHud}
       />,
     );
-    await userEvent.setup().click(screen.getByRole("button", { name: "切换到迷你对话" }));
+    await userEvent.setup().click(screen.getByRole("button", { name: "切换到迷你助手" }));
     expect(onSwitchToMiniHud).toHaveBeenCalledOnce();
   });
 });
@@ -650,6 +650,35 @@ describe("MessageList", () => {
       } else {
         Reflect.deleteProperty(HTMLElement.prototype, "scrollHeight");
       }
+    }
+  });
+
+  it("displays honest error message when copy fails (WA-049)", async () => {
+    const user = userEvent.setup();
+    const assistant = CanonicalMessageSchema.parse(message("assistant", "要复制的文本"));
+    const originalClipboard = navigator.clipboard;
+    const originalExecCommand = document.execCommand;
+    Object.defineProperty(navigator, "clipboard", {
+      configurable: true,
+      value: { writeText: vi.fn().mockRejectedValue(new Error("clipboard denied")) },
+    });
+    document.execCommand = vi.fn().mockReturnValue(false);
+
+    try {
+      render(<MessageList messages={[assistant]} />);
+      const copyButton = screen.getByRole("button", { name: "复制这条消息" });
+      await user.click(copyButton);
+
+      expect(await screen.findByText("复制失败，请手动选中文本复制")).toBeInTheDocument();
+      expect(copyButton).toHaveAttribute("title", "复制失败，请手动选中文本复制");
+    } finally {
+      if (originalClipboard) {
+        Object.defineProperty(navigator, "clipboard", {
+          configurable: true,
+          value: originalClipboard,
+        });
+      }
+      document.execCommand = originalExecCommand;
     }
   });
 

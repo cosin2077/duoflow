@@ -42,6 +42,19 @@ interface LightboxImage {
 }
 
 type MarkdownImageProps = ComponentProps<"img"> & ExtraProps;
+type MarkdownAnchorProps = ComponentProps<"a"> & ExtraProps;
+
+function MarkdownLink({ node: _node, href, children, ...props }: MarkdownAnchorProps) {
+  // WA-027: disable email autolink so email addresses remain plain text
+  if (href?.startsWith("mailto:")) {
+    return <>{children}</>;
+  }
+  return (
+    <a href={href} target="_blank" rel="noopener noreferrer" {...props}>
+      {children}
+    </a>
+  );
+}
 
 function MarkdownImageLightbox({ image, onClose }: { image: LightboxImage; onClose: () => void }) {
   const [scale, setScale] = useState(1);
@@ -193,6 +206,7 @@ export function SafeMarkdown({
       <ReactMarkdown
         remarkPlugins={[remarkGfm]}
         components={{
+          a: MarkdownLink,
           ...components,
           img: safeImage,
           th: MarkdownTableHeader,
