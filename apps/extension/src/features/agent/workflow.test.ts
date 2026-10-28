@@ -1856,8 +1856,11 @@ describe("AgentWorkflow", () => {
   it("treats a stop that races the run's own completion as a successful no-op", async () => {
     const database = createDatabase();
     const supervisor = await AgentSupervisor.open(database);
-    let entered = false;
-    let releaseStream: (() => void) | undefined;
+    // Two explicit signals, both resolved from inside the stream itself. `streamSuspended` only
+    // resolves after the suspension point is armed, so the test never releases a stream that is
+    // not waiting yet (a timing-dependent no-op that used to hang until the 15s test timeout).
+    const streamSuspended = Promise.withResolvers<void>();
+    const streamRelease = Promise.withResolvers<void>();
     const workflow = new AgentWorkflow({
       database,
       supervisor,
@@ -1865,11 +1868,9 @@ describe("AgentWorkflow", () => {
       createProvider: () => ({
         profile,
         async *stream() {
-          entered = true;
           yield { type: "text" as const, delta: "最终答复" };
-          await new Promise<void>((resolve) => {
-            releaseStream = resolve;
-          });
+          streamSuspended.resolve();
+          await streamRelease.promise;
           yield { type: "finish", reason: "stop" };
         },
       }),
@@ -1877,7 +1878,7 @@ describe("AgentWorkflow", () => {
       dispatchTool: vi.fn(),
     });
     const started = await workflow.start({ prompt: "执行任务", target: target() });
-    await vi.waitFor(() => expect(entered).toBe(true));
+    await streamSuspended.promise;
 
     // Reproduce the original `completed → aborted` race without polling the database from
     // inside a hook (that polling is what made the earlier version flaky): the stop's first
@@ -1896,7 +1897,7 @@ describe("AgentWorkflow", () => {
       const current = await realGetRun(id);
       if (!raceArmed) return current;
       raceArmed = false;
-      releaseStream?.();
+      streamRelease.resolve();
       await completed.promise;
       afterCompletion = await database.conversations.get(started.conversation.id);
       return current;

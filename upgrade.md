@@ -154,7 +154,7 @@
 
 ### 停止与失败反馈
 
-- **主动停止不再报失败**：`stopOnce` 在事务内重新读取 run 状态，已是终态时在**任何写入之前**返回成功——不做自动化冻结、不写 `stopping` 活动、不发 `aborted`、不改会话 revision/updatedAt（`tool.stop_requested` 轨迹与 `finally` 里的 `abort()` 属于诊断与资源释放，不算状态写入）。`controller.abort()` 移入 `finally`，所以写事务失败也不会让模型流继续输出。事务期间 run 自行完成而导致的 `RunTransitionError` 被识别为「已结束」而非请求失败；执行路径里同一竞态下补写 `aborted` 的失败同样静默。UI 因此不再出现红条，也不再出现「停止中」后转「已完成」的错乱。
+- **主动停止不再报失败**：`stopOnce` 在事务内重新读取 run 状态，已是终态时在**任何写入之前**返回成功——不做自动化冻结、不写 `stopping` 活动、不发 `aborted`、不改会话 revision/updatedAt（`user.stop_requested` 轨迹与 `finally` 里的 `abort()` 属于诊断与资源释放，不算状态写入）。`controller.abort()` 移入 `finally`，所以写事务失败也不会让模型流继续输出。事务期间 run 自行完成而导致的 `RunTransitionError` 被识别为「已结束」而非请求失败；执行路径里同一竞态下补写 `aborted` 的失败同样静默。UI 因此不再出现红条，也不再出现「停止中」后转「已完成」的错乱。
 - **状态文案跟随实际 delta**：`wrappedProvider` 原先只在第一个 delta 时发布一次活动状态，正文开始输出后仍停在「模型正在思考」。现在按 reasoning / text / tool-call 的实际切换重新发布。
 
 ### 重试策略（偏离上游基线，已记录）
