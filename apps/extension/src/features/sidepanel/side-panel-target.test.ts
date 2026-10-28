@@ -54,11 +54,31 @@ describe("side panel tab targeting", () => {
     expect(routed.sender.documentId).toBeUndefined();
   });
 
+  it("binds a trusted side panel opened as a tab to the followed tab", () => {
+    const tabbedPanel = { ...panel, tab: { id: 3 } };
+    const routed = applySidePanelTarget(
+      request({ prompt: "hi", targetTabId: 7 }),
+      tabbedPanel,
+      extensionId,
+    );
+    expect(routed.input).toMatchObject({ params: { prompt: "hi" } });
+    expect((routed.input as { params: object }).params).not.toHaveProperty("targetTabId");
+    expect(routed.sender).toMatchObject({ tab: { id: 7 }, frameId: 0 });
+  });
+
   it("ignores targetTabId from content scripts and foreign senders", () => {
-    const fromTab = { ...panel, tab: { id: 3 } };
+    const fromTab = { ...panel, url: "https://example.test/", tab: { id: 3 } };
     expect(applySidePanelTarget(request({ targetTabId: 7 }), fromTab, extensionId).sender).toBe(
       fromTab,
     );
+    const otherExtensionPage = {
+      ...panel,
+      url: `chrome-extension://${extensionId}/options.html`,
+      tab: { id: 3 },
+    };
+    expect(
+      applySidePanelTarget(request({ targetTabId: 7 }), otherExtensionPage, extensionId).sender,
+    ).toBe(otherExtensionPage);
     const foreign = { id: "other", url: "https://evil.test/" };
     expect(applySidePanelTarget(request({ targetTabId: 7 }), foreign, extensionId).sender).toBe(
       foreign,

@@ -26,6 +26,8 @@ export interface ToolExecutionContext {
   readOnly?: boolean;
   surface?: "agent" | "page-ui" | "subagent" | "translation";
   source?: "user" | "apps-ui" | "subagent" | "server-remote" | "page-ui" | "runtime" | "system";
+  /** Approved, host-owned FileSystem data from a lifecycle hook; never supplied by the model. */
+  lifecycleFileWrite?: { contentBytes?: Uint8Array; contentBase64?: string; operationId?: string };
   allowedConnectionIds?: readonly string[];
   allowedResources?: readonly AppsResourceRef[];
   /** Host-derived origins for importing a user-script's returned image URL. */

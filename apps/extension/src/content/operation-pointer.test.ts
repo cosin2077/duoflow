@@ -227,6 +227,32 @@ describe("Agent operation pointer", () => {
     }
   });
 
+  it("keeps the pause control above a panel when a narrow viewport has no room beside it", () => {
+    const host = document.createElement("div");
+    host.setAttribute("data-web-assist-root", "");
+    const panel = document.createElement("div");
+    panel.className = "wa-page-panel";
+    host.attachShadow({ mode: "open" }).append(panel);
+    document.body.append(host);
+    vi.stubGlobal("innerWidth", 600);
+    vi.stubGlobal("innerHeight", 500);
+    vi.spyOn(panel, "getBoundingClientRect").mockReturnValue(new DOMRect(188, 12, 400, 476));
+    const pointer = createAgentOperationPointer({ document, window, reducedMotion: true });
+    const status = pointer.root.shadowRoot?.querySelector<HTMLElement>(
+      ".wa-agent-operation-pointer__status",
+    );
+    if (!status) throw Error("pointer status missing");
+    vi.spyOn(status, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 190, 32));
+    try {
+      pointer.moveTo(124, 458);
+      expect(pointer.root.style.zIndex).toBe("2147483643");
+    } finally {
+      pointer.dispose();
+      host.remove();
+      vi.unstubAllGlobals();
+    }
+  });
+
   it("keeps the pointer and pill outside an open conversation panel", () => {
     // A panel host carrying .wa-page-panel in its shadow root, as the real page shell does.
     const host = document.createElement("div");

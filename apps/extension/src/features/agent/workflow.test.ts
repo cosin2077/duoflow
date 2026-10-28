@@ -7683,6 +7683,73 @@ describe("AgentWorkflow", () => {
     expect(snapshot?.messages.at(-1)?.runDurationMs).toBeGreaterThanOrEqual(1_250);
   });
 
+  it("stops a run while a tool approval is pending without executing the tool", async () => {
+    const database = createDatabase();
+    const supervisor = await AgentSupervisor.open(database);
+    const dispatchTool = vi.fn();
+    const workflow = new AgentWorkflow({
+      database,
+      supervisor,
+      loadProviderProfile: async () => profile,
+      createProvider: () =>
+        provider([
+          [
+            {
+              type: "tool-call",
+              id: "pending-stop",
+              name: "run_js",
+              arguments: { world: "MAIN", code: "document.title" },
+            },
+            { type: "finish", reason: "tool_calls" },
+          ],
+        ]),
+      tools: [enhancedScript],
+      dispatchTool,
+      requiresToolApproval: async () => true,
+    });
+    const started = await workflow.start({ prompt: "运行脚本", target: target() });
+    await workflow.waitForIdle(started.run.id);
+    expect((await workflow.getSnapshot(started.run.id))?.run.status).toBe("paused");
+    expect(await workflow.getPendingApproval(started.run.id)).toBeDefined();
+
+    const lookupPending = workflow.getPendingApproval.bind(workflow);
+    let notifyLookupStarted: () => void = () => undefined;
+    let releaseLookup: () => void = () => undefined;
+    const lookupStarted = new Promise<void>((resolve) => {
+      notifyLookupStarted = resolve;
+    });
+    const lookupGate = new Promise<void>((resolve) => {
+      releaseLookup = resolve;
+    });
+    vi.spyOn(workflow, "getPendingApproval").mockImplementationOnce(async (runId) => {
+      notifyLookupStarted();
+      await lookupGate;
+      return lookupPending(runId);
+    });
+    const stop = workflow.stop(started.run.id, { kind: "user", code: "USER_STOPPED" });
+    await lookupStarted;
+    const duplicateStop = workflow.stop(started.run.id, { kind: "user", code: "USER_STOPPED" });
+    try {
+      await expect(workflow.resolveApproval(started.run.id, "approve")).rejects.toMatchObject({
+        code: "ABORTED",
+      });
+    } finally {
+      releaseLookup();
+      await Promise.all([stop, duplicateStop]);
+    }
+
+    expect((await workflow.getSnapshot(started.run.id))?.run.status).toBe("aborted");
+    expect(await workflow.getPendingApproval(started.run.id)).toBeUndefined();
+    expect(dispatchTool).not.toHaveBeenCalled();
+    await expect(workflow.resolveApproval(started.run.id, "approve")).rejects.toThrow();
+    await expect(
+      database.conversationAutomationStates.get(started.conversation.id),
+    ).resolves.toMatchObject({
+      frozen: true,
+      stopCode: "USER_STOPPED",
+    });
+  });
+
   it("stops a user-approved tool with a live lease and does not resume the model after cancellation", async () => {
     const database = createDatabase();
     const supervisor = await AgentSupervisor.open(database);

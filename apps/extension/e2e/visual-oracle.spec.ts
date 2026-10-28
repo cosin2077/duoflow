@@ -212,6 +212,9 @@ test("matches the upstream empty page Agent geometry and pixels", async ({
     await expect(upstreamPanel).toBeVisible();
     await settleAnimations(upstreamPanel);
 
+    // The native onboarding hides the composer until a provider is configured.
+    // Configure the local fixture so the shared composer can actually be compared.
+    await extension.configureProvider(providerServer.primaryUrl);
     await extension.page.setViewportSize({ width: 1280, height: 900 });
     await extension.page.goto(`${providerServer.primaryUrl}/basic`);
     const extensionFab = extension.page.getByRole("button", { name: "打开 Web Assist" });

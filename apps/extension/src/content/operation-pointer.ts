@@ -201,7 +201,7 @@ function savePosition(x: number, y: number, window: Window): void {
 
 function styleText(): string {
   return `
-:host{position:fixed!important;inset:0!important;z-index:2147483639!important;pointer-events:none!important;opacity:0!important;visibility:hidden!important;transition:opacity 120ms cubic-bezier(.16,1,.3,1),visibility 0s linear 120ms!important;contain:layout style paint!important;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif!important}
+:host{position:fixed!important;inset:0!important;z-index:2147483643!important;pointer-events:none!important;opacity:0!important;visibility:hidden!important;transition:opacity 120ms cubic-bezier(.16,1,.3,1),visibility 0s linear 120ms!important;contain:layout style paint!important;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif!important}
 :host(.is-visible){opacity:1!important;visibility:visible!important;transition-delay:0s!important}
 :host(.is-visible[data-phase="idle"]){opacity:.55!important}
 :host .wa-agent-operation-pointer__ambient{position:absolute!important;inset:0!important;overflow:hidden!important;pointer-events:none!important;opacity:0!important;transition:opacity 220ms cubic-bezier(.16,1,.3,1)!important;mask-image:linear-gradient(to right,#000,transparent 64px,transparent calc(100% - 64px),#000),linear-gradient(to bottom,#000,transparent 64px,transparent calc(100% - 64px),#000)!important}
@@ -315,7 +315,7 @@ function createPointerRoot(document: Document): {
     display: "block",
     position: "fixed",
     inset: "0",
-    zIndex: "2147483639",
+    zIndex: "2147483643",
     pointerEvents: "none",
     contain: "layout style paint",
     opacity: "0",
@@ -600,6 +600,7 @@ export function createAgentOperationPointer(
   // avoid. The panel mounts *inside* a UI host's shadow root, so a document-level observer never
   // sees it; observe each host's shadow root instead.
   const panelObservers: MutationObserver[] = [];
+  const panelListeners: Array<() => void> = [];
   if (typeof MutationObserver === "function") {
     const watchedRoots = new Set<ShadowRoot>();
     const watchHosts = () => {
@@ -608,14 +609,31 @@ export function createAgentOperationPointer(
         if (!root || watchedRoots.has(root)) continue;
         watchedRoots.add(root);
         let sawPanel = root.querySelector(".wa-page-panel") !== null;
-        const observer = new MutationObserver(() => {
+        const observer = new MutationObserver((records) => {
           if (disposed) return;
           const hasPanel = root.querySelector(".wa-page-panel") !== null;
-          if (hasPanel === sawPanel) return;
+          const panelChanged = records.some(
+            (record) =>
+              record.type === "attributes" &&
+              record.target instanceof HTMLElement &&
+              record.target.matches(".wa-page-panel"),
+          );
+          if (hasPanel === sawPanel && !panelChanged) return;
           sawPanel = hasPanel;
           layoutStatus();
         });
-        observer.observe(root, { childList: true, subtree: true });
+        observer.observe(root, {
+          childList: true,
+          subtree: true,
+          attributes: true,
+          attributeFilter: ["style", "class", "hidden"],
+        });
+        const onPanelTransitionEnd = (event: Event) => {
+          if (event.target instanceof HTMLElement && event.target.matches(".wa-page-panel"))
+            layoutStatus();
+        };
+        root.addEventListener("transitionend", onPanelTransitionEnd);
+        panelListeners.push(() => root.removeEventListener("transitionend", onPanelTransitionEnd));
         panelObservers.push(observer);
       }
     };
@@ -738,10 +756,13 @@ export function createAgentOperationPointer(
           }
           enabled = false;
           root.classList.remove("is-visible", "is-clicking");
-          setTimeout(() => {
-            if (disposed || generation !== closeGeneration) return;
-            hideNow();
-          }, reducedMotion ? 0 : 160);
+          setTimeout(
+            () => {
+              if (disposed || generation !== closeGeneration) return;
+              hideNow();
+            },
+            reducedMotion ? 0 : 160,
+          );
         })
         .catch(() => {
           if (!disposed && generation === closeGeneration) {
@@ -987,7 +1008,9 @@ export function createAgentOperationPointer(
       disposed = true;
       window.removeEventListener("resize", layoutStatus);
       for (const observer of panelObservers) observer.disconnect();
+      for (const remove of panelListeners) remove();
       panelObservers.length = 0;
+      panelListeners.length = 0;
       clearTimer(hideTimer);
       clearTimer(pulseTimer);
       clearTimer(closeTimer);

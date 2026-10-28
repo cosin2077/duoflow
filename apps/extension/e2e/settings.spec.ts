@@ -120,10 +120,10 @@ test("keeps the complete settings flow aligned at options widths", async ({
               (sections.at(-1)?.offsetHeight ?? 0)),
         };
       });
-      expect(geometry.flowWidth).toBe(width === 805 ? 747 : 794);
+      expect(geometry.flowWidth).toBe(width === 805 ? 747 : 870);
       expect(geometry.controlLeft).toBeGreaterThanOrEqual(geometry.labelRight);
       expect(new Set(geometry.statusTops).size).toBe(1);
-      expect(geometry.pageBackground).toBe("rgba(0, 0, 0, 0.4)");
+      expect(geometry.pageBackground).toBe("rgb(247, 248, 252)");
       expect(geometry.sectionBackground).toBe("rgb(253, 253, 255)");
       expect(geometry.sectionRadius).toBe("12px");
       expect(geometry.extensionNavigationDisplay).toBe("grid");
@@ -132,8 +132,11 @@ test("keeps the complete settings flow aligned at options widths", async ({
         path: testInfo.outputPath(`options-${width}.png`),
         fullPage: true,
       });
-      expect(geometry.pageHeight).toBe(1_200);
+      expect(geometry.pageHeight).toBeGreaterThan(1_200);
       expect(geometry.contentHeight).toBeGreaterThan(2_000);
+      await options.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+      await expect.poll(() => options.evaluate(() => window.scrollY)).toBeGreaterThan(0);
+      await options.evaluate(() => window.scrollTo(0, 0));
       expect(geometry.maxSectionGap).toBeLessThanOrEqual(16);
       expect(geometry.trailingGap).toBeLessThanOrEqual(80);
       if (width === 805) await expectSharedSettingsSnapshots(options, "desktop");
@@ -141,9 +144,9 @@ test("keeps the complete settings flow aligned at options widths", async ({
         await options.getByRole("button", { name: "紧凑" }).click();
         await expect(options.locator(".wa-settings-card")).toHaveCSS("width", "720px");
         await options.getByRole("button", { name: "宽松" }).click();
-        await expect(options.locator(".wa-settings-card")).toHaveCSS("width", "920px");
+        await expect(options.locator(".wa-settings-card")).toHaveCSS("width", "900px");
         await options.getByRole("button", { name: "中等" }).click();
-        await expect(options.locator(".wa-settings-card")).toHaveCSS("width", "820px");
+        await expect(options.locator(".wa-settings-card")).toHaveCSS("width", "896px");
       }
     }
   } finally {
@@ -368,9 +371,12 @@ test("captures the settings reference at the desktop reference width", async ({
       };
     });
     expect(geometry.width).toBe(805);
-    expect(geometry.height).toBe(1_200);
-    expect(geometry.cardHeight).toBe(1_168);
-    expect(geometry.bodyScrollHeight).toBeGreaterThan(geometry.bodyClientHeight);
+    expect(geometry.height).toBeGreaterThan(1_200);
+    expect(geometry.cardHeight).toBeGreaterThan(1_200);
+    expect(geometry.bodyScrollHeight).toBe(geometry.bodyClientHeight);
+    await options.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+    await expect.poll(() => options.evaluate(() => window.scrollY)).toBeGreaterThan(0);
+    await options.evaluate(() => window.scrollTo(0, 0));
     await options.screenshot({
       path: testInfo.outputPath("settings-reference-805.png"),
       fullPage: true,

@@ -65,6 +65,10 @@ test("persists permission before the first message, blocks synthetic changes and
   await expect(page.getByText("PERMISSION_RUNNING", { exact: true })).toBeVisible();
   await expect(readOnly).toBeDisabled();
   await page.getByRole("button", { name: "停止当前任务", exact: true }).click();
+  await page
+    .getByRole("alertdialog", { name: "确认停止" })
+    .getByRole("button", { name: "确认停止" })
+    .click();
   await expect(readOnly).toBeEnabled();
   const runs = await extension.rpc<Array<{ mode: string; fullAccessEnabled?: boolean }>>(
     "run.list",
@@ -76,6 +80,11 @@ test("persists permission before the first message, blocks synthetic changes and
   await page.reload();
   await page.getByRole("button", { name: "打开 Web Assist" }).click();
   await expect(readOnly).toBeEnabled();
+  await page.getByRole("button", { name: "新建会话", exact: true }).click();
+  await expect(readOnly).toBeEnabled();
+  await readOnly.click();
+  await page.getByRole("menuitemradio", { name: "跟随全局设置", exact: true }).click();
+  await expect(trigger).toBeEnabled();
   await page.getByRole("button", { name: "新建会话", exact: true }).click();
   await expect(trigger).toBeEnabled();
 });

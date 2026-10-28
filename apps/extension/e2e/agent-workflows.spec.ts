@@ -299,7 +299,7 @@ test("moves the run into an agent-created tab and continues there", async ({
   await extension.page.goto(`${providerServer.primaryUrl}/basic`);
   await openAgent(extension.page);
   await send(extension.page, "OPEN_TAB");
-  await expect(extension.page.getByRole("heading", { name: "需要批准的操作" })).toBeVisible();
+  await expect(extension.page.getByRole("heading", { name: "Agent 请求权限" })).toBeVisible();
   const opened = extension.context.waitForEvent("page");
   await extension.page.getByRole("button", { name: "批准并继续" }).click();
 

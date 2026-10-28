@@ -309,7 +309,8 @@ test("renders upstream FAB, main panel and Settings in isolated Chromium", async
   const settings = page.locator("#pc-settings");
   await expect(settings).toBeVisible();
   await expect(settings.locator("#pc-settings-title")).toHaveText("Web Assist");
-  await expect(settings.locator(".pc-settings-section")).toHaveCount(9);
+  // The 0.83.0 upstream added a settings section; keep this Oracle tied to that baseline.
+  await expect(settings.locator(".pc-settings-section")).toHaveCount(10);
   await expect(settings.locator("#pc-dismiss-web-assist")).toBeAttached();
   await page.screenshot({
     path: testInfo.outputPath("upstream-settings-desktop.png"),

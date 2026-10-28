@@ -31,12 +31,12 @@ test("surfaces active, recovered, and failed runs through the action badge and C
   await expect.poll(() => worker.evaluate(() => chrome.action.getBadgeText({}))).toBe("1");
   await expect.poll(() => launcher.getAttribute("data-phase")).not.toBe("idle");
   await expect(launcher.locator(".af-corners .af-c")).toHaveCount(4);
-  await expect(launcher.locator(".af-tile")).toBeVisible();
   await expect(extension.page.locator(".wa-fab-anchor")).toHaveAttribute(
     "data-state",
     /waiting|running/u,
   );
   await extension.page.getByRole("button", { name: "关闭 Web Assist" }).click();
+  await expect(launcher.locator(".af-tile")).toBeVisible();
   await expect
     .poll(() => launcher.getAttribute("aria-label"))
     .toMatch(
@@ -95,6 +95,9 @@ test("surfaces active, recovered, and failed runs through the action badge and C
       extension.page.getByRole("status").filter({ hasText: "Agent 任务失败" }),
     ).toBeVisible();
     await extension.page.screenshot({ path: testInfo.outputPath("failed-run-toast.png") });
+    const failureToast = extension.page.getByRole("status").filter({ hasText: "Agent 任务失败" });
+    await failureToast.getByRole("button", { name: /关闭通知/u }).click();
+    await expect(failureToast).toHaveCount(0);
     await expect
       .poll(async () => {
         const notifications = await worker.evaluate(() => chrome.notifications.getAll());

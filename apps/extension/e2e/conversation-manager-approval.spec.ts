@@ -181,6 +181,9 @@ test("expires SidePanel manager consent when its approving UI closes and keeps o
     await send("SIDE_MANAGER_A");
     await expect(panel.getByRole("button", { name: "本会话允许", exact: true })).toBeVisible();
     await panel.getByRole("button", { name: "本会话允许", exact: true }).click();
+    await expect(
+      panel.locator(".wa-approval-prompt").getByText("create_file", { exact: true }),
+    ).toBeVisible();
     await expect(panel.getByRole("button", { name: "批准并继续", exact: true })).toBeVisible();
     await expect(panel.getByRole("button", { name: "本会话允许", exact: true })).toHaveCount(0);
     await panel.getByRole("button", { name: "批准并继续", exact: true }).click();

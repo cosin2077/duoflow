@@ -24,8 +24,20 @@ test("backs up, restores, tests, and disconnects Google Drive through the settin
           ],
         });
       }
+      if (url.pathname === "/drive/v3/files/fixture-backup" && url.searchParams.has("fields")) {
+        return Response.json(
+          { id: "fixture-backup", name: "web-assist-backup.webassist" },
+          { headers: { etag: `"fixture-v1"` } },
+        );
+      }
       if (url.pathname === "/upload/drive/v3/files/fixture-backup") {
-        fixture.driveFixtureUpload = await new Response(init?.body).arrayBuffer();
+        if (
+          init?.method !== "PATCH" ||
+          new Headers(init.headers).get("if-match") !== `"fixture-v1"`
+        ) {
+          return new Response(null, { status: 412 });
+        }
+        fixture.driveFixtureUpload = await new Response(init.body).arrayBuffer();
         return Response.json({
           id: "fixture-backup",
           name: "web-assist-backup.webassist",

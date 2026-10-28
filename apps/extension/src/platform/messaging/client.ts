@@ -57,7 +57,7 @@ const UNTARGETED_METHODS = new Set(["agent.approval.view", "agent.ui.visibility"
 
 /**
  * Side Panel only: bind agent RPCs to the browser tab the panel follows. The
- * background honours this only for tab-less trusted extension pages.
+ * background honours this for trusted native panels and sidepanel.html tabs.
  */
 export function setRpcTargetTab(tabId: number | undefined): void {
   rpcTargetTabId = tabId;

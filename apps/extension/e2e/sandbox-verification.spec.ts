@@ -11,7 +11,7 @@ test("verifies sandbox runtime errors, CSP isolation, visual pixels, and cleanup
   const composer = extension.page.getByRole("textbox", { name: "给 Agent 的指令" });
   await composer.fill("SANDBOX_JS_ERROR");
   await extension.page.getByRole("button", { name: "发送指令" }).click();
-  await expect(extension.page.getByRole("heading", { name: "需要批准的操作" })).toBeVisible();
+  await expect(extension.page.getByRole("heading", { name: "Agent 请求权限" })).toBeVisible();
   await expect.poll(() => extension.toolCalls("create_file")).toHaveLength(1);
   await extension.page.getByRole("button", { name: "批准并继续" }).click();
   await expect
@@ -20,7 +20,7 @@ test("verifies sandbox runtime errors, CSP isolation, visual pixels, and cleanup
   await expect
     .poll(() => extension.toolCalls("verify_js"))
     .toContainEqual(expect.objectContaining({ status: "planned" }));
-  await expect(extension.page.getByRole("heading", { name: "需要批准的操作" })).toBeVisible();
+  await expect(extension.page.getByRole("heading", { name: "Agent 请求权限" })).toBeVisible();
   await extension.page.getByRole("button", { name: "批准并继续" }).click();
   await expect
     .poll(() => extension.toolCalls("verify_js"))
@@ -42,7 +42,7 @@ test("verifies sandbox runtime errors, CSP isolation, visual pixels, and cleanup
 
   await composer.fill("SANDBOX_HTML_VISUAL");
   await extension.page.getByRole("button", { name: "发送指令" }).click();
-  await expect(extension.page.getByRole("heading", { name: "需要批准的操作" })).toBeVisible();
+  await expect(extension.page.getByRole("heading", { name: "Agent 请求权限" })).toBeVisible();
   await expect.poll(() => extension.toolCalls("create_file")).toHaveLength(2);
   await extension.page.getByRole("button", { name: "批准并继续" }).click();
   await expect
@@ -51,7 +51,7 @@ test("verifies sandbox runtime errors, CSP isolation, visual pixels, and cleanup
   await expect
     .poll(() => extension.toolCalls("verify_html"))
     .toContainEqual(expect.objectContaining({ status: "planned" }));
-  await expect(extension.page.getByRole("heading", { name: "需要批准的操作" })).toBeVisible();
+  await expect(extension.page.getByRole("heading", { name: "Agent 请求权限" })).toBeVisible();
   await extension.page.getByRole("button", { name: "批准并继续" }).click();
   await expect(extension.page.getByText("HTML sandbox 验证完成")).toBeVisible();
   await expect
@@ -115,7 +115,7 @@ for (const scenario of ["blocked-html", "blocked-js", "resource", "syntax"] as c
         .getByRole("textbox", { name: "给 Agent 的指令" })
         .fill("SANDBOX_VALIDATE_07813");
       await extension.page.getByRole("button", { name: "发送指令" }).click();
-      await expect(extension.page.getByRole("heading", { name: "需要批准的操作" })).toBeVisible();
+      await expect(extension.page.getByRole("heading", { name: "Agent 请求权限" })).toBeVisible();
       await extension.page.getByRole("button", { name: "批准并继续" }).click();
       await expect.poll(async () => (await extension.toolCalls(tool))[0]?.status).toBe("committed");
       const observation = (await extension.toolCalls(tool))[0]?.observation;

@@ -65,6 +65,10 @@ test("submits browser-trusted click, text, and key events through CDP", async ({
     ).length;
     await extension.page.getByRole("textbox", { name: "给 Agent 的指令" }).fill(prompt);
     await extension.page.getByRole("button", { name: "发送指令" }).click();
+    if (prompt === "TRUSTED_KEY") {
+      await expect(extension.page.getByRole("heading", { name: "Agent 请求权限" })).toBeVisible();
+      await extension.page.getByRole("button", { name: "批准并继续", exact: true }).click();
+    }
     await expect
       .poll(
         async () =>

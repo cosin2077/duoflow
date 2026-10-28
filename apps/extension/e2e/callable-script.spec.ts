@@ -343,8 +343,13 @@ for (const ending of ["timeout", "stop"] as const) {
         "data-cancel-callable-started",
         "yes",
       );
-      if (ending === "stop")
+      if (ending === "stop") {
         await extension.page.getByRole("button", { name: "停止当前任务" }).click();
+        await extension.page
+          .getByRole("alertdialog", { name: "确认停止" })
+          .getByRole("button", { name: "确认停止" })
+          .click();
+      }
       await expect
         .poll(() => extension.toolCalls("call_script"))
         .toContainEqual(
