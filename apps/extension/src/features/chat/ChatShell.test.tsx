@@ -116,7 +116,7 @@ describe("editor handoff recovery", () => {
         onSwitchToMiniHud={onSwitchToMiniHud}
       />,
     );
-    await userEvent.setup().click(screen.getByRole("button", { name: "切换到迷你对话" }));
+    await userEvent.setup().click(screen.getByRole("button", { name: "切换到迷你助手" }));
     expect(onSwitchToMiniHud).toHaveBeenCalledOnce();
   });
 });

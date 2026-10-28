@@ -10,7 +10,7 @@ import type {
   RuntimeTask,
   ToolCall,
 } from "@web-assist/contracts";
-import { ArrowRightLeft } from "lucide-react";
+import { ArrowRightLeft, FileJson } from "lucide-react";
 import { type PointerEventHandler, type ReactNode, useCallback, useEffect, useState } from "react";
 import type { ResolvedArtifact } from "../artifacts/service";
 import type { ClipEntry } from "../research/clips";
@@ -101,6 +101,8 @@ export interface ChatShellProps {
   onReconnectEditor?: () => void | Promise<void>;
   continueLabel?: string;
   onContinueElsewhere?: () => void;
+  docked?: boolean;
+  onToggleDocked?: () => void;
   maximized?: boolean;
   onToggleMaximized?: () => void;
   onHeaderPointerDown?: PointerEventHandler<HTMLElement> | undefined;
@@ -273,6 +275,8 @@ export function ChatShell({
   onReconnectEditor,
   continueLabel,
   onContinueElsewhere,
+  docked,
+  onToggleDocked,
   maximized,
   onToggleMaximized,
   onHeaderPointerDown,
@@ -342,6 +346,12 @@ export function ChatShell({
   const [libraryCloseRequest, setLibraryCloseRequest] = useState(0);
   const [filesOpen, setFilesOpen] = useState(false);
   const [shortcutError, setShortcutError] = useState<string>();
+  const [handoffNoticeDismissed, setHandoffNoticeDismissed] = useState(false);
+  useEffect(() => {
+    if (conversationId || editorDisabled !== undefined) {
+      setHandoffNoticeDismissed(false);
+    }
+  }, [conversationId, editorDisabled]);
   const {
     view: draftView,
     error: draftLoadError,
@@ -485,11 +495,23 @@ export function ChatShell({
             <WebAssistIcon name="plus" aria-hidden="true" />
           </button>
           <ActionMenu label="更多对话操作" inline>
+            {onToggleDocked ? (
+              <button
+                type="button"
+                className="wa-header-button"
+                aria-label={docked ? "取消停靠" : "停靠面板"}
+                title={docked ? "取消停靠" : "停靠面板"}
+                aria-pressed={docked === true}
+                onClick={onToggleDocked}
+              >
+                <WebAssistIcon name="pin" aria-hidden="true" />
+              </button>
+            ) : null}
             <button
               type="button"
               className="wa-header-button"
               aria-label="导出会话为 Markdown"
-              title="导出 Markdown"
+              title="导出为 Markdown"
               disabled={messages.length === 0}
               onClick={() =>
                 downloadText(
@@ -505,7 +527,7 @@ export function ChatShell({
               type="button"
               className="wa-header-button"
               aria-label="导出会话为 JSON"
-              title="导出 JSON"
+              title="导出为 JSON"
               disabled={messages.length === 0}
               onClick={() =>
                 downloadText(
@@ -515,9 +537,7 @@ export function ChatShell({
                 )
               }
             >
-              <span className="wa-header-text" aria-hidden="true">
-                {"{}"}
-              </span>
+              <FileJson size={16} aria-hidden="true" />
             </button>
             <button
               type="button"
@@ -547,8 +567,8 @@ export function ChatShell({
               <button
                 type="button"
                 className="wa-header-button"
-                aria-label="切换到迷你对话"
-                title="切换到迷你对话"
+                aria-label="切换到迷你助手"
+                title="切换到迷你助手"
                 onClick={() => {
                   setLibraryCloseRequest((current) => current + 1);
                   onSwitchToMiniHud();
@@ -626,7 +646,7 @@ export function ChatShell({
           ) : null}
         </div>
       ) : null}
-      {editorDisabled ? (
+      {editorDisabled && !handoffNoticeDismissed ? (
         <div className="wa-editor-handoff-notice" role="status">
           <span>
             {editorNotice ?? (editorBusy ? "正在保存草稿，请稍候…" : "草稿正在另一界面编辑。")}
@@ -653,6 +673,15 @@ export function ChatShell({
               停止任务
             </button>
           ) : null}
+          <button
+            type="button"
+            className="wa-header-button wa-notice-dismiss"
+            aria-label="收起提示"
+            title="收起提示"
+            onClick={() => setHandoffNoticeDismissed(true)}
+          >
+            <WebAssistIcon name="x" aria-hidden="true" />
+          </button>
         </div>
       ) : null}
       {taskVerification}

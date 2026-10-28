@@ -107,8 +107,8 @@ function TaskOutcomeSession({ runId, source }: { runId: RunId; source: AgentSour
   };
   return (
     <details className="wa-task-verification">
-      <summary title="可选：设定验收条件，从页面或文件重新核对任务是否真的完成">
-        验收条件（可选）{outcome ? ` · ${statuses[outcome.status]}` : ""}
+      <summary title="可选：设定完成标准，从页面或文件重新核对任务是否真的完成">
+        高级 · 完成标准{outcome ? ` · ${statuses[outcome.status]}` : ""}
       </summary>
       <p>每项条件从实际页面或持久数据重新读取。未指定条件或证据不足时保持未确认。</p>
       <label htmlFor={`${id}-kind`}>验收方式</label>

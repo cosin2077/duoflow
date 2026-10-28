@@ -1344,7 +1344,7 @@ describe("AgentWorkflow", () => {
         {
           role: "system",
           content:
-            "你是对话标题命名助手。根据对话内容给这个对话起一个简短贴切的标题：15 字以内，直接输出标题本身，不要引号、标点、编号或任何前缀。",
+            "你是对话标题命名助手。根据对话内容给这个对话起一个简短贴切的标题：12 字以内，直接输出标题本身，不要引号、标点、编号或任何前缀。",
         },
         {
           role: "user",
@@ -1355,7 +1355,7 @@ describe("AgentWorkflow", () => {
     });
     await expect(workflow.getSnapshot(started.run.id)).resolves.toMatchObject({
       run: { status: "completed" },
-      conversation: { title: "E2E fixture rea", titleSource: "auto" },
+      conversation: { title: "E2E fixture ", titleSource: "auto" },
     });
   });
 

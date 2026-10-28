@@ -1139,10 +1139,10 @@ it("recovers when the handoff port drops and keeps clickable exits for reconnect
     select: vi.fn(async () => undefined),
     clear: vi.fn(),
     transfer: vi.fn(async () => ({
-      surface: "sidepanel",
+      surface: "sidepanel" as const,
       windowId: 1,
       tabId: 1,
-      conversationId: "conv-1",
+      conversationId: "conv-1" as import("@web-assist/contracts").ConversationId,
       transferId: "tx-1",
     })),
     reconnect: vi.fn(),

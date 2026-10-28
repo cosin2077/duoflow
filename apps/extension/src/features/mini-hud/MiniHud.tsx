@@ -81,6 +81,7 @@ export function MiniHud({
   const [composerHeight, setComposerHeight] = useState(50);
   const [unseen, setUnseen] = useState(false);
   const [viewport, setViewport] = useState(() => viewportSize());
+  const [focusedInputRect, setFocusedInputRect] = useState<DOMRect | null>(null);
   const answerRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const entries = miniEntries(messages);
@@ -118,6 +119,33 @@ export function MiniHud({
   useLayoutEffect(() => {
     if (inputRef.current) resizeComposerTextarea(inputRef.current);
   }, [draft]);
+
+  // WA-061: 避让当前网页上获得焦点的输入框
+  useEffect(() => {
+    if (!expanded) return;
+    const checkFocus = () => {
+      const active = document.activeElement;
+      if (
+        active &&
+        (active instanceof HTMLInputElement ||
+          active instanceof HTMLTextAreaElement ||
+          (active instanceof HTMLElement && active.isContentEditable)) &&
+        !answerRef.current?.contains(active) &&
+        !composerRef.current?.contains(active)
+      ) {
+        setFocusedInputRect(active.getBoundingClientRect());
+      } else {
+        setFocusedInputRect(null);
+      }
+    };
+    checkFocus();
+    document.addEventListener("focusin", checkFocus);
+    document.addEventListener("focusout", checkFocus);
+    return () => {
+      document.removeEventListener("focusin", checkFocus);
+      document.removeEventListener("focusout", checkFocus);
+    };
+  }, [expanded]);
 
   // 宽度是单一真值：同一数值同时喂给 CSS 变量与几何计算，窄屏不会各算一套。
   const answerWidth = miniAnswerWidth(viewport.width);
@@ -161,6 +189,7 @@ export function MiniHud({
     viewport,
     answerHeight,
     composerHeight,
+    focusedRect: focusedInputRect,
   });
   const hasAnswer =
     entries.length > 0 || Boolean(providerNotConfigured || approvalPending || error);
@@ -204,7 +233,7 @@ export function MiniHud({
         ref={answerRef}
         className="mini-answer"
         role="log"
-        aria-label="迷你对话"
+        aria-label="迷你助手"
         aria-live="polite"
         hidden={!expanded || !hasAnswer}
         style={expanded && hasAnswer ? { left: anchor.left, top: anchor.top } : undefined}
@@ -259,7 +288,7 @@ export function MiniHud({
         <button
           type="button"
           className="mini-drag"
-          aria-label="拖动迷你对话"
+          aria-label="拖动迷你助手"
           title="拖动调整位置，双击复位"
           onPointerDown={(event) => {
             if (event.button !== 0) return;

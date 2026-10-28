@@ -133,4 +133,12 @@ describe("committed upstream Markdown behavior", () => {
     expect(reading.querySelector("script,[onerror],[onclick]")).toBeNull();
     expect(reading.querySelector('a[href^="javascript:"]')).toBeNull();
   });
+  it("does not auto-link raw email addresses (WA-027)", () => {
+    const text = "联系方式：alice@example.com 或访问 https://example.com";
+    const node = document.createElement("div");
+    node.innerHTML = renderToStaticMarkup(<SafeMarkdown>{text}</SafeMarkdown>);
+    expect(node.querySelector('a[href^="mailto:"]')).toBeNull();
+    expect(node.querySelector('a[href="https://example.com"]')).not.toBeNull();
+    expect(node.textContent).toContain("alice@example.com");
+  });
 });

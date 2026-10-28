@@ -3979,21 +3979,39 @@ input:focus-visible,
 .wa-editor-handoff-notice {
   display: flex;
   flex: none;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   align-items: center;
-  gap: var(--wa-sm);
-  padding: var(--wa-md) var(--wa-md);
+  max-height: 32px;
+  min-height: 28px;
+  gap: var(--wa-xs);
+  padding: 0 var(--wa-sm);
   border-bottom: 1px solid var(--wa-line);
   background: var(--wa-accent-soft);
   font-size: var(--wa-font-xs);
+  overflow: hidden;
 }
 .wa-editor-handoff-notice > span {
-  flex: 1 1 100%;
+  flex: 1;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .wa-editor-handoff-notice button {
   width: auto;
-  height: 30px;
-  padding: 0 var(--wa-sm);
+  height: 24px;
+  padding: 0 var(--wa-xs);
+  font-size: var(--wa-font-xs);
+  white-space: nowrap;
+  flex: none;
+}
+.wa-editor-handoff-notice button.wa-notice-dismiss {
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  display: grid;
+  place-items: center;
+  border-radius: var(--wa-radius-sm);
 }
 .wa-target-retarget-urls {
   color: var(--wa-ink-soft);
@@ -4154,7 +4172,8 @@ input:focus-visible,
   flex-wrap: wrap;
   overflow-x: visible;
 }
-.wa-settings-sidepanel :is(input:not([type="checkbox"]):not([type="radio"]), .wa-custom-select, textarea) {
+.wa-settings-sidepanel
+  :is(input:not([type="checkbox"]):not([type="radio"]), .wa-custom-select, textarea) {
   box-sizing: border-box;
   min-width: 0;
   max-width: 100%;
