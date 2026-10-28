@@ -823,35 +823,6 @@ export function ProviderForm({
           </Select>
           <small>模型上下文显示摘要与近期原文；完整历史仍按每批 100 条渐进加载。</small>
         </label>
-        <label className="wa-field" data-settings-level="advanced" htmlFor="wa-auto-steering-enabled">
-          <span>Auto Steering</span>
-          <span className="wa-field-control">
-            <label className="wa-switch" htmlFor="wa-auto-steering-enabled">
-              <input
-                id="wa-auto-steering-enabled"
-                type="checkbox"
-                role="switch"
-                aria-label="启用 Auto Steering"
-                aria-checked={agent.autoSteeringMax > 0}
-                checked={agent.autoSteeringMax > 0}
-                onChange={(event) => {
-                  const enabled = event.currentTarget.checked;
-                  // 复用 autoSteeringMax 的「0 = 禁用」语义：关闭记 0，打开恢复默认 3。
-                  onAgentChange({
-                    ...agent,
-                    autoSteeringMax: enabled
-                      ? agent.autoSteeringMax > 0
-                        ? agent.autoSteeringMax
-                        : 3
-                      : 0,
-                  });
-                }}
-              />
-              <span className="wa-switch-track" aria-hidden="true" />
-            </label>
-            <small>任务停止时自动替你说「继续」并继续执行；关闭后每次停止都等你确认（WA-048）。</small>
-          </span>
-        </label>
         <label className="wa-field" data-settings-level="advanced">
           <span>Auto Steering 判断模型</span>
           <input
