@@ -7753,7 +7753,9 @@ describe("AgentWorkflow", () => {
     });
   });
 
-  it("finishes a concurrent approval quietly when stopping wins before its transition", async () => {
+  it.each(["resumed", "tool_planned"] as const)(
+    "finishes a concurrent approval quietly when stopping wins before its %s transition",
+    async (gateType) => {
     const database = createDatabase();
     const supervisor = await AgentSupervisor.open(database);
     const dispatchTool = vi.fn();
@@ -7795,13 +7797,17 @@ describe("AgentWorkflow", () => {
       releaseTransition = resolve;
     });
     const transition = supervisor.transition.bind(supervisor);
-    vi.spyOn(supervisor, "transition").mockImplementation(async (...args) => {
-      if (args[1] === "resumed") {
-        enteredTransition();
-        await gate;
-      }
-      return transition(...args);
-    });
+    const transitionWith = supervisor.transitionWith.bind(supervisor);
+    const hold = () => {
+      enteredTransition();
+      return gate;
+    };
+    vi.spyOn(supervisor, "transition").mockImplementation(async (...args) =>
+      args[1] === gateType ? (await hold(), transition(...args)) : transition(...args),
+    );
+    vi.spyOn(supervisor, "transitionWith").mockImplementation(async (...args) =>
+      args[1] === gateType ? (await hold(), transitionWith(...args)) : transitionWith(...args),
+    );
     const approval = workflow.resolveApproval(started.run.id, "approve");
     await entered;
     try {
@@ -7814,7 +7820,8 @@ describe("AgentWorkflow", () => {
     expect(dispatchTool).not.toHaveBeenCalled();
     const calls = await database.toolCalls.where("runId").equals(started.run.id).toArray();
     expect(calls.map((entry) => entry.status)).toEqual(["uncertain"]);
-  });
+    },
+  );
 
   it("stops a user-approved tool with a live lease and does not resume the model after cancellation", async () => {
     const database = createDatabase();
