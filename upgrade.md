@@ -50,7 +50,7 @@
 3. **侧栏会话级审批可用**：会话级审批此前使用剥离了 `documentId` 的派生 sender，导致「本会话许可」恒为 `PERMISSION_DENIED`；改用原始 sender 的文档身份，target 覆写只允许原生侧栏与 `/sidepanel.html`。
 4. **站点图钉可点击**：通用按钮 `:active { transform: translateY(1px) }` 覆盖了图钉的 `translateY(-50%)` 居中，按下瞬间按钮下移约 17px，`pointerup` 落在父容器上。改为 `top: calc(50% - 16px)` 居中，不再依赖 transform。
 5. **联网搜索设置不再重叠**：`联网搜索` fieldset 误套两列 `.wa-field` 网格，单选、地址、Key 与「测试搜索」互相压叠。改为单列布局，恢复单选可见性，「测试搜索」保持左侧自然宽度。
-6. **停止后的工具轨迹收口**：停止把运行转入 `aborted` 后，该运行下仍处于 `planned`/`approved`/`dispatched`/`acknowledged` 的工具调用在数据库里记为 `uncertain`；执行轨迹按运行结果把从未派发的步骤显示为「未执行」、已派发但没有结果的显示为「结果待确认」，不再留下一个永远不会落定的「待执行／执行中」步骤。审批暂停时被停止的运行还会补上缺失的 `runOutcome`，否则轨迹不认识这次停止。
+6. **停止后的工具轨迹收口**：停止把运行转入 `aborted` 后，该运行下仍处于 `planned`/`approved`/`dispatched`/`acknowledged` 的工具调用在数据库里记为 `uncertain`；执行轨迹按运行结果把从未派发的步骤显示为「未执行」（停止结束写「任务已停止，这一步没有执行」，其它终态写中性的「这一步没有执行」）、已派发但没有结果的显示为「结果待确认」，不再留下一个永远不会落定的「待执行／执行中」步骤。审批暂停时被停止的运行还会补上缺失的 `runOutcome`，否则轨迹不认识这次停止。
 7. **自定义 Tool 与 Hook 文件权限**：UI 保存的全局 Tool 在授予脚本访问后的新运行中可被发现执行；Hook FileSystem 二进制写入仍需精确授权，模型参数里的 `contentBase64` 在入队前剥离，只有 `source=runtime` 的 `write` 会合入内容。
 
 ## 任务、文件与结果增强
