@@ -291,3 +291,16 @@
 - WA-009：移除扩展标签状态的 data-URL favicon 和读取请求，后台保留完成/失败/待确认标题前缀；前台继续保留原站标题及图标。
 - WA-011：源码实际已有默认 5s 的空闲 detach（报告“未找到”不成立），本包按计划改为最后一个 CDP 工具租约释放后默认 30s 自动 detach；复用取消倒计时，持有租约的工具不会被强制打断。面板说明文案由 WP7 负责。
 - WA-016：系统通知正文使用已保存的会话标题与目标域名，缺名回退“未命名会话”；不包含 URL 路径/查询参数。侧栏跨标签提示由 WP1 负责。
+## 依赖安全升级（WP4-A WA-006,WA-042,WA-041，2026-10-28）
+
+运行时与开发依赖同步修补，两个仓库（本仓库 `apps/server` 与独立服务端仓库 `web-assist-server`）都升到同一组版本：
+
+- **fastify 5.12.1 → 5.12.6**：修补 5.12.2 之前的认证绕过（畸形 URL 进入封装的 not-found 处理器）、请求体替换、请求校验与头部校验绕过，以及需 ≥5.12.5 的 DoS。`fastify-type-provider-zod@7.0.0` 未改版本，对新 fastify/zod 仍兼容。行为变化：畸形百分号编码请求在进入鉴权生命周期前就被拒绝，返回 400 而不是原先可能落到 404；安全测试按 400/401/404 三选一断言，并强制要求受保护兜底处理器未被调用。
+- **zod 4.4.3/4.5.4 → 4.6.6**（`apps/extension`、`packages/agent-core`、`packages/contracts`、`apps/companion`、`apps/server` 统一）：修补校验超大输入时的内存耗尽。升级后 `e2e/oracle/upstream.ts` 的 reader 空分支需 `as const` 才能保持判别联合收窄，属类型层修正，运行时不变。
+- **vite 7.3.6 → 7.3.7、vitest 4.1.11 → 4.1.12**：开发依赖链修补。
+- **根 `package.json` 新增 `pnpm.overrides`**：`fast-uri@3 → 3.1.9`、`fast-uri@4 → 4.2.3`、`vite → 7.3.7`、`source-map-js → 1.2.2`，处理传递依赖无法靠直接依赖声明修补的部分。
+
+**新增回归测试** `apps/server/test/security/dependency-regressions.test.ts`（三组）：畸形 URL（`%`、`%ZZ`、`%E0%A4%A`、`%C0%AF`）× 未注册方法 TRACE × 无/错误/正确 Bearer 的组合不能触发带鉴权 preHandler 的封装兜底；真实 loopback 服务器上保持原始请求目标（不经 fetch 归一化）验证 `%2e%2e`、`%68ealth`、`%2f`、`%252e%252e` 与双斜杠变体一律 401/404，而正确 Bearer 下 `/health`、`/tools`、`/health/live` 正常 200；schema 数组上限与 HTTP 体积上限，10001 条超限 400、超过 `MAX_ARCHIVE_CHUNK_BODY_BYTES` 的 413。
+
+**已验证**：两仓库 `pnpm audit` 与 `pnpm audit --prod` 均为 0 漏洞（基线 30 漏洞 / 9 high）；扩展仓库 `pnpm typecheck`、`pnpm test` 全绿；服务端仓库 `pnpm typecheck`、`pnpm test`、`pnpm build` 通过。API Key 仍以明文保存在 `chrome.storage.local`，未做静态加密，详见 [security](docs/security.md)。未做真机 Chrome 与真实 Provider 网络验收。
+

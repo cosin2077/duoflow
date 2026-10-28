@@ -319,3 +319,10 @@ Shadow DOM和原生document_start注入；不可变fileRef历史；研究锚点�
 | WA-016 / 通知 | 从本地会话表读取标题，正文“会话名 · 域名”；空名回退且不拼接完整 URL。 | 系统通知实际显示；侧栏提示由 WP1 完成。 |
 
 WP3 浏览器补充证据（2026-10-28）：独立 coding 账号的 Chromium 155.0.8059.12、当前本地构建、全新临时 profile、本地合成 provider，在 HN 与 tampermonkey.net 均完成 console_logs 任务；原生 console.warn 未被包装，favicon 未改，末个租约释放后确认扩展已不能发送 CDP 命令，历史返回 pageshow.persisted 均为 true。Chrome 扩展元数据返回 runtimeErrors=0、manifestErrors=0、errorCollection.isEnabled=true，但 isActive=false，因此错误页清零仍列为人工验收项；headless 也不证明原生黄条或系统通知实际显示。两站历史返回截图及 JSON 位于 /tmp/wp3-browser-output/；tampermonkey 完成时的一张截图超时，历史返回截图已保存。
+## WP4-A 依赖安全升级（2026-10）
+
+两个仓库（本仓库 `apps/server` 与独立服务端仓库 `web-assist-server`）同步到 fastify 5.12.6、zod 4.6.6、vite 7.3.7、vitest 4.1.12，根 `package.json` 用 `pnpm.overrides` 约束 `fast-uri@3`/`fast-uri@4`、`vite`、`source-map-js` 的传递依赖版本。`fastify-type-provider-zod@7.0.0` 未改动，仍兼容新版本。两仓库 `pnpm audit` 与 `pnpm audit --prod` 均为 0 漏洞（基线 30 漏洞 / 9 high）。
+
+`apps/server/test/security/dependency-regressions.test.ts` 覆盖三类回归：畸形百分号编码 URL 配未注册方法时不能触发带鉴权 preHandler 的封装 not-found 兜底（修补后此类请求在鉴权生命周期前返回 400，测试接受 400/401/404 并断言兜底未被调用）；真实 loopback 服务器上保持原始请求目标，验证 `%2e%2e`、`%68ealth`、`%2f`、`%252e%252e` 等编码路径与双斜杠变体一律 401/404，正确 Bearer 下正常端点仍 200；schema 数组上限 10001 条返回 400、超过 `MAX_ARCHIVE_CHUNK_BODY_BYTES` 返回 413。
+
+验证边界：两仓库 typecheck/test/build 通过，audit 无 high/moderate；未做真机 Chrome、真实 Provider 网络与线上服务账号验收。API Key 明文存储的实际行为与备份剔除策略见 [security](security.md)，本轮未做静态加密。
