@@ -14,6 +14,20 @@ export const PAGE_CONTEXT_ERROR = {
   hint: "请回到目标网页，等待加载完成后重试；仍不可用时刷新页面。",
 };
 
+/**
+ * Checked before the "already Chinese" shortcut: a DNS failure summary is Chinese but carries a
+ * raw transport tail, so it must still be reduced to a summary plus an actionable hint.
+ */
+const TRANSPORT_RULES: Array<{ test: RegExp; summary: string; hint?: string; settings?: boolean }> =
+  [
+    {
+      test: /无法解析模型服务地址|dns|ENOTFOUND|EAI_AGAIN|ERR_NAME_NOT_RESOLVED|域名不存在/iu,
+      summary: "无法解析模型服务地址",
+      hint: "通常是 API 地址写错或域名失效，请到设置中检查 API 地址。",
+      settings: true,
+    },
+  ];
+
 const RULES: Array<{ test: RegExp; summary: string; hint?: string; settings?: boolean }> = [
   {
     test: /no active provider|未配置.*模型|配置.*模型|missing api key|api key is required/iu,
@@ -60,7 +74,7 @@ const RULES: Array<{ test: RegExp; summary: string; hint?: string; settings?: bo
     hint: "网络较慢或模型响应过久，可重试。",
   },
   {
-    test: /failed to fetch|fetch failed|network|ECONN|ENOTFOUND|CORS|socket|网络/iu,
+    test: /failed to fetch|fetch failed|network|ECONN|ENOTFOUND|CORS|socket|网络|无法连接模型服务|ERR_CONNECTION/iu,
     summary: "网络连接失败",
     hint: "请检查网络、代理或 API 地址。",
     settings: true,
@@ -77,7 +91,17 @@ export function presentError(raw: string | undefined): PresentedError {
   const detail = String(raw ?? "")
     .replace(PREFIX, "")
     .trim();
-  // Short Chinese messages are already user-facing; keep them verbatim.
+  for (const rule of TRANSPORT_RULES) {
+    if (rule.test.test(detail))
+      return {
+        summary: rule.summary,
+        ...(rule.hint ? { hint: rule.hint } : {}),
+        detail,
+        settingsRelated: rule.settings === true,
+      };
+  }
+  // Short Chinese messages that reached the app as guidance stay verbatim. Anything carrying a
+  // long Latin detail falls through to the generic summary below.
   if (/[\u4e00-\u9fff]/u.test(detail) && detail.length <= 120 && !/[A-Za-z]{12,}/u.test(detail))
     return {
       summary: detail,
@@ -99,6 +123,8 @@ export function presentError(raw: string | undefined): PresentedError {
     summary: looksChinese ? detail : "请求失败",
     ...(looksChinese ? {} : { hint: "可以重试，或查看详情排查原因。" }),
     detail,
-    settingsRelated: false,
+    // An unclassified provider failure most often comes from how the model endpoint is
+    // configured, so keep the settings shortcut available rather than only offering "retry".
+    settingsRelated: /provider|model|api|endpoint|key|unauthori|forbidden/iu.test(detail),
   };
 }

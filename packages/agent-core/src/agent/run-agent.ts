@@ -169,6 +169,12 @@ export interface ModelRetryOptions {
   streamIdleTimeoutMs?: number;
   /** Number of retries permitted for a pre-output timeout. */
   preOutputTimeoutRetries?: number;
+  /**
+   * Additional attempts allowed when the request never reached the provider (DNS or
+   * connection failure). A wrong API base fails identically every time, so this stays
+   * far below `maxRetries` instead of burning the whole backoff schedule.
+   */
+  transportFailureRetries?: number;
   /** Fixed delay, or a function returning a delay, before the next attempt. */
   retryDelayMs?: number | ((attempt: number, error: unknown) => number);
   onRetry?: (
@@ -379,6 +385,7 @@ const DEFAULT_MODEL_RETRY: Required<
     | "firstOutputTimeoutMs"
     | "streamIdleTimeoutMs"
     | "preOutputTimeoutRetries"
+    | "transportFailureRetries"
   >
 > = {
   maxRetries: 1,
@@ -388,7 +395,14 @@ const DEFAULT_MODEL_RETRY: Required<
   firstOutputTimeoutMs: 180_000,
   streamIdleTimeoutMs: 180_000,
   preOutputTimeoutRetries: 1,
+  transportFailureRetries: 1,
 };
+
+function transportFailureKind(error: unknown): "network" | "dns" | undefined {
+  if (typeof error !== "object" || error === null) return undefined;
+  const kind = (error as { failureKind?: unknown }).failureKind;
+  return kind === "network" || kind === "dns" ? kind : undefined;
+}
 
 function retryableProviderFailure(error: unknown): boolean {
   return (
@@ -457,6 +471,10 @@ async function collectRoundWithRetry(
   const preOutputTimeoutRetries = Math.max(
     0,
     Math.floor(Number(retry.preOutputTimeoutRetries) || 0),
+  );
+  const transportFailureRetries = Math.max(
+    0,
+    Math.floor(Number(retry.transportFailureRetries) || 0),
   );
   const startedAt = Date.now();
   let lastError: unknown;
@@ -539,7 +557,9 @@ async function collectRoundWithRetry(
           ? responseStartTimeoutRetries
           : timeoutError?.timeoutPhase === "pre_output"
             ? preOutputTimeoutRetries
-            : maxRetries;
+            : transportFailureKind(lastError) !== undefined
+              ? transportFailureRetries
+              : maxRetries;
       const effectiveRetryLimit = Math.min(maxRetries, phaseRetryLimit);
       const remainingBudget = retryBudgetMs - Math.max(0, Date.now() - startedAt);
       if (progressed || !retryableProviderFailure(lastError) || attempt >= effectiveRetryLimit) {

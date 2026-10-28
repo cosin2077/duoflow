@@ -3540,54 +3540,78 @@ export class AgentWorkflow {
       if (!(await this.getPendingApproval(runId)))
         throw domainError("NOT_FOUND", "The run is not active");
     }
-    const run = await this.options.supervisor.getRun(runId);
-    if (!run) throw domainError("NOT_FOUND", "The run is not available");
+    // The stop is written first so the model stream is cut only after the frozen state and the
+    // `aborted` event are durable. The abort itself lives in `finally`: a stop must never leave
+    // the stream running because the bookkeeping lost a race.
+    const recorded = await this.options.supervisor.getRun(runId);
+    if (!recorded) throw domainError("NOT_FOUND", "The run is not available");
     this.recordTrajectory(runId, "user.stop_requested", {
       kind: request.kind,
       code: request.code,
       requestedAt: this.now(),
     });
-    await this.options.database.transaction(
-      "rw",
-      [
-        this.options.database.conversationAutomationStates,
-        this.options.database.runs,
-        this.options.database.runEvents,
-        this.options.database.conversations,
-        this.options.database.messages,
-      ],
-      async () => {
-        await this.options.supervisor.setActivity(runId, "stopping", "正在结束当前任务");
-        if (request.kind === "user") {
-          await this.automation.freeze(run.conversationId, request.code);
-        }
-        if (!terminalStatuses.has(run.status)) {
+    let settled: AgentRun | undefined;
+    let aborted = false;
+    try {
+      await this.options.database.transaction(
+        "rw",
+        [
+          this.options.database.conversationAutomationStates,
+          this.options.database.runs,
+          this.options.database.runEvents,
+          this.options.database.conversations,
+          this.options.database.messages,
+        ],
+        async () => {
+          // Re-read under the same transaction: the run may have completed between the read
+          // above and this write, and `completed → aborted` is not a legal transition.
+          const run = await this.options.supervisor.getRun(runId);
+          if (!run) throw domainError("NOT_FOUND", "The run is not available");
+          settled = run;
+          if (request.kind === "user") {
+            await this.automation.freeze(run.conversationId, request.code);
+          }
+          // A finished run is a no-op success: the user asked to stop and nothing is running.
+          if (terminalStatuses.has(run.status)) return;
+          await this.options.supervisor.setActivity(runId, "stopping", "正在结束当前任务");
           await this.options.supervisor.transition(runId, "aborted", request);
-        }
-        const aggregate = await this.conversations.get(run.conversationId);
-        if (
-          aggregate?.messages.some(
-            (m) => m.userInput && ["pending", "filling"].includes(m.userInput.status),
-          )
-        ) {
-          await this.conversations.save(
-            ConversationSchema.parse({
-              ...aggregate.conversation,
-              revision: aggregate.conversation.revision + 1,
-              updatedAt: this.now(),
-            }),
-            expireUserInputMessages(aggregate.messages),
-          );
-        }
-      },
-    );
-    active?.controller.abort(new DOMException(request.code, "AbortError"));
+          aborted = true;
+          const aggregate = await this.conversations.get(run.conversationId);
+          if (
+            aggregate?.messages.some(
+              (m) => m.userInput && ["pending", "filling"].includes(m.userInput.status),
+            )
+          ) {
+            await this.conversations.save(
+              ConversationSchema.parse({
+                ...aggregate.conversation,
+                revision: aggregate.conversation.revision + 1,
+                updatedAt: this.now(),
+              }),
+              expireUserInputMessages(aggregate.messages),
+            );
+          }
+        },
+      );
+    } catch (error) {
+      // The run can still finish while this write waits for the database. An explicit stop
+      // must never surface as a request failure, and a run that ended on its own keeps its
+      // own outcome.
+      if (!(error instanceof RunTransitionError)) throw error;
+      const current = await this.options.supervisor.getRun(runId);
+      if (!current || !terminalStatuses.has(current.status)) throw error;
+    } finally {
+      active?.controller.abort(new DOMException(request.code, "AbortError"));
+    }
     await active?.promise;
-    await this.settleInterruptedToolCalls(run).catch((error: unknown) => {
-      this.recordTrajectory(runId, "tool.settle_failed", {
-        message: sanitizeTaskErrorMessage(error, "停止后的工具轨迹未能收口"),
+    // Only a run this call actually aborted has interrupted calls to settle.
+    if (aborted && settled) {
+      await this.settleInterruptedToolCalls(settled).catch((error: unknown) => {
+        this.recordTrajectory(runId, "tool.settle_failed", {
+          message: sanitizeTaskErrorMessage(error, "停止后的工具轨迹未能收口"),
+        });
       });
-    });
+    }
     if (!active) await this.notifyRunTerminal(runId);
   }
 
@@ -4190,26 +4214,27 @@ export class AgentWorkflow {
           /* Missing provenance must not block the request. */
         }
         recordRequestPreparation(sequence);
-        let streamingActivityPublished = false;
+        // The status must follow what the model is actually producing: reasoning first, then the
+        // answer, then tool planning. Publishing only the first delta left "模型正在思考" on
+        // screen while the reply was already streaming.
+        let publishedDetail: string | undefined;
         for await (const event of provider.stream(
           request,
           signal,
           observeFrame,
           onResponseStarted,
         )) {
-          if (!streamingActivityPublished) {
-            const detail =
-              event.type === "reasoning"
-                ? "模型正在思考"
-                : event.type === "text"
-                  ? "模型正在生成回复"
-                  : event.type === "tool-call" || event.type === "tool-call-progress"
-                    ? "模型正在规划工具调用"
-                    : undefined;
-            if (detail) {
-              await supervisor.setActivity(initial.run.id, "streaming", detail);
-              streamingActivityPublished = true;
-            }
+          const detail =
+            event.type === "reasoning"
+              ? "模型正在思考"
+              : event.type === "text"
+                ? "模型正在生成回复"
+                : event.type === "tool-call" || event.type === "tool-call-progress"
+                  ? "模型正在规划工具调用"
+                  : undefined;
+          if (detail !== undefined && detail !== publishedDetail) {
+            await supervisor.setActivity(initial.run.id, "streaming", detail);
+            publishedDetail = detail;
           }
           yield event;
         }
@@ -4644,11 +4669,14 @@ export class AgentWorkflow {
             maxRetries: MODEL_RETRY_MAX_RETRIES,
             retryBudgetMs: MODEL_RETRY_BUDGET_MS,
             preOutputTimeoutRetries: 1,
+            // A wrong API base fails the same way every attempt, so a transport failure gets
+            // one extra try (matching the upstream schedule's first step) instead of six.
+            transportFailureRetries: 1,
             onRetry: async (error, delayMs, attempt, maxRetries) => {
               await this.options.supervisor.setActivity(
                 initial.run.id,
                 "retrying",
-                `模型请求失败，${Math.max(0, Math.round(delayMs / 1000))} 秒后重试（${attempt}/${maxRetries}）：${safeErrorMessage(error)}`,
+                `${safeErrorMessage(error).slice(0, 120)}（${attempt}/${maxRetries}，${Math.max(0, Math.round(delayMs / 1000))} 秒后重试）`,
               );
             },
           },
@@ -4769,15 +4797,21 @@ export class AgentWorkflow {
         if (!terminalStatuses.has(current.status)) {
           const authority = this.durableConversationLease.authority(conversationId);
           if (authority) {
-            await this.options.supervisor.transitionWithConversationLease(
-              current.id,
-              conversationId,
-              authority,
-              "aborted",
-              { source: "user" },
-              undefined,
-              this.now(),
-            );
+            // The stop path may have already moved this run to its terminal state while this
+            // catch was waiting on the lease; that stop is authoritative and not a failure.
+            await this.options.supervisor
+              .transitionWithConversationLease(
+                current.id,
+                conversationId,
+                authority,
+                "aborted",
+                { source: "user" },
+                undefined,
+                this.now(),
+              )
+              .catch((error: unknown) => {
+                if (!(error instanceof RunTransitionError)) throw error;
+              });
           }
         }
         return;
