@@ -97,5 +97,13 @@ test("stops while waiting for a page action approval", async ({
   await expect
     .poll(() => extension.toolCalls("press_key"))
     .not.toContainEqual(expect.objectContaining({ status: "committed" }));
+  await expect
+    .poll(() => extension.toolCalls("press_key"))
+    .toContainEqual(expect.objectContaining({ status: "uncertain" }));
+  const stoppedTrace = page.locator(".wa-execution-trace").filter({ hasText: "用户已停止" });
+  await expect(stoppedTrace).toHaveCount(1);
+  await stoppedTrace.getByRole("button", { name: "展开执行过程" }).click();
+  await expect(stoppedTrace.getByText("未执行", { exact: true })).toBeVisible();
+  await expect(stoppedTrace.getByText("原因：任务已停止，这一步没有执行")).toBeVisible();
   await page.screenshot({ path: testInfo.outputPath("stopped-while-awaiting-approval.png") });
 });
