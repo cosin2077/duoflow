@@ -1,6 +1,0 @@
-[     114ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_CLOSED @ https://hm.baidu.com/hm.js?358cae4815e85d48f7e8ab7f3680a74b:0
-[     186ms] [LOG] All logos loaded successfully @ https://www.kimi.com/landing-ui/assets/_next/static/chunks/3e7818a3c002cf5b.js:4
-[     250ms] [LOG] %c %s color: yellow; background-color: black; [instance: default] appid: 20001731, userInfo:{"user_unique_id":"7690458252831682821","web_id":"7690458252831682821"} @ https://lf3-data.volccdn.com/obj/data-static/log-sdk/collect/5.0/collect-rangers-v5.1.12.js:0
-[     250ms] [LOG] %c %s color: yellow; background-color: black; [instance: default] appid: 20001731, sdk is ready, version is 5.1.12_tob, you can report now !!! @ https://lf3-data.volccdn.com/obj/data-static/log-sdk/collect/5.0/collect-rangers-v5.1.12.js:0
-[    3163ms] [LOG] [JSBridge] Bridge detection timeout - falling back to web {timeout: 3000, elapsed: 3000, checkCount: 61} @ https://www.kimi.com/landing-ui/assets/_next/static/chunks/ff63425576516d92.js:0
-[    3163ms] [LOG] [JSBridge] Running in web browser - bridge not available {elapsed: 3001} @ https://www.kimi.com/landing-ui/assets/_next/static/chunks/ff63425576516d92.js:0

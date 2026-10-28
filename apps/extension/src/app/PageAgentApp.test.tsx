@@ -4053,17 +4053,25 @@ describe("PageAgentApp agent workflow", () => {
 
   it("follows later external mode changes without reopening a manually hidden mini HUD", async () => {
     let mode: "full" | "mini" = "mini";
+    let hudOpen: boolean | undefined = true;
     const settingsSnapshot = publicSettingsSnapshot();
     const settingsSource = {
       load: vi.fn(async () => settingsSnapshot),
-      patch: vi.fn(async () => {
-        mode = "full";
-        return settingsSnapshot;
-      }),
+      patch: vi.fn(
+        async (patch: { agent?: { uiMode?: "full" | "mini"; miniHudOpen?: boolean } }) => {
+          if (patch.agent?.uiMode) mode = patch.agent.uiMode;
+          if (patch.agent?.miniHudOpen !== undefined) hudOpen = patch.agent.miniHudOpen;
+          return settingsSnapshot;
+        },
+      ),
       openTrustedSettings: vi.fn(async () => undefined),
     };
     const extensionSource = {
-      readiness: vi.fn(async () => ({ ...extensionReadiness(), uiMode: mode })),
+      readiness: vi.fn(async () => ({
+        ...extensionReadiness(),
+        uiMode: mode,
+        ...(hudOpen === undefined ? {} : { miniHudOpen: hudOpen }),
+      })),
       openSettings: vi.fn(async () => undefined),
     };
     render(
@@ -4179,6 +4187,105 @@ describe("PageAgentApp agent workflow", () => {
     });
     expect(document.querySelector(".wa-page-panel")).toBeNull();
     expect(document.querySelector("[data-mini-hud]")).not.toBeNull();
+  });
+
+  it("persists the HUD toggle and stays hidden across later refreshes", async () => {
+    let persistedOpen: boolean | undefined = true;
+    const settingsSnapshot = publicSettingsSnapshot();
+    const settingsSource = {
+      load: vi.fn(async () => settingsSnapshot),
+      patch: vi.fn(async (patch: { agent?: { miniHudOpen?: boolean } }) => {
+        if (patch.agent?.miniHudOpen !== undefined) persistedOpen = patch.agent.miniHudOpen;
+        return PublicSettingsSnapshotSchema.parse({
+          ...settingsSnapshot,
+          agent: { ...settingsSnapshot.agent, ...(patch.agent ?? {}) },
+        });
+      }),
+      openTrustedSettings: vi.fn(async () => undefined),
+    };
+    const extensionSource = {
+      readiness: vi.fn(async () => ({
+        ...extensionReadiness(),
+        uiMode: "mini" as const,
+        ...(persistedOpen === undefined ? {} : { miniHudOpen: persistedOpen }),
+      })),
+      openSettings: vi.fn(async () => undefined),
+    };
+    render(
+      <PageAgentApp
+        extensionSource={extensionSource as unknown as ExtensionSource}
+        settingsSource={settingsSource}
+      />,
+    );
+    expect(await screen.findByRole("textbox", { name: "给 Agent 的指令" })).toBeInTheDocument();
+    await userEvent.setup().click(screen.getByRole("button", { name: "打开 Web Assist" }));
+    expect(settingsSource.patch).toHaveBeenCalledWith({ agent: { miniHudOpen: false } });
+    expect(document.querySelector("[data-mini-hud]")).toBeNull();
+
+    // 后续刷新跟随持久化值：手动隐藏后不会被重新打开。
+    act(() => window.dispatchEvent(new Event("web-assist:settings-changed")));
+    await waitFor(() => expect(extensionSource.readiness.mock.calls.length).toBeGreaterThan(1));
+    expect(document.querySelector("[data-mini-hud]")).toBeNull();
+  });
+
+  it("shows the mini HUD again when the persisted open state turns true from another tab", async () => {
+    let persistedOpen = false;
+    const settingsSnapshot = publicSettingsSnapshot();
+    const settingsSource = {
+      load: vi.fn(async () => settingsSnapshot),
+      patch: vi.fn(async () => settingsSnapshot),
+      openTrustedSettings: vi.fn(async () => undefined),
+    };
+    const extensionSource = {
+      readiness: vi.fn(async () => ({
+        ...extensionReadiness(),
+        uiMode: "mini" as const,
+        miniHudOpen: persistedOpen,
+      })),
+      openSettings: vi.fn(async () => undefined),
+    };
+    render(
+      <PageAgentApp
+        extensionSource={extensionSource as unknown as ExtensionSource}
+        settingsSource={settingsSource}
+      />,
+    );
+    await waitFor(() => expect(extensionSource.readiness).toHaveBeenCalled());
+    expect(document.querySelector("[data-mini-hud]")).toBeNull();
+    persistedOpen = true;
+    act(() => window.dispatchEvent(new Event("web-assist:settings-changed")));
+    await waitFor(() => expect(document.querySelector("[data-mini-hud]")).not.toBeNull());
+  });
+
+  it("keeps the mini HUD visible when persisting the toggle fails", async () => {
+    const settingsSnapshot = publicSettingsSnapshot();
+    const settingsSource = {
+      load: vi.fn(async () => settingsSnapshot),
+      patch: vi.fn(async (patch: { agent?: { miniHudOpen?: boolean } }) => {
+        if (patch.agent?.miniHudOpen !== undefined) throw new Error("save failed");
+        return settingsSnapshot;
+      }),
+      openTrustedSettings: vi.fn(async () => undefined),
+    };
+    const extensionSource = {
+      readiness: vi.fn(async () => ({
+        ...extensionReadiness(),
+        uiMode: "mini" as const,
+        miniHudOpen: true,
+      })),
+      openSettings: vi.fn(async () => undefined),
+    };
+    render(
+      <PageAgentApp
+        extensionSource={extensionSource as unknown as ExtensionSource}
+        settingsSource={settingsSource}
+      />,
+    );
+    expect(await screen.findByRole("textbox", { name: "给 Agent 的指令" })).toBeInTheDocument();
+    await userEvent.setup().click(screen.getByRole("button", { name: "打开 Web Assist" }));
+    // 先落盘再应用：保存失败时回滚到持久化的显示态并提示。
+    await waitFor(() => expect(document.querySelector("[data-mini-hud]")).not.toBeNull());
+    expect(await screen.findByText("迷你对话开关保存失败，请重试")).toBeInTheDocument();
   });
 });
 

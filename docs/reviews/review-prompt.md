@@ -10,4 +10,4 @@
 请基于上述几种角色进行深度模拟，对本项目进行体验，然后提出详细、全面的优化建议。
 我也需要交叉 review。（每种角色都至少 2 个 agent 进行）
 然后给我最终的，整合到
-[user-review.md](../../user-review.md)、[tech-review.md](../../tech-review.md)、[product-review.md](../../product-review.md)
+[user-review.md](user-review.md)、[tech-review.md](tech-review.md)、[product-review.md](product-review.md)
