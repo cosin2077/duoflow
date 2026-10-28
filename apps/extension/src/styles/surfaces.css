@@ -123,7 +123,7 @@ input:focus-visible,
   background: var(--wa-paper);
   font-size: var(--wa-font-xs);
 }
-.wa-source-empty strong {
+:where(.wa-source-empty) strong {
   color: var(--wa-ink);
 }
 .wa-source-empty button {
