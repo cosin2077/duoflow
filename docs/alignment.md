@@ -217,3 +217,11 @@ Shadow DOM和原生document_start注入；不可变fileRef历史；研究锚点�
 | `mount-chat` | unreviewed | [index.ts](../apps/extension/entrypoints/content.content/index.ts)、[frame.content.ts](../apps/extension/entrypoints/frame.content.ts) | 完整行为/恢复/适用视觉 |
 | `lifecycle-hooks` | unreviewed | [lifecycle-hooks-schema.ts](../apps/extension/src/features/agent/lifecycle-hooks-schema.ts)、[lifecycle-hooks.ts](../apps/extension/src/features/agent/lifecycle-hooks.ts) | 完整行为/恢复/适用视觉 |
 | `startup` | mapped | [index.ts](../apps/extension/entrypoints/content.content/index.ts)、[background.ts](../apps/extension/entrypoints/background.ts) | 完整行为/恢复/适用视觉 |
+
+## WP4-A 依赖安全升级（2026-10）
+
+两个仓库（本仓库 `apps/server` 与独立服务端仓库 `web-assist-server`）同步到 fastify 5.12.6、zod 4.6.6、vite 7.3.7、vitest 4.1.12，根 `package.json` 用 `pnpm.overrides` 约束 `fast-uri@3`/`fast-uri@4`、`vite`、`source-map-js` 的传递依赖版本。`fastify-type-provider-zod@7.0.0` 未改动，仍兼容新版本。两仓库 `pnpm audit` 与 `pnpm audit --prod` 均为 0 漏洞（基线 30 漏洞 / 9 high）。
+
+`apps/server/test/security/dependency-regressions.test.ts` 覆盖三类回归：畸形百分号编码 URL 配未注册方法时不能触发带鉴权 preHandler 的封装 not-found 兜底（修补后此类请求在鉴权生命周期前返回 400，测试接受 400/401/404 并断言兜底未被调用）；真实 loopback 服务器上保持原始请求目标，验证 `%2e%2e`、`%68ealth`、`%2f`、`%252e%252e` 等编码路径与双斜杠变体一律 401/404，正确 Bearer 下正常端点仍 200；schema 数组上限 10001 条返回 400、超过 `MAX_ARCHIVE_CHUNK_BODY_BYTES` 返回 413。
+
+验证边界：两仓库 typecheck/test/build 通过，audit 无 high/moderate；未做真机 Chrome、真实 Provider 网络与线上服务账号验收。API Key 明文存储的实际行为与备份剔除策略见 [security](security.md)，本轮未做静态加密。
