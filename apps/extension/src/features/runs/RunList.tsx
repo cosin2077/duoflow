@@ -53,7 +53,7 @@ export function RunList({
         const host = run.target?.url
           ? new URL(run.target.url, "https://invalid.local").hostname
           : "未绑定";
-        const title = titles?.get(run.id) ?? "新任务";
+        const title = titles?.get(run.id) ?? "未命名任务";
         return (
           <li key={run.id}>
             <button
