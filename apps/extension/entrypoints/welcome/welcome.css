@@ -6,7 +6,11 @@ body {
   margin: 0;
   color: #202439;
   background: #f7f8fc;
-  font: 14px / 1.65 "system-ui", "PingFang SC", "Microsoft YaHei", sans-serif;
+  font:
+    14px / 1.65 "system-ui",
+    "PingFang SC",
+    "Microsoft YaHei",
+    sans-serif;
 }
 a {
   color: #5747ee;
@@ -34,9 +38,6 @@ a {
   margin: 4px 0 0;
   color: #6b7084;
 }
-.wa-welcome-hero .wa-welcome-quiet {
-  margin-left: auto;
-}
 .wa-welcome-quiet {
   border: 1px solid #e2e4ee;
   border-radius: 8px;
@@ -44,6 +45,9 @@ a {
   background: #fdfdff;
   color: #202439;
   font-size: 13px;
+}
+.wa-welcome-hero .wa-welcome-quiet {
+  margin-left: auto;
 }
 .wa-welcome-card {
   border: 1px solid #e2e4ee;

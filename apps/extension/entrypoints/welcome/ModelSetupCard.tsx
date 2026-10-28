@@ -124,7 +124,10 @@ export function ModelSetupCard({
             {busy ? "正在连接…" : "保存并测试"}
           </button>
           {status ? (
-            <output className={status.ok ? "is-ok" : "is-error"} role={status.ok ? "status" : "alert"}>
+            <output
+              className={status.ok ? "is-ok" : "is-error"}
+              role={status.ok ? "status" : "alert"}
+            >
               {status.text}
             </output>
           ) : null}

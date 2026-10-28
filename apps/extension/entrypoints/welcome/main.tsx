@@ -4,7 +4,9 @@ import { createRoot } from "react-dom/client";
 import { WelcomeApp } from "./App";
 import "./welcome.css";
 
-createRoot(document.querySelector("#root")!).render(
+const host = document.querySelector("#root");
+if (!host) throw new Error("Welcome root is missing");
+createRoot(host).render(
   <StrictMode>
     <WelcomeApp />
   </StrictMode>,

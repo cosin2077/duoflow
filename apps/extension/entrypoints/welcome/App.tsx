@@ -41,7 +41,7 @@ export function WelcomeApp() {
     };
   }, []);
 
-  const useExample = async (index: number) => {
+  const runExample = async (index: number) => {
     const prompt = exampleTasks[index]?.prompt;
     if (prompt === undefined) return;
     try {
@@ -81,7 +81,10 @@ export function WelcomeApp() {
         </button>
       </header>
 
-      <ModelSetupCard providerConfigured={providerConfigured} onConfigured={() => setProviderConfigured(true)} />
+      <ModelSetupCard
+        providerConfigured={providerConfigured}
+        onConfigured={() => setProviderConfigured(true)}
+      />
 
       <section className="wa-welcome-card">
         <h2>2 · 三个可以立刻试的任务</h2>
@@ -90,10 +93,10 @@ export function WelcomeApp() {
             <article key={task.title} className="wa-welcome-task">
               <h3>{task.title}</h3>
               <p>{task.description}</p>
-              <button type="button" onClick={() => void useExample(index)}>
+              <button type="button" onClick={() => void runExample(index)}>
                 {copied === index ? "已复制，侧栏已打开" : "复制指令并打开侧栏"}
               </button>
-              </article>
+            </article>
           ))}
         </div>
         <p className="wa-welcome-note">
@@ -104,8 +107,8 @@ export function WelcomeApp() {
       <section className="wa-welcome-card">
         <h2>3 · 关于调试黄条</h2>
         <p>
-          任务替你点击网页时需要 Chrome 调试权限：浏览器顶部会出现黄色提示条，
-          任务结束或空闲约 30 秒后自动消失。
+          任务替你点击网页时需要 Chrome 调试权限：浏览器顶部会出现黄色提示条， 任务结束或空闲约 30
+          秒后自动消失。
         </p>
       </section>
 
