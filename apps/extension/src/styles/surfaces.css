@@ -3995,6 +3995,15 @@ input:focus-visible,
   height: 30px;
   padding: 0 var(--wa-sm);
 }
+.wa-target-retarget-urls {
+  color: var(--wa-ink-soft);
+  overflow-wrap: anywhere;
+}
+.wa-target-retarget-kept {
+  padding: var(--wa-sm) var(--wa-md);
+  color: var(--wa-ink-soft);
+  font-size: var(--wa-font-xs);
+}
 .wa-chat-composer-slot {
   min-width: 0;
   flex: none;
