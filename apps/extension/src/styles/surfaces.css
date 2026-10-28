@@ -4239,7 +4239,8 @@ input:focus-visible,
   flex-wrap: wrap;
   overflow-x: visible;
 }
-.wa-settings-sidepanel :is(input:not([type="checkbox"]):not([type="radio"]), .wa-custom-select, textarea) {
+.wa-settings-sidepanel
+  :is(input:not([type="checkbox"]):not([type="radio"]), .wa-custom-select, textarea) {
   box-sizing: border-box;
   min-width: 0;
   max-width: 100%;
