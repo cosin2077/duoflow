@@ -1,3 +1,4 @@
+import { onPortDisconnect } from "../../platform/messaging/port-disconnect";
 import { LIFECYCLE_HOOK_STORAGE_WATCH_PORT } from "./lifecycle-hook-runtime";
 import type { LifecycleHookEvent } from "./lifecycle-hooks";
 
@@ -56,6 +57,7 @@ export function lifecycleHookMainWorldCode(
   const resourceTextJson = JSON.stringify(resourceText ?? null);
   const storageWatchPortNameJson = JSON.stringify(LIFECYCLE_HOOK_STORAGE_WATCH_PORT);
   return `(() => {
+    const onPortDisconnect = ${onPortDisconnect.toString()};
     const event = ${eventJson};
     const callableArgs = ${JSON.stringify(args ?? {})};
     const bundledHtml2canvasResource = ${resourceTextJson};
@@ -307,7 +309,7 @@ export function lifecycleHookMainWorldCode(
         }
         watcher.port = port;
         watcher.portMessage = receivePortMessage;
-        watcher.portDisconnect = () => {
+        watcher.portDisconnect = onPortDisconnect(port, () => {
           if (watcher.port !== port) return;
           if (watcher.portMessage) port.onMessage.removeListener(watcher.portMessage);
           if (watcher.portDisconnect) port.onDisconnect.removeListener(watcher.portDisconnect);
@@ -316,9 +318,8 @@ export function lifecycleHookMainWorldCode(
           watcher.portDisconnect = null;
           scheduleFallback();
           scheduleReconnect();
-        };
+        });
         port.onMessage.addListener(watcher.portMessage);
-        port.onDisconnect.addListener(watcher.portDisconnect);
         try {
           port.postMessage({ type: "watch", token: bridge.token, watcherId: String(id), key });
         } catch {

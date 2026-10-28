@@ -1,4 +1,5 @@
 import type { AgentRun } from "@web-assist/contracts";
+import { onPortDisconnect } from "../../platform/messaging/port-disconnect";
 import type { ClientRuntimePort } from "../../platform/messaging/streams";
 import type { EditorOwner, EditorSurface, HandoffConversation } from "./editor-handoff";
 import {
@@ -81,16 +82,12 @@ export function connectEditorHandoff(options: {
     ready = false;
     let connected = true;
     let current: ClientRuntimePort;
+    let disconnectListener: (() => void) | undefined;
     const disconnect = () => {
       if (!connected) return;
       connected = false;
-      try {
-        void chrome.runtime.lastError;
-      } catch {
-        /* Test transports have no Chrome global. */
-      }
       current?.onMessage.removeListener(message);
-      current?.onDisconnect.removeListener(disconnect);
+      if (disconnectListener) current?.onDisconnect.removeListener(disconnectListener);
       if (port === current) port = undefined;
       ready = false;
       for (const controller of preparations.values()) controller.abort();
@@ -179,12 +176,12 @@ export function connectEditorHandoff(options: {
       current = options.connect();
       port = current;
       current.onMessage.addListener(message);
-      current.onDisconnect.addListener(disconnect);
+      disconnectListener = onPortDisconnect(current, disconnect);
       detach = () => {
         if (!connected) return;
         connected = false;
         current.onMessage.removeListener(message);
-        current.onDisconnect.removeListener(disconnect);
+        if (disconnectListener) current.onDisconnect.removeListener(disconnectListener);
         current.disconnect();
       };
       void (options.windowId?.() ?? Promise.resolve(undefined)).then((windowId) => {
