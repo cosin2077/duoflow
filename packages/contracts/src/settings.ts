@@ -104,6 +104,7 @@ export const AgentBehaviorSettingsSchema = z
     uiMode: z.enum(["full", "mini"]).default("full"),
     panelOpacity: z.number().finite().min(20).max(100).default(100),
     miniAnswerExpanded: z.boolean().default(true),
+    miniHudOpen: z.boolean().default(true),
     starterTemplates: StarterTemplatesSchema.default(() =>
       DEFAULT_STARTER_TEMPLATES.map((item) => ({ ...item })),
     ),
@@ -385,6 +386,7 @@ export const SettingsSnapshotSchema = z
       uiMode: "full",
       panelOpacity: 100,
       miniAnswerExpanded: true,
+      miniHudOpen: true,
       starterTemplates: DEFAULT_STARTER_TEMPLATES.map((item) => ({ ...item })),
       settingsDensity: "medium",
       showAdvancedSettings: false,

@@ -641,13 +641,16 @@ export function PageAgentApp({
   const [miniAnswerExpanded, setMiniAnswerExpanded] = useState(true);
   const miniPositionSave = useRef({ sequence: 0, pending: false });
   const miniExpandedSave = useRef({ sequence: 0, pending: false });
+  const miniOpenSave = useRef({ sequence: 0, pending: false });
+  const saveMiniHudOpenRef = useRef<(open: boolean) => void>(() => undefined);
   const [starterTemplates, setStarterTemplates] =
     useState<readonly StarterTemplate[]>(DEFAULT_STARTER_TEMPLATES);
   const [miniHudOpen, setMiniHudOpen] = useState(false);
+  const miniHudOpenRef = useRef(false);
+  miniHudOpenRef.current = miniHudOpen;
   const [expandedForApproval, setExpandedForApproval] = useState(false);
   const expandedForApprovalRef = useRef(false);
   expandedForApprovalRef.current = expandedForApproval;
-  const miniAutoOpened = useRef(false);
   const uiModeSaveSeq = useRef(0);
   /** 本页用户显式选择的界面模式；undefined 表示跟随设置。 */
   const userUiMode = useRef<"full" | "mini" | undefined>(undefined);
@@ -677,8 +680,9 @@ export function PageAgentApp({
   uiModeRef.current = uiMode;
   const togglePanel = useCallback(() => {
     // mini 模式下 FAB 与全局快捷键只切换 HUD 显隐，不打开完整面板。
+    // 显隐是设置项：先落盘再应用，保存失败由保存函数回滚并提示。
     if (uiModeRef.current === "mini" && !expandedForApprovalRef.current) {
-      setMiniHudOpen((current) => !current);
+      saveMiniHudOpenRef.current(!miniHudOpenRef.current);
       return;
     }
     if (panelOpenRef.current) closePanel();
@@ -693,7 +697,7 @@ export function PageAgentApp({
    */
   const openSurface = useCallback(() => {
     if (uiModeRef.current === "mini" && !expandedForApprovalRef.current) {
-      setMiniHudOpen(true);
+      saveMiniHudOpenRef.current(true);
     } else {
       setClosing(false);
       setOpen(true);
@@ -939,19 +943,14 @@ export function PageAgentApp({
           : readiness.defaultConversationExecutionMode,
       );
       setHistoryDisplayMode(readiness.historyDisplayMode);
-      // 等本页模式保存结束后继续跟随其他标签页；普通刷新不能重开用户隐藏的 HUD。
+      // 等本页模式保存结束后继续跟随其他标签页；显隐是设置项，刷新跟随持久化值
+      // （普通刷新不会重开用户隐藏的 HUD；显式切入 mini 由 changeUiMode 归一为打开）。
       if (userUiMode.current === undefined) {
         const nextMode = readiness.uiMode ?? "full";
         const changed = uiModeRef.current !== nextMode;
         setUiMode(nextMode);
-        if (
-          nextMode === "mini" &&
-          !expandedForApprovalRef.current &&
-          (changed || !miniAutoOpened.current)
-        ) {
-          miniAutoOpened.current = true;
-          setOpen(false);
-          setMiniHudOpen(true);
+        if (nextMode === "mini" && !expandedForApprovalRef.current) {
+          if (!miniOpenSave.current.pending) setMiniHudOpen(readiness.miniHudOpen ?? true);
         } else if (nextMode === "full" && changed) {
           setMiniHudOpen(false);
         }
@@ -1030,6 +1029,28 @@ export function PageAgentApp({
         void refreshReadiness();
       });
   };
+  const saveMiniHudOpen = (open: boolean) => {
+    setMiniHudOpen(open);
+    if (!publicSettingsSource) return;
+    const state = miniOpenSave.current;
+    const sequence = ++state.sequence;
+    state.pending = true;
+    readinessRequest.current += 1;
+    void publicSettingsSource
+      .patch({ agent: { miniHudOpen: open } })
+      .then((saved) => {
+        if (state.sequence !== sequence) return;
+        state.pending = false;
+        setMiniHudOpen(saved.agent.miniHudOpen);
+      })
+      .catch(() => {
+        if (state.sequence !== sequence) return;
+        state.pending = false;
+        pushPageToast("error", "迷你对话开关保存失败，请重试");
+        void refreshReadiness();
+      });
+  };
+  saveMiniHudOpenRef.current = saveMiniHudOpen;
   const selectSnapshot = useCallback(
     (snapshot: AgentSessionSnapshot | undefined) => {
       if (snapshot && isOlderSnapshot(selectedSession.current, snapshot)) return;
@@ -1097,7 +1118,14 @@ export function PageAgentApp({
         setClosing(false);
         setOpen(true);
       }
-      void Promise.resolve(publicSettingsSource?.patch({ agent: { uiMode: next } }))
+      void Promise.resolve(
+        // 显式切入 mini 属于打开：显示态归一为 true，避免保存后的刷新重新隐藏 HUD。
+        publicSettingsSource?.patch(
+          next === "mini"
+            ? { agent: { uiMode: next, miniHudOpen: true } }
+            : { agent: { uiMode: next } },
+        ),
+      )
         .then(() => {
           if (uiModeSaveSeq.current !== pending) return;
           userUiMode.current = undefined;
