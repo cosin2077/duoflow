@@ -1,5 +1,5 @@
 import "@testing-library/jest-dom/vitest";
-import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import {
   AgentRunSchema,
@@ -1130,5 +1130,66 @@ it("opens the tab's selected run and follows another surface without clearing a 
   } finally {
     cleanup();
     vi.unstubAllGlobals();
+  }
+});
+
+it("recovers when the handoff port drops and keeps clickable exits for reconnect and continue", async () => {
+  let callbacks: import("../chat/editor-handoff-client").EditorClientCallbacks | undefined;
+  const bridge: import("../chat/editor-handoff-client").EditorHandoffClient = {
+    select: vi.fn(async () => undefined),
+    clear: vi.fn(),
+    transfer: vi.fn(async () => ({
+      surface: "sidepanel",
+      windowId: 1,
+      tabId: 1,
+      conversationId: "conv-1",
+      transferId: "tx-1",
+    })),
+    reconnect: vi.fn(),
+    close: vi.fn(),
+  };
+  const currentRun = snapshot(1, "completed", ["测试会话"]);
+  const agent = source({
+    current: vi.fn(async () => currentRun),
+    get: vi.fn(async () => currentRun),
+  });
+  try {
+    render(
+      <SidePanelChat
+        {...props()}
+        agentSource={agent}
+        tabSource={tabs()}
+        handoffEnabled={true}
+        connectHandoff={(cb) => {
+          callbacks = cb;
+          return bridge;
+        }}
+      />,
+    );
+    await screen.findAllByText("测试会话");
+    act(() => callbacks?.connected({ windowId: 1, tabId: 1 }));
+    act(() => callbacks?.disconnected());
+    act(() => callbacks?.reconnecting?.());
+
+    await waitFor(() => {
+      expect(screen.getByText("与另一界面的草稿连接已断开。")).toBeInTheDocument();
+    });
+    const notice = screen
+      .getByText("与另一界面的草稿连接已断开。")
+      .closest(".wa-editor-handoff-notice");
+    expect(notice).toBeInTheDocument();
+    const reconnectBtn = within(notice as HTMLElement).getByRole("button", { name: "重新连接" });
+    const continueBtn = within(notice as HTMLElement).getByRole("button", { name: "在这里继续" });
+    expect(reconnectBtn).toBeInTheDocument();
+    expect(continueBtn).toBeInTheDocument();
+
+    const user = userEvent.setup();
+    await user.click(reconnectBtn);
+    expect(bridge.reconnect).toHaveBeenCalledOnce();
+
+    await user.click(continueBtn);
+    expect(bridge.reconnect).toHaveBeenCalledTimes(2);
+  } finally {
+    cleanup();
   }
 });

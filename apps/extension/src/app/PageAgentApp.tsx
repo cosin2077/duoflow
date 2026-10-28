@@ -65,7 +65,11 @@ import {
   chromeConversationDraftSource,
   createMemoryConversationDraftSource,
 } from "../features/chat/draft-source";
-import { openSidePanelForHandoff } from "../features/chat/editor-handoff-client";
+import {
+  type EditorClientCallbacks,
+  type EditorHandoffClient,
+  openSidePanelForHandoff,
+} from "../features/chat/editor-handoff-client";
 import { projectHistoryForDisplay } from "../features/chat/history-display";
 import {
   clampLauncher,
@@ -592,6 +596,8 @@ export function PageAgentApp({
   runtimeTaskSource,
   operationPointerSource,
   pageUiState: providedPageUiState,
+  connectHandoff,
+  handoffEnabled,
 }: {
   researchSource?: ResearchSource;
   agentSource?: AgentSource;
@@ -605,6 +611,8 @@ export function PageAgentApp({
   runtimeTaskSource?: RuntimeTaskSource;
   operationPointerSource?: OperationPointerSessionSource;
   pageUiState?: PageUiState;
+  connectHandoff?: ((callbacks: EditorClientCallbacks) => EditorHandoffClient) | undefined;
+  handoffEnabled?: boolean | undefined;
 }) {
   const pageUiState = providedPageUiState ?? pageUiStateFor(document);
   const dismissed = useSyncExternalStore(pageUiState.subscribe, pageUiState.snapshot);
@@ -1651,7 +1659,8 @@ export function PageAgentApp({
     void chromeServerSource
       .health()
       .then((health) => {
-        if (active) setSelectionSpeakEnabled(health.ok === true && health.capabilities.includes("tts"));
+        if (active)
+          setSelectionSpeakEnabled(health.ok === true && health.capabilities.includes("tts"));
       })
       .catch(() => {
         if (active) setSelectionSpeakEnabled(false);
@@ -3658,7 +3667,8 @@ export function PageAgentApp({
     surface: "page",
     run: session?.run,
     editing: open && !dismissed,
-    enabled: agentSource === undefined,
+    enabled: handoffEnabled ?? agentSource === undefined,
+    ...(connectHandoff ? { connect: connectHandoff } : {}),
     drafts: draftController,
     onError: setAgentError,
     transferredAway() {},
@@ -3698,6 +3708,11 @@ export function PageAgentApp({
       };
     },
   });
+  const continueLabel = editorHandoff.connectionLost
+    ? "在这里继续"
+    : editorHandoff.readOnly
+      ? "在页面继续"
+      : "在侧栏继续";
   const continueEditor = () => {
     if (!browserAgentSource || startingHandoff || editorHandoff.busy) return;
     const target = editorHandoff.readOnly ? "page" : "sidepanel";
@@ -3705,6 +3720,9 @@ export function PageAgentApp({
     const opening = target === "sidepanel" ? openSidePanelForHandoff() : Promise.resolve();
     setStartingHandoff(true);
     setAgentError(undefined);
+    if (editorHandoff.connectionLost || !editorHandoff.connected) {
+      editorHandoff.reconnect();
+    }
     void (async () => {
       await opening;
       const current =
@@ -3839,9 +3857,15 @@ export function PageAgentApp({
                   onRetryEditor: editorHandoff.retryConfirmation,
                 }
               : {})}
+            {...(editorHandoff.connectionLost
+              ? {
+                  editorNotice: "与另一界面的草稿连接已断开。",
+                  onReconnectEditor: editorHandoff.reconnect,
+                }
+              : {})}
             {...(editorHandoff.available
               ? {
-                  continueLabel: editorHandoff.readOnly ? "在页面继续" : "在侧栏继续",
+                  continueLabel,
                   onContinueElsewhere: continueEditor,
                 }
               : {})}
