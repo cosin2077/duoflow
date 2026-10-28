@@ -305,3 +305,17 @@ Shadow DOM和原生document_start注入；不可变fileRef历史；研究锚点�
 | `llm-client` | unreviewed（分类新增） | `normalizeProviderError` 新增 `failureKind: dns/network`，传输层失败最多再重试 1 次；HTTP 500 仍为 6 次退避。`errors.test.ts`、`run-agent.test.ts` 覆盖；真实网关与站点网络仍未验。 |
 
 草稿交接（`use-editor-handoff`）的恢复路径已由 `use-editor-handoff.test.ts` 与 `ChatShell.test.tsx` 覆盖，但其在 `PageAgentApp.tsx`/`SidePanelChat.tsx` 的接线分属 WP6/WP1，本轮未改，故不提升对应区域状态。
+
+### WP3 扩展错误页与调试器（2026-10）
+
+本节追加更新本包相关验收边界，前文历史验收状态不代表此轮改动已完成真实 Chrome 验收。
+
+| 问题 / 对应区域 | 本轮行为与证据范围 | 尚待验收 |
+|---|---|---|
+| WA-007 / ports、lifecycle、Companion、translation | `onPortDisconnect` 在应用回调前读取 lastError；生成的 MAIN-world 脚本嵌入同一函数；脚本测试阻止新增裸注册。经用户补充授权，chat 两处 handoff 也只迁移断连注册/移除，检查脚本无生产路径例外。 | HN / tampermonkey.net 的 bfcache 进出与扩展错误页。 |
+| WA-008 / console-capture | 相较油猴默认 console 包装，扩展默认不包装，保留桥接协议，console_logs 按需通过 CDP 获取；空桥接握手不能抑制 CDP console-api 事件。单测区分默认关闭路径与显式启用的历史对齐 Oracle。 | 真实页面日志完整性与错误归属；不再承诺 document_start 全历史。 |
+| WA-009 / 标签状态 | 后台仅更新标题前缀；不创建/改写 favicon，不请求图标。前台标题仍不改变。单测覆盖严格 CSP、前台、并发结果与恢复标题。 | 真实站点 CSP 与错误页清零。 |
+| WA-011 / CDP | 原实现已有 5s 空闲 detach，本轮默认改为末个工具租约释放后 30s；单测覆盖复用、活动租约与 detach 竞态。 | 真实 Chrome 调试黄条消失；解释文案由 WP7 完成。 |
+| WA-016 / 通知 | 从本地会话表读取标题，正文“会话名 · 域名”；空名回退且不拼接完整 URL。 | 系统通知实际显示；侧栏提示由 WP1 完成。 |
+
+WP3 浏览器补充证据（2026-10-28）：独立 coding 账号的 Chromium 155.0.8059.12、当前本地构建、全新临时 profile、本地合成 provider，在 HN 与 tampermonkey.net 均完成 console_logs 任务；原生 console.warn 未被包装，favicon 未改，末个租约释放后确认扩展已不能发送 CDP 命令，历史返回 pageshow.persisted 均为 true。Chrome 扩展元数据返回 runtimeErrors=0、manifestErrors=0、errorCollection.isEnabled=true，但 isActive=false，因此错误页清零仍列为人工验收项；headless 也不证明原生黄条或系统通知实际显示。两站历史返回截图及 JSON 位于 /tmp/wp3-browser-output/；tampermonkey 完成时的一张截图超时，历史返回截图已保存。

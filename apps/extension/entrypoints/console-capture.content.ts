@@ -4,6 +4,6 @@ export default defineContentScript({
   runAt: "document_start",
   world: "MAIN",
   main() {
-    installPageConsoleCapture(window);
+    installPageConsoleCapture(window, { enabled: false });
   },
 });

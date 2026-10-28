@@ -1,3 +1,4 @@
+import { onPortDisconnect } from "../../platform/messaging/port-disconnect";
 import {
   LIFECYCLE_HOOK_TOOL_APPROVAL_DECISION,
   LIFECYCLE_HOOK_TOOL_APPROVAL_DECISION_RESULT,
@@ -116,9 +117,7 @@ export function createChromeLifecycleHookToolApprovalSource(): ChromeLifecycleHo
   const port = chrome.runtime.connect({ name: LIFECYCLE_HOOK_TOOL_APPROVAL_PORT });
   const source = new ChromeLifecycleHookToolApprovalSource(port);
   // Reading lastError marks bfcache / service-worker-restart closures as handled.
-  port.onDisconnect.addListener(() => {
-    void chrome.runtime.lastError;
-  });
+  onPortDisconnect(port, () => undefined);
   return source;
 }
 

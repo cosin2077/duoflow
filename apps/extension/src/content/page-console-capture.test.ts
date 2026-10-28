@@ -70,6 +70,40 @@ function createPageWindow(
 describe("page console capture", () => {
   afterEach(() => vi.useRealTimers());
 
+  it("leaves every native console method untouched by default", () => {
+    const page = createPageWindow();
+    const originals = { ...page.console };
+    const dispose = installPageConsoleCapture(page);
+    for (const level of ["log", "info", "warn", "error", "debug"] as const) {
+      expect(page.console[level]).toBe(originals[level]);
+    }
+    dispose();
+  });
+
+  it("keeps disabled-capture flush and clear barriers usable without wrapping the page", async () => {
+    vi.useFakeTimers();
+    const page = createPageWindow();
+    const originalWarn = page.console.warn;
+    const dispose = installPageConsoleCapture(page);
+    const bridge = installPageConsoleCaptureBridge(
+      page,
+      "document-1",
+      async () => undefined,
+      async () => undefined,
+    );
+    try {
+      await vi.advanceTimersByTimeAsync(0);
+      page.console.warn("site warning");
+      expect(await bridge.flush()).toEqual({ sequence: 0, entries: [] });
+      await bridge.clearPending();
+      expect((await bridge.flush()).entries).toEqual([]);
+      expect(page.console.warn).toBe(originalWarn);
+    } finally {
+      bridge.dispose();
+      dispose();
+    }
+  });
+
   it("captures from document start, preserves page console calls, and filters extension diagnostics", async () => {
     vi.useFakeTimers();
     const page = createPageWindow();
@@ -78,7 +112,7 @@ describe("page console capture", () => {
       batches.push(entries);
     });
     const onMainWorldReady = vi.fn(async () => undefined);
-    const disposePage = installPageConsoleCapture(page);
+    const disposePage = installPageConsoleCapture(page, { enabled: true });
     page.console.log("before bridge", { ok: true });
     page.console.warn("%c[web-assist] internal diagnostic");
     page.console.error("page failure", { code: 7 });
@@ -120,7 +154,7 @@ describe("page console capture", () => {
   it("retains a complete page-owned snapshot after batches have already been delivered", async () => {
     vi.useFakeTimers();
     const page = createPageWindow();
-    const dispose = installPageConsoleCapture(page);
+    const dispose = installPageConsoleCapture(page, { enabled: true });
     const send = vi.fn(async () => undefined);
     const bridge = installPageConsoleCaptureBridge(
       page,
@@ -152,7 +186,7 @@ describe("page console capture", () => {
   it("preserves page text whose diagnostic-like prefix occurs after an empty first argument", async () => {
     vi.useFakeTimers();
     const page = createPageWindow();
-    const dispose = installPageConsoleCapture(page);
+    const dispose = installPageConsoleCapture(page, { enabled: true });
     const delivered: unknown[] = [];
     const bridge = installPageConsoleCaptureBridge(
       page,
@@ -173,7 +207,7 @@ describe("page console capture", () => {
   it("keeps only the newest 500 queued page messages", async () => {
     vi.useFakeTimers();
     const page = createPageWindow();
-    const dispose = installPageConsoleCapture(page);
+    const dispose = installPageConsoleCapture(page, { enabled: true });
     const delivered: unknown[] = [];
     for (let index = 0; index < 501; index += 1) page.console.log(`line-${index}`);
     const bridge = installPageConsoleCaptureBridge(
@@ -196,7 +230,7 @@ describe("page console capture", () => {
   it("flushes pending document-start entries before a console read returns", async () => {
     vi.useFakeTimers();
     const page = createPageWindow();
-    const dispose = installPageConsoleCapture(page);
+    const dispose = installPageConsoleCapture(page, { enabled: true });
     const delivered: unknown[] = [];
     const bridge = installPageConsoleCaptureBridge(
       page,
@@ -226,7 +260,7 @@ describe("page console capture", () => {
     async (kind, ack) => {
       vi.useFakeTimers();
       const page = createPageWindow({ dropAck: ack });
-      const dispose = installPageConsoleCapture(page);
+      const dispose = installPageConsoleCapture(page, { enabled: true });
       const bridge = installPageConsoleCaptureBridge(
         page,
         `document-missing-${ack}`,
@@ -263,7 +297,7 @@ describe("page console capture", () => {
     await Promise.resolve();
     await vi.advanceTimersByTimeAsync(1_000);
 
-    const dispose = installPageConsoleCapture(page);
+    const dispose = installPageConsoleCapture(page, { enabled: true });
     page.console.error("captured after late installation");
     await vi.advanceTimersByTimeAsync(1_200);
 
@@ -280,7 +314,7 @@ describe("page console capture", () => {
   it("clears pending main-world entries and acknowledges the clear request", async () => {
     vi.useFakeTimers();
     const page = createPageWindow();
-    const dispose = installPageConsoleCapture(page);
+    const dispose = installPageConsoleCapture(page, { enabled: true });
     const delivered: unknown[] = [];
     const bridge = installPageConsoleCaptureBridge(
       page,
@@ -308,7 +342,7 @@ describe("page console capture", () => {
       delayClearAck: true,
       afterClearRequest: () => afterClearRequest?.(),
     });
-    const dispose = installPageConsoleCapture(page);
+    const dispose = installPageConsoleCapture(page, { enabled: true });
     const delivered: unknown[] = [];
     const bridge = installPageConsoleCaptureBridge(
       page,

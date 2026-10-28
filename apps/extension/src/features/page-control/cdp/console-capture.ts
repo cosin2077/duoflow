@@ -485,8 +485,16 @@ export function createPageConsoleCaptureRoute(dependencies: {
       };
     }
     let accepted: number | undefined;
-    if (isReadyRequest) dependencies.ready(tabId);
-    else if (isSnapshotRequest) {
+    // A bridge handshake alone does not mean console methods are wrapped.
+    // Production leaves them untouched; keep CDP console-api entries enabled.
+    if (isReadyRequest)
+      return RpcResponseSchema.parse({
+        version: 1,
+        id: parsedRequest.data.id,
+        ok: true,
+        value: { ready: true },
+      });
+    if (isSnapshotRequest) {
       const { snapshot } = PageConsoleCaptureSnapshotRequestSchema.parse(params.data);
       dependencies.replace(tabId, snapshot);
       accepted = snapshot.entries.length;

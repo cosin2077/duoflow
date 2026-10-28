@@ -178,7 +178,7 @@ describe("page console capture RPC", () => {
     expect(send).not.toHaveBeenCalled();
   });
 
-  it("marks continuous capture ready only for the registered document", () => {
+  it("acknowledges the registered bridge without claiming console methods are wrapped", () => {
     const { route, ready, record } = createRoute();
     const response = route(request({ documentId: "document-1" }, "console.capture.ready"), {
       id: "extension-id",
@@ -188,7 +188,7 @@ describe("page console capture RPC", () => {
     });
 
     expect(response).toMatchObject({ ok: true, value: { ready: true } });
-    expect(ready).toHaveBeenCalledWith(9);
+    expect(ready).not.toHaveBeenCalled();
     expect(record).not.toHaveBeenCalled();
   });
 
@@ -213,7 +213,7 @@ describe("page console capture RPC", () => {
     );
 
     expect(response).toMatchObject({ ok: true, value: { ready: true } });
-    expect(ready).toHaveBeenCalledWith(9);
+    expect(ready).not.toHaveBeenCalled();
   });
 
   it.each([

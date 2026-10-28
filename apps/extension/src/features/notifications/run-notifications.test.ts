@@ -1,5 +1,7 @@
+import "fake-indexeddb/auto";
 import { type AgentRun, AgentRunSchema, createId, type RunEventType } from "@web-assist/contracts";
 import { describe, expect, it, vi } from "vitest";
+import { WebAssistDatabase } from "../../platform/storage/database";
 
 import {
   connectRunNotifications,
@@ -30,7 +32,14 @@ function run(status: AgentRun["status"], overrides: Partial<AgentRun> = {}): Age
   });
 }
 
-function harness(input: { viewedConversations?: readonly string[]; desktop?: boolean } = {}) {
+function harness(
+  input: {
+    viewedConversations?: readonly string[];
+    desktop?: boolean;
+    storedTitle?: boolean;
+    title?: string;
+  } = {},
+) {
   const setBadgeText = vi.fn(async (_details: { text: string }) => undefined);
   const setBadgeBackgroundColor = vi.fn(async (_details: { color: string }) => undefined);
   const setTitle = vi.fn(async (_details: { title: string }) => undefined);
@@ -39,6 +48,7 @@ function harness(input: { viewedConversations?: readonly string[]; desktop?: boo
     action: { setBadgeText, setBadgeBackgroundColor, setTitle },
     notifications: { create },
     runtime: { getURL: (path) => `chrome-extension://test/${path}` },
+    ...(input.storedTitle ? {} : { conversationTitle: async () => input.title ?? "资料整理" }),
     settings: async () => ({ desktopNotifications: input.desktop ?? true }),
     isTargetConversationVisible: async (run) =>
       input.viewedConversations?.includes(run.conversationId) ?? false,
@@ -47,6 +57,44 @@ function harness(input: { viewedConversations?: readonly string[]; desktop?: boo
 }
 
 describe("RunNotificationService", () => {
+  it("uses the saved conversation title and only the target hostname in completion notifications", async () => {
+    const active = run("waiting_model");
+    const database = new WebAssistDatabase();
+    try {
+      await database.conversations.put({
+        id: active.conversationId,
+        title: "核对浏览器文档",
+        messageIds: [],
+        revision: 1,
+        createdAt: 1,
+        updatedAt: 1,
+      });
+      const { service, create } = harness({ storedTitle: true });
+      await service.hydrate([active]);
+      await service.handleSnapshot({ ...active, status: "completed", revision: 2 });
+      expect(create).toHaveBeenCalledWith(
+        expect.any(String),
+        expect.objectContaining({
+          title: "Web Assist 任务已完成",
+          message: "核对浏览器文档 · example.test",
+        }),
+      );
+    } finally {
+      await database.conversations.delete(active.conversationId);
+      database.close();
+    }
+  });
+
+  it("falls back to a readable name when the conversation is unnamed", async () => {
+    const { service, create } = harness({ title: "   " });
+    const active = run("waiting_model");
+    await service.hydrate([active]);
+    await service.handleSnapshot({ ...active, status: "completed", revision: 2 });
+    expect(create).toHaveBeenCalledWith(
+      expect.any(String),
+      expect.objectContaining({ message: "未命名会话 · example.test" }),
+    );
+  });
   it("replays a recovery event already reflected in the hydrated snapshot", async () => {
     const { service, create } = harness();
     const recovered = run("running", { revision: 2 });
@@ -190,7 +238,7 @@ describe("RunNotificationService", () => {
     expect(create.mock.calls[1]?.[1]).toMatchObject({
       type: "basic",
       title: "Web Assist 任务失败",
-      message: "example.test",
+      message: "资料整理 · example.test",
     });
     expect(JSON.stringify(create.mock.calls[0]?.[1])).not.toContain("private/path");
     expect(JSON.stringify(create.mock.calls[0]?.[1])).not.toContain("secret");
