@@ -23,7 +23,7 @@
 | 技术 B | Codex / `gpt-6.1-sol` | `2b5f1e04-6118-405d-a5cd-27333282959a`；三轮：真实首问、高级资源/文件/备份、协议/只读/失败恢复；另有隔离 Server HTTP。独立 headless Chromium 155。 |
 | 主会话补证 | Codex | 负责版本比较、正常依赖 Server typecheck、真实 Tampermonkey 安装、两构建高亮反例；不归给 A/B。 |
 
-Provider/model 为 Paseo 配置及网关别名，不独立证明物理模型身份。两位先独立体验、未读取对方稿，后收紧误报。原稿：[技术 A](docs/reviews/experience-20261027/tech-a.md)、[技术 B](docs/reviews/experience-20261027/tech-b.md)。
+Provider/model 为 Paseo 配置及网关别名，不独立证明物理模型身份。两位先独立体验、未读取对方稿，后收紧误报。原稿：[技术 A(experience-20261027/tech-a.md)、[技术 B(experience-20261027/tech-b.md)。
 
 ### 固定范围
 
@@ -71,13 +71,13 @@ Provider/model 为 Paseo 配置及网关别名，不独立证明物理模型身�
 
 验收应包含：部分段落、边界相邻文本、嵌套 inline、跨段、高亮/翻译重叠、刷新、撤销和重复 render。断言原段落数量、元素 ID 唯一性、正文与几何布局，除了现有“找到标记”断言再加宿主不变条件。成本中。
 
-[公网 JSON](docs/reviews/experience-20261027/highlight-recheck/result.json) · [本地 JSON](docs/reviews/experience-20261027/highlight-recheck-local/result.json)
+[公网 JSON(experience-20261027/highlight-recheck/result.json) · [本地 JSON(experience-20261027/highlight-recheck-local/result.json)
 
 ## T2 · P2 确认于公网运行时：页面设置 SVG 无有效尺寸约束
 
 B 在真实浏览器中从未配模型的总结入口、以及更多菜单两次进入页面内设置，读取到 612×612、638×638 的 SVG。配置区被挤到下方，影响第一次接入。独立 options 页可填写，不代表页面内设置也正常。
 
-证据：[尺寸](docs/reviews/experience-20261027/tech-b/r3-settings-icon-metrics.json)、[截图](docs/reviews/experience-20261027/screenshots/oversized-settings-icons.png)。仅确认公网 headless Chromium 155；未运行本地布局对照，未确定是 CSS 装载、作用域还是图标本身。
+证据：[尺寸(experience-20261027/tech-b/r3-settings-icon-metrics.json)、[截图(experience-20261027/screenshots/oversized-settings-icons.png)。仅确认公网 headless Chromium 155；未运行本地布局对照，未确定是 CSS 装载、作用域还是图标本身。
 
 建议给图标显式尺寸，检查 ShadowRoot 的样式完整性、宿主 reset 和构建资源加载；两个入口、宽窄视口、不同宿主 CSS 均需可见控件验收。不要以全局强制缩放全部 SVG 修复。成本低至中。
 
@@ -103,7 +103,7 @@ B 导出的同一加密包，错误口令只显示“数据操作失败”，正
 
 拒绝错误 hash 是正确的安全行为。改进在接口说明：明确 data 编码、hash 对应字节、一个完整 curl 往返例子。验收是集成者只看 OpenAPI 即能构造正确请求，不必靠试错查源码。成本低。
 
-[Server 独立运行说明](docs/reviews/experience-20261027/tech-b/server-experience.md) · [HTTP](docs/reviews/experience-20261027/tech-b/http-results.json) · [Archive](docs/reviews/experience-20261027/tech-b/archive-results.json)
+[Server 独立运行说明(experience-20261027/tech-b/server-experience.md) · [HTTP(experience-20261027/tech-b/http-results.json) · [Archive(experience-20261027/tech-b/archive-results.json)
 
 ## T6 · 待定位：Tool 持久化后未完成发现/执行
 
@@ -158,4 +158,4 @@ Server 隔离运行使用固定本地 `apps/server` 副本，普通账号 coding
 5. 专属 Google 测试账号做 OAuth、scope、撤销和恢复；macOS 做 Companion 的安装/允许目录/卸载；油猴做首配、文件、备份和跨站。
 6. Portable Backup 做逐类数据恢复比较；Archive 做扩展 UI 到隔离 Server 的端到端往返。当前两个独立成功不能拼成这一项已通过。
 
-风险与优先级到此为止：本轮无源码改动、无补丁“已修复”声明，现有确认问题仍待实施。证据与角色原稿见[总索引](docs/reviews/experience-20261027/README.md)。
+风险与优先级到此为止：本轮无源码改动、无补丁“已修复”声明，现有确认问题仍待实施。证据与角色原稿见[总索引(experience-20261027/README.md)。
