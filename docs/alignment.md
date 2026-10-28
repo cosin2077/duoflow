@@ -217,3 +217,16 @@ Shadow DOM和原生document_start注入；不可变fileRef历史；研究锚点�
 | `mount-chat` | unreviewed | [index.ts](../apps/extension/entrypoints/content.content/index.ts)、[frame.content.ts](../apps/extension/entrypoints/frame.content.ts) | 完整行为/恢复/适用视觉 |
 | `lifecycle-hooks` | unreviewed | [lifecycle-hooks-schema.ts](../apps/extension/src/features/agent/lifecycle-hooks-schema.ts)、[lifecycle-hooks.ts](../apps/extension/src/features/agent/lifecycle-hooks.ts) | 完整行为/恢复/适用视觉 |
 | `startup` | mapped | [index.ts](../apps/extension/entrypoints/content.content/index.ts)、[background.ts](../apps/extension/entrypoints/background.ts) | 完整行为/恢复/适用视觉 |
+
+### WP5 模型输出质量与选区（2026-10）
+
+本包只推进下列区域的部分行为；账本状态未整体升级，`selection-toolbar` 仍为 `mapped`，`translation` 仍为 `unreviewed`。
+
+| 区域 | 本包已验证 | 仍未验收 |
+| --- | --- | --- |
+| `selection-toolbar` | 中文/外语的按钮与结果标题标注（单测 + PageAgentApp 集成用例）；工具条按钮可见文字即无障碍名；Popover top layer 在真实 Chromium 中盖过 `z-index: 2147483647` 的站点横幅并可点击；视口内夹取、翻转到选区上方、离边至少 8px 的几何单测 | 在 tailscale.com 真实 Ketch 横幅上的手测；跨行/超大选区；Safari 与旧版 Chrome 的 popover 回退 |
+| `translation` | 中文选区结果为「释义（已是中文）」标题，外语保持「释义」；模型把 kind 判成 explanation 时中文标题仍统一 | 目标语言设置与「译成英文」属产品决策（WORKPLAN §3），本包未做；真实模型的翻译/释义输出质量未验 |
+| `reasoning-bank` | 反思写入 3s 预算、超时放弃并记录、租约与写入分阶段计时 | 「记录反思 118.7s」的原始根因未复现（本地 IndexedDB 无法重现该耗时）；真实站点长任务的时间线仍需实测 |
+| 系统提示与工具描述 | 输出规则段与 `copy_text` 使用限制的快照断言 | 真实模型对输出规则与字数约束的遵从度；基线同步需要油猴脚本一起改 |
+
+与基线不同的行为已记录在 [upgrade](../upgrade.md) 的「WP5 模型输出质量与选区」小节。
