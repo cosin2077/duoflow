@@ -991,6 +991,99 @@ describe("SidePanelChat", () => {
     await screen.findByRole("textbox", { name: "给 Agent 的指令" });
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   });
+
+  it("asks before sending after the bound tab navigates to another page", async () => {
+    const user = userEvent.setup();
+    const start = vi.fn(async (_prompt: string) => snapshot(1, "running", ["新指令"]));
+    const tabSource = tabs();
+    render(<SidePanelChat {...props()} agentSource={source({ start })} tabSource={tabSource} />);
+    const input = await screen.findByRole("textbox", { name: "给 Agent 的指令" });
+    act(() => tabSource.emit({ id: 1, title: "第二页", url: "https://example.test/next" }));
+    await user.type(input, "继续总结{Enter}");
+
+    const prompt = await screen.findByRole("region", { name: "确认新的执行页面" });
+    expect(prompt).toHaveTextContent("Example 页面");
+    expect(prompt).toHaveTextContent("第二页");
+    expect(prompt).toHaveTextContent("https://example.test/next");
+    expect(start).not.toHaveBeenCalled();
+    expect(input).toHaveValue("继续总结");
+  });
+
+  it("uses the new page as the target after accepting the navigation", async () => {
+    const user = userEvent.setup();
+    const start = vi.fn(async (_prompt: string) => snapshot(1, "running", ["继续总结"]));
+    const tabSource = tabs();
+    render(<SidePanelChat {...props()} agentSource={source({ start })} tabSource={tabSource} />);
+    const input = await screen.findByRole("textbox", { name: "给 Agent 的指令" });
+    act(() => tabSource.emit({ id: 1, title: "第二页", url: "https://example.test/next" }));
+    await user.type(input, "继续总结{Enter}");
+    await user.click(await screen.findByRole("button", { name: "在新页面执行" }));
+
+    await waitFor(() => expect(start).toHaveBeenCalledOnce());
+    expect(start.mock.calls[0]?.[0]).toBe("继续总结");
+    expect(await screen.findByText(/任务目标：第二页/u)).toBeVisible();
+    expect(screen.queryByRole("region", { name: "确认新的执行页面" })).not.toBeInTheDocument();
+  });
+
+  it("keeps the accepted target after declining the navigation", async () => {
+    const user = userEvent.setup();
+    const start = vi.fn(async (_prompt: string) => snapshot(1, "running", ["继续总结"]));
+    const tabSource = tabs();
+    render(<SidePanelChat {...props()} agentSource={source({ start })} tabSource={tabSource} />);
+    const input = await screen.findByRole("textbox", { name: "给 Agent 的指令" });
+    act(() => tabSource.emit({ id: 1, title: "第二页", url: "https://example.test/next" }));
+    await user.type(input, "继续总结{Enter}");
+    await user.click(await screen.findByRole("button", { name: "保持原目标" }));
+
+    expect(await screen.findByText(/已保持原目标「Example 页面」/u)).toBeVisible();
+    expect(screen.getByText(/任务目标：Example 页面/u)).toBeVisible();
+    expect(start).not.toHaveBeenCalled();
+    expect(input).toHaveValue("继续总结");
+
+    // The next send asks again instead of silently running on the new page.
+    await user.type(input, "{Enter}");
+    expect(await screen.findByRole("region", { name: "确认新的执行页面" })).toBeVisible();
+    expect(start).not.toHaveBeenCalled();
+  });
+
+  it("does not ask again for a hash change or a refresh of the same page", async () => {
+    const user = userEvent.setup();
+    const start = vi.fn(async (_prompt: string) => snapshot(1, "running", ["总结页面"]));
+    const tabSource = tabs();
+    render(<SidePanelChat {...props()} agentSource={source({ start })} tabSource={tabSource} />);
+    const input = await screen.findByRole("textbox", { name: "给 Agent 的指令" });
+    act(() =>
+      tabSource.emit({ id: 1, title: "Example 页面", url: "https://example.test/#section" }),
+    );
+    act(() => tabSource.emit({ id: 1, title: "Example 页面", url: "https://example.test/" }));
+    await user.type(input, "总结{Enter}");
+
+    await waitFor(() => expect(start).toHaveBeenCalledOnce());
+    expect(screen.queryByRole("region", { name: "确认新的执行页面" })).not.toBeInTheDocument();
+  });
+
+  it("asks before sending a starter shortcut after the bound tab navigates", async () => {
+    const user = userEvent.setup();
+    const start = vi.fn(async (_prompt: string) => snapshot(1, "running", ["总结当前页面"]));
+    const tabSource = tabs();
+    render(
+      <SidePanelChat
+        {...props()}
+        agentSource={source({ start })}
+        tabSource={tabSource}
+        readinessSource={{ load: async () => ({ status: { providerConfigured: true } }) }}
+      />,
+    );
+    await screen.findByRole("textbox", { name: "给 Agent 的指令" });
+    act(() => tabSource.emit({ id: 1, title: "第二页", url: "https://example.test/next" }));
+    await user.click(await screen.findByRole("button", { name: "总结当前页" }));
+
+    expect(await screen.findByRole("region", { name: "确认新的执行页面" })).toBeVisible();
+    expect(start).not.toHaveBeenCalled();
+    await user.click(screen.getByRole("button", { name: "在新页面执行" }));
+    await waitFor(() => expect(start).toHaveBeenCalledOnce());
+    expect(start.mock.calls[0]?.[0]).toBe("总结当前页面");
+  });
 });
 
 it("opens the tab's selected run and follows another surface without clearing a failed selection", async () => {
