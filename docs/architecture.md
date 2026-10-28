@@ -1,6 +1,6 @@
 # 当前架构
 
-2026-10-09按当前main核对，固定上游0.79.3；完成度与差异集中在 [alignment](alignment.md)。
+2026-10-28按当前main核对，固定上游 Client 0.83.0 / Server 0.23.0（`7ad6548`）；0.80—0.83 增量见文末，完成度与差异集中在 [alignment](alignment.md)。
 
 ## 工作区与职责
 
@@ -13,11 +13,11 @@
 | `apps/companion` | Node Native Messaging；[index](../apps/companion/src/index.ts) → framed session → router |
 | `scripts` | 仓库/上游审计、安装器、可重置任务评测夹具 |
 
-模型循环由 **扩展 Service Worker 中的 AgentWorkflow** 启动。页面 Agent、Inline、Options 和 Side Panel 是 UI/RPC 入口，不各自维护一套模型循环。
+模型循环由 **扩展 Service Worker 中的 AgentWorkflow** 启动。页面 Agent、Inline、Mini HUD、Options 和 Side Panel 是 UI/RPC 入口，不各自维护一套模型循环。
 
 ```mermaid
 flowchart TD
-  UI[页面 Agent / Inline / Side Panel / Options] --> RPC[消息路由与来源校验]
+  UI[页面 Agent / Inline / Mini HUD / Side Panel / Options] --> RPC[消息路由与来源校验]
   RPC --> WF[后台 AgentWorkflow]
   WF --> CORE[Agent Core / Provider]
   WF <--> DB[IndexedDB / Supervisor / 租约]
@@ -87,6 +87,13 @@ Lifecycle Hooks 已有 MAIN/USER_SCRIPT、状态、独立存储、通知、精�
 - **Remote Control**：HTTP pull、endpoint/document sequence、claim/accept、navigate/resume、handoff、event/cancel、持久 outbox；不是 WebSocket 常驻控制架构。
 - **Drive Apps**：授权、连接 epoch、资源范围、mutation journal、只读核验；与旧 `drive.file` 加密备份分开。
 - **Companion**：Zod Native 协议、命名文件根、公网 HTTP、macOS 系统 TTS、加密备份、非 shell 动态工具。浏览器内任务不依赖它启动。
+
+## 0.80—0.83 增量
+
+- **界面表面**：新增 Mini HUD 第三表面（`uiMode: full|mini`，底部输入条 + FAB 锚定可折叠答案区，与完整面板互斥；`miniHudOpen` 持久化显隐并跨标签同步）；本页关闭由文档内存统一管理，Worker 任务与持久会话继续；页面内 Ctrl/Cmd 编辑组合键与粘贴事件留在扩展 UI，不进入宿主页监听。
+- **导航与首屏**：Side Panel 导航为 对话/设置/任务/源码 四个直达 tab；`agent.extensionEnabled` 总开关移入设置页标准 Switch；首屏模板可编辑并跨页面同步；完整面板透明度可调；Mini HUD 位置、答案展开与显隐状态跨刷新、跨标签恢复。
+- **会话与权限**：最后选择的会话权限保存为新会话默认；权限随 Run 启动冻结；同一标签页的页面面板与原生侧栏经 `chrome.storage.session` 共享当前会话选择；首条消息立即提供本地标题，首轮模型回复后可在长任务中更新标题且不覆盖手动命名。
+- **FAB**：N3 图形原生组件化，统一状态快照（运行/等待回复/审批/中断/成功/失败）；拖拽吸边与布局保存复用有 Chrome 文档身份校验的公共设置路由；忙碌 FAB 保持可点，面板层级覆盖其提示。
 
 ## 当前工程边界
 
