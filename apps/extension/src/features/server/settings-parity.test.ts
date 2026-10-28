@@ -73,7 +73,7 @@ const USERSCRIPT_DEFAULTS: Record<string, unknown> = {
   shotMode: "page",
 };
 
-// Documented, intentional divergences (see upgrade.md / docs/alignment-plan.md).
+// Documented, intentional divergences (see upgrade.md / docs/alignment.md).
 const INTENTIONAL: Record<string, string> = {
   llmRequestRecordingEnabled: "扩展默认手动启用请求记录（upgrade.md 执行轨迹）",
   runJsEnabled: "扩展中 run_js 由 permissions.enhancedControl 显式授权，不随配置迁移",
@@ -83,6 +83,7 @@ const INTENTIONAL: Record<string, string> = {
   siteMemoryRaw: "扩展按站点保存（extensions.siteMemory），经 siteData 迁移",
   siteToolsRaw: "扩展按站点保存（extensions.siteToolsRaw），经 siteData 迁移",
   siteCustomSystemPrompt: "扩展按站点保存（extensions.sitePrompts），经 siteData 迁移",
+  shortcutKey: "面板快捷键默认带修饰键 alt+a，避免吞掉普通输入（WP7 WA-012）",
 };
 // Userscript-only UI/runtime state or secrets that the portable payload never carries.
 const NOT_PORTABLE = new Set([
