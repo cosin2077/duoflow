@@ -28,7 +28,7 @@
     "remark-parse": "11.0.0",
     "unified": "11.0.5",
     "wxt": "0.21.4",
-    "zod": "4.4.3"
+    "zod": "4.6.6"
   },
   "devDependencies": {
     "@playwright/test": "1.61.0",
@@ -44,6 +44,6 @@
     "jsdom": "26.1.0",
     "pixelmatch": "7.1.0",
     "pngjs": "7.0.0",
-    "vitest": "4.1.11"
+    "vitest": "4.1.12"
   }
 }

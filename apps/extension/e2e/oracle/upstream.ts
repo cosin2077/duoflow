@@ -470,7 +470,9 @@ function installGmOracleShim(seed: UpstreamOracleSeed = {}): void {
           const body = new ReadableStream<Uint8Array>({
             async pull(output) {
               try {
-                const part = reader ? await reader.read() : { done: true, value: undefined };
+                const part = reader
+                  ? await reader.read()
+                  : ({ done: true, value: undefined } as const);
                 if (part.done) {
                   const newlyFinished = finish("loaded");
                   try {
