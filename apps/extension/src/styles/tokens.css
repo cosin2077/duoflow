@@ -2946,6 +2946,23 @@ mark.wa-research-text.is-pending {
   color: var(--wa-ink);
   animation: wa-fade-up-in 0.16s var(--wa-ease-out);
 }
+/*
+ * UA 的 popover 默认样式带 inset/margin/padding/border 和收缩宽度；
+ * 工具条按选区坐标自行定位，这里把这些默认值全部清掉（WA-054）。
+ */
+.wa-sel-bar:popover-open {
+  position: fixed;
+  inset: auto;
+  width: auto;
+  height: auto;
+  margin: 0;
+  padding: 3px 4px;
+  border: 1px solid var(--wa-line);
+  border-radius: 8px;
+  background: var(--wa-paper-raised);
+  color: var(--wa-ink);
+  overflow: visible;
+}
 .wa-sel-bar.is-top.is-left {
   transform: translate(0, -100%);
 }

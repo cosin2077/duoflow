@@ -1888,6 +1888,16 @@ export default defineBackground(() => {
           await chrome.tabs.create({ url, active: true });
         },
         memories: runtimeMemories,
+        // 反思写入计时进执行轨迹：118.7s 的「记录反思」需要可复现的耗时证据。
+        onReflectionTiming: (timing) => {
+          const { runId, ...data } = timing;
+          if (runId === undefined) return;
+          try {
+            activeTrajectoryRecorder?.record(runId, "reflection.write_timing", data);
+          } catch {
+            // Trajectory recording must not affect reflection writes.
+          }
+        },
         search: researchSearch,
         fetch,
         safeFetchText: async (url, signal) => {

@@ -2991,7 +2991,7 @@ describe("PageAgentApp agent workflow", () => {
 
   it("translates a selection inline and promotes the result into the main conversation", async () => {
     const article = document.createElement("p");
-    article.textContent = "需要翻译的文本";
+    article.textContent = "Text that needs translation";
     document.body.append(article);
     const text = article.firstChild;
     if (!(text instanceof Text)) throw new Error("fixture");
@@ -3027,10 +3027,10 @@ describe("PageAgentApp agent workflow", () => {
     expect(research.complete).toHaveBeenCalledWith(
       expect.objectContaining({
         kind: "translate",
-        text: "需要翻译的文本",
+        text: "Text that needs translation",
         targetLanguage: "zh-CN",
         pageUrl: location.href,
-        context: expect.objectContaining({ paragraph: "需要翻译的文本" }),
+        context: expect.objectContaining({ paragraph: "Text that needs translation" }),
       }),
     );
     expect(research.updateResearchTranslation).toHaveBeenCalledWith(
@@ -3056,9 +3056,36 @@ describe("PageAgentApp agent workflow", () => {
     );
   });
 
+  it("labels a Chinese selection as 解释 and shows 释义（已是中文）", async () => {
+    const article = document.createElement("p");
+    article.textContent = "这是一段中文选区";
+    document.body.append(article);
+    const research = researchSource({
+      complete: vi.fn(async () => ({
+        kind: "explanation" as const,
+        explanation: "这句话说的是选区内容是中文。",
+        text: "释义：这句话说的是选区内容是中文。",
+        model: "translation-model",
+      })),
+    });
+    const user = userEvent.setup();
+    render(<PageAgentApp researchSource={research} />);
+
+    selectPassage(article);
+    // 中文选区不会产生译文，入口必须如实标注为「解释」。
+    expect(screen.queryByRole("button", { name: "翻译" })).not.toBeInTheDocument();
+    await user.click(await screen.findByRole("button", { name: "解释" }));
+
+    expect(await screen.findByText("这句话说的是选区内容是中文。")).toBeInTheDocument();
+    // 结果标题说明「已是中文」，用户不会误以为是译文或摘要。
+    expect(screen.getByText("释义（已是中文）")).toBeInTheDocument();
+    article.remove();
+    document.getSelection()?.removeAllRanges();
+  });
+
   it("keeps a pending translation anchored after the card is closed", async () => {
     const article = document.createElement("p");
-    article.textContent = "关闭卡片后继续翻译";
+    article.textContent = "Keep translating after close";
     document.body.append(article);
     const text = article.firstChild;
     if (!(text instanceof Text)) throw new Error("fixture");
@@ -3101,7 +3128,7 @@ describe("PageAgentApp agent workflow", () => {
       }),
     );
     expect(document.querySelector("mark.wa-research-text.is-translation")).toHaveTextContent(
-      "关闭卡片后继续翻译",
+      "Keep translating after close",
     );
     article.remove();
     document.getSelection()?.removeAllRanges();
@@ -3109,7 +3136,7 @@ describe("PageAgentApp agent workflow", () => {
 
   it("retranslates an existing selection and updates the persisted anchor in place", async () => {
     const article = document.createElement("p");
-    article.textContent = "需要重新翻译的文本";
+    article.textContent = "Retranslate this passage";
     document.body.append(article);
     const text = article.firstChild;
     if (!(text instanceof Text)) throw new Error("fixture");

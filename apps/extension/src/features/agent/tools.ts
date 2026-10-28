@@ -43,7 +43,7 @@ import {
   type UploadAttachmentResolver,
 } from "./page-tools";
 import { registerReadingAidTools } from "./reading-aid-tools";
-import { ReflectionLog, registerReflectionTool } from "./reflection-log";
+import { ReflectionLog, type ReflectionTiming, registerReflectionTool } from "./reflection-log";
 import { type ResearchToolDependencies, registerResearchTools } from "./research-tools";
 import { registerScriptTools, type ScriptToolDependencies } from "./script-tools";
 import { registerStateTools, ToolStateService } from "./state-tools";
@@ -184,6 +184,8 @@ export interface BrowserToolDependencies {
   crossTab?: {
     execute(runId: string, input: unknown, context: { source?: PageTarget }): Promise<unknown>;
   };
+  /** 反思写入计时出口：记录到执行轨迹，供定位「记录反思 118.7s」这类挂起。 */
+  onReflectionTiming?: (timing: ReflectionTiming) => void;
 }
 
 const conditionalDomToolNames = new Set([
@@ -292,7 +294,13 @@ export function createBrowserToolRegistry(
   registerUserInputTools(registry, dependencies.database, send);
   registerReflectionTool(
     registry,
-    new ReflectionLog(dependencies.database, dependencies.agentConfig?.load),
+    new ReflectionLog(
+      dependencies.database,
+      dependencies.agentConfig?.load,
+      dependencies.onReflectionTiming === undefined
+        ? {}
+        : { onTiming: dependencies.onReflectionTiming },
+    ),
   );
   registerMonitorTool(
     registry,

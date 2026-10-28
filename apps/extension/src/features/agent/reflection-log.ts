@@ -77,11 +77,81 @@ export function sanitizeReflectionData(value: unknown, settings?: SettingsSnapsh
 const MAX_RECORDS = 200,
   MAX_BYTES = 1024 * 1024;
 const serialized = (records: ReflectionRecord[]) => JSON.stringify({ version: 1, records });
+
+/**
+ * 一次本地 IndexedDB 写入曾耗时 118.7s，把主任务时间线拖住。租约复核与写入都限制在 3s 内，
+ * 超时按「放弃并记录」处理：反思是诊断附属物，不能阻塞交付。
+ */
+export const REFLECTION_WRITE_TIMEOUT_MS = 3_000;
+
+export interface ReflectionTiming {
+  runId?: string;
+  phase: "lease" | "write";
+  ms: number;
+  outcome: "ok" | "timeout" | "error";
+}
+
+export interface ReflectionSaveResult {
+  ok: true;
+  saved: boolean;
+  duplicate?: boolean;
+  id?: string;
+  count?: number;
+  dropped?: number;
+  skipped?: "timeout";
+  reason?: string;
+  hint?: string;
+}
+
+export interface ReflectionLogOptions {
+  timeoutMs?: number;
+  now?: () => number;
+  /** 计时出口：接入 trajectory 或测试。反思超时不影响任务，只做诊断记录。 */
+  onTiming?: (timing: ReflectionTiming) => void;
+}
+
+class ReflectionTimeoutError extends Error {
+  constructor(readonly phase: ReflectionTiming["phase"]) {
+    super(`反思写入超时（${phase === "lease" ? "租约复核" : "写入"}）`);
+    this.name = "ReflectionTimeoutError";
+  }
+}
+
+/**
+ * 只在事务外挂一个定时器。IndexedDB 事务一旦等待定时器等非 IDB promise 就会自动提交，
+ * 所以超时判定不能放进事务内部；超时时由调用方 abort 事务。
+ */
+function withDeadline<T>(
+  operation: Promise<T>,
+  timeoutMs: number,
+  phase: () => ReflectionTiming["phase"],
+): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const timer = setTimeout(() => reject(new ReflectionTimeoutError(phase())), timeoutMs);
+    operation.then(
+      (value) => {
+        clearTimeout(timer);
+        resolve(value);
+      },
+      (error: unknown) => {
+        clearTimeout(timer);
+        reject(error);
+      },
+    );
+  });
+}
+
 export class ReflectionLog {
+  private readonly timeoutMs: number;
+  private readonly now: () => number;
   constructor(
     private readonly database: WebAssistDatabase,
     private readonly loadSettings?: () => Promise<SettingsSnapshot>,
-  ) {}
+    private readonly options: ReflectionLogOptions = {},
+  ) {
+    this.timeoutMs = options.timeoutMs ?? REFLECTION_WRITE_TIMEOUT_MS;
+    this.now = options.now ?? Date.now;
+  }
   private async records(): Promise<ReflectionRecord[]> {
     const rows = await this.database.reflectionLogs.orderBy("createdAt").toArray();
     if (
@@ -102,7 +172,11 @@ export class ReflectionLog {
         .parse(sanitizeReflectionData(await this.records(), await this.loadSettings?.())),
     };
   }
-  async record(input: unknown, context: ToolExecutionContext) {
+  async record(
+    input: unknown,
+    context: ToolExecutionContext,
+    meta: { runId?: string } = {},
+  ): Promise<ReflectionSaveResult> {
     if (
       (context.surface ?? "agent") !== "agent" ||
       !["user", "server-remote"].includes(context.source ?? "") ||
@@ -133,65 +207,128 @@ export class ReflectionLog {
     });
     let activeTransaction: { abort(): void } | undefined;
     const abort = () => activeTransaction?.abort();
+    const writeStartedAt = this.now();
+    // 事务内不挂定时器（会让 IDB 事务自动提交），只标记当前阶段供超时归因。
+    let phase: ReflectionTiming["phase"] = "write";
+    const timings: ReflectionTiming[] = [];
+    const verifyLease = async (): Promise<void> => {
+      if (context.verifyWriteLease === undefined) return;
+      const startedAt = this.now();
+      phase = "lease";
+      try {
+        const valid = await context.verifyWriteLease();
+        timings.push({ phase: "lease", ms: Math.max(0, this.now() - startedAt), outcome: "ok" });
+        if (!valid) throw domainError("REVISION_CONFLICT", "会话租约已变化");
+      } finally {
+        phase = "write";
+      }
+    };
     context.signal?.throwIfAborted();
     context.signal?.addEventListener("abort", abort, { once: true });
     try {
-      return await this.database.transaction(
-        "rw",
-        [this.database.reflectionLogs, this.database.conversationLeases],
-        async (transaction) => {
-          activeTransaction = transaction;
-          context.signal?.throwIfAborted();
-          if (context.verifyWriteLease && !(await context.verifyWriteLease()))
-            throw domainError("REVISION_CONFLICT", "会话租约已变化");
-          const records = await this.records();
-          const existing = records.find((row) => row.fingerprint === fingerprint);
-          if (existing)
-            return {
-              ok: true,
-              saved: true,
-              duplicate: true,
-              id: existing.id,
-              count: records.length,
+      const written = await withDeadline(
+        this.database.transaction(
+          "rw",
+          [this.database.reflectionLogs, this.database.conversationLeases],
+          async (transaction) => {
+            activeTransaction = transaction;
+            context.signal?.throwIfAborted();
+            await verifyLease();
+            phase = "write";
+            const records = await this.records();
+            const existing = records.find((row) => row.fingerprint === fingerprint);
+            if (existing)
+              return {
+                ok: true as const,
+                saved: true,
+                duplicate: true,
+                id: existing.id,
+                count: records.length,
+              };
+            const entry: ReflectionRecord = {
+              ...report,
+              id: `reflection_${crypto.randomUUID()}`,
+              createdAt: new Date().toISOString(),
+              author: "agent",
+              source,
+              fingerprint,
             };
-          const entry: ReflectionRecord = {
-            ...report,
-            id: `reflection_${crypto.randomUUID()}`,
-            createdAt: new Date().toISOString(),
-            author: "agent",
-            source,
-            fingerprint,
-          };
-          records.push(entry);
-          const dropped: string[] = [];
-          while (
-            records.length > MAX_RECORDS ||
-            new TextEncoder().encode(serialized(records)).byteLength > MAX_BYTES
-          ) {
-            const first = records.shift();
-            if (first) dropped.push(first.id);
-          }
-          context.signal?.throwIfAborted();
-          if (context.verifyWriteLease && !(await context.verifyWriteLease()))
-            throw domainError("REVISION_CONFLICT", "会话租约已变化");
-          await this.database.reflectionLogs.bulkDelete(dropped);
-          await this.database.reflectionLogs.add(entry);
-          context.signal?.throwIfAborted();
-          if (context.verifyWriteLease && !(await context.verifyWriteLease()))
-            throw domainError("REVISION_CONFLICT", "会话租约已变化");
-          context.signal?.throwIfAborted();
-          return {
-            ok: true,
-            saved: true,
-            id: entry.id,
-            count: records.length,
-            dropped: dropped.length,
-          };
-        },
+            records.push(entry);
+            const dropped: string[] = [];
+            while (
+              records.length > MAX_RECORDS ||
+              new TextEncoder().encode(serialized(records)).byteLength > MAX_BYTES
+            ) {
+              const first = records.shift();
+              if (first) dropped.push(first.id);
+            }
+            context.signal?.throwIfAborted();
+            await verifyLease();
+            phase = "write";
+            await this.database.reflectionLogs.bulkDelete(dropped);
+            await this.database.reflectionLogs.add(entry);
+            context.signal?.throwIfAborted();
+            await verifyLease();
+            phase = "write";
+            context.signal?.throwIfAborted();
+            return {
+              ok: true as const,
+              saved: true,
+              id: entry.id,
+              count: records.length,
+              dropped: dropped.length,
+            };
+          },
+        ),
+        this.timeoutMs,
+        () => phase,
       );
+      for (const timing of timings) this.report(timing, meta.runId);
+      this.report(
+        { phase: "write", ms: Math.max(0, this.now() - writeStartedAt), outcome: "ok" },
+        meta.runId,
+      );
+      return written;
+    } catch (error) {
+      for (const timing of timings) this.report(timing, meta.runId);
+      if (error instanceof ReflectionTimeoutError) {
+        // 超时即放弃：中止仍在跑的事务，避免「已返回放弃、之后又落盘」的分叉。
+        activeTransaction?.abort();
+        this.report(
+          {
+            phase: error.phase,
+            ms: Math.max(0, this.now() - writeStartedAt),
+            outcome: "timeout",
+          },
+          meta.runId,
+        );
+        // 反思是诊断附属物：超时就放弃，并明确告知不要重试，避免再耗一轮主任务时间。
+        return {
+          ok: true as const,
+          saved: false,
+          skipped: "timeout" as const,
+          reason: `反思写入超过 ${this.timeoutMs}ms（${error.phase}），已放弃`,
+          hint: "记录反思已超时放弃，不要重试；请继续完成用户任务。",
+        };
+      }
+      this.report(
+        { phase: "write", ms: Math.max(0, this.now() - writeStartedAt), outcome: "error" },
+        meta.runId,
+      );
+      throw error;
     } finally {
       context.signal?.removeEventListener("abort", abort);
     }
+  }
+
+  private report(timing: ReflectionTiming, runId?: string): void {
+    const payload: ReflectionTiming = runId === undefined ? timing : { runId, ...timing };
+    if (this.options.onTiming !== undefined) {
+      this.options.onTiming(payload);
+      return;
+    }
+    if (timing.outcome === "ok" && timing.ms < this.timeoutMs / 2) return;
+    console.warn("[web-assist] 反思写入计时", payload);
   }
 }
 
@@ -231,6 +368,6 @@ const definition = defineTool(
 
 export function registerReflectionTool(registry: ToolRegistry, log: ReflectionLog) {
   return registry.register(definition, async (call, context) => ({
-    observation: JSON.stringify(await log.record(call.arguments, context)),
+    observation: JSON.stringify(await log.record(call.arguments, context, { runId: call.runId })),
   }));
 }
