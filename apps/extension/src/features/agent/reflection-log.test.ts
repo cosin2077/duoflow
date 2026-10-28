@@ -11,7 +11,7 @@ import { ToolDispatcher } from "../tools/dispatcher";
 import { GrantService } from "../tools/grants";
 import { ToolRegistry } from "../tools/registry";
 import { createSessionToolCallProtection } from "../tools/tool-call-protection";
-import { ReflectionLog, registerReflectionTool } from "./reflection-log";
+import { ReflectionLog, type ReflectionTiming, registerReflectionTool } from "./reflection-log";
 
 const databases: WebAssistDatabase[] = [];
 const database = () => {
@@ -201,5 +201,84 @@ describe("independent reflection diagnostics", () => {
       1024 * 1024,
     );
     expect(await log.count()).toBeLessThan(200);
+  });
+
+  it("returns within the 3s budget when the lease check hangs, and gives up writing", async () => {
+    const db = database(),
+      timings: ReflectionTiming[] = [],
+      log = new ReflectionLog(db, undefined, {
+        timeoutMs: 3_000,
+        onTiming: (timing) => timings.push(timing),
+      });
+    const startedAt = Date.now();
+    const result = await log.record(report, {
+      ...context,
+      // A lease check that never settles is exactly the 118.7s shape of the bug.
+      verifyWriteLease: () => new Promise<boolean>(() => undefined),
+    });
+    const elapsed = Date.now() - startedAt;
+
+    expect(elapsed).toBeLessThan(3_500);
+    expect(result).toMatchObject({ ok: true, saved: false, skipped: "timeout" });
+    expect(timings.some((timing) => timing.phase === "lease" && timing.outcome === "timeout")).toBe(
+      true,
+    );
+    // The abandoned transaction must not leave a half-written record behind.
+    expect(await log.count()).toBe(0);
+  });
+
+  it("returns within the budget when the database transaction never settles", async () => {
+    const db = database(),
+      timings: ReflectionTiming[] = [],
+      log = new ReflectionLog(db, undefined, {
+        timeoutMs: 3_000,
+        onTiming: (timing) => timings.push(timing),
+      });
+    // A blocked IndexedDB transaction is the other shape the 118.7s stall could take.
+    const hang = vi
+      .spyOn(db, "transaction")
+      .mockImplementationOnce(() => new Promise<never>(() => undefined) as never);
+
+    const startedAt = Date.now();
+    const result = await log.record(report, context);
+
+    expect(Date.now() - startedAt).toBeLessThan(3_500);
+    expect(result).toMatchObject({ ok: true, saved: false, skipped: "timeout" });
+    expect(timings).toContainEqual(expect.objectContaining({ phase: "write", outcome: "timeout" }));
+
+    hang.mockRestore();
+    // The log still works once the stall clears.
+    expect(await log.record(report, context)).toMatchObject({ ok: true, saved: true });
+  });
+
+  it("records per-phase timing for a normal write", async () => {
+    const db = database(),
+      timings: ReflectionTiming[] = [],
+      log = new ReflectionLog(db, undefined, { onTiming: (timing) => timings.push(timing) });
+
+    const result = await log.record(report, {
+      ...context,
+      verifyWriteLease: async () => true,
+    });
+
+    expect(result).toMatchObject({ ok: true, saved: true });
+    expect(timings.filter((timing) => timing.phase === "lease")).toHaveLength(3);
+    expect(timings).toContainEqual(expect.objectContaining({ phase: "write", outcome: "ok" }));
+    expect(timings.every((timing) => timing.ms < 3_000)).toBe(true);
+  });
+
+  it("still reports lease conflicts and write failures as before", async () => {
+    const db = database(),
+      timings: ReflectionTiming[] = [],
+      log = new ReflectionLog(db, undefined, { onTiming: (timing) => timings.push(timing) });
+
+    await expect(
+      log.record(report, { ...context, verifyWriteLease: async () => false }),
+    ).rejects.toMatchObject({ code: "REVISION_CONFLICT" });
+    expect(timings).toContainEqual(expect.objectContaining({ phase: "lease", outcome: "ok" }));
+
+    vi.spyOn(db.reflectionLogs, "add").mockRejectedValueOnce(new Error("write failed"));
+    await expect(log.record(report, context)).rejects.toThrow("write failed");
+    expect(timings).toContainEqual(expect.objectContaining({ phase: "write", outcome: "error" }));
   });
 });
