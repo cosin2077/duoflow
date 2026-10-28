@@ -64,6 +64,15 @@ export function analyzeStyleTokens(options = {}) {
       continue;
     }
     const rawContent = fs.readFileSync(fullPath, "utf8");
+
+    // Illegal token concatenation gate (e.g. 0.var(--wa-...) or 15.var(...))
+    const invalidConcatMatches = rawContent.match(/\d\.var\(/g);
+    if (invalidConcatMatches) {
+      violations.push(
+        `Illegal token concatenation "\\d.var(" (${invalidConcatMatches.length} occurrences) in ${relPath}`,
+      );
+    }
+
     // Strip comments
     const clean = rawContent.replace(/\/\*[\s\S]*?\*\//g, "");
 

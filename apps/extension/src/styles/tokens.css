@@ -1541,7 +1541,7 @@
 }
 .wa-message-queue ol {
   display: grid;
-  gap: 0.var(--wa-lg);
+  gap: var(--wa-md);
   padding: 0;
   margin: 0;
   list-style: none;
@@ -3834,7 +3834,7 @@ mark.wa-research-text.is-pending {
   max-width: 100vw;
   max-height: 100vh;
   overflow: hidden;
-  box-shadow: var(--wa-shadow-sm);
+  box-shadow: 0 0 0 1px rgb(255 255 255 / 0.5);
 }
 .wa-capture-stage > img {
   display: block;
@@ -3869,7 +3869,7 @@ mark.wa-research-text.is-pending {
   position: absolute;
   bottom: calc(100% + 0.25rem);
   left: 0;
-  padding: 0.var(--wa-lg) var(--wa-sm);
+  padding: 0.1rem var(--wa-sm);
   border-radius: var(--wa-radius-xs);
   background: rgb(19 22 31 / 0.86);
   color: #f7f7fb;
