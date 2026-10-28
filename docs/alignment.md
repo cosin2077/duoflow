@@ -221,13 +221,13 @@ Shadow DOM和原生document_start注入；不可变fileRef历史；研究锚点�
 ### WP8 设计系统 token 与无障碍（2026-10）
 
 - **WA-063 对比度达标**：已在 `tokens.css` 落地 `--wa-success-ink`（#1f7a49）、`--wa-error-ink`（#b3303a）、`--wa-warning-ink-strong`（#8a5a10），并在所有 6 个 CSS 文件的文字 `color:` 声明中完成替换。单测及审计脚本断言对比度在浅色警告底与面板底上均 >= 5.0:1，深色主题不回退（>= 5.1:1）。
-  - **刻意偏离说明**：WA-063 初步建议曾提议将 6 处边框描边替换为状态色；经设计复核，边框改用高饱和度状态色会使常规容器呈现刺眼的警告框视觉。因此刻意保留边框为中性 `--wa-line` / 浅色软边，仅文字改用高对比度 `*-ink` 色，既满足 WCAG AA 又维持温和界面基调。
+  - **刻意偏离与增强说明**：WA-063 初步建议曾提议将普通容器描边替换为状态色；经设计复核，常规面板/卡片边框若改用高饱和度状态色会导致刺眼的警告框视觉，因此绝大多数边框刻意保留为中性 `--wa-line` / 浅色软边，仅文字改用高对比度 `*-ink` 色。与此同时，对以下 4 处关键的高危/破坏性二次确认操作按钮，如实保留并强化为 `*-ink` 边框，作为刻意增强：`tokens.css:328`（审批取消，`border-color: var(--wa-warning-ink)`）、`tokens.css:2197`（危险确认，`border-color: var(--wa-error-ink)`）、`tokens.css:2456`（会话清理确认，`border-color: var(--wa-error-ink)`）、`tokens.css:3058`（标注丢弃确认，`border-color: var(--wa-error-ink)`），确保危险操作控件具有足够且清晰的警示边缘对比度。
 - **WA-064 样式值离散与越界 z-index**：
   - 修复 `tokens.css` L2481 越界 `2147483648`，改用 `--wa-z-max: 2147483647`；`research-anchor-icons.tsx` 内联 z-index 改用 `RESEARCH_ANCHOR_LAYER_Z_INDEX` 常量。
   - 建立字号、圆角、阴影、层级、动效 token 并完成 6 个 CSS 文件的机械与近值收敛。
   - 新增 `scripts/check-style-tokens.mjs` 及 `scripts/check-style-tokens.test.mjs`，纳入 `test:scripts` 门禁：硬编码 font-size 降为 3 种（<= 8）、圆角降为 5 种（<= 8）、z-index 降为 3 种（<= 6）、阴影降为 5 种（<= 5），间距 token 使用率达到 68.4%（>= 50%）。
   - **门禁拦截非法拼接**：新增 `\d\.var\(` 语法门禁，防止脚本替换产生诸如 `0.var(--wa-lg)` 或 `15.var(--wa-sm)` 这类导致整条 CSS 声明失效的缺陷。
-- **WA-066 基础无障碍兜底**：统一 `:focus-visible` 为 `--wa-focus-ring: 0 0 0 2px var(--wa-accent)`，补齐全局 `prefers-reduced-motion` 动效时长归零兜底；其余 13 个按钮 aria-label 与 `role="dialog"` 留待阶段 3（WP8-B）执行。
+- **WA-066 基础无障碍兜底**：统一 `:focus-visible` 为 `--wa-focus-ring: 2px solid var(--wa-accent)`（搭配 `--wa-focus-ring-shadow: 0 0 0 2px var(--wa-accent)`），补齐全局 `prefers-reduced-motion` 动效时长归零兜底；其余 13 个按钮 aria-label 与 `role="dialog"` 留待阶段 3（WP8-B）执行。
 
 #### 近值映射收敛明细
 
@@ -257,7 +257,7 @@ Shadow DOM和原生document_start注入；不可变fileRef历史；研究锚点�
    - `15px` / `16px` / `1rem` → `var(--wa-font-lg)` (16px)
 4. **阴影合并（Box-Shadow）**：
    - Launcher `.af-pill`: 原两层阴影（`0 4px 16px rgba(15,23,42,0.14)` 与 `0 0 0 1px rgba(15,23,42,0.06)`）合并为 `var(--wa-shadow-md)`。
-   - Launcher `.af-btn:focus-visible`: 原双层焦点环（`0 0 0 3px #fff, 0 0 0 5px #3b82f6`）统一收敛至 `var(--wa-focus-ring)`。
+   - Launcher `.af-btn:focus-visible`: 原双层焦点环（`0 0 0 3px #fff, 0 0 0 5px #3b82f6`）统一收敛至 `outline: var(--wa-focus-ring); outline-offset: 2px; box-shadow: var(--wa-focus-ring-shadow);`，确保圆角控件键盘焦点清晰可见且合法。
    - 误匹配纠正：`tokens.css:3837` `.wa-capture-stage` 保持 `0 0 0 1px rgb(255 255 255 / 0.5)` 白色 1px 舞台描边环。
 5. **层级收敛与次序依赖验证（Z-Index）**：
    - 原 `z-index: 30` 与 `40` 均收敛至 `--wa-z-overlay: 20`；原 `1000` 收敛至 `--wa-z-max`。
