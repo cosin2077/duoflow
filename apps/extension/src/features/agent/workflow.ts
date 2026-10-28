@@ -3132,6 +3132,7 @@ export class AgentWorkflow {
     const approvalController = new AbortController();
     this.approvalExecutions.set(runId, approvalController);
     let approvalConversationId: ConversationId | undefined;
+    let resumingApproval: ToolCall | undefined;
     try {
       const snapshot = await this.getSnapshot(runId);
       const pending = await this.getPendingApproval(runId);
@@ -3199,10 +3200,12 @@ export class AgentWorkflow {
           await this.toolCalls.save(call);
         }
       }
+      resumingApproval = call;
       await this.options.supervisor.transition(runId, "resumed", {
         approval: decision,
         toolCallId: call.id,
       });
+      resumingApproval = undefined;
       await this.options.supervisor.transitionWith(
         runId,
         "tool_planned",
@@ -3298,11 +3301,24 @@ export class AgentWorkflow {
     } catch (error) {
       if (approvalController.signal.aborted) {
         if (error === approvalController.signal.reason) return;
+        // A stop that lands between the abort check and `resumed` makes that single transition
+        // illegal. The call never ran, so record it as uncertain and stay quiet for the user.
         if (
+          resumingApproval &&
           error instanceof RunTransitionError &&
           (await this.options.supervisor.getRun(runId))?.status === "aborted"
-        )
+        ) {
+          await this.toolCalls
+            .save(
+              ToolCallSchema.parse({
+                ...resumingApproval,
+                status: "uncertain",
+                updatedAt: this.now(),
+              }),
+            )
+            .catch(() => undefined);
           return;
+        }
       }
       throw error;
     } finally {
