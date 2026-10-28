@@ -66,5 +66,16 @@ describe("mini HUD geometry", () => {
     });
     // Shifts above the focused input: 450 - 12 - 240 = 198
     expect(shifted.top).toBe(198);
+
+    // When focused input is near top-left (no room above or to the left), shifts to the right
+    const shiftedRight = miniAnswerPosition({
+      position: { left: 50, bottom: 500 },
+      viewport,
+      answerHeight: 240,
+      composerHeight: 50,
+      focusedRect: { top: 10, bottom: 60, left: 20, right: 150 },
+    });
+    // roomAbove is negative; roomLeft is 20 - 360 - 12 < 0; shifts right: 150 + 12 = 162
+    expect(shiftedRight.left).toBe(162);
   });
 });

@@ -42,6 +42,16 @@ function cssPixel(value: number): number {
   return Math.round(value * 10) / 10;
 }
 
+export function calculateWidePanel(viewport: ViewportSize): PanelGeometry {
+  const width = Math.min(viewport.width, Math.max(480, Math.round(viewport.width * 0.6)));
+  return {
+    x: Math.max(0, viewport.width - width),
+    y: 0,
+    width,
+    height: viewport.height,
+  };
+}
+
 export function clampPanel(panel: PanelGeometry, viewport: ViewportSize): PanelGeometry {
   const availableWidth = Math.max(0, viewport.width - EDGE_GAP * 2);
   const availableHeight = Math.max(0, viewport.height - EDGE_GAP * 2);
