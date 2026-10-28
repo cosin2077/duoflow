@@ -2,6 +2,7 @@ import "@testing-library/jest-dom/vitest";
 
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { normalizeProviderError } from "@web-assist/agent-core";
 import {
   AnnotationRecordSchema,
   CanonicalMessageSchema,
@@ -242,6 +243,49 @@ function ConversationSwitchingComposer() {
     </>
   );
 }
+
+describe("run error bar", () => {
+  it("keeps a raw transport failure out of the alert and behind 详情", async () => {
+    // The real pipeline: transport TypeError → normalizeProviderError → presentError → bar.
+    const error = normalizeProviderError(new TypeError("Failed to fetch")).message;
+    const onOpenSettings = vi.fn();
+    const user = userEvent.setup();
+    render(
+      <DraftChatShell
+        messages={[]}
+        status="failed"
+        error={error}
+        onOpenSettings={onOpenSettings}
+        onSend={() => undefined}
+      />,
+    );
+
+    const alert = screen.getByRole("alert");
+    // Only the Chinese summary and hint are visible; the English text is not.
+    expect(alert).toHaveTextContent("网络连接失败");
+    expect(alert).not.toHaveTextContent("Failed to fetch");
+    expect(within(alert).getByText("网络连接失败")).toBeVisible();
+    expect(within(alert).getByText(/请检查网络/)).toBeVisible();
+
+    await user.click(within(alert).getByRole("button", { name: "详情" }));
+    expect(within(alert).getByText(/Failed to fetch/)).toBeVisible();
+    await user.click(within(alert).getByRole("button", { name: "打开模型设置" }));
+    expect(onOpenSettings).toHaveBeenCalledOnce();
+  });
+
+  it("reduces a DNS failure to a summary that points at the settings", async () => {
+    const error = normalizeProviderError(
+      new TypeError("Failed to fetch", {
+        cause: new Error("getaddrinfo ENOTFOUND invalid.example"),
+      }),
+    ).message;
+    render(<DraftChatShell messages={[]} status="failed" error={error} onSend={() => undefined} />);
+
+    const alert = screen.getByRole("alert");
+    expect(alert).toHaveTextContent("无法解析模型服务地址");
+    expect(alert).not.toHaveTextContent("ENOTFOUND");
+  });
+});
 
 function DraftChatShell(props: Omit<ChatShellProps, "conversationId" | "draftController">) {
   const harness = useMemo(createDraftTestHarness, []);

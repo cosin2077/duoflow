@@ -3568,11 +3568,13 @@ export class AgentWorkflow {
           const run = await this.options.supervisor.getRun(runId);
           if (!run) throw domainError("NOT_FOUND", "The run is not available");
           settled = run;
+          // A finished run is a no-op success: the user asked to stop and nothing is running.
+          // This must come before every write, including the automation freeze, or a stop that
+          // raced the run's own completion would still freeze the conversation.
+          if (terminalStatuses.has(run.status)) return;
           if (request.kind === "user") {
             await this.automation.freeze(run.conversationId, request.code);
           }
-          // A finished run is a no-op success: the user asked to stop and nothing is running.
-          if (terminalStatuses.has(run.status)) return;
           await this.options.supervisor.setActivity(runId, "stopping", "正在结束当前任务");
           await this.options.supervisor.transition(runId, "aborted", request);
           aborted = true;
