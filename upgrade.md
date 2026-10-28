@@ -43,6 +43,15 @@
 | 可选本机与服务 | Native Companion 受控文件/工具/TTS；Server 租户、Archive、Remote/OAuth/VPS | 真实服务与账号；当前 Server 不提供 agent_home_v1 |
 | Markdown 安全与可访问性 | 共用 React/GFM 表格呈现，CommonMark AST 只改表格码跨度；稳定组件保留流式更新时的滚动/焦点；列标题 scope 与键盘横向滚动 | 多 backtick、引用/列表代码容器保留 CommonMark 正确语义，不复制上游简化 parser 的缺陷 |
 
+## 0.83.0 停止语义与设置控件修复（2026-10-28）
+
+1. **审批暂停时可停止**：运行停在工具审批时没有活跃执行器，旧实现直接返回 `NOT_FOUND`，面板显示「请求失败，可以重试，或查看详情排查原因」。停止改为识别待审批运行并中止；批准与停止同时发生时，若运行已进入 `aborted`，内部 `RunTransitionError` 不再抛给界面。
+2. **重复停止幂等**：同一运行的停止复用同一 promise；首个停止已把运行转入终态时，迟到的停止按成功返回，避免按钮长时间停在「正在停止」。仍有待填组件时保持原语义，先取消组件再结束（已结束任务的待填表同样会被取消）。
+3. **侧栏会话级审批可用**：会话级审批此前使用剥离了 `documentId` 的派生 sender，导致「本会话许可」恒为 `PERMISSION_DENIED`；改用原始 sender 的文档身份，target 覆写只允许原生侧栏与 `/sidepanel.html`。
+4. **站点图钉可点击**：通用按钮 `:active { transform: translateY(1px) }` 覆盖了图钉的 `translateY(-50%)` 居中，按下瞬间按钮下移约 17px，`pointerup` 落在父容器上。改为 `top: calc(50% - 16px)` 居中，不再依赖 transform。
+5. **联网搜索设置不再重叠**：`联网搜索` fieldset 误套两列 `.wa-field` 网格，单选、地址、Key 与「测试搜索」互相压叠。改为单列布局，恢复单选可见性，「测试搜索」保持左侧自然宽度。
+6. **自定义 Tool 与 Hook 文件权限**：UI 保存的全局 Tool 在授予脚本访问后的新运行中可被发现执行；Hook FileSystem 二进制写入仍需精确授权，模型参数里的 `contentBase64` 在入队前剥离，只有 `source=runtime` 的 `write` 会合入内容。
+
 ## 任务、文件与结果增强
 
 | 能力 | 原生收益 | 验证边界 |

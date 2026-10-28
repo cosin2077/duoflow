@@ -1,0 +1,84 @@
+import type { Page, TestInfo } from "@playwright/test";
+import { expect, test } from "./fixtures/extension";
+import type { ExtensionHarness } from "./fixtures/extension";
+
+async function exerciseSearchSettings(
+  extension: ExtensionHarness,
+  page: Page,
+  testInfo: TestInfo,
+) {
+  const group = page.getByRole("group", { name: "联网搜索" });
+  await group.getByRole("radio", { name: "AnySearch" }).check();
+  const choices = group.locator(".wa-settings-shell-density");
+  const endpoint = group.getByText("默认 https://api.anysearch.com/v1/search");
+  const secret = group.locator(".wa-secret-input");
+  const actions = group.locator(".wa-provider-actions");
+  const testButton = group.getByRole("button", { name: "测试搜索" });
+  const hint = group.getByText("任选一种。AnySearch 可填多个 Key", { exact: false });
+  const boxes = await Promise.all(
+    [choices, endpoint, secret, actions, testButton, hint].map((locator) => locator.boundingBox()),
+  );
+  if (boxes.some((box) => box === null)) throw new Error("Search controls are missing");
+  const [choicesBox, endpointBox, secretBox, actionsBox, buttonBox, hintBox] = boxes;
+  if (!choicesBox || !endpointBox || !secretBox || !actionsBox || !buttonBox || !hintBox)
+    throw new Error("Search controls are missing");
+  expect(endpointBox.y).toBeGreaterThanOrEqual(choicesBox.y + choicesBox.height - 1);
+  expect(secretBox.y).toBeGreaterThanOrEqual(endpointBox.y + endpointBox.height - 1);
+  expect(buttonBox.y).toBeGreaterThanOrEqual(secretBox.y + secretBox.height - 1);
+  expect(hintBox.y).toBeGreaterThanOrEqual(buttonBox.y + buttonBox.height - 1);
+  expect(Math.abs(buttonBox.x - actionsBox.x)).toBeLessThanOrEqual(1);
+  expect(Math.abs(buttonBox.x - secretBox.x)).toBeLessThanOrEqual(1);
+  expect(buttonBox.width).toBeGreaterThanOrEqual(60);
+  expect(buttonBox.width).toBeLessThan(actionsBox.width);
+  expect(buttonBox.height).toBeGreaterThanOrEqual(32);
+  await group.screenshot({ path: testInfo.outputPath("search-options.png") });
+  for (const provider of ["Tavily", "Brave", "AnySearch", "SearXNG"] as const) {
+    await group.getByRole("radio", { name: provider }).check();
+    await expect(group.getByRole("radio", { name: provider })).toBeChecked();
+    await expect
+      .poll(async () => {
+        const settings = await extension.rpc<{ services: { search: { provider: string } } }>(
+          "settings.get",
+          {},
+        );
+        return settings.services.search.provider;
+      })
+      .toBe(provider.toLowerCase());
+  }
+  await expect(group.getByRole("textbox", { name: "SearXNG 地址" })).toBeVisible();
+  await expect(page.getByText("全局配置保存失败，请重试")).toHaveCount(0);
+}
+
+test("keeps search provider controls readable and non-overlapping at every options width", async ({
+  extension,
+}, testInfo) => {
+  const options = await extension.openExtensionPage("options.html");
+  try {
+    for (const width of [360, 805, 1280]) {
+      await options.setViewportSize({ width, height: 900 });
+      await exerciseSearchSettings(extension, options, testInfo);
+    }
+  } finally {
+    await options.close();
+  }
+});
+
+test("keeps search provider controls readable in the narrow side panel", async ({
+  extension,
+}, testInfo) => {
+  const sidepanel = await extension.openExtensionPage("sidepanel.html");
+  try {
+    await sidepanel.setViewportSize({ width: 340, height: 900 });
+    await sidepanel
+      .getByRole("navigation", { name: "Web Assist 导航" })
+      .getByRole("button", { name: "设置", exact: true })
+      .click();
+    await sidepanel
+      .getByRole("navigation", { name: "设置分类" })
+      .getByRole("button", { name: "模型", exact: true })
+      .click();
+    await exerciseSearchSettings(extension, sidepanel, testInfo);
+  } finally {
+    await sidepanel.close();
+  }
+});

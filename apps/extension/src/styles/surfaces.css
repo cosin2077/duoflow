@@ -1907,7 +1907,8 @@ input:focus-visible,
 }
 .wa-provider-form .wa-site-toggle {
   opacity: 1;
-  top: 50%;
+  /* Keep centering independent of the shared button :active transform. */
+  top: calc(50% - 16px);
   right: 0;
   display: grid;
   width: 32px;
@@ -1916,7 +1917,7 @@ input:focus-visible,
   border-color: transparent;
   border-radius: 8px;
   background: transparent;
-  transform: translateY(-50%);
+  transform: none;
 }
 .wa-provider-form .wa-site-toggle.is-shifted {
   right: 4px;
@@ -3746,6 +3747,42 @@ input:focus-visible,
 
 .wa-provider-form .wa-provider-actions {
   column-gap: 12px;
+}
+
+/* Search has several controls, unlike the two-column label/control fields above. */
+.wa-provider-form .wa-search-settings {
+  grid-template-columns: minmax(0, 1fr);
+  align-items: stretch;
+  gap: 8px;
+  min-width: 0;
+  border: 1px solid var(--wa-settings-line);
+  border-radius: 8px;
+  margin: 12px 0;
+  padding: 10px 12px 12px;
+}
+.wa-provider-form .wa-search-settings > :is(input, .wa-secret-input, small) {
+  grid-column: 1;
+  grid-row: auto;
+}
+.wa-provider-form .wa-search-settings input[type="radio"] {
+  all: revert;
+  width: 13px;
+  height: 13px;
+  margin: 0;
+  accent-color: var(--wa-settings-accent);
+  cursor: pointer;
+}
+.wa-provider-form .wa-search-settings > .wa-provider-actions {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  justify-content: flex-start;
+  padding: 0;
+}
+.wa-provider-form .wa-search-settings > .wa-provider-actions button {
+  width: auto;
+  margin: 0;
+  padding-inline: 12px;
 }
 
 .wa-extension-hint {

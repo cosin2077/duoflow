@@ -621,7 +621,7 @@ export function ProviderForm({
           </span>
           <small>主模型不支持图片时配置，截图将先由视觉模型解读。</small>
         </div>
-        <fieldset className="wa-field wa-span-two" aria-label="联网搜索">
+        <fieldset className="wa-field wa-span-two wa-search-settings" aria-label="联网搜索">
           <legend>联网搜索（可选）</legend>
           <div className="wa-settings-shell-density">
             {(
