@@ -7812,6 +7812,8 @@ describe("AgentWorkflow", () => {
     await expect(approval).resolves.toBeUndefined();
     expect((await workflow.getSnapshot(started.run.id))?.run.status).toBe("aborted");
     expect(dispatchTool).not.toHaveBeenCalled();
+    const calls = await database.toolCalls.where("runId").equals(started.run.id).toArray();
+    expect(calls.map((entry) => entry.status)).toEqual(["uncertain"]);
   });
 
   it("stops a user-approved tool with a live lease and does not resume the model after cancellation", async () => {

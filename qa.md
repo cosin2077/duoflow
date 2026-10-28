@@ -125,13 +125,13 @@ Client 42 unreviewed / 11 mapped / 1 native；53区域仍缺整区行为/恢复/
 ## 2026-10-28 停止语义、侧栏审批与设置控件（0.83.0 对齐后）
 
 - 基线 `origin/main` `26ed57d`，分支 `fix/open-issues-20261028`。三批修复覆盖用户报告的「请求失败，可以重试，或查看详情排查原因」与「一直显示正在停止」、站点图钉点不动、联网搜索设置重叠，以及自定义 Tool 发现与 Hook 文件写入权限边界。
-- 停止：运行停在工具审批时没有活跃执行器，旧实现直接返回 `NOT_FOUND`，界面上就是「请求失败」。现在按待审批状态判断并可停止；`stoppingRuns` 复用同一 promise，运行已终态时迟到的停止按成功返回；批准与停止同时发生时，若运行已 `aborted`，内部 `RunTransitionError` 不再抛给界面。待填组件仍先取消再结束，已结束任务的待填表也一样取消。
+- 停止：运行停在工具审批时没有活跃执行器，旧实现直接返回 `NOT_FOUND`，界面上就是「请求失败」。现在按待审批状态判断并可停止；`stoppingRuns` 复用同一 promise，运行已终态时迟到的停止按成功返回。批准与停止同时发生时，只有 `resumed` 这一步因运行已 `aborted` 而失败才静默返回，并把该工具调用记为 `uncertain`；其它 `RunTransitionError` 仍按原错误抛出。待填组件仍先取消再结束，已结束任务的待填表也一样取消。
 - 侧栏审批：会话级审批改回原始 sender 的 `documentId`，此前派生 sender 恒缺该字段，导致「本会话许可」永远 `PERMISSION_DENIED`。target 覆写只允许原生侧栏与 `/sidepanel.html`，普通页、`options.html` 与外来扩展仍被拒。
 - 站点图钉：通用按钮 `:active { transform: translateY(1px) }` 覆盖了图钉的 `translateY(-50%)`，按下瞬间按钮下移约 17px，`pointerup` 落到父容器，图钉点不动。改为 `top: calc(50% - 16px)` 居中。
 - 联网搜索：fieldset 误套两列 `.wa-field` 网格，单选、地址、Key 与「测试搜索」互相压叠。改为单列，恢复单选可见性，「测试搜索」保持左侧自然宽度。
 - `pnpm typecheck`：0 error。`pnpm test`：290 文件 3005 项通过。首次全量有 1 项失败（`user-input` 的「expires pending components on stop」），是我把终态短路放到待填取消之前引入的顺序问题；调整后 `workflow`+`user-input` 160 项通过，最终全量 3005 项通过。
 - `pnpm build`：MV3 成功，版本 0.83.0，产物 6.85 MB。E2E 使用该构建、隔离 profile 与本机 fixture Provider（`127.0.0.1`）：settings 与站点图钉 14 项、停止/user-input/tool-save-discovery 11 项、service-worker/callable/pointer 14 项在最终构建上通过；page-shell/markdown/callable/reflection/manager/notifications 27 项与 research/agent-workflows/service-worker/task-outcome 26 项在合并 main 后的构建上通过，两者只差最后一处停止路径顺序。
 - `settings-site-scope.spec.ts` 用真实鼠标在 360px 与 1280px 点击图钉，断言站点 override 保存为 `site-draft`、全局模型仍是 `e2e-agent`；修复前同一用例失败。`settings-search-layout.spec.ts` 覆盖 options 360/805/1280 与 340px 侧栏：控件不重叠、四个搜索源切换并持久化、SearXNG 地址可见，且不出现「全局配置保存失败，请重试」。四张 settings 快照按新布局更新，更新模式通过后用普通模式复跑通过。
-- `tool-save-discovery` 首跑失败原因在测试侧：harness 的 `toolCalls()` 走 IndexedDB `getAll()`，按字符串主键返回，`at(-1)` 不是最新一条，轮询读到了上一次运行的旧结果，而产品侧已经停在目标工具审批。改为按 observation 内容匹配后 3/3 稳定通过，没有放宽断言。
+- `tool-save-discovery` 首跑失败原因在测试侧：harness 的 `toolCalls()` 走 IndexedDB `getAll()`，按字符串主键返回，`at(-1)` 不是最新一条，轮询读到了上一次运行的旧结果，而产品侧已经停在目标工具审批。改为先按 `run.list` 找出本次新运行，再用 `runId` 过滤工具调用：禁用运行要求每条搜索都是 `count:0` 且不含工具名，启用运行要求出现该工具并最终 committed。按新写法重复 2 次通过，没有放宽断言。
 - 视觉 Oracle 仍失败 9 项：空页面像素、设置结构、站点保存条、三种会话表面、桌面深色与移动明暗。站点保存条的差异是原生 options 卡片 862px 宽、上游模态 786px 宽，等宽对齐后仅剩文字栅格差异；其余是会话表面与入口的结构差异。本轮没有改动这些表面，也没有降低阈值或删除断言，不把它们计入通过。
 - 未验证：真实 Provider/OAuth、Chrome 原生侧栏窗口、macOS。用户报告「请求失败／一直正在停止」的原始浏览器会话没有逐步重放，结论来自同一路径的停止语义修复与新增用例。

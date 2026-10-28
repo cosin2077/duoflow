@@ -48,19 +48,36 @@ test("makes a UI-saved Tool discoverable and executable in a new run after grant
     if (results.length === 1) return { name: "call_tool", args: { name: toolName, arguments: {} } };
     return { content: "工具执行完成" };
   };
-  // The harness reads every stored tool call; `getAll()` orders by the string key, so match on
-  // the observation instead of assuming the last row belongs to the run under test.
-  const searches = async () => extension.toolCalls("search_tools");
-  try {
-    const page = extension.page;
-    await page.getByRole("button", { name: "打开 Web Assist" }).click();
-    await page.getByRole("textbox", { name: "给 Agent 的指令" }).fill("TOOL_DISCOVERY_DISABLED");
+  const page = extension.page;
+  // The harness reads every stored tool call and `getAll()` orders rows by the string key, so
+  // scope every assertion to the run that was just started instead of the last row.
+  const runIds = async () =>
+    new Set((await extension.rpc<Array<{ id: string }>>("run.list", {})).map((run) => run.id));
+  const waitForNewRun = async (before: Set<string>) => {
+    for (let attempt = 0; attempt < 100; attempt += 1) {
+      const created = [...(await runIds())].find((id) => !before.has(id));
+      if (created) return created;
+      await new Promise((resolve) => setTimeout(resolve, 200));
+    }
+    throw new Error("The submitted prompt did not start a run");
+  };
+  const searches = async (runId: string) =>
+    (await extension.toolCalls("search_tools")).filter((call) => call.runId === runId);
+  const send = async (prompt: string) => {
+    const before = await runIds();
+    await page.getByRole("textbox", { name: "给 Agent 的指令" }).fill(prompt);
     await page.getByRole("button", { name: "发送指令" }).click();
+    return waitForNewRun(before);
+  };
+  try {
+    await page.getByRole("button", { name: "打开 Web Assist" }).click();
+    const disabledRun = await send("TOOL_DISCOVERY_DISABLED");
     await expect(page.getByText("工具未发现", { exact: true })).toBeVisible();
-    const disabledSearches = await searches();
-    expect(disabledSearches.length).toBeGreaterThan(0);
-    expect(disabledSearches.some((call) => call.observation?.includes('"count":0'))).toBe(true);
-    expect(disabledSearches.every((call) => !call.observation?.includes(toolName))).toBe(true);
+    await expect.poll(async () => (await searches(disabledRun)).length).toBeGreaterThan(0);
+    for (const call of await searches(disabledRun)) {
+      expect(call.observation).toContain('"count":0');
+      expect(call.observation).not.toContain(toolName);
+    }
 
     await extension.enableUserScripts();
     await extension.enableEnhancedControl();
@@ -83,20 +100,21 @@ test("makes a UI-saved Tool discoverable and executable in a new run after grant
     await page.reload();
     await expect(page.getByRole("button", { name: "打开 Web Assist" })).toBeVisible();
     await page.getByRole("button", { name: "打开 Web Assist" }).click();
-    await page.getByRole("textbox", { name: "给 Agent 的指令" }).fill("TOOL_DISCOVERY_ENABLED");
-    await page.getByRole("button", { name: "发送指令" }).click();
+    const enabledRun = await send("TOOL_DISCOVERY_ENABLED");
     await expect
-      .poll(async () => (await searches()).some((call) => call.observation?.includes(toolName)))
+      .poll(async () =>
+        (await searches(enabledRun)).some((call) => call.observation?.includes(toolName)),
+      )
       .toBe(true);
     await page.getByRole("button", { name: "批准并继续" }).click();
     await expect(page.getByText("工具执行完成", { exact: true })).toBeVisible();
     await expect
       .poll(async () =>
-        (await extension.toolCalls(toolName)).some(
-          (call) => call.status === "committed" && call.observation?.includes("TECHB_SYNTHETIC"),
-        ),
+        (await extension.toolCalls(toolName))
+          .filter((call) => call.runId === enabledRun)
+          .map((call) => [call.status, call.observation?.includes("TECHB_SYNTHETIC")]),
       )
-      .toBe(true);
+      .toEqual([["committed", true]]);
   } finally {
     delete providerServer.agentResponder;
   }
