@@ -13,7 +13,6 @@
     "e2e:server": "npx -y tsx scripts/server-e2e.mts"
   },
   "dependencies": {
-    "@radix-ui/react-tabs": "1.1.21",
     "@web-assist/agent-core": "workspace:^",
     "@web-assist/contracts": "workspace:*",
     "@wxt-dev/module-react": "1.2.2",
@@ -29,8 +28,7 @@
     "remark-parse": "11.0.0",
     "unified": "11.0.5",
     "wxt": "0.21.4",
-    "zod": "4.4.3",
-    "zustand": "5.0.15"
+    "zod": "4.4.3"
   },
   "devDependencies": {
     "@playwright/test": "1.61.0",

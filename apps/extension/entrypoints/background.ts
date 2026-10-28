@@ -3045,6 +3045,7 @@ export default defineBackground(() => {
                 starterTemplates: snapshot.agent.starterTemplates,
                 panelOpacity: snapshot.agent.panelOpacity,
                 miniAnswerExpanded: snapshot.agent.miniAnswerExpanded,
+                miniHudOpen: snapshot.agent.miniHudOpen,
                 extensionEnabled: snapshot.agent.extensionEnabled,
                 holdToExplainEnabled: snapshot.agent.holdToExplainEnabled,
                 showUsageStats: snapshot.capabilities.showUsageStats,
@@ -3551,6 +3552,7 @@ export default defineBackground(() => {
         starterTemplates: snapshot.agent.starterTemplates,
         panelOpacity: snapshot.agent.panelOpacity,
         miniAnswerExpanded: snapshot.agent.miniAnswerExpanded,
+        miniHudOpen: snapshot.agent.miniHudOpen,
         extensionEnabled: snapshot.agent.extensionEnabled,
         holdToExplainEnabled:
           siteOverride?.holdToExplainEnabled ?? snapshot.agent.holdToExplainEnabled,

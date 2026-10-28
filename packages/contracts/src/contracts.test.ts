@@ -843,6 +843,7 @@ describe("shared contracts", () => {
       uiMode: "full",
       panelOpacity: 100,
       miniAnswerExpanded: true,
+      miniHudOpen: true,
       starterTemplates: [
         { label: "总结当前页", prompt: "总结当前页面" },
         { label: "提取要点", prompt: "提取当前页面的关键要点" },
