@@ -48,32 +48,55 @@ test("makes a UI-saved Tool discoverable and executable in a new run after grant
     if (results.length === 1) return { name: "call_tool", args: { name: toolName, arguments: {} } };
     return { content: "工具执行完成" };
   };
+  // The harness reads every stored tool call; `getAll()` orders by the string key, so match on
+  // the observation instead of assuming the last row belongs to the run under test.
+  const searches = async () => extension.toolCalls("search_tools");
   try {
     const page = extension.page;
     await page.getByRole("button", { name: "打开 Web Assist" }).click();
     await page.getByRole("textbox", { name: "给 Agent 的指令" }).fill("TOOL_DISCOVERY_DISABLED");
     await page.getByRole("button", { name: "发送指令" }).click();
     await expect(page.getByText("工具未发现", { exact: true })).toBeVisible();
-    const disabledSearch = (await extension.toolCalls("search_tools")).at(-1);
-    expect(disabledSearch?.observation).toContain('"count":0');
+    const disabledSearches = await searches();
+    expect(disabledSearches.length).toBeGreaterThan(0);
+    expect(disabledSearches.some((call) => call.observation?.includes('"count":0'))).toBe(true);
+    expect(disabledSearches.every((call) => !call.observation?.includes(toolName))).toBe(true);
 
     await extension.enableUserScripts();
     await extension.enableEnhancedControl();
+    // Toggling allow-user-scripts restarts the worker; wait until the stored settings carry the
+    // grant before starting the run that has to see the tool.
+    await expect
+      .poll(async () => {
+        const settings = await extension.rpc<{
+          permissions: {
+            enhancedControl: { enabled: boolean };
+            pageExtensions: { enabled: boolean };
+          };
+        }>("settings.get", {});
+        return [
+          settings.permissions.enhancedControl.enabled,
+          settings.permissions.pageExtensions.enabled,
+        ];
+      })
+      .toEqual([true, true]);
     await page.reload();
+    await expect(page.getByRole("button", { name: "打开 Web Assist" })).toBeVisible();
     await page.getByRole("button", { name: "打开 Web Assist" }).click();
     await page.getByRole("textbox", { name: "给 Agent 的指令" }).fill("TOOL_DISCOVERY_ENABLED");
     await page.getByRole("button", { name: "发送指令" }).click();
     await expect
-      .poll(async () => (await extension.toolCalls("search_tools")).at(-1)?.observation)
-      .toContain(toolName);
+      .poll(async () => (await searches()).some((call) => call.observation?.includes(toolName)))
+      .toBe(true);
     await page.getByRole("button", { name: "批准并继续" }).click();
     await expect(page.getByText("工具执行完成", { exact: true })).toBeVisible();
     await expect
-      .poll(async () => (await extension.toolCalls(toolName)).at(-1))
-      .toMatchObject({
-        status: "committed",
-        observation: expect.stringContaining("TECHB_SYNTHETIC"),
-      });
+      .poll(async () =>
+        (await extension.toolCalls(toolName)).some(
+          (call) => call.status === "committed" && call.observation?.includes("TECHB_SYNTHETIC"),
+        ),
+      )
+      .toBe(true);
   } finally {
     delete providerServer.agentResponder;
   }

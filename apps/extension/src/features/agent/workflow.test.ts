@@ -7741,6 +7741,9 @@ describe("AgentWorkflow", () => {
     expect((await workflow.getSnapshot(started.run.id))?.run.status).toBe("aborted");
     expect(await workflow.getPendingApproval(started.run.id)).toBeUndefined();
     expect(dispatchTool).not.toHaveBeenCalled();
+    await expect(
+      workflow.stop(started.run.id, { kind: "user", code: "USER_STOPPED" }),
+    ).resolves.toBeUndefined();
     await expect(workflow.resolveApproval(started.run.id, "approve")).rejects.toThrow();
     await expect(
       database.conversationAutomationStates.get(started.conversation.id),
@@ -7748,6 +7751,67 @@ describe("AgentWorkflow", () => {
       frozen: true,
       stopCode: "USER_STOPPED",
     });
+  });
+
+  it("finishes a concurrent approval quietly when stopping wins before its transition", async () => {
+    const database = createDatabase();
+    const supervisor = await AgentSupervisor.open(database);
+    const dispatchTool = vi.fn();
+    const workflow = new AgentWorkflow({
+      database,
+      supervisor,
+      loadProviderProfile: async () => profile,
+      createProvider: () =>
+        provider([
+          [
+            {
+              type: "tool-call",
+              id: "approval-stop-race",
+              name: "run_js",
+              arguments: { world: "MAIN", code: "document.title" },
+            },
+            { type: "finish", reason: "tool_calls" },
+          ],
+        ]),
+      tools: [enhancedScript],
+      dispatchTool,
+      requiresToolApproval: async () => true,
+      authorizeTool: async (call) =>
+        ToolCallSchema.parse({
+          ...call,
+          approvalGrantId: createId("grant"),
+          status: "approved",
+          updatedAt: 20,
+        }),
+    });
+    const started = await workflow.start({ prompt: "运行脚本", target: target() });
+    await workflow.waitForIdle(started.run.id);
+    let enteredTransition: () => void = () => undefined;
+    let releaseTransition: () => void = () => undefined;
+    const entered = new Promise<void>((resolve) => {
+      enteredTransition = resolve;
+    });
+    const gate = new Promise<void>((resolve) => {
+      releaseTransition = resolve;
+    });
+    const transition = supervisor.transition.bind(supervisor);
+    vi.spyOn(supervisor, "transition").mockImplementation(async (...args) => {
+      if (args[1] === "resumed") {
+        enteredTransition();
+        await gate;
+      }
+      return transition(...args);
+    });
+    const approval = workflow.resolveApproval(started.run.id, "approve");
+    await entered;
+    try {
+      await workflow.stop(started.run.id, { kind: "user", code: "USER_STOPPED" });
+    } finally {
+      releaseTransition();
+    }
+    await expect(approval).resolves.toBeUndefined();
+    expect((await workflow.getSnapshot(started.run.id))?.run.status).toBe("aborted");
+    expect(dispatchTool).not.toHaveBeenCalled();
   });
 
   it("stops a user-approved tool with a live lease and does not resume the model after cancellation", async () => {

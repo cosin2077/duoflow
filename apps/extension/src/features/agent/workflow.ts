@@ -21,6 +21,7 @@ import {
   resolveProviderContextWindow,
   resolveProviderMaxOutputTokens,
   resolveRecentHistoryProjectionBudget,
+  RunTransitionError,
   runAgent,
   SteeringQueue,
   stringifyUntrustedEnvelope,
@@ -3294,6 +3295,16 @@ export class AgentWorkflow {
       const committed = await this.requireSnapshot(runId);
       if (!terminalStatuses.has(committed.run.status) && !approvalController.signal.aborted)
         this.launch(committed, provider, "continue");
+    } catch (error) {
+      if (approvalController.signal.aborted) {
+        if (error === approvalController.signal.reason) return;
+        if (
+          error instanceof RunTransitionError &&
+          (await this.options.supervisor.getRun(runId))?.status === "aborted"
+        )
+          return;
+      }
+      throw error;
     } finally {
       this.approvalExecutions.delete(runId);
       if (approvalConversationId !== undefined)
@@ -3495,6 +3506,9 @@ export class AgentWorkflow {
           await this.automation.freeze(snapshot.conversation.id, request.code);
         return;
       }
+      // Nothing is pending, so a stop that lands after the run already finished (for
+      // example a second click) is a no-op success rather than a request failure.
+      if (terminalStatuses.has(snapshot.run.status)) return;
       // An approval pause deliberately ends the active executor while preserving the pending
       // call. It is still stoppable even though there is no active controller to abort.
       if (!(await this.getPendingApproval(runId)))
