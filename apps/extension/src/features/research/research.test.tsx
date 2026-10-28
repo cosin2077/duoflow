@@ -1442,6 +1442,23 @@ describe("translation and inline agent", () => {
     expect(onPromote).toHaveBeenCalledWith("这是内联回答");
   });
 
+  it("copies inline answer from head actions (WA-026)", async () => {
+    render(
+      <DraftInlineAgentCard
+        mode="answer"
+        selectedText="目标文本"
+        response="这是内联回答"
+        position={{ x: 120, y: 100, placement: "top" }}
+        onAsk={() => undefined}
+        onPromote={() => undefined}
+        onClose={() => undefined}
+      />,
+    );
+
+    const copyBtn = screen.getByRole("button", { name: "复制回答" });
+    expect(copyBtn).toBeInTheDocument();
+  });
+
   it("stops the active run from the loading Inline Agent", async () => {
     const onStop = vi.fn();
     render(

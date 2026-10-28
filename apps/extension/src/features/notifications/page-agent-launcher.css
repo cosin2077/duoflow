@@ -68,7 +68,7 @@
   width: 7px;
   height: 7px;
   border-radius: var(--wa-radius-round);
-  background: var(--af-c, #3b82f6);
+  background: var(--af-c, var(--wa-accent, #5747ee));
   flex: none;
 }
 .af-text {
@@ -148,15 +148,15 @@
   transform-origin: center;
 }
 .af-badge {
-  padding: 3px;
+  padding: 2px;
   background: #fff;
-  color: #1d4ed8;
-  border: 1px solid #dbeafe;
+  color: var(--wa-accent, #5747ee);
+  border: 1px solid var(--wa-accent-soft, #ede9fe);
   border-radius: var(--wa-radius-round);
 
   display: block;
-  width: 22px;
-  height: 22px;
+  width: 16px;
+  height: 16px;
   filter: drop-shadow(0 1px 3px rgba(0, 0, 0, 0.2));
   transform: scale(0);
   transition: transform 0.25s cubic-bezier(0.3, 1.6, 0.5, 1);
@@ -179,7 +179,7 @@
   border-radius: var(--wa-radius-round);
 }
 .af-tools:focus-visible {
-  outline: 2px solid #3b82f6;
+  outline: 2px solid var(--wa-accent, #5747ee);
   outline-offset: -8px;
 }
 .af-approval {
@@ -214,8 +214,8 @@
 }
 .wa-fab-anchor[data-explain-ready] .af-btn {
   box-shadow:
-    0 0 0 3px #dbeafe,
-    0 0 0 5px #3b82f6;
+    0 0 0 3px var(--wa-accent-soft, #ede9fe),
+    0 0 0 5px var(--wa-accent, #5747ee);
 }
 @media (prefers-color-scheme: dark) {
   .af-pill {

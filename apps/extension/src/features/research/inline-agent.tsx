@@ -13,6 +13,8 @@ import {
 } from "@web-assist/contracts";
 import {
   ArrowUpRight,
+  Check,
+  Copy,
   Globe2,
   LoaderCircle,
   Paperclip,
@@ -32,6 +34,7 @@ import { AttachmentDropOverlay, useAttachmentDrop } from "../chat/AttachmentDrop
 import { AttachmentTray, clipboardAttachmentFiles } from "../chat/AttachmentTray";
 import type { ComposerProps } from "../chat/Composer";
 import { ConversationPermission } from "../chat/ConversationPermission";
+import { copyText } from "../chat/conversation-download";
 import type { ConversationDraftController } from "../chat/draft-controller";
 import { type MessageActionResult, MessageList } from "../chat/MessageList";
 import { MessageQueue } from "../chat/MessageQueue";
@@ -146,6 +149,7 @@ export function InlineAgentCard({
   onClose(): void;
 }) {
   const [permissionSaving, setPermissionSaving] = useState(false);
+  const [copied, setCopied] = useState(false);
   const [attachmentError, setAttachmentError] = useState<string>();
   const [pendingAttachments, setPendingAttachments] = useState(0);
   const [followRequest, setFollowRequest] = useState(0);
@@ -322,14 +326,33 @@ export function InlineAgentCard({
         <h2>选区对话，不是当前主会话</h2>
         <span className="wa-inline-head-actions">
           {response ? (
-            <button
-              type="button"
-              aria-label="打开主会话"
-              title="打开主会话"
-              onClick={() => onPromote(response)}
-            >
-              <ArrowUpRight aria-hidden="true" size={15} />
-            </button>
+            <>
+              <button
+                type="button"
+                aria-label={copied ? "已复制" : "复制回答"}
+                title={copied ? "已复制" : "复制回答"}
+                onClick={() =>
+                  void copyText(response).then((ok) => {
+                    setCopied(ok);
+                    if (ok) window.setTimeout(() => setCopied(false), 1_500);
+                  })
+                }
+              >
+                {copied ? (
+                  <Check aria-hidden="true" size={15} />
+                ) : (
+                  <Copy aria-hidden="true" size={15} />
+                )}
+              </button>
+              <button
+                type="button"
+                aria-label="打开主会话"
+                title="在侧栏打开"
+                onClick={() => onPromote(response)}
+              >
+                <ArrowUpRight aria-hidden="true" size={15} />
+              </button>
+            </>
           ) : null}
           <button type="button" aria-label="关闭 Inline Agent" onClick={onClose}>
             <X aria-hidden="true" size={15} />

@@ -91,6 +91,7 @@ import { useConversationApprovalView } from "../features/chat/use-conversation-a
 import { useConversationDraft } from "../features/chat/use-conversation-draft";
 import { useEditorHandoff } from "../features/chat/use-editor-handoff";
 import { CompanionClient } from "../features/companion/client";
+import { anchorToPosition, miniAnswerWidth, positionToAnchor } from "../features/mini-hud/geometry";
 import { MiniHud } from "../features/mini-hud/MiniHud";
 import { PageAgentFab } from "../features/notifications/PageAgentFab";
 import {
@@ -598,6 +599,7 @@ export function PageAgentApp({
   pageUiState: providedPageUiState,
   connectHandoff,
   handoffEnabled,
+  initialDocked,
 }: {
   researchSource?: ResearchSource;
   agentSource?: AgentSource;
@@ -613,6 +615,7 @@ export function PageAgentApp({
   pageUiState?: PageUiState;
   connectHandoff?: ((callbacks: EditorClientCallbacks) => EditorHandoffClient) | undefined;
   handoffEnabled?: boolean | undefined;
+  initialDocked?: boolean | undefined;
 }) {
   const pageUiState = providedPageUiState ?? pageUiStateFor(document);
   const dismissed = useSyncExternalStore(pageUiState.subscribe, pageUiState.snapshot);
@@ -754,6 +757,7 @@ export function PageAgentApp({
   const [panelMaximized, setPanelMaximized] = useState(false);
   const panelMaximizedRef = useRef(false);
   panelMaximizedRef.current = panelMaximized;
+  const [panelDocked, setPanelDocked] = useState(initialDocked ?? false);
   /**
    * Mobile bottom sheet: drag the handle to resize between peek/expanded, or dismiss.
    * `height` is the live value (dvh units) so the finger never lags the sheet.
@@ -774,24 +778,30 @@ export function PageAgentApp({
     width: window.visualViewport?.width ?? window.innerWidth,
     height: window.visualViewport?.height ?? window.innerHeight,
   }));
-  // Review round 1: reserve real layout space beside the panel. The panel is fixed-positioned
-  // so the host document must give way: padding on the scroll root (documentElement), sized to
-  // the panel's overlap with the viewport plus one gutter. The padding holds while the panel is
-  // on screen — including the data-closing exit window — and clears once it actually unmounts,
-  // on maximize (the panel owns the whole viewport), and on narrow viewports.
+  // WA-031: The panel floats over the page by default and does not push page layout.
+  // Layout space on documentElement is only reserved when the user explicitly chooses "dock"
+  // and the panel is positioned at an edge.
   useEffect(() => {
-    if (dismissed || (!open && !closing) || panelMaximized || narrowViewport) return;
+    if (!panelDocked || dismissed || (!open && !closing) || panelMaximized || narrowViewport)
+      return;
+    // Check if the panel is docked at an edge (within 24px of edge)
+    const atRight = pageViewportWidth - (panel.x + panel.width) <= 24;
+    const atLeft = panel.x <= 24;
+    if (!atRight && !atLeft) return;
+
+    // Minimum host page floor raised from 280px to 480px. If remaining width < 480px, switch to overlay.
+    const hostFloor = 480;
+    if (pageViewportWidth - panel.width < hostFloor) return;
+
     const root = document.documentElement;
     const reserve = 12;
-    const onRightHalf = panel.x + panel.width / 2 > pageViewportWidth / 2;
+    const onRightHalf = atRight;
     const property = onRightHalf ? "padding-right" : "padding-left";
     const previous = root.style.getPropertyValue(property);
     const priority = root.style.getPropertyPriority(property);
     const existing =
       Number.parseFloat(window.getComputedStyle(root).getPropertyValue(property)) || 0;
     const overlap = onRightHalf ? pageViewportWidth - panel.x : panel.x + panel.width;
-    // Keep at least 280px of host page so a narrow dashboard does not collapse into vertical text.
-    const hostFloor = 280;
     const capped = Math.max(
       0,
       Math.min(Math.round(overlap + reserve), pageViewportWidth - hostFloor),
@@ -809,6 +819,7 @@ export function PageAgentApp({
       else root.style.removeProperty(property);
     };
   }, [
+    panelDocked,
     dismissed,
     open,
     closing,
@@ -929,8 +940,8 @@ export function PageAgentApp({
   const annotationOperationMarker =
     useRef<ReturnType<typeof beginSelectionOperationMarker>>(undefined);
   const renderer = useMemo(
-    () => createBrowserAnnotationRenderer(shortcuts.highlightEngine),
-    [shortcuts.highlightEngine],
+    () => createBrowserAnnotationRenderer(shortcuts?.highlightEngine ?? "native"),
+    [shortcuts?.highlightEngine],
   );
   const researchAnchorRenderer = useMemo(() => new ResearchAnchorRenderer(), []);
   const tabStatus = useMemo(() => new TabStatusController(document), []);
@@ -944,7 +955,26 @@ export function PageAgentApp({
       setPanelOpacity(readiness.panelOpacity ?? 100);
       if (!miniExpandedSave.current.pending)
         setMiniAnswerExpanded(readiness.miniAnswerExpanded ?? true);
-      if (!miniPositionSave.current.pending) setMiniPosition(readiness.pageLayout?.miniHud ?? null);
+      if (!miniPositionSave.current.pending) {
+        const saved = readiness.pageLayout?.miniHud ?? null;
+        if (saved && typeof chrome !== "undefined" && chrome?.storage?.local) {
+          chrome.storage.local.get("wa:mini-hud-anchor", (result) => {
+            const anchor = result?.["wa:mini-hud-anchor"];
+            if (anchor && typeof anchor.offsetX === "number") {
+              const pos = anchorToPosition(
+                anchor,
+                window.innerWidth,
+                miniAnswerWidth(window.innerWidth),
+              );
+              setMiniPosition(pos);
+            } else {
+              setMiniPosition(saved);
+            }
+          });
+        } else {
+          setMiniPosition(saved);
+        }
+      }
       setDefaultConversationMode(
         readiness.defaultConversationExecutionMode === "inherit"
           ? undefined
@@ -976,7 +1006,7 @@ export function PageAgentApp({
         maxTurns: readiness.maxTurns,
         contextWindow: readiness.contextWindow,
       });
-      setShortcuts(readiness.shortcuts);
+      if (readiness.shortcuts) setShortcuts(readiness.shortcuts);
       if (readiness.pageLayout) {
         const restored: PageLayoutSettings = {};
         if (readiness.pageLayout.panel) {
@@ -997,6 +1027,18 @@ export function PageAgentApp({
   }, [browserExtensionSource]);
   const saveMiniPosition = (position: { left: number; bottom: number } | null) => {
     setMiniPosition(position);
+    if (position) {
+      const anchor = positionToAnchor(
+        position,
+        window.innerWidth,
+        miniAnswerWidth(window.innerWidth),
+      );
+      try {
+        chrome?.storage?.local?.set?.({ "wa:mini-hud-anchor": anchor });
+      } catch {
+        // storage unavailable in tests
+      }
+    }
     if (!publicSettingsSource) return;
     const state = miniPositionSave.current;
     const sequence = ++state.sequence;
@@ -1012,7 +1054,7 @@ export function PageAgentApp({
       .catch(() => {
         if (state.sequence !== sequence) return;
         state.pending = false;
-        pushPageToast("error", "迷你对话位置保存失败，请重试");
+        pushPageToast("error", "迷你助手位置保存失败，请重试");
         void refreshReadiness();
       });
   };
@@ -1033,7 +1075,7 @@ export function PageAgentApp({
       .catch(() => {
         if (state.sequence !== sequence) return;
         state.pending = false;
-        pushPageToast("error", "迷你对话展开状态保存失败，请重试");
+        pushPageToast("error", "迷你助手展开状态保存失败，请重试");
         void refreshReadiness();
       });
   };
@@ -1054,7 +1096,7 @@ export function PageAgentApp({
       .catch(() => {
         if (state.sequence !== sequence) return;
         state.pending = false;
-        pushPageToast("error", "迷你对话开关保存失败，请重试");
+        pushPageToast("error", "迷你助手开关保存失败，请重试");
         void refreshReadiness();
       });
   };
@@ -1376,13 +1418,8 @@ export function PageAgentApp({
       if (!previous) return;
       const toast = pageToastForTransition(previous, run, eventType);
       if (!toast) return;
-      // The open conversation already shows the outcome inline (single error surface).
-      if (
-        panelOpenRef.current &&
-        run.id === selectedRunId.current &&
-        (toast.kind === "error" || toast.kind === "success")
-      )
-        return;
+      // The open conversation already shows the outcome inline (single status/error surface, WA-014).
+      if (panelOpenRef.current && run.id === selectedRunId.current) return;
       setPageToasts((current) => upsertPageToast(current, toast));
     },
     [],
@@ -1496,8 +1533,15 @@ export function PageAgentApp({
     const handleResize = () => {
       if (window.innerWidth <= 480 && inlineAgent) setOpen(false);
       setPanel((current) => {
-        if (panelMaximizedRef.current) return current;
-        const next = clampPanel(current, viewportSize());
+        const viewport = viewportSize();
+        let next = clampPanel(current, viewport);
+        const wasAtRight = pageViewportWidth - (current.x + current.width) <= 48;
+        if (panelDocked && wasAtRight) {
+          next = {
+            ...next,
+            x: Math.max(8, viewport.width - next.width - 8),
+          };
+        }
         if (pageLayout.current.panel) pageLayout.current = { ...pageLayout.current, panel: next };
         return next;
       });
@@ -1554,7 +1598,7 @@ export function PageAgentApp({
     };
     window.addEventListener("resize", handleResize);
     return () => window.removeEventListener("resize", handleResize);
-  }, [inlineAgent]);
+  }, [inlineAgent, pageViewportWidth, panelDocked]);
   useEffect(() => {
     if (inlineAgent && window.innerWidth <= 480) setOpen(false);
   }, [inlineAgent]);
@@ -3804,15 +3848,36 @@ export function PageAgentApp({
           {...(closing && !open ? { "data-closing": "" } : {})}
           style={
             panelMaximized
-              ? {
-                  opacity: panelOpacity / 100,
-                  left: maximizedViewport.x,
-                  top: maximizedViewport.y,
-                  width: maximizedViewport.width,
-                  height: maximizedViewport.height,
-                  right: "auto",
-                  bottom: "auto",
-                }
+              ? window.innerWidth > 480
+                ? {
+                    opacity: panelOpacity / 100,
+                    left: Math.max(
+                      maximizedViewport.x,
+                      maximizedViewport.x +
+                        maximizedViewport.width -
+                        Math.min(
+                          maximizedViewport.width,
+                          Math.max(480, Math.round(maximizedViewport.width * 0.6)),
+                        ),
+                    ),
+                    top: maximizedViewport.y,
+                    width: Math.min(
+                      maximizedViewport.width,
+                      Math.max(480, Math.round(maximizedViewport.width * 0.6)),
+                    ),
+                    height: maximizedViewport.height,
+                    right: "auto",
+                    bottom: "auto",
+                  }
+                : {
+                    opacity: panelOpacity / 100,
+                    left: maximizedViewport.x,
+                    top: maximizedViewport.y,
+                    width: maximizedViewport.width,
+                    height: maximizedViewport.height,
+                    right: "auto",
+                    bottom: "auto",
+                  }
               : window.innerWidth > 480
                 ? {
                     opacity: panelOpacity / 100,
@@ -4322,9 +4387,19 @@ export function PageAgentApp({
             }}
             onClose={closePanel}
             maximized={panelMaximized}
+            docked={panelDocked}
+            onToggleDocked={() => setPanelDocked((d) => !d)}
             onToggleMaximized={() => {
               setPanelInteraction(undefined);
-              if (panelMaximized) setPanel((current) => clampPanel(current, viewportSize()));
+              if (panelMaximized) {
+                setPanel((current) => {
+                  const next = clampPanel(current, viewportSize());
+                  if (pageLayout.current.panel) {
+                    pageLayout.current = { ...pageLayout.current, panel: next };
+                  }
+                  return next;
+                });
+              }
               setPanelMaximized((value) => !value);
             }}
             onHeaderPointerDown={(event) => {

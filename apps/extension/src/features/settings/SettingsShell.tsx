@@ -375,7 +375,7 @@ export function SettingsShell({
                       aria-pressed={settings.agent.uiMode === mode}
                       onClick={() => patch({ agent: { uiMode: mode } })}
                     >
-                      {mode === "full" ? "完整面板" : "迷你对话"}
+                      {mode === "full" ? "完整面板" : "迷你助手"}
                     </button>
                   ))}
                   {settings.agent.uiMode === "mini" ? <span>所有网页都改用这种界面</span> : null}
