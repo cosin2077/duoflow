@@ -13,3 +13,4 @@ output/playwright/
 .env.*
 !.env.example
 apps/extension/output/
+.playwright-mcp/

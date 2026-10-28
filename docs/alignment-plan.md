@@ -48,7 +48,7 @@
 ## 4. 扩展原生增强（油猴做不到的）
 
 - 侧栏常驻聊天（§2）；`chrome.sidePanel.open` 绑定右键菜单/快捷键。
-- Options 全屏页改为左侧导航工作台（见 [ui-review.md](../ui-review.md) 建议 1），而非居中弹窗。
+- Options 全屏页改为左侧导航工作台（见 [ui-review.md](reviews/ui-review.md) 建议 1），而非居中弹窗。
 - 状态仪表盘红黄绿徽标、可点击跳转到对应配置。
 - `chrome.webRequest`/CDP 能力在设置里显式开关与权限引导。
 
