@@ -304,3 +304,16 @@
 
 **已验证**：两仓库 `pnpm audit` 与 `pnpm audit --prod` 均为 0 漏洞（基线 30 漏洞 / 9 high）；扩展仓库 `pnpm typecheck`、`pnpm test` 全绿；服务端仓库 `pnpm typecheck`、`pnpm test`、`pnpm build` 通过。API Key 仍以明文保存在 `chrome.storage.local`，未做静态加密，详见 [security](docs/security.md)。未做真机 Chrome 与真实 Provider 网络验收。
 
+### WP7 设置页、options、快捷键与首次使用引导（2026-10）
+
+- WA-053：options 入口在 `entrypoints/options/index.html` 声明 `manifest.open_in_tab=true`（构建产物 `options_ui.open_in_tab === true`）。油猴没有 options 页，属原生新增。
+- WA-012：Chrome commands 建议键 `_execute_action` = Alt+Shift+W（mac Command+Shift+Y）、`toggle-agent` 由 Alt+Shift+X 改为 Alt+Shift+A（mac Command+Shift+S），描述统一中文；设置页新增「浏览器快捷键」块，展示 `chrome.commands.getAll()` 当前绑定并跳转 `chrome://extensions/shortcuts`。**偏离油猴基线**：面板快捷键默认值由 `a` 改为 `alt+a`（`packages/contracts` ShortcutSettingsSchema，仅影响未自定义的新装用户，已登记 settings-parity 测试的 INTENTIONAL 例外表）。
+- WA-062：页内快速设置「打开完整设置」改走 `extension.url.open` 直达 options 标签页；`openExtensionSurface` 的全局行为不变。
+- WA-019 / UX-009：完整设置按「基础/行为/高级」三组重排（分组标题仅在 options 浏览态显示，搜索与侧栏按类目过滤时隐藏）；Provider 协议、API Base 补一句人话说明；侧栏设置分区间距 24px，sticky 头部沿用既有 `.wa-settings-discovery`。
+- WA-021：「服务：未连接（可选）」改为中性文案「可选，不用管」（颜色本就为 muted 中性色，未改 CSS）。
+- WA-022：API Base 键入中间态不再落盘——防抖保存与失焦校验统一使用 `isPlausibleBaseUrl`（要求 http/https、主机名带点、localhost 或 IPv6 字面量）。
+- WA-039：设置页新增「关于」分区，显示版本、buildId 与 commit（读取构建期 `build-info.json`，读取失败只显示版本号）。
+- WA-060：源码 tab 在权限未开启时渲染中性空状态与「开启页面源码权限」按钮，只有真实失败才用错误色（新增 `.wa-source-empty`）。
+- WA-043：新增 `entrypoints/welcome/**` 欢迎页（独立 CSS），`onInstalled(reason === "install")` 时打开；内联模型配置复用 `settings.provider.save/test` 通道；三个示例任务复制指令并打开侧栏；说明调试黄条。属原生新增，油猴无此页。
+- WA-011（说明文案部分）：「浏览器控制」权限说明与欢迎页均解释调试黄条（任务结束或空闲约 30 秒自动消失）；attach/detach 行为由 WP3 完成。
+
