@@ -2,6 +2,12 @@
 
 当前基线见 [alignment](docs/alignment.md)：上游 `7ad6548e6678b47423d71118936c59d99dd37b89`（油猴 Client 0.83.0 / Server 0.23.0），扩展 0.83.0。以下按日期保留各轮实际执行的命令与结论，较早轮次里的基线原文只代表那一轮。
 
+## 2026-10-28 Mini HUD 显隐持久化
+
+对齐上游 HEAD `80582db` 的 `miniHudOpen`（该提交在固定基线 7ad6548 之后，仅此一处油猴功能增量）。改动：contracts `miniHudOpen` 默认 true；public settings 读取/补丁/投影与 background 两处 readiness、`ReadinessSchema` 同步暴露；`PageAgentApp` 的 FAB/快捷键切换、`openSurface`、`changeUiMode(→mini)` 持久化显隐（失败回滚并提示"迷你对话开关保存失败，请重试"），`refreshReadiness` 跟随持久化值，移除页面内存 `miniAutoOpened`。
+
+验证（本机）：`vitest run src/app/PageAgentApp.test.tsx` 106/106，其中新增 3 例——切换持久化且后续刷新保持隐藏、持久化转 true 时重新显示（跨标签）、保存失败保持可见；`contracts` 74/74（全量默认值 fixture 补 `miniHudOpen: true`）；extension 全量 290 文件 / 2999 用例通过；contracts 与 extension `typecheck` 通过。`biome check` 对 `PageAgentApp.tsx` 报 1654 行折行格式问题，经 `git stash` 对照确认 main 上已存在，与本改动无关，未处理。未运行 Playwright e2e 与真实浏览器手测。
+
 ## 2026-10-23 提交前回归修复
 
 2026-10-23 提交前回归修复。范围包含 `cd0fbbe` 之后的 5 个本地提交及现有工作区改动；该轮上游固定在 `515c4a4`。本机只有当前 Codex 执行源码写入，Paseo 交叉审阅限定只读。
