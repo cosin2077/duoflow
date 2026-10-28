@@ -78,6 +78,39 @@ describe("popover reduced motion", () => {
     );
     expect(block).not.toBeNull();
   });
+
+  it("disables execution trace height transitions under reduced motion (WA-065)", () => {
+    const block = tokens.match(
+      /@media\s*\(prefers-reduced-motion:\s*reduce\)\s*\{[\s\S]*?\.wa-execution-trace,\s*\.wa-execution-trace-body,\s*\.wa-execution-trace-detail\s*\{[^}]*transition:\s*none/u,
+    );
+    expect(block).not.toBeNull();
+  });
+});
+
+describe("execution trace height transition (WA-065)", () => {
+  it("uses grid-template-rows 0fr/1fr for collapsible height transition", () => {
+    expect(tokens).toMatch(/\.wa-execution-trace\s*\{[\s\S]*?display:\s*grid/u);
+    expect(tokens).toMatch(/\.wa-execution-trace\s*\{[\s\S]*?grid-template-rows:\s*auto 1fr/u);
+    expect(tokens).toMatch(
+      /\.wa-execution-trace\s*\{[\s\S]*?transition:\s*grid-template-rows 180ms var\(--wa-ease-out\)/u,
+    );
+    expect(tokens).toMatch(
+      /\.wa-execution-trace\.is-collapsed\s*\{[\s\S]*?grid-template-rows:\s*auto 0fr/u,
+    );
+    expect(tokens).toMatch(/\.wa-execution-trace-body\s*\{[\s\S]*?min-height:\s*0/u);
+    expect(tokens).toMatch(/\.wa-execution-trace-body\s*\{[\s\S]*?overflow:\s*hidden/u);
+  });
+});
+
+describe("narrow container action menu folding (WA-051)", () => {
+  it("folds header icons into more menu when container is 420px or less", () => {
+    expect(tokens).toMatch(
+      /@container\s*\(max-width:\s*420px\)\s*\{[\s\S]*?\.wa-header-action-menu > \.wa-more-button\s*\{[^}]*display:\s*inline-grid/u,
+    );
+    expect(tokens).toMatch(
+      /@container\s*\(max-width:\s*420px\)\s*\{[\s\S]*?\.wa-header-action-menu > \.wa-action-inline\s*\{[^}]*display:\s*none/u,
+    );
+  });
 });
 
 describe("page settings shell icons", () => {

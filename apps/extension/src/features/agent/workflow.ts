@@ -768,7 +768,7 @@ function normalizeConversationTitle(value: string): string {
     .slice(0, CONVERSATION_TITLE_MAX_LENGTH);
 }
 
-function deriveConversationTitleFromUserText(value: string): string {
+export function deriveConversationTitleFromUserText(value: string): string {
   const text = String(value || "")
     .replace(/```[\s\S]*?```/gu, " ")
     .replace(/!\[[^\]]*\]\([^)]*\)/gu, " ")

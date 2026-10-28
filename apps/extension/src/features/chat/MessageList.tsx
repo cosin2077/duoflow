@@ -710,14 +710,14 @@ export function MessageList({
                         copiedId === message.id
                           ? "已复制"
                           : copyFailedId === message.id
-                            ? "复制失败，已选中文本，请按 Ctrl+C"
+                            ? "复制失败，请手动选中文本复制"
                             : "复制这条消息"
                       }
                       title={
                         copiedId === message.id
                           ? "已复制"
                           : copyFailedId === message.id
-                            ? "复制失败，已选中文本，请按 Ctrl+C"
+                            ? "复制失败，请手动选中文本复制"
                             : "复制"
                       }
                       className={
@@ -749,7 +749,7 @@ export function MessageList({
                     </button>
                     {copyFailedId === message.id ? (
                       <span className="wa-copy-failed-hint" role="status">
-                        复制失败，已选中文本，请按 Ctrl+C
+                        复制失败，请手动选中文本复制
                       </span>
                     ) : null}
                     {message.role === "assistant" && onSpeak ? (

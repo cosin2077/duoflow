@@ -72,6 +72,7 @@ import {
 } from "../features/chat/editor-handoff-client";
 import { projectHistoryForDisplay } from "../features/chat/history-display";
 import {
+  calculateWidePanel,
   clampLauncher,
   clampPanel,
   clampSheetDragHeight,
@@ -3849,26 +3850,21 @@ export function PageAgentApp({
           style={
             panelMaximized
               ? window.innerWidth > 480
-                ? {
-                    opacity: panelOpacity / 100,
-                    left: Math.max(
-                      maximizedViewport.x,
-                      maximizedViewport.x +
-                        maximizedViewport.width -
-                        Math.min(
-                          maximizedViewport.width,
-                          Math.max(480, Math.round(maximizedViewport.width * 0.6)),
-                        ),
-                    ),
-                    top: maximizedViewport.y,
-                    width: Math.min(
-                      maximizedViewport.width,
-                      Math.max(480, Math.round(maximizedViewport.width * 0.6)),
-                    ),
-                    height: maximizedViewport.height,
-                    right: "auto",
-                    bottom: "auto",
-                  }
+                ? (() => {
+                    const wide = calculateWidePanel({
+                      width: maximizedViewport.width,
+                      height: maximizedViewport.height,
+                    });
+                    return {
+                      opacity: panelOpacity / 100,
+                      left: maximizedViewport.x + wide.x,
+                      top: maximizedViewport.y + wide.y,
+                      width: wide.width,
+                      height: wide.height,
+                      right: "auto",
+                      bottom: "auto",
+                    };
+                  })()
                 : {
                     opacity: panelOpacity / 100,
                     left: maximizedViewport.x,

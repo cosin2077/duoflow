@@ -3652,6 +3652,37 @@ describe("PageAgentApp agent workflow", () => {
     expect(screen.getByRole("region", { name: "页面通知" })).toBeInTheDocument();
   });
 
+  it("does not show toast when the panel is already open for the active run (WA-014)", async () => {
+    const running = session("running", ["检查页面"]);
+    const completed: AgentSessionSnapshot = {
+      ...running,
+      run: AgentRunSchema.parse({
+        ...running.run,
+        status: "completed",
+        revision: running.run.revision + 1,
+        eventSequence: running.run.eventSequence + 1,
+      }),
+    };
+    let publish: (run: typeof running.run) => void = () => undefined;
+    const source = agentSource({
+      current: vi.fn(async () => running),
+      list: vi.fn(async () => [running]),
+      get: vi.fn(async () => completed),
+      subscribe(listener) {
+        publish = listener;
+        return () => undefined;
+      },
+    });
+
+    render(<PageAgentApp agentSource={source} />);
+    await userEvent.setup().click(await screen.findByRole("button", { name: "打开 Web Assist" }));
+    expect(await screen.findByRole("region", { name: "Web Assist 对话" })).toBeInTheDocument();
+
+    act(() => publish(completed.run));
+
+    expect(screen.queryByText("Agent 任务已完成")).not.toBeInTheDocument();
+  });
+
   it("shows a recovery toast for a live runtime_recovered event without a status change", async () => {
     const running = session("running", ["检查页面"]);
     const recovered = AgentRunSchema.parse({

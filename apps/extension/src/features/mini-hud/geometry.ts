@@ -93,6 +93,20 @@ export function miniAnswerPosition(input: {
         const roomLeft = input.focusedRect.left - answerWidth - MINI_ANSWER_GAP;
         if (roomLeft >= MINI_VIEWPORT_MARGIN) {
           left = Math.round(roomLeft);
+        } else {
+          const roomRight =
+            input.viewport.width - (input.focusedRect.right + MINI_ANSWER_GAP) - answerWidth;
+          if (roomRight >= MINI_VIEWPORT_MARGIN) {
+            left = Math.round(input.focusedRect.right + MINI_ANSWER_GAP);
+          } else {
+            const roomBelow =
+              input.viewport.height -
+              (input.focusedRect.bottom + MINI_ANSWER_GAP) -
+              input.answerHeight;
+            if (roomBelow >= MINI_VIEWPORT_MARGIN) {
+              top = Math.round(input.focusedRect.bottom + MINI_ANSWER_GAP);
+            }
+          }
         }
       }
     }
