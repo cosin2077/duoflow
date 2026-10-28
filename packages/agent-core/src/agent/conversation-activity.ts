@@ -45,8 +45,10 @@ export function setConversationActivity(
   now = Date.now(),
 ): ConversationActivityState | undefined {
   if (phaseInput === "idle") return undefined;
+  // The elapsed clock belongs to the run, not to the current phase: keeping the earliest start
+  // time makes "已用" grow monotonically instead of jumping back when the phase changes.
   const startedAt =
-    previous?.phase === phaseInput
+    previous !== undefined && previous.startedAt > 0
       ? previous.startedAt
       : Number.isFinite(now)
         ? Math.max(0, now)

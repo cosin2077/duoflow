@@ -1630,9 +1630,11 @@ describe("AgentWorkflow", () => {
     const database = createDatabase();
     const supervisor = await AgentSupervisor.open(database);
     const phases: string[] = [];
+    const details: string[] = [];
     const unsubscribe = supervisor.subscribeSnapshots((_run, event) => {
       if (event.type === "activity_changed" && typeof event.payload.phase === "string") {
         phases.push(event.payload.phase);
+        if (typeof event.payload.detail === "string") details.push(event.payload.detail);
       }
     });
     const workflow = new AgentWorkflow({
@@ -1655,7 +1657,10 @@ describe("AgentWorkflow", () => {
     await workflow.waitForIdle(started.run.id);
     unsubscribe();
 
-    expect(phases).toEqual(["preparing", "requesting", "streaming"]);
+    // Streaming is republished whenever the model switches from thinking to answering, so the
+    // status text matches what is actually happening.
+    expect(phases).toEqual(["preparing", "requesting", "streaming", "streaming"]);
+    expect(details).toEqual(["准备上下文", "等待模型响应", "模型正在思考", "模型正在生成回复"]);
     await expect(supervisor.getRun(started.run.id)).resolves.toMatchObject({
       status: "completed",
     });
@@ -1846,6 +1851,93 @@ describe("AgentWorkflow", () => {
         expect.objectContaining({ role: "assistant", runOutcome: "aborted", status: "complete" }),
       ]),
     });
+  });
+
+  it("treats a stop that races the run's own completion as a successful no-op", async () => {
+    const database = createDatabase();
+    const supervisor = await AgentSupervisor.open(database);
+    // Two explicit signals, both resolved from inside the stream itself. `streamSuspended` only
+    // resolves after the suspension point is armed, so the test never releases a stream that is
+    // not waiting yet (a timing-dependent no-op that used to hang until the 15s test timeout).
+    const streamSuspended = Promise.withResolvers<void>();
+    const streamRelease = Promise.withResolvers<void>();
+    const workflow = new AgentWorkflow({
+      database,
+      supervisor,
+      loadProviderProfile: async () => profile,
+      createProvider: () => ({
+        profile,
+        async *stream() {
+          yield { type: "text" as const, delta: "最终答复" };
+          streamSuspended.resolve();
+          await streamRelease.promise;
+          yield { type: "finish", reason: "stop" };
+        },
+      }),
+      tools: [],
+      dispatchTool: vi.fn(),
+    });
+    const started = await workflow.start({ prompt: "执行任务", target: target() });
+    await streamSuspended.promise;
+
+    // Reproduce the original `completed → aborted` race without polling the database from
+    // inside a hook (that polling is what made the earlier version flaky): the stop's first
+    // read is handed a stale `running` snapshot while the run actually finishes on its own
+    // before the transactional re-read.
+    const completed = Promise.withResolvers<void>();
+    const unsubscribe = supervisor.subscribeSnapshots((run, event) => {
+      if (run.id === started.run.id && event.type === "completed") completed.resolve();
+    });
+    const realGetRun = supervisor.getRun.bind(supervisor);
+    let raceArmed = true;
+    // Snapshot the conversation once the run has finished on its own: from here on, the stop
+    // must not touch it any more.
+    let afterCompletion: { revision?: number; updatedAt?: number } | undefined;
+    supervisor.getRun = async (id) => {
+      const current = await realGetRun(id);
+      if (!raceArmed) return current;
+      raceArmed = false;
+      streamRelease.resolve();
+      await completed.promise;
+      afterCompletion = await database.conversations.get(started.conversation.id);
+      return current;
+    };
+    const realTransition = supervisor.transition.bind(supervisor);
+    const abortedAttempts: string[] = [];
+    supervisor.transition = (id, type, payload) => {
+      if (type === "aborted") abortedAttempts.push(type);
+      return realTransition(id, type, payload);
+    };
+    try {
+      await expect(
+        workflow.stop(started.run.id, { kind: "user", code: "USER_STOPPED" }),
+      ).resolves.toBeUndefined();
+      await workflow.waitForIdle(started.run.id);
+    } finally {
+      unsubscribe();
+    }
+
+    await expect(workflow.getSnapshot(started.run.id)).resolves.toMatchObject({
+      run: { status: "completed" },
+      messages: expect.arrayContaining([
+        expect.objectContaining({ role: "assistant", content: "最终答复" }),
+      ]),
+    });
+    await expect(
+      database.runEvents.where("runId").equals(started.run.id).toArray(),
+    ).resolves.toEqual(expect.not.arrayContaining([expect.objectContaining({ type: "aborted" })]));
+    // The stop noticed the completed run on its own instead of relying on a rejected
+    // transition, so the UI never saw a failure for a click the user made.
+    expect(abortedAttempts).toEqual([]);
+    // "Terminal means no operation": no automation freeze, no conversation bump after the run
+    // finished on its own.
+    await expect(
+      database.conversationAutomationStates.get(started.conversation.id),
+    ).resolves.toBeUndefined();
+    expect(afterCompletion).toBeDefined();
+    const after = await database.conversations.get(started.conversation.id);
+    expect(after?.revision).toBe(afterCompletion?.revision);
+    expect(after?.updatedAt).toBe(afterCompletion?.updatedAt);
   });
 
   it("records a programmatic stop without freezing conversation automation", async () => {

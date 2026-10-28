@@ -2,9 +2,17 @@ import type { DomainErrorCode } from "@web-assist/contracts";
 
 const MAX_ERROR_BODY_BYTES = 2_048;
 
+/**
+ * Transport-level failures that no amount of retrying can fix by itself: a wrong API base,
+ * a DNS miss, or an offline browser. They carry their own retry budget so a typo in the
+ * settings does not turn into six backoff attempts over ten minutes.
+ */
+export type ProviderFailureKind = "network" | "dns";
+
 export class ProviderStreamError extends Error {
   readonly code: Extract<DomainErrorCode, "PROVIDER_ERROR" | "ABORTED">;
   readonly retryable: boolean;
+  readonly failureKind?: ProviderFailureKind;
   readonly timeoutPhase?: "response_start" | "pre_output" | "stream_idle";
   readonly status?: number;
   readonly retryAfterMs?: number;
@@ -33,12 +41,14 @@ export class ProviderStreamError extends Error {
       eventCount?: number;
       charCount?: number;
       providerDetails?: Readonly<Record<string, unknown>>;
+      failureKind?: ProviderFailureKind;
     },
   ) {
     super(message);
     this.name = "ProviderStreamError";
     this.code = code;
     this.retryable = retryable;
+    if (metadata?.failureKind !== undefined) this.failureKind = metadata.failureKind;
     if (timeoutPhase !== undefined) this.timeoutPhase = timeoutPhase;
     if (metadata?.status !== undefined) this.status = metadata.status;
     if (metadata?.retryAfterMs !== undefined) this.retryAfterMs = metadata.retryAfterMs;
@@ -99,10 +109,57 @@ export function parseContextWindowUsage(
   return { requestedTokens, promptTokens, completionTokens };
 }
 
+const DNS_FAILURE =
+  /\bENOTFOUND\b|\bEAI_AGAIN\b|\bERR_NAME_NOT_RESOLVED\b|dns|name not resolved|getaddrinfo/i;
+const NETWORK_FAILURE =
+  /failed to fetch|fetch failed|networkerror|network error|ERR_CONNECTION|ERR_INTERNET_DISCONNECTED|\bECONN(?:REFUSED|RESET|ABORTED)\b|\bEHOSTUNREACH\b|\bENETUNREACH\b|socket hang up|certificate/i;
+
+/**
+ * Classifies a transport failure that never reached the provider. Returning `undefined`
+ * keeps the caller's existing generic handling. Abort stays an abort, never a network fault.
+ */
+export function classifyTransportFailure(
+  error: unknown,
+): { kind: ProviderFailureKind; message: string } | undefined {
+  if (error instanceof ProviderStreamError) return undefined;
+  if (error instanceof DOMException && error.name === "AbortError") return undefined;
+  const candidate = error as { name?: unknown; message?: unknown; cause?: unknown } | undefined;
+  const message = [
+    candidate?.message,
+    (candidate?.cause as { message?: unknown } | undefined)?.message,
+  ]
+    .filter((value): value is string => typeof value === "string" && value.trim().length > 0)
+    .join(" · ");
+  const name = typeof candidate?.name === "string" ? candidate.name : "";
+  if (!message && !name) return undefined;
+  const haystack = `${name} ${message}`;
+  const isTypeError = name === "TypeError" || name === "NetworkError";
+  if (!isTypeError && !DNS_FAILURE.test(haystack) && !NETWORK_FAILURE.test(haystack))
+    return undefined;
+  if (DNS_FAILURE.test(haystack)) return { kind: "dns", message: message || name };
+  if (NETWORK_FAILURE.test(haystack)) return { kind: "network", message: message || name };
+  return undefined;
+}
+
 export function normalizeProviderError(error: unknown): ProviderStreamError {
   if (error instanceof ProviderStreamError) return error;
   if (error instanceof DOMException && error.name === "AbortError") {
     return new ProviderStreamError("ABORTED", "The model request was aborted");
+  }
+  const transport = classifyTransportFailure(error);
+  if (transport) {
+    // A wrong API base or an offline browser fails the same way every time, so the run may
+    // try once more and then stop with a message the user can act on.
+    const detail = transport.message.trim().slice(0, 300);
+    return new ProviderStreamError(
+      "PROVIDER_ERROR",
+      transport.kind === "dns"
+        ? `无法解析模型服务地址（DNS）：${detail || "域名不存在"}`
+        : `无法连接模型服务（网络）：${detail || "网络不可用"}`,
+      true,
+      undefined,
+      { failureKind: transport.kind },
+    );
   }
   return new ProviderStreamError("PROVIDER_ERROR", "The model provider request failed", true);
 }

@@ -2,6 +2,7 @@ import "@testing-library/jest-dom/vitest";
 
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { normalizeProviderError } from "@web-assist/agent-core";
 import {
   AnnotationRecordSchema,
   CanonicalMessageSchema,
@@ -67,6 +68,39 @@ describe("editor handoff recovery", () => {
     expect(screen.queryByRole("textbox", { name: "给 Agent 的指令" })).not.toBeInTheDocument();
     await userEvent.setup().click(button);
     expect(retry).toHaveBeenCalledOnce();
+  });
+
+  it("keeps a way out when the handoff port dropped and the composer is hidden", async () => {
+    const { conversationId, controller } = createDraftTestHarness();
+    const onReconnectEditor = vi.fn();
+    const onContinueElsewhere = vi.fn();
+    render(
+      <ChatShell
+        conversationId={conversationId}
+        draftController={controller}
+        messages={[]}
+        status="created"
+        onSend={vi.fn()}
+        editorDisabled
+        editorBusy
+        editorNotice="与另一界面的草稿连接已断开。"
+        onReconnectEditor={onReconnectEditor}
+        continueLabel="在这里继续"
+        onContinueElsewhere={onContinueElsewhere}
+      />,
+    );
+
+    expect(screen.queryByRole("textbox", { name: "给 Agent 的指令" })).not.toBeInTheDocument();
+    const notice = screen
+      .getByText("与另一界面的草稿连接已断开。")
+      .closest(".wa-editor-handoff-notice");
+    if (!(notice instanceof HTMLElement)) throw new Error("handoff notice is missing");
+    const user = userEvent.setup();
+    // Both exits stay clickable even though the editor reports "busy".
+    await user.click(within(notice).getByRole("button", { name: "重新连接" }));
+    expect(onReconnectEditor).toHaveBeenCalledOnce();
+    await user.click(within(notice).getByRole("button", { name: "在这里继续" }));
+    expect(onContinueElsewhere).toHaveBeenCalledOnce();
   });
 
   it("switches to mini chat without an extra word space in the accessible name", async () => {
@@ -209,6 +243,49 @@ function ConversationSwitchingComposer() {
     </>
   );
 }
+
+describe("run error bar", () => {
+  it("keeps a raw transport failure out of the alert and behind 详情", async () => {
+    // The real pipeline: transport TypeError → normalizeProviderError → presentError → bar.
+    const error = normalizeProviderError(new TypeError("Failed to fetch")).message;
+    const onOpenSettings = vi.fn();
+    const user = userEvent.setup();
+    render(
+      <DraftChatShell
+        messages={[]}
+        status="failed"
+        error={error}
+        onOpenSettings={onOpenSettings}
+        onSend={() => undefined}
+      />,
+    );
+
+    const alert = screen.getByRole("alert");
+    // Only the Chinese summary and hint are visible; the English text is not.
+    expect(alert).toHaveTextContent("网络连接失败");
+    expect(alert).not.toHaveTextContent("Failed to fetch");
+    expect(within(alert).getByText("网络连接失败")).toBeVisible();
+    expect(within(alert).getByText(/请检查网络/)).toBeVisible();
+
+    await user.click(within(alert).getByRole("button", { name: "详情" }));
+    expect(within(alert).getByText(/Failed to fetch/)).toBeVisible();
+    await user.click(within(alert).getByRole("button", { name: "打开模型设置" }));
+    expect(onOpenSettings).toHaveBeenCalledOnce();
+  });
+
+  it("reduces a DNS failure to a summary that points at the settings", async () => {
+    const error = normalizeProviderError(
+      new TypeError("Failed to fetch", {
+        cause: new Error("getaddrinfo ENOTFOUND invalid.example"),
+      }),
+    ).message;
+    render(<DraftChatShell messages={[]} status="failed" error={error} onSend={() => undefined} />);
+
+    const alert = screen.getByRole("alert");
+    expect(alert).toHaveTextContent("无法解析模型服务地址");
+    expect(alert).not.toHaveTextContent("ENOTFOUND");
+  });
+});
 
 function DraftChatShell(props: Omit<ChatShellProps, "conversationId" | "draftController">) {
   const harness = useMemo(createDraftTestHarness, []);
@@ -357,6 +434,7 @@ describe("Composer", () => {
 
     expect(onSend).not.toHaveBeenCalled();
     expect(onQueue).toHaveBeenCalledWith("先看第二段");
+    // No stop handler here, so the status stays a disabled button rather than split text.
     expect(screen.getByRole("button", { name: "任务运行中" })).toBeDisabled();
   });
 
@@ -735,12 +813,12 @@ describe("MessageList", () => {
       container.querySelectorAll(".wa-message")[2]?.querySelector(".wa-execution-trace"),
     ).toBeNull();
     expect(screen.queryByText("工具结果")).not.toBeInTheDocument();
-    expect(screen.getByText("成功")).toBeVisible();
+    expect(screen.getByText("已完成 · 用时 3.0s")).toBeVisible();
     expect(screen.getByText("1 次调用 · 1.3s")).toBeVisible();
     expect(screen.queryByText("page_snapshot")).not.toBeVisible();
 
     await user.click(screen.getByRole("button", { name: "展开执行过程" }));
-    expect(screen.getByText("整次 3.0s")).toBeVisible();
+    expect(screen.getAllByText("整次任务 3.0s").length).toBeGreaterThan(0);
     expect(screen.getByText("page_snapshot")).toBeVisible();
     expect(screen.getAllByText("获取页面快照")).toHaveLength(2);
 
@@ -774,7 +852,7 @@ describe("MessageList", () => {
     });
     const { container } = render(<MessageList messages={[assistant, result]} />);
 
-    expect(container.querySelector(".wa-execution-trace-status")).toHaveTextContent("成功");
+    expect(container.querySelector(".wa-execution-trace-status")).toHaveTextContent("已完成");
     expect(container.querySelector('[data-status="completed"]')).toBeInTheDocument();
     expect(container.querySelector('[data-status="uncertain"]')).not.toBeInTheDocument();
   });
@@ -1532,7 +1610,7 @@ describe("ChatShell", () => {
     expect(onQueue).not.toHaveBeenCalled();
   });
 
-  it("shows reasoning live, then renders content deltas incrementally (fake stream)", () => {
+  it("keeps streamed reasoning collapsed and renders content deltas incrementally", () => {
     const user = message("user", "介绍杭州");
     const base = message("assistant", "");
     const frame = (content: string, reasoning: string) =>
@@ -1545,14 +1623,15 @@ describe("ChatShell", () => {
     };
     const view = render(<DraftChatShell messages={[user, frame("", "先想想杭州的")]} {...props} />);
     expect(screen.getByText("思考中…")).toBeInTheDocument();
-    const live = () => document.querySelector(".wa-execution-trace-detail.is-live");
-    expect(live()).toHaveTextContent("先想想杭州的");
-    expect(live()).toBeVisible();
+    // WA-024: the reasoning body is available but not shown by default; models often reason in
+    // another language, and an open pane pushed the answer out of view.
+    const details = () => document.querySelector(".wa-execution-trace-detail.is-live");
+    expect(details()).not.toBeVisible();
 
     view.rerender(
       <DraftChatShell messages={[user, frame("", "先想想杭州的历史与西湖。")]} {...props} />,
     );
-    expect(live()).toHaveTextContent("先想想杭州的历史与西湖。");
+    expect(details()).toHaveTextContent("先想想杭州的历史与西湖。");
 
     const chunks = ["杭州", "是浙江", "省会，", "以西湖闻名。"];
     let content = "";
@@ -1641,12 +1720,26 @@ describe("ChatShell", () => {
     const textbox = await screen.findByRole("textbox", { name: "给 Agent 的补充指令" });
     const composer = textbox.closest(".wa-composer");
     if (!(composer instanceof HTMLElement)) throw new Error("composer fixture is missing");
+    // One stop control, and the running state is now text rather than a second clickable stop.
+    expect(within(composer).getByText("任务运行中")).toBeVisible();
+    expect(
+      within(composer).queryByRole("button", { name: "任务运行中，点击停止" }),
+    ).not.toBeInTheDocument();
     const stop = within(composer).getByRole("button", { name: "停止当前任务" });
     await user.click(stop);
     expect(onStop).toHaveBeenCalledOnce();
-    // The running status label is also a stop control (round 3).
-    await user.click(within(composer).getByRole("button", { name: "任务运行中，点击停止" }));
-    expect(onStop).toHaveBeenCalledTimes(2);
+    // The running status is a status, not a second control that stops the task on click.
+    expect(within(composer).queryByRole("button", { name: /任务运行中/ })).not.toBeInTheDocument();
+  });
+
+  it("greys out the send control when there is nothing to send", async () => {
+    const onSend = vi.fn();
+    render(<DraftComposer onSend={onSend} />);
+
+    const send = await screen.findByRole("button", { name: "发送指令" });
+    expect(send).toBeDisabled();
+    await userEvent.setup().click(send);
+    expect(onSend).not.toHaveBeenCalled();
   });
 
   it("opens a secondary confirmation dialog when confirmStop is true, and stops on confirmation", async () => {
@@ -1664,16 +1757,51 @@ describe("ChatShell", () => {
     );
     const stop = await screen.findByRole("button", { name: "停止当前任务" });
     await user.click(stop);
-    expect(screen.getByText("确认停止当前任务？已生成内容和未发送附件会保留。")).toBeInTheDocument();
+    expect(
+      screen.getByText("确认停止当前任务？已生成内容和未发送附件会保留。"),
+    ).toBeInTheDocument();
     expect(onStop).not.toHaveBeenCalled();
 
     await user.click(screen.getByRole("button", { name: "取消" }));
-    expect(screen.queryByText("确认停止当前任务？已生成内容和未发送附件会保留。")).not.toBeInTheDocument();
+    expect(
+      screen.queryByText("确认停止当前任务？已生成内容和未发送附件会保留。"),
+    ).not.toBeInTheDocument();
     expect(onStop).not.toHaveBeenCalled();
 
     await user.click(stop);
     await user.click(screen.getByRole("button", { name: "确认停止" }));
     expect(onStop).toHaveBeenCalledOnce();
+  });
+
+  it("keeps the stop confirmation escapable while the answer keeps streaming", async () => {
+    const onStop = vi.fn();
+    const user = userEvent.setup();
+    const userMessage = message("user", "检查页面");
+    const streaming = CanonicalMessageSchema.parse({
+      ...message("assistant", ""),
+      content: "写到一半",
+      status: "streaming",
+    });
+    render(
+      <DraftChatShell
+        messages={[userMessage, streaming]}
+        status="running"
+        activity={{ phase: "streaming", detail: "模型正在生成回复", startedAt: 1 }}
+        confirmStop
+        onStop={onStop}
+        onSend={() => undefined}
+      />,
+    );
+
+    await user.click(await screen.findByRole("button", { name: "停止当前任务" }));
+    const dialog = screen.getByRole("alertdialog", { name: "确认停止" });
+    expect(dialog).toBeInTheDocument();
+
+    // The stream is deliberately not paused behind the dialog, so the dialog must be
+    // dismissible without touching the moving composer.
+    await user.keyboard("{Escape}");
+    expect(screen.queryByRole("alertdialog", { name: "确认停止" })).not.toBeInTheDocument();
+    expect(onStop).not.toHaveBeenCalled();
   });
 
   it("shows Auto Steering state and sends typed text as immediate steering", async () => {
