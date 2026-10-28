@@ -6,10 +6,24 @@ import { SelectionToolbar } from "./selection-toolbar";
 
 afterEach(cleanup);
 
+const renderToolbar = (text: string, speakEnabled = false) =>
+  render(
+    <SelectionToolbar
+      text={text}
+      position={{ x: 40, y: 60, placement: "top", alignment: "left" }}
+      {...(speakEnabled ? { speakEnabled } : {})}
+      onHighlight={vi.fn()}
+      onAnnotate={vi.fn()}
+      onTranslate={vi.fn()}
+      onAsk={vi.fn()}
+      onSpeak={vi.fn()}
+    />,
+  );
+
 it("matches the userscript selection bar: icon plus label, speak hidden until enabled", () => {
   const { rerender } = render(
     <SelectionToolbar
-      text="示例选区"
+      text="Plain English selection"
       position={{ x: 40, y: 60, placement: "top", alignment: "left" }}
       onHighlight={vi.fn()}
       onAnnotate={vi.fn()}
@@ -31,7 +45,7 @@ it("matches the userscript selection bar: icon plus label, speak hidden until en
 
   rerender(
     <SelectionToolbar
-      text="示例选区"
+      text="Plain English selection"
       position={{ x: 40, y: 60, placement: "top", alignment: "left" }}
       speakEnabled
       onHighlight={vi.fn()}
@@ -42,4 +56,24 @@ it("matches the userscript selection bar: icon plus label, speak hidden until en
     />,
   );
   expect(screen.getByRole("button", { name: "朗读" })).toBeVisible();
+});
+
+it("labels the Chinese selection action as 解释 rather than 翻译", () => {
+  renderToolbar("选中的是一段中文，翻译工具只会给出释义。");
+
+  expect(screen.getByText("解释")).toBeVisible();
+  expect(screen.queryByText("翻译")).not.toBeInTheDocument();
+  const action = screen.getByRole("button", { name: "解释" });
+  expect(action).toHaveAttribute("title", expect.stringContaining("已是中文"));
+});
+
+it("gives every toolbar button an accessible name", () => {
+  renderToolbar("Plain English selection", true);
+
+  // Visible text is the accessible name; every button must expose one, plus a tooltip.
+  for (const name of ["高亮", "注释", "翻译", "问 Agent", "朗读"]) {
+    const button = screen.getByRole("button", { name });
+    expect(button.textContent?.trim()).toBe(name);
+    expect(button).toHaveAttribute("title");
+  }
 });
