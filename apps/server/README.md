@@ -1,6 +1,6 @@
 # Web Assist Server
 
-这是 Web Assist 的独立 Node.js Server runtime，与 `../web-assist-server` 的 Server 0.22.0 合同保持同步。它不是旧的兼容层；运行时由 Fastify 5、Zod、OpenAPI、租户存储和 Remote Control coordinator 组成。
+这是 Web Assist 的独立 Node.js Server runtime，与 `../web-assist-server` 的 Server 0.23.0 合同保持同步。它不是旧的兼容层；运行时由 Fastify 5、Zod、OpenAPI、租户存储和 Remote Control coordinator 组成。
 
 Server 测试不依赖运行时读取 sibling 仓库：FileSystem/Archive 互操作测试使用
 [`test/fixtures/userscript-file-system.js`](./test/fixtures/userscript-file-system.js) 的冻结上游兼容夹具，
