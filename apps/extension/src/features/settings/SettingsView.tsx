@@ -24,8 +24,8 @@ import {
 } from "../runtime/RuntimeTasksView";
 import { chromeRuntimeTaskSource } from "../runtime/source";
 import type { ServerSource } from "../server/source";
-import { AppsView } from "./AppsView";
 import { AboutView } from "./AboutView";
+import { AppsView } from "./AppsView";
 import { BrowserControlView } from "./BrowserControlView";
 import { CompanionHostField } from "./CompanionHostField";
 import { CompanionView } from "./CompanionView";
@@ -746,65 +746,69 @@ export function SettingsView({
               </div>
             ) : null}
             {surface === "sidepanel" && !sidepanelToolsOpen ? null : (
-            <div
-              className="wa-settings-toolbar"
-              {...(surface === "sidepanel" ? { id: "wa-sidepanel-settings-tools" } : {})}
-            >
-              <label className="wa-settings-search-wrap">
-                <span className="wa-sr-only">搜索设置</span>
-                <WebAssistIcon name="search" aria-hidden="true" />
-                <input
-                  type="search"
-                  aria-label="搜索设置"
-                  placeholder="搜索设置"
-                  value={settingsQuery}
-                  onChange={(event) => setSettingsQuery(event.currentTarget.value)}
-                />
-              </label>
-              <label className="wa-settings-advanced-control">
-                <input
-                  type="checkbox"
-                  aria-label="显示高级选项"
-                  checked={showAdvanced}
-                  onChange={(event) => {
-                    const next = event.currentTarget.checked;
-                    showAdvancedDirty.current = true;
-                    setShowAdvanced(next);
-                    const agent = AgentBehaviorSettingsSchema.parse({
-                      ...settingsRef.current.agent,
-                      showAdvancedSettings: next,
-                    });
-                    save({ ...settingsRef.current, agent }, settingsSource.saveAgent(agent), true);
-                  }}
-                />
-                <span>显示高级</span>
-              </label>
-              <fieldset className="wa-density-toolbar">
-                <legend className="wa-sr-only">设置布局</legend>
-                {(
-                  [
-                    ["compact", "紧凑"],
-                    ["medium", "中等"],
-                    ["spacious", "宽松"],
-                  ] as const
-                ).map(([value, label]) => (
-                  <button
-                    key={value}
-                    type="button"
-                    aria-pressed={settings.agent.settingsDensity === value}
-                    onClick={() => {
+              <div
+                className="wa-settings-toolbar"
+                {...(surface === "sidepanel" ? { id: "wa-sidepanel-settings-tools" } : {})}
+              >
+                <label className="wa-settings-search-wrap">
+                  <span className="wa-sr-only">搜索设置</span>
+                  <WebAssistIcon name="search" aria-hidden="true" />
+                  <input
+                    type="search"
+                    aria-label="搜索设置"
+                    placeholder="搜索设置"
+                    value={settingsQuery}
+                    onChange={(event) => setSettingsQuery(event.currentTarget.value)}
+                  />
+                </label>
+                <label className="wa-settings-advanced-control">
+                  <input
+                    type="checkbox"
+                    aria-label="显示高级选项"
+                    checked={showAdvanced}
+                    onChange={(event) => {
+                      const next = event.currentTarget.checked;
+                      showAdvancedDirty.current = true;
+                      setShowAdvanced(next);
                       const agent = AgentBehaviorSettingsSchema.parse({
-                        ...settings.agent,
-                        settingsDensity: value,
+                        ...settingsRef.current.agent,
+                        showAdvancedSettings: next,
                       });
-                      save({ ...settings, agent }, settingsSource.saveAgent(agent));
+                      save(
+                        { ...settingsRef.current, agent },
+                        settingsSource.saveAgent(agent),
+                        true,
+                      );
                     }}
-                  >
-                    {label}
-                  </button>
-                ))}
-              </fieldset>
-            </div>
+                  />
+                  <span>显示高级</span>
+                </label>
+                <fieldset className="wa-density-toolbar">
+                  <legend className="wa-sr-only">设置布局</legend>
+                  {(
+                    [
+                      ["compact", "紧凑"],
+                      ["medium", "中等"],
+                      ["spacious", "宽松"],
+                    ] as const
+                  ).map(([value, label]) => (
+                    <button
+                      key={value}
+                      type="button"
+                      aria-pressed={settings.agent.settingsDensity === value}
+                      onClick={() => {
+                        const agent = AgentBehaviorSettingsSchema.parse({
+                          ...settings.agent,
+                          settingsDensity: value,
+                        });
+                        save({ ...settings, agent }, settingsSource.saveAgent(agent));
+                      }}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </fieldset>
+              </div>
             )}
             <nav className="wa-settings-category-nav" aria-label="设置分类">
               {settingsCategories.map(([key, label]) => (
@@ -827,7 +831,10 @@ export function SettingsView({
                       if (section && sticky) {
                         section.style.scrollMarginTop = `${sticky.offsetHeight + 12}px`;
                       }
-                      if (surface !== "sidepanel" && typeof section?.scrollIntoView === "function") {
+                      if (
+                        surface !== "sidepanel" &&
+                        typeof section?.scrollIntoView === "function"
+                      ) {
                         section.scrollIntoView({
                           block: "start",
                           behavior: "instant",

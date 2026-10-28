@@ -1,7 +1,7 @@
 import { SettingsSnapshotSchema } from "@web-assist/contracts";
 import { describe, expect, it, vi } from "vitest";
-import { SettingsStore, type TrustedStorageArea } from "../../platform/storage/settings";
 import type { RpcClient } from "../../platform/messaging/client";
+import { SettingsStore, type TrustedStorageArea } from "../../platform/storage/settings";
 import {
   applyPublicSettingsPatch,
   createPublicSettingsSource,

@@ -51,7 +51,7 @@ export default defineConfig({
       "128": "icons/icon-128.png",
     },
     commands: {
-      "_execute_action": {
+      _execute_action: {
         suggested_key: { default: "Alt+Shift+W", mac: "Command+Shift+Y" },
         description: "打开 Web Assist 侧栏",
       },

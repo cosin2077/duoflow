@@ -36,13 +36,15 @@ export function ConfigurationStatus({
           </span>
           <span className="wa-status-copy">
             <strong>服务</strong>
-            <small>{!loaded
+            <small>
+              {!loaded
                 ? "读取中…"
                 : server
                   ? "HTTP Server"
                   : companion
                     ? "Native Companion"
-                    : "可选，不用管"}</small>
+                    : "可选，不用管"}
+            </small>
           </span>
         </div>
         <div className={drive ? "is-ready" : undefined}>

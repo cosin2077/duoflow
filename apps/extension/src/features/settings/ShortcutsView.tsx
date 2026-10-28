@@ -69,7 +69,8 @@ export function ShortcutsView({
         if (active) setChromeCommands(commands);
       })
       .catch(() => {
-        if (active) setCommandsHint("无法读取浏览器快捷键，请在 chrome://extensions/shortcuts 查看。");
+        if (active)
+          setCommandsHint("无法读取浏览器快捷键，请在 chrome://extensions/shortcuts 查看。");
       });
     return () => {
       active = false;
@@ -197,7 +198,8 @@ export function ShortcutsView({
           </ul>
         ) : (
           <small>
-            {commandsHint ?? "未读取到浏览器级快捷键；建议键被占用时 Chrome 会留空，可到 Chrome 中设置。"}
+            {commandsHint ??
+              "未读取到浏览器级快捷键；建议键被占用时 Chrome 会留空，可到 Chrome 中设置。"}
           </small>
         )}
         <div className="wa-settings-chrome-command-actions">

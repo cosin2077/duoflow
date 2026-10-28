@@ -61,10 +61,11 @@ describe("extension manifest", () => {
   });
 
   it("opens the options page in a full tab [WA-053]", () => {
-    const html = readFileSync(join(import.meta.dirname, "../entrypoints/options/index.html"), "utf8");
-    const meta = html.match(
-      /<meta\s+name="manifest\.open_in_tab"\s+content="true"\s*\/?>/u,
+    const html = readFileSync(
+      join(import.meta.dirname, "../entrypoints/options/index.html"),
+      "utf8",
     );
+    const meta = html.match(/<meta\s+name="manifest\.open_in_tab"\s+content="true"\s*\/?>/u);
     expect(meta, "options entrypoint must declare manifest.open_in_tab=true").not.toBeNull();
   });
 });
