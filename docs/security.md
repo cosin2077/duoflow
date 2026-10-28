@@ -47,3 +47,13 @@ OAuth 使用 PKCE/state、回调和 scope 绑定；managed broker 与直连授�
 当前支持存储、状态、通知、精确 origin 网络、allowlist 工具调用和有界分块文件。工具调用另经逐次审批与执行前权限复核；网络不携带 Cookie，不任意跟随重定向；取消、超时、导航或撤权终止相关 grant。存储 watch 通过扩展消息端口传播，断连后恢复。
 
 实现入口：[Dispatcher](../apps/extension/src/features/tools/dispatcher.ts)、[Grant](../apps/extension/src/features/tools/grants.ts)、[Hook runtime](../apps/extension/src/features/agent/lifecycle-hook-runtime.ts)、[Apps journal](../apps/extension/src/features/apps/journal.ts)、[Server auth](../apps/server/src/auth/auth-tenant.ts)、[Companion router](../apps/companion/src/protocol/router.ts)。
+
+## WP4-A：API Key 存放与备份剔除（WA-041，2026-10-28）
+
+Provider API Key、站点覆盖的 API Key 和自定义鉴权 Header 随设置以明文保存在 `chrome.storage.local`，没有应用层静态加密。可信扩展存储限制网页直接访问，但不等于系统密钥库；能读取浏览器 profile、扩展调试界面或已解锁系统账号的人可能取得凭据。请使用独立、最小权限且可撤销的 Key，保护系统账号和 profile；不要分享包含扩展存储的原始 profile 备份，泄露后应撤销并轮换 Key。
+
+`createPortableBackup` 默认剔除 Provider profile 和站点覆盖中的 API Key / 自定义 Header，并清空搜索 Key、Server 用户名、密码、Token 和地址。**当前设置页导出、Drive 和 Companion 备份会显式启用 `includeSiteApiKeys: true`，保留站点覆盖中的 API Key**，但仍剔除全局 Provider profile 凭据、自定义 Header、搜索和 Server 凭据。Portable 包使用用户口令加密；持有口令的人可读取其中保留的站点 Key。上表“排除模型凭据”应按此例外理解，不能假定所有导出都不含 Key。
+
+Archive v5 的凭据投影与 Portable 导出不同，且 Archive 本身不提供端到端加密。任意对话、附件、工具变量或用户手写内容中粘贴的 Key 不受设置字段剔除策略保证。分享前应检查导出内容；恢复后被剔除的全局 Provider、搜索和 Server 凭据须在目标浏览器重新配置。是否移除站点 Key 的备份例外或引入系统密钥库，需要单独的产品决策，本轮仅记录实际行为。
+
+同一轮依赖升级把本仓库 `apps/server` 与服务端仓库 `web-assist-server` 的 fastify 升到 5.12.6、zod 升到 4.6.6，覆盖此前的认证绕过、请求校验绕过与超大输入内存耗尽；鉴权路由的畸形 URL 与编码路径回归测试见 `apps/server/test/security/dependency-regressions.test.ts`。依赖修补不改变上文 API Key 的明文存储事实。
