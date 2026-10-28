@@ -2264,6 +2264,44 @@ input:focus-visible,
   color: var(--wa-settings-muted);
   font-size: var(--wa-font-2xs);
 }
+.wa-settings-chrome-commands {
+  display: grid;
+  gap: var(--wa-xs);
+  margin-top: var(--wa-md);
+  padding: var(--wa-sm) var(--wa-md);
+  border: 1px solid var(--wa-settings-line);
+  border-radius: var(--wa-radius-md);
+  background: var(--wa-settings-service-bg);
+}
+.wa-settings-chrome-command-list {
+  display: grid;
+  gap: var(--wa-xs);
+  margin: 0;
+  padding: 0;
+  color: var(--wa-settings-muted);
+  font-size: var(--wa-font-xs);
+  list-style: none;
+}
+.wa-settings-chrome-command-list li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--wa-md);
+}
+.wa-settings-chrome-command-list code {
+  flex: none;
+  color: var(--wa-settings-code);
+}
+.wa-settings-chrome-command-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--wa-sm);
+}
+.wa-settings-chrome-command-actions small {
+  color: var(--wa-settings-muted);
+  font-size: var(--wa-font-2xs);
+}
 .wa-select-grid {
   display: grid;
   grid-template-columns: 1fr;

@@ -120,7 +120,7 @@ export const AgentBehaviorSettingsSchema = z
 
 export const ShortcutSettingsSchema = z
   .object({
-    panel: ShortcutSchema.default("a"),
+    panel: ShortcutSchema.default("alt+a"),
     translate: ShortcutSchema.default("alt+t"),
     highlight: ShortcutSchema.default("alt+y"),
     note: ShortcutSchema.default("alt+n"),

@@ -989,8 +989,10 @@ describe("shared contracts", () => {
   });
 
   it("uses the same canonical shortcut defaults for standalone domain parsing", () => {
+    // The panel shortcut defaults to a modifier combo (WA-012) so a bare letter
+    // key never swallows normal typing on unknown pages.
     expect(ShortcutSettingsSchema.parse({})).toMatchObject({
-      panel: "a",
+      panel: "alt+a",
       translate: "alt+t",
       highlight: "alt+y",
       note: "alt+n",
