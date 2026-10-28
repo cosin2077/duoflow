@@ -111,6 +111,30 @@ input:focus-visible,
   background: color-mix(in oklab, var(--wa-error) 7%, var(--wa-paper));
   font-size: var(--wa-font-xs);
 }
+/* 只有真实错误状态才用错误色。权限未开启是默认状态，用中性空状态呈现（WA-060）。 */
+.wa-source-empty {
+  display: grid;
+  gap: 0.2rem;
+  align-items: start;
+  justify-items: start;
+  padding: var(--wa-md) var(--wa-lg);
+  border-bottom: 1px solid var(--wa-line);
+  color: var(--wa-ink-soft);
+  background: var(--wa-paper);
+  font-size: var(--wa-font-xs);
+}
+.wa-source-empty strong {
+  color: var(--wa-ink);
+}
+.wa-source-empty button {
+  margin-top: var(--wa-xs);
+  border: 1px solid var(--wa-line);
+  border-radius: var(--wa-radius-sm);
+  padding: var(--wa-xs) var(--wa-md);
+  color: var(--wa-ink);
+  background: var(--wa-paper-raised);
+  font-size: var(--wa-font-xs);
+}
 .wa-source-search {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
