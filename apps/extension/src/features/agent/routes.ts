@@ -410,18 +410,21 @@ async function targetForSender(
 }
 
 /**
- * The Side Panel is a trusted extension page without a tab of its own. It binds
- * its requests to the browser tab it is currently following by sending
- * `targetTabId`; only tab-less trusted extension pages may do this. The field is
- * stripped before route schemas run and the request is then evaluated as if it
- * came from that tab's top frame (trusted-page privileges are retained).
+ * The Side Panel binds requests to the browser tab it follows via `targetTabId`.
+ * Native panels are tab-less; sidepanel.html can also be opened in a normal tab.
+ * Only that trusted extension page (or a tab-less trusted extension page) may
+ * override its sender tab. Strip the field before validating route parameters.
  */
 export function applySidePanelTarget(
   input: unknown,
   sender: AgentMessageSender,
   extensionId: string,
 ): { input: unknown; sender: AgentMessageSender } {
-  if (sender.tab !== undefined || !isTrustedExtensionPage(sender, extensionId))
+  if (!isTrustedExtensionPage(sender, extensionId)) return { input, sender };
+  if (
+    sender.tab !== undefined &&
+    (sender.url === undefined || new URL(sender.url).pathname !== "/sidepanel.html")
+  )
     return { input, sender };
   if (!input || typeof input !== "object") return { input, sender };
   const params = (input as { params?: unknown }).params;
@@ -873,18 +876,18 @@ export function createAgentMessageHandler(options: AgentMessageHandlerOptions) {
           if (selection?.conversationViewId !== undefined) {
             if (
               decision !== "approve" ||
-              sender.id !== options.extensionId ||
-              !sender.documentId ||
-              (sender.frameId ?? 0) !== 0
+              rawSender.id !== options.extensionId ||
+              !rawSender.documentId ||
+              (rawSender.frameId ?? 0) !== 0
             )
               throw domainError("PERMISSION_DENIED", "Invalid conversation approval sender");
             if (!trustedPage) {
               const target = await targetForSender(
-                sender,
+                rawSender,
                 options.documents,
                 options.recoverDocument,
               );
-              if (target.chromeDocumentId !== sender.documentId)
+              if (target.chromeDocumentId !== rawSender.documentId)
                 throw domainError("STALE_TARGET", "The approval view document changed");
             }
           }
@@ -895,7 +898,7 @@ export function createAgentMessageHandler(options: AgentMessageHandlerOptions) {
               ...(selection.conversationViewId === undefined
                 ? {}
                 : {
-                    conversationViewId: `${sender.documentId}:${selection.conversationViewId}`,
+                    conversationViewId: `${rawSender.documentId}:${selection.conversationViewId}`,
                   }),
             });
           return success(request, { resolved: true });

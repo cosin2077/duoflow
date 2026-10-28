@@ -2499,7 +2499,7 @@ label.wa-attach-button:focus-within {
   color: var(--wa-ink);
   background: var(--wa-paper-raised);
   box-shadow: var(--wa-shadow);
-  pointer-events: auto;
+  pointer-events: none;
   animation: wa-panel-enter 180ms var(--wa-ease-out);
 }
 .wa-page-toast:hover {
@@ -2528,6 +2528,7 @@ label.wa-attach-button:focus-within {
 }
 .wa-page-toast button {
   display: grid;
+  pointer-events: auto;
   width: 1.75rem;
   height: 1.75rem;
   place-items: center;
@@ -5218,14 +5219,48 @@ button.is-close[data-tip]:focus-visible::after {
   color: var(--wa-ink);
   box-shadow: var(--wa-shadow);
 }
-.wa-starter-dialog h2 { margin: 0 0 8px; font-size: 18px; }
-.wa-starter-dialog p { margin: 8px 0; }
-.wa-starter-list { display: grid; gap: 10px; }
-.wa-starter-list fieldset { display: grid; gap: 8px; border: 1px solid var(--wa-line); border-radius: var(--wa-radius-sm); }
-.wa-starter-list label { display: grid; gap: 4px; }
-.wa-starter-list input, .wa-starter-list textarea { width: 100%; }
-.wa-starter-list textarea { min-height: 70px; resize: vertical; }
-.wa-starter-actions { display: flex; gap: 8px; margin-top: 12px; }
-.wa-settings-opacity { display: grid; gap: 5px; margin: 12px 0; }
-.wa-settings-opacity input { width: 100%; }
-.wa-settings-opacity small { color: var(--wa-ink-soft); }
+.wa-starter-dialog h2 {
+  margin: 0 0 8px;
+  font-size: 18px;
+}
+.wa-starter-dialog p {
+  margin: 8px 0;
+}
+.wa-starter-list {
+  display: grid;
+  gap: 10px;
+}
+.wa-starter-list fieldset {
+  display: grid;
+  gap: 8px;
+  border: 1px solid var(--wa-line);
+  border-radius: var(--wa-radius-sm);
+}
+.wa-starter-list label {
+  display: grid;
+  gap: 4px;
+}
+.wa-starter-list input,
+.wa-starter-list textarea {
+  width: 100%;
+}
+.wa-starter-list textarea {
+  min-height: 70px;
+  resize: vertical;
+}
+.wa-starter-actions {
+  display: flex;
+  gap: 8px;
+  margin-top: 12px;
+}
+.wa-settings-opacity {
+  display: grid;
+  gap: 5px;
+  margin: 12px 0;
+}
+.wa-settings-opacity input {
+  width: 100%;
+}
+.wa-settings-opacity small {
+  color: var(--wa-ink-soft);
+}

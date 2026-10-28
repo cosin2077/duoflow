@@ -58,6 +58,8 @@ export interface DispatchContext {
   verifyWriteLease?: () => Promise<boolean>;
   approvalContext?: ToolApprovalContext;
   source?: "user" | "apps-ui" | "subagent" | "server-remote" | "page-ui" | "runtime" | "system";
+  /** Approved, host-owned FileSystem data from a lifecycle hook. */
+  lifecycleFileWrite?: NonNullable<ToolExecutionContext["lifecycleFileWrite"]>;
   allowedConnectionIds?: readonly string[];
   allowedResources?: readonly AppsResourceRef[];
   subagentFileRefs?: readonly string[];
@@ -488,6 +490,11 @@ export class ToolDispatcher {
           ? {}
           : { verifyWriteLease: context.verifyWriteLease }),
         ...(context.source === undefined ? {} : { source: context.source }),
+        ...(context.source !== "runtime" ||
+        call.name !== "file_system" ||
+        context.lifecycleFileWrite === undefined
+          ? {}
+          : { lifecycleFileWrite: context.lifecycleFileWrite }),
         ...(context.allowedConnectionIds === undefined
           ? {}
           : { allowedConnectionIds: context.allowedConnectionIds }),

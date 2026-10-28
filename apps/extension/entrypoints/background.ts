@@ -2363,11 +2363,23 @@ export default defineBackground(() => {
     if (toolArguments === undefined) {
       throw domainError("INVALID_MESSAGE", "Hook 工具参数无法序列化");
     }
-    if (input.fileContent !== undefined) {
-      if (input.toolName !== "file_system" || toolArguments.action !== "write") {
-        throw domainError("INVALID_MESSAGE", "FileSystem stream 只能提交为 write 操作");
-      }
-      toolArguments.contentBytes = input.fileContent.content;
+    const internalFileWrite = input.toolName === "file_system" && toolArguments.action === "write";
+    if (input.fileContent !== undefined && !internalFileWrite)
+      throw domainError("INVALID_MESSAGE", "FileSystem stream 只能提交为 write 操作");
+    const lifecycleFileWrite = internalFileWrite
+      ? {
+          ...(input.fileContent === undefined ? {} : { contentBytes: input.fileContent.content }),
+          ...(toolArguments.contentBase64 === undefined
+            ? {}
+            : { contentBase64: toolArguments.contentBase64 as string }),
+          ...(toolArguments.operationId === undefined
+            ? {}
+            : { operationId: toolArguments.operationId as string }),
+        }
+      : undefined;
+    if (internalFileWrite) {
+      delete toolArguments.contentBase64;
+      delete toolArguments.operationId;
     }
 
     await lifecycleHookToolAudit.append({
@@ -2454,6 +2466,7 @@ export default defineBackground(() => {
             ? {}
             : { conversationId: activeSession.conversation.id }),
         source: "runtime",
+        ...(lifecycleFileWrite === undefined ? {} : { lifecycleFileWrite }),
         signal: input.signal,
       });
       if (!result.ok) throw result.error;

@@ -935,6 +935,7 @@ export class AgentWorkflow {
   private readonly compactingConversations = new Set<Conversation["id"]>();
   private readonly resolvingApprovals = new Set<AgentRun["id"]>();
   private readonly approvalExecutions = new Map<AgentRun["id"], AbortController>();
+  private readonly stoppingRuns = new Map<AgentRun["id"], Promise<void>>();
   private readonly conversationLease = new KeyedRunLease<Conversation["id"]>();
   private readonly durableConversationLease: ConversationLeaseCoordinator;
   private readonly recoveryLease = new KeyedRunLease<AgentRun["id"]>();
@@ -3120,6 +3121,9 @@ export class AgentWorkflow {
     selection?: ApprovalSelection,
   ): Promise<void> {
     await this.waitForIdle(runId);
+    if (this.stoppingRuns.has(runId)) {
+      throw domainError("ABORTED", "任务正在停止，不能继续审批");
+    }
     if (this.resolvingApprovals.has(runId)) {
       throw domainError("INVALID_CONFIGURATION", "This approval is already being resolved");
     }
@@ -3457,6 +3461,18 @@ export class AgentWorkflow {
   }
 
   async stop(runId: AgentRun["id"], requestInput: AgentStopRequest): Promise<void> {
+    const existing = this.stoppingRuns.get(runId);
+    if (existing) return existing;
+    const operation = this.stopOnce(runId, requestInput);
+    this.stoppingRuns.set(runId, operation);
+    try {
+      await operation;
+    } finally {
+      this.stoppingRuns.delete(runId);
+    }
+  }
+
+  private async stopOnce(runId: AgentRun["id"], requestInput: AgentStopRequest): Promise<void> {
     const request = AgentStopRequestSchema.parse(requestInput);
     this.approvalExecutions
       .get(runId)
@@ -3467,18 +3483,22 @@ export class AgentWorkflow {
       const pending = snapshot.messages.find(
         (m) => m.userInput && ["pending", "filling"].includes(m.userInput.status),
       );
-      if (!pending?.userInput || !snapshot.run.target)
+      if (pending?.userInput && snapshot.run.target) {
+        await this.respondToUserInput(
+          runId,
+          pending.id,
+          pending.userInput.revision,
+          { type: "cancel" },
+          snapshot.run.target,
+        );
+        if (request.kind === "user")
+          await this.automation.freeze(snapshot.conversation.id, request.code);
+        return;
+      }
+      // An approval pause deliberately ends the active executor while preserving the pending
+      // call. It is still stoppable even though there is no active controller to abort.
+      if (!(await this.getPendingApproval(runId)))
         throw domainError("NOT_FOUND", "The run is not active");
-      await this.respondToUserInput(
-        runId,
-        pending.id,
-        pending.userInput.revision,
-        { type: "cancel" },
-        snapshot.run.target,
-      );
-      if (request.kind === "user")
-        await this.automation.freeze(snapshot.conversation.id, request.code);
-      return;
     }
     const run = await this.options.supervisor.getRun(runId);
     if (!run) throw domainError("NOT_FOUND", "The run is not available");
@@ -3523,6 +3543,7 @@ export class AgentWorkflow {
     );
     active?.controller.abort(new DOMException(request.code, "AbortError"));
     await active?.promise;
+    if (!active) await this.notifyRunTerminal(runId);
   }
 
   async resumeAutomation(conversationId: Conversation["id"]): Promise<void> {

@@ -37,11 +37,14 @@ test("falls back to browser speech when Companion TTS is unavailable", async ({
   await extension.page.getByRole("button", { name: "发送指令" }).click();
 
   await expect(extension.page.getByText("浏览器语音回退测试", { exact: false })).toBeVisible();
-  const speakButton = extension.page.getByRole("button", { name: "朗读这条消息" });
-  await speakButton.evaluate((button) => {
-    if (!(button instanceof HTMLButtonElement)) throw new Error("Speak control is not a button");
-    button.click();
-  });
+  await expect.poll(() => extension.runStatuses()).toContain("completed");
+  const availableVoices = await extension.page.evaluate(() => speechSynthesis.getVoices().length);
+  test.skip(availableVoices === 0, "Browser has no speech synthesis voices in this environment");
+  await extension.page
+    .locator(".wa-message-assistant")
+    .filter({ hasText: "浏览器语音回退测试" })
+    .hover();
+  await extension.page.getByRole("button", { name: "朗读这条消息" }).click();
   await expect
     .poll(() => extension.page.evaluate(() => speechSynthesis.speaking || speechSynthesis.pending))
     .toBe(true);

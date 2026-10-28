@@ -46,7 +46,7 @@ for (const kind of ["script", "tool"] as const) {
       expect(call?.observation).toContain(
         kind === "script" ? "invalid_function_expression" : "invalid_schema",
       );
-      await expect(extension.page.getByRole("heading", { name: "需要批准的操作" })).toHaveCount(0);
+      await expect(extension.page.getByRole("heading", { name: "Agent 请求权限" })).toHaveCount(0);
       await expect(extension.page.locator("body")).not.toHaveAttribute(
         "data-invalid-source-ran",
         /.+/u,
@@ -127,7 +127,7 @@ test("creates number/nullable callable and refuses invalid arguments before appr
       .poll(async () => (await extension.toolCalls("call_script"))[0]?.status)
       .toBe("failed");
     expect((await extension.toolCalls("call_script"))[0]?.approvalGrantId).toBeUndefined();
-    await expect(extension.page.getByRole("heading", { name: "需要批准的操作" })).toHaveCount(0);
+    await expect(extension.page.getByRole("heading", { name: "Agent 请求权限" })).toHaveCount(0);
     await expect(extension.page.locator("body")).not.toHaveAttribute(
       "data-callable-parameter-runs",
       /.+/u,
@@ -215,7 +215,7 @@ for (const discovered of [false, true]) {
       await expect.poll(async () => (await extension.toolCalls(name))[0]?.status).toBe("failed");
       expect((await extension.toolCalls(name))[0]?.observation).toContain("invalid_arguments");
       expect((await extension.toolCalls(name))[0]?.approvalGrantId).toBeUndefined();
-      await expect(extension.page.getByRole("heading", { name: "需要批准的操作" })).toHaveCount(0);
+      await expect(extension.page.getByRole("heading", { name: "Agent 请求权限" })).toHaveCount(0);
       await expect(extension.page.locator("body")).not.toHaveAttribute(
         "data-parameter-tool-runs",
         /.+/u,
@@ -308,7 +308,7 @@ test("retains legacy Tool schemas and rejects cyclic validation without blocking
     expect(
       (await extension.toolCalls("cyclic_schema_fixture"))[0]?.approvalGrantId,
     ).toBeUndefined();
-    await expect(extension.page.getByRole("heading", { name: "需要批准的操作" })).toHaveCount(0);
+    await expect(extension.page.getByRole("heading", { name: "Agent 请求权限" })).toHaveCount(0);
     await expect
       .poll(async () => (await extension.runStatuses()).every((s) => s === "completed"))
       .toBe(true);

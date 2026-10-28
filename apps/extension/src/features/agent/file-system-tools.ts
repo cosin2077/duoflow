@@ -448,7 +448,12 @@ export function registerFileSystemTool(
       const localArguments = Object.fromEntries(
         Object.entries(rawInput).filter(([key]) => key !== "scope" && key !== "workspaceId"),
       );
-      const parsedInput = fileSystemInputSchema.parse(localArguments);
+      const parsedInput = fileSystemInputSchema.parse({
+        ...localArguments,
+        ...(context.source === "runtime" && rawInput.action === "write"
+          ? context.lifecycleFileWrite
+          : {}),
+      });
       if (parsedInput.action === "workspaces") {
         if (context.surface === "subagent") {
           return {
@@ -544,11 +549,7 @@ export function registerFileSystemTool(
     },
     (call) => {
       const raw = call.arguments as Record<string, unknown>;
-      const localArguments = Object.fromEntries(
-        Object.entries(raw).filter(([key]) => key !== "scope" && key !== "workspaceId"),
-      );
-      const parsed = fileSystemInputSchema.safeParse(localArguments);
-      return (parsed.success && isWrite(parsed.data.action)
+      return (["write", "append", "edit", "remove"].includes(String(raw.action))
         ? fileSystemWrite
         : fileSystemRead) as unknown as ToolCapability;
     },

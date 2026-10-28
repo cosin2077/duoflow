@@ -1234,6 +1234,15 @@ export class ProviderFixtureServer {
         else sendText(response, "监控已登记，等待不占用Agent运行；命中后可在任务中查看。");
         return;
       }
+      if (prompt === "MARKDOWN_WIDE_TABLE") {
+        sendText(
+          response,
+          "| 一 | 二 | 三 | 四 | 五 | 六 | 七 | 八 | 九 | 十 |\n" +
+            "| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |\n" +
+            "| 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 |",
+        );
+        return;
+      }
       if (prompt === "MARKDOWN_TABLE") {
         sendText(
           response,

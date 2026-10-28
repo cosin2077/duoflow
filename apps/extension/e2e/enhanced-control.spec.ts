@@ -22,7 +22,7 @@ test("requires trusted approval before a MAIN-world user script runs", async ({
     .getByRole("navigation", { name: "Web Assist 导航" })
     .getByRole("button", { name: "任务" })
     .click();
-  await expect(sidepanel.getByRole("heading", { name: "需要批准的操作" })).toBeVisible();
+  await expect(sidepanel.getByRole("heading", { name: "Agent 请求权限" })).toBeVisible();
   await sidepanel.getByRole("button", { name: "批准并继续" }).click();
 
   await expect(extension.page.locator("body")).toHaveAttribute(

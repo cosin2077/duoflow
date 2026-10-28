@@ -833,6 +833,45 @@ describe("agent message routes", () => {
     expect(trusted).toMatchObject({ ok: true });
     expect(workflow.resolveApproval).toHaveBeenCalledTimes(2);
   });
+  it("keeps the approving side panel document identity when binding its followed tab", async () => {
+    const pendingRun = run(7);
+    const workflow = {
+      ...unusedConversationMethods(),
+      start: vi.fn(),
+      getSnapshot: vi.fn(),
+      findLatestForTab: vi.fn(),
+      steer: vi.fn(),
+      stop: vi.fn(),
+      resolveApproval: vi.fn(async () => undefined),
+    };
+    const handler = createAgentMessageHandler({
+      workflow: Promise.resolve(workflow),
+      documents: { get: vi.fn() },
+      extensionId: "extension-id",
+    });
+    const viewId = crypto.randomUUID();
+    const callId = createId("tool");
+    const response = await handler(
+      request("agent.approval.resolve", {
+        runId: pendingRun.id,
+        decision: "approve",
+        targetTabId: 7,
+        selection: { callId, conversationViewId: viewId },
+      }),
+      {
+        id: "extension-id",
+        url: "chrome-extension://extension-id/sidepanel.html",
+        documentId: "side-panel-document",
+        frameId: 0,
+        tab: { id: 3 },
+      },
+    );
+    expect(response).toMatchObject({ ok: true });
+    expect(workflow.resolveApproval).toHaveBeenCalledWith(pendingRun.id, "approve", {
+      callId,
+      conversationViewId: `side-panel-document:${viewId}`,
+    });
+  });
   it("persists a sender-scoped approval view before waiting for Workflow readiness", async () => {
     const workflow = {
       ...unusedConversationMethods(),

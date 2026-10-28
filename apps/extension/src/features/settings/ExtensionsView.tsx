@@ -246,8 +246,10 @@ export function ExtensionsView({
           <span className="wa-extension-count">下一次Agent run生效</span>
         </div>
         <div className="wa-extension-hint">
-          JS
-          implementation属于Tool实现。Agent通过manage_tools读取与管理；保存这里仅替换Tools，保留现有Skills。
+          JS implementation 属于 Tool 实现。Agent 通过 manage_tools 读取与管理；保存这里仅替换
+          Tools，保留现有 Skills。执行自定义 Tool 前，请先在 Chrome
+          扩展详情开启“允许用户脚本”，并在“Agent 与安全 → Chrome
+          原生授权与通知”中启用“增强页面控制”。
         </div>
         <div className="wa-extension-grid">
           <CustomToolsEditor

@@ -1,7 +1,14 @@
 import "fake-indexeddb/auto";
-import type { ToolCall } from "@web-assist/contracts";
+import {
+  createId,
+  type ToolCall,
+  ToolCallSchema,
+  toolDefinitionDigest,
+} from "@web-assist/contracts";
 import { afterEach, describe, expect, it } from "vitest";
 import { WebAssistDatabase } from "../../platform/storage/database";
+import { ToolDispatcher } from "../tools/dispatcher";
+import { GrantService } from "../tools/grants";
 import { ToolRegistry } from "../tools/registry";
 import { FileSystemService } from "./file-system";
 import { registerFileSystemTool } from "./file-system-tools";
@@ -89,6 +96,101 @@ describe("registerFileSystemTool", () => {
       { workspaceId: "origin:https://files.example:conversation:conversation-stream" },
     );
     expect(result).toMatchObject({ file: { encoding: "binary", bytes: 4 } });
+  });
+
+  it("dispatches approved hook stream bytes privately and still requires a write grant", async () => {
+    const database = new WebAssistDatabase(`file-system-dispatch-${crypto.randomUUID()}`);
+    databases.push(database);
+    const service = new FileSystemService(database);
+    const registry = registerFileSystemTool(new ToolRegistry(), service);
+    const tool = registry.get("file_system");
+    if (!tool) throw new Error("FileSystem tool was not registered");
+    const storage: Record<string, unknown> = {};
+    const grants = new GrantService({
+      get: async (key) => ({ [key]: storage[key] }),
+      set: async (items) => {
+        Object.assign(storage, items);
+      },
+      remove: async (key) => {
+        delete storage[key];
+      },
+    });
+    const dispatcher = new ToolDispatcher(registry, grants);
+    const call = ToolCallSchema.parse({
+      id: createId("tool"),
+      runId: createId("run"),
+      name: "file_system",
+      arguments: { action: "write", path: "stream.bin", mode: "create" },
+      capability: tool.definition.capability,
+      definitionDigest: await toolDefinitionDigest(tool.definition),
+      status: "approved",
+      idempotencyKey: crypto.randomUUID(),
+      createdAt: Date.now(),
+      updatedAt: Date.now(),
+    });
+    const context = {
+      mode: "guarded" as const,
+      site: "https://files.example/",
+      source: "runtime" as const,
+      conversationId: "conversation-stream",
+      lifecycleFileWrite: { contentBytes: Uint8Array.from([0, 1, 2, 255]), operationId: "save-1" },
+    };
+    expect(await dispatcher.dispatch(call, context)).toMatchObject({
+      ok: false,
+      error: { code: "APPROVAL_REQUIRED" },
+    });
+    const grant = await grants.issue({
+      runId: call.runId,
+      sitePattern: "https://files.example/*",
+      capabilities: [call.name],
+      definitionDigest: call.definitionDigest,
+      toolCallId: call.id,
+      ttlMs: 10_000,
+      replayAllowed: false,
+    });
+    const approved = { ...call, approvalGrantId: grant.id };
+    expect(await dispatcher.dispatch(approved, context)).toMatchObject({ ok: true });
+    expect(
+      await service.execute(
+        { action: "read", path: "stream.bin" },
+        {
+          workspaceId: "origin:https://files.example:conversation:conversation-stream",
+        },
+      ),
+    ).toMatchObject({ file: { encoding: "binary", bytes: 4 } });
+    const forgedId = createId("tool");
+    const forgedGrant = await grants.issue({
+      runId: call.runId,
+      sitePattern: "https://files.example/*",
+      capabilities: [call.name],
+      definitionDigest: call.definitionDigest,
+      toolCallId: forgedId,
+      ttlMs: 10_000,
+      replayAllowed: false,
+    });
+    const forged = {
+      ...approved,
+      id: forgedId,
+      approvalGrantId: forgedGrant.id,
+      arguments: { ...approved.arguments, path: "forged.bin" },
+    };
+    expect(await dispatcher.dispatch(forged, { ...context, source: "user" })).toMatchObject({
+      ok: false,
+    });
+    expect(
+      await service.execute(
+        { action: "info" },
+        {
+          workspaceId: "origin:https://files.example:conversation:conversation-stream",
+        },
+      ),
+    ).toMatchObject({ entries: 1 });
+    expect(
+      await dispatcher.preflight(
+        { ...call, arguments: { ...call.arguments, contentBase64: "AQID" } },
+        context,
+      ),
+    ).toMatchObject({ ok: false, error: { code: "INVALID_MESSAGE" } });
   });
 
   it("rejects shared data through file_system and directs callers to its dedicated tools", async () => {

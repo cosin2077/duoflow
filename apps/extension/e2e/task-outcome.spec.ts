@@ -61,9 +61,17 @@ test("verifies actual created file bytes under the current conversation instead 
     await page.getByRole("button", { name: "发送指令" }).click();
     await page.getByRole("button", { name: "批准并继续", exact: true }).click();
     await expect(page.getByText("文件已生成", { exact: true })).toBeVisible();
+    const committed = (await extension.toolCalls("create_file")).filter(
+      (call) => call.status === "committed",
+    );
+    expect(committed).toHaveLength(1);
+    const created = JSON.parse(committed[0]?.observation ?? "null") as {
+      file?: { path?: string };
+    } | null;
+    expect(created?.file?.path).toMatch(/^outputs\/.+-outcome\.txt$/u);
     await page.locator(".wa-task-verification summary").click();
     await selectOption(page.getByLabel("验收方式", { exact: true }), "file_sha256");
-    await page.getByLabel("当前会话文件路径", { exact: true }).fill("outputs/outcome.txt");
+    await page.getByLabel("当前会话文件路径", { exact: true }).fill(created?.file?.path ?? "");
     await page.getByLabel("预期SHA-256", { exact: true }).fill(sha256);
     await page.getByRole("button", { name: "添加条件", exact: true }).click();
     await page.getByRole("button", { name: "核验结果", exact: true }).click();
@@ -77,9 +85,6 @@ test("verifies actual created file bytes under the current conversation instead 
     await expect(page.locator(".wa-task-verification [role=status]")).toContainText(
       "完整原件哈希不匹配",
     );
-    expect(
-      (await extension.toolCalls("create_file")).filter((call) => call.status === "committed"),
-    ).toHaveLength(1);
   } finally {
     delete providerServer.agentResponder;
   }

@@ -124,7 +124,8 @@ for (const caseId of [
             return tool("page_snapshot", {});
           }
           if (step === 2) return tool("input_text", { idx: 1, text: answer });
-          if (step === 3) return tool("click_element", { idx: 2 });
+          if (step === 3) return tool("page_snapshot", {});
+          if (step === 4) return tool("click_element", { idx: 2 });
         } else if (caseId === "upload") {
           if (step === 0)
             return tool("file_system", {
@@ -155,7 +156,8 @@ for (const caseId of [
                     ? "once"
                     : "done";
             if (step === 1) return tool("input_text", { idx: 1, text: code });
-            if (step === 2) return tool("click_element", { idx: 2 });
+            if (caseId === "cross-tab" && step === 2) return tool("page_snapshot", {});
+            if (step === (caseId === "cross-tab" ? 3 : 2)) return tool("click_element", { idx: 2 });
             if (caseId === "unknown-write") {
               if (step === 3)
                 return tool("navigate", {
@@ -197,24 +199,44 @@ for (const caseId of [
         if (!run) throw new Error("Run missing");
         runId = run.id;
       }
+      const approvals = new Map<string, Promise<void>>();
+      let approvalError: unknown;
       // Approval is restricted to this fresh local fixture run; no production permission is changed.
       await expect
         .poll(
           async () => {
             const runs = await extension.rpc<Array<{ id: string; status: string }>>("run.list", {});
-            for (const run of runs) {
-              const pending = await extension.rpc<unknown>("agent.approval.get", { runId: run.id });
-              if (pending)
-                await extension.rpc("agent.approval.resolve", {
-                  runId: run.id,
-                  decision: "approve",
-                });
+            // Ephemeral child runs are omitted from the visible run list. The task record
+            // retains their identity so this isolated fixture can resolve their approval too.
+            const childIds =
+              caseId === "cross-tab"
+                ? (await extension.backgroundTabTasks())
+                    .filter((task) => task.sourceRunId === runId && task.childRunId)
+                    .map((task) => task.childRunId as string)
+                : [];
+            for (const id of new Set([...runs.map((run) => run.id), ...childIds])) {
+              const pending = await extension.rpc<unknown>("agent.approval.get", { runId: id });
+              if (pending && !approvals.has(id)) {
+                const approval = extension
+                  .rpc("agent.approval.resolve", { runId: id, decision: "approve" })
+                  .then(() => {
+                    approvals.delete(id);
+                  })
+                  .catch((error: unknown) => {
+                    approvalError = error;
+                    approvals.delete(id);
+                  });
+                approvals.set(id, approval);
+              }
             }
+            if (approvalError) throw approvalError;
             return runs.find(({ id }) => id === runId)?.status;
           },
           { timeout: 30000 },
         )
         .toBe("completed");
+      await Promise.all(approvals.values());
+      if (approvalError) throw approvalError;
       const downloadedPath = download ? await (await download).path() : undefined;
       const evidence = downloadedPath
         ? { downloadedBytes: new Uint8Array(await readFile(downloadedPath)) }
