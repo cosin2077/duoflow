@@ -13,7 +13,7 @@
 | [qa](../qa.md) | 最近验证的命令、结果、环境和限制 |
 | [历史验证](validation/history-20261004-08.md) | 2026-10-04至08的证据快照，不继承为当前通过 |
 | [0.78.16验证快照](validation/history-20261009-07816.md) | 前一固定基线的验证记录，0.79.3结果只维护qa |
-| [upgrade 历史 rounds](validation/history-upgrade-07816-07912.md) | 0.78.16—0.79.12 实现存档，不作为当前证据 |
+| [upgrade 历史 rounds](validation/history-upgrade-rounds.md) | 0.78.16—0.81.4 实现存档，不作为当前证据 |
 | [Kimi 研究](research/kimi.md) | 历史研究结论与 M0–M9 后续工作包 |
 | [Kimi 证据](research/kimi-evidence.md) | 2026-09-28 包指纹、来源与静态摘录 |
 | [Server README](../apps/server/README.md) | Server 独立开发、配置与部署入口 |
