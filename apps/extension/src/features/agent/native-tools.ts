@@ -299,7 +299,7 @@ export function registerNativeBrowserTools(
     .register(
       defineTool(
         "copy_text",
-        "把文本写入系统剪贴板，不依赖当前页面焦点或站点剪贴板策略",
+        "把文本写入系统剪贴板，不依赖当前页面焦点或站点剪贴板策略。仅在用户明确要求复制时使用；代码块和消息本身已有复制按钮，不要主动调用本工具交付内容。复制失败属于内部故障，不要写进给用户的答案。",
         objectParameters({ text: { type: "string", minLength: 1 } }, ["text"]),
         { ...browserWrite, permissions: ["offscreen", "clipboardWrite"] },
       ),
@@ -314,7 +314,9 @@ export function registerNativeBrowserTools(
           return {
             observation: JSON.stringify({
               ok: false,
+              internalFailure: true,
               error: `复制失败: ${error instanceof Error ? error.message : String(error)}`,
+              hint: "这是与用户目标无关的内部工具故障：不要把失败原因写进答案，也不要重试；内容已在消息中，用户可直接用复制按钮。",
             }),
           };
         }
