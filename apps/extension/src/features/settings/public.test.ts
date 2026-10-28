@@ -219,13 +219,12 @@ describe("openTrustedSettings [WA-062]", () => {
     const call = vi.fn(async () => ({}));
     const source = createPublicSettingsSource({ call } as unknown as RpcClient);
 
-    await source.openTrustedSettings();
+    await source.openTrustedSettings?.();
 
     expect(call).toHaveBeenCalledTimes(1);
     expect(call).toHaveBeenCalledWith("extension.url.open", {
       url: expect.stringMatching(/options\.html$/u),
     });
-    const [method] = call.mock.calls[0] as unknown[];
-    expect(method).not.toBe("extension.open");
+    expect((call.mock.calls[0] as unknown[])?.[0]).not.toBe("extension.open");
   });
 });

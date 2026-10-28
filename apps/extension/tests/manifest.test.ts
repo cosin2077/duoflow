@@ -44,21 +44,19 @@ describe("extension manifest", () => {
   });
 
   it("gives every user-facing command a suggested key and a Chinese description", () => {
-    const commands = config.manifest.commands as Record<
+    const manifest = config.manifest as Record<string, unknown>;
+    const commands = manifest.commands as Record<
       string,
-      {
-        suggested_key?: { default?: string; mac?: string };
-        description?: string;
-      }
+      { suggested_key?: { default?: string; mac?: string }; description?: string }
     >;
 
     for (const name of ["_execute_action", "toggle-agent"]) {
       const command = commands[name];
       expect(command, `command ${name} should exist`).toBeDefined();
-      expect(command.suggested_key?.default).toMatch(/^Alt\+Shift\+\w$/u);
-      expect(command.suggested_key?.mac).toMatch(/^Command\+Shift\+\w$/u);
-      expect(command.description).toBeTruthy();
-      expect(command.description).toMatch(/\p{Script=Han}/u);
+      expect(command?.suggested_key?.default).toMatch(/^Alt\+Shift\+\w$/u);
+      expect(command?.suggested_key?.mac).toMatch(/^Command\+Shift\+\w$/u);
+      expect(command?.description).toBeTruthy();
+      expect(command?.description).toMatch(/\p{Script=Han}/u);
     }
   });
 

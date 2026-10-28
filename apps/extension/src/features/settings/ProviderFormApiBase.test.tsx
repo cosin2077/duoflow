@@ -29,6 +29,7 @@ function renderForm(onSave: (profile: ProviderProfile) => unknown) {
       agent={AgentBehaviorSettingsSchema.parse({})}
       onSave={onSave}
       onTest={vi.fn(async () => ({ latencyMs: 12 }))}
+      onAgentChange={vi.fn()}
       search={{ provider: "tavily", apiKey: "", endpoint: "" }}
       onSearchSave={vi.fn()}
       onConversationCount={vi.fn(async () => 0)}
