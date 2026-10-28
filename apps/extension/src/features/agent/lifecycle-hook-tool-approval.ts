@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { onPortDisconnect } from "../../platform/messaging/port-disconnect";
 
 export const LIFECYCLE_HOOK_TOOL_APPROVAL_PORT = "web-assist.lifecycle-hook-tool-approval";
 export const LIFECYCLE_HOOK_TOOL_APPROVAL_PREFIX = "lifecycle-hook-tool-approval:";
@@ -227,16 +228,15 @@ export class LifecycleHookToolApproval {
         // The document may have navigated while its decision was being handled.
       }
     };
-    const onDisconnect = () => {
+    const onDisconnect = onPortDisconnect(port, () => {
       if (this.ports.get(key) === port) this.ports.delete(key);
       for (const [requestId, pending] of this.pending) {
         if (pending.port === port) this.settle(requestId, false, false);
       }
       port.onMessage.removeListener(onMessage);
       port.onDisconnect.removeListener(onDisconnect);
-    };
+    });
     port.onMessage.addListener(onMessage);
-    port.onDisconnect.addListener(onDisconnect);
   }
 
   request(

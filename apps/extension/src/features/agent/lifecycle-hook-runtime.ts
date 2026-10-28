@@ -1,5 +1,6 @@
 import { domainError } from "@web-assist/contracts";
 import { z } from "zod";
+import { onPortDisconnect } from "../../platform/messaging/port-disconnect";
 import type { LifecycleHookRuntimePersistence } from "./lifecycle-hook-runtime-persistence";
 
 const MAX_VALUE_BYTES = 64 * 1024;
@@ -332,7 +333,7 @@ export class LifecycleHookRuntimeBroker {
 
     let connected = true;
     let subscription: StorageWatchSubscription | undefined;
-    const cleanup = () => {
+    const cleanup = onPortDisconnect(port, () => {
       if (!connected) return;
       connected = false;
       clearTimeout(initializationTimer);
@@ -342,7 +343,7 @@ export class LifecycleHookRuntimeBroker {
         this.storageWatchers.delete(subscription);
         subscription.pending.length = 0;
       }
-    };
+    });
     const initializationTimer = setTimeout(() => {
       cleanup();
       port.disconnect?.();
@@ -440,7 +441,6 @@ export class LifecycleHookRuntimeBroker {
     };
 
     port.onMessage.addListener(handleMessage);
-    port.onDisconnect.addListener(cleanup);
     return cleanup;
   }
 

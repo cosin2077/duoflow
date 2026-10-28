@@ -1,4 +1,5 @@
 import { type AgentRun, type RunEventType, RunSnapshotEnvelopeSchema } from "@web-assist/contracts";
+import { onPortDisconnect } from "./port-disconnect";
 import type { RpcRouter } from "./router";
 
 export const RUN_SNAPSHOT_PORT = "web-assist.run-snapshots";
@@ -32,16 +33,14 @@ export function registerPort(port: RuntimePort, router: RpcRouter): () => void {
       if (connected) port.postMessage(response);
     });
   };
-  const cleanup = () => {
-    consumeLastError();
+  const cleanup = onPortDisconnect(port, () => {
     if (!connected) return;
     connected = false;
     port.onMessage.removeListener(handleMessage);
     port.onDisconnect.removeListener(cleanup);
-  };
+  });
 
   port.onMessage.addListener(handleMessage);
-  port.onDisconnect.addListener(cleanup);
   return cleanup;
 }
 
@@ -64,15 +63,13 @@ export function registerRunSnapshotPort(port: RuntimePort, source: RunSnapshotSo
     if (listing) pending.set(run.id, { run, eventType });
     else post(run, eventType);
   });
-  const cleanup = () => {
-    consumeLastError();
+  const cleanup = onPortDisconnect(port, () => {
     if (!connected) return;
     connected = false;
     unsubscribe();
     port.onDisconnect.removeListener(cleanup);
-  };
+  });
 
-  port.onDisconnect.addListener(cleanup);
   void source.listRuns().then((runs) => {
     if (!connected) return;
     const revisions = new Map(runs.map((run) => [run.id, run.revision]));
@@ -84,13 +81,4 @@ export function registerRunSnapshotPort(port: RuntimePort, source: RunSnapshotSo
     pending.clear();
   });
   return cleanup;
-}
-
-/** Reading lastError marks bfcache/closed-port disconnects as handled (no "Unchecked runtime.lastError"). */
-function consumeLastError(): void {
-  try {
-    void (globalThis as { chrome?: { runtime?: { lastError?: unknown } } }).chrome?.runtime?.lastError;
-  } catch {
-    // Not in an extension context.
-  }
 }
