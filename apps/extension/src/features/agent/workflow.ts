@@ -267,7 +267,7 @@ function buildAutoSteeringJudgeSystemPrompt(customPrompt: string): string {
 }
 const CONVERSATION_TITLE_TIMEOUT_MS = 30_000;
 const CONVERSATION_TITLE_RETRY_BUDGET_MS = 90_000;
-const CONVERSATION_TITLE_MAX_LENGTH = 15;
+const CONVERSATION_TITLE_MAX_LENGTH = 12;
 const CONVERSATION_TITLE_DEFAULT = "新对话";
 const CONVERSATION_TITLE_SOURCES = new Set(["default", "auto", "manual", "system"]);
 type ConversationTitleSource = "default" | "auto" | "manual" | "system";
@@ -280,7 +280,7 @@ function normalizeConversationTitleSource(
 }
 
 const CONVERSATION_TITLE_PROMPT =
-  "你是对话标题命名助手。根据对话内容给这个对话起一个简短贴切的标题：15 字以内，直接输出标题本身，不要引号、标点、编号或任何前缀。";
+  "你是对话标题命名助手。根据对话内容给这个对话起一个简短贴切的标题：12 字以内，直接输出标题本身，不要引号、标点、编号或任何前缀。";
 
 interface ConversationUsageUpdate {
   requestStarted?: boolean;
@@ -768,18 +768,20 @@ function normalizeConversationTitle(value: string): string {
     .slice(0, CONVERSATION_TITLE_MAX_LENGTH);
 }
 
-function deriveConversationTitleFromUserText(value: string): string {
-  let text = String(value || "")
+export function deriveConversationTitleFromUserText(value: string): string {
+  const text = String(value || "")
     .replace(/```[\s\S]*?```/gu, " ")
     .replace(/!\[[^\]]*\]\([^)]*\)/gu, " ")
     .replace(/\[([^\]]+)\]\([^)]*\)/gu, "$1")
     .replace(/https?:\/\/\S+/giu, " ")
+    .trim();
+  // WA-029/WA-050: Take first sentence before stripping punctuation and prefixes
+  const firstSentence = text.split(/[。！？!?\n\r]/u)[0]?.trim() || "";
+  const clean = firstSentence
+    .replace(/^(?:请帮我|帮我|请|麻烦(?:你)?|能否|可以(?:帮我)?|我想(?:要)?|希望你)\s*/iu, "")
     .replace(/\s+/gu, " ")
     .trim();
-  text = text
-    .replace(/^(?:请帮我|帮我|请|麻烦(?:你)?|能否|可以(?:帮我)?|我想(?:要)?|希望你)\s*/iu, "")
-    .trim();
-  return normalizeConversationTitle(text);
+  return normalizeConversationTitle(clean);
 }
 
 function environmentMessages(

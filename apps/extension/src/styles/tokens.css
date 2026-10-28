@@ -1075,11 +1075,17 @@
   margin-left: auto;
 }
 .wa-execution-trace {
+  display: grid;
+  grid-template-rows: auto 1fr;
   overflow: hidden;
   border: 1px solid var(--wa-line);
   border-radius: var(--wa-radius-md);
   margin-bottom: var(--wa-md);
   background: var(--wa-paper-muted);
+  transition: grid-template-rows 180ms var(--wa-ease-out);
+}
+.wa-execution-trace.is-collapsed {
+  grid-template-rows: auto 0fr;
 }
 .wa-message-trace-only .wa-execution-trace {
   margin-bottom: 0;
@@ -1164,11 +1170,14 @@
   font-size: var(--wa-font-xs);
 }
 .wa-execution-trace-body {
+  min-height: 0;
+  overflow: hidden;
   display: flex;
   flex-direction: column;
   gap: 1px;
   padding: var(--wa-xs) var(--wa-sm) var(--wa-sm);
   border-top: 1px dashed var(--wa-line);
+  transition: padding 180ms var(--wa-ease-out), border-color 180ms var(--wa-ease-out), opacity 180ms var(--wa-ease-out);
 }
 .wa-execution-trace-run-duration {
   border-top: 1px dashed var(--wa-line);
@@ -1177,7 +1186,14 @@
   font-size: var(--wa-font-2xs);
 }
 .wa-execution-trace.is-collapsed .wa-execution-trace-body {
-  display: none;
+  padding-top: 0;
+  padding-bottom: 0;
+  border-top-color: transparent;
+  opacity: 0;
+  visibility: hidden;
+}
+.wa-execution-trace-body[hidden] {
+  display: flex;
 }
 .wa-execution-trace-step {
   display: block;
@@ -1783,7 +1799,8 @@ label.wa-attach-button:focus-within {
   right: 0;
   display: flex;
   width: 20rem;
-  max-width: calc(100vw - 3rem);
+  min-width: 15rem;
+  max-width: min(calc(100cqw - 1.5rem), calc(100vw - 3rem));
   max-height: min(60vh, 26.25rem);
   flex-direction: column;
   overflow: hidden;
@@ -1836,6 +1853,7 @@ label.wa-attach-button:focus-within {
   font: inherit;
   font-size: var(--wa-font-xs);
   font-weight: 600;
+  white-space: nowrap;
 }
 .wa-library-tabs > button:hover,
 .wa-library-tabs > button.is-active {
@@ -1984,6 +2002,7 @@ label.wa-attach-button:focus-within {
   min-width: 0;
   align-items: center;
   gap: var(--wa-xs);
+  white-space: nowrap;
 }
 .wa-conversation-title-line strong {
   min-width: 0;
@@ -4310,7 +4329,7 @@ mark.wa-research-text.is-pending {
   z-index: var(--wa-z-max);
   display: grid;
   gap: 0.125rem;
-  min-width: 10rem;
+  min-width: 15rem;
   max-width: calc(100vw - 1rem);
   max-height: calc(100vh - 1rem);
   overflow: auto;
@@ -4330,6 +4349,7 @@ mark.wa-research-text.is-pending {
   color: var(--wa-ink);
   text-align: left;
   min-height: 2.25rem;
+  white-space: nowrap;
 }
 .wa-action-popover button:focus-visible {
   outline: var(--wa-focus-ring);
@@ -4347,6 +4367,11 @@ mark.wa-research-text.is-pending {
   .wa-action-popover,
   .wa-conversation-popover {
     animation: none;
+  }
+  .wa-execution-trace,
+  .wa-execution-trace-body,
+  .wa-execution-trace-detail {
+    transition: none;
   }
 }
 @container (max-width: 30rem) {
@@ -4366,7 +4391,7 @@ mark.wa-research-text.is-pending {
 .wa-header-action-menu > .wa-more-button {
   display: none;
 }
-@container (max-width: 30rem) {
+@container (max-width: 420px) {
   .wa-header-action-menu > .wa-more-button {
     display: inline-grid;
   }

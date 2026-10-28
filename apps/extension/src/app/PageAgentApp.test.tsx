@@ -1296,7 +1296,7 @@ describe("PageAgentApp agent workflow", () => {
       document.documentElement.style.paddingRight = "48px";
       document.body.style.overflow = "auto";
       try {
-        const view = render(<PageAgentApp />);
+        const view = render(<PageAgentApp initialDocked />);
         await userEvent.setup().click(screen.getByRole("button", { name: "打开 Web Assist" }));
         expect(document.body.style.overflow).toBe(from <= 480 ? "hidden" : "auto");
         act(() => {
@@ -3387,6 +3387,45 @@ describe("PageAgentApp agent workflow", () => {
     }
   });
 
+  it("defaults to floating without modifying documentElement padding, and centered panel never sets padding", async () => {
+    const running = session("running", ["读取标题"]);
+    const source = agentSource({
+      current: vi.fn(async () => running),
+      list: vi.fn(async () => [running]),
+      stop: vi.fn(async () => undefined),
+    });
+    const user = userEvent.setup();
+    const root = document.documentElement;
+    const initialRight = root.style.paddingRight;
+    const initialLeft = root.style.paddingLeft;
+
+    // WA-031: Default floating mode does not push page layout
+    const view = render(<PageAgentApp agentSource={source} />);
+    await user.click(screen.getByRole("button", { name: "打开 Web Assist" }));
+    expect(root.style.paddingRight).toBe(initialRight);
+    expect(root.style.paddingLeft).toBe(initialLeft);
+    view.unmount();
+    cleanup();
+
+    // WA-031: Centered panel never modifies documentElement padding even when docked
+    const centeredReadiness = {
+      readiness: async () => ({
+        providerConfigured: true,
+        pageLayout: { panel: { x: 312, y: 100, width: 400, height: 600 } },
+      }),
+    };
+    render(
+      <PageAgentApp
+        agentSource={source}
+        extensionSource={centeredReadiness as unknown as ExtensionSource}
+        initialDocked
+      />,
+    );
+    await user.click(screen.getByRole("button", { name: "打开 Web Assist" }));
+    expect(root.style.paddingRight).toBe(initialRight);
+    expect(root.style.paddingLeft).toBe(initialLeft);
+  });
+
   it("reserves host layout space beside the panel and restores the page only after unmount", async () => {
     const running = session("running", ["读取标题"]);
     const source = agentSource({
@@ -3395,13 +3434,13 @@ describe("PageAgentApp agent workflow", () => {
       stop: vi.fn(async () => undefined),
     });
     const user = userEvent.setup();
-    render(<PageAgentApp agentSource={source} />);
+    render(<PageAgentApp agentSource={source} initialDocked />);
     await user.click(screen.getByRole("button", { name: "打开 Web Assist" }));
 
     const root = document.documentElement;
     // jsdom innerWidth 1024; the default panel sits on the right half → padding-right on <html>.
     expect(root.style.paddingRight).not.toBe("");
-    expect(Number.parseFloat(root.style.paddingRight)).toBeLessThanOrEqual(1024 - 280);
+    expect(Number.parseFloat(root.style.paddingRight)).toBeLessThanOrEqual(1024 - 480);
     expect(root.style.paddingLeft).toBe("");
 
     await user.click(screen.getByRole("button", { name: "关闭 Web Assist" }));
@@ -3442,7 +3481,7 @@ describe("PageAgentApp agent workflow", () => {
       try {
         root.style.setProperty("padding-left", "36px", "important");
         root.style.setProperty("padding-right", "48px", "important");
-        const view = render(<PageAgentApp />);
+        const view = render(<PageAgentApp initialDocked />);
         await userEvent.setup().click(screen.getByRole("button", { name: "打开 Web Assist" }));
         expect(root.style.paddingRight).not.toBe("48px");
         expect(root.style.paddingLeft).toBe("36px");
@@ -3468,7 +3507,7 @@ describe("PageAgentApp agent workflow", () => {
     const originalStyle = root.style.cssText;
     try {
       root.style.paddingRight = "48px";
-      const view = render(<PageAgentApp />);
+      const view = render(<PageAgentApp initialDocked />);
       await userEvent.setup().click(screen.getByRole("button", { name: "打开 Web Assist" }));
       root.style.paddingRight = "72px";
       view.unmount();
@@ -3611,6 +3650,37 @@ describe("PageAgentApp agent workflow", () => {
 
     expect(await screen.findByText("Agent 任务已完成")).toBeInTheDocument();
     expect(screen.getByRole("region", { name: "页面通知" })).toBeInTheDocument();
+  });
+
+  it("does not show toast when the panel is already open for the active run (WA-014)", async () => {
+    const running = session("running", ["检查页面"]);
+    const completed: AgentSessionSnapshot = {
+      ...running,
+      run: AgentRunSchema.parse({
+        ...running.run,
+        status: "completed",
+        revision: running.run.revision + 1,
+        eventSequence: running.run.eventSequence + 1,
+      }),
+    };
+    let publish: (run: typeof running.run) => void = () => undefined;
+    const source = agentSource({
+      current: vi.fn(async () => running),
+      list: vi.fn(async () => [running]),
+      get: vi.fn(async () => completed),
+      subscribe(listener) {
+        publish = listener;
+        return () => undefined;
+      },
+    });
+
+    render(<PageAgentApp agentSource={source} />);
+    await userEvent.setup().click(await screen.findByRole("button", { name: "打开 Web Assist" }));
+    expect(await screen.findByRole("region", { name: "Web Assist 对话" })).toBeInTheDocument();
+
+    act(() => publish(completed.run));
+
+    expect(screen.queryByText("Agent 任务已完成")).not.toBeInTheDocument();
   });
 
   it("shows a recovery toast for a live runtime_recovered event without a status change", async () => {
@@ -4319,7 +4389,7 @@ describe("PageAgentApp agent workflow", () => {
     await userEvent.setup().click(screen.getByRole("button", { name: "打开 Web Assist" }));
     // 先落盘再应用：保存失败时回滚到持久化的显示态并提示。
     await waitFor(() => expect(document.querySelector("[data-mini-hud]")).not.toBeNull());
-    expect(await screen.findByText("迷你对话开关保存失败，请重试")).toBeInTheDocument();
+    expect(await screen.findByText("迷你助手开关保存失败，请重试")).toBeInTheDocument();
   });
 });
 
@@ -4375,5 +4445,70 @@ it("restores the shared selection and follows another surface without selecting 
   } finally {
     cleanup();
     vi.unstubAllGlobals();
+  }
+});
+
+it("recovers when the handoff port drops and keeps clickable exits for reconnect and continue", async () => {
+  let callbacks: import("../features/chat/editor-handoff-client").EditorClientCallbacks | undefined;
+  const bridge: import("../features/chat/editor-handoff-client").EditorHandoffClient = {
+    select: vi.fn(async () => undefined),
+    clear: vi.fn(),
+    transfer: vi.fn(async () => ({
+      surface: "page" as const,
+      windowId: 1,
+      tabId: 7,
+      conversationId: "conv-1" as import("@web-assist/contracts").ConversationId,
+      transferId: "tx-1",
+    })),
+    reconnect: vi.fn(),
+    close: vi.fn(),
+  };
+  const activeSession = session("completed", ["测试会话"]);
+  const source = agentSource({
+    getTabId: async () => 7,
+    current: vi.fn(async () => activeSession),
+    list: vi.fn(async () => [activeSession]),
+    get: vi.fn(async () => activeSession),
+  });
+  try {
+    render(
+      <PageAgentApp
+        agentSource={source}
+        researchSource={researchSource()}
+        draftSource={createMemoryConversationDraftSource()}
+        artifactSource={createMemoryArtifactSource()}
+        handoffEnabled={true}
+        connectHandoff={(cb) => {
+          callbacks = cb;
+          return bridge;
+        }}
+      />,
+    );
+    await userEvent.setup().click(screen.getByRole("button", { name: /打开 Web Assist/u }));
+    await screen.findAllByText("测试会话");
+    act(() => callbacks?.connected({ windowId: 1, tabId: 7 }));
+    act(() => callbacks?.disconnected());
+    act(() => callbacks?.reconnecting?.());
+
+    await waitFor(() => {
+      expect(screen.getByText("与另一界面的草稿连接已断开。")).toBeInTheDocument();
+    });
+    const notice = screen
+      .getByText("与另一界面的草稿连接已断开。")
+      .closest(".wa-editor-handoff-notice");
+    expect(notice).toBeInTheDocument();
+    const reconnectBtn = within(notice as HTMLElement).getByRole("button", { name: "重新连接" });
+    const continueBtn = within(notice as HTMLElement).getByRole("button", { name: "在这里继续" });
+    expect(reconnectBtn).toBeInTheDocument();
+    expect(continueBtn).toBeInTheDocument();
+
+    const user = userEvent.setup();
+    await user.click(reconnectBtn);
+    expect(bridge.reconnect).toHaveBeenCalledOnce();
+
+    await user.click(continueBtn);
+    expect(bridge.reconnect).toHaveBeenCalledTimes(2);
+  } finally {
+    cleanup();
   }
 });

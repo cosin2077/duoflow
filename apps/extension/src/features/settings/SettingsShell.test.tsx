@@ -339,7 +339,7 @@ describe("SettingsShell", () => {
     render(<SettingsShell source={source} onClose={vi.fn()} />);
     await screen.findByText("模型已配置");
     expect(screen.getByRole("button", { name: "完整面板" })).toBeVisible();
-    const miniButton = screen.getByRole("button", { name: "迷你对话" });
+    const miniButton = screen.getByRole("button", { name: "迷你助手" });
     expect(miniButton).toBeVisible();
     expect(screen.queryByText("所有网页都改用这种界面")).toBeNull();
     await user.click(miniButton);

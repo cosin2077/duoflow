@@ -254,6 +254,7 @@ export function MessageList({
   }, [starterTemplates]);
   const [editingId, setEditingId] = useState<string>();
   const [copiedId, setCopiedId] = useState<string>();
+  const [copyFailedId, setCopyFailedId] = useState<string>();
   const [draft, setDraft] = useState("");
   const [editingPending, setEditingPending] = useState(false);
   const [activityNow, setActivityNow] = useState(() => Date.now());
@@ -705,13 +706,38 @@ export function MessageList({
                     ) : null}
                     <button
                       type="button"
-                      aria-label={copiedId === message.id ? "已复制" : "复制这条消息"}
-                      title={copiedId === message.id ? "已复制" : "复制"}
-                      className={copiedId === message.id ? "is-copied" : undefined}
+                      aria-label={
+                        copiedId === message.id
+                          ? "已复制"
+                          : copyFailedId === message.id
+                            ? "复制失败，请手动选中文本复制"
+                            : "复制这条消息"
+                      }
+                      title={
+                        copiedId === message.id
+                          ? "已复制"
+                          : copyFailedId === message.id
+                            ? "复制失败，请手动选中文本复制"
+                            : "复制"
+                      }
+                      className={
+                        copiedId === message.id
+                          ? "is-copied"
+                          : copyFailedId === message.id
+                            ? "is-copy-failed"
+                            : undefined
+                      }
                       onClick={() =>
                         void copyText(message.content).then((ok) => {
-                          setCopiedId(ok ? message.id : undefined);
-                          if (ok) window.setTimeout(() => setCopiedId(undefined), 1_500);
+                          if (ok) {
+                            setCopiedId(message.id);
+                            setCopyFailedId(undefined);
+                            window.setTimeout(() => setCopiedId(undefined), 1_500);
+                          } else {
+                            setCopiedId(undefined);
+                            setCopyFailedId(message.id);
+                            window.setTimeout(() => setCopyFailedId(undefined), 3_000);
+                          }
                         })
                       }
                     >
@@ -721,6 +747,11 @@ export function MessageList({
                         <WebAssistIcon name="copy" aria-hidden="true" />
                       )}
                     </button>
+                    {copyFailedId === message.id ? (
+                      <span className="wa-copy-failed-hint" role="status">
+                        复制失败，请手动选中文本复制
+                      </span>
+                    ) : null}
                     {message.role === "assistant" && onSpeak ? (
                       <button
                         className="wa-message-speak"

@@ -42,7 +42,7 @@ import { ModelCapabilityRepository } from "./model-capabilities";
 import { MultimodalFallback } from "./multimodal-fallback";
 import { createModelMessagePreparer } from "./providers";
 import { RunQueueRepository } from "./run-queue";
-import { AgentWorkflow } from "./workflow";
+import { AgentWorkflow, deriveConversationTitleFromUserText } from "./workflow";
 
 const databases: WebAssistDatabase[] = [];
 
@@ -1344,7 +1344,7 @@ describe("AgentWorkflow", () => {
         {
           role: "system",
           content:
-            "你是对话标题命名助手。根据对话内容给这个对话起一个简短贴切的标题：15 字以内，直接输出标题本身，不要引号、标点、编号或任何前缀。",
+            "你是对话标题命名助手。根据对话内容给这个对话起一个简短贴切的标题：12 字以内，直接输出标题本身，不要引号、标点、编号或任何前缀。",
         },
         {
           role: "user",
@@ -1355,7 +1355,7 @@ describe("AgentWorkflow", () => {
     });
     await expect(workflow.getSnapshot(started.run.id)).resolves.toMatchObject({
       run: { status: "completed" },
-      conversation: { title: "E2E fixture rea", titleSource: "auto" },
+      conversation: { title: "E2E fixture ", titleSource: "auto" },
     });
   });
 
@@ -8905,5 +8905,41 @@ describe("AgentWorkflow", () => {
     expect(dismissed.run).not.toHaveProperty("taskError");
     expect(dismissed.messages.map(({ content }) => content)).toEqual(["执行任务", "任务完成"]);
     expect(stream).toHaveBeenCalledOnce();
+  });
+});
+
+describe("deriveConversationTitleFromUserText (WA-029/WA-050)", () => {
+  it("strips polite prefixes and extracts the first sentence", () => {
+    expect(deriveConversationTitleFromUserText("请帮我总结这篇文章。第二句话不要。")).toBe(
+      "总结这篇文章",
+    );
+    expect(deriveConversationTitleFromUserText("麻烦你查一下天气！明天去公园。")).toBe(
+      "查一下天气",
+    );
+    expect(deriveConversationTitleFromUserText("我想了解一下 TypeScript 5.8？谢谢。")).toBe(
+      "了解一下 TypeScr",
+    );
+    expect(deriveConversationTitleFromUserText("能否分析财报\n第二行内容")).toBe("分析财报");
+  });
+
+  it("strips markdown links, code blocks, and urls", () => {
+    expect(
+      deriveConversationTitleFromUserText("看看 https://example.com/test 这篇博客。后续内容。"),
+    ).toBe("看看 这篇博客");
+    expect(deriveConversationTitleFromUserText("[官网](https://github.com) 介绍。第二句。")).toBe(
+      "官网 介绍",
+    );
+    expect(
+      deriveConversationTitleFromUserText("```ts\nconsole.log(1)\n``` 检查代码。第二句。"),
+    ).toBe("检查代码");
+  });
+
+  it("truncates to a maximum of 12 characters", () => {
+    expect(deriveConversationTitleFromUserText("一二三四五六七八九十一二三四五六七八九十")).toBe(
+      "一二三四五六七八九十一二",
+    );
+    expect(
+      deriveConversationTitleFromUserText("一二三四五六七八九十一二三四五六七八九十").length,
+    ).toBe(12);
   });
 });

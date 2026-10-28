@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  calculateWidePanel,
   clampPanel,
   clampSheetDragHeight,
   createDefaultPanel,
@@ -96,5 +97,30 @@ describe("page Agent panel geometry", () => {
       height: SHEET_EXPANDED_VH,
       dismiss: false,
     });
+  });
+
+  it("calculates wide panel at 60% viewport width with 480px floor preserving page visibility (WA-030)", () => {
+    // 1920 viewport: 60% is 1152, right-aligned (x = 1920 - 1152 = 768)
+    expect(calculateWidePanel({ width: 1920, height: 1080 })).toEqual({
+      x: 768,
+      y: 0,
+      width: 1152,
+      height: 1080,
+    });
+    // 600 viewport: 60% is 360, but min is 480 (x = 600 - 480 = 120)
+    expect(calculateWidePanel({ width: 600, height: 800 })).toEqual({
+      x: 120,
+      y: 0,
+      width: 480,
+      height: 800,
+    });
+  });
+
+  it("re-clamps an out-of-bounds panel after viewport resize or restore (WA-030)", () => {
+    // Panel positioned beyond right edge is clamped to edge gap
+    const outOfBounds = { x: 1200, y: 100, width: 400, height: 600 };
+    const clamped = clampPanel(outOfBounds, { width: 1024, height: 768 });
+    expect(clamped.x).toBe(1024 - 400 - 12); // 612
+    expect(clamped.y).toBe(100);
   });
 });

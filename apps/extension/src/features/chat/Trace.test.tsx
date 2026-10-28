@@ -45,3 +45,13 @@ it("keeps a planned step pending while the run is still streaming", () => {
   const { container } = render(<Trace toolCalls={[plannedCall]} streaming />);
   expect(stepStatus(container)).toBe("pending");
 });
+
+it("supports smooth height transition with hidden and collapsed state (WA-065)", () => {
+  const { container } = render(<Trace toolCalls={[dispatchedCall]} />);
+  const trace = container.querySelector(".wa-execution-trace");
+  const body = container.querySelector(".wa-execution-trace-body");
+
+  expect(trace).toHaveClass("is-collapsed");
+  expect(body).not.toBeNull();
+  expect(body).toHaveAttribute("hidden");
+});
