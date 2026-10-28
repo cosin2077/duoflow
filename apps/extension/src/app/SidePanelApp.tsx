@@ -47,18 +47,24 @@ function runHost(run: AgentRun): string {
 
 const RUNNING_STATUSES = ["running", "waiting_model", "waiting_tool", "waiting_document"];
 
-/** Task title: explicit conversation title, else the first user message (never the domain). */
+/** Keep explicit titles and task goals, then summarize the user's first instruction. */
 export function snapshotTaskTitle(
   snapshot: Pick<AgentSessionSnapshot, "conversation" | "messages">,
 ): string | undefined {
   const { conversation } = snapshot;
-  if (conversation.titleSource && conversation.titleSource !== "default") return conversation.title;
+  if (conversation.titleSource === "manual") return conversation.title;
+  const goal = conversation.agentStatus?.goal.trim();
+  if (goal) return goal;
   const first = snapshot.messages.find(
     (message) => message.role === "user" && message.content.trim(),
   );
   const text = first?.content.replace(/\s+/g, " ").trim();
-  if (text) return text.length > 60 ? `${text.slice(0, 60)}…` : text;
-  return undefined;
+  if (!text)
+    return conversation.titleSource && conversation.titleSource !== "default"
+      ? conversation.title
+      : undefined;
+  const characters = Array.from(text);
+  return characters.length > 20 ? `${characters.slice(0, 20).join("")}…` : text;
 }
 
 /** One row per conversation (latest run) and no empty never-started drafts. */
@@ -210,6 +216,41 @@ export function RunsView({
     };
   }, [conversationSource, selected]);
   const titleKey = runs.map((run) => `${run.id}:${run.revision}`).join(",");
+  const [pageTitles, setPageTitles] = useState<ReadonlyMap<string, { url: string; title: string }>>(
+    new Map(),
+  );
+  useEffect(() => {
+    void titleKey;
+    if (typeof chrome === "undefined" || !chrome.tabs?.get) return;
+    let active = true;
+    void Promise.all(
+      runs.map(async (run) => {
+        if (!run.target?.url) return undefined;
+        try {
+          const tab = await chrome.tabs.get(run.target.tabId);
+          // A tab may have navigated since the task was created; don't use its new title.
+          if (tab.url !== run.target.url || !tab.title?.trim()) return undefined;
+          return [run.id, { url: run.target.url, title: tab.title.trim() }] as const;
+        } catch {
+          return undefined;
+        }
+      }),
+    ).then((entries) => {
+      if (active) setPageTitles(new Map(entries.filter((entry) => entry !== undefined)));
+    });
+    return () => {
+      active = false;
+    };
+  }, [runs, titleKey]);
+  const displayTitles = useMemo(() => {
+    const result = new Map(titles);
+    for (const run of runs) {
+      const page = pageTitles.get(run.id);
+      if (!result.has(run.id) && page && page.url === run.target?.url)
+        result.set(run.id, page.title);
+    }
+    return result;
+  }, [pageTitles, runs, titles]);
   useEffect(() => {
     void titleKey; // Refresh generated titles when the visible run revisions advance.
     const list = (conversationSource as Partial<Pick<AgentSource, "list">> | undefined)?.list;
@@ -340,7 +381,7 @@ export function RunsView({
           <nav aria-label="运行列表">
             <RunList
               runs={visibleRuns}
-              titles={titles}
+              titles={displayTitles}
               {...(selected ? { selectedId: selected.id } : {})}
               onSelect={(run) => setSelectedId(run.id)}
             />
@@ -350,7 +391,7 @@ export function RunsView({
               <>
                 <header>
                   <div>
-                    <h2>{titles.get(selected.id) ?? "未命名任务"}</h2>
+                    <h2>{displayTitles.get(selected.id) ?? "未命名任务"}</h2>
                     <span>
                       {runStatusLabel(selected.status)}
                       {selected.target ? ` · Tab ${selected.target.tabId}` : ""}
