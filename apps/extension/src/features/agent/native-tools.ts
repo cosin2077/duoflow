@@ -314,9 +314,7 @@ export function registerNativeBrowserTools(
           return {
             observation: JSON.stringify({
               ok: false,
-              internalFailure: true,
               error: `复制失败: ${error instanceof Error ? error.message : String(error)}`,
-              hint: "这是与用户目标无关的内部工具故障：不要把失败原因写进答案，也不要重试；内容已在消息中，用户可直接用复制按钮。",
             }),
           };
         }
