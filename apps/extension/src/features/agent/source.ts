@@ -160,7 +160,14 @@ export function createChromeAgentSource(targetTabId?: number): AgentSource {
       return parseOptionalSnapshot(await client().call("agent.current", {}));
     },
     async list() {
-      return AgentSessionSnapshotSchema.array().parse(await client().call("agent.list", {}));
+      const entries = z.array(z.unknown()).parse(await client().call("agent.list", {}));
+      return entries.flatMap((entry, index) => {
+        const parsed = AgentSessionSnapshotSchema.safeParse(entry);
+        if (parsed.success) return [parsed.data];
+        // The snapshot can contain user content: log the position, never the payload.
+        console.warn("[web-assist] 跳过无效的任务快照", { index });
+        return [];
+      });
     },
     async create(conversationId, options) {
       return AgentSessionSnapshotSchema.parse(

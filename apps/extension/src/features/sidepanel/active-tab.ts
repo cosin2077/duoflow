@@ -20,6 +20,7 @@ export const chromeActiveTabSource: ActiveTabSource = {
     let active = true;
     let windowId: number | undefined;
     let currentId: number | undefined;
+    let requestVersion = 0;
     const publish = (tab: chrome.tabs.Tab | undefined) => {
       if (!active) return;
       const followed = toFollowed(tab);
@@ -27,9 +28,12 @@ export const chromeActiveTabSource: ActiveTabSource = {
       listener(followed);
     };
     const refresh = () => {
+      const version = ++requestVersion;
       const query: chrome.tabs.QueryInfo =
         windowId === undefined ? { active: true, currentWindow: true } : { active: true, windowId };
-      void chrome.tabs.query(query).then((found) => publish(found[0]));
+      void chrome.tabs.query(query).then((found) => {
+        if (version === requestVersion) publish(found[0]);
+      });
     };
     void chrome.windows
       .getCurrent()
@@ -39,7 +43,12 @@ export const chromeActiveTabSource: ActiveTabSource = {
       .catch(() => undefined)
       .finally(refresh);
     const onActivated = (info: { tabId: number; windowId: number }) => {
-      if (windowId === undefined || info.windowId === windowId) refresh();
+      if (windowId === undefined || info.windowId === windowId) {
+        currentId = info.tabId;
+        // Until the new tab's URL is known, the old browsing context is unsafe to use.
+        listener(undefined);
+        refresh();
+      }
     };
     const onUpdated = (
       tabId: number,
@@ -47,8 +56,10 @@ export const chromeActiveTabSource: ActiveTabSource = {
       tab: chrome.tabs.Tab,
     ) => {
       if (tabId !== currentId) return;
-      if (change.status === "complete" || change.title !== undefined || change.url !== undefined)
+      if (change.status === "complete" || change.title !== undefined || change.url !== undefined) {
+        requestVersion += 1;
         publish(tab);
+      }
     };
     chrome.tabs.onActivated.addListener(onActivated);
     chrome.tabs.onUpdated.addListener(onUpdated);
