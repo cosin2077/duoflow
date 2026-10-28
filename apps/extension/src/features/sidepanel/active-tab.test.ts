@@ -1,0 +1,109 @@
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { chromeActiveTabSource, type FollowedTab } from "./active-tab";
+
+function tab(id: number, url = `https://example.test/${id}`) {
+  return { id, windowId: 7, url, title: `Tab ${id}` };
+}
+
+function harness() {
+  const queries: Array<(tabs: ReturnType<typeof tab>[]) => void> = [];
+  let activate: (info: { tabId: number; windowId: number }) => void = () => undefined;
+  let update: (
+    tabId: number,
+    change: { status?: string; title?: string; url?: string },
+    current: ReturnType<typeof tab>,
+  ) => void = () => undefined;
+  const query = vi.fn(
+    () =>
+      new Promise<ReturnType<typeof tab>[]>((resolve) => {
+        queries.push(resolve);
+      }),
+  );
+  vi.stubGlobal("chrome", {
+    windows: { getCurrent: async () => ({ id: 7 }) },
+    tabs: {
+      query,
+      onActivated: {
+        addListener: (listener: typeof activate) => {
+          activate = listener;
+        },
+        removeListener: vi.fn(),
+      },
+      onUpdated: {
+        addListener: (listener: typeof update) => {
+          update = listener;
+        },
+        removeListener: vi.fn(),
+      },
+    },
+  });
+  return {
+    queries,
+    query,
+    activate: (id: number) => activate({ tabId: id, windowId: 7 }),
+    update: (...args: Parameters<typeof update>) => update(...args),
+  };
+}
+
+afterEach(() => vi.unstubAllGlobals());
+
+describe("chromeActiveTabSource", () => {
+  it("does not follow an older query after a later tab activation", async () => {
+    const browser = harness();
+    const seen: Array<FollowedTab | undefined> = [];
+    const stop = chromeActiveTabSource.follow((current) => seen.push(current));
+    await vi.waitFor(() => expect(browser.query).toHaveBeenCalledTimes(1));
+    browser.activate(2);
+    expect(browser.query).toHaveBeenCalledTimes(2);
+    browser.queries[1]?.([tab(2)]);
+    await vi.waitFor(() => expect(seen.at(-1)?.id).toBe(2));
+    browser.queries[0]?.([tab(1)]);
+    await Promise.resolve();
+    expect(seen.map((current) => current?.id)).toEqual([undefined, 2]);
+    stop();
+  });
+
+  it("ignores updates from the old tab once another tab is activated", async () => {
+    const browser = harness();
+    const seen: Array<FollowedTab | undefined> = [];
+    const stop = chromeActiveTabSource.follow((current) => seen.push(current));
+    await vi.waitFor(() => expect(browser.query).toHaveBeenCalledTimes(1));
+    browser.queries[0]?.([tab(1)]);
+    await vi.waitFor(() => expect(seen.at(-1)?.id).toBe(1));
+    browser.activate(2);
+    browser.update(1, { title: "Late update" }, tab(1, "https://old.test/"));
+    expect(seen.map((current) => current?.id)).toEqual([1, undefined]);
+    browser.queries[1]?.([tab(2)]);
+    await vi.waitFor(() => expect(seen.at(-1)?.id).toBe(2));
+    stop();
+  });
+
+  it("marks the browsed tab unknown while the newly activated tab is being read", async () => {
+    const browser = harness();
+    const seen: Array<FollowedTab | undefined> = [];
+    const stop = chromeActiveTabSource.follow((current) => seen.push(current));
+    await vi.waitFor(() => expect(browser.query).toHaveBeenCalledTimes(1));
+    browser.queries[0]?.([tab(1)]);
+    await vi.waitFor(() => expect(seen.at(-1)?.id).toBe(1));
+    browser.activate(2);
+    expect(seen.at(-1)).toBeUndefined();
+    stop();
+  });
+
+  it("keeps a newer update when a pending query returns an older version of the tab", async () => {
+    const browser = harness();
+    const seen: Array<FollowedTab | undefined> = [];
+    const stop = chromeActiveTabSource.follow((current) => seen.push(current));
+    await vi.waitFor(() => expect(browser.query).toHaveBeenCalledTimes(1));
+    browser.queries[0]?.([tab(1)]);
+    await vi.waitFor(() => expect(seen.at(-1)?.id).toBe(1));
+    browser.activate(2);
+    const latest = tab(2, "https://example.test/new");
+    browser.update(2, { url: latest.url }, latest);
+    expect(seen.at(-1)?.url).toBe(latest.url);
+    browser.queries[1]?.([tab(2)]);
+    await Promise.resolve();
+    expect(seen.at(-1)?.url).toBe(latest.url);
+    stop();
+  });
+});

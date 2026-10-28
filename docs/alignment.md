@@ -217,3 +217,11 @@ Shadow DOM和原生document_start注入；不可变fileRef历史；研究锚点�
 | `mount-chat` | unreviewed | [index.ts](../apps/extension/entrypoints/content.content/index.ts)、[frame.content.ts](../apps/extension/entrypoints/frame.content.ts) | 完整行为/恢复/适用视觉 |
 | `lifecycle-hooks` | unreviewed | [lifecycle-hooks-schema.ts](../apps/extension/src/features/agent/lifecycle-hooks-schema.ts)、[lifecycle-hooks.ts](../apps/extension/src/features/agent/lifecycle-hooks.ts) | 完整行为/恢复/适用视觉 |
 | `startup` | mapped | [index.ts](../apps/extension/entrypoints/content.content/index.ts)、[background.ts](../apps/extension/entrypoints/background.ts) | 完整行为/恢复/适用视觉 |
+
+
+### WP1 侧栏目标与任务列表（2026-10）
+
+- WA-001 / WA-016（侧栏）：空闲时跟随浏览标签并保存草稿；运行、待批准及启动时锁定目标，跨标签显示执行位置和返回入口。发送、排队和立即调整方向前确认目标，切换目标时保留待发送草稿。活动标签查询按事件顺序处理，丢弃迟到结果和旧标签更新；确认新标签期间暂不发送。油猴没有原生侧栏，此交互属于扩展新增。
+- WA-004：按正在浏览的页面判断 Chrome 内部页、扩展商店和 PDF，并在侧栏发送时显示提示。
+- WA-015（侧栏）：现有快捷项已直接发送，新增测试保护该行为。
+- WA-058：列表逐项解析快照，坏项跳过并记录索引；任务标题优先保留手动名称，其次按目标、首条消息、已有自动标题、匹配的页面标题及未命名兜底显示。自动标题仅在首条消息缺失时沿用，以兼容现有会话标题。
