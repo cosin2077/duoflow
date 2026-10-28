@@ -194,11 +194,10 @@ describe("text quote anchors", () => {
     expect(position.x).toBe(952);
     expect(position.x + 320).toBeLessThanOrEqual(1280 - 8);
 
-    const narrow = positionResearchPopover(
-      { left: 240, top: 400, bottom: 440, width: 40 },
-      320,
-      { alignment: "left", width: 320 },
-    );
+    const narrow = positionResearchPopover({ left: 240, top: 400, bottom: 440, width: 40 }, 320, {
+      alignment: "left",
+      width: 320,
+    });
     // 窄视口下工具栏按 CSS 收缩为 100vw - 1rem，起点固定贴左 8px
     expect(narrow.x).toBe(8);
     expect(narrow.x + Math.min(320, 320 - 16)).toBeLessThanOrEqual(320);
@@ -1321,7 +1320,7 @@ describe("translation and inline agent", () => {
         {
           kind: "explain",
           text: "term",
-            pageUrl: "https://example.test",
+          pageUrl: "https://example.test",
         },
         { loadProfile: async () => profile, createProvider, search },
       ),
@@ -1739,6 +1738,37 @@ describe("translation and inline agent", () => {
     expect(onClose).toHaveBeenCalledOnce();
   });
 
+  it("labels the explanation section of a Chinese translation card as 释义（已是中文）", () => {
+    render(
+      <TranslationCard
+        kind="translation"
+        selectedText="这是一段中文，只会得到释义。"
+        result="释义：说明含义"
+        position={{ x: 120, y: 100, placement: "bottom" }}
+        onClose={() => undefined}
+      />,
+    );
+
+    // 中文选区不会产生译文；标题必须说明这一点，否则用户会以为是译文或摘要。
+    expect(screen.getByText("释义（已是中文）")).toBeInTheDocument();
+    expect(screen.queryByText("译文")).not.toBeInTheDocument();
+  });
+
+  it("keeps the plain 释义 heading for a foreign-language selection", () => {
+    render(
+      <TranslationCard
+        kind="translation"
+        selectedText="a foreign phrase"
+        result="释义：语境含义"
+        position={{ x: 120, y: 100, placement: "bottom" }}
+        onClose={() => undefined}
+      />,
+    );
+
+    expect(screen.getByText("释义")).toBeInTheDocument();
+    expect(screen.queryByText("释义（已是中文）")).not.toBeInTheDocument();
+  });
+
   it("renders explanation-specific card labels and icon", async () => {
     const onPromote = vi.fn();
     render(
@@ -2049,7 +2079,8 @@ describe("SelectionToolbar", () => {
 
     await user.click(screen.getByRole("button", { name: "高亮" }));
     await user.click(screen.getByRole("button", { name: "注释" }));
-    await user.click(screen.getByRole("button", { name: "翻译" }));
+    // 中文选区不会产生译文：动作如实标注为「解释」。
+    await user.click(screen.getByRole("button", { name: "解释" }));
     await user.click(screen.getByRole("button", { name: "问 Agent" }));
     expect(screen.queryByRole("button", { name: "朗读" })).not.toBeInTheDocument();
     view.rerender(

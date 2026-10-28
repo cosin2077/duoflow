@@ -42,6 +42,7 @@ import type { UserInputChange } from "../chat/UserInputCard";
 import { useConversationDraft } from "../chat/use-conversation-draft";
 import { useSlashCommandAutocomplete } from "../chat/use-slash-command-autocomplete";
 import type { ResearchPopoverPosition } from "./floating-position";
+import { explanationHeading } from "./selection-language";
 import { isPlaceholderTranslation, translationPreview } from "./translation-output";
 
 export function createInlineAgentSession(
@@ -728,7 +729,13 @@ export function TranslationCard({
           ? [{ title: "译文", content: displayedAid.translation }]
           : []),
         ...(displayedAid.explanation
-          ? [{ title: kind === "explanation" ? "解释" : "释义", content: displayedAid.explanation }]
+          ? [
+              {
+                // 中文选区的解释性内容统一标成「释义（已是中文）」，避免被当成译文或摘要。
+                title: explanationHeading(selectedText, kind === "explanation" ? "解释" : "释义"),
+                content: displayedAid.explanation,
+              },
+            ]
           : []),
       ]
     : result
