@@ -144,14 +144,19 @@ export function PageSourceView({
         </button>
       </header>
 
-      {error ? (
-        <div className="wa-source-error" role="alert">
+      {error?.needsPermission ? (
+        <div className="wa-source-empty">
           <strong>{error.message}</strong>
-          {error.needsPermission && onOpenSettings ? (
+          <span>这是默认状态，不是错误。开启后即可采集、搜索和读取已授权网页的源码。</span>
+          {onOpenSettings ? (
             <button type="button" onClick={onOpenSettings}>
               开启页面源码权限
             </button>
           ) : null}
+        </div>
+      ) : error ? (
+        <div className="wa-source-error" role="alert">
+          <strong>{error.message}</strong>
           {error.protected ? (
             <span>仍可打开、聚焦、刷新或关闭标签页，但不能注入或读取 HTML、JS、CSS。</span>
           ) : null}
