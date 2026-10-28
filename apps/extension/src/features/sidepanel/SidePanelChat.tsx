@@ -44,6 +44,7 @@ import { chromePublicSettingsSource } from "../settings/public";
 import { chromeExtensionSource } from "../shell/source";
 import type { ApprovalScope } from "../tools/approval-scope";
 import { type ActiveTabSource, chromeActiveTabSource, type FollowedTab } from "./active-tab";
+import { pageIdentity } from "./target-identity";
 
 const RESUMABLE = new Set(["created", "completed", "failed", "aborted"]);
 
@@ -57,6 +58,10 @@ function isTargetLocked(snapshot: AgentSessionSnapshot | undefined): boolean {
 
 function sameTab(a: FollowedTab | undefined, b: FollowedTab | undefined): boolean {
   return a?.id === b?.id && a?.url === b?.url;
+}
+
+function pageLabel(tab: FollowedTab | undefined): string {
+  return tab?.title?.trim() || tab?.url || "未命名页面";
 }
 
 function isUnavailableError(message: string | undefined): boolean {
@@ -164,6 +169,23 @@ export function SidePanelChat({
     perform: (draft: ConversationDraft) => void;
   }>();
   const confirmationRef = useRef<typeof confirmation>(undefined);
+  const [retarget, setRetarget] = useState<{
+    previous: FollowedTab;
+    next: FollowedTab;
+    pending: {
+      conversationId: ConversationId;
+      runId: AgentRun["id"] | undefined;
+      runStatus: AgentRun["status"] | undefined;
+      expected: Pick<ConversationDraft, "text" | "artifactIds">;
+      perform: (draft: ConversationDraft) => void;
+    };
+  }>();
+  const retargetRef = useRef<typeof retarget>(undefined);
+  const updateRetarget = useCallback((next: typeof retarget) => {
+    retargetRef.current = next;
+    setRetarget(next);
+  }, []);
+  const [retargetNotice, setRetargetNotice] = useState<string>();
   const [loadRequest, setLoadRequest] = useState<{
     tabId: number;
     runId?: AgentRun["id"];
@@ -237,6 +259,11 @@ export function SidePanelChat({
   const [changingTask, setChangingTask] = useState(false);
   const targetRef = useRef(tab);
   targetRef.current = tab;
+  // The page the user last accepted as the task target. Same-tab navigation keeps the old entry,
+  // so the next send can ask again instead of silently running on the new page.
+  const confirmedTarget = useRef<
+    { tabId: number; identity: string | undefined; tab: FollowedTab } | undefined
+  >(undefined);
   const draftIdRef = useRef(draftConversationId);
   draftIdRef.current = draftConversationId;
   const visitedTabs = useRef(
@@ -250,26 +277,53 @@ export function SidePanelChat({
     >(),
   );
 
-  const switchTarget = useCallback((next: FollowedTab | undefined) => {
-    const previous = targetRef.current;
-    if (previous)
-      visitedTabs.current.set(previous.id, {
-        tab: previous,
-        session: sessionRef.current,
-        draftId: draftIdRef.current,
-      });
-    currentReadVersion.current += 1;
-    const saved = next && visitedTabs.current.get(next.id);
-    targetRef.current = next;
-    sessionRef.current = saved?.session;
-    setSession(saved?.session);
-    setDraftConversationId(saved?.draftId ?? newConversationId());
-    setPendingApproval(undefined);
-    setError(undefined);
-    setLoadRequest(undefined);
-    setLoadingTabId(next?.id);
-    setTab(next);
+  const acceptTarget = useCallback((next: FollowedTab | undefined) => {
+    confirmedTarget.current = next
+      ? { tabId: next.id, identity: pageIdentity(next.url), tab: next }
+      : undefined;
+    retargetRef.current = undefined;
+    setRetarget(undefined);
+    setRetargetNotice(undefined);
   }, []);
+
+  /** The bound tab now shows a different page than the one the user accepted as the target. */
+  const targetNeedsConfirmation = useCallback((live: FollowedTab | undefined): boolean => {
+    const confirmed = confirmedTarget.current;
+    const identity = pageIdentity(live?.url);
+    return (
+      !!confirmed &&
+      confirmed.tabId === live?.id &&
+      confirmed.identity !== undefined &&
+      identity !== undefined &&
+      confirmed.identity !== identity
+    );
+  }, []);
+
+  const switchTarget = useCallback(
+    (next: FollowedTab | undefined) => {
+      const previous = targetRef.current;
+      if (previous)
+        visitedTabs.current.set(previous.id, {
+          tab: previous,
+          session: sessionRef.current,
+          draftId: draftIdRef.current,
+        });
+      currentReadVersion.current += 1;
+      const saved = next && visitedTabs.current.get(next.id);
+      targetRef.current = next;
+      // Choosing a target (a tab switch, an opened task) is the user's confirmation of that page.
+      acceptTarget(next);
+      sessionRef.current = saved?.session;
+      setSession(saved?.session);
+      setDraftConversationId(saved?.draftId ?? newConversationId());
+      setPendingApproval(undefined);
+      setError(undefined);
+      setLoadRequest(undefined);
+      setLoadingTabId(next?.id);
+      setTab(next);
+    },
+    [acceptTarget],
+  );
 
   useLayoutEffect(() => {
     setRpcTargetTab(tab?.id);
@@ -287,14 +341,23 @@ export function SidePanelChat({
         explicitSelection.current = undefined;
         confirmationRef.current = undefined;
         setConfirmation(undefined);
+        if (retargetRef.current) updateRetarget(undefined);
         setError((current) => (isUnavailableError(current) ? undefined : current));
       }
-      if (targetRef.current?.id === next?.id) {
-        targetRef.current = next;
-        setTab(next);
+      if (typeof targetRef.current?.id !== "number" || targetRef.current.id !== next?.id) return;
+      // A bound tab that navigated elsewhere stays a candidate: keep the accepted page as the
+      // target (and its label) until the user answers the confirmation.
+      if (targetNeedsConfirmation(next)) {
+        if (retargetRef.current) updateRetarget(undefined);
+        return;
       }
+      targetRef.current = next;
+      setTab(next);
+      if (confirmedTarget.current?.tabId === next?.id)
+        confirmedTarget.current = { ...confirmedTarget.current, tab: next };
+      setRetargetNotice(undefined);
     });
-  }, [tabs]);
+  }, [tabs, targetNeedsConfirmation, updateRetarget]);
 
   useLayoutEffect(() => {
     const slot = panelRef.current?.querySelector(".wa-chat-composer-slot");
@@ -699,11 +762,31 @@ export function SidePanelChat({
       if (unavailable) {
         confirmationRef.current = undefined;
         setConfirmation(undefined);
+        updateRetarget(undefined);
         setError(unavailable);
         return false;
       }
       if (!target || !browsed) {
         setError("请先选择一个可用的网页");
+        return false;
+      }
+      const confirmed = confirmedTarget.current;
+      if (target.id === browsed.id && confirmed && targetNeedsConfirmation(browsed)) {
+        // Same tab, new page: keep the accepted target and ask before running there.
+        confirmationRef.current = undefined;
+        setConfirmation(undefined);
+        setRetargetNotice(undefined);
+        updateRetarget({
+          previous: confirmed.tab,
+          next: browsed,
+          pending: {
+            conversationId: conversationRef.current,
+            runId: sessionRef.current?.run.id,
+            runStatus: sessionRef.current?.run.status,
+            expected,
+            perform,
+          },
+        });
         return false;
       }
       if (target.id !== browsed.id) {
@@ -716,14 +799,57 @@ export function SidePanelChat({
           expected,
           perform,
         };
+        // Only one pending question at a time.
+        updateRetarget(undefined);
         confirmationRef.current = pending;
         setConfirmation(pending);
         return false;
       }
       return true;
     },
-    [],
+    [targetNeedsConfirmation, updateRetarget],
   );
+
+  const confirmRetarget = (accept: boolean) => {
+    const pending = retargetRef.current;
+    if (!pending) return;
+    updateRetarget(undefined);
+    if (!accept) {
+      // Keep the accepted target; the next send asks again while the tab stays on the new page.
+      setRetargetNotice(
+        `已保持原目标「${pageLabel(pending.previous)}」。如需在新页面执行，请再次发送并确认。`,
+      );
+      return;
+    }
+    setRetargetNotice(undefined);
+    void (async () => {
+      const { draft } = await draftController.flush(pending.pending.conversationId);
+      if (
+        retargetRef.current !== undefined ||
+        confirmationRef.current !== undefined ||
+        !sameTab(pending.next, browsedTabRef.current) ||
+        targetRef.current?.id !== pending.next.id ||
+        pending.pending.conversationId !== conversationRef.current ||
+        pending.pending.runId !== sessionRef.current?.run.id ||
+        pending.pending.runStatus !== sessionRef.current?.run.status
+      ) {
+        setError("任务目标或当前网页已变化，请重新发送");
+        return;
+      }
+      if (
+        draft.text !== pending.pending.expected.text ||
+        draft.artifactIds.length !== pending.pending.expected.artifactIds.length ||
+        draft.artifactIds.some((id, index) => id !== pending.pending.expected.artifactIds[index])
+      ) {
+        setError("草稿已更改，请重新发送");
+        return;
+      }
+      targetRef.current = pending.next;
+      acceptTarget(pending.next);
+      setTab(pending.next);
+      pending.pending.perform(draft);
+    })().catch(() => setError("草稿尚未保存，请重试"));
+  };
 
   const confirmSendTarget = () => {
     const pending = confirmationRef.current;
@@ -1127,6 +1253,29 @@ export function SidePanelChat({
                     切换到当前页
                   </button>
                 </section>
+              ) : null}
+              {retarget ? (
+                <section className="wa-editor-handoff-notice" aria-label="确认新的执行页面">
+                  <span>
+                    这个标签页已从「{pageLabel(retarget.previous)}」导航到「
+                    {pageLabel(retarget.next)}
+                    」，本次指令要在新页面执行吗？
+                  </span>
+                  <span className="wa-target-retarget-urls">
+                    {retarget.previous.url} → {retarget.next.url}
+                  </span>
+                  <button type="button" onClick={() => confirmRetarget(true)}>
+                    在新页面执行
+                  </button>
+                  <button type="button" onClick={() => confirmRetarget(false)}>
+                    保持原目标
+                  </button>
+                </section>
+              ) : null}
+              {retargetNotice ? (
+                <div className="wa-target-retarget-kept" role="status">
+                  {retargetNotice}
+                </div>
               ) : null}
               {isUnavailableError(error) ? (
                 <p className="wa-message-notice" role="alert">
