@@ -77,6 +77,19 @@ function sameProviderProfile(left: ProviderProfile, right: ProviderProfile): boo
   );
 }
 
+// 「https://r」这类能通过 URL.canParse 的键入中间态不是可用的服务地址；保存前要求
+// 主机名至少带点、是 localhost，或是 IPv6 字面量（WA-022）。
+export function isPlausibleBaseUrl(value: string): boolean {
+  if (!URL.canParse(value)) return false;
+  try {
+    const { protocol, hostname } = new URL(value);
+    if (protocol !== "https:" && protocol !== "http:") return false;
+    return hostname.includes(".") || hostname === "localhost" || hostname.endsWith("]");
+  } catch {
+    return false;
+  }
+}
+
 export function ProviderForm({
   profile,
   agent,
@@ -237,7 +250,7 @@ export function ProviderForm({
     if (target.id === "wa-provider-base-url") {
       const value = target.value.trim();
       if (!value) setError("baseUrl", { message: "API Base 需要是完整的 URL" });
-      else if (URL.canParse(value)) clearErrors("baseUrl");
+      else if (isPlausibleBaseUrl(value)) clearErrors("baseUrl");
       else setError("baseUrl", { message: "API Base 需要是完整的 URL" });
     }
     if (target.id === "wa-provider-model") {
@@ -317,7 +330,10 @@ export function ProviderForm({
     saveTimer.current = window.setTimeout(() => {
       saveTimer.current = undefined;
       // Typing must not paint field errors. Persist only when the draft is already valid.
-      const parsed = parse(getValues(), true);
+      const values = getValues();
+      // 键入中间态不落盘（WA-022）：API Base 校验通过前不触发保存。
+      if (!isPlausibleBaseUrl(values.baseUrl)) return;
+      const parsed = parse(values, true);
       if (!parsed) return;
       const projected = projectPendingSiteDrafts(parsed);
       if (!profile || !sameProviderProfile(profile, projected)) void onSave(projected);
@@ -446,6 +462,7 @@ export function ProviderForm({
     >
       <fieldset className="wa-settings-shell-density" aria-label="Provider 协议">
         <legend>Provider 协议</legend>
+        <small>模型服务使用的接口类型；不确定时选 OpenAI-compatible。</small>
         {(
           [
             ["openai-compatible", "OpenAI-compatible"],
@@ -478,6 +495,7 @@ export function ProviderForm({
             {siteToggle("baseUrl", "API Base")}
           </span>
           {errors.baseUrl ? <small role="alert">{errors.baseUrl.message}</small> : null}
+          <small>模型服务的接口地址，从服务商控制台复制完整的根地址。</small>
         </div>
         <div className="wa-field wa-span-two">
           <label className="wa-field-label" htmlFor="wa-provider-api-key">
@@ -804,6 +822,35 @@ export function ProviderForm({
             <option value="full">完整历史</option>
           </Select>
           <small>模型上下文显示摘要与近期原文；完整历史仍按每批 100 条渐进加载。</small>
+        </label>
+        <label className="wa-field" data-settings-level="advanced" htmlFor="wa-auto-steering-enabled">
+          <span>Auto Steering</span>
+          <span className="wa-field-control">
+            <label className="wa-switch" htmlFor="wa-auto-steering-enabled">
+              <input
+                id="wa-auto-steering-enabled"
+                type="checkbox"
+                role="switch"
+                aria-label="启用 Auto Steering"
+                aria-checked={agent.autoSteeringMax > 0}
+                checked={agent.autoSteeringMax > 0}
+                onChange={(event) => {
+                  const enabled = event.currentTarget.checked;
+                  // 复用 autoSteeringMax 的「0 = 禁用」语义：关闭记 0，打开恢复默认 3。
+                  onAgentChange({
+                    ...agent,
+                    autoSteeringMax: enabled
+                      ? agent.autoSteeringMax > 0
+                        ? agent.autoSteeringMax
+                        : 3
+                      : 0,
+                  });
+                }}
+              />
+              <span className="wa-switch-track" aria-hidden="true" />
+            </label>
+            <small>任务停止时自动替你说「继续」并继续执行；关闭后每次停止都等你确认（WA-048）。</small>
+          </span>
         </label>
         <label className="wa-field" data-settings-level="advanced">
           <span>Auto Steering 判断模型</span>
