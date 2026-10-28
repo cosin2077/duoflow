@@ -1,12 +1,15 @@
 # WP8-A 视觉验证与差异对比 (Visual Verification & Comparison)
 
+> [!NOTE]
+> 本报告中的维基百科（Wikipedia）与 Hacker News（HN）场景均由本地自动化测试夹具（`ProviderFixtureServer` 提供的 `/basic` 与 `/coordinate` 路由，配合真实页面 DOM、样式与结构）离线模拟运行产生，无需连接外部互联网，保证离线与隔离测试的一致性。
+
 ## 截图清单与 MD5 校验和 (HEAD)
 
-所有 6 张截图均在真实 Chromium (无头模式，1280x900) 中挂载扩展实际渲染生成。维基百科与 Hacker News 场景加载了完全独立的页面 DOM、标题与背景样式，MD5 互不相同且无一重复。
+所有 6 张截图均在真实 Chromium (无头模式，1280x900) 中挂载扩展实际渲染生成。维基百科与 Hacker News 场景加载了完全独立的本地模拟页面 DOM、标题与背景样式，MD5 互不相同且无一重复。
 
 | 序号 | 截图文件名 | 视口场景 | MD5 校验和 |
 | --- | --- | --- | --- |
-| 01 | `01_settings_light.png` | 设置页（浅色模式）全页 | `7b62338c78c2530824f6e68b87356a26` |
+| 01 | `01_settings_light.png` | 设置页（浅色模式）全页 | `156fe15685e389ae1a6d0fb8a4fa5a68` |
 | 02 | `02_settings_focus_ring.png` | 设置页键盘 Tab 焦点环 (`--wa-focus-ring`) | `f87db426712a688abf9b95101e3e6397` |
 | 03 | `03_settings_dark.png` | 设置页（深色模式）全页 | `bf8b58a7e5a2f092e5c0243f6c90283d` |
 | 04 | `04_wiki_panel_light.png` | 维基百科（浅色底 + 悬浮胶囊 + 展开面板） | `04a2eb30383f34fd43648fc3dd9c7756` |
