@@ -292,7 +292,9 @@ export function Trace({
             (callStatus === "uncertain"
               ? "执行结果未确认，请核验后再操作"
               : callStatus === "cancelled"
-                ? "任务已停止，这一步没有执行"
+                ? runOutcome === "aborted"
+                  ? "任务已停止，这一步没有执行"
+                  : "这一步没有执行"
                 : "");
           const callStatusLabel =
             callStatus === "failed"

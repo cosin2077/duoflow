@@ -34,6 +34,13 @@ it("reports a dispatched step of a stopped run as unverified", () => {
   expect(stepStatus(container)).toBe("uncertain");
 });
 
+it("keeps the unexecuted copy neutral when the run ended without a stop", () => {
+  const { container } = render(<Trace toolCalls={[plannedCall]} runOutcome="limit" />);
+  expect(stepStatus(container)).toBe("cancelled");
+  expect(container.textContent).toContain("这一步没有执行");
+  expect(container.textContent).not.toContain("任务已停止");
+});
+
 it("keeps a planned step pending while the run is still streaming", () => {
   const { container } = render(<Trace toolCalls={[plannedCall]} streaming />);
   expect(stepStatus(container)).toBe("pending");
