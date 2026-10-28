@@ -1,0 +1,40 @@
+import "@testing-library/jest-dom/vitest";
+import { cleanup, render } from "@testing-library/react";
+import type { CanonicalToolCall } from "@web-assist/contracts";
+import { afterEach, expect, it } from "vitest";
+
+import { Trace } from "./Trace";
+
+afterEach(cleanup);
+
+const plannedCall: CanonicalToolCall = {
+  id: "call-planned",
+  name: "run_js",
+  arguments: { world: "MAIN", code: "document.title" },
+  status: "planned",
+};
+
+const dispatchedCall: CanonicalToolCall = {
+  id: "call-dispatched",
+  name: "run_js",
+  arguments: { world: "MAIN", code: "document.title" },
+  status: "dispatched",
+};
+
+const stepStatus = (container: HTMLElement) =>
+  container.querySelector(".wa-execution-trace-step")?.getAttribute("data-status");
+
+it("reports a never-dispatched step of a stopped run as unexecuted", () => {
+  const { container } = render(<Trace toolCalls={[plannedCall]} runOutcome="aborted" />);
+  expect(stepStatus(container)).toBe("cancelled");
+});
+
+it("reports a dispatched step of a stopped run as unverified", () => {
+  const { container } = render(<Trace toolCalls={[dispatchedCall]} runOutcome="aborted" />);
+  expect(stepStatus(container)).toBe("uncertain");
+});
+
+it("keeps a planned step pending while the run is still streaming", () => {
+  const { container } = render(<Trace toolCalls={[plannedCall]} streaming />);
+  expect(stepStatus(container)).toBe("pending");
+});

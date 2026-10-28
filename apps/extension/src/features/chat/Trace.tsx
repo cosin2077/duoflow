@@ -269,13 +269,17 @@ export function Trace({
                 : result !== undefined
                   ? "completed"
                   : (call.status === "uncertain" && result === undefined) ||
+                      // A stopped run never resolves the call it was holding, so keep showing the
+                      // step instead of leaving it "running"/"pending" forever.
                       (terminalWithoutResult &&
                         (call.status === "dispatched" || call.status === "acknowledged"))
                     ? "uncertain"
                     : call.status === "dispatched" || call.status === "acknowledged"
                       ? "running"
                       : call.status === "planned" || call.status === "approved"
-                        ? "pending"
+                        ? terminalWithoutResult
+                          ? "cancelled"
+                          : "pending"
                         : streaming
                           ? activity?.phase === "approval"
                             ? "approval"
@@ -285,7 +289,11 @@ export function Trace({
                           : "unknown";
           const failureReason =
             failureForCall(call) ||
-            (callStatus === "uncertain" ? "执行结果未确认，请核验后再操作" : "");
+            (callStatus === "uncertain"
+              ? "执行结果未确认，请核验后再操作"
+              : callStatus === "cancelled"
+                ? "任务已停止，这一步没有执行"
+                : "");
           const callStatusLabel =
             callStatus === "failed"
               ? "失败"
@@ -293,15 +301,17 @@ export function Trace({
                 ? "完成"
                 : callStatus === "uncertain"
                   ? "结果待确认"
-                  : callStatus === "running"
-                    ? "执行中"
-                    : callStatus === "approval"
-                      ? "等待授权"
-                      : callStatus === "planning"
-                        ? "正在规划"
-                        : callStatus === "pending"
-                          ? "待执行"
-                          : "";
+                  : callStatus === "cancelled"
+                    ? "未执行"
+                    : callStatus === "running"
+                      ? "执行中"
+                      : callStatus === "approval"
+                        ? "等待授权"
+                        : callStatus === "planning"
+                          ? "正在规划"
+                          : callStatus === "pending"
+                            ? "待执行"
+                            : "";
           const durationMs = result?.durationMs ?? call.durationMs;
           const resultSummary =
             callStatus === "completed" ? toolResultSummary(call, result?.result) : undefined;
