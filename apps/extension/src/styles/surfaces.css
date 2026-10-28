@@ -149,7 +149,7 @@ input:focus-visible,
 .wa-source-layout > nav button {
   display: grid;
   width: 100%;
-  gap: 0.var(--wa-lg);
+  gap: var(--wa-md);
   border: 0;
   border-radius: var(--wa-radius-sm);
   padding: var(--wa-sm);
@@ -1089,7 +1089,7 @@ input:focus-visible,
   margin: 0;
 }
 .wa-settings-section[data-settings-section="shortcuts"] {
-  padding-bottom: 15.var(--wa-sm);
+  padding-bottom: var(--wa-lg);
 }
 .wa-settings-options .wa-settings-section {
   padding-bottom: var(--wa-lg);
@@ -1433,7 +1433,7 @@ input:focus-visible,
 .wa-capability-advanced {
   border-top: 1px solid var(--wa-line);
   margin-top: var(--wa-sm);
-  padding-top: 0.var(--wa-lg);
+  padding-top: var(--wa-md);
 }
 .wa-advanced-settings > summary,
 .wa-capability-advanced > summary {

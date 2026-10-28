@@ -44,7 +44,7 @@
   align-items: center;
   gap: var(--wa-sm);
   padding: 0 var(--wa-md);
-  border-radius: var(--wa-radius-lg);
+  border-radius: var(--wa-radius-pill);
   background: #fff;
   color: #1f2937;
   font-size: var(--wa-font-sm);
@@ -90,7 +90,7 @@
   padding: 0;
   background: none;
   cursor: pointer;
-  border-radius: var(--wa-radius-lg);
+  border-radius: var(--wa-radius-pill);
   outline: none;
   transition: transform 0.2s cubic-bezier(0.2, 0.8, 0.2, 1);
   filter: drop-shadow(0 6px 14px rgba(29, 78, 216, 0.35));
@@ -106,9 +106,7 @@
   transform: scale(1.04);
 }
 .af-btn:focus-visible {
-  box-shadow:
-    0 0 0 3px #fff,
-    0 0 0 5px #3b82f6;
+  box-shadow: var(--wa-focus-ring);
 }
 .af-tile {
   position: relative;
