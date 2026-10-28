@@ -307,7 +307,7 @@
 ### WP7 设置页、options、快捷键与首次使用引导（2026-10）
 
 - WA-053：options 入口在 `entrypoints/options/index.html` 声明 `manifest.open_in_tab=true`（构建产物 `options_ui.open_in_tab === true`）。油猴没有 options 页，属原生新增。
-- WA-012：Chrome commands 建议键 `_execute_action` = Alt+Shift+W（mac Command+Shift+Y）、`toggle-agent` 由 Alt+Shift+X 改为 Alt+Shift+A（mac Command+Shift+S），描述统一中文；设置页新增「浏览器快捷键」块，展示 `chrome.commands.getAll()` 当前绑定并跳转 `chrome://extensions/shortcuts`。**偏离油猴基线**：面板快捷键默认值由 `a` 改为 `alt+a`（`packages/contracts` ShortcutSettingsSchema，仅影响未自定义的新装用户，已登记 settings-parity 测试的 INTENTIONAL 例外表）。
+- WA-012：Chrome commands 建议键 `_execute_action` = Alt+Shift+W（mac Command+Shift+Y）、`toggle-agent` 由 Alt+Shift+X 改为 Alt+Shift+A（mac Command+Shift+S），描述统一中文；设置页新增「浏览器快捷键」块，展示 `chrome.commands.getAll()` 当前绑定并跳转 `chrome://extensions/shortcuts`。面板快捷键默认值维持 `a`，与油猴基线一致（曾短暂改为 `alt+a`，经评审决定回滚，2026-10-28）。
 - WA-062：页内快速设置「打开完整设置」改走 `extension.url.open` 直达 options 标签页；`openExtensionSurface` 的全局行为不变。
 - WA-019 / UX-009：完整设置按「基础/行为/高级」三组重排（分组标题仅在 options 浏览态显示，搜索与侧栏按类目过滤时隐藏）；Provider 协议、API Base 补一句人话说明；侧栏设置分区间距 24px，sticky 头部沿用既有 `.wa-settings-discovery`。
 - WA-021：「服务：未连接（可选）」改为中性文案「可选，不用管」（颜色本就为 muted 中性色，未改 CSS）。

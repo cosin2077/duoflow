@@ -332,7 +332,7 @@ WP3 浏览器补充证据（2026-10-28）：独立 coding 账号的 Chromium 155
 | 区域 | 本轮实现 | 验证边界 |
 | --- | --- | --- |
 | WA-053 / options 标签页 | `options/index.html` 声明 `manifest.open_in_tab`；构建产物 `options_ui.open_in_tab===true`；manifest 快照测试覆盖 meta 与 commands 建议键。 | 从 chrome://extensions 打开「扩展程序选项」进入完整标签页待真机手测。 |
-| WA-012 / 快捷键 | `_execute_action`=Alt+Shift+W、`toggle-agent`=Alt+Shift+A（mac 为 Command+Shift 组合），描述中文；设置页显示当前绑定并可跳 `chrome://extensions/shortcuts`；面板快捷键默认 `alt+a`（contracts 默认值，登记 settings-parity 的 INTENTIONAL 偏离）。 | 建议键是否被占用需真实 Chrome 验证；已自定义快捷键的存量用户不受影响。 |
+| WA-012 / 快捷键 | `_execute_action`=Alt+Shift+W、`toggle-agent`=Alt+Shift+A（mac 为 Command+Shift 组合），描述中文；设置页显示当前绑定并可跳 `chrome://extensions/shortcuts`；面板快捷键默认维持 `a`，与油猴一致（曾改 `alt+a` 后经评审回滚）。 | 建议键是否被占用需真实 Chrome 验证；已自定义快捷键的存量用户不受影响。 |
 | WA-062 / 打开完整设置 | 页内快速设置经 `extension.url.open` 直达 options 标签页，`openExtensionSurface` 全局行为不变。 | 真机手测待做。 |
 | WA-019 / 设置 IA 与说明 | 设置页分「基础/行为/高级」三组（分组标题仅在 options 浏览态显示，搜索/侧栏按类目过滤时隐藏）；Provider 协议、API Base 补一句说明；侧栏分区间距 24px，sticky 头部沿用 `.wa-settings-discovery`。 | 视觉评审与真机视觉差分待做。 |
 | WA-021 / 服务状态 | 「未连接（可选）」→「可选，不用管」，颜色维持既有 muted 中性色。 | — |
