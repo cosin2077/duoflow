@@ -25,6 +25,7 @@ import {
 import { chromeRuntimeTaskSource } from "../runtime/source";
 import type { ServerSource } from "../server/source";
 import { AppsView } from "./AppsView";
+import { AboutView } from "./AboutView";
 import { BrowserControlView } from "./BrowserControlView";
 import { CompanionHostField } from "./CompanionHostField";
 import { CompanionView } from "./CompanionView";
@@ -75,6 +76,7 @@ const settingsCategories = [
 
 const categoryBySection: Record<string, (typeof settingsCategories)[number][0]> = {
   status: "overview",
+  about: "overview",
   provider: "model",
   "native-provider": "model",
   capabilities: "agent",
@@ -360,6 +362,10 @@ export function SettingsView({
     }
     if (settingsSearchEmpty.current) {
       settingsSearchEmpty.current.hidden = !query || visibleSections > 0;
+    }
+    // 分组标题只在 options 完整浏览态显示；搜索和侧栏按类目过滤时隐藏，避免标题悬空。
+    for (const group of flow.querySelectorAll<HTMLElement>("[data-settings-group]")) {
+      group.hidden = Boolean(query) || surface === "sidepanel";
     }
   }, [activeCategory, settingsQuery, showAdvanced, surface]);
   useEffect(() => {
@@ -839,6 +845,10 @@ export function SettingsView({
             没有匹配的设置
           </p>
           <div className="wa-settings-flow" ref={settingsFlow}>
+            <header className="wa-settings-group" data-settings-group="basic">
+              <h2>基础</h2>
+              <small>先把模型配好、选好外观，就可以开始使用。</small>
+            </header>
             <ConfigurationStatus settings={settings} loaded={settingsLoaded} />
             <section
               className="wa-settings-section"
@@ -877,6 +887,18 @@ export function SettingsView({
                 }}
               />
             </section>
+            <PanelAppearanceView
+              agent={settings.agent}
+              resetSignal={formResetRevision}
+              onChange={(patch) => {
+                const next = { ...settingsRef.current.agent, ...patch };
+                save({ ...settingsRef.current, agent: next }, settingsSource.saveAgent(next));
+              }}
+            />
+            <header className="wa-settings-group" data-settings-group="behavior">
+              <h2>行为</h2>
+              <small>权限、快捷键与任务执行方式。</small>
+            </header>
             <PermissionsView
               capabilities={settings.capabilities}
               permissions={settings.permissions}
@@ -891,6 +913,27 @@ export function SettingsView({
                 save({ ...settings, agent: next }, settingsSource.saveAgent(next));
               }}
             />
+            <ShortcutsView
+              settings={settings.shortcuts}
+              agent={settings.agent}
+              resetSignal={formResetRevision}
+              {...(siteKey === undefined ? {} : { siteKey })}
+              onSave={(shortcuts) =>
+                save({ ...settings, shortcuts }, settingsSource.saveShortcuts(shortcuts))
+              }
+              onAgentChange={(agent) => {
+                const next = agent;
+                save({ ...settings, agent: next }, settingsSource.saveAgent(next));
+              }}
+            />
+            <ConversationExportView
+              agent={settings.agent}
+              onAgentChange={(agent) => {
+                const next = agent;
+                save({ ...settingsRef.current, agent: next }, settingsSource.saveAgent(next));
+              }}
+            />
+            <ReflectionSettings />
             <section
               className="wa-settings-section"
               aria-labelledby="runtime-title"
@@ -915,34 +958,25 @@ export function SettingsView({
                 </span>
               </div>
             </section>
-            <PanelAppearanceView
-              agent={settings.agent}
-              resetSignal={formResetRevision}
-              onChange={(patch) => {
-                const next = { ...settingsRef.current.agent, ...patch };
-                save({ ...settingsRef.current, agent: next }, settingsSource.saveAgent(next));
-              }}
+            <BrowserControlView
+              permission={settings.permissions.browserControl}
+              availability={permissionAvailability.browserControl}
+              onChange={(enabled) => savePermission("browserControl", enabled)}
             />
-            <ShortcutsView
-              settings={settings.shortcuts}
-              agent={settings.agent}
-              resetSignal={formResetRevision}
-              {...(siteKey === undefined ? {} : { siteKey })}
-              onSave={(shortcuts) =>
-                save({ ...settings, shortcuts }, settingsSource.saveShortcuts(shortcuts))
-              }
-              onAgentChange={(agent) => {
-                const next = agent;
-                save({ ...settings, agent: next }, settingsSource.saveAgent(next));
-              }}
+            <PageSourceControlView
+              permission={settings.permissions.pageSource}
+              availability={permissionAvailability.pageSource}
+              onChange={(enabled) => savePermission("pageSource", enabled)}
             />
-            <ConversationExportView
-              agent={settings.agent}
-              onAgentChange={(agent) => {
-                const next = agent;
-                save({ ...settingsRef.current, agent: next }, settingsSource.saveAgent(next));
-              }}
+            <PageExtensionsView
+              permission={settings.permissions.pageExtensions}
+              availability={permissionAvailability.pageExtensions}
+              onChange={(enabled) => savePermission("pageExtensions", enabled)}
             />
+            <header className="wa-settings-group" data-settings-group="advanced">
+              <h2>高级</h2>
+              <small>自定义扩展、服务与诊断选项；默认设置已经够用。</small>
+            </header>
             <TrajectoryView
               settings={settings}
               {...(initialTrajectoryConversationId === undefined
@@ -954,7 +988,6 @@ export function SettingsView({
                 save({ ...settingsRef.current, agent: next }, settingsSource.saveAgent(next));
               }}
             />
-            <ReflectionSettings />
             <ExtensionsView
               settings={settings.extensions}
               {...(siteOrigin === undefined ? {} : { siteOrigin })}
@@ -1081,21 +1114,7 @@ export function SettingsView({
                 <DataSettingsView />
               </details>
             </section>
-            <BrowserControlView
-              permission={settings.permissions.browserControl}
-              availability={permissionAvailability.browserControl}
-              onChange={(enabled) => savePermission("browserControl", enabled)}
-            />
-            <PageSourceControlView
-              permission={settings.permissions.pageSource}
-              availability={permissionAvailability.pageSource}
-              onChange={(enabled) => savePermission("pageSource", enabled)}
-            />
-            <PageExtensionsView
-              permission={settings.permissions.pageExtensions}
-              availability={permissionAvailability.pageExtensions}
-              onChange={(enabled) => savePermission("pageExtensions", enabled)}
-            />
+            <AboutView version={extensionVersion()} />
           </div>
         </div>
       </div>

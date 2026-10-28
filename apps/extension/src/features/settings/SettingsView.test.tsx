@@ -592,19 +592,20 @@ describe("SettingsView", () => {
     expect(sections).toEqual([
       "status",
       "provider",
-      "capabilities",
-      "runtime",
       "appearance",
+      "capabilities",
       "shortcuts",
       "conversation-export",
-      "trajectory",
       "reflections",
-      "extensions",
-      "services",
-      "native-services",
+      "runtime",
       "browser-control",
       "page-source-control",
       "page-extensions",
+      "trajectory",
+      "extensions",
+      "services",
+      "native-services",
+      "about",
     ]);
     expect(screen.getByRole("heading", { name: "Web Assist" })).toBeInTheDocument();
     expect(screen.queryByDisplayValue("https://api.example.com/v1")).not.toBeInTheDocument();

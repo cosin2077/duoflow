@@ -42,7 +42,7 @@ export function ConfigurationStatus({
                   ? "HTTP Server"
                   : companion
                     ? "Native Companion"
-                    : "未连接（可选）"}</small>
+                    : "可选，不用管"}</small>
           </span>
         </div>
         <div className={drive ? "is-ready" : undefined}>
