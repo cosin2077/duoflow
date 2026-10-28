@@ -10,8 +10,8 @@ import {
   NativeResponseSchema,
   nativeCapabilityForMethod,
 } from "@web-assist/contracts";
-
 import { RpcClientError } from "../../platform/messaging/client";
+import { onPortDisconnect } from "../../platform/messaging/port-disconnect";
 
 interface Listener<T extends (...args: never[]) => void> {
   addListener(listener: T): void;
@@ -46,6 +46,7 @@ export interface CompanionCallOptions {
 
 export class CompanionClient {
   private port: NativePort | undefined;
+  private disconnectListener: (() => void) | undefined;
   private healthPromise: Promise<CompanionHealth> | undefined;
   private hostName: string;
   private readonly pending = new Map<string, PendingRequest>();
@@ -70,7 +71,7 @@ export class CompanionClient {
     if (this.port) return;
     const port = this.connectPort(this.hostName);
     port.onMessage.addListener(this.handleMessage);
-    port.onDisconnect.addListener(this.handleDisconnect);
+    this.disconnectListener = onPortDisconnect(port, this.handleDisconnect);
     this.port = port;
   }
 
@@ -78,7 +79,8 @@ export class CompanionClient {
     const port = this.port;
     if (!port) return;
     port.onMessage.removeListener(this.handleMessage);
-    port.onDisconnect.removeListener(this.handleDisconnect);
+    if (this.disconnectListener) port.onDisconnect.removeListener(this.disconnectListener);
+    this.disconnectListener = undefined;
     this.port = undefined;
     this.healthPromise = undefined;
     port.disconnect();
@@ -180,7 +182,8 @@ export class CompanionClient {
     const port = this.port;
     if (port) {
       port.onMessage.removeListener(this.handleMessage);
-      port.onDisconnect.removeListener(this.handleDisconnect);
+      if (this.disconnectListener) port.onDisconnect.removeListener(this.disconnectListener);
+      this.disconnectListener = undefined;
     }
     this.port = undefined;
     this.healthPromise = undefined;

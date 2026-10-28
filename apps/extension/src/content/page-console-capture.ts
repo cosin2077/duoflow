@@ -57,8 +57,13 @@ function isMessageFromTarget(source: MessageEventSource | null, target: MainWorl
   return source === (target as unknown as MessageEventSource);
 }
 
-export function installPageConsoleCapture(target: MainWorldTarget): InstalledPageConsoleCapture {
-  const levels: ConsoleLevel[] = ["log", "info", "warn", "error", "debug"];
+export function installPageConsoleCapture(
+  target: MainWorldTarget,
+  options: { enabled?: boolean } = {},
+): InstalledPageConsoleCapture {
+  // Production uses CDP on demand. Keep the bridge available for clear/flush
+  // barriers, without attributing the host's warnings to an extension frame.
+  const levels: ConsoleLevel[] = options.enabled ? ["log", "info", "warn", "error", "debug"] : [];
   const queue: CapturedConsoleEntry[] = [];
   const history: CapturedConsoleEntry[] = [];
   let sequence = 0;

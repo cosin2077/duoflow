@@ -1,4 +1,5 @@
 import { type AgentRun, type RunEventType, RunSnapshotEnvelopeSchema } from "@web-assist/contracts";
+import { onPortDisconnect } from "./port-disconnect";
 
 import { RUN_SNAPSHOT_PORT, type RuntimePort } from "./ports";
 
@@ -19,13 +20,12 @@ export function subscribeRunSnapshots(
     const parsed = RunSnapshotEnvelopeSchema.safeParse(message);
     if (parsed.success) listener(parsed.data.run, parsed.data.eventType);
   };
-  const cleanupListeners = () => {
-    consumeLastError();
+  const cleanupListeners = onPortDisconnect(port, () => {
     if (!connected) return;
     connected = false;
     port.onMessage.removeListener(handleMessage);
     port.onDisconnect.removeListener(cleanupListeners);
-  };
+  });
   const disconnect = () => {
     if (!connected) return;
     cleanupListeners();
@@ -33,7 +33,6 @@ export function subscribeRunSnapshots(
   };
 
   port.onMessage.addListener(handleMessage);
-  port.onDisconnect.addListener(cleanupListeners);
   return disconnect;
 }
 
@@ -72,19 +71,17 @@ export function subscribeReconnectingRunSnapshots(
       port.onMessage.removeListener(handleMessage);
       port.onDisconnect.removeListener(handleDisconnect);
     };
-    const handleDisconnect = () => {
-      consumeLastError();
+    const handleDisconnect = onPortDisconnect(port, () => {
       if (!connected) return;
       detach();
       if (active) cancelReconnect = schedule(open);
-    };
+    });
     disconnectCurrent = () => {
       if (!connected) return;
       detach();
       port.disconnect();
     };
     port.onMessage.addListener(handleMessage);
-    port.onDisconnect.addListener(handleDisconnect);
   };
 
   open();
@@ -121,14 +118,4 @@ export function subscribeChromeRunSnapshots(
     () => chrome.runtime.connect({ name: RUN_SNAPSHOT_PORT }),
     listener,
   );
-}
-
-/** Reading lastError marks bfcache/closed-port disconnects as handled (no "Unchecked runtime.lastError"). */
-function consumeLastError(): void {
-  try {
-    void (globalThis as { chrome?: { runtime?: { lastError?: unknown } } }).chrome?.runtime
-      ?.lastError;
-  } catch {
-    // Not in an extension context.
-  }
 }

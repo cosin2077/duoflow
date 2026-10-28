@@ -79,7 +79,7 @@ function upstream(alias = false, configure?: (console: Console) => void) {
 function native(alias = false, configure?: (console: Console) => void) {
   const h = harness(alias);
   configure?.(h.console);
-  const dispose = installPageConsoleCapture(h.page);
+  const dispose = installPageConsoleCapture(h.page, { enabled: true });
   h.command(PAGE_CONSOLE_CAPTURE_CHANNEL, "ready");
   return {
     ...h,

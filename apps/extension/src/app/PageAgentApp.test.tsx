@@ -3499,7 +3499,7 @@ describe("PageAgentApp agent workflow", () => {
     expect(screen.getByRole("button", { name: "停止中" })).toBeDisabled();
   });
 
-  it("marks hidden tabs while a run is active and restores the site title and favicon on focus", async () => {
+  it("marks hidden tab outcomes in the title, preserves the favicon, and restores the title on focus", async () => {
     const originalTitle = "E2E 工作台";
     document.title = originalTitle;
     const favicon = document.createElement("link");
@@ -3531,13 +3531,20 @@ describe("PageAgentApp agent workflow", () => {
 
     render(<PageAgentApp agentSource={source} />);
 
-    await waitFor(() => expect(favicon.dataset.webAssistStatus).toBe("running"));
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "打开 Web Assist，生成回复" })).toHaveAttribute(
+        "aria-busy",
+        "true",
+      ),
+    );
     expect(document.title).toBe(originalTitle);
-    expect(favicon.dataset.webAssistStatus).toBe("running");
+    expect(favicon.getAttribute("href")).toBe("/favicon.ico");
+    expect(favicon.dataset.webAssistStatus).toBeUndefined();
 
     act(() => publish(completed.run));
     await waitFor(() => expect(document.title).toBe(`[完成] ${originalTitle}`));
-    expect(favicon.dataset.webAssistStatus).toBe("success");
+    expect(favicon.getAttribute("href")).toBe("/favicon.ico");
+    expect(favicon.dataset.webAssistStatus).toBeUndefined();
 
     Object.defineProperty(document, "hidden", { configurable: true, value: false });
     act(() => document.dispatchEvent(new Event("visibilitychange")));

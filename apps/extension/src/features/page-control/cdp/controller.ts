@@ -198,8 +198,8 @@ export class CdpPageController {
 
   constructor(
     private readonly debuggerAdapter: CdpDebuggerAdapter,
-    // Round 3: detach soon (5s: short enough to clear, long enough not to flicker between steps) so Chrome's "started debugging" infobar disappears right after use.
-    private readonly idleTimeoutMs = 5_000,
+    // Start the idle window only after the last tool lease releases the debugger.
+    private readonly idleTimeoutMs = 30_000,
   ) {
     debuggerAdapter.addDetachListener(this.onDetach);
     debuggerAdapter.addEventListener(this.onEvent);
@@ -291,7 +291,7 @@ export class CdpPageController {
 
   replacePageConsoleLogs(tabId: number, snapshot: PageConsoleCaptureSnapshot): void {
     if (snapshot.sequence < (this.pageSnapshotSequences.get(tabId) ?? 0)) return;
-    this.markPageConsoleCaptureReady(tabId);
+    if (snapshot.entries.length > 0) this.markPageConsoleCaptureReady(tabId);
     this.pageSnapshotSequences.set(tabId, snapshot.sequence);
     const newer = (this.consoleEntries.get(tabId) ?? []).filter(
       ({ pageSequence }) => pageSequence === undefined || pageSequence > snapshot.sequence,

@@ -68,6 +68,54 @@ class FakeDebugger implements CdpDebuggerAdapter {
 }
 
 describe("CdpPageController", () => {
+  it("keeps CDP console-api logs after an empty disabled-capture snapshot", async () => {
+    const adapter = new FakeDebugger();
+    const controller = new CdpPageController(adapter);
+    try {
+      const lease = await controller.acquire(7);
+      controller.replacePageConsoleLogs(7, { sequence: 0, entries: [] });
+      await lease.send("Console.enable");
+      adapter.emitEvent(7, "Console.messageAdded", {
+        message: {
+          source: "console-api",
+          level: "warning",
+          text: "site warning",
+          timestamp: 1,
+        },
+      });
+      expect(controller.consoleLogs(7, { limit: 20 })).toMatchObject([
+        { text: "site warning", level: "warn" },
+      ]);
+      lease.release();
+    } finally {
+      controller.dispose();
+    }
+  });
+  it("defaults to 30 seconds idle, resets on reuse, and never detaches an active lease", async () => {
+    vi.useFakeTimers();
+    const adapter = new FakeDebugger();
+    const controller = new CdpPageController(adapter);
+    try {
+      const first = await controller.acquire(7);
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(adapter.detached).toEqual([]);
+      first.release();
+      first.release();
+      await vi.advanceTimersByTimeAsync(29_999);
+      expect(adapter.detached).toEqual([]);
+      const next = await controller.acquire(7);
+      await vi.advanceTimersByTimeAsync(30_000);
+      expect(adapter.detached).toEqual([]);
+      next.release();
+      await vi.advanceTimersByTimeAsync(29_999);
+      expect(adapter.detached).toEqual([]);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(adapter.detached).toEqual([{ tabId: 7 }]);
+    } finally {
+      controller.dispose();
+      vi.useRealTimers();
+    }
+  });
   it("shares one attachment across leases and detaches after idle", async () => {
     vi.useFakeTimers();
     const debuggerAdapter = new FakeDebugger();

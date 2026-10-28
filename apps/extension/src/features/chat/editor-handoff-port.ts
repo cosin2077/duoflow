@@ -1,3 +1,4 @@
+import { onPortDisconnect } from "../../platform/messaging/port-disconnect";
 import type { ClientRuntimePort } from "../../platform/messaging/streams";
 import type {
   EditorHandoffService,
@@ -154,20 +155,14 @@ export function registerEditorHandoffPort(
         }),
     );
   };
-  const close = () => {
+  const close = onPortDisconnect(port, () => {
     if (!connected) return;
     connected = false;
-    try {
-      void chrome.runtime.lastError;
-    } catch {
-      /* Test transports have no Chrome global. */
-    }
     disconnectPeer();
     for (const pending of preparations.values()) pending.reject(new Error("界面连接已断开"));
     preparations.clear();
     port.onMessage.removeListener(handle);
     port.onDisconnect.removeListener(close);
-  };
+  });
   port.onMessage.addListener(handle);
-  port.onDisconnect.addListener(close);
 }

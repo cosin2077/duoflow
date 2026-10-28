@@ -1,5 +1,6 @@
 import { conversationActivityLabels, deriveRunConversationActivity } from "@web-assist/agent-core";
 import { type AgentRun, type RunEventType, type RunId, RunIdSchema } from "@web-assist/contracts";
+import { WebAssistDatabase } from "../../platform/storage/database";
 import { presentError } from "../chat/error-presentation";
 
 interface ActionApi {
@@ -31,6 +32,7 @@ export interface RunNotificationDependencies {
   settings(): Promise<RunNotificationSettings>;
   isTargetConversationVisible(run: AgentRun): Promise<boolean>;
   shouldDisplayRun?(run: AgentRun): Promise<boolean>;
+  conversationTitle?(run: AgentRun): Promise<string | undefined>;
 }
 
 export interface RunNotificationSource {
@@ -64,6 +66,15 @@ function safeTargetLabel(run: AgentRun): string {
     return new URL(run.target.url).hostname || "浏览器任务";
   } catch {
     return "浏览器任务";
+  }
+}
+
+async function storedConversationTitle(run: AgentRun): Promise<string | undefined> {
+  const database = new WebAssistDatabase();
+  try {
+    return (await database.conversations.get(run.conversationId))?.title;
+  } finally {
+    database.close();
   }
 }
 
@@ -165,11 +176,14 @@ export class RunNotificationService {
       run.status === "failed" && run.taskError?.message
         ? ` · ${presentError(run.taskError.message).summary}`
         : "";
+    const titleLookup = this.dependencies.conversationTitle ?? storedConversationTitle;
+    const conversationTitle =
+      (await titleLookup(run).catch(() => undefined))?.trim() || "未命名会话";
     const options = {
       type: "basic",
       iconUrl: this.dependencies.runtime.getURL("icons/icon-128.png"),
       title,
-      message: `${safeTargetLabel(run)}${reason}`,
+      message: `${conversationTitle} · ${safeTargetLabel(run)}${reason}`,
       priority: run.status === "completed" ? 0 : 2,
     } as const;
     try {

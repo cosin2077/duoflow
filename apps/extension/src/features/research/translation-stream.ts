@@ -1,6 +1,7 @@
 import { ReadingAidSourceSchema } from "@web-assist/contracts";
 import { z } from "zod";
 import type { BackgroundMessageSender } from "../../platform/messaging/background-handler";
+import { onPortDisconnect } from "../../platform/messaging/port-disconnect";
 import type { RuntimePort } from "../../platform/messaging/ports";
 import type { ClientRuntimePort } from "../../platform/messaging/streams";
 import type { ResearchCompletionInput, ResearchCompletionResult } from "./completion";
@@ -96,16 +97,10 @@ export function streamTranslation(
         }
       }
     };
-    const disconnected = () => {
-      try {
-        void globalThis.chrome?.runtime?.lastError;
-      } catch {
-        // Not in an extension context.
-      }
+    const disconnected = onPortDisconnect(port, () => {
       finish(new Error("翻译连接中断，请重试"));
-    };
+    });
     port.onMessage.addListener(message);
-    port.onDisconnect.addListener(disconnected);
     try {
       port.postMessage(request);
     } catch {
@@ -150,12 +145,7 @@ export function registerTranslationStream(
     cleanup();
     port.disconnect();
   }, 10_000);
-  const cleanup = () => {
-    try {
-      void globalThis.chrome?.runtime?.lastError;
-    } catch {
-      // Not in an extension context.
-    }
+  const cleanup = onPortDisconnect(port, () => {
     if (!connected) return;
     connected = false;
     clearTimeout(idle);
@@ -165,7 +155,7 @@ export function registerTranslationStream(
     port.onMessage.removeListener(message);
     port.onDisconnect.removeListener(cleanup);
     abort.abort();
-  };
+  });
   const post = (value: unknown) => {
     if (connected) {
       try {
@@ -246,5 +236,4 @@ export function registerTranslationStream(
       .finally(cleanup);
   };
   port.onMessage.addListener(message);
-  port.onDisconnect.addListener(cleanup);
 }
