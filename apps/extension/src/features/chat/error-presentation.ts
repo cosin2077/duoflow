@@ -15,8 +15,13 @@ export const PAGE_CONTEXT_ERROR = {
 };
 
 /**
- * Checked before the "already Chinese" shortcut: a DNS failure summary is Chinese but carries a
- * raw transport tail, so it must still be reduced to a summary plus an actionable hint.
+ * Checked before the "already Chinese" shortcut. A transport failure reads as Chinese guidance
+ * but carries a raw English tail, so it must still be reduced to a short summary; otherwise the
+ * summary and details are identical and the raw text leaks into the alert itself.
+ *
+ * These patterns deliberately stay narrow: a plain Chinese sentence that merely mentions the
+ * network (for example the run-failure guidance) must keep passing through verbatim, which is
+ * why the broader `/网络/` rule remains in RULES below.
  */
 const TRANSPORT_RULES: Array<{ test: RegExp; summary: string; hint?: string; settings?: boolean }> =
   [
@@ -24,6 +29,12 @@ const TRANSPORT_RULES: Array<{ test: RegExp; summary: string; hint?: string; set
       test: /无法解析模型服务地址|dns|ENOTFOUND|EAI_AGAIN|ERR_NAME_NOT_RESOLVED|域名不存在/iu,
       summary: "无法解析模型服务地址",
       hint: "通常是 API 地址写错或域名失效，请到设置中检查 API 地址。",
+      settings: true,
+    },
+    {
+      test: /无法连接模型服务|failed to fetch|fetch failed|networkerror|ERR_CONNECTION|ERR_INTERNET_DISCONNECTED|\bECONN(?:REFUSED|RESET|ABORTED)\b|socket hang up/iu,
+      summary: "网络连接失败",
+      hint: "请检查网络、代理或 API 地址。",
       settings: true,
     },
   ];
