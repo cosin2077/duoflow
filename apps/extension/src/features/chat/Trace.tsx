@@ -140,7 +140,9 @@ export function Trace({
               ? "部分失败"
               : uncertainCalls.length > 0
                 ? "待核验"
-                : "成功";
+                : // A finished run says so, and carries its elapsed time, so "运行中" never lingers
+                  // after the answer stopped growing.
+                  `已完成${runDurationMs === undefined ? "" : ` · 用时 ${(runDurationMs / 1000).toFixed(1)}s`}`;
   const failed =
     terminalStatus === "失败" ||
     terminalStatus === "部分失败" ||
@@ -245,7 +247,9 @@ export function Trace({
               ref={reasoningTail}
               className={`wa-execution-trace-detail${thinking ? " is-live" : ""}`}
               // While thinking, show the reasoning live (userscript parity); collapsible after.
-              hidden={!openSteps.has("reasoning") && !thinking}
+              // The streamed text itself stays collapsed unless the user opens it: models often
+              // reason in another language, and an open pane pushed the answer down (WA-024).
+              hidden={!openSteps.has("reasoning")}
               aria-live={thinking ? "polite" : undefined}
             >
               {normalizedReasoning}
@@ -365,7 +369,7 @@ export function Trace({
         })}
         {runDurationMs === undefined ? null : (
           <div className="wa-execution-trace-run-duration">
-            整次 {(runDurationMs / 1000).toFixed(1)}s
+            整次任务 {(runDurationMs / 1000).toFixed(1)}s
           </div>
         )}
       </div>

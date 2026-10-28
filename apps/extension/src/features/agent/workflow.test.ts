@@ -1630,9 +1630,11 @@ describe("AgentWorkflow", () => {
     const database = createDatabase();
     const supervisor = await AgentSupervisor.open(database);
     const phases: string[] = [];
+    const details: string[] = [];
     const unsubscribe = supervisor.subscribeSnapshots((_run, event) => {
       if (event.type === "activity_changed" && typeof event.payload.phase === "string") {
         phases.push(event.payload.phase);
+        if (typeof event.payload.detail === "string") details.push(event.payload.detail);
       }
     });
     const workflow = new AgentWorkflow({
@@ -1655,7 +1657,10 @@ describe("AgentWorkflow", () => {
     await workflow.waitForIdle(started.run.id);
     unsubscribe();
 
-    expect(phases).toEqual(["preparing", "requesting", "streaming"]);
+    // Streaming is republished whenever the model switches from thinking to answering, so the
+    // status text matches what is actually happening.
+    expect(phases).toEqual(["preparing", "requesting", "streaming", "streaming"]);
+    expect(details).toEqual(["准备上下文", "等待模型响应", "模型正在思考", "模型正在生成回复"]);
     await expect(supervisor.getRun(started.run.id)).resolves.toMatchObject({
       status: "completed",
     });
@@ -1846,6 +1851,74 @@ describe("AgentWorkflow", () => {
         expect.objectContaining({ role: "assistant", runOutcome: "aborted", status: "complete" }),
       ]),
     });
+  });
+
+  it("treats a stop that races the run's own completion as a successful no-op", async () => {
+    const database = createDatabase();
+    const supervisor = await AgentSupervisor.open(database);
+    let entered = false;
+    let releaseStream: (() => void) | undefined;
+    // `stop()` resolves the active run synchronously and only then awaits its first read, so
+    // the next `getRun` after this flag is the stop's own. Making that read observe `running`
+    // while the run finishes before the transactional write reproduces the original
+    // `completed → aborted` race.
+    let raceNextRead = false;
+    const realGetRun = supervisor.getRun.bind(supervisor);
+    supervisor.getRun = async (id) => {
+      const stale = await realGetRun(id);
+      if (!raceNextRead) return stale;
+      raceNextRead = false;
+      releaseStream?.();
+      await vi.waitFor(async () => {
+        expect((await realGetRun(id))?.status).toBe("completed");
+      });
+      return stale;
+    };
+    const realTransition = supervisor.transition.bind(supervisor);
+    const abortedAttempts: string[] = [];
+    supervisor.transition = (id, type, payload) => {
+      if (type === "aborted") abortedAttempts.push(type);
+      return realTransition(id, type, payload);
+    };
+    const workflow = new AgentWorkflow({
+      database,
+      supervisor,
+      loadProviderProfile: async () => profile,
+      createProvider: () => ({
+        profile,
+        async *stream() {
+          entered = true;
+          yield { type: "text" as const, delta: "最终答复" };
+          await new Promise<void>((resolve) => {
+            releaseStream = resolve;
+          });
+          yield { type: "finish", reason: "stop" };
+        },
+      }),
+      tools: [],
+      dispatchTool: vi.fn(),
+    });
+    const started = await workflow.start({ prompt: "执行任务", target: target() });
+    await vi.waitFor(() => expect(entered).toBe(true));
+
+    raceNextRead = true;
+    await expect(
+      workflow.stop(started.run.id, { kind: "user", code: "USER_STOPPED" }),
+    ).resolves.toBeUndefined();
+    await workflow.waitForIdle(started.run.id);
+
+    await expect(workflow.getSnapshot(started.run.id)).resolves.toMatchObject({
+      run: { status: "completed" },
+      messages: expect.arrayContaining([
+        expect.objectContaining({ role: "assistant", content: "最终答复" }),
+      ]),
+    });
+    await expect(
+      database.runEvents.where("runId").equals(started.run.id).toArray(),
+    ).resolves.toEqual(expect.not.arrayContaining([expect.objectContaining({ type: "aborted" })]));
+    // The stop noticed the completed run on its own instead of relying on a rejected
+    // transition, so the UI never saw a failure for a click the user made.
+    expect(abortedAttempts).toEqual([]);
   });
 
   it("records a programmatic stop without freezing conversation automation", async () => {

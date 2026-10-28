@@ -11,7 +11,7 @@ import type {
   ToolCall,
 } from "@web-assist/contracts";
 import { ArrowRightLeft } from "lucide-react";
-import { type PointerEventHandler, type ReactNode, useCallback, useState } from "react";
+import { type PointerEventHandler, type ReactNode, useCallback, useEffect, useState } from "react";
 import type { ResolvedArtifact } from "../artifacts/service";
 import type { ClipEntry } from "../research/clips";
 import type { ApprovalScope } from "../tools/approval-scope";
@@ -97,6 +97,8 @@ export interface ChatShellProps {
   editorBusy?: boolean;
   editorNotice?: string;
   onRetryEditor?: () => void | Promise<void>;
+  /** Re-open the handoff port after it dropped (WA-057). */
+  onReconnectEditor?: () => void | Promise<void>;
   continueLabel?: string;
   onContinueElsewhere?: () => void;
   maximized?: boolean;
@@ -178,6 +180,51 @@ function webAssistLogoUrl(): string {
     : "/icons/web-assist-logo.png";
 }
 
+/**
+ * Run-level failure strip: one Chinese summary, an actionable hint, and the raw provider text
+ * only behind "详情". Configuration failures also offer the settings shortcut so a wrong API
+ * base does not leave the user guessing. Reuses the message-level error card styling.
+ */
+function RunErrorBar({
+  error,
+  onOpenSettings,
+}: {
+  error: string;
+  onOpenSettings?: (() => void) | undefined;
+}) {
+  const presented = presentError(error);
+  const [detailsOpen, setDetailsOpen] = useState(false);
+  const showDetail = presented.detail.length > 0 && presented.detail !== presented.summary;
+  const showSettings = onOpenSettings !== undefined && presented.settingsRelated;
+  return (
+    <div className="wa-agent-error" role="alert">
+      <div className="wa-error-card">
+        <strong>{presented.summary}</strong>
+        {presented.hint ? <span className="wa-error-hint">{presented.hint}</span> : null}
+        {showSettings || showDetail ? (
+          <div className="wa-error-actions">
+            {showSettings ? (
+              <button type="button" onClick={onOpenSettings}>
+                打开模型设置
+              </button>
+            ) : null}
+            {showDetail ? (
+              <button
+                type="button"
+                aria-expanded={detailsOpen}
+                onClick={() => setDetailsOpen((open) => !open)}
+              >
+                {detailsOpen ? "收起详情" : "详情"}
+              </button>
+            ) : null}
+          </div>
+        ) : null}
+        {detailsOpen ? <pre className="wa-error-detail">{presented.detail}</pre> : null}
+      </div>
+    </div>
+  );
+}
+
 export function ChatShell({
   messages,
   status,
@@ -223,6 +270,7 @@ export function ChatShell({
   editorBusy = false,
   editorNotice,
   onRetryEditor,
+  onReconnectEditor,
   continueLabel,
   onContinueElsewhere,
   maximized,
@@ -274,6 +322,19 @@ export function ChatShell({
     if (confirmStop) setConfirmingStop(true);
     else onStop();
   }, [confirmStop, onStop]);
+  // WA-032: while the confirmation is open the "stop" control stays outside the composer. The
+  // composer keeps growing underneath (the stream is not paused), and an affordance anchored to
+  // it moved away from the pointer right before the confirm click.
+  useEffect(() => {
+    if (!confirmingStop) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== "Escape" || event.defaultPrevented) return;
+      event.preventDefault();
+      setConfirmingStop(false);
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [confirmingStop]);
   const [followRequest, setFollowRequest] = useState(0);
   const [searchTarget, setSearchTarget] = useState<
     { messageId: CanonicalMessage["id"]; request: number } | undefined
@@ -575,7 +636,14 @@ export function ChatShell({
               重试确认
             </button>
           ) : null}
-          {!editorBusy && onContinueElsewhere ? (
+          {onReconnectEditor ? (
+            <button type="button" onClick={() => void onReconnectEditor()}>
+              重新连接
+            </button>
+          ) : null}
+          {/* WA-057: the exit is not gated on `editorBusy`, so losing the handoff port can never
+              leave the surface with neither a composer nor a way out. */}
+          {onContinueElsewhere ? (
             <button type="button" onClick={onContinueElsewhere}>
               {continueLabel}
             </button>
@@ -655,10 +723,7 @@ export function ChatShell({
         </div>
       ) : null}
       {error && !lastMessageIsError ? (
-        <p className="wa-agent-error" role="alert">
-          {presentError(error).summary}
-          {presentError(error).hint ? `，${presentError(error).hint}` : ""}
-        </p>
+        <RunErrorBar error={error} onOpenSettings={onOpenSettings} />
       ) : null}
       {shortcutError ? (
         <p className="wa-agent-error" role="alert">

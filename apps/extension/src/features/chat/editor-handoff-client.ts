@@ -10,6 +10,11 @@ import {
 export interface EditorClientCallbacks {
   connected(location: { windowId: number; tabId?: number }): void;
   disconnected(): void;
+  /**
+   * The port stayed down through the reconnect delay. Clients can stop treating the loss as
+   * transient and offer the user an explicit recovery action.
+   */
+  reconnecting?(): void;
   ownerChanged(owner: EditorOwner): void;
   prepare(
     id: string,
@@ -25,8 +30,13 @@ export interface EditorHandoffClient {
   select(runId: AgentRun["id"], editing: boolean): Promise<EditorOwner | undefined>;
   clear(): void;
   transfer(runId: AgentRun["id"], target: EditorSurface): Promise<EditorOwner | undefined>;
+  /** Retry the background port immediately instead of waiting out the reconnect delay. */
+  reconnect(): void;
   close(): void;
 }
+
+/** How long a dropped port may stay down before the loss is reported as non-transient. */
+export const CONNECTION_LOSS_GRACE_MS = 1_500;
 
 /** Port reconnects only restore ownership state; they never replay transfer commands. */
 export function connectEditorHandoff(options: {
@@ -34,10 +44,14 @@ export function connectEditorHandoff(options: {
   connect(): ClientRuntimePort;
   windowId?(): Promise<number>;
   callbacks: EditorClientCallbacks;
+  /** How long a dropped port may stay down before it is reported as a real loss. */
+  connectionLossGraceMs?: number;
 }): EditorHandoffClient {
+  const connectionLossGraceMs = options.connectionLossGraceMs ?? CONNECTION_LOSS_GRACE_MS;
   let active = true;
   let port: ClientRuntimePort | undefined;
   let reconnect: ReturnType<typeof setTimeout> | undefined;
+  let grace: ReturnType<typeof setTimeout> | undefined;
   let detach: (() => void) | undefined;
   let ready = false;
   const waiting = new Set<{ resolve(): void; reject(error: Error): void }>();
@@ -83,7 +97,17 @@ export function connectEditorHandoff(options: {
       preparations.clear();
       rejectRequests();
       options.callbacks.disconnected();
-      if (active) reconnect = setTimeout(open, 250);
+      if (active) {
+        reconnect = setTimeout(open, 250);
+        // Reconnecting is quick in the normal case (service worker restart). Only a loss that
+        // outlives the grace period is reported as such, so callers can offer a recovery path.
+        if (grace === undefined) {
+          grace = setTimeout(() => {
+            grace = undefined;
+            if (active && !ready) options.callbacks.reconnecting?.();
+          }, connectionLossGraceMs);
+        }
+      }
     };
     const message = (input: unknown) => {
       const parsed = EditorServerMessageSchema.safeParse(input);
@@ -91,6 +115,10 @@ export function connectEditorHandoff(options: {
       const value = parsed.data;
       if (value.type === "welcome") {
         ready = true;
+        if (grace !== undefined) {
+          clearTimeout(grace);
+          grace = undefined;
+        }
         for (const wait of waiting) wait.resolve();
         waiting.clear();
         options.callbacks.connected({
@@ -220,9 +248,15 @@ export function connectEditorHandoff(options: {
       if (ready && port) port.postMessage({ type: "clear" });
     },
     transfer: (runId, target) => request({ type: "transfer", runId, target }),
+    reconnect() {
+      if (!active || port !== undefined) return;
+      if (reconnect) clearTimeout(reconnect);
+      open();
+    },
     close() {
       active = false;
       if (reconnect) clearTimeout(reconnect);
+      if (grace) clearTimeout(grace);
       for (const controller of preparations.values()) controller.abort();
       preparations.clear();
       rejectRequests();

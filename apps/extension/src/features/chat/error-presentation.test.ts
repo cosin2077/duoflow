@@ -26,6 +26,26 @@ describe("presentError", () => {
     });
   });
 
+  it("explains a DNS failure as a settings problem instead of a generic network error", () => {
+    const presented = presentError(
+      "请求失败：无法解析模型服务地址（DNS）：Failed to fetch · getaddrinfo ENOTFOUND invalid.example",
+    );
+    expect(presented).toMatchObject({
+      summary: "无法解析模型服务地址",
+      settingsRelated: true,
+    });
+    expect(presented.detail).toContain("ENOTFOUND");
+  });
+
+  it("offers settings for an unclassified provider failure", () => {
+    // No rule matches this text, so the endpoint is the most likely culprit.
+    expect(presentError("The provider returned an unexpected response shape").settingsRelated).toBe(
+      true,
+    );
+    // An upstream/server outage keeps pointing at retrying, not at the configuration.
+    expect(presentError("upstream rejected the request").settingsRelated).toBe(false);
+  });
+
   it("keeps short Chinese messages verbatim", () => {
     expect(presentError("请求失败：模型服务暂时不可用").summary).toBe("模型服务暂时不可用");
   });

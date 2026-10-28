@@ -5,7 +5,7 @@ import {
   ToolDefinitionSchema,
 } from "@web-assist/contracts";
 import { describe, expect, it, vi } from "vitest";
-import { ProviderStreamError } from "../providers/errors";
+import { normalizeProviderError, ProviderStreamError } from "../providers/errors";
 import { GeminiProvider } from "../providers/gemini";
 import { OpenAiCompatibleProvider } from "../providers/openai-compatible";
 import type { ModelEvent, ModelMessage, ModelProvider, ModelRequest } from "../providers/types";
@@ -2139,6 +2139,97 @@ describe("runAgent", () => {
 
     expect(attempts).toBe(1);
     expect(Date.now() - startedAt).toBeLessThan(1_000);
+  });
+
+  it("stops after one retry for a DNS failure that a longer backoff cannot fix", async () => {
+    const retryDetails: Array<{ attempt: number; limit: number }> = [];
+    let attempts = 0;
+    const provider: ModelProvider = {
+      profile: new FixtureProvider([]).profile,
+      // biome-ignore lint/correctness/useYield: this provider fails before its first stream event.
+      async *stream() {
+        attempts += 1;
+        throw normalizeProviderError(
+          new TypeError("Failed to fetch", {
+            cause: new Error("getaddrinfo ENOTFOUND invalid.example"),
+          }),
+        );
+      },
+    };
+
+    await expect(
+      runAgent({
+        runId: createId("run"),
+        messages: [userMessage()],
+        tools: [],
+        provider,
+        dispatcher: {
+          async dispatch() {
+            return { ok: true };
+          },
+        },
+        retry: {
+          maxRetries: 6,
+          retryBudgetMs: 600_000,
+          retryDelayMs: 0,
+          onRetry: (error, _delay, attempt, limit) => {
+            retryDetails.push({ attempt, limit });
+            expect(error).toMatchObject({ failureKind: "dns" });
+          },
+        },
+        async checkpoint() {},
+      }),
+    ).rejects.toMatchObject({ failureKind: "dns" });
+
+    expect(attempts).toBe(2);
+    expect(retryDetails).toEqual([{ attempt: 1, limit: 1 }]);
+  });
+
+  it("keeps the full retry budget for an HTTP 500 provider failure", async () => {
+    const retryDetails: Array<{ attempt: number; limit: number }> = [];
+    let attempts = 0;
+    const provider: ModelProvider = {
+      profile: new FixtureProvider([]).profile,
+      // biome-ignore lint/correctness/useYield: this provider fails before its first stream event.
+      async *stream() {
+        attempts += 1;
+        throw new ProviderStreamError(
+          "PROVIDER_ERROR",
+          "HTTP 500 upstream exploded",
+          true,
+          undefined,
+          {
+            status: 500,
+          },
+        );
+      },
+    };
+
+    await expect(
+      runAgent({
+        runId: createId("run"),
+        messages: [userMessage()],
+        tools: [],
+        provider,
+        dispatcher: {
+          async dispatch() {
+            return { ok: true };
+          },
+        },
+        retry: {
+          maxRetries: 6,
+          retryBudgetMs: 600_000,
+          retryDelayMs: 0,
+          onRetry: (_error, _delay, attempt, limit) => {
+            retryDetails.push({ attempt, limit });
+          },
+        },
+        async checkpoint() {},
+      }),
+    ).rejects.toMatchObject({ status: 500 });
+
+    expect(attempts).toBe(7);
+    expect(retryDetails.map(({ limit }) => limit)).toEqual([6, 6, 6, 6, 6, 6]);
   });
 
   it("uses Retry-After for 429 retries and reports the effective retry limit", async () => {

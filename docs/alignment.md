@@ -217,3 +217,13 @@ Shadow DOM和原生document_start注入；不可变fileRef历史；研究锚点�
 | `mount-chat` | unreviewed | [index.ts](../apps/extension/entrypoints/content.content/index.ts)、[frame.content.ts](../apps/extension/entrypoints/frame.content.ts) | 完整行为/恢复/适用视觉 |
 | `lifecycle-hooks` | unreviewed | [lifecycle-hooks-schema.ts](../apps/extension/src/features/agent/lifecycle-hooks-schema.ts)、[lifecycle-hooks.ts](../apps/extension/src/features/agent/lifecycle-hooks.ts) | 完整行为/恢复/适用视觉 |
 | `startup` | mapped | [index.ts](../apps/extension/entrypoints/content.content/index.ts)、[background.ts](../apps/extension/entrypoints/background.ts) | 完整行为/恢复/适用视觉 |
+
+## WP2 运行生命周期（2026-10）
+
+| 区域 | 状态 | 本轮证据与边界 |
+| --- | --- | --- |
+| `stream-render` | unreviewed → **部分实现已验证** | 状态文案按 reasoning/text/tool-call 实际切换；成功终态显示「已完成 · 用时 Ns」；流式思考默认折叠。由 `workflow.test.ts`（活动序列）与 `ChatShell.test.tsx`（折叠/终态文案）覆盖；整区行为与真实站点视觉仍未验收，区域状态不提升。 |
+| `conversation-operations` | unreviewed → **部分实现已验证** | 运行中「任务运行中」改为状态文本 + 独立停止图标；空输入发送置灰；停止确认可用 Esc 取消。测试覆盖于 `ChatShell.test.tsx`；上游对齐与触屏热区仍待验收。 |
+| `llm-client` | unreviewed（分类新增） | `normalizeProviderError` 新增 `failureKind: dns/network`，传输层失败最多再重试 1 次；HTTP 500 仍为 6 次退避。`errors.test.ts`、`run-agent.test.ts` 覆盖；真实网关与站点网络仍未验。 |
+
+草稿交接（`use-editor-handoff`）的恢复路径已由 `use-editor-handoff.test.ts` 与 `ChatShell.test.tsx` 覆盖，但其在 `PageAgentApp.tsx`/`SidePanelChat.tsx` 的接线分属 WP6/WP1，本轮未改，故不提升对应区域状态。

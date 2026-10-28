@@ -36,11 +36,18 @@ export function useEditorHandoff(options: {
   latest.current = options;
   const client = useRef<EditorHandoffClient | undefined>(undefined);
   const location = useRef<{ windowId: number; tabId?: number } | undefined>(undefined);
-  const connected = useRef(false);
+  // `connected` is state, not a ref: the read-only/pending projections below are what hide the
+  // composer, so a dropped port must re-render or the UI keeps showing a locked surface that has
+  // no way out (WA-057).
+  const [connected, setConnected] = useState(false);
+  // Waiting a moment before offering the recovery banner avoids flashing it during the normal
+  // start-up handshake, while still guaranteeing an exit once the port is really gone.
+  const [recoveryAvailable, setRecoveryAvailable] = useState(false);
   const [epoch, setEpoch] = useState(0);
   const [busy, setBusy] = useState(false);
   const [needsRecovery, setNeedsRecovery] = useState(false);
   const retrying = useRef(false);
+  const connectedRef = useRef(false);
   const [state, setState] = useState<{
     conversationId: EditorOwner["conversationId"];
     owner?: EditorOwner;
@@ -69,7 +76,7 @@ export function useEditorHandoff(options: {
   const reconcile = useRef(async (_id: string) => undefined);
   reconcile.current = async (id) => {
     const prepared = pending.current.get(id);
-    if (!prepared || !connected.current || !client.current) return;
+    if (!prepared || !connectedRef.current || !client.current) return;
     try {
       const owner = await client.current.select(prepared.conversation.runId, false);
       if (owner?.transferId === id) {
@@ -100,14 +107,20 @@ export function useEditorHandoff(options: {
     const callbacks: EditorClientCallbacks = {
       connected(value) {
         location.current = value;
-        connected.current = true;
+        connectedRef.current = true;
+        setConnected(true);
+        setRecoveryAvailable(false);
         setEpoch((n) => n + 1);
         for (const id of pending.current.keys()) void reconcile.current(id);
       },
       disconnected() {
-        connected.current = false;
+        connectedRef.current = false;
+        setConnected(false);
         setState(undefined);
         setEpoch((n) => n + 1);
+      },
+      reconnecting() {
+        setRecoveryAvailable(true);
       },
       ownerChanged(owner) {
         acceptOwner.current(owner);
@@ -139,7 +152,8 @@ export function useEditorHandoff(options: {
     client.current = connection;
     return () => {
       client.current = undefined;
-      connected.current = false;
+      connectedRef.current = false;
+      setConnected(false);
       connection.close();
     };
   }, [available, options.connect, options.surface]);
@@ -149,7 +163,7 @@ export function useEditorHandoff(options: {
   useEffect(() => {
     void epoch; // Reconcile the current selection after a port reconnect.
     const connection = client.current;
-    if (!connection || !connected.current) return;
+    if (!connection || !connectedRef.current) return;
     if (!selectedRunId || !selectedConversationId) {
       connection.clear();
       setState(undefined);
@@ -174,11 +188,21 @@ export function useEditorHandoff(options: {
   const readOnly =
     available &&
     !!options.run &&
-    (!connected.current ||
+    (!connected ||
       state?.conversationId !== options.run.conversationId ||
       (!!state?.owner && !ourOwner(state.owner)));
+  // A dropped port leaves both `readOnly` and `pending` true, which used to hide the composer
+  // and the "continue elsewhere" button at the same time. The surface is therefore recoverable
+  // as soon as the port goes away, and `ChatShell` keeps an exit available.
   return {
     available,
+    connected,
+    /** The port is down long enough that the user needs an explicit way out. */
+    connectionLost: available && !!options.run && !connected && recoveryAvailable,
+    reconnect() {
+      client.current?.reconnect();
+      setEpoch((n) => n + 1);
+    },
     busy,
     needsRecovery,
     async retryConfirmation() {
@@ -195,7 +219,7 @@ export function useEditorHandoff(options: {
     pending:
       available &&
       !!options.run &&
-      (!connected.current || state?.conversationId !== options.run.conversationId),
+      (!connected || state?.conversationId !== options.run.conversationId),
     async transfer(runId: AgentSessionSnapshot["run"]["id"], target: EditorSurface) {
       const connection = client.current;
       if (!connection) throw new Error("界面尚未连接，请稍后重试");
@@ -206,7 +230,7 @@ export function useEditorHandoff(options: {
         acceptOwner.current(owner);
         return owner;
       } catch (error) {
-        if (connected.current) {
+        if (connectedRef.current) {
           const owner = await connection.select(runId, false).catch(() => undefined);
           if (owner) acceptOwner.current(owner);
         }
