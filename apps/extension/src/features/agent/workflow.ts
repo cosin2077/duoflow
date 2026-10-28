@@ -15,13 +15,13 @@ import {
   projectModelContext,
   projectToolMessages,
   type RunAgentResult,
+  RunTransitionError,
   resolveContextProjectionBudget,
   resolveConversationContextCalibrationFactor,
   resolveProviderContextCompactionThreshold,
   resolveProviderContextWindow,
   resolveProviderMaxOutputTokens,
   resolveRecentHistoryProjectionBudget,
-  RunTransitionError,
   runAgent,
   SteeringQueue,
   stringifyUntrustedEnvelope,
@@ -668,6 +668,14 @@ class ApprovalPause extends Error {
 }
 
 const terminalStatuses = new Set(["completed", "failed", "aborted"]);
+// A stop aborts whatever the executor was working on. Calls that never reached a terminal state
+// (never dispatched, dispatched but unresolved, ...) can no longer be resolved by a later step.
+const interruptedToolCallStatuses: ReadonlySet<ToolCallStatus> = new Set<ToolCallStatus>([
+  "planned",
+  "approved",
+  "dispatched",
+  "acknowledged",
+]);
 
 function conversationSiteOrigin(url: string | undefined): string | undefined {
   if (!url) return undefined;
@@ -3575,7 +3583,75 @@ export class AgentWorkflow {
     );
     active?.controller.abort(new DOMException(request.code, "AbortError"));
     await active?.promise;
+    await this.settleInterruptedToolCalls(run).catch((error: unknown) => {
+      this.recordTrajectory(runId, "tool.settle_failed", {
+        message: sanitizeTaskErrorMessage(error, "停止后的工具轨迹未能收口"),
+      });
+    });
     if (!active) await this.notifyRunTerminal(runId);
+  }
+
+  /**
+   * Mirrors the tool-side effect of a stop: an aborted run never resumes, so a call left in a
+   * non-terminal status would otherwise report an unfinished step forever. The tool may or may
+   * not have run, so the honest terminal state is `uncertain`. The message that carries the
+   * trace also receives the `aborted` outcome an approval pause never wrote, so the trace can
+   * render the step instead of waiting on a run that will not continue.
+   */
+  private async settleInterruptedToolCalls(run: AgentRun): Promise<void> {
+    const stored = await this.options.database.toolCalls.where("runId").equals(run.id).toArray();
+    const interrupted = stored
+      .map((call) => ToolCallSchema.parse(call))
+      .filter((call) => interruptedToolCallStatuses.has(call.status));
+    if (interrupted.length === 0) return;
+    const keys = new Set(interrupted.map((call) => call.idempotencyKey));
+    const updatedAt = this.now();
+    await this.options.database.transaction(
+      "rw",
+      [
+        this.options.database.toolCalls,
+        this.options.database.conversations,
+        this.options.database.messages,
+      ],
+      async () => {
+        for (const { id } of interrupted) {
+          // Re-read inside the transaction: a dispatch that finished between the read above and
+          // this write must keep its real outcome instead of being reported as unverified.
+          const current = await this.options.database.toolCalls.get(id);
+          if (!current) continue;
+          const call = ToolCallSchema.parse(current);
+          if (!interruptedToolCallStatuses.has(call.status)) continue;
+          await this.toolCalls.save(
+            ToolCallSchema.parse({ ...call, status: "uncertain", updatedAt }),
+          );
+        }
+        const aggregate = await this.conversations.get(run.conversationId);
+        if (!aggregate) return;
+        let changed = false;
+        // The trace copy stays as it was: the UI now reads a stopped step as unexecuted
+        // (never dispatched) or unverified (dispatched) on its own. It only needs the run outcome
+        // that an approval pause never wrote.
+        const messages = aggregate.messages.map((message) => {
+          if (
+            message.role !== "assistant" ||
+            message.runOutcome !== undefined ||
+            !message.toolCalls?.some((call) => keys.has(call.id))
+          )
+            return message;
+          changed = true;
+          return CanonicalMessageSchema.parse({ ...message, runOutcome: "aborted", updatedAt });
+        });
+        if (!changed) return;
+        await this.conversations.save(
+          ConversationSchema.parse({
+            ...aggregate.conversation,
+            revision: aggregate.conversation.revision + 1,
+            updatedAt,
+          }),
+          messages,
+        );
+      },
+    );
   }
 
   async resumeAutomation(conversationId: Conversation["id"]): Promise<void> {
