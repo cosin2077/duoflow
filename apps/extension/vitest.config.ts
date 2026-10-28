@@ -7,6 +7,11 @@ export default defineConfig({
     // userEvent sequence into the following test.
     testTimeout: 15_000,
     environment: "jsdom",
-    include: ["tests/**/*.test.ts", "src/**/*.test.ts", "src/**/*.test.tsx"],
+    include: [
+      "tests/**/*.test.ts",
+      "src/**/*.test.ts",
+      "src/**/*.test.tsx",
+      "entrypoints/**/*.test.tsx",
+    ],
   },
 });
