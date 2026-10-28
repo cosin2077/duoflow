@@ -156,3 +156,65 @@
 原生侧栏在空闲时跟随正在浏览的标签，并保存原目标草稿；运行、等待批准或启动期间锁定目标。活动标签查询丢弃过期结果，并在确认新标签期间暂不发送，避免快速切换时回到旧目标。跨标签发送、排队或立即调整时先确认执行页面，可返回原标签，也可切换到当前页并保留待发送草稿。浏览器内部页、扩展商店和 PDF 页面发送时显示原因和操作建议。这些是原生侧栏相对油猴页内面板的交互扩展。
 
 任务列表逐条解析快照，跳过损坏项并只记录索引；标题优先使用用户手动名称、任务目标和首条用户消息（前 20 字），消息缺失时保留已有自动标题，再使用匹配目标 URL 的当前页面标题，最终显示「未命名任务」。侧栏快捷项在本批次之前已有直接发送行为，本批次增加回归测试。
+
+### WP8 设计系统 token 与无障碍（2026-10）
+
+- **样式值收敛与 Token 化（WA-064）**：原生扩展将离散样式值收归为统一 token，新增字号（`--wa-font-2xs` 至 `--wa-font-lg`）、圆角（`--wa-radius-xs` 至 `--wa-radius-round`）、阴影（`--wa-shadow-sm/md/lg`）、分层层级（`--wa-z-base/popover/overlay/max` 及页面层级）、动效（`--wa-dur-fast/base/slow`、`--wa-ease-out/spring`）。
+- **修掉越界 z-index（WA-064）**：修复 `.wa-page-toasts` 中超过 32 位带符号整型上限的 `2147483648`，统一收归为 `--wa-z-max`（`2147483647`）；`research-anchor-icons.tsx` 内联图层层级改用常量。
+- **状态文字对比度达标（WA-063）**：新增文字专用状态色 `--wa-success-ink: #1f7a49`、`--wa-error-ink: #b3303a` 与 `--wa-warning-ink-strong: #8a5a10`，在浅色底色与 `#fff8e9` 警告底色上对比度均达 5.04:1 ~ 6.08:1（超过 WCAG AA 4.5:1 门槛）；深色模式维持既有高对比度（>= 5.1:1）。
+- **统一焦点环与 Reduced Motion 兜底（WA-064, WA-066）**：统一键盘 `:focus-visible` 焦点环为 `--wa-focus-ring: 2px solid var(--wa-accent)`（搭配 `--wa-focus-ring-shadow: 0 0 0 2px var(--wa-accent)`）；在 `prefers-reduced-motion: reduce` 下提供全局过渡与动效时间压至 0ms 的安全兜底。
+
+#### 近值映射表（Near-Value Convergence Mapping Tables）
+
+在 6 个核心样式文件中，针对无法直接等值替换的离散值执行了系统性收敛映射，并在 `scripts/check-style-tokens.mjs` 中建立自动化门禁审计：
+
+1. **间距收敛（Spacing Convergence）**：
+   - `6px` → `8px` (`var(--wa-sm)`)
+   - `10px` → `12px` (`var(--wa-md)`)
+   - `0.65rem` (~10.4px) → `12px` (`var(--wa-md)`)
+   - `0.35rem` (~5.6px) → `8px` (`var(--wa-sm)`)
+   - `20px` → `16px` (`var(--wa-lg)`): 重点应用于以下 4 处并已通过视觉比对：
+     - `tokens.css:146` (`.wa-header` 头部内边距)
+     - `tokens.css:4519` (`.wa-diff` 差异对比头部)
+     - `tokens.css:5262` (`.wa-modal-footer` 弹窗底部操作区)
+     - `lifecycle-hook-approval.css:26` (`.wa-hook-dialog` 审批弹窗外边距)
+   - 语法边界修正：修复了替换脚本数字边界引发的 5 处非法拼接（`tokens.css:1544`、`3872`；`surfaces.css:152`、`1092`、`1436`），并在门禁中增加了 `\d\.var\(` 正则拦截。
+
+2. **圆角收敛（Radius Convergence）**：
+   - `5px` → `4px` (`var(--wa-radius-xs)`)
+   - `7px` → `6px` (`var(--wa-radius-sm)`)
+   - `9px` / `10px` → `8px` (`var(--wa-radius-md)`)
+   - `14px` → `12px` (`var(--wa-radius-lg)`)
+   - `16px` → `12px` (`var(--wa-radius-lg)`)
+   - `18px` (Launcher `.af-pill`, `.af-btn`) → `var(--wa-radius-pill)` (999px)：保持 36px 控件高度的完美半圆胶囊形状，避免退化为 12px 钝角矩形。
+   - `28px` → `var(--wa-radius-pill)` (999px)
+
+3. **字号收敛（Font-Size Convergence ±1.1px）**：
+   - `11px` / `11.5px` / `0.68rem` → `var(--wa-font-2xs)` (11px)
+   - `12px` / `12.5px` / `0.75rem` → `var(--wa-font-xs)` (12px)
+   - `13px` / `13.5px` / `0.8125rem` → `var(--wa-font-sm)` (13px)
+   - `14px` / `14.5px` / `0.875rem` → `var(--wa-font-md)` (14px)
+   - `15px` / `16px` / `1rem` → `var(--wa-font-lg)` (16px)
+
+4. **阴影收敛（Box-Shadow Convergence）**：
+   - 低高度弹层/卡片 → `var(--wa-shadow-sm)`
+   - 面板与悬浮球 → `var(--wa-shadow-md)`：含 Launcher `.af-pill` 原两层阴影（`0 4px 16px rgba(15,23,42,0.14)` 与 `0 0 0 1px rgba(15,23,42,0.06)`）合并为 `var(--wa-shadow-md)`。
+   - 大模态浮层 → `var(--wa-shadow-lg)`
+   - 焦点环收敛：Launcher `.af-btn:focus-visible` 原双层环（`0 0 0 3px #fff, 0 0 0 5px #3b82f6`）统一收敛至 `outline: var(--wa-focus-ring); outline-offset: 2px; box-shadow: var(--wa-focus-ring-shadow);`，确保圆角控件键盘焦点清晰可见且合法。
+   - 特殊亮环保留：`tokens.css:3837` `.wa-capture-stage` 的 `box-shadow: 0 0 0 1px rgb(255 255 255 / 0.5)` 系截图舞台白色 1px 高亮环而非阴影，予以恢复保留。
+
+5. **层级收敛与次序依赖验证（Z-Index Ordering）**：
+   - 原 `z-index: 30` 与 `40` 均收敛至 `--wa-z-overlay: 20`；原 `1000` 收敛至 `--wa-z-max`。
+   - 经审查，所涉及组件处于各自独立的层叠上下文（抽屉模态、Toast、全局遮罩），不存在同层竞争与次序依赖。
+
+6. **边框 ink 色与刻意偏离说明（Intentional Divergence & Enhancement from WA-063）**：
+   - WA-063 初步建议曾提及将普通容器描边替换为状态色；经设计复核，常规面板/卡片边框若改用高饱和度状态色会导致容器呈现刺眼的警戒框视觉，因此绝大多数边框刻意保留为中性 `--wa-line` / 浅色软边，仅文字改用高对比度 `*-ink` 色。
+   - 与此同时，对以下 4 处关键的高危/破坏性二次确认操作按钮，如实将边框设置为 `*-ink` 色，作为刻意增强：
+     - `tokens.css:328`（`.wa-approval-conversation .wa-approval-actions button:last-child` 审批取消操作，`border-color: var(--wa-warning-ink)`）
+     - `tokens.css:2197`（`.wa-file-workspace-confirm-actions button.is-danger`, `.wa-confirm-actions button.is-danger` 危险操作确认，`border-color: var(--wa-error-ink)`）
+     - `tokens.css:2456`（`.wa-conversation-confirm button:last-child` 会话清理确认，`border-color: var(--wa-error-ink)`）
+     - `tokens.css:3058`（`.wa-annotation-discard-actions button.is-danger` 标注丢弃确认，`border-color: var(--wa-error-ink)`）
+     此 4 处 ink 边框强化了高危确认控件在各种底色下的轮廓边界与警示度，既符合设计直觉又提供了充足的可视对比度。
+
+7. **视觉验证证据**：
+   - 参见 [docs/reviews/wp8-visuals/README.md](docs/reviews/wp8-visuals/README.md)，包含维基百科、Hacker News、设置页浅/深色与焦点环等 6 份独立截屏及唯一 MD5 校验和。
