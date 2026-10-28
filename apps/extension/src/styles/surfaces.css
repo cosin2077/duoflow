@@ -930,6 +930,27 @@ input:focus-visible,
   display: grid;
   gap: var(--wa-md);
 }
+/* 分组标题（WA-019）：基础/行为/高级，只在 options 完整浏览态显示。 */
+.wa-settings-group {
+  display: grid;
+  gap: 2px;
+  margin-top: var(--wa-md);
+  border-top: 1px solid var(--wa-settings-line);
+  padding-top: var(--wa-md);
+}
+.wa-settings-group[hidden] {
+  display: none;
+}
+.wa-settings-group h2 {
+  margin: 0;
+  color: var(--wa-settings-text);
+  font-size: var(--wa-font-md);
+  font-weight: 730;
+}
+.wa-settings-group small {
+  color: var(--wa-settings-muted);
+  font-size: var(--wa-font-xs);
+}
 .wa-settings-options .wa-settings-flow {
   gap: var(--wa-md);
 }
@@ -4205,6 +4226,8 @@ input:focus-visible,
 .wa-settings-sidepanel .wa-settings-flow {
   width: auto;
   min-width: 0;
+  /* 侧栏里分区之间保持 24px 呼吸感（UX-009）。 */
+  gap: 24px;
   grid-template-columns: minmax(0, 1fr);
 }
 .wa-settings-sidepanel
