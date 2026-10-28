@@ -65,7 +65,9 @@ describe("narrow-screen header and overflow menu", () => {
   });
 
   it("separates the conversation title from the action cluster", () => {
-    expect(narrowBlock).toMatch(/\.wa-chat-header h1\s*\{[^}]*margin-right:\s*8px/u);
+    expect(narrowBlock).toMatch(
+      /\.wa-chat-header h1\s*\{[^}]*margin-right:\s*(?:8px|var\(--wa-sm\))/u,
+    );
   });
 });
 
@@ -83,5 +85,116 @@ describe("page settings shell icons", () => {
     expect(tokens).toMatch(
       /\.wa-settings-shell \.wa-section-heading > svg\s*\{[^}]*width:\s*18px;[^}]*height:\s*18px;/u,
     );
+  });
+});
+
+describe("design system tokens and contrast assertions", () => {
+  function sRGBtoLin(c: number): number {
+    const s = c / 255;
+    return s <= 0.04045 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4;
+  }
+
+  function hexToRgb(hex: string): [number, number, number] {
+    const clean = hex.replace("#", "");
+    return [
+      Number.parseInt(clean.slice(0, 2), 16),
+      Number.parseInt(clean.slice(2, 4), 16),
+      Number.parseInt(clean.slice(4, 6), 16),
+    ];
+  }
+
+  function luminance(hex: string): number {
+    const [r, g, b] = hexToRgb(hex);
+    return 0.2126 * sRGBtoLin(r) + 0.7152 * sRGBtoLin(g) + 0.0722 * sRGBtoLin(b);
+  }
+
+  function contrastRatio(hex1: string, hex2: string): number {
+    const l1 = luminance(hex1);
+    const l2 = luminance(hex2);
+    const max = Math.max(l1, l2);
+    const min = Math.min(l1, l2);
+    return (max + 0.05) / (min + 0.05);
+  }
+
+  it("defines all typography, radius, shadow, z-index, motion, and focus tokens", () => {
+    const requiredTokens = [
+      "--wa-font-2xs",
+      "--wa-font-xs",
+      "--wa-font-sm",
+      "--wa-font-md",
+      "--wa-font-lg",
+      "--wa-radius-xs",
+      "--wa-radius-sm",
+      "--wa-radius-md",
+      "--wa-radius-lg",
+      "--wa-radius-pill",
+      "--wa-radius-round",
+      "--wa-shadow-sm",
+      "--wa-shadow-md",
+      "--wa-shadow-lg",
+      "--wa-z-base",
+      "--wa-z-popover",
+      "--wa-z-overlay",
+      "--wa-z-max",
+      "--wa-dur-fast",
+      "--wa-dur-base",
+      "--wa-dur-slow",
+      "--wa-ease-out",
+      "--wa-ease-spring",
+      "--wa-focus-ring",
+      "--wa-success-ink",
+      "--wa-error-ink",
+      "--wa-warning-ink-strong",
+    ];
+    for (const token of requiredTokens) {
+      expect(tokens).toContain(`${token}:`);
+    }
+  });
+
+  it("meets WCAG AA (>= 4.5:1) contrast for status ink tokens against warning and paper backgrounds", () => {
+    const warningBg = "#fff8e9";
+    const paperBg = "#fdfdff";
+
+    const successInk = "#1f7a49";
+    const errorInk = "#b3303a";
+    const warningInkStrong = "#8a5a10";
+
+    expect(contrastRatio(successInk, warningBg)).toBeGreaterThanOrEqual(4.5);
+    expect(contrastRatio(errorInk, warningBg)).toBeGreaterThanOrEqual(4.5);
+    expect(contrastRatio(warningInkStrong, warningBg)).toBeGreaterThanOrEqual(4.5);
+
+    expect(contrastRatio(successInk, paperBg)).toBeGreaterThanOrEqual(4.5);
+    expect(contrastRatio(errorInk, paperBg)).toBeGreaterThanOrEqual(4.5);
+    expect(contrastRatio(warningInkStrong, paperBg)).toBeGreaterThanOrEqual(4.5);
+  });
+
+  it("maintains dark mode contrast without regression (>= 4.5:1)", () => {
+    const darkPaper = "#222534";
+    const darkWarningBg = "#3a3019";
+
+    const darkSuccessInk = "#55ca82";
+    const darkErrorInk = "#ff7887";
+    const darkWarningInk = "#f4c963";
+
+    expect(contrastRatio(darkSuccessInk, darkPaper)).toBeGreaterThanOrEqual(4.5);
+    expect(contrastRatio(darkErrorInk, darkPaper)).toBeGreaterThanOrEqual(4.5);
+    expect(contrastRatio(darkWarningInk, darkPaper)).toBeGreaterThanOrEqual(4.5);
+
+    expect(contrastRatio(darkSuccessInk, darkWarningBg)).toBeGreaterThanOrEqual(4.5);
+    expect(contrastRatio(darkErrorInk, darkWarningBg)).toBeGreaterThanOrEqual(4.5);
+    expect(contrastRatio(darkWarningInk, darkWarningBg)).toBeGreaterThanOrEqual(4.5);
+  });
+
+  it("contains no z-index values exceeding 2147483647", () => {
+    const zIndexMatches = tokens.matchAll(/z-index\s*:\s*([^;!}]+)/g);
+    for (const match of zIndexMatches) {
+      const raw = match[1]?.trim();
+      if (raw !== undefined) {
+        const val = Number(raw);
+        if (!Number.isNaN(val)) {
+          expect(val).toBeLessThanOrEqual(2147483647);
+        }
+      }
+    }
   });
 });

@@ -149,3 +149,10 @@
 ## 同一标签页共享当前会话
 
 页面面板与原生侧栏通过 `chrome.storage.session` 保存并同步每个标签页当前选择的会话；新建或切换会话后另一表面随之更新，Inline 新建不覆盖主会话。交接草稿后保留两个表面，并显示当前编辑位置，草稿锁继续生效。浏览器安装和实际交互尚未手测。
+
+### WP8 设计系统 token 与无障碍（2026-10）
+
+- **样式值收敛与 Token 化（WA-064）**：原生扩展将离散样式值收归为统一 token，新增字号（`--wa-font-2xs` 至 `--wa-font-lg`）、圆角（`--wa-radius-xs` 至 `--wa-radius-round`）、阴影（`--wa-shadow-sm/md/lg`）、分层层级（`--wa-z-base/popover/overlay/max` 及页面层级）、动效（`--wa-dur-fast/base/slow`、`--wa-ease-out/spring`）。
+- **修掉越界 z-index（WA-064）**：修复 `.wa-page-toasts` 中超过 32 位带符号整型上限的 `2147483648`，统一收归为 `--wa-z-max`（`2147483647`）；`research-anchor-icons.tsx` 内联图层层级改用常量。
+- **状态文字对比度达标（WA-063）**：新增文字专用状态色 `--wa-success-ink: #1f7a49`、`--wa-error-ink: #b3303a` 与 `--wa-warning-ink-strong: #8a5a10`，在浅色底色与 `#fff8e9` 警告底色上对比度均达 5.04:1 ~ 6.08:1（超过 WCAG AA 4.5:1 门槛）；深色模式维持既有高对比度（>= 5.1:1）。
+- **统一焦点环与 Reduced Motion 兜底（WA-064, WA-066）**：统一键盘 `:focus-visible` 焦点环为 `--wa-focus-ring: 2px solid var(--wa-accent)`；在 `prefers-reduced-motion: reduce` 下提供全局过渡与动效时间压至 0ms 的安全兜底。

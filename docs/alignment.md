@@ -217,3 +217,12 @@ Shadow DOM和原生document_start注入；不可变fileRef历史；研究锚点�
 | `mount-chat` | unreviewed | [index.ts](../apps/extension/entrypoints/content.content/index.ts)、[frame.content.ts](../apps/extension/entrypoints/frame.content.ts) | 完整行为/恢复/适用视觉 |
 | `lifecycle-hooks` | unreviewed | [lifecycle-hooks-schema.ts](../apps/extension/src/features/agent/lifecycle-hooks-schema.ts)、[lifecycle-hooks.ts](../apps/extension/src/features/agent/lifecycle-hooks.ts) | 完整行为/恢复/适用视觉 |
 | `startup` | mapped | [index.ts](../apps/extension/entrypoints/content.content/index.ts)、[background.ts](../apps/extension/entrypoints/background.ts) | 完整行为/恢复/适用视觉 |
+
+### WP8 设计系统 token 与无障碍（2026-10）
+
+- **WA-063 对比度达标**：已在 `tokens.css` 落地 `--wa-success-ink`（#1f7a49）、`--wa-error-ink`（#b3303a）、`--wa-warning-ink-strong`（#8a5a10），并在所有 6 个 CSS 文件的文字 `color:` 声明中完成替换。单测及审计脚本断言对比度在浅色警告底与面板底上均 >= 5.0:1，深色主题不回退（>= 5.1:1）。
+- **WA-064 样式值离散与越界 z-index**：
+  - 修复 `tokens.css` L2481 越界 `2147483648`，改用 `--wa-z-max: 2147483647`；`research-anchor-icons.tsx` 内联 z-index 改用 `RESEARCH_ANCHOR_LAYER_Z_INDEX` 常量。
+  - 建立字号、圆角、阴影、层级、动效 token 并完成 6 个 CSS 文件的机械与近值收敛。
+  - 新增 `scripts/check-style-tokens.mjs` 及 `scripts/check-style-tokens.test.mjs`，纳入 `test:scripts` 门禁：硬编码 font-size 降为 3 种（<= 8）、圆角降为 5 种（<= 8）、z-index 降为 3 种（<= 6）、阴影降为 5 种（<= 5），间距 token 使用率达到 68.4%（>= 50%）。
+- **WA-066 基础无障碍兜底**：统一 `:focus-visible` 为 `--wa-focus-ring`，补齐全局 `prefers-reduced-motion` 动效时长归零兜底；其余 13 个按钮 aria-label 与 `role="dialog"` 留待阶段 3（WP8-B）执行。

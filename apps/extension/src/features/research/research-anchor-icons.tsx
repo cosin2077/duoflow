@@ -14,6 +14,8 @@ import { createPortal } from "react-dom";
 import { HOVER_DISMISS_DELAY_MS } from "./hover-surface";
 import { resolveTextQuote } from "./text-quote";
 
+export const RESEARCH_ANCHOR_LAYER_Z_INDEX = 2147483647;
+
 interface PositionedAnchor {
   record: ResearchAnchorRecord;
   left: number;
@@ -195,7 +197,7 @@ export function ResearchAnchorIcons({
       style={{
         position: "fixed",
         inset: 0,
-        zIndex: 2147483647,
+        zIndex: RESEARCH_ANCHOR_LAYER_Z_INDEX,
         pointerEvents: "none",
         overflow: "visible",
       }}
@@ -305,7 +307,7 @@ export function ResearchAnchorIcons({
                 top,
                 width: 30,
                 height: 30,
-                zIndex: 2147483647,
+                zIndex: RESEARCH_ANCHOR_LAYER_Z_INDEX,
                 pointerEvents: active ? "auto" : "none",
               }}
             >
