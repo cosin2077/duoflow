@@ -37,6 +37,7 @@ function setup(surface: EditorSurface = "page") {
     select: vi.fn(async () => owner),
     clear: vi.fn(),
     transfer: vi.fn(async () => owner),
+    reconnect: vi.fn(),
     close: vi.fn(),
   };
   const drafts = new ConversationDraftController(
@@ -166,6 +167,27 @@ describe("editor handoff view state", () => {
     await waitFor(() => expect(h.result.current.busy).toBe(false));
     expect(h.result.current.readOnly).toBe(false);
     expect(h.away).not.toHaveBeenCalled();
+  });
+
+  it("becomes recoverable after the port stays down, instead of locking the surface forever", async () => {
+    const h = setup();
+    act(() => h.events().connected({ windowId: 1, tabId: 3 }));
+    await waitFor(() => expect(h.result.current.readOnly).toBe(false));
+    expect(h.result.current.connectionLost).toBe(false);
+
+    act(() => h.events().disconnected());
+    // A transient drop only locks the surface while a reconnect is still expected.
+    expect(h.result.current.readOnly).toBe(true);
+    expect(h.result.current.connectionLost).toBe(false);
+    expect(h.result.current.reconnect).toBeTypeOf("function");
+
+    act(() => h.events().reconnecting?.());
+    await waitFor(() => expect(h.result.current.connectionLost).toBe(true));
+    act(() => h.result.current.reconnect());
+    expect(h.bridge.reconnect).toHaveBeenCalledOnce();
+
+    act(() => h.events().connected({ windowId: 1, tabId: 3 }));
+    await waitFor(() => expect(h.result.current.connectionLost).toBe(false));
   });
 
   it("rolls a prepared receiver back if the handoff is cancelled", async () => {

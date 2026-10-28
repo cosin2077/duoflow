@@ -102,15 +102,18 @@ function ComposerSession({
   const runningLabel = taskState === "approval" ? "等待确认" : "任务运行中";
   const statusOnly =
     stopping || ((running || taskState === "approval") && (!hasText || attachments.length > 0));
-  // Round 3: the "任务运行中" status is itself a stop control (not only the small ■).
-  const stopFromStatus =
+  // Round 4: the running status is plain text plus a separate stop icon. One big button that
+  // looked like a status but stopped the task on click was the actual UX-015 complaint. Without
+  // a stop handler there is nothing to separate, so the disabled status button stays.
+  const statusWithStop =
+    statusOnly &&
     !stopping &&
-    !autoSteering &&
     running &&
+    !autoSteering &&
     taskState !== "approval" &&
-    !hasText &&
-    attachments.length === 0 &&
     onStop !== undefined;
+  // WA-023: an empty send does nothing, so it must not look actionable.
+  const canSubmit = hasText || attachments.length > 0;
   useLayoutEffect(() => {
     const input = composerInput.current;
     if (input) resizeComposerTextarea(input);
@@ -416,7 +419,9 @@ function ComposerSession({
             />
             <fieldset className="wa-submit-group" data-task-state={taskState}>
               <legend className="wa-sr-only">任务操作</legend>
-              {onStop && (running || autoSteering || taskState === "approval") ? (
+              {onStop &&
+              !statusWithStop &&
+              (running || autoSteering || taskState === "approval") ? (
                 <button
                   type="button"
                   className="wa-icon-button wa-stop-button"
@@ -432,16 +437,26 @@ function ComposerSession({
                   <Square aria-hidden="true" size={15} fill="currentColor" strokeWidth={0} />
                 </button>
               ) : null}
-              {stopFromStatus ? (
-                <button
-                  className="wa-send-button wa-submit-status is-stoppable"
-                  type="button"
-                  aria-label="任务运行中，点击停止"
-                  title="任务运行中 · 点击停止"
-                  onClick={onStop}
-                >
-                  {runningLabel}
-                </button>
+              {statusWithStop ? (
+                <>
+                  {/* Same visual slot as before, but plain status text: the stop action is the
+                      separate icon button next to it, so a stray click cannot end the task. */}
+                  <span className="wa-send-button wa-submit-status" role="status">
+                    {runningLabel}
+                  </span>
+                  {onStop ? (
+                    <button
+                      className="wa-icon-button wa-stop-button"
+                      type="button"
+                      aria-label="停止当前任务"
+                      title="停止当前任务"
+                      disabled={disabled}
+                      onClick={onStop}
+                    >
+                      <Square aria-hidden="true" size={15} fill="currentColor" strokeWidth={0} />
+                    </button>
+                  ) : null}
+                </>
               ) : (
                 <>
                   {running &&
@@ -471,7 +486,8 @@ function ComposerSession({
                       (!running && pendingAttachments > 0) ||
                       ((running || taskState === "approval") &&
                         (!hasText || attachments.length > 0)) ||
-                      (autoSteering && !hasText && attachments.length === 0)
+                      (autoSteering && !hasText && attachments.length === 0) ||
+                      (!running && !autoSteering && !canSubmit)
                     }
                     aria-label={
                       stopping

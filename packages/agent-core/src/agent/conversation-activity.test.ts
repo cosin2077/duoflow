@@ -65,7 +65,7 @@ describe("conversation activity", () => {
     });
   });
 
-  it("preserves the start time within one phase and resets it when the phase changes", () => {
+  it("keeps one start time for the whole run so the elapsed clock never jumps back", () => {
     const requesting = setConversationActivity(undefined, "requesting", "请求模型", 1_000);
     const waiting = setConversationActivity(requesting, "requesting", "等待首个响应", 1_500);
     const tool = setConversationActivity(waiting, "tool", "page_snapshot", 1_800);
@@ -75,7 +75,8 @@ describe("conversation activity", () => {
       detail: "等待首个响应",
       startedAt: 1_000,
     });
-    expect(tool).toEqual({ phase: "tool", detail: "page_snapshot", startedAt: 1_800 });
+    // Switching phases keeps the run's original start instead of restarting the timer.
+    expect(tool).toEqual({ phase: "tool", detail: "page_snapshot", startedAt: 1_000 });
     expect(setConversationActivity(tool, "idle", "", 2_000)).toBeUndefined();
   });
 
