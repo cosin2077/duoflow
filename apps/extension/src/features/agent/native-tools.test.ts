@@ -270,4 +270,13 @@ describe("native browser tools", () => {
     expect(native.clipboard.writeText).toHaveBeenCalledWith("完整内容", signal);
     expect(result).toEqual({ ok: true, length: 4 });
   });
+
+  it("keeps the baseline copy_text description without an explicit-request restriction", () => {
+    const registry = registerNativeBrowserTools(new ToolRegistry(), dependencies());
+
+    // 协调人决策：该描述保持与油猴基线一致，不额外限定使用场景。
+    expect(registry.get("copy_text")?.definition.description).toBe(
+      "把文本写入系统剪贴板，不依赖当前页面焦点或站点剪贴板策略",
+    );
+  });
 });
