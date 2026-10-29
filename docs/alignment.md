@@ -364,3 +364,11 @@ WP3 浏览器补充证据（2026-10-28）：独立 coding 账号的 Chromium 155
 | WA-066 / 面板 role=dialog 与 Esc | `.wa-page-panel` 补齐 `role="dialog"`、`aria-label="Web Assist 面板"`、`aria-modal="false"`；ChatShell Esc 支持内层弹层阻断、输入法组合态（`isComposing` / `keyCode === 229`）过滤、输入框失焦优先；`PageAgentApp.test.tsx` 与 `ChatShell.test.tsx` 单测覆盖。 | 纯键盘操作与无头无障碍树验证通过；外部站点全屏态下的 Esc 优先级需跨页面实测。 |
 | WA-066 / 触屏消息动作 | `@media (hover: none)` 下 `.wa-message-actions` 常显；按钮热区由既有 36px（宽视口）与 44px（≤480px 窄视口）规则保障且 ≥28px；`tokens.test.ts` 覆盖样式规则断言，Playwright 模拟触屏视口完成截图与尺寸数值测量。 | 真实触控屏物理设备手感待后续回归。 |
 
+
+## R3-A 侧栏 Composer（2026-10-29）
+
+- 输入区重构为单卡片（`.wa-composer-card`），附件、textarea、工具栏同处一卡；textarea 上限 8 行后内部滚动；窄屏不再切换为两行网格。
+- 运行态改为右侧胶囊：独立停止按钮 + 分隔线 + 不可点击的状态文字；「自动执行」权限图标改为 Zap。
+- 移除停止后的「已停止」消息流分隔条，停止信息只留在执行轨迹与任务列表。
+- 侧栏接通编辑/重新生成/分叉（`source.restart`/`source.fork`），编辑框提示将丢弃后续 N 条消息；运行中禁用并在框内展示失败原因。
+- 未验证：真实 Chrome 原生侧栏中的两轮编辑端到端流程（e2e 受页内面板与侧栏共享草稿归属争用阻塞，已 `test.fixme` 标注），以及真实 Provider 下的重新生成。

@@ -257,6 +257,7 @@ export function MessageList({
   const [copyFailedId, setCopyFailedId] = useState<string>();
   const [draft, setDraft] = useState("");
   const [editingPending, setEditingPending] = useState(false);
+  const [editError, setEditError] = useState<string>();
   const [activityNow, setActivityNow] = useState(() => Date.now());
   const latestErrorNoticeId = useMemo(() => {
     const last = messages.at(-1);
@@ -533,6 +534,12 @@ export function MessageList({
                 ...message.artifactIds,
                 ...toolResults.flatMap((result) => result.artifactIds),
               ];
+              // R3-A/Q4: editing or regenerating truncates everything after the message, so both
+              // need a finished run (userscript parity: "请先停止任务").
+              const editLocked = streaming || stopping;
+              const editorRemainingIndex = messages.findIndex((item) => item.id === message.id);
+              const editorRemaining =
+                editorRemainingIndex < 0 ? 0 : messages.length - editorRemainingIndex - 1;
               return message.kind === "notice" ? (
                 <li
                   className={`wa-message-notice is-${message.noticeLevel ?? "info"}`}
@@ -593,9 +600,17 @@ export function MessageList({
                           const content = draft.trim();
                           if (!content || editingPending) return;
                           setEditingPending(true);
+                          setEditError(undefined);
                           void Promise.resolve(onEdit?.(message, content))
                             .then((accepted) => {
-                              if (accepted !== false) setEditingId(undefined);
+                              if (accepted !== false) {
+                                setEditingId(undefined);
+                                setEditError(undefined);
+                              } else {
+                                // Keep the editor open (userscript parity); the concrete failure
+                                // is surfaced by the run error bar next to the composer.
+                                setEditError("保存失败，请查看错误提示后重试");
+                              }
                             })
                             .catch(() => undefined)
                             .finally(() => setEditingPending(false));
@@ -607,11 +622,24 @@ export function MessageList({
                           rows={3}
                           onChange={(event) => setDraft(event.target.value)}
                         />
+                        <p className="wa-message-editor-hint">
+                          {editorRemaining > 0
+                            ? `保存后将丢弃这条之后的 ${editorRemaining} 条消息并重新生成`
+                            : "保存后将重新生成这条消息"}
+                        </p>
+                        {editError ? (
+                          <p className="wa-message-editor-error" role="alert">
+                            {editError}
+                          </p>
+                        ) : null}
                         <div className="wa-message-editor-actions">
                           <button
                             type="button"
                             disabled={editingPending}
-                            onClick={() => setEditingId(undefined)}
+                            onClick={() => {
+                              setEditingId(undefined);
+                              setEditError(undefined);
+                            }}
                           >
                             取消
                           </button>
@@ -691,13 +719,15 @@ export function MessageList({
                     ) : null}
                   </div>
                   <fieldset className="wa-message-actions" aria-label="消息操作">
-                    {message.role === "user" && message.kind !== "background-tab-outcome" ? (
+                    {message.role === "user" && message.kind !== "background-tab-outcome" && onEdit ? (
                       <button
                         type="button"
                         aria-label="编辑这条消息"
-                        title="编辑"
+                        title={editLocked ? "请先停止任务再编辑" : "编辑"}
+                        disabled={editLocked}
                         onClick={() => {
                           setDraft(message.content);
+                          setEditError(undefined);
                           setEditingId(message.id);
                         }}
                       >
@@ -767,7 +797,8 @@ export function MessageList({
                       <button
                         type="button"
                         aria-label="重新生成这条回复"
-                        title="重新生成"
+                        title={editLocked ? "请先停止任务再重新生成" : "重新生成"}
+                        disabled={editLocked}
                         onClick={() =>
                           void Promise.resolve(onRegenerate(message)).catch(() => undefined)
                         }

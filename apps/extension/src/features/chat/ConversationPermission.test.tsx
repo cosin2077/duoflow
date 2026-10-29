@@ -21,3 +21,21 @@ it("shows each permission mode and its consequences", async () => {
     "部分原生能力仍需确认",
   );
 });
+
+it("does not use a media play triangle for the autonomous mode", async () => {
+  // R3-A/Q2: "▷" read as play/pause; the autonomous entry must not render a Play triangle.
+  const user = userEvent.setup();
+  const { container } = render(
+    <ConversationPermission mode="autonomous" onChange={async () => undefined} />,
+  );
+  const trigger = screen.getByRole("button", { name: "会话运行权限：自动执行" });
+  expect(trigger.querySelector("svg")).not.toBeNull();
+  expect(trigger.querySelector("svg")).not.toHaveAttribute(
+    "class",
+    expect.stringContaining("lucide-play"),
+  );
+  await user.click(trigger);
+  const autonomous = screen.getByRole("menuitemradio", { name: "自动执行" });
+  expect(autonomous.querySelectorAll("svg.lucide-play")).toHaveLength(0);
+  expect(container).toBeTruthy();
+});
