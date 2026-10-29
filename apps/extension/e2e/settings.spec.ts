@@ -219,7 +219,7 @@ test("keeps every settings section in the narrow side panel", async ({ extension
   try {
     await sidepanel
       .getByRole("navigation", { name: "Web Assist 导航" })
-      .getByRole("button", { name: "设置", exact: true })
+      .getByRole("button", { name: "打开设置", exact: true })
       .click();
     const categories = [
       { category: "概览", section: "配置状态", keys: ["status"], snapshot: "status" },
