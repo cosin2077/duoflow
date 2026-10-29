@@ -1,5 +1,7 @@
 # R3-B 头部、窄宽度与附件交付
 
+交叉复核后的修复与完整门禁结果见 [后续报告](r3b-review-followup-20261029.md)。本文件以下保留首轮历史结果。
+
 基线：`origin/main 9b0c7a2`；分支：`fix/r3b-header-narrow`。仅在本 worktree 提交，未 push、合并或操作 `/root/web-assist` 主 worktree，未读取/打印真实凭据。
 
 ## 实现
