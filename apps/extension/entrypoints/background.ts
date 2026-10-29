@@ -1381,6 +1381,11 @@ export default defineBackground(() => {
       return conversation?.ephemeralTask !== true;
     },
   });
+  chrome.runtime.onInstalled.addListener((details) => {
+    // WA-043：首次安装打开欢迎页；更新或浏览器级重装不弹页。
+    if (details.reason !== "install") return;
+    void chrome.tabs.create({ url: chrome.runtime.getURL("welcome.html") }).catch(() => undefined);
+  });
   registerBrowserEntrypoints({
     runtime: { onInstalled: chrome.runtime.onInstalled },
     commands: { onCommand: chrome.commands.onCommand },

@@ -51,8 +51,12 @@ export default defineConfig({
       "128": "icons/icon-128.png",
     },
     commands: {
+      _execute_action: {
+        suggested_key: { default: "Alt+Shift+W", mac: "Command+Shift+Y" },
+        description: "打开 Web Assist 侧栏",
+      },
       "toggle-agent": {
-        suggested_key: { default: "Alt+Shift+X", mac: "Command+Shift+X" },
+        suggested_key: { default: "Alt+Shift+A", mac: "Command+Shift+S" },
         description: "打开或关闭页面 Web Assist",
       },
       "open-side-panel": {

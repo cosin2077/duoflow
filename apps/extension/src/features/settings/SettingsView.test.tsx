@@ -592,19 +592,20 @@ describe("SettingsView", () => {
     expect(sections).toEqual([
       "status",
       "provider",
-      "capabilities",
-      "runtime",
       "appearance",
+      "capabilities",
       "shortcuts",
       "conversation-export",
-      "trajectory",
       "reflections",
-      "extensions",
-      "services",
-      "native-services",
+      "runtime",
       "browser-control",
       "page-source-control",
       "page-extensions",
+      "trajectory",
+      "extensions",
+      "services",
+      "native-services",
+      "about",
     ]);
     expect(screen.getByRole("heading", { name: "Web Assist" })).toBeInTheDocument();
     expect(screen.queryByDisplayValue("https://api.example.com/v1")).not.toBeInTheDocument();
@@ -644,7 +645,9 @@ describe("SettingsView", () => {
 
     const browserControl = await screen.findByRole("switch", { name: "浏览器控制" });
     expect(browserControl).not.toBeChecked();
-    expect(screen.getByText("可读取和修改浏览器标签页、分组与窗口状态。")).toBeVisible();
+    expect(screen.getByText(/可读取和修改浏览器标签页、分组与窗口状态。/u)).toBeVisible();
+    // WA-011：浏览器控制说明包含调试黄条提示。
+    expect(screen.getByText(/黄色提示条/u)).toBeVisible();
   });
 
   it("keeps every high-risk capability in its own revoked setting", async () => {
