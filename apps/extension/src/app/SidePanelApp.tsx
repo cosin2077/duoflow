@@ -8,7 +8,6 @@ import { ExternalLink, PanelLeft, Plus } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { type AgentSource, createChromeAgentSource } from "../features/agent/source";
 import { ApprovalPrompt } from "../features/chat/ApprovalPrompt";
-import { MessageList } from "../features/chat/MessageList";
 import { useConversationApprovalView } from "../features/chat/use-conversation-approval-view";
 import { PageSourceView } from "../features/page-source/PageSourceView";
 import { RunList, runStatusLabel } from "../features/runs/RunList";
@@ -17,7 +16,7 @@ import {
   chromeBrowserRunSource,
   mergeRunSnapshot,
 } from "../features/runs/source";
-import { chromeExtensionSource } from "../features/shell/source";
+import { chromeExtensionSource, type ExtensionSource } from "../features/shell/source";
 import {
   SidePanelChat,
   type SidePanelChatProps,
@@ -33,6 +32,7 @@ import {
   type SidePanelIntent,
   type SidePanelIntentSource,
 } from "../platform/side-panel-intent";
+import { SETTINGS_STORAGE_KEY } from "../platform/storage/settings";
 import { Select } from "../platform/ui/Select";
 import { ExtensionShell, type ExtensionView } from "./ExtensionShell";
 import { OptionsApp } from "./OptionsApp";
@@ -80,7 +80,30 @@ export function visibleTaskRuns(
   }
   return [...latest.values()]
     .filter((run) => run.status !== "created" || titles.has(run.id) || run.id === selectedId)
-    .sort((a, b) => b.updatedAt - a.updatedAt);
+    .sort((a, b) => {
+      if (a.status === "uncertain" && b.status !== "uncertain") return -1;
+      if (b.status === "uncertain" && a.status !== "uncertain") return 1;
+      return b.updatedAt - a.updatedAt;
+    });
+}
+
+function formatRelativeTime(timestamp: number): string {
+  const diffSec = Math.max(0, Math.floor((Date.now() - timestamp) / 1000));
+  if (diffSec < 60) return "刚刚";
+  const diffMin = Math.floor(diffSec / 60);
+  if (diffMin < 60) return `${diffMin} 分钟前`;
+  const diffHour = Math.floor(diffMin / 60);
+  if (diffHour < 24) return `${diffHour} 小时前`;
+  const diffDay = Math.floor(diffHour / 24);
+  return `${diffDay} 天前`;
+}
+
+function statusFilterLabel(filter: string): string {
+  if (filter === "uncertain") return "需确认";
+  if (filter === "running") return "运行中";
+  if (filter === "paused") return "已暂停";
+  if (filter === "done") return "已结束";
+  return "全部";
 }
 
 export function RunsView({
@@ -91,15 +114,19 @@ export function RunsView({
   onNewTask,
   onFocusTarget,
   onOpenConversation,
+  onStop,
 }: {
   initialRuns?: AgentRun[];
   runSource?: BrowserRunSource;
   agentSource?: Pick<AgentSource, "get"> &
-    Partial<Pick<AgentSource, "getPendingApproval" | "resolveApproval" | "reportApprovalView">>;
+    Partial<
+      Pick<AgentSource, "getPendingApproval" | "resolveApproval" | "reportApprovalView" | "stop">
+    >;
   requestedRunId?: AgentRun["id"];
   onNewTask?: () => void | Promise<void>;
   onFocusTarget?: (run: AgentRun) => void | Promise<void>;
   onOpenConversation?: (run: AgentRun) => void | Promise<void>;
+  onStop?: (run: AgentRun) => void | Promise<void>;
 }) {
   const [runs, setRuns] = useState(initialRuns);
   const [selectedId, setSelectedId] = useState(initialRuns[0]?.id);
@@ -109,9 +136,23 @@ export function RunsView({
   const [actionError, setActionError] = useState<string>();
   const [titles, setTitles] = useState<ReadonlyMap<string, string>>(new Map());
   const [siteFilter, setSiteFilter] = useState("");
+  const [statusFilter, setStatusFilter] = useState<
+    "uncertain" | "running" | "paused" | "done" | ""
+  >("");
+  const [detailOpen, setDetailOpen] = useState(false);
+  const [summaryExpanded, setSummaryExpanded] = useState(false);
+
   useEffect(() => {
-    if (requestedRunId) setSelectedId(requestedRunId);
+    if (requestedRunId) {
+      setSelectedId(requestedRunId);
+      setDetailOpen(true);
+    }
   }, [requestedRunId]);
+
+  useEffect(() => {
+    if (selectedId !== undefined) setSummaryExpanded(false);
+  }, [selectedId]);
+
   useEffect(() => {
     const source = runSource ?? (initialRuns.length === 0 ? chromeBrowserRunSource : undefined);
     if (!source) return;
@@ -135,23 +176,70 @@ export function RunsView({
       unsubscribe();
     };
   }, [initialRuns.length, runSource]);
+
   const allVisibleRuns = useMemo(
     () => visibleTaskRuns(runs, titles, selectedId),
     [runs, titles, selectedId],
   );
+
   // Round 2: one list across all sites, with a site filter (trusted extension page only).
   const sites = useMemo(
     () => [...new Set(allVisibleRuns.map((run) => runHost(run)).filter(Boolean))].sort(),
     [allVisibleRuns],
   );
-  const visibleRuns = useMemo(
+
+  const runsMatchingSite = useMemo(
     () =>
       siteFilter ? allVisibleRuns.filter((run) => runHost(run) === siteFilter) : allVisibleRuns,
     [allVisibleRuns, siteFilter],
   );
-  const selected = runs.find((run) => run.id === selectedId) ?? visibleRuns[0] ?? runs[0];
+
+  const counts = useMemo(
+    () => ({
+      uncertain: runsMatchingSite.filter((run) => run.status === "uncertain").length,
+      running: runsMatchingSite.filter((run) => RUNNING_STATUSES.includes(run.status)).length,
+      paused: runsMatchingSite.filter((run) => run.status === "paused").length,
+      done: runsMatchingSite.filter((run) =>
+        ["completed", "failed", "aborted"].includes(run.status),
+      ).length,
+      total: runsMatchingSite.length,
+    }),
+    [runsMatchingSite],
+  );
+
+  const visibleRuns = useMemo(() => {
+    if (!statusFilter) return runsMatchingSite;
+    if (statusFilter === "uncertain") {
+      return runsMatchingSite.filter((run) => run.status === "uncertain");
+    }
+    if (statusFilter === "running") {
+      return runsMatchingSite.filter((run) => RUNNING_STATUSES.includes(run.status));
+    }
+    if (statusFilter === "paused") {
+      return runsMatchingSite.filter((run) => run.status === "paused");
+    }
+    if (statusFilter === "done") {
+      return runsMatchingSite.filter((run) =>
+        ["completed", "failed", "aborted"].includes(run.status),
+      );
+    }
+    return runsMatchingSite;
+  }, [runsMatchingSite, statusFilter]);
+
+  const selected = visibleRuns.find((run) => run.id === selectedId) ?? visibleRuns[0];
   const selectedRunId = useRef(selected?.id);
   selectedRunId.current = selected?.id;
+
+  const lastAssistantMessage = useMemo(() => {
+    for (let i = messages.length - 1; i >= 0; i--) {
+      const msg = messages[i];
+      if (msg && msg.role === "assistant" && msg.content?.trim()) {
+        return msg;
+      }
+    }
+    return undefined;
+  }, [messages]);
+
   useEffect(() => {
     if (selected?.target?.tabId === undefined) return;
     const report = () => {
@@ -171,6 +259,7 @@ export function RunsView({
         ?.catch(() => undefined);
     };
   }, [selected?.conversationId, selected?.target?.tabId]);
+
   const conversationSource = useMemo(
     () =>
       agentSource ??
@@ -179,6 +268,7 @@ export function RunsView({
         : createChromeAgentSource(selected?.target?.tabId)),
     [agentSource, selected?.target?.tabId],
   );
+
   useEffect(() => {
     if (!selected || !conversationSource) {
       setMessages([]);
@@ -197,6 +287,7 @@ export function RunsView({
       active = false;
     };
   }, [conversationSource, selected]);
+
   useEffect(() => {
     if (!selected || !conversationSource?.getPendingApproval) {
       setPendingApproval(undefined);
@@ -215,10 +306,12 @@ export function RunsView({
       active = false;
     };
   }, [conversationSource, selected]);
+
   const titleKey = runs.map((run) => `${run.id}:${run.revision}`).join(",");
   const [pageTitles, setPageTitles] = useState<ReadonlyMap<string, { url: string; title: string }>>(
     new Map(),
   );
+
   useEffect(() => {
     void titleKey;
     if (typeof chrome === "undefined" || !chrome.tabs?.get) return;
@@ -242,6 +335,7 @@ export function RunsView({
       active = false;
     };
   }, [runs, titleKey]);
+
   const displayTitles = useMemo(() => {
     const result = new Map(titles);
     for (const run of runs) {
@@ -251,6 +345,7 @@ export function RunsView({
     }
     return result;
   }, [pageTitles, runs, titles]);
+
   useEffect(() => {
     void titleKey; // Refresh generated titles when the visible run revisions advance.
     const list = (conversationSource as Partial<Pick<AgentSource, "list">> | undefined)?.list;
@@ -271,21 +366,12 @@ export function RunsView({
       active = false;
     };
   }, [conversationSource, titleKey]);
-  // Counts follow the visible list (latest run per conversation) so stale runs don't inflate 运行中.
-  const counts = useMemo(
-    () => ({
-      running: visibleRuns.filter((run) => RUNNING_STATUSES.includes(run.status)).length,
-      uncertain: visibleRuns.filter((run) => run.status === "uncertain").length,
-      paused: visibleRuns.filter((run) => run.status === "paused").length,
-      done: visibleRuns.filter((run) => ["completed", "failed", "aborted"].includes(run.status))
-        .length,
-    }),
-    [visibleRuns],
-  );
+
   const conversationApprovalView = useConversationApprovalView(
     conversationSource,
     (selected?.source ?? "user") === "user" ? selected?.conversationId : undefined,
   );
+
   const resolveApproval = (decision: "approve" | "reject", scope?: ApprovalScope) => {
     if (!selected || !conversationSource?.resolveApproval) return;
     const runId = selected.id,
@@ -311,6 +397,7 @@ export function RunsView({
           : undefined,
       );
   };
+
   const runCommand = (
     command: (() => void | Promise<void>) | undefined,
     fallbackMessage: string,
@@ -323,12 +410,14 @@ export function RunsView({
         setActionError(error instanceof Error ? error.message : fallbackMessage),
       );
   };
+
   return (
     <main className="wa-surface wa-side-panel">
       <header className="wa-surface-bar">
         <h1>浏览器任务</h1>
         <button
           type="button"
+          className="wa-run-icon-button"
           aria-label="新建浏览器任务"
           title="新建任务"
           onClick={() => runCommand(onNewTask, "无法在当前网页打开 Agent")}
@@ -337,11 +426,47 @@ export function RunsView({
         </button>
       </header>
       {allVisibleRuns.length > 0 ? (
-        <div className="wa-run-summary">
-          <span>运行中 {counts.running}</span>
-          <span>需要确认 {counts.uncertain}</span>
-          <span>已暂停 {counts.paused}</span>
-          <span>已结束 {counts.done}</span>
+        <div className="wa-run-summary" role="toolbar" aria-label="按状态筛选">
+          <button
+            type="button"
+            className={`wa-run-chip ${counts.uncertain > 0 ? "is-highlight" : ""} ${statusFilter === "uncertain" ? "is-active" : ""}`}
+            aria-pressed={statusFilter === "uncertain"}
+            onClick={() => setStatusFilter((curr) => (curr === "uncertain" ? "" : "uncertain"))}
+          >
+            需确认 {counts.uncertain}
+          </button>
+          <button
+            type="button"
+            className={`wa-run-chip ${statusFilter === "running" ? "is-active" : ""}`}
+            aria-pressed={statusFilter === "running"}
+            onClick={() => setStatusFilter((curr) => (curr === "running" ? "" : "running"))}
+          >
+            运行中 {counts.running}
+          </button>
+          <button
+            type="button"
+            className={`wa-run-chip ${statusFilter === "paused" ? "is-active" : ""}`}
+            aria-pressed={statusFilter === "paused"}
+            onClick={() => setStatusFilter((curr) => (curr === "paused" ? "" : "paused"))}
+          >
+            已暂停 {counts.paused}
+          </button>
+          <button
+            type="button"
+            className={`wa-run-chip ${statusFilter === "done" ? "is-active" : ""}`}
+            aria-pressed={statusFilter === "done"}
+            onClick={() => setStatusFilter((curr) => (curr === "done" ? "" : "done"))}
+          >
+            已结束 {counts.done}
+          </button>
+          <button
+            type="button"
+            className={`wa-run-chip ${statusFilter === "" ? "is-active" : ""}`}
+            aria-pressed={statusFilter === ""}
+            onClick={() => setStatusFilter("")}
+          >
+            全部 {counts.total}
+          </button>
         </div>
       ) : null}
       {sites.length > 1 ? (
@@ -367,57 +492,117 @@ export function RunsView({
           {actionError}
         </p>
       ) : null}
-      {visibleRuns.length === 0 ? (
+      {allVisibleRuns.length === 0 ? (
         <div className="wa-run-placeholder">
           <PanelLeft aria-hidden="true" />
-          <p>{siteFilter ? "当前站点暂无任务" : "暂无浏览器任务"}</p>
-          <p>在侧栏开始新对话，任务进度和结果会保留在这里。</p>
-          <button type="button" onClick={() => runCommand(onNewTask, "无法新建任务")}>
-            开始新任务
+          <p>还没有浏览器任务</p>
+          <p>在任意网页的对话中让 Agent 动手（填表、抓取、监控），进度和结果会出现在这里。</p>
+          <button
+            type="button"
+            className="wa-run-primary"
+            onClick={() => runCommand(onNewTask, "无法在当前网页打开 Agent")}
+          >
+            在当前网页开始
+          </button>
+        </div>
+      ) : visibleRuns.length === 0 ? (
+        <div className="wa-run-placeholder">
+          <PanelLeft aria-hidden="true" />
+          <p>
+            {statusFilter
+              ? `没有『${statusFilterLabel(statusFilter)}』的任务`
+              : siteFilter
+                ? "当前站点暂无任务"
+                : "没有符合条件的任务"}
+          </p>
+          <button
+            type="button"
+            className="wa-run-secondary"
+            onClick={() => {
+              setStatusFilter("");
+              setSiteFilter("");
+            }}
+          >
+            查看全部
           </button>
         </div>
       ) : (
-        <div className="wa-task-layout">
+        <div className={`wa-task-layout ${detailOpen && selected ? "is-detail-view" : ""}`}>
           <nav aria-label="运行列表">
             <RunList
               runs={visibleRuns}
               titles={displayTitles}
               {...(selected ? { selectedId: selected.id } : {})}
-              onSelect={(run) => setSelectedId(run.id)}
+              onSelect={(run) => {
+                setSelectedId(run.id);
+                setDetailOpen(true);
+              }}
             />
           </nav>
           <section className="wa-run-detail">
             {selected ? (
               <>
+                <button
+                  type="button"
+                  className="wa-run-back-button"
+                  onClick={() => setDetailOpen(false)}
+                >
+                  ‹ 全部任务
+                </button>
                 <header>
                   <div>
                     <h2>{displayTitles.get(selected.id) ?? "未命名任务"}</h2>
                     <span>
                       {runStatusLabel(selected.status)}
-                      {selected.target ? ` · Tab ${selected.target.tabId}` : ""}
+                      {runHost(selected) ? ` · ${runHost(selected)}` : ""}
+                      {selected.updatedAt || selected.createdAt
+                        ? ` · ${formatRelativeTime(selected.updatedAt || selected.createdAt)}`
+                        : ""}
                     </span>
                   </div>
+                </header>
+                <div className="wa-run-actions">
+                  {onOpenConversation ? (
+                    <button
+                      type="button"
+                      className="wa-run-primary"
+                      onClick={() => runCommand(() => onOpenConversation(selected), "无法打开会话")}
+                    >
+                      在对话中打开
+                    </button>
+                  ) : null}
                   <button
                     type="button"
+                    className="wa-run-secondary"
                     aria-label="聚焦目标网页"
                     title="聚焦目标网页"
                     onClick={() => runCommand(() => onFocusTarget?.(selected), "无法聚焦目标网页")}
                   >
-                    <ExternalLink aria-hidden="true" size={16} />
+                    <ExternalLink aria-hidden="true" size={14} />
+                    <span>聚焦网页</span>
                   </button>
-                </header>
-                {onOpenConversation ? (
-                  <button
-                    type="button"
-                    onClick={() => runCommand(() => onOpenConversation(selected), "无法打开会话")}
-                  >
-                    在对话中打开
-                  </button>
-                ) : null}
+                  {RUNNING_STATUSES.includes(selected.status) ? (
+                    <button
+                      type="button"
+                      className="wa-run-secondary is-danger"
+                      onClick={() =>
+                        runCommand(
+                          () =>
+                            onStop ? onStop(selected) : conversationSource?.stop?.(selected.id),
+                          "无法停止任务",
+                        )
+                      }
+                    >
+                      停止
+                    </button>
+                  ) : null}
+                </div>
                 <dl>
                   <div className="wa-run-fact">
                     <dt>目标</dt>
-                    <dd>{selected.target?.url ?? "等待用户选择网页"}</dd>
+                    <dd title={selected.target?.url ?? ""}>
+                      {selected.target?.url ?? "等待用户选择网页"}
+                    </dd>
                   </div>
                   <div className="wa-run-fact">
                     <dt>模式</dt>
@@ -439,26 +624,29 @@ export function RunsView({
                     onResolve={resolveApproval}
                   />
                 ) : null}
-                {messages.length > 0 ? (
-                  <MessageList
-                    messages={messages}
-                    onUserInputChange={(snapshot) => {
-                      if (
-                        selectedRunId.current !== selected.id ||
-                        selected.conversationId !== snapshot.conversation.id
-                      )
-                        return;
-                      setMessages(snapshot.messages);
-                      setRuns((current) => mergeRunSnapshot(current, snapshot.run));
-                      setSelectedId(snapshot.run.id);
-                    }}
-                  />
-                ) : (
-                  <div className="wa-run-placeholder">
-                    <PanelLeft aria-hidden="true" />
-                    <p>这个任务还没有会话内容。</p>
-                  </div>
-                )}
+                <div className="wa-run-result-summary">
+                  <h3>结果摘要</h3>
+                  {lastAssistantMessage ? (
+                    <>
+                      <div
+                        className={`wa-run-summary-text ${summaryExpanded ? "is-expanded" : ""}`}
+                      >
+                        {lastAssistantMessage.content}
+                      </div>
+                      <button
+                        type="button"
+                        className="wa-run-text-toggle"
+                        onClick={() => setSummaryExpanded((c) => !c)}
+                      >
+                        {summaryExpanded ? "收起" : "展开全文"}
+                      </button>
+                    </>
+                  ) : (
+                    <div className="wa-run-empty-summary">
+                      <p>这个任务还没有输出。</p>
+                    </div>
+                  )}
+                </div>
               </>
             ) : (
               <div className="wa-run-placeholder">
@@ -477,17 +665,53 @@ export function SidePanelApp({
   intentSource,
   browserActions = chromeSidePanelBrowserActions,
   chatProps,
+  extensionSource = typeof chrome === "undefined" ? undefined : chromeExtensionSource,
 }: {
   intentSource?: SidePanelIntentSource;
   browserActions?: SidePanelBrowserActions;
   chatProps?: SidePanelChatProps;
+  extensionSource?: ExtensionSource;
 }) {
   const [intent, setIntent] = useState<SidePanelIntent>();
   const [requestedView, setRequestedView] = useState<ExtensionView>();
   const [settingsFocus, setSettingsFocus] = useState<"model" | "page-source">("model");
   const [chatRequest, setChatRequest] = useState<SidePanelChatRequest>();
   const [readinessRevision, setReadinessRevision] = useState(0);
+  const [extensionEnabled, setExtensionEnabled] = useState(true);
   const nextChatRequest = useRef(0);
+
+  useEffect(() => {
+    if (!extensionSource) return;
+    if (readinessRevision < 0) return;
+    let active = true;
+    const refresh = () => {
+      extensionSource
+        .readiness()
+        .then((r) => {
+          if (active && typeof r.extensionEnabled === "boolean") {
+            setExtensionEnabled(r.extensionEnabled);
+          }
+        })
+        .catch(() => {});
+    };
+    refresh();
+    if (typeof chrome !== "undefined" && chrome.storage?.onChanged) {
+      const listener = (changes: Record<string, unknown>, area: string) => {
+        if (area === "local" && (SETTINGS_STORAGE_KEY in changes || "settings.v1" in changes)) {
+          refresh();
+        }
+      };
+      chrome.storage.onChanged.addListener(listener);
+      return () => {
+        active = false;
+        chrome.storage.onChanged.removeListener(listener);
+      };
+    }
+    return () => {
+      active = false;
+    };
+  }, [extensionSource, readinessRevision]);
+
   useEffect(() => {
     const source =
       intentSource ?? (typeof chrome === "undefined" ? undefined : chromeSidePanelIntentSource);
@@ -523,16 +747,33 @@ export function SidePanelApp({
       )}
       chat={
         typeof chrome === "undefined" && !chatProps ? undefined : (
-          <SidePanelChat
-            {...chatProps}
-            {...(chatRequest ? { request: chatRequest } : {})}
-            readinessRevision={readinessRevision}
-            onActivateChat={() => setRequestedView("chat")}
-            onOpenSettings={() => {
-              setSettingsFocus("model");
-              setRequestedView("settings");
-            }}
-          />
+          <div className="wa-sidepanel-chat-container">
+            {!extensionEnabled ? (
+              <aside className="wa-extension-disabled-banner" role="status">
+                <span>Web Assist 已关闭</span>
+                <button
+                  type="button"
+                  className="wa-run-secondary"
+                  onClick={() => {
+                    setSettingsFocus("model");
+                    setRequestedView("settings");
+                  }}
+                >
+                  去开启
+                </button>
+              </aside>
+            ) : null}
+            <SidePanelChat
+              {...chatProps}
+              {...(chatRequest ? { request: chatRequest } : {})}
+              readinessRevision={readinessRevision}
+              onActivateChat={() => setRequestedView("chat")}
+              onOpenSettings={() => {
+                setSettingsFocus("model");
+                setRequestedView("settings");
+              }}
+            />
+          </div>
         )
       }
       runs={
@@ -547,6 +788,7 @@ export function SidePanelApp({
             setRequestedView("chat");
           }}
           onFocusTarget={(run) => browserActions.focusRunTarget(run)}
+          onStop={(run) => createChromeAgentSource().stop(run.id)}
         />
       }
       source={
