@@ -1329,6 +1329,12 @@
   border-color: var(--wa-accent);
   box-shadow: var(--wa-focus-ring-shadow);
 }
+/* One focus ring for the whole card: the textarea must not paint a second inner rectangle. */
+.wa-root .wa-composer-card textarea:focus,
+.wa-root .wa-composer-card textarea:focus-visible {
+  outline: none;
+  box-shadow: none;
+}
 .wa-composer-card textarea {
   display: block;
   width: 100%;
@@ -1362,12 +1368,29 @@
 }
 .wa-composer-toolbar {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: var(--wa-sm);
+  gap: var(--wa-xs) var(--wa-sm);
+  min-width: 0;
 }
 .wa-composer-toolbar-spacer {
   flex: 1 1 auto;
   min-width: 0;
+}
+/* Both toolbar groups are fieldsets; without this reset they paint the UA square box. */
+.wa-composer-toolbar .wa-composer-actions,
+.wa-composer-toolbar .wa-submit-group {
+  border: 0;
+  padding: 0;
+  margin: 0;
+  min-inline-size: 0;
+}
+.wa-composer-actions {
+  display: inline-flex;
+  flex: 0 1 auto;
+  min-width: 0;
+  align-items: center;
+  gap: var(--wa-xs);
 }
 
 .wa-root .wa-composer-card .wa-attach-button,
@@ -1422,6 +1445,8 @@
 .wa-root .wa-composer-card .wa-submit-group {
   display: inline-flex;
   align-items: stretch;
+  flex: 0 1 auto;
+  min-width: 0;
 }
 
 .wa-root .wa-composer-card .wa-submit-group > .wa-send-button {
@@ -1435,6 +1460,20 @@
   align-items: center;
   justify-content: center;
   gap: var(--wa-xs);
+  white-space: nowrap;
+}
+/* Narrow cards: the running capsule must stay fully inside the card at 320px. */
+@container (max-width: 360px) {
+  .wa-root .wa-composer-card .wa-submit-group > .wa-send-button,
+  .wa-root .wa-composer-card .wa-submit-group > .wa-submit-status {
+    padding-inline: var(--wa-sm);
+  }
+  .wa-root .wa-composer-card .wa-steer-button {
+    padding-inline: var(--wa-xs);
+  }
+  .wa-root .wa-composer-card .wa-submit-group > .wa-capsule-divider {
+    margin-inline: 0;
+  }
 }
 .wa-root .wa-composer-card .wa-submit-group > .wa-send-button:hover:not(:disabled) {
   background: color-mix(in srgb, var(--wa-on-accent) 12%, transparent);
@@ -1467,6 +1506,7 @@
 }
 .wa-root .wa-composer-card .wa-steer-button {
   align-self: center;
+  flex: none;
   height: 32px;
   border: 0;
   border-radius: var(--wa-radius-pill);
@@ -1475,6 +1515,7 @@
   background: color-mix(in srgb, var(--wa-on-accent) 12%, transparent);
   font-size: var(--wa-font-sm);
   line-height: 1;
+  white-space: nowrap;
   cursor: pointer;
 }
 .wa-root .wa-composer-card .wa-steer-button:hover:not(:disabled) {
