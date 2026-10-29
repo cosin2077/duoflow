@@ -399,10 +399,16 @@ export function ChatShell({
       {...attachmentDrop.handlers}
       onKeyDown={(event) => {
         // Esc (userscript parity): leave a focused field first, then minimise the panel.
-        if (event.key !== "Escape" || event.defaultPrevented || event.nativeEvent.isComposing)
+        if (
+          event.key !== "Escape" ||
+          event.defaultPrevented ||
+          event.nativeEvent.isComposing ||
+          (event as unknown as { isComposing?: boolean }).isComposing
+        )
           return;
         const target = event.target as HTMLElement;
-        if (target.closest("[role='dialog'],[role='menu'],[role='listbox']")) return;
+        const innerDialog = target.closest("[role='dialog'],[role='menu'],[role='listbox']");
+        if (innerDialog && !innerDialog.classList.contains("wa-page-panel")) return;
         if (target instanceof HTMLTextAreaElement || target instanceof HTMLInputElement) {
           if (target.value) {
             target.blur();
