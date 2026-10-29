@@ -1197,13 +1197,13 @@ it("recovers when the handoff port drops and keeps clickable exits for reconnect
 describe("SidePanelChat edit and regenerate wiring", () => {
   /** The reported bug: "保存并重新生成" closed the editor with zero provider requests. */
   it("edits through source.restart and replaces the transcript with the returned snapshot", async () => {
-    const original = snapshot(1, "completed", ["第一轮问题", "第一轮回答", "第二轮问题", "第二轮回答"]);
-    const restarted = snapshot(
-      1,
-      "running",
-      ["改过的问题", "新的回答"],
-      original.conversation.id,
-    );
+    const original = snapshot(1, "completed", [
+      "第一轮问题",
+      "第一轮回答",
+      "第二轮问题",
+      "第二轮回答",
+    ]);
+    const restarted = snapshot(1, "running", ["改过的问题", "新的回答"], original.conversation.id);
     restarted.run.id = createId("run");
     const restart = vi.fn<AgentSource["restart"]>(async () => restarted);
     const agent = source({
@@ -1259,8 +1259,18 @@ describe("SidePanelChat edit and regenerate wiring", () => {
   });
 
   it("regenerates from a user message through source.restart", async () => {
-    const original = snapshot(1, "completed", ["第一轮问题", "第一轮回答", "第二轮问题", "第二轮回答"]);
-    const restarted = snapshot(1, "running", ["第一轮问题", "重写的回答"], original.conversation.id);
+    const original = snapshot(1, "completed", [
+      "第一轮问题",
+      "第一轮回答",
+      "第二轮问题",
+      "第二轮回答",
+    ]);
+    const restarted = snapshot(
+      1,
+      "running",
+      ["第一轮问题", "重写的回答"],
+      original.conversation.id,
+    );
     restarted.run.id = createId("run");
     const restart = vi.fn<AgentSource["restart"]>(async () => restarted);
     const agent = source({

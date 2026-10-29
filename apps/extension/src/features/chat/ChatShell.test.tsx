@@ -1775,9 +1775,9 @@ describe("ChatShell", () => {
         onSend={() => undefined}
       />,
     );
-    const composer = (
-      await screen.findByRole("textbox", { name: "给 Agent 的补充指令" })
-    ).closest(".wa-composer") as HTMLElement;
+    const composer = (await screen.findByRole("textbox", { name: "给 Agent 的补充指令" })).closest(
+      ".wa-composer",
+    ) as HTMLElement;
     const group = composer.querySelector(".wa-submit-group") as HTMLElement;
     const stop = within(group).getByRole("button", { name: "停止当前任务" });
     // Q2 capsule order: stop square on the left, then divider, then the plain status text.
@@ -1804,9 +1804,9 @@ describe("ChatShell", () => {
         onQueue={vi.fn(async () => true)}
       />,
     );
-    const composer = (
-      await screen.findByRole("textbox", { name: "给 Agent 的补充指令" })
-    ).closest(".wa-composer") as HTMLElement;
+    const composer = (await screen.findByRole("textbox", { name: "给 Agent 的补充指令" })).closest(
+      ".wa-composer",
+    ) as HTMLElement;
     const textbox = composer.querySelector("textarea") as HTMLTextAreaElement;
     await user.type(textbox, "改看第二段");
     const group = composer.querySelector(".wa-submit-group") as HTMLElement;

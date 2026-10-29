@@ -54,31 +54,34 @@ test.fixme("edits the first user message in the side panel and regenerates exact
   await ownEditor(extension.page, sidepanel);
   await composer().fill("第一轮问题");
   await sidepanel.getByRole("button", { name: "发送指令" }).click();
-  await expect(sidepanel.locator(".wa-message-content", { hasText: "第一轮回答" })).toBeVisible({ timeout: 30_000 });
+  await expect(sidepanel.locator(".wa-message-content", { hasText: "第一轮回答" })).toBeVisible({
+    timeout: 30_000,
+  });
 
   await ownEditor(extension.page, sidepanel);
   await composer().fill("第二轮问题");
   await sidepanel.getByRole("button", { name: "发送指令" }).click();
-  await expect(sidepanel.locator(".wa-message-content", { hasText: "第二轮回答" })).toBeVisible({ timeout: 30_000 });
+  await expect(sidepanel.locator(".wa-message-content", { hasText: "第二轮回答" })).toBeVisible({
+    timeout: 30_000,
+  });
 
   // Regenerating from the *first* user message must drop everything after it.
-  const before =
-    (providerServer.requests.get("改过的问题") ?? 0);
+  const before = providerServer.requests.get("改过的问题") ?? 0;
   await sidepanel.getByRole("button", { name: "编辑这条消息" }).first().click();
   const editor = sidepanel.getByRole("textbox", { name: "编辑消息" });
   await editor.fill("改过的问题");
-  await expect(
-    sidepanel.getByText(/保存后将丢弃这条之后的 \d+ 条消息并重新生成/),
-  ).toBeVisible();
+  await expect(sidepanel.getByText(/保存后将丢弃这条之后的 \d+ 条消息并重新生成/)).toBeVisible();
   await sidepanel.getByRole("button", { name: "保存并重新生成" }).click();
 
   // Exactly one new provider request, and the truncated transcript.
   await expect
     .poll(() => providerServer.requests.get("改过的问题") ?? 0, { timeout: 30_000 })
     .toBe(before + 1);
-  await expect(sidepanel.locator(".wa-message-content", { hasText: "重新生成的回答" })).toBeVisible({
-    timeout: 30_000,
-  });
+  await expect(sidepanel.locator(".wa-message-content", { hasText: "重新生成的回答" })).toBeVisible(
+    {
+      timeout: 30_000,
+    },
+  );
   await expect(sidepanel.getByText("第二轮问题", { exact: true })).toHaveCount(0);
   await expect(sidepanel.locator(".wa-message-content", { hasText: "第二轮回答" })).toHaveCount(0);
 });
@@ -89,13 +92,12 @@ test.fixme("regenerates from a user message with the refresh action", async ({
 }) => {
   test.setTimeout(120_000);
   await extension.configureProvider(providerServer.primaryUrl);
-  providerServer.agentResponder = ({ prompt, messages }) => {
-    const rounds = messages.filter(
-      (message) => message.role === "user" && String(message.content).includes("重新生成按钮"),
-    ).length;
-    if (rounds > 1) return { content: "重写后的回答" };
-    void prompt;
-    return { content: "初始回答" };
+  // Truncation keeps exactly one user message, so counting "同名 user 消息" can never exceed 1.
+  // Count provider calls instead: the first call answers, the regenerate call rewrites.
+  let calls = 0;
+  providerServer.agentResponder = () => {
+    calls += 1;
+    return { content: calls > 1 ? "重写后的回答" : "初始回答" };
   };
   await extension.page.goto(`${providerServer.primaryUrl}/`);
   const sidepanel = await extension.openExtensionPage("sidepanel.html");
@@ -105,11 +107,17 @@ test.fixme("regenerates from a user message with the refresh action", async ({
   await ownEditor(extension.page, sidepanel);
   await sidepanel.getByRole("textbox", { name: "给 Agent 的指令" }).fill("重新生成按钮");
   await sidepanel.getByRole("button", { name: "发送指令" }).click();
-  await expect(sidepanel.locator(".wa-message-content", { hasText: "初始回答" })).toBeVisible({ timeout: 30_000 });
+  await expect(sidepanel.locator(".wa-message-content", { hasText: "初始回答" })).toBeVisible({
+    timeout: 30_000,
+  });
+  expect(calls).toBe(1);
 
   await sidepanel.getByRole("button", { name: "重新生成这条回复" }).first().click();
   await expect(sidepanel.locator(".wa-message-content", { hasText: "重写后的回答" })).toBeVisible({
     timeout: 30_000,
   });
+  // Exactly one further request, and the old answer is gone from the transcript.
+  expect(calls).toBe(2);
+  expect(providerServer.requests.get("重新生成按钮")).toBe(2);
   await expect(sidepanel.locator(".wa-message-content", { hasText: "初始回答" })).toHaveCount(0);
 });
