@@ -245,7 +245,12 @@ describe("SidePanelChat", () => {
     current = second;
     act(() => tabSource.emit({ id: 2, title: "Tab 2", url: "https://second.test/" }));
     expect(await screen.findByText("另一段回复")).toBeInTheDocument();
-    expect(screen.getByText(/任务目标：Tab 2/u)).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", {
+        name: /切换到当前网页|回到该页/u,
+        description: /任务目标：Tab 2/u,
+      }),
+    ).toBeInTheDocument();
     current = first;
     act(() => tabSource.emit({ id: 1, title: "Example 页面", url: "https://example.test/" }));
     expect(await screen.findByText("这是摘要")).toBeInTheDocument();
@@ -265,7 +270,9 @@ describe("SidePanelChat", () => {
     );
     const input = await screen.findByRole("textbox", { name: "给 Agent 的补充指令" });
     act(() => tabSource.emit({ id: 2, title: "百科", url: "https://wiki.test/" }));
-    expect(await screen.findByText(/正在 Example 页面 标签执行/u)).toBeVisible();
+    expect(
+      await screen.findByRole("button", { name: "回到该页", description: /Example 页面/u }),
+    ).toBeVisible();
     expect(screen.getByRole("button", { name: "回到该页" })).toBeVisible();
     await user.type(input, "补充问题{Enter}");
     expect(await screen.findByRole("button", { name: /在.*Example 页面.*上执行/u })).toBeVisible();
@@ -330,7 +337,12 @@ describe("SidePanelChat", () => {
       await waitFor(() => expect(focusTab).toHaveBeenCalledWith(1, { active: true }));
       expect(focusWindow).toHaveBeenCalledWith(7, { focused: true });
       act(() => update(completed.run));
-      expect(await screen.findByText(/任务目标：第二页/u)).toBeVisible();
+      expect(
+        await screen.findByRole("button", {
+          name: /切换到当前网页|回到该页/u,
+          description: /任务目标：第二页/u,
+        }),
+      ).toBeVisible();
       expect(await screen.findByRole("heading", { name: "第二个任务" })).toBeVisible();
     } finally {
       cleanup();
@@ -355,10 +367,22 @@ describe("SidePanelChat", () => {
     );
     await waitFor(() => expect(completeStart).toBeDefined());
     act(() => tabSource.emit({ id: 2, title: "第二页", url: "https://second.test/" }));
-    expect(await screen.findByText(/任务目标：Example 页面/u)).toBeVisible();
-    expect(await screen.findByText(/正在 Example 页面 标签执行/u)).toBeVisible();
+    expect(
+      await screen.findByRole("button", {
+        name: /切换到当前网页|回到该页/u,
+        description: /任务目标：Example 页面/u,
+      }),
+    ).toBeVisible();
+    expect(
+      await screen.findByRole("button", { name: "回到该页", description: /Example 页面/u }),
+    ).toBeVisible();
     await act(async () => completeStart?.(snapshot(1, "running", ["开始任务"])));
-    expect(screen.getByText(/任务目标：Example 页面/u)).toBeVisible();
+    expect(
+      screen.getByRole("button", {
+        name: /切换到当前网页|回到该页/u,
+        description: /任务目标：Example 页面/u,
+      }),
+    ).toBeVisible();
   });
 
   it("does not send an earlier instruction if the draft changes during confirmation", async () => {
@@ -450,7 +474,12 @@ describe("SidePanelChat", () => {
     act(() => tabSource.emit({ id: 2, title: "百科", url: "https://wiki.test/" }));
     await user.type(input, "新的问题{Enter}");
     await user.click(await screen.findByRole("button", { name: "切换到当前页" }));
-    expect(await screen.findByText(/任务目标：百科/u)).toBeVisible();
+    expect(
+      await screen.findByRole("button", {
+        name: /切换到当前网页|回到该页/u,
+        description: /任务目标：百科/u,
+      }),
+    ).toBeVisible();
     expect(await screen.findByRole("textbox", { name: "给 Agent 的指令" })).toHaveValue("新的问题");
     expect(enqueue).not.toHaveBeenCalled();
   });
@@ -551,7 +580,12 @@ describe("SidePanelChat", () => {
           request={{ kind: "open", requestId: 1, run: previous.run }}
         />,
       );
-      expect(await screen.findByText(/任务目标：原网页的标题/u)).toBeVisible();
+      expect(
+        await screen.findByRole("button", {
+          name: /切换到当前网页|回到该页/u,
+          description: /任务目标：原网页的标题/u,
+        }),
+      ).toBeVisible();
       expect(getTab).toHaveBeenCalledWith(1);
     } finally {
       cleanup();
@@ -707,7 +741,14 @@ describe("SidePanelChat", () => {
     render(<SidePanelChat {...props()} agentSource={source({})} tabSource={tabSource} />);
     await user.type(await screen.findByRole("textbox", { name: "给 Agent 的指令" }), "A页的草稿");
     act(() => tabSource.emit({ id: 2, title: "Tab 2" }));
-    await waitFor(() => expect(screen.getByText(/任务目标：Tab 2/u)).toBeVisible());
+    await waitFor(() =>
+      expect(
+        screen.getByRole("button", {
+          name: /切换到当前网页|回到该页/u,
+          description: /任务目标：Tab 2/u,
+        }),
+      ).toBeVisible(),
+    );
     await waitFor(() =>
       expect(screen.getByRole("textbox", { name: "给 Agent 的指令" })).toHaveValue(""),
     );
@@ -1021,7 +1062,12 @@ describe("SidePanelChat", () => {
 
     await waitFor(() => expect(start).toHaveBeenCalledOnce());
     expect(start.mock.calls[0]?.[0]).toBe("继续总结");
-    expect(await screen.findByText(/任务目标：第二页/u)).toBeVisible();
+    expect(
+      await screen.findByRole("button", {
+        name: /切换到当前网页|回到该页/u,
+        description: /任务目标：第二页/u,
+      }),
+    ).toBeVisible();
     expect(screen.queryByRole("region", { name: "确认新的执行页面" })).not.toBeInTheDocument();
   });
 
@@ -1036,7 +1082,12 @@ describe("SidePanelChat", () => {
     await user.click(await screen.findByRole("button", { name: "保持原目标" }));
 
     expect(await screen.findByText(/已保持原目标「Example 页面」/u)).toBeVisible();
-    expect(screen.getByText(/任务目标：Example 页面/u)).toBeVisible();
+    expect(
+      screen.getByRole("button", {
+        name: /切换到当前网页|回到该页/u,
+        description: /任务目标：Example 页面/u,
+      }),
+    ).toBeVisible();
     expect(start).not.toHaveBeenCalled();
     expect(input).toHaveValue("继续总结");
 

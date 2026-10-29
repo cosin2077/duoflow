@@ -47,6 +47,7 @@ export interface ConversationListItem {
 }
 
 export interface ConversationMenuProps {
+  triggerLabel?: string;
   closeRequest?: number;
   conversations: ConversationListItem[];
   activeRunId?: string | undefined;
@@ -100,6 +101,7 @@ const activeStatuses: RunStatus[] = [
 const conversationListBatchSize = 100;
 
 export function ConversationMenu({
+  triggerLabel = "工作台",
   closeRequest = 0,
   conversations,
   activeRunId,
@@ -448,10 +450,10 @@ export function ConversationMenu({
         ref={triggerRef}
         type="button"
         className="wa-header-button"
-        aria-label="工作台"
+        aria-label={triggerLabel}
         aria-haspopup="dialog"
         aria-expanded={open}
-        title="工作台"
+        title={triggerLabel}
         onClick={() => setOpen((current) => !current)}
       >
         <WebAssistIcon name="menu" aria-hidden="true" />

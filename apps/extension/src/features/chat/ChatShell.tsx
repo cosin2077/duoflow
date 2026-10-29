@@ -11,7 +11,16 @@ import type {
   ToolCall,
 } from "@web-assist/contracts";
 import { ArrowRightLeft, FileJson } from "lucide-react";
-import { type PointerEventHandler, type ReactNode, useCallback, useEffect, useState } from "react";
+import {
+  type PointerEventHandler,
+  type ReactNode,
+  useCallback,
+  useContext,
+  useEffect,
+  useState,
+} from "react";
+import { createPortal } from "react-dom";
+import { SidePanelActionsContext } from "../../app/sidepanel-header-context";
 import type { ResolvedArtifact } from "../artifacts/service";
 import type { ClipEntry } from "../research/clips";
 import type { ApprovalScope } from "../tools/approval-scope";
@@ -43,6 +52,8 @@ import { useConversationDraftState } from "./use-conversation-draft";
 import { WebAssistIcon } from "./WebAssistIcon";
 
 export interface ChatShellProps {
+  variant?: "page" | "sidepanel";
+  targetChip?: ReactNode;
   messages: CanonicalMessage[];
   status: RunStatus;
   title?: string;
@@ -228,6 +239,8 @@ function RunErrorBar({
 }
 
 export function ChatShell({
+  variant = "page",
+  targetChip,
   messages,
   status,
   title = "当前页面",
@@ -392,9 +405,209 @@ export function ChatShell({
           return accepted;
         }
       : undefined;
+  const sidepanel = variant === "sidepanel";
+  const actionsHost = useContext(SidePanelActionsContext);
+  const displayTitle = sidepanel ? title.replace(/^[\s#*>_`~+-]+/, "").trim() || "新会话" : title;
+  const headerActions = (
+    <div className="wa-header-actions">
+      {!sidepanel && onContinueElsewhere && continueLabel ? (
+        <button
+          type="button"
+          className="wa-header-button"
+          aria-label={continueLabel}
+          title={continueLabel}
+          disabled={editorBusy}
+          onClick={onContinueElsewhere}
+        >
+          <ArrowRightLeft size={16} aria-hidden="true" />
+        </button>
+      ) : null}
+      <ConversationMenu
+        triggerLabel={sidepanel ? "历史" : "工作台"}
+        closeRequest={libraryCloseRequest}
+        conversations={conversations}
+        activeRunId={activeRunId}
+        onStartTrajectoryRecording={onStartTrajectoryRecording}
+        onPreviewLatestRequest={onPreviewLatestRequest}
+        onExportLatestRequest={onExportLatestRequest}
+        onExportTrajectory={onExportTrajectory}
+        onManageTrajectory={onManageTrajectory}
+        onSelect={(runId, messageId) => {
+          if (messageId) {
+            setSearchTarget((current) => ({
+              messageId,
+              request: (current?.request ?? 0) + 1,
+            }));
+          } else {
+            setSearchTarget(undefined);
+          }
+          onSelectConversation?.(runId);
+        }}
+        onRename={onRenameConversation}
+        onDelete={onDeleteConversation}
+        onStop={onStopConversation}
+        onRunQueued={onRunQueuedConversation}
+        onRetryTask={onRetryConversationTask}
+        onRetrySave={onRetryConversationSave}
+        onDismissTaskError={onDismissTaskError}
+        onResolveRecovery={onResolveConversationRecovery}
+        runtimeTasks={runtimeTasks}
+        onDisableRuntimeTask={onDisableRuntimeTask}
+        clipEntries={clipEntries}
+        onLocateClip={onLocateClip}
+        onEditClipAnnotation={onEditClipAnnotation}
+        onCycleClipColor={onCycleClipColor}
+        onOpenClipTranslation={onOpenClipTranslation}
+        onRetranslateClip={onRetranslateClip}
+        onOpenClipConversation={onOpenClipConversation}
+        onDeleteClip={onDeleteClip}
+      />
+      <button
+        type="button"
+        className="wa-header-button"
+        aria-label="新建会话"
+        title="新建会话"
+        onClick={onNewConversation}
+      >
+        <WebAssistIcon name="plus" aria-hidden="true" />
+      </button>
+      <ActionMenu label="更多对话操作" inline={!sidepanel}>
+        {sidepanel && onContinueElsewhere && continueLabel ? (
+          <button
+            type="button"
+            aria-label={continueLabel}
+            title={continueLabel}
+            disabled={editorBusy}
+            onClick={onContinueElsewhere}
+          >
+            <ArrowRightLeft size={16} aria-hidden="true" />
+          </button>
+        ) : null}
+        {!sidepanel && onToggleDocked ? (
+          <button
+            type="button"
+            className="wa-header-button"
+            aria-label={docked ? "取消停靠" : "停靠面板"}
+            title={docked ? "取消停靠" : "停靠面板"}
+            aria-pressed={docked === true}
+            onClick={onToggleDocked}
+          >
+            <WebAssistIcon name="pin" aria-hidden="true" />
+          </button>
+        ) : null}
+        <button
+          type="button"
+          className="wa-header-button"
+          aria-label="导出会话为 Markdown"
+          title="导出为 Markdown"
+          disabled={messages.length === 0}
+          onClick={() =>
+            downloadText(
+              `${exportFileBase(title ?? "Web Assist")}.md`,
+              conversationMarkdown(title ?? "Web Assist 会话", messages),
+              "text/markdown",
+            )
+          }
+        >
+          <WebAssistIcon name="download" aria-hidden="true" />
+        </button>
+        <button
+          type="button"
+          className="wa-header-button"
+          aria-label="导出会话为 JSON"
+          title="导出为 JSON"
+          disabled={messages.length === 0}
+          onClick={() =>
+            downloadText(
+              `${exportFileBase(title ?? "Web Assist")}.json`,
+              conversationJson(title ?? "Web Assist 会话", messages),
+              "application/json",
+            )
+          }
+        >
+          <FileJson size={16} aria-hidden="true" />
+        </button>
+        <button
+          type="button"
+          className="wa-header-button"
+          aria-label="打开文件工作区"
+          title="文件工作区"
+          onClick={() => {
+            if (!activeRunId) return;
+            setLibraryCloseRequest((current) => current + 1);
+            setFilesOpen(true);
+            onOpenFiles?.();
+          }}
+        >
+          <WebAssistIcon name="folder" aria-hidden="true" />
+        </button>
+        <button
+          type="button"
+          className="wa-header-button"
+          aria-label="压缩上下文"
+          title="压缩上下文"
+          disabled={active.includes(status)}
+          onClick={() => onCompact?.()}
+        >
+          <WebAssistIcon name="archive" aria-hidden="true" />
+        </button>
+        {onSwitchToMiniHud ? (
+          <button
+            type="button"
+            className="wa-header-button"
+            aria-label="切换到迷你助手"
+            title="切换到迷你助手"
+            onClick={() => {
+              setLibraryCloseRequest((current) => current + 1);
+              onSwitchToMiniHud();
+            }}
+          >
+            <WebAssistIcon name="sparkles" aria-hidden="true" />
+          </button>
+        ) : null}
+        {!sidepanel ? (
+          <button
+            type="button"
+            className="wa-header-button"
+            aria-label="打开设置"
+            title="打开设置"
+            onClick={() => {
+              setLibraryCloseRequest((current) => current + 1);
+              onOpenSettings?.();
+            }}
+          >
+            <WebAssistIcon name="settings" aria-hidden="true" />
+          </button>
+        ) : null}
+      </ActionMenu>
+      {!sidepanel && onToggleMaximized ? (
+        <button
+          type="button"
+          className="wa-header-button"
+          aria-label={maximized ? "恢复原始尺寸" : "最大化对话面板"}
+          title={maximized ? "恢复原始尺寸" : "最大化对话面板"}
+          aria-pressed={maximized === true}
+          onClick={onToggleMaximized}
+        >
+          <WebAssistIcon name={maximized ? "restore" : "maximize"} aria-hidden="true" />
+        </button>
+      ) : null}
+      {!sidepanel && onClose ? (
+        <button
+          type="button"
+          className="wa-header-button"
+          aria-label="关闭 Web Assist"
+          title="关闭 Web Assist（Esc）"
+          onClick={onClose}
+        >
+          <WebAssistIcon name="x" aria-hidden="true" />
+        </button>
+      ) : null}
+    </div>
+  );
   return (
     <section
-      className={`wa-chat-shell${attachmentDrop.dragging ? " is-attachment-dragging" : ""}${providerNotConfigured ? " has-provider-onboarding" : ""}${taskVerification ? " has-task-verification" : ""}`}
+      className={`wa-chat-shell${sidepanel ? " is-sidepanel" : ""}${attachmentDrop.dragging ? " is-attachment-dragging" : ""}${providerNotConfigured ? " has-provider-onboarding" : ""}${taskVerification ? " has-task-verification" : ""}`}
       aria-label="Web Assist 对话"
       {...attachmentDrop.handlers}
       onKeyDown={(event) => {
@@ -425,7 +638,7 @@ export function ChatShell({
       }}
     >
       {attachmentDrop.dragging ? <AttachmentDropOverlay /> : null}
-      {onSheetDrag ? (
+      {!sidepanel && onSheetDrag ? (
         <button
           type="button"
           className="wa-sheet-handle"
@@ -434,194 +647,36 @@ export function ChatShell({
           onPointerDown={onSheetDrag}
         />
       ) : null}
-      <header className="wa-chat-header" onPointerDown={onHeaderPointerDown}>
+      <header
+        className="wa-chat-header"
+        onPointerDown={sidepanel ? undefined : onHeaderPointerDown}
+      >
         <div className="wa-chat-identity">
-          <span className="wa-chat-mark" aria-hidden="true">
-            <img src={webAssistLogoUrl()} alt="" draggable={false} width={24} height={24} />
-          </span>
-          <h1 title={title}>{title}</h1>
-        </div>
-        <div className="wa-header-actions">
-          {onContinueElsewhere && continueLabel ? (
-            <button
-              type="button"
-              className="wa-header-button"
-              aria-label={continueLabel}
-              title={continueLabel}
-              disabled={editorBusy}
-              onClick={onContinueElsewhere}
-            >
-              <ArrowRightLeft size={16} aria-hidden="true" />
-            </button>
+          {!sidepanel ? (
+            <span className="wa-chat-mark" aria-hidden="true">
+              <img src={webAssistLogoUrl()} alt="" draggable={false} width={24} height={24} />
+            </span>
           ) : null}
-          <ConversationMenu
-            closeRequest={libraryCloseRequest}
-            conversations={conversations}
-            activeRunId={activeRunId}
-            onStartTrajectoryRecording={onStartTrajectoryRecording}
-            onPreviewLatestRequest={onPreviewLatestRequest}
-            onExportLatestRequest={onExportLatestRequest}
-            onExportTrajectory={onExportTrajectory}
-            onManageTrajectory={onManageTrajectory}
-            onSelect={(runId, messageId) => {
-              if (messageId) {
-                setSearchTarget((current) => ({
-                  messageId,
-                  request: (current?.request ?? 0) + 1,
-                }));
-              } else {
-                setSearchTarget(undefined);
-              }
-              onSelectConversation?.(runId);
-            }}
-            onRename={onRenameConversation}
-            onDelete={onDeleteConversation}
-            onStop={onStopConversation}
-            onRunQueued={onRunQueuedConversation}
-            onRetryTask={onRetryConversationTask}
-            onRetrySave={onRetryConversationSave}
-            onDismissTaskError={onDismissTaskError}
-            onResolveRecovery={onResolveConversationRecovery}
-            runtimeTasks={runtimeTasks}
-            onDisableRuntimeTask={onDisableRuntimeTask}
-            clipEntries={clipEntries}
-            onLocateClip={onLocateClip}
-            onEditClipAnnotation={onEditClipAnnotation}
-            onCycleClipColor={onCycleClipColor}
-            onOpenClipTranslation={onOpenClipTranslation}
-            onRetranslateClip={onRetranslateClip}
-            onOpenClipConversation={onOpenClipConversation}
-            onDeleteClip={onDeleteClip}
-          />
-          <button
-            type="button"
-            className="wa-header-button"
-            aria-label="新建会话"
-            title="新建会话"
-            onClick={onNewConversation}
-          >
-            <WebAssistIcon name="plus" aria-hidden="true" />
-          </button>
-          <ActionMenu label="更多对话操作" inline>
-            {onToggleDocked ? (
+          <h1 title={displayTitle}>
+            {sidepanel ? (
               <button
                 type="button"
-                className="wa-header-button"
-                aria-label={docked ? "取消停靠" : "停靠面板"}
-                title={docked ? "取消停靠" : "停靠面板"}
-                aria-pressed={docked === true}
-                onClick={onToggleDocked}
+                aria-label="会话标题：打开历史与重命名"
+                onClick={() =>
+                  actionsHost
+                    ?.querySelector<HTMLButtonElement>(".wa-conversation-menu > button")
+                    ?.click()
+                }
               >
-                <WebAssistIcon name="pin" aria-hidden="true" />
+                {displayTitle}
               </button>
-            ) : null}
-            <button
-              type="button"
-              className="wa-header-button"
-              aria-label="导出会话为 Markdown"
-              title="导出为 Markdown"
-              disabled={messages.length === 0}
-              onClick={() =>
-                downloadText(
-                  `${exportFileBase(title ?? "Web Assist")}.md`,
-                  conversationMarkdown(title ?? "Web Assist 会话", messages),
-                  "text/markdown",
-                )
-              }
-            >
-              <WebAssistIcon name="download" aria-hidden="true" />
-            </button>
-            <button
-              type="button"
-              className="wa-header-button"
-              aria-label="导出会话为 JSON"
-              title="导出为 JSON"
-              disabled={messages.length === 0}
-              onClick={() =>
-                downloadText(
-                  `${exportFileBase(title ?? "Web Assist")}.json`,
-                  conversationJson(title ?? "Web Assist 会话", messages),
-                  "application/json",
-                )
-              }
-            >
-              <FileJson size={16} aria-hidden="true" />
-            </button>
-            <button
-              type="button"
-              className="wa-header-button"
-              aria-label="打开文件工作区"
-              title="文件工作区"
-              onClick={() => {
-                if (!activeRunId) return;
-                setLibraryCloseRequest((current) => current + 1);
-                setFilesOpen(true);
-                onOpenFiles?.();
-              }}
-            >
-              <WebAssistIcon name="folder" aria-hidden="true" />
-            </button>
-            <button
-              type="button"
-              className="wa-header-button"
-              aria-label="压缩上下文"
-              title="压缩上下文"
-              disabled={active.includes(status)}
-              onClick={() => onCompact?.()}
-            >
-              <WebAssistIcon name="archive" aria-hidden="true" />
-            </button>
-            {onSwitchToMiniHud ? (
-              <button
-                type="button"
-                className="wa-header-button"
-                aria-label="切换到迷你助手"
-                title="切换到迷你助手"
-                onClick={() => {
-                  setLibraryCloseRequest((current) => current + 1);
-                  onSwitchToMiniHud();
-                }}
-              >
-                <WebAssistIcon name="sparkles" aria-hidden="true" />
-              </button>
-            ) : null}
-            <button
-              type="button"
-              className="wa-header-button"
-              aria-label="打开设置"
-              title="打开设置"
-              onClick={() => {
-                setLibraryCloseRequest((current) => current + 1);
-                onOpenSettings?.();
-              }}
-            >
-              <WebAssistIcon name="settings" aria-hidden="true" />
-            </button>
-          </ActionMenu>
-          {onToggleMaximized ? (
-            <button
-              type="button"
-              className="wa-header-button"
-              aria-label={maximized ? "恢复原始尺寸" : "最大化对话面板"}
-              title={maximized ? "恢复原始尺寸" : "最大化对话面板"}
-              aria-pressed={maximized === true}
-              onClick={onToggleMaximized}
-            >
-              <WebAssistIcon name={maximized ? "restore" : "maximize"} aria-hidden="true" />
-            </button>
-          ) : null}
-          {onClose ? (
-            <button
-              type="button"
-              className="wa-header-button"
-              aria-label="关闭 Web Assist"
-              title="关闭 Web Assist（Esc）"
-              onClick={onClose}
-            >
-              <WebAssistIcon name="x" aria-hidden="true" />
-            </button>
-          ) : null}
+            ) : (
+              displayTitle
+            )}
+          </h1>
         </div>
+        {sidepanel && actionsHost ? createPortal(headerActions, actionsHost) : headerActions}
+        {sidepanel ? targetChip : null}
       </header>
       {selectionText ? (
         <div className="wa-selection-context-bar" role="status">

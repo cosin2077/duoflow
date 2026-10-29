@@ -4555,3 +4555,104 @@ input:focus-visible,
   outline: var(--wa-focus-ring);
   outline-offset: 2px;
 }
+
+/* R3-B: native side panel navigation owns the first header row. */
+.wa-extension-nav,
+.wa-extension-shell.is-chat > .wa-extension-nav {
+  box-sizing: border-box;
+  height: 44px;
+  min-height: 44px;
+  align-items: center;
+  padding: 0 var(--wa-sm);
+}
+.wa-extension-nav > button {
+  flex: 0 0 32px;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  justify-content: center;
+}
+.wa-sidepanel-actions-host {
+  margin-left: auto;
+  min-width: 0;
+}
+.wa-sidepanel-actions-host[hidden] {
+  display: none;
+}
+.wa-sidepanel-actions-host .wa-header-actions {
+  gap: 2px;
+}
+.wa-sidepanel-actions-host .wa-header-actions > button {
+  order: -1;
+}
+.wa-sidepanel-actions-host .wa-header-button {
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  justify-content: center;
+}
+.wa-chat-shell.is-sidepanel {
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+}
+.wa-chat-shell.is-sidepanel .wa-chat-header {
+  box-sizing: border-box;
+  height: 28px;
+  min-height: 28px;
+  flex: none;
+  gap: var(--wa-sm);
+  padding: 0 var(--wa-sm);
+  cursor: default;
+}
+.wa-chat-shell.is-sidepanel .wa-chat-identity {
+  flex: 1;
+  min-width: 0;
+}
+.wa-chat-shell.is-sidepanel h1 {
+  max-width: none;
+  min-width: 0;
+  margin: 0;
+}
+.wa-chat-shell.is-sidepanel h1 button {
+  display: block;
+  width: 100%;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  text-align: left;
+  border: 0;
+  padding: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+}
+.wa-target-chip {
+  display: inline-flex;
+  flex: 0 1 auto;
+  align-items: center;
+  gap: var(--wa-xs);
+  min-width: 0;
+  max-width: 45%;
+  height: 24px;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  border: 1px solid var(--wa-line);
+  border-radius: var(--wa-radius-pill);
+  padding: 0 var(--wa-sm);
+  background: var(--wa-paper);
+  color: var(--wa-ink-soft);
+  font-size: var(--wa-font-xs);
+}
+.wa-extension-shell .wa-conversation-empty-state button {
+  min-width: 32px;
+  min-height: 32px;
+  flex-shrink: 0;
+}
+html,
+body,
+#root {
+  min-width: 0;
+  overflow-x: hidden;
+}
