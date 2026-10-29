@@ -1214,7 +1214,7 @@ describe("SidePanelChat edit and regenerate wiring", () => {
     render(<SidePanelChat {...props()} agentSource={agent} tabSource={tabs()} />);
     const user = userEvent.setup();
     await screen.findAllByText("第一轮问题");
-    await user.click(screen.getAllByRole("button", { name: "编辑这条消息" })[0]);
+    await user.click(screen.getAllByRole("button", { name: "编辑这条消息" })[0]!);
     const editor = screen.getByRole("textbox", { name: "编辑消息" });
     await user.clear(editor);
     await user.type(editor, "改过的问题");
@@ -1246,16 +1246,16 @@ describe("SidePanelChat edit and regenerate wiring", () => {
     render(<SidePanelChat {...props()} agentSource={agent} tabSource={tabs()} />);
     const user = userEvent.setup();
     await screen.findAllByText("第一轮问题");
-    await user.click(screen.getAllByRole("button", { name: "编辑这条消息" })[0]);
+    await user.click(screen.getAllByRole("button", { name: "编辑这条消息" })[0]!);
     await user.click(screen.getByRole("button", { name: "保存并重新生成" }));
 
     await waitFor(() => expect(restart).toHaveBeenCalledOnce());
     // Editor stays open with the text still editable and reports the failure inline.
     expect(screen.getByRole("textbox", { name: "编辑消息" })).toHaveValue("第一轮问题");
     expect(await screen.findByText("保存失败，请查看错误提示后重试")).toBeVisible();
-    expect(
-      document.querySelector(".wa-agent-error"),
-    ).toHaveTextContent("任务属于其他标签页，无法编辑");
+    expect(document.querySelector(".wa-agent-error") as HTMLElement).toHaveTextContent(
+      "任务属于其他标签页，无法编辑",
+    );
   });
 
   it("regenerates from a user message through source.restart", async () => {
@@ -1271,7 +1271,7 @@ describe("SidePanelChat edit and regenerate wiring", () => {
     render(<SidePanelChat {...props()} agentSource={agent} tabSource={tabs()} />);
     const user = userEvent.setup();
     await screen.findAllByText("第一轮问题");
-    await user.click(screen.getAllByRole("button", { name: "重新生成这条回复" })[0]);
+    await user.click(screen.getAllByRole("button", { name: "重新生成这条回复" })[0]!);
 
     await waitFor(() => expect(restart).toHaveBeenCalledOnce());
     expect(restart).toHaveBeenCalledWith(original.run.id, original.messages[0]!.id, {
