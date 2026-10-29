@@ -12,7 +12,7 @@ test("WP8-B accessibility: all production buttons have an accessible name", () =
   assert.strictEqual(result.passed, true);
   assert.strictEqual(
     result.totalButtons,
-    308,
-    "Expected exactly 308 buttons across src and entrypoints",
+    318,
+    "Expected exactly 318 buttons across src and entrypoints",
   );
 });
