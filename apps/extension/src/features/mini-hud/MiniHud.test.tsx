@@ -50,6 +50,8 @@ describe("MiniHud", () => {
     setup();
     expect(screen.getByText("总结这一页")).toBeInTheDocument();
     expect(screen.getByText("要点")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "切换到完整面板" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "拖动迷你助手" })).toBeInTheDocument();
   });
 
   it("hides an empty answer while keeping the expansion control available", async () => {
