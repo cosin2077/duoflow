@@ -1,5 +1,5 @@
 import "@testing-library/jest-dom/vitest";
-import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { createId } from "@web-assist/contracts";
 import { afterEach, expect, it, vi } from "vitest";
@@ -58,6 +58,8 @@ it("shows non-image names and never creates a URL after unmount", async () => {
   );
   expect(screen.getByText("长文件名.txt")).toBeVisible();
   unmount();
-  finish({ ...image, blob: new Blob(["png"]) });
-  await waitFor(() => expect(create).not.toHaveBeenCalled());
+  await act(async () => {
+    finish({ ...image, blob: new Blob(["png"]) });
+  });
+  expect(create).not.toHaveBeenCalled();
 });

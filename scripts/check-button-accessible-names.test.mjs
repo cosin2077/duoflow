@@ -26,9 +26,10 @@ test("WP8-B accessibility: all production buttons have an accessible name", () =
   assert.strictEqual(result.passed, true);
   assert.strictEqual(
     result.totalButtons,
-    // 318 (R3-C) → 317: R3-A/Q2 turned the fake "任务运行中" status button into a plain status span.
-    317,
-    "Expected exactly 317 buttons across src and entrypoints",
+    // R3-B: 317 → 318. Add title/history and target-chip buttons, move continue into overflow,
+    // and remove the former target-strip switch/return buttons. All branches remain named.
+    318,
+    "Expected exactly 318 buttons across src and entrypoints",
   );
 });
 
