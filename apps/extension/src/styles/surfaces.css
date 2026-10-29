@@ -4064,6 +4064,16 @@ input:focus-visible,
 .wa-side-panel .wa-run-icon-button {
   width: 2rem;
   height: 2rem;
+  padding: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.wa-side-panel .wa-surface-bar button svg,
+.wa-side-panel .wa-run-icon-button svg {
+  width: 1rem;
+  height: 1rem;
+  flex: none;
 }
 .wa-side-panel .wa-run-summary {
   display: flex;
