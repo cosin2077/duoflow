@@ -3843,6 +3843,9 @@ export function PageAgentApp({
       ) : null}
       {(uiMode === "full" || expandedForApproval) && (open || closing) ? (
         <div
+          role="dialog"
+          aria-label="Web Assist 面板"
+          aria-modal="false"
           className={`wa-page-panel${panelMaximized ? " is-maximized" : ""}`}
           {...(panelInteraction ? { "data-interacting": "" } : {})}
           {...(sheetDragging ? { "data-sheet-dragging": "" } : {})}
