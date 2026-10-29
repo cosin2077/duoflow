@@ -3131,3 +3131,29 @@ describe("composer card layout (R3-A/Q1)", () => {
     expect(Number.parseFloat(textbox.style.height)).toBeLessThan(400);
   });
 });
+
+it("keeps native sidepanel chrome compact and cleans the title", async () => {
+  const harness = createDraftTestHarness();
+  const { container } = render(
+    <ChatShell
+      variant="sidepanel"
+      title="## *> 页面摘要这是测试"
+      conversationId={harness.conversationId}
+      draftController={harness.controller}
+      messages={[]}
+      status="created"
+      onSend={vi.fn()}
+      onClose={vi.fn()}
+      onToggleMaximized={vi.fn()}
+      onOpenSettings={vi.fn()}
+    />,
+  );
+  expect(screen.getByRole("heading").textContent).toBe("页面摘要这是测试");
+  expect(container.querySelector(".wa-chat-mark")).toBeNull();
+  expect(screen.queryByRole("button", { name: "最大化对话面板" })).toBeNull();
+  expect(screen.queryByRole("button", { name: "关闭 Web Assist" })).toBeNull();
+  expect(screen.queryByRole("button", { name: "打开设置" })).toBeNull();
+  expect(container.querySelector(".wa-action-inline")).toBeNull();
+  await userEvent.setup().click(screen.getByRole("button", { name: "更多对话操作" }));
+  expect(screen.getByRole("menuitem", { name: "导出会话为 Markdown" })).toBeVisible();
+});

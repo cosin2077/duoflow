@@ -17,7 +17,9 @@ test("registers the toolbar action and opens the Side Panel on the conversation 
 
   const sidepanel = await extension.openExtensionPage("sidepanel.html");
   try {
-    await expect(sidepanel.getByRole("heading", { name: "Web Assist" })).toBeVisible();
+    await expect(
+      sidepanel.getByRole("button", { name: "会话标题：打开历史与重命名" }),
+    ).toBeVisible();
     await expect(sidepanel.getByRole("region", { name: "Web Assist 对话" })).toBeVisible();
     await expect(sidepanel.getByRole("heading", { name: "浏览器任务" })).toHaveCount(0);
   } finally {
@@ -32,7 +34,7 @@ test("returns from Side Panel settings to the persistent task supervisor", async
   try {
     await sidepanel
       .getByRole("navigation", { name: "Web Assist 导航" })
-      .getByRole("button", { name: "设置", exact: true })
+      .getByRole("button", { name: "打开设置", exact: true })
       .click();
     await expect(sidepanel.getByRole("region", { name: "模型与 API" })).toBeVisible();
     await sidepanel
@@ -333,7 +335,12 @@ for (const viewport of [
           ]
         );
       })
-      .toEqual([0, 0, viewport.width, viewport.height]);
+      // WP6 expands the desktop panel to 60% width; mobile remains full width.
+      .toEqual(
+        viewport.width > 480
+          ? [Math.round(viewport.width * 0.4), 0, Math.round(viewport.width * 0.6), viewport.height]
+          : [0, 0, viewport.width, viewport.height],
+      );
     await expect(extension.page.getByRole("button", { name: "调整面板大小" })).toBeHidden();
     await extension.page.getByRole("button", { name: "恢复原始尺寸" }).click();
     await expect.poll(() => panel.boundingBox()).toEqual(initial);

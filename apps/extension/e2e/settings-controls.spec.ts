@@ -183,7 +183,7 @@ test("retains the side-panel page composer when switching settings and chat", as
   await editor.fill("切换设置后保留的草稿");
   await sidepanel
     .getByRole("navigation")
-    .getByRole("button", { name: "设置", exact: true })
+    .getByRole("button", { name: "打开设置", exact: true })
     .click();
   await sidepanel
     .getByRole("navigation", { name: "Web Assist 导航" })

@@ -54,7 +54,7 @@ test("R3C settings switch hit-test, task tab redo, and screenshot evidence", asy
   const nav = () => sidepanel.getByRole("navigation", { name: "Web Assist 导航" });
 
   // 1. Settings View Hit-Test and state toggle across 320, 400, 600 widths
-  await nav().getByRole("button", { name: "设置", exact: true }).click();
+  await nav().getByRole("button", { name: "打开设置", exact: true }).click();
   await sidepanel.waitForTimeout(600);
 
   const switchHitReport: Record<number, unknown> = {};
@@ -230,7 +230,7 @@ test("R3C settings switch hit-test, task tab redo, and screenshot evidence", asy
 
   // 6. Disabled extension banner screenshot
   // Disable extension via settings
-  await nav().getByRole("button", { name: "设置", exact: true }).click();
+  await nav().getByRole("button", { name: "打开设置", exact: true }).click();
   await sidepanel.waitForTimeout(400);
   const switchInput = sidepanel.locator("#wa-extension-enabled");
   if (await switchInput.isChecked()) {
@@ -245,7 +245,7 @@ test("R3C settings switch hit-test, task tab redo, and screenshot evidence", asy
     await sidepanel.setViewportSize({ width: w, height: 820 });
     await sidepanel.waitForTimeout(200);
     const bannerOverflow = await overflowReport(sidepanel);
-    expect(bannerOverflow.count).toBe(0);
+    expect(bannerOverflow.count, JSON.stringify(bannerOverflow)).toBe(0);
     await sidepanel.screenshot({ path: `${OUT}/chat-disabled-banner-${w}.png` });
   }
 

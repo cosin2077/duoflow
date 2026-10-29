@@ -1,12 +1,8 @@
 import type { Page, TestInfo } from "@playwright/test";
-import { expect, test } from "./fixtures/extension";
 import type { ExtensionHarness } from "./fixtures/extension";
+import { expect, test } from "./fixtures/extension";
 
-async function exerciseSearchSettings(
-  extension: ExtensionHarness,
-  page: Page,
-  testInfo: TestInfo,
-) {
+async function exerciseSearchSettings(extension: ExtensionHarness, page: Page, testInfo: TestInfo) {
   const group = page.getByRole("group", { name: "联网搜索" });
   await group.getByRole("radio", { name: "AnySearch" }).check();
   const choices = group.locator(".wa-settings-shell-density");
@@ -71,7 +67,7 @@ test("keeps search provider controls readable in the narrow side panel", async (
     await sidepanel.setViewportSize({ width: 340, height: 900 });
     await sidepanel
       .getByRole("navigation", { name: "Web Assist 导航" })
-      .getByRole("button", { name: "设置", exact: true })
+      .getByRole("button", { name: "打开设置", exact: true })
       .click();
     await sidepanel
       .getByRole("navigation", { name: "设置分类" })
