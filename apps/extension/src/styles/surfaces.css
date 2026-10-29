@@ -4582,12 +4582,11 @@ input:focus-visible,
 .wa-sidepanel-actions-host .wa-header-actions {
   gap: 2px;
 }
-.wa-sidepanel-actions-host .wa-header-actions > button {
-  order: -1;
-}
 .wa-sidepanel-actions-host .wa-header-button {
   width: 32px;
   height: 32px;
+  min-width: 32px;
+  min-height: 32px;
   padding: 0;
   justify-content: center;
 }
@@ -4661,6 +4660,7 @@ body,
 .wa-sidepanel-actions-host .wa-conversation-popover {
   position: fixed;
   top: 44px;
+  left: auto;
   right: var(--wa-sm);
   width: 320px;
   min-width: 0;

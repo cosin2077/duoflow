@@ -829,7 +829,7 @@ describe("SettingsView", () => {
 
     const apiKey = await screen.findByLabelText("API Key");
     expect(apiKey).toHaveValue("");
-    expect(apiKey).toHaveAttribute("placeholder", "已配置，留空保留");
+    expect(apiKey).toHaveAttribute("placeholder", "已配置");
 
     await user.click(screen.getByRole("button", { name: "清除 API Key" }));
     await waitFor(() =>

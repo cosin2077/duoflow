@@ -107,6 +107,11 @@ it("ports chat actions beside the tabs and opens history from the title", async 
   expect(nav).toContainElement(screen.getByRole("button", { name: "历史" }));
   expect(screen.getAllByRole("button", { name: "打开设置" })).toHaveLength(1);
   expect(container.querySelector(".wa-chat-header .wa-header-actions")).toBeNull();
+  expect(
+    [...nav.querySelectorAll(".wa-header-actions > button, .wa-header-actions > div > button")].map(
+      (button) => button.getAttribute("aria-label"),
+    ),
+  ).toEqual(["新建会话", "历史", "更多对话操作"]);
   await userEvent.setup().click(screen.getByRole("button", { name: "会话标题：打开历史与重命名" }));
   expect(screen.getByRole("dialog", { name: "工作台" })).toBeVisible();
 });
