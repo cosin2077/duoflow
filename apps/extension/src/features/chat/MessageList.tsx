@@ -719,7 +719,9 @@ export function MessageList({
                     ) : null}
                   </div>
                   <fieldset className="wa-message-actions" aria-label="消息操作">
-                    {message.role === "user" && message.kind !== "background-tab-outcome" && onEdit ? (
+                    {message.role === "user" &&
+                    message.kind !== "background-tab-outcome" &&
+                    onEdit ? (
                       <button
                         type="button"
                         aria-label="编辑这条消息"

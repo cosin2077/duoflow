@@ -92,8 +92,6 @@ describe("message list actions", () => {
       { onEdit },
     );
     await userEvent.setup().click(screen.getAllByRole("button", { name: "编辑这条消息" })[0]!);
-    expect(
-      screen.getByText("保存后将丢弃这条之后的 3 条消息并重新生成"),
-    ).toBeInTheDocument();
+    expect(screen.getByText("保存后将丢弃这条之后的 3 条消息并重新生成")).toBeInTheDocument();
   });
 });

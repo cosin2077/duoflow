@@ -435,9 +435,7 @@ function ComposerSession({
                 aria-label={
                   stopping ? "停止中" : autoSteering ? "停止 Auto Steering" : "停止当前任务"
                 }
-                title={
-                  stopping ? "正在停止" : autoSteering ? "停止 Auto Steering" : "停止当前任务"
-                }
+                title={stopping ? "正在停止" : autoSteering ? "停止 Auto Steering" : "停止当前任务"}
                 disabled={stopping || disabled}
                 onClick={onStop}
               >
@@ -479,8 +477,7 @@ function ComposerSession({
                   permissionSaving ||
                   disabled ||
                   (!running && pendingAttachments > 0) ||
-                  ((running || taskState === "approval") &&
-                    (!hasText || attachments.length > 0)) ||
+                  ((running || taskState === "approval") && (!hasText || attachments.length > 0)) ||
                   (autoSteering && !hasText && attachments.length === 0) ||
                   (!running && !autoSteering && !canSubmit)
                 }
@@ -520,8 +517,7 @@ function ComposerSession({
                     ? hasText || attachments.length > 0
                       ? "调整 ↵"
                       : "判断中"
-                    : (running || taskState === "approval") &&
-                        (!hasText || attachments.length > 0)
+                    : (running || taskState === "approval") && (!hasText || attachments.length > 0)
                       ? runningLabel
                       : running && hasText
                         ? "排队 ↵"
