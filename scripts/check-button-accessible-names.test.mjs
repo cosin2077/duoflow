@@ -5,6 +5,17 @@ import path from "node:path";
 import { test } from "node:test";
 import { checkButtonAccessibleNames } from "./check-button-accessible-names.mjs";
 
+/** Audit a single synthetic component and hand back the result. */
+function auditSource(fileName, lines) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "wa-button-audit-"));
+  try {
+    fs.writeFileSync(path.join(dir, fileName), lines.join("\n"));
+    return checkButtonAccessibleNames({ rootDir: dir, dirs: [dir] });
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+}
+
 test("WP8-B accessibility: all production buttons have an accessible name", () => {
   const result = checkButtonAccessibleNames();
   assert.strictEqual(
@@ -22,62 +33,119 @@ test("WP8-B accessibility: all production buttons have an accessible name", () =
 });
 
 test("R3-A: a nameless icon-only button is reported (no false pass from icon attributes)", () => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "wa-button-audit-"));
-  try {
-    fs.writeFileSync(
-      path.join(dir, "Nameless.tsx"),
-      [
-        "export function Nameless() {",
-        "  return (",
-        "    <div>",
-        // Icon-only, no aria-label/title: `size={15}` must not count as rendered text.
-        "      <button type=\"button\" className=\"wa-stop-button\">",
-        "        <Square aria-hidden=\"true\" size={15} fill=\"currentColor\" strokeWidth={0} />",
-        "      </button>",
-        // Decorative icon plus a real accessible name is still fine.
-        "      <button type=\"button\" aria-label=\"停止当前任务\">",
-        "        <Square aria-hidden=\"true\" size={15} />",
-        "      </button>",
-        // Visible text inside a nested span is a valid name.
-        "      <button type=\"button\"><span>发送</span></button>",
-        "    </div>",
-        "  );",
-        "}",
-      ].join("\n"),
-    );
-    const result = checkButtonAccessibleNames({ rootDir: dir, dirs: [dir] });
-    assert.strictEqual(result.totalButtons, 3);
-    assert.strictEqual(
-      result.missingCount,
-      1,
-      `Expected exactly the nameless icon button, got: ${JSON.stringify(result.missingList)}`,
-    );
-    assert.strictEqual(result.passed, false);
-    assert.match(result.missingList[0].code, /wa-stop-button/);
-  } finally {
-    fs.rmSync(dir, { recursive: true, force: true });
-  }
+  const result = auditSource("Nameless.tsx", [
+    "export function Nameless() {",
+    "  return (",
+    "    <div>",
+    // Icon-only, no aria-label/title: `size={15}` must not count as rendered text.
+    '      <button type="button" className="wa-stop-button">',
+    '        <Square aria-hidden="true" size={15} fill="currentColor" strokeWidth={0} />',
+    "      </button>",
+    // Decorative icon plus a real accessible name is still fine.
+    '      <button type="button" aria-label="停止当前任务">',
+    '        <Square aria-hidden="true" size={15} />',
+    "      </button>",
+    // Visible text inside a nested span is a valid name.
+    '      <button type="button"><span>发送</span></button>',
+    "    </div>",
+    "  );",
+    "}",
+  ]);
+  assert.strictEqual(result.totalButtons, 3);
+  assert.strictEqual(
+    result.missingCount,
+    1,
+    `Expected exactly the nameless icon button, got: ${JSON.stringify(result.missingList)}`,
+  );
+  assert.strictEqual(result.passed, false);
+  assert.match(result.missingList[0].code, /wa-stop-button/);
 });
 
 test("R3-A: an aria-hidden icon subtree contributes no text name", () => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "wa-button-audit-"));
-  try {
-    fs.writeFileSync(
-      path.join(dir, "Hidden.tsx"),
-      [
-        "export function Hidden() {",
-        "  return (",
-        "    <button type=\"button\">",
-        "      <span aria-hidden=\"true\">装饰文本</span>",
-        "    </button>",
-        "  );",
-        "}",
-      ].join("\n"),
-    );
-    const result = checkButtonAccessibleNames({ rootDir: dir, dirs: [dir] });
-    assert.strictEqual(result.missingCount, 1);
-    assert.strictEqual(result.passed, false);
-  } finally {
-    fs.rmSync(dir, { recursive: true, force: true });
-  }
+  const result = auditSource("Hidden.tsx", [
+    "export function Hidden() {",
+    "  return (",
+    '    <button type="button">',
+    '      <span aria-hidden="true">装饰文本</span>',
+    "    </button>",
+    "  );",
+    "}",
+  ]);
+  assert.strictEqual(result.missingCount, 1);
+  assert.strictEqual(result.passed, false);
+});
+
+test("R3-A: a fragment child naming the button does not crash the audit", () => {
+  // Regression: isAriaHidden read `.attributes` on a JsxFragment and threw a TypeError.
+  const result = auditSource("DirectFragment.tsx", [
+    "export function DirectFragment() {",
+    "  return (",
+    '    <button type="button">',
+    "      <>发送</>",
+    "    </button>",
+    "  );",
+    "}",
+  ]);
+  assert.strictEqual(result.totalButtons, 1);
+  assert.strictEqual(result.missingCount, 0);
+  assert.strictEqual(result.passed, true);
+});
+
+test("R3-A: a fragment inside an expression naming the button does not crash the audit", () => {
+  const result = auditSource("ExpressionFragment.tsx", [
+    "export function ExpressionFragment() {",
+    "  return (",
+    '    <button type="button">',
+    "      {<>发送</>}",
+    "    </button>",
+    "  );",
+    "}",
+  ]);
+  assert.strictEqual(result.totalButtons, 1);
+  assert.strictEqual(result.missingCount, 0);
+  assert.strictEqual(result.passed, true);
+});
+
+test("R3-A: a fragment holding only an aria-hidden icon is still nameless", () => {
+  // Fragment support must not become a blanket pass.
+  const result = auditSource("FragmentIconOnly.tsx", [
+    "export function FragmentIconOnly() {",
+    "  return (",
+    '    <button type="button">',
+    '      <><Square aria-hidden="true" size={15} /></>',
+    "    </button>",
+    "  );",
+    "}",
+  ]);
+  assert.strictEqual(result.missingCount, 1);
+  assert.strictEqual(result.passed, false);
+});
+
+test("R3-A: a conditional rendering only icons is reported", () => {
+  // `{ok ? <Square/> : <Square/>}` renders no text, so it cannot be the accessible name.
+  const result = auditSource("ConditionalIcon.tsx", [
+    "export function ConditionalIcon({ ok }: { ok: boolean }) {",
+    "  return (",
+    '    <button type="button">',
+    '      {ok ? <Square aria-hidden="true" size={15} /> : <Square aria-hidden="true" size={14} />}',
+    "    </button>",
+    "  );",
+    "}",
+  ]);
+  assert.strictEqual(result.missingCount, 1);
+  assert.strictEqual(result.passed, false);
+});
+
+test("R3-A: a conditional rendering text still counts as a name", () => {
+  const result = auditSource("ConditionalText.tsx", [
+    "export function ConditionalText({ busy }: { busy: boolean }) {",
+    "  return (",
+    '    <button type="button">',
+    '      {busy ? "停止中" : "停止"}',
+    "    </button>",
+    "  );",
+    "}",
+  ]);
+  assert.strictEqual(result.missingCount, 0);
+  assert.strictEqual(result.passed, true);
 });

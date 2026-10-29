@@ -45,8 +45,12 @@ export function checkButtonAccessibleNames(options = {}) {
       return sourceFile.getLineAndCharacterOfPosition(pos).line + 1;
     }
 
+    /** Fragments have no opening element, so they can never carry aria-hidden. */
     function isAriaHidden(node) {
+      if (ts.isJsxFragment(node)) return false;
       const opening = ts.isJsxElement(node) ? node.openingElement : node;
+      if (!ts.isJsxOpeningElement(opening) && !ts.isJsxSelfClosingElement(opening)) return false;
+      if (!opening.attributes) return false;
       return opening.attributes.properties.some(
         (attr) =>
           ts.isJsxAttribute(attr) &&
@@ -56,48 +60,40 @@ export function checkButtonAccessibleNames(options = {}) {
       );
     }
 
+    const rendersNothing = (node) =>
+      node.kind === ts.SyntaxKind.NullKeyword ||
+      node.kind === ts.SyntaxKind.TrueKeyword ||
+      node.kind === ts.SyntaxKind.FalseKeyword ||
+      (ts.isIdentifier(node) && node.text === "undefined");
+
     /**
-     * Only real rendered text counts. Two things must NOT count:
+     * Only real rendered text counts. These must NOT count:
      *  - attributes of child elements (`<Square size={15} />` is an icon, not text),
-     *  - anything inside an aria-hidden subtree (decorative icons).
+     *  - anything inside an aria-hidden subtree (decorative icons),
+     *  - JSX that renders no text (self-closing icons, `null`, booleans).
      * Otherwise a nameless icon-only button passes because `{15}` looked like a text expression.
+     * One recursive rule for every node kind, so fragments and conditional branches are covered.
      */
-    function hasVisibleText(node) {
-      if (!node.children) return false;
-      for (const child of node.children) {
-        if (ts.isJsxText(child)) {
-          if (child.getText(sourceFile).trim().length > 0) return true;
-          continue;
-        }
-        if (ts.isJsxExpression(child)) {
-          if (!child.expression) continue;
-          const expr = child.expression;
-          // Bare `{name}` renders text; an inline element is checked by its own children.
-          if (
-            !ts.isJsxElement(expr) &&
-            !ts.isJsxSelfClosingElement(expr) &&
-            !ts.isJsxFragment(expr)
-          ) {
-            return true;
-          }
-          if (ts.isJsxSelfClosingElement(expr)) continue;
-          if (isAriaHidden(expr)) continue;
-          if (ts.isJsxElement(expr) || ts.isJsxFragment(expr)) {
-            for (const inner of expr.children) {
-              if (ts.isJsxText(inner) && inner.getText(sourceFile).trim().length > 0) return true;
-              if (ts.isJsxExpression(inner) && inner.expression) return true;
-            }
-          }
-          continue;
-        }
-        // Child element: its own attributes are not text, and aria-hidden children are silent.
-        if (ts.isJsxElement(child) || ts.isJsxFragment(child)) {
-          if (isAriaHidden(child)) continue;
-          if (hasVisibleText(child)) return true;
-        }
-        // Self-closing child element (icon component): renders no text of its own.
+    function nodeRendersText(node) {
+      if (ts.isJsxText(node)) return node.getText(sourceFile).trim().length > 0;
+      if (ts.isJsxExpression(node))
+        return node.expression ? nodeRendersText(node.expression) : false;
+      // An icon component renders no text; its attributes are not children.
+      if (ts.isJsxSelfClosingElement(node)) return false;
+      if (ts.isJsxElement(node) || ts.isJsxFragment(node)) {
+        if (isAriaHidden(node)) return false;
+        return node.children.some(nodeRendersText);
       }
-      return false;
+      if (ts.isConditionalExpression(node))
+        return nodeRendersText(node.whenTrue) || nodeRendersText(node.whenFalse);
+      if (ts.isParenthesizedExpression(node)) return nodeRendersText(node.expression);
+      if (rendersNothing(node)) return false;
+      // Any other expression yields a value the button renders as its label.
+      return true;
+    }
+
+    function hasVisibleText(node) {
+      return node.children.some(nodeRendersText);
     }
 
     function inspectButton(node, isSelfClosing) {
