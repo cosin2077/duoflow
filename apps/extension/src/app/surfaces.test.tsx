@@ -90,7 +90,7 @@ describe("SidePanelApp", () => {
     const user = userEvent.setup();
     render(<SidePanelApp />);
 
-    await user.click(screen.getByRole("button", { name: "设置" }));
+    await user.click(screen.getByRole("button", { name: "打开设置" }));
     expect(screen.getByRole("region", { name: "模型与 API" })).toBeInTheDocument();
     await user.click(
       within(screen.getByRole("navigation", { name: "Web Assist 导航" })).getByRole("button", {
