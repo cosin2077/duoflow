@@ -969,6 +969,13 @@
     opacity 150ms,
     visibility 0s;
 }
+@media (hover: none) {
+  .wa-message-actions {
+    opacity: 1;
+    visibility: visible;
+    transition: none;
+  }
+}
 .wa-message-artifacts,
 .wa-attachment-tray {
   display: flex;

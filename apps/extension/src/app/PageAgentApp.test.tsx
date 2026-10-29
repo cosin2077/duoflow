@@ -3368,7 +3368,12 @@ describe("PageAgentApp agent workflow", () => {
     try {
       render(<PageAgentApp agentSource={source} />);
       await user.click(screen.getByRole("button", { name: "打开 Web Assist" }));
-      expect(document.querySelector(".wa-page-panel")).not.toBeNull();
+      const panelElement = document.querySelector(".wa-page-panel");
+      expect(panelElement).not.toBeNull();
+      expect(panelElement).toHaveAttribute("role", "dialog");
+      expect(panelElement).toHaveAttribute("aria-label", "Web Assist 面板");
+      expect(panelElement).toHaveAttribute("aria-modal", "false");
+      expect(screen.getByRole("dialog", { name: "Web Assist 面板" })).toBe(panelElement);
 
       await act(async () => {
         fireEvent.click(screen.getByRole("button", { name: "关闭 Web Assist" }));

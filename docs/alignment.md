@@ -355,3 +355,12 @@ WP3 浏览器补充证据（2026-10-28）：独立 coding 账号的 Chromium 155
 | WA-043 / 欢迎页 | `entrypoints/welcome/**`（独立 CSS），install 时由 background 打开；内联模型配置复用 provider save/test RPC；三个示例任务复制指令并打开侧栏；解释调试黄条。 | 全新 Chrome profile 手测待做；示例任务不自动执行（待产品决定）。 |
 | WA-060 / 源码空状态 | PERMISSION_DENIED 渲染中性空状态与开启按钮，不再 `role="alert"`；单测覆盖。 | — |
 | WA-011 / 黄条说明 | 「浏览器控制」说明与欢迎页解释调试黄条（任务结束或空闲约 30 秒自动消失）。 | 黄条出现/消失时序由 WP3 验收覆盖。 |
+
+## WP8-B 无障碍（2026-10）
+
+| 区域 | 本轮实现 | 验证边界 |
+| --- | --- | --- |
+| WA-066 / 按钮可读名称 | AST 全量扫描 `src` 与 `entrypoints` 共 308 个 `<button>`，确认缺失数为 0；新增 `scripts/check-button-accessible-names.mjs` 门禁并接入 `pnpm test:scripts`；`ChatShell.test.tsx` 与 `MiniHud.test.tsx` 补齐图标按钮按 role+name 查询的单测。 | 覆盖全部扩展前端源码（含 entrypoints），不含外部依赖库渲染的 DOM。 |
+| WA-066 / 面板 role=dialog 与 Esc | `.wa-page-panel` 补齐 `role="dialog"`、`aria-label="Web Assist 面板"`、`aria-modal="false"`；ChatShell Esc 支持内层弹层阻断、输入法组合态（`isComposing` / `keyCode === 229`）过滤、输入框失焦优先；`PageAgentApp.test.tsx` 与 `ChatShell.test.tsx` 单测覆盖。 | 纯键盘操作与无头无障碍树验证通过；外部站点全屏态下的 Esc 优先级需跨页面实测。 |
+| WA-066 / 触屏消息动作 | `@media (hover: none)` 下 `.wa-message-actions` 常显；按钮热区由既有 36px（宽视口）与 44px（≤480px 窄视口）规则保障且 ≥28px；`tokens.test.ts` 覆盖样式规则断言，Playwright 模拟触屏视口完成截图与尺寸数值测量。 | 真实触控屏物理设备手感待后续回归。 |
+
