@@ -45,43 +45,55 @@ export function checkButtonAccessibleNames(options = {}) {
       return sourceFile.getLineAndCharacterOfPosition(pos).line + 1;
     }
 
-    function hasVisibleText(node) {
-      let found = false;
-      function check(n) {
-        if (found) return;
-        if (ts.isJsxText(n)) {
-          if (n.getText(sourceFile).trim().length > 0) {
-            found = true;
-            return;
-          }
-        } else if (ts.isJsxExpression(n) && n.expression) {
-          const expr = n.expression;
-          if (
-            !ts.isJsxElement(expr) &&
-            !ts.isJsxSelfClosingElement(expr) &&
-            !ts.isJsxFragment(expr)
-          ) {
-            // It is an expression yielding text or content
-            found = true;
-            return;
-          }
-          check(expr);
-        } else if (ts.isJsxElement(n)) {
-          // If it contains a child element like <span>...</span>, check inside
-          for (const child of n.children) {
-            check(child);
-          }
-        } else {
-          ts.forEachChild(n, check);
-        }
-      }
+    /** Fragments have no opening element, so they can never carry aria-hidden. */
+    function isAriaHidden(node) {
+      if (ts.isJsxFragment(node)) return false;
+      const opening = ts.isJsxElement(node) ? node.openingElement : node;
+      if (!ts.isJsxOpeningElement(opening) && !ts.isJsxSelfClosingElement(opening)) return false;
+      if (!opening.attributes) return false;
+      return opening.attributes.properties.some(
+        (attr) =>
+          ts.isJsxAttribute(attr) &&
+          attr.name.getText(sourceFile) === "aria-hidden" &&
+          attr.initializer !== undefined &&
+          attr.initializer.getText(sourceFile).includes("true"),
+      );
+    }
 
-      if (node.children) {
-        for (const child of node.children) {
-          check(child);
-        }
+    const rendersNothing = (node) =>
+      node.kind === ts.SyntaxKind.NullKeyword ||
+      node.kind === ts.SyntaxKind.TrueKeyword ||
+      node.kind === ts.SyntaxKind.FalseKeyword ||
+      (ts.isIdentifier(node) && node.text === "undefined");
+
+    /**
+     * Only real rendered text counts. These must NOT count:
+     *  - attributes of child elements (`<Square size={15} />` is an icon, not text),
+     *  - anything inside an aria-hidden subtree (decorative icons),
+     *  - JSX that renders no text (self-closing icons, `null`, booleans).
+     * Otherwise a nameless icon-only button passes because `{15}` looked like a text expression.
+     * One recursive rule for every node kind, so fragments and conditional branches are covered.
+     */
+    function nodeRendersText(node) {
+      if (ts.isJsxText(node)) return node.getText(sourceFile).trim().length > 0;
+      if (ts.isJsxExpression(node))
+        return node.expression ? nodeRendersText(node.expression) : false;
+      // An icon component renders no text; its attributes are not children.
+      if (ts.isJsxSelfClosingElement(node)) return false;
+      if (ts.isJsxElement(node) || ts.isJsxFragment(node)) {
+        if (isAriaHidden(node)) return false;
+        return node.children.some(nodeRendersText);
       }
-      return found;
+      if (ts.isConditionalExpression(node))
+        return nodeRendersText(node.whenTrue) || nodeRendersText(node.whenFalse);
+      if (ts.isParenthesizedExpression(node)) return nodeRendersText(node.expression);
+      if (rendersNothing(node)) return false;
+      // Any other expression yields a value the button renders as its label.
+      return true;
+    }
+
+    function hasVisibleText(node) {
+      return node.children.some(nodeRendersText);
     }
 
     function inspectButton(node, isSelfClosing) {
