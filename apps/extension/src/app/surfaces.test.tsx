@@ -146,10 +146,10 @@ describe("SidePanelApp", () => {
 
     expect(screen.getByRole("heading", { name: "浏览器任务" })).toBeInTheDocument();
     expect(screen.getByText("运行中 1")).toBeInTheDocument();
-    expect(screen.getByText("需要确认 1")).toBeInTheDocument();
+    expect(screen.getByText(/需确认 1/)).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: /task-3/ }));
 
-    expect(screen.getByText("需要确认 · Tab 3")).toBeInTheDocument();
+    expect(screen.getByText(/需要确认 · example\.test/)).toBeInTheDocument();
     expect(screen.getByText("按需确认")).toBeVisible();
   });
 
@@ -205,7 +205,7 @@ describe("SidePanelApp", () => {
 
     render(<RunsView initialRuns={[first, requested]} requestedRunId={requested.id} />);
 
-    expect(screen.getByText("失败 · Tab 12")).toBeInTheDocument();
+    expect(screen.getByText(/失败 · example\.test/)).toBeInTheDocument();
   });
 
   it("applies only newer live snapshots and disconnects the feed on unmount", async () => {
@@ -228,11 +228,11 @@ describe("SidePanelApp", () => {
     };
 
     const view = render(<RunsView runSource={runSource} />);
-    expect(await screen.findByText("已暂停 · Tab 8")).toBeInTheDocument();
+    expect(await screen.findByText(/已暂停 · example\.test/)).toBeInTheDocument();
     act(() => publish(completed));
-    expect(screen.getByText("已完成 · Tab 8")).toBeInTheDocument();
+    expect(screen.getByText(/已完成 · example\.test/)).toBeInTheDocument();
     act(() => publish(initial));
-    expect(screen.getByText("已完成 · Tab 8")).toBeInTheDocument();
+    expect(screen.getByText(/已完成 · example\.test/)).toBeInTheDocument();
 
     view.unmount();
     expect(unsubscribe).toHaveBeenCalledOnce();
