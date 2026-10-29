@@ -376,10 +376,10 @@ export function SettingsView({
       : flow.querySelector<HTMLElement>(
           `[data-settings-section="${initialSection ?? initialCategory}"]`,
         );
-    if (typeof target?.scrollIntoView === "function") {
+    if (surface !== "sidepanel" && typeof target?.scrollIntoView === "function") {
       target.scrollIntoView({ block: "start", behavior: "instant" });
     }
-  }, [initialCategory, initialExtensionSection, initialSection]);
+  }, [initialCategory, initialExtensionSection, initialSection, surface]);
 
   const save = (
     optimistic: SettingsSnapshot,
@@ -694,29 +694,37 @@ export function SettingsView({
           {error ? <strong role="alert">{error}</strong> : null}
         </footer>
         <div className="wa-settings-body">
-          <div className="wa-capability-row wa-extension-master">
-            <label className="wa-capability-copy" htmlFor="wa-extension-enabled">
-              <strong>启用 Web Assist</strong>
-            </label>
-            <label className="wa-switch" htmlFor="wa-extension-enabled">
-              <input
-                id="wa-extension-enabled"
-                type="checkbox"
-                role="switch"
-                aria-label="启用 Web Assist"
-                aria-checked={settings.agent.extensionEnabled}
-                checked={settings.agent.extensionEnabled}
-                onChange={(event) => {
-                  const agent = AgentBehaviorSettingsSchema.parse({
-                    ...settingsRef.current.agent,
-                    extensionEnabled: event.currentTarget.checked,
-                  });
-                  save({ ...settingsRef.current, agent }, settingsSource.saveAgent(agent));
-                }}
-              />
-              <span className="wa-switch-track" aria-hidden="true" />
-            </label>
-          </div>
+          <section
+            className="wa-settings-card wa-extension-master-card"
+            aria-label="Web Assist 运行状态"
+          >
+            <div className="wa-capability-row wa-extension-master">
+              <label className="wa-capability-copy" htmlFor="wa-extension-enabled">
+                <strong>
+                  {settings.agent.extensionEnabled ? "Web Assist 已启用" : "Web Assist 已关闭"}
+                </strong>
+                <span>关闭后不注入页面、不响应快捷键</span>
+              </label>
+              <label className="wa-switch" htmlFor="wa-extension-enabled">
+                <input
+                  id="wa-extension-enabled"
+                  type="checkbox"
+                  role="switch"
+                  aria-label="启用 Web Assist"
+                  aria-checked={settings.agent.extensionEnabled}
+                  checked={settings.agent.extensionEnabled}
+                  onChange={(event) => {
+                    const agent = AgentBehaviorSettingsSchema.parse({
+                      ...settingsRef.current.agent,
+                      extensionEnabled: event.currentTarget.checked,
+                    });
+                    save({ ...settingsRef.current, agent }, settingsSource.saveAgent(agent));
+                  }}
+                />
+                <span className="wa-switch-track" aria-hidden="true" />
+              </label>
+            </div>
+          </section>
           <div className="wa-settings-discovery">
             {surface === "sidepanel" ? (
               <div className="wa-sidepanel-settings-tools">

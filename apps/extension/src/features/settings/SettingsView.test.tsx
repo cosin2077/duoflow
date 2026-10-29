@@ -79,6 +79,22 @@ it("toggles the global Web Assist injection switch from settings", async () => {
   expect(await screen.findByRole("switch", { name: "启用 Web Assist" })).not.toBeChecked();
 });
 
+it("places the extension master switch card at the very top before discovery", async () => {
+  const initial = snapshot();
+  initial.agent.extensionEnabled = true;
+  const source = sourceFor(initial);
+  const { container } = render(<SettingsView settingsSource={source} surface="sidepanel" />);
+  const card = container.querySelector(".wa-extension-master-card");
+  const discovery = container.querySelector(".wa-settings-discovery");
+  expect(card).toBeInTheDocument();
+  expect(discovery).toBeInTheDocument();
+  if (!card || !discovery) throw new Error("Elements missing");
+  // Card should be rendered before discovery toolbar
+  expect(card.compareDocumentPosition(discovery) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(within(card as HTMLElement).getByText("Web Assist 已启用")).toBeVisible();
+  expect(within(card as HTMLElement).getByText("关闭后不注入页面、不响应快捷键")).toBeVisible();
+});
+
 it("explains the user-script prerequisite on the run_js switch and still allows revocation", async () => {
   const initial = snapshot();
   initial.agent.showAdvancedSettings = true;
