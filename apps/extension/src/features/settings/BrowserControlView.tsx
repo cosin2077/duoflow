@@ -25,7 +25,7 @@ export function BrowserControlView({
       </header>
       <PermissionSwitch
         label="浏览器控制"
-        description="可读取和修改浏览器标签页、分组与窗口状态。"
+        description="可读取和修改浏览器标签页、分组与窗口状态。任务替你点击网页时需要 Chrome 调试权限：浏览器顶部会出现黄色提示条，任务结束或空闲约 30 秒后自动消失。"
         permission={permission}
         availability={availability}
         onChange={onChange}

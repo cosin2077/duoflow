@@ -1,8 +1,10 @@
 import { SettingsSnapshotSchema } from "@web-assist/contracts";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+import type { RpcClient } from "../../platform/messaging/client";
 import { SettingsStore, type TrustedStorageArea } from "../../platform/storage/settings";
 import {
   applyPublicSettingsPatch,
+  createPublicSettingsSource,
   PublicSettingsPatchSchema,
   PublicSettingsSnapshotSchema,
   projectPublicSettings,
@@ -209,5 +211,20 @@ describe("uiMode in public settings", () => {
     expect(disabled.agent.extensionEnabled).toBe(false);
     const patched = applyPublicSettingsPatch(snapshot, { agent: { uiMode: "mini" } });
     expect(patched.agent.uiMode).toBe("mini");
+  });
+});
+
+describe("openTrustedSettings [WA-062]", () => {
+  it("opens the options page directly instead of the side panel", async () => {
+    const call = vi.fn(async () => ({}));
+    const source = createPublicSettingsSource({ call } as unknown as RpcClient);
+
+    await source.openTrustedSettings?.();
+
+    expect(call).toHaveBeenCalledTimes(1);
+    expect(call).toHaveBeenCalledWith("extension.url.open", {
+      url: expect.stringMatching(/options\.html$/u),
+    });
+    expect((call.mock.calls[0] as unknown[])?.[0]).not.toBe("extension.open");
   });
 });

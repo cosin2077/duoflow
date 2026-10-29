@@ -340,3 +340,18 @@ WP3 浏览器补充证据（2026-10-28）：独立 coding 账号的 Chromium 155
 | WA-052, WA-061 / Mini HUD 视口锚点与避让 | 保存相对视口锚点双轨存储；展开时检测网页聚焦输入框并自动向上/向左/向右避让；文案统一为「迷你助手」。由 `geometry.test.ts`（多向避让与锚点换算单测）、`MiniHud.test.tsx` 覆盖。 | iframe 内部聚焦输入框的视口坐标计算。 |
 | WA-029, WA-050 / 标题与弹层 | 提取首句前 12 字符命名会话；菜单弹层设定 `min-width: 15rem` 与 `white-space: nowrap` 消除文字竖排。由 `workflow.test.ts`（前缀过滤、标点截断与 12 字符提取单测）、样式 token 审计覆盖。 | 超长复合词/外语文本的第一句截断合理性。 |
 | WA-027, WA-026, WA-045, WA-049, WA-055, WA-059, WA-065 | Markdown 关闭 email autolink；选区卡片增加复制；完成标准折叠；复制失败如实提示；草稿条 ≤ 32px 可关闭；JSON 导出图标+文字；流式卡片 CSS Grid 0fr↔1fr 180ms 高度过渡及 reduced-motion 兼容。由 `Trace.test.tsx`、`tokens.test.ts`、`ChatShell.test.tsx`、`SafeMarkdown.test.tsx` 等单测覆盖。 | 跨平台系统剪贴板限制与真机减弱动态效果体验。 |
+
+## WP7 设置页、options、快捷键与首次使用引导（2026-10）
+
+| 区域 | 本轮实现 | 验证边界 |
+| --- | --- | --- |
+| WA-053 / options 标签页 | `options/index.html` 声明 `manifest.open_in_tab`；构建产物 `options_ui.open_in_tab===true`；manifest 快照测试覆盖 meta 与 commands 建议键。 | 从 chrome://extensions 打开「扩展程序选项」进入完整标签页待真机手测。 |
+| WA-012 / 快捷键 | `_execute_action`=Alt+Shift+W、`toggle-agent`=Alt+Shift+A（mac 为 Command+Shift 组合），描述中文；设置页显示当前绑定并可跳 `chrome://extensions/shortcuts`；面板快捷键默认维持 `a`，与油猴一致（曾改 `alt+a` 后经评审回滚）。 | 建议键是否被占用需真实 Chrome 验证；已自定义快捷键的存量用户不受影响。 |
+| WA-062 / 打开完整设置 | 页内快速设置经 `extension.url.open` 直达 options 标签页，`openExtensionSurface` 全局行为不变。 | 真机手测待做。 |
+| WA-019 / 设置 IA 与说明 | 设置页分「基础/行为/高级」三组（分组标题仅在 options 浏览态显示，搜索/侧栏按类目过滤时隐藏）；Provider 协议、API Base 补一句说明；侧栏分区间距 24px，sticky 头部沿用 `.wa-settings-discovery`。 | 视觉评审与真机视觉差分待做。 |
+| WA-021 / 服务状态 | 「未连接（可选）」→「可选，不用管」，颜色维持既有 muted 中性色。 | — |
+| WA-022 / API Base | 防抖保存与失焦校验统一 `isPlausibleBaseUrl`（http/https + 主机名带点/localhost/IPv6 字面量），键入中间态不落盘；单测覆盖。 | — |
+| WA-039 / 关于 | 新增 AboutView 显示版本、buildId、commit（`build-info.json`，读取失败只显示版本）。 | 真机构建产物显示待手测。 |
+| WA-043 / 欢迎页 | `entrypoints/welcome/**`（独立 CSS），install 时由 background 打开；内联模型配置复用 provider save/test RPC；三个示例任务复制指令并打开侧栏；解释调试黄条。 | 全新 Chrome profile 手测待做；示例任务不自动执行（待产品决定）。 |
+| WA-060 / 源码空状态 | PERMISSION_DENIED 渲染中性空状态与开启按钮，不再 `role="alert"`；单测覆盖。 | — |
+| WA-011 / 黄条说明 | 「浏览器控制」说明与欢迎页解释调试黄条（任务结束或空闲约 30 秒自动消失）。 | 黄条出现/消失时序由 WP3 验收覆盖。 |

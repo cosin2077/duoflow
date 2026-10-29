@@ -220,6 +220,14 @@ export function applyPublicSettingsSnapshotPatch(
   });
 }
 
+// 「打开完整设置」始终进入独立的 options 标签页（WA-062）。extension.open 会优先
+// 打开当前标签页的侧栏，因此这里改走 extension.url.open 直达 options 页。
+export function publicTrustedSettingsUrl(): string {
+  return typeof chrome !== "undefined" && chrome.runtime?.getURL
+    ? chrome.runtime.getURL("options.html")
+    : new URL("options.html", globalThis.location?.href ?? "https://localhost/").toString();
+}
+
 export function createPublicSettingsSource(client: RpcClient): PublicSettingsSource {
   return {
     load: async () =>
@@ -227,7 +235,7 @@ export function createPublicSettingsSource(client: RpcClient): PublicSettingsSou
     patch: async (patch) =>
       PublicSettingsSnapshotSchema.parse(await client.call("settings.public.patch", { patch })),
     openTrustedSettings: async () => {
-      await client.call("extension.open", { view: "settings" });
+      await client.call("extension.url.open", { url: publicTrustedSettingsUrl() });
     },
   };
 }

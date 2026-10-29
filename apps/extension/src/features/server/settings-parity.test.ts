@@ -73,7 +73,7 @@ const USERSCRIPT_DEFAULTS: Record<string, unknown> = {
   shotMode: "page",
 };
 
-// Documented, intentional divergences (see upgrade.md / docs/alignment-plan.md).
+// Documented, intentional divergences (see upgrade.md / docs/alignment.md).
 const INTENTIONAL: Record<string, string> = {
   llmRequestRecordingEnabled: "扩展默认手动启用请求记录（upgrade.md 执行轨迹）",
   runJsEnabled: "扩展中 run_js 由 permissions.enhancedControl 显式授权，不随配置迁移",

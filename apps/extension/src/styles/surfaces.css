@@ -111,6 +111,30 @@ input:focus-visible,
   background: color-mix(in oklab, var(--wa-error) 7%, var(--wa-paper));
   font-size: var(--wa-font-xs);
 }
+/* 只有真实错误状态才用错误色。权限未开启是默认状态，用中性空状态呈现（WA-060）。 */
+.wa-source-empty {
+  display: grid;
+  gap: 0.2rem;
+  align-items: start;
+  justify-items: start;
+  padding: var(--wa-md) var(--wa-lg);
+  border-bottom: 1px solid var(--wa-line);
+  color: var(--wa-ink-soft);
+  background: var(--wa-paper);
+  font-size: var(--wa-font-xs);
+}
+:where(.wa-source-empty) strong {
+  color: var(--wa-ink);
+}
+.wa-source-empty button {
+  margin-top: var(--wa-xs);
+  border: 1px solid var(--wa-line);
+  border-radius: var(--wa-radius-sm);
+  padding: var(--wa-xs) var(--wa-md);
+  color: var(--wa-ink);
+  background: var(--wa-paper-raised);
+  font-size: var(--wa-font-xs);
+}
 .wa-source-search {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
@@ -905,6 +929,27 @@ input:focus-visible,
 .wa-settings-flow {
   display: grid;
   gap: var(--wa-md);
+}
+/* 分组标题（WA-019）：基础/行为/高级，只在 options 完整浏览态显示。 */
+.wa-settings-group {
+  display: grid;
+  gap: 2px;
+  margin-top: var(--wa-md);
+  border-top: 1px solid var(--wa-settings-line);
+  padding-top: var(--wa-md);
+}
+.wa-settings-group[hidden] {
+  display: none;
+}
+.wa-settings-group h2 {
+  margin: 0;
+  color: var(--wa-settings-text);
+  font-size: var(--wa-font-md);
+  font-weight: 730;
+}
+.wa-settings-group small {
+  color: var(--wa-settings-muted);
+  font-size: var(--wa-font-xs);
 }
 .wa-settings-options .wa-settings-flow {
   gap: var(--wa-md);
@@ -2237,6 +2282,44 @@ input:focus-visible,
 }
 .wa-shortcut-check-row small {
   display: block;
+  color: var(--wa-settings-muted);
+  font-size: var(--wa-font-2xs);
+}
+.wa-settings-chrome-commands {
+  display: grid;
+  gap: var(--wa-xs);
+  margin-top: var(--wa-md);
+  padding: var(--wa-sm) var(--wa-md);
+  border: 1px solid var(--wa-settings-line);
+  border-radius: var(--wa-radius-md);
+  background: var(--wa-settings-service-bg);
+}
+.wa-settings-chrome-command-list {
+  display: grid;
+  gap: var(--wa-xs);
+  margin: 0;
+  padding: 0;
+  color: var(--wa-settings-muted);
+  font-size: var(--wa-font-xs);
+  list-style: none;
+}
+.wa-settings-chrome-command-list li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--wa-md);
+}
+.wa-settings-chrome-command-list code {
+  flex: none;
+  color: var(--wa-settings-code);
+}
+.wa-settings-chrome-command-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--wa-sm);
+}
+.wa-settings-chrome-command-actions small {
   color: var(--wa-settings-muted);
   font-size: var(--wa-font-2xs);
 }
@@ -4161,6 +4244,8 @@ input:focus-visible,
 .wa-settings-sidepanel .wa-settings-flow {
   width: auto;
   min-width: 0;
+  /* 侧栏里分区之间保持 24px 呼吸感（UX-009）。 */
+  gap: 24px;
   grid-template-columns: minmax(0, 1fr);
 }
 .wa-settings-sidepanel

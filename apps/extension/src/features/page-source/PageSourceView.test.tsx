@@ -35,6 +35,35 @@ describe("PageSourceView", () => {
     expect(openSettings).toHaveBeenCalledOnce();
   });
 
+  it("renders the disabled-permission state as a neutral empty state, not an alert [WA-060]", async () => {
+    const unused = async () => {
+      throw new Error("Not used in this scenario");
+    };
+    const source: PageSourceUiSource = {
+      activeTab: async () => ({ id: 8, url: "https://example.test/", title: "Fixture" }),
+      list: async () => {
+        throw domainError("PERMISSION_DENIED", "Page source permission is disabled");
+      },
+      listOverlays: async () => [],
+      capture: async () => {
+        throw domainError("PERMISSION_DENIED", "Page source permission is disabled");
+      },
+      search: async () => {
+        throw domainError("PERMISSION_DENIED", "Page source permission is disabled");
+      },
+      read: unused,
+      applyOverlay: unused,
+      setOverlayEnabled: unused,
+      removeOverlay: async () => false,
+      downloadArtifact: async () => undefined,
+    };
+    render(<PageSourceView source={source} onOpenSettings={vi.fn()} />);
+
+    expect(await screen.findByText(/页面源码权限未开启/u)).toBeInTheDocument();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "开启页面源码权限" })).toBeInTheDocument();
+  });
+
   it("captures, searches and reads a selected resource without loading all source text", async () => {
     const resource = {
       id: "source-1",

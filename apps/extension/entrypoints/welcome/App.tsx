@@ -1,0 +1,126 @@
+import { useEffect, useState } from "react";
+
+import { findActiveProvider } from "../../src/features/settings/model";
+import { chromeSettingsSource } from "../../src/features/settings/source";
+import { ModelSetupCard } from "./ModelSetupCard";
+
+const exampleTasks = [
+  {
+    title: "总结此页",
+    description: "把当前页面的要点整理成清单。",
+    prompt: "总结当前页面的主要内容，用要点列出。",
+  },
+  {
+    title: "填表示例",
+    description: "简化填表说明，提交前会先请你确认。",
+    prompt: "读取当前页面的表单，说明每个字段该怎么填，先不要提交。",
+  },
+  {
+    title: "比较两页",
+    description: "打开另一个页面，与当前页对比异同。",
+    prompt: "比较当前页和我打开的另一个页面，列出主要异同。",
+  },
+];
+
+export function WelcomeApp() {
+  const [providerConfigured, setProviderConfigured] = useState<boolean>();
+  const [copied, setCopied] = useState<number>();
+
+  useEffect(() => {
+    let active = true;
+    void chromeSettingsSource
+      .load()
+      .then((settings) => {
+        if (active) setProviderConfigured(Boolean(findActiveProvider(settings)));
+      })
+      .catch(() => {
+        if (active) setProviderConfigured(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const runExample = async (index: number) => {
+    const prompt = exampleTasks[index]?.prompt;
+    if (prompt === undefined) return;
+    try {
+      await navigator.clipboard.writeText(prompt);
+      setCopied(index);
+    } catch {
+      // 剪贴板不可用时仍然打开侧栏。
+    }
+    try {
+      const tabs = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
+      const normalTab = tabs.find((tab) => tab.url?.startsWith("http"));
+      if (normalTab?.id !== undefined) {
+        await chrome.sidePanel.open({ tabId: normalTab.id });
+        return;
+      }
+    } catch {
+      // 找不到可用的普通页面时退回完整设置页。
+    }
+    await chrome.tabs.create({ url: chrome.runtime.getURL("options.html") });
+  };
+
+  return (
+    <main className="wa-welcome">
+      <header className="wa-welcome-hero">
+        <img
+          src={chrome.runtime.getURL("icons/web-assist-logo.png")}
+          alt=""
+          width={72}
+          height={72}
+        />
+        <div>
+          <h1>Web Assist</h1>
+          <p>在网页旁边对话的浏览器助手：读页面、填表单、跨页做任务。</p>
+        </div>
+        <button type="button" className="wa-welcome-quiet" onClick={() => window.close()}>
+          开始使用
+        </button>
+      </header>
+
+      <ModelSetupCard
+        providerConfigured={providerConfigured}
+        onConfigured={() => setProviderConfigured(true)}
+      />
+
+      <section className="wa-welcome-card">
+        <h2>2 · 三个可以立刻试的任务</h2>
+        <div className="wa-welcome-tasks">
+          {exampleTasks.map((task, index) => (
+            <article key={task.title} className="wa-welcome-task">
+              <h3>{task.title}</h3>
+              <p>{task.description}</p>
+              <button type="button" onClick={() => void runExample(index)}>
+                {copied === index ? "已复制，侧栏已打开" : "复制指令并打开侧栏"}
+              </button>
+            </article>
+          ))}
+        </div>
+        <p className="wa-welcome-note">
+          示例指令会复制到剪贴板并打开侧栏；粘贴到侧栏输入框发送即可开始。
+        </p>
+      </section>
+
+      <section className="wa-welcome-card">
+        <h2>3 · 关于调试黄条</h2>
+        <p>
+          任务替你点击网页时需要 Chrome 调试权限：浏览器顶部会出现黄色提示条， 任务结束或空闲约 30
+          秒后自动消失。
+        </p>
+      </section>
+
+      <footer>
+        <button
+          type="button"
+          className="wa-welcome-quiet"
+          onClick={() => void chrome.tabs.create({ url: chrome.runtime.getURL("options.html") })}
+        >
+          打开完整设置
+        </button>
+      </footer>
+    </main>
+  );
+}

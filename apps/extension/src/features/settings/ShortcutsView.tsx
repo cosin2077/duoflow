@@ -3,11 +3,14 @@ import {
   type ShortcutSettings,
   ShortcutSettingsSchema,
 } from "@web-assist/contracts";
+import { useEffect, useState } from "react";
 import { Select } from "../../platform/ui/Select";
 import { WebAssistIcon } from "../chat/WebAssistIcon";
 import { SettingsSelect } from "./SettingsSelect";
 import { SiteOverrideButton } from "./SiteOverrideButton";
 import { useDebouncedCommit } from "./use-debounced-commit";
+
+type ChromeCommand = { name?: string; description?: string; shortcut?: string };
 
 export function ShortcutsView({
   settings,
@@ -18,6 +21,8 @@ export function ShortcutsView({
   onAgentChange,
   onSiteAgentOverrideChange,
   resetSignal,
+  commandsSource,
+  onOpenChromeShortcuts,
 }: {
   settings: ShortcutSettings;
   agent?: AgentBehaviorSettings;
@@ -27,6 +32,8 @@ export function ShortcutsView({
   onAgentChange?(settings: AgentBehaviorSettings): void;
   onSiteAgentOverrideChange?(override: { holdToExplainEnabled?: boolean } | undefined): void;
   resetSignal?: number;
+  commandsSource?: { getAll(): Promise<ChromeCommand[]> };
+  onOpenChromeShortcuts?: () => void;
 }) {
   const { draft, setDraft, flush, commitNow } = useDebouncedCommit({
     value: settings,
@@ -46,6 +53,34 @@ export function ShortcutsView({
   };
   const effectiveHoldToExplainEnabled =
     siteAgentOverride?.holdToExplainEnabled ?? agent?.holdToExplainEnabled ?? true;
+  const [chromeCommands, setChromeCommands] = useState<ChromeCommand[]>([]);
+  const [commandsHint, setCommandsHint] = useState<string>();
+  useEffect(() => {
+    let active = true;
+    const source = commandsSource ?? {
+      getAll: async () =>
+        typeof chrome !== "undefined" && chrome.commands?.getAll
+          ? await chrome.commands.getAll()
+          : [],
+    };
+    source
+      .getAll()
+      .then((commands) => {
+        if (active) setChromeCommands(commands);
+      })
+      .catch(() => {
+        if (active)
+          setCommandsHint("无法读取浏览器快捷键，请在 chrome://extensions/shortcuts 查看。");
+      });
+    return () => {
+      active = false;
+    };
+  }, [commandsSource]);
+  const openChromeShortcuts =
+    onOpenChromeShortcuts ??
+    (() => {
+      void chrome.tabs.create({ url: "chrome://extensions/shortcuts" });
+    });
   return (
     <section
       className="wa-settings-section"
@@ -148,6 +183,30 @@ export function ShortcutsView({
               />
             </label>
           </div>
+        </div>
+      </div>
+      <div className="wa-settings-chrome-commands">
+        <div className="wa-subtitle">浏览器快捷键</div>
+        {chromeCommands.length > 0 ? (
+          <ul className="wa-settings-chrome-command-list">
+            {chromeCommands.map((command) => (
+              <li key={command.name}>
+                <span>{command.description || command.name}</span>
+                <code>{command.shortcut || "未设置"}</code>
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <small>
+            {commandsHint ??
+              "未读取到浏览器级快捷键；建议键被占用时 Chrome 会留空，可到 Chrome 中设置。"}
+          </small>
+        )}
+        <div className="wa-settings-chrome-command-actions">
+          <button type="button" onClick={() => openChromeShortcuts()}>
+            在 Chrome 中修改快捷键
+          </button>
+          <small>打开 chrome://extensions/shortcuts，查看或修改浏览器级快捷键。</small>
         </div>
       </div>
       <div className="wa-shortcut-check-row" data-settings-level="advanced">
