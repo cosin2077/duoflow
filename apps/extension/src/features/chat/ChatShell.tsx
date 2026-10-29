@@ -887,6 +887,7 @@ export function ChatShell({
       <div className="wa-chat-composer-slot" hidden={editorDisabled || providerNotConfigured}>
         {draftView && !providerNotConfigured ? (
           <Composer
+            onLoadArtifact={onLoadArtifact}
             permission={permission}
             running={active.includes(status)}
             stopping={stopping}

@@ -5361,3 +5361,53 @@ button.is-close[data-tip]:focus-visible::after {
 .wa-settings-opacity small {
   color: var(--wa-ink-soft);
 }
+/* Pending attachments stay in one horizontal strip inside the composer card. */
+.wa-composer-card .wa-attachment-tray {
+  display: flex;
+  flex-wrap: nowrap;
+  flex: none;
+  gap: var(--wa-sm);
+  max-width: 100%;
+  margin: 0 0 var(--wa-sm);
+  padding: var(--wa-xs) 0 var(--wa-sm);
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: thin;
+  border-bottom: 1px solid var(--wa-line);
+}
+.wa-composer-card .wa-attachment-tray li {
+  position: relative;
+  display: flex;
+  flex: 0 0 auto;
+  box-sizing: border-box;
+  height: 48px;
+  max-width: 180px;
+  gap: var(--wa-xs);
+  padding: 3px 26px 3px 3px;
+}
+.wa-composer-card .wa-attachment-tray img {
+  width: 40px;
+  height: 40px;
+  flex: none;
+  object-fit: cover;
+  border-radius: var(--wa-radius-sm);
+}
+.wa-composer-card .wa-attachment-tray li > svg {
+  flex: none;
+}
+.wa-composer-card .wa-attachment-tray li > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.wa-composer-card .wa-attachment-tray li > button {
+  position: absolute;
+  top: 0;
+  right: 0;
+  width: 24px;
+  height: 24px;
+  min-width: 24px;
+  min-height: 24px;
+  border-radius: var(--wa-radius-pill);
+}

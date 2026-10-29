@@ -17,6 +17,7 @@ import {
 import { subscribeIsolatedPaste } from "../../content/ui-input-isolation";
 import type { StoredArtifact } from "../../platform/storage/database";
 import { isDeepResearchRequest } from "../agent/research-mode";
+import type { ResolvedArtifact } from "../artifacts/service";
 import { AttachmentTray, clipboardAttachmentFiles } from "./AttachmentTray";
 import { ConversationPermission, type ConversationPermissionProps } from "./ConversationPermission";
 import type { ConversationDraftController } from "./draft-controller";
@@ -26,6 +27,7 @@ import { useSlashCommandAutocomplete } from "./use-slash-command-autocomplete";
 import { WebAssistIcon } from "./WebAssistIcon";
 
 export interface ComposerProps {
+  onLoadArtifact?: ((id: string) => Promise<ResolvedArtifact>) | undefined;
   permission?: ConversationPermissionProps | undefined;
   running?: boolean;
   stopping?: boolean;
@@ -56,6 +58,7 @@ export function Composer({ ...props }: ComposerProps) {
 }
 
 function ComposerSession({
+  onLoadArtifact,
   permission,
   running = false,
   stopping = false,
@@ -353,6 +356,7 @@ function ComposerSession({
       </label>
       <div className="wa-composer-card">
         <AttachmentTray
+          onLoad={onLoadArtifact}
           artifacts={attachments}
           onRemove={(artifactId) =>
             void draftController
