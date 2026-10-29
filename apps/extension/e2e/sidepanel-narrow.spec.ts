@@ -35,6 +35,7 @@ test("native extension page keeps header, attachments, settings and tasks inside
     prompt.startsWith("NARROW_RUNNING") ? { hold: true, progress: "正在分析页面结构…" } : undefined;
   await extension.configureProvider(providerServer.primaryUrl);
   const panel = await extension.openExtensionPage("sidepanel.html");
+  panel.setDefaultTimeout(10_000);
   await extension.page.bringToFront();
   const nav = panel.getByRole("navigation", { name: "Web Assist 导航" });
   await expect(panel.getByRole("button", { name: "新建会话" })).toBeVisible();
@@ -77,7 +78,7 @@ test("native extension page keeps header, attachments, settings and tasks inside
     ...Array.from({ length: 5 }, (_, index) => ({
       name: `很长的附件文件名称-${index}.txt`,
       mimeType: "text/plain",
-      buffer: Buffer.from("layout fixture"),
+      buffer: Buffer.from(`layout fixture ${index}`),
     })),
   ]);
   await expect(panel.getByRole("img", { name: "照片.png" })).toBeVisible();
@@ -96,18 +97,27 @@ test("native extension page keeps header, attachments, settings and tasks inside
   await expect(panel.getByRole("img", { name: "照片.png" })).toHaveCount(0);
   await panel.getByRole("button", { name: "会话标题：打开历史与重命名" }).click();
   await expect(panel.getByRole("dialog", { name: "工作台" })).toBeVisible();
-  await assertViewport(panel);
-  await panel.getByRole("button", { name: "会话标题：打开历史与重命名" }).click();
-  while (await panel.getByRole("button", { name: /^移除附件 /u }).count())
-    await panel
-      .getByRole("button", { name: /^移除附件 /u })
-      .first()
-      .click();
+  for (const width of [320, 360, 400, 480, 600]) {
+    await panel.setViewportSize({ width, height: 820 });
+    await assertViewport(panel);
+    const bounds = await panel.locator(".wa-conversation-popover").boundingBox();
+    expect(bounds?.x).toBeGreaterThanOrEqual(0);
+  }
+  await panel.getByRole("button", { name: "关闭工作台" }).click();
+  const removers = panel.getByRole("button", { name: /^移除附件 /u });
+  while (await removers.count()) {
+    const before = await removers.count();
+    await removers.first().click();
+    await expect(removers).toHaveCount(before - 1);
+  }
   await panel
     .getByRole("textbox", { name: "给 Agent 的指令" })
     .fill("NARROW_RUNNING 请总结这段很长的页面内容，并列出需要关注的要点");
   await panel.getByRole("button", { name: "发送指令", exact: true }).click();
   await expect(panel.getByText("正在分析页面结构…", { exact: true })).toBeVisible();
+  const takeOver = panel.getByRole("button", { name: "在这里继续", exact: true });
+  if (await takeOver.isVisible()) await takeOver.click();
+  await expect(panel.getByRole("textbox", { name: "给 Agent 的补充指令" })).toBeVisible();
   for (const width of [320, 360, 400, 480, 600]) {
     await panel.setViewportSize({ width, height: 820 });
     await assertViewport(panel);

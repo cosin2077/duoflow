@@ -4656,3 +4656,13 @@ body,
   min-width: 0;
   overflow-x: hidden;
 }
+
+/* The history trigger lives in the native nav, outside the chat header anchor. */
+.wa-sidepanel-actions-host .wa-conversation-popover {
+  position: fixed;
+  top: 44px;
+  right: var(--wa-sm);
+  width: 320px;
+  min-width: 0;
+  max-width: calc(100vw - 2 * var(--wa-sm));
+}

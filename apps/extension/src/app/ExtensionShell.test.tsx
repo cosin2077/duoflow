@@ -1,9 +1,12 @@
 import "@testing-library/jest-dom/vitest";
 import { cleanup, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { createId } from "@web-assist/contracts";
 import { afterEach, expect, it, vi } from "vitest";
-
+import { createMemoryArtifactSource } from "../features/artifacts/source";
 import { ChatShell } from "../features/chat/ChatShell";
+import { ConversationDraftController } from "../features/chat/draft-controller";
+import { createMemoryConversationDraftSource } from "../features/chat/draft-source";
 import { ExtensionShell } from "./ExtensionShell";
 
 afterEach(() => {
@@ -78,6 +81,13 @@ it("ports chat actions beside the tabs and opens history from the title", async 
       defaultView="chat"
       chat={
         <ChatShell
+          conversationId={createId("conversation")}
+          draftController={
+            new ConversationDraftController(
+              createMemoryConversationDraftSource(),
+              createMemoryArtifactSource(),
+            )
+          }
           variant="sidepanel"
           title="## 页面摘要"
           messages={[]}
