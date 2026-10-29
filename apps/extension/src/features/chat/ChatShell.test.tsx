@@ -2862,4 +2862,143 @@ describe("ChatShell", () => {
     expect(onPreviewArtifact).toHaveBeenCalledWith(artifactId);
     expect(onDownloadArtifact).toHaveBeenCalledWith(artifactId);
   });
+
+  describe("WP8-B accessibility: accessible names and Esc handling", () => {
+    it("exposes accessible names for all header actions", () => {
+      render(
+        <DraftChatShell
+          messages={[]}
+          status="paused"
+          title="测试会话"
+          docked={false}
+          maximized={false}
+          selectionText="选区文本"
+          onToggleDocked={() => undefined}
+          onToggleMaximized={() => undefined}
+          onSwitchToMiniHud={() => undefined}
+          onOpenSettings={() => undefined}
+          onClose={() => undefined}
+          onClearSelection={() => undefined}
+          onSheetDrag={() => undefined}
+          onSend={() => undefined}
+        />,
+      );
+
+      expect(screen.getByRole("button", { name: "拖动调整面板高度" })).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "新建会话" })).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "停靠面板" })).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "导出会话为 Markdown" })).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "导出会话为 JSON" })).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "打开文件工作区" })).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "压缩上下文" })).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "切换到迷你助手" })).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "打开设置" })).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "最大化对话面板" })).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "关闭 Web Assist" })).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "清除选中上下文" })).toBeInTheDocument();
+    });
+
+    it("closes the panel on Escape when input is empty or element inside panel is focused", () => {
+      const onClose = vi.fn();
+      render(
+        <div className="wa-page-panel" role="dialog" aria-label="Web Assist 面板">
+          <DraftChatShell
+            messages={[]}
+            status="paused"
+            onClose={onClose}
+            onSend={() => undefined}
+          />
+        </div>,
+      );
+
+      const headerButton = screen.getByRole("button", { name: "新建会话" });
+      headerButton.focus();
+      fireEvent.keyDown(headerButton, { key: "Escape" });
+      expect(onClose).toHaveBeenCalledOnce();
+    });
+
+    it("blurs input first on Escape when textarea has text, without closing the panel", async () => {
+      const onClose = vi.fn();
+      const user = userEvent.setup();
+      render(
+        <div className="wa-page-panel" role="dialog" aria-label="Web Assist 面板">
+          <DraftChatShell
+            messages={[]}
+            status="paused"
+            onClose={onClose}
+            onSend={() => undefined}
+          />
+        </div>,
+      );
+
+      const composer = await screen.findByRole("textbox", { name: "给 Agent 的指令" });
+      await user.type(composer, "草稿内容");
+      expect(composer).toHaveFocus();
+
+      fireEvent.keyDown(composer, { key: "Escape" });
+      expect(composer).not.toHaveFocus();
+      expect(onClose).not.toHaveBeenCalled();
+
+      // Second escape when blurred or empty closes
+      fireEvent.keyDown(screen.getByRole("button", { name: "新建会话" }), { key: "Escape" });
+      expect(onClose).toHaveBeenCalledOnce();
+    });
+
+    it("does not close the panel on Escape while IME is composing", async () => {
+      const onClose = vi.fn();
+      render(
+        <div className="wa-page-panel" role="dialog" aria-label="Web Assist 面板">
+          <DraftChatShell
+            messages={[]}
+            status="paused"
+            onClose={onClose}
+            onSend={() => undefined}
+          />
+        </div>,
+      );
+
+      const composer = await screen.findByRole("textbox", { name: "给 Agent 的指令" });
+      fireEvent.keyDown(composer, {
+        key: "Escape",
+        isComposing: true,
+      });
+      expect(onClose).not.toHaveBeenCalled();
+
+      fireEvent.keyDown(composer, {
+        key: "Escape",
+        keyCode: 229,
+      });
+      expect(onClose).not.toHaveBeenCalled();
+    });
+
+    it("does not close the outer panel on Escape when an inner dialog is open", async () => {
+      const onClose = vi.fn();
+      const runId = RunIdSchema.parse(createId("run"));
+      const user = userEvent.setup();
+      render(
+        <div className="wa-page-panel" role="dialog" aria-label="Web Assist 面板">
+          <DraftChatShell
+            messages={[]}
+            status="paused"
+            conversations={[{ runId, title: "页面研究", status: "completed", updatedAt: 1 }]}
+            onClose={onClose}
+            onSend={() => undefined}
+          />
+        </div>,
+      );
+
+      const trigger = screen.getByRole("button", { name: "工作台" });
+      await user.click(trigger);
+
+      const search = screen.getByRole("searchbox", { name: "搜索会话" });
+      await waitFor(() => expect(search).toHaveFocus());
+
+      // Press Escape inside the ConversationMenu dialog
+      fireEvent.keyDown(search, { key: "Escape" });
+
+      // Inner dialog closes, but outer panel onClose is NOT called
+      expect(onClose).not.toHaveBeenCalled();
+      expect(screen.queryByRole("dialog", { name: "工作台" })).not.toBeInTheDocument();
+    });
+  });
 });
