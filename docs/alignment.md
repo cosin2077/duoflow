@@ -364,3 +364,13 @@ WP3 浏览器补充证据（2026-10-28）：独立 coding 账号的 Chromium 155
 | WA-066 / 面板 role=dialog 与 Esc | `.wa-page-panel` 补齐 `role="dialog"`、`aria-label="Web Assist 面板"`、`aria-modal="false"`；ChatShell Esc 支持内层弹层阻断、输入法组合态（`isComposing` / `keyCode === 229`）过滤、输入框失焦优先；`PageAgentApp.test.tsx` 与 `ChatShell.test.tsx` 单测覆盖。 | 纯键盘操作与无头无障碍树验证通过；外部站点全屏态下的 Esc 优先级需跨页面实测。 |
 | WA-066 / 触屏消息动作 | `@media (hover: none)` 下 `.wa-message-actions` 常显；按钮热区由既有 36px（宽视口）与 44px（≤480px 窄视口）规则保障且 ≥28px；`tokens.test.ts` 覆盖样式规则断言，Playwright 模拟触屏视口完成截图与尺寸数值测量。 | 真实触控屏物理设备手感待后续回归。 |
 
+## R3-C 侧边栏设置与任务面板重构（2026-10，TAG=R3C）
+
+本节记录 R3-C 包（Q6/Q7）在原生侧栏的实现与验收边界：
+
+| 问题 / 对应区域 | 本轮行为与证据范围 | 尚待验收 |
+|---|---|---|
+| Q6 / 设置页启用开关遮挡与状态横幅 | 启用开关提升至设置页最顶层独立状态卡片（`.wa-extension-master-card`），位于 `.wa-settings-discovery` sticky 工具条之外且不参与 flex 收缩（`flex: none`，移除 `min-height: 0`）；标题动态显示「Web Assist 已启用/已关闭」，副文案提示「关闭后不注入页面、不响应快捷键」；侧栏挂载时跳过 `scrollIntoView` 避免偏移动画盖住开关；当扩展关闭时，对话页顶部展示提示横幅「Web Assist 已关闭 · 去开启」；e2e 320/400/600 宽度开关中心命中测试 100% 落在开关本身；`SettingsView.test.tsx`、`SidePanelApp.test.tsx` 单元覆盖。 | 跨 profile 实时同步与原生多窗口禁用同步。 |
+| Q7 / 任务 Tab 结构重构与双栏布局 | 1. 窄屏（< 600px）采用任务列表 ↔ 详情堆叠导航，进入详情顶部显示「‹ 全部任务」返回按钮；≥ 600px 采用响应式双栏布局（左侧列表 40%，右侧详情 60% 各自独立纵向滚动）。<br>2. 修复 sticky 偏移：移除 `.wa-side-panel .wa-surface-bar { top: 2.45rem }`，让 top 紧贴侧栏顶层（0px），`.wa-side-panel` 改为 flex column。<br>3. 详情操作按钮去污染：废弃宽泛的 `.wa-run-detail button` 后代选择器，改用显式类名（`.wa-run-actions`、`.wa-run-primary`、`.wa-run-secondary`、`.wa-run-back-button`），消除 32×32 正方形截断问题，“在对话中打开”等完整呈现。<br>4. 详情区移除 MessageList 嵌入，改为结果摘要区（展示最新模型回复前 6 行文本并支持「展开全文 / 收起」切换；无输出时展示中性空状态）；包含「在对话中打开」、「聚焦网页」、「停止」核心主操作。<br>5. 任务属性精简：移除无意义 Tab ID，替换为当前站点 host 与相对时间（如“刚刚”、“N分钟前”）；目标与模式字段采用网格自然换行与截断，URL 补充完整 tooltip。<br>6. 状态筛选：新增可点击的状态计数 Chip（「需确认」排在第一位并高亮，全部、进行中、已完成、失败），支持条件过滤与空状态提示。<br>由 `SidePanelApp.test.tsx`、`surfaces.test.tsx` 与 Playwright e2e 覆盖。 | 真实 Chrome 浏览器侧栏拖拽缩放边界下的手势响应。 |
+
+
