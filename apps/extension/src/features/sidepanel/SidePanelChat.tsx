@@ -16,6 +16,7 @@ import {
   useCallback,
   useContext,
   useEffect,
+  useId,
   useLayoutEffect,
   useMemo,
   useRef,
@@ -163,6 +164,7 @@ export function SidePanelChat({
     undefined,
   );
   const panelRef = useRef<HTMLElement>(null);
+  const targetDescriptionId = useId();
   const [contextHost, setContextHost] = useState<HTMLElement>();
   const [confirmation, setConfirmation] = useState<{
     target: FollowedTab;
@@ -1222,40 +1224,6 @@ export function SidePanelChat({
       {contextHost
         ? createPortal(
             <section className="wa-task-context" aria-label="任务上下文">
-              <span title={tab?.url}>
-                任务目标：{tab?.title || tab?.url || "未选择网页"}
-                {pageUnavailableHint ? (
-                  <span
-                    className="wa-sidepanel-unavailable"
-                    role="img"
-                    aria-label={pageUnavailableHint}
-                    title={pageUnavailableHint}
-                  >
-                    <CircleAlert aria-hidden="true" size={14} />
-                  </span>
-                ) : null}
-              </span>
-              {browsedTab?.id !== tab?.id && browsedTab ? (
-                <div>
-                  <span>正在浏览：{browsedTab.title || browsedTab.url || "其他网页"}</span>
-                  {isTargetLocked(session) || starting ? (
-                    <button type="button" onClick={focusTarget}>
-                      回到该页
-                    </button>
-                  ) : (
-                    <button
-                      type="button"
-                      disabled={editorStatus.current.busy}
-                      onClick={() => selectBrowsedTab()}
-                    >
-                      切换到当前网页
-                    </button>
-                  )}
-                </div>
-              ) : null}
-              {browsedTab?.id !== tab?.id && browsedTab && (isTargetLocked(session) || starting) ? (
-                <span>正在 {tab?.title || tab?.url || "目标"} 标签执行</span>
-              ) : null}
               {confirmation ? (
                 <section className="wa-editor-handoff-notice" aria-label="确认任务目标">
                   <span>当前浏览页面与任务目标不同，请确认执行页面。</span>
@@ -1299,8 +1267,39 @@ export function SidePanelChat({
             contextHost,
           )
         : null}
-      {handoff.readOnly ? <div role="status">正在页面编辑</div> : null}
       <ChatShell
+        variant="sidepanel"
+        targetChip={
+          <button
+            type="button"
+            className="wa-target-chip"
+            aria-label={isTargetLocked(session) || starting ? "回到该页" : "切换到当前网页"}
+            aria-describedby={targetDescriptionId}
+            title={tab?.url || "未选择网页"}
+            disabled={editorStatus.current.busy}
+            onClick={() =>
+              isTargetLocked(session) || starting ? focusTarget() : selectBrowsedTab()
+            }
+          >
+            <span id={targetDescriptionId} className="wa-sr-only">
+              任务目标：{pageLabel(tab)}
+            </span>
+            {tab?.url
+              ? (() => {
+                  try {
+                    return new URL(tab.url).hostname || pageLabel(tab);
+                  } catch {
+                    return pageLabel(tab);
+                  }
+                })()
+              : pageLabel(tab)}
+            {pageUnavailableHint ? (
+              <span role="img" aria-label={pageUnavailableHint} title={pageUnavailableHint}>
+                <CircleAlert aria-hidden="true" size={12} />
+              </span>
+            ) : null}
+          </button>
+        }
         starterTemplates={starterTemplates}
         onSaveStarterTemplates={
           hasChrome

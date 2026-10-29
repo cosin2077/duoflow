@@ -55,3 +55,18 @@ it("retains the current editor when viewing tasks and returning to chat", async 
   await user.click(screen.getByRole("button", { name: "对话" }));
   expect(screen.getByRole("textbox", { name: "草稿" })).toHaveValue("保留当前任务的草稿");
 });
+
+it("provides four named icon tabs and one settings entry", () => {
+  const { container } = render(
+    <ExtensionShell
+      defaultView="chat"
+      chat={<p>聊天</p>}
+      runs={<p>运行</p>}
+      source={<p>代码</p>}
+    />,
+  );
+  expect(screen.getAllByRole("button", { name: "打开设置" })).toHaveLength(1);
+  expect(screen.getByRole("button", { name: "对话" })).toHaveAttribute("aria-current", "page");
+  expect(container.querySelectorAll("nav > button")).toHaveLength(4);
+  expect(container.querySelector("nav > button span")).toBeNull();
+});
