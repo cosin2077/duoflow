@@ -3148,7 +3148,7 @@ it("keeps native sidepanel chrome compact and cleans the title", async () => {
       onOpenSettings={vi.fn()}
     />,
   );
-  expect(screen.getByRole("heading")).toHaveTextContent("页面摘要这是测试");
+  expect(screen.getByRole("heading").textContent).toBe("页面摘要这是测试");
   expect(container.querySelector(".wa-chat-mark")).toBeNull();
   expect(screen.queryByRole("button", { name: "最大化对话面板" })).toBeNull();
   expect(screen.queryByRole("button", { name: "关闭 Web Assist" })).toBeNull();
