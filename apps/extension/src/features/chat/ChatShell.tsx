@@ -408,6 +408,17 @@ export function ChatShell({
   const sidepanel = variant === "sidepanel";
   const actionsHost = useContext(SidePanelActionsContext);
   const displayTitle = sidepanel ? title.replace(/^[\s#*>_`~+-]+/, "").trim() || "新会话" : title;
+  const newConversationButton = (
+    <button
+      type="button"
+      className="wa-header-button"
+      aria-label="新建会话"
+      title="新建会话"
+      onClick={onNewConversation}
+    >
+      <WebAssistIcon name="plus" aria-hidden="true" />
+    </button>
+  );
   const headerActions = (
     <div className="wa-header-actions">
       {!sidepanel && onContinueElsewhere && continueLabel ? (
@@ -422,6 +433,7 @@ export function ChatShell({
           <ArrowRightLeft size={16} aria-hidden="true" />
         </button>
       ) : null}
+      {sidepanel ? newConversationButton : null}
       <ConversationMenu
         triggerLabel={sidepanel ? "历史" : "工作台"}
         closeRequest={libraryCloseRequest}
@@ -462,15 +474,7 @@ export function ChatShell({
         onOpenClipConversation={onOpenClipConversation}
         onDeleteClip={onDeleteClip}
       />
-      <button
-        type="button"
-        className="wa-header-button"
-        aria-label="新建会话"
-        title="新建会话"
-        onClick={onNewConversation}
-      >
-        <WebAssistIcon name="plus" aria-hidden="true" />
-      </button>
+      {!sidepanel ? newConversationButton : null}
       <ActionMenu label="更多对话操作" inline={!sidepanel}>
         {sidepanel && onContinueElsewhere && continueLabel ? (
           <button

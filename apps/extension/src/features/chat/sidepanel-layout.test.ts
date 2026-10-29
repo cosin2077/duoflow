@@ -58,6 +58,10 @@ describe("sidepanel narrow geometry (source CSS, real Chromium)", () => {
             headerButtons: [...document.querySelectorAll("nav button, header button")].map(
               (el) => el.getBoundingClientRect().right,
             ),
+            headerActionSizes: [...document.querySelectorAll("nav button")].map((el) => ({
+              width: el.getBoundingClientRect().width,
+              height: el.getBoundingClientRect().height,
+            })),
             rows: new Set(
               [...tray.children].map((el) => Math.round(el.getBoundingClientRect().top)),
             ).size,
@@ -72,6 +76,8 @@ describe("sidepanel narrow geometry (source CSS, real Chromium)", () => {
         expect(result.header.height + result.nav.height).toBeLessThanOrEqual(80);
         expect(result.header.top).toBe(result.nav.bottom);
         expect(result.headerButtons.every((right) => right <= width)).toBe(true);
+        expect(result.headerActionSizes).toHaveLength(7);
+        expect(result.headerActionSizes.every((r) => r.width === 32 && r.height === 32)).toBe(true);
         expect(result.overflow).toBe(false);
         expect(result.tray.right).toBeLessThanOrEqual(width);
         expect(result.composer.right).toBeLessThanOrEqual(width);

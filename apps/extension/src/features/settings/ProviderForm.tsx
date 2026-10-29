@@ -511,9 +511,7 @@ export function ProviderForm({
             data-provider-field="true"
             data-provider-site-key="apiKey"
             data-site-draft-pending={pendingSiteDraftKeys.includes("apiKey") ? "1" : undefined}
-            placeholder={
-              clearApiKey ? "已清除，保存后生效" : profile?.apiKey ? "已配置，留空保留" : "未配置"
-            }
+            placeholder={clearApiKey ? "已清除，保存后生效" : profile?.apiKey ? "已配置" : "未配置"}
             {...register("apiKey", {
               onChange: () => {
                 if (clearApiKeyRef.current) {

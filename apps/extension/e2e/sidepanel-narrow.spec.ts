@@ -58,6 +58,30 @@ test("native extension page keeps header, attachments, settings and tasks inside
     });
     expect(geometry.height).toBeLessThanOrEqual(80);
     expect(geometry.gap).toBe(0);
+    const controls = await nav
+      .locator(":scope > button, .wa-header-actions > button, .wa-header-actions > div > button")
+      .evaluateAll((buttons) =>
+        buttons.map((button) => ({
+          name: button.getAttribute("aria-label"),
+          width: button.getBoundingClientRect().width,
+          height: button.getBoundingClientRect().height,
+          left: button.getBoundingClientRect().left,
+        })),
+      );
+    expect(controls).toHaveLength(7);
+    expect(controls.every((control) => control.width === 32 && control.height === 32)).toBe(true);
+    expect(controls.map((control) => control.name)).toEqual([
+      "对话",
+      "打开设置",
+      "任务",
+      "源码",
+      "新建会话",
+      "历史",
+      "更多对话操作",
+    ]);
+    expect(controls.map((control) => control.left)).toEqual(
+      controls.map((control) => control.left).sort((a, b) => a - b),
+    );
     await nav.getByRole("button", { name: "打开设置" }).click();
     await expect(panel.locator(".wa-settings-sidepanel")).toBeVisible();
     await assertViewport(panel);
@@ -102,6 +126,7 @@ test("native extension page keeps header, attachments, settings and tasks inside
     await assertViewport(panel);
     const bounds = await panel.locator(".wa-conversation-popover").boundingBox();
     expect(bounds?.x).toBeGreaterThanOrEqual(0);
+    expect(bounds && Math.round(bounds.x + bounds.width)).toBe(width - 8);
   }
   await panel.getByRole("button", { name: "关闭工作台" }).click();
   const removers = panel.getByRole("button", { name: /^移除附件 /u });
@@ -132,4 +157,40 @@ test("native extension page keeps header, attachments, settings and tasks inside
     .click();
   await expect(panel.getByRole("button", { name: "停止当前任务", exact: true })).toHaveCount(0);
   delete providerServer.agentResponder;
+});
+
+test("320px configured API Key placeholder is fully readable", async ({
+  extension,
+  providerServer,
+}, testInfo) => {
+  await extension.configureProvider(providerServer.primaryUrl);
+  const panel = await extension.openExtensionPage("sidepanel.html");
+  await panel.setViewportSize({ width: 320, height: 820 });
+  await panel
+    .getByRole("navigation", { name: "Web Assist 导航" })
+    .getByRole("button", { name: "打开设置", exact: true })
+    .click();
+  const key = panel.locator("#wa-provider-api-key");
+  await expect(key).toBeVisible();
+  const metrics = await key.evaluate((input: HTMLInputElement) => {
+    const style = getComputedStyle(input);
+    const canvas = document.createElement("canvas");
+    const context = canvas.getContext("2d");
+    if (!context) throw new Error("Canvas text measurement unavailable");
+    context.font = style.font;
+    const spacing = Number.parseFloat(style.letterSpacing) || 0;
+    return {
+      placeholder: input.placeholder,
+      text:
+        context.measureText(input.placeholder).width +
+        Math.max(0, input.placeholder.length - 1) * spacing,
+      available:
+        input.clientWidth -
+        Number.parseFloat(style.paddingLeft) -
+        Number.parseFloat(style.paddingRight),
+    };
+  });
+  expect(metrics.placeholder).toBe("已配置");
+  expect(metrics.text).toBeLessThanOrEqual(metrics.available);
+  await key.screenshot({ path: testInfo.outputPath("key-320.png") });
 });
