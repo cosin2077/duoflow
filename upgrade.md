@@ -346,3 +346,16 @@
 - WA-043：新增 `entrypoints/welcome/**` 欢迎页（独立 CSS），`onInstalled(reason === "install")` 时打开；内联模型配置复用 `settings.provider.save/test` 通道；三个示例任务复制指令并打开侧栏；说明调试黄条。属原生新增，油猴无此页。
 - WA-011（说明文案部分）：「浏览器控制」权限说明与欢迎页均解释调试黄条（任务结束或空闲约 30 秒自动消失）；attach/detach 行为由 WP3 完成。
 
+### WP8-B 无障碍（2026-10）
+
+1. **WA-066 按钮可读名称全量收敛**：
+   - 经 TypeScript AST 全量扫描 `apps/extension/src` 76 个业务 tsx/jsx 源码文件，总计 303 个 `<button>` 元素。
+   - 早期审计（REPORT 粗扫 13 个）系将 JSX 动态条件文字表达式（如 `{busy ? ... : ...}`、`{PROVIDER_ONBOARDING_ACTION}`）误判为无文本。重新扫描确认无任何遗漏可访问名称的按钮（缺失数为 0）。
+   - 新增 `scripts/check-button-accessible-names.mjs` 及单测接入 `pnpm test:scripts`，作为 CI 门禁永久防止无名称按钮回退。
+2. **WA-066 页内面板无障碍语义与非模态声明**：
+   - 页内面板容器 `.wa-page-panel` 根节点补齐 `role="dialog"`、`aria-label="Web Assist 面板"` 与 `aria-modal="false"`，明确非模态浮动面板语义，避免读屏器焦点陷阱。
+   - `ChatShell` 精细化 Escape 处理：区分内层弹层/菜单（如工作台 `ConversationMenu`、首屏预设模板 `StarterTemplatesDialog`、操作菜单 `ActionMenu`）与外层面板；输入框非空先失焦（保持与油猴基线一致）；输入法组合态（IME composing）不触发关闭；仅在无更内层阻断时关闭外层面板。
+3. **WA-066 触屏常显消息动作与热区保障**：
+   - 在 `@media (hover: none)` 下，消息动作栏 `.wa-message-actions` 常显（`opacity: 1; visibility: visible`），避免触屏无悬停导致动作不可用；动作按钮热区保障不小于 28px（实测 36px/44px），使用设计系统 token，不影响桌面端 hover 交互。
+
+
