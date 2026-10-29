@@ -534,9 +534,10 @@ describe("SidePanelChat", () => {
     );
     expect(await screen.findByText("结果")).toBeVisible();
     const input = await screen.findByRole("textbox", { name: "给 Agent 的指令" });
-    const context = screen.getByRole("region", { name: "任务上下文" });
-    expect(context.parentElement?.nextElementSibling).toHaveClass("wa-chat-composer-slot");
+    expect(screen.queryByRole("region", { name: "任务上下文" })).toBeNull();
     await user.type(input, "继续之前的任务{Enter}");
+    const context = await screen.findByRole("region", { name: "任务上下文" });
+    expect(context.parentElement?.nextElementSibling).toHaveClass("wa-chat-composer-slot");
     expect(start).not.toHaveBeenCalled();
     await user.click(await screen.findByRole("button", { name: /在.*example.test.*上执行/u }));
     await waitFor(() => expect(start).toHaveBeenCalledOnce());

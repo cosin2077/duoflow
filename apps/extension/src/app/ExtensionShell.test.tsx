@@ -3,6 +3,7 @@ import { cleanup, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, expect, it, vi } from "vitest";
 
+import { ChatShell } from "../features/chat/ChatShell";
 import { ExtensionShell } from "./ExtensionShell";
 
 afterEach(() => {
@@ -69,4 +70,33 @@ it("provides four named icon tabs and one settings entry", () => {
   expect(screen.getByRole("button", { name: "对话" })).toHaveAttribute("aria-current", "page");
   expect(container.querySelectorAll("nav > button")).toHaveLength(4);
   expect(container.querySelector("nav > button span")).toBeNull();
+});
+
+it("ports chat actions beside the tabs and opens history from the title", async () => {
+  const { container } = render(
+    <ExtensionShell
+      defaultView="chat"
+      chat={
+        <ChatShell
+          variant="sidepanel"
+          title="## 页面摘要"
+          messages={[]}
+          status="created"
+          onSend={vi.fn()}
+          onClose={vi.fn()}
+          onToggleMaximized={vi.fn()}
+          onOpenSettings={vi.fn()}
+        />
+      }
+      runs={<p>运行</p>}
+      source={<p>源码</p>}
+    />,
+  );
+  const nav = screen.getByRole("navigation");
+  expect(nav).toContainElement(screen.getByRole("button", { name: "新建会话" }));
+  expect(nav).toContainElement(screen.getByRole("button", { name: "历史" }));
+  expect(screen.getAllByRole("button", { name: "打开设置" })).toHaveLength(1);
+  expect(container.querySelector(".wa-chat-header .wa-header-actions")).toBeNull();
+  await userEvent.setup().click(screen.getByRole("button", { name: "会话标题：打开历史与重命名" }));
+  expect(screen.getByRole("dialog", { name: "工作台" })).toBeVisible();
 });

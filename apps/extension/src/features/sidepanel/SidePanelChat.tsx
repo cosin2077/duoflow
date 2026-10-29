@@ -240,6 +240,7 @@ export function SidePanelChat({
   }, [browsedTab?.id, configuration, readinessRevision, request, settingsRevision]);
   const drafts = draftSource ?? chromeConversationDraftSource;
   const artifacts = artifactSource ?? chromeArtifactSource;
+  const loadArtifact = useCallback((id: string) => artifacts.get(id), [artifacts]);
   const draftController = useMemo(
     () => new ConversationDraftController(drafts, artifacts),
     [drafts, artifacts],
@@ -1221,7 +1222,7 @@ export function SidePanelChat({
           </button>
         </div>
       ) : null}
-      {contextHost
+      {contextHost && (confirmation || retarget || retargetNotice || isUnavailableError(error))
         ? createPortal(
             <section className="wa-task-context" aria-label="任务上下文">
               {confirmation ? (
@@ -1268,6 +1269,7 @@ export function SidePanelChat({
           )
         : null}
       <ChatShell
+        onLoadArtifact={loadArtifact}
         variant="sidepanel"
         targetChip={
           <button
