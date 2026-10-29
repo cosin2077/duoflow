@@ -45,43 +45,59 @@ export function checkButtonAccessibleNames(options = {}) {
       return sourceFile.getLineAndCharacterOfPosition(pos).line + 1;
     }
 
+    function isAriaHidden(node) {
+      const opening = ts.isJsxElement(node) ? node.openingElement : node;
+      return opening.attributes.properties.some(
+        (attr) =>
+          ts.isJsxAttribute(attr) &&
+          attr.name.getText(sourceFile) === "aria-hidden" &&
+          attr.initializer !== undefined &&
+          attr.initializer.getText(sourceFile).includes("true"),
+      );
+    }
+
+    /**
+     * Only real rendered text counts. Two things must NOT count:
+     *  - attributes of child elements (`<Square size={15} />` is an icon, not text),
+     *  - anything inside an aria-hidden subtree (decorative icons).
+     * Otherwise a nameless icon-only button passes because `{15}` looked like a text expression.
+     */
     function hasVisibleText(node) {
-      let found = false;
-      function check(n) {
-        if (found) return;
-        if (ts.isJsxText(n)) {
-          if (n.getText(sourceFile).trim().length > 0) {
-            found = true;
-            return;
-          }
-        } else if (ts.isJsxExpression(n) && n.expression) {
-          const expr = n.expression;
+      if (!node.children) return false;
+      for (const child of node.children) {
+        if (ts.isJsxText(child)) {
+          if (child.getText(sourceFile).trim().length > 0) return true;
+          continue;
+        }
+        if (ts.isJsxExpression(child)) {
+          if (!child.expression) continue;
+          const expr = child.expression;
+          // Bare `{name}` renders text; an inline element is checked by its own children.
           if (
             !ts.isJsxElement(expr) &&
             !ts.isJsxSelfClosingElement(expr) &&
             !ts.isJsxFragment(expr)
           ) {
-            // It is an expression yielding text or content
-            found = true;
-            return;
+            return true;
           }
-          check(expr);
-        } else if (ts.isJsxElement(n)) {
-          // If it contains a child element like <span>...</span>, check inside
-          for (const child of n.children) {
-            check(child);
+          if (ts.isJsxSelfClosingElement(expr)) continue;
+          if (isAriaHidden(expr)) continue;
+          if (ts.isJsxElement(expr) || ts.isJsxFragment(expr)) {
+            for (const inner of expr.children) {
+              if (ts.isJsxText(inner) && inner.getText(sourceFile).trim().length > 0) return true;
+              if (ts.isJsxExpression(inner) && inner.expression) return true;
+            }
           }
-        } else {
-          ts.forEachChild(n, check);
+          continue;
         }
-      }
-
-      if (node.children) {
-        for (const child of node.children) {
-          check(child);
+        // Child element: its own attributes are not text, and aria-hidden children are silent.
+        if (ts.isJsxElement(child) || ts.isJsxFragment(child)) {
+          if (isAriaHidden(child)) continue;
+          if (hasVisibleText(child)) return true;
         }
+        // Self-closing child element (icon component): renders no text of its own.
       }
-      return found;
+      return false;
     }
 
     function inspectButton(node, isSelfClosing) {
