@@ -1,5 +1,7 @@
 import { FileText, X } from "lucide-react";
+import { useEffect, useState } from "react";
 import type { StoredArtifact } from "../../platform/storage/database";
+import type { ResolvedArtifact } from "../artifacts/service";
 
 export const pastedTextAttachmentThreshold = 4_000;
 
@@ -29,8 +31,10 @@ export function clipboardAttachmentFiles(clipboardData: DataTransfer | null): Fi
 export function AttachmentTray({
   artifacts,
   onRemove,
+  onLoad,
 }: {
   artifacts: readonly StoredArtifact[];
+  onLoad?: ((id: string) => Promise<ResolvedArtifact>) | undefined;
   onRemove(id: StoredArtifact["id"]): void;
 }) {
   if (artifacts.length === 0) return null;
@@ -38,7 +42,7 @@ export function AttachmentTray({
     <ul className="wa-attachment-tray" aria-label="待发送附件">
       {artifacts.map((artifact) => (
         <li key={artifact.id}>
-          <FileText aria-hidden="true" size={14} />
+          <AttachmentThumbnail artifact={artifact} onLoad={onLoad} />
           <span title={artifact.name}>{artifact.name ?? "未命名附件"}</span>
           <button
             type="button"
@@ -50,5 +54,37 @@ export function AttachmentTray({
         </li>
       ))}
     </ul>
+  );
+}
+
+function AttachmentThumbnail({
+  artifact,
+  onLoad,
+}: {
+  artifact: StoredArtifact;
+  onLoad?: ((id: string) => Promise<ResolvedArtifact>) | undefined;
+}) {
+  const [url, setUrl] = useState<string>();
+  useEffect(() => {
+    setUrl(undefined);
+    if (!artifact.mimeType.startsWith("image/") || !onLoad) return;
+    let active = true;
+    let objectUrl: string | undefined;
+    void onLoad(artifact.id)
+      .then(({ blob }) => {
+        if (!active) return;
+        objectUrl = URL.createObjectURL(blob);
+        setUrl(objectUrl);
+      })
+      .catch(() => undefined);
+    return () => {
+      active = false;
+      if (objectUrl) URL.revokeObjectURL(objectUrl);
+    };
+  }, [artifact.id, artifact.mimeType, onLoad]);
+  return url ? (
+    <img src={url} alt={artifact.name ?? "图片附件"} width={40} height={40} />
+  ) : (
+    <FileText aria-hidden="true" size={20} />
   );
 }
