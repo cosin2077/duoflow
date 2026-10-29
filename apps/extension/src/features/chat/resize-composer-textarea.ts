@@ -16,8 +16,9 @@ export function resizeComposerTextarea(input: HTMLTextAreaElement) {
           ? (lineHeightValue * fontSize) / 100
           : lineHeightValue * fontSize;
   const borderHeight = pixels(style.borderTopWidth) + pixels(style.borderBottomWidth);
+  // R3-A/Q1: the carded composer grows to about 8 lines, then scrolls inside the card.
   const contentMaxHeight = Math.ceil(
-    lineHeight * 4 + pixels(style.paddingTop) + pixels(style.paddingBottom) + borderHeight,
+    lineHeight * 8 + pixels(style.paddingTop) + pixels(style.paddingBottom) + borderHeight,
   );
   const declaredMaxHeight = pixels(style.maxHeight, Number.POSITIVE_INFINITY);
   const maxHeight = Math.max(40, Math.min(contentMaxHeight, declaredMaxHeight));

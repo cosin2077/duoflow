@@ -1394,6 +1394,74 @@ export function SidePanelChat({
           }, "无法删除会话")
         }
         confirmStop
+        // R3-A/Q4: the side panel never wired edit/regenerate/fork, so "保存并重新生成" closed
+        // the editor without any new model request. Mirror the page-panel wiring: restart the
+        // run from the edited message (backend truncates the messages after it).
+        onEdit={(message, prompt) => {
+          const current = sessionRef.current;
+          if (!current || !source) return false;
+          const targetTabId = current.run.target?.tabId;
+          if (
+            targetTabId !== undefined &&
+            tabRef.current?.id !== undefined &&
+            targetTabId !== tabRef.current.id
+          ) {
+            setError("请切回任务网页后再编辑或重新生成");
+            return false;
+          }
+          return source
+            .restart(current.run.id, message.id, { action: "edit", prompt })
+            .then((snapshot) => {
+              sessionRef.current = snapshot;
+              setSession(snapshot);
+              rememberRun(snapshot.run.id);
+              if (tabRef.current?.id !== undefined) void refreshHistory(tabRef.current.id);
+              return true;
+            })
+            .catch((cause: unknown) => {
+              setError(errorText(cause, "无法编辑并重新生成"));
+              return false;
+            });
+        }}
+        onRegenerate={(message) => {
+          const cur = sessionRef.current;
+          if (!cur || !source) return false;
+          const targetTabId = cur.run.target?.tabId;
+          if (
+            targetTabId !== undefined &&
+            tabRef.current?.id !== undefined &&
+            targetTabId !== tabRef.current.id
+          ) {
+            setError("请切回任务网页后再编辑或重新生成");
+            return false;
+          }
+          return source
+            .restart(cur.run.id, message.id, { action: "regenerate" })
+            .then((snapshot) => {
+              sessionRef.current = snapshot;
+              setSession(snapshot);
+              rememberRun(snapshot.run.id);
+              if (tabRef.current?.id !== undefined) void refreshHistory(tabRef.current.id);
+              return true;
+            })
+            .catch((cause: unknown) => {
+              setError(errorText(cause, "无法重新生成回复"));
+              return false;
+            });
+        }}
+        onFork={(message) => {
+          const current = sessionRef.current;
+          if (!current || !source) return;
+          source
+            .fork(current.run.id, message.id)
+            .then((snapshot) => {
+              sessionRef.current = snapshot;
+              setSession(snapshot);
+              rememberRun(snapshot.run.id);
+              if (tabRef.current?.id !== undefined) void refreshHistory(tabRef.current.id);
+            })
+            .catch((cause: unknown) => setError(errorText(cause, "无法分叉会话")));
+        }}
         onStop={
           session
             ? () => {

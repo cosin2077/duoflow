@@ -33,26 +33,40 @@ describe("resizeComposerTextarea", () => {
     textarea.remove();
   });
 
-  it("caps content at four computed lines and enables scrolling", () => {
-    const textarea = createTextarea(140);
+  it("caps content at eight computed lines and enables scrolling", () => {
+    // R3-A/Q1: the card holds about 8 lines before scrolling inside itself.
+    const textarea = createTextarea(400);
     textarea.value = "x";
 
     resizeComposerTextarea(textarea);
 
-    expect(textarea.style.height).toBe("90px");
+    expect(textarea.style.height).toBe("170px");
     expect(textarea.style.overflowY).toBe("auto");
     textarea.remove();
   });
 
+  it("grows up to the cap without scrolling while the content fits", () => {
+    const textarea = createTextarea(120);
+    textarea.value = "x";
+
+    resizeComposerTextarea(textarea);
+
+    expect(textarea.style.height).toBe("122px");
+    expect(textarea.style.overflowY).toBe("hidden");
+    textarea.remove();
+  });
+
   it("recomputes its cap for responsive font and line-height styles", () => {
-    const textarea = createTextarea(140);
+    const textarea = createTextarea(400);
     textarea.value = "x";
     textarea.style.fontSize = "16px";
     textarea.style.lineHeight = "24px";
 
     resizeComposerTextarea(textarea);
 
-    expect(textarea.style.height).toBe("106px");
+    // 8 * 24px line-height + 8px padding + 2px border.
+    expect(textarea.style.height).toBe("202px");
+    expect(textarea.style.overflowY).toBe("auto");
     textarea.remove();
   });
 });

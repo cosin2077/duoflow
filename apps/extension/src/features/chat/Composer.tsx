@@ -4,7 +4,7 @@ import type {
   ConversationId,
   RunMode,
 } from "@web-assist/contracts";
-import { Square, Telescope } from "lucide-react";
+import { ArrowUp, Square, Telescope } from "lucide-react";
 import {
   type FormEvent,
   type KeyboardEvent,
@@ -102,16 +102,23 @@ function ComposerSession({
   const runningLabel = taskState === "approval" ? "等待确认" : "任务运行中";
   const statusOnly =
     stopping || ((running || taskState === "approval") && (!hasText || attachments.length > 0));
-  // Round 4: the running status is plain text plus a separate stop icon. One big button that
-  // looked like a status but stopped the task on click was the actual UX-015 complaint. Without
-  // a stop handler there is nothing to separate, so the disabled status button stays.
-  const statusWithStop =
-    statusOnly &&
-    !stopping &&
-    running &&
-    !autoSteering &&
-    taskState !== "approval" &&
-    onStop !== undefined;
+  // R3-A/Q2: while a run is active the stop control always stays visible in the composer. It is
+  // the left half of the right-side capsule (reference: user-stop-capsule-ref.png); the status
+  // text is a plain span so a stray click on it can never end the task (UX-015).
+  const capsuleStatus =
+    onStop === undefined
+      ? undefined
+      : stopping
+        ? "正在停止"
+        : taskState === "approval"
+          ? "等待确认"
+          : running && statusOnly
+            ? runningLabel
+            : autoSteering && !hasText && attachments.length === 0
+              ? "判断中"
+              : undefined;
+  const stopVisible =
+    onStop !== undefined && (running || autoSteering || taskState === "approval" || stopping);
   // WA-023: an empty send does nothing, so it must not look actionable.
   const canSubmit = hasText || attachments.length > 0;
   useLayoutEffect(() => {
@@ -334,16 +341,6 @@ function ComposerSession({
 
   return (
     <form className="wa-composer" onSubmit={handleSubmit}>
-      <AttachmentTray
-        artifacts={attachments}
-        onRemove={(artifactId) =>
-          void draftController
-            .removeAttachment(conversationId, artifactId)
-            .catch((error: unknown) =>
-              setAttachmentError(error instanceof Error ? error.message : "无法移除附件"),
-            )
-        }
-      />
       {attachmentError ? <p className="wa-attachment-error">{attachmentError}</p> : null}
       {showCommandHelp ? (
         <div className="wa-command-help" role="status">
@@ -355,6 +352,16 @@ function ComposerSession({
         {running ? "给 Agent 的补充指令" : "给 Agent 的指令"}
       </label>
       <div className="wa-composer-card">
+        <AttachmentTray
+          artifacts={attachments}
+          onRemove={(artifactId) =>
+            void draftController
+              .removeAttachment(conversationId, artifactId)
+              .catch((error: unknown) =>
+                setAttachmentError(error instanceof Error ? error.message : "无法移除附件"),
+              )
+          }
+        />
         <textarea
           ref={composerInput}
           id="wa-agent-composer"
@@ -379,20 +386,20 @@ function ComposerSession({
           }}
         />
         <div className="wa-composer-toolbar">
-          <label className="wa-icon-button wa-attach-button" title="添加附件">
-            <WebAssistIcon name="paperclip" aria-hidden="true" />
-            <input
-              ref={fileInput}
-              type="file"
-              multiple
-              aria-label="添加附件"
-              onChange={(event) => {
-                addFiles([...(event.currentTarget.files ?? [])]);
-              }}
-            />
-          </label>
           <fieldset className="wa-composer-actions">
             <legend className="wa-sr-only">消息发送选项</legend>
+            <label className="wa-icon-button wa-attach-button" title="添加附件">
+              <WebAssistIcon name="paperclip" aria-hidden="true" />
+              <input
+                ref={fileInput}
+                type="file"
+                multiple
+                aria-label="添加附件"
+                onChange={(event) => {
+                  addFiles([...(event.currentTarget.files ?? [])]);
+                }}
+              />
+            </label>
             <button
               type="button"
               className={`wa-deep-research-toggle${researchArmed ? " is-armed" : ""}`}
@@ -417,123 +424,110 @@ function ComposerSession({
               }
               onSaving={setPermissionSaving}
             />
-            <fieldset className="wa-submit-group" data-task-state={taskState}>
-              <legend className="wa-sr-only">任务操作</legend>
-              {onStop &&
-              !statusWithStop &&
-              (running || autoSteering || taskState === "approval") ? (
-                <button
-                  type="button"
-                  className="wa-icon-button wa-stop-button"
-                  aria-label={
-                    stopping ? "停止中" : autoSteering ? "停止 Auto Steering" : "停止当前任务"
-                  }
-                  title={
-                    stopping ? "正在停止" : autoSteering ? "停止 Auto Steering" : "停止当前任务"
-                  }
-                  disabled={stopping || disabled}
-                  onClick={onStop}
-                >
-                  <Square aria-hidden="true" size={15} fill="currentColor" strokeWidth={0} />
-                </button>
-              ) : null}
-              {statusWithStop ? (
-                <>
-                  {/* Same visual slot as before, but plain status text: the stop action is the
-                      separate icon button next to it, so a stray click cannot end the task. */}
-                  <span className="wa-send-button wa-submit-status" role="status">
-                    {runningLabel}
-                  </span>
-                  {onStop ? (
-                    <button
-                      className="wa-icon-button wa-stop-button"
-                      type="button"
-                      aria-label="停止当前任务"
-                      title="停止当前任务"
-                      disabled={disabled}
-                      onClick={onStop}
-                    >
-                      <Square aria-hidden="true" size={15} fill="currentColor" strokeWidth={0} />
-                    </button>
-                  ) : null}
-                </>
-              ) : (
-                <>
-                  {running &&
-                  !autoSteering &&
-                  !stopping &&
-                  hasText &&
-                  attachments.length === 0 &&
-                  onSteer ? (
-                    <button
-                      className="wa-steer-button"
-                      type="button"
-                      aria-label="立即插话：打断当前步骤并按新指令调整"
-                      title="立即插话（Ctrl/⌘+Enter）· 排队则等当前任务结束后再运行"
-                      disabled={disabled || pendingAttachments > 0}
-                      onClick={steerNow}
-                    >
-                      插话
-                    </button>
-                  ) : null}
-                  <button
-                    className={`wa-send-button${statusOnly ? " wa-submit-status" : ""}`}
-                    type="submit"
-                    disabled={
-                      stopping ||
-                      permissionSaving ||
-                      disabled ||
-                      (!running && pendingAttachments > 0) ||
-                      ((running || taskState === "approval") &&
-                        (!hasText || attachments.length > 0)) ||
-                      (autoSteering && !hasText && attachments.length === 0) ||
-                      (!running && !autoSteering && !canSubmit)
-                    }
-                    aria-label={
-                      stopping
-                        ? "任务正在停止"
-                        : autoSteering
-                          ? hasText || attachments.length > 0
-                            ? "Auto Steering 运行中，发送新指令"
-                            : "自动续跑判断中"
-                          : (running || taskState === "approval") &&
-                              (!hasText || attachments.length > 0)
-                            ? runningLabel
-                            : running
-                              ? "加入待运行队列"
-                              : "发送指令"
-                    }
-                    title={
-                      stopping
-                        ? "任务正在停止"
-                        : autoSteering
-                          ? hasText || attachments.length > 0
-                            ? "Auto Steering 运行中，发送新指令"
-                            : "自动续跑判断中"
-                          : (running || taskState === "approval") &&
-                              (!hasText || attachments.length > 0)
-                            ? runningLabel
-                            : running
-                              ? "加入待运行队列"
-                              : "发送指令"
-                    }
-                  >
-                    {stopping
-                      ? "正在停止"
-                      : autoSteering
-                        ? hasText || attachments.length > 0
-                          ? "调整 ↵"
-                          : "判断中"
-                        : (running || taskState === "approval") &&
-                            (!hasText || attachments.length > 0)
-                          ? runningLabel
-                          : running && hasText
-                            ? "排队 ↵"
-                            : "发送"}
-                  </button>
-                </>
-              )}
-            </fieldset>
+          </fieldset>
+          <div className="wa-composer-toolbar-spacer" aria-hidden="true" />
+          <fieldset className="wa-submit-group" data-task-state={taskState}>
+            <legend className="wa-sr-only">任务操作</legend>
+            {stopVisible ? (
+              <button
+                type="button"
+                className="wa-icon-button wa-stop-button"
+                aria-label={
+                  stopping ? "停止中" : autoSteering ? "停止 Auto Steering" : "停止当前任务"
+                }
+                title={
+                  stopping ? "正在停止" : autoSteering ? "停止 Auto Steering" : "停止当前任务"
+                }
+                disabled={stopping || disabled}
+                onClick={onStop}
+              >
+                <Square aria-hidden="true" size={15} fill="currentColor" strokeWidth={0} />
+              </button>
+            ) : null}
+            {capsuleStatus ? (
+              <>
+                {stopVisible ? <span className="wa-capsule-divider" aria-hidden="true" /> : null}
+                {/* Plain status, not a button: clicking it must never stop the task. */}
+                <span className="wa-submit-status" role="status">
+                  {capsuleStatus}
+                </span>
+              </>
+            ) : null}
+            {running &&
+            !autoSteering &&
+            !stopping &&
+            hasText &&
+            attachments.length === 0 &&
+            onSteer ? (
+              <button
+                className="wa-steer-button"
+                type="button"
+                aria-label="立即插话：打断当前步骤并按新指令调整"
+                title="立即插话（Ctrl/⌘+Enter）· 排队则等当前任务结束后再运行"
+                disabled={disabled || pendingAttachments > 0}
+                onClick={steerNow}
+              >
+                插话
+              </button>
+            ) : null}
+            {capsuleStatus ? null : (
+              <button
+                className={`wa-send-button${statusOnly ? " wa-submit-status" : ""}`}
+                type="submit"
+                disabled={
+                  stopping ||
+                  permissionSaving ||
+                  disabled ||
+                  (!running && pendingAttachments > 0) ||
+                  ((running || taskState === "approval") &&
+                    (!hasText || attachments.length > 0)) ||
+                  (autoSteering && !hasText && attachments.length === 0) ||
+                  (!running && !autoSteering && !canSubmit)
+                }
+                aria-label={
+                  stopping
+                    ? "任务正在停止"
+                    : autoSteering
+                      ? hasText || attachments.length > 0
+                        ? "Auto Steering 运行中，发送新指令"
+                        : "自动续跑判断中"
+                      : (running || taskState === "approval") &&
+                          (!hasText || attachments.length > 0)
+                        ? runningLabel
+                        : running
+                          ? "加入待运行队列"
+                          : "发送指令"
+                }
+                title={
+                  stopping
+                    ? "任务正在停止"
+                    : autoSteering
+                      ? hasText || attachments.length > 0
+                        ? "Auto Steering 运行中，发送新指令"
+                        : "自动续跑判断中"
+                      : (running || taskState === "approval") &&
+                          (!hasText || attachments.length > 0)
+                        ? runningLabel
+                        : running
+                          ? "加入待运行队列"
+                          : "发送指令"
+                }
+              >
+                <ArrowUp aria-hidden="true" size={15} />
+                {stopping
+                  ? "正在停止"
+                  : autoSteering
+                    ? hasText || attachments.length > 0
+                      ? "调整 ↵"
+                      : "判断中"
+                    : (running || taskState === "approval") &&
+                        (!hasText || attachments.length > 0)
+                      ? runningLabel
+                      : running && hasText
+                        ? "排队 ↵"
+                        : "发送"}
+              </button>
+            )}
           </fieldset>
         </div>
       </div>

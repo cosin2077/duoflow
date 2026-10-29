@@ -1,5 +1,5 @@
 import type { RunMode } from "@web-assist/contracts";
-import { Eye, Play, Settings, Shield } from "lucide-react";
+import { Eye, Settings, Shield, Zap } from "lucide-react";
 import { useState } from "react";
 import { ActionMenu } from "./ActionMenu";
 
@@ -27,7 +27,8 @@ const options = [
     mode: "autonomous",
     label: "自动执行",
     description: "允许主 Agent 自动执行提交、写入和代码；部分原生能力仍需确认",
-    Icon: Play,
+    // Zap, not Play: the triangle read as a media "play/pause" control (R3-A/Q2).
+    Icon: Zap,
   },
 ] as const;
 export function ConversationPermission({

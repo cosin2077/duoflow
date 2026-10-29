@@ -1193,3 +1193,93 @@ it("recovers when the handoff port drops and keeps clickable exits for reconnect
     cleanup();
   }
 });
+
+describe("SidePanelChat edit and regenerate wiring", () => {
+  /** The reported bug: "保存并重新生成" closed the editor with zero provider requests. */
+  it("edits through source.restart and replaces the transcript with the returned snapshot", async () => {
+    const original = snapshot(1, "completed", ["第一轮问题", "第一轮回答", "第二轮问题", "第二轮回答"]);
+    const restarted = snapshot(
+      1,
+      "running",
+      ["改过的问题", "新的回答"],
+      original.conversation.id,
+    );
+    restarted.run.id = createId("run");
+    const restart = vi.fn<AgentSource["restart"]>(async () => restarted);
+    const agent = source({
+      current: vi.fn(async () => original),
+      get: vi.fn(async () => original),
+      restart,
+    });
+    render(<SidePanelChat {...props()} agentSource={agent} tabSource={tabs()} />);
+    const user = userEvent.setup();
+    await screen.findAllByText("第一轮问题");
+    await user.click(screen.getAllByRole("button", { name: "编辑这条消息" })[0]);
+    const editor = screen.getByRole("textbox", { name: "编辑消息" });
+    await user.clear(editor);
+    await user.type(editor, "改过的问题");
+    await user.click(screen.getByRole("button", { name: "保存并重新生成" }));
+
+    await waitFor(() => expect(restart).toHaveBeenCalledOnce());
+    expect(restart).toHaveBeenCalledWith(original.run.id, original.messages[0]!.id, {
+      action: "edit",
+      prompt: "改过的问题",
+    });
+    // The returned snapshot wins: the messages after the edited one are gone.
+    expect(
+      await screen.findByText("改过的问题", { selector: ".wa-message-content" }),
+    ).toBeVisible();
+    expect(screen.queryByText("第二轮问题")).not.toBeInTheDocument();
+    expect(screen.queryByText("第二轮回答")).not.toBeInTheDocument();
+  });
+
+  it("keeps the editor open and reports the error when restart rejects", async () => {
+    const original = snapshot(1, "completed", ["第一轮问题", "第一轮回答"]);
+    const restart = vi.fn<AgentSource["restart"]>(async () => {
+      throw new Error("任务属于其他标签页，无法编辑");
+    });
+    const agent = source({
+      current: vi.fn(async () => original),
+      get: vi.fn(async () => original),
+      restart,
+    });
+    render(<SidePanelChat {...props()} agentSource={agent} tabSource={tabs()} />);
+    const user = userEvent.setup();
+    await screen.findAllByText("第一轮问题");
+    await user.click(screen.getAllByRole("button", { name: "编辑这条消息" })[0]);
+    await user.click(screen.getByRole("button", { name: "保存并重新生成" }));
+
+    await waitFor(() => expect(restart).toHaveBeenCalledOnce());
+    // Editor stays open with the text still editable and reports the failure inline.
+    expect(screen.getByRole("textbox", { name: "编辑消息" })).toHaveValue("第一轮问题");
+    expect(await screen.findByText("保存失败，请查看错误提示后重试")).toBeVisible();
+    expect(
+      document.querySelector(".wa-agent-error"),
+    ).toHaveTextContent("任务属于其他标签页，无法编辑");
+  });
+
+  it("regenerates from a user message through source.restart", async () => {
+    const original = snapshot(1, "completed", ["第一轮问题", "第一轮回答", "第二轮问题", "第二轮回答"]);
+    const restarted = snapshot(1, "running", ["第一轮问题", "重写的回答"], original.conversation.id);
+    restarted.run.id = createId("run");
+    const restart = vi.fn<AgentSource["restart"]>(async () => restarted);
+    const agent = source({
+      current: vi.fn(async () => original),
+      get: vi.fn(async () => original),
+      restart,
+    });
+    render(<SidePanelChat {...props()} agentSource={agent} tabSource={tabs()} />);
+    const user = userEvent.setup();
+    await screen.findAllByText("第一轮问题");
+    await user.click(screen.getAllByRole("button", { name: "重新生成这条回复" })[0]);
+
+    await waitFor(() => expect(restart).toHaveBeenCalledOnce());
+    expect(restart).toHaveBeenCalledWith(original.run.id, original.messages[0]!.id, {
+      action: "regenerate",
+    });
+    expect(
+      await screen.findByText("重写的回答", { selector: ".wa-message-content" }),
+    ).toBeVisible();
+    expect(screen.queryByText("第二轮回答")).not.toBeInTheDocument();
+  });
+});

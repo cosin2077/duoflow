@@ -13,7 +13,7 @@ import {
   RunIdSchema,
   RuntimeTaskSchema,
 } from "@web-assist/contracts";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { deepActiveElement, getFocusableElements, UiRootProvider } from "../../platform/ui/ui-root";
 import { useManagedDialog } from "../../platform/ui/use-managed-dialog";
@@ -442,7 +442,9 @@ describe("Composer", () => {
     render(<DraftComposer running stopping onSend={vi.fn()} onStop={vi.fn()} />);
 
     expect(await screen.findByRole("button", { name: "停止中" })).toBeDisabled();
-    expect(screen.getByRole("button", { name: "任务正在停止" })).toBeDisabled();
+    // R3-A/Q2: the stopping status is a plain status span next to the stop button, not a button.
+    expect(screen.getByText("正在停止")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "任务正在停止" })).not.toBeInTheDocument();
   });
 
   it("keeps running submission disabled while an attachment is still processing", async () => {
@@ -1709,7 +1711,8 @@ describe("ChatShell", () => {
         onSend={() => undefined}
       />,
     );
-    expect(await screen.findByRole("button", { name: "等待确认" })).toBeDisabled();
+    expect(await screen.findByText("等待确认")).toBeInTheDocument();
+    // R3-A/Q2: approval keeps the capsule (stop button + status span) and stop keeps working.
     await userEvent.click(screen.getByRole("button", { name: "停止当前任务" }));
     expect(onStop).toHaveBeenCalledOnce();
   });
@@ -1725,8 +1728,8 @@ describe("ChatShell", () => {
         onSend={() => undefined}
       />,
     );
-    const status = await screen.findByRole("button", { name: "等待确认" });
-    expect(status).toBeDisabled();
+    const status = await screen.findByText("等待确认");
+    expect(status).not.toBeInstanceOf(HTMLButtonElement);
     expect(status).toHaveClass("wa-submit-status");
     expect(status.closest(".wa-submit-group")).toHaveAttribute("data-task-state", "approval");
     await userEvent.click(screen.getByRole("button", { name: "停止当前任务" }));
@@ -1759,6 +1762,78 @@ describe("ChatShell", () => {
     expect(onStop).toHaveBeenCalledOnce();
     // The running status is a status, not a second control that stops the task on click.
     expect(within(composer).queryByRole("button", { name: /任务运行中/ })).not.toBeInTheDocument();
+  });
+
+  it("renders the running capsule with stop on the left and status text on the right", async () => {
+    const onStop = vi.fn();
+    render(
+      <DraftChatShell
+        messages={[]}
+        status="running"
+        activity={{ phase: "streaming", detail: "模型正在生成回复", startedAt: 1 }}
+        onStop={onStop}
+        onSend={() => undefined}
+      />,
+    );
+    const composer = (
+      await screen.findByRole("textbox", { name: "给 Agent 的补充指令" })
+    ).closest(".wa-composer") as HTMLElement;
+    const group = composer.querySelector(".wa-submit-group") as HTMLElement;
+    const stop = within(group).getByRole("button", { name: "停止当前任务" });
+    // Q2 capsule order: stop square on the left, then divider, then the plain status text.
+    const divider = group.querySelector(".wa-capsule-divider") as HTMLElement;
+    const statusText = within(group).getByText("任务运行中");
+    expect(stop.compareDocumentPosition(divider)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+    expect(divider.compareDocumentPosition(statusText)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+    expect(within(group).queryByRole("button", { name: /任务运行中/ })).not.toBeInTheDocument();
+    await userEvent.setup().click(stop);
+    expect(onStop).toHaveBeenCalledOnce();
+  });
+
+  it("keeps stop visible next to 插话/排队 while running text exists", async () => {
+    const onStop = vi.fn();
+    const user = userEvent.setup();
+    render(
+      <DraftChatShell
+        messages={[]}
+        status="running"
+        activity={{ phase: "streaming", detail: "调整方向", startedAt: 1 }}
+        onStop={onStop}
+        onSend={() => undefined}
+        onSteer={vi.fn(async () => true)}
+        onQueue={vi.fn(async () => true)}
+      />,
+    );
+    const composer = (
+      await screen.findByRole("textbox", { name: "给 Agent 的补充指令" })
+    ).closest(".wa-composer") as HTMLElement;
+    const textbox = composer.querySelector("textarea") as HTMLTextAreaElement;
+    await user.type(textbox, "改看第二段");
+    const group = composer.querySelector(".wa-submit-group") as HTMLElement;
+    const stop = within(group).getByRole("button", { name: "停止当前任务" });
+    // Compact capsule: with text in the box the status text makes room for 插话/排队.
+    expect(stop).toBeVisible();
+    expect(within(group).getByRole("button", { name: /立即插话/ })).toBeVisible();
+    expect(within(group).getByRole("button", { name: "加入待运行队列" })).toBeVisible();
+    expect(within(group).queryByText("任务运行中")).not.toBeInTheDocument();
+    // Stop is the first control in the group, ahead of 插话 and the send/queue button.
+    const controls = within(group).getAllByRole("button");
+    expect(controls[0]).toBe(stop);
+    await user.click(stop);
+    expect(onStop).toHaveBeenCalledOnce();
+  });
+
+  it("leaves no 已停止 divider after a stop before any output", () => {
+    render(
+      <DraftChatShell
+        messages={[message("user", "帮我总结这一页")]}
+        status="aborted"
+        onSend={() => undefined}
+      />,
+    );
+    // Q3: stop semantics live in the trace chip / RunList only.
+    expect(document.querySelector(".wa-stopped-marker")).toBeNull();
+    expect(screen.queryByText("已停止")).not.toBeInTheDocument();
   });
 
   it("greys out the send control when there is nothing to send", async () => {
@@ -3000,5 +3075,59 @@ describe("ChatShell", () => {
       expect(onClose).not.toHaveBeenCalled();
       expect(screen.queryByRole("dialog", { name: "工作台" })).not.toBeInTheDocument();
     });
+  });
+});
+
+describe("composer card layout (R3-A/Q1)", () => {
+  it("nests the attachment tray, textarea and toolbar inside one .wa-composer-card", async () => {
+    function CardWithAttachment() {
+      const harness = useMemo(createDraftTestHarness, []);
+      const view = useConversationDraft(harness.controller, harness.conversationId);
+      const added = useRef(false);
+      useEffect(() => {
+        if (added.current) return;
+        added.current = true;
+        void harness.controller.addFiles(harness.conversationId, [
+          new File(["x"], "notes.txt", { type: "text/plain" }),
+        ]);
+      }, [harness]);
+      return view ? (
+        <Composer
+          conversationId={harness.conversationId}
+          draft={view.draft}
+          attachments={view.attachments}
+          draftController={harness.controller}
+          onSend={() => true}
+        />
+      ) : null;
+    }
+    render(<CardWithAttachment />);
+    const textbox = await screen.findByRole("textbox");
+    const card = textbox.closest(".wa-composer-card");
+    expect(card).not.toBeNull();
+    // The tray is a descendant of the single card, not a sibling of it.
+    expect(card?.querySelector(".wa-attachment-tray")).not.toBeNull();
+    expect(card?.querySelector(".wa-composer-toolbar")).not.toBeNull();
+    expect(card?.querySelector(".wa-composer-toolbar .wa-submit-group")).not.toBeNull();
+    // No leftover flat grid: the card is a real box, never display:contents.
+    expect(getComputedStyle(card as Element).display).not.toBe("contents");
+    // The composer itself no longer splits into three columns.
+    const composer = card?.closest(".wa-composer") as HTMLElement;
+    expect(getComputedStyle(composer).display).not.toBe("grid");
+  });
+
+  it("scrolls inside the card once the draft passes the line limit", async () => {
+    const user = userEvent.setup();
+    render(<DraftComposer onSend={() => true} />);
+    const textbox = (await screen.findByRole("textbox")) as HTMLTextAreaElement;
+    Object.defineProperty(textbox, "scrollHeight", { configurable: true, value: 900 });
+    const many = Array.from({ length: 20 }, (_, index) => `第 ${index + 1} 行`).join("\n");
+    await act(async () => {
+      await user.click(textbox);
+      await user.paste(many);
+    });
+    await waitFor(() => expect(textbox.style.overflowY).toBe("auto"));
+    // Height is clamped to the declared 8-line max, not the raw 900px scroll height.
+    expect(Number.parseFloat(textbox.style.height)).toBeLessThan(400);
   });
 });
