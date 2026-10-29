@@ -9,6 +9,8 @@ export default defineConfig({
   reporter: "list",
   outputDir: "test-results",
   use: {
+    // Match the extension fixture and reuse Playwright's installed full Chromium.
+    channel: "chromium",
     trace: "retain-on-failure",
     screenshot: "only-on-failure",
   },

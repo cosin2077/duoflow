@@ -4666,3 +4666,14 @@ body,
   min-width: 0;
   max-width: calc(100vw - 2 * var(--wa-sm));
 }
+
+.wa-target-label {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.wa-target-chip > [role="img"] {
+  display: inline-flex;
+  flex: none;
+}
