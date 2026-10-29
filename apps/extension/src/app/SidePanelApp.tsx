@@ -32,6 +32,7 @@ import {
   type SidePanelIntent,
   type SidePanelIntentSource,
 } from "../platform/side-panel-intent";
+import { SETTINGS_STORAGE_KEY } from "../platform/storage/settings";
 import { Select } from "../platform/ui/Select";
 import { ExtensionShell, type ExtensionView } from "./ExtensionShell";
 import { OptionsApp } from "./OptionsApp";
@@ -79,7 +80,11 @@ export function visibleTaskRuns(
   }
   return [...latest.values()]
     .filter((run) => run.status !== "created" || titles.has(run.id) || run.id === selectedId)
-    .sort((a, b) => b.updatedAt - a.updatedAt);
+    .sort((a, b) => {
+      if (a.status === "uncertain" && b.status !== "uncertain") return -1;
+      if (b.status === "uncertain" && a.status !== "uncertain") return 1;
+      return b.updatedAt - a.updatedAt;
+    });
 }
 
 function formatRelativeTime(timestamp: number): string {
@@ -221,7 +226,7 @@ export function RunsView({
     return runsMatchingSite;
   }, [runsMatchingSite, statusFilter]);
 
-  const selected = runs.find((run) => run.id === selectedId) ?? visibleRuns[0] ?? runs[0];
+  const selected = visibleRuns.find((run) => run.id === selectedId) ?? visibleRuns[0];
   const selectedRunId = useRef(selected?.id);
   selectedRunId.current = selected?.id;
 
@@ -691,8 +696,10 @@ export function SidePanelApp({
     };
     refresh();
     if (typeof chrome !== "undefined" && chrome.storage?.onChanged) {
-      const listener = (_changes: unknown, area: string) => {
-        if (area === "local") refresh();
+      const listener = (changes: Record<string, unknown>, area: string) => {
+        if (area === "local" && (SETTINGS_STORAGE_KEY in changes || "settings.v1" in changes)) {
+          refresh();
+        }
       };
       chrome.storage.onChanged.addListener(listener);
       return () => {

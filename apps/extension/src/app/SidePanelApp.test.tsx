@@ -10,6 +10,7 @@ import {
   type RunStatus,
 } from "@web-assist/contracts";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { selectOption } from "../../tests/select-option";
 import type { AgentSource } from "../features/agent/source";
 import { createMemoryConversationDraftSource } from "../features/chat/draft-source";
 import type { ExtensionSource } from "../features/shell/source";
@@ -293,5 +294,92 @@ describe("SidePanelApp disabled banner", () => {
     // Clicking "去开启" switches view to settings
     await userEvent.click(openBtn);
     expect(screen.getByRole("navigation", { name: "Web Assist 导航" })).toBeVisible();
+  });
+});
+
+describe("filter state and selection synchronization", () => {
+  it("synchronizes selected detail with filtered list across status and site filters", async () => {
+    const taskCompleted = createMockTask(1, "completed", "已完成任务输出");
+    const taskRunningSite1 = createMockTask(2, "running", "站点1运行任务输出");
+    // Assign different host to taskRunningSite2
+    const taskRunningSite2 = createMockTask(3, "running", "站点2运行任务输出");
+    taskRunningSite2.run.target = {
+      tabId: 3,
+      frameId: 0,
+      url: "https://other.test/3",
+      documentId: "doc-3",
+    };
+
+    const agent = {
+      get: vi.fn(async (id: string) => {
+        if (id === taskCompleted.run.id) return taskCompleted.snapshot;
+        if (id === taskRunningSite1.run.id) return taskRunningSite1.snapshot;
+        if (id === taskRunningSite2.run.id) return taskRunningSite2.snapshot;
+        return undefined;
+      }),
+      list: vi.fn(async () => [
+        taskCompleted.snapshot,
+        taskRunningSite1.snapshot,
+        taskRunningSite2.snapshot,
+      ]),
+    } as unknown as AgentSource;
+
+    const { container } = render(
+      <RunsView
+        initialRuns={[taskCompleted.run, taskRunningSite1.run, taskRunningSite2.run]}
+        agentSource={agent}
+      />,
+    );
+
+    // Initial state: first run in all visible runs is selected
+    const initialDetail = container.querySelector(".wa-run-detail");
+    expect(initialDetail).toBeInTheDocument();
+
+    // 1. Filter by status: click "运行中 2"
+    const runningChip = screen.getByRole("button", { name: /运行中 2/ });
+    await userEvent.click(runningChip);
+
+    // Detail must now be one of the running tasks, NOT the completed task
+    expect(within(initialDetail as HTMLElement).queryByText("测试任务 1")).not.toBeInTheDocument();
+    expect(within(initialDetail as HTMLElement).getByText(/测试任务 [23]/)).toBeInTheDocument();
+
+    // 2. Filter by site: select "other.test"
+    const user = userEvent.setup();
+    const siteSelect = screen.getByLabelText("按站点筛选任务");
+    await selectOption(user, siteSelect, "other.test");
+
+    // Detail must now strictly display task 3
+    expect(within(initialDetail as HTMLElement).getByText("测试任务 3")).toBeInTheDocument();
+    expect(
+      await within(initialDetail as HTMLElement).findByText("站点2运行任务输出"),
+    ).toBeVisible();
+
+    // 3. New task icon button geometry: scrollWidth <= clientWidth
+    const newBtn = container.querySelector(".wa-run-icon-button") as HTMLElement;
+    expect(newBtn).toBeInTheDocument();
+    expect(newBtn.scrollWidth).toBeLessThanOrEqual(newBtn.clientWidth);
+  });
+
+  it("prioritizes uncertain tasks at the top of the task list", async () => {
+    const normalTask = createMockTask(1, "completed");
+    normalTask.run.updatedAt = 2000;
+    const uncertainTask = createMockTask(2, "uncertain");
+    uncertainTask.run.updatedAt = 1000; // older timestamp, but uncertain
+
+    const agent = {
+      get: vi.fn(async () => undefined),
+      list: vi.fn(async () => [normalTask.snapshot, uncertainTask.snapshot]),
+    } as unknown as AgentSource;
+
+    const { container } = render(
+      <RunsView initialRuns={[normalTask.run, uncertainTask.run]} agentSource={agent} />,
+    );
+
+    await screen.findByText("测试任务 2");
+    const runButtons = container.querySelectorAll(".wa-run-list button");
+    expect(runButtons.length).toBe(2);
+    // Uncertain task must be first item in the list
+    expect(runButtons[0]).toHaveTextContent("测试任务 2");
+    expect(runButtons[1]).toHaveTextContent("测试任务 1");
   });
 });

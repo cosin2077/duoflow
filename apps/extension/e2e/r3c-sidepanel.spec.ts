@@ -125,7 +125,7 @@ test("R3C settings switch hit-test, task tab redo, and screenshot evidence", asy
   await nav().getByRole("button", { name: "任务", exact: true }).click();
   await sidepanel.waitForTimeout(800);
 
-  const tasksReport: Record<number, unknown> = {};
+  const tasksReport: Record<string, unknown> = {};
 
   for (const w of [320, 400, 600]) {
     await sidepanel.setViewportSize({ width: w, height: 820 });
@@ -143,6 +143,9 @@ test("R3C settings switch hit-test, task tab redo, and screenshot evidence", asy
       const pRect = panel?.getBoundingClientRect();
       const bRect = bar?.getBoundingClientRect();
       const btnRect = openBtn?.getBoundingClientRect();
+      const newBtn = root.querySelector(
+        ".wa-surface-bar button, .wa-run-icon-button",
+      ) as HTMLElement | null;
 
       return {
         panelTop: pRect ? Math.round(pRect.top) : null,
@@ -152,11 +155,15 @@ test("R3C settings switch hit-test, task tab redo, and screenshot evidence", asy
         openBtnWidth: btnRect ? Math.round(btnRect.width) : null,
         openBtnHeight: btnRect ? Math.round(btnRect.height) : null,
         openBtnNotSquare: btnRect ? btnRect.width > btnRect.height + 10 : false,
+        newBtnScrollWidth: newBtn?.scrollWidth ?? null,
+        newBtnClientWidth: newBtn?.clientWidth ?? null,
+        newBtnNotOverflow: newBtn ? newBtn.scrollWidth <= newBtn.clientWidth : false,
       };
     });
 
     tasksReport[w] = check;
     expect(check.barTopEqualsPanelTop).toBe(true);
+    expect(check.newBtnNotOverflow).toBe(true);
     const overflow = await overflowReport(sidepanel);
     expect(overflow.count).toBe(0);
   }
@@ -196,10 +203,14 @@ test("R3C settings switch hit-test, task tab redo, and screenshot evidence", asy
     });
     expect(detailCheck.openBtnNotSquare).toBe(true);
     tasksReport[`${w}_detail`] = detailCheck;
+    const detailOverflow = await overflowReport(sidepanel);
+    expect(detailOverflow.count).toBe(0);
     await sidepanel.screenshot({ path: `${OUT}/tasks-detail-${w}.png` });
   }
 
-  // 5. Filter state screenshot
+  // 5. Filter state screenshot (explicitly set 360px viewport)
+  await sidepanel.setViewportSize({ width: 360, height: 820 });
+  await sidepanel.waitForTimeout(300);
   const back = sidepanel.getByRole("button", { name: "‹ 全部任务" });
   if (await back.isVisible().catch(() => false)) {
     await back.click();
@@ -209,6 +220,8 @@ test("R3C settings switch hit-test, task tab redo, and screenshot evidence", asy
   if (await uncertainChip.isVisible().catch(() => false)) {
     await uncertainChip.click();
     await sidepanel.waitForTimeout(300);
+    const filterOverflow = await overflowReport(sidepanel);
+    expect(filterOverflow.count).toBe(0);
     await sidepanel.screenshot({ path: `${OUT}/tasks-filtered-360.png` });
     // Click "全部" to clear filter
     await sidepanel.getByRole("button", { name: /^全部/ }).click();
@@ -231,6 +244,8 @@ test("R3C settings switch hit-test, task tab redo, and screenshot evidence", asy
   for (const w of WIDTHS) {
     await sidepanel.setViewportSize({ width: w, height: 820 });
     await sidepanel.waitForTimeout(200);
+    const bannerOverflow = await overflowReport(sidepanel);
+    expect(bannerOverflow.count).toBe(0);
     await sidepanel.screenshot({ path: `${OUT}/chat-disabled-banner-${w}.png` });
   }
 
