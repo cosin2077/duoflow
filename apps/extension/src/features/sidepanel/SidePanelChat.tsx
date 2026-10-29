@@ -1286,15 +1286,17 @@ export function SidePanelChat({
             <span id={targetDescriptionId} className="wa-sr-only">
               任务目标：{pageLabel(tab)}
             </span>
-            {tab?.url
-              ? (() => {
-                  try {
-                    return new URL(tab.url).hostname || pageLabel(tab);
-                  } catch {
-                    return pageLabel(tab);
-                  }
-                })()
-              : pageLabel(tab)}
+            <span className="wa-target-label">
+              {tab?.url
+                ? (() => {
+                    try {
+                      return new URL(tab.url).hostname || pageLabel(tab);
+                    } catch {
+                      return pageLabel(tab);
+                    }
+                  })()
+                : pageLabel(tab)}
+            </span>
             {pageUnavailableHint ? (
               <span role="img" aria-label={pageUnavailableHint} title={pageUnavailableHint}>
                 <CircleAlert aria-hidden="true" size={12} />

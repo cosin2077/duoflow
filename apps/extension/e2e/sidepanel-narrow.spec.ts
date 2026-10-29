@@ -68,6 +68,10 @@ test("native extension page keeps header, attachments, settings and tasks inside
           left: button.getBoundingClientRect().left,
         })),
       );
+    await testInfo.attach(`header-${width}.json`, {
+      body: Buffer.from(JSON.stringify(controls, null, 2)),
+      contentType: "application/json",
+    });
     expect(controls).toHaveLength(7);
     expect(controls.every((control) => control.width === 32 && control.height === 32)).toBe(true);
     expect(controls.map((control) => control.name)).toEqual([
@@ -189,6 +193,10 @@ test("320px configured API Key placeholder is fully readable", async ({
         Number.parseFloat(style.paddingLeft) -
         Number.parseFloat(style.paddingRight),
     };
+  });
+  await testInfo.attach("key-320-metrics.json", {
+    body: Buffer.from(JSON.stringify(metrics, null, 2)),
+    contentType: "application/json",
   });
   expect(metrics.placeholder).toBe("已配置");
   expect(metrics.text).toBeLessThanOrEqual(metrics.available);

@@ -245,7 +245,7 @@ test("R3C settings switch hit-test, task tab redo, and screenshot evidence", asy
     await sidepanel.setViewportSize({ width: w, height: 820 });
     await sidepanel.waitForTimeout(200);
     const bannerOverflow = await overflowReport(sidepanel);
-    expect(bannerOverflow.count).toBe(0);
+    expect(bannerOverflow.count, JSON.stringify(bannerOverflow)).toBe(0);
     await sidepanel.screenshot({ path: `${OUT}/chat-disabled-banner-${w}.png` });
   }
 
