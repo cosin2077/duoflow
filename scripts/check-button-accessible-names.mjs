@@ -22,8 +22,11 @@ export function findSourceFiles(dir) {
 
 export function checkButtonAccessibleNames(options = {}) {
   const rootDir = options.rootDir || process.cwd();
-  const srcDir = path.join(rootDir, "apps/extension/src");
-  const files = findSourceFiles(srcDir);
+  const searchDirs = options.dirs || [
+    path.join(rootDir, "apps/extension/src"),
+    path.join(rootDir, "apps/extension/entrypoints"),
+  ];
+  const files = searchDirs.flatMap((dir) => findSourceFiles(dir));
 
   const missingList = [];
   let totalButtons = 0;

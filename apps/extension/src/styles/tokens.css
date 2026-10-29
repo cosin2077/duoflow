@@ -974,11 +974,6 @@
     opacity: 1;
     visibility: visible;
     transition: none;
-    min-height: 28px;
-  }
-  .wa-message-actions button {
-    min-width: 28px;
-    min-height: 28px;
   }
 }
 .wa-message-artifacts,

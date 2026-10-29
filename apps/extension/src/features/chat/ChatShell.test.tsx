@@ -2963,6 +2963,12 @@ describe("ChatShell", () => {
         isComposing: true,
       });
       expect(onClose).not.toHaveBeenCalled();
+
+      fireEvent.keyDown(composer, {
+        key: "Escape",
+        keyCode: 229,
+      });
+      expect(onClose).not.toHaveBeenCalled();
     });
 
     it("does not close the outer panel on Escape when an inner dialog is open", async () => {

@@ -10,5 +10,9 @@ test("WP8-B accessibility: all production buttons have an accessible name", () =
     `Expected 0 buttons without accessible name, found: ${JSON.stringify(result.missingList, null, 2)}`,
   );
   assert.strictEqual(result.passed, true);
-  assert.ok(result.totalButtons > 250, "Expected at least 250 buttons scanned");
+  assert.strictEqual(
+    result.totalButtons,
+    308,
+    "Expected exactly 308 buttons across src and entrypoints",
+  );
 });

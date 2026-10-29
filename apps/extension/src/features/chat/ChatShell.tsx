@@ -403,7 +403,9 @@ export function ChatShell({
           event.key !== "Escape" ||
           event.defaultPrevented ||
           event.nativeEvent.isComposing ||
-          (event as unknown as { isComposing?: boolean }).isComposing
+          (event as unknown as { isComposing?: boolean }).isComposing ||
+          event.keyCode === 229 ||
+          event.nativeEvent.keyCode === 229
         )
           return;
         const target = event.target as HTMLElement;

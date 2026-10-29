@@ -231,3 +231,28 @@ describe("design system tokens and contrast assertions", () => {
     }
   });
 });
+
+describe("touch message actions and hit targets (WA-066)", () => {
+  it("persists message actions on touch devices under hover: none", () => {
+    const touchBlock = tokens.match(/@media\s*\(hover:\s*none\)\s*\{([\s\S]*?)\n\}/u)?.[1];
+    expect(touchBlock).toBeDefined();
+    expect(touchBlock).toMatch(/\.wa-message-actions\s*\{[^}]*opacity:\s*1/u);
+    expect(touchBlock).toMatch(/\.wa-message-actions\s*\{[^}]*visibility:\s*visible/u);
+    expect(touchBlock).toMatch(/\.wa-message-actions\s*\{[^}]*transition:\s*none/u);
+  });
+
+  it("ensures message action buttons meet touch hit target standards (>= 28px)", () => {
+    // Wide viewport rule (default) specifies 36px x 36px (>= 28px)
+    expect(tokens).toMatch(
+      /\.wa-message-actions button\s*\{[^}]*min-width:\s*36px;[^}]*min-height:\s*36px;/u,
+    );
+    // Narrow viewport (<= 480px) mobile thumb target specifies 44px x 44px
+    const narrowBlock = tokens.match(
+      /@media\s*\(max-width:\s*480px\)\s*\{([\s\S]*?)\n\}\n@container/u,
+    )?.[1];
+    expect(narrowBlock).toBeDefined();
+    expect(narrowBlock).toMatch(
+      /\.wa-message-actions button,\s*\.wa-attachment-tray button,\s*\.wa-queue-actions button,\s*\.wa-activity-stop\s*\{[^}]*min-width:\s*44px;[^}]*min-height:\s*44px;/u,
+    );
+  });
+});
