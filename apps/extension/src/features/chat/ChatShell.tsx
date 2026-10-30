@@ -339,9 +339,7 @@ export function ChatShell({
 }: ChatShellProps) {
   const [chatToasts, setChatToasts] = useState<Toast[]>([]);
   const pushChatToast = useCallback((toast: Omit<Toast, "id">) => {
-    setChatToasts((current) =>
-      upsertToast(current, { ...toast, id: toast.key ?? `chat:${crypto.randomUUID()}` }),
-    );
+    setChatToasts((current) => upsertToast(current, toast));
   }, []);
   useEffect(() => {
     onToastReady?.(pushChatToast);
@@ -901,7 +899,7 @@ export function ChatShell({
       {filesOpen && activeRunId ? (
         <FileWorkspaceDialog runId={activeRunId} onClose={() => setFilesOpen(false)} />
       ) : null}
-      <div className="wa-chat-composer-slot" hidden={editorDisabled || providerNotConfigured}>
+      <div className="wa-chat-composer-slot">
         {variant === "sidepanel" ? (
           <ToastViewport
             toasts={chatToasts}
@@ -910,43 +908,45 @@ export function ChatShell({
             placement="sidepanel"
           />
         ) : null}
-        {draftView && !providerNotConfigured ? (
-          <Composer
-            onLoadArtifact={onLoadArtifact}
-            permission={permission}
-            running={active.includes(status)}
-            stopping={stopping}
-            activityPhase={activity?.phase}
-            conversationId={conversationId}
-            draft={draftView.draft}
-            attachments={draftView.attachments}
-            draftController={draftController}
-            onSend={handleSend}
-            onQueue={onQueue}
-            onSteer={onSteer}
-            {...(onAutoSteerPrompt === undefined ? {} : { onAutoSteerPrompt })}
-            {...(onModel === undefined ? {} : { onModel })}
-            onNewConversation={onNewConversation}
-            onCompact={onCompact}
-            onStop={onStop ? handleStopClick : undefined}
-          />
-        ) : !providerNotConfigured && !editorDisabled ? (
-          <div className="wa-composer wa-composer-loading">
-            <textarea
-              aria-label={draftLoadError ? "给 Agent 的指令" : "正在读取草稿"}
-              disabled
-              placeholder={draftLoadError ? "草稿读取失败" : "正在读取草稿…"}
+        <div className="wa-chat-composer-content" hidden={editorDisabled || providerNotConfigured}>
+          {draftView && !providerNotConfigured ? (
+            <Composer
+              onLoadArtifact={onLoadArtifact}
+              permission={permission}
+              running={active.includes(status)}
+              stopping={stopping}
+              activityPhase={activity?.phase}
+              conversationId={conversationId}
+              draft={draftView.draft}
+              attachments={draftView.attachments}
+              draftController={draftController}
+              onSend={handleSend}
+              onQueue={onQueue}
+              onSteer={onSteer}
+              {...(onAutoSteerPrompt === undefined ? {} : { onAutoSteerPrompt })}
+              {...(onModel === undefined ? {} : { onModel })}
+              onNewConversation={onNewConversation}
+              onCompact={onCompact}
+              onStop={onStop ? handleStopClick : undefined}
             />
-            <div role={draftLoadError ? "alert" : "status"}>
-              {draftLoadError ? "草稿读取失败，请重试" : "正在读取草稿…"}
-              {draftLoadError ? (
-                <button type="button" onClick={retryDraft}>
-                  重新读取草稿
-                </button>
-              ) : null}
+          ) : !providerNotConfigured ? (
+            <div className="wa-composer wa-composer-loading">
+              <textarea
+                aria-label={draftLoadError ? "给 Agent 的指令" : "正在读取草稿"}
+                disabled
+                placeholder={draftLoadError ? "草稿读取失败" : "正在读取草稿…"}
+              />
+              <div role={draftLoadError ? "alert" : "status"}>
+                {draftLoadError ? "草稿读取失败，请重试" : "正在读取草稿…"}
+                {draftLoadError ? (
+                  <button type="button" onClick={retryDraft}>
+                    重新读取草稿
+                  </button>
+                ) : null}
+              </div>
             </div>
-          </div>
-        ) : null}
+          ) : null}
+        </div>
       </div>
       {confirmingStop ? (
         <div className="wa-confirm-backdrop" role="presentation">

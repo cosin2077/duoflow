@@ -6,15 +6,17 @@
   --wa-fill: #f3f4f8;
   --wa-fill-strong: #eceef4;
   --wa-ink-faint: #9a9eb0;
+  /* 10px field and toast radius retained from the established control geometry. */
   --wa-radius-field: 10px;
   --wa-radius-segment: 7px;
   --wa-radius-underline: 2px;
   --wa-error-halo: 0 0 0 3px rgb(220 75 85 / 0.12);
   --wa-focus-halo: 0 0 0 3px rgb(87 71 238 / 0.12);
   --wa-shadow-segment: 0 1px 2px rgb(15 23 42 / 0.08), 0 0 0 0.5px rgb(15 23 42 / 0.06);
-  --wa-warning-icon: #d68a0c;
+  --wa-warning-icon: #b07700;
   --wa-error-soft: #fdeef0;
   --wa-toast-shadow: 0 4px 12px rgb(15 23 42 / 0.08), 0 1px 2px rgb(15 23 42 / 0.06);
+  --wa-toast-more-shadow: 0 1px 2px rgb(15 23 42 / 0.05);
   --wa-seg-shadow: 0 1px 2px rgb(15 23 42 / 0.08), 0 0 0 1px rgb(15 23 42 / 0.04);
   --wa-shadow-switch: 0 1px 2px rgb(15 23 42 / 0.2);
   --wa-paper: #fdfdff;
@@ -30,12 +32,12 @@
   --wa-on-accent: #ffffff;
   --wa-user-bg: #f0eef8;
   --wa-user-fg: #302b45;
-  --wa-success: #31a866;
+  --wa-success: #278747;
   --wa-success-ink: #1f7a49;
   --wa-warning: #fff8e9;
   --wa-warning-ink: #8a5a10;
   --wa-warning-ink-strong: #8a5a10;
-  --wa-error: #dc4b55;
+  --wa-error: #c43f4a;
   --wa-error-ink: #b3303a;
   --wa-font-body:
     -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "PingFang SC", "Hiragino Sans GB",
@@ -2647,6 +2649,9 @@ label.wa-attach-button:focus-within {
   left: 12px;
   width: auto;
 }
+.wa-settings-options .wa-toast-placement-settings {
+  position: fixed;
+}
 .wa-page-toast {
   display: grid;
   min-height: 40px;
@@ -2660,10 +2665,25 @@ label.wa-attach-button:focus-within {
   background: var(--wa-surface);
   box-shadow: var(--wa-toast-shadow);
   pointer-events: auto;
-  animation: wa-toast-enter 120ms var(--wa-ease-out);
+  animation: wa-toast-enter 180ms var(--wa-ease-out);
 }
 .wa-page-toast.is-leaving {
   animation: wa-toast-exit 120ms var(--wa-ease-out) forwards;
+}
+.wa-page-toast.is-updating {
+  animation: wa-toast-update 120ms ease-in-out;
+}
+.wa-page-toast-row {
+  display: grid;
+  grid-template-rows: 1fr;
+  transition: grid-template-rows 160ms var(--wa-ease-out);
+}
+.wa-page-toast-row.is-leaving {
+  grid-template-rows: 0fr;
+}
+.wa-page-toast-row-inner {
+  min-height: 0;
+  overflow: hidden;
 }
 .wa-page-toast-icon {
   width: 20px;
@@ -2773,7 +2793,9 @@ label.wa-attach-button:focus-within {
   border-radius: 8px;
   color: var(--wa-ink-soft);
   background: rgb(255 255 255 / 0.92);
+  box-shadow: var(--wa-toast-more-shadow);
   font-size: 12px;
+  pointer-events: auto;
 }
 .wa-page-toast-more button {
   height: 24px;
@@ -2784,15 +2806,25 @@ label.wa-attach-button:focus-within {
   background: transparent;
   font: inherit;
   font-size: 12px;
+  pointer-events: auto;
 }
 @keyframes wa-toast-enter {
   from {
     opacity: 0;
-    transform: translateY(6px);
+    transform: translateY(8px);
   }
   to {
     opacity: 1;
     transform: translateY(0);
+  }
+}
+@keyframes wa-toast-update {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.35;
   }
 }
 @keyframes wa-toast-exit {
@@ -2807,10 +2839,30 @@ label.wa-attach-button:focus-within {
   }
 }
 @media (prefers-reduced-motion: reduce) {
-  .wa-page-toast,
-  .wa-page-toast.is-leaving,
+  .wa-page-toast {
+    animation-name: wa-toast-reduced-enter;
+  }
+  .wa-page-toast.is-leaving {
+    animation-name: wa-toast-reduced-exit;
+  }
+  .wa-page-toast-row {
+    transition-duration: 0ms;
+  }
   .wa-toast-spinner {
-    animation-name: none;
+    animation: none;
+  }
+  @keyframes wa-toast-reduced-enter {
+    from {
+      opacity: 0;
+    }
+    to {
+      opacity: 1;
+    }
+  }
+  @keyframes wa-toast-reduced-exit {
+    to {
+      opacity: 0;
+    }
   }
 }
 
@@ -4214,7 +4266,8 @@ mark.wa-research-text.is-pending {
     --wa-warning-icon: #f4c963;
     --wa-error-soft: rgb(255 120 135 / 0.14);
     --wa-toast-shadow: 0 4px 12px rgb(0 0 0 / 0.32), 0 1px 2px rgb(0 0 0 / 0.24);
-    --wa-seg-shadow: 0 1px 2px rgb(15 23 42 / 0.08), 0 0 0 1px rgb(15 23 42 / 0.04);
+    --wa-toast-more-shadow: 0 1px 2px rgb(0 0 0 / 0.24);
+    --wa-seg-shadow: 0 1px 2px rgb(0 0 0 / 0.24), 0 0 0 1px rgb(255 255 255 / 0.06);
     --wa-error: #ff7887;
     --wa-error-ink: #ff7887;
     --wa-shadow-sm: 0 1px 2px rgb(0 0 0 / 0.3);

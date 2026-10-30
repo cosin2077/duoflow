@@ -1,5 +1,5 @@
 import "@testing-library/jest-dom/vitest";
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { dismissToast, type Toast, ToastViewport, upsertToast } from "./page-toasts";
 
@@ -21,7 +21,21 @@ describe("ToastViewport", () => {
     );
     expect(container.querySelectorAll(".wa-page-toast")).toHaveLength(3);
     expect(screen.getByText("还有 2 条通知")).toBeInTheDocument();
-    fireEvent.keyDown(document, { key: "Escape" });
+    const clear = screen.getByRole("button", { name: "全部清除" });
+    clear.focus();
+    fireEvent.keyDown(clear, { key: "Escape" });
+    expect(onClear).toHaveBeenCalledOnce();
+  });
+
+  it("clears the collapsed stack by pointer activation", () => {
+    const onClear = vi.fn();
+    const items = [1, 2, 3, 4].map((n) => ({
+      id: String(n),
+      kind: "info" as const,
+      title: `通知 ${n}`,
+    }));
+    render(<ToastViewport toasts={items} onDismiss={vi.fn()} onClear={onClear} />);
+    fireEvent.click(screen.getByRole("button", { name: "全部清除" }));
     expect(onClear).toHaveBeenCalledOnce();
   });
 
@@ -44,6 +58,26 @@ describe("ToastViewport", () => {
     expect(updated).toEqual([{ id: "load", key: "save", kind: "success", title: "已保存" }]);
     render(<ToastViewport toasts={updated} onDismiss={vi.fn()} />);
     expect(screen.getByRole("status")).toHaveTextContent("已保存");
+  });
+
+  it("crossfades a keyed loading result in place", () => {
+    vi.useFakeTimers();
+    const onDismiss = vi.fn();
+    const loading: Toast = { id: "load", key: "save", kind: "loading", title: "正在保存…" };
+    const { rerender, container } = render(
+      <ToastViewport toasts={[loading]} onDismiss={onDismiss} />,
+    );
+    act(() =>
+      rerender(
+        <ToastViewport
+          toasts={[{ ...loading, kind: "success", title: "已保存" }]}
+          onDismiss={onDismiss}
+        />,
+      ),
+    );
+    expect(container.querySelector(".wa-page-toast")).toHaveClass("is-updating");
+    act(() => vi.advanceTimersByTime(120));
+    expect(container.querySelector(".wa-page-toast")).not.toHaveClass("is-updating");
   });
 
   it("uses alert for errors and keeps them persistent", () => {
@@ -103,9 +137,82 @@ describe("ToastViewport", () => {
         onDismiss={onDismiss}
       />,
     );
-    fireEvent.keyDown(document, { key: "Escape" });
-    vi.advanceTimersByTime(120);
+    const close = screen.getByRole("button", { name: "关闭通知：B" });
+    close.focus();
+    fireEvent.keyDown(close, { key: "Escape" });
+    act(() => vi.advanceTimersByTime(300));
     expect(onDismiss).toHaveBeenCalledWith("b");
     expect(dismissToast([{ id: "a", key: "k", kind: "info", title: "A" }], "k")).toEqual([]);
+  });
+
+  it("does not handle Escape from a page input or after another handler prevented it", () => {
+    vi.useFakeTimers();
+    const onDismiss = vi.fn();
+    const onClear = vi.fn();
+    render(
+      <>
+        <input aria-label="网页搜索" />
+        <ToastViewport
+          toasts={[
+            { id: "a", kind: "info", title: "A" },
+            { id: "b", kind: "info", title: "B" },
+            { id: "c", kind: "info", title: "C" },
+            { id: "d", kind: "info", title: "D" },
+          ]}
+          onDismiss={onDismiss}
+          onClear={onClear}
+        />
+      </>,
+    );
+    fireEvent.keyDown(screen.getByRole("textbox", { name: "网页搜索" }), { key: "Escape" });
+    const close = screen.getByRole("button", { name: "关闭通知：D" });
+    fireEvent.keyDown(close, { key: "Escape", defaultPrevented: true });
+    vi.advanceTimersByTime(500);
+    expect(onDismiss).not.toHaveBeenCalled();
+    expect(onClear).not.toHaveBeenCalled();
+  });
+
+  it("moves focus to a neighboring dismiss control when a focused toast closes", () => {
+    vi.useFakeTimers();
+    const onDismiss = vi.fn();
+    render(
+      <>
+        <input aria-label="触发输入" />
+        <ToastViewport
+          toasts={[
+            { id: "a", kind: "info", title: "A" },
+            { id: "b", kind: "info", title: "B" },
+          ]}
+          onDismiss={onDismiss}
+        />
+      </>,
+    );
+    const firstClose = screen.getByRole("button", { name: "关闭通知：A" });
+    firstClose.focus();
+    fireEvent.click(firstClose);
+    act(() => vi.advanceTimersByTime(320));
+    expect(onDismiss).toHaveBeenCalledWith("a");
+    expect(screen.getByRole("button", { name: "关闭通知：B" })).toHaveFocus();
+  });
+
+  it("returns focus to its trigger when the last focused toast closes", () => {
+    vi.useFakeTimers();
+    const onDismiss = vi.fn();
+    render(
+      <>
+        <input aria-label="打开通知的输入框" />
+        <ToastViewport
+          toasts={[{ id: "only", kind: "success", title: "完成" }]}
+          onDismiss={onDismiss}
+        />
+      </>,
+    );
+    const trigger = screen.getByRole("textbox", { name: "打开通知的输入框" });
+    trigger.focus();
+    const close = screen.getByRole("button", { name: "关闭通知：完成" });
+    close.focus();
+    fireEvent.click(close);
+    act(() => vi.advanceTimersByTime(300));
+    expect(trigger).toHaveFocus();
   });
 });

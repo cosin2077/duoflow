@@ -42,6 +42,7 @@ import {
 } from "../chat/provider-onboarding";
 import { useConversationApprovalView } from "../chat/use-conversation-approval-view";
 import { useEditorHandoff } from "../chat/use-editor-handoff";
+import type { Toast } from "../notifications/page-toasts";
 import { chromePublicSettingsSource } from "../settings/public";
 import { chromeExtensionSource } from "../shell/source";
 import type { ApprovalScope } from "../tools/approval-scope";
@@ -168,6 +169,14 @@ export function SidePanelChat({
   const panelRef = useRef<HTMLElement>(null);
   const targetDescriptionId = useId();
   const [contextHost, setContextHost] = useState<HTMLElement>();
+  const toastPush = useRef<((toast: Omit<Toast, "id">) => void) | undefined>(undefined);
+  const captureToastPush = useCallback(
+    (push: (toast: Omit<Toast, "id">) => void) => {
+      toastPush.current = push;
+      onToastReady?.(push);
+    },
+    [onToastReady],
+  );
   const [confirmation, setConfirmation] = useState<{
     target: FollowedTab;
     browsed: FollowedTab;
@@ -752,7 +761,9 @@ export function SidePanelChat({
           try {
             publish(await source.setConversationPermission(current.run.id, mode));
             if (isCurrent()) setDefaultConversationMode(mode);
+            toastPush.current?.({ kind: "success", title: "会话权限已更新" });
           } catch (cause) {
+            toastPush.current?.({ kind: "error", title: "会话权限保存失败，请重试" });
             const committed = await source.get(current.run.id).catch(() => undefined);
             if (committed) publish(committed);
             throw cause;
@@ -992,8 +1003,7 @@ export function SidePanelChat({
     const draftId = conversationRef.current;
     const execute = async () => {
       if (sessionRef.current?.run.id !== runId || conversationRef.current !== draftId) {
-        setError("任务状态已变化，请重新发送");
-        return false;
+        throw new Error("任务状态已变化，请重新发送");
       }
       if (kind === "queue") {
         await source.enqueue(runId, message);
@@ -1003,20 +1013,33 @@ export function SidePanelChat({
       }
       return true;
     };
+    const report = (operation: Promise<boolean>) =>
+      operation
+        .then((accepted) => {
+          if (accepted)
+            toastPush.current?.({
+              kind: "success",
+              title: kind === "queue" ? "已加入待运行队列" : "已插话，下一步生效",
+            });
+          return accepted;
+        })
+        .catch((cause: unknown) => {
+          const messageText = errorText(cause, "无法发送补充指令");
+          toastPush.current?.({ kind: "error", title: messageText });
+          return false;
+        });
     if (
       !checkSendTarget(
         () => {
-          void execute()
-            .then(async (accepted) => {
-              if (accepted) await draftController.clearCommand(draftId, message);
-            })
-            .catch((cause: unknown) => setError(errorText(cause, "无法发送补充指令")));
+          void report(execute()).then(async (accepted) => {
+            if (accepted) await draftController.clearCommand(draftId, message);
+          });
         },
         { text: message, artifactIds: [] },
       )
     )
       return false;
-    return execute();
+    return report(execute());
   };
 
   const queueAction = (action: (runId: AgentSessionSnapshot["run"]["id"]) => Promise<unknown>) =>
@@ -1273,7 +1296,7 @@ export function SidePanelChat({
       <ChatShell
         onLoadArtifact={loadArtifact}
         variant="sidepanel"
-        onToastReady={onToastReady}
+        onToastReady={captureToastPush}
         targetChip={
           <button
             type="button"

@@ -2477,21 +2477,26 @@ export function PageAgentApp({
     },
     [],
   );
-  const openSettings = useCallback(() => {
-    if (pageUiState.snapshot()) return;
-    if (publicSettingsSource !== undefined) {
-      const activeElement = deepActiveElement(document);
-      settingsTrigger.current = activeElement instanceof HTMLElement ? activeElement : null;
-      setSettingsOpen(true);
-      return;
-    }
-    const operation = browserExtensionSource?.openSettings();
-    if (operation === undefined) {
-      pushPageToast("error", "无法打开设置，请重新加载扩展后重试");
-      return;
-    }
-    void operation.catch(() => pushPageToast("error", "无法打开设置，请重新加载扩展后重试"));
-  }, [browserExtensionSource, publicSettingsSource, pushPageToast, pageUiState]);
+  const openSettings = useCallback(
+    (suppressFailureToast = false) => {
+      if (pageUiState.snapshot()) return;
+      if (publicSettingsSource !== undefined) {
+        const activeElement = deepActiveElement(document);
+        settingsTrigger.current = activeElement instanceof HTMLElement ? activeElement : null;
+        setSettingsOpen(true);
+        return;
+      }
+      const operation = browserExtensionSource?.openSettings();
+      if (operation === undefined) {
+        if (!suppressFailureToast) pushPageToast("error", "无法打开设置，请重新加载扩展后重试");
+        return;
+      }
+      void operation.catch(() => {
+        if (!suppressFailureToast) pushPageToast("error", "无法打开设置，请重新加载扩展后重试");
+      });
+    },
+    [browserExtensionSource, publicSettingsSource, pushPageToast, pageUiState],
+  );
   const openCustomTools = useCallback(() => {
     const operation = browserExtensionSource?.openCustomTools?.();
     if (operation === undefined) {
@@ -2539,7 +2544,7 @@ export function PageAgentApp({
       setAgentError(undefined);
       if (providerConfigured === false) {
         setAgentError(CONFIGURATION_ERROR);
-        openSettings();
+        openSettings(true);
         return false;
       }
       const environment = environmentForSelection(selection, siteAnnotations);
@@ -2585,7 +2590,7 @@ export function PageAgentApp({
         if (/no active provider|配置.*模型/i.test(message)) {
           setProviderConfigured(false);
           setAgentError(CONFIGURATION_ERROR);
-          openSettings();
+          openSettings(true);
         } else {
           setAgentError(visibleError(error, START_ERROR));
         }
@@ -2775,7 +2780,7 @@ export function PageAgentApp({
       if (providerConfigured === false) {
         operationMarker?.clear();
         setAgentError(CONFIGURATION_ERROR);
-        openSettings();
+        openSettings(true);
         return false;
       }
       if (current.session && activeRunStatuses.has(current.session.run.status)) {
