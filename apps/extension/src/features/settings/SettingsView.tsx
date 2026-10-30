@@ -54,7 +54,7 @@ import {
 import { ReflectionSettings } from "./ReflectionSettings";
 import { ServerView } from "./ServerView";
 import { SettingsCloseConfirmation } from "./SettingsCloseConfirmation";
-import { SettingsDesignContext, SettingsSection } from "./SettingsDesign";
+import { SettingsDesignContext, SettingsGroup, SettingsSection } from "./SettingsDesign";
 import { SettingsHeader } from "./SettingsHeader";
 import { SettingsOverview } from "./SettingsOverview";
 import { SharedStoreManagerView } from "./SharedStoreManagerView";
@@ -339,9 +339,12 @@ export function SettingsView({
       section.dataset.settingsCategory = category;
       const units = [
         ...section.querySelectorAll<HTMLElement>(
-          '[data-settings-level="advanced"],.wa-field,.wa-switch-line,.wa-toggle-row,.wa-runtime-task-list > li,.wa-service-block',
+          '[data-settings-level="advanced"],.wa-set-field,.wa-field,.wa-switch-line,.wa-toggle-row,.wa-runtime-task-list > li,.wa-service-block',
         ),
-      ].filter((unit) => !unit.parentElement?.closest(".wa-field,.wa-switch-line,.wa-toggle-row"));
+      ].filter(
+        (unit) =>
+          !unit.parentElement?.closest(".wa-set-field,.wa-field,.wa-switch-line,.wa-toggle-row"),
+      );
       if (!query) {
         section.hidden =
           surface === "sidepanel" &&
@@ -788,6 +791,7 @@ export function SettingsView({
         aria-labelledby="services-title"
         data-settings-section="services"
         title="服务与备份"
+        groupedChildren
         heading={
           <header className="wa-section-heading">
             <WebAssistIcon name="server" aria-hidden="true" />
@@ -859,45 +863,67 @@ export function SettingsView({
       />
       <SettingsSection
         title="Chrome 原生服务、数据与诊断"
+        groupedChildren
         heading={null}
         className="wa-settings-section"
         aria-label="Chrome 原生服务、数据与诊断"
         data-settings-section="native-services"
       >
-        <details className="wa-capability-advanced">
-          <summary>Chrome 原生服务、数据与诊断</summary>
-          <details
-            className="wa-service-block wa-service-disclosure"
-            open={companionOpen}
-            onToggle={(event) => setCompanionOpen(event.currentTarget.open)}
-          >
-            <summary>
-              <span>
-                <strong>Native Companion</strong>
-                <small>本地文件、系统 TTS、加密备份与浏览器外后台能力</small>
-              </span>
-              <span className="wa-status-pill">
-                {settings.permissions.companion.enabled ? "已授权" : "未授权"}
-              </span>
-            </summary>
-            <div className="wa-service-body">
-              <div className="wa-service-companion-grid">
-                <CompanionHostField
-                  settings={settings.services.companion}
-                  resetSignal={formResetRevision}
-                  onSave={(companion) => saveServices({ companion })}
-                />
-                <CompanionView hostName={settings.services.companion.hostName} />
-              </div>
-            </div>
-          </details>
-          <DriveView
-            settings={settings.services.drive}
-            resetSignal={formResetRevision}
-            onSave={(drive) => saveServices({ drive })}
-          />
-          <DataSettingsView />
-        </details>
+        {surface === "sidepanel" ? (
+          <>
+            <SettingsGroup title="Native Companion">
+              <CompanionHostField
+                settings={settings.services.companion}
+                resetSignal={formResetRevision}
+                onSave={(companion) => saveServices({ companion })}
+              />
+              <CompanionView hostName={settings.services.companion.hostName} />
+            </SettingsGroup>
+            <DriveView
+              settings={settings.services.drive}
+              resetSignal={formResetRevision}
+              onSave={(drive) => saveServices({ drive })}
+            />
+            <DataSettingsView />
+          </>
+        ) : (
+          <>
+            <details className="wa-capability-advanced">
+              <summary>Chrome 原生服务、数据与诊断</summary>
+              <details
+                className="wa-service-block wa-service-disclosure"
+                open={companionOpen}
+                onToggle={(event) => setCompanionOpen(event.currentTarget.open)}
+              >
+                <summary>
+                  <span>
+                    <strong>Native Companion</strong>
+                    <small>本地文件、系统 TTS、加密备份与浏览器外后台能力</small>
+                  </span>
+                  <span className="wa-status-pill">
+                    {settings.permissions.companion.enabled ? "已授权" : "未授权"}
+                  </span>
+                </summary>
+                <div className="wa-service-body">
+                  <div className="wa-service-companion-grid">
+                    <CompanionHostField
+                      settings={settings.services.companion}
+                      resetSignal={formResetRevision}
+                      onSave={(companion) => saveServices({ companion })}
+                    />
+                    <CompanionView hostName={settings.services.companion.hostName} />
+                  </div>
+                </div>
+              </details>
+              <DriveView
+                settings={settings.services.drive}
+                resetSignal={formResetRevision}
+                onSave={(drive) => saveServices({ drive })}
+              />
+              <DataSettingsView />
+            </details>
+          </>
+        )}
       </SettingsSection>
       {surface !== "sidepanel" ? <AboutView version={extensionVersion()} /> : null}
     </div>

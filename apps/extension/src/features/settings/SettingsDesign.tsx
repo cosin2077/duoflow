@@ -79,19 +79,44 @@ export function SettingsField({
   help,
   error,
   advanced = false,
+  optionsTag,
+  optionsClassName,
 }: {
   label: string;
   id?: string | undefined;
   children: ReactNode;
   actions?: ReactNode;
   configured?: boolean;
-  help?: string;
+  help?: ReactNode;
   error?: string | undefined;
   advanced?: boolean | undefined;
+  optionsTag?: "label" | "div";
+  optionsClassName?: string;
 }) {
+  const sidepanel = useSettingsDesign();
+  if (!sidepanel && optionsTag) {
+    const Tag = optionsTag;
+    return (
+      <Tag
+        className={optionsClassName ?? "wa-field"}
+        data-settings-level={advanced ? "advanced" : undefined}
+        {...(optionsTag === "label" ? { htmlFor: id } : {})}
+      >
+        {optionsTag === "label" ? (
+          <span className="wa-field-label">{label}</span>
+        ) : (
+          <label className="wa-field-label" htmlFor={id}>
+            {label}
+          </label>
+        )}
+        {children}
+        {error ? <small role="alert">{error}</small> : help ? <small>{help}</small> : null}
+      </Tag>
+    );
+  }
   return (
     <div
-      className="wa-set-field wa-field"
+      className="wa-set-field"
       data-settings-level={advanced ? "advanced" : undefined}
       data-settings-label={label}
     >
@@ -167,8 +192,15 @@ export function SettingsSection({
   heading,
   title,
   children,
+  note,
+  groupedChildren = false,
   ...props
-}: import("react").ComponentPropsWithoutRef<"section"> & { heading: ReactNode; title: string }) {
+}: import("react").ComponentPropsWithoutRef<"section"> & {
+  heading: ReactNode;
+  title: string;
+  note?: ReactNode;
+  groupedChildren?: boolean;
+}) {
   const sidepanel = useSettingsDesign();
   const generated = useId();
   const headingId = props["aria-labelledby"] ?? generated;
@@ -179,12 +211,24 @@ export function SettingsSection({
         {children}
       </section>
     );
+  if (groupedChildren)
+    return (
+      <section {...props} aria-label={title} aria-labelledby={undefined} className="wa-set-page">
+        {children}
+        {note ? <p className="wa-set-group-note">{note}</p> : null}
+      </section>
+    );
   return (
     <section {...props} className="wa-settings-section wa-set-group" aria-labelledby={headingId}>
       <h2 className="wa-set-group-title" id={headingId}>
         {title}
       </h2>
       <div className="wa-set-group-box">{children}</div>
+      {note ? (
+        <p className="wa-set-group-note" role="note">
+          {note}
+        </p>
+      ) : null}
     </section>
   );
 }

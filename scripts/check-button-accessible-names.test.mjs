@@ -26,11 +26,11 @@ test("WP8-B accessibility: all production buttons have an accessible name", () =
   assert.strictEqual(result.passed, true);
   assert.strictEqual(
     result.totalButtons,
-    // R3B2 redesign: provider actions +3, secret header clear +1, shared row +1,
-    // search/navigation/results +5, replacing the two old toolbar buttons: 318 → 326.
-    // Keep the zero-missing-name assertion and the exact count gate.
-    326,
-    "Expected exactly 326 buttons across src and entrypoints",
+    // R3B2 review completion: separate sidepanel action branches add Apps +6,
+    // Drive +9, Server +3, shared-store refresh +1 and trajectory +2: 326 → 347.
+    // Options branches remain intact; every rendered branch must still be named.
+    347,
+    "Expected exactly 347 buttons across src and entrypoints",
   );
 });
 

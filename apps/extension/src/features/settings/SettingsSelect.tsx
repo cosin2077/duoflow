@@ -2,6 +2,7 @@ import { Select } from "../../platform/ui/Select";
 export type SettingsSelectOption = { label: string; value: string; disabled?: boolean };
 export function SettingsSelect({
   ariaLabel,
+  id,
   value,
   options,
   disabled,
@@ -9,6 +10,7 @@ export function SettingsSelect({
   onChange,
 }: {
   ariaLabel: string;
+  id?: string;
   value: string;
   options: SettingsSelectOption[];
   disabled?: boolean;
@@ -17,6 +19,7 @@ export function SettingsSelect({
 }) {
   return (
     <Select
+      id={id}
       aria-label={ariaLabel}
       value={value}
       options={options}

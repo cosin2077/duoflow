@@ -161,3 +161,147 @@ for (const width of [360, 320, 600]) {
     }
   });
 }
+
+test("all category controls use group boxes; reviewed pages fit three widths", async ({
+  extension,
+  providerServer,
+}, testInfo) => {
+  await mkdir(shots, { recursive: true });
+  await extension.configureProvider(providerServer.primaryUrl);
+  const panel = await extension.openExtensionPage("sidepanel.html");
+  await extension.page.bringToFront();
+  await panel
+    .getByRole("navigation", { name: "Web Assist 导航" })
+    .getByRole("button", { name: "打开设置", exact: true })
+    .click();
+  const tabs = panel.getByRole("navigation", { name: "设置分类" });
+  const cdp = await extension.context.newCDPSession(panel);
+  const capture = async (name: string) => {
+    const shot = await cdp.send("Page.captureScreenshot", {
+      format: "png",
+      fromSurface: true,
+      captureBeyondViewport: false,
+    });
+    await writeFile(`${shots}/${name}.png`, Buffer.from(shot.data, "base64"));
+  };
+  for (const width of [360, 320, 600]) {
+    await panel.setViewportSize({ width, height: 960 });
+    await cdp.send("Emulation.setDeviceMetricsOverride", {
+      width,
+      height: 960,
+      deviceScaleFactor: 2,
+      mobile: false,
+    });
+    for (const [key, category] of [
+      ["overview", "概览"],
+      ["model", "模型"],
+      ["agent", "Agent 与安全"],
+      ["interaction", "交互"],
+      ["extensions", "自定义扩展"],
+      ["tasks", "任务"],
+      ["services", "服务与备份"],
+    ] as const) {
+      await tabs.getByRole("button", { name: category, exact: true }).click();
+      const structure = await panel.locator(".wa-set-body:not([hidden])").evaluate((body) => {
+        const visible = (node: HTMLElement) => {
+          const r = node.getBoundingClientRect();
+          return r.width > 0 && r.height > 0;
+        };
+        const controls = [
+          ...body.querySelectorAll<HTMLElement>('input,textarea,button,select,[role="combobox"]'),
+        ].filter(visible);
+        return {
+          ungrouped: controls
+            .filter((node) => !node.closest(".wa-set-group-box"))
+            .map((node) => node.getAttribute("aria-label") ?? node.tagName),
+          legacyFields: [...body.querySelectorAll<HTMLElement>(".wa-field")]
+            .filter(visible)
+            .map((node) => node.textContent?.slice(0, 40)),
+          overflow: [...body.querySelectorAll<HTMLElement>("*")]
+            .filter(visible)
+            .filter((node) => node.getBoundingClientRect().right > innerWidth + 1)
+            .map((node) => node.className),
+        };
+      });
+      expect(structure.ungrouped).toEqual([]);
+      expect(structure.legacyFields).toEqual([]);
+      expect(structure.overflow).toEqual([]);
+      if (key === "interaction") {
+        const trajectory = panel.getByRole("region", { name: "会话执行记录", exact: true });
+        await trajectory.getByRole("spinbutton", { name: "保留时间" }).scrollIntoViewIfNeeded();
+        const usage = trajectory.locator("[data-trajectory-usage]");
+        await expect(usage).toHaveText(/\d+ B · \d+ 条记录/);
+        const geometry = await usage.evaluate((node) => {
+          const row = node.closest(".wa-set-row");
+          const button = row?.querySelector("button");
+          if (!button) throw new Error("Missing usage refresh");
+          const text = node.getBoundingClientRect();
+          const action = button.getBoundingClientRect();
+          return {
+            clipped:
+              (node.parentElement?.scrollWidth ?? 0) > (node.parentElement?.clientWidth ?? 0),
+            textRight: text.right,
+            buttonLeft: action.left,
+            svgPosition: getComputedStyle(button.querySelector("svg") as Element).position,
+          };
+        });
+        expect(geometry.clipped).toBe(false);
+        expect(geometry.textRight).toBeLessThanOrEqual(geometry.buttonLeft);
+        expect(geometry.svgPosition).toBe("static");
+        await capture(`review-interaction-${width}`);
+      }
+      if (key === "extensions") {
+        const group = panel.getByRole("region", { name: "自定义扩展", exact: true });
+        await expect(group.locator(".wa-info-band")).toHaveCount(0);
+        await expect(group.locator(":scope > .wa-set-group-note")).toHaveCount(1);
+        await group.locator(":scope > .wa-set-group-note").scrollIntoViewIfNeeded();
+        await capture(`review-extensions-${width}`);
+      }
+      if (key === "services") {
+        const actions = panel.locator(".wa-set-body:not([hidden]) .wa-set-btn");
+        expect(await actions.count()).toBeGreaterThan(10);
+        const styles = await actions.evaluateAll((buttons) =>
+          buttons
+            .filter((button) => button.getBoundingClientRect().height > 0)
+            .map((button) => ({
+              height: button.getBoundingClientRect().height,
+              background: getComputedStyle(button).backgroundColor,
+              name: button.textContent,
+            })),
+        );
+        expect(
+          styles.every(
+            (button) => button.height === 32 && button.background !== "rgb(87, 71, 238)",
+          ),
+        ).toBe(true);
+        await capture(`review-services-${width}`);
+        await panel
+          .getByRole("region", { name: "Google Drive 备份", exact: true })
+          .first()
+          .getByRole("button", { name: "立即备份", exact: true })
+          .scrollIntoViewIfNeeded();
+        await capture(`review-services-backup-${width}`);
+      }
+      await testInfo.attach(`groups-${key}-${width}.json`, {
+        body: Buffer.from(JSON.stringify(structure)),
+        contentType: "application/json",
+      });
+    }
+  }
+  await panel.emulateMedia({ colorScheme: "dark" });
+  await panel.setViewportSize({ width: 360, height: 960 });
+  await cdp.send("Emulation.setDeviceMetricsOverride", {
+    width: 360,
+    height: 960,
+    deviceScaleFactor: 2,
+    mobile: false,
+  });
+  for (const [key, category] of [
+    ["services", "服务与备份"],
+    ["interaction", "交互"],
+    ["extensions", "自定义扩展"],
+  ] as const) {
+    await tabs.getByRole("button", { name: category, exact: true }).click();
+    await capture(`review-dark-${key}-360`);
+  }
+});

@@ -1,7 +1,7 @@
 import type { AgentBehaviorSettings } from "@web-assist/contracts";
 import { Download } from "lucide-react";
 import { Select } from "../../platform/ui/Select";
-import { SettingsSection } from "./SettingsDesign";
+import { SettingsField, SettingsSection } from "./SettingsDesign";
 
 export function ConversationExportView({
   agent,
@@ -24,8 +24,13 @@ export function ConversationExportView({
         </header>
       }
     >
-      <label className="wa-field" data-settings-level="advanced" htmlFor="wa-export-format">
-        <span className="wa-field-label">导出格式</span>
+      <SettingsField
+        label="导出格式"
+        id="wa-export-format"
+        optionsTag="label"
+        optionsClassName="wa-field"
+        advanced
+      >
         <Select
           id="wa-export-format"
           aria-label="对话导出格式"
@@ -41,7 +46,7 @@ export function ConversationExportView({
           <option value="markdown">Markdown</option>
           <option value="html">HTML</option>
         </Select>
-      </label>
+      </SettingsField>
       <label className="wa-check-line" data-settings-level="advanced">
         <input
           type="checkbox"

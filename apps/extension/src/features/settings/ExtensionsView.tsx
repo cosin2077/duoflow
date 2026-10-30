@@ -179,6 +179,11 @@ export function ExtensionsView({
       aria-labelledby="extensions-title"
       data-settings-section="extensions"
       title="自定义扩展"
+      note={
+        sidepanel
+          ? "仅保存可信脚本，执行受权限和中止规则约束；长期记忆可由 Agent 追加或在此编辑。"
+          : undefined
+      }
       heading={
         <header className="wa-section-heading">
           <WebAssistIcon name="puzzle" aria-hidden="true" />
@@ -303,13 +308,15 @@ export function ExtensionsView({
       </div>
       <div ref={scriptsRef} id="wa-extension-scripts" className="wa-extension-block">
         <LifecycleHooksView {...(siteOrigin === undefined ? {} : { siteOrigin })} />
-        <div className="wa-info-band" role="note">
-          <WebAssistIcon name="messageSquare" aria-hidden="true" />
-          <span>
-            生命周期脚本自动执行；可调用函数通过 call_script 按需执行，由 Agent
-            根据结果推进任务。源码不是安全沙箱，提供页面、网络、GM、存储与工具能力；保存前进行静态预检，执行受现有权限与中止规则约束。
-          </span>
-        </div>
+        {!sidepanel ? (
+          <div className="wa-info-band" role="note">
+            <WebAssistIcon name="messageSquare" aria-hidden="true" />
+            <span>
+              生命周期脚本自动执行；可调用函数通过 call_script 按需执行，由 Agent
+              根据结果推进任务。源码不是安全沙箱，提供页面、网络、GM、存储与工具能力；保存前进行静态预检，执行受现有权限与中止规则约束。
+            </span>
+          </div>
+        ) : null}
       </div>
       <div ref={memoryRef} id="wa-extension-memory" className="wa-extension-block">
         <div className="wa-extension-grid">
@@ -346,13 +353,16 @@ export function ExtensionsView({
           </label>
         </div>
       </div>
-      <div className="wa-extension-help">
-        <WebAssistIcon name="messageSquare" aria-hidden="true" />
-        <span>
-          Agent 可在流程层及后用 memorize 自动追加，也可直接在此编辑。设置页 implementation 默认使用
-          Web Assist 全权限，可操作页面、使用 GM API 与 runtime 辅助函数；仅保存可信代码。
-        </span>
-      </div>
+      {!sidepanel ? (
+        <div className="wa-extension-help">
+          <WebAssistIcon name="messageSquare" aria-hidden="true" />
+          <span>
+            Agent 可在流程层及后用 memorize 自动追加，也可直接在此编辑。设置页 implementation
+            默认使用 Web Assist 全权限，可操作页面、使用 GM API 与 runtime
+            辅助函数；仅保存可信代码。
+          </span>
+        </div>
+      ) : null}
     </SettingsSection>
   );
 }

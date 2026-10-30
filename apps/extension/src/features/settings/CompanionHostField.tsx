@@ -1,4 +1,5 @@
 import type { ServiceSettings } from "@web-assist/contracts";
+import { SettingsField } from "./SettingsDesign";
 import { useDebouncedCommit } from "./use-debounced-commit";
 
 const HOST_PATTERN = /^[a-z0-9._-]+$/i;
@@ -20,9 +21,14 @@ export function CompanionHostField({
   });
   const valid = HOST_PATTERN.test(draft.hostName.trim());
   return (
-    <label className={`wa-field${valid ? "" : " is-invalid"}`}>
-      <span>Native Messaging Host</span>
+    <SettingsField
+      label="Native Messaging Host"
+      id="wa-companion-host"
+      optionsTag="label"
+      optionsClassName={`wa-field${valid ? "" : " is-invalid"}`}
+    >
       <input
+        id="wa-companion-host"
         aria-label="Native Messaging Host"
         aria-invalid={!valid}
         aria-describedby={valid ? undefined : "wa-companion-host-error"}
@@ -35,6 +41,6 @@ export function CompanionHostField({
           Host 不能为空，只能包含字母、数字、点、下划线或连字符。
         </small>
       ) : null}
-    </label>
+    </SettingsField>
   );
 }
