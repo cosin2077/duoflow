@@ -3654,7 +3654,7 @@ describe("PageAgentApp agent workflow", () => {
     act(() => publish(completed.run));
 
     expect(await screen.findByText("Agent 任务已完成")).toBeInTheDocument();
-    expect(screen.getByRole("region", { name: "页面通知" })).toBeInTheDocument();
+    expect(screen.getByRole("region", { name: "通知" })).toBeInTheDocument();
   });
 
   it("does not show toast when the panel is already open for the active run (WA-014)", async () => {
@@ -3733,9 +3733,9 @@ describe("PageAgentApp agent workflow", () => {
     });
     fireEvent.click(screen.getByRole("button", { name: "发送指令" }));
 
-    expect(await screen.findByRole("alert")).toHaveTextContent(
-      "请先连接模型，再发送指令。草稿已为你保留。",
-    );
+    expect(
+      await screen.findByText("请先连接模型，再发送指令。草稿已为你保留。"),
+    ).toBeInTheDocument();
   });
 
   it("shows actionable guidance when a background run fails", async () => {

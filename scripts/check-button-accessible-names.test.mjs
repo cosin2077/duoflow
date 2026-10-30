@@ -26,10 +26,9 @@ test("WP8-B accessibility: all production buttons have an accessible name", () =
   assert.strictEqual(result.passed, true);
   assert.strictEqual(
     result.totalButtons,
-    // R3B2 third review: the sidepanel script toolbar uses two named buttons
-    // in its own design branch while options keeps its existing toolbar: 347 → 349.
-    349,
-    "Expected exactly 349 buttons across src and entrypoints",
+    // R4A adds one named "全部清除" button to the collapsed toast stack: 349 → 350.
+    350,
+    "Expected exactly 350 buttons across src and entrypoints",
   );
 });
 

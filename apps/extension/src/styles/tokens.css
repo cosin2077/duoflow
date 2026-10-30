@@ -12,6 +12,10 @@
   --wa-error-halo: 0 0 0 3px rgb(220 75 85 / 0.12);
   --wa-focus-halo: 0 0 0 3px rgb(87 71 238 / 0.12);
   --wa-shadow-segment: 0 1px 2px rgb(15 23 42 / 0.08), 0 0 0 0.5px rgb(15 23 42 / 0.06);
+  --wa-warning-icon: #d68a0c;
+  --wa-error-soft: #fdeef0;
+  --wa-toast-shadow: 0 4px 12px rgb(15 23 42 / 0.08), 0 1px 2px rgb(15 23 42 / 0.06);
+  --wa-seg-shadow: 0 1px 2px rgb(15 23 42 / 0.08), 0 0 0 1px rgb(15 23 42 / 0.04);
   --wa-shadow-switch: 0 1px 2px rgb(15 23 42 / 0.2);
   --wa-paper: #fdfdff;
   --wa-paper-raised: #fdfdff;
@@ -2618,89 +2622,196 @@ label.wa-attach-button:focus-within {
 .wa-page-toasts {
   position: fixed;
   z-index: var(--wa-z-max);
-  /* Bottom-left: stays clear of site headers/nav and of the FAB (bottom-right). */
   bottom: max(1rem, env(safe-area-inset-bottom));
   left: max(1rem, env(safe-area-inset-left));
-  display: grid;
+  display: flex;
   width: min(20rem, calc(100vw - 2rem));
-  gap: var(--wa-sm);
+  flex-direction: column;
+  gap: 6px;
   pointer-events: none;
+}
+.wa-toast-placement-sidepanel {
+  position: absolute;
+  right: 12px;
+  bottom: calc(100% + 8px);
+  left: 12px;
+  width: auto;
+  max-width: 536px;
+  margin-inline: auto;
+  z-index: 20;
+}
+.wa-toast-placement-settings {
+  position: absolute;
+  right: 12px;
+  bottom: 12px;
+  left: 12px;
+  width: auto;
 }
 .wa-page-toast {
   display: grid;
-  min-height: 2.5rem;
-  grid-template-columns: 1.15rem minmax(0, 1fr) 1.75rem;
+  min-height: 40px;
+  grid-template-columns: 20px minmax(0, 1fr) auto 28px;
   align-items: center;
-  gap: 0.6rem;
-  border: 1px solid var(--wa-line);
-  border-radius: var(--wa-radius-md);
-  padding: 0.55rem 0.55rem 0.55rem var(--wa-md);
+  column-gap: 8px;
+  border: 1px solid var(--wa-line-subtle);
+  border-radius: var(--wa-radius-field);
+  padding: 6px 6px 6px 12px;
   color: var(--wa-ink);
-  background: var(--wa-paper-raised);
-  box-shadow: var(--wa-shadow);
-  pointer-events: none;
-  animation: wa-panel-enter 180ms var(--wa-ease-out);
+  background: var(--wa-surface);
+  box-shadow: var(--wa-toast-shadow);
+  pointer-events: auto;
+  animation: wa-toast-enter 120ms var(--wa-ease-out);
 }
-.wa-page-toast:hover {
-  animation-play-state: paused;
+.wa-page-toast.is-leaving {
+  animation: wa-toast-exit 120ms var(--wa-ease-out) forwards;
 }
-/* biome-ignore lint/style/noDescendingSpecificity: page-toast and header-button SVG selectors are independently scoped. */
-.wa-page-toast > svg {
-  width: 1.05rem;
-  height: 1.05rem;
-  color: var(--wa-ink-soft);
+.wa-page-toast-icon {
+  width: 20px;
+  height: 20px;
+  display: grid;
+  place-items: center;
+  color: var(--wa-accent);
 }
-.wa-page-toast.is-success > svg {
-  color: var(--wa-success-ink);
+.wa-page-toast.is-success .wa-page-toast-icon {
+  color: var(--wa-success);
 }
-.wa-page-toast.is-error > svg {
-  color: var(--wa-error-ink);
+.wa-page-toast.is-error .wa-page-toast-icon {
+  color: var(--wa-error);
 }
-.wa-page-toast.is-warning > svg {
-  color: var(--wa-warning-ink);
+.wa-page-toast.is-warning .wa-page-toast-icon {
+  color: var(--wa-warning-icon);
+}
+.wa-page-toast-copy {
+  min-width: 0;
+  display: flex;
+  align-items: center;
+}
+.wa-page-toast.is-multiline {
+  align-items: start;
+}
+.wa-page-toast.is-multiline .wa-page-toast-icon,
+.wa-page-toast.is-multiline .wa-page-toast-close,
+.wa-page-toast.is-multiline .wa-page-toast-action {
+  margin-top: 4px;
+}
+.wa-page-toast.is-multiline .wa-page-toast-copy {
+  align-items: flex-start;
+  margin: 4px 0;
 }
 .wa-page-toast strong {
+  display: -webkit-box;
   min-width: 0;
-  font-size: var(--wa-font-sm);
-  font-weight: 650;
-  overflow-wrap: anywhere;
-}
-.wa-page-toast button {
-  display: grid;
-  pointer-events: auto;
-  width: 1.75rem;
-  height: 1.75rem;
-  place-items: center;
-  border: 0;
-  border-radius: var(--wa-radius-sm);
-  color: var(--wa-ink-soft);
-  background: transparent;
-}
-.wa-page-toast button:hover {
+  overflow: hidden;
   color: var(--wa-ink);
-  background: var(--wa-paper-muted);
+  font-size: 13px;
+  line-height: 20px;
+  font-weight: 500;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
 }
-/* biome-ignore lint/style/noDescendingSpecificity: page-toast and header-button SVG selectors are independently scoped. */
-.wa-page-toast button svg {
-  width: 0.95rem;
-  height: 0.95rem;
-}
-.wa-page-toast .wa-page-toast-action {
+.wa-page-toast-count {
+  flex: none;
   display: inline-flex;
-  width: auto;
-  height: 1.75rem;
+  height: 16px;
   align-items: center;
-  padding: 0 0.55rem;
+  margin-left: 6px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: var(--wa-fill-strong);
+  color: var(--wa-ink-soft);
+  font-size: 11px;
+  line-height: 16px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.wa-page-toast-action {
+  height: 28px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 6px;
   color: var(--wa-accent);
-  background: var(--wa-accent-soft);
+  background: transparent;
   font: inherit;
-  font-size: var(--wa-font-xs);
-  font-weight: 650;
+  font-size: 13px;
+  font-weight: 600;
   white-space: nowrap;
 }
-.wa-page-toast .wa-page-toast-action:disabled {
+.wa-page-toast-action:hover {
+  background: var(--wa-accent-soft);
+}
+.wa-page-toast-action:disabled {
   opacity: 0.55;
   cursor: wait;
+}
+.wa-page-toast-close {
+  display: grid;
+  width: 28px;
+  height: 28px;
+  place-items: center;
+  border: 0;
+  border-radius: 6px;
+  color: var(--wa-ink-faint);
+  background: transparent;
+}
+.wa-page-toast-close:hover {
+  color: var(--wa-ink);
+  background: var(--wa-fill);
+}
+.wa-page-toast:not(:has(.wa-page-toast-action)) {
+  grid-template-columns: 20px minmax(0, 1fr) 28px;
+}
+.wa-toast-spinner {
+  animation: wa-toast-spin 0.9s linear infinite;
+}
+.wa-page-toast-more {
+  display: flex;
+  height: 28px;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 4px 0 12px;
+  border: 1px solid var(--wa-line-subtle);
+  border-radius: 8px;
+  color: var(--wa-ink-soft);
+  background: rgb(255 255 255 / 0.92);
+  font-size: 12px;
+}
+.wa-page-toast-more button {
+  height: 24px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 6px;
+  color: var(--wa-ink-soft);
+  background: transparent;
+  font: inherit;
+  font-size: 12px;
+}
+@keyframes wa-toast-enter {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+@keyframes wa-toast-exit {
+  to {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+}
+@keyframes wa-toast-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .wa-page-toast,
+  .wa-page-toast.is-leaving,
+  .wa-toast-spinner {
+    animation-name: none;
+  }
 }
 
 .wa-usage-summary {
@@ -4100,6 +4211,10 @@ mark.wa-research-text.is-pending {
     --wa-warning: #3a3019;
     --wa-warning-ink: #f4c963;
     --wa-warning-ink-strong: #f4c963;
+    --wa-warning-icon: #f4c963;
+    --wa-error-soft: rgb(255 120 135 / 0.14);
+    --wa-toast-shadow: 0 4px 12px rgb(0 0 0 / 0.32), 0 1px 2px rgb(0 0 0 / 0.24);
+    --wa-seg-shadow: 0 1px 2px rgb(15 23 42 / 0.08), 0 0 0 1px rgb(15 23 42 / 0.04);
     --wa-error: #ff7887;
     --wa-error-ink: #ff7887;
     --wa-shadow-sm: 0 1px 2px rgb(0 0 0 / 0.3);
@@ -4108,6 +4223,9 @@ mark.wa-research-text.is-pending {
     --wa-shadow: var(--wa-shadow-lg);
     --wa-focus-ring: 2px solid var(--wa-accent);
     --wa-focus-ring-shadow: 0 0 0 2px var(--wa-accent);
+  }
+  .wa-page-toast-more {
+    background: var(--wa-surface);
   }
 }
 @media (prefers-reduced-motion: reduce) {

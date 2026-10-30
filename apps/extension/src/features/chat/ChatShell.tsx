@@ -22,6 +22,7 @@ import {
 import { createPortal } from "react-dom";
 import { SidePanelActionsContext } from "../../app/sidepanel-header-context";
 import type { ResolvedArtifact } from "../artifacts/service";
+import { type Toast, ToastViewport, upsertToast } from "../notifications/page-toasts";
 import type { ClipEntry } from "../research/clips";
 import type { ApprovalScope } from "../tools/approval-scope";
 import { ActionMenu } from "./ActionMenu";
@@ -120,6 +121,7 @@ export interface ChatShellProps {
   onHeaderPointerDown?: PointerEventHandler<HTMLElement> | undefined;
   /** Mobile bottom sheet: drag the handle to resize or dismiss. Absent on desktop. */
   onSheetDrag?: PointerEventHandler<HTMLElement> | undefined;
+  onToastReady?: ((push: (toast: Omit<Toast, "id">) => void) => void) | undefined;
   conversationId: ConversationId;
   draftController: ConversationDraftController;
   onSend(
@@ -295,6 +297,7 @@ export function ChatShell({
   onToggleMaximized,
   onHeaderPointerDown,
   onSheetDrag,
+  onToastReady,
   conversationId,
   draftController,
   onSend,
@@ -334,6 +337,15 @@ export function ChatShell({
   selectionText,
   onClearSelection,
 }: ChatShellProps) {
+  const [chatToasts, setChatToasts] = useState<Toast[]>([]);
+  const pushChatToast = useCallback((toast: Omit<Toast, "id">) => {
+    setChatToasts((current) =>
+      upsertToast(current, { ...toast, id: toast.key ?? `chat:${crypto.randomUUID()}` }),
+    );
+  }, []);
+  useEffect(() => {
+    onToastReady?.(pushChatToast);
+  }, [onToastReady, pushChatToast]);
   const [confirmingStop, setConfirmingStop] = useState(false);
   const handleStopClick = useCallback(() => {
     if (!onStop) return;
@@ -890,6 +902,14 @@ export function ChatShell({
         <FileWorkspaceDialog runId={activeRunId} onClose={() => setFilesOpen(false)} />
       ) : null}
       <div className="wa-chat-composer-slot" hidden={editorDisabled || providerNotConfigured}>
+        {variant === "sidepanel" ? (
+          <ToastViewport
+            toasts={chatToasts}
+            onDismiss={(id) => setChatToasts((items) => items.filter((item) => item.id !== id))}
+            onClear={() => setChatToasts([])}
+            placement="sidepanel"
+          />
+        ) : null}
         {draftView && !providerNotConfigured ? (
           <Composer
             onLoadArtifact={onLoadArtifact}

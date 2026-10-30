@@ -12,10 +12,10 @@ import { deepActiveElement } from "../../platform/ui/ui-root";
 import { useSettingsEscape } from "../../platform/ui/use-managed-dialog";
 import { WebAssistIcon } from "../chat/WebAssistIcon";
 import {
-  dismissPageToast,
+  dismissToast,
   type PageToast,
-  PageToastViewport,
-  upsertPageToast,
+  ToastViewport,
+  upsertToast,
 } from "../notifications/page-toasts";
 import {
   type RuntimeTaskSource,
@@ -402,7 +402,7 @@ export function SettingsView({
       setSaveState("error");
       setError("设置值无效，请修正标红项后重试");
       setToasts((current) =>
-        upsertPageToast(current, {
+        upsertToast(current, {
           id: "settings:invalid",
           key: "settings-save",
           kind: "error",
@@ -422,6 +422,14 @@ export function SettingsView({
     setSaveState("saving");
     setError(undefined);
     setClosePreferenceError(undefined);
+    setToasts((current) =>
+      upsertToast(current, {
+        id: `settings:${sequence}:saving`,
+        key: "settings-save",
+        kind: "loading",
+        title: "正在保存…",
+      }),
+    );
     void operation
       .then((saved) => {
         pendingSaves.current.delete(operation);
@@ -439,7 +447,7 @@ export function SettingsView({
         setSaveState("saved");
         savingClosePreference.current = false;
         setToasts((current) =>
-          upsertPageToast(current, {
+          upsertToast(current, {
             id: `settings:${sequence}:saved`,
             key: "settings-save",
             kind: "success",
@@ -464,7 +472,7 @@ export function SettingsView({
           setSaveState("saved");
           setError(cause.message);
           setToasts((current) =>
-            upsertPageToast(current, {
+            upsertToast(current, {
               id: `settings:${sequence}:cleanup`,
               key: "settings-save",
               kind: "warning",
@@ -501,8 +509,54 @@ export function SettingsView({
         setFormResetRevision((revision) => revision + 1);
         setSaveState("error");
         setError(cause instanceof Error ? cause.message : "设置保存失败");
+        const retrySave = () => {
+          if (JSON.stringify(previous.providers) !== JSON.stringify(optimistic.providers)) {
+            const changedProfile = optimistic.providers.profiles.find((candidate) => {
+              const prior = previous.providers.profiles.find((item) => item.id === candidate.id);
+              return JSON.stringify(prior) !== JSON.stringify(candidate);
+            });
+            const activeProfile = optimistic.providers.profiles.find(
+              (candidate) => candidate.id === optimistic.providers.activeProfileId,
+            );
+            const changedSiteKey = Array.from(
+              new Set([
+                ...Object.keys(previous.providers.siteOverrides),
+                ...Object.keys(optimistic.providers.siteOverrides),
+              ]),
+            ).find(
+              (key) =>
+                JSON.stringify(previous.providers.siteOverrides[key]) !==
+                JSON.stringify(optimistic.providers.siteOverrides[key]),
+            );
+            const selectedProfile = changedProfile ?? activeProfile;
+            if (selectedProfile) {
+              const override = changedSiteKey
+                ? optimistic.providers.siteOverrides[changedSiteKey]
+                : undefined;
+              return settingsSource.saveProvider(
+                selectedProfile,
+                changedSiteKey === undefined
+                  ? undefined
+                  : { siteKey: changedSiteKey, ...(override === undefined ? {} : { override }) },
+              );
+            }
+          }
+          if (JSON.stringify(previous.agent) !== JSON.stringify(optimistic.agent))
+            return settingsSource.saveAgent(optimistic.agent);
+          if (JSON.stringify(previous.capabilities) !== JSON.stringify(optimistic.capabilities))
+            return settingsSource.saveCapabilities(optimistic.capabilities);
+          if (JSON.stringify(previous.shortcuts) !== JSON.stringify(optimistic.shortcuts))
+            return settingsSource.saveShortcuts(optimistic.shortcuts);
+          if (JSON.stringify(previous.permissions) !== JSON.stringify(optimistic.permissions))
+            return settingsSource.savePermissions(optimistic.permissions);
+          if (JSON.stringify(previous.extensions) !== JSON.stringify(optimistic.extensions))
+            return settingsSource.saveExtensions(optimistic.extensions, previous.extensions);
+          if (JSON.stringify(previous.services) !== JSON.stringify(optimistic.services))
+            return settingsSource.saveServices(optimistic.services);
+          return settingsSource.load();
+        };
         setToasts((current) =>
-          upsertPageToast(current, {
+          upsertToast(current, {
             id: `settings:${sequence}:error`,
             key: "settings-save",
             kind: "error",
@@ -510,6 +564,16 @@ export function SettingsView({
               cause instanceof RpcClientError && cause.code === "INVALID_CONFIGURATION"
                 ? cause.message
                 : `${scope}配置保存失败，请重试`,
+            action: {
+              label: "重试",
+              onClick: async () => {
+                const saved = await retrySave();
+                settingsRef.current = saved;
+                setSettings(saved);
+                setSaveState("saved");
+                setError(undefined);
+              },
+            },
           }),
         );
       });
@@ -982,9 +1046,11 @@ export function SettingsView({
             canRemember={!hasInvalidSettings}
           />
         ) : null}
-        <PageToastViewport
+        <ToastViewport
           toasts={toasts}
-          onDismiss={(id) => setToasts((current) => dismissPageToast(current, id))}
+          onDismiss={(id) => setToasts((current) => dismissToast(current, id))}
+          onClear={() => setToasts([])}
+          placement="settings"
         />
         <div className="wa-settings-card">
           <SettingsHeader
@@ -1047,7 +1113,7 @@ export function SettingsView({
               onOpenFullSettings={onOpenFullSettings}
               onError={(text) =>
                 setToasts((current) =>
-                  upsertPageToast(current, {
+                  upsertToast(current, {
                     id: "settings-open-error",
                     title: text,
                     kind: "error",
