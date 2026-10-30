@@ -532,6 +532,20 @@ describe("Composer", () => {
     await waitFor(() => expect(textbox).toHaveValue(""));
   });
 
+  it("closes slash suggestions on Escape without blurring the textarea or stopping", async () => {
+    const user = userEvent.setup();
+    const onStop = vi.fn();
+    render(<DraftChatShell messages={[]} status="running" onSend={vi.fn()} onStop={onStop} />);
+    const input = await screen.findByRole("textbox", { name: "给 Agent 的补充指令" });
+    await user.type(input, "/re");
+    expect(screen.getByRole("listbox", { name: "斜杠命令建议" })).toBeVisible();
+    await user.keyboard("{Escape}");
+    expect(screen.queryByRole("listbox")).not.toBeInTheDocument();
+    expect(input).toHaveFocus();
+    expect(input).toHaveValue("/re");
+    expect(onStop).not.toHaveBeenCalled();
+  });
+
   it("ignores IME and Escape while running, and Enter follows the selected mode", async () => {
     const onSteer = vi.fn();
     const onQueue = vi.fn();
@@ -2049,6 +2063,118 @@ describe("ChatShell", () => {
     await user.click(screen.getByRole("button", { name: "编辑：检查标题" }));
     fireEvent.keyDown(screen.getByRole("textbox", { name: "编辑排队项" }), { key: "Escape" });
     expect(screen.queryByRole("textbox", { name: "编辑排队项" })).not.toBeInTheDocument();
+  });
+
+  it("focuses a mounted queue editor immediately even when animation frames are throttled", async () => {
+    const item = QueuedInstructionSchema.parse({
+      id: createId("queue"),
+      conversationId: createId("conversation"),
+      content: "检查标题",
+      position: 0,
+      createdAt: 1,
+      updatedAt: 1,
+    });
+    const raf = vi.spyOn(window, "requestAnimationFrame").mockReturnValue(1);
+    try {
+      render(<MessageQueue items={[item]} />);
+      fireEvent.click(screen.getByRole("button", { name: "编辑：检查标题" }));
+      const editor = screen.getByRole("textbox", { name: "编辑排队项" });
+      expect(editor).toHaveFocus();
+      await userEvent.keyboard("Z");
+      expect(editor).toHaveValue("Z检查标题");
+    } finally {
+      raf.mockRestore();
+    }
+  });
+
+  it("keeps keyboard focus through queue save, cancel, async reorder, deletion and empty confirmation", async () => {
+    const first = QueuedInstructionSchema.parse({
+      id: createId("queue"),
+      conversationId: createId("conversation"),
+      content: "检查标题",
+      position: 0,
+      createdAt: 1,
+      updatedAt: 1,
+    });
+    const second = QueuedInstructionSchema.parse({
+      ...first,
+      id: createId("queue"),
+      content: "整理正文",
+      position: 1,
+    });
+    function QueueHarness() {
+      const [items, setItems] = useState([first, second]);
+      return (
+        <div className="wa-chat-composer-slot">
+          <MessageQueue
+            items={items}
+            onUpdate={(id, content) => {
+              void Promise.resolve().then(() =>
+                setItems((current) =>
+                  current.map((item) => (item.id === id ? { ...item, content } : item)),
+                ),
+              );
+            }}
+            onRemove={(id) => {
+              void Promise.resolve().then(() =>
+                setItems((current) => current.filter((item) => item.id !== id)),
+              );
+            }}
+            onReorder={(ids) => {
+              void Promise.resolve().then(() =>
+                setItems((current) =>
+                  ids.flatMap((id) => current.filter((item) => item.id === id)),
+                ),
+              );
+            }}
+          />
+          <form className="wa-composer">
+            <textarea aria-label="继续输入" />
+          </form>
+        </div>
+      );
+    }
+    const user = userEvent.setup();
+    render(<QueueHarness />);
+    await user.click(screen.getByRole("button", { name: "编辑：检查标题" }));
+    const editor = screen.getByRole("textbox", { name: "编辑排队项" });
+    await user.clear(editor);
+    await user.type(editor, "检查改后的标题");
+    await user.keyboard("{Enter}");
+    const row = screen.getByText("检查改后的标题").closest("li");
+    if (!row) throw new Error("queue row missing");
+    expect(row).toHaveFocus();
+    await user.click(screen.getByRole("button", { name: "编辑：检查改后的标题" }));
+    await user.click(screen.getByRole("button", { name: "取消" }));
+    expect(row).toHaveFocus();
+    await user.click(screen.getByRole("button", { name: "编辑：检查改后的标题" }));
+    await user.keyboard("{Escape}");
+    expect(row).toHaveFocus();
+    await user.keyboard("{Alt>}{ArrowDown}{/Alt}");
+    await waitFor(() => expect(row).toHaveAttribute("aria-posinset", "2"));
+    expect(row).toHaveFocus();
+    await user.keyboard("{Alt>}{ArrowUp}{/Alt}");
+    await waitFor(() => expect(row).toHaveAttribute("aria-posinset", "1"));
+    expect(row).toHaveFocus();
+    const secondRow = screen.getByText("整理正文").closest("li");
+    if (!secondRow) throw new Error("second row missing");
+    const dataTransfer = { effectAllowed: "", setData: vi.fn() };
+    fireEvent.dragStart(screen.getByRole("button", { name: "拖动排序：检查改后的标题" }), {
+      dataTransfer,
+    });
+    fireEvent.drop(secondRow, { dataTransfer });
+    await waitFor(() => expect(row).toHaveAttribute("aria-posinset", "2"));
+    expect(row).toHaveFocus();
+    await user.click(screen.getByRole("button", { name: "删除：检查改后的标题" }));
+    await waitFor(() => expect(secondRow).toHaveFocus());
+    await user.click(screen.getByRole("button", { name: "编辑：整理正文" }));
+    await user.clear(screen.getByRole("textbox", { name: "编辑排队项" }));
+    await user.keyboard("{Enter}");
+    await user.click(screen.getByRole("button", { name: "保留" }));
+    expect(screen.getByRole("textbox", { name: "编辑排队项" })).toHaveFocus();
+    await user.keyboard("{Enter}");
+    await user.click(screen.getByRole("button", { name: "确认删除" }));
+    await waitFor(() => expect(screen.getByRole("textbox", { name: "继续输入" })).toHaveFocus());
   });
 
   it("shows and edits the queued research mode", async () => {

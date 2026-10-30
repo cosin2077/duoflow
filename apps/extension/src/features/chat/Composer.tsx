@@ -312,13 +312,13 @@ function ComposerSession({
   };
   const handleKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
     if (event.nativeEvent.isComposing) return;
+    autocomplete.onKeyDown(event);
+    if (event.defaultPrevented) return;
     if (event.key === "Escape") {
       setAttachmentError(undefined);
       setShowCommandHelp(false);
       return;
     }
-    autocomplete.onKeyDown(event);
-    if (event.defaultPrevented) return;
     if (event.key !== "Enter" || event.shiftKey || event.nativeEvent.isComposing) return;
     event.preventDefault();
     if (running && (event.ctrlKey || event.metaKey)) {
@@ -462,18 +462,15 @@ function ComposerSession({
               >
                 <Telescope strokeWidth={1.75} aria-hidden="true" size={15} />
               </button>
-              <ConversationPermission
-                {...activePermission}
-                disabled={
-                  activePermission.disabled ||
-                  running ||
-                  autoSteering ||
-                  activityPhase === "compacting"
-                }
-                onSaving={setPermissionSaving}
-              />
             </fieldset>
           )}
+          <div className={`wa-composer-permission${active ? " is-running" : ""}`}>
+            <ConversationPermission
+              {...activePermission}
+              disabled={activePermission.disabled || active || activityPhase === "compacting"}
+              onSaving={setPermissionSaving}
+            />
+          </div>
           <div className="wa-composer-toolbar-spacer" aria-hidden="true" />
           {stopVisible ? (
             <button
