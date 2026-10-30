@@ -5696,3 +5696,16 @@ body,
   flex-direction: column;
   align-items: stretch;
 }
+
+.wa-settings-sidepanel .wa-set-extension-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.wa-set-extension-heading > span {
+  white-space: nowrap;
+}
+.wa-set-group-badge {
+  font-size: var(--wa-font-xs);
+}

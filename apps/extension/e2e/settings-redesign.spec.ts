@@ -211,6 +211,15 @@ test("all category controls use group boxes; reviewed pages fit three widths", a
           ...body.querySelectorAll<HTMLElement>('input,textarea,button,select,[role="combobox"]'),
         ].filter(visible);
         return {
+          duplicateTitles: [...body.querySelectorAll(".wa-set-group")].flatMap((group) => {
+            const heading = group.querySelector("h2");
+            const title = (heading?.querySelector("span") ?? heading)?.textContent?.trim() ?? "";
+            return [...group.querySelectorAll(".wa-extension-block-title strong")]
+              .map((node) => node.textContent?.trim() ?? "")
+              .filter(
+                (inner) => title && inner && (title.startsWith(inner) || inner.startsWith(title)),
+              );
+          }),
           ungrouped: controls
             .filter((node) => !node.closest(".wa-set-group-box"))
             .map((node) => node.getAttribute("aria-label") ?? node.tagName),
@@ -223,6 +232,18 @@ test("all category controls use group boxes; reviewed pages fit three widths", a
             .map((node) => node.className),
         };
       });
+      expect(structure.duplicateTitles).toEqual([]);
+      if (key === "extensions") {
+        await expect(panel.locator(".wa-settings-sidepanel .wa-extension-block-title")).toHaveCount(
+          0,
+        );
+        await expect(panel.locator("#wa-extension-tools .wa-set-group-badge")).toHaveText(
+          "下一次 Agent run 生效",
+        );
+        await expect(panel.locator("#wa-extension-skills .wa-set-group-badge")).toHaveText(
+          "草稿与发布",
+        );
+      }
       expect(structure.ungrouped).toEqual([]);
       expect(structure.legacyFields).toEqual([]);
       expect(structure.overflow).toEqual([]);
@@ -397,6 +418,7 @@ test("settings reject legacy classes and use readable dark surfaces in every cat
   ] as const) {
     await tabs.getByRole("button", { name: category, exact: true }).click();
     await expect(settings.locator(forbidden)).toHaveCount(0);
+    await expect(settings.locator(".wa-extension-block-title")).toHaveCount(0);
     const colors = await settings.evaluate((root) => {
       const boxes = [...root.querySelectorAll<HTMLElement>(".wa-set-group-box")].filter(
         (node) => node.getBoundingClientRect().height > 0,

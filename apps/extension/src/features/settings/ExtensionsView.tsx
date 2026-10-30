@@ -275,11 +275,18 @@ export function ExtensionsView({
           </label>
         </div>
       </ExtensionBlock>
-      <ExtensionBlock ref={toolsRef} id="wa-extension-tools" title="Tools">
-        <div className="wa-extension-block-title">
-          <strong>Tools · 具名可调用能力</strong>
-          <span className="wa-extension-count">下一次Agent run生效</span>
-        </div>
+      <ExtensionBlock
+        ref={toolsRef}
+        id="wa-extension-tools"
+        title="Tools"
+        badge="下一次 Agent run 生效"
+      >
+        {!sidepanel ? (
+          <div className="wa-extension-block-title">
+            <strong>Tools · 具名可调用能力</strong>
+            <span className="wa-extension-count">下一次Agent run生效</span>
+          </div>
+        ) : null}
         <div className="wa-extension-hint">
           JS implementation 属于 Tool 实现。Agent 通过 manage_tools 读取与管理；保存这里仅替换
           Tools，保留现有 Skills。执行自定义 Tool 前，请先在 Chrome
@@ -306,7 +313,12 @@ export function ExtensionsView({
           />
         </div>
       </ExtensionBlock>
-      <ExtensionBlock ref={skillsRef} id="wa-extension-skills" title="Skills · 流程指南">
+      <ExtensionBlock
+        ref={skillsRef}
+        id="wa-extension-skills"
+        title="Skills · 流程指南"
+        badge="草稿与发布"
+      >
         <SkillGuidesEditor {...(siteKey === undefined ? {} : { siteKey })} />
       </ExtensionBlock>
       <div
@@ -379,8 +391,10 @@ function ExtensionBlock({
   children,
   ref,
   id,
+  badge,
 }: {
   title: string;
+  badge?: string;
   children: ReactNode;
   ref: Ref<HTMLElement>;
   id: string;
@@ -395,8 +409,9 @@ function ExtensionBlock({
     );
   return (
     <section ref={ref} id={id} className="wa-set-group" aria-labelledby={heading}>
-      <h2 className="wa-set-group-title" id={heading}>
-        {title}
+      <h2 className="wa-set-group-title wa-set-extension-heading" id={heading}>
+        <span>{title}</span>
+        {badge ? <span className="wa-set-group-badge">{badge}</span> : null}
       </h2>
       <div className="wa-set-group-box">{children}</div>
     </section>
