@@ -1,6 +1,6 @@
 :root,
 .wa-root {
-  color-scheme: light;
+  color-scheme: light dark;
   --wa-surface: #ffffff;
   --wa-line-subtle: #eceef5;
   --wa-fill: #f3f4f8;
@@ -4075,6 +4075,13 @@ mark.wa-research-text.is-pending {
   :root,
   .wa-root {
     color-scheme: dark;
+    --wa-surface: #222534;
+    --wa-line-subtle: #393d4f;
+    --wa-fill: #2b2e3e;
+    --wa-fill-strong: #393d4f;
+    --wa-ink-faint: #a6aabd;
+    --wa-focus-halo: 0 0 0 3px rgb(145 135 255 / 0.12);
+    --wa-error-halo: 0 0 0 3px rgb(255 120 135 / 0.12);
     --wa-paper: #222534;
     --wa-paper-raised: #222534;
     --wa-paper-muted: #191b28;

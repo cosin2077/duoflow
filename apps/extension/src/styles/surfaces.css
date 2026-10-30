@@ -2620,25 +2620,6 @@ input:focus-visible,
   gap: var(--wa-sm);
   flex: none;
 }
-.wa-hook-actions .wa-settings-button {
-  flex: none;
-  white-space: nowrap;
-  min-width: 0;
-  border-color: #e5e7eb;
-  border-radius: var(--wa-radius-md);
-  padding: 7px var(--wa-md);
-  color: #1f2937;
-  background: #fff;
-  font:
-    13px / 1.4 Arial,
-    sans-serif;
-  font-weight: 400;
-}
-.wa-hook-actions .wa-settings-button.wa-primary-command {
-  border-color: #4f46e5;
-  color: #fff;
-  background: #4f46e5;
-}
 .wa-hook-list {
   display: flex;
   flex-direction: column;
@@ -4643,21 +4624,10 @@ body,
 
 /* Approved sidepanel settings design. Dimensions are independent of options density. */
 .wa-settings-sidepanel {
-  --wa-paper-muted: #f7f8fc;
-  --wa-ink: #202439;
-  --wa-ink-soft: #6b7084;
-  --wa-accent: #5747ee;
-  --wa-accent-soft: #eeecff;
-  --wa-success: #31a866;
-  --wa-success-ink: #1f7a49;
-  --wa-settings-bg: var(--wa-paper-muted);
+  --wa-paper-muted: var(--wa-settings-bg);
   --wa-settings-surface: var(--wa-surface);
-  --wa-settings-text: var(--wa-ink);
-  --wa-settings-muted: var(--wa-ink-soft);
   --wa-settings-line: var(--wa-line-subtle);
-  --wa-settings-label: var(--wa-ink);
-  --wa-settings-accent: var(--wa-accent);
-  --wa-settings-accent-soft: var(--wa-accent-soft);
+  --wa-success-ink: var(--wa-settings-success);
   color: var(--wa-ink);
   font: 400 var(--wa-font-md) / 20px var(--wa-font-body);
   background: var(--wa-paper-muted);
@@ -5319,6 +5289,7 @@ body,
 .wa-set-switch:has(:disabled) {
   opacity: 0.5;
 }
+.wa-set-btn,
 .wa-settings-sidepanel .wa-set-btn {
   height: 32px;
   min-height: 32px;
@@ -5586,7 +5557,7 @@ body,
 .wa-settings-sidepanel .wa-set-body .wa-extension-grid {
   display: block;
 }
-.wa-settings-sidepanel .wa-set-body .wa-extension-block {
+.wa-settings-sidepanel .wa-set-body .wa-set-hook-section {
   margin: 0;
   border: 0;
   padding: 0;
@@ -5671,4 +5642,57 @@ body,
 }
 .wa-settings-sidepanel .wa-set-body .wa-set-btn:disabled {
   opacity: 0.5;
+}
+
+.wa-settings-sidepanel .wa-set-hook-section {
+  display: contents;
+}
+.wa-settings-sidepanel .wa-lifecycle-hooks {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 24px;
+}
+.wa-settings-sidepanel .wa-lifecycle-hooks .wa-set-group-title {
+  white-space: nowrap;
+}
+.wa-settings-sidepanel .wa-lifecycle-hooks .wa-hook-list {
+  margin: 0;
+  gap: 0;
+}
+.wa-settings-sidepanel .wa-lifecycle-hooks .wa-hook-empty {
+  margin: 0;
+  border: 0;
+  border-radius: 0;
+  padding: 16px;
+  background: transparent;
+  text-align: left;
+}
+.wa-settings-sidepanel .wa-lifecycle-hooks .wa-hook-row {
+  grid-template-columns: minmax(0, 1fr);
+  margin: 0;
+  border: 0;
+  border-radius: 0;
+  padding: 12px 16px;
+}
+.wa-settings-sidepanel .wa-lifecycle-hooks .wa-hook-row-actions,
+.wa-settings-sidepanel .wa-lifecycle-hooks .wa-hook-editor-buttons {
+  flex-wrap: wrap;
+}
+.wa-settings-sidepanel .wa-lifecycle-hooks .wa-hook-editor {
+  min-width: 0;
+  margin: 0;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+}
+.wa-settings-sidepanel .wa-lifecycle-hooks .wa-hook-editor-head {
+  flex-wrap: wrap;
+}
+.wa-settings-sidepanel .wa-lifecycle-hooks .wa-hook-editor-title {
+  min-width: 0;
+}
+.wa-settings-sidepanel .wa-lifecycle-hooks .wa-hook-editor-footer {
+  flex-direction: column;
+  align-items: stretch;
 }

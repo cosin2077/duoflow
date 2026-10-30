@@ -26,11 +26,10 @@ test("WP8-B accessibility: all production buttons have an accessible name", () =
   assert.strictEqual(result.passed, true);
   assert.strictEqual(
     result.totalButtons,
-    // R3B2 review completion: separate sidepanel action branches add Apps +6,
-    // Drive +9, Server +3, shared-store refresh +1 and trajectory +2: 326 → 347.
-    // Options branches remain intact; every rendered branch must still be named.
-    347,
-    "Expected exactly 347 buttons across src and entrypoints",
+    // R3B2 third review: the sidepanel script toolbar uses two named buttons
+    // in its own design branch while options keeps its existing toolbar: 347 → 349.
+    349,
+    "Expected exactly 349 buttons across src and entrypoints",
   );
 });
 

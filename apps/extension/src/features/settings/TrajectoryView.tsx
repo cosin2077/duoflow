@@ -462,6 +462,7 @@ function TrajectoryManagerDialog({
   onDelete(record: TrajectoryTraceRecord): Promise<void>;
   onClose(): void;
 }) {
+  const sidepanel = useSettingsDesign();
   const dialogRef = useManagedDialog<HTMLElement>(onClose, 'input[type="search"]');
   const groups = [
     ...records
@@ -507,13 +508,22 @@ function TrajectoryManagerDialog({
             </span>
           </div>
           <div className="wa-trajectory-dialog-actions">
-            <button type="button" className="wa-button" onClick={onRefresh} disabled={loading}>
+            <button
+              type="button"
+              className={sidepanel ? "wa-set-btn" : "wa-button"}
+              onClick={onRefresh}
+              disabled={loading}
+            >
               <WebAssistIcon name="refresh" aria-hidden="true" />
               刷新
             </button>
             <button
               type="button"
-              className="wa-button wa-trajectory-dialog-close"
+              className={
+                sidepanel
+                  ? "wa-set-btn wa-trajectory-dialog-close"
+                  : "wa-button wa-trajectory-dialog-close"
+              }
               aria-label="关闭执行轨迹管理"
               onClick={onClose}
             >
@@ -584,7 +594,7 @@ function TrajectoryManagerDialog({
                           <div className="wa-trajectory-actions">
                             <button
                               type="button"
-                              className="wa-button"
+                              className={sidepanel ? "wa-set-btn" : "wa-button"}
                               disabled={busyId !== undefined && busyId !== record.id}
                               onClick={() => void onExport(record)}
                             >
@@ -593,7 +603,7 @@ function TrajectoryManagerDialog({
                             </button>
                             <button
                               type="button"
-                              className="wa-button is-danger"
+                              className={sidepanel ? "wa-set-btn is-danger" : "wa-button is-danger"}
                               disabled={active || busyId !== undefined}
                               onClick={() => void onDelete(record)}
                             >
