@@ -1,5 +1,5 @@
 import "@testing-library/jest-dom/vitest";
-import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import {
   AgentRunSchema,
@@ -127,6 +127,38 @@ const props = () => ({
 });
 
 describe("SidePanelChat", () => {
+  it.each([true, false])(
+    "reports steering acceptance %s through onNotify and preserves rejected text",
+    async (accepted) => {
+      const running = snapshot(1, "running", ["检查表单"]);
+      const steer = vi.fn(async () => accepted);
+      const onNotify = vi.fn();
+      render(
+        <SidePanelChat
+          {...props()}
+          agentSource={source({ current: async () => running, steer })}
+          tabSource={tabs()}
+          onNotify={onNotify}
+        />,
+      );
+      const input = await screen.findByRole("textbox", { name: "给 Agent 的补充指令" });
+      await userEvent.type(input, "只看校验");
+      fireEvent.keyDown(input, { key: "Enter", ctrlKey: true });
+      await waitFor(() =>
+        expect(onNotify).toHaveBeenCalledWith(
+          accepted ? "info" : "error",
+          accepted ? "已插话，下一步生效" : "插话失败：任务已结束",
+          expect.objectContaining({ key: "steer" }),
+        ),
+      );
+      if (accepted) await waitFor(() => expect(input).toHaveValue(""));
+      else {
+        expect(input).toHaveValue("只看校验");
+        expect(onNotify.mock.calls[0]?.[2].action.label).toBe("改为发送");
+      }
+    },
+  );
+
   it("keeps the last completion update while saving before a failed task switch", async () => {
     const running = snapshot(1, "running", ["运行中的任务"]);
     const completed = snapshot(

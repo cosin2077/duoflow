@@ -2486,7 +2486,7 @@ describe("PageAgentApp agent workflow", () => {
     await waitFor(() =>
       expect(agents.enqueue).toHaveBeenCalledWith(started.run.id, "补充核对链接来源"),
     );
-    expect(screen.getByRole("region", { name: "待运行队列" })).toHaveTextContent(
+    expect(screen.getByRole("region", { name: "排队中的指令" })).toHaveTextContent(
       "补充核对链接来源",
     );
     expect(agents.start).toHaveBeenCalledTimes(1);
@@ -2627,21 +2627,24 @@ describe("PageAgentApp agent workflow", () => {
     });
     await user.type(screen.getByRole("textbox", { name: "围绕选区提问" }), "开始检查");
     await user.click(screen.getByRole("button", { name: "发送 Inline 问题" }));
-    const queue = await screen.findByRole("region", { name: "待运行队列" });
+    const queue = await screen.findByRole("region", { name: "排队中的指令" });
 
-    await user.click(screen.getByRole("button", { name: "立即转向：先核对链接来源" }));
+    await user.click(screen.getByRole("button", { name: "转为插话：先核对链接来源" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("无法立即调整方向");
 
-    await user.click(screen.getByRole("button", { name: "编辑队列项：先核对链接来源" }));
-    await user.clear(screen.getByRole("textbox", { name: "编辑队列项" }));
-    await user.type(screen.getByRole("textbox", { name: "编辑队列项" }), "修改后的来源检查");
+    await user.click(screen.getByRole("button", { name: "编辑：先核对链接来源" }));
+    await user.clear(screen.getByRole("textbox", { name: "编辑排队项" }));
+    await user.type(screen.getByRole("textbox", { name: "编辑排队项" }), "修改后的来源检查");
     await user.click(screen.getByRole("button", { name: "保存" }));
     await waitFor(() => expect(screen.getByRole("alert")).toHaveTextContent("无法编辑队列项"));
 
-    await user.click(screen.getByRole("button", { name: "删除队列项：先核对链接来源" }));
+    await user.click(screen.getByRole("button", { name: "删除：先核对链接来源" }));
     await waitFor(() => expect(screen.getByRole("alert")).toHaveTextContent("无法删除队列项"));
 
-    await user.click(screen.getByRole("button", { name: "下移队列项：先核对链接来源" }));
+    fireEvent.keyDown(within(queue).getAllByRole("listitem")[0]!, {
+      key: "ArrowDown",
+      altKey: true,
+    });
     await waitFor(() => expect(screen.getByRole("alert")).toHaveTextContent("无法调整队列顺序"));
     expect(queue).toHaveTextContent("先核对链接来源");
     expect(queue).toHaveTextContent("再检查发布日期");
@@ -3535,11 +3538,11 @@ describe("PageAgentApp agent workflow", () => {
     render(<PageAgentApp agentSource={source} />);
 
     await user.click(screen.getByRole("button", { name: "打开 Web Assist" }));
-    await user.click(await screen.findByRole("button", { name: "停止当前任务" }));
+    await user.click(await screen.findByRole("button", { name: "停止任务" }));
     await user.click(await screen.findByRole("button", { name: "确认停止" }));
 
     expect(stop).toHaveBeenCalledWith(running.run.id);
-    expect(screen.getByRole("button", { name: "停止中" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "停止任务" })).toBeDisabled();
     expect(screen.getByRole("status", { name: "Agent 活动" })).toHaveTextContent("停止中");
   });
 

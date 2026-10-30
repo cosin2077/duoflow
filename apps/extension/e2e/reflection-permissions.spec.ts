@@ -64,7 +64,7 @@ test("persists permission before the first message, blocks synthetic changes and
   await page.getByRole("button", { name: "发送指令" }).click();
   await expect(page.getByText("PERMISSION_RUNNING", { exact: true })).toBeVisible();
   await expect(readOnly).toBeDisabled();
-  await page.getByRole("button", { name: "停止当前任务", exact: true }).click();
+  await page.getByRole("button", { name: "停止任务", exact: true }).click();
   await page
     .getByRole("alertdialog", { name: "确认停止" })
     .getByRole("button", { name: "确认停止" })

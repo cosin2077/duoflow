@@ -4456,8 +4456,28 @@ export function PageAgentApp({
             onSteer={
               session && browserAgentSource
                 ? async (message) => {
-                    await browserAgentSource.steer(session.run.id, message);
-                    return true;
+                    try {
+                      const accepted = await browserAgentSource.steer(session.run.id, message);
+                      if (accepted === false) throw new Error("任务已结束");
+                      pushPageToast("info", "已插话，下一步生效", {
+                        key: "steer",
+                        durationMs: 3000,
+                      });
+                      return true;
+                    } catch {
+                      pushPageToast("error", "插话失败：任务已结束", {
+                        key: "steer",
+                        action: {
+                          label: "改为发送",
+                          onClick: () => {
+                            void draftController
+                              .prepareSubmission(session.conversation.id, message)
+                              .then(({ draft }) => sendDraft(draft));
+                          },
+                        },
+                      });
+                      return false;
+                    }
                   }
                 : undefined
             }
@@ -4856,8 +4876,35 @@ export function PageAgentApp({
               ? async (message) => {
                   const runId = visibleInlineAgent.session?.run.id;
                   if (!runId) return false;
-                  await browserAgentSource.steer(runId, message);
-                  return true;
+                  try {
+                    const accepted = await browserAgentSource.steer(runId, message);
+                    if (accepted === false) throw new Error("任务已结束");
+                    pushPageToast("info", "已插话，下一步生效", { key: "steer", durationMs: 3000 });
+                    return true;
+                  } catch {
+                    pushPageToast("error", "插话失败：任务已结束", {
+                      key: "steer",
+                      action: {
+                        label: "改为发送",
+                        onClick: () => {
+                          void draftController
+                            .prepareSubmission(visibleInlineAgent.session!.conversation.id, message)
+                            .then(({ draft }) =>
+                              completeInline(
+                                {
+                                  kind: "ask",
+                                  text: visibleInlineAgent.selectedText,
+                                  draft,
+                                  pageUrl: location.href,
+                                },
+                                visibleInlineAgent,
+                              ),
+                            );
+                        },
+                      },
+                    });
+                    return false;
+                  }
                 }
               : undefined
           }

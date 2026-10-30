@@ -24,28 +24,15 @@ function loadStylesheet(): string {
 }
 
 const MARKUP = `
-  <form class="wa-composer">
-    <div class="wa-composer-card">
-      <textarea id="box" aria-label="给 Agent 的补充指令" rows="1">补充一句</textarea>
+  <div class="wa-extension-chat"><div class="wa-chat-composer-slot"><form class="wa-composer" data-task-state="running">
+    <div class="wa-composer-card"><textarea id="box" rows="1">补充一句</textarea>
       <div class="wa-composer-toolbar">
-        <fieldset class="wa-composer-actions">
-          <legend class="wa-sr-only">消息发送选项</legend>
-          <label class="wa-icon-button wa-attach-button" title="添加附件">x</label>
-          <button type="button" class="wa-deep-research-toggle" aria-label="单次深度调研">x</button>
-          <div class="wa-permission-control">
-            <button type="button" class="wa-more-button" aria-label="会话运行权限">x</button>
-          </div>
-        </fieldset>
-        <div class="wa-composer-toolbar-spacer" aria-hidden="true"></div>
-        <fieldset class="wa-submit-group" data-task-state="running">
-          <legend class="wa-sr-only">任务操作</legend>
-          <button type="button" class="wa-icon-button wa-stop-button" aria-label="停止当前任务">x</button>
-          <span class="wa-capsule-divider" aria-hidden="true"></span>
-          <span class="wa-submit-status" role="status">任务运行中</span>
-        </fieldset>
+        <div class="wa-send-mode" role="radiogroup" aria-label="运行中发送方式"><button role="radio" aria-checked="true">排队</button><button role="radio" aria-checked="false">插话</button></div>
+        <div class="wa-composer-toolbar-spacer"></div>
+        <button class="wa-composer-stop" aria-label="停止任务"><span></span></button><button class="wa-send-button">排队</button>
       </div>
     </div>
-  </form>`;
+  </form></div></div>`;
 
 /** Composer's "running, empty input" state: capsule status + stop, no steer/queue buttons. */
 const WIDTHS = [320, 360, 400, 480];
@@ -89,8 +76,8 @@ describe("composer narrow layout (source CSS, real Chromium)", () => {
             clientWidth: el.clientWidth,
             right: Math.round(el.getBoundingClientRect().right),
           });
-          const actionsStyle = getComputedStyle(pick(".wa-composer-actions"));
-          const submit = pick(".wa-submit-group");
+          const actionsStyle = getComputedStyle(pick(".wa-send-mode"));
+          const submit = pick(".wa-composer-stop");
           const box = pick("#box");
           const cardStyle = getComputedStyle(pick(".wa-composer-card"));
           const boxStyle = getComputedStyle(box);
@@ -119,8 +106,8 @@ describe("composer narrow layout (source CSS, real Chromium)", () => {
         expect(metrics.group.right).toBeLessThanOrEqual(metrics.viewport);
         // No UA fieldset box inside the card.
         expect(metrics.actionsBorder).toBe("0px");
-        expect(metrics.actionsPadding).toBe("0px");
-        expect(metrics.actionsMargin).toBe("0px");
+        expect(metrics.actionsPadding).toBe("2px");
+        expect(metrics.actionsMargin).toBe("4px");
         expect(metrics.submitBorder).toBe("0px");
         // One focus ring per card: the focused textarea paints no inner rectangle...
         expect(metrics.textareaOutline).toBe("none");

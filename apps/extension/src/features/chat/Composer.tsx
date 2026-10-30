@@ -4,7 +4,7 @@ import type {
   ConversationId,
   RunMode,
 } from "@web-assist/contracts";
-import { ArrowUp, Square, Telescope } from "lucide-react";
+import { ArrowUp, Clock, LoaderCircle, Telescope, Zap } from "lucide-react";
 import {
   type FormEvent,
   type KeyboardEvent,
@@ -102,24 +102,14 @@ function ComposerSession({
         : autoSteering
           ? "steering"
           : "idle";
-  const runningLabel = taskState === "approval" ? "等待确认" : "任务运行中";
-  const statusOnly =
-    stopping || ((running || taskState === "approval") && (!hasText || attachments.length > 0));
-  // R3-A/Q2: while a run is active the stop control always stays visible in the composer. It is
-  // the left half of the right-side capsule (reference: user-stop-capsule-ref.png); the status
-  // text is a plain span so a stray click on it can never end the task (UX-015).
-  const capsuleStatus =
-    onStop === undefined
-      ? undefined
-      : stopping
-        ? "正在停止"
-        : taskState === "approval"
-          ? "等待确认"
-          : running && statusOnly
-            ? runningLabel
-            : autoSteering && !hasText && attachments.length === 0
-              ? "判断中"
-              : undefined;
+  const [sendMode, setSendMode] = useState<"queue" | "steer">("queue");
+  useEffect(() => {
+    if (!running) setSendMode("queue");
+  }, [running]);
+  const locked = stopping || taskState === "approval";
+  const active = running || autoSteering || locked;
+  const steerMode = autoSteering || (running && sendMode === "steer");
+  const sendLabel = active ? (steerMode ? "插话" : "排队") : "发送指令";
   const stopVisible =
     onStop !== undefined && (running || autoSteering || taskState === "approval" || stopping);
   // WA-023: an empty send does nothing, so it must not look actionable.
@@ -146,15 +136,15 @@ function ComposerSession({
     void draftController.setText(conversationId, value);
     setShowCommandHelp(false);
   });
-  const submit = (liveText?: string) => {
+  const submit = (liveText?: string, forceSteer = false) => {
     const message =
       (liveText ?? draft.text).trim() || (attachments.length > 0 ? "请分析这些附件" : "");
-    if (!message || disabled || pendingAttachments > 0 || permissionSaving) return;
+    if (!message || disabled || locked || pendingAttachments > 0 || permissionSaving) return;
     if (running && attachments.length > 0) {
       setAttachmentError("带附件的消息请等待当前运行结束");
       return;
     }
-    const parsed = parseComposerSlashCommand(message);
+    const parsed = forceSteer || steerMode ? undefined : parseComposerSlashCommand(message);
     if (parsed && !parsed.command.acceptsArgs && parsed.args) {
       setAttachmentError(`${parsed.command.name} 不接受参数`);
       return;
@@ -253,7 +243,7 @@ function ComposerSession({
         researchMessage && !isDeepResearchRequest(prompt) ? `/research ${prompt}` : prompt;
       const prepared = (await draftController.prepareSubmission(conversationId, researchPrompt))
         .draft;
-      const accepted = await (autoSteering && !researchMessage
+      const accepted = await (forceSteer || steerMode
         ? onSteer?.(researchPrompt)
         : running
           ? onQueue?.(researchPrompt)
@@ -269,6 +259,10 @@ function ComposerSession({
   };
   const addFiles = useCallback(
     (files: readonly File[]) => {
+      if (active) {
+        setAttachmentError("带附件的消息请等待当前运行结束");
+        return;
+      }
       setPendingAttachments((count) => count + 1);
       void draftController
         .addFiles(conversationId, files)
@@ -278,7 +272,7 @@ function ComposerSession({
         )
         .finally(() => setPendingAttachments((count) => count - 1));
     },
-    [conversationId, draftController],
+    [conversationId, draftController, active],
   );
   /**
    * The draft round-trips through the background (slower from the side panel), so Enter right
@@ -310,23 +304,19 @@ function ComposerSession({
     submitLive();
   };
   const steerNow = () => {
-    const message = (composerInput.current?.value ?? draft.text).trim();
-    if (!message || disabled || pendingAttachments > 0 || !onSteer) return;
-    if (parseComposerSlashCommand(message) || isDeepResearchRequest(message)) {
-      submit();
+    if (attachments.length > 0) {
+      setAttachmentError("带附件的消息请等待当前运行结束");
       return;
     }
-    void (async () => {
-      await draftController.prepareSubmission(conversationId, message);
-      const accepted = await onSteer(message);
-      if (accepted === false) return;
-      await draftController.setText(conversationId, "");
-      setAttachmentError(undefined);
-    })().catch((error: unknown) =>
-      setAttachmentError(error instanceof Error ? error.message : "无法立即调整方向"),
-    );
+    submit(composerInput.current?.value, true);
   };
   const handleKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
+    if (event.nativeEvent.isComposing) return;
+    if (event.key === "Escape") {
+      setAttachmentError(undefined);
+      setShowCommandHelp(false);
+      return;
+    }
     autocomplete.onKeyDown(event);
     if (event.defaultPrevented) return;
     if (event.key !== "Enter" || event.shiftKey || event.nativeEvent.isComposing) return;
@@ -343,7 +333,7 @@ function ComposerSession({
   };
 
   return (
-    <form className="wa-composer" onSubmit={handleSubmit}>
+    <form className="wa-composer" data-task-state={taskState} onSubmit={handleSubmit}>
       {attachmentError ? <p className="wa-attachment-error">{attachmentError}</p> : null}
       {showCommandHelp ? (
         <div className="wa-command-help" role="status">
@@ -371,7 +361,17 @@ function ComposerSession({
           id="wa-agent-composer"
           aria-label={running ? "给 Agent 的补充指令" : "给 Agent 的指令"}
           disabled={disabled || permissionSaving}
-          placeholder="告诉我你想在这页面上做什么…"
+          placeholder={
+            stopping
+              ? "正在停止，可先输入下一条"
+              : taskState === "approval"
+                ? "先处理上方确认"
+                : active
+                  ? steerMode
+                    ? "插话，下一步立即生效"
+                    : "补充指令，任务完成后发送"
+                  : "告诉我你想在这页面上做什么…"
+          }
           rows={1}
           value={draft.text}
           onChange={(event) =>
@@ -390,146 +390,148 @@ function ComposerSession({
           }}
         />
         <div className="wa-composer-toolbar">
-          <fieldset className="wa-composer-actions">
-            <legend className="wa-sr-only">消息发送选项</legend>
-            <label className="wa-icon-button wa-attach-button" title="添加附件">
-              <WebAssistIcon name="paperclip" aria-hidden="true" />
-              <input
-                ref={fileInput}
-                type="file"
-                multiple
-                aria-label="添加附件"
-                onChange={(event) => {
-                  addFiles([...(event.currentTarget.files ?? [])]);
-                }}
+          {active ? (
+            autoSteering ? null : (
+              <div
+                className="wa-send-mode"
+                role="radiogroup"
+                aria-label="运行中发送方式"
+                aria-disabled={locked}
+              >
+                {(["queue", "steer"] as const).map((mode) => (
+                  // biome-ignore lint/a11y/useSemanticElements: Explicit ARIA radio buttons match the segmented-control design and roving focus.
+                  <button
+                    key={mode}
+                    type="button"
+                    role="radio"
+                    aria-checked={sendMode === mode}
+                    tabIndex={sendMode === mode ? 0 : -1}
+                    disabled={locked || disabled}
+                    className={mode === "steer" ? "is-steer" : undefined}
+                    onClick={() => setSendMode(mode)}
+                    onKeyDown={(event) => {
+                      if (
+                        event.nativeEvent.isComposing ||
+                        !["ArrowLeft", "ArrowRight"].includes(event.key)
+                      )
+                        return;
+                      event.preventDefault();
+                      const next = sendMode === "queue" ? "steer" : "queue";
+                      setSendMode(next);
+                      event.currentTarget.parentElement
+                        ?.querySelectorAll<HTMLButtonElement>("button")
+                        [next === "queue" ? 0 : 1]?.focus();
+                    }}
+                  >
+                    {mode === "queue" ? (
+                      <Clock strokeWidth={1.75} size={12} aria-hidden="true" />
+                    ) : (
+                      <Zap strokeWidth={1.75} size={12} aria-hidden="true" />
+                    )}
+                    {mode === "queue" ? "排队" : "插话"}
+                  </button>
+                ))}
+              </div>
+            )
+          ) : (
+            <fieldset className="wa-composer-actions">
+              <legend className="wa-sr-only">消息发送选项</legend>
+              <label className="wa-icon-button wa-attach-button" title="添加附件">
+                <WebAssistIcon name="paperclip" aria-hidden="true" />
+                <input
+                  ref={fileInput}
+                  type="file"
+                  multiple
+                  aria-label="添加附件"
+                  onChange={(event) => {
+                    addFiles([...(event.currentTarget.files ?? [])]);
+                  }}
+                />
+              </label>
+              <button
+                type="button"
+                className={`wa-deep-research-toggle${researchArmed ? " is-armed" : ""}`}
+                aria-label="单次深度调研"
+                aria-pressed={researchArmed}
+                title={
+                  researchArmed
+                    ? "取消单次深度调研"
+                    : "开启后仅应用于下一条成功提交的消息；不会自动判断或触发"
+                }
+                onClick={() => setResearchArmed((armed) => !armed)}
+              >
+                <Telescope strokeWidth={1.75} aria-hidden="true" size={15} />
+              </button>
+              <ConversationPermission
+                {...activePermission}
+                disabled={
+                  activePermission.disabled ||
+                  running ||
+                  autoSteering ||
+                  activityPhase === "compacting"
+                }
+                onSaving={setPermissionSaving}
               />
-            </label>
+            </fieldset>
+          )}
+          <div className="wa-composer-toolbar-spacer" aria-hidden="true" />
+          {stopVisible ? (
             <button
               type="button"
-              className={`wa-deep-research-toggle${researchArmed ? " is-armed" : ""}`}
-              aria-label="单次深度调研"
-              aria-pressed={researchArmed}
-              title={
-                researchArmed
-                  ? "取消单次深度调研"
-                  : "开启后仅应用于下一条成功提交的消息；不会自动判断或触发"
-              }
-              onClick={() => setResearchArmed((armed) => !armed)}
+              className="wa-composer-stop"
+              aria-label="停止任务"
+              title="停止任务"
+              disabled={stopping || disabled}
+              onClick={onStop}
             >
-              <Telescope aria-hidden="true" size={15} />
+              {stopping ? (
+                <LoaderCircle strokeWidth={1.75} size={14} aria-hidden="true" />
+              ) : (
+                <span aria-hidden="true" />
+              )}
             </button>
-            <ConversationPermission
-              {...activePermission}
+          ) : null}
+          {!locked && (!active || hasText || autoSteering) ? (
+            <button
+              className="wa-send-button"
+              type="submit"
+              aria-label={sendLabel}
               disabled={
-                activePermission.disabled ||
-                running ||
-                autoSteering ||
-                activityPhase === "compacting"
+                permissionSaving ||
+                disabled ||
+                pendingAttachments > 0 ||
+                !canSubmit ||
+                (active && attachments.length > 0)
               }
-              onSaving={setPermissionSaving}
-            />
-          </fieldset>
-          <div className="wa-composer-toolbar-spacer" aria-hidden="true" />
-          <fieldset className="wa-submit-group" data-task-state={taskState}>
-            <legend className="wa-sr-only">任务操作</legend>
-            {stopVisible ? (
-              <button
-                type="button"
-                className="wa-icon-button wa-stop-button"
-                aria-label={
-                  stopping ? "停止中" : autoSteering ? "停止 Auto Steering" : "停止当前任务"
-                }
-                title={stopping ? "正在停止" : autoSteering ? "停止 Auto Steering" : "停止当前任务"}
-                disabled={stopping || disabled}
-                onClick={onStop}
-              >
-                <Square aria-hidden="true" size={15} fill="currentColor" strokeWidth={0} />
-              </button>
-            ) : null}
-            {capsuleStatus ? (
-              <>
-                {stopVisible ? <span className="wa-capsule-divider" aria-hidden="true" /> : null}
-                {/* Plain status, not a button: clicking it must never stop the task. */}
-                <span className="wa-submit-status" role="status">
-                  {capsuleStatus}
-                </span>
-              </>
-            ) : null}
-            {running &&
-            !autoSteering &&
-            !stopping &&
-            hasText &&
-            attachments.length === 0 &&
-            onSteer ? (
-              <button
-                className="wa-steer-button"
-                type="button"
-                aria-label="立即插话：打断当前步骤并按新指令调整"
-                title="立即插话（Ctrl/⌘+Enter）· 排队则等当前任务结束后再运行"
-                disabled={disabled || pendingAttachments > 0}
-                onClick={steerNow}
-              >
-                插话
-              </button>
-            ) : null}
-            {capsuleStatus ? null : (
-              <button
-                className={`wa-send-button${statusOnly ? " wa-submit-status" : ""}`}
-                type="submit"
-                disabled={
-                  stopping ||
-                  permissionSaving ||
-                  disabled ||
-                  (!running && pendingAttachments > 0) ||
-                  ((running || taskState === "approval") && (!hasText || attachments.length > 0)) ||
-                  (autoSteering && !hasText && attachments.length === 0) ||
-                  (!running && !autoSteering && !canSubmit)
-                }
-                aria-label={
-                  stopping
-                    ? "任务正在停止"
-                    : autoSteering
-                      ? hasText || attachments.length > 0
-                        ? "Auto Steering 运行中，发送新指令"
-                        : "自动续跑判断中"
-                      : (running || taskState === "approval") &&
-                          (!hasText || attachments.length > 0)
-                        ? runningLabel
-                        : running
-                          ? "加入待运行队列"
-                          : "发送指令"
-                }
-                title={
-                  stopping
-                    ? "任务正在停止"
-                    : autoSteering
-                      ? hasText || attachments.length > 0
-                        ? "Auto Steering 运行中，发送新指令"
-                        : "自动续跑判断中"
-                      : (running || taskState === "approval") &&
-                          (!hasText || attachments.length > 0)
-                        ? runningLabel
-                        : running
-                          ? "加入待运行队列"
-                          : "发送指令"
-                }
-              >
-                <ArrowUp aria-hidden="true" size={15} />
-                {stopping
-                  ? "正在停止"
-                  : autoSteering
-                    ? hasText || attachments.length > 0
-                      ? "调整 ↵"
-                      : "判断中"
-                    : (running || taskState === "approval") && (!hasText || attachments.length > 0)
-                      ? runningLabel
-                      : running && hasText
-                        ? "排队 ↵"
-                        : "发送"}
-              </button>
-            )}
-          </fieldset>
+            >
+              {steerMode ? (
+                <Zap strokeWidth={1.75} size={14} aria-hidden="true" />
+              ) : (
+                <ArrowUp strokeWidth={1.75} size={14} aria-hidden="true" />
+              )}
+              {active ? sendLabel : "发送"}
+            </button>
+          ) : null}
         </div>
+      </div>
+      <div className="wa-composer-hint">
+        {stopping ? (
+          "停止后排队项保留，可继续发送或删除"
+        ) : taskState === "approval" ? (
+          "—"
+        ) : steerMode ? (
+          <>
+            <span>↵ 插话 · ⇧↵ 换行</span>
+            {!autoSteering && <span className="wa-hint-extra"> · 插话在下一步生效</span>}
+          </>
+        ) : running ? (
+          <>
+            <span>↵ 排队 · ⌘↵ 插话</span>
+            <span className="wa-hint-extra"> · ⇧↵ 换行</span>
+          </>
+        ) : (
+          "↵ 发送 · ⇧↵ 换行"
+        )}
       </div>
     </form>
   );

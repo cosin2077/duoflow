@@ -26,10 +26,10 @@ test("WP8-B accessibility: all production buttons have an accessible name", () =
   assert.strictEqual(result.passed, true);
   assert.strictEqual(
     result.totalButtons,
-    // R3B2 third review: the sidepanel script toolbar uses two named buttons
-    // in its own design branch while options keeps its existing toolbar: 347 → 349.
-    349,
-    "Expected exactly 349 buttons across src and entrypoints",
+    // R4-C: Composer 4 → 4; MessageQueue 6 → 10 (+4: grip, research chip,
+    // cancel, manual next and deletion confirmation replace the two move buttons).
+    353,
+    "Expected exactly 353 buttons across src and entrypoints",
   );
 });
 

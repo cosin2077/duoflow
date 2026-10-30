@@ -72,7 +72,7 @@ export interface AgentSource {
     runId: AgentRun["id"],
     decision: "resume" | "discard",
   ): Promise<AgentSessionSnapshot>;
-  steer(runId: AgentRun["id"], message: string): Promise<void>;
+  steer(runId: AgentRun["id"], message: string): Promise<boolean | void>;
   listQueue(runId: AgentRun["id"]): Promise<QueuedInstruction[]>;
   enqueue(
     runId: AgentRun["id"],
@@ -253,7 +253,8 @@ export function createChromeAgentSource(targetTabId?: number): AgentSource {
       );
     },
     async steer(runId, message) {
-      await client().call("agent.steer", { runId, message });
+      const response = await client().call("agent.steer", { runId, message });
+      return z.object({ accepted: z.boolean() }).parse(response).accepted;
     },
     async listQueue(runId) {
       return QueuedInstructionSchema.array().parse(

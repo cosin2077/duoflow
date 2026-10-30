@@ -1,15 +1,19 @@
 import type { QueuedInstruction, QueuedInstructionId } from "@web-assist/contracts";
-import { ArrowDown, ArrowUp, CornerUpLeft, Pencil, Trash2 } from "lucide-react";
-import { useState } from "react";
+import { GripVertical, Pencil, Telescope, X, Zap } from "lucide-react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 
 export function MessageQueue({
   items,
+  stopped,
+  onRunNext,
   onSteer,
   onUpdate,
   onRemove,
   onReorder,
 }: {
   items: QueuedInstruction[];
+  stopped?: boolean;
+  onRunNext?: (() => void) | undefined;
   onSteer?: ((id: QueuedInstructionId) => void) | undefined;
   onUpdate?:
     | ((id: QueuedInstructionId, content: string, researchMode?: boolean) => void)
@@ -17,139 +21,255 @@ export function MessageQueue({
   onRemove?: ((id: QueuedInstructionId) => void) | undefined;
   onReorder?: ((ids: QueuedInstructionId[]) => void) | undefined;
 }) {
+  const previousItems = useRef(items);
+  const [departing, setDeparting] = useState<QueuedInstruction[]>([]);
+  const departureTimers = useRef(new Set<ReturnType<typeof setTimeout>>());
+  useLayoutEffect(() => {
+    const removed = previousItems.current.filter(({ id }) => !items.some((item) => item.id === id));
+    previousItems.current = items;
+    if (!removed.length || window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) return;
+    setDeparting((current) => [
+      ...current.filter(({ id }) => !removed.some((item) => item.id === id)),
+      ...removed,
+    ]);
+    const timer = setTimeout(() => {
+      setDeparting((current) =>
+        current.filter(({ id }) => !removed.some((item) => item.id === id)),
+      );
+      departureTimers.current.delete(timer);
+    }, 180);
+    departureTimers.current.add(timer);
+  }, [items]);
+  useEffect(
+    () => () => {
+      for (const timer of departureTimers.current) clearTimeout(timer);
+    },
+    [],
+  );
   const [editingId, setEditingId] = useState<QueuedInstructionId>();
   const [draft, setDraft] = useState("");
-  const [draftResearchMode, setDraftResearchMode] = useState(false);
+  const [research, setResearch] = useState(false);
+  const [confirmDelete, setConfirmDelete] = useState(false);
   const [announcement, setAnnouncement] = useState("");
-  if (items.length === 0) return null;
-
-  const move = (index: number, offset: -1 | 1) => {
-    const target = index + offset;
-    if (target < 0 || target >= items.length) return;
+  const dragging = useRef<QueuedInstructionId | undefined>(undefined);
+  const textarea = useRef<HTMLTextAreaElement>(null);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: Resize after each controlled text change.
+  useLayoutEffect(() => {
+    if (!editingId || !textarea.current) return;
+    textarea.current.style.height = "0px";
+    textarea.current.style.height = `${textarea.current.scrollHeight}px`;
+  }, [editingId, draft]);
+  if (!items.length && !departing.length) return null;
+  const move = (from: number, to: number) => {
+    if (from < 0 || to < 0 || to >= items.length || from === to) return;
     const ids = items.map(({ id }) => id);
-    const [selected] = ids.splice(index, 1);
-    if (!selected) return;
-    ids.splice(target, 0, selected);
+    const [id] = ids.splice(from, 1);
+    if (!id) return;
+    ids.splice(to, 0, id);
     onReorder?.(ids);
-    setAnnouncement(
-      `已将“${items[index]?.content ?? "队列项"}”移动到第 ${target + 1} 项，共 ${items.length} 项`,
-    );
+    setAnnouncement(`已将“${items[from]?.content}”移动到第 ${to + 1} 项，共 ${items.length} 项`);
   };
-
+  const save = (id: QueuedInstructionId) => {
+    if (!draft.trim()) {
+      setConfirmDelete(true);
+      return;
+    }
+    onUpdate?.(id, draft.trim(), research);
+    setEditingId(undefined);
+  };
   return (
-    <section className="wa-message-queue" aria-label="待运行队列">
+    <section className="wa-message-queue" aria-label="排队中的指令">
       <header>
-        <strong>待运行</strong>
-        <span>{items.length}</span>
+        <strong>排队 {items.length}</strong>
+        {stopped ? (
+          <span>
+            任务已停止 ·{" "}
+            <button type="button" onClick={onRunNext} disabled={!onRunNext}>
+              发送下一条
+            </button>
+          </span>
+        ) : (
+          <span>
+            <span className="wa-queue-description-long">当前任务</span>完成后依次发送
+          </span>
+        )}
       </header>
       <span className="wa-sr-only" aria-live="polite" aria-atomic="true">
         {announcement}
       </span>
       <ol>
+        {departing
+          .filter(({ id }) => !items.some((item) => item.id === id))
+          .map((item) => (
+            <li key={`leaving:${item.id}`} aria-hidden="true" className="wa-queue-departing">
+              <span className="wa-queue-text">{item.content}</span>
+            </li>
+          ))}
         {items.map((item, index) => (
-          <li key={item.id} aria-posinset={index + 1} aria-setsize={items.length}>
+          <li
+            key={item.id}
+            // biome-ignore lint/a11y/noNoninteractiveTabindex: Rows support Alt+Arrow sorting and reveal controls on focus.
+            tabIndex={0}
+            aria-posinset={index + 1}
+            aria-setsize={items.length}
+            className={editingId === item.id ? "is-editing" : undefined}
+            onKeyDown={(event) => {
+              if (
+                event.nativeEvent.isComposing ||
+                editingId ||
+                !event.altKey ||
+                !["ArrowUp", "ArrowDown"].includes(event.key)
+              )
+                return;
+              event.preventDefault();
+              move(index, index + (event.key === "ArrowUp" ? -1 : 1));
+            }}
+            onDragOver={(event) => event.preventDefault()}
+            onDrop={(event) => {
+              event.preventDefault();
+              if (dragging.current)
+                move(
+                  items.findIndex(({ id }) => id === dragging.current),
+                  index,
+                );
+              dragging.current = undefined;
+            }}
+          >
             {editingId === item.id ? (
               <form
                 onSubmit={(event) => {
                   event.preventDefault();
-                  const content = draft.trim();
-                  if (content) onUpdate?.(item.id, content, draftResearchMode);
-                  setEditingId(undefined);
+                  save(item.id);
                 }}
               >
-                <input
-                  aria-label="编辑队列项"
+                <textarea
+                  ref={textarea}
+                  aria-label="编辑排队项"
+                  rows={1}
                   value={draft}
-                  onChange={(event) => setDraft(event.currentTarget.value)}
+                  onChange={(event) => {
+                    setDraft(event.currentTarget.value);
+                    setConfirmDelete(false);
+                  }}
+                  onKeyDown={(event) => {
+                    if (event.nativeEvent.isComposing) return;
+                    if (event.key === "Escape") {
+                      event.preventDefault();
+                      setEditingId(undefined);
+                      setConfirmDelete(false);
+                    } else if (event.key === "Enter" && !event.shiftKey) {
+                      event.preventDefault();
+                      save(item.id);
+                    }
+                  }}
                 />
-                <label className="wa-queue-research-toggle">
-                  <input
-                    type="checkbox"
-                    className="wa-queue-research-checkbox"
+                <div className="wa-queue-edit-bar">
+                  <button
+                    type="button"
+                    className="wa-queue-research-toggle"
                     aria-label="队列项使用深度调研模式"
-                    checked={draftResearchMode}
-                    onChange={(event) => setDraftResearchMode(event.currentTarget.checked)}
-                  />
-                  深度调研
-                </label>
-                <button type="submit">保存</button>
+                    aria-pressed={research}
+                    onClick={() => setResearch(!research)}
+                  >
+                    <Telescope strokeWidth={1.75} size={14} aria-hidden="true" />
+                    <span>深度调研</span>
+                  </button>
+                  <span className="wa-queue-edit-spacer" />
+                  <span className="wa-queue-edit-hint">↵ 保存 · Esc 取消</span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setEditingId(undefined);
+                      setConfirmDelete(false);
+                    }}
+                  >
+                    取消
+                  </button>
+                  <button type="submit" className="wa-queue-save">
+                    保存
+                  </button>
+                </div>
+                {confirmDelete ? (
+                  <div className="wa-queue-delete-confirm" role="alert">
+                    内容为空，删除这条指令？
+                    <button type="button" onClick={() => setConfirmDelete(false)}>
+                      保留
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onRemove?.(item.id);
+                        setEditingId(undefined);
+                        setConfirmDelete(false);
+                      }}
+                    >
+                      确认删除
+                    </button>
+                  </div>
+                ) : null}
               </form>
             ) : (
-              <span title={item.content}>
-                {item.content}
+              <>
+                <span className="wa-queue-number">{index + 1}</span>
+                <button
+                  type="button"
+                  aria-label={`拖动排序：${item.content}`}
+                  className="wa-queue-grip"
+                  draggable
+                  title="拖动排序；Alt+↑/↓ 调整顺序"
+                  onDragStart={(event) => {
+                    dragging.current = item.id;
+                    event.dataTransfer.effectAllowed = "move";
+                    event.dataTransfer.setData("text/plain", item.id);
+                  }}
+                  onDragEnd={() => {
+                    dragging.current = undefined;
+                  }}
+                >
+                  <GripVertical strokeWidth={1.75} size={14} aria-hidden="true" />
+                </button>
+                <span className="wa-queue-text" title={item.content}>
+                  {item.content}
+                </span>
                 {item.researchMode ? (
-                  <small className="wa-queue-research-badge">深度调研</small>
+                  <small className="wa-queue-research-badge">
+                    <Telescope strokeWidth={1.75} size={12} aria-hidden="true" />
+                    调研
+                  </small>
                 ) : null}
-              </span>
+                <div className="wa-queue-actions">
+                  <button
+                    className="wa-queue-steer"
+                    type="button"
+                    aria-label={`转为插话：${item.content}`}
+                    onClick={() => onSteer?.(item.id)}
+                  >
+                    <Zap strokeWidth={1.75} size={12} aria-hidden="true" />
+                    插话
+                  </button>
+                  <button
+                    type="button"
+                    aria-label={`编辑：${item.content}`}
+                    onClick={() => {
+                      setDraft(item.content);
+                      setResearch(item.researchMode === true);
+                      setConfirmDelete(false);
+                      setEditingId(item.id);
+                      requestAnimationFrame(() => textarea.current?.focus());
+                    }}
+                  >
+                    <Pencil strokeWidth={1.75} size={14} aria-hidden="true" />
+                  </button>
+                  <button
+                    type="button"
+                    aria-label={`删除：${item.content}`}
+                    onClick={() => onRemove?.(item.id)}
+                  >
+                    <X strokeWidth={1.75} size={14} aria-hidden="true" />
+                  </button>
+                </div>
+              </>
             )}
-            <div className="wa-queue-actions">
-              <button
-                type="button"
-                aria-label={`上移队列项：${item.content}`}
-                title="上移"
-                disabled={index === 0}
-                onClick={() => move(index, -1)}
-                onKeyDown={(event) => {
-                  if (!event.altKey) return;
-                  if (event.key === "ArrowUp") {
-                    event.preventDefault();
-                    move(index, -1);
-                  } else if (event.key === "ArrowDown") {
-                    event.preventDefault();
-                    move(index, 1);
-                  }
-                }}
-              >
-                <ArrowUp aria-hidden="true" size={14} />
-              </button>
-              <button
-                type="button"
-                aria-label={`下移队列项：${item.content}`}
-                title="下移"
-                disabled={index === items.length - 1}
-                onClick={() => move(index, 1)}
-                onKeyDown={(event) => {
-                  if (!event.altKey) return;
-                  if (event.key === "ArrowUp") {
-                    event.preventDefault();
-                    move(index, -1);
-                  } else if (event.key === "ArrowDown") {
-                    event.preventDefault();
-                    move(index, 1);
-                  }
-                }}
-              >
-                <ArrowDown aria-hidden="true" size={14} />
-              </button>
-              <button
-                type="button"
-                aria-label={`编辑队列项：${item.content}`}
-                title="编辑"
-                onClick={() => {
-                  setDraft(item.content);
-                  setDraftResearchMode(item.researchMode === true);
-                  setEditingId(item.id);
-                }}
-              >
-                <Pencil aria-hidden="true" size={14} />
-              </button>
-              <button
-                type="button"
-                aria-label={`立即转向：${item.content}`}
-                title="立即转向"
-                onClick={() => onSteer?.(item.id)}
-              >
-                <CornerUpLeft aria-hidden="true" size={14} />
-              </button>
-              <button
-                type="button"
-                aria-label={`删除队列项：${item.content}`}
-                title="删除"
-                onClick={() => onRemove?.(item.id)}
-              >
-                <Trash2 aria-hidden="true" size={14} />
-              </button>
-            </div>
           </li>
         ))}
       </ol>
