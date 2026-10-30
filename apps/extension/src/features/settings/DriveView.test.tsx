@@ -1,3 +1,4 @@
+import { SettingsDesignContext } from "./SettingsDesign";
 import "@testing-library/jest-dom/vitest";
 
 import { cleanup, render, screen } from "@testing-library/react";
@@ -21,27 +22,34 @@ const services = SettingsSnapshotSchema.parse({
 }).services;
 
 describe("DriveView", () => {
-  it("uses real connection status and executes an encrypted backup", async () => {
-    const user = userEvent.setup();
-    const source = {
-      status: vi.fn(async () => ({ state: "connected" as const, account: "user@example.test" })),
-      connect: vi.fn(),
-      startManual: vi.fn(),
-      completeManual: vi.fn(),
-      test: vi.fn(async () => ({ state: "connected" as const })),
-      disconnect: vi.fn(),
-      backup: vi.fn(async () => ({ fileId: "file-1", bytes: 42 })),
-      restore: vi.fn(),
-    };
-    render(<DriveView settings={services.drive} onSave={vi.fn()} source={source} />);
+  it.each([false, true])(
+    "uses real connection status and executes an encrypted backup (sidepanel=%s)",
+    async (sidepanel) => {
+      const user = userEvent.setup();
+      const source = {
+        status: vi.fn(async () => ({ state: "connected" as const, account: "user@example.test" })),
+        connect: vi.fn(),
+        startManual: vi.fn(),
+        completeManual: vi.fn(),
+        test: vi.fn(async () => ({ state: "connected" as const })),
+        disconnect: vi.fn(),
+        backup: vi.fn(async () => ({ fileId: "file-1", bytes: 42 })),
+        restore: vi.fn(),
+      };
+      render(
+        <SettingsDesignContext value={sidepanel}>
+          <DriveView settings={services.drive} onSave={vi.fn()} source={source} />
+        </SettingsDesignContext>,
+      );
 
-    expect(await screen.findByText("已连接 user@example.test")).toBeInTheDocument();
-    await user.type(screen.getByLabelText("Drive 备份密码"), "long-passphrase");
-    await user.click(screen.getByRole("button", { name: "立即备份" }));
+      expect(await screen.findByText("已连接 user@example.test")).toBeInTheDocument();
+      await user.type(screen.getByLabelText("Drive 备份密码"), "long-passphrase");
+      await user.click(screen.getByRole("button", { name: "立即备份" }));
 
-    expect(source.backup).toHaveBeenCalledWith("long-passphrase");
-    expect(await screen.findByRole("status")).toHaveTextContent("已备份 42 B");
-  });
+      expect(source.backup).toHaveBeenCalledWith("long-passphrase");
+      expect(await screen.findByRole("status")).toHaveTextContent("已备份 42 B");
+    },
+  );
 
   it("connects with the configured client ID and enables connected actions", async () => {
     const user = userEvent.setup();

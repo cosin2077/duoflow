@@ -6,6 +6,7 @@ import {
   LifecycleHookInputSchema,
   type LifecycleHookTrigger,
 } from "../agent/lifecycle-hooks";
+import { SettingsGroup, SettingsRow, useSettingsDesign } from "./SettingsDesign";
 
 const triggerLabels: Record<LifecycleHookTrigger, string> = {
   document_start: "文档开始",
@@ -109,6 +110,7 @@ function scopeLabel(hook: LifecycleHook): string {
 }
 
 export function LifecycleHooksView({ siteOrigin }: { siteOrigin?: string }) {
+  const sidepanel = useSettingsDesign();
   const rpc = useMemo(() => createChromeRpcClient(), []);
   const [hooks, setHooks] = useState<LifecycleHook[]>([]);
   const [selectedId, setSelectedId] = useState("");
@@ -308,32 +310,8 @@ export function LifecycleHooksView({ siteOrigin }: { siteOrigin?: string }) {
     }
   };
 
-  return (
-    <div className="wa-lifecycle-hooks">
-      <div className="wa-hook-toolbar">
-        <div className="wa-hook-toolbar-copy">
-          <strong>JS 脚本与函数</strong>
-          <span>{loading ? "读取中…" : `${hooks.length} 个适用脚本`}</span>
-        </div>
-        <div className="wa-hook-actions">
-          <button
-            className="wa-settings-button"
-            type="button"
-            disabled={busy || loading}
-            onClick={() => void load()}
-          >
-            刷新
-          </button>
-          <button
-            className="wa-settings-button wa-primary-command"
-            type="button"
-            disabled={busy}
-            onClick={() => setDraft(draftFromHook(undefined, siteOrigin))}
-          >
-            新建脚本
-          </button>
-        </div>
-      </div>
+  const hookContent = (
+    <>
       <div className="wa-hook-list" aria-live="polite">
         {loading ? <div className="wa-hook-empty">正在读取当前页面适用的 JS 脚本…</div> : null}
         {!loading && error && hooks.length === 0 ? (
@@ -362,7 +340,7 @@ export function LifecycleHooksView({ siteOrigin }: { siteOrigin?: string }) {
             </span>
             <div className="wa-hook-row-actions">
               <button
-                className="wa-settings-button"
+                className={sidepanel ? "wa-set-btn" : "wa-settings-button"}
                 type="button"
                 onClick={(event) => {
                   event.stopPropagation();
@@ -373,7 +351,7 @@ export function LifecycleHooksView({ siteOrigin }: { siteOrigin?: string }) {
                 查看
               </button>
               <button
-                className="wa-settings-button"
+                className={sidepanel ? "wa-set-btn" : "wa-settings-button"}
                 type="button"
                 onClick={(event) => {
                   event.stopPropagation();
@@ -384,7 +362,7 @@ export function LifecycleHooksView({ siteOrigin }: { siteOrigin?: string }) {
                 编辑
               </button>
               <button
-                className="wa-settings-button"
+                className={sidepanel ? "wa-set-btn" : "wa-settings-button"}
                 type="button"
                 disabled={busy}
                 onClick={(event) => {
@@ -395,7 +373,7 @@ export function LifecycleHooksView({ siteOrigin }: { siteOrigin?: string }) {
                 {hook.enabled ? "停用" : "启用"}
               </button>
               <button
-                className="wa-settings-button"
+                className={sidepanel ? "wa-set-btn" : "wa-settings-button"}
                 type="button"
                 disabled={busy}
                 onClick={(event) => {
@@ -420,7 +398,7 @@ export function LifecycleHooksView({ siteOrigin }: { siteOrigin?: string }) {
             </div>
             <div className="wa-hook-editor-head-actions">
               <button
-                className="wa-settings-button"
+                className={sidepanel ? "wa-set-btn" : "wa-settings-button"}
                 type="button"
                 onClick={() =>
                   setDraft(draft ? undefined : selected ? draftFromHook(selected) : undefined)
@@ -630,14 +608,14 @@ export function LifecycleHooksView({ siteOrigin }: { siteOrigin?: string }) {
                 </span>
                 <div className="wa-hook-editor-buttons">
                   <button
-                    className="wa-settings-button"
+                    className={sidepanel ? "wa-set-btn" : "wa-settings-button"}
                     type="button"
                     onClick={() => setDraft(undefined)}
                   >
                     取消
                   </button>
                   <button
-                    className="wa-settings-button wa-primary-command"
+                    className={sidepanel ? "wa-set-btn" : "wa-settings-button wa-primary-command"}
                     type="button"
                     disabled={busy}
                     onClick={() => void saveDraft()}
@@ -674,13 +652,19 @@ export function LifecycleHooksView({ siteOrigin }: { siteOrigin?: string }) {
                   <pre>{pendingReview.hook.source}</pre>
                   <div className="wa-hook-approval-actions">
                     <button
+                      className={sidepanel ? "wa-set-btn" : undefined}
                       type="button"
                       disabled={busy}
                       onClick={() => setPendingReview(undefined)}
                     >
                       返回修改
                     </button>
-                    <button type="button" disabled={busy} onClick={() => void confirmSave()}>
+                    <button
+                      className={sidepanel ? "wa-set-btn" : undefined}
+                      type="button"
+                      disabled={busy}
+                      onClick={() => void confirmSave()}
+                    >
                       确认保存
                     </button>
                   </div>
@@ -717,6 +701,70 @@ export function LifecycleHooksView({ siteOrigin }: { siteOrigin?: string }) {
           )}
         </div>
       ) : null}
+    </>
+  );
+  return (
+    <div className="wa-lifecycle-hooks">
+      {sidepanel ? (
+        <SettingsGroup title="JS 脚本与函数">
+          <SettingsRow
+            title="适用脚本"
+            description={loading ? "读取中…" : `${hooks.length} 个适用脚本`}
+          >
+            <button
+              className="wa-set-btn"
+              type="button"
+              disabled={busy || loading}
+              onClick={() => void load()}
+            >
+              刷新
+            </button>
+          </SettingsRow>
+          <SettingsRow title="新建脚本">
+            <button
+              className="wa-set-btn"
+              type="button"
+              disabled={busy}
+              onClick={() => setDraft(draftFromHook(undefined, siteOrigin))}
+            >
+              新建脚本
+            </button>
+          </SettingsRow>
+        </SettingsGroup>
+      ) : (
+        <>
+          {" "}
+          <div className="wa-hook-toolbar">
+            <div className="wa-hook-toolbar-copy">
+              <strong>JS 脚本与函数</strong>
+              <span>{loading ? "读取中…" : `${hooks.length} 个适用脚本`}</span>
+            </div>
+            <div className="wa-hook-actions">
+              <button
+                className={sidepanel ? "wa-set-btn" : "wa-settings-button"}
+                type="button"
+                disabled={busy || loading}
+                onClick={() => void load()}
+              >
+                刷新
+              </button>
+              <button
+                className={sidepanel ? "wa-set-btn" : "wa-settings-button wa-primary-command"}
+                type="button"
+                disabled={busy}
+                onClick={() => setDraft(draftFromHook(undefined, siteOrigin))}
+              >
+                新建脚本
+              </button>
+            </div>
+          </div>
+        </>
+      )}
+      {sidepanel ? (
+        <SettingsGroup title={draft ? "脚本编辑" : "脚本列表"}>{hookContent}</SettingsGroup>
+      ) : (
+        hookContent
+      )}
     </div>
   );
 }

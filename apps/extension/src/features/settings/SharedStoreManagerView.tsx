@@ -1,5 +1,6 @@
 import { ChevronLeft, ChevronRight, Download, Eye, RefreshCw, Search, Trash2 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
+import { SettingsRow, SettingsSection, useSettingsDesign } from "./SettingsDesign";
 
 import {
   chromeSharedStoreManagerSource,
@@ -47,6 +48,7 @@ export function SharedStoreManagerView({
 }: {
   source?: SharedStoreManagerSource;
 }) {
+  const sidepanel = useSettingsDesign();
   const [kind, setKind] = useState<"data" | "memo">("data");
   const [queryDraft, setQueryDraft] = useState("");
   const [query, setQuery] = useState("");
@@ -193,26 +195,48 @@ export function SharedStoreManagerView({
   const items = page?.items ?? [];
 
   return (
-    <section className="wa-shared-store-manager" aria-label="共享资料管理">
-      <header className="wa-shared-store-heading">
-        <div>
-          <h3>共享资料</h3>
-          <p>
-            {info
-              ? `${info.dataCount} 项数据 · ${info.memoCount} 篇备忘录 · ${(info.bytes / 1024).toFixed(1)} / ${(info.maxBytes / 1024).toFixed(0)} KiB`
-              : "读取中"}
-          </p>
-        </div>
-        <button
-          type="button"
-          className="wa-icon-button"
-          title="刷新"
-          aria-label="刷新共享资料"
-          onClick={refresh}
+    <SettingsSection
+      className="wa-shared-store-manager"
+      title="共享资料"
+      aria-label="共享资料管理"
+      heading={
+        <header className="wa-shared-store-heading">
+          <div>
+            <h3>共享资料</h3>
+            <p>
+              {info
+                ? `${info.dataCount} 项数据 · ${info.memoCount} 篇备忘录 · ${(info.bytes / 1024).toFixed(1)} / ${(info.maxBytes / 1024).toFixed(0)} KiB`
+                : "读取中"}
+            </p>
+          </div>
+          <button
+            type="button"
+            className="wa-icon-button"
+            title="刷新"
+            aria-label="刷新共享资料"
+            onClick={refresh}
+          >
+            <RefreshCw aria-hidden="true" />
+          </button>
+        </header>
+      }
+    >
+      {sidepanel ? (
+        <SettingsRow
+          title="当前占用"
+          description={
+            info
+              ? `${info.dataCount} 项数据 · ${info.memoCount} 篇备忘录 · ${(info.bytes / 1024).toFixed(1)} KiB`
+              : "读取中"
+          }
         >
-          <RefreshCw aria-hidden="true" />
-        </button>
-      </header>
+          <button type="button" className="wa-set-btn" aria-label="刷新共享资料" onClick={refresh}>
+            <RefreshCw aria-hidden="true" />
+            刷新
+          </button>
+        </SettingsRow>
+      ) : null}
+
       <div className="wa-shared-store-tabs" role="tablist" aria-label="资料类型">
         <button
           type="button"
@@ -430,6 +454,6 @@ export function SharedStoreManagerView({
           </div>
         </div>
       ) : null}
-    </section>
+    </SettingsSection>
   );
 }

@@ -26,10 +26,10 @@ test("WP8-B accessibility: all production buttons have an accessible name", () =
   assert.strictEqual(result.passed, true);
   assert.strictEqual(
     result.totalButtons,
-    // R3-B: 317 → 318. Add title/history and target-chip buttons, move continue into overflow,
-    // and remove the former target-strip switch/return buttons. All branches remain named.
-    318,
-    "Expected exactly 318 buttons across src and entrypoints",
+    // R3B2 third review: the sidepanel script toolbar uses two named buttons
+    // in its own design branch while options keeps its existing toolbar: 347 → 349.
+    349,
+    "Expected exactly 349 buttons across src and entrypoints",
   );
 });
 

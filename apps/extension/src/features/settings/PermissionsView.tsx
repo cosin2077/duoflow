@@ -5,8 +5,14 @@ import type {
   PermissionSettings,
 } from "@web-assist/contracts";
 import { WebAssistIcon } from "../chat/WebAssistIcon";
-
 import type { PermissionAvailability, PermissionName } from "./permission-state";
+import {
+  SettingsField,
+  SettingsGroup,
+  SettingsSection,
+  SettingsSwitchRow,
+  useSettingsDesign,
+} from "./SettingsDesign";
 import { SettingsSelect } from "./SettingsSelect";
 
 export function PermissionSwitch({
@@ -22,6 +28,19 @@ export function PermissionSwitch({
   availability: PermissionAvailability[PermissionName];
   onChange(enabled: boolean): void;
 }) {
+  const sidepanel = useSettingsDesign();
+  if (sidepanel)
+    return (
+      <SettingsSwitchRow
+        label={label}
+        description={
+          !availability.available && availability.reason ? availability.reason : description
+        }
+        checked={permission.enabled}
+        disabled={!availability.available && !permission.enabled}
+        onChange={onChange}
+      />
+    );
   return (
     <label className="wa-switch-line is-risk">
       <span>
@@ -70,6 +89,19 @@ function CapabilityRow({
   disabled?: boolean;
   onChange(value: boolean): void;
 }) {
+  const sidepanel = useSettingsDesign();
+  if (sidepanel)
+    return (
+      <SettingsSwitchRow
+        id={id}
+        label={label}
+        description={description}
+        checked={checked}
+        disabled={disabled}
+        advanced={advanced}
+        onChange={onChange}
+      />
+    );
   return (
     <div
       className={`wa-capability-row${risk ? " wa-risk" : ""}${riskLite ? " wa-risk-lite" : ""}`}
@@ -120,21 +152,31 @@ export function PermissionsView({
   onPermissionChange(name: PermissionName, enabled: boolean): void;
   onAgentChange(settings: AgentBehaviorSettings): void;
 }) {
+  const sidepanel = useSettingsDesign();
   return (
-    <section
+    <SettingsSection
       className="wa-settings-section"
       aria-labelledby="capabilities-title"
       data-settings-section="capabilities"
+      title="能力开关"
+      heading={
+        <header className="wa-section-heading">
+          <WebAssistIcon name="puzzle" aria-hidden="true" />
+          <h2 id="capabilities-title">能力开关</h2>
+        </header>
+      }
     >
-      <header className="wa-section-heading">
-        <WebAssistIcon name="puzzle" aria-hidden="true" />
-        <h2 id="capabilities-title">能力开关</h2>
-      </header>
       <div className="wa-capability-list">
         <div className="wa-capability-group-title">执行与权限</div>
-        <div className="wa-field wa-capability-mode">
-          <span>工具执行模式</span>
+        <SettingsField
+          label="工具执行模式"
+          id="wa-permissionsview-1"
+          optionsTag="div"
+          optionsClassName="wa-field wa-capability-mode"
+          help={<>按需确认只在提交、持久化写入和执行代码前确认；子代理与翻译始终只读。</>}
+        >
           <SettingsSelect
+            id="wa-permissionsview-1"
             ariaLabel="工具执行模式"
             value={agent.executionMode}
             options={[
@@ -155,8 +197,7 @@ export function PermissionsView({
               onAgentChange({ ...agent, executionMode });
             }}
           />
-          <small>按需确认只在提交、持久化写入和执行代码前确认；子代理与翻译始终只读。</small>
-        </div>
+        </SettingsField>
         <CapabilityRow
           id="wa-full-access"
           label="完全访问权限"
@@ -176,14 +217,25 @@ export function PermissionsView({
           }}
         />
         <small>
-          只在本会话选择跟随全局、且全局不是只读时生效。本会话若选了自动执行，不会打开完全访问。
+          {sidepanel
+            ? "跟随全局且非只读时生效。"
+            : "只在本会话选择跟随全局、且全局不是只读时生效。本会话若选了自动执行，不会打开完全访问。"}
         </small>
-        <div
-          className="wa-field wa-capability-mode wa-capability-transport"
-          data-settings-level="advanced"
+        <SettingsField
+          label={sidepanel ? "请求通道" : "LLM 请求通道"}
+          id="wa-permissionsview-2"
+          optionsTag="div"
+          optionsClassName="wa-field wa-capability-mode wa-capability-transport"
+          advanced
+          help={
+            <>
+              固定由扩展后台 fetch 发起，可在扩展 Service Worker DevTools Network 查看，不受页面
+              CSP/SW 影响。
+            </>
+          }
         >
-          <span>LLM 请求通道</span>
           <SettingsSelect
+            id="wa-permissionsview-2"
             ariaLabel="LLM 请求通道"
             value="fetch"
             options={[{ value: "fetch", label: "扩展后台 fetch（固定）" }]}
@@ -195,11 +247,7 @@ export function PermissionsView({
             name="pin"
             aria-hidden="true"
           />
-          <small>
-            固定由扩展后台 fetch 发起，可在扩展 Service Worker DevTools Network 查看，不受页面
-            CSP/SW 影响。
-          </small>
-        </div>
+        </SettingsField>
         <CapabilityRow
           id="wa-dom-tools"
           label="启用 DOM 编辑工具组"
@@ -282,9 +330,15 @@ export function PermissionsView({
             onCapabilitiesChange({ ...capabilities, agentOperationPointerEnabled })
           }
         />
-        <div className="wa-field wa-capability-mode wa-capability-pointer-pace">
-          <span>操作演示节奏</span>
+        <SettingsField
+          label="操作演示节奏"
+          id="wa-permissionsview-3"
+          optionsTag="div"
+          optionsClassName="wa-field wa-capability-mode wa-capability-pointer-pace"
+          help={<>慢速演示会延长指针移动和结果停留，适合录屏或现场讲解。</>}
+        >
           <SettingsSelect
+            id="wa-permissionsview-3"
             ariaLabel="操作演示节奏"
             value={capabilities.agentOperationPointerPace}
             options={[
@@ -298,10 +352,9 @@ export function PermissionsView({
               })
             }
           />
-          <small>慢速演示会延长指针移动和结果停留，适合录屏或现场讲解。</small>
-        </div>
+        </SettingsField>
       </div>
-    </section>
+    </SettingsSection>
   );
 }
 
@@ -320,6 +373,33 @@ export function NativePermissionsView({
   onPermissionChange,
   onAgentChange,
 }: NativePermissionsViewProps) {
+  const sidepanel = useSettingsDesign();
+  if (sidepanel)
+    return (
+      <SettingsGroup title="Chrome 原生授权与通知" section="native-permissions">
+        <PermissionSwitch
+          label="增强页面控制"
+          description="允许 Agent 通过 Chrome User Scripts 执行页面脚本。"
+          permission={permissions.enhancedControl}
+          availability={permissionAvailability.enhancedControl}
+          onChange={(enabled) => onPermissionChange("enhancedControl", enabled)}
+        />
+        <PermissionSwitch
+          label="Native Companion"
+          description="连接本机 Companion，访问浏览器外的本地能力。"
+          permission={permissions.companion}
+          availability={permissionAvailability.companion}
+          onChange={(enabled) => onPermissionChange("companion", enabled)}
+        />
+        <SettingsSwitchRow
+          id="wa-desktop-notifications"
+          label="桌面运行通知"
+          description="任务状态变化时发送浏览器通知"
+          checked={agent.desktopNotifications}
+          onChange={(desktopNotifications) => onAgentChange({ ...agent, desktopNotifications })}
+        />
+      </SettingsGroup>
+    );
   return (
     <section className="wa-settings-section" data-settings-section="native-permissions">
       <details className="wa-capability-advanced">

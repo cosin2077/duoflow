@@ -36,6 +36,7 @@ import {
   downloadText,
   exportFileBase,
 } from "./conversation-download";
+import { displayConversationTitle } from "./display-title";
 import type { ConversationDraftController } from "./draft-controller";
 import { presentError } from "./error-presentation";
 import { FileWorkspaceDialog } from "./FileWorkspaceDialog";
@@ -407,7 +408,7 @@ export function ChatShell({
       : undefined;
   const sidepanel = variant === "sidepanel";
   const actionsHost = useContext(SidePanelActionsContext);
-  const displayTitle = sidepanel ? title.replace(/^[\s#*>_`~+-]+/, "").trim() || "新会话" : title;
+  const displayTitle = sidepanel ? displayConversationTitle(title) : title;
   const newConversationButton = (
     <button
       type="button"

@@ -97,3 +97,7 @@ pnpm audit:server-parity
 - [Kimi 研究与后续路线](docs/research/kimi.md)
 
 唯一当前上游为 `../web-assist-server`；仓库内不再保留上游脚本快照。
+
+### 端到端测试浏览器
+
+扩展 e2e 使用 Playwright `channel: "chromium"`，需要完整 Chromium（支持加载 MV3 扩展），不能仅安装 chromium-headless-shell。首次运行前执行 `pnpm --filter @web-assist/extension exec playwright install chromium`。

@@ -29,6 +29,10 @@ describe("guide editor loading", () => {
       },
     });
     const { rerender } = render(<SkillGuidesEditor siteKey="old.test" />);
+    expect(
+      screen.getByText("Skills · 流程指南").closest(".wa-extension-block-title"),
+    ).not.toBeNull();
+    expect(screen.getByText("草稿与发布")).not.toBeNull();
     expect(screen.getByRole("textbox", { name: "全局Skills JSON" })).toHaveProperty(
       "disabled",
       true,

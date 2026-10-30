@@ -49,6 +49,19 @@ export function ActionMenu({
   const uiRoot = useUiRoot();
   const trigger = useRef<HTMLButtonElement>(null);
   const [open, setOpen] = useState(false);
+  const [keyboard, setKeyboard] = useState(false);
+  useEffect(() => {
+    const document = trigger.current?.ownerDocument;
+    if (!document) return;
+    const key = () => setKeyboard(true);
+    const pointer = () => setKeyboard(false);
+    document.addEventListener("keydown", key, true);
+    document.addEventListener("pointerdown", pointer, true);
+    return () => {
+      document.removeEventListener("keydown", key, true);
+      document.removeEventListener("pointerdown", pointer, true);
+    };
+  }, []);
   const menu = useManagedDialog<HTMLDivElement>(
     () => setOpen(false),
     '[role^="menuitem"]:not(:disabled)',
@@ -118,7 +131,8 @@ export function ActionMenu({
         ref={trigger}
         disabled={disabled}
         type="button"
-        className="wa-header-button wa-more-button"
+        className={`wa-header-button wa-more-button${keyboard ? "" : " wa-pointer-focus"}`}
+        onPointerDown={() => setKeyboard(false)}
         title={label}
         aria-label={label}
         aria-haspopup="menu"
@@ -134,6 +148,7 @@ export function ActionMenu({
           }
         }}
         onKeyDown={(event) => {
+          setKeyboard(true);
           if (event.key === "ArrowDown") {
             event.preventDefault();
             trigger.current?.ownerDocument.dispatchEvent(
@@ -151,16 +166,20 @@ export function ActionMenu({
             <div
               ref={menu}
               id={id}
-              className="wa-action-popover"
+              className={`wa-action-popover${keyboard ? "" : " wa-pointer-focus"}`}
               data-action-menu
               role="menu"
               aria-label={label}
               style={position}
-              onPointerDown={(event) => event.stopPropagation()}
+              onPointerDown={(event) => {
+                setKeyboard(false);
+                event.stopPropagation();
+              }}
               onClick={() => {
                 queueMicrotask(() => close(true));
               }}
               onKeyDown={(event) => {
+                setKeyboard(true);
                 if (event.key === "Escape") {
                   event.preventDefault();
                   event.stopPropagation();

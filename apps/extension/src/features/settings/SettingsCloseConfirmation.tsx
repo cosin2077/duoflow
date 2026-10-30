@@ -1,6 +1,7 @@
 import { createPortal } from "react-dom";
 import { useUiRoot } from "../../platform/ui/ui-root";
 import { useManagedDialog } from "../../platform/ui/use-managed-dialog";
+import { useSettingsDesign } from "./SettingsDesign";
 
 export function SettingsCloseConfirmation({
   onCancel,
@@ -21,6 +22,7 @@ export function SettingsCloseConfirmation({
   canRemember: boolean;
   retryAvailable?: boolean;
 }) {
+  const sidepanel = useSettingsDesign();
   const root = useUiRoot();
   const dialog = useManagedDialog<HTMLDivElement>(onCancel, "[data-settings-close-cancel]");
   return createPortal(
@@ -44,7 +46,7 @@ export function SettingsCloseConfirmation({
         <div className="wa-settings-close-actions">
           <button
             type="button"
-            className="wa-settings-button"
+            className={sidepanel ? "wa-set-btn" : "wa-settings-button"}
             data-settings-close-cancel
             onClick={onCancel}
           >
@@ -52,7 +54,11 @@ export function SettingsCloseConfirmation({
           </button>
           {error ? (
             retryAvailable ? (
-              <button type="button" className="wa-settings-button" onClick={onRetry}>
+              <button
+                type="button"
+                className={sidepanel ? "wa-set-btn" : "wa-settings-button"}
+                onClick={onRetry}
+              >
                 重试保存并关闭
               </button>
             ) : null
@@ -60,7 +66,7 @@ export function SettingsCloseConfirmation({
             <>
               <button
                 type="button"
-                className="wa-settings-button"
+                className={sidepanel ? "wa-set-btn" : "wa-settings-button"}
                 disabled={saving}
                 onClick={onConfirm}
               >
@@ -68,7 +74,7 @@ export function SettingsCloseConfirmation({
               </button>
               <button
                 type="button"
-                className="wa-settings-button"
+                className={sidepanel ? "wa-set-btn" : "wa-settings-button"}
                 disabled={saving || !canRemember}
                 onClick={onDontRemind}
               >

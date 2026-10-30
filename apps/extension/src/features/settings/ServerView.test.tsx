@@ -1,4 +1,5 @@
 import { changeSelect } from "../../../tests/select-option";
+import { SettingsDesignContext } from "./SettingsDesign";
 import "@testing-library/jest-dom/vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -8,7 +9,7 @@ import { ServerView } from "./ServerView";
 
 afterEach(cleanup);
 
-function setup() {
+function setup(sidepanel = false) {
   let resolve!: (value: ServerConnectionStatus) => void;
   let reject!: (reason: Error) => void;
   const pending = new Promise<ServerConnectionStatus>((done, fail) => {
@@ -22,41 +23,46 @@ function setup() {
     load: vi.fn(async () => ({ found: false })),
   };
   render(
-    <ServerView
-      settings={{
-        url: "https://old.example",
-        authMode: "token",
-        token: "",
-        username: "",
-        password: "",
-      }}
-      source={source}
-      onSave={async () => undefined}
-      onRestore={() => undefined}
-    />,
+    <SettingsDesignContext value={sidepanel}>
+      <ServerView
+        settings={{
+          url: "https://old.example",
+          authMode: "token",
+          token: "",
+          username: "",
+          password: "",
+        }}
+        source={source}
+        onSave={async () => undefined}
+        onRestore={() => undefined}
+      />
+    </SettingsDesignContext>,
   );
   return { resolve, reject, source };
 }
 
 describe("ServerView connection lifecycle", () => {
-  it("ignores a successful probe after the server address changes", async () => {
-    const { resolve, source } = setup();
-    fireEvent.click(screen.getByRole("button", { name: "检测连接" }));
-    await waitFor(() => expect(source.status).toHaveBeenCalledOnce());
-    fireEvent.change(screen.getByLabelText("Server 地址"), {
-      target: { value: "https://new.example" },
-    });
-    await act(async () =>
-      resolve({
-        health: { ok: true, version: "old-server-version", capabilities: [] },
-        toolCount: 6,
-        toolDiagnostics: [],
-        generation: 1,
-      }),
-    );
-    expect(screen.queryByText(/old-server-version/)).not.toBeInTheDocument();
-    expect(screen.queryByTitle(/已连接/)).not.toBeInTheDocument();
-  });
+  it.each([false, true])(
+    "ignores a successful probe after the server address changes (sidepanel=%s)",
+    async (sidepanel) => {
+      const { resolve, source } = setup(sidepanel);
+      fireEvent.click(screen.getByRole("button", { name: "检测连接" }));
+      await waitFor(() => expect(source.status).toHaveBeenCalledOnce());
+      fireEvent.change(screen.getByLabelText("Server 地址"), {
+        target: { value: "https://new.example" },
+      });
+      await act(async () =>
+        resolve({
+          health: { ok: true, version: "old-server-version", capabilities: [] },
+          toolCount: 6,
+          toolDiagnostics: [],
+          generation: 1,
+        }),
+      );
+      expect(screen.queryByText(/old-server-version/)).not.toBeInTheDocument();
+      expect(screen.queryByTitle(/已连接/)).not.toBeInTheDocument();
+    },
+  );
 
   it("ignores a failed probe after the server address changes", async () => {
     const { reject, source } = setup();

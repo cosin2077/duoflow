@@ -1,0 +1,471 @@
+import { mkdir, writeFile } from "node:fs/promises";
+import { expect, test } from "./fixtures/extension";
+
+const shots = "/tmp/r3b2-redesign-shots";
+for (const width of [360, 320, 600]) {
+  test(`approved settings layout ${width}px`, async ({ extension, providerServer }, testInfo) => {
+    await mkdir(shots, { recursive: true });
+    await extension.configureProvider(providerServer.primaryUrl);
+    const panel = await extension.openExtensionPage("sidepanel.html");
+    const emulation = await extension.context.newCDPSession(panel);
+    // Capture at the design's native DPR=2; Page.screenshot normalizes this CDP override to the fixture's DPR=1.
+    const capture = async (name: string) => {
+      const image = await emulation.send("Page.captureScreenshot", {
+        format: "png",
+        fromSurface: true,
+        captureBeyondViewport: false,
+      });
+      await writeFile(`${shots}/${name}-${width}.png`, Buffer.from(image.data, "base64"));
+    };
+    const resize = async (height: number) => {
+      await panel.setViewportSize({ width, height });
+      await emulation.send("Emulation.setDeviceMetricsOverride", {
+        width,
+        height,
+        deviceScaleFactor: 2,
+        mobile: false,
+      });
+    };
+    await extension.page.bringToFront();
+    await resize(width === 600 ? 1170 : 1188);
+    const nav = panel.getByRole("navigation", { name: "Web Assist 导航" });
+    await nav.getByRole("button", { name: "打开设置", exact: true }).click();
+    await expect(panel.locator(".wa-set-top")).toBeVisible();
+    await expect(panel.locator('.wa-site-toggle[data-site-key="model"]')).toBeEnabled();
+    await panel.bringToFront();
+    expect((await panel.locator(".wa-set-top").boundingBox())?.height).toBe(88);
+    await panel.getByRole("combobox", { name: "搜索服务" }).click();
+    await panel.getByRole("option", { name: "Tavily", exact: true }).click();
+    const key = panel.getByRole("textbox", { name: "主模型", exact: true });
+    await key.fill("gpt-4.1");
+    await key.press("Tab");
+    await panel.getByRole("button", { name: "测试连接", exact: true }).click();
+    await expect(panel.getByText(/^连接成功 ·/)).toBeVisible();
+    const base = panel.getByRole("textbox", { name: "API Base", exact: true });
+    await base.fill("https://api.openai.com/v1");
+    await base.press("Tab");
+    const scope = panel.getByRole("button", { name: "此配置仅本站生效：主模型", exact: true });
+    await key.focus();
+    await key.press("Tab");
+    await expect(scope).toBeFocused();
+    await expect(scope.locator(".wa-set-scope-label")).toBeVisible();
+    await scope.click();
+    const apiKey = panel.locator("#wa-provider-api-key");
+    await apiKey.fill("sk-proj-xxxxxxxxxxxx");
+    await apiKey.focus();
+    await expect(apiKey).toHaveCSS("background-color", "rgb(255, 255, 255)");
+    const fieldMetrics = await apiKey.evaluate((node) => {
+      const style = getComputedStyle(node);
+      const label = node.closest(".wa-set-field")?.querySelector(".wa-set-field-head > label");
+      if (!label) throw new Error("Missing field heading");
+      return {
+        labelWeight: getComputedStyle(label).fontWeight,
+        font: style.font,
+        letterSpacing: style.letterSpacing,
+        height: node.getBoundingClientRect().height,
+        radius: style.borderRadius,
+        background: style.backgroundColor,
+        outline: style.boxShadow,
+      };
+    });
+    expect(fieldMetrics.labelWeight).toBe("500");
+    expect(fieldMetrics.letterSpacing).toBe("2px");
+    expect(fieldMetrics.height).toBe(40);
+    expect(fieldMetrics.radius).toBe("10px");
+    expect(fieldMetrics.background).toBe("rgb(255, 255, 255)");
+    expect(fieldMetrics.outline).not.toBe("none");
+    const metrics = await panel.locator(".wa-set-top").evaluate((top) => {
+      const root = top.getRootNode() as ShadowRoot;
+      const tabs = root.querySelector(".wa-set-tabs");
+      return {
+        dpr: devicePixelRatio,
+        documentWidth: document.documentElement.scrollWidth,
+        viewport: innerWidth,
+        top: top.getBoundingClientRect().height,
+        rows: new Set(
+          [...(tabs?.querySelectorAll("button") ?? [])].map(
+            (item) => item.getBoundingClientRect().top,
+          ),
+        ).size,
+      };
+    });
+    expect(metrics.dpr).toBe(2);
+    expect(metrics.documentWidth).toBe(width);
+    expect(metrics.rows).toBe(1);
+    await testInfo.attach(`metrics-${width}.json`, {
+      body: Buffer.from(JSON.stringify({ ...metrics, field: fieldMetrics })),
+      contentType: "application/json",
+    });
+    await expect(panel.locator(".wa-page-toast")).toHaveCount(0, { timeout: 10_000 });
+    await capture("model");
+    const tabs = panel.getByRole("navigation", { name: "设置分类" });
+    await tabs.getByRole("button", { name: "概览", exact: true }).click();
+    await resize(866);
+    await expect(panel.locator(".wa-page-toast")).toHaveCount(0, { timeout: 10_000 });
+    await capture("overview");
+    const search = panel.getByRole("searchbox", { name: "搜索设置" });
+    await search.fill("模型");
+    await expect(panel.getByRole("listbox", { name: "搜索结果" }).getByRole("option")).toHaveCount(
+      4,
+    );
+    await resize(720);
+    await expect(panel.locator(".wa-page-toast")).toHaveCount(0, { timeout: 10_000 });
+    await capture("search");
+    await search.press("ArrowDown");
+    await search.press("Enter");
+    await expect(panel.getByRole("switch", { name: "显示高级选项" })).toBeChecked();
+    await expect(panel.getByRole("textbox", { name: "翻译模型（可选）" })).toBeFocused();
+    await search.fill("模型");
+    await search.press("Escape");
+    await expect(search).toHaveValue("");
+    await expect(panel.getByRole("alertdialog")).toHaveCount(0);
+    await search.press("Escape");
+    await expect(tabs).toBeVisible();
+    await expect(panel.getByRole("alertdialog")).toHaveCount(0);
+    await search.fill("模型");
+    await panel.locator(".wa-set-scroll").click({ position: { x: 2, y: 500 } });
+    await expect(search).toHaveValue("");
+    await expect(tabs).toBeVisible();
+    await expect(panel.getByRole("alertdialog")).toHaveCount(0);
+    for (const category of [
+      "概览",
+      "模型",
+      "Agent 与安全",
+      "交互",
+      "自定义扩展",
+      "任务",
+      "服务与备份",
+    ]) {
+      await tabs.getByRole("button", { name: category, exact: true }).click();
+      const check = await panel.locator(".wa-set-body:not([hidden])").evaluate((body) => {
+        const groups = [...body.querySelectorAll<HTMLElement>(".wa-set-group")]
+          .map((group) => group.getBoundingClientRect())
+          .filter((rect) => rect.width && rect.height);
+        const master = groups[0];
+        const next = groups[1];
+        const overflowing = [...body.querySelectorAll<HTMLElement>("*")]
+          .filter((node) => {
+            const r = node.getBoundingClientRect();
+            return r.width > 0 && r.right > innerWidth + 1 && !node.closest(".wa-set-tabs");
+          })
+          .map((node) => node.className);
+        return {
+          overflow: overflowing,
+          gap: master && next && next.height ? next.top - master.bottom : 24,
+        };
+      });
+      expect(check.overflow).toEqual([]);
+      // Each category starts immediately after the common master group; no empty card can stretch.
+      expect(check.gap).toBe(24);
+      await panel.screenshot({ path: testInfo.outputPath(`category-${category}-${width}.png`) });
+    }
+  });
+}
+
+test("all category controls use group boxes; reviewed pages fit three widths", async ({
+  extension,
+  providerServer,
+}, testInfo) => {
+  await mkdir(shots, { recursive: true });
+  await extension.configureProvider(providerServer.primaryUrl);
+  const panel = await extension.openExtensionPage("sidepanel.html");
+  await extension.page.bringToFront();
+  await panel
+    .getByRole("navigation", { name: "Web Assist 导航" })
+    .getByRole("button", { name: "打开设置", exact: true })
+    .click();
+  const tabs = panel.getByRole("navigation", { name: "设置分类" });
+  const cdp = await extension.context.newCDPSession(panel);
+  const capture = async (name: string) => {
+    const shot = await cdp.send("Page.captureScreenshot", {
+      format: "png",
+      fromSurface: true,
+      captureBeyondViewport: false,
+    });
+    await writeFile(`${shots}/${name}.png`, Buffer.from(shot.data, "base64"));
+  };
+  for (const width of [360, 320, 600]) {
+    await panel.setViewportSize({ width, height: 960 });
+    await cdp.send("Emulation.setDeviceMetricsOverride", {
+      width,
+      height: 960,
+      deviceScaleFactor: 2,
+      mobile: false,
+    });
+    for (const [key, category] of [
+      ["overview", "概览"],
+      ["model", "模型"],
+      ["agent", "Agent 与安全"],
+      ["interaction", "交互"],
+      ["extensions", "自定义扩展"],
+      ["tasks", "任务"],
+      ["services", "服务与备份"],
+    ] as const) {
+      await tabs.getByRole("button", { name: category, exact: true }).click();
+      const structure = await panel.locator(".wa-set-body:not([hidden])").evaluate((body) => {
+        const visible = (node: HTMLElement) => {
+          const r = node.getBoundingClientRect();
+          return r.width > 0 && r.height > 0;
+        };
+        const controls = [
+          ...body.querySelectorAll<HTMLElement>('input,textarea,button,select,[role="combobox"]'),
+        ].filter(visible);
+        return {
+          duplicateTitles: [...body.querySelectorAll(".wa-set-group")].flatMap((group) => {
+            const heading = group.querySelector("h2");
+            const title = (heading?.querySelector("span") ?? heading)?.textContent?.trim() ?? "";
+            return [...group.querySelectorAll(".wa-extension-block-title strong")]
+              .map((node) => node.textContent?.trim() ?? "")
+              .filter(
+                (inner) => title && inner && (title.startsWith(inner) || inner.startsWith(title)),
+              );
+          }),
+          ungrouped: controls
+            .filter((node) => !node.closest(".wa-set-group-box"))
+            .map((node) => node.getAttribute("aria-label") ?? node.tagName),
+          legacyFields: [...body.querySelectorAll<HTMLElement>(".wa-field")]
+            .filter(visible)
+            .map((node) => node.textContent?.slice(0, 40)),
+          overflow: [...body.querySelectorAll<HTMLElement>("*")]
+            .filter(visible)
+            .filter((node) => node.getBoundingClientRect().right > innerWidth + 1)
+            .map((node) => node.className),
+        };
+      });
+      expect(structure.duplicateTitles).toEqual([]);
+      if (key === "extensions") {
+        await expect(panel.locator(".wa-settings-sidepanel .wa-extension-block-title")).toHaveCount(
+          0,
+        );
+        await expect(panel.locator("#wa-extension-tools .wa-set-group-badge")).toHaveText(
+          "下一次 Agent run 生效",
+        );
+        await expect(panel.locator("#wa-extension-skills .wa-set-group-badge")).toHaveText(
+          "草稿与发布",
+        );
+      }
+      expect(structure.ungrouped).toEqual([]);
+      expect(structure.legacyFields).toEqual([]);
+      expect(structure.overflow).toEqual([]);
+      if (key === "interaction") {
+        const trajectory = panel.getByRole("region", { name: "会话执行记录", exact: true });
+        await trajectory.getByRole("spinbutton", { name: "保留时间" }).scrollIntoViewIfNeeded();
+        const usage = trajectory.locator("[data-trajectory-usage]");
+        await expect(usage).toHaveText(/\d+ B · \d+ 条记录/);
+        const geometry = await usage.evaluate((node) => {
+          const row = node.closest(".wa-set-row");
+          const button = row?.querySelector("button");
+          if (!button) throw new Error("Missing usage refresh");
+          const text = node.getBoundingClientRect();
+          const action = button.getBoundingClientRect();
+          return {
+            clipped:
+              (node.parentElement?.scrollWidth ?? 0) > (node.parentElement?.clientWidth ?? 0),
+            textRight: text.right,
+            buttonLeft: action.left,
+            svgPosition: getComputedStyle(button.querySelector("svg") as Element).position,
+          };
+        });
+        expect(geometry.clipped).toBe(false);
+        expect(geometry.textRight).toBeLessThanOrEqual(geometry.buttonLeft);
+        expect(geometry.svgPosition).toBe("static");
+        await capture(`review-interaction-${width}`);
+      }
+      if (key === "extensions") {
+        const group = panel.getByRole("region", { name: "自定义扩展", exact: true });
+        await expect(group.locator(".wa-info-band")).toHaveCount(0);
+        await expect(group.locator(":scope > .wa-set-group-note")).toHaveCount(1);
+        await group.locator(":scope > .wa-set-group-note").scrollIntoViewIfNeeded();
+        await capture(`review-extensions-${width}`);
+      }
+      if (key === "services") {
+        const actions = panel.locator(".wa-set-body:not([hidden]) .wa-set-btn");
+        expect(await actions.count()).toBeGreaterThan(10);
+        const styles = await actions.evaluateAll((buttons) =>
+          buttons
+            .filter((button) => button.getBoundingClientRect().height > 0)
+            .map((button) => ({
+              height: button.getBoundingClientRect().height,
+              background: getComputedStyle(button).backgroundColor,
+              name: button.textContent,
+            })),
+        );
+        expect(
+          styles.every(
+            (button) => button.height === 32 && button.background !== "rgb(87, 71, 238)",
+          ),
+        ).toBe(true);
+        await capture(`review-services-${width}`);
+        await panel
+          .getByRole("region", { name: "Google Drive 备份", exact: true })
+          .first()
+          .getByRole("button", { name: "立即备份", exact: true })
+          .scrollIntoViewIfNeeded();
+        await capture(`review-services-backup-${width}`);
+      }
+      await testInfo.attach(`groups-${key}-${width}.json`, {
+        body: Buffer.from(JSON.stringify(structure)),
+        contentType: "application/json",
+      });
+    }
+  }
+  await panel.emulateMedia({ colorScheme: "dark" });
+  await panel.setViewportSize({ width: 360, height: 960 });
+  await cdp.send("Emulation.setDeviceMetricsOverride", {
+    width: 360,
+    height: 960,
+    deviceScaleFactor: 2,
+    mobile: false,
+  });
+  for (const [key, category] of [
+    ["services", "服务与备份"],
+    ["interaction", "交互"],
+    ["extensions", "自定义扩展"],
+  ] as const) {
+    await tabs.getByRole("button", { name: category, exact: true }).click();
+    await capture(`review-dark-${key}-360`);
+  }
+});
+
+test("settings reject legacy classes and use readable dark surfaces in every category", async ({
+  extension,
+  providerServer,
+}, testInfo) => {
+  await mkdir(shots, { recursive: true });
+  await extension.configureProvider(providerServer.primaryUrl);
+  const panel = await extension.openExtensionPage("sidepanel.html");
+  await panel
+    .getByRole("navigation", { name: "Web Assist 导航" })
+    .getByRole("button", { name: "打开设置", exact: true })
+    .click();
+  const tabs = panel.getByRole("navigation", { name: "设置分类" });
+  const settings = panel.locator(".wa-settings-sidepanel");
+  const cdp = await extension.context.newCDPSession(panel);
+  const resize = async (width: number) => {
+    await panel.setViewportSize({ width, height: 960 });
+    await cdp.send("Emulation.setDeviceMetricsOverride", {
+      width,
+      height: 960,
+      deviceScaleFactor: 2,
+      mobile: false,
+    });
+  };
+  const capture = async (name: string) => {
+    const shot = await cdp.send("Page.captureScreenshot", {
+      format: "png",
+      fromSurface: true,
+      captureBeyondViewport: false,
+    });
+    await writeFile(`${shots}/${name}.png`, Buffer.from(shot.data, "base64"));
+  };
+  const forbidden = ".wa-settings-button,.wa-button,.wa-hook-toolbar,.wa-extension-block";
+  for (const width of [360, 320, 600]) {
+    await resize(width);
+    await panel.emulateMedia({ colorScheme: "light" });
+    await tabs.getByRole("button", { name: "自定义扩展", exact: true }).click();
+    await settings.getByRole("combobox", { name: "扩展配置导航" }).click();
+    await panel.getByRole("option", { name: "JS 脚本", exact: true }).click();
+    await expect(settings.locator(forbidden)).toHaveCount(0);
+    const scripts = settings.getByRole("region", { name: "JS 脚本与函数", exact: true });
+    const heading = scripts.getByRole("heading", { name: "JS 脚本与函数", exact: true });
+    await heading.scrollIntoViewIfNeeded();
+    const geometry = await scripts.evaluate((group) => {
+      const heading = group.querySelector("h2");
+      if (!heading) throw new Error("Missing script heading");
+      const style = getComputedStyle(heading);
+      return {
+        height: heading.getBoundingClientRect().height,
+        lineHeight: Number.parseFloat(style.lineHeight),
+        overflow: [...group.querySelectorAll<HTMLElement>("*")]
+          .filter((node) => {
+            const r = node.getBoundingClientRect();
+            return r.width > 0 && r.right > innerWidth + 1;
+          })
+          .map((node) => node.className),
+        buttons: [...group.querySelectorAll("button")].map((node) => ({
+          height: node.getBoundingClientRect().height,
+          background: getComputedStyle(node).backgroundColor,
+          font: getComputedStyle(node).fontFamily,
+        })),
+      };
+    });
+    expect(geometry.height).toBe(geometry.lineHeight);
+    expect(geometry.overflow).toEqual([]);
+    expect(
+      geometry.buttons.every(
+        (button) =>
+          button.height === 32 &&
+          button.background !== "rgb(79, 70, 229)" &&
+          !button.font.startsWith("Arial"),
+      ),
+    ).toBe(true);
+    await capture(`third-extensions-light-${width}`);
+    await scripts.getByRole("button", { name: "新建脚本", exact: true }).click();
+    await expect(settings.getByText("新建 JS 脚本", { exact: true })).toBeVisible();
+    await expect(settings.locator(forbidden)).toHaveCount(0);
+    await settings.getByRole("button", { name: "取消", exact: true }).click();
+  }
+  await panel.emulateMedia({ colorScheme: "dark" });
+  await resize(360);
+  for (const [key, category] of [
+    ["overview", "概览"],
+    ["model", "模型"],
+    ["agent", "Agent 与安全"],
+    ["interaction", "交互"],
+    ["extensions", "自定义扩展"],
+    ["tasks", "任务"],
+    ["services", "服务与备份"],
+  ] as const) {
+    await tabs.getByRole("button", { name: category, exact: true }).click();
+    await expect(settings.locator(forbidden)).toHaveCount(0);
+    await expect(settings.locator(".wa-extension-block-title")).toHaveCount(0);
+    const colors = await settings.evaluate((root) => {
+      const boxes = [...root.querySelectorAll<HTMLElement>(".wa-set-group-box")].filter(
+        (node) => node.getBoundingClientRect().height > 0,
+      );
+      const rgb = (value: string) =>
+        value
+          .match(/[\d.]+/g)
+          ?.slice(0, 3)
+          .map(Number) ?? [];
+      const luminance = (values: number[]) =>
+        values
+          .map((value) => {
+            const n = value / 255;
+            return n <= 0.04045 ? n / 12.92 : ((n + 0.055) / 1.055) ** 2.4;
+          })
+          .reduce((sum, value, index) => sum + value * ([0.2126, 0.7152, 0.0722][index] ?? 0), 0);
+      return boxes.map((box) => {
+        const background = getComputedStyle(box).backgroundColor;
+        const label =
+          box.querySelector<HTMLElement>(".wa-set-row-title,.wa-set-field-head > label") ?? box;
+        const foreground = getComputedStyle(label).color;
+        const a = luminance(rgb(background)),
+          b = luminance(rgb(foreground));
+        return {
+          background,
+          foreground,
+          luma: a,
+          contrast: (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05),
+        };
+      });
+    });
+    expect(colors.length).toBeGreaterThan(0);
+    for (const color of colors) {
+      expect(color.background).not.toBe("rgb(255, 255, 255)");
+      expect(color.luma).toBeLessThan(0.15);
+      expect(color.contrast).toBeGreaterThanOrEqual(4.5);
+    }
+    await testInfo.attach(`dark-${key}.json`, {
+      body: Buffer.from(JSON.stringify(colors)),
+      contentType: "application/json",
+    });
+    if (["model", "overview", "extensions"].includes(key)) await capture(`third-${key}-dark-360`);
+    if (key === "extensions") {
+      await settings
+        .getByRole("heading", { name: "JS 脚本与函数", exact: true })
+        .scrollIntoViewIfNeeded();
+      await capture("third-extensions-scripts-dark-360");
+    }
+  }
+});

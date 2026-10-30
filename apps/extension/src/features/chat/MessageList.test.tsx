@@ -27,6 +27,37 @@ function renderList(
 }
 
 describe("message list actions", () => {
+  it("measures rendered text rather than margin overflow and labels long-message controls", async () => {
+    const range = document.createRange();
+    let textHeight = 22;
+    Object.defineProperty(range, "getBoundingClientRect", {
+      value: () => ({ height: textHeight }),
+    });
+    const createRange = vi.spyOn(document, "createRange").mockReturnValue(range);
+    const descriptor = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "scrollHeight");
+    Object.defineProperty(HTMLElement.prototype, "scrollHeight", {
+      configurable: true,
+      get: () => 180,
+    });
+    try {
+      const short = message("assistant", "短回复");
+      const view = renderList([short]);
+      expect(screen.queryByRole("button", { name: "收起长消息" })).not.toBeInTheDocument();
+      textHeight = 350;
+      view.rerender(<MessageList messages={[message("assistant", "需要折叠的多行长回复")]} />);
+      const toggle = screen.getByRole("button", { name: "收起长消息" });
+      expect(toggle).toHaveTextContent("收起长消息");
+      await userEvent.click(toggle);
+      expect(screen.getByRole("button", { name: "展开长消息" })).toHaveAttribute(
+        "aria-expanded",
+        "false",
+      );
+    } finally {
+      createRange.mockRestore();
+      if (descriptor) Object.defineProperty(HTMLElement.prototype, "scrollHeight", descriptor);
+      else Reflect.deleteProperty(HTMLElement.prototype, "scrollHeight");
+    }
+  });
   it("hides the edit pencil when no onEdit is wired", () => {
     renderList([message("user", "第一轮"), message("assistant", "好的")]);
     expect(screen.queryByRole("button", { name: "编辑这条消息" })).not.toBeInTheDocument();
