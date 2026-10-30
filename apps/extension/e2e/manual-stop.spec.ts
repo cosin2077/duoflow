@@ -31,7 +31,7 @@ for (const mode of ["full", "mini"] as const) {
     else await page.getByRole("button", { name: "发送指令" }).click();
     await expect(page.getByText("已生成的部分内容", { exact: true })).toBeVisible();
     await page
-      .getByRole("button", { name: mode === "mini" ? "停止任务" : "停止当前任务", exact: true })
+      .getByRole("button", { name: mode === "mini" ? "停止任务" : "停止任务", exact: true })
       .click();
     await page
       .getByRole("alertdialog", { name: "确认停止" })
@@ -63,7 +63,7 @@ test("stops while the provider has not produced an answer", async ({
   await page.getByRole("textbox", { name: "给 Agent 的指令" }).fill("STOP_BEFORE_CONTENT");
   await page.getByRole("button", { name: "发送指令" }).click();
   await expect.poll(() => providerServer.requests.get("STOP_BEFORE_CONTENT")).toBe(1);
-  await page.getByRole("button", { name: "停止当前任务", exact: true }).click();
+  await page.getByRole("button", { name: "停止任务", exact: true }).click();
   await page
     .getByRole("alertdialog", { name: "确认停止" })
     .getByRole("button", { name: "确认停止", exact: true })
@@ -85,7 +85,7 @@ test("stops while waiting for a page action approval", async ({
   await page.getByRole("textbox", { name: "给 Agent 的指令" }).fill("TRUSTED_KEY");
   await page.getByRole("button", { name: "发送指令" }).click();
   await expect(page.getByRole("heading", { name: "Agent 请求权限" })).toBeVisible();
-  await page.getByRole("button", { name: "停止当前任务", exact: true }).click();
+  await page.getByRole("button", { name: "停止任务", exact: true }).click();
   await page
     .getByRole("alertdialog", { name: "确认停止" })
     .getByRole("button", { name: "确认停止", exact: true })

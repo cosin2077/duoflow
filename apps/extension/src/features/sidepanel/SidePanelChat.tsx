@@ -133,6 +133,17 @@ export interface SidePanelChatProps {
   onActivateChat?: () => void;
   connectHandoff?: ((callbacks: EditorClientCallbacks) => EditorHandoffClient) | undefined;
   handoffEnabled?: boolean | undefined;
+  onNotify?:
+    | ((
+        kind: "info" | "error",
+        title: string,
+        options: {
+          key: string;
+          durationMs?: number;
+          action?: { label: string; onClick: () => void };
+        },
+      ) => void)
+    | undefined;
 }
 
 /**
@@ -151,6 +162,7 @@ export function SidePanelChat({
   onActivateChat,
   connectHandoff,
   handoffEnabled,
+  onNotify,
 }: SidePanelChatProps) {
   const [tab, setTab] = useState<FollowedTab>();
   const [browsedTab, setBrowsedTab] = useState<FollowedTab>();
@@ -997,7 +1009,24 @@ export function SidePanelChat({
         await source.enqueue(runId, message);
         reloadQueue();
       } else {
-        await source.steer(runId, message);
+        try {
+          const accepted = await source.steer(runId, message);
+          if (accepted === false) throw new Error("任务已结束");
+          onNotify?.("info", "已插话，下一步生效", { key: "steer", durationMs: 3000 });
+        } catch {
+          onNotify?.("error", "插话失败：任务已结束", {
+            key: "steer",
+            action: {
+              label: "改为发送",
+              onClick: () => {
+                void draftController
+                  .prepareSubmission(conversationRef.current, message)
+                  .then(({ draft }) => onSend(draft));
+              },
+            },
+          });
+          return false;
+        }
       }
       return true;
     };
@@ -1477,6 +1506,19 @@ export function SidePanelChat({
         onSteer={session && source ? (message) => sendRunInstruction(message, "steer") : undefined}
         queuedInstructions={queued}
         onSteerQueued={(id) => queueAction((runId) => source!.steerQueued(runId, id))}
+        onUpdateQueued={(id, content, researchMode) =>
+          queueAction((runId) => source!.updateQueued(runId, id, content, researchMode))
+        }
+        onReorderQueue={(ids) => queueAction((runId) => source!.reorderQueue(runId, ids))}
+        onRunQueuedConversation={(runId) => {
+          if (source)
+            run(async () => {
+              const next = await source.runQueued(runId);
+              sessionRef.current = next;
+              setSession(next);
+              reloadQueue();
+            }, "无法运行队首消息");
+        }}
         onRemoveQueued={(id) => queueAction((runId) => source!.removeQueued(runId, id))}
         onQueue={session && source ? (message) => sendRunInstruction(message, "queue") : undefined}
         onUserInputChange={(snapshot) => {

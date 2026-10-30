@@ -430,20 +430,20 @@ describe("Composer", () => {
       await screen.findByRole("textbox", { name: "给 Agent 的补充指令" }),
       "先看第二段",
     );
-    await user.click(screen.getByRole("button", { name: "加入待运行队列" }));
+    await user.click(screen.getByRole("button", { name: "排队" }));
 
     expect(onSend).not.toHaveBeenCalled();
     expect(onQueue).toHaveBeenCalledWith("先看第二段");
     // No stop handler here, so the status stays a disabled button rather than split text.
-    expect(screen.getByRole("button", { name: "任务运行中" })).toBeDisabled();
+    expect(screen.queryByRole("button", { name: "排队" })).not.toBeInTheDocument();
   });
 
   it("shows an immediate disabled stopping state", async () => {
     render(<DraftComposer running stopping onSend={vi.fn()} onStop={vi.fn()} />);
 
-    expect(await screen.findByRole("button", { name: "停止中" })).toBeDisabled();
+    expect(await screen.findByRole("button", { name: "停止任务" })).toBeDisabled();
     // R3-A/Q2: the stopping status is a plain status span next to the stop button, not a button.
-    expect(screen.getByText("正在停止")).toBeInTheDocument();
+    expect(screen.getByPlaceholderText("正在停止，可先输入下一条")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "任务正在停止" })).not.toBeInTheDocument();
   });
 
@@ -494,11 +494,21 @@ describe("Composer", () => {
     }
 
     render(<PendingComposer />);
-    await user.upload(
-      await screen.findByLabelText("添加附件"),
-      new File(["evidence"], "pending.txt", { type: "text/plain" }),
-    );
-    const stop = await screen.findByRole("button", { name: "停止当前任务" });
+    const input = await screen.findByRole("textbox", { name: "给 Agent 的补充指令" });
+    fireEvent.paste(input, {
+      clipboardData: {
+        files: [],
+        items: [
+          {
+            kind: "file",
+            getAsFile: () => new File(["evidence"], "pending.txt", { type: "text/plain" }),
+          },
+        ],
+        getData: () => "",
+      },
+    });
+    expect(screen.getByText("带附件的消息请等待当前运行结束")).toBeInTheDocument();
+    const stop = await screen.findByRole("button", { name: "停止任务" });
     expect(stop).toBeEnabled();
     await user.click(stop);
     expect(onStop).toHaveBeenCalledOnce();
@@ -522,26 +532,29 @@ describe("Composer", () => {
     await waitFor(() => expect(textbox).toHaveValue(""));
   });
 
-  it("does not steer or consume a running Draft with attachments", async () => {
+  it("ignores IME and Escape while running, and Enter follows the selected mode", async () => {
     const onSteer = vi.fn();
     const onQueue = vi.fn();
-    const user = userEvent.setup();
-    render(<DraftComposer running onSend={vi.fn()} onQueue={onQueue} onSteer={onSteer} />);
-    await user.upload(
-      await screen.findByLabelText("添加附件"),
-      new File(["image"], "evidence.png", { type: "image/png" }),
+    const onStop = vi.fn();
+    render(
+      <DraftComposer
+        running
+        onSend={vi.fn()}
+        onSteer={onSteer}
+        onQueue={onQueue}
+        onStop={onStop}
+      />,
     );
-    await screen.findByText("evidence.png");
-    const textbox = screen.getByRole("textbox", { name: "给 Agent 的补充指令" });
-    fireEvent.change(textbox, { target: { value: "结合附件调整" } });
-    await waitFor(() => expect(textbox).toHaveValue("结合附件调整"));
-
-    fireEvent.keyDown(textbox, { key: "Enter", metaKey: true });
-
-    expect(onSteer).not.toHaveBeenCalled();
+    const input = await screen.findByRole("textbox", { name: "给 Agent 的补充指令" });
+    fireEvent.change(input, { target: { value: "先看校验" } });
+    fireEvent.keyDown(input, { key: "Enter", isComposing: true });
+    fireEvent.keyDown(input, { key: "Escape" });
     expect(onQueue).not.toHaveBeenCalled();
-    expect(textbox).toHaveValue("结合附件调整");
-    expect(screen.getByText("evidence.png")).toBeInTheDocument();
+    expect(onSteer).not.toHaveBeenCalled();
+    expect(onStop).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("radio", { name: "插话" }));
+    fireEvent.keyDown(input, { key: "Enter" });
+    await waitFor(() => expect(onSteer).toHaveBeenCalledWith("先看校验"));
   });
 
   it("preserves the running message and attachments instead of dropping them into a text queue", async () => {
@@ -551,17 +564,21 @@ describe("Composer", () => {
     const user = userEvent.setup();
     render(<DraftComposer running onSend={onSend} onQueue={onQueue} />);
 
-    await user.upload(await screen.findByLabelText("添加附件"), file);
-    await screen.findByText("running.png");
+    const input = await screen.findByRole("textbox", { name: "给 Agent 的补充指令" });
+    fireEvent.paste(input, {
+      clipboardData: {
+        files: [file],
+        items: [{ kind: "file", getAsFile: () => file }],
+        getData: () => "",
+      },
+    });
     const textbox = screen.getByRole("textbox", { name: "给 Agent 的补充指令" });
     await user.type(textbox, "结合截图继续检查");
-    expect(screen.getByRole("button", { name: "任务运行中" })).toBeDisabled();
-    await user.keyboard("{Enter}");
-
+    expect(screen.getByRole("button", { name: "排队" })).toBeEnabled();
     expect(onSend).not.toHaveBeenCalled();
     expect(onQueue).not.toHaveBeenCalled();
     expect(textbox).toHaveValue("结合截图继续检查");
-    expect(screen.getByText("running.png")).toBeInTheDocument();
+    expect(screen.queryByText("running.png")).not.toBeInTheDocument();
     expect(screen.getByText("带附件的消息请等待当前运行结束")).toBeInTheDocument();
   });
 });
@@ -1625,7 +1642,7 @@ describe("ChatShell", () => {
     const textbox = await screen.findByRole("textbox", { name: "给 Agent 的补充指令" });
     const composer = textbox.closest(".wa-composer");
     if (!(composer instanceof HTMLElement)) throw new Error("composer fixture is missing");
-    await user.click(within(composer).getByRole("button", { name: "停止当前任务" }));
+    await user.click(within(composer).getByRole("button", { name: "停止任务" }));
     expect(onStop).toHaveBeenCalledOnce();
   });
 
@@ -1636,7 +1653,8 @@ describe("ChatShell", () => {
     const textbox = await screen.findByRole("textbox", { name: "给 Agent 的补充指令" });
     fireEvent.change(textbox, { target: { value: "改查价格" } });
     await waitFor(() => expect(textbox).toHaveValue("改查价格"));
-    fireEvent.click(await screen.findByRole("button", { name: /立即插话/ }));
+    fireEvent.click(screen.getByRole("radio", { name: "插话" }));
+    fireEvent.click(await screen.findByRole("button", { name: "插话" }));
     await waitFor(() => expect(onSteer).toHaveBeenCalledWith("改查价格"));
     expect(onQueue).not.toHaveBeenCalled();
   });
@@ -1711,9 +1729,9 @@ describe("ChatShell", () => {
         onSend={() => undefined}
       />,
     );
-    expect(await screen.findByText("等待确认")).toBeInTheDocument();
+    expect(await screen.findByPlaceholderText("先处理上方确认")).toBeInTheDocument();
     // R3-A/Q2: approval keeps the capsule (stop button + status span) and stop keeps working.
-    await userEvent.click(screen.getByRole("button", { name: "停止当前任务" }));
+    await userEvent.click(screen.getByRole("button", { name: "停止任务" }));
     expect(onStop).toHaveBeenCalledOnce();
   });
 
@@ -1728,11 +1746,10 @@ describe("ChatShell", () => {
         onSend={() => undefined}
       />,
     );
-    const status = await screen.findByText("等待确认");
-    expect(status).not.toBeInstanceOf(HTMLButtonElement);
-    expect(status).toHaveClass("wa-submit-status");
-    expect(status.closest(".wa-submit-group")).toHaveAttribute("data-task-state", "approval");
-    await userEvent.click(screen.getByRole("button", { name: "停止当前任务" }));
+    const input = await screen.findByPlaceholderText("先处理上方确认");
+    expect(input.closest(".wa-composer")).toHaveAttribute("data-task-state", "approval");
+    expect(screen.getByRole("radio", { name: "排队" })).toBeDisabled();
+    await userEvent.click(screen.getByRole("button", { name: "停止任务" }));
     expect(onStop).toHaveBeenCalledOnce();
   });
 
@@ -1753,11 +1770,14 @@ describe("ChatShell", () => {
     const composer = textbox.closest(".wa-composer");
     if (!(composer instanceof HTMLElement)) throw new Error("composer fixture is missing");
     // One stop control, and the running state is now text rather than a second clickable stop.
-    expect(within(composer).getByText("任务运行中")).toBeVisible();
+    expect(within(composer).getByRole("radio", { name: "排队" })).toHaveAttribute(
+      "aria-checked",
+      "true",
+    );
     expect(
       within(composer).queryByRole("button", { name: "任务运行中，点击停止" }),
     ).not.toBeInTheDocument();
-    const stop = within(composer).getByRole("button", { name: "停止当前任务" });
+    const stop = within(composer).getByRole("button", { name: "停止任务" });
     await user.click(stop);
     expect(onStop).toHaveBeenCalledOnce();
     // The running status is a status, not a second control that stops the task on click.
@@ -1778,14 +1798,10 @@ describe("ChatShell", () => {
     const composer = (await screen.findByRole("textbox", { name: "给 Agent 的补充指令" })).closest(
       ".wa-composer",
     ) as HTMLElement;
-    const group = composer.querySelector(".wa-submit-group") as HTMLElement;
-    const stop = within(group).getByRole("button", { name: "停止当前任务" });
-    // Q2 capsule order: stop square on the left, then divider, then the plain status text.
-    const divider = group.querySelector(".wa-capsule-divider") as HTMLElement;
-    const statusText = within(group).getByText("任务运行中");
-    expect(stop.compareDocumentPosition(divider)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
-    expect(divider.compareDocumentPosition(statusText)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
-    expect(within(group).queryByRole("button", { name: /任务运行中/ })).not.toBeInTheDocument();
+    expect(composer.querySelector(".wa-submit-group")).toBeNull();
+    const stop = within(composer).getByRole("button", { name: "停止任务" });
+    expect(within(composer).queryByText("任务运行中")).not.toBeInTheDocument();
+    expect(within(composer).queryByRole("button", { name: "排队" })).not.toBeInTheDocument();
     await userEvent.setup().click(stop);
     expect(onStop).toHaveBeenCalledOnce();
   });
@@ -1809,16 +1825,11 @@ describe("ChatShell", () => {
     ) as HTMLElement;
     const textbox = composer.querySelector("textarea") as HTMLTextAreaElement;
     await user.type(textbox, "改看第二段");
-    const group = composer.querySelector(".wa-submit-group") as HTMLElement;
-    const stop = within(group).getByRole("button", { name: "停止当前任务" });
-    // Compact capsule: with text in the box the status text makes room for 插话/排队.
+    const stop = within(composer).getByRole("button", { name: "停止任务" });
+    const send = within(composer).getByRole("button", { name: "排队" });
     expect(stop).toBeVisible();
-    expect(within(group).getByRole("button", { name: /立即插话/ })).toBeVisible();
-    expect(within(group).getByRole("button", { name: "加入待运行队列" })).toBeVisible();
-    expect(within(group).queryByText("任务运行中")).not.toBeInTheDocument();
-    // Stop is the first control in the group, ahead of 插话 and the send/queue button.
-    const controls = within(group).getAllByRole("button");
-    expect(controls[0]).toBe(stop);
+    expect(send).toBeVisible();
+    expect(stop.compareDocumentPosition(send)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
     await user.click(stop);
     expect(onStop).toHaveBeenCalledOnce();
   });
@@ -1859,7 +1870,7 @@ describe("ChatShell", () => {
         onSend={() => undefined}
       />,
     );
-    const stop = await screen.findByRole("button", { name: "停止当前任务" });
+    const stop = await screen.findByRole("button", { name: "停止任务" });
     await user.click(stop);
     expect(
       screen.getByText("确认停止当前任务？已生成内容和未发送附件会保留。"),
@@ -1897,7 +1908,7 @@ describe("ChatShell", () => {
       />,
     );
 
-    await user.click(await screen.findByRole("button", { name: "停止当前任务" }));
+    await user.click(await screen.findByRole("button", { name: "停止任务" }));
     const dialog = screen.getByRole("alertdialog", { name: "确认停止" });
     expect(dialog).toBeInTheDocument();
 
@@ -1924,7 +1935,7 @@ describe("ChatShell", () => {
     );
     const textbox = await screen.findByRole("textbox", { name: "给 Agent 的补充指令" });
     await user.type(textbox, "改查第二部分");
-    await user.click(screen.getByRole("button", { name: "Auto Steering 运行中，发送新指令" }));
+    await user.click(screen.getByRole("button", { name: "插话" }));
 
     expect(onSteer).toHaveBeenCalledWith("改查第二部分");
     expect(textbox).toHaveValue("");
@@ -1971,8 +1982,8 @@ describe("ChatShell", () => {
     );
 
     expect(screen.getByText("完成后整理结果")).toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: "立即转向：完成后整理结果" }));
-    await user.click(screen.getByRole("button", { name: "删除队列项：完成后整理结果" }));
+    await user.click(screen.getByRole("button", { name: "转为插话：完成后整理结果" }));
+    await user.click(screen.getByRole("button", { name: "删除：完成后整理结果" }));
 
     expect(onSteerQueued).toHaveBeenCalledWith(instruction.id);
     expect(onRemoveQueued).toHaveBeenCalledWith(instruction.id);
@@ -2003,7 +2014,7 @@ describe("ChatShell", () => {
 
     expect(firstItem).toHaveAttribute("aria-posinset", "1");
     expect(firstItem).toHaveAttribute("aria-setsize", "2");
-    fireEvent.keyDown(screen.getByRole("button", { name: "下移队列项：先检查标题" }), {
+    fireEvent.keyDown(firstItem, {
       key: "ArrowDown",
       altKey: true,
     });
@@ -2012,6 +2023,32 @@ describe("ChatShell", () => {
     expect(document.querySelector("[aria-live='polite']")).toHaveTextContent(
       "已将“先检查标题”移动到第 2 项，共 2 项",
     );
+  });
+
+  it("confirms empty queue edits before deletion and cancels editing with Escape", async () => {
+    const item = QueuedInstructionSchema.parse({
+      id: createId("queue"),
+      conversationId: createId("conversation"),
+      content: "检查标题",
+      position: 0,
+      createdAt: 1,
+      updatedAt: 1,
+    });
+    const onRemove = vi.fn();
+    const onUpdate = vi.fn();
+    const user = userEvent.setup();
+    render(<MessageQueue items={[item]} onRemove={onRemove} onUpdate={onUpdate} />);
+    await user.click(screen.getByRole("button", { name: "编辑：检查标题" }));
+    const input = screen.getByRole("textbox", { name: "编辑排队项" });
+    await user.clear(input);
+    fireEvent.keyDown(input, { key: "Enter" });
+    expect(onRemove).not.toHaveBeenCalled();
+    expect(onUpdate).not.toHaveBeenCalled();
+    await user.click(screen.getByRole("button", { name: "确认删除" }));
+    expect(onRemove).toHaveBeenCalledWith(item.id);
+    await user.click(screen.getByRole("button", { name: "编辑：检查标题" }));
+    fireEvent.keyDown(screen.getByRole("textbox", { name: "编辑排队项" }), { key: "Escape" });
+    expect(screen.queryByRole("textbox", { name: "编辑排队项" })).not.toBeInTheDocument();
   });
 
   it("shows and edits the queued research mode", async () => {
@@ -2028,10 +2065,10 @@ describe("ChatShell", () => {
     const onUpdate = vi.fn();
     render(<MessageQueue items={[instruction]} onUpdate={onUpdate} />);
 
-    expect(screen.getByText("深度调研")).toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: "编辑队列项：比较浏览器 Agent 架构" }));
-    const researchToggle = screen.getByRole("checkbox", { name: "队列项使用深度调研模式" });
-    expect(researchToggle).toBeChecked();
+    expect(screen.getByText("调研")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "编辑：比较浏览器 Agent 架构" }));
+    const researchToggle = screen.getByRole("button", { name: "队列项使用深度调研模式" });
+    expect(researchToggle).toHaveAttribute("aria-pressed", "true");
     await user.click(researchToggle);
     await user.click(screen.getByRole("button", { name: "保存" }));
 
@@ -3108,7 +3145,7 @@ describe("composer card layout (R3-A/Q1)", () => {
     // The tray is a descendant of the single card, not a sibling of it.
     expect(card?.querySelector(".wa-attachment-tray")).not.toBeNull();
     expect(card?.querySelector(".wa-composer-toolbar")).not.toBeNull();
-    expect(card?.querySelector(".wa-composer-toolbar .wa-submit-group")).not.toBeNull();
+    expect(card?.querySelector(".wa-composer-toolbar .wa-send-button")).not.toBeNull();
     // No leftover flat grid: the card is a real box, never display:contents.
     expect(getComputedStyle(card as Element).display).not.toBe("contents");
     // The composer itself no longer splits into three columns.

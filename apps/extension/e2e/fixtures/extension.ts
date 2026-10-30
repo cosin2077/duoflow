@@ -169,7 +169,10 @@ export const test = base.extend<TestFixtures & TestOptions, WorkerFixtures>({
     },
     { scope: "worker" },
   ],
-  extension: async ({ nativeMessagingRequired, backForwardCacheRequired, providerServer }, use) => {
+  extension: async (
+    { nativeMessagingRequired, backForwardCacheRequired, providerServer, deviceScaleFactor },
+    use,
+  ) => {
     await assertExtensionBuild({
       extensionPath: EXTENSION_PATH,
       expectedVersion: WEB_ASSIST_VERSION,
@@ -209,6 +212,7 @@ export const test = base.extend<TestFixtures & TestOptions, WorkerFixtures>({
       channel: "chromium",
       downloadsPath,
       viewport: { width: 1280, height: 900 },
+      deviceScaleFactor: deviceScaleFactor ?? 1,
       ignoreDefaultArgs: [
         "--disable-extensions",
         ...(backForwardCacheRequired ? ["--disable-back-forward-cache"] : []),
