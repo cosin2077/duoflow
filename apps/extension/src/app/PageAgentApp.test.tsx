@@ -3733,9 +3733,11 @@ describe("PageAgentApp agent workflow", () => {
     });
     fireEvent.click(screen.getByRole("button", { name: "发送指令" }));
 
-    expect(
-      await screen.findByText("请先连接模型，再发送指令。草稿已为你保留。"),
-    ).toBeInTheDocument();
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "请先连接模型，再发送指令。草稿已为你保留。",
+    );
+    expect(screen.getAllByRole("alert")).toHaveLength(1);
+    expect(screen.queryByText("无法打开设置，请重新加载扩展后重试")).not.toBeInTheDocument();
   });
 
   it("shows actionable guidance when a background run fails", async () => {

@@ -6,6 +6,7 @@ export interface ToastAction {
   label: string;
   onClick(): Promise<void> | void;
 }
+export type PageToastAction = ToastAction;
 
 export interface PageToast {
   id: string;
@@ -19,10 +20,12 @@ export interface PageToast {
 }
 
 export type Toast = PageToast;
+export type ToastInput = Omit<PageToast, "id"> & { id?: string };
 export type ToastPlacement = "sidepanel" | "page" | "settings";
 const toastLimit = 3;
 
-export function upsertToast(current: readonly Toast[], toast: Toast): Toast[] {
+export function upsertToast(current: readonly Toast[], input: ToastInput): Toast[] {
+  const toast: Toast = { ...input, id: input.id ?? `toast:${crypto.randomUUID()}` };
   const key = toast.key?.trim();
   if (key) {
     const index = current.findIndex((item) => item.key === key);
@@ -126,7 +129,9 @@ function ToastItem({
   const [actionError, setActionError] = useState<string>();
   const currentTitle = actionError ?? toast.title;
   const [multiline, setMultiline] = useState(false);
+  const [updating, setUpdating] = useState(false);
   const titleRef = useRef<HTMLElement>(null);
+  const previous = useRef({ kind: toast.kind, title: toast.title });
   const stop = useCallback(() => {
     if (timer.current === undefined) return;
     window.clearTimeout(timer.current);
@@ -162,9 +167,17 @@ function ToastItem({
     observer.observe(title);
     return () => observer.disconnect();
   }, [currentTitle]);
+  useEffect(() => {
+    if (previous.current.kind === toast.kind && previous.current.title === toast.title) return;
+    previous.current = { kind: toast.kind, title: toast.title };
+    setUpdating(true);
+    const timeout = window.setTimeout(() => setUpdating(false), 120);
+    return () => window.clearTimeout(timeout);
+  }, [toast.kind, toast.title]);
   return (
     <div
-      className={`wa-page-toast is-${toast.kind}${leaving ? " is-leaving" : ""}${multiline ? " is-multiline" : ""}`}
+      data-toast-id={toast.id}
+      className={`wa-page-toast is-${toast.kind}${leaving ? " is-leaving" : ""}${updating ? " is-updating" : ""}${multiline ? " is-multiline" : ""}`}
       role={toast.kind === "error" ? "alert" : "status"}
       aria-live={toast.kind === "error" ? "assertive" : "polite"}
       aria-busy={toast.kind === "loading" ? true : undefined}
@@ -224,22 +237,58 @@ export function ToastViewport({
   placement?: ToastPlacement;
 }) {
   const [paused, setPaused] = useState(() => typeof document !== "undefined" && document.hidden);
+  const focusOrigin = useRef<HTMLElement | null>(null);
+  const viewportRef = useRef<HTMLElement>(null);
+  const restoreFocus = useCallback(() => {
+    const origin = focusOrigin.current;
+    if (origin && origin !== document.body && origin.isConnected) {
+      origin.focus();
+      return;
+    }
+    const root = viewportRef.current?.getRootNode();
+    const scope = root instanceof ShadowRoot ? root : document;
+    [
+      ...scope.querySelectorAll<HTMLElement>(
+        ".wa-chat-composer textarea:not(:disabled), .wa-fab:not(:disabled), .wa-settings-header button:not(:disabled), button:not(:disabled)",
+      ),
+    ]
+      .find((element) => !viewportRef.current?.contains(element))
+      ?.focus();
+  }, []);
   const [leavingIds, setLeavingIds] = useState<Set<string>>(() => new Set());
   const dismiss = useCallback(
     (id: string) => {
       if (leavingIds.has(id)) return;
       setLeavingIds((current) => new Set(current).add(id));
-      window.setTimeout(() => onDismiss(id), 120);
+      window.setTimeout(() => {
+        const active = document.activeElement;
+        const activeToast =
+          active instanceof Element
+            ? active.closest<HTMLElement>(`[data-toast-id="${CSS.escape(id)}"]`)
+            : null;
+        const rows = [
+          ...(activeToast?.parentElement?.parentElement?.parentElement?.querySelectorAll<HTMLElement>(
+            ".wa-page-toast-close",
+          ) ?? []),
+        ];
+        const neighbor = rows.find(
+          (button) => button.closest("[data-toast-id]")?.getAttribute("data-toast-id") !== id,
+        );
+        if (neighbor) neighbor.focus();
+        else if (activeToast?.contains(active)) restoreFocus();
+        onDismiss(id);
+      }, 280);
     },
-    [leavingIds, onDismiss],
+    [leavingIds, onDismiss, restoreFocus],
   );
   const clearAll = useCallback(() => {
     if (onClear) {
       onClear();
+      restoreFocus();
       return;
     }
     for (const toast of toasts) dismiss(toast.id);
-  }, [dismiss, onClear, toasts]);
+  }, [dismiss, onClear, restoreFocus, toasts]);
   const visible = toasts.slice(-toastLimit);
   const collapsed = Math.max(0, toasts.length - toastLimit);
   useEffect(() => {
@@ -250,12 +299,20 @@ export function ToastViewport({
   useEffect(() => {
     if (!toasts.length) return;
     const onKey = (event: KeyboardEvent) => {
+      if (event.defaultPrevented) return;
       if (event.key !== "Escape") return;
+      const target = event.target;
+      if (!(target instanceof Node) || !viewportRef.current?.contains(target)) return;
       if (collapsed > 0) {
+        if (!(target instanceof Element) || !target.closest(".wa-page-toast-more")) return;
         clearAll();
         return;
       }
-      const current = toasts[toasts.length - 1];
+      const targetToast =
+        target instanceof Element ? target.closest<HTMLElement>("[data-toast-id]") : null;
+      const current =
+        toasts.find((toast) => toast.id === targetToast?.dataset.toastId) ??
+        toasts[toasts.length - 1];
       if (current) dismiss(current.id);
     };
     document.addEventListener("keydown", onKey);
@@ -264,11 +321,18 @@ export function ToastViewport({
   if (!toasts.length) return null;
   return (
     <section
+      ref={viewportRef}
       className={`wa-page-toasts wa-toast-placement-${placement}`}
       aria-label="通知"
       onMouseEnter={() => setPaused(true)}
       onMouseLeave={() => setPaused(document.hidden)}
-      onFocusCapture={() => setPaused(true)}
+      onFocusCapture={(event) => {
+        if (!event.currentTarget.contains(event.relatedTarget as Node | null)) {
+          focusOrigin.current =
+            event.relatedTarget instanceof HTMLElement ? event.relatedTarget : null;
+        }
+        setPaused(true);
+      }}
       onBlurCapture={(event) => {
         if (!event.currentTarget.contains(event.relatedTarget as Node | null))
           setPaused(document.hidden);
@@ -283,13 +347,19 @@ export function ToastViewport({
         </div>
       ) : null}
       {visible.map((toast) => (
-        <ToastItem
-          key={`${toast.id}:${toast.kind}:${toast.title}:${toast.count ?? 1}`}
-          toast={toast}
-          onDismiss={dismiss}
-          paused={paused}
-          leaving={leavingIds.has(toast.id)}
-        />
+        <div
+          key={toast.id}
+          className={`wa-page-toast-row${leavingIds.has(toast.id) ? " is-leaving" : ""}`}
+        >
+          <div className="wa-page-toast-row-inner">
+            <ToastItem
+              toast={toast}
+              onDismiss={dismiss}
+              paused={paused}
+              leaving={leavingIds.has(toast.id)}
+            />
+          </div>
+        </div>
       ))}
     </section>
   );

@@ -10,6 +10,7 @@ import { type AgentSource, createChromeAgentSource } from "../features/agent/sou
 import { ApprovalPrompt } from "../features/chat/ApprovalPrompt";
 import { displayConversationTitle } from "../features/chat/display-title";
 import { useConversationApprovalView } from "../features/chat/use-conversation-approval-view";
+import type { Toast } from "../features/notifications/page-toasts";
 import { PageSourceView } from "../features/page-source/PageSourceView";
 import { RunList, runStatusLabel } from "../features/runs/RunList";
 import {
@@ -698,6 +699,7 @@ export function SidePanelApp({
   const [chatRequest, setChatRequest] = useState<SidePanelChatRequest>();
   const [readinessRevision, setReadinessRevision] = useState(0);
   const [extensionEnabled, setExtensionEnabled] = useState(true);
+  const chatToastPush = useRef<((toast: Omit<Toast, "id">) => void) | undefined>(undefined);
   const nextChatRequest = useRef(0);
 
   useEffect(() => {
@@ -791,6 +793,9 @@ export function SidePanelApp({
               onOpenSettings={() => {
                 setSettingsFocus("model");
                 setRequestedView("settings");
+              }}
+              onToastReady={(push) => {
+                chatToastPush.current = push;
               }}
             />
           </div>

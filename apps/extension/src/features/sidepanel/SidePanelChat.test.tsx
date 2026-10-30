@@ -261,11 +261,21 @@ describe("SidePanelChat", () => {
     const running = snapshot(1, "running", ["正在运行"]);
     const enqueue = enqueueSpy(running);
     const tabSource = tabs();
+    let pushToast:
+      | ((toast: {
+          kind: "success" | "info" | "warning" | "error" | "loading";
+          title: string;
+          key?: string;
+        }) => void)
+      | undefined;
     render(
       <SidePanelChat
         {...props()}
         agentSource={source({ current: async () => running, enqueue })}
         tabSource={tabSource}
+        onToastReady={(push) => {
+          pushToast = push;
+        }}
       />,
     );
     const input = await screen.findByRole("textbox", { name: "给 Agent 的补充指令" });
@@ -279,6 +289,9 @@ describe("SidePanelChat", () => {
     expect(enqueue).not.toHaveBeenCalled();
     await user.click(screen.getByRole("button", { name: /在.*Example 页面.*上执行/u }));
     await waitFor(() => expect(enqueue).toHaveBeenCalledWith(running.run.id, "补充问题"));
+    expect(await screen.findByText("已加入待运行队列")).toBeInTheDocument();
+    expect(document.querySelector(".wa-page-toasts")).toBeInTheDocument();
+    expect(pushToast).toBeTypeOf("function");
     expect(input).toHaveValue("");
   });
 
@@ -456,6 +469,26 @@ describe("SidePanelChat", () => {
     await user.click(confirm);
     await waitFor(() => expect(steer).toHaveBeenCalledWith(running.run.id, "调整方向"));
     await waitFor(() => expect(input).toHaveValue(""));
+    expect(await screen.findByText("已插话，下一步生效")).toBeInTheDocument();
+  });
+
+  it("shows a side-panel error toast when queueing a follow-up fails", async () => {
+    const user = userEvent.setup();
+    const running = snapshot(1, "running", ["正在运行"]);
+    const enqueue = vi.fn(async () => {
+      throw new Error("队列暂不可用");
+    });
+    render(
+      <SidePanelChat
+        {...props()}
+        agentSource={source({ current: async () => running, enqueue })}
+        tabSource={tabs()}
+      />,
+    );
+    const input = await screen.findByRole("textbox", { name: "给 Agent 的补充指令" });
+    await user.type(input, "失败的补充指令{Enter}");
+    const toast = await screen.findByText("队列暂不可用", { selector: ".wa-page-toast strong" });
+    expect(toast.closest(".wa-page-toast")).toHaveClass("is-error");
   });
 
   it("keeps the draft when choosing the currently browsed page from send confirmation", async () => {
@@ -899,6 +932,7 @@ describe("SidePanelChat", () => {
     expect(agent.start).not.toHaveBeenCalled();
     expect(agent.get).toHaveBeenCalledWith(draft?.run.id);
     expect(screen.getByRole("button", { name: "会话运行权限：只读" })).toBeInTheDocument();
+    expect(await screen.findByText("会话权限保存失败，请重试")).toBeInTheDocument();
   });
 
   it("keeps a saved permission draft when the earlier current read returns late", async () => {
