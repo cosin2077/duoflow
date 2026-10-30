@@ -27,7 +27,7 @@ test("WP8-B accessibility: all production buttons have an accessible name", () =
   assert.strictEqual(
     result.totalButtons,
     // R4-C: Composer 4 → 4; MessageQueue 6 → 10 (+4: grip, research chip,
-    // cancel, manual next and deletion confirmation replace the two move buttons).
+    // cancel, keep, manual next and deletion confirmation replace the two move buttons).
     353,
     "Expected exactly 353 buttons across src and entrypoints",
   );

@@ -21,6 +21,32 @@ export function MessageQueue({
   onRemove?: ((id: QueuedInstructionId) => void) | undefined;
   onReorder?: ((ids: QueuedInstructionId[]) => void) | undefined;
 }) {
+  const queue = useRef<HTMLElement>(null);
+  const rows = useRef(new Map<QueuedInstructionId, HTMLLIElement>());
+  const pendingFocus = useRef<
+    | {
+        id: QueuedInstructionId | undefined;
+        before?: QueuedInstruction[];
+        fallback: HTMLTextAreaElement | null;
+      }
+    | undefined
+  >(undefined);
+  const focusRow = (id: QueuedInstructionId | undefined, before?: QueuedInstruction[]) => {
+    const fallback =
+      queue.current
+        ?.closest(".wa-chat-composer-slot")
+        ?.querySelector<HTMLTextAreaElement>(".wa-composer textarea") ?? null;
+    pendingFocus.current = { id, ...(before ? { before } : {}), fallback };
+    (id ? rows.current.get(id) : fallback)?.focus();
+  };
+  useLayoutEffect(() => {
+    const request = pendingFocus.current;
+    // Initial focus is synchronous; restore again only once async item changes arrive.
+    if (!request || request.before === items) return;
+    const row = request.id ? rows.current.get(request.id) : undefined;
+    (row ?? request.fallback)?.focus();
+    pendingFocus.current = undefined;
+  });
   const previousItems = useRef(items);
   const [departing, setDeparting] = useState<QueuedInstruction[]>([]);
   const departureTimers = useRef(new Set<ReturnType<typeof setTimeout>>());
@@ -53,6 +79,21 @@ export function MessageQueue({
   const [announcement, setAnnouncement] = useState("");
   const dragging = useRef<QueuedInstructionId | undefined>(undefined);
   const textarea = useRef<HTMLTextAreaElement>(null);
+  useLayoutEffect(() => {
+    if (editingId) textarea.current?.focus();
+  }, [editingId]);
+  const cancel = (id: QueuedInstructionId) => {
+    focusRow(id);
+    setEditingId(undefined);
+    setConfirmDelete(false);
+  };
+  const remove = (id: QueuedInstructionId) => {
+    const index = items.findIndex((item) => item.id === id);
+    focusRow(items[index + 1]?.id ?? items[index - 1]?.id, items);
+    onRemove?.(id);
+    setEditingId(undefined);
+    setConfirmDelete(false);
+  };
   // biome-ignore lint/correctness/useExhaustiveDependencies: Resize after each controlled text change.
   useLayoutEffect(() => {
     if (!editingId || !textarea.current) return;
@@ -66,6 +107,7 @@ export function MessageQueue({
     const [id] = ids.splice(from, 1);
     if (!id) return;
     ids.splice(to, 0, id);
+    focusRow(id, items);
     onReorder?.(ids);
     setAnnouncement(`已将“${items[from]?.content}”移动到第 ${to + 1} 项，共 ${items.length} 项`);
   };
@@ -75,10 +117,10 @@ export function MessageQueue({
       return;
     }
     onUpdate?.(id, draft.trim(), research);
-    setEditingId(undefined);
+    cancel(id);
   };
   return (
-    <section className="wa-message-queue" aria-label="排队中的指令">
+    <section ref={queue} className="wa-message-queue" aria-label="排队中的指令">
       <header>
         <strong>排队 {items.length}</strong>
         {stopped ? (
@@ -108,6 +150,10 @@ export function MessageQueue({
         {items.map((item, index) => (
           <li
             key={item.id}
+            ref={(element) => {
+              if (element) rows.current.set(item.id, element);
+              else rows.current.delete(item.id);
+            }}
             // biome-ignore lint/a11y/noNoninteractiveTabindex: Rows support Alt+Arrow sorting and reveal controls on focus.
             tabIndex={0}
             aria-posinset={index + 1}
@@ -155,8 +201,7 @@ export function MessageQueue({
                     if (event.nativeEvent.isComposing) return;
                     if (event.key === "Escape") {
                       event.preventDefault();
-                      setEditingId(undefined);
-                      setConfirmDelete(false);
+                      cancel(item.id);
                     } else if (event.key === "Enter" && !event.shiftKey) {
                       event.preventDefault();
                       save(item.id);
@@ -176,13 +221,7 @@ export function MessageQueue({
                   </button>
                   <span className="wa-queue-edit-spacer" />
                   <span className="wa-queue-edit-hint">↵ 保存 · Esc 取消</span>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setEditingId(undefined);
-                      setConfirmDelete(false);
-                    }}
-                  >
+                  <button type="button" onClick={() => cancel(item.id)}>
                     取消
                   </button>
                   <button type="submit" className="wa-queue-save">
@@ -192,17 +231,16 @@ export function MessageQueue({
                 {confirmDelete ? (
                   <div className="wa-queue-delete-confirm" role="alert">
                     内容为空，删除这条指令？
-                    <button type="button" onClick={() => setConfirmDelete(false)}>
-                      保留
-                    </button>
                     <button
                       type="button"
                       onClick={() => {
-                        onRemove?.(item.id);
-                        setEditingId(undefined);
                         setConfirmDelete(false);
+                        textarea.current?.focus();
                       }}
                     >
+                      保留
+                    </button>
+                    <button type="button" onClick={() => remove(item.id)}>
                       确认删除
                     </button>
                   </div>
@@ -255,7 +293,6 @@ export function MessageQueue({
                       setResearch(item.researchMode === true);
                       setConfirmDelete(false);
                       setEditingId(item.id);
-                      requestAnimationFrame(() => textarea.current?.focus());
                     }}
                   >
                     <Pencil strokeWidth={1.75} size={14} aria-hidden="true" />
@@ -263,7 +300,7 @@ export function MessageQueue({
                   <button
                     type="button"
                     aria-label={`删除：${item.content}`}
-                    onClick={() => onRemove?.(item.id)}
+                    onClick={() => remove(item.id)}
                   >
                     <X strokeWidth={1.75} size={14} aria-hidden="true" />
                   </button>

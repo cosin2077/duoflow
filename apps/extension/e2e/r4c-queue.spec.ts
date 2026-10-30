@@ -1,5 +1,58 @@
 import { mkdir } from "node:fs/promises";
+import type { Page } from "@playwright/test";
 import { expect, test } from "./fixtures/extension";
+
+async function assertQueueContrast(page: Page) {
+  const ratios = await page.locator(".wa-chat-composer-slot").evaluate((root) => {
+    const canvas = document.createElement("canvas");
+    canvas.width = canvas.height = 1;
+    const context = canvas.getContext("2d", { willReadFrequently: true });
+    if (!context) throw new Error("Canvas colors unavailable");
+    const pixel = (color: string) => {
+      context.clearRect(0, 0, 1, 1);
+      context.fillStyle = color;
+      context.fillRect(0, 0, 1, 1);
+      return [...context.getImageData(0, 0, 1, 1).data];
+    };
+    const luminance = (rgb: number[]) =>
+      rgb.slice(0, 3).reduce((sum, c, i) => {
+        const v = c / 255;
+        return (
+          sum +
+          (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4) * [0.2126, 0.7152, 0.0722][i]!
+        );
+      }, 0);
+    return [
+      [".wa-send-mode button[aria-checked='false']", 4.5],
+      [".wa-queue-number", 4.5],
+      [".wa-message-queue > header", 4.5],
+      [".wa-message-queue > header strong", 4.5],
+      [".wa-composer-hint", 4.5],
+      [".wa-queue-grip", 3],
+    ].map(([selector, minimum]) => {
+      const el = root.querySelector(String(selector));
+      if (!el) throw new Error(`Missing contrast target ${selector}`);
+      const ancestors: Element[] = [];
+      for (let node: Element | null = el; node; node = node.parentElement) ancestors.unshift(node);
+      context.fillStyle = "white";
+      context.fillRect(0, 0, 1, 1);
+      for (const node of ancestors) {
+        context.fillStyle = getComputedStyle(node).backgroundColor;
+        context.fillRect(0, 0, 1, 1);
+      }
+      const bg = luminance([...context.getImageData(0, 0, 1, 1).data]);
+      const fg = luminance(pixel(getComputedStyle(el).color));
+      return {
+        selector,
+        minimum: Number(minimum),
+        ratio: (Math.max(bg, fg) + 0.05) / (Math.min(bg, fg) + 0.05),
+      };
+    });
+  });
+  for (const result of ratios)
+    expect(result.ratio, `${result.selector} contrast`).toBeGreaterThanOrEqual(result.minimum);
+  return ratios;
+}
 
 test.use({ deviceScaleFactor: 2 });
 
@@ -62,6 +115,12 @@ test("sidepanel persists queue edits and keyboard/drag reordering, preserves que
     await panel.screenshot({ path: `/tmp/r4c-shots/${name}.png` });
   };
   await input.focus();
+  await input.fill("/re");
+  await expect(panel.getByRole("listbox")).toBeVisible();
+  await input.press("Escape");
+  await expect(panel.getByRole("listbox")).toHaveCount(0);
+  await expect(input).toBeFocused();
+  await input.fill("");
   await shot("idle-360");
   await input.fill("R4C_RUNNING 检查注册表单");
   await input.press("Enter");
@@ -77,20 +136,25 @@ test("sidepanel persists queue edits and keyboard/drag reordering, preserves que
   await expect(queue.getByRole("listitem")).toHaveCount(2);
   await input.fill("再帮我检查邮箱格式校验");
   await queue.getByRole("listitem").first().hover();
+  const lightContrast = await assertQueueContrast(panel);
+  console.log("R4C_LIGHT_CONTRAST", JSON.stringify(lightContrast));
   await shot("running-queue-360");
   await input.fill("");
   await shot("running-empty-360");
   await queue.getByRole("button", { name: "编辑：最后生成修复清单" }).focus();
   await queue.getByRole("button", { name: "编辑：最后生成修复清单" }).click();
+  await expect(queue.getByRole("textbox", { name: "编辑排队项" })).toBeFocused();
   await queue
     .getByRole("textbox", { name: "编辑排队项" })
     .fill("最后生成一份可直接复制给开发的修复清单，按优先级排序");
   await shot("editing-360");
   await queue.getByRole("button", { name: "保存", exact: true }).click();
   await expect(queue.getByRole("listitem").nth(1)).toContainText("按优先级排序");
+  await expect(queue.getByRole("listitem").nth(1)).toBeFocused();
   await queue.getByRole("listitem").nth(1).focus();
   await queue.getByRole("listitem").nth(1).press("Alt+ArrowUp");
   await expect(queue.getByRole("listitem").first()).toContainText("按优先级排序");
+  await expect(queue.getByRole("listitem").first()).toBeFocused();
   // Reload checks persistence through the actual background RPC rather than optimistic DOM order.
   await panel.reload();
   await page.bringToFront();
@@ -103,6 +167,7 @@ test("sidepanel persists queue edits and keyboard/drag reordering, preserves que
     .getByRole("button", { name: /拖动排序：.*按优先级排序/ })
     .dragTo(queue.getByRole("listitem").nth(1));
   await expect(queue.getByRole("listitem").first()).toContainText("必填项整理成表格");
+  await expect(queue.getByRole("listitem").nth(1)).toBeFocused();
   await panel.getByRole("radio", { name: "插话", exact: true }).click();
   await input.fill("先别管样式，只看校验逻辑");
   await panel.getByRole("button", { name: "停止任务", exact: true }).hover();
@@ -127,6 +192,7 @@ test("sidepanel persists queue edits and keyboard/drag reordering, preserves que
     if (width === 600) {
       await queue.getByRole("button", { name: "删除：把结论同步到侧栏的任务记录里" }).click();
       await expect(queue.getByRole("listitem")).toHaveCount(2);
+      await expect(queue.getByRole("listitem").nth(1)).toBeFocused();
     }
   }
   await panel.setViewportSize({ width: 320, height: 720 });
@@ -136,10 +202,13 @@ test("sidepanel persists queue edits and keyboard/drag reordering, preserves que
   await queue.getByRole("button", { name: /编辑：.*必填项/ }).click();
   await shot("editing-320");
   await queue.getByRole("textbox").press("Escape");
+  await expect(queue.getByRole("listitem").first()).toBeFocused();
   await panel.setViewportSize({ width: 360, height: 760 });
   await panel.getByRole("radio", { name: "排队", exact: true }).click();
   await input.fill("再帮我检查邮箱格式校验");
   await panel.emulateMedia({ colorScheme: "dark" });
+  const darkContrast = await assertQueueContrast(panel);
+  console.log("R4C_DARK_CONTRAST", JSON.stringify(darkContrast));
   await shot("running-queue-360-dark");
   await panel.emulateMedia({ colorScheme: "light", reducedMotion: "reduce" });
   expect(
@@ -176,6 +245,7 @@ test("sidepanel persists queue edits and keyboard/drag reordering, preserves que
   await queue.getByRole("button", { name: /删除：.*按优先级排序/ }).focus();
   await queue.getByRole("button", { name: /删除：.*按优先级排序/ }).click();
   await expect(queue.getByRole("listitem")).toHaveCount(1);
+  await expect(queue.getByRole("listitem").first()).toBeFocused();
   holdRunning = false;
   await queue.getByRole("button", { name: "发送下一条" }).click();
   await expect

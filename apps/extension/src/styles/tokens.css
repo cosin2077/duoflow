@@ -1483,8 +1483,21 @@
   width: 18px;
   height: 18px;
 }
-.wa-command-suggestions,
 /* R4-C: independent stop/send and ephemeral running send mode. */
+/* Deliberately stronger than the mock: small text stays above WCAG AA on tinted fills. */
+.wa-composer,
+.wa-message-queue {
+  --wa-queue-ink: color-mix(in srgb, var(--wa-ink-soft) 85%, var(--wa-ink));
+}
+.wa-composer-permission {
+  display: contents;
+}
+.wa-composer-permission.is-running {
+  display: none;
+}
+.wa-page-root .wa-composer-permission.is-running {
+  display: contents;
+}
 .wa-chat-shell:has(.wa-composer) .wa-conversation-progress {
   margin-top: auto;
 }
@@ -1521,7 +1534,7 @@
   line-height: 20px;
 }
 .wa-composer-card textarea::placeholder {
-  color: var(--wa-ink-faint);
+  color: var(--wa-queue-ink);
 }
 .wa-composer-toolbar {
   flex-wrap: nowrap;
@@ -1562,7 +1575,7 @@
   border: 0;
   border-radius: var(--wa-radius-sm);
   background: transparent;
-  color: var(--wa-ink-soft);
+  color: var(--wa-queue-ink);
   font: 500 12px / 16px var(--wa-font-body);
   white-space: nowrap;
   cursor: pointer;
@@ -1615,7 +1628,7 @@
   color: var(--wa-error);
 }
 .wa-composer[data-task-state="stopping"] .wa-composer-stop::after {
-  border-top-color: var(--wa-ink-faint);
+  border-top-color: var(--wa-queue-ink);
   border-right-color: transparent;
 }
 .wa-composer-stop:disabled {
@@ -1642,7 +1655,7 @@
 }
 .wa-root .wa-send-button:disabled {
   background: var(--wa-fill-strong);
-  color: var(--wa-ink-faint);
+  color: var(--wa-queue-ink);
   cursor: default;
   opacity: 1;
 }
@@ -1651,7 +1664,7 @@
   padding: 0 12px;
   font-size: 11px;
   line-height: 16px;
-  color: var(--wa-ink-faint);
+  color: var(--wa-queue-ink);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -1709,6 +1722,7 @@
     animation: none;
   }
 }
+.wa-command-suggestions,
 .wa-command-help {
   position: absolute;
   right: 12px;
@@ -1769,12 +1783,12 @@
   padding: 0 8px;
   font-size: 11px;
   line-height: 16px;
-  color: var(--wa-ink-faint);
+  color: var(--wa-queue-ink);
   white-space: nowrap;
 }
 .wa-message-queue > header strong {
   font-weight: 600;
-  color: var(--wa-ink-soft);
+  color: var(--wa-queue-ink);
 }
 .wa-message-queue button {
   border: 0;
@@ -1817,7 +1831,7 @@
   height: 16px;
   border-radius: var(--wa-radius-round);
   background: var(--wa-fill-strong);
-  color: var(--wa-ink-soft);
+  color: var(--wa-queue-ink);
   font-size: 11px;
   line-height: 16px;
   text-align: center;
@@ -1830,7 +1844,7 @@
   display: none;
   flex: none;
   width: 16px;
-  color: var(--wa-ink-faint);
+  color: var(--wa-queue-ink);
   cursor: grab;
 }
 .wa-queue-text {
@@ -1872,7 +1886,7 @@
   height: 28px;
   border-radius: var(--wa-radius-sm);
   background: transparent;
-  color: var(--wa-ink-soft);
+  color: var(--wa-queue-ink);
   padding: 0;
 }
 .wa-message-queue .wa-queue-actions .wa-queue-steer {
@@ -1953,7 +1967,7 @@
   padding: 0 10px;
   border-radius: var(--wa-radius-sm);
   background: transparent;
-  color: var(--wa-ink-soft);
+  color: var(--wa-queue-ink);
   font-size: 12px;
   white-space: nowrap;
 }
@@ -1972,7 +1986,7 @@
   flex: 1;
 }
 .wa-queue-edit-hint {
-  color: var(--wa-ink-faint);
+  color: var(--wa-queue-ink);
   font-size: 11px;
   white-space: nowrap;
 }
@@ -4967,6 +4981,31 @@ button[aria-busy="true"]:not([data-busy-cancellable]):not([data-busy-label])::af
   .wa-page-root .wa-composer-card textarea {
     font-size: var(--wa-font-lg);
     line-height: 1.45;
+  }
+  .wa-page-root .wa-composer-toolbar {
+    height: 44px;
+  }
+  .wa-page-root .wa-composer-card .wa-attach-button,
+  .wa-page-root .wa-composer-card .wa-permission-control .wa-more-button,
+  .wa-page-root .wa-composer-card .wa-deep-research-toggle,
+  .wa-page-root .wa-composer-card .wa-composer-stop,
+  .wa-page-root .wa-composer-card .wa-send-button {
+    height: 44px !important;
+    min-height: 44px !important;
+    max-height: 44px !important;
+  }
+  .wa-page-root .wa-composer-card .wa-attach-button,
+  .wa-page-root .wa-composer-card .wa-permission-control .wa-more-button,
+  .wa-page-root .wa-composer-card .wa-deep-research-toggle,
+  .wa-page-root .wa-composer-card .wa-composer-stop {
+    width: 44px !important;
+    min-width: 44px !important;
+    max-width: 44px !important;
+  }
+  .wa-page-root .wa-composer-card .wa-send-button {
+    padding: 0 var(--wa-lg);
+    font-size: var(--wa-font-md);
+    line-height: 44px;
   }
 }
 @keyframes wa-task-spin {

@@ -89,6 +89,36 @@ test("persists permission before the first message, blocks synthetic changes and
   await expect(trigger).toBeEnabled();
 });
 
+test("keeps page composer touch targets at 44px at 390px without losing the running permission", async ({
+  extension,
+  providerServer,
+}) => {
+  await extension.configureProvider(providerServer.primaryUrl);
+  providerServer.agentResponder = () => ({ hold: true, progress: "TOUCH_PERMISSION_RUNNING" });
+  const page = extension.page;
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.getByRole("button", { name: "打开 Web Assist" }).click();
+  const composer = page.locator(".wa-composer");
+  for (const selector of [
+    ".wa-attach-button",
+    ".wa-deep-research-toggle",
+    ".wa-permission-control .wa-more-button",
+    ".wa-send-button",
+  ]) {
+    const box = await composer.locator(selector).boundingBox();
+    expect(box?.height, selector).toBe(44);
+    if (selector !== ".wa-send-button") expect(box?.width, selector).toBe(44);
+    else expect(box?.width).toBeGreaterThan(44);
+  }
+  await composer.locator("textarea").fill("PAGE_TOUCH_RUN");
+  await composer.locator("textarea").press("Enter");
+  await expect(page.getByText("TOUCH_PERMISSION_RUNNING", { exact: true })).toBeVisible();
+  await expect(composer.getByRole("button", { name: "会话运行权限：跟随全局设置" })).toBeDisabled();
+  const stop = await composer.locator(".wa-composer-stop").boundingBox();
+  expect(stop?.width).toBe(44);
+  expect(stop?.height).toBe(44);
+});
+
 test("records a sanitized local diagnostic in read-only mode and exports it from settings", async ({
   extension,
   providerServer,
