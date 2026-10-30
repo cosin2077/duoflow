@@ -3689,9 +3689,12 @@ export class AgentWorkflow {
   async runQueuedInstruction(
     runId: AgentRun["id"],
     targetInput: PageTarget,
+    options: { manual?: boolean } = {},
   ): Promise<AgentSessionSnapshot> {
     const snapshot = await this.requireSnapshot(runId);
-    if (snapshot.run.status !== "completed") {
+    const manualRestart =
+      options.manual === true && ["failed", "aborted"].includes(snapshot.run.status);
+    if (snapshot.run.status !== "completed" && !manualRestart) {
       throw domainError("INVALID_CONFIGURATION", "Queued work requires a completed run");
     }
     const target = PageTargetSchema.parse(targetInput);
@@ -3700,6 +3703,7 @@ export class AgentWorkflow {
     }
     await this.resumeAutomation(snapshot.conversation.id);
     const continued = await this.continueQueuedInstruction(runId, {
+      manual: options.manual === true,
       target,
       waitForCompletion: false,
     });
@@ -5225,11 +5229,14 @@ export class AgentWorkflow {
 
   private async continueQueuedInstruction(
     runId: AgentRun["id"],
-    options: { target?: PageTarget; waitForCompletion?: boolean } = {},
+    options: { manual?: boolean; target?: PageTarget; waitForCompletion?: boolean } = {},
   ): Promise<AgentSessionSnapshot | undefined> {
     const snapshot = await this.getSnapshot(runId);
     const target = options.target ?? snapshot?.run.target;
-    if (snapshot?.run.status !== "completed" || !target?.documentId) return undefined;
+    if (!snapshot || !target?.documentId) return undefined;
+    const manualRestart =
+      options.manual === true && ["failed", "aborted"].includes(snapshot.run.status);
+    if (snapshot.run.status !== "completed" && !manualRestart) return undefined;
     if (
       snapshot.messages.some(
         (m) => m.userInput && ["pending", "filling"].includes(m.userInput.status),

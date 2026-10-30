@@ -41,7 +41,7 @@ afterEach(() => {
 
 function snapshot(
   tabId: number,
-  status: "created" | "running" | "completed",
+  status: "created" | "running" | "completed" | "failed" | "aborted",
   texts: string[],
   conversationId: ConversationId = createId("conversation"),
 ): AgentSessionSnapshot {
@@ -127,6 +127,53 @@ const props = () => ({
 });
 
 describe("SidePanelChat", () => {
+  it.each(["failed", "aborted"] as const)(
+    "dispatches the queue head after %s only when Send next is clicked",
+    async (status) => {
+      const stopped = snapshot(1, status, ["已停止的任务"]);
+      const head = QueuedInstructionSchema.parse({
+        id: createId("queue"),
+        conversationId: stopped.conversation.id,
+        content: "手动发送队首",
+        position: 0,
+        createdAt: 1,
+        updatedAt: 1,
+      });
+      let items = [head];
+      const continued = snapshot(
+        1,
+        "completed",
+        [head.content, "队首已完成"],
+        stopped.conversation.id,
+      );
+      const runQueued = vi.fn<AgentSource["runQueued"]>(async () => {
+        items = [];
+        return continued;
+      });
+      render(
+        <SidePanelChat
+          {...props()}
+          agentSource={source({
+            current: async () => stopped,
+            listQueue: async () => items,
+            runQueued,
+          })}
+          tabSource={tabs()}
+        />,
+      );
+      const sendNext = await screen.findByRole("button", { name: "发送下一条" });
+      expect(runQueued).not.toHaveBeenCalled();
+      await userEvent.click(sendNext);
+      await waitFor(() => expect(runQueued).toHaveBeenCalledExactlyOnceWith(stopped.run.id));
+      await waitFor(() =>
+        expect(screen.queryByRole("region", { name: "排队中的指令" })).not.toBeInTheDocument(),
+      );
+      expect(
+        await screen.findByText("队首已完成", { selector: ".wa-message-content" }),
+      ).toBeVisible();
+    },
+  );
+
   it.each([true, false])(
     "reports steering acceptance %s through onNotify and preserves rejected text",
     async (accepted) => {

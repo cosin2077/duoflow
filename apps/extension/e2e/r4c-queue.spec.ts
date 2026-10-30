@@ -9,8 +9,9 @@ test("sidepanel persists queue edits and keyboard/drag reordering, preserves que
 }) => {
   test.setTimeout(120_000);
   await mkdir("/tmp/r4c-shots", { recursive: true });
+  let holdRunning = true;
   providerServer.agentResponder = ({ prompt }) =>
-    prompt.includes("R4C_RUNNING")
+    holdRunning && prompt.includes("R4C_RUNNING")
       ? { hold: true, progress: "正在检查表单校验逻辑" }
       : { content: "已处理排队指令" };
   await extension.configureProvider(providerServer.primaryUrl);
@@ -149,8 +150,8 @@ test("sidepanel persists queue edits and keyboard/drag reordering, preserves que
   expect(
     await panel
       .locator(".wa-send-button")
-      .evaluate((el) => getComputedStyle(el).transitionDuration),
-  ).toBe("0s");
+      .evaluate((el) => getComputedStyle(el).transitionProperty),
+  ).toBe("none");
   await panel.emulateMedia({ reducedMotion: "no-preference" });
   // Simulated slow transport makes the real stopping UI observable without changing app state.
   await panel.evaluate(() => {
@@ -171,13 +172,24 @@ test("sidepanel persists queue edits and keyboard/drag reordering, preserves que
   await shot("stopping-360");
   await expect(queue.getByRole("button", { name: "发送下一条" })).toBeVisible();
   await shot("stopped-360");
+  // Keep one ordinary head so research auto-continuation does not obscure this manual-send regression.
+  await queue.getByRole("button", { name: /删除：.*按优先级排序/ }).focus();
+  await queue.getByRole("button", { name: /删除：.*按优先级排序/ }).click();
+  await expect(queue.getByRole("listitem")).toHaveCount(1);
+  holdRunning = false;
   await queue.getByRole("button", { name: "发送下一条" }).click();
-  // Existing workflow rejects manual queue dispatch after abort (completed only).
-  // Keep the queue intact and record that separate, pre-existing API limitation.
-  await panel.getByRole("button", { name: "详情", exact: true }).click();
-  await expect(panel.getByText(/Queued work requires a completed run/)).toBeVisible();
-  await expect(queue.getByRole("listitem")).toHaveCount(2);
+  await expect
+    .poll(() => extension.messages())
+    .toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ role: "user", content: "顺便把表单的必填项整理成表格" }),
+      ]),
+    );
+  await expect(queue).toHaveCount(0);
+  await expect.poll(() => extension.runStatuses()).toContain("completed");
+  await shot("manual-next-after-stop-360");
   await panel.close();
+  holdRunning = true;
   await page.reload();
   // In-page panel uses the same composer and production stylesheet.
   await page.getByRole("button", { name: "打开 Web Assist" }).click();
