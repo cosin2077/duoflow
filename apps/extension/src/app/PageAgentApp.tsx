@@ -101,11 +101,11 @@ import {
   updateUnseenLauncherOutcomes,
 } from "../features/notifications/page-agent-launcher";
 import {
+  dismissToast,
   type PageToast,
-  PageToastViewport,
   pageToastForTransition,
-  dismissPageToast as removePageToast,
-  upsertPageToast,
+  ToastViewport,
+  upsertToast,
 } from "../features/notifications/page-toasts";
 import { needsUserInput, TabStatusController } from "../features/notifications/tab-status";
 import { AnnotationManager } from "../features/research/AnnotationManager";
@@ -1137,7 +1137,7 @@ export function PageAgentApp({
     });
   }, []);
   const dismissPageToast = useCallback((id: string) => {
-    setPageToasts((current) => removePageToast(current, id));
+    setPageToasts((current) => dismissToast(current, id));
   }, []);
   const pushPageToast = useCallback(
     (
@@ -1146,7 +1146,7 @@ export function PageAgentApp({
       options: Omit<PageToast, "id" | "kind" | "title"> = {},
     ) => {
       const toast: PageToast = { id: `local:${crypto.randomUUID()}`, kind, title, ...options };
-      setPageToasts((current) => upsertPageToast(current, toast));
+      setPageToasts((current) => upsertToast(current, toast));
     },
     [],
   );
@@ -1421,7 +1421,7 @@ export function PageAgentApp({
       if (!toast) return;
       // The open conversation already shows the outcome inline (single status/error surface, WA-014).
       if (panelOpenRef.current && run.id === selectedRunId.current) return;
-      setPageToasts((current) => upsertPageToast(current, toast));
+      setPageToasts((current) => upsertToast(current, toast));
     },
     [],
   );
@@ -3827,7 +3827,13 @@ export function PageAgentApp({
                 .then(() => draftController.setText(miniConversationId, ""))
                 .catch((error: unknown) => {
                   setMiniDraft(text);
-                  pushPageToast("error", visibleError(error, "无法排队补充指令"));
+                  pushPageToast("error", visibleError(error, "无法排队补充指令"), {
+                    action: {
+                      label: "重试",
+                      onClick: () =>
+                        browserAgentSource.enqueue(session.run.id, text).then(() => undefined),
+                    },
+                  });
                 });
               return;
             }
@@ -5202,7 +5208,12 @@ export function PageAgentApp({
           }}
         />
       ) : null}
-      <PageToastViewport toasts={pageToasts} onDismiss={dismissPageToast} />
+      <ToastViewport
+        toasts={pageToasts}
+        onDismiss={dismissPageToast}
+        onClear={() => setPageToasts([])}
+        placement="page"
+      />
       <PageAgentFab
         position={launcher}
         status={launcherStatus}

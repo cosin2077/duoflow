@@ -1,107 +1,111 @@
 import "@testing-library/jest-dom/vitest";
-
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import {
-  dismissPageToast,
-  type PageToast,
-  PageToastViewport,
-  upsertPageToast,
-} from "./page-toasts";
+import { dismissToast, type Toast, ToastViewport, upsertToast } from "./page-toasts";
 
 afterEach(() => {
   cleanup();
   vi.useRealTimers();
 });
 
-describe("PageToastViewport", () => {
-  it("dismisses after three seconds but pauses the countdown while hovered", () => {
+describe("ToastViewport", () => {
+  it("limits visible notifications to three and can clear the collapsed stack with Escape", () => {
+    const onClear = vi.fn();
+    const items = [1, 2, 3, 4, 5].map((n) => ({
+      id: String(n),
+      kind: "info" as const,
+      title: `通知 ${n}`,
+    }));
+    const { container } = render(
+      <ToastViewport toasts={items} onDismiss={vi.fn()} onClear={onClear} />,
+    );
+    expect(container.querySelectorAll(".wa-page-toast")).toHaveLength(3);
+    expect(screen.getByText("还有 2 条通知")).toBeInTheDocument();
+    fireEvent.keyDown(document, { key: "Escape" });
+    expect(onClear).toHaveBeenCalledOnce();
+  });
+
+  it("deduplicates identical kind and title with a count and moves it to the newest position", () => {
+    const a: Toast = { id: "a", kind: "success", title: "完成" };
+    const b: Toast = { id: "b", kind: "info", title: "信息" };
+    const list = upsertToast(upsertToast([a], b), { id: "c", kind: "success", title: "完成" });
+    expect(list.map((item) => item.title)).toEqual(["信息", "完成"]);
+    expect(list[1]).toMatchObject({ id: "a", count: 2 });
+  });
+
+  it("replaces a loading toast with the same key in place", () => {
+    const loading: Toast = { id: "load", key: "save", kind: "loading", title: "正在保存…" };
+    const updated = upsertToast([loading], {
+      id: "done",
+      key: "save",
+      kind: "success",
+      title: "已保存",
+    });
+    expect(updated).toEqual([{ id: "load", key: "save", kind: "success", title: "已保存" }]);
+    render(<ToastViewport toasts={updated} onDismiss={vi.fn()} />);
+    expect(screen.getByRole("status")).toHaveTextContent("已保存");
+  });
+
+  it("uses alert for errors and keeps them persistent", () => {
     vi.useFakeTimers();
     const onDismiss = vi.fn();
     render(
-      <PageToastViewport
-        toasts={[{ id: "toast-1", kind: "success", title: "任务完成" }]}
+      <ToastViewport toasts={[{ id: "e", kind: "error", title: "失败" }]} onDismiss={onDismiss} />,
+    );
+    expect(screen.getByRole("alert")).toHaveAttribute("aria-live", "assertive");
+    vi.advanceTimersByTime(60_000);
+    expect(onDismiss).not.toHaveBeenCalled();
+  });
+
+  it("pauses all timers while the stack is hovered and while the document is hidden", () => {
+    vi.useFakeTimers();
+    const onDismiss = vi.fn();
+    const { container } = render(
+      <ToastViewport
+        toasts={[{ id: "t", kind: "success", title: "Done" }]}
         onDismiss={onDismiss}
       />,
     );
-    const toast = screen.getByRole("status");
-
+    const stack = container.querySelector("section");
+    expect(stack).not.toBeNull();
     vi.advanceTimersByTime(2_000);
-    fireEvent.mouseEnter(toast);
+    fireEvent.mouseEnter(stack as HTMLElement);
     vi.advanceTimersByTime(5_000);
     expect(onDismiss).not.toHaveBeenCalled();
+    fireEvent.mouseLeave(stack as HTMLElement);
+    vi.advanceTimersByTime(3_100);
+    expect(onDismiss).toHaveBeenCalledOnce();
 
-    fireEvent.mouseLeave(toast);
-    vi.advanceTimersByTime(999);
-    expect(onDismiss).not.toHaveBeenCalled();
-    vi.advanceTimersByTime(1);
-    expect(onDismiss).toHaveBeenCalledWith("toast-1");
-  });
-
-  it("auto-dismisses non-persistent errors so they never block the page", () => {
-    vi.useFakeTimers();
-    const onDismiss = vi.fn();
-    render(
-      <PageToastViewport
-        toasts={[{ id: "toast-error-2", kind: "error", title: "请求失败" }]}
+    onDismiss.mockClear();
+    const hidden = vi.spyOn(document, "hidden", "get").mockReturnValue(true);
+    const second = render(
+      <ToastViewport
+        toasts={[{ id: "t2", kind: "success", title: "Again" }]}
         onDismiss={onDismiss}
       />,
     );
-    vi.advanceTimersByTime(8_100);
-    expect(onDismiss).toHaveBeenCalledWith("toast-error-2");
+    fireEvent(document, new Event("visibilitychange"));
+    vi.advanceTimersByTime(5_000);
+    expect(onDismiss).not.toHaveBeenCalled();
+    hidden.mockRestore();
+    second.unmount();
   });
 
-  it("keeps persistent errors until dismissed and exposes one retry action", async () => {
+  it("dismisses the newest toast with Escape", () => {
     vi.useFakeTimers();
     const onDismiss = vi.fn();
-    const onRetry = vi.fn(async () => undefined);
     render(
-      <PageToastViewport
+      <ToastViewport
         toasts={[
-          {
-            id: "toast-error",
-            key: "agent:run-1",
-            kind: "error",
-            title: "请求失败：连接模型超时",
-            persistent: true,
-            action: { label: "重试任务", onClick: onRetry },
-          },
+          { id: "a", kind: "info", title: "A" },
+          { id: "b", kind: "info", title: "B" },
         ]}
         onDismiss={onDismiss}
       />,
     );
-
-    vi.advanceTimersByTime(60_000);
-    expect(onDismiss).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByRole("button", { name: "重试任务" }));
-    await vi.runAllTimersAsync();
-    expect(onRetry).toHaveBeenCalledTimes(1);
-    expect(onDismiss).toHaveBeenCalledWith("toast-error");
-  });
-
-  it("deduplicates by key, caps persistent notifications, and clears by key", () => {
-    let toasts: PageToast[] = [
-      { id: "1", key: "agent:1", kind: "error" as const, title: "一" },
-      { id: "2", key: "agent:2", kind: "error" as const, title: "二" },
-      { id: "3", key: "agent:3", kind: "error" as const, title: "三" },
-      { id: "4", key: "agent:4", kind: "error" as const, title: "四" },
-    ];
-    toasts = upsertPageToast(toasts, {
-      id: "2-new",
-      key: "agent:2",
-      kind: "error",
-      title: "二（更新）",
-    });
-    expect(toasts).toHaveLength(4);
-    expect(toasts.map(({ title }) => title)).toEqual(["一", "三", "四", "二（更新）"]);
-
-    toasts = upsertPageToast(toasts, {
-      id: "5",
-      key: "agent:5",
-      kind: "error",
-      title: "五",
-    });
-    expect(toasts.map(({ title }) => title)).toEqual(["三", "四", "二（更新）", "五"]);
-    expect(dismissPageToast(toasts, "agent:5")).toHaveLength(3);
+    fireEvent.keyDown(document, { key: "Escape" });
+    vi.advanceTimersByTime(120);
+    expect(onDismiss).toHaveBeenCalledWith("b");
+    expect(dismissToast([{ id: "a", key: "k", kind: "info", title: "A" }], "k")).toEqual([]);
   });
 });

@@ -28,7 +28,7 @@ import { setRpcTargetTab } from "../../platform/messaging/client";
 import { getActiveRun, setActiveRun, subscribeActiveRun } from "../agent/active-run";
 import { type AgentSource, createChromeAgentSource } from "../agent/source";
 import { type ArtifactSource, chromeArtifactSource } from "../artifacts/source";
-import { ChatShell } from "../chat/ChatShell";
+import { ChatShell, type ChatShellProps } from "../chat/ChatShell";
 import { ConversationDraftController } from "../chat/draft-controller";
 import { type ConversationDraftSource, chromeConversationDraftSource } from "../chat/draft-source";
 import type { EditorClientCallbacks, EditorHandoffClient } from "../chat/editor-handoff-client";
@@ -133,6 +133,7 @@ export interface SidePanelChatProps {
   onActivateChat?: () => void;
   connectHandoff?: ((callbacks: EditorClientCallbacks) => EditorHandoffClient) | undefined;
   handoffEnabled?: boolean | undefined;
+  onToastReady?: ChatShellProps["onToastReady"];
 }
 
 /**
@@ -151,6 +152,7 @@ export function SidePanelChat({
   onActivateChat,
   connectHandoff,
   handoffEnabled,
+  onToastReady,
 }: SidePanelChatProps) {
   const [tab, setTab] = useState<FollowedTab>();
   const [browsedTab, setBrowsedTab] = useState<FollowedTab>();
@@ -1271,6 +1273,7 @@ export function SidePanelChat({
       <ChatShell
         onLoadArtifact={loadArtifact}
         variant="sidepanel"
+        onToastReady={onToastReady}
         targetChip={
           <button
             type="button"

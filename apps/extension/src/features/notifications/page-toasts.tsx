@@ -1,8 +1,8 @@
 import type { AgentRun, RunEventType } from "@web-assist/contracts";
-import { CheckCircle2, CircleAlert, Info, X } from "lucide-react";
+import { CircleCheck, CircleX, Info, LoaderCircle, TriangleAlert, X } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 
-export interface PageToastAction {
+export interface ToastAction {
   label: string;
   onClick(): Promise<void> | void;
 }
@@ -10,24 +10,53 @@ export interface PageToastAction {
 export interface PageToast {
   id: string;
   key?: string;
-  kind: "success" | "error" | "warning" | "info";
+  kind: "success" | "info" | "warning" | "error" | "loading";
   title: string;
   persistent?: boolean;
   durationMs?: number;
-  action?: PageToastAction;
+  action?: ToastAction;
+  count?: number;
 }
 
-const toastLimit = 4;
+export type Toast = PageToast;
+export type ToastPlacement = "sidepanel" | "page" | "settings";
+const toastLimit = 3;
 
-export function upsertPageToast(current: readonly PageToast[], toast: PageToast): PageToast[] {
+export function upsertToast(current: readonly Toast[], toast: Toast): Toast[] {
   const key = toast.key?.trim();
-  const next = key ? current.filter((item) => item.key !== key) : [...current];
-  return [...next, { ...toast, ...(key ? { key } : {}) }].slice(-toastLimit);
+  if (key) {
+    const index = current.findIndex((item) => item.key === key);
+    if (index >= 0) {
+      const next = [...current];
+      const existing = next[index];
+      if (existing) next[index] = { ...toast, id: existing.id, key };
+      return next;
+    }
+    return [...current, { ...toast, key }];
+  }
+  const duplicate = [...current]
+    .reverse()
+    .find((item) => item.kind === toast.kind && item.title === toast.title && !item.key);
+  if (duplicate) {
+    return [
+      ...current.filter((item) => item.id !== duplicate.id),
+      { ...toast, id: duplicate.id, count: (duplicate.count ?? 1) + 1 },
+    ];
+  }
+  return [...current, toast];
 }
 
-export function dismissPageToast(current: readonly PageToast[], idOrKey: string): PageToast[] {
+export function dismissToast(current: readonly Toast[], idOrKey: string): Toast[] {
   return current.filter((toast) => toast.id !== idOrKey && toast.key !== idOrKey);
 }
+
+export function clearToasts(_current: readonly Toast[]): Toast[] {
+  return [];
+}
+
+// Compatibility wrappers for existing page/settings call sites.
+export const upsertPageToast = upsertToast;
+export const dismissPageToast = dismissToast;
 
 const activeStatuses = new Set<AgentRun["status"]>([
   "running",
@@ -43,13 +72,10 @@ export function pageToastForTransition(
 ): PageToast | undefined {
   if (previous.revision >= current.revision) return undefined;
   const id = `${current.id}:${current.status}:${current.revision}`;
-  if (eventType === "runtime_recovered") {
-    return { id, kind: "info", title: "Agent 任务已恢复" };
-  }
+  if (eventType === "runtime_recovered") return { id, kind: "info", title: "Agent 任务已恢复" };
   if (previous.status === current.status) return undefined;
-  if (previous.status === "paused" && activeStatuses.has(current.status)) {
+  if (previous.status === "paused" && activeStatuses.has(current.status))
     return { id, kind: "info", title: "Agent 任务已恢复" };
-  }
   switch (current.status) {
     case "completed":
       return { id, kind: "success", title: "Agent 任务已完成" };
@@ -62,61 +88,97 @@ export function pageToastForTransition(
   }
 }
 
-function ToastIcon({ kind }: { kind: PageToast["kind"] }) {
-  if (kind === "success") return <CheckCircle2 aria-hidden="true" />;
-  if (kind === "info") return <Info aria-hidden="true" />;
-  return <CircleAlert aria-hidden="true" />;
+function ToastIcon({ kind }: { kind: Toast["kind"] }) {
+  const props = { "aria-hidden": true, size: 16, strokeWidth: 1.75 };
+  if (kind === "success") return <CircleCheck {...props} />;
+  if (kind === "info") return <Info {...props} />;
+  if (kind === "warning") return <TriangleAlert {...props} />;
+  if (kind === "loading") return <LoaderCircle {...props} className="wa-toast-spinner" />;
+  return <CircleX {...props} />;
 }
 
-function PageToastItem({ toast, onDismiss }: { toast: PageToast; onDismiss(id: string): void }) {
-  const timer = useRef<number | undefined>(undefined);
-  const durationMs =
-    toast.persistent === true
+function ToastItem({
+  toast,
+  onDismiss,
+  paused,
+  leaving,
+}: {
+  toast: Toast;
+  onDismiss(id: string): void;
+  paused: boolean;
+  leaving: boolean;
+}) {
+  const duration =
+    toast.persistent ||
+    toast.kind === "error" ||
+    toast.kind === "loading" ||
+    (toast.kind === "warning" && toast.action)
       ? 0
       : Math.max(
           0,
           toast.durationMs ??
-            (toast.kind === "error"
-              ? 8_000
-              : toast.kind === "warning"
-                ? 6_000
-                : toast.kind === "success"
-                  ? 3_000
-                  : 4_000),
+            (toast.kind === "success" ? 3000 : toast.kind === "warning" ? 6000 : 4000),
         );
-  const remaining = useRef(durationMs);
-  const startedAt = useRef(0);
+  const remaining = useRef(duration);
+  const started = useRef(0);
+  const timer = useRef<number | undefined>(undefined);
   const [actionPending, setActionPending] = useState(false);
   const [actionError, setActionError] = useState<string>();
-  const stopTimer = useCallback(() => {
+  const currentTitle = actionError ?? toast.title;
+  const [multiline, setMultiline] = useState(false);
+  const titleRef = useRef<HTMLElement>(null);
+  const stop = useCallback(() => {
     if (timer.current === undefined) return;
     window.clearTimeout(timer.current);
     timer.current = undefined;
-    remaining.current = Math.max(0, remaining.current - (performance.now() - startedAt.current));
+    remaining.current = Math.max(1500, remaining.current - (performance.now() - started.current));
   }, []);
-  const startTimer = useCallback(() => {
-    if (durationMs === 0) return;
-    if (timer.current !== undefined) window.clearTimeout(timer.current);
-    startedAt.current = performance.now();
+  const start = useCallback(() => {
+    if (duration === 0 || paused || timer.current !== undefined) return;
+    started.current = performance.now();
     timer.current = window.setTimeout(() => onDismiss(toast.id), remaining.current);
-  }, [durationMs, onDismiss, toast.id]);
+  }, [duration, onDismiss, paused, toast.id]);
   useEffect(() => {
-    remaining.current = durationMs;
-    startTimer();
-    return stopTimer;
-  }, [durationMs, startTimer, stopTimer]);
-
+    remaining.current = duration;
+    return () => {
+      if (timer.current !== undefined) window.clearTimeout(timer.current);
+      timer.current = undefined;
+    };
+  }, [duration]);
+  useEffect(() => {
+    if (paused) stop();
+    else start();
+  }, [paused, start, stop]);
+  useEffect(() => {
+    const title = titleRef.current;
+    if (!title || title.textContent !== currentTitle) return;
+    const measure = () => setMultiline(title.clientHeight > 20);
+    measure();
+    if (typeof ResizeObserver === "undefined") {
+      window.addEventListener("resize", measure);
+      return () => window.removeEventListener("resize", measure);
+    }
+    const observer = new ResizeObserver(measure);
+    observer.observe(title);
+    return () => observer.disconnect();
+  }, [currentTitle]);
   return (
     <div
-      className={`wa-page-toast is-${toast.kind}`}
-      role="status"
+      className={`wa-page-toast is-${toast.kind}${leaving ? " is-leaving" : ""}${multiline ? " is-multiline" : ""}`}
+      role={toast.kind === "error" ? "alert" : "status"}
       aria-live={toast.kind === "error" ? "assertive" : "polite"}
+      aria-busy={toast.kind === "loading" ? true : undefined}
       data-toast-key={toast.key}
-      onMouseEnter={stopTimer}
-      onMouseLeave={startTimer}
     >
-      <ToastIcon kind={toast.kind} />
-      <strong>{actionError ?? toast.title}</strong>
+      <span className="wa-page-toast-icon">
+        <ToastIcon kind={toast.kind} />
+      </span>
+      <div className="wa-page-toast-copy">
+        <strong ref={titleRef}>{currentTitle}</strong>
+        {toast.count && toast.count > 1 ? (
+          <span className="wa-page-toast-count">×{toast.count}</span>
+        ) : null}
+      </div>
       {toast.action ? (
         <button
           type="button"
@@ -140,28 +202,97 @@ function PageToastItem({ toast, onDismiss }: { toast: PageToast; onDismiss(id: s
       ) : null}
       <button
         type="button"
+        className="wa-page-toast-close"
         aria-label={`关闭通知：${toast.title}`}
         onClick={() => onDismiss(toast.id)}
       >
-        <X aria-hidden="true" />
+        <X aria-hidden="true" size={14} />
       </button>
     </div>
   );
 }
 
-export function PageToastViewport({
+export function ToastViewport({
   toasts,
   onDismiss,
+  onClear,
+  placement = "page",
 }: {
-  toasts: readonly PageToast[];
+  toasts: readonly Toast[];
   onDismiss(id: string): void;
+  onClear?: () => void;
+  placement?: ToastPlacement;
 }) {
-  if (toasts.length === 0) return null;
+  const [paused, setPaused] = useState(() => typeof document !== "undefined" && document.hidden);
+  const [leavingIds, setLeavingIds] = useState<Set<string>>(() => new Set());
+  const dismiss = useCallback(
+    (id: string) => {
+      if (leavingIds.has(id)) return;
+      setLeavingIds((current) => new Set(current).add(id));
+      window.setTimeout(() => onDismiss(id), 120);
+    },
+    [leavingIds, onDismiss],
+  );
+  const clearAll = useCallback(() => {
+    if (onClear) {
+      onClear();
+      return;
+    }
+    for (const toast of toasts) dismiss(toast.id);
+  }, [dismiss, onClear, toasts]);
+  const visible = toasts.slice(-toastLimit);
+  const collapsed = Math.max(0, toasts.length - toastLimit);
+  useEffect(() => {
+    const update = () => setPaused(document.hidden);
+    document.addEventListener("visibilitychange", update);
+    return () => document.removeEventListener("visibilitychange", update);
+  }, []);
+  useEffect(() => {
+    if (!toasts.length) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key !== "Escape") return;
+      if (collapsed > 0) {
+        clearAll();
+        return;
+      }
+      const current = toasts[toasts.length - 1];
+      if (current) dismiss(current.id);
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [collapsed, clearAll, dismiss, toasts]);
+  if (!toasts.length) return null;
   return (
-    <section className="wa-page-toasts" aria-label="页面通知">
-      {toasts.map((toast) => (
-        <PageToastItem key={toast.id} toast={toast} onDismiss={onDismiss} />
+    <section
+      className={`wa-page-toasts wa-toast-placement-${placement}`}
+      aria-label="通知"
+      onMouseEnter={() => setPaused(true)}
+      onMouseLeave={() => setPaused(document.hidden)}
+      onFocusCapture={() => setPaused(true)}
+      onBlurCapture={(event) => {
+        if (!event.currentTarget.contains(event.relatedTarget as Node | null))
+          setPaused(document.hidden);
+      }}
+    >
+      {collapsed > 0 ? (
+        <div className="wa-page-toast-more">
+          <span>还有 {collapsed} 条通知</span>
+          <button type="button" onClick={clearAll}>
+            全部清除
+          </button>
+        </div>
+      ) : null}
+      {visible.map((toast) => (
+        <ToastItem
+          key={`${toast.id}:${toast.kind}:${toast.title}:${toast.count ?? 1}`}
+          toast={toast}
+          onDismiss={dismiss}
+          paused={paused}
+          leaving={leavingIds.has(toast.id)}
+        />
       ))}
     </section>
   );
 }
+
+export const PageToastViewport = ToastViewport;
