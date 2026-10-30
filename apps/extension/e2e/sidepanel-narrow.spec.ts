@@ -7,12 +7,14 @@ async function assertViewport(page: Page) {
     const walk = (root: Document | ShadowRoot) => {
       for (const element of root.querySelectorAll<HTMLElement>("*")) {
         const rect = element.getBoundingClientRect();
-        // Contents of the intentionally scrollable attachment strip may be offscreen.
+        // Strip contents may be offscreen; their scroll containers must still fit the viewport.
         if (
           rect.width &&
           rect.height &&
           rect.right > innerWidth + 1 &&
-          !element.closest(".wa-attachment-tray li")
+          !element.closest(
+            ".wa-attachment-tray li, .wa-settings-category-nav button, .wa-run-summary button",
+          )
         ) {
           failures.push(`${element.tagName}.${element.className}: ${Math.round(rect.right)}`);
         }

@@ -141,6 +141,8 @@ export function RunsView({
   >("");
   const [detailOpen, setDetailOpen] = useState(false);
   const [summaryExpanded, setSummaryExpanded] = useState(false);
+  const [summaryLong, setSummaryLong] = useState(false);
+  const summaryText = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     if (requestedRunId) {
@@ -239,6 +241,20 @@ export function RunsView({
     }
     return undefined;
   }, [messages]);
+
+  useEffect(() => {
+    const node = summaryText.current;
+    if (!node || !lastAssistantMessage) return;
+    const measure = () => {
+      const lineHeight = Number.parseFloat(getComputedStyle(node).lineHeight) || 18;
+      setSummaryLong(node.scrollHeight > lineHeight * 6 + 1);
+    };
+    measure();
+    const observer =
+      typeof ResizeObserver === "undefined" ? undefined : new ResizeObserver(measure);
+    observer?.observe(node);
+    return () => observer?.disconnect();
+  }, [lastAssistantMessage]);
 
   useEffect(() => {
     if (selected?.target?.tabId === undefined) return;
@@ -629,17 +645,20 @@ export function RunsView({
                   {lastAssistantMessage ? (
                     <>
                       <div
+                        ref={summaryText}
                         className={`wa-run-summary-text ${summaryExpanded ? "is-expanded" : ""}`}
                       >
                         {lastAssistantMessage.content}
                       </div>
-                      <button
-                        type="button"
-                        className="wa-run-text-toggle"
-                        onClick={() => setSummaryExpanded((c) => !c)}
-                      >
-                        {summaryExpanded ? "收起" : "展开全文"}
-                      </button>
+                      {summaryLong ? (
+                        <button
+                          type="button"
+                          className="wa-run-text-toggle"
+                          onClick={() => setSummaryExpanded((c) => !c)}
+                        >
+                          {summaryExpanded ? "收起" : "展开全文"}
+                        </button>
+                      ) : null}
                     </>
                   ) : (
                     <div className="wa-run-empty-summary">

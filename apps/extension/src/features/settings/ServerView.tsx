@@ -265,7 +265,7 @@ export function ServerView({
               }}
               clearLabel="清除 Server Token"
               autoComplete="new-password"
-              placeholder={server.token ? "已配置，留空保持原值" : "Token"}
+              placeholder={server.token ? "已配置" : "Token"}
               spellCheck={false}
               value={tokenDraft}
               onChange={(event) => {
@@ -301,7 +301,7 @@ export function ServerView({
               }}
               clearLabel="清除 Server 密码"
               autoComplete="new-password"
-              placeholder={server.password ? "已配置，留空保持原值" : "密码"}
+              placeholder={server.password ? "已配置" : "密码"}
               value={passwordDraft}
               onChange={(event) => {
                 const next = event.currentTarget.value;

@@ -28,6 +28,7 @@ import { ClipLibrary } from "../research/ClipLibrary";
 import type { ClipEntry, ClipFilterState } from "../research/clips";
 import { runtimeTaskStatusLabel } from "../runtime/RuntimeTasksView";
 import { ActionMenu } from "./ActionMenu";
+import { displayConversationTitle } from "./display-title";
 import { RequestPreview } from "./RequestPreview";
 import { WebAssistIcon } from "./WebAssistIcon";
 
@@ -711,7 +712,9 @@ export function ConversationMenu({
                           >
                             <span className="wa-conversation-item-copy">
                               <span className="wa-conversation-title-line">
-                                <strong title={conversation.title}>{conversation.title}</strong>
+                                <strong title={displayConversationTitle(conversation.title)}>
+                                  {displayConversationTitle(conversation.title)}
+                                </strong>
                                 {conversation.fileCount && conversation.fileCount > 0 ? (
                                   <span
                                     className="wa-conversation-files"

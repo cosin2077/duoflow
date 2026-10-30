@@ -199,6 +199,7 @@ describe("RunsView", () => {
     // Ensure result summary is present
     expect(screen.getByText("结果摘要")).toBeVisible();
     expect(await screen.findByText("输出总结前六行文本")).toBeVisible();
+    expect(screen.queryByRole("button", { name: "展开全文" })).not.toBeInTheDocument();
 
     // Main operations: "在对话中打开", "聚焦网页", "停止"
     const openBtn = screen.getByRole("button", { name: "在对话中打开" });

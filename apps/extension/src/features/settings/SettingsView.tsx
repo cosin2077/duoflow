@@ -6,6 +6,7 @@ import {
   type SettingsSnapshot,
   SettingsSnapshotSchema,
 } from "@web-assist/contracts";
+import { ExternalLink } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { RpcClientError } from "../../platform/messaging/client";
 import { deepActiveElement } from "../../platform/ui/ui-root";
@@ -731,12 +732,13 @@ export function SettingsView({
                 <button
                   type="button"
                   className="wa-sidepanel-tools-toggle"
+                  aria-label="搜索和布局"
                   aria-expanded={sidepanelToolsOpen}
                   aria-controls="wa-sidepanel-settings-tools"
                   onClick={() => setSidepanelToolsOpen((current) => !current)}
                 >
                   <WebAssistIcon name="search" aria-hidden="true" />
-                  <span>搜索和布局</span>
+                  <span className="wa-sr-only">搜索和布局</span>
                 </button>
                 {onOpenFullSettings ? (
                   <button
@@ -748,7 +750,7 @@ export function SettingsView({
                         .catch(() => setError("无法打开完整设置，请重试"));
                     }}
                   >
-                    完整设置
+                    完整设置 <ExternalLink aria-hidden="true" size={13} />
                   </button>
                 ) : null}
               </div>
@@ -824,7 +826,11 @@ export function SettingsView({
                   key={key}
                   type="button"
                   aria-current={activeCategory === key ? "true" : "false"}
-                  onClick={() => {
+                  onFocus={(event) =>
+                    event.currentTarget.scrollIntoView?.({ block: "nearest", inline: "nearest" })
+                  }
+                  onClick={(event) => {
+                    event.currentTarget.scrollIntoView?.({ block: "nearest", inline: "nearest" });
                     setSettingsQuery("");
                     setActiveCategory(key);
                     queueMicrotask(() => {
