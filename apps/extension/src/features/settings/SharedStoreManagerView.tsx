@@ -1,6 +1,6 @@
 import { ChevronLeft, ChevronRight, Download, Eye, RefreshCw, Search, Trash2 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import { SettingsRow, SettingsSection, useSettingsDesign } from "./SettingsDesign";
+import { SettingsField, SettingsRow, SettingsSection, useSettingsDesign } from "./SettingsDesign";
 
 import {
   chromeSharedStoreManagerSource,
@@ -193,12 +193,82 @@ export function SharedStoreManagerView({
 
   const nextOffset = page?.nextOffset ?? null;
   const items = page?.items ?? [];
+  const categoryTabs = (
+    <div className="wa-shared-store-tabs" role="tablist" aria-label="资料类型">
+      <button
+        type="button"
+        role="tab"
+        aria-selected={kind === "data"}
+        className="wa-shared-store-command"
+        onClick={() => {
+          setKind("data");
+          setOffset(0);
+          setPreview(null);
+        }}
+      >
+        结构化数据
+      </button>
+      <button
+        type="button"
+        role="tab"
+        aria-selected={kind === "memo"}
+        className="wa-shared-store-command"
+        onClick={() => {
+          setKind("memo");
+          setOffset(0);
+          setPreview(null);
+        }}
+      >
+        备忘录
+      </button>
+    </div>
+  );
+  const searchToolbar = (
+    <form
+      className="wa-shared-store-toolbar"
+      onSubmit={(event) => {
+        event.preventDefault();
+        setOffset(0);
+        setQuery(queryDraft.trim());
+        setPreview(null);
+      }}
+    >
+      <label className="wa-shared-store-search">
+        <Search aria-hidden="true" />
+        <input
+          id={sidepanel ? "wa-shared-store-search-input" : undefined}
+          type="search"
+          aria-label={kind === "data" ? "搜索共享数据" : "搜索备忘录"}
+          placeholder={kind === "data" ? "搜索键名或说明" : "搜索标题、说明或正文"}
+          value={queryDraft}
+          onChange={(event) => setQueryDraft(event.currentTarget.value)}
+        />
+      </label>
+      <button type="submit" className={sidepanel ? "wa-set-btn" : "wa-shared-store-command"}>
+        搜索
+      </button>
+      {query ? (
+        <button
+          type="button"
+          className={sidepanel ? "wa-set-btn" : "wa-shared-store-command"}
+          onClick={() => {
+            setQueryDraft("");
+            setQuery("");
+            setOffset(0);
+          }}
+        >
+          清除
+        </button>
+      ) : null}
+    </form>
+  );
 
   return (
     <SettingsSection
       className="wa-shared-store-manager"
       title="共享资料"
       aria-label="共享资料管理"
+      data-shared-store-manager=""
       heading={
         <header className="wa-shared-store-heading">
           <div>
@@ -237,70 +307,14 @@ export function SharedStoreManagerView({
         </SettingsRow>
       ) : null}
 
-      <div className="wa-shared-store-tabs" role="tablist" aria-label="资料类型">
-        <button
-          type="button"
-          role="tab"
-          aria-selected={kind === "data"}
-          className="wa-shared-store-command"
-          onClick={() => {
-            setKind("data");
-            setOffset(0);
-            setPreview(null);
-          }}
-        >
-          结构化数据
-        </button>
-        <button
-          type="button"
-          role="tab"
-          aria-selected={kind === "memo"}
-          className="wa-shared-store-command"
-          onClick={() => {
-            setKind("memo");
-            setOffset(0);
-            setPreview(null);
-          }}
-        >
-          备忘录
-        </button>
-      </div>
-      <form
-        className="wa-shared-store-toolbar"
-        onSubmit={(event) => {
-          event.preventDefault();
-          setOffset(0);
-          setQuery(queryDraft.trim());
-          setPreview(null);
-        }}
-      >
-        <label className="wa-shared-store-search">
-          <Search aria-hidden="true" />
-          <input
-            type="search"
-            aria-label={kind === "data" ? "搜索共享数据" : "搜索备忘录"}
-            placeholder={kind === "data" ? "搜索键名或说明" : "搜索标题、说明或正文"}
-            value={queryDraft}
-            onChange={(event) => setQueryDraft(event.currentTarget.value)}
-          />
-        </label>
-        <button type="submit" className="wa-shared-store-command">
-          搜索
-        </button>
-        {query ? (
-          <button
-            type="button"
-            className="wa-shared-store-command"
-            onClick={() => {
-              setQueryDraft("");
-              setQuery("");
-              setOffset(0);
-            }}
-          >
-            清除
-          </button>
-        ) : null}
-      </form>
+      {sidepanel ? <SettingsRow title="资料类型">{categoryTabs}</SettingsRow> : categoryTabs}
+      {sidepanel ? (
+        <SettingsField label="搜索资料" id="wa-shared-store-search-input">
+          {searchToolbar}
+        </SettingsField>
+      ) : (
+        searchToolbar
+      )}
       {error ? (
         <p className="wa-shared-store-error" role="alert">
           {error}
