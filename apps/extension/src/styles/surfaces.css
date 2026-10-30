@@ -4938,9 +4938,9 @@ body,
   font: inherit;
 }
 .wa-set-row + .wa-set-row::before,
-.wa-set-row + .wa-field::before,
-.wa-field + .wa-set-row::before,
-.wa-field + .wa-field::before,
+.wa-set-row + .wa-set-field::before,
+.wa-set-field + .wa-set-row::before,
+.wa-set-field + .wa-set-field::before,
 .wa-set-row:not(:first-child)::before,
 .wa-settings-sidepanel
   .wa-set-body
@@ -5009,7 +5009,7 @@ body,
   color: var(--wa-ink);
   font: 500 var(--wa-font-xs) / 1 var(--wa-font-body);
 }
-.wa-settings-sidepanel .wa-set-body .wa-field {
+.wa-settings-sidepanel .wa-set-body .wa-set-field {
   position: relative;
   display: block;
   min-width: 0;
@@ -5019,9 +5019,6 @@ body,
   padding: 12px 16px 14px;
   background: transparent;
 }
-.wa-settings-sidepanel .wa-set-body .wa-field > :is(label, span:first-child) {
-  padding-top: 0;
-}
 .wa-set-field-head {
   display: flex;
   min-height: 20px;
@@ -5029,8 +5026,7 @@ body,
   gap: 8px;
   margin-bottom: 8px;
 }
-.wa-set-field-head > label,
-.wa-settings-sidepanel .wa-set-body .wa-field > :is(label, span):first-child {
+.wa-set-field-head > label {
   color: var(--wa-ink);
   font-size: var(--wa-font-md);
   line-height: 20px;
@@ -5093,7 +5089,7 @@ body,
 .wa-settings-sidepanel .wa-set-body .wa-site-toggle:not(.is-active) .wa-set-scope-label {
   visibility: hidden;
 }
-.wa-settings-sidepanel .wa-field:hover .wa-site-toggle .wa-set-scope-label,
+.wa-settings-sidepanel .wa-set-field:hover .wa-site-toggle .wa-set-scope-label,
 .wa-settings-sidepanel .wa-set-body .wa-site-toggle:focus .wa-set-scope-label {
   visibility: visible;
 }
@@ -5213,7 +5209,9 @@ body,
   width: 16px;
   height: 16px;
 }
-.wa-settings-sidepanel .wa-set-body :is(.wa-field-help, .wa-set-field-help, .wa-field > small) {
+.wa-settings-sidepanel
+  .wa-set-body
+  :is(.wa-set-field-help, .wa-set-field-help, .wa-set-field > small) {
   display: block;
   margin: 6px 0 0;
   padding: 0;
@@ -5228,10 +5226,6 @@ body,
 }
 .wa-settings-sidepanel .wa-set-body .is-error {
   color: var(--wa-error-ink);
-}
-.wa-settings-sidepanel .wa-set-body .wa-field:not(.wa-set-field) > :is(span, label):first-child {
-  display: block;
-  margin-bottom: 8px;
 }
 .wa-settings-sidepanel .wa-set-seg,
 .wa-settings-sidepanel .wa-set-body .wa-settings-shell-density {
@@ -5514,7 +5508,7 @@ body,
 .wa-settings-sidepanel .wa-set-body .wa-secret-textarea > textarea {
   padding-right: 44px;
 }
-.wa-settings-sidepanel .wa-set-body .wa-field:has(> .wa-custom-select) {
+.wa-settings-sidepanel .wa-set-body .wa-set-field:has(> .wa-custom-select) {
   display: grid;
   min-height: 52px;
   grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
@@ -5522,12 +5516,12 @@ body,
   column-gap: 12px;
   padding: 10px 16px;
 }
-.wa-settings-sidepanel .wa-set-body .wa-field:has(> .wa-custom-select) > span:first-child {
+.wa-settings-sidepanel .wa-set-body .wa-set-field:has(> .wa-custom-select) > span:first-child {
   grid-column: 1;
   grid-row: 1;
   margin: 0;
 }
-.wa-settings-sidepanel .wa-set-body .wa-field > .wa-custom-select {
+.wa-settings-sidepanel .wa-set-body .wa-set-field > .wa-custom-select {
   grid-column: 2;
   grid-row: 1;
   width: 100%;
@@ -5542,7 +5536,7 @@ body,
   color: var(--wa-ink-soft);
   font-size: var(--wa-font-md);
 }
-.wa-settings-sidepanel .wa-set-body .wa-field:has(> .wa-custom-select) > small {
+.wa-settings-sidepanel .wa-set-body .wa-set-field:has(> .wa-custom-select) > small {
   grid-column: 1;
   grid-row: 2;
   margin-top: 2px;
@@ -5645,4 +5639,36 @@ body,
 
 .wa-settings-view.wa-settings-sidepanel .wa-set-body [hidden] {
   display: none;
+}
+
+.wa-settings-sidepanel .wa-set-body .wa-service-stack {
+  display: contents;
+}
+.wa-settings-sidepanel .wa-set-body .wa-set-btn {
+  display: inline-flex;
+  width: auto;
+  min-width: 0;
+  height: 32px;
+  min-height: 32px;
+  align-items: center;
+  justify-content: center;
+  gap: var(--wa-xs);
+  border: 1px solid var(--wa-line);
+  border-radius: var(--wa-radius-md);
+  padding: 0 var(--wa-md);
+  background: var(--wa-surface);
+  color: var(--wa-ink);
+  font: 500 var(--wa-font-sm) / 20px var(--wa-font-body);
+}
+.wa-settings-sidepanel .wa-set-body .wa-set-btn > svg {
+  position: static;
+  width: 16px;
+  height: 16px;
+  flex: none;
+}
+.wa-settings-sidepanel .wa-set-body .wa-set-btn:hover {
+  background: var(--wa-paper-muted);
+}
+.wa-settings-sidepanel .wa-set-body .wa-set-btn:disabled {
+  opacity: 0.5;
 }

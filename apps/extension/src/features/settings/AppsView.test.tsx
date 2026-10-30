@@ -1,3 +1,4 @@
+import { SettingsDesignContext } from "./SettingsDesign";
 import "@testing-library/jest-dom/vitest";
 
 import { cleanup, render, screen } from "@testing-library/react";
@@ -38,7 +39,7 @@ function source(overrides: Partial<AppsSource> = {}): AppsSource {
 }
 
 describe("AppsView", () => {
-  it("does not show an authorization cancel action while saving an OAuth profile", async () => {
+  it.each([false, true])("keeps OAuth profile save behavior (sidepanel=%s)", async (sidepanel) => {
     const user = userEvent.setup();
     let resolveSave!: (value: AppsAuthProfile) => void;
     const saveAuthProfile = vi.fn(
@@ -48,7 +49,11 @@ describe("AppsView", () => {
         }),
     );
     const appSource = source({ saveAuthProfile });
-    render(<AppsView source={appSource} />);
+    render(
+      <SettingsDesignContext value={sidepanel}>
+        <AppsView source={appSource} />
+      </SettingsDesignContext>,
+    );
 
     await user.type(screen.getByLabelText("Profile ID"), "drive-profile");
     await user.type(screen.getByLabelText("OAuth Client ID"), "client-id");

@@ -6,6 +6,13 @@ import { WebAssistIcon } from "../chat/WebAssistIcon";
 import { chromeServerSource, type ServerSource } from "../server/source";
 import { ServerHttpError, type ServerToolDiagnostic } from "../server/types";
 import { SecretInput } from "./SecretInput";
+import {
+  SettingsField,
+  SettingsGroup,
+  SettingsRow,
+  SettingsSwitchRow,
+  useSettingsDesign,
+} from "./SettingsDesign";
 import { useDebouncedCommit } from "./use-debounced-commit";
 
 function connectionErrorMessage(cause: unknown): string {
@@ -68,6 +75,7 @@ export function ServerView({
   /** @deprecated Use the unified archive center instead. */
   onRestore?(settings: SettingsSnapshot): void;
 }) {
+  const sidepanel = useSettingsDesign();
   const pendingSave = useRef<Promise<unknown>>(Promise.resolve());
   const requestGeneration = useRef(0);
   useEffect(
@@ -173,6 +181,247 @@ export function ServerView({
     flush();
     await pendingSave.current;
   };
+  if (sidepanel)
+    return (
+      <>
+        <SettingsGroup
+          title="HTTP Server"
+          note="留空禁用本地文件与服务端功能，远程部署须使用 HTTPS。"
+        >
+          <SettingsField label="Server 地址" id="wa-server-url">
+            <input
+              id="wa-server-url"
+              aria-label="Server 地址"
+              value={server.url}
+              placeholder="https://wa.example.test/web-assist"
+              spellCheck={false}
+              onChange={(event) => update({ url: event.currentTarget.value })}
+              onBlur={flush}
+            />
+          </SettingsField>
+          <SettingsRow
+            title="测试连接"
+            description={
+              <span
+                role={error ? "alert" : "status"}
+                title={error ?? (health ? `已连接 · ${health.version}` : "")}
+              >
+                {error ??
+                  (health
+                    ? `已连接 · ${health.version}${toolCount === undefined ? "" : ` · 可用工具 ${toolCount}`}`
+                    : "未检测")}
+              </span>
+            }
+          >
+            <button
+              className="wa-set-btn"
+              type="button"
+              aria-label="检测连接"
+              aria-busy={busy === "health"}
+              disabled={busy !== undefined}
+              onClick={() =>
+                run("health", async (isCurrent) => {
+                  await flushBeforeAction();
+                  if (!isCurrent()) return;
+                  setHealth(undefined);
+                  setToolCount(undefined);
+                  setToolDiagnostics([]);
+                  await probe(isCurrent);
+                })
+              }
+            >
+              {busy === "health" ? "检测中" : "测试"}
+            </button>
+          </SettingsRow>
+          {toolDiagnostics.length ? (
+            <div data-server-diagnostics>
+              {displayedToolDiagnostics.map((diagnostic) => (
+                <SettingsRow
+                  key={`${diagnostic.code}-${diagnostic.toolName ?? "response"}`}
+                  title="工具诊断"
+                  description={toolDiagnosticMessage(diagnostic)}
+                />
+              ))}
+            </div>
+          ) : null}
+          <SettingsRow title="鉴权方式">
+            <Select
+              className="wa-set-select"
+              aria-label="鉴权方式"
+              value={server.authMode}
+              onChange={(value) => update({ authMode: value as typeof server.authMode }, true)}
+            >
+              <option value="token">Bearer Token</option>
+              <option value="basic">用户名与密码</option>
+            </Select>
+          </SettingsRow>
+          {server.authMode === "token" ? (
+            <SecretInput
+              id="wa-server-token"
+              label="Server Token"
+              configured={Boolean(server.token)}
+              onClear={() => {
+                if (!window.confirm("确认清除 Server Token？Server 鉴权将失败。")) return;
+                setTokenDraft("");
+                update({ token: "" }, true);
+              }}
+              clearLabel="清除 Server Token"
+              autoComplete="new-password"
+              placeholder={server.token ? "已配置" : "Token"}
+              spellCheck={false}
+              value={tokenDraft}
+              onChange={(event) => {
+                const next = event.currentTarget.value;
+                setTokenDraft(next);
+                if (next) update({ token: next });
+              }}
+              onBlur={() => {
+                flush();
+                setTokenDraft("");
+              }}
+            />
+          ) : (
+            <>
+              <SettingsField label="用户名" id="wa-server-username">
+                <input
+                  id="wa-server-username"
+                  aria-label="用户名"
+                  autoComplete="username"
+                  value={server.username}
+                  onChange={(event) => update({ username: event.currentTarget.value })}
+                  onBlur={flush}
+                />
+              </SettingsField>
+              <SecretInput
+                id="wa-server-password"
+                label="密码"
+                configured={Boolean(server.password)}
+                onClear={() => {
+                  if (!window.confirm("确认清除 Server 密码？Server 鉴权将失败。")) return;
+                  setPasswordDraft("");
+                  update({ password: "" }, true);
+                }}
+                clearLabel="清除 Server 密码"
+                autoComplete="new-password"
+                placeholder={server.password ? "已配置" : "密码"}
+                value={passwordDraft}
+                onChange={(event) => {
+                  const next = event.currentTarget.value;
+                  setPasswordDraft(next);
+                  if (next) update({ password: next });
+                }}
+                onBlur={() => {
+                  flush();
+                  setPasswordDraft("");
+                }}
+              />
+            </>
+          )}
+          {message ? (
+            <SettingsRow title="操作结果" description={<span role="status">{message}</span>} />
+          ) : null}
+        </SettingsGroup>
+        {archive !== undefined ? (
+          <SettingsGroup title="自动归档" note="Archive v5 独立保存，连接目标后按会话变更调度。">
+            <SettingsRow title="备份目标">
+              <Select
+                id="wa-archive-provider"
+                className="wa-set-select"
+                aria-label="Archive v5 自动备份目标"
+                value={archive.backupProvider}
+                onChange={(value) =>
+                  onArchiveChange?.({
+                    ...archive,
+                    backupProvider: value as typeof archive.backupProvider,
+                    ...(value === "" ? { autoBackup: false } : {}),
+                  })
+                }
+              >
+                <option value="">关闭自动归档</option>
+                <option value="drive">Google Drive</option>
+                <option value="server">Web Assist Server</option>
+              </Select>
+            </SettingsRow>
+            <SettingsSwitchRow
+              label="会话变更后自动创建 Archive v5 归档"
+              checked={archive.autoBackup}
+              disabled={!archive.backupProvider}
+              onChange={(autoBackup) => onArchiveChange?.({ ...archive, autoBackup })}
+            />
+          </SettingsGroup>
+        ) : null}
+        <SettingsGroup title="远程控制">
+          <SettingsSwitchRow
+            id="wa-server-remote-control"
+            label="允许 Server Remote Control"
+            checked={remoteControlEnabled}
+            onChange={(enabled) => onRemoteControlChange?.(enabled)}
+          />
+          <SettingsField label="远程控制客户端名称" id="wa-server-client-name">
+            <input
+              id="wa-server-client-name"
+              aria-label="远程控制客户端名称"
+              maxLength={120}
+              placeholder={
+                remoteControlEnabled ? "浏览器名称，例如 Office Chrome" : "留空自动生成浏览器名称"
+              }
+              spellCheck={false}
+              value={clientName}
+              onChange={(event) => setClientName(event.currentTarget.value)}
+              onBlur={() => {
+                if (clientName.trim()) onRemoteClientNameChange?.(clientName);
+              }}
+            />
+          </SettingsField>
+        </SettingsGroup>
+        {source.dump !== undefined && source.load !== undefined ? (
+          <SettingsGroup title="旧版配置迁移" note="仅用于迁移，归档中心不使用旧版配置同步。">
+            <div data-legacy-server-config>
+              <SettingsRow title="同步配置">
+                <button
+                  className="wa-set-btn"
+                  type="button"
+                  disabled={!health || busy !== undefined}
+                  onClick={() =>
+                    run("dump", async (isCurrent) => {
+                      await flushBeforeAction();
+                      if (!isCurrent()) return;
+                      await source.dump?.();
+                      if (isCurrent()) setMessage("旧版配置同步仅用于迁移");
+                    })
+                  }
+                >
+                  {busy === "dump" ? "同步中" : "同步配置到 Server"}
+                </button>
+              </SettingsRow>
+              <SettingsRow title="恢复配置">
+                <button
+                  className="wa-set-btn"
+                  type="button"
+                  disabled={!health || busy !== undefined}
+                  onClick={() =>
+                    run("load", async (isCurrent) => {
+                      await flushBeforeAction();
+                      if (!isCurrent()) return;
+                      const result = await source.load?.();
+                      if (!isCurrent() || result === undefined) return;
+                      if (result.settings) onRestore?.(result.settings);
+                      setMessage(
+                        result.found
+                          ? "旧版配置已读取，请迁移到归档中心"
+                          : "Server 尚无旧版配置备份",
+                      );
+                    })
+                  }
+                >
+                  {busy === "load" ? "恢复中" : "从 Server 恢复配置"}
+                </button>
+              </SettingsRow>
+            </div>
+          </SettingsGroup>
+        ) : null}
+      </>
+    );
   return (
     <div className="wa-service-box">
       <div className="wa-service-head">
