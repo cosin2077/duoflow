@@ -79,9 +79,11 @@ export function SkillGuidesEditor({ siteKey }: { siteKey?: string }) {
           <span className="wa-extension-count">草稿与发布</span>
         </div>
       ) : null}
-      <div className="wa-extension-hint">
-        组合能力的步骤、前置条件与成功判据。Agent通过manage_skills创建草稿、检查和发布；流程变更后需重新发布。保存仅替换Skills，保留Tools。
-      </div>
+      {!sidepanel ? (
+        <div className="wa-extension-hint">
+          组合能力的步骤、前置条件与成功判据。Agent通过manage_skills创建草稿、检查和发布；流程变更后需重新发布。保存仅替换Skills，保留Tools。
+        </div>
+      ) : null}
       <div className="wa-extension-grid">
         {(["global", "site"] as const).map((scope) => (
           <div key={scope}>
