@@ -1,8 +1,8 @@
 import type { PermissionDomain } from "@web-assist/contracts";
 import { Code2 } from "lucide-react";
-
 import { PermissionSwitch } from "./PermissionsView";
 import type { PermissionAvailability } from "./permission-state";
+import { SettingsSection } from "./SettingsDesign";
 
 export function PageSourceControlView({
   permission,
@@ -14,15 +14,18 @@ export function PageSourceControlView({
   onChange(enabled: boolean): void;
 }) {
   return (
-    <section
+    <SettingsSection
       className="wa-settings-section"
       aria-labelledby="page-source-control-title"
       data-settings-section="page-source-control"
+      title="页面源码"
+      heading={
+        <header className="wa-section-heading">
+          <Code2 aria-hidden="true" />
+          <h2 id="page-source-control-title">页面源码</h2>
+        </header>
+      }
     >
-      <header className="wa-section-heading">
-        <Code2 aria-hidden="true" />
-        <h2 id="page-source-control-title">页面源码</h2>
-      </header>
       <PermissionSwitch
         label="页面源码"
         description="允许采集、搜索和按行读取当前页面及网络资源源码，并通过 CSS Overlay 修改已授权页面；JavaScript Overlay 还需增强页面控制权限。"
@@ -30,6 +33,6 @@ export function PageSourceControlView({
         availability={availability}
         onChange={onChange}
       />
-    </section>
+    </SettingsSection>
   );
 }

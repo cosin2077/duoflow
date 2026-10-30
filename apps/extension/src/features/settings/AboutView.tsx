@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { WebAssistIcon } from "../chat/WebAssistIcon";
+import { SettingsGroup, SettingsRow, useSettingsDesign } from "./SettingsDesign";
 
 interface BuildInfo {
   buildId?: string;
@@ -26,6 +27,7 @@ export function AboutView({
   version: string;
   loadBuildInfo?: () => Promise<BuildInfo | undefined>;
 }) {
+  const sidepanel = useSettingsDesign();
   const [build, setBuild] = useState<BuildInfo>();
   useEffect(() => {
     let active = true;
@@ -36,6 +38,29 @@ export function AboutView({
       active = false;
     };
   }, [loadBuildInfo]);
+  if (sidepanel)
+    return (
+      <SettingsGroup title="关于" id="wa-about-title" section="about">
+        <SettingsRow title="版本">
+          <span className="wa-set-row-value">{version}</span>
+        </SettingsRow>
+        <div data-settings-level="advanced">
+          {" "}
+          {build?.buildId ? (
+            <SettingsRow title="Build ID">
+              <span className="wa-set-row-value" title={build.buildId}>
+                {build.buildId}
+              </span>
+            </SettingsRow>
+          ) : null}
+          {build?.sourceCommit ? (
+            <SettingsRow title="Commit">
+              <span className="wa-set-row-value">{build.sourceCommit.slice(0, 12)}</span>
+            </SettingsRow>
+          ) : null}
+        </div>{" "}
+      </SettingsGroup>
+    );
   return (
     <section
       className="wa-settings-section wa-settings-about"

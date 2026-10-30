@@ -5,8 +5,13 @@ import type {
   PermissionSettings,
 } from "@web-assist/contracts";
 import { WebAssistIcon } from "../chat/WebAssistIcon";
-
 import type { PermissionAvailability, PermissionName } from "./permission-state";
+import {
+  SettingsGroup,
+  SettingsSection,
+  SettingsSwitchRow,
+  useSettingsDesign,
+} from "./SettingsDesign";
 import { SettingsSelect } from "./SettingsSelect";
 
 export function PermissionSwitch({
@@ -22,6 +27,19 @@ export function PermissionSwitch({
   availability: PermissionAvailability[PermissionName];
   onChange(enabled: boolean): void;
 }) {
+  const sidepanel = useSettingsDesign();
+  if (sidepanel)
+    return (
+      <SettingsSwitchRow
+        label={label}
+        description={
+          !availability.available && availability.reason ? availability.reason : description
+        }
+        checked={permission.enabled}
+        disabled={!availability.available && !permission.enabled}
+        onChange={onChange}
+      />
+    );
   return (
     <label className="wa-switch-line is-risk">
       <span>
@@ -70,6 +88,19 @@ function CapabilityRow({
   disabled?: boolean;
   onChange(value: boolean): void;
 }) {
+  const sidepanel = useSettingsDesign();
+  if (sidepanel)
+    return (
+      <SettingsSwitchRow
+        id={id}
+        label={label}
+        description={description}
+        checked={checked}
+        disabled={disabled}
+        advanced={advanced}
+        onChange={onChange}
+      />
+    );
   return (
     <div
       className={`wa-capability-row${risk ? " wa-risk" : ""}${riskLite ? " wa-risk-lite" : ""}`}
@@ -120,16 +151,20 @@ export function PermissionsView({
   onPermissionChange(name: PermissionName, enabled: boolean): void;
   onAgentChange(settings: AgentBehaviorSettings): void;
 }) {
+  const sidepanel = useSettingsDesign();
   return (
-    <section
+    <SettingsSection
       className="wa-settings-section"
       aria-labelledby="capabilities-title"
       data-settings-section="capabilities"
+      title="能力开关"
+      heading={
+        <header className="wa-section-heading">
+          <WebAssistIcon name="puzzle" aria-hidden="true" />
+          <h2 id="capabilities-title">能力开关</h2>
+        </header>
+      }
     >
-      <header className="wa-section-heading">
-        <WebAssistIcon name="puzzle" aria-hidden="true" />
-        <h2 id="capabilities-title">能力开关</h2>
-      </header>
       <div className="wa-capability-list">
         <div className="wa-capability-group-title">执行与权限</div>
         <div className="wa-field wa-capability-mode">
@@ -176,13 +211,15 @@ export function PermissionsView({
           }}
         />
         <small>
-          只在本会话选择跟随全局、且全局不是只读时生效。本会话若选了自动执行，不会打开完全访问。
+          {sidepanel
+            ? "跟随全局且非只读时生效。"
+            : "只在本会话选择跟随全局、且全局不是只读时生效。本会话若选了自动执行，不会打开完全访问。"}
         </small>
         <div
           className="wa-field wa-capability-mode wa-capability-transport"
           data-settings-level="advanced"
         >
-          <span>LLM 请求通道</span>
+          <span>{sidepanel ? "请求通道" : "LLM 请求通道"}</span>
           <SettingsSelect
             ariaLabel="LLM 请求通道"
             value="fetch"
@@ -301,7 +338,7 @@ export function PermissionsView({
           <small>慢速演示会延长指针移动和结果停留，适合录屏或现场讲解。</small>
         </div>
       </div>
-    </section>
+    </SettingsSection>
   );
 }
 

@@ -1,5 +1,6 @@
 import { Eye, EyeOff, Trash2 } from "lucide-react";
 import { type InputHTMLAttributes, type ReactNode, useState } from "react";
+import { SettingsField, useSettingsDesign } from "./SettingsDesign";
 
 export function SecretInput({
   label,
@@ -7,6 +8,8 @@ export function SecretInput({
   onClear,
   clearLabel,
   children,
+  headerActions,
+  bare = false,
   ...props
 }: InputHTMLAttributes<HTMLInputElement> & {
   label: string;
@@ -14,9 +17,12 @@ export function SecretInput({
   onClear?: () => void;
   clearLabel?: string;
   children?: ReactNode;
+  headerActions?: ReactNode;
+  bare?: boolean;
 }) {
+  const sidepanel = useSettingsDesign();
   const [visible, setVisible] = useState(false);
-  return (
+  const control = (
     <span className="wa-secret-input">
       <input {...props} aria-label={label} type={visible ? "text" : "password"} />
       <button
@@ -26,7 +32,8 @@ export function SecretInput({
       >
         {visible ? <EyeOff aria-hidden="true" /> : <Eye aria-hidden="true" />}
       </button>
-      {onClear ? (
+      {sidepanel ? null : headerActions}
+      {!sidepanel && onClear ? (
         <button
           type="button"
           className="wa-secret-clear"
@@ -40,5 +47,31 @@ export function SecretInput({
       ) : null}
       {children}
     </span>
+  );
+  return sidepanel && !bare ? (
+    <SettingsField
+      label={label}
+      id={props.id}
+      configured={configured}
+      actions={
+        <>
+          {headerActions}
+          {onClear && configured ? (
+            <button
+              type="button"
+              className="wa-set-text-btn is-danger"
+              aria-label={clearLabel ?? `清除 ${label}`}
+              onClick={onClear}
+            >
+              清除
+            </button>
+          ) : null}
+        </>
+      }
+    >
+      {control}
+    </SettingsField>
+  ) : (
+    control
   );
 }

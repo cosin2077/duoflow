@@ -1,5 +1,9 @@
 import { expect, test } from "./fixtures/extension";
 
+test.afterEach(({ providerServer }) => {
+  delete providerServer.agentResponder;
+});
+
 for (const width of [320, 360, 600]) {
   test(`${width}px settings and attachment geometry`, async ({
     extension,
@@ -13,8 +17,8 @@ for (const width of [320, 360, 600]) {
     const discovery = panel.locator(".wa-settings-discovery");
     await expect(discovery).toBeVisible();
     const bounds = await discovery.boundingBox();
-    expect(bounds?.height).toBeLessThanOrEqual(72);
-    const tools = await panel.locator(".wa-sidepanel-settings-tools").boundingBox();
+    expect(bounds?.height).toBe(88);
+    const tools = await panel.locator(".wa-set-search").boundingBox();
     expect(tools?.height).toBeLessThanOrEqual(36);
     expect(bounds && bounds.x + bounds.width).toBeLessThanOrEqual(width);
     const tabs = panel.getByRole("navigation", { name: "设置分类" });
@@ -25,7 +29,7 @@ for (const width of [320, 360, 600]) {
     await tabs.getByRole("button", { name: "服务与备份" }).click();
     await expect(tabs.getByRole("button", { name: "服务与备份" })).toHaveAttribute(
       "aria-current",
-      "true",
+      "page",
     );
     const visible = await tabs.getByRole("button", { name: "服务与备份" }).evaluate((item) => {
       const rect = item.getBoundingClientRect();
@@ -34,14 +38,17 @@ for (const width of [320, 360, 600]) {
       return rect.left >= parent.left && rect.right <= parent.right + 1;
     });
     expect(visible).toBe(true);
-    const card = await panel.locator(".wa-extension-master-card").boundingBox();
+    const card = await panel
+      .locator(".wa-set-body:not([hidden]) > .wa-set-group")
+      .first()
+      .boundingBox();
     const sticky = await discovery.boundingBox();
     if (!card || !sticky) throw new Error("Missing settings geometry");
-    expect(card.y + card.height).toBeLessThanOrEqual(sticky.y + 1);
-    await panel.getByRole("button", { name: "搜索和布局" }).click();
-    await expect(panel.getByRole("searchbox", { name: "搜索设置" })).toBeVisible();
-    expect((await discovery.boundingBox())?.height).toBeLessThanOrEqual(72);
-    await panel.getByRole("button", { name: "搜索和布局" }).click();
+    expect(card.y).toBeGreaterThanOrEqual(sticky.y + sticky.height);
+    await panel.getByRole("searchbox", { name: "搜索设置" }).focus();
+    await expect(panel.getByRole("button", { name: "取消", exact: true })).toBeVisible();
+    await panel.getByRole("button", { name: "取消", exact: true }).click();
+    expect((await discovery.boundingBox())?.height).toBe(88);
     await panel.screenshot({ path: testInfo.outputPath(`settings-${width}.png`) });
     await nav.getByRole("button", { name: "对话", exact: true }).click();
     await panel.locator('.wa-composer input[type="file"]').setInputFiles(

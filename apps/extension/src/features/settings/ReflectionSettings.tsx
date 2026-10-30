@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { createChromeRpcClient } from "../../platform/messaging/client";
 import { WEB_ASSIST_VERSION } from "../../version";
+import { SettingsSection } from "./SettingsDesign";
 
 export function ReflectionSettings() {
   const [count, setCount] = useState<number>();
@@ -23,14 +24,17 @@ export function ReflectionSettings() {
     };
   }, []);
   return (
-    <section
+    <SettingsSection
       className="wa-settings-section"
       data-settings-section="reflections"
       aria-labelledby="reflection-title"
+      title="反思记录"
+      heading={
+        <header className="wa-section-heading">
+          <h2 id="reflection-title">反思记录</h2>
+        </header>
+      }
     >
-      <header className="wa-section-heading">
-        <h2 id="reflection-title">反思记录</h2>
-      </header>
       <p>
         Agent 记录反复受阻的目标、尝试、错误、可能原因与结果。记录是 Agent
         自述，原因仍需核实，不自动进入长期记忆。
@@ -77,6 +81,6 @@ export function ReflectionSettings() {
         {saving ? "正在导出…" : "导出反思 JSON"}
       </button>
       {error ? <p role="alert">{error}</p> : null}
-    </section>
+    </SettingsSection>
   );
 }

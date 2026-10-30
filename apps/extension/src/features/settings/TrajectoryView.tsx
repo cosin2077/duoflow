@@ -7,6 +7,7 @@ import { useManagedDialog } from "../../platform/ui/use-managed-dialog";
 import { WebAssistIcon } from "../chat/WebAssistIcon";
 import { buildTrajectoryZip, trajectoryFilename } from "../trajectory/export";
 import { TrajectoryRecorder } from "../trajectory/recorder";
+import { SettingsSection } from "./SettingsDesign";
 
 export function TrajectoryView({
   settings,
@@ -143,22 +144,25 @@ export function TrajectoryView({
   };
 
   return (
-    <section
+    <SettingsSection
       className="wa-settings-section wa-trajectory-settings"
       aria-labelledby="trajectory-title"
       data-settings-section="trajectory"
+      title="会话执行记录"
+      heading={
+        <header className="wa-section-heading">
+          <WebAssistIcon name="activity" aria-hidden="true" />
+          <h2 id="trajectory-title">会话执行记录</h2>
+          <span
+            className={
+              settings.agent.trajectoryEnabled ? "wa-status-pill is-ready" : "wa-status-pill"
+            }
+          >
+            {settings.agent.trajectoryEnabled ? "记录已启用" : "默认关闭"}
+          </span>
+        </header>
+      }
     >
-      <header className="wa-section-heading">
-        <WebAssistIcon name="activity" aria-hidden="true" />
-        <h2 id="trajectory-title">会话执行记录</h2>
-        <span
-          className={
-            settings.agent.trajectoryEnabled ? "wa-status-pill is-ready" : "wa-status-pill"
-          }
-        >
-          {settings.agent.trajectoryEnabled ? "记录已启用" : "默认关闭"}
-        </span>
-      </header>
       <div className="wa-capability-row wa-trajectory-toggle">
         <label className="wa-capability-copy" htmlFor="wa-trajectory-enabled">
           <strong id="wa-trajectory-enabled-label" className="wa-capability-title">
@@ -317,7 +321,7 @@ export function TrajectoryView({
           onClose={closeManager}
         />
       ) : null}
-    </section>
+    </SettingsSection>
   );
 }
 

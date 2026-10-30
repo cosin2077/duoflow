@@ -84,6 +84,24 @@ function createMockTask(
 }
 
 describe("RunsView", () => {
+  it("cleans Markdown prefixes in both task list and detail without rewriting the stored title", async () => {
+    const task = createMockTask(1, "aborted", "短摘要");
+    task.snapshot.conversation.title = "## **一个完整的任务标题";
+    const agent = {
+      get: vi.fn(async () => task.snapshot),
+      list: vi.fn(async () => [task.snapshot]),
+    } as unknown as AgentSource;
+    render(<RunsView initialRuns={[task.run]} agentSource={agent} />);
+    expect(await screen.findByRole("heading", { name: "一个完整的任务标题" })).toBeVisible();
+    expect(
+      within(screen.getByRole("navigation", { name: "运行列表" })).getByText(
+        "一个完整的任务标题",
+        {},
+      ),
+    ).toBeVisible();
+    expect(task.snapshot.conversation.title).toBe("## **一个完整的任务标题");
+  });
+
   it("navigates from list to detail and back via ‹ 全部任务 on narrow screens", async () => {
     const task1 = createMockTask(1, "completed");
     const task2 = createMockTask(2, "running");

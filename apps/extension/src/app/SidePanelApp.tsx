@@ -8,6 +8,7 @@ import { ExternalLink, PanelLeft, Plus } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { type AgentSource, createChromeAgentSource } from "../features/agent/source";
 import { ApprovalPrompt } from "../features/chat/ApprovalPrompt";
+import { displayConversationTitle } from "../features/chat/display-title";
 import { useConversationApprovalView } from "../features/chat/use-conversation-approval-view";
 import { PageSourceView } from "../features/page-source/PageSourceView";
 import { RunList, runStatusLabel } from "../features/runs/RunList";
@@ -353,11 +354,11 @@ export function RunsView({
   }, [runs, titleKey]);
 
   const displayTitles = useMemo(() => {
-    const result = new Map(titles);
+    const result = new Map([...titles].map(([id, title]) => [id, displayConversationTitle(title)]));
     for (const run of runs) {
       const page = pageTitles.get(run.id);
       if (!result.has(run.id) && page && page.url === run.target?.url)
-        result.set(run.id, page.title);
+        result.set(run.id, displayConversationTitle(page.title));
     }
     return result;
   }, [pageTitles, runs, titles]);
