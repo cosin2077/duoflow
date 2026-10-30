@@ -6,6 +6,7 @@ import {
 import { useEffect, useState } from "react";
 import { Select } from "../../platform/ui/Select";
 import { WebAssistIcon } from "../chat/WebAssistIcon";
+import { SettingsSection } from "./SettingsDesign";
 import { SettingsSelect } from "./SettingsSelect";
 import { SiteOverrideButton } from "./SiteOverrideButton";
 import { useDebouncedCommit } from "./use-debounced-commit";
@@ -82,15 +83,18 @@ export function ShortcutsView({
       void chrome.tabs.create({ url: "chrome://extensions/shortcuts" });
     });
   return (
-    <section
+    <SettingsSection
       className="wa-settings-section"
       aria-labelledby="shortcuts-title"
       data-settings-section="shortcuts"
+      title="快捷键与标注"
+      heading={
+        <header className="wa-section-heading">
+          <WebAssistIcon name="keyboard" aria-hidden="true" />
+          <h2 id="shortcuts-title">快捷键与标注</h2>
+        </header>
+      }
     >
-      <header className="wa-section-heading">
-        <WebAssistIcon name="keyboard" aria-hidden="true" />
-        <h2 id="shortcuts-title">快捷键与标注</h2>
-      </header>
       <div className="wa-shortcuts-layout">
         <div>
           <div className="wa-subtitle">面板快捷键</div>
@@ -321,6 +325,6 @@ export function ShortcutsView({
           </Select>
         </div>
       </div>
-    </section>
+    </SettingsSection>
   );
 }

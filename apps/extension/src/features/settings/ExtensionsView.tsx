@@ -8,6 +8,8 @@ import { preferredScrollBehavior } from "../../platform/ui/reduced-motion";
 import { WebAssistIcon } from "../chat/WebAssistIcon";
 import { buildCustomToolApproval, customToolApprovalSummary } from "./custom-tool-approval";
 import { LifecycleHooksView } from "./LifecycleHooksView";
+import { SettingsRow, SettingsSection, useSettingsDesign } from "./SettingsDesign";
+import { SettingsSelect } from "./SettingsSelect";
 import { SkillGuidesEditor } from "./SkillGuidesEditor";
 import { useDebouncedCommit } from "./use-debounced-commit";
 
@@ -82,6 +84,7 @@ export function ExtensionsView({
   onSave(settings: ExtensionSettings): void;
   resetSignal?: number;
 }) {
+  const sidepanel = useSettingsDesign();
   const siteLabel = siteKey ?? "当前网页";
   const memorySiteKey = siteKey ? new URL(`https://${siteKey}`).hostname : undefined;
   const [approvalResetRevision, setApprovalResetRevision] = useState(0);
@@ -171,35 +174,59 @@ export function ExtensionsView({
     });
   };
   return (
-    <section
+    <SettingsSection
       className="wa-settings-section"
       aria-labelledby="extensions-title"
       data-settings-section="extensions"
+      title="自定义扩展"
+      heading={
+        <header className="wa-section-heading">
+          <WebAssistIcon name="puzzle" aria-hidden="true" />
+          <h2 id="extensions-title">自定义扩展</h2>
+        </header>
+      }
     >
-      <header className="wa-section-heading">
-        <WebAssistIcon name="puzzle" aria-hidden="true" />
-        <h2 id="extensions-title">自定义扩展</h2>
-      </header>
-      <nav className="wa-settings-tabs" aria-label="扩展配置导航">
-        {(
-          [
-            ["tools", "Tools"],
-            ["skills", "Skills"],
-            ["prompt", "System Prompt"],
-            ["scripts", "JS 脚本"],
-            ["memory", "记忆"],
-          ] as const
-        ).map(([section, label]) => (
-          <button
-            key={section}
-            type="button"
-            aria-current={activeSection === section ? "location" : undefined}
-            onClick={() => navigate(section)}
-          >
-            {label}
-          </button>
-        ))}
-      </nav>
+      {sidepanel ? (
+        <SettingsRow title="扩展类型">
+          <SettingsSelect
+            ariaLabel="扩展配置导航"
+            triggerClassName="wa-set-select"
+            value={activeSection}
+            options={[
+              { value: "tools", label: "Tools" },
+              { value: "skills", label: "Skills" },
+              { value: "prompt", label: "System Prompt" },
+              { value: "scripts", label: "JS 脚本" },
+              { value: "memory", label: "记忆" },
+            ]}
+            onChange={(value) => navigate(value as ExtensionSection)}
+          />
+        </SettingsRow>
+      ) : (
+        <>
+          {" "}
+          <nav className="wa-settings-tabs" aria-label="扩展配置导航">
+            {(
+              [
+                ["tools", "Tools"],
+                ["skills", "Skills"],
+                ["prompt", "System Prompt"],
+                ["scripts", "JS 脚本"],
+                ["memory", "记忆"],
+              ] as const
+            ).map(([section, label]) => (
+              <button
+                key={section}
+                type="button"
+                aria-current={activeSection === section ? "location" : undefined}
+                onClick={() => navigate(section)}
+              >
+                {label}
+              </button>
+            ))}
+          </nav>
+        </>
+      )}
       {siteKey && Object.hasOwn(draft.systemPromptOverrides, siteKey) ? (
         <div className="wa-hint" role="note">
           历史本站替代指令：{draft.systemPromptOverrides[siteKey]}
@@ -326,6 +353,6 @@ export function ExtensionsView({
           Web Assist 全权限，可操作页面、使用 GM API 与 runtime 辅助函数；仅保存可信代码。
         </span>
       </div>
-    </section>
+    </SettingsSection>
   );
 }

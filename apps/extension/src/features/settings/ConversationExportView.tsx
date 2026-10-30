@@ -1,6 +1,7 @@
 import type { AgentBehaviorSettings } from "@web-assist/contracts";
 import { Download } from "lucide-react";
 import { Select } from "../../platform/ui/Select";
+import { SettingsSection } from "./SettingsDesign";
 
 export function ConversationExportView({
   agent,
@@ -10,16 +11,19 @@ export function ConversationExportView({
   onAgentChange(next: AgentBehaviorSettings): void;
 }) {
   return (
-    <section
+    <SettingsSection
       className="wa-settings-section"
       aria-labelledby="conversation-export-title"
       data-settings-section="conversation-export"
       data-settings-category="interaction"
+      title="对话导出"
+      heading={
+        <header className="wa-section-heading">
+          <Download aria-hidden="true" />
+          <h2 id="conversation-export-title">对话导出</h2>
+        </header>
+      }
     >
-      <header className="wa-section-heading">
-        <Download aria-hidden="true" />
-        <h2 id="conversation-export-title">对话导出</h2>
-      </header>
       <label className="wa-field" data-settings-level="advanced" htmlFor="wa-export-format">
         <span className="wa-field-label">导出格式</span>
         <Select
@@ -70,6 +74,6 @@ export function ConversationExportView({
           <small>关闭时仅导出元数据；启用后单次最多读取 64 MiB。</small>
         </span>
       </label>
-    </section>
+    </SettingsSection>
   );
 }

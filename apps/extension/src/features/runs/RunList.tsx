@@ -1,5 +1,6 @@
 import type { AgentRun, RunStatus } from "@web-assist/contracts";
 import { AlertTriangle, CheckCircle2, Circle, PauseCircle, XCircle } from "lucide-react";
+import { displayConversationTitle } from "../chat/display-title";
 
 const labels: Record<RunStatus, string> = {
   created: "待开始",
@@ -64,7 +65,7 @@ export function RunList({
         const host = run.target?.url
           ? new URL(run.target.url, "https://invalid.local").hostname
           : "未绑定";
-        const title = titles?.get(run.id) ?? "未命名任务";
+        const title = displayConversationTitle(titles?.get(run.id) ?? "未命名任务");
         return (
           <li key={run.id}>
             <button

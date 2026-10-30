@@ -1,4 +1,5 @@
 import { type MouseEvent, type PointerEvent, useEffect, useRef } from "react";
+import { useSettingsDesign } from "./SettingsDesign";
 
 export function SiteOverrideButton({
   active,
@@ -19,6 +20,7 @@ export function SiteOverrideButton({
   onActivationCancel?(): void;
   onClick(): void;
 }) {
+  const sidepanel = useSettingsDesign();
   const releaseCleanupRef = useRef<(() => void) | undefined>(undefined);
   const cancelTimerRef = useRef<number | undefined>(undefined);
   const clearReleaseListeners = () => {
@@ -75,18 +77,22 @@ export function SiteOverrideButton({
         onClick();
       }}
     >
-      <svg
-        aria-hidden="true"
-        viewBox="0 0 24 24"
-        fill="none"
-        stroke="currentColor"
-        strokeWidth="2"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      >
-        <path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0Z" />
-        <circle cx="12" cy="10" r="3" />
-      </svg>
+      {sidepanel ? (
+        <span className="wa-set-scope-label">仅本站</span>
+      ) : (
+        <svg
+          aria-hidden="true"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="2"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        >
+          <path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0Z" />
+          <circle cx="12" cy="10" r="3" />
+        </svg>
+      )}
     </button>
   );
 }

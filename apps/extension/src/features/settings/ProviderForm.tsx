@@ -20,6 +20,8 @@ import {
 import type { ProviderConnectionResult } from "./contracts";
 import { SecretInput } from "./SecretInput";
 import { SecretTextarea } from "./SecretTextarea";
+import { SettingsField, SettingsGroup, SettingsRow, useSettingsDesign } from "./SettingsDesign";
+import { SettingsSelect } from "./SettingsSelect";
 import { SiteOverrideButton } from "./SiteOverrideButton";
 import { useDebouncedCommit } from "./use-debounced-commit";
 
@@ -122,6 +124,7 @@ export function ProviderForm({
   ): void;
   onPendingSiteDraftChange?(pending: boolean): void;
 }) {
+  const sidepanel = useSettingsDesign();
   const [clearApiKey, setClearApiKey] = useState(false);
   const clearApiKeyRef = useRef(false);
   const profileIdRef = useRef(profile?.id);
@@ -397,7 +400,11 @@ export function ProviderForm({
       const result = await onTest(parsed);
       try {
         await onSave(parsed);
-        setTestStatus(`连接成功（耗时 ${result.latencyMs}ms）`);
+        setTestStatus(
+          sidepanel
+            ? `连接成功 · ${result.latencyMs} ms`
+            : `连接成功（耗时 ${result.latencyMs}ms）`,
+        );
       } catch {
         setTestStatus("连接成功，但配置保存失败，请重试");
       }
@@ -446,6 +453,211 @@ export function ProviderForm({
     />
   );
 
+  const advancedFields = (
+    <>
+      <label className="wa-field" data-settings-level="advanced" htmlFor="wa-context-window">
+        <span>Context 窗口</span>
+        <NumberInput
+          id="wa-context-window"
+          aria-label="Context 窗口"
+          aria-invalid={Boolean(errors.contextWindow)}
+          data-provider-field="true"
+          type="number"
+          min={0}
+          max={MAX_CONTEXT_WINDOW}
+          {...register("contextWindow", { valueAsNumber: true })}
+        />
+        <small>
+          {sidepanel ? (
+            <>token；留空为默认 100 万，超过 80% 自动压缩</>
+          ) : (
+            <>token，0 或留空为默认 100 万；超过窗口 80% 自动压缩历史。</>
+          )}
+        </small>
+      </label>
+      <label className="wa-field" data-settings-level="advanced" htmlFor="wa-output-limit">
+        <span>单轮输出上限</span>
+        <NumberInput
+          id="wa-output-limit"
+          aria-label="单轮输出上限"
+          aria-invalid={Boolean(errors.maxOutputTokens)}
+          data-provider-field="true"
+          type="number"
+          min={1}
+          max={MAX_OUTPUT_TOKENS}
+          {...register("maxOutputTokens", { valueAsNumber: true })}
+        />
+        <small>
+          {sidepanel ? (
+            <>默认 60,000 token；小窗口按 20% 限制，下一次运行生效。</>
+          ) : (
+            <>
+              默认 60,000 tokens；小窗口自动限制为窗口的
+              20%。请按模型服务支持的输出上限设置；下一次运行生效。
+            </>
+          )}
+        </small>
+      </label>
+      <label className="wa-field" data-settings-level="advanced" htmlFor="wa-compact-timeout">
+        <span>压缩超时</span>
+        <NumberInput
+          id="wa-compact-timeout"
+          key={`compact-timeout:${agent.compactTimeoutSec}:${resetSignal ?? 0}`}
+          required
+          aria-label="压缩超时（秒）"
+          type="number"
+          min={10}
+          max={3_600}
+          defaultValue={agent.compactTimeoutSec}
+          onBlur={(event) => {
+            const compactTimeoutSec = Number.parseInt(event.currentTarget.value, 10);
+            if (Number.isInteger(compactTimeoutSec)) {
+              onAgentChange({ ...agent, compactTimeoutSec });
+            }
+          }}
+        />
+        <small>
+          {sidepanel ? (
+            <>秒；范围 10–3600，默认 300。</>
+          ) : (
+            <>秒，范围 10–3600，默认 300；单次历史压缩的总时限。大历史/慢模型可调大。</>
+          )}
+        </small>
+      </label>
+      <label className="wa-field" data-settings-level="advanced" htmlFor="wa-conversation-limit">
+        <span>每站点会话上限</span>
+        <NumberInput
+          id="wa-conversation-limit"
+          required
+          aria-label="最大会话数"
+          type="number"
+          min={1}
+          max={100_000}
+          value={maxConversationsDraft}
+          onChange={(event) => setMaxConversationsDraft(event.currentTarget.value)}
+          onBlur={async (event) => {
+            const maxConversations = Number.parseInt(event.currentTarget.value, 10);
+            if (!Number.isInteger(maxConversations) || maxConversations < 1) {
+              setMaxConversationsDraft(String(agent.maxConversations));
+              return;
+            }
+            if (maxConversations < agent.maxConversations) {
+              const conversationCount = await onConversationCount();
+              if (
+                conversationCount > maxConversations &&
+                !window.confirm(
+                  `当前有 ${conversationCount} 个会话。保存后将立即删除最旧的空闲会话，只保留 ${maxConversations} 个。继续？`,
+                )
+              ) {
+                setMaxConversationsDraft(String(agent.maxConversations));
+                return;
+              }
+            }
+            onAgentChange({ ...agent, maxConversations });
+          }}
+        />
+        <small>
+          {sidepanel ? (
+            <>个；默认 10000，调低需确认删除最旧空闲会话。</>
+          ) : (
+            <>当前 origin 最多保存的独立主会话数，默认 10000；调低并触发删除时会先确认。</>
+          )}
+        </small>
+      </label>
+      <label className="wa-field" data-settings-level="advanced" htmlFor="wa-history-display">
+        <span>压缩后的历史显示</span>
+        <Select
+          id="wa-history-display"
+          aria-label="压缩后的历史显示"
+          value={agent.historyDisplayMode}
+          onChange={(value) =>
+            onAgentChange({
+              ...agent,
+              historyDisplayMode: value as AgentBehaviorSettings["historyDisplayMode"],
+            })
+          }
+        >
+          <option value="context">模型上下文（推荐）</option>
+          <option value="full">完整历史</option>
+        </Select>
+        <small>
+          {sidepanel ? (
+            <>选择摘要与近期原文，或按批加载完整历史。</>
+          ) : (
+            <>模型上下文显示摘要与近期原文；完整历史仍按每批 100 条渐进加载。</>
+          )}
+        </small>
+      </label>
+      <label className="wa-field" data-settings-level="advanced">
+        <span>Auto Steering 判断模型</span>
+        <input
+          key={`auto-steering-model:${agent.autoSteeringModel}:${resetSignal ?? 0}`}
+          aria-label="Auto Steering 判断模型（可选）"
+          maxLength={200}
+          defaultValue={agent.autoSteeringModel}
+          placeholder="留空用主模型"
+          onBlur={(event) =>
+            onAgentChange({ ...agent, autoSteeringModel: event.currentTarget.value.trim() })
+          }
+        />
+        <small>
+          {sidepanel ? (
+            <>对话停止时判断是否继续；留空用主模型。</>
+          ) : (
+            <>对话停止时判断是否继续所用的轻量模型（可选）；留空用主模型。</>
+          )}
+        </small>
+      </label>
+      <label className="wa-field" data-settings-level="advanced" htmlFor="wa-auto-steering-limit">
+        <span>Auto Steering 最大连续次数</span>
+        <NumberInput
+          id="wa-auto-steering-limit"
+          key={`auto-steering-limit:${agent.autoSteeringMax}:${resetSignal ?? 0}`}
+          required
+          aria-label="Auto Steering 连续上限"
+          type="number"
+          min={0}
+          max={20}
+          defaultValue={agent.autoSteeringMax}
+          onBlur={(event) => {
+            const autoSteeringMax = Number.parseInt(event.currentTarget.value, 10);
+            if (Number.isInteger(autoSteeringMax)) {
+              onAgentChange({ ...agent, autoSteeringMax });
+            }
+          }}
+        />
+        <small>
+          {sidepanel ? (
+            <>次；默认 3，0 为禁用。</>
+          ) : (
+            <>连续自动模拟用户继续的上限（0 = 禁用），默认 3；超限即停，防无限循环。</>
+          )}
+        </small>
+      </label>
+      <label className="wa-field" data-settings-level="advanced">
+        <span>自定义 Auto Steering 提示词</span>
+        <textarea
+          aria-label="Auto Steering 自定义提示词"
+          maxLength={4_000}
+          rows={4}
+          defaultValue={agent.autoSteerPrompt}
+          placeholder="例如：只有完成实现并通过测试后才结束；需要用户决定时停止。"
+          onBlur={(event) =>
+            onAgentChange({ ...agent, autoSteerPrompt: event.currentTarget.value.trim() })
+          }
+        />
+        <small>
+          {sidepanel ? (
+            <>最多 4000 字符；当前会话可用命令临时覆盖。</>
+          ) : (
+            <>
+              作为全局默认判断规则；当前会话可用 /auto-steering-prompt 临时覆盖，最多 4000 个字符。
+            </>
+          )}
+        </small>
+      </label>
+    </>
+  );
   return (
     <form
       ref={formRef}
@@ -460,414 +672,576 @@ export function ProviderForm({
         if (!movingToSiteToggle) validateTouched(event);
       }}
     >
-      <fieldset className="wa-settings-shell-density" aria-label="Provider 协议">
-        <legend>Provider 协议</legend>
-        <small>模型服务使用的接口类型；不确定时选 OpenAI-compatible。</small>
-        {(
-          [
-            ["openai-compatible", "OpenAI-compatible"],
-            ["anthropic", "Anthropic"],
-            ["gemini", "Gemini"],
-          ] as const
-        ).map(([value, label]) => (
-          <label key={value}>
-            <input type="radio" data-provider-field="true" value={value} {...register("kind")} />
-            {label}
-          </label>
-        ))}
-      </fieldset>
-      <div className="wa-form-grid">
-        <div className="wa-field wa-span-two">
-          <label className="wa-field-label" htmlFor="wa-provider-base-url">
-            API Base
-          </label>
-          <span className="wa-field-control">
-            <input
+      {sidepanel ? (
+        <>
+          <SettingsGroup title="服务商">
+            <SettingsField label="协议">
+              <div className="wa-set-seg" aria-label="Provider 协议" role="radiogroup">
+                <span className="wa-sr-only">协议</span>
+                {(
+                  [
+                    ["openai-compatible", "OpenAI 兼容"],
+                    ["anthropic", "Anthropic"],
+                    ["gemini", "Gemini"],
+                  ] as const
+                ).map(([value, label]) => (
+                  <label key={value}>
+                    <input
+                      className="wa-sr-only"
+                      type="radio"
+                      data-provider-field="true"
+                      value={value}
+                      {...register("kind")}
+                    />
+                    <span>{label}</span>
+                  </label>
+                ))}
+              </div>
+            </SettingsField>
+            <SettingsField
+              label="API Base"
               id="wa-provider-base-url"
-              aria-label="API Base"
-              aria-invalid={Boolean(errors.baseUrl)}
-              data-provider-field="true"
-              data-provider-site-key="baseUrl"
-              data-site-draft-pending={pendingSiteDraftKeys.includes("baseUrl") ? "1" : undefined}
-              placeholder={examples.baseUrl}
-              {...register("baseUrl", { required: true })}
-            />
-            {siteToggle("baseUrl", "API Base")}
-          </span>
-          {errors.baseUrl ? <small role="alert">{errors.baseUrl.message}</small> : null}
-          <small>模型服务的接口地址，从服务商控制台复制完整的根地址。</small>
-        </div>
-        <div className="wa-field wa-span-two">
-          <label className="wa-field-label" htmlFor="wa-provider-api-key">
-            API Key
-          </label>
-          <SecretInput
-            id="wa-provider-api-key"
-            label="API Key"
-            configured={Boolean(profile?.apiKey || getValues("apiKey"))}
-            onClear={clearProviderApiKey}
-            clearLabel="清除 API Key"
-            autoComplete="new-password"
-            data-provider-field="true"
-            data-provider-site-key="apiKey"
-            data-site-draft-pending={pendingSiteDraftKeys.includes("apiKey") ? "1" : undefined}
-            placeholder={clearApiKey ? "已清除，保存后生效" : profile?.apiKey ? "已配置" : "未配置"}
-            {...register("apiKey", {
-              onChange: () => {
-                if (clearApiKeyRef.current) {
-                  clearApiKeyRef.current = false;
-                  setClearApiKey(false);
-                }
-              },
-            })}
-          >
-            {siteToggle("apiKey", "API Key", true)}
-          </SecretInput>
-        </div>
-        <div className="wa-field wa-span-two">
-          <label className="wa-field-label" htmlFor="wa-provider-model">
-            主模型
-          </label>
-          <span className="wa-field-control">
-            <input
-              id="wa-provider-model"
-              aria-label="主模型"
-              aria-invalid={Boolean(errors.model)}
-              data-provider-field="true"
-              data-provider-site-key="model"
-              data-site-draft-pending={pendingSiteDraftKeys.includes("model") ? "1" : undefined}
-              placeholder={examples.model}
-              {...register("model", { required: true })}
-            />
-            {siteToggle("model", "主模型")}
-          </span>
-          <small>示例仅说明格式，请填写服务商提供的地址与模型 ID。</small>
-        </div>
-        <div className="wa-provider-actions">
-          <button
-            type="button"
-            className="wa-outline-command"
-            disabled={testing}
-            aria-busy={testing}
-            data-busy-label=""
-            onClick={() => void test()}
-          >
-            {testing ? "测试中…" : "测试连接"}
-          </button>
-          {testStatus ? (
-            <output
-              className={`wa-provider-test-result ${
-                testStatus.startsWith("连接成功") ? "is-ok" : "is-error"
-              }`}
-              role={testStatus.startsWith("连接成功") ? "status" : "alert"}
+              help="服务商控制台中的完整根地址"
+              error={errors.baseUrl?.message}
+              actions={siteToggle("baseUrl", "API Base")}
             >
-              {testStatus}
-            </output>
-          ) : null}
-        </div>
-        <div className="wa-field wa-span-two" data-settings-level="advanced">
-          <label className="wa-field-label" htmlFor="wa-provider-custom-headers">
-            LLM 自定义 Headers
-          </label>
-          <div className="wa-field-control">
-            <SecretTextarea
-              id="wa-provider-custom-headers"
-              label="LLM 自定义 Headers"
-              aria-invalid={Boolean(errors.customHeaders)}
-              rows={4}
-              spellCheck={false}
-              data-provider-field="true"
-              data-provider-site-key="customHeaders"
-              data-site-draft-pending={
-                pendingSiteDraftKeys.includes("customHeaders") ? "1" : undefined
+              <input
+                id="wa-provider-base-url"
+                aria-label="API Base"
+                aria-invalid={Boolean(errors.baseUrl)}
+                data-provider-field="true"
+                data-provider-site-key="baseUrl"
+                data-site-draft-pending={pendingSiteDraftKeys.includes("baseUrl") ? "1" : undefined}
+                placeholder={examples.baseUrl}
+                {...register("baseUrl", { required: true })}
+              />
+            </SettingsField>
+            <SettingsField
+              label="API Key"
+              id="wa-provider-api-key"
+              configured={Boolean(!clearApiKey && (profile?.apiKey || getValues("apiKey")))}
+              actions={
+                <>
+                  {siteToggle("apiKey", "API Key")}
+                  {!clearApiKey && (profile?.apiKey || getValues("apiKey")) ? (
+                    <button
+                      type="button"
+                      className="wa-set-text-btn is-danger"
+                      aria-label="清除 API Key"
+                      onClick={clearProviderApiKey}
+                    >
+                      清除
+                    </button>
+                  ) : null}
+                </>
               }
-              placeholder={'{"x-api-version":"2024-01-01"}'}
-              {...register("customHeaders")}
-            />
-            {siteToggle("customHeaders", "LLM 自定义 Headers")}
-            {errors.customHeaders ? (
-              <small role="alert">{errors.customHeaders.message}</small>
-            ) : null}
-            <small>
-              JSON 对象，最多 32 项；可覆盖默认的
-              x-session-id（空字符串关闭）。不允许鉴权与浏览器管理字段。仅保存在本地。
-            </small>
-          </div>
-        </div>
-        <div className="wa-field" data-settings-level="advanced">
-          <label className="wa-field-label" htmlFor="wa-provider-translation-model">
-            翻译模型（可选）
-          </label>
-          <span className="wa-field-control">
-            <input
+            >
+              <SecretInput
+                bare
+                id="wa-provider-api-key"
+                label="API Key"
+                autoComplete="new-password"
+                data-provider-field="true"
+                data-provider-site-key="apiKey"
+                data-site-draft-pending={pendingSiteDraftKeys.includes("apiKey") ? "1" : undefined}
+                placeholder={
+                  clearApiKey ? "已清除，保存后生效" : profile?.apiKey ? "已配置" : "未配置"
+                }
+                {...register("apiKey", {
+                  onChange: () => {
+                    if (clearApiKeyRef.current) {
+                      clearApiKeyRef.current = false;
+                      setClearApiKey(false);
+                    }
+                  },
+                })}
+              />
+            </SettingsField>
+          </SettingsGroup>
+          <SettingsGroup title="模型">
+            <SettingsField
+              label="主模型"
+              id="wa-provider-model"
+              help="填写服务商提供的模型 ID"
+              error={errors.model?.message}
+              actions={siteToggle("model", "主模型")}
+            >
+              <input
+                id="wa-provider-model"
+                aria-label="主模型"
+                aria-invalid={Boolean(errors.model)}
+                data-provider-field="true"
+                data-provider-site-key="model"
+                data-site-draft-pending={pendingSiteDraftKeys.includes("model") ? "1" : undefined}
+                placeholder={examples.model}
+                {...register("model", { required: true })}
+              />
+            </SettingsField>
+            <SettingsField
+              label="翻译模型"
               id="wa-provider-translation-model"
-              aria-label="翻译模型（可选）"
-              data-provider-field="true"
-              data-provider-site-key="translationModel"
-              data-site-draft-pending={
-                pendingSiteDraftKeys.includes("translationModel") ? "1" : undefined
-              }
-              placeholder="留空则与主模型相同"
-              {...register("translationModel")}
-            />
-            {siteToggle("translationModel", "翻译模型（可选）")}
-          </span>
-        </div>
-        <div className="wa-field" data-settings-level="advanced">
-          <label className="wa-field-label" htmlFor="wa-provider-vision-model">
-            视觉模型（可选）
-          </label>
-          <span className="wa-field-control">
-            <input
+              advanced
+              actions={siteToggle("translationModel", "翻译模型（可选）")}
+            >
+              <input
+                id="wa-provider-translation-model"
+                aria-label="翻译模型（可选）"
+                data-provider-field="true"
+                data-provider-site-key="translationModel"
+                data-site-draft-pending={
+                  pendingSiteDraftKeys.includes("translationModel") ? "1" : undefined
+                }
+                placeholder="留空则与主模型相同"
+                {...register("translationModel")}
+              />
+            </SettingsField>
+            <SettingsField
+              label="视觉模型"
               id="wa-provider-vision-model"
-              aria-label="视觉模型（可选）"
-              data-provider-field="true"
-              data-provider-site-key="visionModel"
-              data-site-draft-pending={
-                pendingSiteDraftKeys.includes("visionModel") ? "1" : undefined
+              help="主模型不支持图片时使用"
+              advanced
+              actions={siteToggle("visionModel", "视觉模型（可选）")}
+            >
+              <input
+                id="wa-provider-vision-model"
+                aria-label="视觉模型（可选）"
+                data-provider-field="true"
+                data-provider-site-key="visionModel"
+                data-site-draft-pending={
+                  pendingSiteDraftKeys.includes("visionModel") ? "1" : undefined
+                }
+                placeholder="留空则截图直接内联给主模型"
+                {...register("visionModel")}
+              />
+            </SettingsField>
+            <SettingsRow
+              title="测试连接"
+              description={
+                testStatus ? (
+                  <output
+                    role={testStatus.startsWith("连接成功") ? "status" : "alert"}
+                    title={testStatus}
+                    className={testStatus.startsWith("连接成功") ? "is-ok" : "is-error"}
+                  >
+                    {testStatus}
+                  </output>
+                ) : undefined
               }
-              placeholder="留空则截图直接内联给主模型"
-              {...register("visionModel")}
-            />
-            {siteToggle("visionModel", "视觉模型（可选）")}
-          </span>
-          <small>主模型不支持图片时配置，截图将先由视觉模型解读。</small>
-        </div>
-        <fieldset className="wa-field wa-span-two wa-search-settings" aria-label="联网搜索">
-          <legend>联网搜索（可选）</legend>
-          <div className="wa-settings-shell-density">
+            >
+              <button
+                type="button"
+                className="wa-set-btn"
+                disabled={testing}
+                aria-busy={testing}
+                aria-label="测试连接"
+                onClick={() => void test()}
+              >
+                {testing ? "测试中…" : "测试"}
+              </button>
+            </SettingsRow>
+          </SettingsGroup>
+          <SettingsGroup
+            title="联网搜索（可选）"
+            note="任选一种。AnySearch 可填多个 Key，限流时轮换。仅保存在本地。"
+          >
+            <SettingsRow title="搜索服务">
+              <SettingsSelect
+                ariaLabel="搜索服务"
+                triggerClassName="wa-set-select"
+                value={searchDraft.provider}
+                options={[
+                  { value: "tavily", label: "Tavily" },
+                  { value: "brave", label: "Brave" },
+                  { value: "anysearch", label: "AnySearch" },
+                  { value: "searxng", label: "SearXNG" },
+                ]}
+                onChange={(provider) => {
+                  const next = {
+                    ...searchDraft,
+                    provider: provider as ServiceSettings["search"]["provider"],
+                  };
+                  setSearchDraft(next);
+                  onSearchSave(next);
+                }}
+              />
+            </SettingsRow>
+            {searchDraft.provider === "searxng" ? (
+              <SettingsField
+                label="SearXNG 地址"
+                id="wa-searxng-endpoint"
+                help={`默认 ${defaultSearchEndpoint("searxng")}`}
+              >
+                <input
+                  id="wa-searxng-endpoint"
+                  aria-label="SearXNG 地址"
+                  value={searchDraft.endpoint}
+                  placeholder="https://searx.example"
+                  onChange={(event) =>
+                    setSearchDraft({ ...searchDraft, endpoint: event.currentTarget.value })
+                  }
+                  onBlur={() => flushSearch()}
+                />
+              </SettingsField>
+            ) : null}
+            <SettingsField
+              label="搜索 API Key"
+              id="wa-provider-search-api-key"
+              configured={Boolean(searchDraft.apiKey)}
+            >
+              <SecretInput
+                bare
+                id="wa-provider-search-api-key"
+                label="搜索 API Key"
+                autoComplete="new-password"
+                value={searchDraft.apiKey}
+                placeholder="未配置"
+                onChange={(event) =>
+                  setSearchDraft({ ...searchDraft, apiKey: event.currentTarget.value })
+                }
+                onBlur={() => flushSearch()}
+              />
+            </SettingsField>
+            <SettingsRow
+              title="测试搜索"
+              description={
+                searchStatus ? (
+                  <output
+                    role={searchStatus.startsWith("搜索可用") ? "status" : "alert"}
+                    title={searchStatus}
+                    className={searchStatus.startsWith("搜索可用") ? "is-ok" : "is-error"}
+                  >
+                    {searchStatus}
+                  </output>
+                ) : !searchDraft.apiKey && searchDraft.provider !== "searxng" ? (
+                  "配置 Key 后可用"
+                ) : undefined
+              }
+            >
+              <button
+                type="button"
+                className="wa-set-btn"
+                aria-label="测试搜索"
+                aria-busy={testingSearch}
+                disabled={
+                  testingSearch || (!searchDraft.apiKey && searchDraft.provider !== "searxng")
+                }
+                onClick={() => {
+                  setTestingSearch(true);
+                  setSearchStatus(undefined);
+                  void new ConfigurableWebSearch({
+                    provider: searchDraft.provider,
+                    apiKey: searchDraft.apiKey,
+                    endpoint: searchDraft.endpoint,
+                  })
+                    .test()
+                    .then((result) => setSearchStatus(`搜索可用 · ${result.latencyMs} ms`))
+                    .catch(() => setSearchStatus("搜索测试失败，请检查地址和密钥"))
+                    .finally(() => setTestingSearch(false));
+                }}
+              >
+                {testingSearch ? "测试中…" : "测试"}
+              </button>
+            </SettingsRow>
+          </SettingsGroup>
+          <div data-settings-level="advanced">
+            <SettingsGroup title="高级">
+              <SettingsField
+                label="LLM 自定义 Headers"
+                id="wa-provider-custom-headers"
+                actions={siteToggle("customHeaders", "LLM 自定义 Headers")}
+                error={errors.customHeaders?.message}
+                help="JSON 对象，最多 32 项；不允许鉴权与浏览器管理字段。"
+                advanced
+              >
+                <SecretTextarea
+                  id="wa-provider-custom-headers"
+                  label="LLM 自定义 Headers"
+                  aria-invalid={Boolean(errors.customHeaders)}
+                  rows={4}
+                  spellCheck={false}
+                  data-provider-field="true"
+                  data-provider-site-key="customHeaders"
+                  data-site-draft-pending={
+                    pendingSiteDraftKeys.includes("customHeaders") ? "1" : undefined
+                  }
+                  {...register("customHeaders")}
+                />
+              </SettingsField>{" "}
+              {advancedFields}
+            </SettingsGroup>
+          </div>
+        </>
+      ) : (
+        <>
+          <fieldset className="wa-settings-shell-density" aria-label="Provider 协议">
+            <legend>Provider 协议</legend>
+            <small>模型服务使用的接口类型；不确定时选 OpenAI-compatible。</small>
             {(
               [
-                ["tavily", "Tavily"],
-                ["brave", "Brave"],
-                ["anysearch", "AnySearch"],
-                ["searxng", "SearXNG"],
+                ["openai-compatible", "OpenAI-compatible"],
+                ["anthropic", "Anthropic"],
+                ["gemini", "Gemini"],
               ] as const
             ).map(([value, label]) => (
               <label key={value}>
                 <input
                   type="radio"
-                  name="wa-provider-search"
+                  data-provider-field="true"
                   value={value}
-                  checked={searchDraft.provider === value}
-                  onChange={() => {
-                    const next = { ...searchDraft, provider: value };
-                    setSearchDraft(next);
-                    onSearchSave(next);
-                  }}
+                  {...register("kind")}
                 />
                 {label}
               </label>
             ))}
-          </div>
-          {searchDraft.provider === "searxng" ? (
-            <input
-              aria-label="SearXNG 地址"
-              value={searchDraft.endpoint}
-              placeholder="https://searx.example"
-              onChange={(event) =>
-                setSearchDraft({ ...searchDraft, endpoint: event.currentTarget.value })
-              }
-              onBlur={() => flushSearch()}
-            />
-          ) : (
-            <small>默认 {defaultSearchEndpoint(searchDraft.provider as WebSearchProviderId)}</small>
-          )}
-          <SecretInput
-            id="wa-provider-search-api-key"
-            label="搜索 API Key"
-            autoComplete="new-password"
-            configured={Boolean(searchDraft.apiKey)}
-            value={searchDraft.apiKey}
-            placeholder={searchDraft.provider === "searxng" ? "可选" : "未配置"}
-            onChange={(event) =>
-              setSearchDraft({ ...searchDraft, apiKey: event.currentTarget.value })
-            }
-            onBlur={() => flushSearch()}
-          />
-          <div className="wa-provider-actions">
-            <button
-              type="button"
-              className="wa-outline-command"
-              disabled={testingSearch}
-              onClick={() => {
-                setTestingSearch(true);
-                setSearchStatus(undefined);
-                void new ConfigurableWebSearch({
-                  provider: searchDraft.provider,
-                  apiKey: searchDraft.apiKey,
-                  endpoint: searchDraft.endpoint,
-                })
-                  .test()
-                  .then((result) => setSearchStatus(`搜索可用（${result.latencyMs}ms）`))
-                  .catch(() => setSearchStatus("搜索测试失败，请检查地址和密钥"))
-                  .finally(() => setTestingSearch(false));
-              }}
-            >
-              {testingSearch ? "测试中…" : "测试搜索"}
-            </button>
-            {searchStatus ? (
-              <output className={searchStatus.startsWith("搜索可用") ? "is-ok" : "is-error"}>
-                {searchStatus}
-              </output>
-            ) : null}
-          </div>
-          <small>任选一种。AnySearch 可填多个 Key，限流时轮换。仅保存在本地。</small>
-        </fieldset>
-        <label className="wa-field" data-settings-level="advanced" htmlFor="wa-context-window">
-          <span>Context 窗口</span>
-          <NumberInput
-            id="wa-context-window"
-            aria-label="Context 窗口"
-            aria-invalid={Boolean(errors.contextWindow)}
-            data-provider-field="true"
-            type="number"
-            min={0}
-            max={MAX_CONTEXT_WINDOW}
-            {...register("contextWindow", { valueAsNumber: true })}
-          />
-          <small>token，0 或留空为默认 100 万；超过窗口 80% 自动压缩历史。</small>
-        </label>
-        <label className="wa-field" data-settings-level="advanced" htmlFor="wa-output-limit">
-          <span>单轮输出上限</span>
-          <NumberInput
-            id="wa-output-limit"
-            aria-label="单轮输出上限"
-            aria-invalid={Boolean(errors.maxOutputTokens)}
-            data-provider-field="true"
-            type="number"
-            min={1}
-            max={MAX_OUTPUT_TOKENS}
-            {...register("maxOutputTokens", { valueAsNumber: true })}
-          />
-          <small>
-            默认 60,000 tokens；小窗口自动限制为窗口的
-            20%。请按模型服务支持的输出上限设置；下一次运行生效。
-          </small>
-        </label>
-        <label className="wa-field" data-settings-level="advanced" htmlFor="wa-compact-timeout">
-          <span>压缩超时</span>
-          <NumberInput
-            id="wa-compact-timeout"
-            key={`compact-timeout:${agent.compactTimeoutSec}:${resetSignal ?? 0}`}
-            required
-            aria-label="压缩超时（秒）"
-            type="number"
-            min={10}
-            max={3_600}
-            defaultValue={agent.compactTimeoutSec}
-            onBlur={(event) => {
-              const compactTimeoutSec = Number.parseInt(event.currentTarget.value, 10);
-              if (Number.isInteger(compactTimeoutSec)) {
-                onAgentChange({ ...agent, compactTimeoutSec });
-              }
-            }}
-          />
-          <small>秒，范围 10–3600，默认 300；单次历史压缩的总时限。大历史/慢模型可调大。</small>
-        </label>
-        <label className="wa-field" data-settings-level="advanced" htmlFor="wa-conversation-limit">
-          <span>每站点会话上限</span>
-          <NumberInput
-            id="wa-conversation-limit"
-            required
-            aria-label="最大会话数"
-            type="number"
-            min={1}
-            max={100_000}
-            value={maxConversationsDraft}
-            onChange={(event) => setMaxConversationsDraft(event.currentTarget.value)}
-            onBlur={async (event) => {
-              const maxConversations = Number.parseInt(event.currentTarget.value, 10);
-              if (!Number.isInteger(maxConversations) || maxConversations < 1) {
-                setMaxConversationsDraft(String(agent.maxConversations));
-                return;
-              }
-              if (maxConversations < agent.maxConversations) {
-                const conversationCount = await onConversationCount();
-                if (
-                  conversationCount > maxConversations &&
-                  !window.confirm(
-                    `当前有 ${conversationCount} 个会话。保存后将立即删除最旧的空闲会话，只保留 ${maxConversations} 个。继续？`,
-                  )
-                ) {
-                  setMaxConversationsDraft(String(agent.maxConversations));
-                  return;
+          </fieldset>
+          <div className="wa-form-grid">
+            <div className="wa-field wa-span-two">
+              <label className="wa-field-label" htmlFor="wa-provider-base-url">
+                API Base
+              </label>
+              <span className="wa-field-control">
+                <input
+                  id="wa-provider-base-url"
+                  aria-label="API Base"
+                  aria-invalid={Boolean(errors.baseUrl)}
+                  data-provider-field="true"
+                  data-provider-site-key="baseUrl"
+                  data-site-draft-pending={
+                    pendingSiteDraftKeys.includes("baseUrl") ? "1" : undefined
+                  }
+                  placeholder={examples.baseUrl}
+                  {...register("baseUrl", { required: true })}
+                />
+                {siteToggle("baseUrl", "API Base")}
+              </span>
+              {errors.baseUrl ? <small role="alert">{errors.baseUrl.message}</small> : null}
+              <small>模型服务的接口地址，从服务商控制台复制完整的根地址。</small>
+            </div>
+            <div className="wa-field wa-span-two">
+              <label className="wa-field-label" htmlFor="wa-provider-api-key">
+                API Key
+              </label>
+              <SecretInput
+                id="wa-provider-api-key"
+                label="API Key"
+                configured={Boolean(profile?.apiKey || getValues("apiKey"))}
+                onClear={clearProviderApiKey}
+                clearLabel="清除 API Key"
+                autoComplete="new-password"
+                data-provider-field="true"
+                data-provider-site-key="apiKey"
+                data-site-draft-pending={pendingSiteDraftKeys.includes("apiKey") ? "1" : undefined}
+                placeholder={
+                  clearApiKey ? "已清除，保存后生效" : profile?.apiKey ? "已配置" : "未配置"
                 }
-              }
-              onAgentChange({ ...agent, maxConversations });
-            }}
-          />
-          <small>当前 origin 最多保存的独立主会话数，默认 10000；调低并触发删除时会先确认。</small>
-        </label>
-        <label className="wa-field" data-settings-level="advanced" htmlFor="wa-history-display">
-          <span>压缩后的历史显示</span>
-          <Select
-            id="wa-history-display"
-            aria-label="压缩后的历史显示"
-            value={agent.historyDisplayMode}
-            onChange={(value) =>
-              onAgentChange({
-                ...agent,
-                historyDisplayMode: value as AgentBehaviorSettings["historyDisplayMode"],
-              })
-            }
-          >
-            <option value="context">模型上下文（推荐）</option>
-            <option value="full">完整历史</option>
-          </Select>
-          <small>模型上下文显示摘要与近期原文；完整历史仍按每批 100 条渐进加载。</small>
-        </label>
-        <label className="wa-field" data-settings-level="advanced">
-          <span>Auto Steering 判断模型</span>
-          <input
-            key={`auto-steering-model:${agent.autoSteeringModel}:${resetSignal ?? 0}`}
-            aria-label="Auto Steering 判断模型（可选）"
-            maxLength={200}
-            defaultValue={agent.autoSteeringModel}
-            placeholder="留空用主模型"
-            onBlur={(event) =>
-              onAgentChange({ ...agent, autoSteeringModel: event.currentTarget.value.trim() })
-            }
-          />
-          <small>对话停止时判断是否继续所用的轻量模型（可选）；留空用主模型。</small>
-        </label>
-        <label className="wa-field" data-settings-level="advanced" htmlFor="wa-auto-steering-limit">
-          <span>Auto Steering 最大连续次数</span>
-          <NumberInput
-            id="wa-auto-steering-limit"
-            key={`auto-steering-limit:${agent.autoSteeringMax}:${resetSignal ?? 0}`}
-            required
-            aria-label="Auto Steering 连续上限"
-            type="number"
-            min={0}
-            max={20}
-            defaultValue={agent.autoSteeringMax}
-            onBlur={(event) => {
-              const autoSteeringMax = Number.parseInt(event.currentTarget.value, 10);
-              if (Number.isInteger(autoSteeringMax)) {
-                onAgentChange({ ...agent, autoSteeringMax });
-              }
-            }}
-          />
-          <small>连续自动模拟用户继续的上限（0 = 禁用），默认 3；超限即停，防无限循环。</small>
-        </label>
-        <label className="wa-field" data-settings-level="advanced">
-          <span>自定义 Auto Steering 提示词</span>
-          <textarea
-            aria-label="Auto Steering 自定义提示词"
-            maxLength={4_000}
-            rows={4}
-            defaultValue={agent.autoSteerPrompt}
-            placeholder="例如：只有完成实现并通过测试后才结束；需要用户决定时停止。"
-            onBlur={(event) =>
-              onAgentChange({ ...agent, autoSteerPrompt: event.currentTarget.value.trim() })
-            }
-          />
-          <small>
-            作为全局默认判断规则；当前会话可用 /auto-steering-prompt 临时覆盖，最多 4000 个字符。
-          </small>
-        </label>
-      </div>
+                {...register("apiKey", {
+                  onChange: () => {
+                    if (clearApiKeyRef.current) {
+                      clearApiKeyRef.current = false;
+                      setClearApiKey(false);
+                    }
+                  },
+                })}
+              >
+                {siteToggle("apiKey", "API Key", true)}
+              </SecretInput>
+            </div>
+            <div className="wa-field wa-span-two">
+              <label className="wa-field-label" htmlFor="wa-provider-model">
+                主模型
+              </label>
+              <span className="wa-field-control">
+                <input
+                  id="wa-provider-model"
+                  aria-label="主模型"
+                  aria-invalid={Boolean(errors.model)}
+                  data-provider-field="true"
+                  data-provider-site-key="model"
+                  data-site-draft-pending={pendingSiteDraftKeys.includes("model") ? "1" : undefined}
+                  placeholder={examples.model}
+                  {...register("model", { required: true })}
+                />
+                {siteToggle("model", "主模型")}
+              </span>
+              <small>示例仅说明格式，请填写服务商提供的地址与模型 ID。</small>
+            </div>
+            <div className="wa-provider-actions">
+              <button
+                type="button"
+                className="wa-outline-command"
+                disabled={testing}
+                aria-busy={testing}
+                data-busy-label=""
+                onClick={() => void test()}
+              >
+                {testing ? "测试中…" : "测试连接"}
+              </button>
+              {testStatus ? (
+                <output
+                  className={`wa-provider-test-result ${
+                    testStatus.startsWith("连接成功") ? "is-ok" : "is-error"
+                  }`}
+                  role={testStatus.startsWith("连接成功") ? "status" : "alert"}
+                >
+                  {testStatus}
+                </output>
+              ) : null}
+            </div>
+            <div className="wa-field wa-span-two" data-settings-level="advanced">
+              <label className="wa-field-label" htmlFor="wa-provider-custom-headers">
+                LLM 自定义 Headers
+              </label>
+              <div className="wa-field-control">
+                <SecretTextarea
+                  id="wa-provider-custom-headers"
+                  label="LLM 自定义 Headers"
+                  aria-invalid={Boolean(errors.customHeaders)}
+                  rows={4}
+                  spellCheck={false}
+                  data-provider-field="true"
+                  data-provider-site-key="customHeaders"
+                  data-site-draft-pending={
+                    pendingSiteDraftKeys.includes("customHeaders") ? "1" : undefined
+                  }
+                  placeholder={'{"x-api-version":"2024-01-01"}'}
+                  {...register("customHeaders")}
+                />
+                {siteToggle("customHeaders", "LLM 自定义 Headers")}
+                {errors.customHeaders ? (
+                  <small role="alert">{errors.customHeaders.message}</small>
+                ) : null}
+                <small>
+                  JSON 对象，最多 32 项；可覆盖默认的
+                  x-session-id（空字符串关闭）。不允许鉴权与浏览器管理字段。仅保存在本地。
+                </small>
+              </div>
+            </div>
+            <div className="wa-field" data-settings-level="advanced">
+              <label className="wa-field-label" htmlFor="wa-provider-translation-model">
+                翻译模型（可选）
+              </label>
+              <span className="wa-field-control">
+                <input
+                  id="wa-provider-translation-model"
+                  aria-label="翻译模型（可选）"
+                  data-provider-field="true"
+                  data-provider-site-key="translationModel"
+                  data-site-draft-pending={
+                    pendingSiteDraftKeys.includes("translationModel") ? "1" : undefined
+                  }
+                  placeholder="留空则与主模型相同"
+                  {...register("translationModel")}
+                />
+                {siteToggle("translationModel", "翻译模型（可选）")}
+              </span>
+            </div>
+            <div className="wa-field" data-settings-level="advanced">
+              <label className="wa-field-label" htmlFor="wa-provider-vision-model">
+                视觉模型（可选）
+              </label>
+              <span className="wa-field-control">
+                <input
+                  id="wa-provider-vision-model"
+                  aria-label="视觉模型（可选）"
+                  data-provider-field="true"
+                  data-provider-site-key="visionModel"
+                  data-site-draft-pending={
+                    pendingSiteDraftKeys.includes("visionModel") ? "1" : undefined
+                  }
+                  placeholder="留空则截图直接内联给主模型"
+                  {...register("visionModel")}
+                />
+                {siteToggle("visionModel", "视觉模型（可选）")}
+              </span>
+              <small>主模型不支持图片时配置，截图将先由视觉模型解读。</small>
+            </div>
+            <fieldset className="wa-field wa-span-two wa-search-settings" aria-label="联网搜索">
+              <legend>联网搜索（可选）</legend>
+              <div className="wa-settings-shell-density">
+                {(
+                  [
+                    ["tavily", "Tavily"],
+                    ["brave", "Brave"],
+                    ["anysearch", "AnySearch"],
+                    ["searxng", "SearXNG"],
+                  ] as const
+                ).map(([value, label]) => (
+                  <label key={value}>
+                    <input
+                      type="radio"
+                      name="wa-provider-search"
+                      value={value}
+                      checked={searchDraft.provider === value}
+                      onChange={() => {
+                        const next = { ...searchDraft, provider: value };
+                        setSearchDraft(next);
+                        onSearchSave(next);
+                      }}
+                    />
+                    {label}
+                  </label>
+                ))}
+              </div>
+              {searchDraft.provider === "searxng" ? (
+                <input
+                  aria-label="SearXNG 地址"
+                  value={searchDraft.endpoint}
+                  placeholder="https://searx.example"
+                  onChange={(event) =>
+                    setSearchDraft({ ...searchDraft, endpoint: event.currentTarget.value })
+                  }
+                  onBlur={() => flushSearch()}
+                />
+              ) : (
+                <small>
+                  默认 {defaultSearchEndpoint(searchDraft.provider as WebSearchProviderId)}
+                </small>
+              )}
+              <SecretInput
+                id="wa-provider-search-api-key"
+                label="搜索 API Key"
+                autoComplete="new-password"
+                configured={Boolean(searchDraft.apiKey)}
+                value={searchDraft.apiKey}
+                placeholder={searchDraft.provider === "searxng" ? "可选" : "未配置"}
+                onChange={(event) =>
+                  setSearchDraft({ ...searchDraft, apiKey: event.currentTarget.value })
+                }
+                onBlur={() => flushSearch()}
+              />
+              <div className="wa-provider-actions">
+                <button
+                  type="button"
+                  className="wa-outline-command"
+                  disabled={testingSearch}
+                  onClick={() => {
+                    setTestingSearch(true);
+                    setSearchStatus(undefined);
+                    void new ConfigurableWebSearch({
+                      provider: searchDraft.provider,
+                      apiKey: searchDraft.apiKey,
+                      endpoint: searchDraft.endpoint,
+                    })
+                      .test()
+                      .then((result) => setSearchStatus(`搜索可用（${result.latencyMs}ms）`))
+                      .catch(() => setSearchStatus("搜索测试失败，请检查地址和密钥"))
+                      .finally(() => setTestingSearch(false));
+                  }}
+                >
+                  {testingSearch ? "测试中…" : "测试搜索"}
+                </button>
+                {searchStatus ? (
+                  <output className={searchStatus.startsWith("搜索可用") ? "is-ok" : "is-error"}>
+                    {searchStatus}
+                  </output>
+                ) : null}
+              </div>
+              <small>任选一种。AnySearch 可填多个 Key，限流时轮换。仅保存在本地。</small>
+            </fieldset>
+            {advancedFields}
+          </div>
+        </>
+      )}
       {errors.root ? (
         <p className="wa-form-error" role="alert">
           {errors.root.message}
@@ -884,6 +1258,7 @@ export function NativeProviderSettings({
   profile?: ProviderProfile;
   onSave(profile: ProviderProfile): void;
 }) {
+  const sidepanel = useSettingsDesign();
   const {
     draft: profileName,
     setDraft: setProfileName,
@@ -896,8 +1271,28 @@ export function NativeProviderSettings({
     },
   });
 
+  if (sidepanel)
+    return (
+      <div data-settings-section="native-provider" data-settings-level="advanced">
+        <SettingsGroup title="服务商配置">
+          <SettingsField label="配置名称">
+            <input
+              aria-label="配置名称"
+              value={profileName}
+              disabled={profile === undefined}
+              onChange={(event) => setProfileName(event.currentTarget.value)}
+              onBlur={flushProfileName}
+            />
+          </SettingsField>
+        </SettingsGroup>
+      </div>
+    );
   return (
-    <section className="wa-settings-section" data-settings-section="native-provider">
+    <section
+      className="wa-settings-section"
+      data-settings-section="native-provider"
+      data-settings-level={sidepanel ? "advanced" : undefined}
+    >
       <details className="wa-advanced-settings">
         <summary>Chrome Provider 高级设置</summary>
         <div className="wa-form-grid">

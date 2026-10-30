@@ -26,10 +26,11 @@ test("WP8-B accessibility: all production buttons have an accessible name", () =
   assert.strictEqual(result.passed, true);
   assert.strictEqual(
     result.totalButtons,
-    // R3-B: 317 → 318. Add title/history and target-chip buttons, move continue into overflow,
-    // and remove the former target-strip switch/return buttons. All branches remain named.
-    318,
-    "Expected exactly 318 buttons across src and entrypoints",
+    // R3B2 redesign: provider actions +3, secret header clear +1, shared row +1,
+    // search/navigation/results +5, replacing the two old toolbar buttons: 318 → 326.
+    // Keep the zero-missing-name assertion and the exact count gate.
+    326,
+    "Expected exactly 326 buttons across src and entrypoints",
   );
 });
 
