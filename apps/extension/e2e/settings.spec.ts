@@ -158,16 +158,20 @@ test("keeps the complete settings flow aligned at options widths", async ({
 // viewport slices as well as the existing section screenshot, so their lower
 // content is compared on Linux without changing the unverified macOS baselines.
 async function expectNarrowSectionSlices(page: Page, name: string, sectionKey: string) {
-  const body = page.locator(".wa-settings-body");
+  const body = page.locator(".wa-set-scroll");
   const bounds = await body.evaluate((element, key) => {
     const section = element.querySelector<HTMLElement>(`[data-settings-section="${key}"]`);
-    const discovery = element.querySelector<HTMLElement>(".wa-settings-discovery");
+    const discovery = element.closest(".wa-set-layout")?.querySelector<HTMLElement>(".wa-set-top");
     if (!section || !discovery) throw new Error(`Missing narrow settings section: ${key}`);
     const bodyRect = element.getBoundingClientRect();
-    const sectionRect = section.getBoundingClientRect();
+    const range = document.createRange();
+    range.selectNodeContents(section);
+    const box = section.getBoundingClientRect();
+    const sectionRect = box.height ? box : range.getBoundingClientRect();
     const start = sectionRect.top - bodyRect.top + element.scrollTop;
     const end = sectionRect.bottom - bodyRect.top + element.scrollTop;
-    const stickyHeight = discovery.getBoundingClientRect().height;
+    // The new top lives outside the scroll container and does not reduce its visible height.
+    const stickyHeight = Math.max(0, discovery.getBoundingClientRect().bottom - bodyRect.top);
     const step = element.clientHeight - stickyHeight - 100;
     if (step <= 0) throw new Error("Settings viewport is too small for overlapping screenshots");
     const first = Math.max(0, Math.floor(start - stickyHeight - 8));
@@ -185,10 +189,15 @@ async function expectNarrowSectionSlices(page: Page, name: string, sectionKey: s
     }, offset);
     const visible = await body.evaluate((element, key) => {
       const section = element.querySelector<HTMLElement>(`[data-settings-section="${key}"]`);
-      const discovery = element.querySelector<HTMLElement>(".wa-settings-discovery");
+      const discovery = element
+        .closest(".wa-set-layout")
+        ?.querySelector<HTMLElement>(".wa-set-top");
       if (!section || !discovery) throw new Error(`Missing narrow settings section: ${key}`);
       const bodyRect = element.getBoundingClientRect();
-      const sectionRect = section.getBoundingClientRect();
+      const range = document.createRange();
+      range.selectNodeContents(section);
+      const box = section.getBoundingClientRect();
+      const sectionRect = box.height ? box : range.getBoundingClientRect();
       return {
         top: Math.max(
           sectionRect.top - bodyRect.top + element.scrollTop,
@@ -283,7 +292,7 @@ test("keeps every settings section in the narrow side panel", async ({ extension
         }
         if (category === "概览") {
           const statusTops = await sidepanel
-            .locator(".wa-status-grid > div")
+            .locator(".wa-set-page > .wa-set-group:first-child .wa-set-row")
             .evaluateAll((items) =>
               items.map((item) => Math.round(item.getBoundingClientRect().top)),
             );
@@ -292,15 +301,13 @@ test("keeps every settings section in the narrow side panel", async ({ extension
         if (category === "模型") {
           const geometry = await sidepanel.evaluate(() => {
             const root = document.querySelector<HTMLElement>("#root")?.shadowRoot ?? document;
-            const label = root.querySelector<HTMLElement>(
-              ".wa-provider-form .wa-field > :is(.wa-field-label, span:first-child)",
-            );
-            const control = root.querySelector<HTMLElement>(
-              ".wa-provider-form .wa-field > input, .wa-provider-form .wa-field > .wa-secret-input",
-            );
+            const field = root.querySelector(".wa-provider-form .wa-set-field");
+            const label = field?.querySelector(".wa-set-field-head > label");
+            const control = field?.querySelector(".wa-set-seg,input,.wa-secret-input");
+            if (!label || !control) throw new Error("Missing redesigned provider field");
             return {
-              labelTop: Math.round(label?.getBoundingClientRect().top ?? 0),
-              controlTop: Math.round(control?.getBoundingClientRect().top ?? 0),
+              labelTop: Math.round(label.getBoundingClientRect().top),
+              controlTop: Math.round(control.getBoundingClientRect().top),
             };
           });
           expect(geometry.controlTop).toBeGreaterThan(geometry.labelTop);

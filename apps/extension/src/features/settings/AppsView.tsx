@@ -1,7 +1,8 @@
 import type { AppsConnectionSummary } from "@web-assist/contracts";
 import { useEffect, useRef, useState } from "react";
-
 import { type AppsSource, chromeAppsSource } from "../apps/source";
+import { SecretInput } from "./SecretInput";
+import { SettingsField, SettingsGroup, SettingsRow, useSettingsDesign } from "./SettingsDesign";
 
 function isAuthorizationCancelled(error: unknown): boolean {
   if (!error || typeof error !== "object") return false;
@@ -22,6 +23,7 @@ function isAuthorizationCancelled(error: unknown): boolean {
 }
 
 export function AppsView({ source = chromeAppsSource }: { source?: AppsSource }) {
+  const sidepanel = useSettingsDesign();
   const [connections, setConnections] = useState<AppsConnectionSummary[]>([]);
   const [defaultConnectionId, setDefaultConnectionId] = useState<string | null>(null);
   const [profileId, setProfileId] = useState("");
@@ -125,6 +127,141 @@ export function AppsView({ source = chromeAppsSource }: { source?: AppsSource })
       .finally(() => setBusy(false));
   };
 
+  if (sidepanel)
+    return (
+      <SettingsGroup
+        title="Apps 连接"
+        section="apps-runtime"
+        note={
+          serverBroker
+            ? "Drive OAuth 由 Server 托管，凭据只保存在扩展后台。"
+            : "连接凭据只保存在扩展后台。"
+        }
+      >
+        <SettingsField label="Profile ID" id="wa-apps-profile">
+          <input
+            id="wa-apps-profile"
+            value={profileId}
+            onChange={(event) => setProfileId(event.currentTarget.value)}
+          />
+        </SettingsField>
+        <SettingsField label="OAuth Client ID" id="wa-apps-client">
+          <input
+            id="wa-apps-client"
+            value={clientId}
+            onChange={(event) => setClientId(event.currentTarget.value)}
+          />
+        </SettingsField>
+        <SecretInput
+          id="wa-apps-secret"
+          label="OAuth Client 密钥"
+          value={clientSecret}
+          onChange={(event) => setClientSecret(event.currentTarget.value)}
+        />
+        <SettingsField label="Redirect URI" id="wa-apps-redirect">
+          <input
+            id="wa-apps-redirect"
+            value={redirectUri}
+            onChange={(event) => setRedirectUri(event.currentTarget.value)}
+          />
+        </SettingsField>
+        <SettingsRow title="OAuth profile">
+          <button className="wa-set-btn" type="button" disabled={busy} onClick={saveProfile}>
+            保存 profile
+          </button>
+        </SettingsRow>
+        <SettingsRow
+          title="Google Drive"
+          description={serverBroker ? "通过托管 Server 授权" : "使用当前 OAuth profile 授权"}
+        >
+          <button
+            className="wa-set-btn"
+            type="button"
+            disabled={busy || (!serverBroker && !profileId)}
+            onClick={() => connectDrive("file")}
+          >
+            连接 Google Drive
+          </button>
+        </SettingsRow>
+        {authorizing && serverBroker ? (
+          <SettingsRow title="正在授权">
+            <button
+              className="wa-set-btn"
+              type="button"
+              disabled={cancelRequested}
+              onClick={cancelDriveAuthorization}
+            >
+              {cancelRequested ? "取消中" : "取消授权"}
+            </button>
+          </SettingsRow>
+        ) : null}
+        <ul className="wa-set-connections" aria-label="Apps 连接列表">
+          {connections.map((connection) => (
+            <li key={connection.id}>
+              <SettingsRow
+                title={connection.label}
+                description={`${connection.status}${connection.id === defaultConnectionId ? " · 默认 Drive" : ""}`}
+              >
+                <button
+                  className="wa-set-btn"
+                  type="button"
+                  onClick={() => {
+                    void source.disconnect(connection.id).then(reload);
+                  }}
+                >
+                  断开
+                </button>
+              </SettingsRow>
+              {connection.appId === "google-drive" && connection.status !== "disconnected" ? (
+                <SettingsRow title="默认 Drive">
+                  <button
+                    className="wa-set-btn"
+                    type="button"
+                    disabled={busy || connection.id === defaultConnectionId}
+                    onClick={() => {
+                      setBusy(true);
+                      setError(undefined);
+                      void source
+                        .setDefaultDriveConnectionId(connection.id)
+                        .then(() => {
+                          setDefaultConnectionId(connection.id);
+                          setMessage("默认 Drive 连接已更新");
+                        })
+                        .catch(() => setError("默认 Drive 连接更新失败"))
+                        .finally(() => setBusy(false));
+                    }}
+                  >
+                    设为默认
+                  </button>
+                </SettingsRow>
+              ) : null}
+              {connection.appId === "google-drive" && connection.status === "reauth_required" ? (
+                <SettingsRow title="完整文件管理">
+                  <button
+                    className="wa-set-btn"
+                    type="button"
+                    disabled={busy || (!serverBroker && !profileId)}
+                    onClick={() => connectDrive("full", connection.id)}
+                  >
+                    重新授权完整文件管理
+                  </button>
+                </SettingsRow>
+              ) : null}
+            </li>
+          ))}
+        </ul>
+        {message || error ? (
+          <SettingsRow
+            title="连接状态"
+            description={
+              <span role={error ? "alert" : "status"} title={error ?? message}>
+                {error ?? message}
+              </span>
+            }
+          />
+        ) : null}
+      </SettingsGroup>
+    );
   return (
     <section className="wa-service-block" data-settings-section="apps-runtime">
       <header className="wa-section-heading">

@@ -5,6 +5,26 @@ import { ActionMenu } from "./ActionMenu";
 
 afterEach(cleanup);
 describe("ActionMenu", () => {
+  it("suppresses pointer/programmatic rings until keyboard navigation", async () => {
+    render(
+      <ActionMenu label="更多">
+        <button type="button">操作</button>
+      </ActionMenu>,
+    );
+    const trigger = screen.getByRole("button", { name: "更多" });
+    fireEvent.pointerDown(trigger);
+    fireEvent.click(trigger);
+    const menu = screen.getByRole("menu");
+    expect(menu).toHaveClass("wa-pointer-focus");
+    fireEvent.click(screen.getByRole("menuitem"));
+    await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
+    expect(trigger).toHaveFocus();
+    expect(trigger).toHaveClass("wa-pointer-focus");
+    fireEvent.keyDown(trigger, { key: "ArrowDown" });
+    expect(screen.getByRole("menu")).not.toHaveClass("wa-pointer-focus");
+    fireEvent.keyDown(screen.getByRole("menuitem"), { key: "Escape" });
+    expect(trigger).not.toHaveClass("wa-pointer-focus");
+  });
   it("skips disabled actions, supports arrows and returns Escape focus", async () => {
     render(
       <ActionMenu label="会话操作">

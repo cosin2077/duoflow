@@ -123,7 +123,13 @@ function CollapsibleAssistantContent({
       const lineHeight = Number.parseFloat(getComputedStyle(content).lineHeight) || 22;
       const nextMaxHeight = lineHeight * 5 + 2;
       setMaxHeight((current) => (current === nextMaxHeight ? current : nextMaxHeight));
-      setLong(!streaming && message.content.length > 0 && content.scrollHeight > nextMaxHeight);
+      const range = content.ownerDocument.createRange();
+      range.selectNodeContents(content);
+      const height =
+        typeof range.getBoundingClientRect === "function"
+          ? range.getBoundingClientRect().height
+          : content.scrollHeight;
+      setLong(!streaming && message.content.length > 0 && height > nextMaxHeight);
     };
     measure();
     const resize = typeof ResizeObserver === "undefined" ? undefined : new ResizeObserver(measure);
@@ -181,6 +187,7 @@ function CollapsibleAssistantContent({
           disabled={saving}
           onClick={() => void changeCollapsed()}
         >
+          <span>{collapsed ? "展开长消息" : "收起长消息"}</span>
           {collapsed ? (
             <ChevronDown aria-hidden="true" size={14} />
           ) : (

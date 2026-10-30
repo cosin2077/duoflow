@@ -1,9 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { z } from "zod";
 import { createChromeRpcClient } from "../../platform/messaging/client";
+import { useSettingsDesign } from "./SettingsDesign";
 
 const CollectionSchema = z.object({ raw: z.string(), revision: z.string() }).strict();
 export function SkillGuidesEditor({ siteKey }: { siteKey?: string }) {
+  const sidepanel = useSettingsDesign();
   const rpc = useMemo(() => createChromeRpcClient(), []);
   const [collections, setCollections] = useState<
     Record<"global" | "site", { raw: string; revision: string }>
@@ -71,10 +73,12 @@ export function SkillGuidesEditor({ siteKey }: { siteKey?: string }) {
   };
   return (
     <>
-      <div className="wa-extension-block-title">
-        <strong>Skills · 流程指南</strong>
-        <span className="wa-extension-count">草稿与发布</span>
-      </div>
+      {!sidepanel ? (
+        <div className="wa-extension-block-title">
+          <strong>Skills · 流程指南</strong>
+          <span className="wa-extension-count">草稿与发布</span>
+        </div>
+      ) : null}
       <div className="wa-extension-hint">
         组合能力的步骤、前置条件与成功判据。Agent通过manage_skills创建草稿、检查和发布；流程变更后需重新发布。保存仅替换Skills，保留Tools。
       </div>
@@ -104,7 +108,7 @@ export function SkillGuidesEditor({ siteKey }: { siteKey?: string }) {
             {drafts[scope] !== collections[scope].raw ? (
               <button
                 type="button"
-                className="wa-settings-button"
+                className={sidepanel ? "wa-set-btn" : "wa-settings-button"}
                 disabled={
                   busy ||
                   (scope === "site" && !site) ||
@@ -127,7 +131,7 @@ export function SkillGuidesEditor({ siteKey }: { siteKey?: string }) {
       {status ? (
         <button
           type="button"
-          className="wa-settings-button"
+          className={sidepanel ? "wa-set-btn" : "wa-settings-button"}
           disabled={busy}
           onClick={() => {
             if (

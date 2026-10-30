@@ -1,9 +1,9 @@
 import { Database, Download, FileWarning, Upload } from "lucide-react";
 import { useState } from "react";
-
 import { type BackupSource, createChromeBackupSource } from "../backup/source";
 import { createChromeDiagnosticSource, type DiagnosticSource } from "../diagnostics/source";
 import { SecretInput } from "./SecretInput";
+import { SettingsField, SettingsSection, useSettingsDesign } from "./SettingsDesign";
 
 function formatBytes(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
@@ -18,6 +18,7 @@ export function DataSettingsView({
   source?: BackupSource;
   diagnosticsSource?: DiagnosticSource;
 }) {
+  const sidepanel = useSettingsDesign();
   const [passphrase, setPassphrase] = useState("");
   const [file, setFile] = useState<File>();
   const [status, setStatus] = useState<string>();
@@ -36,34 +37,51 @@ export function DataSettingsView({
   const backupSource = () => source ?? createChromeBackupSource();
   const diagnosticSource = () => diagnosticsSource ?? createChromeDiagnosticSource();
   return (
-    <div className="wa-service-block wa-data-service">
-      <header>
-        <span>03</span>
-        <div>
-          <h2>数据与备份</h2>
-          <p>IndexedDB 保存完整会话、运行审计、批注和产物。</p>
-        </div>
-      </header>
-      <label className="wa-field" htmlFor="wa-local-backup-password">
-        <span>备份密码</span>
+    <SettingsSection
+      className="wa-service-block wa-data-service"
+      title="数据与备份"
+      note={sidepanel ? "加密备份保存配置、会话与产物。" : undefined}
+      heading={
+        <header>
+          <span>03</span>
+          <div>
+            <h2>数据与备份</h2>
+            <p>IndexedDB 保存完整会话、运行审计、批注和产物。</p>
+          </div>
+        </header>
+      }
+    >
+      <SettingsField
+        label="备份密码"
+        id="wa-local-backup-password"
+        optionsTag="label"
+        optionsClassName="wa-field"
+      >
         <SecretInput
+          bare
           id="wa-local-backup-password"
           label="备份密码"
           autoComplete="new-password"
           value={passphrase}
           onChange={(event) => setPassphrase(event.currentTarget.value)}
         />
-      </label>
-      <label className="wa-field">
-        <span>选择加密备份文件</span>
+      </SettingsField>
+      <SettingsField
+        label="选择加密备份文件"
+        id="wa-datasettingsview-1"
+        optionsTag="label"
+        optionsClassName="wa-field"
+      >
         <input
+          id="wa-datasettingsview-1"
           type="file"
           accept=".webassist,application/json"
           onChange={(event) => setFile(event.currentTarget.files?.[0])}
         />
-      </label>
+      </SettingsField>
       <div className="wa-data-actions">
         <button
+          className={sidepanel ? "wa-set-btn" : undefined}
           type="button"
           onClick={() =>
             run(async () => {
@@ -76,6 +94,7 @@ export function DataSettingsView({
           导出加密备份
         </button>
         <button
+          className={sidepanel ? "wa-set-btn" : undefined}
           type="button"
           onClick={() =>
             run(async () => {
@@ -89,6 +108,7 @@ export function DataSettingsView({
           导入备份
         </button>
         <button
+          className={sidepanel ? "wa-set-btn" : undefined}
           type="button"
           onClick={() =>
             run(async () => {
@@ -101,6 +121,7 @@ export function DataSettingsView({
           查看存储占用
         </button>
         <button
+          className={sidepanel ? "wa-set-btn" : undefined}
           type="button"
           onClick={() =>
             run(async () => {
@@ -115,6 +136,6 @@ export function DataSettingsView({
       </div>
       {status ? <p role="status">{status}</p> : null}
       {error ? <p role="alert">{error}</p> : null}
-    </div>
+    </SettingsSection>
   );
 }

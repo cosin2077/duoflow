@@ -54,9 +54,12 @@ import {
 import { ReflectionSettings } from "./ReflectionSettings";
 import { ServerView } from "./ServerView";
 import { SettingsCloseConfirmation } from "./SettingsCloseConfirmation";
+import { SettingsDesignContext, SettingsGroup, SettingsSection } from "./SettingsDesign";
 import { SettingsHeader } from "./SettingsHeader";
+import { SettingsOverview } from "./SettingsOverview";
 import { SharedStoreManagerView } from "./SharedStoreManagerView";
 import { ShortcutsView } from "./ShortcutsView";
+import { SidePanelSettingsLayout } from "./SidePanelSettingsLayout";
 import { chromeSettingsSource, type SettingsSource } from "./source";
 import { TrajectoryView } from "./TrajectoryView";
 
@@ -196,7 +199,6 @@ export function SettingsView({
   const [activeCategory, setActiveCategory] = useState(
     initialCategory ?? (surface === "sidepanel" ? "model" : "overview"),
   );
-  const [sidepanelToolsOpen, setSidepanelToolsOpen] = useState(false);
   const [runtimeTaskSummary, setRuntimeTaskSummary] = useState<RuntimeTaskSummary>({
     count: 0,
     enabledCount: 0,
@@ -337,11 +339,17 @@ export function SettingsView({
       section.dataset.settingsCategory = category;
       const units = [
         ...section.querySelectorAll<HTMLElement>(
-          '[data-settings-level="advanced"],.wa-field,.wa-switch-line,.wa-toggle-row,.wa-runtime-task-list > li,.wa-service-block',
+          '[data-settings-level="advanced"],.wa-set-field,.wa-field,.wa-switch-line,.wa-toggle-row,.wa-runtime-task-list > li,.wa-service-block',
         ),
-      ].filter((unit) => !unit.parentElement?.closest(".wa-field,.wa-switch-line,.wa-toggle-row"));
+      ].filter(
+        (unit) =>
+          !unit.parentElement?.closest(".wa-set-field,.wa-field,.wa-switch-line,.wa-toggle-row"),
+      );
       if (!query) {
-        section.hidden = surface === "sidepanel" && category !== activeCategory;
+        section.hidden =
+          surface === "sidepanel" &&
+          (category !== activeCategory ||
+            (section.dataset.settingsLevel === "advanced" && !showAdvanced));
         for (const unit of units) {
           unit.hidden = unit.dataset.settingsLevel === "advanced" && !showAdvanced;
         }
@@ -601,538 +609,600 @@ export function SettingsView({
     !pendingSiteDrafts.systemPrompt &&
     !error;
   const hideQuietSave = surface === "sidepanel" && saveQuiet;
-  return (
-    <main
-      ref={closeDialogRef}
-      className={`wa-surface wa-settings-view wa-settings-${surface}`}
-      data-settings-density={settings.agent.settingsDensity}
-      onFocusCapture={(event) => {
-        if (isSettingsEditor(event.target)) editing.current = true;
-      }}
-      onBlurCapture={(event) => {
-        if (blurTimer.current !== undefined) window.clearTimeout(blurTimer.current);
-        const blurredTarget = event.target;
-        blurTimer.current = window.setTimeout(() => {
-          blurTimer.current = undefined;
-          // `document.activeElement` is the ShadowRoot host when settings are
-          // mounted inside the extension's open Shadow DOM. Walk through the
-          // open roots so an editor that is still focused is not overwritten
-          // by a cross-tab settings update.
-          const activeElement = deepActiveElement(document);
-          if (
-            isSettingsEditor(activeElement) &&
-            settingsFlow.current?.contains(activeElement) &&
-            activeElement !== blurredTarget
-          ) {
-            return;
-          }
-          editing.current = false;
-          const queued = queuedExternalSettings.current;
-          if (queued === undefined || saving.current) return;
-          queuedExternalSettings.current = undefined;
-          settingsRef.current = queued;
-          setSettings(queued);
-          setFormResetRevision((revision) => revision + 1);
-        }, 0);
-      }}
-    >
-      {closeConfirmation ? (
-        <SettingsCloseConfirmation
-          onCancel={() => {
-            closeAfterSave.current = false;
-            setCloseConfirmation(false);
-          }}
-          onConfirm={() => {
-            if (pendingSaves.current.size > 0) closeAfterSave.current = true;
-            else onCloseRef.current?.();
-          }}
-          onDontRemind={rememberClosePreference}
-          onRetry={rememberClosePreference}
-          saving={saveState === "saving"}
-          error={closePreferenceError}
-          retryAvailable={closeRetryAvailable}
-          canRemember={!hasInvalidSettings}
-        />
-      ) : null}
-      <PageToastViewport
-        toasts={toasts}
-        onDismiss={(id) => setToasts((current) => dismissPageToast(current, id))}
-      />
-      <div className="wa-settings-card">
-        <SettingsHeader
+  const settingsContent = (
+    <div className="wa-settings-flow" ref={settingsFlow}>
+      <header className="wa-settings-group" data-settings-group="basic">
+        <h2>基础</h2>
+        <small>先把模型配好、选好外观，就可以开始使用。</small>
+      </header>
+      {surface === "sidepanel" ? (
+        <SettingsOverview
+          settings={settings}
+          loaded={settingsLoaded}
+          runtimeLabel={runtimeTaskSummaryLabel(runtimeTaskSummary)}
           version={extensionVersion()}
-          surface={surface}
-          {...(onClose === undefined ? {} : { onClose })}
+          onNavigate={setActiveCategory}
         />
-        <footer
-          className={`wa-save-footer is-${
-            hasInvalidSettings
-              ? "invalid"
-              : saveState === "error"
-                ? "error"
-                : pendingSiteDrafts.provider || pendingSiteDrafts.systemPrompt
-                  ? "pending"
-                  : saveState
-          }`}
-          role="status"
-          hidden={hideQuietSave}
-        >
-          <span className="wa-save-dot" aria-hidden="true" />
-          <span className="wa-save-copy">
-            {hasInvalidSettings
-              ? "配置存在无效字段，请修正后保存"
-              : saveState === "error"
-                ? "部分更改未保存"
-                : pendingSiteDrafts.provider || pendingSiteDrafts.systemPrompt
-                  ? "编辑中，失焦后保存"
-                  : saveState === "saving"
-                    ? "正在保存更改"
-                    : saveState === "saved"
-                      ? "所有更改已保存"
-                      : "更改会自动保存"}
+      ) : (
+        <ConfigurationStatus settings={settings} loaded={settingsLoaded} />
+      )}
+      <section
+        className="wa-settings-section"
+        aria-labelledby="provider-title"
+        data-settings-section="provider"
+      >
+        <header className="wa-section-heading">
+          <WebAssistIcon name="cube" aria-hidden="true" />
+          <h2 id="provider-title">模型与 API</h2>
+          <span className={profile ? "wa-status-pill is-ready" : "wa-status-pill"}>
+            {profile ? "已配置" : "未配置"}
           </span>
-          {error ? <strong role="alert">{error}</strong> : null}
-        </footer>
-        <div className="wa-settings-body">
-          <section
-            className="wa-settings-card wa-extension-master-card"
-            aria-label="Web Assist 运行状态"
-          >
-            <div className="wa-capability-row wa-extension-master">
-              <label className="wa-capability-copy" htmlFor="wa-extension-enabled">
-                <strong>
-                  {settings.agent.extensionEnabled ? "Web Assist 已启用" : "Web Assist 已关闭"}
-                </strong>
-                <span>关闭后不注入页面、不响应快捷键</span>
-              </label>
-              <label className="wa-switch" htmlFor="wa-extension-enabled">
-                <input
-                  id="wa-extension-enabled"
-                  type="checkbox"
-                  role="switch"
-                  aria-label="启用 Web Assist"
-                  aria-checked={settings.agent.extensionEnabled}
-                  checked={settings.agent.extensionEnabled}
-                  onChange={(event) => {
-                    const agent = AgentBehaviorSettingsSchema.parse({
-                      ...settingsRef.current.agent,
-                      extensionEnabled: event.currentTarget.checked,
-                    });
-                    save({ ...settingsRef.current, agent }, settingsSource.saveAgent(agent));
-                  }}
-                />
-                <span className="wa-switch-track" aria-hidden="true" />
-              </label>
-            </div>
-          </section>
-          <div className="wa-settings-discovery">
+        </header>
+        <ProviderForm
+          {...(profile === undefined ? {} : { profile })}
+          agent={settings.agent}
+          onTest={(nextProfile) => settingsSource.testProvider(nextProfile)}
+          search={settings.services.search}
+          onSearchSave={(search) => saveServices({ search })}
+          onConversationCount={() => settingsSource.countConversations()}
+          resetSignal={formResetRevision}
+          {...(siteKey === undefined ? {} : { siteKey })}
+          {...(siteOverride === undefined ? {} : { siteOverride })}
+          onSiteOverrideChange={(nextOverride, effectiveProfile) =>
+            commitProvider(effectiveProfile, nextOverride)
+          }
+          onPendingSiteDraftChange={(pending) =>
+            setPendingSiteDrafts((current) => ({ ...current, provider: pending }))
+          }
+          onAgentChange={(agent) => {
+            const next = agent;
+            save({ ...settings, agent: next }, settingsSource.saveAgent(next));
+          }}
+          onSave={(nextProfile) => {
+            return saveProviderProfile(nextProfile);
+          }}
+        />
+      </section>
+      <PanelAppearanceView
+        agent={settings.agent}
+        resetSignal={formResetRevision}
+        onChange={(patch) => {
+          const next = { ...settingsRef.current.agent, ...patch };
+          save({ ...settingsRef.current, agent: next }, settingsSource.saveAgent(next));
+        }}
+      />
+      <header className="wa-settings-group" data-settings-group="behavior">
+        <h2>行为</h2>
+        <small>权限、快捷键与任务执行方式。</small>
+      </header>
+      <PermissionsView
+        capabilities={settings.capabilities}
+        permissions={settings.permissions}
+        agent={settings.agent}
+        enhancedControlAvailability={permissionAvailability.enhancedControl}
+        onCapabilitiesChange={(capabilities) =>
+          save({ ...settings, capabilities }, settingsSource.saveCapabilities(capabilities))
+        }
+        onPermissionChange={savePermission}
+        onAgentChange={(agent) => {
+          const next = agent;
+          save({ ...settings, agent: next }, settingsSource.saveAgent(next));
+        }}
+      />
+      <ShortcutsView
+        settings={settings.shortcuts}
+        agent={settings.agent}
+        resetSignal={formResetRevision}
+        {...(siteKey === undefined ? {} : { siteKey })}
+        onSave={(shortcuts) =>
+          save({ ...settings, shortcuts }, settingsSource.saveShortcuts(shortcuts))
+        }
+        onAgentChange={(agent) => {
+          const next = agent;
+          save({ ...settings, agent: next }, settingsSource.saveAgent(next));
+        }}
+      />
+      <ConversationExportView
+        agent={settings.agent}
+        onAgentChange={(agent) => {
+          const next = agent;
+          save({ ...settingsRef.current, agent: next }, settingsSource.saveAgent(next));
+        }}
+      />
+      <ReflectionSettings />
+      <SettingsSection
+        className="wa-settings-section"
+        aria-labelledby="runtime-title"
+        data-settings-section="runtime"
+        title="定时任务"
+        heading={
+          <header className="wa-section-heading">
+            <WebAssistIcon name="clock" aria-hidden="true" />
+            <h2 id="runtime-title">定时任务</h2>
+            <span className="wa-status-pill">{runtimeTaskSummaryLabel(runtimeTaskSummary)}</span>
+          </header>
+        }
+      >
+        {surface === "sidepanel" && runtimeTaskSummary.count === 0 ? (
+          <p className="wa-set-empty-row">暂无定时任务</p>
+        ) : null}
+        <RuntimeTasksView source={runtimeTaskSource} onSummaryChange={setRuntimeTaskSummary} />
+        <div className="wa-info-band wa-runtime-help">
+          <WebAssistIcon name="messageSquare" aria-hidden="true" />
+          <span>
             {surface === "sidepanel" ? (
-              <div className="wa-sidepanel-settings-tools">
-                <button
-                  type="button"
-                  className="wa-sidepanel-tools-toggle"
-                  aria-expanded={sidepanelToolsOpen}
-                  aria-controls="wa-sidepanel-settings-tools"
-                  onClick={() => setSidepanelToolsOpen((current) => !current)}
-                >
-                  <WebAssistIcon name="search" aria-hidden="true" />
-                  <span>搜索和布局</span>
-                </button>
-                {onOpenFullSettings ? (
-                  <button
-                    type="button"
-                    className="wa-sidepanel-full-settings"
-                    onClick={() => {
-                      void Promise.resolve()
-                        .then(onOpenFullSettings)
-                        .catch(() => setError("无法打开完整设置，请重试"));
-                    }}
-                  >
-                    完整设置
-                  </button>
-                ) : null}
-              </div>
-            ) : null}
-            {surface === "sidepanel" && !sidepanelToolsOpen ? null : (
-              <div
-                className="wa-settings-toolbar"
-                {...(surface === "sidepanel" ? { id: "wa-sidepanel-settings-tools" } : {})}
+              "任务随网页运行，浏览器重开后按策略补偿。"
+            ) : (
+              <>
+                任务由 Runtime 插件或页面 API
+                创建；浏览器关闭且没有匹配页面时不会后台执行，重新打开后按任务策略补偿。
+              </>
+            )}
+          </span>
+        </div>
+      </SettingsSection>
+      <BrowserControlView
+        permission={settings.permissions.browserControl}
+        availability={permissionAvailability.browserControl}
+        onChange={(enabled) => savePermission("browserControl", enabled)}
+      />
+      <PageSourceControlView
+        permission={settings.permissions.pageSource}
+        availability={permissionAvailability.pageSource}
+        onChange={(enabled) => savePermission("pageSource", enabled)}
+      />
+      <PageExtensionsView
+        permission={settings.permissions.pageExtensions}
+        availability={permissionAvailability.pageExtensions}
+        onChange={(enabled) => savePermission("pageExtensions", enabled)}
+      />
+      <header className="wa-settings-group" data-settings-group="advanced">
+        <h2>高级</h2>
+        <small>自定义扩展、服务与诊断选项；默认设置已经够用。</small>
+      </header>
+      <TrajectoryView
+        settings={settings}
+        {...(initialTrajectoryConversationId === undefined
+          ? {}
+          : { initialConversationId: initialTrajectoryConversationId })}
+        initialManagerOpen={initialTrajectoryManagerOpen}
+        onAgentChange={(agent) => {
+          const next = agent;
+          save({ ...settingsRef.current, agent: next }, settingsSource.saveAgent(next));
+        }}
+      />
+      <ExtensionsView
+        settings={settings.extensions}
+        {...(siteOrigin === undefined ? {} : { siteOrigin })}
+        {...(initialExtensionSection === undefined
+          ? {}
+          : { initialSection: initialExtensionSection })}
+        resetSignal={formResetRevision}
+        {...(siteKey === undefined ? {} : { siteKey })}
+        onSave={(extensions) =>
+          save(
+            { ...settings, extensions },
+            settingsSource.saveExtensions(extensions, settings.extensions),
+          )
+        }
+      />
+      <SettingsSection
+        className="wa-settings-section"
+        aria-labelledby="services-title"
+        data-settings-section="services"
+        title="服务与备份"
+        groupedChildren
+        heading={
+          <header className="wa-section-heading">
+            <WebAssistIcon name="server" aria-hidden="true" />
+            <h2 id="services-title">服务与备份</h2>
+          </header>
+        }
+      >
+        <div className="wa-service-stack">
+          <AppsView />
+          <ServerView
+            settings={settings.services.server}
+            archive={settings.services.archive}
+            resetSignal={formResetRevision}
+            {...(serverSource === undefined ? {} : { source: serverSource })}
+            remoteControlEnabled={settings.permissions.remoteControl.enabled}
+            remoteClientName={settings.permissions.remoteControl.clientName}
+            onRemoteControlChange={(enabled) => savePermission("remoteControl", enabled)}
+            onRemoteClientNameChange={(clientName) => {
+              const permissions: PermissionSettings = {
+                ...settings.permissions,
+                remoteControl: { ...settings.permissions.remoteControl, clientName },
+              };
+              save({ ...settings, permissions }, settingsSource.savePermissions(permissions));
+            }}
+            onSave={(server) => saveServices({ server })}
+            onArchiveChange={(archive) => saveServices({ archive })}
+            onRestore={(restored) => {
+              saveSequence.current += 1;
+              settingsRef.current = restored;
+              setSettings(restored);
+              setFormResetRevision((revision) => revision + 1);
+              setSaveState("saved");
+              setError(undefined);
+            }}
+          />
+          <DriveView
+            variant="shared"
+            settings={settings.services.drive}
+            resetSignal={formResetRevision}
+            onSave={(drive) => saveServices({ drive })}
+            onRestore={async () => {
+              const restored = await settingsSource.load();
+              saveSequence.current += 1;
+              settingsRef.current = restored;
+              setSettings(restored);
+              setFormResetRevision((revision) => revision + 1);
+              setSaveState("saved");
+              setError(undefined);
+            }}
+          />
+          <SharedStoreManagerView />
+        </div>
+      </SettingsSection>
+      <NativeProviderSettings
+        {...(profile === undefined ? {} : { profile })}
+        onSave={(nextProfile) => {
+          void saveProviderProfile(nextProfile);
+        }}
+      />
+      <NativePermissionsView
+        permissions={settings.permissions}
+        permissionAvailability={permissionAvailability}
+        agent={settings.agent}
+        onPermissionChange={savePermission}
+        onAgentChange={(agent) => {
+          const next = agent;
+          save({ ...settings, agent: next }, settingsSource.saveAgent(next));
+        }}
+      />
+      <SettingsSection
+        title="Chrome 原生服务、数据与诊断"
+        groupedChildren
+        heading={null}
+        className="wa-settings-section"
+        aria-label="Chrome 原生服务、数据与诊断"
+        data-settings-section="native-services"
+      >
+        {surface === "sidepanel" ? (
+          <>
+            <SettingsGroup title="Native Companion">
+              <CompanionHostField
+                settings={settings.services.companion}
+                resetSignal={formResetRevision}
+                onSave={(companion) => saveServices({ companion })}
+              />
+              <CompanionView hostName={settings.services.companion.hostName} />
+            </SettingsGroup>
+            <DriveView
+              settings={settings.services.drive}
+              resetSignal={formResetRevision}
+              onSave={(drive) => saveServices({ drive })}
+            />
+            <DataSettingsView />
+          </>
+        ) : (
+          <>
+            <details className="wa-capability-advanced">
+              <summary>Chrome 原生服务、数据与诊断</summary>
+              <details
+                className="wa-service-block wa-service-disclosure"
+                open={companionOpen}
+                onToggle={(event) => setCompanionOpen(event.currentTarget.open)}
               >
-                <label className="wa-settings-search-wrap">
-                  <span className="wa-sr-only">搜索设置</span>
-                  <WebAssistIcon name="search" aria-hidden="true" />
-                  <input
-                    type="search"
-                    aria-label="搜索设置"
-                    placeholder="搜索设置"
-                    value={settingsQuery}
-                    onChange={(event) => setSettingsQuery(event.currentTarget.value)}
-                  />
-                </label>
-                <label className="wa-settings-advanced-control">
-                  <input
-                    type="checkbox"
-                    aria-label="显示高级选项"
-                    checked={showAdvanced}
-                    onChange={(event) => {
-                      const next = event.currentTarget.checked;
-                      showAdvancedDirty.current = true;
-                      setShowAdvanced(next);
-                      const agent = AgentBehaviorSettingsSchema.parse({
-                        ...settingsRef.current.agent,
-                        showAdvancedSettings: next,
-                      });
-                      save(
-                        { ...settingsRef.current, agent },
-                        settingsSource.saveAgent(agent),
-                        true,
-                      );
-                    }}
-                  />
-                  <span>显示高级</span>
-                </label>
-                <fieldset className="wa-density-toolbar">
-                  <legend className="wa-sr-only">设置布局</legend>
-                  {(
-                    [
-                      ["compact", "紧凑"],
-                      ["medium", "中等"],
-                      ["spacious", "宽松"],
-                    ] as const
-                  ).map(([value, label]) => (
-                    <button
-                      key={value}
-                      type="button"
-                      aria-pressed={settings.agent.settingsDensity === value}
-                      onClick={() => {
+                <summary>
+                  <span>
+                    <strong>Native Companion</strong>
+                    <small>本地文件、系统 TTS、加密备份与浏览器外后台能力</small>
+                  </span>
+                  <span className="wa-status-pill">
+                    {settings.permissions.companion.enabled ? "已授权" : "未授权"}
+                  </span>
+                </summary>
+                <div className="wa-service-body">
+                  <div className="wa-service-companion-grid">
+                    <CompanionHostField
+                      settings={settings.services.companion}
+                      resetSignal={formResetRevision}
+                      onSave={(companion) => saveServices({ companion })}
+                    />
+                    <CompanionView hostName={settings.services.companion.hostName} />
+                  </div>
+                </div>
+              </details>
+              <DriveView
+                settings={settings.services.drive}
+                resetSignal={formResetRevision}
+                onSave={(drive) => saveServices({ drive })}
+              />
+              <DataSettingsView />
+            </details>
+          </>
+        )}
+      </SettingsSection>
+      {surface !== "sidepanel" ? <AboutView version={extensionVersion()} /> : null}
+    </div>
+  );
+  return (
+    <SettingsDesignContext value={surface === "sidepanel"}>
+      <main
+        ref={closeDialogRef}
+        className={`wa-surface wa-settings-view wa-settings-${surface}`}
+        data-settings-density={settings.agent.settingsDensity}
+        onFocusCapture={(event) => {
+          if (isSettingsEditor(event.target)) editing.current = true;
+        }}
+        onBlurCapture={(event) => {
+          if (blurTimer.current !== undefined) window.clearTimeout(blurTimer.current);
+          const blurredTarget = event.target;
+          blurTimer.current = window.setTimeout(() => {
+            blurTimer.current = undefined;
+            // `document.activeElement` is the ShadowRoot host when settings are
+            // mounted inside the extension's open Shadow DOM. Walk through the
+            // open roots so an editor that is still focused is not overwritten
+            // by a cross-tab settings update.
+            const activeElement = deepActiveElement(document);
+            if (
+              isSettingsEditor(activeElement) &&
+              settingsFlow.current?.contains(activeElement) &&
+              activeElement !== blurredTarget
+            ) {
+              return;
+            }
+            editing.current = false;
+            const queued = queuedExternalSettings.current;
+            if (queued === undefined || saving.current) return;
+            queuedExternalSettings.current = undefined;
+            settingsRef.current = queued;
+            setSettings(queued);
+            setFormResetRevision((revision) => revision + 1);
+          }, 0);
+        }}
+      >
+        {closeConfirmation ? (
+          <SettingsCloseConfirmation
+            onCancel={() => {
+              closeAfterSave.current = false;
+              setCloseConfirmation(false);
+            }}
+            onConfirm={() => {
+              if (pendingSaves.current.size > 0) closeAfterSave.current = true;
+              else onCloseRef.current?.();
+            }}
+            onDontRemind={rememberClosePreference}
+            onRetry={rememberClosePreference}
+            saving={saveState === "saving"}
+            error={closePreferenceError}
+            retryAvailable={closeRetryAvailable}
+            canRemember={!hasInvalidSettings}
+          />
+        ) : null}
+        <PageToastViewport
+          toasts={toasts}
+          onDismiss={(id) => setToasts((current) => dismissPageToast(current, id))}
+        />
+        <div className="wa-settings-card">
+          <SettingsHeader
+            version={extensionVersion()}
+            surface={surface}
+            {...(onClose === undefined ? {} : { onClose })}
+          />
+          <footer
+            className={`wa-save-footer is-${
+              hasInvalidSettings
+                ? "invalid"
+                : saveState === "error"
+                  ? "error"
+                  : pendingSiteDrafts.provider || pendingSiteDrafts.systemPrompt
+                    ? "pending"
+                    : saveState
+            }`}
+            role="status"
+            hidden={surface === "sidepanel" || hideQuietSave}
+          >
+            <span className="wa-save-dot" aria-hidden="true" />
+            <span className="wa-save-copy">
+              {hasInvalidSettings
+                ? "配置存在无效字段，请修正后保存"
+                : saveState === "error"
+                  ? "部分更改未保存"
+                  : pendingSiteDrafts.provider || pendingSiteDrafts.systemPrompt
+                    ? "编辑中，失焦后保存"
+                    : saveState === "saving"
+                      ? "正在保存更改"
+                      : saveState === "saved"
+                        ? "所有更改已保存"
+                        : "更改会自动保存"}
+            </span>
+            {error ? <strong role="alert">{error}</strong> : null}
+          </footer>
+          {surface === "sidepanel" ? (
+            <SidePanelSettingsLayout
+              flow={settingsFlow}
+              category={activeCategory}
+              onCategory={setActiveCategory}
+              extensionEnabled={settings.agent.extensionEnabled}
+              onEnabled={(extensionEnabled) => {
+                const agent = AgentBehaviorSettingsSchema.parse({
+                  ...settingsRef.current.agent,
+                  extensionEnabled,
+                });
+                save({ ...settingsRef.current, agent }, settingsSource.saveAgent(agent));
+              }}
+              showAdvanced={showAdvanced}
+              onAdvanced={(showAdvancedSettings) => {
+                showAdvancedDirty.current = true;
+                setShowAdvanced(showAdvancedSettings);
+                const agent = AgentBehaviorSettingsSchema.parse({
+                  ...settingsRef.current.agent,
+                  showAdvancedSettings,
+                });
+                save({ ...settingsRef.current, agent }, settingsSource.saveAgent(agent), true);
+              }}
+              onOpenFullSettings={onOpenFullSettings}
+              onError={(text) =>
+                setToasts((current) =>
+                  upsertPageToast(current, {
+                    id: "settings-open-error",
+                    title: text,
+                    kind: "error",
+                  }),
+                )
+              }
+            >
+              {settingsContent}
+            </SidePanelSettingsLayout>
+          ) : (
+            <div className="wa-settings-body">
+              <section
+                className="wa-settings-card wa-extension-master-card"
+                aria-label="Web Assist 运行状态"
+              >
+                <div className="wa-capability-row wa-extension-master">
+                  <label className="wa-capability-copy" htmlFor="wa-extension-enabled">
+                    <strong>
+                      {settings.agent.extensionEnabled ? "Web Assist 已启用" : "Web Assist 已关闭"}
+                    </strong>
+                    <span>关闭后不注入页面、不响应快捷键</span>
+                  </label>
+                  <label className="wa-switch" htmlFor="wa-extension-enabled">
+                    <input
+                      id="wa-extension-enabled"
+                      type="checkbox"
+                      role="switch"
+                      aria-label="启用 Web Assist"
+                      aria-checked={settings.agent.extensionEnabled}
+                      checked={settings.agent.extensionEnabled}
+                      onChange={(event) => {
                         const agent = AgentBehaviorSettingsSchema.parse({
-                          ...settings.agent,
-                          settingsDensity: value,
+                          ...settingsRef.current.agent,
+                          extensionEnabled: event.currentTarget.checked,
                         });
-                        save({ ...settings, agent }, settingsSource.saveAgent(agent));
+                        save({ ...settingsRef.current, agent }, settingsSource.saveAgent(agent));
+                      }}
+                    />
+                    <span className="wa-switch-track" aria-hidden="true" />
+                  </label>
+                </div>
+              </section>
+              <div className="wa-settings-discovery">
+                <div className="wa-settings-toolbar">
+                  <label className="wa-settings-search-wrap">
+                    <span className="wa-sr-only">搜索设置</span>
+                    <WebAssistIcon name="search" aria-hidden="true" />
+                    <input
+                      type="search"
+                      aria-label="搜索设置"
+                      placeholder="搜索设置"
+                      value={settingsQuery}
+                      onChange={(event) => setSettingsQuery(event.currentTarget.value)}
+                    />
+                  </label>
+                  <label className="wa-settings-advanced-control">
+                    <input
+                      type="checkbox"
+                      aria-label="显示高级选项"
+                      checked={showAdvanced}
+                      onChange={(event) => {
+                        const next = event.currentTarget.checked;
+                        showAdvancedDirty.current = true;
+                        setShowAdvanced(next);
+                        const agent = AgentBehaviorSettingsSchema.parse({
+                          ...settingsRef.current.agent,
+                          showAdvancedSettings: next,
+                        });
+                        save(
+                          { ...settingsRef.current, agent },
+                          settingsSource.saveAgent(agent),
+                          true,
+                        );
+                      }}
+                    />
+                    <span>显示高级</span>
+                  </label>
+                  <fieldset className="wa-density-toolbar">
+                    <legend className="wa-sr-only">设置布局</legend>
+                    {(
+                      [
+                        ["compact", "紧凑"],
+                        ["medium", "中等"],
+                        ["spacious", "宽松"],
+                      ] as const
+                    ).map(([value, label]) => (
+                      <button
+                        key={value}
+                        type="button"
+                        aria-pressed={settings.agent.settingsDensity === value}
+                        onClick={() => {
+                          const agent = AgentBehaviorSettingsSchema.parse({
+                            ...settings.agent,
+                            settingsDensity: value,
+                          });
+                          save({ ...settings, agent }, settingsSource.saveAgent(agent));
+                        }}
+                      >
+                        {label}
+                      </button>
+                    ))}
+                  </fieldset>
+                </div>
+                <nav className="wa-settings-category-nav" aria-label="设置分类">
+                  {settingsCategories.map(([key, label]) => (
+                    <button
+                      key={key}
+                      type="button"
+                      aria-current={activeCategory === key ? "true" : "false"}
+                      onFocus={(event) =>
+                        event.currentTarget.scrollIntoView?.({
+                          block: "nearest",
+                          inline: "nearest",
+                        })
+                      }
+                      onClick={(event) => {
+                        event.currentTarget.scrollIntoView?.({
+                          block: "nearest",
+                          inline: "nearest",
+                        });
+                        setSettingsQuery("");
+                        setActiveCategory(key);
+                        queueMicrotask(() => {
+                          const flow = settingsFlow.current;
+                          const body = flow?.closest<HTMLElement>(".wa-settings-body");
+                          const section = flow?.querySelector<HTMLElement>(
+                            `[data-settings-category="${key}"]`,
+                          );
+                          // Review 1.10: land on the section heading, below the sticky search/category bar.
+                          const sticky = body?.querySelector<HTMLElement>(".wa-settings-discovery");
+                          if (section && sticky) {
+                            section.style.scrollMarginTop = `${sticky.offsetHeight + 12}px`;
+                          }
+                          if (typeof section?.scrollIntoView === "function") {
+                            section.scrollIntoView({
+                              block: "start",
+                              behavior: "instant",
+                            });
+                          }
+                        });
                       }}
                     >
                       {label}
                     </button>
                   ))}
-                </fieldset>
+                </nav>
               </div>
-            )}
-            <nav className="wa-settings-category-nav" aria-label="设置分类">
-              {settingsCategories.map(([key, label]) => (
-                <button
-                  key={key}
-                  type="button"
-                  aria-current={activeCategory === key ? "true" : "false"}
-                  onClick={() => {
-                    setSettingsQuery("");
-                    setActiveCategory(key);
-                    queueMicrotask(() => {
-                      const flow = settingsFlow.current;
-                      const body = flow?.closest<HTMLElement>(".wa-settings-body");
-                      if (surface === "sidepanel" && body) body.scrollTop = 0;
-                      const section = flow?.querySelector<HTMLElement>(
-                        `[data-settings-category="${key}"]`,
-                      );
-                      // Review 1.10: land on the section heading, below the sticky search/category bar.
-                      const sticky = body?.querySelector<HTMLElement>(".wa-settings-discovery");
-                      if (section && sticky) {
-                        section.style.scrollMarginTop = `${sticky.offsetHeight + 12}px`;
-                      }
-                      if (
-                        surface !== "sidepanel" &&
-                        typeof section?.scrollIntoView === "function"
-                      ) {
-                        section.scrollIntoView({
-                          block: "start",
-                          behavior: "instant",
-                        });
-                      }
-                    });
-                  }}
-                >
-                  {label}
-                </button>
-              ))}
-            </nav>
-          </div>
-          <p ref={settingsSearchEmpty} className="wa-settings-search-empty" hidden>
-            没有匹配的设置
-          </p>
-          <div className="wa-settings-flow" ref={settingsFlow}>
-            <header className="wa-settings-group" data-settings-group="basic">
-              <h2>基础</h2>
-              <small>先把模型配好、选好外观，就可以开始使用。</small>
-            </header>
-            <ConfigurationStatus settings={settings} loaded={settingsLoaded} />
-            <section
-              className="wa-settings-section"
-              aria-labelledby="provider-title"
-              data-settings-section="provider"
-            >
-              <header className="wa-section-heading">
-                <WebAssistIcon name="cube" aria-hidden="true" />
-                <h2 id="provider-title">模型与 API</h2>
-                <span className={profile ? "wa-status-pill is-ready" : "wa-status-pill"}>
-                  {profile ? "已配置" : "未配置"}
-                </span>
-              </header>
-              <ProviderForm
-                {...(profile === undefined ? {} : { profile })}
-                agent={settings.agent}
-                onTest={(nextProfile) => settingsSource.testProvider(nextProfile)}
-                search={settings.services.search}
-                onSearchSave={(search) => saveServices({ search })}
-                onConversationCount={() => settingsSource.countConversations()}
-                resetSignal={formResetRevision}
-                {...(siteKey === undefined ? {} : { siteKey })}
-                {...(siteOverride === undefined ? {} : { siteOverride })}
-                onSiteOverrideChange={(nextOverride, effectiveProfile) =>
-                  commitProvider(effectiveProfile, nextOverride)
-                }
-                onPendingSiteDraftChange={(pending) =>
-                  setPendingSiteDrafts((current) => ({ ...current, provider: pending }))
-                }
-                onAgentChange={(agent) => {
-                  const next = agent;
-                  save({ ...settings, agent: next }, settingsSource.saveAgent(next));
-                }}
-                onSave={(nextProfile) => {
-                  return saveProviderProfile(nextProfile);
-                }}
-              />
-            </section>
-            <PanelAppearanceView
-              agent={settings.agent}
-              resetSignal={formResetRevision}
-              onChange={(patch) => {
-                const next = { ...settingsRef.current.agent, ...patch };
-                save({ ...settingsRef.current, agent: next }, settingsSource.saveAgent(next));
-              }}
-            />
-            <header className="wa-settings-group" data-settings-group="behavior">
-              <h2>行为</h2>
-              <small>权限、快捷键与任务执行方式。</small>
-            </header>
-            <PermissionsView
-              capabilities={settings.capabilities}
-              permissions={settings.permissions}
-              agent={settings.agent}
-              enhancedControlAvailability={permissionAvailability.enhancedControl}
-              onCapabilitiesChange={(capabilities) =>
-                save({ ...settings, capabilities }, settingsSource.saveCapabilities(capabilities))
-              }
-              onPermissionChange={savePermission}
-              onAgentChange={(agent) => {
-                const next = agent;
-                save({ ...settings, agent: next }, settingsSource.saveAgent(next));
-              }}
-            />
-            <ShortcutsView
-              settings={settings.shortcuts}
-              agent={settings.agent}
-              resetSignal={formResetRevision}
-              {...(siteKey === undefined ? {} : { siteKey })}
-              onSave={(shortcuts) =>
-                save({ ...settings, shortcuts }, settingsSource.saveShortcuts(shortcuts))
-              }
-              onAgentChange={(agent) => {
-                const next = agent;
-                save({ ...settings, agent: next }, settingsSource.saveAgent(next));
-              }}
-            />
-            <ConversationExportView
-              agent={settings.agent}
-              onAgentChange={(agent) => {
-                const next = agent;
-                save({ ...settingsRef.current, agent: next }, settingsSource.saveAgent(next));
-              }}
-            />
-            <ReflectionSettings />
-            <section
-              className="wa-settings-section"
-              aria-labelledby="runtime-title"
-              data-settings-section="runtime"
-            >
-              <header className="wa-section-heading">
-                <WebAssistIcon name="clock" aria-hidden="true" />
-                <h2 id="runtime-title">定时任务</h2>
-                <span className="wa-status-pill">
-                  {runtimeTaskSummaryLabel(runtimeTaskSummary)}
-                </span>
-              </header>
-              <RuntimeTasksView
-                source={runtimeTaskSource}
-                onSummaryChange={setRuntimeTaskSummary}
-              />
-              <div className="wa-info-band wa-runtime-help">
-                <WebAssistIcon name="messageSquare" aria-hidden="true" />
-                <span>
-                  任务由 Runtime 插件或页面 API
-                  创建；浏览器关闭且没有匹配页面时不会后台执行，重新打开后按任务策略补偿。
-                </span>
-              </div>
-            </section>
-            <BrowserControlView
-              permission={settings.permissions.browserControl}
-              availability={permissionAvailability.browserControl}
-              onChange={(enabled) => savePermission("browserControl", enabled)}
-            />
-            <PageSourceControlView
-              permission={settings.permissions.pageSource}
-              availability={permissionAvailability.pageSource}
-              onChange={(enabled) => savePermission("pageSource", enabled)}
-            />
-            <PageExtensionsView
-              permission={settings.permissions.pageExtensions}
-              availability={permissionAvailability.pageExtensions}
-              onChange={(enabled) => savePermission("pageExtensions", enabled)}
-            />
-            <header className="wa-settings-group" data-settings-group="advanced">
-              <h2>高级</h2>
-              <small>自定义扩展、服务与诊断选项；默认设置已经够用。</small>
-            </header>
-            <TrajectoryView
-              settings={settings}
-              {...(initialTrajectoryConversationId === undefined
-                ? {}
-                : { initialConversationId: initialTrajectoryConversationId })}
-              initialManagerOpen={initialTrajectoryManagerOpen}
-              onAgentChange={(agent) => {
-                const next = agent;
-                save({ ...settingsRef.current, agent: next }, settingsSource.saveAgent(next));
-              }}
-            />
-            <ExtensionsView
-              settings={settings.extensions}
-              {...(siteOrigin === undefined ? {} : { siteOrigin })}
-              {...(initialExtensionSection === undefined
-                ? {}
-                : { initialSection: initialExtensionSection })}
-              resetSignal={formResetRevision}
-              {...(siteKey === undefined ? {} : { siteKey })}
-              onSave={(extensions) =>
-                save(
-                  { ...settings, extensions },
-                  settingsSource.saveExtensions(extensions, settings.extensions),
-                )
-              }
-            />
-            <section
-              className="wa-settings-section"
-              aria-labelledby="services-title"
-              data-settings-section="services"
-            >
-              <header className="wa-section-heading">
-                <WebAssistIcon name="server" aria-hidden="true" />
-                <h2 id="services-title">服务与备份</h2>
-              </header>
-              <div className="wa-service-stack">
-                <AppsView />
-                <ServerView
-                  settings={settings.services.server}
-                  archive={settings.services.archive}
-                  resetSignal={formResetRevision}
-                  {...(serverSource === undefined ? {} : { source: serverSource })}
-                  remoteControlEnabled={settings.permissions.remoteControl.enabled}
-                  remoteClientName={settings.permissions.remoteControl.clientName}
-                  onRemoteControlChange={(enabled) => savePermission("remoteControl", enabled)}
-                  onRemoteClientNameChange={(clientName) => {
-                    const permissions: PermissionSettings = {
-                      ...settings.permissions,
-                      remoteControl: { ...settings.permissions.remoteControl, clientName },
-                    };
-                    save({ ...settings, permissions }, settingsSource.savePermissions(permissions));
-                  }}
-                  onSave={(server) => saveServices({ server })}
-                  onArchiveChange={(archive) => saveServices({ archive })}
-                  onRestore={(restored) => {
-                    saveSequence.current += 1;
-                    settingsRef.current = restored;
-                    setSettings(restored);
-                    setFormResetRevision((revision) => revision + 1);
-                    setSaveState("saved");
-                    setError(undefined);
-                  }}
-                />
-                <DriveView
-                  variant="shared"
-                  settings={settings.services.drive}
-                  resetSignal={formResetRevision}
-                  onSave={(drive) => saveServices({ drive })}
-                  onRestore={async () => {
-                    const restored = await settingsSource.load();
-                    saveSequence.current += 1;
-                    settingsRef.current = restored;
-                    setSettings(restored);
-                    setFormResetRevision((revision) => revision + 1);
-                    setSaveState("saved");
-                    setError(undefined);
-                  }}
-                />
-                <SharedStoreManagerView />
-              </div>
-            </section>
-            <NativeProviderSettings
-              {...(profile === undefined ? {} : { profile })}
-              onSave={(nextProfile) => {
-                void saveProviderProfile(nextProfile);
-              }}
-            />
-            <NativePermissionsView
-              permissions={settings.permissions}
-              permissionAvailability={permissionAvailability}
-              agent={settings.agent}
-              onPermissionChange={savePermission}
-              onAgentChange={(agent) => {
-                const next = agent;
-                save({ ...settings, agent: next }, settingsSource.saveAgent(next));
-              }}
-            />
-            <section
-              className="wa-settings-section"
-              aria-label="Chrome 原生服务、数据与诊断"
-              data-settings-section="native-services"
-            >
-              <details className="wa-capability-advanced">
-                <summary>Chrome 原生服务、数据与诊断</summary>
-                <details
-                  className="wa-service-block wa-service-disclosure"
-                  open={companionOpen}
-                  onToggle={(event) => setCompanionOpen(event.currentTarget.open)}
-                >
-                  <summary>
-                    <span>
-                      <strong>Native Companion</strong>
-                      <small>本地文件、系统 TTS、加密备份与浏览器外后台能力</small>
-                    </span>
-                    <span className="wa-status-pill">
-                      {settings.permissions.companion.enabled ? "已授权" : "未授权"}
-                    </span>
-                  </summary>
-                  <div className="wa-service-body">
-                    <div className="wa-service-companion-grid">
-                      <CompanionHostField
-                        settings={settings.services.companion}
-                        resetSignal={formResetRevision}
-                        onSave={(companion) => saveServices({ companion })}
-                      />
-                      <CompanionView hostName={settings.services.companion.hostName} />
-                    </div>
-                  </div>
-                </details>
-                <DriveView
-                  settings={settings.services.drive}
-                  resetSignal={formResetRevision}
-                  onSave={(drive) => saveServices({ drive })}
-                />
-                <DataSettingsView />
-              </details>
-            </section>
-            <AboutView version={extensionVersion()} />
-          </div>
+              <p ref={settingsSearchEmpty} className="wa-settings-search-empty" hidden>
+                没有匹配的设置
+              </p>
+              {settingsContent}
+            </div>
+          )}
         </div>
-      </div>
-    </main>
+      </main>
+    </SettingsDesignContext>
   );
 }

@@ -3,11 +3,13 @@ import {
   type ExtensionSettings,
   ExtensionSettingsSchema,
 } from "@web-assist/contracts";
-import { useRef, useState } from "react";
+import { type ReactNode, type Ref, useId, useRef, useState } from "react";
 import { preferredScrollBehavior } from "../../platform/ui/reduced-motion";
 import { WebAssistIcon } from "../chat/WebAssistIcon";
 import { buildCustomToolApproval, customToolApprovalSummary } from "./custom-tool-approval";
 import { LifecycleHooksView } from "./LifecycleHooksView";
+import { SettingsGroup, SettingsRow, SettingsSection, useSettingsDesign } from "./SettingsDesign";
+import { SettingsSelect } from "./SettingsSelect";
 import { SkillGuidesEditor } from "./SkillGuidesEditor";
 import { useDebouncedCommit } from "./use-debounced-commit";
 
@@ -82,6 +84,7 @@ export function ExtensionsView({
   onSave(settings: ExtensionSettings): void;
   resetSignal?: number;
 }) {
+  const sidepanel = useSettingsDesign();
   const siteLabel = siteKey ?? "当前网页";
   const memorySiteKey = siteKey ? new URL(`https://${siteKey}`).hostname : undefined;
   const [approvalResetRevision, setApprovalResetRevision] = useState(0);
@@ -134,11 +137,11 @@ export function ExtensionsView({
     resetSignal: (resetSignal ?? 0) * 1_000_000 + approvalResetRevision,
   });
   const [activeSection, setActiveSection] = useState<ExtensionSection>(initialSection ?? "tools");
-  const promptRef = useRef<HTMLDivElement>(null);
-  const toolsRef = useRef<HTMLDivElement>(null);
-  const skillsRef = useRef<HTMLDivElement>(null);
+  const promptRef = useRef<HTMLElement>(null);
+  const toolsRef = useRef<HTMLElement>(null);
+  const skillsRef = useRef<HTMLElement>(null);
   const scriptsRef = useRef<HTMLDivElement>(null);
-  const memoryRef = useRef<HTMLDivElement>(null);
+  const memoryRef = useRef<HTMLElement>(null);
   const sectionRefs = {
     prompt: promptRef,
     tools: toolsRef,
@@ -171,42 +174,74 @@ export function ExtensionsView({
     });
   };
   return (
-    <section
+    <SettingsSection
       className="wa-settings-section"
       aria-labelledby="extensions-title"
       data-settings-section="extensions"
+      title="自定义扩展"
+      groupedChildren={sidepanel}
+      note={
+        sidepanel
+          ? "仅保存可信脚本，执行受权限和中止规则约束；长期记忆可由 Agent 追加或在此编辑。"
+          : undefined
+      }
+      heading={
+        <header className="wa-section-heading">
+          <WebAssistIcon name="puzzle" aria-hidden="true" />
+          <h2 id="extensions-title">自定义扩展</h2>
+        </header>
+      }
     >
-      <header className="wa-section-heading">
-        <WebAssistIcon name="puzzle" aria-hidden="true" />
-        <h2 id="extensions-title">自定义扩展</h2>
-      </header>
-      <nav className="wa-settings-tabs" aria-label="扩展配置导航">
-        {(
-          [
-            ["tools", "Tools"],
-            ["skills", "Skills"],
-            ["prompt", "System Prompt"],
-            ["scripts", "JS 脚本"],
-            ["memory", "记忆"],
-          ] as const
-        ).map(([section, label]) => (
-          <button
-            key={section}
-            type="button"
-            aria-current={activeSection === section ? "location" : undefined}
-            onClick={() => navigate(section)}
-          >
-            {label}
-          </button>
-        ))}
-      </nav>
+      {sidepanel ? (
+        <SettingsGroup>
+          <SettingsRow title="扩展类型">
+            <SettingsSelect
+              ariaLabel="扩展配置导航"
+              triggerClassName="wa-set-select"
+              value={activeSection}
+              options={[
+                { value: "tools", label: "Tools" },
+                { value: "skills", label: "Skills" },
+                { value: "prompt", label: "System Prompt" },
+                { value: "scripts", label: "JS 脚本" },
+                { value: "memory", label: "记忆" },
+              ]}
+              onChange={(value) => navigate(value as ExtensionSection)}
+            />
+          </SettingsRow>
+        </SettingsGroup>
+      ) : (
+        <>
+          {" "}
+          <nav className="wa-settings-tabs" aria-label="扩展配置导航">
+            {(
+              [
+                ["tools", "Tools"],
+                ["skills", "Skills"],
+                ["prompt", "System Prompt"],
+                ["scripts", "JS 脚本"],
+                ["memory", "记忆"],
+              ] as const
+            ).map(([section, label]) => (
+              <button
+                key={section}
+                type="button"
+                aria-current={activeSection === section ? "location" : undefined}
+                onClick={() => navigate(section)}
+              >
+                {label}
+              </button>
+            ))}
+          </nav>
+        </>
+      )}
       {siteKey && Object.hasOwn(draft.systemPromptOverrides, siteKey) ? (
         <div className="wa-hint" role="note">
           历史本站替代指令：{draft.systemPromptOverrides[siteKey]}
           。编辑本站指令将迁移为全局与本站叠加。
         </div>
       ) : null}
-      <div ref={promptRef} id="wa-extension-prompt" className="wa-extension-block">
+      <ExtensionBlock ref={promptRef} id="wa-extension-prompt" title="用户指令">
         <div className="wa-extension-grid">
           <label className="wa-extension-field">
             <span>全局用户指令</span>
@@ -239,12 +274,19 @@ export function ExtensionsView({
             />
           </label>
         </div>
-      </div>
-      <div ref={toolsRef} id="wa-extension-tools" className="wa-extension-block">
-        <div className="wa-extension-block-title">
-          <strong>Tools · 具名可调用能力</strong>
-          <span className="wa-extension-count">下一次Agent run生效</span>
-        </div>
+      </ExtensionBlock>
+      <ExtensionBlock
+        ref={toolsRef}
+        id="wa-extension-tools"
+        title="Tools"
+        badge="下一次 Agent run 生效"
+      >
+        {!sidepanel ? (
+          <div className="wa-extension-block-title">
+            <strong>Tools · 具名可调用能力</strong>
+            <span className="wa-extension-count">下一次Agent run生效</span>
+          </div>
+        ) : null}
         <div className="wa-extension-hint">
           JS implementation 属于 Tool 实现。Agent 通过 manage_tools 读取与管理；保存这里仅替换
           Tools，保留现有 Skills。执行自定义 Tool 前，请先在 Chrome
@@ -270,21 +312,32 @@ export function ExtensionsView({
             onBlur={flush}
           />
         </div>
-      </div>
-      <div ref={skillsRef} id="wa-extension-skills" className="wa-extension-block">
+      </ExtensionBlock>
+      <ExtensionBlock
+        ref={skillsRef}
+        id="wa-extension-skills"
+        title="Skills · 流程指南"
+        badge="草稿与发布"
+      >
         <SkillGuidesEditor {...(siteKey === undefined ? {} : { siteKey })} />
-      </div>
-      <div ref={scriptsRef} id="wa-extension-scripts" className="wa-extension-block">
+      </ExtensionBlock>
+      <div
+        ref={scriptsRef}
+        id="wa-extension-scripts"
+        className={sidepanel ? "wa-set-hook-section" : "wa-extension-block"}
+      >
         <LifecycleHooksView {...(siteOrigin === undefined ? {} : { siteOrigin })} />
-        <div className="wa-info-band" role="note">
-          <WebAssistIcon name="messageSquare" aria-hidden="true" />
-          <span>
-            生命周期脚本自动执行；可调用函数通过 call_script 按需执行，由 Agent
-            根据结果推进任务。源码不是安全沙箱，提供页面、网络、GM、存储与工具能力；保存前进行静态预检，执行受现有权限与中止规则约束。
-          </span>
-        </div>
+        {!sidepanel ? (
+          <div className="wa-info-band" role="note">
+            <WebAssistIcon name="messageSquare" aria-hidden="true" />
+            <span>
+              生命周期脚本自动执行；可调用函数通过 call_script 按需执行，由 Agent
+              根据结果推进任务。源码不是安全沙箱，提供页面、网络、GM、存储与工具能力；保存前进行静态预检，执行受现有权限与中止规则约束。
+            </span>
+          </div>
+        ) : null}
       </div>
-      <div ref={memoryRef} id="wa-extension-memory" className="wa-extension-block">
+      <ExtensionBlock ref={memoryRef} id="wa-extension-memory" title="长期记忆">
         <div className="wa-extension-grid">
           <label className="wa-extension-field">
             <span>长期记忆 · 全局</span>
@@ -318,14 +371,49 @@ export function ExtensionsView({
             />
           </label>
         </div>
-      </div>
-      <div className="wa-extension-help">
-        <WebAssistIcon name="messageSquare" aria-hidden="true" />
-        <span>
-          Agent 可在流程层及后用 memorize 自动追加，也可直接在此编辑。设置页 implementation 默认使用
-          Web Assist 全权限，可操作页面、使用 GM API 与 runtime 辅助函数；仅保存可信代码。
-        </span>
-      </div>
+      </ExtensionBlock>
+      {!sidepanel ? (
+        <div className="wa-extension-help">
+          <WebAssistIcon name="messageSquare" aria-hidden="true" />
+          <span>
+            Agent 可在流程层及后用 memorize 自动追加，也可直接在此编辑。设置页 implementation
+            默认使用 Web Assist 全权限，可操作页面、使用 GM API 与 runtime
+            辅助函数；仅保存可信代码。
+          </span>
+        </div>
+      ) : null}
+    </SettingsSection>
+  );
+}
+
+function ExtensionBlock({
+  title,
+  children,
+  ref,
+  id,
+  badge,
+}: {
+  title: string;
+  badge?: string;
+  children: ReactNode;
+  ref: Ref<HTMLElement>;
+  id: string;
+}) {
+  const sidepanel = useSettingsDesign();
+  const heading = useId();
+  if (!sidepanel)
+    return (
+      <section ref={ref} id={id} className="wa-extension-block">
+        {children}
+      </section>
+    );
+  return (
+    <section ref={ref} id={id} className="wa-set-group" aria-labelledby={heading}>
+      <h2 className="wa-set-group-title wa-set-extension-heading" id={heading}>
+        <span>{title}</span>
+        {badge ? <span className="wa-set-group-badge">{badge}</span> : null}
+      </h2>
+      <div className="wa-set-group-box">{children}</div>
     </section>
   );
 }

@@ -8,6 +8,7 @@ import { ExternalLink, PanelLeft, Plus } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { type AgentSource, createChromeAgentSource } from "../features/agent/source";
 import { ApprovalPrompt } from "../features/chat/ApprovalPrompt";
+import { displayConversationTitle } from "../features/chat/display-title";
 import { useConversationApprovalView } from "../features/chat/use-conversation-approval-view";
 import { PageSourceView } from "../features/page-source/PageSourceView";
 import { RunList, runStatusLabel } from "../features/runs/RunList";
@@ -141,6 +142,8 @@ export function RunsView({
   >("");
   const [detailOpen, setDetailOpen] = useState(false);
   const [summaryExpanded, setSummaryExpanded] = useState(false);
+  const [summaryLong, setSummaryLong] = useState(false);
+  const summaryText = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     if (requestedRunId) {
@@ -241,6 +244,20 @@ export function RunsView({
   }, [messages]);
 
   useEffect(() => {
+    const node = summaryText.current;
+    if (!node || !lastAssistantMessage) return;
+    const measure = () => {
+      const lineHeight = Number.parseFloat(getComputedStyle(node).lineHeight) || 18;
+      setSummaryLong(node.scrollHeight > lineHeight * 6 + 1);
+    };
+    measure();
+    const observer =
+      typeof ResizeObserver === "undefined" ? undefined : new ResizeObserver(measure);
+    observer?.observe(node);
+    return () => observer?.disconnect();
+  }, [lastAssistantMessage]);
+
+  useEffect(() => {
     if (selected?.target?.tabId === undefined) return;
     const report = () => {
       const conversationIds = document.hidden ? [] : [selected.conversationId];
@@ -337,11 +354,11 @@ export function RunsView({
   }, [runs, titleKey]);
 
   const displayTitles = useMemo(() => {
-    const result = new Map(titles);
+    const result = new Map([...titles].map(([id, title]) => [id, displayConversationTitle(title)]));
     for (const run of runs) {
       const page = pageTitles.get(run.id);
       if (!result.has(run.id) && page && page.url === run.target?.url)
-        result.set(run.id, page.title);
+        result.set(run.id, displayConversationTitle(page.title));
     }
     return result;
   }, [pageTitles, runs, titles]);
@@ -629,17 +646,20 @@ export function RunsView({
                   {lastAssistantMessage ? (
                     <>
                       <div
+                        ref={summaryText}
                         className={`wa-run-summary-text ${summaryExpanded ? "is-expanded" : ""}`}
                       >
                         {lastAssistantMessage.content}
                       </div>
-                      <button
-                        type="button"
-                        className="wa-run-text-toggle"
-                        onClick={() => setSummaryExpanded((c) => !c)}
-                      >
-                        {summaryExpanded ? "收起" : "展开全文"}
-                      </button>
+                      {summaryLong ? (
+                        <button
+                          type="button"
+                          className="wa-run-text-toggle"
+                          onClick={() => setSummaryExpanded((c) => !c)}
+                        >
+                          {summaryExpanded ? "收起" : "展开全文"}
+                        </button>
+                      ) : null}
                     </>
                   ) : (
                     <div className="wa-run-empty-summary">
