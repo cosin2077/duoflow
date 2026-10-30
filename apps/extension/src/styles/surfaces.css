@@ -5644,6 +5644,80 @@ body,
   opacity: 0.5;
 }
 
+.wa-settings-sidepanel [data-shared-store-manager] .wa-shared-store-tabs {
+  width: auto;
+  min-width: 0;
+  gap: 4px;
+  border: 0;
+  padding: 0;
+  background: transparent;
+}
+.wa-settings-sidepanel [data-shared-store-manager] .wa-shared-store-tabs .wa-shared-store-command {
+  min-width: 0;
+  min-height: 32px;
+  padding: 0 8px;
+  font: 500 var(--wa-font-xs) / 18px var(--wa-font-body);
+}
+.wa-settings-sidepanel [data-shared-store-manager] .wa-set-field > .wa-shared-store-toolbar {
+  display: flex;
+  width: 100%;
+  min-width: 0;
+  flex-wrap: nowrap;
+  gap: 8px;
+}
+.wa-settings-sidepanel [data-shared-store-manager] .wa-shared-store-search {
+  min-width: 0;
+  min-height: 40px;
+  flex: 1 1 auto;
+  gap: 8px;
+  border-color: transparent;
+  border-radius: 10px;
+  padding: 0 12px;
+  background: var(--wa-fill);
+}
+.wa-settings-sidepanel [data-shared-store-manager] .wa-shared-store-search:focus-within {
+  border-color: var(--wa-accent);
+  background: var(--wa-surface);
+  box-shadow: var(--wa-focus-halo);
+}
+.wa-settings-sidepanel [data-shared-store-manager] .wa-shared-store-search input {
+  appearance: none;
+  min-width: 0;
+  border: 0;
+  border-radius: 0;
+  padding: 0;
+  background: transparent;
+  font: 400 var(--wa-font-md) / 20px var(--wa-font-body);
+  box-shadow: none;
+}
+.wa-settings-sidepanel [data-shared-store-manager] .wa-shared-store-empty {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 16px;
+  text-align: center;
+}
+.wa-settings-sidepanel [data-shared-store-manager] .wa-shared-store-error,
+.wa-settings-sidepanel [data-shared-store-manager] .wa-shared-store-status {
+  padding: 10px 16px;
+}
+.wa-settings-sidepanel [data-shared-store-manager] .wa-shared-store-list {
+  min-width: 0;
+  padding: 0 16px;
+}
+.wa-settings-sidepanel [data-shared-store-manager] .wa-shared-store-row {
+  min-width: 0;
+  gap: 8px;
+}
+.wa-settings-sidepanel [data-shared-store-manager] .wa-shared-store-details {
+  min-width: 0;
+}
+.wa-settings-sidepanel [data-shared-store-manager] .wa-shared-store-pagination {
+  min-height: 52px;
+  padding: 10px 16px;
+}
+.wa-settings-sidepanel [data-shared-store-manager] .wa-shared-store-confirm {
+  margin: 12px 16px;
+}
 .wa-settings-sidepanel .wa-set-hook-section {
   display: contents;
 }
