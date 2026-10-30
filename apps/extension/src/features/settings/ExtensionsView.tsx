@@ -3,12 +3,12 @@ import {
   type ExtensionSettings,
   ExtensionSettingsSchema,
 } from "@web-assist/contracts";
-import { useRef, useState } from "react";
+import { type ReactNode, type Ref, useId, useRef, useState } from "react";
 import { preferredScrollBehavior } from "../../platform/ui/reduced-motion";
 import { WebAssistIcon } from "../chat/WebAssistIcon";
 import { buildCustomToolApproval, customToolApprovalSummary } from "./custom-tool-approval";
 import { LifecycleHooksView } from "./LifecycleHooksView";
-import { SettingsRow, SettingsSection, useSettingsDesign } from "./SettingsDesign";
+import { SettingsGroup, SettingsRow, SettingsSection, useSettingsDesign } from "./SettingsDesign";
 import { SettingsSelect } from "./SettingsSelect";
 import { SkillGuidesEditor } from "./SkillGuidesEditor";
 import { useDebouncedCommit } from "./use-debounced-commit";
@@ -137,11 +137,11 @@ export function ExtensionsView({
     resetSignal: (resetSignal ?? 0) * 1_000_000 + approvalResetRevision,
   });
   const [activeSection, setActiveSection] = useState<ExtensionSection>(initialSection ?? "tools");
-  const promptRef = useRef<HTMLDivElement>(null);
-  const toolsRef = useRef<HTMLDivElement>(null);
-  const skillsRef = useRef<HTMLDivElement>(null);
+  const promptRef = useRef<HTMLElement>(null);
+  const toolsRef = useRef<HTMLElement>(null);
+  const skillsRef = useRef<HTMLElement>(null);
   const scriptsRef = useRef<HTMLDivElement>(null);
-  const memoryRef = useRef<HTMLDivElement>(null);
+  const memoryRef = useRef<HTMLElement>(null);
   const sectionRefs = {
     prompt: promptRef,
     tools: toolsRef,
@@ -179,6 +179,7 @@ export function ExtensionsView({
       aria-labelledby="extensions-title"
       data-settings-section="extensions"
       title="自定义扩展"
+      groupedChildren={sidepanel}
       note={
         sidepanel
           ? "仅保存可信脚本，执行受权限和中止规则约束；长期记忆可由 Agent 追加或在此编辑。"
@@ -192,21 +193,23 @@ export function ExtensionsView({
       }
     >
       {sidepanel ? (
-        <SettingsRow title="扩展类型">
-          <SettingsSelect
-            ariaLabel="扩展配置导航"
-            triggerClassName="wa-set-select"
-            value={activeSection}
-            options={[
-              { value: "tools", label: "Tools" },
-              { value: "skills", label: "Skills" },
-              { value: "prompt", label: "System Prompt" },
-              { value: "scripts", label: "JS 脚本" },
-              { value: "memory", label: "记忆" },
-            ]}
-            onChange={(value) => navigate(value as ExtensionSection)}
-          />
-        </SettingsRow>
+        <SettingsGroup>
+          <SettingsRow title="扩展类型">
+            <SettingsSelect
+              ariaLabel="扩展配置导航"
+              triggerClassName="wa-set-select"
+              value={activeSection}
+              options={[
+                { value: "tools", label: "Tools" },
+                { value: "skills", label: "Skills" },
+                { value: "prompt", label: "System Prompt" },
+                { value: "scripts", label: "JS 脚本" },
+                { value: "memory", label: "记忆" },
+              ]}
+              onChange={(value) => navigate(value as ExtensionSection)}
+            />
+          </SettingsRow>
+        </SettingsGroup>
       ) : (
         <>
           {" "}
@@ -238,7 +241,7 @@ export function ExtensionsView({
           。编辑本站指令将迁移为全局与本站叠加。
         </div>
       ) : null}
-      <div ref={promptRef} id="wa-extension-prompt" className="wa-extension-block">
+      <ExtensionBlock ref={promptRef} id="wa-extension-prompt" title="用户指令">
         <div className="wa-extension-grid">
           <label className="wa-extension-field">
             <span>全局用户指令</span>
@@ -271,8 +274,8 @@ export function ExtensionsView({
             />
           </label>
         </div>
-      </div>
-      <div ref={toolsRef} id="wa-extension-tools" className="wa-extension-block">
+      </ExtensionBlock>
+      <ExtensionBlock ref={toolsRef} id="wa-extension-tools" title="Tools">
         <div className="wa-extension-block-title">
           <strong>Tools · 具名可调用能力</strong>
           <span className="wa-extension-count">下一次Agent run生效</span>
@@ -302,11 +305,15 @@ export function ExtensionsView({
             onBlur={flush}
           />
         </div>
-      </div>
-      <div ref={skillsRef} id="wa-extension-skills" className="wa-extension-block">
+      </ExtensionBlock>
+      <ExtensionBlock ref={skillsRef} id="wa-extension-skills" title="Skills · 流程指南">
         <SkillGuidesEditor {...(siteKey === undefined ? {} : { siteKey })} />
-      </div>
-      <div ref={scriptsRef} id="wa-extension-scripts" className="wa-extension-block">
+      </ExtensionBlock>
+      <div
+        ref={scriptsRef}
+        id="wa-extension-scripts"
+        className={sidepanel ? "wa-set-hook-section" : "wa-extension-block"}
+      >
         <LifecycleHooksView {...(siteOrigin === undefined ? {} : { siteOrigin })} />
         {!sidepanel ? (
           <div className="wa-info-band" role="note">
@@ -318,7 +325,7 @@ export function ExtensionsView({
           </div>
         ) : null}
       </div>
-      <div ref={memoryRef} id="wa-extension-memory" className="wa-extension-block">
+      <ExtensionBlock ref={memoryRef} id="wa-extension-memory" title="长期记忆">
         <div className="wa-extension-grid">
           <label className="wa-extension-field">
             <span>长期记忆 · 全局</span>
@@ -352,7 +359,7 @@ export function ExtensionsView({
             />
           </label>
         </div>
-      </div>
+      </ExtensionBlock>
       {!sidepanel ? (
         <div className="wa-extension-help">
           <WebAssistIcon name="messageSquare" aria-hidden="true" />
@@ -364,5 +371,34 @@ export function ExtensionsView({
         </div>
       ) : null}
     </SettingsSection>
+  );
+}
+
+function ExtensionBlock({
+  title,
+  children,
+  ref,
+  id,
+}: {
+  title: string;
+  children: ReactNode;
+  ref: Ref<HTMLElement>;
+  id: string;
+}) {
+  const sidepanel = useSettingsDesign();
+  const heading = useId();
+  if (!sidepanel)
+    return (
+      <section ref={ref} id={id} className="wa-extension-block">
+        {children}
+      </section>
+    );
+  return (
+    <section ref={ref} id={id} className="wa-set-group" aria-labelledby={heading}>
+      <h2 className="wa-set-group-title" id={heading}>
+        {title}
+      </h2>
+      <div className="wa-set-group-box">{children}</div>
+    </section>
   );
 }

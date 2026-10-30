@@ -1,9 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { z } from "zod";
 import { createChromeRpcClient } from "../../platform/messaging/client";
+import { useSettingsDesign } from "./SettingsDesign";
 
 const CollectionSchema = z.object({ raw: z.string(), revision: z.string() }).strict();
 export function SkillGuidesEditor({ siteKey }: { siteKey?: string }) {
+  const sidepanel = useSettingsDesign();
   const rpc = useMemo(() => createChromeRpcClient(), []);
   const [collections, setCollections] = useState<
     Record<"global" | "site", { raw: string; revision: string }>
@@ -104,7 +106,7 @@ export function SkillGuidesEditor({ siteKey }: { siteKey?: string }) {
             {drafts[scope] !== collections[scope].raw ? (
               <button
                 type="button"
-                className="wa-settings-button"
+                className={sidepanel ? "wa-set-btn" : "wa-settings-button"}
                 disabled={
                   busy ||
                   (scope === "site" && !site) ||
@@ -127,7 +129,7 @@ export function SkillGuidesEditor({ siteKey }: { siteKey?: string }) {
       {status ? (
         <button
           type="button"
-          className="wa-settings-button"
+          className={sidepanel ? "wa-set-btn" : "wa-settings-button"}
           disabled={busy}
           onClick={() => {
             if (

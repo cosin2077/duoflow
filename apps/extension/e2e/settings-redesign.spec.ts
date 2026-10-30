@@ -305,3 +305,145 @@ test("all category controls use group boxes; reviewed pages fit three widths", a
     await capture(`review-dark-${key}-360`);
   }
 });
+
+test("settings reject legacy classes and use readable dark surfaces in every category", async ({
+  extension,
+  providerServer,
+}, testInfo) => {
+  await mkdir(shots, { recursive: true });
+  await extension.configureProvider(providerServer.primaryUrl);
+  const panel = await extension.openExtensionPage("sidepanel.html");
+  await panel
+    .getByRole("navigation", { name: "Web Assist 导航" })
+    .getByRole("button", { name: "打开设置", exact: true })
+    .click();
+  const tabs = panel.getByRole("navigation", { name: "设置分类" });
+  const settings = panel.locator(".wa-settings-sidepanel");
+  const cdp = await extension.context.newCDPSession(panel);
+  const resize = async (width: number) => {
+    await panel.setViewportSize({ width, height: 960 });
+    await cdp.send("Emulation.setDeviceMetricsOverride", {
+      width,
+      height: 960,
+      deviceScaleFactor: 2,
+      mobile: false,
+    });
+  };
+  const capture = async (name: string) => {
+    const shot = await cdp.send("Page.captureScreenshot", {
+      format: "png",
+      fromSurface: true,
+      captureBeyondViewport: false,
+    });
+    await writeFile(`${shots}/${name}.png`, Buffer.from(shot.data, "base64"));
+  };
+  const forbidden = ".wa-settings-button,.wa-button,.wa-hook-toolbar,.wa-extension-block";
+  for (const width of [360, 320, 600]) {
+    await resize(width);
+    await panel.emulateMedia({ colorScheme: "light" });
+    await tabs.getByRole("button", { name: "自定义扩展", exact: true }).click();
+    await settings.getByRole("combobox", { name: "扩展配置导航" }).click();
+    await panel.getByRole("option", { name: "JS 脚本", exact: true }).click();
+    await expect(settings.locator(forbidden)).toHaveCount(0);
+    const scripts = settings.getByRole("region", { name: "JS 脚本与函数", exact: true });
+    const heading = scripts.getByRole("heading", { name: "JS 脚本与函数", exact: true });
+    await heading.scrollIntoViewIfNeeded();
+    const geometry = await scripts.evaluate((group) => {
+      const heading = group.querySelector("h2");
+      if (!heading) throw new Error("Missing script heading");
+      const style = getComputedStyle(heading);
+      return {
+        height: heading.getBoundingClientRect().height,
+        lineHeight: Number.parseFloat(style.lineHeight),
+        overflow: [...group.querySelectorAll<HTMLElement>("*")]
+          .filter((node) => {
+            const r = node.getBoundingClientRect();
+            return r.width > 0 && r.right > innerWidth + 1;
+          })
+          .map((node) => node.className),
+        buttons: [...group.querySelectorAll("button")].map((node) => ({
+          height: node.getBoundingClientRect().height,
+          background: getComputedStyle(node).backgroundColor,
+          font: getComputedStyle(node).fontFamily,
+        })),
+      };
+    });
+    expect(geometry.height).toBe(geometry.lineHeight);
+    expect(geometry.overflow).toEqual([]);
+    expect(
+      geometry.buttons.every(
+        (button) =>
+          button.height === 32 &&
+          button.background !== "rgb(79, 70, 229)" &&
+          !button.font.startsWith("Arial"),
+      ),
+    ).toBe(true);
+    await capture(`third-extensions-light-${width}`);
+    await scripts.getByRole("button", { name: "新建脚本", exact: true }).click();
+    await expect(settings.getByText("新建 JS 脚本", { exact: true })).toBeVisible();
+    await expect(settings.locator(forbidden)).toHaveCount(0);
+    await settings.getByRole("button", { name: "取消", exact: true }).click();
+  }
+  await panel.emulateMedia({ colorScheme: "dark" });
+  await resize(360);
+  for (const [key, category] of [
+    ["overview", "概览"],
+    ["model", "模型"],
+    ["agent", "Agent 与安全"],
+    ["interaction", "交互"],
+    ["extensions", "自定义扩展"],
+    ["tasks", "任务"],
+    ["services", "服务与备份"],
+  ] as const) {
+    await tabs.getByRole("button", { name: category, exact: true }).click();
+    await expect(settings.locator(forbidden)).toHaveCount(0);
+    const colors = await settings.evaluate((root) => {
+      const boxes = [...root.querySelectorAll<HTMLElement>(".wa-set-group-box")].filter(
+        (node) => node.getBoundingClientRect().height > 0,
+      );
+      const rgb = (value: string) =>
+        value
+          .match(/[\d.]+/g)
+          ?.slice(0, 3)
+          .map(Number) ?? [];
+      const luminance = (values: number[]) =>
+        values
+          .map((value) => {
+            const n = value / 255;
+            return n <= 0.04045 ? n / 12.92 : ((n + 0.055) / 1.055) ** 2.4;
+          })
+          .reduce((sum, value, index) => sum + value * ([0.2126, 0.7152, 0.0722][index] ?? 0), 0);
+      return boxes.map((box) => {
+        const background = getComputedStyle(box).backgroundColor;
+        const label =
+          box.querySelector<HTMLElement>(".wa-set-row-title,.wa-set-field-head > label") ?? box;
+        const foreground = getComputedStyle(label).color;
+        const a = luminance(rgb(background)),
+          b = luminance(rgb(foreground));
+        return {
+          background,
+          foreground,
+          luma: a,
+          contrast: (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05),
+        };
+      });
+    });
+    expect(colors.length).toBeGreaterThan(0);
+    for (const color of colors) {
+      expect(color.background).not.toBe("rgb(255, 255, 255)");
+      expect(color.luma).toBeLessThan(0.15);
+      expect(color.contrast).toBeGreaterThanOrEqual(4.5);
+    }
+    await testInfo.attach(`dark-${key}.json`, {
+      body: Buffer.from(JSON.stringify(colors)),
+      contentType: "application/json",
+    });
+    if (["model", "overview", "extensions"].includes(key)) await capture(`third-${key}-dark-360`);
+    if (key === "extensions") {
+      await settings
+        .getByRole("heading", { name: "JS 脚本与函数", exact: true })
+        .scrollIntoViewIfNeeded();
+      await capture("third-extensions-scripts-dark-360");
+    }
+  }
+});
