@@ -2068,6 +2068,122 @@ describe("AgentWorkflow", () => {
     });
   });
 
+  it.each(["failed", "aborted"] as const)(
+    "requires an explicit manual condition to dispatch queued work after %s",
+    async (status) => {
+      const database = createDatabase();
+      const supervisor = await AgentSupervisor.open(database);
+      const release = Promise.withResolvers<void>();
+      let modelCalls = 0;
+      const workflow = new AgentWorkflow({
+        database,
+        supervisor,
+        loadProviderProfile: async () => profile,
+        createProvider: () => ({
+          profile,
+          async *stream(_request, signal) {
+            modelCalls += 1;
+            if (modelCalls === 1) {
+              yield { type: "text" as const, delta: "首轮处理中" };
+              await new Promise<void>((resolve) => {
+                void release.promise.then(resolve);
+                signal.addEventListener("abort", () => resolve(), { once: true });
+              });
+              signal.throwIfAborted();
+              throw new Error("fixture provider failed");
+            }
+            yield { type: "text" as const, delta: "手动队首完成" };
+            yield { type: "finish" as const, reason: "stop" };
+          },
+        }),
+        tools: [],
+        dispatchTool: vi.fn(),
+      });
+      const started = await workflow.start({ prompt: "初始任务", target: target() });
+      await vi.waitFor(() => expect(modelCalls).toBe(1));
+      const queued = await workflow.enqueueInstruction(started.run.id, "用户手动发送的队首");
+      await expect(
+        workflow.runQueuedInstruction(started.run.id, target(), { manual: true }),
+      ).rejects.toThrow("Queued work requires a completed run");
+      if (status === "aborted")
+        await workflow.stop(started.run.id, { kind: "user", code: "USER_STOPPED" });
+      release.resolve();
+      await workflow.waitForIdle(started.run.id);
+      await expect(workflow.getSnapshot(started.run.id)).resolves.toMatchObject({
+        run: { status },
+      });
+      expect(modelCalls).toBe(1);
+      await expect(workflow.listQueuedInstructions(started.run.id)).resolves.toMatchObject([
+        { id: queued.id },
+      ]);
+
+      // Remove the user-stop freeze so it cannot mask an accidentally widened automatic guard.
+      await workflow.resumeAutomation(started.conversation.id);
+      await expect(workflow["continueQueuedInstruction"](started.run.id)).resolves.toBeUndefined();
+      await workflow.recover();
+      await expect(workflow.runQueuedInstruction(started.run.id, target())).rejects.toThrow(
+        "Queued work requires a completed run",
+      );
+      await expect(
+        workflow.runQueuedInstruction(started.run.id, target(), { manual: false }),
+      ).rejects.toThrow("Queued work requires a completed run");
+      expect(modelCalls).toBe(1);
+      await expect(workflow.listQueuedInstructions(started.run.id)).resolves.toMatchObject([
+        { id: queued.id },
+      ]);
+
+      // A real user stop freezes the conversation; the explicit entry must unfreeze it itself.
+      await new ConversationAutomationRepository(database).freeze(
+        started.conversation.id,
+        "USER_STOPPED",
+      );
+      const continued = await workflow.runQueuedInstruction(started.run.id, target(), {
+        manual: true,
+      });
+      expect(continued.run.id).not.toBe(started.run.id);
+      expect(continued.conversation.id).toBe(started.conversation.id);
+      await workflow.waitForIdle(continued.run.id);
+      expect(modelCalls).toBe(2);
+      await expect(workflow.getSnapshot(continued.run.id)).resolves.toMatchObject({
+        run: { status: "completed" },
+        messages: expect.arrayContaining([
+          expect.objectContaining({ role: "user", content: queued.content }),
+          expect.objectContaining({ role: "assistant", content: "手动队首完成" }),
+        ]),
+      });
+      await expect(workflow.listQueuedInstructions(continued.run.id)).resolves.toEqual([]);
+    },
+  );
+
+  it("automatically continues a completed run without a manual condition", async () => {
+    const database = createDatabase();
+    const supervisor = await AgentSupervisor.open(database);
+    const workflow = new AgentWorkflow({
+      database,
+      supervisor,
+      loadProviderProfile: async () => profile,
+      createProvider: () =>
+        provider([
+          [
+            { type: "text", delta: "完成" },
+            { type: "finish", reason: "stop" },
+          ],
+        ]),
+      tools: [],
+      dispatchTool: vi.fn(),
+    });
+    const started = await workflow.start({ prompt: "首轮", target: target() });
+    await workflow.waitForIdle(started.run.id);
+    await new RunQueueRepository(database).enqueue(started.conversation.id, "自动队首");
+    const continued = await workflow["continueQueuedInstruction"](started.run.id);
+    expect(continued?.run.id).not.toBe(started.run.id);
+    expect(continued?.run.status).toBeDefined();
+    await expect(workflow.listQueuedInstructions(started.run.id)).resolves.toEqual([]);
+    expect(continued?.messages).toEqual(
+      expect.arrayContaining([expect.objectContaining({ role: "user", content: "自动队首" })]),
+    );
+  });
+
   it("runs queued research in deep research mode without storing the command marker", async () => {
     const database = createDatabase();
     const supervisor = await AgentSupervisor.open(database);

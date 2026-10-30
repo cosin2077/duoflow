@@ -664,14 +664,18 @@ describe("agent message routes", () => {
     });
 
     expect(response).toMatchObject({ ok: true, value: snapshot });
-    expect(workflow.runQueuedInstruction).toHaveBeenCalledWith(completedRun.id, {
-      tabId: 7,
-      windowId: 2,
-      frameId: 0,
-      documentId: "document-current",
-      url: currentDocument.url,
-      navigationEpoch: 3,
-    });
+    expect(workflow.runQueuedInstruction).toHaveBeenCalledWith(
+      completedRun.id,
+      {
+        tabId: 7,
+        windowId: 2,
+        frameId: 0,
+        documentId: "document-current",
+        url: currentDocument.url,
+        navigationEpoch: 3,
+      },
+      { manual: true },
+    );
   });
 
   it("does not expose another tab's run to a content script", async () => {
