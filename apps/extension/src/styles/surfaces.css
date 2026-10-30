@@ -395,6 +395,8 @@ input:focus-visible,
 }
 .wa-run-chip {
   display: inline-flex;
+  flex: none;
+  white-space: nowrap;
   align-items: center;
   gap: var(--wa-xs);
   padding: 2px var(--wa-sm);
@@ -3031,7 +3033,7 @@ input:focus-visible,
 }
 .wa-server-basic-fields {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr));
   gap: var(--wa-sm);
 }
 .wa-server-remote-row,
@@ -4077,7 +4079,8 @@ input:focus-visible,
 }
 .wa-side-panel .wa-run-summary {
   display: flex;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
+  overflow-x: auto;
   gap: var(--wa-xs);
   padding: var(--wa-sm) var(--wa-md);
   flex: none;
@@ -4111,11 +4114,17 @@ input:focus-visible,
 }
 .wa-side-panel .wa-run-detail {
   display: flex;
+  min-width: 0;
+  box-sizing: border-box;
   min-height: 0;
   flex: 1;
   flex-direction: column;
   overflow-y: auto;
   padding: var(--wa-md) var(--wa-md);
+}
+.wa-side-panel .wa-run-detail > * {
+  flex-shrink: 0;
+  min-width: 0;
 }
 .wa-side-panel .wa-run-detail > header {
   align-items: center;
@@ -4472,8 +4481,30 @@ input:focus-visible,
   max-width: 100%;
 }
 .wa-settings-sidepanel .wa-settings-category-nav {
-  flex-wrap: wrap;
-  overflow-x: visible;
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  scrollbar-width: none;
+  min-height: 32px;
+  mask-image: linear-gradient(
+    to right,
+    transparent,
+    black 8px,
+    black calc(100% - 8px),
+    transparent
+  );
+  padding-inline: var(--wa-sm);
+}
+.wa-settings-sidepanel .wa-settings-category-nav button {
+  box-sizing: border-box;
+  height: 32px;
+  min-height: 32px;
+  border-radius: 0;
+  padding-block: var(--wa-xs);
+  border-bottom: 2px solid transparent;
+}
+.wa-settings-sidepanel .wa-settings-category-nav button[aria-current="true"] {
+  border-bottom-color: var(--wa-settings-accent);
+  background: transparent;
 }
 .wa-settings-sidepanel
   :is(input:not([type="checkbox"]):not([type="radio"]), .wa-custom-select, textarea) {
@@ -4487,12 +4518,14 @@ input:focus-visible,
 }
 .wa-settings-sidepanel .wa-settings-discovery {
   gap: 0;
-  padding-top: var(--wa-xs);
+  padding: 0 0 var(--wa-xs);
+  min-width: 0;
+  flex: none;
 }
 .wa-sidepanel-settings-tools {
   display: flex;
   align-items: center;
-  justify-content: flex-end;
+  justify-content: space-between;
   gap: var(--wa-xs);
   min-height: 28px;
 }
@@ -4523,7 +4556,15 @@ input:focus-visible,
   background: var(--wa-settings-accent-soft);
 }
 .wa-settings-sidepanel .wa-settings-toolbar {
-  margin-top: var(--wa-sm);
+  position: absolute;
+  top: 32px;
+  inset-inline: 0;
+  z-index: 4;
+  padding: var(--wa-sm);
+  border: 1px solid var(--wa-settings-line);
+  border-radius: var(--wa-radius-sm);
+  background: var(--wa-settings-bg);
+  box-shadow: var(--wa-shadow);
 }
 .wa-settings-sidepanel .wa-save-footer[hidden] {
   display: none;
