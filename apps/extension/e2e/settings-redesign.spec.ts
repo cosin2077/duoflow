@@ -247,7 +247,65 @@ test("all category controls use group boxes; reviewed pages fit three widths", a
       expect(structure.ungrouped).toEqual([]);
       expect(structure.legacyFields).toEqual([]);
       expect(structure.overflow).toEqual([]);
+      if (key === "services") {
+        const manager = panel.locator("[data-shared-store-manager]");
+        await expect(
+          manager.locator(".wa-shared-store-empty, .wa-shared-store-list"),
+        ).toBeVisible();
+        const sharedGeometry = await manager.evaluate((root) => {
+          const card = root.querySelector<HTMLElement>(".wa-set-group-box");
+          if (!card) throw new Error("Missing shared store group box");
+          const bounds = card.getBoundingClientRect();
+          const children = [
+            ".wa-shared-store-tabs",
+            ".wa-set-field",
+            ".wa-shared-store-pagination",
+          ];
+          if (root.querySelector(".wa-shared-store-empty")) children.push(".wa-shared-store-empty");
+          if (root.querySelector(".wa-shared-store-list")) children.push(".wa-shared-store-list");
+          const contained = children.map((selector) => {
+            const node = root.querySelector<HTMLElement>(selector);
+            if (!node) throw new Error(`Missing ${selector}`);
+            const rect = node.getBoundingClientRect();
+            return { selector, left: rect.left, right: rect.right };
+          });
+          const search = root.querySelector<HTMLElement>(".wa-shared-store-search");
+          const submit = root.querySelector<HTMLElement>(
+            '.wa-shared-store-toolbar button[type="submit"]',
+          );
+          if (!search || !submit) throw new Error("Missing shared store search controls");
+          return {
+            cardLeft: bounds.left,
+            cardRight: bounds.right,
+            children: contained,
+            searchCenter:
+              search.getBoundingClientRect().top + search.getBoundingClientRect().height / 2,
+            submitCenter:
+              submit.getBoundingClientRect().top + submit.getBoundingClientRect().height / 2,
+            emptyAlignment: root.querySelector<HTMLElement>(".wa-shared-store-empty")
+              ? getComputedStyle(
+                  root.querySelector<HTMLElement>(".wa-shared-store-empty") as HTMLElement,
+                ).textAlign
+              : undefined,
+          };
+        });
+        expect(
+          sharedGeometry.children.every(
+            (item) =>
+              item.left >= sharedGeometry.cardLeft && item.right <= sharedGeometry.cardRight,
+          ),
+        ).toBe(true);
+        expect(Math.abs(sharedGeometry.searchCenter - sharedGeometry.submitCenter)).toBeLessThan(1);
+        if (sharedGeometry.emptyAlignment !== undefined)
+          expect(sharedGeometry.emptyAlignment).toBe("center");
+      }
       if (key === "interaction") {
+        const reflections = panel.locator('.wa-set-group[data-settings-section="reflections"]');
+        await expect(reflections.locator(".wa-set-group-box")).toBeVisible();
+        await expect(reflections.getByRole("button", { name: "导出反思 JSON" })).toHaveCSS(
+          "height",
+          "32px",
+        );
         const trajectory = panel.getByRole("region", { name: "会话执行记录", exact: true });
         await trajectory.getByRole("spinbutton", { name: "保留时间" }).scrollIntoViewIfNeeded();
         const usage = trajectory.locator("[data-trajectory-usage]");
@@ -275,6 +333,10 @@ test("all category controls use group boxes; reviewed pages fit three widths", a
         const group = panel.getByRole("region", { name: "自定义扩展", exact: true });
         await expect(group.locator(".wa-info-band")).toHaveCount(0);
         await expect(group.locator(":scope > .wa-set-group-note")).toHaveCount(1);
+        const skillsNotePadding = await panel
+          .locator("#wa-extension-skills > .wa-set-group-note")
+          .evaluate((note) => Number.parseFloat(getComputedStyle(note).paddingLeft));
+        expect(skillsNotePadding).toBeGreaterThanOrEqual(12);
         await group.locator(":scope > .wa-set-group-note").scrollIntoViewIfNeeded();
         await capture(`review-extensions-${width}`);
       }
@@ -324,6 +386,71 @@ test("all category controls use group boxes; reviewed pages fit three widths", a
   ] as const) {
     await tabs.getByRole("button", { name: category, exact: true }).click();
     await capture(`review-dark-${key}-360`);
+  }
+});
+
+test("captures aligned settings sections at requested widths and themes", async ({
+  extension,
+  providerServer,
+}) => {
+  const output = "/tmp/r3b3-shots";
+  await mkdir(output, { recursive: true });
+  await extension.configureProvider(providerServer.primaryUrl);
+  const panel = await extension.openExtensionPage("sidepanel.html");
+  await panel
+    .getByRole("navigation", { name: "Web Assist 导航" })
+    .getByRole("button", { name: "打开设置", exact: true })
+    .click();
+  const tabs = panel.getByRole("navigation", { name: "设置分类" });
+  const cdp = await extension.context.newCDPSession(panel);
+  const capture = async (name: string) => {
+    const shot = await cdp.send("Page.captureScreenshot", {
+      format: "png",
+      fromSurface: true,
+      captureBeyondViewport: false,
+    });
+    await writeFile(`${output}/${name}.png`, Buffer.from(shot.data, "base64"));
+  };
+  const sections = [
+    ["shared", "服务与备份", ".wa-shared-store-tabs"],
+    ["reflection", "交互", '[data-settings-section="reflections"]'],
+    ["skills", "自定义扩展", "#wa-extension-skills"],
+  ] as const;
+  for (const width of [360, 320, 600]) {
+    await panel.setViewportSize({ width, height: 960 });
+    await cdp.send("Emulation.setDeviceMetricsOverride", {
+      width,
+      height: 960,
+      deviceScaleFactor: 2,
+      mobile: false,
+    });
+    await panel.emulateMedia({ colorScheme: "light" });
+    for (const [name, category, selector] of sections) {
+      await tabs.getByRole("button", { name: category, exact: true }).click();
+      const target = panel.locator(selector);
+      await target.scrollIntoViewIfNeeded();
+      await expect(target).toBeVisible();
+      if (name === "shared")
+        await expect(panel.getByText("没有共享资料", { exact: true })).toBeVisible();
+      await capture(`${name}-light-${width}`);
+    }
+  }
+  await panel.setViewportSize({ width: 360, height: 960 });
+  await cdp.send("Emulation.setDeviceMetricsOverride", {
+    width: 360,
+    height: 960,
+    deviceScaleFactor: 2,
+    mobile: false,
+  });
+  await panel.emulateMedia({ colorScheme: "dark" });
+  for (const [name, category, selector] of sections) {
+    await tabs.getByRole("button", { name: category, exact: true }).click();
+    const target = panel.locator(selector);
+    await target.scrollIntoViewIfNeeded();
+    await expect(target).toBeVisible();
+    if (name === "shared")
+      await expect(panel.getByText("没有共享资料", { exact: true })).toBeVisible();
+    await capture(`${name}-dark-360`);
   }
 });
 

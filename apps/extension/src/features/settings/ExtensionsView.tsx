@@ -318,6 +318,7 @@ export function ExtensionsView({
         id="wa-extension-skills"
         title="Skills · 流程指南"
         badge="草稿与发布"
+        note="组合能力的步骤、前置条件与成功判据。Agent 通过 manage_skills 创建草稿、检查和发布；流程变更后需重新发布。保存仅替换 Skills，保留 Tools。"
       >
         <SkillGuidesEditor {...(siteKey === undefined ? {} : { siteKey })} />
       </ExtensionBlock>
@@ -392,9 +393,11 @@ function ExtensionBlock({
   ref,
   id,
   badge,
+  note,
 }: {
   title: string;
   badge?: string;
+  note?: string;
   children: ReactNode;
   ref: Ref<HTMLElement>;
   id: string;
@@ -414,6 +417,7 @@ function ExtensionBlock({
         {badge ? <span className="wa-set-group-badge">{badge}</span> : null}
       </h2>
       <div className="wa-set-group-box">{children}</div>
+      {note ? <p className="wa-set-group-note">{note}</p> : null}
     </section>
   );
 }
