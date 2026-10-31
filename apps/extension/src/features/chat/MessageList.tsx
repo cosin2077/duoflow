@@ -19,6 +19,12 @@ import {
 import { type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { ResolvedArtifact } from "../artifacts/service";
 import { copyText } from "./conversation-download";
+import {
+  PROVIDER_ONBOARDING_ACTION,
+  PROVIDER_ONBOARDING_HINT,
+  PROVIDER_ONBOARDING_TITLE,
+  providerOnboardingPermissions,
+} from "./provider-onboarding";
 import { presentError } from "./error-presentation";
 import { SafeMarkdown } from "./SafeMarkdown";
 import { StarterTemplatesDialog } from "./StarterTemplatesDialog";
@@ -475,42 +481,49 @@ export function MessageList({
     >
       {messages.length === 0 && !showConversationProgress ? (
         <div className="wa-conversation-empty-state">
-          <strong>从当前页面开始</strong>
-          <div>
-            {keyedStarterTemplates.map(({ key, label, prompt }) => (
-              <button
-                key={key}
-                type="button"
-                title={prompt}
-                onClick={() => {
-                  if (providerNotConfigured) {
-                    onOpenSettings?.();
-                    return;
-                  }
-                  onEmptyPrompt?.(prompt);
-                }}
-              >
-                {label}
-              </button>
-            ))}
-            {onSaveStarterTemplates ? (
-              <button
-                type="button"
-                aria-label="管理首屏预设模板"
-                aria-haspopup="dialog"
-                onClick={() => setTemplatesOpen(true)}
-              >
-                +
-              </button>
-            ) : null}
-            {templatesOpen && onSaveStarterTemplates ? (
-              <StarterTemplatesDialog
-                templates={starterTemplates}
-                onSave={onSaveStarterTemplates}
-                onClose={() => setTemplatesOpen(false)}
-              />
-            ) : null}
-          </div>
+          {providerNotConfigured ? (
+            <div className="wa-provider-connect" role="status">
+              <strong>{PROVIDER_ONBOARDING_TITLE}</strong>
+              <span>{PROVIDER_ONBOARDING_HINT}</span>
+              {onOpenSettings ? (
+                <button type="button" onClick={onOpenSettings}>
+                  {PROVIDER_ONBOARDING_ACTION}
+                </button>
+              ) : null}
+              <details className="wa-onboarding-permissions">
+                <summary>权限说明</summary>
+                <p>{providerOnboardingPermissions()}</p>
+              </details>
+            </div>
+          ) : (
+            <>
+              <strong>从当前页面开始</strong>
+              <div>
+                {keyedStarterTemplates.map(({ key, label, prompt }) => (
+                  <button key={key} type="button" title={prompt} onClick={() => onEmptyPrompt?.(prompt)}>
+                    {label}
+                  </button>
+                ))}
+                {onSaveStarterTemplates ? (
+                  <button
+                    type="button"
+                    aria-label="管理首屏预设模板"
+                    aria-haspopup="dialog"
+                    onClick={() => setTemplatesOpen(true)}
+                  >
+                    +
+                  </button>
+                ) : null}
+                {templatesOpen && onSaveStarterTemplates ? (
+                  <StarterTemplatesDialog
+                    templates={starterTemplates}
+                    onSave={onSaveStarterTemplates}
+                    onClose={() => setTemplatesOpen(false)}
+                  />
+                ) : null}
+              </div>
+            </>
+          )}
         </div>
       ) : (
         <>

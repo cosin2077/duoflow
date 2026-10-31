@@ -2976,15 +2976,16 @@ describe("ChatShell", () => {
       />,
     );
 
-    expect(screen.getByRole("status")).toHaveTextContent("连接模型，开始第一个任务");
-    expect(screen.getByRole("status")).toHaveTextContent("对话和页面操作只需要一个模型");
+    expect(screen.getByRole("status")).toHaveTextContent("连接一个模型");
+    expect(screen.getByRole("status")).toHaveTextContent("对话和页面操作共用同一个模型");
+    expect(screen.queryByRole("button", { name: "总结当前页" })).not.toBeInTheDocument();
     expect(screen.getByRole("status")).not.toHaveTextContent("读取和更改您在所有网站上的数据");
     expect(screen.getByRole("status")).not.toHaveTextContent(
       "Read and change all your data on all websites",
     );
     expect(screen.queryByPlaceholderText("告诉我你想在这页面上做什么…")).not.toBeInTheDocument();
 
-    await user.click(screen.getByRole("button", { name: "总结当前页" }));
+    await user.click(screen.getByRole("button", { name: "连接模型" }));
 
     expect(onOpenSettings).toHaveBeenCalledOnce();
     expect(onSend).not.toHaveBeenCalled();

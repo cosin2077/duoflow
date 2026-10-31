@@ -4222,20 +4222,7 @@ input:focus-visible,
   font-size: var(--wa-font-xs);
 }
 .wa-sidepanel-onboarding {
-  display: flex;
-  flex: none;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: var(--wa-sm);
-  padding: var(--wa-md);
-  border-bottom: 1px solid var(--wa-line);
-  background: var(--wa-accent-soft);
-  font-size: var(--wa-font-sm);
-}
-.wa-sidepanel-onboarding button {
-  width: auto;
-  height: 30px;
-  padding: 0 var(--wa-md);
+  display: none;
 }
 .wa-sidepanel-load-error {
   display: flex;
@@ -4463,7 +4450,6 @@ input:focus-visible,
   display: none;
 }
 .wa-task-context button,
-.wa-sidepanel-onboarding button,
 .wa-editor-handoff-notice button,
 .wa-side-panel .wa-run-placeholder button {
   border: 1px solid var(--wa-line);
@@ -4473,7 +4459,6 @@ input:focus-visible,
   font: inherit;
   cursor: pointer;
 }
-.wa-sidepanel-onboarding button,
 .wa-side-panel .wa-run-placeholder button {
   padding: var(--wa-sm) var(--wa-md);
   border-color: var(--wa-accent);
@@ -4481,7 +4466,6 @@ input:focus-visible,
   background: var(--wa-accent);
 }
 .wa-task-context button:focus-visible,
-.wa-sidepanel-onboarding button:focus-visible,
 .wa-editor-handoff-notice button:focus-visible,
 .wa-side-panel .wa-run-placeholder button:focus-visible {
   outline: var(--wa-focus-ring);
@@ -4545,6 +4529,9 @@ input:focus-visible,
   border-radius: 0;
   box-shadow: none;
 }
+.wa-chat-shell.is-sidepanel .wa-chat-header[hidden] {
+  display: none;
+}
 .wa-chat-shell.is-sidepanel .wa-chat-header {
   box-sizing: border-box;
   height: 28px;
@@ -4593,6 +4580,12 @@ input:focus-visible,
   background: var(--wa-paper);
   color: var(--wa-ink-soft);
   font-size: var(--wa-font-xs);
+}
+.wa-extension-shell .wa-provider-connect > button {
+  min-width: 0;
+  border: 0;
+  color: #fff;
+  background: var(--wa-accent);
 }
 .wa-extension-shell .wa-conversation-empty-state button {
   min-width: 32px;

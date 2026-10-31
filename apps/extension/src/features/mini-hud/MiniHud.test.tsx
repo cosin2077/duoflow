@@ -205,7 +205,7 @@ describe("MiniHud", () => {
 
   it("guides an unconfigured provider and drops the composer until configured", async () => {
     const props = setup({ providerNotConfigured: true, onOpenSettings: vi.fn() });
-    expect(screen.getByRole("status")).toHaveTextContent("连接模型，开始第一个任务");
+    expect(screen.getByRole("status")).toHaveTextContent("连接一个模型");
     expect(screen.getByRole("button", { name: "连接模型" })).toBeVisible();
     expect(screen.queryByRole("textbox", { name: "给 Agent 的指令" })).not.toBeInTheDocument();
     // 去掉输入框不能困住用户：切回完整面板的入口必须还在。
@@ -225,7 +225,7 @@ describe("MiniHud", () => {
 
   it("keeps the composer and hides the guidance while provider state is still loading", () => {
     setup({ providerNotConfigured: undefined });
-    expect(screen.queryByText("连接模型，开始第一个任务")).not.toBeInTheDocument();
+    expect(screen.queryByText("连接一个模型")).not.toBeInTheDocument();
     expect(screen.getByRole("textbox", { name: "给 Agent 的指令" })).toBeVisible();
   });
 });

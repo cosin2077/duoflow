@@ -1,12 +1,12 @@
 // 未配置模型时的提前引导：三处表面（侧栏、页面面板、Mini HUD）共用同一组文案，
 // 与 providerConfigured 的语义绑定——只有显式 false 才是未配置，undefined 是加载中。
-export const PROVIDER_ONBOARDING_TITLE = "连接模型，开始第一个任务";
+export const PROVIDER_ONBOARDING_TITLE = "连接一个模型";
 // 扩展界面目前固定中文；不根据宿主网页或浏览器语言切换局部提示。
 // 英文界面接入时由调用者显式传入界面语言。
 export function providerOnboardingHint(language: "zh-CN" | "en" = "zh-CN"): string {
   return language === "en"
     ? "Chat and page actions only need a model. Continue if you trust this extension."
-    : "对话和页面操作只需要一个模型。请在信任本扩展时继续。";
+    : "对话和页面操作共用同一个模型。";
 }
 export function providerOnboardingPermissions(language: "zh-CN" | "en" = "zh-CN"): string {
   return language === "en"
