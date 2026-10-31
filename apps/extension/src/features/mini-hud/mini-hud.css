@@ -11,10 +11,11 @@
 }
 .mini-answer {
   position: fixed;
-  width: var(--mini-hud-width, 360px);
+  box-sizing: border-box;
+  width: min(var(--mini-hud-width, 360px), calc(100vw - 32px));
   max-height: 40vh;
   overflow-y: auto;
-  padding: var(--wa-md) var(--wa-md);
+  padding: var(--wa-md);
   border-radius: var(--wa-radius-md);
   border: 1px solid var(--wa-line);
   background: color-mix(in srgb, var(--wa-paper) 97%, transparent);
@@ -33,14 +34,26 @@
   color: var(--wa-ink-soft);
 }
 .mini-notice {
-  padding: var(--wa-sm) var(--wa-sm);
-  border-radius: var(--wa-radius-sm);
-  background: var(--wa-warning);
-  color: var(--wa-warning-ink);
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: var(--wa-xs) var(--wa-sm);
+  color: var(--wa-ink-soft);
 }
 .mini-notice[data-level="error"] {
-  background: color-mix(in srgb, var(--wa-error) 12%, transparent);
   color: var(--wa-error-ink);
+}
+.mini-notice details {
+  flex-basis: 100%;
+  color: var(--wa-ink-soft);
+}
+.mini-notice summary {
+  width: fit-content;
+  cursor: pointer;
+}
+.mini-notice details > span {
+  display: block;
+  margin-top: var(--wa-xs);
 }
 .mini-link {
   margin-left: var(--wa-sm);
@@ -55,11 +68,31 @@
 .mini-link:focus-visible {
   outline: var(--wa-focus-ring);
 }
-.mini-collapse {
+.mini-composer {
   position: fixed;
-  z-index: var(--wa-z-base);
-  width: 24px;
-  height: 24px;
+  box-sizing: border-box;
+  width: min(var(--mini-hud-width, 360px), calc(100vw - 32px));
+  min-height: 54px;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 7px 9px;
+  border: 1px solid var(--wa-line);
+  border-radius: var(--wa-radius-pill);
+  background: var(--wa-paper-raised);
+  box-shadow: var(--wa-shadow);
+  transition:
+    border-color 140ms ease,
+    box-shadow 140ms ease;
+}
+.mini-composer:focus-within {
+  border-color: color-mix(in srgb, var(--wa-accent) 55%, var(--wa-line));
+}
+.mini-collapse {
+  position: relative;
+  flex: none;
+  width: 30px;
+  height: 34px;
   border: 0;
   background: transparent;
   color: var(--wa-ink-soft);
@@ -69,72 +102,48 @@
   display: grid;
   place-items: center;
 }
-.mini-collapse:focus-visible {
+.mini-collapse:hover,
+.mini-drag:hover {
+  background: color-mix(in srgb, var(--wa-accent) 8%, transparent);
+  color: var(--wa-accent-strong);
+}
+.mini-collapse:focus-visible,
+.mini-drag:focus-visible {
   outline: var(--wa-focus-ring);
 }
 .mini-collapse-dot {
-  display: inline-block;
+  position: absolute;
   width: 6px;
   height: 6px;
-  margin-left: var(--wa-xs);
+  top: 3px;
+  right: 3px;
   border-radius: var(--wa-radius-pill);
   background: var(--wa-accent);
 }
 .mini-collapse-dot[hidden] {
   display: none;
 }
-.mini-composer {
-  position: fixed;
-  left: 50%;
-  transform: translateX(-50%);
-  bottom: var(--mini-bottom-gap, calc(24px + env(safe-area-inset-bottom, 0px)));
-  width: var(--mini-hud-width, 360px);
-  display: flex;
-  align-items: flex-end;
-  gap: var(--wa-sm);
-  padding: var(--wa-sm) var(--wa-sm);
-  border-radius: var(--wa-radius-pill);
-  background: var(--wa-paper-raised);
-  box-shadow: var(--wa-shadow);
+.mini-drag {
+  flex: none;
+  align-self: center;
+  width: 18px;
+  height: 30px;
+  border: 0;
+  border-radius: var(--wa-radius-sm);
+  padding: 0;
+  background: transparent;
+  color: var(--wa-ink-soft);
+  cursor: grab;
+  touch-action: none;
+  font-size: 13px;
+  letter-spacing: -3px;
 }
-@supports (background: paint(something)) {
-  .mini-composer::before {
-    content: "";
-    position: absolute;
-    inset: -1px;
-    border-radius: inherit;
-    padding: 1px;
-    background: conic-gradient(
-      from var(--mini-spin-angle),
-      transparent 0%,
-      var(--wa-accent) 20%,
-      transparent 40%
-    );
-    mask:
-      linear-gradient(#000 0 0) content-box,
-      linear-gradient(#000 0 0);
-    mask-composite: exclude;
-    animation: mini-spin 3s linear infinite;
-    opacity: 0.5;
-    pointer-events: none;
-  }
-  [data-mini-hud][data-running] .mini-composer::before {
-    animation-duration: 1s;
-    opacity: 1;
-  }
-}
-@property --mini-spin-angle {
-  syntax: "<angle>";
-  initial-value: 0deg;
-  inherits: false;
-}
-@keyframes mini-spin {
-  to {
-    --mini-spin-angle: 360deg;
-  }
+.mini-drag:active {
+  cursor: grabbing;
 }
 .mini-input {
   flex: 1;
+  min-width: 0;
   min-height: 38px;
   max-height: 120px;
   resize: none;
@@ -148,42 +157,73 @@
 .mini-input:focus {
   outline: none;
 }
-.mini-action {
-  flex: none;
-  width: 32px;
-  height: 32px;
-  border-radius: var(--wa-radius-pill);
-  border: 1px solid var(--wa-line);
-  background: var(--wa-paper);
+.mini-provider-prompt {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
   color: var(--wa-ink-soft);
-  cursor: pointer;
-  display: grid;
-  place-items: center;
+  font-size: var(--wa-font-sm);
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
-.mini-action:focus-visible {
+.mini-action,
+.mini-connect {
+  flex: none;
+  height: 34px;
+  border-radius: var(--wa-radius-pill);
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.mini-action {
+  width: 34px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--wa-ink-soft);
+}
+.mini-action:hover {
+  border-color: var(--wa-line);
+  background: var(--wa-paper);
+  color: var(--wa-ink);
+}
+.mini-action:focus-visible,
+.mini-connect:focus-visible {
   outline: var(--wa-focus-ring);
 }
 .mini-action[hidden] {
   display: none;
 }
-@media (prefers-reduced-motion: reduce) {
-  .mini-composer::before {
-    animation: none;
-    opacity: 0.4;
+.mini-action:disabled {
+  cursor: wait;
+  opacity: 0.55;
+}
+.mini-connect {
+  padding: 0 13px;
+  border: 0;
+  background: var(--wa-accent);
+  color: var(--wa-accent-ink);
+  font: inherit;
+  font-size: var(--wa-font-sm);
+  white-space: nowrap;
+}
+.mini-connect:hover {
+  background: var(--wa-accent-strong);
+}
+@media (max-width: 420px) {
+  .mini-composer {
+    gap: 4px;
+    padding-inline: 6px;
+  }
+  .mini-drag {
+    width: 13px;
+  }
+  .mini-action {
+    width: 30px;
   }
 }
-.mini-drag {
-  flex: none;
-  align-self: center;
-  width: 22px;
-  height: 32px;
-  border: 0;
-  border-radius: var(--wa-radius-sm);
-  padding: 0;
-  background: transparent;
-  color: var(--wa-ink-soft);
-  cursor: grab;
-  touch-action: none;
+@media (prefers-reduced-motion: reduce) {
+  .mini-composer {
+    transition: none;
+  }
 }
-.mini-drag:active { cursor: grabbing; }
-.mini-drag:focus-visible { outline: var(--wa-focus-ring); }
