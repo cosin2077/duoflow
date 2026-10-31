@@ -87,7 +87,6 @@ import {
   SHEET_PEEK_VH,
 } from "../features/chat/panel-geometry";
 import { PROVIDER_NOT_CONFIGURED_ERROR } from "../features/chat/provider-onboarding";
-import { TaskOutcomePanel } from "../features/chat/TaskOutcomePanel";
 import { useConversationApprovalView } from "../features/chat/use-conversation-approval-view";
 import { useConversationDraft } from "../features/chat/use-conversation-draft";
 import { useEditorHandoff } from "../features/chat/use-editor-handoff";
@@ -3944,19 +3943,6 @@ export function PageAgentApp({
                   onContinueElsewhere: continueEditor,
                 }
               : {})}
-            taskVerification={
-              // Review 1.2: a failed run has nothing to verify; the error card owns that state.
-              session &&
-              browserAgentSource &&
-              session.run.status !== "failed" &&
-              currentTaskCycleId(session.messages) ? (
-                <TaskOutcomePanel
-                  key={session.run.id}
-                  runId={session.run.id}
-                  source={browserAgentSource}
-                />
-              ) : undefined
-            }
             messages={messages}
             status={session?.run.status ?? "paused"}
             conversationId={session?.conversation.id ?? newConversationId}

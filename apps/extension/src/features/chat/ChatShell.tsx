@@ -59,7 +59,6 @@ export interface ChatShellProps {
   messages: CanonicalMessage[];
   status: RunStatus;
   title?: string;
-  taskVerification?: ReactNode;
   error?: string;
   recoveryPending?: boolean;
   recoveryCanResume?: boolean;
@@ -258,7 +257,6 @@ export function ChatShell({
   onResolveRecovery,
   onResolveApproval,
   allowConversationApproval,
-  taskVerification,
   onSelectConversation,
   onStartTrajectoryRecording,
   onExportTrajectory,
@@ -654,7 +652,7 @@ export function ChatShell({
   );
   return (
     <section
-      className={`wa-chat-shell${sidepanel ? " is-sidepanel" : ""}${attachmentDrop.dragging ? " is-attachment-dragging" : ""}${providerNotConfigured ? " has-provider-onboarding" : ""}${taskVerification ? " has-task-verification" : ""}`}
+      className={`wa-chat-shell${sidepanel ? " is-sidepanel" : ""}${attachmentDrop.dragging ? " is-attachment-dragging" : ""}${providerNotConfigured ? " has-provider-onboarding" : ""}`}
       aria-label="Web Assist 对话"
       {...attachmentDrop.handlers}
       onKeyDown={(event) => {
@@ -794,7 +792,6 @@ export function ChatShell({
           </button>
         </div>
       ) : null}
-      {taskVerification}
       <MessageList
         onUserInputChange={onUserInputChange}
         conversationKey={conversationId}

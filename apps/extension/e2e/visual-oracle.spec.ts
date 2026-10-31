@@ -18,16 +18,6 @@ async function settleAnimations(locator: import("@playwright/test").Locator) {
   });
 }
 
-/** Shared visuals compare the upstream conversation surface; native verification has separate E2E. */
-async function normalizeNativeVerification(locator: import("@playwright/test").Locator) {
-  await locator.evaluate((element) => {
-    element
-      .querySelector<HTMLElement>(".wa-task-verification")
-      ?.style.setProperty("display", "none");
-    element.querySelector(".wa-chat-shell")?.classList.remove("has-task-verification");
-  });
-}
-
 async function isolateAtViewportOrigin(locator: import("@playwright/test").Locator) {
   await locator.evaluate((element) => {
     const target = element as HTMLElement;
@@ -232,7 +222,6 @@ test("matches the upstream empty page Agent geometry and pixels", async ({
     await expect(extensionPanel).toBeVisible();
     await settleAnimations(extensionPanel);
 
-    await normalizeNativeVerification(extensionPanel);
     const [upstreamBox, extensionBox, upstreamPng, extensionPng] = await Promise.all([
       upstreamPanel.boundingBox(),
       extensionPanel.boundingBox(),
@@ -1054,7 +1043,6 @@ test("matches the upstream completed conversation surface", async ({
     await settleAnimations(extensionPanel);
     await Promise.all([upstreamPage.mouse.move(1, 1), extension.page.mouse.move(1, 1)]);
 
-    await normalizeNativeVerification(extensionPanel);
     const [upstreamBox, extensionBox, upstreamPng, extensionPng] = await Promise.all([
       upstreamPanel.boundingBox(),
       extensionPanel.boundingBox(),
@@ -1162,7 +1150,6 @@ test("matches the upstream completed tool-call conversation surface", async ({
       normalizeConversationTimestamps(upstreamPanel, ".pc-msg-time"),
       normalizeConversationTimestamps(extensionPanel, ".wa-message-time"),
     ]);
-    await normalizeNativeVerification(extensionPanel);
     await Promise.all([settleAnimations(upstreamPanel), settleAnimations(extensionPanel)]);
     const upstreamMessages = upstreamPanel.locator(".pc-msgs-session.pc-active > .pc-msg");
     const extensionMessages = extensionPanel.locator(".wa-message-list > .wa-message");
@@ -1315,7 +1302,6 @@ test("matches the upstream in-flight streaming conversation surface", async ({
     );
     await expect(extensionPanel.locator(".wa-execution-trace-status")).toHaveText("生成中…");
     await expect(extensionPanel.getByRole("button", { name: "停止任务" })).toBeVisible();
-    await normalizeNativeVerification(extensionPanel);
     await extension.page.waitForTimeout(180);
     await extension.page.addStyleTag({
       content:
