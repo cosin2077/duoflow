@@ -1,11 +1,10 @@
 import type { CanonicalMessage } from "@web-assist/contracts";
-import { ChevronDown, ChevronUp, Maximize2, Square } from "lucide-react";
+import { ChevronDown, ChevronUp, Maximize2, Settings2, Square } from "lucide-react";
 import { type CSSProperties, useEffect, useLayoutEffect, useRef, useState } from "react";
 
 import type { LauncherPosition } from "../chat/panel-geometry";
 import {
   PROVIDER_ONBOARDING_ACTION,
-  PROVIDER_ONBOARDING_HINT,
   PROVIDER_ONBOARDING_TITLE,
   providerOnboardingPermissions,
 } from "../chat/provider-onboarding";
@@ -13,7 +12,6 @@ import { resizeComposerTextarea } from "../chat/resize-composer-textarea";
 import { SafeMarkdown } from "../chat/SafeMarkdown";
 import {
   clampMiniPosition,
-  MINI_COLLAPSE_SIZE,
   MINI_VIEWPORT_MARGIN,
   type MiniHudPosition,
   miniAnswerPosition,
@@ -193,16 +191,6 @@ export function MiniHud({
   });
   const hasAnswer =
     entries.length > 0 || Boolean(providerNotConfigured || approvalPending || error);
-  const collapseStyle = {
-    left: Math.max(MINI_VIEWPORT_MARGIN, currentPosition.left + answerWidth - MINI_COLLAPSE_SIZE),
-    top:
-      expanded && hasAnswer
-        ? anchor.top
-        : Math.max(
-            MINI_VIEWPORT_MARGIN,
-            viewport.height - currentPosition.bottom - composerHeight - MINI_COLLAPSE_SIZE,
-          ),
-  };
   const toggleExpanded = () => {
     const next = !expanded;
     setLocalExpanded(next);
@@ -217,18 +205,6 @@ export function MiniHud({
       {...(running ? { "data-running": "" } : {})}
     >
       <style>{styles}</style>
-      <button
-        type="button"
-        className="mini-collapse"
-        aria-label={expanded ? "折叠答案区" : "展开答案区"}
-        aria-expanded={expanded}
-        title={expanded ? "折叠答案区" : "展开答案区"}
-        style={collapseStyle}
-        onClick={toggleExpanded}
-      >
-        {expanded ? <ChevronDown size={14} /> : <ChevronUp size={14} />}
-        <span className="mini-collapse-dot" data-testid="mini-collapse-dot" hidden={!unseen} />
-      </button>
       <div
         ref={answerRef}
         className="mini-answer"
@@ -249,17 +225,11 @@ export function MiniHud({
         ))}
         {providerNotConfigured ? (
           <div className="mini-entry mini-notice" role="status">
-            <strong>{PROVIDER_ONBOARDING_TITLE}</strong>
-            <span>{PROVIDER_ONBOARDING_HINT}</span>
+            <strong>{PROVIDER_ONBOARDING_TITLE}。</strong>
             <details>
-              <summary>权限说明</summary>
+              <summary>查看权限说明</summary>
               <span>{providerOnboardingPermissions()}</span>
             </details>
-            {onOpenSettings ? (
-              <button type="button" className="mini-link" onClick={onOpenSettings}>
-                {PROVIDER_ONBOARDING_ACTION}
-              </button>
-            ) : null}
           </div>
         ) : null}
         {approvalPending ? (
@@ -285,6 +255,17 @@ export function MiniHud({
         className="mini-composer"
         style={{ left: currentPosition.left, bottom: currentPosition.bottom, transform: "none" }}
       >
+        <button
+          type="button"
+          className="mini-collapse"
+          aria-label={expanded ? "折叠答案区" : "展开答案区"}
+          aria-expanded={expanded}
+          title={expanded ? "折叠答案区" : "展开答案区"}
+          onClick={toggleExpanded}
+        >
+          {expanded ? <ChevronDown size={16} /> : <ChevronUp size={16} />}
+          <span className="mini-collapse-dot" data-testid="mini-collapse-dot" hidden={!unseen} />
+        </button>
         <button
           type="button"
           className="mini-drag"
@@ -343,7 +324,14 @@ export function MiniHud({
         >
           ⋮⋮
         </button>
-        {providerNotConfigured ? null : (
+        {providerNotConfigured ? (
+          <>
+            <span className="mini-provider-prompt">连接模型后即可开始</span>
+            <button type="button" className="mini-connect" onClick={() => onOpenSettings?.()}>
+              {PROVIDER_ONBOARDING_ACTION}
+            </button>
+          </>
+        ) : (
           <textarea
             ref={inputRef}
             className="mini-input"
@@ -379,6 +367,15 @@ export function MiniHud({
         <button
           type="button"
           className="mini-action"
+          aria-label="设置"
+          title="设置"
+          onClick={() => onOpenSettings?.()}
+        >
+          <Settings2 size={15} />
+        </button>
+        <button
+          type="button"
+          className="mini-action mini-maximize"
           aria-label="切换到完整面板"
           title="切换到完整面板"
           onClick={onExpandPanel}
