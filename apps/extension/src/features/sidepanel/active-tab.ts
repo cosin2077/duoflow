@@ -47,7 +47,27 @@ export const chromeActiveTabSource: ActiveTabSource = {
         currentId = info.tabId;
         // Until the new tab's URL is known, the old browsing context is unsafe to use.
         listener(undefined);
-        refresh();
+        const version = ++requestVersion;
+        const query: chrome.tabs.QueryInfo =
+          windowId === undefined
+            ? { active: true, currentWindow: true }
+            : { active: true, windowId };
+        // A panel query can come back empty when the activated tab is in another window.
+        // Wait for both reads and keep the direct tab when the query has nothing.
+        void Promise.all([
+          chrome.tabs.query(query).then(
+            (found) => found[0],
+            () => undefined,
+          ),
+          chrome.tabs.get(info.tabId).then(
+            (tab) => tab,
+            () => undefined,
+          ),
+        ]).then(([queried, direct]) => {
+          if (version !== requestVersion) return;
+          const next = queried ?? (direct?.active === false ? undefined : direct);
+          publish(next);
+        });
       }
     };
     const onUpdated = (

@@ -4,7 +4,7 @@ import type {
   ConversationId,
   RunMode,
 } from "@web-assist/contracts";
-import { ArrowUp, Clock, LoaderCircle, Telescope, Zap } from "lucide-react";
+import { Clock, LoaderCircle, Send, Telescope, Zap } from "lucide-react";
 import {
   type FormEvent,
   type KeyboardEvent,
@@ -532,11 +532,10 @@ function ComposerSession({
               }
             >
               {steerMode ? (
-                <Zap strokeWidth={1.75} size={14} aria-hidden="true" />
+                <Zap strokeWidth={1.75} size={16} aria-hidden="true" />
               ) : (
-                <ArrowUp strokeWidth={1.75} size={14} aria-hidden="true" />
+                <Send strokeWidth={1.75} size={16} aria-hidden="true" />
               )}
-              {active ? sendLabel : "发送"}
             </button>
           ) : null}
         </div>

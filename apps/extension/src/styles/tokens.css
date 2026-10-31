@@ -991,6 +991,18 @@
   width: min(100%, 13rem);
   padding: var(--wa-xs);
 }
+.wa-message-artifacts li:has(.wa-message-attachment-preview.is-image) {
+  position: relative;
+  display: block;
+  width: min(100%, 16rem);
+}
+.wa-message-artifacts li:has(.wa-message-attachment-preview.is-image) > button[aria-label^="下载附件"] {
+  position: absolute;
+  top: var(--wa-xs);
+  right: var(--wa-xs);
+  border-radius: var(--wa-radius-sm);
+  background: var(--wa-paper);
+}
 .wa-message-attachment-preview {
   display: flex;
   min-width: 0;
@@ -1023,6 +1035,26 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+.wa-message-artifacts .wa-message-attachment-preview.is-image {
+  display: grid;
+  width: auto;
+  height: auto;
+  min-height: 0;
+  grid-template-rows: auto auto;
+  align-items: start;
+  justify-items: start;
+  gap: var(--wa-xs);
+  padding: 0;
+}
+.wa-message-artifacts .wa-message-attachment-preview.is-image img {
+  width: min(100%, 14rem);
+  height: auto;
+  max-height: 9rem;
+  aspect-ratio: 4 / 3;
+}
+.wa-message-artifacts .wa-message-attachment-preview.is-image span {
+  max-width: 14rem;
 }
 .wa-message-artifacts button,
 .wa-attachment-tray button {
@@ -1612,19 +1644,20 @@
   flex: none;
   align-items: center;
   justify-content: center;
+  width: 32px;
   height: 32px;
+  min-width: 32px;
   min-height: 32px;
-  gap: 4px;
   margin: 0;
-  padding: 0 12px 0 10px;
+  padding: 0;
   border: 0;
-  border-radius: var(--wa-radius-pill);
+  border-radius: 999px;
   background: var(--wa-accent);
   color: var(--wa-on-accent);
-  font: 500 13px / 20px var(--wa-font-body);
-  white-space: nowrap;
   cursor: pointer;
-  transition: width 120ms ease-out;
+}
+.wa-root .wa-send-button svg {
+  display: block;
 }
 .wa-root .wa-send-button:disabled {
   background: var(--wa-fill-strong);
@@ -5209,9 +5242,10 @@ button[aria-busy="true"]:not([data-busy-cancellable]):not([data-busy-label])::af
     max-width: 44px !important;
   }
   .wa-page-root .wa-composer-card .wa-send-button {
-    padding: 0 var(--wa-lg);
-    font-size: var(--wa-font-md);
-    line-height: 44px;
+    width: 44px !important;
+    min-width: 44px !important;
+    max-width: 44px !important;
+    padding: 0;
   }
 }
 @keyframes wa-task-spin {

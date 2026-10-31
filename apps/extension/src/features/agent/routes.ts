@@ -1134,7 +1134,16 @@ export function createAgentMessageHandler(options: AgentMessageHandlerOptions) {
       }
     } catch (error) {
       if (error instanceof z.ZodError) {
-        return failure(request, domainError("INVALID_MESSAGE", "Invalid agent parameters"));
+        const issue = error.issues
+          .map((item) => `${item.path.join(".")}: ${item.message}`)
+          .find((item) => item.trim());
+        return failure(
+          request,
+          domainError(
+            "INVALID_MESSAGE",
+            issue ? `参数无效：${issue}` : "参数无效，请检查后重试",
+          ),
+        );
       }
       return failure(request, error);
     }

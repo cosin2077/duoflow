@@ -302,6 +302,35 @@ describe("agent message routes", () => {
     );
   });
 
+  it("returns the first schema issue in Chinese when agent parameters are invalid", async () => {
+    const handler = createAgentMessageHandler({
+      workflow: Promise.resolve({
+        ...unusedConversationMethods(),
+        start: vi.fn(),
+        getSnapshot: vi.fn(),
+        findLatestForTab: vi.fn(),
+        steer: vi.fn(),
+        stop: vi.fn(),
+      }),
+      documents: { get: () => undefined },
+      extensionId: "extension-id",
+    });
+
+    const response = RpcResponseSchema.parse(
+      await handler(request("agent.start", { prompt: "" }), {
+        id: "extension-id",
+        url: "https://example.test/",
+        tab: { id: 7, windowId: 3 },
+      }),
+    );
+
+    expect(response).toMatchObject({
+      ok: false,
+      error: { code: "INVALID_MESSAGE" },
+    });
+    if (!response.ok) expect(response.error.message).toMatch(/^参数无效：/);
+  });
+
   it("binds a content-script start request to its registered sender document", async () => {
     const artifactId = ArtifactIdSchema.parse(createId("artifact"));
     const startedRun = run(7);

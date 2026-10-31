@@ -22,7 +22,7 @@ import {
   RuntimeTaskRepository,
   SubAgentRunRepository,
 } from "./repositories";
-import { SettingsStore, type TrustedStorageArea } from "./settings";
+import { SETTINGS_STORAGE_KEY, SettingsStore, type TrustedStorageArea } from "./settings";
 
 const databases: WebAssistDatabase[] = [];
 
@@ -944,6 +944,25 @@ describe("SettingsStore", () => {
     });
     await expect(settings.getSnapshot()).resolves.toMatchObject({
       providers: { siteOverrides: {} },
+    });
+  });
+
+  it("repairs an enabled permission that was stored without an acknowledgement", async () => {
+    const storage = createStorageArea();
+    const settings = new SettingsStore(storage);
+    const current = await settings.getSnapshot();
+    await storage.set({
+      [SETTINGS_STORAGE_KEY]: {
+        ...current,
+        permissions: {
+          ...current.permissions,
+          browserControl: { enabled: true },
+        },
+      },
+    });
+
+    await expect(settings.getSnapshot()).resolves.toMatchObject({
+      permissions: { browserControl: { enabled: true, acknowledgedAt: 0 } },
     });
   });
 

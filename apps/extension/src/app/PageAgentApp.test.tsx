@@ -4021,9 +4021,39 @@ describe("PageAgentApp agent workflow", () => {
     fireEvent.click(screen.getByRole("button", { name: "发送指令" }));
 
     expect(await screen.findByRole("alert")).toHaveTextContent(
-      "Agent 启动失败，请检查模型连接后重试",
+      "Agent 启动失败，请查看错误详情后重试",
     );
     expect(screen.queryByText(/provider-secret/i)).not.toBeInTheDocument();
+  });
+
+  it("drops a start failure after the page navigates to another URL", async () => {
+    const originalUrl = location.href;
+    const pageA = new URL("/agent-error-page-a", originalUrl).href;
+    const pageB = new URL("/agent-error-page-b", originalUrl).href;
+    history.replaceState({}, "", pageA);
+    const source = agentSource({
+      current: vi.fn(async () => undefined),
+      start: vi.fn(async () => {
+        throw new Error("参数无效：permissions.browserControl.acknowledgedAt: missing");
+      }),
+      subscribe: () => () => undefined,
+    });
+    try {
+      render(<PageAgentApp agentSource={source} />);
+      fireEvent.click(screen.getByRole("button", { name: "打开 Web Assist" }));
+      fireEvent.change(await screen.findByRole("textbox", { name: "给 Agent 的指令" }), {
+        target: { value: "读取标题" },
+      });
+      fireEvent.click(screen.getByRole("button", { name: "发送指令" }));
+      expect(await screen.findByRole("alert")).toHaveTextContent("参数无效");
+      act(() => {
+        history.pushState({}, "", pageB);
+        window.dispatchEvent(new PopStateEvent("popstate"));
+      });
+      await waitFor(() => expect(screen.queryByRole("alert")).not.toBeInTheDocument());
+    } finally {
+      history.replaceState({}, "", originalUrl);
+    }
   });
 
   it("guides an unconfigured provider before send in the page panel without locking during load", async () => {

@@ -23,6 +23,7 @@ function harness() {
     windows: { getCurrent: async () => ({ id: 7 }) },
     tabs: {
       query,
+      get: vi.fn(async (id: number) => tab(id)),
       onActivated: {
         addListener: (listener: typeof activate) => {
           activate = listener;
@@ -73,8 +74,9 @@ describe("chromeActiveTabSource", () => {
     browser.activate(2);
     browser.update(1, { title: "Late update" }, tab(1, "https://old.test/"));
     expect(seen.map((current) => current?.id)).toEqual([1, undefined]);
-    browser.queries[1]?.([tab(2)]);
+    browser.queries[1]?.([]);
     await vi.waitFor(() => expect(seen.at(-1)?.id).toBe(2));
+    expect(seen.at(-1)?.url).toBe("https://example.test/2");
     stop();
   });
 
