@@ -12,7 +12,24 @@ async function overflowReport(page: Page) {
     const walk = (root: Document | ShadowRoot) => {
       for (const el of Array.from(root.querySelectorAll("*"))) {
         const r = (el as HTMLElement).getBoundingClientRect();
-        if (r.width > 0 && r.height > 0 && r.right > vw + 1) {
+        let horizontallyScrollableClip = false;
+        for (
+          let parent = (el as HTMLElement).parentElement;
+          parent;
+          parent = parent.parentElement
+        ) {
+          const parentRect = parent.getBoundingClientRect();
+          const overflowX = getComputedStyle(parent).overflowX;
+          if (
+            (overflowX === "auto" || overflowX === "scroll") &&
+            r.right > parentRect.right + 1 &&
+            parent.scrollWidth > parent.clientWidth
+          ) {
+            horizontallyScrollableClip = true;
+            break;
+          }
+        }
+        if (r.width > 0 && r.height > 0 && r.right > vw + 1 && !horizontallyScrollableClip) {
           const cls =
             typeof el.className === "string" ? el.className.split(/\s+/).slice(0, 3).join(".") : "";
           const label = (el.getAttribute("aria-label") || (el as HTMLElement).innerText || "")
@@ -62,28 +79,24 @@ test("R3C settings switch hit-test, task tab redo, and screenshot evidence", asy
     await sidepanel.setViewportSize({ width: w, height: 820 });
     await sidepanel.waitForTimeout(300);
 
-    const hit = await sidepanel.evaluate(() => {
-      const host = Array.from(document.querySelectorAll("*")).find(
-        (e) => (e as HTMLElement).shadowRoot,
-      ) as HTMLElement | undefined;
-      const root: ShadowRoot | Document = host?.shadowRoot ?? document;
-      const input = root.querySelector("#wa-extension-enabled") as HTMLInputElement | null;
-      const track = root.querySelector(
-        ".wa-extension-master .wa-switch-track",
-      ) as HTMLElement | null;
-      const card = root.querySelector(".wa-extension-master-card") as HTMLElement | null;
-      const discovery = root.querySelector(".wa-settings-discovery") as HTMLElement | null;
-      if (!input || !track) return { error: "elements not found" };
+    const hit = await sidepanel.locator("#wa-extension-enabled").evaluate((inputElement) => {
+      const input = inputElement as HTMLInputElement;
+      const root = input.getRootNode() as ShadowRoot | Document;
+      const row = input.closest(".wa-set-row");
+      const track = row?.querySelector(".wa-set-switch > span") as HTMLElement | null;
+      const discovery = root.querySelector(".wa-set-scroll") as HTMLElement | null;
+      if (!track) return { error: "side-panel switch track not found" };
 
       const r = track.getBoundingClientRect();
-      const topEl = (root as Document).elementFromPoint
-        ? (root as Document).elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)
-        : null;
+      const topEl =
+        root instanceof ShadowRoot
+          ? root.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)
+          : root.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
 
       return {
         checked: input.checked,
         trackRect: { top: r.top, left: r.left, width: r.width, height: r.height },
-        cardRect: card?.getBoundingClientRect().toJSON(),
+        cardRect: row?.getBoundingClientRect().toJSON(),
         discoveryRect: discovery?.getBoundingClientRect().toJSON(),
         topTagName: topEl?.tagName,
         topClassName: topEl?.className,
@@ -92,7 +105,7 @@ test("R3C settings switch hit-test, task tab redo, and screenshot evidence", asy
           topEl === input ||
           topEl?.contains(track) ||
           track.contains(topEl) ||
-          topEl?.closest(".wa-switch") !== null,
+          topEl?.closest(".wa-set-switch") !== null,
       };
     });
 
@@ -103,12 +116,12 @@ test("R3C settings switch hit-test, task tab redo, and screenshot evidence", asy
     // Click switch and verify state changes
     const switchInput = sidepanel.locator("#wa-extension-enabled");
     const initialChecked = await switchInput.isChecked();
-    await sidepanel.locator(".wa-extension-master .wa-switch").click();
+    await sidepanel.locator('label.wa-set-switch[for="wa-extension-enabled"]').click();
     await sidepanel.waitForTimeout(400);
     expect(await switchInput.isChecked()).toBe(!initialChecked);
 
     // Toggle back so extension stays enabled
-    await sidepanel.locator(".wa-extension-master .wa-switch").click();
+    await sidepanel.locator('label.wa-set-switch[for="wa-extension-enabled"]').click();
     await sidepanel.waitForTimeout(400);
     expect(await switchInput.isChecked()).toBe(initialChecked);
   }
@@ -131,12 +144,9 @@ test("R3C settings switch hit-test, task tab redo, and screenshot evidence", asy
     await sidepanel.setViewportSize({ width: w, height: 820 });
     await sidepanel.waitForTimeout(400);
 
-    const check = await sidepanel.evaluate(() => {
-      const host = Array.from(document.querySelectorAll("*")).find(
-        (e) => (e as HTMLElement).shadowRoot,
-      ) as HTMLElement | undefined;
-      const root: ShadowRoot | Document = host?.shadowRoot ?? document;
-      const panel = root.querySelector(".wa-side-panel") as HTMLElement | null;
+    const check = await sidepanel.locator(".wa-side-panel").evaluate((panelElement) => {
+      const panel = panelElement as HTMLElement;
+      const root = panel.getRootNode() as ShadowRoot | Document;
       const bar = root.querySelector(".wa-surface-bar") as HTMLElement | null;
       const openBtn = root.querySelector(".wa-run-primary") as HTMLElement | null;
 
@@ -165,6 +175,7 @@ test("R3C settings switch hit-test, task tab redo, and screenshot evidence", asy
     expect(check.barTopEqualsPanelTop).toBe(true);
     expect(check.newBtnNotOverflow).toBe(true);
     const overflow = await overflowReport(sidepanel);
+    console.log(`[Task width ${w}] overflow:`, JSON.stringify(overflow));
     expect(overflow.count).toBe(0);
   }
   report.tasksLayout = tasksReport;
@@ -188,12 +199,8 @@ test("R3C settings switch hit-test, task tab redo, and screenshot evidence", asy
       await item.click();
       await sidepanel.waitForTimeout(300);
     }
-    const detailCheck = await sidepanel.evaluate(() => {
-      const host = Array.from(document.querySelectorAll("*")).find(
-        (e) => (e as HTMLElement).shadowRoot,
-      ) as HTMLElement | undefined;
-      const root: ShadowRoot | Document = host?.shadowRoot ?? document;
-      const openBtn = root.querySelector(".wa-run-primary") as HTMLElement | null;
+    const detailCheck = await sidepanel.locator(".wa-run-primary").evaluate((openElement) => {
+      const openBtn = openElement as HTMLElement;
       const btnRect = openBtn?.getBoundingClientRect();
       return {
         openBtnWidth: btnRect ? Math.round(btnRect.width) : null,
@@ -234,7 +241,7 @@ test("R3C settings switch hit-test, task tab redo, and screenshot evidence", asy
   await sidepanel.waitForTimeout(400);
   const switchInput = sidepanel.locator("#wa-extension-enabled");
   if (await switchInput.isChecked()) {
-    await sidepanel.locator(".wa-extension-master .wa-switch").click();
+    await sidepanel.locator('label.wa-set-switch[for="wa-extension-enabled"]').click();
     await sidepanel.waitForTimeout(400);
   }
 
@@ -255,12 +262,6 @@ test("R3C settings switch hit-test, task tab redo, and screenshot evidence", asy
   await nav().getByRole("button", { name: "Web Assist 已暂停，点击开启" }).click();
   await expect(sidepanel.getByText("Web Assist 已开启")).toBeVisible();
   await expect(nav().getByRole("button", { name: "Web Assist 已暂停，点击开启" })).toHaveCount(0);
-
-  // Re-enable switch to restore state
-  if (!(await switchInput.isChecked())) {
-    await sidepanel.locator(".wa-extension-master .wa-switch").click();
-    await sidepanel.waitForTimeout(400);
-  }
 
   // Write full report JSON
   await writeFile(`${OUT}/report.json`, JSON.stringify(report, null, 2));

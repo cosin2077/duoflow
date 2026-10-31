@@ -104,6 +104,7 @@ export function expandComposerSlashPrompt(text: string): string {
   }
   if (command.action === "explain") {
     const match = /^(术语|梗|\d+)$/u.exec(args);
+    if (args && !match) return text;
     const mode = match?.[1] === "梗" ? "culture" : match?.[1] === "术语" ? "terms" : "all";
     const limit =
       match?.[1] && /^\d+$/u.test(match[1]) ? Math.max(1, Math.min(30, Number(match[1]))) : 15;

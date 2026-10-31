@@ -501,6 +501,21 @@ function sanitizeTaskErrorMessage(error: unknown, fallback = "未知错误"): st
   return safeErrorMessage(error, fallback).slice(0, 240);
 }
 
+export function filterEphemeralSlashCommandHistory(
+  messages: readonly CanonicalMessage[],
+): CanonicalMessage[] {
+  const latestUserMessageId = [...messages]
+    .reverse()
+    .find((message) => message.role === "user")?.id;
+  return messages.filter(
+    (message) =>
+      message.id === latestUserMessageId ||
+      !/^<wa_control source="slash-command" trust="runtime" ephemeral="true">/u.test(
+        message.content,
+      ),
+  );
+}
+
 function buildRuntimeModelContext(
   conversation: Conversation,
   messages: CanonicalMessage[],
@@ -516,6 +531,7 @@ function buildRuntimeModelContext(
     knownNames.add(name);
     return true;
   });
+  const requestHistory = filterEphemeralSlashCommandHistory(messages);
   return {
     messages: [
       ...(baseTools.some(({ name }) => name === "record_reflection")
@@ -534,7 +550,7 @@ function buildRuntimeModelContext(
         ? [runtimeSystemMessage(conversation.id, runtime.systemPrompt, now)]
         : []),
       ...(shared ? [runtimeContextMessage(conversation.id, shared, now)] : []),
-      ...messages,
+      ...requestHistory,
     ],
     tools: [...baseTools, ...additionalTools],
     transient: (runtime?.contextMessages ?? []).map((content) =>

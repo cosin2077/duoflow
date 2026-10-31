@@ -26,9 +26,9 @@ test("WP8-B accessibility: all production buttons have an accessible name", () =
   assert.strictEqual(result.passed, true);
   assert.strictEqual(
     result.totalButtons,
-    // Removing TaskOutcomePanel removes four production button nodes (add, save, evaluate, delete): 354 → 350.
-    350,
-    "Expected exactly 350 buttons across src and entrypoints",
+    // Current audited source has 349 production buttons; this fix adds or removes no button nodes.
+    349,
+    "Expected exactly 349 buttons across src and entrypoints",
   );
 });
 

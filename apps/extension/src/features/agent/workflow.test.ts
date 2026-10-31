@@ -42,9 +42,34 @@ import { ModelCapabilityRepository } from "./model-capabilities";
 import { MultimodalFallback } from "./multimodal-fallback";
 import { createModelMessagePreparer } from "./providers";
 import { RunQueueRepository } from "./run-queue";
-import { AgentWorkflow, deriveConversationTitleFromUserText } from "./workflow";
+import {
+  AgentWorkflow,
+  deriveConversationTitleFromUserText,
+  filterEphemeralSlashCommandHistory,
+} from "./workflow";
 
 const databases: WebAssistDatabase[] = [];
+
+it("filters prior slash-command control envelopes from later model request history", () => {
+  const conversationId = createId("conversation");
+  const envelope =
+    '<wa_control source="slash-command" trust="runtime" ephemeral="true">explain</wa_control>';
+  const history = [envelope, "普通历史", "当前解释请求"].map((content) =>
+    CanonicalMessageSchema.parse({
+      id: createId("message"),
+      conversationId,
+      role: "user",
+      content,
+      createdAt: 1,
+      updatedAt: 1,
+    }),
+  );
+  expect(filterEphemeralSlashCommandHistory(history).map(({ content }) => content)).toEqual([
+    "普通历史",
+    "当前解释请求",
+  ]);
+  expect(filterEphemeralSlashCommandHistory([history[0]!])).toEqual([history[0]]);
+});
 
 function createDatabase() {
   const database = new WebAssistDatabase(`web-assist-workflow-${crypto.randomUUID()}`);

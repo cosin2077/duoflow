@@ -249,7 +249,7 @@ export function ToastViewport({
     const scope = root instanceof ShadowRoot ? root : document;
     [
       ...scope.querySelectorAll<HTMLElement>(
-        ".wa-chat-composer textarea:not(:disabled), .wa-fab:not(:disabled), .wa-settings-header button:not(:disabled), button:not(:disabled)",
+        "#wa-agent-composer:not(:disabled), .wa-chat-composer textarea:not(:disabled), .wa-fab:not(:disabled), .wa-settings-header button:not(:disabled), button:not(:disabled)",
       ),
     ]
       .find((element) => !viewportRef.current?.contains(element))

@@ -1759,8 +1759,7 @@
   inset: 0 4px 0 0;
   overflow: hidden;
   color: transparent;
-  font: inherit;
-  line-height: inherit;
+  font: 13px / 20px var(--wa-font-body);
   white-space: pre-wrap;
   pointer-events: none;
   z-index: 2;
