@@ -1,5 +1,5 @@
 import "@testing-library/jest-dom/vitest";
-import { cleanup, render, screen, within } from "@testing-library/react";
+import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import {
   AgentRunSchema,
@@ -13,6 +13,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { selectOption } from "../../tests/select-option";
 import type { AgentSource } from "../features/agent/source";
 import { createMemoryConversationDraftSource } from "../features/chat/draft-source";
+import type { SettingsSource } from "../features/settings/source";
 import type { ExtensionSource } from "../features/shell/source";
 import type { ActiveTabSource } from "../features/sidepanel/active-tab";
 import type { SidePanelChatProps } from "../features/sidepanel/SidePanelChat";
@@ -260,8 +261,8 @@ describe("RunsView", () => {
   });
 });
 
-describe("SidePanelApp disabled banner", () => {
-  it("renders disabled banner with 去开启 button when extensionEnabled is false", async () => {
+describe("SidePanelApp paused capsule", () => {
+  it("shows the paused capsule without a banner, enables from the header, and can undo", async () => {
     const activeTabSource: ActiveTabSource = {
       follow: vi.fn((cb) => {
         cb({ id: 1, url: "https://example.com" });
@@ -282,6 +283,16 @@ describe("SidePanelApp disabled banner", () => {
       })),
       openSettings: vi.fn(async () => {}),
     };
+    const snapshot = {
+      agent: { extensionEnabled: false },
+    } as Awaited<ReturnType<SettingsSource["load"]>>;
+    const settingsSource = {
+      load: vi.fn(async () => snapshot),
+      saveAgent: vi.fn(async (agent: typeof snapshot.agent) => ({
+        ...snapshot,
+        agent,
+      })),
+    } as unknown as SettingsSource;
 
     render(
       <SidePanelApp
@@ -290,6 +301,7 @@ describe("SidePanelApp disabled banner", () => {
           subscribe: () => () => {},
         }}
         extensionSource={mockExtensionSource as unknown as ExtensionSource}
+        settingsSource={settingsSource}
         chatProps={
           {
             activeTabSource,
@@ -305,14 +317,32 @@ describe("SidePanelApp disabled banner", () => {
       />,
     );
 
-    const banner = await screen.findByText("Web Assist 已关闭");
-    expect(banner).toBeVisible();
-    const openBtn = screen.getByRole("button", { name: "去开启" });
-    expect(openBtn).toBeVisible();
+    const capsule = await screen.findByRole("button", {
+      name: "Web Assist 已暂停，点击开启",
+    });
+    expect(capsule).toBeVisible();
+    expect(screen.queryByText("Web Assist 已关闭")).not.toBeInTheDocument();
+    expect(document.querySelector(".wa-extension-disabled-banner")).toBeNull();
 
-    // Clicking "去开启" switches view to settings
-    await userEvent.click(openBtn);
-    expect(screen.getByRole("navigation", { name: "Web Assist 导航" })).toBeVisible();
+    await userEvent.click(capsule);
+    await waitFor(() =>
+      expect(settingsSource.saveAgent).toHaveBeenCalledWith(
+        expect.objectContaining({ extensionEnabled: true }),
+      ),
+    );
+    expect(await screen.findByText("Web Assist 已开启")).toBeVisible();
+    expect(
+      screen.queryByRole("button", { name: "Web Assist 已暂停，点击开启" }),
+    ).not.toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole("button", { name: "撤销" }));
+    await waitFor(() =>
+      expect(settingsSource.saveAgent).toHaveBeenLastCalledWith(
+        expect.objectContaining({ extensionEnabled: false }),
+      ),
+    );
+    expect(await screen.findByText("已暂停", { selector: ".wa-page-toast strong" })).toBeVisible();
+    expect(screen.getByRole("button", { name: "Web Assist 已暂停，点击开启" })).toBeVisible();
   });
 });
 

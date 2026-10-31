@@ -481,19 +481,6 @@ input:focus-visible,
   min-height: 0;
   height: 100%;
 }
-.wa-extension-disabled-banner {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--wa-sm);
-  padding: var(--wa-sm) var(--wa-md);
-  background: color-mix(in oklab, var(--wa-warning, #f59e0b) 15%, var(--wa-paper-raised));
-  border-bottom: 1px solid var(--wa-line);
-  color: var(--wa-warning-ink-strong, #b45309);
-  font-size: var(--wa-font-xs);
-  flex: none;
-  z-index: 2;
-}
 .wa-run-summary {
   display: flex;
   flex-wrap: wrap;
@@ -4516,6 +4503,24 @@ input:focus-visible,
   height: 32px;
   padding: 0;
   justify-content: center;
+}
+.wa-extension-nav > button.wa-paused-capsule {
+  flex: 0 0 auto;
+  width: auto;
+  height: 24px;
+  align-self: center;
+  border: 1px solid var(--wa-line-strong);
+  border-radius: var(--wa-radius-pill);
+  padding: 0 var(--wa-sm);
+  color: var(--wa-ink-soft);
+  background: var(--wa-fill);
+  font-size: var(--wa-font-2xs);
+  line-height: 1;
+  white-space: nowrap;
+}
+.wa-extension-nav > button.wa-paused-capsule:hover {
+  color: var(--wa-ink);
+  background: var(--wa-fill-strong);
 }
 .wa-sidepanel-actions-host {
   margin-left: auto;

@@ -76,6 +76,7 @@ it("toggles the global Web Assist injection switch from settings", async () => {
       expect.objectContaining({ extensionEnabled: false }),
     ),
   );
+  expect(await screen.findByText("Web Assist 已暂停")).toBeVisible();
   expect(await screen.findByRole("switch", { name: "启用 Web Assist" })).not.toBeChecked();
 });
 
