@@ -1,4 +1,5 @@
 import {
+  type PermissionDomain,
   AgentBehaviorSettingsSchema,
   CapabilitySettingsSchema,
   domainError,
@@ -31,6 +32,32 @@ import {
 import { preserveLocalProviderSecrets } from "./provider-secrets";
 
 export const SETTINGS_STORAGE_KEY = "settings.v1";
+
+function withPermissionAcknowledgement(domain: PermissionDomain): PermissionDomain {
+  return domain.enabled && domain.acknowledgedAt === undefined
+    ? { ...domain, acknowledgedAt: 0 }
+    : domain;
+}
+
+/** Old imports can store an enabled permission without the acknowledgement the schema now requires. */
+export function repairPermissionAcknowledgements(snapshot: SettingsSnapshot): SettingsSnapshot {
+  const permissions = snapshot.permissions;
+  return {
+    ...snapshot,
+    permissions: {
+      ...permissions,
+      remoteControl: {
+        ...withPermissionAcknowledgement(permissions.remoteControl),
+        clientName: permissions.remoteControl.clientName,
+      },
+      browserControl: withPermissionAcknowledgement(permissions.browserControl),
+      pageSource: withPermissionAcknowledgement(permissions.pageSource),
+      enhancedControl: withPermissionAcknowledgement(permissions.enhancedControl),
+      pageExtensions: withPermissionAcknowledgement(permissions.pageExtensions),
+      companion: withPermissionAcknowledgement(permissions.companion),
+    },
+  };
+}
 const domainSchemas = {
   agent: AgentBehaviorSettingsSchema,
   capabilities: CapabilitySettingsSchema,
@@ -108,7 +135,19 @@ export class SettingsStore {
   }
 
   async getSnapshot(): Promise<SettingsSnapshot> {
-    return (await this.get(SETTINGS_STORAGE_KEY, SettingsSnapshotSchema)) ?? defaultSettings();
+    const stored = await this.storage.get(SETTINGS_STORAGE_KEY);
+    const value = stored[SETTINGS_STORAGE_KEY];
+    if (value === undefined) return defaultSettings();
+    const parsed = SettingsSnapshotSchema.safeParse(value);
+    if (parsed.success) return parsed.data;
+    const repaired = SettingsSnapshotSchema.safeParse(
+      repairPermissionAcknowledgements(value as SettingsSnapshot),
+    );
+    if (!repaired.success) throw parsed.error;
+    // Persist the repaired copy so later strict reads do not throw again.
+    // acknowledgedAt 0 marks a legacy enable, distinct from a UI acknowledgement.
+    await this.set(SETTINGS_STORAGE_KEY, SettingsSnapshotSchema, repaired.data);
+    return repaired.data;
   }
 
   private updateSnapshot(

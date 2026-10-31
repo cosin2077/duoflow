@@ -156,7 +156,7 @@ const serverSpeech = {
 };
 const tts = new TtsService(new CompanionClient(), browserSpeech, serverSpeech);
 const CONFIGURATION_ERROR = PROVIDER_NOT_CONFIGURED_ERROR;
-const START_ERROR = "Agent 启动失败，请检查模型连接后重试";
+const START_ERROR = "Agent 启动失败，请查看错误详情后重试";
 const resumableStatuses = new Set<AgentSessionSnapshot["run"]["status"]>([
   "created",
   "completed",
@@ -1911,6 +1911,9 @@ export function PageAgentApp({
       const pageChanged = normalizePageKey(location.href) !== normalizePageKey(previous);
       previous = location.href;
       setPageUrl(previous);
+      // A start failure belongs to the page that produced it. SPA navigations reuse
+      // this content script, so the banner must not follow the user onto the next URL.
+      if (pageChanged) setAgentError(undefined);
       selectionRef.current = undefined;
       setSelection(undefined);
       setEditingAnnotation(false);
