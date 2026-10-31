@@ -348,7 +348,7 @@ export function SidePanelSettingsLayout({
               description={
                 extensionEnabled
                   ? "关闭后不注入页面、不响应快捷键"
-                  : "已关闭：不注入页面、不响应快捷键"
+                  : "已暂停：不注入页面、不响应快捷键"
               }
               checked={extensionEnabled}
               onChange={onEnabled}

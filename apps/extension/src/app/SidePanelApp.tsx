@@ -18,6 +18,7 @@ import {
   chromeBrowserRunSource,
   mergeRunSnapshot,
 } from "../features/runs/source";
+import { chromeSettingsSource, type SettingsSource } from "../features/settings/source";
 import { chromeExtensionSource, type ExtensionSource } from "../features/shell/source";
 import {
   SidePanelChat,
@@ -687,11 +688,13 @@ export function SidePanelApp({
   browserActions = chromeSidePanelBrowserActions,
   chatProps,
   extensionSource = typeof chrome === "undefined" ? undefined : chromeExtensionSource,
+  settingsSource = chromeSettingsSource,
 }: {
   intentSource?: SidePanelIntentSource;
   browserActions?: SidePanelBrowserActions;
   chatProps?: SidePanelChatProps;
   extensionSource?: ExtensionSource;
+  settingsSource?: SettingsSource;
 }) {
   const [intent, setIntent] = useState<SidePanelIntent>();
   const [requestedView, setRequestedView] = useState<ExtensionView>();
@@ -700,6 +703,7 @@ export function SidePanelApp({
   const [readinessRevision, setReadinessRevision] = useState(0);
   const [extensionEnabled, setExtensionEnabled] = useState(true);
   const chatToastPush = useRef<((toast: Omit<Toast, "id">) => void) | undefined>(undefined);
+  const extensionChangeInProgress = useRef(false);
   const nextChatRequest = useRef(0);
 
   useEffect(() => {
@@ -754,6 +758,51 @@ export function SidePanelApp({
     };
   }, [intentSource]);
 
+  const pushExtensionToast = (toast: Omit<Toast, "id">) => {
+    chatToastPush.current?.({ ...toast, key: "extension-state" });
+  };
+
+  const setExtensionEnabledFromHeader = async (enabled: boolean, showToast = true) => {
+    if (extensionChangeInProgress.current) return false;
+    extensionChangeInProgress.current = true;
+    try {
+      const settings = await settingsSource.load();
+      await settingsSource.saveAgent({ ...settings.agent, extensionEnabled: enabled });
+      setExtensionEnabled(enabled);
+      if (showToast) {
+        pushExtensionToast(
+          enabled
+            ? {
+                kind: "success",
+                title: "Web Assist 已开启",
+                action: {
+                  label: "撤销",
+                  onClick: async () => {
+                    const paused = await setExtensionEnabledFromHeader(false, false);
+                    if (paused) {
+                      window.setTimeout(
+                        () => pushExtensionToast({ kind: "info", title: "已暂停" }),
+                        0,
+                      );
+                    }
+                  },
+                },
+              }
+            : { kind: "info", title: "已暂停" },
+        );
+      }
+      return true;
+    } catch {
+      pushExtensionToast({
+        kind: "error",
+        title: enabled ? "无法开启，请重试" : "无法暂停，请重试",
+      });
+      return false;
+    } finally {
+      extensionChangeInProgress.current = false;
+    }
+  };
+
   return (
     <ExtensionShell
       defaultView="chat"
@@ -764,27 +813,14 @@ export function SidePanelApp({
         setRequestedView(undefined);
         if (view === "chat") setReadinessRevision((current) => current + 1);
       }}
+      extensionPaused={!extensionEnabled}
+      onResumeExtension={() => void setExtensionEnabledFromHeader(true)}
       renderSettings={(close) => (
         <OptionsApp surface="sidepanel" focus={settingsFocus} onClose={close} />
       )}
       chat={
         typeof chrome === "undefined" && !chatProps ? undefined : (
           <div className="wa-sidepanel-chat-container">
-            {!extensionEnabled ? (
-              <aside className="wa-extension-disabled-banner" role="status">
-                <span>Web Assist 已关闭</span>
-                <button
-                  type="button"
-                  className="wa-run-secondary"
-                  onClick={() => {
-                    setSettingsFocus("model");
-                    setRequestedView("settings");
-                  }}
-                >
-                  去开启
-                </button>
-              </aside>
-            ) : null}
             <SidePanelChat
               {...chatProps}
               {...(chatRequest ? { request: chatRequest } : {})}

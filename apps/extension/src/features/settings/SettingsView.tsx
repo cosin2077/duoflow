@@ -1132,7 +1132,7 @@ export function SettingsView({
                 <div className="wa-capability-row wa-extension-master">
                   <label className="wa-capability-copy" htmlFor="wa-extension-enabled">
                     <strong>
-                      {settings.agent.extensionEnabled ? "Web Assist 已启用" : "Web Assist 已关闭"}
+                      {settings.agent.extensionEnabled ? "Web Assist 已启用" : "Web Assist 已暂停"}
                     </strong>
                     <span>关闭后不注入页面、不响应快捷键</span>
                   </label>

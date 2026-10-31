@@ -228,7 +228,7 @@ test("R3C settings switch hit-test, task tab redo, and screenshot evidence", asy
     await sidepanel.waitForTimeout(300);
   }
 
-  // 6. Disabled extension banner screenshot
+  // 6. Paused extension capsule stays compact across narrow side-panel widths.
   // Disable extension via settings
   await nav().getByRole("button", { name: "打开设置", exact: true }).click();
   await sidepanel.waitForTimeout(400);
@@ -244,16 +244,17 @@ test("R3C settings switch hit-test, task tab redo, and screenshot evidence", asy
   for (const w of WIDTHS) {
     await sidepanel.setViewportSize({ width: w, height: 820 });
     await sidepanel.waitForTimeout(200);
-    const bannerOverflow = await overflowReport(sidepanel);
-    expect(bannerOverflow.count, JSON.stringify(bannerOverflow)).toBe(0);
-    await sidepanel.screenshot({ path: `${OUT}/chat-disabled-banner-${w}.png` });
+    const capsule = nav().getByRole("button", { name: "Web Assist 已暂停，点击开启" });
+    await expect(capsule).toBeVisible();
+    const capsuleOverflow = await overflowReport(sidepanel);
+    expect(capsuleOverflow.count, JSON.stringify(capsuleOverflow)).toBe(0);
+    await sidepanel.screenshot({ path: `${OUT}/chat-paused-capsule-${w}.png` });
   }
 
-  // Test "去开启" button in banner
-  const goEnableBtn = sidepanel.getByRole("button", { name: "去开启" });
-  expect(await goEnableBtn.isVisible()).toBe(true);
-  await goEnableBtn.click();
-  await sidepanel.waitForTimeout(400);
+  // The capsule enables the extension and offers an undo toast.
+  await nav().getByRole("button", { name: "Web Assist 已暂停，点击开启" }).click();
+  await expect(sidepanel.getByText("Web Assist 已开启")).toBeVisible();
+  await expect(nav().getByRole("button", { name: "Web Assist 已暂停，点击开启" })).toHaveCount(0);
 
   // Re-enable switch to restore state
   if (!(await switchInput.isChecked())) {

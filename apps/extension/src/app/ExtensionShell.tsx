@@ -14,6 +14,8 @@ export function ExtensionShell({
   chat,
   renderSettings,
   onViewChange,
+  extensionPaused = false,
+  onResumeExtension,
 }: {
   defaultView?: ExtensionView;
   requestedView?: ExtensionView;
@@ -22,6 +24,8 @@ export function ExtensionShell({
   chat?: ReactNode;
   renderSettings?: (close: () => void) => ReactNode;
   onViewChange?: (view: ExtensionView) => void;
+  extensionPaused?: boolean;
+  onResumeExtension?: () => void;
 }) {
   const [actionsHost, setActionsHost] = useState<HTMLDivElement | null>(null);
   const [view, setViewState] = useState<ExtensionView>(
@@ -88,6 +92,16 @@ export function ExtensionShell({
             >
               <Code2 aria-hidden="true" size={15} />
             </button>
+            {extensionPaused && onResumeExtension ? (
+              <button
+                type="button"
+                className="wa-paused-capsule"
+                aria-label="Web Assist 已暂停，点击开启"
+                onClick={onResumeExtension}
+              >
+                已暂停
+              </button>
+            ) : null}
             <div
               className="wa-sidepanel-actions-host"
               ref={setActionsHost}
