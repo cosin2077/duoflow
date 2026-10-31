@@ -384,6 +384,8 @@ export function ChatShell({
   const attachmentDrop = useAttachmentDrop({
     onFiles: async (files) => {
       if (editorDisabled) throw new Error("请先在这里继续编辑，再添加附件");
+      if (active.includes(status) || stopping || activity?.phase === "steering")
+        throw new Error("带附件的消息请等待当前运行结束");
       const view = await draftController.addFiles(conversationId, files);
       if (view.attachmentWarnings?.length) throw new Error(view.attachmentWarnings.join("；"));
     },
@@ -836,13 +838,7 @@ export function ChatShell({
           {attachmentDrop.error}
         </p>
       ) : null}
-      <MessageQueue
-        items={queuedInstructions}
-        onSteer={onSteerQueued}
-        onUpdate={onUpdateQueued}
-        onRemove={onRemoveQueued}
-        onReorder={onReorderQueue}
-      />
+
       {usage && usageLimits ? (
         <div className="wa-usage-summary" role="status" aria-label="Agent 用量">
           <span title="当前任务的模型请求轮次；继续执行和压缩不重置">
@@ -908,6 +904,20 @@ export function ChatShell({
             placement="sidepanel"
           />
         ) : null}
+        <div hidden={editorDisabled || providerNotConfigured}>
+        <MessageQueue
+          stopped={status === "failed" || status === "aborted"}
+          onRunNext={
+            activeRunId && onRunQueuedConversation
+              ? () => onRunQueuedConversation(activeRunId)
+              : undefined
+          }
+          items={queuedInstructions}
+          onSteer={onSteerQueued}
+          onUpdate={onUpdateQueued}
+          onRemove={onRemoveQueued}
+          onReorder={onReorderQueue}
+        />
         <div className="wa-chat-composer-content" hidden={editorDisabled || providerNotConfigured}>
           {draftView && !providerNotConfigured ? (
             <Composer
@@ -946,6 +956,7 @@ export function ChatShell({
               </div>
             </div>
           ) : null}
+        </div>
         </div>
       </div>
       {confirmingStop ? (

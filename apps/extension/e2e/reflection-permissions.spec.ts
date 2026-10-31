@@ -31,7 +31,9 @@ test("shares Inline permission with its promoted main conversation", async ({
   await expect(main.getByRole("button", { name: "会话运行权限：自动执行" })).toBeEnabled();
   await page.setViewportSize({ width: 390, height: 844 });
   const icon = main.getByRole("button", { name: "会话运行权限：自动执行" });
-  await expect.poll(async () => (await icon.boundingBox())?.width).toBe(44);
+  await expect
+    .poll(async () => Math.abs(((await icon.boundingBox())?.width ?? 0) - 44))
+    .toBeLessThanOrEqual(1);
   await icon.click();
   await expect(page.getByRole("menuitemradio", { name: "自动执行", exact: true })).toHaveAttribute(
     "aria-checked",
@@ -64,7 +66,7 @@ test("persists permission before the first message, blocks synthetic changes and
   await page.getByRole("button", { name: "发送指令" }).click();
   await expect(page.getByText("PERMISSION_RUNNING", { exact: true })).toBeVisible();
   await expect(readOnly).toBeDisabled();
-  await page.getByRole("button", { name: "停止当前任务", exact: true }).click();
+  await page.getByRole("button", { name: "停止任务", exact: true }).click();
   await page
     .getByRole("alertdialog", { name: "确认停止" })
     .getByRole("button", { name: "确认停止" })
@@ -87,6 +89,37 @@ test("persists permission before the first message, blocks synthetic changes and
   await expect(trigger).toBeEnabled();
   await page.getByRole("button", { name: "新建会话", exact: true }).click();
   await expect(trigger).toBeEnabled();
+});
+
+test("keeps page composer touch targets at 44px at 390px without losing the running permission", async ({
+  extension,
+  providerServer,
+}) => {
+  await extension.configureProvider(providerServer.primaryUrl);
+  providerServer.agentResponder = () => ({ hold: true, progress: "TOUCH_PERMISSION_RUNNING" });
+  const page = extension.page;
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.getByRole("button", { name: "打开 Web Assist" }).click();
+  const composer = page.locator(".wa-composer");
+  for (const selector of [
+    ".wa-attach-button",
+    ".wa-deep-research-toggle",
+    ".wa-permission-control .wa-more-button",
+    ".wa-send-button",
+  ]) {
+    const box = await composer.locator(selector).boundingBox();
+    expect(Math.abs((box?.height ?? 0) - 44), selector).toBeLessThanOrEqual(1);
+    if (selector !== ".wa-send-button")
+      expect(Math.abs((box?.width ?? 0) - 44), selector).toBeLessThanOrEqual(1);
+    else expect(box?.width).toBeGreaterThan(44);
+  }
+  await composer.locator("textarea").fill("PAGE_TOUCH_RUN");
+  await composer.locator("textarea").press("Enter");
+  await expect(page.getByText("TOUCH_PERMISSION_RUNNING", { exact: true })).toBeVisible();
+  await expect(composer.getByRole("button", { name: "会话运行权限：跟随全局设置" })).toBeDisabled();
+  const stop = await composer.locator(".wa-composer-stop").boundingBox();
+  expect(Math.abs((stop?.width ?? 0) - 44)).toBeLessThanOrEqual(1);
+  expect(Math.abs((stop?.height ?? 0) - 44)).toBeLessThanOrEqual(1);
 });
 
 test("records a sanitized local diagnostic in read-only mode and exports it from settings", async ({

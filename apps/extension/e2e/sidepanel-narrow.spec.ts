@@ -161,7 +161,7 @@ test("native extension page keeps header, attachments, settings and tasks inside
     .getByRole("alertdialog", { name: "确认停止" })
     .getByRole("button", { name: "确认停止", exact: true })
     .click();
-  await expect(panel.getByRole("button", { name: "停止当前任务", exact: true })).toHaveCount(0);
+  await expect(panel.getByRole("button", { name: "停止任务", exact: true })).toHaveCount(0);
   delete providerServer.agentResponder;
 });
 

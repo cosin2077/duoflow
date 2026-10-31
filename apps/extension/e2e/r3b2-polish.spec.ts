@@ -98,7 +98,7 @@ test("task filters stay on one line and short stopped output has no expand actio
     .fill("## 一个超过九个字的任务标题，请提取页面要点");
   await extension.page.getByRole("button", { name: "发送指令" }).click();
   await expect(extension.page.getByText("简短结果摘要。", { exact: true })).toBeVisible();
-  await extension.page.getByRole("button", { name: "停止当前任务", exact: true }).click();
+  await extension.page.getByRole("button", { name: "停止任务", exact: true }).click();
   await extension.page
     .getByRole("alertdialog", { name: "确认停止" })
     .getByRole("button", { name: "确认停止", exact: true })

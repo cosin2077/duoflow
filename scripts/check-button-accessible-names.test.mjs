@@ -26,9 +26,10 @@ test("WP8-B accessibility: all production buttons have an accessible name", () =
   assert.strictEqual(result.passed, true);
   assert.strictEqual(
     result.totalButtons,
-    // R4A adds one named "全部清除" button to the collapsed toast stack: 349 → 350.
-    350,
-    "Expected exactly 350 buttons across src and entrypoints",
+    // R4A collapsed-toast "全部清除" (349 → 350) plus R4-C queue controls
+    // (grip, research chip, cancel, keep): 350 → 354.
+    354,
+    "Expected exactly 354 buttons across src and entrypoints",
   );
 });
 

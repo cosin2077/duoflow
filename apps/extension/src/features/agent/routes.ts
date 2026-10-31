@@ -136,6 +136,7 @@ interface AgentRouteWorkflow {
   runQueuedInstruction(
     runId: AgentRun["id"],
     target: StartAgentInput["target"],
+    options?: { manual?: boolean },
   ): Promise<AgentSessionSnapshot>;
   stop(
     runId: AgentRun["id"],
@@ -1080,7 +1081,10 @@ export function createAgentMessageHandler(options: AgentMessageHandlerOptions) {
             if (snapshot.run.target?.tabId !== target.tabId) {
               throw domainError("PERMISSION_DENIED", "Run belongs to another tab");
             }
-            return success(request, await workflow.runQueuedInstruction(runId, target));
+            return success(
+              request,
+              await workflow.runQueuedInstruction(runId, target, { manual: true }),
+            );
           }
           if (request.method === "agent.queue.add") {
             const { content, researchMode } = QueueInstructionSchema.parse(request.params);
