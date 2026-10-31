@@ -22,18 +22,20 @@ const summary = [
 ].join("\n");
 
 describe("context summary protocol", () => {
-  it("builds nine handoff sections and keeps the super mode notice in the instruction", () => {
+  it("uses the userscript compact protocol and keeps the super mode notice", () => {
     const instruction = contextSummaryInstruction("super");
 
     expect(instruction).toContain("1. 用户的最终目标与偏好");
     expect(instruction).toContain("9. 可选的下一步");
     expect(instruction).toContain("全量压缩");
-    expect(instruction).toContain("九段");
+    expect(instruction).toContain("<compact_request>");
+    expect(instruction).toContain("优先保留最新有效目标、用户纠正、约束");
+    expect(instruction).toContain("9. 可选的下一步");
     expect(instruction).toContain("不超过 10000 tokens");
-    expect(contextSummaryInstruction("normal")).toContain("跳过第 6 段");
-    expect(contextSummaryInstruction("normal", false, true)).toContain("不超过 2000 tokens");
+    expect(contextSummaryInstruction("normal")).toContain("独立附录");
+    expect(contextSummaryInstruction("normal", false, true)).toContain("用户原文超过预算");
     expect(instruction).not.toContain("<analysis>");
-    expect(contextSummaryInstruction("normal", true)).toContain("精简重写");
+    expect(contextSummaryInstruction("normal", true)).toContain("更精简地重写");
   });
 
   it("uses the upstream output cap in both modes", () => {

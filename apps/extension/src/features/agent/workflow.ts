@@ -2504,7 +2504,14 @@ export class AgentWorkflow {
     }
     const through = snapshot.messages.findLast(isCompactionContent);
     if (!through) throw domainError("INVALID_CONFIGURATION", "No complete context is available");
-    const compacted = await this.compactThrough(snapshot, through.id, abortSignal, mode);
+    const compacted = await this.compactThrough(
+      snapshot,
+      through.id,
+      abortSignal,
+      mode,
+      undefined,
+      true,
+    );
     this.recordTrajectory(runId, "context.compaction_completed", {
       mode,
       throughMessageId: through.id,
@@ -2557,9 +2564,17 @@ export class AgentWorkflow {
     signal: AbortSignal,
     mode: "normal" | "super" = "normal",
     maxHistoryTokens?: number,
+    requireReduction = false,
   ): Promise<AgentSessionSnapshot> {
     return this.withCompactionGuard(snapshot.conversation.id, () =>
-      this.compactThroughGuarded(snapshot, throughMessageId, signal, mode, maxHistoryTokens),
+      this.compactThroughGuarded(
+        snapshot,
+        throughMessageId,
+        signal,
+        mode,
+        maxHistoryTokens,
+        requireReduction,
+      ),
     );
   }
 
@@ -2569,6 +2584,7 @@ export class AgentWorkflow {
     signal: AbortSignal,
     mode: "normal" | "super" = "normal",
     maxHistoryTokens?: number,
+    requireReduction = false,
   ): Promise<AgentSessionSnapshot> {
     if (this.isCompactedThrough(snapshot, throughMessageId, mode)) {
       throw domainError(
@@ -2913,6 +2929,13 @@ export class AgentWorkflow {
         }).ok
       ) {
         throw domainError("INVALID_MESSAGE", "The model did not return a valid context summary");
+      }
+      const sourceText = summarySourceMessages.map((message) => message.content).join("\n");
+      if (
+        requireReduction &&
+        estimateSummaryTextTokens(summary) >= estimateSummaryTextTokens(sourceText)
+      ) {
+        throw domainError("INVALID_MESSAGE", "压缩摘要没有缩短历史，未采纳本次压缩");
       }
       const composedSummary = composeContextSummary(
         summary,

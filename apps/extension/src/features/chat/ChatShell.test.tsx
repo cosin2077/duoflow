@@ -214,6 +214,101 @@ describe("conversation model command", () => {
   });
 });
 
+describe("slash command behavior", () => {
+  it("keeps stop out of an idle menu, shows the no-match hint, and does not run it", async () => {
+    const onStop = vi.fn();
+    const user = userEvent.setup();
+    render(<DraftChatShell messages={[]} status="created" onSend={vi.fn()} onStop={onStop} />);
+    const input = await screen.findByRole("textbox", { name: "给 Agent 的指令" });
+    await user.type(input, "/stx");
+    expect(screen.getByText("没有匹配的命令 · ↵ 作为普通消息发送")).toBeVisible();
+    await user.clear(input);
+    await user.type(input, "/stop");
+    await user.keyboard("{Enter}");
+    expect(onStop).not.toHaveBeenCalled();
+    expect(input).toHaveValue("/stop");
+  });
+
+  it("requires confirmation for /stop and preserves the existing cancel choice", async () => {
+    const onStop = vi.fn();
+    const user = userEvent.setup();
+    render(
+      <DraftChatShell
+        messages={[]}
+        status="running"
+        confirmStop
+        onSend={vi.fn()}
+        onStop={onStop}
+      />,
+    );
+    const input = await screen.findByRole("textbox", { name: "给 Agent 的补充指令" });
+    await user.type(input, "/stop");
+    await user.keyboard("{Enter}");
+    const dialog = await screen.findByRole("alertdialog", { name: "确认停止" });
+    expect(onStop).not.toHaveBeenCalled();
+    await user.click(within(dialog).getByRole("button", { name: "取消" }));
+    expect(onStop).not.toHaveBeenCalled();
+    await user.clear(input);
+    await user.type(input, "/stop");
+    await user.keyboard("{Enter}");
+    await user.click(
+      within(await screen.findByRole("alertdialog", { name: "确认停止" })).getByRole("button", {
+        name: "确认停止",
+      }),
+    );
+    expect(onStop).toHaveBeenCalledOnce();
+  });
+
+  it("shows /help in a persistent toast and does not open a help panel", async () => {
+    const user = userEvent.setup();
+    render(<DraftChatShell variant="sidepanel" messages={[]} status="created" onSend={vi.fn()} />);
+    const input = await screen.findByRole("textbox", { name: "给 Agent 的指令" });
+    await user.type(input, "/help");
+    await user.keyboard("{Enter}");
+    expect(await screen.findByText(/\/help · \/export · \/compact/u)).toBeVisible();
+    expect(document.querySelector(".wa-command-help")).toBeNull();
+    expect(input).toHaveValue("");
+  });
+
+  it("does not compact a short history and does not send empty research", async () => {
+    const user = userEvent.setup();
+    const onCompact = vi.fn();
+    const onSend = vi.fn();
+    render(
+      <DraftComposer
+        historyMessageCount={2}
+        onCompact={onCompact}
+        onSend={onSend}
+        onCommandHelp={vi.fn()}
+      />,
+    );
+    const input = await screen.findByRole("textbox");
+    await user.type(input, "/compact");
+    await user.keyboard("{Enter}");
+    expect(onCompact).not.toHaveBeenCalled();
+    expect(screen.getByText("当前历史无需压缩")).toBeVisible();
+    await user.clear(input);
+    await user.type(input, "/research");
+    await user.keyboard("{Enter}");
+    expect(onSend).not.toHaveBeenCalled();
+    expect(screen.getByText(/深度研究需要一个研究主题/u)).toBeVisible();
+  });
+
+  it("uses the control envelope for explain and recognizes it before Ctrl+Enter steering", async () => {
+    const onSteer = vi.fn(async (_message: string) => true);
+    const onSend = vi.fn();
+    render(<DraftComposer running onSteer={onSteer} onSend={onSend} />);
+    const input = await screen.findByRole("textbox", { name: "给 Agent 的补充指令" });
+    fireEvent.change(input, { target: { value: "/explain 梗" } });
+    fireEvent.keyDown(input, { key: "Enter", ctrlKey: true });
+    await waitFor(() => expect(onSteer).toHaveBeenCalledOnce());
+    expect(onSteer.mock.calls[0]?.[0]).toContain('<wa_control source="slash-command"');
+    expect(onSteer.mock.calls[0]?.[0]).toContain("```json");
+    expect(onSteer.mock.calls[0]?.[0]).toContain('"mode":"culture","limit":15');
+    expect(onSend).not.toHaveBeenCalled();
+  });
+});
+
 function ConversationSwitchingComposer() {
   const harness = useMemo(createDraftTestHarness, []);
   const alternateConversationId = useMemo(() => createId("conversation"), []);

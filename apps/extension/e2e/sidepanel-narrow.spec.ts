@@ -1,6 +1,40 @@
 import type { Page } from "@playwright/test";
 import { expect, test } from "./fixtures/extension";
 
+test("slash menu stays input-card width and switches to two-line rows at 320px", async ({
+  extension,
+  providerServer,
+}) => {
+  await extension.configureProvider(providerServer.primaryUrl);
+  const panel = await extension.openExtensionPage("sidepanel.html");
+  await panel.setViewportSize({ width: 320, height: 820 });
+  const input = panel.locator(".wa-composer textarea");
+  await expect(input).toBeVisible();
+  await input.fill("/co");
+  const menu = panel.getByRole("listbox", { name: "斜杠命令建议" });
+  await expect(menu).toBeVisible();
+  await expect(panel.locator(".wa-composer-ghost")).toContainText("mpact");
+  const widths = await panel.evaluate(() => {
+    const root = document.querySelector("#root")?.shadowRoot;
+    const card = root?.querySelector(".wa-composer-card");
+    const suggestions = root?.querySelector(".wa-command-suggestions");
+    const row = root?.querySelector(".wa-command-suggestions button");
+    const label = row?.querySelector("span")?.getBoundingClientRect();
+    const description = row?.querySelector("small")?.getBoundingClientRect();
+    if (!card || !suggestions || !row || !label || !description) return null;
+    return {
+      card: Math.round(card.getBoundingClientRect().width),
+      menu: Math.round(suggestions.getBoundingClientRect().width),
+      twoLines: description.top > label.bottom,
+    };
+  });
+  expect(widths?.menu).toBe(widths?.card);
+  expect(widths?.twoLines).toBe(true);
+  await input.press("ArrowRight");
+  await expect(input).toHaveValue("/compact");
+  await expect(menu).toHaveCount(0);
+});
+
 async function assertViewport(page: Page) {
   const overflow = await page.evaluate(() => {
     const failures: string[] = [];

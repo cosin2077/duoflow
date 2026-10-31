@@ -127,6 +127,40 @@ const props = () => ({
 });
 
 describe("SidePanelChat", () => {
+  it("routes model and Auto Steering slash commands to the active side-panel conversation", async () => {
+    const completed = snapshot(1, "completed", ["当前会话"]);
+    const setConversationModel = vi.fn(async () => completed);
+    const setAutoSteeringPrompt = vi.fn(async () => completed);
+    const agent = source({
+      current: async () => completed,
+      getConversationModel: async () => ({
+        model: "default-model",
+        defaultModel: "default-model",
+        source: "default",
+      }),
+      setConversationModel,
+      getAutoSteeringPrompt: async () => ({ text: "", source: "builtin" }),
+      setAutoSteeringPrompt,
+    });
+    const user = userEvent.setup();
+    render(<SidePanelChat {...props()} agentSource={agent} tabSource={tabs()} />);
+    const input = await screen.findByRole("textbox", { name: "给 Agent 的指令" });
+
+    await user.type(input, "/model fast-model");
+    await user.keyboard("{Enter}");
+    await waitFor(() =>
+      expect(setConversationModel).toHaveBeenCalledWith(completed.run.id, "fast-model"),
+    );
+    await waitFor(() => expect(input).toHaveValue(""));
+
+    await user.type(input, "/auto-steering-prompt 继续检查未完成项");
+    await user.keyboard("{Enter}");
+    await waitFor(() =>
+      expect(setAutoSteeringPrompt).toHaveBeenCalledWith(completed.run.id, "继续检查未完成项"),
+    );
+    await waitFor(() => expect(input).toHaveValue(""));
+  });
+
   it.each(["failed", "aborted"] as const)(
     "dispatches the queue head after %s only when Send next is clicked",
     async (status) => {

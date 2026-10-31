@@ -1730,9 +1730,9 @@
 .wa-command-suggestions,
 .wa-command-help {
   position: absolute;
-  right: 12px;
+  right: 0;
   bottom: calc(100% - 2px);
-  left: 12px;
+  left: 0;
   z-index: var(--wa-z-popover);
   display: grid;
   max-height: min(16rem, 42vh);
@@ -1744,7 +1744,9 @@
 }
 .wa-command-suggestions button {
   display: grid;
-  gap: 2px;
+  grid-template-columns: max-content minmax(0, 1fr);
+  align-items: center;
+  gap: var(--wa-md);
   min-width: 0;
   padding: var(--wa-sm) var(--wa-md);
   border: 0;
@@ -1755,7 +1757,7 @@
   cursor: pointer;
 }
 .wa-command-suggestions button[aria-selected="true"],
-.wa-command-suggestions button:hover {
+.wa-command-suggestions button:focus-visible {
   background: var(--wa-accent-soft);
 }
 .wa-command-suggestions small {
@@ -1769,6 +1771,75 @@
   color: var(--wa-ink-soft);
   font-size: var(--wa-font-xs);
   line-height: 1.6;
+}
+.wa-command-empty,
+.wa-command-footer {
+  padding: 7px var(--wa-md);
+  color: var(--wa-ink-soft);
+  font-size: var(--wa-font-xs);
+}
+.wa-command-footer {
+  border-top: 1px solid var(--wa-line);
+  text-align: right;
+}
+.wa-composer-input-wrap {
+  position: relative;
+  min-width: 0;
+}
+.wa-composer-ghost {
+  position: absolute;
+  inset: 0 4px 0 0;
+  overflow: hidden;
+  color: transparent;
+  font: inherit;
+  line-height: inherit;
+  white-space: pre-wrap;
+  pointer-events: none;
+  z-index: 2;
+}
+.wa-composer-ghost > span:first-child {
+  color: transparent;
+}
+.wa-composer-ghost > span:last-child {
+  color: var(--wa-ink-faint);
+}
+.wa-composer-input-wrap textarea {
+  position: relative;
+  background: transparent;
+  z-index: 1;
+}
+.wa-composer-ghost + textarea {
+  color: transparent;
+  caret-color: var(--wa-ink);
+}
+.wa-context-summary-card {
+  border: 1px solid var(--wa-line);
+  border-radius: var(--wa-radius-sm);
+  background: var(--wa-paper-muted);
+  padding: 0 var(--wa-md);
+}
+.wa-context-summary-card > summary {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--wa-md);
+  padding: var(--wa-sm) 0;
+  color: var(--wa-ink-soft);
+  cursor: pointer;
+}
+.wa-context-summary-card > summary span {
+  color: var(--wa-accent);
+}
+.wa-context-summary-card .wa-message-content {
+  margin-top: 0;
+}
+@media (max-width: 320px) {
+  .wa-command-suggestions button {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 2px;
+  }
+  .wa-command-suggestions small {
+    white-space: normal;
+  }
 }
 .wa-message-queue {
   position: relative;

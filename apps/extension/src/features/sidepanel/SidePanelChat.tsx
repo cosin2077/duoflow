@@ -1542,8 +1542,72 @@ export function SidePanelChat({
         {...(providerConfigured === false ? { routeEmptyChipsToSettings: true } : {})}
         onCompact={
           session
-            ? (mode) =>
-                run(async () => setSession(await source?.compact(session.run.id, mode)), "压缩失败")
+            ? async (mode) => {
+                if (!source) throw new Error("当前无法压缩会话");
+                const compacted = await source.compact(session.run.id, mode);
+                sessionRef.current = compacted;
+                setSession(compacted);
+              }
+            : undefined
+        }
+        onModel={
+          session && source
+            ? async (command) => {
+                if (command.kind === "get") {
+                  if (!source.getConversationModel) throw new Error("当前模型信息不可用");
+                  const model = await source.getConversationModel(session.run.id);
+                  toastPush.current?.({
+                    kind: "info",
+                    persistent: true,
+                    title: `本会话模型：${model.model}（${model.source === "default" ? "默认" : "会话设置"}）`,
+                  });
+                  return true;
+                }
+                if (!source.setConversationModel) throw new Error("当前无法设置本会话模型");
+                const updated = await source.setConversationModel(
+                  session.run.id,
+                  command.kind === "clear" ? undefined : command.model,
+                );
+                sessionRef.current = updated;
+                setSession(updated);
+                toastPush.current?.({
+                  kind: "success",
+                  title:
+                    command.kind === "clear"
+                      ? "已恢复默认模型"
+                      : `本会话后续任务将使用 ${command.model}`,
+                });
+                return true;
+              }
+            : undefined
+        }
+        onAutoSteerPrompt={
+          session && source
+            ? async (command) => {
+                if (command.kind === "get") {
+                  const current = await source.getAutoSteeringPrompt(session.run.id);
+                  toastPush.current?.({
+                    kind: "info",
+                    persistent: true,
+                    title: `自动续跑规则（${current.source}）：${current.text || "未设置"}`,
+                  });
+                  return true;
+                }
+                const updated = await source.setAutoSteeringPrompt(
+                  session.run.id,
+                  command.kind === "clear" ? undefined : command.prompt,
+                );
+                sessionRef.current = updated;
+                setSession(updated);
+                toastPush.current?.({
+                  kind: "success",
+                  title:
+                    command.kind === "clear"
+                      ? "已清除本会话自动续跑规则"
+                      : "已更新本会话自动续跑规则",
+                });
+                return true;
+              }
             : undefined
         }
         conversationId={conversationId}

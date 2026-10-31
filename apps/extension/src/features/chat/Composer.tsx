@@ -49,8 +49,11 @@ export interface ComposerProps {
     model?: string;
   }) => Promise<boolean | undefined> | boolean | undefined;
   onNewConversation?: (() => void) | undefined;
-  onCompact?: ((mode?: "normal" | "super") => void) | undefined;
+  onCompact?: ((mode?: "normal" | "super") => Promise<void> | void) | undefined;
   onStop?: (() => void) | undefined;
+  historyMessageCount?: number | undefined;
+  onCommandHelp?: (() => void) | undefined;
+  onExport?: ((format: "json" | "markdown" | "html") => void) | undefined;
 }
 
 export function Composer({ ...props }: ComposerProps) {
@@ -76,6 +79,9 @@ function ComposerSession({
   onNewConversation,
   onCompact,
   onStop,
+  historyMessageCount = 3,
+  onCommandHelp,
+  onExport,
 }: ComposerProps) {
   const [permissionSaving, setPermissionSaving] = useState(false);
   const [internalMode, setInternalMode] = useState<RunMode | undefined>(undefined);
@@ -88,7 +94,6 @@ function ComposerSession({
   const [attachmentError, setAttachmentError] = useState<string>();
   const [pendingAttachments, setPendingAttachments] = useState(0);
   const [researchArmed, setResearchArmed] = useState(false);
-  const [showCommandHelp, setShowCommandHelp] = useState(false);
   const fileInput = useRef<HTMLInputElement>(null);
   const composerInput = useRef<HTMLTextAreaElement>(null);
   const hasText = Boolean(draft.text.trim());
@@ -131,11 +136,14 @@ function ComposerSession({
     observer.observe(input);
     return () => observer.disconnect();
   }, []);
-  const autocomplete = useSlashCommandAutocomplete(draft.text, (command) => {
-    const value = `${command.name}${command.acceptsArgs ? " " : ""}`;
-    void draftController.setText(conversationId, value);
-    setShowCommandHelp(false);
-  });
+  const autocomplete = useSlashCommandAutocomplete(
+    draft.text,
+    (command) => {
+      const value = `${command.name}${command.acceptsArgs ? " " : ""}`;
+      void draftController.setText(conversationId, value);
+    },
+    { running },
+  );
   const submit = (liveText?: string, forceSteer = false) => {
     const message =
       (liveText ?? draft.text).trim() || (attachments.length > 0 ? "请分析这些附件" : "");
@@ -144,19 +152,18 @@ function ComposerSession({
       setAttachmentError("带附件的消息请等待当前运行结束");
       return;
     }
-    const parsed = forceSteer || steerMode ? undefined : parseComposerSlashCommand(message);
+    const parsed = parseComposerSlashCommand(message);
     if (parsed && !parsed.command.acceptsArgs && parsed.args) {
       setAttachmentError(`${parsed.command.name} 不接受参数`);
       return;
     }
     if (parsed?.command.action === "help") {
-      setShowCommandHelp(true);
+      onCommandHelp?.();
       setAttachmentError(undefined);
       void draftController.setText(conversationId, "");
       return;
     }
     if (parsed?.command.action === "new") {
-      setShowCommandHelp(false);
       if (attachments.length > 0) {
         setAttachmentError("请先发送或移除待发送附件，再新建会话");
         return;
@@ -167,14 +174,12 @@ function ComposerSession({
       return;
     }
     if (parsed?.command.action === "attach") {
-      setShowCommandHelp(false);
       void draftController.setText(conversationId, "");
       if (fileInput.current) fileInput.current.click();
       else setAttachmentError("当前无法选择附件");
       return;
     }
     if (parsed?.command.action === "stop") {
-      setShowCommandHelp(false);
       if (!running || !onStop) {
         setAttachmentError("当前没有正在运行的任务");
         return;
@@ -184,13 +189,31 @@ function ComposerSession({
       return;
     }
     if (parsed?.command.action === "compact") {
-      setShowCommandHelp(false);
+      if (historyMessageCount < 3) {
+        setAttachmentError("当前历史无需压缩");
+        return;
+      }
       if (running || !onCompact) {
         setAttachmentError(running ? "请等待当前任务结束后再压缩会话" : "当前无法压缩会话");
         return;
       }
       void draftController.setText(conversationId, "");
       onCompact(parsed.command.name === "/super-compact" ? "super" : "normal");
+      return;
+    }
+    if (parsed?.command.action === "export") {
+      const format = (parsed.args.toLowerCase() || "json") as string;
+      if (!["json", "markdown", "md", "html"].includes(format)) {
+        setAttachmentError("格式无效。请使用 /export json、/export markdown 或 /export html");
+        return;
+      }
+      if (!onExport) {
+        setAttachmentError("当前无法导出会话");
+        return;
+      }
+      onExport(format === "md" ? "markdown" : (format as "json" | "markdown" | "html"));
+      void draftController.setText(conversationId, "");
+      setAttachmentError(undefined);
       return;
     }
     if (parsed?.command.action === "model") {
@@ -221,13 +244,23 @@ function ComposerSession({
           : argument
             ? { kind: "set" as const, prompt: argument }
             : { kind: "get" as const };
-      void Promise.resolve(onAutoSteerPrompt(command)).then((accepted) => {
-        if (accepted !== false) void draftController.setText(conversationId, "");
-      });
+      void Promise.resolve(onAutoSteerPrompt(command))
+        .then((accepted) => {
+          if (accepted !== false) void draftController.setText(conversationId, "");
+        })
+        .catch((error: unknown) =>
+          setAttachmentError(
+            error instanceof Error ? error.message : "无法更新 Auto Steering 规则",
+          ),
+        );
       return;
     }
     if (parsed?.command.action === "auto-steering-prompt") {
       setAttachmentError("请先启动一个 Agent 会话，再设置 Auto Steering 规则");
+      return;
+    }
+    if (parsed?.command.action === "research" && !parsed.args) {
+      setAttachmentError("深度研究需要一个研究主题，例如：/research 比较浏览器 Agent 架构");
       return;
     }
     const prompt = expandComposerSlashPrompt(message);
@@ -235,7 +268,6 @@ function ComposerSession({
       setAttachmentError("深度研究需要一个研究主题，例如：/research 比较浏览器 Agent 架构");
       return;
     }
-    if (prompt !== message) setShowCommandHelp(false);
     void (async () => {
       const researchMessage =
         researchArmed || parsed?.command.action === "research" || isDeepResearchRequest(prompt);
@@ -288,16 +320,16 @@ function ComposerSession({
       return true;
     });
   }, [addFiles]);
-  const submitLive = () => {
+  const submitLive = (forceSteer = false) => {
     const live = composerInput.current?.value;
     if (live === undefined || live === draft.text) {
-      submit();
+      submit(undefined, forceSteer);
       return;
     }
     void draftController
       .setText(conversationId, live)
       .catch(() => undefined)
-      .then(() => submit(live));
+      .then(() => submit(live, forceSteer));
   };
   const handleSubmit = (event: FormEvent) => {
     event.preventDefault();
@@ -316,7 +348,6 @@ function ComposerSession({
     if (event.defaultPrevented) return;
     if (event.key === "Escape") {
       setAttachmentError(undefined);
-      setShowCommandHelp(false);
       return;
     }
     if (event.key !== "Enter" || event.shiftKey || event.nativeEvent.isComposing) return;
@@ -326,7 +357,8 @@ function ComposerSession({
         setAttachmentError("带附件的消息请等待当前运行结束");
         return;
       }
-      steerNow();
+      if (parseComposerSlashCommand(composerInput.current?.value ?? "")) submitLive(true);
+      else steerNow();
       return;
     }
     submitLive();
@@ -335,11 +367,6 @@ function ComposerSession({
   return (
     <form className="wa-composer" data-task-state={taskState} onSubmit={handleSubmit}>
       {attachmentError ? <p className="wa-attachment-error">{attachmentError}</p> : null}
-      {showCommandHelp ? (
-        <div className="wa-command-help" role="status">
-          命令：/compact、/super-compact、/auto-steering-prompt、/explain、/research、/summarize、/new、/attach、/stop
-        </div>
-      ) : null}
       {autocomplete.menu}
       <label className="wa-sr-only" htmlFor="wa-agent-composer">
         {running ? "给 Agent 的补充指令" : "给 Agent 的指令"}
@@ -356,39 +383,42 @@ function ComposerSession({
               )
           }
         />
-        <textarea
-          ref={composerInput}
-          id="wa-agent-composer"
-          aria-label={running ? "给 Agent 的补充指令" : "给 Agent 的指令"}
-          disabled={disabled || permissionSaving}
-          placeholder={
-            stopping
-              ? "正在停止，可先输入下一条"
-              : taskState === "approval"
-                ? "先处理上方确认"
-                : active
-                  ? steerMode
-                    ? "插话，下一步立即生效"
-                    : "补充指令，任务完成后发送"
-                  : "告诉我你想在这页面上做什么…"
-          }
-          rows={1}
-          value={draft.text}
-          onChange={(event) =>
-            void draftController
-              .setText(conversationId, event.currentTarget.value)
-              .catch((error: unknown) =>
-                setAttachmentError(error instanceof Error ? error.message : "无法保存草稿"),
-              )
-          }
-          onKeyDown={handleKeyDown}
-          onPaste={(event) => {
-            const files = clipboardAttachmentFiles(event.clipboardData);
-            if (files.length === 0) return;
-            event.preventDefault();
-            addFiles(files);
-          }}
-        />
+        <div className="wa-composer-input-wrap">
+          {autocomplete.ghost}
+          <textarea
+            ref={composerInput}
+            id="wa-agent-composer"
+            aria-label={running ? "给 Agent 的补充指令" : "给 Agent 的指令"}
+            disabled={disabled || permissionSaving}
+            placeholder={
+              stopping
+                ? "正在停止，可先输入下一条"
+                : taskState === "approval"
+                  ? "先处理上方确认"
+                  : active
+                    ? steerMode
+                      ? "插话，下一步立即生效"
+                      : "补充指令，任务完成后发送"
+                    : "告诉我你想在这页面上做什么…"
+            }
+            rows={1}
+            value={draft.text}
+            onChange={(event) =>
+              void draftController
+                .setText(conversationId, event.currentTarget.value)
+                .catch((error: unknown) =>
+                  setAttachmentError(error instanceof Error ? error.message : "无法保存草稿"),
+                )
+            }
+            onKeyDown={handleKeyDown}
+            onPaste={(event) => {
+              const files = clipboardAttachmentFiles(event.clipboardData);
+              if (files.length === 0) return;
+              event.preventDefault();
+              addFiles(files);
+            }}
+          />
+        </div>
         <div className="wa-composer-toolbar">
           {active ? (
             autoSteering ? null : (

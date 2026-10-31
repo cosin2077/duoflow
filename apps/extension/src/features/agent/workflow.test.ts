@@ -682,7 +682,7 @@ describe("AgentWorkflow", () => {
         id: createId("message"),
         conversationId,
         role: "user",
-        content: "恢复前压缩",
+        content: `恢复前压缩 ${"仍需继续的用户要求。".repeat(200)}`,
         createdAt: 1,
         updatedAt: 1,
       });
@@ -4725,7 +4725,7 @@ describe("AgentWorkflow", () => {
     const supervisor = await AgentSupervisor.open(database);
     const timeout = vi.spyOn(AbortSignal, "timeout");
     const outputs = [
-      "页面标题是 Example",
+      `页面标题是 Example。${"页面内容已读取并逐项核对。".repeat(120)}`,
       validHandoffSummary({
         goal: "读取当前页面标题。",
         page: "读取 https://example.test/article 的页面标题。",
@@ -4782,12 +4782,47 @@ describe("AgentWorkflow", () => {
     expect(requests.at(-1)?.maxOutputTokens).toBe(10_000);
     expect(requests.at(-1)?.sessionId).toBe(started.conversation.id);
     expect(requests.at(-1)?.messages.at(-1)?.content).toContain("九段输出");
-    expect(requests.at(-1)?.messages.at(-1)?.content).toContain("跳过第 6 段");
+    expect(requests.at(-1)?.messages.at(-1)?.content).toContain("独立附录");
     expect(timeout).toHaveBeenCalledWith(300_000);
 
     await expect(workflow.compact(started.run.id)).rejects.toMatchObject({
       code: "INVALID_CONFIGURATION",
       message: "The conversation is already compacted through its latest complete message",
+    });
+  });
+
+  it("does not commit a manual compaction whose summary is larger than its history", async () => {
+    const database = createDatabase();
+    const supervisor = await AgentSupervisor.open(database);
+    const workflow = new AgentWorkflow({
+      database,
+      supervisor,
+      loadProviderProfile: async () => profile,
+      createProvider: () => ({
+        profile,
+        async *stream(request) {
+          yield {
+            type: "text" as const,
+            delta: String(request.messages[0]?.content).startsWith("你是对话摘要助手")
+              ? validHandoffSummary()
+              : "短回复",
+          };
+          yield { type: "finish" as const, reason: "stop" };
+        },
+      }),
+      tools: [],
+      dispatchTool: vi.fn(),
+    });
+    const started = await workflow.start({ prompt: "短请求", target: target() });
+    await workflow.waitForIdle(started.run.id);
+    const before = await workflow.getSnapshot(started.run.id);
+    if (!before) throw new Error("completed fixture is missing");
+
+    await expect(workflow.compact(started.run.id, "super")).rejects.toThrow(
+      "压缩摘要没有缩短历史，未采纳本次压缩",
+    );
+    await expect(workflow.getSnapshot(started.run.id)).resolves.toMatchObject({
+      messages: before.messages,
     });
   });
 
@@ -4831,7 +4866,7 @@ describe("AgentWorkflow", () => {
     const savedSummary = compacted.messages.at(-1);
 
     expect(request?.maxOutputTokens).toBe(10_000);
-    expect(request?.messages.at(-1)?.content).toContain("不超过 2000 tokens");
+    expect(request?.messages.at(-1)?.content).toContain("用户原文超过预算");
     expect(savedSummary?.content).toContain("用户要求简述（模型生成）");
     expect(savedSummary?.content).toContain("HEAD_REQUIREMENT");
     expect(savedSummary?.content).toContain("TAIL_CORRECTION");
@@ -4877,14 +4912,17 @@ describe("AgentWorkflow", () => {
       dispatchTool: vi.fn(),
     });
 
-    const started = await workflow.start({ prompt: "检查页面", target: target() });
+    const started = await workflow.start({
+      prompt: `检查页面 ${"保留必要页面上下文。".repeat(120)}`,
+      target: target(),
+    });
     await workflow.waitForIdle(started.run.id);
     const compacted = await workflow.compact(started.run.id);
 
     expect(summaryRequests).toHaveLength(2);
     expect(summaryRequests[1]?.messages.at(-1)?.content).toContain("上一次未返回有效摘要");
     expect(compacted.messages.at(-1)?.content).toContain("6. 所有用户消息");
-    expect(compacted.messages.at(-1)?.content).toContain('"text":"检查页面"');
+    expect(compacted.messages.at(-1)?.content).toContain('"text":"检查页面 ');
     expect(modelCall).toBe(3);
   });
 
@@ -4917,14 +4955,17 @@ describe("AgentWorkflow", () => {
       dispatchTool: vi.fn(),
     });
 
-    const started = await workflow.start({ prompt: "检查页面", target: target() });
+    const started = await workflow.start({
+      prompt: `检查页面 ${"整理当前进度和后续操作。".repeat(120)}`,
+      target: target(),
+    });
     await workflow.waitForIdle(started.run.id);
     const compacted = await workflow.compact(started.run.id);
 
     expect(summaryRequests).toHaveLength(1);
     expect(modelCall).toBe(2);
     expect(compacted.messages.at(-1)?.content).toContain(summary);
-    expect(compacted.messages.at(-1)?.content).toContain('"text":"检查页面"');
+    expect(compacted.messages.at(-1)?.content).toContain('"text":"检查页面 ');
     const diagnostics = modelOutput.mock.calls.filter(([message]) =>
       String(message).includes("上下文摘要章节提示"),
     );
@@ -5029,7 +5070,7 @@ describe("AgentWorkflow", () => {
             type: "text" as const,
             delta:
               modelCall === 1
-                ? "页面读取完成"
+                ? `页面读取完成。${"页面内容已核对。".repeat(160)}`
                 : validHandoffSummary({
                     goal: "读取页面内容。",
                     debugging: "摘要仅使用真实对话。",
@@ -5042,7 +5083,10 @@ describe("AgentWorkflow", () => {
       tools: [],
       dispatchTool: vi.fn(),
     });
-    const started = await workflow.start({ prompt: "读取页面", target: target() });
+    const started = await workflow.start({
+      prompt: `读取页面 ${"保留当前页面关键信息。".repeat(120)}`,
+      target: target(),
+    });
     await workflow.waitForIdle(started.run.id);
     const completed = await workflow.getSnapshot(started.run.id);
     if (!completed) throw new Error("completed fixture is missing");
