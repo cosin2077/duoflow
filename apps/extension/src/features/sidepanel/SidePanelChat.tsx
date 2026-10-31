@@ -1009,7 +1009,23 @@ export function SidePanelChat({
         await source.enqueue(runId, message);
         reloadQueue();
       } else {
-        await source.steer(runId, message);
+        const accepted = await source.steer(runId, message);
+        if (accepted === false) {
+          toastPush.current?.({
+            kind: "error",
+            key: "steer",
+            title: "插话失败：任务已结束",
+            action: {
+              label: "改为发送",
+              onClick: () => {
+                void draftController
+                  .prepareSubmission(conversationRef.current, message)
+                  .then(({ draft }) => onSend(draft));
+              },
+            },
+          });
+          return false;
+        }
       }
       return true;
     };
@@ -1503,6 +1519,19 @@ export function SidePanelChat({
         onSteer={session && source ? (message) => sendRunInstruction(message, "steer") : undefined}
         queuedInstructions={queued}
         onSteerQueued={(id) => queueAction((runId) => source!.steerQueued(runId, id))}
+        onUpdateQueued={(id, content, researchMode) =>
+          queueAction((runId) => source!.updateQueued(runId, id, content, researchMode))
+        }
+        onReorderQueue={(ids) => queueAction((runId) => source!.reorderQueue(runId, ids))}
+        onRunQueuedConversation={(runId) => {
+          if (source)
+            run(async () => {
+              const next = await source.runQueued(runId);
+              sessionRef.current = next;
+              setSession(next);
+              reloadQueue();
+            }, "无法运行队首消息");
+        }}
         onRemoveQueued={(id) => queueAction((runId) => source!.removeQueued(runId, id))}
         onQueue={session && source ? (message) => sendRunInstruction(message, "queue") : undefined}
         onUserInputChange={(snapshot) => {

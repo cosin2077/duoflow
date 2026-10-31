@@ -1314,12 +1314,12 @@ test("matches the upstream in-flight streaming conversation surface", async ({
       "第一段",
     );
     await expect(extensionPanel.locator(".wa-execution-trace-status")).toHaveText("生成中…");
-    await expect(extensionPanel.getByRole("button", { name: "停止当前任务" })).toBeVisible();
+    await expect(extensionPanel.getByRole("button", { name: "停止任务" })).toBeVisible();
     await normalizeNativeVerification(extensionPanel);
     await extension.page.waitForTimeout(180);
     await extension.page.addStyleTag({
       content:
-        ".wa-send-button.is-stop::before { animation: none !important; transform: none !important; }",
+        ".wa-composer-stop::after { animation: none !important; transform: none !important; }",
     });
     const extensionPng = await extensionPanel.screenshot({
       path: testInfo.outputPath("extension-streaming.png"),

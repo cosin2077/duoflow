@@ -132,13 +132,14 @@ test("side-panel conversation shows a toast after saving conversation permission
   await extension.configureProvider(providerServer.primaryUrl);
   await extension.page.goto(`${providerServer.primaryUrl}/basic`);
   const panel = await extension.openExtensionPage("sidepanel.html");
+  await panel.emulateMedia({ reducedMotion: "reduce" });
   await extension.page.bringToFront();
   try {
     const continueHere = panel.getByRole("button", { name: "在这里继续" });
     if (await continueHere.isVisible()) await continueHere.click();
     await panel.locator(".wa-permission-control button").click();
     await panel.getByRole("menuitemradio", { name: "只读" }).click();
-    const stack = panel.locator(".wa-chat-composer-slot .wa-page-toasts");
+    const stack = panel.locator(".wa-page-toasts");
     await expect(stack.getByText("会话权限已更新")).toBeVisible();
     await capture(panel, "sidepanel-toast-live.png");
   } finally {
