@@ -128,49 +128,6 @@
   position: static;
   z-index: var(--wa-z-max);
 }
-.wa-task-verification {
-  padding: var(--wa-sm) var(--wa-md);
-  border-bottom: 1px solid var(--wa-line);
-  background: var(--wa-paper-muted);
-  font-size: var(--wa-font-xs);
-  max-height: 240px;
-  overflow: auto;
-}
-.wa-task-verification summary {
-  cursor: pointer;
-  font-weight: 600;
-}
-.wa-task-verification p {
-  margin: var(--wa-sm) 0;
-  color: var(--wa-ink-soft);
-}
-.wa-task-verification label {
-  display: block;
-  margin: var(--wa-sm) 0;
-}
-.wa-task-verification input,
-.wa-task-verification .wa-custom-select {
-  display: block;
-  width: 100%;
-  margin-top: 3px;
-  padding: var(--wa-sm) 7px;
-  border: 1px solid var(--wa-line);
-  border-radius: var(--wa-radius-sm);
-  color: var(--wa-ink);
-  background: var(--wa-paper);
-}
-.wa-task-verification button {
-  margin: var(--wa-xs) var(--wa-sm) var(--wa-xs) 0;
-}
-.wa-task-verification ol {
-  padding-left: var(--wa-lg);
-  overflow-wrap: anywhere;
-}
-.wa-task-verification-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--wa-sm);
-}
 .wa-root button,
 .wa-root input,
 .wa-root textarea,
