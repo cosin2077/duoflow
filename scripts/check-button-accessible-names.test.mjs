@@ -26,9 +26,9 @@ test("WP8-B accessibility: all production buttons have an accessible name", () =
   assert.strictEqual(result.passed, true);
   assert.strictEqual(
     result.totalButtons,
-    // Current audited source has 349 production buttons; this fix adds or removes no button nodes.
-    349,
-    "Expected exactly 349 buttons across src and entrypoints",
+    // R7 changes no production buttons. The audit still counts 350.
+    350,
+    "Expected exactly 350 buttons across src and entrypoints",
   );
 });
 

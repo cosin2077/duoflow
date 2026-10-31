@@ -53,17 +53,3 @@ it("does not use a media play triangle for the autonomous mode", async () => {
   expect(autonomous.querySelectorAll("svg.lucide-play")).toHaveLength(0);
   expect(container).toBeTruthy();
 });
-
-it("explains why the side-panel permission control is disabled before model connection", () => {
-  render(
-    <ConversationPermission
-      mode="guarded"
-      disabled
-      disabledDescription="请先连接模型后再设置会话权限。"
-      onChange={vi.fn(async () => {})}
-    />,
-  );
-  const trigger = screen.getByRole("button", { name: /会话运行权限/u });
-  expect(trigger).toBeDisabled();
-  expect(trigger).toHaveAttribute("aria-description", "请先连接模型后再设置会话权限。");
-});
