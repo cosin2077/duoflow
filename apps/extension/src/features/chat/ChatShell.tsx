@@ -103,7 +103,7 @@ export interface ChatShellProps {
   providerNotConfigured?: boolean | undefined;
   /** 仅路由空会话快捷项到设置：侧栏已有自己的引导与可用 composer，不隐藏输入。 */
   routeEmptyChipsToSettings?: boolean | undefined;
-  onCompact?: ((mode?: "normal" | "super") => void) | undefined;
+  onCompact?: ((mode?: "normal" | "super") => Promise<void> | void) | undefined;
   onOpenFiles?: (() => void) | undefined;
   onClose?: (() => void) | undefined;
   editorDisabled?: boolean;
@@ -350,6 +350,36 @@ export function ChatShell({
     if (confirmStop) setConfirmingStop(true);
     else onStop();
   }, [confirmStop, onStop]);
+  const handleCommandHelp = useCallback(() => {
+    pushChatToast({
+      kind: "info",
+      persistent: true,
+      key: "slash-help",
+      title:
+        "/help · /export · /compact · /super-compact · /model · /auto-steering-prompt · /explain · /research · /summarize · /new · /attach · /stop",
+    });
+  }, [pushChatToast]);
+  const handleCompact = useCallback(
+    async (mode?: "normal" | "super") => {
+      if (messages.length < 3) {
+        pushChatToast({ kind: "info", title: "当前历史无需压缩" });
+        return;
+      }
+      try {
+        await onCompact?.(mode);
+        pushChatToast({
+          kind: "success",
+          title: mode === "super" ? "已彻底压缩上下文" : "已压缩上下文",
+        });
+      } catch (cause) {
+        pushChatToast({
+          kind: "error",
+          title: cause instanceof Error ? cause.message : "压缩失败",
+        });
+      }
+    },
+    [messages.length, onCompact, pushChatToast],
+  );
   // WA-032: while the confirmation is open the "stop" control stays outside the composer. The
   // composer keeps growing underneath (the stream is not paused), and an affordance anchored to
   // it moved away from the pointer right before the confirm click.
@@ -905,58 +935,87 @@ export function ChatShell({
           />
         ) : null}
         <div hidden={editorDisabled || providerNotConfigured}>
-        <MessageQueue
-          stopped={status === "failed" || status === "aborted"}
-          onRunNext={
-            activeRunId && onRunQueuedConversation
-              ? () => onRunQueuedConversation(activeRunId)
-              : undefined
-          }
-          items={queuedInstructions}
-          onSteer={onSteerQueued}
-          onUpdate={onUpdateQueued}
-          onRemove={onRemoveQueued}
-          onReorder={onReorderQueue}
-        />
-        <div className="wa-chat-composer-content" hidden={editorDisabled || providerNotConfigured}>
-          {draftView && !providerNotConfigured ? (
-            <Composer
-              onLoadArtifact={onLoadArtifact}
-              permission={permission}
-              running={active.includes(status)}
-              stopping={stopping}
-              activityPhase={activity?.phase}
-              conversationId={conversationId}
-              draft={draftView.draft}
-              attachments={draftView.attachments}
-              draftController={draftController}
-              onSend={handleSend}
-              onQueue={onQueue}
-              onSteer={onSteer}
-              {...(onAutoSteerPrompt === undefined ? {} : { onAutoSteerPrompt })}
-              {...(onModel === undefined ? {} : { onModel })}
-              onNewConversation={onNewConversation}
-              onCompact={onCompact}
-              onStop={onStop ? handleStopClick : undefined}
-            />
-          ) : !providerNotConfigured ? (
-            <div className="wa-composer wa-composer-loading">
-              <textarea
-                aria-label={draftLoadError ? "给 Agent 的指令" : "正在读取草稿"}
-                disabled
-                placeholder={draftLoadError ? "草稿读取失败" : "正在读取草稿…"}
+          <MessageQueue
+            stopped={status === "failed" || status === "aborted"}
+            onRunNext={
+              activeRunId && onRunQueuedConversation
+                ? () => onRunQueuedConversation(activeRunId)
+                : undefined
+            }
+            items={queuedInstructions}
+            onSteer={onSteerQueued}
+            onUpdate={onUpdateQueued}
+            onRemove={onRemoveQueued}
+            onReorder={onReorderQueue}
+          />
+          <div
+            className="wa-chat-composer-content"
+            hidden={editorDisabled || providerNotConfigured}
+          >
+            {draftView && !providerNotConfigured ? (
+              <Composer
+                onLoadArtifact={onLoadArtifact}
+                permission={permission}
+                running={active.includes(status)}
+                stopping={stopping}
+                activityPhase={activity?.phase}
+                conversationId={conversationId}
+                draft={draftView.draft}
+                attachments={draftView.attachments}
+                draftController={draftController}
+                onSend={handleSend}
+                onQueue={onQueue}
+                onSteer={onSteer}
+                {...(onAutoSteerPrompt === undefined ? {} : { onAutoSteerPrompt })}
+                {...(onModel === undefined ? {} : { onModel })}
+                onNewConversation={onNewConversation}
+                onCompact={onCompact ? handleCompact : undefined}
+                onStop={onStop ? handleStopClick : undefined}
+                historyMessageCount={messages.length}
+                onCommandHelp={handleCommandHelp}
+                onExport={(format) => {
+                  const base = exportFileBase(title ?? "Web Assist");
+                  const markdown = conversationMarkdown(title ?? "Web Assist", messages);
+                  if (format === "json")
+                    downloadText(
+                      `${base}.json`,
+                      conversationJson(title ?? "Web Assist", messages),
+                      "application/json;charset=utf-8",
+                    );
+                  else if (format === "markdown")
+                    downloadText(`${base}.md`, markdown, "text/markdown;charset=utf-8");
+                  else {
+                    const escaped = markdown
+                      .replace(/&/gu, "&amp;")
+                      .replace(/</gu, "&lt;")
+                      .replace(/>/gu, "&gt;");
+                    downloadText(
+                      `${base}.html`,
+                      `<!doctype html><meta charset="utf-8"><title>${base}</title><pre>${escaped}</pre>`,
+                      "text/html;charset=utf-8",
+                    );
+                  }
+                  pushChatToast({ kind: "success", title: `已导出会话（${format}）` });
+                }}
               />
-              <div role={draftLoadError ? "alert" : "status"}>
-                {draftLoadError ? "草稿读取失败，请重试" : "正在读取草稿…"}
-                {draftLoadError ? (
-                  <button type="button" onClick={retryDraft}>
-                    重新读取草稿
-                  </button>
-                ) : null}
+            ) : !providerNotConfigured ? (
+              <div className="wa-composer wa-composer-loading">
+                <textarea
+                  aria-label={draftLoadError ? "给 Agent 的指令" : "正在读取草稿"}
+                  disabled
+                  placeholder={draftLoadError ? "草稿读取失败" : "正在读取草稿…"}
+                />
+                <div role={draftLoadError ? "alert" : "status"}>
+                  {draftLoadError ? "草稿读取失败，请重试" : "正在读取草稿…"}
+                  {draftLoadError ? (
+                    <button type="button" onClick={retryDraft}>
+                      重新读取草稿
+                    </button>
+                  ) : null}
+                </div>
               </div>
-            </div>
-          ) : null}
-        </div>
+            ) : null}
+          </div>
         </div>
       </div>
       {confirmingStop ? (

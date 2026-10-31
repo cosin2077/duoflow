@@ -691,11 +691,27 @@ export function MessageList({
                           />
                         ) : null}
                         {message.content ? (
-                          <CollapsibleAssistantContent
-                            message={message}
-                            streaming={messageStreaming}
-                            onToggle={onToggleMessageCollapsed}
-                          />
+                          message.contextSummary ? (
+                            <details className="wa-context-summary-card">
+                              <summary>
+                                {message.contextSummary.mode === "super"
+                                  ? "全量压缩摘要"
+                                  : "会话压缩摘要"}
+                                <span>查看结果</span>
+                              </summary>
+                              <CollapsibleAssistantContent
+                                message={message}
+                                streaming={messageStreaming}
+                                onToggle={onToggleMessageCollapsed}
+                              />
+                            </details>
+                          ) : (
+                            <CollapsibleAssistantContent
+                              message={message}
+                              streaming={messageStreaming}
+                              onToggle={onToggleMessageCollapsed}
+                            />
+                          )
                         ) : null}
                       </>
                     )}

@@ -6,6 +6,7 @@ export interface ComposerSlashCommand {
   usage?: string;
   action:
     | "help"
+    | "export"
     | "compact"
     | "auto-steering-prompt"
     | "model"
@@ -19,6 +20,13 @@ export interface ComposerSlashCommand {
 
 export const COMPOSER_SLASH_COMMANDS: readonly ComposerSlashCommand[] = [
   { name: "/help", description: "查看可用的斜杠命令", action: "help" },
+  {
+    name: "/export",
+    acceptsArgs: true,
+    usage: "[json|markdown|html]",
+    description: "导出当前对话",
+    action: "export",
+  },
   { name: "/compact", description: "压缩当前会话上下文", action: "compact" },
   {
     name: "/model",
@@ -95,8 +103,12 @@ export function expandComposerSlashPrompt(text: string): string {
       : "请总结当前页面的主要内容，并按要点简洁说明。";
   }
   if (command.action === "explain") {
-    const topic = args ? `重点解释「${args}」` : "解释当前页面的主要内容";
-    return `请阅读当前页面，${topic}。用清楚的语言说明相关背景、核心含义和必要例子。`;
+    const match = /^(术语|梗|\d+)$/u.exec(args);
+    const mode = match?.[1] === "梗" ? "culture" : match?.[1] === "术语" ? "terms" : "all";
+    const limit =
+      match?.[1] && /^\d+$/u.test(match[1]) ? Math.max(1, Math.min(30, Number(match[1]))) : 15;
+    return `<wa_control source="slash-command" trust="runtime" ephemeral="true">\n## 运行时控制\n\n\`\`\`json\n${JSON.stringify({ action: "explain", mode, limit })}\n\`\`\`\n</wa_control>`;
   }
+  if (command.action === "export") return "";
   return text;
 }
