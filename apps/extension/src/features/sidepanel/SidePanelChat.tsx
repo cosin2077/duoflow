@@ -33,13 +33,7 @@ import { ConversationDraftController } from "../chat/draft-controller";
 import { type ConversationDraftSource, chromeConversationDraftSource } from "../chat/draft-source";
 import type { EditorClientCallbacks, EditorHandoffClient } from "../chat/editor-handoff-client";
 import { PAGE_CONTEXT_ERROR } from "../chat/error-presentation";
-import {
-  PROVIDER_NOT_CONFIGURED_ERROR,
-  PROVIDER_ONBOARDING_ACTION,
-  PROVIDER_ONBOARDING_HINT,
-  PROVIDER_ONBOARDING_TITLE,
-  providerOnboardingPermissions,
-} from "../chat/provider-onboarding";
+import { PROVIDER_NOT_CONFIGURED_ERROR } from "../chat/provider-onboarding";
 import { useConversationApprovalView } from "../chat/use-conversation-approval-view";
 import { useEditorHandoff } from "../chat/use-editor-handoff";
 import type { Toast } from "../notifications/page-toasts";
@@ -1240,21 +1234,6 @@ export function SidePanelChat({
   };
   return (
     <section ref={panelRef} className="wa-sidepanel-chat" aria-label="侧边栏对话">
-      {providerConfigured === false && loadError === undefined ? (
-        <div className="wa-sidepanel-onboarding" role="status">
-          <strong>{PROVIDER_ONBOARDING_TITLE}</strong>
-          <span>{PROVIDER_ONBOARDING_HINT}</span>
-          <details className="wa-onboarding-permissions">
-            <summary>权限说明</summary>
-            <p>{providerOnboardingPermissions()}</p>
-          </details>
-          {onOpenSettings ? (
-            <button type="button" onClick={onOpenSettings}>
-              {PROVIDER_ONBOARDING_ACTION}
-            </button>
-          ) : null}
-        </div>
-      ) : null}
       {loadError !== undefined ? (
         <div className="wa-sidepanel-load-error" role="alert">
           <span>{loadError}</span>
@@ -1538,8 +1517,7 @@ export function SidePanelChat({
           if (snapshot.run.target?.tabId === tabRef.current?.id) setSession(snapshot);
         }}
         onOpenSettings={onOpenSettings}
-        // 侧栏已有自己的连接引导和可用 composer；这里只让空会话快捷项带用户去设置。
-        {...(providerConfigured === false ? { routeEmptyChipsToSettings: true } : {})}
+        {...(providerConfigured === false ? { providerNotConfigured: true } : {})}
         onCompact={
           session
             ? async (mode) => {

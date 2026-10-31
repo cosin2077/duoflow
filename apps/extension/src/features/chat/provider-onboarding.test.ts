@@ -3,7 +3,7 @@ import { providerOnboardingHint, providerOnboardingPermissions } from "./provide
 
 describe("provider onboarding interface language", () => {
   it("uses Chinese for the current Chinese interface", () => {
-    expect(providerOnboardingHint()).toContain("对话和页面操作只需要一个模型");
+    expect(providerOnboardingHint()).toContain("对话和页面操作共用同一个模型");
     expect(providerOnboardingHint()).not.toContain("Chat and page");
     expect(providerOnboardingPermissions()).toContain("读取和更改网站数据");
     expect(providerOnboardingPermissions()).toContain("浏览记录");

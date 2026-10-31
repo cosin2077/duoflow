@@ -776,12 +776,10 @@ describe("SidePanelChat", () => {
         onOpenSettings={openSettings}
       />,
     );
-    const input = await screen.findByRole("textbox", { name: "给 Agent 的指令" });
-    await user.type(input, "先保留这个任务{Enter}");
     await user.click(await screen.findByRole("button", { name: "连接模型" }));
     expect(openSettings).toHaveBeenCalledOnce();
-    expect(input).toHaveValue("先保留这个任务");
     expect(start).not.toHaveBeenCalled();
+    expect(screen.queryByRole("textbox", { name: "给 Agent 的指令" })).not.toBeInTheDocument();
   });
 
   it("routes empty-conversation chips to settings while unconfigured and keeps them drafting while loading", async () => {
@@ -802,8 +800,8 @@ describe("SidePanelChat", () => {
       />,
     );
 
-    // 未配置：快捷项打开设置，不发送。
-    await user.click(await screen.findByRole("button", { name: "总结当前页" }));
+    // 未配置：空状态只留连接按钮，点击打开设置，不发送。
+    await user.click(await screen.findByRole("button", { name: "连接模型" }));
     expect(openSettings).toHaveBeenCalledTimes(1);
     expect(start).not.toHaveBeenCalled();
 
@@ -1120,7 +1118,6 @@ describe("SidePanelChat", () => {
     );
     expect(await screen.findByRole("alert")).toHaveTextContent("读不到这个标签页的会话");
     expect(screen.getByRole("button", { name: "重试" })).toBeVisible();
-    expect(screen.queryByText("连接模型，开始第一个任务")).not.toBeInTheDocument();
 
     // 重试重跑读取；这次 current 返回空，恢复空会话并让连接引导回来。
     currentImpl = async () => undefined;

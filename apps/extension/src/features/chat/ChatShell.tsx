@@ -43,12 +43,6 @@ import { presentError } from "./error-presentation";
 import { FileWorkspaceDialog } from "./FileWorkspaceDialog";
 import { type MessageActionResult, MessageList } from "./MessageList";
 import { MessageQueue } from "./MessageQueue";
-import {
-  PROVIDER_ONBOARDING_ACTION,
-  PROVIDER_ONBOARDING_HINT,
-  PROVIDER_ONBOARDING_TITLE,
-  providerOnboardingPermissions,
-} from "./provider-onboarding";
 import type { UserInputChange } from "./UserInputCard";
 import { useConversationDraftState } from "./use-conversation-draft";
 import { WebAssistIcon } from "./WebAssistIcon";
@@ -694,6 +688,7 @@ export function ChatShell({
       ) : null}
       <header
         className="wa-chat-header"
+        hidden={sidepanel && providerNotConfigured ? true : undefined}
         onPointerDown={sidepanel ? undefined : onHeaderPointerDown}
       >
         <div className="wa-chat-identity">
@@ -735,21 +730,6 @@ export function ChatShell({
               onClick={onClearSelection}
             >
               <WebAssistIcon name="x" aria-hidden="true" />
-            </button>
-          ) : null}
-        </div>
-      ) : null}
-      {providerNotConfigured ? (
-        <div className="wa-sidepanel-onboarding" role="status">
-          <strong>{PROVIDER_ONBOARDING_TITLE}</strong>
-          <span>{PROVIDER_ONBOARDING_HINT}</span>
-          <details className="wa-onboarding-permissions">
-            <summary>权限说明</summary>
-            <p>{providerOnboardingPermissions()}</p>
-          </details>
-          {onOpenSettings ? (
-            <button type="button" onClick={onOpenSettings}>
-              {PROVIDER_ONBOARDING_ACTION}
             </button>
           ) : null}
         </div>

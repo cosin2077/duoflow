@@ -168,35 +168,45 @@
   flex: 1;
   min-height: 0;
 }
-.wa-chat-shell > .wa-sidepanel-onboarding {
+.wa-provider-connect {
   display: flex;
-  flex: none;
   flex-direction: column;
-  align-items: flex-start;
-  gap: var(--wa-sm);
-  min-width: 0;
-  padding: var(--wa-md);
-  border-bottom: 1px solid var(--wa-line);
-  background: var(--wa-accent-soft);
-  font-size: var(--wa-font-sm);
-  line-height: 1.45;
+  align-items: center;
+  gap: 8px;
+  max-width: 280px;
+  margin: 0 auto;
+  text-align: center;
 }
-.wa-chat-shell > .wa-sidepanel-onboarding strong,
-.wa-chat-shell > .wa-sidepanel-onboarding span,
-.wa-chat-shell > .wa-sidepanel-onboarding p {
-  min-width: 0;
-  overflow-wrap: anywhere;
+.wa-provider-connect strong {
+  color: var(--wa-ink);
+  font-size: 16px;
+  font-weight: 560;
+  letter-spacing: -0.01em;
 }
-.wa-chat-shell > .wa-sidepanel-onboarding button {
-  width: auto;
-  height: 30px;
-  padding: var(--wa-sm) var(--wa-md);
-  border: 1px solid var(--wa-accent);
-  border-radius: var(--wa-radius-md);
+.wa-provider-connect > span {
+  color: var(--wa-ink-soft);
+  font-size: 13px;
+  line-height: 1.5;
+}
+.wa-provider-connect > button {
+  height: 32px;
+  margin-top: 8px;
+  padding: 0 16px;
+  border: 0;
+  border-radius: 999px;
   color: #fff;
   background: var(--wa-accent);
   font: inherit;
+  font-size: 13px;
   cursor: pointer;
+}
+.wa-provider-connect > button:hover {
+  border-color: transparent;
+  color: #fff;
+  background: color-mix(in oklab, var(--wa-accent) 88%, black);
+}
+.wa-provider-connect .wa-onboarding-permissions {
+  margin-top: 4px;
 }
 .wa-onboarding-permissions {
   width: 100%;
@@ -205,6 +215,7 @@
 }
 .wa-onboarding-permissions summary {
   width: max-content;
+  margin-inline: auto;
   cursor: pointer;
 }
 .wa-onboarding-permissions p {

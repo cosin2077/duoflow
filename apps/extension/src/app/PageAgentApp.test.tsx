@@ -4058,7 +4058,7 @@ describe("PageAgentApp agent workflow", () => {
     await waitFor(() => expect(extensionSource.readiness).toHaveBeenCalled());
 
     // 加载中（undefined）：不显示引导，也不锁输入框。
-    expect(screen.queryByText("连接模型，开始第一个任务")).not.toBeInTheDocument();
+    expect(screen.queryByText("连接一个模型")).not.toBeInTheDocument();
     expect(screen.getByPlaceholderText("告诉我你想在这页面上做什么…")).toBeVisible();
 
     resolveReadiness?.({
@@ -4070,7 +4070,7 @@ describe("PageAgentApp agent workflow", () => {
       contextWindow: 1_000_000,
       shortcuts: defaultShortcuts,
     });
-    expect(await screen.findByRole("status")).toHaveTextContent("连接模型，开始第一个任务");
+    expect(await screen.findByRole("status")).toHaveTextContent("连接一个模型");
     expect(screen.getByRole("button", { name: "连接模型" })).toBeVisible();
     expect(screen.queryByPlaceholderText("告诉我你想在这页面上做什么…")).not.toBeInTheDocument();
     await userEvent.setup().click(screen.getByRole("button", { name: "连接模型" }));
