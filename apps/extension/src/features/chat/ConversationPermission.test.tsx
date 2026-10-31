@@ -1,7 +1,7 @@
 import "@testing-library/jest-dom/vitest";
 import { cleanup, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { afterEach, expect, it } from "vitest";
+import { afterEach, expect, it, vi } from "vitest";
 import { ConversationPermission } from "./ConversationPermission";
 
 afterEach(cleanup);
@@ -22,6 +22,20 @@ it("shows each permission mode and its consequences", async () => {
   );
 });
 
+it("explains why the side-panel permission control is disabled before model connection", () => {
+  render(
+    <ConversationPermission
+      mode="guarded"
+      disabled
+      disabledDescription="请先连接模型后再设置会话权限。"
+      onChange={vi.fn(async () => {})}
+    />,
+  );
+  const trigger = screen.getByRole("button", { name: /会话运行权限/u });
+  expect(trigger).toBeDisabled();
+  expect(trigger).toHaveAttribute("aria-description", "请先连接模型后再设置会话权限。");
+});
+
 it("does not use a media play triangle for the autonomous mode", async () => {
   // R3-A/Q2: "▷" read as play/pause; the autonomous entry must not render a Play triangle.
   const user = userEvent.setup();
@@ -38,4 +52,18 @@ it("does not use a media play triangle for the autonomous mode", async () => {
   const autonomous = screen.getByRole("menuitemradio", { name: "自动执行" });
   expect(autonomous.querySelectorAll("svg.lucide-play")).toHaveLength(0);
   expect(container).toBeTruthy();
+});
+
+it("explains why the side-panel permission control is disabled before model connection", () => {
+  render(
+    <ConversationPermission
+      mode="guarded"
+      disabled
+      disabledDescription="请先连接模型后再设置会话权限。"
+      onChange={vi.fn(async () => {})}
+    />,
+  );
+  const trigger = screen.getByRole("button", { name: /会话运行权限/u });
+  expect(trigger).toBeDisabled();
+  expect(trigger).toHaveAttribute("aria-description", "请先连接模型后再设置会话权限。");
 });

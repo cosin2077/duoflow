@@ -71,7 +71,7 @@ export function useSlashCommandAutocomplete(
     }
     if (
       event.key === "Tab" ||
-      event.key === "ArrowRight" ||
+      (event.key === "ArrowRight" && event.currentTarget.selectionEnd === value.length) ||
       (event.key === "Enter" && !event.shiftKey)
     ) {
       event.preventDefault();
@@ -104,7 +104,9 @@ export function useSlashCommandAutocomplete(
       ) : (
         <div className="wa-command-empty">没有匹配的命令 · ↵ 作为普通消息发送</div>
       )}
-      <div className="wa-command-footer">↑↓ 选择 · ↵ 确认 · Esc 关闭</div>
+      {suggestions.length > 0 ? (
+        <div className="wa-command-footer">↑↓ 选择 · ↵ 确认 · Esc 关闭</div>
+      ) : null}
     </div>
   ) : null;
 

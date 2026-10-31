@@ -38,12 +38,14 @@ export function ActionMenu({
   inline = false,
   icon,
   disabled = false,
+  disabledDescription,
 }: {
   label: string;
   children: ReactNode;
   inline?: boolean;
   icon?: ReactNode;
   disabled?: boolean;
+  disabledDescription?: string | undefined;
 }) {
   const id = useId();
   const uiRoot = useUiRoot();
@@ -135,6 +137,7 @@ export function ActionMenu({
         onPointerDown={() => setKeyboard(false)}
         title={label}
         aria-label={label}
+        aria-description={disabled && disabledDescription ? disabledDescription : undefined}
         aria-haspopup="menu"
         aria-expanded={open}
         aria-controls={id}

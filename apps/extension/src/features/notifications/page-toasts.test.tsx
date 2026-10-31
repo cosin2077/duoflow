@@ -215,4 +215,23 @@ describe("ToastViewport", () => {
     act(() => vi.advanceTimersByTime(300));
     expect(trigger).toHaveFocus();
   });
+
+  it("returns focus to the side-panel composer when its last toast closes", () => {
+    vi.useFakeTimers();
+    const onDismiss = vi.fn();
+    render(
+      <>
+        <textarea id="wa-agent-composer" aria-label="给 Agent 的指令" />
+        <ToastViewport
+          toasts={[{ id: "only", kind: "info", title: "信息" }]}
+          onDismiss={onDismiss}
+        />
+      </>,
+    );
+    const close = screen.getByRole("button", { name: "关闭通知：信息" });
+    close.focus();
+    fireEvent.click(close);
+    act(() => vi.advanceTimersByTime(300));
+    expect(screen.getByRole("textbox", { name: "给 Agent 的指令" })).toHaveFocus();
+  });
 });

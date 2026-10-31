@@ -6,6 +6,7 @@ import { ActionMenu } from "./ActionMenu";
 export interface ConversationPermissionProps {
   mode?: RunMode | undefined;
   disabled?: boolean | undefined;
+  disabledDescription?: string | undefined;
   onChange(mode: RunMode | undefined): Promise<void>;
   onSaving?(saving: boolean): void;
 }
@@ -34,6 +35,7 @@ const options = [
 export function ConversationPermission({
   mode,
   disabled,
+  disabledDescription,
   onChange,
   onSaving,
 }: ConversationPermissionProps) {
@@ -46,6 +48,7 @@ export function ConversationPermission({
         label={`会话运行权限：${selected.label}`}
         icon={<selected.Icon aria-hidden="true" size={15} />}
         disabled={disabled || saving}
+        disabledDescription={disabledDescription}
       >
         {options.map((option) => (
           <button

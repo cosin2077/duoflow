@@ -25,6 +25,7 @@ import { ConversationDraftController } from "./draft-controller";
 import { createMemoryConversationDraftSource } from "./draft-source";
 import { MessageList } from "./MessageList";
 import { MessageQueue } from "./MessageQueue";
+import { expandComposerSlashPrompt } from "./slash-commands";
 import { useConversationDraft } from "./use-conversation-draft";
 
 afterEach(cleanup);
@@ -306,6 +307,31 @@ describe("slash command behavior", () => {
     expect(onSteer.mock.calls[0]?.[0]).toContain("```json");
     expect(onSteer.mock.calls[0]?.[0]).toContain('"mode":"culture","limit":15');
     expect(onSend).not.toHaveBeenCalled();
+  });
+
+  it("keeps unrecognized explain arguments as an ordinary prompt", () => {
+    expect(expandComposerSlashPrompt("/explain 请解释“云养猫”")).toBe("/explain 请解释“云养猫”");
+  });
+
+  it("hides command navigation help when there are no matches", async () => {
+    const user = userEvent.setup();
+    render(<DraftComposer onSend={vi.fn()} />);
+    const input = await screen.findByRole("textbox");
+    await user.type(input, "/zzzz");
+    expect(screen.getByText("没有匹配的命令 · ↵ 作为普通消息发送")).toBeVisible();
+    expect(screen.queryByText("↑↓ 选择 · ↵ 确认 · Esc 关闭")).not.toBeInTheDocument();
+  });
+
+  it("moves a middle caret on ArrowRight without accepting the ghost completion", async () => {
+    render(<DraftComposer onSend={vi.fn()} />);
+    const input = (await screen.findByRole("textbox")) as HTMLTextAreaElement;
+    fireEvent.change(input, { target: { value: "/mo" } });
+    input.focus();
+    input.setSelectionRange(2, 2);
+    await userEvent.setup().keyboard("{ArrowRight}");
+    expect(input).toHaveValue("/mo");
+    expect(input.selectionStart).toBe(3);
+    expect(screen.getByRole("listbox", { name: "斜杠命令建议" })).toBeVisible();
   });
 });
 

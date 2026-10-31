@@ -732,8 +732,17 @@ export function SidePanelChat({
     ? {
         mode: session ? session.conversation.executionMode : defaultConversationMode,
         disabled:
+          providerConfigured !== true ||
           session?.run.activity?.phase === "steering" ||
           session?.run.activity?.phase === "compacting",
+        ...(providerConfigured !== true
+          ? {
+              disabledDescription:
+                providerConfigured === false
+                  ? "请先连接模型后再设置会话权限。"
+                  : "正在检查模型连接状态，请稍候。",
+            }
+          : {}),
         onChange: async (mode: RunMode | undefined) => {
           if (!source?.setConversationPermission) return;
           currentReadVersion.current += 1;

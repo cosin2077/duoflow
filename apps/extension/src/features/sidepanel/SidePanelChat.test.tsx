@@ -127,6 +127,21 @@ const props = () => ({
 });
 
 describe("SidePanelChat", () => {
+  it("disables conversation permission and explains the missing model connection", async () => {
+    const agent = source({});
+    render(
+      <SidePanelChat
+        {...props()}
+        agentSource={agent}
+        tabSource={tabs()}
+        readinessSource={{ load: async () => ({ status: { providerConfigured: false } }) }}
+      />,
+    );
+    expect(await screen.findByText("连接一个模型")).toBeVisible();
+    expect(permissionView.props).toBeUndefined();
+    expect(screen.queryByRole("button", { name: /会话运行权限/u })).not.toBeInTheDocument();
+  });
+
   it("routes model and Auto Steering slash commands to the active side-panel conversation", async () => {
     const completed = snapshot(1, "completed", ["当前会话"]);
     const setConversationModel = vi.fn(async () => completed);

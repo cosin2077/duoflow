@@ -262,6 +262,46 @@ describe("RunsView", () => {
 });
 
 describe("SidePanelApp paused capsule", () => {
+  it("keeps the paused state and shows a failure toast when saving the resume fails", async () => {
+    const activeTabSource: ActiveTabSource = {
+      follow: vi.fn((cb) => {
+        cb({ id: 1, url: "https://example.com" });
+        return () => {};
+      }),
+    };
+    const extensionSource = {
+      readiness: vi.fn(async () => ({ extensionEnabled: false })),
+      openSettings: vi.fn(async () => {}),
+    } as unknown as ExtensionSource;
+    const settingsSource = {
+      load: vi.fn(async () => ({ agent: { extensionEnabled: false } })),
+      saveAgent: vi.fn(async () => {
+        throw new Error("storage unavailable");
+      }),
+    } as unknown as SettingsSource;
+    render(
+      <SidePanelApp
+        extensionSource={extensionSource}
+        settingsSource={settingsSource}
+        chatProps={
+          {
+            activeTabSource,
+            draftSource: createMemoryConversationDraftSource(),
+            readinessSource: { load: async () => ({ status: { providerConfigured: true } }) },
+          } as unknown as SidePanelChatProps
+        }
+      />,
+    );
+    await userEvent.click(
+      await screen.findByRole("button", { name: "Web Assist 已暂停，点击开启" }),
+    );
+    expect(settingsSource.saveAgent).toHaveBeenCalledOnce();
+    expect(
+      await screen.findByText("无法开启，请重试", { selector: ".wa-page-toast strong" }),
+    ).toBeVisible();
+    expect(screen.getByRole("button", { name: "Web Assist 已暂停，点击开启" })).toBeVisible();
+  });
+
   it("shows the paused capsule without a banner, enables from the header, and can undo", async () => {
     const activeTabSource: ActiveTabSource = {
       follow: vi.fn((cb) => {
