@@ -2,7 +2,7 @@ import { OpenAiCompatibleProvider } from "@web-assist/agent-core";
 import { ProviderProfileSchema } from "@web-assist/contracts";
 import { describe, expect, it, vi } from "vitest";
 
-import { testProviderConnection } from "./provider-connection";
+import { presentProviderConnectionError, testProviderConnection } from "./provider-connection";
 
 const profile = ProviderProfileSchema.parse({
   id: "primary",
@@ -83,6 +83,49 @@ describe("testProviderConnection", () => {
     await expect(
       testProviderConnection(profile, { createProvider, now: Date.now, timeoutMs: 1_000 }),
     ).rejects.not.toMatchObject({ message: expect.stringContaining("secret-value") });
+  });
+
+  it("keeps gateway availability diagnostics redacted and maps common status failures", async () => {
+    const createProvider = () => ({
+      profile,
+      async *stream() {
+        yield await Promise.reject<never>(
+          new Error(
+            "HTTP 503: no available provider · no_available_provider · 0 · 0 · 9999 · 10000 · secret-value",
+          ),
+        );
+      },
+    });
+    let connectionError: unknown;
+    try {
+      await testProviderConnection(profile, {
+        createProvider,
+        now: Date.now,
+        timeoutMs: 1_000,
+      });
+    } catch (error) {
+      connectionError = error;
+    }
+
+    const presented = presentProviderConnectionError(connectionError, profile);
+    expect(presented.summary).toBe("网关没有该模型的可用服务，请检查模型名称或网关配置");
+    expect(presented.detail).toContain("9999");
+    expect(presented.detail).toContain("[redacted]");
+    expect(presented.detail).not.toContain("secret-value");
+
+    expect(presentProviderConnectionError("HTTP 401 unauthorized", profile).summary).toContain(
+      "API 密钥",
+    );
+    expect(presentProviderConnectionError("HTTP 403 forbidden", profile).summary).toContain(
+      "拒绝访问",
+    );
+    expect(presentProviderConnectionError("HTTP 429 rate limited", profile).summary).toContain(
+      "额度不足",
+    );
+    expect(presentProviderConnectionError("连接测试超时", profile).summary).toContain("超时");
+    expect(presentProviderConnectionError("HTTP 503 unavailable", profile).summary).toContain(
+      "服务暂时不可用",
+    );
   });
 
   it("aborts a provider test that exceeds the timeout", async () => {

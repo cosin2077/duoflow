@@ -996,7 +996,9 @@
   display: block;
   width: min(100%, 16rem);
 }
-.wa-message-artifacts li:has(.wa-message-attachment-preview.is-image) > button[aria-label^="下载附件"] {
+.wa-message-artifacts
+  li:has(.wa-message-attachment-preview.is-image)
+  > button[aria-label^="下载附件"] {
   position: absolute;
   top: var(--wa-xs);
   right: var(--wa-xs);
@@ -5491,6 +5493,29 @@ button[aria-busy="true"]:not([data-busy-cancellable]):not([data-busy-label])::af
 .wa-provider-test-result.is-error {
   color: #991b1b;
   background: #fee2e2;
+}
+.wa-provider-test-details {
+  margin-top: var(--wa-xs);
+  color: var(--wa-ink-soft);
+  font-size: var(--wa-font-xs);
+}
+.wa-provider-test-details summary {
+  width: fit-content;
+  cursor: pointer;
+}
+.wa-provider-test-details pre {
+  max-height: 160px;
+  margin: var(--wa-xs) 0 0;
+  overflow: auto;
+  padding: var(--wa-sm);
+  border-radius: var(--wa-radius-sm);
+  color: var(--wa-ink-soft);
+  background: var(--wa-paper-muted);
+  font:
+    400 var(--wa-font-xs) / 1.45 ui-monospace,
+    monospace;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
 
 /* Round 6: page-commit approval shows every short field expanded (no inner scroll). */
