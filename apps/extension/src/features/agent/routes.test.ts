@@ -1,3 +1,4 @@
+import "fake-indexeddb/auto";
 import {
   type AgentRun,
   AgentRunSchema,
@@ -6,10 +7,22 @@ import {
   createId,
   RequestIdSchema,
   RpcResponseSchema,
+  ToolCallSchema,
+  toolDefinitionDigest,
 } from "@web-assist/contracts";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
+import { WebAssistDatabase } from "../../platform/storage/database";
+import { ToolRegistry } from "../tools/registry";
+import { FileSystemService } from "./file-system";
+import { registerFileTools } from "./file-tools";
 import { createAgentMessageHandler } from "./routes";
+
+const databases: WebAssistDatabase[] = [];
+
+afterEach(async () => {
+  await Promise.all(databases.splice(0).map((database) => database.delete()));
+});
 
 function request(method: string, params: unknown) {
   return {
@@ -67,6 +80,208 @@ function unusedConversationMethods() {
 }
 
 describe("agent message routes", () => {
+  it("serves persisted create_file outputs from authorized run workspaces only", async () => {
+    const database = new WebAssistDatabase(`agent-files-routes-${crypto.randomUUID()}`);
+    databases.push(database);
+    const filesystem = new FileSystemService(database);
+    const primaryRun = run(7);
+    const otherConversationRun = run(7);
+    const snapshotFor = (activeRun: AgentRun) =>
+      AgentSessionSnapshotSchema.parse({
+        run: activeRun,
+        conversation: {
+          id: activeRun.conversationId,
+          title: "File route fixture",
+          messageIds: [],
+          createdAt: 1,
+          updatedAt: 1,
+          revision: 1,
+        },
+        messages: [],
+      });
+    const snapshots = new Map([
+      [primaryRun.id, snapshotFor(primaryRun)],
+      [otherConversationRun.id, snapshotFor(otherConversationRun)],
+    ]);
+    const workflow = {
+      ...unusedConversationMethods(),
+      start: vi.fn(),
+      getSnapshot: vi.fn(async (runId: AgentRun["id"]) => snapshots.get(runId)),
+      findLatestForTab: vi.fn(async () => undefined),
+      steer: vi.fn(),
+      stop: vi.fn(async () => undefined),
+    };
+    const handler = createAgentMessageHandler({
+      workflow: Promise.resolve(workflow),
+      documents: { get: () => undefined },
+      extensionId: "extension-id",
+      getFileSystem: () => filesystem,
+    });
+    const sidePanelSender = {
+      id: "extension-id",
+      url: "chrome-extension://extension-id/sidepanel.html",
+      documentId: "sidepanel-document",
+      frameId: 0,
+    };
+    const registry = registerFileTools(
+      new ToolRegistry(),
+      {
+        create: async () => {
+          throw new Error("FileSystem should own this write");
+        },
+      },
+      async () => undefined,
+      {
+        cdp: {
+          acquire: async () => {
+            throw new Error("CDP is unused by create_file");
+          },
+        },
+        fileSystem: filesystem,
+      },
+    );
+    const createFileTool = registry.get("create_file");
+    if (!createFileTool) throw new Error("create_file tool is unavailable");
+    const createFileCall = ToolCallSchema.parse({
+      id: createId("tool"),
+      runId: primaryRun.id,
+      name: "create_file",
+      arguments: { filename: "wa-review.txt", content: "WA_REVIEW_20261101" },
+      capability: createFileTool.definition.capability,
+      definitionDigest: await toolDefinitionDigest(createFileTool.definition),
+      status: "planned",
+      idempotencyKey: crypto.randomUUID(),
+      createdAt: 1,
+      updatedAt: 1,
+    });
+    const createResult = await createFileTool.execute(createFileCall, {
+      site: primaryRun.target?.url ?? "about:blank",
+      conversationId: primaryRun.conversationId,
+    });
+    const created = JSON.parse(createResult.observation) as {
+      ok: boolean;
+      fileRef: string;
+      file: { path: string; revision: string };
+    };
+    expect(created).toMatchObject({
+      ok: true,
+      file: { path: expect.stringContaining("wa-review.txt") },
+    });
+
+    const list = await handler(
+      request("agent.files.list", { runId: primaryRun.id, recursive: true }),
+      sidePanelSender,
+    );
+    expect(list).toMatchObject({ ok: true, value: { total: 2 } });
+    if (!list.ok) throw new Error("Sidepanel file listing failed");
+    expect(
+      (list.value as { entries: Array<{ fileRef?: string }> }).entries.some(
+        (entry) => entry.fileRef === created.fileRef,
+      ),
+    ).toBe(true);
+
+    const info = await handler(
+      request("agent.files.info", { runId: primaryRun.id }),
+      sidePanelSender,
+    );
+    expect(info).toMatchObject({
+      ok: true,
+      value: {
+        workspaceId: `origin:https://example.test:conversation:${primaryRun.conversationId}`,
+        entries: 1,
+        usage: { workspaceBytes: 18 },
+      },
+    });
+
+    const read = await handler(
+      request("agent.files.read", { runId: primaryRun.id, fileRef: created.fileRef }),
+      sidePanelSender,
+    );
+    expect(read).toMatchObject({ ok: true, value: { content: "WA_REVIEW_20261101" } });
+    const download = await handler(
+      request("agent.files.download", { runId: primaryRun.id, fileRef: created.fileRef }),
+      sidePanelSender,
+    );
+    expect(download).toMatchObject({ ok: true, value: { file: { path: created.file.path } } });
+
+    const otherList = await handler(
+      request("agent.files.list", { runId: otherConversationRun.id, recursive: true }),
+      sidePanelSender,
+    );
+    expect(otherList).toMatchObject({ ok: true, value: { total: 0 } });
+    const otherInfo = await handler(
+      request("agent.files.info", { runId: otherConversationRun.id }),
+      sidePanelSender,
+    );
+    expect(otherInfo).toMatchObject({
+      ok: true,
+      value: { entries: 0, usage: { workspaceBytes: 0 } },
+    });
+    const crossConversationRead = await handler(
+      request("agent.files.read", { runId: otherConversationRun.id, fileRef: created.fileRef }),
+      sidePanelSender,
+    );
+    expect(crossConversationRead).toMatchObject({ ok: false });
+
+    const sameTabSameOriginList = await handler(
+      request("agent.files.list", { runId: primaryRun.id, recursive: true }),
+      {
+        id: "extension-id",
+        url: "https://example.test/another-page",
+        documentId: "same-origin-document",
+        frameId: 0,
+        tab: { id: 7 },
+      },
+    );
+    expect(sameTabSameOriginList).toMatchObject({ ok: true, value: { total: 2 } });
+
+    const crossTabList = await handler(request("agent.files.list", { runId: primaryRun.id }), {
+      id: "extension-id",
+      url: "https://example.test/",
+      documentId: "content-document",
+      frameId: 0,
+      tab: { id: 99 },
+    });
+    expect(crossTabList).toMatchObject({ ok: false, error: { code: "PERMISSION_DENIED" } });
+    const crossOriginList = await handler(request("agent.files.list", { runId: primaryRun.id }), {
+      id: "extension-id",
+      url: "https://other.test/",
+      documentId: "other-origin-document",
+      frameId: 0,
+      tab: { id: 7 },
+    });
+    expect(crossOriginList).toMatchObject({ ok: false, error: { code: "PERMISSION_DENIED" } });
+    const opaqueOriginList = await handler(request("agent.files.list", { runId: primaryRun.id }), {
+      id: "extension-id",
+      url: "about:blank",
+      documentId: "opaque-origin-document",
+      frameId: 0,
+      tab: { id: 7 },
+    });
+    expect(opaqueOriginList).toMatchObject({ ok: false, error: { code: "PERMISSION_DENIED" } });
+
+    const clearOther = await handler(
+      request("agent.files.clear", { runId: otherConversationRun.id, confirmed: true }),
+      sidePanelSender,
+    );
+    expect(clearOther).toMatchObject({ ok: true });
+    const primaryAfterOtherClear = await handler(
+      request("agent.files.list", { runId: primaryRun.id, recursive: true }),
+      sidePanelSender,
+    );
+    expect(primaryAfterOtherClear).toMatchObject({ ok: true, value: { total: 2 } });
+
+    const remove = await handler(
+      request("agent.files.remove", {
+        runId: primaryRun.id,
+        fileRef: created.fileRef,
+        expectedRevision: created.file.revision,
+      }),
+      sidePanelSender,
+    );
+    expect(remove).toMatchObject({ ok: true });
+  });
+
   it("serializes an empty current conversation as an explicit null value", async () => {
     const workflow = {
       ...unusedConversationMethods(),

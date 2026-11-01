@@ -336,10 +336,22 @@ function fileWorkspaceId(ownerConversationId: string, site: string | undefined):
   return `origin:${origin}:conversation:${ownerConversationId}`;
 }
 
-function fileContext(conversationId: string, sender: AgentMessageSender, operationId: string) {
+function httpOrigin(value: string | undefined): string | undefined {
+  if (!value) return undefined;
+  try {
+    const url = new URL(value);
+    if (!["http:", "https:"].includes(url.protocol) || url.username || url.password)
+      return undefined;
+    return url.origin;
+  } catch {
+    return undefined;
+  }
+}
+
+function fileContext(snapshot: AgentSessionSnapshot, operationId: string) {
   return {
-    workspaceId: fileWorkspaceId(conversationId, sender.url),
-    ownerConvId: conversationId,
+    workspaceId: fileWorkspaceId(snapshot.conversation.id, snapshot.run.target?.url),
+    ownerConvId: snapshot.conversation.id,
     operationId,
     source: "user" as const,
   };
@@ -491,8 +503,15 @@ export function createAgentMessageHandler(options: AgentMessageHandlerOptions) {
       const authorizeFilesRun = async (runId: AgentRun["id"]) => {
         const snapshot = await workflow.getSnapshot(runId);
         if (!snapshot) throw domainError("NOT_FOUND", "Run not found");
-        if (!trustedPage && snapshot.run.target?.tabId !== requireTab(sender)) {
-          throw domainError("PERMISSION_DENIED", "Run belongs to another tab");
+        if (!trustedPage) {
+          if (snapshot.run.target?.tabId !== requireTab(sender)) {
+            throw domainError("PERMISSION_DENIED", "Run belongs to another tab");
+          }
+          const senderOrigin = httpOrigin(sender.url);
+          const targetOrigin = httpOrigin(snapshot.run.target?.url);
+          if (!senderOrigin || senderOrigin !== targetOrigin) {
+            throw domainError("PERMISSION_DENIED", "Run belongs to another site");
+          }
         }
         const filesystem = options.getFileSystem?.();
         if (!filesystem) throw domainError("NOT_FOUND", "FileSystem is unavailable");
@@ -562,11 +581,7 @@ export function createAgentMessageHandler(options: AgentMessageHandlerOptions) {
                 ...(input.cursor === undefined ? {} : { cursor: input.cursor }),
                 ...(input.recursive === undefined ? {} : { recursive: input.recursive }),
               },
-              fileContext(
-                snapshot.conversation.id,
-                sender,
-                `ui:file-list:${input.runId}:${input.cursor || "first"}`,
-              ),
+              fileContext(snapshot, `ui:file-list:${input.runId}:${input.cursor || "first"}`),
             ),
           );
         }
@@ -617,9 +632,7 @@ export function createAgentMessageHandler(options: AgentMessageHandlerOptions) {
           const { snapshot, filesystem } = await authorizeFilesRun(input.runId);
           return success(
             request,
-            await filesystem.info(
-              fileContext(snapshot.conversation.id, sender, `ui:file-info:${input.runId}`),
-            ),
+            await filesystem.info(fileContext(snapshot, `ui:file-info:${input.runId}`)),
           );
         }
         case "agent.files.read": {
@@ -634,7 +647,7 @@ export function createAgentMessageHandler(options: AgentMessageHandlerOptions) {
                 ...(input.range === undefined ? {} : { range: input.range as FileRange }),
                 ...(input.maxChars === undefined ? {} : { maxChars: input.maxChars }),
               },
-              fileContext(snapshot.conversation.id, sender, `ui:file-read:${input.fileRef}`),
+              fileContext(snapshot, `ui:file-read:${input.fileRef}`),
             ),
           );
         }
@@ -646,11 +659,11 @@ export function createAgentMessageHandler(options: AgentMessageHandlerOptions) {
           const { snapshot, filesystem } = await authorizeFilesRun(input.runId);
           const result = await filesystem.readSource(
             { kind: "file", fileRef: input.fileRef },
-            fileContext(snapshot.conversation.id, sender, `ui:file-download:${input.fileRef}`),
+            fileContext(snapshot, `ui:file-download:${input.fileRef}`),
           );
           const descriptor = await filesystem.execute(
             { action: "stat", fileRef: input.fileRef },
-            fileContext(snapshot.conversation.id, sender, `ui:file-stat:${input.fileRef}`),
+            fileContext(snapshot, `ui:file-stat:${input.fileRef}`),
           );
           const file =
             descriptor && typeof descriptor === "object" && "file" in descriptor
@@ -674,11 +687,7 @@ export function createAgentMessageHandler(options: AgentMessageHandlerOptions) {
         case "agent.files.remove": {
           const input = FilesRemoveSchema.parse(request.params);
           const { snapshot, filesystem } = await authorizeFilesRun(input.runId);
-          const context = fileContext(
-            snapshot.conversation.id,
-            sender,
-            `ui:file-remove:${input.fileRef}`,
-          );
+          const context = fileContext(snapshot, `ui:file-remove:${input.fileRef}`);
           const stat = await filesystem.execute(
             { action: "stat", fileRef: input.fileRef },
             { ...context, operationId: `${context.operationId}:stat` },
@@ -706,9 +715,7 @@ export function createAgentMessageHandler(options: AgentMessageHandlerOptions) {
           const { snapshot, filesystem } = await authorizeFilesRun(input.runId);
           return success(
             request,
-            await filesystem.clearWorkspace(
-              fileContext(snapshot.conversation.id, sender, `ui:file-clear:${input.runId}`),
-            ),
+            await filesystem.clearWorkspace(fileContext(snapshot, `ui:file-clear:${input.runId}`)),
           );
         }
         case "agent.start": {
@@ -1139,10 +1146,7 @@ export function createAgentMessageHandler(options: AgentMessageHandlerOptions) {
           .find((item) => item.trim());
         return failure(
           request,
-          domainError(
-            "INVALID_MESSAGE",
-            issue ? `参数无效：${issue}` : "参数无效，请检查后重试",
-          ),
+          domainError("INVALID_MESSAGE", issue ? `参数无效：${issue}` : "参数无效，请检查后重试"),
         );
       }
       return failure(request, error);
