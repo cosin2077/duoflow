@@ -350,6 +350,43 @@ test("普通文件写入恢复 2 MiB 请求体上限", async (t) => {
   assert.equal((await fetch(`${url}/health`, { headers })).status, 200);
 });
 
+test("错误响应不会因为客户端不写完请求体而无限等待", async (t) => {
+  const { url, headers } = await startServer(t);
+  const target = new URL(url);
+  const started = Date.now();
+  const outcome = await new Promise((resolve) => {
+    const request = http.request(
+      {
+        host: target.hostname,
+        port: target.port,
+        path: "/fs/write",
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          ...headers,
+          // 声明 3 MiB 但只发一小段就停手：服务端已决定回 413，客户端却永远不 end。
+          "content-length": String(3 * 1024 * 1024),
+        },
+      },
+      (response) => {
+        response.resume();
+        resolve({ status: response.statusCode });
+      },
+    );
+    request.on("error", (error) => resolve({ error: error.code ?? error.message }));
+    request.write('{"path":"slow.txt","content":"');
+    // 不再 write / end，保持半开连接。
+  });
+
+  const elapsed = Date.now() - started;
+  // 没有 drain 期限时这里会挂到 socket 超时（默认数十秒以上）。
+  assert.ok(elapsed < 15_000, `错误响应必须及时返回，实际耗时 ${elapsed}ms`);
+  assert.ok(
+    outcome.status === 413 || outcome.error !== undefined,
+    `错误响应必须落地（413 或明确断开），实际 ${JSON.stringify(outcome)}`,
+  );
+});
+
 test("文件工具拒绝通过符号链接逃逸用户目录", async (t) => {
   const outside = await mkdtemp(path.join(tmpdir(), "wa-server-outside-"));
   const outsideFile = path.join(outside, "secret.txt");

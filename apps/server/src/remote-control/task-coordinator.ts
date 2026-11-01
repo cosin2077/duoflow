@@ -556,16 +556,19 @@ export function createRemoteTaskStore(options: RemoteTaskStoreOptions): RemoteTa
               tasks.set(refreshed.taskId, refreshed);
             }
             if (registerOnly) return null;
+            const timestamp = now();
             const task = [...tasks.values()]
               .filter(
                 (candidate) =>
                   candidate.status === "queued" &&
                   !candidate.execution &&
+                  // sweep 现在最多每 60s 跑一次，过期的排队任务可能还留在 queued 上。
+                  // 在这里挡掉，认领语义才不受 sweep 降频影响。
+                  timestamp < candidate.expiresAt &&
                   taskMatchesEndpoint(candidate, endpoint),
               )
               .sort((a, b) => a.createdAt - b.createdAt || a.taskId.localeCompare(b.taskId))[0];
             if (!task) return null;
-            const timestamp = now();
             const next = cloneTask(task);
             const claimToken = randomId("claim");
             enterState(next, "claimed", timestamp);
