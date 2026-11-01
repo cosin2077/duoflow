@@ -66,6 +66,8 @@ export async function createPortableBackup(
     artifacts,
     blobs,
     annotations,
+    pageAnnotations,
+    annotationOperations,
     researchAnchors,
     memories,
     skills,
@@ -98,6 +100,8 @@ export async function createPortableBackup(
       database.artifacts.toArray(),
       database.artifactBlobs.toArray(),
       database.annotations.toArray(),
+      database.pageAnnotations.toArray(),
+      database.annotationOperations.toArray(),
       database.researchAnchors.toArray(),
       database.memories.toArray(),
       database.skills.toArray(),
@@ -171,7 +175,7 @@ export async function createPortableBackup(
     })),
   );
   return PortableBackupSchema.parse({
-    schemaVersion: 6,
+    schemaVersion: 7,
     createdAt,
     settings: portableSettings(settings, options),
     records: {
@@ -191,6 +195,8 @@ export async function createPortableBackup(
       artifacts: visibleArtifacts,
       artifactBlobs,
       annotations,
+      pageAnnotations,
+      annotationOperations,
       researchAnchors: researchAnchors.filter(
         (anchor) =>
           !("conversationId" in anchor) || !ephemeralConversationIds.has(anchor.conversationId),

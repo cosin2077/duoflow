@@ -80,6 +80,8 @@ const taskSchema = z.object({
   stateDeadlineAt: timestamp.nullable(),
   finishedAt: timestamp.nullable(),
 });
+const CORRUPT_DIR = ".corrupt";
+
 function validTaskId(taskId: string): boolean {
   return id.safeParse(taskId).success;
 }
@@ -119,24 +121,35 @@ export class JsonRemoteTaskRepository implements RemoteTaskRepository {
     const tasks: RemoteTask[] = [];
     for (const entry of await fs.promises.readdir(this.#tasksDir, { withFileTypes: true })) {
       if (!entry.isFile() || !entry.name.endsWith(".json")) continue;
+      const file = path.join(this.#tasksDir, entry.name);
       try {
-        const parsed: unknown = JSON.parse(
-          await fs.promises.readFile(path.join(this.#tasksDir, entry.name), "utf8"),
-        );
+        const parsed: unknown = JSON.parse(await fs.promises.readFile(file, "utf8"));
         if (!isStoredTask(parsed) || entry.name !== `${parsed.taskId}.json`) {
           throw new Error("任务结构或文件名不匹配");
         }
         tasks.push(parsed);
       } catch (error) {
-        this.#warn(`无法加载 Remote Control task：${entry.name}`);
-        throw new AppError(
-          500,
-          "REMOTE_TASK_STORAGE_INVALID",
-          `无法加载任务文件 ${entry.name}：${errorMessage(error).slice(0, 200)}`,
+        // 逐文件容错：一个坏文件（历史版本缺字段、写一半的 JSON）只代表它自己那一份任务丢失，
+        // 不能连带阻塞启动——否则该租户所有 remote 路由恒 500，且重启前无法恢复。
+        this.#warn(
+          `无法加载 Remote Control task，已隔离 ${entry.name}：${errorMessage(error).slice(0, 200)}`,
         );
+        await this.#quarantine(file, entry.name);
       }
     }
     return tasks;
+  }
+
+  // 移出 tasks/ 而不是删除：保留现场供人工排查，同时让下次 loadAll 不再重复失败。
+  async #quarantine(file: string, name: string): Promise<void> {
+    const corruptDir = path.join(this.#tasksDir, CORRUPT_DIR);
+    try {
+      await fs.promises.mkdir(corruptDir, { recursive: true, mode: 0o700 });
+      await fs.promises.rename(file, path.join(corruptDir, `${Date.now()}-${name}`));
+    } catch (error) {
+      // 隔离本身失败（只读挂载、跨设备）也必须继续启动：跳过该文件即可。
+      this.#warn(`无法隔离损坏任务文件 ${name}：${errorMessage(error).slice(0, 200)}`);
+    }
   }
 
   async save(task: RemoteTask): Promise<void> {

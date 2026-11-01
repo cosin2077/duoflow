@@ -1,11 +1,12 @@
 import assert from "node:assert/strict";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
 import { buildApp, METRICS_RATE_LIMIT_MAX, METRICS_SNAPSHOT_TTL_MS } from "../../src/app.js";
 import { loadConfig } from "../../src/config/config.js";
 import { StoragePolicy } from "../../src/storage/storage-policy.js";
+import { userStorageSegment } from "../../src/storage/tenant-storage.js";
 
 const API = "/web-assist/api";
 
@@ -305,4 +306,63 @@ test("多用户 readiness 探测所有租户而不是只探测首个用户", asy
   t.after(() => app.close());
 
   assert.equal((await app.inject({ method: "GET", url: `${API}/health/ready` })).statusCode, 503);
+});
+test("单租户损坏 task 文件不再毒化全局 readiness，且修复后自愈", async (t) => {
+  const root = await mkdtemp(path.join(tmpdir(), "wa-ready-corrupt-task-"));
+  t.after(() => rm(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }));
+  const config = loadConfig(
+    [],
+    {
+      WA_ROOT: root,
+      WA_AUTH_USERS: "alice|alice-pass|alice-token\nbob|bob-pass|bob-token",
+      WA_DISK_MIN_FREE_BYTES: "0",
+    },
+    { projectDir: root },
+  );
+  const tasksDir = (username: string) =>
+    path.join(
+      root,
+      "web-assist-data",
+      "users",
+      userStorageSegment(username),
+      "remote-control",
+      "tasks",
+    );
+  await mkdir(tasksDir("alice"), { recursive: true });
+  await mkdir(tasksDir("bob"), { recursive: true });
+  // alice 的 tasks 目录里放一个结构完全对不上的文件（升级新增必填字段后的典型历史残留）。
+  await writeFile(path.join(tasksDir("alice"), "rt-broken.json"), "{", "utf8");
+  const aliceHeaders = { authorization: "Bearer alice-token" };
+  const bobHeaders = { authorization: "Bearer bob-token" };
+
+  const app = await buildApp({ config, logger: false });
+  t.after(() => app.close());
+
+  // 全局 readiness 不因 alice 的坏文件而 503。
+  assert.equal((await app.inject({ method: "GET", url: `${API}/health/ready` })).statusCode, 200);
+  // alice 的 remote 路由仍可用：坏文件被隔离，不阻塞初始化。
+  assert.equal(
+    (
+      await app.inject({
+        method: "POST",
+        url: `${API}/remote-control/tasks`,
+        headers: aliceHeaders,
+        payload: { action: "agent.run", input: { text: "after-quarantine" } },
+      })
+    ).statusCode,
+    201,
+  );
+  // bob 完全不受影响。
+  assert.equal(
+    (
+      await app.inject({
+        method: "GET",
+        url: `${API}/remote-control/clients`,
+        headers: bobHeaders,
+      })
+    ).statusCode,
+    200,
+  );
+  // 自愈：隔离后目录里不再有坏文件，再探一次仍然 200。
+  assert.equal((await app.inject({ method: "GET", url: `${API}/health/ready` })).statusCode, 200);
 });

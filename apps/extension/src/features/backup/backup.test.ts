@@ -7,6 +7,8 @@ import {
   ConversationSchema,
   createId,
   MemoryIdSchema,
+  PageAnnotationOperationSchema,
+  PageAnnotationRecordSchema,
   ResearchAnchorRecordSchema,
   RuntimePluginSchema,
   RuntimeTaskSchema,
@@ -74,6 +76,53 @@ const settings = SettingsSnapshotSchema.parse({
     },
   },
 });
+
+function pageAnnotationFixture() {
+  const id = createId("annotation");
+  const pageKey = "https://example.test/article";
+  const change = {
+    itemId: "item-1",
+    op: "create" as const,
+    target: { kind: "text" as const, anchor: { exact: "cross-device highlight" } },
+    presentation: { style: "highlight" as const, color: "yellow" as const },
+  };
+  const record = PageAnnotationRecordSchema.parse({
+    schemaVersion: 3,
+    id,
+    pageKey,
+    target: change.target,
+    presentation: change.presentation,
+    revision: 1,
+    createdAt: 1,
+    updatedAt: 1,
+    provenance: { source: "user" },
+  });
+  const operation = PageAnnotationOperationSchema.parse({
+    schemaVersion: 3,
+    operationId: "annotation-operation-1",
+    requestKey: "annotation-request-1",
+    requestHash: "a".repeat(64),
+    ownerConvId: "conversation-1",
+    pageKey,
+    status: "committed",
+    failureMode: "all_or_nothing",
+    changes: [change],
+    items: [
+      {
+        itemId: "item-1",
+        id,
+        op: "create",
+        expectedRevision: 0,
+        newRevision: 1,
+        before: null,
+        after: record,
+      },
+    ],
+    createdAt: 1,
+    updatedAt: 1,
+  });
+  return { record, operation };
+}
 
 describe("encrypted backup", () => {
   it("restores active monitors paused with no claim while preserving terminal evidence", async () => {
@@ -339,13 +388,13 @@ describe("encrypted backup", () => {
       records: legacyRecords,
     });
 
-    expect(migrated.schemaVersion).toBe(6);
+    expect(migrated.schemaVersion).toBe(7);
     expect(migrated.records.conversations).toContainEqual(conversation);
     await restorePortableBackup(destination, migrated);
     await expect(destination.conversations.get(conversation.id)).resolves.toEqual(conversation);
   });
 
-  it("migrates portable backup v5 to v6 with an empty sub-agent archive", async () => {
+  it("migrates portable backup v5 with an empty sub-agent archive", async () => {
     const source = new WebAssistDatabase(`backup-source-${crypto.randomUUID()}`);
     databases.push(source);
     const current = await createPortableBackup(source, settings, 100);
@@ -356,8 +405,64 @@ describe("encrypted backup", () => {
       records: legacyRecords,
     });
 
-    expect(migrated.schemaVersion).toBe(6);
+    expect(migrated.schemaVersion).toBe(7);
     expect(migrated.records.subAgentRuns).toEqual([]);
+  });
+
+  it("migrates a v6 backup with no v3 annotation pair and clears local highlights", async () => {
+    const source = new WebAssistDatabase(`backup-source-${crypto.randomUUID()}`);
+    const destination = new WebAssistDatabase(`backup-destination-${crypto.randomUUID()}`);
+    databases.push(source, destination);
+    const current = await createPortableBackup(source, settings, 100);
+    const {
+      pageAnnotations: _pageAnnotations,
+      annotationOperations: _annotationOperations,
+      ...v6Records
+    } = current.records;
+    const migrated = PortableBackupSchema.parse({
+      ...current,
+      schemaVersion: 6,
+      records: v6Records,
+    });
+
+    expect(migrated.schemaVersion).toBe(7);
+    expect(migrated.records.pageAnnotations).toEqual([]);
+    expect(migrated.records.annotationOperations).toEqual([]);
+
+    const local = pageAnnotationFixture();
+    await destination.pageAnnotations.put(local.record);
+    await destination.annotationOperations.put(local.operation);
+    await restorePortableBackup(destination, migrated);
+
+    await expect(destination.pageAnnotations.count()).resolves.toBe(0);
+    await expect(destination.annotationOperations.count()).resolves.toBe(0);
+  });
+
+  it("round-trips v3 page annotations and their operation log", async () => {
+    const source = new WebAssistDatabase(`backup-source-${crypto.randomUUID()}`);
+    const destination = new WebAssistDatabase(`backup-destination-${crypto.randomUUID()}`);
+    databases.push(source, destination);
+    const { record, operation } = pageAnnotationFixture();
+    await source.pageAnnotations.put(record);
+    await source.annotationOperations.put(operation);
+
+    const local = pageAnnotationFixture();
+    await destination.pageAnnotations.put({ ...local.record, id: createId("annotation") });
+    await destination.annotationOperations.put({
+      ...local.operation,
+      operationId: "annotation-operation-local",
+    });
+
+    const payload = await createPortableBackup(source, settings, 100);
+    expect(payload.schemaVersion).toBe(7);
+    expect(payload.records.pageAnnotations).toEqual([record]);
+    expect(payload.records.annotationOperations).toEqual([operation]);
+    await restorePortableBackup(destination, payload);
+
+    // Restoring someone else's backup must replace the local store, never merge
+    // into it: the stale records above share the page key with the incoming ones.
+    await expect(destination.pageAnnotations.toArray()).resolves.toEqual([record]);
+    await expect(destination.annotationOperations.toArray()).resolves.toEqual([operation]);
   });
 
   it("backs up and restores sub-agent transcripts and marks active work interrupted", async () => {
@@ -404,7 +509,7 @@ describe("encrypted backup", () => {
     await source.subAgentRuns.add(run);
 
     const payload = await createPortableBackup(source, settings, 100);
-    expect(payload.schemaVersion).toBe(6);
+    expect(payload.schemaVersion).toBe(7);
     expect(payload.records.subAgentRuns).toEqual([{ ...run, status: "interrupted" }]);
     await restorePortableBackup(destination, payload);
     await expect(destination.subAgentRuns.get(run.id)).resolves.toEqual({
@@ -478,7 +583,7 @@ describe("encrypted backup", () => {
       };
 
       const migrated = PortableBackupSchema.parse(legacy);
-      expect(migrated.schemaVersion).toBe(6);
+      expect(migrated.schemaVersion).toBe(7);
       expect(migrated.records.toolVariables).toEqual([
         {
           id: toolVariableRecordId(conversationId, "cursor"),
@@ -723,7 +828,7 @@ describe("encrypted backup", () => {
       text: "stale",
     });
     const payload = await createPortableBackup(source, settings, 100);
-    expect(payload.schemaVersion).toBe(6);
+    expect(payload.schemaVersion).toBe(7);
     expect(payload.records.toolVariables).toHaveLength(2);
     expect(payload.records).not.toHaveProperty("lifecycleHookStates");
 

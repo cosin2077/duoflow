@@ -35,6 +35,34 @@ export async function registerHealthRoutes(
   context: RouteContext,
 ): Promise<void> {
   const { apiMount } = context;
+  // readiness 分两层：
+  // - 全局前置条件（VPS 沙箱、租户磁盘/配额）失败就 503：探针必须能摘掉整台实例。
+  // - 单个租户的 remote-control 存储故障只影响该租户自己的路由（它们已经各自返回错误），
+  //   这里记 error 日志但不摘掉整台实例：/health/ready 无鉴权、是所有租户共用的探针，
+  //   一个租户的坏文件不能变成全局 503，否则升级后新增字段就能毒化整个部署。
+  const probeTenants = async (): Promise<void> => {
+    const probes = await Promise.all(
+      context.authConfig.users.map(async (user) => {
+        const tenant = context.tenantFor(user);
+        const [storage, remote] = await Promise.allSettled([
+          tenant.storagePolicy.assertHealthy(),
+          tenant.remote.ready(),
+        ]);
+        return { user, storage, remote };
+      }),
+    );
+    const storageFailures: unknown[] = [];
+    for (const probe of probes) {
+      if (probe.remote.status === "rejected") {
+        app.log.error(
+          { err: probe.remote.reason, user: probe.user.username },
+          "tenant remote-control readiness failed",
+        );
+      }
+      if (probe.storage.status === "rejected") storageFailures.push(probe.storage.reason);
+    }
+    if (storageFailures.length > 0) throw storageFailures[0];
+  };
   const prepareVps = async () => {
     if (!context.config.vpsEnabled) return;
     const user = context.authConfig.users[0];
@@ -62,13 +90,7 @@ export async function registerHealthRoutes(
     { schema: { security: [], response: { 200: ReadyResponseSchema, 503: ErrorResponseSchema } } },
     async (_request, reply) => {
       try {
-        await Promise.all([
-          prepareVps(),
-          ...context.authConfig.users.flatMap((user) => {
-            const tenant = context.tenantFor(user);
-            return [tenant.storagePolicy.assertHealthy(), tenant.remote.ready()];
-          }),
-        ]);
+        await Promise.all([prepareVps(), probeTenants()]);
         return { ok: true, name: "web-assist-server", status: "ready" };
       } catch (error) {
         app.log.error({ err: error }, "readiness failed");

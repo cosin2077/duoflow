@@ -1,9 +1,11 @@
 import assert from "node:assert/strict";
-import { access, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { access, mkdir, mkdtemp, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
+import type { RemoteTask } from "../../src/remote-control/model.js";
 import { createRemoteTaskStore } from "../../src/remote-control/task-coordinator.js";
+import type { RemoteTaskRepository } from "../../src/remote-control/task-repository.js";
 
 test("Remote Control 完成 create、claim、accept 和 completed", async (t) => {
   const root = await mkdtemp(path.join(tmpdir(), "wa-remote-"));
@@ -97,10 +99,27 @@ test("启动时拒绝伪造 taskId，清理任务不能删除任务目录外文�
     "utf8",
   );
 
+  // 伪造的 taskId 只让那一份文件被隔离，不应毒化整个 store。
   const store = createRemoteTaskStore({ root: remoteRoot, now: () => 10 * 24 * 60 * 60 * 1000 });
-  await assert.rejects(store.sweep(), /无法加载任务文件/);
+  assert.deepEqual(await store.sweep(), { changed: 0 });
+  assert.deepEqual(await store.get("forged"), null);
   await access(victim);
+  await store.shutdown();
 });
+
+function flakyRepository(): RemoteTaskRepository {
+  let attempts = 0;
+  return {
+    ready: async () => undefined,
+    loadAll: async () => {
+      attempts += 1;
+      if (attempts === 1) throw new Error("injected load failure");
+      return [];
+    },
+    save: async () => undefined,
+    delete: async () => undefined,
+  };
+}
 
 async function memoryStore() {
   const tasks = new Map<string, import("../../src/remote-control/model.js").RemoteTask>();
@@ -301,5 +320,115 @@ test("导航与恢复绑定原物理 Tab、目标 URL 和当前登记文档", as
   assert.equal(resumed.resolvedConvId, "next-conv");
   assert.equal(resumed.execution?.navigation, null);
   assert.equal(resumed.execution?.id, accepted.executionId);
+  await store.shutdown();
+});
+
+test("initialize 失败不缓存 rejection：坏文件隔离后同一 store 能自愈", async (t) => {
+  const root = await mkdtemp(path.join(tmpdir(), "wa-remote-heal-"));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const tasksDir = path.join(root, "tasks");
+  await mkdir(tasksDir, { recursive: true });
+  // 让 loadAll 本身失败（目录不可读）：模拟瞬时 IO 故障而不是坏文件。
+  await rm(tasksDir, { recursive: true, force: true });
+  const store = createRemoteTaskStore({ root, repository: flakyRepository() });
+  await assert.rejects(store.get("rt-1"), /injected load failure/);
+  // 第二次调用必须重试而不是复用上一次的 rejection。
+  assert.equal(await store.get("rt-1"), null);
+  await store.shutdown();
+});
+
+test("终态任务超过上限时按 finishedAt 从最旧开始淘汰", async (t) => {
+  const root = await mkdtemp(path.join(tmpdir(), "wa-remote-terminal-cap-"));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  let clock = 1_000_000;
+  let counter = 0;
+  const store = createRemoteTaskStore({
+    root,
+    now: () => clock,
+    randomId: (prefix) => `${prefix}-${++counter}`,
+  });
+  const endpoint = {
+    clientId: "browser",
+    documentId: "document",
+    documentSequence: 1,
+    tab: { tabId: "tab-a", host: "example.test", url: "https://example.test/a" },
+  };
+  const terminalIds: string[] = [];
+  for (let index = 0; index < 1001; index += 1) {
+    clock += 1;
+    const created = await store.create({ action: "agent.run", input: { text: `cap-${index}` } });
+    const claimed = await store.claim(endpoint);
+    assert.equal(claimed.task?.taskId, created.task.taskId);
+    const accepted = await store.accept(created.task.taskId, claimed.claimToken, {
+      clientId: "browser",
+      tabId: "tab-a",
+      convId: "conv",
+      documentId: "document",
+      documentSequence: 1,
+    });
+    await store.transition(created.task.taskId, accepted.executionToken, {
+      sequence: 1,
+      type: "completed",
+      result: "done",
+    });
+    terminalIds.push(created.task.taskId);
+  }
+  await store.sweep();
+
+  const oldest = terminalIds[0] ?? "";
+  const newest = terminalIds[terminalIds.length - 1] ?? "";
+  assert.equal(await store.get(oldest), null);
+  assert.equal((await store.get(newest))?.status, "completed");
+  const remaining = (await store.stats()).statusCounts.completed ?? 0;
+  assert.equal(remaining, 1000);
+  assert.ok(!(await readdir(path.join(root, "tasks"))).includes(`${oldest}.json`));
+  await store.shutdown();
+});
+
+test("sweep 只克隆需要变更的任务，无需变更时不产生持久化写入", async (t) => {
+  const root = await mkdtemp(path.join(tmpdir(), "wa-remote-sweep-clone-"));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  let saves = 0;
+  let loads = 0;
+  const persisted = new Map<string, RemoteTask>();
+  const store = createRemoteTaskStore({
+    root: "/unused",
+    now: () => 1_000_000,
+    randomId: (prefix) => `${prefix}-${persisted.size + 1}`,
+    repository: {
+      ready: async () => undefined,
+      loadAll: async () => {
+        loads += 1;
+        return [...persisted.values()].map((task) => structuredClone(task));
+      },
+      save: async (task) => {
+        saves += 1;
+        persisted.set(task.taskId, structuredClone(task));
+      },
+      delete: async (taskId) => {
+        persisted.delete(taskId);
+      },
+    },
+  });
+  for (let index = 0; index < 5; index += 1) {
+    await store.create({ action: "agent.run", input: { text: `idle-${index}` } });
+  }
+  const savesAfterCreate = saves;
+  assert.equal(loads, 1);
+
+  const realClone = globalThis.structuredClone;
+  let clones = 0;
+  globalThis.structuredClone = ((...args: Parameters<typeof realClone>) => {
+    clones += 1;
+    return realClone(...args);
+  }) as typeof globalThis.structuredClone;
+  t.after(() => {
+    globalThis.structuredClone = realClone;
+  });
+  // 5 个任务都处于无需变更的 queued 状态且未过期：sweep 不应克隆任何一个。
+  const swept = await store.sweep();
+  assert.deepEqual(swept, { changed: 0 });
+  assert.equal(clones, 0);
+  assert.equal(saves, savesAfterCreate);
   await store.shutdown();
 });

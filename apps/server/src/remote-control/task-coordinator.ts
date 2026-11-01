@@ -1,5 +1,5 @@
 import crypto from "node:crypto";
-import { AppError } from "../shared/errors.js";
+import { AppError, errorMessage } from "../shared/errors.js";
 import { createEndpointRegistry } from "./endpoint-registry.js";
 import { JsonRemoteTaskRepository } from "./json-task-repository.js";
 import type {
@@ -27,6 +27,11 @@ const EXECUTION_STALE_MS = 5 * 60 * 1000;
 const LATE_RESULT_WINDOW_MS = 5 * 60 * 1000;
 const ACTIVE_TASK_MAX = 1000;
 const TERMINAL_RETENTION_MS = 7 * 24 * 60 * 60 * 1000;
+// 终态任务单个 JSON 文件常驻，只按时间淘汰等于没有上限（7 天内能堆任意多）。
+// 与 ACTIVE_TASK_MAX 同量级即可覆盖排障窗口，超出后按 finishedAt 从旧到新淘汰。
+const TERMINAL_TASK_MAX = 1000;
+// sweep 是维护性工作：请求只做 O(1) 的时间戳比较，真正扫描交给定时任务兜底。
+const SWEEP_INTERVAL_MS = 60 * 1000;
 const DEADLINE_STATUSES = new Set<RemoteTaskStatus>(["cancel_requested", "uncertain"]);
 
 type UnknownRecord = Record<string, unknown>;
@@ -272,6 +277,9 @@ export function createRemoteTaskStore(options: RemoteTaskStoreOptions): RemoteTa
   const registry = createEndpointRegistry(now);
   let initializePromise: Promise<void> | undefined;
   let mutationQueue: Promise<unknown> = Promise.resolve();
+  // null 表示还从未 sweep 过（含刚重启）：此时定时器不主动开扫，由第一个请求补做一次，
+  // 从而保留"重启后立刻清理过期任务"的原语义。
+  let lastSweepAt: number | null = null;
 
   const serialize = <T>(operation: () => Promise<T>): Promise<T> => {
     const result = mutationQueue.then(operation, operation);
@@ -284,12 +292,17 @@ export function createRemoteTaskStore(options: RemoteTaskStoreOptions): RemoteTa
   };
 
   const initialize = async (): Promise<void> => {
+    // 只有成功才缓存：若把 rejection 缓存在 initializePromise 上，一次瞬时 IO 失败
+    // 会让该租户的 remote 路由在进程余生里恒失败，且没有重试入口。
     initializePromise ??= (async () => {
-      for (const loaded of await repository.loadAll()) {
-        tasks.set(loaded.taskId, loaded);
-        if (loaded.idempotencyKey) idempotency.set(loaded.idempotencyKey, loaded.taskId);
+      for (const task of await repository.loadAll()) {
+        tasks.set(task.taskId, task);
+        if (task.idempotencyKey) idempotency.set(task.idempotencyKey, task.taskId);
       }
-    })();
+    })().catch((error: unknown) => {
+      initializePromise = undefined;
+      throw error;
+    });
     await initializePromise;
   };
 
@@ -305,73 +318,154 @@ export function createRemoteTaskStore(options: RemoteTaskStoreOptions): RemoteTa
     return true;
   };
 
+  // 先判定"是否需要变更"再 clone：绝大多数任务无需变更，原先无条件 structuredClone
+  // 等于每个请求都把全部任务深拷贝一遍，然后把副本丢掉。
+  const applySweep = (task: RemoteTask, timestamp: number): RemoteTask | null => {
+    if (["queued", "claimed"].includes(task.status) && timestamp >= task.expiresAt) {
+      const next = cloneTask(task);
+      enterState(next, "failed", timestamp);
+      Object.assign(next, {
+        error: "远程任务已过期",
+        finishedAt: timestamp,
+        updatedAt: timestamp,
+        claim: null,
+      });
+      return next;
+    }
+    if (task.status === "claimed" && task.claim && timestamp >= task.claim.expiresAt) {
+      const next = cloneTask(task);
+      enterState(next, "queued", timestamp);
+      Object.assign(next, { claim: null, updatedAt: timestamp });
+      return next;
+    }
+    if (
+      ["dispatched", "running"].includes(task.status) &&
+      task.execution &&
+      timestamp - task.execution.lastEventAt >= EXECUTION_STALE_MS
+    ) {
+      const next = cloneTask(task);
+      Object.assign(next, {
+        blockedReason: "执行超过 5 分钟无状态更新，等待迟到结果",
+        updatedAt: timestamp,
+      });
+      enterState(next, "uncertain", timestamp);
+      return next;
+    }
+    if (task.status === "opening" && task.opening && timestamp >= task.opening.expiresAt) {
+      const next = cloneTask(task);
+      enterState(next, "uncertain", timestamp);
+      Object.assign(next, {
+        blockedReason: "开页已派发，目标未接纳，禁止自动重复开页",
+        updatedAt: timestamp,
+      });
+      return next;
+    }
+    if (
+      task.finishedAt === null &&
+      DEADLINE_STATUSES.has(task.status) &&
+      timestamp >= (task.stateDeadlineAt ?? 0)
+    ) {
+      const timedOutStatus = task.status;
+      const next = cloneTask(task);
+      enterState(next, "uncertain", timestamp);
+      next.stateDeadlineAt = null;
+      Object.assign(next, {
+        error:
+          timedOutStatus === "cancel_requested"
+            ? "取消请求超时，远程任务未确认终止"
+            : "远程执行结果不确定窗口已超时",
+        blockedReason:
+          timedOutStatus === "cancel_requested"
+            ? "等待取消确认超过 5 分钟"
+            : "等待迟到终态事件超过 5 分钟",
+        finishedAt: timestamp,
+        updatedAt: timestamp,
+      });
+      return next;
+    }
+    return null;
+  };
+
+  const dropTask = async (task: RemoteTask): Promise<void> => {
+    await repository.delete(task.taskId);
+    tasks.delete(task.taskId);
+    if (task.idempotencyKey) idempotency.delete(task.idempotencyKey);
+  };
+
+  // 终态任务超过 TERMINAL_TASK_MAX 时按 finishedAt 从旧到新淘汰，先于时间淘汰执行，
+  // 让容量成为硬上限而不是"7 天内随便堆"。
+  const enforceTerminalCap = async (timestamp: number): Promise<number> => {
+    const terminal: RemoteTask[] = [];
+    for (const task of tasks.values()) {
+      if (task.finishedAt === null) continue;
+      if (timestamp - task.finishedAt > TERMINAL_RETENTION_MS) {
+        await dropTask(task);
+        continue;
+      }
+      terminal.push(task);
+    }
+    if (terminal.length <= TERMINAL_TASK_MAX) return 0;
+    terminal.sort((a, b) => (a.finishedAt ?? 0) - (b.finishedAt ?? 0));
+    let removed = 0;
+    for (const task of terminal.slice(0, terminal.length - TERMINAL_TASK_MAX)) {
+      await dropTask(task);
+      removed += 1;
+    }
+    return removed;
+  };
+
   const sweepLocked = async (): Promise<{ changed: number }> => {
     const timestamp = now();
     let changed = 0;
     registry.sweep();
     for (const task of [...tasks.values()]) {
-      if (task.finishedAt !== null && timestamp - task.finishedAt > TERMINAL_RETENTION_MS) {
-        await repository.delete(task.taskId);
-        tasks.delete(task.taskId);
-        if (task.idempotencyKey) idempotency.delete(task.idempotencyKey);
-        changed += 1;
-        continue;
-      }
-      const next = cloneTask(task);
-      if (["queued", "claimed"].includes(next.status) && timestamp >= next.expiresAt) {
-        enterState(next, "failed", timestamp);
-        Object.assign(next, {
-          error: "远程任务已过期",
-          finishedAt: timestamp,
-          updatedAt: timestamp,
-          claim: null,
-        });
-      } else if (next.status === "claimed" && next.claim && timestamp >= next.claim.expiresAt) {
-        enterState(next, "queued", timestamp);
-        Object.assign(next, { claim: null, updatedAt: timestamp });
-      } else if (
-        ["dispatched", "running"].includes(next.status) &&
-        next.execution &&
-        timestamp - next.execution.lastEventAt >= EXECUTION_STALE_MS
-      ) {
-        Object.assign(next, {
-          blockedReason: "执行超过 5 分钟无状态更新，等待迟到结果",
-          updatedAt: timestamp,
-        });
-        enterState(next, "uncertain", timestamp);
-      } else if (next.status === "opening" && next.opening && timestamp >= next.opening.expiresAt) {
-        enterState(next, "uncertain", timestamp);
-        Object.assign(next, {
-          blockedReason: "开页已派发，目标未接纳，禁止自动重复开页",
-          updatedAt: timestamp,
-        });
-      } else if (
-        next.finishedAt === null &&
-        DEADLINE_STATUSES.has(next.status) &&
-        timestamp >= (next.stateDeadlineAt ?? 0)
-      ) {
-        const timedOutStatus = next.status;
-        enterState(next, "uncertain", timestamp);
-        next.stateDeadlineAt = null;
-        Object.assign(next, {
-          error:
-            timedOutStatus === "cancel_requested"
-              ? "取消请求超时，远程任务未确认终止"
-              : "远程执行结果不确定窗口已超时",
-          blockedReason:
-            timedOutStatus === "cancel_requested"
-              ? "等待取消确认超过 5 分钟"
-              : "等待迟到终态事件超过 5 分钟",
-          finishedAt: timestamp,
-          updatedAt: timestamp,
-        });
-      } else continue;
+      const next = applySweep(task, timestamp);
+      if (!next) continue;
       await persist(next);
       tasks.set(next.taskId, next);
       changed += 1;
     }
+    changed += await enforceTerminalCap(timestamp);
+    lastSweepAt = timestamp;
     return { changed };
   };
+
+  // 请求路径只做这一次比较；真正的扫描交给下面的定时器与到期后的 sweep。
+  const sweepDue = (): boolean => lastSweepAt === null || now() - lastSweepAt >= SWEEP_INTERVAL_MS;
+
+  // 未持有 mutation 锁的入口（get/clients/stats）用它排队。
+  const ensureFresh = async (): Promise<void> => {
+    if (!sweepDue()) return;
+    await serialize(sweepLocked);
+  };
+
+  // 已持有 mutation 锁的入口用它：重入 serialize 会等待自己，直接扫描即可。
+  const sweepIfDueLocked = async (): Promise<void> => {
+    if (!sweepDue()) return;
+    await sweepLocked();
+  };
+
+  // claim 专用：只回收已过期的 claim，命中才 clone/persist。
+  const releaseExpiredClaimsLocked = async (): Promise<void> => {
+    const timestamp = now();
+    for (const task of [...tasks.values()]) {
+      if (task.status !== "claimed" || !task.claim || timestamp < task.claim.expiresAt) continue;
+      const next = cloneTask(task);
+      enterState(next, "queued", timestamp);
+      Object.assign(next, { claim: null, updatedAt: timestamp });
+      await persist(next);
+      tasks.set(next.taskId, next);
+    }
+  };
+
+  const sweepTimer = setInterval(() => {
+    // 还没被任何请求触发过初始化时不主动加载磁盘：sweep 是维护任务，不是启动预热。
+    if (lastSweepAt === null) return;
+    void serialize(sweepLocked).catch((error: unknown) => {
+      warn(`Remote Control 定时 sweep 失败：${errorMessage(error).slice(0, 200)}`);
+    });
+  }, SWEEP_INTERVAL_MS);
+  sweepTimer.unref();
 
   const requireTask = (taskId: string): RemoteTask => {
     const task = tasks.get(taskId);
@@ -383,7 +477,7 @@ export function createRemoteTaskStore(options: RemoteTaskStoreOptions): RemoteTa
     async create(input) {
       await initialize();
       return serialize(async () => {
-        await sweepLocked();
+        await sweepIfDueLocked();
         const timestamp = now();
         const { normalized, expiresAt, requestHash } = normalizeTaskInput(input, timestamp);
         const existingId = normalized.idempotencyKey
@@ -432,7 +526,7 @@ export function createRemoteTaskStore(options: RemoteTaskStoreOptions): RemoteTa
     },
     async get(taskId) {
       await initialize();
-      await serialize(sweepLocked);
+      await ensureFresh();
       return publicRemoteTask(tasks.get(taskId) ?? null);
     },
     async claim(rawEndpoint, { signal, registerOnly = false } = {}) {
@@ -443,7 +537,10 @@ export function createRemoteTaskStore(options: RemoteTaskStoreOptions): RemoteTa
         if (!registry.closed() && !poll.signal.aborted) {
           const claimed = await serialize(async () => {
             if (registry.closed() || poll.signal.aborted) return null;
-            await sweepLocked();
+            await sweepIfDueLocked();
+            // 短轮询是唯一依赖"刚刚过期"的入口：过期 claim 必须在这里就地回收，
+            // 否则认领要等下一次定时 sweep 才放行。只改命中的任务，不做全量扫描。
+            await releaseExpiredClaimsLocked();
             for (const queued of [...tasks.values()].filter(
               (candidate) => candidate.status === "queued",
             )) {
@@ -511,7 +608,7 @@ export function createRemoteTaskStore(options: RemoteTaskStoreOptions): RemoteTa
     async open(taskId, claimToken, endpointValue) {
       await initialize();
       return serialize(async () => {
-        await sweepLocked();
+        await sweepIfDueLocked();
         const task = requireTask(taskId);
         const endpoint = normalizeEndpoint(endpointValue, now());
         if (
@@ -543,7 +640,7 @@ export function createRemoteTaskStore(options: RemoteTaskStoreOptions): RemoteTa
     async handoff(taskId, endpointValue) {
       await initialize();
       return serialize(async () => {
-        await sweepLocked();
+        await sweepIfDueLocked();
         const task = requireTask(taskId);
         const endpoint = normalizeEndpoint(endpointValue, now());
         if (
@@ -603,7 +700,7 @@ export function createRemoteTaskStore(options: RemoteTaskStoreOptions): RemoteTa
     async accept(taskId, claimToken, targetValue) {
       await initialize();
       return serialize(async () => {
-        await sweepLocked();
+        await sweepIfDueLocked();
         const task = requireTask(taskId);
         const target = record(targetValue);
         const clientId = remoteString(target.clientId, "clientId", 200, true);
@@ -694,7 +791,7 @@ export function createRemoteTaskStore(options: RemoteTaskStoreOptions): RemoteTa
     async navigate(taskId, token, url) {
       await initialize();
       return serialize(async () => {
-        await sweepLocked();
+        await sweepIfDueLocked();
         const task = requireTask(taskId);
         if (
           task.execution?.token !== token ||
@@ -722,7 +819,7 @@ export function createRemoteTaskStore(options: RemoteTaskStoreOptions): RemoteTa
     async resume(taskId, token, endpointValue, convId) {
       await initialize();
       return serialize(async () => {
-        await sweepLocked();
+        await sweepIfDueLocked();
         const task = requireTask(taskId);
         const endpoint = normalizeEndpoint(endpointValue, now());
         const execution = task.execution;
@@ -771,7 +868,7 @@ export function createRemoteTaskStore(options: RemoteTaskStoreOptions): RemoteTa
     async transition(taskId, executionToken, eventValue) {
       await initialize();
       return serialize(async () => {
-        await sweepLocked();
+        await sweepIfDueLocked();
         const task = requireTask(taskId);
         if (task.execution?.token !== executionToken)
           throw new AppError(409, "REMOTE_EXECUTION_INVALID", "executionToken 无效");
@@ -849,7 +946,7 @@ export function createRemoteTaskStore(options: RemoteTaskStoreOptions): RemoteTa
     async cancel(taskId) {
       await initialize();
       return serialize(async () => {
-        await sweepLocked();
+        await sweepIfDueLocked();
         const task = requireTask(taskId);
         if (task.finishedAt !== null) return exposeTask(task);
         const next = cloneTask(task);
@@ -874,7 +971,7 @@ export function createRemoteTaskStore(options: RemoteTaskStoreOptions): RemoteTa
       await initialize();
       return serialize(async () => {
         const id = remoteString(clientId, "clientId", 200, true);
-        await sweepLocked();
+        await sweepIfDueLocked();
         if (
           tabId &&
           documentId &&
@@ -917,7 +1014,7 @@ export function createRemoteTaskStore(options: RemoteTaskStoreOptions): RemoteTa
     },
     async clients() {
       await initialize();
-      await serialize(sweepLocked);
+      await ensureFresh();
       return registry.clients();
     },
     async sweep() {
@@ -925,6 +1022,7 @@ export function createRemoteTaskStore(options: RemoteTaskStoreOptions): RemoteTa
       return serialize(sweepLocked);
     },
     async shutdown() {
+      clearInterval(sweepTimer);
       registry.shutdown();
       await mutationQueue;
     },
@@ -934,7 +1032,7 @@ export function createRemoteTaskStore(options: RemoteTaskStoreOptions): RemoteTa
     },
     async stats() {
       await initialize();
-      await serialize(sweepLocked);
+      await ensureFresh();
       const statusCounts: Partial<Record<RemoteTaskStatus, number>> = {};
       for (const task of tasks.values())
         statusCounts[task.status] = (statusCounts[task.status] ?? 0) + 1;
