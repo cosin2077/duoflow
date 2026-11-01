@@ -26,9 +26,9 @@ test("WP8-B accessibility: all production buttons have an accessible name", () =
   assert.strictEqual(result.passed, true);
   assert.strictEqual(
     result.totalButtons,
-    // R7 changes no production buttons. The audit still counts 350.
-    350,
-    "Expected exactly 350 buttons across src and entrypoints",
+    // R-003 adds two explicitly named category scroll controls.
+    352,
+    "Expected exactly 352 buttons across src and entrypoints",
   );
 });
 
