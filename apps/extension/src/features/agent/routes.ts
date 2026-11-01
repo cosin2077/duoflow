@@ -336,12 +336,13 @@ function fileWorkspaceId(ownerConversationId: string, site: string | undefined):
   return `origin:${origin}:conversation:${ownerConversationId}`;
 }
 
-function httpOrigin(value: string | undefined): string | undefined {
+function fileAccessOrigin(value: string | undefined): string | undefined {
   if (!value) return undefined;
   try {
     const url = new URL(value);
-    if (!["http:", "https:"].includes(url.protocol) || url.username || url.password)
-      return undefined;
+    if (url.username || url.password) return undefined;
+    if (url.protocol === "file:") return "file:";
+    if (!["http:", "https:"].includes(url.protocol)) return undefined;
     return url.origin;
   } catch {
     return undefined;
@@ -507,8 +508,8 @@ export function createAgentMessageHandler(options: AgentMessageHandlerOptions) {
           if (snapshot.run.target?.tabId !== requireTab(sender)) {
             throw domainError("PERMISSION_DENIED", "Run belongs to another tab");
           }
-          const senderOrigin = httpOrigin(sender.url);
-          const targetOrigin = httpOrigin(snapshot.run.target?.url);
+          const senderOrigin = fileAccessOrigin(sender.url);
+          const targetOrigin = fileAccessOrigin(snapshot.run.target?.url);
           if (!senderOrigin || senderOrigin !== targetOrigin) {
             throw domainError("PERMISSION_DENIED", "Run belongs to another site");
           }
