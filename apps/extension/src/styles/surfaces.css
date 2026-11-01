@@ -4795,6 +4795,7 @@ body,
   right: 2px;
 }
 .wa-set-tabs-scroll:disabled {
+  pointer-events: none;
   color: var(--wa-ink-muted);
   opacity: 0.55;
 }
@@ -4808,6 +4809,9 @@ body,
   overflow-y: hidden;
   padding: 0 16px;
   scrollbar-width: none;
+}
+.wa-settings-sidepanel .has-overflow .wa-set-tabs {
+  padding-inline: 40px;
 }
 .wa-set-tabs::-webkit-scrollbar {
   display: none;
