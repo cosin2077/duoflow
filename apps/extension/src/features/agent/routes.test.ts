@@ -86,6 +86,11 @@ describe("agent message routes", () => {
     const filesystem = new FileSystemService(database);
     const primaryRun = run(7);
     const otherConversationRun = run(7);
+    const localFileRunBase = run(7);
+    const localFileRun = AgentRunSchema.parse({
+      ...localFileRunBase,
+      target: { ...localFileRunBase.target, url: "file:///tmp/wa-review.html" },
+    });
     const snapshotFor = (activeRun: AgentRun) =>
       AgentSessionSnapshotSchema.parse({
         run: activeRun,
@@ -102,6 +107,7 @@ describe("agent message routes", () => {
     const snapshots = new Map([
       [primaryRun.id, snapshotFor(primaryRun)],
       [otherConversationRun.id, snapshotFor(otherConversationRun)],
+      [localFileRun.id, snapshotFor(localFileRun)],
     ]);
     const workflow = {
       ...unusedConversationMethods(),
@@ -167,6 +173,22 @@ describe("agent message routes", () => {
       ok: true,
       file: { path: expect.stringContaining("wa-review.txt") },
     });
+    const localFileCall = ToolCallSchema.parse({
+      id: createId("tool"),
+      runId: localFileRun.id,
+      name: "create_file",
+      arguments: { filename: "local-page.txt", content: "LOCAL_FILE_WORKSPACE" },
+      capability: createFileTool.definition.capability,
+      definitionDigest: await toolDefinitionDigest(createFileTool.definition),
+      status: "planned",
+      idempotencyKey: crypto.randomUUID(),
+      createdAt: 1,
+      updatedAt: 1,
+    });
+    await createFileTool.execute(localFileCall, {
+      site: localFileRun.target?.url ?? "about:blank",
+      conversationId: localFileRun.conversationId,
+    });
 
     const list = await handler(
       request("agent.files.list", { runId: primaryRun.id, recursive: true }),
@@ -179,6 +201,32 @@ describe("agent message routes", () => {
         (entry) => entry.fileRef === created.fileRef,
       ),
     ).toBe(true);
+
+    const localFileList = await handler(
+      request("agent.files.list", { runId: localFileRun.id, recursive: true }),
+      {
+        id: "extension-id",
+        url: "file:///tmp/wa-review.html",
+        documentId: "local-file-document",
+        frameId: 0,
+        tab: { id: 7 },
+      },
+    );
+    expect(localFileList).toMatchObject({ ok: true, value: { total: 2 } });
+    const httpSenderForFileRun = await handler(
+      request("agent.files.list", { runId: localFileRun.id }),
+      {
+        id: "extension-id",
+        url: "https://example.test/",
+        documentId: "http-document-for-file-run",
+        frameId: 0,
+        tab: { id: 7 },
+      },
+    );
+    expect(httpSenderForFileRun).toMatchObject({
+      ok: false,
+      error: { code: "PERMISSION_DENIED" },
+    });
 
     const info = await handler(
       request("agent.files.info", { runId: primaryRun.id }),
