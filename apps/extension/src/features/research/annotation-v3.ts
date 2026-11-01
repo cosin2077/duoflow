@@ -693,6 +693,7 @@ export class PageAnnotationService {
   constructor(
     private readonly repository: PageAnnotationRepository,
     private readonly now: () => number = Date.now,
+    private readonly onCommitted?: (pageUrl: string) => Promise<unknown>,
   ) {}
 
   async previewBatch(input: {
@@ -804,13 +805,15 @@ export class PageAnnotationService {
       failureMode,
       changes,
     });
-    return this.repository.commit({
+    const result = await this.repository.commit({
       requestKey: requestKeyValue,
       requestHash: hash,
       changes,
       failureMode,
       context: input.context,
     });
+    await this.publishCommitted(input.context.pageUrl);
+    return result;
   }
 
   list(input: Parameters<PageAnnotationRepository["list"]>[0]) {
@@ -905,8 +908,18 @@ export class PageAnnotationService {
     return { ok: true, record, revealed: false, reason: "renderer_runtime_not_connected" };
   }
 
-  undo(input: { operationId: string; itemIds?: string[]; context: AnnotationV3Context }) {
-    return this.repository.undo(input);
+  async undo(input: { operationId: string; itemIds?: string[]; context: AnnotationV3Context }) {
+    const result = await this.repository.undo(input);
+    await this.publishCommitted(input.context.pageUrl);
+    return result;
+  }
+
+  private async publishCommitted(pageUrl: string): Promise<void> {
+    try {
+      await this.onCommitted?.(pageUrl);
+    } catch {
+      console.warn("[web-assist] 标注已保存，但页面显示同步失败");
+    }
   }
 
   private prunePlans(): void {

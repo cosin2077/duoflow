@@ -59,10 +59,12 @@ export function registerResearchRoutes<T extends RpcRouter>(
   now: () => number = Date.now,
   complete?: (input: ResearchCompletionInput) => Promise<{ text: string; model: string }>,
   memoryService?: MemoryService,
+  onAnnotationsChanged?: (pageUrl: string) => Promise<unknown>,
 ): T {
   const pageAnnotations = new PageAnnotationService(
     new PageAnnotationRepository(database, now),
     now,
+    onAnnotationsChanged,
   );
   const memories = memoryService ?? new MemoryService(database, now);
   const researchAnchors = new ResearchAnchorService(database, now);

@@ -197,6 +197,7 @@ import {
 import { registerPageSourceRoutes } from "../src/features/page-source/routes";
 import { createChromePageSourceWorkspace } from "../src/features/page-source/source";
 import { RemoteControlCoordinator } from "../src/features/remote-control/coordinator";
+import { notifyAnnotationChange } from "../src/features/research/annotation-sync";
 import { completeResearchRequest } from "../src/features/research/completion";
 import { MemoryService } from "../src/features/research/memory";
 import { createMemorySummarizer } from "../src/features/research/memory-summarizer";
@@ -3147,6 +3148,15 @@ export default defineBackground(() => {
               search: researchSearch,
             }),
           runtimeMemories,
+          (pageUrl) =>
+            notifyAnnotationChange(pageUrl, documents.list(), (binding, message) =>
+              chrome.tabs.sendMessage(binding.tabId, message, {
+                frameId: binding.frameId,
+                ...(binding.chromeDocumentId === undefined
+                  ? {}
+                  : { documentId: binding.chromeDocumentId }),
+              }),
+            ),
         ),
         artifacts,
       ),
