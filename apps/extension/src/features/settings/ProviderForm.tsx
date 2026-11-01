@@ -18,6 +18,7 @@ import {
   type WebSearchProviderId,
 } from "../search/web-search";
 import type { ProviderConnectionResult } from "./contracts";
+import { presentProviderConnectionError } from "./provider-connection";
 import { SecretInput } from "./SecretInput";
 import { SecretTextarea } from "./SecretTextarea";
 import { SettingsField, SettingsGroup, SettingsRow, useSettingsDesign } from "./SettingsDesign";
@@ -38,6 +39,10 @@ interface ProviderFormValues {
   apiKey: string;
   customHeaders: string;
 }
+
+type ProviderTestStatus =
+  | { kind: "success"; summary: string }
+  | { kind: "error"; summary: string; detail: string };
 
 type ProviderSiteOverrideKey = keyof ProviderSiteOverride;
 
@@ -134,7 +139,7 @@ export function ProviderForm({
   const [testingSearch, setTestingSearch] = useState(false);
   const [searchStatus, setSearchStatus] = useState<string>();
   const testPending = useRef(false);
-  const [testStatus, setTestStatus] = useState<string>();
+  const [testStatus, setTestStatus] = useState<ProviderTestStatus>();
   const [maxConversationsDraft, setMaxConversationsDraft] = useState(
     String(agent.maxConversations),
   );
@@ -406,19 +411,18 @@ export function ProviderForm({
       const result = await onTest(parsed);
       try {
         await saveProfile(parsed);
-        setTestStatus(
-          sidepanel
+        setTestStatus({
+          kind: "success",
+          summary: sidepanel
             ? `连接成功 · ${result.latencyMs} ms`
             : `连接成功（耗时 ${result.latencyMs}ms）`,
-        );
+        });
       } catch {
-        setTestStatus("连接成功，但配置保存失败，请重试");
+        setTestStatus({ kind: "success", summary: "连接成功，但配置保存失败，请重试" });
       }
     } catch (error) {
-      const message = error instanceof Error ? error.message : "";
-      setTestStatus(
-        message.startsWith("连接测试") ? message : "连接测试失败，请检查 API 地址、密钥和模型",
-      );
+      const { summary, detail } = presentProviderConnectionError(error, parsed);
+      setTestStatus({ kind: "error", summary, detail });
     } finally {
       testPending.current = false;
       setTesting(false);
@@ -884,11 +888,11 @@ export function ProviderForm({
               description={
                 testStatus ? (
                   <output
-                    role={testStatus.startsWith("连接成功") ? "status" : "alert"}
-                    title={testStatus}
-                    className={testStatus.startsWith("连接成功") ? "is-ok" : "is-error"}
+                    role={testStatus.kind === "success" ? "status" : "alert"}
+                    title={testStatus.summary}
+                    className={testStatus.kind === "success" ? "is-ok" : "is-error"}
                   >
-                    {testStatus}
+                    {testStatus.summary}
                   </output>
                 ) : undefined
               }
@@ -904,6 +908,12 @@ export function ProviderForm({
                 {testing ? "测试中…" : "测试"}
               </button>
             </SettingsRow>
+            {testStatus?.kind === "error" ? (
+              <details className="wa-provider-test-details">
+                <summary>诊断详情</summary>
+                <pre>{testStatus.detail}</pre>
+              </details>
+            ) : null}
           </SettingsGroup>
           <SettingsGroup
             title="联网搜索（可选）"
@@ -1144,14 +1154,20 @@ export function ProviderForm({
               {testStatus ? (
                 <output
                   className={`wa-provider-test-result ${
-                    testStatus.startsWith("连接成功") ? "is-ok" : "is-error"
+                    testStatus.kind === "success" ? "is-ok" : "is-error"
                   }`}
-                  role={testStatus.startsWith("连接成功") ? "status" : "alert"}
+                  role={testStatus.kind === "success" ? "status" : "alert"}
                 >
-                  {testStatus}
+                  {testStatus.summary}
                 </output>
               ) : null}
             </div>
+            {testStatus?.kind === "error" ? (
+              <details className="wa-provider-test-details">
+                <summary>诊断详情</summary>
+                <pre>{testStatus.detail}</pre>
+              </details>
+            ) : null}
             <div className="wa-field wa-span-two" data-settings-level="advanced">
               <label className="wa-field-label" htmlFor="wa-provider-custom-headers">
                 LLM 自定义 Headers
