@@ -1,6 +1,7 @@
 import { PageControlError, type UiAction, type UiNodeSpec } from "../features/page-control/types";
 import { preferredScrollBehavior } from "../platform/ui/reduced-motion";
 import { inputElement } from "./dom-actions";
+import { publishShellCommand } from "./shell-command-bus";
 
 type Undo = () => void;
 export type RunUiTool = (
@@ -373,11 +374,7 @@ export class PageModificationRegistry {
     if (action.type === "ask_agent") {
       const question = String(this.resolveValue(action.question, idMap) ?? "").trim();
       if (!question) throw new PageControlError("NOT_FOUND", "Agent question is empty");
-      this.document.defaultView?.dispatchEvent(
-        new CustomEvent("web-assist:shell-command", {
-          detail: { type: "web-assist.shell.ask-ui", question },
-        }),
-      );
+      publishShellCommand({ type: "web-assist.shell.ask-ui", question });
       return;
     }
     if (action.type === "run_tool") {
@@ -411,10 +408,6 @@ export class PageModificationRegistry {
   }
 
   private notify(message: string, kind: "info" | "success" | "error"): void {
-    this.document.defaultView?.dispatchEvent(
-      new CustomEvent("web-assist:shell-command", {
-        detail: { type: "web-assist.shell.notify", message, kind },
-      }),
-    );
+    publishShellCommand({ type: "web-assist.shell.notify", message, kind });
   }
 }

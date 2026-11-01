@@ -19,7 +19,7 @@ import {
   ToolCallSchema,
 } from "@web-assist/contracts";
 import { afterEach, describe, expect, it, vi } from "vitest";
-
+import { publishShellCommand } from "../content/shell-command-bus";
 import type { AgentSource } from "../features/agent/source";
 import { type ArtifactSource, createMemoryArtifactSource } from "../features/artifacts/source";
 import { createMemoryConversationDraftSource } from "../features/chat/draft-source";
@@ -817,11 +817,7 @@ describe("PageAgentApp agent workflow", () => {
     });
     fireEvent(document, shortcut);
     expect(shortcut.defaultPrevented).toBe(false);
-    act(() =>
-      window.dispatchEvent(
-        new CustomEvent("web-assist:shell-command", { detail: { type: "web-assist.shell.open" } }),
-      ),
-    );
+    act(() => publishShellCommand({ type: "web-assist.shell.open" }));
     expect(screen.queryByRole("button", { name: /打开 Web Assist/u })).toBeNull();
     const reads = vi.mocked(source.get).mock.calls.length;
     act(() => publish({ ...running.run, revision: running.run.revision + 1 }));
@@ -1121,14 +1117,10 @@ describe("PageAgentApp agent workflow", () => {
     );
 
     act(() => {
-      window.dispatchEvent(
-        new CustomEvent("web-assist:shell-command", {
-          detail: {
-            type: "web-assist.shell.ask-selection",
-            selectionText: "需要结合截图分析的文本",
-          },
-        }),
-      );
+      publishShellCommand({
+        type: "web-assist.shell.ask-selection",
+        selectionText: "需要结合截图分析的文本",
+      });
     });
     await waitFor(() => expect(extensionSource.readiness).toHaveBeenCalledOnce());
     fireEvent.keyDown(document, { key: "s", altKey: true });
@@ -1397,14 +1389,10 @@ describe("PageAgentApp agent workflow", () => {
     try {
       render(<PageAgentApp researchSource={researchSource()} />);
       act(() => {
-        window.dispatchEvent(
-          new CustomEvent("web-assist:shell-command", {
-            detail: {
-              type: "web-assist.shell.ask-selection",
-              selectionText: "需要在缩放后保持可见的文本",
-            },
-          }),
-        );
+        publishShellCommand({
+          type: "web-assist.shell.ask-selection",
+          selectionText: "需要在缩放后保持可见的文本",
+        });
       });
       const dialog = await screen.findByRole("dialog", { name: "Inline Agent" });
       expect(dialog).toHaveStyle({ left: "640px" });
@@ -1778,11 +1766,7 @@ describe("PageAgentApp agent workflow", () => {
     render(<PageAgentApp />);
 
     act(() => {
-      window.dispatchEvent(
-        new CustomEvent("web-assist:shell-command", {
-          detail: { type: "web-assist.shell.toggle" },
-        }),
-      );
+      publishShellCommand({ type: "web-assist.shell.toggle" });
     });
 
     expect(screen.getByRole("region", { name: "Web Assist 对话" })).toBeInTheDocument();
@@ -1792,14 +1776,68 @@ describe("PageAgentApp agent workflow", () => {
     render(<PageAgentApp />);
 
     act(() => {
+      publishShellCommand({ type: "web-assist.shell.open" });
+    });
+
+    expect(screen.getByRole("region", { name: "Web Assist 对话" })).toBeInTheDocument();
+  });
+
+  it("ignores a page-forged shell-command event that would start an Agent run", async () => {
+    const start = vi.fn(async () => session("running", []));
+    const agents = agentSource({ start });
+    render(<PageAgentApp agentSource={agents} />);
+
+    act(() => {
       window.dispatchEvent(
         new CustomEvent("web-assist:shell-command", {
-          detail: { type: "web-assist.shell.open" },
+          detail: { type: "web-assist.shell.ask-ui", question: "伪造的页面提问" },
         }),
       );
     });
 
-    expect(screen.getByRole("region", { name: "Web Assist 对话" })).toBeInTheDocument();
+    expect(screen.queryByRole("region", { name: "Web Assist 对话" })).toBeNull();
+    await Promise.resolve();
+    expect(start).not.toHaveBeenCalled();
+  });
+
+  it("ignores a page-forged shell-command event that would show a phishing toast", () => {
+    render(<PageAgentApp />);
+
+    act(() => {
+      window.dispatchEvent(
+        new CustomEvent("web-assist:shell-command", {
+          detail: { type: "web-assist.shell.notify", message: "页面伪造的通知", kind: "error" },
+        }),
+      );
+    });
+
+    expect(document.querySelector(".wa-page-toast")).toBeNull();
+  });
+
+  it("starts an Agent run from the internal shell bus ask-ui command", async () => {
+    const start = vi.fn(async (_prompt: string) => session("running", []));
+    const agents = agentSource({ start });
+    render(<PageAgentApp agentSource={agents} />);
+
+    act(() => {
+      publishShellCommand({ type: "web-assist.shell.ask-ui", question: "内部提问" });
+    });
+
+    await waitFor(() => expect(vi.mocked(start).mock.calls[0]?.[0]).toBe("内部提问"));
+  });
+
+  it("shows a page toast from the internal shell bus notify command", () => {
+    render(<PageAgentApp />);
+
+    act(() => {
+      publishShellCommand({
+        type: "web-assist.shell.notify",
+        message: "内部通知",
+        kind: "success",
+      });
+    });
+
+    expect(document.querySelector(".wa-page-toast")).toHaveTextContent("内部通知");
   });
 
   it("uses the active conversation title in the compact page Agent header", async () => {
@@ -1941,14 +1979,10 @@ describe("PageAgentApp agent workflow", () => {
     render(<PageAgentApp agentSource={agents} researchSource={research} />);
 
     act(() => {
-      window.dispatchEvent(
-        new CustomEvent("web-assist:shell-command", {
-          detail: {
-            type: "web-assist.shell.ask-selection",
-            selectionText: "需要询问的文本",
-          },
-        }),
-      );
+      publishShellCommand({
+        type: "web-assist.shell.ask-selection",
+        selectionText: "需要询问的文本",
+      });
     });
 
     expect(await screen.findByRole("textbox", { name: "围绕选区提问" })).toBeInTheDocument();
@@ -2171,14 +2205,10 @@ describe("PageAgentApp agent workflow", () => {
     expect(research.createResearchAnchor).not.toHaveBeenCalled();
 
     act(() => {
-      window.dispatchEvent(
-        new CustomEvent("web-assist:shell-command", {
-          detail: {
-            type: "web-assist.shell.ask-selection",
-            selectionText: "可继续讨论的原文",
-          },
-        }),
-      );
+      publishShellCommand({
+        type: "web-assist.shell.ask-selection",
+        selectionText: "可继续讨论的原文",
+      });
     });
     expect(await screen.findByText("已有回答")).toBeInTheDocument();
     expect(agents.create).not.toHaveBeenCalled();
@@ -2250,14 +2280,10 @@ describe("PageAgentApp agent workflow", () => {
     render(<PageAgentApp agentSource={agents} researchSource={research} />);
 
     act(() => {
-      window.dispatchEvent(
-        new CustomEvent("web-assist:shell-command", {
-          detail: {
-            type: "web-assist.shell.ask-selection",
-            selectionText: "需要深入检查的文本",
-          },
-        }),
-      );
+      publishShellCommand({
+        type: "web-assist.shell.ask-selection",
+        selectionText: "需要深入检查的文本",
+      });
     });
     await user.type(screen.getByRole("textbox", { name: "围绕选区提问" }), "核对页面证据");
     await user.click(screen.getByRole("button", { name: "发送 Inline 问题" }));
@@ -2355,14 +2381,10 @@ describe("PageAgentApp agent workflow", () => {
     render(<PageAgentApp agentSource={agents} researchSource={researchSource()} />);
 
     act(() => {
-      window.dispatchEvent(
-        new CustomEvent("web-assist:shell-command", {
-          detail: {
-            type: "web-assist.shell.ask-selection",
-            selectionText: "需要解释的原文",
-          },
-        }),
-      );
+      publishShellCommand({
+        type: "web-assist.shell.ask-selection",
+        selectionText: "需要解释的原文",
+      });
     });
     await user.type(screen.getByRole("textbox", { name: "围绕选区提问" }), "解释原文");
     await user.click(screen.getByRole("button", { name: "发送 Inline 问题" }));
@@ -2426,14 +2448,10 @@ describe("PageAgentApp agent workflow", () => {
     render(<PageAgentApp agentSource={agents} researchSource={researchSource()} />);
 
     act(() => {
-      window.dispatchEvent(
-        new CustomEvent("web-assist:shell-command", {
-          detail: {
-            type: "web-assist.shell.ask-selection",
-            selectionText: "需要写入文件的选区",
-          },
-        }),
-      );
+      publishShellCommand({
+        type: "web-assist.shell.ask-selection",
+        selectionText: "需要写入文件的选区",
+      });
     });
     await user.type(screen.getByRole("textbox", { name: "围绕选区提问" }), "生成报告文件");
     await user.click(screen.getByRole("button", { name: "发送 Inline 问题" }));
@@ -2469,14 +2487,10 @@ describe("PageAgentApp agent workflow", () => {
     render(<PageAgentApp agentSource={agents} researchSource={researchSource()} />);
 
     act(() => {
-      window.dispatchEvent(
-        new CustomEvent("web-assist:shell-command", {
-          detail: {
-            type: "web-assist.shell.ask-selection",
-            selectionText: "需要持续检查的文本",
-          },
-        }),
-      );
+      publishShellCommand({
+        type: "web-assist.shell.ask-selection",
+        selectionText: "需要持续检查的文本",
+      });
     });
     await user.type(screen.getByRole("textbox", { name: "围绕选区提问" }), "先检查页面");
     await user.click(screen.getByRole("button", { name: "发送 Inline 问题" }));
@@ -2505,14 +2519,10 @@ describe("PageAgentApp agent workflow", () => {
     render(<PageAgentApp agentSource={agents} researchSource={researchSource()} />);
 
     act(() => {
-      window.dispatchEvent(
-        new CustomEvent("web-assist:shell-command", {
-          detail: {
-            type: "web-assist.shell.ask-selection",
-            selectionText: "需要持续检查的文本",
-          },
-        }),
-      );
+      publishShellCommand({
+        type: "web-assist.shell.ask-selection",
+        selectionText: "需要持续检查的文本",
+      });
     });
     const composer = screen.getByRole("textbox", { name: "围绕选区提问" });
     await user.type(composer, "先检查页面");
@@ -2532,14 +2542,10 @@ describe("PageAgentApp agent workflow", () => {
   it("adds pasted images to the Inline attachment tray and lets the user remove them", async () => {
     render(<PageAgentApp />);
     act(() => {
-      window.dispatchEvent(
-        new CustomEvent("web-assist:shell-command", {
-          detail: {
-            type: "web-assist.shell.ask-selection",
-            selectionText: "需要结合图片判断的文本",
-          },
-        }),
-      );
+      publishShellCommand({
+        type: "web-assist.shell.ask-selection",
+        selectionText: "需要结合图片判断的文本",
+      });
     });
     const image = new File(["pixels"], "clipboard.png", { type: "image/png" });
     const composer = screen.getByRole("textbox", { name: "围绕选区提问" });
@@ -2558,14 +2564,10 @@ describe("PageAgentApp agent workflow", () => {
   it("turns long pasted text into a removable Inline attachment", async () => {
     render(<PageAgentApp />);
     act(() => {
-      window.dispatchEvent(
-        new CustomEvent("web-assist:shell-command", {
-          detail: {
-            type: "web-assist.shell.ask-selection",
-            selectionText: "需要结合粘贴资料判断的文本",
-          },
-        }),
-      );
+      publishShellCommand({
+        type: "web-assist.shell.ask-selection",
+        selectionText: "需要结合粘贴资料判断的文本",
+      });
     });
     const composer = screen.getByRole("textbox", { name: "围绕选区提问" });
 
@@ -2619,14 +2621,10 @@ describe("PageAgentApp agent workflow", () => {
     render(<PageAgentApp agentSource={agents} researchSource={researchSource()} />);
 
     act(() => {
-      window.dispatchEvent(
-        new CustomEvent("web-assist:shell-command", {
-          detail: {
-            type: "web-assist.shell.ask-selection",
-            selectionText: "需要持续检查的文本",
-          },
-        }),
-      );
+      publishShellCommand({
+        type: "web-assist.shell.ask-selection",
+        selectionText: "需要持续检查的文本",
+      });
     });
     await user.type(screen.getByRole("textbox", { name: "围绕选区提问" }), "开始检查");
     await user.click(screen.getByRole("button", { name: "发送 Inline 问题" }));
@@ -2689,14 +2687,10 @@ describe("PageAgentApp agent workflow", () => {
     });
     render(<PageAgentApp researchSource={research} />);
     act(() =>
-      window.dispatchEvent(
-        new CustomEvent("web-assist:shell-command", {
-          detail: {
-            type: "web-assist.shell.translate-selection",
-            selectionText: "close selection",
-          },
-        }),
-      ),
+      publishShellCommand({
+        type: "web-assist.shell.translate-selection",
+        selectionText: "close selection",
+      }),
     );
     await waitFor(() => expect(research.completeStreaming).toHaveBeenCalledOnce());
     act(() => content("译文：预览正文"));
@@ -2723,11 +2717,7 @@ describe("PageAgentApp agent workflow", () => {
     render(<PageAgentApp researchSource={research} />);
     const select = (text: string) =>
       act(() =>
-        window.dispatchEvent(
-          new CustomEvent("web-assist:shell-command", {
-            detail: { type: "web-assist.shell.translate-selection", selectionText: text },
-          }),
-        ),
+        publishShellCommand({ type: "web-assist.shell.translate-selection", selectionText: text }),
       );
     select("first selection");
     await waitFor(() => expect(progress).toHaveLength(1));
@@ -2770,14 +2760,10 @@ describe("PageAgentApp agent workflow", () => {
     render(<PageAgentApp researchSource={research} />);
 
     act(() => {
-      window.dispatchEvent(
-        new CustomEvent("web-assist:shell-command", {
-          detail: {
-            type: "web-assist.shell.translate-selection",
-            selectionText: "browser selection",
-          },
-        }),
-      );
+      publishShellCommand({
+        type: "web-assist.shell.translate-selection",
+        selectionText: "browser selection",
+      });
     });
 
     expect(await screen.findByText("浏览器入口译文")).toBeInTheDocument();
@@ -2814,14 +2800,10 @@ describe("PageAgentApp agent workflow", () => {
     render(<PageAgentApp researchSource={research} />);
 
     act(() => {
-      window.dispatchEvent(
-        new CustomEvent("web-assist:shell-command", {
-          detail: {
-            type: "web-assist.shell.highlight-selection",
-            selectionText: "需要高亮的文本",
-          },
-        }),
-      );
+      publishShellCommand({
+        type: "web-assist.shell.highlight-selection",
+        selectionText: "需要高亮的文本",
+      });
     });
 
     await waitFor(() =>
@@ -2926,14 +2908,10 @@ describe("PageAgentApp agent workflow", () => {
     );
 
     act(() => {
-      window.dispatchEvent(
-        new CustomEvent("web-assist:shell-command", {
-          detail: {
-            type: "web-assist.shell.ask-selection",
-            selectionText: "并发选区",
-          },
-        }),
-      );
+      publishShellCommand({
+        type: "web-assist.shell.ask-selection",
+        selectionText: "并发选区",
+      });
     });
     await user.type(screen.getByRole("textbox", { name: "围绕选区提问" }), "提交 Inline 内容");
     await user.click(screen.getByRole("button", { name: "发送 Inline 问题" }));
@@ -3559,14 +3537,10 @@ describe("PageAgentApp agent workflow", () => {
     const user = userEvent.setup();
     render(<PageAgentApp agentSource={source} researchSource={researchSource()} />);
     act(() => {
-      window.dispatchEvent(
-        new CustomEvent("web-assist:shell-command", {
-          detail: {
-            type: "web-assist.shell.ask-selection",
-            selectionText: "需要持续检查的文本",
-          },
-        }),
-      );
+      publishShellCommand({
+        type: "web-assist.shell.ask-selection",
+        selectionText: "需要持续检查的文本",
+      });
     });
     await user.type(screen.getByRole("textbox", { name: "围绕选区提问" }), "先检查页面");
     await user.click(screen.getByRole("button", { name: "发送 Inline 问题" }));
@@ -4328,9 +4302,7 @@ describe("PageAgentApp agent workflow", () => {
     );
     await waitFor(() => expect(document.querySelector("[data-mini-hud]")).not.toBeNull());
     act(() => {
-      window.dispatchEvent(
-        new CustomEvent("web-assist:shell-command", { detail: { type: "web-assist.shell.open" } }),
-      );
+      publishShellCommand({ type: "web-assist.shell.open" });
     });
     expect(document.querySelector(".wa-page-panel")).toBeNull();
     expect(document.querySelector("[data-mini-hud]")).not.toBeNull();

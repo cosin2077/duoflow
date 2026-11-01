@@ -8,6 +8,23 @@ import type {
   ToolDefinition,
 } from "@web-assist/contracts";
 
+/**
+ * Three-state image origin policy, deliberately not `string[] | undefined`:
+ * a list validates origin by origin, "all" is an explicit full grant, and undefined means
+ * "no policy was declared" — which must deny, never fall through to allow.
+ */
+export type AssetConnectOrigins = readonly string[] | "all";
+
+/** Undeclared ("undefined") fails closed; only the explicit "all" grant allows every origin. */
+export function assetOriginAllowed(
+  origins: AssetConnectOrigins | undefined,
+  origin: string,
+): boolean {
+  if (origins === "all") return true;
+  if (origins === undefined) return false;
+  return origins.includes(origin);
+}
+
 export interface ToolExecutionContext {
   site: string;
   target?: PageTarget;
@@ -30,8 +47,8 @@ export interface ToolExecutionContext {
   lifecycleFileWrite?: { contentBytes?: Uint8Array; contentBase64?: string; operationId?: string };
   allowedConnectionIds?: readonly string[];
   allowedResources?: readonly AppsResourceRef[];
-  /** Host-derived origins for importing a user-script's returned image URL. */
-  assetConnectOrigins?: readonly string[];
+  /** Host-derived origin policy for importing a returned image URL; see AssetConnectOrigins. */
+  assetConnectOrigins?: AssetConnectOrigins;
   /** PageContent refs explicitly delegated by the parent Agent to a sub-agent. */
   subagentResourceRefs?: readonly string[];
   /** Local FileSystem fileRefs explicitly delegated by the parent Agent to a sub-agent. */
@@ -52,7 +69,7 @@ export function toolAbortSignal(context: ToolExecutionContext, timeoutMs: number
 
 export interface ToolExecutionResult {
   /** Host-derived source permissions for callable scripts; never read from the script receipt. */
-  assetConnectOrigins?: readonly string[];
+  assetConnectOrigins?: AssetConnectOrigins;
   awaitingUser?: boolean;
   observation: string;
   artifactIds?: string[];

@@ -9,7 +9,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { RpcClientError } from "../../platform/messaging/client";
 import { resolveToolTimeoutMs, ToolDispatcher } from "./dispatcher";
 import { GrantService } from "./grants";
-import { ToolRegistry } from "./registry";
+import { type ToolExecutionContext, ToolRegistry } from "./registry";
 
 afterEach(() => vi.useRealTimers());
 
@@ -40,6 +40,65 @@ describe("the common tool execution boundary", () => {
         assetConnectOrigins: ["https://fixture.test", "https://image.test"],
       }),
     );
+  });
+  it("grants every origin explicitly instead of omitting the policy for <all_urls> tools", async () => {
+    const original = definition("page_all_urls", "read");
+    const tool = ToolDefinitionSchema.parse({
+      ...original,
+      capability: {
+        ...original.capability,
+        executor: "page",
+        permissions: ["<all_urls>", "https://image.test"],
+      },
+    });
+    const normalize = vi.fn(async (result) => result);
+    const dispatcher = new ToolDispatcher(
+      new ToolRegistry().register(tool, async () => ({ observation: "image" })),
+      new GrantService(memoryStorage()),
+      undefined,
+      undefined,
+      normalize,
+    );
+    expect(
+      await dispatcher.dispatch(await callFor(tool), {
+        mode: "autonomous",
+        site: "https://fixture.test",
+      }),
+    ).toMatchObject({ ok: true });
+    // 关键：省略会被读成"未声明"从而全拒，所以 <all_urls> 必须显式传 "all"。
+    expect(normalize).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ assetConnectOrigins: "all" }),
+    );
+  });
+  it("leaves the image origin policy undeclared for executors that cannot return page images", async () => {
+    const tool = ToolDefinitionSchema.parse({
+      ...definition("background_all_urls", "read"),
+      capability: {
+        ...definition("background_all_urls", "read").capability,
+        permissions: ["<all_urls>"],
+      },
+    });
+    const seen: ToolExecutionContext[] = [];
+    const dispatcher = new ToolDispatcher(
+      new ToolRegistry().register(tool, async () => ({ observation: "image" })),
+      new GrantService(memoryStorage()),
+      undefined,
+      undefined,
+      async (result, executionContext) => {
+        seen.push(executionContext);
+        return result;
+      },
+    );
+    expect(
+      await dispatcher.dispatch(await callFor(tool), {
+        mode: "autonomous",
+        site: "https://fixture.test",
+      }),
+    ).toMatchObject({ ok: true });
+    // 非脚本执行器不注入来源，normalizer 会按"未声明"拒绝 http 图片。
+    expect(seen).toHaveLength(1);
+    expect(Object.hasOwn(seen[0] ?? {}, "assetConnectOrigins")).toBe(false);
   });
   it("rejects a main-only tool from page UI before validation or execution", async () => {
     const tool = definition("main_only", "read"),

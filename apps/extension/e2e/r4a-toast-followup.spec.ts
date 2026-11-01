@@ -1,11 +1,42 @@
 import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
-import { expect, test } from "./fixtures/extension";
+import { type ExtensionHarness, expect, test } from "./fixtures/extension";
 
 async function capture(page: import("@playwright/test").Page, name: string) {
   const directory = "/tmp/r4a-artifacts/shots";
   await mkdir(directory, { recursive: true });
   await page.screenshot({ path: join(directory, name) });
+}
+
+/**
+ * 走生产通道触发页面 toast：background 的 chrome.tabs.sendMessage 由
+ * entrypoints/content.content/index.ts 的 onMessage 消费后 publishShellCommand。
+ * 页面 window 上的同名 CustomEvent 已不再有任何监听器，伪造它必然超时。
+ */
+async function sendShellNotifications(
+  extension: ExtensionHarness,
+  kind: "info" | "success" | "error",
+  prefix: string,
+  count: number,
+) {
+  const pageUrl = extension.page.url();
+  const worker = await extension.worker();
+  await worker.evaluate(
+    async (options) => {
+      const tab = (await chrome.tabs.query({})).find(
+        (candidate) => candidate.url === options.pageUrl,
+      );
+      if (tab?.id === undefined) throw new Error("E2E tab is missing");
+      for (let index = 0; index < options.count; index += 1) {
+        await chrome.tabs.sendMessage(tab.id, {
+          type: "web-assist.shell.notify",
+          kind: options.kind,
+          message: `${options.prefix}${index}`,
+        });
+      }
+    },
+    { kind, prefix, count, pageUrl },
+  );
 }
 
 test("toast collapse row accepts a real pointer click without leaking it to the page", async ({
@@ -14,15 +45,7 @@ test("toast collapse row accepts a real pointer click without leaking it to the 
 }) => {
   await extension.page.goto(`${providerServer.primaryUrl}/basic`);
   await extension.page.getByRole("button", { name: "打开 Web Assist" }).waitFor();
-  for (let index = 0; index < 5; index += 1) {
-    await extension.page.evaluate((n) => {
-      window.dispatchEvent(
-        new CustomEvent("web-assist:shell-command", {
-          detail: { type: "web-assist.shell.notify", kind: "info", message: `R4A toast ${n}` },
-        }),
-      );
-    }, index);
-  }
+  await sendShellNotifications(extension, "info", "R4A toast ", 5);
   const more = extension.page.locator(".wa-page-toast-more");
   await expect(more).toContainText("还有 2 条通知");
   const before = await more.evaluate((element) => ({
@@ -46,15 +69,7 @@ for (const width of [320, 360, 600]) {
     await extension.page.setViewportSize({ width, height: 760 });
     await extension.page.goto(`${providerServer.primaryUrl}/basic`);
     await extension.page.getByRole("button", { name: "打开 Web Assist" }).waitFor();
-    for (let index = 0; index < 5; index += 1) {
-      await extension.page.evaluate((n) => {
-        window.dispatchEvent(
-          new CustomEvent("web-assist:shell-command", {
-            detail: { type: "web-assist.shell.notify", kind: "info", message: `R4A ${n}` },
-          }),
-        );
-      }, index);
-    }
+    await sendShellNotifications(extension, "info", "R4A ", 5);
     await expect(extension.page.locator(".wa-page-toast-more")).toBeVisible();
     const geometry = await extension.page.evaluate(() => ({
       viewport: innerWidth,
@@ -76,15 +91,7 @@ test("360px page toast stack uses dark tokens without horizontal overflow", asyn
   await extension.page.emulateMedia({ colorScheme: "dark" });
   await extension.page.goto(`${providerServer.primaryUrl}/basic`);
   await extension.page.getByRole("button", { name: "打开 Web Assist" }).waitFor();
-  for (let index = 0; index < 5; index += 1) {
-    await extension.page.evaluate((n) => {
-      window.dispatchEvent(
-        new CustomEvent("web-assist:shell-command", {
-          detail: { type: "web-assist.shell.notify", kind: "warning", message: `R4A dark ${n}` },
-        }),
-      );
-    }, index);
-  }
+  await sendShellNotifications(extension, "info", "R4A dark ", 5);
   await expect(extension.page.locator(".wa-page-toast-more")).toBeVisible();
   const stack = await extension.page.locator(".wa-page-toasts").boundingBox();
   expect(stack?.x).toBeGreaterThanOrEqual(0);

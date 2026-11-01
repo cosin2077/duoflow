@@ -785,24 +785,18 @@ export function lifecycleHookMainWorldCode(
     const notify = async (details = {}) => {
       const text = String(details && (details.text ?? details.message) || "").trim();
       if (!text) return { ok: false, error: "缺少 text" };
-      if (bridge) {
-        return bridgeCall("notify", {
-          title: String(details && details.title || "Web Assist").trim() || "Web Assist",
-          text,
-        });
+      if (!bridge) {
+        // MAIN world 与页面共享同一个全局对象，也拿不到 chrome.runtime：任何摆在这里的握手
+        // 凭据页面脚本都能读到，所以 MAIN world 无法向隔离世界证明身份。原来那条
+        // window CustomEvent("web-assist:shell-command") 把"伪造扩展 toast"开放给了任意站点脚本，
+        // 已移除；这里降级为不发送。需要真实通知的 Hook 把 executionWorld 设为 USER_SCRIPT，
+        // 那条路走 background broker 的 chrome.notifications。
+        return { ok: false, error: "MAIN world 无法安全地发送通知，请将 Hook 的 executionWorld 设为 USER_SCRIPT" };
       }
-      const rawKind = details && details.kind;
-      const kind = rawKind === "success" || rawKind === "error" ? rawKind : "info";
-      const title = String(details && details.title || "Web Assist").trim() || "Web Assist";
-      const detail = {
-        type: "web-assist.shell.notify",
-        message: text,
-        kind,
-        title,
-        ...(details && details.timeout == null ? {} : { timeout: details.timeout }),
-      };
-      window.dispatchEvent(new CustomEvent("web-assist:shell-command", { detail }));
-      return { ok: true, title, text, kind, ...(details && details.timeout == null ? {} : { timeout: details.timeout }) };
+      return bridgeCall("notify", {
+        title: String(details && details.title || "Web Assist").trim() || "Web Assist",
+        text,
+      });
     };
     const unavailable = (name) => () => { throw new Error("Hook runtime." + name + " 在 MAIN world 执行器中不可用"); };
     const lifecycle = Object.freeze({
@@ -820,7 +814,7 @@ export function lifecycleHookMainWorldCode(
       kind: hookMeta.type === "callable" ? "web-assist-callable-script" : "web-assist-lifecycle-hook",
       capabilities: bridge
         ? ["page", "lifecycle", "log", "sleep", "fetch", "gm", "notify", "storage", "tools", "files", "state", "progress", "wait", ...(typeof bundledHtml2canvasResource === "string" ? ["resources"] : [])]
-        : ["page", "lifecycle", "log", "sleep", "fetch", "notify", "wait", ...(typeof bundledHtml2canvasResource === "string" ? ["resources"] : [])],
+        : ["page", "lifecycle", "log", "sleep", "fetch", "wait", ...(typeof bundledHtml2canvasResource === "string" ? ["resources"] : [])],
       hook: hookMeta,
       page: Object.freeze({ document, window, pageWindow: window, location: window.location, waitFor }),
       lifecycle,

@@ -1,0 +1,76 @@
+/**
+ * 隔离世界内部的 shell 命令通道。
+ *
+ * 这些命令以前用页面 window 上的公开 CustomEvent("web-assist:shell-command") 传递，
+ * 而 handler 无从校验来源：任意站点脚本 dispatch 一个同名事件就能伪造
+ * `shell.ask-ui`，用用户额度发起真实 Agent 运行，或伪造扩展 toast 钓鱼。
+ * 换成模块私有的监听表后，页面脚本拿不到这个对象，也就无法伪造。
+ */
+export type ShellCommandDetail =
+  | { type: "web-assist.shell.open" }
+  | { type: "web-assist.shell.toggle" }
+  | { type: "web-assist.shell.notify"; message: string; kind: "info" | "success" | "error" }
+  | { type: "web-assist.shell.ask-ui"; question: string }
+  | { type: "web-assist.shell.ask-selection"; selectionText: string }
+  | { type: "web-assist.shell.translate-selection"; selectionText: string }
+  | { type: "web-assist.shell.highlight-selection"; selectionText: string };
+
+type ShellCommandListener = (detail: ShellCommandDetail) => void;
+
+const listeners = new Set<ShellCommandListener>();
+
+export function subscribeShellCommands(listener: ShellCommandListener): () => void {
+  listeners.add(listener);
+  return () => {
+    listeners.delete(listener);
+  };
+}
+
+export function publishShellCommand(detail: ShellCommandDetail): void {
+  // 先拷贝：监听器在回调里退订不应打断本轮派发。
+  for (const listener of [...listeners]) listener(detail);
+}
+
+// 只认自有属性：消息经 structuredClone 传来时本来就只有自有属性，放宽读取只会给伪造留门。
+function readField(value: object, key: string): unknown {
+  return Object.hasOwn(value, key) ? Reflect.get(value, key) : undefined;
+}
+
+function readText(value: object, key: string): string | undefined {
+  const raw = readField(value, key);
+  return typeof raw === "string" && raw.trim() ? raw.trim() : undefined;
+}
+
+/**
+ * 校验来自 background 消息总线的 shell 命令。
+ * `undefined` 表示形状不合法，调用方必须直接丢弃，不要降级成任何默认命令。
+ */
+export function parseShellCommandDetail(value: unknown): ShellCommandDetail | undefined {
+  if (typeof value !== "object" || value === null) return undefined;
+  const type = readField(value, "type");
+  if (type === "web-assist.shell.open" || type === "web-assist.shell.toggle") return { type };
+  if (type === "web-assist.shell.notify") {
+    const message = readText(value, "message");
+    if (message === undefined) return undefined;
+    const rawKind = readField(value, "kind");
+    const kind = rawKind === "success" || rawKind === "error" ? rawKind : "info";
+    return { type, message, kind };
+  }
+  if (type === "web-assist.shell.ask-ui") {
+    const question = readText(value, "question");
+    return question === undefined ? undefined : { type, question };
+  }
+  if (type === "web-assist.shell.ask-selection") {
+    const selectionText = readText(value, "selectionText");
+    return selectionText === undefined ? undefined : { type, selectionText };
+  }
+  if (type === "web-assist.shell.translate-selection") {
+    const selectionText = readText(value, "selectionText");
+    return selectionText === undefined ? undefined : { type, selectionText };
+  }
+  if (type === "web-assist.shell.highlight-selection") {
+    const selectionText = readText(value, "selectionText");
+    return selectionText === undefined ? undefined : { type, selectionText };
+  }
+  return undefined;
+}

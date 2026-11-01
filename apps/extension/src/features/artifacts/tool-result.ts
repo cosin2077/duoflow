@@ -5,6 +5,7 @@ import {
   ScreenshotToolMetadataSchema,
 } from "@web-assist/contracts";
 import type { ToolExecutionContext, ToolExecutionResult } from "../tools/registry";
+import { assetOriginAllowed } from "../tools/registry";
 import type { ArtifactService } from "./service";
 
 const MAX_IMAGE_BYTES = 15 * 1024 * 1024;
@@ -165,15 +166,14 @@ export function createToolResultNormalizer(dependencies: {
       const metadata = screenshot ? ScreenshotToolMetadataSchema.parse(asset) : {};
       const load = async (image: Record<string, unknown>) => {
         const source = imageSource(image);
+        const url = new URL(source);
+        // 三态：来源列表逐项校验，"all" 是显式全授权；undefined 表示未声明，一律拒绝。
+        // 缺省拒绝而不是跳过：未声明来源时后台 Worker 会去 fetch 回执里的任意地址。
         const origins = result.assetConnectOrigins ?? context.assetConnectOrigins;
-        if (
-          new URL(source).protocol !== "data:" &&
-          origins &&
-          !origins.includes(new URL(source).origin)
-        )
+        if (url.protocol !== "data:" && !assetOriginAllowed(origins, url.origin))
           throw domainError(
             "PERMISSION_DENIED",
-            "图片来源未在connectOrigins中声明；请声明来源或返回图片Data URL",
+            "图片来源未在connectOrigins中声明；请为该工具声明 connectOrigins，或改用 data: URL 返回图片",
           );
         return imageBlob(
           await dependencies.fetch(source, {
@@ -284,7 +284,7 @@ export function createToolResultNormalizer(dependencies: {
       )
         return failure(
           "asset_origin_not_allowed",
-          "图片来源未在connectOrigins中声明；请声明来源或返回图片Data URL",
+          "图片来源未在connectOrigins中声明；请为该工具声明 connectOrigins，或改用 data: URL 返回图片",
         );
       if (
         error &&

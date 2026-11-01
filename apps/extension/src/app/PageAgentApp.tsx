@@ -34,6 +34,7 @@ import {
   useSyncExternalStore,
 } from "react";
 import { flushSync } from "react-dom";
+import { type ShellCommandDetail, subscribeShellCommands } from "../content/shell-command-bus";
 import { getActiveRun, setActiveRun, subscribeActiveRun } from "../features/agent/active-run";
 import {
   type OperationPointerSessionSource,
@@ -3083,12 +3084,10 @@ export function PageAgentApp({
   };
 
   useEffect(() => {
-    const handleShellCommand = (event: Event) => {
+    // 只订阅模块私有总线，不再监听 window 上的同名公开事件：页面脚本无法伪造。
+    const handleShellCommand = (detail: ShellCommandDetail) => {
       if (pageUiState.snapshot()) return;
-      if (!(event instanceof CustomEvent) || typeof event.detail !== "object" || !event.detail) {
-        return;
-      }
-      const type = "type" in event.detail ? event.detail.type : undefined;
+      const type = detail.type;
       if (type === "web-assist.shell.open") {
         openSurface();
         return;
@@ -3098,29 +3097,16 @@ export function PageAgentApp({
         return;
       }
       if (type === "web-assist.shell.notify") {
-        const message =
-          "message" in event.detail && typeof event.detail.message === "string"
-            ? event.detail.message.trim()
-            : "";
-        const rawKind = "kind" in event.detail ? event.detail.kind : undefined;
-        const kind = rawKind === "success" || rawKind === "error" ? rawKind : "info";
-        if (message) pushPageToast(kind, message);
+        if (detail.message) pushPageToast(detail.kind, detail.message);
         return;
       }
       if (type === "web-assist.shell.ask-ui") {
-        const question =
-          "question" in event.detail && typeof event.detail.question === "string"
-            ? event.detail.question.trim()
-            : "";
-        if (!question) return;
+        if (!detail.question) return;
         openSurface();
-        sendMessage(question);
+        sendMessage(detail.question);
         return;
       }
-      const selectionText =
-        "selectionText" in event.detail && typeof event.detail.selectionText === "string"
-          ? event.detail.selectionText.trim()
-          : "";
+      const selectionText = detail.selectionText;
       if (!selectionText) return;
       const captured = selectionRef.current;
       const range =
@@ -3162,8 +3148,7 @@ export function PageAgentApp({
       if (type !== "web-assist.shell.highlight-selection" || !range) return;
       void handleSelectedAnnotation(range, "highlight");
     };
-    window.addEventListener("web-assist:shell-command", handleShellCommand);
-    return () => window.removeEventListener("web-assist:shell-command", handleShellCommand);
+    return subscribeShellCommands(handleShellCommand);
   }, [
     completeTranslation,
     handleSelectedAnnotation,

@@ -1,5 +1,6 @@
 import { mountPageShell } from "../../src/content/mount-page-shell";
 import { installContentExecutor } from "../../src/content/runtime";
+import { parseShellCommandDetail, publishShellCommand } from "../../src/content/shell-command-bus";
 import {
   disposeChromeLifecycleHookToolApprovalSource,
   installChromeLifecycleHookToolApprovalSource,
@@ -63,10 +64,8 @@ export default defineContentScript({
         void new Audio(message.dataUrl).play().catch(() => undefined);
         return;
       }
-      if (!message.type.startsWith("web-assist.shell.")) return;
-      window.dispatchEvent(
-        new CustomEvent("web-assist:shell-command", { detail: structuredClone(message) }),
-      );
+      const shellCommand = parseShellCommandDetail(message);
+      if (shellCommand) publishShellCommand(shellCommand);
     };
     chrome.runtime.onMessage.addListener(handlePageMessage);
     const ui = await createShadowRootUi(ctx, {
