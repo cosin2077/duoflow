@@ -88,3 +88,127 @@ describe("ToolDiscoveryService", () => {
     expect(await service.search({ query: "call_tool" }, context)).toMatchObject({ count: 0 });
   });
 });
+
+function toolNames(result: Record<string, unknown>): string[] {
+  const tools = result.tools;
+  if (!Array.isArray(tools)) throw new Error("search must return a tool array");
+  return tools.map((tool: unknown) => {
+    if (typeof tool !== "object" || tool === null || !("name" in tool))
+      throw new Error("every discovered tool must carry a name");
+    return String(tool.name);
+  });
+}
+
+describe("ToolDiscoveryService query matching", () => {
+  const cjkDefinition = ToolDefinitionSchema.parse({
+    ...definition,
+    name: "manage_reading_aids",
+    description:
+      "预检、批量应用和管理当前页面的持久化翻译/解释卡片。理解全文时必须先 preview_batch，再 apply_batch。",
+  });
+  const unrelatedDefinition = ToolDefinitionSchema.parse({
+    ...definition,
+    name: "run_js",
+    description: "在已经授权的用户脚本容器里执行一段 JavaScript。",
+  });
+  const writeReport = ToolDefinitionSchema.parse({
+    ...definition,
+    name: "write_report",
+    description: "Write a report to the workspace",
+  });
+  const writeOnlyDefinition = ToolDefinitionSchema.parse({
+    ...definition,
+    name: "save_document",
+    description: "Write a document to disk",
+  });
+
+  it("matches a Chinese natural-language query against Chinese tool descriptions", async () => {
+    const { database, context } = fixture();
+    const service = new ToolDiscoveryService(database, async () => [
+      unrelatedDefinition,
+      cjkDefinition,
+    ]);
+    const result = await service.search({ query: "翻译网页" }, context);
+    expect(result).toMatchObject({ matched: true });
+    expect(toolNames(result)).toContain("manage_reading_aids");
+  });
+
+  it("never answers an unmatched Chinese query with an empty list and grants what it lists", async () => {
+    const { database, context } = fixture();
+    const service = new ToolDiscoveryService(database, async () => [
+      cjkDefinition,
+      unrelatedDefinition,
+    ]);
+    const result = await service.search({ query: "量子纠缠实验" }, context);
+    const tools = toolNames(result);
+    expect(result).toMatchObject({ matched: false });
+    expect(tools.length).toBeGreaterThan(0);
+    for (const tool of tools)
+      await expect(service.resolve({ name: tool, arguments: {} }, context)).resolves.toEqual({
+        name: tool,
+        arguments: {},
+      });
+  });
+
+  it("keeps an exact tool name ahead of a longer name that contains it", async () => {
+    const { database, context } = fixture();
+    const longer = ToolDefinitionSchema.parse({
+      ...definition,
+      name: "alpha_write_report",
+      description: "Write a report then annotate it",
+    });
+    const service = new ToolDiscoveryService(database, async () => [longer, writeReport]);
+    const result = await service.search({ query: "write_report" }, context);
+    expect(toolNames(result)[0]).toBe("write_report");
+  });
+
+  it("keeps multi-word English queries conjunctive", async () => {
+    const { database, context } = fixture();
+    const service = new ToolDiscoveryService(database, async () => [
+      writeReport,
+      writeOnlyDefinition,
+    ]);
+    const result = await service.search({ query: "write report" }, context);
+    expect(toolNames(result)).toEqual(["write_report"]);
+  });
+  it("keeps two space-separated Chinese words conjunctive", async () => {
+    const { database, context } = fixture();
+    const translateOnly = ToolDefinitionSchema.parse({
+      ...definition,
+      name: "translate_page",
+      description: "把当前页面正文翻译成中文",
+    });
+    const authorizeOnly = ToolDefinitionSchema.parse({
+      ...definition,
+      name: "manage_scripts",
+      description: "管理用户脚本授权",
+    });
+    const both = ToolDefinitionSchema.parse({
+      ...definition,
+      name: "authorize_translation",
+      description: "为当前页面授权后翻译正文",
+    });
+    const service = new ToolDiscoveryService(database, async () => [
+      translateOnly,
+      authorizeOnly,
+      both,
+    ]);
+    const result = await service.search({ query: "翻译 授权" }, context);
+    // 三个候选各自只命中一个片段、只有 both 两个都命中：组间必须 every。
+    // 退化成「任一片段命中」会把三条一起返回，这条断言就会失败。
+    expect(toolNames(result)).toEqual(["authorize_translation"]);
+  });
+
+  it("still answers an unmatched Latin query with an empty list", async () => {
+    const { database, context } = fixture();
+    const service = new ToolDiscoveryService(database, async () => [
+      cjkDefinition,
+      unrelatedDefinition,
+    ]);
+    // 纯拉丁词查询是工具名精确检索，兜底不该触发，否则模型会以为乱写的名字也存在。
+    expect(await service.search({ query: "techb_echo" }, context)).toMatchObject({
+      count: 0,
+      matched: true,
+    });
+  });
+});

@@ -124,6 +124,8 @@ export async function restorePortableBackupUnlocked(
     database.artifacts,
     database.artifactBlobs,
     database.annotations,
+    database.pageAnnotations,
+    database.annotationOperations,
     database.researchAnchors,
     database.memories,
     database.skills,
@@ -184,6 +186,8 @@ export async function restorePortableBackupUnlocked(
       })),
     );
     await database.annotations.bulkPut(backup.records.annotations);
+    await database.pageAnnotations.bulkPut(backup.records.pageAnnotations);
+    await database.annotationOperations.bulkPut(backup.records.annotationOperations);
     await database.researchAnchors.bulkPut(backup.records.researchAnchors);
     await database.memories.bulkPut(backup.records.memories);
     await database.skills.bulkPut(backup.records.skills);
@@ -230,6 +234,8 @@ export async function restoreAnnotationSnapshot(
   database: WebAssistDatabase,
   payload: Record<string, unknown>,
 ): Promise<void> {
+  // A rollback snapshot always names both tables, even when they were empty, so an
+  // early return here would leave the replaced database's annotations in place.
   if (payload.pageAnnotations === undefined && payload.annotationOperations === undefined) return;
   const pageAnnotations = PageAnnotationRecordSchema.array().parse(payload.pageAnnotations ?? []);
   const annotationOperations = PageAnnotationOperationSchema.array().parse(

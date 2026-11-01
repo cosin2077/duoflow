@@ -26,6 +26,86 @@ const capability = {
   permissions: [],
 } as const;
 
+const PROXY_TOOL_NAMES = ["search_tools", "call_tool"];
+// CJK 没有空格分词，「翻译网页」整串不会作为连续子串出现在英文 name/description 里；
+// 只按空白切分再要求 every() 命中，中文查询必然被过滤成空列表。
+const CJK_RUN = /[\u3040-\u30ff\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff\uac00-\ud7af]+/gu;
+const LATIN_RUN = /[a-z0-9_]+/gu;
+
+type QueryPlan = {
+  /** 拉丁词之间是 AND 语义：多词查询必须全部命中，改松动会让无关工具涌进来。 */
+  words: string[];
+  /** 每个 CJK 连续片段一组双字 n-gram；组内任一命中即可，组间仍必须逐个命中。 */
+  groups: string[][];
+  /** 查询含 CJK 说明是自然语言输入，无命中时必须兜底；纯拉丁词查询按工具名精确检索，仍可返回空。 */
+  cjk: boolean;
+};
+
+type MatchAttempt = {
+  /** 本层要满足的 CJK n-gram 分组；空数组表示只按拉丁词匹配。 */
+  groups: string[][];
+  /** 本层已经放宽（命中为空时用来告诉模型这是兜底列表，而不是相关结果）。 */
+  relaxed: boolean;
+};
+
+// 中文用户用空格分开的两个词仍是 AND 语义（「翻译 网页」不该列出所有翻译工具或所有网页工具），
+// 所以按片段分组：组间 every、组内 some。单个片段内改用 n-gram 只解决「整句连续子串」这一条死路。
+function cjkGrams(run: string, size: number): string[] {
+  if (run.length <= size) return [run];
+  const grams = new Set<string>();
+  for (let start = 0; start + size <= run.length; start += 1) {
+    grams.add(run.slice(start, start + size));
+  }
+  return [...grams];
+}
+
+function buildQueryPlan(query: string): QueryPlan {
+  const normalized = query.toLocaleLowerCase();
+  const runs = normalized.match(CJK_RUN) ?? [];
+  return {
+    words: [...new Set(normalized.match(LATIN_RUN) ?? [])],
+    groups: runs.map((run) => cjkGrams(run, 2)),
+    cjk: runs.length > 0,
+  };
+}
+
+function searchableText(definition: ToolDefinition): string {
+  return `${definition.name} ${definition.description}`.toLocaleLowerCase();
+}
+
+function matches(
+  definition: ToolDefinition,
+  words: readonly string[],
+  groups: readonly (readonly string[])[],
+): boolean {
+  const text = searchableText(definition);
+  return (
+    words.every((word) => text.includes(word)) &&
+    groups.every((group) => group.some((gram) => text.includes(gram)))
+  );
+}
+
+function relevance(definition: ToolDefinition, terms: readonly string[]): number {
+  const name = definition.name.toLocaleLowerCase();
+  const description = definition.description.toLocaleLowerCase();
+  let score = 0;
+  for (const term of terms) {
+    if (name.includes(term)) score += 3;
+    else if (description.includes(term)) score += 1;
+  }
+  return score;
+}
+
+function matchAttempts(plan: QueryPlan): MatchAttempt[] {
+  if (!plan.cjk) return [{ groups: [], relaxed: false }];
+  return [
+    { groups: plan.groups, relaxed: false },
+    // 只保留拉丁词约束：中英混排时英文工具名往往写对、中文描述没命中也算放宽；
+    // 纯中文查询没有拉丁词，这一层等于列出全部可用工具，所以它本身就记为放宽结果。
+    { groups: [], relaxed: plan.words.length === 0 },
+  ];
+}
+
 export class ToolDiscoveryService {
   constructor(
     private readonly database: WebAssistDatabase,
@@ -57,18 +137,31 @@ export class ToolDiscoveryService {
     const args = SearchSchema.parse(input);
     const bound = this.binding(context);
     context.signal?.throwIfAborted();
-    const terms = args.query.toLocaleLowerCase().split(/\s+/u);
-    const definitions = (await this.definitions(context))
-      .filter(
-        (definition) =>
-          !["search_tools", "call_tool"].includes(definition.name) &&
-          terms.every((term) =>
-            `${definition.name} ${definition.description}`.toLocaleLowerCase().includes(term),
-          ),
-      )
+    const plan = buildQueryPlan(args.query);
+    const candidates = (await this.definitions(context)).filter(
+      (definition) => !PROXY_TOOL_NAMES.includes(definition.name),
+    );
+    let matched: ToolDefinition[] = [];
+    let relaxed = false;
+    for (const attempt of matchAttempts(plan)) {
+      matched = candidates.filter((definition) => matches(definition, plan.words, attempt.groups));
+      if (matched.length > 0) {
+        relaxed = attempt.relaxed;
+        break;
+      }
+    }
+    if (matched.length === 0 && plan.cjk) {
+      // 中文自然语言查询即使一个词都没命中也不能返回空列表：空列表让模型看不到任何工具名，
+      // 之后的 call_tool 必然因无 grant 报 PERMISSION_DENIED，发现→调用链直接断裂。
+      matched = candidates;
+      relaxed = true;
+    }
+    const signals = [...plan.words, ...plan.groups.flat()];
+    const definitions = [...matched]
       .sort(
         (left, right) =>
           Number(right.name === args.query) - Number(left.name === args.query) ||
+          relevance(right, signals) - relevance(left, signals) ||
           left.name.localeCompare(right.name),
       )
       .slice(0, args.limit);
@@ -97,7 +190,10 @@ export class ToolDiscoveryService {
       ok: true,
       tools: definitions,
       count: definitions.length,
-      instruction: "按完整参数定义调用 call_tool；审批、权限与取消规则仍按真实目标工具执行。",
+      matched: !relaxed,
+      instruction: relaxed
+        ? "没有工具命中当前用词，这里按名称列出可用工具；请换用工具名或更常见的关键词再次搜索。按完整参数定义调用 call_tool；审批、权限与取消规则仍按真实目标工具执行。"
+        : "按完整参数定义调用 call_tool；审批、权限与取消规则仍按真实目标工具执行。",
     };
   }
 

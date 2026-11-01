@@ -8,6 +8,8 @@ import {
   ConversationSchema,
   MemoryEntrySchema,
   ModelCapabilityRecordSchema,
+  PageAnnotationOperationSchema,
+  PageAnnotationRecordSchema,
   PageSourceOverlaySchema,
   PageSourceResourceSchema,
   QueuedInstructionSchema,
@@ -67,7 +69,13 @@ const PortableBackupRecordCommonShape = {
   approvalGrants: z.array(ApprovalGrantSchema).default([]),
   artifacts: z.array(StoredArtifactSchema),
   artifactBlobs: z.array(PortableArtifactBlobSchema),
+  // Older backups only carry this legacy table; the v3 pair below is the live
+  // store, and omitting it silently dropped every highlight on cross-device restore.
   annotations: z.array(AnnotationRecordSchema),
+  // Optional here so the v2-v6 schemas, which reuse this shape, still parse a file
+  // written before annotations were backed up. The current schema requires both.
+  pageAnnotations: z.array(PageAnnotationRecordSchema).default([]),
+  annotationOperations: z.array(PageAnnotationOperationSchema).default([]),
   researchAnchors: z.array(ResearchAnchorRecordSchema),
   memories: z.array(MemoryEntrySchema),
   skills: z.array(StoredSkillSchema),
@@ -89,12 +97,15 @@ const PortableBackupRecordCommonShape = {
 
 const PortableBackupCurrentSchema = z
   .object({
-    schemaVersion: z.literal(6),
+    schemaVersion: z.literal(7),
     createdAt: z.number().int().nonnegative(),
     settings: SettingsSnapshotSchema,
     records: z
       .object({
         ...PortableBackupRecordCommonShape,
+        // Old versions tolerate an absent pair; a v7 file that lost them is corrupt.
+        pageAnnotations: z.array(PageAnnotationRecordSchema),
+        annotationOperations: z.array(PageAnnotationOperationSchema),
         toolVariables: z.array(ToolVariableRecordSchema),
         subAgentRuns: z.array(StoredSubAgentRunRecordSchema),
       })
@@ -132,6 +143,21 @@ const PortableBackupCurrentSchema = z
       }
     }
   });
+
+const PortableBackupV6Schema = z
+  .object({
+    schemaVersion: z.literal(6),
+    createdAt: z.number().int().nonnegative(),
+    settings: SettingsSnapshotSchema,
+    records: z
+      .object({
+        ...PortableBackupRecordCommonShape,
+        toolVariables: z.array(ToolVariableRecordSchema),
+        subAgentRuns: z.array(StoredSubAgentRunRecordSchema),
+      })
+      .strict(),
+  })
+  .strict();
 
 const PortableBackupV5Schema = z
   .object({
@@ -213,9 +239,17 @@ function migrateLegacyPortableBackup(
   const { lifecycleHookStates: _legacyHookStates, ...records } = backup.records;
   return {
     ...backup,
-    schemaVersion: 6,
+    schemaVersion: 7,
     records: { ...records, toolVariables: [...variables.values()], subAgentRuns: [] },
   };
+}
+
+function migratePortableBackupV6(
+  backup: z.output<typeof PortableBackupV6Schema>,
+): z.output<typeof PortableBackupCurrentSchema> {
+  // v6 never carried the v3 annotation pair, so the shared shape's empty default
+  // is the whole migration: there is nothing to reconstruct from the file.
+  return { ...backup, schemaVersion: 7 };
 }
 
 function migratePortableBackupV5(
@@ -223,17 +257,18 @@ function migratePortableBackupV5(
 ): z.output<typeof PortableBackupCurrentSchema> {
   return {
     ...backup,
-    schemaVersion: 6,
+    schemaVersion: 7,
     records: { ...backup.records, subAgentRuns: [] },
   };
 }
 
 export const PortableBackupSchema = z.union([
   PortableBackupCurrentSchema,
+  PortableBackupV6Schema.transform(migratePortableBackupV6),
   PortableBackupV5Schema.transform(migratePortableBackupV5),
   PortableBackupV4Schema.transform((backup) => ({
     ...backup,
-    schemaVersion: 6 as const,
+    schemaVersion: 7 as const,
     records: { ...backup.records, subAgentRuns: [] },
   })),
   PortableBackupLegacySchema.transform(migrateLegacyPortableBackup),

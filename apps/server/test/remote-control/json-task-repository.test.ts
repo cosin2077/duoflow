@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
@@ -47,7 +47,7 @@ test("JsonRemoteTaskRepository 保持 taskId.json 布局并可保存、加载、
   assert.deepEqual(await repository.loadAll(), []);
 });
 
-test("JsonRemoteTaskRepository 拒绝文件名不匹配和损坏任务且不允许 taskId 越界", async (t) => {
+test("JsonRemoteTaskRepository 隔离文件名不匹配和损坏任务且不允许 taskId 越界", async (t) => {
   const root = await mkdtemp(path.join(tmpdir(), "wa-json-task-invalid-"));
   t.after(() => rm(root, { recursive: true, force: true }));
   const tasks = path.join(root, "tasks");
@@ -59,8 +59,42 @@ test("JsonRemoteTaskRepository 拒绝文件名不匹配和损坏任务且不允�
     warn: (message) => warnings.push(message),
   });
 
-  await assert.rejects(repository.loadAll(), /无法加载任务文件/);
-  assert.equal(warnings.length, 1);
+  // 坏文件只淘汰它自己：加载返回其余任务而不是整体失败。
+  assert.deepEqual(await repository.loadAll(), []);
+  assert.equal(warnings.length, 2);
+  const quarantined = await readdir(path.join(tasks, ".corrupt"));
+  assert.equal(quarantined.length, 2);
+  assert.ok(quarantined.some((name) => name.endsWith("-forged.json")));
+  assert.ok(quarantined.some((name) => name.endsWith("-broken.json")));
+  assert.equal((await readdir(tasks)).filter((name) => name.endsWith(".json")).length, 0);
+
   await assert.rejects(repository.save(task("../../escape")), /taskId/);
   await assert.rejects(repository.delete("../../escape"), /taskId/);
+});
+
+test("JsonRemoteTaskRepository 一个坏文件不影响其他任务加载，且隔离后不再重复告警", async (t) => {
+  const root = await mkdtemp(path.join(tmpdir(), "wa-json-task-partial-"));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const repository = new JsonRemoteTaskRepository(root);
+  await repository.save(task("rt-keep"));
+  const tasks = path.join(root, "tasks");
+  await writeFile(
+    path.join(tasks, "rt-broken.json"),
+    JSON.stringify({ taskId: "rt-broken" }),
+    "utf8",
+  );
+  const warnings: string[] = [];
+  const warned = new JsonRemoteTaskRepository(root, { warn: (message) => warnings.push(message) });
+
+  assert.deepEqual(
+    (await warned.loadAll()).map((loaded) => loaded.taskId),
+    ["rt-keep"],
+  );
+  assert.equal(warnings.length, 1);
+  // 隔离后第二次加载不再看到坏文件，因此不再告警：这就是"不阻塞启动"的可重试形态。
+  assert.deepEqual(
+    (await warned.loadAll()).map((loaded) => loaded.taskId),
+    ["rt-keep"],
+  );
+  assert.equal(warnings.length, 1);
 });

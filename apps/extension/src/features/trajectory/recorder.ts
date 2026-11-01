@@ -99,6 +99,14 @@ const MAX_EVENT_BYTES = 48 * 1024;
 const MAX_PAYLOAD_BYTES = 96 * 1024;
 const MAX_PENDING_PER_TRACE = 64 * 1024 * 1024;
 const MAX_PENDING_TOTAL = 128 * 1024 * 1024;
+/**
+ * Consecutive event-persist failures a trace survives before recording stops for this Worker.
+ * IndexedDB hiccups last seconds, so five attempts back off far enough (30s..240s) to ride out
+ * a real outage while keeping the user-visible failure signals per conversation bounded.
+ */
+const MAX_RECORDING_FAILURES = 5;
+const RECORDING_FAILURE_BACKOFF_MS = 30_000;
+const RECORDING_FAILURE_BACKOFF_MAX_MS = 5 * 60_000;
 const MAX_DEPTH = 64;
 const MAX_NODES = 30_000;
 const LARGE_STRING_BYTES = 512;
@@ -497,7 +505,10 @@ export class TrajectoryRecorder {
   private disposed = false;
   private readonly writerId = crypto.randomUUID();
   private readonly sequences = new Map<string, number>();
-  private readonly failedTraceIds = new Set<string>();
+  /** Traces that exhausted the retry budget; only a new Worker may record them again. */
+  private readonly haltedTraceIds = new Set<string>();
+  /** Parked traces: how many recovery attempts already failed and when the next one may start. */
+  private readonly recordingFailures = new Map<string, { attempts: number; retryAt: number }>();
   private readonly logicalIds = new Map<string, string>();
   private readonly knownRuns = new Map<
     string,
@@ -623,7 +634,9 @@ export class TrajectoryRecorder {
       input.taskCycleId ?? currentUserMessage?.taskCycleId ?? currentUserMessage?.id ?? "";
     const traceId = parent?.traceId ?? `trace_${input.run.conversationId}`;
     const recordId = traceRecordId(scope, storageOrigin, traceId);
-    if (this.failedTraceIds.has(recordId)) return null;
+    // A parked trace keeps its remaining run out, and a halted one never comes back, so no run
+    // starts with nothing able to persist its first event.
+    if (this.blockedByFailure(recordId)) return null;
     const context: TrajectoryContext = {
       traceId,
       traceRecordId: recordId,
@@ -847,7 +860,7 @@ export class TrajectoryRecorder {
       typeof contextOrRunId === "string" ? this.contexts.get(contextOrRunId) : contextOrRunId;
     if (
       !context ||
-      this.failedTraceIds.has(context.traceRecordId) ||
+      this.blockedByFailure(context.traceRecordId) ||
       !this.contexts.has(context.runId)
     )
       return false;
@@ -1431,7 +1444,7 @@ export class TrajectoryRecorder {
               ) &&
               (trace.recordingFailedAt ?? trace.updatedAt) >= latest.timestamp,
           ) ||
-          this.failedTraceIds.has(latest.traceRecordId)
+          this.blockedByFailure(latest.traceRecordId)
         )
           throw new LatestRequestError("最新LLM请求记录失败，不能回退导出旧请求");
         if (latest.missing) throw new LatestRequestError("最新LLM请求记录不完整，不能导出完整快照");
@@ -1696,8 +1709,21 @@ export class TrajectoryRecorder {
   }
 
   private fail(context: TrajectoryContext, reason: string): void {
-    if (this.failedTraceIds.has(context.traceRecordId)) return;
-    this.failedTraceIds.add(context.traceRecordId);
+    const traceRecordId = context.traceRecordId;
+    if (this.haltedTraceIds.has(traceRecordId)) return;
+    const now = this.now();
+    const previous = this.recordingFailures.get(traceRecordId);
+    // Queued writes fail in bursts; counting one attempt per backoff window keeps a single outage
+    // from spending the whole retry budget before any retry could have run.
+    if (previous && previous.retryAt > now) return;
+    const attempts = (previous?.attempts ?? 0) + 1;
+    const halted = attempts >= MAX_RECORDING_FAILURES;
+    if (halted) this.haltedTraceIds.add(traceRecordId);
+    else
+      this.recordingFailures.set(traceRecordId, {
+        attempts,
+        retryAt: now + failureBackoff(attempts),
+      });
     for (const [runId, active] of this.contexts) {
       if (active.traceRecordId !== context.traceRecordId) continue;
       this.contexts.delete(runId);
@@ -1711,15 +1737,35 @@ export class TrajectoryRecorder {
       this.leaseTimers.delete(runId);
     }
     this.onFailure?.(context.traceId, reason);
-    void this.database.trajectoryTraces.update(context.traceRecordId, (trace) => {
+    void this.database.trajectoryTraces.update(traceRecordId, (trace) => {
       if (!trace) return;
-      trace.recordingFailedAt = this.now();
-      trace.failureReasons = [...new Set([...trace.failureReasons, reason])];
+      trace.recordingFailedAt = now;
+      trace.failureReasons = [
+        ...new Set([
+          ...trace.failureReasons,
+          reason,
+          ...(halted ? ["recording_stopped_after_failures"] : []),
+        ]),
+      ];
       trace.status = "incomplete";
       trace.complete = false;
-      trace.updatedAt = this.now();
+      trace.updatedAt = now;
     });
   }
+
+  /** True while no event of this trace may be written: parked in backoff, or given up on. */
+  private blockedByFailure(traceRecordId: string): boolean {
+    if (this.haltedTraceIds.has(traceRecordId)) return true;
+    const failure = this.recordingFailures.get(traceRecordId);
+    return failure !== undefined && failure.retryAt > this.now();
+  }
+}
+
+function failureBackoff(attempts: number): number {
+  return Math.min(
+    RECORDING_FAILURE_BACKOFF_MS * 2 ** (attempts - 1),
+    RECORDING_FAILURE_BACKOFF_MAX_MS,
+  );
 }
 
 function safeJson(value: unknown): string {

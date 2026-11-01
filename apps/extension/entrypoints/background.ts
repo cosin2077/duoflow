@@ -134,7 +134,7 @@ import { registerArtifactRoutes } from "../src/features/artifacts/routes";
 import { ArtifactService } from "../src/features/artifacts/service";
 import { createToolResultNormalizer } from "../src/features/artifacts/tool-result";
 import { registerArchiveRoutes } from "../src/features/backup/archive-routes";
-import { recoverPendingRestore } from "../src/features/backup/import";
+import { createRestoreRecovery } from "../src/features/backup/recovery";
 import { createServerArchiveService } from "../src/features/backup/server-archive-service";
 import { classifyChromeTarget } from "../src/features/browser-control/controller";
 import { createChromeBrowserController } from "../src/features/browser-control/source";
@@ -782,7 +782,10 @@ export default defineBackground(() => {
     appsJournal,
     "extension-local",
   );
-  const supervisor = recoverPendingRestore(database, settings).then(() =>
+  const restoreRecovery = createRestoreRecovery(database, settings, {
+    warn: (message) => console.warn("[web-assist] Pending restore recovery failed", { message }),
+  });
+  const supervisor = restoreRecovery.recoverOnStartup().then(() =>
     AgentSupervisor.open(database, {
       onPublicationError: (error, context) =>
         reportBackgroundFailure(context.stage, error, {
@@ -3277,7 +3280,7 @@ export default defineBackground(() => {
     }
   });
   const serverRouter = registerServerRoutes(new RpcRouter(), server, settings);
-  const archiveRouter = registerArchiveRoutes(new RpcRouter(), serverArchive);
+  const archiveRouter = registerArchiveRoutes(new RpcRouter(), serverArchive, restoreRecovery);
   const appsRouter = registerAppsRoutes(new RpcRouter(), appsConnections, appsRegistry);
 
   void settings.restrictToTrustedContexts().catch(() => undefined);

@@ -35,7 +35,9 @@ function settings(enabled: boolean, scope: "site" | "global" = "site") {
         },
       ],
     },
-    services: { search: { provider: "anysearch", apiKey: "trajectory-header-secret", endpoint: "" } },
+    services: {
+      search: { provider: "anysearch", apiKey: "trajectory-header-secret", endpoint: "" },
+    },
     agent: {
       trajectoryEnabled: enabled,
       trajectoryDetailedSse: false,
@@ -898,5 +900,143 @@ describe("actual request snapshots", () => {
     await off.restoreActiveRuns();
     expect(off.activeContexts()).toHaveLength(0);
     await Promise.all([first.dispose(), restored.dispose(), off.dispose()]);
+  });
+  it("resumes a trace once the failure backoff window elapses instead of closing it for good", async () => {
+    const database = createDatabase();
+    let now = 1000;
+    const failures: string[] = [];
+    const recorder = new TrajectoryRecorder(
+      database,
+      settings(true),
+      () => now,
+      (_traceId, reason) => failures.push(reason),
+    );
+    const agentRun = run("recover");
+    const context = recorder.startRun({
+      run: agentRun,
+      messages: messages(agentRun.conversationId),
+    });
+    if (!context) throw Error("missing context");
+    await recorder.flush();
+    const put = vi
+      .spyOn(database.trajectoryEvents, "put")
+      .mockRejectedValueOnce(new Error("transient storage failure"));
+    recorder.record(context, "tool.call", { name: "first" });
+    await recorder.flush();
+    put.mockRestore();
+    expect(failures).toEqual(["storage_write_failed"]);
+    expect(recorder.contextForRun(agentRun.id)).toBeUndefined();
+    // Inside the window nothing may be written: the failed event leaves no partial row behind.
+    expect(recorder.record(context, "tool.call", { name: "blocked" })).toBe(false);
+    expect(
+      recorder.startRun({
+        run: { ...agentRun, id: createId("run") },
+        messages: messages(agentRun.conversationId),
+      }),
+    ).toBeNull();
+    now += 30_001;
+    const resumedRun = { ...agentRun, id: createId("run") };
+    const resumed = recorder.startRun({
+      run: resumedRun,
+      messages: messages(agentRun.conversationId),
+    });
+    if (!resumed) throw Error("recording did not recover after the backoff window");
+    expect(resumed.traceRecordId).toBe(context.traceRecordId);
+    recorder.record(resumed, "tool.call", { name: "second" });
+    recorder.endRun(resumedRun.id, { status: "completed" });
+    await recorder.flush();
+    const snapshot = await recorder.snapshot(context.traceRecordId);
+    expect(
+      snapshot.events.filter((event) => event.type === "tool.call").map((e) => e.data),
+    ).toEqual([{ name: "second" }]);
+    await recorder.dispose();
+  });
+  it("keeps a trace recoverable across repeated single failures instead of spending its budget", async () => {
+    const database = createDatabase();
+    let now = 1000;
+    const failures: string[] = [];
+    const recorder = new TrajectoryRecorder(
+      database,
+      settings(true),
+      () => now,
+      (_traceId, reason) => failures.push(reason),
+    );
+    const agentRun = run("intermittent");
+    const first = recorder.startRun({ run: agentRun, messages: messages(agentRun.conversationId) });
+    if (!first) throw Error("missing context");
+    await recorder.flush();
+    for (let round = 0; round < 4; round += 1) {
+      const put = vi
+        .spyOn(database.trajectoryEvents, "put")
+        .mockRejectedValueOnce(new Error("transient storage failure"));
+      const active = recorder.startRun({
+        run: { ...agentRun, id: createId("run") },
+        messages: messages(agentRun.conversationId),
+      });
+      if (!active) throw Error("recording did not recover after the backoff window");
+      recorder.record(active, "tool.call", { round });
+      await recorder.flush();
+      put.mockRestore();
+      now += 300_001;
+    }
+    expect(failures).toHaveLength(4);
+    expect(failures.every((reason) => reason === "storage_write_failed")).toBe(true);
+    const lastRun = { ...agentRun, id: createId("run") };
+    const last = recorder.startRun({ run: lastRun, messages: messages(agentRun.conversationId) });
+    if (!last) throw Error("intermittent failures exhausted the retry budget");
+    recorder.record(last, "tool.call", { name: "after-recovery" });
+    await recorder.flush();
+    expect(
+      (await recorder.snapshot(first.traceRecordId)).events.some(
+        (event) =>
+          event.type === "tool.call" && JSON.stringify(event.data).includes("after-recovery"),
+      ),
+    ).toBe(true);
+    await recorder.dispose();
+  });
+  it("stops a trace for good after the retry limit and reports the final failure", async () => {
+    const database = createDatabase();
+    let now = 1000;
+    const failures: string[] = [];
+    const recorder = new TrajectoryRecorder(
+      database,
+      settings(true),
+      () => now,
+      (_traceId, reason) => failures.push(reason),
+    );
+    const agentRun = run("halt");
+    const context = recorder.startRun({
+      run: agentRun,
+      messages: messages(agentRun.conversationId),
+    });
+    if (!context) throw Error("missing context");
+    await recorder.flush();
+    const put = vi
+      .spyOn(database.trajectoryEvents, "put")
+      .mockRejectedValue(new Error("storage unavailable"));
+    // Five consecutive failures is the documented cap: the fifth one halts the trace.
+    for (let attempt = 0; attempt < 5; attempt += 1) {
+      const active = recorder.startRun({
+        run: { ...agentRun, id: createId("run") },
+        messages: messages(agentRun.conversationId),
+      });
+      if (!active) throw Error("trace halted before the retry limit");
+      recorder.record(active, "tool.call", { attempt });
+      await recorder.flush();
+      now += 300_001;
+    }
+    expect(failures).toHaveLength(5);
+    expect(failures.every((reason) => reason === "storage_write_failed")).toBe(true);
+    expect(
+      recorder.startRun({
+        run: { ...agentRun, id: createId("run") },
+        messages: messages(agentRun.conversationId),
+      }),
+    ).toBeNull();
+    const trace = await database.trajectoryTraces.get(context.traceRecordId);
+    expect(trace?.failureReasons).toContain("recording_stopped_after_failures");
+    expect(trace?.status).toBe("incomplete");
+    put.mockRestore();
+    await recorder.dispose();
   });
 });
