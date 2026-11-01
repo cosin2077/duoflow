@@ -266,10 +266,48 @@ function memoryRecordsFromConfig(raw: unknown, scope: "global" | "site", site?: 
   });
 }
 
-export function applyServerConfigPayload(
+/** 外部 payload 可借此授予全站/单站脚本执行或放开审批，导入时一律丢弃。 */
+export type HighRiskServerConfigKey =
+  | "globalToolsRaw"
+  | "executionMode"
+  | "fullAccessEnabled"
+  | `siteToolsRaw:${string}`;
+
+export interface ServerConfigApplyResult {
+  settings: SettingsSnapshot;
+  /** 归档中与本地不同、因此被丢弃的高危字段；非空时调用方必须让用户知情。 */
+  skipped: HighRiskServerConfigKey[];
+}
+
+function isRunMode(value: unknown): value is "guarded" | "read_only" | "autonomous" {
+  return value === "guarded" || value === "read_only" || value === "autonomous";
+}
+
+function skippedHighRiskKeys(
+  chat: Record<string, unknown>,
+  current: SettingsSnapshot,
+): HighRiskServerConfigKey[] {
+  const skipped: HighRiskServerConfigKey[] = [];
+  if (
+    typeof chat.globalToolsRaw === "string" &&
+    chat.globalToolsRaw !== current.extensions.globalToolsRaw
+  )
+    skipped.push("globalToolsRaw");
+  if (isRunMode(chat.executionMode) && chat.executionMode !== current.agent.executionMode)
+    skipped.push("executionMode");
+  if (
+    typeof chat.fullAccessEnabled === "boolean" &&
+    chat.fullAccessEnabled !== current.agent.fullAccessEnabled
+  )
+    skipped.push("fullAccessEnabled");
+  return skipped;
+}
+
+/** 只应用非高危字段；高危字段永远不写入本地设置。 */
+export function applyServerConfigPayloadReport(
   current: SettingsSnapshot,
   raw: unknown,
-): SettingsSnapshot {
+): ServerConfigApplyResult {
   if (!raw || typeof raw !== "object" || Array.isArray(raw))
     throw new Error("Server 配置备份格式无效");
   const payload = raw as { chatSettings?: unknown; siteData?: unknown; app?: unknown };
@@ -283,6 +321,7 @@ export function applyServerConfigPayload(
     throw new Error("Server 配置备份缺少 chatSettings");
   }
   const chat = payload.chatSettings as Record<string, unknown>;
+  const skipped = skippedHighRiskKeys(chat, current);
   const providerSettings =
     chat.providerProfiles === undefined
       ? upstreamProviderSettings(chat, current.providers)
@@ -325,7 +364,6 @@ export function applyServerConfigPayload(
       ...(typeof chat.customSystemPrompt === "string"
         ? { systemPrompt: chat.customSystemPrompt }
         : {}),
-      ...(typeof chat.globalToolsRaw === "string" ? { globalToolsRaw: chat.globalToolsRaw } : {}),
       ...(typeof chat.memoryRaw === "string"
         ? {
             globalMemory: chat.memoryRaw,
@@ -338,14 +376,6 @@ export function applyServerConfigPayload(
     },
     agent: {
       ...current.agent,
-      ...(chat.executionMode === "guarded" ||
-      chat.executionMode === "read_only" ||
-      chat.executionMode === "autonomous"
-        ? { executionMode: chat.executionMode }
-        : {}),
-      ...(typeof chat.fullAccessEnabled === "boolean"
-        ? { fullAccessEnabled: chat.fullAccessEnabled }
-        : {}),
       ...(typeof chat.maxConversations === "number"
         ? { maxConversations: chat.maxConversations }
         : {}),
@@ -471,7 +501,6 @@ export function applyServerConfigPayload(
   ) {
     const siteData = payload.siteData as Record<string, unknown>;
     const sitePrompts = { ...next.extensions.sitePrompts };
-    const siteToolsRaw = { ...next.extensions.siteToolsRaw };
     const siteMemory = { ...next.extensions.siteMemory };
     const siteMemoryRecords = { ...next.extensions.siteMemoryRecords };
     const systemPromptOverrides = { ...next.extensions.systemPromptOverrides };
@@ -484,8 +513,13 @@ export function applyServerConfigPayload(
       if (Object.hasOwn(value, "customPrompt")) {
         sitePrompts[site] = stringValue(value.customPrompt, sitePrompts[site] ?? "");
       }
-      if (Object.hasOwn(value, "tools")) {
-        siteToolsRaw[site] = stringValue(value.tools, siteToolsRaw[site] ?? "");
+      // 站点级 Tools 与 globalToolsRaw 同类：任意页面脚本源码，导入即注入，因此只报告不写入。
+      if (
+        Object.hasOwn(value, "tools") &&
+        typeof value.tools === "string" &&
+        value.tools !== (next.extensions.siteToolsRaw[site] ?? "")
+      ) {
+        skipped.push(`siteToolsRaw:${site}`);
       }
       if (Object.hasOwn(value, "memory")) {
         const memorySite = new URL(site.includes("://") ? site : `https://${site}`).hostname;
@@ -538,19 +572,29 @@ export function applyServerConfigPayload(
       }
       if (Object.keys(agentPatch).length > 0) siteAgentOverrides[site] = agentPatch;
     }
-    return SettingsSnapshotSchema.parse({
-      ...next,
-      providers: { ...next.providers, siteOverrides: providerSiteOverrides },
-      extensions: {
-        ...next.extensions,
-        systemPromptOverrides,
-        sitePrompts,
-        siteToolsRaw,
-        siteMemory,
-        siteMemoryRecords,
-        siteAgentOverrides,
-      },
-    });
+    return {
+      settings: SettingsSnapshotSchema.parse({
+        ...next,
+        providers: { ...next.providers, siteOverrides: providerSiteOverrides },
+        extensions: {
+          ...next.extensions,
+          systemPromptOverrides,
+          sitePrompts,
+          siteMemory,
+          siteMemoryRecords,
+          siteAgentOverrides,
+        },
+      }),
+      skipped,
+    };
   }
-  return next;
+  return { settings: next, skipped };
+}
+
+/** 兼容只关心设置的调用方；高危字段同样被丢弃，需要差异时用 Report 版本。 */
+export function applyServerConfigPayload(
+  current: SettingsSnapshot,
+  raw: unknown,
+): SettingsSnapshot {
+  return applyServerConfigPayloadReport(current, raw).settings;
 }

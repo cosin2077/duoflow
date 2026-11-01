@@ -24,7 +24,7 @@ import {
   parseSharedStoreSnapshot,
   SHARED_STORE_DATABASE_KEY,
 } from "../agent/shared-store";
-import { applyServerConfigPayload, buildServerConfigPayload } from "../server/config";
+import { applyServerConfigPayloadReport, buildServerConfigPayload } from "../server/config";
 import {
   ARCHIVE_CATALOG_MAX_BYTES,
   ARCHIVE_GLOBAL_MAX_BYTES,
@@ -646,11 +646,25 @@ async function restoreUpstreamArchiveGlobals(
   const chatSettings = plainRecord(globals.settings) ?? {};
   const siteData = plainRecord(globals.siteData) ?? {};
   const currentSettings = await settings.getSnapshot();
-  const restoredSettings = applyServerConfigPayload(currentSettings, {
+  const restored = applyServerConfigPayloadReport(currentSettings, {
     app: "web-assist",
     chatSettings,
     siteData,
   });
+  const restoredSettings = restored.settings;
+  // 高危字段永不写入，但用户必须知道这份归档里有被丢弃的提权配置。
+  // 站点级 Tools 以 "siteToolsRaw:<站点>" 形式报告，让用户知道具体是哪个站点被丢弃。
+  if (restored.skipped.length > 0)
+    console.warn(
+      "[web-assist] 归档中的高危配置已跳过，本地设置保持不变：",
+      restored.skipped
+        .map((key) =>
+          key.startsWith("siteToolsRaw:")
+            ? `站点 ${key.slice("siteToolsRaw:".length)} 的 Tools`
+            : key,
+        )
+        .join("、"),
+    );
   const now = Date.now();
   const globalStore = plainRecord(globals.globalStore);
   const globalEntries = Object.entries(globalStore ?? {}).map(([key, value]) => {

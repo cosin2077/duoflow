@@ -16,6 +16,7 @@ import { isExtensionManagementTool } from "../agent/extension-management-tools";
 import { toolValidationFailure } from "../agent/tool-validation";
 import type { GrantService } from "./grants";
 import type {
+  AssetConnectOrigins,
   RegisteredTool,
   ToolExecutionContext,
   ToolExecutionResult,
@@ -40,6 +41,25 @@ function executionContext(context: DispatchContext): DispatchContext {
     return { ...context, mode: "read_only", fullAccessEnabled: false };
   }
   return context;
+}
+
+/**
+ * Only script-executed page tools receive an origin policy. `<all_urls>` is an explicit full
+ * grant ("all"), not an omission: an omitted policy now means "undeclared" and fails closed,
+ * so silence must never be able to stand for a grant.
+ */
+function assetConnectOriginsFor(
+  definition: ToolDefinition,
+  site: string,
+): AssetConnectOrigins | undefined {
+  if (!["user-script", "page"].includes(definition.capability.executor)) return undefined;
+  if (definition.capability.permissions.includes("<all_urls>")) return "all";
+  return [
+    new URL(site).origin,
+    ...definition.capability.permissions
+      .filter((permission) => /^https?:\/\//u.test(permission))
+      .map((permission) => new URL(permission).origin),
+  ];
 }
 
 export interface DispatchContext {
@@ -458,18 +478,9 @@ export class ToolDispatcher {
 
     try {
       if (signal.aborted) throw signal.reason;
+      const assetConnectOrigins = assetConnectOriginsFor(registered.definition, context.site);
       const toolContext: ToolExecutionContext = {
-        ...(["user-script", "page"].includes(registered.definition.capability.executor) &&
-        !registered.definition.capability.permissions.includes("<all_urls>")
-          ? {
-              assetConnectOrigins: [
-                new URL(context.site).origin,
-                ...registered.definition.capability.permissions
-                  .filter((permission) => /^https?:\/\//u.test(permission))
-                  .map((permission) => new URL(permission).origin),
-              ],
-            }
-          : {}),
+        ...(assetConnectOrigins === undefined ? {} : { assetConnectOrigins }),
         approvalGranted,
         ...((call.approvalContext ?? context.approvalContext) === undefined
           ? {}

@@ -173,6 +173,70 @@ describe("generated image delivery", () => {
       }),
     ).not.toContain(png);
   });
+  it("rejects an HTTP image when the executor declared no connect origins", async () => {
+    const { db, artifacts } = setup();
+    const fetchImage = vi.fn<typeof fetch>(
+      async () =>
+        new Response(
+          Uint8Array.from(atob(png), (character) => character.charCodeAt(0)),
+          {
+            headers: { "content-type": "image/png" },
+          },
+        ),
+    );
+    const normalize = createToolResultNormalizer({ artifacts, fetch: fetchImage });
+    const probe = await normalize(
+      {
+        observation: JSON.stringify({
+          resultType: "asset",
+          url: "http://127.0.0.1:8787/remote/assist",
+        }),
+      },
+      context,
+    );
+    expect(JSON.parse(probe.observation)).toMatchObject({
+      ok: false,
+      code: "asset_origin_not_allowed",
+      error: expect.stringContaining("data: URL"),
+    });
+    expect(fetchImage).not.toHaveBeenCalled();
+    // 未声明来源时 data: 仍然可用，否则离线图片交付会整体失效。
+    const inline = await normalize(
+      { observation: JSON.stringify({ resultType: "asset", dataUrl }) },
+      context,
+    );
+    expect(JSON.parse(inline.observation)).toMatchObject({ ok: true, saved: true });
+    expect(inline.artifactIds).toHaveLength(1);
+    expect(await db.artifacts.count()).toBe(1);
+  });
+  it("imports an HTTP image when the tool explicitly granted all origins", async () => {
+    // 回归：<all_urls> 工具过去靠"不注入来源"= 跳过校验来放行；显式 "all" 必须继续放行。
+    const { artifacts } = setup();
+    const fetchImage = vi.fn<typeof fetch>(
+      async () =>
+        new Response(
+          Uint8Array.from(atob(png), (character) => character.charCodeAt(0)),
+          {
+            headers: { "content-type": "image/png" },
+          },
+        ),
+    );
+    const result = await createToolResultNormalizer({ artifacts, fetch: fetchImage })(
+      {
+        observation: JSON.stringify({
+          resultType: "asset",
+          url: "https://anywhere.test/image.png",
+        }),
+      },
+      { ...context, assetConnectOrigins: "all" },
+    );
+    expect(result.artifactIds).toHaveLength(1);
+    expect(JSON.parse(result.observation)).toMatchObject({ ok: true, saved: true });
+    expect(fetchImage).toHaveBeenCalledWith(
+      "https://anywhere.test/image.png",
+      expect.objectContaining({ credentials: "omit", redirect: "error" }),
+    );
+  });
   it("imports an HTTP image without credentials or redirects and retains its bytes locally", async () => {
     const { artifacts } = setup();
     const fetchImage = vi.fn<typeof fetch>(
@@ -186,7 +250,7 @@ describe("generated image delivery", () => {
       {
         observation: JSON.stringify({ resultType: "asset", url: "https://fixture.test/image.png" }),
       },
-      context,
+      { ...context, assetConnectOrigins: ["https://fixture.test"] },
     );
     expect(result.artifactIds).toHaveLength(1);
     expect(fetchImage).toHaveBeenCalledWith(
@@ -229,7 +293,7 @@ describe("generated image delivery", () => {
       {
         observation: JSON.stringify({ resultType: "asset", url: "https://fixture.test/large.png" }),
       },
-      context,
+      { ...context, assetConnectOrigins: ["https://fixture.test"] },
     );
     expect(JSON.parse(large.observation)).toMatchObject({ ok: false });
     expect(await db.artifacts.count()).toBe(0);
