@@ -1547,6 +1547,48 @@ it("opens the tab's selected run and follows another surface without clearing a 
   }
 });
 
+it("does not offer page handoff for an unsupported target and restores it on normal pages", async () => {
+  const tabSource = tabs({
+    id: 1,
+    title: "设置",
+    url: "chrome-extension://webassist/options.html",
+  });
+  const create = vi.fn<AgentSource["create"]>(async () => {
+    throw new Error("STALE_TARGET");
+  });
+  const bridge = {
+    select: vi.fn(async () => undefined),
+    clear: vi.fn(),
+    transfer: vi.fn(),
+    reconnect: vi.fn(),
+    close: vi.fn(),
+  };
+  const user = userEvent.setup();
+  render(
+    <SidePanelChat
+      {...props()}
+      agentSource={source({ create })}
+      tabSource={tabSource}
+      handoffEnabled={true}
+      connectHandoff={() => bridge}
+    />,
+  );
+  await user.type(await screen.findByRole("textbox", { name: "给 Agent 的指令" }), "内部页草稿");
+  await user.click(screen.getByRole("button", { name: "更多对话操作" }));
+  expect(screen.queryByRole("menuitem", { name: "在页面继续" })).not.toBeInTheDocument();
+  expect(create).not.toHaveBeenCalled();
+  expect(bridge.transfer).not.toHaveBeenCalled();
+  act(() => tabSource.emit({ id: 2, title: "普通网页", url: "https://example.test/" }));
+  await waitFor(() =>
+    expect(
+      screen.getByRole("button", { name: "切换到当前网页", description: /任务目标：普通网页/u }),
+    ).toBeVisible(),
+  );
+  if (!screen.queryByRole("menuitem", { name: "在页面继续" }))
+    await user.click(screen.getByRole("button", { name: "更多对话操作" }));
+  expect(await screen.findByRole("menuitem", { name: "在页面继续" })).toBeVisible();
+});
+
 it("recovers when the handoff port drops and keeps clickable exits for reconnect and continue", async () => {
   let callbacks: import("../chat/editor-handoff-client").EditorClientCallbacks | undefined;
   const bridge: import("../chat/editor-handoff-client").EditorHandoffClient = {
