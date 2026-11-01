@@ -911,6 +911,216 @@ describe("SidePanelChat", () => {
     );
   });
 
+  it("keeps an unsupported-page draft independent while switching away and back", async () => {
+    const user = userEvent.setup();
+    const internal = {
+      id: 1,
+      title: "Web Assist 设置",
+      url: "chrome-extension://webassist/options.html",
+    };
+    const tabSource = tabs(internal);
+    const create = vi.fn<AgentSource["create"]>(async () => {
+      throw new Error("STALE_TARGET: sender document is not registered");
+    });
+    const dependencies = props();
+    render(
+      <SidePanelChat {...dependencies} agentSource={source({ create })} tabSource={tabSource} />,
+    );
+    const input = await screen.findByRole("textbox", { name: "给 Agent 的指令" });
+    await user.type(input, "请总结当前扩展设置页面。");
+    expect(await screen.findByTitle(/浏览器内部页不支持/u)).toBeVisible();
+    await user.keyboard("{Enter}");
+    expect(input).toHaveValue("请总结当前扩展设置页面。");
+    expect(create).not.toHaveBeenCalled();
+
+    act(() => tabSource.emit({ id: 2, title: "普通网页", url: "https://example.test/" }));
+    await waitFor(() =>
+      expect(
+        screen.getByRole("button", {
+          name: "切换到当前网页",
+          description: /任务目标：普通网页/u,
+        }),
+      ).toBeVisible(),
+    );
+    await waitFor(() =>
+      expect(
+        screen.getByRole("button", {
+          name: "切换到当前网页",
+          description: /任务目标：普通网页/u,
+        }),
+      ).toBeVisible(),
+    );
+    expect(create).not.toHaveBeenCalled();
+
+    act(() => tabSource.emit(internal));
+    expect(await screen.findByRole("textbox", { name: "给 Agent 的指令" })).toHaveValue(
+      "请总结当前扩展设置页面。",
+    );
+  });
+
+  it("starts an independent draft on an unsupported page without creating a backend task", async () => {
+    const user = userEvent.setup();
+    const dependencies = props();
+    const create = vi.fn<AgentSource["create"]>(async (conversationId) =>
+      snapshot(1, "created", [], conversationId),
+    );
+    render(
+      <SidePanelChat
+        {...dependencies}
+        agentSource={source({ create })}
+        tabSource={tabs({
+          id: 1,
+          title: "Web Assist 设置",
+          url: "chrome-extension://webassist/options.html",
+        })}
+      />,
+    );
+    const update = vi.spyOn(dependencies.draftSource, "update");
+    const input = await screen.findByRole("textbox", { name: "给 Agent 的指令" });
+    await user.type(input, "保留在内部页的草稿");
+    await act(async () => new Promise((resolve) => setTimeout(resolve, 550)));
+    await waitFor(() => expect(update).toHaveBeenCalled());
+    const originalDraftId = update.mock.calls[0]?.[0];
+    if (originalDraftId === undefined) throw new Error("草稿 ID 未生成");
+
+    await user.click(screen.getByRole("button", { name: "新建会话" }));
+
+    await waitFor(() =>
+      expect(screen.getByRole("textbox", { name: "给 Agent 的指令" })).toHaveValue(""),
+    );
+    expect(create).not.toHaveBeenCalled();
+    expect(await dependencies.draftSource.get(originalDraftId)).toMatchObject({
+      text: "保留在内部页的草稿",
+    });
+    await user.type(screen.getByRole("textbox", { name: "给 Agent 的指令" }), "新草稿");
+    await waitFor(() =>
+      expect(
+        vi
+          .mocked(dependencies.draftSource.update)
+          .mock.calls.some(([id]) => id !== originalDraftId),
+      ).toBe(true),
+    );
+  });
+
+  it("opens a requested history task without creating a task for an unsupported old target", async () => {
+    const oldTarget = {
+      id: 1,
+      title: "Web Assist 设置",
+      url: "chrome-extension://webassist/options.html",
+    };
+    const opened = snapshot(2, "completed", ["历史任务", "历史会话已打开"]);
+    opened.run.target = {
+      tabId: 2,
+      frameId: 0,
+      documentId: "doc-2",
+      url: "https://example.test/",
+    };
+    const create = vi.fn<AgentSource["create"]>(async (conversationId) =>
+      snapshot(1, "created", [], conversationId),
+    );
+    const get = vi.fn<AgentSource["get"]>(async () => opened);
+    const agent = source({ create, get });
+    const dependencies = props();
+    const tabSource = tabs(oldTarget);
+    const view = render(
+      <SidePanelChat {...dependencies} agentSource={agent} tabSource={tabSource} />,
+    );
+    await userEvent.type(
+      await screen.findByRole("textbox", { name: "给 Agent 的指令" }),
+      "内部页草稿",
+    );
+    view.rerender(
+      <SidePanelChat
+        {...dependencies}
+        agentSource={agent}
+        tabSource={tabSource}
+        request={{ kind: "open", requestId: 41, run: opened.run }}
+      />,
+    );
+
+    expect(await screen.findByText("历史会话已打开")).toBeVisible();
+    expect(get).toHaveBeenCalledWith(opened.run.id);
+    expect(create).not.toHaveBeenCalled();
+  });
+
+  it("handles a new-task request on an unsupported page as an independent draft", async () => {
+    const tab = {
+      id: 1,
+      title: "Web Assist 设置",
+      url: "chrome-extension://webassist/options.html",
+    };
+    const dependencies = props();
+    const create = vi.fn<AgentSource["create"]>(async (conversationId) =>
+      snapshot(1, "created", [], conversationId),
+    );
+    const agent = source({ create });
+    const tabSource = tabs(tab);
+    const view = render(
+      <SidePanelChat {...dependencies} agentSource={agent} tabSource={tabSource} />,
+    );
+    const update = vi.spyOn(dependencies.draftSource, "update");
+    await userEvent.type(
+      await screen.findByRole("textbox", { name: "给 Agent 的指令" }),
+      "内部页当前草稿",
+    );
+    await act(async () => new Promise((resolve) => setTimeout(resolve, 550)));
+    const originalDraftId = update.mock.calls[0]?.[0];
+    if (originalDraftId === undefined) throw new Error("草稿 ID 未生成");
+
+    view.rerender(
+      <SidePanelChat
+        {...dependencies}
+        agentSource={agent}
+        tabSource={tabSource}
+        request={{ kind: "new", requestId: 42 }}
+      />,
+    );
+
+    await waitFor(() =>
+      expect(screen.getByRole("textbox", { name: "给 Agent 的指令" })).toHaveValue(""),
+    );
+    expect(create).not.toHaveBeenCalled();
+    expect(await dependencies.draftSource.get(originalDraftId)).toMatchObject({
+      text: "内部页当前草稿",
+    });
+  });
+
+  it("blocks a switch after a normal-page task creation failure and says the draft was saved", async () => {
+    const user = userEvent.setup();
+    const tabSource = tabs();
+    const create = vi.fn<AgentSource["create"]>(async () => {
+      throw new Error("当前页面任务创建失败");
+    });
+    render(<SidePanelChat {...props()} agentSource={source({ create })} tabSource={tabSource} />);
+    await user.type(await screen.findByRole("textbox", { name: "给 Agent 的指令" }), "普通页草稿");
+    act(() => tabSource.emit({ id: 2, title: "下一页", url: "https://next.test/" }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("草稿已保存");
+    expect(screen.getByRole("alert")).toHaveTextContent("创建任务失败");
+    expect(screen.getByRole("button", { name: "切换到当前网页" })).toHaveAccessibleDescription(
+      /任务目标：Example 页面/u,
+    );
+    expect(create).toHaveBeenCalledOnce();
+    expect(screen.getByRole("textbox", { name: "给 Agent 的指令" })).toHaveValue("普通页草稿");
+  });
+
+  it("blocks a normal-page switch when flushing the draft fails with a distinct message", async () => {
+    const dependencies = props();
+    vi.spyOn(dependencies.draftSource, "update").mockRejectedValue(new Error("local write failed"));
+    const tabSource = tabs();
+    render(<SidePanelChat {...dependencies} agentSource={source({})} tabSource={tabSource} />);
+    await userEvent
+      .setup()
+      .type(await screen.findByRole("textbox", { name: "给 Agent 的指令" }), "未能落盘的草稿");
+    act(() => tabSource.emit({ id: 2, title: "下一页", url: "https://next.test/" }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("草稿保存失败");
+    expect(screen.getByRole("button", { name: "切换到当前网页" })).toHaveAccessibleDescription(
+      /任务目标：Example 页面/u,
+    );
+    expect(screen.getByRole("textbox", { name: "给 Agent 的指令" })).toHaveValue("未能落盘的草稿");
+  });
+
   it.each([
     "The sender document is not registered",
     "STALE_TARGET: page changed",
