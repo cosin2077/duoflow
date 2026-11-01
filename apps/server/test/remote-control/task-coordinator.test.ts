@@ -432,3 +432,31 @@ test("sweep 只克隆需要变更的任务，无需变更时不产生持久化�
   assert.equal(saves, savesAfterCreate);
   await store.shutdown();
 });
+
+test("sweep 降频后过期任务不再被认领", async (t) => {
+  const root = await mkdtemp(path.join(tmpdir(), "wa-remote-expired-"));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  let counter = 0;
+  const store = createRemoteTaskStore({ root, randomId: (prefix) => `${prefix}-${++counter}` });
+  t.after(() => store.shutdown());
+
+  const endpoint = () => ({
+    clientId: "client-a",
+    documentId: "document",
+    documentSequence: 1,
+    tab: { tabId: "tab-a", host: "example.test" },
+  });
+
+  // 先触发一次 sweep，让 lastSweepAt 落地；此后 60s 内的请求不会再全量扫描。
+  await store.sweep();
+  await store.create({
+    action: "agent.run",
+    input: { text: "run" },
+    expiresInMs: 1,
+  });
+  await new Promise((resolve) => setTimeout(resolve, 20));
+
+  // 过期任务必须认领不到：sweep 降频不能放宽 expiresAt 语义。
+  const claimed = await store.claim(endpoint());
+  assert.equal(claimed.task, null, "过期任务不得被认领");
+});

@@ -1,6 +1,6 @@
 import "fake-indexeddb/auto";
 
-import { createId, SettingsSnapshotSchema } from "@web-assist/contracts";
+import { AgentRunSchema, createId, SettingsSnapshotSchema } from "@web-assist/contracts";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { RpcRouter } from "../../platform/messaging/router";
@@ -156,6 +156,40 @@ describe("restore recovery", () => {
       ok: true,
       value: { recovered: true, status: { pending: false, degraded: false } },
     });
+    await expect(database.restoreSnapshots.get("pending")).resolves.toBeUndefined();
+  });
+
+  it("refuses a manual recovery while an Agent run is still active", async () => {
+    const { database, store } = await interruptedRestore();
+    await database.runs.add(
+      AgentRunSchema.parse({
+        id: createId("run"),
+        sessionId: createId("session"),
+        conversationId: createId("conversation"),
+        mode: "guarded",
+        status: "running",
+        target: {
+          tabId: 1,
+          frameId: 0,
+          documentId: "document-1",
+          url: "https://active.example/article",
+        },
+        revision: 1,
+        eventSequence: 1,
+        createdAt: 1,
+        updatedAt: 1,
+      }),
+    );
+    const recovery = createRestoreRecovery(database, store, { warn: vi.fn() });
+
+    await expect(recovery.recover()).rejects.toMatchObject({ code: "INVALID_CONFIGURATION" });
+    // claim 必须原地保留，等用户停掉任务后还能继续恢复。
+    await expect(database.restoreSnapshots.get("pending")).resolves.toMatchObject({
+      phase: "rollback_pending",
+    });
+
+    // 启动自愈不同：它处理的是已中断的遗留 claim，不受活跃运行阻挡。
+    await expect(recovery.recoverOnStartup()).resolves.toBeUndefined();
     await expect(database.restoreSnapshots.get("pending")).resolves.toBeUndefined();
   });
 });

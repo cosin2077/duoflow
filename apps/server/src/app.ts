@@ -29,6 +29,8 @@ import { createVpsExecGateway } from "./vps/exec-gateway.js";
 const DEFAULT_BODY_LIMIT = 2 * 1024 * 1024;
 /** 错误响应前排空请求体的上限：超过就断开，避免把超限上传当成免费下载。 */
 const DRAIN_LIMIT_BYTES = 8 * 1024 * 1024;
+/** 排空的最长等待：客户端既不发完也不断开时必须放弃，否则错误响应会一直挂着。 */
+const DRAIN_TIMEOUT_MS = 5_000;
 export const METRICS_RATE_LIMIT_MAX = 10;
 export const METRICS_RATE_LIMIT_WINDOW_MS = 60_000;
 export const METRICS_SNAPSHOT_TTL_MS = 1_000;
@@ -85,7 +87,14 @@ function drainRequestBody(request: FastifyRequest): Promise<void> {
   if (raw.readableEnded || raw.destroyed) return Promise.resolve();
   return new Promise<void>((resolve) => {
     let drained = 0;
+    // 客户端可能既不发完也不断开（慢速攻击、半开连接）。没有这个期限，
+    // 错误响应会一直挂到 socket 超时，比原来的 EPIPE 更糟。
+    const timer = setTimeout(() => {
+      raw.destroy();
+      finish();
+    }, DRAIN_TIMEOUT_MS);
     const finish = (): void => {
+      clearTimeout(timer);
       raw.off("data", onData);
       raw.off("end", finish);
       raw.off("close", finish);

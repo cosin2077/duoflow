@@ -1,3 +1,4 @@
+import { domainError } from "@web-assist/contracts";
 import { safeErrorMessage } from "../../platform/logging/safe-error";
 import type { WebAssistDatabase } from "../../platform/storage/database";
 import { recoverPendingRestore } from "./import";
@@ -47,6 +48,18 @@ export function createRestoreRecovery(
   return {
     status,
     async recover() {
+      // 启动自愈必须无视活跃运行（那是恢复已中断的遗留 claim，不覆盖新数据）；
+      // 但用户手动触发时若还有 Agent 在跑，回滚会盖掉正在写入的数据。
+      const activeRuns = await database.runs
+        .where("status")
+        .noneOf(["completed", "failed", "aborted"])
+        .count();
+      if (activeRuns > 0) {
+        throw domainError(
+          "INVALID_CONFIGURATION",
+          "Agent 运行中不能手动完成恢复，请先停止当前任务再重试",
+        );
+      }
       return { recovered: await attempt(), status: await status() };
     },
     async recoverOnStartup() {
