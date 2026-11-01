@@ -923,6 +923,10 @@ describe("SettingsView", () => {
             baseUrl: "https://provider.example/v1",
             model: "agent-model",
             apiKey: "synthetic-old-key",
+            translationModel: "",
+            visionModel: "",
+            contextWindow: 1_000_000,
+            maxTurns: 2_000,
           },
         ],
         activeProfileId: "primary",
@@ -949,7 +953,7 @@ describe("SettingsView", () => {
     render(<OptionsApp settingsSource={source} />);
     await screen.findByLabelText("API Key");
     await user.click(screen.getByRole("button", { name: "清除 API Key" }));
-    const retry = await screen.findByRole("button", { name: "重试", exact: true });
+    const retry = await screen.findByRole("button", { name: "重试" });
     await user.click(retry);
     await waitFor(() => expect(source.saveProvider).toHaveBeenCalledTimes(2));
     expect(vi.mocked(source.saveProvider).mock.lastCall?.[2]).toEqual({ clearApiKey: true });
