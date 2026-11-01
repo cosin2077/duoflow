@@ -40,6 +40,43 @@ interface ProviderFormValues {
   customHeaders: string;
 }
 
+function providerFormValues(profile?: ProviderProfile): ProviderFormValues {
+  return {
+    name: profile?.name ?? "主模型",
+    kind: profile?.kind ?? "openai-compatible",
+    baseUrl: profile?.baseUrl ?? "",
+    model: profile?.model ?? "",
+    translationModel: profile?.translationModel ?? "",
+    visionModel: profile?.visionModel ?? "",
+    contextWindow: profile?.contextWindow ?? 1_000_000,
+    maxOutputTokens: profile?.maxOutputTokens ?? DEFAULT_MAX_OUTPUT_TOKENS,
+    maxTurns: profile?.maxTurns ?? 2_000,
+    apiKey: "",
+    customHeaders: JSON.stringify(profile?.customHeaders ?? {}, null, 2),
+  };
+}
+
+function sameProviderFormValue(
+  key: keyof ProviderFormValues,
+  current: ProviderFormValues,
+  previous: ProviderFormValues,
+): boolean {
+  if (key !== "customHeaders") return Object.is(current[key], previous[key]);
+  try {
+    const headers = JSON.parse(current.customHeaders || "{}");
+    const previousHeaders = JSON.parse(previous.customHeaders);
+    return (
+      headers !== null &&
+      typeof headers === "object" &&
+      !Array.isArray(headers) &&
+      Object.keys(headers).length === Object.keys(previousHeaders).length &&
+      Object.keys(headers).every((name) => Object.is(headers[name], previousHeaders[name]))
+    );
+  } catch {
+    return false;
+  }
+}
+
 type ProviderTestStatus =
   | { kind: "success"; summary: string }
   | { kind: "error"; summary: string; detail: string };
@@ -132,7 +169,7 @@ export function ProviderForm({
   const sidepanel = useSettingsDesign();
   const [clearApiKey, setClearApiKey] = useState(false);
   const clearApiKeyRef = useRef(false);
-  const profileIdRef = useRef(profile?.id);
+  const clearApiKeyVersionRef = useRef(0);
   const previousProfileRef = useRef(profile);
   const resetSignalRef = useRef(resetSignal);
   const [testing, setTesting] = useState(false);
@@ -144,6 +181,7 @@ export function ProviderForm({
     String(agent.maxConversations),
   );
   const saveTimer = useRef<number | undefined>(undefined);
+  const autoSaveCommitRef = useRef(() => {});
   const formRef = useRef<HTMLFormElement>(null);
   const pendingSiteDraftKeysRef = useRef<ProviderSiteOverrideKey[]>([]);
   const [pendingSiteDraftKeys, setPendingSiteDraftKeysState] = useState<ProviderSiteOverrideKey[]>(
@@ -165,19 +203,7 @@ export function ProviderForm({
     setError,
     formState: { errors },
   } = useForm<ProviderFormValues>({
-    defaultValues: {
-      name: profile?.name ?? "主模型",
-      kind: profile?.kind ?? "openai-compatible",
-      baseUrl: profile?.baseUrl ?? "",
-      model: profile?.model ?? "",
-      translationModel: profile?.translationModel ?? "",
-      visionModel: profile?.visionModel ?? "",
-      contextWindow: profile?.contextWindow ?? 1_000_000,
-      maxOutputTokens: profile?.maxOutputTokens ?? DEFAULT_MAX_OUTPUT_TOKENS,
-      maxTurns: profile?.maxTurns ?? 2_000,
-      apiKey: "",
-      customHeaders: JSON.stringify(profile?.customHeaders ?? {}, null, 2),
-    },
+    defaultValues: providerFormValues(profile),
   });
   const kind = watch("kind");
   const examples = {
@@ -196,33 +222,35 @@ export function ProviderForm({
         : profile !== undefined && sameProviderProfile(previousProfile, profile);
     previousProfileRef.current = profile;
     if (unchanged && resetSignalRef.current === resetSignal) return;
-    const sameProfile = profileIdRef.current === profile?.id;
+    const sameProfile =
+      previousProfile?.id === profile?.id ||
+      (previousProfile === undefined && profile?.id === "primary");
     const sameResetSignal = resetSignalRef.current === resetSignal;
-    const apiKeyDraft = sameProfile && sameResetSignal ? getValues("apiKey") : "";
-    profileIdRef.current = profile?.id;
     resetSignalRef.current = resetSignal;
-    reset({
-      name: profile?.name ?? "主模型",
-      kind: profile?.kind ?? "openai-compatible",
-      baseUrl: profile?.baseUrl ?? "",
-      model: profile?.model ?? "",
-      translationModel: profile?.translationModel ?? "",
-      visionModel: profile?.visionModel ?? "",
-      contextWindow: profile?.contextWindow ?? 1_000_000,
-      maxOutputTokens: profile?.maxOutputTokens ?? DEFAULT_MAX_OUTPUT_TOKENS,
-      maxTurns: profile?.maxTurns ?? 2_000,
-      apiKey: apiKeyDraft,
-      customHeaders: JSON.stringify(profile?.customHeaders ?? {}, null, 2),
-    });
-    if (
-      !sameProfile ||
-      !sameResetSignal ||
-      (clearApiKeyRef.current && profile?.apiKey === undefined)
-    ) {
+    const nextValues = providerFormValues(profile);
+    if (sameProfile && sameResetSignal) {
+      const previousValues = providerFormValues(previousProfile);
+      const currentValues = getValues();
+      // A save response may arrive after typing has continued. Only synchronize
+      // fields still matching the previous profile; never backfill a saved key.
+      for (const key of Object.keys(nextValues) as Array<keyof ProviderFormValues>) {
+        if (key !== "apiKey" && sameProviderFormValue(key, currentValues, previousValues)) {
+          setValue(key, nextValues[key]);
+        }
+      }
+    } else {
+      if (saveTimer.current !== undefined) {
+        window.clearTimeout(saveTimer.current);
+        saveTimer.current = undefined;
+      }
+      reset(nextValues);
+    }
+    if (!sameProfile || !sameResetSignal) {
+      clearApiKeyVersionRef.current += 1;
       clearApiKeyRef.current = false;
       setClearApiKey(false);
     }
-  }, [getValues, profile, reset, resetSignal]);
+  }, [getValues, profile, reset, resetSignal, setValue]);
   useEffect(
     () => () => {
       if (saveTimer.current !== undefined) window.clearTimeout(saveTimer.current);
@@ -321,8 +349,24 @@ export function ProviderForm({
     clearErrors();
     return parsed.data;
   };
-  const saveProfile = (nextProfile: ProviderProfile) =>
-    onSave(nextProfile, clearApiKeyRef.current ? { clearApiKey: true } : undefined);
+  const saveProfile = (nextProfile: ProviderProfile) => {
+    const clearing = clearApiKeyRef.current;
+    const version = clearApiKeyVersionRef.current;
+    const operation = onSave(nextProfile, clearing ? { clearApiKey: true } : undefined);
+    if (clearing) {
+      // Props include optimistic updates. Only a successful save acknowledges
+      // this clear intent; another clear or a reset invalidates this callback.
+      void Promise.resolve(operation).then(
+        () => {
+          if (version !== clearApiKeyVersionRef.current || !clearApiKeyRef.current) return;
+          clearApiKeyRef.current = false;
+          setClearApiKey(false);
+        },
+        () => undefined,
+      );
+    }
+    return operation;
+  };
   const projectPendingSiteDrafts = (candidate: ProviderProfile): ProviderProfile => {
     if (!profile || pendingSiteDraftKeysRef.current.length === 0) return candidate;
     const projected: Record<string, unknown> = { ...candidate };
@@ -339,22 +383,26 @@ export function ProviderForm({
     const parsed = parse(values);
     if (parsed) await saveProfile(parsed);
   });
+  autoSaveCommitRef.current = () => {
+    // Typing must not paint field errors. Persist only when the draft is already valid.
+    const values = getValues();
+    // 键入中间态不落盘（WA-022）：API Base 校验通过前不触发保存。
+    if (!isPlausibleBaseUrl(values.baseUrl)) return;
+    const parsed = parse(values, true);
+    if (!parsed) return;
+    const projected = projectPendingSiteDrafts(parsed);
+    if (!profile || !sameProviderProfile(profile, projected)) void saveProfile(projected);
+  };
   const scheduleAutoSave = () => {
     if (saveTimer.current !== undefined) window.clearTimeout(saveTimer.current);
     saveTimer.current = window.setTimeout(() => {
       saveTimer.current = undefined;
-      // Typing must not paint field errors. Persist only when the draft is already valid.
-      const values = getValues();
-      // 键入中间态不落盘（WA-022）：API Base 校验通过前不触发保存。
-      if (!isPlausibleBaseUrl(values.baseUrl)) return;
-      const parsed = parse(values, true);
-      if (!parsed) return;
-      const projected = projectPendingSiteDrafts(parsed);
-      if (!profile || !sameProviderProfile(profile, projected)) void saveProfile(projected);
+      autoSaveCommitRef.current();
     }, 500);
   };
   const clearProviderApiKey = () => {
     if (!window.confirm("确认清除当前 Provider 的 API Key？该模型将无法继续调用。")) return;
+    clearApiKeyVersionRef.current += 1;
     clearApiKeyRef.current = true;
     setClearApiKey(true);
     setValue("apiKey", "", { shouldDirty: true });
