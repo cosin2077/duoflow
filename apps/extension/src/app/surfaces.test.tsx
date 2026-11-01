@@ -301,7 +301,10 @@ describe("SidePanelApp", () => {
     render(<RunsView initialRuns={[selected]} agentSource={agentSource} />);
 
     expect(await screen.findByRole("heading", { name: "Agent 请求权限" })).toBeInTheDocument();
-    expect(screen.getByText("run_js")).toBeInTheDocument();
+    expect(screen.getByText("运行页面脚本")).toBeVisible();
+    expect(screen.getByText(/工具：run_js/u)).not.toBeVisible();
+    await user.click(screen.getByText("技术信息"));
+    expect(screen.getByText(/工具：run_js/u)).toBeVisible();
     await user.click(screen.getByRole("button", { name: "批准并继续" }));
     expect(agentSource.resolveApproval).not.toHaveBeenCalled();
   });

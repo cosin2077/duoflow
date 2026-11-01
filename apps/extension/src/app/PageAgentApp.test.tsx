@@ -1039,7 +1039,10 @@ describe("PageAgentApp agent workflow", () => {
     await user.click(await screen.findByRole("button", { name: "打开 Web Assist" }));
 
     expect(await screen.findByRole("heading", { name: "Agent 请求权限" })).toBeInTheDocument();
-    expect(screen.getByText("create_file")).toBeInTheDocument();
+    expect(screen.getByText("创建文件")).toBeVisible();
+    expect(screen.getByText(/工具：create_file/u)).not.toBeVisible();
+    await user.click(screen.getByText("技术信息"));
+    expect(screen.getByText(/工具：create_file/u)).toBeVisible();
     expect(screen.getByText(/report\.txt/u)).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "批准并继续" }));
 
