@@ -4,6 +4,7 @@ import {
   type BrowserTabUpdate,
   BrowserTabUpdateSchema,
   type BrowserTargetClass,
+  domainError,
 } from "@web-assist/contracts";
 
 interface BrowserTabLike {
@@ -61,6 +62,27 @@ export function classifyChromeTarget(url: string | undefined): BrowserTargetClas
     return parsed.protocol === "http:" || parsed.protocol === "https:" ? "injectable" : "protected";
   } catch {
     return "protected";
+  }
+}
+
+/** Only ordinary web targets may be opened; local files, data: blobs and browser pages stay out. */
+export function assertOpenableUrl(url: string): void {
+  let protocol: string;
+  try {
+    protocol = new URL(url).protocol;
+  } catch {
+    throw domainError(
+      "INVALID_MESSAGE",
+      "url 必须是合法的绝对地址，例如 https://example.com",
+      false,
+    );
+  }
+  if (protocol !== "http:" && protocol !== "https:") {
+    throw domainError(
+      "PROTECTED_TARGET",
+      `browser_tab_open 只允许 http(s) 目标，已拒绝 ${protocol} 地址；本地文件与浏览器内部页需由用户手动打开`,
+      false,
+    );
   }
 }
 
@@ -126,6 +148,7 @@ export class BrowserController {
     active?: boolean;
     windowId?: number;
   }): Promise<BrowserTabSummary> {
+    if (input.url !== undefined) assertOpenableUrl(input.url);
     return normalizeTab(await this.api.create(input));
   }
 

@@ -2,6 +2,7 @@ import { type BrowserTabSummary, domainError } from "@web-assist/contracts";
 import { z } from "zod";
 import { defineTool, objectParameters } from "../agent/tool-definition";
 import type { ToolRegistry } from "../tools/registry";
+import { assertOpenableUrl } from "./controller";
 
 interface BrowserControlToolController {
   list(input: { windowId?: number }): Promise<BrowserTabSummary[]>;
@@ -127,6 +128,9 @@ export function registerBrowserControlTools(
       ),
       async (call) => {
         const input = OpenSchema.parse(call.arguments);
+        // Reject here so the model gets the explicit PROTECTED_TARGET reason before any tab
+        // exists; BrowserController.open enforces the same rule for every other caller.
+        if (input.url !== undefined) assertOpenableUrl(input.url);
         const tab = await controller.open({
           ...(input.url === undefined ? {} : { url: input.url }),
           active: input.active,

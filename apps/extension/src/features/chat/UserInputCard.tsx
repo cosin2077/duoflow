@@ -14,6 +14,17 @@ import { createChromeRpcClient, RpcClientError } from "../../platform/messaging/
 import { ProtectedPasswordField } from "./ProtectedPasswordField";
 
 export type UserInputChange = (snapshot: AgentSessionSnapshot) => void;
+/**
+ * Passwords are written into the target page input from this very document, so the card can only
+ * fill them when it is hosted by that page. In the side panel (and any other extension page)
+ * `location.href` is always `chrome-extension://…` and can never equal the target URL, so the
+ * field would render, accept typing, and then fail every single submit.
+ */
+function passwordFillUnavailable(): boolean {
+  return location.protocol === "chrome-extension:";
+}
+const PASSWORD_SURFACE_UNAVAILABLE =
+  "当前界面无法填写密码：密码只写入目标网页本身，请回到该网页、在页面面板中完成这次填写（侧栏顶部「在页面继续」）。";
 function targetForPassword(request: UserInputRequest, field: UserInputField): HTMLInputElement {
   if (location.href !== request.target.url || !field.target)
     throw new Error("密码目标页面已变化，请重新提问");
@@ -87,7 +98,8 @@ export function UserInputCard({
     };
   }, [request]);
   const pending = request.status === "pending",
-    filling = request.status === "filling";
+    filling = request.status === "filling",
+    passwordBlocked = passwordFillUnavailable();
   const card = "tabs" in request.spec ? request.spec : undefined;
   const active = card?.tabs.find((t) => t.id === request.activeTab);
   const content = request.contents[request.activeTab] ?? active?.content ?? card?.content ?? "";
@@ -164,7 +176,12 @@ export function UserInputCard({
         const value = input instanceof HTMLInputElement ? input.value : "";
         const required = filling ? request.passwordStatus[field.id]?.provided : field.required;
         if (!value) {
-          if (required) throw new Error(`请填写${field.label}`);
+          // Naming the surface here keeps "you cannot fill this here" apart from "the page
+          // changed": blaming the page for a missing input would send the user nowhere.
+          if (required)
+            throw new Error(
+              passwordBlocked ? PASSWORD_SURFACE_UNAVAILABLE : `请填写${field.label}`,
+            );
           continue;
         }
         if (value.length > (field.maxLength ?? 4096)) throw new Error(`${field.label}超过长度限制`);
@@ -323,6 +340,10 @@ export function UserInputCard({
             e.preventDefault();
           }}
           onKeyDown={(e) => {
+            // An IME confirms its candidate with the same Enter keystroke. Submitting on it would
+            // send a half-typed answer that cannot be recalled once status turns "submitted".
+            // keyCode 229 covers engines that report isComposing as false mid-composition.
+            if (e.nativeEvent.isComposing || e.nativeEvent.keyCode === 229) return;
             if (!e.isTrusted || e.key !== "Enter" || e.defaultPrevented) return;
             const node = e.target;
             if (
@@ -465,24 +486,28 @@ export function UserInputCard({
                       onBlur={persist}
                     />
                   ) : field.type === "password" ? (
-                    <>
-                      <ProtectedPasswordField
-                        id={key}
-                        label={field.label}
-                        fieldId={field.id}
-                        disabled={disabled}
-                        maxLength={field.maxLength ?? 4096}
-                        onReady={(input) => {
-                          if (input) passwordInputs.current.set(field.id, input);
-                          else passwordInputs.current.delete(field.id);
-                        }}
-                      />
-                      <small>
-                        仅本地填写 {new URL(request.target.url ?? "about:blank").origin} ·{" "}
-                        {field.target?.selector}
-                        ；原值不发给模型。
-                      </small>
-                    </>
+                    passwordBlocked ? (
+                      <p role="status">{PASSWORD_SURFACE_UNAVAILABLE}</p>
+                    ) : (
+                      <>
+                        <ProtectedPasswordField
+                          id={key}
+                          label={field.label}
+                          fieldId={field.id}
+                          disabled={disabled}
+                          maxLength={field.maxLength ?? 4096}
+                          onReady={(input) => {
+                            if (input) passwordInputs.current.set(field.id, input);
+                            else passwordInputs.current.delete(field.id);
+                          }}
+                        />
+                        <small>
+                          仅本地填写 {new URL(request.target.url ?? "about:blank").origin} ·{" "}
+                          {field.target?.selector}
+                          ；原值不发给模型。
+                        </small>
+                      </>
+                    )
                   ) : (
                     <input
                       id={key}

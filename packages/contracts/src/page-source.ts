@@ -109,6 +109,9 @@ export const PageSourceReadResultSchema = z
     endLine: z.number().int().min(1),
     text: z.string().max(64 * 1024),
     hasMore: z.boolean(),
+    // Additive and optional on purpose: absence means the window came back whole, so existing
+    // callers keep working while a clipped line can say so instead of looking complete.
+    truncated: z.boolean().optional(),
   })
   .strict();
 

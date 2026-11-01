@@ -27,6 +27,8 @@ import { createCommandJudge } from "./vps/command-judge.js";
 import { createVpsExecGateway } from "./vps/exec-gateway.js";
 
 const DEFAULT_BODY_LIMIT = 2 * 1024 * 1024;
+/** 错误响应前排空请求体的上限：超过就断开，避免把超限上传当成免费下载。 */
+const DRAIN_LIMIT_BYTES = 8 * 1024 * 1024;
 export const METRICS_RATE_LIMIT_MAX = 10;
 export const METRICS_RATE_LIMIT_WINDOW_MS = 60_000;
 export const METRICS_SNAPSHOT_TTL_MS = 1_000;
@@ -69,6 +71,40 @@ function secureEqual(actual: string, expected: string): boolean {
   const actualHash = crypto.createHash("sha256").update(actual, "utf8").digest();
   const expectedHash = crypto.createHash("sha256").update(expected, "utf8").digest();
   return crypto.timingSafeEqual(actualHash, expectedHash);
+}
+
+/**
+ * 错误响应前把未读完的请求体读掉，再写响应。
+ * Fastify 在 bodyLimit 触发后移除解析器监听并立即回包，此时客户端还在写；
+ * 连接被关闭时对端还在写就会收到 RST，客户端表现为 fetch failed / EPIPE，
+ * 看不到真正的 413。这里先把请求体读到 EOF（或到达排空上限）再回包，
+ * 让客户端能收到完整的状态码与 body。
+ */
+function drainRequestBody(request: FastifyRequest): Promise<void> {
+  const raw = request.raw;
+  if (raw.readableEnded || raw.destroyed) return Promise.resolve();
+  return new Promise<void>((resolve) => {
+    let drained = 0;
+    const finish = (): void => {
+      raw.off("data", onData);
+      raw.off("end", finish);
+      raw.off("close", finish);
+      raw.off("error", finish);
+      resolve();
+    };
+    const onData = (chunk: Buffer): void => {
+      drained += chunk.length;
+      if (drained > DRAIN_LIMIT_BYTES) {
+        raw.destroy();
+        finish();
+      }
+    };
+    raw.on("data", onData);
+    raw.once("end", finish);
+    raw.once("close", finish);
+    raw.once("error", finish);
+    raw.resume();
+  });
 }
 
 function isMetricsAuthorization(authorization: string | undefined, expectedToken: string): boolean {
@@ -257,7 +293,7 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
     metrics.observeHttp(request.method, route, reply.statusCode, performance.now() - startedAt);
   });
 
-  app.setErrorHandler((error, request, reply) => {
+  app.setErrorHandler(async (error, request, reply) => {
     const appError = error instanceof AppError ? error : undefined;
     const errorRecord = object(error);
     const statusCode =
@@ -267,7 +303,10 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
     const message = appError?.expose || statusCode < 500 ? errorMessage(error) : "Server 内部错误";
     if (statusCode >= 500)
       request.log.error({ err: error, requestId: request.id }, "request failed");
-    void reply.code(statusCode).send({ ok: false, code, error: message, requestId: request.id });
+    // 超限（413）等错误会在客户端仍在上传时结束响应；不排空请求体就写响应会让
+    // socket 被 RST，客户端只能拿到 fetch failed / EPIPE 而看不到状态码。
+    await drainRequestBody(request);
+    await reply.code(statusCode).send({ ok: false, code, error: message, requestId: request.id });
   });
   app.setNotFoundHandler((_request, reply) => {
     void reply.code(404).send({ ok: false, code: "NOT_FOUND", error: "请求路径不存在" });

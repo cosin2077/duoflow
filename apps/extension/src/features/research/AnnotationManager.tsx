@@ -4,7 +4,8 @@ import { useState } from "react";
 import { Select } from "../../platform/ui/Select";
 import { useManagedDialog } from "../../platform/ui/use-managed-dialog";
 
-const colors: AnnotationColor[] = ["yellow", "pink", "red", "blue", "green"];
+// "red" 从 V3 存储里就没有槽位，选中它只会被写入端拒绝；不在这里暴露一个永远用不了的颜色。
+const colors: AnnotationColor[] = ["yellow", "pink", "blue", "green"];
 
 export function AnnotationManager({
   annotations,

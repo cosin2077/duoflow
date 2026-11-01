@@ -1,4 +1,5 @@
 import {
+  type CanonicalMessage,
   CanonicalMessageSchema,
   createId,
   domainError,
@@ -9,7 +10,12 @@ import { normalizeProviderError, ProviderStreamError } from "../providers/errors
 import { GeminiProvider } from "../providers/gemini";
 import { OpenAiCompatibleProvider } from "../providers/openai-compatible";
 import type { ModelEvent, ModelMessage, ModelProvider, ModelRequest } from "../providers/types";
-import { type AgentCheckpoint, type AgentToolDispatcher, runAgent } from "./run-agent";
+import {
+  type AgentCheckpoint,
+  type AgentToolDispatcher,
+  projectToolMessages,
+  runAgent,
+} from "./run-agent";
 import { SteeringQueue } from "./steering";
 
 function userMessage(content = "Inspect this page") {
@@ -37,6 +43,22 @@ const snapshotTool = ToolDefinitionSchema.parse({
   },
   runtime: { outputTrust: "page", timeoutMs: 30_000, surfaces: ["agent"] },
 });
+
+/** Assistant tool calls that have no matching tool result anywhere in the transcript. */
+function danglingToolCalls(messages: readonly CanonicalMessage[]) {
+  const settled = new Set(
+    messages.flatMap((message) =>
+      message.role === "tool" && message.toolResult !== undefined
+        ? [message.toolResult.toolCallId]
+        : [],
+    ),
+  );
+  return messages.flatMap((message) =>
+    message.role === "assistant"
+      ? (message.toolCalls ?? []).filter((call) => !settled.has(call.id)).map((call) => call.id)
+      : [],
+  );
+}
 
 class FixtureProvider implements ModelProvider {
   readonly profile = {
@@ -1813,6 +1835,160 @@ describe("runAgent", () => {
 
     expect(result.status).toBe("tool-limit");
     expect(provider.requests).toHaveLength(2);
+  });
+
+  it("leaves no dangling assistant tool calls when the tool limit stops the run", async () => {
+    const toolRound: ModelEvent[] = [
+      { type: "tool-call", id: "call", name: "page_snapshot", arguments: {} },
+      { type: "finish", reason: "tool_calls" },
+    ];
+    const provider = new FixtureProvider([toolRound, toolRound]);
+
+    const result = await runAgent({
+      runId: createId("run"),
+      messages: [userMessage()],
+      tools: [snapshotTool],
+      provider,
+      dispatcher: {
+        async dispatch() {
+          return { ok: true, observation: "Page" };
+        },
+      },
+      maxToolCalls: 1,
+      async checkpoint() {},
+    });
+
+    expect(result.status).toBe("tool-limit");
+    expect(danglingToolCalls(result.messages)).toEqual([]);
+    expect(result.messages.at(-1)).toMatchObject({
+      role: "assistant",
+      runOutcome: "limit",
+      toolCallIds: [],
+      unexecutedToolCalls: [{ name: "page_snapshot", executed: false }],
+    });
+    expect(result.messages.at(-1)?.toolCalls ?? []).toEqual([]);
+  });
+
+  it("never serializes an unpublished assistant tool call to an OpenAI-compatible provider", async () => {
+    // Distinct ids: a repeated fixture id would let the executed call mask the dangling one.
+    const limited = await runAgent({
+      runId: createId("run"),
+      messages: [userMessage()],
+      tools: [snapshotTool],
+      provider: new FixtureProvider([
+        [
+          { type: "tool-call", id: "executed-call", name: "page_snapshot", arguments: {} },
+          { type: "finish", reason: "tool_calls" },
+        ],
+        [
+          { type: "tool-call", id: "never-executed-call", name: "page_snapshot", arguments: {} },
+          { type: "finish", reason: "tool_calls" },
+        ],
+      ]),
+      dispatcher: {
+        async dispatch() {
+          return { ok: true, observation: "Page" };
+        },
+      },
+      maxToolCalls: 1,
+      async checkpoint() {},
+    });
+    expect(limited.status).toBe("tool-limit");
+
+    const bodies: unknown[] = [];
+    const fetch = vi.fn(async (_input: unknown, init?: { body?: unknown }) => {
+      bodies.push(JSON.parse(String(init?.body)));
+      return new Response(
+        `data: ${JSON.stringify({
+          choices: [{ delta: { content: "Stopped" }, finish_reason: "stop" }],
+        })}\n\ndata: [DONE]\n\n`,
+      );
+    });
+    const provider = new OpenAiCompatibleProvider(
+      { ...new FixtureProvider([]).profile, apiKey: "fixture-only" },
+      fetch,
+    );
+
+    const next = await runAgent({
+      runId: createId("run"),
+      messages: limited.messages,
+      tools: [snapshotTool],
+      provider,
+      dispatcher: {
+        async dispatch() {
+          return { ok: true, observation: "Page" };
+        },
+      },
+      maxToolCalls: 1,
+      retry: { maxRetries: 0 },
+      async checkpoint() {},
+    });
+    expect(next.status).toBe("completed");
+
+    const messages = (bodies[0] as { messages: Array<Record<string, unknown>> }).messages;
+    const answered = new Set(
+      messages.flatMap((message) =>
+        typeof message.tool_call_id === "string" ? [message.tool_call_id] : [],
+      ),
+    );
+    const unanswered = messages.flatMap((message) =>
+      Array.isArray(message.tool_calls)
+        ? message.tool_calls.flatMap((call) =>
+            typeof call === "object" &&
+            call !== null &&
+            "id" in call &&
+            typeof call.id === "string" &&
+            !answered.has(call.id)
+              ? [call.id]
+              : [],
+          )
+        : [],
+    );
+    expect(unanswered).toEqual([]);
+  });
+
+  it("projects away a legacy assistant call that never received a result", () => {
+    const conversationId = createId("conversation");
+    const base = { conversationId, createdAt: 1, updatedAt: 1 };
+    const answeredCall = createId("tool");
+    const danglingCall = createId("tool");
+    const legacy = [
+      CanonicalMessageSchema.parse({
+        ...base,
+        id: createId("message"),
+        role: "user",
+        content: "go",
+      }),
+      CanonicalMessageSchema.parse({
+        ...base,
+        id: createId("message"),
+        role: "assistant",
+        content: "running",
+        toolCallIds: [answeredCall, danglingCall],
+        toolCalls: [
+          { id: answeredCall, name: "page_snapshot", arguments: {}, status: "planned" },
+          { id: danglingCall, name: "page_snapshot", arguments: {}, status: "planned" },
+        ],
+      }),
+      CanonicalMessageSchema.parse({
+        ...base,
+        id: createId("message"),
+        role: "tool",
+        content: "Page",
+        toolCallIds: [answeredCall],
+        toolResult: {
+          toolCallId: answeredCall,
+          name: "page_snapshot",
+          result: "Page",
+          outputTrust: "page",
+        },
+      }),
+    ];
+
+    const projected = projectToolMessages(legacy);
+    expect(projected[1]?.toolCalls?.map((call) => call.id)).toEqual([answeredCall]);
+    expect(projected[1]?.toolCallIds).toEqual([]);
+    expect(danglingToolCalls(projected)).toEqual([]);
   });
 
   it("allows more than 50 tool calls under the default run limit", async () => {

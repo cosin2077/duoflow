@@ -152,4 +152,34 @@ describe("BrowserController", () => {
     });
     expect(api.remove).toHaveBeenCalledWith([1, 3]);
   });
+
+  it("refuses to create a tab for non-http(s) targets before touching the native API", async () => {
+    const { controller, api } = setup();
+
+    for (const url of [
+      "file:///etc/passwd",
+      "data:text/html,<h1>owned</h1>",
+      "chrome://settings/",
+      "chrome-extension://abcdefghijklmnop/options.html",
+      "javascript:alert(1)",
+      "view-source:https://example.com/",
+    ]) {
+      await expect(controller.open({ url })).rejects.toMatchObject({ code: "PROTECTED_TARGET" });
+    }
+    expect(api.create).not.toHaveBeenCalled();
+
+    await expect(controller.open({ url: "https://example.com/report" })).resolves.toMatchObject({
+      url: "https://example.com/report",
+    });
+    await expect(controller.open({ url: "http://example.com/" })).resolves.toMatchObject({
+      url: "http://example.com/",
+    });
+    expect(api.create).toHaveBeenCalledTimes(2);
+  });
+
+  it("still allows a blank tab when no URL is supplied", async () => {
+    const { controller, api } = setup();
+    await expect(controller.open({})).resolves.toMatchObject({ id: 4 });
+    expect(api.create).toHaveBeenCalledWith({});
+  });
 });

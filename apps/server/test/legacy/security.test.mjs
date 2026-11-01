@@ -81,6 +81,55 @@ function post(url, body, headers = {}) {
   });
 }
 
+/**
+ * 用真实 socket 分块上传，并把「连接被重置」和「服务端状态码」分开记录。
+ * fetch 在服务端提前断开连接时只会抛 TypeError: fetch failed，丢掉状态码；
+ * 这里必须区分二者，否则 413 用例无法证明响应是干净的。
+ */
+function postChunked(url, body, headers = {}, chunkSize = 64 * 1024) {
+  const payload = Buffer.from(JSON.stringify(body), "utf8");
+  return new Promise((resolve) => {
+    const target = new URL(url);
+    const request = http.request(
+      {
+        host: target.hostname,
+        port: target.port,
+        path: target.pathname,
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          ...headers,
+          "content-length": String(payload.length),
+        },
+      },
+      (response) => {
+        let text = "";
+        response.on("data", (chunk) => {
+          text += chunk;
+        });
+        response.on("end", () =>
+          resolve({ status: response.statusCode, body: text, error: undefined }),
+        );
+        response.on("error", (error) => resolve({ status: undefined, body: text, error }));
+      },
+    );
+    request.on("error", (error) => resolve({ status: undefined, body: "", error }));
+    let offset = 0;
+    const pump = () => {
+      while (offset < payload.length) {
+        const slice = payload.subarray(offset, offset + chunkSize);
+        offset += chunkSize;
+        if (!request.write(slice)) {
+          request.once("drain", pump);
+          return;
+        }
+      }
+      request.end();
+    };
+    pump();
+  });
+}
+
 test("SSRF 地址判定拒绝特殊用途网段但保留普通公网 IPv6", () => {
   for (const address of [
     "192.88.99.1",
@@ -270,13 +319,35 @@ test("单用户文件工具不能读写 Server 内部数据目录", async (t) =>
 
 test("普通文件写入恢复 2 MiB 请求体上限", async (t) => {
   const { url, headers } = await startServer(t);
-  const response = await post(
-    `${url}/fs/write`,
-    { path: "large.txt", content: "x".repeat(3 * 1024 * 1024) },
-    headers,
+  // 3 MiB > 2 MiB bodyLimit：客户端仍在写时服务端就要拒绝，必须先把请求体
+  // drain 掉再回包，否则 socket 被 RST，客户端只会拿到 fetch failed / EPIPE。
+  // 该竞态与客户端写入节奏相关，单次调用常常侥幸拿到 413，因此重复多次；
+  // 修复前这里稳定出现连接重置（EPIPE/ECONNRESET）。
+  const attempts = 8;
+  const failures = [];
+  for (let index = 0; index < attempts; index += 1) {
+    const response = await postChunked(
+      `${url}/fs/write`,
+      { path: "large.txt", content: "x".repeat(3 * 1024 * 1024) },
+      headers,
+    );
+    if (response.error || response.status !== 413) {
+      failures.push(
+        `第 ${index + 1} 次：${response.error?.code ?? response.error?.message ?? response.status}`,
+      );
+      continue;
+    }
+    assert.equal(JSON.parse(response.body).ok, false, "413 响应体必须是标准错误结构");
+  }
+
+  assert.deepEqual(
+    failures,
+    [],
+    `超限上传必须收到干净 413，实际出现连接错误或异常状态：${failures.join("；")}`,
   );
 
-  assert.equal(response.status, 413);
+  // 超限响应之后连接仍可用（请求体残留没有污染 keep-alive）。
+  assert.equal((await fetch(`${url}/health`, { headers })).status, 200);
 });
 
 test("文件工具拒绝通过符号链接逃逸用户目录", async (t) => {

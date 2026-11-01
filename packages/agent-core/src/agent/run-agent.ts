@@ -259,10 +259,23 @@ function incompleteNotice(
 }
 
 export function projectToolMessages(messages: readonly CanonicalMessage[]): CanonicalMessage[] {
+  // Any assistant call without a matching tool result is unserializable: OpenAI-compatible
+  // endpoints reject the whole request. Transcripts from older builds may still carry one.
+  const answeredCallIds = new Set(
+    messages.flatMap((message) =>
+      message.role === "tool" && message.toolResult ? [message.toolResult.toolCallId] : [],
+    ),
+  );
   return messages.map((message) => {
     if (message.role === "assistant" && message.incompleteReason) {
       const { unexecutedToolCalls: _unexecuted, ...safe } = message;
       return { ...safe, toolCalls: [], toolCallIds: [] };
+    }
+    if (message.role === "assistant" && message.toolCalls?.length) {
+      const answered = message.toolCalls.filter((call) => answeredCallIds.has(call.id));
+      if (answered.length !== message.toolCalls.length) {
+        return { ...message, toolCalls: answered, toolCallIds: [] };
+      }
     }
     const result = message.toolResult;
     if (message.role !== "tool" || result === undefined) return message;
@@ -1020,14 +1033,19 @@ export async function runAgent(options: RunAgentOptions): Promise<RunAgentResult
         ...(incompleteReason === undefined ? {} : { incompleteReason }),
       };
     }
+    // A model round that would exceed the tool budget never runs, so its tool calls must never
+    // reach the transcript either: a published call without a result breaks the next request.
+    const toolLimitReached =
+      incompleteReason === undefined && toolCalls + plannedCalls.length > maxToolCalls;
+    const publishedCalls = incompleteReason === undefined && !toolLimitReached;
     const assistant = createMessage(
       conversationId,
       "assistant",
       round.content,
-      incompleteReason === undefined ? plannedCalls.map((call) => call.id) : [],
+      publishedCalls ? plannedCalls.map((call) => call.id) : [],
       round.reasoning,
       [],
-      incompleteReason === undefined && round.calls.length
+      publishedCalls && round.calls.length
         ? round.calls.map(({ id, name, arguments: callArguments }) => ({
             id,
             name,
@@ -1043,7 +1061,19 @@ export async function runAgent(options: RunAgentOptions): Promise<RunAgentResult
     const finalAssistant = CanonicalMessageSchema.parse({
       ...assistant,
       ...(incompleteReason === undefined
-        ? {}
+        ? toolLimitReached
+          ? {
+              runOutcome: "limit",
+              unexecutedToolCalls: round.calls
+                .slice(0, 128)
+                .map(({ id, name, arguments: args }) => ({
+                  id,
+                  name,
+                  arguments: args,
+                  executed: false as const,
+                })),
+            }
+          : {}
         : {
             runOutcome: "error",
             incompleteReason,
