@@ -553,6 +553,45 @@ describe("SettingsView", () => {
     );
   });
 
+  it("shows accessible scroll controls only when categories overflow", async () => {
+    render(<SettingsView settingsSource={sourceFor(snapshot())} surface="sidepanel" />);
+    const navigation = await screen.findByRole("navigation", { name: "设置分类" });
+    expect(screen.queryByRole("button", { name: "向后滚动设置分类" })).not.toBeInTheDocument();
+
+    let scrollLeft = 0;
+    Object.defineProperties(navigation, {
+      clientWidth: { configurable: true, value: 360 },
+      scrollWidth: { configurable: true, value: 463 },
+      scrollLeft: {
+        configurable: true,
+        get: () => scrollLeft,
+        set: (value: number) => {
+          scrollLeft = value;
+        },
+      },
+    });
+    const scrollBy = vi.fn(({ left }: ScrollToOptions) => {
+      scrollLeft = Math.max(0, Math.min(103, scrollLeft + (left ?? 0)));
+      fireEvent.scroll(navigation);
+    });
+    Object.defineProperty(navigation, "scrollBy", { configurable: true, value: scrollBy });
+    fireEvent.scroll(navigation);
+
+    const previous = await screen.findByRole("button", { name: "向前滚动设置分类" });
+    const next = screen.getByRole("button", { name: "向后滚动设置分类" });
+    expect(previous).toBeDisabled();
+    expect(next).toBeEnabled();
+    await userEvent.click(next);
+    expect(scrollBy).toHaveBeenCalledWith({ left: 288, behavior: "smooth" });
+    await waitFor(() => {
+      expect(previous).toBeEnabled();
+      expect(next).toBeDisabled();
+    });
+
+    await userEvent.click(previous);
+    expect(scrollBy).toHaveBeenLastCalledWith({ left: -288, behavior: "smooth" });
+  });
+
   it("reveals every sensitive settings field on demand", async () => {
     const base = snapshot();
     const initial = snapshot({
