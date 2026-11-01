@@ -9,7 +9,42 @@ import {
   conversationAttachmentMetadata,
   toolApprovalAttachmentReferences,
   toolApprovalDetails,
+  toolDisplayName,
 } from "./tool-presentation";
+
+function approvalTitle(call: ToolCall): string {
+  if (call.approvalContext?.kind === "callable_script" || call.name === "call_script")
+    return "运行已保存的脚本";
+  if (call.name === "run_js") return "运行页面脚本";
+  const label = toolDisplayName(call.name);
+  return label === call.name ? `运行工具 ${call.name}` : label;
+}
+
+function approvalScopeLabel(scope: ToolCall["capability"]["scope"]): string {
+  return {
+    page: "当前网页",
+    browser: "浏览器",
+    network: "网络服务",
+    local: "本机数据",
+  }[scope];
+}
+
+function approvalRiskLabel(risk: ToolCall["capability"]["risk"]): string {
+  return {
+    low: "低风险",
+    medium: "中风险",
+    high: "高风险",
+    critical: "重要操作",
+  }[risk];
+}
+
+function approvalEffectSummary(effect: ToolCall["capability"]["effect"]): string {
+  return {
+    read: "读取所需信息，不会主动修改目标内容。",
+    "reversible-write": "将执行可撤销的修改。",
+    "external-write": "可能对页面、文件或外部服务造成影响；批准前请核对目标和内容。",
+  }[effect];
+}
 
 function siteHost(formAction: string | undefined): string | undefined {
   if (!formAction) return undefined;
@@ -108,11 +143,49 @@ export function ApprovalPrompt({
           </>
         ) : (
           <>
-            <strong>{call.name}</strong>
-            <p>
-              {call.capability.risk} · {call.capability.effect} · 当前 Run 与站点
+            <strong className="wa-approval-action">{approvalTitle(call)}</strong>
+            <p className="wa-approval-scope">
+              {approvalScopeLabel(call.capability.scope)} ·{" "}
+              {approvalRiskLabel(call.capability.risk)}
             </p>
-            <pre>{toolApprovalDetails(call, attachmentMetadata)}</pre>
+            <p>{approvalEffectSummary(call.capability.effect)}</p>
+            {call.approvalContext?.kind === "callable_script" ? (
+              <p>
+                脚本标识：{call.approvalContext.scriptId} · 已保存版本{" "}
+                {call.approvalContext.revision}
+              </p>
+            ) : null}
+            <details className="wa-approval-technical">
+              <summary>技术信息</summary>
+              <p>
+                工具：{call.name} · 风险：{call.capability.risk} · 影响：{call.capability.effect}
+              </p>
+              {call.approvalContext?.kind === "callable_script" ? (
+                <dl className="wa-approval-fields">
+                  <div>
+                    <dt>脚本标识</dt>
+                    <dd>{call.approvalContext.scriptId}</dd>
+                  </div>
+                  <div>
+                    <dt>保存版本</dt>
+                    <dd>{call.approvalContext.revision}</dd>
+                  </div>
+                  <div>
+                    <dt>源码摘要</dt>
+                    <dd>{call.approvalContext.sourceHash}</dd>
+                  </div>
+                  <div>
+                    <dt>目标文档</dt>
+                    <dd>{call.approvalContext.documentId}</dd>
+                  </div>
+                  <div>
+                    <dt>页面</dt>
+                    <dd>{call.approvalContext.url}</dd>
+                  </div>
+                </dl>
+              ) : null}
+              <pre>{toolApprovalDetails(call, attachmentMetadata)}</pre>
+            </details>
           </>
         )}
         {allowConversation && isConversationManager(call.name) ? (
