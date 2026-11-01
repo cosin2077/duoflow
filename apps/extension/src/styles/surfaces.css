@@ -4773,6 +4773,31 @@ body,
   content: "";
   background: linear-gradient(to left, transparent, var(--wa-paper-muted) 80%);
 }
+.wa-set-tabs-scroll {
+  position: absolute;
+  top: 4px;
+  z-index: var(--wa-z-popover);
+  display: grid;
+  width: 28px;
+  height: 30px;
+  min-height: 30px;
+  place-items: center;
+  border: 1px solid var(--wa-line-subtle);
+  border-radius: var(--wa-radius-sm);
+  padding: 0;
+  color: var(--wa-ink);
+  background: var(--wa-paper-muted);
+}
+.wa-set-tabs-scroll.is-before {
+  left: 2px;
+}
+.wa-set-tabs-scroll.is-after {
+  right: 2px;
+}
+.wa-set-tabs-scroll:disabled {
+  color: var(--wa-ink-muted);
+  opacity: 0.55;
+}
 .wa-settings-sidepanel .wa-set-tabs {
   display: flex;
   height: 39px;

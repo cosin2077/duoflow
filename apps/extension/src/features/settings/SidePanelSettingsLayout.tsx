@@ -1,4 +1,4 @@
-import { ChevronRight, ExternalLink, Search, X } from "lucide-react";
+import { ChevronLeft, ChevronRight, ExternalLink, Search, X } from "lucide-react";
 import {
   type ReactNode,
   type RefObject,
@@ -54,7 +54,7 @@ export function SidePanelSettingsLayout({
   const [focused, setFocused] = useState(false);
   const [selected, setSelected] = useState(0);
   const [results, setResults] = useState<SearchResult[]>([]);
-  const [edges, setEdges] = useState({ left: false, right: false });
+  const [edges, setEdges] = useState({ left: false, right: false, overflow: false });
   const search = useRef<HTMLInputElement>(null);
   const top = useRef<HTMLDivElement>(null);
   const body = useRef<HTMLDivElement>(null);
@@ -73,6 +73,7 @@ export function SidePanelSettingsLayout({
     if (!node || searching) return;
     const measure = () =>
       setEdges({
+        overflow: node.scrollWidth > node.clientWidth + 1,
         left: node.scrollLeft > 1,
         right: node.scrollLeft + node.clientWidth < node.scrollWidth - 1,
       });
@@ -270,8 +271,40 @@ export function SidePanelSettingsLayout({
           </div>
           {!searching ? (
             <div
-              className={`wa-set-tabs-wrap${edges.left ? " has-before" : ""}${edges.right ? " has-more" : ""}`}
+              className={`wa-set-tabs-wrap${edges.overflow ? " has-overflow" : ""}${edges.left ? " has-before" : ""}${edges.right ? " has-more" : ""}`}
             >
+              {edges.overflow ? (
+                <>
+                  <button
+                    type="button"
+                    className="wa-set-tabs-scroll is-before"
+                    aria-label="向前滚动设置分类"
+                    disabled={!edges.left}
+                    onClick={() =>
+                      tabs.current?.scrollBy({
+                        left: -Math.round((tabs.current?.clientWidth ?? 0) * 0.8),
+                        behavior: "smooth",
+                      })
+                    }
+                  >
+                    <ChevronLeft size={16} aria-hidden="true" />
+                  </button>
+                  <button
+                    type="button"
+                    className="wa-set-tabs-scroll is-after"
+                    aria-label="向后滚动设置分类"
+                    disabled={!edges.right}
+                    onClick={() =>
+                      tabs.current?.scrollBy({
+                        left: Math.round((tabs.current?.clientWidth ?? 0) * 0.8),
+                        behavior: "smooth",
+                      })
+                    }
+                  >
+                    <ChevronRight size={16} aria-hidden="true" />
+                  </button>
+                </>
+              ) : null}
               <nav
                 className="wa-set-tabs wa-settings-category-nav"
                 aria-label="设置分类"
