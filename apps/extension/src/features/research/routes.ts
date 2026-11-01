@@ -16,6 +16,7 @@ import { z } from "zod";
 import type { RpcRouter } from "../../platform/messaging/router";
 import type { WebAssistDatabase } from "../../platform/storage/database";
 import { PageAnnotationRepository, PageAnnotationService } from "./annotation-v3";
+import { legacyColorOf, requireV3Color } from "./annotations";
 import type { ResearchCompletionInput } from "./completion";
 import { MemoryService } from "./memory";
 import { ResearchAnchorService } from "./research-anchors";
@@ -39,12 +40,7 @@ function legacyAnnotation(
       start: anchor.startHint ?? 0,
       end: anchor.endHint ?? (anchor.startHint ?? 0) + anchor.exact.length,
     },
-    color:
-      record.presentation.color === "pink" ||
-      record.presentation.color === "blue" ||
-      record.presentation.color === "green"
-        ? record.presentation.color
-        : "yellow",
+    color: legacyColorOf(record.presentation.color),
     ...(record.content?.sections?.length
       ? { note: record.content.sections.map((section) => section.markdown).join("\n\n") }
       : {}),
@@ -80,6 +76,7 @@ export function registerResearchRoutes<T extends RpcRouter>(
         })
         .strict(),
       async ({ pageUrl, anchor, color, note }) => {
+        const v3Color = requireV3Color(color);
         const requestKey = `page-ui-create-${crypto.randomUUID()}`;
         const result = await pageAnnotations.applyBatch({
           changes: [
@@ -98,7 +95,7 @@ export function registerResearchRoutes<T extends RpcRouter>(
               },
               presentation: {
                 style: note === undefined ? "highlight" : "note",
-                color: color === "red" ? "auto" : color,
+                color: v3Color,
               },
               ...(note === undefined ? {} : { content: { sections: [{ markdown: note }] } }),
               purpose: note === undefined ? "highlight" : "note",
@@ -129,10 +126,12 @@ export function registerResearchRoutes<T extends RpcRouter>(
         })
         .strict(),
       async ({ id, pageUrl, color, note, expectedRevision }) => {
+        const requestedColor = color === undefined ? undefined : requireV3Color(color);
         const current = await pageAnnotations.get(id, pageUrl);
-        const currentColor =
-          current.presentation.color === "auto" ? "yellow" : current.presentation.color;
-        const nextColor = color ?? currentColor;
+        // Preserve the stored V3 color verbatim (including "auto") when the caller sends none: the
+        // presentation patch replaces the whole object, so mapping it through the legacy palette
+        // here would rewrite a color the user never touched.
+        const nextColor = requestedColor ?? current.presentation.color;
         const requestKey = `page-ui-update-${crypto.randomUUID()}`;
         const result = await pageAnnotations.applyBatch({
           changes: [
@@ -149,7 +148,7 @@ export function registerResearchRoutes<T extends RpcRouter>(
                       : note.trim()
                         ? "note"
                         : "highlight",
-                  color: nextColor === "red" ? "auto" : nextColor,
+                  color: nextColor,
                 },
                 ...(note === undefined
                   ? {}

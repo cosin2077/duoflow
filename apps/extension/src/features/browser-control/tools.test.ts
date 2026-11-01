@@ -101,4 +101,30 @@ describe("browser control tools", () => {
     expect(native.update).toHaveBeenCalledWith(9, { pinned: true });
     expect(native.close).toHaveBeenCalledWith([9]);
   });
+
+  it("rejects non-http(s) open targets before any native tab creation", async () => {
+    const native = controller();
+    const tools = registry(native);
+
+    for (const url of [
+      "file:///etc/passwd",
+      "data:text/html,<h1>owned</h1>",
+      "chrome://settings/",
+      "chrome-extension://abcdefghijklmnop/options.html",
+    ]) {
+      await expect(
+        tools.get("browser_tab_open")?.execute(call("browser_tab_open", { url }), {
+          site: "https://example.com",
+        }),
+      ).rejects.toThrow(/http/iu);
+    }
+    expect(native.open).not.toHaveBeenCalled();
+
+    await tools
+      .get("browser_tab_open")
+      ?.execute(call("browser_tab_open", { url: "https://example.com/x" }), {
+        site: "https://example.com",
+      });
+    expect(native.open).toHaveBeenCalledWith({ url: "https://example.com/x", active: true });
+  });
 });

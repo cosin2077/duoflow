@@ -4,12 +4,54 @@ import {
   AnnotationRecordSchema,
   createId,
   domainError,
+  type PageAnnotationPresentation,
   PageAnnotationRecordSchema,
   type TextQuoteAnchor,
 } from "@web-assist/contracts";
 
 import type { WebAssistDatabase } from "../../platform/storage/database";
 import { normalizePageKey } from "./text-quote";
+
+export const V3_ANNOTATION_COLORS = ["yellow", "green", "blue", "pink"] as const;
+
+export type V3AnnotationColor = (typeof V3_ANNOTATION_COLORS)[number];
+
+/**
+ * The legacy palette advertises "red" while the V3 store has no red slot, so a red write used to be
+ * coerced to "auto" and then read back as "yellow" — the user's choice vanished after one round
+ * trip. Refusing it at the write edge keeps every stored color round-tripping unchanged and tells
+ * the caller which colors actually survive, instead of letting the readback path guess.
+ */
+export function requireV3Color(color: AnnotationColor): V3AnnotationColor {
+  if (color === "red") {
+    throw domainError(
+      "INVALID_MESSAGE",
+      `标注颜色不支持 red；可用颜色：${V3_ANNOTATION_COLORS.join("、")}`,
+    );
+  }
+  return color;
+}
+
+// "auto" means "theme default", which the V3 renderer paints with the same swatch it uses for
+// yellow. Typing this as a total record over the V3 union means a newly added V3 color fails
+// typecheck until its legacy rendering is decided, rather than silently falling back to yellow.
+//
+// Known, deliberate data loss: rows written before red was rejected at the write edge stored red as
+// "auto", and an "auto" row cannot be told apart from one where the user genuinely picked the
+// theme default. So an "auto" annotation that was originally red now renders yellow forever. It is
+// not backfilled on purpose — guessing would rewrite records that were never red — which is why the
+// library can contain "auto" while the pickers offer no swatch that produces it.
+const LEGACY_COLOR_BY_V3: Record<PageAnnotationPresentation["color"], V3AnnotationColor> = {
+  auto: "yellow",
+  yellow: "yellow",
+  green: "green",
+  blue: "blue",
+  pink: "pink",
+};
+
+export function legacyColorOf(color: PageAnnotationPresentation["color"]): V3AnnotationColor {
+  return LEGACY_COLOR_BY_V3[color];
+}
 
 export interface CreateAnnotationInput {
   pageUrl: string;
@@ -26,11 +68,12 @@ export class AnnotationService {
 
   async create(input: CreateAnnotationInput): Promise<AnnotationRecord> {
     const timestamp = this.now();
+    const color = requireV3Color(input.color);
     const annotation = AnnotationRecordSchema.parse({
       id: createId("annotation"),
       pageKey: normalizePageKey(input.pageUrl),
       anchor: input.anchor,
-      color: input.color,
+      color,
       ...(input.note === undefined ? {} : { note: input.note }),
       createdAt: timestamp,
       updatedAt: timestamp,
@@ -51,7 +94,7 @@ export class AnnotationService {
       },
       presentation: {
         style: annotation.note === undefined ? "highlight" : "note",
-        color: annotation.color === "red" ? "auto" : annotation.color,
+        color,
       },
       ...(annotation.note === undefined
         ? {}
@@ -123,9 +166,10 @@ export class AnnotationService {
     pageUrl: string,
   ): Promise<AnnotationRecord> {
     const current = await this.requirePage(id, pageUrl);
+    const color = input.color === undefined ? undefined : requireV3Color(input.color);
     const annotation = AnnotationRecordSchema.parse({
       ...current,
-      ...(input.color === undefined ? {} : { color: input.color }),
+      ...(color === undefined ? {} : { color }),
       ...(input.note === undefined ? {} : { note: input.note }),
       updatedAt: this.now(),
     });
@@ -144,7 +188,9 @@ export class AnnotationService {
               ...pageAnnotation,
               presentation: {
                 style: note === undefined ? "highlight" : "note",
-                color: annotation.color === "red" ? "auto" : annotation.color,
+                // V3 owns the V3 row's color: falling back to the legacy row would downgrade a
+                // stored "auto" to a concrete color on an edit that never touched the color.
+                color: color ?? pageAnnotation.presentation.color,
               },
               ...(note === undefined
                 ? { content: undefined, purpose: "highlight" }

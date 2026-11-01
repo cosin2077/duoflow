@@ -2420,6 +2420,27 @@ describe("complete browser Agent tools", () => {
     ).rejects.toMatchObject({ code: "INVALID_CONFIGURATION" });
   });
 
+  it("advertises only annotation colors the store can keep to the model", () => {
+    const database = new WebAssistDatabase(`complete-tools-${crypto.randomUUID()}`);
+    databases.push(database);
+    const registry = createRegistry(database, { legacyAnnotationTools: true });
+    const definition = registry.definitions().find(({ name }) => name === "annotate");
+    if (!definition) throw new Error("annotate tool is not registered");
+    const parameters = z
+      .object({
+        properties: z
+          .object({ color: z.object({ enum: z.array(z.string()) }).passthrough() })
+          .passthrough(),
+      })
+      .passthrough()
+      .parse(definition.parameters);
+
+    // The schema is what the model reads before it acts: offering "red" there makes every attempt
+    // fail at the write edge, so the excluded value has to disappear from the contract too.
+    expect(parameters.properties.color.enum).toEqual(["yellow", "pink", "blue", "green"]);
+    expect(parameters.properties.color.enum).not.toContain("red");
+  });
+
   it("refuses to update or delete an annotation from another page", async () => {
     const database = new WebAssistDatabase(`complete-tools-${crypto.randomUUID()}`);
     databases.push(database);

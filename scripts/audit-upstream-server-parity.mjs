@@ -39,6 +39,38 @@ const EXPECTED_NATIVE_UPGRADES = {
     reviewNotes:
       "本地以有界候选路径替代单一 package.json 相对路径；OpenAPI contract test 验证 /health 和 OpenAPI 暴露的版本。",
   },
+  "server/app": {
+    testPaths: ["apps/server/test/legacy/security.test.mjs"],
+    requiredLocalEvidence: ["drainRequestBody", "DRAIN_LIMIT_BYTES"],
+    nativeUpgrade:
+      "错误响应前排空未读完的请求体（上限 8 MiB），避免 bodyLimit 超限时 socket 被 RST，客户端只能拿到 fetch failed / EPIPE 而看不到 413。",
+    reviewNotes:
+      "Fastify 在 bodyLimit 触发后移除解析器监听并立即回包，此时客户端仍在写。security.test.mjs 断言超限上传必须收到干净 413 而非连接错误。",
+  },
+  "server/remote-control/task-coordinator": {
+    testPaths: ["apps/server/test/remote-control/task-coordinator.test.ts"],
+    requiredLocalEvidence: ["TERMINAL_TASK_MAX", "SWEEP_INTERVAL_MS", "sweepDue"],
+    nativeUpgrade:
+      "initialize 不缓存 rejection 以便瞬时 IO 失败后自愈；sweep 先判定后 clone 并移出请求路径；终态任务按 finishedAt 从旧到新淘汰。",
+    reviewNotes:
+      "原实现每次请求都全量 structuredClone 所有任务，且 initializePromise 会永久缓存 rejection。task-coordinator.test.ts 覆盖自愈、终态上限与零克隆路径。",
+  },
+  "server/remote-control/json-task-repository": {
+    testPaths: ["apps/server/test/remote-control/json-task-repository.test.ts"],
+    requiredLocalEvidence: ["CORRUPT_DIR", "已隔离"],
+    nativeUpgrade:
+      "loadAll 逐文件容错：损坏或文件名不匹配的 task 文件隔离进 .corrupt/ 并告警，不再阻塞启动。",
+    reviewNotes:
+      "原实现遇到单个坏文件即抛 AppError，配合 initializePromise 缓存 rejection 会让该租户 remote-control 恒 500 并拖垮全局 readiness。",
+  },
+  "server/http/routes/health-routes": {
+    testPaths: ["apps/server/test/reliability/metrics-readiness.test.ts"],
+    requiredLocalEvidence: ["probeTenants", "Promise.allSettled"],
+    nativeUpgrade:
+      "/health/ready 按租户聚合探测结果：单租户 remote 故障只记日志，不再让全局探针 503。",
+    reviewNotes:
+      "原实现对所有配置用户 await 且用 Promise.all 短路，任一租户异常即全局不可用。metrics-readiness.test.ts 覆盖聚合语义。",
+  },
   "server/http/archive-contracts": {
     testPaths: ["apps/server/test/http/openapi-contract.test.ts"],
     requiredLocalEvidence: ["原始 UTF-8 文本明文", "上传时的同一份原始 UTF-8 文本明文"],

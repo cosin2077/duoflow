@@ -56,6 +56,76 @@ describe("PageSourceIndexer", () => {
     });
   });
 
+  it("clips a single oversized line to maxBytes and marks the window truncated", async () => {
+    const { indexer } = setup();
+    const resource = await indexer.store({
+      tabId: 4,
+      documentId: "document-minified",
+      kind: "script",
+      source: "debugger",
+      url: "https://example.test/bundle.js",
+      mimeType: "text/javascript",
+      text: "y".repeat(2 * 1024 * 1024),
+      redacted: false,
+    });
+
+    const result = await indexer.read({
+      resourceId: resource.id,
+      startLine: 1,
+      lineCount: 100,
+      maxBytes: 16 * 1024,
+    });
+
+    expect(new TextEncoder().encode(result.text).byteLength).toBeLessThanOrEqual(16 * 1024);
+    expect(result.text).toHaveLength(16 * 1024);
+    expect(result.truncated).toBe(true);
+  });
+
+  it("keeps multi-line windows whole and still stops before an oversized line", async () => {
+    const { indexer } = setup();
+    const resource = await indexer.store({
+      tabId: 4,
+      documentId: "document-lines",
+      kind: "script",
+      source: "debugger",
+      url: "https://example.test/lines.js",
+      mimeType: "text/javascript",
+      text: "first\nsecond\nthird",
+      redacted: false,
+    });
+
+    const window = await indexer.read({
+      resourceId: resource.id,
+      startLine: 1,
+      lineCount: 2,
+      maxBytes: 16 * 1024,
+    });
+    expect(window).toMatchObject({ text: "first\nsecond", hasMore: true });
+    expect(window.truncated).toBeUndefined();
+
+    const longLine = await indexer.store({
+      tabId: 4,
+      documentId: "document-lines",
+      kind: "script",
+      source: "debugger",
+      url: "https://example.test/long-line.js",
+      mimeType: "text/javascript",
+      text: `short\n${"z".repeat(4_096)}\ntail`,
+      redacted: false,
+    });
+
+    // A line that does not fit is not silently clipped when lines already precede it: the window
+    // ends before it so the caller can re-read from the next start_line and get it whole.
+    const bounded = await indexer.read({
+      resourceId: longLine.id,
+      startLine: 1,
+      lineCount: 3,
+      maxBytes: 1_024,
+    });
+    expect(bounded).toMatchObject({ text: "short", hasMore: true });
+    expect(bounded.truncated).toBeUndefined();
+  });
+
   it("records unavailable resources with a reason instead of empty source", async () => {
     const { indexer } = setup();
     const resource = await indexer.store({

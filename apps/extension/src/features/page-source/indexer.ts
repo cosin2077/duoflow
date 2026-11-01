@@ -46,6 +46,16 @@ function bytes(value: string): Uint8Array<ArrayBuffer> {
   return new TextEncoder().encode(value) as Uint8Array<ArrayBuffer>;
 }
 
+function clipToBytes(value: string, limit: number): string {
+  const encoded = bytes(value);
+  if (encoded.byteLength <= limit) return value;
+  let cut = limit;
+  // Walk back off continuation bytes so the slice ends on a code point boundary and never
+  // decodes into a replacement character.
+  while (cut > 0 && ((encoded[cut] ?? 0) & 0b1100_0000) === 0b1000_0000) cut -= 1;
+  return new TextDecoder().decode(encoded.subarray(0, cut));
+}
+
 function toHex(buffer: ArrayBuffer): string {
   return [...new Uint8Array(buffer)].map((byte) => byte.toString(16).padStart(2, "0")).join("");
 }
@@ -259,11 +269,22 @@ export class PageSourceIndexer {
     const allLines = text.split("\n");
     const selected: string[] = [];
     let used = 0;
+    let truncated = false;
     for (const line of allLines.slice(startLine - 1, startLine - 1 + lineCount)) {
-      const addition = bytes(`${selected.length === 0 ? "" : "\n"}${line}`).byteLength;
-      if (selected.length > 0 && used + addition > maxBytes) break;
-      selected.push(line);
-      used += addition;
+      const separator = selected.length === 0 ? 0 : 1;
+      const addition = bytes(line).byteLength + separator;
+      if (used + addition <= maxBytes) {
+        selected.push(line);
+        used += addition;
+        continue;
+      }
+      // A minified bundle is one enormous line: refusing it would leave the tool with nothing to
+      // return, so the first line is clipped to the budget and flagged instead of passed through.
+      if (selected.length === 0) {
+        selected.push(clipToBytes(line, maxBytes));
+        truncated = true;
+      }
+      break;
     }
     const endLine = Math.max(startLine, startLine + selected.length - 1);
     return {
@@ -271,7 +292,10 @@ export class PageSourceIndexer {
       startLine,
       endLine,
       text: selected.join("\n"),
-      hasMore: endLine < allLines.length,
+      // A clipped line still holds content the caller has not seen, so it must not look like the
+      // end of the file: both signals report the window as incomplete.
+      hasMore: truncated || endLine < allLines.length,
+      ...(truncated ? { truncated: true } : {}),
     };
   }
 

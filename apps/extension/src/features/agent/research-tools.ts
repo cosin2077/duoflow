@@ -442,7 +442,7 @@ export function registerResearchTools(
             type: { type: "string", enum: ["highlight", "note"], default: "highlight" },
             color: {
               type: "string",
-              enum: ["yellow", "pink", "red", "blue", "green"],
+              enum: ["yellow", "pink", "blue", "green"],
               default: "yellow",
             },
             note: { type: "string", maxLength: 10_000 },
@@ -1097,7 +1097,12 @@ export function registerResearchTools(
           signal.throwIfAborted();
           if (captured) {
             const artifact = await dependencies.artifacts.create(
-              { kind: "screenshot", mimeType: "image/png", name: "viewport.png", blob: captured.blob },
+              {
+                kind: "screenshot",
+                mimeType: "image/png",
+                name: "viewport.png",
+                blob: captured.blob,
+              },
               signal,
             );
             const sessionId = context.sessionId ?? context.conversationId;

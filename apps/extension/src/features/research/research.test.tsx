@@ -268,7 +268,7 @@ describe("research persistence", () => {
     await annotations.create({
       pageUrl: "https://other.test/private",
       anchor: quote,
-      color: "red",
+      color: "pink",
     });
     const translation = await anchors.create({
       kind: "translation",
@@ -367,7 +367,7 @@ describe("research persistence", () => {
     await annotations.create({
       pageUrl: "https://other.test/private",
       anchor: quote,
-      color: "red",
+      color: "pink",
     });
     const router = registerResearchRoutes(new RpcRouter(), database);
 
@@ -432,6 +432,108 @@ describe("research persistence", () => {
 
     expect(removed).toMatchObject({ ok: true, value: { deleted: true } });
     await expect(service.list("https://example.test/article")).resolves.toEqual([]);
+  });
+
+  it("keeps every selectable annotation color unchanged across a store and read round trip", async () => {
+    const database = createDatabase();
+    const router = registerResearchRoutes(new RpcRouter(), database, () => 30);
+
+    for (const color of ["yellow", "pink", "blue", "green"] as const) {
+      const pageUrl = `https://example.test/${color}`;
+      const created = await router.dispatch({
+        version: 1,
+        id: createId("request"),
+        method: "research.annotation.create",
+        params: {
+          pageUrl,
+          anchor: { exact: color, prefix: "", suffix: "", start: 0, end: color.length },
+          color,
+        },
+      });
+      expect(created).toMatchObject({ ok: true, value: { color } });
+
+      const listed = await router.dispatch({
+        version: 1,
+        id: createId("request"),
+        method: "research.annotation.list",
+        params: { pageUrl },
+      });
+      expect(listed).toMatchObject({
+        ok: true,
+        value: [expect.objectContaining({ color })],
+      });
+    }
+  });
+
+  it("rejects the red swatch instead of silently downgrading it to another color", async () => {
+    const database = createDatabase();
+    const router = registerResearchRoutes(new RpcRouter(), database, () => 30);
+    const params = {
+      pageUrl: "https://example.test/red",
+      anchor: { exact: "目标", prefix: "", suffix: "", start: 0, end: 2 },
+    };
+
+    const created = await router.dispatch({
+      version: 1,
+      id: createId("request"),
+      method: "research.annotation.create",
+      params: { ...params, color: "red" },
+    });
+
+    expect(created).toMatchObject({ ok: false, error: { code: "INVALID_MESSAGE" } });
+    if (created.ok) throw new Error("red must not be accepted");
+    expect(created.error.message).toContain("yellow");
+    // Nothing was stored, so no future readback can invent a color the user never picked.
+    await expect(database.pageAnnotations.count()).resolves.toBe(0);
+
+    const blue = await router.dispatch({
+      version: 1,
+      id: createId("request"),
+      method: "research.annotation.create",
+      params: { ...params, color: "blue" },
+    });
+    expect(blue).toMatchObject({ ok: true, value: { color: "blue" } });
+    if (!blue.ok) throw new Error("blue must be accepted");
+    const id = (blue.value as { id: string }).id;
+
+    const rejectedUpdate = await router.dispatch({
+      version: 1,
+      id: createId("request"),
+      method: "research.annotation.update",
+      params: { id, pageUrl: params.pageUrl, color: "red" },
+    });
+    expect(rejectedUpdate).toMatchObject({ ok: false, error: { code: "INVALID_MESSAGE" } });
+    const stored = await router.dispatch({
+      version: 1,
+      id: createId("request"),
+      method: "research.annotation.list",
+      params: { pageUrl: params.pageUrl },
+    });
+    expect(stored).toMatchObject({ ok: true, value: [expect.objectContaining({ color: "blue" })] });
+  });
+
+  it("refuses a red write through the legacy service and reports the surviving colors", async () => {
+    const database = createDatabase();
+    const service = new AnnotationService(database, () => 10);
+    const anchor = { exact: "目标", prefix: "", suffix: "", start: 0, end: 2 };
+
+    await expect(
+      service.create({ pageUrl: "https://example.test/legacy", anchor, color: "red" }),
+    ).rejects.toMatchObject({ code: "INVALID_MESSAGE" });
+
+    const created = await service.create({
+      pageUrl: "https://example.test/legacy",
+      anchor,
+      color: "pink",
+    });
+    expect(created.color).toBe("pink");
+    await expect(
+      service.update(created.id, { color: "red" }, "https://example.test/legacy"),
+    ).rejects.toMatchObject({ code: "INVALID_MESSAGE" });
+    // Note-only edits must not rewrite a color the caller never mentioned.
+    const noted = await service.update(created.id, { note: "备注" }, "https://example.test/legacy");
+    expect(noted.color).toBe("pink");
+    expect((await database.pageAnnotations.get(created.id))?.presentation.color).toBe("pink");
   });
 
   it("retries V3 reading aids with revision checks and preserves stored content on failure", async () => {
@@ -825,6 +927,41 @@ describe("AnnotationManager", () => {
 
     expect(screen.getByRole("combobox", { name: "编辑批注颜色" })).toHaveValue("blue");
     expect(screen.getByRole("textbox", { name: "编辑批注备注" })).toHaveValue("原备注");
+  });
+
+  it("offers only the colors the annotation store can actually keep", async () => {
+    const user = userEvent.setup();
+    const annotation = AnnotationRecordSchema.parse({
+      id: createId("annotation"),
+      pageKey: "https://example.test/article",
+      anchor: { exact: "目标摘录", prefix: "", suffix: "", start: 0, end: 4 },
+      color: "blue",
+      createdAt: 1,
+      updatedAt: 1,
+    });
+    render(
+      <AnnotationManager
+        annotations={[annotation]}
+        initialAnnotationId={annotation.id}
+        onUpdate={vi.fn()}
+        onDelete={vi.fn()}
+        onClose={vi.fn()}
+      />,
+    );
+
+    const trigger = screen.getByRole("combobox", { name: "编辑批注颜色" });
+    await user.click(trigger);
+    const popup = document.querySelector(
+      `#${CSS.escape(trigger.getAttribute("aria-controls") ?? "")}`,
+    );
+    const offered = [...(popup?.querySelectorAll<HTMLElement>('[role="option"]') ?? [])].map(
+      (option) => option.dataset.value,
+    );
+
+    // A swatch the V3 store has no slot for must not be selectable at all: showing it and failing
+    // at submit time is the same defect one step later.
+    expect(offered).toEqual(["yellow", "pink", "blue", "green"]);
+    expect(offered).not.toContain("red");
   });
 });
 
