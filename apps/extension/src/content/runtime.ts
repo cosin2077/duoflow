@@ -16,6 +16,7 @@ import {
 } from "../features/agent/page-automation";
 import { installPageConsoleCaptureBridge } from "../features/page-control/cdp/console-capture";
 import { PageCommandSchema, PageControlError } from "../features/page-control/types";
+import { createAnnotationChangeHandler } from "../features/research/annotation-sync";
 import { CaptureConfigSchema } from "../features/trajectory/observations";
 import { createChromeRpcClient } from "../platform/messaging/client";
 import { RpcRouter } from "../platform/messaging/router";
@@ -174,7 +175,8 @@ export function createContentLifecycleMessageHandler(
 
 /** Chrome's Errors page prints objects as "[object Object]"; always log code + message. */
 function describeFailure(value: unknown): string {
-  if (value instanceof Error) return `${value.name}: ${value.message}${value.stack ? `\n${value.stack}` : ""}`;
+  if (value instanceof Error)
+    return `${value.name}: ${value.message}${value.stack ? `\n${value.stack}` : ""}`;
   if (value && typeof value === "object") {
     const record = value as { code?: unknown; error?: unknown; message?: unknown };
     const code = record.code === undefined ? "" : `${String(record.code)} `;
@@ -743,9 +745,15 @@ export function installContentExecutor(): InstalledContentExecutor {
       pageTools.revoke();
     }
   });
+  const onAnnotationMessage = createAnnotationChangeHandler(
+    identity.documentId,
+    () => location.href,
+    reconcilePageAnnotations,
+  );
   chrome.runtime.onMessage.addListener(onMessage);
   chrome.runtime.onMessage.addListener(onLifecycleMessage);
   chrome.runtime.onMessage.addListener(onPermissionMessage);
+  chrome.runtime.onMessage.addListener(onAnnotationMessage);
   const registration = installDocumentRegistrationLifecycle(window, () => {
     return background.call("document.register", identity).then(() => undefined);
   });
@@ -820,14 +828,22 @@ export function installContentExecutor(): InstalledContentExecutor {
         const lifecycleStarted =
           lifecycleResult.status === "fulfilled" ? lifecycleResult.value : undefined;
         if (pageResult.status === "rejected") {
-          console.warn(`[web-assist] page automation startup failed: ${describeFailure(pageResult.reason)}`);
+          console.warn(
+            `[web-assist] page automation startup failed: ${describeFailure(pageResult.reason)}`,
+          );
         } else if (pageStarted?.ok !== true && !benignStartupFailure(pageStarted)) {
-          console.warn(`[web-assist] page automation startup failed: ${describeFailure(pageStarted)}`);
+          console.warn(
+            `[web-assist] page automation startup failed: ${describeFailure(pageStarted)}`,
+          );
         }
         if (lifecycleResult.status === "rejected") {
-          console.warn(`[web-assist] lifecycle Hook startup failed: ${describeFailure(lifecycleResult.reason)}`);
+          console.warn(
+            `[web-assist] lifecycle Hook startup failed: ${describeFailure(lifecycleResult.reason)}`,
+          );
         } else if (lifecycleStarted?.ok !== true && !benignStartupFailure(lifecycleStarted)) {
-          console.warn(`[web-assist] lifecycle Hook startup failed: ${describeFailure(lifecycleStarted)}`);
+          console.warn(
+            `[web-assist] lifecycle Hook startup failed: ${describeFailure(lifecycleStarted)}`,
+          );
         }
         pageAutomationStarted = pageStarted?.ok === true || lifecycleStarted?.ok === true;
         if (pageStarted?.ok === true) {
@@ -856,6 +872,7 @@ export function installContentExecutor(): InstalledContentExecutor {
       chrome.runtime.onMessage.removeListener(onMessage);
       chrome.runtime.onMessage.removeListener(onLifecycleMessage);
       chrome.runtime.onMessage.removeListener(onPermissionMessage);
+      chrome.runtime.onMessage.removeListener(onAnnotationMessage);
       chrome.runtime.onMessage.removeListener(onConsoleFlushRequest);
       pageSiteToolRegistration.dispose();
       authorizedPageToolDigests.clear();
