@@ -870,6 +870,45 @@ describe("SettingsView", () => {
         vi.mocked(source.saveProvider).mock.calls.some(([profile]) => profile.apiKey === undefined),
       ).toBe(true),
     );
+    expect(vi.mocked(source.saveProvider).mock.lastCall?.[2]).toEqual({ clearApiKey: true });
+  });
+
+  it("clears a site-pinned API Key without clearing the global Provider key", async () => {
+    const initial = snapshot({
+      providers: {
+        profiles: [
+          {
+            id: "primary",
+            name: "主模型",
+            kind: "openai-compatible",
+            baseUrl: "https://provider.example/v1",
+            model: "agent-model",
+            translationModel: "",
+            visionModel: "",
+            contextWindow: 1_000_000,
+            maxTurns: 2_000,
+            apiKey: "global-secret",
+          },
+        ],
+        activeProfileId: "primary",
+        siteOverrides: { "docs.example.com": { apiKey: "site-secret" } },
+      },
+    });
+    const source = sourceFor(initial);
+    const user = userEvent.setup();
+    vi.spyOn(window, "confirm").mockReturnValue(true);
+    render(<OptionsApp settingsSource={source} />);
+
+    await screen.findByLabelText("API Key");
+    await user.click(screen.getByRole("button", { name: "清除 API Key" }));
+    await waitFor(() => expect(source.saveProvider).toHaveBeenCalled());
+
+    expect(vi.mocked(source.saveProvider).mock.lastCall?.[0].apiKey).toBe("global-secret");
+    expect(vi.mocked(source.saveProvider).mock.lastCall?.[1]).toEqual({
+      siteKey: "docs.example.com",
+      override: { apiKey: "" },
+    });
+    expect(vi.mocked(source.saveProvider).mock.lastCall?.[2]).toBeUndefined();
   });
 
   it("keeps an inactive site-aware provider draft pending until pin selects site scope", async () => {

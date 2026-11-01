@@ -626,6 +626,7 @@ export function SettingsView({
   const commitProvider = (
     nextEffectiveProfile: ProviderProfile,
     nextSiteOverride: ProviderSiteOverride | undefined,
+    options?: { clearApiKey?: boolean },
   ) => {
     const current = settingsRef.current;
     const activeSiteKey = siteKey;
@@ -649,7 +650,13 @@ export function SettingsView({
       if (configuration.override === undefined) delete siteOverrides[activeSiteKey];
       else siteOverrides[activeSiteKey] = configuration.override;
     }
-    const operation = settingsSource.saveProvider(configuration.profile, siteConfiguration);
+    const clearGlobalApiKey =
+      options?.clearApiKey && !Object.hasOwn(configuration.override ?? {}, "apiKey");
+    const operation = clearGlobalApiKey
+      ? settingsSource.saveProvider(configuration.profile, siteConfiguration, {
+          clearApiKey: true,
+        })
+      : settingsSource.saveProvider(configuration.profile, siteConfiguration);
     save(
       {
         ...current,
@@ -663,8 +670,8 @@ export function SettingsView({
     );
     return operation;
   };
-  const saveProviderProfile = (nextProfile: ProviderProfile) =>
-    commitProvider(nextProfile, siteOverride);
+  const saveProviderProfile = (nextProfile: ProviderProfile, options?: { clearApiKey?: boolean }) =>
+    commitProvider(nextProfile, siteOverride, options);
   const saveQuiet =
     !hasInvalidSettings &&
     saveState !== "error" &&
@@ -722,8 +729,8 @@ export function SettingsView({
             const next = agent;
             save({ ...settings, agent: next }, settingsSource.saveAgent(next));
           }}
-          onSave={(nextProfile) => {
-            return saveProviderProfile(nextProfile);
+          onSave={(nextProfile, options) => {
+            return saveProviderProfile(nextProfile, options);
           }}
         />
       </section>
