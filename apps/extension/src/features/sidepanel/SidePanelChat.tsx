@@ -103,7 +103,22 @@ function unavailablePageHint(rawUrl: string | undefined): string | undefined {
   return undefined;
 }
 
+class DraftFlushError extends Error {
+  constructor(cause: unknown) {
+    super("Conversation draft flush failed", { cause });
+  }
+}
+
+class DraftTaskCreationError extends Error {
+  constructor(cause: unknown) {
+    super("Conversation task creation failed", { cause });
+  }
+}
+
 function errorText(error: unknown, fallback: string): string {
+  if (error instanceof DraftFlushError) return "草稿保存失败，已保留原目标和输入，请重试。";
+  if (error instanceof DraftTaskCreationError)
+    return "草稿已保存，但创建任务失败；原目标和草稿均已保留，请重试。";
   const message = error instanceof Error ? error.message : "";
   if (/sender document is not registered|STALE_TARGET/i.test(message))
     return `${PAGE_CONTEXT_ERROR.summary}。${PAGE_CONTEXT_ERROR.hint}输入已保留。`;
@@ -579,10 +594,26 @@ export function SidePanelChat({
   conversationRef.current = conversationId;
   const preserveCurrentDraft = useCallback(async () => {
     const id = conversationRef.current;
-    const targetId = tabRef.current?.id;
-    const view = await draftController.flush(id);
-    if (!sessionRef.current && source && (view.draft.text || view.draft.artifactIds.length)) {
-      const created = await source.create(id);
+    const target = tabRef.current;
+    const targetId = target?.id;
+    let view: Awaited<ReturnType<ConversationDraftController["flush"]>>;
+    try {
+      view = await draftController.flush(id);
+    } catch (cause) {
+      throw new DraftFlushError(cause);
+    }
+    if (
+      !sessionRef.current &&
+      source &&
+      (view.draft.text || view.draft.artifactIds.length) &&
+      !unavailablePageHint(target?.url)
+    ) {
+      let created: AgentSessionSnapshot;
+      try {
+        created = await source.create(id);
+      } catch (cause) {
+        throw new DraftTaskCreationError(cause);
+      }
       if (conversationRef.current === id && tabRef.current?.id === targetId) {
         sessionRef.current = created;
         setSession(created);
@@ -635,9 +666,9 @@ export function SidePanelChat({
         confirmationRef.current = undefined;
         setConfirmation(undefined);
       })()
-        .catch(() => {
+        .catch((cause: unknown) => {
           if (automatic) failedFollow.current = `${previous.id}:${next.id}`;
-          setError("草稿尚未保存，已保留原任务，请重试");
+          setError(errorText(cause, "无法切换网页"));
         })
         .finally(() => {
           switchingRef.current = false;
@@ -672,8 +703,15 @@ export function SidePanelChat({
     void (async () => {
       await preserveCurrentDraft();
       const scoped = agentSource ?? (hasChrome ? createChromeAgentSource(nextTab.id) : undefined);
-      const snapshot =
-        request.kind === "open" ? await scoped?.get(request.run.id) : await scoped?.create();
+      let snapshot: AgentSessionSnapshot | undefined;
+      if (request.kind === "open") snapshot = await scoped?.get(request.run.id);
+      else if (!unavailablePageHint(nextTab.url)) {
+        try {
+          snapshot = await scoped?.create();
+        } catch (cause) {
+          throw new DraftTaskCreationError(cause);
+        }
+      }
       if (request.kind === "open" && !snapshot) throw new Error("找不到这个会话");
       let resolvedTab: FollowedTab = nextTab;
       if (request.kind === "open") {
@@ -711,7 +749,7 @@ export function SidePanelChat({
       setSession(snapshot);
       setDraftConversationId(snapshot?.conversation.id ?? newConversationId());
     })()
-      .catch((cause: unknown) => setError(errorText(cause, "草稿尚未保存，已保留原任务")))
+      .catch((cause: unknown) => setError(errorText(cause, "无法切换会话，原草稿仍保留")))
       .finally(() => setChangingTask(false));
   }, [
     agentSource,
@@ -1392,7 +1430,9 @@ export function SidePanelChat({
               setSession(snapshot);
               rememberRun(snapshot.run.id);
             })
-            .catch(() => setError("无法打开会话，原草稿已保留"))
+            .catch((cause: unknown) =>
+              setError(errorText(cause, "无法打开会话，原目标和草稿仍保留")),
+            )
             .finally(() => setChangingTask(false));
         }}
         onNewConversation={() => {
@@ -1401,7 +1441,15 @@ export function SidePanelChat({
           setChangingTask(true);
           void preserveCurrentDraft()
             .then(async () => {
-              const created = await source?.create(undefined, { reuseEmpty: true });
+              const unsupported = unavailablePageHint(tabRef.current?.url) !== undefined;
+              let created: AgentSessionSnapshot | undefined;
+              if (!unsupported) {
+                try {
+                  created = await source?.create(undefined, { reuseEmpty: true });
+                } catch (cause) {
+                  throw new DraftTaskCreationError(cause);
+                }
+              }
               if (version !== currentReadVersion.current) return;
               rememberRun(created?.run.id);
               sessionRef.current = created;
@@ -1410,7 +1458,9 @@ export function SidePanelChat({
               setDraftConversationId(created?.conversation.id ?? newConversationId());
               if (tabRef.current) setLoadRequest({ tabId: tabRef.current.id, empty: true });
             })
-            .catch(() => setError("草稿尚未保存，已保留原任务，请重试"))
+            .catch((cause: unknown) =>
+              setError(errorText(cause, "无法创建新会话，原目标和草稿仍保留")),
+            )
             .finally(() => setChangingTask(false));
         }}
         onRenameConversation={(runId, value) =>
