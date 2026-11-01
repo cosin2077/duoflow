@@ -109,7 +109,7 @@ export function ProviderForm({
 }: {
   profile?: ProviderProfile;
   agent: AgentBehaviorSettings;
-  onSave(profile: ProviderProfile): unknown;
+  onSave(profile: ProviderProfile, options?: { clearApiKey?: boolean }): unknown;
   onTest(profile: ProviderProfile): Promise<ProviderConnectionResult>;
   onAgentChange(settings: AgentBehaviorSettings): void;
   search: ServiceSettings["search"];
@@ -209,7 +209,11 @@ export function ProviderForm({
       apiKey: apiKeyDraft,
       customHeaders: JSON.stringify(profile?.customHeaders ?? {}, null, 2),
     });
-    if (!sameProfile || !sameResetSignal || (clearApiKeyRef.current && profile?.apiKey === "")) {
+    if (
+      !sameProfile ||
+      !sameResetSignal ||
+      (clearApiKeyRef.current && profile?.apiKey === undefined)
+    ) {
       clearApiKeyRef.current = false;
       setClearApiKey(false);
     }
@@ -312,6 +316,8 @@ export function ProviderForm({
     clearErrors();
     return parsed.data;
   };
+  const saveProfile = (nextProfile: ProviderProfile) =>
+    onSave(nextProfile, clearApiKeyRef.current ? { clearApiKey: true } : undefined);
   const projectPendingSiteDrafts = (candidate: ProviderProfile): ProviderProfile => {
     if (!profile || pendingSiteDraftKeysRef.current.length === 0) return candidate;
     const projected: Record<string, unknown> = { ...candidate };
@@ -326,7 +332,7 @@ export function ProviderForm({
     cancelAutoSave();
     setPendingSiteDraftKeys([]);
     const parsed = parse(values);
-    if (parsed) await onSave(parsed);
+    if (parsed) await saveProfile(parsed);
   });
   const scheduleAutoSave = () => {
     if (saveTimer.current !== undefined) window.clearTimeout(saveTimer.current);
@@ -339,7 +345,7 @@ export function ProviderForm({
       const parsed = parse(values, true);
       if (!parsed) return;
       const projected = projectPendingSiteDrafts(parsed);
-      if (!profile || !sameProviderProfile(profile, projected)) void onSave(projected);
+      if (!profile || !sameProviderProfile(profile, projected)) void saveProfile(projected);
     }, 500);
   };
   const clearProviderApiKey = () => {
@@ -386,7 +392,7 @@ export function ProviderForm({
     cancelAutoSave();
     updatePendingSiteDraft(key, false);
     const parsed = parse(getValues());
-    if (parsed) void onSave(projectPendingSiteDrafts(parsed));
+    if (parsed) void saveProfile(projectPendingSiteDrafts(parsed));
   };
   const test = async () => {
     if (testPending.current) return;
@@ -399,7 +405,7 @@ export function ProviderForm({
     try {
       const result = await onTest(parsed);
       try {
-        await onSave(parsed);
+        await saveProfile(parsed);
         setTestStatus(
           sidepanel
             ? `连接成功 · ${result.latencyMs} ms`

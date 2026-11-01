@@ -33,6 +33,7 @@ export interface SettingsSource {
   saveProvider(
     profile: ProviderProfile,
     siteConfiguration?: ProviderSiteConfiguration,
+    options?: { clearApiKey?: boolean },
   ): Promise<SettingsSnapshot>;
   savePermissions(settings: PermissionSettings): Promise<SettingsSnapshot>;
   saveAgent(settings: AgentBehaviorSettings): Promise<SettingsSnapshot>;
@@ -89,10 +90,11 @@ export const chromeSettingsSource: SettingsSource = {
     ProviderConnectionResultSchema.parse(
       await createChromeRpcClient().call("settings.provider.test", { profile }),
     ),
-  saveProvider: (profile, siteConfiguration) =>
+  saveProvider: (profile, siteConfiguration, options) =>
     callForSettings("settings.provider.save", {
       profile,
       ...(siteConfiguration === undefined ? {} : { siteConfiguration }),
+      ...(options?.clearApiKey ? { clearApiKey: true } : {}),
     }),
   savePermissions: (settings) => callForSettings("settings.permissions.save", { settings }),
   saveAgent: (settings) => callForSettings("settings.agent.save", { settings }),

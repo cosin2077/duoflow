@@ -23,6 +23,7 @@ export interface SettingsRouteStore {
   saveProviderProfile(
     profile: ProviderProfile,
     siteConfiguration?: ProviderSiteConfiguration,
+    options?: { clearApiKey?: boolean },
   ): Promise<unknown>;
   savePermissions(settings: unknown): Promise<unknown>;
   saveDomain<
@@ -59,9 +60,13 @@ export function registerSettingsRoutes<T extends RpcRouter>(
         .object({
           profile: ProviderProfileSchema,
           siteConfiguration: ProviderSiteConfigurationSchema.optional(),
+          clearApiKey: z.boolean().optional(),
         })
         .strict(),
-      ({ profile, siteConfiguration }) => settings.saveProviderProfile(profile, siteConfiguration),
+      ({ profile, siteConfiguration, clearApiKey }) =>
+        clearApiKey
+          ? settings.saveProviderProfile(profile, siteConfiguration, { clearApiKey })
+          : settings.saveProviderProfile(profile, siteConfiguration),
     )
     .register(
       "settings.permissions.save",

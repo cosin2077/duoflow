@@ -1,10 +1,10 @@
 import {
-  type PermissionDomain,
   AgentBehaviorSettingsSchema,
   CapabilitySettingsSchema,
   domainError,
   ExtensionSettingsSchema,
   PageLayoutSettingsSchema,
+  type PermissionDomain,
   type PermissionSettings,
   PermissionSettingsSchema,
   type ProviderProfile,
@@ -83,13 +83,18 @@ export async function remoteControlConnectionFingerprint(server: ServerSettings)
 function preserveProviderCredentials(
   incoming: ProviderProfile,
   stored?: ProviderProfile,
+  options: { clearApiKey?: boolean } = {},
 ): ProviderProfile {
-  const apiKey = incoming.apiKey ?? stored?.apiKey;
+  const apiKey = options.clearApiKey ? undefined : (incoming.apiKey ?? stored?.apiKey);
   const customHeaders = incoming.customHeaders ?? stored?.customHeaders;
+  const profile: Record<string, unknown> = { ...incoming };
+  if (options.clearApiKey) delete profile.apiKey;
+  else if (apiKey === undefined) delete profile.apiKey;
+  else profile.apiKey = apiKey;
+  if (customHeaders === undefined) delete profile.customHeaders;
+  else profile.customHeaders = customHeaders;
   return ProviderProfileSchema.parse({
-    ...incoming,
-    ...(apiKey === undefined ? {} : { apiKey }),
-    ...(customHeaders === undefined ? {} : { customHeaders }),
+    ...profile,
   });
 }
 
@@ -186,6 +191,7 @@ export class SettingsStore {
   async saveProviderProfile(
     input: unknown,
     siteConfiguration?: ProviderSiteConfiguration,
+    options: { clearApiKey?: boolean } = {},
   ): Promise<SettingsSnapshot> {
     const incoming = ProviderProfileSchema.parse(input);
     const siteKey = siteConfiguration?.siteKey.trim();
@@ -198,7 +204,7 @@ export class SettingsStore {
         : ProviderSiteOverrideSchema.parse(siteConfiguration.override);
     return this.updateSnapshot((current) => {
       const stored = current.providers.profiles.find((profile) => profile.id === incoming.id);
-      const profile = preserveProviderCredentials(incoming, stored);
+      const profile = preserveProviderCredentials(incoming, stored, options);
       const profiles = current.providers.profiles.filter(
         (candidate) => candidate.id !== profile.id,
       );

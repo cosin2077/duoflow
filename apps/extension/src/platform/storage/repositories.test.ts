@@ -12,6 +12,8 @@ import {
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 
+import { registerSettingsRoutes } from "../../features/settings/routes";
+import { RpcRouter } from "../messaging/router";
 import { type StoredArtifact, WebAssistDatabase } from "./database";
 import {
   ArtifactRepository,
@@ -911,6 +913,70 @@ describe("SettingsStore", () => {
         profiles: [{ id: "primary", name: "更新后的模型", apiKey: "stored-secret" }],
       },
       permissions: { enhancedControl: { enabled: false } },
+    });
+  });
+
+  it("clears a global provider API key only when the save route explicitly requests it", async () => {
+    const storage = createStorageArea();
+    const settings = new SettingsStore(storage);
+    const profile = ProviderProfileSchema.parse({
+      id: "primary",
+      name: "主模型",
+      kind: "openai-compatible",
+      baseUrl: "https://provider.example/v1",
+      model: "agent-model",
+      apiKey: "configured-key",
+    });
+    await settings.saveProviderProfile(profile);
+
+    const router = registerSettingsRoutes(new RpcRouter(), settings, {
+      countConversations: async () => 0,
+      testProvider: async () => ({ latencyMs: 1 }),
+      loadContext: async () => ({}),
+    });
+    const clearResponse = await router.dispatch({
+      version: 1,
+      id: createId("request"),
+      method: "settings.provider.save",
+      params: {
+        profile,
+        clearApiKey: true,
+        siteConfiguration: {
+          siteKey: "docs.example.com",
+          override: { apiKey: "" },
+        },
+      },
+    });
+
+    expect(clearResponse).toMatchObject({ ok: true });
+    const reloaded = await new SettingsStore(storage).getSnapshot();
+    expect(reloaded.providers.profiles[0]).not.toHaveProperty("apiKey");
+    expect(reloaded.providers.siteOverrides["docs.example.com"]).toEqual({ apiKey: "" });
+
+    await router.dispatch({
+      version: 1,
+      id: createId("request"),
+      method: "settings.provider.save",
+      params: {
+        profile: { ...profile, apiKey: "legacy-preserved-key" },
+      },
+    });
+    await router.dispatch({
+      version: 1,
+      id: createId("request"),
+      method: "settings.provider.save",
+      params: {
+        profile: {
+          id: profile.id,
+          name: "更新后的模型",
+          kind: profile.kind,
+          baseUrl: profile.baseUrl,
+          model: profile.model,
+        },
+      },
+    });
+    await expect(new SettingsStore(storage).getSnapshot()).resolves.toMatchObject({
+      providers: { profiles: [{ id: "primary", apiKey: "legacy-preserved-key" }] },
     });
   });
 
