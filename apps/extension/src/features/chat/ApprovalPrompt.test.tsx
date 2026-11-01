@@ -64,7 +64,7 @@ it("presents a custom tool approval in plain language and keeps enums and JSON i
   const primaryCopy = approval.cloneNode(true) as HTMLElement;
   primaryCopy.querySelector(".wa-approval-technical")?.remove();
   expect(within(approval).getByText("运行工具 review_constant")).toBeVisible();
-  expect(within(approval).getByText("当前网页 · 重要操作")).toBeVisible();
+  expect(within(approval).getByText("当前网页 · 极高风险")).toBeVisible();
   expect(within(approval).getByText(/可能对页面、文件或外部服务造成影响/u)).toBeVisible();
   expect(primaryCopy).not.toHaveTextContent("critical");
   expect(primaryCopy).not.toHaveTextContent("external-write");

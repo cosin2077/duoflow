@@ -912,6 +912,52 @@ describe("SettingsView", () => {
     expect(vi.mocked(source.saveProvider).mock.lastCall?.[2]).toEqual({ clearApiKey: true });
   });
 
+  it("retains explicit API Key clearing when a failed save is retried", async () => {
+    const initial = snapshot({
+      providers: {
+        profiles: [
+          {
+            id: "primary",
+            name: "主模型",
+            kind: "openai-compatible",
+            baseUrl: "https://provider.example/v1",
+            model: "agent-model",
+            apiKey: "synthetic-old-key",
+          },
+        ],
+        activeProfileId: "primary",
+        siteOverrides: {},
+      },
+    });
+    const source = sourceFor(initial);
+    const persist = vi.mocked(source.saveProvider).getMockImplementation();
+    vi.mocked(source.saveProvider).mockRejectedValueOnce(new Error("temporary storage failure"));
+    vi.mocked(source.saveProvider).mockImplementationOnce(async (profile, site, options) => {
+      if (!persist) throw new Error("missing persistence mock");
+      // Preserve omitted credentials just as the real storage route does.
+      return persist(
+        {
+          ...profile,
+          apiKey: options?.clearApiKey ? undefined : initial.providers.profiles[0]?.apiKey,
+        },
+        site,
+        options,
+      );
+    });
+    vi.spyOn(window, "confirm").mockReturnValue(true);
+    const user = userEvent.setup();
+    render(<OptionsApp settingsSource={source} />);
+    await screen.findByLabelText("API Key");
+    await user.click(screen.getByRole("button", { name: "清除 API Key" }));
+    const retry = await screen.findByRole("button", { name: "重试", exact: true });
+    await user.click(retry);
+    await waitFor(() => expect(source.saveProvider).toHaveBeenCalledTimes(2));
+    expect(vi.mocked(source.saveProvider).mock.lastCall?.[2]).toEqual({ clearApiKey: true });
+    await waitFor(() =>
+      expect(screen.getByLabelText("API Key")).toHaveAttribute("placeholder", "未配置"),
+    );
+  });
+
   it("clears a site-pinned API Key without clearing the global Provider key", async () => {
     const initial = snapshot({
       providers: {

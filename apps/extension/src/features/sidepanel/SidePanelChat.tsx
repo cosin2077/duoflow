@@ -1242,7 +1242,7 @@ export function SidePanelChat({
       ? "在侧栏继续"
       : "在页面继续";
   const continueElsewhere = () => {
-    if (!source || editorStatus.current.busy) return;
+    if (!source || editorStatus.current.busy || unavailablePageHint(targetRef.current?.url)) return;
     setStartingHandoff(true);
     setError(undefined);
     if (handoff.connectionLost || !handoff.connected) {
@@ -1398,7 +1398,9 @@ export function SidePanelChat({
               onReconnectEditor: handoff.reconnect,
             }
           : {})}
-        {...(handoff.available ? { continueLabel, onContinueElsewhere: continueElsewhere } : {})}
+        {...(handoff.available && !pageUnavailableHint
+          ? { continueLabel, onContinueElsewhere: continueElsewhere }
+          : {})}
         title={title}
         messages={session?.messages ?? []}
         status={session?.run.status ?? "created"}

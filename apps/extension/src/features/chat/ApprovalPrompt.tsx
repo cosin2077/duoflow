@@ -34,7 +34,7 @@ function approvalRiskLabel(risk: ToolCall["capability"]["risk"]): string {
     low: "低风险",
     medium: "中风险",
     high: "高风险",
-    critical: "重要操作",
+    critical: "极高风险",
   }[risk];
 }
 

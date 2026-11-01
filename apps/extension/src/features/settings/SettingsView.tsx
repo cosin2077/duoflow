@@ -393,6 +393,7 @@ export function SettingsView({
     optimistic: SettingsSnapshot,
     operation: Promise<SettingsSnapshot>,
     syncAdvanced = false,
+    retryOperation?: () => Promise<SettingsSnapshot>,
   ) => {
     const parsed = SettingsSnapshotSchema.safeParse(optimistic);
     if (!parsed.success) {
@@ -510,6 +511,7 @@ export function SettingsView({
         setSaveState("error");
         setError(cause instanceof Error ? cause.message : "设置保存失败");
         const retrySave = () => {
+          if (retryOperation) return retryOperation();
           if (JSON.stringify(previous.providers) !== JSON.stringify(optimistic.providers)) {
             const changedProfile = optimistic.providers.profiles.find((candidate) => {
               const prior = previous.providers.profiles.find((item) => item.id === candidate.id);
@@ -652,11 +654,13 @@ export function SettingsView({
     }
     const clearGlobalApiKey =
       options?.clearApiKey && !Object.hasOwn(configuration.override ?? {}, "apiKey");
-    const operation = clearGlobalApiKey
-      ? settingsSource.saveProvider(configuration.profile, siteConfiguration, {
-          clearApiKey: true,
-        })
-      : settingsSource.saveProvider(configuration.profile, siteConfiguration);
+    const persistProvider = () =>
+      clearGlobalApiKey
+        ? settingsSource.saveProvider(configuration.profile, siteConfiguration, {
+            clearApiKey: true,
+          })
+        : settingsSource.saveProvider(configuration.profile, siteConfiguration);
+    const operation = persistProvider();
     save(
       {
         ...current,
@@ -667,6 +671,8 @@ export function SettingsView({
         },
       },
       operation,
+      false,
+      persistProvider,
     );
     return operation;
   };
