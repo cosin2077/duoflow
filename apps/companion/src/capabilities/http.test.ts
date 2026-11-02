@@ -55,6 +55,32 @@ const ENCODERS = [
 const COMPRESSED_PAYLOAD = "hello compressed world ".repeat(40);
 
 describe("HttpCapability", () => {
+  it.each([204, 205, 304])("constructs a null body for status %i", async (status) => {
+    const port = await listen((_request, response) => {
+      response.writeHead(status);
+      response.end();
+    });
+    const response = await requestPinnedAddress(new URL(`http://fixture.test:${port}/`), {
+      redirect: "manual",
+      signal: AbortSignal.timeout(2000),
+      addresses: [{ address: "127.0.0.1", family: 4 }],
+    });
+    expect(response.status).toBe(status);
+    expect(response.body).toBeNull();
+  });
+
+  it.each([
+    "http://[2001:0:808:808:0:0:80ff:fffe]/",
+    "http://[2001:0:7f00:1:0:0:f7f7:f7f7]/",
+    "http://[2001:4860:0:0:0:5efe:7f00:1]/",
+    "http://[2001:4860:0:0:200:5efe:a9fe:a9fe]/",
+  ])("rejects private IPv4 embedded in transition address %s", async (url) => {
+    const transport = vi.fn<HttpTransport>();
+    await expect(capability(transport).fetch({ url })).rejects.toMatchObject({
+      code: "PERMISSION_DENIED",
+    });
+    expect(transport).not.toHaveBeenCalled();
+  });
   it("fetches bounded public text without following redirects", async () => {
     const fetchImpl = vi.fn<HttpTransport>(
       async () =>
@@ -117,6 +143,8 @@ describe("HttpCapability", () => {
 
   // 边界另一侧：区间写宽（例如把 100.64/10 写成 100/8、198.18/15 写成 198/8）会误伤公网地址。
   it.each([
+    ["public Teredo", "http://[2001:0:808:808::f7f7:f7f7]/"],
+    ["public ISATAP", "http://[2001:4860::5efe:808:808]/"],
     ["below CGNAT", "http://100.63.255.255/"],
     ["above CGNAT", "http://100.128.0.0/"],
     ["below benchmark", "http://198.17.255.255/"],
