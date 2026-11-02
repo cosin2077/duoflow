@@ -510,14 +510,6 @@ function assertWebPageTargetTab(
 export function createAgentMessageHandler(options: AgentMessageHandlerOptions) {
   return async (rawInput: unknown, rawSender: AgentMessageSender): Promise<RpcResponse> => {
     const routed = applySidePanelTarget(rawInput, rawSender, options.extensionId);
-    // A rewritten sender is a new object; every non-retargeting branch returns rawSender itself.
-    if (routed.sender !== rawSender) {
-      const targetTabId = routed.sender.tab?.id;
-      const lookup = options.resolveTargetTab ?? defaultTargetTabLookup();
-      if (targetTabId !== undefined && lookup) {
-        assertWebPageTargetTab(await lookup(targetTabId), targetTabId);
-      }
-    }
     const { input, sender } = routed;
     const parsedRequest = RpcRequestSchema.safeParse(input);
     if (!parsedRequest.success) {
@@ -525,6 +517,15 @@ export function createAgentMessageHandler(options: AgentMessageHandlerOptions) {
     }
     const request = parsedRequest.data;
     try {
+      // Target denials must use the same correlated RPC error envelope as route errors.
+      // A rewritten sender is a new object; other branches return rawSender itself.
+      if (routed.sender !== rawSender) {
+        const targetTabId = routed.sender.tab?.id;
+        const lookup = options.resolveTargetTab ?? defaultTargetTabLookup();
+        if (targetTabId !== undefined && lookup) {
+          assertWebPageTargetTab(await lookup(targetTabId), targetTabId);
+        }
+      }
       const trustedPage = isTrustedExtensionPage(rawSender, options.extensionId);
       if (request.method === "agent.approval.view") {
         const report = ApprovalViewSchema.parse(request.params);

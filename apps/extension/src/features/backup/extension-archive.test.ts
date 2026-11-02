@@ -385,88 +385,116 @@ describe("extension archive", () => {
     await expect(database.restoreSnapshots.get("pending")).resolves.toBeUndefined();
   });
 
-  it("round-trips page automation rules and lifecycle hooks", async () => {
-    const database = new WebAssistDatabase(`archive-${crypto.randomUUID()}`);
-    databases.push(database);
-    const pageRule = {
-      schemaVersion: 1 as const,
-      id: "hide_banner",
-      name: "Hide banner",
-      scope: { origins: ["https://archive.example"], paths: ["/*"] },
-      triggers: ["dom_ready" as const],
-      match: { selectors: [".banner"] },
-      action: { type: "hide" as const },
-      options: { maxMatches: 100, debounceMs: 200, oncePerDocument: false },
-      enabled: true,
-      revision: 1,
-      createdAt: 1,
-      updatedAt: 1,
-    };
-    const lifecycleHook = {
-      schemaVersion: 1 as const,
-      id: "mark_page",
-      name: "Mark page",
-      scope: "global" as const,
-      triggers: ["dom_ready" as const],
-      source: "() => document.title",
-      options: { debounceMs: 200, timeoutMs: 10_000, maxRunsPerDocument: 100 },
-      enabled: true,
-      revision: 1,
-      createdAt: 1,
-      updatedAt: 1,
-    };
-    let pageRules: unknown[] = [pageRule];
-    const callable = {
-      ...lifecycleHook,
-      id: "callable_check",
-      type: "callable",
-      name: "Check status",
-      triggers: [],
-      description: "Returns status",
-      parameters: {
-        type: "object",
-        properties: { id: { type: "string" } },
-        required: ["id"],
-        additionalProperties: false,
-      },
-      source: "async(args)=>({id:args.id,status:'done'})",
-    };
-    let hooks: unknown[] = [lifecycleHook, callable];
-    const runtimeState = {
-      loadPageAutomations: async () => pageRules,
-      savePageAutomations: async (value: unknown[]) => {
-        pageRules = value;
-      },
-      loadLifecycleHooks: async () => hooks,
-      saveLifecycleHooks: async (value: unknown[]) => {
-        hooks = value;
-      },
-      approveLifecycleHookRestore: async () => true,
-    };
-    const bundle = await createExtensionArchive(database, settings, undefined, Date.now(), {
-      runtimeState,
-    });
-    const validated = await validateArchiveBundle(bundle.manifest, async (hash) =>
-      bundle.chunks.get(hash),
-    );
-    expect(validated.globals).toMatchObject({
-      pageAutomations: [expect.objectContaining(pageRule)],
-      lifecycleHooks: [expect.objectContaining(lifecycleHook), expect.objectContaining(callable)],
-    });
-    pageRules = [];
-    hooks = [];
-    await restoreExtensionArchive(
-      database,
-      { getSnapshot: async () => settings, replaceSnapshot: async (value) => value },
-      bundle,
-      { runtimeState },
-    );
-    expect(pageRules).toEqual([expect.objectContaining(pageRule)]);
-    expect(hooks).toEqual([
-      expect.objectContaining(lifecycleHook),
-      expect.objectContaining(callable),
-    ]);
-  });
+  it.each([true, false])(
+    "restores declarative rules but skips executable hooks (runtime=%s)",
+    async (hasRuntime) => {
+      const database = new WebAssistDatabase(`archive-${crypto.randomUUID()}`);
+      databases.push(database);
+      const pageRule = {
+        schemaVersion: 1 as const,
+        id: "hide_banner",
+        name: "Hide banner",
+        scope: { origins: ["https://archive.example"], paths: ["/*"] },
+        triggers: ["dom_ready" as const],
+        match: { selectors: [".banner"] },
+        action: { type: "hide" as const },
+        options: { maxMatches: 100, debounceMs: 200, oncePerDocument: false },
+        enabled: true,
+        revision: 1,
+        createdAt: 1,
+        updatedAt: 1,
+      };
+      const lifecycleHook = {
+        schemaVersion: 1 as const,
+        id: "mark_page",
+        name: "Mark page",
+        scope: "global" as const,
+        triggers: ["dom_ready" as const],
+        source: "() => document.title",
+        options: { debounceMs: 200, timeoutMs: 10_000, maxRunsPerDocument: 100 },
+        enabled: true,
+        revision: 1,
+        createdAt: 1,
+        updatedAt: 1,
+      };
+      let pageRules: unknown[] = [pageRule];
+      const callable = {
+        ...lifecycleHook,
+        id: "callable_check",
+        type: "callable",
+        name: "Check status",
+        triggers: [],
+        description: "Returns status",
+        parameters: {
+          type: "object",
+          properties: { id: { type: "string" } },
+          required: ["id"],
+          additionalProperties: false,
+        },
+        source: "async(args)=>({id:args.id,status:'done'})",
+      };
+      let hooks: unknown[] = [lifecycleHook, callable];
+      const runtimeState = {
+        loadPageAutomations: async () => pageRules,
+        savePageAutomations: async (value: unknown[]) => {
+          pageRules = value;
+        },
+        loadLifecycleHooks: async () => hooks,
+        saveLifecycleHooks: vi.fn(async (value: unknown[]) => {
+          hooks = value;
+        }),
+        approveLifecycleHookRestore: vi.fn(async () => true),
+      };
+      const bundle = await createExtensionArchive(database, settings, undefined, Date.now(), {
+        runtimeState,
+      });
+      const validated = await validateArchiveBundle(bundle.manifest, async (hash) =>
+        bundle.chunks.get(hash),
+      );
+      expect(validated.globals).toMatchObject({
+        pageAutomations: [expect.objectContaining(pageRule)],
+        lifecycleHooks: [expect.objectContaining(lifecycleHook), expect.objectContaining(callable)],
+      });
+      pageRules = [];
+      const localHooks = [{ ...lifecycleHook, id: "local_hook", source: "() => 'local'" }];
+      hooks = localHooks;
+      const result = await restoreExtensionArchive(
+        database,
+        { getSnapshot: async () => settings, replaceSnapshot: async (value) => value },
+        bundle,
+        hasRuntime ? { runtimeState } : {},
+      );
+      expect(result.skipped).toContain("lifecycleHooks");
+      expect(pageRules).toEqual(hasRuntime ? [expect.objectContaining(pageRule)] : []);
+      expect(hooks).toBe(localHooks);
+      expect(runtimeState.saveLifecycleHooks).not.toHaveBeenCalled();
+      expect(runtimeState.approveLifecycleHookRestore).not.toHaveBeenCalled();
+
+      // pageAutomations can only hide/remove selected elements. A script field must
+      // fail validation rather than smuggling source through this remaining importer.
+      const chunks = new Map(bundle.chunks);
+      const globals = await createArchivePart(
+        {
+          ...validated.globals,
+          pageAutomations: [{ ...pageRule, source: "() => 'incoming-script'" }],
+        },
+        chunks,
+      );
+      await expect(
+        restoreExtensionArchive(
+          database,
+          { getSnapshot: async () => settings, replaceSnapshot: async (value) => value },
+          { manifest: { ...bundle.manifest, globals }, chunks },
+          { runtimeState },
+        ),
+      ).rejects.toMatchObject({
+        code: "INVALID_CONFIGURATION",
+        message: expect.stringContaining("页面自动化规则 归档格式无效"),
+      });
+      expect(hooks).toBe(localHooks);
+      expect(runtimeState.saveLifecycleHooks).not.toHaveBeenCalled();
+    },
+  );
 
   it("includes a conversation whose page record has an origin even without a run", async () => {
     const database = new WebAssistDatabase(`archive-${crypto.randomUUID()}`);

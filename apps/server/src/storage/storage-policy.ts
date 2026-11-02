@@ -227,7 +227,12 @@ export class StoragePolicy {
   withMaintenance<T>(maintenance: () => Promise<T>): Promise<T> {
     const operation = this.#writeQueue.then(async () => {
       await this.initialize();
-      return maintenance();
+      try {
+        return await maintenance();
+      } finally {
+        // A successful or partially failed deletion changes the cached usage baseline.
+        this.#usageKnown = false;
+      }
     });
     this.#writeQueue = operation.catch(() => undefined);
     return operation;
