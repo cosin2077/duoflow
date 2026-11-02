@@ -167,7 +167,7 @@ export class ToolDiscoveryService {
       .slice(0, args.limit);
     const grants = Object.fromEntries(
       await Promise.all(
-        definitions.map(async (definition) => [
+        (relaxed ? [] : definitions).map(async (definition) => [
           definition.name,
           await toolDefinitionDigest(definition),
         ]),
@@ -192,7 +192,7 @@ export class ToolDiscoveryService {
       count: definitions.length,
       matched: !relaxed,
       instruction: relaxed
-        ? "没有工具命中当前用词，这里按名称列出可用工具；请换用工具名或更常见的关键词再次搜索。按完整参数定义调用 call_tool；审批、权限与取消规则仍按真实目标工具执行。"
+        ? "没有工具命中当前用词，这里按名称列出候选工具，尚未授权调用；请用目标工具的准确名称再次搜索后再调用 call_tool。"
         : "按完整参数定义调用 call_tool；审批、权限与取消规则仍按真实目标工具执行。",
     };
   }

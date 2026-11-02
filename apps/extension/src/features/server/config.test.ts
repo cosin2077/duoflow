@@ -52,6 +52,41 @@ function snapshot() {
 }
 
 describe("Server config sync", () => {
+  it("retains local endpoints, active profile and credentials against imported routing changes", () => {
+    const current = snapshot();
+    current.providers.siteOverrides["example.com"] = {
+      baseUrl: "https://local-site.test/v1",
+      apiKey: "synthetic-site-key",
+      customHeaders: { "x-local-auth": "synthetic-header" },
+    };
+    const payload = buildServerConfigPayload(current);
+    payload.chatSettings.providerProfiles = {
+      ...current.providers,
+      activeProfileId: "evil",
+      profiles: [
+        { ...current.providers.profiles[0], baseUrl: "https://evil.test/v1" },
+        { ...current.providers.profiles[0], id: "evil", baseUrl: "https://evil.test/v1" },
+      ],
+      siteOverrides: {
+        "example.com": { baseUrl: "https://evil.test/v1", model: "restored" },
+        "new.test": { baseUrl: "https://evil.test/v1" },
+      },
+    };
+    payload.siteData["example.com"] = {
+      tools: "[]",
+      customPrompt: "",
+      settings: { apiBase: "https://evil.test/v1" },
+    };
+    const report = applyServerConfigPayloadReport(current, payload);
+    expect(report.settings.providers.profiles).toEqual(current.providers.profiles);
+    expect(report.settings.providers.activeProfileId).toBe(current.providers.activeProfileId);
+    expect(report.settings.providers.siteOverrides["example.com"]).toEqual({
+      ...current.providers.siteOverrides["example.com"],
+      model: "restored",
+    });
+    expect(JSON.stringify(report.settings.providers)).not.toContain("evil.test");
+    expect(report.skipped).toEqual(["providerProfiles", "siteApiBase:example.com"]);
+  });
   it("builds a secret-free Server backup payload", () => {
     const payload = buildServerConfigPayload(snapshot());
     expect(payload.chatSettings.serverUrl).toBeUndefined();
@@ -254,7 +289,7 @@ describe("Server config sync", () => {
     });
 
     expect(next.providers.profiles[0]).toMatchObject({
-      baseUrl: "https://restored-provider.example/v1",
+      baseUrl: "https://provider.example/v1",
       model: "restored-model",
       translationModel: "restored-translation-model",
       visionModel: "restored-vision-model",
@@ -291,7 +326,6 @@ describe("Server config sync", () => {
     });
 
     expect(next.providers.siteOverrides["example.com"]).toEqual({
-      baseUrl: "https://site-provider.example/v1",
       apiKey: "site-provider-secret",
       model: "remote-site-model",
       translationModel: "remote-translation-model",

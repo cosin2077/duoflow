@@ -63,7 +63,7 @@ export interface DriveBackupDependencies {
   savePassphrase(passphrase: string): Promise<void>;
   clearPassphrase(): Promise<void>;
   createArchive?(): Promise<ExtensionArchiveBundle>;
-  restoreArchive?(bundle: ExtensionArchiveBundle): Promise<void>;
+  restoreArchive?(bundle: ExtensionArchiveBundle): Promise<{ skipped: string[] }>;
   archiveAdapter?(clientId: string): ArchiveAdapter;
   agentStorageAdapter?(clientId: string): AgentStorageAdapter;
   getAgentStorage?(): AgentStorageService | undefined;
@@ -170,7 +170,10 @@ export class DriveBackupService {
     return manifests.map(summarizeArchive);
   }
 
-  async archiveRestore(id: string, sourceId?: string): Promise<{ restored: true }> {
+  async archiveRestore(
+    id: string,
+    sourceId?: string,
+  ): Promise<{ restored: true; skipped: string[] }> {
     const { clientId } = await this.requireConfiguration();
     await this.requireConnected(clientId);
     if (!this.dependencies.archiveAdapter || !this.dependencies.restoreArchive) {
@@ -179,8 +182,8 @@ export class DriveBackupService {
     const bundle = await downloadArchive(this.dependencies.archiveAdapter(clientId), id, {
       ...(sourceId === undefined ? {} : { sourceId }),
     });
-    await this.dependencies.restoreArchive(bundle);
-    return { restored: true };
+    const result = await this.dependencies.restoreArchive(bundle);
+    return { restored: true, skipped: result?.skipped ?? [] };
   }
 
   async createAgentStorageAdapter(): Promise<AgentStorageAdapter> {
@@ -337,7 +340,7 @@ export function createChromeDriveBackupService(
       const agentStorage = getAgentStorage?.();
       const fileSystem = getFileSystem?.();
       const runtimeState = getArchiveRuntimeState?.();
-      await restoreExtensionArchive(database, settings, bundle, {
+      return restoreExtensionArchive(database, settings, bundle, {
         ...(agentStorage === undefined ? {} : { agentStorage }),
         ...(fileSystem === undefined ? {} : { fileSystem }),
         ...(runtimeState === undefined ? {} : { runtimeState }),

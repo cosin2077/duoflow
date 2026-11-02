@@ -126,6 +126,13 @@ function isPrivateAddress(address: string): boolean {
   if (g0 === 0x64 && g1 === 0xff9b && g2 === 1) return true;
   // 2002::/16 6to4 内嵌 IPv4
   if (g0 === 0x2002) return isPrivateIpv4(embeddedIpv4(g1, g2));
+  // Teredo 同时携带服务器 IPv4 与取反的客户端 IPv4。
+  if (g0 === 0x2001 && g1 === 0)
+    return (
+      isPrivateIpv4(embeddedIpv4(g2, g3)) || isPrivateIpv4(embeddedIpv4(g6 ^ 0xffff, g7 ^ 0xffff))
+    );
+  // ISATAP 接口标识符为 0000:5efe 或 0200:5efe + IPv4。
+  if ((g4 === 0 || g4 === 0x200) && g5 === 0x5efe) return isPrivateIpv4(embeddedIpv4(g6, g7));
   return false;
 }
 
@@ -263,7 +270,7 @@ export async function requestPinnedAddress(
     if (typeof header === "string") headers.set(name, header);
     else if (Array.isArray(header)) for (const item of header) headers.append(name, item);
   }
-  if (status === 204 || status === 205) {
+  if (status === 204 || status === 205 || status === 304) {
     response.destroy();
     return new Response(null, { status, headers });
   }
