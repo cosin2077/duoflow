@@ -5,6 +5,27 @@ import path from "node:path";
 import test from "node:test";
 import { StoragePolicy } from "../../src/storage/storage-policy.js";
 
+for (const partialFailure of [false, true]) {
+  test(`maintenance invalidates cached usage after deleting files (failure=${partialFailure})`, async (t) => {
+    const root = await mkdtemp(path.join(tmpdir(), "wa-maintenance-usage-"));
+    t.after(() => rm(root, { recursive: true, force: true }));
+    const target = path.join(root, "data.txt");
+    const policy = new StoragePolicy({ root, quotaBytes: 8, usageRecheckIntervalMs: 60_000 });
+    await policy.withWrite(target, 8, () => writeFile(target, "12345678"));
+    assert.equal(await policy.usageBytes(), 8);
+    const maintenance = policy.withMaintenance(async () => {
+      await rm(target);
+      if (partialFailure) throw new Error("maintenance interrupted after deletion");
+      return "deleted";
+    });
+    if (partialFailure) await assert.rejects(maintenance, /maintenance interrupted/);
+    else assert.equal(await maintenance, "deleted");
+    assert.equal(await policy.usageBytes(), 0);
+    await policy.withWrite(target, 8, () => writeFile(target, "abcdefgh"));
+    assert.equal(await policy.usageBytes(), 8);
+  });
+}
+
 test("StoragePolicy 以替换后的投影大小判断配额", async (t) => {
   const root = await mkdtemp(path.join(tmpdir(), "wa-storage-quota-"));
   t.after(() => rm(root, { recursive: true, force: true }));

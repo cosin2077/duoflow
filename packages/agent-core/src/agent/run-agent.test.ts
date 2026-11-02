@@ -2134,7 +2134,15 @@ describe("runAgent", () => {
   });
 
   it("wraps an exhausted retry failure instead of rewriting the shared error", async () => {
-    const failure = new ProviderStreamError("PROVIDER_ERROR", "upstream exploded", true);
+    const failure = Object.freeze(
+      new ProviderStreamError("PROVIDER_ERROR", "upstream exploded", true, undefined, {
+        status: 503,
+        providerCode: "upstream_unavailable",
+        provider: "fixture-provider",
+        requestId: "fixture-request",
+        providerDetails: { attempts: 2 },
+      }),
+    );
     const originalMessage = failure.message;
     const provider: ModelProvider = {
       profile: new FixtureProvider([]).profile,
@@ -2161,10 +2169,18 @@ describe("runAgent", () => {
     }).catch((error: unknown) => error);
 
     expect(failure.message).toBe(originalMessage);
-    expect(rejection).toBeInstanceOf(Error);
+    expect(rejection).toBeInstanceOf(ProviderStreamError);
     expect((rejection as Error).message).toContain("已重试 1 次后仍失败");
     expect((rejection as Error).cause).toBe(failure);
-    expect(rejection).toMatchObject({ retryAttempts: 1, retryable: true });
+    expect(rejection).toMatchObject({
+      retryAttempts: 1,
+      retryable: true,
+      status: 503,
+      providerCode: "upstream_unavailable",
+      provider: "fixture-provider",
+      requestId: "fixture-request",
+      providerDetails: { attempts: 2 },
+    });
   });
 
   it("does not replay OpenAI-compatible partial text after clean EOF", async () => {

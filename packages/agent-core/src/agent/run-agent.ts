@@ -47,9 +47,14 @@ const modelClearTimeout = globalThis.clearTimeout.bind(globalThis);
  */
 function withRetryAttempts(error: unknown, retryAttempts: number): unknown {
   if (!(error instanceof Error)) return error;
-  const wrapped = new Error(`${error.message}（已重试 ${retryAttempts} 次后仍失败）`, {
-    cause: error,
-  });
+  const message = `${error.message}（已重试 ${retryAttempts} 次后仍失败）`;
+  const wrapped =
+    error instanceof ProviderStreamError
+      ? Object.assign(
+          new ProviderStreamError(error.code, message, error.retryable, error.timeoutPhase, error),
+          { cause: error },
+        )
+      : new Error(message, { cause: error });
   wrapped.name = error.name;
   Object.assign(wrapped, { retryAttempts });
   for (const key of [

@@ -833,13 +833,6 @@ export default defineBackground(() => {
         ? stored[LIFECYCLE_HOOK_STORAGE_KEY]
         : [];
     },
-    async saveLifecycleHooks(hooks: unknown[]) {
-      await scriptStore.update(() => hooks);
-    },
-    // The settings surface already asks for explicit archive overwrite confirmation.
-    async approveLifecycleHookRestore() {
-      return true;
-    },
   };
   const drive = createChromeDriveBackupService(
     database,
