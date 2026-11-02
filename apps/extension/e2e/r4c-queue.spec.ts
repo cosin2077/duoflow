@@ -101,8 +101,16 @@ test("sidepanel persists queue edits and keyboard/drag reordering, preserves que
     }) as typeof chrome.runtime.connect;
   });
   const panel = await extension.openExtensionPage("sidepanel.html");
+  expect(
+    await panel.evaluate(
+      async () => (await chrome.tabs.query({ active: true, currentWindow: true }))[0]?.url,
+    ),
+  ).toBe(page.url());
   await page.bringToFront();
   await panel.setViewportSize({ width: 360, height: 760 });
+  await expect(panel.getByRole("button", { name: "切换到当前网页" })).toContainText(
+    await page.title(),
+  );
   const input = panel.locator(".wa-composer textarea");
   const take = panel.getByRole("button", { name: "在这里继续" });
   if (await take.isVisible()) await take.click();

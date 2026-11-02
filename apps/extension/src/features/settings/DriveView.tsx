@@ -349,7 +349,7 @@ export function DriveView({
                     onClick={() => {
                       if (
                         !window.confirm(
-                          `将恢复 ${archive.sites} 个站点、${archive.counts.conversations} 个会话、${archive.counts.annotations} 个标注和 ${archive.counts.attachments} 个附件，并覆盖本地数据。确认继续？`,
+                          `将恢复 ${archive.sites} 个站点、${archive.counts.conversations} 个会话、${archive.counts.annotations} 个标注和 ${archive.counts.attachments} 个附件，并覆盖本地数据。归档中的生命周期 Hook 和自定义工具脚本不会导入。确认继续？`,
                         )
                       )
                         return;
@@ -549,7 +549,7 @@ export function DriveView({
                 if (!archive) return;
                 if (
                   !window.confirm(
-                    `将恢复 ${archive.sites} 个站点、${archive.counts.conversations} 个会话、${archive.counts.annotations} 个标注和 ${archive.counts.attachments} 个附件，并覆盖本地数据。确认继续？`,
+                    `将恢复 ${archive.sites} 个站点、${archive.counts.conversations} 个会话、${archive.counts.annotations} 个标注和 ${archive.counts.attachments} 个附件，并覆盖本地数据。归档中的生命周期 Hook 和自定义工具脚本不会导入。确认继续？`,
                   )
                 )
                   return;

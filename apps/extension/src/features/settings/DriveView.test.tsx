@@ -49,7 +49,7 @@ describe("DriveView", () => {
         ]),
         archiveRestore: vi.fn(async () => ({
           restored: true as const,
-          skipped: ["globalToolsRaw", "siteToolsRaw:evil.test", "apiBase"],
+          skipped: ["globalToolsRaw", "siteToolsRaw:evil.test", "apiBase", "lifecycleHooks"],
         })),
       };
       render(
@@ -60,8 +60,11 @@ describe("DriveView", () => {
       await waitFor(() => expect(screen.getByRole("button", { name: "归档历史" })).toBeEnabled());
       await user.click(screen.getByRole("button", { name: "归档历史" }));
       await user.click(await screen.findByRole("button", { name: "恢复选中归档" }));
+      expect(window.confirm).toHaveBeenCalledWith(
+        expect.stringContaining("生命周期 Hook 和自定义工具脚本不会导入"),
+      );
       expect(await screen.findByRole("status")).toHaveTextContent(
-        "已跳过：globalToolsRaw、siteToolsRaw:evil.test、apiBase",
+        "已跳过：globalToolsRaw、siteToolsRaw:evil.test、apiBase、lifecycleHooks",
       );
     },
   );
