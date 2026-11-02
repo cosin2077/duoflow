@@ -65,8 +65,7 @@ function upstreamProviderSettings(
   if (!keys.some((key) => Object.hasOwn(chat, key))) return undefined;
   const selected =
     current.profiles.find(({ id }) => id === current.activeProfileId) ?? current.profiles[0];
-  const baseUrl =
-    typeof chat.apiBase === "string" && chat.apiBase ? chat.apiBase : selected?.baseUrl;
+  const baseUrl = selected?.baseUrl;
   const model = typeof chat.model === "string" && chat.model ? chat.model : selected?.model;
   if (!baseUrl || !model) return undefined;
   const profile = ProviderProfileSchema.parse({
@@ -271,6 +270,9 @@ export type HighRiskServerConfigKey =
   | "globalToolsRaw"
   | "executionMode"
   | "fullAccessEnabled"
+  | "apiBase"
+  | "providerProfiles"
+  | `siteApiBase:${string}`
   | `siteToolsRaw:${string}`;
 
 export interface ServerConfigApplyResult {
@@ -322,13 +324,55 @@ export function applyServerConfigPayloadReport(
   }
   const chat = payload.chatSettings as Record<string, unknown>;
   const skipped = skippedHighRiskKeys(chat, current);
-  const providerSettings =
+  if (
+    typeof chat.apiBase === "string" &&
+    chat.apiBase &&
+    chat.apiBase !== activeProfile(current)?.baseUrl
+  )
+    skipped.push("apiBase");
+  const importedProviders =
     chat.providerProfiles === undefined
       ? upstreamProviderSettings(chat, current.providers)
       : preserveLocalProviderSecrets(
           ProviderSettingsSchema.parse(chat.providerProfiles),
           current.providers,
         );
+  // 归档只恢复已有连接的元数据；连接地址和激活连接属于本机信任配置。
+  // 同时保留站点地址，防止站点密钥或继承的 profile 密钥被送到归档指定的主机。
+  if (
+    importedProviders &&
+    chat.providerProfiles !== undefined &&
+    (importedProviders.profiles.some(
+      (profile) =>
+        profile.baseUrl !== current.providers.profiles.find(({ id }) => id === profile.id)?.baseUrl,
+    ) ||
+      importedProviders.activeProfileId !== current.providers.activeProfileId ||
+      Object.entries(importedProviders.siteOverrides).some(
+        ([site, override]) => override.baseUrl !== current.providers.siteOverrides[site]?.baseUrl,
+      ))
+  )
+    skipped.push("providerProfiles");
+  const providerSettings =
+    importedProviders === undefined
+      ? undefined
+      : {
+          ...current.providers,
+          profiles: current.providers.profiles.map((local) => ({
+            ...(importedProviders.profiles.find(({ id }) => id === local.id) ?? local),
+            baseUrl: local.baseUrl,
+          })),
+          siteOverrides: Object.fromEntries(
+            [
+              ...new Set([
+                ...Object.keys(current.providers.siteOverrides),
+                ...Object.keys(importedProviders.siteOverrides),
+              ]),
+            ].map((site) => {
+              const { baseUrl: _, ...metadata } = importedProviders.siteOverrides[site] ?? {};
+              return [site, { ...current.providers.siteOverrides[site], ...metadata }];
+            }),
+          ),
+        };
   const next = SettingsSnapshotSchema.parse({
     ...current,
     ...(providerSettings === undefined ? {} : { providers: providerSettings }),
@@ -538,9 +582,13 @@ export function applyServerConfigPayloadReport(
         continue;
       }
       const remoteSettings = value.settings as Record<string, unknown>;
+      if (
+        typeof remoteSettings.apiBase === "string" &&
+        remoteSettings.apiBase !== providerSiteOverrides[site]?.baseUrl
+      )
+        skipped.push(`siteApiBase:${site}`);
       let providerOverride = ProviderSiteOverrideSchema.parse(providerSiteOverrides[site] ?? {});
       const providerFields = [
-        ["apiBase", "baseUrl"],
         ["model", "model"],
         ["xlateModel", "translationModel"],
         ["visionModel", "visionModel"],

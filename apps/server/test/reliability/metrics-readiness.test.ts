@@ -5,10 +5,41 @@ import path from "node:path";
 import test from "node:test";
 import { buildApp, METRICS_RATE_LIMIT_MAX, METRICS_SNAPSHOT_TTL_MS } from "../../src/app.js";
 import { loadConfig } from "../../src/config/config.js";
+import { JsonRemoteTaskRepository } from "../../src/remote-control/json-task-repository.js";
 import { StoragePolicy } from "../../src/storage/storage-policy.js";
 import { userStorageSegment } from "../../src/storage/tenant-storage.js";
 
 const API = "/web-assist/api";
+
+test("所有租户 remote 不可用时 readiness 返回 503，恢复一个租户后返回 200", async (t) => {
+  const root = await mkdtemp(path.join(tmpdir(), "wa-ready-remote-outage-"));
+  const config = loadConfig(
+    [],
+    {
+      WA_ROOT: root,
+      WA_AUTH_USERS: "alice|alice-pass|alice-token\nbob|bob-pass|bob-token",
+      WA_DISK_MIN_FREE_BYTES: "0",
+    },
+    { projectDir: root },
+  );
+  const app = await buildApp({ config, logger: false });
+  t.after(async () => {
+    await app.close();
+    await rm(root, { recursive: true, force: true });
+  });
+  const original = JsonRemoteTaskRepository.prototype.ready;
+  const failing = t.mock.method(JsonRemoteTaskRepository.prototype, "ready", async () => {
+    throw new Error("synthetic storage outage");
+  });
+  assert.equal((await app.inject({ method: "GET", url: `${API}/health/ready` })).statusCode, 503);
+  let failedRepository: JsonRemoteTaskRepository | undefined;
+  failing.mock.mockImplementation(async function (this: JsonRemoteTaskRepository) {
+    failedRepository ??= this;
+    if (this === failedRepository) throw new Error("synthetic single tenant outage");
+    await original.call(this);
+  });
+  assert.equal((await app.inject({ method: "GET", url: `${API}/health/ready` })).statusCode, 200);
+});
 
 test("未配置 metrics token 时路由不可用", async (t) => {
   const root = await mkdtemp(path.join(tmpdir(), "wa-metrics-disabled-"));

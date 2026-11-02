@@ -14,6 +14,7 @@ import {
 } from "./archive-transfer";
 import {
   type ArchiveDevice,
+  type ArchiveRestoreResult,
   createExtensionArchive,
   type ExtensionArchiveRuntimeState,
   restoreExtensionArchive,
@@ -23,7 +24,7 @@ import { createServerArchiveAdapter } from "./server-archive";
 export interface ServerArchiveService {
   backup(): Promise<{ id: string; sites: number; bytes: number }>;
   list(): Promise<ArchiveSummary[]>;
-  restore(id: string): Promise<{ restored: true }>;
+  restore(id: string): Promise<ArchiveRestoreResult>;
 }
 
 export function createServerArchiveService(
@@ -82,12 +83,11 @@ export function createServerArchiveService(
       const serverSettings = await requireSettings();
       const activeFileSystem = resolveFileSystem();
       const bundle = await downloadArchive(createServerArchiveAdapter(client, serverSettings), id);
-      await restoreExtensionArchive(database, settings, bundle, {
+      return restoreExtensionArchive(database, settings, bundle, {
         ...(agentStorage === undefined ? {} : { agentStorage }),
         ...(activeFileSystem === undefined ? {} : { fileSystem: activeFileSystem }),
         ...(runtimeState === undefined ? {} : { runtimeState }),
       });
-      return { restored: true };
     },
   };
 }
