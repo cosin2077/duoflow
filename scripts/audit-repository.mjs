@@ -114,6 +114,10 @@ function blobSizes(hashes, { cwd, maxOutputBytes }) {
       const [hash, type, sizeText] = line.split(" ");
       const size = Number(sizeText);
       if (type === "blob" && Number.isSafeInteger(size)) sizes.set(hash, size);
+      // 非 blob（tree/tag）按契约省略；但缺失对象不能静默跳过 ——
+      // 那会让它从审计范围里消失，把"没扫到"误报成"没问题"。
+      else if (type === "missing" || type === undefined)
+        throw new Error(`git object ${hash} is missing or unreadable`);
     }
   }
   return sizes;
@@ -176,7 +180,9 @@ export function historicalEntries({ cwd = process.cwd(), maxOutputBytes } = {}) 
   let batchBytes = 0;
   const flush = () => {
     if (batch.length === 0) return;
-    entries.push(...readBatch(batch, paths, { cwd, maxOutputBytes }));
+    // 逐条追加而不是 entries.push(...readBatch(...))：分批只按字节数封顶，
+    // 大量极小的 blob 会让展开的参数个数超过 JS 上限并抛 RangeError。
+    for (const entry of readBatch(batch, paths, { cwd, maxOutputBytes })) entries.push(entry);
     batch = [];
     batchBytes = 0;
   };
@@ -184,8 +190,9 @@ export function historicalEntries({ cwd = process.cwd(), maxOutputBytes } = {}) 
     if (batch.length > 0 && batchBytes + size + RECORD_OVERHEAD_BYTES > batchBudget) flush();
     if (size + RECORD_OVERHEAD_BYTES > batchBudget) {
       throw new Error(
-        `git object ${paths.get(hash)} is ${formatBytes(size)}, above the ` +
-          `${formatBytes(batchBudget)} batch budget; raise the audit buffer limit to scan it`,
+        `git object ${paths.get(hash) ?? hash} is ${formatBytes(size)}, above the ` +
+          `${formatBytes(batchBudget)} batch budget; raise AUDIT_MAX_OUTPUT_BYTES or ` +
+          `DEFAULT_MAX_OUTPUT_BYTES to scan it`,
       );
     }
     batch.push(hash);

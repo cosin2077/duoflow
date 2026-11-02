@@ -455,3 +455,18 @@ R4-C 复审修正：页面内在触控档保持 44px，运行中权限入口可�
 
 
 R-007 本地页面兼容补充：同标签且双方为 file URL 时沿用既有文件工作区访问；HTTP/file 交叉访问拒绝，about/data 等其它不透明来源仍拒绝。
+
+
+### 页面工具通道的认证边界（2026-11-01）
+
+补测 `content/page-tool-api.ts` 时确认一处**架构级已知边界**，记录在此以免后人误以为是可修的小缺陷：
+
+页面工具 API 以 `world: "MAIN"` 注入，与页面共享同一个 window。因此页面脚本可以：
+
+1. 监听到发给自己的注册请求（其中含 `capabilityHash`），并原样回一条 `approved: true` 的响应，使工具装进页面侧的注册表；`event.source` 与 `event.origin` 的校验页面天然满足，无法区分"扩展答的"和"页面自答的"。
+2. 发一条自带 channel 的 `list` 请求改写 bridge channel，使扩展后续的 list/execute/cancel 被静默丢弃（可用性影响）。
+
+真正的闸门在扩展侧：`page-site-tool-route.ts` 的 approvals 与 `PageToolBridgeClient` 的 digest 白名单。实测页面自批的工具**执行不了**（报"授权摘要已变化"），所以这不是执行劫持路径。但要恢复"页面域注册必须经扩展审批"这一不变量，需要改通信协议（例如隔离世界下发不可伪造的 nonce，或要求响应携带扩展侧签名），属协议级改动。
+
+曾尝试"锁定首个 list 的 channel"来堵第 2 点，实测**反而更糟**：攻击者抢先发一条自带 channel 的 list 就能锁死通道。故已还原，只在代码里留下说明注释。当前该能力受 `permissions.enhancedControl.enabled` 门控（默认关闭）。
+
