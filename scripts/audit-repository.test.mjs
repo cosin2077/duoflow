@@ -148,7 +148,7 @@ test("repository audit reports a batch above the configured limit instead of tru
   try {
     assert.throws(
       () => historicalEntries({ cwd: directory, maxOutputBytes: 8 * 1024 }),
-      /above the .* batch budget; raise the audit buffer limit to scan it/,
+      /above the .* batch budget; raise AUDIT_MAX_OUTPUT_BYTES or DEFAULT_MAX_OUTPUT_BYTES to scan it/,
     );
   } finally {
     await rm(directory, { recursive: true, force: true });
