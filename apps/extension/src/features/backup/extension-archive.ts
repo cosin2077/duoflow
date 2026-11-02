@@ -69,8 +69,6 @@ export interface ExtensionArchiveRuntimeState {
   loadPageAutomations?(): Promise<unknown[]>;
   savePageAutomations?(rules: unknown[]): Promise<void>;
   loadLifecycleHooks?(): Promise<unknown[]>;
-  saveLifecycleHooks?(hooks: unknown[]): Promise<void>;
-  approveLifecycleHookRestore?(hooks: unknown[]): Promise<boolean>;
 }
 
 function normalizeArchiveRuntimeList(
@@ -896,21 +894,9 @@ async function restoreExtensionArchiveUnlocked(
           PageAutomationRuleInputSchema,
           "页面自动化规则",
         );
-  const restoredLifecycleHooks =
-    validated.globals.lifecycleHooks === undefined
-      ? undefined
-      : normalizeArchiveRuntimeList(
-          validated.globals.lifecycleHooks,
-          LifecycleHookInputSchema,
-          "生命周期 Hook",
-        );
-  if (
-    restoredLifecycleHooks !== undefined &&
-    runtimeState?.approveLifecycleHookRestore &&
-    !(await runtimeState.approveLifecycleHookRestore(restoredLifecycleHooks))
-  ) {
-    throw domainError("PERMISSION_DENIED", "用户取消恢复生命周期 Hook");
-  }
+  // Archives are untrusted data. Hooks contain executable source, including callable
+  // scripts; overwrite confirmation must never grant permission to install that code.
+  if (validated.globals.lifecycleHooks !== undefined) skipped.push("lifecycleHooks");
   const globalStore = validated.globals.globalStore;
   const portable =
     globalStore && typeof globalStore === "object" && !Array.isArray(globalStore)
@@ -960,9 +946,6 @@ async function restoreExtensionArchiveUnlocked(
   }
   if (restoredPageAutomations !== undefined && runtimeState?.savePageAutomations) {
     await runtimeState.savePageAutomations(restoredPageAutomations);
-  }
-  if (restoredLifecycleHooks !== undefined && runtimeState?.saveLifecycleHooks) {
-    await runtimeState.saveLifecycleHooks(restoredLifecycleHooks);
   }
   const fileSystemSites = validated.sites.filter((site) => site.fileSystem !== undefined);
   if (fileSystemSites.length > 0 && !options.fileSystem) {
@@ -1036,9 +1019,6 @@ export function restoreExtensionArchive(
     const previousPageAutomations = options.runtimeState?.loadPageAutomations
       ? await options.runtimeState.loadPageAutomations()
       : undefined;
-    const previousLifecycleHooks = options.runtimeState?.loadLifecycleHooks
-      ? await options.runtimeState.loadLifecycleHooks()
-      : undefined;
     const previousFileSystem = options.fileSystem
       ? await options.fileSystem.exportArchive()
       : undefined;
@@ -1058,9 +1038,6 @@ export function restoreExtensionArchive(
         await settings.replaceSnapshot(previousSettings);
         if (previousPageAutomations !== undefined && options.runtimeState?.savePageAutomations) {
           await options.runtimeState.savePageAutomations(previousPageAutomations);
-        }
-        if (previousLifecycleHooks !== undefined && options.runtimeState?.saveLifecycleHooks) {
-          await options.runtimeState.saveLifecycleHooks(previousLifecycleHooks);
         }
         if (previousFileSystem && options.fileSystem) {
           await options.fileSystem.importArchive(previousFileSystem);

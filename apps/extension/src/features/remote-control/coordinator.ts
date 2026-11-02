@@ -311,7 +311,7 @@ export class RemoteControlCoordinator {
 
   private async failNavigationResume(taskId: string, runId: RunId, reason: string): Promise<void> {
     try {
-      await this.recordTerminal(taskId, "failed", { error: reason.slice(0, 100_000) });
+      await this.recordTerminal(taskId, "failed", { error: reason });
     } finally {
       await this.options
         .loadWorkflow()
@@ -352,6 +352,15 @@ export class RemoteControlCoordinator {
     const stored = await this.options.database.remoteTasks.get(taskId);
     if (!stored?.task.executionToken) throw new Error("Remote execution token is missing");
     const key = `remote-report:${taskId}:${type}`;
+    if (typeof payload.error === "string") {
+      // Bound UTF-8 bytes before persisting: an invalid event would otherwise be
+      // retried forever by the durable outbox. Streaming decode drops a cut code point.
+      const bytes = new TextEncoder().encode(payload.error);
+      payload = {
+        ...payload,
+        error: new TextDecoder().decode(bytes.subarray(0, 64 * 1024), { stream: true }),
+      };
+    }
     await this.options.remoteTasks.recordTerminal(
       taskId,
       stored.task.executionToken,

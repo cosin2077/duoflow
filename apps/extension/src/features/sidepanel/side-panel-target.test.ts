@@ -183,10 +183,15 @@ describe("side panel tab targeting", () => {
       "devtools://devtools/bundled/inspector.html",
       undefined,
     ]) {
-      await expect(
-        handlerFor(url)(request({ prompt: "hi", targetTabId: 7 }), panel),
-        String(url),
-      ).rejects.toMatchObject({ code: "PERMISSION_DENIED" });
+      const input = { ...request({ prompt: "hi", targetTabId: 7 }), id: createId("request") };
+      const response = await handlerFor(url)(input, panel);
+      expect(response, String(url)).toMatchObject({
+        version: 1,
+        id: input.id,
+        ok: false,
+        error: { code: "PERMISSION_DENIED" },
+      });
+      expect(workflow.start).not.toHaveBeenCalled();
     }
     // An ordinary page (or a local file, which has its own per-file workspace) still binds:
     // the request reaches the workflow instead of being refused at the retarget check.

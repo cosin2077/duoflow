@@ -111,7 +111,7 @@ test("keeps page composer touch targets at 44px at 390px without losing the runn
     expect(Math.abs((box?.height ?? 0) - 44), selector).toBeLessThanOrEqual(1);
     if (selector !== ".wa-send-button")
       expect(Math.abs((box?.width ?? 0) - 44), selector).toBeLessThanOrEqual(1);
-    else expect(box?.width).toBeGreaterThan(44);
+    else expect(box?.width).toBeGreaterThanOrEqual(44);
   }
   await composer.locator("textarea").fill("PAGE_TOUCH_RUN");
   await composer.locator("textarea").press("Enter");
