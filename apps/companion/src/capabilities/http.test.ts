@@ -2,7 +2,7 @@ import { createServer, type Server } from "node:http";
 import { brotliCompressSync, deflateSync, gzipSync } from "node:zlib";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { HttpCapability, type HttpTransport, requestPinnedAddress } from "./http";
+import { batchFailureText, HttpCapability, type HttpTransport, requestPinnedAddress } from "./http";
 
 const PUBLIC_IPV4 = "93.184.216.34";
 
@@ -320,6 +320,25 @@ describe("HttpCapability", () => {
         { ok: false, error: "HTTP redirects are not allowed" },
       ],
     });
+  });
+
+  it("reports transport failures as stable codes instead of raw socket text", async () => {
+    const fetchImpl = vi.fn<HttpTransport>(async () => {
+      const failure = new Error("getaddrinfo ENOTFOUND internal.corp.example");
+      Object.assign(failure, { code: "ENOTFOUND" });
+      throw failure;
+    });
+    const service = new HttpCapability({
+      resolveHost: vi.fn(async () => [{ address: PUBLIC_IPV4, family: 4 }]),
+      fetch: fetchImpl,
+    });
+
+    const result = await service.fetchBatch({ urls: ["https://example.test/x"] });
+    expect(result.results).toEqual([{ ok: false, error: "DNS_FAILED" }]);
+  });
+
+  it("sanitizes unexpected internal failures in a batch", () => {
+    expect(batchFailureText(new Error("socket hang up at 10.0.0.7:8443"))).toBe("REQUEST_FAILED");
   });
 });
 

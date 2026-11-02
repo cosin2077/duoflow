@@ -267,6 +267,20 @@ export function SidePanelChat({
   );
   const [session, setSession] = useState<AgentSessionSnapshot>();
   const [history, setHistory] = useState<AgentSessionSnapshot[]>([]);
+  // A fresh array here re-ran the menu's whole-library search scan on every parent render; the
+  // streaming path used to hand it a new identity four times per second.
+  const conversationItems = useMemo(
+    () =>
+      history.map(({ run: r, conversation, messages }) => ({
+        runId: r.id,
+        conversationId: conversation.id,
+        title: conversation.title,
+        status: r.status,
+        updatedAt: conversation.updatedAt,
+        messages,
+      })),
+    [history],
+  );
   const [draftConversationId, setDraftConversationId] = useState(newConversationId);
   const [error, setError] = useState<string>();
   const [loadError, setLoadError] = useState<string>();
@@ -409,6 +423,18 @@ export function SidePanelChat({
     },
     [source],
   );
+  /**
+   * Streaming coalesces at 120ms; `source.list()` returns every snapshot with every message, so a
+   * full refresh per delta is the expensive part of the loop, not the render. Replace only the
+   * entry the flush already holds a fresh snapshot for.
+   */
+  const replaceHistoryEntry = useCallback((snapshot: AgentSessionSnapshot) => {
+    setHistory((current) => {
+      const index = current.findIndex((entry) => entry.run.id === snapshot.run.id);
+      const next = index < 0 ? [...current, snapshot] : current.with(index, snapshot);
+      return next.sort((a, b) => b.conversation.updatedAt - a.conversation.updatedAt);
+    });
+  }, []);
 
   // Keep selected tasks while browsing; explicit target changes restore cached drafts.
   useEffect(() => {
@@ -547,7 +573,9 @@ export function SidePanelChat({
             sessionRef.current = snapshot;
             setSession(snapshot);
           }
-          if (tabRef.current?.id !== undefined) void refreshHistory(tabRef.current.id);
+          // The flush already holds an authoritative snapshot for this run: patching that one
+          // entry keeps the menu current without re-reading and re-sorting the whole library.
+          replaceHistoryEntry(snapshot);
         })
         .catch(() => undefined);
     };
@@ -562,7 +590,7 @@ export function SidePanelChat({
       if (timer) clearTimeout(timer);
       unsubscribe();
     };
-  }, [refreshHistory, source]);
+  }, [replaceHistoryEntry, source]);
 
   useEffect(() => {
     if (!session || !source?.getPendingApproval) {
@@ -1411,14 +1439,7 @@ export function SidePanelChat({
         onResolveApproval={resolveApproval}
         activeRunId={session?.run.id}
         activity={session?.run.activity}
-        conversations={history.map(({ run: r, conversation, messages }) => ({
-          runId: r.id,
-          conversationId: conversation.id,
-          title: conversation.title,
-          status: r.status,
-          updatedAt: conversation.updatedAt,
-          messages,
-        }))}
+        conversations={conversationItems}
         onSelectConversation={(runId) => {
           if (editorStatus.current.busy) return;
           const version = ++currentReadVersion.current;
@@ -1575,7 +1596,15 @@ export function SidePanelChat({
         onRemoveQueued={(id) => queueAction((runId) => source!.removeQueued(runId, id))}
         onQueue={session && source ? (message) => sendRunInstruction(message, "queue") : undefined}
         onUserInputChange={(snapshot) => {
-          if (snapshot.run.target?.tabId === tabRef.current?.id) setSession(snapshot);
+          if (snapshot.run.target?.tabId !== tabRef.current?.id) return;
+          // The respond receipt is captured before the RPC returns; a streaming flush may commit a
+          // newer snapshot meanwhile. `revision` is monotonic per run, so a lower one is a stale
+          // receipt and must not rewind the transcript.
+          const current = sessionRef.current;
+          if (current?.run.id === snapshot.run.id && current.run.revision > snapshot.run.revision)
+            return;
+          sessionRef.current = snapshot;
+          setSession(snapshot);
         }}
         onOpenSettings={onOpenSettings}
         {...(providerConfigured === false ? { providerNotConfigured: true } : {})}

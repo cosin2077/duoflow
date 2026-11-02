@@ -165,6 +165,72 @@ describe("side panel tab targeting", () => {
     );
   });
 
+  it("refuses to retarget onto a tab that is not an ordinary web page", async () => {
+    const { createAgentMessageHandler } = await import("../agent/routes");
+    const workflow = { start: vi.fn(), getSnapshot: vi.fn() };
+    const handlerFor = (url: string | undefined) =>
+      createAgentMessageHandler({
+        workflow: Promise.resolve(workflow as never),
+        documents: { get: vi.fn() },
+        extensionId,
+        resolveTargetTab: async () => (url === undefined ? undefined : { url }),
+      });
+
+    for (const url of [
+      `chrome-extension://${extensionId}/sidepanel.html`,
+      "chrome://settings/",
+      "about:blank",
+      "devtools://devtools/bundled/inspector.html",
+      undefined,
+    ]) {
+      await expect(
+        handlerFor(url)(request({ prompt: "hi", targetTabId: 7 }), panel),
+        String(url),
+      ).rejects.toMatchObject({ code: "PERMISSION_DENIED" });
+    }
+    // An ordinary page (or a local file, which has its own per-file workspace) still binds:
+    // the request reaches the workflow instead of being refused at the retarget check.
+    const started = { run: { id: "run" }, conversation: { id: "conversation" }, messages: [] };
+    for (const url of [
+      "https://example.test/article",
+      "http://example.test/",
+      "file:///tmp/a.html",
+    ]) {
+      const start = vi.fn(async () => started);
+      const handler = createAgentMessageHandler({
+        workflow: Promise.resolve({ start, getSnapshot: vi.fn() } as never),
+        // The retargeted sender has no documentId, so the target is resolved by tabId.
+        documents: {
+          get: vi.fn((tabId: number, frameId = 0) =>
+            tabId === 7 && frameId === 0
+              ? {
+                  tabId: 7,
+                  frameId: 0,
+                  documentId: "followed-document",
+                  url,
+                  navigationEpoch: 1,
+                  registeredAt: 1,
+                }
+              : undefined,
+          ),
+        },
+        extensionId,
+        resolveTargetTab: async () => ({ url }),
+      });
+      const response = await handler(
+        {
+          version: 1,
+          id: createId("request"),
+          method: "agent.start",
+          params: { prompt: "hi", targetTabId: 7 },
+        },
+        panel,
+      );
+      expect(response.ok, url).toBe(true);
+      expect(start).toHaveBeenCalledOnce();
+    }
+  });
+
   it("injects the followed tab only into agent RPCs with object params", () => {
     expect(withRpcTarget(request({ prompt: "x" }) as never, 5).params).toEqual({
       prompt: "x",

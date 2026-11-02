@@ -4,7 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import test from "node:test";
 
-import { analyzeStyleTokens, contrastRatio } from "./check-style-tokens.mjs";
+import { analyzeStyleTokens, contrastRatio, MAX_Z_INDEX } from "./check-style-tokens.mjs";
 
 test("style tokens audit verifies discrete value limits across 6 CSS files", () => {
   const result = analyzeStyleTokens();
@@ -16,7 +16,7 @@ test("style tokens audit verifies discrete value limits across 6 CSS files", () 
   );
   assert.equal(result.radii.passed, true, `radii passed (${result.radii.rawCount} <= 8)`);
   assert.equal(result.zIndexes.passed, true, `z-indexes passed (${result.zIndexes.rawCount} <= 6)`);
-  assert.ok(result.zIndexes.maxZIndex <= 2147483647, "no z-index exceeds 2147483647");
+  assert.ok(result.zIndexes.maxZIndex <= MAX_Z_INDEX, `no z-index exceeds ${MAX_Z_INDEX}`);
   assert.equal(result.shadows.passed, true, `shadows passed (${result.shadows.rawCount} <= 5)`);
   assert.equal(
     result.spacing.passed,

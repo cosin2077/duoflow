@@ -151,6 +151,27 @@ describe("DynamicExtensionGateway", () => {
     ).rejects.toMatchObject({ code: "PERMISSION_DENIED" });
   });
 
+  it("reports reserved and duplicate page tool names instead of dropping them silently", async () => {
+    const gateway = new DynamicExtensionGateway();
+    const registered = await gateway.register(
+      identity,
+      gateway.captureRegistrationLease(identity),
+      [
+        { ...tool, name: "reserved_tool" },
+        { ...tool, name: "kept_tool" },
+        { ...tool, name: "kept_tool" },
+      ],
+      new Set(["reserved_tool"]),
+      async () => ({ observation: "ok" }),
+    );
+
+    expect(registered.map(({ definition }) => definition.name)).toEqual(["kept_tool"]);
+    expect(gateway.rejectedTools(identity)).toEqual([
+      { name: "reserved_tool", reason: "reserved" },
+      { name: "kept_tool", reason: "duplicate" },
+    ]);
+  });
+
   it("does not invalidate another tab's page tool lease on targeted tab removal", async () => {
     const gateway = new DynamicExtensionGateway();
     const other = {

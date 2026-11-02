@@ -311,6 +311,40 @@ export function base64ToBytes(value: string): Uint8Array<ArrayBuffer> {
   return bytes;
 }
 
+/**
+ * Derives the same AES-GCM key as deriveBackupKey but returns its raw bytes, so
+ * a caller can keep the key (not the passphrase) for later automatic backups.
+ * Anything that can unwrap the stored key can only ever read this extension's
+ * own backups; the user's passphrase itself stays secret.
+ */
+export async function deriveBackupWrapKey(
+  passphrase: string,
+  salt: Uint8Array<ArrayBuffer>,
+  iterations: number,
+): Promise<Uint8Array<ArrayBuffer>> {
+  if (passphrase.length < 8)
+    throw new Error("Backup passphrase must contain at least 8 characters");
+  const keyMaterial = await crypto.subtle.importKey(
+    "raw",
+    new TextEncoder().encode(passphrase),
+    "PBKDF2",
+    false,
+    ["deriveKey"],
+  );
+  const key = await crypto.subtle.deriveKey(
+    { name: "PBKDF2", hash: "SHA-256", salt, iterations },
+    keyMaterial,
+    { name: "AES-GCM", length: 256 },
+    true,
+    ["encrypt"],
+  );
+  return new Uint8Array(await crypto.subtle.exportKey("raw", key));
+}
+
+export async function importBackupWrapKey(raw: Uint8Array<ArrayBuffer>): Promise<CryptoKey> {
+  return crypto.subtle.importKey("raw", raw, "AES-GCM", false, ["encrypt"]);
+}
+
 export async function deriveBackupKey(
   passphrase: string,
   salt: Uint8Array<ArrayBuffer>,

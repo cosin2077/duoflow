@@ -1,6 +1,6 @@
 import "@testing-library/jest-dom/vitest";
 
-import { cleanup, render, screen, within } from "@testing-library/react";
+import { act, cleanup, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { CanonicalMessageSchema, createId } from "@web-assist/contracts";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -58,6 +58,66 @@ describe("message list actions", () => {
       else Reflect.deleteProperty(HTMLElement.prototype, "scrollHeight");
     }
   });
+  it("skips the long-message measurement entirely while streaming", async () => {
+    const range = document.createRange();
+    const getBoundingClientRect = vi.fn(() => ({ height: 350 }));
+    Object.defineProperty(range, "getBoundingClientRect", { value: getBoundingClientRect });
+    const createRange = vi.spyOn(document, "createRange").mockReturnValue(range);
+    try {
+      // Streaming re-renders per delta; a forced layout per delta measured nothing, because the
+      // only reachable conclusion was `setLong(false)`.
+      const view = renderList([message("assistant", "正在生成的回复")], { streaming: true });
+      expect(getBoundingClientRect).not.toHaveBeenCalled();
+      expect(screen.queryByRole("button", { name: "收起长消息" })).not.toBeInTheDocument();
+
+      // Once the stream settles the same content is measured for real.
+      view.rerender(<MessageList messages={[message("assistant", "正在生成的回复")]} />);
+      expect(getBoundingClientRect).toHaveBeenCalled();
+      expect(screen.getByRole("button", { name: "收起长消息" })).toBeInTheDocument();
+    } finally {
+      createRange.mockRestore();
+    }
+  });
+
+  it("follows the newest content while streaming and stops once the user scrolls up", async () => {
+    const descriptor = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "scrollHeight");
+    Object.defineProperty(HTMLElement.prototype, "scrollHeight", {
+      configurable: true,
+      get: () => 1_000,
+    });
+    try {
+      const first = message("assistant", "第一段");
+      const view = renderList([first], { streaming: true });
+      const boundary = screen.getByTestId("message-scroll-boundary");
+      Object.defineProperty(boundary, "clientHeight", { configurable: true, value: 200 });
+      boundary.scrollTop = 800;
+
+      // Streaming must keep pinning the view to the bottom while the reader is following.
+      view.rerender(<MessageList messages={[{ ...first, content: "第一段，继续" }]} streaming />);
+      expect(boundary.scrollTop).toBe(1_000);
+
+      // Scrolling up detaches the follow so an incoming delta cannot yank the reader back down.
+      boundary.scrollTop = 100;
+      await act(async () => {
+        boundary.dispatchEvent(new Event("scroll", { bubbles: true }));
+      });
+      view.rerender(
+        <MessageList messages={[{ ...first, content: "第一段，继续，再来一段" }]} streaming />,
+      );
+      expect(boundary.scrollTop).toBe(100);
+    } finally {
+      if (descriptor) Object.defineProperty(HTMLElement.prototype, "scrollHeight", descriptor);
+      else Reflect.deleteProperty(HTMLElement.prototype, "scrollHeight");
+    }
+  });
+
+  it("does not mark the message scroll container as a live region", () => {
+    renderList([message("user", "第一轮"), message("assistant", "回复")]);
+    const boundary = screen.getByTestId("message-scroll-boundary");
+    // A live region over the whole transcript re-announces every message on each streamed token.
+    expect(boundary).not.toHaveAttribute("aria-live");
+  });
+
   it("hides the edit pencil when no onEdit is wired", () => {
     renderList([message("user", "第一轮"), message("assistant", "好的")]);
     expect(screen.queryByRole("button", { name: "编辑这条消息" })).not.toBeInTheDocument();

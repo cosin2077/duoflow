@@ -43,6 +43,8 @@ test("小文件保持完整内容和真实字节数", async (t) => {
     size: Buffer.byteLength(content),
     truncated: false,
     content,
+    offset: 0,
+    nextOffset: Buffer.byteLength(content),
   });
 });
 
@@ -77,6 +79,65 @@ test("大文件按 UTF-8 字节分块读取并在多字节边界安全截断", a
   assert.equal(result.truncated, true);
   assert.equal(result.content, `${prefix}${TRUNCATION_SUFFIX}`);
   assert.equal(result.content.includes("\uFFFD"), false);
+});
+
+test("写读上限对齐：超过单次读取上限的文件可以靠 offset 完整读回", async (t) => {
+  const root = await mkdtemp(path.join(tmpdir(), "wa-files-paging-"));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const workspace = new FileWorkspace(root, []);
+  // 两页多一点，覆盖"分页边界不在块边界"的情况。
+  const content = "x".repeat(MAX_BYTES * 2 + 1234);
+
+  const written = await workspace.write("big.txt", content);
+  assert.equal(written.bytes, Buffer.byteLength(content));
+
+  const first = await workspace.read("big.txt");
+  assert.equal(first.truncated, true);
+  assert.equal(first.size, Buffer.byteLength(content));
+  assert.equal(first.offset, 0);
+  assert.equal(first.nextOffset, MAX_BYTES);
+  assert.equal(first.content, "x".repeat(MAX_BYTES) + TRUNCATION_SUFFIX);
+
+  const second = await workspace.read("big.txt", { offset: first.nextOffset });
+  assert.equal(second.truncated, true);
+  const third = await workspace.read("big.txt", { offset: second.nextOffset });
+  assert.equal(third.truncated, false);
+  assert.equal(third.nextOffset, Buffer.byteLength(content));
+  assert.equal(
+    first.content.replace(TRUNCATION_SUFFIX, "") +
+      second.content.replace(TRUNCATION_SUFFIX, "") +
+      third.content,
+    content,
+  );
+});
+
+test("多字节字符跨分页边界时不产生替换字符", async (t) => {
+  const root = await mkdtemp(path.join(tmpdir(), "wa-files-paging-utf8-"));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const workspace = new FileWorkspace(root, []);
+  // 让一个 3 字节字符正好跨在 MAX_BYTES 边界上。
+  const content = `${"a".repeat(MAX_BYTES - 1)}界tail`;
+  await writeFile(path.join(root, "utf8.txt"), content, "utf8");
+
+  const first = await workspace.read("utf8.txt");
+  assert.equal(first.content.includes("\uFFFD"), false);
+  // 续读位置必须按码点对齐，否则会从"界"的中间切开。
+  assert.ok(first.nextOffset < MAX_BYTES);
+  const rest = await workspace.read("utf8.txt", { offset: first.nextOffset });
+  assert.equal(rest.content.includes("\uFFFD"), false);
+  assert.equal(first.content.replace(TRUNCATION_SUFFIX, "") + rest.content, content);
+});
+
+test("分页参数越界或越权时被拒绝", async (t) => {
+  const root = await mkdtemp(path.join(tmpdir(), "wa-files-paging-invalid-"));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  await writeFile(path.join(root, "small.txt"), "abc", "utf8");
+  const workspace = new FileWorkspace(root, []);
+
+  await assert.rejects(workspace.read("small.txt", { offset: -1 }), /offset/);
+  await assert.rejects(workspace.read("small.txt", { length: 0 }), /length/);
+  await assert.rejects(workspace.read("small.txt", { length: MAX_BYTES + 1 }), /length/);
+  await assert.rejects(workspace.read("small.txt", { offset: 4 }), /offset 超出文件大小/);
 });
 
 test("目录别名不能在保护目录内创建新文件或子目录", async (t) => {

@@ -37,6 +37,7 @@ test("首次超限立即终止，UTF-8 输出不超过字节上限", async (t) =
   assert.equal(result.ok, true);
   if (!result.ok) return;
   assert.equal(result.truncated, true);
+  assert.equal(result.reason, "output_limit");
   assert.equal(result.exit, -1);
   assert.ok(result.durationMs < 1000);
   assert.ok(Buffer.byteLength(result.stdout) <= 128);
@@ -61,6 +62,7 @@ test("分离子进程持有输出管道时，仍在执行期限内返回", async
     assert.match(result.stdout, /^child=\d+$/);
     assert.ok(result.durationMs < 1000, `deadline exceeded: ${result.durationMs}`);
     assert.equal(result.truncated, true);
+    assert.equal(result.reason, "timeout");
     assert.equal(result.exit, -1);
   } finally {
     const pid = Number(result.stdout.match(/^child=(\d+)$/)?.[1]);
@@ -89,4 +91,25 @@ test("UTF-8 分块输出按累计字节计数", async (t) => {
   assert.equal(result.exit, -1);
   assert.equal(Buffer.byteLength(result.stdout), 126);
   assert.ok(result.durationMs < 1000);
+});
+test("超时与输出超限的终止原因可区分，且正常退出不带 reason", async (t) => {
+  const exec = await gateway(t, 300);
+  const timedOut = await exec.execute(
+    { username: "test" },
+    { command: nodeCommand("setTimeout(() => {}, 3000);") },
+  );
+  assert.equal(timedOut.ok, true);
+  if (!timedOut.ok) return;
+  assert.equal(timedOut.truncated, true);
+  assert.equal(timedOut.reason, "timeout");
+
+  const normal = await exec.execute(
+    { username: "test" },
+    { command: nodeCommand("process.stdout.write('ok')") },
+  );
+  assert.equal(normal.ok, true);
+  if (!normal.ok) return;
+  assert.equal(normal.truncated, false);
+  assert.equal("reason" in normal, false);
+  assert.equal(normal.exit, 0);
 });

@@ -39,16 +39,28 @@ export async function createPageRuntimeTools(
     }
   }
   const tools = PageProvidedToolSchema.array().max(64).parse(value);
-  return gateway.register(
-    {
-      origin: new URL(target.url).origin,
-      tabId: target.tabId,
-      frameId: target.frameId,
-      documentId: target.documentId,
-    },
+  const identity = {
+    origin: new URL(target.url).origin,
+    tabId: target.tabId,
+    frameId: target.frameId,
+    documentId: target.documentId,
+  };
+  const registered = await gateway.register(
+    identity,
     lease,
     tools,
     reservedNames,
     ({ name, arguments: arguments_, signal }) => execute(target, name, arguments_, signal),
   );
+  // The page learns about dropped names only through this report; a silent
+  // shortfall used to look like a page that declared fewer tools.
+  const rejected = gateway.rejectedTools(identity);
+  if (rejected.length > 0) {
+    console.warn("[web-assist] 页面扩展工具未注册", {
+      origin: identity.origin,
+      documentId: identity.documentId,
+      rejected,
+    });
+  }
+  return registered;
 }

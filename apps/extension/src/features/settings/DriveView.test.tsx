@@ -111,7 +111,7 @@ describe("DriveView", () => {
       startManual: vi.fn(),
       completeManual: vi.fn(),
       test: vi.fn(),
-      disconnect: vi.fn(async () => undefined),
+      disconnect: vi.fn(async () => ({ disconnected: true as const, remoteRevoked: false })),
       backup: vi.fn(),
       restore: vi.fn(async () => ({ restored: true as const })),
     };

@@ -29,9 +29,12 @@ describe("extension manifest", () => {
     expect(manifest.web_accessible_resources).toEqual([
       {
         resources: ["icons/web-assist-logo.png"],
-        matches: ["<all_urls>"],
+        matches: ["http://*/*", "https://*/*"],
       },
     ]);
+    expect(manifest.content_security_policy).toEqual({
+      extension_pages: "script-src 'self'; object-src 'self'",
+    });
     expect(manifest.action).toEqual({
       default_title: "Web Assist",
       default_icon: {

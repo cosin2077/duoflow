@@ -146,6 +146,8 @@ export const CanonicalToolResultSchema = z
     name: z.string().min(1),
     result: z.string(),
     outputTrust: ToolOutputTrustSchema,
+    /** Dispatcher-declared trust of the result text; projection keeps the weaker of the two. */
+    observationTrust: ToolOutputTrustSchema.optional(),
     status: z.enum(["completed", "failed"]).optional(),
     durationMs: z.number().int().nonnegative().max(86_400_000).optional(),
   })
@@ -387,7 +389,8 @@ export const AgentSessionSnapshotSchema = z
     run: AgentRunSchema,
     usageContext: UsageContextSchema.optional(),
     conversation: ConversationSchema,
-    messages: z.array(CanonicalMessageSchema),
+    // 与 settings.maxConversations 同量级：快照是运行期同步载荷，不该是无界数组。
+    messages: z.array(CanonicalMessageSchema).max(100_000),
   })
   .strict()
   .superRefine((snapshot, context) => {

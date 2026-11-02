@@ -444,6 +444,71 @@ describe("FileSystemService", () => {
     ).rejects.toMatchObject({ code: "storage_quota_exceeded" });
   });
 
+  it("remove 保留文件版本因此不回收配额，clearWorkspace 才释放", async () => {
+    const database = new WebAssistDatabase(`file-system-remove-quota-${crypto.randomUUID()}`);
+    databases.push(database);
+    const service = new FileSystemService(database);
+    const mib = 1024 * 1024;
+    const origin = "https://remove-quota.example";
+    const workspace = `origin:${origin}:conversation:one`;
+    // Seed two 30MiB versions directly: the per-file cap is 30MiB, so ordinary writes cannot
+    // build this much usage, and 2 x 30MiB sits just under the 64MiB workspace quota.
+    await database.fileSystemVersions.bulkPut([
+      storedVersion(workspace, "seed-one", 30 * mib),
+      { ...storedVersion(workspace, "seed-two", 30 * mib), path: "second.bin" },
+    ]);
+    await database.fileSystemEntries.bulkPut([
+      {
+        workspaceId: workspace,
+        path: "first.bin",
+        fileId: "file-seed-one",
+        currentVersionId: "seed-one",
+        currentFileRef: "ref-seed-one",
+        updatedAt: 1,
+      },
+      {
+        workspaceId: workspace,
+        path: "second.bin",
+        fileId: "file-seed-two",
+        currentVersionId: "seed-two",
+        currentFileRef: "ref-seed-two",
+        updatedAt: 1,
+      },
+    ]);
+
+    // ~4MiB of headroom left, so a 5MiB write is refused before the delete.
+    const tooBig = new Uint8Array(5 * mib);
+    await expect(
+      service.execute(
+        { action: "write", path: "third.bin", content: tooBig, mode: "create" },
+        { workspaceId: workspace },
+      ),
+    ).rejects.toMatchObject({ code: "storage_quota_exceeded" });
+
+    await service.execute(
+      { action: "remove", path: "first.bin", expectedRevision: "revision-seed-one" },
+      { workspaceId: workspace },
+    );
+
+    // remove 只给 entry 打 deletedAt，版本与字节仍保留（删除后 stat 仍能按 fileRef 读到），
+    // 所以配额不会被回收，同样的写入仍然超限。这是有意为之：quota 统计的是 versions 表。
+    await expect(
+      service.execute(
+        { action: "write", path: "third.bin", content: tooBig, mode: "create" },
+        { workspaceId: workspace },
+      ),
+    ).rejects.toMatchObject({ code: "storage_quota_exceeded" });
+
+    // 只有 clearWorkspace 会连同 entries/versions/chunks 一起删除并释放配额。
+    await service.clearWorkspace({ workspaceId: workspace });
+    await expect(
+      service.execute(
+        { action: "write", path: "third.bin", content: tooBig, mode: "create" },
+        { workspaceId: workspace },
+      ),
+    ).resolves.toMatchObject({ file: { bytes: 5 * mib } });
+  });
+
   it("拒绝超过工作区或来源配额的 FileSystem Archive 恢复", async () => {
     const sourceDatabase = new WebAssistDatabase(`file-system-quota-source-${crypto.randomUUID()}`);
     const targetDatabase = new WebAssistDatabase(`file-system-quota-target-${crypto.randomUUID()}`);

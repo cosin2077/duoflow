@@ -1,5 +1,6 @@
 import { z } from "zod";
 
+import { ANNOTATION_V3_PICKABLE_COLORS } from "./annotation-v3";
 import { LlmHeadersSchema, ProviderProfileSchema } from "./providers";
 import { MemoryEntrySchema } from "./research";
 import { RunModeSchema } from "./runs";
@@ -11,7 +12,8 @@ const ShortcutSchema = z
   .trim()
   .toLowerCase()
   .regex(/^(?:(?:ctrl|alt|shift|meta)\+)*(?:[a-z0-9]|f(?:[1-9]|1[0-2]))$/);
-const AnnotationColorSchema = z.enum(["yellow", "green", "blue", "pink"]);
+// Derived from the V3 palette rather than restated, so the picker and the store cannot drift.
+const AnnotationColorSchema = z.enum(ANNOTATION_V3_PICKABLE_COLORS);
 const ScreenPointSchema = z
   .object({
     x: z.number().finite().nonnegative(),

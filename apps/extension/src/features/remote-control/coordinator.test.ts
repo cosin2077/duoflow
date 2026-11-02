@@ -261,6 +261,112 @@ describe("RemoteControlCoordinator", () => {
     }
   });
 
+  it("applies the same HTTP(S) policy to openTarget as to navigation", async () => {
+    const database = new WebAssistDatabase(`remote-open-policy-${crypto.randomUUID()}`);
+    const created: string[] = [];
+    const server = {
+      url: "https://server.example",
+      authMode: "token" as const,
+      username: "",
+      password: "",
+      token: "token",
+    };
+    const coordinator = new RemoteControlCoordinator({
+      database,
+      documents: new DocumentRegistry(),
+      extensionId: "extension-id",
+      clientIdStorage: { get: async () => ({}), set: async () => undefined },
+      loadSettings: async () =>
+        SettingsSnapshotSchema.parse({
+          providers: { profiles: [] },
+          permissions: {
+            remoteControl: {
+              enabled: true,
+              acknowledgedAt: 1,
+              connectionFingerprint: await remoteControlConnectionFingerprint(server),
+            },
+          },
+          services: { server },
+        }),
+      remoteTasks: new RemoteControlTaskRepository(database),
+      runtimeEvents: new RuntimeEventBus(database),
+      supervisor: Promise.resolve({
+        getRun: async () => undefined,
+        transition: async () => undefined as never,
+        subscribeSnapshots: () => () => undefined,
+      }),
+      loadWorkflow: async () => ({}) as never,
+      tabs: {
+        create: async (properties) => {
+          created.push(properties.url);
+          return { id: 7 };
+        },
+        remove: async () => undefined,
+        get: async () => ({ title: "Example" }),
+        queryActive: async () => [],
+      },
+      createConversationRepository: (source) => new ConversationRepository(source),
+      createClient: (clientOptions) => {
+        // 直接拿 openTarget 验证协议策略：导航授权与建标签页共用同一道检查。
+        openTarget = clientOptions.openTarget;
+        return {
+          start: async () => undefined,
+          stop: () => undefined,
+          report: async () => 1,
+          release: () => undefined,
+          recoverAcceptance: async () => {
+            throw new Error("not used");
+          },
+          heartbeat: async () => undefined,
+          pull: async () => undefined,
+        };
+      },
+    });
+    let openTarget:
+      | ((task: RemoteTask, endpoint: never, claimToken: string) => Promise<void>)
+      | undefined;
+    await coordinator.pull();
+
+    const openTask = RemoteTaskSchema.parse({
+      v: 1,
+      taskId: "open-policy",
+      idempotencyKey: "open-policy-key",
+      action: "tab.open_run",
+      target: { clientId: "extension-id:c1", tabId: "", host: "", conversation: { mode: "new" } },
+      input: { text: "run", url: "file:///etc/passwd" },
+      resolvedClientId: "extension-id:c1",
+      resolvedTabId: "",
+      resolvedConvId: "",
+      status: "opening",
+      blockedReason: "",
+      claim: null,
+      execution: null,
+      result: "",
+      error: "",
+      createdAt: 1,
+      updatedAt: 1,
+      expiresAt: Date.now() + 60_000,
+      finishedAt: null,
+    });
+    if (!openTarget) throw new Error("openTarget was not wired");
+    await expect(openTarget(openTask, {} as never, "claim")).rejects.toThrow(
+      "Remote navigation only supports HTTP(S) URLs",
+    );
+    // 带凭据的 URL 同样拒绝。
+    await expect(
+      openTarget(
+        RemoteTaskSchema.parse({
+          ...openTask,
+          input: { text: "run", url: "https://user:pass@example.test/path" },
+        }),
+        {} as never,
+        "claim",
+      ),
+    ).rejects.toThrow("embedded credentials");
+    expect(created).toEqual([]);
+    database.close();
+  });
+
   it("starts only for the authorized Server fingerprint and stops after revocation", async () => {
     const database = new WebAssistDatabase(`remote-coordinator-${crypto.randomUUID()}`);
     const server = {

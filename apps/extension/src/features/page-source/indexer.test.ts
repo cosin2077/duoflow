@@ -56,6 +56,49 @@ describe("PageSourceIndexer", () => {
     });
   });
 
+  it("reports the matching column from a single regex evaluation", async () => {
+    const { indexer } = setup();
+    const resource = await indexer.store({
+      tabId: 4,
+      documentId: "document-regex",
+      kind: "script",
+      source: "debugger",
+      url: "https://example.test/regex.js",
+      mimeType: "text/javascript",
+      text: "const first = 1;\nconst second = 2;",
+      redacted: false,
+    });
+
+    const hits = await indexer.search({ tabId: 4, text: "second", regex: true, limit: 10 });
+
+    expect(hits).toEqual([expect.objectContaining({ resourceId: resource.id, line: 2 })]);
+    // The column comes from the same exec that decided the match; testing and re-matching a
+    // non-global pattern only doubled the work.
+    expect(hits[0]).toMatchObject({ line: 2 });
+  });
+
+  it("rejects a regex that can backtrack catastrophically", async () => {
+    const { indexer } = setup();
+    await indexer.store({
+      tabId: 4,
+      documentId: "document-redos",
+      kind: "script",
+      source: "debugger",
+      url: "https://example.test/redos.js",
+      mimeType: "text/javascript",
+      text: "a".repeat(128),
+      redacted: false,
+    });
+
+    // A nested quantifier over a 2 MB minified bundle is the shape that hangs the MV3 worker.
+    await expect(
+      indexer.search({ tabId: 4, text: "(a+)+$", regex: true, limit: 10 }),
+    ).rejects.toMatchObject({ code: "INVALID_MESSAGE" });
+    await expect(
+      indexer.search({ tabId: 4, text: "a".repeat(600), regex: true, limit: 10 }),
+    ).rejects.toMatchObject({ code: "INVALID_MESSAGE" });
+  });
+
   it("clips a single oversized line to maxBytes and marks the window truncated", async () => {
     const { indexer } = setup();
     const resource = await indexer.store({

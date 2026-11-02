@@ -114,18 +114,28 @@ export class SubRunScheduler {
     signal: AbortSignal = new AbortController().signal,
   ): Promise<SubRunFinding[][]> {
     const output: SubRunFinding[][] = Array.from({ length: requests.length }, () => []);
+    // One failure must stop the siblings instead of letting them keep committing
+    // findings for a caller that has already seen the rejection.
+    const controller = new AbortController();
+    const abortSiblings = (reason: unknown) => controller.abort(reason);
+    const forwardAbort = () => abortSiblings(signal.reason);
+    if (signal.aborted) abortSiblings(signal.reason);
+    else signal.addEventListener("abort", forwardAbort, { once: true });
+    const childSignal = controller.signal;
     let nextIndex = 0;
     const worker = async () => {
       while (nextIndex < requests.length) {
-        if (signal.aborted) throw new DOMException("Sub-run scheduling aborted", "AbortError");
+        childSignal.throwIfAborted();
         const index = nextIndex;
         nextIndex += 1;
         const request = requests[index];
         if (!request) return;
         const child = createChildRun(parent, request, this.now);
-        const drafts = await this.options.execute(child, signal);
+        const drafts = await this.options.execute(child, childSignal);
         const findings: SubRunFinding[] = [];
         for (const draftInput of drafts) {
+          // A sibling already failed: do not grow side effects past the failure.
+          childSignal.throwIfAborted();
           const draft = FindingDraftSchema.parse(draftInput);
           const finding = SubRunFindingSchema.parse({
             ...draft,
@@ -140,9 +150,20 @@ export class SubRunScheduler {
         output[index] = findings;
       }
     };
-    await Promise.all(
-      Array.from({ length: Math.min(this.concurrency, requests.length) }, () => worker()),
+    const workers = Array.from({ length: Math.min(this.concurrency, requests.length) }, () =>
+      worker(),
     );
+    try {
+      await Promise.all(workers);
+    } catch (error) {
+      abortSiblings(error);
+      // Let every sibling observe the abort before the rejection reaches the caller,
+      // so no commit can still land after this method has returned.
+      await Promise.allSettled(workers);
+      throw error;
+    } finally {
+      signal.removeEventListener("abort", forwardAbort);
+    }
     return output;
   }
 }

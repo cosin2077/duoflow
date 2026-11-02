@@ -1735,11 +1735,16 @@ describe("PageAgentApp agent workflow", () => {
         targetLanguage: "zh-CN",
       }),
     );
-    expect(research.updateResearchTranslation).toHaveBeenCalledWith(expect.any(String), {
-      content: "快捷键译文",
-      model: "translation-model",
-      readingAid: null,
-    });
+    expect(research.updateResearchTranslation).toHaveBeenCalledWith(
+      expect.any(String),
+      {
+        content: "快捷键译文",
+        model: "translation-model",
+        readingAid: null,
+      },
+      // 归属校验需要 pageUrl，否则服务端无法确认这次写入属于当前页面。
+      expect.any(String),
+    );
     article.remove();
     document.getSelection()?.removeAllRanges();
   });
@@ -3027,6 +3032,8 @@ describe("PageAgentApp agent workflow", () => {
           sources: [{ title: "Reference", url: "https://docs.example.test/reference" }],
         },
       }),
+      // 归属校验需要 pageUrl。
+      expect.any(String),
     );
     await user.click(screen.getByRole("button", { name: "打开主会话" }));
     await waitFor(() =>
@@ -3105,11 +3112,15 @@ describe("PageAgentApp agent workflow", () => {
     expect(screen.queryByRole("dialog", { name: "翻译" })).not.toBeInTheDocument();
     completion.resolve({ text: "关闭后得到的译文", model: "translation-model" });
     await waitFor(() =>
-      expect(research.updateResearchTranslation).toHaveBeenCalledWith(pending.id, {
-        content: "关闭后得到的译文",
-        model: "translation-model",
-        readingAid: null,
-      }),
+      expect(research.updateResearchTranslation).toHaveBeenCalledWith(
+        pending.id,
+        {
+          content: "关闭后得到的译文",
+          model: "translation-model",
+          readingAid: null,
+        },
+        expect.any(String),
+      ),
     );
     expect(document.querySelector("mark.wa-research-text.is-translation")).toHaveTextContent(
       "Keep translating after close",
@@ -3162,11 +3173,15 @@ describe("PageAgentApp agent workflow", () => {
     await user.click(screen.getByRole("button", { name: "重新翻译" }));
 
     expect(await screen.findByText("第二次译文")).toBeInTheDocument();
-    expect(research.updateResearchTranslation).toHaveBeenCalledWith(persisted.id, {
-      content: "第二次译文",
-      model: "translation-model-2",
-      readingAid: null,
-    });
+    expect(research.updateResearchTranslation).toHaveBeenCalledWith(
+      persisted.id,
+      {
+        content: "第二次译文",
+        model: "translation-model-2",
+        readingAid: null,
+      },
+      expect.any(String),
+    );
     expect(research.createResearchAnchor).toHaveBeenCalledOnce();
   });
 

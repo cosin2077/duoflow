@@ -81,6 +81,8 @@ export class TtsService {
   }
 }
 
+const BROWSER_SPEECH_TIMEOUT_MS = 120_000;
+
 export const browserSpeech: BrowserSpeech = {
   speak(text, options) {
     return new Promise<void>((resolve, reject) => {
@@ -90,8 +92,33 @@ export const browserSpeech: BrowserSpeech = {
         utterance.voice =
           speechSynthesis.getVoices().find((voice) => voice.name === options.voice) ?? null;
       }
-      utterance.onend = () => resolve();
-      utterance.onerror = () => reject(new Error("Browser speech synthesis failed"));
+      // 引擎可能被外部 cancel() 或静默失败，onend/onerror 都不会触发；
+      // 没有兜底时这个 Promise 永不到期，调用方会一直挂着。
+      // 但看门狗只在"引擎彻底没动静"时才该触发：固定总时长会把正常的长文朗读
+      // （超过 2 分钟）误杀，所以每次 boundary/进度事件都重置它。
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const finish = (settle: () => void) => {
+        if (timer !== undefined) clearTimeout(timer);
+        utterance.onend = null;
+        utterance.onerror = null;
+        utterance.onboundary = null;
+        settle();
+      };
+      const armWatchdog = () => {
+        if (timer !== undefined) clearTimeout(timer);
+        timer = setTimeout(
+          () =>
+            finish(() => {
+              speechSynthesis.cancel();
+              reject(new Error("Browser speech synthesis timed out"));
+            }),
+          BROWSER_SPEECH_TIMEOUT_MS,
+        );
+      };
+      utterance.onboundary = () => armWatchdog();
+      utterance.onend = () => finish(resolve);
+      utterance.onerror = () => finish(() => reject(new Error("Browser speech synthesis failed")));
+      armWatchdog();
       speechSynthesis.speak(utterance);
     });
   },

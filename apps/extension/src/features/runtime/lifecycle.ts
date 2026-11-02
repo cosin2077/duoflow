@@ -46,6 +46,8 @@ export function connectRunLifecycle(
   sink: RuntimeEventSink,
   options: RunLifecycleOptions = {},
 ): () => void {
+  // 投递刻意不串行：一个慢监听方不得阻塞后续生命周期事件（lifecycle.transaction 有断言）。
+  // 因果顺序由 emit 事务里分配的 sequence 保证，而不是由投递顺序保证。
   return source.subscribeSnapshots((run, event) => {
     const type = eventTypeMap[event.type];
     if (type === undefined) return;

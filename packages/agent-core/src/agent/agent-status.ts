@@ -393,9 +393,14 @@ export function formatAgentStatusForModel(snapshot: AgentStatusSnapshot): string
       "</agent_status>",
       "</system-reminder>",
     ].join("\n");
+  // Track the joined length as a scalar instead of re-wrapping the accumulated text on
+  // every line: the wrapper is constant width, so body length is the whole budget.
+  let bodyLength = 0;
   const addLine = (line: string): boolean => {
-    if (wrap([...lines, line].join("\n")).length > AGENT_STATUS_MAX_CHARS) return false;
+    const nextLength = bodyLength === 0 ? line.length : bodyLength + 1 + line.length;
+    if (nextLength + wrap("").length > AGENT_STATUS_MAX_CHARS) return false;
     lines.push(line);
+    bodyLength = nextLength;
     return true;
   };
   const addField = (label: string, value: unknown) => {

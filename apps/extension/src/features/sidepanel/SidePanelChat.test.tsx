@@ -377,6 +377,44 @@ describe("SidePanelChat", () => {
     expect(await screen.findByText("这是摘要")).toBeInTheDocument();
   });
 
+  it("patches only the streaming run's history entry instead of re-listing the library", async () => {
+    const running = snapshot(1, "running", ["正在运行的会话"]);
+    const other = snapshot(1, "completed", ["另一个会话"]);
+    const updated = snapshot(1, "running", ["正在运行的会话", "流式片段"], running.conversation.id);
+    updated.run.id = running.run.id;
+    updated.run.revision = 2;
+    let update: Parameters<AgentSource["subscribe"]>[0] = () => undefined;
+    const get = vi.fn(async () => updated);
+    const list = vi.fn(async () => [running, other]);
+    render(
+      <SidePanelChat
+        {...props()}
+        agentSource={source({
+          current: async () => running,
+          get,
+          list,
+          subscribe(listener) {
+            update = listener;
+            return () => undefined;
+          },
+        })}
+        tabSource={tabs()}
+      />,
+    );
+    await waitFor(() => expect(list).toHaveBeenCalled());
+    const before = list.mock.calls.length;
+
+    await act(async () => {
+      update(updated.run);
+      // Cross the 120ms coalescing window of the stream flush.
+      await new Promise((resolve) => setTimeout(resolve, 180));
+    });
+
+    expect(get).toHaveBeenCalled();
+    // `list()` returns every snapshot with every message; a per-delta call was the real cost.
+    expect(list.mock.calls.length).toBe(before);
+  });
+
   it("locks a running task and asks before queuing on a different browsed tab", async () => {
     const user = userEvent.setup();
     const running = snapshot(1, "running", ["正在运行"]);

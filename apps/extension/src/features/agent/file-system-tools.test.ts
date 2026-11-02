@@ -3,6 +3,7 @@ import {
   createId,
   type ToolCall,
   ToolCallSchema,
+  ToolCapabilitySchema,
   toolDefinitionDigest,
 } from "@web-assist/contracts";
 import { afterEach, describe, expect, it } from "vitest";
@@ -65,6 +66,37 @@ describe("registerFileSystemTool", () => {
       { workspaceId: "origin:https://files.example:conversation:conversation-binary" },
     );
     expect(file).toMatchObject({ file: { encoding: "binary", bytes: 4 } });
+  });
+
+  it("classifies remove as an irreversible high-risk action instead of a reconcilable write", () => {
+    const database = new WebAssistDatabase(`file-system-capability-${crypto.randomUUID()}`);
+    databases.push(database);
+    const registry = registerFileSystemTool(new ToolRegistry(), new FileSystemService(database));
+    const tool = registry.get("file_system");
+    if (!tool?.classifyCapability) throw new Error("FileSystem classification is missing");
+    const capabilityFor = (action: string) =>
+      tool.classifyCapability?.({ arguments: { action } } as unknown as ToolCall);
+
+    // Deleting a workspace file discards it with no retained version to roll back to, so it
+    // must not share the reversible-write/reconcile capability used by write/append/edit.
+    expect(capabilityFor("remove")).toMatchObject({
+      effect: "external-write",
+      risk: "high",
+      replay: "never",
+    });
+    expect(capabilityFor("write")).toMatchObject({
+      effect: "reversible-write",
+      risk: "medium",
+      replay: "reconcile",
+    });
+    expect(capabilityFor("append")).toMatchObject({ replay: "reconcile" });
+    expect(capabilityFor("edit")).toMatchObject({ replay: "reconcile" });
+    expect(capabilityFor("read")).toMatchObject({ effect: "read", replay: "safe" });
+    // Every branch must survive the contract schema instead of relying on a cast.
+    for (const action of ["info", "read", "write", "append", "edit", "remove", "search"]) {
+      expect(() => ToolCapabilitySchema.parse(capabilityFor(action))).not.toThrow();
+    }
+    expect(capabilityFor("remove")).not.toHaveProperty("runtime");
   });
 
   it("accepts a private in-memory binary stream result without exposing it in the tool schema", async () => {

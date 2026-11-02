@@ -246,6 +246,93 @@ describe("DriveAuthService", () => {
     );
   });
 
+  it("shares one refresh across concurrent callers instead of racing token exchanges", async () => {
+    const store = tokenStore({
+      clientId: "client",
+      accessToken: "expired",
+      refreshToken: "refresh-1",
+      expiresAt: 0,
+      scope: "https://www.googleapis.com/auth/drive.file",
+    });
+    const request = vi.fn<typeof fetch>(
+      async () =>
+        new Response(
+          JSON.stringify({
+            access_token: "fresh",
+            refresh_token: "refresh-2",
+            expires_in: 3600,
+            scope: "https://www.googleapis.com/auth/drive.file",
+            token_type: "Bearer",
+          }),
+        ),
+    );
+    const auth = new DriveAuthService(store, pendingStore(), {
+      now: () => 1_000,
+      randomBytes: (length) => new Uint8Array(length),
+      redirectUrl: () => "https://extension-id.chromiumapp.org/google-drive",
+      launch: vi.fn(),
+      open: vi.fn(),
+      request,
+    });
+
+    await expect(
+      Promise.all([auth.accessToken("client"), auth.accessToken("client")]),
+    ).resolves.toEqual(["fresh", "fresh"]);
+    expect(request).toHaveBeenCalledOnce();
+    expect(await store.load()).toMatchObject({
+      accessToken: "fresh",
+      refreshToken: "refresh-2",
+    });
+  });
+
+  it("revokes the grant remotely on disconnect without blocking local cleanup", async () => {
+    const store = tokenStore({
+      clientId: "client",
+      accessToken: "access-1",
+      refreshToken: "refresh-1",
+      expiresAt: 10_000,
+      scope: "https://www.googleapis.com/auth/drive.file",
+    });
+    const revoke = vi.fn(async (token: string) => token === "refresh-1");
+    const auth = new DriveAuthService(store, pendingStore(), {
+      now: () => 1_000,
+      randomBytes: (length) => new Uint8Array(length),
+      redirectUrl: () => "https://extension-id.chromiumapp.org/google-drive",
+      launch: vi.fn(),
+      open: vi.fn(),
+      request: vi.fn<typeof fetch>(),
+      revoke,
+    });
+
+    await expect(auth.disconnect()).resolves.toEqual({ remoteRevoked: true });
+    expect(revoke).toHaveBeenCalledWith("refresh-1");
+    expect(await store.load()).toBeUndefined();
+  });
+
+  it("reports local-only disconnect when the remote revoke fails", async () => {
+    const store = tokenStore({
+      clientId: "client",
+      accessToken: "access-1",
+      refreshToken: "refresh-1",
+      expiresAt: 10_000,
+      scope: "https://www.googleapis.com/auth/drive.file",
+    });
+    const auth = new DriveAuthService(store, pendingStore(), {
+      now: () => 1_000,
+      randomBytes: (length) => new Uint8Array(length),
+      redirectUrl: () => "https://extension-id.chromiumapp.org/google-drive",
+      launch: vi.fn(),
+      open: vi.fn(),
+      request: vi.fn<typeof fetch>(),
+      revoke: async () => {
+        throw new Error("offline");
+      },
+    });
+
+    await expect(auth.disconnect()).resolves.toEqual({ remoteRevoked: false });
+    expect(await store.load()).toBeUndefined();
+  });
+
   it("persists a PKCE manual authorization and completes it from a pasted code", async () => {
     const tokens = tokenStore();
     const pending = pendingStore();

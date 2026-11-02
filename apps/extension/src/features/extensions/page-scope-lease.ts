@@ -52,15 +52,40 @@ export class PageScopeRevocations {
     };
   }
 
+  /**
+   * Read-only liveness check. It must not go through capture(): that allocates an
+   * AbortController per scope, and a long-lived worker would accumulate one
+   * document entry per navigation until the whole tab was revoked.
+   */
   isCurrent(identity: PageScopeIdentity, lease: PageScopeLease): boolean {
-    const current = this.capture(identity);
     return (
       !lease.signal.aborted &&
-      current.global === lease.global &&
-      current.tab === lease.tab &&
-      current.frame === lease.frame &&
-      current.document === lease.document
+      this.globalEpoch === lease.global &&
+      (this.tabEpochs.get(tabKey(identity.tabId)) ?? 0) === lease.tab &&
+      (this.frameEpochs.get(frameKey(identity.tabId, identity.frameId)) ?? 0) === lease.frame &&
+      (this.documentEpochs.get(documentKey(identity)) ?? 0) === lease.document
     );
+  }
+
+  /**
+   * Forgets epoch/controller entries for every other document of the same
+   * tab+frame. Called when a registration takes over a frame, so a reloading
+   * page does not leave one dead document entry per navigation behind.
+   */
+  pruneDocuments(tabId: number, frameId: number, keepDocumentId: string): void {
+    const prefix = `${frameKey(tabId, frameId)}\u0000`;
+    const keep = `${prefix}${keepDocumentId}`;
+    for (const map of [this.documentEpochs, this.documentControllers]) {
+      for (const [key, value] of map) {
+        // Other states of this frame are garbage, but the running document keeps
+        // its epoch: dropping it would make an already-revoked lease current.
+        if (!key.startsWith(prefix) || key === keep) continue;
+        if (value instanceof AbortController) {
+          value.abort(new DOMException("Page capability revoked", "AbortError"));
+        }
+        map.delete(key);
+      }
+    }
   }
 
   revoke(scope: { tabId?: number; frameId?: number; documentId?: string }): void {

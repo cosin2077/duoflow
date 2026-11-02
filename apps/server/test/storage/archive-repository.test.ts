@@ -717,3 +717,114 @@ test("v5 FileSystem accepts binary version stats and per-workspace generations",
   });
   assert.equal((await repository.getSnapshot(SNAPSHOT_THREE))?.version, 5);
 });
+test("FileSystem catalog 的 workspace 必须与 site.origin 一致", async (t) => {
+  const root = await mkdtemp(path.join(tmpdir(), "wa-archive-origin-"));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const repository = new ArchiveRepository(storagePaths(root, { username: "default" }, false));
+  const binary = Uint8Array.from([0, 255, 1]);
+  const binaryHash = hash(binary);
+  const contentPart = await putEncodedPart(repository, binary);
+  const global = "origin-global";
+  await repository.putChunk(hash(global), global);
+
+  const catalogFor = (workspaceId: string) => ({
+    schemaVersion: 1,
+    scope: "local-origin",
+    storageKind: "browser-indexeddb",
+    workspaceId: "*",
+    generation: null,
+    generations: { [workspaceId]: "g1" },
+    bytes: binary.byteLength,
+    entries: [
+      {
+        workspaceId,
+        path: "bin/data.bin",
+        fileId: "file-origin",
+        currentVersionId: "version-origin",
+        currentFileRef: "ref-origin",
+        revision: REVISION,
+        contentType: "application/octet-stream",
+        bytes: binary.byteLength,
+        updatedAt: 1,
+        createdAt: 1,
+        deletedAt: null,
+        generation: "g1",
+      },
+    ],
+    versions: [
+      {
+        workspaceId,
+        path: "bin/data.bin",
+        fileId: "file-origin",
+        versionId: "version-origin",
+        fileRef: "ref-origin",
+        revision: REVISION,
+        bytes: binary.byteLength,
+        contentHash: binaryHash,
+        contentType: "application/octet-stream",
+        isText: false,
+        chars: null,
+        lines: null,
+        chunks: [{ chunkIndex: 0, bytes: binary.byteLength, hash: binaryHash }],
+        chunkCount: 1,
+        createdAt: 1,
+        updatedAt: 1,
+        generation: "g1",
+        source: { kind: "local" },
+        capture: { complete: true },
+        retention: "referenced",
+        staged: false,
+      },
+    ],
+    references: [
+      {
+        workspaceId,
+        fileRef: "ref-origin",
+        versionId: "version-origin",
+        fileId: "file-origin",
+        path: "bin/data.bin",
+        generation: "g1",
+        reason: "current",
+        createdAt: 1,
+      },
+    ],
+    contentParts: [
+      {
+        partId: "ref-origin:0",
+        workspaceId,
+        path: "bin/data.bin",
+        versionId: "version-origin",
+        fileRef: "ref-origin",
+        chunkIndex: 0,
+        bytes: binary.byteLength,
+        hash: binaryHash,
+      },
+    ],
+  });
+
+  const putWithWorkspace = async (id: string, workspaceId: string) => {
+    const catalog = await putPart(repository, JSON.stringify(catalogFor(workspaceId)));
+    const base = manifest(id, global, 3);
+    return repository.putSnapshot({
+      ...base,
+      sites: base.sites.map((site) => ({
+        ...site,
+        fileSystem: { catalog, contents: [contentPart] },
+      })),
+    });
+  };
+
+  // 站内 workspace（site.origin 是 https://example.test）：接受。
+  await putWithWorkspace(
+    "snapshot_66666666666666666666666666666666",
+    "origin:https://example.test:conversation:conv-1",
+  );
+  // 同构但不属于本站的 workspace：拒绝，否则同一份 catalog 可挂到任意站点。
+  await assert.rejects(
+    putWithWorkspace(
+      "snapshot_77777777777777777777777777777777",
+      "origin:https://other.test:conversation:conv-1",
+    ),
+    { code: "ARCHIVE_MANIFEST_INVALID" },
+  );
+});

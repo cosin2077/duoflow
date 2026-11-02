@@ -4999,6 +4999,58 @@ describe("AgentWorkflow", () => {
     expect(JSON.stringify(diagnostics)).not.toContain(summary);
   });
 
+  it("retries a sectioned summary that dropped the goal before accepting it", async () => {
+    const database = createDatabase();
+    const supervisor = await AgentSupervisor.open(database);
+    // Sectioned, but the goal / current-work / next-step headings themselves are absent —
+    // the shape where the resumed run can no longer tell what to pick up.
+    const missingCritical = validHandoffSummary()
+      .split("\n")
+      .filter((line) => !/^(?:1|8|9)\. /u.test(line))
+      .join("\n");
+    const complete = validHandoffSummary({ debugging: "导出修复完成，下载测试未执行。" });
+    const summaryRequests: Array<Parameters<ModelProvider["stream"]>[0]> = [];
+    let summaryCall = 0;
+    vi.spyOn(console, "info").mockImplementation(() => undefined);
+    const workflow = new AgentWorkflow({
+      database,
+      supervisor,
+      loadProviderProfile: async () => profile,
+      createProvider: () => ({
+        profile,
+        async *stream(request) {
+          const lastContent = request.messages.at(-1)?.content;
+          const isCompaction = typeof lastContent === "string" && lastContent.includes("九段输出");
+          if (isCompaction) summaryRequests.push(request);
+          yield {
+            type: "text" as const,
+            delta: isCompaction
+              ? summaryCall++ === 0
+                ? missingCritical
+                : complete
+              : "页面读取完成",
+          };
+          yield { type: "finish" as const, reason: "stop" };
+        },
+      }),
+      tools: [],
+      dispatchTool: vi.fn(),
+    });
+
+    const started = await workflow.start({
+      prompt: `检查页面 ${"整理当前进度和后续操作。".repeat(120)}`,
+      target: target(),
+    });
+    await workflow.waitForIdle(started.run.id);
+    const compacted = await workflow.compact(started.run.id);
+
+    expect(summaryRequests).toHaveLength(2);
+    expect(summaryRequests[1]?.messages.at(-1)?.content).toContain("上一次未返回有效摘要");
+    // The accepted summary is the second answer, so the goal section survives compaction.
+    expect(compacted.messages.at(-1)?.content).toContain("1. 用户的最终目标与偏好");
+    expect(compacted.messages.at(-1)?.content).toContain("完成用户请求。");
+  });
+
   it("retries summary chunks at progressively smaller calibrated budgets after repeated context overflow", async () => {
     const database = createDatabase();
     const supervisor = await AgentSupervisor.open(database);

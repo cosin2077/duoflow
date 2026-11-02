@@ -4,6 +4,7 @@ import { z } from "zod";
 const DRIVE_SCOPE = "https://www.googleapis.com/auth/drive.file";
 const AUTHORIZATION_ENDPOINT = "https://accounts.google.com/o/oauth2/v2/auth";
 const TOKEN_ENDPOINT = "https://oauth2.googleapis.com/token";
+const REVOKE_ENDPOINT = "https://oauth2.googleapis.com/revoke";
 
 export const DriveAuthRecordSchema = z
   .object({
@@ -48,6 +49,8 @@ export interface DriveAuthAdapters {
   launch(url: string): Promise<string>;
   open(url: string): Promise<void>;
   request: typeof fetch;
+  /** Best-effort remote revocation; adapters without it leave the grant alive. */
+  revoke?(token: string): Promise<boolean>;
 }
 
 const MANUAL_AUTH_TTL_MS = 10 * 60 * 1_000;
@@ -61,6 +64,22 @@ const TokenResponseSchema = z
     token_type: z.string().min(1),
   })
   .passthrough();
+
+/** Revokes one Google OAuth grant; resolves false when Google refuses or is unreachable. */
+export async function revokeGoogleToken(
+  token: string,
+  request: typeof fetch = (input, init) => fetch(input, init),
+): Promise<boolean> {
+  try {
+    const response = await request(`${REVOKE_ENDPOINT}?token=${encodeURIComponent(token)}`, {
+      method: "POST",
+      headers: { "Content-Type": "application/x-www-form-urlencoded" },
+    });
+    return response.ok;
+  } catch {
+    return false;
+  }
+}
 
 function base64Url(bytes: Uint8Array): string {
   let binary = "";
@@ -89,6 +108,7 @@ function assertCallback(callback: URL, redirect: URL, state: string): string {
 export class DriveAuthService {
   private generation = 0;
   private mutations: Promise<void> = Promise.resolve();
+  private readonly refreshes = new Map<string, Promise<string>>();
   private mutate<T>(operation: () => Promise<T>, generation?: number): Promise<T> {
     const result = this.mutations.then(() => {
       if (generation !== undefined && generation !== this.generation)
@@ -187,22 +207,62 @@ export class DriveAuthService {
     if (!current.refreshToken) {
       throw domainError("INVALID_CONFIGURATION", "Google Drive authorization has expired");
     }
+    return this.refreshOnce(clientId, current, current.refreshToken, generation);
+  }
+
+  /**
+   * Concurrent callers (archive chunk I/O, parallel DriveClient.authorized calls)
+   * must share a single refresh: two exchanges for the same grant race to persist
+   * their results, and Google may rotate the refresh token, so the loser's save
+   * would overwrite a still-valid token with a dead one.
+   */
+  private refreshOnce(
+    clientId: string,
+    current: DriveAuthRecord,
+    refreshToken: string,
+    generation: number,
+  ): Promise<string> {
+    const key = `${clientId}\u0000${generation}`;
+    const existing = this.refreshes.get(key);
+    if (existing !== undefined) return existing;
+    const promise = this.exchangeRefresh(clientId, current, refreshToken, generation);
+    this.refreshes.set(key, promise);
+    void promise
+      .catch(() => undefined)
+      .finally(() => {
+        if (this.refreshes.get(key) === promise) this.refreshes.delete(key);
+      });
+    return promise;
+  }
+
+  private async exchangeRefresh(
+    clientId: string,
+    current: DriveAuthRecord,
+    refreshToken: string,
+    generation: number,
+  ): Promise<string> {
     const token = await this.exchange(
       new URLSearchParams({
         client_id: clientId,
-        refresh_token: current.refreshToken,
+        refresh_token: refreshToken,
         grant_type: "refresh_token",
       }),
     );
     const refreshed = DriveAuthRecordSchema.parse({
       ...current,
       accessToken: token.access_token,
-      refreshToken: token.refresh_token ?? current.refreshToken,
+      refreshToken: token.refresh_token ?? refreshToken,
       expiresAt: this.adapters.now() + token.expires_in * 1_000,
       scope: token.scope,
     });
-    await this.mutate(() => this.store.save(refreshed), generation);
-    return refreshed.accessToken;
+    return this.mutate(async () => {
+      const latest = await this.store.load();
+      // Another writer may have advanced the token while this exchange was in
+      // flight; its record is newer than ours, so keep it and drop our result.
+      if (latest && latest.expiresAt > current.expiresAt) return latest.accessToken;
+      await this.store.save(refreshed);
+      return refreshed.accessToken;
+    }, generation);
   }
 
   async isConnected(clientId: string): Promise<boolean> {
@@ -214,11 +274,31 @@ export class DriveAuthService {
     );
   }
 
-  async disconnect(): Promise<void> {
+  /**
+   * Clears local state first (so nothing can resurrect the connection) and then
+   * asks Google to revoke the grant. The remote call is best-effort: an offline
+   * or failing revoke must never keep the tokens on disk.
+   */
+  async disconnect(): Promise<{ remoteRevoked: boolean }> {
     this.generation++;
+    const revoked: string[] = [];
     await this.mutate(async () => {
+      const current = await this.store.load().catch(() => undefined);
+      if (current?.refreshToken) revoked.push(current.refreshToken);
+      if (current?.accessToken) revoked.push(current.accessToken);
       await Promise.all([this.store.clear(), this.pendingStore.clear()]);
     });
+    const revoke = this.adapters.revoke;
+    if (revoke === undefined) return { remoteRevoked: false };
+    let remoteRevoked = false;
+    for (const token of revoked) {
+      // A single successful revoke drops the whole grant; stop after the first.
+      if (await revoke(token).catch(() => false)) {
+        remoteRevoked = true;
+        break;
+      }
+    }
+    return { remoteRevoked };
   }
 
   private async createPending(clientId: string): Promise<{

@@ -10,6 +10,12 @@ export const STYLE_FILES = [
   "apps/extension/src/features/notifications/page-agent-launcher.css",
 ];
 
+/**
+ * Z-index values must stay in a small, deliberate band. 2147483647 is the CSS maximum
+ * itself, so asserting against it could never fail; this bound is one that can.
+ */
+export const MAX_Z_INDEX = 1000;
+
 export function sRGBtoLin(c) {
   const s = c / 255;
   return s <= 0.04045 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4;
@@ -182,7 +188,7 @@ export function analyzeStyleTokens(options = {}) {
       rawCount: zIndexesRaw.size,
       rawValues: Object.fromEntries(zIndexesRaw),
       maxZIndex,
-      passed: zIndexesRaw.size <= 6 && maxZIndex <= 2147483647,
+      passed: zIndexesRaw.size <= 6 && maxZIndex <= MAX_Z_INDEX,
     },
     shadows: {
       total: shadows.size,
@@ -205,7 +211,7 @@ export function analyzeStyleTokens(options = {}) {
       fontSizesRaw.size <= 8 &&
       radiiRaw.size <= 8 &&
       zIndexesRaw.size <= 6 &&
-      maxZIndex <= 2147483647 &&
+      maxZIndex <= MAX_Z_INDEX &&
       shadowsRaw.size <= 5 &&
       spacingRate >= 50 &&
       contrastResults.every((c) => c.passed) &&
@@ -230,7 +236,7 @@ export function runAudit() {
   console.log(
     `\n[Z-Index] Raw distinct values: ${result.zIndexes.rawCount} (limit <= 6): ${result.zIndexes.passed ? "PASS" : "FAIL"}`,
   );
-  console.log(`  Max z-index: ${result.zIndexes.maxZIndex} (limit <= 2147483647)`);
+  console.log(`  Max z-index: ${result.zIndexes.maxZIndex} (limit <= ${MAX_Z_INDEX})`);
   console.log(`  Raw values: ${JSON.stringify(result.zIndexes.rawValues)}`);
 
   console.log(

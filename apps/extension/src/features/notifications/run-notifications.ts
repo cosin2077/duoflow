@@ -110,7 +110,8 @@ export function runIdFromNotification(notificationId: string): RunId | undefined
 
 export class RunNotificationService {
   private readonly runs = new Map<RunId, AgentRun>();
-  private readonly notified = new Set<string>();
+  /** Per-run dedupe keys; pruned to the live run set so a long-lived worker cannot grow forever. */
+  private readonly notified = new Map<RunId, Set<string>>();
 
   constructor(private readonly dependencies: RunNotificationDependencies) {}
 
@@ -125,6 +126,9 @@ export class RunNotificationService {
         continue;
       }
       this.runs.set(run.id, run);
+    }
+    for (const runId of this.notified.keys()) {
+      if (!this.runs.has(runId)) this.notified.delete(runId);
     }
     await this.refreshBadge();
   }
@@ -148,13 +152,15 @@ export class RunNotificationService {
     this.runs.set(run.id, run);
     try {
       await this.refreshBadge();
-      if (!previous || (previous.status === run.status && eventType === undefined)) return;
-      await this.notifySnapshot(run, previous.status, eventType);
     } catch (error) {
       if (previous) this.runs.set(run.id, previous);
       else this.runs.delete(run.id);
       throw error;
     }
+    if (!previous || (previous.status === run.status && eventType === undefined)) return;
+    // The run state and the badge are already committed: a desktop notification that cannot be
+    // created is a missing nicety, never a reason to roll the run back or to fail the caller.
+    await this.notifySnapshot(run, previous.status, eventType);
   }
 
   private async notifySnapshot(
@@ -169,9 +175,13 @@ export class RunNotificationService {
 
     const notificationId = RunNotificationService.notificationId(run);
     // One OS notification per run outcome, regardless of revision churn.
-    const outcomeKey = `${run.id}:${run.status}`;
-    if (this.notified.has(notificationId) || this.notified.has(outcomeKey)) return;
-    this.notified.add(outcomeKey);
+    const outcomeKey = run.status;
+    const revisionKey = `${run.status}:${run.revision}`;
+    const notified = this.notified.get(run.id);
+    if (notified?.has(outcomeKey) || notified?.has(revisionKey)) return;
+    const keys = notified ?? new Set<string>();
+    keys.add(outcomeKey);
+    this.notified.set(run.id, keys);
     const reason =
       run.status === "failed" && run.taskError?.message
         ? ` · ${presentError(run.taskError.message).summary}`
@@ -186,12 +196,17 @@ export class RunNotificationService {
       message: `${conversationTitle} · ${safeTargetLabel(run)}${reason}`,
       priority: run.status === "completed" ? 0 : 2,
     } as const;
+    // A failing OS notification must not fail the caller: the badge is already refreshed and the
+    // run state is already applied. One *degraded* retry (quiet priority instead of alerting),
+    // then give up rather than repeat the identical request that just failed.
     try {
       await this.dependencies.notifications.create(notificationId, options);
     } catch {
-      await this.dependencies.notifications.create(notificationId, options);
+      await this.dependencies.notifications
+        .create(notificationId, { ...options, priority: 0 })
+        .catch(() => undefined);
     }
-    this.notified.add(notificationId);
+    keys.add(revisionKey);
   }
 
   private async refreshBadge(): Promise<void> {
@@ -243,7 +258,9 @@ export async function connectRunNotifications(
     await service.hydrate(await source.listRuns());
     while (pending.length > 0) {
       const update = pending.shift();
-      if (update) await service.handleSnapshot(update.run, update.eventType);
+      // Same tolerance as the live path above: one failed notification must not abort hydration
+      // and, through the catch below, tear down the subscription that feeds badge and toasts.
+      if (update) await service.handleSnapshot(update.run, update.eventType).catch(() => undefined);
     }
     hydrated = true;
     return unsubscribe;

@@ -45,6 +45,7 @@ export class TabStatusController {
   private appliedTitle: string | undefined;
   private readonly abort = new AbortController();
   private readonly observer?: MutationObserver;
+  private observedTitle?: Element;
 
   constructor(private readonly document: Document) {
     this.baseTitle = document.title;
@@ -52,13 +53,16 @@ export class TabStatusController {
     document.defaultView?.addEventListener("focus", this.restoreForeground);
     document.defaultView?.addEventListener("pageshow", this.restoreForeground);
     const Observer = document.defaultView?.MutationObserver;
-    if (document.documentElement && Observer) {
-      this.observer = new Observer(() => this.handleDocumentMutation());
-      this.observer.observe(document.documentElement, {
-        childList: true,
-        characterData: true,
-        subtree: true,
+    if (document.head && Observer) {
+      // Watch the title element, not the whole document: a content script runs on arbitrary hosts,
+      // and childList+characterData over documentElement fires on every unrelated mutation of a
+      // busy page (chat streams, countdowns) only to re-read the same unchanged title. `head` is
+      // watched shallowly and only to notice the title element itself being created or replaced.
+      this.observer = new Observer(() => {
+        this.observeTitle();
+        this.handleDocumentMutation();
       });
+      this.observeTitle();
     }
   }
 
@@ -110,6 +114,19 @@ export class TabStatusController {
     this.pendingOutcome = undefined;
     this.restore();
   };
+  /**
+   * Keep the observer pointed at the live title element; hosts replace it on SPA navigation.
+   * `head` is watched shallowly only so that a replaced `<title>` is noticed at all.
+   */
+  private observeTitle(): void {
+    const head = this.document.head;
+    const title = head?.querySelector("title");
+    if (!this.observer || !head || !title || title === this.observedTitle) return;
+    this.observedTitle = title;
+    this.observer.disconnect();
+    this.observer.observe(head, { childList: true });
+    this.observer.observe(title, { childList: true, characterData: true, subtree: true });
+  }
   private captureTitle(): void {
     const title = this.document.title;
     if (title === this.appliedTitle) return;

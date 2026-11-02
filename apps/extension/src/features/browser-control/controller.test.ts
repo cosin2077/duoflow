@@ -134,6 +134,17 @@ describe("BrowserController", () => {
     expect(api.ungroup).toHaveBeenCalledWith([2, 3]);
   });
 
+  it("rejects an invalid group color before calling chrome.tabGroups", async () => {
+    const { controller, api } = setup();
+
+    // Direct controller callers bypass the tool schema, and chrome.tabGroups.update reports an
+    // unknown color as an opaque runtime error only after the group already exists.
+    await expect(controller.group([2, 3], { color: "chartreuse" as never })).rejects.toMatchObject({
+      name: "ZodError",
+    });
+    expect(api.updateGroup).not.toHaveBeenCalled();
+  });
+
   it("freezes exact batch-close targets before removal and tolerates a vanished tab", async () => {
     const { controller, api, tabs } = setup();
     api.get.mockImplementation(async (id: number) => {

@@ -18,7 +18,11 @@ import {
   uploadArchiveAgainstLatest,
 } from "../backup/archive-transfer";
 import { createDriveArchiveAdapter } from "../backup/drive-archive";
-import { createPortableBackup, exportEncryptedBackup } from "../backup/export";
+import {
+  createPortableBackup,
+  exportEncryptedBackup,
+  exportEncryptedBackupWithKey,
+} from "../backup/export";
 import {
   archiveBytes,
   createExtensionArchive,
@@ -28,17 +32,32 @@ import {
 } from "../backup/extension-archive";
 import { importEncryptedBackup, restorePortableBackupAndSettings } from "../backup/import";
 import {
+  base64ToBytes,
+  bytesToBase64,
+  deriveBackupWrapKey,
+  importBackupWrapKey,
+} from "../backup/types";
+import {
   DriveAuthRecordSchema,
   DriveAuthService,
   DrivePendingAuthRecordSchema,
   type DrivePendingAuthStore,
   type DriveTokenStore,
+  revokeGoogleToken,
 } from "./auth";
 import { DriveClient } from "./client";
 import type { DriveConnectionStatus } from "./contracts";
 
 export const DRIVE_AUTH_STORAGE_KEY = "drive.auth.v1";
-const DRIVE_PASSPHRASE_STORAGE_KEY = "drive.passphrase.v1";
+/**
+ * Automatic backup used to keep the plaintext passphrase in
+ * chrome.storage.session, i.e. the secret lived in the same trust domain as the
+ * ciphertext it protects. Only a PBKDF2-derived wrap key is stored now: it can
+ * encrypt the automatic backup but cannot be read back as the user's passphrase.
+ */
+const DRIVE_PASSPHRASE_STORAGE_KEY = "drive.passphrase.v2";
+const DRIVE_PASSPHRASE_KDF_ITERATIONS = 310_000;
+const DRIVE_PASSPHRASE_SALT_BYTES = 16;
 const DRIVE_PENDING_AUTH_STORAGE_KEY = "drive.auth.pending.v1";
 
 interface StorageArea {
@@ -47,21 +66,47 @@ interface StorageArea {
   remove(key: string): Promise<void>;
 }
 
+const StoredPassphraseKeySchema = z
+  .object({
+    salt: z.string().min(1),
+    iterations: z.number().int().min(1_000).max(2_000_000),
+    key: z.string().min(1),
+  })
+  .strict();
+
+type StoredPassphraseKey = z.infer<typeof StoredPassphraseKeySchema>;
+
+async function loadStoredPassphraseKey(
+  storage: StorageArea,
+): Promise<{ key: CryptoKey; salt: Uint8Array<ArrayBuffer>; iterations: number } | undefined> {
+  const value = (await storage.get(DRIVE_PASSPHRASE_STORAGE_KEY))[DRIVE_PASSPHRASE_STORAGE_KEY];
+  if (value === undefined) return undefined;
+  const parsed = StoredPassphraseKeySchema.parse(value);
+  return {
+    key: await importBackupWrapKey(base64ToBytes(parsed.key)),
+    salt: base64ToBytes(parsed.salt),
+    iterations: parsed.iterations,
+  };
+}
+
 export interface DriveBackupDependencies {
   loadSettings(): Promise<SettingsSnapshot>;
   connectAuth(clientId: string): Promise<void>;
   startManualAuth(clientId: string): Promise<void>;
   completeManualAuth(code: string): Promise<void>;
   isConnected(clientId: string): Promise<boolean>;
-  disconnectAuth(): Promise<void>;
+  disconnectAuth(): Promise<{ remoteRevoked: boolean } | undefined>;
   testConnection(clientId: string): Promise<{ account?: string }>;
   createEncryptedBackup(passphrase: string): Promise<Uint8Array>;
   restoreEncryptedBackup(data: Uint8Array, passphrase: string): Promise<void>;
   upload(clientId: string, data: Uint8Array): Promise<{ id: string; name: string; bytes: number }>;
   download(clientId: string): Promise<Uint8Array>;
   loadPassphrase(): Promise<string | undefined>;
+  /** Persists a derived wrap key so automatic backups can run without the plaintext. */
   savePassphrase(passphrase: string): Promise<void>;
   clearPassphrase(): Promise<void>;
+  /** Encrypts with the stored wrap key; used by runAutomaticBackup. */
+  createEncryptedBackupWithStoredKey?(): Promise<Uint8Array>;
   createArchive?(): Promise<ExtensionArchiveBundle>;
   restoreArchive?(bundle: ExtensionArchiveBundle): Promise<void>;
   archiveAdapter?(clientId: string): ArchiveAdapter;
@@ -105,8 +150,16 @@ export class DriveBackupService {
     return { state: "connected", ...(result.account ? { account: result.account } : {}) };
   }
 
-  async disconnect(): Promise<void> {
-    await Promise.all([this.dependencies.disconnectAuth(), this.dependencies.clearPassphrase()]);
+  /**
+   * Local cleanup always happens; the remote revocation is reported separately so
+   * the UI can tell "已清除本地授权" apart from "已在 Google 端撤销".
+   */
+  async disconnect(): Promise<{ disconnected: true; remoteRevoked: boolean }> {
+    const [auth] = await Promise.all([
+      this.dependencies.disconnectAuth(),
+      this.dependencies.clearPassphrase(),
+    ]);
+    return { disconnected: true, remoteRevoked: auth?.remoteRevoked ?? false };
   }
 
   async backup(passphrase: string): Promise<{ fileId: string; bytes: number }> {
@@ -114,6 +167,7 @@ export class DriveBackupService {
     await this.requireConnected(clientId);
     const encrypted = await this.dependencies.createEncryptedBackup(passphrase);
     const uploaded = await this.dependencies.upload(clientId, encrypted);
+    // Only the derived wrap key is remembered, never the passphrase itself.
     if (autoBackup) await this.dependencies.savePassphrase(passphrase);
     return { fileId: uploaded.id, bytes: uploaded.bytes };
   }
@@ -136,9 +190,15 @@ export class DriveBackupService {
     if (!(await this.dependencies.isConnected(drive.clientId))) {
       return { backedUp: false, reason: "disconnected" };
     }
-    const passphrase = await this.dependencies.loadPassphrase();
-    if (!passphrase) return { backedUp: false, reason: "missing-passphrase" };
-    const encrypted = await this.dependencies.createEncryptedBackup(passphrase);
+    const storedKey = this.dependencies.createEncryptedBackupWithStoredKey;
+    let encrypted: Uint8Array;
+    if (storedKey !== undefined) {
+      encrypted = await storedKey();
+    } else {
+      const passphrase = await this.dependencies.loadPassphrase();
+      if (!passphrase) return { backedUp: false, reason: "missing-passphrase" };
+      encrypted = await this.dependencies.createEncryptedBackup(passphrase);
+    }
     const uploaded = await this.dependencies.upload(drive.clientId, encrypted);
     return { backedUp: true, fileId: uploaded.id, bytes: uploaded.bytes };
   }
@@ -272,6 +332,7 @@ export function createChromeDriveBackupService(
         await chrome.tabs.create({ url, active: true });
       },
       request,
+      revoke: (token) => revokeGoogleToken(token, request),
     },
   );
   const client = new DriveClient(auth, request);
@@ -310,18 +371,37 @@ export function createChromeDriveBackupService(
     upload: (clientId, data) => client.upload(clientId, data),
     download: (clientId) => client.download(clientId),
     async loadPassphrase() {
-      const value = (await sessionStorage.get(DRIVE_PASSPHRASE_STORAGE_KEY))[
-        DRIVE_PASSPHRASE_STORAGE_KEY
-      ];
-      return value === undefined ? undefined : z.string().min(8).max(1_024).parse(value);
+      // Only a derived wrap key is ever stored, so the plaintext is unavailable
+      // by construction. Callers fall back to createEncryptedBackupWithStoredKey.
+      return undefined;
     },
     async savePassphrase(passphrase) {
+      const parsed = z.string().min(8).max(1_024).parse(passphrase);
+      const salt = crypto.getRandomValues(new Uint8Array(DRIVE_PASSPHRASE_SALT_BYTES));
+      const raw = await deriveBackupWrapKey(parsed, salt, DRIVE_PASSPHRASE_KDF_ITERATIONS);
       await sessionStorage.set({
-        [DRIVE_PASSPHRASE_STORAGE_KEY]: z.string().min(8).max(1_024).parse(passphrase),
+        [DRIVE_PASSPHRASE_STORAGE_KEY]: StoredPassphraseKeySchema.parse({
+          salt: bytesToBase64(salt),
+          iterations: DRIVE_PASSPHRASE_KDF_ITERATIONS,
+          key: bytesToBase64(raw),
+        }),
       });
     },
     async clearPassphrase() {
       await sessionStorage.remove(DRIVE_PASSPHRASE_STORAGE_KEY);
+    },
+    async createEncryptedBackupWithStoredKey() {
+      const stored = await loadStoredPassphraseKey(sessionStorage);
+      if (stored === undefined) {
+        throw domainError("INVALID_CONFIGURATION", "自动备份口令已失效，请手动备份一次");
+      }
+      const payload = await createPortableBackup(
+        database,
+        await settings.getSnapshot(),
+        Date.now(),
+        { includeSiteApiKeys: true },
+      );
+      return exportEncryptedBackupWithKey(payload, stored.key, stored);
     },
     async createArchive() {
       const agentStorage = getAgentStorage?.();

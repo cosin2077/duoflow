@@ -57,4 +57,26 @@ describe("Native Messaging framing", () => {
       ]),
     );
   });
+
+  it("keeps decoding after a desynchronizing frame and reports the dropped bytes", () => {
+    const decoder = new FrameDecoder();
+    const oversized = Buffer.alloc(4);
+    oversized.writeUInt32LE(16 * 1024 * 1024 + 1);
+    const valid = encodeFrame({ id: "after" });
+
+    expect(() => decoder.push(Buffer.concat([oversized, valid]))).toThrowError(NativeProtocolError);
+    expect(decoder.takeDiscardedBytes()).toBe(4 + valid.byteLength);
+
+    expect(decoder.push(encodeFrame({ id: "recovered" }))).toEqual([{ id: "recovered" }]);
+    expect(decoder.takeDiscardedBytes()).toBe(0);
+  });
+
+  it("does not re-copy the whole buffer for every chunk", () => {
+    const decoder = new FrameDecoder();
+    const frame = encodeFrame({ id: "queued" });
+    for (let index = 0; index < frame.byteLength - 1; index += 1) {
+      expect(decoder.push(frame.subarray(index, index + 1))).toEqual([]);
+    }
+    expect(decoder.push(frame.subarray(frame.byteLength - 1))).toEqual([{ id: "queued" }]);
+  });
 });

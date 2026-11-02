@@ -1075,6 +1075,12 @@ export async function auditUpstreamFiles({
   if (expected.uiReferenceAbsent === true && uiReference !== undefined) {
     throw new Error("UI reference unexpectedly present");
   }
+  // Both baseline shapes must close. A baseline that pins the reference hash cannot
+  // silently pass when the snapshot simply omitted the file: without this, switching
+  // the baseline to "required" would degrade into an assertion that never runs.
+  if (expected.uiReferenceSha256 !== undefined && uiReference === undefined) {
+    throw new Error("UI reference is required by the baseline but missing from the snapshot");
+  }
   if (uiReference !== undefined) {
     assertExpected("UI reference SHA-256", uiReference.sha256, expected.uiReferenceSha256);
   }

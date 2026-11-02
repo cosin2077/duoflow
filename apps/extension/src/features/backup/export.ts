@@ -166,14 +166,18 @@ export async function createPortableBackup(
   const mimeTypes = new Map(
     visibleArtifacts.map((artifact) => [artifact.sha256, artifact.mimeType]),
   );
-  const artifactBlobs = await Promise.all(
-    visibleBlobs.map(async (record) => ({
+  // Encoded one blob at a time on purpose: Promise.all here held every artifact's
+  // ArrayBuffer and base64 string at once, so the peak grew with the whole
+  // artifact store instead of with the largest single blob.
+  const artifactBlobs: PortableBackup["records"]["artifactBlobs"] = [];
+  for (const record of visibleBlobs) {
+    artifactBlobs.push({
       sha256: record.sha256,
       size: record.size,
       mimeType: mimeTypes.get(record.sha256) ?? "application/octet-stream",
       data: bytesToBase64(new Uint8Array(await record.blob.arrayBuffer())),
-    })),
-  );
+    });
+  }
   return PortableBackupSchema.parse({
     schemaVersion: 7,
     createdAt,
@@ -236,16 +240,19 @@ export async function createPortableBackup(
   });
 }
 
-export async function exportEncryptedBackup(
+/**
+ * Encrypts with an already-derived key. The caller must pass the salt the key
+ * was derived from, because decryption re-derives it from the passphrase and the
+ * envelope's own salt field.
+ */
+export async function exportEncryptedBackupWithKey(
   input: PortableBackup,
-  passphrase: string,
-  options: { iterations?: number } = {},
+  key: CryptoKey,
+  options: { salt: Uint8Array<ArrayBuffer>; iterations: number },
 ): Promise<Uint8Array<ArrayBuffer>> {
   const payload = PortableBackupSchema.parse(input);
-  const iterations = options.iterations ?? DEFAULT_PBKDF2_ITERATIONS;
-  const salt = crypto.getRandomValues(new Uint8Array(16));
+  const { salt, iterations } = options;
   const iv = crypto.getRandomValues(new Uint8Array(12));
-  const key = await deriveBackupKey(passphrase, salt, iterations, "encrypt");
   const ciphertext = await crypto.subtle.encrypt(
     { name: "AES-GCM", iv },
     key,
@@ -264,4 +271,15 @@ export async function exportEncryptedBackup(
     ciphertext: bytesToBase64(new Uint8Array(ciphertext)),
   };
   return new TextEncoder().encode(JSON.stringify(envelope));
+}
+
+export async function exportEncryptedBackup(
+  input: PortableBackup,
+  passphrase: string,
+  options: { iterations?: number } = {},
+): Promise<Uint8Array<ArrayBuffer>> {
+  const iterations = options.iterations ?? DEFAULT_PBKDF2_ITERATIONS;
+  const salt = crypto.getRandomValues(new Uint8Array(16));
+  const key = await deriveBackupKey(passphrase, salt, iterations, "encrypt");
+  return exportEncryptedBackupWithKey(input, key, { salt, iterations });
 }

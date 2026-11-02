@@ -39,6 +39,22 @@ import { executeRemoteAgentRun } from "./run-execution";
 
 type RemoteTerminalType = "completed" | "failed" | "cancelled";
 
+/**
+ * 远程任务里的 URL 一律先过这一道：只放行不带凭据的 HTTP(S)。
+ * 导航授权与建标签页两条入口共用，避免策略分叉（file:// 的 origin 都是 "null"，
+ * 后续按 origin 兜底对这类 URL 完全失效）。
+ */
+function assertRemoteHttpUrl(value: string): URL {
+  const url = new URL(value);
+  if (!["http:", "https:"].includes(url.protocol)) {
+    throw new Error("Remote navigation only supports HTTP(S) URLs");
+  }
+  if (url.username !== "" || url.password !== "") {
+    throw new Error("Remote navigation rejects URLs with embedded credentials");
+  }
+  return url;
+}
+
 function sameNavigationUrl(expectedValue: string, actualValue: string): boolean {
   try {
     const expected = new URL(expectedValue);
@@ -105,6 +121,8 @@ interface RemoteControlCoordinatorOptions {
   tabs: RemoteControlTabs;
   createConversationRepository(database: WebAssistDatabase): Pick<ConversationRepository, "get">;
   createClient?(options: RemoteControlClientOptions): RemoteControlTransport;
+  /** 后台失败的统一出口；默认写一条 runtimeEvent，便于排障而不改变控制流。 */
+  reportDiagnostic?(stage: string, error: unknown): void;
 }
 
 export class RemoteControlCoordinator {
@@ -126,7 +144,7 @@ export class RemoteControlCoordinator {
     });
     this.executor = new RemoteTaskExecutor({
       run: (task, signal) => this.runTask(task, signal),
-      steer: (task) => this.steerTask(task),
+      steer: (task, signal) => this.steerTask(task, signal),
       openRun: (taskId, input, signal) => this.openRun(taskId, input, signal),
       claimExecution: (taskId) => this.options.remoteTasks.claimExecution(taskId),
       completeExecution: (taskId) => this.recordTerminal(taskId, "completed", {}),
@@ -138,7 +156,7 @@ export class RemoteControlCoordinator {
   start(): void {
     if (this.started) return;
     this.started = true;
-    void this.reconcile().catch(() => undefined);
+    void this.reconcile().catch((error: unknown) => this.report("remote-control:reconcile", error));
     void this.options.supervisor
       .then((supervisor) =>
         supervisor.subscribeSnapshots((run) => {
@@ -153,6 +171,21 @@ export class RemoteControlCoordinator {
             });
           });
         }),
+      )
+      .catch((error: unknown) => this.report("remote-control:subscribe", error));
+  }
+
+  /** 保持既有「失败不改变控制流」语义，但让失败留下可查痕迹。 */
+  private report(stage: string, error: unknown): void {
+    this.options.reportDiagnostic?.(stage, error);
+    void this.options.runtimeEvents
+      .emit(
+        "runtime.task.changed",
+        {
+          stage,
+          message: error instanceof Error ? error.message : String(error),
+        },
+        { source: "remote-control", scope: {} },
       )
       .catch(() => undefined);
   }
@@ -181,10 +214,7 @@ export class RemoteControlCoordinator {
       });
       return;
     }
-    const normalizedUrl = new URL(url);
-    if (!["http:", "https:"].includes(normalizedUrl.protocol)) {
-      throw new Error("Remote navigation only supports HTTP(S) URLs");
-    }
+    const normalizedUrl = assertRemoteHttpUrl(url);
     await this.options.remoteTasks.setNavigationIntent(stored.id, {
       kind: "navigate",
       url: this.withoutFragment(normalizedUrl.href),
@@ -500,7 +530,7 @@ export class RemoteControlCoordinator {
     }
 
     if (task.action === "tab.open_run") {
-      const requested = new URL(task.input.url);
+      const requested = assertRemoteHttpUrl(task.input.url);
       if (new URL(binding.url).origin !== requested.origin) {
         throw new Error("Remote handoff Tab origin does not match tab.open_run target");
       }
@@ -635,7 +665,7 @@ export class RemoteControlCoordinator {
     });
   }
 
-  private async steerTask(task: RemoteTask): Promise<void> {
+  private async steerTask(task: RemoteTask, signal: AbortSignal): Promise<void> {
     const prepared = await this.preparedTarget(task.taskId);
     const run =
       prepared === undefined
@@ -644,6 +674,8 @@ export class RemoteControlCoordinator {
     if (!run || ["created", "completed", "failed", "aborted"].includes(run.status)) {
       throw new Error("Remote steer requires an active conversation Run");
     }
+    // 远程 steer 可能在等待 supervisor/workflow 期间被取消，投递前必须检查。
+    signal.throwIfAborted();
     await (await this.options.loadWorkflow()).steer(run.id, task.input.text);
   }
 
@@ -703,7 +735,7 @@ export class RemoteControlCoordinator {
       prepareTarget: (task, endpoint, claimToken) =>
         this.resolveTarget(task, clientId, claimToken, endpoint),
       openTarget: async (task) => {
-        const url = new URL(task.input.url);
+        const url = assertRemoteHttpUrl(task.input.url);
         const marker = `_wa_remote_task=${encodeURIComponent(task.taskId)}`;
         const hash = url.hash.slice(1);
         if (!hash.split("&").includes(marker)) url.hash = hash ? `${hash}&${marker}` : marker;

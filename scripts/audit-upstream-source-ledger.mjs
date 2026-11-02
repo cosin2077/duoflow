@@ -200,12 +200,42 @@ export async function auditSourceLedger({
   return { files: reportFiles, statuses: sortedStatuses, incompleteRegions };
 }
 
+const KNOWN_FLAGS = new Set(["--allow-incomplete", "--ledger"]);
+
+/**
+ * Arguments are parsed explicitly: guessing "the first argument that ends in .json"
+ * silently audits the wrong file as soon as another JSON path (a report destination,
+ * for example) appears on the command line.
+ */
+export function parseLedgerArguments(argv) {
+  const positional = [];
+  let ledger;
+  for (let index = 0; index < argv.length; index += 1) {
+    const argument = argv[index];
+    if (argument === "--ledger") {
+      const value = argv[index + 1];
+      if (value === undefined || value.startsWith("--")) {
+        throw new Error("--ledger requires a path argument");
+      }
+      ledger = value;
+      index += 1;
+      continue;
+    }
+    if (argument.startsWith("--")) {
+      if (!KNOWN_FLAGS.has(argument)) throw new Error(`unknown argument: ${argument}`);
+      continue;
+    }
+    positional.push(argument);
+  }
+  if (positional.length > 1) {
+    throw new Error(`unexpected argument: ${positional[1]}`);
+  }
+  const selected = ledger ?? positional[0] ?? "docs/upstream-source-ledger.json";
+  return { ledgerPath: path.resolve(process.cwd(), selected) };
+}
+
 async function main() {
-  const ledgerPath = path.resolve(
-    process.cwd(),
-    process.argv.find((argument) => argument.endsWith(".json")) ??
-      "docs/upstream-source-ledger.json",
-  );
+  const { ledgerPath } = parseLedgerArguments(process.argv.slice(2));
   const ledger = JSON.parse(await readFile(ledgerPath, "utf8"));
   const result = await auditSourceLedger({
     ledger,

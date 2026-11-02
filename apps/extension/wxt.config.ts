@@ -9,11 +9,16 @@ export default defineConfig({
     description: "Browser-level AI agent for informed users.",
     version: WEB_ASSIST_VERSION,
     minimum_chrome_version: "138",
+    // Every entry below is required at install time. Chrome refuses to grant
+    // cookies/debugger/webRequest through permissions.request() from a service
+    // worker without a user gesture, and the background worker registers its
+    // webRequest listeners during startup, so moving them to
+    // optional_permissions would break recording on the first page load.
     permissions: [
       "alarms",
       "contextMenus",
-      "cookies",
-      "debugger",
+      "cookies", // cookie jar read/write for the page-context tools
+      "debugger", // CDP transport for page control (src/features/page-control/cdp)
       "downloads",
       "identity",
       "notifications",
@@ -23,20 +28,29 @@ export default defineConfig({
       "storage",
       "tabGroups",
       "tabs",
-      "unlimitedStorage",
+      "unlimitedStorage", // Dexie keeps agent traces/conversations past the 10MB local quota
       "userScripts",
       "webNavigation",
-      "webRequest",
-      "clipboardWrite",
+      "webRequest", // native HTTP observation (native-http-observer.ts)
+      "clipboardWrite", // offscreen clipboard writes (features/clipboard/offscreen.ts)
     ],
     optional_permissions: ["bookmarks", "history", "nativeMessaging"],
     host_permissions: ["<all_urls>"],
+    // The logo is only rendered by the in-page panel (ChatShell inside the
+    // content-script shadow root), which runs on ordinary web pages. Keeping the
+    // match list this narrow still allows any http(s) page to probe for the
+    // extension, so it must stay the only exposed resource.
     web_accessible_resources: [
       {
         resources: ["icons/web-assist-logo.png"],
-        matches: ["<all_urls>"],
+        matches: ["http://*/*", "https://*/*"],
       },
     ],
+    // Written out explicitly (identical to the MV3 default) so the script
+    // policy is auditable in review instead of implied by the platform.
+    content_security_policy: {
+      extension_pages: "script-src 'self'; object-src 'self'",
+    },
     action: {
       default_title: "Web Assist",
       default_icon: {

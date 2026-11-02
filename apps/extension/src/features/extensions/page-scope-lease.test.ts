@@ -30,4 +30,44 @@ describe("Page scope revocations", () => {
       revocations.isCurrent({ tabId: 7, frameId: 0, documentId: "document-a" }, removedLease),
     ).toBe(false);
   });
+
+  it("answers isCurrent without allocating scope entries", () => {
+    const revocations = new PageScopeRevocations();
+    const identity = { tabId: 7, frameId: 0, documentId: "document-a" };
+    const lease = revocations.capture(identity);
+    const tracked = revocations as unknown as TrackedScopes;
+    const before = [
+      tracked.tabControllers.size,
+      tracked.frameControllers.size,
+      tracked.documentControllers.size,
+    ];
+
+    for (let index = 0; index < 10; index += 1) {
+      revocations.isCurrent({ ...identity, documentId: `document-${index}` }, lease);
+    }
+
+    expect([
+      tracked.tabControllers.size,
+      tracked.frameControllers.size,
+      tracked.documentControllers.size,
+    ]).toEqual(before);
+  });
+
+  it("prunes dead documents of the same frame while keeping the current one", () => {
+    const revocations = new PageScopeRevocations();
+    revocations.capture({ tabId: 7, frameId: 0, documentId: "document-old" });
+    const current = revocations.capture({ tabId: 7, frameId: 0, documentId: "document-new" });
+    revocations.capture({ tabId: 8, frameId: 0, documentId: "document-other" });
+
+    revocations.pruneDocuments(7, 0, "document-new");
+
+    const tracked = revocations as unknown as TrackedScopes;
+    expect([...tracked.documentControllers.keys()]).toEqual([
+      ["7", "0", "document-new"].join("\0"),
+      ["8", "0", "document-other"].join("\0"),
+    ]);
+    expect(
+      revocations.isCurrent({ tabId: 7, frameId: 0, documentId: "document-new" }, current),
+    ).toBe(true);
+  });
 });

@@ -23,7 +23,9 @@ describe("createDiagnosticExport", () => {
           "docs.example.com": { apiKey: "site-diagnostic-secret" },
         },
       },
-      services: { search: { provider: "anysearch", apiKey: "search-diagnostic-secret", endpoint: "" } },
+      services: {
+        search: { provider: "anysearch", apiKey: "search-diagnostic-secret", endpoint: "" },
+      },
     });
 
     const report = createDiagnosticExport({
@@ -79,6 +81,45 @@ describe("createDiagnosticExport", () => {
     const serialized = JSON.stringify(report);
     expect(serialized).not.toContain("/Users/person");
     expect(report.runtime.cwd).toBe("[REDACTED]");
+  });
+
+  it("redacts local paths under any known root, not only the legacy list", () => {
+    const report = createDiagnosticExport({
+      settings: SettingsSnapshotSchema.parse({ providers: { profiles: [] } }),
+      extensionVersion: "0.1.0",
+      platform: "linux",
+      runtime: {
+        message: "failed at /root/web-assist/apps/extension and /srv/data/config.json",
+        mounted: "/mnt/usb/work",
+        xdg: "~/private-project/config.json",
+        remote: "https://server.example/api/health",
+      },
+    });
+
+    const serialized = JSON.stringify(report);
+    expect(serialized).not.toContain("/root/web-assist");
+    expect(serialized).not.toContain("/srv/data");
+    expect(serialized).not.toContain("/mnt/usb");
+    expect(serialized).not.toContain("~/private-project");
+    // 远程 URL 不是本地路径，不应被截断。
+    expect(report.runtime.remote).toBe("https://server.example/api/health");
+  });
+
+  it("redacts build metadata and the companion host name", () => {
+    const report = createDiagnosticExport({
+      settings: SettingsSnapshotSchema.parse({
+        providers: { profiles: [] },
+        services: { companion: { hostName: "com.secret.vendor.companion" } },
+      }),
+      extensionVersion: "0.1.0",
+      platform: "linux",
+      runtime: {},
+      build: { buildId: "abc123", sourcePath: "/root/web-assist/build", commit: "deadbeef" },
+    });
+
+    expect(JSON.stringify(report)).not.toContain("/root/web-assist");
+    expect(report.build).toMatchObject({ buildId: "abc123", commit: "deadbeef" });
+    expect(report.settings.services.companion.hostName).toBe("[REDACTED]");
   });
 });
 

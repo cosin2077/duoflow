@@ -584,6 +584,32 @@ describe("page-provided tool bridge", () => {
     client.dispose();
   });
 
+  it("detaches the abort listener when a call times out", async () => {
+    dispose = installPageToolApi(target).dispose;
+    await registerWithApproval(() =>
+      target.webAssistBridge!.registerTools({
+        tools: [
+          {
+            name: "never_responds",
+            description: "永不返回的页面工具",
+            implementation: () => new Promise(() => undefined),
+          },
+        ],
+      }),
+    );
+    const client = new PageToolBridgeClient(target, 40);
+    await client.list();
+    const controller = new AbortController();
+    const remove = vi.spyOn(controller.signal, "removeEventListener");
+
+    await expect(client.execute("never_responds", {}, controller.signal)).rejects.toThrow(/超时/u);
+    // Without clearPending the listener stays attached to a run-lifetime signal
+    // and accumulates once per timed-out call.
+    expect(remove).toHaveBeenCalledWith("abort", expect.any(Function));
+    expect(controller.signal.aborted).toBe(false);
+    client.dispose();
+  });
+
   it("passes a target-realm AbortSignal to page fetch and propagates cancellation", async () => {
     dispose = installPageToolApi(target).dispose;
     const pageFetch = vi.spyOn(target, "fetch").mockImplementation((_input, init) => {

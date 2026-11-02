@@ -10,7 +10,7 @@ export interface DriveSource {
   startManual(clientId: string): Promise<{ started: true }>;
   completeManual(code: string): Promise<DriveConnectionStatus>;
   test(): Promise<DriveConnectionStatus>;
-  disconnect(): Promise<void>;
+  disconnect(): Promise<{ disconnected: true; remoteRevoked: boolean }>;
   backup(passphrase: string): Promise<{ fileId: string; bytes: number }>;
   restore(passphrase: string): Promise<{ restored: true }>;
   archiveBackup?(): Promise<{ id: string; sites: number; bytes: number }>;
@@ -42,7 +42,10 @@ export const chromeDriveSource: DriveSource = {
     return DriveConnectionStatusSchema.parse(await client().call("drive.test", {}));
   },
   async disconnect() {
-    await client().call("drive.disconnect", {});
+    return z
+      .object({ disconnected: z.literal(true), remoteRevoked: z.boolean() })
+      .strict()
+      .parse(await client().call("drive.disconnect", {}));
   },
   async backup(passphrase) {
     return z

@@ -96,3 +96,98 @@ describe.each(["page", "mark", "research"] as const)("%s annotation DOM", (engin
     },
   );
 });
+
+describe("annotation renderers", () => {
+  afterEach(() => document.body.replaceChildren());
+
+  function fixture() {
+    document.body.innerHTML =
+      '<article><p id="draft">甲段目标文字</p><p id="after">乙段目标文字</p></article>';
+    const article = document.querySelector("article");
+    const first = document.querySelector("#draft")?.firstChild;
+    const second = document.querySelector("#after")?.firstChild;
+    if (!(article instanceof HTMLElement) || !(first instanceof Text) || !(second instanceof Text))
+      throw new Error("fixture");
+    return { article, first, second };
+  }
+
+  const common = { pageKey: "https://example.test/", createdAt: 1, updatedAt: 1 };
+
+  it("keeps host text nodes when clearing, so a later sibling is not merged", () => {
+    const { article, first, second } = fixture();
+    // Two adjacent text nodes inside one element: normalize() would fuse them during clear().
+    const extra = document.createTextNode("追加");
+    first.parentNode?.append(extra);
+    const firstParent = first.parentNode;
+    const mark = new MarkAnnotationRenderer();
+    mark.render(
+      [
+        AnnotationRecordSchema.parse({
+          ...common,
+          id: createId("annotation"),
+          anchor: { exact: "目标", prefix: "甲段", suffix: "文字", start: 2, end: 4 },
+          color: "green",
+        }),
+      ],
+      article,
+    );
+    expect(article.querySelector("mark")).not.toBeNull();
+
+    mark.clear();
+
+    expect(article.querySelector("mark")).toBeNull();
+    // The host's own adjacent text nodes must survive as separate nodes.
+    expect(first.parentNode).toBe(firstParent);
+    expect(second.data).toBe("乙段目标文字");
+    expect(article.textContent).toBe("甲段目标文字追加乙段目标文字");
+  });
+
+  it("reports a record that finds no live text instead of dropping it silently", () => {
+    const { article } = fixture();
+    // Both records resolve to the same span before any wrapping happens; wrapping the first
+    // detaches the text node the second still points at, so the second yields no slices. That used
+    // to be dropped without a trace, leaving the UI with no way to say "not located".
+    const records = [
+      AnnotationRecordSchema.parse({
+        ...common,
+        id: createId("annotation"),
+        anchor: { exact: "目标", prefix: "甲段", suffix: "文字", start: 2, end: 4 },
+        color: "green",
+      }),
+      AnnotationRecordSchema.parse({
+        ...common,
+        id: createId("annotation"),
+        anchor: { exact: "目标", prefix: "甲段", suffix: "文字", start: 2, end: 4 },
+        color: "blue",
+      }),
+    ];
+    const mark = new MarkAnnotationRenderer();
+    const unresolved = mark.render(records, article);
+
+    expect(article.querySelectorAll("mark")).toHaveLength(1);
+    expect(unresolved.map(({ id }) => id)).toEqual([records[1]?.id]);
+  });
+
+  it("creates highlight marks from the root's owner document", () => {
+    const { article, first } = fixture();
+    const frame = document.createElement("div");
+    const mark = new MarkAnnotationRenderer();
+    mark.render(
+      [
+        AnnotationRecordSchema.parse({
+          ...common,
+          id: createId("annotation"),
+          anchor: { exact: "目标", prefix: "甲段", start: 2, end: 4, suffix: "文字" },
+          color: "green",
+        }),
+      ],
+      article,
+    );
+
+    const created = article.querySelector("mark");
+    expect(created?.ownerDocument).toBe(article.ownerDocument);
+    expect(frame.ownerDocument).toBe(article.ownerDocument);
+    expect(first.data.length).toBeGreaterThan(0);
+    mark.clear();
+  });
+});

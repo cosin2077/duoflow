@@ -101,4 +101,41 @@ describe("SubRunScheduler", () => {
       new Set([parent.run.id]),
     );
   });
+
+  it("aborts siblings on the first failure so no commit lands after the rejection", async () => {
+    const committed: string[] = [];
+    const seenSignals: AbortSignal[] = [];
+    const scheduler = new SubRunScheduler({
+      execute: async (child, signal) => {
+        seenSignals.push(signal);
+        if (child.task === "fail") {
+          await new Promise((resolve) => setTimeout(resolve, 1));
+          throw new Error("child run failed");
+        }
+        await new Promise((resolve) => setTimeout(resolve, 20));
+        signal.throwIfAborted();
+        return [
+          {
+            kind: "summary",
+            title: child.task,
+            content: `Finding ${child.task}`,
+            sourceUrls: [],
+          },
+        ];
+      },
+      commitFinding: async (finding) => {
+        committed.push(finding.content);
+      },
+    });
+
+    await expect(
+      scheduler.run(parentContext(), [{ task: "fail" }, { task: "slow" }]),
+    ).rejects.toThrow("child run failed");
+    const settledAt = committed.length;
+    await new Promise((resolve) => setTimeout(resolve, 40));
+
+    expect(settledAt).toBe(0);
+    expect(committed).toHaveLength(0);
+    expect(seenSignals.every((signal) => signal.aborted)).toBe(true);
+  });
 });

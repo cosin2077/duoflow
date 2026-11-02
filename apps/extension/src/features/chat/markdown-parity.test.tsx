@@ -133,6 +133,19 @@ describe("committed upstream Markdown behavior", () => {
     expect(reading.querySelector("script,[onerror],[onclick]")).toBeNull();
     expect(reading.querySelector('a[href^="javascript:"]')).toBeNull();
   });
+  it("keeps inline SVG out of the image allowlist", () => {
+    // Bitmaps only: an SVG data URL rendered inside <img> is inert, but the same string becomes a
+    // script-executing document if a future "open image in a new tab" path reuses this allowlist.
+    const bitmap = "data:image/png;base64,iVBORw0KGgo=";
+    const vector = "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg'/%3E";
+    const node = document.createElement("div");
+    node.innerHTML = renderToStaticMarkup(
+      <SafeMarkdown>{`![位图](${bitmap}) ![矢量](${vector})`}</SafeMarkdown>,
+    );
+    const sources = [...node.querySelectorAll("img")].map((item) => item.getAttribute("src"));
+    expect(sources).toContain(bitmap);
+    expect(sources).not.toContain(vector);
+  });
   it("does not auto-link raw email addresses (WA-027)", () => {
     const text = "联系方式：alice@example.com 或访问 https://example.com";
     const node = document.createElement("div");

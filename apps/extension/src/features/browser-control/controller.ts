@@ -1,4 +1,5 @@
 import {
+  BrowserTabGroupPropertiesSchema,
   type BrowserTabSummary,
   BrowserTabSummarySchema,
   type BrowserTabUpdate,
@@ -185,9 +186,15 @@ export class BrowserController {
   }
 
   async group(tabIds: number[], input: { title?: string; color?: string } = {}): Promise<number> {
+    // Validate here rather than trusting the tool layer: chrome.tabGroups.update rejects an unknown
+    // color with an opaque runtime error, and direct controller callers bypass the tool schema.
+    const parsed = BrowserTabGroupPropertiesSchema.parse(input);
     const groupId = await this.api.group({ tabIds });
-    if (input.title !== undefined || input.color !== undefined) {
-      await this.api.updateGroup(groupId, input);
+    if (parsed.title !== undefined || parsed.color !== undefined) {
+      await this.api.updateGroup(groupId, {
+        ...(parsed.title === undefined ? {} : { title: parsed.title }),
+        ...(parsed.color === undefined ? {} : { color: parsed.color }),
+      });
     }
     return groupId;
   }

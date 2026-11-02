@@ -96,9 +96,14 @@ export class GrantService {
   }
 
   async verify(grantId: ApprovalGrant["id"], call: ToolCall, site: string): Promise<boolean> {
-    const stored = await this.storage.get(`${GRANT_PREFIX}${grantId}`);
-    const parsed = ApprovalGrantSchema.safeParse(stored[`${GRANT_PREFIX}${grantId}`]);
-    if (!parsed.success) return false;
+    const key = `${GRANT_PREFIX}${grantId}`;
+    const stored = await this.storage.get(key);
+    const parsed = ApprovalGrantSchema.safeParse(stored[key]);
+    if (!parsed.success) {
+      // 存储里没有可解析的 grant：顺手清掉这个键，避免 session storage 单调增长。
+      await this.storage.remove(key).catch(() => undefined);
+      return false;
+    }
     const grant = parsed.data;
     if (
       grant.requestDigest !== undefined &&
@@ -109,8 +114,11 @@ export class GrantService {
         }))
     )
       return false;
+    if (grant.expiresAt < this.now()) {
+      await this.storage.remove(key).catch(() => undefined);
+      return false;
+    }
     if (
-      grant.expiresAt < this.now() ||
       grant.runId !== call.runId ||
       !grant.capabilities.includes(call.name) ||
       grant.definitionDigest !== call.definitionDigest ||
@@ -120,7 +128,24 @@ export class GrantService {
       return false;
     }
     const { signature, ...unsigned } = grant;
-    return this.verifySignature(grantPayload(unsigned), signature);
+    const valid = await this.verifySignature(grantPayload(unsigned), signature);
+    if (!valid) {
+      await this.storage.remove(key).catch(() => undefined);
+      return false;
+    }
+    return true;
+  }
+
+  /**
+   * 授权被真正用掉之后调用：replayAllowed=false 表示一次性授权，用后即删；
+   * replayAllowed=true 的授权保留到过期，由 verify 的过期分支清理。
+   * 消费不放在 verify 里：verify 是纯判定，多处按谓词方式重复调用。
+   */
+  async consume(grantId: ApprovalGrant["id"]): Promise<void> {
+    const key = `${GRANT_PREFIX}${grantId}`;
+    const parsed = ApprovalGrantSchema.safeParse((await this.storage.get(key))[key]);
+    if (parsed.success && parsed.data.replayAllowed) return;
+    await this.storage.remove(key).catch(() => undefined);
   }
 
   private async signingKey(): Promise<CryptoKey> {

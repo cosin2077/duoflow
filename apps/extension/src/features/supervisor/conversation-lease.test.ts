@@ -159,6 +159,23 @@ describe("ConversationLeaseCoordinator", () => {
     await first.release(conversationId);
   });
 
+  it("keys lease failures per conversation instead of reporting the last one globally", async () => {
+    const repository = new ConversationLeaseRepository(createDatabase(), () => 100);
+    const first = createId("conversation");
+    const second = createId("conversation");
+    const coordinator = new ConversationLeaseCoordinator(repository, {
+      owner: "stable-worker",
+      ttlMs: 1_000,
+    });
+
+    await expect(coordinator.acquire(first, "running")).resolves.toBe(true);
+    // 第二个会话没有本地租约：它的失败不能被当成第一个会话的原因。
+    await expect(coordinator.recover(second, "running")).resolves.toBe(false);
+    expect(coordinator.leaseFailure(second)).toEqual({ reason: "missing-local-lease" });
+    expect(coordinator.leaseFailure(first)).toBeUndefined();
+    coordinator.abandon(first);
+  });
+
   it("allows same-owner takeover and rejects the previous token", async () => {
     const conversationId = createId("conversation");
     const repository = new ConversationLeaseRepository(createDatabase(), () => 100);

@@ -8,6 +8,12 @@ import { pathToFileURL } from "node:url";
 const rules = [
   { label: "AnySearch API key", pattern: /as_sk_[A-Za-z0-9_-]{8,}/g },
   { label: "Google OAuth client secret", pattern: /GOCSPX-[A-Za-z0-9_-]{8,}/g },
+  { label: "GitHub token", pattern: /gh[pousr]_[A-Za-z0-9]{30,}/g },
+  { label: "GitHub fine-grained token", pattern: /github_pat_[A-Za-z0-9_]{50,}/g },
+  { label: "AWS access key id", pattern: /(?:AKIA|ASIA)[0-9A-Z]{16}/g },
+  { label: "Slack token", pattern: /xox[abprs]-[A-Za-z0-9-]{10,}/g },
+  { label: "OpenAI API key", pattern: /sk-[A-Za-z0-9]{32,}/g },
+  { label: "Anthropic API key", pattern: /sk-ant-[A-Za-z0-9_-]{20,}/g },
   {
     label: "non-empty client_secret",
     pattern: /["']client_secret["']\s*:\s*["'](?!\s*["'])[^"'\r\n]{8,}["']/g,
@@ -37,13 +43,18 @@ function nullSeparated(value) {
   return value.split("\0").filter(Boolean);
 }
 
+/**
+ * Binary-ish files are no longer skipped wholesale: a credential pasted into a file
+ * that happens to contain a NUL byte is still a leak. The text is scanned as Latin-1
+ * so every byte maps to one character and no encoding can hide a match.
+ */
 export function scanEntries(entries) {
   const findings = [];
   for (const { path, text, revision } of entries) {
-    if (text.includes("\0")) continue;
+    const scanText = text.includes("\0") ? Buffer.from(text, "utf8").toString("latin1") : text;
     for (const rule of rules) {
       rule.pattern.lastIndex = 0;
-      if (rule.pattern.test(text)) findings.push({ label: rule.label, path, revision });
+      if (rule.pattern.test(scanText)) findings.push({ label: rule.label, path, revision });
     }
   }
   return findings;

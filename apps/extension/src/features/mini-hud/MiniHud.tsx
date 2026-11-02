@@ -1,6 +1,14 @@
 import type { CanonicalMessage } from "@web-assist/contracts";
 import { ChevronDown, ChevronUp, Maximize2, Settings2, Square } from "lucide-react";
-import { type CSSProperties, useEffect, useLayoutEffect, useRef, useState } from "react";
+import {
+  type CSSProperties,
+  memo,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 
 import type { LauncherPosition } from "../chat/panel-geometry";
 import {
@@ -18,7 +26,18 @@ import {
   miniAnswerWidth,
 } from "./geometry";
 import styles from "./mini-hud.css?inline";
-import { miniEntries } from "./transcript";
+import { type MiniEntry, miniEntries } from "./transcript";
+
+/** Enough context for "what was asked / what came back" without re-parsing the whole history. */
+const MINI_HUD_ENTRY_LIMIT = 6;
+
+/**
+ * Completed entries never change again, so their markdown parse is memoized. The streaming entry
+ * (last assistant one) still re-parses, but it is the only one that has to.
+ */
+const MiniEntryContent = memo(function MiniEntryContent({ entry }: { entry: MiniEntry }) {
+  return entry.role === "assistant" ? <SafeMarkdown>{entry.content}</SafeMarkdown> : entry.content;
+});
 
 function viewportSize() {
   return { width: window.innerWidth, height: window.innerHeight };
@@ -82,7 +101,9 @@ export function MiniHud({
   const [focusedInputRect, setFocusedInputRect] = useState<DOMRect | null>(null);
   const answerRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
-  const entries = miniEntries(messages);
+  // A 360px floating card only ever shows the tail of the transcript, but the full history would
+  // re-run react-markdown (two unified passes each) for every streaming delta.
+  const entries = useMemo(() => miniEntries(messages).slice(-MINI_HUD_ENTRY_LIMIT), [messages]);
 
   // 答案区按视口 clamp，窗口缩放或移动端地址栏变化后必须重算。
   useEffect(() => {
@@ -216,11 +237,7 @@ export function MiniHud({
       >
         {entries.map((entry) => (
           <div key={entry.id} className="mini-entry" data-role={entry.role}>
-            {entry.role === "assistant" ? (
-              <SafeMarkdown>{entry.content}</SafeMarkdown>
-            ) : (
-              entry.content
-            )}
+            <MiniEntryContent entry={entry} />
           </div>
         ))}
         {providerNotConfigured ? (

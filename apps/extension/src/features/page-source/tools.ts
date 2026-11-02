@@ -39,6 +39,20 @@ function target(context: ToolExecutionContext) {
   return context.target as typeof context.target & { documentId: string; url: string };
 }
 
+/** A bound target can still be a non-HTTP(S) URL, where new URL().origin is "null" or throws. */
+function targetOrigin(url: string): string {
+  let parsed: URL;
+  try {
+    parsed = new URL(url);
+  } catch {
+    throw domainError("UNSUPPORTED_PAGE", "The bound page URL is invalid");
+  }
+  if (parsed.origin === "null") {
+    throw domainError("UNSUPPORTED_PAGE", "The bound page has no HTTP(S) origin");
+  }
+  return parsed.origin;
+}
+
 const sourceRead = {
   scope: "browser",
   effect: "read",
@@ -213,7 +227,7 @@ export function registerPageSourceTools(
       async (call, context) => {
         const current = target(context);
         const { id } = RemoveOverlaySchema.parse(call.arguments);
-        const origin = new URL(current.url).origin;
+        const origin = targetOrigin(current.url);
         const overlay = (await workspace.listOverlays({ tabId: current.tabId, origin })).find(
           (candidate) => candidate.id === id,
         );

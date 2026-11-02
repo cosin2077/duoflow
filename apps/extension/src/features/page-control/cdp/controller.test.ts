@@ -509,6 +509,20 @@ describe("redactCdpValue", () => {
     });
   });
 
+  it("treats a repeated sibling reference as shared data, not a cycle", () => {
+    const shared = { query: "public" };
+    expect(redactCdpValue({ first: shared, second: shared })).toEqual({
+      first: { query: "public" },
+      second: { query: "public" },
+    });
+  });
+
+  it("still reports a genuine cycle", () => {
+    const cyclic: Record<string, unknown> = { query: "public" };
+    cyclic.self = cyclic;
+    expect(redactCdpValue(cyclic)).toEqual({ query: "public", self: "[circular]" });
+  });
+
   it("redacts multi-word credentials and form values before source persistence", () => {
     const source = `
       token: "alpha beta gamma"

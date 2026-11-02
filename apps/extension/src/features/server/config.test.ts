@@ -490,6 +490,50 @@ it("restores port-scoped userscript Memory under hostname without changing Tools
     }),
   ).toThrow("hostname");
 });
+it("imports a full-URL site key into the same host keys the runtime queries", () => {
+  const base = SettingsSnapshotSchema.parse({ providers: { profiles: [] } });
+  const imported = applyServerConfigPayload(base, {
+    app: "web-assist",
+    chatSettings: {},
+    siteData: {
+      "https://example.test/docs/page": {
+        memory: "url memory",
+        customPrompt: "url prompt",
+        settings: { customSystemPrompt: "url system prompt" },
+      },
+    },
+  });
+  // Memory 按 hostname 查，Prompt/覆盖按 host 查；两种键都必须命中运行时真正使用的形式。
+  expect(imported.extensions.siteMemory["example.test"]).toBe("url memory");
+  expect(imported.extensions.sitePrompts["example.test"]).toBe("url prompt");
+  expect(imported.extensions.systemPromptOverrides["example.test"]).toBe("url system prompt");
+});
+
+it("keeps the rest of an import alive when only the panel size is malformed", () => {
+  const base = SettingsSnapshotSchema.parse({ providers: { profiles: [] } });
+  const { settings, skipped } = applyServerConfigPayloadReport(base, {
+    app: "web-assist",
+    chatSettings: {
+      settingsDensity: "spacious",
+      panelPos: { x: 30, y: 40 },
+      panelSize: { w: "wide", h: 660 },
+    },
+  });
+  // 装饰性字段出错不应拖垮整包恢复。
+  expect(settings.agent.settingsDensity).toBe("spacious");
+  expect(settings.pageLayout.panel).toBeUndefined();
+  expect(skipped).toEqual([]);
+});
+
+it("keeps a valid panel layout from the same payload shape", () => {
+  const base = SettingsSnapshotSchema.parse({ providers: { profiles: [] } });
+  const restored = applyServerConfigPayload(base, {
+    app: "web-assist",
+    chatSettings: { panelPos: { x: 30, y: 40 }, panelSize: { w: 460, h: 660 } },
+  });
+  expect(restored.pageLayout.panel).toEqual({ x: 30, y: 40, width: 460, height: 660 });
+});
+
 it("keeps native provenance when an upstream-edited record contains nullable fields and unknown metadata", () => {
   const original = {
     id: createId("memory"),

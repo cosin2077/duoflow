@@ -12,6 +12,26 @@ import { type ServerFetcher, serverRequestHeaders } from "../server/client";
 import { serverApiUrl } from "../server/types";
 
 type EventType = "running" | "completed" | "failed" | "cancelled" | "uncertain";
+
+/**
+ * 准备阶段的失败不都是确定性的：resolveTarget 里含数据库读写与 workflow 加载，
+ * 这些瞬时异常重试就能自愈。只有"归属不符 / 目标已换 / URL 非法"这类重试也不会变好的
+ * 情况才应上报取消并丢弃本地准备态，否则一次存储抖动就让任务被永久放弃。
+ */
+const DETERMINISTIC_PREPARE_FAILURES = [
+  /does not belong to the current registered Tab document/,
+  /no longer matches the current Tab document/,
+  /does not match the endpoint that claimed it/,
+  /host does not match the registered Tab/,
+  /origin does not match tab\.open_run target/,
+  /only supports HTTP\(S\) URLs/,
+  /rejects URLs with embedded credentials/,
+];
+
+function isDeterministicPrepareFailure(error: unknown): boolean {
+  const message = error instanceof Error ? error.message : String(error ?? "");
+  return DETERMINISTIC_PREPARE_FAILURES.some((pattern) => pattern.test(message));
+}
 const CLIENT_ID_STORAGE_KEY = "web-assist.remote-control.client-id";
 const DOCUMENT_SEQUENCE_STORAGE_KEY = "web-assist.remote-control.document-sequences";
 let documentSequenceQueue: Promise<unknown> = Promise.resolve();
@@ -140,6 +160,8 @@ export interface RemoteControlClientOptions {
   allocateSequence(taskId: string, observedSequence: number): Promise<number>;
   execute(task: RemoteTask, signal: AbortSignal): Promise<void>;
   cancel?(taskId: string): void;
+  /** 后台失败的统一出口；缺省时保持静默，不改变控制流。 */
+  reportDiagnostic?(stage: string, detail: Record<string, unknown>): void;
   fetch?: ServerFetcher;
   requestTimeoutMs?: number;
   continuousPolling?: boolean;
@@ -466,11 +488,20 @@ export class RemoteControlClient {
   ): Promise<void> {
     if (this.seen.has(task.taskId)) return;
     await this.options.persistClaim(task, claimToken, endpoint);
-    const target = await this.options.prepareTarget(
-      task,
-      withoutOpeningMarker(endpoint),
-      claimToken,
-    );
+    let target: ResolvedRemoteTarget;
+    try {
+      target = await this.options.prepareTarget(task, withoutOpeningMarker(endpoint), claimToken);
+    } catch (error) {
+      // 准备阶段并不全是确定性失败：resolveTarget 里含数据库读写与 workflow 加载，
+      // 这些瞬时异常重试就能自愈。把它们也标记 seen 会让任务被永久放弃。
+      // 只有确定性失败（claim 归属不符、目标文档已换）才上报取消并丢弃准备态。
+      if (!isDeterministicPrepareFailure(error)) {
+        throw error;
+      }
+      this.seen.add(task.taskId);
+      await this.abandonPrepared(task.taskId, error);
+      return;
+    }
     let accepted: RemoteTask;
     try {
       accepted = await this.accept(task, claimToken, endpoint, target);
@@ -506,6 +537,29 @@ export class RemoteControlClient {
       .finally(() => {
         this.active.delete(accepted.taskId);
       });
+  }
+
+  /**
+   * 准备阶段失败时 claim 已落库，服务端仍在等终态。
+   * 此时还没有 executionToken，无法走 /event 上报，只能由客户端就地取消该任务并清掉本地准备态，
+   * 否则每个轮询周期都会重放同一条无法完成的任务。
+   */
+  private async abandonPrepared(taskId: string, error: unknown): Promise<void> {
+    this.options.reportDiagnostic?.("remote-control:prepare-target", { taskId, error });
+    try {
+      const settings = await this.options.settings();
+      if (settings.url) {
+        await this.request(
+          settings,
+          `/remote-control/tasks/${encodeURIComponent(taskId)}/cancel`,
+          "POST",
+          {},
+        );
+      }
+    } catch {
+      // 服务端取消是尽力而为；本地准备态无论如何都要清掉。
+    }
+    await this.options.discardPrepared(taskId).catch(() => undefined);
   }
 
   private async pollContinuously(): Promise<void> {

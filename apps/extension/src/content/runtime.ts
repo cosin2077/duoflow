@@ -678,7 +678,9 @@ export function installContentExecutor(): InstalledContentExecutor {
         executor.initializeOperationPointer();
       }
     })
-    .catch(() => undefined);
+    .catch((error: unknown) => {
+      console.warn("[web-assist] 指针设置加载失败", error);
+    });
   const trajectory = new PageTrajectoryObserver(document, window, identity.documentId, (packet) =>
     background.call("recording.observations", packet),
   );

@@ -688,7 +688,27 @@ export class ArchiveRepository {
     }
     if (catalog.generation !== null && catalog.generation.length === 0)
       throw archiveError(400, "ARCHIVE_MANIFEST_INVALID", "FileSystem generation 无效");
-    void origin;
+    // origin 参与校验的范围：客户端把 workspaceId 派生为 origin:<origin>:conversation:<id>，
+    // 归档聚合时用 "*"。凡是自称 origin 派生的 id，必须指向本 site 的 origin——
+    // 否则同一份 catalog 可以被原样挂到另一个站点下，origin 与 fileSystem 之间没有任何绑定。
+    // 非 origin: 前缀的历史/自定义 id 不在此校验范围内（服务端不按这些路径落盘，无穿越后果）。
+    const workspaceIds = new Set([
+      catalog.workspaceId,
+      ...catalog.entries.map((entry) => entry.workspaceId),
+      ...catalog.versions.map((version) => version.workspaceId),
+      ...catalog.references.map((reference) => reference.workspaceId),
+      ...catalog.contentParts.map((part) => part.workspaceId),
+    ]);
+    const originPrefix = `origin:${origin}:`;
+    for (const workspaceId of workspaceIds) {
+      if (!workspaceId.startsWith("origin:")) continue;
+      if (workspaceId.startsWith(originPrefix)) continue;
+      throw archiveError(
+        400,
+        "ARCHIVE_MANIFEST_INVALID",
+        `FileSystem workspace 不属于站点来源 ${origin}`,
+      );
+    }
   }
 
   async #readEncodedPart(

@@ -1,5 +1,6 @@
 import {
   createId,
+  domainError,
   type NewResearchAnchor,
   type ReadingAidResult,
   type ResearchAnchorRecord,
@@ -40,12 +41,23 @@ export class ResearchAnchorService {
   async listSite(pageUrl: string): Promise<ResearchAnchorRecord[]> {
     const origin = new URL(normalizePageKey(pageUrl)).origin;
     const records = await this.database.researchAnchors.toArray();
-    return records
-      .filter((record) => new URL(record.pageKey).origin === origin)
-      .map((record) => ResearchAnchorRecordSchema.parse(record));
+    const matches: ResearchAnchorRecord[] = [];
+    for (const record of records) {
+      let recordOrigin: string;
+      try {
+        recordOrigin = new URL(record.pageKey).origin;
+      } catch {
+        // One corrupt pageKey must not take down the whole site library.
+        continue;
+      }
+      if (recordOrigin !== origin) continue;
+      matches.push(ResearchAnchorRecordSchema.parse(record));
+    }
+    return matches;
   }
 
-  async remove(id: ResearchAnchorRecord["id"]): Promise<void> {
+  async remove(id: ResearchAnchorRecord["id"], pageUrl: string): Promise<void> {
+    await this.requirePage(id, pageUrl);
     await this.database.researchAnchors.delete(id);
   }
 
@@ -56,10 +68,11 @@ export class ResearchAnchorService {
       model: string;
       readingAid?: ReadingAidResult | null;
     },
+    pageUrl: string,
   ): Promise<ResearchAnchorRecord> {
     return this.database.transaction("rw", this.database.researchAnchors, async () => {
-      const current = await this.database.researchAnchors.get(id);
-      if (current?.kind !== "translation" && current?.kind !== "explanation") {
+      const current = await this.requirePage(id, pageUrl);
+      if (current.kind !== "translation" && current.kind !== "explanation") {
         throw new Error("阅读辅助记录不存在");
       }
       const nextRecord: Record<string, unknown> = {
@@ -87,5 +100,22 @@ export class ResearchAnchorService {
       await this.database.researchAnchors.put(next);
       return next;
     });
+  }
+
+  /**
+   * Anchor writes are addressed by id alone, so without this check any caller holding an id can
+   * rewrite or delete an anchor belonging to a different page — the same ownership rule the
+   * annotation routes already enforce.
+   */
+  private async requirePage(
+    id: ResearchAnchorRecord["id"],
+    pageUrl: string,
+  ): Promise<ResearchAnchorRecord> {
+    const current = await this.database.researchAnchors.get(id);
+    if (!current) throw domainError("NOT_FOUND", "Research anchor not found");
+    if (current.pageKey !== normalizePageKey(pageUrl)) {
+      throw domainError("STALE_TARGET", "Research anchor does not belong to the current page");
+    }
+    return ResearchAnchorRecordSchema.parse(current);
   }
 }

@@ -140,6 +140,41 @@ describe("transitionRun", () => {
     expect(finalCommit.status).toBe("running");
   });
 
+  it("tracks the parallel tool batch itself, without caller bookkeeping", () => {
+    const firstToolCallId = createId("tool");
+    const secondToolCallId = createId("tool");
+    const running = createRun("running");
+    const firstPlanned = transitionRun(
+      running,
+      createEvent(running, "tool_planned", 1, { toolCallId: firstToolCallId, name: "web_search" }),
+    );
+    const secondPlanned = transitionRun(
+      firstPlanned,
+      createEvent(firstPlanned, "tool_planned", 2, {
+        toolCallId: secondToolCallId,
+        name: "web_search",
+      }),
+    );
+    const firstCommitted = transitionRun(
+      secondPlanned,
+      createEvent(secondPlanned, "tool_committed", 3, { toolCallId: firstToolCallId, ok: true }),
+    );
+
+    expect(firstPlanned.activeToolCallIds).toEqual([firstToolCallId]);
+    expect(secondPlanned.activeToolCallIds).toEqual([firstToolCallId, secondToolCallId]);
+    expect(firstCommitted.activeToolCallIds).toEqual([secondToolCallId]);
+    expect(firstCommitted.activeToolCallId).toBe(secondToolCallId);
+    expect(firstCommitted.status).toBe("waiting_tool");
+
+    const lastCommitted = transitionRun(
+      firstCommitted,
+      createEvent(firstCommitted, "tool_committed", 4, { toolCallId: secondToolCallId, ok: true }),
+    );
+    expect(lastCommitted.activeToolCallIds).toBeUndefined();
+    expect(lastCommitted.activeToolCallId).toBeUndefined();
+    expect(lastCommitted.status).toBe("running");
+  });
+
   it("does not allow a completed run to resume", () => {
     const running = createRun("running");
     const completed = transitionRun(running, createEvent(running, "completed"));

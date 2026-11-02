@@ -203,6 +203,8 @@ export interface AgentMessageHandlerOptions {
   recoverDocument?:
     | ((input: AgentDocumentRecoveryInput) => Promise<DocumentBinding | undefined>)
     | undefined;
+  /** Overrides the side panel retarget tab lookup; defaults to chrome.tabs.get. */
+  resolveTargetTab?: (tabId: number) => Promise<{ url?: string | undefined } | undefined>;
 }
 
 const EmptySchema = z.object({}).strict();
@@ -454,9 +456,69 @@ export function applySidePanelTarget(
   };
 }
 
+/** chrome.tabs.get when the host exposes it; absent in unit tests and older hosts. */
+function defaultTargetTabLookup():
+  | ((tabId: number) => Promise<{ url?: string | undefined } | undefined>)
+  | undefined {
+  const get = (
+    globalThis as {
+      chrome?: { tabs?: { get?: (tabId: number) => Promise<{ url?: string | undefined }> } };
+    }
+  ).chrome?.tabs?.get;
+  if (typeof get !== "function") return undefined;
+  return async (tabId: number) => {
+    try {
+      return await get(tabId);
+    } catch {
+      return undefined;
+    }
+  };
+}
+
+/**
+ * A retargeted request lost its documentId/url, so the target document can only be found by
+ * looking the tab up in the documents registry. That lookup happens later and by tabId alone,
+ * which means nothing on the way here proves the followed tab is an ordinary web page. Assert
+ * it at this single entry point instead of relying on the indirect content-script registration
+ * path: a privileged or opaque tab must never become an Agent target.
+ */
+function assertWebPageTargetTab(
+  tab: { url?: string | undefined } | undefined,
+  targetTabId: number,
+): void {
+  // Local files are followable too: the extension grants a per-file workspace, and the
+  // manifest already runs content scripts on them. Everything else that is not http(s)
+  // stays refused, including this extension's own pages and other privileged schemes.
+  const raw = tab?.url;
+  if (raw === undefined) {
+    throw domainError("PERMISSION_DENIED", "The followed tab is not available");
+  }
+  let url: URL;
+  try {
+    url = new URL(raw);
+  } catch {
+    throw domainError("PERMISSION_DENIED", "The followed tab has no valid URL");
+  }
+  if (url.protocol !== "http:" && url.protocol !== "https:" && url.protocol !== "file:") {
+    throw domainError(
+      "PERMISSION_DENIED",
+      `The followed tab (${targetTabId}) is not an ordinary web page`,
+    );
+  }
+}
+
 export function createAgentMessageHandler(options: AgentMessageHandlerOptions) {
   return async (rawInput: unknown, rawSender: AgentMessageSender): Promise<RpcResponse> => {
-    const { input, sender } = applySidePanelTarget(rawInput, rawSender, options.extensionId);
+    const routed = applySidePanelTarget(rawInput, rawSender, options.extensionId);
+    // A rewritten sender is a new object; every non-retargeting branch returns rawSender itself.
+    if (routed.sender !== rawSender) {
+      const targetTabId = routed.sender.tab?.id;
+      const lookup = options.resolveTargetTab ?? defaultTargetTabLookup();
+      if (targetTabId !== undefined && lookup) {
+        assertWebPageTargetTab(await lookup(targetTabId), targetTabId);
+      }
+    }
+    const { input, sender } = routed;
     const parsedRequest = RpcRequestSchema.safeParse(input);
     if (!parsedRequest.success) {
       throw new Error("Agent handler requires a valid RPC request");

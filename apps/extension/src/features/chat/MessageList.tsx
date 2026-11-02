@@ -19,13 +19,13 @@ import {
 import { type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { ResolvedArtifact } from "../artifacts/service";
 import { copyText } from "./conversation-download";
+import { presentError } from "./error-presentation";
 import {
   PROVIDER_ONBOARDING_ACTION,
   PROVIDER_ONBOARDING_HINT,
   PROVIDER_ONBOARDING_TITLE,
   providerOnboardingPermissions,
 } from "./provider-onboarding";
-import { presentError } from "./error-presentation";
 import { SafeMarkdown } from "./SafeMarkdown";
 import { StarterTemplatesDialog } from "./StarterTemplatesDialog";
 import { Trace } from "./Trace";
@@ -33,6 +33,8 @@ import { UserInputCard, type UserInputChange } from "./UserInputCard";
 import { WebAssistIcon } from "./WebAssistIcon";
 
 const MESSAGE_RENDER_BATCH = 100;
+/** Upper bound for the per-conversation scroll memory; visited conversations are otherwise unbounded. */
+const MAX_CONVERSATION_SCROLL_STATES = 24;
 
 export type MessageActionResult = Promise<boolean | undefined> | boolean | undefined;
 
@@ -125,6 +127,13 @@ function CollapsibleAssistantContent({
   useLayoutEffect(() => {
     const content = contentRef.current;
     if (!content) return;
+    // Measuring while streaming forces a synchronous layout per delta and cannot conclude
+    // anything: the only reachable outcome would be `setLong(false)`. Observers are attached
+    // once the stream settles, which is when the collapse decision becomes final.
+    if (streaming) {
+      setLong(false);
+      return;
+    }
     const measure = () => {
       const lineHeight = Number.parseFloat(getComputedStyle(content).lineHeight) || 22;
       const nextMaxHeight = lineHeight * 5 + 2;
@@ -286,6 +295,7 @@ export function MessageList({
     () => new Set(),
   );
   const scrollBoundaryRef = useRef<HTMLDivElement>(null);
+  /** Bounded LRU: one entry per visited conversation, oldest evicted first. */
   const conversationScrollStates = useRef(
     new Map<string, { scrollTop: number; following: boolean }>(),
   );
@@ -355,6 +365,15 @@ export function MessageList({
   if (!activeScrollState) {
     activeScrollState = { scrollTop: 0, following: true };
     conversationScrollStates.current.set(conversationKey, activeScrollState);
+  } else {
+    // Re-insert on access so Map insertion order doubles as LRU order.
+    conversationScrollStates.current.delete(conversationKey);
+    conversationScrollStates.current.set(conversationKey, activeScrollState);
+  }
+  while (conversationScrollStates.current.size > MAX_CONVERSATION_SCROLL_STATES) {
+    const oldest = conversationScrollStates.current.keys().next().value;
+    if (oldest === undefined) break;
+    conversationScrollStates.current.delete(oldest);
   }
   const isFollowing = activeScrollState.following;
   const activityProjection = useMemo(
@@ -466,7 +485,6 @@ export function MessageList({
       ref={scrollBoundaryRef}
       className="wa-message-scroll"
       data-testid="message-scroll-boundary"
-      aria-live="polite"
       onScroll={(event) => {
         const boundary = event.currentTarget;
         const distanceFromBottom =
@@ -500,7 +518,12 @@ export function MessageList({
               <strong>从当前页面开始</strong>
               <div>
                 {keyedStarterTemplates.map(({ key, label, prompt }) => (
-                  <button key={key} type="button" title={prompt} onClick={() => onEmptyPrompt?.(prompt)}>
+                  <button
+                    key={key}
+                    type="button"
+                    title={prompt}
+                    onClick={() => onEmptyPrompt?.(prompt)}
+                  >
                     {label}
                   </button>
                 ))}

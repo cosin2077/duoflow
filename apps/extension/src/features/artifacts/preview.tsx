@@ -1,5 +1,5 @@
 import { Download, Play, ShieldCheck, X } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useManagedDialog } from "../../platform/ui/use-managed-dialog";
 import type { ResolvedArtifact } from "./service";
 
@@ -42,10 +42,8 @@ export function createHtmlPreviewDocument(
   policy.setAttribute("content", csp);
   parsed.head.prepend(policy);
   parsed.head.prepend(charset);
-  const channelScript = parsed.createElement("script");
-  channelScript.setAttribute("nonce", nonce);
-  channelScript.textContent = `parent.postMessage({channel:${JSON.stringify(nonce)},type:"preview-ready"},"*")`;
-  parsed.body.append(channelScript);
+  // 这里曾注入一个 parent.postMessage({type:"preview-ready"}) 的脚本，但全仓没有监听方。
+  // 它既不构成握手鉴权，又让人误以为存在一条已鉴权的通道，因此删除；nonce 仍只用于 CSP。
   return {
     nonce,
     mode,
@@ -90,16 +88,24 @@ export function ArtifactPreviewDialog({
   const [objectUrl, setObjectUrl] = useState<string>();
   const [htmlMode, setHtmlMode] = useState<HtmlPreviewMode>("safe");
   const dialogRef = useManagedDialog<HTMLElement>(onClose, '[aria-label="关闭产物预览"]');
+  // 父组件每次重建 artifact 对象时，blob/mimeType 内容不变但对象身份会变，
+  // 直接进依赖数组会重读 blob。用 ref 取最新值，effect 只按产物 id 触发。
+  const latest = useRef(artifact);
+  latest.current = artifact;
+  const artifactId = artifact.id;
   useEffect(() => {
     let active = true;
+    const { blob, mimeType } = latest.current;
+    // 异步读完后产物可能已经换了一个；只在仍指向同一个产物时落盘。
+    const isCurrent = () => active && latest.current.id === artifactId;
     setHtmlMode("safe");
-    if (/^(?:text\/|application\/(?:json|javascript))/i.test(artifact.mimeType)) {
-      void artifact.blob.text().then((value) => {
-        if (active) setText(value);
+    if (/^(?:text\/|application\/(?:json|javascript))/i.test(mimeType)) {
+      void blob.text().then((value) => {
+        if (isCurrent()) setText(value);
       });
     }
-    if (artifact.mimeType.startsWith("image/")) {
-      const url = URL.createObjectURL(artifact.blob);
+    if (mimeType.startsWith("image/")) {
+      const url = URL.createObjectURL(blob);
       setObjectUrl(url);
       return () => {
         active = false;
@@ -109,7 +115,7 @@ export function ArtifactPreviewDialog({
     return () => {
       active = false;
     };
-  }, [artifact]);
+  }, [artifactId]);
   const name = artifact.name ?? "未命名产物";
   return (
     <section

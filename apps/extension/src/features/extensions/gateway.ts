@@ -27,6 +27,11 @@ interface Registration {
   controller: AbortController;
 }
 
+export interface RejectedPageTool {
+  name: string;
+  reason: "reserved" | "duplicate";
+}
+
 function identityKey(identity: DynamicExtensionIdentity): string {
   return `${identity.origin}\u0000${identity.tabId}\u0000${identity.frameId}\u0000${identity.documentId}`;
 }
@@ -53,6 +58,7 @@ function sameIdentity(
 export class DynamicExtensionGateway {
   private readonly registrations = new Map<string, Registration>();
   private readonly revocations = new PageScopeRevocations();
+  private readonly rejected = new Map<string, RejectedPageTool[]>();
 
   captureRegistrationLease(identity: DynamicExtensionIdentity): PageScopeLease {
     return this.revocations.capture(identity);
@@ -78,11 +84,21 @@ export class DynamicExtensionGateway {
     this.assertLease(identity, lease);
     const registration = { identity: { ...identity }, controller: new AbortController() };
     this.registrations.set(identityKey(identity), registration);
+    this.revocations.pruneDocuments(identity.tabId, identity.frameId, identity.documentId);
     const seen = new Set(reservedNames);
     const tools: RegisteredTool[] = [];
+    const rejected: RejectedPageTool[] = [];
     for (const raw of input) {
       const tool = PageProvidedToolSchema.parse(raw);
-      if (seen.has(tool.name)) continue;
+      if (seen.has(tool.name)) {
+        // Reported instead of silently skipped: the page previously had no way to
+        // learn that one of its declared tools never made it to the agent.
+        rejected.push({
+          name: tool.name,
+          reason: reservedNames.has(tool.name) ? "reserved" : "duplicate",
+        });
+        continue;
+      }
       seen.add(tool.name);
       tools.push({
         definition: pageToolDefinition(tool),
@@ -124,7 +140,18 @@ export class DynamicExtensionGateway {
         },
       });
     }
+    if (rejected.length > 0) this.rejected.set(identityKey(identity), rejected);
+    else this.rejected.delete(identityKey(identity));
     return tools;
+  }
+
+  /**
+   * Tools a page declared but never received, because the name is reserved or
+   * already taken. Exposed so the caller can report the shortfall instead of
+   * silently returning a shorter tool list than the page declared.
+   */
+  rejectedTools(identity: DynamicExtensionIdentity): readonly RejectedPageTool[] {
+    return this.rejected.get(identityKey(identity)) ?? [];
   }
 
   unregister(identity: DynamicExtensionIdentity): boolean {
@@ -137,6 +164,7 @@ export class DynamicExtensionGateway {
     const registration = this.registrations.get(key);
     if (!registration) return false;
     this.registrations.delete(key);
+    this.rejected.delete(key);
     registration.controller.abort(new DOMException("Page extension unregistered", "AbortError"));
     return true;
   }

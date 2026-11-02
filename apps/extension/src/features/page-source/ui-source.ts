@@ -11,6 +11,7 @@ import {
 } from "@web-assist/contracts";
 import { createChromeRpcClient } from "../../platform/messaging/client";
 import { chromeArtifactSource } from "../artifacts/source";
+import { downloadBlob } from "./download";
 
 export interface PageSourceUiSource {
   activeTab(): Promise<{ id: number; url: string; title: string }>;
@@ -81,14 +82,9 @@ export const chromePageSourceUiSource: PageSourceUiSource = {
   },
   async downloadArtifact(id, name) {
     const artifact = await chromeArtifactSource.get(id);
-    const url = URL.createObjectURL(artifact.blob);
-    try {
-      const anchor = document.createElement("a");
-      anchor.href = url;
-      anchor.download = name ?? artifact.name ?? "page-source.txt";
-      anchor.click();
-    } finally {
-      URL.revokeObjectURL(url);
-    }
+    // A page-source dump can be several megabytes; revoking synchronously after click() races the
+    // browser's read of the blob and can cancel the download, so revoke on a deferred tick like the
+    // capture download path already does.
+    downloadBlob(artifact.blob, name ?? artifact.name ?? "page-source.txt");
   },
 };

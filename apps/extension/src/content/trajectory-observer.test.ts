@@ -27,6 +27,25 @@ const owner = (runId: string, callId?: string) => ({
   foreground: true,
   ...(callId ? { callId } : {}),
 });
+describe("observation lifecycle", () => {
+  it("only observes the document while a capture owner is active", async () => {
+    const { observer } = setup();
+    const observe = vi.spyOn(MutationObserver.prototype, "observe");
+    const disconnect = vi.spyOn(MutationObserver.prototype, "disconnect");
+
+    expect(observe).not.toHaveBeenCalled();
+    await observer.configure({ documentId: "doc", generation: 1, owners: [owner("one")] });
+    expect(observe).toHaveBeenCalledOnce();
+    expect(disconnect).not.toHaveBeenCalled();
+
+    await observer.configure({ documentId: "doc", generation: 2, owners: [] });
+    expect(disconnect).toHaveBeenCalledOnce();
+
+    observe.mockRestore();
+    disconnect.mockRestore();
+  });
+});
+
 describe("owned browser observations", () => {
   it("marks a burst over the bounded queue as incomplete", async () => {
     const { observer, rows } = setup();

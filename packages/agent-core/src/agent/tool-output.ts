@@ -12,6 +12,44 @@ export interface ToolOutputProjection {
   tool: string;
   trust: ToolOutputTrust;
   observation: string;
+  /**
+   * Trust declared by the dispatcher for the concrete observation. A static
+   * `trusted-status` definition cannot vouch for data the tool actually read from a
+   * page or a file, so the projection always keeps the weaker of the two.
+   */
+  observedTrust?: ToolOutputTrust;
+}
+
+const TRUST_STRENGTH: Readonly<Record<ToolOutputTrust, number>> = {
+  "trusted-status": 0,
+  server: 1,
+  "generated-data": 2,
+  attachment: 3,
+  "cross-tab": 4,
+  "local-file": 5,
+  web: 6,
+  page: 7,
+};
+
+/** The more untrusted of two declarations: trust may be weakened, never upgraded. */
+export function weakerToolOutputTrust(
+  declared: ToolOutputTrust,
+  observed?: ToolOutputTrust,
+): ToolOutputTrust {
+  if (observed === undefined) return declared;
+  return TRUST_STRENGTH[observed] > TRUST_STRENGTH[declared] ? observed : declared;
+}
+
+/**
+ * `trusted-status` is a short machine receipt, not a channel for arbitrary text.
+ * Anything multi-line or over the bound is downgraded to `generated-data` so it
+ * enters the prompt inside the untrusted envelope instead of as trusted status.
+ */
+export const TRUSTED_STATUS_MAX_CHARS = 512;
+
+export function isTrustedStatusObservation(observation: string): boolean {
+  if (observation.length > TRUSTED_STATUS_MAX_CHARS) return false;
+  return !observation.includes("\n") && !observation.includes("\r");
 }
 
 const FILE_RESULT_PREVIEW_BYTES = 1_024;
@@ -209,8 +247,19 @@ function projectAssetResult(value: Record<string, unknown>): Record<string, unkn
   };
 }
 
-export function projectToolOutput({ tool, trust, observation }: ToolOutputProjection): string {
+export function projectToolOutput({
+  tool,
+  trust,
+  observation,
+  observedTrust,
+}: ToolOutputProjection): string {
   const projectedObservation = projectToolObservation(observation);
-  if (trust === "trusted-status") return projectedObservation;
-  return stringifyUntrustedEnvelope(trust, projectedObservation, { tool });
+  const effective = weakerToolOutputTrust(trust, observedTrust);
+  if (effective === "trusted-status") {
+    if (isTrustedStatusObservation(projectedObservation)) return projectedObservation;
+    // A trusted-status tool that produced free-form text is downgraded rather than
+    // trusted: only a small structured status may enter the prompt unwrapped.
+    return stringifyUntrustedEnvelope("generated-data", projectedObservation, { tool });
+  }
+  return stringifyUntrustedEnvelope(effective, projectedObservation, { tool });
 }

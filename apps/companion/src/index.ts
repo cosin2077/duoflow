@@ -56,23 +56,48 @@ async function start(): Promise<void> {
   });
   const session = new NativeHostSession(router);
   let writes = Promise.resolve();
+  // In-flight dispatches: a response already being produced must finish and be
+  // flushed, otherwise the process can exit with only half a frame written.
+  const inflight = new Set<Promise<void>>();
+  let closing: Promise<void> | undefined;
+  const writeFrames = async (frames: readonly Buffer[]): Promise<void> => {
+    // 背压时必须等 drain 后继续写剩余帧：直接 return 会丢掉后面的帧，
+    // 大响应（文件读取、备份）会让对端永久等待一个永远不会完整的帧。
+    for (const frame of frames) {
+      if (process.stdout.write(frame)) continue;
+      await new Promise<void>((resolve) => process.stdout.once("drain", resolve));
+    }
+  };
   process.stdin.on("data", (chunk: Buffer) => {
-    void session
+    if (closing !== undefined) return;
+    const pending: Promise<void> = session
       .push(chunk)
       .then((frames) => {
-        writes = writes.then(async () => {
-          for (const frame of frames) {
-            if (!process.stdout.write(frame)) {
-              await new Promise<void>((resolve) => process.stdout.once("drain", resolve));
-            }
-          }
-        });
+        writes = writes.then(() => writeFrames(frames));
         return writes;
       })
       .catch(fail);
+    inflight.add(pending);
+    void pending.finally(() => inflight.delete(pending));
   });
-  process.stdin.on("end", () => router.cancelAll());
+  process.stdin.on("end", () => {
+    closing ??= shutdown();
+  });
   process.stdin.on("error", fail);
+
+  /**
+   * stdin 结束是一个状态变更，不只是一次取消：拒绝新请求，等在途请求收敛，
+   * 并把 writes 链上尚未落盘的响应帧写完，避免在半帧上退出进程。
+   */
+  async function shutdown(): Promise<void> {
+    session.close();
+    router.cancelAll();
+    // Requests aborted above settle their own frames into the writes chain, so
+    // drain the in-flight set before the last flush.
+    await Promise.allSettled([...inflight]);
+    await writes.catch(() => undefined);
+    process.exit(process.exitCode ?? 0);
+  }
 }
 
 function fail(error: unknown): void {

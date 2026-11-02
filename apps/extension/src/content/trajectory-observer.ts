@@ -49,6 +49,7 @@ export class PageTrajectoryObserver {
     return this.failed;
   }
   private mutation: MutationObserver;
+  private observing = false;
   private lastMouse = { at: 0, x: 0, y: 0 };
   constructor(
     private document: Document,
@@ -61,11 +62,27 @@ export class PageTrajectoryObserver {
     }) => Promise<unknown>,
   ) {
     this.mutation = new MutationObserver((records) => this.onDom(records));
-    this.mutation.observe(document, { subtree: true, childList: true, characterData: true });
-    document.addEventListener("mousemove", this.onMove, { passive: true });
-    document.addEventListener("click", this.onClick, true);
-    target.addEventListener("pagehide", this.onHide);
-    target.addEventListener("pageshow", this.onShow);
+  }
+  // Observation runs only while at least one capture owner is active: every frame
+  // builds its own observer, so an unconditional document-wide MutationObserver plus
+  // mouse listeners would tax iframe-heavy pages even when recording is off.
+  private startObserving() {
+    if (this.observing || this.disposed) return;
+    this.observing = true;
+    this.mutation.observe(this.document, { subtree: true, childList: true, characterData: true });
+    this.document.addEventListener("mousemove", this.onMove, { passive: true });
+    this.document.addEventListener("click", this.onClick, true);
+    this.target.addEventListener("pagehide", this.onHide);
+    this.target.addEventListener("pageshow", this.onShow);
+  }
+  private stopObserving() {
+    if (!this.observing) return;
+    this.observing = false;
+    this.mutation.disconnect();
+    this.document.removeEventListener("mousemove", this.onMove);
+    this.document.removeEventListener("click", this.onClick, true);
+    this.target.removeEventListener("pagehide", this.onHide);
+    this.target.removeEventListener("pageshow", this.onShow);
   }
   private own(mouse = false): CaptureOwner | undefined {
     if (this.disposed || !this.owners.length) return;
@@ -201,6 +218,8 @@ export class PageTrajectoryObserver {
       this.streams.clear();
       this.streamOwners.clear();
     }
+    if (this.owners.length) this.startObserving();
+    else this.stopObserving();
   }
   network(entry: NetworkObservation) {
     if (
@@ -515,11 +534,7 @@ export class PageTrajectoryObserver {
     this.streamOwners.clear();
     this.pending.clear();
     this.snapshotOwners.clear();
-    this.mutation.disconnect();
-    this.document.removeEventListener("mousemove", this.onMove);
-    this.document.removeEventListener("click", this.onClick, true);
-    this.target.removeEventListener("pagehide", this.onHide);
-    this.target.removeEventListener("pageshow", this.onShow);
+    this.stopObserving();
     this.owners = [];
     this.rows = [];
     this.pending.clear();

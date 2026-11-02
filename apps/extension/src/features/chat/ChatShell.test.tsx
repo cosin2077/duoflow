@@ -2988,6 +2988,52 @@ describe("ChatShell", () => {
     );
   });
 
+  it("re-measures the composer height only when the draft text changes", async () => {
+    const view = render(
+      <DraftChatShell messages={[]} status="paused" onSend={() => undefined} stopping={false} />,
+    );
+    const input = await screen.findByPlaceholderText("告诉我你想在这页面上做什么…");
+    const resize = vi.spyOn(window, "getComputedStyle");
+    const measure = () => resize.mock.calls.filter(([target]) => target === input).length;
+    try {
+      resize.mockClear();
+      // An unrelated state change must not force a synchronous layout of the textarea.
+      view.rerender(
+        <DraftChatShell messages={[]} status="paused" onSend={() => undefined} stopping />,
+      );
+      expect(measure()).toBe(0);
+
+      await userEvent.setup().type(input, "a");
+      expect(measure()).toBeGreaterThan(0);
+    } finally {
+      resize.mockRestore();
+    }
+  });
+
+  it("routes the empty-conversation shortcuts to settings without faking a missing provider", async () => {
+    const user = userEvent.setup();
+    const onOpenSettings = vi.fn();
+    const onSend = vi.fn(() => true);
+    render(
+      <DraftChatShell
+        messages={[]}
+        status="paused"
+        onSend={onSend}
+        routeEmptyChipsToSettings
+        onOpenSettings={onOpenSettings}
+      />,
+    );
+
+    // The provider IS configured here: showing the "connect a model" card would be a lie, and the
+    // composer must stay available. Only the shortcut target changes.
+    const chip = await screen.findByRole("button", { name: "总结当前页" });
+    expect(screen.queryByText("连接一个模型")).not.toBeInTheDocument();
+    expect(screen.getByPlaceholderText("告诉我你想在这页面上做什么…")).toBeVisible();
+    await user.click(chip);
+    expect(onOpenSettings).toHaveBeenCalledOnce();
+    expect(onSend).not.toHaveBeenCalled();
+  });
+
   it("routes the empty-conversation shortcuts to settings while the provider is unconfigured", async () => {
     const user = userEvent.setup();
     const onOpenSettings = vi.fn();

@@ -32,11 +32,14 @@ describe("EnhancedPageScriptManager", () => {
       {
         id: ENHANCED_PAGE_SCRIPT_ID,
         js: ["page-tools.js"],
-        matches: ["<all_urls>"],
+        // Only real HTTP(S) pages can host the MAIN-world wrapper.
+        matches: ["http://*/*", "https://*/*"],
         allFrames: true,
         runAt: "document_start",
         world: "MAIN",
-        persistAcrossSessions: true,
+        // Registration is re-derived from the permission setting at every startup, so it must not
+        // outlive the browser session and survive a revoked grant.
+        persistAcrossSessions: false,
       },
     ]);
     expect(browser.scripting.executeScript).toHaveBeenCalledTimes(2);

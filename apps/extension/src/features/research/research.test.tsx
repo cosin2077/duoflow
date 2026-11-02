@@ -213,6 +213,25 @@ describe("text quote anchors", () => {
     ).toEqual({ x: 528, y: 220, width: 320, height: 280 });
   });
 
+  it("anchors a selection whose boundary sits on an element container", () => {
+    document.body.innerHTML =
+      '<article><p id="before">前段文字</p><p id="draft">目标段落</p><p id="after">末段</p></article>';
+    const article = document.querySelector("article");
+    const draft = document.querySelector("#draft");
+    if (!(article instanceof HTMLElement) || !draft) throw new Error("fixture");
+    const range = document.createRange();
+    // Triple-click and whole-block selections put the boundary on the element, where the offset is
+    // a child index rather than a character count.
+    range.setStart(draft, 0);
+    range.setEnd(draft, 1);
+    expect(range.startContainer.nodeType).toBe(Node.ELEMENT_NODE);
+
+    const anchor = createTextQuote(range, article);
+
+    expect(anchor.exact).toBe("目标段落");
+    expect(anchor.start).toBe("前段文字".length);
+  });
+
   it("relocates the same quote after surrounding markup changes", () => {
     document.body.innerHTML = "<article>开头 <strong>目标文本</strong> 结尾</article>";
     const article = document.querySelector("article");
@@ -861,16 +880,20 @@ describe("research persistence", () => {
       model: "old-model",
       targetLanguage: "zh-CN",
     });
-    const updated = await service.updateTranslation(created.id, {
-      content: "新译文",
-      model: "new-model",
-      readingAid: {
-        kind: "translation",
-        translation: "New translation",
-        explanation: "New explanation",
-        sources: [{ title: "Reference", url: "https://reference.example.test/" }],
+    const updated = await service.updateTranslation(
+      created.id,
+      {
+        content: "新译文",
+        model: "new-model",
+        readingAid: {
+          kind: "translation",
+          translation: "New translation",
+          explanation: "New explanation",
+          sources: [{ title: "Reference", url: "https://reference.example.test/" }],
+        },
       },
-    });
+      created.pageKey,
+    );
     expect(updated).toMatchObject({
       id: created.id,
       content: "新译文",
@@ -881,25 +904,65 @@ describe("research persistence", () => {
       sources: [{ title: "Reference", url: "https://reference.example.test/" }],
     });
     expect(updated.updatedAt).toBe(50);
-    const cleared = await service.updateTranslation(created.id, {
-      content: "翻译失败：模型不可用",
-      model: "pending",
-      readingAid: null,
-    });
+    const cleared = await service.updateTranslation(
+      created.id,
+      {
+        content: "翻译失败：模型不可用",
+        model: "pending",
+        readingAid: null,
+      },
+      created.pageKey,
+    );
     expect(cleared).not.toHaveProperty("translation");
     expect(cleared).not.toHaveProperty("explanation");
     expect(cleared).toMatchObject({ sources: [] });
     await expect(
-      service.updateTranslation(created.id, {
-        content: "unsafe",
-        model: "test-model",
-        readingAid: {
-          kind: "translation",
-          explanation: "unsafe source should fail validation",
-          sources: [{ url: "javascript:alert(1)" }],
+      service.updateTranslation(
+        created.id,
+        {
+          content: "unsafe",
+          model: "test-model",
+          readingAid: {
+            kind: "translation",
+            explanation: "unsafe source should fail validation",
+            sources: [{ url: "javascript:alert(1)" }],
+          },
         },
-      }),
+        created.pageKey,
+      ),
     ).rejects.toThrow();
+  });
+
+  it("refuses to rewrite or delete an anchor that belongs to another page", async () => {
+    const database = createDatabase();
+    const service = new ResearchAnchorService(database, () => 60);
+    const created = await service.create({
+      kind: "translation",
+      pageUrl: "https://example.test/article",
+      anchor: { exact: "目标", prefix: "", suffix: "", start: 0, end: 2 },
+      content: "原文",
+      model: "test-model",
+      targetLanguage: "zh-CN",
+    });
+
+    // Anchor writes are addressed by id alone, so ownership has to be checked here or any caller
+    // holding an id can rewrite another page's record.
+    await expect(
+      service.updateTranslation(
+        created.id,
+        { content: "越权改写", model: "test-model" },
+        "https://other.example/page",
+      ),
+    ).rejects.toMatchObject({ code: "STALE_TARGET" });
+    await expect(service.remove(created.id, "https://other.example/page")).rejects.toMatchObject({
+      code: "STALE_TARGET",
+    });
+    await expect(database.researchAnchors.get(created.id)).resolves.toMatchObject({
+      content: "原文",
+    });
+
+    await expect(service.remove(created.id, created.pageKey)).resolves.toBeUndefined();
+    await expect(database.researchAnchors.get(created.id)).resolves.toBeUndefined();
   });
 });
 

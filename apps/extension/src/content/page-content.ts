@@ -261,13 +261,16 @@ export class PageContentService {
     if (input.kind === "text") {
       const reference = snapshot.textRefs.get(input.ref);
       if (!reference) throw contentError("stale_ref", "textRef 已失效");
+      const blockHash = shortHash(reference.block.text);
       return {
         kind: "text",
         anchor: {
           exact: reference.text,
           prefix: reference.block.text.slice(Math.max(0, reference.start - 512), reference.start),
           suffix: reference.block.text.slice(reference.end, reference.end + 512),
-          blockHash: shortHash(reference.block.text),
+          blockHash,
+          // textRef 落在单个块内，因此分片恒为一片；跨块选择由调用方按块切分后追加。
+          fragments: [{ blockHash, start: reference.start, end: reference.end }],
           startHint: reference.start,
           endHint: reference.end,
         },

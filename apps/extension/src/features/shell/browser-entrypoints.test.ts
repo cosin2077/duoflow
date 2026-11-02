@@ -10,6 +10,11 @@ class ListenerEvent<T extends (...args: never[]) => void> {
     this.listeners.push(listener);
   }
 
+  removeListener(listener: T) {
+    const index = this.listeners.indexOf(listener);
+    if (index >= 0) this.listeners.splice(index, 1);
+  }
+
   emit(...args: Parameters<T>) {
     for (const listener of this.listeners) listener(...args);
   }
@@ -44,7 +49,7 @@ function harness() {
     createdAt: 1,
     updatedAt: 1,
   });
-  registerBrowserEntrypoints({
+  const dispose = registerBrowserEntrypoints({
     runtime: { onInstalled },
     commands: { onCommand },
     contextMenus: { removeAll, create, onClicked: onMenuClicked },
@@ -60,6 +65,7 @@ function harness() {
     resolveRun: async (runId) => (runId === currentRun.id ? currentRun : undefined),
   });
   return {
+    dispose,
     currentRun,
     onInstalled,
     onCommand,
@@ -127,5 +133,25 @@ describe("registerBrowserEntrypoints", () => {
     expect(setSidePanelIntent.mock.invocationCallOrder[0]).toBeLessThan(
       sidePanelOpen.mock.invocationCallOrder[0] ?? 0,
     );
+  });
+
+  it("actually detaches every listener it registered", async () => {
+    const { dispose, currentRun, onInstalled, onCommand, onMenuClicked, onNotificationClicked } =
+      harness();
+    expect(onInstalled.listeners).toHaveLength(1);
+    expect(onCommand.listeners).toHaveLength(1);
+    expect(onMenuClicked.listeners).toHaveLength(1);
+    expect(onNotificationClicked.listeners).toHaveLength(1);
+
+    dispose();
+
+    // A no-op disposer let a re-registration stack duplicates that fire the panel open twice.
+    expect(onInstalled.listeners).toHaveLength(0);
+    expect(onCommand.listeners).toHaveLength(0);
+    expect(onMenuClicked.listeners).toHaveLength(0);
+    expect(onNotificationClicked.listeners).toHaveLength(0);
+    expect(() =>
+      onNotificationClicked.emit(RunNotificationService.notificationId(currentRun)),
+    ).not.toThrow();
   });
 });

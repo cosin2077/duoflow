@@ -22,6 +22,28 @@ function utf8Bytes(value: unknown): number {
   return new TextEncoder().encode(JSON.stringify(value)).byteLength;
 }
 
+/**
+ * 跨块选择的分片锚点：一段跨块选区按块切成多片，每片记录所在块与其在该块内的字符区间。
+ * 旧版只有扁平 exact + 单值 blockHash，渲染端只能拿整段字符串重新在扁平文本里定位，
+ * 这是 docs/reviews/tech-review.md T1（段落被拆分/复制）的结构性成因之一（不是唯一原因）。
+ */
+export const PageAnnotationTextAnchorFragmentSchema = z
+  .object({
+    blockHash: z.string().min(1).max(512),
+    start: z.number().int().nonnegative(),
+    end: z.number().int().positive(),
+  })
+  .strict()
+  .refine((fragment) => fragment.end > fragment.start, {
+    path: ["end"],
+    message: "Text anchor fragment end must follow its start",
+  });
+export type PageAnnotationTextAnchorFragment = z.infer<
+  typeof PageAnnotationTextAnchorFragmentSchema
+>;
+
+export const ANNOTATION_MAX_TEXT_FRAGMENTS = 64;
+
 export const PageAnnotationTextAnchorSchema = z
   .object({
     exact: z.string().min(1).max(20_000),
@@ -29,6 +51,12 @@ export const PageAnnotationTextAnchorSchema = z
     suffix: z.string().max(512).optional(),
     scopeHint: z.string().max(2_000).optional(),
     blockHash: z.string().max(512).optional(),
+    // 可选块级分片：存在时渲染按片逐块包裹，不必对块级祖先做 Range.extractContents。
+    fragments: z
+      .array(PageAnnotationTextAnchorFragmentSchema)
+      .min(1)
+      .max(ANNOTATION_MAX_TEXT_FRAGMENTS)
+      .optional(),
     startHint: z.number().int().nonnegative().optional(),
     endHint: z.number().int().positive().optional(),
   })
@@ -45,6 +73,18 @@ export const PageAnnotationTextAnchorSchema = z
         message: "Text anchor endHint must follow startHint",
       });
     }
+    if (anchor.fragments === undefined) return;
+    const blocks = new Set<string>();
+    for (const [index, fragment] of anchor.fragments.entries()) {
+      if (blocks.has(fragment.blockHash)) {
+        context.addIssue({
+          code: "custom",
+          path: ["fragments", index, "blockHash"],
+          message: "Text anchor fragments must not repeat a block",
+        });
+      }
+      blocks.add(fragment.blockHash);
+    }
   });
 
 export const PageAnnotationTargetSchema = z.discriminatedUnion("kind", [
@@ -58,10 +98,25 @@ export const PageAnnotationTargetSchema = z.discriminatedUnion("kind", [
     .strict(),
 ]);
 
+/**
+ * The V3 store's palette. "auto" means "render with the theme default" and is a presentation mode
+ * rather than a user-chosen color; it exists because the legacy palette advertised "red", which V3
+ * has no slot for, so the import path has to park an unusable color somewhere.
+ *
+ * This is the single source of truth: settings derives its pickable set from it, so a color added
+ * here cannot silently be missing from the picker (or vice versa).
+ */
+export const ANNOTATION_V3_COLORS = ["yellow", "green", "blue", "pink", "auto"] as const;
+
+export const AnnotationV3ColorSchema = z.enum(ANNOTATION_V3_COLORS);
+
+/** Colors a user may explicitly pick; "auto" is excluded because it is not a swatch. */
+export const ANNOTATION_V3_PICKABLE_COLORS = ["yellow", "green", "blue", "pink"] as const;
+
 export const PageAnnotationPresentationSchema = z
   .object({
     style: z.enum(["highlight", "underline", "outline", "note"]),
-    color: z.enum(["yellow", "green", "blue", "pink", "auto"]).default("auto"),
+    color: AnnotationV3ColorSchema.default("auto"),
   })
   .strict();
 

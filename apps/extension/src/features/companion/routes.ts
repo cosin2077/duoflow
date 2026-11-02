@@ -8,7 +8,7 @@ const PassphraseInputSchema = z.object({ passphrase: z.string().min(8).max(1_024
 export function registerCompanionRoutes(
   router: RpcRouter,
   backup: CompanionBackupService,
-  authorize: () => Promise<void> = async () => undefined,
+  authorize: () => Promise<void>,
 ): RpcRouter {
   return router
     .register("companion.backup", PassphraseInputSchema, async ({ passphrase }) => {

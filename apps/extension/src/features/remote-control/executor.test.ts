@@ -80,7 +80,7 @@ describe("RemoteTaskExecutor", () => {
 
     await executor.execute(input);
 
-    expect(deps.steer).toHaveBeenCalledWith(input);
+    expect(deps.steer).toHaveBeenCalledWith(input, expect.any(AbortSignal));
     expect(deps.completeExecution).toHaveBeenCalledWith(input.taskId);
   });
 

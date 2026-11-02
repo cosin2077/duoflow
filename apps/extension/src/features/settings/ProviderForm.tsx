@@ -1144,6 +1144,7 @@ export function ProviderForm({
               <label className="wa-field-label" htmlFor="wa-provider-api-key">
                 API Key
               </label>
+              <small>密钥保存在本机 chrome.storage.local（仅扩展页面可读），未加密。</small>
               <SecretInput
                 id="wa-provider-api-key"
                 label="API Key"

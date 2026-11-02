@@ -10,6 +10,12 @@ import test from "node:test";
 const SERVER_JS = new URL("../../dist/main.js", import.meta.url).pathname;
 const BASE = "/web-assist/api";
 const { fetchHttpOnce, isPublicIp } = await import("../../dist/fetch/fetch-gateway.js");
+const { storagePaths } = await import("../../dist/storage/tenant-storage.js");
+
+// 多用户模式下 alice 的文件目录；不再从 /health 读取，因为该字段已改为逻辑根。
+function aliceFiles(root) {
+  return storagePaths(root, { username: "alice" }, true).files;
+}
 
 async function freePort() {
   return new Promise((resolve, reject) => {
@@ -284,7 +290,9 @@ test("文件工具底层读写错误不会向客户端泄露 Server 路径", asy
   assert.equal(JSON.stringify(readBody).includes(root), false);
 
   const health = await (await fetch(`${url}/health`, { headers })).json();
-  await mkdir(path.join(health.root, "existing-directory"), { recursive: true });
+  // /health 只回逻辑根，不再回显部署绝对路径（避免泄露 users/<段>--<hash> 布局）。
+  assert.equal(health.root, "/");
+  await mkdir(path.join(aliceFiles(root), "existing-directory"), { recursive: true });
   const write = await post(
     `${url}/fs/write`,
     { path: "existing-directory", content: "invalid" },
@@ -294,7 +302,7 @@ test("文件工具底层读写错误不会向客户端泄露 Server 路径", asy
   assert.equal(write.status, 400);
   assert.equal(writeBody.code, "FILE_WRITE_FAILED");
   assert.equal(writeBody.error, "文件无法写入");
-  assert.equal(JSON.stringify(writeBody).includes(health.root), false);
+  assert.equal(JSON.stringify(writeBody).includes(root), false);
 });
 
 test("单用户文件工具不能读写 Server 内部数据目录", async (t) => {
@@ -391,10 +399,9 @@ test("文件工具拒绝通过符号链接逃逸用户目录", async (t) => {
   const outside = await mkdtemp(path.join(tmpdir(), "wa-server-outside-"));
   const outsideFile = path.join(outside, "secret.txt");
   await writeFile(outsideFile, "outside-secret", { mode: 0o600 });
-  const { url, headers } = await startServer(t);
-  const health = await (await fetch(`${url}/health`, { headers })).json();
-  await mkdir(health.root, { recursive: true });
-  await symlink(outsideFile, path.join(health.root, "escape.txt"));
+  const { url, root, headers } = await startServer(t);
+  await mkdir(aliceFiles(root), { recursive: true });
+  await symlink(outsideFile, path.join(aliceFiles(root), "escape.txt"));
   t.after(() => rm(outside, { recursive: true, force: true }));
 
   const response = await post(`${url}/fs/read`, { path: "escape.txt" }, headers);
@@ -405,10 +412,9 @@ test("文件工具拒绝通过符号链接逃逸用户目录", async (t) => {
 test("文件工具拒绝写入指向目录外不存在目标的悬空符号链接", async (t) => {
   const outside = await mkdtemp(path.join(tmpdir(), "wa-server-dangling-outside-"));
   const outsideFile = path.join(outside, "created.txt");
-  const { url, headers } = await startServer(t);
-  const health = await (await fetch(`${url}/health`, { headers })).json();
-  await mkdir(health.root, { recursive: true });
-  await symlink(outsideFile, path.join(health.root, "escape.txt"));
+  const { url, root, headers } = await startServer(t);
+  await mkdir(aliceFiles(root), { recursive: true });
+  await symlink(outsideFile, path.join(aliceFiles(root), "escape.txt"));
   t.after(() => rm(outside, { recursive: true, force: true }));
 
   const response = await post(

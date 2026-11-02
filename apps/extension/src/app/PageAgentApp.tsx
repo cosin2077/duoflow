@@ -941,7 +941,9 @@ export function PageAgentApp({
   const annotationOperationMarker =
     useRef<ReturnType<typeof beginSelectionOperationMarker>>(undefined);
   const renderer = useMemo(
-    () => createBrowserAnnotationRenderer(shortcuts?.highlightEngine ?? "native"),
+    // "native" 不在渲染器接受的联合类型里，会让每次调用都退回 MarkAnnotationRenderer，
+    // 使默认高亮引擎形同虚设。缺省交给 createBrowserAnnotationRenderer 自己的默认值。
+    () => createBrowserAnnotationRenderer(shortcuts?.highlightEngine),
     [shortcuts?.highlightEngine],
   );
   const researchAnchorRenderer = useMemo(() => new ResearchAnchorRenderer(), []);
@@ -1928,9 +1930,32 @@ export function PageAgentApp({
       if (pageChanged) closeTranslationCard();
     };
     window.addEventListener("popstate", refresh);
-    const interval = window.setInterval(refresh, 400);
+    window.addEventListener("hashchange", refresh);
+    window.addEventListener("pageshow", refresh);
+    // pushState/replaceState emit no event of their own, so SPA navigation was
+    // previously only detected by polling. Wrapping history here makes it
+    // event-driven; the timer stays as a coarse fallback for changes made
+    // before this effect ran.
+    const history = window.history;
+    const originalPushState = history.pushState;
+    const originalReplaceState = history.replaceState;
+    history.pushState = function pushState(...args) {
+      const result = originalPushState.apply(this, args);
+      refresh();
+      return result;
+    };
+    history.replaceState = function replaceState(...args) {
+      const result = originalReplaceState.apply(this, args);
+      refresh();
+      return result;
+    };
+    const interval = window.setInterval(refresh, 2_000);
     return () => {
       window.removeEventListener("popstate", refresh);
+      window.removeEventListener("hashchange", refresh);
+      window.removeEventListener("pageshow", refresh);
+      history.pushState = originalPushState;
+      history.replaceState = originalReplaceState;
       window.clearInterval(interval);
     };
   }, [closeInlineAgent, closeTranslationCard]);
@@ -2136,11 +2161,15 @@ export function PageAgentApp({
           const completedKind = readingAid?.kind ?? recordKind;
           try {
             if (persisted) {
-              persisted = await source.updateResearchTranslation(persisted.id, {
-                content: text,
-                model,
-                readingAid: readingAid ?? null,
-              });
+              persisted = await source.updateResearchTranslation(
+                persisted.id,
+                {
+                  content: text,
+                  model,
+                  readingAid: readingAid ?? null,
+                },
+                persisted.pageKey,
+              );
             } else if (current.anchor) {
               const fields = {
                 pageUrl: input.pageUrl,
@@ -2195,11 +2224,15 @@ export function PageAgentApp({
           );
           if (persisted) {
             try {
-              persisted = await source.updateResearchTranslation(persisted.id, {
-                content: `${input.kind === "explain" ? "解释" : "翻译"}失败：${message}`,
-                model: "pending",
-                readingAid: null,
-              });
+              persisted = await source.updateResearchTranslation(
+                persisted.id,
+                {
+                  content: `${input.kind === "explain" ? "解释" : "翻译"}失败：${message}`,
+                  model: "pending",
+                  readingAid: null,
+                },
+                persisted.pageKey,
+              );
               const failedRecord = persisted;
               if (isLatest()) publishReadingAidRecord(failedRecord);
             } catch {
@@ -2945,11 +2978,15 @@ export function PageAgentApp({
             ...(result.sources === undefined ? {} : { sources: result.sources }),
           });
           const readingAid = parsedReadingAid.success ? parsedReadingAid.data : undefined;
-          const updated = await source.updateResearchTranslation(anchorId, {
-            content: text,
-            model,
-            readingAid: readingAid ?? null,
-          });
+          const updated = await source.updateResearchTranslation(
+            anchorId,
+            {
+              content: text,
+              model,
+              readingAid: readingAid ?? null,
+            },
+            pageUrl,
+          );
           if (!isLatest()) return;
           publishReadingAidRecord(updated);
           setTranslationCard((active) => {
@@ -2971,11 +3008,15 @@ export function PageAgentApp({
           const label = current.kind === "explanation" ? "解释" : "翻译";
           const message = visibleError(error, `重新${label}失败，请稍后重试`);
           try {
-            const failed = await source.updateResearchTranslation(anchorId, {
-              content: `${label}失败：${message}`,
-              model: "pending",
-              readingAid: null,
-            });
+            const failed = await source.updateResearchTranslation(
+              anchorId,
+              {
+                content: `${label}失败：${message}`,
+                model: "pending",
+                readingAid: null,
+              },
+              pageUrl,
+            );
             if (isLatest()) publishReadingAidRecord(failed);
           } catch {
             // Keep the last persisted result if the failure write is unavailable.
@@ -3375,7 +3416,7 @@ export function PageAgentApp({
             conversationId: draft.conversation.id,
           });
           if (window.location.href !== pageUrl) {
-            await source.deleteResearchAnchor(anchor.id).catch(() => undefined);
+            await source.deleteResearchAnchor(anchor.id, anchor.pageKey).catch(() => undefined);
             await browserAgentSource.delete(draft.run.id).catch(() => undefined);
             return;
           }
@@ -3456,10 +3497,10 @@ export function PageAgentApp({
             await browserAgentSource.delete(boundConversation.run.id);
             deletedConversationId = boundConversation.conversation.id;
           } else {
-            await source.deleteResearchAnchor(record.id);
+            await source.deleteResearchAnchor(record.id, record.pageKey);
           }
         } else {
-          await source.deleteResearchAnchor(record.id);
+          await source.deleteResearchAnchor(record.id, record.pageKey);
         }
 
         if (deletedConversationId) {
