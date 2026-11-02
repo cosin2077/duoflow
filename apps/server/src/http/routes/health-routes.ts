@@ -40,6 +40,7 @@ export async function registerHealthRoutes(
   // - 单个租户的 remote-control 存储故障只影响该租户自己的路由（它们已经各自返回错误），
   //   这里记 error 日志但不摘掉整台实例：/health/ready 无鉴权、是所有租户共用的探针，
   //   一个租户的坏文件不能变成全局 503，否则升级后新增字段就能毒化整个部署。
+  // - 所有租户的 remote 都失败则 503，避免整项服务已不可用但探针仍然放行。
   const probeTenants = async (): Promise<void> => {
     const probes = await Promise.all(
       context.authConfig.users.map(async (user) => {
@@ -62,6 +63,8 @@ export async function registerHealthRoutes(
       if (probe.storage.status === "rejected") storageFailures.push(probe.storage.reason);
     }
     if (storageFailures.length > 0) throw storageFailures[0];
+    if (probes.length > 0 && probes.every((probe) => probe.remote.status === "rejected"))
+      throw new AppError(503, "NOT_READY", "所有租户的 remote-control 均不可用");
   };
   const prepareVps = async () => {
     if (!context.config.vpsEnabled) return;

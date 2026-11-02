@@ -15,7 +15,7 @@ async function capture(page: import("@playwright/test").Page, name: string) {
  */
 async function sendShellNotifications(
   extension: ExtensionHarness,
-  kind: "info" | "success" | "error",
+  kind: "info" | "success" | "warning" | "error",
   prefix: string,
   count: number,
 ) {
@@ -69,8 +69,9 @@ for (const width of [320, 360, 600]) {
     await extension.page.setViewportSize({ width, height: 760 });
     await extension.page.goto(`${providerServer.primaryUrl}/basic`);
     await extension.page.getByRole("button", { name: "打开 Web Assist" }).waitFor();
-    await sendShellNotifications(extension, "info", "R4A ", 5);
+    await sendShellNotifications(extension, "warning", "R4A ", 5);
     await expect(extension.page.locator(".wa-page-toast-more")).toBeVisible();
+    await expect(extension.page.locator(".wa-page-toast.is-warning")).toHaveCount(3);
     const geometry = await extension.page.evaluate(() => ({
       viewport: innerWidth,
       document: document.documentElement.scrollWidth,

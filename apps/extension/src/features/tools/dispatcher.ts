@@ -44,22 +44,23 @@ function executionContext(context: DispatchContext): DispatchContext {
 }
 
 /**
- * Only script-executed page tools receive an origin policy. `<all_urls>` is an explicit full
+ * Every executor receives an origin policy. `<all_urls>` is an explicit full
  * grant ("all"), not an omission: an omitted policy now means "undeclared" and fails closed,
  * so silence must never be able to stand for a grant.
  */
-function assetConnectOriginsFor(
-  definition: ToolDefinition,
-  site: string,
-): AssetConnectOrigins | undefined {
-  if (!["user-script", "page"].includes(definition.capability.executor)) return undefined;
+function assetConnectOriginsFor(definition: ToolDefinition, site: string): AssetConnectOrigins {
   if (definition.capability.permissions.includes("<all_urls>")) return "all";
   return [
-    new URL(site).origin,
-    ...definition.capability.permissions
-      .filter((permission) => /^https?:\/\//u.test(permission))
-      .map((permission) => new URL(permission).origin),
-  ];
+    site,
+    ...definition.capability.permissions.filter((permission) => /^https?:\/\//u.test(permission)),
+  ].flatMap((candidate) => {
+    try {
+      const url = new URL(candidate);
+      return url.protocol === "http:" || url.protocol === "https:" ? [url.origin] : [];
+    } catch {
+      return [];
+    }
+  });
 }
 
 export interface DispatchContext {
@@ -480,7 +481,7 @@ export class ToolDispatcher {
       if (signal.aborted) throw signal.reason;
       const assetConnectOrigins = assetConnectOriginsFor(registered.definition, context.site);
       const toolContext: ToolExecutionContext = {
-        ...(assetConnectOrigins === undefined ? {} : { assetConnectOrigins }),
+        assetConnectOrigins,
         approvalGranted,
         ...((call.approvalContext ?? context.approvalContext) === undefined
           ? {}

@@ -9,7 +9,11 @@
 export type ShellCommandDetail =
   | { type: "web-assist.shell.open" }
   | { type: "web-assist.shell.toggle" }
-  | { type: "web-assist.shell.notify"; message: string; kind: "info" | "success" | "error" }
+  | {
+      type: "web-assist.shell.notify";
+      message: string;
+      kind: "info" | "success" | "warning" | "error";
+    }
   | { type: "web-assist.shell.ask-ui"; question: string }
   | { type: "web-assist.shell.ask-selection"; selectionText: string }
   | { type: "web-assist.shell.translate-selection"; selectionText: string }
@@ -53,7 +57,8 @@ export function parseShellCommandDetail(value: unknown): ShellCommandDetail | un
     const message = readText(value, "message");
     if (message === undefined) return undefined;
     const rawKind = readField(value, "kind");
-    const kind = rawKind === "success" || rawKind === "error" ? rawKind : "info";
+    const kind =
+      rawKind === "success" || rawKind === "warning" || rawKind === "error" ? rawKind : "info";
     return { type, message, kind };
   }
   if (type === "web-assist.shell.ask-ui") {

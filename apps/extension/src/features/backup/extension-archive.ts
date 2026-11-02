@@ -11,7 +11,6 @@ import {
   type PageAnnotationRecord,
   PageAnnotationRecordSchema,
   type SettingsSnapshot,
-  StoredSkillSchema,
 } from "@web-assist/contracts";
 
 import type { WebAssistDatabase } from "../../platform/storage/database";
@@ -54,6 +53,11 @@ async function runRollbackContinuation(error: unknown): Promise<void> {
 export interface ExtensionArchiveBundle {
   manifest: ArchiveManifest;
   chunks: Map<string, string>;
+}
+
+export interface ArchiveRestoreResult {
+  restored: true;
+  skipped: string[];
 }
 
 export interface ArchiveDevice {
@@ -551,53 +555,6 @@ function plainRecord(value: unknown): Record<string, unknown> | undefined {
     : undefined;
 }
 
-function parseUpstreamToolList(
-  raw: unknown,
-  scope: "global" | "site",
-  site: string | undefined,
-  now: number,
-): Array<ReturnType<typeof StoredSkillSchema.parse>> {
-  if (raw === undefined || raw === null || raw === "") return [];
-  let value: unknown = raw;
-  if (typeof raw === "string") {
-    try {
-      value = JSON.parse(raw) as unknown;
-    } catch {
-      throw domainError("INVALID_CONFIGURATION", "上游归档自定义工具不是有效 JSON");
-    }
-  }
-  if (!Array.isArray(value)) {
-    throw domainError("INVALID_CONFIGURATION", "上游归档自定义工具必须是数组");
-  }
-  return value.map((item, index) => {
-    const candidate = plainRecord(item);
-    if (!candidate) {
-      throw domainError("INVALID_CONFIGURATION", `上游归档自定义工具 ${index + 1} 格式无效`);
-    }
-    const name = typeof candidate.name === "string" ? candidate.name : "";
-    const parsed = StoredSkillSchema.safeParse({
-      id: scope === "global" ? `global:${name}` : `site:${site ?? "unknown"}:${name}`,
-      name,
-      description: candidate.description,
-      parameters: candidate.parameters,
-      implementation: candidate.implementation,
-      runtime: candidate.runtime === "page" ? "page" : "privileged",
-      connectOrigins: candidate.connectOrigins,
-      scope,
-      ...(scope === "site" ? { site } : {}),
-      createdAt: now,
-      updatedAt: now,
-    });
-    if (!parsed.success) {
-      throw domainError(
-        "INVALID_CONFIGURATION",
-        `上游归档自定义工具 ${name || index + 1} 格式无效：${parsed.error.message}`,
-      );
-    }
-    return parsed.data;
-  });
-}
-
 function parseUpstreamMemoRecords(
   value: unknown,
   now: number,
@@ -642,7 +599,7 @@ async function restoreUpstreamArchiveGlobals(
     replaceSnapshot(value: SettingsSnapshot): Promise<SettingsSnapshot>;
   },
   globals: Record<string, unknown>,
-): Promise<void> {
+): Promise<string[]> {
   const chatSettings = plainRecord(globals.settings) ?? {};
   const siteData = plainRecord(globals.siteData) ?? {};
   const currentSettings = await settings.getSnapshot();
@@ -652,19 +609,6 @@ async function restoreUpstreamArchiveGlobals(
     siteData,
   });
   const restoredSettings = restored.settings;
-  // 高危字段永不写入，但用户必须知道这份归档里有被丢弃的提权配置。
-  // 站点级 Tools 以 "siteToolsRaw:<站点>" 形式报告，让用户知道具体是哪个站点被丢弃。
-  if (restored.skipped.length > 0)
-    console.warn(
-      "[web-assist] 归档中的高危配置已跳过，本地设置保持不变：",
-      restored.skipped
-        .map((key) =>
-          key.startsWith("siteToolsRaw:")
-            ? `站点 ${key.slice("siteToolsRaw:".length)} 的 Tools`
-            : key,
-        )
-        .join("、"),
-    );
   const now = Date.now();
   const globalStore = plainRecord(globals.globalStore);
   const globalEntries = Object.entries(globalStore ?? {}).map(([key, value]) => {
@@ -680,21 +624,7 @@ async function restoreUpstreamArchiveGlobals(
     archivedSharedStore === undefined && memoEntries.length === 0
       ? undefined
       : mergeLegacyMemoRows(archivedSharedStore, memoEntries);
-  const skills = [
-    ...parseUpstreamToolList(chatSettings.globalToolsRaw, "global", undefined, now),
-    ...Object.entries(siteData).flatMap(([site, raw]) => {
-      const data = plainRecord(raw);
-      return parseUpstreamToolList(data?.tools, "site", site, now);
-    }),
-  ];
-  const ids = new Set<string>();
-  for (const skill of skills) {
-    if (ids.has(skill.id)) {
-      throw domainError("REVISION_CONFLICT", "上游归档自定义工具 ID 重复");
-    }
-    ids.add(skill.id);
-  }
-  await database.transaction("rw", database.globalState, database.skills, async () => {
+  await database.transaction("rw", database.globalState, async () => {
     const existing = await database.globalState.toArray();
     await database.globalState.bulkDelete(
       existing
@@ -707,10 +637,9 @@ async function restoreUpstreamArchiveGlobals(
         ? []
         : [{ key: SHARED_STORE_DATABASE_KEY, value: sharedStore, updatedAt: now }]),
     ]);
-    await database.skills.clear();
-    await database.skills.bulkPut(skills);
   });
   await settings.replaceSnapshot(restoredSettings);
+  return restored.skipped;
 }
 
 export async function createExtensionArchive(
@@ -953,7 +882,8 @@ async function restoreExtensionArchiveUnlocked(
     fileSystem?: FileSystemService;
     runtimeState?: ExtensionArchiveRuntimeState;
   } = {},
-): Promise<void> {
+): Promise<ArchiveRestoreResult> {
+  const skipped: string[] = [];
   const validated = await validateArchiveBundle(bundle.manifest, async (hash) =>
     bundle.chunks.get(hash),
   );
@@ -989,6 +919,29 @@ async function restoreExtensionArchiveUnlocked(
   let agentStorageCatalog = validated.agentStorage;
   if (portable) {
     const restored = PortableBackupSchema.parse(portable);
+    const current = await settings.getSnapshot();
+    const report = applyServerConfigPayloadReport(
+      current,
+      buildServerConfigPayload(restored.settings),
+    );
+    skipped.push(...report.skipped);
+    // 内嵌原生备份也属于不可信归档；不能借另一条格式恢复可执行脚本。
+    if (restored.records.skills.length > 0) skipped.push("skills");
+    restored.records.skills = await database.skills.toArray();
+    restored.settings = {
+      ...restored.settings,
+      providers: report.settings.providers,
+      extensions: {
+        ...restored.settings.extensions,
+        globalToolsRaw: current.extensions.globalToolsRaw,
+        siteToolsRaw: current.extensions.siteToolsRaw,
+      },
+      agent: {
+        ...restored.settings.agent,
+        executionMode: current.agent.executionMode,
+        fullAccessEnabled: current.agent.fullAccessEnabled,
+      },
+    };
     await restorePortableBackupUnlocked(database, restored);
     await settings.replaceSnapshot(restored.settings);
     if (agentStorageCatalog === undefined) {
@@ -996,10 +949,12 @@ async function restoreExtensionArchiveUnlocked(
       if (embedded !== undefined) agentStorageCatalog = embedded;
     }
   } else {
-    await restoreUpstreamArchiveGlobals(
-      database,
-      settings,
-      validated.globals as unknown as Record<string, unknown>,
+    skipped.push(
+      ...(await restoreUpstreamArchiveGlobals(
+        database,
+        settings,
+        validated.globals as unknown as Record<string, unknown>,
+      )),
     );
     await importSiteConversations(database, validated.sites);
   }
@@ -1059,6 +1014,7 @@ async function restoreExtensionArchiveUnlocked(
       },
     );
   }
+  return { restored: true, skipped };
 }
 
 export function restoreExtensionArchive(
@@ -1073,7 +1029,7 @@ export function restoreExtensionArchive(
     fileSystem?: FileSystemService;
     runtimeState?: ExtensionArchiveRuntimeState;
   } = {},
-): Promise<void> {
+): Promise<ArchiveRestoreResult> {
   return withRestoreLock(database, async () => {
     const previousSettings = await settings.getSnapshot();
     const previousDatabase = await createPortableBackup(database, previousSettings);
@@ -1093,8 +1049,9 @@ export function restoreExtensionArchive(
     });
     try {
       await database.restoreSnapshots.update("pending", { phase: "applying" });
-      await restoreExtensionArchiveUnlocked(database, settings, bundle, options);
+      const result = await restoreExtensionArchiveUnlocked(database, settings, bundle, options);
       await database.restoreSnapshots.delete("pending");
+      return result;
     } catch (error) {
       try {
         await restorePortableBackupUnlocked(database, previousDatabase, { allowActiveRuns: true });
