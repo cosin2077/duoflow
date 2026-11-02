@@ -24,6 +24,8 @@
 
 Claude 的 IS_SANDBOX=1：本机 paseo.service 已注入，经 Paseo 创建的 claude 会继承，不要在 prompt 或 mode 里再设一遍。只有绕过 Paseo、直接在 root shell 里跑 claude --dangerously-skip-permissions 时才要自己加 IS_SANDBOX=1（Claude Code 在 root 下否则拒绝该 flag）。
 
+尽量启动不同 agents(比如 codex claude grok antigravity) 来交叉 review，干活用 gpt-6-luna high, 需要高智能场景用 gpt-6.1-sol high
+
 ## 改完即提交
 
 本仓库每次改完代码，在同一轮收尾时提交、并入 `main`、推到 `origin/main`。不要等用户提醒。
