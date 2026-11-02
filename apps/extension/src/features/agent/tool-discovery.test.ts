@@ -133,7 +133,7 @@ describe("ToolDiscoveryService query matching", () => {
     expect(toolNames(result)).toContain("manage_reading_aids");
   });
 
-  it("never answers an unmatched Chinese query with an empty list and grants what it lists", async () => {
+  it("lists unmatched Chinese candidates without granting them until an exact search", async () => {
     const { database, context } = fixture();
     const service = new ToolDiscoveryService(database, async () => [
       cjkDefinition,
@@ -144,10 +144,15 @@ describe("ToolDiscoveryService query matching", () => {
     expect(result).toMatchObject({ matched: false });
     expect(tools.length).toBeGreaterThan(0);
     for (const tool of tools)
-      await expect(service.resolve({ name: tool, arguments: {} }, context)).resolves.toEqual({
-        name: tool,
-        arguments: {},
+      await expect(service.resolve({ name: tool, arguments: {} }, context)).rejects.toMatchObject({
+        code: "PERMISSION_DENIED",
       });
+    const selected = tools[0];
+    await service.search({ query: selected }, context);
+    await expect(service.resolve({ name: selected, arguments: {} }, context)).resolves.toEqual({
+      name: selected,
+      arguments: {},
+    });
   });
 
   it("keeps an exact tool name ahead of a longer name that contains it", async () => {
