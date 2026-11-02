@@ -1767,7 +1767,8 @@ export class FileSystemService {
       throw fsError("file_too_large", "文件超过单文件上限");
     try {
       validateFileText(inputBytes, contentType);
-    } catch (error) {
+    } catch {
+      // validateFileText 的错误细节对调用方无用：契约里只有固定的 INVALID_CONFIGURATION 语义。
       throw fsError("file_content_invalid", "文件JSON/JSONL正文或UTF-8无效");
     }
     const now = this.now();

@@ -756,7 +756,6 @@ const headersForEach = (() => {
 
 function metadataProperty(
   input: unknown,
-  key: PropertyKey,
   nativeGetter?: () => unknown,
 ): MetadataValue {
   if (input === null || (typeof input !== "object" && typeof input !== "function"))
@@ -782,9 +781,9 @@ function metadataString(value: unknown): string | undefined {
 }
 function requestUrl(input: RequestInfo | URL): string | undefined {
   if (typeof input === "string") return input;
-  const url = metadataProperty(input, "url", requestGetters.url);
+  const url = metadataProperty(input, requestGetters.url);
   if (typeof url.value === "string") return url.value;
-  const href = metadataProperty(input, "href", urlHrefGetter);
+  const href = metadataProperty(input, urlHrefGetter);
   return typeof href.value === "string" ? href.value : undefined;
 }
 
@@ -1219,11 +1218,11 @@ export function installPageNetworkObserver(target: Window = window): { dispose()
           const url = requestUrl(input);
           if (url !== undefined && isNetworkUrl(url, target.location.href)) {
             const unavailable: string[] = [];
-            const methodValue = metadataProperty(init, "method");
+            const methodValue = metadataProperty(init);
             const methodInput =
               methodValue.unavailable || methodValue.value !== undefined
                 ? methodValue
-                : metadataProperty(input, "method", requestGetters.method);
+                : metadataProperty(input, requestGetters.method);
             const methodText = methodInput.unavailable
               ? undefined
               : methodInput.value === undefined
@@ -1237,16 +1236,16 @@ export function installPageNetworkObserver(target: Window = window): { dispose()
               networkId: networkId(),
               startedAt,
             };
-            const initHeaders = metadataProperty(init, "headers");
+            const initHeaders = metadataProperty(init);
             const headerValue =
               initHeaders.unavailable || initHeaders.value !== undefined
                 ? initHeaders
-                : metadataProperty(input, "headers", requestGetters.headers);
+                : metadataProperty(input, requestGetters.headers);
             const headerResult = headerValue.unavailable
               ? { unavailable: true }
               : safeRequestHeaders(headerValue.value);
             if (headerResult.unavailable) unavailable.push("headers");
-            const body = metadataProperty(init, "body");
+            const body = metadataProperty(init);
             let summary: string | undefined;
             let requestBytes: number | undefined;
             if (body.unavailable) unavailable.push("body");

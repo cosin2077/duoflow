@@ -2,8 +2,24 @@
 
 import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import process from "node:process";
 import { pathToFileURL } from "node:url";
+
+const BYTES_PER_MIB = 1024 * 1024;
+
+/**
+ * Hard ceiling for the output of a single git invocation. Node's default is 1 MiB,
+ * which this repository's history blows through; an unbounded buffer would trade the
+ * ENOBUFS crash for an OOM, so the ceiling stays finite and every git read stays below it.
+ */
+const DEFAULT_MAX_OUTPUT_BYTES = 64 * BYTES_PER_MIB;
+
+/** Hashes per `cat-file --batch-check` call; its per-object line stays tiny. */
+const BATCH_CHECK_CHUNK_OBJECTS = 2000;
+
+/** Bytes reserved per object for the `<hash> <type> <size>\n` header. */
+const RECORD_OVERHEAD_BYTES = 64;
 
 const rules = [
   { label: "AnySearch API key", pattern: /as_sk_[A-Za-z0-9_-]{8,}/g },
@@ -21,22 +37,31 @@ const rules = [
   { label: "private key", pattern: /-{5}BEGIN [A-Z ]+PRIVATE KEY-{5}/g },
 ];
 
-function git(arguments_, encoding = "utf8") {
-  return execFileSync("git", arguments_, {
-    cwd: process.cwd(),
-    encoding,
-    maxBuffer: 64 * 1024 * 1024,
-    stdio: ["ignore", "pipe", "pipe"],
-  });
+function formatBytes(bytes) {
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < BYTES_PER_MIB) return `${(bytes / 1024).toFixed(1)} KiB`;
+  return `${(bytes / BYTES_PER_MIB).toFixed(1)} MiB`;
 }
 
-function gitBuffer(arguments_, input) {
-  return execFileSync("git", arguments_, {
-    cwd: process.cwd(),
-    input,
-    maxBuffer: 256 * 1024 * 1024,
-    stdio: ["pipe", "pipe", "pipe"],
-  });
+function runGit(arguments_, { cwd, encoding, input, maxOutputBytes = DEFAULT_MAX_OUTPUT_BYTES }) {
+  const options = {
+    cwd,
+    maxBuffer: maxOutputBytes,
+    stdio: [input === undefined ? "ignore" : "pipe", "pipe", "pipe"],
+  };
+  if (encoding !== undefined) options.encoding = encoding;
+  if (input !== undefined) options.input = input;
+  try {
+    return execFileSync("git", arguments_, options);
+  } catch (error) {
+    if (error?.code === "ENOBUFS") {
+      throw new Error(
+        `git ${arguments_.join(" ")} exceeded the ${formatBytes(maxOutputBytes)} output limit; ` +
+          "read it in smaller batches or raise the audit buffer limit",
+      );
+    }
+    throw error;
+  }
 }
 
 function nullSeparated(value) {
@@ -60,17 +85,82 @@ export function scanEntries(entries) {
   return findings;
 }
 
-function currentEntries() {
+export function currentEntries({ cwd = process.cwd(), maxOutputBytes } = {}) {
   const paths = nullSeparated(
-    git(["ls-files", "--cached", "--others", "--exclude-standard", "-z"]),
+    runGit(["ls-files", "--cached", "--others", "--exclude-standard", "-z"], {
+      cwd,
+      encoding: "utf8",
+      maxOutputBytes,
+    }),
   );
   return paths
-    .filter((path) => existsSync(path))
-    .map((path) => ({ path, text: readFileSync(path, "utf8") }));
+    .filter((path) => existsSync(resolve(cwd, path)))
+    .map((path) => ({ path, text: readFileSync(resolve(cwd, path), "utf8") }));
 }
 
-function historicalEntries() {
-  const objects = git(["rev-list", "--objects", "--all"]).trim().split("\n").filter(Boolean);
+/** Size in bytes of every blob among the given hashes; non-blobs and unknown objects are omitted. */
+function blobSizes(hashes, { cwd, maxOutputBytes }) {
+  const sizes = new Map();
+  for (let index = 0; index < hashes.length; index += BATCH_CHECK_CHUNK_OBJECTS) {
+    const chunk = hashes.slice(index, index + BATCH_CHECK_CHUNK_OBJECTS);
+    const output = runGit(["cat-file", "--batch-check=%(objectname) %(objecttype) %(objectsize)"], {
+      cwd,
+      encoding: "utf8",
+      input: `${chunk.join("\n")}\n`,
+      maxOutputBytes,
+    });
+    for (const line of output.split("\n")) {
+      if (!line) continue;
+      const [hash, type, sizeText] = line.split(" ");
+      const size = Number(sizeText);
+      if (type === "blob" && Number.isSafeInteger(size)) sizes.set(hash, size);
+    }
+  }
+  return sizes;
+}
+
+/** Read one `cat-file --batch` response whose object count and byte size were bounded up front. */
+function readBatch(hashes, paths, { cwd, maxOutputBytes }) {
+  const batch = runGit(["cat-file", "--batch"], {
+    cwd,
+    input: `${hashes.join("\n")}\n`,
+    maxOutputBytes,
+  });
+  const entries = [];
+  let offset = 0;
+  for (const expectedHash of hashes) {
+    const headerEnd = batch.indexOf(10, offset);
+    if (headerEnd === -1) throw new Error("Unexpected git cat-file output");
+    const [hash, type, sizeText] = batch.subarray(offset, headerEnd).toString("utf8").split(" ");
+    if (hash !== expectedHash) throw new Error("Invalid git cat-file batch record");
+    if (type !== "blob") {
+      throw new Error(`git object ${hash} resolved to ${type} instead of blob`);
+    }
+    const size = Number(sizeText);
+    const contentStart = headerEnd + 1;
+    const contentEnd = contentStart + size;
+    if (!Number.isSafeInteger(size) || contentEnd > batch.length) {
+      throw new Error("Invalid git cat-file batch record");
+    }
+    entries.push({
+      path: paths.get(hash),
+      revision: "history",
+      text: batch.subarray(contentStart, contentEnd).toString("utf8"),
+    });
+    offset = contentEnd + 1;
+  }
+  return entries;
+}
+
+export function historicalEntries({ cwd = process.cwd(), maxOutputBytes } = {}) {
+  const objects = runGit(["rev-list", "--objects", "--all"], {
+    cwd,
+    encoding: "utf8",
+    maxOutputBytes,
+  })
+    .trim()
+    .split("\n")
+    .filter(Boolean);
   const paths = new Map();
   for (const object of objects) {
     const separator = object.indexOf(" ");
@@ -78,34 +168,35 @@ function historicalEntries() {
     const path = separator === -1 ? undefined : object.slice(separator + 1);
     if (path && !paths.has(hash)) paths.set(hash, path);
   }
-  const hashes = [...paths.keys()];
-  const batch = gitBuffer(["cat-file", "--batch"], `${hashes.join("\n")}\n`);
+  const limit = maxOutputBytes ?? DEFAULT_MAX_OUTPUT_BYTES;
+  // Half the ceiling, so pipe overhead and the batch header can never push past it.
+  const batchBudget = Math.max(1, Math.floor(limit / 2));
   const entries = [];
-  let offset = 0;
-  for (const expectedHash of hashes) {
-    const headerEnd = batch.indexOf(10, offset);
-    if (headerEnd === -1) throw new Error("Unexpected git cat-file output");
-    const [hash, type, sizeText] = batch.subarray(offset, headerEnd).toString("utf8").split(" ");
-    const size = Number(sizeText);
-    const contentStart = headerEnd + 1;
-    const contentEnd = contentStart + size;
-    if (hash !== expectedHash || !Number.isSafeInteger(size) || contentEnd > batch.length) {
-      throw new Error("Invalid git cat-file batch record");
+  let batch = [];
+  let batchBytes = 0;
+  const flush = () => {
+    if (batch.length === 0) return;
+    entries.push(...readBatch(batch, paths, { cwd, maxOutputBytes }));
+    batch = [];
+    batchBytes = 0;
+  };
+  for (const [hash, size] of blobSizes([...paths.keys()], { cwd, maxOutputBytes })) {
+    if (batch.length > 0 && batchBytes + size + RECORD_OVERHEAD_BYTES > batchBudget) flush();
+    if (size + RECORD_OVERHEAD_BYTES > batchBudget) {
+      throw new Error(
+        `git object ${paths.get(hash)} is ${formatBytes(size)}, above the ` +
+          `${formatBytes(batchBudget)} batch budget; raise the audit buffer limit to scan it`,
+      );
     }
-    if (type === "blob") {
-      entries.push({
-        path: paths.get(hash),
-        revision: "history",
-        text: batch.subarray(contentStart, contentEnd).toString("utf8"),
-      });
-    }
-    offset = contentEnd + 1;
+    batch.push(hash);
+    batchBytes += size + RECORD_OVERHEAD_BYTES;
   }
+  flush();
   return entries;
 }
 
-export function auditRepository() {
-  const findings = scanEntries([...currentEntries(), ...historicalEntries()]);
+export function auditRepository(options = {}) {
+  const findings = scanEntries([...currentEntries(options), ...historicalEntries(options)]);
   const unique = new Map(
     findings.map((finding) => [
       `${finding.label}:${finding.revision ?? "worktree"}:${finding.path}`,

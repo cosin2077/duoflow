@@ -74,8 +74,6 @@ const StoredPassphraseKeySchema = z
   })
   .strict();
 
-type StoredPassphraseKey = z.infer<typeof StoredPassphraseKeySchema>;
-
 async function loadStoredPassphraseKey(
   storage: StorageArea,
 ): Promise<{ key: CryptoKey; salt: Uint8Array<ArrayBuffer>; iterations: number } | undefined> {

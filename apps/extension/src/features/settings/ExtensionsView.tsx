@@ -89,7 +89,7 @@ export function ExtensionsView({
   const memorySiteKey = siteKey ? new URL(`https://${siteKey}`).hostname : undefined;
   const [approvalResetRevision, setApprovalResetRevision] = useState(0);
   const approvalSequence = useRef(0);
-  const { draft, setDraft, flush, commitNow } = useDebouncedCommit({
+  const { draft, setDraft, flush } = useDebouncedCommit({
     value: settings,
     onCommit: (candidate) => {
       const sequence = ++approvalSequence.current;
