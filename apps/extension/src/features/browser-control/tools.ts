@@ -118,7 +118,7 @@ export function registerBrowserControlTools(
     .register(
       defineTool(
         "browser_tab_open",
-        "原生打开任意 Chrome 可访问目标，包括普通网页和受保护浏览器页面",
+        "原生打开 HTTP(S) 网页；不支持受保护浏览器页面、扩展页、file: 或 data: 地址",
         objectParameters({
           url: { type: "string" },
           active: { type: "boolean", default: true },

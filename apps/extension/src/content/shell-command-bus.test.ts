@@ -75,6 +75,13 @@ describe("parseShellCommandDetail", () => {
       parseShellCommandDetail({ type: "web-assist.shell.notify", message: "通知", kind: "error" }),
     ).toEqual({ type: "web-assist.shell.notify", message: "通知", kind: "error" });
     expect(
+      parseShellCommandDetail({
+        type: "web-assist.shell.notify",
+        message: "通知",
+        kind: "warning",
+      }),
+    ).toEqual({ type: "web-assist.shell.notify", message: "通知", kind: "warning" });
+    expect(
       parseShellCommandDetail({ type: "web-assist.shell.ask-selection", selectionText: "选区" }),
     ).toEqual({ type: "web-assist.shell.ask-selection", selectionText: "选区" });
   });

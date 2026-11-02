@@ -354,9 +354,16 @@ export function DriveView({
                       )
                         return;
                       execute("archiveRestore", async () => {
-                        await source.archiveRestore?.(archive.id, archive.sourceId);
+                        const restored = await source.archiveRestore?.(
+                          archive.id,
+                          archive.sourceId,
+                        );
                         await onRestore?.();
-                        setResult("已从归档恢复");
+                        setResult(
+                          restored?.skipped?.length
+                            ? `已从归档恢复；已跳过：${restored.skipped.join("、")}`
+                            : "已从归档恢复",
+                        );
                       });
                     }}
                   >
@@ -547,9 +554,13 @@ export function DriveView({
                 )
                   return;
                 execute("archiveRestore", async () => {
-                  await source.archiveRestore?.(archive.id, archive.sourceId);
+                  const restored = await source.archiveRestore?.(archive.id, archive.sourceId);
                   await onRestore?.();
-                  setResult("已从归档恢复");
+                  setResult(
+                    restored?.skipped?.length
+                      ? `已从归档恢复；已跳过：${restored.skipped.join("、")}`
+                      : "已从归档恢复",
+                  );
                 });
               }}
             >

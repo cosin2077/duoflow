@@ -328,8 +328,9 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
     await drainRequestBody(request);
     await reply.code(statusCode).send({ ok: false, code, error: message, requestId: request.id });
   });
-  app.setNotFoundHandler((_request, reply) => {
-    void reply.code(404).send({ ok: false, code: "NOT_FOUND", error: "请求路径不存在" });
+  app.setNotFoundHandler(async (request, reply) => {
+    await drainRequestBody(request);
+    await reply.code(404).send({ ok: false, code: "NOT_FOUND", error: "请求路径不存在" });
   });
 
   const getTenant = (request: FastifyRequest): TenantModules => {

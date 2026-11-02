@@ -1,5 +1,6 @@
 import { SettingsSnapshotSchema } from "@web-assist/contracts";
 import { describe, expect, it, vi } from "vitest";
+import { createArchivePart } from "../backup/archive";
 
 import { DriveBackupService } from "./backup";
 
@@ -34,6 +35,38 @@ function dependencies(autoBackup = false) {
 }
 
 describe("DriveBackupService", () => {
+  it("returns skipped fields from the archive restore operation", async () => {
+    const chunks = new Map<string, string>();
+    const globals = await createArchivePart({ settings: {}, siteData: {}, memo: null }, chunks);
+    const manifest = {
+      app: "web-assist-archive" as const,
+      version: 4 as const,
+      id: `snapshot_${"a".repeat(32)}`,
+      createdAt: 1,
+      device: { id: `device_${"b".repeat(32)}`, name: "Test" },
+      globals,
+      sites: [],
+      coverage: { knownOrigins: [], missingOrigins: [], limitations: [] },
+    };
+    const restoreArchive = vi.fn(async () => ({ skipped: ["globalToolsRaw", "apiBase"] }));
+    const service = new DriveBackupService({
+      ...dependencies(),
+      restoreArchive,
+      archiveAdapter: () => ({
+        hasChunks: vi.fn(),
+        putChunk: vi.fn(),
+        putSnapshot: vi.fn(),
+        listSnapshots: vi.fn(),
+        getSnapshot: async () => manifest,
+        getChunk: async (hash) => chunks.get(hash),
+      }),
+    });
+    await expect(service.archiveRestore(manifest.id)).resolves.toEqual({
+      restored: true,
+      skipped: ["globalToolsRaw", "apiBase"],
+    });
+    expect(restoreArchive).toHaveBeenCalledWith({ manifest, chunks });
+  });
   it("uploads only encrypted backup bytes and remembers the passphrase only for auto backup", async () => {
     const deps = dependencies(true);
     const service = new DriveBackupService(deps);

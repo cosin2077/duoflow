@@ -119,6 +119,8 @@ describe("browser control tools", () => {
       ).rejects.toThrow(/http/iu);
     }
     expect(native.open).not.toHaveBeenCalled();
+    expect(tools.get("browser_tab_open")?.definition.description).toContain("HTTP(S)");
+    expect(tools.get("browser_tab_open")?.definition.description).toContain("不支持受保护");
 
     await tools
       .get("browser_tab_open")

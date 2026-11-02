@@ -1,7 +1,7 @@
 import { SettingsDesignContext } from "./SettingsDesign";
 import "@testing-library/jest-dom/vitest";
 
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { SettingsSnapshotSchema } from "@web-assist/contracts";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -22,6 +22,49 @@ const services = SettingsSnapshotSchema.parse({
 }).services;
 
 describe("DriveView", () => {
+  it.each([false, true])(
+    "shows skipped archive fields in the restore result (sidepanel=%s)",
+    async (sidepanel) => {
+      const user = userEvent.setup();
+      vi.spyOn(window, "confirm").mockReturnValue(true);
+      const source = {
+        status: vi.fn(async () => ({ state: "connected" as const })),
+        connect: vi.fn(),
+        startManual: vi.fn(),
+        completeManual: vi.fn(),
+        test: vi.fn(),
+        disconnect: vi.fn(),
+        backup: vi.fn(),
+        restore: vi.fn(),
+        archiveBackup: vi.fn(),
+        archiveList: vi.fn(async () => [
+          {
+            id: "snapshot_test",
+            version: 4 as const,
+            createdAt: 1,
+            sites: 0,
+            counts: { conversations: 0, annotations: 0, attachments: 0, tasks: 0 },
+            coverage: { knownOrigins: [], missingOrigins: [], limitations: [] },
+          },
+        ]),
+        archiveRestore: vi.fn(async () => ({
+          restored: true as const,
+          skipped: ["globalToolsRaw", "siteToolsRaw:evil.test", "apiBase"],
+        })),
+      };
+      render(
+        <SettingsDesignContext value={sidepanel}>
+          <DriveView variant="shared" settings={services.drive} onSave={vi.fn()} source={source} />
+        </SettingsDesignContext>,
+      );
+      await waitFor(() => expect(screen.getByRole("button", { name: "归档历史" })).toBeEnabled());
+      await user.click(screen.getByRole("button", { name: "归档历史" }));
+      await user.click(await screen.findByRole("button", { name: "恢复选中归档" }));
+      expect(await screen.findByRole("status")).toHaveTextContent(
+        "已跳过：globalToolsRaw、siteToolsRaw:evil.test、apiBase",
+      );
+    },
+  );
   it.each([false, true])(
     "uses real connection status and executes an encrypted backup (sidepanel=%s)",
     async (sidepanel) => {

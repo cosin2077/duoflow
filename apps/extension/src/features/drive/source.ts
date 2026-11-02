@@ -15,7 +15,7 @@ export interface DriveSource {
   restore(passphrase: string): Promise<{ restored: true }>;
   archiveBackup?(): Promise<{ id: string; sites: number; bytes: number }>;
   archiveList?(): Promise<ArchiveSummary[]>;
-  archiveRestore?(id: string, sourceId?: string): Promise<{ restored: true }>;
+  archiveRestore?(id: string, sourceId?: string): Promise<{ restored: true; skipped?: string[] }>;
 }
 
 const client = () => createChromeRpcClient();
@@ -105,7 +105,7 @@ export const chromeDriveSource: DriveSource = {
   },
   async archiveRestore(id, sourceId) {
     return z
-      .object({ restored: z.literal(true) })
+      .object({ restored: z.literal(true), skipped: z.array(z.string()).default([]) })
       .strict()
       .parse(
         await client().call("drive.archive.restore", { id, ...(sourceId ? { sourceId } : {}) }),

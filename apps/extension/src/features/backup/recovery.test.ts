@@ -133,7 +133,7 @@ describe("restore recovery", () => {
       {
         backup: async () => ({ id: "snapshot_0", sites: 0, bytes: 0 }),
         list: async () => [],
-        restore: async () => ({ restored: true as const }),
+        restore: async () => ({ restored: true as const, skipped: [] }),
       },
       recovery,
     );
