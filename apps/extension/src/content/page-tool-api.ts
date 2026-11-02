@@ -876,6 +876,10 @@ export function installPageToolApi(target: PageApiWindow = window): {
     }
     if (!isRequest(message)) return;
     if (message.method === "list") {
+      // 已知限制：这个"通道"无法证明发送方身份。MAIN world 与页面共享同一个 window，
+      // 页面能读到注入代码里的任何常量，也能监听自己收到的 postMessage，
+      // 所以此处无法与隔离世界建立真正的秘密。锁定首个发送方只会让攻击者抢先锁死通道，
+      // 比无条件重绑更糟；故保持原语义，并在评审报告中登记为架构级待修项。
       bridgeChannel = message.channel;
       respond(message.channel, message.id, {
         tools: api.listTools(),
