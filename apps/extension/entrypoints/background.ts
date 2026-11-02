@@ -264,8 +264,8 @@ import { createRpcClient } from "../src/platform/messaging/client";
 import {
   RUN_SNAPSHOT_PORT,
   type RunSnapshotSource,
-  registerPort,
   registerRunSnapshotPort,
+  registerTrustedPort,
 } from "../src/platform/messaging/ports";
 import { RpcRouter } from "../src/platform/messaging/router";
 import { configureSidePanel, openExtensionSurface } from "../src/platform/side-panel";
@@ -1390,6 +1390,13 @@ export default defineBackground(() => {
     if (details.reason !== "install") return;
     void chrome.tabs.create({ url: chrome.runtime.getURL("welcome.html") }).catch(() => undefined);
   });
+  const menuClickListeners = new Map<
+    (
+      info: { menuItemId: string | number; selectionText?: string },
+      tab?: { id: number | undefined },
+    ) => void,
+    (info: chrome.contextMenus.OnClickData, tab?: chrome.tabs.Tab) => void
+  >();
   registerBrowserEntrypoints({
     runtime: { onInstalled: chrome.runtime.onInstalled },
     commands: { onCommand: chrome.commands.onCommand },
@@ -1399,16 +1406,25 @@ export default defineBackground(() => {
         chrome.contextMenus.create(item);
       },
       onClicked: {
+        // The adapter reshapes arguments, so the wrapped listener has to be tracked to be removed.
         addListener(listener) {
-          chrome.contextMenus.onClicked.addListener((info, tab) =>
+          const wrapped = (info: chrome.contextMenus.OnClickData, tab?: chrome.tabs.Tab): void => {
             listener(
               {
                 menuItemId: info.menuItemId,
                 ...(info.selectionText === undefined ? {} : { selectionText: info.selectionText }),
               },
               tab === undefined ? undefined : { id: tab.id },
-            ),
-          );
+            );
+          };
+          menuClickListeners.set(listener, wrapped);
+          chrome.contextMenus.onClicked.addListener(wrapped);
+        },
+        removeListener(listener) {
+          const wrapped = menuClickListeners.get(listener);
+          if (!wrapped) return;
+          menuClickListeners.delete(listener);
+          chrome.contextMenus.onClicked.removeListener(wrapped);
         },
       },
     },
@@ -4238,7 +4254,9 @@ export default defineBackground(() => {
       return;
     }
     if (port.name !== RUN_SNAPSHOT_PORT) {
-      registerPort(port, router);
+      // A port bypasses the per-route sender checks in the onMessage handler, so
+      // only extension pages get the raw router bridge.
+      if (registerTrustedPort(port, router, chrome.runtime.id) === undefined) port.disconnect();
       return;
     }
     const source: RunSnapshotSource = {

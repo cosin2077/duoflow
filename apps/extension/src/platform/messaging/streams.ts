@@ -8,7 +8,10 @@ export interface ClientRuntimePort extends RuntimePort {
 }
 
 export type RuntimePortConnector = () => ClientRuntimePort;
-export type ReconnectScheduler = (callback: () => void) => () => void;
+export type ReconnectScheduler = (
+  callback: () => void,
+  attempt: number,
+) => (() => void) | { cancel: () => void; abandoned?: boolean };
 
 export function subscribeRunSnapshots(
   connect: RuntimePortConnector,
@@ -36,9 +39,16 @@ export function subscribeRunSnapshots(
   return disconnect;
 }
 
-function scheduleReconnect(callback: () => void): () => void {
-  const timeout = setTimeout(callback, 250);
-  return () => clearTimeout(timeout);
+const RECONNECT_BASE_DELAY_MS = 250;
+const RECONNECT_MAX_DELAY_MS = 8_000;
+const RECONNECT_MAX_ATTEMPTS = 30;
+
+/** Exponential backoff capped at 8s; gives up after 30 attempts so a dead extension context stops retrying. */
+function scheduleReconnect(callback: () => void, attempt: number) {
+  if (attempt >= RECONNECT_MAX_ATTEMPTS) return { cancel: () => undefined, abandoned: true };
+  const delay = Math.min(RECONNECT_BASE_DELAY_MS * 2 ** attempt, RECONNECT_MAX_DELAY_MS);
+  const timeout = setTimeout(callback, delay);
+  return { cancel: () => clearTimeout(timeout) };
 }
 
 export function subscribeReconnectingRunSnapshots(
@@ -47,8 +57,27 @@ export function subscribeReconnectingRunSnapshots(
   schedule: ReconnectScheduler = scheduleReconnect,
 ): () => void {
   let active = true;
+  let attempts = 0;
   let cancelReconnect: (() => void) | undefined;
   let disconnectCurrent: (() => void) | undefined;
+
+  const reconnect = () => {
+    const scheduled = schedule(() => {
+      cancelReconnect = undefined;
+      attempts += 1;
+      open();
+    }, attempts);
+    if (typeof scheduled === "function") {
+      cancelReconnect = scheduled;
+      return;
+    }
+    if (scheduled.abandoned) {
+      cancelReconnect = undefined;
+      console.warn("[web-assist] 运行快照通道重连已放弃：扩展可能已更新，请刷新页面");
+      return;
+    }
+    cancelReconnect = scheduled.cancel;
+  };
 
   const open = () => {
     if (!active) return;
@@ -57,7 +86,7 @@ export function subscribeReconnectingRunSnapshots(
     try {
       port = connect();
     } catch {
-      cancelReconnect = schedule(open);
+      reconnect();
       return;
     }
     let connected = true;
@@ -74,13 +103,15 @@ export function subscribeReconnectingRunSnapshots(
     const handleDisconnect = onPortDisconnect(port, () => {
       if (!connected) return;
       detach();
-      if (active) cancelReconnect = schedule(open);
+      if (active) reconnect();
     });
     disconnectCurrent = () => {
       if (!connected) return;
       detach();
       port.disconnect();
     };
+    // A live port proves the extension context is healthy again.
+    attempts = 0;
     port.onMessage.addListener(handleMessage);
   };
 

@@ -128,10 +128,22 @@ export class AnnotationService {
 
   async listSite(pageUrl: string): Promise<AnnotationRecord[]> {
     const origin = new URL(normalizePageKey(pageUrl)).origin;
-    const stored = await this.database.annotations.toArray();
-    return stored
-      .filter((annotation) => new URL(annotation.pageKey).origin === origin)
-      .map((annotation) => AnnotationRecordSchema.parse(annotation));
+    // pageKey is not indexed by origin, so this filter has to walk the table; that is why one
+    // unparseable pageKey must be skipped rather than allowed to fail the whole site query.
+    // Annotations are stored newest-last, so read them in reverse for a useful ordering.
+    const stored = await this.database.annotations.reverse().toArray();
+    const matches: AnnotationRecord[] = [];
+    for (const annotation of stored) {
+      let annotationOrigin: string;
+      try {
+        annotationOrigin = new URL(annotation.pageKey).origin;
+      } catch {
+        continue;
+      }
+      if (annotationOrigin !== origin) continue;
+      matches.push(AnnotationRecordSchema.parse(annotation));
+    }
+    return matches;
   }
 
   async remove(id: AnnotationRecord["id"], pageUrl: string): Promise<void> {

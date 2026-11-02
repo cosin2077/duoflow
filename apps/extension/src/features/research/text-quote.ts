@@ -36,6 +36,39 @@ function boundaryOffset(
   container: Node,
   offset: number,
 ): number | undefined {
+  // A triple-click or whole-block selection puts the boundary on an Element whose offset is a
+  // child index rather than a character count, so map it by measuring the text before that point
+  // instead of trying to read the index as an offset.
+  if (container.nodeType !== Node.TEXT_NODE) {
+    const ownerDocument = container.ownerDocument;
+    const first = nodes[0];
+    if (!ownerDocument || !first) return undefined;
+    const head = ownerDocument.createRange();
+    try {
+      head.setStart(first, 0);
+      head.setEnd(container, offset);
+    } catch {
+      // The boundary sits before the first tracked text node: nothing precedes it.
+      return 0;
+    }
+    let total = 0;
+    for (const node of nodes) {
+      const span = ownerDocument.createRange();
+      span.setStart(node, 0);
+      span.setEnd(node, node.data.length);
+      const covered =
+        head.compareBoundaryPoints(Range.START_TO_START, span) <= 0 &&
+        head.compareBoundaryPoints(Range.END_TO_END, span) >= 0;
+      if (covered) {
+        total += node.data.length;
+        continue;
+      }
+      // Only the node holding the boundary can be partially preceded; anything later precedes none.
+      if (head.endContainer === node) total += head.endOffset;
+      break;
+    }
+    return total;
+  }
   let total = 0;
   for (const node of nodes) {
     if (node === container) return total + offset;

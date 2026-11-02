@@ -343,17 +343,22 @@ export function registerResearchRoutes<T extends RpcRouter>(
       z
         .object({
           id: ResearchAnchorIdSchema,
+          pageUrl: PageUrlSchema,
           content: z.string().trim().min(1).max(100_000),
           model: z.string().trim().min(1).max(500),
           readingAid: ReadingAidResultSchema.nullable().optional(),
         })
         .strict(),
-      ({ id, content, model, readingAid }) =>
-        researchAnchors.updateTranslation(id, {
-          content,
-          model,
-          ...(readingAid === undefined ? {} : { readingAid }),
-        }),
+      ({ id, pageUrl, content, model, readingAid }) =>
+        researchAnchors.updateTranslation(
+          id,
+          {
+            content,
+            model,
+            ...(readingAid === undefined ? {} : { readingAid }),
+          },
+          pageUrl,
+        ),
     )
     .register(
       "research.anchor.list",
@@ -376,9 +381,9 @@ export function registerResearchRoutes<T extends RpcRouter>(
     )
     .register(
       "research.anchor.delete",
-      z.object({ id: ResearchAnchorIdSchema }).strict(),
-      async ({ id }) => {
-        await researchAnchors.remove(id);
+      z.object({ id: ResearchAnchorIdSchema, pageUrl: PageUrlSchema }).strict(),
+      async ({ id, pageUrl }) => {
+        await researchAnchors.remove(id, pageUrl);
         return { deleted: true };
       },
     );

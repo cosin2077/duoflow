@@ -1,6 +1,6 @@
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { TtsService } from "./tts";
+import { browserSpeech, TtsService } from "./tts";
 
 describe("TtsService", () => {
   it("uses Companion TTS when the capability is available", async () => {
@@ -99,6 +99,59 @@ describe("TtsService", () => {
     await tts.speak("fallback", { mode: "auto", rate: 150 });
 
     expect(browser.speak).toHaveBeenCalledWith("fallback", { rate: 150 });
+  });
+
+  describe("browserSpeech", () => {
+    afterEach(() => {
+      vi.useRealTimers();
+      vi.unstubAllGlobals();
+    });
+
+    class StubUtterance {
+      rate = 1;
+      voice: unknown = null;
+      onend: (() => void) | null = null;
+      onerror: (() => void) | null = null;
+      constructor(readonly text: string) {}
+    }
+
+    function stubSynthesis() {
+      const cancel = vi.fn();
+      const utterances: StubUtterance[] = [];
+      vi.stubGlobal("speechSynthesis", {
+        getVoices: () => [],
+        speak: (utterance: StubUtterance) => utterances.push(utterance),
+        cancel,
+      });
+      vi.stubGlobal("SpeechSynthesisUtterance", StubUtterance);
+      return { cancel, utterances };
+    }
+
+    it("rejects instead of hanging when the engine never reports completion", async () => {
+      vi.useFakeTimers();
+      const { cancel } = stubSynthesis();
+      // 先挂上断言再推进时间，避免拒绝在无人监听时抛出。
+      const rejected = expect(browserSpeech.speak("hello", {})).rejects.toThrow(
+        "Browser speech synthesis timed out",
+      );
+
+      await vi.advanceTimersByTimeAsync(120_000);
+
+      await rejected;
+      // 超时兜底要顺手取消引擎状态，否则后续朗读都会被卡住。
+      expect(cancel).toHaveBeenCalled();
+    });
+
+    it("resolves on end and clears the timeout", async () => {
+      vi.useFakeTimers();
+      const { utterances } = stubSynthesis();
+      const settled = expect(browserSpeech.speak("hello", {})).resolves.toBeUndefined();
+
+      utterances[0]?.onend?.();
+      await settled;
+      // 定时器已清理：再推进时间不会产生多余的拒绝。
+      await vi.advanceTimersByTimeAsync(120_000);
+    });
   });
 
   it("does not silently fall back when Companion mode was explicitly selected", async () => {

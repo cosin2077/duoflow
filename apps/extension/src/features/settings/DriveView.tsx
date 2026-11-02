@@ -104,9 +104,13 @@ export function DriveView({
   const disconnect = () => {
     if (!window.confirm("断开 Google Drive 将清除本地授权和自动备份密码。确认继续？")) return;
     execute("disconnect", async () => {
-      await source.disconnect();
+      const result = await source.disconnect();
       setConnection(configured ? { state: "disconnected" } : { state: "not-configured" });
-      setResult("已断开 Google Drive");
+      setResult(
+        result.remoteRevoked
+          ? "已断开 Google Drive，并已在 Google 端撤销授权"
+          : "已清除本地 Google Drive 授权；远端授权未撤销，可到 Google 账号页移除访问权限",
+      );
     });
   };
   const restore = () => {

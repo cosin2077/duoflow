@@ -172,6 +172,39 @@ describe("page site tool registration route", () => {
     ]);
   });
 
+  it("treats a reordered connectOrigins and padded text as the same registration", async () => {
+    const { approvals, invoke, store } = setup();
+    const base = registration({ runtime: "privileged" });
+    const tool = base.tools.at(0);
+    if (!tool) throw new Error("fixture tool is missing");
+    const withOrigins = (connectOrigins: string[], description = tool.description) => ({
+      persist: false,
+      replace: false,
+      context: { source: "fixture" },
+      tools: [
+        {
+          ...tool,
+          description,
+          connectOrigins,
+          manifest: { ...tool.manifest, connectOrigins },
+        },
+      ],
+    });
+    await expect(
+      invoke(withOrigins(["https://a.example", "https://b.example"])),
+    ).resolves.toMatchObject({ ok: true });
+
+    // 同一份注册换个 origins 顺序、给 description 加首尾空白：不应被判成「已登记且不同」。
+    const reordered = withOrigins(
+      ["https://b.example", "https://a.example"],
+      `  ${tool.description}  `,
+    );
+    await expect(invoke(reordered)).resolves.toMatchObject({ ok: true });
+    // 归一化后 manifest 文本一致，因此不会重复弹审批。
+    expect(approvals.request).toHaveBeenCalledTimes(1);
+    expect((await store.listPersistent(origin)).length).toBe(0);
+  });
+
   it("asks again when the implementation changes", async () => {
     const { approvals, invoke } = setup();
     const first = await invoke(registration({ implementation: "async () => 'first'" }));

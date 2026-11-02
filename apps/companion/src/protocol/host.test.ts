@@ -52,4 +52,38 @@ describe("NativeHostSession", () => {
     release();
     await expect(pending).resolves.toHaveLength(2);
   });
+
+  it("answers a framing error with a failure frame instead of hanging the request", async () => {
+    const router = {
+      dispatch: vi.fn(async () => ({ version: 1 as const, id: "x", ok: true as const, value: {} })),
+    };
+    const session = new NativeHostSession(router);
+    const header = Buffer.alloc(4);
+    header.writeUInt32LE(0);
+
+    const frames = await session.push(header);
+    const decoded = frames.flatMap((frame) => new FrameDecoder().push(frame));
+
+    expect(router.dispatch).not.toHaveBeenCalled();
+    expect(decoded).toEqual([
+      expect.objectContaining({
+        ok: false,
+        id: "protocol",
+        error: expect.objectContaining({ code: "INVALID_MESSAGE" }),
+      }),
+    ]);
+  });
+
+  it("rejects new inbound work after close", async () => {
+    const router = {
+      dispatch: vi.fn(async () => ({ version: 1 as const, id: "x", ok: true as const, value: {} })),
+    };
+    const session = new NativeHostSession(router);
+    session.close();
+
+    await expect(
+      session.push(encodeFrame({ version: 1, id: "late", method: "health", params: {} })),
+    ).resolves.toEqual([]);
+    expect(router.dispatch).not.toHaveBeenCalled();
+  });
 });

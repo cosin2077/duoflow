@@ -11,7 +11,12 @@ import { z } from "zod";
 import { isTrustedExtensionPage } from "../../features/settings/access";
 import { registerSettingsRoutes } from "../../features/settings/routes";
 import { createRpcClient } from "./client";
-import { type RuntimePort, registerPort, registerRunSnapshotPort } from "./ports";
+import {
+  type RuntimePort,
+  registerPort,
+  registerRunSnapshotPort,
+  registerTrustedPort,
+} from "./ports";
 import { RpcRouter } from "./router";
 import { subscribeReconnectingRunSnapshots, subscribeRunSnapshots } from "./streams";
 
@@ -285,6 +290,52 @@ describe("registerPort", () => {
     expect(onDisconnect.listeners.size).toBe(0);
   });
 
+  it("refuses a router port from a content script or an unknown sender", async () => {
+    const extensionId = "abcdefghijklmnop";
+    const router = new RpcRouter().register("system.status", z.object({}).strict(), async () => ({
+      connected: true,
+    }));
+    const contentScript = createPort();
+    const anonymous = createPort();
+
+    expect(
+      registerTrustedPort(
+        { ...contentScript.port, sender: { id: extensionId, url: "https://example.test/" } },
+        router,
+        extensionId,
+      ),
+    ).toBeUndefined();
+    expect(registerTrustedPort(anonymous.port, router, extensionId)).toBeUndefined();
+    expect(contentScript.onMessage.listeners.size).toBe(0);
+    expect(anonymous.onMessage.listeners.size).toBe(0);
+  });
+
+  it("routes an extension page port through the router", async () => {
+    const extensionId = "abcdefghijklmnop";
+    const router = new RpcRouter().register("system.status", z.object({}).strict(), async () => ({
+      connected: true,
+    }));
+    const page = createPort();
+    const cleanup = registerTrustedPort(
+      {
+        ...page.port,
+        sender: { id: extensionId, url: `chrome-extension://${extensionId}/sidepanel.html` },
+      },
+      router,
+      extensionId,
+    );
+    const request = {
+      version: 1 as const,
+      id: createId("request"),
+      method: "system.status",
+      params: {},
+    };
+
+    page.onMessage.emit(request);
+    await vi.waitFor(() => expect(page.posted).toEqual([expect.objectContaining({ ok: true })]));
+    cleanup?.();
+  });
+
   it("streams current and live run snapshots, then unsubscribes on disconnect", async () => {
     const initial = AgentRunSchema.parse({
       id: createId("run"),
@@ -379,6 +430,41 @@ describe("subscribeRunSnapshots", () => {
     expect(snapshots).toEqual([{ snapshot: run, eventType: "runtime_recovered" }]);
     cleanup();
     expect(secondDisconnect).toHaveBeenCalledOnce();
+  });
+
+  it("backs off with an increasing attempt count while the port cannot connect", () => {
+    const scheduled: Array<{ attempt: number; run: () => void }> = [];
+    const connect = vi.fn(() => {
+      throw new Error("Extension context invalidated");
+    });
+    const cleanup = subscribeReconnectingRunSnapshots(
+      connect,
+      () => undefined,
+      (run, attempt) => {
+        scheduled.push({ attempt, run });
+        return () => undefined;
+      },
+    );
+
+    expect(scheduled.map(({ attempt }) => attempt)).toEqual([0]);
+    for (let index = 0; index < 5; index++) scheduled[index]?.run();
+    expect(scheduled.map(({ attempt }) => attempt)).toEqual([0, 1, 2, 3, 4, 5]);
+    cleanup();
+  });
+
+  it("stops retrying once the scheduler reports the channel abandoned", () => {
+    const connect = vi.fn(() => {
+      throw new Error("Extension context invalidated");
+    });
+    const schedule = vi.fn(() => ({ cancel: vi.fn(), abandoned: true }));
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const cleanup = subscribeReconnectingRunSnapshots(connect, () => undefined, schedule);
+
+    expect(connect).toHaveBeenCalledOnce();
+    expect(schedule).toHaveBeenCalledOnce();
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining("刷新页面") as unknown as string);
+    warn.mockRestore();
+    cleanup();
   });
 
   it("validates snapshots and disconnects the runtime port during cleanup", () => {

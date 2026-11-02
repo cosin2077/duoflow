@@ -845,10 +845,14 @@ export class AppsConnectionStore {
         ),
       ),
     ];
+    // Never invent one token from the other: a synthesized pair makes the first
+    // refresh send an access token as refresh_token, which Google answers with
+    // auth_required and mislabels the real cause (the legacy config simply never
+    // had a refresh token). The refresh path already reports the missing scope.
     return {
       credential: {
-        accessToken: accessToken || refreshToken,
-        refreshToken: refreshToken || accessToken,
+        accessToken,
+        refreshToken,
         expiresAt: Number.isFinite(expiry) && expiry >= 0 ? expiry : 0,
         scope: scopes,
       },

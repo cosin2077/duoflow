@@ -5,8 +5,10 @@ const TRUNCATED = "[TRUNCATED]";
 const MAX_STRING_LENGTH = 4_096;
 const SECRET_KEY = /(api[-_]?key|authorization|cookie|password|secret|token|stack)/i;
 const LOCAL_PATH_KEY = /^(?:cwd|home|path|root|directory|filePath)$/i;
+// 旧版只列了 /Users|/home|/private|/var|/tmp|/opt|/etc，/root、/srv、/mnt、/data、~/... 会原样外泄。
+// 仍按「已知根前缀」放行而不吞掉任意 /a/b：否则 https://host/path 这类 URL 也会被截断。
 const LOCAL_PATH =
-  /(?:\/(?:Users|home|private|var|tmp|opt|etc)\/[^\s"'<>]+|[A-Za-z]:\\[^\s"'<>]+)/g;
+  /(?:~\/[^\s"'<>]+|\/(?:Users|home|root|srv|mnt|media|data|private|var|tmp|opt|etc|usr|proc|snap)\/[^\s"'<>]+|[A-Za-z]:\\[^\s"'<>]+)/g;
 
 export interface DiagnosticInput {
   settings: SettingsSnapshot;
@@ -160,7 +162,8 @@ function diagnosticSettings(settings: SettingsSnapshot): DiagnosticSettings {
         configured: services.server.url.length > 0,
         authMode: services.server.authMode,
       },
-      companion: { hostName: services.companion.hostName },
+      // 原生消息主机名是用户环境的标识符，诊断包会公开贴到 issue。
+      companion: { hostName: REDACTED },
       drive: {
         configured: services.drive.clientId.length > 0,
         autoBackup: services.drive.autoBackup,
@@ -205,6 +208,6 @@ export function createDiagnosticExport(input: DiagnosticInput): DiagnosticReport
     platform: input.platform,
     settings: diagnosticSettings(input.settings),
     runtime: redact(input.runtime, secrets) as Record<string, unknown>,
-    ...(input.build ? { build: input.build } : {}),
+    ...(input.build ? { build: redact(input.build, secrets) as Record<string, unknown> } : {}),
   };
 }

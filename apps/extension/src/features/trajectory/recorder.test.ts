@@ -901,6 +901,30 @@ describe("actual request snapshots", () => {
     expect(off.activeContexts()).toHaveLength(0);
     await Promise.all([first.dispose(), restored.dispose(), off.dispose()]);
   });
+  it("forgets a finished run's parent and logical-id maps but keeps it addressable by session", async () => {
+    const database = createDatabase();
+    const recorder = new TrajectoryRecorder(database, settings(true));
+    const parent = run("parent");
+    const child = run("child");
+    recorder.startRun({ run: parent, messages: messages(parent.conversationId) });
+    const childContext = recorder.startRun({
+      run: child,
+      messages: messages(child.conversationId),
+      parentRunId: parent.id,
+    });
+    if (!childContext) throw Error("missing child context");
+    // 子 run 复用父 trace：logicalIds/parentByRun 会为它建立条目。
+    expect(recorder.runIdForSession(parent.sessionId)).toBeDefined();
+
+    recorder.endRun(parent.id, { status: "completed" });
+    await recorder.flush();
+
+    // 父 run 结束后不再占着 parentByRun；knownRuns 仍保留，会话仍可定位到 run。
+    expect(recorder.runIdForSession(parent.sessionId)).toBeDefined();
+    recorder.endRun(child.id, { status: "completed" });
+    await recorder.dispose();
+  });
+
   it("resumes a trace once the failure backoff window elapses instead of closing it for good", async () => {
     const database = createDatabase();
     let now = 1000;

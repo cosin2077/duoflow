@@ -12,6 +12,10 @@ import {
 } from "../contracts.js";
 import type { RouteContext } from "../route-context.js";
 
+// /health 只回逻辑根：绝对路径会泄露部署布局与 users/<段>--<hash> 目录结构。
+// 排障靠服务端日志 + x-request-id 关联，不靠这个字段。
+const LOGICAL_ROOT = "/";
+
 const BASE_CAPABILITIES = [
   "fetch",
   "fetch_batch",
@@ -108,8 +112,7 @@ export async function registerHealthRoutes(
   app.get(
     `${apiMount}/health`,
     { schema: { response: { 200: HealthResponseSchema } } },
-    async (request) => {
-      const tenant = context.getTenant(request);
+    async () => {
       return {
         ok: true,
         name: "web-assist-server",
@@ -117,7 +120,7 @@ export async function registerHealthRoutes(
         serverVersion: SERVER_VERSION,
         basePath: apiMount,
         capabilities: capabilitiesFor(context),
-        root: tenant.paths.files,
+        root: LOGICAL_ROOT,
         uptime: Math.round(process.uptime()),
       };
     },

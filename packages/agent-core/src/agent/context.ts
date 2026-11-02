@@ -27,14 +27,14 @@ export {
   resolveProviderMaxOutputTokens,
 };
 
-function estimateTextTokens(value: string): number {
-  let ascii = 0;
-  let nonAscii = 0;
-  for (const character of value) {
-    if (character.charCodeAt(0) <= 0x7f) ascii += 1;
-    else nonAscii += 1;
-  }
-  return Math.ceil(ascii / 4) + nonAscii;
+/**
+ * The single token estimator for every budget decision in this module. Group
+ * selection and the hard input limit must agree, otherwise one can believe there is
+ * budget left while the other has already crossed the limit.
+ */
+export function estimateTextTokens(value: string): number {
+  const cjk = value.match(/[\u2e80-\u9fff\u3040-\u30ff\uac00-\ud7af\uff00-\uffef]/gu)?.length ?? 0;
+  return Math.ceil((value.length - cjk) / 4 + cjk);
 }
 
 export function estimateMessageTokens(message: CanonicalMessage): number {
@@ -46,15 +46,10 @@ export function estimateMessageTokens(message: CanonicalMessage): number {
   );
 }
 
-function estimateProviderTextTokens(value: string): number {
-  const cjk = value.match(/[\u2e80-\u9fff\u3040-\u30ff\uac00-\ud7af\uff00-\uffef]/gu)?.length ?? 0;
-  return Math.ceil((value.length - cjk) / 4 + cjk);
-}
-
 function estimateModelContentTokens(content: ModelRequest["messages"][number]["content"]): number {
-  if (typeof content === "string") return estimateProviderTextTokens(content);
+  if (typeof content === "string") return estimateTextTokens(content);
   return content.reduce(
-    (total, part) => total + (part.type === "image" ? 400 : estimateProviderTextTokens(part.text)),
+    (total, part) => total + (part.type === "image" ? 400 : estimateTextTokens(part.text)),
     0,
   );
 }
@@ -66,11 +61,11 @@ export function estimateModelRequestTokens(request: ModelRequest): number {
     return (
       total +
       estimateModelContentTokens(message.content) +
-      estimateProviderTextTokens(message.reasoning ?? "") +
-      estimateProviderTextTokens(toolCalls)
+      estimateTextTokens(message.reasoning ?? "") +
+      estimateTextTokens(toolCalls)
     );
   }, 0);
-  return messages + estimateProviderTextTokens(JSON.stringify(request.tools));
+  return messages + estimateTextTokens(JSON.stringify(request.tools));
 }
 
 export function resolveConversationContextCalibrationFactor(

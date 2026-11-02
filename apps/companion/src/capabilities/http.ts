@@ -6,6 +6,7 @@ import { PassThrough, Readable, type Transform } from "node:stream";
 import { createBrotliDecompress, createGunzip, createInflate } from "node:zlib";
 
 import {
+  DomainErrorSchema,
   domainError,
   NativeHttpFetchBatchParamsSchema,
   NativeHttpFetchParamsSchema,
@@ -339,6 +340,37 @@ async function readLimited(response: Response, maxBytes: number): Promise<Uint8A
   return result;
 }
 
+/**
+ * Batch failures end up in the model's tool observation. Authored domain errors are
+ * already stable and non-sensitive, so they pass through; anything else (DNS, TLS,
+ * socket text) is replaced by a fixed code so internal topology never reaches the
+ * prompt and cannot be imitated by page-side text.
+ */
+const BATCH_FAILURE_CODES: Readonly<Record<string, string>> = {
+  ENOTFOUND: "DNS_FAILED",
+  EAI_AGAIN: "DNS_FAILED",
+  EAI_FAIL: "DNS_FAILED",
+  ETIMEDOUT: "TIMEOUT",
+  ECONNRESET: "NETWORK_FAILED",
+  ECONNREFUSED: "NETWORK_FAILED",
+  EHOSTUNREACH: "NETWORK_FAILED",
+  ENETUNREACH: "NETWORK_FAILED",
+};
+
+export function batchFailureText(error: unknown): string {
+  const record =
+    error !== null && typeof error === "object" ? (error as Record<string, unknown>) : undefined;
+  const name = typeof record?.name === "string" ? record.name : "";
+  if (name === "AbortError" || name === "TimeoutError") return "TIMEOUT";
+  const code = typeof record?.code === "string" ? record.code : "";
+  const mapped = BATCH_FAILURE_CODES[code];
+  if (mapped !== undefined) return mapped;
+  const authored = DomainErrorSchema.safeParse(error);
+  // Domain errors are written here and carry only safe, stable text.
+  if (authored.success) return authored.data.message;
+  return "REQUEST_FAILED";
+}
+
 export interface HttpFetchResult {
   ok: boolean;
   status: number;
@@ -392,7 +424,7 @@ export class HttpCapability {
         try {
           return await this.fetch({ url, maxBytes: request.maxBytes }, signal);
         } catch (error) {
-          return { ok: false as const, error: errorMessage(error) };
+          return { ok: false as const, error: batchFailureText(error) };
         }
       }),
     );

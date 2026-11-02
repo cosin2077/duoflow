@@ -128,17 +128,30 @@ export async function* sessionZipFiles(
       }
       return out;
     };
-    const decoded = (event: (typeof events)[number]) =>
-      record(
+    // 每个事件重建一次全量 payload Map 会让导出成本变成 O(事件 × 载荷)；
+    // 按 traceId 预建一次并缓存，decodeTrajectoryValue 只拿该 trace 的切片。
+    const payloadsByTrace = new Map<string, Map<string, string>>();
+    for (const [key, value] of payloads) {
+      const separator = key.indexOf(":");
+      if (separator < 0) continue;
+      const traceId = key.slice(0, separator);
+      const bucket = payloadsByTrace.get(traceId) ?? new Map<string, string>();
+      bucket.set(key.slice(separator + 1), value);
+      payloadsByTrace.set(traceId, bucket);
+    }
+    const decodedCache = new Map<string, Row>();
+    const decoded = (event: (typeof events)[number]): Row => {
+      const cached = decodedCache.get(event.id);
+      if (cached !== undefined) return cached;
+      const value = record(
         decodeTrajectoryValue(
           event.data,
-          new Map(
-            [...payloads]
-              .filter(([key]) => key.startsWith(`${event.traceId}:`))
-              .map(([key, value]) => [key.slice(event.traceId.length + 1), value]),
-          ),
+          payloadsByTrace.get(event.traceId) ?? new Map<string, string>(),
         ),
       );
+      decodedCache.set(event.id, value);
+      return value;
+    };
     const terminalRequests = new Set(
       events
         .filter((e) => ["model.response", "model.failure"].includes(e.type))
@@ -161,7 +174,16 @@ export async function* sessionZipFiles(
           missing = true;
         }
       }
+    // project 对同一事件会被调用两次（冻结引用阶段 + 各 stream 输出阶段），按 event.id 记忆化。
+    const projectedByEvent = new Map<string, Row | undefined>();
     const project = (event: (typeof events)[number]): Row | undefined => {
+      const cached = projectedByEvent.get(event.id);
+      if (cached !== undefined || projectedByEvent.has(event.id)) return cached;
+      const value = projectInner(event);
+      projectedByEvent.set(event.id, value);
+      return value;
+    };
+    const projectInner = (event: (typeof events)[number]): Row | undefined => {
       const data = decoded(event);
       const base = {
         sessionId,

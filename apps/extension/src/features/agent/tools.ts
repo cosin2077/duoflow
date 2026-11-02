@@ -56,13 +56,14 @@ function createUploadAttachmentResolver(
   database: WebAssistDatabase,
   artifacts: BrowserToolDependencies["artifacts"],
 ): UploadAttachmentResolver {
+  // One service per resolver, not per upload: it is stateless over the shared database.
+  const filesystem = new FileSystemService(database);
   return async ({ fileRef, name, maxBytes }, context) => {
     context.signal?.throwIfAborted();
     if (!context.conversationId) {
       throw domainError("PERMISSION_DENIED", "附件上传必须绑定当前会话");
     }
     if (fileRef.startsWith("fileRef")) {
-      const filesystem = new FileSystemService(database);
       const original = await filesystem.readOriginal(
         { fileRef },
         {
@@ -86,14 +87,14 @@ function createUploadAttachmentResolver(
       };
     }
     const artifactId = ArtifactIdSchema.parse(fileRef);
-    const messages = await database.messages
+    // Stop at the first owning user message instead of materializing every message in the
+    // conversation: long conversations made this a full-table read on each upload.
+    const owningMessage = await database.messages
       .where("conversationId")
       .equals(context.conversationId)
-      .toArray();
-    const allowedIds = new Set(
-      messages.filter(({ role }) => role === "user").flatMap(({ artifactIds }) => artifactIds),
-    );
-    if (!allowedIds.has(artifactId)) {
+      .and(({ role, artifactIds }) => role === "user" && artifactIds.includes(artifactId))
+      .first();
+    if (owningMessage === undefined) {
       throw domainError("PERMISSION_DENIED", "fileRef 不属于当前会话的用户附件");
     }
     const artifact = await artifacts.get(artifactId);

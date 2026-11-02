@@ -344,6 +344,38 @@ describe("RemoteControlClient", () => {
     expect(discardPrepared).toHaveBeenCalledWith("task_1");
   });
 
+  it("cancels the claimed task and clears local state when preparation fails", async () => {
+    const discardPrepared = vi.fn(async () => undefined);
+    const requested: string[] = [];
+    const client = new RemoteControlClient(
+      options({
+        prepareTarget: async () => {
+          throw new Error("Remote handoff Tab origin does not match tab.open_run target");
+        },
+        discardPrepared,
+        fetch: async (input) => {
+          const url = String(input);
+          requested.push(url.split("/").slice(-1)[0] ?? "");
+          if (url.endsWith("/pull")) {
+            return response({ task: task(), claimToken: "claim-1", cancelCommands: [] });
+          }
+          if (url.endsWith("/cancel")) return response({ ok: true, task: task() });
+          throw new Error(`Unexpected URL ${url}`);
+        },
+      }),
+    );
+
+    // 确定性失败不再抛到轮询循环里无限重试：就地取消并清掉本地准备态。
+    await expect(client.pull()).resolves.toBeUndefined();
+    expect(requested).toContain("cancel");
+    expect(discardPrepared).toHaveBeenCalledWith("task_1");
+
+    requested.length = 0;
+    await client.pull();
+    // 已加入 seen：同一条坏任务不会被重放。
+    expect(requested).toEqual(["pull"]);
+  });
+
   it("uses open and handoff before accepting a task on the new Tab document", async () => {
     const createdEndpoint = endpoint({
       documentId: "document-8",

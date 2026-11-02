@@ -244,6 +244,10 @@ export function ServerView({
               ))}
             </div>
           ) : null}
+          <SettingsRow
+            title="凭据存储"
+            description="凭据保存在本机 chrome.storage.local（仅扩展页面可读），未加密。请勿在共享 Chrome 配置的机器上填写生产密钥。"
+          />
           <SettingsRow title="鉴权方式">
             <Select
               className="wa-set-select"

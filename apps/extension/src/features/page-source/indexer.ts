@@ -22,6 +22,30 @@ import {
 const DEFAULT_ARTIFACT_THRESHOLD = 128 * 1024;
 const DEFAULT_INDEX_LIMIT = 2_000_000;
 const SNIPPET_LIMIT = 2_048;
+/** Upper bound on the pattern text itself; nothing legitimate needs a longer expression. */
+const MAX_PATTERN_LENGTH = 512;
+/** Wall-clock budget for one regex search, checked between lines so a slow pattern cannot hang. */
+const REGEX_BUDGET_MS = 2_000;
+/**
+ * Reject nested quantifiers such as (a+)+ or (a|a)* — the shapes that backtrack catastrophically
+ * on a minified 2 MB bundle. This is a cheap syntactic guard, not a full ReDoS analysis, so the
+ * time budget below is what actually bounds the worst case.
+ */
+const NESTED_QUANTIFIER = /\((?:[^()\\]|\\.)*[+*](?:[^()\\]|\\.)*\)\s*[+*{]/u;
+
+function compileSearchPattern(text: string): RegExp {
+  if (text.length > MAX_PATTERN_LENGTH || NESTED_QUANTIFIER.test(text)) {
+    throw domainError(
+      "INVALID_MESSAGE",
+      "Source search regular expression is too complex; use a literal search instead",
+    );
+  }
+  try {
+    return new RegExp(text, "iu");
+  } catch {
+    throw domainError("INVALID_MESSAGE", "Invalid source search regular expression");
+  }
+}
 
 export interface PageSourceCandidate {
   tabId: number;
@@ -195,17 +219,10 @@ export class PageSourceIndexer {
           url.toLocaleLowerCase().includes(query.url.toLocaleLowerCase()),
       )
       .filter(({ size }) => query.maxSize === undefined || size <= query.maxSize);
-    const matcher = query.text
-      ? query.regex
-        ? (() => {
-            try {
-              return new RegExp(query.text, "iu");
-            } catch {
-              throw domainError("INVALID_MESSAGE", "Invalid source search regular expression");
-            }
-          })()
-        : undefined
-      : undefined;
+    const matcher = query.text && query.regex ? compileSearchPattern(query.text) : undefined;
+    // The budget is per search call, not per resource: one pathological line must not be able to
+    // starve every later resource, and one shared deadline is what keeps the MV3 worker responsive.
+    const deadline = matcher ? Date.now() + REGEX_BUDGET_MS : Number.POSITIVE_INFINITY;
     const hits: PageSourceSearchHit[] = [];
     for (const resource of resources) {
       const index = await this.database.pageSourceIndexes.get(resource.id);
@@ -213,22 +230,26 @@ export class PageSourceIndexer {
       const lines = index.text.split("\n");
       for (let offset = 0; offset < lines.length; offset += 1) {
         const line = lines[offset] ?? "";
-        const matches =
-          query.text === undefined
-            ? offset === 0
-            : matcher
-              ? matcher.test(line)
-              : line.toLocaleLowerCase().includes(query.text.toLocaleLowerCase());
-        if (matcher) matcher.lastIndex = 0;
-        if (!matches) continue;
-        let generatedColumn = 1;
-        if (query.text !== undefined) {
-          const match = matcher?.exec(line);
-          const matchedTextIndex =
-            match?.index ?? line.toLocaleLowerCase().indexOf(query.text.toLocaleLowerCase());
-          if (matchedTextIndex >= 0) generatedColumn = matchedTextIndex + 1;
-          if (matcher) matcher.lastIndex = 0;
+        // A single exec answers both "does this line match" and "where": the pattern is compiled
+        // without /g or /y, so lastIndex never participates and testing twice only doubled the work.
+        let matchedTextIndex = -1;
+        if (query.text === undefined) {
+          if (offset !== 0) continue;
+        } else if (matcher) {
+          if (Date.now() > deadline) {
+            throw domainError(
+              "INVALID_MESSAGE",
+              "Source search regular expression exceeded its time budget; use a literal search",
+            );
+          }
+          const match = matcher.exec(line);
+          if (!match) continue;
+          matchedTextIndex = match.index;
+        } else {
+          matchedTextIndex = line.toLocaleLowerCase().indexOf(query.text.toLocaleLowerCase());
+          if (matchedTextIndex < 0) continue;
         }
+        const generatedColumn = matchedTextIndex >= 0 ? matchedTextIndex + 1 : 1;
         const originalLocation = resource.sourceMapUrl
           ? await this.resolveSourceMapLocation({
               resourceId: resource.id,

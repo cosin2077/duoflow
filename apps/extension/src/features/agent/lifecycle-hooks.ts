@@ -197,6 +197,12 @@ function isExecutionEnvelope(value: unknown): value is {
   );
 }
 
+/**
+ * 关键词启发式，不是代码安全审查：它只做正则匹配，无法判定赋值目标、被调函数或真实数据流，
+ * 字符串/注释里的关键词会误报，insertAdjacentHTML、document.write、eval、el["innerHTML"]=、
+ * setAttribute("onclick", ...) 等真实风险会被漏报。因此这里的输出只用于给审批界面提供
+ * “值得多看一眼”的提示，不参与风险分级，也不代表已通过审查。
+ */
 function reviewSource(source: string): NonNullable<LifecycleHookResult["review"]> {
   const warnings: string[] = [];
   const checks: Array<[RegExp, string]> = [
@@ -217,12 +223,13 @@ function reviewSource(source: string): NonNullable<LifecycleHookResult["review"]
     [/\b(?:remove|delete|innerHTML\s*=|outerHTML\s*=)\b/iu, "包含页面内容删除或替换操作"],
   ];
   for (const [pattern, message] of checks) if (pattern.test(source)) warnings.push(message);
+  const unique = [...new Set(warnings)];
   return {
-    warnings: [...new Set(warnings)],
+    warnings: unique,
     sourceLength: source.length,
-    summary: warnings.length
-      ? "检测到需要用户确认的高风险行为"
-      : "未检测到明显高风险关键词；仍需人工确认源码意图",
+    summary: unique.length
+      ? `命中 ${unique.length} 条关键词提示（仅供参考，不构成安全审查；仍需人工确认源码意图）`
+      : "未命中关键词提示（这不是安全审查结论，源码风险仍需人工确认）",
   };
 }
 

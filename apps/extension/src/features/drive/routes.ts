@@ -8,7 +8,7 @@ export interface DriveRouteService {
   startManual(clientId: string): Promise<unknown>;
   completeManual(code: string): Promise<unknown>;
   test(): Promise<unknown>;
-  disconnect(): Promise<void>;
+  disconnect(): Promise<{ remoteRevoked: boolean } | undefined>;
   backup(passphrase: string): Promise<unknown>;
   restore(passphrase: string): Promise<unknown>;
   runAutomaticBackup(): Promise<unknown>;
@@ -40,8 +40,8 @@ export function registerDriveRoutes<T extends RpcRouter>(router: T, service: Dri
     )
     .register("drive.test", EmptySchema, () => service.test())
     .register("drive.disconnect", EmptySchema, async () => {
-      await service.disconnect();
-      return { disconnected: true };
+      const result = await service.disconnect();
+      return { disconnected: true as const, remoteRevoked: result?.remoteRevoked ?? false };
     })
     .register(
       "drive.backup",

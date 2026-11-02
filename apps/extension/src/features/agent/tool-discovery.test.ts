@@ -59,6 +59,23 @@ describe("ToolDiscoveryService", () => {
       recreated.resolve({ name: "write_report", arguments: { content: "fixture" } }, context),
     ).resolves.toEqual({ name: "write_report", arguments: { content: "fixture" } });
   });
+  it("keys discovery records per run so run terminal cleanup can drop exactly one run", async () => {
+    const { database, context } = fixture();
+    const service = new ToolDiscoveryService(database, async () => [definition]);
+    await service.search({ query: "write_report" }, context);
+    // The record carries no TTL of its own: the run id in the key is the only handle, so the
+    // run terminal path must delete `tool-discovery:<runId>`. Pinned here because that delete
+    // lives in entrypoints/background.ts and nothing else would notice if it were dropped.
+    const keys = (await database.globalState.toArray()).map(({ key }) => key);
+    expect(keys).toEqual([`tool-discovery:${context.parentRunId}`]);
+
+    await database.globalState.delete(`tool-discovery:${context.parentRunId}`);
+    expect(await database.globalState.count()).toBe(0);
+    await expect(
+      service.resolve({ name: "write_report", arguments: { content: "x" } }, context),
+    ).rejects.toMatchObject({ code: "PERMISSION_DENIED" });
+  });
+
   it("rejects a different run, document or current definition", async () => {
     const { database, context } = fixture();
     const service = new ToolDiscoveryService(database, async () => [definition]);

@@ -1,4 +1,5 @@
 import { type AgentRun, type RunEventType, RunSnapshotEnvelopeSchema } from "@web-assist/contracts";
+import { isTrustedExtensionPage } from "../../features/settings/access";
 import { onPortDisconnect } from "./port-disconnect";
 import type { RpcRouter } from "./router";
 
@@ -26,6 +27,13 @@ export interface RunSnapshotSource {
   subscribeSnapshots(listener: (run: AgentRun, eventType: RunEventType) => void): () => void;
 }
 
+/**
+ * Bridges a long-lived port to an RPC router.
+ *
+ * Unlike onMessage, a port carries no per-route sender check, so whoever can
+ * connect would reach every route the router exposes. Callers must use
+ * {@link registerTrustedPort} unless the port name is itself the credential.
+ */
 export function registerPort(port: RuntimePort, router: RpcRouter): () => void {
   let connected = true;
   const handleMessage = (message: unknown) => {
@@ -42,6 +50,20 @@ export function registerPort(port: RuntimePort, router: RpcRouter): () => void {
 
   port.onMessage.addListener(handleMessage);
   return cleanup;
+}
+
+/**
+ * Registers a router bridge only for extension pages; anything else is dropped.
+ * Returns the cleanup when the port was accepted, undefined when it was refused.
+ */
+export function registerTrustedPort(
+  port: RuntimePort & { sender?: { id?: string | undefined; url?: string | undefined } },
+  router: RpcRouter,
+  extensionId: string,
+): (() => void) | undefined {
+  const sender = port.sender;
+  if (sender === undefined || !isTrustedExtensionPage(sender, extensionId)) return undefined;
+  return registerPort(port, router);
 }
 
 export function registerRunSnapshotPort(port: RuntimePort, source: RunSnapshotSource): () => void {

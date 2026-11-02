@@ -19,6 +19,8 @@ import {
 } from "@web-assist/contracts";
 import { z } from "zod";
 
+import { decodeBase64Strict } from "./base64.js";
+
 const MAX_FILE_BYTES = 32 * 1024 * 1024;
 
 const RootConfigurationSchema = z
@@ -100,7 +102,12 @@ export class FilesystemCapability {
         throw error;
       }
     }
-    const data = Buffer.from(request.data, request.encoding);
+    // Never let a lax base64 decode turn a corrupted transfer into a "successful"
+    // write of a truncated file.
+    const data =
+      request.encoding === "base64"
+        ? decodeBase64Strict(request.data, "Filesystem data must be valid base64")
+        : Buffer.from(request.data, request.encoding);
     if (data.byteLength > MAX_FILE_BYTES) {
       throw domainError("QUOTA_EXCEEDED", "File exceeds the Companion size limit");
     }

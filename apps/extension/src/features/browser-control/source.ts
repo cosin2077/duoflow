@@ -39,7 +39,12 @@ export function createChromeBrowserController(): BrowserController {
       (await chrome.tabs.move(nonEmptyTabIds(tabIds), input)).map(normalizeChromeTab),
     group: (input) => chrome.tabs.group({ tabIds: nonEmptyTabIds(input.tabIds) }),
     async updateGroup(groupId, input) {
-      await chrome.tabGroups.update(groupId, input as chrome.tabGroups.UpdateProperties);
+      await chrome.tabGroups.update(groupId, {
+        ...(input.title === undefined ? {} : { title: input.title }),
+        ...(input.color === undefined
+          ? {}
+          : { color: input.color as NonNullable<chrome.tabGroups.UpdateProperties["color"]> }),
+      });
     },
     async ungroup(tabIds) {
       await chrome.tabs.ungroup(nonEmptyTabIds(tabIds));

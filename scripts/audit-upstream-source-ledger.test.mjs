@@ -301,3 +301,20 @@ test("source ledger rejects evidence symlinks that resolve outside the audit roo
     await rm(outsideDirectory, { recursive: true, force: true });
   }
 });
+test("ledger CLI takes the ledger path explicitly instead of guessing by suffix", async () => {
+  const module = await import(moduleUrl.href);
+  assert.equal(typeof module.parseLedgerArguments, "function", "parser must be exported");
+  const base = process.cwd();
+  assert.deepEqual(module.parseLedgerArguments([]), {
+    ledgerPath: path.resolve(base, "docs/upstream-source-ledger.json"),
+  });
+  assert.deepEqual(module.parseLedgerArguments(["--ledger", "docs/other.json"]), {
+    ledgerPath: path.resolve(base, "docs/other.json"),
+  });
+  assert.deepEqual(module.parseLedgerArguments(["docs/positional.json"]), {
+    ledgerPath: path.resolve(base, "docs/positional.json"),
+  });
+  assert.throws(() => module.parseLedgerArguments(["--ledger"]), /--ledger requires/u);
+  assert.throws(() => module.parseLedgerArguments(["--nope"]), /unknown argument/u);
+  assert.throws(() => module.parseLedgerArguments(["a.json", "b.json"]), /unexpected argument/u);
+});

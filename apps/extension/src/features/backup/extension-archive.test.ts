@@ -693,7 +693,8 @@ describe("extension archive", () => {
       globalMemory: "global memory",
       systemPrompt: "global prompt",
       siteMemory: { "archive.example": "site memory" },
-      sitePrompts: { "https://archive.example": "site prompt" },
+      // 站点 Prompt 的运行时查找键是 url.host，不是完整 URL；归档里的完整 URL 键必须归一化到这里。
+      sitePrompts: { "archive.example": "site prompt" },
     });
     expect(restored.providers.profiles[0]).toMatchObject({
       baseUrl: "https://provider.example/v1",
@@ -823,7 +824,7 @@ describe("extension archive", () => {
     expect(restored.extensions.siteToolsRaw["https://archive.example"]).toBeUndefined();
     expect(restored.extensions.siteToolsRaw["archive.example"]).toBeUndefined();
     // 同一站点的非高危字段仍正常导入。
-    expect(restored.extensions.sitePrompts["https://archive.example"]).toBe("site prompt");
+    expect(restored.extensions.sitePrompts["archive.example"]).toBe("site prompt");
     expect(restored.extensions.siteMemory["archive.example"]).toBe("site memory");
     expect(warnings).toHaveBeenCalledWith(
       expect.stringContaining("高危配置已跳过"),

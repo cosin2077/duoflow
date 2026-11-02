@@ -8,15 +8,23 @@ import {
 test("server sources match the upstream runtime AST", async () => {
   const report = await auditUpstreamServerParity();
 
-  assert.equal(report.verified.length, 31);
+  assert.equal(report.verified.length, 23);
   assert.deepEqual(report.mismatches.map(({ key }) => key).sort(), [
     "server/app",
     "server/auth/auth-tenant",
+    "server/files/file-workspace",
     "server/http/archive-contracts",
+    "server/http/contracts",
+    "server/http/routes/fetch-file-routes",
     "server/http/routes/health-routes",
+    "server/http/routes/tts-routes",
     "server/remote-control/json-task-repository",
     "server/remote-control/task-coordinator",
+    "server/storage/archive-repository",
+    "server/storage/storage-policy",
+    "server/tools",
     "server/version",
+    "server/vps/exec-gateway",
   ]);
 });
 

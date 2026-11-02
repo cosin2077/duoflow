@@ -11,6 +11,7 @@
 - 工具定义摘要、调用参数、Run、站点和有效期决定授权；工具/代码变更需要重新核验。模型输出和网页文本不能生成有效授权。
 - 主 Agent 的 Tools/Skills/System Prompt/Scripts/Memory 写操作可选择“批准并继续”或黄色警示的“本会话允许”。后者仅复用同会话、同源、同工具定义及仍有效审批界面的明确许可；包含不同正文、资源、动作和作用域。切换对话、刷新/关闭审批界面后失效，普通隐藏标签不撤权。每次复用仍预检并签发精确调用 grant、复核文档/租约/取消；其他工具、call_script、Inline、Hook、子任务独立审批，没有持久 always。
 - `read_only` 阻止业务写入；`guarded` 按风险请求审批；`autonomous` 与用户启用的 full-access 会放宽部分审批。配置/Hook 等显式确认策略和工具专用策略仍由 Dispatcher 执行。
+- **权限在 Run 开始时冻结**：Run 启动那一刻读取一次 full-access 等配置并固定，会话内修改只影响之后新建的 Run，当前 Run 不生效。这是防止单个 Run 自我提权的有意设计，不是开关失灵；需要立即生效请结束当前 Run 后再改。
 - 中断工具按 `safe/reconcile/never` 恢复。未知外部写入不能因 HTTP 200、模型声称完成或 Run completed 就自动判定成功。
 - ask_user/render_ui仅由本地Main/Inline持久用户任务创建，字段/Tab/按钮采用白名单纯数据；本地动作不授予后续工具权限。显式提交、取消、恢复、Tab和按钮校验可信事件，脚本合成submit和原生requestSubmit不派发答案；提交按任务周期、请求revision与会话租约至多接纳一次。
 - 已保存工具回执按内部调用 ID 对账；向模型补投影中断调用还需匹配 Provider 调用 ID 和工具名。缺少内部 ID 时不借用其他任务的同名回执，中断正文与 reasoning 不进入补投影。

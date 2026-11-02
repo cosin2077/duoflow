@@ -128,8 +128,11 @@ export class ObservationCoordinator {
                 foreground: await this.isVisible(ctx.conversationId, target.tabId),
               })),
           );
-          if (active)
-            await this.send(target, { documentId: target.documentId ?? "", generation, owners });
+          // sync() returns early without a documentId, so the guard above is the
+          // only path here: sending "" would violate CaptureConfigSchema.min(1)
+          // and be rejected as INVALID_MESSAGE instead of a stale target.
+          if (active && target.documentId)
+            await this.send(target, { documentId: target.documentId, generation, owners });
         })();
         await Promise.race([
           configuring,

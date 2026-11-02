@@ -160,6 +160,16 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
       "WA_VPS_ENABLED 已开启但 LLM judge 未配置（LLM_API_BASE/LLM_API_KEY/LLM_JUDGE_MODEL）：所有命令将要求人工确认",
     );
   }
+  // 非 Linux 平台没有 bwrap，VPS 能力只剩 L1 文本启发式 + judge 两层判定，不存在真正的隔离边界。
+  // 这里不静默：运维必须知道"沙箱"在该平台上并不存在。
+  if (config.vpsEnabled && process.platform !== "linux") {
+    app.log.warn(
+      {
+        platform: process.platform,
+      },
+      "WA_VPS_ENABLED 在非 Linux 平台开启：没有 Bubblewrap 挂载隔离，受保护路径检查只是降低误触的启发式，请勿在此平台暴露不可信命令",
+    );
+  }
   const tenants = new Map<string, TenantModules>();
   const requestUsers = new WeakMap<FastifyRequest, AuthUser>();
   const rateBuckets = new Map<string, { startedAt: number; count: number }>();
@@ -240,6 +250,11 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
     }
     if (requestPath === `${apiMount}/metrics`) {
       if (!config.metricsToken) throw new AppError(404, "NOT_FOUND", "请求路径不存在");
+      // 先鉴权再限流：未鉴权者既能看到限流状态，也不应消耗别的调用方的桶额度。
+      if (!isMetricsAuthorization(request.headers.authorization, config.metricsToken)) {
+        reply.header("www-authenticate", 'Bearer realm="web-assist-metrics"');
+        throw new AppError(401, "AUTH_FAILED", "Metrics 鉴权失败");
+      }
       const now = Date.now();
       if (now - lastMetricsRatePruneAt >= METRICS_RATE_LIMIT_WINDOW_MS) {
         for (const [ip, bucket] of metricsRateBuckets) {
@@ -254,10 +269,6 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
         bucket.count += 1;
         if (bucket.count > METRICS_RATE_LIMIT_MAX)
           throw new AppError(429, "RATE_LIMITED", "请求过于频繁，请稍后重试");
-      }
-      if (!isMetricsAuthorization(request.headers.authorization, config.metricsToken)) {
-        reply.header("www-authenticate", 'Bearer realm="web-assist-metrics"');
-        throw new AppError(401, "AUTH_FAILED", "Metrics 鉴权失败");
       }
       return;
     }

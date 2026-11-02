@@ -114,11 +114,15 @@ export class PageToolBridgeClient {
   ): Promise<unknown> {
     if (signal?.aborted) return Promise.reject(signal.reason);
     return new Promise((resolve, reject) => {
+      let pending: PendingRequest;
       const timer = setTimeout(() => {
         this.pending.delete(id);
+        // Detach the abort listener too: otherwise every timeout leaves one
+        // listener on a run-lifetime signal until the run itself is aborted.
+        this.clearPending(pending);
         reject(new Error("页面工具桥接响应超时"));
       }, this.timeoutMs);
-      const pending: PendingRequest = { resolve, reject, timer, ...(signal ? { signal } : {}) };
+      pending = { resolve, reject, timer, ...(signal ? { signal } : {}) };
       if (signal !== undefined) {
         pending.onAbort = () =>
           this.cancel(

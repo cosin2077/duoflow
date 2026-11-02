@@ -60,6 +60,24 @@ describe("ConfigurableWebSearch", () => {
     );
   });
 
+  it("keeps a SearXNG deployment's path prefix", async () => {
+    const fetchImplementation = vi.fn<typeof fetch>(async () =>
+      jsonResponse({ results: [{ title: "S", url: "https://s.example", content: "prefixed" }] }),
+    );
+    const search = new ConfigurableWebSearch(
+      { provider: "searxng", apiKey: "", endpoint: "https://searx.example/searxng/" },
+      fetchImplementation,
+    );
+
+    await search.search({ query: "nodes" }, new AbortController().signal);
+
+    // Resolving "/search" against the endpoint rewrote the request to the site root and dropped
+    // the prefix the instance is actually served under.
+    expect(String(fetchImplementation.mock.calls[0]?.[0])).toContain(
+      "https://searx.example/searxng/search?q=nodes",
+    );
+  });
+
   it("rejects a search test when the key is missing", async () => {
     const search = new ConfigurableWebSearch({ provider: "tavily", apiKey: "", endpoint: "" });
     await expect(search.test()).rejects.toThrow(/API Key/);

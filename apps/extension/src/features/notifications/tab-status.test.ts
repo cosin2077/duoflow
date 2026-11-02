@@ -147,6 +147,26 @@ describe("title-only tab status", () => {
       expect(link.getAttribute("href")).toBe("/new.ico");
     },
   );
+  it("ignores mutations outside the title element", async () => {
+    const { controller } = harness();
+    const s = session();
+    controller.update([s]);
+    controller.update([{ ...s, run: { ...s.run, status: "completed" } }]);
+    expect(document.title).toBe("[完成] 站点 [完成] 原文");
+
+    // A busy host page mutates constantly; only the title can change the managed title.
+    const noise = document.createElement("div");
+    document.body.append(noise);
+    noise.textContent = "流式内容";
+    await flush();
+    expect(document.title).toBe("[完成] 站点 [完成] 原文");
+
+    // A real title change is still picked up, so the narrowing must not lose functionality.
+    document.title = "倒计时更新";
+    await flush();
+    expect(document.title).toBe("[完成] 倒计时更新");
+    noise.remove();
+  });
   it("preserves a host title write just before disposal", () => {
     const { controller } = harness();
     controller.update([waiting()]);

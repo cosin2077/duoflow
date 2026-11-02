@@ -28,6 +28,8 @@ interface PreparedToolExecution {
   approvalGranted: boolean;
   approvalRequired: boolean;
   approvalContext?: ToolApprovalContext;
+  /** 本次执行真正采信的授权 id；一次性授权在执行开始时消费。 */
+  approvedGrantId?: ToolCall["approvalGrantId"];
 }
 
 const TOOL_PREFLIGHT_TIMEOUT_MS = 60_000;
@@ -391,6 +393,7 @@ export class ToolDispatcher {
     }
 
     const fullAccess = isFullAccessContext(context) && !requiresExplicitConfirmation(call, context);
+    let approvedGrantId: ToolCall["approvalGrantId"];
     let approvalGranted =
       context.mode === "autonomous" &&
       (capability.effect !== "read" ||
@@ -427,6 +430,7 @@ export class ToolDispatcher {
       }
       context.signal?.throwIfAborted();
       approvalGranted = true;
+      approvedGrantId = call.approvalGrantId;
     } else if (
       checkApproval &&
       !approvalGranted &&
@@ -436,6 +440,7 @@ export class ToolDispatcher {
       // Approval demanded by an outer policy (e.g. page-commit clicks) is honoured here too.
       context.signal?.throwIfAborted();
       approvalGranted = true;
+      approvedGrantId = call.approvalGrantId;
     }
     const approvalContext =
       !checkApproval && approvalRequired && registered.prepareApproval
@@ -454,6 +459,7 @@ export class ToolDispatcher {
         registered,
         approvalGranted,
         approvalRequired,
+        ...(approvedGrantId === undefined ? {} : { approvedGrantId }),
         ...(approvalContext === undefined ? {} : { approvalContext }),
       },
     };
@@ -463,7 +469,9 @@ export class ToolDispatcher {
     context = executionContext(context);
     const prepared = await this.prepare(call, context);
     if (!prepared.ok) return prepared.error;
-    const { registered, approvalGranted } = prepared.value;
+    const { registered, approvalGranted, approvedGrantId } = prepared.value;
+    // 一次性授权在真正开始执行时消费；verify 只是判定，会被多处按谓词重复调用。
+    if (approvedGrantId !== undefined) await this.grants.consume(approvedGrantId);
     const timeout = new AbortController();
     const timer = setTimeout(
       () => timeout.abort(new DOMException("Tool execution timed out", "TimeoutError")),

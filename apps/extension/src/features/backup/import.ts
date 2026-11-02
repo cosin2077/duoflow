@@ -5,6 +5,7 @@ import {
   type SettingsSnapshot,
   SettingsSnapshotSchema,
 } from "@web-assist/contracts";
+import type { z } from "zod";
 
 import {
   RestoreSnapshotRecordSchema,
@@ -66,29 +67,53 @@ export async function importEncryptedBackup(
   input: Uint8Array,
   passphrase: string,
 ): Promise<PortableBackup> {
+  // The three failure classes below need different user action: a wrong file, a
+  // wrong passphrase, or a backup this build cannot read. Reporting all of them
+  // as "口令错误" sent users with a newer/older archive hunting the wrong cause.
+  let envelope: z.infer<typeof EncryptedBackupEnvelopeSchema>;
   try {
-    const envelope = EncryptedBackupEnvelopeSchema.parse(
+    envelope = EncryptedBackupEnvelopeSchema.parse(
       JSON.parse(new TextDecoder().decode(input)) as unknown,
     );
-    const salt = base64ToBytes(envelope.crypto.salt);
-    const iv = base64ToBytes(envelope.crypto.iv);
-    if (salt.byteLength !== 16 || iv.byteLength !== 12) throw new Error("invalid parameters");
-    const key = await deriveBackupKey(
-      passphrase,
-      salt as Uint8Array<ArrayBuffer>,
-      envelope.crypto.iterations,
-      "decrypt",
+  } catch {
+    throw domainError(
+      "INVALID_CONFIGURATION",
+      "无法读取备份文件：这不是 Web Assist 备份，或文件已损坏。",
     );
-    const plaintext = await crypto.subtle.decrypt(
+  }
+  const salt = base64ToBytes(envelope.crypto.salt);
+  const iv = base64ToBytes(envelope.crypto.iv);
+  if (salt.byteLength !== 16 || iv.byteLength !== 12) {
+    throw domainError(
+      "INVALID_CONFIGURATION",
+      "无法读取备份文件：这不是 Web Assist 备份，或文件已损坏。",
+    );
+  }
+  const key = await deriveBackupKey(
+    passphrase,
+    salt as Uint8Array<ArrayBuffer>,
+    envelope.crypto.iterations,
+    "decrypt",
+  );
+  let plaintext: ArrayBuffer;
+  try {
+    plaintext = await crypto.subtle.decrypt(
       { name: "AES-GCM", iv },
       key,
       base64ToBytes(envelope.ciphertext),
     );
-    return PortableBackupSchema.parse(JSON.parse(new TextDecoder().decode(plaintext)) as unknown);
   } catch {
     throw domainError(
       "INVALID_CONFIGURATION",
       "无法解密备份：请核对备份密码，并确认文件完整且由 Web Assist 导出。",
+    );
+  }
+  try {
+    return PortableBackupSchema.parse(JSON.parse(new TextDecoder().decode(plaintext)) as unknown);
+  } catch {
+    throw domainError(
+      "INVALID_CONFIGURATION",
+      "备份已解密，但版本或结构不受当前扩展支持：请升级 Web Assist 后重试。",
     );
   }
 }

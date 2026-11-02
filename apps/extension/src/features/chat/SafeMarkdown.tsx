@@ -20,7 +20,9 @@ import { useManagedDialog } from "../../platform/ui/use-managed-dialog";
 import { MarkdownTable, MarkdownTableHeader } from "./markdown-components";
 import { prepareMarkdownTables } from "./markdown-tables";
 
-const SAFE_IMAGE_DATA_URL = /^data:image\/(?:png|jpeg|gif|webp|svg\+xml);/iu;
+// Bitmap-only on purpose: every consumer today is <img src>, but a future "open image in a new
+// tab" path would turn an inline SVG into a script-executing document, so it stays out.
+const SAFE_IMAGE_DATA_URL = /^data:image\/(?:png|jpeg|gif|webp);/iu;
 const SAFE_REMOTE_IMAGE_URL = /^https?:\/\//iu;
 
 const safeMarkdownUrlTransform: UrlTransform = (url, key, node) => {

@@ -169,6 +169,41 @@ describe("IME composition", () => {
     );
   });
 });
+describe("card draft persistence", () => {
+  it("debounces one draft RPC per burst instead of one per keystroke", async () => {
+    const send = rpcResponder();
+    vi.stubGlobal("chrome", { runtime: { sendMessage: send } });
+    render(<UserInputCard message={message("card")} onChange={() => undefined} />);
+    const input = screen.getByLabelText("姓名") as HTMLInputElement;
+    const type = (value: string) => {
+      // jsdom clears isTrusted on dispatch, and the card rejects untrusted input by design.
+      const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set;
+      setter?.call(input, value);
+      dispatchTrusted(input, new Event("input", { bubbles: true }));
+      dispatchTrusted(input, new Event("change", { bubbles: true }));
+    };
+    await act(async () => {
+      type("张三");
+      type("张三丰");
+      type("张三丰a");
+    });
+    // Nothing is sent inside the debounce window: the respond RPC returns a whole snapshot.
+    expect(send).not.toHaveBeenCalled();
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 600));
+    });
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(send).toHaveBeenCalledWith(
+      expect.objectContaining({
+        method: "agent.user-input.respond",
+        params: expect.objectContaining({
+          command: expect.objectContaining({ type: "draft", values: { name: "张三丰a" } }),
+        }),
+      }),
+    );
+  });
+});
+
 describe("password fields hosted outside the target page", () => {
   const sidePanel = () =>
     vi.stubGlobal("location", {

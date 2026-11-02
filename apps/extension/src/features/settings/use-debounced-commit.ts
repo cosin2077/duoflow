@@ -44,9 +44,17 @@ export function useDebouncedCommit<T>({
     setDraftState(valueRef.current);
   }, [resetSignal]);
 
+  // Leaving the section (or closing the panel) inside the debounce window used to
+  // drop the last keystrokes: the timer was cleared but nothing committed.
   useEffect(
     () => () => {
       if (timerRef.current !== undefined) window.clearTimeout(timerRef.current);
+      timerRef.current = undefined;
+      if (!dirtyRef.current) return;
+      const pending = draftRef.current;
+      dirtyRef.current = false;
+      if (!validRef.current(pending)) return;
+      commitRef.current(pending);
     },
     [],
   );

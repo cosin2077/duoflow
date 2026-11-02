@@ -24,7 +24,11 @@ import {
   WebAssistDatabase,
 } from "../../platform/storage/database";
 import { SettingsStore } from "../../platform/storage/settings";
-import { createPortableBackup, exportEncryptedBackup } from "./export";
+import {
+  createPortableBackup,
+  exportEncryptedBackup,
+  exportEncryptedBackupWithKey,
+} from "./export";
 import {
   importEncryptedBackup,
   recoverPendingRestore,
@@ -32,7 +36,14 @@ import {
   restorePortableBackupAndSettings,
 } from "./import";
 import { createChromeBackupSource } from "./source";
-import { PortableBackupSchema } from "./types";
+import {
+  base64ToBytes,
+  bytesToBase64,
+  deriveBackupKey,
+  deriveBackupWrapKey,
+  importBackupWrapKey,
+  PortableBackupSchema,
+} from "./types";
 
 const databases: WebAssistDatabase[] = [];
 
@@ -612,6 +623,68 @@ describe("encrypted backup", () => {
     await expect(importEncryptedBackup(encoded, "wrong passphrase")).rejects.toMatchObject({
       code: "INVALID_CONFIGURATION",
       message: "无法解密备份：请核对备份密码，并确认文件完整且由 Web Assist 导出。",
+    });
+  });
+
+  it("decrypts a wrap-key export with the original passphrase", async () => {
+    const source = new WebAssistDatabase(`backup-source-${crypto.randomUUID()}`);
+    databases.push(source);
+    const payload = await createPortableBackup(source, settings, 100);
+    const salt = crypto.getRandomValues(new Uint8Array(16));
+    const iterations = 1_000;
+    // Mirrors what automatic backup stores: the derived key, never the passphrase.
+    const raw = await deriveBackupWrapKey("long-passphrase", salt, iterations);
+    const encoded = await exportEncryptedBackupWithKey(payload, await importBackupWrapKey(raw), {
+      salt,
+      iterations,
+    });
+
+    await expect(importEncryptedBackup(encoded, "long-passphrase")).resolves.toMatchObject({
+      schemaVersion: 7,
+    });
+    await expect(importEncryptedBackup(encoded, "wrong-passphrase")).rejects.toMatchObject({
+      message: "无法解密备份：请核对备份密码，并确认文件完整且由 Web Assist 导出。",
+    });
+  });
+
+  it("distinguishes a corrupt file from a wrong passphrase", async () => {
+    await expect(
+      importEncryptedBackup(new TextEncoder().encode("not a backup"), "long-passphrase"),
+    ).rejects.toMatchObject({
+      code: "INVALID_CONFIGURATION",
+      message: "无法读取备份文件：这不是 Web Assist 备份，或文件已损坏。",
+    });
+  });
+
+  it("distinguishes an unsupported backup version from a wrong passphrase", async () => {
+    const source = new WebAssistDatabase(`backup-source-${crypto.randomUUID()}`);
+    databases.push(source);
+    const payload = await createPortableBackup(source, settings, 100);
+    const encoded = await exportEncryptedBackup(payload, "long-passphrase", { iterations: 1_000 });
+    // Re-encrypt a payload the current schema rejects while keeping the envelope
+    // valid, i.e. the exact "newer archive, right passphrase" situation.
+    const envelope = JSON.parse(new TextDecoder().decode(encoded)) as {
+      crypto: { salt: string; iv: string; iterations: number };
+      ciphertext: string;
+    };
+    const key = await deriveBackupKey(
+      "long-passphrase",
+      base64ToBytes(envelope.crypto.salt) as Uint8Array<ArrayBuffer>,
+      envelope.crypto.iterations,
+      "encrypt",
+    );
+    const ciphertext = await crypto.subtle.encrypt(
+      { name: "AES-GCM", iv: base64ToBytes(envelope.crypto.iv) },
+      key,
+      new TextEncoder().encode(JSON.stringify({ schemaVersion: 9_999, createdAt: 1 })),
+    );
+    const tampered = new TextEncoder().encode(
+      JSON.stringify({ ...envelope, ciphertext: bytesToBase64(new Uint8Array(ciphertext)) }),
+    );
+
+    await expect(importEncryptedBackup(tampered, "long-passphrase")).rejects.toMatchObject({
+      code: "INVALID_CONFIGURATION",
+      message: "备份已解密，但版本或结构不受当前扩展支持：请升级 Web Assist 后重试。",
     });
   });
 

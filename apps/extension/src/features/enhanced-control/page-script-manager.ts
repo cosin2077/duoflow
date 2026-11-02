@@ -2,6 +2,12 @@ export const ENHANCED_PAGE_SCRIPT_ID = "web-assist-enhanced-page-control";
 
 const PAGE_SCRIPT_PATH = "page-tools.js";
 
+/**
+ * HTTP(S) only. The wrapper needs a real page document with an origin, so matching <all_urls> also
+ * covered chrome://, the webstore and every extension page where it could never run usefully.
+ */
+export const ENHANCED_PAGE_SCRIPT_MATCHES = ["http://*/*", "https://*/*"];
+
 interface ScriptingGateway {
   getRegisteredContentScripts(
     filter: chrome.scripting.ContentScriptFilter,
@@ -18,9 +24,16 @@ interface TabsGateway {
 function disposeEnhancedPageControl(): void {
   const key = Symbol.for("web-assist.enhanced-page-control.v1");
   const target = window as Window & {
-    [key]?: { dispose(): void };
+    [key]?: { dispose?: unknown };
   };
-  target[key]?.dispose();
+  // Symbol.for is a global registry, so a page can pre-seed this key before injection with a
+  // non-function or a throwing dispose. Verify the wrapper is ours before calling into it instead
+  // of letting the failure disappear into Promise.allSettled.
+  const installed = target[key];
+  if (!installed || typeof installed.dispose !== "function") {
+    throw new Error("Enhanced page control wrapper is missing or was replaced");
+  }
+  installed.dispose();
 }
 
 export class EnhancedPageScriptManager {
@@ -49,11 +62,15 @@ export class EnhancedPageScriptManager {
         {
           id: ENHANCED_PAGE_SCRIPT_ID,
           js: [PAGE_SCRIPT_PATH],
-          matches: ["<all_urls>"],
+          // Only where the feature can actually do anything: the MAIN-world wrapper is useless on
+          // privileged Chrome pages and on extension pages, so it must not be injected there.
+          matches: ENHANCED_PAGE_SCRIPT_MATCHES,
           allFrames: true,
           runAt: "document_start",
           world: "MAIN",
-          persistAcrossSessions: true,
+          // Do not survive a browser restart: the registration is re-derived from the permission
+          // setting at every startup, so a stale persisted script would outlive a revoked grant.
+          persistAcrossSessions: false,
         },
       ]);
       await this.executeInOpenTabs({

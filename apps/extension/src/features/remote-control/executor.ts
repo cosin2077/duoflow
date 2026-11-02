@@ -2,7 +2,7 @@ import type { RemoteTask } from "@web-assist/contracts";
 
 export interface RemoteTaskExecutorDependencies {
   run(task: RemoteTask, signal: AbortSignal): Promise<void>;
-  steer(task: RemoteTask): Promise<void>;
+  steer(task: RemoteTask, signal: AbortSignal): Promise<void>;
   openRun(
     taskId: string,
     input: { url: string; instruction: string; closeOnDone: boolean },
@@ -42,7 +42,7 @@ export class RemoteTaskExecutor {
           await this.dependencies.run(task, signal);
           break;
         case "agent.steer":
-          await this.dependencies.steer(task);
+          await this.dependencies.steer(task, signal);
           break;
         case "tab.open_run": {
           if (task.openTabPrepared === true) {

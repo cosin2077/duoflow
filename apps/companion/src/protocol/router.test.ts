@@ -136,4 +136,30 @@ describe("CompanionRouter", () => {
     ).resolves.toMatchObject({ ok: true, value: { cancelled: true } });
     await expect(active).resolves.toMatchObject({ ok: false, error: { code: "ABORTED" } });
   });
+
+  it("validates backup params in the router like every other method", async () => {
+    const save = vi.fn(async () => ({ bytes: 1 }));
+    const load = vi.fn(async () => ({ data: "YQ==", bytes: 1 }));
+    const router = new CompanionRouter({ backup: { save, load } });
+
+    await expect(
+      router.dispatch({
+        version: 1,
+        id: "request_1",
+        method: "backup.save",
+        params: { name: "../escape", data: "YQ==" },
+      }),
+    ).resolves.toMatchObject({ ok: false, error: { code: "INVALID_MESSAGE" } });
+    expect(save).not.toHaveBeenCalled();
+
+    await expect(
+      router.dispatch({
+        version: 1,
+        id: "request_2",
+        method: "backup.load",
+        params: { name: "state.webassist" },
+      }),
+    ).resolves.toMatchObject({ ok: true, value: { data: "YQ==" } });
+    expect(load).toHaveBeenCalledWith({ name: "state.webassist" }, expect.any(AbortSignal));
+  });
 });

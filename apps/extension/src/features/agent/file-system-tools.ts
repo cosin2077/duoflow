@@ -1,4 +1,9 @@
-import { domainError, type ToolCall, type ToolCapability } from "@web-assist/contracts";
+import {
+  domainError,
+  type ToolCall,
+  type ToolCapability,
+  ToolCapabilitySchema,
+} from "@web-assist/contracts";
 import { z } from "zod";
 import type { ToolExecutionContext, ToolRegistry } from "../tools/registry";
 import type { FileAction, FileRange, FileSystemService } from "./file-system";
@@ -205,6 +210,29 @@ const fileSystemWrite = {
   risk: "medium",
   replay: "reconcile",
 } as const;
+
+// remove 丢弃工作区文件且不保留可回滚版本，不能与 write/append/edit 共用
+// replay:"reconcile" 的可逆写能力，否则恢复路径会把删除当成可协调重放的动作。
+const fileSystemRemove = {
+  ...fileSystemRead,
+  effect: "external-write",
+  risk: "high",
+  replay: "never",
+} as const;
+
+const fileSystemWriteActions = new Set<string>(["write", "append", "edit"]);
+
+/** 能力对象必须交给契约层校验；policy 里的 runtime 属于 ToolRuntimePolicy，不属于 capability。 */
+function fileSystemCapabilityFor(action: string): ToolCapability {
+  const policy =
+    action === "remove"
+      ? fileSystemRemove
+      : fileSystemWriteActions.has(action)
+        ? fileSystemWrite
+        : fileSystemRead;
+  const { runtime: _runtime, ...capability } = policy;
+  return ToolCapabilitySchema.parse(capability);
+}
 
 const fileSystemParameters = objectParameters(
   {
@@ -549,9 +577,7 @@ export function registerFileSystemTool(
     },
     (call) => {
       const raw = call.arguments as Record<string, unknown>;
-      return (["write", "append", "edit", "remove"].includes(String(raw.action))
-        ? fileSystemWrite
-        : fileSystemRead) as unknown as ToolCapability;
+      return fileSystemCapabilityFor(String(raw.action));
     },
   );
   return registry;

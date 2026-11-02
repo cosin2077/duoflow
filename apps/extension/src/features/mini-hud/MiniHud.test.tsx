@@ -54,6 +54,18 @@ describe("MiniHud", () => {
     expect(screen.getByRole("button", { name: "拖动迷你助手" })).toBeInTheDocument();
   });
 
+  it("renders only the tail of a long transcript", () => {
+    const messages = Array.from({ length: 20 }, (_, index) =>
+      message(index % 2 === 0 ? "user" : "assistant", `第 ${index} 条`),
+    );
+    setup({ messages });
+    // A 360px floating card shows the recent turns; parsing all 20 per streaming delta is waste.
+    expect(screen.getByText("第 19 条")).toBeInTheDocument();
+    expect(screen.getByText("第 14 条")).toBeInTheDocument();
+    expect(screen.queryByText("第 13 条")).not.toBeInTheDocument();
+    expect(screen.queryByText("第 0 条")).not.toBeInTheDocument();
+  });
+
   it("hides an empty answer while keeping the expansion control available", async () => {
     setup({ messages: [] });
     expect(screen.getByLabelText("迷你助手", { selector: ".mini-answer" })).not.toBeVisible();

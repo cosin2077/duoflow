@@ -73,6 +73,24 @@ describe("DriveBackupService", () => {
     expect(deps.upload).not.toHaveBeenCalled();
   });
 
+  it("runs automatic backup with the stored wrap key instead of a plaintext passphrase", async () => {
+    const deps = dependencies(true);
+    deps.loadPassphrase.mockResolvedValue(undefined);
+    const withKey = {
+      ...deps,
+      createEncryptedBackupWithStoredKey: vi.fn(async () => new Uint8Array([1, 2, 3])),
+    };
+    const service = new DriveBackupService(withKey);
+
+    await expect(service.runAutomaticBackup()).resolves.toEqual({
+      backedUp: true,
+      fileId: "file-1",
+      bytes: 3,
+    });
+    expect(withKey.createEncryptedBackupWithStoredKey).toHaveBeenCalledOnce();
+    expect(withKey.createEncryptedBackup).not.toHaveBeenCalled();
+  });
+
   it("runs automatic backup with the session-only passphrase", async () => {
     const deps = dependencies(true);
     deps.loadPassphrase.mockResolvedValue("session-passphrase");

@@ -5,6 +5,7 @@ import {
   ConversationActivityChangeSchema,
   PageTargetSchema,
   RunEventSchema,
+  ToolCallIdSchema,
 } from "@web-assist/contracts";
 
 import { setConversationActivity } from "./agent/conversation-activity";
@@ -138,11 +139,38 @@ function statusForEvent(currentStatus: RunStatus, type: RunEventType): RunStatus
   }
 }
 
-function hasActiveToolAfterCommit(run: AgentRun, event: RunEvent): boolean {
+type ToolCallIdList = NonNullable<AgentRun["activeToolCallIds"]>;
+
+function activeToolIds(run: AgentRun): ToolCallIdList {
+  if (run.activeToolCallIds !== undefined) return run.activeToolCallIds;
+  return run.activeToolCallId === undefined ? [] : [run.activeToolCallId];
+}
+
+function eventToolCallId(event: RunEvent): ToolCallIdList[number] | undefined {
+  const toolCallId = event.payload.toolCallId;
+  return typeof toolCallId === "string" && toolCallId.length > 0
+    ? ToolCallIdSchema.parse(toolCallId)
+    : undefined;
+}
+
+/**
+ * tool_planned/tool_dispatched 在状态机内登记、tool_committed 在状态机内注销，
+ * 调用方无需（也无法漏掉）维护 activeToolCallIds。
+ */
+function transitionActiveToolIds(run: AgentRun, event: RunEvent): ToolCallIdList {
+  const ids = activeToolIds(run);
+  const toolCallId = eventToolCallId(event);
+  if (toolCallId === undefined) return ids;
+  if (event.type === "tool_planned" || event.type === "tool_dispatched") {
+    return ids.includes(toolCallId) ? ids : [...ids, toolCallId];
+  }
+  if (event.type === "tool_committed") return ids.filter((id) => id !== toolCallId);
+  return ids;
+}
+
+function hasActiveToolAfterCommit(activeIds: readonly string[], event: RunEvent): boolean {
   if (event.type !== "tool_committed") return false;
-  const committedId = event.payload.toolCallId;
-  const activeIds = run.activeToolCallIds ?? (run.activeToolCallId ? [run.activeToolCallId] : []);
-  return activeIds.some((id) => id !== committedId);
+  return activeIds.length > 0;
 }
 
 export function transitionRun(runInput: AgentRun, eventInput: RunEvent): AgentRun {
@@ -193,21 +221,23 @@ export function transitionRun(runInput: AgentRun, eventInput: RunEvent): AgentRu
     ...withoutTransientState
   } = run;
 
+  const nextActiveToolIds = terminal ? [] : transitionActiveToolIds(run, event);
+
   return AgentRunSchema.parse({
     ...withoutTransientState,
     ...(activity !== undefined && !terminal ? { activity } : {}),
     ...(taskError === undefined ? {} : { taskError }),
-    ...(!terminal && run.activeToolCallId !== undefined
-      ? { activeToolCallId: run.activeToolCallId }
-      : {}),
-    ...(!terminal && run.activeToolCallIds !== undefined
-      ? { activeToolCallIds: run.activeToolCallIds }
-      : {}),
+    ...(nextActiveToolIds.length === 0
+      ? {}
+      : {
+          activeToolCallId: nextActiveToolIds.at(-1),
+          activeToolCallIds: nextActiveToolIds,
+        }),
     ...(target ? { target } : {}),
     status:
       event.type === "document_rebound" ||
       event.type === "compaction_requested" ||
-      hasActiveToolAfterCommit(run, event)
+      (!terminal && hasActiveToolAfterCommit(nextActiveToolIds, event))
         ? run.status
         : statusForEvent(run.status, event.type),
     revision: run.revision + 1,

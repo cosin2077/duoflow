@@ -7,12 +7,11 @@ import {
   NativeBackupSaveParamsSchema,
 } from "@web-assist/contracts";
 
+import { decodeBase64Strict } from "./base64.js";
+
 const MAX_BACKUP_BYTES = 64 * 1024 * 1024;
 function decodeBase64(value: string): Buffer {
-  if (!/^[A-Za-z0-9+/]*={0,2}$/.test(value) || value.length % 4 !== 0) {
-    throw domainError("INVALID_MESSAGE", "Backup data must be valid base64");
-  }
-  const data = Buffer.from(value, "base64");
+  const data = decodeBase64Strict(value, "Backup data must be valid base64");
   if (data.byteLength > MAX_BACKUP_BYTES) {
     throw domainError("QUOTA_EXCEEDED", "Backup exceeds the Companion size limit");
   }

@@ -12,6 +12,9 @@ import { redactApprovalText } from "./approval-store.js";
 // VPS 能力层 L1：硬编码底线 + 进程治理。Server Workspace 来自租户解析器，
 // 不在本模块按 root/username 重新拼接路径；执行期间持有租户写 reservation 并监控存储边界。
 
+/** 终止原因：超时被杀 vs 输出超上限被截。旧版两者共用 truncated，Agent 无法区分。 */
+export type VpsExecStopReason = "timeout" | "output_limit";
+
 export interface VpsExecSuccess {
   readonly ok: true;
   readonly exit: number;
@@ -19,6 +22,8 @@ export interface VpsExecSuccess {
   readonly stderr: string;
   readonly durationMs: number;
   readonly truncated: boolean;
+  /** 仅当本次执行被主动终止时出现；truncated 保留用于兼容旧调用方。 */
+  readonly reason?: VpsExecStopReason;
   readonly cwd: string;
 }
 
@@ -125,6 +130,12 @@ function isPathWithin(root: string, candidate: string): boolean {
 
 // L1 分类纯函数：只做判定、永不执行。测试必须用本函数断言分类语义，
 // 绝不允许通过真实 execute 危险命令来验证（见 test/security/vps-exec-gateway.test.ts 头注）。
+//
+// 定位说明（重要）：L1 是"降低误触的启发式"，不是安全边界。
+// - 受保护路径用子串匹配：既会误杀（命令里出现 web-assist-data 字样的正常操作），
+//   也可被引号拆分、通配符、变量替换（如 ${HOME}/.env、"w"eb-assist-data）绕过。
+// - 真正的隔离来自 bwrap 沙箱挂载；非 Linux 平台默认 sandboxCommand=false，
+//   此时只有本函数与 judge 两层文本判定，不要把它当作可对抗的沙箱。
 export function classifyHardRules(
   command: string,
   cwd: string,
@@ -141,6 +152,7 @@ export function classifyHardRules(
   }
   // 保护路径：对命令文本与 cwd 同时检查（`cat .env`、`cd /x && cat .env`、cwd 指向数据目录均拦）
   const normalizedWorkspace = allowedWorkspace ? path.resolve(allowedWorkspace) : undefined;
+  // 子串匹配：见上方"定位说明"，这里刻意保持简单启发式，不试图解析 shell 语法。
   const commandTouchesProtectedPath = PROTECTED_PATH_NAMES.some((name) => trimmed.includes(name));
   const cwdTouchesProtectedPath = PROTECTED_PATH_NAMES.some((name) => cwd.includes(name));
   const cwdIsAllowedWorkspace = normalizedWorkspace
@@ -334,6 +346,7 @@ export function createVpsExecGateway(options: VpsExecGatewayOptions): VpsExecGat
         let stdout = "";
         let stderr = "";
         let truncated = false;
+        let stopReason: VpsExecStopReason | undefined;
         let killed = false;
         let settled = false;
         let stopping = false;
@@ -397,15 +410,30 @@ export function createVpsExecGateway(options: VpsExecGatewayOptions): VpsExecGat
             resolve(failure);
             return;
           }
-          log.info({ command: safeCommand, exit, durationMs, truncated, cwd }, "vps exec");
-          resolve({ ok: true, exit, stdout, stderr, durationMs, truncated, cwd });
+          log.info(
+            { command: safeCommand, exit, durationMs, truncated, why: stopReason, cwd },
+            "vps exec",
+          );
+          resolve({
+            ok: true,
+            exit,
+            stdout,
+            stderr,
+            durationMs,
+            truncated,
+            ...(stopReason === undefined ? {} : { reason: stopReason }),
+            cwd,
+          });
         };
 
-        const stop = (failure?: VpsExecRejection) => {
+        const stop = (failure?: VpsExecRejection, why: VpsExecStopReason = "timeout") => {
           if (settled || stopping) return;
           stopping = true;
           if (failure) storageFailure = failure;
-          else truncated = true;
+          else {
+            truncated = true;
+            stopReason = why;
+          }
           killGroup();
           // 先杀整个进程组，再等待 child close；超时只作为防止 reservation 永久占用的兜底。
           stdoutStream?.destroy();
@@ -423,9 +451,11 @@ export function createVpsExecGateway(options: VpsExecGatewayOptions): VpsExecGat
           received += accepted.length;
           if (isStdout) stdout += stdoutDecoder.write(accepted);
           else stderr += stderrDecoder.write(accepted);
-          if (accepted.length < chunk.length) stop();
+          if (accepted.length < chunk.length) stop(undefined, "output_limit");
         };
 
+        // 存储监控是外部写入的兜底：必须全量扫描（增量计数对子进程写入不可信），
+        // 因此这里按 storageCheckIntervalMs 抽样，而不是跟着数据块频率跑。
         const monitorStorage = async () => {
           if (settled || stopping || monitorInFlight) return;
           monitorInFlight = true;

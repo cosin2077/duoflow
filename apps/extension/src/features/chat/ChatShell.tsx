@@ -94,7 +94,10 @@ export interface ChatShellProps {
   onOpenSettings?: (() => void) | undefined;
   /** 只有显式 false 才是未配置；undefined 表示仍在加载，不得显示引导或锁输入。 */
   providerNotConfigured?: boolean | undefined;
-  /** 仅路由空会话快捷项到设置：侧栏已有自己的引导与可用 composer，不隐藏输入。 */
+  /**
+   * 仅路由空会话快捷项到设置：侧栏已有自己的引导与可用 composer，不隐藏输入。
+   * 与 `providerNotConfigured` 是两件事：这一项只决定快捷项发到哪里，不参与"未配置模型"判定。
+   */
   routeEmptyChipsToSettings?: boolean | undefined;
   onCompact?: ((mode?: "normal" | "super") => Promise<void> | void) | undefined;
   onOpenFiles?: (() => void) | undefined;
@@ -655,7 +658,6 @@ export function ChatShell({
           event.key !== "Escape" ||
           event.defaultPrevented ||
           event.nativeEvent.isComposing ||
-          (event as unknown as { isComposing?: boolean }).isComposing ||
           event.keyCode === 229 ||
           event.nativeEvent.keyCode === 229
         )
@@ -792,9 +794,14 @@ export function ChatShell({
         onOpenSettings={onOpenSettings}
         starterTemplates={starterTemplates}
         onSaveStarterTemplates={onSaveStarterTemplates}
-        providerNotConfigured={providerNotConfigured || routeEmptyChipsToSettings}
+        providerNotConfigured={providerNotConfigured}
         onEmptyPrompt={(prompt) => {
           if (editorDisabled) return;
+          // 未配置模型时快捷项改成打开设置；provider 状态只在这一处参与路由，不再伪装成引导卡。
+          if (providerNotConfigured || routeEmptyChipsToSettings) {
+            onOpenSettings?.();
+            return;
+          }
           setShortcutError(undefined);
           // Userscript parity: a starter chip fills the input and sends right away.
           void draftController

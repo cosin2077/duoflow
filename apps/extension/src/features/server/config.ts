@@ -8,10 +8,44 @@ import {
   type SettingsSnapshot,
   SettingsSnapshotSchema,
 } from "@web-assist/contracts";
+import { z } from "zod";
 import {
   preserveLocalProviderSecrets,
   withoutProviderSecrets,
 } from "../../platform/storage/provider-secrets";
+
+const PanelDimensionSchema = z.number().finite().positive();
+const PanelOffsetSchema = z.number().finite().nonnegative();
+
+/** 装饰性字段：面板位置或尺寸不合法就整体跳过，而不是让整包恢复被判为无效。 */
+function panelLayout(panelPos: unknown, panelSize: unknown): { panel: PanelLayout } | undefined {
+  if (!panelPos || typeof panelPos !== "object" || Array.isArray(panelPos)) return undefined;
+  if (!panelSize || typeof panelSize !== "object" || Array.isArray(panelSize)) return undefined;
+  const position = panelPos as { x?: unknown; y?: unknown };
+  const size = panelSize as { w?: unknown; h?: unknown };
+  const x = PanelOffsetSchema.safeParse(position.x);
+  const y = PanelOffsetSchema.safeParse(position.y);
+  const width = PanelDimensionSchema.safeParse(size.w);
+  const height = PanelDimensionSchema.safeParse(size.h);
+  if (!x.success || !y.success || !width.success || !height.success) return undefined;
+  return { panel: { x: x.data, y: y.data, width: width.data, height: height.data } };
+}
+
+type PanelLayout = NonNullable<SettingsSnapshot["pageLayout"]["panel"]>;
+
+/**
+ * 归档里的站点键可能是 host、host:port 或完整 URL，而运行时的查询键不统一：
+ * Memory 用 hostname，Prompt/Tools/站点 Provider 覆盖用 host。入口统一解析一次，
+ * 保证同一 payload 内各表落到运行时真正会命中的键上。
+ */
+function siteKeys(site: string): { hostname: string; host: string } {
+  try {
+    const url = new URL(site.includes("://") ? site : `https://${site}`);
+    return { hostname: url.hostname, host: url.host };
+  } catch {
+    return { hostname: site, host: site };
+  }
+}
 
 interface ServerSiteSettings {
   apiBase?: string;
@@ -480,18 +514,7 @@ export function applyServerConfigPayloadReport(
     pageLayout: {
       ...current.pageLayout,
       ...(chat.fabPos && typeof chat.fabPos === "object" ? { launcher: chat.fabPos } : {}),
-      ...(chat.panelPos &&
-      chat.panelSize &&
-      typeof chat.panelPos === "object" &&
-      typeof chat.panelSize === "object"
-        ? {
-            panel: {
-              ...(chat.panelPos as object),
-              width: (chat.panelSize as { w?: unknown }).w,
-              height: (chat.panelSize as { h?: unknown }).h,
-            },
-          }
-        : {}),
+      ...(panelLayout(chat.panelPos, chat.panelSize) ?? {}),
     },
   });
   if (
@@ -510,19 +533,24 @@ export function applyServerConfigPayloadReport(
     for (const [site, rawSite] of Object.entries(siteData)) {
       if (!rawSite || typeof rawSite !== "object" || Array.isArray(rawSite)) continue;
       const value = rawSite as Record<string, unknown>;
+      // 归一化一次：Memory 按 hostname 查询，Prompt/Tools/Provider 覆盖按 host 查询。
+      const { hostname: memorySite, host: settingsSite } = siteKeys(site);
       if (Object.hasOwn(value, "customPrompt")) {
-        sitePrompts[site] = stringValue(value.customPrompt, sitePrompts[site] ?? "");
+        sitePrompts[settingsSite] = stringValue(
+          value.customPrompt,
+          sitePrompts[settingsSite] ?? "",
+        );
       }
       // 站点级 Tools 与 globalToolsRaw 同类：任意页面脚本源码，导入即注入，因此只报告不写入。
       if (
         Object.hasOwn(value, "tools") &&
         typeof value.tools === "string" &&
-        value.tools !== (next.extensions.siteToolsRaw[site] ?? "")
+        value.tools !== (next.extensions.siteToolsRaw[settingsSite] ?? "")
       ) {
+        // 报告里保留归档原始键：用户要在归档里找到这一项，归一化后的键反而对不上。
         skipped.push(`siteToolsRaw:${site}`);
       }
       if (Object.hasOwn(value, "memory")) {
-        const memorySite = new URL(site.includes("://") ? site : `https://${site}`).hostname;
         const signature = JSON.stringify({ content: value.memory, index: value.memoryRecordsRaw });
         const previousImport = memoryImports.get(memorySite);
         if (previousImport !== undefined && previousImport !== signature)
@@ -538,7 +566,9 @@ export function applyServerConfigPayloadReport(
         continue;
       }
       const remoteSettings = value.settings as Record<string, unknown>;
-      let providerOverride = ProviderSiteOverrideSchema.parse(providerSiteOverrides[site] ?? {});
+      let providerOverride = ProviderSiteOverrideSchema.parse(
+        providerSiteOverrides[settingsSite] ?? {},
+      );
       const providerFields = [
         ["apiBase", "baseUrl"],
         ["model", "model"],
@@ -554,10 +584,10 @@ export function applyServerConfigPayloadReport(
         });
         if (parsed.success) providerOverride = parsed.data;
       }
-      if (Object.keys(providerOverride).length === 0) delete providerSiteOverrides[site];
-      else providerSiteOverrides[site] = providerOverride;
+      if (Object.keys(providerOverride).length === 0) delete providerSiteOverrides[settingsSite];
+      else providerSiteOverrides[settingsSite] = providerOverride;
       if (typeof remoteSettings.customSystemPrompt === "string") {
-        systemPromptOverrides[site] = remoteSettings.customSystemPrompt;
+        systemPromptOverrides[settingsSite] = remoteSettings.customSystemPrompt;
       }
       const agentPatch: Record<string, "auto" | "fetch" | "gm" | boolean> = {};
       if (typeof remoteSettings.holdToExplainEnabled === "boolean") {
@@ -570,7 +600,7 @@ export function applyServerConfigPayloadReport(
       ) {
         agentPatch.llmRequestMode = remoteSettings.llmRequestMode;
       }
-      if (Object.keys(agentPatch).length > 0) siteAgentOverrides[site] = agentPatch;
+      if (Object.keys(agentPatch).length > 0) siteAgentOverrides[settingsSite] = agentPatch;
     }
     return {
       settings: SettingsSnapshotSchema.parse({

@@ -2,6 +2,8 @@ import {
   createId,
   DomainErrorSchema,
   domainError,
+  NativeBackupLoadParamsSchema,
+  NativeBackupSaveParamsSchema,
   NativeFilesystemListParamsSchema,
   NativeFilesystemReadParamsSchema,
   NativeFilesystemWriteParamsSchema,
@@ -146,10 +148,10 @@ export class CompanionRouter {
         return this.capabilities.tts.speak(NativeTtsSpeakParamsSchema.parse(params), signal);
       case "backup.save":
         if (!this.capabilities.backup) throw domainError("NOT_FOUND", "Backup is unavailable");
-        return this.capabilities.backup.save(params, signal);
+        return this.capabilities.backup.save(NativeBackupSaveParamsSchema.parse(params), signal);
       case "backup.load":
         if (!this.capabilities.backup) throw domainError("NOT_FOUND", "Backup is unavailable");
-        return this.capabilities.backup.load(params, signal);
+        return this.capabilities.backup.load(NativeBackupLoadParamsSchema.parse(params), signal);
       case "tools.list":
         if (!this.capabilities.tools)
           throw domainError("NOT_FOUND", "Dynamic tools are unavailable");

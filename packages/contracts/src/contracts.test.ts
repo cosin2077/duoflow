@@ -4,6 +4,8 @@ import { describe, expect, it } from "vitest";
 import {
   AgentRunSchema,
   AgentStopRequestSchema,
+  ANNOTATION_V3_COLORS,
+  ANNOTATION_V3_PICKABLE_COLORS,
   AnnotationRecordSchema,
   ArtifactIdSchema,
   BrowserTabSummarySchema,
@@ -1000,6 +1002,17 @@ describe("shared contracts", () => {
       highlightColor: "yellow",
       noteColor: "blue",
     });
+  });
+
+  it("derives the settings palette from the single V3 color source of truth", () => {
+    // A color added to the store must become pickable without a second list to update, and "auto"
+    // is a presentation mode rather than a swatch, so it must never reach the picker.
+    for (const color of ANNOTATION_V3_PICKABLE_COLORS) {
+      expect(ShortcutSettingsSchema.parse({ highlightColor: color }).highlightColor).toBe(color);
+      expect(ShortcutSettingsSchema.parse({ noteColor: color }).noteColor).toBe(color);
+    }
+    expect(ShortcutSettingsSchema.safeParse({ highlightColor: "auto" }).success).toBe(false);
+    expect(ANNOTATION_V3_COLORS).toEqual([...ANNOTATION_V3_PICKABLE_COLORS, "auto"]);
   });
 
   it("requires authenticated HTTP Server settings by default", () => {

@@ -12,6 +12,8 @@ export interface StoragePolicyOptions {
   readonly quotaBytes?: number;
   readonly minFreeBytes?: number;
   readonly statfs?: (target: string) => Promise<StatFsResult>;
+  /** 用量增量计数的最长有效期；到期后强制全树对账。默认 30s。 */
+  readonly usageRecheckIntervalMs?: number;
 }
 
 export interface StorageWriteTarget {
@@ -68,6 +70,13 @@ export class StoragePolicy {
   readonly #statfs: (target: string) => Promise<StatFsResult>;
   #initializePromise: Promise<void> | undefined;
   #writeQueue: Promise<unknown> = Promise.resolve();
+  // 用量增量计数：每次写都全树 readdir+lstat 的复杂度是 O(文件数)×写入次数
+  // （archive 分块上传就是"一次请求一次写"）。这里以上一次全树扫描为基准，
+  // 用受控写入的 (旧大小 → 新大小) 增量推进；#usageRecheckAt 之后或增量越界时重新对账。
+  #usageBytes = 0;
+  #usageKnown = false;
+  #usageRecheckAt = 0;
+  readonly #usageRecheckIntervalMs: number;
 
   constructor(options: StoragePolicyOptions) {
     this.#root = path.resolve(options.root);
@@ -75,6 +84,7 @@ export class StoragePolicy {
     this.#quotaBytes = options.quotaBytes ?? 0;
     this.#minFreeBytes = options.minFreeBytes ?? 0;
     this.#statfs = options.statfs ?? ((target) => fs.promises.statfs(target));
+    this.#usageRecheckIntervalMs = options.usageRecheckIntervalMs ?? 30_000;
   }
 
   async initialize(): Promise<void> {
@@ -87,7 +97,35 @@ export class StoragePolicy {
 
   async usageBytes(): Promise<number> {
     await this.initialize();
-    return storageDirectoryUsage(this.#root);
+    return this.#currentUsage();
+  }
+
+  /** 全树扫描并重置增量基准。外部写入（reservation/VPS 子进程）之后必须走这里。 */
+  async #rescanUsage(): Promise<number> {
+    this.#usageBytes = await storageDirectoryUsage(this.#root);
+    this.#usageKnown = true;
+    this.#usageRecheckAt = Date.now() + this.#usageRecheckIntervalMs;
+    return this.#usageBytes;
+  }
+
+  /**
+   * 受控写入用的用量读数：增量命中时不做全树遍历。
+   * 只对经 StoragePolicy 的写入可信——外部写入不会推进增量，所以它之后必须 #rescanUsage。
+   */
+  async #currentUsage(): Promise<number> {
+    if (this.#usageKnown && Date.now() < this.#usageRecheckAt) return this.#usageBytes;
+    return this.#rescanUsage();
+  }
+
+  /** 受控写入已经落盘后推进增量；越界（负数或超出配额太多）时下次强制重扫。 */
+  #applyUsageDelta(previousTotal: number, nextTotal: number): void {
+    if (!this.#usageKnown) return;
+    const updated = this.#usageBytes - previousTotal + nextTotal;
+    if (updated < 0) {
+      this.#usageKnown = false;
+      return;
+    }
+    this.#usageBytes = updated;
   }
 
   async availableBytes(): Promise<number> {
@@ -134,7 +172,18 @@ export class StoragePolicy {
       await this.initialize();
       const normalized = targets.map((target) => this.#normalizeTargetInput(target));
       await this.#assertCanWriteMany(normalized);
-      return write();
+      const before = await this.#projectedUsage(normalized);
+      let result: T;
+      try {
+        result = await write();
+      } catch (error) {
+        // 写入可能已经部分落盘，增量基准已不可信；下一次读数必须重扫，
+        // 否则缓存会长期低于真实用量，配额形同虚设。
+        this.#usageKnown = false;
+        throw error;
+      }
+      this.#applyUsageDelta(before.previousTotal, before.nextTotal);
+      return result;
     });
     this.#writeQueue = operation.catch(() => undefined);
     return operation;
@@ -204,6 +253,16 @@ export class StoragePolicy {
     return { target: resolvedTarget, nextBytes };
   }
 
+  async #projectedUsage(
+    targets: readonly NormalizedStorageWriteTarget[],
+  ): Promise<{ previousTotal: number; nextTotal: number }> {
+    const existingBytes = await Promise.all(targets.map((target) => entrySize(target.target)));
+    return {
+      previousTotal: existingBytes.reduce((total, bytes) => total + bytes, 0),
+      nextTotal: targets.reduce((total, target) => total + target.nextBytes, 0),
+    };
+  }
+
   async #assertCanWriteMany(targets: readonly NormalizedStorageWriteTarget[]): Promise<void> {
     await this.initialize();
     const unique = new Map<string, NormalizedStorageWriteTarget>();
@@ -215,7 +274,7 @@ export class StoragePolicy {
     const existingBytes = await Promise.all([...unique.keys()].map((target) => entrySize(target)));
     const previousTotal = existingBytes.reduce((total, bytes) => total + bytes, 0);
     const nextTotal = [...unique.values()].reduce((total, target) => total + target.nextBytes, 0);
-    const usage = await storageDirectoryUsage(this.#root);
+    const usage = await this.#currentUsage();
     if (this.#quotaBytes > 0 && usage - previousTotal + nextTotal > this.#quotaBytes) {
       throw policyError("STORAGE_QUOTA_EXCEEDED", "当前用户存储配额不足");
     }
@@ -229,8 +288,9 @@ export class StoragePolicy {
   }
 
   async #assertUsageWithinLimits(): Promise<{ usageBytes: number; availableBytes: number }> {
+    // 外部写入不受增量计数约束，这里必须全量重扫。
     const [usageBytes, availableBytes] = await Promise.all([
-      storageDirectoryUsage(this.#root),
+      this.#rescanUsage(),
       this.availableBytes(),
     ]);
     if (this.#quotaBytes > 0 && usageBytes > this.#quotaBytes) {

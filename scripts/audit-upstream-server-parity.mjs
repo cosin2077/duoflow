@@ -79,6 +79,84 @@ const EXPECTED_NATIVE_UPGRADES = {
     reviewNotes:
       "运行时 schema 值未改；仅补充 OpenAPI 描述，减少集成者按 base64 发送后得到 hash mismatch 的试错。openapi-contract.test.ts 锁定文档。",
   },
+  "server/http/contracts": {
+    testPaths: [
+      "apps/server/test/files/file-workspace.test.ts",
+      "apps/server/test/remote-control/task-coordinator.test.ts",
+      "apps/server/test/http/remote-control-contract-parity.test.ts",
+    ],
+    requiredLocalEvidence: [
+      "nextOffset",
+      "TTS_TEXT_MAX_CHARS",
+      "TTS_VOICE_PATTERN",
+      '"output_limit"',
+    ],
+    nativeUpgrade:
+      "fs/read 增加 offset/length/nextOffset 分页（nextOffset 按完整码点对齐）、TTS text 上限与 voice 形状校验、VPS exec 结果区分 timeout/output_limit。",
+    reviewNotes:
+      "上游读侧硬截断 500 KiB 且无分页参数，写入 0.5–2 MiB 的文件永远读不回来（数据丢失）。本地补齐分页并把续读偏移按码点对齐，避免多字节字符被切断。TTS 侧上游把任意 text/voice 直接拼进单条 SSML，本地加上限与形状校验。remote-control-contract-parity.test.ts 锁定契约包与 server 手写 schema 不再漂移。",
+  },
+  "server/files/file-workspace": {
+    testPaths: ["apps/server/test/files/file-workspace.test.ts"],
+    requiredLocalEvidence: ["nextOffset", "FILE_WORKSPACE_MAX_BYTES"],
+    nativeUpgrade:
+      "read 支持 offset/length 分页并返回按码点对齐的 nextOffset，使超过单次读取上限的文件可被完整读回。",
+    reviewNotes:
+      "上游 read 固定从头读 MAX_BYTES 且 FileReadBodySchema 无分页参数，写读上限不对称造成事实上的数据丢失。file-workspace.test.ts 覆盖分页往返、跨分页多字节边界与参数越界。",
+  },
+  "server/http/routes/fetch-file-routes": {
+    testPaths: ["apps/server/test/files/file-workspace.test.ts"],
+    requiredLocalEvidence: ["request.body.offset", "request.body.length"],
+    nativeUpgrade: "fs/read 路由透传 offset/length 分页参数。",
+    reviewNotes: "分页语义由 file-workspace.read 实现并测试；路由只做参数透传。",
+  },
+  "server/http/routes/tts-routes": {
+    testPaths: ["apps/server/test/tts/edge-tts-adapter.test.ts"],
+    requiredLocalEvidence: ["SYNTHESIS_FAILED", "request.log.warn"],
+    nativeUpgrade:
+      "合成失败时返回固定文案，上游错误细节只写服务端日志（附 requestId），不再把 ws/上游原文回显给客户端。",
+    reviewNotes:
+      "上游 catch 里直接 errorMessage(error) 回显，可能泄露上游与连接细节。行为改动仅在错误文案，成功路径不变。",
+  },
+  "server/storage/storage-policy": {
+    testPaths: [
+      "apps/server/test/storage/storage-policy.test.ts",
+      "apps/server/test/files/file-workspace.test.ts",
+      "apps/server/test/storage/archive-repository.test.ts",
+    ],
+    requiredLocalEvidence: ["#rescanUsage", "#applyUsageDelta", "usageRecheckIntervalMs"],
+    nativeUpgrade:
+      "受控写入用增量计数代替每次全树 readdir+lstat，并保留周期性全量对账；外部写入路径仍然强制重扫。",
+    reviewNotes:
+      "上游每次 #assertCanWriteMany 都递归整棵租户目录，archive 分块上传等于把 O(文件数) 乘以分块数。增量只覆盖经 StoragePolicy 的写入；reservation/子进程写入走 #rescanUsage，语义不变。storage-policy.test.ts 覆盖配额、磁盘下限、reservation 串行化与并发上传。",
+  },
+  "server/storage/archive-repository": {
+    testPaths: ["apps/server/test/storage/archive-repository.test.ts"],
+    requiredLocalEvidence: ["originPrefix", "不属于站点来源"],
+    nativeUpgrade:
+      "FileSystem catalog 中自称 origin 派生的 workspaceId 必须与所属 site.origin 一致，否则拒绝快照。",
+    reviewNotes:
+      "上游把 origin 传入 #validateFileSystem 后 void 掉，fileSystem 与站点来源没有任何绑定，同一份 catalog 可挂到任意 site。非 origin: 前缀的历史 workspace 不在此校验范围（服务端不按这些路径落盘，无穿越后果）。",
+  },
+  "server/tools": {
+    testPaths: ["apps/server/test/http/vps-routes.test.ts"],
+    requiredLocalEvidence: ["Server Workspace", "启发式"],
+    nativeUpgrade:
+      "server_fs_write 不再向模型声明服务端未校验的 confirmed 参数；server_shell 描述改为实际默认目录 Server Workspace，并声明受保护路径检查只是启发式。",
+    reviewNotes:
+      "上游工具描述让模型以为默认在 Agent Home（~）执行、且 confirmed 是服务端闸门，两者都与实现不符。vps-routes.test.ts 已断言不得暴露 confirmed。",
+  },
+  "server/vps/exec-gateway": {
+    testPaths: [
+      "apps/server/test/security/vps-exec-limits.test.ts",
+      "apps/server/test/security/vps-exec-gateway.test.ts",
+    ],
+    requiredLocalEvidence: ["VpsExecStopReason", "output_limit", "启发式"],
+    nativeUpgrade:
+      "执行结果新增 reason: timeout|output_limit 区分终止原因；L1 受保护路径检查明确标注为降低误触的启发式而非安全边界。",
+    reviewNotes:
+      "上游把超时与输出超限都写成 truncated=true + exit:-1，调用方无法区分。truncated 保留以兼容旧调用方；reason 仅在主动终止时出现。",
+  },
 };
 const SERVER_RUNTIME_ALIASES = {
   "server/vps/exec-gateway": { childEvents: "child" },

@@ -20,6 +20,7 @@ import {
   siteToolCapabilityDigests,
   siteToolManifestText,
   stableSiteToolHash,
+  stableSiteToolText,
 } from "./site-tool-registration";
 
 const RequestParamsSchema = z
@@ -96,12 +97,15 @@ function sameRegistration(
   existing: z.infer<typeof CustomToolSchema>,
   requested: SiteToolRegistrationInput["tools"][number],
 ): boolean {
+  // existing 是入库后的归一化结果（description/implementation 已 trim、connectOrigins 已去重排序），
+  // 请求侧必须跑同一套归一化再比较，否则仅顺序或首尾空白差异就会被判为「变更」。
   return (
     existing.implementation === requested.implementation.trim() &&
     existing.description === requested.description.trim() &&
     existing.runtime === requested.runtime &&
-    JSON.stringify(existing.parameters) === JSON.stringify(requested.parameters) &&
-    JSON.stringify(existing.connectOrigins) === JSON.stringify(requested.connectOrigins)
+    stableSiteToolText(existing.parameters) === stableSiteToolText(requested.parameters) &&
+    stableSiteToolText(existing.connectOrigins) ===
+      stableSiteToolText([...new Set(requested.connectOrigins)].sort())
   );
 }
 

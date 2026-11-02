@@ -101,6 +101,18 @@ interface BackgroundTabTaskDependencies {
   clearExpiryAlarm?(): Promise<void>;
   claimDelivery(id: string, owner: string): Promise<BackgroundTabTaskEnvelope | undefined>;
   finalizeDelivery(id: string, owner: string): Promise<boolean>;
+  /**
+   * 后台投递失败的统一出口。旧实现用 .catch(() => undefined) 静默吞掉，
+   * 失败只剩「什么都没发生」；这里把阶段与错误交给调用方写进 runtimeEvents / 诊断包。
+   */
+  reportDiagnostic?(stage: string, error: unknown): void;
+}
+
+/** 把 fire-and-forget 的失败收敛成一条可追溯的诊断，而不是静默丢弃。 */
+function ignore(stage: string, report?: (stage: string, error: unknown) => void) {
+  return (error: unknown): void => {
+    report?.(stage, error);
+  };
 }
 
 export function createBackgroundTabTaskPersistence(database: WebAssistDatabase) {
@@ -260,6 +272,10 @@ export class BackgroundTabTaskService {
     private readonly now: () => number = Date.now,
   ) {}
 
+  private readonly report = (stage: string, error: unknown): void => {
+    this.dependencies.reportDiagnostic?.(stage, error);
+  };
+
   async dispatch(
     sourceRunId: RunId,
     input: BackgroundTabTaskInput,
@@ -407,25 +423,36 @@ export class BackgroundTabTaskService {
       return { status: "dispatched", runId: child.id, tabId: tab.id };
     }
     if (parsed.awaitTerminal) return completion;
-    return Promise.race([
-      completion,
-      new Promise<Record<string, unknown>>((resolve) =>
-        setTimeout(
-          () =>
-            resolve({ status: "timeout", runId: child.id, message: "等待超时，任务仍在后台执行" }),
-          5 * 60_000,
-        ),
-      ),
-    ]);
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      return await Promise.race([
+        completion,
+        new Promise<Record<string, unknown>>((resolve) => {
+          timer = setTimeout(
+            () =>
+              resolve({
+                status: "timeout",
+                runId: child.id,
+                message: "等待超时，任务仍在后台执行",
+              }),
+            5 * 60_000,
+          );
+        }),
+      ]);
+    } finally {
+      // completion 先胜出时也要清掉竞速定时器，否则它会把 Worker 多留 5 分钟。
+      if (timer !== undefined) clearTimeout(timer);
+    }
   }
 
   async restore(): Promise<void> {
     await this.expireStaleTasks();
     for (const envelope of await this.dependencies.listRecoverableEnvelopes()) {
       if (envelope.status === "preparing")
-        void this.resumePrepared(envelope).catch(() => undefined);
-      else if (envelope.status === "active") void this.watch(envelope).catch(() => undefined);
-      else void this.deliver(envelope).catch(() => undefined);
+        void this.resumePrepared(envelope).catch(ignore("background-tab:resume", this.report));
+      else if (envelope.status === "active")
+        void this.watch(envelope).catch(ignore("background-tab:watch", this.report));
+      else void this.deliver(envelope).catch(ignore("background-tab:deliver", this.report));
     }
     await this.scheduleNextExpiry();
   }

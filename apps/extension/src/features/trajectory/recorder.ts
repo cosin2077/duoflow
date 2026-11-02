@@ -490,6 +490,8 @@ async function sha256(value: string): Promise<string> {
   return [...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, "0")).join("");
 }
 
+const KNOWN_RUNS_LIMIT = 500;
+
 export class LatestRequestError extends Error {
   override name = "LatestRequestError";
 }
@@ -612,6 +614,7 @@ export class TrajectoryRecorder {
         conversationId: input.run.conversationId,
         requestSequence: input.run.eventSequence,
       });
+      this.trimKnownRuns();
     }
     if (
       this.disposed ||
@@ -1066,6 +1069,29 @@ export class TrajectoryRecorder {
     const timer = this.leaseTimers.get(runId);
     if (timer) clearInterval(timer);
     this.leaseTimers.delete(runId);
+    this.forgetRun(runId);
+  }
+
+  /**
+   * 父 run 结束后，子 run 不再需要它的上下文，logicalRequestId 也不会再被引用。
+   * knownRuns 保留（runIdForSession 还要用），由 trimKnownRuns 按活跃 + 最近 N 个会话兜底。
+   */
+  private forgetRun(runId: string): void {
+    this.parentByRun.delete(runId);
+    this.logicalIds.delete(runId);
+  }
+
+  /** knownRuns 只保留仍在录制的 run 与最近 N 个 run，避免长时间使用后单调增长。 */
+  private trimKnownRuns(): void {
+    if (this.knownRuns.size <= KNOWN_RUNS_LIMIT) return;
+    const excess = this.knownRuns.size - KNOWN_RUNS_LIMIT;
+    let removed = 0;
+    for (const runId of this.knownRuns.keys()) {
+      if (removed >= excess) break;
+      if (this.contexts.has(runId)) continue;
+      this.knownRuns.delete(runId);
+      removed += 1;
+    }
   }
 
   stopRecording(reason = "stopped"): void {
@@ -1082,6 +1108,7 @@ export class TrajectoryRecorder {
         });
       });
       this.contexts.delete(context.runId);
+      this.forgetRun(context.runId);
       this.closingRuns.delete(context.runId);
       const closingTimer = this.finalizationTimers.get(context.runId);
       if (closingTimer) clearTimeout(closingTimer);
@@ -1121,7 +1148,12 @@ export class TrajectoryRecorder {
   }
 
   async restoreActiveRuns(): Promise<void> {
-    for (const run of await this.database.runs.toArray()) {
+    // 只读一次：旧实现连读两次全表，第一次还把全部历史 run 灌进 knownRuns。
+    const storedRuns = await this.database.runs.toArray();
+    const now = this.now();
+    const runs = new Map(storedRuns.map((run) => [String(run.id), run]));
+    for (const run of storedRuns) {
+      if (this.knownRuns.has(run.id)) continue;
       this.knownRuns.set(run.id, {
         runId: run.id,
         sessionId: run.sessionId,
@@ -1129,8 +1161,7 @@ export class TrajectoryRecorder {
         requestSequence: run.eventSequence,
       });
     }
-    const now = this.now();
-    const runs = new Map((await this.database.runs.toArray()).map((run) => [String(run.id), run]));
+    this.trimKnownRuns();
     const traces = await this.database.trajectoryTraces.toArray();
     for (const trace of traces) {
       if (trace.activeRuns.length) {

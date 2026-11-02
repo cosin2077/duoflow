@@ -167,7 +167,9 @@ export class ConfigurableWebSearch implements SearchProvider {
     }
     const endpoint = this.config.endpoint.trim();
     if (!URL.canParse(endpoint)) throw domainError("INVALID_CONFIGURATION", "SearXNG 地址无效");
-    const url = new URL("/search", endpoint.endsWith("/") ? endpoint : `${endpoint}/`);
+    // Resolve relative to the configured endpoint so a deployment mounted under a path prefix
+    // (https://host/searxng/) keeps that prefix instead of being rewritten to the site root.
+    const url = new URL("search", endpoint.endsWith("/") ? endpoint : `${endpoint}/`);
     url.searchParams.set("q", query);
     url.searchParams.set("format", "json");
     const headers = new Headers({ accept: "application/json" });

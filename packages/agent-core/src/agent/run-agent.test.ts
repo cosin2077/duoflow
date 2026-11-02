@@ -2133,6 +2133,40 @@ describe("runAgent", () => {
     expect(fetch).toHaveBeenCalledTimes(2);
   });
 
+  it("wraps an exhausted retry failure instead of rewriting the shared error", async () => {
+    const failure = new ProviderStreamError("PROVIDER_ERROR", "upstream exploded", true);
+    const originalMessage = failure.message;
+    const provider: ModelProvider = {
+      profile: new FixtureProvider([]).profile,
+      async *stream() {
+        // Unreachable yield keeps this a generator while the retry loop only ever
+        // observes the throw, matching a provider that dies before its first event.
+        if (failure) throw failure;
+        yield { type: "finish" as const, reason: "stop" };
+      },
+    };
+
+    const rejection = await runAgent({
+      runId: createId("run"),
+      messages: [userMessage()],
+      tools: [],
+      provider,
+      dispatcher: {
+        async dispatch() {
+          return { ok: true };
+        },
+      },
+      retry: { maxRetries: 1, retryDelayMs: 0 },
+      async checkpoint() {},
+    }).catch((error: unknown) => error);
+
+    expect(failure.message).toBe(originalMessage);
+    expect(rejection).toBeInstanceOf(Error);
+    expect((rejection as Error).message).toContain("已重试 1 次后仍失败");
+    expect((rejection as Error).cause).toBe(failure);
+    expect(rejection).toMatchObject({ retryAttempts: 1, retryable: true });
+  });
+
   it("does not replay OpenAI-compatible partial text after clean EOF", async () => {
     const fetch = vi.fn(
       async () =>

@@ -1,3 +1,6 @@
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 
 import { DynamicToolCapability } from "./dynamic-tools.js";
@@ -72,5 +75,43 @@ describe("DynamicToolCapability", () => {
         vi.fn(),
       ),
     ).toThrow();
+  });
+
+  it("surfaces stderr diagnostics instead of reporting an empty success", async () => {
+    const run = vi.fn(async () => ({ stdout: "", stderr: "warning: no workspace found" }));
+    const capability = DynamicToolCapability.fromConfiguration(
+      [
+        {
+          name: "workspace_summary",
+          description: "汇总工作区",
+          parameters: { type: "object", properties: {} },
+          executable: "/usr/local/bin/workspace-summary",
+          arguments: [],
+          effect: "read",
+          risk: "medium",
+          replay: "safe",
+        },
+      ],
+      run,
+    );
+
+    const result = await capability.call({ name: "workspace_summary", arguments: {} });
+    expect(JSON.parse(result.observation)).toEqual({
+      stdout: "",
+      stderr: "warning: no workspace found",
+    });
+  });
+
+  it("reports a broken configuration file as INVALID_CONFIGURATION", async () => {
+    const directory = await mkdtemp(join(tmpdir(), "web-assist-tools-"));
+    const target = join(directory, "tools.json");
+    await writeFile(target, "{ not json");
+    try {
+      await expect(DynamicToolCapability.fromFile(target)).rejects.toMatchObject({
+        code: "INVALID_CONFIGURATION",
+      });
+    } finally {
+      await rm(directory, { recursive: true, force: true });
+    }
   });
 });

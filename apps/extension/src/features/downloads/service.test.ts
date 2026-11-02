@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { PendingDownloadRecord } from "../../platform/storage/database";
-import { PersistentDownloadService } from "./service";
+import { PersistentDownloadService, sanitizeDownloadFilename } from "./service";
 
 function createFixture(records: PendingDownloadRecord[] = []) {
   const rows = new Map(records.map((record) => [record.id, structuredClone(record)]));
@@ -196,5 +196,26 @@ describe("PersistentDownloadService", () => {
     expect(native.downloads.download).toHaveBeenCalledWith(
       expect.objectContaining({ filename: "unsafe.zip" }),
     );
+  });
+
+  it("flattens path separators so a page filename cannot create subdirectories", () => {
+    expect(sanitizeDownloadFilename("a/b/c.zip")).toBe("a_b_c.zip");
+    expect(sanitizeDownloadFilename("..\\..\\etc\\passwd")).toBe("etc_passwd");
+    expect(sanitizeDownloadFilename("dir/")).toBe("dir");
+  });
+
+  it("strips control characters and never splits a surrogate pair", () => {
+    expect(sanitizeDownloadFilename("na\u0000me\u001f.txt")).toBe("name.txt");
+    // 255 code points, i.e. 510 UTF-16 units: a unit-based slice would leave a
+    // lone high surrogate at the end of the name.
+    expect(Array.from(sanitizeDownloadFilename("\u{1f600}".repeat(400)))).toHaveLength(255);
+    expect(sanitizeDownloadFilename("a" + "\u{1f600}".repeat(400))).toBe(
+      "a" + "\u{1f600}".repeat(254),
+    );
+  });
+
+  it("falls back when nothing usable survives sanitization", () => {
+    expect(sanitizeDownloadFilename("///")).toBe("download");
+    expect(sanitizeDownloadFilename("..")).toBe("download");
   });
 });

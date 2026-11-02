@@ -107,6 +107,7 @@ import {
   formatMessageForAutoSteering,
 } from "./auto-steering-context";
 import {
+  CONTEXT_SUMMARY_CRITICAL_SECTIONS,
   composeContextSummary,
   contextSummaryInstruction,
   contextSummaryOutputLimit,
@@ -1909,7 +1910,7 @@ export class AgentWorkflow {
     );
     if (!acquired) {
       const failure = classifyConversationLeaseFailure(
-        this.durableConversationLease.leaseFailure(),
+        this.durableConversationLease.leaseFailure(initial.conversation.id),
       );
       throw domainError(
         failure === "storage-error" ? "INTERNAL" : "INVALID_CONFIGURATION",
@@ -2909,6 +2910,21 @@ export class AgentWorkflow {
               conversationId: snapshot.conversation.id,
               missingSections: validation.missing,
             });
+            // Compaction irreversibly discards the raw history, so a summary that used the
+            // section structure yet dropped the goal / current-work / next-step sections is
+            // worth one rewrite: that is the shape where the next run loses what to resume.
+            // Free-form prose summaries stay accepted as-is — they are a supported output that
+            // carries the same facts in running text, and retrying them would only re-prompt a
+            // model that answered correctly. Retry once only: the second answer is accepted
+            // rather than failing the whole compaction.
+            const criticalMissing = validation.missing.some((name) =>
+              CONTEXT_SUMMARY_CRITICAL_SECTIONS.has(name),
+            );
+            if (criticalMissing && (validation.sections?.length ?? 0) > 0 && contentRetries === 0) {
+              contentRetries += 1;
+              retryInstruction = true;
+              continue;
+            }
           }
           if (!validation.ok) {
             if (contentRetries < 2) {
@@ -3908,6 +3924,9 @@ export class AgentWorkflow {
     const conversationId = initial.conversation.id;
     // Freeze access policy when the run starts. Configuration writes only
     // affect later runs and cannot self-escalate the current tool batch.
+    // Product semantics (also in the user-facing docs): toggling full access while a run is
+    // in flight does NOT change that run — it takes effect on the next run. That is deliberate
+    // anti-self-escalation, not a missing refresh.
     const runSettings = AgentBehaviorSettingsSchema.parse({
       ...defaultAgentSettings,
       ...(await this.options.loadAgentSettings?.()),
@@ -3920,7 +3939,7 @@ export class AgentWorkflow {
       (await this.durableConversationLease.acquire(conversationId, "running"));
     if (!acquired) {
       const leaseConflict = classifyConversationLeaseFailure(
-        this.durableConversationLease.leaseFailure(),
+        this.durableConversationLease.leaseFailure(conversationId),
       );
       if (mode === "start") {
         await this.options.supervisor.transition(initial.run.id, "failed", {
@@ -3934,12 +3953,19 @@ export class AgentWorkflow {
     let failureMessage: string | undefined;
     let run = initial.run;
     let conversation = initial.conversation;
-    const messages = [...initial.messages];
+    // The one conversation array for this run. It is replaced, never mutated in place:
+    // saveMessage / tool-status updates / compaction / overflow recovery all run as async
+    // closures over the same binding, and an in-place splice lets a later reader observe a
+    // half-updated array if any of them ever interleaves. Rebinding keeps each writer atomic.
+    let messages = [...initial.messages];
+    const setMessages = (next: readonly CanonicalMessage[]) => {
+      messages = [...next];
+    };
     await this.conversationLease.run(conversationId, async () => {
       const current = await this.conversations.get(conversationId);
       if (!current) throw domainError("NOT_FOUND", "Run conversation is missing");
       conversation = current.conversation;
-      messages.splice(0, messages.length, ...current.messages);
+      setMessages(current.messages);
       if (conversation.sharedStoreDirectoryBaseline !== undefined) return;
       const siteOrigin = conversation.siteOrigin ?? conversationSiteOrigin(initial.run.target?.url);
       const scopedConversation = {
@@ -3999,7 +4025,7 @@ export class AgentWorkflow {
           updatedAt,
           revision: current.conversation.revision + 1,
         });
-        messages.splice(0, messages.length, ...nextMessages);
+        setMessages(nextMessages);
         await this.conversations.save(conversation, nextMessages, { lease: authority });
       });
     };
@@ -4055,7 +4081,7 @@ export class AgentWorkflow {
           updatedAt,
           revision: aggregate.conversation.revision + 1,
         });
-        messages.splice(0, messages.length, ...nextMessages);
+        setMessages(nextMessages);
         await this.conversations.save(conversation, nextMessages, { lease: authority });
       });
     };
@@ -4433,10 +4459,24 @@ export class AgentWorkflow {
       return result;
     };
     const requiresToolApproval = this.options.requiresToolApproval;
+    // Missing approval policy is a wiring gap, not a policy decision. It is not a silent
+    // fail-open on execution — every tool call still goes through dispatchTool, and the host
+    // dispatcher independently refuses unapproved calls with APPROVAL_REQUIRED — but the run
+    // can no longer pause, so surface it instead of degrading quietly.
+    if (!requiresToolApproval) {
+      this.recordTrajectory(initial.run.id, "runtime.configuration", {
+        missing: "requiresToolApproval",
+        effect: "runs cannot pause for approval",
+      });
+    }
     const preflightTool = this.options.preflightTool;
     const dispatcher: AgentToolDispatcher = {
       dispatch: dispatchToolCall,
       async canDispatchBatch(calls) {
+        // Batching is only a scheduling decision: every call still goes through dispatchToolCall,
+        // which consults the approval policy, and the host dispatcher refuses any call whose
+        // approval is missing (APPROVAL_REQUIRED). So a missing policy here cannot let a tool
+        // execute unapproved — see the wiring-gap signal recorded in execute().
         if (!requiresToolApproval) return true;
         await currentRun();
         const context = dispatchContext();
@@ -4517,11 +4557,7 @@ export class AgentWorkflow {
               },
               false,
             );
-            messages.splice(
-              0,
-              messages.length,
-              ...(await this.requireSnapshot(initial.run.id)).messages,
-            );
+            setMessages((await this.requireSnapshot(initial.run.id)).messages);
           }
           result = {
             status: "completed",
@@ -4544,7 +4580,7 @@ export class AgentWorkflow {
         );
         if (pendingCompaction) {
           conversation = pendingCompaction.conversation;
-          messages.splice(0, messages.length, ...pendingCompaction.messages);
+          setMessages(pendingCompaction.messages);
           contextCalibrationByModel = ContextCalibrationMapSchema.parse(
             conversation.stats?.contextCalibrationByModel ?? {},
           );
@@ -4609,7 +4645,7 @@ export class AgentWorkflow {
             const compacted = await this.runRequestedCompaction(initial.run.id, signal);
             if (!compacted) return undefined;
             conversation = compacted.conversation;
-            messages.splice(0, messages.length, ...compacted.messages);
+            setMessages(compacted.messages);
             contextCalibrationByModel = ContextCalibrationMapSchema.parse(
               conversation.stats?.contextCalibrationByModel ?? {},
             );
@@ -4694,7 +4730,7 @@ export class AgentWorkflow {
             // a second time after a hard-budget-safe main request completes.
             if (!compacted) await this.clearCompactionRequest(initial.run.id);
             conversation = recovered.conversation;
-            messages.splice(0, messages.length, ...recovered.messages);
+            setMessages(recovered.messages);
             contextCalibrationByModel = ContextCalibrationMapSchema.parse(
               conversation.stats?.contextCalibrationByModel ?? {},
             );
@@ -4930,7 +4966,7 @@ export class AgentWorkflow {
             lease: authority,
           });
           conversation = settledConversation;
-          messages.splice(0, messages.length, ...aggregate.messages);
+          setMessages(aggregate.messages);
           return true;
         },
         flush: () => true,
@@ -5133,7 +5169,7 @@ export class AgentWorkflow {
     try {
       if (await this.durableConversationLease.verify(conversationId)) return true;
       if (await this.durableConversationLease.recover(conversationId, "running")) return true;
-      const failure = this.durableConversationLease.leaseFailure();
+      const failure = this.durableConversationLease.leaseFailure(conversationId);
       if (failure?.reason === "storage-error") {
         throw new Error("会话租约恢复时浏览器存储异常", { cause: failure.error });
       }

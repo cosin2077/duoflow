@@ -248,9 +248,10 @@ export function createToolResultNormalizer(dependencies: {
             ...(context.sessionId === undefined ? {} : { sessionId: context.sessionId }),
           });
           if (!interpretation) visionError = "当前模型不支持图片，且未配置可用视觉模型";
-        } catch {
+        } catch (error) {
           context.signal?.throwIfAborted();
-          visionError = "辅助视觉解读失败；截图已保留供用户查看";
+          const detail = error instanceof Error ? error.message : String(error);
+          visionError = `辅助视觉解读失败；截图已保留供用户查看（${detail.slice(0, 500)}）`;
         }
       }
       context.signal?.throwIfAborted();

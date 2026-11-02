@@ -3,16 +3,21 @@ const SENSITIVE_KEY =
 
 export function redactCdpValue(value: unknown, seen = new WeakSet<object>()): unknown {
   if (value === null || typeof value !== "object") return value;
+  // "seen" tracks the recursion stack, not every value ever visited: a shared reference in a
+  // sibling position is not a cycle, and deleting on exit keeps it from being reported as one.
   if (seen.has(value)) return "[circular]";
   seen.add(value);
+  try {
+    if (Array.isArray(value)) return value.map((item) => redactCdpValue(item, seen));
 
-  if (Array.isArray(value)) return value.map((item) => redactCdpValue(item, seen));
-
-  const output: Record<string, unknown> = {};
-  for (const [key, nested] of Object.entries(value)) {
-    output[key] = SENSITIVE_KEY.test(key) ? "[redacted]" : redactCdpValue(nested, seen);
+    const output: Record<string, unknown> = {};
+    for (const [key, nested] of Object.entries(value)) {
+      output[key] = SENSITIVE_KEY.test(key) ? "[redacted]" : redactCdpValue(nested, seen);
+    }
+    return output;
+  } finally {
+    seen.delete(value);
   }
-  return output;
 }
 
 const SENSITIVE_TEXT_ASSIGNMENT =

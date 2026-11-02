@@ -528,6 +528,54 @@ describe("ToolDispatcher grants", () => {
     await expect(grants.verify(grant.id, approved, "https://other.test")).resolves.toBe(false);
   });
 
+  it("consumes a one-shot grant on dispatch and never reuses it", async () => {
+    const grants = new GrantService(memoryStorage(), () => 100);
+    const original = call();
+    const grant = await grants.issue({
+      runId: original.runId,
+      sitePattern: "https://example.test",
+      capabilities: [original.name],
+      definitionDigest: original.definitionDigest,
+      toolCallId: original.id,
+      ttlMs: 10_000,
+      replayAllowed: false,
+    });
+    const approved = ToolCallSchema.parse({ ...original, approvalGrantId: grant.id });
+    const execute = vi.fn(async () => ({ observation: "submitted" }));
+    const registry = new ToolRegistry().register(submitDefinition, execute);
+    const dispatcher = new ToolDispatcher(registry, grants);
+
+    await expect(
+      dispatcher.dispatch(approved, { mode: "guarded", site: "https://example.test/path" }),
+    ).resolves.toMatchObject({ ok: true });
+    // 一次性授权用掉即失效：session storage 里不再留着，第二次调用拿不到授权。
+    await expect(grants.verify(grant.id, approved, "https://example.test/path")).resolves.toBe(
+      false,
+    );
+    await expect(
+      dispatcher.dispatch(approved, { mode: "guarded", site: "https://example.test/path" }),
+    ).resolves.toMatchObject({ ok: false, error: { code: "APPROVAL_REQUIRED" } });
+  });
+
+  it("keeps a replayable grant after it authorizes a call", async () => {
+    const grants = new GrantService(memoryStorage(), () => 100);
+    const original = call();
+    const grant = await grants.issue({
+      runId: original.runId,
+      sitePattern: "https://example.test",
+      capabilities: [original.name],
+      definitionDigest: original.definitionDigest,
+      ttlMs: 10_000,
+      replayAllowed: true,
+    });
+    const approved = ToolCallSchema.parse({ ...original, approvalGrantId: grant.id });
+
+    await grants.consume(grant.id);
+    await expect(grants.verify(grant.id, approved, "https://example.test/path")).resolves.toBe(
+      true,
+    );
+  });
+
   it("preserves a typed execution failure for the agent to recover from", async () => {
     const definition = ToolDefinitionSchema.parse({
       ...submitDefinition,

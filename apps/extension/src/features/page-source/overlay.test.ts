@@ -465,4 +465,27 @@ describe("PageSourceOverlayService", () => {
     });
     expect(setupResult.insertCSS).toHaveBeenCalledTimes(1);
   });
+
+  it("records a non-persistent JavaScript overlay it has already executed", async () => {
+    const { service, database, executeUserScript, registerUserScript } = setup();
+    const overlay = await service.apply({
+      tabId: 3,
+      documentId: "document-1",
+      url: "https://example.test/page",
+      kind: "javascript",
+      code: "window.fixture = true;",
+      persistent: false,
+    });
+
+    expect(executeUserScript).toHaveBeenCalledWith(3, "window.fixture = true;");
+    expect(registerUserScript).not.toHaveBeenCalled();
+    // The script ran in the page, so the audit record and its application trace must exist even
+    // though there is no userScriptId to revoke.
+    await expect(database.pageSourceOverlays.get(overlay.id)).resolves.toMatchObject({
+      enabled: true,
+      kind: "javascript",
+      applications: [{ tabId: 3, documentId: "document-1" }],
+    });
+    expect(overlay.userScriptId).toBeUndefined();
+  });
 });

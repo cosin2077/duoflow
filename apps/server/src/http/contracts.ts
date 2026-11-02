@@ -22,11 +22,29 @@ export const FetchBatchBodySchema = z.looseObject({
   urls: z.array(z.string()),
   max_bytes: z.number().int().positive().optional(),
 });
-export const FileReadBodySchema = z.looseObject({ path: z.string() });
+// 分页参数以 UTF-8 字节计；读侧上限与写侧共享 FILE_WORKSPACE_MAX_BYTES，
+// 超过该上限的文件必须靠 offset 分段读回，否则客户端会看到"数据丢失"。
+export const FileReadBodySchema = z.looseObject({
+  path: z.string(),
+  offset: z.number().int().min(0).optional().describe("起始字节偏移（UTF-8 字节，默认 0）"),
+  length: z
+    .number()
+    .int()
+    .positive()
+    .max(500 * 1024)
+    .optional()
+    .describe("本次读取字节数，上限 500 KiB（默认取到上限）"),
+});
 export const FileWriteBodySchema = z.looseObject({ path: z.string(), content: z.string() });
+// 整段文本会被拼进单条 SSML 消息发往上游、音频全量缓存在内存，
+// 因此必须有上限：bodyLimit（4 MiB）不是这个约束的表达方式。
+export const TTS_TEXT_MAX_CHARS = 5_000;
+// voice 会被拼进发往上游的 SSML。这里只接受合法的 Edge 语音标识形状，
+// 而不是一份会随上游更新的固定清单：既能挡掉任意字符串与注入，又不会误杀真实语音。
+export const TTS_VOICE_PATTERN = /^[a-z]{2,3}-[A-Z]{2}-[A-Za-z]{3,32}Neural$/;
 export const TtsBodySchema = z.looseObject({
-  text: NonEmptyStringSchema,
-  voice: OptionalStringSchema,
+  text: NonEmptyStringSchema.max(TTS_TEXT_MAX_CHARS),
+  voice: z.string().trim().regex(TTS_VOICE_PATTERN, "voice 必须是合法的 Edge 语音标识").optional(),
 });
 
 const RecentConversationSchema = z.looseObject({
@@ -217,6 +235,12 @@ export const FileReadResponseSchema = z.object({
   size: z.number().int().nonnegative(),
   truncated: z.boolean(),
   content: z.string(),
+  offset: z.number().int().nonnegative().describe("本次读取的起始字节偏移"),
+  nextOffset: z
+    .number()
+    .int()
+    .nonnegative()
+    .describe("下一次读取应使用的 offset；已按完整码点对齐，读到文件末尾时等于 size"),
 });
 export const FileWriteResponseSchema = z.object({
   ok: z.literal(true),
@@ -263,6 +287,10 @@ export const VpsExecResultSchema = z.discriminatedUnion("ok", [
     stderr: z.string(),
     durationMs: z.number().int().nonnegative(),
     truncated: z.boolean(),
+    reason: z
+      .enum(["timeout", "output_limit"])
+      .optional()
+      .describe("本次执行被主动终止的原因；未终止时不出现"),
     cwd: z.string(),
   }),
   z.object({

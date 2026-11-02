@@ -130,6 +130,17 @@ export interface ContextSummaryValidationOptions {
   estimateTokens?: (value: string) => number;
 }
 
+/**
+ * Sections whose absence strands the next run: without the goal there is nothing to resume,
+ * and without current work / next step the resumed run cannot tell what is already done.
+ * Compaction discards the raw history, so these are the ones worth a rewrite attempt.
+ */
+export const CONTEXT_SUMMARY_CRITICAL_SECTIONS: ReadonlySet<string> = new Set([
+  "用户的最终目标与偏好",
+  "当前工作",
+  "可选的下一步",
+]);
+
 export function truncateTextToTokenBudget(
   value: string,
   budget: number,

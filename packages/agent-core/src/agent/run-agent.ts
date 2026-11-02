@@ -9,6 +9,7 @@ import {
   ToolCallIdSchema,
   ToolCallSchema,
   type ToolDefinition,
+  type ToolOutputTrust,
   toolDefinitionDigest,
 } from "@web-assist/contracts";
 import { isContextWindowExceededError, ProviderStreamError } from "../providers/errors";
@@ -40,9 +41,41 @@ import { projectToolOutput } from "./tool-output";
 const modelSetTimeout = globalThis.setTimeout.bind(globalThis);
 const modelClearTimeout = globalThis.clearTimeout.bind(globalThis);
 
+/**
+ * Wraps an exhausted-retry failure in a fresh error so the original instance keeps its
+ * own message, class and `cause` chain for logs and error classification.
+ */
+function withRetryAttempts(error: unknown, retryAttempts: number): unknown {
+  if (!(error instanceof Error)) return error;
+  const wrapped = new Error(`${error.message}（已重试 ${retryAttempts} 次后仍失败）`, {
+    cause: error,
+  });
+  wrapped.name = error.name;
+  Object.assign(wrapped, { retryAttempts });
+  for (const key of [
+    "code",
+    "retryable",
+    "status",
+    "providerCode",
+    "timeoutPhase",
+    "failureKind",
+    "retryAfterMs",
+  ]) {
+    const value = (error as unknown as Record<string, unknown>)[key];
+    if (value !== undefined) Object.assign(wrapped, { [key]: value });
+  }
+  return wrapped;
+}
+
 export interface AgentToolResult {
   awaitingUser?: boolean;
   ok: boolean;
+  /**
+   * Dispatcher-declared trust of the produced observation. The effective trust is
+   * always the more untrusted of this and the tool's static outputTrust, so a tool
+   * cannot launder page or file text into the prompt by declaring trusted-status.
+   */
+  observationTrust?: ToolOutputTrust;
   durationMs?: number;
   observation?: string;
   error?: { code: string; message: string };
@@ -283,6 +316,7 @@ export function projectToolMessages(messages: readonly CanonicalMessage[]): Cano
       tool: result.name,
       trust: result.outputTrust,
       observation: result.result,
+      ...(result.observationTrust === undefined ? {} : { observedTrust: result.observationTrust }),
     });
     return {
       ...message,
@@ -576,11 +610,9 @@ async function collectRoundWithRetry(
       const effectiveRetryLimit = Math.min(maxRetries, phaseRetryLimit);
       const remainingBudget = retryBudgetMs - Math.max(0, Date.now() - startedAt);
       if (progressed || !retryableProviderFailure(lastError) || attempt >= effectiveRetryLimit) {
-        if (attempt > 0 && lastError instanceof Error) {
-          lastError.message = `${lastError.message}（已重试 ${attempt} 次后仍失败）`;
-          Object.assign(lastError, { retryAttempts: attempt });
-        }
-        throw lastError;
+        // Never rewrite the shared error object: the same instance may already be in a
+        // log and in the UI, where a second pass would append the suffix twice.
+        throw attempt > 0 ? withRetryAttempts(lastError, attempt) : lastError;
       }
       if (remainingBudget <= 0) throw lastError;
       const configuredDelay =

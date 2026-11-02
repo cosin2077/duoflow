@@ -83,10 +83,12 @@ export class PageSourceOverlayService {
           );
         }
         await this.gateway.executeUserScript(input.tabId, input.code);
+        // The code has already run in the page, so mark it applied before anything else can throw:
+        // a later parse or write failure must not skip the audit record for an executed script.
+        applied = true;
         if (input.persistent) {
           userScriptId = `web-assist-overlay-${crypto.randomUUID()}`;
           await this.gateway.registerUserScript(userScriptId, [urlPattern], input.code);
-          applied = true;
         }
       }
       if (generation !== this.generation) {
@@ -102,8 +104,13 @@ export class PageSourceOverlayService {
         code: input.code,
         persistent: input.persistent,
         enabled: true,
-        applications:
-          input.kind === "css" ? [{ tabId: input.tabId, documentId: input.documentId }] : [],
+        // Every execution is recorded, persistent or not: a non-persistent script has no userScriptId
+        // to revoke, but the application row is the only trace that the code ran in this document.
+        applications: [
+          ...(input.kind === "css" || !input.persistent
+            ? [{ tabId: input.tabId, documentId: input.documentId }]
+            : []),
+        ],
         ...(userScriptId === undefined ? {} : { userScriptId }),
         createdAt: now,
         updatedAt: now,

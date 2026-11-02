@@ -119,10 +119,13 @@ function ComposerSession({
     onStop !== undefined && (running || autoSteering || taskState === "approval" || stopping);
   // WA-023: an empty send does nothing, so it must not look actionable.
   const canSubmit = hasText || attachments.length > 0;
+  // Only the text changes the required height; width changes are owned by the observer below.
+  // Without a dependency list this forced a synchronous layout on every render.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: draft.text is the trigger, not a read.
   useLayoutEffect(() => {
     const input = composerInput.current;
     if (input) resizeComposerTextarea(input);
-  });
+  }, [draft.text]);
   useEffect(() => {
     const input = composerInput.current;
     if (!input || typeof ResizeObserver === "undefined") return;

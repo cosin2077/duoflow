@@ -84,6 +84,42 @@ describe("AppsConnectionStore", () => {
     await expect(service.migrateLegacy()).resolves.toEqual({ state: "already_migrated" });
   });
 
+  it("never fabricates the missing half of a legacy token pair", async () => {
+    const local = storage(
+      new Map<string, unknown>([
+        [
+          "wa_drive_token",
+          {
+            access_token: "legacy-access-only",
+            expiry_date: 123_000,
+            scope: "https://www.googleapis.com/auth/drive.file",
+          },
+        ],
+        [
+          "wa_drive_client",
+          {
+            client_id: "legacy.apps.googleusercontent.com",
+            client_secret: "legacy-secret",
+          },
+        ],
+      ]),
+    );
+    const service = new AppsConnectionStore({
+      local,
+      network: { request: async () => ({ status: 500, body: {} }) },
+      ownerId: "legacy-token-shape-test",
+    });
+
+    await expect(service.migrateLegacy()).resolves.toEqual({ state: "migrated" });
+    const stored = await local.get<{
+      credential: { accessToken: string; refreshToken: string };
+    }>("wa_apps:v1:connection:legacy-drive-connection");
+    expect(stored?.credential.accessToken).toBe("legacy-access-only");
+    // Copying the access token here made the first refresh send an access token
+    // as refresh_token, so Google answered auth_required and hid the real cause.
+    expect(stored?.credential.refreshToken).toBe("");
+  });
+
   it("keeps legacy keys when migration persistence fails", async () => {
     const values = new Map<string, unknown>([
       ["wa_drive_token", { access_token: "legacy-access", refresh_token: "legacy-refresh" }],

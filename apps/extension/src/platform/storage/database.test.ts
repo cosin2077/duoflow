@@ -70,4 +70,42 @@ describe("run transactions", () => {
     expect(await database.runs.count()).toBe(0);
     expect(await database.runEvents.count()).toBe(0);
   });
+
+  it("rejects a stale sequence without advancing the stored run", async () => {
+    const database = createDatabase();
+    const committed = makeRun();
+    await commitRunTransition(
+      database,
+      committed,
+      RunEventSchema.parse({
+        id: createId("event"),
+        runId: committed.id,
+        sequence: 1,
+        type: "created",
+        payload: {},
+        createdAt: committed.createdAt,
+      }),
+    );
+
+    // A concurrent writer already advanced the run, so this snapshot skips
+    // sequence 2 and must not overwrite the committed state.
+    const stale = AgentRunSchema.parse({ ...committed, revision: 3, eventSequence: 3 });
+    await expect(
+      commitRunTransition(
+        database,
+        stale,
+        RunEventSchema.parse({
+          id: createId("event"),
+          runId: stale.id,
+          sequence: 3,
+          type: "created",
+          payload: {},
+          createdAt: stale.createdAt,
+        }),
+      ),
+    ).rejects.toThrow("Run transition is stale");
+
+    expect(await database.runs.get(committed.id)).toEqual(committed);
+    expect(await database.runEvents.count()).toBe(1);
+  });
 });

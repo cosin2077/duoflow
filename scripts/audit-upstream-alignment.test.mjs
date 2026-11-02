@@ -646,3 +646,17 @@ test("extracts bounded literal map schemas without running upstream code", async
     /circular/u,
   );
 });
+test("upstream audit fails when the baseline requires a UI reference that is absent", async () => {
+  const module = await loadAuditModule();
+
+  await withFixture(async (paths) => {
+    await assert.rejects(
+      module.auditUpstreamFiles({
+        ...paths,
+        uiReferencePath: undefined,
+        expected: { uiReferenceSha256: "0".repeat(64) },
+      }),
+      /UI reference is required by the baseline but missing from the snapshot/u,
+    );
+  });
+});

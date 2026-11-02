@@ -73,14 +73,12 @@ export function createChromeDiagnosticSource(
     },
     download(data, fileName) {
       const url = URL.createObjectURL(new Blob([data], { type: "application/json" }));
-      try {
-        const anchor = document.createElement("a");
-        anchor.href = url;
-        anchor.download = fileName;
-        anchor.click();
-      } finally {
-        URL.revokeObjectURL(url);
-      }
+      const anchor = document.createElement("a");
+      anchor.href = url;
+      anchor.download = fileName;
+      anchor.click();
+      // click() 只是派发事件，同步 revoke 会让部分环境取消下载；延后一拍再释放。
+      setTimeout(() => URL.revokeObjectURL(url), 1_000);
     },
   });
 }

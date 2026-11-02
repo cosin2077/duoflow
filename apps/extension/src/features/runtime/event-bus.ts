@@ -23,6 +23,14 @@ export interface RuntimeEventReplayFilter {
 
 type RuntimeEventListener = (event: RuntimeEventEnvelope) => void | Promise<void>;
 
+const SEQUENCE_KEY_PREFIX = "runtime-events:sequence:";
+const DEFAULT_RETAINED_EVENTS_PER_SCOPE = 1_000;
+
+export interface RuntimeEventBusOptions {
+  /** 每个 scope 保留的最近事件条数；超过上限后按 sequence 裁剪最旧的行。 */
+  retainPerScope?: number;
+}
+
 function scopeKey(scopeInput: RuntimeEventScope): string {
   const scope = RuntimeEventScopeSchema.parse(scopeInput);
   return Object.entries(scope)
@@ -47,10 +55,15 @@ function eventId(type: RuntimeLifecycleEventType, correlationId?: string): strin
 export class RuntimeEventBus {
   private readonly listeners = new Map<RuntimeLifecycleEventType, Set<RuntimeEventListener>>();
 
+  private readonly retainPerScope: number;
+
   constructor(
     private readonly database: WebAssistDatabase,
     private readonly now: () => number = Date.now,
-  ) {}
+    options: RuntimeEventBusOptions = {},
+  ) {
+    this.retainPerScope = options.retainPerScope ?? DEFAULT_RETAINED_EVENTS_PER_SCOPE;
+  }
 
   subscribe(typeInput: RuntimeLifecycleEventType, listener: RuntimeEventListener): () => void {
     const type = RuntimeLifecycleEventTypeSchema.parse(typeInput);
@@ -77,15 +90,13 @@ export class RuntimeEventBus {
     const committed = await this.database.transaction(
       "rw",
       this.database.runtimeEvents,
+      this.database.globalState,
       async () => {
         const duplicate = await this.database.runtimeEvents.get(id);
         if (duplicate !== undefined) {
           return { event: RuntimeEventEnvelopeSchema.parse(duplicate), duplicate: true };
         }
-        const last = await this.database.runtimeEvents
-          .where("scopeKey")
-          .equals(key)
-          .sortBy("sequence");
+        const sequence = await this.allocateSequence(key);
         const event = RuntimeEventEnvelopeSchema.parse({
           id,
           type,
@@ -96,10 +107,11 @@ export class RuntimeEventBus {
           ...(optionsInput.correlationId === undefined
             ? {}
             : { correlationId: optionsInput.correlationId }),
-          sequence: (last.at(-1)?.sequence ?? 0) + 1,
+          sequence,
           createdAt: this.now(),
         });
         await this.database.runtimeEvents.add(event);
+        await this.trimScope(key, sequence);
         return { event, duplicate: false };
       },
     );
@@ -108,6 +120,39 @@ export class RuntimeEventBus {
       await Promise.all(listeners.map((listener) => listener(committed.event)));
     }
     return committed.event;
+  }
+
+  private async allocateSequence(key: string): Promise<number> {
+    const sequenceKey = `${SEQUENCE_KEY_PREFIX}${key}`;
+    const counter = await this.database.globalState.get(sequenceKey);
+    const committed =
+      typeof counter?.value === "number" &&
+      Number.isSafeInteger(counter.value) &&
+      counter.value >= 0
+        ? counter.value
+        : undefined;
+    // 旧版本只写事件行、没有计数器：读一次索引尾部把计数器播种，避免 sequence 回退。
+    const seeded =
+      committed ??
+      (
+        await this.database.runtimeEvents
+          .where("[scopeKey+sequence]")
+          .between([key, 0], [key, Number.MAX_SAFE_INTEGER])
+          .last()
+      )?.sequence ??
+      0;
+    const next = seeded + 1;
+    await this.database.globalState.put({ key: sequenceKey, value: next, updatedAt: this.now() });
+    return next;
+  }
+
+  private async trimScope(key: string, sequence: number): Promise<void> {
+    const cutoff = sequence - this.retainPerScope;
+    if (cutoff <= 0) return;
+    await this.database.runtimeEvents
+      .where("[scopeKey+sequence]")
+      .between([key, 0], [key, cutoff], true, true)
+      .delete();
   }
 
   async replay(filterInput: RuntimeEventReplayFilter): Promise<RuntimeEventEnvelope[]> {

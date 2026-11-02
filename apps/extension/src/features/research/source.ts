@@ -49,8 +49,9 @@ export interface ResearchSource {
       model: string;
       readingAid?: ReadingAidResult | null;
     },
+    pageUrl: string,
   ): Promise<ResearchAnchorRecord>;
-  deleteResearchAnchor(id: ResearchAnchorRecord["id"]): Promise<void>;
+  deleteResearchAnchor(id: ResearchAnchorRecord["id"], pageUrl: string): Promise<void>;
   complete(input: ResearchCompletionInput): Promise<ResearchCompletionResult>;
   completeStreaming?(
     input: ResearchCompletionInput,
@@ -161,13 +162,17 @@ export const chromeResearchSource: ResearchSource = {
       await createChromeRpcClient().call("research.anchor.create", input),
     );
   },
-  async updateResearchTranslation(id, input) {
+  async updateResearchTranslation(id, input, pageUrl) {
     return ResearchAnchorRecordSchema.parse(
-      await createChromeRpcClient().call("research.anchor.update-translation", { id, ...input }),
+      await createChromeRpcClient().call("research.anchor.update-translation", {
+        id,
+        pageUrl,
+        ...input,
+      }),
     );
   },
-  async deleteResearchAnchor(id) {
-    await createChromeRpcClient().call("research.anchor.delete", { id });
+  async deleteResearchAnchor(id, pageUrl) {
+    await createChromeRpcClient().call("research.anchor.delete", { id, pageUrl });
   },
   async completeStreaming(input, onContent) {
     return input.kind === "translate"

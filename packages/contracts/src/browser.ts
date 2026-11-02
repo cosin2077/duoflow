@@ -26,6 +26,28 @@ export const BrowserTabUpdateSchema = z
   })
   .strict();
 
+/** Chrome's own tab-group palette; anything else is rejected by chrome.tabGroups.update. */
+export const BrowserTabGroupColorSchema = z.enum([
+  "grey",
+  "blue",
+  "red",
+  "yellow",
+  "green",
+  "pink",
+  "purple",
+  "cyan",
+  "orange",
+]);
+
+export const BrowserTabGroupPropertiesSchema = z
+  .object({
+    title: z.string().max(128).optional(),
+    color: BrowserTabGroupColorSchema.optional(),
+  })
+  .strict();
+
 export type BrowserTargetClass = z.infer<typeof BrowserTargetClassSchema>;
 export type BrowserTabSummary = z.infer<typeof BrowserTabSummarySchema>;
 export type BrowserTabUpdate = z.infer<typeof BrowserTabUpdateSchema>;
+export type BrowserTabGroupColor = z.infer<typeof BrowserTabGroupColorSchema>;
+export type BrowserTabGroupProperties = z.infer<typeof BrowserTabGroupPropertiesSchema>;

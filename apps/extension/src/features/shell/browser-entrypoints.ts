@@ -4,6 +4,7 @@ import { runIdFromNotification } from "../notifications/run-notifications";
 
 interface ListenerEvent<T> {
   addListener(listener: T): void;
+  removeListener(listener: T): void;
 }
 
 interface BrowserEntrypointDependencies {
@@ -83,24 +84,31 @@ export function registerBrowserEntrypoints(
     await dependencies.contextMenus.removeAll();
     for (const menu of menus) dependencies.contextMenus.create(menu);
   };
-  dependencies.runtime.onInstalled.addListener(() => {
+  const installedListener = () => {
     void registerMenus().catch(() => undefined);
-  });
+  };
+  dependencies.runtime.onInstalled.addListener(installedListener);
 
-  dependencies.commands.onCommand.addListener((command) => {
-    void activeTabId(dependencies).then(async (tabId) => {
-      if (tabId === undefined) return;
-      if (command === "open-side-panel") {
-        await dependencies.sidePanel.open({ tabId });
-      } else if (command === "toggle-agent") {
-        await dependencies.tabs
-          .sendMessage(tabId, { type: "web-assist.shell.toggle" })
-          .catch(() => undefined);
-      }
-    }).catch(() => undefined); // Round 3: unhandled rejections surface as SW "Errors".
-  });
+  const commandListener = (command: string) => {
+    void activeTabId(dependencies)
+      .then(async (tabId) => {
+        if (tabId === undefined) return;
+        if (command === "open-side-panel") {
+          await dependencies.sidePanel.open({ tabId });
+        } else if (command === "toggle-agent") {
+          await dependencies.tabs
+            .sendMessage(tabId, { type: "web-assist.shell.toggle" })
+            .catch(() => undefined);
+        }
+      })
+      .catch(() => undefined); // Round 3: unhandled rejections surface as SW "Errors".
+  };
+  dependencies.commands.onCommand.addListener(commandListener);
 
-  dependencies.contextMenus.onClicked.addListener((info, tab) => {
+  const menuClickListener = (
+    info: { menuItemId: string | number; selectionText?: string },
+    tab?: { id: number | undefined },
+  ) => {
     if (tab?.id === undefined) return;
     const menuItemId = String(info.menuItemId);
     if (menuItemId === BROWSER_MENU_IDS.open) {
@@ -122,21 +130,33 @@ export function registerBrowserEntrypoints(
         selectionText: info.selectionText ?? "",
       })
       .catch(() => undefined);
-  });
+  };
+  dependencies.contextMenus.onClicked.addListener(menuClickListener);
 
-  dependencies.notifications.onClicked.addListener((notificationId) => {
+  const notificationClickListener = (notificationId: string) => {
     const runId = runIdFromNotification(notificationId);
     if (!runId) return;
-    void dependencies.resolveRun(runId).then(async (run) => {
-      if (run?.target?.tabId === undefined) return;
-      if (run.target.windowId !== undefined) {
-        await dependencies.windows.update(run.target.windowId, { focused: true });
-      }
-      await dependencies.tabs.update(run.target.tabId, { active: true });
-      await dependencies.setSidePanelIntent({ view: "runs", runId: run.id });
-      await dependencies.sidePanel.open({ tabId: run.target.tabId });
-    }).catch(() => undefined);
-  });
+    void dependencies
+      .resolveRun(runId)
+      .then(async (run) => {
+        if (run?.target?.tabId === undefined) return;
+        if (run.target.windowId !== undefined) {
+          await dependencies.windows.update(run.target.windowId, { focused: true });
+        }
+        await dependencies.tabs.update(run.target.tabId, { active: true });
+        await dependencies.setSidePanelIntent({ view: "runs", runId: run.id });
+        await dependencies.sidePanel.open({ tabId: run.target.tabId });
+      })
+      .catch(() => undefined);
+  };
+  dependencies.notifications.onClicked.addListener(notificationClickListener);
 
-  return () => undefined;
+  // Real teardown, not a no-op: callers that re-register (tests, a re-initialised worker) must not
+  // leave duplicate listeners behind, each firing the side panel open twice.
+  return () => {
+    dependencies.runtime.onInstalled.removeListener(installedListener);
+    dependencies.commands.onCommand.removeListener(commandListener);
+    dependencies.contextMenus.onClicked.removeListener(menuClickListener);
+    dependencies.notifications.onClicked.removeListener(notificationClickListener);
+  };
 }

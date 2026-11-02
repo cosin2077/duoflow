@@ -12,6 +12,7 @@ import {
 import { z } from "zod";
 
 const MAX_OUTPUT_BYTES = 256 * 1024;
+const MAX_DIAGNOSTIC_CHARS = 4_096;
 
 const DynamicToolConfigurationSchema = z
   .object({
@@ -54,11 +55,16 @@ const runExecutable: DynamicToolRunner = (executable, arguments_, input, timeout
     const stderr: Buffer[] = [];
     let bytes = 0;
     let settled = false;
+    // Declared before finish(): finish() is reachable from a synchronous spawn path
+    // (for example a synchronous spawn throw), so referencing later consts would hit
+    // the temporal dead zone and hide the real error.
+    let timer: NodeJS.Timeout | undefined;
+    let abort: (() => void) | undefined;
     const finish = (error?: Error) => {
       if (settled) return;
       settled = true;
-      clearTimeout(timer);
-      signal?.removeEventListener("abort", abort);
+      if (timer !== undefined) clearTimeout(timer);
+      if (abort !== undefined) signal?.removeEventListener("abort", abort);
       if (error) reject(error);
       else
         resolve({
@@ -82,11 +88,11 @@ const runExecutable: DynamicToolRunner = (executable, arguments_, input, timeout
       if (code === 0) finish();
       else finish(new Error(`Dynamic tool exited unsuccessfully (${code ?? signal ?? "unknown"})`));
     });
-    const timer = setTimeout(() => {
+    timer = setTimeout(() => {
       child.kill("SIGKILL");
       finish(new Error("Dynamic tool timed out"));
     }, timeoutMs);
-    const abort = () => {
+    const onAbort = () => {
       child.kill("SIGKILL");
       finish(
         signal?.reason instanceof Error
@@ -94,7 +100,8 @@ const runExecutable: DynamicToolRunner = (executable, arguments_, input, timeout
           : new DOMException("Dynamic tool cancelled", "AbortError"),
       );
     };
-    signal?.addEventListener("abort", abort, { once: true });
+    abort = onAbort;
+    signal?.addEventListener("abort", onAbort, { once: true });
     child.stdin.on("error", (error) => finish(error));
     child.stdin.end(input);
   });
@@ -144,7 +151,19 @@ export class DynamicToolCapability {
 
   static async fromFile(path: string): Promise<DynamicToolCapability> {
     const source = await readFile(path, "utf8");
-    return DynamicToolCapability.fromConfiguration(JSON.parse(source) as unknown);
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(source) as unknown;
+    } catch (error) {
+      // A broken configuration file is a configuration error, not an internal crash.
+      throw domainError(
+        "INVALID_CONFIGURATION",
+        `Dynamic tool configuration is not valid JSON: ${
+          error instanceof Error ? error.message.slice(0, 200) : "parse failed"
+        }`,
+      );
+    }
+    return DynamicToolCapability.fromConfiguration(parsed);
   }
 
   list(): ToolDefinition[] {
@@ -162,6 +181,11 @@ export class DynamicToolCapability {
       configuration.timeoutMs,
       signal,
     );
-    return { observation: result.stdout.trim() || "null" };
+    const stdout = result.stdout.trim();
+    const stderr = result.stderr.trim().slice(0, MAX_DIAGNOSTIC_CHARS);
+    // A tool that exits 0 but explains itself on stderr must not reach the model as a
+    // bare "null": that reads as an empty success and invites blind retries.
+    if (stderr.length === 0) return { observation: stdout || "null" };
+    return { observation: JSON.stringify({ stdout, stderr }) };
   }
 }

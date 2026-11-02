@@ -298,7 +298,7 @@ describe("RunNotificationService", () => {
     expect(create).not.toHaveBeenCalled();
   });
 
-  it("retries the same terminal notification after a transient creation failure", async () => {
+  it("retries a failed creation with a degraded, non-alerting option", async () => {
     const { service, create } = harness();
     const active = run("waiting_model");
     await service.hydrate([active]);
@@ -307,6 +307,67 @@ describe("RunNotificationService", () => {
 
     await service.handleSnapshot(completed);
 
+    expect(create).toHaveBeenCalledTimes(2);
+    // The retry must differ from the request that just failed, or it can only fail again.
+    expect(create.mock.calls[0]?.[1]).toMatchObject({ priority: 0 });
+    expect(create.mock.calls[1]?.[1]).toMatchObject({ priority: 0 });
+    const failed = { ...active, status: "failed" as const, revision: 3 };
+    create.mockRejectedValueOnce(new Error("notification unavailable"));
+    await service.handleSnapshot(failed);
+    expect(create.mock.calls[2]?.[1]).toMatchObject({ priority: 2 });
+    expect(create.mock.calls[3]?.[1]).toMatchObject({ priority: 0 });
+  });
+
+  it("keeps the applied run state when the notification cannot be created at all", async () => {
+    const { service, setBadgeText, create } = harness();
+    const active = run("waiting_model");
+    await service.hydrate([active]);
+    create.mockRejectedValue(new Error("notification unavailable"));
+
+    await expect(
+      service.handleSnapshot({ ...active, status: "failed", revision: 2 }),
+    ).resolves.toBeUndefined();
+    // The badge reflects the failure even though no OS notification exists.
+    expect(setBadgeText).toHaveBeenLastCalledWith({ text: "!" });
+  });
+
+  it("keeps the snapshot subscription alive when a drained notification fails", async () => {
+    const { service, create, setBadgeText } = harness();
+    create.mockRejectedValue(new Error("notification unavailable"));
+    const waiting = run("waiting_model");
+    const completed = { ...waiting, status: "completed" as const, revision: 2 };
+    let listener: ((run: AgentRun, eventType: RunEventType) => void) | undefined;
+    const unsubscribe = vi.fn();
+
+    await expect(
+      connectRunNotifications(service, {
+        async listRuns() {
+          // The run finishes while hydration is still reading, so the event is drained.
+          queueMicrotask(() => listener?.(completed, "model_completed"));
+          return [waiting];
+        },
+        subscribeSnapshots(next) {
+          listener = next;
+          return unsubscribe;
+        },
+      }),
+    ).resolves.toBe(unsubscribe);
+    expect(unsubscribe).not.toHaveBeenCalled();
+    expect(setBadgeText).toHaveBeenLastCalledWith({ text: "" });
+  });
+
+  it("prunes notification dedupe state for runs it no longer tracks", async () => {
+    const { service, create } = harness();
+    const first = run("waiting_model");
+    await service.hydrate([first]);
+    await service.handleSnapshot({ ...first, status: "completed", revision: 2 });
+    expect(create).toHaveBeenCalledTimes(1);
+
+    // A later hydration that no longer lists the run must drop its dedupe keys, otherwise the
+    // worker accumulates one entry per run for its whole lifetime.
+    await service.hydrate([]);
+    await service.hydrate([{ ...first, status: "waiting_model", revision: 1 }]);
+    await service.handleSnapshot({ ...first, status: "completed", revision: 2 });
     expect(create).toHaveBeenCalledTimes(2);
   });
 

@@ -58,7 +58,10 @@ interface LocalLease {
 export class ConversationLeaseCoordinator {
   private readonly local = new Map<ConversationId, LocalLease>();
   private readonly acquiring = new Set<ConversationId>();
-  private failure: ConversationLeaseFailure | undefined;
+  // 失败原因按会话分键：多会话并发时 A 的 storage-error 不能被当成 B 的原因返回。
+  private readonly failures = new Map<ConversationId, ConversationLeaseFailure>();
+  /** 未显式指定会话时回退到最近一次失败的会话，供单会话调用方继续使用无参形式。 */
+  private lastFailedConversationId: ConversationId | undefined;
 
   constructor(
     private readonly repository: ConversationLeaseStore | ConversationLeaseRepository,
@@ -89,7 +92,7 @@ export class ConversationLeaseCoordinator {
           })
           .catch((error) => {
             if (!this.isCurrent(conversationId, authority)) return;
-            this.failure = { reason: "storage-error", error };
+            this.fail(conversationId, { reason: "storage-error", error });
             this.abandon(conversationId);
           });
       },
@@ -103,11 +106,11 @@ export class ConversationLeaseCoordinator {
     kind: ConversationLeaseRecord["kind"],
   ): Promise<boolean> {
     if (this.local.has(conversationId)) {
-      this.failure = { reason: "local-lease" };
+      this.fail(conversationId, { reason: "local-lease" });
       return false;
     }
     if (this.acquiring.has(conversationId)) {
-      this.failure = { reason: "local-acquiring" };
+      this.fail(conversationId, { reason: "local-acquiring" });
       return false;
     }
     this.acquiring.add(conversationId);
@@ -121,16 +124,16 @@ export class ConversationLeaseCoordinator {
           this.options.ttlMs,
         );
       } catch (error) {
-        this.failure = { reason: "storage-error", error };
+        this.fail(conversationId, { reason: "storage-error", error });
         return false;
       }
       if (!acquired.acquired) {
-        this.failure = { reason: "remote-lease", lease: acquired.conflict };
+        this.fail(conversationId, { reason: "remote-lease", lease: acquired.conflict });
         return false;
       }
       const authority = { owner: acquired.lease.owner, token: acquired.lease.token };
       this.install(conversationId, acquired.lease.kind, authority);
-      this.failure = undefined;
+      this.failures.delete(conversationId);
       return true;
     } finally {
       this.acquiring.delete(conversationId);
@@ -143,11 +146,11 @@ export class ConversationLeaseCoordinator {
   ): Promise<boolean> {
     const local = this.local.get(conversationId);
     if (local === undefined) {
-      this.failure = { reason: "missing-local-lease" };
+      this.fail(conversationId, { reason: "missing-local-lease" });
       return false;
     }
     if (this.acquiring.has(conversationId)) {
-      this.failure = { reason: "local-acquiring" };
+      this.fail(conversationId, { reason: "local-acquiring" });
       return false;
     }
     this.acquiring.add(conversationId);
@@ -161,15 +164,15 @@ export class ConversationLeaseCoordinator {
           this.options.ttlMs,
         );
       } catch (error) {
-        this.failure = { reason: "storage-error", error };
+        this.fail(conversationId, { reason: "storage-error", error });
         return false;
       }
       if (!recovered.acquired) {
         if (recovered.reason === "missing-lease") {
-          this.failure = { reason: "missing-lease" };
+          this.fail(conversationId, { reason: "missing-lease" });
           return false;
         }
-        this.failure = { reason: "remote-lease", lease: recovered.conflict };
+        this.fail(conversationId, { reason: "remote-lease", lease: recovered.conflict });
         return false;
       }
       if (recovered.lease.token !== local.authority.token) {
@@ -181,7 +184,7 @@ export class ConversationLeaseCoordinator {
       } else {
         local.kind = recovered.lease.kind;
       }
-      this.failure = undefined;
+      this.failures.delete(conversationId);
       return true;
     } finally {
       this.acquiring.delete(conversationId);
@@ -210,7 +213,13 @@ export class ConversationLeaseCoordinator {
     return this.repository.release(conversationId, authority);
   }
 
-  leaseFailure(): ConversationLeaseFailure | undefined {
-    return this.failure;
+  leaseFailure(conversationId?: ConversationId): ConversationLeaseFailure | undefined {
+    const key = conversationId ?? this.lastFailedConversationId;
+    return key === undefined ? undefined : this.failures.get(key);
+  }
+
+  private fail(conversationId: ConversationId, failure: ConversationLeaseFailure): void {
+    this.failures.set(conversationId, failure);
+    this.lastFailedConversationId = conversationId;
   }
 }

@@ -15,10 +15,22 @@ interface HighlightRegistry {
 
 type HighlightFactory = (...ranges: Range[]) => unknown;
 
-/** Wrap only selected text leaves; extracting a cross-element Range clones host ancestors. */
-function wrapTextRange(range: Range, createMark: () => HTMLElement): HTMLElement[] {
+interface WrapResult {
+  marks: HTMLElement[];
+  /** False when the range no longer intersects live text, so nothing was wrapped. */
+  resolved: boolean;
+}
+
+/**
+ * Wrap only selected text leaves; extracting a cross-element Range clones host ancestors.
+ *
+ * Ranges are computed up front by the callers, and wrapping an earlier record detaches the text
+ * nodes a later record points at, so an empty result is a real outcome rather than a no-op: the
+ * caller must surface it instead of dropping the record silently.
+ */
+function wrapTextRange(range: Range, createMark: () => HTMLElement): WrapResult {
   const document = range.startContainer.ownerDocument;
-  if (!document || range.collapsed) return [];
+  if (!document || range.collapsed) return { marks: [], resolved: false };
   const root = range.commonAncestorContainer;
   const nodes: Text[] = [];
   if (root.nodeType === Node.TEXT_NODE) nodes.push(root as Text);
@@ -44,7 +56,17 @@ function wrapTextRange(range: Range, createMark: () => HTMLElement): HTMLElement
     mark.append(selected);
     marks.unshift(mark);
   }
-  return marks;
+  return { marks, resolved: marks.length > 0 };
+}
+
+/**
+ * Unwrap a highlight without normalizing the parent: normalize() merges the host's own adjacent
+ * text nodes, which invalidates references the page framework still holds.
+ */
+function unwrapMark(mark: HTMLElement): void {
+  const parent = mark.parentNode;
+  if (!parent) return;
+  mark.replaceWith(...mark.childNodes);
 }
 
 const colors: AnnotationColor[] = ["yellow", "pink", "red", "blue", "green"];
@@ -62,11 +84,7 @@ export class ResearchAnchorRenderer {
     const existing = [
       ...(scope?.querySelectorAll<HTMLElement>("mark[data-web-assist-research]") ?? []),
     ].filter((mark) => mark.dataset.webAssistResearch === id);
-    for (const mark of existing) {
-      const parent = mark.parentNode;
-      mark.replaceWith(...mark.childNodes);
-      parent?.normalize();
-    }
+    for (const mark of existing) unwrapMark(mark);
   }
 
   render(records: readonly ResearchAnchorRecord[], root: Node): ResearchAnchorRecord[] {
@@ -84,7 +102,7 @@ export class ResearchAnchorRenderer {
     );
     for (const { record, range } of resolved) {
       try {
-        const mark = document.createElement("mark");
+        const mark = (root.ownerDocument ?? document).createElement("mark");
         const pending =
           (record.kind === "translation" || record.kind === "explanation") &&
           (record.model === "pending" || record.content?.startsWith("正在"));
@@ -96,7 +114,12 @@ export class ResearchAnchorRenderer {
             : record.kind === "explanation"
               ? "解释（点击查看）"
               : "Inline 对话（点击继续）";
-        this.marks.push(...wrapTextRange(range, () => mark.cloneNode(false) as HTMLElement));
+        const wrapped = wrapTextRange(range, () => mark.cloneNode(false) as HTMLElement);
+        if (!wrapped.resolved) {
+          unresolved.push(record);
+          continue;
+        }
+        this.marks.push(...wrapped.marks);
       } catch {
         unresolved.push(record);
       }
@@ -105,12 +128,7 @@ export class ResearchAnchorRenderer {
   }
 
   clear(): void {
-    for (const mark of this.marks.splice(0)) {
-      const parent = mark.parentNode;
-      if (!parent) continue;
-      mark.replaceWith(...mark.childNodes);
-      parent.normalize();
-    }
+    for (const mark of this.marks.splice(0)) unwrapMark(mark);
   }
 }
 
@@ -164,9 +182,14 @@ export class MarkAnnotationRenderer implements BrowserAnnotationRenderer {
     );
     for (const { annotation, range } of resolved) {
       try {
-        const mark = document.createElement("mark");
+        const mark = (root.ownerDocument ?? document).createElement("mark");
         mark.dataset.webAssistHighlight = annotation.color;
-        this.marks.push(...wrapTextRange(range, () => mark.cloneNode(false) as HTMLElement));
+        const wrapped = wrapTextRange(range, () => mark.cloneNode(false) as HTMLElement);
+        if (!wrapped.resolved) {
+          unresolved.push(annotation);
+          continue;
+        }
+        this.marks.push(...wrapped.marks);
       } catch {
         unresolved.push(annotation);
       }
@@ -175,15 +198,14 @@ export class MarkAnnotationRenderer implements BrowserAnnotationRenderer {
   }
 
   clear(): void {
-    for (const mark of this.marks.splice(0)) {
-      const parent = mark.parentNode;
-      if (!parent) continue;
-      mark.replaceWith(...mark.childNodes);
-      parent.normalize();
-    }
+    for (const mark of this.marks.splice(0)) unwrapMark(mark);
   }
 }
 
+/**
+ * The CSS Highlight path only paints ranges and never mutates host text nodes, so it is the default
+ * whenever the platform supports it; the mark wrapper rewrites the host DOM and is the fallback.
+ */
 export function createBrowserAnnotationRenderer(
   engine: "mark" | "highlight" = "highlight",
 ): BrowserAnnotationRenderer {
@@ -1378,9 +1400,13 @@ export class PageAnnotationRenderer {
           mark.style.borderBottom = `2px dotted ${color}`;
           mark.title = record.content?.title ?? record.content?.sections?.[0]?.markdown ?? "";
         }
-        const marks = wrapTextRange(range, () => mark.cloneNode(false) as HTMLElement);
-        this.marks.push(...marks);
-        for (const fragment of marks) this.attachInteractions(fragment, record);
+        const wrapped = wrapTextRange(range, () => mark.cloneNode(false) as HTMLElement);
+        if (!wrapped.resolved) {
+          results.push({ id: record.id, status: "unresolved", reason: "range_render_failed" });
+          continue;
+        }
+        this.marks.push(...wrapped.marks);
+        for (const fragment of wrapped.marks) this.attachInteractions(fragment, record);
         results.push({ id: record.id, status: "rendered" });
       } catch {
         results.push({ id: record.id, status: "unresolved", reason: "range_render_failed" });
@@ -1421,12 +1447,7 @@ export class PageAnnotationRenderer {
     this.records.clear();
     this.renderedIds.clear();
     this.unresolvedIds.clear();
-    for (const mark of this.marks.splice(0)) {
-      const parent = mark.parentNode;
-      if (!parent) continue;
-      mark.replaceWith(...mark.childNodes);
-      parent.normalize();
-    }
+    for (const mark of this.marks.splice(0)) unwrapMark(mark);
     for (const [element, previous] of this.outlined) {
       if (previous.marker === null) delete element.dataset.webAssistAnnotationV3;
       else element.setAttribute("data-web-assist-annotation-v3", previous.marker);

@@ -43,7 +43,10 @@ export async function registerFetchFileRoutes(
     async (request) => {
       try {
         return FileReadResponseSchema.parse(
-          await context.getTenant(request).files.read(request.body.path),
+          await context.getTenant(request).files.read(request.body.path, {
+            ...(request.body.offset === undefined ? {} : { offset: request.body.offset }),
+            ...(request.body.length === undefined ? {} : { length: request.body.length }),
+          }),
         );
       } catch (error) {
         if (error instanceof AppError) throw error;

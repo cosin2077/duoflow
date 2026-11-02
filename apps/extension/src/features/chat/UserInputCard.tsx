@@ -63,6 +63,13 @@ export function UserInputCard({
     id = useId();
   const valuesRef = useRef(values);
   const persistRef = useRef<() => void>(() => undefined);
+  const storedValidation = useRef<
+    | {
+        key: string;
+        result: ReturnType<typeof validateUserInputValues>;
+      }
+    | undefined
+  >(undefined);
   valuesRef.current = values;
   useEffect(() => {
     if (original.id === latest.current.id && original.revision < latest.current.revision) return;
@@ -270,12 +277,21 @@ export function UserInputCard({
     if (request.kind !== "card" || !pending || !onChange) return;
     const ordinary = request.spec.fields.filter((f) => f.type !== "password");
     const draft = validateUserInputValues(ordinary, values, true);
-    const stored = validateUserInputValues(ordinary, latest.current.values, true);
-    if (!draft.ok || (stored.ok && JSON.stringify(draft.values) === JSON.stringify(stored.values)))
-      return;
-    const timer = window.setTimeout(() => persistRef.current(), 200);
+    if (!draft.ok) return;
+    // The stored side only changes when the request does, so its O(fields) validation is cached
+    // across keystrokes instead of re-running on every one of them.
+    const storedKey = `${request.revision}:${JSON.stringify(latest.current.values)}`;
+    const cached = storedValidation.current;
+    const stored =
+      cached?.key === storedKey
+        ? cached.result
+        : validateUserInputValues(ordinary, latest.current.values, true);
+    storedValidation.current = { key: storedKey, result: stored };
+    if (stored.ok && JSON.stringify(draft.values) === JSON.stringify(stored.values)) return;
+    // Longer than a keystroke: the draft RPC returns a whole AgentSessionSnapshot per call.
+    const timer = window.setTimeout(() => persistRef.current(), 500);
     return () => window.clearTimeout(timer);
-  }, [values, pending, onChange, request.kind, request.spec.fields]);
+  }, [values, pending, onChange, request.kind, request.revision, request.spec.fields]);
   const disabled = busy || (!pending && !filling) || !onChange;
   return (
     <section className="wa-user-input-card" aria-label={request.spec.title}>

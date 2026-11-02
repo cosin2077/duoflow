@@ -58,7 +58,7 @@ export const RemoteTaskCreateSchema = z
       .int()
       .positive()
       .max(7 * 24 * 60 * 60_000)
-      .default(15 * 60_000),
+      .default(60 * 60_000),
   })
   .strict()
   .superRefine((value, context) => {
@@ -204,7 +204,6 @@ export const RemotePullRequestSchema = z
   .object({
     endpoint: RemoteEndpointSchema,
     registerOnly: z.boolean().optional(),
-    waitMs: z.number().int().min(0).max(25_000).default(0),
   })
   .strict();
 export type RemotePullRequest = z.infer<typeof RemotePullRequestSchema>;
@@ -235,8 +234,14 @@ export const RemoteEventRequestSchema = z
     executionToken: z.string().min(1).max(512),
     sequence: z.number().int().positive(),
     type: RemoteEventTypeSchema,
-    result: z.string().max(100_000).default(""),
-    error: z.string().max(100_000).default(""),
+    result: z
+      .string()
+      .max(64 * 1024)
+      .default(""),
+    error: z
+      .string()
+      .max(64 * 1024)
+      .default(""),
   })
   .strict();
 export type RemoteEventRequest = z.infer<typeof RemoteEventRequestSchema>;

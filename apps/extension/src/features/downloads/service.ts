@@ -225,11 +225,23 @@ function isTerminal(item: DownloadItem): boolean {
   return item.state === "complete" || item.state === "interrupted";
 }
 
+const MAX_FILENAME_LENGTH = 255;
+
+/**
+ * chrome.downloads treats "/" as a subdirectory, so path separators must be
+ * flattened rather than re-joined: a page-controlled filename could otherwise
+ * write outside the user's download folder. Control characters are stripped and
+ * the length cap counts code points, because slicing UTF-16 units can leave a
+ * lone surrogate behind.
+ */
 export function sanitizeDownloadFilename(filename: string): string {
-  const safe = filename
-    .split(/[\\/]/u)
-    .filter((segment) => segment !== "" && segment !== "." && segment !== "..")
-    .join("/")
-    .slice(0, 255);
-  return safe || "download";
+  const segments = filename
+    .split(/[\\/]+/u)
+    .map((segment) =>
+      // biome-ignore lint/suspicious/noControlCharactersInRegex: control chars are exactly what we strip.
+      segment.replace(/[\u0000-\u001f\u007f]/gu, "").trim(),
+    )
+    .filter((segment) => segment !== "" && segment !== "." && segment !== "..");
+  const safe = Array.from(segments.join("_")).slice(0, MAX_FILENAME_LENGTH).join("").trim();
+  return safe && safe !== "." && safe !== ".." ? safe : "download";
 }
