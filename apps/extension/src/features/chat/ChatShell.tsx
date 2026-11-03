@@ -623,8 +623,8 @@ export function ChatShell({
         <button
           type="button"
           className="wa-header-button"
-          aria-label="收起为迷你条"
-          title="收起为迷你条"
+          aria-label="最小化为迷你条"
+          title="最小化为迷你条"
           onClick={onSwitchToMiniHud}
         >
           <svg
