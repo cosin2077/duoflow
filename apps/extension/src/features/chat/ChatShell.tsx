@@ -10,7 +10,7 @@ import type {
   RuntimeTask,
   ToolCall,
 } from "@web-assist/contracts";
-import { ArrowRightLeft, FileJson } from "lucide-react";
+import { ArrowRightLeft, FileJson, Link2, LoaderCircle, PenLine } from "lucide-react";
 import {
   type PointerEventHandler,
   type ReactNode,
@@ -112,8 +112,15 @@ export interface ChatShellProps {
   onRetryEditor?: () => void | Promise<void>;
   /** Re-open the handoff port after it dropped (WA-057). */
   onReconnectEditor?: () => void | Promise<void>;
+  /** R7/P3: the read-only follow card's primary action names the surface it types on. */
   continueLabel?: string;
   onContinueElsewhere?: () => void;
+  /** R7/P3: owner-side action that hands typing over to the other surface. */
+  transferLabel?: string;
+  onTransferElsewhere?: (() => void) | undefined;
+  /** R7/P3: the other surface currently shows this conversation (sync-viewer chip). */
+  editorPeerOnline?: boolean;
+  onFocusPeer?: (() => void) | undefined;
   docked?: boolean;
   onToggleDocked?: () => void;
   maximized?: boolean;
@@ -242,6 +249,84 @@ function RunErrorBar({
   );
 }
 
+/**
+ * R7/P3: replaces the composer on the surface that does not own the draft. It is deliberately
+ * not dismissible — it is the only way back — and it carries no stop button, since stopping
+ * lives once in the progress row / composer.
+ */
+function FollowCard({
+  variant,
+  busy,
+  notice,
+  connectionLost,
+  continueLabel,
+  onContinue,
+  onRetry,
+  onReconnect,
+}: {
+  variant: "page" | "sidepanel";
+  busy: boolean;
+  notice?: string | undefined;
+  connectionLost: boolean;
+  continueLabel?: string | undefined;
+  onContinue?: (() => void) | undefined;
+  onRetry?: (() => void | Promise<void>) | undefined;
+  onReconnect?: (() => void | Promise<void>) | undefined;
+}) {
+  const otherSurface = variant === "page" ? "侧栏" : "网页面板";
+  const lost = connectionLost;
+  const title = lost
+    ? `与${otherSurface}的连接已断开`
+    : busy
+      ? "正在接管输入…"
+      : `正在${otherSurface}中输入`;
+  const description = lost
+    ? "草稿已保留在本地；重新连接后可以继续。"
+    : (notice ??
+      (busy ? "同步草稿与附件，通常不到 1 秒。" : "草稿会自动同步；回复与进度在这里实时显示。"));
+  const actionLabel = lost ? "重新连接" : continueLabel;
+  const action = lost ? onReconnect : onContinue;
+  return (
+    <section
+      className={`wa-handoff-card${lost ? " is-lost" : ""}`}
+      aria-label={title}
+      data-busy={busy || undefined}
+    >
+      <span className="wa-handoff-icon" aria-hidden="true">
+        {lost ? (
+          <Link2 size={16} />
+        ) : busy ? (
+          <LoaderCircle size={16} className="wa-handoff-spinner" />
+        ) : (
+          <PenLine size={16} />
+        )}
+      </span>
+      <div className="wa-handoff-copy">
+        <strong>{title}</strong>
+        <span>{description}</span>
+      </div>
+      <div className="wa-handoff-actions">
+        {onRetry ? (
+          <button type="button" className="is-secondary" onClick={() => void onRetry()}>
+            重试确认
+          </button>
+        ) : null}
+        {action && actionLabel ? (
+          <button
+            type="button"
+            className={lost ? "is-secondary" : "is-primary"}
+            disabled={busy && !lost}
+            onClick={() => void action()}
+          >
+            {lost ? null : <PenLine size={12} aria-hidden="true" />}
+            {actionLabel}
+          </button>
+        ) : null}
+      </div>
+    </section>
+  );
+}
+
 export function ChatShell({
   variant = "page",
   targetChip,
@@ -291,6 +376,10 @@ export function ChatShell({
   onReconnectEditor,
   continueLabel,
   onContinueElsewhere,
+  transferLabel,
+  onTransferElsewhere,
+  editorPeerOnline = false,
+  onFocusPeer,
   docked,
   onToggleDocked,
   maximized,
@@ -367,12 +456,6 @@ export function ChatShell({
   const [libraryCloseRequest, setLibraryCloseRequest] = useState(0);
   const [filesOpen, setFilesOpen] = useState(false);
   const [shortcutError, setShortcutError] = useState<string>();
-  const [handoffNoticeDismissed, setHandoffNoticeDismissed] = useState(false);
-  useEffect(() => {
-    if (conversationId || editorDisabled !== undefined) {
-      setHandoffNoticeDismissed(false);
-    }
-  }, [conversationId, editorDisabled]);
   const {
     view: draftView,
     error: draftLoadError,
@@ -441,6 +524,21 @@ export function ChatShell({
         }
       : undefined;
   const sidepanel = variant === "sidepanel";
+  // R7/P3: owner-side hint that the other surface is mirroring this conversation. It only
+  // exists while that surface is online and never replaces the composer.
+  const sidebarChip =
+    editorPeerOnline && !editorDisabled ? (
+      <button
+        type="button"
+        className="wa-sync-viewer-chip"
+        title="另一界面正在同步查看这个会话"
+        onClick={() => onFocusPeer?.()}
+        disabled={!onFocusPeer}
+      >
+        <span aria-hidden="true" className="wa-sync-viewer-dot" />
+        {sidepanel ? "页面同步查看中" : "侧栏同步查看中"}
+      </button>
+    ) : null;
   const actionsHost = useContext(SidePanelActionsContext);
   const displayTitle = sidepanel ? displayConversationTitle(title) : title;
   const newConversationButton = (
@@ -456,14 +554,14 @@ export function ChatShell({
   );
   const headerActions = (
     <div className="wa-header-actions">
-      {!sidepanel && onContinueElsewhere && continueLabel ? (
+      {!sidepanel && transferLabel && onTransferElsewhere ? (
         <button
           type="button"
           className="wa-header-button"
-          aria-label={continueLabel}
-          title={continueLabel}
+          aria-label={transferLabel}
+          title={transferLabel}
           disabled={editorBusy}
-          onClick={onContinueElsewhere}
+          onClick={onTransferElsewhere}
         >
           <ArrowRightLeft size={16} aria-hidden="true" />
         </button>
@@ -511,13 +609,13 @@ export function ChatShell({
       />
       {!sidepanel ? newConversationButton : null}
       <ActionMenu label="更多对话操作" inline={!sidepanel}>
-        {sidepanel && onContinueElsewhere && continueLabel ? (
+        {sidepanel && transferLabel && onTransferElsewhere ? (
           <button
             type="button"
-            aria-label={continueLabel}
-            title={continueLabel}
+            aria-label={transferLabel}
+            title={transferLabel}
             disabled={editorBusy}
-            onClick={onContinueElsewhere}
+            onClick={onTransferElsewhere}
           >
             <ArrowRightLeft size={16} aria-hidden="true" />
           </button>
@@ -733,44 +831,6 @@ export function ChatShell({
           ) : null}
         </div>
       ) : null}
-      {editorDisabled && !handoffNoticeDismissed ? (
-        <div className="wa-editor-handoff-notice" role="status">
-          <span>
-            {editorNotice ?? (editorBusy ? "正在保存草稿，请稍候…" : "草稿正在另一界面编辑。")}
-          </span>
-          {onRetryEditor ? (
-            <button type="button" onClick={() => void onRetryEditor()}>
-              重试确认
-            </button>
-          ) : null}
-          {onReconnectEditor ? (
-            <button type="button" onClick={() => void onReconnectEditor()}>
-              重新连接
-            </button>
-          ) : null}
-          {/* WA-057: the exit is not gated on `editorBusy`, so losing the handoff port can never
-              leave the surface with neither a composer nor a way out. */}
-          {onContinueElsewhere ? (
-            <button type="button" onClick={onContinueElsewhere}>
-              {continueLabel}
-            </button>
-          ) : null}
-          {onStop && active.includes(status) ? (
-            <button type="button" onClick={handleStopClick} disabled={stopping}>
-              停止任务
-            </button>
-          ) : null}
-          <button
-            type="button"
-            className="wa-header-button wa-notice-dismiss"
-            aria-label="收起提示"
-            title="收起提示"
-            onClick={() => setHandoffNoticeDismissed(true)}
-          >
-            <WebAssistIcon name="x" aria-hidden="true" />
-          </button>
-        </div>
-      ) : null}
       <MessageList
         onUserInputChange={onUserInputChange}
         conversationKey={conversationId}
@@ -789,6 +849,9 @@ export function ChatShell({
         searchTarget={searchTarget}
         streaming={active.includes(status)}
         stopping={stopping}
+        {...(editorDisabled && active.includes(status) && onStop
+          ? { onStop: handleStopClick }
+          : {})}
         activity={effectiveActivity}
         onOpenSettings={onOpenSettings}
         starterTemplates={starterTemplates}
@@ -933,6 +996,7 @@ export function ChatShell({
             placement="sidepanel"
           />
         ) : null}
+        {sidebarChip}
         <div hidden={editorDisabled || providerNotConfigured}>
           <MessageQueue
             stopped={status === "failed" || status === "aborted"}
@@ -1019,6 +1083,20 @@ export function ChatShell({
             ) : null}
           </div>
         </div>
+        {/* R7/P3: the read-only follow card replaces the composer in place (no X, no second
+            stop button). It is the only exit, so it must never disappear on its own. */}
+        {editorDisabled && !providerNotConfigured ? (
+          <FollowCard
+            variant={variant}
+            busy={editorBusy}
+            notice={editorNotice}
+            connectionLost={onReconnectEditor !== undefined}
+            continueLabel={continueLabel}
+            onContinue={onContinueElsewhere}
+            onRetry={onRetryEditor}
+            onReconnect={onReconnectEditor}
+          />
+        ) : null}
       </div>
     </section>
   );

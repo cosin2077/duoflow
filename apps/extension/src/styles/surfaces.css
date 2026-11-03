@@ -4303,6 +4303,138 @@ input:focus-visible,
   place-items: center;
   border-radius: var(--wa-radius-sm);
 }
+/* R7/P3: read-only follow card replaces the composer on the non-owner surface. It is the only
+   way back to typing, so it is never dismissible and carries no stop button. */
+.wa-handoff-card {
+  display: grid;
+  grid-template-columns: 32px minmax(0, 1fr) auto;
+  column-gap: 10px;
+  align-items: center;
+  min-width: 0;
+  margin: 8px 12px 12px;
+  padding: 12px;
+  border: 1px solid var(--wa-line);
+  border-radius: var(--wa-radius-lg);
+  background: var(--wa-surface);
+  box-shadow: var(--wa-toast-shadow);
+  font-size: var(--wa-font-sm);
+  line-height: 18px;
+  color: var(--wa-ink);
+}
+.wa-handoff-icon {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: var(--wa-radius-sm);
+  background: var(--wa-accent-soft);
+  color: var(--wa-accent);
+}
+.wa-handoff-card.is-lost .wa-handoff-icon {
+  background: var(--wa-warning);
+  color: var(--wa-warning-icon);
+}
+.wa-handoff-spinner {
+  animation: wa-handoff-spin 900ms linear infinite;
+}
+@keyframes wa-handoff-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+.wa-handoff-copy {
+  min-width: 0;
+}
+.wa-handoff-copy strong {
+  display: block;
+  font-size: var(--wa-font-sm);
+  font-weight: 600;
+  color: var(--wa-ink);
+}
+.wa-handoff-copy span {
+  display: block;
+  font-size: var(--wa-font-xs);
+  line-height: 17px;
+  color: var(--wa-ink-soft);
+  overflow-wrap: anywhere;
+}
+.wa-handoff-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 6px;
+}
+.wa-handoff-actions button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 30px;
+  padding: 0 12px;
+  border-radius: var(--wa-radius-md);
+  font-size: var(--wa-font-xs);
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.wa-handoff-actions button.is-primary {
+  border: 0;
+  background: var(--wa-accent);
+  color: var(--wa-on-accent);
+}
+.wa-handoff-actions button.is-primary:hover:not(:disabled) {
+  background: var(--wa-accent-strong);
+}
+.wa-handoff-actions button.is-secondary {
+  border: 1px solid var(--wa-line);
+  background: var(--wa-surface);
+  color: var(--wa-ink);
+}
+.wa-handoff-actions button:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+.wa-handoff-actions button:focus-visible {
+  outline: var(--wa-focus-ring);
+  outline-offset: 2px;
+}
+/* Under 360px the button wraps under the copy instead of squeezing two lines into a sliver. */
+@container (max-width: 359px) {
+  .wa-handoff-card {
+    grid-template-columns: 32px minmax(0, 1fr);
+  }
+  .wa-handoff-actions {
+    grid-column: 1 / -1;
+    margin-top: 4px;
+  }
+}
+.wa-sync-viewer-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 24px;
+  margin: 0 0 6px 2px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: var(--wa-radius-pill);
+  background: var(--wa-fill);
+  color: var(--wa-ink-soft);
+  font-size: var(--wa-font-2xs);
+  white-space: nowrap;
+  cursor: pointer;
+}
+.wa-sync-viewer-chip:disabled {
+  cursor: default;
+}
+.wa-sync-viewer-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: var(--wa-radius-round);
+  background: var(--wa-success);
+}
+.wa-sync-viewer-chip:focus-visible {
+  outline: var(--wa-focus-ring);
+  outline-offset: 2px;
+}
 .wa-target-retarget-urls {
   color: var(--wa-ink-soft);
   overflow-wrap: anywhere;
@@ -4373,7 +4505,9 @@ input:focus-visible,
 .wa-settings-options .wa-extension-master-card[data-enabled="true"] {
   border-color: #d9d4ff;
   background: linear-gradient(135deg, #f5f4ff 0%, #eef2ff 100%);
-  box-shadow: 0 1px 2px rgb(87 71 238 / 8%), 0 8px 24px rgb(87 71 238 / 8%);
+  box-shadow:
+    0 1px 2px rgb(87 71 238 / 8%),
+    0 8px 24px rgb(87 71 238 / 8%);
 }
 .wa-settings-options .wa-extension-master-card[data-enabled="false"] {
   background: #f8f9fc;

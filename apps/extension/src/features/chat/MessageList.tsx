@@ -14,6 +14,7 @@ import {
   Eye,
   Paperclip,
   Pencil,
+  Square,
   Volume2,
 } from "lucide-react";
 import {
@@ -291,6 +292,8 @@ export interface MessageListProps {
   searchTarget?: { messageId: CanonicalMessage["id"]; request: number } | undefined;
   streaming?: boolean | undefined;
   stopping?: boolean | undefined;
+  /** R7/P3: the only stop entry on a read-only follow surface (its composer is replaced). */
+  onStop?: (() => void) | undefined;
   activity?: ConversationActivityState | undefined;
 }
 
@@ -315,6 +318,7 @@ export function MessageList({
   searchTarget,
   streaming = false,
   stopping = false,
+  onStop,
   activity,
   compactionFeedback,
   onRetryCompact,
@@ -1040,6 +1044,18 @@ export function MessageList({
                       {progressElapsedLabel}{" "}
                       {formatConversationProgressElapsed(activityProjection.elapsedMs)}
                     </time>
+                  ) : null}
+                  {onStop ? (
+                    <button
+                      type="button"
+                      className="wa-conversation-progress-stop"
+                      aria-label="停止当前任务"
+                      title="停止当前任务"
+                      disabled={stopping}
+                      onClick={onStop}
+                    >
+                      <Square aria-hidden="true" size={11} fill="currentColor" />
+                    </button>
                   ) : null}
                 </li>
               ) : null}

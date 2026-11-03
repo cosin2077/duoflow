@@ -574,6 +574,35 @@
   flex: none;
   font-variant-numeric: tabular-nums;
 }
+/* R7/P3: the read-only follow surface has no composer, so the progress row carries the one stop. */
+.wa-conversation-progress-stop {
+  display: inline-flex;
+  width: 22px;
+  height: 22px;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  align-self: center;
+  margin-left: auto;
+  padding: 0;
+  border: 1px solid var(--wa-line);
+  border-radius: var(--wa-radius-round);
+  color: var(--wa-error-ink);
+  background: var(--wa-surface);
+  cursor: pointer;
+}
+.wa-conversation-progress-stop:hover:not(:disabled) {
+  border-color: var(--wa-error);
+  background: var(--wa-error-soft);
+}
+.wa-conversation-progress-stop:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+.wa-conversation-progress-stop:focus-visible {
+  outline: var(--wa-focus-ring);
+  outline-offset: 2px;
+}
 /* Waiting skeleton: a visible in-progress placeholder that yields once the reply arrives. */
 .wa-waiting-skeleton {
   display: grid;
