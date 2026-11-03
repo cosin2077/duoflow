@@ -193,9 +193,12 @@ test("the maximize shortcut never fires while typing in the composer", async ({
   const composer = panel.getByRole("combobox", { name: "给 Agent 的指令" });
   await composer.click();
   await composer.type("快捷键不应打断输入");
-  expect(await composer.evaluate((element) => element === element.getRootNode().activeElement)).toBe(
-    true,
-  );
+  expect(
+    await composer.evaluate((element) => {
+      const root = element.getRootNode();
+      return root instanceof ShadowRoot && root.activeElement === element;
+    }),
+  ).toBe(true);
 
   // A real key press inside a shadow-root textarea: the browser retargets `event.target`, so this
   // is exactly the path the unit test cannot reproduce.
@@ -224,9 +227,16 @@ test("mini, window and page maximum keep the same conversation, draft and readin
   await expect(panel.getByRole("heading", { name: "服务器概览", exact: true })).toBeVisible();
   const composer = panel.getByRole("combobox", { name: "给 Agent 的指令" });
   await composer.fill("保留这份草稿");
+  // P2 folds long answers by default; expand first so the conversation is actually scrollable
+  // and the reading position below has something to preserve.
+  await panel.getByRole("button", { name: "展开全文" }).click();
   const scroll = panel.locator(".wa-message-scroll");
+  // P2 keeps following the newest content while it streams, which snaps a wheel-up back to the
+  // bottom. Pin an explicit mid-document position instead of relying on the wheel.
+  await scroll.evaluate((element) => {
+    element.scrollTop = Math.floor((element.scrollHeight - element.clientHeight) / 2);
+  });
   await scroll.hover();
-  await page.mouse.wheel(0, -500);
   await expect.poll(() => scroll.evaluate((el) => el.scrollTop)).toBeGreaterThan(0);
   const scrollTop = await scroll.evaluate((el) => el.scrollTop);
   const title = await panel.locator(".wa-chat-header h1").textContent();
@@ -268,7 +278,10 @@ test("mini, window and page maximum keep the same conversation, draft and readin
   await expect.poll(() => scroll.evaluate((el) => el.scrollTop)).toBeCloseTo(scrollTop, 0);
   await panel.locator(".wa-chat-header h1").dblclick();
   await expect(panel).toHaveClass(/is-maximized/);
-  await composer.press("Alt+Shift+M");
+  // The shortcut is deliberately inert while a text field has focus, so blur the composer first.
+  await composer.blur();
+  await panel.locator(".wa-chat-header h1").click();
+  await page.keyboard.press("Alt+Shift+M");
   await expect(panel).not.toHaveClass(/is-maximized/);
   await page.reload();
   await page.getByRole("button", { name: "打开 Web Assist" }).click();

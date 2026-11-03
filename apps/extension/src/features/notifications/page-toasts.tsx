@@ -1,6 +1,14 @@
 import type { AgentRun, RunEventType } from "@web-assist/contracts";
 import { CircleCheck, CircleX, Info, LoaderCircle, TriangleAlert, X } from "lucide-react";
-import { useCallback, useEffect, useRef, useState } from "react";
+import {
+  type CSSProperties,
+  type ReactNode,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 
 export interface ToastAction {
   label: string;
@@ -13,6 +21,7 @@ export interface PageToast {
   key?: string;
   kind: "success" | "info" | "warning" | "error" | "loading";
   title: string;
+  description?: string;
   persistent?: boolean;
   durationMs?: number;
   action?: ToastAction;
@@ -21,7 +30,11 @@ export interface PageToast {
 
 export type Toast = PageToast;
 export type ToastInput = Omit<PageToast, "id"> & { id?: string };
-export type ToastPlacement = "sidepanel" | "page" | "settings";
+export type ToastPlacement = "sidepanel" | "page" | "page-panel" | "page-mini" | "settings";
+/** P3 can share this routing without changing notification ownership/deduplication. */
+export function resolvePageToastPlacement(panelOpen: boolean, miniOpen: boolean): ToastPlacement {
+  return panelOpen ? "page-panel" : miniOpen ? "page-mini" : "page";
+}
 const toastLimit = 3;
 
 export function upsertToast(current: readonly Toast[], input: ToastInput): Toast[] {
@@ -100,127 +113,164 @@ function ToastIcon({ kind }: { kind: Toast["kind"] }) {
   return <CircleX {...props} />;
 }
 
+function toastDuration(toast: Toast): number {
+  // A warning carrying an action is a decision request: it must survive until
+  // the user acts, so it stays resident like errors and loading rows.
+  if (
+    toast.persistent ||
+    toast.kind === "error" ||
+    toast.kind === "loading" ||
+    (toast.kind === "warning" && toast.action)
+  )
+    return 0;
+  return Math.max(
+    0,
+    toast.durationMs ?? (toast.kind === "success" ? 3000 : toast.kind === "warning" ? 6000 : 4000),
+  );
+}
+
 function ToastItem({
   toast,
   onDismiss,
   paused,
   leaving,
+  remaining,
+  clockRevision,
 }: {
   toast: Toast;
   onDismiss(id: string): void;
   paused: boolean;
   leaving: boolean;
+  remaining: number;
+  clockRevision: number;
 }) {
-  const duration =
-    toast.persistent ||
-    toast.kind === "error" ||
-    toast.kind === "loading" ||
-    (toast.kind === "warning" && toast.action)
-      ? 0
-      : Math.max(
-          0,
-          toast.durationMs ??
-            (toast.kind === "success" ? 3000 : toast.kind === "warning" ? 6000 : 4000),
-        );
-  const remaining = useRef(duration);
-  const started = useRef(0);
-  const timer = useRef<number | undefined>(undefined);
+  const duration = toastDuration(toast);
   const [actionPending, setActionPending] = useState(false);
   const [actionError, setActionError] = useState<string>();
-  const currentTitle = actionError ?? toast.title;
-  const [multiline, setMultiline] = useState(false);
+  const previous = useRef(toast);
+  const [outgoing, setOutgoing] = useState<string>();
   const [updating, setUpdating] = useState(false);
-  const titleRef = useRef<HTMLElement>(null);
-  const previous = useRef({ kind: toast.kind, title: toast.title });
-  const stop = useCallback(() => {
-    if (timer.current === undefined) return;
-    window.clearTimeout(timer.current);
-    timer.current = undefined;
-    remaining.current = Math.max(1500, remaining.current - (performance.now() - started.current));
-  }, []);
-  const start = useCallback(() => {
-    if (duration === 0 || paused || timer.current !== undefined) return;
-    started.current = performance.now();
-    timer.current = window.setTimeout(() => onDismiss(toast.id), remaining.current);
-  }, [duration, onDismiss, paused, toast.id]);
   useEffect(() => {
-    remaining.current = duration;
-    return () => {
-      if (timer.current !== undefined) window.clearTimeout(timer.current);
-      timer.current = undefined;
-    };
-  }, [duration]);
-  useEffect(() => {
-    if (paused) stop();
-    else start();
-  }, [paused, start, stop]);
-  useEffect(() => {
-    const title = titleRef.current;
-    if (!title || title.textContent !== currentTitle) return;
-    const measure = () => setMultiline(title.clientHeight > 20);
-    measure();
-    if (typeof ResizeObserver === "undefined") {
-      window.addEventListener("resize", measure);
-      return () => window.removeEventListener("resize", measure);
-    }
-    const observer = new ResizeObserver(measure);
-    observer.observe(title);
-    return () => observer.disconnect();
-  }, [currentTitle]);
-  useEffect(() => {
-    if (previous.current.kind === toast.kind && previous.current.title === toast.title) return;
-    previous.current = { kind: toast.kind, title: toast.title };
+    if (previous.current === toast) return;
+    setOutgoing(previous.current.title);
+    previous.current = toast;
+    setActionError(undefined);
     setUpdating(true);
     const timeout = window.setTimeout(() => setUpdating(false), 120);
     return () => window.clearTimeout(timeout);
-  }, [toast.kind, toast.title]);
+  }, [toast]);
   return (
     <div
       data-toast-id={toast.id}
-      className={`wa-page-toast is-${toast.kind}${leaving ? " is-leaving" : ""}${updating ? " is-updating" : ""}${multiline ? " is-multiline" : ""}`}
-      role={toast.kind === "error" ? "alert" : "status"}
-      aria-live={toast.kind === "error" ? "assertive" : "polite"}
-      aria-busy={toast.kind === "loading" ? true : undefined}
       data-toast-key={toast.key}
+      className={`wa-page-toast is-${toast.kind}${leaving ? " is-leaving" : ""}`}
+      role={toast.kind === "error" || toast.kind === "warning" ? "alert" : "status"}
+      // role=alert already asserts its own live region; leaving it inheriting the
+      // polite viewport would announce the same message twice in some readers.
+      aria-live={toast.kind === "error" || toast.kind === "warning" ? "off" : undefined}
+      aria-busy={toast.kind === "loading" ? true : undefined}
     >
-      <span className="wa-page-toast-icon">
+      <span className={`wa-page-toast-icon${updating ? " is-updating" : ""}`}>
         <ToastIcon kind={toast.kind} />
       </span>
-      <div className="wa-page-toast-copy">
-        <strong ref={titleRef}>{currentTitle}</strong>
-        {toast.count && toast.count > 1 ? (
-          <span className="wa-page-toast-count">×{toast.count}</span>
+      <div className={`wa-page-toast-copy${updating ? " is-updating" : ""}`}>
+        {updating ? (
+          <span className="wa-page-toast-previous" aria-hidden="true">
+            {outgoing}
+          </span>
         ) : null}
+        <strong>
+          {actionError ?? toast.title}
+          {toast.count && toast.count > 1 ? (
+            <span className="wa-page-toast-count">×{toast.count}</span>
+          ) : null}
+        </strong>
+        {toast.description ? <small>{toast.description}</small> : null}
       </div>
-      {toast.action ? (
+      <div className="wa-page-toast-controls">
+        {toast.action ? (
+          <button
+            type="button"
+            className="wa-page-toast-action"
+            disabled={actionPending}
+            onClick={() => {
+              setActionPending(true);
+              setActionError(undefined);
+              void Promise.resolve()
+                .then(() => toast.action?.onClick())
+                .then(() => onDismiss(toast.id))
+                .catch((error: unknown) => {
+                  setActionPending(false);
+                  setActionError(
+                    `操作失败：${error instanceof Error ? error.message : "未知错误"}`.slice(
+                      0,
+                      240,
+                    ),
+                  );
+                });
+            }}
+          >
+            {toast.action.label}
+          </button>
+        ) : null}
         <button
           type="button"
-          className="wa-page-toast-action"
-          disabled={actionPending}
-          onClick={() => {
-            setActionPending(true);
-            setActionError(undefined);
-            void Promise.resolve(toast.action?.onClick())
-              .then(() => onDismiss(toast.id))
-              .catch((error: unknown) => {
-                setActionPending(false);
-                setActionError(
-                  `操作失败：${error instanceof Error ? error.message : "未知错误"}`.slice(0, 240),
-                );
-              });
-          }}
+          className="wa-page-toast-close"
+          aria-label={`关闭通知：${toast.title}`}
+          onClick={() => onDismiss(toast.id)}
         >
-          {toast.action.label}
+          <X aria-hidden="true" size={14} />
         </button>
+      </div>
+      {duration > 0 ? (
+        <span className="wa-page-toast-progress" aria-hidden="true">
+          <i
+            key={clockRevision}
+            style={
+              {
+                "--wa-toast-duration": `${duration}ms`,
+                "--wa-toast-elapsed": `-${duration - remaining}ms`,
+                animationPlayState: paused || leaving ? "paused" : "running",
+              } as CSSProperties
+            }
+          />
+        </span>
       ) : null}
-      <button
-        type="button"
-        className="wa-page-toast-close"
-        aria-label={`关闭通知：${toast.title}`}
-        onClick={() => onDismiss(toast.id)}
-      >
-        <X aria-hidden="true" size={14} />
-      </button>
+    </div>
+  );
+}
+
+function ToastRow({
+  leaving,
+  reducedMotion,
+  onExited,
+  children,
+}: {
+  leaving: boolean;
+  reducedMotion: boolean;
+  onExited(): void;
+  children: ReactNode;
+}) {
+  const [collapsing, setCollapsing] = useState(false);
+  const exitedRef = useRef(onExited);
+  exitedRef.current = onExited;
+  useEffect(() => {
+    if (!leaving) {
+      setCollapsing(false);
+      return;
+    }
+    const collapse = window.setTimeout(() => setCollapsing(true), reducedMotion ? 120 : 140);
+    const done = window.setTimeout(() => exitedRef.current(), reducedMotion ? 120 : 300);
+    return () => {
+      window.clearTimeout(collapse);
+      window.clearTimeout(done);
+    };
+  }, [leaving, reducedMotion]);
+  return (
+    <div className={`wa-page-toast-row${collapsing ? " is-collapsing" : ""}`}>
+      <div className="wa-page-toast-row-inner">
+        <div className="wa-page-toast-row-content">{children}</div>
+      </div>
     </div>
   );
 }
@@ -230,139 +280,335 @@ export function ToastViewport({
   onDismiss,
   onClear,
   placement = "page",
+  clock: sharedClock,
 }: {
   toasts: readonly Toast[];
   onDismiss(id: string): void;
   onClear?: () => void;
   placement?: ToastPlacement;
+  /** Keep the same clock when moving this viewport between page surfaces. */
+  clock?: WeakMap<Toast, number>;
 }) {
-  const [paused, setPaused] = useState(() => typeof document !== "undefined" && document.hidden);
+  const [localClock] = useState(() => new WeakMap<Toast, number>());
+  const clock = sharedClock ?? localClock;
+  const [hidden, setHidden] = useState(() => typeof document !== "undefined" && document.hidden);
+  const [hovered, setHovered] = useState(false);
+  const [focused, setFocused] = useState(false);
+  const [reducedMotion, setReducedMotion] = useState(
+    () => window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false,
+  );
+  const [rows, setRows] = useState(() => toasts.slice(-toastLimit));
+  const [dismissed, setDismissed] = useState<Set<string>>(() => new Set());
+  const dismissedRef = useRef(dismissed);
+  const toastsRef = useRef(toasts);
+  toastsRef.current = toasts;
+  const dismissCallback = useRef(onDismiss);
+  dismissCallback.current = onDismiss;
+  const [clockRevision, setClockRevision] = useState(0);
+  const [collapsed, setCollapsed] = useState(Math.max(0, toasts.length - toastLimit));
   const focusOrigin = useRef<HTMLElement | null>(null);
   const viewportRef = useRef<HTMLElement>(null);
-  const restoreFocus = useCallback(() => {
-    const origin = focusOrigin.current;
-    if (origin && origin !== document.body && origin.isConnected) {
-      origin.focus();
+  const [anchorStyle, setAnchorStyle] = useState<CSSProperties>();
+  const mounted = rows.length > 0 || toasts.length > 0;
+  // D4's bottom-right stack shares the launcher's default corner. Keep the
+  // launcher reachable without changing its persisted drag position.
+  // Coupling note: ".wa-fab-anchor" and its "--wa-toast-fab-shift" variable are
+  // the contract with the page launcher (PageAgentFab). Renaming either class
+  // silently disables the avoidance, so both sides must move together.
+  useLayoutEffect(() => {
+    if (placement !== "page" || !mounted) return;
+    const viewport = viewportRef.current;
+    const root = viewport?.getRootNode() as ParentNode | undefined;
+    const launcher = root?.querySelector<HTMLElement>(".wa-fab-anchor");
+    if (!viewport || !launcher) return;
+    const measure = () => {
+      if (!launcher.offsetHeight) return;
+      const stack = viewport.getBoundingClientRect();
+      const fab = launcher.getBoundingClientRect();
+      const previousShift =
+        Number.parseFloat(launcher.style.getPropertyValue("--wa-toast-fab-shift")) || 0;
+      const baseTop = launcher.offsetTop;
+      const overlaps =
+        stack.left < fab.right &&
+        stack.right > fab.left &&
+        stack.top < baseTop + fab.height &&
+        stack.bottom > baseTop;
+      const shift = overlaps ? Math.min(0, Math.max(16, stack.top - 12 - fab.height) - baseTop) : 0;
+      if (Math.abs(shift - previousShift) > 0.1)
+        launcher.style.setProperty("--wa-toast-fab-shift", `${shift}px`);
+    };
+    measure();
+    const size = typeof ResizeObserver === "undefined" ? undefined : new ResizeObserver(measure);
+    size?.observe(viewport);
+    const position = new MutationObserver(measure);
+    position.observe(launcher, { attributes: true, attributeFilter: ["style"] });
+    window.addEventListener("resize", measure);
+    return () => {
+      size?.disconnect();
+      position.disconnect();
+      window.removeEventListener("resize", measure);
+      launcher.style.removeProperty("--wa-toast-fab-shift");
+    };
+  }, [placement, mounted]);
+  useLayoutEffect(() => {
+    if ((placement !== "page-mini" && placement !== "page-panel") || !mounted) {
+      setAnchorStyle(undefined);
       return;
     }
-    const root = viewportRef.current?.getRootNode();
-    const scope = root instanceof ShadowRoot ? root : document;
-    [
-      ...scope.querySelectorAll<HTMLElement>(
-        "#wa-agent-composer:not(:disabled), .wa-chat-composer textarea:not(:disabled), .wa-fab:not(:disabled), .wa-settings-header button:not(:disabled), button:not(:disabled)",
-      ),
-    ]
-      .find((element) => !viewportRef.current?.contains(element))
-      ?.focus();
-  }, []);
-  const [leavingIds, setLeavingIds] = useState<Set<string>>(() => new Set());
-  const dismiss = useCallback(
-    (id: string) => {
-      if (leavingIds.has(id)) return;
-      setLeavingIds((current) => new Set(current).add(id));
-      window.setTimeout(() => {
-        const active = document.activeElement;
-        const activeToast =
-          active instanceof Element
-            ? active.closest<HTMLElement>(`[data-toast-id="${CSS.escape(id)}"]`)
-            : null;
-        const rows = [
-          ...(activeToast?.parentElement?.parentElement?.parentElement?.querySelectorAll<HTMLElement>(
-            ".wa-page-toast-close",
-          ) ?? []),
-        ];
-        const neighbor = rows.find(
-          (button) => button.closest("[data-toast-id]")?.getAttribute("data-toast-id") !== id,
-        );
-        if (neighbor) neighbor.focus();
-        else if (activeToast?.contains(active)) restoreFocus();
-        onDismiss(id);
-      }, 280);
-    },
-    [leavingIds, onDismiss, restoreFocus],
-  );
-  const clearAll = useCallback(() => {
-    if (onClear) {
-      onClear();
-      restoreFocus();
-      return;
-    }
-    for (const toast of toasts) dismiss(toast.id);
-  }, [dismiss, onClear, restoreFocus, toasts]);
-  const visible = toasts.slice(-toastLimit);
-  const collapsed = Math.max(0, toasts.length - toastLimit);
-  useEffect(() => {
-    const update = () => setPaused(document.hidden);
-    document.addEventListener("visibilitychange", update);
-    return () => document.removeEventListener("visibilitychange", update);
-  }, []);
-  useEffect(() => {
-    if (!toasts.length) return;
-    const onKey = (event: KeyboardEvent) => {
-      if (event.defaultPrevented) return;
-      if (event.key !== "Escape") return;
-      const target = event.target;
-      if (!(target instanceof Node) || !viewportRef.current?.contains(target)) return;
-      if (collapsed > 0) {
-        if (!(target instanceof Element) || !target.closest(".wa-page-toast-more")) return;
-        clearAll();
+    const viewport = viewportRef.current;
+    const root = viewport?.getRootNode() as ParentNode | undefined;
+    const anchor = viewport?.parentElement;
+    const scope =
+      placement === "page-mini"
+        ? root?.querySelector(".mini-composer")
+        : anchor?.closest(".wa-chat-composer-slot");
+    if (!scope || !anchor) return;
+    const measure = () => {
+      const target = placement === "page-mini" ? scope : scope.querySelector(".wa-composer-card");
+      const rect = target?.getBoundingClientRect();
+      if (!rect?.width || !rect.height) {
+        setAnchorStyle(undefined);
         return;
       }
-      const targetToast =
-        target instanceof Element ? target.closest<HTMLElement>("[data-toast-id]") : null;
-      const current =
-        toasts.find((toast) => toast.id === targetToast?.dataset.toastId) ??
-        toasts[toasts.length - 1];
-      if (current) dismiss(current.id);
+      const next: CSSProperties =
+        placement === "page-mini"
+          ? { bottom: window.innerHeight - rect.top + 12 }
+          : (() => {
+              const panel = scope.closest<HTMLElement>(".wa-page-panel");
+              const bounds = panel?.getBoundingClientRect();
+              const scaleX = panel && bounds ? bounds.width / panel.offsetWidth || 1 : 1;
+              const scaleY = panel && bounds ? bounds.height / panel.offsetHeight || 1 : 1;
+              return {
+                left: (rect.left - anchor.getBoundingClientRect().left) / scaleX,
+                width: rect.width / scaleX,
+                right: "auto",
+                bottom: (anchor.getBoundingClientRect().top - rect.top) / scaleY + 4,
+              };
+            })();
+      setAnchorStyle((current) =>
+        current?.left === next.left &&
+        current?.width === next.width &&
+        current?.bottom === next.bottom
+          ? current
+          : next,
+      );
     };
-    document.addEventListener("keydown", onKey);
-    return () => document.removeEventListener("keydown", onKey);
-  }, [collapsed, clearAll, dismiss, toasts]);
-  if (!toasts.length) return null;
+    measure();
+    const size = typeof ResizeObserver === "undefined" ? undefined : new ResizeObserver(measure);
+    size?.observe(scope);
+    const position = new MutationObserver(measure);
+    position.observe(scope, {
+      attributes: true,
+      attributeFilter: ["style", "hidden"],
+      childList: true,
+      subtree: true,
+    });
+    window.addEventListener("resize", measure);
+    return () => {
+      size?.disconnect();
+      position.disconnect();
+      window.removeEventListener("resize", measure);
+    };
+  }, [placement, mounted]);
+  const visible = toasts.filter((toast) => !dismissed.has(toast.id)).slice(-toastLimit);
+  const desiredIds = new Set(visible.map((toast) => toast.id));
+  const overflowing = rows.some((row) => !desiredIds.has(row.id));
+  // biome-ignore lint/correctness/useExhaustiveDependencies: concurrent exits can change row identity without changing count; refill from current state after each commit.
+  useEffect(() => {
+    const desired = toasts.filter((toast) => !dismissed.has(toast.id)).slice(-toastLimit);
+    setRows((current) => {
+      const next = current.map((row) => toasts.find((toast) => toast.id === row.id) ?? row);
+      for (const toast of desired) {
+        if (next.length >= toastLimit) break;
+        if (!next.some((row) => row.id === toast.id)) next.push(toast);
+      }
+      if (next.every((row) => desired.some((toast) => toast.id === row.id))) {
+        next.sort(
+          (a, b) =>
+            desired.findIndex((toast) => toast.id === a.id) -
+            desired.findIndex((toast) => toast.id === b.id),
+        );
+      }
+      return next.length === current.length && next.every((row, index) => row === current[index])
+        ? current
+        : next;
+    });
+    // Fold the countdown restart key into this dispatch so a changed toast set
+    // costs one commit instead of a second pass of its own.
+    if (desired.some((toast) => toastDuration(toast) > 0))
+      setClockRevision((current) => current + 1);
+  }, [toasts, dismissed, rows]);
+  useEffect(() => {
+    if (!overflowing)
+      setCollapsed(
+        Math.max(0, toasts.filter((toast) => !dismissed.has(toast.id)).length - toastLimit),
+      );
+  }, [toasts, overflowing, dismissed]);
+  useEffect(() => {
+    const update = () => setHidden(document.hidden);
+    document.addEventListener("visibilitychange", update);
+    const media = window.matchMedia?.("(prefers-reduced-motion: reduce)");
+    const change = () => setReducedMotion(media?.matches ?? false);
+    media?.addEventListener("change", change);
+    return () => {
+      document.removeEventListener("visibilitychange", update);
+      media?.removeEventListener("change", change);
+    };
+  }, []);
+  const dismiss = useCallback((id: string) => {
+    if (dismissedRef.current.has(id)) return;
+    const next = new Set(dismissedRef.current).add(id);
+    dismissedRef.current = next;
+    setDismissed(next);
+    dismissCallback.current(id);
+  }, []);
+  const paused = hidden || hovered || focused;
+  // Hidden overflow rows share the same lifetime as visible rows. The data is
+  // removed immediately; row snapshots alone remain for the complete exit.
+  useEffect(() => {
+    const entries = toasts.filter((toast) => !dismissed.has(toast.id) && toastDuration(toast) > 0);
+    for (const toast of entries) {
+      if (!clock.has(toast)) clock.set(toast, toastDuration(toast));
+    }
+    if (paused) return;
+    const started = performance.now();
+    const timers = entries.map((toast) => ({
+      toast,
+      remaining: clock.get(toast) ?? toastDuration(toast),
+      timer: window.setTimeout(() => dismiss(toast.id), clock.get(toast) ?? toastDuration(toast)),
+    }));
+    return () => {
+      const elapsed = performance.now() - started;
+      for (const entry of timers) {
+        window.clearTimeout(entry.timer);
+        clock.set(entry.toast, Math.max(0, entry.remaining - elapsed));
+      }
+    };
+  }, [toasts, dismissed, paused, clock, dismiss]);
+  const finish = (id: string) => {
+    const viewport = viewportRef.current;
+    const root = viewport?.getRootNode();
+    const scope = root instanceof ShadowRoot ? root : document;
+    const active = scope.activeElement;
+    const activeToast =
+      active instanceof Element ? active.closest<HTMLElement>("[data-toast-id]") : null;
+    // Never move focus unless the disappearing row actually owns it.
+    if (activeToast?.dataset.toastId === id) {
+      const neighbor = [
+        ...(viewport?.querySelectorAll<HTMLButtonElement>(
+          ".wa-page-toast:not(.is-leaving) .wa-page-toast-close",
+        ) ?? []),
+      ][0];
+      const fallback = [
+        ...scope.querySelectorAll<HTMLElement>(
+          "#wa-agent-composer:not(:disabled), .wa-chat-composer textarea:not(:disabled), .wa-fab:not(:disabled), button:not(:disabled)",
+        ),
+      ].find((element) => !viewport?.contains(element));
+      (
+        neighbor ??
+        (focusOrigin.current?.isConnected && focusOrigin.current !== document.body
+          ? focusOrigin.current
+          : fallback)
+      )?.focus();
+    }
+    // The exit is complete, so stop suppressing this id. Callers may reuse a
+    // stable id (e.g. settings:invalid) for a later event; keeping the id here
+    // would hide that new toast forever. Only drop it when the data layer has
+    // already removed it — a still-listed toast must stay suppressed, since
+    // self-healing while leaving would render it twice.
+    const stillListed = toastsRef.current.some((toast) => toast.id === id);
+    if (!stillListed && dismissedRef.current.has(id)) {
+      const next = new Set(dismissedRef.current);
+      next.delete(id);
+      dismissedRef.current = next;
+      setDismissed(next);
+    }
+    setRows((current) => current.filter((row) => row.id !== id));
+  };
+  const clearAll = () => {
+    if (onClear) onClear();
+    else for (const toast of toasts) onDismiss(toast.id);
+  };
+  if (!rows.length && !toasts.length) return null;
   return (
     <section
       ref={viewportRef}
       className={`wa-page-toasts wa-toast-placement-${placement}`}
+      style={anchorStyle}
       aria-label="通知"
-      onMouseEnter={() => setPaused(true)}
-      onMouseLeave={() => setPaused(document.hidden)}
+      aria-live="polite"
+      onMouseEnter={() => setHovered(true)}
+      onMouseLeave={() => setHovered(false)}
       onFocusCapture={(event) => {
-        if (!event.currentTarget.contains(event.relatedTarget as Node | null)) {
+        if (!event.currentTarget.contains(event.relatedTarget as Node | null))
           focusOrigin.current =
             event.relatedTarget instanceof HTMLElement ? event.relatedTarget : null;
-        }
-        setPaused(true);
+        setFocused(true);
       }}
       onBlurCapture={(event) => {
-        if (!event.currentTarget.contains(event.relatedTarget as Node | null))
-          setPaused(document.hidden);
+        if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setFocused(false);
+      }}
+      onKeyDown={(event) => {
+        if (event.defaultPrevented || event.key !== "Escape") return;
+        const latest = [...rows]
+          .reverse()
+          .find((toast) => !dismissed.has(toast.id) && desiredIds.has(toast.id));
+        if (latest) {
+          event.preventDefault();
+          event.stopPropagation();
+          dismiss(latest.id);
+        }
       }}
     >
-      {collapsed > 0 ? (
-        <div className="wa-page-toast-more">
-          <span>还有 {collapsed} 条通知</span>
-          <button type="button" onClick={clearAll}>
-            全部清除
-          </button>
-        </div>
-      ) : null}
-      {visible.map((toast) => (
-        <div
-          key={toast.id}
-          className={`wa-page-toast-row${leavingIds.has(toast.id) ? " is-leaving" : ""}`}
-        >
-          <div className="wa-page-toast-row-inner">
+      <ToastSummary count={collapsed} reducedMotion={reducedMotion} onClear={clearAll} />
+      {rows.map((toast) => {
+        const leaving = dismissed.has(toast.id) || !desiredIds.has(toast.id);
+        return (
+          <ToastRow
+            key={toast.id}
+            leaving={leaving}
+            reducedMotion={reducedMotion}
+            onExited={() => finish(toast.id)}
+          >
             <ToastItem
               toast={toast}
               onDismiss={dismiss}
-              paused={paused}
-              leaving={leavingIds.has(toast.id)}
+              paused={hidden || hovered || focused}
+              leaving={leaving}
+              remaining={clock.get(toast) ?? toastDuration(toast)}
+              clockRevision={clockRevision}
             />
-          </div>
-        </div>
-      ))}
+          </ToastRow>
+        );
+      })}
     </section>
   );
 }
 
 export const PageToastViewport = ToastViewport;
+
+function ToastSummary({
+  count,
+  reducedMotion,
+  onClear,
+}: {
+  count: number;
+  reducedMotion: boolean;
+  onClear(): void;
+}) {
+  const [shownCount, setShownCount] = useState(count);
+  useEffect(() => {
+    if (count > 0) setShownCount(count);
+  }, [count]);
+  if (!shownCount) return null;
+  return (
+    <ToastRow leaving={count === 0} reducedMotion={reducedMotion} onExited={() => setShownCount(0)}>
+      <div className={`wa-page-toast-more${count === 0 ? " is-leaving" : ""}`}>
+        <span>还有 {shownCount} 条通知</span>
+        <button type="button" onClick={onClear}>
+          全部清除
+        </button>
+      </div>
+    </ToastRow>
+  );
+}
