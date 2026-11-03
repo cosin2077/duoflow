@@ -992,6 +992,7 @@ describe("shared contracts", () => {
 
   it("uses the same canonical shortcut defaults for standalone domain parsing", () => {
     expect(ShortcutSettingsSchema.parse({})).toMatchObject({
+      maximizePanel: "alt+shift+m",
       panel: "a",
       translate: "alt+t",
       highlight: "alt+y",

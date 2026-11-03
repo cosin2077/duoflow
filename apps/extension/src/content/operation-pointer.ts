@@ -570,14 +570,16 @@ export function createAgentOperationPointer(
         if (below + statusHeight <= height - padding && below > top) top = below;
       }
     }
+    const protectedRects: DOMRect[] = [];
     for (const host of document.querySelectorAll<HTMLElement>("[data-web-assist-root]")) {
       const candidates =
         host.shadowRoot?.querySelectorAll<HTMLElement>(
-          ".wa-page-panel, .wa-fab, .wa-selection-toolbar, .wa-annotation-editor, .wa-inline-agent, .wa-xlate-card",
+          ".wa-page-panel, .mini-composer, .mini-answer, .wa-fab, .wa-selection-toolbar, .wa-annotation-editor, .wa-inline-agent, .wa-xlate-card",
         ) ?? [];
       for (const entry of candidates) {
         const rect = entry.getBoundingClientRect();
         if (!rect || !rect.width || !rect.height) continue;
+        protectedRects.push(rect);
         if (
           left < rect.right &&
           left + statusWidth > rect.left &&
@@ -594,6 +596,15 @@ export function createAgentOperationPointer(
     }
     status.style.setProperty("left", `${left}px`, "important");
     status.style.setProperty("top", `${top}px`, "important");
+    // A page-sized panel leaves no gutter for the independent status pill. Keep the
+    // operation cursor, but hide the pill while it cannot clear the panel (including its logo).
+    status.style.setProperty(
+      "visibility",
+      protectedRects.some((rect) => intersects(left, top, statusWidth, statusHeight, rect))
+        ? "hidden"
+        : "inherit",
+      "important",
+    );
   };
   window.addEventListener("resize", layoutStatus);
   // The panel can open or close while the pointer sits idle, which changes what the pointer must
@@ -616,7 +627,7 @@ export function createAgentOperationPointer(
             (record) =>
               record.type === "attributes" &&
               record.target instanceof HTMLElement &&
-              record.target.matches(".wa-page-panel"),
+              record.target.matches(".wa-page-panel, .mini-composer, .mini-answer"),
           );
           if (hasPanel === sawPanel && !panelChanged) return;
           sawPanel = hasPanel;

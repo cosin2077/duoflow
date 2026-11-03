@@ -26,9 +26,9 @@ test("WP8-B accessibility: all production buttons have an accessible name", () =
   assert.strictEqual(result.passed, true);
   assert.strictEqual(
     result.totalButtons,
-    // R-003 adds two explicitly named category scroll controls.
-    352,
-    "Expected exactly 352 buttons across src and entrypoints",
+    // R7 P1 adds a title-bar minimize button and a distinct Mini HUD maximize button.
+    354,
+    "Expected exactly 354 buttons across src and entrypoints",
   );
 });
 

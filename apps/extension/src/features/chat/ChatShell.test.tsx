@@ -3455,6 +3455,35 @@ describe("ChatShell", () => {
       expect(onClose).not.toHaveBeenCalled();
     });
 
+    it("keeps the outer panel open on Escape while maximized, but still clears a focused field", async () => {
+      const onClose = vi.fn();
+      const user = userEvent.setup();
+      render(
+        <div className="wa-page-panel is-maximized" role="dialog" aria-label="Web Assist 面板">
+          <DraftChatShell
+            messages={[]}
+            status="paused"
+            maximized
+            onClose={onClose}
+            onSend={() => undefined}
+          />
+        </div>,
+      );
+
+      // Maximized: Escape must not leave the page maximum (SPEC §2).
+      fireEvent.keyDown(screen.getByRole("button", { name: "新建会话" }), { key: "Escape" });
+      expect(onClose).not.toHaveBeenCalled();
+
+      // It still does its ordinary field-clearing job inside the maximized panel.
+      const composer = await screen.findByRole("combobox", { name: "给 Agent 的指令" });
+      await user.type(composer, "最大化下保留");
+      expect(composer).toHaveFocus();
+      fireEvent.keyDown(composer, { key: "Escape" });
+      expect(composer).not.toHaveFocus();
+      expect(onClose).not.toHaveBeenCalled();
+      expect(composer).toHaveValue("最大化下保留");
+    });
+
     it("does not close the outer panel on Escape when an inner dialog is open", async () => {
       const onClose = vi.fn();
       const runId = RunIdSchema.parse(createId("run"));

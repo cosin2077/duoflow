@@ -73,7 +73,7 @@ import {
 } from "../features/chat/editor-handoff-client";
 import { projectHistoryForDisplay } from "../features/chat/history-display";
 import {
-  calculateWidePanel,
+  calculatePageMaximized,
   clampLauncher,
   clampPanel,
   clampSheetDragHeight,
@@ -82,7 +82,9 @@ import {
   type LauncherPosition,
   mobileKeyboardPanelViewport,
   movePanel,
+  PANEL_RESIZE_DIRECTIONS,
   type PanelGeometry,
+  type ResizeDirection,
   resizePanel,
   resolveSheetDrag,
   SHEET_PEEK_VH,
@@ -195,6 +197,30 @@ function acceptsTextInput(target: EventTarget | null): boolean {
     target instanceof HTMLSelectElement ||
     (target instanceof HTMLElement &&
       (target.isContentEditable || Boolean(target.closest(".wa-root, [data-web-assist-root]"))))
+  );
+}
+
+/**
+ * Whether the keystroke belongs to a text field. Narrower than {@link acceptsTextInput}: it only
+ * covers real editable controls, so a shortcut still works while any button or panel chrome has
+ * focus. `acceptsTextInput` keeps its historical meaning for the panel-wide shortcuts.
+ *
+ * Inside a shadow tree the browser retargets `event.target` to the shadow host, so the composed
+ * path is checked first and the deep active element is the fallback. Without this the composer
+ * (which lives in the extension's shadow root) looked like untargeted page chrome.
+ */
+function isTextEntryTarget(event: KeyboardEvent): boolean {
+  const composed = event.composedPath?.()[0];
+  const candidates: (EventTarget | Element | null)[] = [
+    composed ?? null,
+    event.target,
+    typeof document === "undefined" ? null : deepActiveElement(document),
+  ];
+  return candidates.some(
+    (candidate) =>
+      candidate instanceof HTMLTextAreaElement ||
+      candidate instanceof HTMLInputElement ||
+      (candidate instanceof HTMLElement && candidate.isContentEditable),
   );
 }
 
@@ -353,6 +379,8 @@ interface PanelInteraction {
   pointerX: number;
   pointerY: number;
   panel: PanelGeometry;
+  direction?: ResizeDirection;
+  pointerId: number;
 }
 
 interface InlineAgentState {
@@ -669,7 +697,23 @@ export function PageAgentApp({
   const userUiMode = useRef<"full" | "mini" | undefined>(undefined);
   // Review: closing keeps the panel mounted for the exit animation before the real unmount.
   const [closing, setClosing] = useState(false);
+  const [panelRetained, setPanelRetained] = useState(false);
+  const [surfaceTransition, setSurfaceTransition] = useState<"full" | "mini">();
+  /** The page panel has already finished its entrance move in this mount. */
+  const [surfaceMounted, setSurfaceMounted] = useState(false);
+  useEffect(() => {
+    if (surfaceTransition) return;
+    if (open || closing) setSurfaceMounted(true);
+  }, [open, closing, surfaceTransition]);
+  useEffect(() => {
+    if (!surfaceTransition) return;
+    const timer = window.setTimeout(() => setSurfaceTransition(undefined), 160);
+    return () => window.clearTimeout(timer);
+  }, [surfaceTransition]);
+  const panelScroll = useRef<number | undefined>(undefined);
+  const windowPanelScroll = useRef<number | undefined>(undefined);
   const closePanel = useCallback(() => {
+    setPanelRetained(false);
     setOpen(false);
     setClosing(true);
     if (expandedForApprovalRef.current) {
@@ -757,6 +801,17 @@ export function PageAgentApp({
   );
   const [panelInteraction, setPanelInteraction] = useState<PanelInteraction>();
   const [panelMaximized, setPanelMaximized] = useState(false);
+  const panelModeChanged = useRef(false);
+  const [resizeBadgeVisible, setResizeBadgeVisible] = useState(false);
+  const resizing = panelInteraction?.kind === "resize";
+  useEffect(() => {
+    if (resizing) {
+      setResizeBadgeVisible(true);
+      return;
+    }
+    const timer = window.setTimeout(() => setResizeBadgeVisible(false), 160);
+    return () => window.clearTimeout(timer);
+  }, [resizing]);
   const panelMaximizedRef = useRef(false);
   panelMaximizedRef.current = panelMaximized;
   const [panelDocked, setPanelDocked] = useState(initialDocked ?? false);
@@ -837,12 +892,13 @@ export function PageAgentApp({
   // mounted — including the data-closing exit window — and release on close/unmount.
   useEffect(() => {
     if (dismissed || (!open && !closing)) return;
-    if (!narrowViewport) return;
+    if (!narrowViewport || panelMaximized) return;
     return lockDocumentScroll(document);
-  }, [dismissed, open, closing, narrowViewport]);
+  }, [dismissed, open, closing, narrowViewport, panelMaximized]);
   useEffect(() => {
     const refresh = () => {
       setPageViewportWidth(window.innerWidth);
+      setPanel((current) => clampPanel(current, viewportSize()));
       setMaximizedViewport({
         x: window.visualViewport?.offsetLeft ?? 0,
         y: window.visualViewport?.offsetTop ?? 0,
@@ -853,6 +909,8 @@ export function PageAgentApp({
     window.addEventListener("resize", refresh);
     window.visualViewport?.addEventListener("resize", refresh);
     window.visualViewport?.addEventListener("scroll", refresh);
+    // A resize can arrive before effects subscribe during content-script startup.
+    refresh();
     return () => {
       window.removeEventListener("resize", refresh);
       window.visualViewport?.removeEventListener("resize", refresh);
@@ -991,6 +1049,7 @@ export function PageAgentApp({
       if (userUiMode.current === undefined) {
         const nextMode = readiness.uiMode ?? "full";
         const changed = uiModeRef.current !== nextMode;
+        if (changed) setSurfaceTransition(undefined);
         setUiMode(nextMode);
         if (nextMode === "mini" && !expandedForApprovalRef.current) {
           if (!miniOpenSave.current.pending) setMiniHudOpen(readiness.miniHudOpen ?? true);
@@ -1013,6 +1072,9 @@ export function PageAgentApp({
       });
       if (readiness.shortcuts) setShortcuts(readiness.shortcuts);
       if (readiness.pageLayout) {
+        if (!panelModeChanged.current && readiness.pageLayout.pageAgentPanelMode) {
+          setPanelMaximized(readiness.pageLayout.pageAgentPanelMode === "max");
+        }
         const restored: PageLayoutSettings = {};
         if (readiness.pageLayout.panel) {
           const nextPanel = clampPanel(readiness.pageLayout.panel, viewportSize());
@@ -1154,10 +1216,56 @@ export function PageAgentApp({
     },
     [],
   );
+  const persistPanelMode = useCallback(
+    (mode: "window" | "max") => {
+      panelModeChanged.current = true;
+      readinessRequest.current += 1;
+      const sequence = ++uiModeSaveSeq.current;
+      const previous = panelMaximizedRef.current;
+      void Promise.resolve(
+        publicSettingsSource?.patch({
+          agent: { uiMode: "full" },
+          pageLayout: { pageAgentPanelMode: mode },
+        }),
+      )
+        .then(() => {
+          if (uiModeSaveSeq.current !== sequence) return;
+          userUiMode.current = undefined;
+          panelModeChanged.current = false;
+          void refreshReadiness();
+        })
+        .catch(() => {
+          if (uiModeSaveSeq.current !== sequence) return;
+          userUiMode.current = undefined;
+          panelModeChanged.current = false;
+          setPanelMaximized(previous);
+          pushPageToast("error", "面板形态保存失败，请重试");
+          void refreshReadiness();
+        });
+    },
+    [publicSettingsSource, pushPageToast, refreshReadiness],
+  );
   const changeUiMode = useCallback(
-    (next: "full" | "mini") => {
+    (next: "full" | "mini", maximized = false) => {
+      const scroller = rootRef.current?.querySelector<HTMLElement>(".wa-message-scroll");
+      if (uiModeRef.current === "full" && scroller) {
+        panelScroll.current = scroller.scrollTop;
+        if (!panelMaximizedRef.current) windowPanelScroll.current = scroller.scrollTop;
+      }
+      if (next === "full" && !maximized && windowPanelScroll.current !== undefined) {
+        panelScroll.current = windowPanelScroll.current;
+      }
+      if (next === "mini") setPanelRetained(panelOpenRef.current);
+      const previousMaximized = panelMaximizedRef.current;
+      setPanelMaximized(maximized);
+      panelModeChanged.current = true;
       setExpandedForApproval(false);
       const previous = uiModeRef.current;
+      setSurfaceTransition(
+        previous !== next && !window.matchMedia?.("(prefers-reduced-motion: reduce)").matches
+          ? next
+          : undefined,
+      );
       const previousOpen = panelOpenRef.current;
       const pending = ++uiModeSaveSeq.current;
       userUiMode.current = next;
@@ -1175,21 +1283,25 @@ export function PageAgentApp({
       }
       void Promise.resolve(
         // 显式切入 mini 属于打开：显示态归一为 true，避免保存后的刷新重新隐藏 HUD。
-        publicSettingsSource?.patch(
-          next === "mini"
-            ? { agent: { uiMode: next, miniHudOpen: true } }
-            : { agent: { uiMode: next } },
-        ),
+        publicSettingsSource?.patch({
+          agent: next === "mini" ? { uiMode: next, miniHudOpen: true } : { uiMode: next },
+          pageLayout: {
+            pageAgentPanelMode: next === "mini" ? "mini" : maximized ? "max" : "window",
+          },
+        }),
       )
         .then(() => {
           if (uiModeSaveSeq.current !== pending) return;
           userUiMode.current = undefined;
+          panelModeChanged.current = false;
           void refreshReadiness();
         })
         .catch((error: unknown) => {
           if (uiModeSaveSeq.current !== pending) return;
           // 保存失败回滚界面并恢复跟随设置，避免显示与已持久化设置不一致。
           userUiMode.current = undefined;
+          panelModeChanged.current = false;
+          setPanelMaximized(previousMaximized);
           setUiMode(previous);
           setMiniHudOpen(previous === "mini");
           setOpen(previous === "full" && previousOpen);
@@ -1198,6 +1310,45 @@ export function PageAgentApp({
     },
     [publicSettingsSource, pushPageToast, refreshReadiness],
   );
+  // biome-ignore lint/correctness/useExhaustiveDependencies: restore after either surface or geometry changes.
+  useLayoutEffect(() => {
+    if (uiMode !== "full" || !open || panelScroll.current === undefined) return;
+    const top = panelScroll.current;
+    panelScroll.current = undefined;
+    const frame = window.requestAnimationFrame(() => {
+      let active = true;
+      const restore = () => {
+        const scroller = rootRef.current?.querySelector<HTMLElement>(".wa-message-scroll");
+        if (active && scroller) scroller.scrollTop = top;
+      };
+      restore();
+      const panel = rootRef.current?.querySelector<HTMLElement>(".wa-page-panel");
+      void Promise.all(
+        panel?.getAnimations().map((animation) => animation.finished.catch(() => undefined)) ?? [],
+      ).then(restore);
+      finishRestore = () => {
+        active = false;
+      };
+    });
+    let finishRestore = () => {};
+    return () => {
+      window.cancelAnimationFrame(frame);
+      finishRestore();
+    };
+  }, [uiMode, open, panelMaximized]);
+  const toggleMaximized = useCallback(() => {
+    setPanelInteraction(undefined);
+    if (uiModeRef.current === "mini") {
+      changeUiMode("full", true);
+      return;
+    }
+    const maximized = !panelMaximizedRef.current;
+    const scroller = rootRef.current?.querySelector<HTMLElement>(".wa-message-scroll");
+    if (maximized && scroller) windowPanelScroll.current = scroller.scrollTop;
+    if (!maximized) panelScroll.current = windowPanelScroll.current;
+    setPanelMaximized(maximized);
+    persistPanelMode(maximized ? "max" : "window");
+  }, [changeUiMode, persistPanelMode]);
   const expandForApproval = useCallback(() => {
     setExpandedForApproval(true);
     setMiniHudOpen(false);
@@ -1661,22 +1812,30 @@ export function PageAgentApp({
   useEffect(() => {
     if (!panelInteraction) return;
     const handleMove = (event: PointerEvent) => {
+      if (event.pointerId !== panelInteraction.pointerId) return;
       const deltaX = event.clientX - panelInteraction.pointerX;
       const deltaY = event.clientY - panelInteraction.pointerY;
       const next =
         panelInteraction.kind === "move"
           ? movePanel(panelInteraction.panel, deltaX, deltaY, viewportSize())
-          : resizePanel(panelInteraction.panel, deltaX, deltaY, viewportSize());
+          : resizePanel(
+              panelInteraction.panel,
+              deltaX,
+              deltaY,
+              viewportSize(),
+              panelInteraction.direction,
+            );
       pageLayout.current = { ...pageLayout.current, panel: next };
       setPanel(next);
     };
-    const handleEnd = () => {
+    const handleEnd = (event: PointerEvent) => {
+      if (event.pointerId !== panelInteraction.pointerId) return;
       setPanelInteraction(undefined);
       savePageLayout();
     };
     window.addEventListener("pointermove", handleMove);
-    window.addEventListener("pointerup", handleEnd, { once: true });
-    window.addEventListener("pointercancel", handleEnd, { once: true });
+    window.addEventListener("pointerup", handleEnd);
+    window.addEventListener("pointercancel", handleEnd);
     return () => {
       window.removeEventListener("pointermove", handleMove);
       window.removeEventListener("pointerup", handleEnd);
@@ -3050,13 +3209,19 @@ export function PageAgentApp({
   );
   useEffect(() => {
     const handleShortcut = (event: KeyboardEvent) => {
-      if (
-        pageUiState.snapshot() ||
-        event.defaultPrevented ||
-        event.repeat ||
-        acceptsTextInput(event.target)
-      )
+      if (pageUiState.snapshot() || event.defaultPrevented || event.repeat) return;
+      // Read the target before any shortcut: a focused text entry owns its keystrokes, so
+      // maximize must not steal typing input. The panel-wide shortcuts below stay on the wider
+      // `acceptsTextInput` guard, which also covers clicks anywhere inside the extension UI.
+      if (isTextEntryTarget(event)) return;
+      if (matchesShortcut(event, shortcuts.maximizePanel)) {
+        event.preventDefault();
+        event.stopImmediatePropagation();
+        toggleMaximized();
+        setOpen(true);
         return;
+      }
+      if (acceptsTextInput(event.target)) return;
       if (matchesShortcut(event, shortcuts.panel)) {
         event.preventDefault();
         event.stopImmediatePropagation(); // round 2: beat site accesskeys/handlers
@@ -3116,6 +3281,7 @@ export function PageAgentApp({
     shortcuts,
     pageUiState,
     togglePanel,
+    toggleMaximized,
   ]);
   const downloadArtifact = (artifact: ResolvedArtifact) => {
     const url = URL.createObjectURL(artifact.blob);
@@ -3842,8 +4008,10 @@ export function PageAgentApp({
   return (
     <div ref={rootRef} className="wa-root wa-page-root">
       <style>{styles}</style>
-      {uiMode === "mini" && !expandedForApproval && miniHudOpen ? (
+      {(uiMode === "mini" && !expandedForApproval && miniHudOpen) ||
+      (uiMode === "full" && surfaceTransition === "full") ? (
         <MiniHud
+          exiting={uiMode === "full"}
           messages={messages}
           running={session !== undefined && activeRunStatuses.has(session.run.status)}
           stopping={session ? stoppingRunIds.has(session.run.id) : false}
@@ -3891,46 +4059,48 @@ export function PageAgentApp({
             if (session) stopRun(session.run.id);
           }}
           onExpandPanel={() => changeUiMode("full")}
+          onMaximizePanel={() => changeUiMode("full", true)}
           onExpandForApproval={expandForApproval}
           onOpenSettings={openSettings}
         />
       ) : null}
-      {(uiMode === "full" || expandedForApproval) && (open || closing) ? (
+      {(uiMode === "full" || expandedForApproval) && (open || closing) && panelMaximized ? (
+        <div className="wa-page-panel-scrim" aria-hidden="true" />
+      ) : null}
+      {open || closing || (panelRetained && uiMode === "mini") ? (
         <div
           role="dialog"
           aria-label="Web Assist 面板"
           aria-modal="false"
           className={`wa-page-panel${panelMaximized ? " is-maximized" : ""}`}
+          hidden={uiMode === "mini" && !expandedForApproval && surfaceTransition !== "mini"}
+          inert={uiMode === "mini" && !expandedForApproval}
+          data-surface-entering={surfaceTransition === "full" || undefined}
+          data-surface-exiting={surfaceTransition === "mini" || undefined}
+          {...(surfaceMounted && surfaceTransition !== "mini"
+            ? { "data-surface-mounted": "" }
+            : {})}
+          data-resize-edge={resizing ? panelInteraction.direction : undefined}
           {...(panelInteraction ? { "data-interacting": "" } : {})}
           {...(sheetDragging ? { "data-sheet-dragging": "" } : {})}
           {...(closing && !open ? { "data-closing": "" } : {})}
           style={
             panelMaximized
-              ? window.innerWidth > 480
-                ? (() => {
-                    const wide = calculateWidePanel({
-                      width: maximizedViewport.width,
-                      height: maximizedViewport.height,
-                    });
-                    return {
-                      opacity: panelOpacity / 100,
-                      left: maximizedViewport.x + wide.x,
-                      top: maximizedViewport.y + wide.y,
-                      width: wide.width,
-                      height: wide.height,
-                      right: "auto",
-                      bottom: "auto",
-                    };
-                  })()
-                : {
-                    opacity: panelOpacity / 100,
-                    left: maximizedViewport.x,
-                    top: maximizedViewport.y,
+              ? (() => {
+                  const wide = calculatePageMaximized({
                     width: maximizedViewport.width,
                     height: maximizedViewport.height,
+                  });
+                  return {
+                    opacity: panelOpacity / 100,
+                    left: `calc(${maximizedViewport.x}px + var(--wa-page-inset))`,
+                    top: `calc(${maximizedViewport.y}px + var(--wa-page-inset))`,
+                    width: wide.width,
+                    height: wide.height,
                     right: "auto",
                     bottom: "auto",
-                  }
+                  };
+                })()
               : window.innerWidth > 480
                 ? {
                     opacity: panelOpacity / 100,
@@ -4430,21 +4600,9 @@ export function PageAgentApp({
             maximized={panelMaximized}
             docked={panelDocked}
             onToggleDocked={() => setPanelDocked((d) => !d)}
-            onToggleMaximized={() => {
-              setPanelInteraction(undefined);
-              if (panelMaximized) {
-                setPanel((current) => {
-                  const next = clampPanel(current, viewportSize());
-                  if (pageLayout.current.panel) {
-                    pageLayout.current = { ...pageLayout.current, panel: next };
-                  }
-                  return next;
-                });
-              }
-              setPanelMaximized((value) => !value);
-            }}
+            onToggleMaximized={toggleMaximized}
             onHeaderPointerDown={(event) => {
-              if (window.innerWidth <= 480 || panelMaximized) return;
+              if (window.innerWidth <= 480 || panelMaximized || event.button !== 0) return;
               if (
                 event.target instanceof Element &&
                 event.target.closest("button, input, textarea, a")
@@ -4457,6 +4615,7 @@ export function PageAgentApp({
                 pointerX: event.clientX,
                 pointerY: event.clientY,
                 panel,
+                pointerId: event.pointerId,
               });
             }}
             onSheetDrag={
@@ -4642,23 +4801,38 @@ export function PageAgentApp({
                 .catch((error: unknown) => setAgentError(visibleError(error, "无法朗读这条消息")));
             }}
           />
-          <button
-            type="button"
-            className="wa-panel-resize"
-            aria-label="调整面板大小"
-            title="拖动调整面板大小"
-            onPointerDown={(event) => {
-              if (window.innerWidth <= 480 || panelMaximized) return;
-              event.preventDefault();
-              event.stopPropagation();
-              setPanelInteraction({
-                kind: "resize",
-                pointerX: event.clientX,
-                pointerY: event.clientY,
-                panel,
-              });
-            }}
-          />
+          {PANEL_RESIZE_DIRECTIONS.map((direction) => (
+            <button
+              key={direction}
+              type="button"
+              className="wa-panel-resize"
+              data-edge={direction}
+              aria-label={direction === "se" ? "调整面板大小" : `调整面板大小（${direction}）`}
+              title="拖动调整面板大小"
+              onPointerDown={(event) => {
+                if (window.innerWidth <= 480 || panelMaximized || event.button !== 0) return;
+                event.preventDefault();
+                event.stopPropagation();
+                setPanelInteraction({
+                  kind: "resize",
+                  pointerX: event.clientX,
+                  pointerY: event.clientY,
+                  panel,
+                  direction,
+                  pointerId: event.pointerId,
+                });
+              }}
+            />
+          ))}
+          {resizeBadgeVisible ? (
+            <output
+              className="wa-panel-size-badge"
+              data-resizing={resizing || undefined}
+              aria-live="off"
+            >
+              {Math.round(panel.width)} × {Math.round(panel.height)}
+            </output>
+          ) : null}
         </div>
       ) : null}
       <ResearchAnchorIcons

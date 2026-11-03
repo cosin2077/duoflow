@@ -22,15 +22,9 @@ export interface MobilePanelViewport {
 }
 
 const EDGE_GAP = 12;
-const MIN_WIDTH = 400;
-const MIN_HEIGHT = 300;
-const MAX_WIDTH = 900;
-const MAX_HEIGHT = 720;
-const DEFAULT_WIDTH = 400;
-const DEFAULT_HEIGHT = 640;
-const DEFAULT_PANEL_VIEWPORT_RATIO = 0.7;
-const PANEL_ENTRY_SCALE = 0.97;
-const PANEL_LAUNCHER_GAP = 12;
+const MIN_WIDTH = 360;
+const MIN_HEIGHT = 320;
+const DEFAULT_WIDTH = 420;
 const LAUNCHER_SIZE = 64;
 const LAUNCHER_GAP = 24;
 
@@ -38,25 +32,21 @@ function clamp(value: number, minimum: number, maximum: number): number {
   return Math.min(Math.max(value, minimum), Math.max(minimum, maximum));
 }
 
-function cssPixel(value: number): number {
-  return Math.round(value * 10) / 10;
-}
-
-export function calculateWidePanel(viewport: ViewportSize): PanelGeometry {
-  const width = Math.min(viewport.width, Math.max(480, Math.round(viewport.width * 0.6)));
+export function calculatePageMaximized(viewport: ViewportSize): PanelGeometry {
+  const inset = 8;
   return {
-    x: Math.max(0, viewport.width - width),
-    y: 0,
-    width,
-    height: viewport.height,
+    x: inset,
+    y: inset,
+    width: Math.max(0, viewport.width - inset * 2),
+    height: Math.max(0, viewport.height - inset * 2),
   };
 }
 
 export function clampPanel(panel: PanelGeometry, viewport: ViewportSize): PanelGeometry {
   const availableWidth = Math.max(0, viewport.width - EDGE_GAP * 2);
   const availableHeight = Math.max(0, viewport.height - EDGE_GAP * 2);
-  const maximumWidth = Math.min(MAX_WIDTH, availableWidth);
-  const maximumHeight = Math.min(MAX_HEIGHT, availableHeight);
+  const maximumWidth = availableWidth;
+  const maximumHeight = availableHeight;
   const width = Math.min(Math.max(panel.width, Math.min(MIN_WIDTH, maximumWidth)), maximumWidth);
   const height = Math.min(
     Math.max(panel.height, Math.min(MIN_HEIGHT, maximumHeight)),
@@ -71,23 +61,15 @@ export function clampPanel(panel: PanelGeometry, viewport: ViewportSize): PanelG
 }
 
 export function createDefaultPanel(viewport: ViewportSize): PanelGeometry {
-  const width = Math.min(DEFAULT_WIDTH, Math.max(0, viewport.width - LAUNCHER_GAP * 2));
-  const height = Math.min(DEFAULT_HEIGHT, viewport.height * DEFAULT_PANEL_VIEWPORT_RATIO);
-  const launcher = createDefaultLauncher(viewport);
-  const openingWidth = width * PANEL_ENTRY_SCALE;
-  const openingHeight = height * PANEL_ENTRY_SCALE;
-  const marginX = openingWidth >= viewport.width - 4 ? 0 : 8;
-  const marginY = openingHeight >= viewport.height - 4 ? 0 : 8;
-  let x = launcher.x + LAUNCHER_SIZE - openingWidth;
-  if (x < marginX) x = launcher.x;
-  let y = launcher.y - openingHeight - PANEL_LAUNCHER_GAP;
-  if (y < marginY) y = launcher.y + LAUNCHER_SIZE + PANEL_LAUNCHER_GAP;
-  return {
-    x: cssPixel(clamp(x, marginX, viewport.width - openingWidth - marginX)),
-    y: cssPixel(clamp(y, marginY, viewport.height - openingHeight - marginY)),
-    width,
-    height,
-  };
+  return clampPanel(
+    {
+      x: viewport.width - DEFAULT_WIDTH - EDGE_GAP,
+      y: EDGE_GAP,
+      width: DEFAULT_WIDTH,
+      height: viewport.height - EDGE_GAP * 2,
+    },
+    viewport,
+  );
 }
 
 export function clampLauncher(
@@ -197,17 +179,41 @@ export function movePanel(
   return clampPanel({ ...panel, x: panel.x + deltaX, y: panel.y + deltaY }, viewport);
 }
 
+export type ResizeDirection = "n" | "ne" | "e" | "se" | "s" | "sw" | "w" | "nw";
+export const PANEL_RESIZE_DIRECTIONS: readonly ResizeDirection[] = [
+  "n",
+  "ne",
+  "e",
+  "se",
+  "s",
+  "sw",
+  "w",
+  "nw",
+];
+
 export function resizePanel(
   panel: PanelGeometry,
   deltaX: number,
   deltaY: number,
   viewport: ViewportSize,
+  direction: ResizeDirection = "se",
 ): PanelGeometry {
-  const maximumWidth = Math.min(MAX_WIDTH, Math.max(0, viewport.width - panel.x - EDGE_GAP));
-  const maximumHeight = Math.min(MAX_HEIGHT, Math.max(0, viewport.height - panel.y - EDGE_GAP));
-  return {
-    ...panel,
-    width: clamp(panel.width + deltaX, Math.min(MIN_WIDTH, maximumWidth), maximumWidth),
-    height: clamp(panel.height + deltaY, Math.min(MIN_HEIGHT, maximumHeight), maximumHeight),
-  };
+  const initial = clampPanel(panel, viewport);
+  const right = initial.x + initial.width;
+  const bottom = initial.y + initial.height;
+  const minimumWidth = Math.min(MIN_WIDTH, viewport.width - EDGE_GAP * 2);
+  const minimumHeight = Math.min(MIN_HEIGHT, viewport.height - EDGE_GAP * 2);
+  const x = direction.includes("w")
+    ? clamp(initial.x + deltaX, EDGE_GAP, right - minimumWidth)
+    : initial.x;
+  const y = direction.includes("n")
+    ? clamp(initial.y + deltaY, EDGE_GAP, bottom - minimumHeight)
+    : initial.y;
+  const nextRight = direction.includes("e")
+    ? clamp(right + deltaX, x + minimumWidth, viewport.width - EDGE_GAP)
+    : right;
+  const nextBottom = direction.includes("s")
+    ? clamp(bottom + deltaY, y + minimumHeight, viewport.height - EDGE_GAP)
+    : bottom;
+  return { x, y, width: nextRight - x, height: nextBottom - y };
 }

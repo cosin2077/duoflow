@@ -188,6 +188,18 @@ describe("MiniHud", () => {
     expect(props.onExpandPanel).toHaveBeenCalledTimes(1);
   });
 
+  it("uses separate panel and maximize controls with separate actions", async () => {
+    const onMaximizePanel = vi.fn();
+    const props = setup({ onMaximizePanel });
+    const panel = screen.getByRole("button", { name: "切换到完整面板" });
+    const maximize = screen.getByRole("button", { name: "最大化对话面板" });
+    expect(panel.querySelector("svg")).toHaveClass("lucide-panel-right");
+    expect(maximize.querySelector("svg")).toHaveClass("lucide-maximize-2");
+    await userEvent.setup().click(maximize);
+    expect(onMaximizePanel).toHaveBeenCalledOnce();
+    expect(props.onExpandPanel).not.toHaveBeenCalled();
+  });
+
   it("marks the running state for the glow animation", () => {
     setup({ running: true });
     expect(document.querySelector("[data-mini-hud]")).toHaveAttribute("data-running", "");

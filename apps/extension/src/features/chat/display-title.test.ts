@@ -8,5 +8,9 @@ describe("conversation display title", () => {
     );
     expect(displayConversationTitle("普通标题 # 内容")).toBe("普通标题 # 内容");
     expect(displayConversationTitle(" # > ** ")).toBe("新会话");
+    expect(displayConversationTitle("## **服务器概览**| `节点`")).toBe("服务器概览 节点");
+    expect(displayConversationTitle("[部署记录](https://example.com) ~~已过期~~")).toBe(
+      "部署记录 已过期",
+    );
   });
 });
