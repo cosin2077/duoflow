@@ -390,4 +390,33 @@ describe("editor release on disconnect (R7/P3)", () => {
     await vi.waitFor(() => expect(stored.has(conversation.conversationId)).toBe(false));
     expect(released).toEqual([conversation.conversationId]);
   });
+
+  it("still releases the owner on a later disconnect after an unrelated transfer failure", async () => {
+    const { service, page, panel, conversation, dependencies, stored } = setup();
+    const released: string[] = [];
+    panel.released = vi.fn((id: string) => {
+      released.push(id);
+    });
+    const disconnectPage = service.connect(page);
+    service.connect(panel);
+    await service.select(page.id, conversation.runId, true);
+    // The destination never loads the draft, so this transfer fails and compensates. No
+    // disconnect was queued during it, so no release may be consumed as "already reconciled".
+    panel.prepare = vi.fn(async () => {
+      throw new Error("附件读取失败");
+    });
+    await expect(service.transfer(page.id, conversation.runId, "sidepanel")).rejects.toThrow(
+      "附件读取失败",
+    );
+    await expect(service.select(panel.id, conversation.runId, false)).resolves.toMatchObject({
+      surface: "page",
+    });
+    expect(stored.has(conversation.conversationId)).toBe(true);
+    expect(released).toEqual([]);
+    // The page panel now closes for real: the owner must be released, not left sticky.
+    disconnectPage();
+    await vi.waitFor(() => expect(stored.has(conversation.conversationId)).toBe(false));
+    expect(released).toEqual([conversation.conversationId]);
+    await expect(dependencies.owners.get(conversation.conversationId)).resolves.toBeUndefined();
+  });
 });

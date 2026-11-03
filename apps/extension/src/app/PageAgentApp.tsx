@@ -4003,7 +4003,7 @@ export function PageAgentApp({
                   onContinueElsewhere: continueEditor,
                 }
               : {})}
-            {...(editorHandoff.available
+            {...(editorHandoff.available && !editorHandoff.readOnly
               ? { transferLabel, onTransferElsewhere: transferEditor }
               : {})}
             editorPeerOnline={editorHandoff.peerVisible}

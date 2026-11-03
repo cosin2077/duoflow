@@ -86,11 +86,9 @@ describe("editor handoff recovery", () => {
     );
     expect(screen.queryByRole("combobox")).toBeNull();
     // R7/P3: the follow card carries no stop button; the progress row is the only stop entry.
-    expect(
-      within(screen.getByRole("region", { name: "正在侧栏中输入" })).queryByRole("button", {
-        name: "停止任务",
-      }),
-    ).toBeNull();
+    // It stays a polite live region so the lock/unlock is announced (as the old notice was).
+    const card = screen.getByRole("status", { name: "正在侧栏中输入" });
+    expect(within(card).queryByRole("button", { name: "停止任务" })).toBeNull();
     const trigger = screen.getByRole("button", { name: "停止当前任务" });
     await user.click(trigger);
     const bar = screen.getByRole("alertdialog", { name: "停止当前任务？" });
@@ -169,7 +167,8 @@ describe("editor handoff recovery", () => {
         onContinueElsewhere={onContinueElsewhere}
       />,
     );
-    const card = screen.getByRole("region", { name: "正在侧栏中输入" });
+    const card = screen.getByRole("status", { name: "正在侧栏中输入" });
+    expect(card).toHaveAttribute("aria-live", "polite");
     expect(card).toHaveTextContent("草稿会自动同步；回复与进度在这里实时显示。");
     expect(within(card).queryByRole("button", { name: /收起|关闭/u })).toBeNull();
     expect(within(card).queryByRole("button", { name: /^停止/u })).toBeNull();

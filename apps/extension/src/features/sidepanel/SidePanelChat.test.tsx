@@ -1632,6 +1632,62 @@ it("does not offer page handoff for an unsupported target and restores it on nor
   expect(await screen.findByRole("menuitem", { name: "在页面输入" })).toBeVisible();
 });
 
+it("offers no page handoff while the page owns the editor", async () => {
+  let callbacks: import("../chat/editor-handoff-client").EditorClientCallbacks | undefined;
+  const pageOwner = {
+    surface: "page" as const,
+    windowId: 1,
+    tabId: 1,
+    conversationId: "conv-1" as import("@web-assist/contracts").ConversationId,
+    transferId: "tx-owner",
+  };
+  const bridge: import("../chat/editor-handoff-client").EditorHandoffClient = {
+    // The page keeps ownership across reconciliations, so this surface stays read-only.
+    select: vi.fn(async () => pageOwner),
+    clear: vi.fn(),
+    transfer: vi.fn(async () => ({
+      surface: "sidepanel" as const,
+      windowId: 1,
+      tabId: 1,
+      conversationId: "conv-1" as import("@web-assist/contracts").ConversationId,
+      transferId: "tx-1",
+    })),
+    reconnect: vi.fn(),
+    close: vi.fn(),
+  };
+  const currentRun = snapshot(1, "completed", ["测试会话"]);
+  try {
+    render(
+      <SidePanelChat
+        {...props()}
+        agentSource={source({
+          current: vi.fn(async () => currentRun),
+          get: vi.fn(async () => currentRun),
+        })}
+        tabSource={tabs()}
+        handoffEnabled={true}
+        connectHandoff={(cb) => {
+          callbacks = cb;
+          return bridge;
+        }}
+      />,
+    );
+    await screen.findAllByText("测试会话");
+    act(() => callbacks?.connected({ windowId: 1, tabId: 1 }));
+    act(() => callbacks?.ownerChanged(pageOwner));
+    await waitFor(() =>
+      expect(screen.getByRole("status", { name: "正在网页面板中输入" })).toBeVisible(),
+    );
+    // R7/P3: a follower's only exit is the follow card ("在侧栏输入"). A "在页面输入" menu item
+    // here would name the page while the click actually transfers ownership back to this panel.
+    await userEvent.setup().click(screen.getByRole("button", { name: "更多对话操作" }));
+    expect(screen.queryByRole("menuitem", { name: "在页面输入" })).not.toBeInTheDocument();
+    expect(bridge.transfer).not.toHaveBeenCalled();
+  } finally {
+    cleanup();
+  }
+});
+
 it("recovers when the handoff port drops and keeps clickable exits for reconnect and continue", async () => {
   let callbacks: import("../chat/editor-handoff-client").EditorClientCallbacks | undefined;
   const bridge: import("../chat/editor-handoff-client").EditorHandoffClient = {
