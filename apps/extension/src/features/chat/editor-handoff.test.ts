@@ -34,6 +34,8 @@ function setup() {
     ...(surface === "page" ? { tabId } : {}),
     prepare: vi.fn(async () => revision),
     ownerChanged: vi.fn(),
+    presence: vi.fn(),
+    released: vi.fn(),
     cancel: vi.fn(),
   });
   const service = new EditorHandoffService(dependencies);
@@ -329,5 +331,92 @@ describe("conversation editor handoff", () => {
     });
     expect(page.cancel).toHaveBeenCalledOnce();
     expect(panel.cancel).toHaveBeenCalledOnce();
+  });
+});
+
+describe("editor release on disconnect (R7/P3)", () => {
+  it("releases the owner when the surface holding it disconnects", async () => {
+    const { service, page, panel, conversation, dependencies, stored } = setup();
+    const released: string[] = [];
+    panel.released = vi.fn((id: string) => {
+      released.push(id);
+    });
+    const disconnectPage = service.connect(page);
+    service.connect(panel);
+    await service.select(page.id, conversation.runId, true);
+    await service.select(panel.id, conversation.runId, false);
+    disconnectPage();
+    await vi.waitFor(() => expect(stored.has(conversation.conversationId)).toBe(false));
+    expect(released).toEqual([conversation.conversationId]);
+    await expect(dependencies.owners.get(conversation.conversationId)).resolves.toBeUndefined();
+  });
+
+  it("keeps a released conversation editable for the surface that stays open", async () => {
+    const { service, page, panel, conversation } = setup();
+    const disconnectPage = service.connect(page);
+    service.connect(panel);
+    await service.select(page.id, conversation.runId, true);
+    await service.select(panel.id, conversation.runId, false);
+    disconnectPage();
+    await expect(service.select(panel.id, conversation.runId, true)).resolves.toMatchObject({
+      surface: "sidepanel",
+    });
+  });
+
+  it("publishes the surfaces that are actually showing a conversation", async () => {
+    const { service, page, panel, conversation } = setup();
+    service.connect(page);
+    service.connect(panel);
+    await service.select(page.id, conversation.runId, true);
+    await service.select(panel.id, conversation.runId, false);
+    expect(page.presence).toHaveBeenLastCalledWith(conversation.conversationId, ["page"]);
+    expect(panel.presence).toHaveBeenLastCalledWith(conversation.conversationId, ["page"]);
+    // The owner hiding its surface (page panel closed) is no longer a viewer.
+    await service.select(page.id, conversation.runId, false);
+    expect(page.presence).toHaveBeenLastCalledWith(conversation.conversationId, []);
+  });
+
+  it("releases a page owner when its tab is closed", async () => {
+    const { service, page, panel, conversation, stored } = setup();
+    const released: string[] = [];
+    panel.released = vi.fn((id: string) => {
+      released.push(id);
+    });
+    service.connect(page);
+    service.connect(panel);
+    await service.select(page.id, conversation.runId, true);
+    await service.select(panel.id, conversation.runId, false);
+    service.releaseTab(conversation.tabId);
+    await vi.waitFor(() => expect(stored.has(conversation.conversationId)).toBe(false));
+    expect(released).toEqual([conversation.conversationId]);
+  });
+
+  it("still releases the owner on a later disconnect after an unrelated transfer failure", async () => {
+    const { service, page, panel, conversation, dependencies, stored } = setup();
+    const released: string[] = [];
+    panel.released = vi.fn((id: string) => {
+      released.push(id);
+    });
+    const disconnectPage = service.connect(page);
+    service.connect(panel);
+    await service.select(page.id, conversation.runId, true);
+    // The destination never loads the draft, so this transfer fails and compensates. No
+    // disconnect was queued during it, so no release may be consumed as "already reconciled".
+    panel.prepare = vi.fn(async () => {
+      throw new Error("附件读取失败");
+    });
+    await expect(service.transfer(page.id, conversation.runId, "sidepanel")).rejects.toThrow(
+      "附件读取失败",
+    );
+    await expect(service.select(panel.id, conversation.runId, false)).resolves.toMatchObject({
+      surface: "page",
+    });
+    expect(stored.has(conversation.conversationId)).toBe(true);
+    expect(released).toEqual([]);
+    // The page panel now closes for real: the owner must be released, not left sticky.
+    disconnectPage();
+    await vi.waitFor(() => expect(stored.has(conversation.conversationId)).toBe(false));
+    expect(released).toEqual([conversation.conversationId]);
+    await expect(dependencies.owners.get(conversation.conversationId)).resolves.toBeUndefined();
   });
 });

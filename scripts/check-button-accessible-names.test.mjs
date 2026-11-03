@@ -26,9 +26,13 @@ test("WP8-B accessibility: all production buttons have an accessible name", () =
   assert.strictEqual(result.passed, true);
   assert.strictEqual(
     result.totalButtons,
-    // R7 P1 adds a title-bar minimize button and a distinct Mini HUD maximize button.
-    354,
-    "Expected exactly 354 buttons across src and entrypoints",
+    // R-003 adds two explicitly named category scroll controls.
+    // R7 P1 adds a title-bar minimize button and a distinct Mini HUD maximize button (+2).
+    // R7/P3 replaces the handoff notice (retry / reconnect / continue / stop / dismiss = 5)
+    // with the follow card (retry / continue = 2), the owner's sync-viewer chip (+1) and the
+    // single stop control on the read-only progress row (+1), net -1.
+    353,
+    "Expected exactly 353 buttons across src and entrypoints",
   );
 });
 

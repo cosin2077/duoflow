@@ -102,6 +102,12 @@ export function registerEditorHandoffPort(
         ownerChanged(owner) {
           post({ type: "owner", owner });
         },
+        presence(conversationId, surfaces) {
+          post({ type: "presence", conversationId, surfaces });
+        },
+        released(conversationId) {
+          post({ type: "released", conversationId });
+        },
         cancel(transferId) {
           for (const [key, pending] of preparations)
             if (key.startsWith(`${transferId}:`)) {
@@ -132,6 +138,10 @@ export function registerEditorHandoffPort(
     }
     if (message.type === "clear") {
       service.deselect(peer.id);
+      return;
+    }
+    if (message.type === "release") {
+      void service.release(peer.id, message.conversationId).catch(() => undefined);
       return;
     }
     const operation =

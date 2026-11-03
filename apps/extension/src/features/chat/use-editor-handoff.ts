@@ -24,6 +24,8 @@ export function useEditorHandoff(options: {
     signal: AbortSignal,
   ): Promise<PreparedEditor>;
   transferredAway(): void;
+  /** The other surface let go of the conversation; this one may take the editor. */
+  onReleased?(): void;
   onError(message: string): void;
   connect?: (callbacks: EditorClientCallbacks) => EditorHandoffClient;
   enabled?: boolean;
@@ -52,6 +54,9 @@ export function useEditorHandoff(options: {
     conversationId: EditorOwner["conversationId"];
     owner?: EditorOwner;
   }>();
+  // R7/P3: peer presence drives the owner's "sync viewer" chip; a released owner drops the
+  // lock immediately instead of waiting for the next selection round-trip.
+  const [peers, setPeers] = useState<EditorSurface[]>([]);
   const pending = useRef(
     new Map<string, { conversation: HandoffConversation; restore?: () => void }>(),
   );
@@ -117,6 +122,7 @@ export function useEditorHandoff(options: {
         connectedRef.current = false;
         setConnected(false);
         setState(undefined);
+        setPeers([]);
         setEpoch((n) => n + 1);
       },
       reconnecting() {
@@ -124,6 +130,24 @@ export function useEditorHandoff(options: {
       },
       ownerChanged(owner) {
         acceptOwner.current(owner);
+      },
+      presence(conversationId, surfaces) {
+        if (latest.current.run?.conversationId !== conversationId) return;
+        setPeers((current) =>
+          current.length === surfaces.length &&
+          current.every((surface, index) => surface === surfaces[index])
+            ? current
+            : surfaces,
+        );
+      },
+      released(conversationId) {
+        // Read through `latest` so the port is not torn down and rebuilt on every run change.
+        const conversation = latest.current.run?.conversationId;
+        if (conversation !== conversationId) return;
+        setState({ conversationId: conversation });
+        // The other surface quit ownership, so this one can type right away.
+        latest.current.onReleased?.();
+        setEpoch((n) => n + 1);
       },
       async prepare(id, phase, conversation, revision, signal) {
         pending.current.set(id, { conversation });
@@ -154,12 +178,22 @@ export function useEditorHandoff(options: {
       client.current = undefined;
       connectedRef.current = false;
       setConnected(false);
+      setPeers([]);
       connection.close();
     };
   }, [available, options.connect, options.surface]);
 
   const selectedRunId = options.run?.id;
   const selectedConversationId = options.run?.conversationId;
+  // R7/P3: the surface that stops showing the conversation drops its editor lock, so the other
+  // surface types again (page panel closed, another view opened, tab changed).
+  const shownConversation = useRef<string | undefined>(undefined);
+  useEffect(() => {
+    const next = options.editing ? selectedConversationId : undefined;
+    const previous = shownConversation.current;
+    if (previous !== undefined && previous !== next) client.current?.release?.(previous);
+    shownConversation.current = next;
+  }, [options.editing, selectedConversationId]);
   useEffect(() => {
     void epoch; // Reconcile the current selection after a port reconnect.
     const connection = client.current;
@@ -216,6 +250,9 @@ export function useEditorHandoff(options: {
       }
     },
     readOnly,
+    /** The other surface currently shows this conversation (R7/P3 chip / notification dedupe). */
+    peerVisible: peers.includes(options.surface === "page" ? "sidepanel" : "page"),
+    peerSurfaces: peers,
     pending:
       available &&
       !!options.run &&
