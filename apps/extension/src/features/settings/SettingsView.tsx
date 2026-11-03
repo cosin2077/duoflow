@@ -1141,13 +1141,27 @@ export function SettingsView({
               <section
                 className="wa-settings-card wa-extension-master-card"
                 aria-label="Web Assist 运行状态"
+                data-enabled={settings.agent.extensionEnabled ? "true" : "false"}
               >
-                <div className="wa-capability-row wa-extension-master">
+                <div
+                  className="wa-capability-row wa-extension-master"
+                  data-enabled={settings.agent.extensionEnabled ? "true" : "false"}
+                >
+                  <span className="wa-extension-master-mark" aria-hidden="true">
+                    <WebAssistIcon name="sparkles" />
+                  </span>
                   <label className="wa-capability-copy" htmlFor="wa-extension-enabled">
                     <strong>
                       {settings.agent.extensionEnabled ? "Web Assist 已启用" : "Web Assist 已暂停"}
+                      <span className="wa-extension-master-status" aria-hidden="true">
+                        {settings.agent.extensionEnabled ? "运行中" : "已暂停"}
+                      </span>
                     </strong>
-                    <span>关闭后不注入页面、不响应快捷键</span>
+                    <span>
+                      {settings.agent.extensionEnabled
+                        ? "正在注入页面并响应快捷键，随时可在侧栏对话。"
+                        : "已暂停：不注入页面、不响应快捷键。"}
+                    </span>
                   </label>
                   <label className="wa-switch" htmlFor="wa-extension-enabled">
                     <input
