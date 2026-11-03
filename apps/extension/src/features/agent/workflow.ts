@@ -2623,7 +2623,11 @@ export class AgentWorkflow {
       );
     }
 
-    await this.options.supervisor.setActivity(snapshot.run.id, "compacting", "自动压缩历史");
+    await this.options.supervisor.setActivity(
+      snapshot.run.id,
+      "compacting",
+      requireReduction ? "正在压缩上下文…" : "自动压缩历史",
+    );
     let compacted: AgentSessionSnapshot;
     try {
       const profile = await this.loadRunProviderProfile(snapshot.run);
@@ -3011,6 +3015,14 @@ export class AgentWorkflow {
             historyProjectionBudget,
             originalMessageCount: boundedMessages.filter(isCompactionContent).length,
             estimatedTokens: totalEstimatedPromptTokens,
+            sourceTokens: estimateModelRequestTokens({
+              messages: summarySourceMessages,
+              tools: [],
+            }),
+            summaryTokens: estimateModelRequestTokens({
+              messages: [{ role: "system", content: summary }],
+              tools: [],
+            }),
             userHistoryVersion: 1,
           },
           createdAt: now,

@@ -1201,7 +1201,7 @@ describe("translation and inline agent", () => {
       />,
     );
 
-    expect(screen.getByRole("textbox", { name: "围绕选区提问" })).toBeInTheDocument();
+    expect(screen.getByRole("combobox", { name: "围绕选区提问" })).toBeInTheDocument();
     const actions = screen.getByRole("group", { name: "Inline 消息发送选项" });
     expect(within(actions).getByRole("button", { name: "单次深度调研" })).toHaveAttribute(
       "aria-pressed",
@@ -1675,7 +1675,44 @@ describe("translation and inline agent", () => {
 
     await userEvent.click(screen.getByRole("button", { name: "停止运行" }));
 
+    expect(onStop).not.toHaveBeenCalled();
+    await userEvent.click(screen.getByRole("button", { name: "确认停止" }));
     expect(onStop).toHaveBeenCalledOnce();
+  });
+
+  it("R6 Inline /stop preserves its locked draft on keep and Escape, then clears on confirmation", async () => {
+    const onStop = vi.fn();
+    const user = userEvent.setup();
+    render(
+      <DraftInlineAgentCard
+        mode="loading"
+        selectedText="目标文本"
+        position={{ x: 120, y: 100, placement: "top" }}
+        onAsk={() => undefined}
+        onPromote={() => undefined}
+        onStop={onStop}
+        onClose={() => undefined}
+      />,
+    );
+    const input = await screen.findByRole("combobox", { name: "围绕选区提问" });
+    await user.type(input, "/st");
+    expect(screen.getByRole("option")).toHaveTextContent("/stop");
+    await user.keyboard("{Enter}");
+    expect(input).toHaveAttribute("readonly");
+    expect(onStop).not.toHaveBeenCalled();
+    await user.click(screen.getByRole("button", { name: "保留输入" }));
+    // Completion must retain the executed command even when only its prefix was typed.
+    expect(input).toHaveValue("/stop");
+    expect(input).toHaveFocus();
+    await user.keyboard("{Control>}{Enter}{/Control}");
+    await user.keyboard("{Escape}");
+    expect(input).toHaveValue("/stop");
+    expect(input).toHaveFocus();
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    await user.click(screen.getByRole("button", { name: "停止运行" }));
+    await user.click(screen.getByRole("button", { name: "确认停止" }));
+    await waitFor(() => expect(onStop).toHaveBeenCalledOnce());
+    expect(input).toHaveValue("");
   });
 
   it("shows an immediate disabled stopping state in the Inline Agent", () => {
@@ -1709,7 +1746,7 @@ describe("translation and inline agent", () => {
         onClose={() => undefined}
       />,
     );
-    const textbox = screen.getByRole("textbox", { name: "围绕选区提问" });
+    const textbox = screen.getByRole("combobox", { name: "围绕选区提问" });
     fireEvent.change(textbox, { target: { value: "立即核对另一处证据" } });
     await waitFor(() => expect(textbox).toHaveValue("立即核对另一处证据"));
 
@@ -1734,7 +1771,7 @@ describe("translation and inline agent", () => {
         onClose={() => undefined}
       />,
     );
-    const textbox = screen.getByRole("textbox", { name: "围绕选区提问" });
+    const textbox = screen.getByRole("combobox", { name: "围绕选区提问" });
     fireEvent.change(textbox, { target: { value: "结合附件重新检查" } });
     await user.upload(
       screen.getByLabelText("添加 Inline 附件"),
@@ -1762,7 +1799,7 @@ describe("translation and inline agent", () => {
       />,
     );
     const dialog = screen.getByRole("dialog", { name: "Inline Agent" });
-    const nested = screen.getByRole("textbox", { name: "围绕选区提问" });
+    const nested = screen.getByRole("combobox", { name: "围绕选区提问" });
     const file = new File(["rows"], "evidence.csv", { type: "text/csv" });
     const dataTransfer = { files: [file], types: ["Files"] };
 
@@ -1822,7 +1859,7 @@ describe("translation and inline agent", () => {
         onClose={() => undefined}
       />,
     );
-    const textbox = screen.getByRole("textbox", { name: "围绕选区提问" });
+    const textbox = screen.getByRole("combobox", { name: "围绕选区提问" });
     await user.type(textbox, "分析附件");
     await waitFor(() => expect(textbox).toHaveValue("分析附件"));
     await user.upload(
@@ -1897,6 +1934,8 @@ describe("translation and inline agent", () => {
     const stop = screen.getByRole("button", { name: "停止运行" });
     expect(stop).toBeEnabled();
     await user.click(stop);
+    expect(onStop).not.toHaveBeenCalled();
+    await userEvent.click(screen.getByRole("button", { name: "确认停止" }));
     expect(onStop).toHaveBeenCalledOnce();
     pending.resolve();
   });
@@ -2074,7 +2113,7 @@ describe("translation and inline agent", () => {
 
     await user.click(trigger);
 
-    const textbox = screen.getByRole("textbox", { name: "围绕选区提问" });
+    const textbox = screen.getByRole("combobox", { name: "围绕选区提问" });
     const attachmentInput = screen.getByLabelText("添加 Inline 附件");
     const close = screen.getByRole("button", { name: "关闭 Inline Agent" });
     await waitFor(() => expect(textbox).toHaveFocus());
@@ -2125,7 +2164,7 @@ describe("translation and inline agent", () => {
     const trigger = view.getByRole("button", { name: "打开 Shadow Inline Agent" });
     await userEvent.click(trigger);
     const dialog = view.getByRole("dialog", { name: "Inline Agent" });
-    const input = view.getByRole("textbox", { name: "围绕选区提问" });
+    const input = view.getByRole("combobox", { name: "围绕选区提问" });
     const close = view.getByRole("button", { name: "关闭 Inline Agent" });
     await waitFor(() => expect(deepActiveElement(document)).toBe(input));
 

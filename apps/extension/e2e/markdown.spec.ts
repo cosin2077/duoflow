@@ -32,7 +32,9 @@ for (const width of [360, 1280]) {
       await extension.page.setViewportSize({ width, height: 900 });
       await extension.page.goto(`${providerServer.primaryUrl}/basic`);
       await extension.page.getByRole("button", { name: "打开 Web Assist" }).click();
-      await extension.page.getByRole("textbox", { name: "给 Agent 的指令" }).fill("MARKDOWN_TABLE");
+      await extension.page
+        .getByRole("combobox", { name: "给 Agent 的指令" })
+        .fill("MARKDOWN_TABLE");
       await extension.page.getByRole("button", { name: "发送指令" }).click();
       const region = extension.page.locator(".wa-table-scroll");
       await expect(region.locator("table")).toBeVisible();
@@ -61,7 +63,7 @@ for (const width of [360, 1280]) {
       await page.locator("#pc-send").click();
       await expect(page.locator(".pc-table-scroll table")).toHaveCount(2);
       await extension.page
-        .getByRole("textbox", { name: "给 Agent 的指令" })
+        .getByRole("combobox", { name: "给 Agent 的指令" })
         .fill("MARKDOWN_WIDE_TABLE");
       await extension.page.getByRole("button", { name: "发送指令" }).click();
       const wideRegion = extension.page.locator(".wa-table-scroll").last();

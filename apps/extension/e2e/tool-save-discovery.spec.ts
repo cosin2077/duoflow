@@ -65,7 +65,7 @@ test("makes a UI-saved Tool discoverable and executable in a new run after grant
     (await extension.toolCalls("search_tools")).filter((call) => call.runId === runId);
   const send = async (prompt: string) => {
     const before = await runIds();
-    await page.getByRole("textbox", { name: "给 Agent 的指令" }).fill(prompt);
+    await page.getByRole("combobox", { name: "给 Agent 的指令" }).fill(prompt);
     await page.getByRole("button", { name: "发送指令" }).click();
     return waitForNewRun(before);
   };

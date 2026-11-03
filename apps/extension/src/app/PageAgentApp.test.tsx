@@ -116,7 +116,7 @@ describe("selection card ownership", () => {
       render(<PageAgentApp agentSource={agents} researchSource={researchSource()} />);
       selectPassage(first);
       await user.click(await screen.findByRole("button", { name: "问 Agent" }));
-      await user.type(await screen.findByRole("textbox", { name: "围绕选区提问" }), "Question A");
+      await user.type(await screen.findByRole("combobox", { name: "围绕选区提问" }), "Question A");
       await user.click(screen.getByRole("button", { name: "发送 Inline 问题" }));
       await waitFor(() => expect(agents.start).toHaveBeenCalledOnce());
       await user.click(screen.getByRole("button", { name: "关闭 Inline Agent" }));
@@ -156,13 +156,16 @@ describe("selection card ownership", () => {
     );
     selectPassage(first, "Shared inline");
     await user.click(await screen.findByRole("button", { name: "问 Agent" }));
-    await user.type(await screen.findByRole("textbox", { name: "围绕选区提问" }), "Question A");
+    await user.type(await screen.findByRole("combobox", { name: "围绕选区提问" }), "Question A");
     await user.click(screen.getByRole("button", { name: "发送 Inline 问题" }));
     await waitFor(() => expect(agents.start).toHaveBeenCalledOnce());
     await user.click(screen.getByRole("button", { name: "关闭 Inline Agent" }));
     selectPassage(second, "Shared inline");
     await user.click(await screen.findByRole("button", { name: "问 Agent" }));
-    await user.type(await screen.findByRole("textbox", { name: "围绕选区提问" }), "B unsent draft");
+    await user.type(
+      await screen.findByRole("combobox", { name: "围绕选区提问" }),
+      "B unsent draft",
+    );
     const answer = CanonicalMessageSchema.parse({
       id: createId("message"),
       conversationId: firstSession.conversation.id,
@@ -188,7 +191,7 @@ describe("selection card ownership", () => {
     expect(screen.getByRole("dialog", { name: "Inline Agent" })).not.toHaveTextContent(
       "A late answer",
     );
-    expect(screen.getByRole("textbox", { name: "围绕选区提问" })).toHaveValue("B unsent draft");
+    expect(screen.getByRole("combobox", { name: "围绕选区提问" })).toHaveValue("B unsent draft");
   });
 
   it.each(["succeeds", "fails"])(
@@ -208,7 +211,7 @@ describe("selection card ownership", () => {
       render(<PageAgentApp agentSource={agents} researchSource={researchSource()} />);
       selectPassage(first);
       await user.click(await screen.findByRole("button", { name: "问 Agent" }));
-      await user.type(await screen.findByRole("textbox", { name: "围绕选区提问" }), "/new");
+      await user.type(await screen.findByRole("combobox", { name: "围绕选区提问" }), "/new");
       await user.click(screen.getByRole("button", { name: "发送 Inline 问题" }));
       await waitFor(() => expect(agents.create).toHaveBeenCalledTimes(2));
       selectPassage(second);
@@ -217,7 +220,7 @@ describe("selection card ownership", () => {
       expect(await screen.findByRole("dialog", { name: "Inline Agent" })).toHaveTextContent(
         "Second selection B",
       );
-      await user.type(screen.getByRole("textbox", { name: "围绕选区提问" }), "B unsent draft");
+      await user.type(screen.getByRole("combobox", { name: "围绕选区提问" }), "B unsent draft");
       await act(async () => {
         if (outcome === "succeeds") pending.resolve(session("created", []));
         else pending.reject(new Error("A new conversation failed"));
@@ -225,7 +228,7 @@ describe("selection card ownership", () => {
       const card = screen.getByRole("dialog", { name: "Inline Agent" });
       expect(card).toHaveTextContent("Second selection B");
       expect(card).not.toHaveTextContent("A new conversation failed");
-      expect(within(card).getByRole("textbox", { name: "围绕选区提问" })).toHaveValue(
+      expect(within(card).getByRole("combobox", { name: "围绕选区提问" })).toHaveValue(
         "B unsent draft",
       );
     },
@@ -1157,7 +1160,7 @@ describe("PageAgentApp agent workflow", () => {
     expect(await screen.findByText("capture.png")).toBeInTheDocument();
     expect(dialog).not.toBeInTheDocument();
     expect(screen.queryByRole("region", { name: "Web Assist 对话" })).not.toBeInTheDocument();
-    await user.type(screen.getByRole("textbox", { name: "围绕选区提问" }), "检查截图证据");
+    await user.type(screen.getByRole("combobox", { name: "围绕选区提问" }), "检查截图证据");
     await user.click(screen.getByRole("button", { name: "发送 Inline 问题" }));
 
     await waitFor(() => expect(artifacts.source.create).toHaveBeenCalledWith(screenshot));
@@ -1990,7 +1993,7 @@ describe("PageAgentApp agent workflow", () => {
       });
     });
 
-    expect(await screen.findByRole("textbox", { name: "围绕选区提问" })).toBeInTheDocument();
+    expect(await screen.findByRole("combobox", { name: "围绕选区提问" })).toBeInTheDocument();
     await waitFor(() => {
       expect(agents.create).toHaveBeenCalledOnce();
       expect(research.createResearchAnchor).toHaveBeenCalledWith({
@@ -2138,13 +2141,13 @@ describe("PageAgentApp agent workflow", () => {
 
       const openAnchor = await screen.findByRole("button", { name: "打开已保存 Inline 对话" });
       await user.click(openAnchor);
-      const composer = screen.getByRole("textbox", { name: "围绕选区提问" });
+      const composer = screen.getByRole("combobox", { name: "围绕选区提问" });
       await user.type(composer, "尚未发送的 canonical 草稿");
       await waitFor(() => expect(composer).toHaveValue("尚未发送的 canonical 草稿"));
       await user.click(screen.getByRole("button", { name: "关闭 Inline Agent" }));
       await user.click(openAnchor);
 
-      expect(screen.getByRole("textbox", { name: "围绕选区提问" })).toHaveValue(
+      expect(screen.getByRole("combobox", { name: "围绕选区提问" })).toHaveValue(
         "尚未发送的 canonical 草稿",
       );
     } finally {
@@ -2253,10 +2256,10 @@ describe("PageAgentApp agent workflow", () => {
         conversationId: draft.conversation.id,
       });
     });
-    expect(screen.getByRole("textbox", { name: "围绕选区提问" })).toBeInTheDocument();
+    expect(screen.getByRole("combobox", { name: "围绕选区提问" })).toBeInTheDocument();
     expect(screen.queryByText("Agent 正在处理...")).not.toBeInTheDocument();
 
-    await user.type(screen.getByRole("textbox", { name: "围绕选区提问" }), "分析这段内容");
+    await user.type(screen.getByRole("combobox", { name: "围绕选区提问" }), "分析这段内容");
     await user.click(screen.getByRole("button", { name: "发送 Inline 问题" }));
     await waitFor(() =>
       expect(agents.start).toHaveBeenCalledWith(
@@ -2290,7 +2293,7 @@ describe("PageAgentApp agent workflow", () => {
         selectionText: "需要深入检查的文本",
       });
     });
-    await user.type(screen.getByRole("textbox", { name: "围绕选区提问" }), "核对页面证据");
+    await user.type(screen.getByRole("combobox", { name: "围绕选区提问" }), "核对页面证据");
     await user.click(screen.getByRole("button", { name: "发送 Inline 问题" }));
 
     await waitFor(() =>
@@ -2391,7 +2394,7 @@ describe("PageAgentApp agent workflow", () => {
         selectionText: "需要解释的原文",
       });
     });
-    await user.type(screen.getByRole("textbox", { name: "围绕选区提问" }), "解释原文");
+    await user.type(screen.getByRole("combobox", { name: "围绕选区提问" }), "解释原文");
     await user.click(screen.getByRole("button", { name: "发送 Inline 问题" }));
     await screen.findByText("原始回答");
 
@@ -2458,7 +2461,7 @@ describe("PageAgentApp agent workflow", () => {
         selectionText: "需要写入文件的选区",
       });
     });
-    await user.type(screen.getByRole("textbox", { name: "围绕选区提问" }), "生成报告文件");
+    await user.type(screen.getByRole("combobox", { name: "围绕选区提问" }), "生成报告文件");
     await user.click(screen.getByRole("button", { name: "发送 Inline 问题" }));
 
     const dialog = screen.getByRole("dialog", { name: "Inline Agent" });
@@ -2497,10 +2500,10 @@ describe("PageAgentApp agent workflow", () => {
         selectionText: "需要持续检查的文本",
       });
     });
-    await user.type(screen.getByRole("textbox", { name: "围绕选区提问" }), "先检查页面");
+    await user.type(screen.getByRole("combobox", { name: "围绕选区提问" }), "先检查页面");
     await user.click(screen.getByRole("button", { name: "发送 Inline 问题" }));
 
-    const composer = await screen.findByRole("textbox", { name: "围绕选区提问" });
+    const composer = await screen.findByRole("combobox", { name: "围绕选区提问" });
     await user.clear(composer);
     await user.type(composer, "补充核对链接来源");
     await user.click(screen.getByRole("button", { name: "发送 Inline 问题" }));
@@ -2529,7 +2532,7 @@ describe("PageAgentApp agent workflow", () => {
         selectionText: "需要持续检查的文本",
       });
     });
-    const composer = screen.getByRole("textbox", { name: "围绕选区提问" });
+    const composer = screen.getByRole("combobox", { name: "围绕选区提问" });
     await user.type(composer, "先检查页面");
     await user.click(screen.getByRole("button", { name: "发送 Inline 问题" }));
     const file = new File(["evidence"], "inline-evidence.png", { type: "image/png" });
@@ -2553,7 +2556,7 @@ describe("PageAgentApp agent workflow", () => {
       });
     });
     const image = new File(["pixels"], "clipboard.png", { type: "image/png" });
-    const composer = screen.getByRole("textbox", { name: "围绕选区提问" });
+    const composer = screen.getByRole("combobox", { name: "围绕选区提问" });
 
     fireEvent.paste(composer, {
       clipboardData: {
@@ -2574,7 +2577,7 @@ describe("PageAgentApp agent workflow", () => {
         selectionText: "需要结合粘贴资料判断的文本",
       });
     });
-    const composer = screen.getByRole("textbox", { name: "围绕选区提问" });
+    const composer = screen.getByRole("combobox", { name: "围绕选区提问" });
 
     fireEvent.paste(composer, {
       clipboardData: {
@@ -2631,7 +2634,7 @@ describe("PageAgentApp agent workflow", () => {
         selectionText: "需要持续检查的文本",
       });
     });
-    await user.type(screen.getByRole("textbox", { name: "围绕选区提问" }), "开始检查");
+    await user.type(screen.getByRole("combobox", { name: "围绕选区提问" }), "开始检查");
     await user.click(screen.getByRole("button", { name: "发送 Inline 问题" }));
     const queue = await screen.findByRole("region", { name: "排队中的指令" });
 
@@ -2837,7 +2840,7 @@ describe("PageAgentApp agent workflow", () => {
       screen.getByLabelText("添加附件"),
       new File(["evidence"], "evidence.txt", { type: "text/plain" }),
     );
-    await user.type(screen.getByRole("textbox", { name: "给 Agent 的指令" }), "分析附件");
+    await user.type(screen.getByRole("combobox", { name: "给 Agent 的指令" }), "分析附件");
     await user.click(screen.getByRole("button", { name: "发送指令" }));
 
     await waitFor(() => expect(artifacts.source.create).toHaveBeenCalledOnce());
@@ -2877,7 +2880,7 @@ describe("PageAgentApp agent workflow", () => {
     );
 
     await user.click(screen.getByRole("button", { name: "打开 Web Assist" }));
-    await user.type(screen.getByRole("textbox", { name: "给 Agent 的指令" }), "提交内容");
+    await user.type(screen.getByRole("combobox", { name: "给 Agent 的指令" }), "提交内容");
     await user.click(screen.getByRole("button", { name: "发送指令" }));
     await waitFor(() => expect(start).toHaveBeenCalledOnce());
     const conversationId = start.mock.calls[0]?.[4];
@@ -2888,7 +2891,7 @@ describe("PageAgentApp agent workflow", () => {
 
     await waitFor(() => {
       expect(screen.getByText("任务已经启动")).toBeInTheDocument();
-      expect(screen.getByRole("textbox", { name: "给 Agent 的指令" })).toHaveValue(
+      expect(screen.getByRole("combobox", { name: "给 Agent 的指令" })).toHaveValue(
         "另一处刚写入的内容",
       );
       expect(screen.queryByText(/启动失败/u)).not.toBeInTheDocument();
@@ -2918,7 +2921,7 @@ describe("PageAgentApp agent workflow", () => {
         selectionText: "并发选区",
       });
     });
-    await user.type(screen.getByRole("textbox", { name: "围绕选区提问" }), "提交 Inline 内容");
+    await user.type(screen.getByRole("combobox", { name: "围绕选区提问" }), "提交 Inline 内容");
     await user.click(screen.getByRole("button", { name: "发送 Inline 问题" }));
     await waitFor(() => expect(start).toHaveBeenCalledOnce());
     const conversationId = start.mock.calls[0]?.[4];
@@ -2929,7 +2932,7 @@ describe("PageAgentApp agent workflow", () => {
 
     await waitFor(() => {
       expect(screen.getByText("Inline 任务已经启动")).toBeInTheDocument();
-      expect(screen.getByRole("textbox", { name: "围绕选区提问" })).toHaveValue(
+      expect(screen.getByRole("combobox", { name: "围绕选区提问" })).toHaveValue(
         "另一处 Inline 编辑",
       );
       expect(screen.queryByText(/Inline Agent 启动失败/u)).not.toBeInTheDocument();
@@ -2955,7 +2958,7 @@ describe("PageAgentApp agent workflow", () => {
     render(<PageAgentApp agentSource={source} />);
     fireEvent.pointerUp(document);
     await user.click(screen.getByRole("button", { name: "打开 Web Assist" }));
-    await user.type(screen.getByRole("textbox", { name: "给 Agent 的指令" }), "解释这段");
+    await user.type(screen.getByRole("combobox", { name: "给 Agent 的指令" }), "解释这段");
     await user.click(screen.getByRole("button", { name: "发送指令" }));
 
     await waitFor(() =>
@@ -3320,7 +3323,7 @@ describe("PageAgentApp agent workflow", () => {
     fireEvent.click(screen.getByRole("button", { name: "打开自定义工具设置" }));
     expect(extensionSource.openCustomTools).toHaveBeenCalledOnce();
     fireEvent.click(screen.getByRole("button", { name: "打开 Web Assist" }));
-    fireEvent.change(await screen.findByRole("textbox", { name: "给 Agent 的指令" }), {
+    fireEvent.change(await screen.findByRole("combobox", { name: "给 Agent 的指令" }), {
       target: { value: "读取标题" },
     });
     fireEvent.click(screen.getByRole("button", { name: "发送指令" }));
@@ -3557,9 +3560,10 @@ describe("PageAgentApp agent workflow", () => {
         selectionText: "需要持续检查的文本",
       });
     });
-    await user.type(screen.getByRole("textbox", { name: "围绕选区提问" }), "先检查页面");
+    await user.type(screen.getByRole("combobox", { name: "围绕选区提问" }), "先检查页面");
     await user.click(screen.getByRole("button", { name: "发送 Inline 问题" }));
     await user.click(await screen.findByRole("button", { name: "停止运行" }));
+    await user.click(screen.getByRole("button", { name: "确认停止" }));
 
     expect(stop).toHaveBeenCalledWith(running.run.id);
     expect(screen.getByRole("button", { name: "停止中" })).toBeDisabled();
@@ -3723,7 +3727,7 @@ describe("PageAgentApp agent workflow", () => {
     });
     render(<PageAgentApp agentSource={source} />);
     fireEvent.click(screen.getByRole("button", { name: "打开 Web Assist" }));
-    fireEvent.change(await screen.findByRole("textbox", { name: "给 Agent 的指令" }), {
+    fireEvent.change(await screen.findByRole("combobox", { name: "给 Agent 的指令" }), {
       target: { value: "读取标题" },
     });
     fireEvent.click(screen.getByRole("button", { name: "发送指令" }));
@@ -3937,7 +3941,7 @@ describe("PageAgentApp agent workflow", () => {
 
     await user.click(screen.getByRole("button", { name: "打开 Web Assist" }));
     await screen.findByText("页面标题是 Example");
-    await user.type(screen.getByRole("textbox", { name: "给 Agent 的指令" }), "继续分析");
+    await user.type(screen.getByRole("combobox", { name: "给 Agent 的指令" }), "继续分析");
     await user.click(screen.getByRole("button", { name: "发送指令" }));
     await waitFor(() =>
       expect(source.start).toHaveBeenCalledWith(
@@ -4007,7 +4011,7 @@ describe("PageAgentApp agent workflow", () => {
     });
     render(<PageAgentApp agentSource={source} />);
     fireEvent.click(screen.getByRole("button", { name: "打开 Web Assist" }));
-    fireEvent.change(await screen.findByRole("textbox", { name: "给 Agent 的指令" }), {
+    fireEvent.change(await screen.findByRole("combobox", { name: "给 Agent 的指令" }), {
       target: { value: "读取标题" },
     });
     fireEvent.click(screen.getByRole("button", { name: "发送指令" }));
@@ -4033,7 +4037,7 @@ describe("PageAgentApp agent workflow", () => {
     try {
       render(<PageAgentApp agentSource={source} />);
       fireEvent.click(screen.getByRole("button", { name: "打开 Web Assist" }));
-      fireEvent.change(await screen.findByRole("textbox", { name: "给 Agent 的指令" }), {
+      fireEvent.change(await screen.findByRole("combobox", { name: "给 Agent 的指令" }), {
         target: { value: "读取标题" },
       });
       fireEvent.click(screen.getByRole("button", { name: "发送指令" }));
@@ -4120,7 +4124,7 @@ describe("PageAgentApp agent workflow", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "打开 Web Assist" }));
     await waitFor(() => expect(extensionSource.readiness).toHaveBeenCalledTimes(2));
-    fireEvent.change(screen.getByRole("textbox", { name: "给 Agent 的指令" }), {
+    fireEvent.change(screen.getByRole("combobox", { name: "给 Agent 的指令" }), {
       target: { value: "读取标题" },
     });
     fireEvent.click(screen.getByRole("button", { name: "发送指令" }));

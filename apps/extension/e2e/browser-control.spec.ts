@@ -11,7 +11,9 @@ test("lists ordinary and protected tabs through the native browser control tool"
   try {
     await extension.page.goto(`${providerServer.primaryUrl}/basic`);
     await extension.page.getByRole("button", { name: "打开 Web Assist" }).click();
-    await extension.page.getByRole("textbox", { name: "给 Agent 的指令" }).fill("BROWSER_TAB_LIST");
+    await extension.page
+      .getByRole("combobox", { name: "给 Agent 的指令" })
+      .fill("BROWSER_TAB_LIST");
     await extension.page.getByRole("button", { name: "发送指令" }).click();
 
     await expect
@@ -56,7 +58,7 @@ test("activates a target tab and focuses its other Chrome window", async ({
       .toBe(false);
     await extension.page.getByRole("button", { name: "打开 Web Assist" }).click();
     await extension.page
-      .getByRole("textbox", { name: "给 Agent 的指令" })
+      .getByRole("combobox", { name: "给 Agent 的指令" })
       .fill(`BROWSER_TAB_ACTIVATE:${windows.targetTabId}`);
     await extension.page.getByRole("button", { name: "发送指令" }).click();
     await expect

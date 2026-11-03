@@ -127,6 +127,8 @@ export const ContextSummaryBoundarySchema = z
     historyProjectionBudget: z.number().int().nonnegative().optional(),
     originalMessageCount: z.number().int().positive(),
     estimatedTokens: z.number().int().nonnegative(),
+    sourceTokens: z.number().int().nonnegative().optional(),
+    summaryTokens: z.number().int().nonnegative().optional(),
     userHistoryVersion: z.literal(1).optional(),
   })
   .strict();

@@ -8,7 +8,7 @@ import { expect, test } from "./fixtures/extension";
 async function ownEditor(page: Page, sidepanel: Page) {
   const close = page.getByRole("button", { name: "关闭 Web Assist" });
   if (await close.isVisible().catch(() => false)) await close.click();
-  const composer = sidepanel.getByRole("textbox", { name: "给 Agent 的指令" });
+  const composer = sidepanel.getByRole("combobox", { name: "给 Agent 的指令" });
   for (let attempt = 0; attempt < 3; attempt += 1) {
     if (await composer.isEnabled().catch(() => false)) return;
     const take = sidepanel.getByRole("button", { name: "在这里继续" });
@@ -50,7 +50,7 @@ test.fixme("edits the first user message in the side panel and regenerates exact
   await extension.page.bringToFront();
   await expect(sidepanel.getByText(/任务目标：/)).toBeVisible({ timeout: 15_000 });
 
-  const composer = () => sidepanel.getByRole("textbox", { name: "给 Agent 的指令" });
+  const composer = () => sidepanel.getByRole("combobox", { name: "给 Agent 的指令" });
   await ownEditor(extension.page, sidepanel);
   await composer().fill("第一轮问题");
   await sidepanel.getByRole("button", { name: "发送指令" }).click();
@@ -105,7 +105,7 @@ test.fixme("regenerates from a user message with the refresh action", async ({
   await extension.page.bringToFront();
   await expect(sidepanel.getByText(/任务目标：/)).toBeVisible({ timeout: 15_000 });
   await ownEditor(extension.page, sidepanel);
-  await sidepanel.getByRole("textbox", { name: "给 Agent 的指令" }).fill("重新生成按钮");
+  await sidepanel.getByRole("combobox", { name: "给 Agent 的指令" }).fill("重新生成按钮");
   await sidepanel.getByRole("button", { name: "发送指令" }).click();
   await expect(sidepanel.locator(".wa-message-content", { hasText: "初始回答" })).toBeVisible({
     timeout: 30_000,

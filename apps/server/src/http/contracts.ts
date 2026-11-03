@@ -41,7 +41,7 @@ export const FileWriteBodySchema = z.looseObject({ path: z.string(), content: z.
 export const TTS_TEXT_MAX_CHARS = 5_000;
 // voice 会被拼进发往上游的 SSML。这里只接受合法的 Edge 语音标识形状，
 // 而不是一份会随上游更新的固定清单：既能挡掉任意字符串与注入，又不会误杀真实语音。
-export const TTS_VOICE_PATTERN = /^[a-z]{2,3}-[A-Z]{2}-[A-Za-z]{3,32}Neural$/;
+export const TTS_VOICE_PATTERN = /^[a-z]{2,3}-[A-Z]{2}(?:-[a-z]{2,16}){0,2}-[A-Za-z]{3,32}Neural$/;
 export const TtsBodySchema = z.looseObject({
   text: NonEmptyStringSchema.max(TTS_TEXT_MAX_CHARS),
   voice: z.string().trim().regex(TTS_VOICE_PATTERN, "voice 必须是合法的 Edge 语音标识").optional(),

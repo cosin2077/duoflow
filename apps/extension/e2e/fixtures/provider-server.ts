@@ -178,6 +178,7 @@ export class ProviderFixtureServer {
   readonly streamCloses = new Map<string, number>();
   holdNextSummary = false;
   heldSummaries = 0;
+  summaryDelayMs = 0;
   readonly contextRecoveryRequests: Array<{
     prompt: string;
     summarized: boolean;
@@ -1197,6 +1198,8 @@ export class ProviderFixtureServer {
         return;
       }
       const planned = this.agentResponder?.({ prompt, messages });
+      if (this.summaryDelayMs && String(messages[0]?.content).startsWith("你是对话摘要助手"))
+        await new Promise((done) => setTimeout(done, this.summaryDelayMs));
       if (planned) {
         if ("hold" in planned) {
           this.pending.add(response);

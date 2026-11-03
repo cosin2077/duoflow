@@ -159,7 +159,7 @@ describe("SidePanelChat", () => {
     });
     const user = userEvent.setup();
     render(<SidePanelChat {...props()} agentSource={agent} tabSource={tabs()} />);
-    const input = await screen.findByRole("textbox", { name: "给 Agent 的指令" });
+    const input = await screen.findByRole("combobox", { name: "给 Agent 的指令" });
 
     await user.type(input, "/model fast-model");
     await user.keyboard("{Enter}");
@@ -235,7 +235,7 @@ describe("SidePanelChat", () => {
           tabSource={tabs()}
         />,
       );
-      const input = await screen.findByRole("textbox", { name: "给 Agent 的补充指令" });
+      const input = await screen.findByRole("combobox", { name: "给 Agent 的补充指令" });
       await userEvent.type(input, "只看校验");
       fireEvent.keyDown(input, { key: "Enter", ctrlKey: true });
       const title = accepted ? "已插话，下一步生效" : "插话失败：任务已结束";
@@ -345,7 +345,7 @@ describe("SidePanelChat", () => {
     );
     await waitFor(() => expect(screen.queryByText("迟到的旧回复")).not.toBeInTheDocument());
     const user = userEvent.setup();
-    await user.type(await screen.findByRole("textbox", { name: "给 Agent 的指令" }), "新任务");
+    await user.type(await screen.findByRole("combobox", { name: "给 Agent 的指令" }), "新任务");
     await act(async () => finish?.(old));
     expect(screen.queryByText("迟到的旧回复")).not.toBeInTheDocument();
     act(() => update(old.run));
@@ -437,7 +437,7 @@ describe("SidePanelChat", () => {
         }}
       />,
     );
-    const input = await screen.findByRole("textbox", { name: "给 Agent 的补充指令" });
+    const input = await screen.findByRole("combobox", { name: "给 Agent 的补充指令" });
     act(() => tabSource.emit({ id: 2, title: "百科", url: "https://wiki.test/" }));
     expect(
       await screen.findByRole("button", { name: "回到该页", description: /Example 页面/u }),
@@ -466,7 +466,7 @@ describe("SidePanelChat", () => {
         tabSource={tabSource}
       />,
     );
-    const input = await screen.findByRole("textbox", { name: "给 Agent 的补充指令" });
+    const input = await screen.findByRole("combobox", { name: "给 Agent 的补充指令" });
     act(() => tabSource.emit(undefined));
     await user.type(input, "等待网页确认{Enter}");
     expect(await screen.findByText(/请先选择一个可用的网页/u)).toBeVisible();
@@ -502,7 +502,7 @@ describe("SidePanelChat", () => {
           })}
         />,
       );
-      await screen.findByRole("textbox", { name: "给 Agent 的补充指令" });
+      await screen.findByRole("combobox", { name: "给 Agent 的补充指令" });
       current = second;
       act(() => tabSource.emit({ id: 2, title: "第二页", url: "https://second.test/" }));
       await user.click(await screen.findByRole("button", { name: "回到该页" }));
@@ -534,7 +534,7 @@ describe("SidePanelChat", () => {
     );
     render(<SidePanelChat {...props()} tabSource={tabSource} agentSource={source({ start })} />);
     await user.type(
-      await screen.findByRole("textbox", { name: "给 Agent 的指令" }),
+      await screen.findByRole("combobox", { name: "给 Agent 的指令" }),
       "开始任务{Enter}",
     );
     await waitFor(() => expect(completeStart).toBeDefined());
@@ -569,7 +569,7 @@ describe("SidePanelChat", () => {
         tabSource={tabSource}
       />,
     );
-    const input = await screen.findByRole("textbox", { name: "给 Agent 的补充指令" });
+    const input = await screen.findByRole("combobox", { name: "给 Agent 的补充指令" });
     act(() => tabSource.emit({ id: 2, title: "百科", url: "https://wiki.test/" }));
     await user.type(input, "旧内容{Enter}");
     const confirm = await screen.findByRole("button", { name: /在.*Example 页面.*上执行/u });
@@ -592,7 +592,7 @@ describe("SidePanelChat", () => {
         tabSource={tabSource}
       />,
     );
-    const input = await screen.findByRole("textbox", { name: "给 Agent 的补充指令" });
+    const input = await screen.findByRole("combobox", { name: "给 Agent 的补充指令" });
     act(() => tabSource.emit({ id: 2, title: "百科", url: "https://wiki.test/" }));
     await user.type(input, "保留指令{Enter}");
     expect(await screen.findByRole("button", { name: /在.*Example 页面.*上执行/u })).toBeVisible();
@@ -619,7 +619,7 @@ describe("SidePanelChat", () => {
         tabSource={tabSource}
       />,
     );
-    const input = await screen.findByRole("textbox", { name: "给 Agent 的补充指令" });
+    const input = await screen.findByRole("combobox", { name: "给 Agent 的补充指令" });
     act(() => tabSource.emit({ id: 2, title: "百科", url: "https://wiki.test/" }));
     await user.type(input, "调整方向");
     await user.keyboard("{Control>}{Enter}{/Control}");
@@ -644,7 +644,7 @@ describe("SidePanelChat", () => {
         tabSource={tabs()}
       />,
     );
-    const input = await screen.findByRole("textbox", { name: "给 Agent 的补充指令" });
+    const input = await screen.findByRole("combobox", { name: "给 Agent 的补充指令" });
     await user.type(input, "失败的补充指令{Enter}");
     const toast = await screen.findByText("队列暂不可用", { selector: ".wa-page-toast strong" });
     expect(toast.closest(".wa-page-toast")).toHaveClass("is-error");
@@ -662,7 +662,7 @@ describe("SidePanelChat", () => {
         tabSource={tabSource}
       />,
     );
-    const input = await screen.findByRole("textbox", { name: "给 Agent 的补充指令" });
+    const input = await screen.findByRole("combobox", { name: "给 Agent 的补充指令" });
     act(() => tabSource.emit({ id: 2, title: "百科", url: "https://wiki.test/" }));
     await user.type(input, "新的问题{Enter}");
     await user.click(await screen.findByRole("button", { name: "切换到当前页" }));
@@ -672,7 +672,9 @@ describe("SidePanelChat", () => {
         description: /任务目标：百科/u,
       }),
     ).toBeVisible();
-    expect(await screen.findByRole("textbox", { name: "给 Agent 的指令" })).toHaveValue("新的问题");
+    expect(await screen.findByRole("combobox", { name: "给 Agent 的指令" })).toHaveValue(
+      "新的问题",
+    );
     expect(enqueue).not.toHaveBeenCalled();
   });
 
@@ -688,7 +690,7 @@ describe("SidePanelChat", () => {
         tabSource={tabSource}
       />,
     );
-    const input = await screen.findByRole("textbox", { name: "给 Agent 的补充指令" });
+    const input = await screen.findByRole("combobox", { name: "给 Agent 的补充指令" });
     act(() =>
       tabSource.emit({
         id: 2,
@@ -715,7 +717,7 @@ describe("SidePanelChat", () => {
     const view = render(
       <SidePanelChat {...dependencies} agentSource={agent} tabSource={tabSource} />,
     );
-    await screen.findByRole("textbox", { name: "给 Agent 的指令" });
+    await screen.findByRole("combobox", { name: "给 Agent 的指令" });
     view.rerender(
       <SidePanelChat
         {...dependencies}
@@ -725,7 +727,7 @@ describe("SidePanelChat", () => {
       />,
     );
     expect(await screen.findByText("结果")).toBeVisible();
-    const input = await screen.findByRole("textbox", { name: "给 Agent 的指令" });
+    const input = await screen.findByRole("combobox", { name: "给 Agent 的指令" });
     expect(screen.queryByRole("region", { name: "任务上下文" })).toBeNull();
     await user.type(input, "继续之前的任务{Enter}");
     const context = await screen.findByRole("region", { name: "任务上下文" });
@@ -763,7 +765,7 @@ describe("SidePanelChat", () => {
           readinessSource={{ load: async () => ({ status: { providerConfigured: true } }) }}
         />,
       );
-      await screen.findByRole("textbox", { name: "给 Agent 的指令" });
+      await screen.findByRole("combobox", { name: "给 Agent 的指令" });
       view.rerender(
         <SidePanelChat
           {...dependencies}
@@ -806,7 +808,7 @@ describe("SidePanelChat", () => {
     const user = userEvent.setup();
     const start = vi.fn(async (_prompt: string) => snapshot(1, "running", ["帮我总结"]));
     render(<SidePanelChat {...props()} agentSource={source({ start })} tabSource={tabs()} />);
-    const input = await screen.findByRole("textbox", { name: "给 Agent 的指令" });
+    const input = await screen.findByRole("combobox", { name: "给 Agent 的指令" });
     await user.type(input, "帮我总结{Enter}");
     await waitFor(() => expect(start).toHaveBeenCalled());
     expect(start.mock.calls[0]?.[0]).toBe("帮我总结");
@@ -832,7 +834,7 @@ describe("SidePanelChat", () => {
     await user.click(await screen.findByRole("button", { name: "连接模型" }));
     expect(openSettings).toHaveBeenCalledOnce();
     expect(start).not.toHaveBeenCalled();
-    expect(screen.queryByRole("textbox", { name: "给 Agent 的指令" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("combobox", { name: "给 Agent 的指令" })).not.toBeInTheDocument();
   });
 
   it("routes empty-conversation chips to settings while unconfigured and keeps them drafting while loading", async () => {
@@ -874,7 +876,7 @@ describe("SidePanelChat", () => {
         onOpenSettings={openSettings}
       />,
     );
-    const draftInput = await screen.findByRole("textbox", { name: "给 Agent 的指令" });
+    const draftInput = await screen.findByRole("combobox", { name: "给 Agent 的指令" });
     await user.click(screen.getByRole("button", { name: "总结当前页" }));
     await waitFor(() => expect(draftInput).toHaveValue("总结当前页面"));
     await waitFor(() => expect(pendingStart).toHaveBeenCalledOnce());
@@ -930,7 +932,7 @@ describe("SidePanelChat", () => {
     const user = userEvent.setup();
     const tabSource = tabs();
     render(<SidePanelChat {...props()} agentSource={source({})} tabSource={tabSource} />);
-    await user.type(await screen.findByRole("textbox", { name: "给 Agent 的指令" }), "A页的草稿");
+    await user.type(await screen.findByRole("combobox", { name: "给 Agent 的指令" }), "A页的草稿");
     act(() => tabSource.emit({ id: 2, title: "Tab 2" }));
     await waitFor(() =>
       expect(
@@ -941,11 +943,11 @@ describe("SidePanelChat", () => {
       ).toBeVisible(),
     );
     await waitFor(() =>
-      expect(screen.getByRole("textbox", { name: "给 Agent 的指令" })).toHaveValue(""),
+      expect(screen.getByRole("combobox", { name: "给 Agent 的指令" })).toHaveValue(""),
     );
     act(() => tabSource.emit({ id: 1, title: "Example 页面" }));
     await waitFor(() =>
-      expect(screen.getByRole("textbox", { name: "给 Agent 的指令" })).toHaveValue("A页的草稿"),
+      expect(screen.getByRole("combobox", { name: "给 Agent 的指令" })).toHaveValue("A页的草稿"),
     );
   });
 
@@ -964,7 +966,7 @@ describe("SidePanelChat", () => {
     render(
       <SidePanelChat {...dependencies} agentSource={source({ create })} tabSource={tabSource} />,
     );
-    const input = await screen.findByRole("textbox", { name: "给 Agent 的指令" });
+    const input = await screen.findByRole("combobox", { name: "给 Agent 的指令" });
     await user.type(input, "请总结当前扩展设置页面。");
     expect(await screen.findByTitle(/浏览器内部页不支持/u)).toBeVisible();
     await user.keyboard("{Enter}");
@@ -991,7 +993,7 @@ describe("SidePanelChat", () => {
     expect(create).not.toHaveBeenCalled();
 
     act(() => tabSource.emit(internal));
-    expect(await screen.findByRole("textbox", { name: "给 Agent 的指令" })).toHaveValue(
+    expect(await screen.findByRole("combobox", { name: "给 Agent 的指令" })).toHaveValue(
       "请总结当前扩展设置页面。",
     );
   });
@@ -1014,7 +1016,7 @@ describe("SidePanelChat", () => {
       />,
     );
     const update = vi.spyOn(dependencies.draftSource, "update");
-    const input = await screen.findByRole("textbox", { name: "给 Agent 的指令" });
+    const input = await screen.findByRole("combobox", { name: "给 Agent 的指令" });
     await user.type(input, "保留在内部页的草稿");
     await act(async () => new Promise((resolve) => setTimeout(resolve, 550)));
     await waitFor(() => expect(update).toHaveBeenCalled());
@@ -1024,13 +1026,13 @@ describe("SidePanelChat", () => {
     await user.click(screen.getByRole("button", { name: "新建会话" }));
 
     await waitFor(() =>
-      expect(screen.getByRole("textbox", { name: "给 Agent 的指令" })).toHaveValue(""),
+      expect(screen.getByRole("combobox", { name: "给 Agent 的指令" })).toHaveValue(""),
     );
     expect(create).not.toHaveBeenCalled();
     expect(await dependencies.draftSource.get(originalDraftId)).toMatchObject({
       text: "保留在内部页的草稿",
     });
-    await user.type(screen.getByRole("textbox", { name: "给 Agent 的指令" }), "新草稿");
+    await user.type(screen.getByRole("combobox", { name: "给 Agent 的指令" }), "新草稿");
     await waitFor(() =>
       expect(
         vi
@@ -1064,7 +1066,7 @@ describe("SidePanelChat", () => {
       <SidePanelChat {...dependencies} agentSource={agent} tabSource={tabSource} />,
     );
     await userEvent.type(
-      await screen.findByRole("textbox", { name: "给 Agent 的指令" }),
+      await screen.findByRole("combobox", { name: "给 Agent 的指令" }),
       "内部页草稿",
     );
     view.rerender(
@@ -1098,7 +1100,7 @@ describe("SidePanelChat", () => {
     );
     const update = vi.spyOn(dependencies.draftSource, "update");
     await userEvent.type(
-      await screen.findByRole("textbox", { name: "给 Agent 的指令" }),
+      await screen.findByRole("combobox", { name: "给 Agent 的指令" }),
       "内部页当前草稿",
     );
     await act(async () => new Promise((resolve) => setTimeout(resolve, 550)));
@@ -1115,7 +1117,7 @@ describe("SidePanelChat", () => {
     );
 
     await waitFor(() =>
-      expect(screen.getByRole("textbox", { name: "给 Agent 的指令" })).toHaveValue(""),
+      expect(screen.getByRole("combobox", { name: "给 Agent 的指令" })).toHaveValue(""),
     );
     expect(create).not.toHaveBeenCalled();
     expect(await dependencies.draftSource.get(originalDraftId)).toMatchObject({
@@ -1130,7 +1132,7 @@ describe("SidePanelChat", () => {
       throw new Error("当前页面任务创建失败");
     });
     render(<SidePanelChat {...props()} agentSource={source({ create })} tabSource={tabSource} />);
-    await user.type(await screen.findByRole("textbox", { name: "给 Agent 的指令" }), "普通页草稿");
+    await user.type(await screen.findByRole("combobox", { name: "给 Agent 的指令" }), "普通页草稿");
     act(() => tabSource.emit({ id: 2, title: "下一页", url: "https://next.test/" }));
 
     expect(await screen.findByRole("alert")).toHaveTextContent("草稿已保存");
@@ -1139,7 +1141,7 @@ describe("SidePanelChat", () => {
       /任务目标：Example 页面/u,
     );
     expect(create).toHaveBeenCalledOnce();
-    expect(screen.getByRole("textbox", { name: "给 Agent 的指令" })).toHaveValue("普通页草稿");
+    expect(screen.getByRole("combobox", { name: "给 Agent 的指令" })).toHaveValue("普通页草稿");
   });
 
   it("blocks a normal-page switch when flushing the draft fails with a distinct message", async () => {
@@ -1149,14 +1151,14 @@ describe("SidePanelChat", () => {
     render(<SidePanelChat {...dependencies} agentSource={source({})} tabSource={tabSource} />);
     await userEvent
       .setup()
-      .type(await screen.findByRole("textbox", { name: "给 Agent 的指令" }), "未能落盘的草稿");
+      .type(await screen.findByRole("combobox", { name: "给 Agent 的指令" }), "未能落盘的草稿");
     act(() => tabSource.emit({ id: 2, title: "下一页", url: "https://next.test/" }));
 
     expect(await screen.findByRole("alert")).toHaveTextContent("草稿保存失败");
     expect(screen.getByRole("button", { name: "切换到当前网页" })).toHaveAccessibleDescription(
       /任务目标：Example 页面/u,
     );
-    expect(screen.getByRole("textbox", { name: "给 Agent 的指令" })).toHaveValue("未能落盘的草稿");
+    expect(screen.getByRole("combobox", { name: "给 Agent 的指令" })).toHaveValue("未能落盘的草稿");
   });
 
   it.each([
@@ -1169,10 +1171,10 @@ describe("SidePanelChat", () => {
       throw new Error(message);
     });
     render(<SidePanelChat {...props()} agentSource={source({ start })} tabSource={tabs()} />);
-    await user.type(await screen.findByRole("textbox", { name: "给 Agent 的指令" }), "hi{Enter}");
+    await user.type(await screen.findByRole("combobox", { name: "给 Agent 的指令" }), "hi{Enter}");
     expect(await screen.findByText(/页面连接已失效.*回到目标网页/u)).toBeInTheDocument();
     expect(screen.queryByText(/安装或更新前/u)).not.toBeInTheDocument();
-    expect(screen.getByRole("textbox", { name: "给 Agent 的指令" })).toHaveValue("hi");
+    expect(screen.getByRole("combobox", { name: "给 Agent 的指令" })).toHaveValue("hi");
   });
 
   it.each([
@@ -1194,9 +1196,9 @@ describe("SidePanelChat", () => {
     expect(notice).toBeVisible();
     await userEvent
       .setup()
-      .type(await screen.findByRole("textbox", { name: "给 Agent 的指令" }), "帮我总结{Enter}");
+      .type(await screen.findByRole("combobox", { name: "给 Agent 的指令" }), "帮我总结{Enter}");
     expect(start).not.toHaveBeenCalled();
-    expect(screen.getByRole("textbox", { name: "给 Agent 的指令" })).toHaveValue("帮我总结");
+    expect(screen.getByRole("combobox", { name: "给 Agent 的指令" })).toHaveValue("帮我总结");
     expect(await screen.findByRole("alert")).toHaveTextContent(label);
     expect(screen.getByRole("alert")).toHaveClass("wa-message-notice");
   });
@@ -1212,7 +1214,10 @@ describe("SidePanelChat", () => {
     );
     await userEvent
       .setup()
-      .type(await screen.findByRole("textbox", { name: "给 Agent 的指令" }), "本地文件摘要{Enter}");
+      .type(
+        await screen.findByRole("combobox", { name: "给 Agent 的指令" }),
+        "本地文件摘要{Enter}",
+      );
     await waitFor(() => expect(start).toHaveBeenCalled());
     expect(screen.queryByText(/浏览器内部页不支持/u)).not.toBeInTheDocument();
   });
@@ -1249,7 +1254,7 @@ describe("SidePanelChat", () => {
     });
     const agent = source({ create, setConversationPermission, start });
     render(<SidePanelChat {...props()} agentSource={agent} tabSource={tabs()} />);
-    await screen.findByRole("textbox", { name: "给 Agent 的指令" });
+    await screen.findByRole("combobox", { name: "给 Agent 的指令" });
 
     // Exercise the public callback; the native-event trust guard is a browser concern.
     await act(async () => permissionView.props?.onChange("read_only"));
@@ -1258,7 +1263,7 @@ describe("SidePanelChat", () => {
     expect(screen.getByRole("button", { name: "会话运行权限：只读" })).toBeInTheDocument();
 
     const user = userEvent.setup();
-    await user.type(screen.getByRole("textbox", { name: "给 Agent 的指令" }), "只读取页面{Enter}");
+    await user.type(screen.getByRole("combobox", { name: "给 Agent 的指令" }), "只读取页面{Enter}");
     await waitFor(() => expect(start).toHaveBeenCalledOnce());
     expect(calls).toEqual(["create", "permission", "start"]);
     expect(start).toHaveBeenCalledWith(
@@ -1291,7 +1296,7 @@ describe("SidePanelChat", () => {
       }),
     });
     render(<SidePanelChat {...props()} agentSource={agent} tabSource={tabs()} />);
-    await screen.findByRole("textbox", { name: "给 Agent 的指令" });
+    await screen.findByRole("combobox", { name: "给 Agent 的指令" });
 
     await act(async () => {
       await expect(permissionView.props?.onChange("read_only")).rejects.toThrow(failure.message);
@@ -1326,7 +1331,7 @@ describe("SidePanelChat", () => {
       start,
     });
     render(<SidePanelChat {...props()} agentSource={agent} tabSource={tabs()} />);
-    await screen.findByRole("textbox", { name: "给 Agent 的指令" });
+    await screen.findByRole("combobox", { name: "给 Agent 的指令" });
     await act(async () => {
       await permissionView.props?.onChange("read_only");
     });
@@ -1336,7 +1341,7 @@ describe("SidePanelChat", () => {
     });
     await userEvent
       .setup()
-      .type(screen.getByRole("textbox", { name: "给 Agent 的指令" }), "读取页面{Enter}");
+      .type(screen.getByRole("combobox", { name: "给 Agent 的指令" }), "读取页面{Enter}");
     await waitFor(() => expect(start).toHaveBeenCalledOnce());
     expect(start.mock.calls[0]?.[1]).toBe(draft?.run.id);
   });
@@ -1430,7 +1435,7 @@ describe("SidePanelChat", () => {
         tabSource={tabs()}
       />,
     );
-    await screen.findByRole("textbox", { name: "给 Agent 的指令" });
+    await screen.findByRole("combobox", { name: "给 Agent 的指令" });
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   });
 
@@ -1439,7 +1444,7 @@ describe("SidePanelChat", () => {
     const start = vi.fn(async (_prompt: string) => snapshot(1, "running", ["新指令"]));
     const tabSource = tabs();
     render(<SidePanelChat {...props()} agentSource={source({ start })} tabSource={tabSource} />);
-    const input = await screen.findByRole("textbox", { name: "给 Agent 的指令" });
+    const input = await screen.findByRole("combobox", { name: "给 Agent 的指令" });
     act(() => tabSource.emit({ id: 1, title: "第二页", url: "https://example.test/next" }));
     await user.type(input, "继续总结{Enter}");
 
@@ -1456,7 +1461,7 @@ describe("SidePanelChat", () => {
     const start = vi.fn(async (_prompt: string) => snapshot(1, "running", ["继续总结"]));
     const tabSource = tabs();
     render(<SidePanelChat {...props()} agentSource={source({ start })} tabSource={tabSource} />);
-    const input = await screen.findByRole("textbox", { name: "给 Agent 的指令" });
+    const input = await screen.findByRole("combobox", { name: "给 Agent 的指令" });
     act(() => tabSource.emit({ id: 1, title: "第二页", url: "https://example.test/next" }));
     await user.type(input, "继续总结{Enter}");
     await user.click(await screen.findByRole("button", { name: "在新页面执行" }));
@@ -1477,7 +1482,7 @@ describe("SidePanelChat", () => {
     const start = vi.fn(async (_prompt: string) => snapshot(1, "running", ["继续总结"]));
     const tabSource = tabs();
     render(<SidePanelChat {...props()} agentSource={source({ start })} tabSource={tabSource} />);
-    const input = await screen.findByRole("textbox", { name: "给 Agent 的指令" });
+    const input = await screen.findByRole("combobox", { name: "给 Agent 的指令" });
     act(() => tabSource.emit({ id: 1, title: "第二页", url: "https://example.test/next" }));
     await user.type(input, "继续总结{Enter}");
     await user.click(await screen.findByRole("button", { name: "保持原目标" }));
@@ -1503,7 +1508,7 @@ describe("SidePanelChat", () => {
     const start = vi.fn(async (_prompt: string) => snapshot(1, "running", ["总结页面"]));
     const tabSource = tabs();
     render(<SidePanelChat {...props()} agentSource={source({ start })} tabSource={tabSource} />);
-    const input = await screen.findByRole("textbox", { name: "给 Agent 的指令" });
+    const input = await screen.findByRole("combobox", { name: "给 Agent 的指令" });
     act(() =>
       tabSource.emit({ id: 1, title: "Example 页面", url: "https://example.test/#section" }),
     );
@@ -1526,7 +1531,7 @@ describe("SidePanelChat", () => {
         readinessSource={{ load: async () => ({ status: { providerConfigured: true } }) }}
       />,
     );
-    await screen.findByRole("textbox", { name: "给 Agent 的指令" });
+    await screen.findByRole("combobox", { name: "给 Agent 的指令" });
     act(() => tabSource.emit({ id: 1, title: "第二页", url: "https://example.test/next" }));
     await user.click(await screen.findByRole("button", { name: "总结当前页" }));
 
@@ -1611,7 +1616,7 @@ it("does not offer page handoff for an unsupported target and restores it on nor
       connectHandoff={() => bridge}
     />,
   );
-  await user.type(await screen.findByRole("textbox", { name: "给 Agent 的指令" }), "内部页草稿");
+  await user.type(await screen.findByRole("combobox", { name: "给 Agent 的指令" }), "内部页草稿");
   await user.click(screen.getByRole("button", { name: "更多对话操作" }));
   expect(screen.queryByRole("menuitem", { name: "在页面继续" })).not.toBeInTheDocument();
   expect(create).not.toHaveBeenCalled();

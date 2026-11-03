@@ -10,7 +10,7 @@ test("dismisses this document without stopping its task, keeps SPA hidden and re
   try {
     const page = extension.page;
     await page.getByRole("button", { name: "打开 Web Assist" }).click();
-    await page.getByRole("textbox", { name: "给 Agent 的指令" }).fill("PAGE_DISMISS_RUNNING");
+    await page.getByRole("combobox", { name: "给 Agent 的指令" }).fill("PAGE_DISMISS_RUNNING");
     await page.getByRole("button", { name: "发送指令" }).click();
     await expect.poll(() => extension.runStatuses()).toContain("waiting_model");
     await page.getByRole("button", { name: "更多对话操作" }).click();
@@ -120,7 +120,7 @@ test("shows a pending interaction as paused attention, then clears it after trus
   try {
     const page = extension.page;
     await page.getByRole("button", { name: "打开 Web Assist" }).click();
-    await page.getByRole("textbox", { name: "给 Agent 的指令" }).fill("ATTENTION_FORM");
+    await page.getByRole("combobox", { name: "给 Agent 的指令" }).fill("ATTENTION_FORM");
     await page.getByRole("button", { name: "发送指令" }).click();
     const card = page.locator(".wa-user-input-card");
     await expect(card.getByRole("heading", { name: "待回复测试" })).toBeVisible();

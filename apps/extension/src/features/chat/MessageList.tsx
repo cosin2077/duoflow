@@ -18,6 +18,11 @@ import {
 } from "lucide-react";
 import { type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { ResolvedArtifact } from "../artifacts/service";
+import {
+  CompactionFeedback,
+  type CompactionFeedbackState,
+  ContextSummaryCard,
+} from "./CompactionFeedback";
 import { copyText } from "./conversation-download";
 import { presentError } from "./error-presentation";
 import {
@@ -215,6 +220,8 @@ function CollapsibleAssistantContent({
 }
 
 export interface MessageListProps {
+  compactionFeedback?: CompactionFeedbackState | undefined;
+  onRetryCompact?: ((mode: "normal" | "super") => void) | undefined;
   onUserInputChange?: UserInputChange | undefined;
   messages: CanonicalMessage[];
   conversationKey?: string | undefined;
@@ -263,6 +270,8 @@ export function MessageList({
   streaming = false,
   stopping = false,
   activity,
+  compactionFeedback,
+  onRetryCompact,
 }: MessageListProps) {
   const [templatesOpen, setTemplatesOpen] = useState(false);
   const keyedStarterTemplates = useMemo(() => {
@@ -376,6 +385,26 @@ export function MessageList({
     conversationScrollStates.current.delete(oldest);
   }
   const isFollowing = activeScrollState.following;
+  useLayoutEffect(() => {
+    const boundary = scrollBoundaryRef.current;
+    if (!boundary) return;
+    if (compactionFeedback?.status !== "failed" && !latestMessage?.contextSummary) {
+      boundary.style.removeProperty("--wa-compaction-toast-space");
+      return;
+    }
+    const surface = boundary.closest(".wa-chat-shell, .wa-inline-agent");
+    const toast = surface?.querySelector<HTMLElement>(".wa-page-toasts");
+    const measure = () => {
+      const height = toast?.isConnected ? toast.getBoundingClientRect().height : 0;
+      boundary.style.setProperty("--wa-compaction-toast-space", `${height ? height + 20 : 0}px`);
+      if (isFollowing) scrollMessageListToBottom(boundary, false);
+    };
+    measure();
+    const observer =
+      typeof ResizeObserver === "undefined" ? undefined : new ResizeObserver(measure);
+    if (toast) observer?.observe(toast);
+    return () => observer?.disconnect();
+  });
   const activityProjection = useMemo(
     () =>
       deriveConversationActivity(
@@ -389,6 +418,7 @@ export function MessageList({
     [activity, streaming, stopping, activityNow],
   );
   const showConversationProgress =
+    compactionFeedback?.status !== "pending" &&
     activityProjection.active &&
     activityProjection.phase !== "completed" &&
     activityProjection.phase !== "failed";
@@ -583,7 +613,11 @@ export function MessageList({
               const editorRemainingIndex = messages.findIndex((item) => item.id === message.id);
               const editorRemaining =
                 editorRemainingIndex < 0 ? 0 : messages.length - editorRemainingIndex - 1;
-              return message.kind === "notice" ? (
+              return message.contextSummary ? (
+                <li key={message.id} className="wa-summary-entry">
+                  <ContextSummaryCard message={message} />
+                </li>
+              ) : message.kind === "notice" ? (
                 <li
                   className={`wa-message-notice is-${message.noticeLevel ?? "info"}`}
                   key={message.id}
@@ -728,19 +762,7 @@ export function MessageList({
                         ) : null}
                         {message.content ? (
                           message.contextSummary ? (
-                            <details className="wa-context-summary-card">
-                              <summary>
-                                {message.contextSummary.mode === "super"
-                                  ? "全量压缩摘要"
-                                  : "会话压缩摘要"}
-                                <span>查看结果</span>
-                              </summary>
-                              <CollapsibleAssistantContent
-                                message={message}
-                                streaming={messageStreaming}
-                                onToggle={onToggleMessageCollapsed}
-                              />
-                            </details>
+                            <ContextSummaryCard message={message} />
                           ) : (
                             <CollapsibleAssistantContent
                               message={message}
@@ -882,6 +904,11 @@ export function MessageList({
                 </li>
               );
             })}
+            {compactionFeedback ? (
+              <li>
+                <CompactionFeedback state={compactionFeedback} onRetry={onRetryCompact} />
+              </li>
+            ) : null}
             {showConversationProgress ? (
               <li
                 className="wa-conversation-progress"
