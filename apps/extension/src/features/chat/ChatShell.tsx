@@ -122,6 +122,8 @@ export interface ChatShellProps {
   /** Mobile bottom sheet: drag the handle to resize or dismiss. Absent on desktop. */
   onSheetDrag?: PointerEventHandler<HTMLElement> | undefined;
   onToastReady?: ((push: (toast: Omit<Toast, "id">) => void) => void) | undefined;
+  /** Page-owned notifications share the composer's content width. */
+  notificationSlot?: ReactNode;
   conversationId: ConversationId;
   draftController: ConversationDraftController;
   onSend(
@@ -296,6 +298,7 @@ export function ChatShell({
   onHeaderPointerDown,
   onSheetDrag,
   onToastReady,
+  notificationSlot,
   conversationId,
   draftController,
   onSend,
@@ -906,6 +909,7 @@ export function ChatShell({
         <FileWorkspaceDialog runId={activeRunId} onClose={() => setFilesOpen(false)} />
       ) : null}
       <div className="wa-chat-composer-slot">
+        {notificationSlot ? <div className="wa-page-toast-anchor">{notificationSlot}</div> : null}
         {fallbackStop.open ? (
           <StopConfirmBar
             inputRef={fallbackStopInput}
