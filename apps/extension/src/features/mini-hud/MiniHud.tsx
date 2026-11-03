@@ -1,5 +1,5 @@
 import type { CanonicalMessage } from "@web-assist/contracts";
-import { ChevronDown, ChevronUp, Maximize2, Settings2, Square } from "lucide-react";
+import { ChevronDown, ChevronUp, Maximize2, PanelRight, Settings2, Square } from "lucide-react";
 import {
   type CSSProperties,
   memo,
@@ -45,6 +45,7 @@ function viewportSize() {
 }
 
 export interface MiniHudProps {
+  exiting?: boolean | undefined;
   messages: readonly CanonicalMessage[];
   running: boolean;
   stopping: boolean;
@@ -63,11 +64,13 @@ export interface MiniHudProps {
   onSubmit(): void;
   onStop(): void;
   onExpandPanel(): void;
+  onMaximizePanel?: (() => void) | undefined;
   onExpandForApproval?: (() => void) | undefined;
   onOpenSettings?: (() => void) | undefined;
 }
 
 export function MiniHud({
+  exiting,
   messages,
   running,
   stopping,
@@ -83,6 +86,7 @@ export function MiniHud({
   onSubmit,
   onStop,
   onExpandPanel,
+  onMaximizePanel,
   onExpandForApproval,
   onOpenSettings,
 }: MiniHudProps) {
@@ -200,8 +204,8 @@ export function MiniHud({
   }, []);
 
   const defaultPosition = {
-    left: Math.max(MINI_VIEWPORT_MARGIN, (viewport.width - answerWidth) / 2),
-    bottom: 24,
+    left: Math.max(MINI_VIEWPORT_MARGIN, viewport.width - answerWidth - MINI_VIEWPORT_MARGIN),
+    bottom: MINI_VIEWPORT_MARGIN,
   };
   const currentPosition = clampMiniPosition(
     dragPosition ?? position ?? defaultPosition,
@@ -228,6 +232,8 @@ export function MiniHud({
   return (
     <div
       data-mini-hud=""
+      data-exiting={exiting || undefined}
+      inert={exiting}
       style={{ "--mini-hud-width": `${answerWidth}px` } as CSSProperties}
       {...(running ? { "data-running": "" } : {})}
     >
@@ -408,13 +414,24 @@ export function MiniHud({
         </button>
         <button
           type="button"
-          className="mini-action mini-maximize"
+          className="mini-action mini-panel"
           aria-label="切换到完整面板"
           title="切换到完整面板"
           onClick={onExpandPanel}
         >
-          <Maximize2 size={14} />
+          <PanelRight size={14} />
         </button>
+        {onMaximizePanel ? (
+          <button
+            type="button"
+            className="mini-action mini-maximize"
+            aria-label="最大化对话面板"
+            title="页面最大化"
+            onClick={onMaximizePanel}
+          >
+            <Maximize2 size={14} />
+          </button>
+        ) : null}
       </div>
     </div>
   );

@@ -12,6 +12,25 @@ afterEach(cleanup);
 const baseSettings = ShortcutSettingsSchema.parse({});
 
 describe("ShortcutsView browser commands [WA-012]", () => {
+  it("saves a configurable page maximize shortcut through the normal settings path", async () => {
+    const onSave = vi.fn();
+    const user = userEvent.setup();
+    render(
+      <ShortcutsView
+        settings={baseSettings}
+        onSave={onSave}
+        commandsSource={{ getAll: async () => [] }}
+      />,
+    );
+    const shortcut = screen.getByRole("textbox", { name: "页面最大化快捷键" });
+    expect(shortcut).toHaveValue("alt+shift+m");
+    await user.clear(shortcut);
+    await user.type(shortcut, "ctrl+shift+m");
+    await user.tab();
+    expect(onSave).toHaveBeenLastCalledWith(
+      expect.objectContaining({ maximizePanel: "ctrl+shift+m" }),
+    );
+  });
   it("shows current Chrome command bindings and links to chrome://extensions/shortcuts", async () => {
     const commandsSource = {
       getAll: vi.fn(async () => [

@@ -4187,8 +4187,11 @@ describe("PageAgentApp agent workflow", () => {
     const user = userEvent.setup();
     await user.click(await screen.findByRole("button", { name: "切换到完整面板" }));
     await waitFor(() => expect(document.querySelector(".wa-page-panel")).not.toBeNull());
-    expect(document.querySelector("[data-mini-hud]")).toBeNull();
-    expect(settingsSource.patch).toHaveBeenCalledWith({ agent: { uiMode: "full" } });
+    await waitFor(() => expect(document.querySelector("[data-mini-hud]")).toBeNull());
+    expect(settingsSource.patch).toHaveBeenCalledWith({
+      agent: { uiMode: "full" },
+      pageLayout: { pageAgentPanelMode: "window" },
+    });
   });
 
   it("follows later external mode changes without reopening a manually hidden mini HUD", async () => {
@@ -4225,12 +4228,56 @@ describe("PageAgentApp agent workflow", () => {
     await waitFor(() => expect(extensionSource.readiness.mock.calls.length).toBeGreaterThan(1));
     mode = "mini";
     act(() => window.dispatchEvent(new Event("web-assist:settings-changed")));
-    await waitFor(() => expect(document.querySelector("[data-mini-hud]")).not.toBeNull());
+    await waitFor(() =>
+      expect(document.querySelector("[data-mini-hud]:not([data-exiting])")).not.toBeNull(),
+    );
     fireEvent.click(screen.getByRole("button", { name: "打开 Web Assist" }));
     expect(document.querySelector("[data-mini-hud]")).toBeNull();
     act(() => window.dispatchEvent(new Event("web-assist:settings-changed")));
     await waitFor(() => expect(extensionSource.readiness.mock.calls.length).toBeGreaterThan(2));
     expect(document.querySelector("[data-mini-hud]")).toBeNull();
+  });
+
+  it("releases mode-following guards when maximize overtakes a pending Mini-to-window save", async () => {
+    const settingsSnapshot = publicSettingsSnapshot();
+    const windowSave = Promise.withResolvers<typeof settingsSnapshot>();
+    const maxSave = Promise.withResolvers<typeof settingsSnapshot>();
+    let mode: "full" | "mini" = "mini";
+    const settingsSource = {
+      load: vi.fn(async () => settingsSnapshot),
+      patch: vi.fn().mockReturnValueOnce(windowSave.promise).mockReturnValueOnce(maxSave.promise),
+      openTrustedSettings: vi.fn(async () => undefined),
+    };
+    const extensionSource = {
+      readiness: vi.fn(async () => ({ ...extensionReadiness(), uiMode: mode })),
+      openSettings: vi.fn(async () => undefined),
+    };
+    render(
+      <PageAgentApp
+        extensionSource={extensionSource as unknown as ExtensionSource}
+        settingsSource={settingsSource}
+      />,
+    );
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole("button", { name: "切换到完整面板" }));
+    await user.click(await screen.findByRole("button", { name: "最大化对话面板" }));
+    expect(settingsSource.patch).toHaveBeenLastCalledWith({
+      agent: { uiMode: "full" },
+      pageLayout: { pageAgentPanelMode: "max" },
+    });
+    mode = "full";
+    await act(async () => {
+      windowSave.resolve(settingsSnapshot);
+      maxSave.resolve(settingsSnapshot);
+      await Promise.all([windowSave.promise, maxSave.promise]);
+    });
+    await waitFor(() => expect(document.querySelector("[data-mini-hud]")).toBeNull());
+    mode = "mini";
+    act(() => window.dispatchEvent(new Event("web-assist:settings-changed")));
+    await waitFor(() =>
+      expect(document.querySelector("[data-mini-hud]:not([data-exiting])")).not.toBeNull(),
+    );
+    expect(screen.queryByRole("dialog", { name: "Web Assist 面板" })).toBeNull();
   });
 
   it("opens the full panel for approval without persisting uiMode", async () => {

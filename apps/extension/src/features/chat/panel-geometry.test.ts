@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import {
-  calculateWidePanel,
+  calculatePageMaximized,
   clampPanel,
   clampSheetDragHeight,
   createDefaultPanel,
@@ -14,12 +14,12 @@ import {
 } from "./panel-geometry";
 
 describe("page Agent panel geometry", () => {
-  it("matches the upstream desktop panel size and FAB-relative opening position", () => {
+  it("opens a 420px window at the right edge with full available height", () => {
     expect(createDefaultPanel({ width: 1280, height: 900 })).toEqual({
-      x: 868,
-      y: 188.9,
-      width: 400,
-      height: 630,
+      x: 848,
+      y: 12,
+      width: 420,
+      height: 876,
     });
   });
 
@@ -43,13 +43,13 @@ describe("page Agent panel geometry", () => {
 
     expect(resizePanel(panel, -500, -500, { width: 1280, height: 900 })).toEqual({
       ...panel,
-      width: 400,
-      height: 300,
+      width: 360,
+      height: 320,
     });
     expect(resizePanel(panel, 2_000, 2_000, { width: 1280, height: 900 })).toEqual({
       ...panel,
       width: 768,
-      height: 720,
+      height: 788,
     });
   });
 
@@ -99,20 +99,82 @@ describe("page Agent panel geometry", () => {
     });
   });
 
-  it("calculates wide panel at 60% viewport width with 480px floor preserving page visibility (WA-030)", () => {
-    // 1920 viewport: 60% is 1152, right-aligned (x = 1920 - 1152 = 768)
-    expect(calculateWidePanel({ width: 1920, height: 1080 })).toEqual({
-      x: 768,
-      y: 0,
-      width: 1152,
-      height: 1080,
+  it("maximizes with the same 8px inset on desktop and narrow viewports", () => {
+    expect(calculatePageMaximized({ width: 1440, height: 900 })).toEqual({
+      x: 8,
+      y: 8,
+      width: 1424,
+      height: 884,
     });
-    // 600 viewport: 60% is 360, but min is 480 (x = 600 - 480 = 120)
-    expect(calculateWidePanel({ width: 600, height: 800 })).toEqual({
-      x: 120,
-      y: 0,
-      width: 480,
-      height: 800,
+    expect(calculatePageMaximized({ width: 320, height: 800 })).toEqual({
+      x: 8,
+      y: 8,
+      width: 304,
+      height: 784,
+    });
+  });
+
+  it("resizes from every edge without moving its opposite edge", () => {
+    const panel = { x: 500, y: 300, width: 500, height: 400 };
+    const viewport = { width: 1440, height: 900 };
+    expect(resizePanel(panel, -2000, -2000, viewport, "nw")).toEqual({
+      x: 12,
+      y: 12,
+      width: 988,
+      height: 688,
+    });
+    expect(resizePanel(panel, 2000, 2000, viewport, "nw")).toEqual({
+      x: 640,
+      y: 380,
+      width: 360,
+      height: 320,
+    });
+    expect(resizePanel(panel, 2000, 2000, viewport, "se")).toEqual({
+      x: 500,
+      y: 300,
+      width: 928,
+      height: 588,
+    });
+    expect(resizePanel(panel, -2000, 2000, viewport, "sw")).toEqual({
+      x: 12,
+      y: 300,
+      width: 988,
+      height: 588,
+    });
+    expect(resizePanel(panel, 2000, -2000, viewport, "ne")).toEqual({
+      x: 500,
+      y: 12,
+      width: 928,
+      height: 688,
+    });
+    for (const direction of ["n", "s"] as const) {
+      expect(resizePanel(panel, 100, 30, viewport, direction)).toMatchObject({
+        x: 500,
+        width: 500,
+      });
+    }
+    for (const direction of ["e", "w"] as const) {
+      expect(resizePanel(panel, 30, 100, viewport, direction)).toMatchObject({
+        y: 300,
+        height: 400,
+      });
+    }
+  });
+
+  it("allows the entire viewport minus the 12px gutter, beyond the former caps", () => {
+    const viewport = { width: 1440, height: 1000 };
+    const initial = { x: 12, y: 12, width: 400, height: 400 };
+    expect(resizePanel(initial, 2000, 2000, viewport)).toEqual({
+      x: 12,
+      y: 12,
+      width: 1416,
+      height: 976,
+    });
+    expect(clampPanel({ x: 0, y: 0, width: 2000, height: 2000 }, viewport)).toEqual({
+      x: 12,
+      y: 12,
+      width: 1416,
+      height: 976,
     });
   });
 
