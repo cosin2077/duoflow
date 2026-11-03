@@ -33,10 +33,23 @@ export function ModelSetupCard({
         contextWindow: 1_000_000,
         maxTurns: 2_000,
       });
+      // 保存和测试是两步：保存先落盘，测试只是验证连通性。测试失败
+      // 不能再报成“保存或连接失败”——保存其实已经成功，设置页和侧栏
+      // 都已经能用这份配置；只告诉用户测试没通过、去查地址密钥模型。
       await chromeSettingsSource.saveProvider(profile, undefined);
-      const result = await chromeSettingsSource.testProvider(profile);
-      setStatus({ ok: true, text: `已保存并连接成功（${result.latencyMs}ms）` });
-      onConfigured();
+      try {
+        const result = await chromeSettingsSource.testProvider(profile);
+        setStatus({ ok: true, text: `已保存并连接成功（${result.latencyMs}ms）` });
+        onConfigured();
+      } catch (testError) {
+        const message = testError instanceof Error ? testError.message : "";
+        setStatus({
+          ok: false,
+          text: message
+            ? `配置已保存，但连接测试失败：${message}`
+            : "配置已保存，但连接测试失败，请检查地址、密钥和模型",
+        });
+      }
     } catch (error) {
       const message = error instanceof Error ? error.message : "";
       setStatus({
