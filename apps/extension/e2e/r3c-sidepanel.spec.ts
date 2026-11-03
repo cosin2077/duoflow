@@ -62,7 +62,7 @@ test("R3C settings switch hit-test, task tab redo, and screenshot evidence", asy
   // First create a task conversation from page or sidepanel so we have task data
   await extension.page.getByRole("button", { name: "打开 Web Assist" }).click();
   await extension.page
-    .getByRole("textbox", { name: "给 Agent 的指令" })
+    .getByRole("combobox", { name: "给 Agent 的指令" })
     .fill("分析当前页面结构并列出要点");
   await extension.page.getByRole("button", { name: "发送指令" }).click();
   await expect(extension.page.getByText("任务总结要点").first()).toBeVisible({ timeout: 20000 });

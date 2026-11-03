@@ -8,7 +8,7 @@ test("cancels the actual provider HTTP stream after DONE while preserving the fi
   await extension.configureProvider(providerServer.primaryUrl);
   await extension.page.getByRole("button", { name: "打开 Web Assist" }).click();
   await extension.page
-    .getByRole("textbox", { name: "给 Agent 的指令" })
+    .getByRole("combobox", { name: "给 Agent 的指令" })
     .fill("STREAM_DONE_KEEP_OPEN");
   await extension.page.getByRole("button", { name: "发送指令" }).click();
   await expect(extension.page.getByText("流结束文本已保留", { exact: true })).toBeVisible();
@@ -25,7 +25,7 @@ test("preserves partial output, fails native stream errors and dispatches no buf
   await extension.configureProvider(providerServer.primaryUrl);
   await extension.page.getByRole("button", { name: "打开 Web Assist" }).click();
   await extension.page
-    .getByRole("textbox", { name: "给 Agent 的指令" })
+    .getByRole("combobox", { name: "给 Agent 的指令" })
     .fill("STREAM_NATIVE_ERROR");
   await extension.page.getByRole("button", { name: "发送指令" }).click();
   await expect(extension.page.getByText("连接失败前的正文已保留", { exact: true })).toBeVisible();
@@ -41,7 +41,7 @@ test("retains the real final SSE payload without a trailing newline", async ({
 }) => {
   await extension.configureProvider(providerServer.primaryUrl);
   await extension.page.getByRole("button", { name: "打开 Web Assist" }).click();
-  await extension.page.getByRole("textbox", { name: "给 Agent 的指令" }).fill("STREAM_EOF_FINAL");
+  await extension.page.getByRole("combobox", { name: "给 Agent 的指令" }).fill("STREAM_EOF_FINAL");
   await extension.page.getByRole("button", { name: "发送指令" }).click();
   await expect(extension.page.getByText("最终正文🙂已保留", { exact: true })).toBeVisible();
   await expect.poll(() => extension.runStatuses()).toContain("completed");
@@ -55,7 +55,9 @@ test("accepts padded DONE and metadata and closes the actual HTTP stream", async
   const initialCloses = providerServer.earlyStreamCloses;
   await extension.configureProvider(providerServer.primaryUrl);
   await extension.page.getByRole("button", { name: "打开 Web Assist" }).click();
-  await extension.page.getByRole("textbox", { name: "给 Agent 的指令" }).fill("STREAM_PADDED_DONE");
+  await extension.page
+    .getByRole("combobox", { name: "给 Agent 的指令" })
+    .fill("STREAM_PADDED_DONE");
   await extension.page.getByRole("button", { name: "发送指令" }).click();
   await expect(extension.page.getByText("带空白结束标记已处理", { exact: true })).toBeVisible();
   await expect.poll(() => extension.runStatuses()).toContain("completed");
@@ -69,7 +71,7 @@ test("does not replay or dispatch interrupted tool-only generation", async ({
   await extension.configureProvider(providerServer.primaryUrl);
   await extension.page.getByRole("button", { name: "打开 Web Assist" }).click();
   await extension.page
-    .getByRole("textbox", { name: "给 Agent 的指令" })
+    .getByRole("combobox", { name: "给 Agent 的指令" })
     .fill("STREAM_TOOL_INTERRUPTED");
   await extension.page.getByRole("button", { name: "发送指令" }).click();
   await expect.poll(() => extension.runStatuses()).toContain("failed");
@@ -94,7 +96,7 @@ for (const kind of ["anthropic", "gemini"] as const) {
       },
     });
     await extension.page.getByRole("button", { name: "打开 Web Assist" }).click();
-    await extension.page.getByRole("textbox", { name: "给 Agent 的指令" }).fill(prompt);
+    await extension.page.getByRole("combobox", { name: "给 Agent 的指令" }).fill(prompt);
     await extension.page.getByRole("button", { name: "发送指令" }).click();
     await expect(extension.page.getByText("原生流失败前正文", { exact: true })).toBeVisible();
     await expect.poll(() => extension.runStatuses()).toContain("failed");
@@ -119,7 +121,7 @@ test("settles Anthropic message_stop and cancels a server-kept-open HTTP body", 
   });
   await extension.page.getByRole("button", { name: "打开 Web Assist" }).click();
   await extension.page
-    .getByRole("textbox", { name: "给 Agent 的指令" })
+    .getByRole("combobox", { name: "给 Agent 的指令" })
     .fill("STREAM_ANTHROPIC_STOP");
   await extension.page.getByRole("button", { name: "发送指令" }).click();
   await expect(extension.page.getByText("原生流正常结束", { exact: true })).toBeVisible();
@@ -146,7 +148,7 @@ test("keeps the configured budget and session when a legacy provider explicitly 
   });
   await extension.page.getByRole("button", { name: "打开 Web Assist" }).click();
   await extension.page
-    .getByRole("textbox", { name: "给 Agent 的指令" })
+    .getByRole("combobox", { name: "给 Agent 的指令" })
     .fill("OUTPUT_LEGACY_PARAMETER");
   await extension.page.getByRole("button", { name: "发送指令" }).click();
   await expect(extension.page.getByText("旧协议输出预算已保留", { exact: true })).toBeVisible();
@@ -170,7 +172,7 @@ test("never retries context recovery after an actual tool parameter fragment", a
   await extension.configureProvider(providerServer.primaryUrl);
   await extension.page.getByRole("button", { name: "打开 Web Assist" }).click();
   await extension.page
-    .getByRole("textbox", { name: "给 Agent 的指令" })
+    .getByRole("combobox", { name: "给 Agent 的指令" })
     .fill("CONTEXT_AFTER_TOOL_FRAGMENT");
   await extension.page.getByRole("button", { name: "发送指令" }).click();
   await expect.poll(() => extension.runStatuses()).toContain("failed");
@@ -205,7 +207,7 @@ for (const { successful, restart } of [
     };
     await extension.configureProvider(providerServer.primaryUrl);
     await extension.page.getByRole("button", { name: "打开 Web Assist" }).click();
-    const composer = extension.page.getByRole("textbox", { name: "给 Agent 的指令" });
+    const composer = extension.page.getByRole("combobox", { name: "给 Agent 的指令" });
     await composer.fill("AUTO_CONTEXT_HISTORY");
     await extension.page.getByRole("button", { name: "发送指令" }).click();
     await expect.poll(() => extension.runStatuses()).toContain("completed");
@@ -271,7 +273,7 @@ test("continues once after failed soft compaction when the complete request is i
   };
   await extension.configureProvider(providerServer.primaryUrl);
   await extension.page.getByRole("button", { name: "打开 Web Assist" }).click();
-  const composer = extension.page.getByRole("textbox", { name: "给 Agent 的指令" });
+  const composer = extension.page.getByRole("combobox", { name: "给 Agent 的指令" });
   await composer.fill("BUDGET_PROBE");
   await extension.page.getByRole("button", { name: "发送指令" }).click();
   await expect(extension.page.getByText("baseline ready", { exact: true })).toBeVisible();
@@ -327,7 +329,7 @@ test("settles and cancels an unfinished capped HTTP error without replaying or l
   });
   await extension.page.getByRole("button", { name: "打开 Web Assist" }).click();
   await extension.page
-    .getByRole("textbox", { name: "给 Agent 的指令" })
+    .getByRole("combobox", { name: "给 Agent 的指令" })
     .fill("HTTP_ERROR_KEEP_OPEN");
   await extension.page.getByRole("button", { name: "发送指令" }).click();
   await expect.poll(() => extension.runStatuses()).toContain("failed");

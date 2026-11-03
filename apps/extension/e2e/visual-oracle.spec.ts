@@ -1034,7 +1034,7 @@ test("matches the upstream completed conversation surface", async ({
     await extension.page.goto(`${providerServer.primaryUrl}/basic`);
     await extension.page.getByRole("button", { name: "打开 Web Assist" }).click();
     const extensionPanel = extension.page.locator(".wa-page-panel");
-    await extensionPanel.getByRole("textbox", { name: "给 Agent 的指令" }).fill("VISUAL_HISTORY");
+    await extensionPanel.getByRole("combobox", { name: "给 Agent 的指令" }).fill("VISUAL_HISTORY");
     await extensionPanel.getByRole("button", { name: "发送指令" }).click();
     await expect(
       extensionPanel.locator(".wa-message-content", { hasText: "E2E fixture ready" }),
@@ -1141,7 +1141,7 @@ test("matches the upstream completed tool-call conversation surface", async ({
     await extension.page.goto(`${providerServer.primaryUrl}/basic`);
     await extension.page.getByRole("button", { name: "打开 Web Assist" }).click();
     const extensionPanel = extension.page.locator(".wa-page-panel");
-    await extensionPanel.getByRole("textbox", { name: "给 Agent 的指令" }).fill("READ_TITLE");
+    await extensionPanel.getByRole("combobox", { name: "给 Agent 的指令" }).fill("READ_TITLE");
     await extensionPanel.getByRole("button", { name: "发送指令" }).click();
     await expect(extensionPanel.getByText("标题为 E2E Basic")).toBeVisible();
     await expect.poll(() => extension.runStatuses()).toContain("completed");
@@ -1295,7 +1295,7 @@ test("matches the upstream in-flight streaming conversation surface", async ({
     await extension.page.goto(`${providerServer.primaryUrl}/basic`);
     await extension.page.getByRole("button", { name: "打开 Web Assist" }).click();
     const extensionPanel = extension.page.locator(".wa-page-panel");
-    await extensionPanel.getByRole("textbox", { name: "给 Agent 的指令" }).fill("STREAM_VISUAL");
+    await extensionPanel.getByRole("combobox", { name: "给 Agent 的指令" }).fill("STREAM_VISUAL");
     await extensionPanel.getByRole("button", { name: "发送指令" }).click();
     await expect(extensionPanel.locator(".wa-message-assistant .wa-message-content")).toHaveText(
       "第一段",

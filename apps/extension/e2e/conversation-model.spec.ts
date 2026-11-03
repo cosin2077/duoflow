@@ -14,7 +14,7 @@ test("sets and clears the persisted conversation model without sending slash com
       .find((body) => body.messages?.some((message) => message.content === prompt));
   try {
     await page.getByRole("button", { name: "打开 Web Assist" }).click();
-    const input = page.getByRole("textbox", { name: "给 Agent 的指令" });
+    const input = page.getByRole("combobox", { name: "给 Agent 的指令" });
     const submit = async (text: string) => {
       await input.fill(text);
       await page.getByRole("button", { name: "发送指令" }).click();

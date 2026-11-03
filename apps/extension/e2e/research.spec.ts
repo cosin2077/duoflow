@@ -351,7 +351,7 @@ test("restores an unsent Inline question from its persisted page anchor after re
   await extension.page.getByRole("button", { name: "问 Agent" }).click();
 
   const inline = extension.page.getByRole("dialog", { name: "Inline Agent" });
-  const composer = inline.getByRole("textbox", { name: "围绕选区提问" });
+  const composer = inline.getByRole("combobox", { name: "围绕选区提问" });
   await expect(composer).toBeVisible();
   await composer.fill(question);
   await expect
@@ -367,7 +367,7 @@ test("restores an unsent Inline question from its persisted page anchor after re
   await openSavedConversation.click();
 
   await expect(
-    extension.page.getByRole("dialog", { name: "Inline Agent" }).getByRole("textbox", {
+    extension.page.getByRole("dialog", { name: "Inline Agent" }).getByRole("combobox", {
       name: "围绕选区提问",
     }),
   ).toHaveValue(question);
@@ -379,7 +379,7 @@ test("continues and deletes an Inline anchor from its text hover strip", async (
   await selectText(extension.page, "h1");
   await extension.page.getByRole("button", { name: "问 Agent" }).click();
   const inline = extension.page.getByRole("dialog", { name: "Inline Agent" });
-  await inline.getByRole("textbox", { name: "围绕选区提问" }).fill(question);
+  await inline.getByRole("combobox", { name: "围绕选区提问" }).fill(question);
   await expect
     .poll(() => extension.drafts())
     .toContainEqual(expect.objectContaining({ text: question }));
@@ -452,7 +452,7 @@ test("restores attachment references and provides safe preview and download", as
   await expect
     .poll(() => extension.drafts())
     .toContainEqual(expect.objectContaining({ artifactIds: [expect.any(String)] }));
-  await extension.page.getByRole("textbox", { name: "给 Agent 的指令" }).fill("ATTACHMENT_E2E");
+  await extension.page.getByRole("combobox", { name: "给 Agent 的指令" }).fill("ATTACHMENT_E2E");
   await extension.page.getByRole("button", { name: "发送指令" }).click();
 
   await expect
@@ -490,7 +490,7 @@ test("persists twenty canonical attachment references without embedding file byt
   await expect(
     extension.page.getByRole("list", { name: "待发送附件" }).getByRole("listitem"),
   ).toHaveCount(20);
-  await extension.page.getByRole("textbox", { name: "给 Agent 的指令" }).fill("TWENTY_FILES");
+  await extension.page.getByRole("combobox", { name: "给 Agent 的指令" }).fill("TWENTY_FILES");
   await extension.page.getByRole("button", { name: "发送指令" }).click();
 
   await expect

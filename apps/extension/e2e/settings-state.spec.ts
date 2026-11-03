@@ -77,7 +77,9 @@ test("keeps long table folding across hiding the panel, explicit collapse and re
       : undefined;
   try {
     await extension.page.getByRole("button", { name: "打开 Web Assist" }).click();
-    await extension.page.getByRole("textbox", { name: "给 Agent 的指令" }).fill("LONG_TABLE_STATE");
+    await extension.page
+      .getByRole("combobox", { name: "给 Agent 的指令" })
+      .fill("LONG_TABLE_STATE");
     await extension.page.getByRole("button", { name: "发送指令" }).click();
     await extension.page.getByRole("button", { name: "关闭 Web Assist" }).click();
     await expect.poll(async () => (await extension.runStatuses()).includes("completed")).toBe(true);

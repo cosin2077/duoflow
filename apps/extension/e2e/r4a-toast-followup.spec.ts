@@ -140,9 +140,17 @@ test("side-panel conversation shows a toast after saving conversation permission
   await extension.configureProvider(providerServer.primaryUrl);
   await extension.page.goto(`${providerServer.primaryUrl}/basic`);
   const panel = await extension.openExtensionPage("sidepanel.html");
+  expect(
+    await panel.evaluate(
+      async () => (await chrome.tabs.query({ active: true, currentWindow: true }))[0]?.url,
+    ),
+  ).toBe(extension.page.url());
   await panel.emulateMedia({ reducedMotion: "reduce" });
   await extension.page.bringToFront();
   try {
+    await expect(panel.getByRole("button", { name: "切换到当前网页" })).toContainText(
+      await extension.page.title(),
+    );
     const continueHere = panel.getByRole("button", { name: "在这里继续" });
     if (await continueHere.isVisible()) await continueHere.click();
     await panel.locator(".wa-permission-control button").click();

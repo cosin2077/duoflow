@@ -4,6 +4,7 @@ export interface ComposerSlashCommand {
   description: string;
   acceptsArgs?: boolean;
   usage?: string;
+  runningOnly?: boolean;
   action:
     | "help"
     | "export"
@@ -29,17 +30,17 @@ export const COMPOSER_SLASH_COMMANDS: readonly ComposerSlashCommand[] = [
   },
   { name: "/compact", description: "压缩当前会话上下文", action: "compact" },
   {
-    name: "/model",
-    acceptsArgs: true,
-    usage: "[模型名|--clear]",
-    description: "查看或切换本会话后续任务的模型",
-    action: "model",
-  },
-  {
     name: "/super-compact",
     aliases: ["/supercompact"],
-    description: "生成更精简的会话摘要",
+    description: "彻底压缩上下文，仅保留摘要",
     action: "compact",
+  },
+  {
+    name: "/model",
+    acceptsArgs: true,
+    usage: "[模型名] | --clear",
+    description: "查看或切换本会话后续任务的模型",
+    action: "model",
   },
   {
     name: "/auto-steering-prompt",
@@ -52,7 +53,7 @@ export const COMPOSER_SLASH_COMMANDS: readonly ComposerSlashCommand[] = [
     name: "/explain",
     acceptsArgs: true,
     usage: "[术语|梗|数量]",
-    description: "解释当前页面内容",
+    description: "解释当前页面内容，由 Agent 执行",
     action: "explain",
   },
   {
@@ -66,13 +67,19 @@ export const COMPOSER_SLASH_COMMANDS: readonly ComposerSlashCommand[] = [
     name: "/summarize",
     acceptsArgs: true,
     usage: "[补充要求]",
-    description: "总结当前页面内容",
+    description: "总结当前页面内容，由 Agent 执行",
     action: "summarize",
   },
   { name: "/new", description: "新建会话", action: "new" },
   { name: "/attach", description: "选择并添加附件", action: "attach" },
-  { name: "/stop", description: "停止当前任务", action: "stop" },
+  { name: "/stop", description: "停止当前任务", action: "stop", runningOnly: true },
 ];
+
+export function composerCommandHelp(running = false): string {
+  return COMPOSER_SLASH_COMMANDS.filter((command) => !command.runningOnly || running)
+    .map((command) => `${command.name}：${command.description}`)
+    .join(" · ");
+}
 
 export function parseComposerSlashCommand(
   text: string,

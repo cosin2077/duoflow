@@ -79,7 +79,7 @@ test("reuses explicit Main manager consent across scopes, actions, runs and Work
   try {
     await page.getByRole("button", { name: "打开 Web Assist" }).click();
     const send = async (prompt: string) => {
-      await page.getByRole("textbox", { name: "给 Agent 的指令" }).fill(prompt);
+      await page.getByRole("combobox", { name: "给 Agent 的指令" }).fill(prompt);
       await page.getByRole("button", { name: "发送指令" }).click();
     };
     await send("SESSION_MANAGER_A");
@@ -175,7 +175,7 @@ test("expires SidePanel manager consent when its approving UI closes and keeps o
       .click();
     await extension.page.getByRole("button", { name: "打开 Web Assist" }).click();
     const send = async (prompt: string) => {
-      await extension.page.getByRole("textbox", { name: "给 Agent 的指令" }).fill(prompt);
+      await extension.page.getByRole("combobox", { name: "给 Agent 的指令" }).fill(prompt);
       await extension.page.getByRole("button", { name: "发送指令" }).click();
     };
     await send("SIDE_MANAGER_A");
@@ -251,7 +251,7 @@ test("keeps managers separate and expires consent when Main switches away and ba
   };
   const page = extension.page;
   const send = async (prompt: string) => {
-    await page.getByRole("textbox", { name: "给 Agent 的指令" }).fill(prompt);
+    await page.getByRole("combobox", { name: "给 Agent 的指令" }).fill(prompt);
     await page.getByRole("button", { name: "发送指令" }).click();
   };
   try {

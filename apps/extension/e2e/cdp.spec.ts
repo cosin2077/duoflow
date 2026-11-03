@@ -11,7 +11,7 @@ test("captures page console output continuously and clears queued document recor
 
   await extension.page.getByRole("button", { name: "打开 Web Assist" }).click();
   await extension.page
-    .getByRole("textbox", { name: "给 Agent 的指令" })
+    .getByRole("combobox", { name: "给 Agent 的指令" })
     .fill("CONSOLE_LOG_CAPTURE");
   await extension.page.getByRole("button", { name: "发送指令" }).click();
   await expect
@@ -24,7 +24,7 @@ test("captures page console output continuously and clears queued document recor
     );
 
   await extension.page.evaluate(() => console.warn("console-log-clear-marker"));
-  await extension.page.getByRole("textbox", { name: "给 Agent 的指令" }).fill("CONSOLE_LOG_CLEAR");
+  await extension.page.getByRole("combobox", { name: "给 Agent 的指令" }).fill("CONSOLE_LOG_CLEAR");
   await extension.page.getByRole("button", { name: "发送指令" }).click();
   await expect
     .poll(() => extension.toolCalls("console_logs"))
@@ -37,7 +37,7 @@ test("captures page console output continuously and clears queued document recor
 
   await extension.page.evaluate(() => console.log("console-log-after-clear-marker"));
   await extension.page
-    .getByRole("textbox", { name: "给 Agent 的指令" })
+    .getByRole("combobox", { name: "给 Agent 的指令" })
     .fill("CONSOLE_LOG_CAPTURE");
   await extension.page.getByRole("button", { name: "发送指令" }).click();
   await expect
@@ -65,7 +65,7 @@ test("captures a full-page screenshot through the real CDP controller", async ({
   await extension.configureProvider(providerServer.primaryUrl);
   await extension.page.goto(`${providerServer.primaryUrl}/wide`);
   await extension.page.getByRole("button", { name: "打开 Web Assist" }).click();
-  await extension.page.getByRole("textbox", { name: "给 Agent 的指令" }).fill("CDP_SCREENSHOT");
+  await extension.page.getByRole("combobox", { name: "给 Agent 的指令" }).fill("CDP_SCREENSHOT");
   await extension.page.getByRole("button", { name: "发送指令" }).click();
 
   await expect(extension.page.getByText("全页截图已保存")).toBeVisible();
@@ -102,7 +102,7 @@ test("captures a full-page screenshot through the real CDP controller", async ({
     }
   }, extension.page.url());
   expect(releasedAfterIdle).toBe(true);
-  await extension.page.getByRole("textbox", { name: "给 Agent 的指令" }).fill("CDP_SCREENSHOT");
+  await extension.page.getByRole("combobox", { name: "给 Agent 的指令" }).fill("CDP_SCREENSHOT");
   await extension.page.getByRole("button", { name: "发送指令" }).click();
 
   await expect

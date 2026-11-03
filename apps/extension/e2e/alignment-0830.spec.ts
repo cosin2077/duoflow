@@ -65,7 +65,7 @@ test("persists templates, opacity, and Mini HUD layout in an isolated extension"
       true,
     );
   });
-  const composer = page.getByRole("textbox", { name: "给 Agent 的指令" });
+  const composer = page.getByRole("combobox", { name: "给 Agent 的指令" });
   await composer.fill("检查输入隔离");
   await composer.click();
   await page.keyboard.press("Control+A");

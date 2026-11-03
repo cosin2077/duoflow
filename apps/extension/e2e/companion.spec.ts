@@ -33,7 +33,7 @@ test("falls back to browser speech when Companion TTS is unavailable", async ({
 }) => {
   await extension.configureProvider(providerServer.primaryUrl);
   await extension.page.getByRole("button", { name: "打开 Web Assist" }).click();
-  await extension.page.getByRole("textbox", { name: "给 Agent 的指令" }).fill("TTS_BROWSER");
+  await extension.page.getByRole("combobox", { name: "给 Agent 的指令" }).fill("TTS_BROWSER");
   await extension.page.getByRole("button", { name: "发送指令" }).click();
 
   await expect(extension.page.getByText("浏览器语音回退测试", { exact: false })).toBeVisible();

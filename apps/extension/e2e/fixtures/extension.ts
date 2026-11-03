@@ -17,7 +17,7 @@ import { WEB_ASSIST_VERSION } from "../../src/version";
 import { assertExtensionBuild } from "./extension-build";
 import { ProviderFixtureServer } from "./provider-server";
 
-const EXTENSION_PATH = resolve(".output/chrome-mv3");
+const EXTENSION_PATH = resolve(process.env.WEB_ASSIST_E2E_EXTENSION_PATH ?? ".output/chrome-mv3");
 const COMPANION_INSTALLER = resolve("../../scripts/install-companion.mjs");
 const COMPANION_BUNDLE = resolve("../companion/dist/index.js");
 const execFileAsync = promisify(execFile);
@@ -232,6 +232,22 @@ export const test = base.extend<TestFixtures & TestOptions, WorkerFixtures>({
     const firstWorker = await workerStarted;
     const id = new URL(firstWorker.url()).host;
     const openExtensionPage = async (path: "options.html" | "sidepanel.html") => {
+      if (path === "sidepanel.html") {
+        // A native side panel leaves the browsing tab active. Opening our tab-based
+        // harness in the foreground instead makes it follow its own privileged URL;
+        // bringing the page forward afterwards races the initial conversation read.
+        // Closing setup/options can reactivate the first-install welcome tab.
+        await page.bringToFront();
+        const url = `chrome-extension://${id}/${path}`;
+        const opened = context.waitForEvent("page");
+        await (await extensionWorker(context)).evaluate(async (url) => {
+          await chrome.tabs.create({ url, active: false });
+        }, url);
+        const panel = await opened;
+        await panel.waitForURL(url);
+        await panel.waitForLoadState("load");
+        return panel;
+      }
       const extensionPage = await context.newPage();
       await extensionPage.goto(`chrome-extension://${id}/${path}`);
       return extensionPage;

@@ -103,7 +103,7 @@ test("isolates Tools, guides and Prompt through real approvals, reload and prote
     await extension.page.goto(`${providerServer.primaryUrl}/basic`);
     await extension.page.getByRole("button", { name: "打开 Web Assist" }).click();
     await extension.page
-      .getByRole("textbox", { name: "给 Agent 的指令" })
+      .getByRole("combobox", { name: "给 Agent 的指令" })
       .fill("MANAGEMENT_DOMAINS");
     await extension.page.getByRole("button", { name: "发送指令" }).click();
     for (let approval = 0; approval < 3; approval++) {
