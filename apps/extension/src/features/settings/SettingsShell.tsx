@@ -44,6 +44,7 @@ function publicShortcutSettings(settings: PublicSettingsSnapshot["shortcuts"]): 
 function safeShortcutPatch(settings: ShortcutSettings): PublicSettingsPatch["shortcuts"] {
   return {
     panel: settings.panel,
+    maximizePanel: settings.maximizePanel,
     translate: settings.translate,
     highlight: settings.highlight,
     note: settings.note,

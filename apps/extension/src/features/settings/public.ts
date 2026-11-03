@@ -32,6 +32,7 @@ const PublicCapabilitySettingsSchema = CapabilitySettingsSchema.pick({
 
 const PublicShortcutSettingsSchema = ShortcutSettingsSchema.pick({
   panel: true,
+  maximizePanel: true,
   translate: true,
   highlight: true,
   note: true,
@@ -85,6 +86,7 @@ const PublicCapabilityPatchSchema = z
 const PublicShortcutPatchSchema = z
   .object({
     panel: PublicShortcutSettingsSchema.shape.panel.unwrap().optional(),
+    maximizePanel: PublicShortcutSettingsSchema.shape.maximizePanel.unwrap().optional(),
     translate: PublicShortcutSettingsSchema.shape.translate.unwrap().optional(),
     highlight: PublicShortcutSettingsSchema.shape.highlight.unwrap().optional(),
     note: PublicShortcutSettingsSchema.shape.note.unwrap().optional(),
@@ -130,6 +132,7 @@ function publicStatus(settings: SettingsSnapshot): PublicSettingsSnapshot["statu
 function publicShortcuts(settings: SettingsSnapshot): PublicSettingsSnapshot["shortcuts"] {
   return PublicShortcutSettingsSchema.parse({
     panel: settings.shortcuts.panel,
+    maximizePanel: settings.shortcuts.maximizePanel,
     translate: settings.shortcuts.translate,
     highlight: settings.shortcuts.highlight,
     note: settings.shortcuts.note,

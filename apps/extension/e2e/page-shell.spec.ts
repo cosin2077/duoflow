@@ -2,7 +2,10 @@ import { expect, test } from "./fixtures/extension";
 
 test("registers the toolbar action and opens the Side Panel on the conversation view", async ({
   extension,
+  providerServer,
 }) => {
+  // The unconfigured surface intentionally shows onboarding in place of its title bar.
+  await extension.configureProvider(providerServer.primaryUrl);
   await expect
     .poll(() =>
       extension
@@ -170,24 +173,35 @@ test("moves and resizes the desktop page Agent without leaving the viewport", as
       const bounds = await panel.boundingBox();
       return { width: Math.round(bounds?.width ?? 0), height: Math.round(bounds?.height ?? 0) };
     })
-    .toEqual({ width: 400, height: 630 });
+    .toEqual({ width: 420, height: 876 });
+  // The new default fills the available height. First make room to exercise moving
+  // and enlarging the window independently of the viewport boundary.
+  const initialResize = extension.page.getByRole("button", { name: "调整面板大小", exact: true });
+  const initialResizeBounds = await initialResize.boundingBox();
+  if (!initialResizeBounds) throw new Error("Page Agent resize control is missing");
+  await extension.page.mouse.move(initialResizeBounds.x + 7, initialResizeBounds.y + 7);
+  await extension.page.mouse.down();
+  await extension.page.mouse.move(initialResizeBounds.x + 7, initialResizeBounds.y - 229, {
+    steps: 4,
+  });
+  await extension.page.mouse.up();
   const initial = await panel.boundingBox();
   if (!initial) throw new Error("Page Agent panel is missing");
-  expect(Math.round(initial.width)).toBe(400);
-  expect(Math.round(initial.height)).toBe(630);
+  expect(Math.round(initial.width)).toBe(420);
+  expect(Math.round(initial.height)).toBe(640);
 
   const header = extension.page.locator(".wa-chat-header");
   const headerBounds = await header.boundingBox();
   if (!headerBounds) throw new Error("Page Agent header is missing");
   await extension.page.mouse.move(headerBounds.x + 100, headerBounds.y + 28);
   await extension.page.mouse.down();
-  await extension.page.mouse.move(headerBounds.x + 20, headerBounds.y - 52, { steps: 4 });
+  await extension.page.mouse.move(headerBounds.x + 20, headerBounds.y + 108, { steps: 4 });
   await extension.page.mouse.up();
   const moved = await panel.boundingBox();
   expect(moved?.x).toBeLessThan(initial.x);
-  expect(moved?.y).toBeLessThan(initial.y);
+  expect(moved?.y).toBeGreaterThan(initial.y);
 
-  const resize = extension.page.getByRole("button", { name: "调整面板大小" });
+  const resize = extension.page.getByRole("button", { name: "调整面板大小", exact: true });
   const resizeBounds = await resize.boundingBox();
   if (!resizeBounds || !moved) throw new Error("Page Agent resize control is missing");
   await extension.page.mouse.move(
@@ -335,13 +349,10 @@ for (const viewport of [
           ]
         );
       })
-      // WP6 expands the desktop panel to 60% width; mobile remains full width.
-      .toEqual(
-        viewport.width > 480
-          ? [Math.round(viewport.width * 0.4), 0, Math.round(viewport.width * 0.6), viewport.height]
-          : [0, 0, viewport.width, viewport.height],
-      );
-    await expect(extension.page.getByRole("button", { name: "调整面板大小" })).toBeHidden();
+      .toEqual([8, 8, viewport.width - 16, viewport.height - 16]);
+    await expect(
+      extension.page.getByRole("button", { name: "调整面板大小", exact: true }),
+    ).toBeHidden();
     await extension.page.getByRole("button", { name: "恢复原始尺寸" }).click();
     await expect.poll(() => panel.boundingBox()).toEqual(initial);
     await expect(maximize).toHaveAttribute("aria-pressed", "false");
