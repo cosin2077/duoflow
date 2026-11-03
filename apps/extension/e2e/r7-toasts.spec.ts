@@ -1,0 +1,378 @@
+import { mkdir } from "node:fs/promises";
+import { resolve } from "node:path";
+import type { AgentBehaviorSettings } from "@web-assist/contracts";
+import { type ExtensionHarness, expect, test } from "./fixtures/extension";
+import { isolateSidepanelEditorPort } from "./fixtures/sidepanel-editor";
+
+const screenshots = resolve("../../docs/reviews/r7-p4");
+type Kind = "info" | "success" | "warning" | "error";
+
+async function notify(extension: ExtensionHarness, kind: Kind, messages: string[]) {
+  await (await extension.worker()).evaluate(
+    async ({ pageUrl, kind, messages }) => {
+      const tab = (await chrome.tabs.query({})).find((candidate) => candidate.url === pageUrl);
+      if (tab?.id === undefined) throw new Error("R7 test tab missing");
+      for (const message of messages)
+        await chrome.tabs.sendMessage(tab.id, { type: "web-assist.shell.notify", kind, message });
+    },
+    { pageUrl: extension.page.url(), kind, messages },
+  );
+}
+
+for (const colorScheme of ["light", "dark"] as const) {
+  for (const width of [320, 360, 600]) {
+    test(`page toast placement, tokens and overflow: ${width} ${colorScheme}`, async ({
+      extension,
+      providerServer,
+    }) => {
+      const page = extension.page;
+      await page.setViewportSize({ width, height: 760 });
+      await page.emulateMedia({ colorScheme });
+      await extension.configureProvider(providerServer.primaryUrl);
+      await page.goto(`${providerServer.primaryUrl}/basic`);
+      const launcher = page.getByRole("button", { name: "打开 Web Assist" });
+      await launcher.waitFor();
+      await notify(extension, "error", [
+        "页面脚本执行失败",
+        "当前网页不支持该操作",
+        "已开始朗读",
+        "已高亮选中文本",
+        "Agent 任务已完成",
+      ]);
+      const stack = page.locator(".wa-page-toasts");
+      await expect(stack.locator(".wa-page-toast-more")).toContainText("还有 2 条通知");
+      await expect(stack.locator(".wa-page-toast")).toHaveCount(3);
+      // Wait for actual CSS animations, rather than disabling them for screenshots.
+      await stack.evaluate(async (element) => {
+        await Promise.all(
+          element
+            .getAnimations({ subtree: true })
+            .map((animation) => animation.finished.catch(() => {})),
+        );
+      });
+      const closed = await stack.boundingBox();
+      expect(closed).not.toBeNull();
+      expect(closed?.x).toBeCloseTo(width - Math.min(360, width - 32) - 16, 0);
+      expect((closed?.y ?? 0) + (closed?.height ?? 0)).toBeCloseTo(744, 0);
+      await mkdir(screenshots, { recursive: true });
+      await page.screenshot({
+        path: resolve(screenshots, `page-closed-${width}-${colorScheme}.png`),
+      });
+      const fab = await launcher.boundingBox();
+      expect((fab?.y ?? 0) + (fab?.height ?? 0)).toBeLessThanOrEqual((closed?.y ?? 0) - 12 + 0.5);
+      await launcher.click();
+      const panel = page.locator(".wa-page-panel");
+      const panelStack = panel.locator(".wa-toast-placement-page-panel");
+      await expect(panelStack.locator(".wa-page-toast")).toHaveCount(3);
+      await panel.evaluate(async (element) => {
+        await Promise.all(
+          element
+            .getAnimations({ subtree: true })
+            .map((animation) => animation.finished.catch(() => {})),
+        );
+      });
+      const layout = await panelStack.evaluate((element) => {
+        const panel = element.closest(".wa-page-panel");
+        const composer = panel?.querySelector(".wa-composer-card");
+        if (!panel || !composer) throw new Error("Panel composer missing");
+        const p = panel.getBoundingClientRect(),
+          c = composer.getBoundingClientRect(),
+          t = element.getBoundingClientRect();
+        const toast = element.querySelector(".wa-page-toast");
+        const close = element.querySelector(".wa-page-toast-close");
+        if (!toast || !close) throw new Error("Toast controls missing");
+        const style = getComputedStyle(toast);
+        return {
+          contained:
+            t.left >= p.left && t.right <= p.right && t.top >= p.top && t.bottom <= p.bottom,
+          width: t.width,
+          composerWidth: c.width,
+          gap: c.top - t.bottom,
+          documentWidth: document.documentElement.scrollWidth,
+          viewport: innerWidth,
+          radius: style.borderRadius,
+          padding: style.padding,
+          close: {
+            width: close.getBoundingClientRect().width,
+            height: close.getBoundingClientRect().height,
+          },
+          moreBackground: getComputedStyle(element.querySelector(".wa-page-toast-more") as Element)
+            .backgroundColor,
+        };
+      });
+      expect(layout.contained).toBe(true);
+      expect(layout.width).toBeCloseTo(layout.composerWidth, 0);
+      expect(layout.gap).toBeCloseTo(4, 0);
+      expect(layout.documentWidth).toBe(layout.viewport);
+      expect(layout.radius).toBe("12px");
+      expect(layout.padding).toBe("12px 8px 12px 12px");
+      expect(layout.close).toEqual({ width: 28, height: 28 });
+      if (colorScheme === "dark") {
+        const channels = layout.moreBackground.match(/[\d.]+/g)?.map(Number) ?? [];
+        expect(channels.length).toBeGreaterThanOrEqual(3);
+        expect(Math.max(...channels.slice(0, 3))).toBeLessThan(
+          layout.moreBackground.startsWith("color(") ? 0.4 : 100,
+        );
+      }
+      await panelStack.evaluate(async (element) => {
+        await Promise.all(
+          element
+            .getAnimations({ subtree: true })
+            .map((animation) => animation.finished.catch(() => {})),
+        );
+      });
+      await page.screenshot({
+        path: resolve(screenshots, `page-panel-${width}-${colorScheme}.png`),
+      });
+      if (width === 600) {
+        await panel.getByRole("button", { name: "最大化对话面板" }).click();
+        await expect(panel.locator(".wa-toast-placement-page-panel")).toBeVisible();
+        const max = await panelStack.boundingBox(),
+          bounds = await panel.boundingBox();
+        expect(
+          max && bounds && max.x >= bounds.x && max.x + max.width <= bounds.x + bounds.width,
+        ).toBe(true);
+      }
+    });
+  }
+}
+
+test("sidepanel keeps composer placement at 320, 360 and 600 in both themes", async ({
+  extension,
+  providerServer,
+}) => {
+  test.setTimeout(90_000);
+  await extension.configureProvider(providerServer.primaryUrl);
+  await extension.page.goto(`${providerServer.primaryUrl}/basic`);
+  await isolateSidepanelEditorPort(extension.page);
+  const panel = await extension.openExtensionPage("sidepanel.html");
+  await expect(panel.locator(".wa-composer-card")).toBeVisible();
+  await extension.page.bringToFront();
+  try {
+    for (const colorScheme of ["light", "dark"] as const) {
+      for (const width of [320, 360, 600]) {
+        await panel.setViewportSize({ width, height: 760 });
+        await panel.emulateMedia({ colorScheme });
+        await panel.locator(".wa-permission-control button").click();
+        await panel
+          .getByRole("menuitemradio", { name: width === 360 ? "自动执行" : "只读", exact: true })
+          .click();
+        const toast = panel.locator(".wa-toast-placement-sidepanel .wa-page-toast");
+        await expect(toast).toContainText("会话权限已更新");
+        await toast.evaluate(async (element) => {
+          await Promise.all(
+            element.getAnimations().map((animation) => animation.finished.catch(() => {})),
+          );
+        });
+        const geometry = await toast.evaluate((element) => {
+          const rect = element.getBoundingClientRect();
+          const card = element
+            .closest(".wa-chat-composer-slot")
+            ?.querySelector(".wa-composer-card")
+            ?.getBoundingClientRect();
+          if (!card) throw new Error("Sidepanel composer missing");
+          return {
+            left: rect.left,
+            right: rect.right,
+            width: rect.width,
+            composerWidth: card.width,
+            bottom: rect.bottom,
+            composerTop: card.top,
+            viewport: innerWidth,
+          };
+        });
+        expect(geometry.left).toBeGreaterThanOrEqual(0);
+        expect(geometry.right).toBeLessThanOrEqual(geometry.viewport);
+        expect(geometry.width).toBeCloseTo(geometry.composerWidth, 0);
+        expect(geometry.bottom).toBeLessThan(geometry.composerTop);
+        await mkdir(screenshots, { recursive: true });
+        await panel.screenshot({
+          path: resolve(screenshots, `sidepanel-${width}-${colorScheme}.png`),
+        });
+      }
+    }
+  } finally {
+    await panel.close();
+  }
+});
+
+test("five arrivals retain full overflow exits and move surviving rows monotonically", async ({
+  extension,
+  providerServer,
+}) => {
+  const page = extension.page;
+  await page.goto(`${providerServer.primaryUrl}/basic`);
+  await page.getByRole("button", { name: "打开 Web Assist" }).waitFor();
+  await notify(extension, "error", ["第一条", "第二条", "第三条"]);
+  const stack = page.locator(".wa-page-toasts");
+  await expect(stack.locator(".wa-page-toast")).toHaveCount(3);
+  await stack.evaluate(async (element) => {
+    await Promise.all(
+      element
+        .getAnimations({ subtree: true })
+        .map((animation) => animation.finished.catch(() => {})),
+    );
+  });
+  const framesPromise = stack.evaluate(async (element) => {
+    const frames: {
+      count: number;
+      leaving: number;
+      y: number | null;
+      heights: number[];
+      entering: number | null;
+      exiting: number | null;
+    }[] = [];
+    const start = performance.now();
+    while (performance.now() - start < 1000) {
+      const survivor = [...element.querySelectorAll(".wa-page-toast")].find((row) =>
+        row.textContent?.includes("第三条"),
+      );
+      const rowHeight = (title: string) =>
+        [...element.querySelectorAll(".wa-page-toast")]
+          .find((row) => row.textContent?.includes(title))
+          ?.closest(".wa-page-toast-row")
+          ?.getBoundingClientRect().height ?? null;
+      frames.push({
+        count: element.querySelectorAll(".wa-page-toast").length,
+        leaving: element.querySelectorAll(".wa-page-toast.is-leaving").length,
+        y: survivor?.getBoundingClientRect().top ?? null,
+        heights: [...element.querySelectorAll(".wa-page-toast-row")].map(
+          (row) => row.getBoundingClientRect().height,
+        ),
+        entering: rowHeight("第五条"),
+        exiting: rowHeight("第一条"),
+      });
+      await new Promise(requestAnimationFrame);
+    }
+    return frames;
+  });
+  await notify(extension, "error", ["第四条", "第五条"]);
+  const frames = await framesPromise;
+  expect(frames.every((frame) => frame.count <= 3)).toBe(true);
+  expect(frames.some((frame) => frame.leaving > 0)).toBe(true);
+  expect(frames.some((frame) => frame.heights.some((height) => height > 0 && height < 40))).toBe(
+    true,
+  );
+  expect(
+    frames.some((frame) => frame.entering !== null && frame.entering > 8 && frame.entering < 50),
+  ).toBe(true);
+  const exits = frames.flatMap((frame) => (frame.exiting === null ? [] : [frame.exiting]));
+  for (let index = 1; index < exits.length; index++)
+    expect(exits[index]).toBeLessThanOrEqual((exits[index - 1] ?? 0) + 0.6);
+  const positions = frames.flatMap((frame) => (frame.y === null ? [] : [frame.y]));
+  for (let index = 1; index < positions.length; index++)
+    expect(positions[index]).toBeLessThanOrEqual((positions[index - 1] ?? 0) + 0.6);
+  await expect(stack.locator(".wa-page-toast-more")).toContainText("还有 2 条通知");
+  await expect(stack.locator(".wa-page-toast").first()).toContainText("第三条");
+});
+
+test("mini notifications remain 12px above the actual HUD after dragging", async ({
+  extension,
+  providerServer,
+}) => {
+  const snapshot = await extension.rpc<{ agent: AgentBehaviorSettings }>("settings.get", {});
+  await extension.rpc("settings.agent.save", {
+    settings: { ...snapshot.agent, uiMode: "mini", miniHudOpen: true },
+  });
+  const page = extension.page;
+  await page.setViewportSize({ width: 360, height: 760 });
+  await page.goto(`${providerServer.primaryUrl}/basic`);
+  const mini = page.locator(".mini-composer");
+  await expect(mini).toBeVisible();
+  await notify(extension, "error", ["通知放在迷你条上方"]);
+  const stack = page.locator(".wa-toast-placement-page-mini");
+  const gap = async () => {
+    const hud = await mini.boundingBox(),
+      toast = await stack.boundingBox();
+    if (!hud || !toast) throw new Error("Mini/notification bounds missing");
+    return hud.y - toast.y - toast.height;
+  };
+  await expect.poll(gap).toBeCloseTo(12, 0);
+  const drag = mini.getByRole("button", { name: "拖动迷你助手" });
+  const grip = await drag.boundingBox();
+  if (!grip) throw new Error("Mini drag handle missing");
+  await page.mouse.move(grip.x + grip.width / 2, grip.y + grip.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(grip.x + grip.width / 2, grip.y + grip.height / 2 - 80, { steps: 8 });
+  await page.mouse.up();
+  await expect.poll(gap).toBeCloseTo(12, 0);
+  await page.screenshot({ path: resolve(screenshots, "page-mini-360-light.png") });
+});
+
+test("reduced motion uses only 120ms opacity and Escape closes newest without stealing page focus", async ({
+  extension,
+  providerServer,
+}) => {
+  const page = extension.page;
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.goto(`${providerServer.primaryUrl}/basic`);
+  const launcher = page.getByRole("button", { name: "打开 Web Assist" });
+  await launcher.focus();
+  await notify(extension, "warning", ["第一条警告", "最新警告"]);
+  await expect(launcher).toBeFocused();
+  const stack = page.locator(".wa-page-toasts");
+  await expect(stack).toHaveAttribute("aria-live", "polite");
+  const motion = await stack
+    .locator(".wa-page-toast")
+    .first()
+    .evaluate((element) => {
+      const style = getComputedStyle(element);
+      return {
+        animation: style.animationName,
+        duration: style.animationDuration,
+        transform: style.transform,
+        rowTransition: getComputedStyle(element.closest(".wa-page-toast-row") as Element)
+          .transitionDuration,
+      };
+    });
+  expect(motion).toEqual({
+    animation: "wa-toast-fade-in",
+    duration: "0.12s",
+    transform: "none",
+    rowTransition: "0s",
+  });
+  await expect(stack.getByRole("alert")).toHaveCount(2);
+  await stack.getByRole("button", { name: "关闭通知：第一条警告" }).focus();
+  await page.keyboard.press("Escape");
+  await expect(stack.getByText("最新警告")).toHaveCount(0);
+  await expect(stack.getByText("第一条警告")).toBeVisible();
+});
+
+test("an evicted toast stays queued and returns only when it enters the newest three", async ({
+  extension,
+  providerServer,
+}) => {
+  const page = extension.page;
+  await page.setViewportSize({ width: 360, height: 760 });
+  await page.goto(`${providerServer.primaryUrl}/basic`);
+  await page.getByRole("button", { name: "打开 Web Assist" }).waitFor();
+
+  // Errors are persistent, so they stay ordered by insertion (unlike the dedupe
+  // path, which only applies to non-keyed same-kind/same-title repeats).
+  await notify(extension, "error", ["P1 持久", "P2", "P3", "P4", "P5"]);
+  const stack = page.locator(".wa-page-toasts");
+  await expect(stack.locator(".wa-page-toast")).toHaveCount(3);
+  await expect(stack.locator(".wa-page-toast-more")).toContainText("还有 2 条通知");
+  await expect(stack.locator(".wa-page-toast").first()).toContainText("P3");
+  expect(await stack.locator(".wa-page-toast").allInnerTexts()).not.toContain("P1 持久");
+
+  // Closing the oldest visible row (P3) frees one slot for the next queued entry (P2),
+  // which claims the vacated row position before the survivors re-sort.
+  const oldest = stack.locator(".wa-page-toast").first();
+  await oldest.getByRole("button", { name: /^关闭通知/ }).click();
+  await expect
+    .poll(() => stack.locator(".wa-page-toast").allInnerTexts())
+    .toEqual(["P2", "P4", "P5"]);
+
+  // Close enough rows that P1 finally enters the newest-three window.
+  await notify(extension, "error", ["P6", "P7"]);
+  await expect(stack.locator(".wa-page-toast", { hasText: "P7" })).toBeVisible();
+  await expect(stack.locator(".wa-page-toast-more")).toContainText("还有");
+  for (let round = 0; round < 5; round++) {
+    if ((await stack.locator(".wa-page-toast", { hasText: "P1 持久" }).count()) > 0) break;
+    const row = stack.locator(".wa-page-toast").first();
+    await row.getByRole("button", { name: /^关闭通知/ }).click();
+    await page.waitForTimeout(500);
+  }
+  await expect(stack.locator(".wa-page-toast", { hasText: "P1 持久" })).toBeVisible();
+});
