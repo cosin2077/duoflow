@@ -199,6 +199,16 @@ function acceptsTextInput(target: EventTarget | null): boolean {
   );
 }
 
+/**
+ * Whether the keystroke belongs to a text field. Narrower than {@link acceptsTextInput}: it only
+ * covers real editable controls, so a shortcut still works while any button or panel chrome has
+ * focus. `acceptsTextInput` keeps its historical meaning for the panel-wide shortcuts.
+ */
+function isTextEntryTarget(target: EventTarget | null): boolean {
+  if (target instanceof HTMLTextAreaElement || target instanceof HTMLInputElement) return true;
+  return target instanceof HTMLElement && target.isContentEditable;
+}
+
 function visibleError(error: unknown, fallback: string): string {
   const candidates =
     error instanceof Error
@@ -674,6 +684,12 @@ export function PageAgentApp({
   const [closing, setClosing] = useState(false);
   const [panelRetained, setPanelRetained] = useState(false);
   const [surfaceTransition, setSurfaceTransition] = useState<"full" | "mini">();
+  /** The page panel has already finished its entrance move in this mount. */
+  const [surfaceMounted, setSurfaceMounted] = useState(false);
+  useEffect(() => {
+    if (surfaceTransition) return;
+    if (open || closing) setSurfaceMounted(true);
+  }, [open, closing, surfaceTransition]);
   useEffect(() => {
     if (!surfaceTransition) return;
     const timer = window.setTimeout(() => setSurfaceTransition(undefined), 160);
@@ -3178,6 +3194,10 @@ export function PageAgentApp({
   useEffect(() => {
     const handleShortcut = (event: KeyboardEvent) => {
       if (pageUiState.snapshot() || event.defaultPrevented || event.repeat) return;
+      // Read the target before any shortcut: a focused text entry owns its keystrokes, so
+      // maximize must not steal typing input. The panel-wide shortcuts below stay on the wider
+      // `acceptsTextInput` guard, which also covers clicks anywhere inside the extension UI.
+      if (isTextEntryTarget(event.target)) return;
       if (matchesShortcut(event, shortcuts.maximizePanel)) {
         event.preventDefault();
         event.stopImmediatePropagation();
@@ -4027,6 +4047,9 @@ export function PageAgentApp({
           inert={uiMode === "mini" && !expandedForApproval}
           data-surface-entering={surfaceTransition === "full" || undefined}
           data-surface-exiting={surfaceTransition === "mini" || undefined}
+          {...(surfaceMounted && surfaceTransition !== "mini"
+            ? { "data-surface-mounted": "" }
+            : {})}
           data-resize-edge={resizing ? panelInteraction.direction : undefined}
           {...(panelInteraction ? { "data-interacting": "" } : {})}
           {...(sheetDragging ? { "data-sheet-dragging": "" } : {})}

@@ -4280,6 +4280,88 @@ describe("PageAgentApp agent workflow", () => {
     expect(screen.queryByRole("dialog", { name: "Web Assist 面板" })).toBeNull();
   });
 
+  it("keeps the maximize shortcut out of text fields but active on page chrome", async () => {
+    const settingsSnapshot = publicSettingsSnapshot();
+    const settingsSource = {
+      load: vi.fn(async () => settingsSnapshot),
+      patch: vi.fn(async () => settingsSnapshot),
+      openTrustedSettings: vi.fn(async () => undefined),
+    };
+    const extensionSource = {
+      readiness: vi.fn(async () => ({ ...extensionReadiness(), uiMode: "full" as const })),
+      openSettings: vi.fn(async () => undefined),
+    };
+    render(
+      <PageAgentApp
+        extensionSource={extensionSource as unknown as ExtensionSource}
+        settingsSource={settingsSource}
+      />,
+    );
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole("button", { name: "打开 Web Assist" }));
+    const panel = await waitFor(() => {
+      const node = document.querySelector(".wa-page-panel");
+      expect(node).not.toBeNull();
+      return node as HTMLElement;
+    });
+    await waitFor(() => expect(panel).not.toHaveClass("is-maximized"));
+    const composer = await waitFor(() => {
+      const node = panel.querySelector<HTMLElement>('textarea[aria-label="给 Agent 的指令"]');
+      expect(node).not.toBeNull();
+      return node as HTMLElement;
+    });
+    await user.click(composer);
+    expect(composer).toHaveFocus();
+    const before = settingsSource.patch.mock.calls.length;
+
+    // The window-level handler must leave the field's keystroke alone: no mode change.
+    fireEvent.keyDown(composer, { key: "M", altKey: true, shiftKey: true });
+    expect(panel).not.toHaveClass("is-maximized");
+    expect(settingsSource.patch.mock.calls.length).toBe(before);
+
+    // Page chrome (a header button) is not a text entry, so the shortcut still works there.
+    const headerButton = screen.getByRole("button", { name: "新建会话" });
+    headerButton.focus();
+    fireEvent.keyDown(headerButton, { key: "M", altKey: true, shiftKey: true });
+    await waitFor(() => expect(panel).toHaveClass("is-maximized"));
+  });
+
+  it("marks a mounted page panel so surface switches never replay the entrance move", async () => {
+    let mode: "full" | "mini" = "mini";
+    const settingsSnapshot = publicSettingsSnapshot();
+    const settingsSource = {
+      load: vi.fn(async () => settingsSnapshot),
+      patch: vi.fn(async () => settingsSnapshot),
+      openTrustedSettings: vi.fn(async () => undefined),
+    };
+    const extensionSource = {
+      readiness: vi.fn(async () => ({ ...extensionReadiness(), uiMode: mode })),
+      openSettings: vi.fn(async () => undefined),
+    };
+    render(
+      <PageAgentApp
+        extensionSource={extensionSource as unknown as ExtensionSource}
+        settingsSource={settingsSource}
+      />,
+    );
+    const user = userEvent.setup();
+    // Fresh window: the panel has not been shown yet, so the entrance move is still allowed.
+    await user.click(await screen.findByRole("button", { name: "切换到完整面板" }));
+    const panel = await waitFor(() => {
+      const node = document.querySelector(".wa-page-panel");
+      expect(node).not.toBeNull();
+      return node as HTMLElement;
+    });
+    await waitFor(() => expect(panel).toHaveAttribute("data-surface-mounted"));
+
+    // Page maximum keeps the same mounted node: the 260ms entrance move must not replay.
+    // `data-surface-mounted` is what suppresses `wa-panel-enter` in CSS (jsdom runs no CSS
+    // animations, so assert the marker the rule keys off rather than the animation itself).
+    await user.click(screen.getByRole("button", { name: "最大化对话面板" }));
+    await waitFor(() => expect(panel).toHaveClass("is-maximized"));
+    expect(panel).toHaveAttribute("data-surface-mounted");
+  });
+
   it("opens the full panel for approval without persisting uiMode", async () => {
     const settingsSnapshot = publicSettingsSnapshot();
     const settingsSource = {

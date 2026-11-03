@@ -213,6 +213,27 @@ test("mini, window and page maximum keep the same conversation, draft and readin
   await panel.getByRole("button", { name: "收起为迷你条" }).click();
   await mini.getByRole("button", { name: "切换到完整面板" }).click();
   await expect.poll(() => rect(panel)).toEqual([12, 12, 420, 600]);
+  // Surface switches run on an already mounted panel: opacity must stay high across max ->
+  // restore, i.e. the 260ms `wa-panel-enter` move never replays.
+  const opacitySamples = page.evaluate(async () => {
+    const samples: number[] = [];
+    const start = performance.now();
+    while (performance.now() - start < 1200) {
+      const element = document.querySelector<HTMLElement>(".wa-page-panel");
+      samples.push(element ? Number(getComputedStyle(element).opacity) : 1);
+      await new Promise((resolve) => requestAnimationFrame(resolve));
+    }
+    return samples;
+  });
+  await panel.getByRole("button", { name: "最大化对话面板" }).click();
+  await expect.poll(() => rect(panel)).toEqual([8, 8, 1424, 884]);
+  await panel.getByRole("button", { name: "恢复原始尺寸" }).click();
+  await expect.poll(() => rect(panel)).toEqual([12, 12, 420, 600]);
+  const samples = await opacitySamples;
+  expect(samples.length).toBeGreaterThan(10);
+  expect(Math.min(...samples)).toBeGreaterThan(0.5);
+  // The mounted marker is the mechanism that suppresses the entrance keyframes on a switch.
+  await expect(panel).toHaveAttribute("data-surface-mounted", "");
   await expect(composer).toHaveValue("保留这份草稿");
   await expect(panel.locator(".wa-chat-header h1")).toHaveText(title ?? "");
   await expect.poll(() => scroll.evaluate((el) => el.scrollTop)).toBeCloseTo(scrollTop, 0);
@@ -230,7 +251,7 @@ for (const width of [320, 360, 600]) {
     extension,
     providerServer,
   }) => {
-    providerServer.agentResponder = () => ({ content: overview + "\n\n节点资源正常。" });
+    providerServer.agentResponder = () => ({ content: `${overview}\n\n节点资源正常。` });
     await extension.configureProvider(providerServer.primaryUrl);
     const page = extension.page;
     await page.setViewportSize({ width, height: 800 });
