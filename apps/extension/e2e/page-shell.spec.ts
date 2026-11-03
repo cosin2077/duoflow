@@ -103,7 +103,7 @@ test("keeps the same page Agent instance when an SPA replaces document.body", as
 }) => {
   await extension.configureProvider(providerServer.primaryUrl);
   await extension.page.getByRole("button", { name: "打开 Web Assist" }).click();
-  const composer = extension.page.getByRole("textbox", { name: "给 Agent 的指令" });
+  const composer = extension.page.getByRole("combobox", { name: "给 Agent 的指令" });
   await composer.fill("保留这段未发送的草稿");
 
   await extension.page.evaluate(() => {
@@ -123,7 +123,7 @@ test("reattaches the live page Agent when the host page removes its shadow host"
 }) => {
   await extension.configureProvider(providerServer.primaryUrl);
   await extension.page.getByRole("button", { name: "打开 Web Assist" }).click();
-  const composer = extension.page.getByRole("textbox", { name: "给 Agent 的指令" });
+  const composer = extension.page.getByRole("combobox", { name: "给 Agent 的指令" });
   await composer.fill("主面板重挂后仍需保留的草稿");
 
   await extension.page.locator("[data-web-assist-root]").evaluate((host) => host.remove());
@@ -211,7 +211,7 @@ test("keeps Markdown Lightbox focus and overlay ownership inside the page Shadow
 }) => {
   await extension.configureProvider(providerServer.primaryUrl);
   await extension.page.getByRole("button", { name: "打开 Web Assist" }).click();
-  await extension.page.getByRole("textbox", { name: "给 Agent 的指令" }).fill("MARKDOWN_IMAGES");
+  await extension.page.getByRole("combobox", { name: "给 Agent 的指令" }).fill("MARKDOWN_IMAGES");
   await extension.page.getByRole("button", { name: "发送指令" }).click();
 
   const image = extension.page.getByRole("img", { name: "远程图" });

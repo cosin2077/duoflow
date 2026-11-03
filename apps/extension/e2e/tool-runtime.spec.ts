@@ -46,7 +46,7 @@ test("rejects a hot-replaced page tool before granting its former definition", a
   await extension.page.getByRole("button", { name: "打开 Web Assist" }).click();
   await registerPageSiteToolsWithApproval(extension.page, registration("写入第一版页面标记", "v1"));
 
-  await extension.page.getByRole("textbox", { name: "给 Agent 的指令" }).fill("HOT_REPLACE_TOOL");
+  await extension.page.getByRole("combobox", { name: "给 Agent 的指令" }).fill("HOT_REPLACE_TOOL");
   await extension.page.getByRole("button", { name: "发送指令" }).click();
   await expect.poll(() => extension.runStatuses()).toContain("paused");
 

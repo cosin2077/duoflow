@@ -14,7 +14,7 @@ test("registers an independent monitor, restores after worker restart and saves 
     document.body.append(element);
   });
   await extension.page.getByRole("button", { name: "打开 Web Assist" }).click();
-  await extension.page.getByRole("textbox", { name: "给 Agent 的指令" }).fill("MONITOR_PRICE");
+  await extension.page.getByRole("combobox", { name: "给 Agent 的指令" }).fill("MONITOR_PRICE");
   await extension.page.getByRole("button", { name: "发送指令" }).click();
   const approval = extension.page.getByRole("button", { name: "批准并继续" });
   await expect(approval).toBeVisible();

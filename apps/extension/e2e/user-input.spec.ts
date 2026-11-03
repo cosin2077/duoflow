@@ -6,7 +6,7 @@ test.beforeEach(async ({ extension, providerServer }) => {
 });
 async function ask(extension: import("./fixtures/extension").ExtensionHarness, prompt: string) {
   await extension.page.getByRole("button", { name: "打开 Web Assist" }).click();
-  await extension.page.getByRole("textbox", { name: "给 Agent 的指令" }).fill(prompt);
+  await extension.page.getByRole("combobox", { name: "给 Agent 的指令" }).fill(prompt);
   await extension.page.getByRole("button", { name: "发送指令" }).click();
 }
 test("validates a durable form, restores it after reload and resumes only the originating task", async ({
@@ -268,7 +268,7 @@ test("renders and resumes structured input within the originating Inline convers
   await extension.page.mouse.up();
   await extension.page.getByRole("button", { name: "问 Agent" }).click();
   const inline = extension.page.getByRole("dialog", { name: "Inline Agent" });
-  await inline.getByRole("textbox", { name: "围绕选区提问" }).fill("INLINE_INPUT_REQUEST");
+  await inline.getByRole("combobox", { name: "围绕选区提问" }).fill("INLINE_INPUT_REQUEST");
   await inline.getByRole("button", { name: "发送 Inline 问题" }).click();
   const card = inline.locator(".wa-user-input-card");
   await expect(card.getByRole("heading", { name: "Inline参数" })).toBeVisible();

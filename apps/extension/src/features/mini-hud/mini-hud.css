@@ -69,6 +69,7 @@
   outline: var(--wa-focus-ring);
 }
 .mini-composer {
+  container-type: inline-size;
   position: fixed;
   box-sizing: border-box;
   width: min(var(--mini-hud-width, 360px), calc(100vw - 32px));
@@ -84,6 +85,12 @@
   transition:
     border-color 140ms ease,
     box-shadow 140ms ease;
+}
+.mini-composer[data-locked] {
+  background: var(--wa-paper-muted);
+}
+.mini-composer[data-locked] textarea {
+  caret-color: transparent;
 }
 .mini-composer:focus-within {
   border-color: color-mix(in srgb, var(--wa-accent) 55%, var(--wa-line));

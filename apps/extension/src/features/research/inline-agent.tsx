@@ -32,6 +32,7 @@ import { isDeepResearchRequest } from "../agent/research-mode";
 import { ApprovalPrompt } from "../chat/ApprovalPrompt";
 import { AttachmentDropOverlay, useAttachmentDrop } from "../chat/AttachmentDropZone";
 import { AttachmentTray, clipboardAttachmentFiles } from "../chat/AttachmentTray";
+import { CompactionActivity, useCompactionFeedback } from "../chat/CompactionFeedback";
 import type { ComposerProps } from "../chat/Composer";
 import { ConversationPermission } from "../chat/ConversationPermission";
 import { copyText } from "../chat/conversation-download";
@@ -40,10 +41,16 @@ import { type MessageActionResult, MessageList } from "../chat/MessageList";
 import { MessageQueue } from "../chat/MessageQueue";
 import { resizeComposerTextarea } from "../chat/resize-composer-textarea";
 import { SafeMarkdown } from "../chat/SafeMarkdown";
-import { expandComposerSlashPrompt, parseComposerSlashCommand } from "../chat/slash-commands";
+import { StopConfirmBar, useStopConfirmation } from "../chat/StopConfirmBar";
+import {
+  composerCommandHelp,
+  expandComposerSlashPrompt,
+  parseComposerSlashCommand,
+} from "../chat/slash-commands";
 import type { UserInputChange } from "../chat/UserInputCard";
 import { useConversationDraft } from "../chat/use-conversation-draft";
 import { useSlashCommandAutocomplete } from "../chat/use-slash-command-autocomplete";
+import { type Toast, ToastViewport, upsertToast } from "../notifications/page-toasts";
 import type { ResearchPopoverPosition } from "./floating-position";
 import { explanationHeading } from "./selection-language";
 import { isPlaceholderTranslation, translationPreview } from "./translation-output";
@@ -149,11 +156,23 @@ export function InlineAgentCard({
   onClose(): void;
 }) {
   const [permissionSaving, setPermissionSaving] = useState(false);
+  const editorLocked = useRef(false);
   const [copied, setCopied] = useState(false);
   const [attachmentError, setAttachmentError] = useState<string>();
   const [pendingAttachments, setPendingAttachments] = useState(0);
   const [followRequest, setFollowRequest] = useState(0);
-  const [showCommandHelp, setShowCommandHelp] = useState(false);
+  const [toasts, setToasts] = useState<Toast[]>([]);
+  const pushToast = useCallback(
+    (toast: Omit<Toast, "id">) => setToasts((items) => upsertToast(items, toast)),
+    [],
+  );
+  const { feedback: compactionFeedback, compact } = useCompactionFeedback({
+    conversationId,
+    count: messages?.length ?? 0,
+    onCompact,
+    onToast: pushToast,
+  });
+  const compacting = compactionFeedback?.status === "pending";
   const [researchArmed, setResearchArmed] = useState(false);
   const draftView = useConversationDraft(draftController, conversationId);
   const hasDraftText = Boolean(draftView?.draft.text.trim());
@@ -168,6 +187,7 @@ export function InlineAgentCard({
         : "idle";
   const addFiles = useCallback(
     async (files: readonly File[]) => {
+      if (editorLocked.current) return;
       setPendingAttachments((count) => count + 1);
       try {
         await draftController.addFiles(conversationId, files);
@@ -213,11 +233,40 @@ export function InlineAgentCard({
     observer.observe(input);
     return () => observer.disconnect();
   }, []);
-  const autocomplete = useSlashCommandAutocomplete(draftView?.draft.text ?? "", (command) => {
-    const value = `${command.name}${command.acceptsArgs ? " " : ""}`;
-    void draftController.setText(conversationId, value);
-    setShowCommandHelp(false);
+  const stop = useStopConfirmation({
+    running: mode === "loading",
+    inputRef: questionRef,
+    onConfirm: async () => {
+      const text = questionRef.current?.value ?? draftView?.draft.text ?? "";
+      if (parseComposerSlashCommand(text)?.command.action === "stop")
+        await draftController.clearCommand(conversationId, text.trim());
+      onStop?.();
+    },
   });
+  editorLocked.current = stop.open || compacting;
+  const autocomplete = useSlashCommandAutocomplete(
+    draftView?.draft.text ?? "",
+    (command, name, execute) => {
+      const suffix = (draftView?.draft.text ?? "").replace(/^\/[a-z0-9-]*/iu, "");
+      const completed = `${name}${suffix}`;
+      if (execute) {
+        if (command.action === "stop" && draftView?.draft.text.trim() !== completed.trim()) {
+          void draftController
+            .setText(conversationId, completed)
+            .then(() => submitInline(completed))
+            .catch((error: unknown) =>
+              setAttachmentError(error instanceof Error ? error.message : "无法保存草稿"),
+            );
+          return;
+        }
+        submitInline(completed);
+        return;
+      }
+      void draftController.setText(conversationId, `${name}${suffix || " "}`);
+    },
+    { running: mode === "loading", disabled: stop.open || compacting, inputRef: questionRef },
+  );
+
   const dragRef = useRef<
     | {
         startX: number;
@@ -290,6 +339,115 @@ export function InlineAgentCard({
       window.removeEventListener("pointercancel", onUp);
     };
   }, [onPositionChange, onSizeChange]);
+  const submitInline = (liveValue?: string) => {
+    if (permissionSaving || stopping || stop.open || compacting) return;
+    const value =
+      (liveValue ?? draftView?.draft.text)?.trim() ||
+      ((draftView?.attachments.length ?? 0) > 0 ? "请分析这些附件" : "");
+    if (!value) return;
+    if (!draftView) return;
+    if (pendingAttachments > 0) return;
+    const parsed = parseComposerSlashCommand(value);
+    if (parsed && !parsed.command.acceptsArgs && parsed.args) {
+      setAttachmentError(`${parsed.command.name} 不接受参数`);
+      return;
+    }
+    if (parsed?.command.action === "help") {
+      pushToast({
+        kind: "info",
+        key: "slash-help",
+        persistent: true,
+        title: composerCommandHelp(mode === "loading"),
+      });
+      void draftController.setText(conversationId, "");
+      return;
+    }
+    if (parsed?.command.action === "new") {
+      if (hasDraftAttachments) {
+        setAttachmentError("请先发送或移除待发送附件，再新建会话");
+        return;
+      }
+      if (!onNewConversation) {
+        setAttachmentError("当前无法新建会话");
+        return;
+      }
+      void draftController.setText(conversationId, "");
+      onNewConversation();
+      return;
+    }
+    if (parsed?.command.action === "attach") {
+      void draftController.setText(conversationId, "");
+      fileInputRef.current?.click();
+      return;
+    }
+    if (parsed?.command.action === "stop") {
+      if (mode !== "loading" || !onStop) {
+        setAttachmentError("当前没有正在运行的任务");
+        return;
+      }
+      stop.request();
+      return;
+    }
+    if (parsed?.command.action === "compact") {
+      if (mode === "loading") {
+        setAttachmentError("请在主会话空闲时压缩上下文");
+        return;
+      }
+      void draftController.setText(conversationId, "");
+      void compact(parsed.command.name === "/super-compact" ? "super" : "normal");
+      return;
+    }
+    if (parsed?.command.action === "model") {
+      if (!onModel) {
+        setAttachmentError("请先启动 Inline Agent，再设置模型");
+        return;
+      }
+      const command =
+        parsed.args.toLowerCase() === "--clear"
+          ? { kind: "clear" as const }
+          : parsed.args
+            ? { kind: "set" as const, model: parsed.args }
+            : { kind: "get" as const };
+      void Promise.resolve(onModel(command))
+        .then((accepted) => {
+          if (accepted !== false) void draftController.clearCommand(conversationId, value);
+        })
+        .catch((error: unknown) =>
+          setAttachmentError(error instanceof Error ? error.message : "无法更新会话模型"),
+        );
+      return;
+    }
+    if (parsed?.command.action === "auto-steering-prompt" && onAutoSteerPrompt) {
+      const command =
+        parsed.args.toLowerCase() === "--clear"
+          ? { kind: "clear" as const }
+          : parsed.args
+            ? { kind: "set" as const, prompt: parsed.args }
+            : { kind: "get" as const };
+      void Promise.resolve(onAutoSteerPrompt(command)).then((accepted) => {
+        if (accepted !== false) void draftController.setText(conversationId, "");
+      });
+      return;
+    }
+    if (parsed?.command.action === "auto-steering-prompt") {
+      setAttachmentError("请先启动 Inline Agent，再设置 Auto Steering 规则");
+      return;
+    }
+    const prompt = expandComposerSlashPrompt(value);
+    if (!prompt) {
+      setAttachmentError("深度研究需要一个研究主题，例如：/research 比较浏览器 Agent 架构");
+      return;
+    }
+    const researchMessage =
+      researchArmed || parsed?.command.action === "research" || isDeepResearchRequest(prompt);
+    const researchPrompt =
+      researchMessage && !isDeepResearchRequest(prompt) ? `/research ${prompt}` : prompt;
+    void (async () => {
+      const draft = (await draftController.prepareSubmission(conversationId, researchPrompt)).draft;
+      await onAsk(draft);
+      setResearchArmed(false);
+    })();
+  };
   return (
     <section
       ref={dialogRef}
@@ -389,6 +547,8 @@ export function InlineAgentCard({
           <MessageList
             onUserInputChange={onUserInputChange}
             messages={messages}
+            compactionFeedback={compactionFeedback}
+            onRetryCompact={(mode) => void compact(mode)}
             followRequest={followRequest}
             conversationKey={conversationId}
             onToggleMessageCollapsed={onToggleMessageCollapsed}
@@ -455,246 +615,185 @@ export function InlineAgentCard({
           {attachmentDrop.error}
         </p>
       ) : null}
-      <form
-        onSubmit={(event) => {
-          event.preventDefault();
-          if (permissionSaving || stopping) return;
-          const value =
-            draftView?.draft.text.trim() ||
-            ((draftView?.attachments.length ?? 0) > 0 ? "请分析这些附件" : "");
-          if (!value) return;
-          if (!draftView) return;
-          if (pendingAttachments > 0) return;
-          const parsed = parseComposerSlashCommand(value);
-          if (parsed && !parsed.command.acceptsArgs && parsed.args) {
-            setAttachmentError(`${parsed.command.name} 不接受参数`);
-            return;
-          }
-          if (parsed?.command.action === "help") {
-            setShowCommandHelp(true);
-            void draftController.setText(conversationId, "");
-            return;
-          }
-          if (parsed?.command.action === "new") {
-            if (hasDraftAttachments) {
-              setAttachmentError("请先发送或移除待发送附件，再新建会话");
-              return;
-            }
-            if (!onNewConversation) {
-              setAttachmentError("当前无法新建会话");
-              return;
-            }
-            void draftController.setText(conversationId, "");
-            onNewConversation();
-            return;
-          }
-          if (parsed?.command.action === "attach") {
-            void draftController.setText(conversationId, "");
-            fileInputRef.current?.click();
-            return;
-          }
-          if (parsed?.command.action === "stop") {
-            if (mode !== "loading" || !onStop) {
-              setAttachmentError("当前没有正在运行的任务");
-              return;
-            }
-            void draftController.setText(conversationId, "");
-            onStop();
-            return;
-          }
-          if (parsed?.command.action === "compact") {
-            if (mode === "loading" || !onCompact) {
-              setAttachmentError("请在主会话空闲时压缩上下文");
-              return;
-            }
-            void draftController.setText(conversationId, "");
-            onCompact(parsed.command.name === "/super-compact" ? "super" : "normal");
-            return;
-          }
-          if (parsed?.command.action === "model") {
-            if (!onModel) {
-              setAttachmentError("请先启动 Inline Agent，再设置模型");
-              return;
-            }
-            const command =
-              parsed.args.toLowerCase() === "--clear"
-                ? { kind: "clear" as const }
-                : parsed.args
-                  ? { kind: "set" as const, model: parsed.args }
-                  : { kind: "get" as const };
-            void Promise.resolve(onModel(command))
-              .then((accepted) => {
-                if (accepted !== false) void draftController.clearCommand(conversationId, value);
-              })
-              .catch((error: unknown) =>
-                setAttachmentError(error instanceof Error ? error.message : "无法更新会话模型"),
-              );
-            return;
-          }
-          if (parsed?.command.action === "auto-steering-prompt" && onAutoSteerPrompt) {
-            const command =
-              parsed.args.toLowerCase() === "--clear"
-                ? { kind: "clear" as const }
-                : parsed.args
-                  ? { kind: "set" as const, prompt: parsed.args }
-                  : { kind: "get" as const };
-            void Promise.resolve(onAutoSteerPrompt(command)).then((accepted) => {
-              if (accepted !== false) void draftController.setText(conversationId, "");
-            });
-            return;
-          }
-          if (parsed?.command.action === "auto-steering-prompt") {
-            setAttachmentError("请先启动 Inline Agent，再设置 Auto Steering 规则");
-            return;
-          }
-          const prompt = expandComposerSlashPrompt(value);
-          if (!prompt) {
-            setAttachmentError("深度研究需要一个研究主题，例如：/research 比较浏览器 Agent 架构");
-            return;
-          }
-          const researchMessage =
-            researchArmed || parsed?.command.action === "research" || isDeepResearchRequest(prompt);
-          const researchPrompt =
-            researchMessage && !isDeepResearchRequest(prompt) ? `/research ${prompt}` : prompt;
-          void (async () => {
-            const draft = (await draftController.prepareSubmission(conversationId, researchPrompt))
-              .draft;
-            await onAsk(draft);
-            setResearchArmed(false);
-          })();
-        }}
-      >
-        <textarea
-          ref={questionRef}
-          aria-label="围绕选区提问"
-          value={draftView?.draft.text ?? ""}
-          onKeyDown={(event) => {
-            autocomplete.onKeyDown(event);
-            if (event.defaultPrevented) return;
-            if (
-              event.key !== "Enter" ||
-              event.shiftKey ||
-              event.nativeEvent.isComposing ||
-              mode !== "loading" ||
-              (!event.ctrlKey && !event.metaKey)
-            ) {
-              return;
-            }
-            event.preventDefault();
-            if ((draftView?.attachments.length ?? 0) > 0) {
-              setAttachmentError("带附件的消息请等待当前运行结束");
-              return;
-            }
-            const message = draftView?.draft.text.trim();
-            if (!message || pendingAttachments > 0 || !onSteer) return;
-            if (parseComposerSlashCommand(message) || isDeepResearchRequest(message)) {
-              const parsed = parseComposerSlashCommand(message);
-              const prompt = parsed ? expandComposerSlashPrompt(message) : message;
-              if (!prompt) return;
-              void draftController
-                .prepareSubmission(conversationId, prompt)
-                .then(({ draft }) => onAsk(draft));
-              return;
-            }
-            void (async () => {
-              await draftController.prepareSubmission(conversationId, message);
-              const accepted = await onSteer(message);
-              if (accepted === false) return;
-              await draftController.setText(conversationId, "");
-              setAttachmentError(undefined);
-            })().catch((error: unknown) =>
-              setAttachmentError(error instanceof Error ? error.message : "无法立即调整方向"),
-            );
-          }}
-          onChange={(event) =>
-            void draftController
-              .setText(conversationId, event.currentTarget.value)
-              .catch((error: unknown) =>
-                setAttachmentError(error instanceof Error ? error.message : "无法保存草稿"),
-              )
-          }
-          onPaste={(event) => {
-            const files = clipboardAttachmentFiles(event.clipboardData);
-            if (files.length === 0) return;
-            event.preventDefault();
-            void addFiles(files).catch((error: unknown) =>
-              setAttachmentError(error instanceof Error ? error.message : "无法添加附件"),
-            );
-          }}
+      <div className="wa-inline-composer-slot">
+        {compacting ? <CompactionActivity startedAt={compactionFeedback.startedAt} /> : null}
+        <ToastViewport
+          toasts={toasts}
+          onDismiss={(id) => setToasts((items) => items.filter((item) => item.id !== id))}
+          onClear={() => setToasts([])}
+          placement="sidepanel"
         />
-        <label className="wa-icon-button wa-inline-attach-action" title="添加 Inline 附件">
-          <Paperclip aria-hidden="true" size={15} />
-          <input
-            ref={fileInputRef}
-            type="file"
-            multiple
-            aria-label="添加 Inline 附件"
-            onChange={(event) => {
-              void addFiles([...(event.currentTarget.files ?? [])]).catch((error: unknown) =>
-                setAttachmentError(error instanceof Error ? error.message : "无法添加附件"),
-              );
-            }}
-          />
-        </label>
-        {showCommandHelp ? (
-          <div className="wa-command-help" role="status">
-            /compact、/super-compact、/auto-steering-prompt、/explain、/research、/summarize、/new、/attach、/stop
-          </div>
-        ) : null}
-        {autocomplete.menu}
-        <fieldset className="wa-inline-composer-actions">
-          <legend className="wa-sr-only">Inline 消息发送选项</legend>
-          <button
-            type="button"
-            className={`wa-icon-button wa-research-mode-toggle${researchArmed ? " is-armed" : ""}`}
-            aria-label="单次深度调研"
-            aria-pressed={researchArmed}
-            title={researchArmed ? "取消单次深度调研" : "开启单次深度调研"}
-            onClick={() => setResearchArmed((armed) => !armed)}
-          >
-            <Search aria-hidden="true" size={15} />
-          </button>
-          {permission ? (
-            <ConversationPermission
-              {...permission}
-              disabled={permission.disabled || mode === "loading" || stopping}
-              onSaving={setPermissionSaving}
+        <form
+          data-locked={stop.open || undefined}
+          onSubmit={(event) => {
+            event.preventDefault();
+            submitInline(questionRef.current?.value);
+          }}
+        >
+          {stop.open ? (
+            <StopConfirmBar
+              inputRef={questionRef}
+              onCancel={stop.cancel}
+              onConfirm={() =>
+                void stop
+                  .confirm()
+                  .catch((error: unknown) =>
+                    setAttachmentError(error instanceof Error ? error.message : "无法停止任务"),
+                  )
+              }
             />
           ) : null}
-          <fieldset className="wa-submit-group" data-task-state={taskState}>
-            <legend className="wa-sr-only">任务操作</legend>
-            {stopAvailable ? (
-              <button
-                type="button"
-                className="wa-icon-button wa-stop-button"
-                aria-label={stopping ? "停止中" : "停止运行"}
-                title={stopping ? "正在停止" : "停止当前任务"}
-                disabled={stopping || permissionSaving}
-                onClick={onStop}
-              >
-                <Square aria-hidden="true" size={13} fill="currentColor" />
-              </button>
-            ) : null}
-            <button
-              className={`wa-icon-button wa-inline-submit${mode === "loading" && !hasDraftText ? " wa-submit-status" : ""}`}
-              type="submit"
-              aria-label="发送 Inline 问题"
-              disabled={
-                stopping ||
-                permissionSaving ||
-                pendingAttachments > 0 ||
-                (!hasDraftText && !hasDraftAttachments)
+          <div className="wa-composer-input-wrap">
+            {autocomplete.ghost}
+            <textarea
+              {...autocomplete.inputProps}
+              readOnly={stop.open || compacting}
+              placeholder={compacting ? "压缩完成后可继续对话" : undefined}
+              ref={questionRef}
+              aria-label="围绕选区提问"
+              value={draftView?.draft.text ?? ""}
+              onKeyDown={(event) => {
+                if (
+                  event.nativeEvent.isComposing ||
+                  event.nativeEvent.keyCode === 229 ||
+                  autocomplete.composing
+                )
+                  return;
+                autocomplete.onKeyDown(event);
+                if (event.defaultPrevented) return;
+                if (
+                  event.key === "Enter" &&
+                  !event.shiftKey &&
+                  ((!event.ctrlKey && !event.metaKey) ||
+                    parseComposerSlashCommand(event.currentTarget.value))
+                ) {
+                  event.preventDefault();
+                  submitInline(event.currentTarget.value);
+                  return;
+                }
+                if (
+                  event.key !== "Enter" ||
+                  event.shiftKey ||
+                  event.nativeEvent.isComposing ||
+                  mode !== "loading" ||
+                  (!event.ctrlKey && !event.metaKey)
+                ) {
+                  return;
+                }
+                event.preventDefault();
+                if ((draftView?.attachments.length ?? 0) > 0) {
+                  setAttachmentError("带附件的消息请等待当前运行结束");
+                  return;
+                }
+                const message = draftView?.draft.text.trim();
+                if (!message || pendingAttachments > 0 || !onSteer) return;
+                if (parseComposerSlashCommand(message) || isDeepResearchRequest(message)) {
+                  const parsed = parseComposerSlashCommand(message);
+                  const prompt = parsed ? expandComposerSlashPrompt(message) : message;
+                  if (!prompt) return;
+                  void draftController
+                    .prepareSubmission(conversationId, prompt)
+                    .then(({ draft }) => onAsk(draft));
+                  return;
+                }
+                void (async () => {
+                  await draftController.prepareSubmission(conversationId, message);
+                  const accepted = await onSteer(message);
+                  if (accepted === false) return;
+                  await draftController.setText(conversationId, "");
+                  setAttachmentError(undefined);
+                })().catch((error: unknown) =>
+                  setAttachmentError(error instanceof Error ? error.message : "无法立即调整方向"),
+                );
+              }}
+              onChange={(event) =>
+                void draftController
+                  .setText(conversationId, event.currentTarget.value)
+                  .catch((error: unknown) =>
+                    setAttachmentError(error instanceof Error ? error.message : "无法保存草稿"),
+                  )
               }
+              onPaste={(event) => {
+                const files = clipboardAttachmentFiles(event.clipboardData);
+                if (files.length === 0) return;
+                event.preventDefault();
+                void addFiles(files).catch((error: unknown) =>
+                  setAttachmentError(error instanceof Error ? error.message : "无法添加附件"),
+                );
+              }}
+            />
+          </div>
+          <label className="wa-icon-button wa-inline-attach-action" title="添加 Inline 附件">
+            <Paperclip aria-hidden="true" size={15} />
+            <input
+              ref={fileInputRef}
+              type="file"
+              multiple
+              aria-label="添加 Inline 附件"
+              onChange={(event) => {
+                void addFiles([...(event.currentTarget.files ?? [])]).catch((error: unknown) =>
+                  setAttachmentError(error instanceof Error ? error.message : "无法添加附件"),
+                );
+              }}
+            />
+          </label>
+          {autocomplete.menu}
+          <fieldset className="wa-inline-composer-actions">
+            <legend className="wa-sr-only">Inline 消息发送选项</legend>
+            <button
+              type="button"
+              className={`wa-icon-button wa-research-mode-toggle${researchArmed ? " is-armed" : ""}`}
+              aria-label="单次深度调研"
+              aria-pressed={researchArmed}
+              title={researchArmed ? "取消单次深度调研" : "开启单次深度调研"}
+              onClick={() => setResearchArmed((armed) => !armed)}
             >
-              {taskState === "approval" && !hasDraftText ? (
-                <span className="wa-inline-task-label">等待确认</span>
-              ) : (
-                <Send aria-hidden="true" size={15} />
-              )}
+              <Search aria-hidden="true" size={15} />
             </button>
+            {permission ? (
+              <ConversationPermission
+                {...permission}
+                disabled={permission.disabled || mode === "loading" || stopping}
+                onSaving={setPermissionSaving}
+              />
+            ) : null}
+            <fieldset className="wa-submit-group" data-task-state={taskState}>
+              <legend className="wa-sr-only">任务操作</legend>
+              {stopAvailable ? (
+                <button
+                  type="button"
+                  className="wa-icon-button wa-stop-button"
+                  aria-label={stopping ? "停止中" : "停止运行"}
+                  title={stopping ? "正在停止" : "停止当前任务"}
+                  disabled={stopping || permissionSaving || stop.open}
+                  onClick={stop.request}
+                >
+                  <Square aria-hidden="true" size={13} fill="currentColor" />
+                </button>
+              ) : null}
+              <button
+                className={`wa-icon-button wa-inline-submit${mode === "loading" && !hasDraftText ? " wa-submit-status" : ""}`}
+                type="submit"
+                aria-label="发送 Inline 问题"
+                disabled={
+                  stopping ||
+                  stop.open ||
+                  compacting ||
+                  permissionSaving ||
+                  pendingAttachments > 0 ||
+                  (!hasDraftText && !hasDraftAttachments)
+                }
+              >
+                {taskState === "approval" && !hasDraftText ? (
+                  <span className="wa-inline-task-label">等待确认</span>
+                ) : (
+                  <Send aria-hidden="true" size={15} />
+                )}
+              </button>
+            </fieldset>
           </fieldset>
-        </fieldset>
-      </form>
+        </form>
+      </div>
     </section>
   );
 }

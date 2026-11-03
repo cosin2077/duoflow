@@ -2,7 +2,7 @@ import type { ExtensionHarness } from "./fixtures/extension";
 import { expect, test } from "./fixtures/extension";
 
 async function readNetwork(extension: ExtensionHarness, prompt: string) {
-  await extension.page.getByRole("textbox", { name: "给 Agent 的指令" }).fill(prompt);
+  await extension.page.getByRole("combobox", { name: "给 Agent 的指令" }).fill(prompt);
   await extension.page.getByRole("button", { name: "发送指令" }).click();
   await expect
     .poll(async () =>
@@ -142,7 +142,7 @@ test("clears pre-boundary records and retains actual in-flight fetch/XHR complet
   };
   const execute = async (prompt: string) => {
     const before = new Set((await extension.toolCalls("network_log")).map(({ id }) => id));
-    await extension.page.getByRole("textbox", { name: "给 Agent 的指令" }).fill(prompt);
+    await extension.page.getByRole("combobox", { name: "给 Agent 的指令" }).fill(prompt);
     await extension.page.getByRole("button", { name: "发送指令" }).click();
     await expect
       .poll(
@@ -289,7 +289,7 @@ test("retains accessible click text and XHR status when the original binary body
     await extension.page.getByRole("button", { name: "打开 Web Assist" }).click();
     const before = new Set((await extension.toolCalls("network_log")).map(({ id }) => id));
     await extension.page
-      .getByRole("textbox", { name: "给 Agent 的指令" })
+      .getByRole("combobox", { name: "给 Agent 的指令" })
       .fill("NETWORK_ACCESSIBLE_METADATA");
     await extension.page.getByRole("button", { name: "发送指令" }).click();
     await expect
@@ -398,7 +398,7 @@ test("attributes WebSocket prototype and borrowed sends to the actual connection
     await extension.page.getByRole("button", { name: "打开 Web Assist" }).click();
     const previous = new Set((await extension.toolCalls("network_log")).map(({ id }) => id));
     await extension.page
-      .getByRole("textbox", { name: "给 Agent 的指令" })
+      .getByRole("combobox", { name: "给 Agent 的指令" })
       .fill("NETWORK_SOCKET_RECEIVER");
     await extension.page.getByRole("button", { name: "发送指令" }).click();
     await expect
@@ -462,7 +462,7 @@ test("records visible DOM text and unambiguous selectors despite repeated page m
     await extension.page.getByRole("button", { name: "打开 Web Assist" }).click();
     const previous = new Set((await extension.toolCalls("network_log")).map(({ id }) => id));
     await extension.page
-      .getByRole("textbox", { name: "给 Agent 的指令" })
+      .getByRole("combobox", { name: "给 Agent 的指令" })
       .fill("NETWORK_VISIBLE_TARGET");
     await extension.page.getByRole("button", { name: "发送指令" }).click();
     await expect
@@ -563,7 +563,7 @@ for (const apiDescriptor of ["data", "accessor"] as const) {
       await extension.page.getByRole("button", { name: "打开 Web Assist" }).click();
       const previous = new Set((await extension.toolCalls("network_log")).map(({ id }) => id));
       await extension.page
-        .getByRole("textbox", { name: "给 Agent 的指令" })
+        .getByRole("combobox", { name: "给 Agent 的指令" })
         .fill("NETWORK_LOCKED_FETCH");
       await extension.page.getByRole("button", { name: "发送指令" }).click();
       await expect
