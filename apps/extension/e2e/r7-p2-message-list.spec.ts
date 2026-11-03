@@ -58,34 +58,82 @@ test("R7 P2 folds long replies and floats the scroll action at the scroller corn
   const scrollButton = panel.getByRole("button", { name: "滚动到底部" });
   await expect(scrollButton).toBeVisible();
   await page.waitForTimeout(180);
-  const geometry = await scrollButton.evaluate((button) => {
-    const scrollerBox = button.parentElement?.getBoundingClientRect();
-    const buttonBox = button.getBoundingClientRect();
-    const iconBox = button.querySelector("svg")?.getBoundingClientRect();
-    const style = getComputedStyle(button);
-    return {
-      rightGap: scrollerBox ? scrollerBox.right - buttonBox.right : Infinity,
-      bottomGap: scrollerBox ? scrollerBox.bottom - buttonBox.bottom : Infinity,
-      iconCenterOffset: iconBox
-        ? Math.abs(iconBox.left + iconBox.width / 2 - (buttonBox.left + buttonBox.width / 2))
-        : Infinity,
-      position: style.position,
-      margin: style.margin,
-    };
-  });
-  expect(geometry).toMatchObject({
+
+  // The button must be pinned to the scroller's viewport corner — not a child of the scrolled
+  // content. Verified in two states: at the top, and after an explicit mid-list scroll.
+  const measureScrollButton = (scrollTop: number) =>
+    scrollButton.evaluate((button, top) => {
+      const scroller = button
+        .closest(".wa-message-scroll-wrap")
+        ?.querySelector(".wa-message-scroll");
+      if (!(scroller instanceof HTMLElement)) return null;
+      scroller.scrollTop = top;
+      scroller.dispatchEvent(new Event("scroll", { bubbles: true }));
+      const scrollerBox = scroller.getBoundingClientRect();
+      const buttonBox = button.getBoundingClientRect();
+      const iconBox = button.querySelector("svg")?.getBoundingClientRect();
+      const style = getComputedStyle(button);
+      return {
+        scrollTop: scroller.scrollTop,
+        distanceFromBottom: scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight,
+        insideScroller: scroller.contains(button),
+        rightGap: scrollerBox.right - buttonBox.right,
+        bottomGap: scrollerBox.bottom - buttonBox.bottom,
+        top: buttonBox.top,
+        iconCenterOffset: iconBox
+          ? Math.abs(iconBox.left + iconBox.width / 2 - (buttonBox.left + buttonBox.width / 2))
+          : Number.POSITIVE_INFINITY,
+        position: style.position,
+        margin: style.margin,
+        borderRadius: style.borderRadius,
+        fontSize: style.fontSize,
+        fontWeight: style.fontWeight,
+      };
+    }, scrollTop);
+
+  const topState = await measureScrollButton(0);
+  expect(topState).not.toBeNull();
+  expect(topState).toMatchObject({
+    insideScroller: false,
     rightGap: 16,
     bottomGap: 12,
     position: "absolute",
     margin: "0px",
+    borderRadius: "999px",
   });
-  expect(geometry.iconCenterOffset).toBeLessThanOrEqual(0.5);
+  expect(topState?.iconCenterOffset).toBeLessThanOrEqual(0.5);
+
+  const scrolledState = await measureScrollButton(400);
+  await page.waitForTimeout(180);
+  expect(scrolledState).not.toBeNull();
+  expect(scrolledState?.scrollTop).toBeGreaterThan(0);
+  expect(scrolledState?.distanceFromBottom).toBeGreaterThan(40);
+  // Same corner while scrolled: right/bottom gaps are relative to the visible box, so they
+  // stay identical even though the content moved by 400px.
+  expect(scrolledState).toMatchObject({
+    insideScroller: false,
+    rightGap: 16,
+    bottomGap: 12,
+  });
+  await expect(scrollButton).toBeVisible();
+  const scrolledBox = await scrollButton.boundingBox();
+  const scrollerBox = await scroller.boundingBox();
+  expect(scrolledBox).not.toBeNull();
+  expect(scrollerBox).not.toBeNull();
+  if (scrolledBox && scrollerBox) {
+    expect(scrolledBox.y).toBeGreaterThanOrEqual(scrollerBox.y);
+    expect(scrolledBox.y + scrolledBox.height).toBeLessThanOrEqual(
+      scrollerBox.y + scrollerBox.height,
+    );
+  }
+  await mkdir(REVIEW_SHOTS, { recursive: true });
+  await panel.screenshot({ path: resolve(REVIEW_SHOTS, "message-list-scrolled.png") });
+
   await scrollButton.click();
   await expect(panel.getByRole("button", { name: "收起" })).toBeVisible();
   await panel.getByRole("button", { name: "收起" }).click();
   await expect(panel.getByRole("button", { name: "展开全文" })).toBeVisible();
 
-  await mkdir(REVIEW_SHOTS, { recursive: true });
   for (const width of [360, 320, 600]) {
     await page.setViewportSize({ width, height: 800 });
     await page.evaluate(() => document.fonts.ready);
@@ -95,17 +143,55 @@ test("R7 P2 folds long replies and floats the scroll action at the scroller corn
   await page.evaluate(() => document.fonts.ready);
   await panel.screenshot({ path: resolve(REVIEW_SHOTS, "message-list-dark.png") });
 
+  // Dark fade must terminate on the assistant bubble fill (--wa-paper-muted), not --wa-paper:
+  // in dark mode the two differ (#191b28 vs #222534) and the mismatch shows as a fog band.
   const darkFade = await expand.evaluate((button) => {
-    const style = button.parentElement ? getComputedStyle(button.parentElement, "::after") : null;
+    const wrapper = button.parentElement;
+    const style = wrapper ? getComputedStyle(wrapper, "::after") : null;
     return {
-      paper: button.closest(".wa-root")
-        ? getComputedStyle(button.closest(".wa-root") as Element)
-            .getPropertyValue("--wa-paper")
-            .trim()
-        : "",
+      paperMuted: getComputedStyle(button).getPropertyValue("--wa-paper-muted").trim(),
+      paper: getComputedStyle(button).getPropertyValue("--wa-paper").trim(),
       background: style?.backgroundImage ?? "",
+      borderRadius: getComputedStyle(button).borderRadius,
+      fontSize: getComputedStyle(button).fontSize,
+      fontWeight: getComputedStyle(button).fontWeight,
     };
   });
-  expect(darkFade.paper).not.toBe("");
-  expect(darkFade.background).toContain("linear-gradient");
+  expect(darkFade.paperMuted).toBe("#191b28");
+  expect(darkFade.paper).toBe("#222534");
+  expect(darkFade.background).toContain("rgb(25, 27, 40)"); // #191b28
+  expect(darkFade.background).not.toContain("rgb(34, 37, 52)"); // #222534
+  expect(darkFade.borderRadius).toBe("999px");
+  expect(darkFade.fontSize).toBe("12px");
+  expect(darkFade.fontWeight).toBe("500");
+
+  // Dark-mode scrolled state: the same corner pinning, captured for the review doc. The
+  // collapsed 300px cap leaves too little overflow, so the reply is expanded first.
+  await panel.getByRole("button", { name: "展开全文" }).click();
+  await scroller.evaluate((element) => {
+    element.scrollTop = 0;
+    element.dispatchEvent(new Event("scroll", { bubbles: true }));
+  });
+  await expect(scrollButton).toBeVisible();
+  await page.waitForTimeout(180);
+  const darkScrolled = await scrollButton.evaluate((button) => {
+    const scroller = button.closest(".wa-message-scroll-wrap")?.querySelector(".wa-message-scroll");
+    if (!(scroller instanceof HTMLElement)) return null;
+    scroller.scrollTop = 400;
+    scroller.dispatchEvent(new Event("scroll", { bubbles: true }));
+    const scrollerBox = scroller.getBoundingClientRect();
+    const buttonBox = button.getBoundingClientRect();
+    return {
+      scrollTop: scroller.scrollTop,
+      distanceFromBottom: scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight,
+      insideScroller: scroller.contains(button),
+      rightGap: scrollerBox.right - buttonBox.right,
+      bottomGap: scrollerBox.bottom - buttonBox.bottom,
+    };
+  });
+  await page.waitForTimeout(180);
+  expect(darkScrolled).toMatchObject({ insideScroller: false, rightGap: 16, bottomGap: 12 });
+  expect(darkScrolled?.scrollTop).toBeGreaterThan(0);
+  expect(darkScrolled?.distanceFromBottom).toBeGreaterThan(40);
+  await panel.screenshot({ path: resolve(REVIEW_SHOTS, "message-list-scrolled-dark.png") });
 });
