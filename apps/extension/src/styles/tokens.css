@@ -3442,6 +3442,9 @@ label.wa-attach-button:focus-within {
     transform: translateY(0) scale(1);
   }
 }
+/* SPEC §7 writes the exit as ±24px: the stack is right-docked in every
+   placement (page bottom-right, panel right edge, side panel right edge), so
+   the row always leaves toward the nearer screen edge — +24px (right). */
 @keyframes wa-toast-exit {
   to {
     opacity: 0;
