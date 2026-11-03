@@ -182,6 +182,35 @@ test("message and input columns share the adaptive width at every acceptance siz
   await capture(page, "max-1440-light");
 });
 
+test("the maximize shortcut never fires while typing in the composer", async ({
+  extension,
+  providerServer,
+}) => {
+  providerServer.agentResponder = () => ({ content: answer });
+  await extension.configureProvider(providerServer.primaryUrl);
+  const panel = await openWindow(extension);
+  const page = extension.page;
+  const composer = panel.getByRole("combobox", { name: "给 Agent 的指令" });
+  await composer.click();
+  await composer.type("快捷键不应打断输入");
+  expect(await composer.evaluate((element) => element === element.getRootNode().activeElement)).toBe(
+    true,
+  );
+
+  // A real key press inside a shadow-root textarea: the browser retargets `event.target`, so this
+  // is exactly the path the unit test cannot reproduce.
+  await page.keyboard.press("Alt+Shift+M");
+  await expect.poll(() => rect(panel)).toEqual([12, 12, 400, 640]);
+  await expect(panel).not.toHaveClass(/is-maximized/);
+  await expect(composer).toHaveValue("快捷键不应打断输入");
+
+  // Moving focus to non-text chrome keeps the shortcut working.
+  await panel.getByRole("button", { name: "新建会话" }).focus();
+  await page.keyboard.press("Alt+Shift+M");
+  await expect(panel).toHaveClass(/is-maximized/);
+  await expect.poll(() => rect(panel)).toEqual([8, 8, 1424, 884]);
+});
+
 test("mini, window and page maximum keep the same conversation, draft and reading position", async ({
   extension,
   providerServer,
