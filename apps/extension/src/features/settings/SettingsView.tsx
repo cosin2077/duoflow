@@ -346,13 +346,23 @@ export function SettingsView({
           !unit.parentElement?.closest(".wa-set-field,.wa-field,.wa-switch-line,.wa-toggle-row"),
       );
       if (!query) {
-        section.hidden =
-          surface === "sidepanel" &&
-          (category !== activeCategory ||
-            (section.dataset.settingsLevel === "advanced" && !showAdvanced));
         for (const unit of units) {
           unit.hidden = unit.dataset.settingsLevel === "advanced" && !showAdvanced;
         }
+        // Full page only, conversation-export only: every one of its
+        // fields is advanced, so with advanced options off it would
+        // otherwise render as a header-only empty card. Hide the whole
+        // section instead. This is deliberately scoped: the unit
+        // selector is a heuristic and other sections contain content
+        // it does not count, so a generic "all units hidden" rule
+        // would hide sections that still have visible content
+        // (e.g. shortcuts). The side panel keeps its own filtering.
+        const allUnitsHidden = units.length > 0 && units.every((unit) => unit.hidden);
+        section.hidden =
+          (surface === "sidepanel" &&
+            (category !== activeCategory ||
+              (section.dataset.settingsLevel === "advanced" && !showAdvanced))) ||
+          (surface !== "sidepanel" && sectionKey === "conversation-export" && allUnitsHidden);
         if (!section.hidden) visibleSections += 1;
         continue;
       }
