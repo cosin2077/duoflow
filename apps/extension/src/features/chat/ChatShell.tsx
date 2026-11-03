@@ -17,6 +17,7 @@ import {
   useCallback,
   useContext,
   useEffect,
+  useRef,
   useState,
 } from "react";
 import { createPortal } from "react-dom";
@@ -29,6 +30,7 @@ import { ActionMenu } from "./ActionMenu";
 import { ActivityBar } from "./ActivityBar";
 import { ApprovalPrompt } from "./ApprovalPrompt";
 import { AttachmentDropOverlay, useAttachmentDrop } from "./AttachmentDropZone";
+import { CompactionActivity, useCompactionFeedback } from "./CompactionFeedback";
 import { Composer, type ComposerProps } from "./Composer";
 import { type ConversationListItem, ConversationMenu } from "./ConversationMenu";
 import {
@@ -43,6 +45,8 @@ import { presentError } from "./error-presentation";
 import { FileWorkspaceDialog } from "./FileWorkspaceDialog";
 import { type MessageActionResult, MessageList } from "./MessageList";
 import { MessageQueue } from "./MessageQueue";
+import { StopConfirmBar, useStopConfirmation } from "./StopConfirmBar";
+import { composerCommandHelp, parseComposerSlashCommand } from "./slash-commands";
 import type { UserInputChange } from "./UserInputCard";
 import { useConversationDraftState } from "./use-conversation-draft";
 import { WebAssistIcon } from "./WebAssistIcon";
@@ -136,7 +140,6 @@ export interface ChatShellProps {
   onRemoveQueued?: ((id: QueuedInstructionId) => void) | undefined;
   onReorderQueue?: ((ids: QueuedInstructionId[]) => void) | undefined;
   onStop?: (() => void) | undefined;
-  confirmStop?: boolean;
   onSwitchToMiniHud?: (() => void) | undefined;
   stopping?: boolean;
   onRegenerate?: ((message: CanonicalMessage) => MessageActionResult) | undefined;
@@ -307,7 +310,6 @@ export function ChatShell({
   onRemoveQueued,
   onReorderQueue,
   onStop,
-  confirmStop = false,
   onSwitchToMiniHud,
   stopping = false,
   onRegenerate,
@@ -339,55 +341,22 @@ export function ChatShell({
   useEffect(() => {
     onToastReady?.(pushChatToast);
   }, [onToastReady, pushChatToast]);
-  const [confirmingStop, setConfirmingStop] = useState(false);
-  const handleStopClick = useCallback(() => {
-    if (!onStop) return;
-    if (confirmStop) setConfirmingStop(true);
-    else onStop();
-  }, [confirmStop, onStop]);
+  const [stopRequest, setStopRequest] = useState(0);
   const handleCommandHelp = useCallback(() => {
     pushChatToast({
       kind: "info",
       persistent: true,
       key: "slash-help",
-      title:
-        "/help · /export · /compact · /super-compact · /model · /auto-steering-prompt · /explain · /research · /summarize · /new · /attach · /stop",
+      title: composerCommandHelp(active.includes(status)),
     });
-  }, [pushChatToast]);
-  const handleCompact = useCallback(
-    async (mode?: "normal" | "super") => {
-      if (messages.length < 3) {
-        pushChatToast({ kind: "info", title: "当前历史无需压缩" });
-        return;
-      }
-      try {
-        await onCompact?.(mode);
-        pushChatToast({
-          kind: "success",
-          title: mode === "super" ? "已彻底压缩上下文" : "已压缩上下文",
-        });
-      } catch (cause) {
-        pushChatToast({
-          kind: "error",
-          title: cause instanceof Error ? cause.message : "压缩失败",
-        });
-      }
-    },
-    [messages.length, onCompact, pushChatToast],
-  );
-  // WA-032: while the confirmation is open the "stop" control stays outside the composer. The
-  // composer keeps growing underneath (the stream is not paused), and an affordance anchored to
-  // it moved away from the pointer right before the confirm click.
-  useEffect(() => {
-    if (!confirmingStop) return;
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key !== "Escape" || event.defaultPrevented) return;
-      event.preventDefault();
-      setConfirmingStop(false);
-    };
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, [confirmingStop]);
+  }, [pushChatToast, status]);
+  const { feedback: compactionFeedback, compact: handleCompact } = useCompactionFeedback({
+    conversationId,
+    count: messages.length,
+    onCompact,
+    onToast: pushChatToast,
+  });
+  const compacting = compactionFeedback?.status === "pending";
   const [followRequest, setFollowRequest] = useState(0);
   const [searchTarget, setSearchTarget] = useState<
     { messageId: CanonicalMessage["id"]; request: number } | undefined
@@ -406,6 +375,23 @@ export function ChatShell({
     error: draftLoadError,
     retry: retryDraft,
   } = useConversationDraftState(draftController, conversationId);
+  const fallbackStopInput = useRef<HTMLTextAreaElement>(null);
+  const fallbackStop = useStopConfirmation({
+    running:
+      (editorDisabled || providerNotConfigured || !draftView) &&
+      (active.includes(status) || activity?.phase === "approval" || activity?.phase === "steering"),
+    inputRef: fallbackStopInput,
+    onConfirm: async () => {
+      const text = draftView?.draft.text;
+      if (text && parseComposerSlashCommand(text)?.command.action === "stop")
+        await draftController.clearCommand(conversationId, text);
+      onStop?.();
+    },
+  });
+  const handleStopClick = () => {
+    if (editorDisabled || providerNotConfigured || !draftView) fallbackStop.request();
+    else setStopRequest((request) => request + 1);
+  };
   const attachmentDrop = useAttachmentDrop({
     onFiles: async (files) => {
       if (editorDisabled) throw new Error("请先在这里继续编辑，再添加附件");
@@ -415,7 +401,15 @@ export function ChatShell({
       if (view.attachmentWarnings?.length) throw new Error(view.attachmentWarnings.join("；"));
     },
   });
+  const effectiveActivity = compacting
+    ? {
+        phase: "compacting" as const,
+        detail: "正在压缩上下文…",
+        startedAt: compactionFeedback.startedAt,
+      }
+    : activity;
   const hasConversationProgress =
+    compacting ||
     active.includes(status) ||
     stopping ||
     (activity !== undefined && !["idle", "completed", "failed"].includes(activity.phase));
@@ -588,8 +582,8 @@ export function ChatShell({
           className="wa-header-button"
           aria-label="压缩上下文"
           title="压缩上下文"
-          disabled={active.includes(status)}
-          onClick={() => onCompact?.()}
+          disabled={active.includes(status) || compacting}
+          onClick={() => void handleCompact()}
         >
           <WebAssistIcon name="archive" aria-hidden="true" />
         </button>
@@ -778,6 +772,8 @@ export function ChatShell({
         onUserInputChange={onUserInputChange}
         conversationKey={conversationId}
         messages={messages}
+        compactionFeedback={compactionFeedback}
+        onRetryCompact={(mode) => void handleCompact(mode)}
         onRegenerate={handleRegenerate}
         onToggleMessageCollapsed={onToggleMessageCollapsed}
         onEdit={handleEdit}
@@ -790,7 +786,7 @@ export function ChatShell({
         searchTarget={searchTarget}
         streaming={active.includes(status)}
         stopping={stopping}
-        activity={activity}
+        activity={effectiveActivity}
         onOpenSettings={onOpenSettings}
         starterTemplates={starterTemplates}
         onSaveStarterTemplates={onSaveStarterTemplates}
@@ -910,6 +906,21 @@ export function ChatShell({
         <FileWorkspaceDialog runId={activeRunId} onClose={() => setFilesOpen(false)} />
       ) : null}
       <div className="wa-chat-composer-slot">
+        {fallbackStop.open ? (
+          <StopConfirmBar
+            inputRef={fallbackStopInput}
+            onCancel={fallbackStop.cancel}
+            onConfirm={() =>
+              void fallbackStop.confirm().catch((cause: unknown) =>
+                pushChatToast({
+                  kind: "error",
+                  title: cause instanceof Error ? cause.message : "无法停止任务",
+                }),
+              )
+            }
+          />
+        ) : null}
+        {compacting ? <CompactionActivity startedAt={compactionFeedback.startedAt} /> : null}
         {variant === "sidepanel" ? (
           <ToastViewport
             toasts={chatToasts}
@@ -938,6 +949,7 @@ export function ChatShell({
           >
             {draftView && !providerNotConfigured ? (
               <Composer
+                disabled={Boolean(editorDisabled)}
                 onLoadArtifact={onLoadArtifact}
                 permission={permission}
                 running={active.includes(status)}
@@ -953,8 +965,10 @@ export function ChatShell({
                 {...(onAutoSteerPrompt === undefined ? {} : { onAutoSteerPrompt })}
                 {...(onModel === undefined ? {} : { onModel })}
                 onNewConversation={onNewConversation}
-                onCompact={onCompact ? handleCompact : undefined}
-                onStop={onStop ? handleStopClick : undefined}
+                onCompact={handleCompact}
+                onStop={onStop}
+                stopRequest={stopRequest}
+                compacting={compacting}
                 historyMessageCount={messages.length}
                 onCommandHelp={handleCommandHelp}
                 onExport={(format) => {
@@ -1002,34 +1016,6 @@ export function ChatShell({
           </div>
         </div>
       </div>
-      {confirmingStop ? (
-        <div className="wa-confirm-backdrop" role="presentation">
-          <div
-            className="wa-confirm-dialog"
-            role="alertdialog"
-            aria-modal="true"
-            aria-label="确认停止"
-            aria-describedby="wa-confirm-message"
-          >
-            <p id="wa-confirm-message">确认停止当前任务？已生成内容和未发送附件会保留。</p>
-            <div className="wa-confirm-actions">
-              <button type="button" data-confirm-cancel onClick={() => setConfirmingStop(false)}>
-                取消
-              </button>
-              <button
-                type="button"
-                className="is-danger"
-                onClick={() => {
-                  setConfirmingStop(false);
-                  onStop?.();
-                }}
-              >
-                确认停止
-              </button>
-            </div>
-          </div>
-        </div>
-      ) : null}
     </section>
   );
 }

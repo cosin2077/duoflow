@@ -51,7 +51,7 @@ test("searches a tool and preserves actual mutation approval before the proxy ex
       .click();
     await extension.page.getByRole("button", { name: "打开 Web Assist" }).click();
     await extension.page
-      .getByRole("textbox", { name: "给 Agent 的指令" })
+      .getByRole("combobox", { name: "给 Agent 的指令" })
       .fill("DISCOVERY_APPROVAL");
     await extension.page.getByRole("button", { name: "发送指令" }).click();
     await expect(sidepanel.getByRole("button", { name: "批准并继续" })).toBeVisible();
@@ -119,7 +119,7 @@ test("applies the persisted output budget and super compact before the next requ
     return undefined;
   };
   await extension.page.getByRole("button", { name: "打开 Web Assist" }).click();
-  await extension.page.getByRole("textbox", { name: "给 Agent 的指令" }).fill("SUPER_COMPACT");
+  await extension.page.getByRole("combobox", { name: "给 Agent 的指令" }).fill("SUPER_COMPACT");
   await extension.page.getByRole("button", { name: "发送指令" }).click();
   await expect(extension.page.getByRole("button", { name: "批准并继续" })).toBeVisible();
   await extension.page.getByRole("button", { name: "批准并继续" }).click();

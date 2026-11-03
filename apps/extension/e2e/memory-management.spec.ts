@@ -72,7 +72,7 @@ test("manages old text and new Memory through real approvals, reload and active 
     await extension.page.goto(`${providerServer.primaryUrl}/basic`);
     await extension.page.getByRole("button", { name: "打开 Web Assist" }).click();
     await extension.page
-      .getByRole("textbox", { name: "给 Agent 的指令" })
+      .getByRole("combobox", { name: "给 Agent 的指令" })
       .fill("MEMORY_MANAGEMENT");
     await extension.page.getByRole("button", { name: "发送指令" }).click();
     for (let approval = 0; approval < 8; approval++) {
@@ -207,7 +207,7 @@ test("excludes a disabled indexed Memory body from the next run after reload", a
     await extension.page.goto(`${providerServer.primaryUrl}/basic`);
     await extension.page.getByRole("button", { name: "打开 Web Assist" }).click();
     await extension.page
-      .getByRole("textbox", { name: "给 Agent 的指令" })
+      .getByRole("combobox", { name: "给 Agent 的指令" })
       .fill("MEMORY_DISABLE_FOR_NEXT_RUN");
     await extension.page.getByRole("button", { name: "发送指令" }).click();
     await sidepanel.getByRole("button", { name: "批准并继续" }).click();
@@ -215,7 +215,7 @@ test("excludes a disabled indexed Memory body from the next run after reload", a
     await extension.page.reload();
     await extension.page.getByRole("button", { name: "打开 Web Assist" }).click();
     await extension.page
-      .getByRole("textbox", { name: "给 Agent 的指令" })
+      .getByRole("combobox", { name: "给 Agent 的指令" })
       .fill("MEMORY_CHECK_NEXT_RUN");
     await extension.page.getByRole("button", { name: "发送指令" }).click();
     await expect(extension.page.getByText("上下文检查完成", { exact: true })).toBeVisible();

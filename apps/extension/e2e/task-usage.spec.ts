@@ -20,7 +20,7 @@ test("persists per-task usage, continues after reload and keeps details open", a
     await extension.page.goto(`${providerServer.primaryUrl}/basic`);
     await extension.page.getByRole("button", { name: "打开 Web Assist" }).click();
     const send = async (text: string) => {
-      await extension.page.getByRole("textbox", { name: "给 Agent 的指令" }).fill(text);
+      await extension.page.getByRole("combobox", { name: "给 Agent 的指令" }).fill(text);
       await extension.page.getByRole("button", { name: "发送指令" }).click();
     };
     const usage = extension.page.getByRole("status", { name: "Agent 用量" });

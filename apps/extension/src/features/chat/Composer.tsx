@@ -22,6 +22,7 @@ import { AttachmentTray, clipboardAttachmentFiles } from "./AttachmentTray";
 import { ConversationPermission, type ConversationPermissionProps } from "./ConversationPermission";
 import type { ConversationDraftController } from "./draft-controller";
 import { resizeComposerTextarea } from "./resize-composer-textarea";
+import { StopConfirmBar, useStopConfirmation } from "./StopConfirmBar";
 import { expandComposerSlashPrompt, parseComposerSlashCommand } from "./slash-commands";
 import { useSlashCommandAutocomplete } from "./use-slash-command-autocomplete";
 import { WebAssistIcon } from "./WebAssistIcon";
@@ -51,6 +52,8 @@ export interface ComposerProps {
   onNewConversation?: (() => void) | undefined;
   onCompact?: ((mode?: "normal" | "super") => Promise<void> | void) | undefined;
   onStop?: (() => void) | undefined;
+  stopRequest?: number;
+  compacting?: boolean;
   historyMessageCount?: number | undefined;
   onCommandHelp?: (() => void) | undefined;
   onExport?: ((format: "json" | "markdown" | "html") => void) | undefined;
@@ -79,6 +82,8 @@ function ComposerSession({
   onNewConversation,
   onCompact,
   onStop,
+  stopRequest = 0,
+  compacting = false,
   historyMessageCount = 3,
   onCommandHelp,
   onExport,
@@ -96,6 +101,22 @@ function ComposerSession({
   const [researchArmed, setResearchArmed] = useState(false);
   const fileInput = useRef<HTMLInputElement>(null);
   const composerInput = useRef<HTMLTextAreaElement>(null);
+  const stop = useStopConfirmation({
+    running: !disabled && (running || activityPhase === "steering" || activityPhase === "approval"),
+    inputRef: composerInput,
+    onConfirm: async () => {
+      const text = composerInput.current?.value ?? draft.text;
+      if (parseComposerSlashCommand(text)?.command.action === "stop")
+        await draftController.clearCommand(conversationId, text.trim());
+      onStop?.();
+    },
+  });
+  const lastStopRequest = useRef(stopRequest);
+  useEffect(() => {
+    if (stopRequest === lastStopRequest.current) return;
+    lastStopRequest.current = stopRequest;
+    stop.request();
+  }, [stopRequest, stop.request]);
   const hasText = Boolean(draft.text.trim());
   const autoSteering = activityPhase === "steering";
   const taskState = stopping
@@ -111,8 +132,8 @@ function ComposerSession({
   useEffect(() => {
     if (!running) setSendMode("queue");
   }, [running]);
-  const locked = stopping || taskState === "approval";
-  const active = running || autoSteering || locked;
+  const locked = stopping || taskState === "approval" || stop.open || compacting;
+  const active = running || autoSteering || stopping || taskState === "approval";
   const steerMode = autoSteering || (running && sendMode === "steer");
   const sendLabel = active ? (steerMode ? "插话" : "排队") : "发送指令";
   const stopVisible =
@@ -141,11 +162,26 @@ function ComposerSession({
   }, []);
   const autocomplete = useSlashCommandAutocomplete(
     draft.text,
-    (command) => {
-      const value = `${command.name}${command.acceptsArgs ? " " : ""}`;
+    (command, name, execute) => {
+      const suffix = draft.text.replace(/^\/[a-z0-9-]*/iu, "");
+      const completed = `${name}${suffix}`;
+      if (execute) {
+        if (command.action === "stop" && draft.text.trim() !== completed.trim()) {
+          void draftController
+            .setText(conversationId, completed)
+            .then(() => submit(completed))
+            .catch((error: unknown) =>
+              setAttachmentError(error instanceof Error ? error.message : "无法保存草稿"),
+            );
+          return;
+        }
+        submit(completed);
+        return;
+      }
+      const value = `${name}${suffix || " "}`;
       void draftController.setText(conversationId, value);
     },
-    { running },
+    { running, inputRef: composerInput, disabled: locked },
   );
   const submit = (liveText?: string, forceSteer = false) => {
     const message =
@@ -187,12 +223,11 @@ function ComposerSession({
         setAttachmentError("当前没有正在运行的任务");
         return;
       }
-      void draftController.setText(conversationId, "");
-      onStop();
+      stop.request();
       return;
     }
     if (parsed?.command.action === "compact") {
-      if (historyMessageCount < 3) {
+      if (historyMessageCount < 3 && !onCompact) {
         setAttachmentError("当前历史无需压缩");
         return;
       }
@@ -346,7 +381,12 @@ function ComposerSession({
     submit(composerInput.current?.value, true);
   };
   const handleKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
-    if (event.nativeEvent.isComposing) return;
+    if (
+      event.nativeEvent.isComposing ||
+      event.nativeEvent.keyCode === 229 ||
+      autocomplete.composing
+    )
+      return;
     autocomplete.onKeyDown(event);
     if (event.defaultPrevented) return;
     if (event.key === "Escape") {
@@ -368,9 +408,27 @@ function ComposerSession({
   };
 
   return (
-    <form className="wa-composer" data-task-state={taskState} onSubmit={handleSubmit}>
+    <form
+      className="wa-composer"
+      data-task-state={taskState}
+      data-locked={stop.open || undefined}
+      onSubmit={handleSubmit}
+    >
       {attachmentError ? <p className="wa-attachment-error">{attachmentError}</p> : null}
       {autocomplete.menu}
+      {stop.open ? (
+        <StopConfirmBar
+          inputRef={composerInput}
+          onCancel={stop.cancel}
+          onConfirm={() =>
+            void stop
+              .confirm()
+              .catch((error: unknown) =>
+                setAttachmentError(error instanceof Error ? error.message : "无法停止任务"),
+              )
+          }
+        />
+      ) : null}
       <label className="wa-sr-only" htmlFor="wa-agent-composer">
         {running ? "给 Agent 的补充指令" : "给 Agent 的指令"}
       </label>
@@ -389,20 +447,24 @@ function ComposerSession({
         <div className="wa-composer-input-wrap">
           {autocomplete.ghost}
           <textarea
+            {...autocomplete.inputProps}
             ref={composerInput}
             id="wa-agent-composer"
             aria-label={running ? "给 Agent 的补充指令" : "给 Agent 的指令"}
             disabled={disabled || permissionSaving}
+            readOnly={stop.open || compacting}
             placeholder={
-              stopping
-                ? "正在停止，可先输入下一条"
-                : taskState === "approval"
-                  ? "先处理上方确认"
-                  : active
-                    ? steerMode
-                      ? "插话，下一步立即生效"
-                      : "补充指令，任务完成后发送"
-                    : "告诉我你想在这页面上做什么…"
+              compacting
+                ? "压缩完成后可继续对话"
+                : stopping
+                  ? "正在停止，可先输入下一条"
+                  : taskState === "approval"
+                    ? "先处理上方确认"
+                    : active
+                      ? steerMode
+                        ? "插话，下一步立即生效"
+                        : "补充指令，任务完成后发送"
+                      : "告诉我你想在这页面上做什么…"
             }
             rows={1}
             value={draft.text}
@@ -511,8 +573,8 @@ function ComposerSession({
               className="wa-composer-stop"
               aria-label="停止任务"
               title="停止任务"
-              disabled={stopping || disabled}
-              onClick={onStop}
+              disabled={stopping || disabled || stop.open}
+              onClick={stop.request}
             >
               {stopping ? (
                 <LoaderCircle strokeWidth={1.75} size={14} aria-hidden="true" />

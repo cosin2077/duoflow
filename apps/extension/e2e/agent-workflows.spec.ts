@@ -5,7 +5,7 @@ async function openAgent(page: import("@playwright/test").Page): Promise<void> {
 }
 
 async function send(page: import("@playwright/test").Page, prompt: string): Promise<void> {
-  await page.getByRole("textbox", { name: "给 Agent 的指令" }).fill(prompt);
+  await page.getByRole("combobox", { name: "给 Agent 的指令" }).fill(prompt);
   await page.getByRole("button", { name: "发送指令" }).click();
 }
 

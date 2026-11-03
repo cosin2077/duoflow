@@ -8,7 +8,7 @@ test("clicks a visual target by viewport coordinates and verifies the page effec
   await extension.configureProvider(providerServer.primaryUrl);
   await extension.page.goto(`${providerServer.primaryUrl}/coordinate`);
   await extension.page.getByRole("button", { name: "打开 Web Assist" }).click();
-  await extension.page.getByRole("textbox", { name: "给 Agent 的指令" }).fill("CLICK_AT");
+  await extension.page.getByRole("combobox", { name: "给 Agent 的指令" }).fill("CLICK_AT");
   await extension.page.getByRole("button", { name: "发送指令" }).click();
   await expect(extension.page.locator("body")).toHaveAttribute(
     "data-coordinate-click",
@@ -76,7 +76,7 @@ test("executes an explicitly approved page-provided runtime tool", async ({
     ],
   });
 
-  await extension.page.getByRole("textbox", { name: "给 Agent 的指令" }).fill("PAGE_RUNTIME_TOOL");
+  await extension.page.getByRole("combobox", { name: "给 Agent 的指令" }).fill("PAGE_RUNTIME_TOOL");
   await extension.page.getByRole("button", { name: "发送指令" }).click();
   await expect.poll(() => extension.runStatuses()).toContain("paused");
   const runs = await extension.rpc<Array<{ target?: { chromeDocumentId?: string } }>>(
@@ -165,7 +165,7 @@ test("restores an approved persistent site tool in a new document on the same or
     )
     .toBe(true);
   await extension.page.getByRole("button", { name: "打开 Web Assist" }).click();
-  await extension.page.getByRole("textbox", { name: "给 Agent 的指令" }).fill("PAGE_RUNTIME_TOOL");
+  await extension.page.getByRole("combobox", { name: "给 Agent 的指令" }).fill("PAGE_RUNTIME_TOOL");
   await extension.page.getByRole("button", { name: "发送指令" }).click();
   await expect.poll(() => extension.runStatuses()).toContain("paused");
 
@@ -228,7 +228,7 @@ test("executes an approved privileged custom tool through the background origin 
   await extension.page.goto(`${providerServer.primaryUrl}/basic`);
   await extension.page.getByRole("button", { name: "打开 Web Assist" }).click();
   await extension.page
-    .getByRole("textbox", { name: "给 Agent 的指令" })
+    .getByRole("combobox", { name: "给 Agent 的指令" })
     .fill("PRIVILEGED_CUSTOM_FETCH");
   await extension.page.getByRole("button", { name: "发送指令" }).click();
   await expect.poll(() => extension.runStatuses()).toContain("paused");

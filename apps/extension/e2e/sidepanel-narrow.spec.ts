@@ -11,16 +11,16 @@ test("slash menu stays input-card width and switches to two-line rows at 320px",
   const input = panel.locator(".wa-composer textarea");
   await expect(input).toBeVisible();
   await input.fill("/co");
-  const menu = panel.getByRole("listbox", { name: "斜杠命令建议" });
+  const menu = panel.getByRole("listbox", { name: "斜杠命令" });
   await expect(menu).toBeVisible();
   await expect(panel.locator(".wa-composer-ghost")).toContainText("mpact");
   const widths = await panel.evaluate(() => {
     const root = document.querySelector("#root")?.shadowRoot;
     const card = root?.querySelector(".wa-composer-card");
-    const suggestions = root?.querySelector(".wa-command-suggestions");
-    const row = root?.querySelector(".wa-command-suggestions button");
-    const label = row?.querySelector("span")?.getBoundingClientRect();
-    const description = row?.querySelector("small")?.getBoundingClientRect();
+    const suggestions = root?.querySelector(".wa-slash");
+    const row = root?.querySelector(".wa-slash-opt");
+    const label = row?.querySelector(".wa-slash-name")?.getBoundingClientRect();
+    const description = row?.querySelector(".wa-slash-description")?.getBoundingClientRect();
     if (!card || !suggestions || !row || !label || !description) return null;
     return {
       card: Math.round(card.getBoundingClientRect().width),
@@ -31,7 +31,7 @@ test("slash menu stays input-card width and switches to two-line rows at 320px",
   expect(widths?.menu).toBe(widths?.card);
   expect(widths?.twoLines).toBe(true);
   await input.press("ArrowRight");
-  await expect(input).toHaveValue("/compact");
+  await expect(input).toHaveValue("/compact ");
   await expect(menu).toHaveCount(0);
 });
 
@@ -164,7 +164,11 @@ test("native extension page keeps header, attachments, settings and tasks inside
   for (const width of [320, 360, 400, 480, 600]) {
     await panel.setViewportSize({ width, height: 820 });
     await assertViewport(panel);
-    const bounds = await panel.locator(".wa-conversation-popover").boundingBox();
+    const popover = panel.locator(".wa-conversation-popover");
+    await popover.evaluate((element) =>
+      Promise.all(element.getAnimations().map((animation) => animation.finished)),
+    );
+    const bounds = await popover.boundingBox();
     expect(bounds?.x).toBeGreaterThanOrEqual(0);
     expect(bounds && Math.round(bounds.x + bounds.width)).toBe(width - 8);
   }
@@ -176,7 +180,7 @@ test("native extension page keeps header, attachments, settings and tasks inside
     await expect(removers).toHaveCount(before - 1);
   }
   await panel
-    .getByRole("textbox", { name: "给 Agent 的指令" })
+    .getByRole("combobox", { name: "给 Agent 的指令" })
     .fill("NARROW_RUNNING 请总结这段很长的页面内容，并列出需要关注的要点");
   await panel.getByRole("button", { name: "发送指令", exact: true }).click();
   await expect(panel.getByText("正在分析页面结构…", { exact: true })).toBeVisible();
@@ -192,7 +196,7 @@ test("native extension page keeps header, attachments, settings and tasks inside
     .first()
     .click();
   await panel
-    .getByRole("alertdialog", { name: "确认停止" })
+    .getByRole("alertdialog", { name: "停止当前任务？" })
     .getByRole("button", { name: "确认停止", exact: true })
     .click();
   await expect(panel.getByRole("button", { name: "停止任务", exact: true })).toHaveCount(0);

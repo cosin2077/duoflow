@@ -18,6 +18,7 @@ import {
 } from "../chat/provider-onboarding";
 import { resizeComposerTextarea } from "../chat/resize-composer-textarea";
 import { SafeMarkdown } from "../chat/SafeMarkdown";
+import { StopConfirmBar, useStopConfirmation } from "../chat/StopConfirmBar";
 import {
   clampMiniPosition,
   MINI_VIEWPORT_MARGIN,
@@ -58,7 +59,6 @@ export interface MiniHudProps {
   /** 只有显式 false 才是未配置；undefined 表示仍在加载，不得显示引导或锁输入。 */
   providerNotConfigured?: boolean | undefined;
   error?: string | undefined;
-  confirmStop?: boolean | undefined;
   onDraftChange(text: string): void;
   onSubmit(): void;
   onStop(): void;
@@ -79,7 +79,6 @@ export function MiniHud({
   approvalPending,
   providerNotConfigured,
   error,
-  confirmStop = false,
   onDraftChange,
   onSubmit,
   onStop,
@@ -87,7 +86,6 @@ export function MiniHud({
   onExpandForApproval,
   onOpenSettings,
 }: MiniHudProps) {
-  const [confirmingStop, setConfirmingStop] = useState(false);
   const [localExpanded, setLocalExpanded] = useState(true);
   const expanded = savedExpanded ?? localExpanded;
   const [dragPosition, setDragPosition] = useState<MiniHudPosition | null>(null);
@@ -101,6 +99,14 @@ export function MiniHud({
   const [focusedInputRect, setFocusedInputRect] = useState<DOMRect | null>(null);
   const answerRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
+  const stop = useStopConfirmation({
+    running,
+    inputRef,
+    onConfirm: () => {
+      if (draft.trim() === "/stop") onDraftChange("");
+      onStop();
+    },
+  });
   // A 360px floating card only ever shows the tail of the transcript, but the full history would
   // re-run react-markdown (two unified passes each) for every streaming delta.
   const entries = useMemo(() => miniEntries(messages).slice(-MINI_HUD_ENTRY_LIMIT), [messages]);
@@ -270,8 +276,16 @@ export function MiniHud({
       <div
         ref={composerRef}
         className="mini-composer"
+        data-locked={stop.open || undefined}
         style={{ left: currentPosition.left, bottom: currentPosition.bottom, transform: "none" }}
       >
+        {stop.open ? (
+          <StopConfirmBar
+            inputRef={inputRef}
+            onCancel={stop.cancel}
+            onConfirm={() => void stop.confirm()}
+          />
+        ) : null}
         <button
           type="button"
           className="mini-collapse"
@@ -350,6 +364,7 @@ export function MiniHud({
           </>
         ) : (
           <textarea
+            readOnly={stop.open}
             ref={inputRef}
             className="mini-input"
             aria-label="给 Agent 的指令"
@@ -358,7 +373,14 @@ export function MiniHud({
             onChange={(event) => onDraftChange(event.currentTarget.value)}
             onKeyDown={(event) => {
               // 与 Composer 一致：输入法选词回车不触发发送。
-              if (event.key !== "Enter" || event.shiftKey || event.nativeEvent.isComposing) return;
+              if (
+                event.key !== "Enter" ||
+                event.shiftKey ||
+                event.nativeEvent.isComposing ||
+                event.nativeEvent.keyCode === 229 ||
+                stop.open
+              )
+                return;
               event.preventDefault();
               if (draft.trim()) onSubmit();
             }}
@@ -370,14 +392,8 @@ export function MiniHud({
           aria-label="停止任务"
           title="停止任务"
           hidden={!running}
-          disabled={stopping}
-          onClick={() => {
-            if (confirmStop) {
-              setConfirmingStop(true);
-            } else {
-              onStop();
-            }
-          }}
+          disabled={stopping || stop.open}
+          onClick={stop.request}
         >
           <Square size={14} />
         </button>
@@ -400,34 +416,6 @@ export function MiniHud({
           <Maximize2 size={14} />
         </button>
       </div>
-      {confirmingStop ? (
-        <div className="wa-confirm-backdrop" role="presentation">
-          <div
-            className="wa-confirm-dialog"
-            role="alertdialog"
-            aria-modal="true"
-            aria-label="确认停止"
-            aria-describedby="wa-mini-confirm-message"
-          >
-            <p id="wa-mini-confirm-message">确认停止当前任务？已生成内容和未发送附件会保留。</p>
-            <div className="wa-confirm-actions">
-              <button type="button" data-confirm-cancel onClick={() => setConfirmingStop(false)}>
-                取消
-              </button>
-              <button
-                type="button"
-                className="is-danger"
-                onClick={() => {
-                  setConfirmingStop(false);
-                  onStop();
-                }}
-              >
-                确认停止
-              </button>
-            </div>
-          </div>
-        </div>
-      ) : null}
     </div>
   );
 }

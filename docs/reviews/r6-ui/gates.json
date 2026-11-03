@@ -1,0 +1,34 @@
+{
+  "branch": "fix/r6-ui-slash",
+  "base": "eb04ffcfe2b8",
+  "build_source_hash": "4745a24ad87151ce",
+  "install_frozen_lockfile": "passed",
+  "typecheck_exit": 0,
+  "extension_unit": {
+    "files": 318,
+    "passed": 3424,
+    "failed": 0,
+    "workers": 2
+  },
+  "agent_core_passed": 306,
+  "companion_passed": 101,
+  "server_passed": 246,
+  "build_exit": 0,
+  "style_tokens_exit": 0,
+  "button_names_exit": 0,
+  "scripts_exit": 0,
+  "audit_exit": 0,
+  "audit": "No known vulnerabilities found",
+  "focused_playwright": {
+    "passed": 9,
+    "failed": 0
+  },
+  "broad_playwright_remaining": 24,
+  "baseline_reproduced_cases": 4,
+  "biome": "per-file, zero errors; warnings retained",
+  "screenshots": 31,
+  "ghost_max_width_error_px": 0.0067291259765625,
+  "ghost_baseline_offset_px": 0,
+  "biome_files": 77,
+  "biome_errors": 0
+}

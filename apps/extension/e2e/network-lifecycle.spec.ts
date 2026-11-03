@@ -4,7 +4,7 @@ import { stopExtensionWorkerWithoutNavigating } from "./fixtures/worker-lifecycl
 
 async function networkTask(extension: ExtensionHarness, prompt: string) {
   const oldCalls = new Set((await extension.toolCalls("network_log")).map(({ id }) => id));
-  await extension.page.getByRole("textbox", { name: "给 Agent 的指令" }).fill(prompt);
+  await extension.page.getByRole("combobox", { name: "给 Agent 的指令" }).fill(prompt);
   await extension.page.getByRole("button", { name: "发送指令" }).click();
   await expect
     .poll(
