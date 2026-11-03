@@ -1618,7 +1618,7 @@ it("does not offer page handoff for an unsupported target and restores it on nor
   );
   await user.type(await screen.findByRole("combobox", { name: "给 Agent 的指令" }), "内部页草稿");
   await user.click(screen.getByRole("button", { name: "更多对话操作" }));
-  expect(screen.queryByRole("menuitem", { name: "在页面继续" })).not.toBeInTheDocument();
+  expect(screen.queryByRole("menuitem", { name: "在页面输入" })).not.toBeInTheDocument();
   expect(create).not.toHaveBeenCalled();
   expect(bridge.transfer).not.toHaveBeenCalled();
   act(() => tabSource.emit({ id: 2, title: "普通网页", url: "https://example.test/" }));
@@ -1627,9 +1627,9 @@ it("does not offer page handoff for an unsupported target and restores it on nor
       screen.getByRole("button", { name: "切换到当前网页", description: /任务目标：普通网页/u }),
     ).toBeVisible(),
   );
-  if (!screen.queryByRole("menuitem", { name: "在页面继续" }))
+  if (!screen.queryByRole("menuitem", { name: "在页面输入" }))
     await user.click(screen.getByRole("button", { name: "更多对话操作" }));
-  expect(await screen.findByRole("menuitem", { name: "在页面继续" })).toBeVisible();
+  expect(await screen.findByRole("menuitem", { name: "在页面输入" })).toBeVisible();
 });
 
 it("recovers when the handoff port drops and keeps clickable exits for reconnect and continue", async () => {
@@ -1671,23 +1671,18 @@ it("recovers when the handoff port drops and keeps clickable exits for reconnect
     act(() => callbacks?.reconnecting?.());
 
     await waitFor(() => {
-      expect(screen.getByText("与另一界面的草稿连接已断开。")).toBeInTheDocument();
+      expect(screen.getByText("与网页面板的连接已断开")).toBeInTheDocument();
     });
-    const notice = screen
-      .getByText("与另一界面的草稿连接已断开。")
-      .closest(".wa-editor-handoff-notice");
+    const notice = screen.getByText("与网页面板的连接已断开").closest(".wa-handoff-card");
     expect(notice).toBeInTheDocument();
     const reconnectBtn = within(notice as HTMLElement).getByRole("button", { name: "重新连接" });
-    const continueBtn = within(notice as HTMLElement).getByRole("button", { name: "在这里继续" });
     expect(reconnectBtn).toBeInTheDocument();
-    expect(continueBtn).toBeInTheDocument();
+    // R7/P3: the follow card has no dismiss control; it is the only exit.
+    expect(within(notice as HTMLElement).queryByRole("button", { name: /收起|关闭/u })).toBeNull();
 
     const user = userEvent.setup();
     await user.click(reconnectBtn);
     expect(bridge.reconnect).toHaveBeenCalledOnce();
-
-    await user.click(continueBtn);
-    expect(bridge.reconnect).toHaveBeenCalledTimes(2);
   } finally {
     cleanup();
   }

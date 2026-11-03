@@ -4203,6 +4203,8 @@ export default defineBackground(() => {
   chrome.webNavigation.onHistoryStateUpdated.addListener(handleHistoryDocument);
   chrome.webNavigation.onReferenceFragmentUpdated.addListener(handleHistoryDocument);
   chrome.tabs.onRemoved.addListener((tabId) => {
+    // R7/P3: closing the tab releases the editor it owned, so the side panel can type again.
+    editorHandoff.releaseTab(tabId);
     const binding = documents.get(tabId, 0);
     remoteControlCoordinator.removeTab(tabId, binding?.chromeDocumentId ?? binding?.documentId);
     documents.removeTab(tabId);

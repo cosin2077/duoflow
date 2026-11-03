@@ -65,7 +65,7 @@ describe("editor handoff recovery", () => {
     expect(screen.getByRole("alertdialog")).toBeVisible();
     rerender(<DraftChatShell {...props} editorDisabled />);
     expect(screen.queryByRole("alertdialog", { hidden: true })).toBeNull();
-    await user.click(screen.getByRole("button", { name: "停止任务" }));
+    await user.click(screen.getByRole("button", { name: "停止当前任务" }));
     expect(screen.getByRole("alertdialog")).toBeVisible();
     rerender(<DraftChatShell {...props} />);
     expect(screen.queryByRole("alertdialog", { hidden: true })).toBeNull();
@@ -85,7 +85,13 @@ describe("editor handoff recovery", () => {
       />,
     );
     expect(screen.queryByRole("combobox")).toBeNull();
-    const trigger = screen.getByRole("button", { name: "停止任务" });
+    // R7/P3: the follow card carries no stop button; the progress row is the only stop entry.
+    expect(
+      within(screen.getByRole("region", { name: "正在侧栏中输入" })).queryByRole("button", {
+        name: "停止任务",
+      }),
+    ).toBeNull();
+    const trigger = screen.getByRole("button", { name: "停止当前任务" });
     await user.click(trigger);
     const bar = screen.getByRole("alertdialog", { name: "停止当前任务？" });
     expect(bar).toBeVisible();
@@ -131,23 +137,43 @@ describe("editor handoff recovery", () => {
         onSend={vi.fn()}
         editorDisabled
         editorBusy
-        editorNotice="与另一界面的草稿连接已断开。"
         onReconnectEditor={onReconnectEditor}
-        continueLabel="在这里继续"
+        continueLabel="在页面输入"
         onContinueElsewhere={onContinueElsewhere}
       />,
     );
 
     expect(screen.queryByRole("combobox", { name: "给 Agent 的指令" })).not.toBeInTheDocument();
-    const notice = screen
-      .getByText("与另一界面的草稿连接已断开。")
-      .closest(".wa-editor-handoff-notice");
-    if (!(notice instanceof HTMLElement)) throw new Error("handoff notice is missing");
+    const card = screen.getByText("与侧栏的连接已断开").closest(".wa-handoff-card");
+    if (!(card instanceof HTMLElement)) throw new Error("handoff card is missing");
     const user = userEvent.setup();
     // Both exits stay clickable even though the editor reports "busy".
-    await user.click(within(notice).getByRole("button", { name: "重新连接" }));
+    await user.click(within(card).getByRole("button", { name: "重新连接" }));
     expect(onReconnectEditor).toHaveBeenCalledOnce();
-    await user.click(within(notice).getByRole("button", { name: "在这里继续" }));
+    // R7/P3: the read-only card can never be dismissed — it is the only way back to typing.
+    expect(within(card).queryByRole("button", { name: /收起|关闭/u })).toBeNull();
+  });
+
+  it("keeps the follow card non-dismissible and free of a second stop entry", async () => {
+    const { conversationId, controller } = createDraftTestHarness();
+    const onContinueElsewhere = vi.fn();
+    render(
+      <ChatShell
+        conversationId={conversationId}
+        draftController={controller}
+        messages={[]}
+        status="running"
+        onSend={vi.fn()}
+        editorDisabled
+        continueLabel="在页面输入"
+        onContinueElsewhere={onContinueElsewhere}
+      />,
+    );
+    const card = screen.getByRole("region", { name: "正在侧栏中输入" });
+    expect(card).toHaveTextContent("草稿会自动同步；回复与进度在这里实时显示。");
+    expect(within(card).queryByRole("button", { name: /收起|关闭/u })).toBeNull();
+    expect(within(card).queryByRole("button", { name: /^停止/u })).toBeNull();
+    await userEvent.setup().click(within(card).getByRole("button", { name: "在页面输入" }));
     expect(onContinueElsewhere).toHaveBeenCalledOnce();
   });
 

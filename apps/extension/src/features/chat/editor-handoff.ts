@@ -38,6 +38,10 @@ export interface EditorPeer {
     expectedRevision?: number,
   ): Promise<number>;
   ownerChanged(owner: EditorOwner): void;
+  /** Which surfaces currently keep this conversation open (R7/P3 sync-viewer chip). */
+  presence?(conversationId: ConversationId, surfaces: EditorSurface[]): void;
+  /** The owner went away, so the remaining surface types again without a manual handoff. */
+  released?(conversationId: ConversationId): void;
   cancel(transferId: string): void;
 }
 
@@ -53,11 +57,18 @@ function matches(peer: EditorPeer, location: EditorLocation): boolean {
 export class EditorHandoffService {
   private readonly peers = new Map<string, EditorPeer>();
   private readonly selections = new Map<string, ConversationId>();
+  /** Whether the peer currently shows that conversation (presence means "showing", not "selected"). */
+  private readonly showing = new Map<string, boolean>();
   private readonly selectionVersions = new Map<string, object>();
   private readonly queues = new Map<ConversationId, Promise<void>>();
   private readonly arrivals = new Set<() => void>();
   private readonly reservations = new Map<string, string>();
   private readonly recoveries = new Map<ConversationId, EditorOwner | undefined>();
+  /** Conversations with an in-flight transfer; a disconnect there is commit reconciliation. */
+  private readonly transfers = new Set<ConversationId>();
+  /** A transfer already settled this conversation's owner; a disconnect queued during it must
+   *  not delete the owner that transfer committed or restored. */
+  private readonly reconciled = new Set<ConversationId>();
 
   constructor(
     private readonly dependencies: {
@@ -71,18 +82,52 @@ export class EditorHandoffService {
   connect(peer: EditorPeer): () => void {
     this.peers.set(peer.id, peer);
     for (const notify of this.arrivals) notify();
+    this.publishPresence();
     return () => {
       if (this.peers.get(peer.id) === peer) {
+        const conversationId = this.selections.get(peer.id);
         this.peers.delete(peer.id);
         this.selections.delete(peer.id);
+        this.showing.delete(peer.id);
         this.selectionVersions.delete(peer.id);
+        // R7/P3: ownership must not outlive the surface that holds it. Closing the page panel,
+        // its tab or the side panel releases the conversation so the other surface types again.
+        if (conversationId !== undefined) void this.releaseIfOwnerLeft(conversationId);
+        this.publishPresence(conversationId);
       }
     };
   }
 
   deselect(peerId: string): void {
+    const conversationId = this.selections.get(peerId);
     this.selections.delete(peerId);
+    this.showing.delete(peerId);
     this.selectionVersions.delete(peerId);
+    this.publishPresence(conversationId);
+  }
+
+  /**
+   * R7/P3: the surface stopped showing the conversation (page panel closed, another view
+   * opened). If it held the editor, drop it so the other surface types again.
+   */
+  release(peerId: string, conversationId: ConversationId): Promise<void> {
+    const peer = this.peers.get(peerId);
+    if (!peer) return Promise.resolve();
+    this.showing.set(peerId, false);
+    return this.serialize(conversationId, async () => {
+      const owner = await this.dependencies.owners.get(conversationId).catch(() => undefined);
+      if (owner && matches(peer, owner)) {
+        await this.dependencies.owners.delete(conversationId);
+        this.publishReleased(conversationId);
+      }
+      this.publishPresence(conversationId);
+    });
+  }
+
+  /** A closed tab is a released editor even if its port teardown is delayed. */
+  releaseTab(tabId: number): void {
+    for (const conversationId of new Set(this.selections.values()))
+      void this.releaseIfOwnerLeft(conversationId, tabId).catch(() => undefined);
   }
 
   async select(
@@ -100,12 +145,19 @@ export class EditorHandoffService {
     const conversation = await this.dependencies.conversation(runId, peer.windowId);
     checkSelection();
     this.checkPageTarget(peer, conversation);
-    this.selections.set(peerId, conversation.conversationId);
     return this.serialize(conversation.conversationId, async () => {
       await this.recoverOwnership(conversation.conversationId);
       checkSelection();
       let owner = await this.dependencies.owners.get(conversation.conversationId);
       checkSelection();
+      const previous = this.selections.get(peerId);
+      this.selections.set(peerId, conversation.conversationId);
+      // Presence means "this surface is showing the conversation right now", which for both
+      // surfaces is exactly the caller's intent-to-edit flag.
+      this.showing.set(peerId, editing);
+      this.publishPresence(conversation.conversationId);
+      if (previous !== undefined && previous !== conversation.conversationId)
+        this.publishPresence(previous);
       if (!owner && editing) {
         owner = this.makeOwner(peer, conversation);
         await this.dependencies.owners.set(owner);
@@ -131,10 +183,11 @@ export class EditorHandoffService {
     const conversation = await this.dependencies.conversation(runId);
     this.checkConnected(requester);
     this.checkPageTarget(requester, conversation);
-    this.selections.set(peerId, conversation.conversationId);
     return this.serialize(conversation.conversationId, async () => {
       await this.recoverOwnership(conversation.conversationId);
       this.checkConnected(requester);
+      this.transfers.add(conversation.conversationId);
+      this.reconciled.delete(conversation.conversationId);
       const transferId = crypto.randomUUID();
       const prepared = new Set<EditorPeer>();
       const reserved = new Set<string>();
@@ -191,6 +244,9 @@ export class EditorHandoffService {
         this.publish(owner, prepared);
         return owner;
       } catch (error) {
+        // A disconnect queued during the commit will run after this compensation. The owner it
+        // may now see is the one the compensation restored, so it must not delete it.
+        this.reconciled.add(conversation.conversationId);
         for (const peer of prepared) {
           try {
             peer.cancel(transferId);
@@ -200,6 +256,7 @@ export class EditorHandoffService {
         }
         throw error;
       } finally {
+        this.transfers.delete(conversation.conversationId);
         for (const id of reserved)
           if (this.reservations.get(id) === transferId) this.reservations.delete(id);
       }
@@ -253,8 +310,68 @@ export class EditorHandoffService {
         /* Reconnect reads the committed owner. */
       }
     }
+    this.publishPresence(owner.conversationId);
   }
 
+  /** Surfaces still connected and showing this conversation; feeds the sync-viewer chip. */
+  private publishPresence(conversationId?: ConversationId): void {
+    const ids =
+      conversationId === undefined ? new Set(this.selections.values()) : new Set([conversationId]);
+    for (const id of ids) {
+      const surfaces = [
+        ...new Set(
+          [...this.peers.values()]
+            .filter((peer) => this.selections.get(peer.id) === id && this.showing.get(peer.id))
+            .map((peer) => peer.surface),
+        ),
+      ];
+      for (const peer of this.peers.values()) {
+        if (this.selections.get(peer.id) !== id) continue;
+        try {
+          peer.presence?.(id, surfaces);
+        } catch {
+          /* A closed UI re-reads presence on reconnect. */
+        }
+      }
+    }
+  }
+
+  private publishReleased(conversationId: ConversationId): void {
+    for (const peer of this.peers.values()) {
+      if (this.selections.get(peer.id) !== conversationId) continue;
+      try {
+        peer.released?.(conversationId);
+      } catch {
+        /* A closed UI re-reads the stored owner on reconnect. */
+      }
+    }
+  }
+
+  /**
+   * Drops an owner whose surface is no longer connected. Runs inside the conversation queue so
+   * a concurrent transfer cannot have its freshly committed owner deleted underneath it.
+   */
+  private releaseIfOwnerLeft(conversationId: ConversationId, closedTabId?: number): Promise<void> {
+    return this.serialize(conversationId, async () => {
+      // An in-flight transfer owns this conversation's lifecycle; its own compensation decides
+      // the final owner, so a mid-transfer disconnect must not delete it here.
+      if (this.transfers.has(conversationId)) {
+        this.reconciled.add(conversationId);
+        return;
+      }
+      // A failed transfer already restored the previous owner; skip this one queued release.
+      if (this.reconciled.delete(conversationId)) return;
+      const owner = await this.dependencies.owners.get(conversationId).catch(() => undefined);
+      if (!owner) return;
+      const stillHere = [...this.peers.values()].some((peer) => matches(peer, owner));
+      const closedWithTab =
+        closedTabId !== undefined && owner.surface === "page" && owner.tabId === closedTabId;
+      if (stillHere && !closedWithTab) return;
+      await this.dependencies.owners.delete(conversationId);
+      this.publishPresence(conversationId);
+      this.publishReleased(conversationId);
+    });
+  }
   private waitForPeer(location: EditorLocation): Promise<EditorPeer> {
     const find = () => [...this.peers.values()].find((peer) => matches(peer, location));
     const current = find();

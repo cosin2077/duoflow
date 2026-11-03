@@ -4525,23 +4525,19 @@ it("recovers when the handoff port drops and keeps clickable exits for reconnect
     act(() => callbacks?.reconnecting?.());
 
     await waitFor(() => {
-      expect(screen.getByText("与另一界面的草稿连接已断开。")).toBeInTheDocument();
+      expect(screen.getByText("与侧栏的连接已断开")).toBeInTheDocument();
     });
-    const notice = screen
-      .getByText("与另一界面的草稿连接已断开。")
-      .closest(".wa-editor-handoff-notice");
+    const notice = screen.getByText("与侧栏的连接已断开").closest(".wa-handoff-card");
     expect(notice).toBeInTheDocument();
     const reconnectBtn = within(notice as HTMLElement).getByRole("button", { name: "重新连接" });
-    const continueBtn = within(notice as HTMLElement).getByRole("button", { name: "在这里继续" });
     expect(reconnectBtn).toBeInTheDocument();
-    expect(continueBtn).toBeInTheDocument();
+    // R7/P3: the follow card cannot be dismissed and carries no second stop button.
+    expect(within(notice as HTMLElement).queryByRole("button", { name: /收起|关闭/u })).toBeNull();
+    expect(within(notice as HTMLElement).queryByRole("button", { name: /^停止/u })).toBeNull();
 
     const user = userEvent.setup();
     await user.click(reconnectBtn);
     expect(bridge.reconnect).toHaveBeenCalledOnce();
-
-    await user.click(continueBtn);
-    expect(bridge.reconnect).toHaveBeenCalledTimes(2);
   } finally {
     cleanup();
   }

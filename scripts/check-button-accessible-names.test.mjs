@@ -27,8 +27,11 @@ test("WP8-B accessibility: all production buttons have an accessible name", () =
   assert.strictEqual(
     result.totalButtons,
     // R-003 adds two explicitly named category scroll controls.
-    352,
-    "Expected exactly 352 buttons across src and entrypoints",
+    // R7/P3 replaces the handoff notice (retry / reconnect / continue / stop / dismiss = 5)
+    // with the follow card (retry / continue = 2), the owner's sync-viewer chip (+1) and the
+    // single stop control on the read-only progress row (+1).
+    351,
+    "Expected exactly 350 buttons across src and entrypoints",
   );
 });
 

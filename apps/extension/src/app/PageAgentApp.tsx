@@ -910,6 +910,10 @@ export function PageAgentApp({
   const [siteResearchAnchors, setSiteResearchAnchors] = useState<ResearchAnchorRecord[]>([]);
   const [bfcacheRevision, setBfcacheRevision] = useState(0);
   const selectedRunId = useRef<string | undefined>(undefined);
+  /** R7/P3: which conversation the side panel currently shows (fed by handoff presence). */
+  const peerShowsConversationRef = useRef<((conversationId: string) => boolean) | undefined>(
+    undefined,
+  );
   const selectionRef = useRef<SelectionState | undefined>(undefined);
   const openInlineSelectionRef = useRef<((current: InlineSelectionInput) => void) | undefined>(
     undefined,
@@ -1425,6 +1429,9 @@ export function PageAgentApp({
       if (!toast) return;
       // The open conversation already shows the outcome inline (single status/error surface, WA-014).
       if (panelOpenRef.current && run.id === selectedRunId.current) return;
+      // R7/P3: the side panel is showing this conversation and renders the same outcome inline,
+      // so the page must not announce it a second time.
+      if (peerShowsConversationRef.current?.(run.conversationId)) return;
       setPageToasts((current) => upsertToast(current, toast));
     },
     [],
@@ -3752,6 +3759,10 @@ export function PageAgentApp({
     drafts: draftController,
     onError: setAgentError,
     transferredAway() {},
+    onReleased() {
+      // R7/P3: the side panel let go, so the page may type again without a handoff round-trip.
+      setStartingHandoff(false);
+    },
     async prepareIncoming(conversation, revision, signal) {
       if (pageUiState.snapshot() || !browserAgentSource)
         throw new Error("页面界面已关闭，请刷新网页后重试");
@@ -3788,14 +3799,16 @@ export function PageAgentApp({
       };
     },
   });
-  const continueLabel = editorHandoff.connectionLost
-    ? "在这里继续"
-    : editorHandoff.readOnly
-      ? "在页面继续"
-      : "在侧栏继续";
-  const continueEditor = () => {
+  // R7/P3: the side panel reports it is showing this conversation, so completion toasts can be
+  // deduplicated against it. Read through a ref because `observeLiveRun` is created earlier.
+  peerShowsConversationRef.current = (_conversationId) => editorHandoff.peerVisible;
+  // R7/P3: the follow-card button always names the surface the user is looking at.
+  const continueLabel = "在页面输入";
+  // Owner-side hand-off action moves typing to the other surface, so it names that one.
+  const transferLabel = "在侧栏输入";
+  /** R7/P3: both directions share one transfer path; only the target differs. */
+  const handoffTo = (target: "page" | "sidepanel") => {
     if (!browserAgentSource || startingHandoff || editorHandoff.busy) return;
-    const target = editorHandoff.readOnly ? "page" : "sidepanel";
     // Opening is the first operation of this trusted click, before any await.
     const opening = target === "sidepanel" ? openSidePanelForHandoff() : Promise.resolve();
     setStartingHandoff(true);
@@ -3817,6 +3830,8 @@ export function PageAgentApp({
       )
       .finally(() => setStartingHandoff(false));
   };
+  const continueEditor = () => handoffTo("page");
+  const transferEditor = () => handoffTo("sidepanel");
 
   if (dismissed || !extensionEnabled)
     return (
@@ -3987,6 +4002,13 @@ export function PageAgentApp({
                   continueLabel,
                   onContinueElsewhere: continueEditor,
                 }
+              : {})}
+            {...(editorHandoff.available
+              ? { transferLabel, onTransferElsewhere: transferEditor }
+              : {})}
+            editorPeerOnline={editorHandoff.peerVisible}
+            {...(editorHandoff.peerVisible
+              ? { onFocusPeer: () => void openSidePanelForHandoff().catch(() => undefined) }
               : {})}
             messages={messages}
             status={session?.run.status ?? "paused"}
