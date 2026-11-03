@@ -677,8 +677,10 @@ export function ChatShell({
           return;
         const target = event.target as HTMLElement;
         const innerDialog = target.closest("[role='dialog'],[role='menu'],[role='listbox']");
+        // An inner surface (menu, popover, form) owns Escape while it is open, maximized or not.
         if (innerDialog && !innerDialog.classList.contains("wa-page-panel")) return;
-        if (maximized) return;
+        // Esc keeps its field-clearing behaviour inside the maximized page panel. Only the
+        // "minimize the panel" step is suppressed there, per SPEC §2.
         if (target instanceof HTMLTextAreaElement || target instanceof HTMLInputElement) {
           if (target.value) {
             target.blur();
@@ -686,6 +688,7 @@ export function ChatShell({
             return;
           }
         }
+        if (maximized) return;
         if (onClose) {
           event.preventDefault();
           onClose();
