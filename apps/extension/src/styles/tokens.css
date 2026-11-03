@@ -693,9 +693,10 @@
   box-sizing: border-box;
   width: var(--wa-float-btn);
   height: var(--wa-float-btn);
-  align-items: center;
-  justify-content: center;
+  /* place-items covers align-items/justify-items; justify-content still centers the grid
+   * track (and the inline-flex content in the new-message capsule). */
   place-items: center;
+  justify-content: center;
   border: 1px solid var(--wa-line);
   border-radius: var(--wa-radius-pill);
   margin: 0;
