@@ -203,10 +203,24 @@ function acceptsTextInput(target: EventTarget | null): boolean {
  * Whether the keystroke belongs to a text field. Narrower than {@link acceptsTextInput}: it only
  * covers real editable controls, so a shortcut still works while any button or panel chrome has
  * focus. `acceptsTextInput` keeps its historical meaning for the panel-wide shortcuts.
+ *
+ * Inside a shadow tree the browser retargets `event.target` to the shadow host, so the composed
+ * path is checked first and the deep active element is the fallback. Without this the composer
+ * (which lives in the extension's shadow root) looked like untargeted page chrome.
  */
-function isTextEntryTarget(target: EventTarget | null): boolean {
-  if (target instanceof HTMLTextAreaElement || target instanceof HTMLInputElement) return true;
-  return target instanceof HTMLElement && target.isContentEditable;
+function isTextEntryTarget(event: KeyboardEvent): boolean {
+  const composed = event.composedPath?.()[0];
+  const candidates: (EventTarget | Element | null)[] = [
+    composed ?? null,
+    event.target,
+    typeof document === "undefined" ? null : deepActiveElement(document),
+  ];
+  return candidates.some(
+    (candidate) =>
+      candidate instanceof HTMLTextAreaElement ||
+      candidate instanceof HTMLInputElement ||
+      (candidate instanceof HTMLElement && candidate.isContentEditable),
+  );
 }
 
 function visibleError(error: unknown, fallback: string): string {
@@ -3197,7 +3211,7 @@ export function PageAgentApp({
       // Read the target before any shortcut: a focused text entry owns its keystrokes, so
       // maximize must not steal typing input. The panel-wide shortcuts below stay on the wider
       // `acceptsTextInput` guard, which also covers clicks anywhere inside the extension UI.
-      if (isTextEntryTarget(event.target)) return;
+      if (isTextEntryTarget(event)) return;
       if (matchesShortcut(event, shortcuts.maximizePanel)) {
         event.preventDefault();
         event.stopImmediatePropagation();
