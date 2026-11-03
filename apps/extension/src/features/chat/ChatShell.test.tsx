@@ -832,7 +832,7 @@ describe("MessageList", () => {
     expect(container.querySelector(".wa-waiting-skeleton")).toBeNull();
   });
 
-  it("keeps long assistant messages expanded by default and persists toggle choices", async () => {
+  it("folds long assistant messages by default and persists toggle choices", async () => {
     const user = userEvent.setup();
     const assistant = CanonicalMessageSchema.parse(message("assistant", "长回复内容"));
     const scrollHeightDescriptor = Object.getOwnPropertyDescriptor(
@@ -842,9 +842,12 @@ describe("MessageList", () => {
     Object.defineProperty(HTMLElement.prototype, "scrollHeight", {
       configurable: true,
       get() {
-        return this.classList.contains("wa-message-content-inner") ? 240 : 0;
+        return this.classList.contains("wa-message-content-inner") ? 520 : 0;
       },
     });
+    const range = document.createRange();
+    Object.defineProperty(range, "getBoundingClientRect", { value: () => ({ height: 520 }) });
+    const createRange = vi.spyOn(document, "createRange").mockReturnValue(range);
     const onToggleMessageCollapsed = vi.fn(async () => true);
     try {
       render(
@@ -852,17 +855,18 @@ describe("MessageList", () => {
       );
 
       const content = screen.getByText("长回复内容").closest(".wa-message-content-inner");
-      expect(content).not.toHaveClass("is-collapsed");
-      const collapse = await screen.findByRole("button", { name: "收起长消息" });
-      expect(collapse).toHaveAttribute("aria-expanded", "true");
-      await user.click(collapse);
-      expect(await screen.findByRole("button", { name: "展开长消息" })).toHaveAttribute(
+      expect(content?.parentElement).toHaveClass("is-collapsed");
+      const expand = await screen.findByRole("button", { name: "展开全文" });
+      expect(expand).toHaveAttribute("aria-expanded", "false");
+      await user.click(expand);
+      expect(await screen.findByRole("button", { name: "收起" })).toHaveAttribute(
         "aria-expanded",
-        "false",
+        "true",
       );
-      expect(content).toHaveClass("is-collapsed");
-      expect(onToggleMessageCollapsed).toHaveBeenCalledWith(assistant, true);
+      expect(content?.parentElement).not.toHaveClass("is-collapsed");
+      expect(onToggleMessageCollapsed).toHaveBeenCalledWith(assistant, false);
     } finally {
+      createRange.mockRestore();
       if (scrollHeightDescriptor) {
         Object.defineProperty(HTMLElement.prototype, "scrollHeight", scrollHeightDescriptor);
       } else {
@@ -925,21 +929,21 @@ describe("MessageList", () => {
     const initial = CanonicalMessageSchema.parse(message("assistant", "Hidden table"));
     try {
       const { rerender } = render(<MessageList messages={[initial]} />);
-      expect(screen.queryByRole("button", { name: "收起长消息" })).toBeNull();
-      height = 240;
+      expect(screen.queryByRole("button", { name: "展开全文" })).toBeNull();
+      height = 520;
       await act(async () => visible?.());
-      expect(await screen.findByRole("button", { name: "收起长消息" })).toBeVisible();
-      await userEvent.setup().click(screen.getByRole("button", { name: "收起长消息" }));
+      expect(await screen.findByRole("button", { name: "展开全文" })).toBeVisible();
+      await userEvent.setup().click(screen.getByRole("button", { name: "展开全文" }));
       height = 0;
       rerender(
         <MessageList messages={[{ ...initial, content: "Short replacement", collapsed: false }]} />,
       );
-      expect(screen.queryByRole("button", { name: "展开长消息" })).toBeNull();
-      height = 240;
+      expect(screen.queryByRole("button", { name: "展开全文" })).toBeNull();
+      height = 520;
       rerender(
         <MessageList messages={[{ ...initial, content: "Long replacement", collapsed: true }]} />,
       );
-      expect(await screen.findByRole("button", { name: "展开长消息" })).toHaveAttribute(
+      expect(await screen.findByRole("button", { name: "展开全文" })).toHaveAttribute(
         "aria-expanded",
         "false",
       );
@@ -1469,9 +1473,9 @@ describe("MessageList", () => {
     view.rerender(<MessageList messages={[initial, next]} />);
 
     expect(boundary.scrollTop).toBe(200);
-    await user.click(screen.getByRole("button", { name: "回到底部" }));
+    await user.click(screen.getByRole("button", { name: /滚动到底部$/u }));
     expect(boundary.scrollTop).toBe(1_000);
-    expect(screen.queryByRole("button", { name: "回到底部" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "滚动到底部" })).not.toBeInTheDocument();
   });
 
   it("animates newly appended messages without replaying animation for history", () => {
@@ -1699,7 +1703,7 @@ describe("ChatShell", () => {
     await user.click(screen.getByRole("button", { name: "重新生成这条回复" }));
 
     expect(boundary.scrollTop).toBe(200);
-    expect(screen.getByRole("button", { name: "回到底部" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /滚动到底部$/u })).toBeInTheDocument();
   });
 
   it("keeps an edited draft open when the replacement run is not accepted", async () => {
@@ -3209,7 +3213,7 @@ describe("ChatShell", () => {
     view.rerender(<MessageList conversationKey="conversation-a" messages={[first]} />);
 
     expect(boundary.scrollTop).toBe(200);
-    expect(screen.getByRole("button", { name: "回到底部" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /滚动到底部$/u })).toBeInTheDocument();
   });
 
   it("renders long transcripts in 100-message batches", async () => {

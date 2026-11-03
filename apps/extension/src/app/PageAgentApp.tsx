@@ -106,6 +106,7 @@ import {
   dismissToast,
   type PageToast,
   pageToastForTransition,
+  resolvePageToastPlacement,
   ToastViewport,
   upsertToast,
 } from "../features/notifications/page-toasts";
@@ -949,6 +950,7 @@ export function PageAgentApp({
   }, []);
   const [previewArtifact, setPreviewArtifact] = useState<ResolvedArtifact>();
   const [pageToasts, setPageToasts] = useState<PageToast[]>([]);
+  const pageToastClock = useRef(new WeakMap<PageToast, number>());
   const [captureFrame, setCaptureFrame] = useState<ScreenshotFrame>();
   const [newConversationId] = useState<ConversationId>(() => createId("conversation"));
   const miniConversationId = session?.conversation.id ?? newConversationId;
@@ -3989,6 +3991,20 @@ export function PageAgentApp({
       </div>
     );
 
+  const toastPlacement = resolvePageToastPlacement(
+    (uiMode === "full" || expandedForApproval) && (open || closing),
+    uiMode === "mini" && !expandedForApproval && miniHudOpen,
+  );
+  const toastViewport = (
+    <ToastViewport
+      toasts={pageToasts}
+      onDismiss={dismissPageToast}
+      onClear={() => setPageToasts([])}
+      placement={toastPlacement}
+      clock={pageToastClock.current}
+    />
+  );
+
   return (
     <div ref={rootRef} className="wa-root wa-page-root">
       <style>{styles}</style>
@@ -4106,6 +4122,7 @@ export function PageAgentApp({
         >
           {editorHandoff.readOnly ? <div role="status">正在侧栏编辑</div> : null}
           <ChatShell
+            notificationSlot={toastPlacement === "page-panel" ? toastViewport : undefined}
             starterTemplates={starterTemplates}
             onSaveStarterTemplates={
               publicSettingsSource
@@ -5447,12 +5464,7 @@ export function PageAgentApp({
           }}
         />
       ) : null}
-      <ToastViewport
-        toasts={pageToasts}
-        onDismiss={dismissPageToast}
-        onClear={() => setPageToasts([])}
-        placement="page"
-      />
+      {toastPlacement !== "page-panel" ? toastViewport : null}
       <PageAgentFab
         position={launcher}
         status={launcherStatus}
