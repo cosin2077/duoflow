@@ -100,7 +100,7 @@ test("360px page toast stack uses dark tokens without horizontal overflow", asyn
   await capture(extension.page, "toast-360-dark.png");
 });
 
-test("options save toast remains fixed while the options document is scrolled", async ({
+test("options save toast remains fixed while the options body is scrolled", async ({
   extension,
 }) => {
   const options = await extension.openExtensionPage("options.html");
@@ -120,11 +120,12 @@ test("options save toast remains fixed while the options document is scrolled", 
         top: bounds.top,
         bottom: bounds.bottom,
         viewportHeight: innerHeight,
-        scrollY,
+        scrollTop:
+          (element.getRootNode() as ShadowRoot).querySelector(".wa-settings-body")?.scrollTop ?? 0,
       };
     });
     expect(geometry.position).toBe("fixed");
-    expect(geometry.scrollY).toBeGreaterThan(0);
+    expect(geometry.scrollTop).toBeGreaterThan(0);
     expect(geometry.top).toBeGreaterThanOrEqual(0);
     expect(geometry.bottom).toBeLessThanOrEqual(geometry.viewportHeight);
     await capture(options, "options-save-scrolled.png");
