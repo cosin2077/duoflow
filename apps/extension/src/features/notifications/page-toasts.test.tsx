@@ -27,14 +27,11 @@ describe("ToastViewport", () => {
     ["success", 3000],
     ["info", 4000],
     ["warning", 6000],
-  ] as const)("expires %s after %i ms even with an action", (kind, duration) => {
+  ] as const)("expires %s after %i ms without an action", (kind, duration) => {
     vi.useFakeTimers();
     const onDismiss = vi.fn();
     const { container } = render(
-      <ToastViewport
-        toasts={[{ id: kind, kind, title: kind, action: { label: "查看", onClick() {} } }]}
-        onDismiss={onDismiss}
-      />,
+      <ToastViewport toasts={[{ id: kind, kind, title: kind }]} onDismiss={onDismiss} />,
     );
     expect(container.querySelector(".wa-page-toast-progress")).not.toBeNull();
     act(() => vi.advanceTimersByTime(duration - 1));
@@ -43,6 +40,27 @@ describe("ToastViewport", () => {
     expect(container.querySelector(".is-leaving")).not.toBeNull();
     act(() => vi.advanceTimersByTime(300));
     expect(onDismiss).toHaveBeenCalledExactlyOnceWith(kind);
+  });
+
+  it("keeps a warning that carries an action resident, matching the baseline", () => {
+    vi.useFakeTimers();
+    const onDismiss = vi.fn();
+    const { container } = render(
+      <ToastViewport
+        toasts={[
+          {
+            id: "warning-action",
+            kind: "warning",
+            title: "需要确认",
+            action: { label: "确认", onClick() {} },
+          },
+        ]}
+        onDismiss={onDismiss}
+      />,
+    );
+    expect(container.querySelector(".wa-page-toast-progress")).toBeNull();
+    act(() => vi.advanceTimersByTime(60_000));
+    expect(onDismiss).not.toHaveBeenCalled();
   });
 
   it("does not expire loading notifications or focus them on arrival", () => {
@@ -490,5 +508,61 @@ describe("ToastViewport", () => {
     fireEvent.click(close);
     act(() => vi.advanceTimersByTime(300));
     expect(screen.getByRole("textbox", { name: "给 Agent 的指令" })).toHaveFocus();
+  });
+
+  it("shows a stable-id toast again after it was closed and re-sent", () => {
+    vi.useFakeTimers();
+    const onDismiss = vi.fn();
+    function Host() {
+      const [items, setItems] = useState<Toast[]>([
+        { id: "settings:invalid", kind: "error", title: "设置无效" },
+      ]);
+      return (
+        <>
+          <button
+            type="button"
+            onClick={() =>
+              setItems((current) =>
+                upsertToast(current, { id: "settings:invalid", kind: "error", title: "设置无效" }),
+              )
+            }
+          >
+            重新触发
+          </button>
+          <ToastViewport
+            toasts={items}
+            onDismiss={(id) => {
+              onDismiss(id);
+              setItems((current) => dismissToast(current, id));
+            }}
+          />
+        </>
+      );
+    }
+    render(<Host />);
+
+    fireEvent.click(screen.getByRole("button", { name: "关闭通知：设置无效" }));
+    act(() => vi.advanceTimersByTime(300));
+    expect(screen.queryByText("设置无效")).not.toBeInTheDocument();
+
+    // Same id, new event: it must render again rather than stay suppressed.
+    fireEvent.click(screen.getByRole("button", { name: "重新触发" }));
+    expect(screen.getByText("设置无效")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "关闭通知：设置无效" })).toBeInTheDocument();
+  });
+
+  it("keeps suppressing a still-listed toast after its exit finishes", () => {
+    vi.useFakeTimers();
+    function Host() {
+      const [items, setItems] = useState<Toast[]>([
+        { id: "stuck", kind: "error", title: "仍然在列表里" },
+      ]);
+      return <ToastViewport toasts={items} onDismiss={() => setItems((current) => current)} />;
+    }
+    const { container } = render(<Host />);
+    fireEvent.click(screen.getByRole("button", { name: "关闭通知：仍然在列表里" }));
+    act(() => vi.advanceTimersByTime(300));
+    // The data layer never removed it; it must not pop back into the stack.
+    expect(container.querySelector(".wa-page-toast")).toBeNull();
   });
 });

@@ -114,7 +114,15 @@ function ToastIcon({ kind }: { kind: Toast["kind"] }) {
 }
 
 function toastDuration(toast: Toast): number {
-  if (toast.persistent || toast.kind === "error" || toast.kind === "loading") return 0;
+  // A warning carrying an action is a decision request: it must survive until
+  // the user acts, so it stays resident like errors and loading rows.
+  if (
+    toast.persistent ||
+    toast.kind === "error" ||
+    toast.kind === "loading" ||
+    (toast.kind === "warning" && toast.action)
+  )
+    return 0;
   return Math.max(
     0,
     toast.durationMs ?? (toast.kind === "success" ? 3000 : toast.kind === "warning" ? 6000 : 4000),
@@ -157,6 +165,9 @@ function ToastItem({
       data-toast-key={toast.key}
       className={`wa-page-toast is-${toast.kind}${leaving ? " is-leaving" : ""}`}
       role={toast.kind === "error" || toast.kind === "warning" ? "alert" : "status"}
+      // role=alert already asserts its own live region; leaving it inheriting the
+      // polite viewport would announce the same message twice in some readers.
+      aria-live={toast.kind === "error" || toast.kind === "warning" ? "off" : undefined}
       aria-busy={toast.kind === "loading" ? true : undefined}
     >
       <span className={`wa-page-toast-icon${updating ? " is-updating" : ""}`}>
@@ -289,6 +300,8 @@ export function ToastViewport({
   const [rows, setRows] = useState(() => toasts.slice(-toastLimit));
   const [dismissed, setDismissed] = useState<Set<string>>(() => new Set());
   const dismissedRef = useRef(dismissed);
+  const toastsRef = useRef(toasts);
+  toastsRef.current = toasts;
   const dismissCallback = useRef(onDismiss);
   dismissCallback.current = onDismiss;
   const [clockRevision, setClockRevision] = useState(0);
@@ -299,6 +312,9 @@ export function ToastViewport({
   const mounted = rows.length > 0 || toasts.length > 0;
   // D4's bottom-right stack shares the launcher's default corner. Keep the
   // launcher reachable without changing its persisted drag position.
+  // Coupling note: ".wa-fab-anchor" and its "--wa-toast-fab-shift" variable are
+  // the contract with the page launcher (PageAgentFab). Renaming either class
+  // silently disables the avoidance, so both sides must move together.
   useLayoutEffect(() => {
     if (placement !== "page" || !mounted) return;
     const viewport = viewportRef.current;
@@ -417,6 +433,10 @@ export function ToastViewport({
         ? current
         : next;
     });
+    // Fold the countdown restart key into this dispatch so a changed toast set
+    // costs one commit instead of a second pass of its own.
+    if (desired.some((toast) => toastDuration(toast) > 0))
+      setClockRevision((current) => current + 1);
   }, [toasts, dismissed, rows]);
   useEffect(() => {
     if (!overflowing)
@@ -450,7 +470,6 @@ export function ToastViewport({
     for (const toast of entries) {
       if (!clock.has(toast)) clock.set(toast, toastDuration(toast));
     }
-    setClockRevision((current) => current + 1);
     if (paused) return;
     const started = performance.now();
     const timers = entries.map((toast) => ({
@@ -491,6 +510,18 @@ export function ToastViewport({
           ? focusOrigin.current
           : fallback)
       )?.focus();
+    }
+    // The exit is complete, so stop suppressing this id. Callers may reuse a
+    // stable id (e.g. settings:invalid) for a later event; keeping the id here
+    // would hide that new toast forever. Only drop it when the data layer has
+    // already removed it — a still-listed toast must stay suppressed, since
+    // self-healing while leaving would render it twice.
+    const stillListed = toastsRef.current.some((toast) => toast.id === id);
+    if (!stillListed && dismissedRef.current.has(id)) {
+      const next = new Set(dismissedRef.current);
+      next.delete(id);
+      dismissedRef.current = next;
+      setDismissed(next);
     }
     setRows((current) => current.filter((row) => row.id !== id));
   };
