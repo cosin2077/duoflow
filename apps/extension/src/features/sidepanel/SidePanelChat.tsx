@@ -1181,6 +1181,10 @@ export function SidePanelChat({
     drafts: draftController,
     onError: setError,
     transferredAway() {},
+    onReleased() {
+      // R7/P3: the page released the editor, so this surface types again without a handoff.
+      setStartingHandoff(false);
+    },
     async prepareIncoming(conversation, revision, signal) {
       const previousTab = targetRef.current;
       let previousSession = sessionRef.current;
@@ -1264,11 +1268,11 @@ export function SidePanelChat({
     selectBrowsedTab,
   ]);
 
-  const continueLabel = handoff.connectionLost
-    ? "在这里继续"
-    : handoff.readOnly
-      ? "在侧栏继续"
-      : "在页面继续";
+  // R7/P3: the follow card names the surface the user is looking at; the header action only
+  // exists on the owner and names where typing moves next. They must never share one label —
+  // a follower's only exit is the card.
+  const continueLabel = "在侧栏输入";
+  const transferLabel = "在页面输入";
   const continueElsewhere = () => {
     if (!source || editorStatus.current.busy || unavailablePageHint(targetRef.current?.url)) return;
     setStartingHandoff(true);
@@ -1281,6 +1285,8 @@ export function SidePanelChat({
       sessionRef.current = current;
       setSession(current);
       await draftController.flush(current.conversation.id);
+      // Read-only means the page owns typing, so "(在侧栏输入)" takes it back here; otherwise the
+      // side panel owns it and the action moves typing to the page.
       const owner = await handoff.transfer(current.run.id, handoff.readOnly ? "sidepanel" : "page");
       if (owner.surface === "page") {
         try {
@@ -1429,6 +1435,11 @@ export function SidePanelChat({
         {...(handoff.available && !pageUnavailableHint
           ? { continueLabel, onContinueElsewhere: continueElsewhere }
           : {})}
+        {...(handoff.available && !pageUnavailableHint && !handoff.readOnly
+          ? { transferLabel, onTransferElsewhere: continueElsewhere }
+          : {})}
+        editorPeerOnline={handoff.peerVisible}
+        {...(handoff.peerVisible ? { onFocusPeer: focusTarget } : {})}
         title={title}
         messages={session?.messages ?? []}
         status={session?.run.status ?? "created"}

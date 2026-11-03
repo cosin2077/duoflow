@@ -14,7 +14,7 @@ const markup = `<main class="wa-root wa-extension-shell is-chat">
 <nav class="wa-extension-nav">${["对话", "打开设置", "任务", "源码"].map(button).join("")}<div class="wa-sidepanel-actions-host"><div class="wa-header-actions">${["新建会话", "历史", "更多对话操作"].map((label) => `<div class="wa-action-menu">${button(label).replace("<button", '<button class="wa-header-button"')}</div>`).join("")}</div></div></nav>
 <div class="wa-extension-chat"><section class="wa-sidepanel-chat"><section class="wa-chat-shell is-sidepanel">
 <header class="wa-chat-header"><div class="wa-chat-identity"><h1><button>非常长的会话标题这是页面摘要这是页面摘要这是页面摘要</button></h1></div><button class="wa-target-chip"><span class="wa-target-label">very-long-domain.example.test</span><span role="img" aria-label="页面不可用"><svg width="12" height="12"></svg></span></button></header>
-<div class="wa-selection-context-bar">选中的上下文</div><div class="wa-editor-handoff-notice">与另一界面的草稿连接已断开</div>
+<div class="wa-selection-context-bar">选中的上下文</div><div class="wa-editor-handoff-notice">当前浏览页面与任务目标不同，请确认执行页面。</div>
 <div class="wa-message-scroll"><ol class="wa-message-list"><li>消息内容</li></ol></div>
 <div class="wa-chat-composer-slot"><form class="wa-composer"><div class="wa-composer-card">
 <ul class="wa-attachment-tray">${Array.from({ length: 8 }, (_, i) => `<li><img width="40" height="40" alt="图片${i}" src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg'/%3E"><span>很长的图片附件名称${i}.png</span><button aria-label="移除附件 ${i}">×</button></li>`).join("")}</ul>

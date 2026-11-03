@@ -34,6 +34,8 @@ export const EditorClientMessageSchema = z.discriminatedUnion("type", [
     .object({ type: z.literal("select"), requestId: id, runId: RunIdSchema, editing: z.boolean() })
     .strict(),
   z.object({ type: z.literal("clear") }).strict(),
+  // R7/P3: this surface stopped showing the conversation, so its editor lock must go.
+  z.object({ type: z.literal("release"), conversationId: ConversationIdSchema }).strict(),
   z
     .object({
       type: z.literal("transfer"),
@@ -65,6 +67,17 @@ export const EditorServerMessageSchema = z.discriminatedUnion("type", [
     })
     .strict(),
   z.object({ type: z.literal("owner"), owner: EditorOwnerSchema }).strict(),
+  // R7/P3: which surfaces are currently connected and showing this conversation. The owner
+  // uses it for the "sync viewer" chip; a released conversation means the owner surface went
+  // away and the remaining surface may type again.
+  z
+    .object({
+      type: z.literal("presence"),
+      conversationId: ConversationIdSchema,
+      surfaces: z.array(z.enum(["page", "sidepanel"])).max(2),
+    })
+    .strict(),
+  z.object({ type: z.literal("released"), conversationId: ConversationIdSchema }).strict(),
   z
     .object({
       type: z.literal("prepare"),

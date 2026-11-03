@@ -17,6 +17,10 @@ export interface EditorClientCallbacks {
    */
   reconnecting?(): void;
   ownerChanged(owner: EditorOwner): void;
+  /** Surfaces still showing this conversation (R7/P3 sync-viewer chip on the owner). */
+  presence?(conversationId: string, surfaces: EditorSurface[]): void;
+  /** The owner's surface closed, so this surface may type without a manual handoff. */
+  released?(conversationId: string): void;
   prepare(
     id: string,
     phase: "outgoing" | "incoming",
@@ -30,6 +34,8 @@ export interface EditorClientCallbacks {
 export interface EditorHandoffClient {
   select(runId: AgentRun["id"], editing: boolean): Promise<EditorOwner | undefined>;
   clear(): void;
+  /** R7/P3: this surface stopped showing the conversation, so its editor lock must go. */
+  release?(conversationId: string): void;
   transfer(runId: AgentRun["id"], target: EditorSurface): Promise<EditorOwner | undefined>;
   /** Retry the background port immediately instead of waiting out the reconnect delay. */
   reconnect(): void;
@@ -125,6 +131,10 @@ export function connectEditorHandoff(options: {
       } else if (value.type === "owner") {
         preparations.delete(value.owner.transferId);
         options.callbacks.ownerChanged(value.owner);
+      } else if (value.type === "presence") {
+        options.callbacks.presence?.(value.conversationId, value.surfaces);
+      } else if (value.type === "released") {
+        options.callbacks.released?.(value.conversationId);
       } else if (value.type === "result") {
         const request = requests.get(value.requestId);
         if (!request) return;
@@ -243,6 +253,9 @@ export function connectEditorHandoff(options: {
     select: (runId, editing) => request({ type: "select", runId, editing }),
     clear() {
       if (ready && port) port.postMessage({ type: "clear" });
+    },
+    release(conversationId) {
+      if (ready && port) port.postMessage({ type: "release", conversationId });
     },
     transfer: (runId, target) => request({ type: "transfer", runId, target }),
     reconnect() {
