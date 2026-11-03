@@ -2,17 +2,38 @@
   position: fixed;
   inset: 0;
   pointer-events: none;
-  z-index: var(--wa-z-page-root);
+  z-index: var(--wa-z-page-panel);
   font-family: var(--wa-font-body);
   color: var(--wa-ink);
 }
 [data-mini-hud] > * {
   pointer-events: auto;
+  animation: wa-mini-surface-enter 160ms var(--wa-ease-out) both;
+}
+[data-mini-hud][data-exiting] > * {
+  pointer-events: none;
+  animation: wa-mini-surface-exit 160ms var(--wa-ease-out) both;
+}
+@keyframes wa-mini-surface-enter {
+  from {
+    opacity: 0;
+    transform: scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+@keyframes wa-mini-surface-exit {
+  to {
+    opacity: 0;
+    transform: scale(0.98);
+  }
 }
 .mini-answer {
   position: fixed;
   box-sizing: border-box;
-  width: min(var(--mini-hud-width, 360px), calc(100vw - 32px));
+  width: min(var(--mini-hud-width, 500px), calc(100vw - 32px));
   max-height: 40vh;
   overflow-y: auto;
   padding: var(--wa-md);
@@ -72,12 +93,12 @@
   container-type: inline-size;
   position: fixed;
   box-sizing: border-box;
-  width: min(var(--mini-hud-width, 360px), calc(100vw - 32px));
-  min-height: 54px;
+  width: min(var(--mini-hud-width, 500px), calc(100vw - 32px));
+  min-height: 44px;
   display: flex;
   align-items: center;
-  gap: 7px;
-  padding: 7px 9px;
+  gap: 4px;
+  padding: 4px 8px;
   border: 1px solid var(--wa-line);
   border-radius: var(--wa-radius-pill);
   background: var(--wa-paper-raised);
@@ -151,7 +172,7 @@
 .mini-input {
   flex: 1;
   min-width: 0;
-  min-height: 38px;
+  min-height: 32px;
   max-height: 120px;
   resize: none;
   border: 0;
@@ -159,7 +180,7 @@
   color: inherit;
   font: inherit;
   line-height: 1.5;
-  padding: var(--wa-sm) var(--wa-xs);
+  padding: 5px var(--wa-xs);
 }
 .mini-input:focus {
   outline: none;
@@ -185,9 +206,13 @@
 }
 .mini-action {
   width: 34px;
+  padding: 0;
   border: 1px solid transparent;
   background: transparent;
   color: var(--wa-ink-soft);
+}
+.mini-action svg {
+  flex: none;
 }
 .mini-action:hover {
   border-color: var(--wa-line);
@@ -230,6 +255,9 @@
   }
 }
 @media (prefers-reduced-motion: reduce) {
+  [data-mini-hud] > * {
+    animation: none !important;
+  }
   .mini-composer {
     transition: none;
   }

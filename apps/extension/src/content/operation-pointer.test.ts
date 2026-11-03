@@ -289,6 +289,34 @@ describe("Agent operation pointer", () => {
     }
   });
 
+  it("hides the independent status when a page maximum leaves no safe gutter, then restores it", () => {
+    const host = document.createElement("div");
+    host.setAttribute("data-web-assist-root", "");
+    const panel = document.createElement("div");
+    panel.className = "wa-page-panel";
+    host.attachShadow({ mode: "open" }).append(panel);
+    document.body.append(host);
+    vi.spyOn(panel, "getBoundingClientRect").mockReturnValue(
+      new DOMRect(8, 8, window.innerWidth - 16, window.innerHeight - 16),
+    );
+    const pointer = createAgentOperationPointer({ document, window, reducedMotion: true });
+    const status = pointer.root.shadowRoot?.querySelector<HTMLElement>(
+      ".wa-agent-operation-pointer__status",
+    );
+    if (!status) throw new Error("pointer status missing");
+    vi.spyOn(status, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 190, 32));
+    try {
+      pointer.moveTo(24, 24);
+      expect(status.style.visibility).toBe("hidden");
+      panel.remove();
+      pointer.moveTo(24, 24);
+      expect(status.style.visibility).toBe("inherit");
+    } finally {
+      pointer.dispose();
+      host.remove();
+    }
+  });
+
   it("keeps the cursor beside a followed top-left element instead of relocating it", () => {
     const target = document.createElement("button");
     target.textContent = "顶栏链接";

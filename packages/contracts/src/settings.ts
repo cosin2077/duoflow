@@ -24,6 +24,7 @@ const ScreenPointSchema = z
 export const PageLayoutSettingsSchema = z
   .object({
     launcher: ScreenPointSchema.optional(),
+    pageAgentPanelMode: z.enum(["mini", "window", "max"]).optional(),
     miniHud: z
       .object({
         left: z.number().finite().nonnegative(),
@@ -123,6 +124,7 @@ export const AgentBehaviorSettingsSchema = z
 export const ShortcutSettingsSchema = z
   .object({
     panel: ShortcutSchema.default("a"),
+    maximizePanel: ShortcutSchema.default("alt+shift+m"),
     translate: ShortcutSchema.default("alt+t"),
     highlight: ShortcutSchema.default("alt+y"),
     note: ShortcutSchema.default("alt+n"),
@@ -330,6 +332,7 @@ export const SettingsSnapshotSchema = z
     }),
     shortcuts: ShortcutSettingsSchema.default({
       panel: "a",
+      maximizePanel: "alt+shift+m",
       translate: "alt+t",
       highlight: "alt+y",
       note: "alt+n",

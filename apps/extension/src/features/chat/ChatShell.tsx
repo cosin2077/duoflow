@@ -439,7 +439,7 @@ export function ChatShell({
       : undefined;
   const sidepanel = variant === "sidepanel";
   const actionsHost = useContext(SidePanelActionsContext);
-  const displayTitle = sidepanel ? displayConversationTitle(title) : title;
+  const displayTitle = displayConversationTitle(title);
   const newConversationButton = (
     <button
       type="button"
@@ -616,6 +616,25 @@ export function ChatShell({
           </button>
         ) : null}
       </ActionMenu>
+      {!sidepanel && onSwitchToMiniHud ? (
+        <button
+          type="button"
+          className="wa-header-button"
+          aria-label="收起为迷你条"
+          title="收起为迷你条"
+          onClick={onSwitchToMiniHud}
+        >
+          <svg
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="2"
+            aria-hidden="true"
+          >
+            <path d="M5 12h14" />
+          </svg>
+        </button>
+      ) : null}
       {!sidepanel && onToggleMaximized ? (
         <button
           type="button"
@@ -659,6 +678,7 @@ export function ChatShell({
         const target = event.target as HTMLElement;
         const innerDialog = target.closest("[role='dialog'],[role='menu'],[role='listbox']");
         if (innerDialog && !innerDialog.classList.contains("wa-page-panel")) return;
+        if (maximized) return;
         if (target instanceof HTMLTextAreaElement || target instanceof HTMLInputElement) {
           if (target.value) {
             target.blur();
@@ -682,10 +702,19 @@ export function ChatShell({
           onPointerDown={onSheetDrag}
         />
       ) : null}
+      {/* biome-ignore lint/a11y/noStaticElementInteractions: title-bar gesture supplements the accessible maximize button and shortcut. */}
       <header
         className="wa-chat-header"
         hidden={sidepanel && providerNotConfigured ? true : undefined}
         onPointerDown={sidepanel ? undefined : onHeaderPointerDown}
+        onDoubleClick={
+          sidepanel
+            ? undefined
+            : (event) => {
+                if ((event.target as Element).closest("button, input, textarea, a")) return;
+                onToggleMaximized?.();
+              }
+        }
       >
         <div className="wa-chat-identity">
           {!sidepanel ? (

@@ -1265,6 +1265,7 @@ describe("SettingsStore", () => {
 
     await settings.saveDomain("shortcuts", {
       panel: "ctrl+shift+x",
+      maximizePanel: "alt+shift+m",
       translate: "alt+a",
       highlight: "alt+y",
       note: "ctrl+n",
@@ -1306,6 +1307,7 @@ describe("SettingsStore", () => {
       }),
       settings.saveDomain("shortcuts", {
         panel: "ctrl+shift+x",
+        maximizePanel: "alt+shift+m",
         translate: "alt+a",
         highlight: "alt+y",
         note: "ctrl+n",
