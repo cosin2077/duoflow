@@ -1093,6 +1093,13 @@ input:focus-visible,
   border-top: 1px solid var(--wa-settings-line);
   padding-top: var(--wa-md);
 }
+/* First group only: it sits directly under the sticky discovery, whose
+   bottom border already draws the rule above it. Without this, 基础 gets
+   two parallel dividers (discovery bottom + group top). */
+.wa-settings-flow > .wa-settings-group:first-child {
+  margin-top: 0;
+  border-top: 0;
+}
 .wa-settings-group[hidden] {
   display: none;
 }
@@ -4335,6 +4342,110 @@ input:focus-visible,
   flex: none;
   border-bottom: 0;
   padding-bottom: 0;
+}
+/* Full settings page: master on/off card, redesigned as a status card instead
+   of a bare row. Scoped to .wa-settings-options so the side panel layout is
+   untouched. */
+.wa-settings-options .wa-extension-master-card {
+  /* Body top padding is 0 and this card is the first flex child, so without
+     this it touches the save strip above it. 16px matches the card inner
+     padding and gives it breathing room against that strip. */
+  margin-top: var(--wa-lg);
+}
+.wa-settings-options .wa-extension-master-card[data-enabled="true"] {
+  border-color: #d9d4ff;
+  background: linear-gradient(135deg, #f5f4ff 0%, #eef2ff 100%);
+  box-shadow: 0 1px 2px rgb(87 71 238 / 8%), 0 8px 24px rgb(87 71 238 / 8%);
+}
+.wa-settings-options .wa-extension-master-card[data-enabled="false"] {
+  background: #f8f9fc;
+}
+.wa-settings-options .wa-extension-master {
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: 14px;
+  align-items: center;
+  padding: 16px 18px;
+}
+.wa-extension-master-mark {
+  position: relative;
+  display: grid;
+  width: 40px;
+  height: 40px;
+  flex: none;
+  place-items: center;
+  border-radius: 12px;
+  color: #fff;
+  background: linear-gradient(135deg, #5747ee 0%, #7c6cff 100%);
+  box-shadow: 0 4px 12px rgb(87 71 238 / 25%);
+}
+.wa-extension-master-mark svg {
+  width: 20px;
+  height: 20px;
+}
+.wa-extension-master-mark::after {
+  position: absolute;
+  right: -2px;
+  bottom: -2px;
+  width: 11px;
+  height: 11px;
+  border: 2px solid #fff;
+  border-radius: 50%;
+  background: #22c55e;
+  content: "";
+}
+.wa-extension-master[data-enabled="false"] .wa-extension-master-mark {
+  background: linear-gradient(135deg, #8a8fa3 0%, #a7adc0 100%);
+  box-shadow: none;
+}
+.wa-extension-master[data-enabled="false"] .wa-extension-master-mark::after {
+  background: #9aa0b0;
+}
+.wa-settings-options .wa-extension-master .wa-capability-copy > span {
+  color: var(--wa-settings-muted);
+  font-size: 12px;
+  line-height: 1.6;
+}
+.wa-extension-master-status {
+  display: inline-flex;
+  align-items: center;
+  margin-left: 8px;
+  padding: 2px 8px;
+  border-radius: var(--wa-radius-pill);
+  background: #dcfce7;
+  color: #15803d;
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1.5;
+  vertical-align: middle;
+}
+.wa-extension-master[data-enabled="false"] .wa-extension-master-status {
+  background: #eef0f4;
+  color: #6b7280;
+}
+.wa-settings-options .wa-extension-master .wa-switch {
+  width: 52px;
+  height: 36px;
+}
+.wa-settings-options .wa-extension-master .wa-switch input {
+  width: 52px;
+  height: 36px;
+}
+.wa-settings-options .wa-extension-master .wa-switch-track {
+  width: 48px;
+  height: 26px;
+}
+.wa-settings-options .wa-extension-master .wa-switch-track::after {
+  top: 3px;
+  left: 3px;
+  width: 20px;
+  height: 20px;
+  box-shadow: 0 1px 3px rgb(0 0 0 / 25%);
+}
+.wa-settings-options .wa-extension-master .wa-switch input:checked + .wa-switch-track::after {
+  transform: translateX(22px);
+}
+.wa-settings-options .wa-extension-master .wa-switch:hover .wa-switch-track {
+  filter: brightness(0.97);
 }
 .wa-settings-sidepanel .wa-extension-master {
   align-items: center;
