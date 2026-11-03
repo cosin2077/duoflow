@@ -4,7 +4,7 @@ import { stopExtensionWorkerWithoutNavigating } from "./fixtures/worker-lifecycl
 
 async function readConsole(extension: ExtensionHarness, expected: string) {
   await extension.page
-    .getByRole("textbox", { name: "给 Agent 的指令" })
+    .getByRole("combobox", { name: "给 Agent 的指令" })
     .fill("CONSOLE_LOG_CAPTURE");
   await extension.page.getByRole("button", { name: "发送指令" }).click();
   await expect
@@ -81,7 +81,7 @@ test("retains page console history across actual Worker restarts and respects cl
     marker,
   );
 
-  await extension.page.getByRole("textbox", { name: "给 Agent 的指令" }).fill("CONSOLE_LOG_CLEAR");
+  await extension.page.getByRole("combobox", { name: "给 Agent 的指令" }).fill("CONSOLE_LOG_CLEAR");
   await extension.page.getByRole("button", { name: "发送指令" }).click();
   await expect
     .poll(

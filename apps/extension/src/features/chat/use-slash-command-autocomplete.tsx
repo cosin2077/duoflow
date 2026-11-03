@@ -1,123 +1,264 @@
-import type { KeyboardEvent } from "react";
-import { useEffect, useState } from "react";
-
+import {
+  type KeyboardEvent,
+  type RefObject,
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import { COMPOSER_SLASH_COMMANDS, type ComposerSlashCommand } from "./slash-commands";
 
 export function useSlashCommandAutocomplete(
   value: string,
-  onComplete: (command: ComposerSlashCommand) => void,
-  options: { running?: boolean } = {},
+  onComplete: (command: ComposerSlashCommand, name: string, execute: boolean) => void,
+  options: {
+    running?: boolean;
+    disabled?: boolean;
+    inputRef?: RefObject<HTMLTextAreaElement | null>;
+  } = {},
 ) {
-  const [selectedIndex, setSelectedIndex] = useState(0);
-  const [previewIndex, setPreviewIndex] = useState<number>();
+  const listId = `wa-slash-list-${useId()}`;
+  const [activeIndex, setActiveIndex] = useState(0);
   const [dismissedValue, setDismissedValue] = useState<string>();
-  const query = /^\/([a-z0-9-]*)$/iu.exec(value.trim())?.[1]?.toLowerCase();
-  const exactCommand = query
-    ? COMPOSER_SLASH_COMMANDS.find(
+  const [composing, setComposing] = useState(false);
+  const [selection, setSelection] = useState({ value, start: value.length, end: value.length });
+  const ghostRef = useRef<HTMLDivElement>(null);
+  const listRef = useRef<HTMLDivElement>(null);
+  // React's select plugin cannot reliably see the focused textarea inside a shadow root.
+  // Native selection events also cover mouse selections and programmatic caret restoration.
+  useEffect(() => {
+    const input = options.inputRef?.current;
+    if (!input) return;
+    const sync = () =>
+      setSelection((previous) => {
+        const next = { value: input.value, start: input.selectionStart, end: input.selectionEnd };
+        return previous.value === next.value &&
+          previous.start === next.start &&
+          previous.end === next.end
+          ? previous
+          : next;
+      });
+    for (const event of ["select", "selectionchange", "keyup", "pointerup"])
+      input.addEventListener(event, sync);
+    return () => {
+      for (const event of ["select", "selectionchange", "keyup", "pointerup"])
+        input.removeEventListener(event, sync);
+    };
+  }, [options.inputRef]);
+  const start = selection.value === value ? selection.start : value.length;
+  const end = selection.value === value ? selection.end : value.length;
+  const beforeCursor = value.slice(0, start);
+  const query = /^\/([a-z0-9-]*)$/iu.exec(beforeCursor)?.[1]?.toLowerCase();
+  const visibleCommands = COMPOSER_SLASH_COMMANDS.filter(
+    (command) => !command.runningOnly || options.running,
+  );
+  const argumentMatch = /^\/([a-z0-9-]+)\s/iu.exec(value);
+  const argumentCommand = argumentMatch
+    ? visibleCommands.find(
         (command) =>
-          command.name.slice(1).toLowerCase() === query ||
-          command.aliases?.some((alias) => alias.slice(1).toLowerCase() === query),
+          command.acceptsArgs &&
+          [command.name, ...(command.aliases ?? [])].some(
+            (name) => name.slice(1) === argumentMatch[1]?.toLowerCase(),
+          ),
       )
     : undefined;
+  const menuOpen =
+    !options.disabled &&
+    !composing &&
+    dismissedValue !== value &&
+    (query !== undefined || argumentCommand !== undefined);
   const suggestions =
-    query !== undefined && !exactCommand && dismissedValue !== value
-      ? COMPOSER_SLASH_COMMANDS.filter(
-          (command) =>
-            (command.action !== "stop" || options.running) &&
-            [command.name, ...(command.aliases ?? [])].some((name) =>
-              name.slice(1).toLowerCase().startsWith(query),
-            ),
-        )
+    query !== undefined
+      ? visibleCommands.flatMap((command) => {
+          const name = [command.name, ...(command.aliases ?? [])].find((name) =>
+            name.slice(1).toLowerCase().startsWith(query),
+          );
+          return name ? [{ command, name }] : [];
+        })
       : [];
-  const menuOpen = query !== undefined && !exactCommand && dismissedValue !== value;
-
+  const selectedIndex = Math.min(activeIndex, Math.max(0, suggestions.length - 1));
+  const selected = suggestions[selectedIndex];
+  // biome-ignore lint/correctness/useExhaustiveDependencies: A new query starts at the first row.
+  useEffect(() => setActiveIndex(0), [query, options.running]);
   useEffect(() => {
-    setSelectedIndex(0);
-    setPreviewIndex(undefined);
-    if (dismissedValue !== value) setDismissedValue(undefined);
-  }, [dismissedValue, value]);
+    const list = listRef.current;
+    const row = list?.children[selectedIndex];
+    if (!(row instanceof HTMLElement) || !list) return;
+    if (row.offsetTop < list.scrollTop) list.scrollTop = row.offsetTop;
+    else if (row.offsetTop + row.offsetHeight > list.scrollTop + list.clientHeight)
+      list.scrollTop = row.offsetTop + row.offsetHeight - list.clientHeight;
+  }, [selectedIndex]);
 
+  const ghostVisible =
+    menuOpen && selected && query !== undefined && start === value.length && end === start;
+  // Copy actual textarea metrics, including the larger in-page HUD typography.
+  useLayoutEffect(() => {
+    if (!ghostVisible) return;
+    const input = options.inputRef?.current;
+    const ghost = ghostRef.current;
+    if (!input || !ghost) return;
+    const sync = () => {
+      const computed = getComputedStyle(input);
+      for (const property of [
+        "font",
+        "font-family",
+        "font-size",
+        "font-weight",
+        "font-style",
+        "font-variant",
+        "font-stretch",
+        "letter-spacing",
+        "padding",
+        "line-height",
+        "text-indent",
+        "word-spacing",
+        "border-width",
+        "box-sizing",
+        "text-transform",
+        "tab-size",
+      ])
+        ghost.style.setProperty(property, computed.getPropertyValue(property));
+      ghost.scrollTop = input.scrollTop;
+      ghost.scrollLeft = input.scrollLeft;
+    };
+    sync();
+    const observer = typeof ResizeObserver === "undefined" ? undefined : new ResizeObserver(sync);
+    observer?.observe(input);
+    input.addEventListener("scroll", sync);
+    return () => {
+      observer?.disconnect();
+      input.removeEventListener("scroll", sync);
+    };
+  }, [options.inputRef, ghostVisible]);
+
+  const complete = (execute: boolean) => {
+    if (!selected) return;
+    setDismissedValue(value);
+    onComplete(selected.command, selected.name, execute);
+  };
   const onKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
-    if (event.nativeEvent.isComposing) return;
-    if (
-      suggestions.length === 0 &&
-      event.key === "Tab" &&
-      !event.shiftKey &&
-      exactCommand?.acceptsArgs &&
-      !/\s$/u.test(value)
-    ) {
-      event.preventDefault();
-      onComplete(exactCommand);
-      return;
-    }
-    if (suggestions.length === 0) {
-      if (menuOpen && event.key === "Escape") {
-        event.preventDefault();
-        setDismissedValue(value);
-      }
-      return;
-    }
+    if (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229 || composing) return;
+    if (!menuOpen) return;
     if (event.key === "Escape") {
       event.preventDefault();
+      event.stopPropagation();
       setDismissedValue(value);
       return;
     }
+    if (!selected) return;
     if (event.key === "ArrowDown" || event.key === "ArrowUp") {
       event.preventDefault();
-      setPreviewIndex(undefined);
       const direction = event.key === "ArrowDown" ? 1 : -1;
-      setSelectedIndex((index) => (index + direction + suggestions.length) % suggestions.length);
-      return;
-    }
-    if (
-      event.key === "Tab" ||
-      (event.key === "ArrowRight" && event.currentTarget.selectionEnd === value.length) ||
-      (event.key === "Enter" && !event.shiftKey)
+      setActiveIndex((selectedIndex + direction + suggestions.length) % suggestions.length);
+    } else if (
+      (event.key === "Tab" && !event.shiftKey) ||
+      (event.key === "ArrowRight" &&
+        event.currentTarget.selectionStart === value.length &&
+        event.currentTarget.selectionEnd === value.length) ||
+      (event.key === "Enter" && !event.shiftKey && !event.ctrlKey && !event.metaKey)
     ) {
       event.preventDefault();
-      const command = suggestions[selectedIndex] ?? suggestions[0];
-      if (command) onComplete(command);
+      complete(event.key === "Enter");
     }
   };
-
   const menu = menuOpen ? (
-    <div className="wa-command-suggestions" role="listbox" aria-label="斜杠命令建议">
-      {suggestions.length ? (
-        suggestions.map((command, index) => (
-          <button
-            key={command.name}
-            type="button"
-            role="option"
-            aria-selected={index === selectedIndex}
-            onMouseEnter={() => setPreviewIndex(index)}
-            onMouseLeave={() => setPreviewIndex(undefined)}
-            onMouseDown={(event) => event.preventDefault()}
-            onClick={() => onComplete(command)}
-          >
-            <span>
-              {command.name}
-              {command.usage ? ` ${command.usage}` : ""}
-            </span>
-            <small>{command.description}</small>
-          </button>
-        ))
+    <div className="wa-slash">
+      {argumentCommand && query === undefined ? (
+        <div id={`${listId}-arguments`} className="wa-slash-argument" role="note">
+          <div>
+            {argumentCommand.name} {argumentCommand.usage}
+          </div>
+          <p>{argumentCommand.description}</p>
+        </div>
       ) : (
-        <div className="wa-command-empty">没有匹配的命令 · ↵ 作为普通消息发送</div>
+        <>
+          <div
+            ref={listRef}
+            id={listId}
+            className={`wa-slash-list${suggestions.length > 8 ? " is-scrollable" : ""}`}
+            role="listbox"
+            aria-label="斜杠命令"
+          >
+            {suggestions.map(({ command, name }, index) => (
+              <button
+                key={command.name}
+                id={`${listId}-${index}`}
+                type="button"
+                className="wa-slash-opt"
+                role="option"
+                tabIndex={-1}
+                aria-selected={index === selectedIndex}
+                onPointerMove={() => setActiveIndex(index)}
+                onMouseDown={(event) => event.preventDefault()}
+                onClick={() => onComplete(command, name, false)}
+              >
+                <span className="wa-slash-name">
+                  <span>
+                    <mark>
+                      {command.name.slice(0, name === command.name ? 1 + (query?.length ?? 0) : 1)}
+                    </mark>
+                    {command.name.slice(name === command.name ? 1 + (query?.length ?? 0) : 1)}
+                  </span>
+                  {name !== command.name ? (
+                    <span className="wa-slash-alias">别名 {name}</span>
+                  ) : null}
+                </span>
+                <span className="wa-slash-description">{command.description}</span>
+              </button>
+            ))}
+          </div>
+          {suggestions.length ? (
+            <div className="wa-slash-footer">
+              <kbd>↑</kbd>
+              <kbd>↓</kbd>选择
+              <span className="wa-slash-separator" aria-hidden="true" />
+              <kbd>↵</kbd>确认
+              <span className="wa-slash-separator" aria-hidden="true" />
+              <kbd>esc</kbd>关闭
+              <span className="wa-slash-count" aria-live="polite">
+                {suggestions.length} 个命令
+              </span>
+            </div>
+          ) : (
+            <div className="wa-slash-empty">
+              <span>没有匹配的命令</span>
+              <span>↵ 作为普通消息发送</span>
+            </div>
+          )}
+        </>
       )}
-      {suggestions.length > 0 ? (
-        <div className="wa-command-footer">↑↓ 选择 · ↵ 确认 · Esc 关闭</div>
-      ) : null}
     </div>
   ) : null;
-
-  const ghostCommand = suggestions[previewIndex ?? selectedIndex] ?? suggestions[0];
-  const ghost =
-    ghostCommand && query !== undefined ? (
-      <div className="wa-composer-ghost" aria-hidden="true">
-        <span>{value}</span>
-        <span>{ghostCommand.name.slice(query.length)}</span>
-      </div>
-    ) : null;
-
-  return { menu, ghost, onKeyDown };
+  const ghost = ghostVisible ? (
+    <div ref={ghostRef} className="wa-composer-ghost" aria-hidden="true">
+      <span className="spacer">{value}</span>
+      <span className="rest">{selected.name.slice(1 + query.length)}</span>
+    </div>
+  ) : null;
+  return {
+    menu,
+    ghost,
+    onKeyDown,
+    composing,
+    inputProps: {
+      role: "combobox" as const,
+      "aria-autocomplete": "list" as const,
+      "aria-expanded": Boolean(menuOpen),
+      "aria-controls": menuOpen
+        ? query !== undefined
+          ? listId
+          : `${listId}-arguments`
+        : undefined,
+      "aria-activedescendant": menuOpen && selected ? `${listId}-${selectedIndex}` : undefined,
+      onSelect: (event: { currentTarget: HTMLTextAreaElement }) =>
+        setSelection({
+          value: event.currentTarget.value,
+          start: event.currentTarget.selectionStart,
+          end: event.currentTarget.selectionEnd,
+        }),
+      onCompositionStart: () => setComposing(true),
+      onCompositionEnd: () => setComposing(false),
+    },
+  };
 }

@@ -17,7 +17,7 @@ import { WEB_ASSIST_VERSION } from "../../src/version";
 import { assertExtensionBuild } from "./extension-build";
 import { ProviderFixtureServer } from "./provider-server";
 
-const EXTENSION_PATH = resolve(".output/chrome-mv3");
+const EXTENSION_PATH = resolve(process.env.WEB_ASSIST_E2E_EXTENSION_PATH ?? ".output/chrome-mv3");
 const COMPANION_INSTALLER = resolve("../../scripts/install-companion.mjs");
 const COMPANION_BUNDLE = resolve("../companion/dist/index.js");
 const execFileAsync = promisify(execFile);

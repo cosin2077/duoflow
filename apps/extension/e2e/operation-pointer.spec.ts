@@ -29,7 +29,7 @@ test("syncs Main streaming and terminal status, while only a trusted explicit pa
 }) => {
   const pointer = extension.page.locator("#webassist-agent-pointer");
   await extension.page.getByRole("button", { name: "打开 Web Assist" }).click();
-  await extension.page.getByRole("textbox", { name: "给 Agent 的指令" }).fill("POINTER_MAIN");
+  await extension.page.getByRole("combobox", { name: "给 Agent 的指令" }).fill("POINTER_MAIN");
   await extension.page.getByRole("button", { name: "发送指令" }).click();
   await expect(pointer).toHaveAttribute("data-agent-phase", "streaming");
   const runId = await pointer.getAttribute("data-run-id");
@@ -56,7 +56,7 @@ test("follows a Main conversation switch while another run remains active", asyn
 }) => {
   const pointer = extension.page.locator("#webassist-agent-pointer");
   await extension.page.getByRole("button", { name: "打开 Web Assist" }).click();
-  await extension.page.getByRole("textbox", { name: "给 Agent 的指令" }).fill("POINTER_FIRST");
+  await extension.page.getByRole("combobox", { name: "给 Agent 的指令" }).fill("POINTER_FIRST");
   await extension.page.getByRole("button", { name: "发送指令" }).click();
   await expect(pointer).toHaveAttribute("data-agent-phase", "streaming");
   const first = await pointer.getAttribute("data-run-id");
@@ -64,7 +64,7 @@ test("follows a Main conversation switch while another run remains active", asyn
   await expect(pointer).toHaveAttribute("data-agent-phase", "idle");
   expect(await pointer.getAttribute("data-run-id")).not.toBe(first);
   expect(providerServer.streamCloses.get("POINTER_FIRST") ?? 0).toBe(0);
-  await extension.page.getByRole("textbox", { name: "给 Agent 的指令" }).fill("POINTER_SECOND");
+  await extension.page.getByRole("combobox", { name: "给 Agent 的指令" }).fill("POINTER_SECOND");
   await extension.page.getByRole("button", { name: "发送指令" }).click();
   await expect(pointer).toHaveAttribute("data-agent-phase", "streaming");
   const second = await pointer.getAttribute("data-run-id");
@@ -83,7 +83,7 @@ test("uses Inline ownership and returns to Main when Inline closes, without stop
   await selectText(extension.page);
   await extension.page.getByRole("button", { name: "问 Agent" }).click();
   const inline = extension.page.getByRole("dialog", { name: "Inline Agent" });
-  await inline.getByRole("textbox", { name: "围绕选区提问" }).fill("POINTER_INLINE");
+  await inline.getByRole("combobox", { name: "围绕选区提问" }).fill("POINTER_INLINE");
   await inline.getByRole("button", { name: "发送 Inline 问题" }).click();
   const pointer = extension.page.locator("#webassist-agent-pointer");
   await expect(pointer).toHaveAttribute("data-surface", "inline");
@@ -108,7 +108,7 @@ test("lets a user undo hiding, then persists the preference and restores it when
   const pointer = extension.page.locator("#webassist-agent-pointer");
   await expect(pointer).not.toHaveClass(/is-visible/);
   await extension.page.getByRole("button", { name: "打开 Web Assist" }).click();
-  await extension.page.getByRole("textbox", { name: "给 Agent 的指令" }).fill("POINTER_HIDE");
+  await extension.page.getByRole("combobox", { name: "给 Agent 的指令" }).fill("POINTER_HIDE");
   await extension.page.getByRole("button", { name: "发送指令" }).click();
   await expect(pointer).toHaveClass(/is-visible/);
   await pointer.locator(".wa-agent-operation-pointer__status").hover();
@@ -221,7 +221,7 @@ test("keeps edge controls visible through resize and accepts a trusted pause", a
     expect(bounds.y + bounds.height).toBeLessThanOrEqual(900);
   }
   await extension.page.getByRole("button", { name: "打开 Web Assist" }).click();
-  await extension.page.getByRole("textbox", { name: "给 Agent 的指令" }).fill("POINTER_EDGE");
+  await extension.page.getByRole("combobox", { name: "给 Agent 的指令" }).fill("POINTER_EDGE");
   await extension.page.getByRole("button", { name: "发送指令" }).click();
   await expect(pointer).toHaveAttribute("data-agent-phase", "streaming");
   await extension.page.setViewportSize({ width: 600, height: 500 });

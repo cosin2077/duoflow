@@ -55,7 +55,7 @@ test("creates, reads and calls a saved function in one run with version-bound ap
     await extension.page.goto(`${providerServer.primaryUrl}/basic`);
     await extension.page.getByRole("button", { name: "打开 Web Assist" }).click();
     await extension.page
-      .getByRole("textbox", { name: "给 Agent 的指令" })
+      .getByRole("combobox", { name: "给 Agent 的指令" })
       .fill("CALLABLE_SAME_RUN");
     await extension.page.getByRole("button", { name: "发送指令" }).click();
     await expect(sidepanel.getByRole("button", { name: "批准并继续" })).toBeVisible();
@@ -135,7 +135,7 @@ test("rejects a saved function changed while its old approval is pending", async
       .click();
     await extension.page.goto(`${providerServer.primaryUrl}/basic`);
     await extension.page.getByRole("button", { name: "打开 Web Assist" }).click();
-    await extension.page.getByRole("textbox", { name: "给 Agent 的指令" }).fill("CALLABLE_STALE");
+    await extension.page.getByRole("combobox", { name: "给 Agent 的指令" }).fill("CALLABLE_STALE");
     await extension.page.getByRole("button", { name: "发送指令" }).click();
     await expect(sidepanel.getByRole("button", { name: "批准并继续" })).toBeVisible();
     await extension.rpc("settings.lifecycle-hooks.save", {
@@ -201,7 +201,7 @@ test("keeps nested tools independently approved and bound to the calling convers
       .click();
     await extension.page.goto(`${providerServer.primaryUrl}/basic`);
     await extension.page.getByRole("button", { name: "打开 Web Assist" }).click();
-    await extension.page.getByRole("textbox", { name: "给 Agent 的指令" }).fill("CALLABLE_NESTED");
+    await extension.page.getByRole("combobox", { name: "给 Agent 的指令" }).fill("CALLABLE_NESTED");
     await extension.page.getByRole("button", { name: "发送指令" }).click();
     await expect(sidepanel.getByRole("button", { name: "批准并继续" })).toBeVisible();
     const runs = await extension.rpc<
@@ -334,7 +334,7 @@ for (const ending of ["timeout", "stop"] as const) {
       await extension.page.goto(`${providerServer.primaryUrl}/basic`);
       await extension.page.getByRole("button", { name: "打开 Web Assist" }).click();
       await extension.page
-        .getByRole("textbox", { name: "给 Agent 的指令" })
+        .getByRole("combobox", { name: "给 Agent 的指令" })
         .fill(`CALLABLE_CANCEL_${ending}`);
       await extension.page.getByRole("button", { name: "发送指令" }).click();
       await expect(sidepanel.getByRole("button", { name: "批准并继续" })).toBeVisible();
@@ -346,7 +346,7 @@ for (const ending of ["timeout", "stop"] as const) {
       if (ending === "stop") {
         await extension.page.getByRole("button", { name: "停止任务" }).click();
         await extension.page
-          .getByRole("alertdialog", { name: "确认停止" })
+          .getByRole("alertdialog", { name: "停止当前任务？" })
           .getByRole("button", { name: "确认停止" })
           .click();
       }

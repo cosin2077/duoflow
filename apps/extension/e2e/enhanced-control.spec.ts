@@ -9,7 +9,7 @@ test("requires trusted approval before a MAIN-world user script runs", async ({
   await extension.configureProvider(providerServer.primaryUrl);
   await extension.page.goto(`${providerServer.primaryUrl}/basic`);
   await extension.page.getByRole("button", { name: "打开 Web Assist" }).click();
-  await extension.page.getByRole("textbox", { name: "给 Agent 的指令" }).fill("ENHANCED_MAIN");
+  await extension.page.getByRole("combobox", { name: "给 Agent 的指令" }).fill("ENHANCED_MAIN");
   await extension.page.getByRole("button", { name: "发送指令" }).click();
 
   await expect.poll(() => extension.runStatuses()).toContain("paused");

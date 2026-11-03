@@ -4778,6 +4778,7 @@ describe("AgentWorkflow", () => {
     const before = await workflow.getSnapshot(started.run.id);
     if (!before) throw new Error("completed fixture is missing");
     const phases: string[] = [];
+    const activityChanges = vi.spyOn(supervisor, "setActivity");
     const unsubscribe = supervisor.subscribeSnapshots((_run, event) => {
       if (event.type === "activity_changed" && typeof event.payload.phase === "string") {
         phases.push(event.payload.phase);
@@ -4788,6 +4789,7 @@ describe("AgentWorkflow", () => {
     unsubscribe();
 
     expect(phases).toEqual(["compacting", "idle"]);
+    expect(activityChanges).toHaveBeenCalledWith(started.run.id, "compacting", "正在压缩上下文…");
     expect(compacted.messages.slice(0, -1).map(({ id }) => id)).toEqual(
       before.messages.map(({ id }) => id),
     );
@@ -4814,6 +4816,19 @@ describe("AgentWorkflow", () => {
       code: "INVALID_CONFIGURATION",
       message: "The conversation is already compacted through its latest complete message",
     });
+    const summaryMessage = compacted.messages.at(-1);
+    expect(summaryMessage?.contextSummary?.sourceTokens).toBe(
+      estimateModelRequestTokens({ messages: before.messages, tools: [] }),
+    );
+    expect(summaryMessage?.contextSummary?.summaryTokens).toBe(
+      estimateModelRequestTokens({
+        messages: [{ role: "system", content: summaryMessage?.content ?? "" }],
+        tools: [],
+      }),
+    );
+    expect(summaryMessage?.contextSummary?.sourceTokens).not.toBe(
+      summaryMessage?.contextSummary?.estimatedTokens,
+    );
   });
 
   it("does not commit a manual compaction whose summary is larger than its history", async () => {

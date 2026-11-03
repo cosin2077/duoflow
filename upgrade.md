@@ -470,3 +470,9 @@ R-007 本地页面兼容补充：同标签且双方为 file URL 时沿用既有�
 
 曾尝试"锁定首个 list 的 channel"来堵第 2 点，实测**反而更糟**：攻击者抢先发一条自带 channel 的 list 就能锁死通道。故已还原，只在代码里留下说明注释。当前该能力受 `permissions.enhancedControl.enabled` 门控（默认关闭）。
 
+## R6：斜杠菜单与会话控制
+
+- 侧栏、页内对话与 Inline Agent 共用斜杠菜单；支持别名前缀、键盘选择、参数提示和可见输入下方的 ghost。原生监听 textarea 的 selectionchange，补足 Shadow DOM 中 React select 事件的限制；字体逐项读取 computed style，避免空的 font 简写造成错位。
+- 运行中的停止操作统一使用 composer 上方确认条，保留草稿并锁定输入；确认点击即提交决定，随后按草稿版本清理 `/stop`，避免误删新的输入。
+- 手动压缩提供进行中、摘要卡、节省 tokens、失败重试及 toast；节省量按原始历史投影与最终 system 摘要的同一模型请求估算口径计算，包含 reasoning 和工具调用。旧数据缺少估算字段时只显示消息条数。
+

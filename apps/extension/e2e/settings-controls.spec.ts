@@ -68,7 +68,7 @@ test("keeps the composer inside the page panel at desktop and narrow sizes", asy
   await extension.configureProvider(providerServer.primaryUrl);
   await extension.page.getByRole("button", { name: "打开 Web Assist" }).click();
   const panel = extension.page.getByRole("region", { name: "Web Assist 对话" });
-  const editor = panel.getByRole("textbox", { name: "给 Agent 的指令" });
+  const editor = panel.getByRole("combobox", { name: "给 Agent 的指令" });
   for (const width of [1280, 360]) {
     await extension.page.setViewportSize({ width, height: 800 });
     await expect(editor).toBeVisible();
@@ -178,7 +178,7 @@ test("retains the side-panel page composer when switching settings and chat", as
     .getByRole("navigation", { name: "Web Assist 导航" })
     .getByRole("button", { name: "对话", exact: true })
     .click();
-  const editor = sidepanel.getByRole("textbox", { name: "给 Agent 的指令" });
+  const editor = sidepanel.getByRole("combobox", { name: "给 Agent 的指令" });
   await expect(editor).toBeEnabled();
   await editor.fill("切换设置后保留的草稿");
   await sidepanel
