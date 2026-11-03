@@ -55,6 +55,13 @@ describe("message list actions", () => {
       });
       await userEvent.click(toggle);
       expect(screen.getByRole("button", { name: "收起" })).toHaveAttribute("aria-expanded", "true");
+      // Expanding animates toward the measured height (scrollHeight is mocked at 180px)…
+      const inner = () =>
+        view.container.querySelector<HTMLElement>(".wa-message-content-inner")?.style.maxHeight;
+      expect(inner()).toBe("180px");
+      // …then the cap is dropped entirely, so late-arriving images cannot be clipped by a
+      // stale max-height.
+      await waitFor(() => expect(inner()).toBe(""));
     } finally {
       createRange.mockRestore();
       if (descriptor) Object.defineProperty(HTMLElement.prototype, "scrollHeight", descriptor);
@@ -156,6 +163,25 @@ describe("message list actions", () => {
 
     view.rerender(<MessageList messages={[user, assistant]} />);
     expect(screen.getByRole("button", { name: "1 条新消息，滚动到底部" })).toBeInTheDocument();
+  });
+
+  it("keeps the scroll-to-bottom action outside the scrolling element", async () => {
+    const view = renderList([message("assistant", "回复")]);
+    const boundary = screen.getByTestId("message-scroll-boundary");
+    Object.defineProperties(boundary, {
+      scrollHeight: { configurable: true, value: 1_000 },
+      clientHeight: { configurable: true, value: 200 },
+    });
+    boundary.scrollTop = 0;
+    fireEvent.scroll(boundary);
+
+    const button = screen.getByRole("button", { name: "滚动到底部" });
+    // An absolutely positioned child would scroll away with the content; it has to be a
+    // sibling of the scroller inside a positioned wrapper instead.
+    expect(boundary.contains(button)).toBe(false);
+    expect(button.parentElement).toBe(boundary.parentElement);
+    expect(boundary.parentElement).toHaveClass("wa-message-scroll-wrap");
+    expect(view.container.querySelector(".wa-message-scroll-wrap")).toContainElement(button);
   });
 
   it("does not mark the message scroll container as a live region", () => {

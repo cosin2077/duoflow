@@ -172,7 +172,8 @@
   flex: none;
   min-width: 0;
 }
-.wa-chat-shell > .wa-message-scroll {
+.wa-chat-shell > .wa-message-scroll,
+.wa-chat-shell > .wa-message-scroll-wrap {
   flex: 1;
   min-height: 0;
 }
@@ -483,6 +484,22 @@
 .wa-root button:active {
   transform: translateY(1px);
 }
+/*
+ * The scroll-to-bottom action is a sibling of the scroller, not a child: an absolutely
+ * positioned child would travel with scrolled content and leave the viewport.
+ */
+.wa-message-scroll-wrap {
+  position: relative;
+  display: flex;
+  min-width: 0;
+  min-height: 0;
+  flex-direction: column;
+}
+.wa-message-scroll-wrap > .wa-message-scroll {
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
+}
 .wa-message-scroll {
   position: relative;
   min-width: 0;
@@ -671,13 +688,16 @@
   position: absolute;
   right: 16px;
   bottom: 12px;
-  z-index: 3;
+  z-index: var(--wa-z-overlay);
   display: grid;
+  box-sizing: border-box;
   width: var(--wa-float-btn);
   height: var(--wa-float-btn);
+  align-items: center;
+  justify-content: center;
   place-items: center;
   border: 1px solid var(--wa-line);
-  border-radius: var(--wa-radius-round);
+  border-radius: var(--wa-radius-pill);
   margin: 0;
   padding: 0;
   color: var(--wa-ink);
@@ -692,10 +712,11 @@
   gap: 6px;
   padding: 0 12px 0 10px;
   border-color: transparent;
-  color: #fff;
+  color: var(--wa-on-accent);
   background: var(--wa-accent);
   font-size: var(--wa-font-xs);
   font-weight: 600;
+  line-height: 1;
 }
 .wa-scroll-to-bottom.has-new-messages svg {
   display: block;
@@ -820,16 +841,21 @@
   bottom: 0;
   left: 0;
   height: var(--wa-fade-h, 72px);
-  background: linear-gradient(to bottom, transparent, var(--wa-paper) 88%);
+  /* Must end on the assistant bubble's own fill (--wa-paper-muted), not --wa-paper: in dark
+   * mode those two differ and the mismatch reads as a fog band over the text. */
+  background: linear-gradient(to bottom, transparent, var(--wa-paper-muted) 88%);
   content: "";
   pointer-events: none;
 }
-.wa-message-content-toggle {
+/* `.wa-root button { font: inherit }` outranks a bare class, so the toggle qualifies with
+ * the root: the capsule must stay 12px/500 rather than inheriting the 14px/400 body font. */
+.wa-root .wa-message-content-toggle {
   position: absolute;
   bottom: 10px;
   left: 50%;
   z-index: 1;
   display: inline-flex;
+  box-sizing: border-box;
   min-height: 28px;
   align-items: center;
   justify-content: center;
@@ -837,18 +863,25 @@
   flex-wrap: nowrap;
   transform: translateX(-50%);
   font-size: var(--wa-font-xs);
+  font-weight: 500;
+  line-height: 1;
   width: auto;
   white-space: nowrap;
   margin: 0;
   padding: 0 12px 0 10px;
   border: 1px solid var(--wa-line);
-  border-radius: var(--wa-radius-round);
+  border-radius: var(--wa-radius-pill);
   color: var(--wa-ink-soft);
   background: var(--wa-surface);
   box-shadow: var(--wa-toast-shadow);
   cursor: pointer;
 }
-.wa-message-content-toggle.is-expanded {
+.wa-root .wa-message-content-toggle:hover {
+  border-color: #cfd2df;
+  color: var(--wa-ink);
+  background: var(--wa-paper-muted);
+}
+.wa-root .wa-message-content-toggle.is-expanded {
   position: static;
   min-height: 24px;
   transform: none;
@@ -860,21 +893,18 @@
   background: transparent;
   box-shadow: none;
 }
+.wa-root .wa-message-content-toggle.is-expanded:hover {
+  color: var(--wa-ink);
+  background: var(--wa-fill);
+}
 .wa-message-content-lines {
   flex: none;
   color: var(--wa-ink-faint);
   font-weight: 400;
   white-space: nowrap;
 }
-.wa-message-content-toggle:hover {
-  color: var(--wa-ink);
-  background: var(--wa-paper-muted);
-}
-.wa-message-content-toggle.is-expanded:hover {
-  background: var(--wa-fill);
-}
-.wa-message-content-toggle:focus-visible {
-  outline: 2px solid var(--wa-accent);
+.wa-root .wa-message-content-toggle:focus-visible {
+  outline: var(--wa-focus-ring);
   outline-offset: 2px;
 }
 @media (prefers-reduced-motion: reduce) {
@@ -4391,6 +4421,9 @@ mark.wa-research-text.is-pending {
   background: transparent;
 }
 .wa-inline-messages .wa-message-scroll {
+  max-height: 18rem;
+}
+.wa-inline-messages .wa-message-scroll-wrap {
   max-height: 18rem;
 }
 .wa-annotation-manager,
