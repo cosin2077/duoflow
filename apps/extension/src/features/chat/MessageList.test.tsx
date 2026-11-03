@@ -1,6 +1,6 @@
 import "@testing-library/jest-dom/vitest";
 
-import { act, cleanup, render, screen, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { CanonicalMessageSchema, createId } from "@web-assist/contracts";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -42,16 +42,19 @@ describe("message list actions", () => {
     try {
       const short = message("assistant", "短回复");
       const view = renderList([short]);
-      expect(screen.queryByRole("button", { name: "收起长消息" })).not.toBeInTheDocument();
-      textHeight = 350;
+      expect(screen.queryByRole("button", { name: "展开全文" })).not.toBeInTheDocument();
+      textHeight = 520;
       view.rerender(<MessageList messages={[message("assistant", "需要折叠的多行长回复")]} />);
-      const toggle = screen.getByRole("button", { name: "收起长消息" });
-      expect(toggle).toHaveTextContent("收起长消息");
+      const toggle = screen.getByRole("button", { name: "展开全文" });
+      expect(toggle).toHaveTextContent("展开全文");
+      expect(toggle).toHaveAttribute("aria-expanded", "false");
+      expect(toggle).toHaveAttribute("aria-controls");
+      expect(view.container.querySelector(".wa-message-content-wrap")).toHaveClass("is-collapsed");
+      expect(view.container.querySelector(".wa-message-content-inner")).toHaveStyle({
+        maxHeight: "300px",
+      });
       await userEvent.click(toggle);
-      expect(screen.getByRole("button", { name: "展开长消息" })).toHaveAttribute(
-        "aria-expanded",
-        "false",
-      );
+      expect(screen.getByRole("button", { name: "收起" })).toHaveAttribute("aria-expanded", "true");
     } finally {
       createRange.mockRestore();
       if (descriptor) Object.defineProperty(HTMLElement.prototype, "scrollHeight", descriptor);
@@ -60,7 +63,7 @@ describe("message list actions", () => {
   });
   it("skips the long-message measurement entirely while streaming", async () => {
     const range = document.createRange();
-    const getBoundingClientRect = vi.fn(() => ({ height: 350 }));
+    const getBoundingClientRect = vi.fn(() => ({ height: 520 }));
     Object.defineProperty(range, "getBoundingClientRect", { value: getBoundingClientRect });
     const createRange = vi.spyOn(document, "createRange").mockReturnValue(range);
     try {
@@ -68,12 +71,12 @@ describe("message list actions", () => {
       // only reachable conclusion was `setLong(false)`.
       const view = renderList([message("assistant", "正在生成的回复")], { streaming: true });
       expect(getBoundingClientRect).not.toHaveBeenCalled();
-      expect(screen.queryByRole("button", { name: "收起长消息" })).not.toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: "展开全文" })).not.toBeInTheDocument();
 
       // Once the stream settles the same content is measured for real.
       view.rerender(<MessageList messages={[message("assistant", "正在生成的回复")]} />);
       expect(getBoundingClientRect).toHaveBeenCalled();
-      expect(screen.getByRole("button", { name: "收起长消息" })).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "展开全文" })).toBeInTheDocument();
     } finally {
       createRange.mockRestore();
     }
@@ -109,6 +112,50 @@ describe("message list actions", () => {
       if (descriptor) Object.defineProperty(HTMLElement.prototype, "scrollHeight", descriptor);
       else Reflect.deleteProperty(HTMLElement.prototype, "scrollHeight");
     }
+  });
+
+  it("counts messages arriving while detached and clears the count on return", async () => {
+    const first = message("assistant", "已读回复");
+    const next = message("assistant", "未读回复");
+    const view = renderList([first]);
+    const boundary = screen.getByTestId("message-scroll-boundary");
+    Object.defineProperties(boundary, {
+      scrollHeight: { configurable: true, value: 1_000 },
+      clientHeight: { configurable: true, value: 200 },
+    });
+    boundary.scrollTop = 0;
+    fireEvent.scroll(boundary);
+
+    view.rerender(<MessageList messages={[first, next]} />);
+
+    const button = screen.getByRole("button", { name: "1 条新消息，滚动到底部" });
+    expect(button).toHaveClass("has-new-messages");
+    await userEvent.click(button);
+    await waitFor(() =>
+      expect(screen.queryByRole("button", { name: /新消息，滚动到底部/u })).not.toBeInTheDocument(),
+    );
+  });
+
+  it("shows a dot for detached stream deltas and counts the reply when it settles", async () => {
+    const user = message("user", "新请求");
+    const assistant = message("assistant", "正在生成");
+    const view = renderList([user]);
+    const boundary = screen.getByTestId("message-scroll-boundary");
+    Object.defineProperties(boundary, {
+      scrollHeight: { configurable: true, value: 1_000 },
+      clientHeight: { configurable: true, value: 200 },
+    });
+    boundary.scrollTop = 0;
+    fireEvent.scroll(boundary);
+
+    view.rerender(<MessageList messages={[user, assistant]} streaming />);
+    expect(
+      screen.getByRole("button", { name: "滚动到底部" }).querySelector(".wa-scroll-to-bottom-dot"),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/新消息/u)).not.toBeInTheDocument();
+
+    view.rerender(<MessageList messages={[user, assistant]} />);
+    expect(screen.getByRole("button", { name: "1 条新消息，滚动到底部" })).toBeInTheDocument();
   });
 
   it("does not mark the message scroll container as a live region", () => {
