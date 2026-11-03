@@ -5698,7 +5698,10 @@ button[aria-busy="true"]:not([data-busy-cancellable]):not([data-busy-label])::af
 .wa-error-actions button {
   border: 1px solid var(--wa-line);
   border-radius: var(--wa-radius-sm);
-  padding: 2px var(--wa-md);
+  /* 原来只有 2px 纵向内边距，点按目标约 20px 高，在侧栏里很容易点偏
+     却看不出反应；加到 28px 高，让鼠标点按落在按钮上的概率大得多。 */
+  min-height: 28px;
+  padding: 6px var(--wa-md);
   color: var(--wa-ink);
   background: var(--wa-paper-raised);
   font: inherit;

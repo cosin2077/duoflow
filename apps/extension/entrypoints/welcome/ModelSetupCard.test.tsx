@@ -82,6 +82,27 @@ describe("ModelSetupCard [WP7 WA-043]", () => {
     expect(onConfigured).toHaveBeenCalled();
   });
 
+  it("says the configuration was saved when only the connection test fails", async () => {
+    source.testProvider.mockRejectedValueOnce(new Error("无法连接"));
+    const onConfigured = vi.fn();
+    const user = userEvent.setup();
+    render(<ModelSetupCard providerConfigured={false} onConfigured={onConfigured} />);
+
+    await user.type(
+      screen.getByLabelText("API Base", { exact: false }),
+      "https://api.example.com/v1",
+    );
+    await user.type(screen.getByLabelText("API Key"), "provider-secret");
+    await user.type(screen.getByLabelText("主模型"), "test-model");
+    await user.click(screen.getByRole("button", { name: "保存并测试" }));
+
+    await waitFor(() => expect(source.saveProvider).toHaveBeenCalled());
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "配置已保存，但连接测试失败：无法连接",
+    );
+    expect(onConfigured).not.toHaveBeenCalled();
+  });
+
   it("surfaces save or connection failures as an alert", async () => {
     source.saveProvider.mockRejectedValueOnce(new Error("无法连接"));
     const user = userEvent.setup();
