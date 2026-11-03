@@ -1268,8 +1268,9 @@ export function SidePanelChat({
     selectBrowsedTab,
   ]);
 
-  // R7/P3: the follow card names the surface the user is looking at; the header action names
-  // where typing moves next. Both stay meaningless without the read-only flip.
+  // R7/P3: the follow card names the surface the user is looking at; the header action only
+  // exists on the owner and names where typing moves next. They must never share one label —
+  // a follower's only exit is the card.
   const continueLabel = "在侧栏输入";
   const transferLabel = "在页面输入";
   const continueElsewhere = () => {
@@ -1432,12 +1433,10 @@ export function SidePanelChat({
             }
           : {})}
         {...(handoff.available && !pageUnavailableHint
-          ? {
-              continueLabel,
-              onContinueElsewhere: continueElsewhere,
-              transferLabel,
-              onTransferElsewhere: continueElsewhere,
-            }
+          ? { continueLabel, onContinueElsewhere: continueElsewhere }
+          : {})}
+        {...(handoff.available && !pageUnavailableHint && !handoff.readOnly
+          ? { transferLabel, onTransferElsewhere: continueElsewhere }
           : {})}
         editorPeerOnline={handoff.peerVisible}
         {...(handoff.peerVisible ? { onFocusPeer: focusTarget } : {})}

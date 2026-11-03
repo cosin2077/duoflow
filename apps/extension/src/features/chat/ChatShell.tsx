@@ -289,6 +289,10 @@ function FollowCard({
   return (
     <section
       className={`wa-handoff-card${lost ? " is-lost" : ""}`}
+      // Restored from the old handoff notice: the lock/unlock and connection state must be
+      // announced, and the card is not a focus-trapping dialog.
+      role="status"
+      aria-live="polite"
       aria-label={title}
       data-busy={busy || undefined}
     >

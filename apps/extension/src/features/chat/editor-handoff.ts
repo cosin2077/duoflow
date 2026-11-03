@@ -67,8 +67,11 @@ export class EditorHandoffService {
   /** Conversations with an in-flight transfer; a disconnect there is commit reconciliation. */
   private readonly transfers = new Set<ConversationId>();
   /** A transfer already settled this conversation's owner; a disconnect queued during it must
-   *  not delete the owner that transfer committed or restored. */
+   *  not delete the owner that transfer committed or restored. Only set when such a release is
+   *  actually queued — an unrelated failure must leave later releases working. */
   private readonly reconciled = new Set<ConversationId>();
+  /** Disconnect releases queued while a transfer held the conversation. */
+  private readonly queuedReleases = new Set<ConversationId>();
 
   constructor(
     private readonly dependencies: {
@@ -245,8 +248,11 @@ export class EditorHandoffService {
         return owner;
       } catch (error) {
         // A disconnect queued during the commit will run after this compensation. The owner it
-        // may now see is the one the compensation restored, so it must not delete it.
-        this.reconciled.add(conversation.conversationId);
+        // may now see is the one the compensation restored, so it must not delete it. Only arm
+        // the skip when such a release is really queued — arming it unconditionally would leave
+        // a sticky owner that never releases on a later, unrelated disconnect.
+        if (this.queuedReleases.delete(conversation.conversationId))
+          this.reconciled.add(conversation.conversationId);
         for (const peer of prepared) {
           try {
             peer.cancel(transferId);
@@ -257,6 +263,9 @@ export class EditorHandoffService {
         throw error;
       } finally {
         this.transfers.delete(conversation.conversationId);
+        // A committed transfer leaves no compensation to protect: the queued release (if any)
+        // runs next and is judged against the owner this transfer actually wrote.
+        this.queuedReleases.delete(conversation.conversationId);
         for (const id of reserved)
           if (this.reservations.get(id) === transferId) this.reservations.delete(id);
       }
@@ -352,11 +361,14 @@ export class EditorHandoffService {
    * a concurrent transfer cannot have its freshly committed owner deleted underneath it.
    */
   private releaseIfOwnerLeft(conversationId: ConversationId, closedTabId?: number): Promise<void> {
+    // Mark queued releases at schedule time: the serialized body only runs after the in-flight
+    // transfer finished, but the transfer needs to know a disconnect is waiting behind it.
+    if (this.transfers.has(conversationId)) this.queuedReleases.add(conversationId);
     return this.serialize(conversationId, async () => {
       // An in-flight transfer owns this conversation's lifecycle; its own compensation decides
       // the final owner, so a mid-transfer disconnect must not delete it here.
       if (this.transfers.has(conversationId)) {
-        this.reconciled.add(conversationId);
+        this.queuedReleases.add(conversationId);
         return;
       }
       // A failed transfer already restored the previous owner; skip this one queued release.
