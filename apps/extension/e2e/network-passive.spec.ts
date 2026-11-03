@@ -90,7 +90,7 @@ for (const field of ["method", "headers", "body", "inherited"] as const) {
     };
     try {
       await extension.page.getByRole("button", { name: "打开 Web Assist" }).click();
-      await extension.page.getByRole("textbox", { name: "给 Agent 的指令" }).fill(marker);
+      await extension.page.getByRole("combobox", { name: "给 Agent 的指令" }).fill(marker);
       await extension.page.getByRole("button", { name: "发送指令" }).click();
       await expect(
         extension.page.getByText("Passive contract verified", { exact: true }),
@@ -295,7 +295,7 @@ test("normal MV3 preserves Proxy HTTP and native diagnostics across Worker resta
   };
   const send = async (prompt: string) => {
     const before = new Set((await extension.toolCalls("network_log")).map((call) => call.id));
-    await extension.page.getByRole("textbox", { name: "给 Agent 的指令" }).fill(prompt);
+    await extension.page.getByRole("combobox", { name: "给 Agent 的指令" }).fill(prompt);
     await extension.page.getByRole("button", { name: "发送指令" }).click();
     await expect(extension.page.getByText(`${prompt} done`, { exact: true })).toBeVisible();
     const call = (await extension.toolCalls("network_log")).find(

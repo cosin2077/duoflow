@@ -192,7 +192,7 @@ for (const caseId of [
         runId = await startInFrame(extension, `${server.frameOrigin}/cases/iframe/frame`, prompt);
       } else {
         await extension.page.getByRole("button", { name: "打开 Web Assist" }).click();
-        await extension.page.getByRole("textbox", { name: "给 Agent 的指令" }).fill(prompt);
+        await extension.page.getByRole("combobox", { name: "给 Agent 的指令" }).fill(prompt);
         await extension.page.getByRole("button", { name: "发送指令" }).click();
         const runs = await extension.rpc<Array<{ id: string }>>("run.list", {});
         const run = runs.at(-1);

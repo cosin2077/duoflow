@@ -23,7 +23,7 @@ test("shares Inline permission with its promoted main conversation", async ({
   await inline.getByRole("button", { name: "会话运行权限：跟随全局设置" }).click();
   await page.getByRole("menuitemradio", { name: "自动执行", exact: true }).click();
   await expect(inline.getByRole("button", { name: "会话运行权限：自动执行" })).toBeEnabled();
-  await inline.getByRole("textbox", { name: "围绕选区提问" }).fill("INLINE_PERMISSION");
+  await inline.getByRole("combobox", { name: "围绕选区提问" }).fill("INLINE_PERMISSION");
   await inline.getByRole("button", { name: "发送 Inline 问题" }).click();
   await expect(inline.getByText("INLINE_PERMISSION_DONE", { exact: true })).toBeVisible();
   await inline.getByRole("button", { name: "打开主会话" }).click();
@@ -62,13 +62,13 @@ test("persists permission before the first message, blocks synthetic changes and
   await readOnly.click();
   await page.getByRole("menu", { name: "会话运行权限：只读" }).press("Escape");
   await expect(readOnly).toBeFocused();
-  await page.getByRole("textbox", { name: "给 Agent 的指令" }).fill("PERMISSION_HOLD");
+  await page.getByRole("combobox", { name: "给 Agent 的指令" }).fill("PERMISSION_HOLD");
   await page.getByRole("button", { name: "发送指令" }).click();
   await expect(page.getByText("PERMISSION_RUNNING", { exact: true })).toBeVisible();
   await expect(readOnly).toBeDisabled();
   await page.getByRole("button", { name: "停止任务", exact: true }).click();
   await page
-    .getByRole("alertdialog", { name: "确认停止" })
+    .getByRole("alertdialog", { name: "停止当前任务？" })
     .getByRole("button", { name: "确认停止" })
     .click();
   await expect(readOnly).toBeEnabled();
@@ -147,7 +147,7 @@ test("records a sanitized local diagnostic in read-only mode and exports it from
   await page.getByRole("button", { name: "会话运行权限：跟随全局设置" }).click();
   await page.getByRole("menuitemradio", { name: "只读", exact: true }).click();
   await expect(page.getByRole("button", { name: "会话运行权限：只读" })).toBeEnabled();
-  await page.getByRole("textbox", { name: "给 Agent 的指令" }).fill("REFLECTION_REQUEST");
+  await page.getByRole("combobox", { name: "给 Agent 的指令" }).fill("REFLECTION_REQUEST");
   await page.getByRole("button", { name: "发送指令" }).click();
   await expect(page.getByText("REFLECTION_SAVED", { exact: true })).toBeVisible();
   expect(await extension.toolCalls("record_reflection")).toContainEqual(

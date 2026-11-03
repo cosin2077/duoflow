@@ -82,7 +82,7 @@ test("records an Agent run in extension storage and exports a ZIP trace", async 
 
   await extension.page.goto(`${providerServer.primaryUrl}/basic`);
   await extension.page.getByRole("button", { name: "打开 Web Assist" }).click();
-  await extension.page.getByRole("textbox", { name: "给 Agent 的指令" }).fill("READ_TITLE");
+  await extension.page.getByRole("combobox", { name: "给 Agent 的指令" }).fill("READ_TITLE");
   await extension.page.getByRole("button", { name: "发送指令" }).click();
   await expect(extension.page.getByText("标题为 E2E Basic")).toBeVisible();
   await expect.poll(() => extension.runStatuses()).toContain("completed");
@@ -153,7 +153,7 @@ test("opts in to lightweight requests, exports actual latest JSON and previews i
       "WIRE_EXPORT_SECOND</pre><script>parent.document.body.dataset.previewInjection='ran'</script>" +
       " preview-text".repeat(2200);
     for (const prompt of ["WIRE_EXPORT_FIRST", lastPrompt]) {
-      await extension.page.getByRole("textbox", { name: "给 Agent 的指令" }).fill(prompt);
+      await extension.page.getByRole("combobox", { name: "给 Agent 的指令" }).fill(prompt);
       await extension.page.getByRole("button", { name: "发送指令" }).click();
       await expect
         .poll(async () => (await extension.runStatuses()).every((status) => status === "completed"))
@@ -211,7 +211,7 @@ test("opts in to lightweight requests, exports actual latest JSON and previews i
       settings: { ...initial.agent, llmRequestRecordingEnabled: false, trajectoryEnabled: false },
     });
     const unrecorded = "WIRE_EXPORT_UNRECORDED_PRIVATE_" + crypto.randomUUID();
-    await extension.page.getByRole("textbox", { name: "给 Agent 的指令" }).fill(unrecorded);
+    await extension.page.getByRole("combobox", { name: "给 Agent 的指令" }).fill(unrecorded);
     await extension.page.getByRole("button", { name: "发送指令" }).click();
     await expect
       .poll(() =>
@@ -268,7 +268,7 @@ test("exports five browser observation streams with actual input and network bod
   try {
     await extension.page.getByRole("button", { name: "打开 Web Assist" }).click();
     await extension.page
-      .getByRole("textbox", { name: "给 Agent 的指令" })
+      .getByRole("combobox", { name: "给 Agent 的指令" })
       .fill("BROWSER_STREAM_CAPTURE");
     await extension.page.getByRole("button", { name: "发送指令" }).click();
     await expect(extension.page.getByRole("button", { name: "批准并继续" })).toBeVisible();
@@ -324,7 +324,7 @@ test("retains actual image bytes in request JSON and deduplicated ZIP assets", a
       { name: "two.png", mimeType: "image/png", buffer: bytes },
     ]);
     await extension.page
-      .getByRole("textbox", { name: "给 Agent 的指令" })
+      .getByRole("combobox", { name: "给 Agent 的指令" })
       .fill("TRAJECTORY_IMAGE_ASSET");
     await extension.page.getByRole("button", { name: "发送指令" }).click();
     await expect(extension.page.getByText("Image bytes captured")).toBeVisible();
@@ -335,7 +335,7 @@ test("retains actual image bytes in request JSON and deduplicated ZIP assets", a
       providerServer.modelRequestBodies.some(({ body }) => JSON.stringify(body).includes(dataUrl)),
     ).toBe(true);
     await extension.page
-      .getByRole("textbox", { name: "给 Agent 的指令" })
+      .getByRole("combobox", { name: "给 Agent 的指令" })
       .fill("TRAJECTORY_IMAGE_ASSET_SECOND");
     await extension.page.getByRole("button", { name: "发送指令" }).click();
     await expect(extension.page.getByText("Image history captured")).toBeVisible();
@@ -393,7 +393,7 @@ test("captures a failed main request and its terminal reflection before closing 
   try {
     await extension.page.getByRole("button", { name: "打开 Web Assist" }).click();
     await extension.page
-      .getByRole("textbox", { name: "给 Agent 的指令" })
+      .getByRole("combobox", { name: "给 Agent 的指令" })
       .fill("TRAJECTORY_FAILURE");
     await extension.page.getByRole("button", { name: "发送指令" }).click();
     await expect.poll(() => extension.runStatuses()).toContain("failed");
@@ -478,7 +478,7 @@ test("persists HTTP response metadata before a held diagnostic body finishes and
   try {
     await extension.page.getByRole("button", { name: "打开 Web Assist" }).click();
     await extension.page
-      .getByRole("textbox", { name: "给 Agent 的指令" })
+      .getByRole("combobox", { name: "给 Agent 的指令" })
       .fill("NETWORK_META_BEFORE_BODY");
     await extension.page.getByRole("button", { name: "发送指令" }).click();
     await extension.page.getByRole("button", { name: "批准并继续" }).click();
@@ -581,14 +581,14 @@ test("keeps a real WebSocket activity bound to the first running tool while a se
   try {
     await extension.page.getByRole("button", { name: "打开 Web Assist" }).click();
     await extension.page
-      .getByRole("textbox", { name: "给 Agent 的指令" })
+      .getByRole("combobox", { name: "给 Agent 的指令" })
       .fill("STREAM_OWNER_OPEN");
     await extension.page.getByRole("button", { name: "发送指令" }).click();
     await extension.page.getByRole("button", { name: "批准并继续" }).click();
     await expect(extension.page.locator("body")).toHaveAttribute("data-owner-socket-ready", "yes");
     await extension.page.getByRole("button", { name: "新建会话" }).click();
     await extension.page
-      .getByRole("textbox", { name: "给 Agent 的指令" })
+      .getByRole("combobox", { name: "给 Agent 的指令" })
       .fill("STREAM_OWNER_SEND");
     await extension.page.getByRole("button", { name: "发送指令" }).click();
     await extension.page.getByRole("button", { name: "批准并继续" }).click();
@@ -678,13 +678,13 @@ test("keeps a real reconnecting EventSource owned by its original run through an
   let options: import("@playwright/test").Page | undefined;
   try {
     await extension.page.getByRole("button", { name: "打开 Web Assist" }).click();
-    await extension.page.getByRole("textbox", { name: "给 Agent 的指令" }).fill("SSE_OWNER_OPEN");
+    await extension.page.getByRole("combobox", { name: "给 Agent 的指令" }).fill("SSE_OWNER_OPEN");
     await extension.page.getByRole("button", { name: "发送指令" }).click();
     await extension.page.getByRole("button", { name: "批准并继续" }).click();
     await expect(extension.page.locator("body")).toHaveAttribute("data-owner-socket-ready", "yes");
     await expect.poll(() => providerServer.reconnectRequests.get(marker)).toBe(2);
     await extension.page.getByRole("button", { name: "新建会话" }).click();
-    await extension.page.getByRole("textbox", { name: "给 Agent 的指令" }).fill("SSE_OWNER_SEND");
+    await extension.page.getByRole("combobox", { name: "给 Agent 的指令" }).fill("SSE_OWNER_SEND");
     await extension.page.getByRole("button", { name: "发送指令" }).click();
     await extension.page.getByRole("button", { name: "批准并继续" }).click();
     await expect(extension.page.locator("body")).toHaveAttribute("data-second-owner-ready", "yes");

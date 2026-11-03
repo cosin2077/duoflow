@@ -8,7 +8,7 @@ test("verifies sandbox runtime errors, CSP isolation, visual pixels, and cleanup
   await extension.page.goto(`${providerServer.primaryUrl}/basic`);
   await extension.page.getByRole("button", { name: "打开 Web Assist" }).click();
 
-  const composer = extension.page.getByRole("textbox", { name: "给 Agent 的指令" });
+  const composer = extension.page.getByRole("combobox", { name: "给 Agent 的指令" });
   await composer.fill("SANDBOX_JS_ERROR");
   await extension.page.getByRole("button", { name: "发送指令" }).click();
   await expect(extension.page.getByRole("heading", { name: "Agent 请求权限" })).toBeVisible();
@@ -112,7 +112,7 @@ for (const scenario of ["blocked-html", "blocked-js", "resource", "syntax"] as c
         await extension.page.goto(`${providerServer.primaryUrl}/sandbox-blocked`);
       await extension.page.getByRole("button", { name: "打开 Web Assist" }).click();
       await extension.page
-        .getByRole("textbox", { name: "给 Agent 的指令" })
+        .getByRole("combobox", { name: "给 Agent 的指令" })
         .fill("SANDBOX_VALIDATE_07813");
       await extension.page.getByRole("button", { name: "发送指令" }).click();
       await expect(extension.page.getByRole("heading", { name: "Agent 请求权限" })).toBeVisible();

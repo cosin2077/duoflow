@@ -1499,7 +1499,6 @@ export function SidePanelChat({
             if (tab?.id !== undefined) await refreshHistory(tab.id);
           }, "无法删除会话")
         }
-        confirmStop
         // R3-A/Q4: the side panel never wired edit/regenerate/fork, so "保存并重新生成" closed
         // the editor without any new model request. Mirror the page-panel wiring: restart the
         // run from the edited message (backend truncates the messages after it).

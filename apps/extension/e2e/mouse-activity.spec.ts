@@ -10,7 +10,7 @@ test("reports useful mouse activity without form values and resets it on navigat
   await extension.page.getByLabel("E2E input").hover();
   await extension.page.mouse.move(18, 42);
   await extension.page.getByRole("button", { name: "打开 Web Assist" }).click();
-  await extension.page.getByRole("textbox", { name: "给 Agent 的指令" }).fill("MOUSE_ACTIVITY");
+  await extension.page.getByRole("combobox", { name: "给 Agent 的指令" }).fill("MOUSE_ACTIVITY");
   await extension.page.getByRole("button", { name: "发送指令" }).click();
 
   await expect.poll(() => extension.toolCalls("get_mouse_activity")).toHaveLength(1);
@@ -24,7 +24,7 @@ test("reports useful mouse activity without form values and resets it on navigat
   await extension.page.reload();
   await extension.page.getByRole("button", { name: "打开 Web Assist" }).click();
   await extension.page
-    .getByRole("textbox", { name: "给 Agent 的指令" })
+    .getByRole("combobox", { name: "给 Agent 的指令" })
     .fill("MOUSE_ACTIVITY_RESET");
   await extension.page.getByRole("button", { name: "发送指令" }).click();
   await expect.poll(() => extension.toolCalls("get_mouse_activity")).toHaveLength(2);

@@ -8,7 +8,7 @@ test("recovers an active run after the extension service worker restarts", async
   await extension.enableAutomaticRecovery();
   await extension.page.goto(`${providerServer.primaryUrl}/basic`);
   await extension.page.getByRole("button", { name: "打开 Web Assist" }).click();
-  await extension.page.getByRole("textbox", { name: "给 Agent 的指令" }).fill("RECOVER_WORKER");
+  await extension.page.getByRole("combobox", { name: "给 Agent 的指令" }).fill("RECOVER_WORKER");
   await extension.page.getByRole("button", { name: "发送指令" }).click();
   await expect.poll(() => providerServer.requestCount("RECOVER_WORKER")).toBe(1);
 
@@ -37,12 +37,14 @@ test("keeps a user-stopped conversation frozen across a service worker restart",
   await extension.configureProvider(providerServer.primaryUrl);
   await extension.enableAutomaticRecovery();
   await extension.page.getByRole("button", { name: "打开 Web Assist" }).click();
-  await extension.page.getByRole("textbox", { name: "给 Agent 的指令" }).fill("STOP_FREEZE_ACTIVE");
+  await extension.page
+    .getByRole("combobox", { name: "给 Agent 的指令" })
+    .fill("STOP_FREEZE_ACTIVE");
   await extension.page.getByRole("button", { name: "发送指令" }).click();
   await expect.poll(() => providerServer.requestCount("STOP_FREEZE_ACTIVE")).toBe(1);
   await extension.page.getByRole("button", { name: "停止任务" }).click();
   await extension.page
-    .getByRole("alertdialog", { name: "确认停止" })
+    .getByRole("alertdialog", { name: "停止当前任务？" })
     .getByRole("button", { name: "确认停止" })
     .click();
 

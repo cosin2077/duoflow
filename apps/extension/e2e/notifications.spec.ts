@@ -23,7 +23,7 @@ test("surfaces active, recovered, and failed runs through the action badge and C
   await extension.page.getByRole("button", { name: "打开 Web Assist" }).click();
   const launcher = extension.page.locator(".wa-fab");
   await extension.page
-    .getByRole("textbox", { name: "给 Agent 的指令" })
+    .getByRole("combobox", { name: "给 Agent 的指令" })
     .fill("NOTIFICATION_ACTIVE");
   await extension.page.getByRole("button", { name: "发送指令" }).click();
 

@@ -37,7 +37,7 @@ for (const kind of ["script", "tool"] as const) {
     try {
       await extension.page.getByRole("button", { name: "打开 Web Assist" }).click();
       await extension.page
-        .getByRole("textbox", { name: "给 Agent 的指令" })
+        .getByRole("combobox", { name: "给 Agent 的指令" })
         .fill("VALIDATION_PREFLIGHT");
       await extension.page.getByRole("button", { name: "发送指令" }).click();
       await expect.poll(async () => (await extension.toolCalls(name))[0]?.status).toBe("failed");
@@ -108,7 +108,7 @@ test("creates number/nullable callable and refuses invalid arguments before appr
     };
   };
   const submit = async (prompt: string) => {
-    await extension.page.getByRole("textbox", { name: "给 Agent 的指令" }).fill(prompt);
+    await extension.page.getByRole("combobox", { name: "给 Agent 的指令" }).fill(prompt);
     await extension.page.getByRole("button", { name: "发送指令" }).click();
   };
   try {
@@ -206,7 +206,7 @@ for (const discovered of [false, true]) {
       return discovered ? { name: "call_tool", args: { name, arguments: args } } : { name, args };
     };
     const submit = async (prompt: string) => {
-      await extension.page.getByRole("textbox", { name: "给 Agent 的指令" }).fill(prompt);
+      await extension.page.getByRole("combobox", { name: "给 Agent 的指令" }).fill(prompt);
       await extension.page.getByRole("button", { name: "发送指令" }).click();
     };
     try {
@@ -296,7 +296,7 @@ test("retains legacy Tool schemas and rejects cyclic validation without blocking
       : { name: "legacy_schema_fixture", args: { value: 0.3 } };
   };
   const submit = async (prompt: string) => {
-    await extension.page.getByRole("textbox", { name: "给 Agent 的指令" }).fill(prompt);
+    await extension.page.getByRole("combobox", { name: "给 Agent 的指令" }).fill(prompt);
     await extension.page.getByRole("button", { name: "发送指令" }).click();
   };
   try {

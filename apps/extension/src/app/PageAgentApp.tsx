@@ -3831,7 +3831,6 @@ export function PageAgentApp({
           messages={messages}
           running={session !== undefined && activeRunStatuses.has(session.run.status)}
           stopping={session ? stoppingRunIds.has(session.run.id) : false}
-          confirmStop
           launcher={launcher}
           position={miniPosition}
           expanded={miniAnswerExpanded}
@@ -4544,7 +4543,6 @@ export function PageAgentApp({
                 ? (instructionIds) => mainQueueActions.reorder(instructionIds)
                 : undefined
             }
-            confirmStop
             onStop={session && browserAgentSource ? () => stopRun(session.run.id) : undefined}
             onSwitchToMiniHud={() => changeUiMode("mini")}
             stopping={session ? stoppingRunIds.has(session.run.id) : false}

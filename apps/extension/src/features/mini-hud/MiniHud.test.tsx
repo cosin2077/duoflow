@@ -110,21 +110,19 @@ describe("MiniHud", () => {
     cleanup();
     const props = setup({ running: true });
     await userEvent.setup().click(screen.getByRole("button", { name: "停止任务" }));
+    expect(props.onStop).not.toHaveBeenCalled();
+    await userEvent.setup().click(screen.getByRole("button", { name: "确认停止" }));
     expect(props.onStop).toHaveBeenCalledTimes(1);
   });
 
-  it("opens confirmation before stopping when confirmStop is true", async () => {
-    const props = setup({ running: true, confirmStop: true });
+  it("opens confirmation before stopping for every running task", async () => {
+    const props = setup({ running: true });
     await userEvent.setup().click(screen.getByRole("button", { name: "停止任务" }));
-    expect(
-      screen.getByText("确认停止当前任务？已生成内容和未发送附件会保留。"),
-    ).toBeInTheDocument();
+    expect(screen.getByText("停止当前任务？")).toBeInTheDocument();
     expect(props.onStop).not.toHaveBeenCalled();
 
-    await userEvent.setup().click(screen.getByRole("button", { name: "取消" }));
-    expect(
-      screen.queryByText("确认停止当前任务？已生成内容和未发送附件会保留。"),
-    ).not.toBeInTheDocument();
+    await userEvent.setup().click(screen.getByRole("button", { name: "保留输入" }));
+    expect(screen.queryByText("停止当前任务？")).not.toBeInTheDocument();
     expect(props.onStop).not.toHaveBeenCalled();
 
     await userEvent.setup().click(screen.getByRole("button", { name: "停止任务" }));
@@ -246,6 +244,8 @@ describe("MiniHud", () => {
     const props = setup({ providerNotConfigured: true, running: true });
     expect(screen.queryByRole("textbox", { name: "给 Agent 的指令" })).not.toBeInTheDocument();
     await userEvent.setup().click(screen.getByRole("button", { name: "停止任务" }));
+    expect(props.onStop).not.toHaveBeenCalled();
+    await userEvent.setup().click(screen.getByRole("button", { name: "确认停止" }));
     expect(props.onStop).toHaveBeenCalledTimes(1);
     expect(screen.getByRole("button", { name: "切换到完整面板" })).toBeVisible();
   });

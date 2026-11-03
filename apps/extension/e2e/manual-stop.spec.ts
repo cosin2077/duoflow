@@ -25,7 +25,9 @@ for (const mode of ["full", "mini"] as const) {
       await expect(page.getByRole("button", { name: "拖动迷你对话" })).toBeVisible();
     }
 
-    const composer = page.getByRole("textbox", { name: "给 Agent 的指令" });
+    const composer = page.getByRole(mode === "mini" ? "textbox" : "combobox", {
+      name: "给 Agent 的指令",
+    });
     await composer.fill("PARTIAL_STOP");
     if (mode === "mini") await composer.press("Enter");
     else await page.getByRole("button", { name: "发送指令" }).click();
@@ -34,7 +36,7 @@ for (const mode of ["full", "mini"] as const) {
       .getByRole("button", { name: mode === "mini" ? "停止任务" : "停止任务", exact: true })
       .click();
     await page
-      .getByRole("alertdialog", { name: "确认停止" })
+      .getByRole("alertdialog", { name: "停止当前任务？" })
       .getByRole("button", { name: "确认停止", exact: true })
       .click();
 
@@ -60,12 +62,12 @@ test("stops while the provider has not produced an answer", async ({
     prompt === "STOP_BEFORE_CONTENT" ? { hold: true } : undefined;
   await extension.configureProvider(providerServer.primaryUrl);
   await page.getByRole("button", { name: "打开 Web Assist" }).click();
-  await page.getByRole("textbox", { name: "给 Agent 的指令" }).fill("STOP_BEFORE_CONTENT");
+  await page.getByRole("combobox", { name: "给 Agent 的指令" }).fill("STOP_BEFORE_CONTENT");
   await page.getByRole("button", { name: "发送指令" }).click();
   await expect.poll(() => providerServer.requests.get("STOP_BEFORE_CONTENT")).toBe(1);
   await page.getByRole("button", { name: "停止任务", exact: true }).click();
   await page
-    .getByRole("alertdialog", { name: "确认停止" })
+    .getByRole("alertdialog", { name: "停止当前任务？" })
     .getByRole("button", { name: "确认停止", exact: true })
     .click();
   await expect.poll(() => extension.runStatuses()).toContain("aborted");
@@ -82,12 +84,12 @@ test("stops while waiting for a page action approval", async ({
   await extension.configureProvider(providerServer.primaryUrl);
   await page.goto(`${providerServer.primaryUrl}/trusted-input`);
   await page.getByRole("button", { name: "打开 Web Assist" }).click();
-  await page.getByRole("textbox", { name: "给 Agent 的指令" }).fill("TRUSTED_KEY");
+  await page.getByRole("combobox", { name: "给 Agent 的指令" }).fill("TRUSTED_KEY");
   await page.getByRole("button", { name: "发送指令" }).click();
   await expect(page.getByRole("heading", { name: "Agent 请求权限" })).toBeVisible();
   await page.getByRole("button", { name: "停止任务", exact: true }).click();
   await page
-    .getByRole("alertdialog", { name: "确认停止" })
+    .getByRole("alertdialog", { name: "停止当前任务？" })
     .getByRole("button", { name: "确认停止", exact: true })
     .click();
   await expect.poll(() => extension.runStatuses()).toContain("aborted");
