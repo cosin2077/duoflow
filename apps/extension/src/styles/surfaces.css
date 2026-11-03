@@ -741,26 +741,34 @@ input:focus-visible,
 }
 /* Standalone options page: clean, centered, full-page layout, no dark modal backdrop */
 .wa-settings-view.wa-settings-options {
-  height: 100%;
+  height: 100vh;
   min-height: 100vh;
   background: var(--wa-settings-bg);
   align-items: flex-start;
   justify-content: center;
   padding: 32px var(--wa-lg) 48px;
-  overflow-y: auto;
+  overflow: hidden;
 }
 .wa-settings-options .wa-settings-card {
   width: min(100%, 56rem);
   max-width: 900px;
-  max-height: none;
+  /* View padding is 32px top + 48px bottom: the card is a fixed frame and
+     the body below scrolls inside it, so the sticky discovery can stick. */
+  height: calc(100vh - 80px);
+  max-height: calc(100vh - 80px);
+  overflow: hidden;
   margin: 0 auto;
   border-radius: var(--wa-radius-lg);
   border: 1px solid var(--wa-settings-card-border);
   box-shadow: var(--wa-shadow-sm);
 }
 .wa-settings-options .wa-settings-body {
+  /* Internal scroll container for the long options page (side-panel
+     pattern): this is what lets .wa-settings-discovery stick. min-height: 0
+     is required so the flex body can shrink below its content height. */
   max-height: none;
-  overflow-y: visible;
+  overflow-y: auto;
+  min-height: 0;
 }
 .wa-settings-view[data-settings-density="spacious"] {
   --wa-settings-space-1: 8px;
@@ -1883,6 +1891,16 @@ input:focus-visible,
 }
 .wa-settings-section[data-settings-section="capabilities"] .wa-capability-row.wa-risk {
   border-color: var(--wa-settings-warning-line);
+}
+/* Footnote belonging to the risk row above it (e.g. the full-access scope
+   note): align it with the row text, mute it and pull it close, instead of
+   letting it float as a separate full-width paragraph below the yellow box. */
+.wa-settings-section[data-settings-section="capabilities"] .wa-capability-row.wa-risk + small {
+  display: block;
+  margin-top: var(--wa-xs);
+  color: var(--wa-settings-muted);
+  font-size: var(--wa-settings-caption-size);
+  line-height: 1.5;
 }
 .wa-settings-section[data-settings-section="capabilities"] .wa-capability-copy strong {
   font-size: var(--wa-settings-body-size);

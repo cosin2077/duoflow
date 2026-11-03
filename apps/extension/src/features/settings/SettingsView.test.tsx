@@ -670,6 +670,10 @@ describe("SettingsView", () => {
 
   it("renders the approved settings sections in one stable document order", async () => {
     const initial = snapshot();
+    // Full order is only visible with advanced options on: with them off,
+    // conversation-export (all of whose fields are advanced) is hidden
+    // instead of rendering as a header-only empty card.
+    initial.agent.showAdvancedSettings = true;
     render(<OptionsApp settingsSource={sourceFor(initial)} />);
 
     expect((await screen.findAllByText("未配置", { exact: true })).length).toBeGreaterThan(0);
@@ -696,8 +700,17 @@ describe("SettingsView", () => {
       "about",
     ]);
     expect(screen.getByRole("heading", { name: "Web Assist" })).toBeInTheDocument();
+
     expect(screen.queryByDisplayValue("https://api.example.com/v1")).not.toBeInTheDocument();
     expect(screen.queryByDisplayValue("agent-model")).not.toBeInTheDocument();
+  });
+
+  it("hides conversation-export instead of an empty card when advanced options are off", async () => {
+    const initial = snapshot();
+    initial.agent.showAdvancedSettings = false;
+    render(<OptionsApp settingsSource={sourceFor(initial)} />);
+    await screen.findByRole("region", { name: "模型与 API" });
+    expect(screen.queryByRole("region", { name: "对话导出" })).not.toBeInTheDocument();
   });
 
   it("renders the upstream shortcut and annotation hierarchy without native substitutions", async () => {
