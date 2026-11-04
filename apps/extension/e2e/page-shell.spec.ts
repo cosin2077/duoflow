@@ -4,7 +4,7 @@ test("registers the toolbar action and opens the Side Panel on the conversation 
   extension,
   providerServer,
 }) => {
-  // The unconfigured surface intentionally shows onboarding in place of its title bar.
+  // Onboarding replaces the conversation body while the R9 header keeps navigation reachable.
   await extension.configureProvider(providerServer.primaryUrl);
   await expect
     .poll(() =>
@@ -23,6 +23,7 @@ test("registers the toolbar action and opens the Side Panel on the conversation 
     await expect(
       sidepanel.getByRole("button", { name: "会话标题：打开历史与重命名" }),
     ).toBeVisible();
+    await expect(sidepanel.getByRole("button", { name: "更多对话操作" })).toBeVisible();
     await expect(sidepanel.getByRole("region", { name: "Web Assist 对话" })).toBeVisible();
     await expect(sidepanel.getByRole("heading", { name: "浏览器任务" })).toHaveCount(0);
   } finally {
@@ -30,22 +31,21 @@ test("registers the toolbar action and opens the Side Panel on the conversation 
   }
 });
 
-test("returns from Side Panel settings to the persistent task supervisor", async ({
+test("returns from Side Panel settings to the conversation and keeps tasks reachable", async ({
   extension,
 }) => {
   const sidepanel = await extension.openExtensionPage("sidepanel.html");
   try {
-    await sidepanel
-      .getByRole("navigation", { name: "Web Assist 导航" })
-      .getByRole("button", { name: "打开设置", exact: true })
-      .click();
+    await sidepanel.getByRole("button", { name: "更多对话操作" }).click();
+    await sidepanel.getByRole("menuitem", { name: "设置" }).click();
     await expect(sidepanel.getByRole("region", { name: "模型与 API" })).toBeVisible();
-    await sidepanel
-      .getByRole("navigation", { name: "Web Assist 导航" })
-      .getByRole("button", { name: "任务", exact: true })
-      .click();
+    await sidepanel.getByRole("button", { name: "返回对话" }).click();
+    await sidepanel.getByRole("button", { name: "更多对话操作" }).click();
+    await sidepanel.getByRole("menuitem", { name: "任务" }).click();
     await expect(sidepanel.getByRole("heading", { name: "浏览器任务" })).toBeVisible();
     await expect(sidepanel.getByRole("region", { name: "模型与 API" })).toHaveCount(0);
+    await sidepanel.getByRole("button", { name: "返回对话" }).click();
+    await expect(sidepanel.getByRole("region", { name: "Web Assist 对话" })).toBeVisible();
   } finally {
     await sidepanel.close();
   }
