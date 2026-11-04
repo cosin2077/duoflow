@@ -373,14 +373,11 @@ export function ToastViewport({
       if (placement === "page-mini") {
         // R8 #1: with the answer card expanded above the input bar, toasts must clear the
         // whole HUD footprint (card top), not just the bar — otherwise they cover the card.
-        // The card registers its occupied height as a CSS variable on the toast container.
+        // The card registers its top edge as a CSS variable on the toast container; 0 means
+        // no visible card and the bar itself is the reference.
         const containerStyle = getComputedStyle(viewport);
-        const occupies = Number.parseFloat(
-          containerStyle.getPropertyValue("--wa-mini-hud-occupies"),
-        );
-        const hudTop = Number.isFinite(occupies)
-          ? Math.min(rect.top, window.innerHeight - occupies)
-          : rect.top;
+        const cardTop = Number.parseFloat(containerStyle.getPropertyValue("--wa-mini-hud-top"));
+        const hudTop = Number.isFinite(cardTop) && cardTop > 0 ? Math.min(rect.top, cardTop) : rect.top;
         return setAnchorStyle((current) => {
           const next = { bottom: window.innerHeight - hudTop + 8 };
           return current?.bottom === next.bottom ? current : next;

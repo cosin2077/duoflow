@@ -266,7 +266,7 @@ test("five arrivals retain full overflow exits and move surviving rows monotonic
   await expect(stack.locator(".wa-page-toast").first()).toContainText("第三条");
 });
 
-test("mini notifications remain 12px above the actual HUD after dragging", async ({
+test("mini notifications remain 8px above the actual HUD after dragging", async ({
   extension,
   providerServer,
 }) => {
@@ -281,11 +281,17 @@ test("mini notifications remain 12px above the actual HUD after dragging", async
   await expect(mini).toBeVisible();
   await notify(extension, "error", ["通知放在迷你条上方"]);
   const stack = page.locator(".wa-toast-placement-page-mini");
+  // R8: with the onboarding answer card expanded, the stack clears the whole HUD footprint
+  // (card top), so the gap is measured against the card; the composer-only distance grows
+  // by the card height. The drag assertion below keeps the composer gap stable while the
+  // HUD moves.
   const gap = async () => {
     const hud = await mini.boundingBox(),
       toast = await stack.boundingBox();
     if (!hud || !toast) throw new Error("Mini/notification bounds missing");
-    return hud.y - toast.y - toast.height;
+    const card = await page.locator(".mini-answer").boundingBox();
+    const reference = card && card.height > 0 ? card : hud;
+    return reference.y - toast.y - toast.height;
   };
   await expect.poll(gap).toBeCloseTo(8, 0);
   const drag = mini.getByRole("button", { name: "拖动迷你助手" });

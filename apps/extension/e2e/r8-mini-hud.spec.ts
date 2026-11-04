@@ -123,11 +123,17 @@ test("long answer auto-scrolls to the newest content when the reader was near th
   // Second long reply: the reader stayed at the bottom, so the view follows.
   await composer.getByRole("textbox", { name: "给 Agent 的指令" }).fill("LONG 再来一份");
   await composer.getByRole("textbox", { name: "给 Agent 的指令" }).press("Enter");
+  // Compare inside one evaluate: scrollHeight keeps growing while the stream lands, so a
+  // separately-sampled baseline races the assertion.
   await expect
-    .poll(() => answer.evaluate((element) => element.scrollTop + element.clientHeight), {
-      timeout: 8_000,
-    })
-    .toBeGreaterThanOrEqual((await answer.evaluate((element) => element.scrollHeight)) - 40);
+    .poll(
+      () =>
+        answer.evaluate(
+          (element) => element.scrollHeight - (element.scrollTop + element.clientHeight),
+        ),
+      { timeout: 8_000 },
+    )
+    .toBeLessThanOrEqual(40);
 
   // Scrolled away from the bottom: new content must not yank the view back.
   await answer.evaluate((element) => {
