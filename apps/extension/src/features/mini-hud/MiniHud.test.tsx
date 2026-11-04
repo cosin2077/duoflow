@@ -328,4 +328,37 @@ describe("MiniHud", () => {
     expect(screen.queryByText("连接一个模型")).not.toBeInTheDocument();
     expect(screen.getByRole("textbox", { name: "给 Agent 的指令" })).toBeVisible();
   });
+
+  it("only real user input changes the follow intent, content growth does not", () => {
+    const props = {
+      ...baseProps,
+      messages: [message("user", "第一问"), message("assistant", "回答")],
+    };
+    const { rerender } = render(<MiniHud {...props} />);
+    const answer = screen.getByLabelText("迷你助手", { selector: ".mini-answer" }) as HTMLElement;
+    // jsdom 不做布局：模拟一个可滚动区域，让跟随逻辑有几何可读。
+    Object.defineProperty(answer, "scrollHeight", { value: 1000, configurable: true });
+    Object.defineProperty(answer, "clientHeight", { value: 200, configurable: true });
+    answer.scrollTop = 0;
+    // 用户滚轮 → 采样「离底很远」→ 停止跟随。
+    fireEvent.wheel(answer, { deltaY: -200 });
+    // 内容增长（新消息）不应把意图改回跟随。
+    rerender(
+      <MiniHud
+        {...props}
+        messages={[message("user", "第一问"), message("assistant", "回答更长")]}
+      />,
+    );
+    expect(answer.scrollTop).toBe(0);
+    // 用户滚回底部 → 恢复跟随。
+    answer.scrollTop = 800;
+    fireEvent.wheel(answer, { deltaY: 200 });
+    rerender(
+      <MiniHud
+        {...props}
+        messages={[message("user", "第一问"), message("assistant", "第三个版本的更长的回答")]}
+      />,
+    );
+    expect(answer.scrollTop).toBe(1000);
+  });
 });

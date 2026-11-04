@@ -16,6 +16,13 @@ async function enterMini(
   const page = extension.page;
   await page.setViewportSize({ width, height });
   if (dark) await page.emulateMedia({ colorScheme: "dark" });
+  // 会话级工具授权存在 worker 共享的 storage.session 里;清掉后每个用例都从
+  // 「FORK_FILE_CREATE 需要审批」的干净状态开始,用例之间互不依赖。
+  await (await extension.worker()).evaluate(async () => {
+    const stored = await chrome.storage.session.get(null);
+    const stale = Object.keys(stored).filter((key) => key.startsWith("web-assist.grant."));
+    if (stale.length > 0) await chrome.storage.session.remove(stale);
+  });
   const snapshot = await extension.rpc<{ agent: AgentBehaviorSettings }>("settings.get", {});
   await extension.rpc("settings.agent.save", {
     settings: { ...snapshot.agent, uiMode: "mini", miniHudOpen: true },
@@ -241,6 +248,25 @@ test("long answer auto-scrolls to the newest content when the reader was near th
     )
     .toBeLessThanOrEqual(40);
 
+  // Consecutive appends while parked at the bottom keep following (the clamped-target bug
+  // used to demote to manual on the second jump and freeze the view mid-answer).
+  // eslint-disable-next-line no-console
+  for (const suffix of ["C", "D", "E"]) {
+    await composer
+      .getByRole("textbox", { name: "给 Agent 的指令" })
+      .fill(`给我一份长报告 ${suffix}`);
+    await composer.getByRole("textbox", { name: "给 Agent 的指令" }).press("Enter");
+    await expect
+      .poll(
+        () =>
+          answer.evaluate(
+            (element) => element.scrollHeight - (element.scrollTop + element.clientHeight),
+          ),
+        { timeout: 10_000 },
+      )
+      .toBeLessThanOrEqual(40);
+  }
+
   // Scrolled away from the bottom: new content must not yank the view back. Setting
   // scrollTop fires a scroll event whose position differs from the follow jump target, so
   // the HUD samples it as user intent exactly like a wheel scroll would.
@@ -250,7 +276,7 @@ test("long answer auto-scrolls to the newest content when the reader was near th
   await expect
     .poll(() => answer.evaluate((element) => element.scrollTop), { timeout: 4_000 })
     .toBe(40);
-  await composer.getByRole("textbox", { name: "给 Agent 的指令" }).fill("给我一份长报告 C");
+  await composer.getByRole("textbox", { name: "给 Agent 的指令" }).fill("给我一份长报告 F");
   await composer.getByRole("textbox", { name: "给 Agent 的指令" }).press("Enter");
   await page.waitForTimeout(1_000);
   const scrollTop = await answer.evaluate((element) => element.scrollTop);
@@ -287,13 +313,8 @@ test("approval pending forces the answer open with a warning bar and 去审批 b
 }) => {
   const page = await enterMini(extension, providerServer);
   // FORK_FILE_CREATE writes a session file: the write requires explicit approval and pauses
-  // the run, which is exactly the state the mini HUD must amplify (R8 #7). Earlier tests in
-  // this worker may have stored a session-scope grant — clear it so the approval really fires.
-  await (await extension.worker()).evaluate(async () => {
-    const stored = await chrome.storage.session.get(null);
-    const stale = Object.keys(stored).filter((key) => key.startsWith("web-assist.grant."));
-    if (stale.length > 0) await chrome.storage.session.remove(stale);
-  });
+  // the run, which is exactly the state the mini HUD must amplify (R8 #7). enterMini clears
+  // leftover session grants so the approval really fires even after earlier tests allowed it.
   const composer = page.locator(".mini-composer");
   await composer.getByRole("textbox", { name: "给 Agent 的指令" }).fill("FORK_FILE_CREATE");
   await composer.getByRole("textbox", { name: "给 Agent 的指令" }).press("Enter");
@@ -442,6 +463,38 @@ test("stop confirm bar offers 继续运行 and the collapse control is reachable
   await bar.getByRole("button", { name: "继续运行" }).click();
   await expect(bar).toHaveCount(0);
   delete providerServer.agentResponder;
+});
+
+test("pressed icon buttons deepen and scale, reduced motion keeps geometry (R8 #5)", async ({
+  extension,
+  providerServer,
+}) => {
+  const page = await enterMini(extension, providerServer);
+  const settings = page.locator(".mini-composer").getByRole("button", { name: "设置" });
+  const probe = () =>
+    settings.evaluate((element) => ({
+      transform: getComputedStyle(element).transform,
+      background: getComputedStyle(element).backgroundColor,
+    }));
+  const rest = await probe();
+  const box = await settings.boundingBox();
+  if (!box) throw new Error("settings button missing");
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await page.mouse.down();
+  const pressed = await probe();
+  await page.mouse.up();
+  // scale(0.94) serializes as a matrix; the resting button reports "none".
+  expect(pressed.transform).not.toBe("none");
+  expect(pressed.transform).toContain("0.94");
+  expect(rest.transform).toBe("none");
+  expect(pressed.background).not.toBe(rest.background);
+
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await page.mouse.down();
+  const pressedReduced = await probe();
+  await page.mouse.up();
+  expect(pressedReduced.transform).toBe("none");
 });
 
 test("accent buttons meet WCAG AA contrast in light and dark", async ({
