@@ -5,7 +5,7 @@ import type {
   RuntimeTask,
   ToolCall,
 } from "@web-assist/contracts";
-import { ExternalLink, PanelLeft, Plus } from "lucide-react";
+import { ExternalLink, MoreHorizontal, PanelLeft, Plus } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { type AgentSource, createChromeAgentSource } from "../features/agent/source";
 import { ApprovalPrompt } from "../features/chat/ApprovalPrompt";
@@ -641,7 +641,9 @@ export function RunsView({
                   </div>
                 </div>
                 <details className="wa-r11-task-more">
-                  <summary>更多任务操作与筛选</summary>
+                  <summary aria-label="更多任务操作与筛选" title="更多任务操作与筛选">
+                    <MoreHorizontal aria-hidden="true" size={16} />
+                  </summary>
                   <button
                     type="button"
                     className="wa-run-secondary"

@@ -636,3 +636,58 @@
 .wa-source-workspace .wa-source-overlays input[role="switch"]::after {
   background: var(--wa-on-accent);
 }
+
+/* Legacy two-column facts must not place target and mode on the same row. */
+.wa-r11-tasks.wa-side-panel .wa-run-detail dl {
+  grid-template-columns: minmax(0, 1fr);
+}
+.wa-r11-tasks.wa-side-panel .wa-run-detail dl .wa-run-fact {
+  display: flex;
+  width: 100%;
+  min-width: 0;
+}
+.wa-r11-tasks.wa-side-panel .wa-run-detail dl dd {
+  flex: 1;
+}
+.wa-r11-tasks.wa-side-panel .wa-run-detail dl .wa-run-fact:last-child dd {
+  overflow: visible;
+  text-overflow: clip;
+  white-space: normal;
+}
+
+.wa-r11-tasks.wa-side-panel .wa-run-detail {
+  position: relative;
+}
+.wa-r11-task-more > summary {
+  position: absolute;
+  right: 0;
+  top: 0;
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  margin-top: calc(-1 * var(--wa-xs));
+  border-radius: var(--wa-radius-sm);
+  cursor: pointer;
+  list-style: none;
+}
+.wa-r11-task-more > summary::-webkit-details-marker {
+  display: none;
+}
+.wa-r11-task-more:not([open]) {
+  margin: 0;
+}
+.wa-r11-tasks.wa-side-panel .wa-run-detail > header {
+  padding-right: 32px;
+}
+.wa-r11-resource-title {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--wa-sm);
+}
+.wa-r11-resource-title small {
+  font: inherit;
+  font-weight: 400;
+  color: var(--wa-ink-faint);
+}

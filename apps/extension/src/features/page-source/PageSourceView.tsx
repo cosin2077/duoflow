@@ -137,6 +137,20 @@ export function PageSourceView({
       setSelected(await source.read({ resourceId, startLine, lineCount: 200 }));
     });
 
+  const captureAge = resources.length
+    ? Math.max(
+        0,
+        Math.floor(
+          (Date.now() - Math.max(...resources.map((resource) => resource.capturedAt))) / 60000,
+        ),
+      )
+    : undefined;
+  let capturedHost = "";
+  try {
+    capturedHost = tab?.url ? new URL(tab.url).hostname : "";
+  } catch {
+    /* The page title remains available for unsupported URLs. */
+  }
   const actions = (
     <div className="wa-r11-source-actions">
       {" "}
@@ -234,7 +248,14 @@ export function PageSourceView({
 
       <div className="wa-source-layout">
         <nav aria-label="源码资源">
-          <h2 className="wa-r11-group">源码资源 · {resources.length}</h2>
+          <h2 className="wa-r11-group wa-r11-resource-title">
+            <span>源码资源 · {resources.length}</span>
+            {capturedHost && captureAge !== undefined ? (
+              <small>
+                {capturedHost} · {captureAge === 0 ? "刚刚" : `${captureAge} 分钟前`}采集
+              </small>
+            ) : null}
+          </h2>
           {hits.length > 0 ? (
             <section>
               <h2>搜索结果</h2>

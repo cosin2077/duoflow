@@ -168,7 +168,7 @@ describe("RunsView", () => {
       />,
     );
 
-    await userEvent.click(screen.getByText("更多任务操作与筛选"));
+    await userEvent.click(screen.getByLabelText("更多任务操作与筛选"));
     await userEvent.click(screen.getByText("更多筛选"));
     // Additional status filters remain available.
     const uncertainChip = screen.getByRole("button", { name: /需确认 1/ });
@@ -219,7 +219,7 @@ describe("RunsView", () => {
     expect(container.querySelector(".wa-message-list")).not.toBeInTheDocument();
 
     // Ensure result summary is present
-    await userEvent.click(screen.getByText("更多任务操作与筛选"));
+    await userEvent.click(screen.getByLabelText("更多任务操作与筛选"));
     expect(screen.getByText("结果摘要")).toBeVisible();
     await userEvent.click(screen.getByText("结果摘要"));
     expect(await screen.findByText("输出总结前六行文本")).toBeVisible();
@@ -262,7 +262,7 @@ describe("RunsView", () => {
     } as unknown as AgentSource;
 
     render(<RunsView initialRuns={[emptyTask.run]} agentSource={agent} />);
-    await userEvent.click(screen.getByText("更多任务操作与筛选"));
+    await userEvent.click(screen.getByLabelText("更多任务操作与筛选"));
     await userEvent.click(screen.getByText("结果摘要"));
     expect(await screen.findByText("这个任务还没有输出。")).toBeVisible();
   });
@@ -436,7 +436,7 @@ describe("filter state and selection synchronization", () => {
 
     // 2. Filter by site: select "other.test"
     const user = userEvent.setup();
-    await user.click(screen.getByText("更多任务操作与筛选"));
+    await user.click(screen.getByLabelText("更多任务操作与筛选"));
     const siteSelect = screen.getByLabelText("按站点筛选任务");
     await selectOption(user, siteSelect, "other.test");
 
