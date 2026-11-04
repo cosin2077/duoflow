@@ -2,7 +2,7 @@ import { mkdir } from "node:fs/promises";
 import { resolve } from "node:path";
 import { expect, test } from "./fixtures/extension";
 import { installVisualSeed, visualTime } from "./helpers/r11-seed";
-import { captureWidths, compareDesign, reviewRoot } from "./helpers/r11-visual";
+import { captureWidths, compareDesign, inspectKeyboard, reviewRoot } from "./helpers/r11-visual";
 
 test.use({ deviceScaleFactor: 2 });
 const round = process.env.R11_ROUND ?? "baseline";
@@ -81,7 +81,7 @@ for (const running of [false, true]) {
         await panel
           .getByRole("navigation", { name: "运行列表" })
           .getByRole("button")
-          .filter({ hasText: "总结 PR 改动并评论" })
+          .filter({ hasText: "总结当前页面要点" })
           .click();
       if (label === "页面源码") {
         await expect(panel.getByText("main.4f2a.js", { exact: true }).first()).toBeVisible();
@@ -90,6 +90,7 @@ for (const running of [false, true]) {
       }
       await compareDesign(panel, name, round);
       await captureWidths(panel, name, round);
+      await inspectKeyboard(panel, name, round);
       await panel.getByRole("button", { name: "返回对话" }).click();
     }
     await mkdir(resolve(reviewRoot, round), { recursive: true });

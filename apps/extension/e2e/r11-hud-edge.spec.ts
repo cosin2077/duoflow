@@ -62,4 +62,15 @@ test("R11 inspect mini HUD host left edge", async ({ extension, providerServer }
     );
     expect(foreignEdge).toEqual([]);
   }
+  await page.setViewportSize({ width: 360, height: 820 });
+  providerServer.agentResponder = () => ({ hold: true, progress: "正在检查页面内容。" });
+  await page.locator(".mini-input").fill("R11 HUD 左缘检查");
+  await page.getByRole("button", { name: "发送指令", exact: true }).click();
+  await expect(page.getByRole("button", { name: "停止任务", exact: true })).toBeVisible();
+  await expect(page.locator(".mini-answer")).toContainText("正在检查页面内容。");
+  await page.screenshot({
+    path: resolve(directory, "mini-running-dark-360.png"),
+    animations: "disabled",
+  });
+  await page.getByRole("button", { name: "停止任务", exact: true }).click();
 });
