@@ -2,6 +2,7 @@ import type {
   AgentRun,
   AgentSessionSnapshot,
   CanonicalMessage,
+  RuntimeTask,
   ToolCall,
 } from "@web-assist/contracts";
 import { ExternalLink, PanelLeft, Plus } from "lucide-react";
@@ -21,6 +22,7 @@ import {
   mergeRunSnapshot,
 } from "../features/runs/source";
 import type { RuntimeTaskSource } from "../features/runtime/RuntimeTasksView";
+import { chromeRuntimeTaskSource } from "../features/runtime/source";
 import { chromeSettingsSource, type SettingsSource } from "../features/settings/source";
 import { chromeExtensionSource, type ExtensionSource } from "../features/shell/source";
 import {
@@ -93,17 +95,6 @@ export function visibleTaskRuns(
     });
 }
 
-function formatRelativeTime(timestamp: number): string {
-  const diffSec = Math.max(0, Math.floor((Date.now() - timestamp) / 1000));
-  if (diffSec < 60) return "刚刚";
-  const diffMin = Math.floor(diffSec / 60);
-  if (diffMin < 60) return `${diffMin} 分钟前`;
-  const diffHour = Math.floor(diffMin / 60);
-  if (diffHour < 24) return `${diffHour} 小时前`;
-  const diffDay = Math.floor(diffHour / 24);
-  return `${diffDay} 天前`;
-}
-
 function statusFilterLabel(filter: string): string {
   if (filter === "uncertain") return "需确认";
   if (filter === "running") return "运行中";
@@ -118,7 +109,7 @@ export function RunsView({
   runSource,
   agentSource,
   requestedRunId,
-  runtimeTaskSource,
+  runtimeTaskSource = chromeRuntimeTaskSource,
   onNewTask,
   onFocusTarget,
   onOpenConversation,
@@ -137,6 +128,30 @@ export function RunsView({
   onOpenConversation?: (run: AgentRun) => void | Promise<void>;
   onStop?: (run: AgentRun) => void | Promise<void>;
 }) {
+  const [runtimeTasks, setRuntimeTasks] = useState<RuntimeTask[]>([]);
+  const [runtimeError, setRuntimeError] = useState<string>();
+  useEffect(() => {
+    let active = true;
+    const refresh = () => {
+      void runtimeTaskSource
+        .list()
+        .then((tasks) => {
+          if (active) {
+            setRuntimeTasks(tasks);
+            setRuntimeError(undefined);
+          }
+        })
+        .catch(() => {
+          if (active) setRuntimeError("无法读取持久任务");
+        });
+    };
+    refresh();
+    const timer = setInterval(refresh, 15000);
+    return () => {
+      active = false;
+      clearInterval(timer);
+    };
+  }, [runtimeTaskSource]);
   const [runs, setRuns] = useState(initialRuns);
   const [selectedId, setSelectedId] = useState(initialRuns[0]?.id);
   const [messages, setMessages] = useState<CanonicalMessage[]>([]);
@@ -456,7 +471,11 @@ export function RunsView({
             onClick={() => setStatusFilter(value)}
           >
             {label}
-            {value === "running" ? ` ${counts.running}` : ""}
+            {value === "running"
+              ? ` ${counts.running}`
+              : value === "persistent"
+                ? ` ${runtimeTasks.length}`
+                : ""}
           </button>
         ))}
       </div>
@@ -464,10 +483,17 @@ export function RunsView({
       (statusFilter === "" &&
         !visibleRuns.some((run) => !["completed", "failed", "aborted"].includes(run.status))) ? (
         <PersistentTaskList
+          tasks={runtimeTasks}
+          onTasksChange={setRuntimeTasks}
           {...(runtimeTaskSource ? { source: runtimeTaskSource } : {})}
           runs={runs}
           {...(onOpenConversation ? { onOpenConversation } : {})}
         />
+      ) : null}
+      {runtimeError ? (
+        <p role="alert" className="wa-supervisor-error">
+          {runtimeError}
+        </p>
       ) : null}
       {actionError ? (
         <p className="wa-supervisor-error" role="alert">
@@ -523,6 +549,8 @@ export function RunsView({
                       ? {
                           afterFirst: (
                             <PersistentTaskList
+                              tasks={runtimeTasks}
+                              onTasksChange={setRuntimeTasks}
                               embedded
                               {...(runtimeTaskSource ? { source: runtimeTaskSource } : {})}
                               runs={runs}
@@ -554,27 +582,66 @@ export function RunsView({
                   ‹ 全部任务
                 </button>
                 <header>
-                  <div>
-                    <h2>{displayTitles.get(selected.id) ?? "未命名任务"}</h2>
-                    <span>
-                      {runStatusLabel(selected.status)}
-                      {runHost(selected) ? ` · ${runHost(selected)}` : ""}
-                      {selected.updatedAt || selected.createdAt
-                        ? ` · ${formatRelativeTime(selected.updatedAt || selected.createdAt)}`
-                        : ""}
-                    </span>
-                  </div>
+                  <h2 aria-label={displayTitles.get(selected.id) ?? "未命名任务"}>
+                    {runStatusLabel(selected.status)} ·{" "}
+                    <span>{displayTitles.get(selected.id) ?? "未命名任务"}</span>
+                  </h2>
                 </header>
-                <div className="wa-run-actions">
-                  {onOpenConversation ? (
-                    <button
-                      type="button"
-                      className="wa-run-primary"
-                      onClick={() => runCommand(() => onOpenConversation(selected), "无法打开会话")}
-                    >
-                      在对话中打开
-                    </button>
-                  ) : null}
+                <div className="wa-r11-detail-card">
+                  {" "}
+                  <dl>
+                    <div className="wa-run-fact">
+                      <dt>目标</dt>
+                      <dd title={selected.target?.url ?? ""}>
+                        {selected.target?.url ?? "等待用户选择网页"}
+                      </dd>
+                    </div>
+                    <div className="wa-run-fact">
+                      <dt>模式</dt>
+                      <dd>
+                        {selected.mode === "autonomous"
+                          ? "自动执行"
+                          : selected.mode === "read_only"
+                            ? "只读"
+                            : "按需确认"}
+                        {` · 已运行 ${`${Math.floor(Math.max(0, Date.now() - selected.createdAt) / 60000)} 分 ${Math.floor(Math.max(0, Date.now() - selected.createdAt) / 1000) % 60} 秒`}`}
+                      </dd>
+                    </div>
+                  </dl>{" "}
+                  <div className="wa-run-actions">
+                    {onOpenConversation ? (
+                      <button
+                        type="button"
+                        className="wa-run-primary"
+                        aria-label="在对话中打开"
+                        onClick={() =>
+                          runCommand(() => onOpenConversation(selected), "无法打开会话")
+                        }
+                      >
+                        <ExternalLink aria-hidden="true" size={14} /> 打开会话
+                      </button>
+                    ) : null}
+
+                    {RUNNING_STATUSES.includes(selected.status) ? (
+                      <button
+                        type="button"
+                        className="wa-run-secondary is-danger"
+                        aria-label="停止"
+                        onClick={() =>
+                          runCommand(
+                            () =>
+                              onStop ? onStop(selected) : conversationSource?.stop?.(selected.id),
+                            "无法停止任务",
+                          )
+                        }
+                      >
+                        停止任务
+                      </button>
+                    ) : null}
+                  </div>
+                </div>
+                <details className="wa-r11-task-more">
+                  <summary>更多任务操作与筛选</summary>
                   <button
                     type="button"
                     className="wa-run-secondary"
@@ -585,42 +652,6 @@ export function RunsView({
                     <ExternalLink aria-hidden="true" size={14} />
                     <span>聚焦网页</span>
                   </button>
-                  {RUNNING_STATUSES.includes(selected.status) ? (
-                    <button
-                      type="button"
-                      className="wa-run-secondary is-danger"
-                      onClick={() =>
-                        runCommand(
-                          () =>
-                            onStop ? onStop(selected) : conversationSource?.stop?.(selected.id),
-                          "无法停止任务",
-                        )
-                      }
-                    >
-                      停止
-                    </button>
-                  ) : null}
-                </div>
-                <dl>
-                  <div className="wa-run-fact">
-                    <dt>目标</dt>
-                    <dd title={selected.target?.url ?? ""}>
-                      {selected.target?.url ?? "等待用户选择网页"}
-                    </dd>
-                  </div>
-                  <div className="wa-run-fact">
-                    <dt>模式</dt>
-                    <dd>
-                      {selected.mode === "autonomous"
-                        ? "自动执行"
-                        : selected.mode === "read_only"
-                          ? "只读"
-                          : "按需确认"}
-                    </dd>
-                  </div>
-                </dl>
-                <details className="wa-r11-task-more">
-                  <summary>更多任务操作与筛选</summary>{" "}
                   <header className="wa-surface-bar">
                     <h1>浏览器任务</h1>
                     <button
@@ -669,41 +700,41 @@ export function RunsView({
                       </Select>
                     </label>
                   ) : null}
-                </details>
-                {pendingApproval ? (
-                  <ApprovalPrompt
-                    call={pendingApproval}
-                    allowConversation={conversationApprovalView !== undefined}
-                    messages={messages}
-                    error={approvalError}
-                    onResolve={resolveApproval}
-                  />
-                ) : null}
-                <details className="wa-run-result-summary">
-                  <summary>结果摘要</summary>
-                  {lastAssistantMessage ? (
-                    <>
-                      <div
-                        ref={summaryText}
-                        className={`wa-run-summary-text ${summaryExpanded ? "is-expanded" : ""}`}
-                      >
-                        {lastAssistantMessage.content}
-                      </div>
-                      {summaryLong ? (
-                        <button
-                          type="button"
-                          className="wa-run-text-toggle"
-                          onClick={() => setSummaryExpanded((c) => !c)}
+                  {pendingApproval ? (
+                    <ApprovalPrompt
+                      call={pendingApproval}
+                      allowConversation={conversationApprovalView !== undefined}
+                      messages={messages}
+                      error={approvalError}
+                      onResolve={resolveApproval}
+                    />
+                  ) : null}
+                  <details className="wa-run-result-summary">
+                    <summary>结果摘要</summary>
+                    {lastAssistantMessage ? (
+                      <>
+                        <div
+                          ref={summaryText}
+                          className={`wa-run-summary-text ${summaryExpanded ? "is-expanded" : ""}`}
                         >
-                          {summaryExpanded ? "收起" : "展开全文"}
-                        </button>
-                      ) : null}
-                    </>
-                  ) : (
-                    <div className="wa-run-empty-summary">
-                      <p>这个任务还没有输出。</p>
-                    </div>
-                  )}
+                          {lastAssistantMessage.content}
+                        </div>
+                        {summaryLong ? (
+                          <button
+                            type="button"
+                            className="wa-run-text-toggle"
+                            onClick={() => setSummaryExpanded((c) => !c)}
+                          >
+                            {summaryExpanded ? "收起" : "展开全文"}
+                          </button>
+                        ) : null}
+                      </>
+                    ) : (
+                      <div className="wa-run-empty-summary">
+                        <p>这个任务还没有输出。</p>
+                      </div>
+                    )}
+                  </details>
                 </details>
               </>
             ) : (

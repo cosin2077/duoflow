@@ -8,6 +8,7 @@ import {
   ConversationSchema,
   createId,
   type RunStatus,
+  RuntimeTaskSchema,
 } from "@web-assist/contracts";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { selectOption } from "../../tests/select-option";
@@ -218,6 +219,7 @@ describe("RunsView", () => {
     expect(container.querySelector(".wa-message-list")).not.toBeInTheDocument();
 
     // Ensure result summary is present
+    await userEvent.click(screen.getByText("更多任务操作与筛选"));
     expect(screen.getByText("结果摘要")).toBeVisible();
     await userEvent.click(screen.getByText("结果摘要"));
     expect(await screen.findByText("输出总结前六行文本")).toBeVisible();
@@ -260,6 +262,7 @@ describe("RunsView", () => {
     } as unknown as AgentSource;
 
     render(<RunsView initialRuns={[emptyTask.run]} agentSource={agent} />);
+    await userEvent.click(screen.getByText("更多任务操作与筛选"));
     await userEvent.click(screen.getByText("结果摘要"));
     expect(await screen.findByText("这个任务还没有输出。")).toBeVisible();
   });
@@ -472,4 +475,26 @@ describe("filter state and selection synchronization", () => {
     expect(runButtons[0]).toHaveTextContent("测试任务 2");
     expect(runButtons[1]).toHaveTextContent("测试任务 1");
   });
+});
+
+it("shares one runtime task snapshot between the persistent filter count and card", async () => {
+  const task = RuntimeTaskSchema.parse({
+    id: "daily",
+    schedule: { type: "interval", intervalMs: 86400000 },
+    action: { type: "agent", instruction: "每日汇总" },
+    nextRunAt: 100,
+    createdAt: 1,
+    updatedAt: 1,
+  });
+  const source = {
+    list: vi.fn(async () => [task]),
+    cancel: vi.fn(async () => true),
+    setEnabled: vi.fn(async () => undefined),
+  };
+  render(<RunsView initialRuns={[createMockTask(1, "running").run]} runtimeTaskSource={source} />);
+  await screen.findByRole("button", { name: "持久 1" });
+  expect(await screen.findByRole("button", { name: /每日汇总/ })).toBeInTheDocument();
+  await userEvent.click(screen.getByRole("button", { name: "持久 1" }));
+  expect(screen.getByRole("button", { name: /每日汇总/ })).toBeInTheDocument();
+  expect(source.list).toHaveBeenCalledTimes(1);
 });

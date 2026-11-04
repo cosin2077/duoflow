@@ -466,8 +466,8 @@ export function PageSourceView({
               应用 Overlay
             </button>
           </div>
+          <p>停用或移除 JavaScript 不会还原已经产生的页面副作用。</p>
         </details>
-        <p>停用或移除 JavaScript 不会还原已经产生的页面副作用。</p>
       </section>
     </main>
   );
