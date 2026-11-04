@@ -80,12 +80,14 @@ export async function captureWidths(
     for (const width of [320, 360, 400]) {
       await page.setViewportSize({ width, height: 820 });
       await prepare?.();
+      await page.locator(".wa-page-toast.is-leaving").first().waitFor({ state: "hidden" });
       await page.screenshot({
         path: resolve(directory, `${name}-${colorScheme}-${width}.png`),
         animations: "disabled",
       });
       const overflow = await page.evaluate(() => document.documentElement.scrollWidth > innerWidth);
       if (overflow) throw new Error(`${name} overflows at ${width}/${colorScheme}`);
+      await page.locator(".wa-page-toast.is-leaving").first().waitFor({ state: "hidden" });
       const clippedControls = await page
         .locator("button:visible, input:visible, textarea:visible")
         .evaluateAll((elements) =>
