@@ -87,8 +87,11 @@ export function RunList({
                     {run.updatedAt ? ` · ${formatRelativeTime(run.updatedAt)}` : ""}
                   </small>
                 </span>
-                <span className={`wa-r11-status is-${run.status}`}>
-                  {runStatusLabel(run.status)}
+                <span
+                  className={`wa-r11-status is-${run.status}`}
+                  title={runStatusLabel(run.status)}
+                >
+                  {run.status === "uncertain" ? "等待恢复" : runStatusLabel(run.status)}
                 </span>
               </button>
             </li>

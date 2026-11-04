@@ -6,7 +6,7 @@
   padding: var(--wa-xs);
   border: 0;
   border-radius: var(--wa-radius-field);
-  background: var(--wa-fill);
+  background: var(--wa-paper-muted);
 }
 .wa-r11-tasks .wa-run-chip {
   flex: 1;
@@ -49,7 +49,7 @@
   overflow: hidden;
   border: 0;
   border-radius: var(--wa-radius-field);
-  background: var(--wa-fill);
+  background: var(--wa-paper-muted);
   list-style: none;
 }
 .wa-r11-tasks .wa-run-list li {
@@ -115,7 +115,7 @@
   padding: var(--wa-md);
   border: 0;
   border-radius: var(--wa-radius-field);
-  background: var(--wa-fill);
+  background: var(--wa-paper-muted);
 }
 .wa-r11-tasks .wa-run-detail h2 {
   font-size: var(--wa-font-sm);
@@ -152,7 +152,7 @@
   padding: 0;
   border: 0;
   border-radius: var(--wa-radius-field);
-  background: var(--wa-fill);
+  background: var(--wa-paper-muted);
 }
 .wa-source-workspace .wa-source-search input {
   background: transparent;
@@ -169,7 +169,7 @@
   border: 0;
 }
 .wa-source-workspace .wa-source-layout nav section {
-  background: var(--wa-fill);
+  background: var(--wa-paper-muted);
   border-radius: var(--wa-radius-field);
   overflow: hidden;
   margin: 0 0 var(--wa-sm);
@@ -217,7 +217,7 @@
   padding: var(--wa-space-10) 0;
   overflow: auto;
   border-radius: var(--wa-radius-field);
-  background: var(--wa-fill);
+  background: var(--wa-paper-muted);
   font: var(--wa-font-xs) / 1.7 var(--wa-font-mono);
 }
 .wa-r11-code-line {
@@ -258,7 +258,7 @@
   padding: var(--wa-md);
   border: 0;
   border-radius: var(--wa-radius-field);
-  background: var(--wa-fill);
+  background: var(--wa-paper-muted);
 }
 .wa-r11-js-permission strong {
   font-size: var(--wa-font-sm);
@@ -433,4 +433,109 @@
   position: relative;
   outline: var(--wa-focus-ring);
   outline-offset: -2px;
+}
+
+/* Third pass: match compact card rhythm and remove legacy viewport minimums. */
+.wa-r11-tasks .wa-run-summary {
+  margin-top: 0;
+}
+.wa-r11-tasks .wa-run-list > li + li {
+  border-top: 1px solid var(--wa-line-subtle);
+}
+.wa-r11-status.is-uncertain {
+  color: var(--wa-warning-icon);
+  background: var(--wa-warning);
+}
+.wa-r11-status.is-completed {
+  color: var(--wa-success);
+  background: color-mix(in srgb, var(--wa-success) 10%, var(--wa-paper-raised));
+}
+.wa-source-workspace .wa-source-layout {
+  flex: none;
+  min-height: 0;
+  border: 0;
+}
+.wa-source-workspace .wa-source-reader {
+  flex: none;
+  min-height: 0;
+  max-height: none;
+}
+.wa-source-workspace .wa-source-reader > header {
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  margin: var(--wa-sm) var(--wa-xs) var(--wa-md);
+}
+.wa-source-workspace .wa-source-layout nav section {
+  margin-bottom: 0;
+}
+.wa-source-workspace .wa-source-layout nav section > button + button {
+  border-top: 1px solid var(--wa-line-subtle);
+}
+.wa-source-workspace .wa-source-search {
+  display: flex;
+  align-items: center;
+  gap: var(--wa-sm);
+  height: 34px;
+  padding: 0 var(--wa-md);
+}
+.wa-source-workspace .wa-source-search input {
+  height: 34px;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  box-shadow: none;
+  font-size: var(--wa-font-xs);
+}
+.wa-source-workspace .wa-source-search > button {
+  order: -1;
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 16px;
+  min-width: 16px;
+  height: 28px;
+  min-height: 28px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--wa-ink);
+  box-shadow: none;
+}
+.wa-source-workspace .wa-r11-overlay-card {
+  border-radius: var(--wa-radius-field);
+  background: var(--wa-paper-muted);
+  overflow: hidden;
+}
+.wa-source-workspace .wa-r11-overlay-card ol {
+  margin: 0;
+}
+.wa-source-workspace .wa-r11-overlay-card li,
+.wa-source-workspace .wa-r11-js-permission {
+  border-radius: 0;
+  background: transparent;
+}
+.wa-source-workspace .wa-r11-js-permission {
+  border-top: 1px solid var(--wa-line-subtle);
+}
+.wa-source-workspace .wa-source-overlays li > button {
+  opacity: 0;
+  width: 0;
+  min-width: 0;
+  padding: 0;
+  overflow: hidden;
+  transition: opacity 120ms;
+}
+.wa-source-workspace .wa-source-overlays li:hover > button,
+.wa-source-workspace .wa-source-overlays li:focus-within > button {
+  opacity: 1;
+  width: 28px;
+  min-width: 28px;
+  padding: var(--wa-xs);
+}
+
+.wa-source-workspace .wa-source-reader pre.wa-r11-code {
+  padding: var(--wa-space-10) 0;
+  font: var(--wa-font-xs) / 1.7 var(--wa-font-mono);
 }
