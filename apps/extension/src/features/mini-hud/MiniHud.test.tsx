@@ -107,17 +107,24 @@ describe("MiniHud", () => {
     expect(props.onSubmit).toHaveBeenCalledTimes(1);
   });
 
-  it("places the answer toggle before the input and opens settings from its button", async () => {
+  it("places the input row before the toolbar and opens settings from its button", async () => {
     const onOpenSettings = vi.fn();
     setup({ onOpenSettings });
     const composer = document.querySelector(".mini-composer");
     const controls = Array.from(composer?.children ?? []);
-    const collapseIndex = controls.findIndex((element) =>
-      element.classList.contains("mini-collapse"),
+    const inputRowIndex = controls.findIndex((element) =>
+      element.classList.contains("mini-input-row"),
     );
-    const inputIndex = controls.findIndex((element) => element.classList.contains("mini-input"));
-    expect(collapseIndex).toBeGreaterThanOrEqual(0);
-    expect(collapseIndex).toBeLessThan(inputIndex);
+    const toolbarIndex = controls.findIndex((element) =>
+      element.classList.contains("mini-toolbar"),
+    );
+    const inputRow = controls[inputRowIndex];
+    const toolbar = controls[toolbarIndex];
+    expect(inputRowIndex).toBeGreaterThanOrEqual(0);
+    expect(inputRowIndex).toBeLessThan(toolbarIndex);
+    expect(inputRow?.querySelector(".mini-input")).not.toBeNull();
+    expect(toolbar?.querySelector(".mini-collapse")).not.toBeNull();
+    expect(toolbar?.querySelector('[aria-label="设置"]')).not.toBeNull();
     await userEvent.setup().click(screen.getByRole("button", { name: "设置" }));
     expect(onOpenSettings).toHaveBeenCalledOnce();
   });
