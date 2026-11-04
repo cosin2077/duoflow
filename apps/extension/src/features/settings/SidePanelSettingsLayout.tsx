@@ -9,6 +9,7 @@ import {
   useState,
 } from "react";
 import { SettingsGroup, SettingsRow, SettingsSwitchRow } from "./SettingsDesign";
+import "./sidepanel-settings-r11.css";
 
 export const settingsCategories = [
   ["model", "模型"],
@@ -84,9 +85,16 @@ export function SidePanelSettingsLayout({
   }, [searching]);
   useEffect(() => {
     if (searching) return;
-    tabs.current
-      ?.querySelector<HTMLElement>(`[aria-current="page"][data-category="${category}"]`)
-      ?.scrollIntoView?.({ inline: "nearest", block: "nearest" });
+    const active = tabs.current?.querySelector<HTMLElement>(
+      `[aria-current="page"][data-category="${category}"]`,
+    );
+    const scroller = tabs.current;
+    if (!active || !scroller) return;
+    const left = active.offsetLeft;
+    const right = left + active.offsetWidth;
+    if (left < scroller.scrollLeft) scroller.scrollLeft = left;
+    else if (right > scroller.scrollLeft + scroller.clientWidth)
+      scroller.scrollLeft = right - scroller.clientWidth;
   }, [category, searching]);
   useEffect(() => {
     if (!searching) return;
