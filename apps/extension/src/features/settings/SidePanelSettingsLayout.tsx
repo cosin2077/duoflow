@@ -319,6 +319,26 @@ export function SidePanelSettingsLayout({
                       onCategory(key);
                       if (body.current) body.current.scrollTop = 0;
                     }}
+                    onKeyDown={(event) => {
+                      if (searching || !["ArrowLeft", "ArrowRight"].includes(event.key)) return;
+                      const index = settingsCategories.findIndex(
+                        ([categoryKey]) => categoryKey === key,
+                      );
+                      const offset = event.key === "ArrowRight" ? 1 : -1;
+                      const next =
+                        settingsCategories[
+                          (index + offset + settingsCategories.length) % settingsCategories.length
+                        ];
+                      if (!next) return;
+                      event.preventDefault();
+                      onCategory(next[0]);
+                      if (body.current) body.current.scrollTop = 0;
+                      requestAnimationFrame(() =>
+                        tabs.current
+                          ?.querySelector<HTMLButtonElement>(`[data-category="${next[0]}"]`)
+                          ?.focus(),
+                      );
+                    }}
                   >
                     {label}
                   </button>

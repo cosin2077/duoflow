@@ -5191,8 +5191,24 @@ body,
   gap: 4px;
 }
 .wa-settings-sidepanel .wa-provider-form > .wa-set-group:nth-child(-n + 2) {
-  border-radius: var(--wa-radius-md);
+  margin-bottom: 0;
+  overflow: hidden;
+  border-radius: 0;
   background: var(--wa-paper-muted);
+}
+.wa-settings-sidepanel .wa-provider-form > .wa-set-group:first-child {
+  border-radius: var(--wa-radius-lg);
+  border-bottom-left-radius: 0;
+  border-bottom-right-radius: 0;
+}
+.wa-settings-sidepanel .wa-provider-form > .wa-set-group:nth-child(2) {
+  border-radius: var(--wa-radius-lg);
+  border-top-left-radius: 0;
+  border-top-right-radius: 0;
+  border-top: 0.5px solid var(--wa-line-subtle);
+}
+.wa-settings-sidepanel .wa-provider-form > [data-settings-level="advanced"] {
+  margin-top: 16px;
 }
 .wa-settings-sidepanel .wa-provider-form > .wa-set-group:nth-child(-n + 2) .wa-set-group-box {
   border-radius: 0;
@@ -5920,9 +5936,9 @@ body,
 }
 .wa-settings-sidepanel .wa-set-body .wa-extension-field > span:first-child {
   display: block;
-  margin-bottom: 8px;
-  color: var(--wa-ink);
-  font: 500 var(--wa-font-md) / 20px var(--wa-font-body);
+  margin-bottom: var(--wa-sm);
+  color: var(--wa-ink-soft);
+  font: 500 var(--wa-font-xs) / 18px var(--wa-font-body);
 }
 .wa-settings-sidepanel .wa-set-body .wa-extension-field + .wa-extension-field::before {
   position: absolute;
@@ -6882,6 +6898,9 @@ body,
   padding-inline: 4px;
   font-size: var(--wa-font-sm);
 }
+.wa-settings-sidepanel .wa-set-body > .wa-set-group:has(.wa-set-switch[aria-label="显示高级选项"]) {
+  margin-top: -8px;
+}
 .wa-settings-sidepanel .wa-set-group-box {
   border: 0;
   border-radius: var(--wa-radius-lg);
@@ -6919,7 +6938,15 @@ body,
 .wa-settings-sidepanel
   .wa-provider-form
   .wa-set-field
-  > :is(input, textarea, select, .wa-secret-input, .wa-set-seg, .wa-custom-select) {
+  > :is(
+    input,
+    textarea,
+    select,
+    .wa-secret-input,
+    .wa-secret-textarea,
+    .wa-set-seg,
+    .wa-custom-select
+  ) {
   grid-column: 2;
   grid-row: 1;
   min-width: 0;
@@ -7077,7 +7104,7 @@ body,
   white-space: normal;
   color: var(--wa-ink-soft);
   font-size: var(--wa-font-xs);
-  line-height: 16px;
+  line-height: 1.5;
 }
 .wa-settings-sidepanel
   .wa-set-body
@@ -7093,7 +7120,7 @@ body,
   text-overflow: clip;
   color: var(--wa-ink-soft);
   font-size: var(--wa-font-xs);
-  line-height: 16px;
+  line-height: 1.5;
 }
 .wa-settings-sidepanel
   .wa-set-body
@@ -7119,9 +7146,10 @@ body,
   gap: 0;
 }
 .wa-settings-sidepanel .wa-provider-form > .wa-set-group:nth-child(-n + 2) {
-  margin-bottom: var(--wa-xl);
-  border-radius: 0;
-  background: transparent;
+  margin-bottom: 0;
+  overflow: hidden;
+  border-radius: var(--wa-radius-lg);
+  background: var(--wa-paper-muted);
 }
 .wa-settings-sidepanel [data-settings-section="provider"] > .wa-section-heading {
   min-height: 20px;
@@ -7129,6 +7157,14 @@ body,
 }
 .wa-settings-sidepanel .wa-provider-form .wa-set-field {
   padding: var(--wa-md) var(--wa-lg);
+}
+.wa-settings-sidepanel .wa-capability-subgroup-card .wa-set-field:has(> .wa-custom-select) {
+  grid-template-columns: minmax(0, 1fr) max-content;
+}
+.wa-settings-sidepanel .wa-capability-subgroup-card .wa-set-field > .wa-custom-select {
+  width: auto;
+  max-width: 100%;
+  font-size: var(--wa-font-sm);
 }
 .wa-settings-sidepanel .wa-provider-form .wa-set-field:has(.wa-set-seg) {
   grid-template-columns: minmax(0, 1fr);
@@ -7173,7 +7209,15 @@ body,
   .wa-settings-sidepanel
     .wa-provider-form
     .wa-set-field
-    > :is(input, textarea, select, .wa-secret-input, .wa-set-seg, .wa-custom-select) {
+    > :is(
+      input,
+      textarea,
+      select,
+      .wa-secret-input,
+      .wa-secret-textarea,
+      .wa-set-seg,
+      .wa-custom-select
+    ) {
     width: 100%;
     max-width: 100%;
     grid-column: 1;
@@ -7201,8 +7245,19 @@ body,
   color: var(--wa-ink);
 }
 .wa-settings-sidepanel .wa-set-body textarea {
+  border-color: var(--wa-line-subtle);
   line-height: 1.5;
   white-space: pre-wrap;
+}
+.wa-settings-sidepanel
+  .wa-set-body
+  :is(.wa-tools-textarea, .wa-hook-source, .wa-secret-textarea textarea) {
+  font-family: var(--wa-font-mono);
+  font-size: var(--wa-font-xs);
+}
+.wa-settings-sidepanel .wa-set-body .wa-secret-textarea > textarea {
+  border-color: var(--wa-line-subtle);
+  background: var(--wa-fill);
 }
 .wa-settings-sidepanel .wa-set-body select {
   appearance: none;
@@ -7210,6 +7265,25 @@ body,
   background-position: right 8px center;
   background-repeat: no-repeat;
   padding-right: 28px;
+}
+.wa-settings-sidepanel .wa-set-body input[type="file"] {
+  min-height: 36px;
+  border: 1px solid var(--wa-line-subtle);
+  border-radius: var(--wa-radius-field);
+  padding: var(--wa-xs);
+  background: var(--wa-fill);
+  color: var(--wa-ink-soft);
+  font-size: var(--wa-font-xs);
+}
+.wa-settings-sidepanel .wa-set-body input[type="file"]::file-selector-button {
+  min-height: 28px;
+  margin-right: var(--wa-sm);
+  border: 1px solid var(--wa-line-subtle);
+  border-radius: var(--wa-radius-sm);
+  padding: 0 var(--wa-sm);
+  background: var(--wa-surface);
+  color: var(--wa-ink);
+  font: 500 var(--wa-font-xs) / 18px var(--wa-font-body);
 }
 .wa-settings-sidepanel .wa-set-body input[type="range"] {
   appearance: none;
@@ -7257,7 +7331,7 @@ body,
 }
 .wa-settings-sidepanel .wa-capability-subgroup > .wa-capability-group-title {
   margin: 0 0 var(--wa-sm);
-  padding: 0 var(--wa-xs);
+  padding: 0 var(--wa-lg);
   color: var(--wa-ink-soft);
   font-size: var(--wa-font-xs);
   font-weight: 400;
@@ -7319,6 +7393,40 @@ body,
   color: var(--wa-ink);
   background: var(--wa-fill);
 }
+.wa-settings-sidepanel .wa-set-file-picker {
+  position: relative;
+  display: flex;
+  min-width: 0;
+  min-height: 36px;
+  align-items: center;
+  gap: var(--wa-sm);
+  border: 1px solid var(--wa-line-subtle);
+  border-radius: var(--wa-radius-field);
+  padding: 0 var(--wa-xs) 0 var(--wa-sm);
+  background: var(--wa-fill);
+}
+.wa-settings-sidepanel .wa-set-file-picker > span {
+  min-width: 0;
+  flex: 1;
+  overflow: hidden;
+  color: var(--wa-ink-soft);
+  font-size: var(--wa-font-xs);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.wa-settings-sidepanel .wa-set-file-picker .wa-set-btn {
+  min-height: 32px;
+  height: 32px;
+  padding-inline: var(--wa-sm);
+}
+.wa-settings-sidepanel .wa-set-file-input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
 .wa-starter-settings-actions button.wa-starter-add {
   margin-right: auto;
   border-color: transparent;
@@ -7345,5 +7453,6 @@ body,
   :is(input, textarea, select):where(
     :not([type="checkbox"]):not([type="radio"]):not([type="range"])
   ) {
-  background: var(--wa-surface);
+  border-color: var(--wa-line-subtle);
+  background: var(--wa-fill);
 }

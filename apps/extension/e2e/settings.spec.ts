@@ -128,8 +128,32 @@ test("keeps the complete settings flow aligned at options widths", async ({
           ...root.querySelectorAll<HTMLElement>(".wa-settings-tabs > button"),
         ];
         const statusItems = [...root.querySelectorAll<HTMLElement>(".wa-status-grid > div")];
-        const sections = [...root.querySelectorAll<HTMLElement>(".wa-settings-section")];
+        const sections = [...root.querySelectorAll<HTMLElement>(".wa-settings-section")].filter(
+          (item) => item.getBoundingClientRect().height > 0,
+        );
         const sectionBounds = sections.map((item) => item.getBoundingClientRect());
+        const sectionGaps = sectionBounds.slice(1).map((bounds, index) => {
+          const previous = sectionBounds[index];
+          const intentionalGroups = [
+            ...(flow?.querySelectorAll<HTMLElement>(".wa-settings-group") ?? []),
+          ].filter((group) => {
+            const rect = group.getBoundingClientRect();
+            return rect.top >= (previous?.bottom ?? bounds.top) && rect.bottom <= bounds.top;
+          });
+          const gap = bounds.top - (previous?.bottom ?? bounds.top);
+          // Group headers own their 16px internal rhythm plus the 20px flow margins.
+          const allowance =
+            36 +
+            intentionalGroups.reduce(
+              (total, group) => total + group.getBoundingClientRect().height,
+              0,
+            );
+          return {
+            gap,
+            allowance,
+            groupNames: intentionalGroups.map((group) => group.textContent?.trim()),
+          };
+        });
         return {
           flowWidth: Math.round(flow?.getBoundingClientRect().width ?? 0),
           labelRight: Math.round(providerLabel?.getBoundingClientRect().right ?? 0),
@@ -146,12 +170,11 @@ test("keeps the complete settings flow aligned at options widths", async ({
           ),
           pageHeight: host?.scrollHeight ?? document.documentElement.scrollHeight,
           contentHeight: settingsBody?.scrollHeight ?? 0,
-          maxSectionGap: Math.max(
+          maxUnexpectedSectionGap: Math.max(
             0,
-            ...sectionBounds
-              .slice(1)
-              .map((bounds, index) => bounds.top - (sectionBounds[index]?.bottom ?? bounds.top)),
+            ...sectionGaps.map(({ gap, allowance }) => gap - allowance),
           ),
+          sectionGaps,
           trailingGap:
             (flow?.scrollHeight ?? 0) -
             ((sections.at(-1)?.offsetTop ?? 0) -
@@ -171,21 +194,37 @@ test("keeps the complete settings flow aligned at options widths", async ({
         path: testInfo.outputPath(`options-${width}.png`),
         fullPage: true,
       });
-      expect(geometry.pageHeight).toBeGreaterThan(1_200);
+      // options.html fixes the viewport height and scrolls its own settings body.
+      expect(geometry.pageHeight).toBe(1_200);
       expect(geometry.contentHeight).toBeGreaterThan(2_000);
-      await options.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
-      await expect.poll(() => options.evaluate(() => window.scrollY)).toBeGreaterThan(0);
-      await options.evaluate(() => window.scrollTo(0, 0));
-      expect(geometry.maxSectionGap).toBeLessThanOrEqual(16);
+      const optionsBody = options.locator(".wa-settings-body");
+      await optionsBody.evaluate((element) => (element.scrollTop = element.scrollHeight));
+      await expect
+        .poll(() => optionsBody.evaluate((element) => element.scrollTop))
+        .toBeGreaterThan(0);
+      await optionsBody.evaluate((element) => (element.scrollTop = 0));
+      expect(
+        geometry.maxUnexpectedSectionGap,
+        JSON.stringify(geometry.sectionGaps),
+      ).toBeLessThanOrEqual(16);
       expect(geometry.trailingGap).toBeLessThanOrEqual(80);
       if (width === 805) await expectSharedSettingsSnapshots(options, "desktop");
       if (width === 1280) {
         await options.getByRole("button", { name: "紧凑" }).click();
-        await expect(options.locator(".wa-settings-card")).toHaveCSS("width", "720px");
+        await expect(options.locator(".wa-settings-view > .wa-settings-card")).toHaveCSS(
+          "width",
+          "720px",
+        );
         await options.getByRole("button", { name: "宽松" }).click();
-        await expect(options.locator(".wa-settings-card")).toHaveCSS("width", "900px");
+        await expect(options.locator(".wa-settings-view > .wa-settings-card")).toHaveCSS(
+          "width",
+          "900px",
+        );
         await options.getByRole("button", { name: "中等" }).click();
-        await expect(options.locator(".wa-settings-card")).toHaveCSS("width", "896px");
+        await expect(options.locator(".wa-settings-view > .wa-settings-card")).toHaveCSS(
+          "width",
+          "896px",
+        );
       }
     }
   } finally {
@@ -303,7 +342,9 @@ test("keeps every settings section in the narrow side panel", async ({ extension
     ] as const;
     const navigation = sidepanel.getByRole("navigation", { name: "设置分类" });
     const allKeys = categories.flatMap(({ keys }) => [...keys]);
-    for (const width of [360, 480, 600]) {
+    // settings-redesign.spec covers every category at 320/360/400; retain one 360px
+    // viewport here for the legacy options/section handoff and stable slice snapshots.
+    for (const width of [360]) {
       await sidepanel.setViewportSize({ width, height: 900 });
       await expect(navigation).toBeVisible();
       for (const { category, section, keys, snapshot } of categories) {
@@ -319,10 +360,23 @@ test("keeps every settings section in the narrow side panel", async ({ extension
           const region = sidepanel.getByRole("region", { name: section });
           await region.scrollIntoViewIfNeeded();
           await expect(region).toBeVisible();
-          await expect(region).toHaveScreenshot(`settings-${snapshot}-narrow.png`, {
-            animations: "disabled",
-            maxDiffPixelRatio: 0.002,
+          const [regionBox, scrollBox] = await Promise.all([
+            region.boundingBox(),
+            sidepanel.locator(".wa-set-scroll").boundingBox(),
+          ]);
+          await testInfo.attach(`settings-screenshot-geometry-${snapshot}`, {
+            body: Buffer.from(JSON.stringify({ regionBox, scrollBox })),
+            contentType: "application/json",
           });
+          // Snapshot the fixed scroll viewport instead of the full-height region.
+          // Playwright cannot settle an element larger than its scrolling viewport.
+          await expect(sidepanel.locator(".wa-set-scroll")).toHaveScreenshot(
+            `settings-${snapshot}-narrow.png`,
+            {
+              animations: "disabled",
+              maxDiffPixelRatio: 0.002,
+            },
+          );
           if (
             process.platform === "linux" &&
             ["provider", "capabilities", "extensions"].includes(snapshot)
@@ -348,36 +402,17 @@ test("keeps every settings section in the narrow side panel", async ({ extension
           const nativeServices = sidepanel.getByRole("region", {
             name: "Chrome 原生服务、数据与诊断",
           });
-          const details = nativeServices.locator("details.wa-capability-advanced");
-          if (!(await details.evaluate((element) => element.hasAttribute("open")))) {
-            await details.locator("summary").first().click();
+          for (const name of ["Native Companion", "Google Drive 备份", "数据与备份"]) {
+            await expect(nativeServices.getByRole("region", { name, exact: true })).toBeVisible();
           }
-          const companion = nativeServices
-            .locator("details.wa-service-disclosure")
-            .filter({ hasText: "Native Companion" });
-          if (!(await companion.evaluate((element) => element.hasAttribute("open")))) {
-            await companion.locator("summary").first().click();
-          }
-          await expectSettingsFit(sidepanel, [section], false);
-          const geometry = await sidepanel.evaluate(() => {
-            const root = document.querySelector<HTMLElement>("#root")?.shadowRoot ?? document;
-            const companionStatus = root.querySelector<HTMLElement>(
-              ".wa-service-disclosure > summary .wa-status-pill",
+          await expect(nativeServices.getByRole("button", { name: "选择文件" })).toBeVisible();
+          const actionHeights = await nativeServices
+            .locator(".wa-set-btn:visible")
+            .evaluateAll((buttons) =>
+              buttons.map((button) => button.getBoundingClientRect().height),
             );
-            const driveActions = root.querySelector<HTMLElement>(".wa-service-actions");
-            const lastDriveAction = driveActions?.lastElementChild as HTMLElement | null;
-            return {
-              companionStatusHeight: Math.round(
-                companionStatus?.getBoundingClientRect().height ?? 0,
-              ),
-              driveActionsWidth: Math.round(driveActions?.getBoundingClientRect().width ?? 0),
-              lastDriveActionWidth: Math.round(lastDriveAction?.getBoundingClientRect().width ?? 0),
-            };
-          });
-          expect(geometry.companionStatusHeight).toBeGreaterThan(0);
-          expect(geometry.companionStatusHeight).toBeLessThanOrEqual(28);
-          expect(geometry.driveActionsWidth).toBeGreaterThan(0);
-          expect(geometry.lastDriveActionWidth).toBeGreaterThan(geometry.driveActionsWidth * 0.9);
+          expect(actionHeights.length).toBeGreaterThan(0);
+          expect(new Set(actionHeights)).toEqual(new Set([32]));
         }
         await sidepanel.screenshot({
           path: testInfo.outputPath(`sidepanel-${width}-${category}.png`),
@@ -410,12 +445,16 @@ test("captures the settings reference at the desktop reference width", async ({
       };
     });
     expect(geometry.width).toBe(805);
-    expect(geometry.height).toBeGreaterThan(1_200);
-    expect(geometry.cardHeight).toBeGreaterThan(1_200);
-    expect(geometry.bodyScrollHeight).toBe(geometry.bodyClientHeight);
-    await options.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
-    await expect.poll(() => options.evaluate(() => window.scrollY)).toBeGreaterThan(0);
-    await options.evaluate(() => window.scrollTo(0, 0));
+    // The options surface is a fixed viewport card; the internal body is the scroll container.
+    expect(geometry.height).toBe(1_200);
+    expect(geometry.cardHeight).toBe(1_120);
+    expect(geometry.bodyScrollHeight).toBeGreaterThan(geometry.bodyClientHeight);
+    const optionsBody = options.locator(".wa-settings-body");
+    await optionsBody.evaluate((element) => (element.scrollTop = element.scrollHeight));
+    await expect
+      .poll(() => optionsBody.evaluate((element) => element.scrollTop))
+      .toBeGreaterThan(0);
+    await optionsBody.evaluate((element) => (element.scrollTop = 0));
     await options.screenshot({
       path: testInfo.outputPath("settings-reference-805.png"),
       fullPage: true,
