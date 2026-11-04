@@ -6,6 +6,7 @@ import type {
 } from "@web-assist/contracts";
 import { Code2, Download, RefreshCw, Search, Trash2 } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
+import "../../styles/r11-data.css";
 import { Select } from "../../platform/ui/Select";
 
 import { chromePageSourceUiSource, type PageSourceUiSource } from "./ui-source";
@@ -60,6 +61,7 @@ export function PageSourceView({
   const [tab, setTab] = useState<{ id: number; url: string; title: string }>();
   const [resources, setResources] = useState<PageSourceResource[]>([]);
   const [hits, setHits] = useState<PageSourceSearchHit[]>([]);
+  const [highlightLine, setHighlightLine] = useState<number>();
   const [selected, setSelected] = useState<PageSourceReadResult>();
   const [overlays, setOverlays] = useState<PageSourceOverlay[]>([]);
   const [query, setQuery] = useState("");
@@ -112,6 +114,7 @@ export function PageSourceView({
   };
   const read = (resourceId: string, startLine = 1) =>
     run(async () => {
+      setHighlightLine(startLine > 1 ? startLine : undefined);
       setSelected(await source.read({ resourceId, startLine, lineCount: 200 }));
     });
 
@@ -190,6 +193,7 @@ export function PageSourceView({
 
       <div className="wa-source-layout">
         <nav aria-label="源码资源">
+          <h2 className="wa-r11-group">源码资源 · {resources.length}</h2>
           {hits.length > 0 ? (
             <section>
               <h2>搜索结果</h2>
@@ -280,7 +284,29 @@ export function PageSourceView({
                   <code> sourcesContent </code> 时，原始文件也会作为独立资源加入列表。
                 </p>
               ) : null}
-              <pre>{selected.text}</pre>
+              <pre className="wa-r11-code">
+                {selected.text.split("\n").map((line, index) => (
+                  <span
+                    className={`wa-r11-code-line ${selected.startLine + index === highlightLine ? "is-highlight" : ""}`}
+                    // biome-ignore lint/suspicious/noArrayIndexKey: absolute source line is the stable identity in this immutable read window.
+                    key={selected.startLine + index}
+                  >
+                    <span aria-hidden="true" className="wa-r11-line-number">
+                      {selected.startLine + index}
+                    </span>
+                    <code>{line || " "}</code>
+                  </span>
+                ))}
+              </pre>
+              {selected.hasMore ? (
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => void read(selected.resource.id, selected.endLine + 1)}
+                >
+                  读取下一段
+                </button>
+              ) : null}
             </>
           ) : (
             <p>选择资源查看按行读取的源码片段。</p>
@@ -292,51 +318,65 @@ export function PageSourceView({
         <header>
           <h2 id="source-overlays-title">Overlay</h2>
         </header>
-        <div className="wa-source-overlay-editor">
-          <Select
-            aria-label="Overlay 类型"
-            value={overlayKind}
-            onChange={(value) => setOverlayKind(value as "css" | "javascript")}
-          >
-            <option value="css">CSS</option>
-            <option value="javascript">JavaScript</option>
-          </Select>
-          <label>
-            <input
-              type="checkbox"
-              checked={persistent}
-              onChange={(event) => setPersistent(event.currentTarget.checked)}
-            />{" "}
-            持久应用
-          </label>
-          <textarea
-            aria-label="Overlay 代码"
-            value={overlayCode}
-            onChange={(event) => setOverlayCode(event.currentTarget.value)}
-            placeholder={
-              overlayKind === "css" ? "body { }" : "document.body.dataset.example = 'on'"
-            }
-          />
-          <button
-            type="button"
-            disabled={!tab || !overlayCode.trim() || busy}
-            onClick={() =>
-              tab &&
-              void run(async () => {
-                const overlay = await source.applyOverlay({
-                  tabId: tab.id,
-                  kind: overlayKind,
-                  code: overlayCode,
-                  persistent,
-                });
-                setOverlays((current) => [overlay, ...current]);
-                setOverlayCode("");
-              })
-            }
-          >
-            应用 Overlay
-          </button>
+        <div className="wa-r11-js-permission">
+          <span>
+            <strong>JavaScript Overlay</strong>
+            <small>需开启增强页面控制权限</small>
+          </span>
+          {onOpenSettings ? (
+            <button type="button" onClick={onOpenSettings}>
+              开启
+            </button>
+          ) : null}
         </div>
+        <details className="wa-r11-overlay-create">
+          <summary>添加源码覆盖</summary>
+          <div className="wa-source-overlay-editor">
+            <Select
+              aria-label="Overlay 类型"
+              value={overlayKind}
+              onChange={(value) => setOverlayKind(value as "css" | "javascript")}
+            >
+              <option value="css">CSS</option>
+              <option value="javascript">JavaScript</option>
+            </Select>
+            <label>
+              <input
+                type="checkbox"
+                checked={persistent}
+                onChange={(event) => setPersistent(event.currentTarget.checked)}
+              />{" "}
+              持久应用
+            </label>
+            <textarea
+              aria-label="Overlay 代码"
+              value={overlayCode}
+              onChange={(event) => setOverlayCode(event.currentTarget.value)}
+              placeholder={
+                overlayKind === "css" ? "body { }" : "document.body.dataset.example = 'on'"
+              }
+            />
+            <button
+              type="button"
+              disabled={!tab || !overlayCode.trim() || busy}
+              onClick={() =>
+                tab &&
+                void run(async () => {
+                  const overlay = await source.applyOverlay({
+                    tabId: tab.id,
+                    kind: overlayKind,
+                    code: overlayCode,
+                    persistent,
+                  });
+                  setOverlays((current) => [overlay, ...current]);
+                  setOverlayCode("");
+                })
+              }
+            >
+              应用 Overlay
+            </button>
+          </div>
+        </details>
         <p>停用或移除 JavaScript 不会还原已经产生的页面副作用。</p>
         <ol>
           {overlays.map((overlay) => (

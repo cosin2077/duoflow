@@ -12,12 +12,15 @@ import { displayConversationTitle } from "../features/chat/display-title";
 import { useConversationApprovalView } from "../features/chat/use-conversation-approval-view";
 import type { Toast } from "../features/notifications/page-toasts";
 import { PageSourceView } from "../features/page-source/PageSourceView";
+import "../styles/r11-data.css";
+import { PersistentTaskList } from "../features/runs/PersistentTaskList";
 import { RunList, runStatusLabel } from "../features/runs/RunList";
 import {
   type BrowserRunSource,
   chromeBrowserRunSource,
   mergeRunSnapshot,
 } from "../features/runs/source";
+import type { RuntimeTaskSource } from "../features/runtime/RuntimeTasksView";
 import { chromeSettingsSource, type SettingsSource } from "../features/settings/source";
 import { chromeExtensionSource, type ExtensionSource } from "../features/shell/source";
 import {
@@ -104,6 +107,7 @@ function formatRelativeTime(timestamp: number): string {
 function statusFilterLabel(filter: string): string {
   if (filter === "uncertain") return "需确认";
   if (filter === "running") return "运行中";
+  if (filter === "persistent") return "持久";
   if (filter === "paused") return "已暂停";
   if (filter === "done") return "已结束";
   return "全部";
@@ -114,6 +118,7 @@ export function RunsView({
   runSource,
   agentSource,
   requestedRunId,
+  runtimeTaskSource,
   onNewTask,
   onFocusTarget,
   onOpenConversation,
@@ -126,6 +131,7 @@ export function RunsView({
       Pick<AgentSource, "getPendingApproval" | "resolveApproval" | "reportApprovalView" | "stop">
     >;
   requestedRunId?: AgentRun["id"];
+  runtimeTaskSource?: RuntimeTaskSource;
   onNewTask?: () => void | Promise<void>;
   onFocusTarget?: (run: AgentRun) => void | Promise<void>;
   onOpenConversation?: (run: AgentRun) => void | Promise<void>;
@@ -140,7 +146,7 @@ export function RunsView({
   const [titles, setTitles] = useState<ReadonlyMap<string, string>>(new Map());
   const [siteFilter, setSiteFilter] = useState("");
   const [statusFilter, setStatusFilter] = useState<
-    "uncertain" | "running" | "paused" | "done" | ""
+    "uncertain" | "running" | "persistent" | "paused" | "done" | ""
   >("");
   const [detailOpen, setDetailOpen] = useState(false);
   const [summaryExpanded, setSummaryExpanded] = useState(false);
@@ -213,6 +219,7 @@ export function RunsView({
   );
 
   const visibleRuns = useMemo(() => {
+    if (statusFilter === "persistent") return [];
     if (!statusFilter) return runsMatchingSite;
     if (statusFilter === "uncertain") {
       return runsMatchingSite.filter((run) => run.status === "uncertain");
@@ -431,7 +438,7 @@ export function RunsView({
   };
 
   return (
-    <main className="wa-surface wa-side-panel">
+    <main className="wa-surface wa-side-panel wa-r11-tasks">
       <header className="wa-surface-bar">
         <h1>浏览器任务</h1>
         <button
@@ -444,49 +451,51 @@ export function RunsView({
           <Plus aria-hidden="true" />
         </button>
       </header>
-      {allVisibleRuns.length > 0 ? (
-        <div className="wa-run-summary" role="toolbar" aria-label="按状态筛选">
+      <div className="wa-run-summary" role="toolbar" aria-label="按状态筛选">
+        {(
+          [
+            ["", "全部"],
+            ["running", "运行中"],
+            ["persistent", "持久"],
+            ["done", "已结束"],
+          ] as const
+        ).map(([value, label]) => (
           <button
+            key={value}
             type="button"
-            className={`wa-run-chip ${counts.uncertain > 0 ? "is-highlight" : ""} ${statusFilter === "uncertain" ? "is-active" : ""}`}
-            aria-pressed={statusFilter === "uncertain"}
-            onClick={() => setStatusFilter((curr) => (curr === "uncertain" ? "" : "uncertain"))}
+            className={`wa-run-chip ${statusFilter === value ? "is-active" : ""}`}
+            aria-pressed={statusFilter === value}
+            onClick={() => setStatusFilter(value)}
           >
-            需确认 {counts.uncertain}
+            {label}
+            {value === "running" ? ` ${counts.running}` : ""}
           </button>
-          <button
-            type="button"
-            className={`wa-run-chip ${statusFilter === "running" ? "is-active" : ""}`}
-            aria-pressed={statusFilter === "running"}
-            onClick={() => setStatusFilter((curr) => (curr === "running" ? "" : "running"))}
-          >
-            运行中 {counts.running}
-          </button>
-          <button
-            type="button"
-            className={`wa-run-chip ${statusFilter === "paused" ? "is-active" : ""}`}
-            aria-pressed={statusFilter === "paused"}
-            onClick={() => setStatusFilter((curr) => (curr === "paused" ? "" : "paused"))}
-          >
-            已暂停 {counts.paused}
-          </button>
-          <button
-            type="button"
-            className={`wa-run-chip ${statusFilter === "done" ? "is-active" : ""}`}
-            aria-pressed={statusFilter === "done"}
-            onClick={() => setStatusFilter((curr) => (curr === "done" ? "" : "done"))}
-          >
-            已结束 {counts.done}
-          </button>
-          <button
-            type="button"
-            className={`wa-run-chip ${statusFilter === "" ? "is-active" : ""}`}
-            aria-pressed={statusFilter === ""}
-            onClick={() => setStatusFilter("")}
-          >
-            全部 {counts.total}
-          </button>
-        </div>
+        ))}
+      </div>
+      <details className="wa-run-extra-filters">
+        <summary>更多筛选</summary>
+        <button
+          type="button"
+          className={`${counts.uncertain > 0 ? "is-highlight" : ""} ${statusFilter === "uncertain" ? "is-active" : ""}`}
+          aria-pressed={statusFilter === "uncertain"}
+          onClick={() => setStatusFilter("uncertain")}
+        >
+          需确认 {counts.uncertain}
+        </button>
+        <button
+          type="button"
+          aria-pressed={statusFilter === "paused"}
+          onClick={() => setStatusFilter("paused")}
+        >
+          已暂停 {counts.paused}
+        </button>
+      </details>
+      {statusFilter === "" || statusFilter === "persistent" ? (
+        <PersistentTaskList
+          {...(runtimeTaskSource ? { source: runtimeTaskSource } : {})}
+          runs={runs}
+          {...(onOpenConversation ? { onOpenConversation } : {})}
+        />
       ) : null}
       {sites.length > 1 ? (
         <label className="wa-run-site-filter" htmlFor="wa-run-site-filter">
@@ -511,7 +520,7 @@ export function RunsView({
           {actionError}
         </p>
       ) : null}
-      {allVisibleRuns.length === 0 ? (
+      {statusFilter === "persistent" ? null : allVisibleRuns.length === 0 ? (
         <div className="wa-run-placeholder">
           <PanelLeft aria-hidden="true" />
           <p>还没有浏览器任务</p>
@@ -548,15 +557,25 @@ export function RunsView({
       ) : (
         <div className={`wa-task-layout ${detailOpen && selected ? "is-detail-view" : ""}`}>
           <nav aria-label="运行列表">
-            <RunList
-              runs={visibleRuns}
-              titles={displayTitles}
-              {...(selected ? { selectedId: selected.id } : {})}
-              onSelect={(run) => {
-                setSelectedId(run.id);
-                setDetailOpen(true);
-              }}
-            />
+            {([false, true] as const).map((ended) => {
+              const group = visibleRuns.filter(
+                (run) => ["completed", "failed", "aborted"].includes(run.status) === ended,
+              );
+              return group.length ? (
+                <section key={String(ended)}>
+                  <h2 className="wa-r11-group">{ended ? "已结束" : "进行中"}</h2>
+                  <RunList
+                    runs={group}
+                    titles={displayTitles}
+                    {...(selected ? { selectedId: selected.id } : {})}
+                    onSelect={(run) => {
+                      setSelectedId(run.id);
+                      setDetailOpen(true);
+                    }}
+                  />
+                </section>
+              ) : null;
+            })}
           </nav>
           <section className="wa-run-detail">
             {selected ? (

@@ -167,7 +167,8 @@ describe("RunsView", () => {
       />,
     );
 
-    // Summary chips
+    await userEvent.click(screen.getByText("更多筛选"));
+    // Additional status filters remain available.
     const uncertainChip = screen.getByRole("button", { name: /需确认 1/ });
     expect(uncertainChip).toHaveClass("is-highlight");
 
