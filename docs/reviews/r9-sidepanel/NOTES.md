@@ -10,3 +10,7 @@
 - 为 R9 公用 Card/Row/Toggle/Input/Button/SubHeader 提供轻量共享样式与组件，供后续 P2/P3 扩展。
 - 仅调整 SidePanel 专属样式，确保 Mini HUD、页面内聊天、现有功能状态机不受影响。
 - 补充真实浏览器 e2e 与 A/B/F/F2/G 截图，记录实测门禁和相对设计稿差异。
+
+## R8 合并记录
+
+- 合并本地 `origin/main` 快照 `ad1c216` 时，`apps/extension/e2e/manual-stop.spec.ts` 有冲突：保留 R9 对完整消息流的范围定位，同时保留 R8 对迷你条共享会话内容的断言。未手改 `features/mini-hud` 行为；由于本机 GitHub SSH 认证失败，未 fetch 远端。

@@ -667,10 +667,10 @@ export function MessageList({
                     <button
                       type="button"
                       aria-label="管理首屏预设模板"
-                      aria-haspopup="dialog"
+                      aria-haspopup={editStarterTemplatesInSettings ? undefined : "dialog"}
                       onClick={() => {
                         if (editStarterTemplatesInSettings) onOpenSettings?.();
-                        setTemplatesOpen(true);
+                        else setTemplatesOpen(true);
                       }}
                     >
                       编辑
