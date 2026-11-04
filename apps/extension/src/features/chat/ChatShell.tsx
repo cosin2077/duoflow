@@ -587,7 +587,7 @@ export function ChatShell({
       {!sidepanel && transferLabel && onTransferElsewhere ? (
         <button
           type="button"
-          className="wa-header-button"
+          className="wa-r9-secondary-action"
           aria-label={transferLabel}
           title={transferLabel}
           disabled={editorBusy}
@@ -722,7 +722,7 @@ export function ChatShell({
         ) : null}
         <button
           type="button"
-          className="wa-header-button"
+          className="wa-r9-secondary-action"
           aria-label="导出会话为 Markdown"
           title="导出为 Markdown"
           disabled={messages.length === 0}
@@ -738,7 +738,7 @@ export function ChatShell({
         </button>
         <button
           type="button"
-          className="wa-header-button"
+          className="wa-r9-secondary-action"
           aria-label="导出会话为 JSON"
           title="导出为 JSON"
           disabled={messages.length === 0}
@@ -754,7 +754,7 @@ export function ChatShell({
         </button>
         <button
           type="button"
-          className="wa-header-button"
+          className="wa-r9-secondary-action"
           aria-label="打开文件工作区"
           title="文件工作区"
           onClick={() => {
@@ -768,7 +768,7 @@ export function ChatShell({
         </button>
         <button
           type="button"
-          className="wa-header-button"
+          className="wa-r9-secondary-action"
           aria-label="压缩上下文"
           title="压缩上下文"
           disabled={active.includes(status) || compacting}

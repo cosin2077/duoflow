@@ -21,6 +21,7 @@ type ActionButton = ReactElement<{
   role?: string;
   "aria-checked"?: boolean;
   "aria-label"?: string | undefined;
+  className?: string;
 }>;
 
 function hasVisibleText(node: ReactNode): boolean {
@@ -214,20 +215,28 @@ export function ActionMenu({
                 enabled[next]?.focus();
               }}
             >
-              {buttons.map((button) =>
-                cloneElement(button, {
-                  "aria-label": button.props["aria-label"] ?? button.props.title,
-                  role: button.props["aria-checked"] === undefined ? "menuitem" : "menuitemradio",
-                  children: (
-                    <>
-                      {button.props.children}
-                      {hasVisibleText(button.props.children) ? null : (
-                        <span>{button.props.title}</span>
-                      )}
-                    </>
-                  ),
-                }),
-              )}
+              {(() => {
+                let secondaryStarted = false;
+                return buttons.map((button) => {
+                  const secondary = button.props.className?.includes("wa-r9-secondary-action");
+                  const secondaryFirst = secondary && !secondaryStarted;
+                  if (secondary) secondaryStarted = true;
+                  return cloneElement(button, {
+                    "aria-label": button.props["aria-label"] ?? button.props.title,
+                    role: button.props["aria-checked"] === undefined ? "menuitem" : "menuitemradio",
+                    className:
+                      `${button.props.className ?? ""}${secondaryFirst ? " wa-r9-secondary-action-first" : ""}`.trim(),
+                    children: (
+                      <>
+                        {button.props.children}
+                        {hasVisibleText(button.props.children) ? null : (
+                          <span>{button.props.title}</span>
+                        )}
+                      </>
+                    ),
+                  });
+                });
+              })()}
             </div>,
             uiRoot.getOverlayContainer(trigger.current),
           )
