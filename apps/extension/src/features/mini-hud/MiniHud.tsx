@@ -3,6 +3,7 @@ import { ChevronDown, ChevronUp, Maximize2, Settings2, Square } from "lucide-rea
 import {
   type CSSProperties,
   memo,
+  useCallback,
   useEffect,
   useLayoutEffect,
   useMemo,
@@ -114,6 +115,7 @@ export function MiniHud({
   const [viewport, setViewport] = useState(() => viewportSize());
   const [focusedInputRect, setFocusedInputRect] = useState<DOMRect | null>(null);
   const answerRef = useRef<HTMLDivElement>(null);
+  const innerRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const stop = useStopConfirmation({
     running,
@@ -231,51 +233,67 @@ export function MiniHud({
   }, []);
 
   const hudRootRef = useRef<HTMLDivElement>(null);
-  // R8 #3: 新结论到达时，仅当「此前在底部附近（距底 < 40px）」才跟随；用户上滚阅读则保持位置。
+  // R8 #3: 贴底由「粘附」(stick) 决定,而不是每次位置比较。
   //
-  // 判定只认真实用户输入：wheel / touchmove / 键盘（PageUp/PageDown/Home/End/方向键）。
-  // 光看 scroll 事件或 scrollTop 差值不行——流式增长、6 条窗口滑移、浏览器对 scrollTop
-  // 的夹紧都会让位置变化，那些不是用户意图。跟随写入本身也触发 scroll 事件，但既然
-  // 只看输入事件，它不会污染判定。
+  // stick 只由真实用户输入更新:wheel / touchmove / 导航键 / 拖动滚动条(pointerdown 落在
+  // scroller 自身)之后,在随后的 scroll 事件里按「距底 ≤40px」重算。程序性写入的 scrollTop
+  // 也会触发 scroll 事件,但它前面没有用户输入标记,因此不会改写 stick。
   //
-  // 意图存模块级变量：run 切换时 MiniHud 会卸载重挂，ref 会归零。
-  // 挂载即为跟随：新 run 开始时读到的内容通常已在底部；用户上滚由输入事件改写意图。
-  // 不用模块级全局，避免跨会话/跨页面泄漏。
-  const followBottom = useRef(true);
+  // 内容变化(流式增长、6 条窗口滑移、scrollHeight 变大或变小)时,只要 stick 为真就
+  // 重新写 `scrollTop = scrollHeight` —— 浏览器会自己夹紧到最大可滚动位置,所以内容变短
+  // 也不会把位置"冻"在半空。ResizeObserver 观察内部内容容器,覆盖图片/异步排版导致的
+  // 非 React 驱动的高度变化。
+  const stick = useRef(true);
+  const userScrolled = useRef(false);
   useEffect(() => {
     const scroller = answerRef.current;
     if (!scroller) return;
-    const sample = () => {
-      followBottom.current =
-        scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight < 40;
+    const markUserIntent = () => {
+      userScrolled.current = true;
     };
-    const keys = new Set(["PageUp", "PageDown", "Home", "End", "ArrowUp", "ArrowDown"]);
+    const keys = new Set(["PageUp", "PageDown", "Home", "End", "ArrowUp", "ArrowDown", " "]);
     const onKey = (event: KeyboardEvent) => {
-      if (keys.has(event.key)) sample();
+      if (keys.has(event.key)) markUserIntent();
     };
-    scroller.addEventListener("wheel", sample, { passive: true });
-    scroller.addEventListener("touchmove", sample, { passive: true });
+    // 拖动滚动条:pointerdown 的 target 是 scroller 自身(内容子元素会命中子元素)。
+    const onPointerDown = (event: PointerEvent) => {
+      if (event.target === scroller) markUserIntent();
+    };
+    const onScroll = () => {
+      if (!userScrolled.current) return;
+      userScrolled.current = false;
+      stick.current = scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight <= 40;
+    };
+    scroller.addEventListener("wheel", markUserIntent, { passive: true });
+    scroller.addEventListener("touchmove", markUserIntent, { passive: true });
     scroller.addEventListener("keydown", onKey);
+    scroller.addEventListener("pointerdown", onPointerDown, { passive: true });
+    scroller.addEventListener("scroll", onScroll, { passive: true });
     return () => {
-      scroller.removeEventListener("wheel", sample);
-      scroller.removeEventListener("touchmove", sample);
+      scroller.removeEventListener("wheel", markUserIntent);
+      scroller.removeEventListener("touchmove", markUserIntent);
       scroller.removeEventListener("keydown", onKey);
+      scroller.removeEventListener("pointerdown", onPointerDown);
+      scroller.removeEventListener("scroll", onScroll);
     };
   }, []);
-  // biome-ignore lint/correctness/useExhaustiveDependencies: entries 与流式长度变化是跟随触发器
-  useLayoutEffect(() => {
+  const stickToBottom = useCallback(() => {
     const scroller = answerRef.current;
-    if (!scroller || !expanded) return;
-    if (!followBottom.current) return;
+    if (!scroller || !expanded || !stick.current) return;
     scroller.scrollTop = scroller.scrollHeight;
-  }, [entries.length, expanded, lastAssistantLength]);
-  // 挂载即贴底：组件被 run 切换卸载重挂时，首帧内容可能已经很满，必须主动滚一次，
-  // 否则会停在顶部直到下一次 delta（那时窗口滑移已让 gap 很大）。
-  useLayoutEffect(() => {
-    const scroller = answerRef.current;
-    if (scroller && expanded) scroller.scrollTop = scroller.scrollHeight;
-    // biome-ignore lint/correctness/useExhaustiveDependencies: 仅挂载/展开时滚一次
   }, [expanded]);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: entries 与流式长度变化是内容变化的触发器
+  useLayoutEffect(() => {
+    stickToBottom();
+  }, [entries.length, expanded, lastAssistantLength, stickToBottom]);
+  // 非 React 驱动的高度变化(图片、异步排版)。
+  useEffect(() => {
+    const inner = innerRef.current;
+    if (!inner || typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(() => stickToBottom());
+    observer.observe(inner);
+    return () => observer.disconnect();
+  }, [stickToBottom]);
 
   const defaultPosition = {
     left: Math.max(MINI_VIEWPORT_MARGIN, viewport.width - answerWidth - MINI_VIEWPORT_MARGIN),
@@ -386,49 +404,51 @@ export function MiniHud({
             : undefined
         }
       >
-        {entries.map((entry) => (
-          <div key={entry.id} className="mini-entry" data-role={entry.role}>
-            <MiniEntryContent entry={entry} />
-          </div>
-        ))}
-        {running ? (
-          <div className="mini-typing" aria-hidden="true">
-            <i />
-            <i />
-            <i />
-          </div>
-        ) : null}
-        {providerNotConfigured ? (
-          <div className="mini-entry mini-notice" role="status">
-            <strong>{PROVIDER_ONBOARDING_TITLE}。</strong>
-            <details>
-              <summary>查看权限说明</summary>
-              <span>{providerOnboardingPermissions()}</span>
-            </details>
-          </div>
-        ) : null}
-        {approvalPending ? (
-          <div className="mini-entry mini-notice" data-level="warning" role="status">
-            有操作等待确认。
-            <button
-              type="button"
-              className="mini-approve"
-              onClick={onExpandForApproval ?? onExpandPanel}
-            >
-              去审批
-            </button>
-          </div>
-        ) : null}
-        {error ? (
-          <div className="mini-entry mini-notice" data-level="error" role="alert">
-            {error}
-          </div>
-        ) : null}
-        {running && (queuedCount ?? 0) > 0 ? (
-          <div className="mini-queued" role="status">
-            排队中 · {queuedCount} 条
-          </div>
-        ) : null}
+        <div ref={innerRef} className="mini-answer-inner">
+          {entries.map((entry) => (
+            <div key={entry.id} className="mini-entry" data-role={entry.role}>
+              <MiniEntryContent entry={entry} />
+            </div>
+          ))}
+          {running ? (
+            <div className="mini-typing" aria-hidden="true">
+              <i />
+              <i />
+              <i />
+            </div>
+          ) : null}
+          {providerNotConfigured ? (
+            <div className="mini-entry mini-notice" role="status">
+              <strong>{PROVIDER_ONBOARDING_TITLE}。</strong>
+              <details>
+                <summary>查看权限说明</summary>
+                <span>{providerOnboardingPermissions()}</span>
+              </details>
+            </div>
+          ) : null}
+          {approvalPending ? (
+            <div className="mini-entry mini-notice" data-level="warning" role="status">
+              有操作等待确认。
+              <button
+                type="button"
+                className="mini-approve"
+                onClick={onExpandForApproval ?? onExpandPanel}
+              >
+                去审批
+              </button>
+            </div>
+          ) : null}
+          {error ? (
+            <div className="mini-entry mini-notice" data-level="error" role="alert">
+              {error}
+            </div>
+          ) : null}
+          {running && (queuedCount ?? 0) > 0 ? (
+            <div className="mini-queued" role="status">
+              排队中 · {queuedCount} 条
+            </div>
+          ) : null}
+        </div>
       </div>
       <div
         ref={composerRef}

@@ -223,57 +223,45 @@ test("long answer auto-scrolls to the newest content when the reader was near th
 }) => {
   const page = await enterMini(extension, providerServer);
   // A genuinely long reply: the fixture echoes this payload so the card overflows 40vh
-  // several times over (the old prompt produced a one-liner and never exercised this).
+  // several times over.
   providerServer.agentResponder = ({ prompt }) =>
     prompt.startsWith("给我一份长报告")
       ? { content: `${longAnswer}\n\n（完）${prompt}` }
       : undefined;
   const composer = page.locator(".mini-composer");
+  const input = composer.getByRole("textbox", { name: "给 Agent 的指令" });
   const answer = page.locator(".mini-answer");
-  await composer.getByRole("textbox", { name: "给 Agent 的指令" }).fill("给我一份长报告 A");
-  await composer.getByRole("textbox", { name: "给 Agent 的指令" }).press("Enter");
-  await expect(answer).toBeVisible();
-  // The card must actually overflow, otherwise this test proves nothing.
-  await expect
-    .poll(() => answer.evaluate((element) => element.scrollHeight - element.clientHeight), {
-      timeout: 10_000,
-    })
-    .toBeGreaterThan(300);
-
-  // Second long reply: the reader stayed at the bottom, so the view follows.
-  await composer.getByRole("textbox", { name: "给 Agent 的指令" }).fill("给我一份长报告 B");
-  await composer.getByRole("textbox", { name: "给 Agent 的指令" }).press("Enter");
-  // Compare inside one evaluate: scrollHeight keeps growing while the stream lands, so a
-  // separately-sampled baseline races the assertion.
-  await expect
-    .poll(
-      () =>
-        answer.evaluate(
-          (element) => element.scrollHeight - (element.scrollTop + element.clientHeight),
-        ),
-      { timeout: 10_000 },
-    )
-    .toBeLessThanOrEqual(40);
-
-  // Consecutive appends while parked at the bottom keep following (the clamped-target bug
-  // used to demote to manual on the second jump and freeze the view mid-answer).
-  // eslint-disable-next-line no-console
-  for (const suffix of ["C", "D", "E"]) {
-    await composer
-      .getByRole("textbox", { name: "给 Agent 的指令" })
-      .fill(`给我一份长报告 ${suffix}`);
-    await composer.getByRole("textbox", { name: "给 Agent 的指令" }).press("Enter");
-    // Manual poll so a failure reports the geometry that produced it.
-    let gap = -1;
-    const deadline = Date.now() + 15_000;
-    while (Date.now() < deadline) {
-      gap = await answer.evaluate(
-        (element) => element.scrollHeight - (element.scrollTop + element.clientHeight),
-      );
-      if (gap <= 40) break;
+  const gap = () =>
+    answer.evaluate((element) => element.scrollHeight - (element.scrollTop + element.clientHeight));
+  const send = async (suffix: string) => {
+    await input.fill(`给我一份长报告 ${suffix}`);
+    await input.press("Enter");
+    // Settle twice: the reply streams in (scrollHeight grows), then the 6-entry window may
+    // slide (it shrinks again) and the browser clamps scrollTop. Sampling while the height is
+    // still moving reports a stale gap, so wait for a stable height plus 500ms.
+    let previous = -1;
+    for (let i = 0; i < 40; i += 1) {
+      const height = await answer.evaluate((element) => element.scrollHeight);
+      if (height === previous) break;
+      previous = height;
       await page.waitForTimeout(100);
     }
-    if (gap > 40) {
+    await page.waitForTimeout(500);
+  };
+
+  await send("A");
+  await expect(answer).toBeVisible();
+  await expect
+    .poll(() => answer.evaluate((e) => e.scrollHeight - e.clientHeight))
+    .toBeGreaterThan(300);
+  expect(await gap()).toBeLessThanOrEqual(40);
+
+  // 1..8 consecutive long replies, including the window-slide boundary (the 4th reply makes
+  // slice(-6) drop the oldest exchange, which shortens the content before it grows again).
+  for (const suffix of ["B", "C", "D", "E", "F", "G", "H"]) {
+    await send(suffix);
+    const current = await gap();
+    if (current > 40) {
       // eslint-disable-next-line no-console
       console.log(
         "GAPFAIL",
@@ -283,28 +271,29 @@ test("long answer auto-scrolls to the newest content when the reader was near th
             top: element.scrollTop,
             sh: element.scrollHeight,
             ch: element.clientHeight,
-            hidden: element.hasAttribute("hidden"),
           })),
         ),
       );
     }
-    expect(gap).toBeLessThanOrEqual(40);
+    expect(current).toBeLessThanOrEqual(40);
   }
 
-  // Scrolled away from the bottom: new content must not yank the view back. Setting
-  // scrollTop fires a scroll event whose position differs from the follow jump target, so
-  // the HUD samples it as user intent exactly like a wheel scroll would.
+  // Reader scrolled away: new content must not yank the view back.
   await answer.evaluate((element) => {
     element.scrollTop = 40;
   });
-  await expect
-    .poll(() => answer.evaluate((element) => element.scrollTop), { timeout: 4_000 })
-    .toBe(40);
-  await composer.getByRole("textbox", { name: "给 Agent 的指令" }).fill("给我一份长报告 F");
-  await composer.getByRole("textbox", { name: "给 Agent 的指令" }).press("Enter");
-  await page.waitForTimeout(1_000);
-  const scrollTop = await answer.evaluate((element) => element.scrollTop);
-  expect(scrollTop).toBeLessThan(80);
+  await answer.hover();
+  await page.mouse.wheel(0, -200);
+  await send("I");
+  expect(await answer.evaluate((element) => element.scrollTop)).toBeLessThanOrEqual(80);
+
+  // Wheel back to the bottom, then another reply must follow again.
+  await answer.hover();
+  await page.mouse.wheel(0, 20_000);
+  await expect.poll(() => gap(), { timeout: 5_000 }).toBeLessThanOrEqual(40);
+  await send("J");
+  expect(await gap()).toBeLessThanOrEqual(40);
+
   delete providerServer.agentResponder;
 });
 
