@@ -62,6 +62,37 @@ function pageLabel(tab: FollowedTab | undefined): string {
   return tab?.title?.trim() || tab?.url || "未命名页面";
 }
 
+/** R11: favicon 缺失/加载失败时的域名首字母占位（纯 span 文本，样式用 tokens）。 */
+function TargetFavicon({ tab }: { tab: FollowedTab }) {
+  const [failed, setFailed] = useState(false);
+  const host = (() => {
+    try {
+      return new URL(tab.url ?? "").hostname;
+    } catch {
+      return "";
+    }
+  })();
+  const letter = (host.replace(/^www\./u, "")[0] ?? "?").toUpperCase();
+  if (!tab.favIconUrl || failed)
+    return (
+      <span aria-hidden="true" className="wa-target-favicon is-fallback">
+        {letter}
+      </span>
+    );
+  return (
+    <span aria-hidden="true" className="wa-target-favicon">
+      <img
+        src={tab.favIconUrl}
+        alt=""
+        width={16}
+        height={16}
+        loading="lazy"
+        onError={() => setFailed(true)}
+      />
+    </span>
+  );
+}
+
 function isUnavailableError(message: string | undefined): boolean {
   return !!message && /^(Chrome PDF 阅读器|Chrome 扩展商店|浏览器内部页)/u.test(message);
 }
@@ -808,6 +839,8 @@ export function SidePanelChat({
   const permission = source?.setConversationPermission
     ? {
         mode: session ? session.conversation.executionMode : defaultConversationMode,
+        // R11: 触发器视觉呈现真实继承的模式；可访问名称仍为「跟随全局设置」。
+        effectiveMode: defaultConversationMode,
         disabled:
           providerConfigured !== true ||
           session?.run.activity?.phase === "steering" ||
@@ -1173,12 +1206,11 @@ export function SidePanelChat({
   };
 
   const conversationTitle = session?.conversation.title;
+  // R11: 无会话（或仍是占位标题）时头部显示「新对话」；目标网页 title 已由目标 chip 承载。
   const title =
     conversationTitle && conversationTitle !== "新对话"
       ? conversationTitle
-      : tab
-        ? tab.title || tab.url || "当前页面"
-        : "未选择网页";
+      : "新对话";
   const activeView = useContext(ExtensionViewContext);
   const [startingHandoff, setStartingHandoff] = useState(false);
   const handoff = useEditorHandoff({
@@ -1399,16 +1431,22 @@ export function SidePanelChat({
             <span id={targetDescriptionId} className="wa-sr-only">
               任务目标：{pageLabel(tab)}
             </span>
+            {tab?.url ? <TargetFavicon tab={tab} /> : null}
             <span className="wa-target-label">
-              {tab?.url
-                ? (() => {
+              {tab?.url ? (
+                <>
+                  <span className="wa-target-context">当前页面 · </span>
+                  {(() => {
                     try {
                       return new URL(tab.url).hostname || pageLabel(tab);
                     } catch {
                       return pageLabel(tab);
                     }
-                  })()
-                : pageLabel(tab)}
+                  })()}
+                </>
+              ) : (
+                pageLabel(tab)
+              )}
             </span>
             {pageUnavailableHint ? (
               <span role="img" aria-label={pageUnavailableHint} title={pageUnavailableHint}>

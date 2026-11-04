@@ -3,6 +3,8 @@ export interface FollowedTab {
   windowId?: number | undefined;
   url?: string | undefined;
   title?: string | undefined;
+  /** R11: tabs.Tab.favIconUrl 透传，供侧栏目标 chip 显示真实 favicon。 */
+  favIconUrl?: string | undefined;
 }
 
 export interface ActiveTabSource {
@@ -12,7 +14,13 @@ export interface ActiveTabSource {
 
 function toFollowed(tab: chrome.tabs.Tab | undefined): FollowedTab | undefined {
   if (!tab || tab.id === undefined || tab.id < 0) return undefined;
-  return { id: tab.id, windowId: tab.windowId, url: tab.url, title: tab.title };
+  return {
+    id: tab.id,
+    windowId: tab.windowId,
+    url: tab.url,
+    title: tab.title,
+    favIconUrl: tab.favIconUrl,
+  };
 }
 
 export const chromeActiveTabSource: ActiveTabSource = {

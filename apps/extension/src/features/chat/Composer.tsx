@@ -4,7 +4,12 @@ import type {
   ConversationId,
   RunMode,
 } from "@web-assist/contracts";
-import { Clock, LoaderCircle, Send, Telescope, Zap } from "lucide-react";
+import { ArrowUp, ChevronDown, Clock, LoaderCircle, Telescope, Zap } from "lucide-react";
+
+/** R11: 发送键统一为向上箭头，设计稿的 ↑。 */
+function ArrowUpIcon() {
+  return <ArrowUp strokeWidth={2} size={16} aria-hidden="true" />;
+}
 import {
   type FormEvent,
   type KeyboardEvent,
@@ -57,6 +62,8 @@ export interface ComposerProps {
   historyMessageCount?: number | undefined;
   onCommandHelp?: (() => void) | undefined;
   onExport?: ((format: "json" | "markdown" | "html") => void) | undefined;
+  /** R11: 侧栏作用域。排队/插话分段仅在已有输入时出现；占位文案改为「继续补充，回车加入队列」。 */
+  variant?: "page" | "sidepanel" | undefined;
 }
 
 export function Composer({ ...props }: ComposerProps) {
@@ -87,6 +94,7 @@ function ComposerSession({
   historyMessageCount = 3,
   onCommandHelp,
   onExport,
+  variant = "page",
 }: ComposerProps) {
   const [permissionSaving, setPermissionSaving] = useState(false);
   const [internalMode, setInternalMode] = useState<RunMode | undefined>(undefined);
@@ -134,6 +142,9 @@ function ComposerSession({
   }, [running]);
   const locked = stopping || taskState === "approval" || stop.open || compacting;
   const active = running || autoSteering || stopping || taskState === "approval";
+  // R11 侧栏：分段控件只在已有内容时出现；键盘快捷键（↵ 排队 / ⌘↵ 插话）不依赖它，始终可用。
+  const showSendModeSegment =
+    active && (!autoSteering || true) && (variant !== "sidepanel" || hasText);
   const steerMode = autoSteering || (running && sendMode === "steer");
   const sendLabel = active ? (steerMode ? "插话" : "排队") : "发送指令";
   const stopVisible =
@@ -463,7 +474,9 @@ function ComposerSession({
                     : active
                       ? steerMode
                         ? "插话，下一步立即生效"
-                        : "补充指令，任务完成后发送"
+                        : variant === "sidepanel"
+                          ? "继续补充，回车加入队列"
+                          : "补充指令，任务完成后发送"
                       : "告诉我你想在这页面上做什么…"
             }
             rows={1}
@@ -492,6 +505,7 @@ function ComposerSession({
                 role="radiogroup"
                 aria-label="运行中发送方式"
                 aria-disabled={locked}
+                {...(showSendModeSegment ? {} : { hidden: true })}
               >
                 {(["queue", "steer"] as const).map((mode) => (
                   // biome-ignore lint/a11y/useSemanticElements: Explicit ARIA radio buttons match the segmented-control design and roving focus.
@@ -598,9 +612,9 @@ function ComposerSession({
               }
             >
               {steerMode ? (
-                <Zap strokeWidth={1.75} size={16} aria-hidden="true" />
+                <Zap strokeWidth={1.6} size={16} aria-hidden="true" />
               ) : (
-                <Send strokeWidth={1.75} size={16} aria-hidden="true" />
+                <ArrowUpIcon />
               )}
             </button>
           ) : null}

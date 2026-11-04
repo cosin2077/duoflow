@@ -7,19 +7,17 @@ import {
 } from "@web-assist/contracts";
 import {
   ArrowDown,
-  BookOpen,
   Check,
   ChevronDown,
   ChevronUp,
   Download,
   Eye,
-  FileText,
   Paperclip,
   Pencil,
-  Sparkles,
   Square,
   Volume2,
 } from "lucide-react";
+import { starterTemplateVisual } from "./starter-template-visual";
 import {
   type ReactNode,
   useEffect,
@@ -679,19 +677,20 @@ export function MessageList({
                 </div>
                 <div className="wa-r9-template-list">
                   {keyedStarterTemplates.map(({ key, label, prompt }, index) => {
-                    const TemplateIcon = [Sparkles, FileText, BookOpen][index % 3] ?? Sparkles;
+                    const visual = starterTemplateVisual(label, prompt, index);
+                    const TemplateIcon = visual.icon;
                     return (
                       <button
                         key={key}
                         type="button"
-                        aria-label={label}
+                        aria-label={visual.accessibleName}
                         title={prompt}
                         onClick={() => onEmptyPrompt?.(prompt)}
                       >
-                        <TemplateIcon aria-hidden="true" size={16} />
+                        <TemplateIcon aria-hidden="true" size={16} strokeWidth={1.6} />
                         <span>
                           <b>{label}</b>
-                          <i>{prompt}</i>
+                          <i>{visual.desc ?? prompt}</i>
                         </span>
                       </button>
                     );
