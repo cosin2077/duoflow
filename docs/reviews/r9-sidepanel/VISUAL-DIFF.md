@@ -36,24 +36,28 @@
 
 ## C · 设置页（P2）
 
-![C 模型设置](C-settings-model.png)
+以下是 Chromium/Playwright 真实扩展页截图，完整内容按设置分组扩展高度；model 与 agent-security 各覆盖 320、360、400 CSS px，暗色覆盖 360 CSS px。
 
-![C Agent 与安全](C-settings-agent-security.png)
+![C 模型 320](C-settings-model-320-full.png)
+![C 模型 360](C-settings-model-360-full.png)
+![C 模型 400](C-settings-model-400-full.png)
+![C Agent 与安全 320](C-settings-agent-320-full.png)
+![C Agent 与安全 360](C-settings-agent-360-full.png)
+![C Agent 与安全 400](C-settings-agent-400-full.png)
+![C 模型暗色 360](C-settings-model-dark-360-full.png)
+![C Agent 与安全暗色 360](C-settings-agent-dark-360-full.png)
 
-![C 交互](C-settings-interaction.png)
+### 已观察到的对应关系
 
-![C 扩展](C-settings-extensions.png)
+- Agent 与安全的长说明现在完整换行；卡片左右 16px 内边距、开关 40×24，小节标题放在卡片外。暗色底色分层保持可读，实际截图未发现横向溢出。
+- 协议控件三项等分且文本不重叠；320/360 使用可横向滚动的分类导航与渐隐提示，400 可同时看到六项。
+- 模型卡片的行距和 Provider 标题到首行间距已收紧；API Key 清除按钮位于输入区右侧的次级行。实际联网搜索仍是服务商/API Key/测试配置，不能替换成稿里的虚构开关。
+- 首屏预设模板和添加/恢复默认入口都在模型完整页截图内；点击模板仍使用现有编辑器与保存行为。
 
-![C 任务](C-settings-tasks.png)
+### 与设计稿仍有差异
 
-![C 备份](C-settings-backup.png)
-
-![C 首屏预设模板编辑](C-settings-template-edit.png)
-
-![C 暗色 360](C-settings-dark-360.png)
-
-- 导航为模型、Agent 与安全、交互、扩展、任务、备份六组；概览信息回到对应配置类别，版本与构建信息放在备份组。搜索改为图标触发，能匹配设置项并跳转。
-- 首屏预设模板显示真实模板名称列表；单项编辑提供名称、提示词、删除和保存。当前 fixture 配置是三项模板，设计图展示三项不同的示例内容。
-- 保留实际 Provider 和联网搜索配置，所以模型分组比设计图更长：Provider 有 API Key、测试连接，联网搜索还有 Key 与测试操作；未用静态图里的“启用联网”开关替换真实设置。
-- 搜索图标与“← 设置”共用顶部行；完整设置入口移入备份分组，保持可达。主色活动 segment 用项目主色，设计图则是黑色活动项。危险区未增加虚构的全局清除操作；现有模板删除和恢复默认操作保留。
-- 设置内容使用共享分组、字段、行、开关、按钮和二级标题；暗色截图保留真实表单内容。各组和长表单因此无法像静态图一样全部收在单屏内，需滚动查看。
+- `C-settings.png` 的活动分类为黑底白字；实现现已改为黑底白字胶囊，分类导航在窄屏以滚动渐隐呈现，设计稿只画了 400px 宽度。
+- 真实 Provider/联网搜索字段比静态示意多，模型页因此更长；测试连接状态和服务商数据来自当前 fixture。
+- 截图中的模板是当前 fixture 的“总结当前页 / 提取要点 / 解释页面”，与设计稿示例名称不同；模板本身仍可编辑和直接发送。
+- 当前设置源码没有独立的“危险操作”分组或全局清除操作，因此没有新增破坏性功能；模板删除仍只在模板编辑页出现并保留确认/保存逻辑。
+- 交互、扩展、备份页未在本次 320/360/400 截图组中全部重拍；沿用之前的单页截图：`C-settings-interaction.png`、`C-settings-extensions.png`、`C-settings-backup.png`。交互页快捷键仍是现有输入框布局，与 C 稿“左标签/右键位 chip”有差距。
