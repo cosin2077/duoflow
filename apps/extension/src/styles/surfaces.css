@@ -7087,7 +7087,7 @@ body,
 }
 .wa-settings-sidepanel .wa-set-body {
   box-sizing: border-box;
-  padding-inline: 16px;
+  padding-inline: var(--wa-lg);
 }
 .wa-settings-sidepanel .wa-set-body > :is(.wa-set-page, .wa-set-group),
 .wa-settings-sidepanel .wa-set-page > .wa-set-group,
@@ -7098,8 +7098,8 @@ body,
   max-width: 100%;
 }
 .wa-settings-sidepanel .wa-set-body .wa-set-group-title {
-  margin-top: 24px;
-  margin-bottom: 8px;
+  margin-top: var(--wa-xl);
+  margin-bottom: var(--wa-sm);
   padding-inline: 0;
 }
 .wa-settings-sidepanel .wa-provider-form > .wa-set-group:first-child .wa-set-group-title,
@@ -7345,14 +7345,14 @@ body,
 }
 .wa-settings-sidepanel .wa-capability-list {
   display: grid;
-  gap: 24px;
+  gap: var(--wa-xl);
   border: 0;
 }
 .wa-settings-sidepanel .wa-capability-subgroup {
   min-width: 0;
 }
 .wa-settings-sidepanel .wa-capability-subgroup > .wa-capability-group-title {
-  margin: 0 0 8px;
+  margin: 0 0 var(--wa-sm);
   padding: 0;
   color: var(--wa-ink-soft);
   font-size: var(--wa-font-xs);
@@ -7420,7 +7420,7 @@ body,
   box-sizing: border-box;
   width: 100%;
   min-width: 0;
-  padding-inline: 16px;
+  padding-inline: var(--wa-lg);
 }
 .wa-settings-sidepanel .wa-set-body .wa-quick-field {
   min-width: 0;
@@ -7436,14 +7436,14 @@ body,
   min-height: 36px;
   border: 1px solid var(--wa-line-subtle);
   border-radius: var(--wa-radius-field);
-  padding: 0 12px;
+  padding: 0 var(--wa-md);
   background: var(--wa-fill);
   color: var(--wa-ink);
   box-shadow: none;
 }
 .wa-settings-sidepanel .wa-set-body .wa-extension-hint {
   margin: 0;
-  padding: 12px 16px 4px;
+  padding: var(--wa-md) var(--wa-lg) var(--wa-xs);
   color: var(--wa-ink-soft);
   font-size: var(--wa-font-xs);
   line-height: 1.5;
