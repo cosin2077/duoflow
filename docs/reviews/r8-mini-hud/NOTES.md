@@ -79,6 +79,24 @@
 5. **验证**:`r8-mini-hud` 整套连跑 3 次 13/13、`--repeat-each=2` 26/26 全绿;
    r7-page-modes / r7-toasts / r7-p2-message-list / r7-handoff / manual-stop 共 28 全绿。
 
+## 三次返工(2026-11-04,HEAD bf18541):跟随改为 stick 模型
+
+上一版「偏离守卫」在 `slice(-6)` 第 4 次回复触发窗口滑移时失效:内容先变短,浏览器把
+scrollTop 夹到新的最大值,guard 误判为「用户滚走」并永久停止跟随。
+
+现改为 stick 模型(按复审建议,去掉期望值比较):
+- `stick` 只由真实用户输入更新:wheel / touchmove / 导航键 / 拖动滚动条(pointerdown 命中
+  scroller 自身)之后,在随后的 scroll 事件里按「距底 ≤40px」重算;程序性写入的 scroll
+  前面没有用户输入标记,不会改写 stick。
+- 内容变化(流式增长、窗口滑移、scrollHeight 变大或变小)时,stick 为真就写
+  `scrollTop = scrollHeight`,浏览器自行夹紧 —— 内容变短也不会冻结。
+- `ResizeObserver` 观察内部内容容器,覆盖图片/异步排版这类非 React 驱动的高度变化。
+
+e2e 加固:连续 8 次长回复(覆盖第 4 次窗口滑移)+「上滚不拽回」+「滚轮到底后再发仍跟随」;
+每次等高度稳定(连续两次采样相同)后再等 500ms 才断言 gap ≤40。
+验证:r8-mini-hud `--repeat-each=2` **26/26**,完整跑两次 **13/13**;
+r7-toasts / r7-page-modes / manual-stop / r7-handoff / r7-p2-message-list **28/28**。
+
 ## 基线与门禁说明
 
 - `check-style-tokens.mjs` 在 origin/main 上即 FAIL(radius 9>8、shadow 8>5),本分支未新增任何取值(全部 token);原始值集合与基线完全一致。
