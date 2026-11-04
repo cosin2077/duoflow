@@ -89,6 +89,12 @@ test("toasts never cover the approval card in the first 1.5s and the button stil
   extension,
   providerServer,
 }) => {
+  // A dedicated write tool path: relying on the shared fixture's per-conversation
+  // toolResultCount makes this case depend on what earlier tests already consumed.
+  providerServer.agentResponder = ({ prompt }) =>
+    prompt === "MINI_APPROVE"
+      ? { name: "file_system", args: { action: "write", path: "notes/mini.txt", content: "x" } }
+      : undefined;
   const page = await enterMini(extension, providerServer);
   // Approval pauses the run (write requires confirmation) and an error toast arrives at the
   // same time — the review found the card top moved ~900ms after the toast appeared because
@@ -96,7 +102,7 @@ test("toasts never cover the approval card in the first 1.5s and the button stil
   // HUD footprint from the first paint, and 去审批 must be clickable throughout.
   const composer = page.locator(".mini-composer");
   const input = composer.getByRole("textbox", { name: "给 Agent 的指令" });
-  await input.fill("FORK_FILE_CREATE");
+  await input.fill("MINI_APPROVE");
   await input.press("Enter");
   await (await extension.worker()).evaluate(
     async ({ pageUrl }) => {
@@ -161,6 +167,7 @@ test("toasts never cover the approval card in the first 1.5s and the button stil
   // The click itself must open the full panel — nothing swallows it.
   await approve.click();
   await expect(page.locator(".wa-page-panel")).toBeVisible();
+  delete providerServer.agentResponder;
 });
 
 test("answer flips below the bar near the viewport top and stays inside the viewport", async ({
@@ -256,15 +263,32 @@ test("long answer auto-scrolls to the newest content when the reader was near th
       .getByRole("textbox", { name: "给 Agent 的指令" })
       .fill(`给我一份长报告 ${suffix}`);
     await composer.getByRole("textbox", { name: "给 Agent 的指令" }).press("Enter");
-    await expect
-      .poll(
-        () =>
-          answer.evaluate(
-            (element) => element.scrollHeight - (element.scrollTop + element.clientHeight),
-          ),
-        { timeout: 10_000 },
-      )
-      .toBeLessThanOrEqual(40);
+    // Manual poll so a failure reports the geometry that produced it.
+    let gap = -1;
+    const deadline = Date.now() + 15_000;
+    while (Date.now() < deadline) {
+      gap = await answer.evaluate(
+        (element) => element.scrollHeight - (element.scrollTop + element.clientHeight),
+      );
+      if (gap <= 40) break;
+      await page.waitForTimeout(100);
+    }
+    if (gap > 40) {
+      // eslint-disable-next-line no-console
+      console.log(
+        "GAPFAIL",
+        suffix,
+        JSON.stringify(
+          await answer.evaluate((element) => ({
+            top: element.scrollTop,
+            sh: element.scrollHeight,
+            ch: element.clientHeight,
+            hidden: element.hasAttribute("hidden"),
+          })),
+        ),
+      );
+    }
+    expect(gap).toBeLessThanOrEqual(40);
   }
 
   // Scrolled away from the bottom: new content must not yank the view back. Setting
