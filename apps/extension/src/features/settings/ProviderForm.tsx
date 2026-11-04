@@ -874,8 +874,6 @@ export function ProviderForm({
                 })}
               />
             </SettingsField>
-          </SettingsGroup>
-          <SettingsGroup title="">
             <SettingsField
               label="主模型"
               id="wa-provider-model"

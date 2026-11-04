@@ -196,7 +196,7 @@ for (const width of [320, 360, 400]) {
         };
       });
       expect(check.overflow).toEqual([]);
-      // The first two Provider groups form one continuous card; other groups keep page spacing.
+      // Provider fields share one card; following groups keep the standard section spacing.
       expect([0, 4, 20, 24]).toContain(check.gap);
       await panel.screenshot({ path: testInfo.outputPath(`category-${category}-${width}.png`) });
     }
@@ -261,6 +261,12 @@ test("all category controls use group boxes; reviewed pages fit three widths", a
       path: `../../docs/reviews/r9-sidepanel/${name}.png`,
       fullPage: true,
     });
+    if (name.includes("-360-full")) {
+      await panel.screenshot({
+        path: `../../docs/reviews/r9-sidepanel/${name.replace("-full", "-top-900")}.png`,
+        clip: { x: 0, y: 0, width: 360, height: 900 },
+      });
+    }
     await sidepanel.evaluate((root) => {
       const ancestors: HTMLElement[] = [];
       let ancestor: HTMLElement | null = root as HTMLElement;
@@ -374,23 +380,14 @@ test("all category controls use group boxes; reviewed pages fit three widths", a
         await expect(panel.getByText(/不可用原因/)).toBeVisible();
       }
       if (key === "model") {
-        const providerCards = await panel
-          .locator(".wa-set-body:not([hidden]) .wa-provider-form > .wa-set-group")
-          .evaluateAll((groups) =>
-            groups.slice(0, 2).map((group) => {
-              const rect = group.getBoundingClientRect();
-              return {
-                top: rect.top,
-                bottom: rect.bottom,
-                background: getComputedStyle(group).backgroundColor,
-              };
-            }),
-          );
-        expect(providerCards).toHaveLength(2);
-        expect(providerCards[0]?.background).toBe(providerCards[1]?.background);
-        expect(
-          Math.abs((providerCards[0]?.bottom ?? 0) - (providerCards[1]?.top ?? 0)),
-        ).toBeLessThan(1);
+        const providerGroups = panel.locator(
+          ".wa-set-body:not([hidden]) .wa-provider-form > .wa-set-group",
+        );
+        await expect(providerGroups).toHaveCount(2);
+        await expect(providerGroups.nth(0)).toContainText("API Base");
+        await expect(providerGroups.nth(0)).toContainText("主模型");
+        await expect(providerGroups.nth(0)).toContainText("测试连接");
+        await expect(providerGroups.nth(1)).toContainText("联网搜索（可选）");
         const protocol = await panel
           .getByRole("radiogroup", { name: "Provider 协议" })
           .evaluate((seg) => {
@@ -602,7 +599,7 @@ test("all category controls use group boxes; reviewed pages fit three widths", a
     ["extensions", "扩展"],
   ] as const) {
     await tabs.getByRole("button", { name: category, exact: true }).click();
-    if (key === "model" || key === "agent" || key === "interaction") {
+    if (key === "model" || key === "agent" || key === "interaction" || key === "extensions") {
       const shotKey = key === "agent" ? "agent-security" : key;
       await captureCompleteCategory(`C-settings-${shotKey}-dark-360-full`);
     }

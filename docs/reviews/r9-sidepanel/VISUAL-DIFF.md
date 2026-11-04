@@ -36,7 +36,16 @@
 
 ## C · 设置页（P2）
 
-以下为本轮 Chromium/Playwright 真实扩展页完整截图。模型与 Agent/安全覆盖 320、360、400 CSS px；交互、扩展、备份、任务和模板编辑覆盖 360、400；暗色覆盖模型、Agent/安全和交互 360。
+以下为 Chromium/Playwright 真实扩展页完整截图。模型与 Agent/安全覆盖 320、360、400 CSS px；交互、扩展、备份、任务和模板编辑覆盖 360、400；暗色覆盖模型、Agent/安全、交互和扩展 360。
+
+R9 第三轮重新拍摄了四页的 360px 亮/暗完整页，并提供首屏 0–900px 裁切：
+
+| 页面 | 亮色完整页 | 亮色首屏 | 暗色完整页 | 暗色首屏 |
+| --- | --- | --- | --- | --- |
+| 模型 | [360](C-settings-model-360-full.png) | [0–900](C-settings-model-360-top-900.png) | [360](C-settings-model-dark-360-full.png) | [0–900](C-settings-model-dark-360-top-900.png) |
+| Agent 与安全 | [360](C-settings-agent-security-360-full.png) | [0–900](C-settings-agent-security-360-top-900.png) | [360](C-settings-agent-security-dark-360-full.png) | [0–900](C-settings-agent-security-dark-360-top-900.png) |
+| 交互 | [360](C-settings-interaction-360-full.png) | [0–900](C-settings-interaction-360-top-900.png) | [360](C-settings-interaction-dark-360-full.png) | [0–900](C-settings-interaction-dark-360-top-900.png) |
+| 扩展 | [360](C-settings-extensions-360-full.png) | [0–900](C-settings-extensions-360-top-900.png) | [360](C-settings-extensions-dark-360-full.png) | [0–900](C-settings-extensions-dark-360-top-900.png) |
 
 ![C 模型 320](C-settings-model-320-full.png)
 ![C 模型 360](C-settings-model-360-full.png)
@@ -60,15 +69,14 @@
 
 ### 已观察到的对应关系
 
-- Agent 与安全的长说明现在完整换行；“执行与权限 / 自动运行 / 请求与显示”是卡外小节标题，子卡与同页其它卡片同宽，开关 40×24。增强页面控制禁用行展示不可用原因。暗色截图未发现横向溢出。
+- Agent 与安全长说明完整换行；“执行与权限 / 自动运行 / 请求与显示”置于卡外，子卡与页面卡片共用边线，开关 40×24。增强页面控制禁用行展示原因，暗色首屏中禁用控件可辨、说明仍可读。
 - 协议控件三项等分且文本不重叠；320/360 使用可横向滚动的分类导航与渐隐提示，400 可同时看到六项。
-- Provider 协议、API Base、API Key、主模型和测试连接共用连续灰底卡片；API Key 状态/清除位于输入行尾。联网搜索仍是实际服务商/API Key/测试配置，不能替换成稿里的虚构开关。
+- Provider 协议、API Base、API Key、主模型、翻译/视觉模型和测试连接共用同一张连续卡片；API Key 状态/清除位于输入行尾。联网搜索仍是实际服务商/API Key/测试配置，不能替换成稿里的虚构开关。
 - 交互页三项快捷键已重排为左侧名称、右侧键位 chip；文本、代码/JSON 输入和备份选择文件均使用轻底、细边框的共用控件。原保存、测试、连接、导入导出行为保留。
 - 首屏预设模板和添加/恢复默认入口都在模型完整页截图内；点击模板仍使用现有编辑器与保存行为。
 
 ### 残余差异
 
-- `C-settings.png` 的活动分类为黑底白字；实现用黑底胶囊，窄屏分类导航横向滚动并以渐隐提示，键盘左右键切换。
 - 真实 Provider/联网搜索字段比静态示意多，模型页因此更长；测试连接状态和服务商数据来自当前 fixture。
 - 截图中的模板是当前 fixture 的“总结当前页 / 提取要点 / 解释页面”，与设计稿示例名称不同；模板本身仍可编辑和直接发送。
 - 当前设置源码没有独立的“危险操作”分组或全局清除操作；模板删除仍只在模板编辑页出现并保留确认/保存逻辑。
