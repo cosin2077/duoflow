@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   anchorToPosition,
   clampMiniPosition,
+  MINI_VIEWPORT_MARGIN,
   miniAnswerPosition,
   miniAnswerWidth,
   positionToAnchor,
@@ -12,9 +13,19 @@ describe("mini HUD geometry", () => {
     const viewport = { width: 1200, height: 800 };
     const position = clampMiniPosition({ left: 2000, bottom: 2000 }, viewport, 360, 50);
     expect(position).toEqual({ left: 824, bottom: 734 });
+    // HUD clamped near the very top: the answer flips below the composer (R8 #2).
     expect(
       miniAnswerPosition({ position, viewport, answerHeight: 240, composerHeight: 50 }),
-    ).toEqual({ left: 824, top: 16 });
+    ).toEqual({ left: 824, top: 78, below: true });
+    // HUD docked at the bottom edge: the answer stays above with room to spare.
+    expect(
+      miniAnswerPosition({
+        position: { left: 824, bottom: 16 },
+        viewport,
+        answerHeight: 240,
+        composerHeight: 50,
+      }),
+    ).toEqual({ left: 824, top: 482, below: false });
     expect(clampMiniPosition({ left: -50, bottom: -50 }, viewport, 360, 50)).toEqual({
       left: 16,
       bottom: 16,
@@ -67,15 +78,48 @@ describe("mini HUD geometry", () => {
     // Shifts above the focused input: 450 - 12 - 240 = 198
     expect(shifted.top).toBe(198);
 
-    // When focused input is near top-left (no room above or to the left), shifts to the right
+    // When focused input is near top-left (no room above or to the left), shifts to the right.
+    // Composer top = 800 - 400 - 50 = 350, so the card still fits above (room = 350 - 12 - 240 = 98).
     const shiftedRight = miniAnswerPosition({
-      position: { left: 50, bottom: 500 },
+      position: { left: 50, bottom: 400 },
       viewport,
       answerHeight: 240,
       composerHeight: 50,
-      focusedRect: { top: 10, bottom: 60, left: 20, right: 150 },
+      focusedRect: { top: 160, bottom: 210, left: 20, right: 150 },
     });
-    // roomAbove is negative; roomLeft is 20 - 360 - 12 < 0; shifts right: 150 + 12 = 162
+    // Card spans y 98..338 which overlaps the input at 160..210; roomAbove < 0, roomLeft < 0;
+    // shifts right: 150 + 12 = 162
     expect(shiftedRight.left).toBe(162);
+  });
+
+  it("flips the answer below the composer when there is no room above (R8 #2)", () => {
+    const viewport = { width: 1200, height: 400 };
+    // Dragged to the top edge: composer sits at the top margin (clamped position).
+    const position = { left: 400, bottom: 400 - MINI_VIEWPORT_MARGIN - 50 };
+    const flipped = miniAnswerPosition({
+      position,
+      viewport,
+      answerHeight: 240,
+      composerHeight: 50,
+    });
+    expect(flipped.below).toBe(true);
+    expect(flipped.top).toBe(MINI_VIEWPORT_MARGIN + 50 + 12);
+    // Enough room above keeps the card above the composer.
+    const roomy = miniAnswerPosition({
+      position: { left: 400, bottom: 50 },
+      viewport: { width: 1200, height: 800 },
+      answerHeight: 240,
+      composerHeight: 50,
+    });
+    expect(roomy.below).toBe(false);
+    // Below placement clamps to the viewport: composer bottom + gap would overflow.
+    const clampedBelow = miniAnswerPosition({
+      position: { left: 400, bottom: 300 },
+      viewport: { width: 1200, height: 330 },
+      answerHeight: 240,
+      composerHeight: 50,
+    });
+    expect(clampedBelow.below).toBe(true);
+    expect(clampedBelow.top + 240).toBeLessThanOrEqual(330);
   });
 });
