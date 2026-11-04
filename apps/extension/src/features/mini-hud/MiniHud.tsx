@@ -1,5 +1,5 @@
 import type { CanonicalMessage } from "@web-assist/contracts";
-import { ChevronDown, ChevronUp, Maximize2, Settings2, Square } from "lucide-react";
+import { ArrowUp, ChevronDown, ChevronUp, Maximize2, Settings2, Square } from "lucide-react";
 import {
   type CSSProperties,
   memo,
@@ -32,6 +32,7 @@ import { type MiniEntry, miniEntries } from "./transcript";
 
 /** Enough context for "what was asked / what came back" without re-parsing the whole history. */
 const MINI_HUD_ENTRY_LIMIT = 6;
+const MINI_QUEUE_STRIP_HEIGHT = 28;
 
 /**
  * Completed entries never change again, so their markdown parse is memoized. The streaming entry
@@ -173,10 +174,17 @@ export function MiniHud({
     return input.scrollHeight > input.clientHeight + 2 || draft.includes("\n");
   })();
   const [multilineVisual, setMultilineVisual] = useState(false);
+  const [inputScrolled, setInputScrolled] = useState(false);
   useLayoutEffect(() => {
-    // 布局计算发生在 paint 前：用 effect 把结果同步成渲染属性，避免读取陈旧布局。
-    setMultilineVisual(multiline);
-  });
+    // 进入多行立即切换；删除到单行后留 150ms，避免键入/删除边界处布局抖动。
+    if (multiline) {
+      setMultilineVisual(true);
+      return;
+    }
+    if (!multilineVisual) return;
+    const timeout = window.setTimeout(() => setMultilineVisual(false), 150);
+    return () => window.clearTimeout(timeout);
+  }, [multiline, multilineVisual]);
 
   // WA-061: 避让当前网页上获得焦点的输入框
   useEffect(() => {
@@ -318,9 +326,14 @@ export function MiniHud({
     position: currentPosition,
     viewport,
     answerHeight,
-    composerHeight,
+    composerHeight: composerHeight + (running ? MINI_QUEUE_STRIP_HEIGHT : 0),
     focusedRect: focusedInputRect,
   });
+  const progressLabel =
+    [...entries]
+      .reverse()
+      .find((entry) => entry.role === "assistant")
+      ?.content.trim() || "正在处理任务";
   const hasAnswer =
     entries.length > 0 || Boolean(providerNotConfigured || approvalPending || error);
   const toggleExpanded = () => {
@@ -452,13 +465,24 @@ export function MiniHud({
               {error}
             </div>
           ) : null}
-          {running && (queuedCount ?? 0) > 0 ? (
-            <div className="mini-queued" role="status">
-              排队中 · {queuedCount} 条
-            </div>
-          ) : null}
         </div>
       </div>
+      {running ? (
+        <div
+          className="mini-queued"
+          role="status"
+          style={{
+            left: currentPosition.left + 12,
+            bottom: currentPosition.bottom + composerHeight - 1,
+          }}
+        >
+          <span className="mini-queued-dot" aria-hidden="true" />
+          <span>{progressLabel}</span>
+          {(queuedCount ?? 0) > 0 ? (
+            <span className="mini-queued-count">排队中 · {queuedCount} 条</span>
+          ) : null}
+        </div>
+      ) : null}
       <div
         ref={composerRef}
         className="mini-composer"
@@ -473,43 +497,89 @@ export function MiniHud({
             onConfirm={() => void stop.confirm()}
           />
         ) : null}
-        <button
-          type="button"
-          className="mini-collapse"
-          aria-label={expanded ? "折叠答案区" : "展开答案区"}
-          aria-expanded={expanded}
-          title={expanded ? "折叠答案区" : "展开答案区"}
-          onClick={toggleExpanded}
-        >
-          {expanded ? <ChevronDown size={16} /> : <ChevronUp size={16} />}
-          <span
-            className="mini-collapse-dot"
-            data-testid="mini-collapse-dot"
-            data-level={approvalPending ? "warning" : undefined}
-            hidden={!unseen && !approvalPending}
-          />
-        </button>
-        <button
-          type="button"
-          className="mini-drag"
-          aria-label="拖动迷你助手"
-          title="拖动调整位置，双击复位，方向键微调"
-          onPointerDown={(event) => {
-            if (event.button !== 0) return;
-            setDragging(true);
-            dragRef.current = {
-              id: event.pointerId,
-              x: event.clientX,
-              y: event.clientY,
-              initial: currentPosition,
-            };
-            event.currentTarget.setPointerCapture?.(event.pointerId);
-          }}
-          onPointerMove={(event) => {
-            const drag = dragRef.current;
-            if (!drag || drag.id !== event.pointerId) return;
-            setDragPosition(
-              clampMiniPosition(
+        <div className="mini-input-row" data-scrolled={inputScrolled || undefined}>
+          {providerNotConfigured ? (
+            <span className="mini-provider-prompt">{PROVIDER_ONBOARDING_TITLE}</span>
+          ) : (
+            <textarea
+              readOnly={stop.open}
+              ref={inputRef}
+              className="mini-input"
+              aria-label="给 Agent 的指令"
+              rows={1}
+              value={draft}
+              placeholder={running ? "补充指令，任务完成后发送" : "让 Agent 帮你操作这个页面…"}
+              onScroll={(event) => setInputScrolled(event.currentTarget.scrollTop > 0)}
+              onChange={(event) => onDraftChange(event.currentTarget.value)}
+              onKeyDown={(event) => {
+                if (
+                  event.key !== "Enter" ||
+                  event.shiftKey ||
+                  event.nativeEvent.isComposing ||
+                  event.nativeEvent.keyCode === 229 ||
+                  stop.open
+                )
+                  return;
+                event.preventDefault();
+                if (draft.trim()) onSubmit();
+              }}
+            />
+          )}
+        </div>
+        <div className="mini-toolbar">
+          <button
+            type="button"
+            className="mini-collapse"
+            aria-label={expanded ? "折叠答案区" : "展开答案区"}
+            aria-expanded={expanded}
+            title={expanded ? "折叠答案区" : "展开答案区"}
+            onClick={toggleExpanded}
+          >
+            {expanded ? <ChevronDown size={16} /> : <ChevronUp size={16} />}
+            <span
+              className="mini-collapse-dot"
+              data-testid="mini-collapse-dot"
+              data-level={approvalPending ? "warning" : undefined}
+              hidden={!unseen && !approvalPending}
+            />
+          </button>
+          <button
+            type="button"
+            className="mini-drag"
+            aria-label="拖动迷你助手"
+            title="拖动调整位置，双击复位，方向键微调"
+            onPointerDown={(event) => {
+              if (event.button !== 0) return;
+              setDragging(true);
+              dragRef.current = {
+                id: event.pointerId,
+                x: event.clientX,
+                y: event.clientY,
+                initial: currentPosition,
+              };
+              event.currentTarget.setPointerCapture?.(event.pointerId);
+            }}
+            onPointerMove={(event) => {
+              const drag = dragRef.current;
+              if (!drag || drag.id !== event.pointerId) return;
+              setDragPosition(
+                clampMiniPosition(
+                  {
+                    left: drag.initial.left + event.clientX - drag.x,
+                    bottom: drag.initial.bottom + drag.y - event.clientY,
+                  },
+                  viewport,
+                  answerWidth,
+                  composerHeight,
+                ),
+              );
+            }}
+            onPointerUp={(event) => {
+              const drag = dragRef.current;
+              if (!drag || drag.id !== event.pointerId) return;
+              dragRef.current = undefined;
+              setDragging(false);
+              const next = clampMiniPosition(
                 {
                   left: drag.initial.left + event.clientX - drag.x,
                   bottom: drag.initial.bottom + drag.y - event.clientY,
@@ -517,127 +587,90 @@ export function MiniHud({
                 viewport,
                 answerWidth,
                 composerHeight,
-              ),
-            );
-          }}
-          onPointerUp={(event) => {
-            const drag = dragRef.current;
-            if (!drag || drag.id !== event.pointerId) return;
-            dragRef.current = undefined;
-            setDragging(false);
-            const next = clampMiniPosition(
-              {
-                left: drag.initial.left + event.clientX - drag.x,
-                bottom: drag.initial.bottom + drag.y - event.clientY,
-              },
-              viewport,
-              answerWidth,
-              composerHeight,
-            );
-            setDragPosition(null);
-            if (next.left !== drag.initial.left || next.bottom !== drag.initial.bottom)
-              onPositionChange?.(next);
-          }}
-          onPointerCancel={() => {
-            dragRef.current = undefined;
-            setDragging(false);
-            setDragPosition(null);
-          }}
-          onDoubleClick={() => {
-            setDragPosition(null);
-            onPositionChange?.(null);
-          }}
-          onKeyDown={(event) => {
-            const step = event.shiftKey ? DRAG_KEY_LARGE_STEP : DRAG_KEY_STEP;
-            const moves: Record<string, { left: number; bottom: number }> = {
-              ArrowLeft: { left: -step, bottom: 0 },
-              ArrowRight: { left: step, bottom: 0 },
-              ArrowUp: { left: 0, bottom: step },
-              ArrowDown: { left: 0, bottom: -step },
-            };
-            const delta = moves[event.key];
-            if (!delta) return;
-            event.preventDefault();
-            event.stopPropagation();
-            applyKeyNudge(delta);
-          }}
-        >
-          <svg
-            className="mini-grip"
-            viewBox="0 0 10 16"
-            width={10}
-            height={16}
-            aria-hidden="true"
-            focusable="false"
+              );
+              setDragPosition(null);
+              if (next.left !== drag.initial.left || next.bottom !== drag.initial.bottom)
+                onPositionChange?.(next);
+            }}
+            onPointerCancel={() => {
+              dragRef.current = undefined;
+              setDragging(false);
+              setDragPosition(null);
+            }}
+            onDoubleClick={() => {
+              setDragPosition(null);
+              onPositionChange?.(null);
+            }}
+            onKeyDown={(event) => {
+              const step = event.shiftKey ? DRAG_KEY_LARGE_STEP : DRAG_KEY_STEP;
+              const moves: Record<string, { left: number; bottom: number }> = {
+                ArrowLeft: { left: -step, bottom: 0 },
+                ArrowRight: { left: step, bottom: 0 },
+                ArrowUp: { left: 0, bottom: step },
+                ArrowDown: { left: 0, bottom: -step },
+              };
+              const delta = moves[event.key];
+              if (!delta) return;
+              event.preventDefault();
+              event.stopPropagation();
+              applyKeyNudge(delta);
+            }}
           >
-            {[2, 6, 10, 14].map((y) =>
-              [3, 7].map((x) => <circle key={`${x}-${y}`} cx={x} cy={y} r={1.2} />),
-            )}
-          </svg>
-        </button>
-        {providerNotConfigured ? (
-          <>
-            <span className="mini-provider-prompt">{PROVIDER_ONBOARDING_TITLE}</span>
+            <svg
+              className="mini-grip"
+              viewBox="0 0 10 16"
+              width={10}
+              height={16}
+              aria-hidden="true"
+              focusable="false"
+            >
+              {[2, 6, 10, 14].map((y) =>
+                [3, 7].map((x) => <circle key={`${x}-${y}`} cx={x} cy={y} r={1.2} />),
+              )}
+            </svg>
+          </button>
+          <span className="mini-toolbar-spacer" />
+          <span className="mini-multiline-hint">Shift+Enter 换行</span>
+          {providerNotConfigured ? (
             <button type="button" className="mini-connect" onClick={() => onOpenSettings?.()}>
               {PROVIDER_ONBOARDING_ACTION}
             </button>
-          </>
-        ) : (
-          <textarea
-            readOnly={stop.open}
-            ref={inputRef}
-            className="mini-input"
-            aria-label="给 Agent 的指令"
-            rows={1}
-            value={draft}
-            placeholder="让 Agent 帮你操作这个页面…"
-            onChange={(event) => onDraftChange(event.currentTarget.value)}
-            onKeyDown={(event) => {
-              // 与 Composer 一致：输入法选词回车不触发发送。
-              if (
-                event.key !== "Enter" ||
-                event.shiftKey ||
-                event.nativeEvent.isComposing ||
-                event.nativeEvent.keyCode === 229 ||
-                stop.open
-              )
-                return;
-              event.preventDefault();
-              if (draft.trim()) onSubmit();
-            }}
-          />
-        )}
-        <button
-          type="button"
-          className="mini-action mini-stop"
-          aria-label="停止任务"
-          title="停止任务"
-          hidden={!running}
-          disabled={stopping || stop.open}
-          onClick={stop.request}
-        >
-          <Square size={14} fill="currentColor" strokeWidth={0} />
-        </button>
-        <button
-          type="button"
-          className="mini-action"
-          aria-label="设置"
-          title="设置"
-          onClick={() => onOpenSettings?.()}
-        >
-          <Settings2 size={15} />
-        </button>
-        {onMaximizePanel ? (
+          ) : null}
           <button
             type="button"
-            className="mini-action mini-maximize"
-            aria-label="展开为窗口"
-            title="展开为窗口"
-            onClick={onMaximizePanel}
+            className="mini-action"
+            aria-label="设置"
+            title="设置"
+            onClick={() => onOpenSettings?.()}
           >
-            <Maximize2 size={14} />
+            <Settings2 size={15} />
           </button>
-        ) : null}
+          {onMaximizePanel ? (
+            <button
+              type="button"
+              className="mini-action mini-maximize"
+              aria-label="展开为窗口"
+              title="展开为窗口"
+              onClick={onMaximizePanel}
+            >
+              <Maximize2 size={14} />
+            </button>
+          ) : null}
+          <button
+            type="button"
+            className={`mini-action mini-send${running ? " mini-stop" : ""}`}
+            aria-label={running ? "停止任务" : "发送指令"}
+            title={running ? "停止任务" : "发送指令"}
+            disabled={running ? stopping || stop.open : !draft.trim() || stop.open}
+            onClick={running ? stop.request : onSubmit}
+          >
+            {running ? (
+              <Square size={14} fill="currentColor" strokeWidth={0} />
+            ) : (
+              <ArrowUp size={16} />
+            )}
+          </button>
+        </div>
       </div>
     </div>
   );
