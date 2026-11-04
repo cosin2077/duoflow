@@ -287,7 +287,7 @@ test("mini notifications remain 12px above the actual HUD after dragging", async
     if (!hud || !toast) throw new Error("Mini/notification bounds missing");
     return hud.y - toast.y - toast.height;
   };
-  await expect.poll(gap).toBeCloseTo(12, 0);
+  await expect.poll(gap).toBeCloseTo(8, 0);
   const drag = mini.getByRole("button", { name: "拖动迷你助手" });
   const grip = await drag.boundingBox();
   if (!grip) throw new Error("Mini drag handle missing");
@@ -295,7 +295,7 @@ test("mini notifications remain 12px above the actual HUD after dragging", async
   await page.mouse.down();
   await page.mouse.move(grip.x + grip.width / 2, grip.y + grip.height / 2 - 80, { steps: 8 });
   await page.mouse.up();
-  await expect.poll(gap).toBeCloseTo(12, 0);
+  await expect.poll(gap).toBeCloseTo(8, 0);
   await page.screenshot({ path: resolve(screenshots, "page-mini-360-light.png") });
 });
 

@@ -210,6 +210,12 @@ function styleText(): string {
 :host(.is-visible.is-operating:not([data-temporary-close="1"])) .wa-agent-operation-pointer__ambient::before{animation-play-state:running!important}
 :host([data-temporary-close="1"]) .wa-agent-operation-pointer__ambient{opacity:0!important}
 :host .wa-agent-operation-pointer__cursor{position:absolute!important;left:0!important;top:0!important;width:44px!important;height:50px!important;transform-origin:5px 3px!important;will-change:transform!important}
+:host(.is-hud-overlap) .wa-agent-operation-pointer__icon{opacity:0!important;visibility:hidden!important;transition:opacity 300ms ease,visibility 0s linear 300ms!important}
+:host(.is-hud-overlap) .wa-agent-operation-pointer__ring{opacity:0!important;transition:opacity 300ms ease!important}
+:host(:not(.is-hud-overlap)) .wa-agent-operation-pointer__icon{transition:opacity 300ms ease,transform 220ms cubic-bezier(.16,1,.3,1),visibility 0s!important}
+/* reduced-motion 已有全局 transition:none 规则,data-reduced-motion 下淡出退化为立即隐藏。 */
+:host([data-reduced-motion="true"].is-hud-overlap) .wa-agent-operation-pointer__icon{transition:none!important;opacity:0!important;visibility:hidden!important}
+:host([data-reduced-motion="true"].is-hud-overlap) .wa-agent-operation-pointer__ring{transition:none!important;opacity:0!important}
 :host .wa-agent-operation-pointer__icon{display:block!important;width:44px!important;height:50px!important;overflow:visible!important;opacity:1!important;visibility:visible!important;transform:translate3d(0,0,0) scale(1);transform-origin:5px 3px!important;filter:drop-shadow(0 1px 1px rgba(15,23,42,.12)) drop-shadow(0 4px 5px rgba(15,23,42,.16))!important;transition:opacity 200ms cubic-bezier(.16,1,.3,1),transform 220ms cubic-bezier(.16,1,.3,1),visibility 0s!important}
 :host .wa-agent-operation-pointer__glyph{fill:url(#wa-agent-pointer-fill)!important;stroke:url(#wa-agent-pointer-gradient)!important;stroke-width:2.8px!important;stroke-linejoin:round!important}
 :host .wa-agent-operation-pointer__ring{position:absolute!important;width:48px!important;height:48px!important;pointer-events:none!important}
@@ -571,6 +577,7 @@ export function createAgentOperationPointer(
       }
     }
     const protectedRects: DOMRect[] = [];
+    const hudRects: DOMRect[] = [];
     for (const host of document.querySelectorAll<HTMLElement>("[data-web-assist-root]")) {
       const candidates =
         host.shadowRoot?.querySelectorAll<HTMLElement>(
@@ -580,6 +587,7 @@ export function createAgentOperationPointer(
         const rect = entry.getBoundingClientRect();
         if (!rect || !rect.width || !rect.height) continue;
         protectedRects.push(rect);
+        if (entry.matches(".mini-composer, .mini-answer")) hudRects.push(rect);
         if (
           left < rect.right &&
           left + statusWidth > rect.left &&
@@ -594,6 +602,13 @@ export function createAgentOperationPointer(
         }
       }
     }
+    // R8 #6: the arrow parked on the mini HUD hides its unread dot and eats clicks on the
+    // card. When the pointer lands inside the HUD footprint, fade the whole overlay out
+    // (immediately under reduced motion); moving back out reveals it again.
+    const pointerInHud = hudRects.some(
+      (rect) => position.x >= rect.left && position.x <= rect.right && position.y >= rect.top && position.y <= rect.bottom,
+    );
+    root.classList.toggle("is-hud-overlap", pointerInHud);
     status.style.setProperty("left", `${left}px`, "important");
     status.style.setProperty("top", `${top}px`, "important");
     // A page-sized panel leaves no gutter for the independent status pill. Keep the
@@ -959,7 +974,10 @@ export function createAgentOperationPointer(
         reveal();
       } else if (root.classList.contains("is-visible")) {
         clearTimer(hideTimer);
-        hideTimer = setTimeout(hideNow, 4_000);
+        // R8 #6: a pointer sitting on the mini HUD is in the way the moment the run ends;
+        // fade it out quickly instead of lingering for the usual idle window.
+        const overHud = root.classList.contains("is-hud-overlap");
+        hideTimer = setTimeout(hideNow, overHud ? 300 : 4_000);
       }
     },
     cancelTemporaryClose,

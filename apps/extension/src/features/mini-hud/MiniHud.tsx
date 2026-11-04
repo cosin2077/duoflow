@@ -69,7 +69,8 @@ export interface MiniHudProps {
   onDraftChange(text: string): void;
   onSubmit(): void;
   onStop(): void;
-  onExpandPanel(): void;
+  /** R8 #16 起仅作审批路由的兜底；迷你条本身不再展示完整面板按钮。 */
+  onExpandPanel?: (() => void) | undefined;
   onMaximizePanel?: (() => void) | undefined;
   onExpandForApproval?: (() => void) | undefined;
   onOpenSettings?: (() => void) | undefined;
