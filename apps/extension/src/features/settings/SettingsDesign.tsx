@@ -27,7 +27,7 @@ export function SettingsGroup({
       data-settings-section={section}
     >
       {title ? (
-        <h2 className="wa-set-group-title" id={heading}>
+        <h2 className="wa-set-group-title" id={heading} title={typeof note === "string" ? note : undefined}>
           {title}
         </h2>
       ) : null}

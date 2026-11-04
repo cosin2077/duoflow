@@ -401,6 +401,7 @@ export function SidePanelSettingsLayout({
           {children}
           {["model", "agent", "interaction", "extensions"].includes(category) ? (
             <SettingsGroup>
+              <div className="wa-set-advanced-tail">
               <SettingsSwitchRow
                 label="显示高级选项"
                 description={
@@ -409,6 +410,7 @@ export function SidePanelSettingsLayout({
                 checked={showAdvanced}
                 onChange={onAdvanced}
               />
+              </div>
             </SettingsGroup>
           ) : null}
           {category === "services" && onOpenFullSettings ? (
