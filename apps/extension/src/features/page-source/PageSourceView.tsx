@@ -322,7 +322,11 @@ export function PageSourceView({
               ) : null}
               <pre className="wa-r11-code">
                 {selected.text.split("\n").map((line, index) => (
-                  <span
+                  <button
+                    type="button"
+                    aria-label={`选择第 ${selected.startLine + index} 行`}
+                    aria-pressed={selected.startLine + index === highlightLine}
+                    onClick={() => setHighlightLine(selected.startLine + index)}
                     className={`wa-r11-code-line ${selected.startLine + index === highlightLine ? "is-highlight" : ""}`}
                     // biome-ignore lint/suspicious/noArrayIndexKey: absolute source line is the stable identity in this immutable read window.
                     key={selected.startLine + index}
@@ -331,7 +335,7 @@ export function PageSourceView({
                       {selected.startLine + index}
                     </span>
                     <code>{line || " "}</code>
-                  </span>
+                  </button>
                 ))}
               </pre>
               {selected.hasMore ? (

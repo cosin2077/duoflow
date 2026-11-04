@@ -405,3 +405,32 @@
 .wa-r11-tasks .wa-run-copy small {
   line-height: 16px;
 }
+
+/* Native line buttons retain keyboard behavior without inheriting action-button styling. */
+.wa-source-workspace .wa-r11-code button.wa-r11-code-line {
+  appearance: none;
+  display: flex;
+  width: 100%;
+  min-width: max-content;
+  min-height: 0;
+  margin: 0;
+  padding: 0 var(--wa-md);
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  line-height: inherit;
+  text-align: left;
+  cursor: pointer;
+  transform: none;
+}
+.wa-source-workspace .wa-r11-code button.wa-r11-code-line.is-highlight {
+  background: var(--wa-accent-soft);
+}
+.wa-source-workspace .wa-r11-code button.wa-r11-code-line:focus-visible {
+  position: relative;
+  outline: var(--wa-focus-ring);
+  outline-offset: -2px;
+}
