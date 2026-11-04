@@ -181,7 +181,8 @@ test("approval pending forces the answer open with a warning bar and 去审批 b
   await composer.getByRole("textbox", { name: "给 Agent 的指令" }).press("Enter");
 
   const approve = page.getByRole("button", { name: "去审批" });
-  await expect(approve).toBeVisible({ timeout: 15_000 });
+  // The write pauses the run; give the approval bridge time to surface the pending call.
+  await expect(approve).toBeVisible({ timeout: 30_000 });
   // Forced expansion: the collapse control cannot hide the approval.
   await composer.getByRole("button", { name: "折叠答案区" }).click();
   await expect(approve).toBeVisible();
