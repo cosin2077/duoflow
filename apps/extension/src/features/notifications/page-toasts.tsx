@@ -363,6 +363,12 @@ export function ToastViewport({
         ? root?.querySelector(".mini-composer")
         : anchor?.closest(".wa-chat-composer-slot");
     if (!scope || !anchor) return;
+    // R8 #1: the expanded answer card lives above the input bar, so the stack must clear the
+    // whole HUD footprint. Measure the card's real geometry here (ResizeObserver on both
+    // surfaces) instead of reading a CSS variable written by the HUD — a variable written
+    // after mount never re-triggers this measure and the first paint keeps the stale anchor.
+    const miniCard =
+      placement === "page-mini" ? (root?.querySelector(".mini-answer") ?? null) : null;
     const measure = () => {
       const target = placement === "page-mini" ? scope : scope.querySelector(".wa-composer-card");
       const rect = target?.getBoundingClientRect();
@@ -371,13 +377,10 @@ export function ToastViewport({
         return;
       }
       if (placement === "page-mini") {
-        // R8 #1: with the answer card expanded above the input bar, toasts must clear the
-        // whole HUD footprint (card top), not just the bar — otherwise they cover the card.
-        // The card registers its top edge as a CSS variable on the toast container; 0 means
-        // no visible card and the bar itself is the reference.
-        const containerStyle = getComputedStyle(viewport);
-        const cardTop = Number.parseFloat(containerStyle.getPropertyValue("--wa-mini-hud-top"));
-        const hudTop = Number.isFinite(cardTop) && cardTop > 0 ? Math.min(rect.top, cardTop) : rect.top;
+        const cardRect = miniCard?.getBoundingClientRect();
+        const cardVisible =
+          cardRect !== undefined && cardRect !== null && cardRect.width > 0 && cardRect.height > 0;
+        const hudTop = cardVisible && cardRect ? Math.min(rect.top, cardRect.top) : rect.top;
         return setAnchorStyle((current) => {
           const next = { bottom: window.innerHeight - hudTop + 8 };
           return current?.bottom === next.bottom ? current : next;
@@ -406,6 +409,7 @@ export function ToastViewport({
     measure();
     const size = typeof ResizeObserver === "undefined" ? undefined : new ResizeObserver(measure);
     size?.observe(scope);
+    if (miniCard) size?.observe(miniCard);
     const position = new MutationObserver(measure);
     position.observe(scope, {
       attributes: true,

@@ -230,29 +230,33 @@ export function MiniHud({
     return () => observer.disconnect();
   }, []);
 
-  // R8 #3: 新结论到达时，若用户本来就读到接近底部（距底 < 40px），跟随滚动；否则保持位置。
-  // 「是否在底部」在内容增长**之前**采样：等新 delta 落地后再量，gap 已经变大，
-  // 流式长回答会就此判定为「用户离开了底部」而停止跟随。
+  // R8 #3: 新结论到达时，仅当「此前在底部附近（距底 < 40px）」才跟随；用户上滚阅读则保持位置。
+  // 程序化跟随也触发 scroll 事件：只凭标志会把同一帧内用户上滚的事件误吞，因此记录
+  // 程序化写入的目标位置，scroll 事件位置与之吻合才视为自己的滚动，否则一律按用户
+  // 滚动采样（wheel/touch/键盘产生的 scroll 事件位置不会等于目标值）。
   const followBottom = useRef(true);
-  const sampleFollow = useRef<() => void>(() => undefined);
-  sampleFollow.current = () => {
-    const scroller = answerRef.current;
-    if (!scroller) return;
-    followBottom.current =
-      scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight < 40;
-  };
-  // 用户上翻/回到底部时更新意图（滚轮与键盘都走 scroll 事件）。
+  const programmaticTarget = useRef<number | null>(null);
   useEffect(() => {
     const scroller = answerRef.current;
     if (!scroller) return;
-    const onScroll = () => sampleFollow.current();
+    const onScroll = () => {
+      const target = programmaticTarget.current;
+      programmaticTarget.current = null;
+      if (target !== null && Math.abs(scroller.scrollTop - target) < 2) return;
+      followBottom.current =
+        scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight < 40;
+    };
     scroller.addEventListener("scroll", onScroll, { passive: true });
     return () => scroller.removeEventListener("scroll", onScroll);
   }, []);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: entries 内容变化是跟随的触发器，函数体不读取它
   useLayoutEffect(() => {
     const scroller = answerRef.current;
     if (!scroller || !expanded) return;
-    if (followBottom.current) scroller.scrollTop = scroller.scrollHeight;
+    if (!followBottom.current) return;
+    const target = scroller.scrollHeight;
+    programmaticTarget.current = target;
+    scroller.scrollTop = target;
   }, [entries.length, expanded, lastAssistantLength]);
 
   const defaultPosition = {
@@ -275,6 +279,12 @@ export function MiniHud({
   const hasAnswer =
     entries.length > 0 || Boolean(providerNotConfigured || approvalPending || error);
   const toggleExpanded = () => {
+    // R8 #13: 没有任何消息与提示时，答案区没有可展开的内容——点击折叠钮等于「我要输入」，
+    // 把注意力交给输入框，而不是只翻动图标。
+    if (!hasAnswer) {
+      inputRef.current?.focus();
+      return;
+    }
     if (forceExpanded) return;
     const next = !savedOrLocal;
     setLocalExpanded(next);
@@ -292,19 +302,6 @@ export function MiniHud({
     setDragPosition(next);
     onPositionChange?.(next);
   };
-
-  // 答案卡顶边的视口 y（不可见时写 0），供 toast 容器把整组 HUD 顶当作避让基准。
-  // 变量在 effect 里按真实 DOM（hidden 属性）判定，render 期间 ref 指向上一次的节点。
-  useEffect(() => {
-    const host = document.querySelector<HTMLElement>("[data-web-assist-root]");
-    const container = host?.shadowRoot?.querySelector<HTMLElement>(".wa-page-toasts");
-    if (!container) return;
-    const card = answerRef.current;
-    const visible =
-      expanded && hasAnswer && !anchor.below && Boolean(card && !card.hasAttribute("hidden"));
-    const cardTop = visible ? Math.max(MINI_VIEWPORT_MARGIN, Math.round(anchor.top)) : 0;
-    container.style.setProperty("--wa-mini-hud-top", `${cardTop}px`);
-  });
 
   // R8 #11: Esc 在迷你条内部持有焦点且答案卡展开时折叠答案卡。Shadow DOM 的键盘事件
   // 目标必须取 composedPath()[0]，且输入法组合态不得触发；不拦截，页面快捷键照常工作。
@@ -357,7 +354,20 @@ export function MiniHud({
         aria-live="polite"
         hidden={!expanded || !hasAnswer}
         data-below={anchor.below || undefined}
-        style={expanded && hasAnswer ? { left: anchor.left, top: anchor.top } : undefined}
+        style={
+          expanded && hasAnswer
+            ? {
+                left: anchor.left,
+                top: anchor.top,
+                // 翻转到输入条下方时，可用高度是到视口底边的那一段；超出即内部滚动。
+                ...(anchor.below
+                  ? {
+                      maxHeight: Math.max(80, viewport.height - anchor.top - 8),
+                    }
+                  : {}),
+              }
+            : undefined
+        }
       >
         {entries.map((entry) => (
           <div key={entry.id} className="mini-entry" data-role={entry.role}>

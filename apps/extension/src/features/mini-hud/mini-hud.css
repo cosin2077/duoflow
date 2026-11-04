@@ -352,6 +352,14 @@
 .mini-collapse:active,
 .mini-drag:active {
   background: color-mix(in srgb, var(--wa-accent) 16%, transparent);
+  transform: scale(0.94);
+}
+@media (prefers-reduced-motion: reduce) {
+  .mini-action:active,
+  .mini-collapse:active,
+  .mini-drag:active {
+    transform: none;
+  }
 }
 /* R8 #8: 停止按钮 hover 用危险色。 */
 .mini-action.mini-stop:hover {

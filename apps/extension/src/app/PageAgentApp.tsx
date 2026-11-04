@@ -3973,9 +3973,9 @@ export function PageAgentApp({
   peerShowsConversationRef.current = (_conversationId) => editorHandoff.peerVisible;
   // R8 #1: expanded mini HUD shows the same completion/failure outcome inline; suppress the
   // duplicate toast then. Collapsed HUD, hidden page, or another surface still toast normally.
-  const miniShowsOutcomeRef = useRef<(toast: PageToast, run: AgentSessionSnapshot["run"]) => boolean>(
-    () => false,
-  );
+  const miniShowsOutcomeRef = useRef<
+    (toast: PageToast, run: AgentSessionSnapshot["run"]) => boolean
+  >(() => false);
   miniShowsOutcomeRef.current = (toast, run) => {
     if (uiMode !== "mini" || expandedForApproval || !miniHudOpen) return false;
     if (run.id !== selectedSession.current?.run.id) return false;
