@@ -58,7 +58,7 @@ export function StarterTemplatesSettings({
     <SettingsGroup
       title="首屏预设模板"
       section="starter-templates"
-      note="点击模板会直接发送提示词。"
+      note={undefined}
     >
       {selectedItem ? (
         <div className="wa-starter-settings-editor">

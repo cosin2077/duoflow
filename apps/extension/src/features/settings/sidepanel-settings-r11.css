@@ -105,8 +105,24 @@
   font-weight: 500;
 }
 
-.wa-settings-sidepanel .wa-set-group-box {
+.wa-settings-view.wa-settings-sidepanel .wa-set-group-box,
+.wa-settings-view.wa-settings-sidepanel .wa-provider-form > .wa-set-group,
+.wa-settings-view.wa-settings-sidepanel .wa-provider-form > .wa-set-group:nth-child(-n + 2),
+.wa-settings-view.wa-settings-sidepanel
+  .wa-provider-form
+  > .wa-set-group:nth-child(-n + 2)
+  .wa-set-group-box {
   background: var(--wa-settings-surface-soft);
+  border-radius: var(--wa-radius-lg);
+}
+
+.wa-settings-view.wa-settings-sidepanel
+  .wa-set-body
+  :is(input, textarea):where(:not([type="checkbox"]):not([type="radio"]):not([type="range"])),
+.wa-settings-view.wa-settings-sidepanel .wa-secret-input > input {
+  background: var(--wa-settings-surface);
+  border: 1px solid var(--wa-settings-line);
+  border-radius: var(--wa-radius-sm);
 }
 
 .wa-settings-sidepanel .wa-set-tabs button[aria-current="page"]::after {
@@ -260,10 +276,56 @@
   flex-direction: column;
 }
 
-.wa-settings-sidepanel .wa-set-body .wa-set-row,
-.wa-settings-sidepanel .wa-set-body :is(.wa-capability-row, .wa-switch-line, .wa-toggle-row) {
+.wa-settings-view.wa-settings-sidepanel .wa-set-body .wa-set-row,
+.wa-settings-view.wa-settings-sidepanel
+  .wa-set-body
+  :is(.wa-capability-row, .wa-switch-line, .wa-toggle-row) {
   min-height: calc(var(--wa-2xl) + var(--wa-md));
-  padding-block: var(--wa-xs);
+  max-height: none;
+  padding: var(--wa-xs) var(--wa-md);
+}
+
+.wa-settings-view.wa-settings-sidepanel .wa-set-row:not(:first-child)::before,
+.wa-settings-view.wa-settings-sidepanel .wa-set-field:not(:first-child)::before {
+  display: block;
+  left: var(--wa-md);
+  right: var(--wa-md);
+}
+
+.wa-settings-view.wa-settings-sidepanel .wa-starter-settings-actions {
+  display: flex;
+  align-items: center;
+  min-height: calc(var(--wa-2xl) + var(--wa-md));
+  padding: 0 var(--wa-md);
+  gap: var(--wa-md);
+}
+
+.wa-settings-view.wa-settings-sidepanel .wa-starter-settings-actions .wa-set-btn {
+  height: auto;
+  min-height: 0;
+  border: 0;
+  padding: 0;
+  background: transparent;
+  color: var(--wa-accent);
+  font-size: var(--wa-font-sm);
+}
+
+.wa-settings-view.wa-settings-sidepanel .wa-starter-settings-actions .wa-set-btn:last-child {
+  margin-left: auto;
+  color: var(--wa-ink-soft);
+}
+
+.wa-settings-view.wa-settings-sidepanel .wa-set-group-note {
+  display: none;
+}
+
+.wa-settings-view.wa-settings-sidepanel .wa-set-body {
+  display: flex;
+  flex-direction: column;
+}
+
+.wa-settings-view.wa-settings-sidepanel .wa-set-advanced-tail {
+  order: 2;
 }
 
 .wa-settings-sidepanel .wa-provider-form > .wa-set-group,
