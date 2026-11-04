@@ -299,8 +299,10 @@ export function MiniHud({
       const target = event.composedPath()[0];
       if (!(target instanceof view.Element)) return;
       if (!root.contains(target)) return;
-      const active = root.ownerDocument.activeElement;
-      if (!(active instanceof view.Node) || !root.contains(active)) return;
+      // document.activeElement 是 shadow 宿主；真正持焦点的元素要看 ShadowRoot.activeElement。
+      const shadow = root.getRootNode();
+      const active = shadow instanceof view.ShadowRoot ? shadow.activeElement : null;
+      if (!(active instanceof view.Element) || !root.contains(active)) return;
       // 展开才折叠；提交确认条打开时 Esc 归它管（useManagedDialog）。
       if (stop.open) return;
       if (savedOrLocal && !forceExpanded) {

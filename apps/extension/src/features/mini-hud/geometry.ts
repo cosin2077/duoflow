@@ -1,7 +1,6 @@
 export const MINI_HUD_SIZE = 500;
 export const MINI_ANSWER_GAP = 12;
 export const MINI_VIEWPORT_MARGIN = 16;
-export const MINI_COLLAPSE_SIZE = 24;
 export type MiniHudPosition = { left: number; bottom: number };
 
 export interface MiniHudAnchor {
