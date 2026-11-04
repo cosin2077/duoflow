@@ -268,6 +268,9 @@
   margin-top: 6px;
 }
 .mini-toolbar-spacer {
+  flex: 0;
+}
+.mini-composer[data-multiline] .mini-toolbar-spacer {
   flex: 1;
 }
 .mini-multiline-hint {
@@ -387,6 +390,7 @@
   scrollbar-width: thin;
   scrollbar-color: transparent transparent;
   transition: height 120ms ease-out;
+  text-overflow: ellipsis;
 }
 .mini-composer[data-multiline] textarea.mini-input {
   width: 100%;
@@ -519,6 +523,19 @@
   .mini-composer {
     gap: 4px;
     padding-inline: 6px;
+  }
+}
+@media (max-width: 360px) {
+  .mini-composer {
+    gap: 2px;
+    padding-inline: 2px;
+  }
+  .mini-composer:not([data-multiline]) .mini-collapse,
+  .mini-composer:not([data-multiline]) .mini-action {
+    width: 24px;
+  }
+  .mini-composer:not([data-multiline]) .mini-drag {
+    width: 14px;
   }
 }
 @media (prefers-color-scheme: dark) {

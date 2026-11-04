@@ -508,7 +508,7 @@ export function MiniHud({
               aria-label="给 Agent 的指令"
               rows={1}
               value={draft}
-              placeholder="让 Agent 帮你操作这个页面…"
+              placeholder={running ? "补充指令，任务完成后发送" : "让 Agent 帮你操作这个页面…"}
               onScroll={(event) => setInputScrolled(event.currentTarget.scrollTop > 0)}
               onChange={(event) => onDraftChange(event.currentTarget.value)}
               onKeyDown={(event) => {

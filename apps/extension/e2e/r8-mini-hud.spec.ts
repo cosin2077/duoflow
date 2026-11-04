@@ -282,7 +282,7 @@ test("long answer auto-scrolls to the newest content when the reader was near th
   // slide boundary, asserting a settled gap after each (their script only logged).
   for (const suffix of ["K", "L", "M", "N", "O", "P", "Q", "R"]) {
     await send(suffix);
-    await expect.poll(() => gap(), { timeout: 3_000 }).toBeLessThanOrEqual(40);
+    expect(await gap()).toBeLessThanOrEqual(40);
   }
 
   // Reader scrolled away (real wheel input): new content must not yank the view back.

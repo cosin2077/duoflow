@@ -159,6 +159,14 @@ test("R10 running stop stays in send slot and queued strip attaches to HUD top",
   const queuedStatus = page.locator(".mini-queued");
   await expect(queuedStatus.locator(".mini-queued-count")).toContainText("排队中 · 1 条");
   await expect(queuedStatus).toContainText("正在读取页面 · 第 3 步");
+  await expect
+    .poll(async () => {
+      const answer = await page.locator(".mini-answer").boundingBox();
+      const queue = await queuedStatus.boundingBox();
+      if (!answer || !queue) return Number.POSITIVE_INFINITY;
+      return answer.y + answer.height - queue.y;
+    })
+    .toBeLessThanOrEqual(0);
   const barBounds = await composer.boundingBox();
   const stopBounds = await composer.locator(".mini-stop").boundingBox();
   const queueBounds = await queuedStatus.boundingBox();
@@ -215,5 +223,76 @@ for (const width of [320, 360]) {
     expect(overflow.toolbarRight).toBeLessThanOrEqual(overflow.viewport);
     expect(overflow.hintDisplay).toBe("none");
     await capture(page, width === 320 ? "09-narrow-320" : "08-dark-360");
+  });
+}
+
+for (const width of [500, 360, 320]) {
+  test(`R10 idle placeholder fits its single-line input at ${width}px`, async ({
+    extension,
+    providerServer,
+  }) => {
+    const page = await enterMini(extension, providerServer, width);
+    const input = page.getByRole("textbox", { name: "给 Agent 的指令" });
+    const metrics = await input.evaluate((element) => {
+      const field = element as HTMLTextAreaElement;
+      const style = getComputedStyle(field);
+      const placeholderStyle = getComputedStyle(field, "::placeholder");
+      const canvas = document.createElement("canvas");
+      const context = canvas.getContext("2d");
+      if (!context) throw new Error("Canvas text metrics unavailable");
+      context.font = `${placeholderStyle.fontStyle} ${placeholderStyle.fontWeight} ${placeholderStyle.fontSize} ${placeholderStyle.fontFamily}`;
+      const requiredWidth = context.measureText(field.placeholder).width;
+      const availableWidth =
+        field.clientWidth -
+        Number.parseFloat(style.paddingLeft) -
+        Number.parseFloat(style.paddingRight);
+      return { requiredWidth, availableWidth, textOverflow: style.textOverflow };
+    });
+    if (metrics.availableWidth < metrics.requiredWidth) {
+      expect(metrics.textOverflow).toBe("ellipsis");
+    } else {
+      expect(metrics.availableWidth).toBeGreaterThanOrEqual(metrics.requiredWidth);
+    }
+  });
+}
+
+for (const width of [500, 360, 320]) {
+  test(`R10 running placeholder remains readable at ${width}px`, async ({
+    extension,
+    providerServer,
+  }) => {
+    providerServer.agentResponder = ({ prompt }) =>
+      prompt === "R10_PLACEHOLDER_HOLD" ? { hold: true, progress: "正在执行" } : undefined;
+    const page = await enterMini(extension, providerServer, width);
+    const composer = page.locator(".mini-composer");
+    const input = composer.getByRole("textbox", { name: "给 Agent 的指令" });
+    await input.fill("R10_PLACEHOLDER_HOLD");
+    await input.press("Enter");
+    await expect(page.locator("[data-mini-hud]")).toHaveAttribute("data-running", "", {
+      timeout: 15_000,
+    });
+    await input.fill("");
+    await expect(input).toHaveAttribute("placeholder", "补充指令，任务完成后发送");
+    const metrics = await input.evaluate((element) => {
+      const field = element as HTMLTextAreaElement;
+      const style = getComputedStyle(field);
+      const placeholderStyle = getComputedStyle(field, "::placeholder");
+      const canvas = document.createElement("canvas");
+      const context = canvas.getContext("2d");
+      if (!context) throw new Error("Canvas text metrics unavailable");
+      context.font = `${placeholderStyle.fontStyle} ${placeholderStyle.fontWeight} ${placeholderStyle.fontSize} ${placeholderStyle.fontFamily}`;
+      const requiredWidth = context.measureText(field.placeholder).width;
+      const availableWidth =
+        field.clientWidth -
+        Number.parseFloat(style.paddingLeft) -
+        Number.parseFloat(style.paddingRight);
+      return { requiredWidth, availableWidth, textOverflow: style.textOverflow };
+    });
+    if (metrics.availableWidth < metrics.requiredWidth) {
+      expect(metrics.textOverflow).toBe("ellipsis");
+    } else {
+      expect(metrics.availableWidth).toBeGreaterThanOrEqual(metrics.requiredWidth);
+    }
+    delete providerServer.agentResponder;
   });
 }
