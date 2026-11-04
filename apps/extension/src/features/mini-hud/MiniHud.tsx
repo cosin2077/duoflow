@@ -260,9 +260,15 @@ export function MiniHud({
       if (event.target === scroller) markUserIntent();
     };
     const onScroll = () => {
-      if (!userScrolled.current) return;
-      userScrolled.current = false;
-      stick.current = scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight <= 40;
+      const gap = scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight;
+      if (userScrolled.current) {
+        userScrolled.current = false;
+        stick.current = gap <= 40;
+        return;
+      }
+      // 程序性/夹紧导致的 scroll 事件不改 stick;但若仍然处于粘附状态而位置又离开了底部
+      // (浏览器夹紧、图片晚到、窗口滑移后的重排),补一次贴底。
+      if (stick.current && gap > 40) scroller.scrollTop = scroller.scrollHeight;
     };
     scroller.addEventListener("wheel", markUserIntent, { passive: true });
     scroller.addEventListener("touchmove", markUserIntent, { passive: true });
@@ -282,10 +288,13 @@ export function MiniHud({
     if (!scroller || !expanded || !stick.current) return;
     scroller.scrollTop = scroller.scrollHeight;
   }, [expanded]);
-  // biome-ignore lint/correctness/useExhaustiveDependencies: entries 与流式长度变化是内容变化的触发器
+  // 内容签名比 entries.length 更可靠:slice(-6) 窗口滑移时长度不变、首元素 id 变,
+  // 末条流式长度也会变。任一变化都必须重试贴底,不依赖 ResizeObserver 回调。
+  const firstEntryId = entries[0]?.id ?? "";
+  // biome-ignore lint/correctness/useExhaustiveDependencies: 上述三项即内容签名
   useLayoutEffect(() => {
     stickToBottom();
-  }, [entries.length, expanded, lastAssistantLength, stickToBottom]);
+  }, [entries.length, firstEntryId, lastAssistantLength, expanded, stickToBottom]);
   // 非 React 驱动的高度变化(图片、异步排版)。
   useEffect(() => {
     const inner = innerRef.current;

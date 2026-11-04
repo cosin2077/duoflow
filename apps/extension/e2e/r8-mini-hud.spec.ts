@@ -278,14 +278,25 @@ test("long answer auto-scrolls to the newest content when the reader was near th
     expect(current).toBeLessThanOrEqual(40);
   }
 
-  // Reader scrolled away: new content must not yank the view back.
-  await answer.evaluate((element) => {
-    element.scrollTop = 40;
-  });
+  // Reviewer's reproduction shape: eight equal-height long replies across the slice(-6)
+  // slide boundary, asserting a settled gap after each (their script only logged).
+  for (const suffix of ["K", "L", "M", "N", "O", "P", "Q", "R"]) {
+    await send(suffix);
+    await expect.poll(() => gap(), { timeout: 3_000 }).toBeLessThanOrEqual(40);
+  }
+
+  // Reader scrolled away (real wheel input): new content must not yank the view back.
   await answer.hover();
-  await page.mouse.wheel(0, -200);
+  await page.mouse.wheel(0, -400);
+  await expect
+    .poll(() => answer.evaluate((el) => el.scrollHeight - el.scrollTop - el.clientHeight))
+    .toBeGreaterThan(80);
   await send("I");
-  expect(await answer.evaluate((element) => element.scrollTop)).toBeLessThanOrEqual(80);
+  // ScrollTop may drift a little while content grows above it, but it must stay far from the
+  // bottom instead of snapping back.
+  expect(
+    await answer.evaluate((el) => el.scrollHeight - el.scrollTop - el.clientHeight),
+  ).toBeGreaterThan(80);
 
   // Wheel back to the bottom, then another reply must follow again.
   await answer.hover();

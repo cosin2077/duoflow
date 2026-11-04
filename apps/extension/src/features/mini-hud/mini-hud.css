@@ -36,6 +36,9 @@
   width: min(var(--mini-hud-width, 500px), calc(100vw - 32px));
   max-height: 40vh;
   overflow-y: auto;
+  /* 贴底由 stick 模型显式控制:浏览器 scroll anchoring 会在内容变化时自行挪动 scrollTop,
+     导致「内容变短→锚点被夹死→后续增长不跟随」的不确定行为。 */
+  overflow-anchor: none;
   padding: var(--wa-md);
   border-radius: var(--wa-radius-md);
   border: 1px solid var(--wa-line);
