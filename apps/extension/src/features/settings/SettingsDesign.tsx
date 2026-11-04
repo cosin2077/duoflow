@@ -124,6 +124,12 @@ export function SettingsField({
       <div className="wa-set-field-head">
         <label htmlFor={id}>{label}</label>
         {configured ? <span className="wa-set-field-status">已配置</span> : null}
+        {help && !error ? (
+          <details className="wa-set-field-more">
+            <summary aria-label={`${label}说明`}>说明</summary>
+            <p>{help}</p>
+          </details>
+        ) : null}
       </div>
       {children}
       {actions ? <span className="wa-set-field-actions">{actions}</span> : null}
@@ -131,8 +137,6 @@ export function SettingsField({
         <small className="wa-set-field-error" role="alert">
           {error}
         </small>
-      ) : help ? (
-        <small className="wa-set-field-help">{help}</small>
       ) : null}
     </div>
   );

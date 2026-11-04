@@ -1,6 +1,26 @@
 /* R11 side panel settings. Scoped so the options page keeps its own layout.
-   Injected into the side panel shadow root by the parent agent (?inline). */
+   Injected into the side panel shadow root by the parent agent (?inline).
+   Font sizes and spacing use tokens only. */
 
+.wa-settings-sidepanel {
+  --wa-settings-bg: var(--wa-paper);
+  --wa-settings-surface: var(--wa-paper);
+  --wa-settings-surface-soft: var(--wa-paper-muted);
+  --wa-settings-text: var(--wa-ink);
+  --wa-settings-muted: var(--wa-ink-soft);
+  --wa-settings-label: var(--wa-ink);
+  --wa-settings-line: var(--wa-line);
+  --wa-settings-code: var(--wa-ink-soft);
+  --wa-settings-accent: var(--wa-accent);
+  --wa-settings-accent-soft: var(--wa-accent-soft);
+  --wa-settings-success: var(--wa-success);
+  --wa-settings-placeholder: var(--wa-ink-faint);
+  --wa-settings-control-height: var(--wa-2xl);
+  --wa-settings-body-size: var(--wa-font-sm);
+  --wa-settings-caption-size: var(--wa-font-xs);
+}
+
+/* Categories: equal share except the long label, which sizes to its text. */
 .wa-settings-sidepanel .wa-set-tabs {
   display: flex;
   gap: var(--wa-xs);
@@ -21,14 +41,20 @@
 .wa-settings-sidepanel .wa-set-tabs button {
   flex: 1 1 0;
   height: auto;
-  min-height: 24px;
-  min-width: 0;
-  padding: var(--wa-xs) var(--wa-space-6);
+  min-height: var(--wa-xl);
+  min-width: max-content;
+  padding: var(--wa-xs) var(--wa-sm);
   border-radius: var(--wa-radius-pill);
   color: var(--wa-ink-soft);
   font: 400 var(--wa-font-xs) / var(--wa-lg) var(--wa-font-body);
   text-align: center;
   white-space: nowrap;
+}
+
+.wa-settings-sidepanel .wa-set-tabs button[data-category="agent"] {
+  flex: 0 0 auto;
+  font-size: var(--wa-font-2xs);
+  letter-spacing: 0;
 }
 
 .wa-settings-sidepanel .wa-set-tabs button[aria-current="page"] {
@@ -43,21 +69,23 @@
 
 .wa-settings-sidepanel .wa-set-row,
 .wa-settings-sidepanel .wa-set-body :is(.wa-capability-row, .wa-switch-line, .wa-toggle-row) {
-  min-height: 44px;
+  min-height: calc(var(--wa-2xl) + var(--wa-md));
   padding: var(--wa-sm) var(--wa-md);
   gap: var(--wa-md);
 }
 
-.wa-settings-sidepanel .wa-set-row-title {
+.wa-settings-sidepanel .wa-set-row-title,
+.wa-settings-sidepanel .wa-provider-form .wa-set-field-head > label {
   font-size: var(--wa-font-sm);
-  line-height: 20px;
+  line-height: var(--wa-xl);
   font-weight: 500;
   color: var(--wa-ink);
+  white-space: nowrap;
 }
 
 .wa-settings-sidepanel .wa-set-row-desc {
   font-size: var(--wa-font-xs);
-  line-height: 16px;
+  line-height: var(--wa-lg);
   color: var(--wa-ink-faint, var(--wa-ink-soft));
 }
 
@@ -69,11 +97,10 @@
 .wa-settings-sidepanel
   .wa-set-body
   :is(.wa-capability-row, .wa-switch-line, .wa-toggle-row):not(:first-child)::before {
-  left: 12px;
-  right: 12px;
+  left: var(--wa-md);
+  right: var(--wa-md);
 }
 
-/* Disabled rows: the label stays t2; only the control fades. */
 .wa-settings-sidepanel .wa-set-row.is-disabled .wa-set-row-title,
 .wa-settings-sidepanel .wa-set-row.is-disabled .wa-set-row-desc {
   opacity: 1;
@@ -86,70 +113,141 @@
   opacity: 0.45;
 }
 
-/* Model card: one row, label left, control right. Help stays collapsed. */
+/* One row: label, optional help, control. Controls match the 32px design. */
 .wa-settings-sidepanel .wa-provider-form .wa-set-field {
   display: flex;
   align-items: center;
-  gap: var(--wa-md);
-  min-height: 44px;
+  gap: var(--wa-sm);
+  min-height: calc(var(--wa-2xl) + var(--wa-md));
   padding: var(--wa-space-6) var(--wa-md);
 }
 
 .wa-settings-sidepanel .wa-provider-form .wa-set-field-head {
-  flex: 1 1 auto;
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: var(--wa-xs);
   min-width: 0;
   margin: 0;
 }
 
-.wa-settings-sidepanel .wa-provider-form .wa-set-field-head > label {
-  font-size: var(--wa-font-sm);
-  font-weight: 500;
-}
-
 .wa-settings-sidepanel .wa-provider-form .wa-set-field > :is(input, .wa-secret-input) {
-  flex: 0 1 58%;
+  flex: 1 1 auto;
   width: auto;
   min-width: 0;
+  height: var(--wa-2xl);
+  min-height: var(--wa-2xl);
+  border-radius: var(--wa-radius-sm);
+}
+
+.wa-settings-view.wa-settings-sidepanel
+  .wa-set-body
+  :is(input, textarea):where(:not([type="checkbox"]):not([type="radio"]):not([type="range"])) {
+  height: var(--wa-2xl);
+  min-height: var(--wa-2xl);
+  border-radius: var(--wa-radius-sm);
 }
 
 .wa-settings-sidepanel .wa-provider-form .wa-set-field-actions {
   position: static;
+  flex: none;
   height: auto;
   margin: 0;
 }
 
-.wa-settings-sidepanel .wa-set-field-more {
-  padding: 0 var(--wa-md) var(--wa-sm);
-  color: var(--wa-ink-soft);
+.wa-settings-sidepanel .wa-set-text-btn {
+  white-space: nowrap;
+}
+
+.wa-settings-sidepanel .wa-set-field-head .wa-set-field-more {
+  position: relative;
+  padding: 0;
   font-size: var(--wa-font-xs);
 }
 
-.wa-settings-sidepanel .wa-set-field-more > summary {
+.wa-settings-sidepanel .wa-set-field-head .wa-set-field-more > summary {
+  display: grid;
+  width: var(--wa-lg);
+  height: var(--wa-lg);
+  place-items: center;
+  border-radius: var(--wa-radius-pill);
+  color: var(--wa-ink-faint);
+  font-size: 0;
   cursor: pointer;
   list-style: none;
 }
 
-.wa-settings-sidepanel .wa-set-field-more > p {
-  margin: var(--wa-xs) 0 0;
+.wa-settings-sidepanel .wa-set-field-head .wa-set-field-more > summary::before {
+  content: "i";
+  font-size: var(--wa-font-2xs);
+  font-style: italic;
+  line-height: 1;
 }
 
-/* Search card: 24 between groups, 8 under the group label. */
+.wa-settings-sidepanel .wa-set-field-head .wa-set-field-more > p {
+  position: absolute;
+  z-index: var(--wa-z-popover);
+  top: calc(100% + var(--wa-xs));
+  left: 0;
+  width: max-content;
+  max-width: var(--wa-reading, 16rem);
+  margin: 0;
+  padding: var(--wa-sm);
+  border-radius: var(--wa-radius-sm);
+  background: var(--wa-paper);
+  color: var(--wa-ink-soft);
+  box-shadow: var(--wa-shadow-sm);
+  font-size: var(--wa-font-xs);
+}
+
+/* Search group title sits outside the card. Extra fields stay folded. */
 .wa-settings-sidepanel .wa-provider-form {
+  display: flex;
+  flex-direction: column;
   gap: var(--wa-xl);
 }
 
-.wa-settings-sidepanel .wa-provider-form > .wa-set-group {
+.wa-settings-sidepanel .wa-provider-form > .wa-set-group,
+.wa-settings-sidepanel .wa-provider-form > .wa-set-group:nth-child(-n + 2) {
   margin: 0;
+  overflow: visible;
+  border-radius: 0;
+  background: transparent;
+}
+
+.wa-settings-sidepanel .wa-provider-form > .wa-set-group:first-child,
+.wa-settings-sidepanel .wa-provider-form > .wa-set-group:nth-child(2) {
+  border-radius: 0;
+  border-top: 0;
 }
 
 .wa-settings-sidepanel .wa-set-group-title {
+  display: block;
   margin: 0 0 var(--wa-sm);
   padding: 0 var(--wa-xs);
-  font-size: var(--wa-font-xs);
-  line-height: 16px;
+  color: var(--wa-ink-soft);
+  font: 400 var(--wa-font-xs) / var(--wa-lg) var(--wa-font-body);
 }
 
-/* Selection shortcuts: label left, value right. */
+.wa-settings-sidepanel .wa-set-search-more {
+  border-top: 1px solid var(--wa-line);
+}
+
+.wa-settings-sidepanel .wa-set-search-more > summary {
+  min-height: calc(var(--wa-2xl) + var(--wa-md));
+  padding: var(--wa-sm) var(--wa-md);
+  color: var(--wa-accent);
+  font-size: var(--wa-font-sm);
+  cursor: pointer;
+}
+
+.wa-settings-sidepanel .wa-set-search-note {
+  margin: 0;
+  padding: 0 var(--wa-md) var(--wa-sm);
+  color: var(--wa-ink-faint);
+  font-size: var(--wa-font-xs);
+}
+
 .wa-settings-sidepanel .wa-r11-quick {
   display: flex;
   flex-direction: column;
@@ -160,7 +258,7 @@
   display: flex;
   align-items: center;
   gap: var(--wa-md);
-  min-height: 44px;
+  min-height: calc(var(--wa-2xl) + var(--wa-md));
   text-align: left;
 }
 
@@ -172,7 +270,7 @@
 }
 
 .wa-settings-sidepanel .wa-r11-quick-row > .wa-input-f {
-  flex: 0 1 160px;
+  flex: 0 1 auto;
   width: auto;
   text-align: left;
 }
