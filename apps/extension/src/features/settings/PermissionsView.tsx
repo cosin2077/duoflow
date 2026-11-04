@@ -159,6 +159,7 @@ export function PermissionsView({
       aria-labelledby="capabilities-title"
       data-settings-section="capabilities"
       title="能力开关"
+      groupedChildren={sidepanel}
       heading={
         <header className="wa-section-heading">
           <WebAssistIcon name="puzzle" aria-hidden="true" />
@@ -166,10 +167,11 @@ export function PermissionsView({
         </header>
       }
     >
+      {sidepanel ? <h2 className="wa-set-group-title">能力开关</h2> : null}
       <div className="wa-capability-list">
         <section className="wa-capability-subgroup" aria-label="执行与权限">
           <div className="wa-capability-group-title">执行与权限</div>
-          <div className="wa-capability-subgroup-card">
+          <div className="wa-capability-subgroup-card wa-set-group-box">
             <SettingsField
               label="工具执行模式"
               id="wa-permissionsview-1"
@@ -266,7 +268,7 @@ export function PermissionsView({
               label="启用 run_js 工具"
               description={
                 !enhancedControlAvailability.available
-                  ? (enhancedControlAvailability.reason ?? "请先在 Chrome 扩展详情允许用户脚本")
+                  ? `不可用原因：${enhancedControlAvailability.reason ?? "请先在 Chrome 扩展详情允许用户脚本"}`
                   : "允许 Agent 执行任意页面 JS，能力强，请谨慎开启"
               }
               checked={permissions.enhancedControl.enabled}
@@ -281,7 +283,7 @@ export function PermissionsView({
         </section>
         <section className="wa-capability-subgroup" aria-label="自动运行">
           <div className="wa-capability-group-title">自动运行</div>
-          <div className="wa-capability-subgroup-card">
+          <div className="wa-capability-subgroup-card wa-set-group-box">
             <CapabilityRow
               id="wa-resume-pending"
               label="刷新/重开后自动继续上次任务"
@@ -329,7 +331,7 @@ export function PermissionsView({
         </section>
         <section className="wa-capability-subgroup" aria-label="请求与显示">
           <div className="wa-capability-group-title">请求与显示</div>
-          <div className="wa-capability-subgroup-card">
+          <div className="wa-capability-subgroup-card wa-set-group-box">
             <CapabilityRow
               id="wa-usage-stats"
               label="显示用量总览"
