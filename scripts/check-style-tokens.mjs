@@ -8,6 +8,10 @@ export const STYLE_FILES = [
   "apps/extension/src/styles/lifecycle-hook-approval.css",
   "apps/extension/src/features/mini-hud/mini-hud.css",
   "apps/extension/src/features/notifications/page-agent-launcher.css",
+  "apps/extension/src/styles/sidepanel-polish.css",
+  "apps/extension/src/styles/r11-data.css",
+  "apps/extension/src/features/chat/sidepanel-menus.css",
+  "apps/extension/src/features/settings/sidepanel-settings-r11.css",
 ];
 
 /**

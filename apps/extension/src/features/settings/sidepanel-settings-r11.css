@@ -3,14 +3,14 @@
 
 .wa-settings-sidepanel .wa-set-tabs {
   display: flex;
-  gap: 4px;
+  gap: var(--wa-xs);
   height: auto;
-  padding: 0 16px 12px;
+  padding: 0 var(--wa-lg) var(--wa-md);
   overflow-x: auto;
 }
 
 .wa-settings-sidepanel .has-overflow .wa-set-tabs {
-  padding-inline: 16px;
+  padding-inline: var(--wa-lg);
 }
 
 .wa-settings-sidepanel .wa-set-tabs-wrap {
@@ -23,10 +23,10 @@
   height: auto;
   min-height: 24px;
   min-width: 0;
-  padding: 4px 6px;
-  border-radius: 999px;
+  padding: var(--wa-xs) var(--wa-space-6);
+  border-radius: var(--wa-radius-pill);
   color: var(--wa-ink-soft);
-  font: 400 12px / 16px var(--wa-font-body);
+  font: 400 var(--wa-font-xs) / var(--wa-lg) var(--wa-font-body);
   text-align: center;
   white-space: nowrap;
 }
@@ -44,19 +44,19 @@
 .wa-settings-sidepanel .wa-set-row,
 .wa-settings-sidepanel .wa-set-body :is(.wa-capability-row, .wa-switch-line, .wa-toggle-row) {
   min-height: 44px;
-  padding: 8px 12px;
-  gap: 12px;
+  padding: var(--wa-sm) var(--wa-md);
+  gap: var(--wa-md);
 }
 
 .wa-settings-sidepanel .wa-set-row-title {
-  font-size: 13px;
+  font-size: var(--wa-font-sm);
   line-height: 20px;
   font-weight: 500;
   color: var(--wa-ink);
 }
 
 .wa-settings-sidepanel .wa-set-row-desc {
-  font-size: 12px;
+  font-size: var(--wa-font-xs);
   line-height: 16px;
   color: var(--wa-ink-faint, var(--wa-ink-soft));
 }
@@ -90,9 +90,9 @@
 .wa-settings-sidepanel .wa-provider-form .wa-set-field {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: var(--wa-md);
   min-height: 44px;
-  padding: 6px 12px;
+  padding: var(--wa-space-6) var(--wa-md);
 }
 
 .wa-settings-sidepanel .wa-provider-form .wa-set-field-head {
@@ -102,7 +102,7 @@
 }
 
 .wa-settings-sidepanel .wa-provider-form .wa-set-field-head > label {
-  font-size: 13px;
+  font-size: var(--wa-font-sm);
   font-weight: 500;
 }
 
@@ -119,9 +119,9 @@
 }
 
 .wa-settings-sidepanel .wa-set-field-more {
-  padding: 0 12px 8px;
+  padding: 0 var(--wa-md) var(--wa-sm);
   color: var(--wa-ink-soft);
-  font-size: 12px;
+  font-size: var(--wa-font-xs);
 }
 
 .wa-settings-sidepanel .wa-set-field-more > summary {
@@ -130,12 +130,12 @@
 }
 
 .wa-settings-sidepanel .wa-set-field-more > p {
-  margin: 4px 0 0;
+  margin: var(--wa-xs) 0 0;
 }
 
 /* Search card: 24 between groups, 8 under the group label. */
 .wa-settings-sidepanel .wa-provider-form {
-  gap: 24px;
+  gap: var(--wa-xl);
 }
 
 .wa-settings-sidepanel .wa-provider-form > .wa-set-group {
@@ -143,9 +143,9 @@
 }
 
 .wa-settings-sidepanel .wa-set-group-title {
-  margin: 0 0 8px;
-  padding: 0 4px;
-  font-size: 12px;
+  margin: 0 0 var(--wa-sm);
+  padding: 0 var(--wa-xs);
+  font-size: var(--wa-font-xs);
   line-height: 16px;
 }
 
@@ -153,13 +153,13 @@
 .wa-settings-sidepanel .wa-r11-quick {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: var(--wa-sm);
 }
 
 .wa-settings-sidepanel .wa-r11-quick-row {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: var(--wa-md);
   min-height: 44px;
   text-align: left;
 }
@@ -167,7 +167,7 @@
 .wa-settings-sidepanel .wa-r11-quick-row > span {
   flex: 1;
   color: var(--wa-ink);
-  font-size: 13px;
+  font-size: var(--wa-font-sm);
   text-align: left;
 }
 
@@ -180,7 +180,7 @@
 .wa-settings-sidepanel .wa-r11-commands .wa-settings-chrome-command-list li {
   justify-content: flex-start;
   text-align: left;
-  gap: 12px;
+  gap: var(--wa-md);
 }
 
 .wa-settings-sidepanel .wa-r11-commands .wa-settings-chrome-command-list code {

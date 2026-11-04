@@ -681,13 +681,18 @@ export function ConversationMenu({
               ) : (
                 <>
                   {pagedConversations.map(({ conversation, snippet, messageId }, index) => {
-                    const day = formatConversationDay(conversation.updatedAt);
+                    const compactHistory = Boolean(rootRef.current?.closest(".is-sidepanel"));
+                    const day = formatConversationDay(
+                      conversation.updatedAt,
+                      Date.now(),
+                      compactHistory,
+                    );
                     const previousTimestamp =
                       index > 0 ? pagedConversations[index - 1]?.conversation.updatedAt : undefined;
                     const previousDay =
                       previousTimestamp === undefined
                         ? undefined
-                        : formatConversationDay(previousTimestamp);
+                        : formatConversationDay(previousTimestamp, Date.now(), compactHistory);
                     return (
                       <Fragment key={conversation.runId}>
                         {day !== previousDay ? <h3 className="wa-r9-history-day">{day}</h3> : null}
@@ -762,7 +767,9 @@ export function ConversationMenu({
                                       className="wa-conversation-time"
                                       dateTime={new Date(conversation.updatedAt).toISOString()}
                                     >
-                                      {formatConversationTime(conversation.updatedAt)}
+                                      {compactHistory
+                                        ? formatHistoryDate(conversation.updatedAt)
+                                        : formatConversationTime(conversation.updatedAt)}
                                     </time>
                                   </small>
                                   {snippet ? (
@@ -1114,9 +1121,25 @@ export function formatConversationTime(timestamp: number, now = Date.now()): str
     : `${date.getFullYear()}年${day}`;
 }
 
-function formatConversationDay(timestamp: number, now = Date.now()): string {
+function formatHistoryDate(timestamp: number, now = Date.now()): string {
+  const date = new Date(timestamp);
+  if (date.toDateString() === new Date(now).toDateString())
+    return formatConversationTime(timestamp, now);
+  if (date.toDateString() === new Date(now - 86_400_000).toDateString()) return "昨天";
+  const weekStart = new Date(now);
+  weekStart.setDate(weekStart.getDate() - ((weekStart.getDay() + 6) % 7));
+  weekStart.setHours(0, 0, 0, 0);
+  if (date.getTime() >= weekStart.getTime())
+    return ["周日", "周一", "周二", "周三", "周四", "周五", "周六"][date.getDay()] ?? "";
+  return `${date.getMonth() + 1}月${date.getDate()}日`;
+}
+
+function formatConversationDay(timestamp: number, now = Date.now(), compact = false): string {
   const date = new Date(timestamp);
   const today = new Date(now);
   if (date.toDateString() === today.toDateString()) return "今天";
-  return "更早";
+  if (compact) return "更早";
+  const yesterday = new Date(now - 86_400_000);
+  if (date.toDateString() === yesterday.toDateString()) return "昨天";
+  return `${date.getMonth() + 1}月${date.getDate()}日`;
 }

@@ -16,6 +16,28 @@ export async function compareDesign(page: Page, name: string, round: string) {
   );
   await page.evaluate(() => document.fonts.ready);
   await page.screenshot({ path: resolve(directory, "real.png"), animations: "disabled" });
+  const geometry = await page
+    .locator(
+      ".wa-conversation-list, .wa-conversation-row, .wa-conversation-item, .wa-action-popover, .wa-chat-header, .wa-composer-card",
+    )
+    .evaluateAll((elements) =>
+      elements.map((element) => {
+        const style = getComputedStyle(element);
+        return {
+          className: element.className,
+          rect: element.getBoundingClientRect().toJSON(),
+          display: style.display,
+          minHeight: style.minHeight,
+          padding: style.padding,
+          margin: style.margin,
+          gap: style.gap,
+          alignContent: style.alignContent,
+          justifyContent: style.justifyContent,
+          font: style.font,
+        };
+      }),
+    );
+  await writeFile(resolve(directory, "geometry.json"), JSON.stringify(geometry, null, 2));
   const design = PNG.sync.read(await readFile(resolve(directory, "design.png")));
   const real = PNG.sync.read(await readFile(resolve(directory, "real.png")));
   if (design.width !== real.width || design.height !== real.height)
@@ -42,13 +64,19 @@ export async function compareDesign(page: Page, name: string, round: string) {
   ]);
 }
 
-export async function captureWidths(page: Page, name: string, round: string) {
+export async function captureWidths(
+  page: Page,
+  name: string,
+  round: string,
+  prepare?: () => Promise<void>,
+) {
   const directory = resolve(reviewRoot, round, "responsive");
   await mkdir(directory, { recursive: true });
   for (const colorScheme of ["light", "dark"] as const) {
     await page.emulateMedia({ colorScheme });
     for (const width of [320, 360, 400]) {
       await page.setViewportSize({ width, height: 820 });
+      await prepare?.();
       await page.screenshot({
         path: resolve(directory, `${name}-${colorScheme}-${width}.png`),
         animations: "disabled",
