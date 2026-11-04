@@ -10,21 +10,30 @@ import type {
   RuntimeTask,
   ToolCall,
 } from "@web-assist/contracts";
-import { ArrowRightLeft, FileJson, Link2, LoaderCircle, PenLine } from "lucide-react";
+import {
+  ArrowRightLeft,
+  Code2,
+  FileJson,
+  History,
+  Link2,
+  ListChecks,
+  LoaderCircle,
+  PenLine,
+  Pin,
+  Settings,
+} from "lucide-react";
 import {
   type PointerEventHandler,
   type ReactNode,
   useCallback,
-  useContext,
   useEffect,
   useRef,
   useState,
 } from "react";
-import { createPortal } from "react-dom";
-import { SidePanelActionsContext } from "../../app/sidepanel-header-context";
 import type { ResolvedArtifact } from "../artifacts/service";
 import { type Toast, ToastViewport, upsertToast } from "../notifications/page-toasts";
 import type { ClipEntry } from "../research/clips";
+import { SidePanelButton } from "../sidepanel/SidePanelUI";
 import type { ApprovalScope } from "../tools/approval-scope";
 import { ActionMenu } from "./ActionMenu";
 import { ActivityBar } from "./ActivityBar";
@@ -96,6 +105,11 @@ export interface ChatShellProps {
     | ((templates: import("@web-assist/contracts").StarterTemplate[]) => Promise<void>)
     | undefined;
   onOpenSettings?: (() => void) | undefined;
+  onOpenTasks?: (() => void) | undefined;
+  onOpenPageSource?: (() => void) | undefined;
+  onPinToTab?: (() => void | Promise<void>) | undefined;
+  extensionPaused?: boolean | undefined;
+  onResumeExtension?: (() => void) | undefined;
   /** 只有显式 false 才是未配置；undefined 表示仍在加载，不得显示引导或锁输入。 */
   providerNotConfigured?: boolean | undefined;
   /**
@@ -196,6 +210,11 @@ function formatUsageLatency(milliseconds: number): string {
   return milliseconds >= 1_000
     ? `${(milliseconds / 1_000).toFixed(1)}s`
     : `${Math.round(milliseconds)}ms`;
+}
+
+function openSidePanelHistory(source: Element): void {
+  const root = source.getRootNode() as Document | ShadowRoot;
+  root.querySelector<HTMLButtonElement>(".wa-chat-header .wa-conversation-menu > button")?.click();
 }
 
 function webAssistLogoUrl(): string {
@@ -366,6 +385,11 @@ export function ChatShell({
   runtimeTasks = [],
   onDisableRuntimeTask,
   onOpenSettings,
+  onOpenTasks,
+  onOpenPageSource,
+  onPinToTab,
+  extensionPaused = false,
+  onResumeExtension,
   starterTemplates,
   onSaveStarterTemplates,
   providerNotConfigured,
@@ -543,10 +567,12 @@ export function ChatShell({
         {sidepanel ? "页面同步查看中" : "侧栏同步查看中"}
       </button>
     ) : null;
-  const actionsHost = useContext(SidePanelActionsContext);
   const displayTitle = displayConversationTitle(title);
+  const runningConversationCount = conversations.filter((conversation) =>
+    active.includes(conversation.status),
+  ).length;
   const newConversationButton = (
-    <button
+    <SidePanelButton
       type="button"
       className="wa-header-button"
       aria-label="新建会话"
@@ -554,7 +580,7 @@ export function ChatShell({
       onClick={onNewConversation}
     >
       <WebAssistIcon name="plus" aria-hidden="true" />
-    </button>
+    </SidePanelButton>
   );
   const headerActions = (
     <div className="wa-header-actions">
@@ -572,7 +598,7 @@ export function ChatShell({
       ) : null}
       {sidepanel ? newConversationButton : null}
       <ConversationMenu
-        triggerLabel={sidepanel ? "历史" : "工作台"}
+        triggerLabel={sidepanel ? "打开历史会话" : "工作台"}
         closeRequest={libraryCloseRequest}
         conversations={conversations}
         activeRunId={activeRunId}
@@ -613,6 +639,64 @@ export function ChatShell({
       />
       {!sidepanel ? newConversationButton : null}
       <ActionMenu label="更多对话操作" inline={!sidepanel}>
+        {sidepanel ? (
+          <SidePanelButton
+            type="button"
+            aria-label="历史会话"
+            title="历史会话"
+            onClick={(event) => openSidePanelHistory(event.currentTarget)}
+          >
+            <History aria-hidden="true" size={16} />
+            历史会话
+          </SidePanelButton>
+        ) : null}
+        {sidepanel && onOpenTasks ? (
+          <SidePanelButton type="button" aria-label="任务" title="任务" onClick={onOpenTasks}>
+            <ListChecks aria-hidden="true" size={16} />
+            任务
+            <span className="wa-r9-menu-count">{runningConversationCount}</span>
+          </SidePanelButton>
+        ) : null}
+        {sidepanel && onOpenPageSource ? (
+          <SidePanelButton
+            type="button"
+            aria-label="页面源码"
+            title="页面源码"
+            onClick={onOpenPageSource}
+          >
+            <Code2 aria-hidden="true" size={16} />
+            页面源码
+          </SidePanelButton>
+        ) : null}
+        {sidepanel && onPinToTab ? (
+          <SidePanelButton
+            type="button"
+            aria-label="固定到此标签页"
+            title="固定到此标签页"
+            onClick={() => void onPinToTab()}
+          >
+            <Pin aria-hidden="true" size={16} />
+            固定到此标签页
+          </SidePanelButton>
+        ) : null}
+        {sidepanel && onExportTrajectory ? (
+          <SidePanelButton
+            type="button"
+            aria-label="导出本会话轨迹"
+            title="导出本会话轨迹"
+            disabled={!activeRunId}
+            onClick={() => activeRunId && void onExportTrajectory(activeRunId)}
+          >
+            <WebAssistIcon name="download" aria-hidden="true" />
+            导出本会话轨迹
+          </SidePanelButton>
+        ) : null}
+        {sidepanel && onOpenSettings ? (
+          <SidePanelButton type="button" aria-label="设置" title="设置" onClick={onOpenSettings}>
+            <Settings aria-hidden="true" size={16} />
+            设置
+          </SidePanelButton>
+        ) : null}
         {sidepanel && transferLabel && onTransferElsewhere ? (
           <button
             type="button"
@@ -813,7 +897,6 @@ export function ChatShell({
       {/* biome-ignore lint/a11y/noStaticElementInteractions: title-bar gesture supplements the accessible maximize button and shortcut. */}
       <header
         className="wa-chat-header"
-        hidden={sidepanel && providerNotConfigured ? true : undefined}
         onPointerDown={sidepanel ? undefined : onHeaderPointerDown}
         onDoubleClick={
           sidepanel
@@ -835,11 +918,7 @@ export function ChatShell({
               <button
                 type="button"
                 aria-label="会话标题：打开历史与重命名"
-                onClick={() =>
-                  actionsHost
-                    ?.querySelector<HTMLButtonElement>(".wa-conversation-menu > button")
-                    ?.click()
-                }
+                onClick={(event) => openSidePanelHistory(event.currentTarget)}
               >
                 {displayTitle}
               </button>
@@ -848,8 +927,27 @@ export function ChatShell({
             )}
           </h1>
         </div>
-        {sidepanel && actionsHost ? createPortal(headerActions, actionsHost) : headerActions}
-        {sidepanel ? targetChip : null}
+        <div className="wa-r9-header-actions">
+          {sidepanel ? (
+            <span
+              className={`wa-r9-run-state${active.includes(status) ? " is-running" : ""}${extensionPaused ? " is-paused" : ""}`}
+            >
+              <i aria-hidden="true" />
+              {extensionPaused ? "已暂停" : active.includes(status) ? "运行中" : "就绪"}
+              {extensionPaused && onResumeExtension ? (
+                <SidePanelButton
+                  type="button"
+                  aria-label="恢复 Web Assist"
+                  className="wa-r9-resume"
+                  onClick={onResumeExtension}
+                >
+                  恢复
+                </SidePanelButton>
+              ) : null}
+            </span>
+          ) : null}
+          {headerActions}
+        </div>
       </header>
       {selectionText ? (
         <div className="wa-selection-context-bar" role="status">
@@ -890,6 +988,7 @@ export function ChatShell({
           : {})}
         activity={effectiveActivity}
         onOpenSettings={onOpenSettings}
+        editStarterTemplatesInSettings={sidepanel}
         starterTemplates={starterTemplates}
         onSaveStarterTemplates={onSaveStarterTemplates}
         providerNotConfigured={providerNotConfigured}
@@ -1052,54 +1151,62 @@ export function ChatShell({
             hidden={editorDisabled || providerNotConfigured}
           >
             {draftView && !providerNotConfigured ? (
-              <Composer
-                disabled={Boolean(editorDisabled)}
-                onLoadArtifact={onLoadArtifact}
-                permission={permission}
-                running={active.includes(status)}
-                stopping={stopping}
-                activityPhase={activity?.phase}
-                conversationId={conversationId}
-                draft={draftView.draft}
-                attachments={draftView.attachments}
-                draftController={draftController}
-                onSend={handleSend}
-                onQueue={onQueue}
-                onSteer={onSteer}
-                {...(onAutoSteerPrompt === undefined ? {} : { onAutoSteerPrompt })}
-                {...(onModel === undefined ? {} : { onModel })}
-                onNewConversation={onNewConversation}
-                onCompact={handleCompact}
-                onStop={onStop}
-                stopRequest={stopRequest}
-                compacting={compacting}
-                historyMessageCount={messages.length}
-                onCommandHelp={handleCommandHelp}
-                onExport={(format) => {
-                  const base = exportFileBase(title ?? "Web Assist");
-                  const markdown = conversationMarkdown(title ?? "Web Assist", messages);
-                  if (format === "json")
-                    downloadText(
-                      `${base}.json`,
-                      conversationJson(title ?? "Web Assist", messages),
-                      "application/json;charset=utf-8",
-                    );
-                  else if (format === "markdown")
-                    downloadText(`${base}.md`, markdown, "text/markdown;charset=utf-8");
-                  else {
-                    const escaped = markdown
-                      .replace(/&/gu, "&amp;")
-                      .replace(/</gu, "&lt;")
-                      .replace(/>/gu, "&gt;");
-                    downloadText(
-                      `${base}.html`,
-                      `<!doctype html><meta charset="utf-8"><title>${base}</title><pre>${escaped}</pre>`,
-                      "text/html;charset=utf-8",
-                    );
-                  }
-                  pushChatToast({ kind: "success", title: `已导出会话（${format}）` });
-                }}
-              />
+              <>
+                {sidepanel && targetChip ? (
+                  <div className="wa-r9-page-context">
+                    <span>当前页面</span>
+                    {targetChip}
+                  </div>
+                ) : null}
+                <Composer
+                  disabled={Boolean(editorDisabled)}
+                  onLoadArtifact={onLoadArtifact}
+                  permission={permission}
+                  running={active.includes(status)}
+                  stopping={stopping}
+                  activityPhase={activity?.phase}
+                  conversationId={conversationId}
+                  draft={draftView.draft}
+                  attachments={draftView.attachments}
+                  draftController={draftController}
+                  onSend={handleSend}
+                  onQueue={onQueue}
+                  onSteer={onSteer}
+                  {...(onAutoSteerPrompt === undefined ? {} : { onAutoSteerPrompt })}
+                  {...(onModel === undefined ? {} : { onModel })}
+                  onNewConversation={onNewConversation}
+                  onCompact={handleCompact}
+                  onStop={onStop}
+                  stopRequest={stopRequest}
+                  compacting={compacting}
+                  historyMessageCount={messages.length}
+                  onCommandHelp={handleCommandHelp}
+                  onExport={(format) => {
+                    const base = exportFileBase(title ?? "Web Assist");
+                    const markdown = conversationMarkdown(title ?? "Web Assist", messages);
+                    if (format === "json")
+                      downloadText(
+                        `${base}.json`,
+                        conversationJson(title ?? "Web Assist", messages),
+                        "application/json;charset=utf-8",
+                      );
+                    else if (format === "markdown")
+                      downloadText(`${base}.md`, markdown, "text/markdown;charset=utf-8");
+                    else {
+                      const escaped = markdown
+                        .replace(/&/gu, "&amp;")
+                        .replace(/</gu, "&lt;")
+                        .replace(/>/gu, "&gt;");
+                      downloadText(
+                        `${base}.html`,
+                        `<!doctype html><meta charset="utf-8"><title>${base}</title><pre>${escaped}</pre>`,
+                        "text/html;charset=utf-8",
+                      );
+                    }
+                    pushChatToast({ kind: "success", title: `已导出会话（${format}）` });
+                  }}
+                />
+              </>
             ) : !providerNotConfigured ? (
               <div className="wa-composer wa-composer-loading">
                 <textarea

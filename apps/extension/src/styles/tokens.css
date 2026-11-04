@@ -38,6 +38,9 @@
   --wa-toast-more-shadow: 0 1px 2px rgb(15 23 42 / 0.05);
   --wa-seg-shadow: 0 1px 2px rgb(15 23 42 / 0.08), 0 0 0 1px rgb(15 23 42 / 0.04);
   --wa-shadow-switch: 0 1px 2px rgb(15 23 42 / 0.2);
+  --wa-shadow-settings-mark: 0 4px 12px rgb(87 71 238 / 25%);
+  --wa-shadow-switch-knob: 0 1px 3px rgb(0 0 0 / 25%);
+  --wa-shadow-swatch-ring: 0 0 0 2px var(--wa-paper-raised);
   --wa-paper: #fdfdff;
   --wa-paper-raised: #fdfdff;
   --wa-paper-muted: #f7f8fc;
@@ -67,6 +70,7 @@
   --wa-font-sm: 13px;
   --wa-font-md: 14px;
   --wa-font-lg: 16px;
+  --wa-font-xl: 1.3125rem;
   --wa-xs: 0.25rem;
   --wa-sm: 0.5rem;
   --wa-md: 0.75rem;
@@ -4347,7 +4351,7 @@ mark.wa-research-text.is-pending {
 }
 .wa-swatch:checked {
   border-color: var(--wa-ink);
-  box-shadow: 0 0 0 2px var(--wa-paper-raised);
+  box-shadow: var(--wa-shadow-swatch-ring);
 }
 .wa-swatch-yellow {
   background: oklch(82% 0.16 92);

@@ -830,6 +830,10 @@ export function SidePanelApp({
                 setSettingsFocus("model");
                 setRequestedView("settings");
               }}
+              onOpenTasks={() => setRequestedView("runs")}
+              onOpenPageSource={() => setRequestedView("source")}
+              extensionPaused={!extensionEnabled}
+              onResumeExtension={() => void setExtensionEnabledFromHeader(true)}
               onToastReady={(push) => {
                 chatToastPush.current = push;
               }}

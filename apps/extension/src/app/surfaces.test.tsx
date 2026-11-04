@@ -86,27 +86,27 @@ describe("SidePanelApp", () => {
     expect(screen.queryByRole("region", { name: "模型与 API" })).not.toBeInTheDocument();
   });
 
-  it("returns from Side Panel settings to the browser task view", async () => {
+  it("returns from Side Panel settings to chat and reaches the task view", async () => {
     const user = userEvent.setup();
-    render(<SidePanelApp />);
+    render(<SidePanelApp chatProps={{}} />);
 
-    await user.click(screen.getByRole("button", { name: "打开设置" }));
+    await user.click(screen.getByRole("button", { name: "更多对话操作" }));
+    await user.click(screen.getByRole("menuitem", { name: "设置" }));
     expect(screen.getByRole("region", { name: "模型与 API" })).toBeInTheDocument();
-    await user.click(
-      within(screen.getByRole("navigation", { name: "Web Assist 导航" })).getByRole("button", {
-        name: "任务",
-      }),
-    );
+    await user.click(screen.getByRole("button", { name: "返回对话" }));
+    await user.click(screen.getByRole("button", { name: "更多对话操作" }));
+    await user.click(screen.getByRole("menuitem", { name: "任务" }));
 
     expect(screen.getByRole("heading", { name: "浏览器任务" })).toBeInTheDocument();
     expect(screen.queryByRole("region", { name: "模型与 API" })).not.toBeInTheDocument();
   });
 
-  it("opens the page source workspace from the persistent navigation", async () => {
+  it("opens the page source workspace from the overflow menu", async () => {
     const user = userEvent.setup();
-    render(<SidePanelApp />);
+    render(<SidePanelApp chatProps={{}} />);
 
-    await user.click(screen.getByRole("button", { name: "源码" }));
+    await user.click(screen.getByRole("button", { name: "更多对话操作" }));
+    await user.click(screen.getByRole("menuitem", { name: "页面源码" }));
 
     expect(screen.getByRole("heading", { name: "页面源码" })).toBeInTheDocument();
   });

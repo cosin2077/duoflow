@@ -40,6 +40,7 @@ import type { Toast } from "../notifications/page-toasts";
 import { chromePublicSettingsSource } from "../settings/public";
 import { chromeExtensionSource } from "../shell/source";
 import type { ApprovalScope } from "../tools/approval-scope";
+import { chromeTrajectorySource } from "../trajectory/source";
 import { type ActiveTabSource, chromeActiveTabSource, type FollowedTab } from "./active-tab";
 import { pageIdentity } from "./target-identity";
 
@@ -132,6 +133,11 @@ export interface SidePanelChatProps {
   artifactSource?: ArtifactSource | undefined;
   tabSource?: ActiveTabSource | undefined;
   onOpenSettings?: (() => void) | undefined;
+  onOpenTasks?: (() => void) | undefined;
+  onOpenPageSource?: (() => void) | undefined;
+  onPinToTab?: (() => void | Promise<void>) | undefined;
+  extensionPaused?: boolean;
+  onResumeExtension?: (() => void) | undefined;
   request?: SidePanelChatRequest;
   readinessSource?: {
     load(): Promise<{
@@ -156,6 +162,11 @@ export function SidePanelChat({
   artifactSource,
   tabSource,
   onOpenSettings,
+  onOpenTasks,
+  onOpenPageSource,
+  onPinToTab,
+  extensionPaused,
+  onResumeExtension,
   request,
   readinessSource,
   readinessRevision,
@@ -1617,6 +1628,28 @@ export function SidePanelChat({
           setSession(snapshot);
         }}
         onOpenSettings={onOpenSettings}
+        onOpenTasks={onOpenTasks}
+        onOpenPageSource={onOpenPageSource}
+        onPinToTab={
+          onPinToTab ??
+          (hasChrome && chrome.sidePanel?.setOptions
+            ? async () => {
+                if (tabRef.current?.id === undefined) {
+                  toastPush.current?.({ kind: "error", title: "无法识别当前标签页" });
+                  return;
+                }
+                try {
+                  await chrome.sidePanel.setOptions({ tabId: tabRef.current.id, enabled: true });
+                  toastPush.current?.({ kind: "success", title: "已固定到此标签页" });
+                } catch {
+                  toastPush.current?.({ kind: "error", title: "无法固定到此标签页" });
+                }
+              }
+            : undefined)
+        }
+        extensionPaused={extensionPaused}
+        onResumeExtension={onResumeExtension}
+        onExportTrajectory={(runId) => chromeTrajectorySource.exportConversation(runId)}
         {...(providerConfigured === false ? { providerNotConfigured: true } : {})}
         onCompact={
           session

@@ -7,13 +7,16 @@ import {
 } from "@web-assist/contracts";
 import {
   ArrowDown,
+  BookOpen,
   Check,
   ChevronDown,
   ChevronUp,
   Download,
   Eye,
+  FileText,
   Paperclip,
   Pencil,
+  Sparkles,
   Square,
   Volume2,
 } from "lucide-react";
@@ -286,6 +289,7 @@ export interface MessageListProps {
   starterTemplates?: readonly StarterTemplate[] | undefined;
   onSaveStarterTemplates?: ((templates: StarterTemplate[]) => Promise<void>) | undefined;
   onOpenSettings?: (() => void) | undefined;
+  editStarterTemplatesInSettings?: boolean;
   /** 未配置时快捷项改为打开设置而不是直接发送。 */
   providerNotConfigured?: boolean | undefined;
   followRequest?: number | undefined;
@@ -313,6 +317,7 @@ export function MessageList({
   starterTemplates = DEFAULT_STARTER_TEMPLATES,
   onSaveStarterTemplates,
   onOpenSettings,
+  editStarterTemplatesInSettings = false,
   providerNotConfigured,
   followRequest,
   searchTarget,
@@ -650,28 +655,47 @@ export function MessageList({
               </div>
             ) : (
               <>
-                <strong>从当前页面开始</strong>
-                <div>
-                  {keyedStarterTemplates.map(({ key, label, prompt }) => (
-                    <button
-                      key={key}
-                      type="button"
-                      title={prompt}
-                      onClick={() => onEmptyPrompt?.(prompt)}
-                    >
-                      {label}
-                    </button>
-                  ))}
+                <strong>
+                  {editStarterTemplatesInSettings ? "有什么可以帮你？" : "从当前页面开始"}
+                </strong>
+                {editStarterTemplatesInSettings ? (
+                  <span className="wa-r9-empty-hint">我能阅读并操作当前页面。</span>
+                ) : null}
+                <div className="wa-r9-template-heading">
+                  <span>快速开始</span>
                   {onSaveStarterTemplates ? (
                     <button
                       type="button"
                       aria-label="管理首屏预设模板"
                       aria-haspopup="dialog"
-                      onClick={() => setTemplatesOpen(true)}
+                      onClick={() => {
+                        if (editStarterTemplatesInSettings) onOpenSettings?.();
+                        setTemplatesOpen(true);
+                      }}
                     >
-                      +
+                      编辑
                     </button>
                   ) : null}
+                </div>
+                <div className="wa-r9-template-list">
+                  {keyedStarterTemplates.map(({ key, label, prompt }, index) => {
+                    const TemplateIcon = [Sparkles, FileText, BookOpen][index % 3] ?? Sparkles;
+                    return (
+                      <button
+                        key={key}
+                        type="button"
+                        aria-label={label}
+                        title={prompt}
+                        onClick={() => onEmptyPrompt?.(prompt)}
+                      >
+                        <TemplateIcon aria-hidden="true" size={16} />
+                        <span>
+                          <b>{label}</b>
+                          <i>{prompt}</i>
+                        </span>
+                      </button>
+                    );
+                  })}
                   {templatesOpen && onSaveStarterTemplates ? (
                     <StarterTemplatesDialog
                       templates={starterTemplates}
