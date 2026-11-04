@@ -287,7 +287,13 @@ test("approval pending forces the answer open with a warning bar and 去审批 b
 }) => {
   const page = await enterMini(extension, providerServer);
   // FORK_FILE_CREATE writes a session file: the write requires explicit approval and pauses
-  // the run, which is exactly the state the mini HUD must amplify (R8 #7).
+  // the run, which is exactly the state the mini HUD must amplify (R8 #7). Earlier tests in
+  // this worker may have stored a session-scope grant — clear it so the approval really fires.
+  await (await extension.worker()).evaluate(async () => {
+    const stored = await chrome.storage.session.get(null);
+    const stale = Object.keys(stored).filter((key) => key.startsWith("web-assist.grant."));
+    if (stale.length > 0) await chrome.storage.session.remove(stale);
+  });
   const composer = page.locator(".mini-composer");
   await composer.getByRole("textbox", { name: "给 Agent 的指令" }).fill("FORK_FILE_CREATE");
   await composer.getByRole("textbox", { name: "给 Agent 的指令" }).press("Enter");
