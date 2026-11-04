@@ -279,3 +279,129 @@
   font-size: 12px;
   color: var(--wa-ink-soft);
 }
+
+/* Second pass: compact tabs and one resource card. */
+.wa-r11-tasks .wa-run-summary {
+  background: transparent;
+  padding: 0;
+  gap: var(--wa-sm);
+}
+.wa-r11-tasks .wa-run-chip {
+  flex: initial;
+  min-height: 28px;
+  padding: var(--wa-xs) var(--wa-md);
+  border-radius: var(--wa-radius-round);
+}
+.wa-r11-tasks .wa-run-chip.is-active {
+  background: var(--wa-ink);
+  color: var(--wa-paper-raised);
+}
+.wa-r11-tasks .wa-r11-persistent.is-embedded {
+  margin: 0;
+}
+.wa-r11-tasks .wa-r11-embedded-persistent {
+  padding: 0;
+}
+.wa-r11-tasks .is-embedded .wa-run-list {
+  background: transparent;
+  border-radius: 0;
+}
+.wa-source-workspace .wa-source-layout nav button > svg {
+  flex: none;
+  color: var(--wa-ink-soft);
+}
+.wa-source-workspace .wa-source-layout nav button strong {
+  flex: 1;
+}
+.wa-source-workspace .wa-source-layout nav button small {
+  flex: none;
+}
+
+.wa-source-workspace .wa-source-header.is-portaled {
+  display: none;
+}
+.wa-r11-source-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--wa-sm);
+}
+.wa-r11-source-actions button {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  min-height: 28px;
+  padding: var(--wa-xs);
+  border: 0;
+  border-radius: var(--wa-radius-sm);
+  background: transparent;
+  color: var(--wa-ink-soft);
+}
+.wa-r11-task-more {
+  margin-top: var(--wa-md);
+  font-size: var(--wa-font-xs);
+  color: var(--wa-ink-soft);
+}
+.wa-r11-tasks .wa-run-result-summary {
+  margin-top: var(--wa-md);
+}
+
+.wa-r11-tasks .wa-run-list button.is-selected {
+  background: transparent;
+}
+.wa-source-workspace .wa-source-overlays li label {
+  display: flex;
+  flex: 1;
+  flex-direction: row-reverse;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--wa-sm);
+}
+.wa-source-workspace .wa-source-overlays li label span {
+  flex: 1;
+  font-size: var(--wa-font-sm);
+}
+.wa-source-workspace .wa-source-overlays li label small {
+  display: block;
+  color: var(--wa-ink-soft);
+  font-size: var(--wa-font-xs);
+}
+.wa-source-workspace .wa-source-overlays input[role="switch"] {
+  width: 32px;
+  height: 18px;
+  min-height: 18px;
+  border-radius: var(--wa-radius-round);
+  border: 0;
+  background: var(--wa-fill-strong);
+  position: relative;
+}
+.wa-source-workspace .wa-source-overlays input[role="switch"]:checked {
+  background: var(--wa-accent);
+}
+.wa-source-workspace .wa-source-overlays input[role="switch"]::after {
+  content: "";
+  display: block;
+  position: absolute;
+  width: 14px;
+  height: 14px;
+  top: 2px;
+  left: 2px;
+  border: 0;
+  border-radius: var(--wa-radius-round);
+  background: var(--wa-paper-raised);
+  transform: none;
+}
+.wa-source-workspace .wa-source-overlays input[role="switch"]:checked::after {
+  left: 16px;
+}
+
+.wa-r11-tasks .wa-run-list button {
+  min-height: 58px;
+  padding: var(--wa-sm) var(--wa-md);
+}
+.wa-r11-tasks .wa-run-copy strong {
+  line-height: 18px;
+}
+.wa-r11-tasks .wa-run-copy small {
+  line-height: 16px;
+}

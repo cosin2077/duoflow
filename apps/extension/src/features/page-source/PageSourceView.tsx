@@ -4,11 +4,13 @@ import type {
   PageSourceResource,
   PageSourceSearchHit,
 } from "@web-assist/contracts";
-import { Code2, Download, RefreshCw, Search, Trash2 } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import { Code2, Download, FileCode2, RefreshCw, Search, Trash2 } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
 import "../../styles/r11-data.css";
+import { createPortal } from "react-dom";
 import { Select } from "../../platform/ui/Select";
 
+import { chromeSettingsSource, type SettingsSource } from "../settings/source";
 import { chromePageSourceUiSource, type PageSourceUiSource } from "./ui-source";
 
 function errorMessage(error: unknown): {
@@ -54,10 +56,37 @@ function unavailableLabel(reason: string | undefined): string {
 export function PageSourceView({
   source = chromePageSourceUiSource,
   onOpenSettings,
+  settingsSource = chromeSettingsSource,
 }: {
   source?: PageSourceUiSource;
   onOpenSettings?: () => void;
+  settingsSource?: Pick<SettingsSource, "load" | "subscribe">;
 }) {
+  const workspace = useRef<HTMLElement>(null);
+  const [actionsTarget, setActionsTarget] = useState<Element | null>(null);
+  useEffect(() => {
+    const root = workspace.current?.getRootNode();
+    if (root instanceof Document || root instanceof ShadowRoot)
+      setActionsTarget(root.querySelector("[data-r11-source-actions]"));
+  }, []);
+  const [enhancedEnabled, setEnhancedEnabled] = useState<boolean>();
+  useEffect(() => {
+    let active = true;
+    const apply = (enabled: boolean) => {
+      if (active) setEnhancedEnabled(enabled);
+    };
+    void settingsSource
+      .load()
+      .then((settings) => apply(settings.permissions.enhancedControl.enabled))
+      .catch(() => undefined);
+    const unsubscribe = settingsSource.subscribe?.((settings) =>
+      apply(settings.permissions.enhancedControl.enabled),
+    );
+    return () => {
+      active = false;
+      unsubscribe?.();
+    };
+  }, [settingsSource]);
   const [tab, setTab] = useState<{ id: number; url: string; title: string }>();
   const [resources, setResources] = useState<PageSourceResource[]>([]);
   const [hits, setHits] = useState<PageSourceSearchHit[]>([]);
@@ -91,16 +120,6 @@ export function PageSourceView({
     };
   }, [source]);
 
-  const grouped = useMemo(
-    () =>
-      resources.reduce<Record<string, PageSourceResource[]>>((output, resource) => {
-        const group = output[resource.kind] ?? [];
-        group.push(resource);
-        output[resource.kind] = group;
-        return output;
-      }, {}),
-    [resources],
-  );
   const run = async (operation: () => Promise<void>) => {
     setBusy(true);
     setError(undefined);
@@ -118,9 +137,47 @@ export function PageSourceView({
       setSelected(await source.read({ resourceId, startLine, lineCount: 200 }));
     });
 
+  const actions = (
+    <div className="wa-r11-source-actions">
+      {" "}
+      <button
+        type="button"
+        aria-label="采集当前页源码"
+        title="采集当前页源码"
+        disabled={busy || !tab}
+        onClick={() =>
+          tab &&
+          void run(async () => {
+            const captured = await source.capture(tab.id);
+            setResources(captured);
+            setHits([]);
+            setSelected(undefined);
+          })
+        }
+      >
+        <RefreshCw aria-hidden="true" size={16} />
+      </button>{" "}
+      {selected?.resource.artifactId ? (
+        <button
+          type="button"
+          aria-label="下载源码 Artifact"
+          title="下载源码 Artifact"
+          onClick={() =>
+            void source.downloadArtifact(
+              selected?.resource.artifactId ?? "",
+              resourceName(selected.resource),
+            )
+          }
+        >
+          <Download aria-hidden="true" size={15} />
+        </button>
+      ) : null}
+    </div>
+  );
   return (
-    <main className="wa-source-workspace">
-      <header className="wa-source-header">
+    <main ref={workspace} className="wa-source-workspace">
+      {actionsTarget ? createPortal(actions, actionsTarget) : null}
+      <header className={`wa-source-header ${actionsTarget ? "is-portaled" : ""}`}>
         <span className="wa-source-mark">
           <Code2 aria-hidden="true" size={18} />
         </span>
@@ -128,23 +185,7 @@ export function PageSourceView({
           <h1>页面源码</h1>
           <small title={tab?.url}>{tab?.title ?? "正在读取当前标签页"}</small>
         </span>
-        <button
-          type="button"
-          aria-label="采集当前页源码"
-          title="采集当前页源码"
-          disabled={busy || !tab}
-          onClick={() =>
-            tab &&
-            void run(async () => {
-              const captured = await source.capture(tab.id);
-              setResources(captured);
-              setHits([]);
-              setSelected(undefined);
-            })
-          }
-        >
-          <RefreshCw aria-hidden="true" size={16} />
-        </button>
+        {!actionsTarget ? actions : null}
       </header>
 
       {error?.needsPermission ? (
@@ -231,27 +272,37 @@ export function PageSourceView({
               ))}
             </section>
           ) : null}
-          {Object.entries(grouped).map(([kind, items]) => (
-            <section key={kind}>
-              <h2>{kind}</h2>
-              {items.map((resource) => (
-                <button
-                  key={resource.id}
-                  type="button"
-                  onClick={() => resource.availability === "available" && void read(resource.id)}
-                  disabled={resource.availability !== "available"}
-                >
-                  <strong>{resourceName(resource)}</strong>
-                  <small>
-                    {resource.source} ·{" "}
-                    {resource.availability === "available"
-                      ? `${resource.size} B`
-                      : unavailableLabel(resource.unavailableReason)}
-                  </small>
-                </button>
-              ))}
-            </section>
-          ))}
+          <section className="wa-r11-resources">
+            {resources.map((resource) => (
+              <button
+                key={resource.id}
+                type="button"
+                onClick={() => resource.availability === "available" && void read(resource.id)}
+                disabled={resource.availability !== "available"}
+              >
+                <FileCode2 aria-hidden="true" size={16} />
+                <strong>{resourceName(resource)}</strong>
+                <small>
+                  {
+                    {
+                      dom: "文档",
+                      html: "文档",
+                      script: "脚本",
+                      stylesheet: "样式",
+                      "source-map": "映射",
+                      response: "响应",
+                    }[resource.kind]
+                  }{" "}
+                  ·{" "}
+                  {resource.availability === "available"
+                    ? resource.size >= 1_000_000
+                      ? `${(resource.size / 1_000_000).toFixed(1)} MB`
+                      : `${Math.round(resource.size / 1000)} KB`
+                    : unavailableLabel(resource.unavailableReason)}
+                </small>
+              </button>
+            ))}
+          </section>
           {resources.length === 0 ? <p>尚未采集当前页面。</p> : null}
         </nav>
 
@@ -262,21 +313,6 @@ export function PageSourceView({
                 <span>
                   {resourceName(selected.resource)} · {selected.startLine}-{selected.endLine}
                 </span>
-                {selected.resource.artifactId ? (
-                  <button
-                    type="button"
-                    aria-label="下载源码 Artifact"
-                    title="下载源码 Artifact"
-                    onClick={() =>
-                      void source.downloadArtifact(
-                        selected.resource.artifactId ?? "",
-                        resourceName(selected.resource),
-                      )
-                    }
-                  >
-                    <Download aria-hidden="true" size={15} />
-                  </button>
-                ) : null}
               </header>
               {selected.resource.sourceMapUrl ? (
                 <p>
@@ -318,14 +354,64 @@ export function PageSourceView({
         <header>
           <h2 id="source-overlays-title">Overlay</h2>
         </header>
+        <ol>
+          {overlays.map((overlay) => (
+            <li key={overlay.id}>
+              <label>
+                <input
+                  type="checkbox"
+                  role="switch"
+                  aria-checked={overlay.enabled}
+                  aria-label={`${overlay.kind} · ${overlay.persistent ? "持久" : "临时"}`}
+                  checked={overlay.enabled}
+                  onChange={(event) =>
+                    void run(async () => {
+                      const next = await source.setOverlayEnabled(
+                        overlay.id,
+                        event.currentTarget.checked,
+                      );
+                      setOverlays((current) =>
+                        current.map((item) => (item.id === next.id ? next : item)),
+                      );
+                    })
+                  }
+                />{" "}
+                <span>
+                  {overlay.kind === "css" ? "CSS" : "JavaScript"} Overlay ·{" "}
+                  {overlay.persistent ? "持久" : "临时"}
+                  <small>已应用到 {new URL(overlay.origin).hostname}</small>
+                </span>
+              </label>
+              <button
+                type="button"
+                aria-label={`移除 Overlay ${overlay.id}`}
+                title="移除 Overlay"
+                onClick={() =>
+                  void run(async () => {
+                    await source.removeOverlay(overlay.id);
+                    setOverlays((current) => current.filter(({ id }) => id !== overlay.id));
+                  })
+                }
+              >
+                <Trash2 aria-hidden="true" size={15} />
+              </button>
+            </li>
+          ))}
+        </ol>
         <div className="wa-r11-js-permission">
           <span>
             <strong>JavaScript Overlay</strong>
-            <small>需开启增强页面控制权限</small>
+            <small>
+              {enhancedEnabled === true
+                ? "增强页面控制权限已开启"
+                : enhancedEnabled === false
+                  ? "需开启增强页面控制权限"
+                  : "正在检查增强页面控制权限"}
+            </small>
           </span>
-          {onOpenSettings ? (
+          {onOpenSettings && enhancedEnabled !== true ? (
             <button type="button" onClick={onOpenSettings}>
-              开启
+              {enhancedEnabled === false ? "开启" : "查看权限"}
             </button>
           ) : null}
         </div>
@@ -378,43 +464,6 @@ export function PageSourceView({
           </div>
         </details>
         <p>停用或移除 JavaScript 不会还原已经产生的页面副作用。</p>
-        <ol>
-          {overlays.map((overlay) => (
-            <li key={overlay.id}>
-              <label>
-                <input
-                  type="checkbox"
-                  checked={overlay.enabled}
-                  onChange={(event) =>
-                    void run(async () => {
-                      const next = await source.setOverlayEnabled(
-                        overlay.id,
-                        event.currentTarget.checked,
-                      );
-                      setOverlays((current) =>
-                        current.map((item) => (item.id === next.id ? next : item)),
-                      );
-                    })
-                  }
-                />{" "}
-                {overlay.kind} · {overlay.persistent ? "持久" : "临时"}
-              </label>
-              <button
-                type="button"
-                aria-label={`移除 Overlay ${overlay.id}`}
-                title="移除 Overlay"
-                onClick={() =>
-                  void run(async () => {
-                    await source.removeOverlay(overlay.id);
-                    setOverlays((current) => current.filter(({ id }) => id !== overlay.id));
-                  })
-                }
-              >
-                <Trash2 aria-hidden="true" size={15} />
-              </button>
-            </li>
-          ))}
-        </ol>
       </section>
     </main>
   );

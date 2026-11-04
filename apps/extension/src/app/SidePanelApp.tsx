@@ -439,18 +439,6 @@ export function RunsView({
 
   return (
     <main className="wa-surface wa-side-panel wa-r11-tasks">
-      <header className="wa-surface-bar">
-        <h1>浏览器任务</h1>
-        <button
-          type="button"
-          className="wa-run-icon-button"
-          aria-label="新建浏览器任务"
-          title="新建任务"
-          onClick={() => runCommand(onNewTask, "无法在当前网页打开 Agent")}
-        >
-          <Plus aria-hidden="true" />
-        </button>
-      </header>
       <div className="wa-run-summary" role="toolbar" aria-label="按状态筛选">
         {(
           [
@@ -472,48 +460,14 @@ export function RunsView({
           </button>
         ))}
       </div>
-      <details className="wa-run-extra-filters">
-        <summary>更多筛选</summary>
-        <button
-          type="button"
-          className={`${counts.uncertain > 0 ? "is-highlight" : ""} ${statusFilter === "uncertain" ? "is-active" : ""}`}
-          aria-pressed={statusFilter === "uncertain"}
-          onClick={() => setStatusFilter("uncertain")}
-        >
-          需确认 {counts.uncertain}
-        </button>
-        <button
-          type="button"
-          aria-pressed={statusFilter === "paused"}
-          onClick={() => setStatusFilter("paused")}
-        >
-          已暂停 {counts.paused}
-        </button>
-      </details>
-      {statusFilter === "" || statusFilter === "persistent" ? (
+      {statusFilter === "persistent" ||
+      (statusFilter === "" &&
+        !visibleRuns.some((run) => !["completed", "failed", "aborted"].includes(run.status))) ? (
         <PersistentTaskList
           {...(runtimeTaskSource ? { source: runtimeTaskSource } : {})}
           runs={runs}
           {...(onOpenConversation ? { onOpenConversation } : {})}
         />
-      ) : null}
-      {sites.length > 1 ? (
-        <label className="wa-run-site-filter" htmlFor="wa-run-site-filter">
-          <span>站点</span>
-          <Select
-            id="wa-run-site-filter"
-            aria-label="按站点筛选任务"
-            value={siteFilter}
-            onChange={(value) => setSiteFilter(value)}
-          >
-            <option value="">全部站点（{allVisibleRuns.length}）</option>
-            {sites.map((site) => (
-              <option key={site} value={site}>
-                {site}（{allVisibleRuns.filter((run) => runHost(run) === site).length}）
-              </option>
-            ))}
-          </Select>
-        </label>
       ) : null}
       {actionError ? (
         <p className="wa-supervisor-error" role="alert">
@@ -565,6 +519,18 @@ export function RunsView({
                 <section key={String(ended)}>
                   <h2 className="wa-r11-group">{ended ? "已结束" : "进行中"}</h2>
                   <RunList
+                    {...(!ended && !statusFilter
+                      ? {
+                          afterFirst: (
+                            <PersistentTaskList
+                              embedded
+                              {...(runtimeTaskSource ? { source: runtimeTaskSource } : {})}
+                              runs={runs}
+                              {...(onOpenConversation ? { onOpenConversation } : {})}
+                            />
+                          ),
+                        }
+                      : {})}
                     runs={group}
                     titles={displayTitles}
                     {...(selected ? { selectedId: selected.id } : {})}
@@ -653,6 +619,57 @@ export function RunsView({
                     </dd>
                   </div>
                 </dl>
+                <details className="wa-r11-task-more">
+                  <summary>更多任务操作与筛选</summary>{" "}
+                  <header className="wa-surface-bar">
+                    <h1>浏览器任务</h1>
+                    <button
+                      type="button"
+                      className="wa-run-icon-button"
+                      aria-label="新建浏览器任务"
+                      title="新建任务"
+                      onClick={() => runCommand(onNewTask, "无法在当前网页打开 Agent")}
+                    >
+                      <Plus aria-hidden="true" />
+                    </button>
+                  </header>{" "}
+                  <details className="wa-run-extra-filters">
+                    <summary>更多筛选</summary>
+                    <button
+                      type="button"
+                      className={`${counts.uncertain > 0 ? "is-highlight" : ""} ${statusFilter === "uncertain" ? "is-active" : ""}`}
+                      aria-pressed={statusFilter === "uncertain"}
+                      onClick={() => setStatusFilter("uncertain")}
+                    >
+                      需确认 {counts.uncertain}
+                    </button>
+                    <button
+                      type="button"
+                      aria-pressed={statusFilter === "paused"}
+                      onClick={() => setStatusFilter("paused")}
+                    >
+                      已暂停 {counts.paused}
+                    </button>
+                  </details>
+                  {sites.length > 1 ? (
+                    <label className="wa-run-site-filter" htmlFor="wa-run-site-filter">
+                      <span>站点</span>
+                      <Select
+                        id="wa-run-site-filter"
+                        aria-label="按站点筛选任务"
+                        value={siteFilter}
+                        onChange={(value) => setSiteFilter(value)}
+                      >
+                        <option value="">全部站点（{allVisibleRuns.length}）</option>
+                        {sites.map((site) => (
+                          <option key={site} value={site}>
+                            {site}（{allVisibleRuns.filter((run) => runHost(run) === site).length}）
+                          </option>
+                        ))}
+                      </Select>
+                    </label>
+                  ) : null}
+                </details>
                 {pendingApproval ? (
                   <ApprovalPrompt
                     call={pendingApproval}
@@ -662,8 +679,8 @@ export function RunsView({
                     onResolve={resolveApproval}
                   />
                 ) : null}
-                <div className="wa-run-result-summary">
-                  <h3>结果摘要</h3>
+                <details className="wa-run-result-summary">
+                  <summary>结果摘要</summary>
                   {lastAssistantMessage ? (
                     <>
                       <div
@@ -687,7 +704,7 @@ export function RunsView({
                       <p>这个任务还没有输出。</p>
                     </div>
                   )}
-                </div>
+                </details>
               </>
             ) : (
               <div className="wa-run-placeholder">

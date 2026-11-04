@@ -5,10 +5,12 @@ import { chromeRuntimeTaskSource } from "../runtime/source";
 
 export function PersistentTaskList({
   runs,
+  embedded = false,
   onOpenConversation,
   source = chromeRuntimeTaskSource,
 }: {
   runs: AgentRun[];
+  embedded?: boolean;
   onOpenConversation?: (run: AgentRun) => void | Promise<void>;
   source?: RuntimeTaskSource;
 }) {
@@ -48,11 +50,11 @@ export function PersistentTaskList({
     }
   };
   return (
-    <section className="wa-r11-persistent" aria-label="持久任务">
+    <section className={`wa-r11-persistent ${embedded ? "is-embedded" : ""}`} aria-label="持久任务">
       {error ? <p role="alert">{error}</p> : null}
       {tasks.length ? (
         <>
-          <h2 className="wa-r11-group">持久任务</h2>
+          {!embedded ? <h2 className="wa-r11-group">持久任务</h2> : null}
           <ol className="wa-run-list">
             {tasks.map((task) => (
               <li key={task.id}>
