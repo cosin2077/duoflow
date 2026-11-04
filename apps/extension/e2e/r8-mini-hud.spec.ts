@@ -318,6 +318,11 @@ test("multiline draft rounds the bar and keeps the first line visible", async ({
   await input.fill("第一行\n第二行\n第三行");
   // R8 #4: the pill switches to a rounded card once the draft wraps past one line.
   await expect(composer).toHaveAttribute("data-multiline", /.*/, { timeout: 4_000 });
+  await expect
+    .poll(() =>
+      composer.evaluate((element) => Number.parseFloat(getComputedStyle(element).borderRadius)),
+    )
+    .toBeLessThan(20);
   const radius = await composer.evaluate((element) => getComputedStyle(element).borderRadius);
   expect(Number.parseFloat(radius)).toBeLessThan(20);
   const firstLine = await input.evaluate((element) => {
@@ -480,7 +485,10 @@ test("stop confirm bar offers 继续运行 and the collapse control is reachable
   const input = composer.getByRole("textbox", { name: "给 Agent 的指令" });
   await input.fill("STOP_MINI");
   await input.press("Enter");
-  await page.getByText("已生成的部分内容", { exact: true }).waitFor({ timeout: 15_000 });
+  await page
+    .locator(".mini-answer")
+    .getByText("已生成的部分内容", { exact: true })
+    .waitFor({ timeout: 15_000 });
   await composer.getByRole("button", { name: "停止任务" }).click();
   const bar = page.getByRole("alertdialog", { name: "停止当前任务？" });
   await expect(bar.getByRole("button", { name: "继续运行" })).toBeVisible();
