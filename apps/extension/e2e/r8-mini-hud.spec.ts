@@ -45,15 +45,18 @@ test("toast sits above the whole HUD footprint and clicks reach the answer card"
   await expect(answer).toBeVisible();
 
   // R8 #1: the stack (error toast is resident) must clear the card top, not just the bar.
-  await (await extension.worker()).evaluate(async ({ pageUrl }) => {
-    const tab = (await chrome.tabs.query({})).find((candidate) => candidate.url === pageUrl);
-    if (tab?.id === undefined) throw new Error("R8 test tab missing");
-    await chrome.tabs.sendMessage(tab.id, {
-      type: "web-assist.shell.notify",
-      kind: "error",
-      message: "ERR 触发错误",
-    });
-  }, { pageUrl: page.url() });
+  await (await extension.worker()).evaluate(
+    async ({ pageUrl }) => {
+      const tab = (await chrome.tabs.query({})).find((candidate) => candidate.url === pageUrl);
+      if (tab?.id === undefined) throw new Error("R8 test tab missing");
+      await chrome.tabs.sendMessage(tab.id, {
+        type: "web-assist.shell.notify",
+        kind: "error",
+        message: "ERR 触发错误",
+      });
+    },
+    { pageUrl: page.url() },
+  );
   const stack = page.locator(".wa-toast-placement-page-mini");
   await expect(stack.locator(".wa-page-toast").first()).toBeVisible();
   const overlap = async () => {
@@ -124,9 +127,7 @@ test("long answer auto-scrolls to the newest content when the reader was near th
     .poll(() => answer.evaluate((element) => element.scrollTop + element.clientHeight), {
       timeout: 8_000,
     })
-    .toBeGreaterThanOrEqual(
-      (await answer.evaluate((element) => element.scrollHeight)) - 40,
-    );
+    .toBeGreaterThanOrEqual((await answer.evaluate((element) => element.scrollHeight)) - 40);
 
   // Scrolled away from the bottom: new content must not yank the view back.
   await answer.evaluate((element) => {
@@ -173,16 +174,15 @@ test("approval pending forces the answer open with a warning bar and 去审批 b
   await composer.getByRole("textbox", { name: "给 Agent 的指令" }).fill("FORK_FILE_CREATE");
   await composer.getByRole("textbox", { name: "给 Agent 的指令" }).press("Enter");
 
-  const answer = page.locator(".mini-answer");
   const approve = page.getByRole("button", { name: "去审批" });
   await expect(approve).toBeVisible({ timeout: 15_000 });
   // Forced expansion: the collapse control cannot hide the approval.
   await composer.getByRole("button", { name: "折叠答案区" }).click();
   await expect(approve).toBeVisible();
   // The unread badge carries the warning level (warning-colored via CSS).
-  expect(
-    await composer.getByTestId("mini-collapse-dot").getAttribute("data-level"),
-  ).toBe("warning");
+  expect(await composer.getByTestId("mini-collapse-dot").getAttribute("data-level")).toBe(
+    "warning",
+  );
   await capture(page, "approval-warning");
 
   // Opening the full panel routes through the approval action.
@@ -245,9 +245,7 @@ test("keyboard dragging nudges the saved position and Escape collapses the answe
   const drag = composer.getByRole("button", { name: "拖动迷你助手" });
   await drag.focus();
   await page.keyboard.press("ArrowUp");
-  const afterOne = await composer.evaluate((element) =>
-    Number.parseInt(element.style.bottom, 10),
-  );
+  const afterOne = await composer.evaluate((element) => Number.parseInt(element.style.bottom, 10));
   // Shift widens the step: one Shift+Arrow covers more ground than a bare Arrow.
   await page.keyboard.press("Shift+ArrowUp");
   const afterShift = await composer.evaluate((element) =>
@@ -258,9 +256,7 @@ test("keyboard dragging nudges the saved position and Escape collapses the answe
   // Esc collapses the expanded answer while the mini bar holds focus; page shortcuts stay intact.
   await drag.focus();
   await page.keyboard.press("Escape");
-  await expect(
-    composer.getByRole("button", { name: "展开答案区" }),
-  ).toBeVisible();
+  await expect(composer.getByRole("button", { name: "展开答案区" })).toBeVisible();
 
   // The page-level shortcut (a → panel per R7 rules) still works after IME-safe Esc handling.
   await composer.getByRole("textbox", { name: "给 Agent 的指令" }).press("a");
