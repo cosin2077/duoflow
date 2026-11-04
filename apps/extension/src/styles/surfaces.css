@@ -6576,9 +6576,9 @@ body,
     max-width: min(31vw, 118px);
   }
   .wa-r9-run-state {
-    gap: 0;
+    gap: 4px;
     padding: 0 3px;
-    font-size: 0;
+    font-size: 11px;
   }
   .wa-r9-run-state button {
     font-size: var(--wa-font-xs);
@@ -6587,4 +6587,112 @@ body,
     width: 30px;
     min-width: 30px;
   }
+}
+
+/* R9 P1 visual refinement: keep menu actions on one type scale and demote the
+   less frequent conversation tools below a quiet section break. */
+.wa-action-popover > button {
+  box-sizing: border-box;
+  min-height: 36px;
+  padding: 7px 8px;
+  border: 0;
+  border-radius: var(--wa-radius-sm);
+  font-size: var(--wa-font-sm);
+  font-weight: 400;
+  line-height: 1.35;
+}
+.wa-action-popover > button svg {
+  width: 16px;
+  height: 16px;
+  flex: none;
+}
+.wa-action-popover > button.wa-r9-secondary-action-first {
+  margin-top: 4px;
+  padding-top: 10px;
+  border-top: 1px solid var(--wa-line);
+  border-radius: 0;
+}
+.wa-action-popover > button.wa-r9-secondary-action {
+  font-size: var(--wa-font-sm);
+  font-weight: 400;
+}
+
+.wa-chat-shell.is-sidepanel .wa-conversation-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 32px;
+  min-height: 58px;
+  margin: 0;
+  padding: 2px 4px 2px 8px;
+  border-radius: var(--wa-radius-md);
+}
+.wa-chat-shell.is-sidepanel .wa-conversation-item {
+  min-height: 52px;
+  padding: 7px 4px 7px 0;
+  background: transparent;
+}
+.wa-chat-shell.is-sidepanel .wa-conversation-item[aria-current="true"] {
+  background: transparent;
+}
+.wa-chat-shell.is-sidepanel .wa-conversation-item > svg {
+  display: none;
+}
+.wa-chat-shell.is-sidepanel .wa-conversation-row > .wa-action-menu {
+  position: static;
+  opacity: 0;
+}
+.wa-chat-shell.is-sidepanel .wa-conversation-row:hover > .wa-action-menu,
+.wa-chat-shell.is-sidepanel .wa-conversation-row:focus-within > .wa-action-menu,
+.wa-chat-shell.is-sidepanel
+  .wa-conversation-row:has(.wa-conversation-item[aria-current="true"])
+  > .wa-action-menu {
+  opacity: 1;
+}
+.wa-chat-shell.is-sidepanel .wa-conversation-row > .wa-action-menu > .wa-header-button {
+  width: 28px;
+  min-width: 28px;
+  height: 28px;
+  min-height: 28px;
+  padding: 0;
+}
+.wa-chat-shell.is-sidepanel .wa-conversation-search:focus {
+  border: 1px solid var(--wa-accent);
+  outline: 3px solid var(--wa-accent-soft);
+  outline-offset: 1px;
+}
+.wa-chat-shell.is-sidepanel .wa-conversation-item-copy strong {
+  font-size: var(--wa-font-sm);
+  font-weight: 500;
+}
+.wa-chat-shell.is-sidepanel .wa-conversation-item-copy small {
+  font-size: var(--wa-font-xs);
+}
+
+.wa-extension-shell.is-chat .wa-conversation-empty-state {
+  gap: 6px;
+  padding-top: 96px;
+}
+.wa-extension-shell.is-chat .wa-conversation-empty-state > div {
+  margin: 20px 4px 0;
+  font-size: 11px;
+}
+.wa-extension-shell.is-chat .wa-r9-template-list > button {
+  min-height: 56px;
+  padding: 9px 12px;
+  gap: 12px;
+}
+.wa-extension-shell.is-chat .wa-r9-template-list > button span small {
+  color: var(--wa-ink-faint);
+  font-size: var(--wa-font-xs);
+}
+.wa-chat-shell.is-sidepanel .wa-execution-trace-body,
+.wa-chat-shell.is-sidepanel .wa-execution-trace-run-duration {
+  border-top: 0;
+}
+.wa-chat-shell.is-sidepanel .wa-execution-trace-body {
+  background: color-mix(in srgb, var(--wa-accent) 5%, var(--wa-paper-muted));
+}
+.wa-chat-shell.is-sidepanel .wa-conversation-progress {
+  margin-inline: 0;
+  border-radius: var(--wa-radius-md);
+  background: var(--wa-paper-muted);
 }
