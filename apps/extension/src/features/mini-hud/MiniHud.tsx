@@ -228,6 +228,7 @@ export function MiniHud({
   }, []);
 
   // R8 #3: 新结论到达时，若用户本来就读到接近底部（距底 < 40px），跟随滚动；否则保持位置。
+  // biome-ignore lint/correctness/useExhaustiveDependencies: entries 内容变化是滚动跟随的触发器，函数体不读取它
   useLayoutEffect(() => {
     const scroller = answerRef.current;
     if (!scroller || !expanded) return;
@@ -343,7 +344,13 @@ export function MiniHud({
             <MiniEntryContent entry={entry} />
           </div>
         ))}
-        {running ? <div className="mini-typing" aria-hidden="true"><i /><i /><i /></div> : null}
+        {running ? (
+          <div className="mini-typing" aria-hidden="true">
+            <i />
+            <i />
+            <i />
+          </div>
+        ) : null}
         {providerNotConfigured ? (
           <div className="mini-entry mini-notice" role="status">
             <strong>{PROVIDER_ONBOARDING_TITLE}。</strong>

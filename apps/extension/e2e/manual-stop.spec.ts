@@ -33,9 +33,12 @@ for (const mode of ["full", "mini"] as const) {
     else await page.getByRole("button", { name: "发送指令" }).click();
     // R8: the mini HUD projects the same canonical conversation, so scope to the answer card
     // when it is on screen (the full-panel branch keeps the previous page-level lookup).
-    const streamed = mode === "mini"
-      ? page.getByLabel("迷你助手", { exact: true }).getByText("已生成的部分内容", { exact: true })
-      : page.getByText("已生成的部分内容", { exact: true });
+    const streamed =
+      mode === "mini"
+        ? page
+            .getByLabel("迷你助手", { exact: true })
+            .getByText("已生成的部分内容", { exact: true })
+        : page.getByText("已生成的部分内容", { exact: true });
     await expect(streamed).toBeVisible();
     await page
       .getByRole("button", { name: mode === "mini" ? "停止任务" : "停止任务", exact: true })
@@ -56,9 +59,12 @@ for (const mode of ["full", "mini"] as const) {
       .toBe(initialCloses + 1);
     // R8: the mini HUD projects the same canonical conversation, so scope to the answer card
     // when it is on screen (the full-panel branch keeps the previous page-level lookup).
-    const kept = mode === "mini"
-      ? page.getByLabel("迷你助手", { exact: true }).getByText("已生成的部分内容", { exact: true })
-      : page.getByText("已生成的部分内容", { exact: true });
+    const kept =
+      mode === "mini"
+        ? page
+            .getByLabel("迷你助手", { exact: true })
+            .getByText("已生成的部分内容", { exact: true })
+        : page.getByText("已生成的部分内容", { exact: true });
     await expect(kept).toBeVisible();
   });
 }
