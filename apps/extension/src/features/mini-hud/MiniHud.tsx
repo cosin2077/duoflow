@@ -163,9 +163,12 @@ export function MiniHud({
 
   // R8 #4: 多行草稿时输入条从胶囊切换为圆角卡片，首行不被裁切。
   const multiline = (() => {
+    // 空草稿一定是单行：placeholder 与窄视口会让 scrollHeight 轻微大于 clientHeight，
+    // 直接比较会在 320px 把输入条误判成多行（实测高度 44 → 51）。
+    if (!draft.trim()) return false;
     const input = inputRef.current;
-    if (!input) return false;
-    return input.scrollHeight > input.clientHeight + 1 || draft.includes("\n");
+    if (!input) return draft.includes("\n");
+    return input.scrollHeight > input.clientHeight + 2 || draft.includes("\n");
   })();
   const [multilineVisual, setMultilineVisual] = useState(false);
   useLayoutEffect(() => {
@@ -274,16 +277,17 @@ export function MiniHud({
     onPositionChange?.(next);
   };
 
-  // 答案卡占用的视口高度（含与输入条之间的间隙），供 toast 容器避让。
-  const answerOccupies =
-    expanded && hasAnswer && !anchor.below
-      ? Math.min(viewport.height, anchor.top + answerHeight)
-      : 0;
+  // 答案卡顶边的视口 y（不可见时写 0），供 toast 容器把整组 HUD 顶当作避让基准。
+  // 变量在 effect 里按真实 DOM（hidden 属性）判定，render 期间 ref 指向上一次的节点。
   useEffect(() => {
     const host = document.querySelector<HTMLElement>("[data-web-assist-root]");
     const container = host?.shadowRoot?.querySelector<HTMLElement>(".wa-page-toasts");
     if (!container) return;
-    container.style.setProperty("--wa-mini-hud-occupies", `${answerOccupies}px`);
+    const card = answerRef.current;
+    const visible =
+      expanded && hasAnswer && !anchor.below && Boolean(card && !card.hasAttribute("hidden"));
+    const cardTop = visible ? Math.max(MINI_VIEWPORT_MARGIN, Math.round(anchor.top)) : 0;
+    container.style.setProperty("--wa-mini-hud-top", `${cardTop}px`);
   });
 
   // R8 #11: Esc 在迷你条内部持有焦点且答案卡展开时折叠答案卡。Shadow DOM 的键盘事件
