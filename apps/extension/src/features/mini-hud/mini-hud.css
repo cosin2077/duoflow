@@ -348,17 +348,19 @@
   background: color-mix(in srgb, var(--wa-accent) 8%, transparent);
   color: var(--wa-accent-strong);
 }
-.mini-action:active,
-.mini-collapse:active,
-.mini-drag:active {
+/* 全局 .wa-root button:active 的 translateY(1px) 会盖掉按下缩放：这里用更具体的选择器
+   同时保留 1px 位移与 0.94 缩放。 */
+[data-mini-hud] .mini-action:active,
+[data-mini-hud] .mini-collapse:active,
+[data-mini-hud] .mini-drag:active {
   background: color-mix(in srgb, var(--wa-accent) 16%, transparent);
-  transform: scale(0.94);
+  transform: translateY(1px) scale(0.94);
 }
 @media (prefers-reduced-motion: reduce) {
-  .mini-action:active,
-  .mini-collapse:active,
-  .mini-drag:active {
-    transform: none;
+  [data-mini-hud] .mini-action:active,
+  [data-mini-hud] .mini-collapse:active,
+  [data-mini-hud] .mini-drag:active {
+    transform: translateY(1px);
   }
 }
 /* R8 #8: 停止按钮 hover 用危险色。 */

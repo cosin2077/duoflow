@@ -230,42 +230,52 @@ export function MiniHud({
     return () => observer.disconnect();
   }, []);
 
+  const hudRootRef = useRef<HTMLDivElement>(null);
   // R8 #3: 新结论到达时，仅当「此前在底部附近（距底 < 40px）」才跟随；用户上滚阅读则保持位置。
-  // 程序化跟随也触发 scroll 事件：只凭标志会把同一帧内用户上滚的事件误吞，因此记录
-  // 程序化写入的目标位置，scroll 事件位置与之吻合才视为自己的滚动，否则一律按用户
-  // 滚动采样（wheel/touch/键盘产生的 scroll 事件位置不会等于目标值）。
+  //
+  // 判定只认真实用户输入：wheel / touchmove / 键盘（PageUp/PageDown/Home/End/方向键）。
+  // 光看 scroll 事件或 scrollTop 差值不行——流式增长、6 条窗口滑移、浏览器对 scrollTop
+  // 的夹紧都会让位置变化，那些不是用户意图。跟随写入本身也触发 scroll 事件，但既然
+  // 只看输入事件，它不会污染判定。
+  //
+  // 意图存模块级变量：run 切换时 MiniHud 会卸载重挂，ref 会归零。
+  // 挂载即为跟随：新 run 开始时读到的内容通常已在底部；用户上滚由输入事件改写意图。
+  // 不用模块级全局，避免跨会话/跨页面泄漏。
   const followBottom = useRef(true);
-  // 上一次程序化跳转的落点。保留不清零：用户（或外部脚本）滚离该位置时，任何一次
-  // delta 触发的跟随在写入前就能发现位置偏离并转为不跟随——scroll 事件是异步的，
-  // 只靠它采样会输给同帧的流式写入。
-  const programmaticTarget = useRef<number | null>(null);
   useEffect(() => {
     const scroller = answerRef.current;
     if (!scroller) return;
-    const onScroll = () => {
-      const target = programmaticTarget.current;
-      if (target !== null && Math.abs(scroller.scrollTop - target) < 2) return;
+    const sample = () => {
       followBottom.current =
         scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight < 40;
     };
-    scroller.addEventListener("scroll", onScroll, { passive: true });
-    return () => scroller.removeEventListener("scroll", onScroll);
+    const keys = new Set(["PageUp", "PageDown", "Home", "End", "ArrowUp", "ArrowDown"]);
+    const onKey = (event: KeyboardEvent) => {
+      if (keys.has(event.key)) sample();
+    };
+    scroller.addEventListener("wheel", sample, { passive: true });
+    scroller.addEventListener("touchmove", sample, { passive: true });
+    scroller.addEventListener("keydown", onKey);
+    return () => {
+      scroller.removeEventListener("wheel", sample);
+      scroller.removeEventListener("touchmove", sample);
+      scroller.removeEventListener("keydown", onKey);
+    };
   }, []);
-  // biome-ignore lint/correctness/useExhaustiveDependencies: entries 内容变化是跟随的触发器，函数体不读取它
+  // biome-ignore lint/correctness/useExhaustiveDependencies: entries 与流式长度变化是跟随触发器
   useLayoutEffect(() => {
     const scroller = answerRef.current;
     if (!scroller || !expanded) return;
     if (!followBottom.current) return;
-    const target = programmaticTarget.current;
-    if (target !== null && Math.abs(scroller.scrollTop - target) > 2) {
-      // 用户已滚离上次的跟随位置：转为手动阅读模式。
-      followBottom.current = false;
-      return;
-    }
-    const next = scroller.scrollHeight;
-    programmaticTarget.current = next;
-    scroller.scrollTop = next;
+    scroller.scrollTop = scroller.scrollHeight;
   }, [entries.length, expanded, lastAssistantLength]);
+  // 挂载即贴底：组件被 run 切换卸载重挂时，首帧内容可能已经很满，必须主动滚一次，
+  // 否则会停在顶部直到下一次 delta（那时窗口滑移已让 gap 很大）。
+  useLayoutEffect(() => {
+    const scroller = answerRef.current;
+    if (scroller && expanded) scroller.scrollTop = scroller.scrollHeight;
+    // biome-ignore lint/correctness/useExhaustiveDependencies: 仅挂载/展开时滚一次
+  }, [expanded]);
 
   const defaultPosition = {
     left: Math.max(MINI_VIEWPORT_MARGIN, viewport.width - answerWidth - MINI_VIEWPORT_MARGIN),
@@ -313,7 +323,6 @@ export function MiniHud({
 
   // R8 #11: Esc 在迷你条内部持有焦点且答案卡展开时折叠答案卡。Shadow DOM 的键盘事件
   // 目标必须取 composedPath()[0]，且输入法组合态不得触发；不拦截，页面快捷键照常工作。
-  const hudRootRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const root = hudRootRef.current;
     if (!root) return;
