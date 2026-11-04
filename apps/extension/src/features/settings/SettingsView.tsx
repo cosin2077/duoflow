@@ -1,5 +1,6 @@
 import {
   AgentBehaviorSettingsSchema,
+  DEFAULT_STARTER_TEMPLATES,
   type PermissionSettings,
   type ProviderProfile,
   type ProviderSiteOverride,
@@ -54,12 +55,17 @@ import {
 import { ReflectionSettings } from "./ReflectionSettings";
 import { ServerView } from "./ServerView";
 import { SettingsCloseConfirmation } from "./SettingsCloseConfirmation";
-import { SettingsDesignContext, SettingsGroup, SettingsSection } from "./SettingsDesign";
+import {
+  SettingsDesignContext,
+  SettingsGroup,
+  SettingsSection,
+  SettingsSwitchRow,
+} from "./SettingsDesign";
 import { SettingsHeader } from "./SettingsHeader";
-import { SettingsOverview } from "./SettingsOverview";
 import { SharedStoreManagerView } from "./SharedStoreManagerView";
 import { ShortcutsView } from "./ShortcutsView";
 import { SidePanelSettingsLayout } from "./SidePanelSettingsLayout";
+import { StarterTemplatesSettings } from "./StarterTemplatesSettings";
 import { chromeSettingsSource, type SettingsSource } from "./source";
 import { TrajectoryView } from "./TrajectoryView";
 
@@ -81,6 +87,7 @@ const categoryBySection: Record<string, (typeof settingsCategories)[number][0]> 
   status: "overview",
   about: "overview",
   provider: "model",
+  "starter-templates": "model",
   "native-provider": "model",
   capabilities: "agent",
   "native-permissions": "agent",
@@ -94,6 +101,30 @@ const categoryBySection: Record<string, (typeof settingsCategories)[number][0]> 
   "page-extensions": "extensions",
   "page-source-control": "extensions",
   runtime: "tasks",
+  services: "services",
+  "native-services": "services",
+};
+
+const sidePanelCategoryBySection: Record<string, string> = {
+  status: "model",
+  about: "services",
+  provider: "model",
+  "starter-templates": "model",
+  "native-provider": "model",
+  capabilities: "agent",
+  "native-permissions": "agent",
+  "browser-control": "agent",
+  "extension-state": "agent",
+  appearance: "interaction",
+  shortcuts: "interaction",
+  "conversation-export": "interaction",
+  trajectory: "interaction",
+  reflections: "interaction",
+  extensions: "extensions",
+  "page-extensions": "extensions",
+  "page-source-control": "extensions",
+  runtime: "tasks",
+  "apps-runtime": "services",
   services: "services",
   "native-services": "services",
 };
@@ -335,7 +366,10 @@ export function SettingsView({
     let visibleSections = 0;
     for (const section of flow.querySelectorAll<HTMLElement>("[data-settings-section]")) {
       const sectionKey = section.dataset.settingsSection ?? "";
-      const category = categoryBySection[sectionKey] ?? "services";
+      const category =
+        surface === "sidepanel"
+          ? (sidePanelCategoryBySection[sectionKey] ?? "services")
+          : (categoryBySection[sectionKey] ?? "services");
       section.dataset.settingsCategory = category;
       const units = [
         ...section.querySelectorAll<HTMLElement>(
@@ -702,17 +736,9 @@ export function SettingsView({
         <h2>基础</h2>
         <small>先把模型配好、选好外观，就可以开始使用。</small>
       </header>
-      {surface === "sidepanel" ? (
-        <SettingsOverview
-          settings={settings}
-          loaded={settingsLoaded}
-          runtimeLabel={runtimeTaskSummaryLabel(runtimeTaskSummary)}
-          version={extensionVersion()}
-          onNavigate={setActiveCategory}
-        />
-      ) : (
+      {surface !== "sidepanel" ? (
         <ConfigurationStatus settings={settings} loaded={settingsLoaded} />
-      )}
+      ) : null}
       <section
         className="wa-settings-section"
         aria-labelledby="provider-title"
@@ -750,6 +776,20 @@ export function SettingsView({
           }}
         />
       </section>
+      {surface === "sidepanel" ? (
+        <StarterTemplatesSettings
+          templates={settings.agent.starterTemplates ?? DEFAULT_STARTER_TEMPLATES}
+          onSave={(templates) => {
+            const agent = AgentBehaviorSettingsSchema.parse({
+              ...settingsRef.current.agent,
+              starterTemplates: templates,
+            });
+            const operation = settingsSource.saveAgent(agent);
+            save({ ...settingsRef.current, agent }, operation);
+            return operation.then(() => undefined);
+          }}
+        />
+      ) : null}
       <PanelAppearanceView
         agent={settings.agent}
         resetSignal={formResetRevision}
@@ -776,6 +816,27 @@ export function SettingsView({
           save({ ...settings, agent: next }, settingsSource.saveAgent(next));
         }}
       />
+      {surface === "sidepanel" ? (
+        <SettingsGroup title="Agent 与安全" section="extension-state">
+          <SettingsSwitchRow
+            id="wa-extension-enabled"
+            label="启用 Web Assist"
+            description={
+              settings.agent.extensionEnabled
+                ? "关闭后不注入页面、不响应快捷键"
+                : "已暂停：不注入页面、不响应快捷键"
+            }
+            checked={settings.agent.extensionEnabled}
+            onChange={(extensionEnabled) => {
+              const agent = AgentBehaviorSettingsSchema.parse({
+                ...settingsRef.current.agent,
+                extensionEnabled,
+              });
+              save({ ...settingsRef.current, agent }, settingsSource.saveAgent(agent));
+            }}
+          />
+        </SettingsGroup>
+      ) : null}
       <ShortcutsView
         settings={settings.shortcuts}
         agent={settings.agent}
@@ -930,6 +991,7 @@ export function SettingsView({
             }}
           />
           <SharedStoreManagerView />
+          {surface === "sidepanel" ? <AboutView version={extensionVersion()} /> : null}
         </div>
       </SettingsSection>
       <NativeProviderSettings
@@ -1115,14 +1177,6 @@ export function SettingsView({
               flow={settingsFlow}
               category={activeCategory}
               onCategory={setActiveCategory}
-              extensionEnabled={settings.agent.extensionEnabled}
-              onEnabled={(extensionEnabled) => {
-                const agent = AgentBehaviorSettingsSchema.parse({
-                  ...settingsRef.current.agent,
-                  extensionEnabled,
-                });
-                save({ ...settingsRef.current, agent }, settingsSource.saveAgent(agent));
-              }}
               showAdvanced={showAdvanced}
               onAdvanced={(showAdvancedSettings) => {
                 showAdvancedDirty.current = true;

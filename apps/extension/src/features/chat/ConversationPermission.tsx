@@ -46,7 +46,12 @@ export function ConversationPermission({
     <div className="wa-permission-control">
       <ActionMenu
         label={`会话运行权限：${selected.label}`}
-        icon={<selected.Icon aria-hidden="true" size={15} />}
+        icon={
+          <>
+            <selected.Icon aria-hidden="true" size={15} />
+            <span className="wa-r9-permission-label">{selected.label}</span>
+          </>
+        }
         disabled={disabled || saving}
         disabledDescription={disabledDescription}
       >

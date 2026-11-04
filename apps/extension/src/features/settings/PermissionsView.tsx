@@ -159,6 +159,7 @@ export function PermissionsView({
       aria-labelledby="capabilities-title"
       data-settings-section="capabilities"
       title="能力开关"
+      groupedChildren={sidepanel}
       heading={
         <header className="wa-section-heading">
           <WebAssistIcon name="puzzle" aria-hidden="true" />
@@ -166,193 +167,215 @@ export function PermissionsView({
         </header>
       }
     >
+      {sidepanel ? <h2 className="wa-set-group-title">能力开关</h2> : null}
       <div className="wa-capability-list">
-        <div className="wa-capability-group-title">执行与权限</div>
-        <SettingsField
-          label="工具执行模式"
-          id="wa-permissionsview-1"
-          optionsTag="div"
-          optionsClassName="wa-field wa-capability-mode"
-          help={<>按需确认只在提交、持久化写入和执行代码前确认；子代理与翻译始终只读。</>}
-        >
-          <SettingsSelect
-            id="wa-permissionsview-1"
-            ariaLabel="工具执行模式"
-            value={agent.executionMode}
-            options={[
-              { value: "guarded", label: "按需确认（推荐）" },
-              { value: "read_only", label: "只读" },
-              { value: "autonomous", label: "自动执行" },
-            ]}
-            onChange={(value) => {
-              const executionMode = value as AgentBehaviorSettings["executionMode"];
-              if (
-                executionMode === "autonomous" &&
-                !window.confirm(
-                  "自动执行模式会让主 Agent 在不逐项确认的情况下执行页面提交、持久化写入和代码工具。确认启用？",
-                )
-              ) {
-                return;
+        <section className="wa-capability-subgroup" aria-label="执行与权限">
+          <div className="wa-capability-group-title">执行与权限</div>
+          <div className="wa-capability-subgroup-card wa-set-group-box">
+            <SettingsField
+              label="工具执行模式"
+              id="wa-permissionsview-1"
+              optionsTag="div"
+              optionsClassName="wa-field wa-capability-mode"
+              help={<>按需确认只在提交、持久化写入和执行代码前确认；子代理与翻译始终只读。</>}
+            >
+              <SettingsSelect
+                id="wa-permissionsview-1"
+                ariaLabel="工具执行模式"
+                value={agent.executionMode}
+                options={[
+                  { value: "guarded", label: "按需确认（推荐）" },
+                  { value: "read_only", label: "只读" },
+                  { value: "autonomous", label: "自动执行" },
+                ]}
+                onChange={(value) => {
+                  const executionMode = value as AgentBehaviorSettings["executionMode"];
+                  if (
+                    executionMode === "autonomous" &&
+                    !window.confirm(
+                      "自动执行模式会让主 Agent 在不逐项确认的情况下执行页面提交、持久化写入和代码工具。确认启用？",
+                    )
+                  ) {
+                    return;
+                  }
+                  onAgentChange({ ...agent, executionMode });
+                }}
+              />
+            </SettingsField>
+            <CapabilityRow
+              id="wa-full-access"
+              label="完全访问权限"
+              description="允许主 Agent 自动执行页面提交、持久化写入、代码工具、Server 文件与命令等高风险操作；仍受硬性安全规则限制。"
+              checked={agent.fullAccessEnabled}
+              risk
+              onChange={(fullAccessEnabled) => {
+                if (
+                  fullAccessEnabled &&
+                  !window.confirm(
+                    "完全访问权限会让主 Agent 自动执行高风险操作，包括页面提交、持久化写入、代码工具、Server 文件与命令。确认启用？",
+                  )
+                ) {
+                  return;
+                }
+                onAgentChange({ ...agent, fullAccessEnabled });
+              }}
+            />
+            <small>
+              {sidepanel
+                ? "跟随全局且非只读时生效。"
+                : "只在本会话选择跟随全局、且全局不是只读时生效。本会话若选了自动执行，不会打开完全访问。"}
+            </small>
+            <SettingsField
+              label={sidepanel ? "请求通道" : "LLM 请求通道"}
+              id="wa-permissionsview-2"
+              optionsTag="div"
+              optionsClassName="wa-field wa-capability-mode wa-capability-transport"
+              advanced
+              help={
+                <>
+                  固定由扩展后台 fetch 发起，可在扩展 Service Worker DevTools Network 查看，不受页面
+                  CSP/SW 影响。
+                </>
               }
-              onAgentChange({ ...agent, executionMode });
-            }}
-          />
-        </SettingsField>
-        <CapabilityRow
-          id="wa-full-access"
-          label="完全访问权限"
-          description="允许主 Agent 自动执行页面提交、持久化写入、代码工具、Server 文件与命令等高风险操作；仍受硬性安全规则限制。"
-          checked={agent.fullAccessEnabled}
-          risk
-          onChange={(fullAccessEnabled) => {
-            if (
-              fullAccessEnabled &&
-              !window.confirm(
-                "完全访问权限会让主 Agent 自动执行高风险操作，包括页面提交、持久化写入、代码工具、Server 文件与命令。确认启用？",
-              )
-            ) {
-              return;
-            }
-            onAgentChange({ ...agent, fullAccessEnabled });
-          }}
-        />
-        <small>
-          {sidepanel
-            ? "跟随全局且非只读时生效。"
-            : "只在本会话选择跟随全局、且全局不是只读时生效。本会话若选了自动执行，不会打开完全访问。"}
-        </small>
-        <SettingsField
-          label={sidepanel ? "请求通道" : "LLM 请求通道"}
-          id="wa-permissionsview-2"
-          optionsTag="div"
-          optionsClassName="wa-field wa-capability-mode wa-capability-transport"
-          advanced
-          help={
-            <>
-              固定由扩展后台 fetch 发起，可在扩展 Service Worker DevTools Network 查看，不受页面
-              CSP/SW 影响。
-            </>
-          }
-        >
-          <SettingsSelect
-            id="wa-permissionsview-2"
-            ariaLabel="LLM 请求通道"
-            value="fetch"
-            options={[{ value: "fetch", label: "扩展后台 fetch（固定）" }]}
-            disabled
-            onChange={() => undefined}
-          />
-          <WebAssistIcon
-            className="wa-capability-transport-indicator"
-            name="pin"
-            aria-hidden="true"
-          />
-        </SettingsField>
-        <CapabilityRow
-          id="wa-dom-tools"
-          label="启用 DOM 编辑工具组"
-          code="add_element / remove_element / set_style / inject_css"
-          description="允许 Agent 改动页面结构"
-          checked={capabilities.domToolsEnabled}
-          advanced
-          onChange={(domToolsEnabled) => onCapabilitiesChange({ ...capabilities, domToolsEnabled })}
-        />
-        <CapabilityRow
-          id="wa-run-js"
-          label="启用 run_js 工具"
-          description={
-            !enhancedControlAvailability.available
-              ? (enhancedControlAvailability.reason ?? "请先在 Chrome 扩展详情允许用户脚本")
-              : "允许 Agent 执行任意页面 JS，能力强，请谨慎开启"
-          }
-          checked={permissions.enhancedControl.enabled}
-          disabled={!enhancedControlAvailability.available && !permissions.enhancedControl.enabled}
-          riskLite
-          advanced
-          onChange={(enabled) => onPermissionChange("enhancedControl", enabled)}
-        />
-        <div className="wa-capability-group-title">自动运行</div>
-        <CapabilityRow
-          id="wa-resume-pending"
-          label="刷新/重开后自动继续上次任务"
-          description="刷新页面或重新打开页面时，继续上一次未完成的任务（关闭时刷新后弹框确认）"
-          checked={agent.resumeInterruptedRuns}
-          onChange={(resumeInterruptedRuns) => onAgentChange({ ...agent, resumeInterruptedRuns })}
-        />
-        <CapabilityRow
-          id="wa-cross-tab-auto-run"
-          label="允许跨 Tab Agent 自动运行"
-          description="开启后任何页面均可自动派发任务到本页；普通未读通知不受影响。"
-          checked={agent.crossTabAutoRun}
-          riskLite
-          advanced
-          onChange={(crossTabAutoRun) => onAgentChange({ ...agent, crossTabAutoRun })}
-        />
-        <CapabilityRow
-          id="wa-auto-steer"
-          label="启用 Auto Steering"
-          description="对话停止时（错误/正常结束/轮数上限等，用户主动停止除外），对照任务目标分析停止原因，判断是否自动模拟用户继续推进任务（可能自动推进，请谨慎开启）"
-          checked={agent.autoSteering}
-          riskLite
-          onChange={(autoSteering) => onAgentChange({ ...agent, autoSteering })}
-        />
-        <CapabilityRow
-          id="wa-auto-steer-complete"
-          label="正常完成也判断"
-          description="默认关闭：对话正常结束时不做判断（省一次请求）。勾选后正常完成也会评估，用于发现「声称完成但实际未完成」的任务"
-          checked={agent.autoSteerOnComplete}
-          advanced
-          onChange={(autoSteerOnComplete) => onAgentChange({ ...agent, autoSteerOnComplete })}
-        />
-        <CapabilityRow
-          id="wa-reasoning-bank"
-          label="失败后自动总结经验"
-          description="请求因可迁移问题失败时，使用模型提炼一条受限经验并追加到长期记忆"
-          checked={agent.reasoningBankEnabled}
-          riskLite
-          advanced
-          onChange={(reasoningBankEnabled) => onAgentChange({ ...agent, reasoningBankEnabled })}
-        />
-        <div className="wa-capability-group-title">请求与显示</div>
-        <CapabilityRow
-          id="wa-usage-stats"
-          label="显示用量总览"
-          description="展示本次任务轮次、当前上下文、本次用量和上轮耗时；上下文前的 ~ 表示估算。"
-          checked={capabilities.showUsageStats}
-          onChange={(showUsageStats) => onCapabilitiesChange({ ...capabilities, showUsageStats })}
-        />
-        <CapabilityRow
-          id="wa-agent-operation-pointer"
-          label="显示 Agent 操作指针"
-          description="显示 Agent 点击、输入、拖拽等页面操作的鼠标路径；关闭后不影响页面操作，仅隐藏视觉反馈"
-          checked={capabilities.agentOperationPointerEnabled}
-          onChange={(agentOperationPointerEnabled) =>
-            onCapabilitiesChange({ ...capabilities, agentOperationPointerEnabled })
-          }
-        />
-        <SettingsField
-          label="操作演示节奏"
-          id="wa-permissionsview-3"
-          optionsTag="div"
-          optionsClassName="wa-field wa-capability-mode wa-capability-pointer-pace"
-          help={<>慢速演示会延长指针移动和结果停留，适合录屏或现场讲解。</>}
-        >
-          <SettingsSelect
-            id="wa-permissionsview-3"
-            ariaLabel="操作演示节奏"
-            value={capabilities.agentOperationPointerPace}
-            options={[
-              { value: "normal", label: "标准" },
-              { value: "demo", label: "慢速演示" },
-            ]}
-            onChange={(value) =>
-              onCapabilitiesChange({
-                ...capabilities,
-                agentOperationPointerPace: value as CapabilitySettings["agentOperationPointerPace"],
-              })
-            }
-          />
-        </SettingsField>
+            >
+              <SettingsSelect
+                id="wa-permissionsview-2"
+                ariaLabel="LLM 请求通道"
+                value="fetch"
+                options={[{ value: "fetch", label: "扩展后台 fetch（固定）" }]}
+                disabled
+                onChange={() => undefined}
+              />
+              <WebAssistIcon
+                className="wa-capability-transport-indicator"
+                name="pin"
+                aria-hidden="true"
+              />
+            </SettingsField>
+            <CapabilityRow
+              id="wa-dom-tools"
+              label="启用 DOM 编辑工具组"
+              code="add_element / remove_element / set_style / inject_css"
+              description="允许 Agent 改动页面结构"
+              checked={capabilities.domToolsEnabled}
+              advanced
+              onChange={(domToolsEnabled) =>
+                onCapabilitiesChange({ ...capabilities, domToolsEnabled })
+              }
+            />
+            <CapabilityRow
+              id="wa-run-js"
+              label="启用 run_js 工具"
+              description={
+                !enhancedControlAvailability.available
+                  ? `不可用原因：${enhancedControlAvailability.reason ?? "请先在 Chrome 扩展详情允许用户脚本"}`
+                  : "允许 Agent 执行任意页面 JS，能力强，请谨慎开启"
+              }
+              checked={permissions.enhancedControl.enabled}
+              disabled={
+                !enhancedControlAvailability.available && !permissions.enhancedControl.enabled
+              }
+              riskLite
+              advanced
+              onChange={(enabled) => onPermissionChange("enhancedControl", enabled)}
+            />
+          </div>
+        </section>
+        <section className="wa-capability-subgroup" aria-label="自动运行">
+          <div className="wa-capability-group-title">自动运行</div>
+          <div className="wa-capability-subgroup-card wa-set-group-box">
+            <CapabilityRow
+              id="wa-resume-pending"
+              label="刷新/重开后自动继续上次任务"
+              description="刷新页面或重新打开页面时，继续上一次未完成的任务（关闭时刷新后弹框确认）"
+              checked={agent.resumeInterruptedRuns}
+              onChange={(resumeInterruptedRuns) =>
+                onAgentChange({ ...agent, resumeInterruptedRuns })
+              }
+            />
+            <CapabilityRow
+              id="wa-cross-tab-auto-run"
+              label="允许跨 Tab Agent 自动运行"
+              description="开启后任何页面均可自动派发任务到本页；普通未读通知不受影响。"
+              checked={agent.crossTabAutoRun}
+              riskLite
+              advanced
+              onChange={(crossTabAutoRun) => onAgentChange({ ...agent, crossTabAutoRun })}
+            />
+            <CapabilityRow
+              id="wa-auto-steer"
+              label="启用 Auto Steering"
+              description="对话停止时（错误/正常结束/轮数上限等，用户主动停止除外），对照任务目标分析停止原因，判断是否自动模拟用户继续推进任务（可能自动推进，请谨慎开启）"
+              checked={agent.autoSteering}
+              riskLite
+              onChange={(autoSteering) => onAgentChange({ ...agent, autoSteering })}
+            />
+            <CapabilityRow
+              id="wa-auto-steer-complete"
+              label="正常完成也判断"
+              description="默认关闭：对话正常结束时不做判断（省一次请求）。勾选后正常完成也会评估，用于发现「声称完成但实际未完成」的任务"
+              checked={agent.autoSteerOnComplete}
+              advanced
+              onChange={(autoSteerOnComplete) => onAgentChange({ ...agent, autoSteerOnComplete })}
+            />
+            <CapabilityRow
+              id="wa-reasoning-bank"
+              label="失败后自动总结经验"
+              description="请求因可迁移问题失败时，使用模型提炼一条受限经验并追加到长期记忆"
+              checked={agent.reasoningBankEnabled}
+              riskLite
+              advanced
+              onChange={(reasoningBankEnabled) => onAgentChange({ ...agent, reasoningBankEnabled })}
+            />
+          </div>
+        </section>
+        <section className="wa-capability-subgroup" aria-label="请求与显示">
+          <div className="wa-capability-group-title">请求与显示</div>
+          <div className="wa-capability-subgroup-card wa-set-group-box">
+            <CapabilityRow
+              id="wa-usage-stats"
+              label="显示用量总览"
+              description="展示本次任务轮次、当前上下文、本次用量和上轮耗时；上下文前的 ~ 表示估算。"
+              checked={capabilities.showUsageStats}
+              onChange={(showUsageStats) =>
+                onCapabilitiesChange({ ...capabilities, showUsageStats })
+              }
+            />
+            <CapabilityRow
+              id="wa-agent-operation-pointer"
+              label="显示 Agent 操作指针"
+              description="显示 Agent 点击、输入、拖拽等页面操作的鼠标路径；关闭后不影响页面操作，仅隐藏视觉反馈"
+              checked={capabilities.agentOperationPointerEnabled}
+              onChange={(agentOperationPointerEnabled) =>
+                onCapabilitiesChange({ ...capabilities, agentOperationPointerEnabled })
+              }
+            />
+            <SettingsField
+              label="操作演示节奏"
+              id="wa-permissionsview-3"
+              optionsTag="div"
+              optionsClassName="wa-field wa-capability-mode wa-capability-pointer-pace"
+              help={<>慢速演示会延长指针移动和结果停留，适合录屏或现场讲解。</>}
+            >
+              <SettingsSelect
+                id="wa-permissionsview-3"
+                ariaLabel="操作演示节奏"
+                value={capabilities.agentOperationPointerPace}
+                options={[
+                  { value: "normal", label: "标准" },
+                  { value: "demo", label: "慢速演示" },
+                ]}
+                onChange={(value) =>
+                  onCapabilitiesChange({
+                    ...capabilities,
+                    agentOperationPointerPace:
+                      value as CapabilitySettings["agentOperationPointerPace"],
+                  })
+                }
+              />
+            </SettingsField>
+          </div>
+        </section>
       </div>
     </SettingsSection>
   );

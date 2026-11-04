@@ -33,8 +33,11 @@ test("WP8-B accessibility: all production buttons have an accessible name", () =
     // single stop control on the read-only progress row (+1), net -1.
     // R8 #15/#16 drops the ChatShell menu's duplicate 切换到迷你助手 and the mini bar's
     // 切换到完整面板 (the 展开为窗口 maximize button is the single exit), net -2.
-    351,
-    "Expected exactly 353 buttons across src and entrypoints",
+    // R9 adds the starter-template row selector, its “首屏预设模板” editor back button,
+    // the shared SettingsButton primitive, and SettingsSubHeader's named back button (+4).
+    // SidePanelButton adds one JSX button wrapper while ChatShell replaces one raw button (net 0).
+    355,
+    "Expected exactly 355 buttons across src and entrypoints",
   );
 });
 

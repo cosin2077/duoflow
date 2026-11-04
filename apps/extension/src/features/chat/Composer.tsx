@@ -556,6 +556,7 @@ function ComposerSession({
                 onClick={() => setResearchArmed((armed) => !armed)}
               >
                 <Telescope strokeWidth={1.75} aria-hidden="true" size={15} />
+                <span className="wa-r9-tool-label">深度调研</span>
               </button>
             </fieldset>
           )}

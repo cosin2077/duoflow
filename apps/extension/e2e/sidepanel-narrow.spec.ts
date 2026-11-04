@@ -73,62 +73,46 @@ test("native extension page keeps header, attachments, settings and tasks inside
   const panel = await extension.openExtensionPage("sidepanel.html");
   panel.setDefaultTimeout(10_000);
   await extension.page.bringToFront();
-  const nav = panel.getByRole("navigation", { name: "Web Assist 导航" });
   await expect(panel.getByRole("button", { name: "新建会话" })).toBeVisible();
   for (const width of [320, 360, 400, 480, 600]) {
     await panel.setViewportSize({ width, height: 820 });
     await assertViewport(panel);
     const geometry = await panel.evaluate(() => {
-      const nav = document
-        .querySelector("#root")
-        ?.shadowRoot?.querySelector(".wa-extension-nav")
-        ?.getBoundingClientRect();
       const header = document
         .querySelector("#root")
         ?.shadowRoot?.querySelector(".wa-chat-header")
         ?.getBoundingClientRect();
-      return {
-        height: (nav?.height ?? 999) + (header?.height ?? 999),
-        gap: (header?.top ?? 999) - (nav?.bottom ?? 0),
-      };
+      return { height: header?.height ?? 999 };
     });
-    expect(geometry.height).toBeLessThanOrEqual(80);
-    expect(geometry.gap).toBe(0);
-    const controls = await nav
-      .locator(":scope > button, .wa-header-actions > button, .wa-header-actions > div > button")
-      .evaluateAll((buttons) =>
-        buttons.map((button) => ({
+    expect(geometry.height).toBe(48);
+    const controls = await panel.locator(".wa-chat-header button").evaluateAll((buttons) =>
+      buttons
+        .map((button) => ({
           name: button.getAttribute("aria-label"),
-          width: button.getBoundingClientRect().width,
           height: button.getBoundingClientRect().height,
-          left: button.getBoundingClientRect().left,
-        })),
-      );
+        }))
+        .filter((button) => button.height > 0),
+    );
     await testInfo.attach(`header-${width}.json`, {
       body: Buffer.from(JSON.stringify(controls, null, 2)),
       contentType: "application/json",
     });
-    expect(controls).toHaveLength(7);
-    expect(controls.every((control) => control.width === 32 && control.height === 32)).toBe(true);
     expect(controls.map((control) => control.name)).toEqual([
-      "对话",
-      "打开设置",
-      "任务",
-      "源码",
+      "会话标题：打开历史与重命名",
       "新建会话",
-      "历史",
       "更多对话操作",
     ]);
-    expect(controls.map((control) => control.left)).toEqual(
-      controls.map((control) => control.left).sort((a, b) => a - b),
-    );
-    await nav.getByRole("button", { name: "打开设置" }).click();
+    expect(controls.every((control) => control.height === 32)).toBe(true);
+    await panel.getByRole("button", { name: "更多对话操作" }).click();
+    await panel.getByRole("menuitem", { name: "设置" }).click();
     await expect(panel.locator(".wa-settings-sidepanel")).toBeVisible();
     await assertViewport(panel);
-    await nav.getByRole("button", { name: "任务", exact: true }).click();
+    await panel.getByRole("button", { name: "返回对话" }).click();
+    await panel.getByRole("button", { name: "更多对话操作" }).click();
+    await panel.getByRole("menuitem", { name: "任务" }).click();
     await expect(panel.getByRole("heading", { name: "浏览器任务" })).toBeVisible();
     await assertViewport(panel);
-    await nav.getByRole("button", { name: "对话", exact: true }).click();
+    await panel.getByRole("button", { name: "返回对话" }).click();
   }
   await panel.locator('.wa-composer input[type="file"]').setInputFiles([
     {
@@ -160,7 +144,7 @@ test("native extension page keeps header, attachments, settings and tasks inside
   await panel.getByRole("button", { name: "移除附件 照片.png" }).click();
   await expect(panel.getByRole("img", { name: "照片.png" })).toHaveCount(0);
   await panel.getByRole("button", { name: "会话标题：打开历史与重命名" }).click();
-  await expect(panel.getByRole("dialog", { name: "工作台" })).toBeVisible();
+  await expect(panel.getByRole("dialog", { name: "历史会话" })).toBeVisible();
   for (const width of [320, 360, 400, 480, 600]) {
     await panel.setViewportSize({ width, height: 820 });
     await assertViewport(panel);
@@ -170,9 +154,9 @@ test("native extension page keeps header, attachments, settings and tasks inside
     );
     const bounds = await popover.boundingBox();
     expect(bounds?.x).toBeGreaterThanOrEqual(0);
-    expect(bounds && Math.round(bounds.x + bounds.width)).toBe(width - 8);
+    expect(bounds && Math.round(bounds.x + bounds.width)).toBe(width);
   }
-  await panel.getByRole("button", { name: "关闭工作台" }).click();
+  await panel.keyboard.press("Escape");
   const removers = panel.getByRole("button", { name: /^移除附件 /u });
   while (await removers.count()) {
     const before = await removers.count();
@@ -210,10 +194,8 @@ test("320px configured API Key placeholder is fully readable", async ({
   await extension.configureProvider(providerServer.primaryUrl);
   const panel = await extension.openExtensionPage("sidepanel.html");
   await panel.setViewportSize({ width: 320, height: 820 });
-  await panel
-    .getByRole("navigation", { name: "Web Assist 导航" })
-    .getByRole("button", { name: "打开设置", exact: true })
-    .click();
+  await panel.getByRole("button", { name: "更多对话操作" }).click();
+  await panel.getByRole("menuitem", { name: "设置" }).click();
   const key = panel.locator("#wa-provider-api-key");
   await expect(key).toBeVisible();
   const metrics = await key.evaluate((input: HTMLInputElement) => {
