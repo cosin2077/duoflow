@@ -67,19 +67,33 @@ export function SidePanelSettingsLayout({
   useEffect(() => {
     const node = tabs.current;
     if (!node || searching) return;
-    const measure = () =>
+    const revealActive = () => {
+      const active = node.querySelector<HTMLElement>('[aria-current="page"]');
+      if (!active) return;
+      const left = active.offsetLeft;
+      const right = left + active.offsetWidth;
+      if (left < node.scrollLeft) node.scrollLeft = left;
+      else if (right > node.scrollLeft + node.clientWidth)
+        node.scrollLeft = right - node.clientWidth;
+    };
+    const updateEdges = () => {
       setEdges({
         overflow: node.scrollWidth > node.clientWidth + 1,
         left: node.scrollLeft > 1,
         right: node.scrollLeft + node.clientWidth < node.scrollWidth - 1,
       });
+    };
+    const measure = () => {
+      revealActive();
+      updateEdges();
+    };
     measure();
-    node.addEventListener("scroll", measure);
+    node.addEventListener("scroll", updateEdges);
     const observer =
       typeof ResizeObserver === "undefined" ? undefined : new ResizeObserver(measure);
     observer?.observe(node);
     return () => {
-      node.removeEventListener("scroll", measure);
+      node.removeEventListener("scroll", updateEdges);
       observer?.disconnect();
     };
   }, [searching]);
