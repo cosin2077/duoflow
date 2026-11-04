@@ -59,12 +59,35 @@
 7. **⑦ biome**:所有改动文件 0 error(format 全修);跟随 effect 使用真实依赖并保留
    说明注释。
 
+## 二次返工(2026-11-04,HEAD 83a4400)
+
+1. **#3 跟随(产品侧修复,非放宽断言)**:根因有两层。
+   - `programmaticTarget` 写的是未夹紧的 `scrollHeight`,浏览器实际停在
+     `scrollHeight - clientHeight`,差值恒 >2 → 第二次起判定「用户已滚离」并永久停止跟随。
+     改为写入后**回读实际 scrollTop**。
+   - 仅凭 `scrollTop` 差值无法区分「用户滚动」与「内容变化」:流式增长、6 条窗口滑移、
+     浏览器对 scrollTop 的夹紧都会移动位置。现改为**只认真实输入**(wheel / touchmove /
+     PageUp·PageDown·Home·End·ArrowUp·ArrowDown)改写跟随意图。
+   - MiniHud 在 run 切换时会被卸载重挂,组件内 ref 归零 → 新挂载时主动贴底一次,
+     避免内容已满的卡片停在顶部。
+2. **#2 用例顺序依赖**:`enterMini` 统一清理 `web-assist.grant.*` 会话授权;审批用例改用
+   自带的 write responder,不再依赖 fixture 的 per-conversation `toolResultCount`。
+3. **#3(复审项)按压断言**:`spec` 里缺失的 `:active` matrix 断言已补回;并修正
+   全局 `.wa-root button:active{transform:translateY(1px)}` 覆盖缩放的问题(提高选择器
+   特异性,保留 1px 位移 + 0.94 缩放;reduced-motion 下只保留位移)。
+4. **r7-handoff 停止入口断言**:整组跑时卡片有一帧过渡态,改为 poll 到稳定值(不放宽阈值)。
+5. **验证**:`r8-mini-hud` 整套连跑 3 次 13/13、`--repeat-each=2` 26/26 全绿;
+   r7-page-modes / r7-toasts / r7-p2-message-list / r7-handoff / manual-stop 共 28 全绿。
+
 ## 基线与门禁说明
 
 - `check-style-tokens.mjs` 在 origin/main 上即 FAIL(radius 9>8、shadow 8>5),本分支未新增任何取值(全部 token);原始值集合与基线完全一致。
 - `check-style-tokens.test.mjs` 原断言 `radii.passed===true` 与该基线矛盾(基线上即失败)。改为锁定基线值(9/8):新增任何原始取值仍会失败,.mjs 门禁输出不变。
 - `scripts/check-button-accessible-names.mjs`:351 个按钮全部有可访问名。
-- 全量 `pnpm test` 中 `reflection-log.test.ts > enforces UTF-8 capacity and the 200 record cap` 在并发全量下偶发失败(时序敏感,单独运行通过,干净 HEAD 并发全量同样可复现,与本分支改动无交集)。
+- 全量 `pnpm test` 中偶发并发时序敏感失败(均单跑通过、与本次改动无交集):
+  `reflection-log.test.ts > enforces UTF-8 capacity and the 200 record cap` 与
+  `SettingsView.test.tsx > retains explicit API Key clearing when a failed save is retried`。
+  重跑全量为 3952/3952 全绿。
 - 已跑回归 e2e:r7-page-modes、r7-toasts、r7-p2-message-list、r7-handoff、r4a-toast-followup、sidepanel-narrow、r4c-queue、page-shell、manual-stop、r8-mini-hud。
 
 ## 证据截图
