@@ -776,20 +776,6 @@ export function ChatShell({
         >
           <WebAssistIcon name="archive" aria-hidden="true" />
         </button>
-        {onSwitchToMiniHud ? (
-          <button
-            type="button"
-            className="wa-header-button"
-            aria-label="切换到迷你助手"
-            title="切换到迷你助手"
-            onClick={() => {
-              setLibraryCloseRequest((current) => current + 1);
-              onSwitchToMiniHud();
-            }}
-          >
-            <WebAssistIcon name="sparkles" aria-hidden="true" />
-          </button>
-        ) : null}
         {!sidepanel ? (
           <button
             type="button"

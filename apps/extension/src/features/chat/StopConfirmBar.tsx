@@ -83,7 +83,7 @@ export function StopConfirmBar({
       </div>
       <div className="wa-stop-confirm-actions">
         <button type="button" onClick={onCancel}>
-          保留输入
+          继续运行
         </button>
         <button type="button" className="is-danger" data-stop-confirm onClick={onConfirm}>
           确认停止
