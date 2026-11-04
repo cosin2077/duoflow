@@ -1,5 +1,5 @@
 import type { CanonicalMessage } from "@web-assist/contracts";
-import { ChevronDown, ChevronUp, Maximize2, PanelRight, Settings2, Square } from "lucide-react";
+import { ChevronDown, ChevronUp, Maximize2, Settings2, Square } from "lucide-react";
 import {
   type CSSProperties,
   memo,
@@ -44,6 +44,10 @@ function viewportSize() {
   return { width: window.innerWidth, height: window.innerHeight };
 }
 
+/** Direction keys nudge the saved position; Shift widens the step (R8 #11 keyboard dragging). */
+const DRAG_KEY_STEP = 8;
+const DRAG_KEY_LARGE_STEP = 32;
+
 export interface MiniHudProps {
   exiting?: boolean | undefined;
   messages: readonly CanonicalMessage[];
@@ -60,6 +64,8 @@ export interface MiniHudProps {
   /** 只有显式 false 才是未配置；undefined 表示仍在加载，不得显示引导或锁输入。 */
   providerNotConfigured?: boolean | undefined;
   error?: string | undefined;
+  /** 运行中已排队等待发送的补充指令数（R8 #9 运行可见性）。 */
+  queuedCount?: number | undefined;
   onDraftChange(text: string): void;
   onSubmit(): void;
   onStop(): void;
@@ -82,6 +88,7 @@ export function MiniHud({
   approvalPending,
   providerNotConfigured,
   error,
+  queuedCount,
   onDraftChange,
   onSubmit,
   onStop,
@@ -90,9 +97,13 @@ export function MiniHud({
   onExpandForApproval,
   onOpenSettings,
 }: MiniHudProps) {
+  // R8 #7: 审批等待时强制展开答案卡，普通折叠操作不影响保存的偏好。
+  const forceExpanded = approvalPending;
   const [localExpanded, setLocalExpanded] = useState(true);
-  const expanded = savedExpanded ?? localExpanded;
+  const savedOrLocal = savedExpanded ?? localExpanded;
+  const expanded = forceExpanded || savedOrLocal;
   const [dragPosition, setDragPosition] = useState<MiniHudPosition | null>(null);
+  const [dragging, setDragging] = useState(false);
   const dragRef = useRef<
     { id: number; x: number; y: number; initial: MiniHudPosition } | undefined
   >(undefined);
@@ -149,6 +160,18 @@ export function MiniHud({
     if (inputRef.current) resizeComposerTextarea(inputRef.current);
   }, [draft]);
 
+  // R8 #4: 多行草稿时输入条从胶囊切换为圆角卡片，首行不被裁切。
+  const multiline = (() => {
+    const input = inputRef.current;
+    if (!input) return false;
+    return input.scrollHeight > input.clientHeight + 1 || draft.includes("\n");
+  })();
+  const [multilineVisual, setMultilineVisual] = useState(false);
+  useLayoutEffect(() => {
+    // 布局计算发生在 paint 前：用 effect 把结果同步成渲染属性，避免读取陈旧布局。
+    setMultilineVisual(multiline);
+  });
+
   // WA-061: 避让当前网页上获得焦点的输入框
   useEffect(() => {
     if (!expanded) return;
@@ -203,6 +226,14 @@ export function MiniHud({
     return () => observer.disconnect();
   }, []);
 
+  // R8 #3: 新结论到达时，若用户本来就读到接近底部（距底 < 40px），跟随滚动；否则保持位置。
+  useLayoutEffect(() => {
+    const scroller = answerRef.current;
+    if (!scroller || !expanded) return;
+    const gap = scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight;
+    if (gap < 40) scroller.scrollTop = scroller.scrollHeight;
+  }, [entries, expanded]);
+
   const defaultPosition = {
     left: Math.max(MINI_VIEWPORT_MARGIN, viewport.width - answerWidth - MINI_VIEWPORT_MARGIN),
     bottom: MINI_VIEWPORT_MARGIN,
@@ -223,11 +254,35 @@ export function MiniHud({
   const hasAnswer =
     entries.length > 0 || Boolean(providerNotConfigured || approvalPending || error);
   const toggleExpanded = () => {
-    const next = !expanded;
+    if (forceExpanded) return;
+    const next = !savedOrLocal;
     setLocalExpanded(next);
     onExpandedChange?.(next);
     setUnseen(false);
   };
+  const applyKeyNudge = (delta: { left: number; bottom: number }) => {
+    const base = dragPosition ?? currentPosition;
+    const next = clampMiniPosition(
+      { left: base.left + delta.left, bottom: base.bottom + delta.bottom },
+      viewport,
+      answerWidth,
+      composerHeight,
+    );
+    setDragPosition(next);
+    onPositionChange?.(next);
+  };
+
+  // 答案卡占用的视口高度（含与输入条之间的间隙），供 toast 容器避让。
+  const answerOccupies =
+    expanded && hasAnswer && !anchor.below
+      ? Math.min(viewport.height, anchor.top + answerHeight)
+      : 0;
+  useEffect(() => {
+    const host = document.querySelector<HTMLElement>("[data-web-assist-root]");
+    const container = host?.shadowRoot?.querySelector<HTMLElement>(".wa-page-toasts");
+    if (!container) return;
+    container.style.setProperty("--wa-mini-hud-occupies", `${answerOccupies}px`);
+  });
 
   return (
     <div
@@ -236,6 +291,7 @@ export function MiniHud({
       inert={exiting}
       style={{ "--mini-hud-width": `${answerWidth}px` } as CSSProperties}
       {...(running ? { "data-running": "" } : {})}
+      {...(dragging ? { "data-dragging": "" } : {})}
     >
       <style>{styles}</style>
       <div
@@ -245,6 +301,7 @@ export function MiniHud({
         aria-label="迷你助手"
         aria-live="polite"
         hidden={!expanded || !hasAnswer}
+        data-below={anchor.below || undefined}
         style={expanded && hasAnswer ? { left: anchor.left, top: anchor.top } : undefined}
       >
         {entries.map((entry) => (
@@ -252,6 +309,7 @@ export function MiniHud({
             <MiniEntryContent entry={entry} />
           </div>
         ))}
+        {running ? <div className="mini-typing" aria-hidden="true"><i /><i /><i /></div> : null}
         {providerNotConfigured ? (
           <div className="mini-entry mini-notice" role="status">
             <strong>{PROVIDER_ONBOARDING_TITLE}。</strong>
@@ -262,14 +320,14 @@ export function MiniHud({
           </div>
         ) : null}
         {approvalPending ? (
-          <div className="mini-entry mini-notice" role="status">
+          <div className="mini-entry mini-notice" data-level="warning" role="status">
             有操作等待确认。
             <button
               type="button"
-              className="mini-link"
+              className="mini-approve"
               onClick={onExpandForApproval ?? onExpandPanel}
             >
-              打开完整面板
+              去审批
             </button>
           </div>
         ) : null}
@@ -278,11 +336,17 @@ export function MiniHud({
             {error}
           </div>
         ) : null}
+        {running && (queuedCount ?? 0) > 0 ? (
+          <div className="mini-queued" role="status">
+            排队中 · {queuedCount} 条
+          </div>
+        ) : null}
       </div>
       <div
         ref={composerRef}
         className="mini-composer"
         data-locked={stop.open || undefined}
+        data-multiline={multilineVisual || undefined}
         style={{ left: currentPosition.left, bottom: currentPosition.bottom, transform: "none" }}
       >
         {stop.open ? (
@@ -301,15 +365,21 @@ export function MiniHud({
           onClick={toggleExpanded}
         >
           {expanded ? <ChevronDown size={16} /> : <ChevronUp size={16} />}
-          <span className="mini-collapse-dot" data-testid="mini-collapse-dot" hidden={!unseen} />
+          <span
+            className="mini-collapse-dot"
+            data-testid="mini-collapse-dot"
+            data-level={approvalPending ? "warning" : undefined}
+            hidden={!unseen && !approvalPending}
+          />
         </button>
         <button
           type="button"
           className="mini-drag"
           aria-label="拖动迷你助手"
-          title="拖动调整位置，双击复位"
+          title="拖动调整位置，双击复位，方向键微调"
           onPointerDown={(event) => {
             if (event.button !== 0) return;
+            setDragging(true);
             dragRef.current = {
               id: event.pointerId,
               x: event.clientX,
@@ -337,6 +407,7 @@ export function MiniHud({
             const drag = dragRef.current;
             if (!drag || drag.id !== event.pointerId) return;
             dragRef.current = undefined;
+            setDragging(false);
             const next = clampMiniPosition(
               {
                 left: drag.initial.left + event.clientX - drag.x,
@@ -352,18 +423,44 @@ export function MiniHud({
           }}
           onPointerCancel={() => {
             dragRef.current = undefined;
+            setDragging(false);
             setDragPosition(null);
           }}
           onDoubleClick={() => {
             setDragPosition(null);
             onPositionChange?.(null);
           }}
+          onKeyDown={(event) => {
+            const step = event.shiftKey ? DRAG_KEY_LARGE_STEP : DRAG_KEY_STEP;
+            const moves: Record<string, { left: number; bottom: number }> = {
+              ArrowLeft: { left: -step, bottom: 0 },
+              ArrowRight: { left: step, bottom: 0 },
+              ArrowUp: { left: 0, bottom: step },
+              ArrowDown: { left: 0, bottom: -step },
+            };
+            const delta = moves[event.key];
+            if (!delta) return;
+            event.preventDefault();
+            event.stopPropagation();
+            applyKeyNudge(delta);
+          }}
         >
-          ⋮⋮
+          <svg
+            className="mini-grip"
+            viewBox="0 0 10 16"
+            width={10}
+            height={16}
+            aria-hidden="true"
+            focusable="false"
+          >
+            {[2, 6, 10, 14].map((y) =>
+              [3, 7].map((x) => <circle key={`${x}-${y}`} cx={x} cy={y} r={1.2} />),
+            )}
+          </svg>
         </button>
         {providerNotConfigured ? (
           <>
-            <span className="mini-provider-prompt">连接模型后即可开始</span>
+            <span className="mini-provider-prompt">{PROVIDER_ONBOARDING_TITLE}</span>
             <button type="button" className="mini-connect" onClick={() => onOpenSettings?.()}>
               {PROVIDER_ONBOARDING_ACTION}
             </button>
@@ -376,6 +473,7 @@ export function MiniHud({
             aria-label="给 Agent 的指令"
             rows={1}
             value={draft}
+            placeholder="让 Agent 帮你操作这个页面…"
             onChange={(event) => onDraftChange(event.currentTarget.value)}
             onKeyDown={(event) => {
               // 与 Composer 一致：输入法选词回车不触发发送。
@@ -394,14 +492,14 @@ export function MiniHud({
         )}
         <button
           type="button"
-          className="mini-action"
+          className="mini-action mini-stop"
           aria-label="停止任务"
           title="停止任务"
           hidden={!running}
           disabled={stopping || stop.open}
           onClick={stop.request}
         >
-          <Square size={14} />
+          <Square size={14} fill="currentColor" strokeWidth={0} />
         </button>
         <button
           type="button"
@@ -412,21 +510,12 @@ export function MiniHud({
         >
           <Settings2 size={15} />
         </button>
-        <button
-          type="button"
-          className="mini-action mini-panel"
-          aria-label="切换到完整面板"
-          title="切换到完整面板"
-          onClick={onExpandPanel}
-        >
-          <PanelRight size={14} />
-        </button>
         {onMaximizePanel ? (
           <button
             type="button"
             className="mini-action mini-maximize"
-            aria-label="最大化对话面板"
-            title="页面最大化"
+            aria-label="展开为窗口"
+            title="展开为窗口"
             onClick={onMaximizePanel}
           >
             <Maximize2 size={14} />
