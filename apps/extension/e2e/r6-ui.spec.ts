@@ -226,7 +226,7 @@ for (const { width, dark } of [
     expect(layout.secondRow).toBe(width !== 600);
     expect(layout.width).toBe((await panel.locator(".wa-composer-card").boundingBox())!.width);
     await screenshot(panel, `${prefix}-stop`);
-    await bar.getByRole("button", { name: "保留输入" }).click();
+    await bar.getByRole("button", { name: "继续运行" }).click();
     await expect(input).toHaveValue("/stop");
     await expect(input).toBeFocused();
     await input.press("Enter");

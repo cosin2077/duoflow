@@ -4185,7 +4185,7 @@ describe("PageAgentApp agent workflow", () => {
       />,
     );
     const user = userEvent.setup();
-    await user.click(await screen.findByRole("button", { name: "切换到完整面板" }));
+    await user.click(await screen.findByRole("button", { name: "展开为窗口" }));
     await waitFor(() => expect(document.querySelector(".wa-page-panel")).not.toBeNull());
     await waitFor(() => expect(document.querySelector("[data-mini-hud]")).toBeNull());
     expect(settingsSource.patch).toHaveBeenCalledWith({
@@ -4223,7 +4223,7 @@ describe("PageAgentApp agent workflow", () => {
         settingsSource={settingsSource}
       />,
     );
-    await userEvent.setup().click(await screen.findByRole("button", { name: "切换到完整面板" }));
+    await userEvent.setup().click(await screen.findByRole("button", { name: "展开为窗口" }));
     await waitFor(() => expect(document.querySelector(".wa-page-panel")).not.toBeNull());
     await waitFor(() => expect(extensionSource.readiness.mock.calls.length).toBeGreaterThan(1));
     mode = "mini";
@@ -4259,11 +4259,13 @@ describe("PageAgentApp agent workflow", () => {
       />,
     );
     const user = userEvent.setup();
-    await user.click(await screen.findByRole("button", { name: "切换到完整面板" }));
-    await user.click(await screen.findByRole("button", { name: "最大化对话面板" }));
+    // R8 #16: the mini bar's single exit is 展开为窗口 (plain window mode); clicking twice
+    // races two window saves instead of a maximize overtake — the same uiModeSaveSeq guard.
+    await user.click(await screen.findByRole("button", { name: "展开为窗口" }));
+    await user.click(await screen.findByRole("button", { name: "展开为窗口" }));
     expect(settingsSource.patch).toHaveBeenLastCalledWith({
       agent: { uiMode: "full" },
-      pageLayout: { pageAgentPanelMode: "max" },
+      pageLayout: { pageAgentPanelMode: "window" },
     });
     mode = "full";
     await act(async () => {
@@ -4331,7 +4333,10 @@ describe("PageAgentApp agent workflow", () => {
     const settingsSnapshot = publicSettingsSnapshot();
     const settingsSource = {
       load: vi.fn(async () => settingsSnapshot),
-      patch: vi.fn(async () => settingsSnapshot),
+      patch: vi.fn(async () => {
+        mode = "full";
+        return settingsSnapshot;
+      }),
       openTrustedSettings: vi.fn(async () => undefined),
     };
     const extensionSource = {
@@ -4346,7 +4351,7 @@ describe("PageAgentApp agent workflow", () => {
     );
     const user = userEvent.setup();
     // Fresh window: the panel has not been shown yet, so the entrance move is still allowed.
-    await user.click(await screen.findByRole("button", { name: "切换到完整面板" }));
+    await user.click(await screen.findByRole("button", { name: "展开为窗口" }));
     const panel = await waitFor(() => {
       const node = document.querySelector(".wa-page-panel");
       expect(node).not.toBeNull();
@@ -4406,7 +4411,7 @@ describe("PageAgentApp agent workflow", () => {
       />,
     );
     const user = userEvent.setup();
-    await user.click(await screen.findByRole("button", { name: "打开完整面板" }));
+    await user.click(await screen.findByRole("button", { name: "去审批" }));
     await waitFor(() => expect(document.querySelector(".wa-page-panel")).not.toBeNull());
     expect(document.querySelector("[data-mini-hud]")).toBeNull();
     expect(settingsSource.patch).not.toHaveBeenCalledWith(

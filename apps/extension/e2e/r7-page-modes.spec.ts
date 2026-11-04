@@ -243,14 +243,14 @@ test("mini, window and page maximum keep the same conversation, draft and readin
   await panel.getByRole("button", { name: "最小化为迷你条" }).click();
   const mini = page.locator(".mini-composer");
   await expect(mini.getByRole("textbox", { name: "给 Agent 的指令" })).toHaveValue("保留这份草稿");
-  await expect(mini.getByRole("button", { name: "切换到完整面板" }).locator("svg")).toHaveClass(
-    /lucide-panel-right/,
-  );
-  await mini.getByRole("button", { name: "最大化对话面板" }).click();
-  await expect.poll(() => rect(panel)).toEqual([8, 8, 1424, 884]);
+  // R8 #16: the mini bar exits via 展开为窗口, landing in plain window mode.
+  const exitButton = mini.getByRole("button", { name: "展开为窗口" });
+  await expect(exitButton.locator("svg")).toHaveClass(/lucide-maximize-2/);
+  await exitButton.click();
+  await expect.poll(() => rect(panel)).toEqual([12, 12, 420, 600]);
   await expect(composer).toHaveValue("保留这份草稿");
   await panel.getByRole("button", { name: "最小化为迷你条" }).click();
-  await mini.getByRole("button", { name: "切换到完整面板" }).click();
+  await mini.getByRole("button", { name: "展开为窗口" }).click();
   await expect.poll(() => rect(panel)).toEqual([12, 12, 420, 600]);
   // Surface switches run on an already mounted panel: opacity must stay high across max ->
   // restore, i.e. the 260ms `wa-panel-enter` move never replays.
@@ -315,7 +315,8 @@ for (const width of [320, 360, 600]) {
       await panel.getByRole("button", { name: "最小化为迷你条" }).click();
       const mini = page.locator(".mini-composer");
       await expect(mini).toBeVisible();
-      for (const name of ["切换到完整面板", "最大化对话面板"]) {
+      // R8 #16: 展开为窗口 is the single panel exit; its icon must stay optically centered.
+      for (const name of ["展开为窗口"]) {
         const button = mini.getByRole("button", { name });
         const [buttonBox, iconBox] = await Promise.all([
           button.boundingBox(),
@@ -339,7 +340,7 @@ for (const width of [320, 360, 600]) {
         44,
       ]);
       await capture(page, `mini-${width}-${colorScheme}`);
-      await mini.getByRole("button", { name: "切换到完整面板" }).click();
+      await mini.getByRole("button", { name: "展开为窗口" }).click();
     }
   });
 }
