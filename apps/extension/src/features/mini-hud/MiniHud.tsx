@@ -285,8 +285,39 @@ export function MiniHud({
     container.style.setProperty("--wa-mini-hud-occupies", `${answerOccupies}px`);
   });
 
+  // R8 #11: Esc 在迷你条内部持有焦点且答案卡展开时折叠答案卡。Shadow DOM 的键盘事件
+  // 目标必须取 composedPath()[0]，且输入法组合态不得触发；不拦截，页面快捷键照常工作。
+  const hudRootRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const root = hudRootRef.current;
+    if (!root) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== "Escape" || event.defaultPrevented) return;
+      if (event.isComposing || event.keyCode === 229) return;
+      const view = root.ownerDocument.defaultView;
+      if (!view) return;
+      const target = event.composedPath()[0];
+      if (!(target instanceof view.Element)) return;
+      if (!root.contains(target)) return;
+      const active = root.ownerDocument.activeElement;
+      if (!(active instanceof view.Node) || !root.contains(active)) return;
+      // 展开才折叠；提交确认条打开时 Esc 归它管（useManagedDialog）。
+      if (stop.open) return;
+      if (savedOrLocal && !forceExpanded) {
+        event.stopPropagation();
+        toggleExpandedRef.current();
+      }
+    };
+    root.addEventListener("keydown", onKeyDown);
+    return () => root.removeEventListener("keydown", onKeyDown);
+  }, [stop.open, savedOrLocal, forceExpanded]);
+  // 事件监听经 ref 调用最新回调，避免为闭包重新挂监听。
+  const toggleExpandedRef = useRef<() => void>(() => undefined);
+  toggleExpandedRef.current = toggleExpanded;
+
   return (
     <div
+      ref={hudRootRef}
       data-mini-hud=""
       data-exiting={exiting || undefined}
       inert={exiting}
