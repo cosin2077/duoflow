@@ -43,7 +43,7 @@ async function openSettings(panel: Page) {
   await panel.getByRole("menuitem", { name: "设置", exact: true }).click();
 }
 
-for (const width of [360, 320, 600]) {
+for (const width of [320, 360, 400]) {
   test(`approved settings layout ${width}px`, async ({ extension, providerServer }, testInfo) => {
     test.setTimeout(90_000);
     await mkdir(shots, { recursive: true });
@@ -70,12 +70,13 @@ for (const width of [360, 320, 600]) {
       });
     };
     await extension.page.bringToFront();
-    await resize(width === 600 ? 1170 : 1188);
+    await resize(1188);
     await openSettings(panel);
     await expect(panel.locator(".wa-set-top")).toBeVisible();
     await expect(panel.locator('.wa-site-toggle[data-site-key="model"]')).toBeEnabled();
     await panel.bringToFront();
-    expect((await panel.locator(".wa-set-top").boundingBox())?.height).toBe(38);
+    // 32px capsules sit in a 40px category strip with vertical inset.
+    expect((await panel.locator(".wa-set-top").boundingBox())?.height).toBe(40);
     await panel.getByRole("combobox", { name: "搜索服务" }).click();
     await panel.getByRole("option", { name: "Tavily", exact: true }).click();
     const key = panel.getByRole("textbox", { name: "主模型", exact: true });
@@ -94,12 +95,12 @@ for (const width of [360, 320, 600]) {
     await key.focus();
     await key.press("Tab");
     await expect(scope).toBeFocused();
-    await expect(scope.locator(".wa-set-scope-label")).toBeVisible();
+    await expect(scope).toHaveAccessibleName("此配置仅本站生效：主模型");
     await scope.click();
     const apiKey = panel.locator("#wa-provider-api-key");
     await apiKey.fill("sk-proj-xxxxxxxxxxxx");
     await apiKey.focus();
-    await expect(apiKey).toHaveCSS("background-color", "rgb(255, 255, 255)");
+    await expect(apiKey).toHaveCSS("background-color", "rgb(243, 244, 248)");
     const fieldMetrics = await apiKey.evaluate((node) => {
       const style = getComputedStyle(node);
       const label = node.closest(".wa-set-field")?.querySelector(".wa-set-field-head > label");
@@ -118,7 +119,7 @@ for (const width of [360, 320, 600]) {
     expect(fieldMetrics.letterSpacing).toBe("2px");
     expect(fieldMetrics.height).toBe(40);
     expect(fieldMetrics.radius).toBe("10px");
-    expect(fieldMetrics.background).toBe("rgb(255, 255, 255)");
+    expect(fieldMetrics.background).toBe("rgb(243, 244, 248)");
     expect(fieldMetrics.outline).not.toBe("none");
     const metrics = await panel.locator(".wa-set-top").evaluate((top) => {
       const root = top.getRootNode() as ShadowRoot;
@@ -222,7 +223,55 @@ test("all category controls use group boxes; reviewed pages fit three widths", a
     });
     await writeFile(`${shots}/${name}.png`, Buffer.from(shot.data, "base64"));
   };
-  for (const width of [360, 320, 600]) {
+  const captureCompleteCategory = async (name: string) => {
+    const sidepanel = panel.locator(".wa-settings-sidepanel");
+    await sidepanel.evaluate((root) => {
+      const scroll = root.querySelector<HTMLElement>(".wa-set-scroll");
+      const layout = root.querySelector<HTMLElement>(".wa-set-layout");
+      const card = root.querySelector<HTMLElement>(".wa-settings-card");
+      if (!scroll || !layout || !card) throw new Error("Missing settings screenshot surface");
+      const ancestors: HTMLElement[] = [];
+      let ancestor: HTMLElement | null = root;
+      while (ancestor) {
+        ancestors.push(ancestor);
+        ancestor = ancestor.parentElement;
+      }
+      for (const node of [...ancestors, card, layout, scroll]) {
+        node.dataset.r9ScreenshotStyle = node.style.cssText;
+        node.style.setProperty("height", "auto");
+        node.style.setProperty("max-height", "none");
+        node.style.setProperty("min-height", "max-content");
+        node.style.setProperty("flex", "none");
+        node.style.setProperty("overflow", "visible");
+      }
+    });
+    await panel.screenshot({
+      path: `../../docs/reviews/r9-sidepanel/${name}.png`,
+      fullPage: true,
+    });
+    await sidepanel.evaluate((root) => {
+      const ancestors: HTMLElement[] = [];
+      let ancestor: HTMLElement | null = root;
+      while (ancestor) {
+        ancestors.push(ancestor);
+        ancestor = ancestor.parentElement;
+      }
+      const nodes = [
+        ...ancestors,
+        root.querySelector<HTMLElement>(".wa-settings-card"),
+        root.querySelector<HTMLElement>(".wa-set-layout"),
+        root.querySelector<HTMLElement>(".wa-set-scroll"),
+      ];
+      for (const node of nodes) {
+        if (!node) continue;
+        if (node.dataset.r9ScreenshotStyle === undefined) continue;
+        node.style.cssText = node.dataset.r9ScreenshotStyle;
+        delete node.dataset.r9ScreenshotStyle;
+      }
+    });
+  };
+  await mkdir("docs/reviews/r9-sidepanel", { recursive: true });
+  for (const width of [320, 360, 400]) {
     await panel.setViewportSize({ width, height: 960 });
     await cdp.send("Emulation.setDeviceMetricsOverride", {
       width,
@@ -266,7 +315,20 @@ test("all category controls use group boxes; reviewed pages fit three widths", a
           overflow: [...body.querySelectorAll<HTMLElement>("*")]
             .filter(visible)
             .filter((node) => node.getBoundingClientRect().right > innerWidth + 1)
-            .map((node) => node.className),
+            .map((node) => {
+              const rect = node.getBoundingClientRect();
+              return {
+                className: node.className,
+                left: Math.round(rect.left),
+                right: Math.round(rect.right),
+                width: Math.round(rect.width),
+                text: node.textContent?.trim().slice(0, 40),
+                section:
+                  node.closest<HTMLElement>("[data-settings-section]")?.dataset.settingsSection,
+                category: node.closest<HTMLElement>("[data-settings-category]")?.dataset
+                  .settingsCategory,
+              };
+            }),
         };
       });
       expect(structure.duplicateTitles).toEqual([]);
@@ -283,7 +345,41 @@ test("all category controls use group boxes; reviewed pages fit three widths", a
       }
       expect(structure.ungrouped).toEqual([]);
       expect(structure.legacyFields).toEqual([]);
-      expect(structure.overflow).toEqual([]);
+      expect(structure.overflow, `${key} at ${width}px`).toEqual([]);
+      if (key === "agent") {
+        const executionHelp = panel
+          .locator(
+            '.wa-set-body:not([hidden]) [data-settings-section="capabilities"] .wa-set-field-help',
+          )
+          .first();
+        await expect(executionHelp).toHaveText(
+          "按需确认只在提交、持久化写入和执行代码前确认；子代理与翻译始终只读。",
+        );
+        await expect(executionHelp).toHaveCSS("white-space", "normal");
+      }
+      if (key === "model") {
+        const protocol = await panel
+          .getByRole("radiogroup", { name: "Provider 协议" })
+          .evaluate((seg) => {
+            const labels = [...seg.querySelectorAll<HTMLElement>("label")].map((label) => ({
+              width: label.getBoundingClientRect().width,
+              scrollWidth: label.scrollWidth,
+              left: label.getBoundingClientRect().left,
+              right: label.getBoundingClientRect().right,
+            }));
+            return { width: seg.getBoundingClientRect().width, labels };
+          });
+        expect(protocol.labels).toHaveLength(3);
+        expect(
+          Math.max(...protocol.labels.map(({ width }) => width)) -
+            Math.min(...protocol.labels.map(({ width }) => width)),
+        ).toBeLessThan(2);
+        expect(protocol.labels.every(({ scrollWidth, width }) => scrollWidth <= width + 1)).toBe(
+          true,
+        );
+      }
+      if (key === "model" || key === "agent")
+        await captureCompleteCategory(`C-settings-${key}-${width}-full`);
       if (key === "services") {
         const manager = panel.locator("[data-shared-store-manager]");
         await expect(
@@ -417,11 +513,15 @@ test("all category controls use group boxes; reviewed pages fit three widths", a
     mobile: false,
   });
   for (const [key, category] of [
+    ["model", "模型"],
+    ["agent", "Agent 与安全"],
     ["services", "备份"],
     ["interaction", "交互"],
     ["extensions", "扩展"],
   ] as const) {
     await tabs.getByRole("button", { name: category, exact: true }).click();
+    if (key === "model" || key === "agent")
+      await captureCompleteCategory(`C-settings-${key}-dark-360-full`);
     await capture(`review-dark-${key}-360`);
   }
 });
