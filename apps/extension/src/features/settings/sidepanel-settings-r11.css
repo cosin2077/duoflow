@@ -2,22 +2,64 @@
    Injected into the side panel shadow root by the parent agent (?inline).
    Font sizes and spacing use tokens only. */
 
+/* Literal mock colors. Do not alias these to --wa-paper: .wa-settings-view
+   already sets --wa-paper from --wa-settings-surface, so an alias cycles. */
 .wa-settings-sidepanel {
-  --wa-settings-bg: var(--wa-paper);
-  --wa-settings-surface: var(--wa-paper);
-  --wa-settings-surface-soft: var(--wa-paper-muted);
-  --wa-settings-text: var(--wa-ink);
-  --wa-settings-muted: var(--wa-ink-soft);
-  --wa-settings-label: var(--wa-ink);
-  --wa-settings-line: var(--wa-line);
-  --wa-settings-code: var(--wa-ink-soft);
-  --wa-settings-accent: var(--wa-accent);
-  --wa-settings-accent-soft: var(--wa-accent-soft);
-  --wa-settings-success: var(--wa-success);
-  --wa-settings-placeholder: var(--wa-ink-faint);
+  --wa-settings-bg: #fff;
+  --wa-settings-surface: #fff;
+  --wa-settings-surface-soft: #f7f7f8;
+  --wa-settings-text: #18181b;
+  --wa-settings-muted: #52525b;
+  --wa-settings-label: #18181b;
+  --wa-settings-line: #ececef;
+  --wa-settings-code: #52525b;
+  --wa-settings-accent: #4f46e5;
+  --wa-settings-accent-soft: #eef0ff;
+  --wa-settings-success: #16a34a;
+  --wa-settings-success-soft: #eef0ff;
+  --wa-settings-placeholder: #8e8e96;
   --wa-settings-control-height: var(--wa-2xl);
   --wa-settings-body-size: var(--wa-font-sm);
   --wa-settings-caption-size: var(--wa-font-xs);
+  --wa-paper: #fff;
+  --wa-paper-raised: #fff;
+  --wa-paper-muted: #f7f7f8;
+  --wa-fill: #f0f0f2;
+  --wa-ink: #18181b;
+  --wa-ink-soft: #52525b;
+  --wa-ink-faint: #8e8e96;
+  --wa-line: #ececef;
+  --wa-accent: #4f46e5;
+  --wa-accent-soft: #eef0ff;
+  --wa-success: #16a34a;
+}
+
+@media (prefers-color-scheme: dark) {
+  .wa-settings-sidepanel {
+    --wa-settings-bg: #161618;
+    --wa-settings-surface: #161618;
+    --wa-settings-surface-soft: #1f1f22;
+    --wa-settings-text: #f4f4f5;
+    --wa-settings-muted: #b4b4bb;
+    --wa-settings-label: #f4f4f5;
+    --wa-settings-line: #2c2c30;
+    --wa-settings-code: #b4b4bb;
+    --wa-settings-accent: #8b85ff;
+    --wa-settings-accent-soft: #26244a;
+    --wa-settings-success: #16a34a;
+    --wa-settings-success-soft: #26244a;
+    --wa-settings-placeholder: #7c7c85;
+    --wa-paper: #161618;
+    --wa-paper-raised: #161618;
+    --wa-paper-muted: #1f1f22;
+    --wa-fill: #29292d;
+    --wa-ink: #f4f4f5;
+    --wa-ink-soft: #b4b4bb;
+    --wa-ink-faint: #7c7c85;
+    --wa-line: #2c2c30;
+    --wa-accent: #8b85ff;
+    --wa-accent-soft: #26244a;
+  }
 }
 
 /* Categories: equal share except the long label, which sizes to its text. */
@@ -59,8 +101,12 @@
 
 .wa-settings-sidepanel .wa-set-tabs button[aria-current="page"] {
   background: var(--wa-ink);
-  color: var(--wa-paper);
+  color: var(--wa-settings-surface);
   font-weight: 500;
+}
+
+.wa-settings-sidepanel .wa-set-group-box {
+  background: var(--wa-settings-surface-soft);
 }
 
 .wa-settings-sidepanel .wa-set-tabs button[aria-current="page"]::after {
@@ -201,10 +247,23 @@
 }
 
 /* Search group title sits outside the card. Extra fields stay folded. */
+.wa-settings-sidepanel .wa-set-body,
+.wa-settings-sidepanel .wa-set-page,
+.wa-settings-sidepanel .wa-provider-form,
+.wa-settings-sidepanel .wa-set-body > :is(.wa-set-page, .wa-set-group),
+.wa-settings-sidepanel .wa-set-page > .wa-set-group {
+  gap: var(--wa-xl);
+}
+
 .wa-settings-sidepanel .wa-provider-form {
   display: flex;
   flex-direction: column;
-  gap: var(--wa-xl);
+}
+
+.wa-settings-sidepanel .wa-set-body .wa-set-row,
+.wa-settings-sidepanel .wa-set-body :is(.wa-capability-row, .wa-switch-line, .wa-toggle-row) {
+  min-height: calc(var(--wa-2xl) + var(--wa-md));
+  padding-block: var(--wa-xs);
 }
 
 .wa-settings-sidepanel .wa-provider-form > .wa-set-group,
@@ -221,6 +280,15 @@
   border-top: 0;
 }
 
+.wa-settings-sidepanel .wa-set-field-status {
+  gap: var(--wa-xs);
+  padding: 0 var(--wa-xs);
+  border-radius: var(--wa-radius-xs);
+  background: var(--wa-settings-success-soft);
+  font-size: var(--wa-font-2xs);
+}
+
+.wa-settings-sidepanel .wa-set-body .wa-set-group-title,
 .wa-settings-sidepanel .wa-set-group-title {
   display: block;
   margin: 0 0 var(--wa-sm);
