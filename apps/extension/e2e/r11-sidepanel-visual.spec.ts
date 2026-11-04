@@ -16,7 +16,7 @@ for (const running of [false, true]) {
     await extension.configureProvider(providerServer.primaryUrl);
     await extension.context.route("https://github.com/**", (route) =>
       route.fulfill({
-        contentType: "text/html",
+        contentType: "text/html; charset=utf-8",
         body: '<!doctype html><title>Web Assist PR #42 · GitHub</title><link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 16 16%22%3E%3Crect width=%2216%22 height=%2216%22 rx=%223%22 fill=%22%23f97316%22/%3E%3C/svg%3E"><h1>Web Assist</h1><button id="comment-submit">Comment</button>',
       }),
     );
@@ -55,10 +55,17 @@ for (const running of [false, true]) {
     await panel.getByRole("button", { name: "更多对话操作" }).click();
     await expect(panel.getByRole("menuitem", { name: "历史会话", exact: true })).toBeVisible();
     await compareDesign(panel, "F-more-menu", round);
+    await captureWidths(panel, "F-more-menu", round, async () => {
+      if (!(await panel.getByRole("menu", { name: "更多对话操作" }).isVisible()))
+        await panel.getByRole("button", { name: "更多对话操作" }).click();
+    });
     await panel.keyboard.press("Escape");
     await panel.getByRole("button", { name: "会话标题：打开历史与重命名" }).click();
     await expect(panel.locator(".wa-conversation-row")).toHaveCount(6);
+    await panel.getByRole("menuitem", { name: "切换到 对比三款显示器价格", exact: true }).click();
+    await panel.getByRole("button", { name: "会话标题：打开历史与重命名" }).click();
     await compareDesign(panel, "F2-history", round);
+    await captureWidths(panel, "F2-history", round);
     await panel.keyboard.press("Escape");
     for (const [label, name] of [
       ["设置", "C-settings"],
@@ -70,9 +77,16 @@ for (const running of [false, true]) {
       await expect(panel.locator(".wa-r9-sub-header")).toContainText(label);
       if (label === "任务")
         await expect(panel.getByRole("navigation", { name: "运行列表" })).toBeVisible();
+      if (label === "任务")
+        await panel
+          .getByRole("navigation", { name: "运行列表" })
+          .getByRole("button")
+          .filter({ hasText: "总结 PR 改动并评论" })
+          .click();
       if (label === "页面源码") {
         await expect(panel.getByText("main.4f2a.js", { exact: true }).first()).toBeVisible();
         await panel.getByText("main.4f2a.js", { exact: true }).first().click();
+        await panel.getByRole("button", { name: "选择第 119 行", exact: true }).click();
       }
       await compareDesign(panel, name, round);
       await captureWidths(panel, name, round);

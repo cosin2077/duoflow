@@ -1,9 +1,9 @@
 /* R11 task and page source surfaces, isolated from shared chat/settings tokens. */
 .wa-r11-tasks .wa-run-summary {
   display: flex;
-  gap: 4px;
-  margin: 12px;
-  padding: 4px;
+  gap: var(--wa-xs);
+  margin: var(--wa-md);
+  padding: var(--wa-xs);
   border: 0;
   border-radius: var(--wa-radius-field);
   background: var(--wa-fill);
@@ -11,12 +11,12 @@
 .wa-r11-tasks .wa-run-chip {
   flex: 1;
   min-height: 30px;
-  padding: 4px;
+  padding: var(--wa-xs);
   border: 0;
   border-radius: var(--wa-radius-sm);
   color: var(--wa-ink-soft);
   background: transparent;
-  font-size: 12px;
+  font-size: var(--wa-font-xs);
   white-space: nowrap;
 }
 .wa-r11-tasks .wa-run-chip.is-active {
@@ -25,16 +25,16 @@
   box-shadow: none;
 }
 .wa-r11-group {
-  margin: 16px 0 8px;
+  margin: var(--wa-lg) 0 var(--wa-sm);
   color: var(--wa-ink-soft);
-  font-size: 12px;
+  font-size: var(--wa-font-xs);
   font-weight: 500;
 }
 .wa-r11-tasks .wa-task-layout {
   display: flex;
   flex-direction: column;
-  gap: 16px;
-  margin: 0 12px 16px;
+  gap: var(--wa-lg);
+  margin: 0 var(--wa-md) var(--wa-lg);
 }
 .wa-r11-tasks .wa-task-layout > nav,
 .wa-r11-tasks .wa-task-layout > .wa-run-detail {
@@ -59,10 +59,10 @@
 .wa-r11-tasks .wa-run-list button {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--wa-sm);
   width: 100%;
   min-height: 66px;
-  padding: 12px;
+  padding: var(--wa-md);
   border: 0;
   border-radius: 0;
   background: transparent;
@@ -84,22 +84,22 @@
   text-overflow: ellipsis;
   white-space: nowrap;
   color: var(--wa-ink);
-  font-size: 13px;
+  font-size: var(--wa-font-sm);
   font-weight: 500;
 }
 .wa-r11-tasks .wa-run-copy small {
   display: block;
-  margin-top: 4px;
+  margin-top: var(--wa-xs);
   color: var(--wa-ink-soft);
-  font-size: 12px;
+  font-size: var(--wa-font-xs);
 }
 .wa-r11-status {
   flex: none;
-  padding: 2px 6px;
+  padding: 2px var(--wa-space-6);
   border-radius: var(--wa-radius-sm);
   background: var(--wa-fill-strong);
   color: var(--wa-ink-soft);
-  font-size: 11px;
+  font-size: var(--wa-font-2xs);
 }
 .wa-r11-status.is-running,
 .wa-r11-status.is-waiting_model,
@@ -112,41 +112,41 @@
 }
 .wa-r11-tasks .wa-run-detail,
 .wa-r11-persistent-detail {
-  padding: 12px;
+  padding: var(--wa-md);
   border: 0;
   border-radius: var(--wa-radius-field);
   background: var(--wa-fill);
 }
 .wa-r11-tasks .wa-run-detail h2 {
-  font-size: 13px;
+  font-size: var(--wa-font-sm);
 }
 .wa-r11-tasks .wa-run-detail .wa-run-back-button {
   display: none;
 }
 .wa-run-extra-filters {
-  margin: 0 12px;
+  margin: 0 var(--wa-md);
   color: var(--wa-ink-soft);
-  font-size: 12px;
+  font-size: var(--wa-font-xs);
 }
 .wa-run-extra-filters button {
-  margin: 8px 8px 0 0;
+  margin: var(--wa-sm) var(--wa-sm) 0 0;
 }
 .wa-r11-persistent {
-  margin: 0 12px;
+  margin: 0 var(--wa-md);
 }
 .wa-source-workspace {
-  padding: 0 12px 16px;
-  gap: 12px;
+  padding: 0 var(--wa-md) var(--wa-lg);
+  gap: var(--wa-md);
 }
 .wa-source-workspace .wa-source-header {
-  padding: 12px 0;
+  padding: var(--wa-md) 0;
   border: 0;
 }
 .wa-source-workspace .wa-source-mark {
   display: none;
 }
 .wa-source-workspace .wa-source-header h1 {
-  font-size: 14px;
+  font-size: var(--wa-font-md);
 }
 .wa-source-workspace .wa-source-search {
   padding: 0;
@@ -160,7 +160,7 @@
 .wa-source-workspace .wa-source-layout {
   display: flex;
   flex-direction: column;
-  gap: 16px;
+  gap: var(--wa-lg);
 }
 .wa-source-workspace .wa-source-layout > nav {
   width: auto;
@@ -172,21 +172,21 @@
   background: var(--wa-fill);
   border-radius: var(--wa-radius-field);
   overflow: hidden;
-  margin: 0 0 8px;
+  margin: 0 0 var(--wa-sm);
 }
 .wa-source-workspace .wa-source-layout nav section > h2 {
-  padding: 8px 12px 0;
-  font-size: 11px;
+  padding: var(--wa-sm) var(--wa-md) 0;
+  font-size: var(--wa-font-2xs);
   color: var(--wa-ink-soft);
 }
 .wa-source-workspace .wa-source-layout nav button {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
+  gap: var(--wa-sm);
   width: 100%;
   min-height: 44px;
-  padding: 8px 12px;
+  padding: var(--wa-sm) var(--wa-md);
   border: 0;
   background: transparent;
   text-align: left;
@@ -194,11 +194,11 @@
 .wa-source-workspace .wa-source-layout nav button strong {
   min-width: 0;
   overflow-wrap: anywhere;
-  font-size: 13px;
+  font-size: var(--wa-font-sm);
   font-weight: 500;
 }
 .wa-source-workspace .wa-source-layout nav button small {
-  font-size: 12px;
+  font-size: var(--wa-font-xs);
   color: var(--wa-ink-soft);
 }
 .wa-source-workspace .wa-source-reader {
@@ -208,21 +208,21 @@
   background: transparent;
 }
 .wa-source-workspace .wa-source-reader > header {
-  margin-bottom: 8px;
-  font-size: 12px;
+  margin-bottom: var(--wa-sm);
+  font-size: var(--wa-font-xs);
   color: var(--wa-ink-soft);
 }
 .wa-r11-code {
   margin: 0;
-  padding: 10px 0;
+  padding: var(--wa-space-10) 0;
   overflow: auto;
   border-radius: var(--wa-radius-field);
   background: var(--wa-fill);
-  font: 12px / 1.7 var(--wa-font-mono);
+  font: var(--wa-font-xs) / 1.7 var(--wa-font-mono);
 }
 .wa-r11-code-line {
   display: flex;
-  padding: 0 12px;
+  padding: 0 var(--wa-md);
   min-width: max-content;
 }
 .wa-r11-code-line.is-highlight {
@@ -239,12 +239,12 @@
   border: 0;
 }
 .wa-source-workspace .wa-source-overlays h2 {
-  font-size: 12px;
+  font-size: var(--wa-font-xs);
   font-weight: 500;
   color: var(--wa-ink-soft);
 }
 .wa-source-workspace .wa-source-overlays ol {
-  margin: 8px 0;
+  margin: var(--wa-sm) 0;
   padding: 0;
   list-style: none;
 }
@@ -253,30 +253,30 @@
   display: flex;
   justify-content: space-between;
   align-items: center;
-  gap: 12px;
+  gap: var(--wa-md);
   min-height: 56px;
-  padding: 12px;
+  padding: var(--wa-md);
   border: 0;
   border-radius: var(--wa-radius-field);
   background: var(--wa-fill);
 }
 .wa-r11-js-permission strong {
-  font-size: 13px;
+  font-size: var(--wa-font-sm);
   font-weight: 500;
 }
 .wa-r11-js-permission small {
   display: block;
-  margin-top: 4px;
+  margin-top: var(--wa-xs);
   color: var(--wa-ink-soft);
-  font-size: 12px;
+  font-size: var(--wa-font-xs);
 }
 .wa-r11-overlay-create {
-  margin-top: 12px;
+  margin-top: var(--wa-md);
   color: var(--wa-ink-soft);
-  font-size: 12px;
+  font-size: var(--wa-font-xs);
 }
 .wa-source-workspace .wa-source-overlays > p {
-  font-size: 12px;
+  font-size: var(--wa-font-xs);
   color: var(--wa-ink-soft);
 }
 

@@ -19,8 +19,16 @@ export function visualSeeds(tabId: number) {
   ];
   const snapshots = titles.map((title, index) => {
     const conversationId = createId("conversation");
-    const createdAt =
-      visualTime - (index < 3 ? index * 3_600_000 + 18_000 : (index - 2) * 86_400_000);
+    const historyTimes = [
+      "2026-11-04T09:15:00Z",
+      "2026-11-04T10:42:00Z",
+      "2026-11-04T08:03:00Z",
+      "2026-11-03T10:42:00Z",
+      "2026-11-02T10:42:00Z",
+      "2026-10-30T10:42:00Z",
+    ];
+    const updatedAt = new Date(historyTimes[index] ?? visualTime).getTime();
+    const createdAt = index === 0 ? visualTime - 18_000 : updatedAt;
     const message = {
       id: createId("message"),
       conversationId,
@@ -82,7 +90,7 @@ export function visualSeeds(tabId: number) {
         revision: 1,
         eventSequence: 1,
         createdAt,
-        updatedAt: createdAt,
+        updatedAt,
         ...(index === 0
           ? { activity: { phase: "approval", detail: "等待你的确认", startedAt: createdAt } }
           : {}),
@@ -93,7 +101,7 @@ export function visualSeeds(tabId: number) {
         titleSource: "manual",
         messageIds: messages.map((m) => m.id),
         createdAt,
-        updatedAt: createdAt,
+        updatedAt,
         revision: 1,
       },
       messages,

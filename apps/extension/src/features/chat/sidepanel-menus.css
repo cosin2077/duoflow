@@ -98,8 +98,25 @@
   background: var(--wa-fill);
 }
 .wa-chat-shell.is-sidepanel .wa-conversation-row > .wa-action-menu {
+  position: absolute;
+  top: var(--wa-xs);
+  right: var(--wa-xs);
   opacity: 0;
   pointer-events: none;
+}
+.wa-extension-shell
+  .wa-chat-shell.is-sidepanel
+  .wa-conversation-row:not(:hover):not(:focus-within)
+  > .wa-action-menu {
+  opacity: 0;
+  pointer-events: none;
+}
+.wa-extension-shell .wa-chat-shell.is-sidepanel .wa-conversation-row:hover .wa-conversation-time,
+.wa-extension-shell
+  .wa-chat-shell.is-sidepanel
+  .wa-conversation-row:focus-within
+  .wa-conversation-time {
+  visibility: hidden;
 }
 .wa-chat-shell.is-sidepanel .wa-conversation-row:hover > .wa-action-menu,
 .wa-chat-shell.is-sidepanel .wa-conversation-row:focus-within > .wa-action-menu {
