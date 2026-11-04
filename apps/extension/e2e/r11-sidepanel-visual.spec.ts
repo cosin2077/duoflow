@@ -90,6 +90,20 @@ for (const running of [false, true]) {
       }
       await compareDesign(panel, name, round);
       await captureWidths(panel, name, round);
+      if (label === "设置") {
+        const tabs = panel.getByRole("navigation", { name: "设置分类" });
+        for (const [category, key] of [
+          ["Agent 与安全", "agent"],
+          ["交互", "interaction"],
+          ["扩展", "extensions"],
+          ["任务", "tasks"],
+          ["备份", "backup"],
+        ] as const) {
+          await tabs.getByRole("button", { name: category, exact: true }).click();
+          await captureWidths(panel, `C-settings-${key}`, round);
+        }
+        await tabs.getByRole("button", { name: "模型", exact: true }).click();
+      }
       await inspectKeyboard(panel, name, round);
       await panel.getByRole("button", { name: "返回对话" }).click();
     }

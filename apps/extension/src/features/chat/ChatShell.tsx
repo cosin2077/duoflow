@@ -598,6 +598,7 @@ export function ChatShell({
       ) : null}
       {sidepanel ? newConversationButton : null}
       <ConversationMenu
+        sidepanel={sidepanel}
         triggerLabel={sidepanel ? "打开历史会话" : "工作台"}
         closeRequest={libraryCloseRequest}
         conversations={conversations}

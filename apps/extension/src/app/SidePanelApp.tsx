@@ -95,6 +95,14 @@ export function visibleTaskRuns(
     });
 }
 
+function runElapsedLabel(run: AgentRun): string {
+  const ended = ["completed", "failed", "aborted"].includes(run.status);
+  const elapsed = Math.floor(
+    Math.max(0, (ended ? run.updatedAt : Date.now()) - run.createdAt) / 1000,
+  );
+  return `${Math.floor(elapsed / 60)} 分 ${elapsed % 60} 秒`;
+}
+
 function statusFilterLabel(filter: string): string {
   if (filter === "uncertain") return "需确认";
   if (filter === "running") return "运行中";
@@ -604,7 +612,7 @@ export function RunsView({
                           : selected.mode === "read_only"
                             ? "只读"
                             : "按需确认"}
-                        {` · 已运行 ${`${Math.floor(Math.max(0, Date.now() - selected.createdAt) / 60000)} 分 ${Math.floor(Math.max(0, Date.now() - selected.createdAt) / 1000) % 60} 秒`}`}
+                        {` · 已运行 ${runElapsedLabel(selected)}`}
                       </dd>
                     </div>
                   </dl>{" "}

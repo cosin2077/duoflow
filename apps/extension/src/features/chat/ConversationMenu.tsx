@@ -50,6 +50,7 @@ export interface ConversationListItem {
 }
 
 export interface ConversationMenuProps {
+  sidepanel?: boolean;
   triggerLabel?: string;
   closeRequest?: number;
   conversations: ConversationListItem[];
@@ -104,6 +105,7 @@ const activeStatuses: RunStatus[] = [
 const conversationListBatchSize = 100;
 
 export function ConversationMenu({
+  sidepanel = false,
   triggerLabel = "工作台",
   closeRequest = 0,
   conversations,
@@ -590,7 +592,9 @@ export function ConversationMenu({
             hidden={view !== "conversations"}
           >
             <div className="wa-conversation-tools">
-              <Search className="wa-history-search-icon" size={16} aria-hidden="true" />
+              {sidepanel ? (
+                <Search className="wa-history-search-icon" size={16} aria-hidden="true" />
+              ) : null}
               <input
                 type="search"
                 className="wa-conversation-search"
@@ -681,7 +685,7 @@ export function ConversationMenu({
               ) : (
                 <>
                   {pagedConversations.map(({ conversation, snippet, messageId }, index) => {
-                    const compactHistory = Boolean(rootRef.current?.closest(".is-sidepanel"));
+                    const compactHistory = sidepanel;
                     const day = formatConversationDay(
                       conversation.updatedAt,
                       Date.now(),
@@ -750,7 +754,7 @@ export function ConversationMenu({
                                     ) : null}
                                   </span>
                                   <small>
-                                    {activeStatuses.includes(conversation.status) ? (
+                                    {sidepanel && activeStatuses.includes(conversation.status) ? (
                                       <span
                                         className="wa-history-running-dot"
                                         role="img"

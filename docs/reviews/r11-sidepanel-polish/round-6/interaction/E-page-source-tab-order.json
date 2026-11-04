@@ -1,0 +1,194 @@
+[
+  {
+    "tag": "BUTTON",
+    "name": "选择第 120 行",
+    "rect": {
+      "x": 12,
+      "y": 393.21875,
+      "width": 376,
+      "height": 20.390625,
+      "top": 393.21875,
+      "right": 388,
+      "bottom": 413.609375,
+      "left": 12
+    },
+    "outline": "rgb(79, 70, 229) solid 2px",
+    "shadow": "none"
+  },
+  {
+    "tag": "BUTTON",
+    "name": "选择第 121 行",
+    "rect": {
+      "x": 12,
+      "y": 413.609375,
+      "width": 376,
+      "height": 20.390625,
+      "top": 413.609375,
+      "right": 388,
+      "bottom": 434,
+      "left": 12
+    },
+    "outline": "rgb(79, 70, 229) solid 2px",
+    "shadow": "none"
+  },
+  {
+    "tag": "BUTTON",
+    "name": "选择第 122 行",
+    "rect": {
+      "x": 12,
+      "y": 434,
+      "width": 376,
+      "height": 20.390625,
+      "top": 434,
+      "right": 388,
+      "bottom": 454.390625,
+      "left": 12
+    },
+    "outline": "rgb(79, 70, 229) solid 2px",
+    "shadow": "none"
+  },
+  {
+    "tag": "INPUT",
+    "name": "css · 临时",
+    "rect": {
+      "x": 304,
+      "y": 505.34375,
+      "width": 32,
+      "height": 18,
+      "top": 505.34375,
+      "right": 336,
+      "bottom": 523.34375,
+      "left": 304
+    },
+    "outline": "rgb(79, 70, 229) solid 2px",
+    "shadow": "none"
+  },
+  {
+    "tag": "BUTTON",
+    "name": "移除 Overlay r11-overlay",
+    "rect": {
+      "x": 348,
+      "y": 496.34375,
+      "width": 28,
+      "height": 36,
+      "top": 496.34375,
+      "right": 376,
+      "bottom": 532.34375,
+      "left": 348
+    },
+    "outline": "rgb(79, 70, 229) solid 2px",
+    "shadow": "none"
+  },
+  {
+    "tag": "BUTTON",
+    "name": "开启",
+    "rect": {
+      "x": 323.984375,
+      "y": 561.015625,
+      "width": 52.015625,
+      "height": 38.140625,
+      "top": 561.015625,
+      "right": 376,
+      "bottom": 599.15625,
+      "left": 323.984375
+    },
+    "outline": "rgb(79, 70, 229) solid 2px",
+    "shadow": "none"
+  },
+  {
+    "tag": "SUMMARY",
+    "name": "添加源码覆盖",
+    "rect": {
+      "x": 12,
+      "y": 625.453125,
+      "width": 376,
+      "height": 18.59375,
+      "top": 625.453125,
+      "right": 388,
+      "bottom": 644.046875,
+      "left": 12
+    },
+    "outline": "rgb(79, 70, 229) solid 2px",
+    "shadow": "none"
+  },
+  {
+    "tag": "BODY",
+    "name": "",
+    "rect": {
+      "x": 0,
+      "y": 0,
+      "width": 400,
+      "height": 820,
+      "top": 0,
+      "right": 400,
+      "bottom": 820,
+      "left": 0
+    },
+    "outline": "rgb(32, 36, 57) none 3px",
+    "shadow": "none"
+  },
+  {
+    "tag": "BUTTON",
+    "name": "返回对话",
+    "rect": {
+      "x": 12,
+      "y": 8,
+      "width": 32,
+      "height": 32,
+      "top": 8,
+      "right": 44,
+      "bottom": 40,
+      "left": 12
+    },
+    "outline": "rgb(79, 70, 229) solid 2px",
+    "shadow": "none"
+  },
+  {
+    "tag": "BUTTON",
+    "name": "采集当前页源码",
+    "rect": {
+      "x": 316,
+      "y": 8,
+      "width": 32,
+      "height": 32,
+      "top": 8,
+      "right": 348,
+      "bottom": 40,
+      "left": 316
+    },
+    "outline": "rgb(79, 70, 229) solid 2px",
+    "shadow": "none"
+  },
+  {
+    "tag": "BUTTON",
+    "name": "下载源码 Artifact",
+    "rect": {
+      "x": 356,
+      "y": 8,
+      "width": 32,
+      "height": 32,
+      "top": 8,
+      "right": 388,
+      "bottom": 40,
+      "left": 356
+    },
+    "outline": "rgb(79, 70, 229) solid 2px",
+    "shadow": "none"
+  },
+  {
+    "tag": "INPUT",
+    "name": "搜索页面源码",
+    "rect": {
+      "x": 48,
+      "y": 48,
+      "width": 134,
+      "height": 34,
+      "top": 48,
+      "right": 182,
+      "bottom": 82,
+      "left": 48
+    },
+    "outline": "rgb(79, 70, 229) solid 2px",
+    "shadow": "none"
+  }
+]
