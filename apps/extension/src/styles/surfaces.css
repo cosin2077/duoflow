@@ -4899,7 +4899,7 @@ body,
   flex-direction: column;
   width: 100%;
   min-height: 0;
-  background: var(--wa-paper-muted);
+  background: var(--wa-surface);
 }
 .wa-settings-sidepanel .wa-set-layout {
   display: flex;
@@ -4911,7 +4911,7 @@ body,
 .wa-settings-sidepanel .wa-set-top {
   position: sticky;
   top: 0;
-  z-index: var(--wa-z-base);
+  z-index: var(--wa-z-overlay);
   flex: none;
   gap: 0;
   border: 0;
@@ -5138,7 +5138,44 @@ body,
   display: contents;
 }
 .wa-settings-sidepanel [data-settings-section="provider"] > .wa-section-heading {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 4px 8px;
+}
+.wa-settings-sidepanel [data-settings-section="provider"] > .wa-section-heading > svg {
   display: none;
+}
+.wa-settings-sidepanel [data-settings-section="provider"] > .wa-section-heading h2 {
+  color: var(--wa-ink-soft);
+  font-size: var(--wa-font-sm);
+  font-weight: 400;
+}
+.wa-settings-sidepanel [data-settings-section="provider"] > .wa-section-heading .wa-status-pill {
+  margin-left: 4px;
+  border-radius: var(--wa-radius-sm);
+  padding: 2px 8px;
+  font-size: var(--wa-font-xs);
+}
+.wa-settings-sidepanel
+  [data-settings-section="provider"]
+  > .wa-section-heading
+  .wa-status-pill.is-ready {
+  color: var(--wa-success-ink);
+  background: color-mix(in srgb, var(--wa-success) 12%, var(--wa-surface));
+}
+.wa-settings-sidepanel .wa-provider-form {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.wa-settings-sidepanel .wa-provider-form > .wa-set-group:nth-child(-n + 2) {
+  border-radius: var(--wa-radius-md);
+  background: var(--wa-paper-muted);
+}
+.wa-settings-sidepanel .wa-provider-form > .wa-set-group:nth-child(-n + 2) .wa-set-group-box {
+  border-radius: 0;
+  background: transparent;
 }
 .wa-set-page {
   display: flex;
@@ -6695,4 +6732,267 @@ body,
   margin-inline: 0;
   border-radius: var(--wa-radius-md);
   background: var(--wa-paper-muted);
+}
+
+/* R9 P2 settings: match the six-category sidepanel, segmented navigation and
+   layered setting cards while retaining the shared form controls. */
+.wa-settings-sidepanel .wa-set-top {
+  position: sticky;
+  top: 0;
+  z-index: var(--wa-z-base);
+  flex: none;
+  gap: 0;
+  border-bottom: 0;
+  background: var(--wa-surface);
+}
+.wa-settings-view.wa-settings-sidepanel {
+  background: var(--wa-surface);
+}
+.wa-settings-sidepanel .wa-set-search-row {
+  position: absolute;
+  top: -40px;
+  right: 12px;
+  left: 12px;
+  pointer-events: none;
+  min-height: 40px;
+  align-items: center;
+  justify-content: flex-end;
+  padding: 0;
+}
+.wa-settings-sidepanel .wa-set-search-row > * {
+  pointer-events: auto;
+}
+.wa-settings-sidepanel .wa-set-top-inner {
+  position: relative;
+}
+.wa-settings-sidepanel .wa-set-scroll {
+  background: var(--wa-surface);
+}
+.wa-settings-sidepanel .wa-set-search-trigger {
+  width: 36px;
+  height: 36px;
+  min-width: 36px;
+  min-height: 36px;
+  border-radius: var(--wa-radius-md);
+  color: var(--wa-ink-soft);
+  background: transparent;
+}
+.wa-settings-sidepanel .wa-set-search-trigger:hover {
+  color: var(--wa-ink);
+  background: var(--wa-paper-muted);
+}
+.wa-settings-sidepanel .wa-set-tabs-wrap {
+  height: 38px;
+  border: 0;
+}
+.wa-settings-sidepanel .wa-set-tabs {
+  height: 36px;
+  gap: 2px;
+  padding-inline: 8px;
+}
+.wa-settings-sidepanel .wa-set-tabs button {
+  height: 30px;
+  min-height: 30px;
+  align-self: center;
+  border-radius: var(--wa-radius-md);
+  padding: 0 4px;
+  font-size: var(--wa-font-sm);
+  line-height: 30px;
+}
+.wa-settings-sidepanel .wa-set-tabs button:hover {
+  background: var(--wa-paper-muted);
+}
+.wa-settings-sidepanel .wa-set-tabs button[aria-current="page"] {
+  color: #fff;
+  background: var(--wa-accent);
+}
+.wa-settings-sidepanel .wa-set-tabs button[aria-current="page"]::after {
+  content: none;
+}
+.wa-settings-sidepanel .wa-set-body {
+  gap: var(--wa-xl);
+  padding: 8px 12px 24px;
+}
+.wa-settings-sidepanel .wa-set-body .wa-set-group-title {
+  margin-bottom: 8px;
+  padding-inline: 4px;
+  font-size: var(--wa-font-sm);
+}
+.wa-settings-sidepanel .wa-set-group-box {
+  border: 0;
+  border-radius: var(--wa-radius-lg);
+  background: var(--wa-paper-muted);
+}
+.wa-settings-sidepanel .wa-set-body .wa-set-row,
+.wa-settings-sidepanel .wa-set-body :is(.wa-capability-row, .wa-switch-line, .wa-toggle-row) {
+  min-height: 48px;
+  padding: 10px 12px;
+  border-radius: var(--wa-radius-sm);
+}
+.wa-settings-sidepanel .wa-set-row::before,
+.wa-settings-sidepanel .wa-set-field::before,
+.wa-settings-sidepanel
+  .wa-set-body
+  :is(.wa-capability-row, .wa-switch-line, .wa-toggle-row)::before {
+  display: none;
+}
+.wa-settings-sidepanel .wa-set-body .wa-set-field {
+  padding: 12px;
+}
+.wa-settings-sidepanel .wa-provider-form .wa-set-field {
+  display: grid;
+  grid-template-columns: minmax(0, 0.8fr) minmax(0, 1.2fr);
+  align-items: center;
+  column-gap: 12px;
+  row-gap: 4px;
+}
+.wa-settings-sidepanel .wa-provider-form .wa-set-field-head {
+  grid-column: 1;
+  grid-row: 1;
+  min-width: 0;
+  margin: 0;
+}
+.wa-settings-sidepanel
+  .wa-provider-form
+  .wa-set-field
+  > :is(input, textarea, select, .wa-secret-input, .wa-set-seg, .wa-custom-select) {
+  grid-column: 2;
+  grid-row: 1;
+  min-width: 0;
+}
+.wa-settings-sidepanel .wa-provider-form .wa-set-field-help,
+.wa-settings-sidepanel .wa-provider-form .wa-set-field-error {
+  grid-column: 1 / -1;
+  margin: 0;
+}
+.wa-settings-sidepanel .wa-provider-form .wa-set-field-actions {
+  top: 6px;
+  right: 8px;
+}
+.wa-settings-sidepanel .wa-provider-form .wa-set-seg {
+  width: 100%;
+}
+.wa-settings-sidepanel .wa-provider-form .wa-set-seg > label {
+  padding-inline: 4px;
+  font-size: var(--wa-font-xs);
+}
+.wa-settings-sidepanel .wa-set-body .wa-set-field-head > label {
+  font-size: var(--wa-font-sm);
+  font-weight: 500;
+}
+.wa-settings-sidepanel .wa-set-body .wa-set-field-help {
+  color: var(--wa-ink-faint);
+  font-size: var(--wa-font-xs);
+}
+.wa-settings-sidepanel .wa-set-body fieldset {
+  min-width: 0;
+  margin: 0;
+  border: 0;
+  padding: 0;
+}
+.wa-settings-sidepanel .wa-set-body legend {
+  padding: 0;
+  color: var(--wa-ink-soft);
+  font: 500 var(--wa-font-sm) / 20px var(--wa-font-body);
+}
+.wa-settings-sidepanel .wa-set-body :is(button, input, select, textarea) {
+  font-family: var(--wa-font-body);
+}
+.wa-settings-sidepanel
+  .wa-set-body
+  button:not(.wa-set-row):not(.wa-set-switch):not(.wa-set-tabs-scroll) {
+  border-radius: var(--wa-radius-sm);
+}
+.wa-starter-settings-list,
+.wa-starter-settings-editor {
+  display: grid;
+  gap: 6px;
+  padding: 4px;
+}
+.wa-set-subheader {
+  display: flex;
+  min-height: 36px;
+  align-items: center;
+  gap: 8px;
+  padding: 0 4px;
+  color: var(--wa-ink);
+}
+.wa-set-subheader button {
+  display: grid;
+  width: 32px;
+  height: 32px;
+  min-height: 32px;
+  place-items: center;
+  border: 0;
+  border-radius: var(--wa-radius-sm);
+  padding: 0;
+  background: transparent;
+  color: var(--wa-ink-soft);
+}
+.wa-set-subheader button:hover {
+  background: var(--wa-fill);
+  color: var(--wa-ink);
+}
+.wa-set-subheader strong {
+  font-size: var(--wa-font-sm);
+  font-weight: 500;
+}
+.wa-starter-settings-editor .wa-set-field {
+  display: grid;
+  gap: 6px;
+  color: var(--wa-ink-soft);
+  font-size: var(--wa-font-sm);
+}
+.wa-starter-settings-editor .wa-set-field textarea {
+  min-height: 120px;
+  padding-block: 10px;
+  resize: vertical;
+}
+.wa-starter-settings-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+  padding: 6px 4px;
+}
+.wa-starter-settings-actions button {
+  display: inline-flex;
+  min-height: 32px;
+  align-items: center;
+  gap: 6px;
+  border: 1px solid var(--wa-line);
+  border-radius: var(--wa-radius-sm);
+  padding: 0 10px;
+  background: var(--wa-paper);
+  color: var(--wa-ink);
+  font: 400 var(--wa-font-xs) / 18px var(--wa-font-body);
+}
+.wa-starter-settings-actions button.wa-starter-add {
+  margin-right: auto;
+  border-color: transparent;
+  padding-left: 6px;
+  background: transparent;
+  color: var(--wa-accent);
+}
+.wa-starter-settings-actions button.is-danger {
+  margin-right: auto;
+  border-color: transparent;
+  background: transparent;
+  color: var(--wa-error-ink);
+}
+.wa-starter-settings-actions button.is-primary {
+  border-color: var(--wa-accent);
+  background: var(--wa-accent);
+  color: white;
+}
+.wa-settings-sidepanel .wa-set-body [data-settings-section="provider"] > .wa-section-heading {
+  display: flex;
+}
+.wa-settings-view.wa-settings-sidepanel
+  .wa-set-body
+  :is(input, textarea, select):where(
+    :not([type="checkbox"]):not([type="radio"]):not([type="range"])
+  ) {
+  background: var(--wa-surface);
 }

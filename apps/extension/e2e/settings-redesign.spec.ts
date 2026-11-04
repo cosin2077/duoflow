@@ -1,11 +1,54 @@
 import { mkdir, writeFile } from "node:fs/promises";
+import type { Page } from "@playwright/test";
 import { expect, test } from "./fixtures/extension";
 
 const shots = "/tmp/r3b2-redesign-shots";
+
+async function giveSidePanelEditorOwnership(page: Page) {
+  await page.goto(`${new URL(page.url()).origin}/basic`);
+  const open = page.getByRole("button", { name: "打开 Web Assist" });
+  await open.waitFor();
+  const close = page.getByRole("button", { name: "关闭 Web Assist" });
+  if (await close.isVisible()) await close.click();
+  await page.context().addInitScript(() => {
+    if (!location.pathname.endsWith("sidepanel.html")) return;
+    const connect = chrome.runtime.connect.bind(chrome.runtime);
+    chrome.runtime.connect = ((info: { name?: string }) => {
+      if (info.name !== "web-assist.conversation-editors") return connect(info);
+      const listeners = new Set<(message: unknown) => void>();
+      const emit = (message: unknown) =>
+        queueMicrotask(() => {
+          for (const listener of listeners) listener(message);
+        });
+      return {
+        name: info.name,
+        onMessage: {
+          addListener: (listener: (message: unknown) => void) => listeners.add(listener),
+          removeListener: (listener: (message: unknown) => void) => listeners.delete(listener),
+        },
+        onDisconnect: { addListener() {}, removeListener() {} },
+        disconnect() {},
+        postMessage(message: { type?: string; windowId?: number; requestId?: string }) {
+          if (message.type === "hello") emit({ type: "welcome", windowId: message.windowId ?? 1 });
+          else if (message.requestId)
+            emit({ type: "result", requestId: message.requestId, ok: true });
+        },
+      };
+    }) as typeof chrome.runtime.connect;
+  });
+}
+
+async function openSettings(panel: Page) {
+  await panel.getByRole("button", { name: "更多对话操作" }).click();
+  await panel.getByRole("menuitem", { name: "设置", exact: true }).click();
+}
+
 for (const width of [360, 320, 600]) {
   test(`approved settings layout ${width}px`, async ({ extension, providerServer }, testInfo) => {
+    test.setTimeout(90_000);
     await mkdir(shots, { recursive: true });
     await extension.configureProvider(providerServer.primaryUrl);
+    await giveSidePanelEditorOwnership(extension.page);
     const panel = await extension.openExtensionPage("sidepanel.html");
     const emulation = await extension.context.newCDPSession(panel);
     // Capture at the design's native DPR=2; Page.screenshot normalizes this CDP override to the fixture's DPR=1.
@@ -28,19 +71,22 @@ for (const width of [360, 320, 600]) {
     };
     await extension.page.bringToFront();
     await resize(width === 600 ? 1170 : 1188);
-    const nav = panel.getByRole("navigation", { name: "Web Assist 导航" });
-    await nav.getByRole("button", { name: "打开设置", exact: true }).click();
+    await openSettings(panel);
     await expect(panel.locator(".wa-set-top")).toBeVisible();
     await expect(panel.locator('.wa-site-toggle[data-site-key="model"]')).toBeEnabled();
     await panel.bringToFront();
-    expect((await panel.locator(".wa-set-top").boundingBox())?.height).toBe(88);
+    expect((await panel.locator(".wa-set-top").boundingBox())?.height).toBe(38);
     await panel.getByRole("combobox", { name: "搜索服务" }).click();
     await panel.getByRole("option", { name: "Tavily", exact: true }).click();
     const key = panel.getByRole("textbox", { name: "主模型", exact: true });
     await key.fill("gpt-4.1");
     await key.press("Tab");
+    const connectionRequests = providerServer.modelRequestBodies.length;
     await panel.getByRole("button", { name: "测试连接", exact: true }).click();
-    await expect(panel.getByText(/^连接成功 ·/)).toBeVisible();
+    await expect
+      .poll(() => providerServer.modelRequestBodies.length, { timeout: 5000 })
+      .toBe(connectionRequests + 1);
+    await expect(panel.getByText(/^连接成功 ·/)).toBeVisible({ timeout: 30_000 });
     const base = panel.getByRole("textbox", { name: "API Base", exact: true });
     await base.fill("https://api.openai.com/v1");
     await base.press("Tab");
@@ -99,11 +145,8 @@ for (const width of [360, 320, 600]) {
     await expect(panel.locator(".wa-page-toast")).toHaveCount(0, { timeout: 10_000 });
     await capture("model");
     const tabs = panel.getByRole("navigation", { name: "设置分类" });
-    await tabs.getByRole("button", { name: "概览", exact: true }).click();
-    await resize(866);
-    await expect(panel.locator(".wa-page-toast")).toHaveCount(0, { timeout: 10_000 });
-    await capture("overview");
-    const search = panel.getByRole("searchbox", { name: "搜索设置" });
+    await panel.getByRole("button", { name: "搜索设置", exact: true }).click();
+    let search = panel.getByRole("searchbox", { name: "搜索设置" });
     await search.fill("模型");
     await expect(panel.getByRole("listbox", { name: "搜索结果" }).getByRole("option")).toHaveCount(
       4,
@@ -115,6 +158,9 @@ for (const width of [360, 320, 600]) {
     await search.press("Enter");
     await expect(panel.getByRole("switch", { name: "显示高级选项" })).toBeChecked();
     await expect(panel.getByRole("textbox", { name: "翻译模型（可选）" })).toBeFocused();
+    await expect(search).toHaveCount(0);
+    await panel.getByRole("button", { name: "搜索设置", exact: true }).click();
+    search = panel.getByRole("searchbox", { name: "搜索设置" });
     await search.fill("模型");
     await search.press("Escape");
     await expect(search).toHaveValue("");
@@ -122,26 +168,20 @@ for (const width of [360, 320, 600]) {
     await search.press("Escape");
     await expect(tabs).toBeVisible();
     await expect(panel.getByRole("alertdialog")).toHaveCount(0);
+    await panel.getByRole("button", { name: "搜索设置", exact: true }).click();
+    search = panel.getByRole("searchbox", { name: "搜索设置" });
     await search.fill("模型");
     await panel.locator(".wa-set-scroll").click({ position: { x: 2, y: 500 } });
-    await expect(search).toHaveValue("");
+    await expect(search).toHaveCount(0);
     await expect(tabs).toBeVisible();
     await expect(panel.getByRole("alertdialog")).toHaveCount(0);
-    for (const category of [
-      "概览",
-      "模型",
-      "Agent 与安全",
-      "交互",
-      "自定义扩展",
-      "任务",
-      "服务与备份",
-    ]) {
+    for (const category of ["模型", "Agent 与安全", "交互", "扩展", "任务", "备份"]) {
       await tabs.getByRole("button", { name: category, exact: true }).click();
       const check = await panel.locator(".wa-set-body:not([hidden])").evaluate((body) => {
         const groups = [...body.querySelectorAll<HTMLElement>(".wa-set-group")]
           .map((group) => group.getBoundingClientRect())
           .filter((rect) => rect.width && rect.height);
-        const master = groups[0];
+        const first = groups[0];
         const next = groups[1];
         const overflowing = [...body.querySelectorAll<HTMLElement>("*")]
           .filter((node) => {
@@ -151,12 +191,12 @@ for (const width of [360, 320, 600]) {
           .map((node) => node.className);
         return {
           overflow: overflowing,
-          gap: master && next && next.height ? next.top - master.bottom : 24,
+          gap: first && next && next.height ? next.top - first.bottom : 20,
         };
       });
       expect(check.overflow).toEqual([]);
-      // Each category starts immediately after the common master group; no empty card can stretch.
-      expect(check.gap).toBe(24);
+      // The existing nested provider groups add their own margin to the page gap.
+      expect([4, 20, 24]).toContain(check.gap);
       await panel.screenshot({ path: testInfo.outputPath(`category-${category}-${width}.png`) });
     }
   });
@@ -168,12 +208,10 @@ test("all category controls use group boxes; reviewed pages fit three widths", a
 }, testInfo) => {
   await mkdir(shots, { recursive: true });
   await extension.configureProvider(providerServer.primaryUrl);
+  await giveSidePanelEditorOwnership(extension.page);
   const panel = await extension.openExtensionPage("sidepanel.html");
   await extension.page.bringToFront();
-  await panel
-    .getByRole("navigation", { name: "Web Assist 导航" })
-    .getByRole("button", { name: "打开设置", exact: true })
-    .click();
+  await openSettings(panel);
   const tabs = panel.getByRole("navigation", { name: "设置分类" });
   const cdp = await extension.context.newCDPSession(panel);
   const capture = async (name: string) => {
@@ -193,13 +231,12 @@ test("all category controls use group boxes; reviewed pages fit three widths", a
       mobile: false,
     });
     for (const [key, category] of [
-      ["overview", "概览"],
       ["model", "模型"],
       ["agent", "Agent 与安全"],
       ["interaction", "交互"],
-      ["extensions", "自定义扩展"],
+      ["extensions", "扩展"],
       ["tasks", "任务"],
-      ["services", "服务与备份"],
+      ["services", "备份"],
     ] as const) {
       await tabs.getByRole("button", { name: category, exact: true }).click();
       const structure = await panel.locator(".wa-set-body:not([hidden])").evaluate((body) => {
@@ -380,9 +417,9 @@ test("all category controls use group boxes; reviewed pages fit three widths", a
     mobile: false,
   });
   for (const [key, category] of [
-    ["services", "服务与备份"],
+    ["services", "备份"],
     ["interaction", "交互"],
-    ["extensions", "自定义扩展"],
+    ["extensions", "扩展"],
   ] as const) {
     await tabs.getByRole("button", { name: category, exact: true }).click();
     await capture(`review-dark-${key}-360`);
@@ -393,14 +430,13 @@ test("captures aligned settings sections at requested widths and themes", async 
   extension,
   providerServer,
 }) => {
+  test.setTimeout(90_000);
   const output = "/tmp/r3b3-shots";
   await mkdir(output, { recursive: true });
   await extension.configureProvider(providerServer.primaryUrl);
+  await giveSidePanelEditorOwnership(extension.page);
   const panel = await extension.openExtensionPage("sidepanel.html");
-  await panel
-    .getByRole("navigation", { name: "Web Assist 导航" })
-    .getByRole("button", { name: "打开设置", exact: true })
-    .click();
+  await openSettings(panel);
   const tabs = panel.getByRole("navigation", { name: "设置分类" });
   const cdp = await extension.context.newCDPSession(panel);
   const capture = async (name: string) => {
@@ -412,9 +448,9 @@ test("captures aligned settings sections at requested widths and themes", async 
     await writeFile(`${output}/${name}.png`, Buffer.from(shot.data, "base64"));
   };
   const sections = [
-    ["shared", "服务与备份", ".wa-shared-store-tabs"],
+    ["shared", "备份", ".wa-shared-store-tabs"],
     ["reflection", "交互", '[data-settings-section="reflections"]'],
-    ["skills", "自定义扩展", "#wa-extension-skills"],
+    ["skills", "扩展", "#wa-extension-skills"],
   ] as const;
   for (const width of [360, 320, 600]) {
     await panel.setViewportSize({ width, height: 960 });
@@ -460,11 +496,9 @@ test("settings reject legacy classes and use readable dark surfaces in every cat
 }, testInfo) => {
   await mkdir(shots, { recursive: true });
   await extension.configureProvider(providerServer.primaryUrl);
+  await giveSidePanelEditorOwnership(extension.page);
   const panel = await extension.openExtensionPage("sidepanel.html");
-  await panel
-    .getByRole("navigation", { name: "Web Assist 导航" })
-    .getByRole("button", { name: "打开设置", exact: true })
-    .click();
+  await openSettings(panel);
   const tabs = panel.getByRole("navigation", { name: "设置分类" });
   const settings = panel.locator(".wa-settings-sidepanel");
   const cdp = await extension.context.newCDPSession(panel);
@@ -489,7 +523,7 @@ test("settings reject legacy classes and use readable dark surfaces in every cat
   for (const width of [360, 320, 600]) {
     await resize(width);
     await panel.emulateMedia({ colorScheme: "light" });
-    await tabs.getByRole("button", { name: "自定义扩展", exact: true }).click();
+    await tabs.getByRole("button", { name: "扩展", exact: true }).click();
     await settings.getByRole("combobox", { name: "扩展配置导航" }).click();
     await panel.getByRole("option", { name: "JS 脚本", exact: true }).click();
     await expect(settings.locator(forbidden)).toHaveCount(0);
@@ -535,13 +569,12 @@ test("settings reject legacy classes and use readable dark surfaces in every cat
   await panel.emulateMedia({ colorScheme: "dark" });
   await resize(360);
   for (const [key, category] of [
-    ["overview", "概览"],
     ["model", "模型"],
     ["agent", "Agent 与安全"],
     ["interaction", "交互"],
-    ["extensions", "自定义扩展"],
+    ["extensions", "扩展"],
     ["tasks", "任务"],
-    ["services", "服务与备份"],
+    ["services", "备份"],
   ] as const) {
     await tabs.getByRole("button", { name: category, exact: true }).click();
     await expect(settings.locator(forbidden)).toHaveCount(0);

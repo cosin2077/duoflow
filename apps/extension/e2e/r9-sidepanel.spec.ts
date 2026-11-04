@@ -5,6 +5,10 @@ import { expect, test } from "./fixtures/extension";
 
 const captureDir = resolve(process.cwd(), "../../docs/reviews/r9-sidepanel");
 
+test.afterEach(({ providerServer }) => {
+  delete providerServer.agentResponder;
+});
+
 async function giveSidePanelEditorOwnership(page: Page) {
   await page.goto(`${new URL(page.url()).origin}/basic`);
   const open = page.getByRole("button", { name: "打开 Web Assist" });
@@ -56,8 +60,30 @@ test("R9 single-row header, overflow navigation, history, dark mode and screensh
 
   await panel.getByRole("button", { name: "管理首屏预设模板" }).click();
   await expect(panel.locator(".wa-r9-sub-header")).toContainText("设置");
-  await expect(panel.getByRole("dialog", { name: "首屏预设模板" })).toBeVisible();
-  await panel.getByRole("button", { name: "取消" }).click();
+  const settingsTabs = panel.getByRole("navigation", { name: "设置分类" });
+  await expect(settingsTabs.getByRole("button", { name: "模型", exact: true })).toBeVisible();
+  await panel.getByRole("button", { name: "总结当前页", exact: true }).click();
+  await expect(panel.getByRole("textbox", { name: "模板名称" })).toBeVisible();
+  await panel.screenshot({ path: resolve(captureDir, "C-settings-template-edit.png") });
+  await panel.getByRole("button", { name: "首屏预设模板", exact: true }).click();
+  const settingsShots = [
+    ["模型", "C-settings-model.png"],
+    ["Agent 与安全", "C-settings-agent-security.png"],
+    ["交互", "C-settings-interaction.png"],
+    ["扩展", "C-settings-extensions.png"],
+    ["任务", "C-settings-tasks.png"],
+    ["备份", "C-settings-backup.png"],
+  ] as const;
+  for (const [category, filename] of settingsShots) {
+    await settingsTabs.getByRole("button", { name: category, exact: true }).click();
+    await panel.screenshot({ path: resolve(captureDir, filename) });
+  }
+  await panel.setViewportSize({ width: 360, height: 820 });
+  await panel.emulateMedia({ colorScheme: "dark" });
+  await settingsTabs.getByRole("button", { name: "模型", exact: true }).click();
+  await panel.screenshot({ path: resolve(captureDir, "C-settings-dark-360.png") });
+  await panel.emulateMedia({ colorScheme: "light" });
+  await panel.setViewportSize({ width: 400, height: 820 });
   await panel.getByRole("button", { name: "返回对话" }).click();
 
   const takeInput = panel.getByRole("button", { name: "在侧栏输入" });

@@ -11,6 +11,45 @@ const sectionNames = [
   "服务与备份",
 ];
 
+async function giveSidePanelEditorOwnership(page: Page) {
+  await page.goto(`${new URL(page.url()).origin}/basic`);
+  const open = page.getByRole("button", { name: "打开 Web Assist" });
+  await open.waitFor();
+  const close = page.getByRole("button", { name: "关闭 Web Assist" });
+  if (await close.isVisible()) await close.click();
+  await page.context().addInitScript(() => {
+    if (!location.pathname.endsWith("sidepanel.html")) return;
+    const connect = chrome.runtime.connect.bind(chrome.runtime);
+    chrome.runtime.connect = ((info: { name?: string }) => {
+      if (info.name !== "web-assist.conversation-editors") return connect(info);
+      const listeners = new Set<(message: unknown) => void>();
+      const emit = (message: unknown) =>
+        queueMicrotask(() => {
+          for (const listener of listeners) listener(message);
+        });
+      return {
+        name: info.name,
+        onMessage: {
+          addListener: (listener: (message: unknown) => void) => listeners.add(listener),
+          removeListener: (listener: (message: unknown) => void) => listeners.delete(listener),
+        },
+        onDisconnect: { addListener() {}, removeListener() {} },
+        disconnect() {},
+        postMessage(message: { type?: string; windowId?: number; requestId?: string }) {
+          if (message.type === "hello") emit({ type: "welcome", windowId: message.windowId ?? 1 });
+          else if (message.requestId)
+            emit({ type: "result", requestId: message.requestId, ok: true });
+        },
+      };
+    }) as typeof chrome.runtime.connect;
+  });
+}
+
+async function openSidePanelSettings(panel: Page) {
+  await panel.getByRole("button", { name: "更多对话操作" }).click();
+  await panel.getByRole("menuitem", { name: "设置", exact: true }).click();
+}
+
 async function expectSettingsFit(page: Page, names = sectionNames, expectHeading = true) {
   if (expectHeading) await expect(page.getByRole("heading", { name: "Web Assist" })).toBeVisible();
   for (const name of names) {
@@ -224,24 +263,22 @@ async function expectNarrowSectionSlices(page: Page, name: string, sectionKey: s
 }
 
 test("keeps every settings section in the narrow side panel", async ({ extension }, testInfo) => {
+  await giveSidePanelEditorOwnership(extension.page);
   const sidepanel = await extension.openExtensionPage("sidepanel.html");
   try {
-    await sidepanel
-      .getByRole("navigation", { name: "Web Assist 导航" })
-      .getByRole("button", { name: "打开设置", exact: true })
-      .click();
+    await openSidePanelSettings(sidepanel);
     const categories = [
-      { category: "概览", section: "配置状态", keys: ["status"], snapshot: "status" },
       {
         category: "模型",
         section: "模型与 API",
-        keys: ["provider", "native-provider"],
+        // Native provider options carry the advanced marker and remain hidden by default.
+        keys: ["provider", "starter-templates"],
         snapshot: "provider",
       },
       {
         category: "Agent 与安全",
         section: "能力开关",
-        keys: ["capabilities", "native-permissions", "browser-control"],
+        keys: ["capabilities", "native-permissions", "browser-control", "extension-state"],
         snapshot: "capabilities",
       },
       {
@@ -251,16 +288,16 @@ test("keeps every settings section in the narrow side panel", async ({ extension
         snapshot: "shortcuts",
       },
       {
-        category: "自定义扩展",
+        category: "扩展",
         section: "自定义扩展",
         keys: ["extensions", "page-extensions", "page-source-control"],
         snapshot: "extensions",
       },
       { category: "任务", section: "定时任务", keys: ["runtime"], snapshot: undefined },
       {
-        category: "服务与备份",
+        category: "备份",
         section: "服务与备份",
-        keys: ["services", "apps-runtime", "native-services"],
+        keys: ["services", "apps-runtime", "native-services", "about"],
         snapshot: undefined,
       },
     ] as const;
@@ -268,7 +305,7 @@ test("keeps every settings section in the narrow side panel", async ({ extension
     const allKeys = categories.flatMap(({ keys }) => [...keys]);
     for (const width of [360, 480, 600]) {
       await sidepanel.setViewportSize({ width, height: 900 });
-      await expect(sidepanel.getByRole("navigation", { name: "Web Assist 导航" })).toBeVisible();
+      await expect(navigation).toBeVisible();
       for (const { category, section, keys, snapshot } of categories) {
         await navigation.getByRole("button", { name: category, exact: true }).click();
         await expectSettingsFit(sidepanel, [section], false);
@@ -279,24 +316,19 @@ test("keeps every settings section in the narrow side panel", async ({ extension
           else await expect(target).toBeHidden();
         }
         if (width === 360 && snapshot) {
-          await expect(sidepanel.getByRole("region", { name: section })).toHaveScreenshot(
-            `settings-${snapshot}-narrow.png`,
-            { animations: "disabled", maxDiffPixelRatio: 0.002 },
-          );
+          const region = sidepanel.getByRole("region", { name: section });
+          await region.scrollIntoViewIfNeeded();
+          await expect(region).toBeVisible();
+          await expect(region).toHaveScreenshot(`settings-${snapshot}-narrow.png`, {
+            animations: "disabled",
+            maxDiffPixelRatio: 0.002,
+          });
           if (
             process.platform === "linux" &&
             ["provider", "capabilities", "extensions"].includes(snapshot)
           ) {
             await expectNarrowSectionSlices(sidepanel, snapshot, snapshot);
           }
-        }
-        if (category === "概览") {
-          const statusTops = await sidepanel
-            .locator(".wa-set-page > .wa-set-group:first-child .wa-set-row")
-            .evaluateAll((items) =>
-              items.map((item) => Math.round(item.getBoundingClientRect().top)),
-            );
-          expect(new Set(statusTops).size).toBe(3);
         }
         if (category === "模型") {
           const geometry = await sidepanel.evaluate(() => {
@@ -312,7 +344,7 @@ test("keeps every settings section in the narrow side panel", async ({ extension
           });
           expect(geometry.controlTop).toBeGreaterThan(geometry.labelTop);
         }
-        if (category === "服务与备份") {
+        if (category === "备份") {
           const nativeServices = sidepanel.getByRole("region", {
             name: "Chrome 原生服务、数据与诊断",
           });

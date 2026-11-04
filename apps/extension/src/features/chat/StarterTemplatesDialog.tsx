@@ -3,6 +3,7 @@ import {
   type StarterTemplate,
   StarterTemplatesSchema,
 } from "@web-assist/contracts";
+import { ChevronLeft, ChevronRight, Plus, Trash2 } from "lucide-react";
 import { useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useUiRoot } from "../../platform/ui/ui-root";
@@ -23,6 +24,7 @@ export function StarterTemplatesDialog({
   const [draft, setDraft] = useState(() => templates.map((item, id) => ({ ...item, id })));
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string>();
+  const [selectedId, setSelectedId] = useState<number | undefined>();
   const update = (index: number, key: keyof StarterTemplate, value: string) => {
     setDraft((current) =>
       current.map((item, i) => (i === index ? { ...item, [key]: value } : item)),
@@ -57,63 +59,97 @@ export function StarterTemplatesDialog({
             .finally(() => setSaving(false));
         }}
       >
-        <h2>首屏预设模板</h2>
-        <p>所有网站共享，点击模板会直接发送提示词。</p>
-        <div className="wa-starter-list">
-          {draft.map((item, index) => (
-            <fieldset key={item.id}>
-              <legend>模板 {index + 1}</legend>
-              <label>
-                名称
-                <input
-                  data-starter-first={index === 0 ? "" : undefined}
-                  required
-                  maxLength={24}
-                  value={item.label}
-                  onChange={(event) => update(index, "label", event.currentTarget.value)}
-                />
-              </label>
-              <label>
-                提示词
-                <textarea
-                  required
-                  maxLength={4000}
-                  value={item.prompt}
-                  onChange={(event) => update(index, "prompt", event.currentTarget.value)}
-                />
-              </label>
+        {selectedId === undefined ? (
+          <>
+            <h2>首屏预设模板</h2>
+            <p>所有网站共享，点击模板会直接发送提示词。</p>
+            <ul className="wa-starter-list" aria-label="首屏预设模板列表">
+              {draft.map((item) => (
+                <li key={item.id}>
+                  <button
+                    type="button"
+                    className="wa-starter-row"
+                    onClick={() => setSelectedId(item.id)}
+                  >
+                    <span>{item.label || "未命名模板"}</span>
+                    <ChevronRight size={16} aria-hidden="true" />
+                  </button>
+                </li>
+              ))}
+            </ul>
+            <p aria-live="polite">{draft.length} / 12 个模板</p>
+            <div className="wa-starter-actions">
               <button
                 type="button"
-                aria-label={`删除模板 ${index + 1}`}
-                onClick={() => setDraft((current) => current.filter((_, i) => i !== index))}
+                data-starter-first={draft.length === 0 ? "" : undefined}
+                disabled={draft.length >= 12}
+                onClick={() => {
+                  const id = nextId.current++;
+                  setDraft((current) => [...current, { label: "", prompt: "", id }]);
+                  setSelectedId(id);
+                }}
               >
-                删除
+                <Plus size={16} aria-hidden="true" /> 添加模板
               </button>
-            </fieldset>
-          ))}
-        </div>
-        <p aria-live="polite">{draft.length} / 12 个模板</p>
-        <div className="wa-starter-actions">
-          <button
-            type="button"
-            data-starter-first={draft.length === 0 ? "" : undefined}
-            disabled={draft.length >= 12}
-            onClick={() => {
-              const id = nextId.current++;
-              setDraft((current) => [...current, { label: "", prompt: "", id }]);
-            }}
-          >
-            添加模板
-          </button>
-          <button
-            type="button"
-            onClick={() =>
-              setDraft(DEFAULT_STARTER_TEMPLATES.map((item) => ({ ...item, id: nextId.current++ })))
-            }
-          >
-            恢复默认
-          </button>
-        </div>
+              <button
+                type="button"
+                onClick={() =>
+                  setDraft(
+                    DEFAULT_STARTER_TEMPLATES.map((item) => ({ ...item, id: nextId.current++ })),
+                  )
+                }
+              >
+                恢复默认
+              </button>
+            </div>
+          </>
+        ) : (
+          <>
+            <button
+              type="button"
+              className="wa-starter-back"
+              onClick={() => setSelectedId(undefined)}
+            >
+              <ChevronLeft size={16} aria-hidden="true" /> 首屏预设模板
+            </button>
+            {draft.map((item, index) =>
+              item.id === selectedId ? (
+                <div className="wa-starter-editor" key={item.id}>
+                  <label>
+                    名称
+                    <input
+                      data-starter-first=""
+                      required
+                      maxLength={24}
+                      value={item.label}
+                      onChange={(event) => update(index, "label", event.currentTarget.value)}
+                    />
+                  </label>
+                  <label>
+                    提示词
+                    <textarea
+                      required
+                      maxLength={4000}
+                      value={item.prompt}
+                      onChange={(event) => update(index, "prompt", event.currentTarget.value)}
+                    />
+                  </label>
+                  <button
+                    type="button"
+                    className="wa-starter-delete"
+                    aria-label={`删除模板 ${index + 1}`}
+                    onClick={() => {
+                      setDraft((current) => current.filter((entry) => entry.id !== item.id));
+                      setSelectedId(undefined);
+                    }}
+                  >
+                    <Trash2 size={15} aria-hidden="true" /> 删除模板
+                  </button>
+                </div>
+              ) : null,
+            )}
+          </>
+        )}
         {error ? <p role="alert">{error}</p> : null}
         <div className="wa-starter-actions">
           <button type="button" disabled={saving} onClick={onClose}>

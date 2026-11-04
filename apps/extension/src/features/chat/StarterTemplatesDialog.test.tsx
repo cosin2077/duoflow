@@ -32,6 +32,7 @@ describe("starter templates", () => {
     render(<Harness />);
     await user.click(screen.getByRole("button", { name: "管理首屏预设模板" }));
     const dialog = screen.getByRole("dialog", { name: "首屏预设模板" });
+    await user.click(within(dialog).getByRole("button", { name: "总结当前页" }));
     const firstName = within(dialog).getAllByLabelText("名称")[0];
     const firstPrompt = within(dialog).getAllByLabelText("提示词")[0];
     if (!firstName || !firstPrompt) throw new Error("template fields missing");
@@ -47,9 +48,14 @@ describe("starter templates", () => {
     await user.click(screen.getByRole("button", { name: "检查文档" }));
     expect(send).toHaveBeenCalledWith("找出文档的问题");
     await user.click(screen.getByRole("button", { name: "管理首屏预设模板" }));
-    for (let n = 0; n < 3; n++)
-      await user.click(screen.getByRole("button", { name: "删除模板 1" }));
-    await user.click(screen.getByRole("button", { name: "保存" }));
+    const nextDialog = screen.getByRole("dialog", { name: "首屏预设模板" });
+    await user.click(within(nextDialog).getByRole("button", { name: "检查文档" }));
+    await user.click(within(nextDialog).getByRole("button", { name: "删除模板 1" }));
+    await user.click(within(nextDialog).getByRole("button", { name: "提取要点" }));
+    await user.click(within(nextDialog).getByRole("button", { name: "删除模板 1" }));
+    await user.click(within(nextDialog).getByRole("button", { name: "解释页面" }));
+    await user.click(within(nextDialog).getByRole("button", { name: "删除模板 1" }));
+    await user.click(within(nextDialog).getByRole("button", { name: "保存" }));
     await waitFor(() => expect(screen.queryByRole("button", { name: "检查文档" })).toBeNull());
     expect(save).toHaveBeenLastCalledWith([]);
   });
@@ -59,9 +65,10 @@ describe("starter templates", () => {
     render(<MessageList messages={[]} onSaveStarterTemplates={save} />);
     await user.click(screen.getByRole("button", { name: "管理首屏预设模板" }));
     const dialog = screen.getByRole("dialog", { name: "首屏预设模板" });
-    const secondName = within(dialog).getAllByLabelText("名称")[1];
+    await user.click(within(dialog).getByRole("button", { name: "总结当前页" }));
     await user.click(within(dialog).getByRole("button", { name: "删除模板 1" }));
-    expect(within(dialog).getAllByLabelText("名称")[0]).toBe(secondName);
+    await user.click(within(dialog).getByRole("button", { name: "解释页面" }));
+    expect(within(dialog).getAllByLabelText("名称")[0]).toHaveValue("解释页面");
     await user.click(within(dialog).getByRole("button", { name: "保存" }));
     await waitFor(() => expect(save).toHaveBeenCalledOnce());
     expect(save.mock.calls[0]?.[0]).toEqual(DEFAULT_STARTER_TEMPLATES.slice(1));
@@ -78,6 +85,7 @@ describe("starter templates", () => {
     );
     await user.click(screen.getByRole("button", { name: "管理首屏预设模板" }));
     const dialog = screen.getByRole("dialog", { name: "首屏预设模板" });
+    await user.click(within(dialog).getByRole("button", { name: "总结当前页" }));
     await user.click(within(dialog).getByRole("button", { name: "保存" }));
     expect(await within(dialog).findByRole("alert")).toHaveTextContent("保存失败");
     expect(within(dialog).getAllByLabelText("名称")[0]).toHaveValue("总结当前页");

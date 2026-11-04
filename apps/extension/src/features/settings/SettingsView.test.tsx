@@ -80,7 +80,7 @@ it("toggles the global Web Assist injection switch from settings", async () => {
   expect(await screen.findByRole("switch", { name: "启用 Web Assist" })).not.toBeChecked();
 });
 
-it("places the common master row first below the new settings top", async () => {
+it("places the global enable switch in the Agent and security category", async () => {
   const initial = snapshot();
   initial.agent.extensionEnabled = true;
   const { container } = render(
@@ -90,10 +90,9 @@ it("places the common master row first below the new settings top", async () => 
   const body = container.querySelector(".wa-set-body:not([hidden])");
   if (!top || !body) throw new Error("Settings layout missing");
   expect(top.compareDocumentPosition(body) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-  expect(
-    within(body as HTMLElement).getByRole("switch", { name: "启用 Web Assist" }),
-  ).toBeChecked();
-  expect(body.firstElementChild).toHaveTextContent("启用 Web Assist关闭后不注入页面、不响应快捷键");
+  expect(within(body as HTMLElement).queryByRole("switch", { name: "启用 Web Assist" })).toBeNull();
+  await userEvent.setup().click(screen.getByRole("button", { name: "Agent 与安全" }));
+  expect(screen.getByRole("switch", { name: "启用 Web Assist" })).toBeChecked();
   expect(container.querySelector(".wa-extension-master-card")).toBeNull();
 });
 
@@ -194,7 +193,8 @@ describe("SettingsView", () => {
     const { container } = render(
       <SettingsView surface="sidepanel" settingsSource={source} onClose={onClose} />,
     );
-    const search = await screen.findByRole("searchbox", { name: "搜索设置" });
+    await user.click(screen.getByRole("button", { name: "搜索设置" }));
+    let search = await screen.findByRole("searchbox", { name: "搜索设置" });
     await user.type(search, "模型");
     await waitFor(() => expect(screen.getAllByRole("option")).toHaveLength(4));
     expect(screen.getAllByRole("option")[0]).toHaveAttribute("aria-selected", "true");
@@ -204,7 +204,11 @@ describe("SettingsView", () => {
         expect.objectContaining({ showAdvancedSettings: true }),
       ),
     );
-    expect(search).toHaveValue("");
+    await waitFor(() =>
+      expect(screen.queryByRole("searchbox", { name: "搜索设置" })).not.toBeInTheDocument(),
+    );
+    await user.click(screen.getByRole("button", { name: "搜索设置" }));
+    search = screen.getByRole("searchbox", { name: "搜索设置" });
     await user.type(search, "模型");
     await user.keyboard("{Escape}");
     expect(search).toHaveValue("");
@@ -212,9 +216,11 @@ describe("SettingsView", () => {
     await user.keyboard("{Escape}");
     expect(search).not.toHaveFocus();
     expect(screen.getByRole("navigation", { name: "设置分类" })).toBeVisible();
+    await user.click(screen.getByRole("button", { name: "搜索设置" }));
+    search = screen.getByRole("searchbox", { name: "搜索设置" });
     await user.type(search, "模型");
     fireEvent.pointerDown(container);
-    expect(search).toHaveValue("");
+    expect(screen.queryByRole("searchbox", { name: "搜索设置" })).not.toBeInTheDocument();
     expect(screen.getByRole("navigation", { name: "设置分类" })).toBeVisible();
     expect(onClose).not.toHaveBeenCalled();
   });
@@ -346,7 +352,7 @@ describe("SettingsView", () => {
     );
   }, 15_000);
 
-  it("starts side-panel settings at model with permanent search and an external icon", async () => {
+  it("starts side-panel settings at model with a search icon and an external icon", async () => {
     const user = userEvent.setup();
     const openFullSettings = vi.fn();
     render(
@@ -361,12 +367,13 @@ describe("SettingsView", () => {
     expect(screen.queryByText("插件设置")).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "关闭设置" })).not.toBeInTheDocument();
     expect(screen.queryByText("所有更改已保存")).not.toBeInTheDocument();
-    expect(screen.getByRole("searchbox", { name: "搜索设置" })).toBeVisible();
+    expect(screen.getByRole("button", { name: "搜索设置" })).toBeVisible();
     expect(screen.queryByRole("button", { name: "紧凑" })).not.toBeInTheDocument();
     expect(screen.queryByRole("switch", { name: "页面源码" })).not.toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: "自定义扩展" }));
+    await user.click(screen.getByRole("button", { name: "扩展" }));
     expect(screen.getByRole("switch", { name: "页面源码" })).toBeVisible();
     expect(screen.queryByRole("region", { name: "模型与 API" })).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "备份" }));
     await user.click(screen.getByRole("button", { name: "在新标签页打开完整设置" }));
     expect(openFullSettings).toHaveBeenCalledOnce();
   });
@@ -966,6 +973,7 @@ describe("SettingsView", () => {
     render(<OptionsApp settingsSource={source} />);
     await screen.findByLabelText("API Key");
     await user.click(screen.getByRole("button", { name: "清除 API Key" }));
+    await waitFor(() => expect(source.saveProvider).toHaveBeenCalledOnce());
     const retry = await screen.findByRole("button", { name: "重试" });
     await user.click(retry);
     await waitFor(() => expect(source.saveProvider).toHaveBeenCalledTimes(2));
