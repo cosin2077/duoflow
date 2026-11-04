@@ -792,33 +792,28 @@ export function ProviderForm({
       {sidepanel ? (
         <>
           <SettingsGroup title="">
-            <SettingsField label="协议">
-              <div className="wa-set-seg" aria-label="Provider 协议" role="radiogroup">
-                <span className="wa-sr-only">协议</span>
-                {(
-                  [
-                    ["openai-compatible", "OpenAI 兼容"],
-                    ["anthropic", "Anthropic"],
-                    ["gemini", "Gemini"],
-                  ] as const
-                ).map(([value, label]) => (
-                  <label key={value}>
-                    <input
-                      className="wa-sr-only"
-                      type="radio"
-                      data-provider-field="true"
-                      value={value}
-                      {...register("kind")}
-                    />
-                    <span>{label}</span>
-                  </label>
-                ))}
-              </div>
-            </SettingsField>
+            <SettingsRow title="协议">
+              <SettingsSelect
+                ariaLabel="Provider 协议"
+                triggerClassName="wa-set-select"
+                value={kind}
+                options={[
+                  { value: "openai-compatible", label: "OpenAI 兼容" },
+                  { value: "anthropic", label: "Anthropic" },
+                  { value: "gemini", label: "Gemini" },
+                ]}
+                onChange={(value) => {
+                  setValue("kind", value as ProviderProfile["kind"], {
+                    shouldDirty: true,
+                    shouldValidate: true,
+                  });
+                  scheduleAutoSave();
+                }}
+              />
+            </SettingsRow>
             <SettingsField
               label="API Base"
               id="wa-provider-base-url"
-              help="服务商控制台中的完整根地址"
               error={errors.baseUrl?.message}
               actions={siteToggle("baseUrl", "API Base")}
             >
@@ -833,6 +828,10 @@ export function ProviderForm({
                 {...register("baseUrl", { required: true })}
               />
             </SettingsField>
+            <details className="wa-set-field-more">
+              <summary>地址说明</summary>
+              <p>服务商控制台中的完整根地址</p>
+            </details>
             <SettingsField
               label="API Key"
               id="wa-provider-api-key"
@@ -877,7 +876,6 @@ export function ProviderForm({
             <SettingsField
               label="主模型"
               id="wa-provider-model"
-              help="填写服务商提供的模型 ID"
               error={errors.model?.message}
               actions={siteToggle("model", "主模型")}
             >
@@ -892,6 +890,10 @@ export function ProviderForm({
                 {...register("model", { required: true })}
               />
             </SettingsField>
+            <details className="wa-set-field-more">
+              <summary>模型说明</summary>
+              <p>填写服务商提供的模型 ID</p>
+            </details>
             <SettingsField
               label="翻译模型"
               id="wa-provider-translation-model"

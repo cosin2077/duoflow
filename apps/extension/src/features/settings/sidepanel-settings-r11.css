@@ -1,0 +1,188 @@
+/* R11 side panel settings. Scoped so the options page keeps its own layout.
+   Injected into the side panel shadow root by the parent agent (?inline). */
+
+.wa-settings-sidepanel .wa-set-tabs {
+  display: flex;
+  gap: 4px;
+  height: auto;
+  padding: 0 16px 12px;
+  overflow-x: auto;
+}
+
+.wa-settings-sidepanel .has-overflow .wa-set-tabs {
+  padding-inline: 16px;
+}
+
+.wa-settings-sidepanel .wa-set-tabs-wrap {
+  height: auto;
+  border-bottom: 0;
+}
+
+.wa-settings-sidepanel .wa-set-tabs button {
+  flex: 1 1 0;
+  height: auto;
+  min-height: 24px;
+  min-width: 0;
+  padding: 4px 6px;
+  border-radius: 999px;
+  color: var(--wa-ink-soft);
+  font: 400 12px / 16px var(--wa-font-body);
+  text-align: center;
+  white-space: nowrap;
+}
+
+.wa-settings-sidepanel .wa-set-tabs button[aria-current="page"] {
+  background: var(--wa-ink);
+  color: var(--wa-paper);
+  font-weight: 500;
+}
+
+.wa-settings-sidepanel .wa-set-tabs button[aria-current="page"]::after {
+  content: none;
+}
+
+.wa-settings-sidepanel .wa-set-row,
+.wa-settings-sidepanel .wa-set-body :is(.wa-capability-row, .wa-switch-line, .wa-toggle-row) {
+  min-height: 44px;
+  padding: 8px 12px;
+  gap: 12px;
+}
+
+.wa-settings-sidepanel .wa-set-row-title {
+  font-size: 13px;
+  line-height: 20px;
+  font-weight: 500;
+  color: var(--wa-ink);
+}
+
+.wa-settings-sidepanel .wa-set-row-desc {
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--wa-ink-faint, var(--wa-ink-soft));
+}
+
+.wa-settings-sidepanel .wa-set-row + .wa-set-row::before,
+.wa-settings-sidepanel .wa-set-row + .wa-set-field::before,
+.wa-settings-sidepanel .wa-set-field + .wa-set-row::before,
+.wa-settings-sidepanel .wa-set-field + .wa-set-field::before,
+.wa-settings-sidepanel .wa-set-row:not(:first-child)::before,
+.wa-settings-sidepanel
+  .wa-set-body
+  :is(.wa-capability-row, .wa-switch-line, .wa-toggle-row):not(:first-child)::before {
+  left: 12px;
+  right: 12px;
+}
+
+/* Disabled rows: the label stays t2; only the control fades. */
+.wa-settings-sidepanel .wa-set-row.is-disabled .wa-set-row-title,
+.wa-settings-sidepanel .wa-set-row.is-disabled .wa-set-row-desc {
+  opacity: 1;
+  color: var(--wa-ink-soft);
+}
+
+.wa-settings-sidepanel .wa-set-row.is-disabled .wa-set-switch,
+.wa-settings-sidepanel .wa-set-row.is-disabled .wa-set-btn,
+.wa-settings-sidepanel .wa-set-row.is-disabled .wa-set-select {
+  opacity: 0.45;
+}
+
+/* Model card: one row, label left, control right. Help stays collapsed. */
+.wa-settings-sidepanel .wa-provider-form .wa-set-field {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 44px;
+  padding: 6px 12px;
+}
+
+.wa-settings-sidepanel .wa-provider-form .wa-set-field-head {
+  flex: 1 1 auto;
+  min-width: 0;
+  margin: 0;
+}
+
+.wa-settings-sidepanel .wa-provider-form .wa-set-field-head > label {
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.wa-settings-sidepanel .wa-provider-form .wa-set-field > :is(input, .wa-secret-input) {
+  flex: 0 1 58%;
+  width: auto;
+  min-width: 0;
+}
+
+.wa-settings-sidepanel .wa-provider-form .wa-set-field-actions {
+  position: static;
+  height: auto;
+  margin: 0;
+}
+
+.wa-settings-sidepanel .wa-set-field-more {
+  padding: 0 12px 8px;
+  color: var(--wa-ink-soft);
+  font-size: 12px;
+}
+
+.wa-settings-sidepanel .wa-set-field-more > summary {
+  cursor: pointer;
+  list-style: none;
+}
+
+.wa-settings-sidepanel .wa-set-field-more > p {
+  margin: 4px 0 0;
+}
+
+/* Search card: 24 between groups, 8 under the group label. */
+.wa-settings-sidepanel .wa-provider-form {
+  gap: 24px;
+}
+
+.wa-settings-sidepanel .wa-provider-form > .wa-set-group {
+  margin: 0;
+}
+
+.wa-settings-sidepanel .wa-set-group-title {
+  margin: 0 0 8px;
+  padding: 0 4px;
+  font-size: 12px;
+  line-height: 16px;
+}
+
+/* Selection shortcuts: label left, value right. */
+.wa-settings-sidepanel .wa-r11-quick {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.wa-settings-sidepanel .wa-r11-quick-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 44px;
+  text-align: left;
+}
+
+.wa-settings-sidepanel .wa-r11-quick-row > span {
+  flex: 1;
+  color: var(--wa-ink);
+  font-size: 13px;
+  text-align: left;
+}
+
+.wa-settings-sidepanel .wa-r11-quick-row > .wa-input-f {
+  flex: 0 1 160px;
+  width: auto;
+  text-align: left;
+}
+
+.wa-settings-sidepanel .wa-r11-commands .wa-settings-chrome-command-list li {
+  justify-content: flex-start;
+  text-align: left;
+  gap: 12px;
+}
+
+.wa-settings-sidepanel .wa-r11-commands .wa-settings-chrome-command-list code {
+  margin-left: auto;
+}

@@ -1,4 +1,5 @@
 import { ChevronLeft, ChevronRight } from "lucide-react";
+import "./sidepanel-settings-r11.css";
 import { createContext, type ReactNode, useContext, useId } from "react";
 
 export const SettingsDesignContext = createContext(false);
@@ -225,7 +226,7 @@ export function SettingsSwitchRow({
   const control = id ?? generated;
   return (
     <div
-      className="wa-set-row"
+      className={`wa-set-row${disabled ? " is-disabled" : ""}`}
       data-settings-label={label}
       data-settings-level={advanced ? "advanced" : undefined}
     >
