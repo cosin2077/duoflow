@@ -135,10 +135,10 @@ export function visualSeeds(tabId: number) {
     updatedAt: visualTime,
   });
   const resources = [
-    ["index.html", "html", "text/html", 42 * 1024],
-    ["main.4f2a.js", "script", "text/javascript", 318 * 1024],
-    ["app.css", "stylesheet", "text/css", 26 * 1024],
-    ["vendor.91c.js", "script", "text/javascript", 1_258_291],
+    ["index.html", "html", "text/html", 42_000],
+    ["main.4f2a.js", "script", "text/javascript", 318_000],
+    ["app.css", "stylesheet", "text/css", 26_000],
+    ["vendor.91c.js", "script", "text/javascript", 1_200_000],
   ].map(([name, kind, mimeType, size], i) =>
     PageSourceResourceSchema.parse({
       id: `r11-resource-${i}`,
@@ -192,46 +192,77 @@ export function visualSeeds(tabId: number) {
       updatedAt: visualTime,
     }),
   ];
-  return { snapshots, approval, resources, overlay, runtimeTasks };
+  const taskSnapshots = [
+    ["总结当前页面要点", "running", "https://github.com/cosin2077/web-assist/pull/42", 72_000],
+    ["填写注册表单", "uncertain", "https://example.com/register", 120_000],
+    ["对比三款显示器价格", "completed", "https://shop.example.com/monitors", 120_000],
+    ["导出表格为 CSV", "completed", "https://sheet.app/table", 86_400_000],
+  ].map(([title, status, url, elapsed], index) => {
+    const template = snapshots[index];
+    if (!template) throw new Error("Missing task template");
+    return AgentSessionSnapshotSchema.parse({
+      ...template,
+      run: {
+        ...template.run,
+        id: createId("run"),
+        status,
+        createdAt: visualTime - Number(elapsed),
+        updatedAt: visualTime - Number(elapsed),
+        target: { ...template.run.target, url },
+      },
+      conversation: { ...template.conversation, title },
+    });
+  });
+  return { snapshots, taskSnapshots, approval, resources, overlay, runtimeTasks };
 }
 
 /** Fixture-only RPC seeding, rendered by the installed production extension. */
-export async function installVisualSeed(context: BrowserContext, tabId: number, running: boolean) {
+export async function installVisualSeed(
+  context: BrowserContext,
+  tabId: number,
+  running: boolean | "live",
+) {
   const seed = visualSeeds(tabId);
   await context.addInitScript(
     ({ seed, running }) => {
       if (!location.pathname.endsWith("sidepanel.html")) return;
       const send = chrome.runtime.sendMessage.bind(chrome.runtime);
-      chrome.runtime.sendMessage = (async (request: {
-        id?: string;
-        method?: string;
-        params?: { runId?: string; resourceId?: string };
-      }) => {
-        const method = request.method;
-        let value: unknown;
-        if (method === "agent.current") value = running ? seed.snapshots[0] : null;
-        else if (method === "agent.list") value = seed.snapshots;
-        else if (method === "agent.get")
-          value = seed.snapshots.find((s) => s.run.id === request.params?.runId);
-        else if (method === "run.list") value = seed.snapshots.slice(0, 4).map((s) => s.run);
-        else if (method === "runtime.task.list") value = seed.runtimeTasks;
-        else if (method === "agent.approval.get") value = running ? seed.approval : null;
-        else if (method === "agent.queue.list") value = [];
-        else if (method === "agent.recovery.get") value = false;
-        else if (method === "page.source.list" || method === "page.source.capture")
-          value = seed.resources;
-        else if (method === "page.source.overlay.list") value = [seed.overlay];
-        else if (method === "page.source.read")
-          value = {
-            resource: seed.resources.find((r) => r.id === request.params?.resourceId),
-            startLine: 118,
-            endLine: 122,
-            text: "export function mountHud(root) {\n  const el = root.querySelector('#hud')\n  if (!el) return null\n  return render(el, state)\n}",
-            hasMore: false,
-          };
-        else return send(request);
-        return { version: 1, id: request.id, ok: true, value };
-      }) as typeof chrome.runtime.sendMessage;
+      if (running !== "live")
+        chrome.runtime.sendMessage = (async (request: {
+          id?: string;
+          method?: string;
+          params?: { runId?: string; resourceId?: string };
+        }) => {
+          const method = request.method;
+          let value: unknown;
+          if (method === "agent.current") value = running ? seed.snapshots[0] : null;
+          else if (method === "agent.list")
+            value = document.querySelector("#root")?.shadowRoot?.querySelector(".wa-r11-tasks")
+              ? seed.taskSnapshots
+              : seed.snapshots;
+          else if (method === "agent.get")
+            value = [...seed.snapshots, ...seed.taskSnapshots].find(
+              (s) => s.run.id === request.params?.runId,
+            );
+          else if (method === "run.list") value = seed.taskSnapshots.map((s) => s.run);
+          else if (method === "runtime.task.list") value = seed.runtimeTasks;
+          else if (method === "agent.approval.get") value = running ? seed.approval : null;
+          else if (method === "agent.queue.list") value = [];
+          else if (method === "agent.recovery.get") value = false;
+          else if (method === "page.source.list" || method === "page.source.capture")
+            value = seed.resources;
+          else if (method === "page.source.overlay.list") value = [seed.overlay];
+          else if (method === "page.source.read")
+            value = {
+              resource: seed.resources.find((r) => r.id === request.params?.resourceId),
+              startLine: 118,
+              endLine: 122,
+              text: "export function mountHud(root) {\n  const el = root.querySelector('#hud')\n  if (!el) return null\n  return render(el, state)\n}",
+              hasMore: false,
+            };
+          else return send(request);
+          return { version: 1, id: request.id, ok: true, value };
+        }) as typeof chrome.runtime.sendMessage;
       const connect = chrome.runtime.connect.bind(chrome.runtime);
       chrome.runtime.connect = ((info: { name?: string }) => {
         if (info.name !== "web-assist.conversation-editors") return connect(info);

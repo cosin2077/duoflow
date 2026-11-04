@@ -157,6 +157,7 @@ export function ActionMenu({
         onClick={() => {
           if (open) close(true);
           else {
+            setMoreOpen(false);
             trigger.current?.ownerDocument.dispatchEvent(
               new CustomEvent("wa-action-menu-open", { detail: id }),
             );
@@ -167,6 +168,7 @@ export function ActionMenu({
           setKeyboard(true);
           if (event.key === "ArrowDown") {
             event.preventDefault();
+            setMoreOpen(false);
             trigger.current?.ownerDocument.dispatchEvent(
               new CustomEvent("wa-action-menu-open", { detail: id }),
             );

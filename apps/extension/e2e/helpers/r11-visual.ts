@@ -1,4 +1,4 @@
-import { copyFile, mkdir, readFile, writeFile } from "node:fs/promises";
+import { access, copyFile, mkdir, readFile, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import type { Page } from "@playwright/test";
 import pixelmatch from "pixelmatch";
@@ -10,10 +10,13 @@ export const reviewRoot = resolve(process.cwd(), "../../docs/reviews/r11-sidepan
 export async function compareDesign(page: Page, name: string, round: string) {
   const directory = resolve(reviewRoot, round, name);
   await mkdir(directory, { recursive: true });
-  await copyFile(
-    resolve(process.env.R11_DESIGN_DIR ?? "/tmp/r9-design", `${name}.png`),
-    resolve(directory, "design.png"),
+  const source = resolve(process.env.R11_DESIGN_DIR ?? "/tmp/r9-design", `${name}.png`);
+  const reference = await access(source).then(
+    () => source,
+    () => resolve(reviewRoot, "baseline", name, "design.png"),
   );
+  if (reference !== resolve(directory, "design.png"))
+    await copyFile(reference, resolve(directory, "design.png"));
   await page.evaluate(() => document.fonts.ready);
   await page.screenshot({ path: resolve(directory, "real.png"), animations: "disabled" });
   const geometry = await page
@@ -83,8 +86,62 @@ export async function captureWidths(
       });
       const overflow = await page.evaluate(() => document.documentElement.scrollWidth > innerWidth);
       if (overflow) throw new Error(`${name} overflows at ${width}/${colorScheme}`);
+      const clippedControls = await page
+        .locator("button:visible, input:visible, textarea:visible")
+        .evaluateAll((elements) =>
+          elements.flatMap((element) => {
+            const rect = element.getBoundingClientRect();
+            if (rect.left >= -1 && rect.right <= innerWidth + 1) return [];
+            for (let parent = element.parentElement; parent; parent = parent.parentElement) {
+              if (["auto", "scroll"].includes(getComputedStyle(parent).overflowX)) return [];
+            }
+            return [
+              {
+                name: element.getAttribute("aria-label") ?? element.textContent?.trim(),
+                left: rect.left,
+                right: rect.right,
+              },
+            ];
+          }),
+        );
+      if (clippedControls.length)
+        throw new Error(
+          `${name} clipped controls at ${width}/${colorScheme}: ${JSON.stringify(clippedControls)}`,
+        );
     }
   }
   await page.emulateMedia({ colorScheme: "light" });
   await page.setViewportSize({ width: 400, height: 820 });
+}
+
+export async function inspectKeyboard(page: Page, name: string, round: string) {
+  const directory = resolve(reviewRoot, round, "interaction");
+  await mkdir(directory, { recursive: true });
+  const focusOrder = [];
+  for (let index = 0; index < 12; index++) {
+    await page.keyboard.press("Tab");
+    focusOrder.push(
+      await page.evaluate(() => {
+        let active = document.activeElement;
+        while (active?.shadowRoot?.activeElement) active = active.shadowRoot.activeElement;
+        if (!(active instanceof HTMLElement)) return null;
+        const style = getComputedStyle(active);
+        return {
+          tag: active.tagName,
+          name: active.getAttribute("aria-label") ?? active.textContent?.trim().slice(0, 80),
+          rect: active.getBoundingClientRect().toJSON(),
+          outline: style.outline,
+          shadow: style.boxShadow,
+        };
+      }),
+    );
+  }
+  await writeFile(
+    resolve(directory, `${name}-tab-order.json`),
+    JSON.stringify(focusOrder, null, 2),
+  );
+  await page.screenshot({
+    path: resolve(directory, `${name}-keyboard-focus.png`),
+    animations: "disabled",
+  });
 }

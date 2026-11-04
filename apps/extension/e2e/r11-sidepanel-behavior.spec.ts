@@ -1,0 +1,55 @@
+import { mkdir } from "node:fs/promises";
+import { resolve } from "node:path";
+import { expect, test } from "./fixtures/extension";
+import { installVisualSeed } from "./helpers/r11-seed";
+import { reviewRoot } from "./helpers/r11-visual";
+
+test.use({ deviceScaleFactor: 2 });
+
+test("R11 real stream, conditional queue toolbar, persisted queue and stop", async ({
+  extension,
+  providerServer,
+}) => {
+  test.setTimeout(90_000);
+  await extension.configureProvider(providerServer.primaryUrl);
+  await extension.page.bringToFront();
+  const close = extension.page.getByRole("button", { name: "关闭 Web Assist", exact: true });
+  if (await close.isVisible()) await close.click();
+  const tabId = await (await extension.worker()).evaluate(
+    async () => (await chrome.tabs.query({ active: true, currentWindow: true }))[0]?.id,
+  );
+  if (tabId === undefined) throw new Error("Missing host tab");
+  // Only the tab-based harness's editor ownership port is isolated. Runtime RPC,
+  // actual HTTP SSE, IndexedDB and queue operations all remain real.
+  await installVisualSeed(extension.context, tabId, "live");
+  providerServer.agentResponder = () => ({ hold: true, progress: "正在检查表单校验逻辑" });
+  const panel = await extension.openExtensionPage("sidepanel.html");
+  await panel.setViewportSize({ width: 400, height: 820 });
+  const input = panel.locator(".wa-composer textarea");
+  await expect(input).toBeEnabled();
+  await input.fill("R11 检查页面表单校验");
+  await input.press("Enter");
+  await expect(panel.getByText("正在检查表单校验逻辑", { exact: true })).toBeVisible();
+  await expect(panel.getByRole("radiogroup", { name: "运行中发送方式" })).toBeHidden();
+  await input.fill("顺便整理必填项");
+  await expect(panel.getByRole("radiogroup", { name: "运行中发送方式" })).toBeVisible();
+  await input.press("Enter");
+  const queue = panel.getByRole("region", { name: "排队中的指令" });
+  await expect(queue.getByRole("listitem")).toHaveCount(1);
+  await expect(queue).toContainText("顺便整理必填项");
+  await expect(input).toHaveValue("");
+  const directory = resolve(reviewRoot, "behavior");
+  await mkdir(directory, { recursive: true });
+  await panel.screenshot({
+    path: resolve(directory, "real-stream-queued.png"),
+    animations: "disabled",
+  });
+  await panel.reload();
+  await expect(queue).toContainText("顺便整理必填项");
+  await panel.getByRole("button", { name: "停止任务", exact: true }).click();
+  const confirm = panel.getByRole("alertdialog", { name: "停止当前任务？" });
+  await expect(confirm).toBeVisible();
+  await confirm.getByRole("button", { name: "确认停止", exact: true }).click();
+  await expect.poll(() => extension.runStatuses()).toContain("aborted");
+  expect(providerServer.requestCount("R11 检查页面表单校验")).toBe(1);
+});
