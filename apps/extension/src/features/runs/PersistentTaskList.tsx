@@ -6,18 +6,25 @@ import { chromeRuntimeTaskSource } from "../runtime/source";
 export function PersistentTaskList({
   runs,
   embedded = false,
+  tasks: suppliedTasks,
+  onTasksChange,
   onOpenConversation,
   source = chromeRuntimeTaskSource,
 }: {
   runs: AgentRun[];
   embedded?: boolean;
+  tasks?: RuntimeTask[];
+  onTasksChange?: (tasks: RuntimeTask[]) => void;
   onOpenConversation?: (run: AgentRun) => void | Promise<void>;
   source?: RuntimeTaskSource;
 }) {
-  const [tasks, setTasks] = useState<RuntimeTask[]>([]);
+  const [storedTasks, setStoredTasks] = useState<RuntimeTask[]>([]);
+  const tasks = suppliedTasks ?? storedTasks;
+  const setTasks = onTasksChange ?? setStoredTasks;
   const [selectedId, setSelectedId] = useState<string>();
   const [error, setError] = useState<string>();
   useEffect(() => {
+    if (suppliedTasks !== undefined) return;
     let active = true;
     const refresh = () => {
       void source
@@ -38,7 +45,7 @@ export function PersistentTaskList({
       active = false;
       clearInterval(timer);
     };
-  }, [source]);
+  }, [source, suppliedTasks, setTasks]);
   const selected = tasks.find((task) => task.id === selectedId);
   const command = async (operation: () => Promise<unknown>) => {
     try {

@@ -539,3 +539,100 @@
   padding: var(--wa-space-10) 0;
   font: var(--wa-font-xs) / 1.7 var(--wa-font-mono);
 }
+
+/* Keep the task list and selected detail in one scrolling column at every width. */
+.wa-r11-tasks.wa-side-panel {
+  display: block;
+  overflow-y: auto;
+}
+.wa-r11-tasks.wa-side-panel .wa-task-layout {
+  display: flex;
+  flex: none;
+  height: auto;
+  overflow: visible;
+}
+.wa-r11-tasks.wa-side-panel .wa-task-layout > nav,
+.wa-r11-tasks.wa-side-panel .wa-task-layout.is-detail-view > nav,
+.wa-r11-tasks.wa-side-panel .wa-task-layout:not(.is-detail-view) > .wa-run-detail,
+.wa-r11-tasks.wa-side-panel .wa-task-layout > .wa-run-detail {
+  display: block;
+  flex: none;
+  height: auto;
+  overflow: visible;
+}
+.wa-r11-tasks.wa-side-panel .wa-run-detail {
+  padding: 0;
+  background: transparent;
+}
+.wa-r11-tasks.wa-side-panel .wa-run-detail > header {
+  min-height: 0;
+  padding: 0;
+  margin: var(--wa-xs) var(--wa-xs) var(--wa-sm);
+  border: 0;
+}
+.wa-r11-tasks.wa-side-panel .wa-run-detail h2 {
+  margin: 0;
+  font-size: var(--wa-font-xs);
+  font-weight: 500;
+  color: var(--wa-ink-soft);
+}
+.wa-r11-detail-card {
+  overflow: hidden;
+  border-radius: var(--wa-radius-field);
+  background: var(--wa-paper-muted);
+}
+.wa-r11-tasks.wa-side-panel .wa-run-detail dl {
+  display: grid;
+  gap: var(--wa-xs);
+  margin: 0;
+  padding: var(--wa-md);
+  color: var(--wa-ink-soft);
+}
+.wa-r11-tasks.wa-side-panel .wa-run-detail .wa-run-fact {
+  display: flex;
+  align-items: baseline;
+  gap: var(--wa-xs);
+}
+.wa-r11-tasks.wa-side-panel .wa-run-detail dt {
+  flex: none;
+  width: auto;
+  font-size: var(--wa-font-xs);
+}
+.wa-r11-tasks.wa-side-panel .wa-run-detail dd {
+  margin: 0;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--wa-font-xs);
+  color: var(--wa-ink-soft);
+}
+.wa-r11-detail-card > .wa-run-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--wa-sm);
+  margin: 0;
+  padding: var(--wa-sm) var(--wa-md);
+  border-top: 1px solid var(--wa-line-subtle);
+}
+.wa-r11-detail-card > .wa-run-actions button {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--wa-xs);
+  min-height: 28px;
+  padding: var(--wa-xs) var(--wa-sm);
+  border: 1px solid var(--wa-line-subtle);
+  border-radius: var(--wa-radius-sm);
+  background: var(--wa-paper-raised);
+  color: var(--wa-ink);
+  font-size: var(--wa-font-xs);
+}
+.wa-r11-detail-card > .wa-run-actions .is-danger {
+  color: var(--wa-error);
+}
+.wa-source-workspace .wa-source-layout nav section > button {
+  border-radius: 0;
+}
+.wa-source-workspace .wa-source-overlays input[role="switch"]::after {
+  background: var(--wa-on-accent);
+}
