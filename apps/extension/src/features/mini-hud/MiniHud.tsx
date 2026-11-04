@@ -231,13 +231,29 @@ export function MiniHud({
   }, []);
 
   // R8 #3: 新结论到达时，若用户本来就读到接近底部（距底 < 40px），跟随滚动；否则保持位置。
-  // biome-ignore lint/correctness/useExhaustiveDependencies: entries 内容变化是滚动跟随的触发器，函数体不读取它
+  // 「是否在底部」在内容增长**之前**采样：等新 delta 落地后再量，gap 已经变大，
+  // 流式长回答会就此判定为「用户离开了底部」而停止跟随。
+  const followBottom = useRef(true);
+  const sampleFollow = useRef<() => void>(() => undefined);
+  sampleFollow.current = () => {
+    const scroller = answerRef.current;
+    if (!scroller) return;
+    followBottom.current =
+      scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight < 40;
+  };
+  // 用户上翻/回到底部时更新意图（滚轮与键盘都走 scroll 事件）。
+  useEffect(() => {
+    const scroller = answerRef.current;
+    if (!scroller) return;
+    const onScroll = () => sampleFollow.current();
+    scroller.addEventListener("scroll", onScroll, { passive: true });
+    return () => scroller.removeEventListener("scroll", onScroll);
+  }, []);
   useLayoutEffect(() => {
     const scroller = answerRef.current;
     if (!scroller || !expanded) return;
-    const gap = scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight;
-    if (gap < 40) scroller.scrollTop = scroller.scrollHeight;
-  }, [entries, expanded]);
+    if (followBottom.current) scroller.scrollTop = scroller.scrollHeight;
+  }, [entries.length, expanded, lastAssistantLength]);
 
   const defaultPosition = {
     left: Math.max(MINI_VIEWPORT_MARGIN, viewport.width - answerWidth - MINI_VIEWPORT_MARGIN),
