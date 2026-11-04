@@ -596,3 +596,64 @@ describe("Agent operation pointer", () => {
     pointer.dispose();
   });
 });
+
+describe("R8 #6 pointer vs mini HUD overlap", () => {
+  function withMiniHud(rect: DOMRect) {
+    const host = document.createElement("div");
+    host.setAttribute("data-web-assist-root", "");
+    const shadow = host.attachShadow({ mode: "open" });
+    const composer = document.createElement("div");
+    composer.className = "mini-composer";
+    shadow.append(composer);
+    vi.spyOn(composer, "getBoundingClientRect").mockReturnValue(rect);
+    document.body.append(host);
+    return { host, composer };
+  }
+
+  it("toggles is-hud-overlap when the pointer lands inside the HUD footprint", () => {
+    const hud = withMiniHud(new DOMRect(100, 700, 500, 44));
+    const pointer = createAgentOperationPointer({ document, window, reducedMotion: true });
+    try {
+      pointer.initialize();
+      pointer.moveTo(300, 720);
+      expect(pointer.root.classList.contains("is-hud-overlap")).toBe(true);
+      pointer.moveTo(300, 400);
+      expect(pointer.root.classList.contains("is-hud-overlap")).toBe(false);
+    } finally {
+      hud.host.remove();
+      pointer.dispose();
+    }
+  });
+
+  it("fades out within 300ms when a run ends while the pointer sits on the HUD", async () => {
+    vi.useFakeTimers();
+    const hud = withMiniHud(new DOMRect(100, 700, 500, 44));
+    const pointer = createAgentOperationPointer({ document, window, reducedMotion: true });
+    try {
+      pointer.initialize();
+      pointer.moveTo(300, 720);
+      pointer.setAgentActivity({
+        phase: "streaming",
+        label: "Agent · 模型处理中",
+        active: true,
+        canPause: true,
+        runId: "run-1",
+      });
+      expect(pointer.root.classList.contains("is-visible")).toBe(true);
+      pointer.setAgentActivity({
+        phase: "completed",
+        label: "Agent · 已完成",
+        active: false,
+        canPause: false,
+        runId: "run-1",
+      });
+      // Overlapping the HUD shortens the idle linger from 4s to 300ms.
+      vi.advanceTimersByTime(300);
+      expect(pointer.root.classList.contains("is-visible")).toBe(false);
+    } finally {
+      hud.host.remove();
+      pointer.dispose();
+      vi.useRealTimers();
+    }
+  });
+});

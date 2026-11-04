@@ -370,21 +370,34 @@ export function ToastViewport({
         setAnchorStyle(undefined);
         return;
       }
-      const next: CSSProperties =
-        placement === "page-mini"
-          ? { bottom: window.innerHeight - rect.top + 12 }
-          : (() => {
-              const panel = scope.closest<HTMLElement>(".wa-page-panel");
-              const bounds = panel?.getBoundingClientRect();
-              const scaleX = panel && bounds ? bounds.width / panel.offsetWidth || 1 : 1;
-              const scaleY = panel && bounds ? bounds.height / panel.offsetHeight || 1 : 1;
-              return {
-                left: (rect.left - anchor.getBoundingClientRect().left) / scaleX,
-                width: rect.width / scaleX,
-                right: "auto",
-                bottom: (anchor.getBoundingClientRect().top - rect.top) / scaleY + 4,
-              };
-            })();
+      if (placement === "page-mini") {
+        // R8 #1: with the answer card expanded above the input bar, toasts must clear the
+        // whole HUD footprint (card top), not just the bar — otherwise they cover the card.
+        // The card registers its occupied height as a CSS variable on the toast container.
+        const containerStyle = getComputedStyle(viewport);
+        const occupies = Number.parseFloat(
+          containerStyle.getPropertyValue("--wa-mini-hud-occupies"),
+        );
+        const hudTop = Number.isFinite(occupies)
+          ? Math.min(rect.top, window.innerHeight - occupies)
+          : rect.top;
+        return setAnchorStyle((current) => {
+          const next = { bottom: window.innerHeight - hudTop + 8 };
+          return current?.bottom === next.bottom ? current : next;
+        });
+      }
+      const next: CSSProperties = (() => {
+        const panel = scope.closest<HTMLElement>(".wa-page-panel");
+        const bounds = panel?.getBoundingClientRect();
+        const scaleX = panel && bounds ? bounds.width / panel.offsetWidth || 1 : 1;
+        const scaleY = panel && bounds ? bounds.height / panel.offsetHeight || 1 : 1;
+        return {
+          left: (rect.left - anchor.getBoundingClientRect().left) / scaleX,
+          width: rect.width / scaleX,
+          right: "auto",
+          bottom: (anchor.getBoundingClientRect().top - rect.top) / scaleY + 4,
+        };
+      })();
       setAnchorStyle((current) =>
         current?.left === next.left &&
         current?.width === next.width &&

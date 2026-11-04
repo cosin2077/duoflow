@@ -124,7 +124,7 @@ describe("MiniHud", () => {
     expect(screen.getByText("停止当前任务？")).toBeInTheDocument();
     expect(props.onStop).not.toHaveBeenCalled();
 
-    await userEvent.setup().click(screen.getByRole("button", { name: "保留输入" }));
+    await userEvent.setup().click(screen.getByRole("button", { name: "继续运行" }));
     expect(screen.queryByText("停止当前任务？")).not.toBeInTheDocument();
     expect(props.onStop).not.toHaveBeenCalled();
 

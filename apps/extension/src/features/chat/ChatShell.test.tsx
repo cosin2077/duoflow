@@ -94,7 +94,7 @@ describe("editor handoff recovery", () => {
     const bar = screen.getByRole("alertdialog", { name: "停止当前任务？" });
     expect(bar).toBeVisible();
     expect(onStop).not.toHaveBeenCalled();
-    await user.click(within(bar).getByRole("button", { name: "保留输入" }));
+    await user.click(within(bar).getByRole("button", { name: "继续运行" }));
     expect(trigger).toHaveFocus();
     await user.click(trigger);
     await user.click(screen.getByRole("button", { name: "确认停止" }));
@@ -189,7 +189,7 @@ describe("editor handoff recovery", () => {
         onSwitchToMiniHud={onSwitchToMiniHud}
       />,
     );
-    await userEvent.setup().click(screen.getByRole("button", { name: "切换到迷你助手" }));
+    await userEvent.setup().click(screen.getByRole("button", { name: "最小化为迷你条" }));
     expect(onSwitchToMiniHud).toHaveBeenCalledOnce();
   });
 });
@@ -338,7 +338,7 @@ describe("slash command behavior", () => {
     await user.keyboard("{Enter}");
     const dialog = await screen.findByRole("alertdialog", { name: "停止当前任务？" });
     expect(onStop).not.toHaveBeenCalled();
-    await user.click(within(dialog).getByRole("button", { name: "保留输入" }));
+    await user.click(within(dialog).getByRole("button", { name: "继续运行" }));
     expect(onStop).not.toHaveBeenCalled();
     await user.clear(input);
     await user.type(input, "/stop");
@@ -2114,7 +2114,7 @@ describe("ChatShell", () => {
     expect(screen.getByText("停止当前任务？")).toBeInTheDocument();
     expect(onStop).not.toHaveBeenCalled();
 
-    await user.click(screen.getByRole("button", { name: "保留输入" }));
+    await user.click(screen.getByRole("button", { name: "继续运行" }));
     expect(screen.queryByText("停止当前任务？")).not.toBeInTheDocument();
     expect(onStop).not.toHaveBeenCalled();
 
@@ -3400,7 +3400,9 @@ describe("ChatShell", () => {
       expect(screen.getByRole("button", { name: "导出会话为 JSON" })).toBeInTheDocument();
       expect(screen.getByRole("button", { name: "打开文件工作区" })).toBeInTheDocument();
       expect(screen.getByRole("button", { name: "压缩上下文" })).toBeInTheDocument();
-      expect(screen.getByRole("button", { name: "切换到迷你助手" })).toBeInTheDocument();
+      // R8 #15: 菜单里的「切换到迷你助手」已删除，页头的「最小化为迷你条」是唯一入口。
+      expect(screen.queryByRole("button", { name: "切换到迷你助手" })).not.toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "最小化为迷你条" })).toBeInTheDocument();
       expect(screen.getByRole("button", { name: "打开设置" })).toBeInTheDocument();
       expect(screen.getByRole("button", { name: "最大化对话面板" })).toBeInTheDocument();
       expect(screen.getByRole("button", { name: "关闭 Web Assist" })).toBeInTheDocument();

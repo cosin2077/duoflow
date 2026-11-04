@@ -1583,6 +1583,9 @@ export function PageAgentApp({
       // R7/P3: the side panel is showing this conversation and renders the same outcome inline,
       // so the page must not announce it a second time.
       if (peerShowsConversationRef.current?.(run.conversationId)) return;
+      // R8 #1: the expanded mini HUD already projects the outcome (完成/失败状态条),
+      // so the page toast would only cover the answer card it duplicates.
+      if (miniShowsOutcomeRef.current(toast, run)) return;
       setPageToasts((current) => upsertToast(current, toast));
     },
     [],
@@ -3968,6 +3971,19 @@ export function PageAgentApp({
   // R7/P3: the side panel reports it is showing this conversation, so completion toasts can be
   // deduplicated against it. Read through a ref because `observeLiveRun` is created earlier.
   peerShowsConversationRef.current = (_conversationId) => editorHandoff.peerVisible;
+  // R8 #1: expanded mini HUD shows the same completion/failure outcome inline; suppress the
+  // duplicate toast then. Collapsed HUD, hidden page, or another surface still toast normally.
+  const miniShowsOutcomeRef = useRef<(toast: PageToast, run: AgentSessionSnapshot["run"]) => boolean>(
+    () => false,
+  );
+  miniShowsOutcomeRef.current = (toast, run) => {
+    if (uiMode !== "mini" || expandedForApproval || !miniHudOpen) return false;
+    if (run.id !== selectedSession.current?.run.id) return false;
+    const outcomeVisible =
+      (run.status === "completed" && toast.kind === "success") ||
+      (run.status === "failed" && toast.kind === "error");
+    return outcomeVisible && miniAnswerExpanded;
+  };
   // R7/P3: the follow-card button always names the surface the user is looking at.
   const continueLabel = "在页面输入";
   // Owner-side hand-off action moves typing to the other surface, so it names that one.
@@ -4037,6 +4053,7 @@ export function PageAgentApp({
           onExpandedChange={saveMiniExpanded}
           draft={miniDraft}
           approvalPending={pendingApproval !== undefined}
+          queuedCount={queuedInstructions.length}
           {...(providerConfigured === false ? { providerNotConfigured: true as const } : {})}
           error={visibleAgentError}
           onDraftChange={(text) => {
@@ -4073,8 +4090,8 @@ export function PageAgentApp({
           onStop={() => {
             if (session) stopRun(session.run.id);
           }}
-          onExpandPanel={() => changeUiMode("full")}
-          onMaximizePanel={() => changeUiMode("full", true)}
+          // R8 #16: 迷你条的「展开为窗口」回到普通窗口模式，不进入页面最大化。
+          onMaximizePanel={() => changeUiMode("full")}
           onExpandForApproval={expandForApproval}
           onOpenSettings={openSettings}
         />

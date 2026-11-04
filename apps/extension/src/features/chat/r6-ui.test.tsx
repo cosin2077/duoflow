@@ -188,7 +188,7 @@ describe("R6 stop acceptance 7–8", () => {
       expect(within(bar).getByRole("button", { name: "确认停止" })).toHaveFocus(),
     );
     await user.tab();
-    expect(within(bar).getByRole("button", { name: "保留输入" })).toHaveFocus();
+    expect(within(bar).getByRole("button", { name: "继续运行" })).toHaveFocus();
     await user.tab({ shift: true });
     expect(within(bar).getByRole("button", { name: "确认停止" })).toHaveFocus();
     await user.keyboard("{Escape}");

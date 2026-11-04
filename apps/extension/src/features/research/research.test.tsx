@@ -1700,7 +1700,7 @@ describe("translation and inline agent", () => {
     await user.keyboard("{Enter}");
     expect(input).toHaveAttribute("readonly");
     expect(onStop).not.toHaveBeenCalled();
-    await user.click(screen.getByRole("button", { name: "保留输入" }));
+    await user.click(screen.getByRole("button", { name: "继续运行" }));
     // Completion must retain the executed command even when only its prefix was typed.
     expect(input).toHaveValue("/stop");
     expect(input).toHaveFocus();
