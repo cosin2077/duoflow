@@ -107,8 +107,8 @@ describe("PageSourceView", () => {
       read: vi.fn(async (input: { resourceId: string; startLine: number; lineCount: number }) => ({
         resource: input.resourceId === originalResource.id ? originalResource : resource,
         startLine: input.startLine,
-        endLine: input.startLine,
-        text: "const fixture = true;",
+        endLine: input.startLine + 1,
+        text: "const fixture = true;\nconst second = true;",
         hasMore: false,
       })),
       listOverlays: vi.fn(async () => []),
@@ -126,6 +126,20 @@ describe("PageSourceView", () => {
     await user.click(await screen.findByRole("button", { name: /打开命中 app\.js/u }));
 
     expect(await screen.findByText("const fixture = true;")).toBeInTheDocument();
+    const firstLine = screen.getByRole("button", { name: "选择第 12 行" });
+    const secondLine = screen.getByRole("button", { name: "选择第 13 行" });
+    expect(firstLine).toHaveAttribute("aria-pressed", "true");
+    await user.click(secondLine);
+    expect(secondLine).toHaveAttribute("aria-pressed", "true");
+    expect(secondLine).toHaveClass("is-highlight");
+    expect(firstLine).toHaveAttribute("aria-pressed", "false");
+    firstLine.focus();
+    await user.keyboard("{Enter}");
+    expect(firstLine).toHaveAttribute("aria-pressed", "true");
+    secondLine.focus();
+    await user.keyboard(" ");
+    expect(secondLine).toHaveAttribute("aria-pressed", "true");
+    expect(source.read).toHaveBeenCalledTimes(1);
     expect(source.read).toHaveBeenCalledWith({
       resourceId: "source-original",
       startLine: 12,
