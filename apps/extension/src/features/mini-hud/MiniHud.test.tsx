@@ -32,6 +32,7 @@ const baseProps: ComponentProps<typeof MiniHud> = {
   onSubmit: vi.fn(),
   onStop: vi.fn(),
   onExpandPanel: vi.fn(),
+  onMaximizePanel: vi.fn(),
   onExpandForApproval: vi.fn(),
 };
 
@@ -50,7 +51,9 @@ describe("MiniHud", () => {
     setup();
     expect(screen.getByText("总结这一页")).toBeInTheDocument();
     expect(screen.getByText("要点")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "切换到完整面板" })).toBeInTheDocument();
+    // R8 #16: 迷你条右侧按钮是 设置 + 展开为窗口，不再有重复的「切换到完整面板」。
+    expect(screen.getByRole("button", { name: "展开为窗口" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "切换到完整面板" })).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "拖动迷你助手" })).toBeInTheDocument();
   });
 
@@ -66,12 +69,27 @@ describe("MiniHud", () => {
     expect(screen.queryByText("第 0 条")).not.toBeInTheDocument();
   });
 
-  it("hides an empty answer while keeping the expansion control available", async () => {
+  it("hides an empty answer and hands the empty-chevron click to the input (R8 #13)", async () => {
     setup({ messages: [] });
     expect(screen.getByLabelText("迷你助手", { selector: ".mini-answer" })).not.toBeVisible();
     const toggle = screen.getByRole("button", { name: "折叠答案区" });
     expect(toggle).toHaveAttribute("aria-expanded", "true");
     await userEvent.setup().click(toggle);
+    // 没有内容可展开：点击聚焦输入框，aria-expanded 不变（不是「点了只翻图标」）。
+    expect(toggle).toHaveAttribute("aria-expanded", "true");
+    expect(screen.getByRole("textbox", { name: "给 Agent 的指令" })).toHaveFocus();
+  });
+
+  it("hands focus to the input when the HUD has nothing to expand (R8 #13)", async () => {
+    const { rerender } = render(<MiniHud {...baseProps} messages={[]} />);
+    const toggle = screen.getByRole("button", { name: "折叠答案区" });
+    await userEvent.setup().click(toggle);
+    // 没有内容可展开：点击不改变展开状态，而是聚焦输入框。
+    expect(toggle).toHaveAttribute("aria-expanded", "true");
+    expect(screen.getByRole("textbox", { name: "给 Agent 的指令" })).toHaveFocus();
+    // 有消息后恢复正常的折叠/展开行为。
+    rerender(<MiniHud {...baseProps} messages={[message("user", "第一问")]} />);
+    await userEvent.setup().click(screen.getByRole("button", { name: "折叠答案区" }));
     expect(screen.getByRole("button", { name: "展开答案区" })).toHaveAttribute(
       "aria-expanded",
       "false",
@@ -121,7 +139,7 @@ describe("MiniHud", () => {
     expect(screen.getByText("停止当前任务？")).toBeInTheDocument();
     expect(props.onStop).not.toHaveBeenCalled();
 
-    await userEvent.setup().click(screen.getByRole("button", { name: "保留输入" }));
+    await userEvent.setup().click(screen.getByRole("button", { name: "继续运行" }));
     expect(screen.queryByText("停止当前任务？")).not.toBeInTheDocument();
     expect(props.onStop).not.toHaveBeenCalled();
 
@@ -182,22 +200,36 @@ describe("MiniHud", () => {
     expect(screen.getByTestId("mini-collapse-dot")).not.toHaveAttribute("hidden");
   });
 
-  it("switches back to the full panel", async () => {
-    const props = setup();
-    await userEvent.setup().click(screen.getByRole("button", { name: "切换到完整面板" }));
-    expect(props.onExpandPanel).toHaveBeenCalledTimes(1);
-  });
-
-  it("uses separate panel and maximize controls with separate actions", async () => {
+  it("switches back to the window mode from the maximize control", async () => {
     const onMaximizePanel = vi.fn();
-    const props = setup({ onMaximizePanel });
-    const panel = screen.getByRole("button", { name: "切换到完整面板" });
-    const maximize = screen.getByRole("button", { name: "最大化对话面板" });
-    expect(panel.querySelector("svg")).toHaveClass("lucide-panel-right");
+    const onExpandPanel = vi.fn();
+    setup({ onMaximizePanel, onExpandPanel });
+    // R8 #16: 最大化按钮是唯一的完整面板入口，aria-label 明确为「展开为窗口」。
+    const maximize = screen.getByRole("button", { name: "展开为窗口" });
     expect(maximize.querySelector("svg")).toHaveClass("lucide-maximize-2");
     await userEvent.setup().click(maximize);
     expect(onMaximizePanel).toHaveBeenCalledOnce();
-    expect(props.onExpandPanel).not.toHaveBeenCalled();
+    expect(onExpandPanel).not.toHaveBeenCalled();
+  });
+
+  it("keeps settings reachable and shows the idle placeholder", async () => {
+    const onOpenSettings = vi.fn();
+    setup({ onOpenSettings, draft: "" });
+    expect(screen.getByPlaceholderText("让 Agent 帮你操作这个页面…")).toBeInTheDocument();
+    await userEvent.setup().click(screen.getByRole("button", { name: "设置" }));
+    expect(onOpenSettings).toHaveBeenCalledOnce();
+  });
+
+  it("nudges the saved position with arrow keys and respects the shift step", () => {
+    const onPositionChange = vi.fn();
+    setup({ position: { left: 200, bottom: 100 }, onPositionChange });
+    const drag = screen.getByRole("button", { name: "拖动迷你助手" });
+    fireEvent.keyDown(drag, { key: "ArrowLeft" });
+    expect(onPositionChange).toHaveBeenLastCalledWith({ left: 192, bottom: 100 });
+    fireEvent.keyDown(drag, { key: "ArrowUp", shiftKey: true });
+    expect(onPositionChange).toHaveBeenLastCalledWith({ left: 192, bottom: 132 });
+    fireEvent.keyDown(drag, { key: "a" });
+    expect(onPositionChange).toHaveBeenCalledTimes(2);
   });
 
   it("marks the running state for the glow animation", () => {
@@ -219,12 +251,39 @@ describe("MiniHud", () => {
     expect(onSubmit).toHaveBeenCalledTimes(1);
   });
 
-  it("surfaces a pending approval with a route to the full panel", async () => {
-    const props = setup({ approvalPending: true });
+  it("surfaces a pending approval with a warning bar, forced expansion and a primary action", async () => {
+    const props = setup({ approvalPending: true, expanded: false });
+    // R8 #7: 审批等待强制展开答案卡并给出警示色提示 + 主按钮。
     expect(screen.getByText("有操作等待确认。")).toBeInTheDocument();
-    await userEvent.setup().click(screen.getByRole("button", { name: "打开完整面板" }));
+    expect(screen.getByRole("button", { name: "去审批" })).toBeVisible();
+    // 折叠点显示警示色徽标（data-level 由 CSS 着色）。
+    expect(screen.getByTestId("mini-collapse-dot")).toHaveAttribute("data-level", "warning");
+    // 强制展开时折叠按钮不生效，避免盖住审批提示。
+    await userEvent.setup().click(screen.getByRole("button", { name: "折叠答案区" }));
+    expect(screen.getByText("有操作等待确认。")).toBeVisible();
+    await userEvent.setup().click(screen.getByRole("button", { name: "去审批" }));
     expect(props.onExpandForApproval).toHaveBeenCalled();
     expect(props.onExpandPanel).not.toHaveBeenCalled();
+  });
+
+  it("shows queued instructions while running", () => {
+    setup({ running: true, queuedCount: 2 });
+    expect(screen.getByText("排队中 · 2 条")).toBeInTheDocument();
+    cleanup();
+    // 空闲或没有排队时不显示。
+    setup({ running: false, queuedCount: 2 });
+    expect(screen.queryByText(/排队中/)).not.toBeInTheDocument();
+    cleanup();
+    setup({ running: true, queuedCount: 0 });
+    expect(screen.queryByText(/排队中/)).not.toBeInTheDocument();
+  });
+
+  it("shows the typing dots only while running", () => {
+    setup({ running: true });
+    expect(document.querySelector(".mini-typing")).not.toBeNull();
+    cleanup();
+    setup({ running: false });
+    expect(document.querySelector(".mini-typing")).toBeNull();
   });
 
   it("shows the agent error inside the HUD", () => {
@@ -243,10 +302,12 @@ describe("MiniHud", () => {
   it("guides an unconfigured provider and drops the composer until configured", async () => {
     const props = setup({ providerNotConfigured: true, onOpenSettings: vi.fn() });
     expect(screen.getByRole("status")).toHaveTextContent("连接一个模型");
+    // R8 #14: 输入条内说明只保留一处，不再重复「连接模型后即可开始」。
+    expect(screen.queryByText("连接模型后即可开始")).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "连接模型" })).toBeVisible();
     expect(screen.queryByRole("textbox", { name: "给 Agent 的指令" })).not.toBeInTheDocument();
-    // 去掉输入框不能困住用户：切回完整面板的入口必须还在。
-    expect(screen.getByRole("button", { name: "切换到完整面板" })).toBeVisible();
+    // 去掉输入框不能困住用户：展开为窗口的入口必须还在。
+    expect(screen.getByRole("button", { name: "展开为窗口" })).toBeVisible();
     await userEvent.setup().click(screen.getByRole("button", { name: "连接模型" }));
     expect(props.onOpenSettings).toHaveBeenCalledTimes(1);
     expect(props.onSubmit).not.toHaveBeenCalled();
@@ -259,12 +320,59 @@ describe("MiniHud", () => {
     expect(props.onStop).not.toHaveBeenCalled();
     await userEvent.setup().click(screen.getByRole("button", { name: "确认停止" }));
     expect(props.onStop).toHaveBeenCalledTimes(1);
-    expect(screen.getByRole("button", { name: "切换到完整面板" })).toBeVisible();
+    expect(screen.getByRole("button", { name: "展开为窗口" })).toBeVisible();
   });
 
   it("keeps the composer and hides the guidance while provider state is still loading", () => {
     setup({ providerNotConfigured: undefined });
     expect(screen.queryByText("连接一个模型")).not.toBeInTheDocument();
     expect(screen.getByRole("textbox", { name: "给 Agent 的指令" })).toBeVisible();
+  });
+
+  it("sticks to the bottom on content growth until the user scrolls up", () => {
+    const props = {
+      ...baseProps,
+      messages: [message("user", "第一问"), message("assistant", "回答")],
+    };
+    const { rerender } = render(<MiniHud {...props} />);
+    const answer = screen.getByLabelText("迷你助手", { selector: ".mini-answer" }) as HTMLElement;
+    // jsdom 不做布局：给滚动容器一个可读几何（scrollHeight 只读，用 getter 模拟）。
+    let height = 1000;
+    Object.defineProperty(answer, "scrollHeight", { get: () => height, configurable: true });
+    Object.defineProperty(answer, "clientHeight", { value: 200, configurable: true });
+    answer.scrollTop = 0;
+    // 内容增长 → 仍贴底（这就是窗口滑移/流式增长的场景）。
+    height = 1400;
+    rerender(
+      <MiniHud
+        {...props}
+        messages={[message("user", "第一问"), message("assistant", "回答更长一些")]}
+      />,
+    );
+    expect(answer.scrollTop).toBe(1400);
+    // 用户滚轮上滚 → 采样后离底很远 → 停止贴底。
+    answer.scrollTop = 300;
+    fireEvent.wheel(answer);
+    fireEvent.scroll(answer);
+    height = 1800;
+    rerender(
+      <MiniHud
+        {...props}
+        messages={[message("user", "第一问"), message("assistant", "回答更长一些再加长")]}
+      />,
+    );
+    expect(answer.scrollTop).toBe(300);
+    // 用户滚回底部后再发内容 → 恢复贴底。
+    answer.scrollTop = 1600;
+    fireEvent.wheel(answer);
+    fireEvent.scroll(answer);
+    height = 2200;
+    rerender(
+      <MiniHud
+        {...props}
+        messages={[message("user", "第一问"), message("assistant", "第四个版本的更长的回答")]}
+      />,
+    );
+    expect(answer.scrollTop).toBe(2200);
   });
 });

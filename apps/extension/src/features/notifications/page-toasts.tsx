@@ -363,6 +363,12 @@ export function ToastViewport({
         ? root?.querySelector(".mini-composer")
         : anchor?.closest(".wa-chat-composer-slot");
     if (!scope || !anchor) return;
+    // R8 #1: the expanded answer card lives above the input bar, so the stack must clear the
+    // whole HUD footprint. Measure the card's real geometry here (ResizeObserver on both
+    // surfaces) instead of reading a CSS variable written by the HUD — a variable written
+    // after mount never re-triggers this measure and the first paint keeps the stale anchor.
+    const miniCard =
+      placement === "page-mini" ? (root?.querySelector(".mini-answer") ?? null) : null;
     const measure = () => {
       const target = placement === "page-mini" ? scope : scope.querySelector(".wa-composer-card");
       const rect = target?.getBoundingClientRect();
@@ -370,21 +376,28 @@ export function ToastViewport({
         setAnchorStyle(undefined);
         return;
       }
-      const next: CSSProperties =
-        placement === "page-mini"
-          ? { bottom: window.innerHeight - rect.top + 12 }
-          : (() => {
-              const panel = scope.closest<HTMLElement>(".wa-page-panel");
-              const bounds = panel?.getBoundingClientRect();
-              const scaleX = panel && bounds ? bounds.width / panel.offsetWidth || 1 : 1;
-              const scaleY = panel && bounds ? bounds.height / panel.offsetHeight || 1 : 1;
-              return {
-                left: (rect.left - anchor.getBoundingClientRect().left) / scaleX,
-                width: rect.width / scaleX,
-                right: "auto",
-                bottom: (anchor.getBoundingClientRect().top - rect.top) / scaleY + 4,
-              };
-            })();
+      if (placement === "page-mini") {
+        const cardRect = miniCard?.getBoundingClientRect();
+        const cardVisible =
+          cardRect !== undefined && cardRect !== null && cardRect.width > 0 && cardRect.height > 0;
+        const hudTop = cardVisible && cardRect ? Math.min(rect.top, cardRect.top) : rect.top;
+        return setAnchorStyle((current) => {
+          const next = { bottom: window.innerHeight - hudTop + 8 };
+          return current?.bottom === next.bottom ? current : next;
+        });
+      }
+      const next: CSSProperties = (() => {
+        const panel = scope.closest<HTMLElement>(".wa-page-panel");
+        const bounds = panel?.getBoundingClientRect();
+        const scaleX = panel && bounds ? bounds.width / panel.offsetWidth || 1 : 1;
+        const scaleY = panel && bounds ? bounds.height / panel.offsetHeight || 1 : 1;
+        return {
+          left: (rect.left - anchor.getBoundingClientRect().left) / scaleX,
+          width: rect.width / scaleX,
+          right: "auto",
+          bottom: (anchor.getBoundingClientRect().top - rect.top) / scaleY + 4,
+        };
+      })();
       setAnchorStyle((current) =>
         current?.left === next.left &&
         current?.width === next.width &&
@@ -396,6 +409,7 @@ export function ToastViewport({
     measure();
     const size = typeof ResizeObserver === "undefined" ? undefined : new ResizeObserver(measure);
     size?.observe(scope);
+    if (miniCard) size?.observe(miniCard);
     const position = new MutationObserver(measure);
     position.observe(scope, {
       attributes: true,

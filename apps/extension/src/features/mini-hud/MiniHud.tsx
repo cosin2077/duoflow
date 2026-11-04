@@ -1,8 +1,9 @@
 import type { CanonicalMessage } from "@web-assist/contracts";
-import { ChevronDown, ChevronUp, Maximize2, PanelRight, Settings2, Square } from "lucide-react";
+import { ChevronDown, ChevronUp, Maximize2, Settings2, Square } from "lucide-react";
 import {
   type CSSProperties,
   memo,
+  useCallback,
   useEffect,
   useLayoutEffect,
   useMemo,
@@ -44,6 +45,10 @@ function viewportSize() {
   return { width: window.innerWidth, height: window.innerHeight };
 }
 
+/** Direction keys nudge the saved position; Shift widens the step (R8 #11 keyboard dragging). */
+const DRAG_KEY_STEP = 8;
+const DRAG_KEY_LARGE_STEP = 32;
+
 export interface MiniHudProps {
   exiting?: boolean | undefined;
   messages: readonly CanonicalMessage[];
@@ -60,10 +65,13 @@ export interface MiniHudProps {
   /** 只有显式 false 才是未配置；undefined 表示仍在加载，不得显示引导或锁输入。 */
   providerNotConfigured?: boolean | undefined;
   error?: string | undefined;
+  /** 运行中已排队等待发送的补充指令数（R8 #9 运行可见性）。 */
+  queuedCount?: number | undefined;
   onDraftChange(text: string): void;
   onSubmit(): void;
   onStop(): void;
-  onExpandPanel(): void;
+  /** R8 #16 起仅作审批路由的兜底；迷你条本身不再展示完整面板按钮。 */
+  onExpandPanel?: (() => void) | undefined;
   onMaximizePanel?: (() => void) | undefined;
   onExpandForApproval?: (() => void) | undefined;
   onOpenSettings?: (() => void) | undefined;
@@ -82,6 +90,7 @@ export function MiniHud({
   approvalPending,
   providerNotConfigured,
   error,
+  queuedCount,
   onDraftChange,
   onSubmit,
   onStop,
@@ -90,9 +99,13 @@ export function MiniHud({
   onExpandForApproval,
   onOpenSettings,
 }: MiniHudProps) {
+  // R8 #7: 审批等待时强制展开答案卡，普通折叠操作不影响保存的偏好。
+  const forceExpanded = approvalPending;
   const [localExpanded, setLocalExpanded] = useState(true);
-  const expanded = savedExpanded ?? localExpanded;
+  const savedOrLocal = savedExpanded ?? localExpanded;
+  const expanded = forceExpanded || savedOrLocal;
   const [dragPosition, setDragPosition] = useState<MiniHudPosition | null>(null);
+  const [dragging, setDragging] = useState(false);
   const dragRef = useRef<
     { id: number; x: number; y: number; initial: MiniHudPosition } | undefined
   >(undefined);
@@ -102,6 +115,7 @@ export function MiniHud({
   const [viewport, setViewport] = useState(() => viewportSize());
   const [focusedInputRect, setFocusedInputRect] = useState<DOMRect | null>(null);
   const answerRef = useRef<HTMLDivElement>(null);
+  const innerRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const stop = useStopConfirmation({
     running,
@@ -148,6 +162,21 @@ export function MiniHud({
   useLayoutEffect(() => {
     if (inputRef.current) resizeComposerTextarea(inputRef.current);
   }, [draft]);
+
+  // R8 #4: 多行草稿时输入条从胶囊切换为圆角卡片，首行不被裁切。
+  const multiline = (() => {
+    // 空草稿一定是单行：placeholder 与窄视口会让 scrollHeight 轻微大于 clientHeight，
+    // 直接比较会在 320px 把输入条误判成多行（实测高度 44 → 51）。
+    if (!draft.trim()) return false;
+    const input = inputRef.current;
+    if (!input) return draft.includes("\n");
+    return input.scrollHeight > input.clientHeight + 2 || draft.includes("\n");
+  })();
+  const [multilineVisual, setMultilineVisual] = useState(false);
+  useLayoutEffect(() => {
+    // 布局计算发生在 paint 前：用 effect 把结果同步成渲染属性，避免读取陈旧布局。
+    setMultilineVisual(multiline);
+  });
 
   // WA-061: 避让当前网页上获得焦点的输入框
   useEffect(() => {
@@ -203,6 +232,78 @@ export function MiniHud({
     return () => observer.disconnect();
   }, []);
 
+  const hudRootRef = useRef<HTMLDivElement>(null);
+  // R8 #3: 贴底由「粘附」(stick) 决定,而不是每次位置比较。
+  //
+  // stick 只由真实用户输入更新:wheel / touchmove / 导航键 / 拖动滚动条(pointerdown 落在
+  // scroller 自身)之后,在随后的 scroll 事件里按「距底 ≤40px」重算。程序性写入的 scrollTop
+  // 也会触发 scroll 事件,但它前面没有用户输入标记,因此不会改写 stick。
+  //
+  // 内容变化(流式增长、6 条窗口滑移、scrollHeight 变大或变小)时,只要 stick 为真就
+  // 重新写 `scrollTop = scrollHeight` —— 浏览器会自己夹紧到最大可滚动位置,所以内容变短
+  // 也不会把位置"冻"在半空。ResizeObserver 观察内部内容容器,覆盖图片/异步排版导致的
+  // 非 React 驱动的高度变化。
+  const stick = useRef(true);
+  const userScrolled = useRef(false);
+  useEffect(() => {
+    const scroller = answerRef.current;
+    if (!scroller) return;
+    const markUserIntent = () => {
+      userScrolled.current = true;
+    };
+    const keys = new Set(["PageUp", "PageDown", "Home", "End", "ArrowUp", "ArrowDown", " "]);
+    const onKey = (event: KeyboardEvent) => {
+      if (keys.has(event.key)) markUserIntent();
+    };
+    // 拖动滚动条:pointerdown 的 target 是 scroller 自身(内容子元素会命中子元素)。
+    const onPointerDown = (event: PointerEvent) => {
+      if (event.target === scroller) markUserIntent();
+    };
+    const onScroll = () => {
+      const gap = scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight;
+      if (userScrolled.current) {
+        userScrolled.current = false;
+        stick.current = gap <= 40;
+        return;
+      }
+      // 程序性/夹紧导致的 scroll 事件不改 stick;但若仍然处于粘附状态而位置又离开了底部
+      // (浏览器夹紧、图片晚到、窗口滑移后的重排),补一次贴底。
+      if (stick.current && gap > 40) scroller.scrollTop = scroller.scrollHeight;
+    };
+    scroller.addEventListener("wheel", markUserIntent, { passive: true });
+    scroller.addEventListener("touchmove", markUserIntent, { passive: true });
+    scroller.addEventListener("keydown", onKey);
+    scroller.addEventListener("pointerdown", onPointerDown, { passive: true });
+    scroller.addEventListener("scroll", onScroll, { passive: true });
+    return () => {
+      scroller.removeEventListener("wheel", markUserIntent);
+      scroller.removeEventListener("touchmove", markUserIntent);
+      scroller.removeEventListener("keydown", onKey);
+      scroller.removeEventListener("pointerdown", onPointerDown);
+      scroller.removeEventListener("scroll", onScroll);
+    };
+  }, []);
+  const stickToBottom = useCallback(() => {
+    const scroller = answerRef.current;
+    if (!scroller || !expanded || !stick.current) return;
+    scroller.scrollTop = scroller.scrollHeight;
+  }, [expanded]);
+  // 内容签名比 entries.length 更可靠:slice(-6) 窗口滑移时长度不变、首元素 id 变,
+  // 末条流式长度也会变。任一变化都必须重试贴底,不依赖 ResizeObserver 回调。
+  const firstEntryId = entries[0]?.id ?? "";
+  // biome-ignore lint/correctness/useExhaustiveDependencies: 上述三项即内容签名
+  useLayoutEffect(() => {
+    stickToBottom();
+  }, [entries.length, firstEntryId, lastAssistantLength, expanded, stickToBottom]);
+  // 非 React 驱动的高度变化(图片、异步排版)。
+  useEffect(() => {
+    const inner = innerRef.current;
+    if (!inner || typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(() => stickToBottom());
+    observer.observe(inner);
+    return () => observer.disconnect();
+  }, [stickToBottom]);
+
   const defaultPosition = {
     left: Math.max(MINI_VIEWPORT_MARGIN, viewport.width - answerWidth - MINI_VIEWPORT_MARGIN),
     bottom: MINI_VIEWPORT_MARGIN,
@@ -223,19 +324,70 @@ export function MiniHud({
   const hasAnswer =
     entries.length > 0 || Boolean(providerNotConfigured || approvalPending || error);
   const toggleExpanded = () => {
-    const next = !expanded;
+    // R8 #13: 没有任何消息与提示时，答案区没有可展开的内容——点击折叠钮等于「我要输入」，
+    // 把注意力交给输入框，而不是只翻动图标。
+    if (!hasAnswer) {
+      inputRef.current?.focus();
+      return;
+    }
+    if (forceExpanded) return;
+    const next = !savedOrLocal;
     setLocalExpanded(next);
     onExpandedChange?.(next);
     setUnseen(false);
   };
+  const applyKeyNudge = (delta: { left: number; bottom: number }) => {
+    const base = dragPosition ?? currentPosition;
+    const next = clampMiniPosition(
+      { left: base.left + delta.left, bottom: base.bottom + delta.bottom },
+      viewport,
+      answerWidth,
+      composerHeight,
+    );
+    setDragPosition(next);
+    onPositionChange?.(next);
+  };
+
+  // R8 #11: Esc 在迷你条内部持有焦点且答案卡展开时折叠答案卡。Shadow DOM 的键盘事件
+  // 目标必须取 composedPath()[0]，且输入法组合态不得触发；不拦截，页面快捷键照常工作。
+  useEffect(() => {
+    const root = hudRootRef.current;
+    if (!root) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== "Escape" || event.defaultPrevented) return;
+      if (event.isComposing || event.keyCode === 229) return;
+      const view = root.ownerDocument.defaultView;
+      if (!view) return;
+      const target = event.composedPath()[0];
+      if (!(target instanceof view.Element)) return;
+      if (!root.contains(target)) return;
+      // document.activeElement 是 shadow 宿主；真正持焦点的元素要看 ShadowRoot.activeElement。
+      const shadow = root.getRootNode();
+      const active = shadow instanceof view.ShadowRoot ? shadow.activeElement : null;
+      if (!(active instanceof view.Element) || !root.contains(active)) return;
+      // 展开才折叠；提交确认条打开时 Esc 归它管（useManagedDialog）。
+      if (stop.open) return;
+      if (savedOrLocal && !forceExpanded) {
+        event.stopPropagation();
+        toggleExpandedRef.current();
+      }
+    };
+    root.addEventListener("keydown", onKeyDown);
+    return () => root.removeEventListener("keydown", onKeyDown);
+  }, [stop.open, savedOrLocal, forceExpanded]);
+  // 事件监听经 ref 调用最新回调，避免为闭包重新挂监听。
+  const toggleExpandedRef = useRef<() => void>(() => undefined);
+  toggleExpandedRef.current = toggleExpanded;
 
   return (
     <div
+      ref={hudRootRef}
       data-mini-hud=""
       data-exiting={exiting || undefined}
       inert={exiting}
       style={{ "--mini-hud-width": `${answerWidth}px` } as CSSProperties}
       {...(running ? { "data-running": "" } : {})}
+      {...(dragging ? { "data-dragging": "" } : {})}
     >
       <style>{styles}</style>
       <div
@@ -245,44 +397,73 @@ export function MiniHud({
         aria-label="迷你助手"
         aria-live="polite"
         hidden={!expanded || !hasAnswer}
-        style={expanded && hasAnswer ? { left: anchor.left, top: anchor.top } : undefined}
+        data-below={anchor.below || undefined}
+        style={
+          expanded && hasAnswer
+            ? {
+                left: anchor.left,
+                top: anchor.top,
+                // 翻转到输入条下方时，可用高度是到视口底边的那一段；超出即内部滚动。
+                ...(anchor.below
+                  ? {
+                      maxHeight: Math.max(80, viewport.height - anchor.top - 8),
+                    }
+                  : {}),
+              }
+            : undefined
+        }
       >
-        {entries.map((entry) => (
-          <div key={entry.id} className="mini-entry" data-role={entry.role}>
-            <MiniEntryContent entry={entry} />
-          </div>
-        ))}
-        {providerNotConfigured ? (
-          <div className="mini-entry mini-notice" role="status">
-            <strong>{PROVIDER_ONBOARDING_TITLE}。</strong>
-            <details>
-              <summary>查看权限说明</summary>
-              <span>{providerOnboardingPermissions()}</span>
-            </details>
-          </div>
-        ) : null}
-        {approvalPending ? (
-          <div className="mini-entry mini-notice" role="status">
-            有操作等待确认。
-            <button
-              type="button"
-              className="mini-link"
-              onClick={onExpandForApproval ?? onExpandPanel}
-            >
-              打开完整面板
-            </button>
-          </div>
-        ) : null}
-        {error ? (
-          <div className="mini-entry mini-notice" data-level="error" role="alert">
-            {error}
-          </div>
-        ) : null}
+        <div ref={innerRef} className="mini-answer-inner">
+          {entries.map((entry) => (
+            <div key={entry.id} className="mini-entry" data-role={entry.role}>
+              <MiniEntryContent entry={entry} />
+            </div>
+          ))}
+          {running ? (
+            <div className="mini-typing" aria-hidden="true">
+              <i />
+              <i />
+              <i />
+            </div>
+          ) : null}
+          {providerNotConfigured ? (
+            <div className="mini-entry mini-notice" role="status">
+              <strong>{PROVIDER_ONBOARDING_TITLE}。</strong>
+              <details>
+                <summary>查看权限说明</summary>
+                <span>{providerOnboardingPermissions()}</span>
+              </details>
+            </div>
+          ) : null}
+          {approvalPending ? (
+            <div className="mini-entry mini-notice" data-level="warning" role="status">
+              有操作等待确认。
+              <button
+                type="button"
+                className="mini-approve"
+                onClick={onExpandForApproval ?? onExpandPanel}
+              >
+                去审批
+              </button>
+            </div>
+          ) : null}
+          {error ? (
+            <div className="mini-entry mini-notice" data-level="error" role="alert">
+              {error}
+            </div>
+          ) : null}
+          {running && (queuedCount ?? 0) > 0 ? (
+            <div className="mini-queued" role="status">
+              排队中 · {queuedCount} 条
+            </div>
+          ) : null}
+        </div>
       </div>
       <div
         ref={composerRef}
         className="mini-composer"
         data-locked={stop.open || undefined}
+        data-multiline={multilineVisual || undefined}
         style={{ left: currentPosition.left, bottom: currentPosition.bottom, transform: "none" }}
       >
         {stop.open ? (
@@ -301,15 +482,21 @@ export function MiniHud({
           onClick={toggleExpanded}
         >
           {expanded ? <ChevronDown size={16} /> : <ChevronUp size={16} />}
-          <span className="mini-collapse-dot" data-testid="mini-collapse-dot" hidden={!unseen} />
+          <span
+            className="mini-collapse-dot"
+            data-testid="mini-collapse-dot"
+            data-level={approvalPending ? "warning" : undefined}
+            hidden={!unseen && !approvalPending}
+          />
         </button>
         <button
           type="button"
           className="mini-drag"
           aria-label="拖动迷你助手"
-          title="拖动调整位置，双击复位"
+          title="拖动调整位置，双击复位，方向键微调"
           onPointerDown={(event) => {
             if (event.button !== 0) return;
+            setDragging(true);
             dragRef.current = {
               id: event.pointerId,
               x: event.clientX,
@@ -337,6 +524,7 @@ export function MiniHud({
             const drag = dragRef.current;
             if (!drag || drag.id !== event.pointerId) return;
             dragRef.current = undefined;
+            setDragging(false);
             const next = clampMiniPosition(
               {
                 left: drag.initial.left + event.clientX - drag.x,
@@ -352,18 +540,44 @@ export function MiniHud({
           }}
           onPointerCancel={() => {
             dragRef.current = undefined;
+            setDragging(false);
             setDragPosition(null);
           }}
           onDoubleClick={() => {
             setDragPosition(null);
             onPositionChange?.(null);
           }}
+          onKeyDown={(event) => {
+            const step = event.shiftKey ? DRAG_KEY_LARGE_STEP : DRAG_KEY_STEP;
+            const moves: Record<string, { left: number; bottom: number }> = {
+              ArrowLeft: { left: -step, bottom: 0 },
+              ArrowRight: { left: step, bottom: 0 },
+              ArrowUp: { left: 0, bottom: step },
+              ArrowDown: { left: 0, bottom: -step },
+            };
+            const delta = moves[event.key];
+            if (!delta) return;
+            event.preventDefault();
+            event.stopPropagation();
+            applyKeyNudge(delta);
+          }}
         >
-          ⋮⋮
+          <svg
+            className="mini-grip"
+            viewBox="0 0 10 16"
+            width={10}
+            height={16}
+            aria-hidden="true"
+            focusable="false"
+          >
+            {[2, 6, 10, 14].map((y) =>
+              [3, 7].map((x) => <circle key={`${x}-${y}`} cx={x} cy={y} r={1.2} />),
+            )}
+          </svg>
         </button>
         {providerNotConfigured ? (
           <>
-            <span className="mini-provider-prompt">连接模型后即可开始</span>
+            <span className="mini-provider-prompt">{PROVIDER_ONBOARDING_TITLE}</span>
             <button type="button" className="mini-connect" onClick={() => onOpenSettings?.()}>
               {PROVIDER_ONBOARDING_ACTION}
             </button>
@@ -376,6 +590,7 @@ export function MiniHud({
             aria-label="给 Agent 的指令"
             rows={1}
             value={draft}
+            placeholder="让 Agent 帮你操作这个页面…"
             onChange={(event) => onDraftChange(event.currentTarget.value)}
             onKeyDown={(event) => {
               // 与 Composer 一致：输入法选词回车不触发发送。
@@ -394,14 +609,14 @@ export function MiniHud({
         )}
         <button
           type="button"
-          className="mini-action"
+          className="mini-action mini-stop"
           aria-label="停止任务"
           title="停止任务"
           hidden={!running}
           disabled={stopping || stop.open}
           onClick={stop.request}
         >
-          <Square size={14} />
+          <Square size={14} fill="currentColor" strokeWidth={0} />
         </button>
         <button
           type="button"
@@ -412,21 +627,12 @@ export function MiniHud({
         >
           <Settings2 size={15} />
         </button>
-        <button
-          type="button"
-          className="mini-action mini-panel"
-          aria-label="切换到完整面板"
-          title="切换到完整面板"
-          onClick={onExpandPanel}
-        >
-          <PanelRight size={14} />
-        </button>
         {onMaximizePanel ? (
           <button
             type="button"
             className="mini-action mini-maximize"
-            aria-label="最大化对话面板"
-            title="页面最大化"
+            aria-label="展开为窗口"
+            title="展开为窗口"
             onClick={onMaximizePanel}
           >
             <Maximize2 size={14} />

@@ -1,7 +1,6 @@
 export const MINI_HUD_SIZE = 500;
 export const MINI_ANSWER_GAP = 12;
 export const MINI_VIEWPORT_MARGIN = 16;
-export const MINI_COLLAPSE_SIZE = 24;
 export type MiniHudPosition = { left: number; bottom: number };
 
 export interface MiniHudAnchor {
@@ -67,15 +66,18 @@ export function miniAnswerPosition(input: {
   answerHeight: number;
   composerHeight: number;
   focusedRect?: { top: number; bottom: number; left: number; right: number } | null;
-}): { left: number; top: number } {
-  let top = Math.max(
-    MINI_VIEWPORT_MARGIN,
-    input.viewport.height -
-      input.position.bottom -
-      input.composerHeight -
-      MINI_ANSWER_GAP -
-      input.answerHeight,
-  );
+}): { left: number; top: number; below: boolean } {
+  const composerTop = input.viewport.height - input.position.bottom - input.composerHeight;
+  // R8: HUD 贴近视口顶部时上方放不下答案卡，翻转到输入条下方展开，仍夹在视口内。
+  const roomAbove = composerTop - MINI_ANSWER_GAP - input.answerHeight;
+  if (roomAbove < MINI_VIEWPORT_MARGIN) {
+    const belowTop = Math.min(
+      composerTop + input.composerHeight + MINI_ANSWER_GAP,
+      Math.max(MINI_VIEWPORT_MARGIN, input.viewport.height - input.answerHeight),
+    );
+    return { left: input.position.left, top: Math.round(belowTop), below: true };
+  }
+  let top = Math.max(MINI_VIEWPORT_MARGIN, Math.round(roomAbove));
   let left = input.position.left;
   // WA-061: avoid focused input if expanded answer card would cover it
   if (input.focusedRect) {
@@ -111,5 +113,5 @@ export function miniAnswerPosition(input: {
       }
     }
   }
-  return { left, top };
+  return { left, top, below: false };
 }
