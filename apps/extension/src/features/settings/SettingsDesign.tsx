@@ -1,4 +1,4 @@
-import { ChevronRight } from "lucide-react";
+import { ChevronLeft, ChevronRight } from "lucide-react";
 import { createContext, type ReactNode, useContext, useId } from "react";
 
 export const SettingsDesignContext = createContext(false);
@@ -134,6 +134,73 @@ export function SettingsField({
         <small className="wa-set-field-help">{help}</small>
       ) : null}
     </div>
+  );
+}
+
+export function SettingsInput({
+  id,
+  label,
+  value,
+  onChange,
+  multiline = false,
+  maxLength,
+  required = false,
+}: {
+  id: string;
+  label: string;
+  value: string;
+  onChange(value: string): void;
+  multiline?: boolean;
+  maxLength: number;
+  required?: boolean;
+}) {
+  return (
+    <SettingsField label={label} id={id}>
+      {multiline ? (
+        <textarea
+          id={id}
+          aria-label={label}
+          required={required}
+          maxLength={maxLength}
+          value={value}
+          onChange={(event) => onChange(event.currentTarget.value)}
+        />
+      ) : (
+        <input
+          id={id}
+          aria-label={label}
+          required={required}
+          maxLength={maxLength}
+          value={value}
+          onChange={(event) => onChange(event.currentTarget.value)}
+        />
+      )}
+    </SettingsField>
+  );
+}
+
+export function SettingsButton({
+  children,
+  variant = "default",
+  ...props
+}: import("react").ComponentPropsWithoutRef<"button"> & {
+  variant?: "default" | "primary" | "danger";
+}) {
+  return (
+    <button {...props} className={`${props.className ?? ""} wa-set-btn is-${variant}`.trim()}>
+      {children}
+    </button>
+  );
+}
+
+export function SettingsSubHeader({ title, onBack }: { title: string; onBack(): void }) {
+  return (
+    <header className="wa-set-subheader">
+      <button type="button" aria-label="首屏预设模板" onClick={onBack}>
+        <ChevronLeft size={16} aria-hidden="true" />
+      </button>
+      <strong>{title}</strong>
+    </header>
   );
 }
 

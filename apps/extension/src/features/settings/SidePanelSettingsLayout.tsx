@@ -8,16 +8,15 @@ import {
   useRef,
   useState,
 } from "react";
-import { SettingsGroup, SettingsSwitchRow } from "./SettingsDesign";
+import { SettingsGroup, SettingsRow, SettingsSwitchRow } from "./SettingsDesign";
 
 export const settingsCategories = [
-  ["overview", "概览"],
   ["model", "模型"],
   ["agent", "Agent 与安全"],
   ["interaction", "交互"],
-  ["extensions", "自定义扩展"],
+  ["extensions", "扩展"],
   ["tasks", "任务"],
-  ["services", "服务与备份"],
+  ["services", "备份"],
 ] as const;
 type SearchResult = {
   title: string;
@@ -32,8 +31,6 @@ export function SidePanelSettingsLayout({
   flow,
   category,
   onCategory,
-  extensionEnabled,
-  onEnabled,
   showAdvanced,
   onAdvanced,
   onOpenFullSettings,
@@ -43,8 +40,6 @@ export function SidePanelSettingsLayout({
   flow: RefObject<HTMLDivElement | null>;
   category: string;
   onCategory(value: string): void;
-  extensionEnabled: boolean;
-  onEnabled(value: boolean): void;
   showAdvanced: boolean;
   onAdvanced(value: boolean): void;
   onOpenFullSettings?: (() => unknown) | undefined;
@@ -116,11 +111,11 @@ export function SidePanelSettingsLayout({
     const next: SearchResult[] = [];
     const seen = new Set<string>();
     for (const target of flow.current.querySelectorAll<HTMLElement>(
-      "[data-settings-label],.wa-field,.wa-set-field,.wa-capability-row,.wa-switch-line,.wa-toggle-row",
+      "[data-settings-label],.wa-set-row,.wa-starter-settings-row,.wa-field,.wa-set-field,.wa-capability-row,.wa-switch-line,.wa-toggle-row",
     )) {
       if (
         target.parentElement?.closest(
-          "[data-settings-label],.wa-field,.wa-set-field,.wa-capability-row,.wa-switch-line,.wa-toggle-row",
+          "[data-settings-label],.wa-set-row,.wa-starter-settings-row,.wa-field,.wa-set-field,.wa-capability-row,.wa-switch-line,.wa-toggle-row",
         )
       )
         continue;
@@ -207,65 +202,66 @@ export function SidePanelSettingsLayout({
       <div className="wa-set-top wa-settings-discovery" ref={top}>
         <div className="wa-set-top-inner">
           <div className="wa-set-search-row" ref={searchArea}>
-            <div className="wa-set-search">
-              <Search size={16} aria-hidden="true" />
-              <input
-                ref={search}
-                type="search"
-                aria-label="搜索设置"
-                placeholder="搜索设置"
-                autoComplete="off"
-                value={query}
-                aria-controls={searching ? `${id}-results` : undefined}
-                aria-activedescendant={results[selected] ? `${id}-${selected}` : undefined}
-                onFocus={() => setFocused(true)}
-                onChange={(event) => setQuery(event.currentTarget.value)}
-                onKeyDown={(event) => {
-                  if (["ArrowDown", "ArrowUp"].includes(event.key) && results.length) {
-                    event.preventDefault();
-                    setSelected(
-                      (value) =>
-                        (value + (event.key === "ArrowDown" ? 1 : -1) + results.length) %
-                        results.length,
-                    );
-                  }
-                  if (event.key === "Enter" && results[selected]) {
-                    event.preventDefault();
-                    jump(results[selected]);
-                  }
-                }}
-              />
-              {query ? (
-                <button
-                  className="wa-set-search-clear"
-                  type="button"
-                  aria-label="清除搜索"
-                  onClick={() => {
-                    setQuery("");
-                    search.current?.focus();
+            {searching ? (
+              <div className="wa-set-search">
+                <Search size={16} aria-hidden="true" />
+                <input
+                  ref={search}
+                  type="search"
+                  aria-label="搜索设置"
+                  placeholder="搜索设置"
+                  autoComplete="off"
+                  value={query}
+                  aria-controls={`${id}-results`}
+                  aria-activedescendant={results[selected] ? `${id}-${selected}` : undefined}
+                  onFocus={() => setFocused(true)}
+                  onChange={(event) => setQuery(event.currentTarget.value)}
+                  onKeyDown={(event) => {
+                    if (["ArrowDown", "ArrowUp"].includes(event.key) && results.length) {
+                      event.preventDefault();
+                      setSelected(
+                        (value) =>
+                          (value + (event.key === "ArrowDown" ? 1 : -1) + results.length) %
+                          results.length,
+                      );
+                    }
+                    if (event.key === "Enter" && results[selected]) {
+                      event.preventDefault();
+                      jump(results[selected]);
+                    }
                   }}
-                >
-                  <X size={14} aria-hidden="true" />
-                </button>
-              ) : null}
-            </div>
+                />
+                {query ? (
+                  <button
+                    className="wa-set-search-clear"
+                    type="button"
+                    aria-label="清除搜索"
+                    onClick={() => {
+                      setQuery("");
+                      search.current?.focus();
+                    }}
+                  >
+                    <X size={14} aria-hidden="true" />
+                  </button>
+                ) : null}
+              </div>
+            ) : (
+              <button
+                className="wa-set-icon-btn wa-set-search-trigger"
+                type="button"
+                aria-label="搜索设置"
+                title="搜索设置"
+                onClick={() => {
+                  setFocused(true);
+                  requestAnimationFrame(() => search.current?.focus());
+                }}
+              >
+                <Search size={18} aria-hidden="true" />
+              </button>
+            )}
             {searching ? (
               <button className="wa-set-cancel" type="button" onClick={cancel}>
                 取消
-              </button>
-            ) : onOpenFullSettings ? (
-              <button
-                type="button"
-                className="wa-set-icon-btn"
-                aria-label="在新标签页打开完整设置"
-                title="在新标签页打开完整设置"
-                onClick={() => {
-                  void Promise.resolve()
-                    .then(onOpenFullSettings)
-                    .catch(() => onError("无法打开完整设置，请重试"));
-                }}
-              >
-                <ExternalLink size={16} aria-hidden="true" />
               </button>
             ) : null}
           </div>
@@ -323,6 +319,26 @@ export function SidePanelSettingsLayout({
                       onCategory(key);
                       if (body.current) body.current.scrollTop = 0;
                     }}
+                    onKeyDown={(event) => {
+                      if (searching || !["ArrowLeft", "ArrowRight"].includes(event.key)) return;
+                      const index = settingsCategories.findIndex(
+                        ([categoryKey]) => categoryKey === key,
+                      );
+                      const offset = event.key === "ArrowRight" ? 1 : -1;
+                      const next =
+                        settingsCategories[
+                          (index + offset + settingsCategories.length) % settingsCategories.length
+                        ];
+                      if (!next) return;
+                      event.preventDefault();
+                      onCategory(next[0]);
+                      if (body.current) body.current.scrollTop = 0;
+                      requestAnimationFrame(() =>
+                        tabs.current
+                          ?.querySelector<HTMLButtonElement>(`[data-category="${next[0]}"]`)
+                          ?.focus(),
+                      );
+                    }}
                   >
                     {label}
                   </button>
@@ -374,19 +390,6 @@ export function SidePanelSettingsLayout({
           </SettingsGroup>
         </div>
         <div className="wa-set-body" hidden={searching}>
-          <SettingsGroup>
-            <SettingsSwitchRow
-              id="wa-extension-enabled"
-              label="启用 Web Assist"
-              description={
-                extensionEnabled
-                  ? "关闭后不注入页面、不响应快捷键"
-                  : "已暂停：不注入页面、不响应快捷键"
-              }
-              checked={extensionEnabled}
-              onChange={onEnabled}
-            />
-          </SettingsGroup>
           {children}
           {["model", "agent", "interaction", "extensions"].includes(category) ? (
             <SettingsGroup>
@@ -398,6 +401,20 @@ export function SidePanelSettingsLayout({
                 checked={showAdvanced}
                 onChange={onAdvanced}
               />
+            </SettingsGroup>
+          ) : null}
+          {category === "services" && onOpenFullSettings ? (
+            <SettingsGroup title="更多设置">
+              <SettingsRow
+                title="在新标签页打开完整设置"
+                onClick={() => {
+                  void Promise.resolve()
+                    .then(onOpenFullSettings)
+                    .catch(() => onError("无法打开完整设置，请重试"));
+                }}
+              >
+                <ExternalLink size={16} aria-hidden="true" />
+              </SettingsRow>
             </SettingsGroup>
           ) : null}
         </div>

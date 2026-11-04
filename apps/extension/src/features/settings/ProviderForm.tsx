@@ -791,7 +791,7 @@ export function ProviderForm({
     >
       {sidepanel ? (
         <>
-          <SettingsGroup title="服务商">
+          <SettingsGroup title="">
             <SettingsField label="协议">
               <div className="wa-set-seg" aria-label="Provider 协议" role="radiogroup">
                 <span className="wa-sr-only">协议</span>
@@ -874,8 +874,6 @@ export function ProviderForm({
                 })}
               />
             </SettingsField>
-          </SettingsGroup>
-          <SettingsGroup title="模型">
             <SettingsField
               label="主模型"
               id="wa-provider-model"

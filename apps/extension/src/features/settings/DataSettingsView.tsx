@@ -1,9 +1,14 @@
 import { Database, Download, FileWarning, Upload } from "lucide-react";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { type BackupSource, createChromeBackupSource } from "../backup/source";
 import { createChromeDiagnosticSource, type DiagnosticSource } from "../diagnostics/source";
 import { SecretInput } from "./SecretInput";
-import { SettingsField, SettingsSection, useSettingsDesign } from "./SettingsDesign";
+import {
+  SettingsButton,
+  SettingsField,
+  SettingsSection,
+  useSettingsDesign,
+} from "./SettingsDesign";
 
 function formatBytes(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
@@ -21,6 +26,7 @@ export function DataSettingsView({
   const sidepanel = useSettingsDesign();
   const [passphrase, setPassphrase] = useState("");
   const [file, setFile] = useState<File>();
+  const fileInput = useRef<HTMLInputElement>(null);
   const [status, setStatus] = useState<string>();
   const [error, setError] = useState<string>();
   const run = (operation: () => Promise<string>) => {
@@ -66,19 +72,38 @@ export function DataSettingsView({
           onChange={(event) => setPassphrase(event.currentTarget.value)}
         />
       </SettingsField>
-      <SettingsField
-        label="选择加密备份文件"
-        id="wa-datasettingsview-1"
-        optionsTag="label"
-        optionsClassName="wa-field"
-      >
-        <input
+      {sidepanel ? (
+        <SettingsField label="选择加密备份文件">
+          <div className="wa-set-file-picker">
+            <span title={file?.name}>{file?.name ?? "未选择文件"}</span>
+            <SettingsButton type="button" onClick={() => fileInput.current?.click()}>
+              选择文件
+            </SettingsButton>
+            <input
+              ref={fileInput}
+              className="wa-set-file-input"
+              type="file"
+              accept=".webassist,application/json"
+              aria-label="选择加密备份文件"
+              onChange={(event) => setFile(event.currentTarget.files?.[0])}
+            />
+          </div>
+        </SettingsField>
+      ) : (
+        <SettingsField
+          label="选择加密备份文件"
           id="wa-datasettingsview-1"
-          type="file"
-          accept=".webassist,application/json"
-          onChange={(event) => setFile(event.currentTarget.files?.[0])}
-        />
-      </SettingsField>
+          optionsTag="label"
+          optionsClassName="wa-field"
+        >
+          <input
+            id="wa-datasettingsview-1"
+            type="file"
+            accept=".webassist,application/json"
+            onChange={(event) => setFile(event.currentTarget.files?.[0])}
+          />
+        </SettingsField>
+      )}
       <div className="wa-data-actions">
         <button
           className={sidepanel ? "wa-set-btn" : undefined}

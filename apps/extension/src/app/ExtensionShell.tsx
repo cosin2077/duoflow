@@ -1,5 +1,6 @@
 import { Code2, ListChecks, MessageSquare, Settings } from "lucide-react";
 import { createContext, type ReactNode, useEffect, useRef, useState } from "react";
+import { SidePanelSubHeader } from "../features/sidepanel/SidePanelUI";
 import { OptionsApp } from "./OptionsApp";
 import { SidePanelActionsContext } from "./sidepanel-header-context";
 
@@ -49,7 +50,13 @@ export function ExtensionShell({
     <ExtensionViewContext.Provider value={view}>
       <SidePanelActionsContext.Provider value={actionsHost}>
         <main className={`wa-root wa-extension-shell is-${view}`}>
-          <nav className="wa-extension-nav" aria-label="Web Assist 导航">
+          {view !== "chat" ? (
+            <SidePanelSubHeader
+              title={view === "settings" ? "设置" : view === "runs" ? "任务" : "页面源码"}
+              onBack={() => setView("chat")}
+            />
+          ) : null}
+          <nav className="wa-extension-nav" aria-label="Web Assist 导航" hidden>
             {chat ? (
               <button
                 type="button"

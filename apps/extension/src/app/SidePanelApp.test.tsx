@@ -261,7 +261,7 @@ describe("RunsView", () => {
   });
 });
 
-describe("SidePanelApp paused capsule", () => {
+describe("SidePanelApp paused header state", () => {
   it("keeps the paused state and shows a failure toast when saving the resume fails", async () => {
     const activeTabSource: ActiveTabSource = {
       follow: vi.fn((cb) => {
@@ -292,17 +292,15 @@ describe("SidePanelApp paused capsule", () => {
         }
       />,
     );
-    await userEvent.click(
-      await screen.findByRole("button", { name: "Web Assist 已暂停，点击开启" }),
-    );
+    await userEvent.click(await screen.findByRole("button", { name: "恢复 Web Assist" }));
     expect(settingsSource.saveAgent).toHaveBeenCalledOnce();
     expect(
       await screen.findByText("无法开启，请重试", { selector: ".wa-page-toast strong" }),
     ).toBeVisible();
-    expect(screen.getByRole("button", { name: "Web Assist 已暂停，点击开启" })).toBeVisible();
+    expect(screen.getByText("已暂停", { selector: ".wa-r9-run-state" })).toBeVisible();
   });
 
-  it("shows the paused capsule without a banner, enables from the header, and can undo", async () => {
+  it("shows paused status without a banner, enables from the header, and can undo", async () => {
     const activeTabSource: ActiveTabSource = {
       follow: vi.fn((cb) => {
         cb({ id: 1, url: "https://example.com" });
@@ -357,23 +355,20 @@ describe("SidePanelApp paused capsule", () => {
       />,
     );
 
-    const capsule = await screen.findByRole("button", {
-      name: "Web Assist 已暂停，点击开启",
-    });
-    expect(capsule).toBeVisible();
+    const resume = await screen.findByRole("button", { name: "恢复 Web Assist" });
+    expect(resume).toBeVisible();
+    expect(screen.getByText("已暂停", { selector: ".wa-r9-run-state" })).toBeVisible();
     expect(screen.queryByText("Web Assist 已关闭")).not.toBeInTheDocument();
     expect(document.querySelector(".wa-extension-disabled-banner")).toBeNull();
 
-    await userEvent.click(capsule);
+    await userEvent.click(resume);
     await waitFor(() =>
       expect(settingsSource.saveAgent).toHaveBeenCalledWith(
         expect.objectContaining({ extensionEnabled: true }),
       ),
     );
     expect(await screen.findByText("Web Assist 已开启")).toBeVisible();
-    expect(
-      screen.queryByRole("button", { name: "Web Assist 已暂停，点击开启" }),
-    ).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "恢复 Web Assist" })).not.toBeInTheDocument();
 
     await userEvent.click(screen.getByRole("button", { name: "撤销" }));
     await waitFor(() =>
@@ -382,7 +377,7 @@ describe("SidePanelApp paused capsule", () => {
       ),
     );
     expect(await screen.findByText("已暂停", { selector: ".wa-page-toast strong" })).toBeVisible();
-    expect(screen.getByRole("button", { name: "Web Assist 已暂停，点击开启" })).toBeVisible();
+    expect(screen.getByRole("button", { name: "恢复 Web Assist" })).toBeVisible();
   });
 });
 
