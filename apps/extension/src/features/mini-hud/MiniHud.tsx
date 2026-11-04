@@ -235,13 +235,15 @@ export function MiniHud({
   // 程序化写入的目标位置，scroll 事件位置与之吻合才视为自己的滚动，否则一律按用户
   // 滚动采样（wheel/touch/键盘产生的 scroll 事件位置不会等于目标值）。
   const followBottom = useRef(true);
+  // 上一次程序化跳转的落点。保留不清零：用户（或外部脚本）滚离该位置时，任何一次
+  // delta 触发的跟随在写入前就能发现位置偏离并转为不跟随——scroll 事件是异步的，
+  // 只靠它采样会输给同帧的流式写入。
   const programmaticTarget = useRef<number | null>(null);
   useEffect(() => {
     const scroller = answerRef.current;
     if (!scroller) return;
     const onScroll = () => {
       const target = programmaticTarget.current;
-      programmaticTarget.current = null;
       if (target !== null && Math.abs(scroller.scrollTop - target) < 2) return;
       followBottom.current =
         scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight < 40;
@@ -254,9 +256,15 @@ export function MiniHud({
     const scroller = answerRef.current;
     if (!scroller || !expanded) return;
     if (!followBottom.current) return;
-    const target = scroller.scrollHeight;
-    programmaticTarget.current = target;
-    scroller.scrollTop = target;
+    const target = programmaticTarget.current;
+    if (target !== null && Math.abs(scroller.scrollTop - target) > 2) {
+      // 用户已滚离上次的跟随位置：转为手动阅读模式。
+      followBottom.current = false;
+      return;
+    }
+    const next = scroller.scrollHeight;
+    programmaticTarget.current = next;
+    scroller.scrollTop = next;
   }, [entries.length, expanded, lastAssistantLength]);
 
   const defaultPosition = {
