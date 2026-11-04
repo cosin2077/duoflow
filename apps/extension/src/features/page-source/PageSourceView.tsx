@@ -4,7 +4,7 @@ import type {
   PageSourceResource,
   PageSourceSearchHit,
 } from "@web-assist/contracts";
-import { Code2, Download, FileCode2, RefreshCw, Search, Trash2 } from "lucide-react";
+import { Code2, Download, File, RefreshCw, Search, Trash2 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import "../../styles/r11-data.css";
 import { createPortal } from "react-dom";
@@ -280,7 +280,7 @@ export function PageSourceView({
                 onClick={() => resource.availability === "available" && void read(resource.id)}
                 disabled={resource.availability !== "available"}
               >
-                <FileCode2 aria-hidden="true" size={16} />
+                <File aria-hidden="true" size={16} />
                 <strong>{resourceName(resource)}</strong>
                 <small>
                   {
@@ -310,9 +310,7 @@ export function PageSourceView({
           {selected ? (
             <>
               <header>
-                <span>
-                  {resourceName(selected.resource)} · {selected.startLine}-{selected.endLine}
-                </span>
+                <span>源码查看器 · {resourceName(selected.resource)}</span>
               </header>
               {selected.resource.sourceMapUrl ? (
                 <p>
@@ -356,68 +354,70 @@ export function PageSourceView({
 
       <section className="wa-source-overlays" aria-labelledby="source-overlays-title">
         <header>
-          <h2 id="source-overlays-title">Overlay</h2>
+          <h2 id="source-overlays-title">源码覆盖 Overlay</h2>
         </header>
-        <ol>
-          {overlays.map((overlay) => (
-            <li key={overlay.id}>
-              <label>
-                <input
-                  type="checkbox"
-                  role="switch"
-                  aria-checked={overlay.enabled}
-                  aria-label={`${overlay.kind} · ${overlay.persistent ? "持久" : "临时"}`}
-                  checked={overlay.enabled}
-                  onChange={(event) =>
+        <div className="wa-r11-overlay-card">
+          <ol>
+            {overlays.map((overlay) => (
+              <li key={overlay.id}>
+                <label>
+                  <input
+                    type="checkbox"
+                    role="switch"
+                    aria-checked={overlay.enabled}
+                    aria-label={`${overlay.kind} · ${overlay.persistent ? "持久" : "临时"}`}
+                    checked={overlay.enabled}
+                    onChange={(event) =>
+                      void run(async () => {
+                        const next = await source.setOverlayEnabled(
+                          overlay.id,
+                          event.currentTarget.checked,
+                        );
+                        setOverlays((current) =>
+                          current.map((item) => (item.id === next.id ? next : item)),
+                        );
+                      })
+                    }
+                  />{" "}
+                  <span>
+                    {overlay.kind === "css" ? "CSS" : "JavaScript"} Overlay ·{" "}
+                    {overlay.persistent ? "持久" : "临时"}
+                    <small>已应用到 {new URL(overlay.origin).hostname}</small>
+                  </span>
+                </label>
+                <button
+                  type="button"
+                  aria-label={`移除 Overlay ${overlay.id}`}
+                  title="移除 Overlay"
+                  onClick={() =>
                     void run(async () => {
-                      const next = await source.setOverlayEnabled(
-                        overlay.id,
-                        event.currentTarget.checked,
-                      );
-                      setOverlays((current) =>
-                        current.map((item) => (item.id === next.id ? next : item)),
-                      );
+                      await source.removeOverlay(overlay.id);
+                      setOverlays((current) => current.filter(({ id }) => id !== overlay.id));
                     })
                   }
-                />{" "}
-                <span>
-                  {overlay.kind === "css" ? "CSS" : "JavaScript"} Overlay ·{" "}
-                  {overlay.persistent ? "持久" : "临时"}
-                  <small>已应用到 {new URL(overlay.origin).hostname}</small>
-                </span>
-              </label>
-              <button
-                type="button"
-                aria-label={`移除 Overlay ${overlay.id}`}
-                title="移除 Overlay"
-                onClick={() =>
-                  void run(async () => {
-                    await source.removeOverlay(overlay.id);
-                    setOverlays((current) => current.filter(({ id }) => id !== overlay.id));
-                  })
-                }
-              >
-                <Trash2 aria-hidden="true" size={15} />
+                >
+                  <Trash2 aria-hidden="true" size={15} />
+                </button>
+              </li>
+            ))}
+          </ol>
+          <div className="wa-r11-js-permission">
+            <span>
+              <strong>JavaScript Overlay</strong>
+              <small>
+                {enhancedEnabled === true
+                  ? "增强页面控制权限已开启"
+                  : enhancedEnabled === false
+                    ? "需开启增强页面控制权限"
+                    : "正在检查增强页面控制权限"}
+              </small>
+            </span>
+            {onOpenSettings && enhancedEnabled !== true ? (
+              <button type="button" onClick={onOpenSettings}>
+                {enhancedEnabled === false ? "开启" : "查看权限"}
               </button>
-            </li>
-          ))}
-        </ol>
-        <div className="wa-r11-js-permission">
-          <span>
-            <strong>JavaScript Overlay</strong>
-            <small>
-              {enhancedEnabled === true
-                ? "增强页面控制权限已开启"
-                : enhancedEnabled === false
-                  ? "需开启增强页面控制权限"
-                  : "正在检查增强页面控制权限"}
-            </small>
-          </span>
-          {onOpenSettings && enhancedEnabled !== true ? (
-            <button type="button" onClick={onOpenSettings}>
-              {enhancedEnabled === false ? "开启" : "查看权限"}
-            </button>
-          ) : null}
+            ) : null}
+          </div>
         </div>
         <details className="wa-r11-overlay-create">
           <summary>添加源码覆盖</summary>
