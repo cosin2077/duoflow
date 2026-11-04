@@ -1,5 +1,5 @@
 import type { CanonicalMessage, ToolCall } from "@web-assist/contracts";
-import { AlertTriangle } from "lucide-react";
+import { AlertTriangle, Shield } from "lucide-react";
 import { useEffect, useState } from "react";
 import { chromeArtifactSource } from "../artifacts/source";
 import { type ApprovalScope, isConversationManager } from "../tools/approval-scope";
@@ -107,14 +107,28 @@ export function ApprovalPrompt({
     >
       <AlertTriangle aria-hidden="true" />
       <div>
-        <h3 id={`approval-title-${call.id}`}>Agent 请求权限</h3>
+        <h3 id={`approval-title-${call.id}`} className="wa-approval-title">
+          <Shield aria-hidden="true" size={16} strokeWidth={1.6} />
+          <span>
+            {call.approvalContext?.kind === "page_commit"
+              ? `需要确认：${call.approvalContext.action}`
+              : "Agent 请求权限"}
+          </span>
+          <span className="wa-approval-badge" aria-hidden="true">
+            待确认
+          </span>
+        </h3>
         {call.approvalContext?.kind === "page_commit" ? (
           <>
             <strong className="wa-approval-action">将向此站提交</strong>
-            <p>{call.approvalContext.action}</p>
-            {siteHost(call.approvalContext.formAction) ? (
-              <p className="wa-approval-site">站点 {siteHost(call.approvalContext.formAction)}</p>
-            ) : null}
+            <p className="wa-approval-target" aria-label="操作目标">
+              <code>{call.approvalContext.action}</code>
+              {siteHost(call.approvalContext.formAction) ? (
+                <span className="wa-approval-site">
+                  站点 {siteHost(call.approvalContext.formAction)}
+                </span>
+              ) : null}
+            </p>
             <details className="wa-approval-technical">
               <summary>技术信息</summary>
               <p>{call.name} · 风险 PAGE_COMMIT</p>

@@ -1,0 +1,210 @@
+/* R11 侧栏聊天 1:1 打磨（chat 面）。
+   作用域统一收敛在 .wa-chat-shell.is-sidepanel 下，不修改 tokens.css/surfaces.css；
+   由主代理在 sidepanel/main.tsx 以 ?inline 注入 ShadowRoot。 */
+
+/* ---------- 头部 ---------- */
+/* 标题 15px/600；新建为笔形 16/stroke 1.6 的 32px 按钮（surfaces 既有 wa-header-button 之上微调）。 */
+.wa-chat-shell.is-sidepanel .wa-chat-header h1 {
+  font-size: 15px;
+  font-weight: 600;
+}
+.wa-chat-shell.is-sidepanel .wa-chat-header h1 button {
+  font-size: inherit;
+  font-weight: inherit;
+}
+.wa-chat-shell.is-sidepanel .wa-header-button {
+  inline-size: 32px;
+  block-size: 32px;
+}
+.wa-chat-shell.is-sidepanel .wa-header-button svg {
+  inline-size: 16px;
+  block-size: 16px;
+}
+
+/* transferLabel 按钮（页面 → 侧栏交接）显式类，按 label 兼容既有 ActionMenu 约定。 */
+.wa-r9-secondary-action {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  inline-size: 32px;
+  block-size: 32px;
+  border: 0;
+  border-radius: var(--wa-radius-md, 8px);
+  background: transparent;
+  color: var(--wa-ink-soft);
+  cursor: pointer;
+}
+.wa-r9-secondary-action:hover {
+  background: var(--wa-paper-muted, rgba(15, 23, 42, 0.06));
+  color: var(--wa-ink);
+}
+
+/* ---------- 目标 chip：当前页面 · 域名，高 28 ---------- */
+.wa-chat-shell.is-sidepanel .wa-target-chip {
+  block-size: 28px;
+  /* surfaces.css 旧规则 max-width:min(31vw,118px) 会强截标题，放开让 flex 决定可用空间。 */
+  max-width: 100%;
+  flex: 1 1 auto;
+  gap: 6px;
+  padding: 0 10px;
+  border-radius: var(--wa-radius-pill, 999px);
+}
+.wa-chat-shell.is-sidepanel .wa-target-favicon {
+  display: inline-flex;
+  flex: none;
+  inline-size: 16px;
+  block-size: 16px;
+}
+.wa-chat-shell.is-sidepanel .wa-target-favicon img {
+  inline-size: 16px;
+  block-size: 16px;
+  border-radius: 4px;
+  object-fit: cover;
+}
+.wa-chat-shell.is-sidepanel .wa-target-favicon.is-fallback {
+  align-items: center;
+  justify-content: center;
+  border-radius: 4px;
+  background: var(--wa-paper-muted);
+  color: var(--wa-ink-soft);
+  font-size: var(--wa-font-2xs, 11px);
+  font-weight: 600;
+  user-select: none;
+}
+.wa-chat-shell.is-sidepanel .wa-target-context {
+  color: var(--wa-ink-soft);
+}
+
+/* ---------- 空状态模板卡 ---------- */
+.wa-chat-shell.is-sidepanel .wa-conversation-empty-state strong {
+  font-size: 20px;
+  font-weight: 600;
+}
+.wa-chat-shell.is-sidepanel .wa-r9-template-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.wa-chat-shell.is-sidepanel .wa-r9-template-list > button {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 12px 14px;
+  border: 0;
+  border-radius: 10px;
+  background: var(--wa-paper-muted, rgba(15, 23, 42, 0.04));
+  text-align: start;
+  cursor: pointer;
+}
+.wa-chat-shell.is-sidepanel .wa-r9-template-list > button:hover {
+  background: var(--wa-paper-muted-hover, rgba(15, 23, 42, 0.08));
+}
+.wa-chat-shell.is-sidepanel .wa-r9-template-list > button > svg {
+  flex: none;
+  margin-top: 2px;
+  color: var(--wa-ink-soft);
+}
+.wa-chat-shell.is-sidepanel .wa-r9-template-list b {
+  display: block;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--wa-ink);
+}
+.wa-chat-shell.is-sidepanel .wa-r9-template-list i {
+  display: block;
+  margin-top: 2px;
+  font-style: normal;
+  font-size: 12px;
+  color: var(--wa-ink-soft);
+}
+
+/* ---------- Composer ---------- */
+/* 发送键：36px 圆形，向上箭头；空态灰、可发主色、运行停止黑色圆。 */
+.wa-chat-shell.is-sidepanel .wa-send-button {
+  inline-size: 36px;
+  block-size: 36px;
+  border-radius: 50%;
+}
+.wa-chat-shell.is-sidepanel .wa-composer-stop {
+  inline-size: 36px;
+  block-size: 36px;
+  border-radius: 50%;
+}
+@media (prefers-color-scheme: dark) {
+  .wa-chat-shell.is-sidepanel .wa-composer-stop {
+    background: #fff;
+    color: #17181d;
+  }
+}
+/* 运行中：无内容时仅显示黑色停止圆，隐藏排队/插话分段（快捷键仍生效）。 */
+.wa-chat-shell.is-sidepanel .wa-send-mode[hidden] {
+  display: none;
+}
+/* 权限触发器内的 chevron 与图标间距。 */
+.wa-chat-shell.is-sidepanel .wa-permission-control .wa-r9-chevron {
+  margin-inline-start: 2px;
+  color: var(--wa-ink-soft);
+}
+
+/* ---------- 审批卡 ---------- */
+.wa-chat-shell.is-sidepanel .wa-approval-prompt {
+  border-radius: 12px;
+}
+.wa-chat-shell.is-sidepanel .wa-approval-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--wa-ink);
+}
+.wa-chat-shell.is-sidepanel .wa-approval-title > svg {
+  flex: none;
+  color: var(--wa-ink);
+}
+.wa-chat-shell.is-sidepanel .wa-approval-title > span:first-of-type {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.wa-chat-shell.is-sidepanel .wa-approval-badge {
+  flex: none;
+  padding: 2px 8px;
+  border-radius: var(--wa-radius-pill, 999px);
+  background: #fff8e9;
+  color: var(--wa-warning-ink-strong, #8a5a10);
+  font-size: 11px;
+  font-weight: 600;
+}
+@media (prefers-color-scheme: dark) {
+  .wa-chat-shell.is-sidepanel .wa-approval-badge {
+    background: rgba(250, 179, 63, 0.16);
+    color: #f5b04d;
+  }
+}
+.wa-chat-shell.is-sidepanel .wa-approval-target {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 8px 0 0;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: var(--wa-paper-muted, rgba(15, 23, 42, 0.04));
+  font-size: 12px;
+  color: var(--wa-ink-soft);
+  overflow: hidden;
+}
+.wa-chat-shell.is-sidepanel .wa-approval-target code {
+  font-family: var(--wa-font-mono, ui-monospace, monospace);
+  font-size: 12px;
+  color: var(--wa-ink);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.wa-chat-shell.is-sidepanel .wa-approval-target .wa-approval-site {
+  flex: none;
+}

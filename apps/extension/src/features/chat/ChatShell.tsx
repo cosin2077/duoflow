@@ -579,7 +579,7 @@ export function ChatShell({
       title="新建会话"
       onClick={onNewConversation}
     >
-      <WebAssistIcon name="plus" aria-hidden="true" />
+      <WebAssistIcon name="pen" strokeWidth={1.6} aria-hidden="true" />
     </SidePanelButton>
   );
   const headerActions = (
@@ -1147,6 +1147,7 @@ export function ChatShell({
                 ) : null}
                 <Composer
                   disabled={Boolean(editorDisabled)}
+                  variant={sidepanel ? "sidepanel" : "page"}
                   onLoadArtifact={onLoadArtifact}
                   permission={permission}
                   running={active.includes(status)}

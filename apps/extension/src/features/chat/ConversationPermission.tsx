@@ -1,10 +1,16 @@
 import type { RunMode } from "@web-assist/contracts";
-import { Eye, Settings, Shield, Zap } from "lucide-react";
+import { ChevronDown, Eye, Settings, Shield, Zap } from "lucide-react";
 import { useState } from "react";
 import { ActionMenu } from "./ActionMenu";
 
 export interface ConversationPermissionProps {
   mode?: RunMode | undefined;
+  /**
+   * R11: 全局默认运行模式。mode 为 undefined（跟随全局）时，触发器视觉显示
+   * 实际生效的模式（盾牌 + 该模式名称），可访问名称仍为「会话运行权限：跟随全局设置」，
+   * 菜单中「跟随全局设置」选项保持不变。
+   */
+  effectiveMode?: RunMode | undefined;
   disabled?: boolean | undefined;
   disabledDescription?: string | undefined;
   onChange(mode: RunMode | undefined): Promise<void>;
@@ -34,6 +40,7 @@ const options = [
 ] as const;
 export function ConversationPermission({
   mode,
+  effectiveMode,
   disabled,
   disabledDescription,
   onChange,
@@ -42,14 +49,22 @@ export function ConversationPermission({
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string>();
   const selected = options.find((option) => option.mode === mode) ?? options[0];
+  // R11: 未显式选择时，触发器视觉呈现真实继承的模式；aria 名称保留「跟随全局设置」。
+  const inherited =
+    mode === undefined && effectiveMode !== undefined
+      ? (options.find((option) => option.mode === effectiveMode) ?? undefined)
+      : undefined;
+  const TriggerIcon = inherited?.Icon ?? selected.Icon;
+  const triggerText = inherited?.label ?? selected.label;
   return (
     <div className="wa-permission-control">
       <ActionMenu
         label={`会话运行权限：${selected.label}`}
         icon={
           <>
-            <selected.Icon aria-hidden="true" size={15} />
-            <span className="wa-r9-permission-label">{selected.label}</span>
+            <TriggerIcon aria-hidden="true" size={16} strokeWidth={1.6} />
+            <span className="wa-r9-permission-label">{triggerText}</span>
+            <ChevronDown aria-hidden="true" size={16} strokeWidth={1.6} className="wa-r9-chevron" />
           </>
         }
         disabled={disabled || saving}

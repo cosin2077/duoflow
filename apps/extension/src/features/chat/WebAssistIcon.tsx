@@ -20,6 +20,7 @@ export type WebAssistIconName =
   | "menu"
   | "pin"
   | "messageSquare"
+  | "pen"
   | "plus"
   | "puzzle"
   | "refresh"
@@ -55,6 +56,7 @@ const iconTitles: Record<WebAssistIconName, string> = {
   menu: "菜单",
   pin: "固定",
   messageSquare: "消息",
+  pen: "新建会话",
   plus: "新建",
   puzzle: "扩展",
   refresh: "刷新",
@@ -156,6 +158,9 @@ export function WebAssistIcon({ name, ...props }: WebAssistIconProps) {
           <line x1="4" y1="12" x2="20" y2="12" />
           <line x1="4" y1="18" x2="20" y2="18" />
         </>
+      ) : null}
+      {name === "pen" ? (
+        <path d="M12 20h9M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z" />
       ) : null}
       {name === "plus" ? (
         <>
