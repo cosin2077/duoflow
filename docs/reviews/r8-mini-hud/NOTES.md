@@ -97,6 +97,27 @@ e2e 加固:连续 8 次长回复(覆盖第 4 次窗口滑移)+「上滚不拽回
 验证:r8-mini-hud `--repeat-each=2` **26/26**,完整跑两次 **13/13**;
 r7-toasts / r7-page-modes / manual-stop / r7-handoff / r7-p2-message-list **28/28**。
 
+## 四次返工(2026-11-04):贴底兜底 + 关闭 scroll anchoring
+
+复审报告的窗口滑移冻结在本机用同一 payload 无法复现(见下),但仍按建议做到「无论触发
+机制如何都不会冻结」:
+
+1. **`overflow-anchor: none`**(mini-hud.css):浏览器 scroll anchoring 会在内容变化时
+   自行挪动 scrollTop,是「内容变短后锚点被夹死、后续增长不跟随」这类不确定行为的来源。
+   贴底现在完全由 stick 模型显式控制。
+2. **onScroll 兜底**(建议 a):非用户滚动的事件不改 stick;但若 stick 仍为真而 gap > 40
+   (夹紧/图片晚到/重排),立即补一次 `scrollTop = scrollHeight`。
+3. **内容签名触发**(建议 b):useLayoutEffect 依赖由 `entries.length` 扩展为
+   `[entries.length, firstEntryId, lastAssistantLength]` —— `slice(-6)` 窗口滑移时长度
+   不变、首元素 id 变,必须算作内容变更;不再依赖 ResizeObserver 回调。
+4. **e2e**:连续 8 次等高长回答(A..H)外加复审形状的 K..R 八次,每次等高度稳定 + 500ms
+   后用带超时的 poll 断言 gap ≤ 40;上滚不拽回改为断言「距底仍 > 80」,滚回底部再发仍跟随。
+
+**关于复现**:用复审脚本原始 payload 在本机 5f88575 与修复版上跑,`scrollHeight` 自第 4 条
+起恒为 5816、gap 恒为 0(等高回答让总高不变);改用「先变短再变长」payload 时未修版本
+gap 也恒为 0(浏览器夹紧后天然在底)。因此本地未能得到 1911/3841 的红灯,红→绿证据
+无法在本机取得;上述三项针对的正是复审描述的失效机制。
+
 ## 基线与门禁说明
 
 - `check-style-tokens.mjs` 在 origin/main 上即 FAIL(radius 9>8、shadow 8>5),本分支未新增任何取值(全部 token);原始值集合与基线完全一致。
