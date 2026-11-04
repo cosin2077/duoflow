@@ -137,11 +137,46 @@
 .mini-link:focus-visible {
   outline: var(--wa-focus-ring);
 }
-/* R8 #9: 运行中排队的补充指令在答案卡末尾可见。 */
+/* R10: 运行提示附着在输入条上沿，不占用答案卡空间。 */
 .mini-queued {
-  margin-top: var(--wa-sm);
+  position: fixed;
+  box-sizing: border-box;
+  width: min(calc(var(--mini-hud-width, 500px) - 24px), calc(100vw - 56px));
+  min-height: 28px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 10px;
+  border: 1px solid var(--wa-line);
+  border-bottom: 0;
+  border-radius: var(--wa-radius-lg);
+  clip-path: inset(0 round var(--wa-radius-lg) var(--wa-radius-lg) 0 0);
+  background: var(--wa-paper-raised);
   color: var(--wa-ink-soft);
-  font-size: var(--wa-font-2xs);
+  box-shadow: var(--wa-shadow);
+  font-size: var(--wa-font-xs);
+  z-index: 1;
+  pointer-events: none;
+}
+.mini-queued-dot {
+  width: 6px;
+  height: 6px;
+  flex: none;
+  border-radius: var(--wa-radius-pill);
+  background: var(--wa-accent);
+}
+.mini-queued-count {
+  margin-left: auto;
+  padding: 2px 8px;
+  border-radius: var(--wa-radius-sm);
+  background: var(--wa-accent-soft);
+  color: var(--wa-accent-strong);
+}
+.mini-queued > span:nth-child(2) {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 /* R8 #8: 运行中的三点打字动画。 */
 .mini-typing {
@@ -176,9 +211,11 @@
 }
 .mini-composer {
   container-type: inline-size;
+  interpolate-size: allow-keywords;
   position: fixed;
   box-sizing: border-box;
   width: min(var(--mini-hud-width, 500px), calc(100vw - 32px));
+  height: 44px;
   min-height: 44px;
   display: flex;
   align-items: center;
@@ -189,23 +226,61 @@
   background: var(--wa-paper-raised);
   box-shadow: var(--wa-shadow);
   transition:
-    border-color 140ms ease,
-    box-shadow 140ms ease;
+    height 120ms ease-out,
+    border-radius 120ms ease-out,
+    border-color 120ms ease-out,
+    box-shadow 120ms ease-out;
 }
-/* R8 #4: 多行草稿时退出胶囊形，改用圆角卡片并对齐底行。 */
+.mini-input-row,
+.mini-toolbar {
+  display: contents;
+}
 .mini-composer[data-multiline] {
+  --wa-radius-lg: 16px;
+  height: auto;
   border-radius: var(--wa-radius-lg);
-  align-items: flex-end;
-  padding-block: 6px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-items: stretch;
+  gap: 0;
+  padding: 12px 8px 6px;
 }
-.mini-composer[data-multiline] .mini-collapse,
-.mini-composer[data-multiline] .mini-drag {
-  align-self: flex-end;
-  margin-bottom: 3px;
+.mini-composer[data-multiline] .mini-input-row {
+  display: block;
+  position: relative;
+  min-width: 0;
+  padding-bottom: 6px;
 }
-.mini-composer[data-multiline] .mini-action {
-  align-self: flex-end;
-  margin-bottom: 3px;
+.mini-composer[data-multiline] .mini-input-row[data-scrolled]::after {
+  content: "";
+  position: absolute;
+  inset: 0 0 auto;
+  height: 14px;
+  pointer-events: none;
+  background: linear-gradient(var(--wa-paper-raised), transparent);
+}
+.mini-composer[data-multiline] .mini-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  height: 30px;
+  min-width: 0;
+  margin-top: 6px;
+}
+.mini-toolbar-spacer {
+  flex: 1;
+}
+.mini-multiline-hint {
+  display: none;
+  flex: none;
+  margin-left: 4px;
+  color: var(--wa-ink-soft);
+  font-size: var(--wa-font-xs);
+}
+@container (min-width: 341px) {
+  .mini-composer[data-multiline] .mini-multiline-hint {
+    display: inline;
+  }
 }
 .mini-composer[data-locked] {
   background: var(--wa-paper-muted);
@@ -214,7 +289,8 @@
   caret-color: transparent;
 }
 .mini-composer:focus-within {
-  border-color: color-mix(in srgb, var(--wa-accent) 55%, var(--wa-line));
+  border-color: color-mix(in srgb, var(--wa-accent) 45%, var(--wa-line));
+  box-shadow: var(--wa-focus-halo), var(--wa-shadow);
 }
 /* R8 #8: 运行中边框流光脉冲（reduced-motion 下静止）。 */
 [data-mini-hud][data-running] .mini-composer {
@@ -291,28 +367,55 @@
   display: block;
   fill: currentColor;
 }
-.mini-input {
+.mini-composer textarea.mini-input {
   flex: 1;
   min-width: 0;
-  min-height: 32px;
+  min-height: 20px;
   max-height: 120px;
   resize: none;
+  appearance: none;
   border: 0;
+  outline: 0;
+  box-shadow: none;
+  border-radius: 0;
   background: transparent;
   color: inherit;
   font: inherit;
-  line-height: 1.5;
-  padding: 5px var(--wa-xs);
+  line-height: 20px;
+  padding: 0 6px;
+  overflow-x: hidden;
+  scrollbar-width: thin;
+  scrollbar-color: transparent transparent;
+  transition: height 120ms ease-out;
 }
-/* R8 #5: 焦点只由外层 :focus-within 表现，去掉自身的直角焦点框。 */
-.mini-input:focus {
-  outline: none;
+.mini-composer[data-multiline] textarea.mini-input {
+  width: 100%;
+  padding: 0 8px;
 }
-.mini-input:focus-visible {
+.mini-composer textarea.mini-input::-webkit-scrollbar {
+  width: 3px;
+}
+.mini-composer textarea.mini-input::-webkit-scrollbar-thumb {
+  border-radius: var(--wa-radius-pill);
+  background: color-mix(in srgb, var(--wa-ink-soft) 45%, transparent);
+  opacity: 0;
+}
+.mini-composer textarea.mini-input:hover {
+  scrollbar-color: color-mix(in srgb, var(--wa-ink-soft) 45%, transparent) transparent;
+}
+.mini-composer textarea.mini-input:hover::-webkit-scrollbar-thumb {
+  opacity: 1;
+}
+/* UA、宿主页通用规则和平台 appearance 均不能向 textarea 画焦点方框。 */
+[data-mini-hud] .mini-composer textarea.mini-input:focus,
+[data-mini-hud] .mini-composer textarea.mini-input:focus-visible {
   outline: none;
+  border: 0;
   box-shadow: none;
+  background: transparent;
+  border-radius: 0;
 }
-.mini-input::placeholder {
+.mini-composer textarea.mini-input::placeholder {
   color: var(--wa-ink-soft);
 }
 .mini-provider-prompt {
@@ -335,7 +438,8 @@
   justify-content: center;
 }
 .mini-action {
-  width: 34px;
+  width: 30px;
+  height: 30px;
   padding: 0;
   border: 1px solid transparent;
   background: transparent;
@@ -343,6 +447,23 @@
 }
 .mini-action svg {
   flex: none;
+}
+.mini-action.mini-send {
+  border-radius: var(--wa-radius-pill);
+  background: var(--wa-paper-muted);
+  color: var(--wa-ink-soft);
+}
+.mini-action.mini-send:not(:disabled) {
+  background: var(--wa-accent);
+  color: var(--wa-on-accent);
+}
+.mini-action.mini-send:not(:disabled):hover {
+  background: var(--wa-accent-strong);
+  color: var(--wa-on-accent);
+}
+.mini-action.mini-send.mini-stop {
+  background: var(--wa-ink);
+  color: var(--wa-paper-raised);
 }
 /* R8 #12: 图标按钮统一圆形色块 hover，按下加深并轻微缩放。 */
 .mini-action:hover,
@@ -367,9 +488,9 @@
   }
 }
 /* R8 #8: 停止按钮 hover 用危险色。 */
-.mini-action.mini-stop:hover {
-  background: color-mix(in srgb, var(--wa-error-ink) 10%, transparent);
-  color: var(--wa-error-ink);
+.mini-action.mini-send.mini-stop:hover {
+  background: var(--wa-ink-soft);
+  color: var(--wa-paper-raised);
 }
 .mini-action:disabled {
   cursor: wait;
@@ -399,8 +520,15 @@
     gap: 4px;
     padding-inline: 6px;
   }
-  .mini-action {
-    width: 30px;
+}
+@media (prefers-color-scheme: dark) {
+  .mini-action.mini-send:not(:disabled) {
+    background: #8b85ff;
+    color: #fff;
+  }
+  .mini-action.mini-send.mini-stop {
+    background: var(--wa-ink);
+    color: var(--wa-paper-raised);
   }
 }
 @media (prefers-reduced-motion: reduce) {
@@ -408,6 +536,9 @@
     animation: none !important;
   }
   .mini-composer {
+    transition: none;
+  }
+  .mini-composer[data-multiline] .mini-input {
     transition: none;
   }
   [data-mini-hud][data-running] .mini-composer {
