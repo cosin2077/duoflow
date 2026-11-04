@@ -37,6 +37,28 @@
 18. **过期 e2e** — 已做。manual-stop mini 分支改「迷你助手」「拖动迷你助手」;另因 R8 迷你卡与面板投影同一会话,「已生成的部分内容」断言在 mini 分支 scope 到答案卡(两处,定位器修正非放宽)。
 19. **MINI_COLLAPSE_SIZE** — 已删除(无引用,值与真实尺寸不符)。
 
+## 复审轮修正(2026-11-04,HEAD 22e2bc1 起)
+
+1. **① Toast 时序**:page-mini 锚定不再读 HUD 写入的 CSS 变量(首帧会拿旧值 ~900ms),
+   `page-toasts.tsx` 直接对 `.mini-answer` 与 `.mini-composer` 做 getBoundingClientRect,
+   ResizeObserver 同时观察两个表面。新增 e2e:「去审批」出现后 1.5s 内每 50ms 采样
+   `elementFromPoint`(按钮中心与上沿),toast 零命中,且点击真实打开完整面板。
+2. **② 对比度**:mini-approve / mini-connect 改用已定义的 `--wa-on-accent`
+   (浅色 #fff / 深色 #111827);新增 e2e 在浅、深两主题断言 on-accent × accent ≥ 4.5:1。
+3. **③ 长回答 fixture**:e2e 的 agentResponder 现在返回真长内容(表格 + 40 段正文),
+   先断言 `scrollHeight - clientHeight > 300` 再测跟随;跟随意图改为「scroll 事件位置 ≠
+   程序化跳转目标才采样」,wheel/触摸/键盘滚动不会再被跟随自身的跳转吞掉;翻转模式
+   (below)给卡片设置视口内 maxHeight。上滚后新内容不再拽回(scrollTop 保持 < 80)。
+4. **④ style 基线**:check-style-tokens.test.mjs 已还原到 origin/main 版本,radii 9>8 /
+   shadow 8>5 作为**基线失败如实保留**(本分支 CSS 原始取值集合与 origin/main 完全一致,
+   未变差);vitest 全绿,test:scripts 的这 1 个失败即该基线项。
+5. **⑤ 按压反馈**:`:active` 统一 `transform: scale(0.94)`,reduced-motion 下不缩放;
+   e2e 断言按下态 matrix 含 0.94、rest 为 none、reduced-motion 下仍为 none。
+6. **⑥ 空 HUD chevron**:点击聚焦输入框(不再只翻图标);单测 + e2e 覆盖;Esc 折叠用例
+   先造内容再按键(空 HUD 无可折叠,与 ⑥ 语义一致)。
+7. **⑦ biome**:所有改动文件 0 error(format 全修);跟随 effect 使用真实依赖并保留
+   说明注释。
+
 ## 基线与门禁说明
 
 - `check-style-tokens.mjs` 在 origin/main 上即 FAIL(radius 9>8、shadow 8>5),本分支未新增任何取值(全部 token);原始值集合与基线完全一致。
@@ -51,15 +73,18 @@
 
 | 文件 | 场景 |
 | --- | --- |
-| `h1-b4-toast-clears-answer.png` | 长回答 + 错误 toast 停在答案卡上方,不再遮挡「打开完整面板」 |
-| `l1-top-flip-below.png` | HUD 拖到视口顶部后答案卡翻到输入条下方(`data-below`) |
-| `c2-multiline-rounded.png` | 5 行草稿:输入条退出胶囊形,首行不裁 |
+| `h1-b4-toast-clears-answer.png` | h1:长回答 + 错误 toast 停在答案卡上方,不遮挡卡片与链接 |
+| `i1` 对应 `approval-warning.png` | i1:审批强制展开 + 警示条 + 「去审批」(toast 1.5s 采样不遮挡,点击开面板) |
+| `l1-top-flip-below.png` | HUD 拖到视口顶部后答案卡翻到输入条下方(`data-below` + maxHeight) |
+| `c2-multiline-rounded.png` | 多行草稿:输入条退出胶囊形,首行不裁 |
 | `d-running-state.png` | 运行中:边框脉冲 + 三点打字 + 实心停止方块 |
 | `g-queued-badge.png` | 运行中排队的「排队中 · 1 条」 |
-| `approval-warning.png` | 审批:强制展开 + 警示条 + 「去审批」 |
+| `k1-collapsed-unread.png` | 折叠态新回复点亮未读徽标 |
 | `q-hover-stop.png` | 运行中停止按钮的危险色 hover |
+| `q-press-settings-scale.png` | 按下态:图标按钮加深并 scale(0.94) |
+| `unconfigured-360-dark.png` | 未配置模型 360 深色:单说明 + 「连接模型」按钮 |
 
-未单独补拍:`k` 折叠未读徽标(jsdom 单测「flags growth of the last assistant message while collapsed」已覆盖;截图驱动在该场景受后台 run 竞态影响,不阻塞验收)、未配置 360 深色(截图曾生成验证通过,清理重复时删除;`r8-mini-hud.spec.ts` 的「unconfigured provider keeps one hint and a 360px dark-theme visible button」e2e 断言覆盖同一路径)。
+全部 <300KB,来自本分支真实构建。
 
 ## 未做 / 已知问题
 
