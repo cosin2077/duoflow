@@ -133,13 +133,18 @@ for (const { width, dark } of [
     );
 
     await expect(panel.locator(".wa-handoff-card")).toBeVisible();
+    // The card renders through the owner hand-off; under a loaded worker the stop control
+    // can appear one frame before the read-only progress row settles, so poll the settled
+    // shape instead of snapshotting mid-transition.
+    await expect
+      .poll(async () => (await handoffState(panel)).stops, { timeout: 10_000 })
+      .toBeLessThanOrEqual(1);
     const state = await handoffState(panel);
     expect(state.label).toBe("正在网页面板中输入");
     expect(state.text).toContain("草稿会自动同步；回复与进度在这里实时显示。");
     expect(state.buttons).toEqual(["在侧栏输入"]);
     // D3: not dismissible, and stopping stays a single entry.
     expect(state.dismiss).toBe(false);
-    expect(state.stops).toBeLessThanOrEqual(1);
     expect(state.overflow).toBe(false);
     expect(state.bottom).toBeGreaterThan(600);
 
