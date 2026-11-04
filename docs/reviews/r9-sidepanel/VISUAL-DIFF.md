@@ -36,28 +36,40 @@
 
 ## C · 设置页（P2）
 
-以下是 Chromium/Playwright 真实扩展页截图，完整内容按设置分组扩展高度；model 与 agent-security 各覆盖 320、360、400 CSS px，暗色覆盖 360 CSS px。
+以下为本轮 Chromium/Playwright 真实扩展页完整截图。模型与 Agent/安全覆盖 320、360、400 CSS px；交互、扩展、备份、任务和模板编辑覆盖 360、400；暗色覆盖模型、Agent/安全和交互 360。
 
 ![C 模型 320](C-settings-model-320-full.png)
 ![C 模型 360](C-settings-model-360-full.png)
 ![C 模型 400](C-settings-model-400-full.png)
-![C Agent 与安全 320](C-settings-agent-320-full.png)
-![C Agent 与安全 360](C-settings-agent-360-full.png)
-![C Agent 与安全 400](C-settings-agent-400-full.png)
+![C Agent 与安全 320](C-settings-agent-security-320-full.png)
+![C Agent 与安全 360](C-settings-agent-security-360-full.png)
+![C Agent 与安全 400](C-settings-agent-security-400-full.png)
+![C 交互 360](C-settings-interaction-360-full.png)
+![C 交互 400](C-settings-interaction-400-full.png)
+![C 扩展 360](C-settings-extensions-360-full.png)
+![C 扩展 400](C-settings-extensions-400-full.png)
+![C 备份 360](C-settings-backup-360-full.png)
+![C 备份 400](C-settings-backup-400-full.png)
+![C 任务 360](C-settings-tasks-360-full.png)
+![C 任务 400](C-settings-tasks-400-full.png)
+![C 模板编辑 360](C-settings-template-edit-360-full.png)
+![C 模板编辑 400](C-settings-template-edit-400-full.png)
 ![C 模型暗色 360](C-settings-model-dark-360-full.png)
-![C Agent 与安全暗色 360](C-settings-agent-dark-360-full.png)
+![C Agent/安全暗色 360](C-settings-agent-security-dark-360-full.png)
+![C 交互暗色 360](C-settings-interaction-dark-360-full.png)
 
 ### 已观察到的对应关系
 
-- Agent 与安全的长说明现在完整换行；卡片左右 16px 内边距、开关 40×24，小节标题放在卡片外。暗色底色分层保持可读，实际截图未发现横向溢出。
+- Agent 与安全的长说明现在完整换行；“执行与权限 / 自动运行 / 请求与显示”是卡外小节标题，子卡与同页其它卡片同宽，开关 40×24。增强页面控制禁用行展示不可用原因。暗色截图未发现横向溢出。
 - 协议控件三项等分且文本不重叠；320/360 使用可横向滚动的分类导航与渐隐提示，400 可同时看到六项。
-- 模型卡片的行距和 Provider 标题到首行间距已收紧；API Key 清除按钮位于输入区右侧的次级行。实际联网搜索仍是服务商/API Key/测试配置，不能替换成稿里的虚构开关。
+- Provider 协议、API Base、API Key、主模型和测试连接共用连续灰底卡片；API Key 状态/清除位于输入行尾。联网搜索仍是实际服务商/API Key/测试配置，不能替换成稿里的虚构开关。
+- 交互页三项快捷键已重排为左侧名称、右侧键位 chip；文本、代码/JSON 输入和备份选择文件均使用轻底、细边框的共用控件。原保存、测试、连接、导入导出行为保留。
 - 首屏预设模板和添加/恢复默认入口都在模型完整页截图内；点击模板仍使用现有编辑器与保存行为。
 
 ### 与设计稿仍有差异
 
-- `C-settings.png` 的活动分类为黑底白字；实现现已改为黑底白字胶囊，分类导航在窄屏以滚动渐隐呈现，设计稿只画了 400px 宽度。
+- `C-settings.png` 的活动分类为黑底白字；实现用黑底胶囊，窄屏分类导航横向滚动并以渐隐提示，键盘左右键切换。
 - 真实 Provider/联网搜索字段比静态示意多，模型页因此更长；测试连接状态和服务商数据来自当前 fixture。
 - 截图中的模板是当前 fixture 的“总结当前页 / 提取要点 / 解释页面”，与设计稿示例名称不同；模板本身仍可编辑和直接发送。
 - 当前设置源码没有独立的“危险操作”分组或全局清除操作，因此没有新增破坏性功能；模板删除仍只在模板编辑页出现并保留确认/保存逻辑。
-- 交互、扩展、备份页未在本次 320/360/400 截图组中全部重拍；沿用之前的单页截图：`C-settings-interaction.png`、`C-settings-extensions.png`、`C-settings-backup.png`。交互页三项快捷键已调整为左侧标签、右侧键位输入 chip，但旧交互截图早于这次 CSS 调整，视觉结果尚未复拍确认。
+- 页面布局使用真实扩展设置和 fixture 数据；任务列表在当前 fixture 为空，故该页与设计稿中有任务的列表内容不同。快捷键仍编辑并保存快捷键字符串，没有独立的按键组合捕获模式。设置实现中没有现存全局清除操作，未新增危险破坏功能。
