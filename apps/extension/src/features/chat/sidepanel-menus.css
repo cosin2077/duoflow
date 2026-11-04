@@ -1,0 +1,119 @@
+.wa-action-popover.wa-sidepanel-more {
+  width: 220px;
+  border-radius: var(--wa-radius-field);
+  background: var(--wa-paper);
+  isolation: isolate;
+}
+.wa-action-popover.wa-sidepanel-more > button {
+  height: 34px;
+  min-height: 34px;
+  padding: 0 var(--wa-sm);
+  font-size: var(--wa-font-sm);
+}
+.wa-sidepanel-more > button > svg {
+  stroke-width: 1.6;
+}
+.wa-sidepanel-more > button:nth-child(4),
+.wa-sidepanel-more > button:nth-child(6) {
+  margin-top: var(--wa-sm);
+}
+.wa-sidepanel-more .wa-submenu-chevron {
+  margin-left: auto;
+}
+.wa-chat-shell.is-sidepanel .wa-conversation-tools {
+  padding: var(--wa-xs) var(--wa-lg) var(--wa-sm);
+}
+.wa-chat-shell.is-sidepanel .wa-conversation-search {
+  padding-left: calc(var(--wa-lg) * 2);
+  border: 1px solid transparent;
+  border-radius: var(--wa-radius-field);
+  font-size: var(--wa-font-sm);
+  outline: none;
+  box-shadow: none;
+  background: var(--wa-paper-muted);
+}
+.wa-chat-shell.is-sidepanel .wa-conversation-search:focus {
+  border-color: var(--wa-accent);
+  box-shadow: var(--wa-composer-focus);
+}
+.wa-chat-shell.is-sidepanel .wa-conversation-tools {
+  position: relative;
+}
+.wa-history-search-icon {
+  display: none;
+}
+.wa-chat-shell.is-sidepanel .wa-history-search-icon {
+  display: block;
+  position: absolute;
+  z-index: 1;
+  left: calc(var(--wa-lg) + var(--wa-sm));
+  top: var(--wa-md);
+  color: var(--wa-ink-faint);
+  pointer-events: none;
+}
+.wa-chat-shell.is-sidepanel .wa-conversation-row {
+  position: relative;
+  display: block;
+  min-height: 38px;
+  padding: 0;
+  margin: 0;
+}
+.wa-chat-shell.is-sidepanel .wa-conversation-item-copy {
+  flex: 1;
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: var(--wa-sm);
+  min-width: 0;
+}
+.wa-chat-shell.is-sidepanel .wa-conversation-title-line {
+  flex: 1;
+  min-width: 0;
+}
+.wa-chat-shell.is-sidepanel .wa-conversation-item-copy > small {
+  flex: none;
+  font-size: var(--wa-font-xs);
+}
+.wa-chat-shell.is-sidepanel .wa-history-status-text,
+.wa-chat-shell.is-sidepanel .wa-history-current-check {
+  display: none;
+}
+.wa-history-running-dot {
+  display: none;
+}
+.wa-chat-shell.is-sidepanel .wa-history-running-dot {
+  display: inline-block;
+  width: var(--wa-radius-sm);
+  height: var(--wa-radius-sm);
+  margin-right: var(--wa-sm);
+  border-radius: var(--wa-radius-round);
+  background: var(--wa-accent);
+}
+.wa-chat-shell.is-sidepanel .wa-conversation-item {
+  min-height: 38px;
+  padding: var(--wa-sm);
+  border-radius: var(--wa-radius-sm);
+}
+.wa-chat-shell.is-sidepanel .wa-conversation-row:has([aria-current="true"]) {
+  background: var(--wa-fill);
+}
+.wa-chat-shell.is-sidepanel .wa-conversation-row > .wa-action-menu {
+  opacity: 0;
+  pointer-events: none;
+}
+.wa-chat-shell.is-sidepanel .wa-conversation-row:hover > .wa-action-menu,
+.wa-chat-shell.is-sidepanel .wa-conversation-row:focus-within > .wa-action-menu {
+  opacity: 1;
+  pointer-events: auto;
+}
+.wa-chat-shell.is-sidepanel .wa-conversation-row:hover .wa-conversation-time,
+.wa-chat-shell.is-sidepanel .wa-conversation-row:focus-within .wa-conversation-time {
+  visibility: hidden;
+}
+.wa-chat-shell.is-sidepanel .wa-r9-history-day {
+  margin: var(--wa-md) var(--wa-sm) var(--wa-xs);
+  font-size: var(--wa-font-xs);
+}
+.wa-chat-shell.is-sidepanel .wa-conversation-snippet {
+  display: none;
+}

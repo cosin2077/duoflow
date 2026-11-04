@@ -5,6 +5,31 @@ import { ActionMenu } from "./ActionMenu";
 
 afterEach(cleanup);
 describe("ActionMenu", () => {
+  it("keeps secondary sidepanel actions accessible through a keyboard submenu", async () => {
+    const exportAction = vi.fn();
+    render(
+      <ActionMenu label="更多对话操作">
+        <button type="button">历史会话</button>
+        <button type="button" className="wa-r9-secondary-action" onClick={exportAction}>
+          导出 Markdown
+        </button>
+      </ActionMenu>,
+    );
+    const trigger = screen.getByRole("button", { name: "更多对话操作" });
+    fireEvent.keyDown(trigger, { key: "ArrowDown" });
+    expect(screen.queryByRole("menuitem", { name: "导出 Markdown" })).toBeNull();
+    fireEvent.click(screen.getByRole("menuitem", { name: "更多操作" }));
+    expect(screen.getByRole("menuitem", { name: "返回更多对话操作" })).toHaveFocus();
+    fireEvent.keyDown(screen.getByRole("menuitem", { name: "返回更多对话操作" }), {
+      key: "Escape",
+    });
+    expect(screen.getByRole("menuitem", { name: "历史会话" })).toHaveFocus();
+    fireEvent.click(screen.getByRole("menuitem", { name: "更多操作" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "导出 Markdown" }));
+    await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
+    expect(exportAction).toHaveBeenCalledOnce();
+    expect(trigger).toHaveFocus();
+  });
   it("suppresses pointer/programmatic rings until keyboard navigation", async () => {
     render(
       <ActionMenu label="更多">

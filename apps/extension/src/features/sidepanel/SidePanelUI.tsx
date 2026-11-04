@@ -1,3 +1,4 @@
+import { ChevronLeft } from "lucide-react";
 import type { ButtonHTMLAttributes, InputHTMLAttributes, ReactNode } from "react";
 
 /** Small shared primitives for SidePanel screens. Keep behavior in callers. */
@@ -21,7 +22,15 @@ export function SidePanelRow({
   return <div className={`wa-r9-row ${className}`.trim()}>{children}</div>;
 }
 
-export function SidePanelSubHeader({ title, onBack }: { title: string; onBack: () => void }) {
+export function SidePanelSubHeader({
+  title,
+  onBack,
+  actions,
+}: {
+  title: string;
+  onBack: () => void;
+  actions?: ReactNode;
+}) {
   return (
     <header className="wa-r9-sub-header">
       <SidePanelButton
@@ -30,9 +39,10 @@ export function SidePanelSubHeader({ title, onBack }: { title: string; onBack: (
         className="wa-r9-sub-header-back"
         onClick={onBack}
       >
-        ←
+        <ChevronLeft aria-hidden="true" size={16} strokeWidth={1.6} />
       </SidePanelButton>
       <strong>{title}</strong>
+      {actions}
     </header>
   );
 }

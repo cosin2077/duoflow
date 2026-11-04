@@ -16,6 +16,7 @@ import {
   Pencil,
   Play,
   RotateCcw,
+  Search,
   Square,
   Trash2,
   X,
@@ -31,6 +32,7 @@ import { ActionMenu } from "./ActionMenu";
 import { displayConversationTitle } from "./display-title";
 import { RequestPreview } from "./RequestPreview";
 import { WebAssistIcon } from "./WebAssistIcon";
+import "./sidepanel-menus.css";
 
 export interface ConversationListItem {
   runId: AgentRun["id"];
@@ -588,6 +590,7 @@ export function ConversationMenu({
             hidden={view !== "conversations"}
           >
             <div className="wa-conversation-tools">
+              <Search className="wa-history-search-icon" size={16} aria-hidden="true" />
               <input
                 type="search"
                 className="wa-conversation-search"
@@ -742,10 +745,19 @@ export function ConversationMenu({
                                     ) : null}
                                   </span>
                                   <small>
-                                    {activeStatuses.includes(conversation.status)
-                                      ? "运行中"
-                                      : "已保存"}
-                                    {" · "}
+                                    {activeStatuses.includes(conversation.status) ? (
+                                      <span
+                                        className="wa-history-running-dot"
+                                        role="img"
+                                        aria-label="运行中"
+                                      />
+                                    ) : null}
+                                    <span className="wa-history-status-text">
+                                      {activeStatuses.includes(conversation.status)
+                                        ? "运行中"
+                                        : "已保存"}
+                                      {" · "}
+                                    </span>
                                     <time
                                       className="wa-conversation-time"
                                       dateTime={new Date(conversation.updatedAt).toISOString()}
@@ -758,7 +770,11 @@ export function ConversationMenu({
                                   ) : null}
                                 </span>
                                 {conversation.runId === activeRunId ? (
-                                  <Check aria-hidden="true" size={15} />
+                                  <Check
+                                    className="wa-history-current-check"
+                                    aria-hidden="true"
+                                    size={15}
+                                  />
                                 ) : null}
                               </button>
                               <ActionMenu label={`会话操作：${conversation.title}`}>
@@ -1102,7 +1118,5 @@ function formatConversationDay(timestamp: number, now = Date.now()): string {
   const date = new Date(timestamp);
   const today = new Date(now);
   if (date.toDateString() === today.toDateString()) return "今天";
-  const yesterday = new Date(now - 86_400_000);
-  if (date.toDateString() === yesterday.toDateString()) return "昨天";
-  return `${date.getMonth() + 1}月${date.getDate()}日`;
+  return "更早";
 }

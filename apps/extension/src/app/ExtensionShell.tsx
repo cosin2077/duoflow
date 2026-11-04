@@ -54,6 +54,7 @@ export function ExtensionShell({
             <SidePanelSubHeader
               title={view === "settings" ? "设置" : view === "runs" ? "任务" : "页面源码"}
               onBack={() => setView("chat")}
+              actions={view === "source" ? <div data-r11-source-actions /> : undefined}
             />
           ) : null}
           <nav className="wa-extension-nav" aria-label="Web Assist 导航" hidden>
