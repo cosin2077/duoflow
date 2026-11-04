@@ -17,7 +17,6 @@ import {
   Square,
   Volume2,
 } from "lucide-react";
-import { starterTemplateVisual } from "./starter-template-visual";
 import {
   type ReactNode,
   useEffect,
@@ -43,6 +42,7 @@ import {
 } from "./provider-onboarding";
 import { SafeMarkdown } from "./SafeMarkdown";
 import { StarterTemplatesDialog } from "./StarterTemplatesDialog";
+import { starterTemplateVisual } from "./starter-template-visual";
 import { Trace } from "./Trace";
 import { UserInputCard, type UserInputChange } from "./UserInputCard";
 import { WebAssistIcon } from "./WebAssistIcon";
@@ -268,6 +268,9 @@ function CollapsibleAssistantContent({
 }
 
 export interface MessageListProps {
+  compact?: boolean;
+  footer?: ReactNode;
+  runStartedAt?: number | undefined;
   compactionFeedback?: CompactionFeedbackState | undefined;
   onRetryCompact?: ((mode: "normal" | "super") => void) | undefined;
   onUserInputChange?: UserInputChange | undefined;
@@ -300,6 +303,9 @@ export interface MessageListProps {
 }
 
 export function MessageList({
+  compact = false,
+  footer,
+  runStartedAt,
   onUserInputChange,
   messages,
   conversationKey = "default",
@@ -874,6 +880,7 @@ export function MessageList({
                         <>
                           {assistantTraceVisible ? (
                             <Trace
+                              compact={compact}
                               reasoning={message.reasoning}
                               toolCalls={message.toolCalls}
                               toolResults={toolResults}
@@ -1043,6 +1050,7 @@ export function MessageList({
                   <CompactionFeedback state={compactionFeedback} onRetry={onRetryCompact} />
                 </li>
               ) : null}
+              {footer ? <li className="wa-message-approval">{footer}</li> : null}
               {showConversationProgress ? (
                 <li
                   className="wa-conversation-progress"
@@ -1056,16 +1064,24 @@ export function MessageList({
                     <span className="wa-conversation-progress-label">
                       {/* Review: a real node so the pulse is directly sampleable via getComputedStyle. */}
                       <span className="wa-conversation-progress-dot" aria-hidden="true" />
-                      {activityProjection.label}
+                      {compact
+                        ? activityProjection.phase === "approval"
+                          ? "等待你的确认"
+                          : progressDetail || activityProjection.label
+                        : activityProjection.label}
                     </span>
-                    {progressDetail ? (
+                    {!compact && progressDetail ? (
                       <span className="wa-conversation-progress-detail">{progressDetail}</span>
                     ) : null}
                   </span>
                   {activityProjection.startedAt > 0 ? (
                     <time>
-                      {progressElapsedLabel}{" "}
-                      {formatConversationProgressElapsed(activityProjection.elapsedMs)}
+                      {compact ? "· 已运行" : progressElapsedLabel}{" "}
+                      {formatConversationProgressElapsed(
+                        compact && runStartedAt !== undefined
+                          ? Math.max(0, activityNow - runStartedAt)
+                          : activityProjection.elapsedMs,
+                      )}
                     </time>
                   ) : null}
                   {onStop ? (
@@ -1082,7 +1098,8 @@ export function MessageList({
                   ) : null}
                 </li>
               ) : null}
-              {showConversationProgress &&
+              {!compact &&
+              showConversationProgress &&
               ["requesting", "waiting", "retrying"].includes(activityProjection.phase) ? (
                 <li className="wa-waiting-skeleton" aria-hidden="true">
                   <span className="wa-waiting-skeleton-line is-title" />

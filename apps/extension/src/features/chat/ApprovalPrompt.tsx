@@ -61,12 +61,14 @@ export function ApprovalPrompt({
   error,
   allowConversation = false,
   onResolve,
+  compact = false,
 }: {
   call: ToolCall;
   messages?: readonly CanonicalMessage[] | undefined;
   error?: string | undefined;
   allowConversation?: boolean | undefined;
   onResolve(decision: "approve" | "reject", scope?: ApprovalScope): void;
+  compact?: boolean;
 }) {
   const [attachmentMetadata, setAttachmentMetadata] = useState<
     ReadonlyMap<string, ApprovalAttachmentMetadata>
@@ -102,30 +104,41 @@ export function ApprovalPrompt({
 
   return (
     <section
-      className={`wa-approval-prompt${allowConversation && isConversationManager(call.name) ? " wa-approval-conversation" : ""}`}
+      className={`wa-approval-prompt${compact ? " is-compact" : ""}${allowConversation && isConversationManager(call.name) ? " wa-approval-conversation" : ""}`}
       aria-labelledby={`approval-title-${call.id}`}
     >
       <AlertTriangle aria-hidden="true" />
       <div>
-        <h3 id={`approval-title-${call.id}`} className="wa-approval-title">
-          <Shield aria-hidden="true" size={16} strokeWidth={1.6} />
-          <span>
-            {call.approvalContext?.kind === "page_commit"
-              ? `需要确认：${call.approvalContext.action}`
-              : "Agent 请求权限"}
-          </span>
-          <span className="wa-approval-badge" aria-hidden="true">
-            待确认
-          </span>
+        <h3
+          id={`approval-title-${call.id}`}
+          className={compact ? "wa-approval-title" : undefined}
+          aria-label="Agent 请求权限"
+        >
+          {compact ? (
+            <>
+              <Shield aria-hidden="true" size={16} strokeWidth={1.6} />
+              <span>
+                {call.approvalContext?.kind === "page_commit"
+                  ? `需要确认：${call.approvalContext.action}`
+                  : "Agent 请求权限"}
+              </span>
+              <span className="wa-approval-badge" aria-hidden="true">
+                待确认
+              </span>
+            </>
+          ) : (
+            "Agent 请求权限"
+          )}
         </h3>
         {call.approvalContext?.kind === "page_commit" ? (
           <>
-            <strong className="wa-approval-action">将向此站提交</strong>
-            <p className="wa-approval-target" aria-label="操作目标">
-              <code>{call.approvalContext.action}</code>
+            {!compact ? <strong className="wa-approval-action">将向此站提交</strong> : null}
+            <p className="wa-approval-target">
+              <code>{compact ? call.approvalContext.target : call.approvalContext.action}</code>
               {siteHost(call.approvalContext.formAction) ? (
                 <span className="wa-approval-site">
-                  站点 {siteHost(call.approvalContext.formAction)}
+                  {compact ? "· " : "站点 "}
+                  {siteHost(call.approvalContext.formAction)}
                 </span>
               ) : null}
             </p>
@@ -153,7 +166,7 @@ export function ApprovalPrompt({
                 ))}
               </dl>
             </details>
-            <p>拒绝后不会执行，Agent 将停止该操作</p>
+            {!compact ? <p>拒绝后不会执行，Agent 将停止该操作</p> : null}
           </>
         ) : (
           <>
@@ -214,11 +227,12 @@ export function ApprovalPrompt({
           </button>
           <button
             type="button"
+            aria-label="批准并继续"
             onClick={(event) => {
               if (event.isTrusted) onResolve("approve", "once");
             }}
           >
-            批准并继续
+            {compact ? "允许" : "批准并继续"}
           </button>
           {allowConversation && isConversationManager(call.name) ? (
             <button

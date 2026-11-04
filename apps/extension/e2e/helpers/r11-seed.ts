@@ -49,14 +49,14 @@ export function visualSeeds(tabId: number) {
               toolCalls: [
                 {
                   id: "read-1",
-                  name: "read_page",
+                  name: "page_snapshot",
                   arguments: {},
                   status: "committed",
                   durationMs: 500,
                 },
                 {
                   id: "read-2",
-                  name: "query",
+                  name: "get_page_text",
                   arguments: { selector: ".diff" },
                   status: "committed",
                   durationMs: 400,
@@ -224,8 +224,9 @@ export async function installVisualSeed(
 ) {
   const seed = visualSeeds(tabId);
   await context.addInitScript(
-    ({ seed, running }) => {
+    ({ seed, running, time }) => {
       if (!location.pathname.endsWith("sidepanel.html")) return;
+      if (running !== "live") Date.now = () => time;
       const send = chrome.runtime.sendMessage.bind(chrome.runtime);
       if (running !== "live")
         chrome.runtime.sendMessage = (async (request: {
@@ -288,6 +289,6 @@ export async function installVisualSeed(
         };
       }) as typeof chrome.runtime.connect;
     },
-    { seed, running },
+    { seed, running, time: visualTime },
   );
 }
