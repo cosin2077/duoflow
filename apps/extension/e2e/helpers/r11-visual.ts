@@ -21,7 +21,7 @@ export async function compareDesign(page: Page, name: string, round: string) {
   await page.screenshot({ path: resolve(directory, "real.png"), animations: "disabled" });
   const geometry = await page
     .locator(
-      ".wa-conversation-list, .wa-conversation-row, .wa-conversation-item, .wa-action-popover, .wa-chat-header, .wa-composer-card",
+      ".wa-conversation-list, .wa-conversation-row, .wa-conversation-item, .wa-action-popover, .wa-chat-header, .wa-composer-card, .wa-message, .wa-message-bubble, .wa-message-shot-box, .wa-execution-trace, .wa-execution-trace-body, .wa-message-actions",
     )
     .evaluateAll((elements) =>
       elements.map((element) => {

@@ -357,13 +357,18 @@ export function PageSourceView({
                   </button>
                 ))}
               </pre>
+              {selected.truncated ? (
+                <p className="wa-source-truncated" role="status">
+                  当前片段超过读取上限，末行仅显示前缀。可下载完整源码；下一段将跳过这一行。
+                </p>
+              ) : null}
               {selected.hasMore ? (
                 <button
                   type="button"
                   disabled={busy}
                   onClick={() => void read(selected.resource.id, selected.endLine + 1)}
                 >
-                  读取下一段
+                  {selected.truncated ? "跳过截断行，读取下一段" : "读取下一段"}
                 </button>
               ) : null}
             </>

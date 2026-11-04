@@ -80,11 +80,16 @@ export const chromeActiveTabSource: ActiveTabSource = {
     };
     const onUpdated = (
       tabId: number,
-      change: { status?: string; title?: string; url?: string },
+      change: { status?: string; title?: string; url?: string; favIconUrl?: string },
       tab: chrome.tabs.Tab,
     ) => {
       if (tabId !== currentId) return;
-      if (change.status === "complete" || change.title !== undefined || change.url !== undefined) {
+      if (
+        change.status === "complete" ||
+        change.title !== undefined ||
+        change.url !== undefined ||
+        change.favIconUrl !== undefined
+      ) {
         requestVersion += 1;
         publish(tab);
       }

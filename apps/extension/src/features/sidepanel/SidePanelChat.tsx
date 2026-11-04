@@ -102,7 +102,11 @@ const chromePanelReadiness = {
     return {
       status: { providerConfigured: readiness.providerConfigured },
       starterTemplates: readiness.starterTemplates,
-      executionMode: readiness.executionMode,
+      executionMode:
+        readiness.defaultConversationExecutionMode &&
+        readiness.defaultConversationExecutionMode !== "inherit"
+          ? readiness.defaultConversationExecutionMode
+          : readiness.executionMode,
     };
   },
 };
