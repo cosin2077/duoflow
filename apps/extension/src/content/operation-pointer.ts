@@ -606,7 +606,11 @@ export function createAgentOperationPointer(
     // card. When the pointer lands inside the HUD footprint, fade the whole overlay out
     // (immediately under reduced motion); moving back out reveals it again.
     const pointerInHud = hudRects.some(
-      (rect) => position.x >= rect.left && position.x <= rect.right && position.y >= rect.top && position.y <= rect.bottom,
+      (rect) =>
+        position.x >= rect.left &&
+        position.x <= rect.right &&
+        position.y >= rect.top &&
+        position.y <= rect.bottom,
     );
     root.classList.toggle("is-hud-overlap", pointerInHud);
     status.style.setProperty("left", `${left}px`, "important");

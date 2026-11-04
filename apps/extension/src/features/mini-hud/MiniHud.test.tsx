@@ -69,12 +69,27 @@ describe("MiniHud", () => {
     expect(screen.queryByText("第 0 条")).not.toBeInTheDocument();
   });
 
-  it("hides an empty answer while keeping the expansion control available", async () => {
+  it("hides an empty answer and hands the empty-chevron click to the input (R8 #13)", async () => {
     setup({ messages: [] });
     expect(screen.getByLabelText("迷你助手", { selector: ".mini-answer" })).not.toBeVisible();
     const toggle = screen.getByRole("button", { name: "折叠答案区" });
     expect(toggle).toHaveAttribute("aria-expanded", "true");
     await userEvent.setup().click(toggle);
+    // 没有内容可展开：点击聚焦输入框，aria-expanded 不变（不是「点了只翻图标」）。
+    expect(toggle).toHaveAttribute("aria-expanded", "true");
+    expect(screen.getByRole("textbox", { name: "给 Agent 的指令" })).toHaveFocus();
+  });
+
+  it("hands focus to the input when the HUD has nothing to expand (R8 #13)", async () => {
+    const { rerender } = render(<MiniHud {...baseProps} messages={[]} />);
+    const toggle = screen.getByRole("button", { name: "折叠答案区" });
+    await userEvent.setup().click(toggle);
+    // 没有内容可展开：点击不改变展开状态，而是聚焦输入框。
+    expect(toggle).toHaveAttribute("aria-expanded", "true");
+    expect(screen.getByRole("textbox", { name: "给 Agent 的指令" })).toHaveFocus();
+    // 有消息后恢复正常的折叠/展开行为。
+    rerender(<MiniHud {...baseProps} messages={[message("user", "第一问")]} />);
+    await userEvent.setup().click(screen.getByRole("button", { name: "折叠答案区" }));
     expect(screen.getByRole("button", { name: "展开答案区" })).toHaveAttribute(
       "aria-expanded",
       "false",
@@ -200,9 +215,7 @@ describe("MiniHud", () => {
   it("keeps settings reachable and shows the idle placeholder", async () => {
     const onOpenSettings = vi.fn();
     setup({ onOpenSettings, draft: "" });
-    expect(
-      screen.getByPlaceholderText("让 Agent 帮你操作这个页面…"),
-    ).toBeInTheDocument();
+    expect(screen.getByPlaceholderText("让 Agent 帮你操作这个页面…")).toBeInTheDocument();
     await userEvent.setup().click(screen.getByRole("button", { name: "设置" }));
     expect(onOpenSettings).toHaveBeenCalledOnce();
   });
