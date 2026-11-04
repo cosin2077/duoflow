@@ -100,6 +100,7 @@
 .wa-extension-shell.is-chat .wa-r9-template-list > button span {
   gap: 0;
 }
+.wa-extension-shell.is-chat .wa-r9-template-list > button > svg { width: var(--wa-lg); height: var(--wa-lg); }
 .wa-chat-shell.is-sidepanel .wa-composer {
   margin: 0;
   padding: 0 var(--wa-md) var(--wa-md);
@@ -332,6 +333,13 @@
   background: var(--wa-paper-muted);
   border-radius: var(--wa-radius-sm);
 }
+.wa-chat-shell.is-sidepanel .wa-execution-trace.is-inline .wa-execution-trace-body[hidden] {
+  display: none;
+}
+.wa-chat-shell.is-sidepanel .wa-message-user .wa-message-content {
+  margin: 0;
+  line-height: 1.55;
+}
 .wa-chat-shell.is-sidepanel .wa-conversation-progress {
   display: flex;
   align-items: center;
@@ -424,6 +432,17 @@
 .wa-chat-shell.is-sidepanel .wa-approval-technical {
   font-size: var(--wa-font-xs);
   color: var(--wa-ink-faint);
+}
+.wa-chat-shell.is-sidepanel .wa-approval-technical > summary.wa-approval-target {
+  list-style: none;
+  cursor: pointer;
+}
+.wa-chat-shell.is-sidepanel .wa-approval-technical > summary.wa-approval-target::marker {
+  content: "";
+}
+.wa-chat-shell.is-sidepanel .wa-approval-technical > summary.wa-approval-target:focus-visible {
+  outline: var(--wa-focus-ring);
+  outline-offset: 1px;
 }
 .wa-chat-shell.is-sidepanel .wa-approval-actions {
   display: flex;

@@ -133,17 +133,33 @@ export function ApprovalPrompt({
         {call.approvalContext?.kind === "page_commit" ? (
           <>
             {!compact ? <strong className="wa-approval-action">将向此站提交</strong> : null}
-            <p className="wa-approval-target">
-              <code>{compact ? call.approvalContext.target : call.approvalContext.action}</code>
-              {siteHost(call.approvalContext.formAction) ? (
-                <span className="wa-approval-site">
-                  {compact ? "· " : "站点 "}
-                  {siteHost(call.approvalContext.formAction)}
-                </span>
-              ) : null}
-            </p>
+            {!compact ? (
+              <p className="wa-approval-target">
+                <code>{call.approvalContext.action}</code>
+                {siteHost(call.approvalContext.formAction) ? (
+                  <span className="wa-approval-site">
+                    {compact ? "· " : "站点 "}
+                    {siteHost(call.approvalContext.formAction)}
+                  </span>
+                ) : null}
+              </p>
+            ) : null}
             <details className="wa-approval-technical">
-              <summary>技术信息</summary>
+              <summary
+                aria-label={compact ? "技术信息" : undefined}
+                className={compact ? "wa-approval-target" : undefined}
+              >
+                {compact ? (
+                  <>
+                    <code>{call.approvalContext.target}</code>
+                    {siteHost(call.approvalContext.formAction) ? (
+                      <span>· {siteHost(call.approvalContext.formAction)}</span>
+                    ) : null}
+                  </>
+                ) : (
+                  "技术信息"
+                )}
+              </summary>
               <p>{call.name} · 风险 PAGE_COMMIT</p>
               <dl className="wa-approval-fields">
                 <div>
