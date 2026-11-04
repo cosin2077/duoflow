@@ -329,36 +329,50 @@ describe("MiniHud", () => {
     expect(screen.getByRole("textbox", { name: "给 Agent 的指令" })).toBeVisible();
   });
 
-  it("only real user input changes the follow intent, content growth does not", () => {
+  it("sticks to the bottom on content growth until the user scrolls up", () => {
     const props = {
       ...baseProps,
       messages: [message("user", "第一问"), message("assistant", "回答")],
     };
     const { rerender } = render(<MiniHud {...props} />);
     const answer = screen.getByLabelText("迷你助手", { selector: ".mini-answer" }) as HTMLElement;
-    // jsdom 不做布局：模拟一个可滚动区域，让跟随逻辑有几何可读。
-    Object.defineProperty(answer, "scrollHeight", { value: 1000, configurable: true });
+    // jsdom 不做布局：给滚动容器一个可读几何（scrollHeight 只读，用 getter 模拟）。
+    let height = 1000;
+    Object.defineProperty(answer, "scrollHeight", { get: () => height, configurable: true });
     Object.defineProperty(answer, "clientHeight", { value: 200, configurable: true });
     answer.scrollTop = 0;
-    // 用户滚轮 → 采样「离底很远」→ 停止跟随。
-    fireEvent.wheel(answer, { deltaY: -200 });
-    // 内容增长（新消息）不应把意图改回跟随。
+    // 内容增长 → 仍贴底（这就是窗口滑移/流式增长的场景）。
+    height = 1400;
     rerender(
       <MiniHud
         {...props}
-        messages={[message("user", "第一问"), message("assistant", "回答更长")]}
+        messages={[message("user", "第一问"), message("assistant", "回答更长一些")]}
       />,
     );
-    expect(answer.scrollTop).toBe(0);
-    // 用户滚回底部 → 恢复跟随。
-    answer.scrollTop = 800;
-    fireEvent.wheel(answer, { deltaY: 200 });
+    expect(answer.scrollTop).toBe(1400);
+    // 用户滚轮上滚 → 采样后离底很远 → 停止贴底。
+    answer.scrollTop = 300;
+    fireEvent.wheel(answer);
+    fireEvent.scroll(answer);
+    height = 1800;
     rerender(
       <MiniHud
         {...props}
-        messages={[message("user", "第一问"), message("assistant", "第三个版本的更长的回答")]}
+        messages={[message("user", "第一问"), message("assistant", "回答更长一些再加长")]}
       />,
     );
-    expect(answer.scrollTop).toBe(1000);
+    expect(answer.scrollTop).toBe(300);
+    // 用户滚回底部后再发内容 → 恢复贴底。
+    answer.scrollTop = 1600;
+    fireEvent.wheel(answer);
+    fireEvent.scroll(answer);
+    height = 2200;
+    rerender(
+      <MiniHud
+        {...props}
+        messages={[message("user", "第一问"), message("assistant", "第四个版本的更长的回答")]}
+      />,
+    );
+    expect(answer.scrollTop).toBe(2200);
   });
 });
