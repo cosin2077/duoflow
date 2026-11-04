@@ -45,6 +45,13 @@
   font-size: var(--wa-font-sm);
   line-height: 1.55;
 }
+/* R8 #15: 深色网页 + 深色主题下半透明浅描边，卡片边界仍然可辨。 */
+@media (prefers-color-scheme: dark) {
+  .mini-answer,
+  .mini-composer {
+    border-color: color-mix(in srgb, var(--wa-line) 60%, rgb(255 255 255 / 0.18));
+  }
+}
 .mini-answer[hidden] {
   display: none;
 }
@@ -53,6 +60,17 @@
 }
 .mini-entry[data-role="user"] {
   color: var(--wa-ink-soft);
+}
+/* R8 #10: 代码块与长链接不撑破卡片。 */
+.mini-answer pre {
+  overflow-x: auto;
+  background: var(--wa-paper-muted);
+  border-radius: var(--wa-radius-sm);
+  padding: var(--wa-sm);
+  font-size: var(--wa-font-2xs);
+}
+.mini-answer a {
+  overflow-wrap: anywhere;
 }
 .mini-notice {
   display: flex;
@@ -63,6 +81,33 @@
 }
 .mini-notice[data-level="error"] {
   color: var(--wa-error-ink);
+}
+/* R8 #7: 审批等待用警示色提示条。 */
+.mini-notice[data-level="warning"] {
+  padding: var(--wa-xs) var(--wa-sm);
+  border-radius: var(--wa-radius-sm);
+  border: 1px solid color-mix(in oklab, var(--wa-warning-ink) 28%, var(--wa-line));
+  background: color-mix(in oklab, var(--wa-warning) 10%, var(--wa-paper-raised));
+  color: var(--wa-warning-ink);
+  align-items: center;
+}
+.mini-approve {
+  margin-left: auto;
+  border: 0;
+  border-radius: var(--wa-radius-pill);
+  background: var(--wa-accent);
+  color: var(--wa-accent-ink);
+  cursor: pointer;
+  font: inherit;
+  font-size: var(--wa-font-sm);
+  padding: 2px 12px;
+}
+.mini-approve:hover {
+  background: var(--wa-accent-strong);
+}
+.mini-approve:focus-visible {
+  outline: var(--wa-focus-ring);
+  outline-offset: 2px;
 }
 .mini-notice details {
   flex-basis: 100%;
@@ -89,6 +134,43 @@
 .mini-link:focus-visible {
   outline: var(--wa-focus-ring);
 }
+/* R8 #9: 运行中排队的补充指令在答案卡末尾可见。 */
+.mini-queued {
+  margin-top: var(--wa-sm);
+  color: var(--wa-ink-soft);
+  font-size: var(--wa-font-2xs);
+}
+/* R8 #8: 运行中的三点打字动画。 */
+.mini-typing {
+  margin-top: var(--wa-xs);
+  display: inline-flex;
+  gap: 4px;
+}
+.mini-typing i {
+  width: 5px;
+  height: 5px;
+  border-radius: var(--wa-radius-pill);
+  background: var(--wa-ink-soft);
+  animation: wa-mini-typing 1.2s ease-in-out infinite;
+}
+.mini-typing i:nth-child(2) {
+  animation-delay: 0.15s;
+}
+.mini-typing i:nth-child(3) {
+  animation-delay: 0.3s;
+}
+@keyframes wa-mini-typing {
+  0%,
+  60%,
+  100% {
+    opacity: 0.35;
+    transform: translateY(0);
+  }
+  30% {
+    opacity: 1;
+    transform: translateY(-2px);
+  }
+}
 .mini-composer {
   container-type: inline-size;
   position: fixed;
@@ -107,6 +189,21 @@
     border-color 140ms ease,
     box-shadow 140ms ease;
 }
+/* R8 #4: 多行草稿时退出胶囊形，改用圆角卡片并对齐底行。 */
+.mini-composer[data-multiline] {
+  border-radius: var(--wa-radius-lg);
+  align-items: flex-end;
+  padding-block: 6px;
+}
+.mini-composer[data-multiline] .mini-collapse,
+.mini-composer[data-multiline] .mini-drag {
+  align-self: flex-end;
+  margin-bottom: 3px;
+}
+.mini-composer[data-multiline] .mini-action {
+  align-self: flex-end;
+  margin-bottom: 3px;
+}
 .mini-composer[data-locked] {
   background: var(--wa-paper-muted);
 }
@@ -115,6 +212,23 @@
 }
 .mini-composer:focus-within {
   border-color: color-mix(in srgb, var(--wa-accent) 55%, var(--wa-line));
+}
+/* R8 #8: 运行中边框流光脉冲（reduced-motion 下静止）。 */
+[data-mini-hud][data-running] .mini-composer {
+  animation: wa-mini-running-pulse 2.4s var(--wa-ease-out) infinite;
+}
+@keyframes wa-mini-running-pulse {
+  0%,
+  100% {
+    border-color: color-mix(in srgb, var(--wa-accent) 28%, var(--wa-line));
+  }
+  50% {
+    border-color: color-mix(in srgb, var(--wa-accent) 62%, var(--wa-line));
+  }
+}
+/* R8 #11: 拖动中更强的阴影（复用既有取值）。 */
+[data-mini-hud][data-dragging] .mini-composer {
+  box-shadow: var(--wa-shadow-lg);
 }
 .mini-collapse {
   position: relative;
@@ -130,11 +244,6 @@
   display: grid;
   place-items: center;
 }
-.mini-collapse:hover,
-.mini-drag:hover {
-  background: color-mix(in srgb, var(--wa-accent) 8%, transparent);
-  color: var(--wa-accent-strong);
-}
 .mini-collapse:focus-visible,
 .mini-drag:focus-visible {
   outline: var(--wa-focus-ring);
@@ -147,6 +256,10 @@
   right: 3px;
   border-radius: var(--wa-radius-pill);
   background: var(--wa-accent);
+}
+/* R8 #7: 折叠时的审批徽标改警示色。 */
+.mini-collapse-dot[data-level="warning"] {
+  background: var(--wa-warning-icon);
 }
 .mini-collapse-dot[hidden] {
   display: none;
@@ -163,11 +276,17 @@
   color: var(--wa-ink-soft);
   cursor: grab;
   touch-action: none;
-  font-size: 13px;
-  letter-spacing: -3px;
+  display: grid;
+  place-items: center;
 }
+[data-mini-hud][data-dragging] .mini-drag,
 .mini-drag:active {
   cursor: grabbing;
+}
+/* R8 #11: 固定尺寸 SVG 点阵，替代字符 grip 的溢出。 */
+.mini-drag .mini-grip {
+  display: block;
+  fill: currentColor;
 }
 .mini-input {
   flex: 1;
@@ -182,8 +301,16 @@
   line-height: 1.5;
   padding: 5px var(--wa-xs);
 }
+/* R8 #5: 焦点只由外层 :focus-within 表现，去掉自身的直角焦点框。 */
 .mini-input:focus {
   outline: none;
+}
+.mini-input:focus-visible {
+  outline: none;
+  box-shadow: none;
+}
+.mini-input::placeholder {
+  color: var(--wa-ink-soft);
 }
 .mini-provider-prompt {
   flex: 1;
@@ -214,10 +341,26 @@
 .mini-action svg {
   flex: none;
 }
-.mini-action:hover {
-  border-color: var(--wa-line);
-  background: var(--wa-paper);
-  color: var(--wa-ink);
+/* R8 #12: 图标按钮统一圆形色块 hover，按下加深并轻微缩放。 */
+.mini-action:hover,
+.mini-collapse:hover,
+.mini-drag:hover {
+  background: color-mix(in srgb, var(--wa-accent) 8%, transparent);
+  color: var(--wa-accent-strong);
+}
+.mini-action:active,
+.mini-collapse:active,
+.mini-drag:active {
+  background: color-mix(in srgb, var(--wa-accent) 16%, transparent);
+}
+/* R8 #8: 停止按钮 hover 用危险色。 */
+.mini-action.mini-stop:hover {
+  background: color-mix(in srgb, var(--wa-error-ink) 10%, transparent);
+  color: var(--wa-error-ink);
+}
+.mini-action:disabled {
+  cursor: wait;
+  opacity: 0.55;
 }
 .mini-action:focus-visible,
 .mini-connect:focus-visible {
@@ -225,10 +368,6 @@
 }
 .mini-action[hidden] {
   display: none;
-}
-.mini-action:disabled {
-  cursor: wait;
-  opacity: 0.55;
 }
 .mini-connect {
   padding: 0 13px;
@@ -247,9 +386,6 @@
     gap: 4px;
     padding-inline: 6px;
   }
-  .mini-drag {
-    width: 13px;
-  }
   .mini-action {
     width: 30px;
   }
@@ -260,5 +396,12 @@
   }
   .mini-composer {
     transition: none;
+  }
+  [data-mini-hud][data-running] .mini-composer {
+    animation: none;
+  }
+  .mini-typing i {
+    animation: none;
+    opacity: 0.6;
   }
 }
