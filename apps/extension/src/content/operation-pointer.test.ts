@@ -637,7 +637,6 @@ describe("R8 #6 pointer vs mini HUD overlap", () => {
         label: "Agent · 模型处理中",
         active: true,
         canPause: true,
-        runId: "run-1",
       });
       expect(pointer.root.classList.contains("is-visible")).toBe(true);
       pointer.setAgentActivity({
@@ -645,7 +644,6 @@ describe("R8 #6 pointer vs mini HUD overlap", () => {
         label: "Agent · 已完成",
         active: false,
         canPause: false,
-        runId: "run-1",
       });
       // Overlapping the HUD shortens the idle linger from 4s to 300ms.
       vi.advanceTimersByTime(300);

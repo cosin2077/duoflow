@@ -31,7 +31,9 @@ test("WP8-B accessibility: all production buttons have an accessible name", () =
     // R7/P3 replaces the handoff notice (retry / reconnect / continue / stop / dismiss = 5)
     // with the follow card (retry / continue = 2), the owner's sync-viewer chip (+1) and the
     // single stop control on the read-only progress row (+1), net -1.
-    353,
+    // R8 #15/#16 drops the ChatShell menu's duplicate 切换到迷你助手 and the mini bar's
+    // 切换到完整面板 (the 展开为窗口 maximize button is the single exit), net -2.
+    351,
     "Expected exactly 353 buttons across src and entrypoints",
   );
 });
