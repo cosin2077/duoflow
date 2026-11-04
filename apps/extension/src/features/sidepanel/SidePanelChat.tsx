@@ -102,6 +102,7 @@ const chromePanelReadiness = {
     return {
       status: { providerConfigured: readiness.providerConfigured },
       starterTemplates: readiness.starterTemplates,
+      executionMode: readiness.executionMode,
     };
   },
 };
@@ -174,6 +175,7 @@ export interface SidePanelChatProps {
     load(): Promise<{
       status: { providerConfigured: boolean };
       starterTemplates?: readonly StarterTemplate[] | undefined;
+      executionMode?: RunMode | undefined;
     }>;
   };
   readinessRevision?: number;
@@ -292,6 +294,7 @@ export function SidePanelChat({
       .then((settings) => {
         if (active) {
           setProviderConfigured(settings.status.providerConfigured);
+          setInheritedExecutionMode(settings.executionMode);
           if (settings.starterTemplates) setStarterTemplates(settings.starterTemplates);
         }
       })
@@ -333,6 +336,7 @@ export function SidePanelChat({
   const [defaultConversationMode, setDefaultConversationMode] = useState<RunMode | undefined>(
     undefined,
   );
+  const [inheritedExecutionMode, setInheritedExecutionMode] = useState<RunMode>();
   const tabRef = useRef<FollowedTab | undefined>(undefined);
   tabRef.current = tab;
   const sessionRef = useRef<AgentSessionSnapshot | undefined>(undefined);
@@ -840,7 +844,7 @@ export function SidePanelChat({
     ? {
         mode: session ? session.conversation.executionMode : defaultConversationMode,
         // R11: 触发器视觉呈现真实继承的模式；可访问名称仍为「跟随全局设置」。
-        effectiveMode: defaultConversationMode,
+        effectiveMode: session?.run.mode ?? defaultConversationMode ?? inheritedExecutionMode,
         disabled:
           providerConfigured !== true ||
           session?.run.activity?.phase === "steering" ||
@@ -1207,10 +1211,7 @@ export function SidePanelChat({
 
   const conversationTitle = session?.conversation.title;
   // R11: 无会话（或仍是占位标题）时头部显示「新对话」；目标网页 title 已由目标 chip 承载。
-  const title =
-    conversationTitle && conversationTitle !== "新对话"
-      ? conversationTitle
-      : "新对话";
+  const title = conversationTitle && conversationTitle !== "新对话" ? conversationTitle : "新对话";
   const activeView = useContext(ExtensionViewContext);
   const [startingHandoff, setStartingHandoff] = useState(false);
   const handoff = useEditorHandoff({
@@ -1413,6 +1414,7 @@ export function SidePanelChat({
           )
         : null}
       <ChatShell
+        runStartedAt={session?.run.createdAt}
         onLoadArtifact={loadArtifact}
         variant="sidepanel"
         onToastReady={captureToastPush}
@@ -1431,7 +1433,9 @@ export function SidePanelChat({
             <span id={targetDescriptionId} className="wa-sr-only">
               任务目标：{pageLabel(tab)}
             </span>
-            {tab?.url ? <TargetFavicon tab={tab} /> : null}
+            {tab?.url ? (
+              <TargetFavicon key={`${tab.id}:${tab.url}:${tab.favIconUrl ?? ""}`} tab={tab} />
+            ) : null}
             <span className="wa-target-label">
               {tab?.url ? (
                 <>

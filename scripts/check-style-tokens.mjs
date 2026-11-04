@@ -12,6 +12,7 @@ export const STYLE_FILES = [
   "apps/extension/src/styles/r11-data.css",
   "apps/extension/src/features/chat/sidepanel-menus.css",
   "apps/extension/src/features/settings/sidepanel-settings-r11.css",
+  "apps/extension/src/styles/r11-chat.css",
 ];
 
 /**

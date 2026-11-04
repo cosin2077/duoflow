@@ -1,11 +1,4 @@
-import {
-  BookOpen,
-  FileText,
-  FormInput,
-  Languages,
-  Search,
-  type LucideIcon,
-} from "lucide-react";
+import { BookOpen, FileText, FormInput, Languages, type LucideIcon, Search } from "lucide-react";
 
 /**
  * R11 空状态建议卡的视觉映射：仅对内置默认模板（label+prompt 双匹配，防止用户
@@ -23,7 +16,7 @@ const DEFAULT_STARTER_TEMPLATES_VISUALS: Readonly<
     }
   >
 > = {
-  "总结这个页面|总结这个页面": { icon: FileText, desc: "提炼要点与结论", legacyName: "总结当前页" },
+  "总结这个页面|总结当前页面": { icon: FileText, desc: "提炼要点与结论", legacyName: "总结当前页" },
   "帮我填写表单|帮我填写表单": { icon: FormInput, desc: "根据你提供的信息自动填写" },
   "翻译成中文|把页面内容翻译成中文": { icon: Languages, desc: "保留原有排版" },
   "提取页面数据|提取页面数据": { icon: Search, desc: "表格、列表导出为 CSV" },
@@ -62,4 +55,3 @@ export function starterTemplateVisual(
     accessibleName: label,
   };
 }
-

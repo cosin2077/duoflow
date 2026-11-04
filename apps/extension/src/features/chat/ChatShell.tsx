@@ -61,6 +61,7 @@ import { useConversationDraftState } from "./use-conversation-draft";
 import { WebAssistIcon } from "./WebAssistIcon";
 
 export interface ChatShellProps {
+  runStartedAt?: number | undefined;
   variant?: "page" | "sidepanel";
   targetChip?: ReactNode;
   messages: CanonicalMessage[];
@@ -351,6 +352,7 @@ function FollowCard({
 }
 
 export function ChatShell({
+  runStartedAt,
   variant = "page",
   targetChip,
   messages,
@@ -953,6 +955,20 @@ export function ChatShell({
         </div>
       ) : null}
       <MessageList
+        compact={sidepanel}
+        runStartedAt={runStartedAt}
+        footer={
+          sidepanel && pendingApproval && onResolveApproval ? (
+            <ApprovalPrompt
+              call={pendingApproval}
+              allowConversation={allowConversationApproval}
+              messages={messages}
+              error={approvalError}
+              onResolve={onResolveApproval}
+              compact
+            />
+          ) : undefined
+        }
         onUserInputChange={onUserInputChange}
         conversationKey={conversationId}
         messages={messages}
@@ -996,7 +1012,7 @@ export function ChatShell({
       />
       {/* R3-A/Q3: no separate "已停止" divider. Stop semantics live in the assistant trace chip
           (and RunList); when a stop happens before any output the composer simply re-enables. */}
-      {pendingApproval && onResolveApproval ? (
+      {!sidepanel && pendingApproval && onResolveApproval ? (
         <ApprovalPrompt
           call={pendingApproval}
           allowConversation={allowConversationApproval}
@@ -1140,10 +1156,7 @@ export function ChatShell({
             {draftView && !providerNotConfigured ? (
               <>
                 {sidepanel && targetChip ? (
-                  <div className="wa-r9-page-context">
-                    <span>当前页面</span>
-                    {targetChip}
-                  </div>
+                  <div className="wa-r9-page-context">{targetChip}</div>
                 ) : null}
                 <Composer
                   disabled={Boolean(editorDisabled)}
