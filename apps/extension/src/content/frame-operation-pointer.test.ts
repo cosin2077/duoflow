@@ -21,8 +21,20 @@ describe("frame operation pointer coordinates", () => {
     try {
       if (!second.contentWindow) throw Error("fixture frame missing");
       expect(frameWindowIndex(second.contentWindow)).toBe(1);
-      expect(await resolveFrameElement(parent, async () => 1)).toBe(second);
-      expect(await resolveFrameElement(parent, async () => 0)).toBe(first);
+      expect(
+        await resolveFrameElement(
+          parent,
+          async () => 1,
+          (element) => element,
+        ),
+      ).toBe(second);
+      expect(
+        await resolveFrameElement(
+          parent,
+          async () => 0,
+          (element) => element,
+        ),
+      ).toBe(first);
     } finally {
       first.remove();
       second.remove();
@@ -39,18 +51,66 @@ describe("frame operation pointer coordinates", () => {
       second = document.createElement("iframe");
     parent.body.append(first, second);
     try {
-      expect(await resolveFrameElement(parent, async () => 1)).toBe(second);
       expect(
-        await resolveFrameElement(parent, async () => {
-          parent.body.prepend(second);
-          parent.body.append(second);
-          return 1;
-        }),
+        await resolveFrameElement(
+          parent,
+          async () => 1,
+          (element) => element,
+        ),
+      ).toBe(second);
+      expect(
+        await resolveFrameElement(
+          parent,
+          async () => {
+            parent.body.prepend(second);
+            parent.body.append(second);
+            return 1;
+          },
+          (element) => element,
+        ),
       ).toBeUndefined();
-      expect(await resolveFrameElement(parent, async () => -1)).toBeUndefined();
+      expect(
+        await resolveFrameElement(
+          parent,
+          async () => -1,
+          (element) => element,
+        ),
+      ).toBeUndefined();
     } finally {
       first.remove();
       second.remove();
+      host.remove();
+    }
+  });
+  it("consumes geometry before a queued microtask can replace the browsing context", async () => {
+    const host = document.createElement("iframe");
+    document.body.append(host);
+    const parent = host.contentDocument;
+    if (!parent) throw Error("fixture parent missing");
+    const child = parent.createElement("iframe");
+    parent.body.append(child);
+    const original = child.contentWindow;
+    let consumed = false;
+    let consumedBeforeReplacement = false;
+    try {
+      const pending = resolveFrameElement(
+        parent,
+        async () => 0,
+        (element) => {
+          expect(element.contentWindow).toBe(original);
+          consumed = true;
+        },
+      );
+      queueMicrotask(() => {
+        consumedBeforeReplacement = consumed;
+        child.remove();
+        parent.body.append(child);
+      });
+      await pending;
+      expect(consumed).toBe(true);
+      expect(consumedBeforeReplacement).toBe(true);
+      expect(child.contentWindow).not.toBe(original);
+    } finally {
       host.remove();
     }
   });

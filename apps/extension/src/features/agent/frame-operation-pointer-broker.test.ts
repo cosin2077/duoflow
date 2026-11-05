@@ -101,4 +101,68 @@ describe("frame operation pointer broker", () => {
       "doc-4",
     );
   });
+
+  it("relays nested children only to their actual parent and rejects sibling resolution", async () => {
+    const sendToFrame = vi.fn(async () => 0);
+    const broker = createFrameOperationPointerBroker({
+      extensionId: "extension-id",
+      getFrame: async (_tab, frameId) => ({
+        documentId: `doc-${frameId}`,
+        parentFrameId: frameId === 8 ? 4 : 0,
+        url: "https://site.test/same",
+      }),
+      sendToFrame,
+      randomToken: () => "123e4567-e89b-42d3-a456-426614174000",
+    });
+    const sender = {
+      id: "extension-id",
+      tab: { id: 7 },
+      frameId: 8,
+      documentId: "doc-8",
+      url: "https://site.test/same",
+    };
+    const token = await broker({ type: FRAME_OPERATION_POINTER_REGISTER }, sender);
+    expect(sendToFrame).toHaveBeenLastCalledWith(
+      7,
+      4,
+      expect.objectContaining({ token, frameId: 8 }),
+      "doc-4",
+    );
+    expect(
+      await broker(
+        {
+          type: FRAME_OPERATION_POINTER_ACTION,
+          token,
+          action: "点击",
+          rect: { left: 10, top: 20, width: 30, height: 40 },
+          viewportWidth: 500,
+          viewportHeight: 300,
+        },
+        sender,
+      ),
+    ).toBe(true);
+    expect(sendToFrame).toHaveBeenLastCalledWith(
+      7,
+      4,
+      expect.objectContaining({ type: "web-assist.operation-pointer.relay", frameId: 8 }),
+      "doc-4",
+    );
+    sendToFrame.mockClear();
+    const resolve = {
+      type: FRAME_OPERATION_POINTER_RESOLVE,
+      frameId: 8,
+      documentId: "doc-8",
+      token,
+    };
+    expect(await broker(resolve, { ...sender, frameId: 9, documentId: "doc-9" })).toBe(false);
+    expect(await broker(resolve, { ...sender, frameId: 0, documentId: "doc-0" })).toBe(false);
+    expect(sendToFrame).not.toHaveBeenCalled();
+    expect(await broker(resolve, { ...sender, frameId: 4, documentId: "doc-4" })).toBe(0);
+    expect(sendToFrame).toHaveBeenCalledWith(
+      7,
+      8,
+      { type: FRAME_OPERATION_POINTER_INDEX },
+      "doc-8",
+    );
+  });
 });
