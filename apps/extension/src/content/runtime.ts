@@ -719,7 +719,8 @@ export function installContentExecutor(): InstalledContentExecutor {
     }>("settings.public.get", {})
     .then((snapshot) => {
       const enabled = snapshot.capabilities?.agentOperationPointerEnabled;
-      if (typeof enabled === "boolean") executor.setOperationPointerEnabled(enabled);
+      if (typeof enabled === "boolean")
+        executor.setOperationPointerEnabled(topDocument ? enabled : false);
       const pace = snapshot.capabilities?.agentOperationPointerPace;
       if (pace === "normal" || pace === "demo") executor.setOperationPointerPace(pace);
       if (topDocument && enabled !== false) {
