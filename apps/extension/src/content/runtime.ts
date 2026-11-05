@@ -713,13 +713,16 @@ export function installContentExecutor(): InstalledContentExecutor {
     // the top document so embedded pages do not create duplicate overlays.
     executor.setOperationPointerEnabled(false);
   }
-  void background
-    .call<{
-      capabilities?: {
-        agentOperationPointerEnabled?: boolean;
-        agentOperationPointerPace?: "normal" | "demo";
-      };
-    }>("settings.public.get", {})
+  void Promise.resolve()
+    .then(() => documentRegistrationReady())
+    .then(() =>
+      background.call<{
+        capabilities?: {
+          agentOperationPointerEnabled?: boolean;
+          agentOperationPointerPace?: "normal" | "demo";
+        };
+      }>("settings.public.get", {}),
+    )
     .then((snapshot) => {
       const enabled = snapshot.capabilities?.agentOperationPointerEnabled;
       if (typeof enabled === "boolean")
