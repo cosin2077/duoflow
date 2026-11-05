@@ -125,7 +125,7 @@
       "left": 110
     },
     "outline": "rgb(24, 24, 27) none 0px",
-    "shadow": "rgba(87, 71, 238, 0.055) 0px 0px 0px 1.40463px"
+    "shadow": "rgba(87, 71, 238, 0.02) 0px 0px 0px 0.489443px"
   },
   {
     "tag": "BUTTON",
@@ -157,7 +157,7 @@
       "left": 136.203125
     },
     "outline": "rgb(24, 24, 27) none 0px",
-    "shadow": "rgba(87, 71, 238, 0.02) 0px 0px 0px 0.489443px"
+    "shadow": "rgba(0, 0, 0, 0) 0px 0px 0px 0px"
   },
   {
     "tag": "BUTTON",

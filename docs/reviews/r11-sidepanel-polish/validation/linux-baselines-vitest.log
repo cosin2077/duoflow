@@ -1,0 +1,9 @@
+
+ RUN  v4.1.12 /root/.paseo/worktrees/35heu0hy/feat-r11-sidepanel-polish/apps/extension
+
+
+ Test Files  2 passed (2)
+      Tests  75 passed (75)
+   Start at  07:01:23
+   Duration  101.21s (transform 2.63s, setup 0ms, import 4.38s, tests 97.85s, environment 993ms)
+

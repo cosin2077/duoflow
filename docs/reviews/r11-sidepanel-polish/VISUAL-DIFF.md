@@ -4,6 +4,27 @@
 
 本轮已达到可复审状态，**尚未达到全部像素一致**。下列差异包含为保留真实功能而保留的内容，也包含仍可继续精修的视觉细节；没有把非零差分解释为只有数据差异。
 
+## Linux 设置基线统一裁决后
+
+本次根据后续授权逐张审阅同类Linux设置快照；不再把下面各历史轮次遇到的旧快照失败当成当前结果。候选图先生成到临时目录，打开每张旧/新并排图后才复制到仓库，随后关闭更新模式重跑。现有测试断言、截图阈值、macOS基线均未修改。
+
+看图时发现能力页说明文字比旧图淡，计算后颜色测试确认浅色只有3.04:1，不能按“无对比度回退”接受。因此先把设置说明（行描述、能力说明、开关说明）改用现有`t2 / --wa-ink-soft`；保留禁用控件而不淡化阅读文字。新增独立亮暗回归每主题读取至少22段真实说明，最低对比度修后为7.22/7.97。修前浅色断言失败、暗色通过，修后亮暗均通过；没有放宽4.5阈值。该修正是接受快照的前提，非以更新基线掩盖回退。
+
+本轮刷新6张，均由360×812变为360×816；4px来自分类条40→36，未归因于后续“仅本站”ghost。逐张原因与证据如下（[并排图及SHA256](snapshot-review/linux-followup/manifest.json)）：
+
+| Linux文件 | 审阅后确认的意图内变化 |
+| --- | --- |
+| settings-capabilities-narrow-linux.png | 紧凑工具执行/演示节奏行，说明收至行内帮助，组距24/8，卡片中性底色，t2说明；下方启用Web Assist随布局上移，控件完整 |
+| settings-capabilities-narrow-scroll-1-linux.png | 能力首切片与上述同内容、相同布局；滚动视口增加4px，t2说明，没有裁掉开关或标签 |
+| settings-shortcuts-narrow-linux.png | 快捷键32px输入、翻译/高亮/注释逐行左对齐、Chrome快捷键卡左齐和组距收紧；下一行站点作用域保持在行内第二行 |
+| settings-extensions-narrow-linux.png | 用户指令/Tools组标题辅助文字合并，卡间距24/8，输入中性白底32px、说明t2，分组整体上移；相对动态localhost端口变化属于fixture数据 |
+| settings-extensions-narrow-scroll-1-linux.png | 扩展中段同类用户指令与Tools重排、32px输入、Skills组向上接续；原有字段与编辑器均保留 |
+| settings-extensions-narrow-scroll-2-linux.png | Skills/JS脚本/脚本列表/长期记忆的紧凑卡片和组距，说明收进已有帮助入口，最后一段随重新计算的滚动边界定位；可编辑文本仍在原生textarea内滚动 |
+
+逐张未发现新增溢出、控件错位或内容被不可访问地裁掉。视口切片在上下边缘自然截取滚动内容，原生textarea自身滚动显示长提示/内容，未用CSS隐藏来通过测试。只刷新上述6张Linux图片，没有批量改其它已稳定基线。
+
+正式门禁使用原仓库配置，**没有**`--update-snapshots`：settings.spec 4/4、settings-redesign 6/6、sidepanel-narrow 3/3、r9-sidepanel 1/1、R11 visual 2/2，指定五组共16/16通过；另有亮暗徽标2/2、说明对比度2/2、站点作用域1/1，合计21/21通过。最终图已重拍；typecheck、构建、style-tokens、button-names及变更文件Biome通过。当前不再有本轮历史记录中的Linux设置快照阻塞，历史失败日志保留用于追踪。详见`validation/linux-baselines-gates.log`。
+
 ## 指定切片刷新裁决后
 
 本次仅刷新获准的`settings-provider-narrow-scroll-1-linux.png`，由360×812变为360×816，其他基线及阈值不动。逐张看图和源码核对确认：4px来自R11分类条40→36（`900 - 48 - 36 = 816`），在25e76c6已存在，**不是c371b76的“仅本站”第二行/ghost调整造成**。旧图还含R9协议分段、搜索配置常驻；新图为已验收的R11模型/搜索/模板布局，未发现新增溢出、截断、错位。提交说明据实记录归因，没有把不同内容描述成仅4px尺寸差。

@@ -1,0 +1,28 @@
+
+Running 21 tests using 1 worker
+
+(node:1274053) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+  ✓   1 e2e/r11-contrast.spec.ts:9:3 › R11 badge text AA contrast light (4.6s)
+  ✓   2 e2e/r11-contrast.spec.ts:9:3 › R11 badge text AA contrast dark (4.6s)
+  ✓   3 e2e/r11-settings-caption-contrast.spec.ts:8:3 › R11 settings descriptions retain AA contrast in light (4.9s)
+  ✓   4 e2e/r11-settings-caption-contrast.spec.ts:8:3 › R11 settings descriptions retain AA contrast in dark (4.7s)
+  ✓   5 e2e/r11-sidepanel-visual.spec.ts:11:3 › R11 design comparison empty and navigation (24.3s)
+  ✓   6 e2e/r11-sidepanel-visual.spec.ts:11:3 › R11 design comparison running (4.7s)
+  ✓   7 e2e/r11-site-override.spec.ts:8:1 › R11 site scope remains readable and toggles a persisted real override (19.9s)
+  ✓   8 e2e/r9-sidepanel.spec.ts:46:1 › R9 single-row header, overflow navigation, history, dark mode and screenshots (9.2s)
+  ✓   9 e2e/settings-redesign.spec.ts:47:3 › approved settings layout 320px (15.1s)
+  ✓  10 e2e/settings-redesign.spec.ts:47:3 › approved settings layout 360px (14.5s)
+  ✓  11 e2e/settings-redesign.spec.ts:47:3 › approved settings layout 400px (12.3s)
+  ✓  12 e2e/settings-redesign.spec.ts:224:1 › all category controls use group boxes; reviewed pages fit three widths (17.7s)
+  ✓  13 e2e/settings-redesign.spec.ts:645:1 › captures aligned settings sections at requested widths and themes (6.2s)
+  ✓  14 e2e/settings-redesign.spec.ts:709:1 › settings reject legacy classes and use readable dark surfaces in every category (6.0s)
+  ✓  15 e2e/settings.spec.ts:104:1 › keeps the complete settings flow aligned at options widths (4.0s)
+  ✓  16 e2e/settings.spec.ts:304:1 › keeps every settings section in the narrow side panel (7.3s)
+  ✓  17 e2e/settings.spec.ts:428:1 › captures the settings reference at the desktop reference width (2.1s)
+  ✓  18 e2e/settings.spec.ts:467:1 › connects to the HTTP Server while keeping archive ownership separate (2.4s)
+  ✓  19 e2e/sidepanel-narrow.spec.ts:4:1 › slash menu stays input-card width and switches to two-line rows at 320px (2.4s)
+  ✓  20 e2e/sidepanel-narrow.spec.ts:65:1 › native extension page keeps header, attachments, settings and tasks inside five narrow widths (9.1s)
+  ✓  21 e2e/sidepanel-narrow.spec.ts:190:1 › 320px configured API Key placeholder is fully readable (2.5s)
+
+  21 passed (3.0m)
