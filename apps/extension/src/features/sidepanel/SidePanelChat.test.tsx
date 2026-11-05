@@ -1618,6 +1618,7 @@ it("does not offer page handoff for an unsupported target and restores it on nor
   );
   await user.type(await screen.findByRole("combobox", { name: "给 Agent 的指令" }), "内部页草稿");
   await user.click(screen.getByRole("button", { name: "更多对话操作" }));
+  await user.click(screen.getByRole("menuitem", { name: "更多操作" }));
   expect(screen.queryByRole("menuitem", { name: "在页面输入" })).not.toBeInTheDocument();
   expect(create).not.toHaveBeenCalled();
   expect(bridge.transfer).not.toHaveBeenCalled();
@@ -1627,8 +1628,10 @@ it("does not offer page handoff for an unsupported target and restores it on nor
       screen.getByRole("button", { name: "切换到当前网页", description: /任务目标：普通网页/u }),
     ).toBeVisible(),
   );
-  if (!screen.queryByRole("menuitem", { name: "在页面输入" }))
-    await user.click(screen.getByRole("button", { name: "更多对话操作" }));
+  await user.keyboard("{Escape}{Escape}");
+  await user.click(screen.getByRole("button", { name: "更多对话操作" }));
+  expect(screen.queryByRole("menuitem", { name: "在页面输入" })).not.toBeInTheDocument();
+  await user.click(screen.getByRole("menuitem", { name: "更多操作" }));
   expect(await screen.findByRole("menuitem", { name: "在页面输入" })).toBeVisible();
 });
 
