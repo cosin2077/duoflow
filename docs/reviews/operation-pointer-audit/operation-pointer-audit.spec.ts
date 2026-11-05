@@ -504,6 +504,20 @@ test("draws the operation pointer in the target iframe document", async ({
   extension,
   providerServer,
 }) => {
+  const settings = await extension.rpc<{ capabilities: Record<string, unknown> }>(
+    "settings.get",
+    {},
+  );
+  await extension.rpc("settings.capabilities.save", {
+    settings: { ...settings.capabilities, agentOperationPointerEnabled: true },
+  });
+  await expect
+    .poll(
+      async () =>
+        (await extension.rpc<{ capabilities: Record<string, unknown> }>("settings.get", {}))
+          .capabilities.agentOperationPointerEnabled,
+    )
+    .toBe(true);
   await extension.configureProvider(providerServer.primaryUrl);
   await extension.page.goto(`${providerServer.primaryUrl}/basic`);
   await extension.page.bringToFront();
