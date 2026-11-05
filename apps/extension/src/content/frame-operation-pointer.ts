@@ -32,10 +32,11 @@ export function frameWindowIndex(view: Window): number | undefined {
 }
 
 /** Resolve a browser-authenticated child against a stable local frame-tree snapshot. */
-export async function resolveFrameElement(
+export async function resolveFrameElement<T>(
   document: Document,
   queryIndex: () => Promise<unknown>,
-): Promise<HTMLIFrameElement | HTMLFrameElement | undefined> {
+  consume: (element: HTMLIFrameElement | HTMLFrameElement) => T,
+): Promise<T | undefined> {
   const view = document.defaultView;
   if (!view) return undefined;
   const frames = [
@@ -75,10 +76,14 @@ export async function resolveFrameElement(
       proxies.some((proxy, position) => proxy !== view[position])
     )
       return undefined;
-    return frames.find(
+    const frame = frames.find(
       ({ element, proxy }) =>
         proxy === proxies[index] && element.isConnected && element.contentWindow === proxy,
     )?.element;
+    // Consume the verified proxy synchronously, while the frame-tree observation
+    // is still active. Returning an element across another microtask would let a
+    // page remove/reinsert it and replace its browsing context before consumption.
+    return frame ? consume(frame) : undefined;
   } finally {
     observer.disconnect();
   }

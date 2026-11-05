@@ -461,7 +461,12 @@ export function installContentExecutor(): InstalledContentExecutor {
     pageTools.channel,
     (method, params) => background.call(method, params),
   );
-  let frameOperationPointerToken: string | undefined;
+  let frameOperationPointerRegistration: Promise<string | undefined> = Promise.resolve(undefined);
+  const relayFrameOperationPointer = async (action: FrameOperationPointerAction) => {
+    const token = await frameOperationPointerRegistration;
+    if (!token) return;
+    await chrome.runtime.sendMessage({ type: FRAME_OPERATION_POINTER_ACTION, token, ...action });
+  };
   const executor = new ContentPageExecutor(
     document,
     identity.documentId,
@@ -473,12 +478,7 @@ export function installContentExecutor(): InstalledContentExecutor {
       ...(!topDocument
         ? {
             relayFrameOperationPointer: (action: FrameOperationPointerAction) => {
-              if (!frameOperationPointerToken) return;
-              void chrome.runtime.sendMessage({
-                type: FRAME_OPERATION_POINTER_ACTION,
-                token: frameOperationPointerToken,
-                ...action,
-              });
+              void relayFrameOperationPointer(action).catch(() => undefined);
             },
           }
         : {}),
@@ -829,7 +829,6 @@ export function installContentExecutor(): InstalledContentExecutor {
       sendResponse(frameWindowIndex(window));
       return;
     }
-    if (!topDocument) return;
     const registered = FrameOperationPointerRegisteredSchema.safeParse(message);
     if (registered.success) {
       registeredFrameTokens.set(registered.data.frameId, {
@@ -849,16 +848,17 @@ export function installContentExecutor(): InstalledContentExecutor {
       frameIdentity.token !== parsed.data.token
     )
       return;
-    void resolveFrameElement(document, () =>
-      chrome.runtime.sendMessage({
-        type: FRAME_OPERATION_POINTER_RESOLVE,
-        frameId: parsed.data.frameId,
-        documentId: frameIdentity.documentId,
-        token: frameIdentity.token,
-      }),
-    )
-      .then((iframe) => {
-        if (!iframe || registeredFrameTokens.get(parsed.data.frameId) !== frameIdentity) return;
+    void resolveFrameElement(
+      document,
+      () =>
+        chrome.runtime.sendMessage({
+          type: FRAME_OPERATION_POINTER_RESOLVE,
+          frameId: parsed.data.frameId,
+          documentId: frameIdentity.documentId,
+          token: frameIdentity.token,
+        }),
+      (iframe) => {
+        if (registeredFrameTokens.get(parsed.data.frameId) !== frameIdentity) return;
         const bounds = iframe.getBoundingClientRect();
         const mapped = framePointerRectToParent(
           parsed.data.rect,
@@ -876,17 +876,26 @@ export function installContentExecutor(): InstalledContentExecutor {
             clientHeight: iframe.clientHeight,
           },
         );
-        if (mapped) executor.showOperationPointerFromFrame(mapped, parsed.data.action);
-      })
-      .catch(() => undefined);
+        if (!mapped) return;
+        if (topDocument) executor.showOperationPointerFromFrame(mapped, parsed.data.action);
+        else
+          void relayFrameOperationPointer({
+            action: parsed.data.action,
+            rect: mapped,
+            viewportWidth: window.innerWidth,
+            viewportHeight: window.innerHeight,
+          }).catch(() => undefined);
+      },
+    ).catch(() => undefined);
   };
   chrome.runtime.onMessage.addListener(onFrameOperationPointerMessage);
   if (!topDocument)
-    void chrome.runtime
+    frameOperationPointerRegistration = chrome.runtime
       .sendMessage({ type: FRAME_OPERATION_POINTER_REGISTER })
       .then((response: unknown) => {
-        if (typeof response === "string") frameOperationPointerToken = response;
-      });
+        return typeof response === "string" ? response : undefined;
+      })
+      .catch(() => undefined);
   chrome.runtime.onMessage.addListener(onMessage);
   chrome.runtime.onMessage.addListener(onLifecycleMessage);
   chrome.runtime.onMessage.addListener(onPermissionMessage);

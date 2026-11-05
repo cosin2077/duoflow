@@ -79,7 +79,6 @@ export function createFrameOperationPointerBroker(apis: BrokerApis) {
     if (resolve.success) {
       const child = await apis.getFrame(tabId, resolve.data.frameId);
       if (
-        frameId !== 0 ||
         !child ||
         child.parentFrameId !== frameId ||
         child.documentId !== resolve.data.documentId ||
@@ -96,7 +95,7 @@ export function createFrameOperationPointerBroker(apis: BrokerApis) {
       );
       return typeof index === "number" && Number.isInteger(index) && index >= 0 ? index : false;
     }
-    if (frameId === 0 || frame.parentFrameId !== 0) return false;
+    if (frameId === 0 || frame.parentFrameId === undefined || frame.parentFrameId < 0) return false;
     const parent = await apis.getFrame(tabId, frame.parentFrameId);
     if (!parent?.documentId) return false;
     const parsedRegister = RegisterSchema.safeParse(message);
@@ -105,7 +104,7 @@ export function createFrameOperationPointerBroker(apis: BrokerApis) {
       tokens.set(key(tabId, frameId, sender.documentId), token);
       await apis.sendToFrame(
         tabId,
-        0,
+        frame.parentFrameId,
         {
           type: FRAME_OPERATION_POINTER_REGISTERED,
           frameId,
@@ -124,7 +123,7 @@ export function createFrameOperationPointerBroker(apis: BrokerApis) {
       return false;
     await apis.sendToFrame(
       tabId,
-      0,
+      frame.parentFrameId,
       {
         type: FRAME_OPERATION_POINTER_RELAY,
         frameId,

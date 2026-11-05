@@ -216,3 +216,88 @@ test("legitimate runtime sender with wrong token cannot relay an action", async 
   await clickFrame(extension, "wrong-token");
   await expectPoint(page, await center(frame.locator("#frame-button")));
 });
+
+for (const crossOrigin of [false, true]) {
+  test(`nested frames accumulate offsets and scale (${crossOrigin ? "cross-origin" : "same-origin"}) and reject forged messages`, async ({
+    extension,
+    providerServer,
+  }, testInfo) => {
+    const page = extension.page;
+    const childUrl = `${crossOrigin ? providerServer.secondaryUrl : providerServer.primaryUrl}/pointer-leaf`;
+    await page.route("**/pointer-leaf", (route) =>
+      route.fulfill({
+        contentType: "text/html",
+        body: '<!doctype html><body><button id="frame-button" style="position:absolute;left:50px;top:40px;width:280px;height:90px">Frame action</button></body>',
+      }),
+    );
+    await page.route("**/pointer-parent", (route) =>
+      route.fulfill({
+        contentType: "text/html",
+        body: `<!doctype html><body><iframe id="inner" src="${childUrl}" style="position:absolute;left:45px;top:60px;width:500px;height:220px;border:5px solid black;transform:scale(.8,1.1);transform-origin:top left"></iframe></body>`,
+      }),
+    );
+    await page.evaluate((parentUrl) => {
+      for (const frame of document.querySelectorAll("iframe")) frame.remove();
+      document.querySelector("main")?.replaceChildren();
+      const outer = document.createElement("iframe");
+      outer.id = "outer";
+      outer.src = parentUrl;
+      outer.style.cssText =
+        "position:fixed;left:80px;top:180px;width:700px;height:400px;border:7px solid black;transform:scale(1.1,.9);transform-origin:top left";
+      document.body.append(outer);
+    }, `${providerServer.primaryUrl}/pointer-parent`);
+    const button = page.frameLocator("#outer").frameLocator("#inner").locator("#frame-button");
+    await expect(button).toBeVisible();
+    const leaf = await (await button.elementHandle())?.ownerFrame();
+    if (!leaf) throw Error("leaf missing");
+    await mark(leaf, "nested");
+    if (crossOrigin) {
+      const inspector = await extension.context.newCDPSession(page);
+      try {
+        await expect
+          .poll(async () =>
+            (await inspector.send("Target.getTargets")).targetInfos.some(
+              (target) => target.type === "iframe" && target.url === childUrl,
+            ),
+          )
+          .toBe(true);
+      } finally {
+        await inspector.detach();
+      }
+    }
+    const topPointer = page.locator("#webassist-agent-pointer");
+    const forge = async () =>
+      leaf.evaluate(() => {
+        const fake = {
+          type: "web-assist.operation-pointer.relay",
+          token: "123e4567-e89b-42d3-a456-426614174099",
+          frameId: 1,
+          documentId: "forged",
+          action: "伪造点击",
+          rect: { left: 500, top: 600, width: 20, height: 30 },
+          viewportWidth: innerWidth,
+          viewportHeight: innerHeight,
+        };
+        window.parent.postMessage(fake, "*");
+        window.top?.postMessage(fake, "*");
+      });
+    await forge();
+    await expect(topPointer).not.toHaveAttribute("data-action", "伪造点击");
+    await clickFrame(extension, "nested");
+    await expect(button).toHaveAttribute("data-click-count", "1");
+    const expected = await center(button);
+    await expectPoint(page, expected);
+    await forge();
+    await page.evaluate(
+      () =>
+        new Promise<void>((resolve) =>
+          requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
+        ),
+    );
+    await expectPoint(page, expected);
+    await expect(topPointer).toHaveAttribute("data-action", "点击");
+    for (const frame of page.frames().filter((frame) => frame !== page.mainFrame()))
+      await expect(frame.locator("#webassist-agent-pointer")).toHaveCount(0);
+    await page.screenshot({ path: testInfo.outputPath("nested.png") });
+  });
+}
