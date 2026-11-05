@@ -8,9 +8,11 @@ import {
 import { z } from "zod";
 import {
   FRAME_OPERATION_POINTER_ACTION,
+  FRAME_OPERATION_POINTER_INDEX,
   FRAME_OPERATION_POINTER_REGISTER,
   FRAME_OPERATION_POINTER_REGISTERED,
   FRAME_OPERATION_POINTER_RELAY,
+  FRAME_OPERATION_POINTER_RESOLVE,
 } from "../features/agent/frame-operation-pointer-broker";
 import {
   createLifecycleHookManager,
@@ -31,6 +33,8 @@ import { createDocumentIdentity, type DocumentIdentity } from "./document-identi
 import { ContentPageExecutor, type FrameOperationPointerAction } from "./executor";
 import {
   framePointerRectToParent,
+  frameWindowIndex,
+  resolveFrameElement,
   shouldEnableOperationPointerForFrame,
 } from "./frame-operation-pointer";
 import { installPageRuntimePluginBridge } from "./page-runtime-plugin-bridge";
@@ -57,7 +61,7 @@ const FrameOperationPointerMessageSchema = z
     type: z.literal(FRAME_OPERATION_POINTER_RELAY),
     frameId: z.number().int().positive(),
     documentId: z.string().min(1),
-    frameUrl: z.string().min(1),
+    token: z.string().uuid(),
     action: z.string().trim().min(1).max(64),
     rect: z
       .object({
@@ -76,7 +80,6 @@ const FrameOperationPointerRegisteredSchema = z
     type: z.literal(FRAME_OPERATION_POINTER_REGISTERED),
     frameId: z.number().int().positive(),
     documentId: z.string().min(1),
-    frameUrl: z.string().min(1),
     token: z.string().uuid(),
   })
   .strict();
@@ -809,23 +812,30 @@ export function installContentExecutor(): InstalledContentExecutor {
     () => location.href,
     reconcilePageAnnotations,
   );
-  const registeredFrameTokens = new Map<
-    number,
-    { token: string; frameUrl: string; documentId: string }
-  >();
+  const registeredFrameTokens = new Map<number, { token: string; documentId: string }>();
   const onFrameOperationPointerMessage = (
     message: unknown,
     sender: chrome.runtime.MessageSender,
+    sendResponse: (response: unknown) => void,
   ) => {
-    if (sender.id !== chrome.runtime.id || (sender.frameId ?? 0) !== 0 || !topDocument) return;
+    if (sender.id !== chrome.runtime.id || sender.tab !== undefined || sender.frameId !== undefined)
+      return;
+    if (
+      message &&
+      typeof message === "object" &&
+      "type" in message &&
+      message.type === FRAME_OPERATION_POINTER_INDEX
+    ) {
+      sendResponse(frameWindowIndex(window));
+      return;
+    }
+    if (!topDocument) return;
     const registered = FrameOperationPointerRegisteredSchema.safeParse(message);
     if (registered.success) {
-      if (registered.data.documentId && document.querySelector("iframe"))
-        registeredFrameTokens.set(registered.data.frameId, {
-          token: registered.data.token,
-          frameUrl: registered.data.frameUrl,
-          documentId: registered.data.documentId,
-        });
+      registeredFrameTokens.set(registered.data.frameId, {
+        token: registered.data.token,
+        documentId: registered.data.documentId,
+      });
       return;
     }
     const parsed = FrameOperationPointerMessageSchema.safeParse(message);
@@ -836,40 +846,39 @@ export function installContentExecutor(): InstalledContentExecutor {
       !parsed.success ||
       !frameIdentity ||
       frameIdentity.documentId !== parsed.data.documentId ||
-      frameIdentity.frameUrl !== parsed.data.frameUrl
+      frameIdentity.token !== parsed.data.token
     )
       return;
-    // The background verified the sender tab/frame/document and relayed over the
-    // extension runtime channel; page-originated window messages never reach here.
-    const iframe = [...document.querySelectorAll<HTMLIFrameElement>("iframe")].find((candidate) => {
-      try {
-        return (
-          new URL(candidate.getAttribute("src") || location.href, location.href).href ===
-          frameIdentity.frameUrl
+    void resolveFrameElement(document, () =>
+      chrome.runtime.sendMessage({
+        type: FRAME_OPERATION_POINTER_RESOLVE,
+        frameId: parsed.data.frameId,
+        documentId: frameIdentity.documentId,
+        token: frameIdentity.token,
+      }),
+    )
+      .then((iframe) => {
+        if (!iframe || registeredFrameTokens.get(parsed.data.frameId) !== frameIdentity) return;
+        const bounds = iframe.getBoundingClientRect();
+        const mapped = framePointerRectToParent(
+          parsed.data.rect,
+          { width: parsed.data.viewportWidth, height: parsed.data.viewportHeight },
+          {
+            left: bounds.left,
+            top: bounds.top,
+            width: bounds.width,
+            height: bounds.height,
+            offsetWidth: iframe.offsetWidth,
+            offsetHeight: iframe.offsetHeight,
+            clientLeft: iframe.clientLeft,
+            clientTop: iframe.clientTop,
+            clientWidth: iframe.clientWidth,
+            clientHeight: iframe.clientHeight,
+          },
         );
-      } catch {
-        return false;
-      }
-    });
-    if (!iframe) return;
-    const bounds = iframe.getBoundingClientRect();
-    const mapped = framePointerRectToParent(
-      parsed.data.rect,
-      { width: parsed.data.viewportWidth, height: parsed.data.viewportHeight },
-      {
-        left: bounds.left,
-        top: bounds.top,
-        width: bounds.width,
-        height: bounds.height,
-        offsetWidth: iframe.offsetWidth,
-        offsetHeight: iframe.offsetHeight,
-        clientLeft: iframe.clientLeft,
-        clientTop: iframe.clientTop,
-        clientWidth: iframe.clientWidth,
-        clientHeight: iframe.clientHeight,
-      },
-    );
-    if (mapped) executor.showOperationPointerFromFrame(mapped, parsed.data.action);
+        if (mapped) executor.showOperationPointerFromFrame(mapped, parsed.data.action);
+      })
+      .catch(() => undefined);
   };
   chrome.runtime.onMessage.addListener(onFrameOperationPointerMessage);
   if (!topDocument)

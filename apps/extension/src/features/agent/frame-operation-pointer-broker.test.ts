@@ -2,7 +2,9 @@ import { describe, expect, it, vi } from "vitest";
 import {
   createFrameOperationPointerBroker,
   FRAME_OPERATION_POINTER_ACTION,
+  FRAME_OPERATION_POINTER_INDEX,
   FRAME_OPERATION_POINTER_REGISTER,
+  FRAME_OPERATION_POINTER_RESOLVE,
 } from "./frame-operation-pointer-broker";
 
 describe("frame operation pointer broker", () => {
@@ -10,8 +12,8 @@ describe("frame operation pointer broker", () => {
     const sendToFrame = vi.fn(async () => undefined);
     const broker = createFrameOperationPointerBroker({
       extensionId: "extension-id",
-      getFrame: async () => ({
-        documentId: "child-doc",
+      getFrame: async (_tabId, frameId) => ({
+        documentId: frameId === 0 ? "parent-doc" : "child-doc",
         parentFrameId: 0,
         url: "https://site.test/child",
       }),
@@ -31,6 +33,7 @@ describe("frame operation pointer broker", () => {
       7,
       0,
       expect.objectContaining({ type: "web-assist.operation-pointer.registered", token }),
+      "parent-doc",
     );
     const action = {
       type: FRAME_OPERATION_POINTER_ACTION,
@@ -42,12 +45,60 @@ describe("frame operation pointer broker", () => {
     };
     expect(await broker(action, { ...sender, id: "web-page" })).toBe(false);
     expect(await broker(action, { ...sender, documentId: "replacement-doc" })).toBe(false);
+    expect(await broker({ ...action, token: "123e4567-e89b-42d3-a456-426614174001" }, sender)).toBe(
+      false,
+    );
     expect(sendToFrame).toHaveBeenCalledTimes(1);
     expect(await broker(action, sender)).toBe(true);
     expect(sendToFrame).toHaveBeenLastCalledWith(
       7,
       0,
       expect.objectContaining({ type: "web-assist.operation-pointer.relay", frameId: 4 }),
+      "parent-doc",
+    );
+  });
+
+  it("resolves only the registered direct child's exact document for its authenticated parent", async () => {
+    const sendToFrame = vi.fn(async () => 1);
+    const broker = createFrameOperationPointerBroker({
+      extensionId: "extension-id",
+      getFrame: async (_tab, frameId) => ({
+        documentId: `doc-${frameId}`,
+        parentFrameId: 0,
+        url: "https://site.test/same",
+      }),
+      sendToFrame,
+      randomToken: () => "123e4567-e89b-42d3-a456-426614174000",
+    });
+    const parent = {
+      id: "extension-id",
+      tab: { id: 7 },
+      frameId: 0,
+      documentId: "doc-0",
+      url: "https://site.test/same",
+    };
+    const token = await broker(
+      { type: FRAME_OPERATION_POINTER_REGISTER },
+      { ...parent, frameId: 4, documentId: "doc-4" },
+    );
+    sendToFrame.mockClear();
+    const resolve = {
+      type: FRAME_OPERATION_POINTER_RESOLVE,
+      frameId: 4,
+      documentId: "doc-4",
+      token,
+    };
+    expect(await broker({ ...resolve, documentId: "stale-doc" }, parent)).toBe(false);
+    expect(
+      await broker({ ...resolve, token: "123e4567-e89b-42d3-a456-426614174001" }, parent),
+    ).toBe(false);
+    expect(sendToFrame).not.toHaveBeenCalled();
+    expect(await broker(resolve, parent)).toBe(1);
+    expect(sendToFrame).toHaveBeenCalledWith(
+      7,
+      4,
+      { type: FRAME_OPERATION_POINTER_INDEX },
+      "doc-4",
     );
   });
 });

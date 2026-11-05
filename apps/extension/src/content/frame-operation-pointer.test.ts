@@ -2,10 +2,58 @@ import { describe, expect, it } from "vitest";
 
 import {
   framePointerRectToParent,
+  frameWindowIndex,
+  resolveFrameElement,
   shouldEnableOperationPointerForFrame,
 } from "./frame-operation-pointer";
 
 describe("frame operation pointer coordinates", () => {
+  it("maps same-URL children by browser WindowProxy identity", async () => {
+    // A nested document avoids Vitest's synthetic top-window global proxy.
+    const host = document.createElement("iframe");
+    document.body.append(host);
+    const parent = host.contentDocument;
+    if (!parent) throw Error("fixture parent missing");
+    const first = document.createElement("iframe"),
+      second = document.createElement("iframe");
+    first.src = second.src = "/same";
+    parent.body.append(first, second);
+    try {
+      if (!second.contentWindow) throw Error("fixture frame missing");
+      expect(frameWindowIndex(second.contentWindow)).toBe(1);
+      expect(await resolveFrameElement(parent, async () => 1)).toBe(second);
+      expect(await resolveFrameElement(parent, async () => 0)).toBe(first);
+    } finally {
+      first.remove();
+      second.remove();
+      host.remove();
+    }
+  });
+
+  it("rejects an iframe reorder even if it is reverted during the authenticated query", async () => {
+    const host = document.createElement("iframe");
+    document.body.append(host);
+    const parent = host.contentDocument;
+    if (!parent) throw Error("fixture parent missing");
+    const first = document.createElement("iframe"),
+      second = document.createElement("iframe");
+    parent.body.append(first, second);
+    try {
+      expect(await resolveFrameElement(parent, async () => 1)).toBe(second);
+      expect(
+        await resolveFrameElement(parent, async () => {
+          parent.body.prepend(second);
+          parent.body.append(second);
+          return 1;
+        }),
+      ).toBeUndefined();
+      expect(await resolveFrameElement(parent, async () => -1)).toBeUndefined();
+    } finally {
+      first.remove();
+      second.remove();
+      host.remove();
+    }
+  });
   it("never enables a child-frame pointer even when the shared setting is enabled", () => {
     expect(shouldEnableOperationPointerForFrame(false, true)).toBe(false);
     expect(shouldEnableOperationPointerForFrame(true, true)).toBe(true);
