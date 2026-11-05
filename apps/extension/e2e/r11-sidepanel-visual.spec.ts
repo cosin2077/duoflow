@@ -90,6 +90,9 @@ for (const running of [false, true]) {
           .filter({ hasText: "总结当前页面要点" })
           .click();
       if (label === "设置") {
+        // The menu click can leave the pointer over the API Key scope action.
+        // Compare the default form, keeping hover/focus coverage in the scope test.
+        await panel.mouse.move(0, 0);
         const widths = await panel
           .locator(".wa-set-tabs button")
           .evaluateAll((elements) =>

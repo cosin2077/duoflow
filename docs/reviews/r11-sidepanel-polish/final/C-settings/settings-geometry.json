@@ -82,14 +82,14 @@
     "background": "rgb(255, 255, 255)",
     "display": "block",
     "rect": {
-      "x": 111.984375,
+      "x": 110,
       "y": 176.796875,
       "width": 200,
       "height": 32,
       "top": 176.796875,
-      "right": 311.984375,
+      "right": 310,
       "bottom": 208.796875,
-      "left": 111.984375
+      "left": 110
     },
     "matching": [
       ":where(.wa-root, .wa-settings-view) :where(input:not([type=\"file\"]), textarea) { appearance: none; border: 1px solid var(--wa-line); border-radius: var(--wa-radius-md); padding: var(--wa-sm) var(--wa-md); color: var(--wa-ink); background: var(--wa-paper-raised); font: inherit; }",
@@ -132,14 +132,14 @@
     "background": "rgb(255, 255, 255)",
     "display": "block",
     "rect": {
-      "x": 111.984375,
+      "x": 103.5,
       "y": 266.796875,
       "width": 200,
       "height": 32,
       "top": 266.796875,
-      "right": 311.984375,
+      "right": 303.5,
       "bottom": 298.796875,
-      "left": 111.984375
+      "left": 103.5
     },
     "matching": [
       ":where(.wa-root, .wa-settings-view) :where(input:not([type=\"file\"]), textarea) { appearance: none; border: 1px solid var(--wa-line); border-radius: var(--wa-radius-md); padding: var(--wa-sm) var(--wa-md); color: var(--wa-ink); background: var(--wa-paper-raised); font: inherit; }",

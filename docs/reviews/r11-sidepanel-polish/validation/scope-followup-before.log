@@ -1,0 +1,316 @@
+
+Running 6 tests using 1 worker
+
+(node:1217133) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+  ✘  1 e2e/settings-redesign.spec.ts:47:3 › approved settings layout 320px (14.5s)
+(node:1217423) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+  ✘  2 e2e/settings-redesign.spec.ts:47:3 › approved settings layout 360px (14.9s)
+(node:1217761) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+  ✓  3 e2e/settings-redesign.spec.ts:47:3 › approved settings layout 400px (15.0s)
+  ✘  4 e2e/settings-redesign.spec.ts:224:1 › all category controls use group boxes; reviewed pages fit three widths (8.7s)
+(node:1218489) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+  ✘  5 e2e/settings.spec.ts:104:1 › keeps the complete settings flow aligned at options widths (4.0s)
+(node:1218723) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+  ✘  6 e2e/settings.spec.ts:304:1 › keeps every settings section in the narrow side panel (4.8s)
+
+
+  1) e2e/settings-redesign.spec.ts:47:3 › approved settings layout 320px ───────────────────────────
+
+    Error: expect(received).toEqual(expected) // deep equality
+
+    - Expected  - 1
+    + Received  + 4
+
+    - Array []
+    + Array [
+    +   "wa-site-toggle",
+    +   "wa-set-scope-label",
+    + ]
+
+      214 |         };
+      215 |       });
+    > 216 |       expect(check.overflow).toEqual([]);
+          |                              ^
+      217 |       // Provider fields share one card; following groups keep the standard section spacing.
+      218 |       expect([0, 4, 20, 24]).toContain(check.gap);
+      219 |       await panel.screenshot({ path: testInfo.outputPath(`category-${category}-${width}.png`) });
+        at /root/.paseo/worktrees/35heu0hy/feat-r11-sidepanel-polish/apps/extension/e2e/settings-redesign.spec.ts:216:30
+
+    attachment #2: screenshot (image/png) ──────────────────────────────────────────────────────────
+    ../../../../../../../tmp/r11-scope-before-results/settings-redesign-approved-settings-layout-320px/test-failed-2.png
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    attachment #3: screenshot (image/png) ──────────────────────────────────────────────────────────
+    ../../../../../../../tmp/r11-scope-before-results/settings-redesign-approved-settings-layout-320px/test-failed-3.png
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    attachment #4: screenshot (image/png) ──────────────────────────────────────────────────────────
+    ../../../../../../../tmp/r11-scope-before-results/settings-redesign-approved-settings-layout-320px/test-failed-1.png
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    Error Context: ../../../../../../../tmp/r11-scope-before-results/settings-redesign-approved-settings-layout-320px/error-context.md
+
+    attachment #6: trace (application/zip) ─────────────────────────────────────────────────────────
+    ../../../../../../../tmp/r11-scope-before-results/settings-redesign-approved-settings-layout-320px/trace.zip
+    Usage:
+
+        pnpm exec playwright show-trace ../../../../../../../tmp/r11-scope-before-results/settings-redesign-approved-settings-layout-320px/trace.zip
+
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+  2) e2e/settings-redesign.spec.ts:47:3 › approved settings layout 360px ───────────────────────────
+
+    Error: expect(received).toEqual(expected) // deep equality
+
+    - Expected  - 1
+    + Received  + 4
+
+    - Array []
+    + Array [
+    +   "wa-site-toggle",
+    +   "wa-set-scope-label",
+    + ]
+
+      214 |         };
+      215 |       });
+    > 216 |       expect(check.overflow).toEqual([]);
+          |                              ^
+      217 |       // Provider fields share one card; following groups keep the standard section spacing.
+      218 |       expect([0, 4, 20, 24]).toContain(check.gap);
+      219 |       await panel.screenshot({ path: testInfo.outputPath(`category-${category}-${width}.png`) });
+        at /root/.paseo/worktrees/35heu0hy/feat-r11-sidepanel-polish/apps/extension/e2e/settings-redesign.spec.ts:216:30
+
+    attachment #2: screenshot (image/png) ──────────────────────────────────────────────────────────
+    ../../../../../../../tmp/r11-scope-before-results/settings-redesign-approved-settings-layout-360px/test-failed-1.png
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    attachment #3: screenshot (image/png) ──────────────────────────────────────────────────────────
+    ../../../../../../../tmp/r11-scope-before-results/settings-redesign-approved-settings-layout-360px/test-failed-2.png
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    attachment #4: screenshot (image/png) ──────────────────────────────────────────────────────────
+    ../../../../../../../tmp/r11-scope-before-results/settings-redesign-approved-settings-layout-360px/test-failed-3.png
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    Error Context: ../../../../../../../tmp/r11-scope-before-results/settings-redesign-approved-settings-layout-360px/error-context.md
+
+    attachment #6: trace (application/zip) ─────────────────────────────────────────────────────────
+    ../../../../../../../tmp/r11-scope-before-results/settings-redesign-approved-settings-layout-360px/trace.zip
+    Usage:
+
+        pnpm exec playwright show-trace ../../../../../../../tmp/r11-scope-before-results/settings-redesign-approved-settings-layout-360px/trace.zip
+
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+  3) e2e/settings-redesign.spec.ts:224:1 › all category controls use group boxes; reviewed pages fit three widths 
+
+    Error: interaction at 320px
+
+    expect(received).toEqual(expected) // deep equality
+
+    - Expected  -  1
+    + Received  + 20
+
+    - Array []
+    + Array [
+    +   Object {
+    +     "category": "interaction",
+    +     "className": "wa-site-toggle",
+    +     "left": 297,
+    +     "right": 329,
+    +     "section": "shortcuts",
+    +     "text": "仅本站",
+    +     "width": 32,
+    +   },
+    +   Object {
+    +     "category": "interaction",
+    +     "className": "wa-set-scope-label",
+    +     "left": 295,
+    +     "right": 331,
+    +     "section": "shortcuts",
+    +     "text": "仅本站",
+    +     "width": 36,
+    +   },
+    + ]
+
+      384 |       expect(structure.ungrouped).toEqual([]);
+      385 |       expect(structure.legacyFields).toEqual([]);
+    > 386 |       expect(structure.overflow, `${key} at ${width}px`).toEqual([]);
+          |                                                          ^
+      387 |       if (key === "agent") {
+      388 |         // R11 folds the field help into the 说明 details bubble instead of an always
+      389 |         // visible .wa-set-field-help paragraph.
+        at /root/.paseo/worktrees/35heu0hy/feat-r11-sidepanel-polish/apps/extension/e2e/settings-redesign.spec.ts:386:58
+
+    attachment #3: screenshot (image/png) ──────────────────────────────────────────────────────────
+    ../../../../../../../tmp/r11-scope-before-results/settings-redesign-all-cate-52472-ewed-pages-fit-three-widths/test-failed-2.png
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    attachment #4: screenshot (image/png) ──────────────────────────────────────────────────────────
+    ../../../../../../../tmp/r11-scope-before-results/settings-redesign-all-cate-52472-ewed-pages-fit-three-widths/test-failed-3.png
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    attachment #5: screenshot (image/png) ──────────────────────────────────────────────────────────
+    ../../../../../../../tmp/r11-scope-before-results/settings-redesign-all-cate-52472-ewed-pages-fit-three-widths/test-failed-1.png
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    Error Context: ../../../../../../../tmp/r11-scope-before-results/settings-redesign-all-cate-52472-ewed-pages-fit-three-widths/error-context.md
+
+    attachment #7: trace (application/zip) ─────────────────────────────────────────────────────────
+    ../../../../../../../tmp/r11-scope-before-results/settings-redesign-all-cate-52472-ewed-pages-fit-three-widths/trace.zip
+    Usage:
+
+        pnpm exec playwright show-trace ../../../../../../../tmp/r11-scope-before-results/settings-redesign-all-cate-52472-ewed-pages-fit-three-widths/trace.zip
+
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+  4) e2e/settings.spec.ts:104:1 › keeps the complete settings flow aligned at options widths ───────
+
+    Error: expect(locator).toHaveScreenshot(expected) failed
+
+    Locator: getByRole('region', { name: '快捷键与标注' })
+      Expected an image 747px by 653px, received 747px by 796px. 10670 pixels (ratio 0.02 of all image pixels) are different.
+
+      Snapshot: settings-shortcuts-desktop.png
+
+    Call log:
+      - Expect "toHaveScreenshot(settings-shortcuts-desktop.png)" with timeout 12000ms
+        - verifying given screenshot expectation
+      - waiting for getByRole('region', { name: '快捷键与标注' })
+        - locator resolved to <section class="wa-settings-section" aria-labelledby="shortcuts-title" data-settings-section="shortcuts" data-settings-category="interaction">…</section>
+      - taking element screenshot
+        - disabled all CSS animations
+      - waiting for fonts to load...
+      - fonts loaded
+      - attempting scroll into view action
+        - waiting for element to be stable
+      - Expected an image 747px by 653px, received 747px by 796px. 10670 pixels (ratio 0.02 of all image pixels) are different.
+      - waiting 100ms before taking screenshot
+      - waiting for getByRole('region', { name: '快捷键与标注' })
+        - locator resolved to <section class="wa-settings-section" aria-labelledby="shortcuts-title" data-settings-section="shortcuts" data-settings-category="interaction">…</section>
+      - taking element screenshot
+        - disabled all CSS animations
+      - waiting for fonts to load...
+      - fonts loaded
+      - attempting scroll into view action
+        - waiting for element to be stable
+      - captured a stable screenshot
+      - Expected an image 747px by 653px, received 747px by 796px. 10670 pixels (ratio 0.02 of all image pixels) are different.
+
+
+       95 |   ] as const;
+       96 |   for (const [name, surface] of surfaces) {
+    >  97 |     await expect(surface).toHaveScreenshot(`settings-${name}-${suffix}.png`, {
+          |                           ^
+       98 |       animations: "disabled",
+       99 |       maxDiffPixelRatio: 0.002,
+      100 |     });
+        at expectSharedSettingsSnapshots (/root/.paseo/worktrees/35heu0hy/feat-r11-sidepanel-polish/apps/extension/e2e/settings.spec.ts:97:27)
+        at /root/.paseo/worktrees/35heu0hy/feat-r11-sidepanel-polish/apps/extension/e2e/settings.spec.ts:211:26
+
+    attachment #1: settings-shortcuts-desktop (image/png) ──────────────────────────────────────────
+    Expected: e2e/settings.spec.ts-snapshots/settings-shortcuts-desktop-linux.png
+    Received: ../../../../../../../tmp/r11-scope-before-results/settings-keeps-the-complet-ceb04-w-aligned-at-options-widths/settings-shortcuts-desktop-actual.png
+    Diff:     ../../../../../../../tmp/r11-scope-before-results/settings-keeps-the-complet-ceb04-w-aligned-at-options-widths/settings-shortcuts-desktop-diff.png
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    attachment #2: screenshot (image/png) ──────────────────────────────────────────────────────────
+    ../../../../../../../tmp/r11-scope-before-results/settings-keeps-the-complet-ceb04-w-aligned-at-options-widths/test-failed-2.png
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    attachment #3: screenshot (image/png) ──────────────────────────────────────────────────────────
+    ../../../../../../../tmp/r11-scope-before-results/settings-keeps-the-complet-ceb04-w-aligned-at-options-widths/test-failed-1.png
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    Error Context: ../../../../../../../tmp/r11-scope-before-results/settings-keeps-the-complet-ceb04-w-aligned-at-options-widths/error-context.md
+
+    attachment #5: trace (application/zip) ─────────────────────────────────────────────────────────
+    ../../../../../../../tmp/r11-scope-before-results/settings-keeps-the-complet-ceb04-w-aligned-at-options-widths/trace.zip
+    Usage:
+
+        pnpm exec playwright show-trace ../../../../../../../tmp/r11-scope-before-results/settings-keeps-the-complet-ceb04-w-aligned-at-options-widths/trace.zip
+
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+  5) e2e/settings.spec.ts:304:1 › keeps every settings section in the narrow side panel ────────────
+
+    Error: expect(locator).toHaveScreenshot(expected) failed
+
+    Locator: locator('.wa-set-scroll')
+      Expected an image 360px by 812px, received 360px by 816px. 8400 pixels (ratio 0.03 of all image pixels) are different.
+
+      Snapshot: settings-provider-narrow.png
+
+    Call log:
+      - Expect "toHaveScreenshot(settings-provider-narrow.png)" with timeout 12000ms
+        - verifying given screenshot expectation
+      - waiting for locator('.wa-set-scroll')
+        - locator resolved to <div class="wa-set-scroll">…</div>
+      - taking element screenshot
+        - disabled all CSS animations
+      - waiting for fonts to load...
+      - fonts loaded
+      - attempting scroll into view action
+        - waiting for element to be stable
+      - Expected an image 360px by 812px, received 360px by 816px. 8400 pixels (ratio 0.03 of all image pixels) are different.
+      - waiting 100ms before taking screenshot
+      - waiting for locator('.wa-set-scroll')
+        - locator resolved to <div class="wa-set-scroll">…</div>
+      - taking element screenshot
+        - disabled all CSS animations
+      - waiting for fonts to load...
+      - fonts loaded
+      - attempting scroll into view action
+        - waiting for element to be stable
+      - captured a stable screenshot
+      - Expected an image 360px by 812px, received 360px by 816px. 8400 pixels (ratio 0.03 of all image pixels) are different.
+
+
+      371 |           // Snapshot the fixed scroll viewport instead of the full-height region.
+      372 |           // Playwright cannot settle an element larger than its scrolling viewport.
+    > 373 |           await expect(sidepanel.locator(".wa-set-scroll")).toHaveScreenshot(
+          |                                                             ^
+      374 |             `settings-${snapshot}-narrow.png`,
+      375 |             {
+      376 |               animations: "disabled",
+        at /root/.paseo/worktrees/35heu0hy/feat-r11-sidepanel-polish/apps/extension/e2e/settings.spec.ts:373:61
+
+    attachment #2: settings-provider-narrow (image/png) ────────────────────────────────────────────
+    Expected: e2e/settings.spec.ts-snapshots/settings-provider-narrow-linux.png
+    Received: ../../../../../../../tmp/r11-scope-before-results/settings-keeps-every-setti-b868e-on-in-the-narrow-side-panel/settings-provider-narrow-actual.png
+    Diff:     ../../../../../../../tmp/r11-scope-before-results/settings-keeps-every-setti-b868e-on-in-the-narrow-side-panel/settings-provider-narrow-diff.png
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    attachment #3: screenshot (image/png) ──────────────────────────────────────────────────────────
+    ../../../../../../../tmp/r11-scope-before-results/settings-keeps-every-setti-b868e-on-in-the-narrow-side-panel/test-failed-2.png
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    attachment #4: screenshot (image/png) ──────────────────────────────────────────────────────────
+    ../../../../../../../tmp/r11-scope-before-results/settings-keeps-every-setti-b868e-on-in-the-narrow-side-panel/test-failed-1.png
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    Error Context: ../../../../../../../tmp/r11-scope-before-results/settings-keeps-every-setti-b868e-on-in-the-narrow-side-panel/error-context.md
+
+    attachment #6: trace (application/zip) ─────────────────────────────────────────────────────────
+    ../../../../../../../tmp/r11-scope-before-results/settings-keeps-every-setti-b868e-on-in-the-narrow-side-panel/trace.zip
+    Usage:
+
+        pnpm exec playwright show-trace ../../../../../../../tmp/r11-scope-before-results/settings-keeps-every-setti-b868e-on-in-the-narrow-side-panel/trace.zip
+
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+  5 failed
+    e2e/settings-redesign.spec.ts:47:3 › approved settings layout 320px ────────────────────────────
+    e2e/settings-redesign.spec.ts:47:3 › approved settings layout 360px ────────────────────────────
+    e2e/settings-redesign.spec.ts:224:1 › all category controls use group boxes; reviewed pages fit three widths 
+    e2e/settings.spec.ts:104:1 › keeps the complete settings flow aligned at options widths ────────
+    e2e/settings.spec.ts:304:1 › keeps every settings section in the narrow side panel ─────────────
+  1 passed (1.1m)
+undefined
+/root/.paseo/worktrees/35heu0hy/feat-r11-sidepanel-polish/apps/extension:
+ ERR_PNPM_RECURSIVE_EXEC_FIRST_FAIL  Command failed with exit code 1: playwright test e2e/settings-redesign.spec.ts e2e/settings.spec.ts --grep approved settings layout|all category controls|complete settings flow|keeps every settings section --output /tmp/r11-scope-before-results

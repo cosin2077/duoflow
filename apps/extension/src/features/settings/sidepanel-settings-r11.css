@@ -225,7 +225,6 @@
 .wa-settings-view.wa-settings-sidepanel .wa-provider-form .wa-set-field > .wa-secret-input {
   display: flex;
   min-width: 0;
-  overflow: hidden;
 }
 
 .wa-settings-view.wa-settings-sidepanel
@@ -515,7 +514,7 @@
 
 /* Sidepanel scope uses text, unlike the options page's pin icon. Never collapse
    the text into the legacy <=420px icon-only target. */
-.wa-settings-view.wa-settings-sidepanel .wa-set-body .wa-site-toggle:not(:disabled) {
+.wa-settings-view.wa-settings-sidepanel .wa-set-body .wa-site-toggle {
   flex: none;
   width: auto;
   max-width: none;
@@ -524,6 +523,8 @@
   margin: 0;
   padding: 0 var(--wa-sm);
   border-radius: var(--wa-radius-sm);
+  opacity: 1;
+  color: var(--wa-ink-soft);
 }
 .wa-settings-view.wa-settings-sidepanel .wa-set-body .wa-site-toggle .wa-set-scope-label {
   display: inline-flex;
@@ -532,6 +533,56 @@
 }
 .wa-settings-view.wa-settings-sidepanel .wa-set-body .wa-site-toggle.is-active::after {
   content: none;
+}
+
+/* Scope is a secondary text action, not another filled form control. Keep its
+   readable ink and full hit target while increasing emphasis only on interaction. */
+.wa-settings-view.wa-settings-sidepanel .wa-provider-form .wa-site-toggle:not(:disabled) {
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+  color: var(--wa-ink-soft);
+  font-size: var(--wa-font-xs);
+}
+.wa-settings-view.wa-settings-sidepanel
+  .wa-provider-form
+  .wa-site-toggle:is(:hover, :focus-visible) {
+  background: var(--wa-fill);
+  color: var(--wa-ink);
+}
+.wa-settings-view.wa-settings-sidepanel .wa-provider-form .wa-site-toggle.is-active {
+  color: var(--wa-accent);
+}
+.wa-settings-view.wa-settings-sidepanel .wa-provider-form .wa-set-field-actions {
+  justify-content: flex-end;
+  margin-inline-start: auto;
+}
+
+/* The shared field wrapper is positioned for a pin icon. The sidepanel has a
+   text action: let both real controls flow, and give them a second row when narrow. */
+.wa-settings-view.wa-settings-sidepanel .wa-set-body .wa-site-agent-control {
+  position: static;
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  min-width: 0;
+  max-width: 100%;
+}
+@media (max-width: 420px) {
+  .wa-settings-view.wa-settings-sidepanel
+    .wa-set-body
+    .wa-capability-row:has(> .wa-site-agent-control) {
+    flex-wrap: wrap;
+  }
+  .wa-settings-view.wa-settings-sidepanel
+    .wa-capability-row:has(> .wa-site-agent-control)
+    > .wa-capability-copy {
+    flex: 1 1 100%;
+  }
+  .wa-settings-view.wa-settings-sidepanel .wa-site-agent-control {
+    margin-inline-start: auto;
+  }
 }
 .wa-settings-view.wa-settings-sidepanel
   .wa-set-field-actions:has(> .wa-site-toggle:disabled):not(:has(> button:not(.wa-site-toggle))) {

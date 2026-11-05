@@ -4,6 +4,29 @@
 
 本轮已达到可复审状态，**尚未达到全部像素一致**。下列差异包含为保留真实功能而保留的内容，也包含仍可继续精修的视觉细节；没有把非零差分解释为只有数据差异。
 
+## 合并门禁补修（25e76c6 起）
+
+合并门禁指出的320/360设置溢出已在本 worktree 复现：交互页的`.wa-site-agent-control`仍沿用图标控件的行布局，文字版“仅本站”与开关一起挤到右边。现在控件组回到普通文档流，≤420px让说明占首行，开关和站点作用域在行内第二行靠右；没有使用overflow裁剪掩盖溢出，并移除了API Key外层原有overflow:hidden。禁用态保留真实disabled语义，不为未接回调的站点Agent设置制造行为。
+
+模型行的作用域改为透明背景、t2文字、无阴影的次要操作，右对齐；hover/focus加强底色和文字，active仍显示真实作用域状态。点击区域保持32px高；默认、hover、focus及亮暗三宽度文字对比度均有≥4.5的计算后颜色断言。新增交互行检查第二行位置、行/视口边界和≥24px控件尺寸，原模型作用域点击、Space及真实存储验证保留。
+
+只更新用户指定的两张Linux快照，没有改macOS或任何阈值：[新旧图](snapshot-review/)。`settings-shortcuts-desktop-linux.png`由747×653到747×796，原因是现有R11共享快捷操作从三列改为翻译/高亮/注释逐行显示，字段与Chrome快捷键入口均保留；`settings-provider-narrow-linux.png`由360×812到360×816，除R11分类条比旧稿少4px之外，内容已是单行协议、折叠搜索配置及四模板，不能只把差分归为高度。两张已逐张对照后重新生成，普通截图断言通过。
+
+**仍受本次快照范围限制的失败：**完整`settings.spec`通过前述两张后，继续在`settings-provider-narrow-scroll-1-linux.png`失败。它仍保存旧R9协议分段、搜索Key常驻、无四模板的布局，实际已是R11；同样812→816。用户本次明确“不改其他快照”，因此尚未更新这一张、没有跳过断言，也没有把settings.spec报告成全通过。已提出范围澄清；本节记录以实际授权和最终日志为准。原门禁结果表是此前轮次的记录，不能替代这次完整settings.spec结果。
+
+本次补修门禁（日志前缀`validation/scope-followup-`）：
+
+| 检查 | 本次结果 |
+| --- | --- |
+| settings-redesign | 6/6通过，包括320/360和三宽度category-fit |
+| settings.spec | 3/4通过；两张指定快照已通过；唯一失败为上文额外旧切片 |
+| sidepanel-narrow / r9-sidepanel / R11 visual / r4c-queue | 3/3、1/1、2/2、1/1通过 |
+| R11计算后对比度 / 站点作用域 | 2/2、1/1通过；扩展检查默认透明背景、t2字色、hover/focus AA和交互第二行边界 |
+| typecheck / 全仓测试 | 通过；扩展3477、contracts76、agent-core306、companion101、Server246、website2 |
+| Biome / style-tokens / button-names | 0 errors、96 warnings、9 infos；tokens通过（radii8/shadows5）；364 buttons、0 missing |
+
+final八页、三宽度浅暗和设置六分类均已重拍；模型页主对照图先把鼠标移出表单，避免打开菜单的坐标恰好悬停在API Key站点按钮上，将hover态误当默认态。hover/focus行为与对比度在独立真实设置测试中验证，未取消焦点规则。
+
 ## 独立复审后修正（598c3a2 起）
 
 四项按序单独提交：`a9b1ac8` P1-1 徽标 AA、`4ddbab4` P2-1 暗色辅助文字、`78f1d6c` P2-2 仅本站控件、`4e3c426` P2-3 ⌘↵插话/↵排队真实 e2e。徽标底色和圆角保持不变，小字改用 warning-ink-strong / success-ink。设置侧明确覆盖旧 success-ink→装饰绿的重映射。
