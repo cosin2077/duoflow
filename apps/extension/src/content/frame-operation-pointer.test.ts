@@ -1,0 +1,68 @@
+import { describe, expect, it } from "vitest";
+
+import { framePointerRectToParent } from "./frame-operation-pointer";
+
+describe("frame operation pointer coordinates", () => {
+  it("adds the iframe offset and border at native scale", () => {
+    expect(
+      framePointerRectToParent(
+        { left: 20, top: 30, width: 40, height: 10 },
+        { width: 300, height: 200 },
+        {
+          left: 100,
+          top: 50,
+          width: 304,
+          height: 204,
+          offsetWidth: 304,
+          offsetHeight: 204,
+          clientLeft: 2,
+          clientTop: 2,
+          clientWidth: 300,
+          clientHeight: 200,
+        },
+      ),
+    ).toEqual({ left: 122, top: 82, width: 40, height: 10 });
+  });
+
+  it("applies iframe CSS scaling to target offset and size", () => {
+    expect(
+      framePointerRectToParent(
+        { left: 20, top: 30, width: 40, height: 10 },
+        { width: 300, height: 200 },
+        {
+          left: 100,
+          top: 50,
+          width: 456,
+          height: 306,
+          offsetWidth: 304,
+          offsetHeight: 204,
+          clientLeft: 2,
+          clientTop: 2,
+          clientWidth: 300,
+          clientHeight: 200,
+        },
+      ),
+    ).toEqual({ left: 133, top: 98, width: 60, height: 15 });
+  });
+
+  it("rejects non-finite and zero-sized frame geometry", () => {
+    expect(
+      framePointerRectToParent(
+        { left: Number.NaN, top: 0, width: 10, height: 10 },
+        { width: 300, height: 200 },
+        {
+          left: 0,
+          top: 0,
+          width: 300,
+          height: 200,
+          offsetWidth: 300,
+          offsetHeight: 200,
+          clientLeft: 0,
+          clientTop: 0,
+          clientWidth: 300,
+          clientHeight: 200,
+        },
+      ),
+    ).toBeUndefined();
+  });
+});

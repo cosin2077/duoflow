@@ -410,6 +410,10 @@ test("draws the operation pointer in the target iframe document", async ({ exten
     button.setAttribute("data-click-count", "0");
     button.addEventListener("click", () => button.setAttribute("data-click-count", "1"));
   });
+  await extension.page.locator("iframe").evaluate((iframe) => {
+    iframe.style.transform = "translate(10px, 6px) scale(1.35)";
+    iframe.style.transformOrigin = "top left";
+  });
   await extension.page.screenshot({ path: "../../docs/reviews/operation-pointer-audit/iframe-before.png" });
   const frameUrl = await frame.locator("body").evaluate((body) => body.ownerDocument.location.href);
   providerServer.agentResponder = ({ prompt, messages }) => {
@@ -459,16 +463,56 @@ test("draws the operation pointer in the target iframe document", async ({ exten
         action: host.getAttribute("data-action"),
         phase: host.getAttribute("data-agent-phase"),
         cursor: host.shadowRoot?.querySelector<HTMLElement>(".wa-agent-operation-pointer__cursor")?.style.transform ?? "",
+        highlightCount: host.shadowRoot?.querySelector(".wa-agent-operation-pointer__highlight")?.childElementCount ?? 0,
       }))
     : null;
   const frameTarget = await frameButton.boundingBox();
+  const childTargetRect = await frameButton.evaluate((button) => {
+    const rect = button.getBoundingClientRect();
+    return { x: rect.x, y: rect.y, width: rect.width, height: rect.height };
+  });
+  const childViewport = await frame.locator("body").evaluate((body) => ({
+    width: body.ownerDocument.defaultView?.innerWidth ?? 0,
+    height: body.ownerDocument.defaultView?.innerHeight ?? 0,
+  }));
+  const iframeMetrics = await extension.page.locator("iframe").evaluate((frame) => {
+    const rect = frame.getBoundingClientRect();
+    return {
+      rect: { x: rect.x, y: rect.y, width: rect.width, height: rect.height },
+      offsetWidth: frame.offsetWidth,
+      offsetHeight: frame.offsetHeight,
+      clientLeft: frame.clientLeft,
+      clientTop: frame.clientTop,
+      clientWidth: frame.clientWidth,
+      clientHeight: frame.clientHeight,
+      bodyZoom: getComputedStyle(document.body).zoom,
+    };
+  });
   await extension.page.screenshot({ path: "../../docs/reviews/operation-pointer-audit/iframe-after.png" });
   await extension.page.screenshot({ path: "../../docs/reviews/operation-pointer-audit/iframe-full-page.png" });
   await writeFile(
     "../../docs/reviews/operation-pointer-audit/iframe-state.json",
-    `${JSON.stringify({ url: extension.page.url(), frameUrl, iframePointerCount, topPointerCount, topPointerState, frameTarget, clickCount: await frameButton.getAttribute("data-click-count") }, null, 2)}\n`,
+    `${JSON.stringify({ url: extension.page.url(), frameUrl, iframePointerCount, topPointerCount, topPointerState, frameTarget, childTargetRect, childViewport, iframeMetrics, clickCount: await frameButton.getAttribute("data-click-count") }, null, 2)}\n`,
   );
   expect(iframePointerCount).toBe(0);
+  expect(topPointerState).toMatchObject({ action: "点击", highlightCount: 1 });
+  expect(topPointerState?.cursor).toContain("translate3d(");
+  const cursorMatch = topPointerState?.cursor.match(/translate3d\(([-\d.]+)px,\s*([-\d.]+)px/u);
+  expect(cursorMatch).toBeTruthy();
+  const frameScaleX = iframeMetrics.rect.width / iframeMetrics.offsetWidth;
+  const frameScaleY = iframeMetrics.rect.height / iframeMetrics.offsetHeight;
+  const contentScaleX = (iframeMetrics.clientWidth * frameScaleX) / childViewport.width;
+  const contentScaleY = (iframeMetrics.clientHeight * frameScaleY) / childViewport.height;
+  const expectedCenterX =
+    iframeMetrics.rect.x +
+    iframeMetrics.clientLeft * frameScaleX +
+    (childTargetRect.x + childTargetRect.width / 2) * contentScaleX;
+  const expectedCenterY =
+    iframeMetrics.rect.y +
+    iframeMetrics.clientTop * frameScaleY +
+    (childTargetRect.y + childTargetRect.height / 2) * contentScaleY;
+  expect(Math.abs(Number(cursorMatch?.[1]) + 5 - expectedCenterX)).toBeLessThan(1);
+  expect(Math.abs(Number(cursorMatch?.[2]) + 3 - expectedCenterY)).toBeLessThan(1);
   expect(runId).toBeTruthy();
   providerServer.agentResponder = undefined;
 });

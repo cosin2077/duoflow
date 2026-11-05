@@ -65,6 +65,13 @@ interface ClickOutcome {
   message?: string;
 }
 
+export interface FrameOperationPointerAction {
+  action: string;
+  rect: { left: number; top: number; width: number; height: number };
+  viewportWidth: number;
+  viewportHeight: number;
+}
+
 function clickEffectSignature(element: Element): string {
   const stateful = element as Element & {
     value?: unknown;
@@ -472,10 +479,13 @@ export class ContentPageExecutor {
     canPause: false,
   };
   private operationPointerActions: Parameters<OperationPointerSessionSource["update"]>[1] = {};
+  private frameOperationPointerTimer: ReturnType<typeof setTimeout> | undefined;
+  private readonly relayFrameOperationPointer: ((action: FrameOperationPointerAction) => void) | undefined;
   readonly operationPointerSource: OperationPointerSessionSource = {
     update: (activity, actions) => {
       this.operationPointerActivity = { ...activity };
       this.operationPointerActions = actions;
+      if (activity.active) this.clearFrameOperationPointerTimer();
       this.getOperationPointer()?.setAgentActivity(this.operationPointerActivity);
     },
     clear: () => {
@@ -505,8 +515,10 @@ export class ContentPageExecutor {
       retryPageAnnotation?: PageAnnotationRetryHandler;
       mutatePageAnnotations?: PageAnnotationMutationHandler;
       refreshPageAnnotation?: PageAnnotationRefreshHandler;
+      relayFrameOperationPointer?: (action: FrameOperationPointerAction) => void;
     } = {},
   ) {
+    this.relayFrameOperationPointer = options.relayFrameOperationPointer;
     this.pageAnnotationRenderer = new PageAnnotationRenderer(
       options.retryPageAnnotation
         ? async (record) => {
@@ -560,6 +572,7 @@ export class ContentPageExecutor {
     this.pageResourceLeases.clear();
     this.pendingUploadTargets.clear();
     this.pageContent.dispose();
+    this.clearFrameOperationPointerTimer();
     this.operationPointer?.dispose();
     this.operationPointer = undefined;
     this.skillRecording?.dispose();
@@ -569,6 +582,7 @@ export class ContentPageExecutor {
   setOperationPointerEnabled(enabled: boolean): void {
     this.operationPointerEnabled = enabled;
     if (!enabled) {
+      this.clearFrameOperationPointerTimer();
       this.operationPointer?.setEnabled(false);
       return;
     }
@@ -588,6 +602,42 @@ export class ContentPageExecutor {
   initializeOperationPointer(): void {
     const pointer = this.getOperationPointer();
     pointer?.initialize();
+  }
+
+  showOperationPointerFromFrame(
+    rect: FrameOperationPointerAction["rect"],
+    action: string,
+  ): boolean {
+    const pointer = this.getOperationPointer();
+    if (!pointer) return false;
+    const ownRunActive = this.operationPointerActivity.active;
+    pointer.setAgentActivity(
+      ownRunActive
+        ? this.operationPointerActivity
+        : {
+            phase: "tool",
+            surface: "main",
+            label: `Agent · 执行工具 · ${action}`,
+            active: true,
+            canPause: false,
+          },
+    );
+    const shown = pointer.showForRect(rect, action);
+    if (!shown || ownRunActive) return shown;
+    this.clearFrameOperationPointerTimer();
+    this.frameOperationPointerTimer = setTimeout(() => {
+      this.frameOperationPointerTimer = undefined;
+      if (this.operationPointer !== pointer) return;
+      pointer.setAgentActivity(this.operationPointerActivity);
+      pointer.hideNow();
+    }, 4_000);
+    return true;
+  }
+
+  private clearFrameOperationPointerTimer(): void {
+    if (this.frameOperationPointerTimer === undefined) return;
+    clearTimeout(this.frameOperationPointerTimer);
+    this.frameOperationPointerTimer = undefined;
   }
 
   setTrajectoryObservers(observers: typeof this.trajectoryObservers): void {
@@ -621,6 +671,19 @@ export class ContentPageExecutor {
   }
 
   private showOperationPointer(element: Element, action: string, pulse = false): void {
+    if (!this.operationPointerEnabled) {
+      const rect = element.getBoundingClientRect();
+      const view = this.document.defaultView;
+      if (rect.width > 0 && rect.height > 0 && view) {
+        this.relayFrameOperationPointer?.({
+          action,
+          rect: { left: rect.left, top: rect.top, width: rect.width, height: rect.height },
+          viewportWidth: view.innerWidth,
+          viewportHeight: view.innerHeight,
+        });
+      }
+      return;
+    }
     const pointer = this.getOperationPointer();
     if (pointer?.showForElement(element, action) && pulse) pointer.pulse();
   }
@@ -1333,7 +1396,8 @@ export class ContentPageExecutor {
     const source = this.resolve(command.sourceIndex, command.revision);
     if (command.targetIndex !== undefined) {
       const target = this.resolve(command.targetIndex, command.revision);
-      this.operationPointer?.highlightElement(target, "拖拽");
+      if (this.operationPointer) this.operationPointer.highlightElement(target, "拖拽");
+      else this.showOperationPointer(target, "拖拽");
       dragElement(source, target, command.mode);
       return;
     }
@@ -1343,7 +1407,8 @@ export class ContentPageExecutor {
       bounds.top + bounds.height / 2 + command.deltaY,
     );
     if (!target) throw new PageControlError("NOT_FOUND", "The drag destination is unavailable");
-    this.operationPointer?.highlightElement(target, "拖拽");
+    if (this.operationPointer) this.operationPointer.highlightElement(target, "拖拽");
+    else this.showOperationPointer(target, "拖拽");
     dragElement(source, target, command.mode);
   }
 
@@ -1368,9 +1433,13 @@ export class ContentPageExecutor {
       throw new PageControlError("STALE_TARGET", "审批后坐标命中目标已变化，请重新截图并重试");
     }
     const pointer = this.getOperationPointer();
-    pointer?.moveTo(clientX, clientY);
-    pointer?.highlightElement(target, "点击");
-    pointer?.pulse();
+    if (pointer) {
+      pointer.moveTo(clientX, clientY);
+      pointer.highlightElement(target, "点击");
+      pointer.pulse();
+    } else {
+      this.showOperationPointer(target, "点击", true);
+    }
     const originalLink = target.closest("a[href]") as HTMLAnchorElement | null;
     const originalHref = originalLink?.href ?? "";
     try {

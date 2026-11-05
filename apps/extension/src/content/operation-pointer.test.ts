@@ -471,12 +471,31 @@ describe("Agent operation pointer", () => {
     expect(document.getElementById("webassist-agent-pointer-style")).toBeNull();
   });
 
+  it("shows a translated frame rectangle and centers the pointer on it", () => {
+    const pointer = createAgentOperationPointer({ document, window, reducedMotion: true });
+    pointer.setAgentActivity({ phase: "tool", label: "Agent · 执行工具", active: true, canPause: false });
+    expect(pointer.showForRect({ left: 240, top: 160, width: 120, height: 60 }, "点击")).toBe(true);
+    expect(pointer.root.dataset.action).toBe("点击");
+    expect(
+      pointer.root.shadowRoot?.querySelector<HTMLElement>(".wa-agent-operation-pointer__cursor")?.style.transform,
+    ).toContain("translate3d(295px, 187px");
+    const marker = pointer.root.shadowRoot?.querySelector<HTMLElement>(
+      ".wa-agent-operation-pointer__highlight-rect",
+    );
+    expect(marker?.style.left).toBe("240px");
+    expect(marker?.style.top).toBe("160px");
+    pointer.dispose();
+  });
+
   it("marks a page scroll and clears the previous target highlight without moving the viewport cursor", () => {
     document.body.innerHTML = '<button id="target">Target</button>';
     const target = document.querySelector("#target");
     if (!(target instanceof HTMLButtonElement)) throw new Error("target missing");
-    vi.spyOn(target, "getBoundingClientRect").mockReturnValue(new DOMRect(120, 180, 100, 40));
-    vi.spyOn(target, "getClientRects").mockReturnValue({ length: 1, item: () => new DOMRect(120, 180, 100, 40) } as DOMRectList);
+    const rect = new DOMRect(120, 180, 100, 40);
+    vi.spyOn(target, "getBoundingClientRect").mockReturnValue(rect);
+    vi.spyOn(target, "getClientRects").mockReturnValue(
+      Object.assign([rect], { item: (index: number) => (index === 0 ? rect : null) }) as DOMRectList,
+    );
     const pointer = createAgentOperationPointer({ document, window, reducedMotion: true });
     try {
       pointer.setAgentActivity({ phase: "tool", label: "Agent · 执行工具", active: true, canPause: true });
