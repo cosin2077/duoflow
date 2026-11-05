@@ -688,6 +688,7 @@ describe("complete browser Agent tools", () => {
       files: [{ name: "notes.txt", content: "hello" }, { name: "empty.csv" }],
     });
     await execute(registry, "scroll", { idx: 8, revision: 9, direction: "down" });
+    await expect(execute(registry, "scroll", { idx: 8, revision: 9 })).rejects.toThrow();
     await execute(registry, "scroll", { direction: "down" });
 
     const commands = send.mock.calls.map(([, command]) => command);

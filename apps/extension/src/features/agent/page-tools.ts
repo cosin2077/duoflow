@@ -1369,7 +1369,7 @@ export function registerPageTools(
     .register(
       defineTool(
         "scroll",
-        "滚动页面，或指定 idx 将快照元素滚动到视口内并指向目标；有 idx 时优先滚动该元素",
+        "滚动页面或指定 idx 的快照元素；direction 始终必填，有 idx 时优先滚动该元素并指向目标中心",
         objectParameters(
           {
             idx: { type: "integer", minimum: 1 },
