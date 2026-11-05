@@ -1,21 +1,23 @@
 {
-  "action": "输入",
+  "action": "点击",
   "phase": "streaming",
   "highlightCount": 1,
   "scrollY": 720,
+  "internalScrollTop": 161,
   "target": {
     "x": 8,
-    "y": -665,
-    "width": 1264,
-    "height": 18
+    "y": -551,
+    "width": 84.171875,
+    "height": 21
   },
-  "cursor": "translate3d(635px, 61px, 0px)",
-  "pointerTargetGap": 720,
+  "cursor": "translate3d(45.09px, 176.5px, 0px)",
+  "pointerTargetGap": 720.0000000114611,
   "performance": {
     "longTasks": [
-      389
+      329,
+      56
     ],
     "maxFrameGap": 50,
-    "frames": 131
+    "frames": 253
   }
 }

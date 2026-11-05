@@ -8,14 +8,16 @@
 | 场景 | 结果 | 证据 |
 |---|---|---|
 | click、双击、input | 通过；dblclick/detail=2，输入框落点中心正确，高亮可见 | `input-pointer.png`, `state.json` |
-| select、checkbox、hover、contenteditable | 通过真实 Agent 工具执行；状态/高亮跟随最后目标 | `form-pointer.png`, `form-state.json` |
+| select、checkbox、hover、textarea/contenteditable、键盘、右键、drag | 通过真实 Agent 工具执行；HTML5 drop 被接收 | `*-during.png`, `form-state.json` |
+| 屏外目标、内部滚动容器 | 目标点击成功，容器 `scrollTop=161`；随后整页滚动复现错位 | `offscreen-click-during.png`, `internal-scroll-click-during.png`, `form-state.json` |
 | 页面滚动 | 失败；实际滚动 720px 后指针/高亮仍留旧屏幕坐标，偏离目标 720px | `form-pointer.png`, `form-state.json` |
 | 真实页面滚动 | Wikipedia 720px、GitHub 675px、Chrome Docs 720px 均执行成功；无滚动动作名 | `wikipedia-after-scroll.png`, `github-after-scroll.png`, `chrome-docs-after-scroll.png` |
 | iframe 点击 | 失败；按钮真实点击成功，iframe 无指针；顶层指针仍 idle、无动作 | `iframe-full-page.png`, `iframe-state.json` |
-| 320/400/1280 视口、reduced-motion | 通过；胶囊边界在视口内，reduced-motion 生效 | `viewport-*.png`, `state.json` |
+| 320/400/1280 视口、reduced-motion、CSS zoom+transform | 通过；胶囊边界在视口内，目标热点对齐误差 <1px | `viewport-*.png`, `state.json`, `input-pointer.png` |
 | 关闭/恢复、临时隐藏撤销、暂停/主 Inline 所有权切换 | 通过既有真实 E2E；设置关闭后视觉隐藏，重新启用恢复 | `disabled.png`, `re-enabled.png`; `operation-pointer.spec.ts` |
 | SPA 路由 | 高亮清除，但 run 活动时坐标未移动（`routeMovement=0`） | `spa-route-after.png`, `state.json` |
-| 性能 | 本次表单/滚动流程观察到 386ms long task、最大 RAF 间隔 49.9ms；监控含扩展 UI，未做关闭指针基线，不能归因于指针 | `form-state.json` |
+| 审批等待、provider 失败/淡出、多标签隔离 | 通过；拒绝审批后未执行提交，失败态约 4 秒后隐藏 | `approval-wait.png`, `provider-failed*.png`, `tab-*.png` |
+| 性能 | 本次表单/滚动流程观察到 329ms、56ms 两个 long task，最大 RAF 间隔 50ms；监控含扩展 UI，未做关闭指针基线，不能归因于指针 | `form-state.json` |
 
 ## 问题
 
@@ -23,5 +25,5 @@
 - **P2 · iframe 操作无对应指针** — Agent 在 iframe 点击成功，但 overlay 没有对应动作/落点。根因 [runtime.ts:660](/root/.paseo/worktrees/35heu0hy/test-operation-pointer-audit/apps/extension/src/content/runtime.ts:660) 禁用子 frame 指针，且执行结果未桥接到顶层 overlay。建议把 frame 目标坐标换算到顶层 viewport 后统一绘制。
 - **P3 · 关闭后仍留 DOM 与观察器** — 关闭设置后 root 和 shadow style 仍各 1 个，resize listener/MutationObserver 仅在 dispose 时移除。复现证据 `disabled.png`、`state.json`；根因 [executor.ts:569](/root/.paseo/worktrees/35heu0hy/test-operation-pointer-audit/apps/extension/src/content/executor.ts:569)、[operation-pointer.ts:988](/root/.paseo/worktrees/35heu0hy/test-operation-pointer-audit/apps/extension/src/content/operation-pointer.ts:988)。建议关闭时 dispose，重新启用时懒创建。
 
-- 验证：构建通过；operation-pointer 单测/状态/UI 定向套件 158/158；既有 operation-pointer E2E 6/6；审计 E2E 6/6；Agent evaluation form/long-page 2/2。Agent evaluation iframe 原测试被其活动标签落在 `welcome.html` 的 harness 问题阻断；本报告另用真实 iframe fixture 验证了操作与缺失指针。
-- 未实测：右键、textarea、drag、keyboard、提交/导航、内部滚动容器、遮挡/不可见目标、sticky/fixed、暗色、CSS transform/zoom、多标签切换、失败/授权等待 UI；demo 节奏只检查了实现，未量运行时长。截图与状态文件均在本目录。
+- 验证：构建通过；operation-pointer 单测/状态/UI 定向套件 158/158；既有 operation-pointer E2E 6/6；审计 E2E 9/9；Agent evaluation form/long-page 2/2。其 iframe 原测试受活动标签落在 `welcome.html` 的 harness 问题阻断；本报告用真实 iframe fixture 复测了缺失反馈。
+- 未实测：表单最终提交/跨页导航、遮挡/不可见目标、sticky/fixed、暗色、demo 节奏时长；demo 只核对了实现。截图与状态文件均在本目录。

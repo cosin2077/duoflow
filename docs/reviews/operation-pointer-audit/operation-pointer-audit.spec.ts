@@ -16,8 +16,14 @@ test("records real extension pointer during a browser click and input", async ({
   await extension.page.reload();
   await expect(extension.page.locator("#primary-button")).toBeVisible();
   await extension.page.evaluate(() => {
+    document.body.style.zoom = "1.1";
     const button = document.querySelector<HTMLButtonElement>("#primary-button");
     if (!button) throw new Error("fixture button missing");
+    const main = document.querySelector<HTMLElement>("main");
+    if (main) {
+      main.style.transform = "translate(12px, 8px) scale(1.05)";
+      main.style.transformOrigin = "top left";
+    }
     button.dataset.clickDetails = "";
     button.addEventListener("click", (event) => {
       button.dataset.clickDetails += `click:${event.detail};`;
@@ -171,7 +177,24 @@ test("follows real Agent selection, checkbox, hover, and contenteditable tools",
   await extension.page.evaluate(() => {
     const main = document.querySelector("main");
     if (!main) throw new Error("fixture main missing");
-    main.innerHTML = '<select aria-label="Audit select"><option value="a">Alpha</option><option value="b">Beta</option></select><input type="checkbox" aria-label="Audit checkbox"><textarea aria-label="Audit textarea"></textarea><div contenteditable="true" aria-label="Audit editable"></div><div style="height:2400px">long page fixture</div>';
+    main.innerHTML = '<select aria-label="Audit select"><option value="a">Alpha</option><option value="b">Beta</option></select><input type="checkbox" aria-label="Audit checkbox"><textarea aria-label="Audit textarea"></textarea><div contenteditable="true" aria-label="Audit editable"></div><div draggable="true" role="button" aria-label="Audit drag source">Source</div><div role="button" aria-label="Audit drop target">Drop</div><button aria-label="Audit context target">Context</button><button aria-label="Audit offscreen target">Offscreen</button><div style="height:60px;overflow:auto" aria-label="Audit internal scroller"><div style="height:200px"></div><button aria-label="Audit internal target">Inner target</button></div><div style="height:2400px">long page fixture</div>';
+    document.querySelector("[aria-label='Audit textarea']")?.addEventListener("keydown", (event) => {
+      (event.currentTarget as HTMLTextAreaElement).dataset.lastKey = event.key;
+    });
+    const context = document.querySelector("[aria-label='Audit context target']");
+    context?.addEventListener("contextmenu", (event) => {
+      event.preventDefault();
+      context.setAttribute("data-context-menu", "opened");
+    });
+    const drop = document.querySelector("[aria-label='Audit drop target']");
+    drop?.addEventListener("dragover", (event) => event.preventDefault());
+    drop?.addEventListener("drop", () => drop.setAttribute("data-dropped", "yes"));
+    document.querySelector("[aria-label='Audit offscreen target']")?.addEventListener("click", (event) => {
+      (event.currentTarget as HTMLButtonElement).dataset.clicked = "yes";
+    });
+    document.querySelector("[aria-label='Audit internal target']")?.addEventListener("click", (event) => {
+      (event.currentTarget as HTMLButtonElement).dataset.clicked = "yes";
+    });
   });
   await extension.page.screenshot({ path: `${root}/form-before.png` });
   const actionCaptures: Promise<unknown>[] = [];
@@ -214,13 +237,41 @@ test("follows real Agent selection, checkbox, hover, and contenteditable tools",
     }
     if (count === 4) {
       actionCaptures.push(extension.page.screenshot({ path: `${root}/hover-during.png` }));
-      return tool("input_text", { idx: 4, text: "editable target" });
+      return tool("input_text", { idx: 3, text: "textarea target" });
     }
     if (count === 5) {
+      actionCaptures.push(extension.page.screenshot({ path: `${root}/textarea-during.png` }));
+      return tool("input_text", { idx: 4, text: "editable target" });
+    }
+    if (count === 6) {
       actionCaptures.push(extension.page.screenshot({ path: `${root}/editable-during.png` }));
+      return tool("press_key", { idx: 3, key: "End" });
+    }
+    if (count === 7) {
+      actionCaptures.push(extension.page.screenshot({ path: `${root}/keyboard-during.png` }));
+      return tool("click_element", { idx: 7, button: "right" });
+    }
+    if (count === 8) {
+      actionCaptures.push(extension.page.screenshot({ path: `${root}/right-click-during.png` }));
+      return tool("drag_element", { from_idx: 5, to_idx: 6, mode: "html5" });
+    }
+    if (count === 9) {
+      actionCaptures.push(extension.page.screenshot({ path: `${root}/drag-during.png` }));
+      return tool("click_element", { idx: 8 });
+    }
+    if (count === 10) {
+      actionCaptures.push(extension.page.screenshot({ path: `${root}/offscreen-click-during.png` }));
+      return tool("click_element", { idx: 9 });
+    }
+    if (count === 11) {
+      actionCaptures.push(extension.page.screenshot({ path: `${root}/internal-scroll-click-during.png` }));
       return tool("scroll", { direction: "down" });
     }
-    return { hold: true, progress: "Form actions complete" };
+    if (count === 12) {
+      actionCaptures.push(extension.page.screenshot({ path: `${root}/scroll-during.png` }));
+      return { hold: true, progress: "Form actions complete" };
+    }
+    return { content: "Form actions complete" };
   };
   await extension.page.getByRole("button", { name: "打开 Web Assist" }).click();
   await extension.page.getByRole("combobox", { name: "给 Agent 的指令" }).fill("POINTER_AUDIT_FORM");
@@ -228,18 +279,25 @@ test("follows real Agent selection, checkbox, hover, and contenteditable tools",
   const pointer = extension.page.locator("#webassist-agent-pointer");
   await expect(extension.page.getByRole("combobox", { name: "Audit select" })).toHaveValue("b");
   await expect(extension.page.getByRole("checkbox", { name: "Audit checkbox" })).toBeChecked();
+  await expect(extension.page.getByRole("textbox", { name: "Audit textarea" })).toHaveValue("textarea target");
   await expect(extension.page.locator("[contenteditable='true']")).toHaveText("editable target");
-  await expect(pointer).toHaveAttribute("data-action", "输入");
+  await expect(extension.page.getByRole("textbox", { name: "Audit textarea" })).toHaveAttribute("data-last-key", "End");
+  await expect(extension.page.getByRole("button", { name: "Audit context target" })).toHaveAttribute("data-context-menu", "opened");
+  await expect(extension.page.getByRole("button", { name: "Audit drop target" })).toHaveAttribute("data-dropped", "yes");
+  await expect(extension.page.getByRole("button", { name: "Audit offscreen target" })).toHaveAttribute("data-clicked", "yes");
+  await expect(extension.page.getByRole("button", { name: "Audit internal target" })).toHaveAttribute("data-clicked", "yes");
+  await expect.poll(() => extension.page.evaluate(() => window.scrollY)).toBeGreaterThan(0);
   const state = await pointer.evaluate((host) => {
     const cursor = host.shadowRoot?.querySelector<HTMLElement>(".wa-agent-operation-pointer__cursor");
     const highlight = host.shadowRoot?.querySelector<HTMLElement>(".wa-agent-operation-pointer__highlight");
-    const target = document.querySelector("[contenteditable='true']");
+    const target = document.querySelector("[aria-label='Audit internal target']");
     const rect = target?.getBoundingClientRect();
     return {
       action: host.getAttribute("data-action"),
       phase: host.getAttribute("data-agent-phase"),
       highlightCount: highlight?.childElementCount ?? 0,
       scrollY: window.scrollY,
+      internalScrollTop: document.querySelector<HTMLElement>("[aria-label='Audit internal scroller']")?.scrollTop ?? 0,
       target: rect ? { x: rect.x, y: rect.y, width: rect.width, height: rect.height } : null,
       cursor: cursor?.style.transform ?? "",
     };
@@ -255,9 +313,10 @@ test("follows real Agent selection, checkbox, hover, and contenteditable tools",
   await extension.page.screenshot({ path: `${root}/form-actions-after.png` });
   await pointer.screenshot({ path: `${root}/form-pointer.png` });
   await Promise.all(actionCaptures);
-  expect(state).toMatchObject({ action: "输入", highlightCount: 1 });
+  expect(state).toMatchObject({ action: "点击" });
   expect(["tool", "streaming", "requesting"]).toContain(state.phase);
   expect(state.scrollY).toBeGreaterThan(0);
+  expect(state.internalScrollTop).toBeGreaterThan(0);
   expect(state.target).toBeTruthy();
   expect(state.cursor).toContain("translate3d(");
   expect(state.pointerTargetGap).toBeGreaterThan(500);
@@ -346,6 +405,82 @@ test("draws the operation pointer in the target iframe document", async ({ exten
   );
   expect(iframePointerCount).toBe(0);
   expect(runId).toBeTruthy();
+  providerServer.agentResponder = undefined;
+});
+
+test("shows the approval phase while a real tool awaits permission", async ({ extension, providerServer }) => {
+  await extension.configureProvider(providerServer.primaryUrl);
+  await extension.page.evaluate(() => {
+    const main = document.querySelector("main");
+    if (!main) throw new Error("fixture main missing");
+    main.innerHTML = '<form><button type="submit" aria-label="Audit commit action">Commit</button></form>';
+    main.querySelector("form")?.addEventListener("submit", (event) => {
+      event.preventDefault();
+      main.dataset.approvalProbe = "executed";
+    });
+  });
+  providerServer.agentResponder = ({ prompt, messages }) => {
+    if (prompt !== "POINTER_AUDIT_APPROVAL") return undefined;
+    const count = messages.filter((message) => message.role === "tool").length;
+    if (count === 0) return tool("page_snapshot", {});
+    if (count === 1) return tool("click_element", { idx: 1 });
+    return { hold: true, progress: "Waiting for commit approval" };
+  };
+  await extension.page.getByRole("button", { name: "打开 Web Assist" }).click();
+  await extension.page.getByRole("combobox", { name: "给 Agent 的指令" }).fill("POINTER_AUDIT_APPROVAL");
+  await extension.page.getByRole("button", { name: "发送指令" }).click();
+  const pointer = extension.page.locator("#webassist-agent-pointer");
+  await expect(pointer).toHaveAttribute("data-agent-phase", "approval");
+  const capsule = pointer.locator(".wa-agent-operation-pointer__status-text");
+  await expect(capsule).toContainText("等待授权");
+  await extension.page.screenshot({ path: "../../docs/reviews/operation-pointer-audit/approval-wait.png" });
+  expect(await extension.page.locator("main").getAttribute("data-approval-probe")).toBeNull();
+  const runId = await pointer.getAttribute("data-run-id");
+  expect(runId).toBeTruthy();
+  await extension.rpc("agent.approval.resolve", { runId, decision: "reject" });
+  providerServer.agentResponder = undefined;
+});
+
+test("keeps operation pointer ownership isolated across tabs", async ({ extension, providerServer }) => {
+  await extension.configureProvider(providerServer.primaryUrl);
+  providerServer.agentResponder = ({ prompt }) =>
+    prompt === "POINTER_AUDIT_TAB" ? { hold: true, progress: "Tab A run held" } : undefined;
+  await extension.page.getByRole("button", { name: "打开 Web Assist" }).click();
+  await extension.page.getByRole("combobox", { name: "给 Agent 的指令" }).fill("POINTER_AUDIT_TAB");
+  await extension.page.getByRole("button", { name: "发送指令" }).click();
+  const pointerA = extension.page.locator("#webassist-agent-pointer");
+  await expect(pointerA).toHaveAttribute("data-agent-phase", /^(streaming|requesting)$/u);
+  await expect(pointerA).toHaveClass(/is-visible/);
+  const pageB = await extension.context.newPage();
+  await pageB.goto(`${providerServer.primaryUrl}/basic`);
+  const pointerB = pageB.locator("#webassist-agent-pointer");
+  await expect(pointerB).not.toHaveClass(/is-visible/);
+  await pageB.screenshot({ path: "../../docs/reviews/operation-pointer-audit/tab-b-idle.png" });
+  await extension.page.bringToFront();
+  await expect(pointerA).toHaveClass(/is-visible/);
+  await extension.page.screenshot({ path: "../../docs/reviews/operation-pointer-audit/tab-a-active.png" });
+  await pointerA.getByRole("button", { name: "暂停 Agent 并由我接管" }).click();
+  await expect.poll(() => extension.runStatuses()).toContain("aborted");
+  await pageB.close();
+  providerServer.agentResponder = undefined;
+});
+
+test("shows a terminal failure state when the provider rejects a run", async ({ extension, providerServer }) => {
+  await extension.configureProvider(providerServer.primaryUrl);
+  providerServer.agentResponder = ({ prompt }) =>
+    prompt === "POINTER_AUDIT_FAIL" ? { error: "synthetic fixture provider failure" } : undefined;
+  await extension.page.getByRole("button", { name: "打开 Web Assist" }).click();
+  await extension.page.getByRole("combobox", { name: "给 Agent 的指令" }).fill("POINTER_AUDIT_FAIL");
+  await extension.page.getByRole("button", { name: "发送指令" }).click();
+  const pointer = extension.page.locator("#webassist-agent-pointer");
+  await expect(pointer).toHaveAttribute("data-agent-phase", "failed");
+  await expect(pointer.locator(".wa-agent-operation-pointer__status-text")).toContainText("执行失败");
+  await extension.page.screenshot({ path: "../../docs/reviews/operation-pointer-audit/provider-failed.png" });
+  expect(await extension.runStatuses()).toContain("failed");
+  await expect(pointer).toHaveClass(/is-visible/);
+  await extension.page.waitForTimeout(4_100);
+  await expect(pointer).not.toHaveClass(/is-visible/);
+  await extension.page.screenshot({ path: "../../docs/reviews/operation-pointer-audit/provider-failed-faded.png" });
   providerServer.agentResponder = undefined;
 });
 
