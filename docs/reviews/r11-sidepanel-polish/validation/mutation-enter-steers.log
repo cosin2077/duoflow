@@ -1,0 +1,60 @@
+
+Running 1 test using 1 worker
+
+(node:1162010) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+  ✘  1 e2e/r11-sidepanel-behavior.spec.ts:9:1 › R11 Meta+Enter steers the real active run while Enter persists a queued instruction (15.5s)
+
+
+  1) e2e/r11-sidepanel-behavior.spec.ts:9:1 › R11 Meta+Enter steers the real active run while Enter persists a queued instruction 
+
+    Error: expect(locator).toHaveCount(expected) failed
+
+    Locator:  getByRole('region', { name: '排队中的指令' }).getByRole('listitem')
+    Expected: 1
+    Received: 0
+    Timeout:  12000ms
+
+    Call log:
+      - Expect "toHaveCount" with timeout 12000ms
+      - waiting for getByRole('region', { name: '排队中的指令' }).getByRole('listitem')
+        28 × locator resolved to 0 elements
+           - unexpected value "0"
+
+
+      68 |   await input.fill("随后整理必填项");
+      69 |   await input.press("Enter");
+    > 70 |   await expect(queue.getByRole("listitem")).toHaveCount(1);
+         |                                             ^
+      71 |   await expect(queue).toContainText("随后整理必填项");
+      72 |   await expect(input).toHaveValue("");
+      73 |   await expect.poll(readResponses).toEqual([
+        at /root/.paseo/worktrees/35heu0hy/feat-r11-sidepanel-polish/apps/extension/e2e/r11-sidepanel-behavior.spec.ts:70:45
+
+    attachment #1: screenshot (image/png) ──────────────────────────────────────────────────────────
+    test-results/r11-sidepanel-behavior-R11-3a7c5-rsists-a-queued-instruction/test-failed-1.png
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    attachment #2: screenshot (image/png) ──────────────────────────────────────────────────────────
+    test-results/r11-sidepanel-behavior-R11-3a7c5-rsists-a-queued-instruction/test-failed-2.png
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    attachment #3: screenshot (image/png) ──────────────────────────────────────────────────────────
+    test-results/r11-sidepanel-behavior-R11-3a7c5-rsists-a-queued-instruction/test-failed-3.png
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    Error Context: test-results/r11-sidepanel-behavior-R11-3a7c5-rsists-a-queued-instruction/error-context.md
+
+    attachment #5: trace (application/zip) ─────────────────────────────────────────────────────────
+    test-results/r11-sidepanel-behavior-R11-3a7c5-rsists-a-queued-instruction/trace.zip
+    Usage:
+
+        pnpm exec playwright show-trace test-results/r11-sidepanel-behavior-R11-3a7c5-rsists-a-queued-instruction/trace.zip
+
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+  1 failed
+    e2e/r11-sidepanel-behavior.spec.ts:9:1 › R11 Meta+Enter steers the real active run while Enter persists a queued instruction 
+undefined
+/root/.paseo/worktrees/35heu0hy/feat-r11-sidepanel-polish/apps/extension:
+ ERR_PNPM_RECURSIVE_EXEC_FIRST_FAIL  Command failed with exit code 1: playwright test e2e/r11-sidepanel-behavior.spec.ts --grep Meta\+Enter

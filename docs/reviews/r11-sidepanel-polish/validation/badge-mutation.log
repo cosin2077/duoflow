@@ -1,0 +1,97 @@
+
+Running 2 tests using 1 worker
+
+(node:1154225) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+  ✘  1 e2e/r11-contrast.spec.ts:9:3 › R11 badge text AA contrast light (3.4s)
+(node:1154434) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+  ✘  2 e2e/r11-contrast.spec.ts:9:3 › R11 badge text AA contrast dark (4.0s)
+
+
+  1) e2e/r11-contrast.spec.ts:9:3 › R11 badge text AA contrast light ───────────────────────────────
+
+    Error: light: 待确认 rgb(217, 119, 6)
+
+    expect(received).toBeGreaterThanOrEqual(expected)
+
+    Expected: >= 4.5
+    Received:    2.988444794528117
+
+      36 |     await writeFile(resolve(directory, `contrast-${scheme}.json`), JSON.stringify(results, null, 2));
+      37 |     for (const result of results)
+    > 38 |       expect(result.ratio, `${scheme}: ${result.text} ${result.color}`).toBeGreaterThanOrEqual(4.5);
+         |                                                                         ^
+      39 |   });
+      40 | }
+      41 |
+        at /root/.paseo/worktrees/35heu0hy/feat-r11-sidepanel-polish/apps/extension/e2e/r11-contrast.spec.ts:38:73
+
+    attachment #1: screenshot (image/png) ──────────────────────────────────────────────────────────
+    test-results/r11-contrast-R11-badge-text-AA-contrast-light/test-failed-1.png
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    attachment #2: screenshot (image/png) ──────────────────────────────────────────────────────────
+    test-results/r11-contrast-R11-badge-text-AA-contrast-light/test-failed-2.png
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    attachment #3: screenshot (image/png) ──────────────────────────────────────────────────────────
+    test-results/r11-contrast-R11-badge-text-AA-contrast-light/test-failed-3.png
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    Error Context: test-results/r11-contrast-R11-badge-text-AA-contrast-light/error-context.md
+
+    attachment #5: trace (application/zip) ─────────────────────────────────────────────────────────
+    test-results/r11-contrast-R11-badge-text-AA-contrast-light/trace.zip
+    Usage:
+
+        pnpm exec playwright show-trace test-results/r11-contrast-R11-badge-text-AA-contrast-light/trace.zip
+
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+  2) e2e/r11-contrast.spec.ts:9:3 › R11 badge text AA contrast dark ────────────────────────────────
+
+    Error: dark: 已配置 rgb(22, 163, 74)
+
+    expect(received).toBeGreaterThanOrEqual(expected)
+
+    Expected: >= 4.5
+    Received:    4.444521657762532
+
+      36 |     await writeFile(resolve(directory, `contrast-${scheme}.json`), JSON.stringify(results, null, 2));
+      37 |     for (const result of results)
+    > 38 |       expect(result.ratio, `${scheme}: ${result.text} ${result.color}`).toBeGreaterThanOrEqual(4.5);
+         |                                                                         ^
+      39 |   });
+      40 | }
+      41 |
+        at /root/.paseo/worktrees/35heu0hy/feat-r11-sidepanel-polish/apps/extension/e2e/r11-contrast.spec.ts:38:73
+
+    attachment #1: screenshot (image/png) ──────────────────────────────────────────────────────────
+    test-results/r11-contrast-R11-badge-text-AA-contrast-dark/test-failed-1.png
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    attachment #2: screenshot (image/png) ──────────────────────────────────────────────────────────
+    test-results/r11-contrast-R11-badge-text-AA-contrast-dark/test-failed-2.png
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    attachment #3: screenshot (image/png) ──────────────────────────────────────────────────────────
+    test-results/r11-contrast-R11-badge-text-AA-contrast-dark/test-failed-3.png
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    Error Context: test-results/r11-contrast-R11-badge-text-AA-contrast-dark/error-context.md
+
+    attachment #5: trace (application/zip) ─────────────────────────────────────────────────────────
+    test-results/r11-contrast-R11-badge-text-AA-contrast-dark/trace.zip
+    Usage:
+
+        pnpm exec playwright show-trace test-results/r11-contrast-R11-badge-text-AA-contrast-dark/trace.zip
+
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+  2 failed
+    e2e/r11-contrast.spec.ts:9:3 › R11 badge text AA contrast light ────────────────────────────────
+    e2e/r11-contrast.spec.ts:9:3 › R11 badge text AA contrast dark ─────────────────────────────────
+undefined
+/root/.paseo/worktrees/35heu0hy/feat-r11-sidepanel-polish/apps/extension:
+ ERR_PNPM_RECURSIVE_EXEC_FIRST_FAIL  Command failed with exit code 1: playwright test e2e/r11-contrast.spec.ts
