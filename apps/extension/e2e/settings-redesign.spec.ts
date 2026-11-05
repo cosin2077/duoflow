@@ -443,11 +443,7 @@ test("all category controls use group boxes; reviewed pages fit three widths", a
       if (key === "model" && width >= 360) {
         // The row keeps the legacy accessible name for backward compatibility, so
         // locate it by its visible title (the R11 renamed template).
-        await panel
-          .getByRole("button")
-          .filter({ hasText: "总结这个页面" })
-          .first()
-          .click();
+        await panel.getByRole("button").filter({ hasText: "总结这个页面" }).first().click();
         await captureCompleteCategory(`C-settings-template-edit-${width}-full`);
         await panel.getByRole("button", { name: "首屏预设模板", exact: true }).click();
       }

@@ -68,16 +68,29 @@ test("R3C settings switch hit-test, task tab redo, and screenshot evidence", asy
   await expect(extension.page.getByText("任务总结要点").first()).toBeVisible({ timeout: 20000 });
 
   const sidepanel = await extension.openExtensionPage("sidepanel.html");
-  const nav = () => sidepanel.getByRole("navigation", { name: "Web Assist 导航" });
+  // R11 uses the header menu and a secondary page header; the legacy nav is hidden.
+  const openSection = async (name: "设置" | "任务") => {
+    const back = sidepanel.getByRole("button", { name: "返回对话", exact: true });
+    if (await back.isVisible()) await back.click();
+    await sidepanel.getByRole("button", { name: "更多对话操作" }).click();
+    await sidepanel.getByRole("menuitem", { name, exact: true }).click();
+    if (name === "设置")
+      await sidepanel
+        .getByRole("navigation", { name: "设置分类" })
+        .getByRole("button", { name: "Agent 与安全", exact: true })
+        .click();
+  };
 
   // 1. Settings View Hit-Test and state toggle across 320, 400, 600 widths
-  await nav().getByRole("button", { name: "打开设置", exact: true }).click();
+  await openSection("设置");
   await sidepanel.waitForTimeout(600);
 
   const switchHitReport: Record<number, unknown> = {};
   for (const w of [320, 400, 600]) {
     await sidepanel.setViewportSize({ width: w, height: 820 });
     await sidepanel.waitForTimeout(300);
+
+    await sidepanel.locator("#wa-extension-enabled").scrollIntoViewIfNeeded();
 
     const hit = await sidepanel.locator("#wa-extension-enabled").evaluate((inputElement) => {
       const input = inputElement as HTMLInputElement;
@@ -105,7 +118,7 @@ test("R3C settings switch hit-test, task tab redo, and screenshot evidence", asy
           topEl === input ||
           topEl?.contains(track) ||
           track.contains(topEl) ||
-          topEl?.closest(".wa-set-switch") !== null,
+          (topEl?.closest(".wa-set-switch") ?? null) !== null,
       };
     });
 
@@ -135,7 +148,9 @@ test("R3C settings switch hit-test, task tab redo, and screenshot evidence", asy
   }
 
   // 3. Tasks Tab: navigation, detail, layout, buttons, overflow checks
-  await nav().getByRole("button", { name: "任务", exact: true }).click();
+  await openSection("任务");
+  await sidepanel.locator(".wa-run-list button").first().click();
+  await sidepanel.locator(".wa-r11-task-more > summary").click();
   await sidepanel.waitForTimeout(800);
 
   const tasksReport: Record<string, unknown> = {};
@@ -147,7 +162,8 @@ test("R3C settings switch hit-test, task tab redo, and screenshot evidence", asy
     const check = await sidepanel.locator(".wa-side-panel").evaluate((panelElement) => {
       const panel = panelElement as HTMLElement;
       const root = panel.getRootNode() as ShadowRoot | Document;
-      const bar = root.querySelector(".wa-surface-bar") as HTMLElement | null;
+      const bar = root.querySelector('.wa-run-summary[role="toolbar"]') as HTMLElement | null;
+      const list = panel.querySelector(".wa-run-list");
       const openBtn = root.querySelector(".wa-run-primary") as HTMLElement | null;
 
       const pRect = panel?.getBoundingClientRect();
@@ -160,8 +176,10 @@ test("R3C settings switch hit-test, task tab redo, and screenshot evidence", asy
       return {
         panelTop: pRect ? Math.round(pRect.top) : null,
         barTop: bRect ? Math.round(bRect.top) : null,
-        barTopEqualsPanelTop:
-          pRect && bRect ? Math.round(pRect.top) === Math.round(bRect.top) : false,
+        filterAboveList:
+          pRect && bRect && list
+            ? bRect.top >= pRect.top && bRect.bottom <= list.getBoundingClientRect().top
+            : false,
         openBtnWidth: btnRect ? Math.round(btnRect.width) : null,
         openBtnHeight: btnRect ? Math.round(btnRect.height) : null,
         openBtnNotSquare: btnRect ? btnRect.width > btnRect.height + 10 : false,
@@ -172,7 +190,9 @@ test("R3C settings switch hit-test, task tab redo, and screenshot evidence", asy
     });
 
     tasksReport[w] = check;
-    expect(check.barTopEqualsPanelTop).toBe(true);
+    expect(check.filterAboveList).toBe(true);
+    await expect(sidepanel.getByRole("navigation", { name: "运行列表" })).toBeVisible();
+    await expect(sidepanel.locator(".wa-run-detail")).toBeVisible();
     expect(check.newBtnNotOverflow).toBe(true);
     const overflow = await overflowReport(sidepanel);
     console.log(`[Task width ${w}] overflow:`, JSON.stringify(overflow));
@@ -185,12 +205,8 @@ test("R3C settings switch hit-test, task tab redo, and screenshot evidence", asy
     await sidepanel.setViewportSize({ width: w, height: 820 });
     await sidepanel.waitForTimeout(300);
 
-    // List view screenshot (on narrow <600, make sure back button is clicked if in detail)
-    const back = sidepanel.getByRole("button", { name: "‹ 全部任务" });
-    if (await back.isVisible().catch(() => false)) {
-      await back.click();
-      await sidepanel.waitForTimeout(300);
-    }
+    // R11 keeps list and detail together even on narrow viewports.
+    await expect(sidepanel.getByRole("navigation", { name: "运行列表" })).toBeVisible();
     await sidepanel.screenshot({ path: `${OUT}/tasks-list-${w}.png` });
 
     // Select task to show detail view
@@ -218,26 +234,26 @@ test("R3C settings switch hit-test, task tab redo, and screenshot evidence", asy
   // 5. Filter state screenshot (explicitly set 360px viewport)
   await sidepanel.setViewportSize({ width: 360, height: 820 });
   await sidepanel.waitForTimeout(300);
-  const back = sidepanel.getByRole("button", { name: "‹ 全部任务" });
-  if (await back.isVisible().catch(() => false)) {
-    await back.click();
-    await sidepanel.waitForTimeout(300);
-  }
+  const more = sidepanel.locator(".wa-r11-task-more");
+  if (!(await more.evaluate((element) => element.hasAttribute("open"))))
+    await more.locator(":scope > summary").click();
+  await sidepanel.locator(".wa-run-extra-filters > summary").click();
   const uncertainChip = sidepanel.getByRole("button", { name: /需确认/ });
-  if (await uncertainChip.isVisible().catch(() => false)) {
-    await uncertainChip.click();
-    await sidepanel.waitForTimeout(300);
-    const filterOverflow = await overflowReport(sidepanel);
-    expect(filterOverflow.count).toBe(0);
-    await sidepanel.screenshot({ path: `${OUT}/tasks-filtered-360.png` });
-    // Click "全部" to clear filter
-    await sidepanel.getByRole("button", { name: /^全部/ }).click();
-    await sidepanel.waitForTimeout(300);
-  }
+  await expect(uncertainChip).toBeVisible();
+  await uncertainChip.click();
+  await expect(sidepanel.getByText("没有『需确认』的任务", { exact: true })).toBeVisible();
+  const filterOverflow = await overflowReport(sidepanel);
+  expect(filterOverflow.count).toBe(0);
+  await sidepanel.screenshot({ path: `${OUT}/tasks-filtered-360.png` });
+  await sidepanel
+    .getByRole("toolbar", { name: "按状态筛选" })
+    .getByRole("button", { name: /^全部/ })
+    .click();
+  await expect(sidepanel.getByRole("navigation", { name: "运行列表" })).toBeVisible();
 
   // 6. Paused extension capsule stays compact across narrow side-panel widths.
   // Disable extension via settings
-  await nav().getByRole("button", { name: "打开设置", exact: true }).click();
+  await openSection("设置");
   await sidepanel.waitForTimeout(400);
   const switchInput = sidepanel.locator("#wa-extension-enabled");
   if (await switchInput.isChecked()) {
@@ -246,22 +262,25 @@ test("R3C settings switch hit-test, task tab redo, and screenshot evidence", asy
   }
 
   // Switch to chat view
-  await nav().getByRole("button", { name: "对话", exact: true }).click();
+  await sidepanel.getByRole("button", { name: "返回对话", exact: true }).click();
   await sidepanel.waitForTimeout(500);
   for (const w of WIDTHS) {
     await sidepanel.setViewportSize({ width: w, height: 820 });
     await sidepanel.waitForTimeout(200);
-    const capsule = nav().getByRole("button", { name: "Web Assist 已暂停，点击开启" });
+    const capsule = sidepanel.getByRole("button", { name: "恢复 Web Assist", exact: true });
     await expect(capsule).toBeVisible();
+    await expect(sidepanel.locator(".wa-r9-run-state")).toContainText("已暂停");
     const capsuleOverflow = await overflowReport(sidepanel);
     expect(capsuleOverflow.count, JSON.stringify(capsuleOverflow)).toBe(0);
     await sidepanel.screenshot({ path: `${OUT}/chat-paused-capsule-${w}.png` });
   }
 
   // The capsule enables the extension and offers an undo toast.
-  await nav().getByRole("button", { name: "Web Assist 已暂停，点击开启" }).click();
+  await sidepanel.getByRole("button", { name: "恢复 Web Assist", exact: true }).click();
   await expect(sidepanel.getByText("Web Assist 已开启")).toBeVisible();
-  await expect(nav().getByRole("button", { name: "Web Assist 已暂停，点击开启" })).toHaveCount(0);
+  await expect(sidepanel.getByRole("button", { name: "恢复 Web Assist", exact: true })).toHaveCount(
+    0,
+  );
 
   // Write full report JSON
   await writeFile(`${OUT}/report.json`, JSON.stringify(report, null, 2));
