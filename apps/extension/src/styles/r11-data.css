@@ -680,7 +680,7 @@
 .wa-r11-tasks.wa-side-panel .wa-run-detail > header {
   padding-right: 32px;
 }
-.wa-r11-resource-title {
+.wa-source-workspace .wa-source-layout nav .wa-r11-resource-title {
   display: flex;
   align-items: baseline;
   justify-content: space-between;

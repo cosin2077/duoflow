@@ -128,6 +128,15 @@ export async function captureWidths(
           )
           .toBe(true);
       }
+      if (name === "C-settings-interaction") {
+        const labelHeights = await page
+          .locator(".wa-r11-quick-row > span")
+          .evaluateAll((elements) =>
+            elements.map((element) => element.getBoundingClientRect().height),
+          );
+        expect(labelHeights).toHaveLength(3);
+        for (const height of labelHeights) expect(height).toBeLessThanOrEqual(24);
+      }
       await page.locator(".wa-page-toast.is-leaving").first().waitFor({ state: "hidden" });
       await page.screenshot({
         path: resolve(directory, `${name}-${colorScheme}-${width}.png`),
