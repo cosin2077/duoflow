@@ -13,9 +13,7 @@
   "cursor": "translate3d(45.09px, 176.5px, 0px)",
   "pointerTargetGap": 720.0000000114611,
   "performance": {
-    "longTasks": [
-      372
-    ],
+    "longTasks": [372],
     "maxFrameGap": 50.100000000000364,
     "frames": 257
   }
