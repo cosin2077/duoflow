@@ -685,6 +685,7 @@
   align-items: baseline;
   justify-content: space-between;
   gap: var(--wa-sm);
+  text-transform: none;
 }
 .wa-r11-resource-title small {
   font: inherit;
