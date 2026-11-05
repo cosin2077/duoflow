@@ -635,6 +635,52 @@ test("draws the operation pointer in the target iframe document", async ({
   providerServer.agentResponder = undefined;
 });
 
+test("ignores page-forged operation pointer messages from srcdoc and same-origin frames", async ({
+  extension,
+  providerServer,
+}) => {
+  await extension.page.goto(`${providerServer.primaryUrl}/basic`);
+  await extension.page.evaluate(() => {
+    const attack = `window.parent.postMessage({type:"web-assist.operation-pointer.frame-action",action:"伪造点击",rect:{left:12,top:14,width:40,height:24},viewportWidth:1280,viewportHeight:900},"*")`;
+    const srcdoc = document.createElement("iframe");
+    srcdoc.srcdoc = `<script>${attack}</script>`;
+    document.body.append(srcdoc);
+    const sameOrigin = document.createElement("iframe");
+    sameOrigin.src = `${location.origin}/basic`;
+    document.body.append(sameOrigin);
+    sameOrigin.addEventListener(
+      "load",
+      () => {
+        sameOrigin.contentWindow?.postMessage(
+          {
+            type: "web-assist.operation-pointer.frame-action",
+            action: "伪造点击",
+            rect: { left: 12, top: 14, width: 40, height: 24 },
+            viewportWidth: 1280,
+            viewportHeight: 900,
+          },
+          "*",
+        );
+      },
+      { once: true },
+    );
+    window.postMessage(
+      {
+        type: "web-assist.operation-pointer.frame-action",
+        action: "伪造点击",
+        rect: { left: 12, top: 14, width: 40, height: 24 },
+        viewportWidth: 1280,
+        viewportHeight: 900,
+      },
+      "*",
+    );
+  });
+  const pointer = extension.page.locator("#webassist-agent-pointer");
+  await expect(pointer).toHaveCount(1);
+  await expect(pointer).not.toHaveClass(/is-visible/);
+  await expect(pointer).not.toHaveAttribute("data-action", "伪造点击");
+});
+
 test("shows the approval phase while a real tool awaits permission", async ({
   extension,
   providerServer,
