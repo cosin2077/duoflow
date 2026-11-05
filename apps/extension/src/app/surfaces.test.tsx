@@ -146,11 +146,20 @@ describe("SidePanelApp", () => {
 
     expect(screen.getByRole("heading", { name: "浏览器任务" })).toBeInTheDocument();
     expect(screen.getByText("运行中 1")).toBeInTheDocument();
-    expect(screen.getByText(/需确认 1/)).toBeInTheDocument();
+    await user.click(screen.getByLabelText("更多任务操作与筛选"));
+    await user.click(screen.getByText("更多筛选"));
+    expect(screen.getByRole("button", { name: "需确认 1" })).toBeVisible();
     await user.click(screen.getByRole("button", { name: /task-3/ }));
 
-    expect(screen.getByText(/需要确认 · example\.test/)).toBeInTheDocument();
-    expect(screen.getByText("按需确认")).toBeVisible();
+    const selectedRow = screen.getByRole("button", { name: /task-3/ });
+    expect(selectedRow).toHaveClass("is-selected");
+    expect(within(selectedRow).getByText(/^example\.test · 需要确认/)).toBeVisible();
+    expect(within(selectedRow).getByText("等待恢复")).toBeVisible();
+    expect(screen.getByRole("heading", { level: 2, name: "未命名任务" })).toHaveTextContent(
+      "需要确认 · 未命名任务",
+    );
+    expect(screen.getByText("https://example.test/task-3", { selector: "dd" })).toBeVisible();
+    expect(screen.getByText(/^按需确认 · 已运行 \d+ 分 \d+ 秒$/, { selector: "dd" })).toBeVisible();
   });
 
   it("lists tasks across all sites and filters by site", async () => {
@@ -162,6 +171,8 @@ describe("SidePanelApp", () => {
     });
     render(<RunsView initialRuns={[a, b]} />);
     expect(screen.getAllByRole("button", { name: /打开任务/ })).toHaveLength(2);
+    await user.click(screen.getByLabelText("更多任务操作与筛选"));
+    expect(screen.getByLabelText("按站点筛选任务")).toBeVisible();
     await selectOption(user, screen.getByLabelText("按站点筛选任务"), "news.ycombinator.com");
     expect(screen.getAllByRole("button", { name: /打开任务/ })).toHaveLength(1);
   });
@@ -175,7 +186,11 @@ describe("SidePanelApp", () => {
       <RunsView initialRuns={[selected]} onNewTask={onNewTask} onFocusTarget={onFocusTarget} />,
     );
 
+    expect(screen.getByLabelText("新建浏览器任务")).not.toBeVisible();
+    await user.click(screen.getByLabelText("更多任务操作与筛选"));
+    expect(screen.getByRole("button", { name: "新建浏览器任务" })).toBeVisible();
     await user.click(screen.getByRole("button", { name: "新建浏览器任务" }));
+    expect(screen.getByRole("button", { name: "聚焦目标网页" })).toBeVisible();
     await user.click(screen.getByRole("button", { name: "聚焦目标网页" }));
 
     expect(onNewTask).toHaveBeenCalledOnce();
@@ -194,6 +209,9 @@ describe("SidePanelApp", () => {
       />,
     );
 
+    expect(screen.getByLabelText("新建浏览器任务")).not.toBeVisible();
+    await user.click(screen.getByLabelText("更多任务操作与筛选"));
+    expect(screen.getByRole("button", { name: "新建浏览器任务" })).toBeVisible();
     await user.click(screen.getByRole("button", { name: "新建浏览器任务" }));
 
     expect(await screen.findByRole("alert")).toHaveTextContent("当前网页不允许注入 Agent");
@@ -205,7 +223,14 @@ describe("SidePanelApp", () => {
 
     render(<RunsView initialRuns={[first, requested]} requestedRunId={requested.id} />);
 
-    expect(screen.getByText(/失败 · example\.test/)).toBeInTheDocument();
+    const selectedRow = screen.getByRole("button", { name: /task-12/ });
+    expect(selectedRow).toHaveClass("is-selected");
+    expect(within(selectedRow).getByText(/^example\.test · 失败/)).toBeVisible();
+    expect(screen.getByRole("button", { name: /task-11/ })).not.toHaveClass("is-selected");
+    expect(screen.getByRole("heading", { level: 2, name: "未命名任务" })).toHaveTextContent(
+      "失败 · 未命名任务",
+    );
+    expect(screen.getByText("https://example.test/task-12", { selector: "dd" })).toBeVisible();
   });
 
   it("applies only newer live snapshots and disconnects the feed on unmount", async () => {
@@ -228,11 +253,26 @@ describe("SidePanelApp", () => {
     };
 
     const view = render(<RunsView runSource={runSource} />);
-    expect(await screen.findByText(/已暂停 · example\.test/)).toBeInTheDocument();
+    const selectedRow = await screen.findByRole("button", { name: /task-8/ });
+    expect(within(selectedRow).getByText(/^example\.test · 已暂停/)).toBeVisible();
+    expect(screen.getByRole("heading", { level: 2, name: "未命名任务" })).toHaveTextContent(
+      "已暂停 · 未命名任务",
+    );
     act(() => publish(completed));
-    expect(screen.getByText(/已完成 · example\.test/)).toBeInTheDocument();
+    expect(selectedRow).not.toBeInTheDocument();
+    expect(
+      within(screen.getByRole("button", { name: /task-8/ })).getByText(/^example\.test · 已完成/),
+    ).toBeVisible();
+    expect(screen.getByRole("heading", { level: 2, name: "未命名任务" })).toHaveTextContent(
+      "已完成 · 未命名任务",
+    );
     act(() => publish(initial));
-    expect(screen.getByText(/已完成 · example\.test/)).toBeInTheDocument();
+    expect(
+      within(screen.getByRole("button", { name: /task-8/ })).getByText(/^example\.test · 已完成/),
+    ).toBeVisible();
+    expect(screen.getByRole("heading", { level: 2, name: "未命名任务" })).toHaveTextContent(
+      "已完成 · 未命名任务",
+    );
 
     view.unmount();
     expect(unsubscribe).toHaveBeenCalledOnce();
@@ -264,7 +304,11 @@ describe("SidePanelApp", () => {
 
     render(<RunsView initialRuns={[selected]} agentSource={agentSource} />);
 
-    expect(await screen.findByText("跨页面任务已完成")).toBeInTheDocument();
+    expect(await screen.findByText("跨页面任务已完成")).not.toBeVisible();
+    await userEvent.click(screen.getByLabelText("更多任务操作与筛选"));
+    expect(screen.getByText("跨页面任务已完成")).not.toBeVisible();
+    await userEvent.click(screen.getByText("结果摘要"));
+    expect(await screen.findByText("跨页面任务已完成")).toBeVisible();
     expect(agentSource.get).toHaveBeenCalledWith(selected.id);
   });
 
@@ -300,7 +344,7 @@ describe("SidePanelApp", () => {
 
     render(<RunsView initialRuns={[selected]} agentSource={agentSource} />);
 
-    expect(await screen.findByRole("heading", { name: "Agent 请求权限" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Agent 请求权限" })).toBeVisible();
     expect(screen.getByText("运行页面脚本")).toBeVisible();
     expect(screen.getByText(/工具：run_js/u)).not.toBeVisible();
     await user.click(screen.getByText("技术信息"));
