@@ -94,7 +94,8 @@ export function ActionMenu({
     void moreOpen; // Reposition and focus the first item when replacing a submenu.
     if (!open || !menu.current || !trigger.current) return;
     const rect = trigger.current.getBoundingClientRect();
-    const content = menu.current.getBoundingClientRect();
+    // Entrance scale transforms must not shift the final anchor.
+    const content = { width: menu.current.offsetWidth, height: menu.current.offsetHeight };
     const view = trigger.current.ownerDocument.defaultView;
     setPosition({
       left: Math.max(

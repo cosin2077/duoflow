@@ -49,14 +49,14 @@
 .wa-target-favicon img {
   width: 100%;
   height: 100%;
-  border-radius: var(--wa-radius-xs);
+  border-radius: var(--wa-favicon-radius);
   object-fit: cover;
 }
 .wa-target-favicon.is-fallback {
   align-items: center;
   justify-content: center;
   background: var(--wa-fill);
-  border-radius: var(--wa-radius-xs);
+  border-radius: var(--wa-favicon-radius);
   color: var(--wa-ink-soft);
   font-size: var(--wa-font-2xs);
 }
@@ -77,6 +77,11 @@
 .wa-extension-shell.is-chat .wa-conversation-empty-state > .wa-r9-template-heading {
   margin: var(--wa-xl) 0 var(--wa-xs);
   font-size: var(--wa-font-xs);
+}
+.wa-extension-shell.is-chat .wa-conversation-empty-state > .wa-r9-template-heading button {
+  min-height: var(--wa-space-20);
+  height: var(--wa-space-20);
+  line-height: var(--wa-space-20);
 }
 .wa-extension-shell.is-chat .wa-conversation-empty-state > .wa-r9-template-list {
   gap: var(--wa-space-6);
@@ -100,7 +105,10 @@
 .wa-extension-shell.is-chat .wa-r9-template-list > button span {
   gap: 0;
 }
-.wa-extension-shell.is-chat .wa-r9-template-list > button > svg { width: var(--wa-lg); height: var(--wa-lg); }
+.wa-extension-shell.is-chat .wa-r9-template-list > button > svg {
+  width: var(--wa-lg);
+  height: var(--wa-lg);
+}
 .wa-chat-shell.is-sidepanel .wa-composer {
   margin: 0;
   padding: 0 var(--wa-md) var(--wa-md);
@@ -261,17 +269,17 @@
   background: transparent;
   box-shadow: none;
 }
-.wa-chat-shell.is-sidepanel .wa-message-content-inner {
+.wa-chat-shell.is-sidepanel .wa-message-assistant .wa-message-content-inner {
   font-size: var(--wa-font-md);
   line-height: 1.7;
 }
-.wa-chat-shell.is-sidepanel .wa-message-content-inner p {
+.wa-chat-shell.is-sidepanel .wa-message-assistant .wa-message-content-inner p {
   margin: var(--wa-sm) 0;
 }
-.wa-chat-shell.is-sidepanel .wa-message-content-inner ol {
+.wa-chat-shell.is-sidepanel .wa-message-assistant .wa-message-content-inner ol {
   padding-left: var(--wa-lg);
 }
-.wa-chat-shell.is-sidepanel .wa-message-content-inner li {
+.wa-chat-shell.is-sidepanel .wa-message-assistant .wa-message-content-inner li {
   margin: 2px 0;
 }
 .wa-chat-shell.is-sidepanel .wa-message-shot-box:empty {

@@ -202,6 +202,11 @@ export function visualSeeds(tabId: number) {
     if (!template) throw new Error("Missing task template");
     return AgentSessionSnapshotSchema.parse({
       ...template,
+      messages: template.messages.map((message) => ({
+        ...message,
+        createdAt: visualTime - Number(elapsed),
+        updatedAt: visualTime - Number(elapsed),
+      })),
       run: {
         ...template.run,
         id: createId("run"),

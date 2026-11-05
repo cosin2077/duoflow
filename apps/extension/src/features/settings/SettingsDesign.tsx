@@ -27,7 +27,11 @@ export function SettingsGroup({
       data-settings-section={section}
     >
       {title ? (
-        <h2 className="wa-set-group-title" id={heading} title={typeof note === "string" ? note : undefined}>
+        <h2
+          className="wa-set-group-title"
+          id={heading}
+          title={typeof note === "string" ? note : undefined}
+        >
           {title}
         </h2>
       ) : null}
@@ -38,12 +42,14 @@ export function SettingsGroup({
 }
 
 export function SettingsRow({
+  accessibleName,
   title,
   description,
   children,
   onClick,
   success = false,
 }: {
+  accessibleName?: string;
   title: ReactNode;
   description?: ReactNode;
   children?: ReactNode;
@@ -63,7 +69,12 @@ export function SettingsRow({
     </>
   );
   return onClick ? (
-    <button className="wa-set-row is-link" type="button" onClick={onClick}>
+    <button
+      className="wa-set-row is-link"
+      type="button"
+      aria-label={accessibleName}
+      onClick={onClick}
+    >
       {content}
     </button>
   ) : (

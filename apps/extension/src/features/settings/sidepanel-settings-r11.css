@@ -63,6 +63,17 @@
 }
 
 /* Categories: equal share except the long label, which sizes to its text. */
+.wa-settings-view.wa-settings-sidepanel .wa-set-body[hidden] {
+  display: none;
+}
+.wa-settings-view.wa-settings-sidepanel .wa-provider-form > .wa-set-group {
+  background: transparent;
+  border-radius: 0;
+}
+.wa-settings-view.wa-settings-sidepanel .wa-provider-form > .wa-set-group:nth-child(-n + 2) {
+  background: transparent;
+  border-radius: 0;
+}
 .wa-settings-sidepanel .wa-set-tabs {
   display: flex;
   gap: var(--wa-xs);
@@ -118,7 +129,7 @@
 
 .wa-settings-view.wa-settings-sidepanel
   .wa-set-body
-  :is(input, textarea):where(:not([type="checkbox"]):not([type="radio"]):not([type="range"])),
+  :is(input, textarea):not([type="checkbox"]):not([type="radio"]):not([type="range"]),
 .wa-settings-view.wa-settings-sidepanel .wa-secret-input > input {
   background: var(--wa-settings-surface);
   border: 1px solid var(--wa-settings-line);
@@ -413,4 +424,23 @@
 
 .wa-settings-sidepanel .wa-r11-commands .wa-settings-chrome-command-list code {
   margin-left: auto;
+}
+
+/* Later shared rules have attribute specificity; keep the compact native rows explicit. */
+.wa-settings-view.wa-settings-sidepanel .wa-provider-form > .wa-set-group,
+.wa-settings-view.wa-settings-sidepanel .wa-provider-form > .wa-set-group:nth-child(-n + 2) {
+  background: transparent;
+  border-radius: 0;
+}
+.wa-settings-view.wa-settings-sidepanel .wa-set-body .wa-set-group-box {
+  border-radius: var(--wa-radius-md);
+}
+.wa-settings-view.wa-settings-sidepanel .wa-provider-form .wa-set-field > input {
+  flex: 0 1 var(--wa-settings-field-width, 200px);
+  width: var(--wa-settings-field-width, 200px);
+  max-width: 60%;
+}
+.wa-settings-view.wa-settings-sidepanel .wa-set-body .wa-set-row {
+  min-height: calc(var(--wa-2xl) + var(--wa-md));
+  padding: var(--wa-sm) var(--wa-md);
 }

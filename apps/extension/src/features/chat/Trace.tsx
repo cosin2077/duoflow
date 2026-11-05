@@ -3,7 +3,7 @@ import type {
   CanonicalToolCall,
   ConversationActivityState,
 } from "@web-assist/contracts";
-import { Box, Check, ChevronDown, LoaderCircle, Sparkles } from "lucide-react";
+import { Box, Check, ChevronDown, CircleAlert, LoaderCircle, Sparkles, Square } from "lucide-react";
 import { useEffect, useId, useRef, useState } from "react";
 import { safeErrorMessage } from "../../platform/logging/safe-error";
 import {
@@ -194,7 +194,9 @@ export function Trace({
     "page_source_read",
   ]);
   const compactSummary = traceFailureReason
-    ? `${terminalStatus} · ${traceSummary}`
+    ? runOutcome === "aborted"
+      ? "已停止"
+      : `${terminalStatus} · ${traceFailureReason}`
     : toolCalls.length
       ? `${toolCalls.every((call) => readingTools.has(call.name)) ? "读取页面内容" : lastToolCall ? toolSummary(lastToolCall) : "执行工具"} · ${toolCalls.length} 步`
       : normalizedReasoning
@@ -228,7 +230,13 @@ export function Trace({
           aria-expanded={!collapsed}
           onClick={toggleTrace}
         >
-          {compactDone ? (
+          {traceFailureReason ? (
+            runOutcome === "aborted" ? (
+              <Square aria-hidden="true" size={14} />
+            ) : (
+              <CircleAlert aria-hidden="true" size={14} />
+            )
+          ) : compactDone ? (
             <Check aria-hidden="true" size={14} />
           ) : (
             <LoaderCircle aria-hidden="true" size={14} />

@@ -470,7 +470,9 @@ function ComposerSession({
                 : stopping
                   ? "正在停止，可先输入下一条"
                   : variant === "sidepanel" && active
-                    ? "继续补充，回车加入队列"
+                    ? steerMode
+                      ? "继续补充，回车立即插话"
+                      : "继续补充，回车加入队列"
                     : taskState === "approval"
                       ? "先处理上方确认"
                       : active

@@ -1,5 +1,8 @@
 .wa-action-popover.wa-sidepanel-more {
   width: 220px;
+  min-width: 0;
+  gap: 0;
+  padding: 2px;
   border-radius: var(--wa-radius-field);
   background: var(--wa-paper);
   isolation: isolate;
@@ -15,7 +18,26 @@
 }
 .wa-sidepanel-more > button:nth-child(4),
 .wa-sidepanel-more > button:nth-child(6) {
-  margin-top: var(--wa-sm);
+  border-top: 1px solid var(--wa-line);
+  border-radius: 0;
+}
+.wa-sidepanel-more > button:focus {
+  background: var(--wa-fill);
+}
+.wa-sidepanel-more > button[aria-label="更多操作"] {
+  height: 22px;
+  min-height: 22px;
+  font-size: var(--wa-font-xs);
+}
+.wa-chat-shell.is-sidepanel .wa-more-button[aria-expanded="true"] {
+  background: var(--wa-fill);
+  color: var(--wa-ink);
+}
+.wa-chat-shell.is-sidepanel:has(
+    .wa-header-actions > .wa-action-menu > [aria-label="更多对话操作"][aria-expanded="true"]
+  )
+  > .wa-message-scroll-wrap {
+  opacity: 0.35;
 }
 .wa-sidepanel-more .wa-submenu-chevron {
   margin-left: auto;

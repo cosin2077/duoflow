@@ -41,6 +41,41 @@ export async function compareDesign(page: Page, name: string, round: string) {
       }),
     );
   await writeFile(resolve(directory, "geometry.json"), JSON.stringify(geometry, null, 2));
+  if (name === "C-settings") {
+    const fields = await page
+      .locator(".wa-provider-form input, .wa-set-body, .wa-provider-form .wa-set-group")
+      .evaluateAll((elements) =>
+        elements.map((element) => {
+          const style = getComputedStyle(element);
+          const root = element.getRootNode();
+          const styles = root instanceof ShadowRoot ? [...root.querySelectorAll("style")] : [];
+          const matching = styles.flatMap((sheet) =>
+            [...(sheet.sheet?.cssRules ?? [])].flatMap((rule) => {
+              if (!(rule instanceof CSSStyleRule)) return [];
+              try {
+                return element.matches(rule.selectorText) &&
+                  (rule.style.background || rule.style.backgroundColor || rule.style.display)
+                  ? [rule.cssText]
+                  : [];
+              } catch {
+                return [];
+              }
+            }),
+          );
+          return {
+            tag: element.tagName,
+            className: element.className,
+            id: element.id,
+            hidden: element.hasAttribute("hidden"),
+            background: style.backgroundColor,
+            display: style.display,
+            rect: element.getBoundingClientRect().toJSON(),
+            matching,
+          };
+        }),
+      );
+    await writeFile(resolve(directory, "settings-geometry.json"), JSON.stringify(fields, null, 2));
+  }
   const design = PNG.sync.read(await readFile(resolve(directory, "design.png")));
   const real = PNG.sync.read(await readFile(resolve(directory, "real.png")));
   if (design.width !== real.width || design.height !== real.height)
