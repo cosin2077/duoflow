@@ -7,6 +7,12 @@ import {
 } from "@web-assist/contracts";
 import { z } from "zod";
 import {
+  FRAME_OPERATION_POINTER_ACTION,
+  FRAME_OPERATION_POINTER_REGISTER,
+  FRAME_OPERATION_POINTER_REGISTERED,
+  FRAME_OPERATION_POINTER_RELAY,
+} from "../features/agent/frame-operation-pointer-broker";
+import {
   createLifecycleHookManager,
   LIFECYCLE_HOOK_STORAGE_KEY,
 } from "../features/agent/lifecycle-hooks";
@@ -45,7 +51,10 @@ const PageToolCancelParamsSchema = z
   .strict();
 const FrameOperationPointerMessageSchema = z
   .object({
-    type: z.literal("web-assist.operation-pointer.frame-action"),
+    type: z.literal(FRAME_OPERATION_POINTER_RELAY),
+    frameId: z.number().int().positive(),
+    documentId: z.string().min(1),
+    frameUrl: z.string().min(1),
     action: z.string().trim().min(1).max(64),
     rect: z
       .object({
@@ -57,6 +66,15 @@ const FrameOperationPointerMessageSchema = z
       .strict(),
     viewportWidth: z.number().finite().positive(),
     viewportHeight: z.number().finite().positive(),
+  })
+  .strict();
+const FrameOperationPointerRegisteredSchema = z
+  .object({
+    type: z.literal(FRAME_OPERATION_POINTER_REGISTERED),
+    frameId: z.number().int().positive(),
+    documentId: z.string().min(1),
+    frameUrl: z.string().min(1),
+    token: z.string().uuid(),
   })
   .strict();
 
@@ -437,6 +455,7 @@ export function installContentExecutor(): InstalledContentExecutor {
     pageTools.channel,
     (method, params) => background.call(method, params),
   );
+  let frameOperationPointerToken: string | undefined;
   const executor = new ContentPageExecutor(
     document,
     identity.documentId,
@@ -448,10 +467,12 @@ export function installContentExecutor(): InstalledContentExecutor {
       ...(!topDocument
         ? {
             relayFrameOperationPointer: (action: FrameOperationPointerAction) => {
-              window.parent.postMessage(
-                { type: "web-assist.operation-pointer.frame-action", ...action },
-                "*",
-              );
+              if (!frameOperationPointerToken) return;
+              void chrome.runtime.sendMessage({
+                type: FRAME_OPERATION_POINTER_ACTION,
+                token: frameOperationPointerToken,
+                ...action,
+              });
             },
           }
         : {}),
@@ -779,12 +800,48 @@ export function installContentExecutor(): InstalledContentExecutor {
     () => location.href,
     reconcilePageAnnotations,
   );
-  const onFrameOperationPointerMessage = (event: MessageEvent) => {
-    const parsed = FrameOperationPointerMessageSchema.safeParse(event.data);
-    if (!parsed.success) return;
-    const iframe = [...document.querySelectorAll<HTMLIFrameElement>("iframe")].find(
-      (candidate) => candidate.contentWindow === event.source,
-    );
+  const registeredFrameTokens = new Map<
+    number,
+    { token: string; frameUrl: string; documentId: string }
+  >();
+  const onFrameOperationPointerMessage = (
+    message: unknown,
+    sender: chrome.runtime.MessageSender,
+  ) => {
+    if (sender.id !== chrome.runtime.id || (sender.frameId ?? 0) !== 0 || !topDocument) return;
+    const registered = FrameOperationPointerRegisteredSchema.safeParse(message);
+    if (registered.success) {
+      if (registered.data.documentId && document.querySelector("iframe"))
+        registeredFrameTokens.set(registered.data.frameId, {
+          token: registered.data.token,
+          frameUrl: registered.data.frameUrl,
+          documentId: registered.data.documentId,
+        });
+      return;
+    }
+    const parsed = FrameOperationPointerMessageSchema.safeParse(message);
+    const frameIdentity = parsed.success
+      ? registeredFrameTokens.get(parsed.data.frameId)
+      : undefined;
+    if (
+      !parsed.success ||
+      !frameIdentity ||
+      frameIdentity.documentId !== parsed.data.documentId ||
+      frameIdentity.frameUrl !== parsed.data.frameUrl
+    )
+      return;
+    // The background verified the sender tab/frame/document and relayed over the
+    // extension runtime channel; page-originated window messages never reach here.
+    const iframe = [...document.querySelectorAll<HTMLIFrameElement>("iframe")].find((candidate) => {
+      try {
+        return (
+          new URL(candidate.getAttribute("src") || location.href, location.href).href ===
+          frameIdentity.frameUrl
+        );
+      } catch {
+        return false;
+      }
+    });
     if (!iframe) return;
     const bounds = iframe.getBoundingClientRect();
     const mapped = framePointerRectToParent(
@@ -803,22 +860,15 @@ export function installContentExecutor(): InstalledContentExecutor {
         clientHeight: iframe.clientHeight,
       },
     );
-    if (!mapped) return;
-    if (topDocument) {
-      executor.showOperationPointerFromFrame(mapped, parsed.data.action);
-      return;
-    }
-    window.parent.postMessage(
-      {
-        ...parsed.data,
-        rect: mapped,
-        viewportWidth: window.innerWidth,
-        viewportHeight: window.innerHeight,
-      },
-      "*",
-    );
+    if (mapped) executor.showOperationPointerFromFrame(mapped, parsed.data.action);
   };
-  window.addEventListener("message", onFrameOperationPointerMessage);
+  chrome.runtime.onMessage.addListener(onFrameOperationPointerMessage);
+  if (!topDocument)
+    void chrome.runtime
+      .sendMessage({ type: FRAME_OPERATION_POINTER_REGISTER })
+      .then((response: unknown) => {
+        if (typeof response === "string") frameOperationPointerToken = response;
+      });
   chrome.runtime.onMessage.addListener(onMessage);
   chrome.runtime.onMessage.addListener(onLifecycleMessage);
   chrome.runtime.onMessage.addListener(onPermissionMessage);
@@ -942,8 +992,8 @@ export function installContentExecutor(): InstalledContentExecutor {
       chrome.runtime.onMessage.removeListener(onLifecycleMessage);
       chrome.runtime.onMessage.removeListener(onPermissionMessage);
       chrome.runtime.onMessage.removeListener(onAnnotationMessage);
+      chrome.runtime.onMessage.removeListener(onFrameOperationPointerMessage);
       chrome.runtime.onMessage.removeListener(onConsoleFlushRequest);
-      window.removeEventListener("message", onFrameOperationPointerMessage);
       pageSiteToolRegistration.dispose();
       authorizedPageToolDigests.clear();
       if (onAutomationStorageChanged !== undefined) {

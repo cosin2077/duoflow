@@ -37,6 +37,11 @@ import { FileSystemService } from "../src/features/agent/file-system";
 import { reconcileFileSystemCall } from "../src/features/agent/file-system-tools";
 import { reconcileCreatedFileCall } from "../src/features/agent/file-tools";
 import {
+  createFrameOperationPointerBroker,
+  FRAME_OPERATION_POINTER_ACTION,
+  FRAME_OPERATION_POINTER_REGISTER,
+} from "../src/features/agent/frame-operation-pointer-broker";
+import {
   lifecycleHookMainWorldCode as buildLifecycleHookMainWorldCode,
   lifecycleHookCancelMainWorldCode,
 } from "../src/features/agent/lifecycle-hook-main-world";
@@ -4091,7 +4096,26 @@ export default defineBackground(() => {
     },
     fallback: (message) => router.dispatch(message),
   });
+  const handleFrameOperationPointerMessage = createFrameOperationPointerBroker({
+    extensionId: chrome.runtime.id,
+    getFrame: async (tabId, frameId) =>
+      (await chrome.webNavigation.getFrame({ tabId, frameId })) ?? undefined,
+    sendToFrame: (tabId, frameId, message) => chrome.tabs.sendMessage(tabId, message, { frameId }),
+    randomToken: () => crypto.randomUUID(),
+  });
   chrome.runtime.onMessage.addListener((message: unknown, sender, sendResponse) => {
+    if (
+      message &&
+      typeof message === "object" &&
+      "type" in message &&
+      (message.type === FRAME_OPERATION_POINTER_REGISTER ||
+        message.type === FRAME_OPERATION_POINTER_ACTION)
+    ) {
+      void handleFrameOperationPointerMessage(message, sender).then(sendResponse, () =>
+        sendResponse(false),
+      );
+      return true;
+    }
     if (
       message &&
       typeof message === "object" &&
