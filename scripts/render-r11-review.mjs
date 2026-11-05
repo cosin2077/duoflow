@@ -4,7 +4,7 @@ import { resolve } from "node:path";
 const directory = resolve("docs/reviews/r11-sidepanel-polish");
 const entries = await readdir(directory, { withFileTypes: true });
 const rounds = entries
-  .filter((entry) => entry.isDirectory() && /^(baseline|round-\d+)$/u.test(entry.name))
+  .filter((entry) => entry.isDirectory() && /^(baseline|round-\d+|final)$/u.test(entry.name))
   .map((entry) => entry.name)
   .sort((a, b) => a.localeCompare(b, "en", { numeric: true }));
 const pages = [
@@ -40,7 +40,7 @@ const metrics=${JSON.stringify(metrics)},pages=${JSON.stringify(pages)};
 const round=document.querySelector('#round'),page=document.querySelector('#page');
 for(const value of Object.keys(metrics))round.add(new Option(value,value));
 for(const value of pages)page.add(new Option(value,value));
-round.value=Object.keys(metrics).at(-1);
+round.value=metrics.final?'final':Object.keys(metrics).at(-1);
 function render(){const base=round.value+'/'+page.value+'/';const data=metrics[round.value][page.value];document.querySelector('#metric').textContent=data?('差异像素 '+(data.ratio*100).toFixed(2)+'%'):'本轮未完成';for(const [id,file] of [['design','design'],['real','real'],['under','design'],['over','real']])document.querySelector('#'+id).src=base+file+'.png';document.querySelector('#diff').href=base+'diff.png';}
 round.onchange=page.onchange=render;document.querySelector('#mix').oninput=event=>document.querySelector('#overlay').style.setProperty('--mix',event.target.value/100);render();
 </script></html>`;
