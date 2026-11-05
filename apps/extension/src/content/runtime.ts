@@ -63,6 +63,7 @@ const FrameOperationPointerMessageSchema = z
     documentId: z.string().min(1),
     token: z.string().uuid(),
     action: z.string().trim().min(1).max(64),
+    point: z.object({ x: z.number().finite(), y: z.number().finite() }).strict().optional(),
     rect: z
       .object({
         left: z.number().finite(),
@@ -877,11 +878,24 @@ export function installContentExecutor(): InstalledContentExecutor {
           },
         );
         if (!mapped) return;
-        if (topDocument) executor.showOperationPointerFromFrame(mapped, parsed.data.action);
+        const point = parsed.data.point
+          ? {
+              x:
+                mapped.left +
+                ((parsed.data.point.x - parsed.data.rect.left) * mapped.width) /
+                  parsed.data.rect.width,
+              y:
+                mapped.top +
+                ((parsed.data.point.y - parsed.data.rect.top) * mapped.height) /
+                  parsed.data.rect.height,
+            }
+          : undefined;
+        if (topDocument) executor.showOperationPointerFromFrame(mapped, parsed.data.action, point);
         else
           void relayFrameOperationPointer({
             action: parsed.data.action,
             rect: mapped,
+            ...(point ? { point } : {}),
             viewportWidth: window.innerWidth,
             viewportHeight: window.innerHeight,
           }).catch(() => undefined);

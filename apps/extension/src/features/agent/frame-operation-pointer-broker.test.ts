@@ -40,11 +40,13 @@ describe("frame operation pointer broker", () => {
       token,
       action: "点击",
       rect: { left: 1, top: 2, width: 30, height: 20 },
+      point: { x: 4, y: 7 },
       viewportWidth: 800,
       viewportHeight: 600,
     };
     expect(await broker(action, { ...sender, id: "web-page" })).toBe(false);
     expect(await broker(action, { ...sender, documentId: "replacement-doc" })).toBe(false);
+    expect(await broker({ ...action, point: { x: Number.NaN, y: 7 } }, sender)).toBe(false);
     expect(await broker({ ...action, token: "123e4567-e89b-42d3-a456-426614174001" }, sender)).toBe(
       false,
     );
@@ -53,7 +55,11 @@ describe("frame operation pointer broker", () => {
     expect(sendToFrame).toHaveBeenLastCalledWith(
       7,
       0,
-      expect.objectContaining({ type: "web-assist.operation-pointer.relay", frameId: 4 }),
+      expect.objectContaining({
+        type: "web-assist.operation-pointer.relay",
+        frameId: 4,
+        point: { x: 4, y: 7 },
+      }),
       "parent-doc",
     );
   });

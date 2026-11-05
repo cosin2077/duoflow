@@ -12,6 +12,7 @@ export interface AgentOperationPointer {
   showForRect(
     rect: { left: number; top: number; width: number; height: number },
     action?: string,
+    point?: { x: number; y: number },
   ): boolean;
   highlightElement(element: Element, action?: string): boolean;
   showForElement(element: Element, action?: string): boolean;
@@ -975,6 +976,7 @@ export function createAgentOperationPointer(
   const showForRect = (
     rect: { left: number; top: number; width: number; height: number },
     action = "页面操作",
+    point?: { x: number; y: number },
   ): boolean => {
     if (
       disposed ||
@@ -987,7 +989,12 @@ export function createAgentOperationPointer(
       return false;
     }
     relocating = false;
-    const moved = moveTo(rect.left + rect.width / 2, rect.top + rect.height / 2, false, action);
+    const moved = moveTo(
+      point?.x ?? rect.left + rect.width / 2,
+      point?.y ?? rect.top + rect.height / 2,
+      false,
+      action,
+    );
     return moved && highlightRects([rect], action);
   };
 

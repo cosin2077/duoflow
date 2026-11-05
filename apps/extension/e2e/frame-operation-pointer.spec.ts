@@ -296,8 +296,76 @@ for (const crossOrigin of [false, true]) {
     );
     await expectPoint(page, expected);
     await expect(topPointer).toHaveAttribute("data-action", "点击");
+    const clickPoint = await button.evaluate((element) => {
+      const rect = element.getBoundingClientRect();
+      return { x: rect.left + 19, y: rect.top + 21 };
+    });
+    await execute(extension, "nested", {
+      type: "clickAt",
+      x: clickPoint.x,
+      y: clickPoint.y,
+      space: "viewport",
+    });
+    await expect(button).toHaveAttribute("data-click-count", "2");
+    await expectPoint(page, await pointInTop(leaf, clickPoint));
     for (const frame of page.frames().filter((frame) => frame !== page.mainFrame()))
       await expect(frame.locator("#webassist-agent-pointer")).toHaveCount(0);
     await page.screenshot({ path: testInfo.outputPath("nested.png") });
   });
 }
+
+test("off-center clickAt relays the actual click point and preserves the element highlight", async ({
+  extension,
+}, testInfo) => {
+  const page = extension.page;
+  const button = page.frameLocator("iframe").locator("#frame-button");
+  await expect(button).toBeVisible();
+  await page.locator("iframe").evaluate((element) => {
+    element.style.cssText =
+      "position:fixed;left:100px;top:200px;width:500px;height:240px;border:6px solid black;transform:scale(1.2,.8);transform-origin:top left";
+  });
+  await button.evaluate((element) => {
+    if (!(element instanceof HTMLButtonElement)) throw Error("fixture target is not a button");
+    element.style.cssText = "position:absolute;left:50px;top:40px;width:280px;height:100px";
+    element.addEventListener("click", (event) =>
+      element.setAttribute("data-click-point", `${event.clientX},${event.clientY}`),
+    );
+  });
+  const frame = await (await button.elementHandle())?.ownerFrame();
+  if (!frame) throw Error("child frame missing");
+  await mark(frame, "click-point");
+  const point = await button.evaluate((element) => {
+    const rect = element.getBoundingClientRect();
+    return { x: rect.left + 17, y: rect.top + 23 };
+  });
+  await execute(extension, "click-point", {
+    type: "clickAt",
+    x: point.x,
+    y: point.y,
+    space: "viewport",
+  });
+  await expect(button).toHaveAttribute("data-click-count", "1");
+  await expect(button).toHaveAttribute("data-click-point", `${point.x},${point.y}`);
+  await expectPoint(page, await pointInTop(frame, point));
+  const box = await button.evaluate((element) => {
+    const r = element.getBoundingClientRect();
+    return { left: r.left, top: r.top, right: r.right, bottom: r.bottom };
+  });
+  const start = await pointInTop(frame, { x: box.left, y: box.top });
+  const end = await pointInTop(frame, { x: box.right, y: box.bottom });
+  const highlight = page.locator(
+    "#webassist-agent-pointer .wa-agent-operation-pointer__highlight-rect",
+  );
+  await expect(highlight).toHaveCount(1);
+  const geometry = await highlight.evaluate((element: HTMLElement) => ({
+    left: Number.parseFloat(element.style.left),
+    top: Number.parseFloat(element.style.top),
+    width: Number.parseFloat(element.style.width),
+    height: Number.parseFloat(element.style.height),
+  }));
+  expect(geometry.left).toBeCloseTo(start.x, 1);
+  expect(geometry.top).toBeCloseTo(start.y, 1);
+  expect(geometry.width).toBeCloseTo(end.x - start.x, 1);
+  expect(geometry.height).toBeCloseTo(end.y - start.y, 1);
+  await page.screenshot({ path: testInfo.outputPath("off-center.png") });
+});
