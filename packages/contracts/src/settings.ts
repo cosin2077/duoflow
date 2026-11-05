@@ -52,9 +52,10 @@ export const CapabilitySettingsSchema = z
   .strict();
 
 export const DEFAULT_STARTER_TEMPLATES = [
-  { label: "总结当前页", prompt: "总结当前页面" },
-  { label: "提取要点", prompt: "提取当前页面的关键要点" },
-  { label: "解释页面", prompt: "解释当前页面的主要内容" },
+  { label: "总结这个页面", prompt: "总结当前页面" },
+  { label: "帮我填写表单", prompt: "帮我填写表单" },
+  { label: "翻译成中文", prompt: "把页面内容翻译成中文" },
+  { label: "提取页面数据", prompt: "提取页面数据" },
 ] as const;
 
 export const StarterTemplateSchema = z

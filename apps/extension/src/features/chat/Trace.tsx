@@ -3,7 +3,7 @@ import type {
   CanonicalToolCall,
   ConversationActivityState,
 } from "@web-assist/contracts";
-import { Box, Sparkles } from "lucide-react";
+import { Box, Check, ChevronDown, CircleAlert, LoaderCircle, Sparkles, Square } from "lucide-react";
 import { useEffect, useId, useRef, useState } from "react";
 import { safeErrorMessage } from "../../platform/logging/safe-error";
 import {
@@ -16,6 +16,7 @@ import {
 } from "./tool-presentation";
 
 interface TraceProps {
+  compact?: boolean;
   reasoning?: string | undefined;
   toolCalls?: CanonicalToolCall[] | undefined;
   toolResults?: CanonicalMessage[] | undefined;
@@ -31,6 +32,7 @@ interface TraceProps {
 }
 
 export function Trace({
+  compact = false,
   reasoning,
   toolCalls = [],
   toolResults = [],
@@ -44,11 +46,11 @@ export function Trace({
   activity,
 }: TraceProps) {
   const reasoningTail = useRef<HTMLDivElement>(null);
-  const [collapsed, setCollapsed] = useState(!streaming);
+  const [collapsed, setCollapsed] = useState(compact || !streaming);
   const [openSteps, setOpenSteps] = useState<ReadonlySet<string>>(new Set());
   const bodyId = useId();
   const normalizedReasoning = reasoning?.trim() ?? "";
-  useEffect(() => setCollapsed(!streaming), [streaming]);
+  useEffect(() => setCollapsed(compact || !streaming), [compact, streaming]);
   useEffect(() => {
     const node = reasoningTail.current;
     if (thinking && normalizedReasoning && node) node.scrollTop = node.scrollHeight;
@@ -185,47 +187,105 @@ export function Trace({
     });
   };
   const toggleTrace = () => setCollapsed((current) => !current);
+  const readingTools = new Set([
+    "page_snapshot",
+    "get_page_text",
+    "get_page_html",
+    "page_source_read",
+  ]);
+  const compactSummary = traceFailureReason
+    ? runOutcome === "aborted"
+      ? "已停止"
+      : `${terminalStatus} · ${traceFailureReason}`
+    : toolCalls.length
+      ? `${toolCalls.every((call) => readingTools.has(call.name)) ? "读取页面内容" : lastToolCall ? toolSummary(lastToolCall) : "执行工具"} · ${toolCalls.length} 步`
+      : normalizedReasoning
+        ? thinking
+          ? "正在思考"
+          : traceDurationMs === undefined
+            ? "思考过程"
+            : `已思考 ${Number((traceDurationMs / 1000).toFixed(1))} 秒`
+        : (activeSummary ?? terminalStatus);
+  const compactDone =
+    !thinking &&
+    !traceFailureReason &&
+    (toolCalls.length
+      ? toolCalls.every(
+          (call) =>
+            call.status === "committed" ||
+            resultByCallId.get(call.id)?.toolResult?.status === "completed",
+        )
+      : Boolean(normalizedReasoning) || !streaming);
 
   return (
-    <div className={`wa-execution-trace${collapsed ? " is-collapsed" : ""}`}>
-      {/* biome-ignore lint/a11y/noStaticElementInteractions lint/a11y/useKeyWithClickEvents: the nested button owns keyboard access while the header remains pointer-clickable. */}
-      <div className="wa-execution-trace-head" onClick={toggleTrace}>
-        <span
-          className={`wa-execution-trace-status${streaming ? " is-active" : ""}${failed ? " is-failed" : ""}`}
-        >
-          {thinking
-            ? "思考中…"
-            : streaming
-              ? activity?.phase === "streaming"
-                ? "生成中…"
-                : activity?.phase === "approval"
-                  ? "等待授权"
-                  : activity?.phase === "tool"
-                    ? "执行工具"
-                    : "正在处理"
-              : terminalStatus}
-        </span>
-        <span className="wa-execution-trace-summary" title={traceSummary}>
-          {traceSummary}
-        </span>
-        <span className="wa-execution-trace-meta" title={durationDetails || undefined}>
-          {streaming ? "" : traceMeta}
-        </span>
+    <div
+      className={`wa-execution-trace${compact ? " is-inline" : ""}${collapsed ? " is-collapsed" : ""}`}
+    >
+      {compact ? (
         <button
           type="button"
-          className="wa-execution-trace-toggle"
-          title="展开/收起执行过程"
+          className="wa-trace-inline-head"
           aria-label={collapsed ? "展开执行过程" : "收起执行过程"}
           aria-controls={bodyId}
           aria-expanded={!collapsed}
-          onClick={(event) => {
-            event.stopPropagation();
-            toggleTrace();
-          }}
+          onClick={toggleTrace}
         >
-          {collapsed ? "▸" : "▾"}
+          {traceFailureReason ? (
+            runOutcome === "aborted" ? (
+              <Square aria-hidden="true" size={14} />
+            ) : (
+              <CircleAlert aria-hidden="true" size={14} />
+            )
+          ) : compactDone ? (
+            <Check aria-hidden="true" size={14} />
+          ) : (
+            <LoaderCircle aria-hidden="true" size={14} />
+          )}
+          <span>{compactSummary}</span>
+          <ChevronDown aria-hidden="true" size={14} />
         </button>
-      </div>
+      ) : (
+        <>
+          {/* biome-ignore lint/a11y/noStaticElementInteractions lint/a11y/useKeyWithClickEvents: the nested button owns keyboard access while the header remains pointer-clickable. */}
+          <div className="wa-execution-trace-head" onClick={toggleTrace}>
+            <span
+              className={`wa-execution-trace-status${streaming ? " is-active" : ""}${failed ? " is-failed" : ""}`}
+            >
+              {thinking
+                ? "思考中…"
+                : streaming
+                  ? activity?.phase === "streaming"
+                    ? "生成中…"
+                    : activity?.phase === "approval"
+                      ? "等待授权"
+                      : activity?.phase === "tool"
+                        ? "执行工具"
+                        : "正在处理"
+                  : terminalStatus}
+            </span>
+            <span className="wa-execution-trace-summary" title={traceSummary}>
+              {traceSummary}
+            </span>
+            <span className="wa-execution-trace-meta" title={durationDetails || undefined}>
+              {streaming ? "" : traceMeta}
+            </span>
+            <button
+              type="button"
+              className="wa-execution-trace-toggle"
+              title="展开/收起执行过程"
+              aria-label={collapsed ? "展开执行过程" : "收起执行过程"}
+              aria-controls={bodyId}
+              aria-expanded={!collapsed}
+              onClick={(event) => {
+                event.stopPropagation();
+                toggleTrace();
+              }}
+            >
+              {collapsed ? "▸" : "▾"}
+            </button>
+          </div>
+        </>
+      )}
       <div id={bodyId} className="wa-execution-trace-body" hidden={collapsed}>
         {normalizedReasoning ? (
           <div className={`wa-execution-trace-step${openSteps.has("reasoning") ? " is-open" : ""}`}>

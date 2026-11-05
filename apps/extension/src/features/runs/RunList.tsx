@@ -1,5 +1,6 @@
 import type { AgentRun, RunStatus } from "@web-assist/contracts";
 import { AlertTriangle, CheckCircle2, Circle, PauseCircle, XCircle } from "lucide-react";
+import { Fragment, type ReactNode } from "react";
 import { displayConversationTitle } from "../chat/display-title";
 
 const labels: Record<RunStatus, string> = {
@@ -43,11 +44,13 @@ export function RunList({
   selectedId,
   titles,
   onSelect,
+  afterFirst,
 }: {
   runs: AgentRun[];
   titles?: ReadonlyMap<string, string>;
   selectedId?: string;
   onSelect(run: AgentRun): void;
+  afterFirst?: ReactNode;
 }) {
   if (runs.length === 0) {
     return (
@@ -59,7 +62,7 @@ export function RunList({
   }
   return (
     <ol className="wa-run-list">
-      {runs.map((run) => {
+      {runs.map((run, index) => {
         const Icon = statusIcon(run.status);
         const url = run.target?.url ?? "尚未绑定网页";
         const host = run.target?.url
@@ -67,24 +70,35 @@ export function RunList({
           : "未绑定";
         const title = displayConversationTitle(titles?.get(run.id) ?? "未命名任务");
         return (
-          <li key={run.id}>
-            <button
-              type="button"
-              className={selectedId === run.id ? "is-selected" : ""}
-              aria-label={`打开任务 ${title}（${url}）`}
-              title={url}
-              onClick={() => onSelect(run)}
-            >
-              <Icon aria-hidden="true" size={16} />
-              <span className="wa-run-copy">
-                <strong>{title}</strong>
-                <small>
-                  {host} · {runStatusLabel(run.status)}
-                  {run.updatedAt ? ` · ${formatRelativeTime(run.updatedAt)}` : ""}
-                </small>
-              </span>
-            </button>
-          </li>
+          <Fragment key={run.id}>
+            <li>
+              <button
+                type="button"
+                className={selectedId === run.id ? "is-selected" : ""}
+                aria-label={`打开任务 ${title}（${url}）`}
+                title={url}
+                onClick={() => onSelect(run)}
+              >
+                <Icon aria-hidden="true" size={16} />
+                <span className="wa-run-copy">
+                  <strong>{title}</strong>
+                  <small>
+                    {host} · {runStatusLabel(run.status)}
+                    {run.updatedAt ? ` · ${formatRelativeTime(run.updatedAt)}` : ""}
+                  </small>
+                </span>
+                <span
+                  className={`wa-r11-status is-${run.status}`}
+                  title={runStatusLabel(run.status)}
+                >
+                  {run.status === "uncertain" ? "等待恢复" : runStatusLabel(run.status)}
+                </span>
+              </button>
+            </li>
+            {index === 0 && afterFirst ? (
+              <li className="wa-r11-embedded-persistent">{afterFirst}</li>
+            ) : null}
+          </Fragment>
         );
       })}
     </ol>

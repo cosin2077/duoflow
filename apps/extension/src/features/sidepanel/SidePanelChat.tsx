@@ -62,6 +62,37 @@ function pageLabel(tab: FollowedTab | undefined): string {
   return tab?.title?.trim() || tab?.url || "未命名页面";
 }
 
+/** R11: favicon 缺失/加载失败时的域名首字母占位（纯 span 文本，样式用 tokens）。 */
+function TargetFavicon({ tab }: { tab: FollowedTab }) {
+  const [failed, setFailed] = useState(false);
+  const host = (() => {
+    try {
+      return new URL(tab.url ?? "").hostname;
+    } catch {
+      return "";
+    }
+  })();
+  const letter = (host.replace(/^www\./u, "")[0] ?? "?").toUpperCase();
+  if (!tab.favIconUrl || failed)
+    return (
+      <span aria-hidden="true" className="wa-target-favicon is-fallback">
+        {letter}
+      </span>
+    );
+  return (
+    <span aria-hidden="true" className="wa-target-favicon">
+      <img
+        src={tab.favIconUrl}
+        alt=""
+        width={16}
+        height={16}
+        loading="lazy"
+        onError={() => setFailed(true)}
+      />
+    </span>
+  );
+}
+
 function isUnavailableError(message: string | undefined): boolean {
   return !!message && /^(Chrome PDF 阅读器|Chrome 扩展商店|浏览器内部页)/u.test(message);
 }
@@ -71,6 +102,11 @@ const chromePanelReadiness = {
     return {
       status: { providerConfigured: readiness.providerConfigured },
       starterTemplates: readiness.starterTemplates,
+      executionMode:
+        readiness.defaultConversationExecutionMode &&
+        readiness.defaultConversationExecutionMode !== "inherit"
+          ? readiness.defaultConversationExecutionMode
+          : readiness.executionMode,
     };
   },
 };
@@ -143,6 +179,7 @@ export interface SidePanelChatProps {
     load(): Promise<{
       status: { providerConfigured: boolean };
       starterTemplates?: readonly StarterTemplate[] | undefined;
+      executionMode?: RunMode | undefined;
     }>;
   };
   readinessRevision?: number;
@@ -261,6 +298,7 @@ export function SidePanelChat({
       .then((settings) => {
         if (active) {
           setProviderConfigured(settings.status.providerConfigured);
+          setInheritedExecutionMode(settings.executionMode);
           if (settings.starterTemplates) setStarterTemplates(settings.starterTemplates);
         }
       })
@@ -302,6 +340,7 @@ export function SidePanelChat({
   const [defaultConversationMode, setDefaultConversationMode] = useState<RunMode | undefined>(
     undefined,
   );
+  const [inheritedExecutionMode, setInheritedExecutionMode] = useState<RunMode>();
   const tabRef = useRef<FollowedTab | undefined>(undefined);
   tabRef.current = tab;
   const sessionRef = useRef<AgentSessionSnapshot | undefined>(undefined);
@@ -808,6 +847,8 @@ export function SidePanelChat({
   const permission = source?.setConversationPermission
     ? {
         mode: session ? session.conversation.executionMode : defaultConversationMode,
+        // R11: 触发器视觉呈现真实继承的模式；可访问名称仍为「跟随全局设置」。
+        effectiveMode: session?.run.mode ?? defaultConversationMode ?? inheritedExecutionMode,
         disabled:
           providerConfigured !== true ||
           session?.run.activity?.phase === "steering" ||
@@ -1173,12 +1214,8 @@ export function SidePanelChat({
   };
 
   const conversationTitle = session?.conversation.title;
-  const title =
-    conversationTitle && conversationTitle !== "新对话"
-      ? conversationTitle
-      : tab
-        ? tab.title || tab.url || "当前页面"
-        : "未选择网页";
+  // R11: 无会话（或仍是占位标题）时头部显示「新对话」；目标网页 title 已由目标 chip 承载。
+  const title = conversationTitle && conversationTitle !== "新对话" ? conversationTitle : "新对话";
   const activeView = useContext(ExtensionViewContext);
   const [startingHandoff, setStartingHandoff] = useState(false);
   const handoff = useEditorHandoff({
@@ -1381,6 +1418,10 @@ export function SidePanelChat({
           )
         : null}
       <ChatShell
+        runStartedAt={
+          session?.messages.findLast((message) => message.role === "user")?.createdAt ??
+          session?.run.activity?.startedAt
+        }
         onLoadArtifact={loadArtifact}
         variant="sidepanel"
         onToastReady={captureToastPush}
@@ -1399,16 +1440,24 @@ export function SidePanelChat({
             <span id={targetDescriptionId} className="wa-sr-only">
               任务目标：{pageLabel(tab)}
             </span>
+            {tab?.url ? (
+              <TargetFavicon key={`${tab.id}:${tab.url}:${tab.favIconUrl ?? ""}`} tab={tab} />
+            ) : null}
             <span className="wa-target-label">
-              {tab?.url
-                ? (() => {
+              {tab?.url ? (
+                <>
+                  <span className="wa-target-context">当前页面 · </span>
+                  {(() => {
                     try {
                       return new URL(tab.url).hostname || pageLabel(tab);
                     } catch {
                       return pageLabel(tab);
                     }
-                  })()
-                : pageLabel(tab)}
+                  })()}
+                </>
+              ) : (
+                pageLabel(tab)
+              )}
             </span>
             {pageUnavailableHint ? (
               <span role="img" aria-label={pageUnavailableHint} title={pageUnavailableHint}>

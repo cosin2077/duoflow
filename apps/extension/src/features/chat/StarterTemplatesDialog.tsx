@@ -8,6 +8,7 @@ import { useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useUiRoot } from "../../platform/ui/ui-root";
 import { useManagedDialog } from "../../platform/ui/use-managed-dialog";
+import { starterTemplateVisual } from "./starter-template-visual";
 
 export function StarterTemplatesDialog({
   templates,
@@ -64,11 +65,14 @@ export function StarterTemplatesDialog({
             <h2>首屏预设模板</h2>
             <p>所有网站共享，点击模板会直接发送提示词。</p>
             <ul className="wa-starter-list" aria-label="首屏预设模板列表">
-              {draft.map((item) => (
+              {draft.map((item, index) => (
                 <li key={item.id}>
                   <button
                     type="button"
                     className="wa-starter-row"
+                    aria-label={
+                      starterTemplateVisual(item.label, item.prompt, index).accessibleName
+                    }
                     onClick={() => setSelectedId(item.id)}
                   >
                     <span>{item.label || "未命名模板"}</span>

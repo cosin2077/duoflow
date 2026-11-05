@@ -792,29 +792,25 @@ export function ProviderForm({
       {sidepanel ? (
         <>
           <SettingsGroup title="">
-            <SettingsField label="协议">
-              <div className="wa-set-seg" aria-label="Provider 协议" role="radiogroup">
-                <span className="wa-sr-only">协议</span>
-                {(
-                  [
-                    ["openai-compatible", "OpenAI 兼容"],
-                    ["anthropic", "Anthropic"],
-                    ["gemini", "Gemini"],
-                  ] as const
-                ).map(([value, label]) => (
-                  <label key={value}>
-                    <input
-                      className="wa-sr-only"
-                      type="radio"
-                      data-provider-field="true"
-                      value={value}
-                      {...register("kind")}
-                    />
-                    <span>{label}</span>
-                  </label>
-                ))}
-              </div>
-            </SettingsField>
+            <SettingsRow title="协议">
+              <SettingsSelect
+                ariaLabel="Provider 协议"
+                triggerClassName="wa-set-select"
+                value={kind}
+                options={[
+                  { value: "openai-compatible", label: "OpenAI 兼容" },
+                  { value: "anthropic", label: "Anthropic" },
+                  { value: "gemini", label: "Gemini" },
+                ]}
+                onChange={(value) => {
+                  setValue("kind", value as ProviderProfile["kind"], {
+                    shouldDirty: true,
+                    shouldValidate: true,
+                  });
+                  scheduleAutoSave();
+                }}
+              />
+            </SettingsRow>
             <SettingsField
               label="API Base"
               id="wa-provider-base-url"
@@ -961,10 +957,7 @@ export function ProviderForm({
               </details>
             ) : null}
           </SettingsGroup>
-          <SettingsGroup
-            title="联网搜索（可选）"
-            note="任选一种。AnySearch 可填多个 Key，限流时轮换。仅保存在本地。"
-          >
+          <SettingsGroup title="联网搜索">
             <SettingsRow title="搜索服务">
               <SettingsSelect
                 ariaLabel="搜索服务"
@@ -1004,65 +997,71 @@ export function ProviderForm({
                 />
               </SettingsField>
             ) : null}
-            <SettingsField
-              label="搜索 API Key"
-              id="wa-provider-search-api-key"
-              configured={Boolean(searchDraft.apiKey)}
-            >
-              <SecretInput
-                bare
-                id="wa-provider-search-api-key"
+            <details className="wa-set-search-more">
+              <summary>搜索配置</summary>
+              <SettingsField
                 label="搜索 API Key"
-                autoComplete="new-password"
-                value={searchDraft.apiKey}
-                placeholder="未配置"
-                onChange={(event) =>
-                  setSearchDraft({ ...searchDraft, apiKey: event.currentTarget.value })
-                }
-                onBlur={() => flushSearch()}
-              />
-            </SettingsField>
-            <SettingsRow
-              title="测试搜索"
-              description={
-                searchStatus ? (
-                  <output
-                    role={searchStatus.startsWith("搜索可用") ? "status" : "alert"}
-                    title={searchStatus}
-                    className={searchStatus.startsWith("搜索可用") ? "is-ok" : "is-error"}
-                  >
-                    {searchStatus}
-                  </output>
-                ) : !searchDraft.apiKey && searchDraft.provider !== "searxng" ? (
-                  "配置 Key 后可用"
-                ) : undefined
-              }
-            >
-              <button
-                type="button"
-                className="wa-set-btn"
-                aria-label="测试搜索"
-                aria-busy={testingSearch}
-                disabled={
-                  testingSearch || (!searchDraft.apiKey && searchDraft.provider !== "searxng")
-                }
-                onClick={() => {
-                  setTestingSearch(true);
-                  setSearchStatus(undefined);
-                  void new ConfigurableWebSearch({
-                    provider: searchDraft.provider,
-                    apiKey: searchDraft.apiKey,
-                    endpoint: searchDraft.endpoint,
-                  })
-                    .test()
-                    .then((result) => setSearchStatus(`搜索可用 · ${result.latencyMs} ms`))
-                    .catch(() => setSearchStatus("搜索测试失败，请检查地址和密钥"))
-                    .finally(() => setTestingSearch(false));
-                }}
+                id="wa-provider-search-api-key"
+                configured={Boolean(searchDraft.apiKey)}
               >
-                {testingSearch ? "测试中…" : "测试"}
-              </button>
-            </SettingsRow>
+                <SecretInput
+                  bare
+                  id="wa-provider-search-api-key"
+                  label="搜索 API Key"
+                  autoComplete="new-password"
+                  value={searchDraft.apiKey}
+                  placeholder="未配置"
+                  onChange={(event) =>
+                    setSearchDraft({ ...searchDraft, apiKey: event.currentTarget.value })
+                  }
+                  onBlur={() => flushSearch()}
+                />
+              </SettingsField>
+              <SettingsRow
+                title="测试搜索"
+                description={
+                  searchStatus ? (
+                    <output
+                      role={searchStatus.startsWith("搜索可用") ? "status" : "alert"}
+                      title={searchStatus}
+                      className={searchStatus.startsWith("搜索可用") ? "is-ok" : "is-error"}
+                    >
+                      {searchStatus}
+                    </output>
+                  ) : !searchDraft.apiKey && searchDraft.provider !== "searxng" ? (
+                    "配置 Key 后可用"
+                  ) : undefined
+                }
+              >
+                <button
+                  type="button"
+                  className="wa-set-btn"
+                  aria-label="测试搜索"
+                  aria-busy={testingSearch}
+                  disabled={
+                    testingSearch || (!searchDraft.apiKey && searchDraft.provider !== "searxng")
+                  }
+                  onClick={() => {
+                    setTestingSearch(true);
+                    setSearchStatus(undefined);
+                    void new ConfigurableWebSearch({
+                      provider: searchDraft.provider,
+                      apiKey: searchDraft.apiKey,
+                      endpoint: searchDraft.endpoint,
+                    })
+                      .test()
+                      .then((result) => setSearchStatus(`搜索可用 · ${result.latencyMs} ms`))
+                      .catch(() => setSearchStatus("搜索测试失败，请检查地址和密钥"))
+                      .finally(() => setTestingSearch(false));
+                  }}
+                >
+                  {testingSearch ? "测试中…" : "测试"}
+                </button>
+              </SettingsRow>
+              <p className="wa-set-search-note">
+                任选一种。AnySearch 可填多个 Key，限流时轮换。仅保存在本地。
+              </p>
+            </details>
           </SettingsGroup>
           <div data-settings-level="advanced">
             <SettingsGroup title="高级">

@@ -9,6 +9,7 @@ import {
   useState,
 } from "react";
 import { SettingsGroup, SettingsRow, SettingsSwitchRow } from "./SettingsDesign";
+import "./sidepanel-settings-r11.css";
 
 export const settingsCategories = [
   ["model", "模型"],
@@ -66,27 +67,48 @@ export function SidePanelSettingsLayout({
   useEffect(() => {
     const node = tabs.current;
     if (!node || searching) return;
-    const measure = () =>
+    const revealActive = () => {
+      const active = node.querySelector<HTMLElement>('[aria-current="page"]');
+      if (!active) return;
+      const left = active.offsetLeft;
+      const right = left + active.offsetWidth;
+      if (left < node.scrollLeft) node.scrollLeft = left;
+      else if (right > node.scrollLeft + node.clientWidth)
+        node.scrollLeft = right - node.clientWidth;
+    };
+    const updateEdges = () => {
       setEdges({
         overflow: node.scrollWidth > node.clientWidth + 1,
         left: node.scrollLeft > 1,
         right: node.scrollLeft + node.clientWidth < node.scrollWidth - 1,
       });
+    };
+    const measure = () => {
+      revealActive();
+      updateEdges();
+    };
     measure();
-    node.addEventListener("scroll", measure);
+    node.addEventListener("scroll", updateEdges);
     const observer =
       typeof ResizeObserver === "undefined" ? undefined : new ResizeObserver(measure);
     observer?.observe(node);
     return () => {
-      node.removeEventListener("scroll", measure);
+      node.removeEventListener("scroll", updateEdges);
       observer?.disconnect();
     };
   }, [searching]);
   useEffect(() => {
     if (searching) return;
-    tabs.current
-      ?.querySelector<HTMLElement>(`[aria-current="page"][data-category="${category}"]`)
-      ?.scrollIntoView?.({ inline: "nearest", block: "nearest" });
+    const active = tabs.current?.querySelector<HTMLElement>(
+      `[aria-current="page"][data-category="${category}"]`,
+    );
+    const scroller = tabs.current;
+    if (!active || !scroller) return;
+    const left = active.offsetLeft;
+    const right = left + active.offsetWidth;
+    if (left < scroller.scrollLeft) scroller.scrollLeft = left;
+    else if (right > scroller.scrollLeft + scroller.clientWidth)
+      scroller.scrollLeft = right - scroller.clientWidth;
   }, [category, searching]);
   useEffect(() => {
     if (!searching) return;
@@ -393,14 +415,16 @@ export function SidePanelSettingsLayout({
           {children}
           {["model", "agent", "interaction", "extensions"].includes(category) ? (
             <SettingsGroup>
-              <SettingsSwitchRow
-                label="显示高级选项"
-                description={
-                  category === "model" ? "翻译与视觉模型、Context 窗口等" : "显示此分类的更多配置"
-                }
-                checked={showAdvanced}
-                onChange={onAdvanced}
-              />
+              <div className="wa-set-advanced-tail">
+                <SettingsSwitchRow
+                  label="显示高级选项"
+                  description={
+                    category === "model" ? "翻译与视觉模型、Context 窗口等" : "显示此分类的更多配置"
+                  }
+                  checked={showAdvanced}
+                  onChange={onAdvanced}
+                />
+              </div>
             </SettingsGroup>
           ) : null}
           {category === "services" && onOpenFullSettings ? (

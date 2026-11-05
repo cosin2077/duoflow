@@ -1,0 +1,604 @@
+/* R11 side panel settings. Scoped so the options page keeps its own layout.
+   Injected into the side panel shadow root by the parent agent (?inline).
+   Font sizes and spacing use tokens only. */
+
+/* Literal mock colors. Do not alias these to --wa-paper: .wa-settings-view
+   already sets --wa-paper from --wa-settings-surface, so an alias cycles. */
+.wa-settings-sidepanel {
+  --wa-surface: #fff;
+  --wa-settings-bg: #fff;
+  --wa-settings-surface: #fff;
+  --wa-settings-surface-soft: #f7f7f8;
+  --wa-settings-text: #18181b;
+  --wa-settings-muted: #52525b;
+  --wa-settings-label: #18181b;
+  --wa-settings-line: #ececef;
+  --wa-settings-code: #52525b;
+  --wa-settings-accent: #4f46e5;
+  --wa-settings-accent-soft: #eef0ff;
+  --wa-success-ink: #1f7a49;
+  --wa-settings-success: #16a34a;
+  --wa-settings-success-soft: #eef0ff;
+  --wa-settings-placeholder: #8e8e96;
+  --wa-settings-control-height: var(--wa-2xl);
+  --wa-settings-body-size: var(--wa-font-sm);
+  --wa-settings-caption-size: var(--wa-font-xs);
+  --wa-paper: #fff;
+  --wa-paper-raised: #fff;
+  --wa-paper-muted: #f7f7f8;
+  --wa-fill: #f0f0f2;
+  --wa-ink: #18181b;
+  --wa-ink-soft: #52525b;
+  --wa-ink-faint: #8e8e96;
+  --wa-line: #ececef;
+  --wa-accent: #4f46e5;
+  --wa-accent-soft: #eef0ff;
+  --wa-success: #16a34a;
+}
+
+@media (prefers-color-scheme: dark) {
+  .wa-settings-sidepanel {
+    --wa-surface: #161618;
+    --wa-settings-bg: #161618;
+    --wa-settings-surface: #161618;
+    --wa-settings-surface-soft: #1f1f22;
+    --wa-settings-text: #f4f4f5;
+    --wa-settings-muted: #b4b4bb;
+    --wa-settings-label: #f4f4f5;
+    --wa-settings-line: #2c2c30;
+    --wa-settings-code: #b4b4bb;
+    --wa-settings-accent: #8b85ff;
+    --wa-settings-accent-soft: #26244a;
+    --wa-success-ink: #55ca82;
+    --wa-settings-success: #16a34a;
+    --wa-settings-success-soft: #26244a;
+    --wa-settings-placeholder: #7c7c85;
+    --wa-paper: #161618;
+    --wa-paper-raised: #161618;
+    --wa-paper-muted: #1f1f22;
+    --wa-fill: #29292d;
+    --wa-ink: #f4f4f5;
+    --wa-ink-soft: #b4b4bb;
+    --wa-ink-faint: #9b9ba5;
+    --wa-line: #2c2c30;
+    --wa-accent: #8b85ff;
+    --wa-accent-soft: #26244a;
+  }
+}
+
+/* Six equal columns at 400px; narrower panels scroll to the selected category. */
+.wa-settings-view.wa-settings-sidepanel .wa-set-body[hidden] {
+  display: none;
+}
+.wa-settings-view.wa-settings-sidepanel .wa-provider-form > .wa-set-group {
+  background: transparent;
+  border-radius: 0;
+}
+.wa-settings-view.wa-settings-sidepanel .wa-provider-form > .wa-set-group:nth-child(-n + 2) {
+  background: transparent;
+  border-radius: 0;
+}
+.wa-settings-sidepanel .wa-set-tabs {
+  display: flex;
+  gap: var(--wa-xs);
+  height: auto;
+  padding: 0 var(--wa-lg) var(--wa-md);
+  overflow-x: auto;
+}
+
+.wa-settings-sidepanel .has-overflow .wa-set-tabs {
+  padding-inline: var(--wa-lg);
+}
+
+.wa-settings-sidepanel .wa-set-tabs-wrap {
+  height: auto;
+  border-bottom: 0;
+}
+
+.wa-settings-sidepanel .wa-set-tabs button {
+  flex: 1 1 0;
+  height: auto;
+  min-height: var(--wa-xl);
+  min-width: 0;
+  padding: var(--wa-xs) 0;
+  border-radius: var(--wa-radius-pill);
+  color: var(--wa-ink-soft);
+  font: 400 var(--wa-font-xs) / var(--wa-lg) var(--wa-font-body);
+  text-align: center;
+  white-space: nowrap;
+}
+
+.wa-settings-sidepanel .wa-set-tabs button[data-category="agent"] {
+  flex: 1 1 0;
+  font-size: var(--wa-font-2xs);
+  letter-spacing: -0.6px;
+}
+
+.wa-settings-sidepanel .wa-set-tabs button[aria-current="page"] {
+  background: var(--wa-ink);
+  color: var(--wa-settings-surface);
+  font-weight: 500;
+}
+
+.wa-settings-view.wa-settings-sidepanel .wa-set-group-box,
+.wa-settings-view.wa-settings-sidepanel .wa-provider-form > .wa-set-group,
+.wa-settings-view.wa-settings-sidepanel .wa-provider-form > .wa-set-group:nth-child(-n + 2),
+.wa-settings-view.wa-settings-sidepanel
+  .wa-provider-form
+  > .wa-set-group:nth-child(-n + 2)
+  .wa-set-group-box {
+  background: var(--wa-settings-surface-soft);
+  border-radius: var(--wa-radius-lg);
+}
+
+.wa-settings-view.wa-settings-sidepanel
+  .wa-set-body
+  :is(input, textarea):not([type="checkbox"]):not([type="radio"]):not([type="range"]),
+.wa-settings-view.wa-settings-sidepanel .wa-secret-input > input {
+  background: var(--wa-settings-surface);
+  border: 1px solid var(--wa-settings-line);
+  border-radius: var(--wa-radius-sm);
+}
+
+.wa-settings-sidepanel .wa-set-tabs button[aria-current="page"]::after {
+  content: none;
+}
+
+.wa-settings-sidepanel .wa-set-row,
+.wa-settings-sidepanel .wa-set-body :is(.wa-capability-row, .wa-switch-line, .wa-toggle-row) {
+  min-height: calc(var(--wa-2xl) + var(--wa-md));
+  padding: var(--wa-sm) var(--wa-md);
+  gap: var(--wa-md);
+}
+
+.wa-settings-sidepanel .wa-set-row-title,
+.wa-settings-sidepanel .wa-provider-form .wa-set-field-head > label {
+  font-size: var(--wa-font-sm);
+  line-height: var(--wa-xl);
+  font-weight: 500;
+  color: var(--wa-ink);
+  white-space: nowrap;
+}
+
+.wa-settings-sidepanel .wa-set-row-desc {
+  font-size: var(--wa-font-xs);
+  line-height: var(--wa-lg);
+  color: var(--wa-ink-soft);
+}
+
+/* Reading instructions are text, not decorative faint ink. Keep AA contrast
+   when reviewing the narrower R11 cards against their earlier baselines. */
+.wa-settings-view.wa-settings-sidepanel
+  .wa-set-body
+  :is(.wa-set-row-desc, .wa-capability-copy > span, .wa-switch-line small, .wa-toggle-row small) {
+  color: var(--wa-ink-soft);
+}
+
+.wa-settings-sidepanel .wa-set-row + .wa-set-row::before,
+.wa-settings-sidepanel .wa-set-row + .wa-set-field::before,
+.wa-settings-sidepanel .wa-set-field + .wa-set-row::before,
+.wa-settings-sidepanel .wa-set-field + .wa-set-field::before,
+.wa-settings-sidepanel .wa-set-row:not(:first-child)::before,
+.wa-settings-sidepanel
+  .wa-set-body
+  :is(.wa-capability-row, .wa-switch-line, .wa-toggle-row):not(:first-child)::before {
+  left: var(--wa-md);
+  right: var(--wa-md);
+}
+
+.wa-settings-sidepanel .wa-set-row.is-disabled .wa-set-row-title,
+.wa-settings-sidepanel .wa-set-row.is-disabled .wa-set-row-desc {
+  opacity: 1;
+  color: var(--wa-ink-soft);
+}
+
+.wa-settings-sidepanel .wa-set-row.is-disabled .wa-set-switch,
+.wa-settings-sidepanel .wa-set-row.is-disabled .wa-set-btn,
+.wa-settings-sidepanel .wa-set-row.is-disabled .wa-set-select {
+  opacity: 0.45;
+}
+
+/* One row: label, optional help, control. Controls match the 32px design. */
+.wa-settings-sidepanel .wa-provider-form .wa-set-field {
+  display: flex;
+  align-items: center;
+  gap: var(--wa-sm);
+  min-height: calc(var(--wa-2xl) + var(--wa-md));
+  padding: var(--wa-space-6) var(--wa-md);
+}
+
+.wa-settings-sidepanel .wa-provider-form .wa-set-field-head {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: var(--wa-xs);
+  min-width: 0;
+  margin: 0;
+}
+
+.wa-settings-sidepanel .wa-provider-form .wa-set-field > :is(input, .wa-secret-input) {
+  flex: 1 1 auto;
+  width: auto;
+  min-width: 0;
+  height: var(--wa-2xl);
+  min-height: var(--wa-2xl);
+  border-radius: var(--wa-radius-sm);
+}
+
+/* R11 draws a real border on the API Key input; without an explicit flex basis the
+   secret field lets the reveal button take the remaining space and the placeholder
+   clips to "已配" at 320px. Keep the input first in the flex line and shrinkable.
+   The selector needs to outrank `.wa-secret-input:not(:has(.wa-site-toggle)) > input`
+   from surfaces.css, which is (3,2,3). */
+.wa-settings-view.wa-settings-sidepanel .wa-provider-form .wa-set-field > .wa-secret-input {
+  display: flex;
+  min-width: 0;
+}
+
+.wa-settings-view.wa-settings-sidepanel
+  .wa-provider-form
+  .wa-set-field
+  > .wa-secret-input:not(:has(.wa-site-toggle))
+  > input {
+  flex: 1 1 0;
+  min-width: 0;
+  width: auto;
+}
+
+/* R11 stacks the label, the control and its actions on one flex line. At 320px that
+   line runs out of room: label + reveal + clear leave roughly 80px for the input, so
+   even the "已配置" placeholder is clipped. Drop back to a stacked row, as the design
+   sheet does for narrow sidebars, and let the control take the full width. */
+@media (max-width: 380px) {
+  .wa-settings-sidepanel .wa-provider-form .wa-set-field {
+    flex-wrap: wrap;
+    align-items: flex-start;
+  }
+
+  .wa-settings-sidepanel .wa-provider-form .wa-set-field-head {
+    flex: 1 0 100%;
+  }
+
+  .wa-settings-sidepanel
+    .wa-provider-form
+    .wa-set-field
+    > :is(input, .wa-secret-input, .wa-custom-select, .wa-set-seg) {
+    flex: 1 1 100%;
+    width: 100%;
+  }
+
+  .wa-settings-sidepanel .wa-provider-form .wa-set-field-actions {
+    flex: 1 0 100%;
+    justify-content: flex-end;
+    margin-inline-start: 0;
+  }
+}
+
+.wa-settings-view.wa-settings-sidepanel
+  .wa-set-body
+  :is(input, textarea):where(:not([type="checkbox"]):not([type="radio"]):not([type="range"])) {
+  height: var(--wa-2xl);
+  min-height: var(--wa-2xl);
+  border-radius: var(--wa-radius-sm);
+}
+
+.wa-settings-sidepanel .wa-provider-form .wa-set-field-actions {
+  position: static;
+  flex: none;
+  height: auto;
+  margin: 0;
+}
+
+.wa-settings-sidepanel .wa-set-text-btn {
+  white-space: nowrap;
+}
+
+.wa-settings-sidepanel .wa-set-field-head .wa-set-field-more {
+  /* Static so the bubble is positioned against the field card (position: relative),
+     not against the 16px marker, which would push a wider bubble off the viewport. */
+  position: static;
+  padding: 0;
+  font-size: var(--wa-font-xs);
+}
+
+.wa-settings-sidepanel .wa-set-field-head .wa-set-field-more > summary {
+  display: grid;
+  width: var(--wa-lg);
+  height: var(--wa-lg);
+  place-items: center;
+  border-radius: var(--wa-radius-pill);
+  color: var(--wa-ink-faint);
+  font-size: 0;
+  cursor: pointer;
+  list-style: none;
+}
+
+.wa-settings-sidepanel .wa-set-field-head .wa-set-field-more > summary::before {
+  content: "i";
+  font-size: var(--wa-font-2xs);
+  font-style: italic;
+  line-height: 1;
+}
+
+.wa-settings-sidepanel .wa-set-field-head .wa-set-field-more > p {
+  position: absolute;
+  z-index: var(--wa-z-popover);
+  top: calc(100% + var(--wa-xs));
+  /* The bubble is positioned against the whole field card, so spanning the card's
+     inner edges keeps it inside the sidebar at every supported width. */
+  left: calc(-1 * var(--wa-md));
+  right: calc(-1 * var(--wa-md));
+  width: auto;
+  max-width: none;
+  overflow-wrap: anywhere;
+  margin: 0;
+  padding: var(--wa-sm);
+  border-radius: var(--wa-radius-sm);
+  background: var(--wa-paper);
+  color: var(--wa-ink-soft);
+  box-shadow: var(--wa-shadow-sm);
+  font-size: var(--wa-font-xs);
+}
+
+/* Search group title sits outside the card. Extra fields stay folded. */
+.wa-settings-sidepanel .wa-set-body,
+.wa-settings-sidepanel .wa-set-page,
+.wa-settings-sidepanel .wa-provider-form,
+.wa-settings-sidepanel .wa-set-body > :is(.wa-set-page, .wa-set-group),
+.wa-settings-sidepanel .wa-set-page > .wa-set-group {
+  gap: var(--wa-xl);
+}
+
+.wa-settings-sidepanel .wa-provider-form {
+  display: flex;
+  flex-direction: column;
+}
+
+.wa-settings-view.wa-settings-sidepanel .wa-set-body .wa-set-row,
+.wa-settings-view.wa-settings-sidepanel
+  .wa-set-body
+  :is(.wa-capability-row, .wa-switch-line, .wa-toggle-row) {
+  min-height: calc(var(--wa-2xl) + var(--wa-md));
+  max-height: none;
+  padding: var(--wa-xs) var(--wa-md);
+}
+
+.wa-settings-view.wa-settings-sidepanel .wa-set-row:not(:first-child)::before,
+.wa-settings-view.wa-settings-sidepanel .wa-set-field:not(:first-child)::before {
+  display: block;
+  left: var(--wa-md);
+  right: var(--wa-md);
+}
+
+.wa-settings-view.wa-settings-sidepanel .wa-starter-settings-actions {
+  display: flex;
+  align-items: center;
+  min-height: calc(var(--wa-2xl) + var(--wa-md));
+  padding: 0 var(--wa-md);
+  gap: var(--wa-md);
+}
+
+.wa-settings-view.wa-settings-sidepanel .wa-starter-settings-actions .wa-set-btn {
+  height: auto;
+  min-height: 0;
+  border: 0;
+  padding: 0;
+  background: transparent;
+  color: var(--wa-accent);
+  font-size: var(--wa-font-sm);
+}
+
+.wa-settings-view.wa-settings-sidepanel .wa-starter-settings-actions .wa-set-btn:last-child {
+  margin-left: auto;
+  color: var(--wa-ink-soft);
+}
+
+.wa-settings-view.wa-settings-sidepanel .wa-set-group-note {
+  display: none;
+}
+
+.wa-settings-view.wa-settings-sidepanel .wa-set-body {
+  display: flex;
+  flex-direction: column;
+}
+
+.wa-settings-view.wa-settings-sidepanel .wa-set-advanced-tail {
+  order: 2;
+}
+
+.wa-settings-sidepanel .wa-provider-form > .wa-set-group,
+.wa-settings-sidepanel .wa-provider-form > .wa-set-group:nth-child(-n + 2) {
+  margin: 0;
+  overflow: visible;
+  border-radius: 0;
+  background: transparent;
+}
+
+.wa-settings-sidepanel .wa-provider-form > .wa-set-group:first-child,
+.wa-settings-sidepanel .wa-provider-form > .wa-set-group:nth-child(2) {
+  border-radius: 0;
+  border-top: 0;
+}
+
+.wa-settings-sidepanel .wa-set-field-status {
+  gap: var(--wa-xs);
+  padding: 0 var(--wa-xs);
+  border-radius: var(--wa-radius-xs);
+  background: var(--wa-settings-success-soft);
+  font-size: var(--wa-font-2xs);
+}
+
+.wa-settings-sidepanel .wa-set-body .wa-set-group-title,
+.wa-settings-sidepanel .wa-set-group-title {
+  display: block;
+  margin: 0 0 var(--wa-sm);
+  padding: 0 var(--wa-xs);
+  color: var(--wa-ink-soft);
+  font: 400 var(--wa-font-xs) / var(--wa-lg) var(--wa-font-body);
+}
+
+.wa-settings-sidepanel .wa-set-search-more {
+  border-top: 1px solid var(--wa-line);
+}
+
+.wa-settings-sidepanel .wa-set-search-more > summary {
+  min-height: calc(var(--wa-2xl) + var(--wa-md));
+  padding: var(--wa-sm) var(--wa-md);
+  color: var(--wa-accent);
+  font-size: var(--wa-font-sm);
+  cursor: pointer;
+}
+
+.wa-settings-sidepanel .wa-set-search-note {
+  margin: 0;
+  padding: 0 var(--wa-md) var(--wa-sm);
+  color: var(--wa-ink-faint);
+  font-size: var(--wa-font-xs);
+}
+
+.wa-settings-sidepanel .wa-r11-quick {
+  display: flex;
+  flex-direction: column;
+  gap: var(--wa-sm);
+}
+
+.wa-settings-sidepanel .wa-r11-quick-row {
+  display: flex;
+  align-items: center;
+  gap: var(--wa-md);
+  min-height: calc(var(--wa-2xl) + var(--wa-md));
+  text-align: left;
+}
+
+.wa-settings-sidepanel .wa-r11-quick-row > span {
+  flex: 0 0 auto;
+  min-width: 2em;
+  white-space: nowrap;
+  color: var(--wa-ink);
+  font-size: var(--wa-font-sm);
+  text-align: left;
+}
+
+.wa-settings-sidepanel .wa-r11-quick-row > .wa-input-f {
+  flex: 0 1 calc(var(--wa-2xl) * 5);
+  width: 60%;
+  max-width: calc(var(--wa-2xl) * 5);
+  margin-left: auto;
+  text-align: left;
+}
+
+.wa-settings-sidepanel .wa-r11-commands .wa-settings-chrome-command-list li {
+  justify-content: flex-start;
+  text-align: left;
+  gap: var(--wa-md);
+}
+
+.wa-settings-sidepanel .wa-r11-commands .wa-settings-chrome-command-list code {
+  margin-left: auto;
+}
+
+/* Later shared rules have attribute specificity; keep the compact native rows explicit. */
+.wa-settings-view.wa-settings-sidepanel .wa-provider-form > .wa-set-group,
+.wa-settings-view.wa-settings-sidepanel .wa-provider-form > .wa-set-group:nth-child(-n + 2) {
+  background: transparent;
+  border-radius: 0;
+}
+.wa-settings-view.wa-settings-sidepanel .wa-set-body .wa-set-group-box {
+  border-radius: var(--wa-radius-md);
+}
+.wa-settings-view.wa-settings-sidepanel .wa-provider-form .wa-set-field > input {
+  flex: 0 1 var(--wa-settings-field-width, calc(var(--wa-2xl) * 6 + var(--wa-sm)));
+  width: var(--wa-settings-field-width, calc(var(--wa-2xl) * 6 + var(--wa-sm)));
+  max-width: 60%;
+  margin-left: auto;
+}
+.wa-settings-view.wa-settings-sidepanel .wa-set-body .wa-set-row {
+  min-height: calc(var(--wa-2xl) + var(--wa-md));
+  padding: var(--wa-space-6) var(--wa-md);
+}
+.wa-settings-view.wa-settings-sidepanel .wa-set-field-actions > .wa-site-toggle:disabled {
+  display: none;
+}
+
+/* Sidepanel scope uses text, unlike the options page's pin icon. Never collapse
+   the text into the legacy <=420px icon-only target. */
+.wa-settings-view.wa-settings-sidepanel .wa-set-body .wa-site-toggle {
+  flex: none;
+  width: auto;
+  max-width: none;
+  min-width: max-content;
+  min-height: var(--wa-2xl);
+  margin: 0;
+  padding: 0 var(--wa-sm);
+  border-radius: var(--wa-radius-sm);
+  opacity: 1;
+  color: var(--wa-ink-soft);
+}
+.wa-settings-view.wa-settings-sidepanel .wa-set-body .wa-site-toggle .wa-set-scope-label {
+  display: inline-flex;
+  visibility: visible;
+  white-space: nowrap;
+}
+.wa-settings-view.wa-settings-sidepanel .wa-set-body .wa-site-toggle.is-active::after {
+  content: none;
+}
+
+/* Scope is a secondary text action, not another filled form control. Keep its
+   readable ink and full hit target while increasing emphasis only on interaction. */
+.wa-settings-view.wa-settings-sidepanel .wa-provider-form .wa-site-toggle:not(:disabled) {
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+  color: var(--wa-ink-soft);
+  font-size: var(--wa-font-xs);
+}
+.wa-settings-view.wa-settings-sidepanel
+  .wa-provider-form
+  .wa-site-toggle:is(:hover, :focus-visible) {
+  background: var(--wa-fill);
+  color: var(--wa-ink);
+}
+.wa-settings-view.wa-settings-sidepanel .wa-provider-form .wa-site-toggle.is-active {
+  color: var(--wa-accent);
+}
+.wa-settings-view.wa-settings-sidepanel .wa-provider-form .wa-set-field-actions {
+  justify-content: flex-end;
+  margin-inline-start: auto;
+}
+
+/* The shared field wrapper is positioned for a pin icon. The sidepanel has a
+   text action: let both real controls flow, and give them a second row when narrow. */
+.wa-settings-view.wa-settings-sidepanel .wa-set-body .wa-site-agent-control {
+  position: static;
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  min-width: 0;
+  max-width: 100%;
+}
+@media (max-width: 420px) {
+  .wa-settings-view.wa-settings-sidepanel
+    .wa-set-body
+    .wa-capability-row:has(> .wa-site-agent-control) {
+    flex-wrap: wrap;
+  }
+  .wa-settings-view.wa-settings-sidepanel
+    .wa-capability-row:has(> .wa-site-agent-control)
+    > .wa-capability-copy {
+    flex: 1 1 100%;
+  }
+  .wa-settings-view.wa-settings-sidepanel .wa-site-agent-control {
+    margin-inline-start: auto;
+  }
+}
+.wa-settings-view.wa-settings-sidepanel
+  .wa-set-field-actions:has(> .wa-site-toggle:disabled):not(:has(> button:not(.wa-site-toggle))) {
+  display: none;
+}
+@media (max-width: 399px) {
+  .wa-settings-sidepanel .wa-set-tabs button,
+  .wa-settings-sidepanel .wa-set-tabs button[data-category="agent"] {
+    flex: 1 0 calc(var(--wa-2xl) + var(--wa-xl));
+  }
+}

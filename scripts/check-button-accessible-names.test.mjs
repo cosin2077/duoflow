@@ -36,8 +36,12 @@ test("WP8-B accessibility: all production buttons have an accessible name", () =
     // R9 adds the starter-template row selector, its “首屏预设模板” editor back button,
     // the shared SettingsButton primitive, and SettingsSubHeader's named back button (+4).
     // SidePanelButton adds one JSX button wrapper while ChatShell replaces one raw button (net 0).
-    355,
-    "Expected exactly 355 buttons across src and entrypoints",
+    // R11 replaces two duplicated task filters (-2), adds submenu/back (+2),
+    // conditional compact send mode (+1), inline trace toggle (+1), source line/
+    // next-window/permission controls (+3), and real persistent task actions (+4).
+    // Net +9; every added button must still pass the same naming audit above.
+    364,
+    "Expected exactly 364 buttons across src and entrypoints",
   );
 });
 
