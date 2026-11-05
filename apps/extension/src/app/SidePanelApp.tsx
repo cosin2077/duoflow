@@ -95,10 +95,17 @@ export function visibleTaskRuns(
     });
 }
 
-function runElapsedLabel(run: AgentRun): string {
+function runElapsedLabel(run: AgentRun, messages: readonly CanonicalMessage[]): string {
   const ended = ["completed", "failed", "aborted"].includes(run.status);
+  const recorded = ended
+    ? messages.findLast(
+        (message) => message.role === "assistant" && message.runDurationMs !== undefined,
+      )?.runDurationMs
+    : undefined;
+  const startedAt =
+    messages.findLast((message) => message.role === "user")?.createdAt ?? run.createdAt;
   const elapsed = Math.floor(
-    Math.max(0, (ended ? run.updatedAt : Date.now()) - run.createdAt) / 1000,
+    Math.max(0, recorded ?? (ended ? run.updatedAt : Date.now()) - startedAt) / 1000,
   );
   return `${Math.floor(elapsed / 60)} 分 ${elapsed % 60} 秒`;
 }
@@ -462,6 +469,7 @@ export function RunsView({
 
   return (
     <main className="wa-surface wa-side-panel wa-r11-tasks">
+      <h1 className="wa-sr-only">浏览器任务</h1>
       <div className="wa-run-summary" role="toolbar" aria-label="按状态筛选">
         {(
           [
@@ -498,15 +506,11 @@ export function RunsView({
           {...(onOpenConversation ? { onOpenConversation } : {})}
         />
       ) : null}
-      {runtimeError ? (
-        <p role="alert" className="wa-supervisor-error">
-          {runtimeError}
-        </p>
-      ) : null}
-      {actionError ? (
-        <p className="wa-supervisor-error" role="alert">
-          {actionError}
-        </p>
+      {runtimeError || actionError ? (
+        <div className="wa-supervisor-error" role="alert">
+          {runtimeError ? <p>{runtimeError}</p> : null}
+          {actionError ? <p>{actionError}</p> : null}
+        </div>
       ) : null}
       {statusFilter === "persistent" ? null : allVisibleRuns.length === 0 ? (
         <div className="wa-run-placeholder">
@@ -612,7 +616,7 @@ export function RunsView({
                           : selected.mode === "read_only"
                             ? "只读"
                             : "按需确认"}
-                        {` · 已运行 ${runElapsedLabel(selected)}`}
+                        {` · 已运行 ${runElapsedLabel(selected, messages)}`}
                       </dd>
                     </div>
                   </dl>{" "}
@@ -648,6 +652,15 @@ export function RunsView({
                     ) : null}
                   </div>
                 </div>
+                {pendingApproval ? (
+                  <ApprovalPrompt
+                    call={pendingApproval}
+                    allowConversation={conversationApprovalView !== undefined}
+                    messages={messages}
+                    error={approvalError}
+                    onResolve={resolveApproval}
+                  />
+                ) : null}
                 <details className="wa-r11-task-more">
                   <summary aria-label="更多任务操作与筛选" title="更多任务操作与筛选">
                     <MoreHorizontal aria-hidden="true" size={16} />
@@ -663,7 +676,7 @@ export function RunsView({
                     <span>聚焦网页</span>
                   </button>
                   <header className="wa-surface-bar">
-                    <h1>浏览器任务</h1>
+                    <span>浏览器任务</span>
                     <button
                       type="button"
                       className="wa-run-icon-button"
@@ -709,15 +722,6 @@ export function RunsView({
                         ))}
                       </Select>
                     </label>
-                  ) : null}
-                  {pendingApproval ? (
-                    <ApprovalPrompt
-                      call={pendingApproval}
-                      allowConversation={conversationApprovalView !== undefined}
-                      messages={messages}
-                      error={approvalError}
-                      onResolve={resolveApproval}
-                    />
                   ) : null}
                   <details className="wa-run-result-summary">
                     <summary>结果摘要</summary>

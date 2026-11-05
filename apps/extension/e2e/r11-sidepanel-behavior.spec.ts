@@ -27,6 +27,24 @@ test("R11 real stream, conditional queue toolbar, persisted queue and stop", asy
   await panel.setViewportSize({ width: 400, height: 820 });
   const input = panel.locator(".wa-composer textarea");
   await expect(input).toBeEnabled();
+  const permissions = panel.getByRole("button", {
+    name: "会话运行权限：跟随全局设置",
+    exact: true,
+  });
+  await expect(permissions).toContainText("按需确认");
+  await permissions.click();
+  const permissionMenu = panel.getByRole("menu", {
+    name: "会话运行权限：跟随全局设置",
+    exact: true,
+  });
+  await expect(permissionMenu.getByRole("menuitemradio")).toHaveCount(4);
+  await permissionMenu.getByRole("menuitemradio", { name: "只读", exact: true }).click();
+  await expect(
+    panel.getByRole("button", { name: "会话运行权限：只读", exact: true }),
+  ).toBeVisible();
+  await panel.getByRole("button", { name: "会话运行权限：只读", exact: true }).click();
+  await panel.getByRole("menuitemradio", { name: "跟随全局设置", exact: true }).click();
+  await expect(permissions).toContainText("按需确认");
   await input.fill("R11 检查页面表单校验");
   await input.press("Enter");
   await expect(panel.getByText("正在检查表单校验逻辑", { exact: true })).toBeVisible();

@@ -1418,7 +1418,10 @@ export function SidePanelChat({
           )
         : null}
       <ChatShell
-        runStartedAt={session?.run.createdAt}
+        runStartedAt={
+          session?.messages.findLast((message) => message.role === "user")?.createdAt ??
+          session?.run.activity?.startedAt
+        }
         onLoadArtifact={loadArtifact}
         variant="sidepanel"
         onToastReady={captureToastPush}

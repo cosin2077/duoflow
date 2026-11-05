@@ -657,7 +657,9 @@ export function ChatShell({
           <SidePanelButton type="button" aria-label="任务" title="任务" onClick={onOpenTasks}>
             <ListChecks aria-hidden="true" size={16} />
             任务
-            <span className="wa-r9-menu-count">{runningConversationCount}</span>
+            <span className="wa-r9-menu-count">
+              {runningConversationCount > 0 ? `${runningConversationCount} 运行中` : ""}
+            </span>
           </SidePanelButton>
         ) : null}
         {sidepanel && onOpenPageSource ? (

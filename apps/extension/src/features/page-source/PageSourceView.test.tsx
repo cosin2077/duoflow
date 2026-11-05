@@ -11,6 +11,56 @@ import type { PageSourceUiSource } from "./ui-source";
 afterEach(cleanup);
 
 describe("PageSourceView", () => {
+  it("announces a truncated long line before skipping it and keeps full-artifact download", async () => {
+    const user = userEvent.setup();
+    const resource = {
+      id: "long-line",
+      tabId: 8,
+      documentId: "document-1",
+      kind: "script" as const,
+      source: "page" as const,
+      url: "https://example.test/min.js",
+      mimeType: "text/javascript",
+      size: 50000,
+      sha256: "a".repeat(64),
+      artifactId:
+        "artifact_00000000-0000-4000-8000-000000000001" as import("@web-assist/contracts").ArtifactId,
+      capturedAt: 10,
+      availability: "available" as const,
+      redacted: false,
+      truncated: false,
+    };
+    const source = {
+      activeTab: vi.fn(async () => ({ id: 8, url: "https://example.test", title: "Fixture" })),
+      list: vi.fn(async () => [resource]),
+      listOverlays: vi.fn(async () => []),
+      read: vi.fn(async () => ({
+        resource,
+        startLine: 1,
+        endLine: 1,
+        text: "const prefix = true;",
+        truncated: true,
+        hasMore: true,
+      })),
+      capture: vi.fn(async () => [resource]),
+      search: vi.fn(async () => []),
+      applyOverlay: vi.fn(),
+      removeOverlay: vi.fn(),
+      setOverlayEnabled: vi.fn(),
+      downloadArtifact: vi.fn(async () => undefined),
+    } satisfies PageSourceUiSource;
+    render(<PageSourceView source={source} />);
+    await user.click(await screen.findByRole("button", { name: /min\.js/ }));
+    expect(await screen.findByRole("status")).toHaveTextContent("末行仅显示前缀");
+    await user.click(screen.getByRole("button", { name: "下载源码 Artifact" }));
+    expect(source.downloadArtifact).toHaveBeenCalledWith(resource.artifactId, "min.js");
+    await user.click(screen.getByRole("button", { name: "跳过截断行，读取下一段" }));
+    expect(source.read).toHaveBeenLastCalledWith({
+      resourceId: "long-line",
+      startLine: 2,
+      lineCount: 200,
+    });
+  });
   it("offers a direct path to the page-source permission when access is disabled", async () => {
     const unused = async () => {
       throw new Error("Not used in this scenario");

@@ -5,6 +5,7 @@ import {
 } from "@web-assist/contracts";
 import { Plus, Trash2 } from "lucide-react";
 import { useState } from "react";
+import { starterTemplateVisual } from "../chat/starter-template-visual";
 import {
   SettingsButton,
   SettingsGroup,
@@ -55,11 +56,7 @@ export function StarterTemplatesSettings({
   };
   const selectedItem = draft.find((item) => item.id === selected);
   return (
-    <SettingsGroup
-      title="首屏预设模板"
-      section="starter-templates"
-      note={undefined}
-    >
+    <SettingsGroup title="首屏预设模板" section="starter-templates" note={undefined}>
       {selectedItem ? (
         <div className="wa-starter-settings-editor">
           <SettingsSubHeader title="编辑模板" onBack={() => setSelected(undefined)} />
@@ -111,6 +108,9 @@ export function StarterTemplatesSettings({
             <SettingsRow
               key={template.id}
               title={template.label || `模板 ${index + 1}`}
+              accessibleName={
+                starterTemplateVisual(template.label, template.prompt, index).accessibleName
+              }
               onClick={() => setSelected(template.id)}
             />
           ))}
