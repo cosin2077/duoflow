@@ -1,0 +1,117 @@
+{
+  "base": "10ca294112491d6433c9b1328beb4cfc9a919d18",
+  "branch": "fix/op-pointer-final",
+  "pushed": false,
+  "bundleHash": "50469cf33cc3a6257b1730bc7295d403d5914539b4d77e7a1085f9a09fbf7f95",
+  "checks": {
+    "typecheck": {
+      "exitCode": 0,
+      "log": "/tmp/op-pointer-final-validation/typecheck.log"
+    },
+    "build": {
+      "exitCode": 0,
+      "log": "/tmp/op-pointer-final-validation/build.log"
+    },
+    "vitest": {
+      "files": 352,
+      "passed": 3976,
+      "extension": 3493,
+      "contracts": 76,
+      "agentCore": 306,
+      "companion": 101
+    },
+    "restoredTargetedVitest": {
+      "passed": 91,
+      "log": "/tmp/op-pointer-final-validation/restored-vitest.log"
+    },
+    "scripts": {
+      "passed": 68,
+      "log": "/tmp/op-pointer-final-validation/test-scripts.log"
+    },
+    "biome": {
+      "files": 10,
+      "exitCode": 0,
+      "log": "/tmp/op-pointer-final-validation/biome.log"
+    },
+    "buttonNames": {
+      "files": 89,
+      "buttons": 364,
+      "exitCode": 0
+    },
+    "styleTokens": {
+      "exitCode": 0
+    },
+    "pointerE2e": {
+      "passed": 11,
+      "log": "/tmp/op-pointer-final-validation/e2e-pointer-final.log"
+    },
+    "auditE2e": {
+      "passed": 13,
+      "log": "/tmp/op-pointer-final-validation/e2e-audit.log"
+    }
+  },
+  "mutations": [
+    {
+      "case": "same-url",
+      "killed": true,
+      "errorPx": 530.000625,
+      "restored": true,
+      "log": "/tmp/op-pointer-final-validation/same-url-e2e.log"
+    },
+    {
+      "case": "nested",
+      "killed": true,
+      "errorPx": 66.59999021078653,
+      "restored": true,
+      "log": "/tmp/op-pointer-final-validation/nested-e2e.log"
+    },
+    {
+      "case": "click-point",
+      "killed": true,
+      "errorPx": 147.59999651908873,
+      "restored": true,
+      "log": "/tmp/op-pointer-final-validation/click-point-mutation.log"
+    },
+    {
+      "case": "raf",
+      "killed": true,
+      "restored": true,
+      "log": "/tmp/op-pointer-final-validation/raf-mutation.log"
+    },
+    {
+      "case": "token",
+      "killed": true,
+      "restored": true,
+      "log": "/tmp/op-pointer-final-validation/token-mutation.log"
+    },
+    {
+      "case": "microtask",
+      "killed": true,
+      "restored": true,
+      "log": "/tmp/op-pointer-final-validation/microtask-mutation.log"
+    }
+  ],
+  "initialE2eFailure": {
+    "test": "keeps edge controls visible through resize and accepts a trusted pause",
+    "symptom": "pause button not visible; locator.click timed out during concurrent full Vitest run",
+    "baseline10ca294IsolatedPassed": true,
+    "currentIsolatedPassed": true,
+    "finalFullPointerSuitePassed": true,
+    "rootCause": "unconfirmed",
+    "productOrTestChangedForThisFailure": false,
+    "logs": [
+      "/tmp/op-pointer-final-validation/e2e-pointer.log",
+      "/tmp/op-pointer-final-validation/baseline-edge.log",
+      "/tmp/op-pointer-final-validation/current-edge.log",
+      "/tmp/op-pointer-final-validation/e2e-pointer-final.log"
+    ]
+  },
+  "review": {
+    "agent": "pointer_identity_review",
+    "scope": "read-only identity and nested relay review; isolated Node/jsdom reproduction",
+    "finding": "microtask browsing-context replacement",
+    "fix": "synchronous geometry consume while frame-tree observer remains active",
+    "recheck": "passed"
+  },
+  "environment": "local Playwright Chromium, isolated temporary profiles, actual worktree extension build, fixture provider/pages; audit also contains read-only public-page cases"
+}

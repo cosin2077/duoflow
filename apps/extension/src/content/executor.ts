@@ -68,6 +68,7 @@ interface ClickOutcome {
 export interface FrameOperationPointerAction {
   action: string;
   rect: { left: number; top: number; width: number; height: number };
+  point?: { x: number; y: number };
   viewportWidth: number;
   viewportHeight: number;
 }
@@ -611,6 +612,7 @@ export class ContentPageExecutor {
   showOperationPointerFromFrame(
     rect: FrameOperationPointerAction["rect"],
     action: string,
+    point?: FrameOperationPointerAction["point"],
   ): boolean {
     const pointer = this.getOperationPointer();
     if (!pointer) return false;
@@ -626,7 +628,7 @@ export class ContentPageExecutor {
             canPause: false,
           },
     );
-    const shown = pointer.showForRect(rect, action);
+    const shown = pointer.showForRect(rect, action, point);
     if (!shown || parentRunExists) return shown;
     this.clearFrameOperationPointerTimer();
     this.frameOperationPointerTimer = setTimeout(() => {
@@ -674,7 +676,12 @@ export class ContentPageExecutor {
     return this.operationPointer;
   }
 
-  private showOperationPointer(element: Element, action: string, pulse = false): void {
+  private showOperationPointer(
+    element: Element,
+    action: string,
+    pulse = false,
+    point?: FrameOperationPointerAction["point"],
+  ): void {
     if (!this.operationPointerEnabled) {
       const rect = element.getBoundingClientRect();
       const view = this.document.defaultView;
@@ -682,6 +689,7 @@ export class ContentPageExecutor {
         this.relayFrameOperationPointer?.({
           action,
           rect: { left: rect.left, top: rect.top, width: rect.width, height: rect.height },
+          ...(point ? { point } : {}),
           viewportWidth: view.innerWidth,
           viewportHeight: view.innerHeight,
         });
@@ -1476,7 +1484,7 @@ export class ContentPageExecutor {
       pointer.highlightElement(target, "点击");
       pointer.pulse();
     } else {
-      this.showOperationPointer(target, "点击", true);
+      this.showOperationPointer(target, "点击", true, { x: clientX, y: clientY });
     }
     const originalLink = target.closest("a[href]") as HTMLAnchorElement | null;
     const originalHref = originalLink?.href ?? "";

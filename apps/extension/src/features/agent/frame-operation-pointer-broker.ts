@@ -30,6 +30,7 @@ const ActionSchema = z
     token: z.string().uuid(),
     action: z.string().trim().min(1).max(64),
     rect: RectSchema,
+    point: z.object({ x: z.number().finite(), y: z.number().finite() }).strict().optional(),
     viewportWidth: z.number().finite().positive(),
     viewportHeight: z.number().finite().positive(),
   })
@@ -131,6 +132,7 @@ export function createFrameOperationPointerBroker(apis: BrokerApis) {
         token: parsedAction.data.token,
         action: parsedAction.data.action,
         rect: parsedAction.data.rect,
+        ...(parsedAction.data.point ? { point: parsedAction.data.point } : {}),
         viewportWidth: parsedAction.data.viewportWidth,
         viewportHeight: parsedAction.data.viewportHeight,
       },
