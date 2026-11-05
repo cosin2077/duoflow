@@ -512,6 +512,27 @@
 .wa-settings-view.wa-settings-sidepanel .wa-set-field-actions > .wa-site-toggle:disabled {
   display: none;
 }
+
+/* Sidepanel scope uses text, unlike the options page's pin icon. Never collapse
+   the text into the legacy <=420px icon-only target. */
+.wa-settings-view.wa-settings-sidepanel .wa-set-body .wa-site-toggle:not(:disabled) {
+  flex: none;
+  width: auto;
+  max-width: none;
+  min-width: max-content;
+  min-height: var(--wa-2xl);
+  margin: 0;
+  padding: 0 var(--wa-sm);
+  border-radius: var(--wa-radius-sm);
+}
+.wa-settings-view.wa-settings-sidepanel .wa-set-body .wa-site-toggle .wa-set-scope-label {
+  display: inline-flex;
+  visibility: visible;
+  white-space: nowrap;
+}
+.wa-settings-view.wa-settings-sidepanel .wa-set-body .wa-site-toggle.is-active::after {
+  content: none;
+}
 .wa-settings-view.wa-settings-sidepanel
   .wa-set-field-actions:has(> .wa-site-toggle:disabled):not(:has(> button:not(.wa-site-toggle))) {
   display: none;
