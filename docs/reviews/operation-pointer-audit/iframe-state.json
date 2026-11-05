@@ -1,0 +1,18 @@
+{
+  "url": "http://127.0.0.1:36567/basic",
+  "frameUrl": "http://localhost:41673/frame",
+  "iframePointerCount": 0,
+  "topPointerCount": 1,
+  "topPointerState": {
+    "action": null,
+    "phase": "idle",
+    "cursor": ""
+  },
+  "frameTarget": {
+    "x": 294.1875,
+    "y": 87.875,
+    "width": 93.78125,
+    "height": 21
+  },
+  "clickCount": "1"
+}

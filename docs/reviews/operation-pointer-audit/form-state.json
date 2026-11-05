@@ -1,0 +1,21 @@
+{
+  "action": "输入",
+  "phase": "streaming",
+  "highlightCount": 1,
+  "scrollY": 720,
+  "target": {
+    "x": 8,
+    "y": -665,
+    "width": 1264,
+    "height": 18
+  },
+  "cursor": "translate3d(635px, 61px, 0px)",
+  "pointerTargetGap": 720,
+  "performance": {
+    "longTasks": [
+      389
+    ],
+    "maxFrameGap": 50,
+    "frames": 131
+  }
+}
