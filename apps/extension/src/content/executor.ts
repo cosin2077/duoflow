@@ -65,6 +65,13 @@ interface ClickOutcome {
   message?: string;
 }
 
+export interface FrameOperationPointerAction {
+  action: string;
+  rect: { left: number; top: number; width: number; height: number };
+  viewportWidth: number;
+  viewportHeight: number;
+}
+
 function clickEffectSignature(element: Element): string {
   const stateful = element as Element & {
     value?: unknown;
@@ -472,10 +479,15 @@ export class ContentPageExecutor {
     canPause: false,
   };
   private operationPointerActions: Parameters<OperationPointerSessionSource["update"]>[1] = {};
+  private frameOperationPointerTimer: ReturnType<typeof setTimeout> | undefined;
+  private readonly relayFrameOperationPointer:
+    | ((action: FrameOperationPointerAction) => void)
+    | undefined;
   readonly operationPointerSource: OperationPointerSessionSource = {
     update: (activity, actions) => {
       this.operationPointerActivity = { ...activity };
       this.operationPointerActions = actions;
+      if (activity.active) this.clearFrameOperationPointerTimer();
       this.getOperationPointer()?.setAgentActivity(this.operationPointerActivity);
     },
     clear: () => {
@@ -505,8 +517,10 @@ export class ContentPageExecutor {
       retryPageAnnotation?: PageAnnotationRetryHandler;
       mutatePageAnnotations?: PageAnnotationMutationHandler;
       refreshPageAnnotation?: PageAnnotationRefreshHandler;
+      relayFrameOperationPointer?: (action: FrameOperationPointerAction) => void;
     } = {},
   ) {
+    this.relayFrameOperationPointer = options.relayFrameOperationPointer;
     this.pageAnnotationRenderer = new PageAnnotationRenderer(
       options.retryPageAnnotation
         ? async (record) => {
@@ -560,6 +574,7 @@ export class ContentPageExecutor {
     this.pageResourceLeases.clear();
     this.pendingUploadTargets.clear();
     this.pageContent.dispose();
+    this.clearFrameOperationPointerTimer();
     this.operationPointer?.dispose();
     this.operationPointer = undefined;
     this.skillRecording?.dispose();
@@ -567,15 +582,18 @@ export class ContentPageExecutor {
   }
 
   setOperationPointerEnabled(enabled: boolean): void {
+    const wasEnabled = this.operationPointerEnabled;
     this.operationPointerEnabled = enabled;
     if (!enabled) {
-      this.operationPointer?.setEnabled(false);
+      this.clearFrameOperationPointerTimer();
+      this.operationPointer?.dispose();
+      this.operationPointer = undefined;
       return;
     }
     const pointer = this.getOperationPointer();
     pointer?.setEnabled(true);
     pointer?.setAgentActivity(this.operationPointerActivity);
-    if (pointer !== undefined && !pointer.root.classList.contains("is-visible")) {
+    if (pointer !== undefined && (!wasEnabled || !pointer.root.classList.contains("is-visible"))) {
       pointer.initialize();
     }
   }
@@ -588,6 +606,42 @@ export class ContentPageExecutor {
   initializeOperationPointer(): void {
     const pointer = this.getOperationPointer();
     pointer?.initialize();
+  }
+
+  showOperationPointerFromFrame(
+    rect: FrameOperationPointerAction["rect"],
+    action: string,
+  ): boolean {
+    const pointer = this.getOperationPointer();
+    if (!pointer) return false;
+    const parentRunExists = this.operationPointerActivity.runId !== undefined;
+    pointer.setAgentActivity(
+      parentRunExists
+        ? this.operationPointerActivity
+        : {
+            phase: "tool",
+            surface: "main",
+            label: `Agent · 执行工具 · ${action}`,
+            active: true,
+            canPause: false,
+          },
+    );
+    const shown = pointer.showForRect(rect, action);
+    if (!shown || parentRunExists) return shown;
+    this.clearFrameOperationPointerTimer();
+    this.frameOperationPointerTimer = setTimeout(() => {
+      this.frameOperationPointerTimer = undefined;
+      if (this.operationPointer !== pointer) return;
+      pointer.setAgentActivity(this.operationPointerActivity);
+      pointer.hideNow();
+    }, 4_000);
+    return true;
+  }
+
+  private clearFrameOperationPointerTimer(): void {
+    if (this.frameOperationPointerTimer === undefined) return;
+    clearTimeout(this.frameOperationPointerTimer);
+    this.frameOperationPointerTimer = undefined;
   }
 
   setTrajectoryObservers(observers: typeof this.trajectoryObservers): void {
@@ -621,8 +675,53 @@ export class ContentPageExecutor {
   }
 
   private showOperationPointer(element: Element, action: string, pulse = false): void {
+    if (!this.operationPointerEnabled) {
+      const rect = element.getBoundingClientRect();
+      const view = this.document.defaultView;
+      if (rect.width > 0 && rect.height > 0 && view) {
+        this.relayFrameOperationPointer?.({
+          action,
+          rect: { left: rect.left, top: rect.top, width: rect.width, height: rect.height },
+          viewportWidth: view.innerWidth,
+          viewportHeight: view.innerHeight,
+        });
+      }
+      return;
+    }
     const pointer = this.getOperationPointer();
     if (pointer?.showForElement(element, action) && pulse) pointer.pulse();
+  }
+
+  private async waitForScrollTargetStable(target: Element): Promise<void> {
+    const view = this.document.defaultView;
+    if (!view) return;
+    await new Promise<void>((resolve) => {
+      const started = view.performance.now();
+      let previous: DOMRect | undefined;
+      let stableFrames = 0;
+      const sample = () => {
+        const rect = target.getBoundingClientRect();
+        if (
+          previous &&
+          Math.abs(rect.left - previous.left) < 0.5 &&
+          Math.abs(rect.top - previous.top) < 0.5
+        ) {
+          stableFrames += 1;
+        } else {
+          stableFrames = 0;
+        }
+        previous = rect;
+        if (
+          (stableFrames >= 4 && view.performance.now() - started >= 80) ||
+          view.performance.now() - started >= 2500
+        ) {
+          resolve();
+          return;
+        }
+        view.requestAnimationFrame(sample);
+      };
+      view.requestAnimationFrame(sample);
+    });
   }
 
   private hideOperationPointer(): void {
@@ -640,6 +739,7 @@ export class ContentPageExecutor {
       );
     }
     target.scrollIntoView?.({ block: "center", inline: "center" });
+    await this.waitForScrollTargetStable(target);
     const bounds = target.getBoundingClientRect();
     const x = bounds.left + bounds.width / 2;
     const y = bounds.top + bounds.height / 2;
@@ -870,7 +970,9 @@ export class ContentPageExecutor {
           const element = this.resolve(command.index, command.revision);
           if ("scrollIntoView" in element && typeof element.scrollIntoView === "function") {
             element.scrollIntoView({ block: "center", inline: "center" });
+            await this.waitForScrollTargetStable(element);
           }
+          this.showOperationPointer(element, "滚动");
         } else if (command.direction === "top") {
           this.document.defaultView?.scrollTo({ top: 0, behavior: "auto" });
         } else if (command.direction === "bottom") {
@@ -887,6 +989,7 @@ export class ContentPageExecutor {
         } else {
           this.document.defaultView?.scrollBy({ left: command.x, top: command.y });
         }
+        if (command.index === undefined) this.getOperationPointer()?.setAction("滚动");
         return { scrolled: true };
       }
       case "getElementText":
@@ -1331,7 +1434,8 @@ export class ContentPageExecutor {
     const source = this.resolve(command.sourceIndex, command.revision);
     if (command.targetIndex !== undefined) {
       const target = this.resolve(command.targetIndex, command.revision);
-      this.operationPointer?.highlightElement(target, "拖拽");
+      if (this.operationPointer) this.operationPointer.highlightElement(target, "拖拽");
+      else this.showOperationPointer(target, "拖拽");
       dragElement(source, target, command.mode);
       return;
     }
@@ -1341,7 +1445,8 @@ export class ContentPageExecutor {
       bounds.top + bounds.height / 2 + command.deltaY,
     );
     if (!target) throw new PageControlError("NOT_FOUND", "The drag destination is unavailable");
-    this.operationPointer?.highlightElement(target, "拖拽");
+    if (this.operationPointer) this.operationPointer.highlightElement(target, "拖拽");
+    else this.showOperationPointer(target, "拖拽");
     dragElement(source, target, command.mode);
   }
 
@@ -1366,9 +1471,13 @@ export class ContentPageExecutor {
       throw new PageControlError("STALE_TARGET", "审批后坐标命中目标已变化，请重新截图并重试");
     }
     const pointer = this.getOperationPointer();
-    pointer?.moveTo(clientX, clientY);
-    pointer?.highlightElement(target, "点击");
-    pointer?.pulse();
+    if (pointer) {
+      pointer.moveTo(clientX, clientY);
+      pointer.highlightElement(target, "点击");
+      pointer.pulse();
+    } else {
+      this.showOperationPointer(target, "点击", true);
+    }
     const originalLink = target.closest("a[href]") as HTMLAnchorElement | null;
     const originalHref = originalLink?.href ?? "";
     try {
