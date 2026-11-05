@@ -1,0 +1,194 @@
+[
+  {
+    "tag": "BUTTON",
+    "name": "Agent 与安全",
+    "rect": {
+      "x": 78,
+      "y": 48,
+      "width": 58,
+      "height": 24,
+      "top": 48,
+      "right": 136,
+      "bottom": 72,
+      "left": 78
+    },
+    "outline": "rgb(79, 70, 229) solid 2px",
+    "shadow": "none"
+  },
+  {
+    "tag": "BUTTON",
+    "name": "交互",
+    "rect": {
+      "x": 140,
+      "y": 48,
+      "width": 58,
+      "height": 24,
+      "top": 48,
+      "right": 198,
+      "bottom": 72,
+      "left": 140
+    },
+    "outline": "rgb(79, 70, 229) solid 2px",
+    "shadow": "none"
+  },
+  {
+    "tag": "BUTTON",
+    "name": "扩展",
+    "rect": {
+      "x": 202,
+      "y": 48,
+      "width": 58,
+      "height": 24,
+      "top": 48,
+      "right": 260,
+      "bottom": 72,
+      "left": 202
+    },
+    "outline": "rgb(79, 70, 229) solid 2px",
+    "shadow": "none"
+  },
+  {
+    "tag": "BUTTON",
+    "name": "任务",
+    "rect": {
+      "x": 264,
+      "y": 48,
+      "width": 58,
+      "height": 24,
+      "top": 48,
+      "right": 322,
+      "bottom": 72,
+      "left": 264
+    },
+    "outline": "rgb(79, 70, 229) solid 2px",
+    "shadow": "none"
+  },
+  {
+    "tag": "BUTTON",
+    "name": "备份",
+    "rect": {
+      "x": 326,
+      "y": 48,
+      "width": 58,
+      "height": 24,
+      "top": 48,
+      "right": 384,
+      "bottom": 72,
+      "left": 326
+    },
+    "outline": "rgb(79, 70, 229) solid 2px",
+    "shadow": "none"
+  },
+  {
+    "tag": "BUTTON",
+    "name": "Provider 协议",
+    "rect": {
+      "x": 260.875,
+      "y": 131.796875,
+      "width": 119.125,
+      "height": 32,
+      "top": 131.796875,
+      "right": 380,
+      "bottom": 163.796875,
+      "left": 260.875
+    },
+    "outline": "rgb(79, 70, 229) solid 2px",
+    "shadow": "none"
+  },
+  {
+    "tag": "SUMMARY",
+    "name": "API Base说明",
+    "rect": {
+      "x": 84.015625,
+      "y": 184.796875,
+      "width": 16,
+      "height": 16,
+      "top": 184.796875,
+      "right": 100.015625,
+      "bottom": 200.796875,
+      "left": 84.015625
+    },
+    "outline": "rgb(79, 70, 229) solid 2px",
+    "shadow": "none"
+  },
+  {
+    "tag": "INPUT",
+    "name": "API Base",
+    "rect": {
+      "x": 148,
+      "y": 176.796875,
+      "width": 200,
+      "height": 32,
+      "top": 176.796875,
+      "right": 348,
+      "bottom": 208.796875,
+      "left": 148
+    },
+    "outline": "rgb(24, 24, 27) none 0px",
+    "shadow": "rgba(87, 71, 238, 0.02) 0px 0px 0px 0.489638px"
+  },
+  {
+    "tag": "BUTTON",
+    "name": "此配置仅本站生效：API Base",
+    "rect": {
+      "x": 356,
+      "y": 176.796875,
+      "width": 16,
+      "height": 32,
+      "top": 176.796875,
+      "right": 372,
+      "bottom": 208.796875,
+      "left": 356
+    },
+    "outline": "rgb(79, 70, 229) solid 2px",
+    "shadow": "none"
+  },
+  {
+    "tag": "INPUT",
+    "name": "API Key",
+    "rect": {
+      "x": 136.203125,
+      "y": 221.796875,
+      "width": 161.78125,
+      "height": 32,
+      "top": 221.796875,
+      "right": 297.984375,
+      "bottom": 253.796875,
+      "left": 136.203125
+    },
+    "outline": "rgb(24, 24, 27) none 0px",
+    "shadow": "rgba(0, 0, 0, 0) 0px 0px 0px 0px"
+  },
+  {
+    "tag": "BUTTON",
+    "name": "显示 API Key",
+    "rect": {
+      "x": 261.984375,
+      "y": 225.796875,
+      "width": 32,
+      "height": 32,
+      "top": 225.796875,
+      "right": 293.984375,
+      "bottom": 257.796875,
+      "left": 261.984375
+    },
+    "outline": "rgb(79, 70, 229) solid 2px",
+    "shadow": "none"
+  },
+  {
+    "tag": "BUTTON",
+    "name": "此配置仅本站生效：API Key",
+    "rect": {
+      "x": 305.984375,
+      "y": 221.796875,
+      "width": 16,
+      "height": 32,
+      "top": 221.796875,
+      "right": 321.984375,
+      "bottom": 253.796875,
+      "left": 305.984375
+    },
+    "outline": "rgb(79, 70, 229) solid 2px",
+    "shadow": "none"
+  }
+]
