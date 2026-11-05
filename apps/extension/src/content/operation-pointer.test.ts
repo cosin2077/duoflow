@@ -472,6 +472,10 @@ describe("Agent operation pointer", () => {
   });
 
   it("shows a translated frame rectangle and centers the pointer on it", () => {
+    window.sessionStorage.setItem(
+      "wa_agent_operation_pointer_position_v1",
+      JSON.stringify({ x: 48, y: 56 }),
+    );
     const pointer = createAgentOperationPointer({ document, window, reducedMotion: true });
     pointer.setAgentActivity({
       phase: "tool",
@@ -490,7 +494,11 @@ describe("Agent operation pointer", () => {
     );
     expect(marker?.style.left).toBe("240px");
     expect(marker?.style.top).toBe("160px");
+    expect(window.sessionStorage.getItem("wa_agent_operation_pointer_position_v1")).toBe(
+      JSON.stringify({ x: 48, y: 56 }),
+    );
     pointer.dispose();
+    window.sessionStorage.removeItem("wa_agent_operation_pointer_position_v1");
   });
 
   it("marks a page scroll and clears the previous target highlight without moving the viewport cursor", () => {
