@@ -871,6 +871,7 @@ export class ContentPageExecutor {
           if ("scrollIntoView" in element && typeof element.scrollIntoView === "function") {
             element.scrollIntoView({ block: "center", inline: "center" });
           }
+          this.showOperationPointer(element, "滚动");
         } else if (command.direction === "top") {
           this.document.defaultView?.scrollTo({ top: 0, behavior: "auto" });
         } else if (command.direction === "bottom") {
@@ -887,6 +888,7 @@ export class ContentPageExecutor {
         } else {
           this.document.defaultView?.scrollBy({ left: command.x, top: command.y });
         }
+        if (command.index === undefined) this.getOperationPointer()?.setAction("滚动");
         return { scrolled: true };
       }
       case "getElementText":

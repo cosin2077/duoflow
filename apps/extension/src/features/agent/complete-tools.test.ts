@@ -687,8 +687,11 @@ describe("complete browser Agent tools", () => {
       idx: 7,
       files: [{ name: "notes.txt", content: "hello" }, { name: "empty.csv" }],
     });
+    await execute(registry, "scroll", { idx: 8, revision: 9, direction: "down" });
+    await execute(registry, "scroll", { direction: "down" });
 
-    expect(send.mock.calls.map(([, command]) => command)).toEqual([
+    const commands = send.mock.calls.map(([, command]) => command);
+    expect(commands).toEqual([
       {
         type: "click",
         index: 2,
@@ -731,6 +734,8 @@ describe("complete browser Agent tools", () => {
           { name: "empty.csv", mimeType: "text/csv;charset=utf-8", base64: "" },
         ],
       },
+      { type: "scroll", index: 8, revision: 9, direction: "down", x: 0, y: 0 },
+      { type: "scroll", direction: "down", x: 0, y: 0 },
     ]);
   });
 

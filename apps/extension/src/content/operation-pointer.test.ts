@@ -471,6 +471,32 @@ describe("Agent operation pointer", () => {
     expect(document.getElementById("webassist-agent-pointer-style")).toBeNull();
   });
 
+  it("marks a page scroll and clears the previous target highlight without moving the viewport cursor", () => {
+    document.body.innerHTML = '<button id="target">Target</button>';
+    const target = document.querySelector("#target");
+    if (!(target instanceof HTMLButtonElement)) throw new Error("target missing");
+    vi.spyOn(target, "getBoundingClientRect").mockReturnValue(new DOMRect(120, 180, 100, 40));
+    vi.spyOn(target, "getClientRects").mockReturnValue({ length: 1, item: () => new DOMRect(120, 180, 100, 40) } as DOMRectList);
+    const pointer = createAgentOperationPointer({ document, window, reducedMotion: true });
+    try {
+      pointer.setAgentActivity({ phase: "tool", label: "Agent · 执行工具", active: true, canPause: true });
+      expect(pointer.showForElement(target, "点击")).toBe(true);
+      const cursor = pointer.root.shadowRoot?.querySelector<HTMLElement>(
+        ".wa-agent-operation-pointer__cursor",
+      );
+      const transformBefore = cursor?.style.transform;
+      expect(pointer.root.shadowRoot?.querySelectorAll(".wa-agent-operation-pointer__highlight-rect")).toHaveLength(1);
+      pointer.setAction("滚动");
+      expect(pointer.root.dataset.action).toBe("滚动");
+      expect(pointer.root.classList.contains("is-visible")).toBe(true);
+      expect(cursor?.style.transform).toBe(transformBefore);
+      expect(pointer.root.shadowRoot?.querySelectorAll(".wa-agent-operation-pointer__highlight-rect")).toHaveLength(0);
+    } finally {
+      pointer.dispose();
+      document.body.innerHTML = "";
+    }
+  });
+
   it("hides immediately when disabled and keeps the page operation independent", () => {
     const pointer = createAgentOperationPointer({ document, window, reducedMotion: true });
     expect(pointer.moveTo(20, 30)).toBe(true);
