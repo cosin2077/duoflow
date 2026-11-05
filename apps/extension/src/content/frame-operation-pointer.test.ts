@@ -1,8 +1,17 @@
 import { describe, expect, it } from "vitest";
 
-import { framePointerRectToParent } from "./frame-operation-pointer";
+import {
+  framePointerRectToParent,
+  shouldEnableOperationPointerForFrame,
+} from "./frame-operation-pointer";
 
 describe("frame operation pointer coordinates", () => {
+  it("never enables a child-frame pointer even when the shared setting is enabled", () => {
+    expect(shouldEnableOperationPointerForFrame(false, true)).toBe(false);
+    expect(shouldEnableOperationPointerForFrame(true, true)).toBe(true);
+    expect(shouldEnableOperationPointerForFrame(true, false)).toBe(false);
+  });
+
   it("adds the iframe offset and border at native scale", () => {
     expect(
       framePointerRectToParent(
