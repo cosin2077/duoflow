@@ -132,6 +132,96 @@ describe("ContentPageExecutor", () => {
     }
   });
 
+  it.each(["settled", "timeout"] as const)(
+    "waits for scroll geometry with mock-rAF before clicking (%s)",
+    async (mode) => {
+      document.body.innerHTML = '<button type="button">Scroll target</button>';
+      const target = document.querySelector("button");
+      if (!target) throw Error("fixture target missing");
+      let now = 0,
+        top = 220;
+      const frames: FrameRequestCallback[] = [];
+      const raf = vi.spyOn(window, "requestAnimationFrame").mockImplementation((callback) => {
+        frames.push(callback);
+        return frames.length;
+      });
+      const clock = vi.spyOn(window.performance, "now").mockImplementation(() => now);
+      const bounds = vi
+        .spyOn(target, "getBoundingClientRect")
+        .mockImplementation(() => new DOMRect(20, top, 100, 40));
+      Object.defineProperty(document, "elementFromPoint", {
+        configurable: true,
+        value: () => target,
+      });
+      const clicked = vi.fn();
+      target.addEventListener("click", (event) => {
+        clicked(event.clientX, event.clientY);
+        target.setAttribute("aria-pressed", "true");
+      });
+      const relay = vi.fn();
+      const executor = new ContentPageExecutor(
+        document,
+        "raf-doc",
+        undefined,
+        undefined,
+        undefined,
+        { relayFrameOperationPointer: relay },
+      );
+      executor.setOperationPointerEnabled(false);
+      const advance = async (time: number, position: number) => {
+        now = time;
+        top = position;
+        const callback = frames.shift();
+        if (!callback) throw Error("executor did not schedule the next animation sample");
+        callback(now);
+        await Promise.resolve();
+        await Promise.resolve();
+      };
+      try {
+        const snapshot = executor.snapshot();
+        const operation = executor.execute({
+          type: "click",
+          index: 1,
+          revision: snapshot.revision,
+        });
+        void operation.catch(() => undefined);
+        await Promise.resolve();
+        expect(clicked).not.toHaveBeenCalled();
+        expect(relay).not.toHaveBeenCalled();
+        if (mode === "settled") {
+          // Four stable samples before 80ms are insufficient; movement resets stability.
+          for (const time of [0, 16, 32, 48, 64]) {
+            await advance(time, 220);
+            expect(clicked).not.toHaveBeenCalled();
+          }
+          await advance(80, 140);
+          for (const time of [96, 112, 128, 144]) {
+            await advance(time, 100);
+            expect(clicked).not.toHaveBeenCalled();
+            expect(relay).not.toHaveBeenCalled();
+          }
+          await advance(160, 100);
+        } else {
+          for (let time = 16; time < 2500; time += 16) {
+            await advance(time, 200 + ((time / 16) % 2));
+            expect(clicked).not.toHaveBeenCalled();
+          }
+          await advance(2512, 180);
+        }
+        await expect(operation).resolves.toMatchObject({ clicked: true, verified: true });
+        expect(clicked).toHaveBeenCalledExactlyOnceWith(70, top + 20);
+        expect(relay).toHaveBeenCalledExactlyOnceWith(
+          expect.objectContaining({ rect: { left: 20, top, width: 100, height: 40 } }),
+        );
+      } finally {
+        executor.dispose();
+        raf.mockRestore();
+        clock.mockRestore();
+        bounds.mockRestore();
+      }
+    },
+  );
+
   it("traverses open shadow roots and marks frame boundaries", () => {
     const host = document.createElement("section");
     const shadow = host.attachShadow({ mode: "open" });

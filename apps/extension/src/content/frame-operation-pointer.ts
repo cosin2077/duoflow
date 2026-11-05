@@ -19,6 +19,76 @@ export interface FrameOperationPointerBox extends FrameOperationPointerRect {
   clientHeight: number;
 }
 
+/** WindowProxy indexed access is browser-provided and works across origins. */
+export function frameWindowIndex(view: Window): number | undefined {
+  try {
+    for (let index = 0; index < view.parent.length; index += 1) {
+      if (view.parent[index] === view) return index;
+    }
+  } catch {
+    /* Detached frames cannot establish a current parent identity. */
+  }
+  return undefined;
+}
+
+/** Resolve a browser-authenticated child against a stable local frame-tree snapshot. */
+export async function resolveFrameElement<T>(
+  document: Document,
+  queryIndex: () => Promise<unknown>,
+  consume: (element: HTMLIFrameElement | HTMLFrameElement) => T,
+): Promise<T | undefined> {
+  const view = document.defaultView;
+  if (!view) return undefined;
+  const frames = [
+    ...document.querySelectorAll<HTMLIFrameElement | HTMLFrameElement>("iframe,frame"),
+  ].map((element) => ({ element, proxy: element.contentWindow }));
+  const proxies = Array.from({ length: view.length }, (_, index) => view[index]);
+  let changed = false;
+  const inspect = (records: MutationRecord[]) => {
+    changed ||= records.some(
+      (record) =>
+        (record.type === "attributes" && (record.target as Element).matches("iframe,frame")) ||
+        [...record.addedNodes, ...record.removedNodes].some(
+          (node) =>
+            node.nodeType === 1 &&
+            ((node as Element).matches("iframe,frame") ||
+              (node as Element).querySelector("iframe,frame") !== null),
+        ),
+    );
+  };
+  const observer = new MutationObserver(inspect);
+  observer.observe(document, {
+    subtree: true,
+    childList: true,
+    attributes: true,
+    attributeFilter: ["src", "srcdoc"],
+  });
+  try {
+    const index = await queryIndex();
+    inspect(observer.takeRecords());
+    if (
+      changed ||
+      typeof index !== "number" ||
+      !Number.isInteger(index) ||
+      index < 0 ||
+      index >= proxies.length ||
+      proxies.length !== view.length ||
+      proxies.some((proxy, position) => proxy !== view[position])
+    )
+      return undefined;
+    const frame = frames.find(
+      ({ element, proxy }) =>
+        proxy === proxies[index] && element.isConnected && element.contentWindow === proxy,
+    )?.element;
+    // Consume the verified proxy synchronously, while the frame-tree observation
+    // is still active. Returning an element across another microtask would let a
+    // page remove/reinsert it and replace its browsing context before consumption.
+    return frame ? consume(frame) : undefined;
+  } finally {
+    observer.disconnect();
+  }
+}
+
 /** Only the top document owns a rendered pointer; children forward authenticated actions. */
 export function shouldEnableOperationPointerForFrame(
   topDocument: boolean,

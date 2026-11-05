@@ -40,6 +40,7 @@ import {
   createFrameOperationPointerBroker,
   FRAME_OPERATION_POINTER_ACTION,
   FRAME_OPERATION_POINTER_REGISTER,
+  FRAME_OPERATION_POINTER_RESOLVE,
 } from "../src/features/agent/frame-operation-pointer-broker";
 import {
   lifecycleHookMainWorldCode as buildLifecycleHookMainWorldCode,
@@ -4102,7 +4103,8 @@ export default defineBackground(() => {
     extensionId: chrome.runtime.id,
     getFrame: async (tabId, frameId) =>
       (await chrome.webNavigation.getFrame({ tabId, frameId })) ?? undefined,
-    sendToFrame: (tabId, frameId, message) => chrome.tabs.sendMessage(tabId, message, { frameId }),
+    sendToFrame: (tabId, frameId, message, documentId) =>
+      chrome.tabs.sendMessage(tabId, message, { frameId, documentId }),
     randomToken: () => crypto.randomUUID(),
   });
   chrome.runtime.onMessage.addListener((message: unknown, sender, sendResponse) => {
@@ -4111,7 +4113,8 @@ export default defineBackground(() => {
       typeof message === "object" &&
       "type" in message &&
       (message.type === FRAME_OPERATION_POINTER_REGISTER ||
-        message.type === FRAME_OPERATION_POINTER_ACTION)
+        message.type === FRAME_OPERATION_POINTER_ACTION ||
+        message.type === FRAME_OPERATION_POINTER_RESOLVE)
     ) {
       void handleFrameOperationPointerMessage(message, sender).then(sendResponse, () =>
         sendResponse(false),
