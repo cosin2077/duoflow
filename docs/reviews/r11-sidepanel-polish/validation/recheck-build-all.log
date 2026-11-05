@@ -1,0 +1,215 @@
+
+> web-assist-workspace@0.1.0 build /root/.paseo/worktrees/35heu0hy/feat-r11-sidepanel-polish
+> pnpm --recursive --if-present run build
+
+Scope: 6 of 7 workspace projects
+apps/server build$ tsc -p tsconfig.build.json
+apps/website build$ node --experimental-strip-types src/generate.ts && vite build
+apps/website build: Generated 8 static pages in /root/.paseo/worktrees/35heu0hy/feat-r11-sidepanel-polish/apps/website/.pages/; without a download bundle.
+apps/website build: vite v7.3.7 building client environment for production...
+apps/website build: transforming...
+apps/website build: ✓ 11 modules transformed.
+apps/website build: rendering chunks...
+apps/website build: computing gzip size...
+apps/website build: ../dist/404/index.html               6.77 kB │ gzip: 2.33 kB
+apps/website build: ../dist/install/index.html          12.35 kB │ gzip: 4.66 kB
+apps/website build: ../dist/en/install/index.html       12.75 kB │ gzip: 4.19 kB
+apps/website build: ../dist/privacy/index.html          14.71 kB │ gzip: 5.48 kB
+apps/website build: ../dist/en/privacy/index.html       15.80 kB │ gzip: 5.00 kB
+apps/website build: ../dist/tos/index.html              21.65 kB │ gzip: 6.71 kB
+apps/website build: ../dist/index.html                  34.12 kB │ gzip: 8.22 kB
+apps/website build: ../dist/en/index.html               34.49 kB │ gzip: 7.42 kB
+apps/website build: ../dist/assets/client-BWIbtSaD.css  34.92 kB │ gzip: 7.85 kB
+apps/website build: ../dist/assets/client-BwznFnCx.js    8.68 kB │ gzip: 3.23 kB
+apps/website build: ✓ built in 429ms
+apps/server build: Done
+apps/website build: Done
+apps/companion build$ esbuild src/index.ts --bundle --platform=node --format=esm --outfile=dist/index.js --sourcemap
+apps/companion build:   dist/index.js      925.8kb
+apps/companion build:   dist/index.js.map    1.7mb
+apps/companion build: ⚡ Done in 53ms
+apps/companion build: Done
+apps/extension build$ wxt build && node scripts/build-info.mjs
+apps/extension build: WXT 0.21.4
+apps/extension build: ℹ Building chrome-mv3 for production with Vite 7.3.7
+apps/extension build: [?25l
+apps/extension build: ⠋ Preparing...[K
+apps/extension build: ⠋ [1/7] background[K
+apps/extension build: ⠙ [1/7] background[K
+apps/extension build: ⠹ [1/7] background[K
+apps/extension build: ⠸ [1/7] background[K
+apps/extension build: ⠼ [1/7] background[K
+apps/extension build: ⠴ [1/7] background[K
+apps/extension build: ⠦ [1/7] background[K
+apps/extension build: ⠧ [1/7] background[K
+apps/extension build: ../../node_modules/.pnpm/zod@4.6.6/node_modules/zod/v4/core/util.js (400:0): A comment
+apps/extension build: "// Wrapped in a `@__PURE__` IIFE: esbuild never tree-shakes a top-level initializer that contains a member access on `Number`, so the bare object literal survived into every bundle."
+apps/extension build: in "../../node_modules/.pnpm/zod@4.6.6/node_modules/zod/v4/core/util.js" contains an annotation that Rollup cannot interpret due to the position of the comment. The comment will be removed to avoid issues.
+apps/extension build: ../../node_modules/.pnpm/zod@4.6.6/node_modules/zod/v4/core/regexes.js (74:0): A comment
+apps/extension build: "/** Anchors a pattern source. The interpolation lives here rather than at the call site because
+apps/extension build:  * esbuild will not drop a `@__PURE__` call whose own argument interpolates a variable, but it
+apps/extension build:  * will drop `anchor(dateSource)`. Keeping it inline pinned `date` into every bundle. */"
+apps/extension build: in "../../node_modules/.pnpm/zod@4.6.6/node_modules/zod/v4/core/regexes.js" contains an annotation that Rollup cannot interpret due to the position of the comment. The comment will be removed to avoid issues.
+apps/extension build: ⠇ [1/7] background[K
+apps/extension build: ⠏ [1/7] background[K
+apps/extension build: ⠋ [1/7] background[K
+apps/extension build: ⠙ [1/7] background[K
+apps/extension build: ⠹ [1/7] background[K
+apps/extension build: ⠸ [1/7] background[K
+apps/extension build: ⠼ [1/7] background[K
+apps/extension build: ⠴ [1/7] background[K
+apps/extension build: ⠦ [1/7] background[K
+apps/extension build: ⠧ [1/7] background[K
+apps/extension build: ⠇ [1/7] background[K
+apps/extension build: ⠏ [1/7] background[K
+apps/extension build: ⠋ [1/7] background[K
+apps/extension build: ⠙ [1/7] background[K
+apps/extension build: ⠹ [1/7] background[K
+apps/extension build: ⠸ [1/7] background[K
+apps/extension build: ⠼ [1/7] background[K
+apps/extension build: ⠴ [1/7] background[K
+apps/extension build: ⠴ [2/7] console-capture[K
+apps/extension build: ⠦ [2/7] console-capture[K
+apps/extension build: ⠦ [3/7] content[K
+apps/extension build: ⠧ [3/7] content[K
+apps/extension build: ⠇ [3/7] content[K
+apps/extension build: ⠏ [3/7] content[K
+apps/extension build: ⠋ [3/7] content[K
+apps/extension build: ⠙ [3/7] content[K
+apps/extension build: ../../node_modules/.pnpm/zod@4.6.6/node_modules/zod/v4/core/util.js (400:0): A comment
+apps/extension build: "// Wrapped in a `@__PURE__` IIFE: esbuild never tree-shakes a top-level initializer that contains a member access on `Number`, so the bare object literal survived into every bundle."
+apps/extension build: in "../../node_modules/.pnpm/zod@4.6.6/node_modules/zod/v4/core/util.js" contains an annotation that Rollup cannot interpret due to the position of the comment. The comment will be removed to avoid issues.
+apps/extension build: ../../node_modules/.pnpm/zod@4.6.6/node_modules/zod/v4/core/regexes.js (74:0): A comment
+apps/extension build: "/** Anchors a pattern source. The interpolation lives here rather than at the call site because
+apps/extension build:  * esbuild will not drop a `@__PURE__` call whose own argument interpolates a variable, but it
+apps/extension build:  * will drop `anchor(dateSource)`. Keeping it inline pinned `date` into every bundle. */"
+apps/extension build: in "../../node_modules/.pnpm/zod@4.6.6/node_modules/zod/v4/core/regexes.js" contains an annotation that Rollup cannot interpret due to the position of the comment. The comment will be removed to avoid issues.
+apps/extension build: ⠹ [3/7] content[K
+apps/extension build: ⠸ [3/7] content[K
+apps/extension build: ⠼ [3/7] content[K
+apps/extension build: ⠴ [3/7] content[K
+apps/extension build: ⠦ [3/7] content[K
+apps/extension build: ⠧ [3/7] content[K
+apps/extension build: ⠇ [3/7] content[K
+apps/extension build: ⠏ [3/7] content[K
+apps/extension build: ⠋ [3/7] content[K
+apps/extension build: ⠙ [3/7] content[K
+apps/extension build: ⠹ [3/7] content[K
+apps/extension build: ⠸ [3/7] content[K
+apps/extension build: ⠼ [3/7] content[K
+apps/extension build: ⠴ [3/7] content[K
+apps/extension build: ⠦ [3/7] content[K
+apps/extension build: ⠧ [3/7] content[K
+apps/extension build: ⠇ [3/7] content[K
+apps/extension build: ⠏ [3/7] content[K
+apps/extension build: ⠋ [3/7] content[K
+apps/extension build: ⠙ [3/7] content[K
+apps/extension build: ⠹ [3/7] content[K
+apps/extension build: ⠸ [3/7] content[K
+apps/extension build: ⠸ [4/7] frame[K
+apps/extension build: ⠼ [4/7] frame[K
+apps/extension build: ⠴ [4/7] frame[K
+apps/extension build: ⠦ [4/7] frame[K
+apps/extension build: ../../node_modules/.pnpm/zod@4.6.6/node_modules/zod/v4/core/regexes.js (74:0): A comment
+apps/extension build: "/** Anchors a pattern source. The interpolation lives here rather than at the call site because
+apps/extension build:  * esbuild will not drop a `@__PURE__` call whose own argument interpolates a variable, but it
+apps/extension build:  * will drop `anchor(dateSource)`. Keeping it inline pinned `date` into every bundle. */"
+apps/extension build: in "../../node_modules/.pnpm/zod@4.6.6/node_modules/zod/v4/core/regexes.js" contains an annotation that Rollup cannot interpret due to the position of the comment. The comment will be removed to avoid issues.
+apps/extension build: ../../node_modules/.pnpm/zod@4.6.6/node_modules/zod/v4/core/util.js (400:0): A comment
+apps/extension build: "// Wrapped in a `@__PURE__` IIFE: esbuild never tree-shakes a top-level initializer that contains a member access on `Number`, so the bare object literal survived into every bundle."
+apps/extension build: in "../../node_modules/.pnpm/zod@4.6.6/node_modules/zod/v4/core/util.js" contains an annotation that Rollup cannot interpret due to the position of the comment. The comment will be removed to avoid issues.
+apps/extension build: ⠧ [4/7] frame[K
+apps/extension build: ⠇ [4/7] frame[K
+apps/extension build: ⠏ [4/7] frame[K
+apps/extension build: ⠋ [4/7] frame[K
+apps/extension build: ⠙ [4/7] frame[K
+apps/extension build: ⠹ [4/7] frame[K
+apps/extension build: ⠸ [4/7] frame[K
+apps/extension build: ⠼ [4/7] frame[K
+apps/extension build: ⠴ [4/7] frame[K
+apps/extension build: ⠴ [5/7] network-capture[K
+apps/extension build: ⠦ [5/7] network-capture[K
+apps/extension build: ⠦ [6/7] offscreen, options, sidepanel, welcome[K
+apps/extension build: ⠧ [6/7] offscreen, options, sidepanel, welcome[K
+apps/extension build: ⠇ [6/7] offscreen, options, sidepanel, welcome[K
+apps/extension build: ⠏ [6/7] offscreen, options, sidepanel, welcome[K
+apps/extension build: ⠋ [6/7] offscreen, options, sidepanel, welcome[K
+apps/extension build: ⠙ [6/7] offscreen, options, sidepanel, welcome[K
+apps/extension build: ⠹ [6/7] offscreen, options, sidepanel, welcome[K
+apps/extension build: ⠸ [6/7] offscreen, options, sidepanel, welcome[K
+apps/extension build: ⠼ [6/7] offscreen, options, sidepanel, welcome[K
+apps/extension build: ⠴ [6/7] offscreen, options, sidepanel, welcome[K
+apps/extension build: ⠦ [6/7] offscreen, options, sidepanel, welcome[K
+apps/extension build: ⠧ [6/7] offscreen, options, sidepanel, welcome[K
+apps/extension build: ../../node_modules/.pnpm/zod@4.6.6/node_modules/zod/v4/core/regexes.js (74:0): A comment
+apps/extension build: "/** Anchors a pattern source. The interpolation lives here rather than at the call site because
+apps/extension build:  * esbuild will not drop a `@__PURE__` call whose own argument interpolates a variable, but it
+apps/extension build:  * will drop `anchor(dateSource)`. Keeping it inline pinned `date` into every bundle. */"
+apps/extension build: in "../../node_modules/.pnpm/zod@4.6.6/node_modules/zod/v4/core/regexes.js" contains an annotation that Rollup cannot interpret due to the position of the comment. The comment will be removed to avoid issues.
+apps/extension build: ../../node_modules/.pnpm/zod@4.6.6/node_modules/zod/v4/core/util.js (400:0): A comment
+apps/extension build: "// Wrapped in a `@__PURE__` IIFE: esbuild never tree-shakes a top-level initializer that contains a member access on `Number`, so the bare object literal survived into every bundle."
+apps/extension build: in "../../node_modules/.pnpm/zod@4.6.6/node_modules/zod/v4/core/util.js" contains an annotation that Rollup cannot interpret due to the position of the comment. The comment will be removed to avoid issues.
+apps/extension build: ⠇ [6/7] offscreen, options, sidepanel, welcome[K
+apps/extension build: ⠏ [6/7] offscreen, options, sidepanel, welcome[K
+apps/extension build: ⠋ [6/7] offscreen, options, sidepanel, welcome[K
+apps/extension build: ⠙ [6/7] offscreen, options, sidepanel, welcome[K
+apps/extension build: ⠹ [6/7] offscreen, options, sidepanel, welcome[K
+apps/extension build: ⠸ [6/7] offscreen, options, sidepanel, welcome[K
+apps/extension build: ⠼ [6/7] offscreen, options, sidepanel, welcome[K
+apps/extension build: ⠴ [6/7] offscreen, options, sidepanel, welcome[K
+apps/extension build: ⠦ [6/7] offscreen, options, sidepanel, welcome[K
+apps/extension build: ⠧ [6/7] offscreen, options, sidepanel, welcome[K
+apps/extension build: (!) Some chunks are larger than 500 kB after minification. Consider:
+apps/extension build: - Using dynamic import() to code-split the application
+apps/extension build: - Use build.rollupOptions.output.manualChunks to improve chunking: https://rollupjs.org/configuration-options/#output-manualchunks
+apps/extension build: - Adjust chunk size limit for this warning via build.chunkSizeWarningLimit.
+apps/extension build: ⠇ [6/7] offscreen, options, sidepanel, welcome[K
+apps/extension build: ⠇ [7/7] page-tools[K
+apps/extension build: ⠏ [7/7] page-tools[K
+apps/extension build: ../../node_modules/.pnpm/zod@4.6.6/node_modules/zod/v4/core/regexes.js (74:0): A comment
+apps/extension build: "/** Anchors a pattern source. The interpolation lives here rather than at the call site because
+apps/extension build:  * esbuild will not drop a `@__PURE__` call whose own argument interpolates a variable, but it
+apps/extension build:  * will drop `anchor(dateSource)`. Keeping it inline pinned `date` into every bundle. */"
+apps/extension build: in "../../node_modules/.pnpm/zod@4.6.6/node_modules/zod/v4/core/regexes.js" contains an annotation that Rollup cannot interpret due to the position of the comment. The comment will be removed to avoid issues.
+apps/extension build: ../../node_modules/.pnpm/zod@4.6.6/node_modules/zod/v4/core/util.js (400:0): A comment
+apps/extension build: "// Wrapped in a `@__PURE__` IIFE: esbuild never tree-shakes a top-level initializer that contains a member access on `Number`, so the bare object literal survived into every bundle."
+apps/extension build: in "../../node_modules/.pnpm/zod@4.6.6/node_modules/zod/v4/core/util.js" contains an annotation that Rollup cannot interpret due to the position of the comment. The comment will be removed to avoid issues.
+apps/extension build: ⠋ [7/7] page-tools[K
+apps/extension build: ⠙ [7/7] page-tools[K
+apps/extension build: ⠹ [7/7] page-tools[K
+apps/extension build: [K[?25h
+apps/extension build: [K[?25h✔ Built extension in 19.4 s
+apps/extension build:   ├─ .output/chrome-mv3/manifest.json                             1.82 kB  
+apps/extension build:   ├─ .output/chrome-mv3/offscreen.html                            399 B    
+apps/extension build:   ├─ .output/chrome-mv3/options.html                              783 B    
+apps/extension build:   ├─ .output/chrome-mv3/sidepanel.html                            802 B    
+apps/extension build:   ├─ .output/chrome-mv3/welcome.html                              572 B    
+apps/extension build:   ├─ .output/chrome-mv3/background.js                             2.15 MB  
+apps/extension build:   ├─ .output/chrome-mv3/chunks/_commonjsHelpers-BfsS0aZT.js       174.33 kB
+apps/extension build:   ├─ .output/chrome-mv3/chunks/database-KWfMeUBM.js               106.28 kB
+apps/extension build:   ├─ .output/chrome-mv3/chunks/offscreen-BdlJgDn1.js              1.64 kB  
+apps/extension build:   ├─ .output/chrome-mv3/chunks/options-4bnFaK1W.js                419 B    
+apps/extension build:   ├─ .output/chrome-mv3/chunks/sidepanel-CYV2wq1J.js              488.95 kB
+apps/extension build:   ├─ .output/chrome-mv3/chunks/source-D3XF0wg7.js                 209.04 kB
+apps/extension build:   ├─ .output/chrome-mv3/chunks/surfaces-Cs_HcOQR.js               807.07 kB
+apps/extension build:   ├─ .output/chrome-mv3/chunks/welcome-BkAdo9x1.js                7.31 kB  
+apps/extension build:   ├─ .output/chrome-mv3/content-scripts/console-capture.js        2.77 kB  
+apps/extension build:   ├─ .output/chrome-mv3/content-scripts/content.js                1.87 MB  
+apps/extension build:   ├─ .output/chrome-mv3/content-scripts/frame.js                  937.45 kB
+apps/extension build:   ├─ .output/chrome-mv3/content-scripts/network-capture.js        14.68 kB 
+apps/extension build:   ├─ .output/chrome-mv3/page-tools.js                             189.92 kB
+apps/extension build:   ├─ .output/chrome-mv3/vendor/html2canvas-pro-2.3.9.min.js       249.07 kB
+apps/extension build:   ├─ .output/chrome-mv3/assets/sidepanel-CQQmyPt8.css             17.72 kB 
+apps/extension build:   ├─ .output/chrome-mv3/assets/surfaces-Dx_OY14k.css              299.16 kB
+apps/extension build:   ├─ .output/chrome-mv3/assets/welcome-DTl0YFQj.css               2.04 kB  
+apps/extension build:   ├─ .output/chrome-mv3/content-scripts/content.css               17.48 kB 
+apps/extension build:   ├─ .output/chrome-mv3/icons/icon-128.png                        9.11 kB  
+apps/extension build:   ├─ .output/chrome-mv3/icons/icon-16.png                         654 B    
+apps/extension build:   ├─ .output/chrome-mv3/icons/icon-32.png                         1.49 kB  
+apps/extension build:   ├─ .output/chrome-mv3/icons/icon-48.png                         2.42 kB  
+apps/extension build:   ├─ .output/chrome-mv3/icons/web-assist-logo.png                 9.11 kB  
+apps/extension build:   └─ .output/chrome-mv3/vendor/html2canvas-pro-2.3.9.LICENSE.txt  1.11 kB  
+apps/extension build: Σ Total size: 7.58 MB                                           
+apps/extension build: ✔ Finished in 19.5 s
+apps/extension build: Build 0.83.0 · 620eedcd6b361449 · b16138fb4e7c
+apps/extension build: Done

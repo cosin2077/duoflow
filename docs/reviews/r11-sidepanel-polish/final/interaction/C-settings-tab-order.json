@@ -115,30 +115,30 @@
     "tag": "INPUT",
     "name": "API Base",
     "rect": {
-      "x": 148,
+      "x": 111.984375,
       "y": 176.796875,
       "width": 200,
       "height": 32,
       "top": 176.796875,
-      "right": 348,
+      "right": 311.984375,
       "bottom": 208.796875,
-      "left": 148
+      "left": 111.984375
     },
     "outline": "rgb(24, 24, 27) none 0px",
-    "shadow": "rgba(87, 71, 238, 0.02) 0px 0px 0px 0.489638px"
+    "shadow": "rgba(0, 0, 0, 0) 0px 0px 0px 0px"
   },
   {
     "tag": "BUTTON",
     "name": "此配置仅本站生效：API Base",
     "rect": {
-      "x": 356,
+      "x": 319.984375,
       "y": 176.796875,
-      "width": 16,
+      "width": 52.015625,
       "height": 32,
       "top": 176.796875,
       "right": 372,
       "bottom": 208.796875,
-      "left": 356
+      "left": 319.984375
     },
     "outline": "rgb(79, 70, 229) solid 2px",
     "shadow": "none"
@@ -149,28 +149,28 @@
     "rect": {
       "x": 136.203125,
       "y": 221.796875,
-      "width": 161.78125,
+      "width": 125.765625,
       "height": 32,
       "top": 221.796875,
-      "right": 297.984375,
+      "right": 261.96875,
       "bottom": 253.796875,
       "left": 136.203125
     },
     "outline": "rgb(24, 24, 27) none 0px",
-    "shadow": "rgba(0, 0, 0, 0) 0px 0px 0px 0px"
+    "shadow": "rgba(87, 71, 238, 0.02) 0px 0px 0px 0.489443px"
   },
   {
     "tag": "BUTTON",
     "name": "显示 API Key",
     "rect": {
-      "x": 261.984375,
-      "y": 225.796875,
+      "x": 225.96875,
+      "y": 221.796875,
       "width": 32,
       "height": 32,
-      "top": 225.796875,
-      "right": 293.984375,
-      "bottom": 257.796875,
-      "left": 261.984375
+      "top": 221.796875,
+      "right": 257.96875,
+      "bottom": 253.796875,
+      "left": 225.96875
     },
     "outline": "rgb(79, 70, 229) solid 2px",
     "shadow": "none"
@@ -179,14 +179,14 @@
     "tag": "BUTTON",
     "name": "此配置仅本站生效：API Key",
     "rect": {
-      "x": 305.984375,
+      "x": 269.96875,
       "y": 221.796875,
-      "width": 16,
+      "width": 52.015625,
       "height": 32,
       "top": 221.796875,
       "right": 321.984375,
       "bottom": 253.796875,
-      "left": 305.984375
+      "left": 269.96875
     },
     "outline": "rgb(79, 70, 229) solid 2px",
     "shadow": "none"

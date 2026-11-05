@@ -82,14 +82,14 @@
     "background": "rgb(255, 255, 255)",
     "display": "block",
     "rect": {
-      "x": 148,
+      "x": 111.984375,
       "y": 176.796875,
       "width": 200,
       "height": 32,
       "top": 176.796875,
-      "right": 348,
+      "right": 311.984375,
       "bottom": 208.796875,
-      "left": 148
+      "left": 111.984375
     },
     "matching": [
       ":where(.wa-root, .wa-settings-view) :where(input:not([type=\"file\"]), textarea) { appearance: none; border: 1px solid var(--wa-line); border-radius: var(--wa-radius-md); padding: var(--wa-sm) var(--wa-md); color: var(--wa-ink); background: var(--wa-paper-raised); font: inherit; }",
@@ -105,14 +105,14 @@
     "id": "wa-provider-api-key",
     "hidden": false,
     "background": "rgb(255, 255, 255)",
-    "display": "inline-block",
+    "display": "block",
     "rect": {
       "x": 136.203125,
       "y": 221.796875,
-      "width": 161.78125,
+      "width": 125.765625,
       "height": 32,
       "top": 221.796875,
-      "right": 297.984375,
+      "right": 261.96875,
       "bottom": 253.796875,
       "left": 136.203125
     },
@@ -132,14 +132,14 @@
     "background": "rgb(255, 255, 255)",
     "display": "block",
     "rect": {
-      "x": 148,
+      "x": 111.984375,
       "y": 266.796875,
       "width": 200,
       "height": 32,
       "top": 266.796875,
-      "right": 348,
+      "right": 311.984375,
       "bottom": 298.796875,
-      "left": 148
+      "left": 111.984375
     },
     "matching": [
       ":where(.wa-root, .wa-settings-view) :where(input:not([type=\"file\"]), textarea) { appearance: none; border: 1px solid var(--wa-line); border-radius: var(--wa-radius-md); padding: var(--wa-sm) var(--wa-md); color: var(--wa-ink); background: var(--wa-paper-raised); font: inherit; }",
@@ -233,7 +233,7 @@
     "id": "wa-provider-search-api-key",
     "hidden": false,
     "background": "rgb(255, 255, 255)",
-    "display": "inline-block",
+    "display": "block",
     "rect": {
       "x": 110.109375,
       "y": 493.796875,

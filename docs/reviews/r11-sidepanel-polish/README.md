@@ -9,6 +9,7 @@
 ```sh
 R11_ROUND=round-3 pnpm exec playwright test e2e/r11-sidepanel-visual.spec.ts
 pnpm exec playwright test e2e/r11-hud-edge.spec.ts
+pnpm exec playwright test e2e/r11-contrast.spec.ts e2e/r11-site-override.spec.ts e2e/r11-sidepanel-behavior.spec.ts
 ```
 
 `R11_DESIGN_DIR` 默认 `/tmp/r9-design`。真实 Chromium 加载本 worktree 的生产扩展构建，使用独立临时 profile；目标是 `chrome-extension://…/sidepanel.html`，不是静态组件展示页。浏览器窗口侧栏容器本身不在本工具覆盖范围。
@@ -29,4 +30,4 @@ pnpm exec playwright test e2e/r11-hud-edge.spec.ts
 
 `hud-edge/` 保存宿主页浅暗、320/360/400 多行输入实拍及 `geometry.json`。目前未复现深色竖块；文档左右 padding 为0，HUD 的可见子元素没有侵入左侧8px。先前对停靠占位的源码推测没有运行证据，不作为原因。未据此修改 HUD 产品代码。
 
-最终逐页差异与门禁见本目录后续结果记录。
+最终逐页差异、独立复审后对比度修复和门禁见 [VISUAL-DIFF.md](VISUAL-DIFF.md)。

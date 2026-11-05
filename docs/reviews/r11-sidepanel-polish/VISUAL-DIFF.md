@@ -4,6 +4,26 @@
 
 本轮已达到可复审状态，**尚未达到全部像素一致**。下列差异包含为保留真实功能而保留的内容，也包含仍可继续精修的视觉细节；没有把非零差分解释为只有数据差异。
 
+## 独立复审后修正（598c3a2 起）
+
+四项按序单独提交：`a9b1ac8` P1-1 徽标 AA、`4ddbab4` P2-1 暗色辅助文字、`78f1d6c` P2-2 仅本站控件、`4e3c426` P2-3 ⌘↵插话/↵排队真实 e2e。徽标底色和圆角保持不变，小字改用 warning-ink-strong / success-ink。设置侧明确覆盖旧 success-ink→装饰绿的重映射。
+
+以下数值由 Chromium 读取实际计算后前景色，以 Canvas 合成祖先背景后按 WCAG 相对亮度计算；不是只检查 CSS 字符串。`validation/contrast-fixed-*.json` 与 `contrast-mutant-*.json` 保留亮暗两套数据。
+
+| 文字 | 修前浅色 | 修后浅色 | 修前暗色 | 修后暗色 |
+| --- | ---: | ---: | ---: | ---: |
+| 待确认 | 2.99 | 5.55 | 4.58 | 9.31 |
+| 等待恢复 | 3.59 | 5.55 | 9.31 | 9.31 |
+| 已完成 | 2.96 | 4.78 | 4.89 | 7.79 |
+| 已配置（组标题） | 2.89 | 4.67 | 4.74 | 7.56 |
+| 已配置（字段） | 2.91 | 4.71 | 4.45 | 7.08 |
+
+暗色 `--wa-ink-faint` 从 `#7c7c85` 改为 `#9b9ba5`，对 `#161618` 从4.37提升至6.56；实际设置卡辅助文字对 `#1f1f22` 为5.97。浅色 faint 保持设计色。P1 mutation 将三类徽标前景回退到旧强调色，原样两条亮暗测试均失败；恢复 ink 后通过。
+
+“仅本站”原 DOM 有文字和无障碍名；旧 ≤420px CSS 隐藏 span 并限制图标宽度，造成空胶囊。现在亮暗320/360/400均显示文字、完整点击区域、真实 aria-pressed；真实设置读回确认点击写入 model override、Space删除 override。API Key 行在窄屏会分行容纳现有清除、显示和站点作用域，卡片因此高于旧稿，这是保留可读功能后的剩余布局差异。
+
+⌘↵用例在真实本地 SSE 运行中输入，默认排队模式下发 Meta+Enter，核对实际后台 `agent.steer` 返回 accepted=true 且真实队列为空；随后 Enter 生成唯一真实队列项、内容/position和 UI 一致。只旁路既有 tab-based fixture 的 editor ownership，不 mock agent RPC。忽略 Meta 键、运行中普通 Enter 误走 steer 的 mutation 均被同一测试捕获；恢复源码后两条正常行为测试通过，记录见 validation 下 mutation 日志。
+
 ## 看图与复现
 
 - [交互对照图库](index.html)：选择 baseline、round-1 至 round-12、final；左右设计/实拍，第三列可调透明叠加，并链接像素 diff。
@@ -97,18 +117,23 @@ pixelmatch 固定参数用于生成差分，不设置“差异比例通过”的
 | --- | --- |
 | typecheck | 根目录 `pnpm typecheck` 通过（递归各包） |
 | Vitest 扩展 | 320文件、3477测试通过 |
-| Vitest contracts / agent-core | 76 / 306测试通过 |
+| Vitest contracts / agent-core / companion | 76 / 306 / 101测试通过 |
+| Server / website | 246 / 2测试通过（递归全仓测试） |
 | build | 根目录 `pnpm build` 通过；末次纯样式更新后另跑扩展build通过 |
-| Biome | 本次变更文件检查0 errors；保留 warnings/infos，详见日志 |
+| Biome | 分支变更的61个代码文件检查0 errors、95 warnings、9 infos；详见日志 |
 | style-tokens | 通过；radii=8、shadows=5，新增CSS均纳入扫描 |
 | button-names | 364 buttons，0 missing；新增按钮有名称，旧名称兼容保留 |
 | test:scripts | 68通过 |
 | Playwright 视觉 | 2/2通过，含八页及三宽度浅暗、设置六分类 |
-| Playwright 真实流式 | R11行为1/1通过；既有provider stream lifecycle 15/15通过 |
+| Playwright 真实流式 | R11行为2/2通过（含Meta+Enter/Enter）；既有provider stream lifecycle 15/15通过 |
+| Playwright 计算后对比度 / 站点作用域 | 亮暗对比度2/2、三宽度亮暗真实站点设置1/1通过 |
 | Playwright 审批 | conversation-manager-approval 最终3/3通过 |
 | Playwright HUD | 1/1通过，结论限上述宿主页 |
+| 相关e2e汇总 | 原扩大批次31通过，R3C旧断言修订后单独1/1通过；合计32个用例最终均通过 |
 
 早期失败与处理：旧三模板/名称、旧任务两栏/摘要常驻、主菜单额外动作的断言已改成新设计行为，保留失败草稿、回调、选中态、过期revision、unsubscribe和审批安全覆盖；提交正文逐项说明。按钮审计计数355→364对应净增9个实际按钮，没有减少扫描范围。审批因DOM迁移改为可见审批卡定位，保留跨工具与生命周期检查。一次构建与浏览器测试并发造成扩展资源缺失，串行构建后重跑通过。当前没有已知未解决的 Vitest/相关Playwright失败。
+
+复审后的扩大e2e先跑32条，其中31通过，R3C旧脚本查找隐藏的旧导航而超时。按已授权的旧断言迁移规则单独改写并重跑：设置从更多菜单进入Agent分类；过滤条位于列表上方，窄屏列表与详情均可见；新建入口在更多任务操作内；暂停恢复改为当前头部的“恢复 Web Assist”。保留三个宽度开关真实点击、五宽度溢出、任务详情按钮尺寸及恢复toast检查。补上开关滚入视口后再hit-test，避免旧可选链把undefined当成功；“需确认”筛选从折叠入口实际展开并断言空结果/清除恢复，不再因不可见而跳过。没有改产品、删除测试或放宽对比度/溢出阈值。
 
 ## 提交与证据边界
 
