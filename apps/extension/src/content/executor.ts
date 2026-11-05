@@ -614,9 +614,9 @@ export class ContentPageExecutor {
   ): boolean {
     const pointer = this.getOperationPointer();
     if (!pointer) return false;
-    const ownRunActive = this.operationPointerActivity.active;
+    const parentRunExists = this.operationPointerActivity.runId !== undefined;
     pointer.setAgentActivity(
-      ownRunActive
+      parentRunExists
         ? this.operationPointerActivity
         : {
             phase: "tool",
@@ -627,7 +627,7 @@ export class ContentPageExecutor {
           },
     );
     const shown = pointer.showForRect(rect, action);
-    if (!shown || ownRunActive) return shown;
+    if (!shown || parentRunExists) return shown;
     this.clearFrameOperationPointerTimer();
     this.frameOperationPointerTimer = setTimeout(() => {
       this.frameOperationPointerTimer = undefined;

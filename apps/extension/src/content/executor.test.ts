@@ -103,6 +103,35 @@ describe("ContentPageExecutor", () => {
     }
   });
 
+  it("keeps a parent run status while showing an iframe operation", () => {
+    const executor = new ContentPageExecutor(document, "frame-pointer-status-doc");
+    try {
+      executor.operationPointerSource.update(
+        {
+          runId: createId("run"),
+          phase: "waiting",
+          label: "Agent · 已暂停",
+          active: false,
+          canPause: false,
+        },
+        {},
+      );
+      expect(
+        executor.showOperationPointerFromFrame(
+          { left: 20, top: 30, width: 40, height: 20 },
+          "点击",
+        ),
+      ).toBe(true);
+      const pointer = document.querySelector<HTMLElement>("#webassist-agent-pointer");
+      expect(pointer?.getAttribute("data-agent-phase")).toBe("waiting");
+      expect(
+        pointer?.shadowRoot?.querySelector(".wa-agent-operation-pointer__status-text")?.textContent,
+      ).toBe("Agent · 已暂停");
+    } finally {
+      executor.dispose();
+    }
+  });
+
   it("traverses open shadow roots and marks frame boundaries", () => {
     const host = document.createElement("section");
     const shadow = host.attachShadow({ mode: "open" });
