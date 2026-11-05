@@ -42,6 +42,12 @@ for (const running of [false, true]) {
     ).toBeVisible();
     if (running) {
       await expect(panel.locator(".wa-message-list")).toContainText("这个 PR 主要做了三件事");
+      // The pending approval card renders its real action set. "始终允许此站点" is not a
+      // product capability: approval scopes are once|conversation only.
+      const approval = panel.getByRole("region", { name: "Agent 请求权限" });
+      await expect(approval.getByRole("button", { name: "拒绝", exact: true })).toBeVisible();
+      await expect(approval.getByRole("button", { name: "批准并继续" })).toBeVisible();
+      await expect(approval.getByText("待确认", { exact: true })).toBeVisible();
       await compareDesign(panel, "B-chat-running", round);
       await captureWidths(panel, "B-chat-running", round);
       await panel.setViewportSize({ width: 360, height: 820 });
