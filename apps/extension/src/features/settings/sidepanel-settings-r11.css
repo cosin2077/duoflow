@@ -163,7 +163,15 @@
 .wa-settings-sidepanel .wa-set-row-desc {
   font-size: var(--wa-font-xs);
   line-height: var(--wa-lg);
-  color: var(--wa-ink-faint, var(--wa-ink-soft));
+  color: var(--wa-ink-soft);
+}
+
+/* Reading instructions are text, not decorative faint ink. Keep AA contrast
+   when reviewing the narrower R11 cards against their earlier baselines. */
+.wa-settings-view.wa-settings-sidepanel
+  .wa-set-body
+  :is(.wa-set-row-desc, .wa-capability-copy > span, .wa-switch-line small, .wa-toggle-row small) {
+  color: var(--wa-ink-soft);
 }
 
 .wa-settings-sidepanel .wa-set-row + .wa-set-row::before,
