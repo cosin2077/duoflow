@@ -205,7 +205,7 @@ test("records real extension pointer during a browser click and input", async ({
   providerServer.agentResponder = undefined;
 });
 
-for (const scenario of ["page", "internal"] as const) {
+for (const scenario of ["page", "internal", "smooth"] as const) {
   test(`scrolls an offscreen ${scenario} target and centers the operation pointer`, async ({
     extension,
     providerServer,
@@ -283,7 +283,7 @@ for (const scenario of ["page", "internal"] as const) {
       1,
     );
     expect(state.highlightCount).toBeGreaterThan(0);
-    if (scenario === "page") expect(state.pageScrollY).toBeGreaterThan(0);
+    if (scenario !== "internal") expect(state.pageScrollY).toBeGreaterThan(0);
     else expect(state.innerScrollTop).toBeGreaterThan(0);
     await extension.page.screenshot({ path: `${root}/scroll-target-${scenario}-after.png` });
     await duringCapture;

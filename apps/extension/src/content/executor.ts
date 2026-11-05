@@ -692,6 +692,38 @@ export class ContentPageExecutor {
     if (pointer?.showForElement(element, action) && pulse) pointer.pulse();
   }
 
+  private async waitForScrollTargetStable(target: Element): Promise<void> {
+    const view = this.document.defaultView;
+    if (!view) return;
+    await new Promise<void>((resolve) => {
+      const started = view.performance.now();
+      let previous: DOMRect | undefined;
+      let stableFrames = 0;
+      const sample = () => {
+        const rect = target.getBoundingClientRect();
+        if (
+          previous &&
+          Math.abs(rect.left - previous.left) < 0.5 &&
+          Math.abs(rect.top - previous.top) < 0.5
+        ) {
+          stableFrames += 1;
+        } else {
+          stableFrames = 0;
+        }
+        previous = rect;
+        if (
+          (stableFrames >= 4 && view.performance.now() - started >= 80) ||
+          view.performance.now() - started >= 2500
+        ) {
+          resolve();
+          return;
+        }
+        view.requestAnimationFrame(sample);
+      };
+      view.requestAnimationFrame(sample);
+    });
+  }
+
   private hideOperationPointer(): void {
     if (!this.operationPointerEnabled) this.operationPointer?.hideNow();
   }
@@ -707,6 +739,7 @@ export class ContentPageExecutor {
       );
     }
     target.scrollIntoView?.({ block: "center", inline: "center" });
+    await this.waitForScrollTargetStable(target);
     const bounds = target.getBoundingClientRect();
     const x = bounds.left + bounds.width / 2;
     const y = bounds.top + bounds.height / 2;
@@ -937,6 +970,7 @@ export class ContentPageExecutor {
           const element = this.resolve(command.index, command.revision);
           if ("scrollIntoView" in element && typeof element.scrollIntoView === "function") {
             element.scrollIntoView({ block: "center", inline: "center" });
+            await this.waitForScrollTargetStable(element);
           }
           this.showOperationPointer(element, "滚动");
         } else if (command.direction === "top") {
