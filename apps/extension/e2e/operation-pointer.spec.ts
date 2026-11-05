@@ -130,10 +130,11 @@ test("lets a user undo hiding, then persists the preference and restores it when
           .capabilities.agentOperationPointerEnabled,
     )
     .toBe(false);
-  await expect(pointer).not.toHaveClass(/is-visible/);
+  await expect(pointer).toHaveCount(0);
   await extension.rpc("settings.capabilities.save", {
     settings: { ...initial.capabilities, agentOperationPointerEnabled: true },
   });
+  await expect(pointer).toHaveCount(1);
   await expect(pointer).toHaveAttribute("data-agent-phase", "streaming");
   await expect(pointer).toHaveClass(/is-visible/);
   await expect(pointer.getByRole("button", { name: "隐藏 Agent 操作指针" })).toBeVisible();
@@ -225,10 +226,12 @@ test("keeps edge controls visible through resize and accepts a trusted pause", a
   await extension.page.getByRole("button", { name: "发送指令" }).click();
   await expect(pointer).toHaveAttribute("data-agent-phase", "streaming");
   await extension.page.setViewportSize({ width: 600, height: 500 });
-  const bounds = await status.boundingBox();
-  if (!bounds) throw Error("resized pointer controls missing");
-  expect(bounds.x + bounds.width).toBeLessThanOrEqual(600);
-  expect(bounds.y + bounds.height).toBeLessThanOrEqual(500);
+  await expect
+    .poll(async () => {
+      const bounds = await status.boundingBox();
+      return Boolean(bounds && bounds.x + bounds.width <= 600 && bounds.y + bounds.height <= 500);
+    })
+    .toBe(true);
   await pointer.getByRole("button", { name: "暂停 Agent 并由我接管" }).click();
   await expect.poll(() => providerServer.streamCloses.get("POINTER_EDGE")).toBe(1);
 });

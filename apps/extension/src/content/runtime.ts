@@ -7,6 +7,12 @@ import {
 } from "@web-assist/contracts";
 import { z } from "zod";
 import {
+  FRAME_OPERATION_POINTER_ACTION,
+  FRAME_OPERATION_POINTER_REGISTER,
+  FRAME_OPERATION_POINTER_REGISTERED,
+  FRAME_OPERATION_POINTER_RELAY,
+} from "../features/agent/frame-operation-pointer-broker";
+import {
   createLifecycleHookManager,
   LIFECYCLE_HOOK_STORAGE_KEY,
 } from "../features/agent/lifecycle-hooks";
@@ -22,7 +28,11 @@ import { createChromeRpcClient } from "../platform/messaging/client";
 import { RpcRouter } from "../platform/messaging/router";
 import { collectAllAnnotationPages } from "./annotation-pagination";
 import { createDocumentIdentity, type DocumentIdentity } from "./document-identity";
-import { ContentPageExecutor } from "./executor";
+import { ContentPageExecutor, type FrameOperationPointerAction } from "./executor";
+import {
+  framePointerRectToParent,
+  shouldEnableOperationPointerForFrame,
+} from "./frame-operation-pointer";
 import { installPageRuntimePluginBridge } from "./page-runtime-plugin-bridge";
 import { PageSiteToolRegistrationBridge } from "./page-site-tool-registration";
 import { PageToolBridgeClient } from "./page-tool-bridge";
@@ -41,6 +51,34 @@ const PageToolExecuteParamsSchema = z
   .strict();
 const PageToolCancelParamsSchema = z
   .object({ documentId: z.string().min(1), executionId: z.string().min(1) })
+  .strict();
+const FrameOperationPointerMessageSchema = z
+  .object({
+    type: z.literal(FRAME_OPERATION_POINTER_RELAY),
+    frameId: z.number().int().positive(),
+    documentId: z.string().min(1),
+    frameUrl: z.string().min(1),
+    action: z.string().trim().min(1).max(64),
+    rect: z
+      .object({
+        left: z.number().finite(),
+        top: z.number().finite(),
+        width: z.number().finite().positive(),
+        height: z.number().finite().positive(),
+      })
+      .strict(),
+    viewportWidth: z.number().finite().positive(),
+    viewportHeight: z.number().finite().positive(),
+  })
+  .strict();
+const FrameOperationPointerRegisteredSchema = z
+  .object({
+    type: z.literal(FRAME_OPERATION_POINTER_REGISTERED),
+    frameId: z.number().int().positive(),
+    documentId: z.string().min(1),
+    frameUrl: z.string().min(1),
+    token: z.string().uuid(),
+  })
   .strict();
 
 export interface InstalledContentExecutor {
@@ -420,6 +458,7 @@ export function installContentExecutor(): InstalledContentExecutor {
     pageTools.channel,
     (method, params) => background.call(method, params),
   );
+  let frameOperationPointerToken: string | undefined;
   const executor = new ContentPageExecutor(
     document,
     identity.documentId,
@@ -428,6 +467,18 @@ export function installContentExecutor(): InstalledContentExecutor {
     pageAutomation,
     lifecycleHooks,
     {
+      ...(!topDocument
+        ? {
+            relayFrameOperationPointer: (action: FrameOperationPointerAction) => {
+              if (!frameOperationPointerToken) return;
+              void chrome.runtime.sendMessage({
+                type: FRAME_OPERATION_POINTER_ACTION,
+                token: frameOperationPointerToken,
+                ...action,
+              });
+            },
+          }
+        : {}),
       ...(topDocument
         ? {
             nativeHttp: {
@@ -662,16 +713,22 @@ export function installContentExecutor(): InstalledContentExecutor {
     // the top document so embedded pages do not create duplicate overlays.
     executor.setOperationPointerEnabled(false);
   }
-  void background
-    .call<{
-      capabilities?: {
-        agentOperationPointerEnabled?: boolean;
-        agentOperationPointerPace?: "normal" | "demo";
-      };
-    }>("settings.public.get", {})
+  void Promise.resolve()
+    .then(() => documentRegistrationReady())
+    .then(() =>
+      background.call<{
+        capabilities?: {
+          agentOperationPointerEnabled?: boolean;
+          agentOperationPointerPace?: "normal" | "demo";
+        };
+      }>("settings.public.get", {}),
+    )
     .then((snapshot) => {
       const enabled = snapshot.capabilities?.agentOperationPointerEnabled;
-      if (typeof enabled === "boolean") executor.setOperationPointerEnabled(enabled);
+      if (typeof enabled === "boolean")
+        executor.setOperationPointerEnabled(
+          shouldEnableOperationPointerForFrame(topDocument, enabled),
+        );
       const pace = snapshot.capabilities?.agentOperationPointerPace;
       if (pace === "normal" || pace === "demo") executor.setOperationPointerPace(pace);
       if (topDocument && enabled !== false) {
@@ -752,6 +809,75 @@ export function installContentExecutor(): InstalledContentExecutor {
     () => location.href,
     reconcilePageAnnotations,
   );
+  const registeredFrameTokens = new Map<
+    number,
+    { token: string; frameUrl: string; documentId: string }
+  >();
+  const onFrameOperationPointerMessage = (
+    message: unknown,
+    sender: chrome.runtime.MessageSender,
+  ) => {
+    if (sender.id !== chrome.runtime.id || (sender.frameId ?? 0) !== 0 || !topDocument) return;
+    const registered = FrameOperationPointerRegisteredSchema.safeParse(message);
+    if (registered.success) {
+      if (registered.data.documentId && document.querySelector("iframe"))
+        registeredFrameTokens.set(registered.data.frameId, {
+          token: registered.data.token,
+          frameUrl: registered.data.frameUrl,
+          documentId: registered.data.documentId,
+        });
+      return;
+    }
+    const parsed = FrameOperationPointerMessageSchema.safeParse(message);
+    const frameIdentity = parsed.success
+      ? registeredFrameTokens.get(parsed.data.frameId)
+      : undefined;
+    if (
+      !parsed.success ||
+      !frameIdentity ||
+      frameIdentity.documentId !== parsed.data.documentId ||
+      frameIdentity.frameUrl !== parsed.data.frameUrl
+    )
+      return;
+    // The background verified the sender tab/frame/document and relayed over the
+    // extension runtime channel; page-originated window messages never reach here.
+    const iframe = [...document.querySelectorAll<HTMLIFrameElement>("iframe")].find((candidate) => {
+      try {
+        return (
+          new URL(candidate.getAttribute("src") || location.href, location.href).href ===
+          frameIdentity.frameUrl
+        );
+      } catch {
+        return false;
+      }
+    });
+    if (!iframe) return;
+    const bounds = iframe.getBoundingClientRect();
+    const mapped = framePointerRectToParent(
+      parsed.data.rect,
+      { width: parsed.data.viewportWidth, height: parsed.data.viewportHeight },
+      {
+        left: bounds.left,
+        top: bounds.top,
+        width: bounds.width,
+        height: bounds.height,
+        offsetWidth: iframe.offsetWidth,
+        offsetHeight: iframe.offsetHeight,
+        clientLeft: iframe.clientLeft,
+        clientTop: iframe.clientTop,
+        clientWidth: iframe.clientWidth,
+        clientHeight: iframe.clientHeight,
+      },
+    );
+    if (mapped) executor.showOperationPointerFromFrame(mapped, parsed.data.action);
+  };
+  chrome.runtime.onMessage.addListener(onFrameOperationPointerMessage);
+  if (!topDocument)
+    void chrome.runtime
+      .sendMessage({ type: FRAME_OPERATION_POINTER_REGISTER })
+      .then((response: unknown) => {
+        if (typeof response === "string") frameOperationPointerToken = response;
+      });
   chrome.runtime.onMessage.addListener(onMessage);
   chrome.runtime.onMessage.addListener(onLifecycleMessage);
   chrome.runtime.onMessage.addListener(onPermissionMessage);
@@ -875,6 +1001,7 @@ export function installContentExecutor(): InstalledContentExecutor {
       chrome.runtime.onMessage.removeListener(onLifecycleMessage);
       chrome.runtime.onMessage.removeListener(onPermissionMessage);
       chrome.runtime.onMessage.removeListener(onAnnotationMessage);
+      chrome.runtime.onMessage.removeListener(onFrameOperationPointerMessage);
       chrome.runtime.onMessage.removeListener(onConsoleFlushRequest);
       pageSiteToolRegistration.dispose();
       authorizedPageToolDigests.clear();

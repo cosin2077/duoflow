@@ -1,0 +1,22 @@
+{
+  "before": {
+    "x": 8,
+    "y": 268,
+    "width": 53.046875,
+    "height": 21
+  },
+  "action": "滚动",
+  "cursor": {
+    "x": 29.52,
+    "y": 74.5
+  },
+  "target": {
+    "x": 8,
+    "y": 67,
+    "width": 53.046875,
+    "height": 21
+  },
+  "pageScrollY": 0,
+  "innerScrollTop": 201,
+  "highlightCount": 1
+}

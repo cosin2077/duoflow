@@ -1,0 +1,47 @@
+{
+  "details": {
+    "action": "输入",
+    "phase": "streaming",
+    "label": "Agent · 模型正在生成回复",
+    "cursor": {
+      "x": 237.02,
+      "y": 268.34
+    },
+    "target": {
+      "x": 138.3992156982422,
+      "y": 259.68670654296875,
+      "width": 207.24375915527344,
+      "height": 23.296875
+    },
+    "button": {
+      "x": 21.996875762939453,
+      "y": 259.68670654296875,
+      "width": 116.40234375,
+      "height": 23.296875
+    },
+    "highlightCount": 1,
+    "pointerEvents": "none",
+    "rootCount": 1,
+    "reducedMotion": "true",
+    "targetCenter": {
+      "x": 242.0210952758789,
+      "y": 271.33514404296875
+    }
+  },
+  "disabledState": {
+    "rootCount": 0,
+    "visibleRootCount": 0
+  },
+  "spaState": {
+    "visible": true,
+    "action": "待机",
+    "phase": "streaming",
+    "highlightCount": 0,
+    "transform": "translate3d(3px, 805px, 0px)",
+    "parked": {
+      "x": 3,
+      "y": 805
+    },
+    "routeMovement": 0
+  }
+}
