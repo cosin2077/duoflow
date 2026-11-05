@@ -1475,7 +1475,8 @@ export function registerPageTools(
               ? { authorizedResourceRefs: [...delegatedRefs(context)] }
               : {}),
           } as const;
-          if (output === undefined) return retryTransientPageRead(() => execute(context, command), context.signal);
+          if (output === undefined)
+            return retryTransientPageRead(() => execute(context, command), context.signal);
           if (!fileSystem) {
             return {
               observation: JSON.stringify({

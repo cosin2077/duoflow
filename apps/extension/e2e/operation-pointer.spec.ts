@@ -130,10 +130,11 @@ test("lets a user undo hiding, then persists the preference and restores it when
           .capabilities.agentOperationPointerEnabled,
     )
     .toBe(false);
-  await expect(pointer).not.toHaveClass(/is-visible/);
+  await expect(pointer).toHaveCount(0);
   await extension.rpc("settings.capabilities.save", {
     settings: { ...initial.capabilities, agentOperationPointerEnabled: true },
   });
+  await expect(pointer).toHaveCount(1);
   await expect(pointer).toHaveAttribute("data-agent-phase", "streaming");
   await expect(pointer).toHaveClass(/is-visible/);
   await expect(pointer.getByRole("button", { name: "隐藏 Agent 操作指针" })).toBeVisible();

@@ -9,7 +9,10 @@ export interface AgentOperationPointer {
   setPace(pace: "normal" | "demo"): void;
   setAction(action: string): void;
   moveTo(x: number, y: number): boolean;
-  showForRect(rect: { left: number; top: number; width: number; height: number }, action?: string): boolean;
+  showForRect(
+    rect: { left: number; top: number; width: number; height: number },
+    action?: string,
+  ): boolean;
   highlightElement(element: Element, action?: string): boolean;
   showForElement(element: Element, action?: string): boolean;
   pulse(): void;
@@ -587,7 +590,7 @@ export function createAgentOperationPointer(
         ) ?? [];
       for (const entry of candidates) {
         const rect = entry.getBoundingClientRect();
-        if (!rect || !rect.width || !rect.height) continue;
+        if (!rect?.width || !rect.height) continue;
         protectedRects.push(rect);
         if (entry.matches(".mini-composer, .mini-answer")) hudRects.push(rect);
         if (
