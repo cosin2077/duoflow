@@ -1,0 +1,95 @@
+
+Running 13 tests using 1 worker
+
+(node:1259596) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+  ✓   1 e2e/settings-redesign.spec.ts:47:3 › approved settings layout 320px (12.9s)
+  ✓   2 e2e/settings-redesign.spec.ts:47:3 › approved settings layout 360px (12.6s)
+  ✓   3 e2e/settings-redesign.spec.ts:47:3 › approved settings layout 400px (12.9s)
+  ✓   4 e2e/settings-redesign.spec.ts:224:1 › all category controls use group boxes; reviewed pages fit three widths (17.9s)
+  ✓   5 e2e/settings-redesign.spec.ts:645:1 › captures aligned settings sections at requested widths and themes (6.1s)
+  ✓   6 e2e/settings-redesign.spec.ts:709:1 › settings reject legacy classes and use readable dark surfaces in every category (6.0s)
+  ✓   7 e2e/settings.spec.ts:104:1 › keeps the complete settings flow aligned at options widths (3.5s)
+  ✘   8 e2e/settings.spec.ts:304:1 › keeps every settings section in the narrow side panel (4.3s)
+(node:1261413) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+  ✓   9 e2e/settings.spec.ts:428:1 › captures the settings reference at the desktop reference width (2.1s)
+  ✓  10 e2e/settings.spec.ts:467:1 › connects to the HTTP Server while keeping archive ownership separate (2.3s)
+  ✓  11 e2e/sidepanel-narrow.spec.ts:4:1 › slash menu stays input-card width and switches to two-line rows at 320px (2.2s)
+  ✓  12 e2e/sidepanel-narrow.spec.ts:65:1 › native extension page keeps header, attachments, settings and tasks inside five narrow widths (9.0s)
+  ✓  13 e2e/sidepanel-narrow.spec.ts:190:1 › 320px configured API Key placeholder is fully readable (2.6s)
+
+
+  1) e2e/settings.spec.ts:304:1 › keeps every settings section in the narrow side panel ────────────
+
+    Error: expect(locator).toHaveScreenshot(expected) failed
+
+    Locator: locator('.wa-set-scroll')
+      Expected an image 360px by 812px, received 360px by 816px. 23788 pixels (ratio 0.09 of all image pixels) are different.
+
+      Snapshot: settings-capabilities-narrow.png
+
+    Call log:
+      - Expect "toHaveScreenshot(settings-capabilities-narrow.png)" with timeout 12000ms
+        - verifying given screenshot expectation
+      - waiting for locator('.wa-set-scroll')
+        - locator resolved to <div class="wa-set-scroll">…</div>
+      - taking element screenshot
+        - disabled all CSS animations
+      - waiting for fonts to load...
+      - fonts loaded
+      - attempting scroll into view action
+        - waiting for element to be stable
+      - Expected an image 360px by 812px, received 360px by 816px. 23788 pixels (ratio 0.09 of all image pixels) are different.
+      - waiting 100ms before taking screenshot
+      - waiting for locator('.wa-set-scroll')
+        - locator resolved to <div class="wa-set-scroll">…</div>
+      - taking element screenshot
+        - disabled all CSS animations
+      - waiting for fonts to load...
+      - fonts loaded
+      - attempting scroll into view action
+        - waiting for element to be stable
+      - captured a stable screenshot
+      - Expected an image 360px by 812px, received 360px by 816px. 23788 pixels (ratio 0.09 of all image pixels) are different.
+
+
+      371 |           // Snapshot the fixed scroll viewport instead of the full-height region.
+      372 |           // Playwright cannot settle an element larger than its scrolling viewport.
+    > 373 |           await expect(sidepanel.locator(".wa-set-scroll")).toHaveScreenshot(
+          |                                                             ^
+      374 |             `settings-${snapshot}-narrow.png`,
+      375 |             {
+      376 |               animations: "disabled",
+        at /root/.paseo/worktrees/35heu0hy/feat-r11-sidepanel-polish/apps/extension/e2e/settings.spec.ts:373:61
+
+    attachment #3: settings-capabilities-narrow (image/png) ────────────────────────────────────────
+    Expected: e2e/settings.spec.ts-snapshots/settings-capabilities-narrow-linux.png
+    Received: ../../../../../../../tmp/r11-slice-gate-results/settings-keeps-every-setti-b868e-on-in-the-narrow-side-panel/settings-capabilities-narrow-actual.png
+    Diff:     ../../../../../../../tmp/r11-slice-gate-results/settings-keeps-every-setti-b868e-on-in-the-narrow-side-panel/settings-capabilities-narrow-diff.png
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    attachment #4: screenshot (image/png) ──────────────────────────────────────────────────────────
+    ../../../../../../../tmp/r11-slice-gate-results/settings-keeps-every-setti-b868e-on-in-the-narrow-side-panel/test-failed-1.png
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    attachment #5: screenshot (image/png) ──────────────────────────────────────────────────────────
+    ../../../../../../../tmp/r11-slice-gate-results/settings-keeps-every-setti-b868e-on-in-the-narrow-side-panel/test-failed-2.png
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    Error Context: ../../../../../../../tmp/r11-slice-gate-results/settings-keeps-every-setti-b868e-on-in-the-narrow-side-panel/error-context.md
+
+    attachment #7: trace (application/zip) ─────────────────────────────────────────────────────────
+    ../../../../../../../tmp/r11-slice-gate-results/settings-keeps-every-setti-b868e-on-in-the-narrow-side-panel/trace.zip
+    Usage:
+
+        pnpm exec playwright show-trace ../../../../../../../tmp/r11-slice-gate-results/settings-keeps-every-setti-b868e-on-in-the-narrow-side-panel/trace.zip
+
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+  1 failed
+    e2e/settings.spec.ts:304:1 › keeps every settings section in the narrow side panel ─────────────
+  12 passed (1.6m)
+undefined
+/root/.paseo/worktrees/35heu0hy/feat-r11-sidepanel-polish/apps/extension:
+ ERR_PNPM_RECURSIVE_EXEC_FIRST_FAIL  Command failed with exit code 1: playwright test e2e/settings.spec.ts e2e/settings-redesign.spec.ts e2e/sidepanel-narrow.spec.ts --output /tmp/r11-slice-gate-results
