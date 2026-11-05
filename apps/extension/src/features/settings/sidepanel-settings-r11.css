@@ -16,6 +16,7 @@
   --wa-settings-code: #52525b;
   --wa-settings-accent: #4f46e5;
   --wa-settings-accent-soft: #eef0ff;
+  --wa-success-ink: #1f7a49;
   --wa-settings-success: #16a34a;
   --wa-settings-success-soft: #eef0ff;
   --wa-settings-placeholder: #8e8e96;
@@ -48,6 +49,7 @@
     --wa-settings-code: #b4b4bb;
     --wa-settings-accent: #8b85ff;
     --wa-settings-accent-soft: #26244a;
+    --wa-success-ink: #55ca82;
     --wa-settings-success: #16a34a;
     --wa-settings-success-soft: #26244a;
     --wa-settings-placeholder: #7c7c85;

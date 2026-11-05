@@ -108,7 +108,7 @@
   color: var(--wa-accent);
 }
 .wa-r11-status.is-completed {
-  color: var(--wa-success, var(--wa-ink-soft));
+  color: var(--wa-success-ink);
 }
 .wa-r11-tasks .wa-run-detail,
 .wa-r11-persistent-detail {
@@ -443,11 +443,11 @@
   border-top: 1px solid var(--wa-line-subtle);
 }
 .wa-r11-status.is-uncertain {
-  color: var(--wa-warning-icon);
+  color: var(--wa-warning-ink-strong);
   background: var(--wa-warning);
 }
 .wa-r11-status.is-completed {
-  color: var(--wa-success);
+  color: var(--wa-success-ink);
   background: color-mix(in srgb, var(--wa-success) 10%, var(--wa-paper-raised));
 }
 .wa-source-workspace .wa-source-layout {

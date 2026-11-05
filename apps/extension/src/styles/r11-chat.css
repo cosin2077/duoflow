@@ -416,7 +416,7 @@
   padding: 1px var(--wa-space-6);
   border-radius: var(--wa-radius-xs);
   background: var(--wa-warning);
-  color: var(--wa-warning-ink);
+  color: var(--wa-warning-ink-strong);
   font-size: var(--wa-font-2xs);
   font-weight: 500;
   white-space: nowrap;
