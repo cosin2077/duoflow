@@ -22,7 +22,8 @@ import { createChromeRpcClient } from "../platform/messaging/client";
 import { RpcRouter } from "../platform/messaging/router";
 import { collectAllAnnotationPages } from "./annotation-pagination";
 import { createDocumentIdentity, type DocumentIdentity } from "./document-identity";
-import { ContentPageExecutor } from "./executor";
+import { ContentPageExecutor, type FrameOperationPointerAction } from "./executor";
+import { framePointerRectToParent } from "./frame-operation-pointer";
 import { installPageRuntimePluginBridge } from "./page-runtime-plugin-bridge";
 import { PageSiteToolRegistrationBridge } from "./page-site-tool-registration";
 import { PageToolBridgeClient } from "./page-tool-bridge";
@@ -41,6 +42,22 @@ const PageToolExecuteParamsSchema = z
   .strict();
 const PageToolCancelParamsSchema = z
   .object({ documentId: z.string().min(1), executionId: z.string().min(1) })
+  .strict();
+const FrameOperationPointerMessageSchema = z
+  .object({
+    type: z.literal("web-assist.operation-pointer.frame-action"),
+    action: z.string().trim().min(1).max(64),
+    rect: z
+      .object({
+        left: z.number().finite(),
+        top: z.number().finite(),
+        width: z.number().finite().positive(),
+        height: z.number().finite().positive(),
+      })
+      .strict(),
+    viewportWidth: z.number().finite().positive(),
+    viewportHeight: z.number().finite().positive(),
+  })
   .strict();
 
 export interface InstalledContentExecutor {
@@ -428,6 +445,16 @@ export function installContentExecutor(): InstalledContentExecutor {
     pageAutomation,
     lifecycleHooks,
     {
+      ...(!topDocument
+        ? {
+            relayFrameOperationPointer: (action: FrameOperationPointerAction) => {
+              window.parent.postMessage(
+                { type: "web-assist.operation-pointer.frame-action", ...action },
+                "*",
+              );
+            },
+          }
+        : {}),
       ...(topDocument
         ? {
             nativeHttp: {
@@ -752,6 +779,46 @@ export function installContentExecutor(): InstalledContentExecutor {
     () => location.href,
     reconcilePageAnnotations,
   );
+  const onFrameOperationPointerMessage = (event: MessageEvent) => {
+    const parsed = FrameOperationPointerMessageSchema.safeParse(event.data);
+    if (!parsed.success) return;
+    const iframe = [...document.querySelectorAll<HTMLIFrameElement>("iframe")].find(
+      (candidate) => candidate.contentWindow === event.source,
+    );
+    if (!iframe) return;
+    const bounds = iframe.getBoundingClientRect();
+    const mapped = framePointerRectToParent(
+      parsed.data.rect,
+      { width: parsed.data.viewportWidth, height: parsed.data.viewportHeight },
+      {
+        left: bounds.left,
+        top: bounds.top,
+        width: bounds.width,
+        height: bounds.height,
+        offsetWidth: iframe.offsetWidth,
+        offsetHeight: iframe.offsetHeight,
+        clientLeft: iframe.clientLeft,
+        clientTop: iframe.clientTop,
+        clientWidth: iframe.clientWidth,
+        clientHeight: iframe.clientHeight,
+      },
+    );
+    if (!mapped) return;
+    if (topDocument) {
+      executor.showOperationPointerFromFrame(mapped, parsed.data.action);
+      return;
+    }
+    window.parent.postMessage(
+      {
+        ...parsed.data,
+        rect: mapped,
+        viewportWidth: window.innerWidth,
+        viewportHeight: window.innerHeight,
+      },
+      "*",
+    );
+  };
+  window.addEventListener("message", onFrameOperationPointerMessage);
   chrome.runtime.onMessage.addListener(onMessage);
   chrome.runtime.onMessage.addListener(onLifecycleMessage);
   chrome.runtime.onMessage.addListener(onPermissionMessage);
@@ -876,6 +943,7 @@ export function installContentExecutor(): InstalledContentExecutor {
       chrome.runtime.onMessage.removeListener(onPermissionMessage);
       chrome.runtime.onMessage.removeListener(onAnnotationMessage);
       chrome.runtime.onMessage.removeListener(onConsoleFlushRequest);
+      window.removeEventListener("message", onFrameOperationPointerMessage);
       pageSiteToolRegistration.dispose();
       authorizedPageToolDigests.clear();
       if (onAutomationStorageChanged !== undefined) {

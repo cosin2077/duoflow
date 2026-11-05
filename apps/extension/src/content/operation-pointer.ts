@@ -9,6 +9,7 @@ export interface AgentOperationPointer {
   setPace(pace: "normal" | "demo"): void;
   setAction(action: string): void;
   moveTo(x: number, y: number): boolean;
+  showForRect(rect: { left: number; top: number; width: number; height: number }, action?: string): boolean;
   highlightElement(element: Element, action?: string): boolean;
   showForElement(element: Element, action?: string): boolean;
   pulse(): void;
@@ -911,21 +912,11 @@ export function createAgentOperationPointer(
     }
     return true;
   };
-  const highlightElement = (element: Element, action = "页面操作"): boolean => {
-    if (disposed || !enabled || temporaryClosed || !element.isConnected) return false;
-    let rects: DOMRect[] = [];
-    try {
-      rects = typeof element.getClientRects === "function" ? [...element.getClientRects()] : [];
-    } catch {
-      rects = [];
-    }
-    if (rects.length === 0) {
-      try {
-        rects = [element.getBoundingClientRect()];
-      } catch {
-        return false;
-      }
-    }
+  const highlightRects = (
+    rects: ReadonlyArray<{ left: number; top: number; width: number; height: number }>,
+    action: string,
+  ): boolean => {
+    if (disposed || !enabled || temporaryClosed) return false;
     const visibleRects = rects.filter(
       (rect) =>
         Number.isFinite(rect.left) &&
@@ -960,6 +951,41 @@ export function createAgentOperationPointer(
       reducedMotion ? 1_000 : 920 * paceFactor(),
     );
     return true;
+  };
+  const highlightElement = (element: Element, action = "页面操作"): boolean => {
+    if (disposed || !enabled || temporaryClosed || !element.isConnected) return false;
+    let rects: DOMRect[] = [];
+    try {
+      rects = typeof element.getClientRects === "function" ? [...element.getClientRects()] : [];
+    } catch {
+      rects = [];
+    }
+    if (rects.length === 0) {
+      try {
+        rects = [element.getBoundingClientRect()];
+      } catch {
+        return false;
+      }
+    }
+    return highlightRects(rects, action);
+  };
+  const showForRect = (
+    rect: { left: number; top: number; width: number; height: number },
+    action = "页面操作",
+  ): boolean => {
+    if (
+      disposed ||
+      !enabled ||
+      temporaryClosed ||
+      ![rect.left, rect.top, rect.width, rect.height].every(Number.isFinite) ||
+      rect.width <= 0 ||
+      rect.height <= 0
+    ) {
+      return false;
+    }
+    relocating = false;
+    const moved = moveTo(rect.left + rect.width / 2, rect.top + rect.height / 2, true, action);
+    return moved && highlightRects([rect], action);
   };
 
   return {
@@ -1014,6 +1040,7 @@ export function createAgentOperationPointer(
       if (activity.active) reveal();
     },
     moveTo: (x, y) => moveTo(x, y),
+    showForRect,
     showForElement(element, action = "页面操作") {
       if (!element.isConnected) return false;
       const rect = element.getBoundingClientRect();
