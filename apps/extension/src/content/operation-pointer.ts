@@ -987,7 +987,7 @@ export function createAgentOperationPointer(
       return false;
     }
     relocating = false;
-    const moved = moveTo(rect.left + rect.width / 2, rect.top + rect.height / 2, true, action);
+    const moved = moveTo(rect.left + rect.width / 2, rect.top + rect.height / 2, false, action);
     return moved && highlightRects([rect], action);
   };
 
