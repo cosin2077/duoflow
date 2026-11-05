@@ -23,7 +23,9 @@ async function assertQueueContrast(page: Page) {
         );
       }, 0);
     return [
-      [".wa-send-mode button[aria-checked='false']", 4.5],
+      // R11 side panel renders its queue/steer segmented control as .wa-r11-queue-mode;
+      // the shared .wa-send-mode markup still exists for the in-page composer.
+      [".wa-r11-queue-mode button[aria-checked='false']", 4.5],
       [".wa-queue-number", 4.5],
       [".wa-message-queue > header", 4.5],
       [".wa-message-queue > header strong", 4.5],
@@ -176,8 +178,11 @@ test("sidepanel persists queue edits and keyboard/drag reordering, preserves que
     .dragTo(queue.getByRole("listitem").nth(1));
   await expect(queue.getByRole("listitem").first()).toContainText("必填项整理成表格");
   await expect(queue.getByRole("listitem").nth(1)).toBeFocused();
-  await panel.getByRole("radio", { name: "插话", exact: true }).click();
+  // R11 only shows the queue/steer segmented control once the composer has text, so
+  // type first, then switch the mode (the steered send still uses the same ↵ path).
   await input.fill("先别管样式，只看校验逻辑");
+  await panel.getByRole("radio", { name: "插话", exact: true }).click();
+  await expect(panel.getByRole("radio", { name: "插话", exact: true })).toBeChecked();
   await panel.getByRole("button", { name: "停止任务", exact: true }).hover();
   await shot("running-steer-360");
   await input.press("Escape");
@@ -204,16 +209,20 @@ test("sidepanel persists queue edits and keyboard/drag reordering, preserves que
     }
   }
   await panel.setViewportSize({ width: 320, height: 720 });
-  await input.fill("");
+  // R11 hides the segmented control on an empty composer, so switch modes while the
+  // text from the previous step is still there, then clear it for the edit flow.
   await panel.getByRole("radio", { name: "插话", exact: true }).click();
+  await input.fill("");
   await queue.getByRole("button", { name: /编辑：.*必填项/ }).focus();
   await queue.getByRole("button", { name: /编辑：.*必填项/ }).click();
   await shot("editing-320");
   await queue.getByRole("textbox").press("Escape");
   await expect(queue.getByRole("listitem").first()).toBeFocused();
   await panel.setViewportSize({ width: 360, height: 760 });
-  await panel.getByRole("radio", { name: "排队", exact: true }).click();
+  // The composer is empty here, so the R11 segmented control is hidden; queue the
+  // text first and then assert the mode switch on the visible control.
   await input.fill("再帮我检查邮箱格式校验");
+  await panel.getByRole("radio", { name: "排队", exact: true }).click();
   await panel.emulateMedia({ colorScheme: "dark" });
   const darkContrast = await assertQueueContrast(panel);
   console.log("R4C_DARK_CONTRAST", JSON.stringify(darkContrast));

@@ -98,7 +98,7 @@ test("R9 single-row header, overflow navigation, history, dark mode and screensh
   await expect(sendButton).toBeDisabled();
   await panel
     .locator(".wa-conversation-empty-state button")
-    .filter({ hasText: "总结当前页" })
+    .filter({ hasText: "总结这个页面" })
     .click();
   await expect(panel.locator(".wa-message-list")).toContainText("总结当前页面");
   await expect(panel.getByText("正在生成回复…", { exact: true })).toBeVisible();
