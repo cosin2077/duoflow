@@ -217,9 +217,10 @@ for (const scenario of ["page", "internal", "smooth"] as const) {
       const main = document.querySelector("main");
       if (!main) throw new Error("fixture main missing");
       main.innerHTML =
-        scenario === "page"
+        scenario === "page" || scenario === "smooth"
           ? '<div style="height:1400px">page scroll space</div><button aria-label="Scroll target">Target</button>'
           : '<div aria-label="Internal scroller" style="height:80px;overflow:auto"><div style="height:260px"></div><button aria-label="Scroll target">Target</button></div>';
+      if (scenario === "smooth") document.documentElement.style.scrollBehavior = "smooth";
     }, scenario);
     const target = extension.page.getByRole("button", { name: "Scroll target" });
     const before = await target.boundingBox();
