@@ -168,6 +168,72 @@ test("records real extension pointer during a browser click and input", async ({
   providerServer.agentResponder = undefined;
 });
 
+for (const scenario of ["page", "internal"] as const) {
+  test(`scrolls an offscreen ${scenario} target and centers the operation pointer`, async ({ extension, providerServer }) => {
+    const root = "../../docs/reviews/operation-pointer-audit";
+    const prompt = `POINTER_AUDIT_SCROLL_${scenario.toUpperCase()}`;
+    await extension.configureProvider(providerServer.primaryUrl);
+    await extension.page.evaluate((scenario) => {
+      const main = document.querySelector("main");
+      if (!main) throw new Error("fixture main missing");
+      main.innerHTML = scenario === "page"
+        ? '<div style="height:1400px">page scroll space</div><button aria-label="Scroll target">Target</button>'
+        : '<div aria-label="Internal scroller" style="height:80px;overflow:auto"><div style="height:260px"></div><button aria-label="Scroll target">Target</button></div>';
+    }, scenario);
+    const target = extension.page.getByRole("button", { name: "Scroll target" });
+    const before = await target.boundingBox();
+    expect(before).toBeTruthy();
+    await extension.page.screenshot({ path: `${root}/scroll-target-${scenario}-before.png` });
+    let duringCapture: Promise<unknown> | undefined;
+    const calls: Array<{ count: number; lastToolResult?: unknown }> = [];
+    providerServer.agentResponder = ({ prompt: incoming, messages }) => {
+      if (incoming !== prompt) return undefined;
+      const count = messages.filter((message) => message.role === "tool").length;
+      calls.push({ count, ...(count ? { lastToolResult: messages.filter((message) => message.role === "tool").at(-1)?.content } : {}) });
+      void writeFile(`${root}/scroll-target-${scenario}-calls.json`, `${JSON.stringify(calls, null, 2)}\n`);
+      if (count === 0) return tool("page_snapshot", {});
+      if (count === 1) return tool("scroll", { idx: 1, direction: "down" });
+      duringCapture = extension.page.screenshot({ path: `${root}/scroll-target-${scenario}-during.png` });
+      return { hold: true, progress: `Target scroll complete: ${scenario}` };
+    };
+    await extension.page.getByRole("button", { name: "打开 Web Assist" }).click();
+    await extension.page.getByRole("combobox", { name: "给 Agent 的指令" }).fill(prompt);
+    await extension.page.getByRole("button", { name: "发送指令" }).click();
+    const pointer = extension.page.locator("#webassist-agent-pointer");
+    await expect(pointer).toHaveAttribute("data-action", "滚动");
+    await expect(pointer).toHaveClass(/is-visible/);
+    await expect(target).toBeInViewport();
+    const state = await pointer.evaluate((host) => {
+      const cursor = host.shadowRoot?.querySelector<HTMLElement>(".wa-agent-operation-pointer__cursor");
+      const highlight = host.shadowRoot?.querySelector(".wa-agent-operation-pointer__highlight");
+      const target = document.querySelector("[aria-label='Scroll target']");
+      const rect = target?.getBoundingClientRect();
+      const match = cursor?.style.transform.match(/translate3d\(([-\d.]+)px,\s*([-\d.]+)px/u);
+      return {
+        action: host.getAttribute("data-action"),
+        cursor: match ? { x: Number(match[1]), y: Number(match[2]) } : null,
+        target: rect ? { x: rect.x, y: rect.y, width: rect.width, height: rect.height } : null,
+        pageScrollY: window.scrollY,
+        innerScrollTop: document.querySelector<HTMLElement>("[aria-label='Internal scroller']")?.scrollTop ?? 0,
+        highlightCount: highlight?.childElementCount ?? 0,
+      };
+    });
+    expect(state.cursor).toBeTruthy();
+    expect(state.target).toBeTruthy();
+    expect(Math.abs(state.cursor!.x + 5 - (state.target!.x + state.target!.width / 2))).toBeLessThan(1);
+    expect(Math.abs(state.cursor!.y + 3 - (state.target!.y + state.target!.height / 2))).toBeLessThan(1);
+    expect(state.highlightCount).toBeGreaterThan(0);
+    if (scenario === "page") expect(state.pageScrollY).toBeGreaterThan(0);
+    else expect(state.innerScrollTop).toBeGreaterThan(0);
+    await extension.page.screenshot({ path: `${root}/scroll-target-${scenario}-after.png` });
+    await duringCapture;
+    await writeFile(`${root}/scroll-target-${scenario}.json`, `${JSON.stringify({ before, ...state }, null, 2)}\n`);
+    await pointer.getByRole("button", { name: "暂停 Agent 并由我接管" }).click();
+    await expect.poll(() => extension.runStatuses()).toContain("aborted");
+    providerServer.agentResponder = undefined;
+  });
+}
+
 test("follows real Agent selection, checkbox, hover, and contenteditable tools", async ({
   extension,
   providerServer,
@@ -313,13 +379,12 @@ test("follows real Agent selection, checkbox, hover, and contenteditable tools",
   await extension.page.screenshot({ path: `${root}/form-actions-after.png` });
   await pointer.screenshot({ path: `${root}/form-pointer.png` });
   await Promise.all(actionCaptures);
-  expect(state).toMatchObject({ action: "点击" });
+  expect(state).toMatchObject({ action: "滚动", highlightCount: 0 });
   expect(["tool", "streaming", "requesting"]).toContain(state.phase);
   expect(state.scrollY).toBeGreaterThan(0);
   expect(state.internalScrollTop).toBeGreaterThan(0);
   expect(state.target).toBeTruthy();
   expect(state.cursor).toContain("translate3d(");
-  expect(state.pointerTargetGap).toBeGreaterThan(500);
   const performance = await extension.page.evaluate(() => {
     const page = window as Window & {
       __waPointerAuditPerf?: { longTasks: number[]; maxFrameGap: number; frames: number };
@@ -509,6 +574,12 @@ for (const item of [
     const pointer = extension.page.locator("#webassist-agent-pointer");
     await expect(pointer).toHaveAttribute("data-agent-phase", /^(streaming|requesting|tool)$/u);
     await expect.poll(() => extension.page.evaluate(() => window.scrollY)).toBeGreaterThan(100);
+    await expect(pointer).toHaveAttribute("data-action", "滚动");
+    expect(
+      await pointer.evaluate(
+        (host) => host.shadowRoot?.querySelector(".wa-agent-operation-pointer__highlight")?.childElementCount ?? 0,
+      ),
+    ).toBe(0);
     const scrollY = await extension.page.evaluate(() => window.scrollY);
     const action = await pointer.getAttribute("data-action");
     await extension.page.screenshot({ path: `../../docs/reviews/operation-pointer-audit/${item.slug}-after-scroll.png` });

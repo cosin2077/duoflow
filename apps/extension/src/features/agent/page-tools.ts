@@ -258,7 +258,7 @@ function sameSkillRecordingState(
 
 const ScrollSchema = z
   .object({
-    index: z.number().int().positive().optional(),
+    idx: z.number().int().positive().optional(),
     revision: z.number().int().positive().optional(),
     direction: z.enum(["up", "down", "top", "bottom"]),
     x: z.number().finite().default(0),
@@ -1369,17 +1369,30 @@ export function registerPageTools(
     .register(
       defineTool(
         "scroll",
-        "滚动页面或把快照元素滚动到视口内",
+        "滚动页面，或指定 idx 将快照元素滚动到视口内并指向目标；有 idx 时优先滚动该元素",
         objectParameters(
           {
+            idx: { type: "integer", minimum: 1 },
+            revision: { type: "integer", minimum: 1 },
             direction: { type: "string", enum: ["up", "down", "top", "bottom"] },
+            x: { type: "number" },
+            y: { type: "number" },
           },
           ["direction"],
         ),
         contentWrite,
       ),
-      async (call, context) =>
-        execute(context, { type: "scroll", ...ScrollSchema.parse(call.arguments) }),
+      async (call, context) => {
+        const input = ScrollSchema.parse(call.arguments);
+        return execute(context, {
+          type: "scroll",
+          ...(input.idx === undefined ? {} : { index: input.idx }),
+          ...(input.revision === undefined ? {} : { revision: input.revision }),
+          ...(input.direction === undefined ? {} : { direction: input.direction }),
+          x: input.x,
+          y: input.y,
+        });
+      },
     )
     .register(
       defineTool("get_element_text", "读取快照元素的可见文本", elementTextParameters, contentRead),

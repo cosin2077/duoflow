@@ -1,7 +1,7 @@
 {
-  "action": "点击",
-  "phase": "streaming",
-  "highlightCount": 1,
+  "action": "滚动",
+  "phase": "tool",
+  "highlightCount": 0,
   "scrollY": 720,
   "internalScrollTop": 161,
   "target": {
@@ -14,10 +14,13 @@
   "pointerTargetGap": 720.0000000114611,
   "performance": {
     "longTasks": [
-      329,
-      56
+      889,
+      62,
+      115,
+      214,
+      153
     ],
-    "maxFrameGap": 50,
-    "frames": 253
+    "maxFrameGap": 216.69999999999982,
+    "frames": 307
   }
 }

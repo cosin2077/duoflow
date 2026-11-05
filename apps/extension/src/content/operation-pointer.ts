@@ -7,6 +7,7 @@ export interface AgentOperationPointer {
   cancelTemporaryClose(): void;
   setEnabled(enabled: boolean): void;
   setPace(pace: "normal" | "demo"): void;
+  setAction(action: string): void;
   moveTo(x: number, y: number): boolean;
   highlightElement(element: Element, action?: string): boolean;
   showForElement(element: Element, action?: string): boolean;
@@ -1005,6 +1006,12 @@ export function createAgentOperationPointer(
     setPace(value) {
       pace = value === "demo" ? "demo" : "normal";
       cursor.style.setProperty("--wa-pointer-move-duration", `${120 * paceFactor()}ms`);
+    },
+    setAction(action) {
+      if (disposed || !enabled || temporaryClosed) return;
+      root.dataset.action = action;
+      removeHighlight(true);
+      if (activity.active) reveal();
     },
     moveTo: (x, y) => moveTo(x, y),
     showForElement(element, action = "页面操作") {
