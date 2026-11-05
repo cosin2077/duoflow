@@ -1,6 +1,6 @@
 {
   "action": "滚动",
-  "phase": "tool",
+  "phase": "requesting",
   "highlightCount": 0,
   "scrollY": 720,
   "internalScrollTop": 161,
@@ -14,13 +14,9 @@
   "pointerTargetGap": 720.0000000114611,
   "performance": {
     "longTasks": [
-      889,
-      62,
-      115,
-      214,
-      153
+      372
     ],
-    "maxFrameGap": 216.69999999999982,
-    "frames": 307
+    "maxFrameGap": 50.100000000000364,
+    "frames": 257
   }
 }

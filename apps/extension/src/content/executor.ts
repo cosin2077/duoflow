@@ -480,7 +480,9 @@ export class ContentPageExecutor {
   };
   private operationPointerActions: Parameters<OperationPointerSessionSource["update"]>[1] = {};
   private frameOperationPointerTimer: ReturnType<typeof setTimeout> | undefined;
-  private readonly relayFrameOperationPointer: ((action: FrameOperationPointerAction) => void) | undefined;
+  private readonly relayFrameOperationPointer:
+    | ((action: FrameOperationPointerAction) => void)
+    | undefined;
   readonly operationPointerSource: OperationPointerSessionSource = {
     update: (activity, actions) => {
       this.operationPointerActivity = { ...activity };
@@ -580,16 +582,18 @@ export class ContentPageExecutor {
   }
 
   setOperationPointerEnabled(enabled: boolean): void {
+    const wasEnabled = this.operationPointerEnabled;
     this.operationPointerEnabled = enabled;
     if (!enabled) {
       this.clearFrameOperationPointerTimer();
-      this.operationPointer?.setEnabled(false);
+      this.operationPointer?.dispose();
+      this.operationPointer = undefined;
       return;
     }
     const pointer = this.getOperationPointer();
     pointer?.setEnabled(true);
     pointer?.setAgentActivity(this.operationPointerActivity);
-    if (pointer !== undefined && !pointer.root.classList.contains("is-visible")) {
+    if (pointer !== undefined && (!wasEnabled || !pointer.root.classList.contains("is-visible"))) {
       pointer.initialize();
     }
   }

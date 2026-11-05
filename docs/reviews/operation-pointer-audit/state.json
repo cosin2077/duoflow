@@ -29,19 +29,18 @@
     }
   },
   "disabledState": {
-    "rootCount": 1,
-    "shadowStyleCount": 1,
-    "visible": false
+    "rootCount": 0,
+    "visibleRootCount": 0
   },
   "spaState": {
     "visible": true,
     "action": "待机",
     "phase": "streaming",
     "highlightCount": 0,
-    "transform": "translate3d(237.02px, 268.34px, 0px)",
+    "transform": "translate3d(3px, 805px, 0px)",
     "parked": {
-      "x": 237.02,
-      "y": 268.34
+      "x": 3,
+      "y": 805
     },
     "routeMovement": 0
   }

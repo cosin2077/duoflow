@@ -63,6 +63,46 @@ describe("ContentPageExecutor", () => {
     expect(snapshot.nodes.every(({ index }) => Number.isInteger(index) && index > 0)).toBe(true);
   });
 
+  it("disposes pointer DOM and observers when disabled, then creates a fresh pointer on re-enable", () => {
+    const panelHost = document.createElement("div");
+    panelHost.setAttribute("data-web-assist-root", "");
+    const panel = document.createElement("div");
+    panel.className = "wa-page-panel";
+    panelHost.attachShadow({ mode: "open" }).append(panel);
+    document.body.append(panelHost);
+    const disconnect = vi.spyOn(MutationObserver.prototype, "disconnect");
+    const removeListener = vi.spyOn(window, "removeEventListener");
+    const executor = new ContentPageExecutor(document, "pointer-toggle-doc");
+    try {
+      executor.operationPointerSource.update(
+        { phase: "streaming", label: "Agent · 模型处理中", active: true, canPause: false },
+        {},
+      );
+      const firstRoot = document.querySelector<HTMLElement>("#webassist-agent-pointer");
+      const firstShadow = firstRoot?.shadowRoot;
+      expect(firstRoot).not.toBeNull();
+      expect(firstShadow?.querySelector("#webassist-agent-pointer-style")).not.toBeNull();
+
+      executor.setOperationPointerEnabled(false);
+
+      expect(document.querySelector("#webassist-agent-pointer")).toBeNull();
+      expect(firstShadow?.querySelector("#webassist-agent-pointer-style")).toBeNull();
+      expect(removeListener).toHaveBeenCalledWith("resize", expect.any(Function));
+      expect(disconnect).toHaveBeenCalled();
+
+      executor.setOperationPointerEnabled(true);
+      const restoredRoot = document.querySelector<HTMLElement>("#webassist-agent-pointer");
+      expect(restoredRoot).not.toBeNull();
+      expect(restoredRoot).not.toBe(firstRoot);
+      expect(restoredRoot?.classList.contains("is-visible")).toBe(true);
+    } finally {
+      executor.dispose();
+      disconnect.mockRestore();
+      removeListener.mockRestore();
+      panelHost.remove();
+    }
+  });
+
   it("traverses open shadow roots and marks frame boundaries", () => {
     const host = document.createElement("section");
     const shadow = host.attachShadow({ mode: "open" });
