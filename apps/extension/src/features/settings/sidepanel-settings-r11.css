@@ -215,6 +215,56 @@
   border-radius: var(--wa-radius-sm);
 }
 
+/* R11 draws a real border on the API Key input; without an explicit flex basis the
+   secret field lets the reveal button take the remaining space and the placeholder
+   clips to "已配" at 320px. Keep the input first in the flex line and shrinkable.
+   The selector needs to outrank `.wa-secret-input:not(:has(.wa-site-toggle)) > input`
+   from surfaces.css, which is (3,2,3). */
+.wa-settings-view.wa-settings-sidepanel .wa-provider-form .wa-set-field > .wa-secret-input {
+  display: flex;
+  min-width: 0;
+  overflow: hidden;
+}
+
+.wa-settings-view.wa-settings-sidepanel
+  .wa-provider-form
+  .wa-set-field
+  > .wa-secret-input:not(:has(.wa-site-toggle))
+  > input {
+  flex: 1 1 0;
+  min-width: 0;
+  width: auto;
+}
+
+/* R11 stacks the label, the control and its actions on one flex line. At 320px that
+   line runs out of room: label + reveal + clear leave roughly 80px for the input, so
+   even the "已配置" placeholder is clipped. Drop back to a stacked row, as the design
+   sheet does for narrow sidebars, and let the control take the full width. */
+@media (max-width: 380px) {
+  .wa-settings-sidepanel .wa-provider-form .wa-set-field {
+    flex-wrap: wrap;
+    align-items: flex-start;
+  }
+
+  .wa-settings-sidepanel .wa-provider-form .wa-set-field-head {
+    flex: 1 0 100%;
+  }
+
+  .wa-settings-sidepanel
+    .wa-provider-form
+    .wa-set-field
+    > :is(input, .wa-secret-input, .wa-custom-select, .wa-set-seg) {
+    flex: 1 1 100%;
+    width: 100%;
+  }
+
+  .wa-settings-sidepanel .wa-provider-form .wa-set-field-actions {
+    flex: 1 0 100%;
+    justify-content: flex-end;
+    margin-inline-start: 0;
+  }
+}
+
 .wa-settings-view.wa-settings-sidepanel
   .wa-set-body
   :is(input, textarea):where(:not([type="checkbox"]):not([type="radio"]):not([type="range"])) {
@@ -235,7 +285,9 @@
 }
 
 .wa-settings-sidepanel .wa-set-field-head .wa-set-field-more {
-  position: relative;
+  /* Static so the bubble is positioned against the field card (position: relative),
+     not against the 16px marker, which would push a wider bubble off the viewport. */
+  position: static;
   padding: 0;
   font-size: var(--wa-font-xs);
 }
@@ -263,9 +315,13 @@
   position: absolute;
   z-index: var(--wa-z-popover);
   top: calc(100% + var(--wa-xs));
-  left: 0;
-  width: max-content;
-  max-width: var(--wa-reading, 16rem);
+  /* The bubble is positioned against the whole field card, so spanning the card's
+     inner edges keeps it inside the sidebar at every supported width. */
+  left: calc(-1 * var(--wa-md));
+  right: calc(-1 * var(--wa-md));
+  width: auto;
+  max-width: none;
+  overflow-wrap: anywhere;
   margin: 0;
   padding: var(--wa-sm);
   border-radius: var(--wa-radius-sm);
