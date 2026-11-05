@@ -1,6 +1,6 @@
 import { access, copyFile, mkdir, readFile, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
-import type { Page } from "@playwright/test";
+import { expect, type Page } from "@playwright/test";
 import pixelmatch from "pixelmatch";
 import { PNG } from "pngjs";
 
@@ -115,6 +115,19 @@ export async function captureWidths(
     for (const width of [320, 360, 400]) {
       await page.setViewportSize({ width, height: 820 });
       await prepare?.();
+      if (name.startsWith("C-settings")) {
+        await expect
+          .poll(() =>
+            page.locator('.wa-set-tabs [aria-current="page"]').evaluate((element) => {
+              const rect = element.getBoundingClientRect();
+              const parent = element.parentElement?.getBoundingClientRect();
+              return Boolean(
+                parent && rect.left >= parent.left - 1 && rect.right <= parent.right + 1,
+              );
+            }),
+          )
+          .toBe(true);
+      }
       await page.locator(".wa-page-toast.is-leaving").first().waitFor({ state: "hidden" });
       await page.screenshot({
         path: resolve(directory, `${name}-${colorScheme}-${width}.png`),

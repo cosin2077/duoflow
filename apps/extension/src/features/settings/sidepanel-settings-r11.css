@@ -62,7 +62,7 @@
   }
 }
 
-/* Categories: equal share except the long label, which sizes to its text. */
+/* Six equal columns at 400px; narrower panels scroll to the selected category. */
 .wa-settings-view.wa-settings-sidepanel .wa-set-body[hidden] {
   display: none;
 }
@@ -95,8 +95,8 @@
   flex: 1 1 0;
   height: auto;
   min-height: var(--wa-xl);
-  min-width: max-content;
-  padding: var(--wa-xs) var(--wa-sm);
+  min-width: 0;
+  padding: var(--wa-xs) 0;
   border-radius: var(--wa-radius-pill);
   color: var(--wa-ink-soft);
   font: 400 var(--wa-font-xs) / var(--wa-lg) var(--wa-font-body);
@@ -105,9 +105,9 @@
 }
 
 .wa-settings-sidepanel .wa-set-tabs button[data-category="agent"] {
-  flex: 0 0 auto;
+  flex: 1 1 0;
   font-size: var(--wa-font-2xs);
-  letter-spacing: 0;
+  letter-spacing: -0.6px;
 }
 
 .wa-settings-sidepanel .wa-set-tabs button[aria-current="page"] {
@@ -443,4 +443,17 @@
 .wa-settings-view.wa-settings-sidepanel .wa-set-body .wa-set-row {
   min-height: calc(var(--wa-2xl) + var(--wa-md));
   padding: var(--wa-sm) var(--wa-md);
+}
+.wa-settings-view.wa-settings-sidepanel .wa-set-field-actions > .wa-site-toggle:disabled {
+  display: none;
+}
+.wa-settings-view.wa-settings-sidepanel
+  .wa-set-field-actions:has(> .wa-site-toggle:disabled):not(:has(> button:not(.wa-site-toggle))) {
+  display: none;
+}
+@media (max-width: 399px) {
+  .wa-settings-sidepanel .wa-set-tabs button,
+  .wa-settings-sidepanel .wa-set-tabs button[data-category="agent"] {
+    flex: 1 0 calc(var(--wa-2xl) + var(--wa-xl));
+  }
 }

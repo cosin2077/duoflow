@@ -83,6 +83,16 @@ for (const running of [false, true]) {
           .getByRole("button")
           .filter({ hasText: "总结当前页面要点" })
           .click();
+      if (label === "设置") {
+        const widths = await panel
+          .locator(".wa-set-tabs button")
+          .evaluateAll((elements) =>
+            elements.map((element) => element.getBoundingClientRect().width),
+          );
+        expect(widths).toHaveLength(6);
+        expect(Math.max(...widths) - Math.min(...widths)).toBeLessThanOrEqual(1);
+        await expect(panel.locator(".wa-set-body[hidden]")).toBeHidden();
+      }
       if (label === "页面源码") {
         await expect(panel.getByText("main.4f2a.js", { exact: true }).first()).toBeVisible();
         await panel.getByText("main.4f2a.js", { exact: true }).first().click();
