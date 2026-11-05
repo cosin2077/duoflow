@@ -29,7 +29,19 @@ for (const scheme of ["light", "dark"] as const) {
       await panel.getByRole("menuitem", { name: label, exact: true }).click();
       for (const selector of selectors)
         results.push(await textContrast(panel.locator(selector).first()));
+      if (scheme === "dark" && label === "设置") {
+        await panel
+          .getByRole("navigation", { name: "设置分类" })
+          .getByRole("button", { name: "交互", exact: true })
+          .click();
+        results.push(await textContrast(panel.locator(".wa-set-row-desc:visible").first()));
+      }
       await panel.getByRole("button", { name: "返回对话" }).click();
+    }
+    if (scheme === "dark") {
+      await panel.getByRole("button", { name: "更多对话操作" }).click();
+      await panel.getByRole("menuitem", { name: "页面源码", exact: true }).click();
+      results.push(await textContrast(panel.locator(".wa-r11-resource-title small")));
     }
     const directory = resolve(reviewRoot, "validation");
     await mkdir(directory, { recursive: true });
