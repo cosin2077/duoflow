@@ -19,6 +19,14 @@ export interface FrameOperationPointerBox extends FrameOperationPointerRect {
   clientHeight: number;
 }
 
+/** Only the top document owns a rendered pointer; children forward authenticated actions. */
+export function shouldEnableOperationPointerForFrame(
+  topDocument: boolean,
+  setting: boolean,
+): boolean {
+  return topDocument && setting;
+}
+
 /** Map a child-frame client rect into its parent's viewport, including iframe border and CSS scale. */
 export function framePointerRectToParent(
   rect: FrameOperationPointerRect,

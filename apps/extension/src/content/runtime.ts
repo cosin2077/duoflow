@@ -29,7 +29,10 @@ import { RpcRouter } from "../platform/messaging/router";
 import { collectAllAnnotationPages } from "./annotation-pagination";
 import { createDocumentIdentity, type DocumentIdentity } from "./document-identity";
 import { ContentPageExecutor, type FrameOperationPointerAction } from "./executor";
-import { framePointerRectToParent } from "./frame-operation-pointer";
+import {
+  framePointerRectToParent,
+  shouldEnableOperationPointerForFrame,
+} from "./frame-operation-pointer";
 import { installPageRuntimePluginBridge } from "./page-runtime-plugin-bridge";
 import { PageSiteToolRegistrationBridge } from "./page-site-tool-registration";
 import { PageToolBridgeClient } from "./page-tool-bridge";
@@ -720,7 +723,9 @@ export function installContentExecutor(): InstalledContentExecutor {
     .then((snapshot) => {
       const enabled = snapshot.capabilities?.agentOperationPointerEnabled;
       if (typeof enabled === "boolean")
-        executor.setOperationPointerEnabled(topDocument ? enabled : false);
+        executor.setOperationPointerEnabled(
+          shouldEnableOperationPointerForFrame(topDocument, enabled),
+        );
       const pace = snapshot.capabilities?.agentOperationPointerPace;
       if (pace === "normal" || pace === "demo") executor.setOperationPointerPace(pace);
       if (topDocument && enabled !== false) {
