@@ -1,0 +1,105 @@
+
+Running 20 tests using 1 worker
+
+(node:1225951) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+  ✓   1 e2e/r11-contrast.spec.ts:9:3 › R11 badge text AA contrast light (8.0s)
+  ✓   2 e2e/r11-contrast.spec.ts:9:3 › R11 badge text AA contrast dark (6.8s)
+  ✓   3 e2e/r11-sidepanel-visual.spec.ts:11:3 › R11 design comparison empty and navigation (32.2s)
+  ✓   4 e2e/r11-sidepanel-visual.spec.ts:11:3 › R11 design comparison running (10.4s)
+  ✓   5 e2e/r11-site-override.spec.ts:8:1 › R11 site scope remains readable and toggles a persisted real override (23.1s)
+R4C_LIGHT_CONTRAST [{"selector":".wa-r11-queue-mode button[aria-checked='false']","minimum":4.5,"ratio":7.219873278143082},{"selector":".wa-queue-number","minimum":4.5,"ratio":7.562714184681825},{"selector":".wa-message-queue > header","minimum":4.5,"ratio":8.328467237312434},{"selector":".wa-message-queue > header strong","minimum":4.5,"ratio":8.328467237312434},{"selector":".wa-composer-hint","minimum":4.5,"ratio":8.916716038278679},{"selector":".wa-queue-grip","minimum":3,"ratio":8.916716038278679}]
+R4C_DARK_CONTRAST [{"selector":".wa-r11-queue-mode button[aria-checked='false']","minimum":4.5,"ratio":7.97486851602846},{"selector":".wa-queue-number","minimum":4.5,"ratio":7.517589441611171},{"selector":".wa-message-queue > header","minimum":4.5,"ratio":8.887052620690039},{"selector":".wa-message-queue > header strong","minimum":4.5,"ratio":8.887052620690039},{"selector":".wa-composer-hint","minimum":4.5,"ratio":9.76872020645294},{"selector":".wa-queue-grip","minimum":3,"ratio":8.887052620690039}]
+  ✓   6 e2e/r4c-queue.spec.ts:61:1 › sidepanel persists queue edits and keyboard/drag reordering, preserves queue after stop (14.4s)
+  ✓   7 e2e/r9-sidepanel.spec.ts:46:1 › R9 single-row header, overflow navigation, history, dark mode and screenshots (8.6s)
+  ✓   8 e2e/settings-redesign.spec.ts:47:3 › approved settings layout 320px (13.8s)
+  ✓   9 e2e/settings-redesign.spec.ts:47:3 › approved settings layout 360px (15.2s)
+  ✓  10 e2e/settings-redesign.spec.ts:47:3 › approved settings layout 400px (17.3s)
+  ✓  11 e2e/settings-redesign.spec.ts:224:1 › all category controls use group boxes; reviewed pages fit three widths (32.5s)
+  ✓  12 e2e/settings-redesign.spec.ts:645:1 › captures aligned settings sections at requested widths and themes (9.3s)
+  ✓  13 e2e/settings-redesign.spec.ts:709:1 › settings reject legacy classes and use readable dark surfaces in every category (12.1s)
+  ✓  14 e2e/settings.spec.ts:104:1 › keeps the complete settings flow aligned at options widths (5.4s)
+  ✘  15 e2e/settings.spec.ts:304:1 › keeps every settings section in the narrow side panel (5.0s)
+(node:1236388) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+  ✓  16 e2e/settings.spec.ts:428:1 › captures the settings reference at the desktop reference width (3.3s)
+  ✓  17 e2e/settings.spec.ts:467:1 › connects to the HTTP Server while keeping archive ownership separate (3.9s)
+  ✓  18 e2e/sidepanel-narrow.spec.ts:4:1 › slash menu stays input-card width and switches to two-line rows at 320px (3.4s)
+  ✓  19 e2e/sidepanel-narrow.spec.ts:65:1 › native extension page keeps header, attachments, settings and tasks inside five narrow widths (11.8s)
+  ✓  20 e2e/sidepanel-narrow.spec.ts:190:1 › 320px configured API Key placeholder is fully readable (4.6s)
+
+
+  1) e2e/settings.spec.ts:304:1 › keeps every settings section in the narrow side panel ────────────
+
+    Error: expect(locator).toHaveScreenshot(expected) failed
+
+    Locator: locator('.wa-set-scroll')
+      Expected an image 360px by 812px, received 360px by 816px. 8400 pixels (ratio 0.03 of all image pixels) are different.
+
+      Snapshot: settings-provider-narrow-scroll-1.png
+
+    Call log:
+      - Expect "toHaveScreenshot(settings-provider-narrow-scroll-1.png)" with timeout 12000ms
+        - verifying given screenshot expectation
+      - waiting for locator('.wa-set-scroll')
+        - locator resolved to <div class="wa-set-scroll">…</div>
+      - taking element screenshot
+        - disabled all CSS animations
+      - waiting for fonts to load...
+      - fonts loaded
+      - attempting scroll into view action
+        - waiting for element to be stable
+      - Expected an image 360px by 812px, received 360px by 816px. 8400 pixels (ratio 0.03 of all image pixels) are different.
+      - waiting 100ms before taking screenshot
+      - waiting for locator('.wa-set-scroll')
+        - locator resolved to <div class="wa-set-scroll">…</div>
+      - taking element screenshot
+        - disabled all CSS animations
+      - waiting for fonts to load...
+      - fonts loaded
+      - attempting scroll into view action
+        - waiting for element to be stable
+      - captured a stable screenshot
+      - Expected an image 360px by 812px, received 360px by 816px. 8400 pixels (ratio 0.03 of all image pixels) are different.
+
+
+      291 |     expect(visible.top).toBeLessThanOrEqual(previousEnd + 1);
+      292 |     expect(visible.bottom).toBeGreaterThan(visible.top);
+    > 293 |     await expect(body).toHaveScreenshot(`settings-${name}-narrow-scroll-${++index}.png`, {
+          |                        ^
+      294 |       animations: "disabled",
+      295 |       maxDiffPixelRatio: 0.002,
+      296 |     });
+        at expectNarrowSectionSlices (/root/.paseo/worktrees/35heu0hy/feat-r11-sidepanel-polish/apps/extension/e2e/settings.spec.ts:293:24)
+        at /root/.paseo/worktrees/35heu0hy/feat-r11-sidepanel-polish/apps/extension/e2e/settings.spec.ts:384:13
+
+    attachment #2: settings-provider-narrow-scroll-1 (image/png) ───────────────────────────────────
+    Expected: e2e/settings.spec.ts-snapshots/settings-provider-narrow-scroll-1-linux.png
+    Received: ../../../../../../../tmp/r11-scope-e2e-results/settings-keeps-every-setti-b868e-on-in-the-narrow-side-panel/settings-provider-narrow-scroll-1-actual.png
+    Diff:     ../../../../../../../tmp/r11-scope-e2e-results/settings-keeps-every-setti-b868e-on-in-the-narrow-side-panel/settings-provider-narrow-scroll-1-diff.png
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    attachment #3: screenshot (image/png) ──────────────────────────────────────────────────────────
+    ../../../../../../../tmp/r11-scope-e2e-results/settings-keeps-every-setti-b868e-on-in-the-narrow-side-panel/test-failed-1.png
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    attachment #4: screenshot (image/png) ──────────────────────────────────────────────────────────
+    ../../../../../../../tmp/r11-scope-e2e-results/settings-keeps-every-setti-b868e-on-in-the-narrow-side-panel/test-failed-2.png
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    Error Context: ../../../../../../../tmp/r11-scope-e2e-results/settings-keeps-every-setti-b868e-on-in-the-narrow-side-panel/error-context.md
+
+    attachment #6: trace (application/zip) ─────────────────────────────────────────────────────────
+    ../../../../../../../tmp/r11-scope-e2e-results/settings-keeps-every-setti-b868e-on-in-the-narrow-side-panel/trace.zip
+    Usage:
+
+        pnpm exec playwright show-trace ../../../../../../../tmp/r11-scope-e2e-results/settings-keeps-every-setti-b868e-on-in-the-narrow-side-panel/trace.zip
+
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+  1 failed
+    e2e/settings.spec.ts:304:1 › keeps every settings section in the narrow side panel ─────────────
+  19 passed (4.1m)
+undefined
+/root/.paseo/worktrees/35heu0hy/feat-r11-sidepanel-polish/apps/extension:
+ ERR_PNPM_RECURSIVE_EXEC_FIRST_FAIL  Command failed with exit code 1: playwright test e2e/settings-redesign.spec.ts e2e/settings.spec.ts e2e/sidepanel-narrow.spec.ts e2e/r9-sidepanel.spec.ts e2e/r11-sidepanel-visual.spec.ts e2e/r4c-queue.spec.ts e2e/r11-site-override.spec.ts e2e/r11-contrast.spec.ts --output /tmp/r11-scope-e2e-results

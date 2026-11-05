@@ -1,0 +1,65 @@
+[
+  {
+    "className": "wa-chat-header",
+    "rect": {
+      "x": 0,
+      "y": 0,
+      "width": 400,
+      "height": 48,
+      "top": 0,
+      "right": 400,
+      "bottom": 48,
+      "left": 0
+    },
+    "display": "flex",
+    "minHeight": "48px",
+    "padding": "0px 8px 0px 12px",
+    "margin": "0px",
+    "gap": "4px",
+    "alignContent": "normal",
+    "justifyContent": "space-between",
+    "font": "13px / 20.15px Inter, \"Noto Sans CJK SC\", \"PingFang SC\", sans-serif"
+  },
+  {
+    "className": "wa-composer-card",
+    "rect": {
+      "x": 16,
+      "y": 688,
+      "width": 368,
+      "height": 96,
+      "top": 688,
+      "right": 384,
+      "bottom": 784,
+      "left": 16
+    },
+    "display": "flex",
+    "minHeight": "auto",
+    "padding": "10px 8px 8px 12px",
+    "margin": "0px",
+    "gap": "0px",
+    "alignContent": "normal",
+    "justifyContent": "normal",
+    "font": "13px / 20.15px Inter, \"Noto Sans CJK SC\", \"PingFang SC\", sans-serif"
+  },
+  {
+    "className": "wa-action-popover wa-sidepanel-more wa-pointer-focus",
+    "rect": {
+      "x": 156.796875,
+      "y": 44,
+      "width": 240,
+      "height": 276,
+      "top": 44,
+      "right": 396.796875,
+      "bottom": 320,
+      "left": 156.796875
+    },
+    "display": "grid",
+    "minHeight": "0px",
+    "padding": "4px",
+    "margin": "0px",
+    "gap": "2px",
+    "alignContent": "normal",
+    "justifyContent": "normal",
+    "font": "13px / 20.15px Inter, \"Noto Sans CJK SC\", \"PingFang SC\", sans-serif"
+  }
+]

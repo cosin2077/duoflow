@@ -1,6 +1,7 @@
 import {
   type PageLayoutSettings,
   PageLayoutSettingsSchema,
+  RunModeSchema,
   ShortcutSettingsSchema,
   StarterTemplatesSchema,
 } from "@web-assist/contracts";
@@ -11,6 +12,7 @@ import { createChromeRpcClient } from "../../platform/messaging/client";
 const ReadinessSchema = z
   .object({
     providerConfigured: z.boolean(),
+    executionMode: RunModeSchema.optional(),
     defaultConversationExecutionMode: z
       .enum(["inherit", "read_only", "guarded", "autonomous"])
       .optional(),

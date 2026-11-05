@@ -1,0 +1,694 @@
+/* R11 task and page source surfaces, isolated from shared chat/settings tokens. */
+.wa-r11-tasks .wa-run-summary {
+  display: flex;
+  gap: var(--wa-xs);
+  margin: var(--wa-md);
+  padding: var(--wa-xs);
+  border: 0;
+  border-radius: var(--wa-radius-field);
+  background: var(--wa-paper-muted);
+}
+.wa-r11-tasks .wa-run-chip {
+  flex: 1;
+  min-height: 30px;
+  padding: var(--wa-xs);
+  border: 0;
+  border-radius: var(--wa-radius-sm);
+  color: var(--wa-ink-soft);
+  background: transparent;
+  font-size: var(--wa-font-xs);
+  white-space: nowrap;
+}
+.wa-r11-tasks .wa-run-chip.is-active {
+  color: var(--wa-ink);
+  background: var(--wa-paper-raised);
+  box-shadow: none;
+}
+.wa-r11-group {
+  margin: var(--wa-lg) 0 var(--wa-sm);
+  color: var(--wa-ink-soft);
+  font-size: var(--wa-font-xs);
+  font-weight: 500;
+}
+.wa-r11-tasks .wa-task-layout {
+  display: flex;
+  flex-direction: column;
+  gap: var(--wa-lg);
+  margin: 0 var(--wa-md) var(--wa-lg);
+}
+.wa-r11-tasks .wa-task-layout > nav,
+.wa-r11-tasks .wa-task-layout > .wa-run-detail {
+  display: block;
+  width: auto;
+  min-width: 0;
+  max-height: none;
+}
+.wa-r11-tasks .wa-run-list {
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  border: 0;
+  border-radius: var(--wa-radius-field);
+  background: var(--wa-paper-muted);
+  list-style: none;
+}
+.wa-r11-tasks .wa-run-list li {
+  margin: 0;
+  border: 0;
+}
+.wa-r11-tasks .wa-run-list button {
+  display: flex;
+  align-items: center;
+  gap: var(--wa-sm);
+  width: 100%;
+  min-height: 66px;
+  padding: var(--wa-md);
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  text-align: left;
+}
+.wa-r11-tasks .wa-run-list button.is-selected {
+  background: var(--wa-accent-soft);
+}
+.wa-r11-tasks .wa-run-list button > svg {
+  display: none;
+}
+.wa-r11-tasks .wa-run-copy {
+  flex: 1;
+  min-width: 0;
+}
+.wa-r11-tasks .wa-run-copy strong {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--wa-ink);
+  font-size: var(--wa-font-sm);
+  font-weight: 500;
+}
+.wa-r11-tasks .wa-run-copy small {
+  display: block;
+  margin-top: var(--wa-xs);
+  color: var(--wa-ink-soft);
+  font-size: var(--wa-font-xs);
+}
+.wa-r11-status {
+  flex: none;
+  padding: 2px var(--wa-space-6);
+  border-radius: var(--wa-radius-sm);
+  background: var(--wa-fill-strong);
+  color: var(--wa-ink-soft);
+  font-size: var(--wa-font-2xs);
+}
+.wa-r11-status.is-running,
+.wa-r11-status.is-waiting_model,
+.wa-r11-status.is-waiting_tool {
+  background: var(--wa-accent-soft);
+  color: var(--wa-accent);
+}
+.wa-r11-status.is-completed {
+  color: var(--wa-success-ink);
+}
+.wa-r11-tasks .wa-run-detail,
+.wa-r11-persistent-detail {
+  padding: var(--wa-md);
+  border: 0;
+  border-radius: var(--wa-radius-field);
+  background: var(--wa-paper-muted);
+}
+.wa-r11-tasks .wa-run-detail h2 {
+  font-size: var(--wa-font-sm);
+}
+.wa-r11-tasks .wa-run-detail .wa-run-back-button {
+  display: none;
+}
+.wa-run-extra-filters {
+  margin: 0 var(--wa-md);
+  color: var(--wa-ink-soft);
+  font-size: var(--wa-font-xs);
+}
+.wa-run-extra-filters button {
+  margin: var(--wa-sm) var(--wa-sm) 0 0;
+}
+.wa-r11-persistent {
+  margin: 0 var(--wa-md);
+}
+.wa-source-workspace {
+  padding: 0 var(--wa-md) var(--wa-lg);
+  gap: var(--wa-md);
+}
+.wa-source-workspace .wa-source-header {
+  padding: var(--wa-md) 0;
+  border: 0;
+}
+.wa-source-workspace .wa-source-mark {
+  display: none;
+}
+.wa-source-workspace .wa-source-header h1 {
+  font-size: var(--wa-font-md);
+}
+.wa-source-workspace .wa-source-search {
+  padding: 0;
+  border: 0;
+  border-radius: var(--wa-radius-field);
+  background: var(--wa-paper-muted);
+}
+.wa-source-workspace .wa-source-search input {
+  background: transparent;
+}
+.wa-source-workspace .wa-source-layout {
+  display: flex;
+  flex-direction: column;
+  gap: var(--wa-lg);
+}
+.wa-source-workspace .wa-source-layout > nav {
+  width: auto;
+  max-height: none;
+  padding: 0;
+  border: 0;
+}
+.wa-source-workspace .wa-source-layout nav section {
+  background: var(--wa-paper-muted);
+  border-radius: var(--wa-radius-field);
+  overflow: hidden;
+  margin: 0 0 var(--wa-sm);
+}
+.wa-source-workspace .wa-source-layout nav section > h2 {
+  padding: var(--wa-sm) var(--wa-md) 0;
+  font-size: var(--wa-font-2xs);
+  color: var(--wa-ink-soft);
+}
+.wa-source-workspace .wa-source-layout nav button {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--wa-sm);
+  width: 100%;
+  min-height: 44px;
+  padding: var(--wa-sm) var(--wa-md);
+  border: 0;
+  background: transparent;
+  text-align: left;
+}
+.wa-source-workspace .wa-source-layout nav button strong {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font-size: var(--wa-font-sm);
+  font-weight: 500;
+}
+.wa-source-workspace .wa-source-layout nav button small {
+  font-size: var(--wa-font-xs);
+  color: var(--wa-ink-soft);
+}
+.wa-source-workspace .wa-source-reader {
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
+.wa-source-workspace .wa-source-reader > header {
+  margin-bottom: var(--wa-sm);
+  font-size: var(--wa-font-xs);
+  color: var(--wa-ink-soft);
+}
+.wa-r11-code {
+  margin: 0;
+  padding: var(--wa-space-10) 0;
+  overflow: auto;
+  border-radius: var(--wa-radius-field);
+  background: var(--wa-paper-muted);
+  font: var(--wa-font-xs) / 1.7 var(--wa-font-mono);
+}
+.wa-r11-code-line {
+  display: flex;
+  padding: 0 var(--wa-md);
+  min-width: max-content;
+}
+.wa-r11-code-line.is-highlight {
+  background: var(--wa-accent-soft);
+}
+.wa-r11-line-number {
+  width: 36px;
+  flex: none;
+  user-select: none;
+  color: var(--wa-ink-faint);
+}
+.wa-source-workspace .wa-source-overlays {
+  padding: 0;
+  border: 0;
+}
+.wa-source-workspace .wa-source-overlays h2 {
+  font-size: var(--wa-font-xs);
+  font-weight: 500;
+  color: var(--wa-ink-soft);
+}
+.wa-source-workspace .wa-source-overlays ol {
+  margin: var(--wa-sm) 0;
+  padding: 0;
+  list-style: none;
+}
+.wa-source-workspace .wa-source-overlays li,
+.wa-r11-js-permission {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: var(--wa-md);
+  min-height: 56px;
+  padding: var(--wa-md);
+  border: 0;
+  border-radius: var(--wa-radius-field);
+  background: var(--wa-paper-muted);
+}
+.wa-r11-js-permission strong {
+  font-size: var(--wa-font-sm);
+  font-weight: 500;
+}
+.wa-r11-js-permission small {
+  display: block;
+  margin-top: var(--wa-xs);
+  color: var(--wa-ink-soft);
+  font-size: var(--wa-font-xs);
+}
+.wa-r11-overlay-create {
+  margin-top: var(--wa-md);
+  color: var(--wa-ink-soft);
+  font-size: var(--wa-font-xs);
+}
+.wa-source-workspace .wa-source-overlays > p {
+  font-size: var(--wa-font-xs);
+  color: var(--wa-ink-soft);
+}
+
+/* Second pass: compact tabs and one resource card. */
+.wa-r11-tasks .wa-run-summary {
+  background: transparent;
+  padding: 0;
+  gap: var(--wa-sm);
+}
+.wa-r11-tasks .wa-run-chip {
+  flex: initial;
+  min-height: 28px;
+  padding: var(--wa-xs) var(--wa-md);
+  border-radius: var(--wa-radius-round);
+}
+.wa-r11-tasks .wa-run-chip.is-active {
+  background: var(--wa-ink);
+  color: var(--wa-paper-raised);
+}
+.wa-r11-tasks .wa-r11-persistent.is-embedded {
+  margin: 0;
+}
+.wa-r11-tasks .wa-r11-embedded-persistent {
+  padding: 0;
+}
+.wa-r11-tasks .is-embedded .wa-run-list {
+  background: transparent;
+  border-radius: 0;
+}
+.wa-source-workspace .wa-source-layout nav button > svg {
+  flex: none;
+  color: var(--wa-ink-soft);
+}
+.wa-source-workspace .wa-source-layout nav button strong {
+  flex: 1;
+}
+.wa-source-workspace .wa-source-layout nav button small {
+  flex: none;
+}
+
+.wa-source-workspace .wa-source-header.is-portaled {
+  display: none;
+}
+.wa-r11-source-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--wa-sm);
+}
+.wa-r11-source-actions button {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  min-height: 28px;
+  padding: var(--wa-xs);
+  border: 0;
+  border-radius: var(--wa-radius-sm);
+  background: transparent;
+  color: var(--wa-ink-soft);
+}
+.wa-r11-task-more {
+  margin-top: var(--wa-md);
+  font-size: var(--wa-font-xs);
+  color: var(--wa-ink-soft);
+}
+.wa-r11-tasks .wa-run-result-summary {
+  margin-top: var(--wa-md);
+}
+
+.wa-r11-tasks .wa-run-list button.is-selected {
+  background: transparent;
+}
+.wa-source-workspace .wa-source-overlays li label {
+  display: flex;
+  flex: 1;
+  flex-direction: row-reverse;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--wa-sm);
+}
+.wa-source-workspace .wa-source-overlays li label span {
+  flex: 1;
+  font-size: var(--wa-font-sm);
+}
+.wa-source-workspace .wa-source-overlays li label small {
+  display: block;
+  color: var(--wa-ink-soft);
+  font-size: var(--wa-font-xs);
+}
+.wa-source-workspace .wa-source-overlays input[role="switch"] {
+  width: 32px;
+  height: 18px;
+  min-height: 18px;
+  border-radius: var(--wa-radius-round);
+  border: 0;
+  background: var(--wa-fill-strong);
+  position: relative;
+}
+.wa-source-workspace .wa-source-overlays input[role="switch"]:checked {
+  background: var(--wa-accent);
+}
+.wa-source-workspace .wa-source-overlays input[role="switch"]::after {
+  content: "";
+  display: block;
+  position: absolute;
+  width: 14px;
+  height: 14px;
+  top: 2px;
+  left: 2px;
+  border: 0;
+  border-radius: var(--wa-radius-round);
+  background: var(--wa-paper-raised);
+  transform: none;
+}
+.wa-source-workspace .wa-source-overlays input[role="switch"]:checked::after {
+  left: 16px;
+}
+
+.wa-r11-tasks .wa-run-list button {
+  min-height: 58px;
+  padding: var(--wa-sm) var(--wa-md);
+}
+.wa-r11-tasks .wa-run-copy strong {
+  line-height: 18px;
+}
+.wa-r11-tasks .wa-run-copy small {
+  line-height: 16px;
+}
+
+/* Native line buttons retain keyboard behavior without inheriting action-button styling. */
+.wa-source-workspace .wa-r11-code button.wa-r11-code-line {
+  appearance: none;
+  display: flex;
+  width: 100%;
+  min-width: max-content;
+  min-height: 0;
+  margin: 0;
+  padding: 0 var(--wa-md);
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  line-height: inherit;
+  text-align: left;
+  cursor: pointer;
+  transform: none;
+}
+.wa-source-workspace .wa-r11-code button.wa-r11-code-line.is-highlight {
+  background: var(--wa-accent-soft);
+}
+.wa-source-workspace .wa-r11-code button.wa-r11-code-line:focus-visible {
+  position: relative;
+  outline: var(--wa-focus-ring);
+  outline-offset: -2px;
+}
+
+/* Third pass: match compact card rhythm and remove legacy viewport minimums. */
+.wa-r11-tasks .wa-run-summary {
+  margin-top: 0;
+}
+.wa-r11-tasks .wa-run-list > li + li {
+  border-top: 1px solid var(--wa-line-subtle);
+}
+.wa-r11-status.is-uncertain {
+  color: var(--wa-warning-ink-strong);
+  background: var(--wa-warning);
+}
+.wa-r11-status.is-completed {
+  color: var(--wa-success-ink);
+  background: color-mix(in srgb, var(--wa-success) 10%, var(--wa-paper-raised));
+}
+.wa-source-workspace .wa-source-layout {
+  flex: none;
+  min-height: 0;
+  border: 0;
+}
+.wa-source-workspace .wa-source-reader {
+  flex: none;
+  min-height: 0;
+  max-height: none;
+}
+.wa-source-workspace .wa-source-reader > header {
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  margin: var(--wa-sm) var(--wa-xs) var(--wa-md);
+}
+.wa-source-workspace .wa-source-layout nav section {
+  margin-bottom: 0;
+}
+.wa-source-workspace .wa-source-layout nav section > button + button {
+  border-top: 1px solid var(--wa-line-subtle);
+}
+.wa-source-workspace .wa-source-search {
+  display: flex;
+  align-items: center;
+  gap: var(--wa-sm);
+  height: 34px;
+  padding: 0 var(--wa-md);
+}
+.wa-source-workspace .wa-source-search input {
+  height: 34px;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  box-shadow: none;
+  font-size: var(--wa-font-xs);
+}
+.wa-source-workspace .wa-source-search > button {
+  order: -1;
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 16px;
+  min-width: 16px;
+  height: 28px;
+  min-height: 28px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--wa-ink);
+  box-shadow: none;
+}
+.wa-source-workspace .wa-r11-overlay-card {
+  border-radius: var(--wa-radius-field);
+  background: var(--wa-paper-muted);
+  overflow: hidden;
+}
+.wa-source-workspace .wa-r11-overlay-card ol {
+  margin: 0;
+}
+.wa-source-workspace .wa-r11-overlay-card li,
+.wa-source-workspace .wa-r11-js-permission {
+  border-radius: 0;
+  background: transparent;
+}
+.wa-source-workspace .wa-r11-js-permission {
+  border-top: 1px solid var(--wa-line-subtle);
+}
+.wa-source-workspace .wa-source-overlays li > button {
+  opacity: 0;
+  width: 0;
+  min-width: 0;
+  padding: 0;
+  overflow: hidden;
+  transition: opacity 120ms;
+}
+.wa-source-workspace .wa-source-overlays li:hover > button,
+.wa-source-workspace .wa-source-overlays li:focus-within > button {
+  opacity: 1;
+  width: 28px;
+  min-width: 28px;
+  padding: var(--wa-xs);
+}
+
+.wa-source-workspace .wa-source-reader pre.wa-r11-code {
+  padding: var(--wa-space-10) 0;
+  font: var(--wa-font-xs) / 1.7 var(--wa-font-mono);
+}
+
+/* Keep the task list and selected detail in one scrolling column at every width. */
+.wa-r11-tasks.wa-side-panel {
+  display: block;
+  overflow-y: auto;
+}
+.wa-r11-tasks.wa-side-panel .wa-task-layout {
+  display: flex;
+  flex: none;
+  height: auto;
+  overflow: visible;
+}
+.wa-r11-tasks.wa-side-panel .wa-task-layout > nav,
+.wa-r11-tasks.wa-side-panel .wa-task-layout.is-detail-view > nav,
+.wa-r11-tasks.wa-side-panel .wa-task-layout:not(.is-detail-view) > .wa-run-detail,
+.wa-r11-tasks.wa-side-panel .wa-task-layout > .wa-run-detail {
+  display: block;
+  flex: none;
+  height: auto;
+  overflow: visible;
+}
+.wa-r11-tasks.wa-side-panel .wa-run-detail {
+  padding: 0;
+  background: transparent;
+}
+.wa-r11-tasks.wa-side-panel .wa-run-detail > header {
+  min-height: 0;
+  padding: 0;
+  margin: var(--wa-xs) var(--wa-xs) var(--wa-sm);
+  border: 0;
+}
+.wa-r11-tasks.wa-side-panel .wa-run-detail h2 {
+  margin: 0;
+  font-size: var(--wa-font-xs);
+  font-weight: 500;
+  color: var(--wa-ink-soft);
+}
+.wa-r11-detail-card {
+  overflow: hidden;
+  border-radius: var(--wa-radius-field);
+  background: var(--wa-paper-muted);
+}
+.wa-r11-tasks.wa-side-panel .wa-run-detail dl {
+  display: grid;
+  gap: var(--wa-xs);
+  margin: 0;
+  padding: var(--wa-md);
+  color: var(--wa-ink-soft);
+}
+.wa-r11-tasks.wa-side-panel .wa-run-detail .wa-run-fact {
+  display: flex;
+  align-items: baseline;
+  gap: var(--wa-xs);
+}
+.wa-r11-tasks.wa-side-panel .wa-run-detail dt {
+  flex: none;
+  width: auto;
+  font-size: var(--wa-font-xs);
+}
+.wa-r11-tasks.wa-side-panel .wa-run-detail dd {
+  margin: 0;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--wa-font-xs);
+  color: var(--wa-ink-soft);
+}
+.wa-r11-detail-card > .wa-run-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--wa-sm);
+  margin: 0;
+  padding: var(--wa-sm) var(--wa-md);
+  border-top: 1px solid var(--wa-line-subtle);
+}
+.wa-r11-detail-card > .wa-run-actions button {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--wa-xs);
+  min-height: 28px;
+  padding: var(--wa-xs) var(--wa-sm);
+  border: 1px solid var(--wa-line-subtle);
+  border-radius: var(--wa-radius-sm);
+  background: var(--wa-paper-raised);
+  color: var(--wa-ink);
+  font-size: var(--wa-font-xs);
+}
+.wa-r11-detail-card > .wa-run-actions .is-danger {
+  color: var(--wa-error);
+}
+.wa-source-workspace .wa-source-layout nav section > button {
+  border-radius: 0;
+}
+.wa-source-workspace .wa-source-overlays input[role="switch"]::after {
+  background: var(--wa-on-accent);
+}
+
+/* Legacy two-column facts must not place target and mode on the same row. */
+.wa-r11-tasks.wa-side-panel .wa-run-detail dl {
+  grid-template-columns: minmax(0, 1fr);
+}
+.wa-r11-tasks.wa-side-panel .wa-run-detail dl .wa-run-fact {
+  display: flex;
+  width: 100%;
+  min-width: 0;
+}
+.wa-r11-tasks.wa-side-panel .wa-run-detail dl dd {
+  flex: 1;
+}
+.wa-r11-tasks.wa-side-panel .wa-run-detail dl .wa-run-fact:last-child dd {
+  overflow: visible;
+  text-overflow: clip;
+  white-space: normal;
+}
+
+.wa-r11-tasks.wa-side-panel .wa-run-detail {
+  position: relative;
+}
+.wa-r11-task-more > summary {
+  position: absolute;
+  right: 0;
+  top: 0;
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  margin-top: calc(-1 * var(--wa-xs));
+  border-radius: var(--wa-radius-sm);
+  cursor: pointer;
+  list-style: none;
+}
+.wa-r11-task-more > summary::-webkit-details-marker {
+  display: none;
+}
+.wa-r11-task-more:not([open]) {
+  margin: 0;
+}
+.wa-r11-tasks.wa-side-panel .wa-run-detail > header {
+  padding-right: 32px;
+}
+.wa-source-workspace .wa-source-layout nav .wa-r11-resource-title {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--wa-sm);
+  text-transform: none;
+}
+.wa-r11-resource-title small {
+  font: inherit;
+  font-weight: 400;
+  color: var(--wa-ink-faint);
+}

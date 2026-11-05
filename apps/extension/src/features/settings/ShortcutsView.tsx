@@ -6,7 +6,8 @@ import {
 import { useEffect, useState } from "react";
 import { Select } from "../../platform/ui/Select";
 import { WebAssistIcon } from "../chat/WebAssistIcon";
-import { SettingsSection } from "./SettingsDesign";
+import { SettingsRow, SettingsSection } from "./SettingsDesign";
+import "./sidepanel-settings-r11.css";
 import { SettingsSelect } from "./SettingsSelect";
 import { SiteOverrideButton } from "./SiteOverrideButton";
 import { useDebouncedCommit } from "./use-debounced-commit";
@@ -161,52 +162,32 @@ export function ShortcutsView({
             />
           </div>
         </div>
-        <div>
+        <div className="wa-r11-quick">
           <div className="wa-subtitle">选中文本后的快捷操作</div>
-          <div className="wa-quick-grid">
-            <label className="wa-quick-field">
-              <span>翻译</span>
+          {(
+            [
+              ["翻译", "翻译快捷键", "translate", "alt+t"],
+              ["高亮", "高亮快捷键", "highlight", "alt+y"],
+              ["注释", "注释快捷键", "note", "alt+n"],
+            ] as const
+          ).map(([label, aria, key, placeholder]) => (
+            <label key={key} className="wa-r11-quick-row">
+              <span>{label}</span>
               <input
                 className="wa-input-f"
-                aria-label="翻译快捷键"
-                placeholder="alt+t"
+                aria-label={aria}
+                placeholder={placeholder}
                 spellCheck={false}
-                aria-invalid={invalid("translate")}
-                value={draft.translate}
-                onChange={(event) => change("translate", event.currentTarget.value)}
+                aria-invalid={invalid(key)}
+                value={draft[key]}
+                onChange={(event) => change(key, event.currentTarget.value)}
                 onBlur={flush}
               />
             </label>
-            <label className="wa-quick-field">
-              <span>高亮</span>
-              <input
-                className="wa-input-f"
-                aria-label="高亮快捷键"
-                placeholder="alt+y"
-                spellCheck={false}
-                aria-invalid={invalid("highlight")}
-                value={draft.highlight}
-                onChange={(event) => change("highlight", event.currentTarget.value)}
-                onBlur={flush}
-              />
-            </label>
-            <label className="wa-quick-field">
-              <span>注释</span>
-              <input
-                className="wa-input-f"
-                aria-label="注释快捷键"
-                placeholder="alt+n"
-                spellCheck={false}
-                aria-invalid={invalid("note")}
-                value={draft.note}
-                onChange={(event) => change("note", event.currentTarget.value)}
-                onBlur={flush}
-              />
-            </label>
-          </div>
+          ))}
         </div>
       </div>
-      <div className="wa-settings-chrome-commands">
+      <div className="wa-settings-chrome-commands wa-r11-commands">
         <div className="wa-subtitle">浏览器快捷键</div>
         {chromeCommands.length > 0 ? (
           <ul className="wa-settings-chrome-command-list">

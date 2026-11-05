@@ -1,4 +1,5 @@
 import { ChevronLeft, ChevronRight } from "lucide-react";
+import "./sidepanel-settings-r11.css";
 import { createContext, type ReactNode, useContext, useId } from "react";
 
 export const SettingsDesignContext = createContext(false);
@@ -26,7 +27,11 @@ export function SettingsGroup({
       data-settings-section={section}
     >
       {title ? (
-        <h2 className="wa-set-group-title" id={heading}>
+        <h2
+          className="wa-set-group-title"
+          id={heading}
+          title={typeof note === "string" ? note : undefined}
+        >
           {title}
         </h2>
       ) : null}
@@ -37,12 +42,14 @@ export function SettingsGroup({
 }
 
 export function SettingsRow({
+  accessibleName,
   title,
   description,
   children,
   onClick,
   success = false,
 }: {
+  accessibleName?: string;
   title: ReactNode;
   description?: ReactNode;
   children?: ReactNode;
@@ -62,7 +69,12 @@ export function SettingsRow({
     </>
   );
   return onClick ? (
-    <button className="wa-set-row is-link" type="button" onClick={onClick}>
+    <button
+      className="wa-set-row is-link"
+      type="button"
+      aria-label={accessibleName}
+      onClick={onClick}
+    >
       {content}
     </button>
   ) : (
@@ -123,6 +135,12 @@ export function SettingsField({
       <div className="wa-set-field-head">
         <label htmlFor={id}>{label}</label>
         {configured ? <span className="wa-set-field-status">已配置</span> : null}
+        {help && !error ? (
+          <details className="wa-set-field-more">
+            <summary aria-label={`${label}说明`}>说明</summary>
+            <p>{help}</p>
+          </details>
+        ) : null}
       </div>
       {children}
       {actions ? <span className="wa-set-field-actions">{actions}</span> : null}
@@ -130,8 +148,6 @@ export function SettingsField({
         <small className="wa-set-field-error" role="alert">
           {error}
         </small>
-      ) : help ? (
-        <small className="wa-set-field-help">{help}</small>
       ) : null}
     </div>
   );
@@ -225,7 +241,7 @@ export function SettingsSwitchRow({
   const control = id ?? generated;
   return (
     <div
-      className="wa-set-row"
+      className={`wa-set-row${disabled ? " is-disabled" : ""}`}
       data-settings-label={label}
       data-settings-level={advanced ? "advanced" : undefined}
     >

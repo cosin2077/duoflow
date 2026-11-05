@@ -1,0 +1,1 @@
+KILLED meta-ignored: replacing (event.ctrlKey || event.metaKey) with event.ctrlKey makes the real Meta+Enter test fail at the steering success assertion. Original source restored before the passing run.

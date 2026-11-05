@@ -16,6 +16,7 @@ import {
   Pencil,
   Play,
   RotateCcw,
+  Search,
   Square,
   Trash2,
   X,
@@ -31,6 +32,7 @@ import { ActionMenu } from "./ActionMenu";
 import { displayConversationTitle } from "./display-title";
 import { RequestPreview } from "./RequestPreview";
 import { WebAssistIcon } from "./WebAssistIcon";
+import "./sidepanel-menus.css";
 
 export interface ConversationListItem {
   runId: AgentRun["id"];
@@ -48,6 +50,7 @@ export interface ConversationListItem {
 }
 
 export interface ConversationMenuProps {
+  sidepanel?: boolean;
   triggerLabel?: string;
   closeRequest?: number;
   conversations: ConversationListItem[];
@@ -102,6 +105,7 @@ const activeStatuses: RunStatus[] = [
 const conversationListBatchSize = 100;
 
 export function ConversationMenu({
+  sidepanel = false,
   triggerLabel = "工作台",
   closeRequest = 0,
   conversations,
@@ -588,6 +592,9 @@ export function ConversationMenu({
             hidden={view !== "conversations"}
           >
             <div className="wa-conversation-tools">
+              {sidepanel ? (
+                <Search className="wa-history-search-icon" size={16} aria-hidden="true" />
+              ) : null}
               <input
                 type="search"
                 className="wa-conversation-search"
@@ -678,13 +685,18 @@ export function ConversationMenu({
               ) : (
                 <>
                   {pagedConversations.map(({ conversation, snippet, messageId }, index) => {
-                    const day = formatConversationDay(conversation.updatedAt);
+                    const compactHistory = sidepanel;
+                    const day = formatConversationDay(
+                      conversation.updatedAt,
+                      Date.now(),
+                      compactHistory,
+                    );
                     const previousTimestamp =
                       index > 0 ? pagedConversations[index - 1]?.conversation.updatedAt : undefined;
                     const previousDay =
                       previousTimestamp === undefined
                         ? undefined
-                        : formatConversationDay(previousTimestamp);
+                        : formatConversationDay(previousTimestamp, Date.now(), compactHistory);
                     return (
                       <Fragment key={conversation.runId}>
                         {day !== previousDay ? <h3 className="wa-r9-history-day">{day}</h3> : null}
@@ -742,15 +754,26 @@ export function ConversationMenu({
                                     ) : null}
                                   </span>
                                   <small>
-                                    {activeStatuses.includes(conversation.status)
-                                      ? "运行中"
-                                      : "已保存"}
-                                    {" · "}
+                                    {sidepanel && activeStatuses.includes(conversation.status) ? (
+                                      <span
+                                        className="wa-history-running-dot"
+                                        role="img"
+                                        aria-label="运行中"
+                                      />
+                                    ) : null}
+                                    <span className="wa-history-status-text">
+                                      {activeStatuses.includes(conversation.status)
+                                        ? "运行中"
+                                        : "已保存"}
+                                      {" · "}
+                                    </span>
                                     <time
                                       className="wa-conversation-time"
                                       dateTime={new Date(conversation.updatedAt).toISOString()}
                                     >
-                                      {formatConversationTime(conversation.updatedAt)}
+                                      {compactHistory
+                                        ? formatHistoryDate(conversation.updatedAt)
+                                        : formatConversationTime(conversation.updatedAt)}
                                     </time>
                                   </small>
                                   {snippet ? (
@@ -758,7 +781,11 @@ export function ConversationMenu({
                                   ) : null}
                                 </span>
                                 {conversation.runId === activeRunId ? (
-                                  <Check aria-hidden="true" size={15} />
+                                  <Check
+                                    className="wa-history-current-check"
+                                    aria-hidden="true"
+                                    size={15}
+                                  />
                                 ) : null}
                               </button>
                               <ActionMenu label={`会话操作：${conversation.title}`}>
@@ -1098,10 +1125,24 @@ export function formatConversationTime(timestamp: number, now = Date.now()): str
     : `${date.getFullYear()}年${day}`;
 }
 
-function formatConversationDay(timestamp: number, now = Date.now()): string {
+function formatHistoryDate(timestamp: number, now = Date.now()): string {
+  const date = new Date(timestamp);
+  if (date.toDateString() === new Date(now).toDateString())
+    return formatConversationTime(timestamp, now);
+  if (date.toDateString() === new Date(now - 86_400_000).toDateString()) return "昨天";
+  const weekStart = new Date(now);
+  weekStart.setDate(weekStart.getDate() - ((weekStart.getDay() + 6) % 7));
+  weekStart.setHours(0, 0, 0, 0);
+  if (date.getTime() >= weekStart.getTime())
+    return ["周日", "周一", "周二", "周三", "周四", "周五", "周六"][date.getDay()] ?? "";
+  return `${date.getMonth() + 1}月${date.getDate()}日`;
+}
+
+function formatConversationDay(timestamp: number, now = Date.now(), compact = false): string {
   const date = new Date(timestamp);
   const today = new Date(now);
   if (date.toDateString() === today.toDateString()) return "今天";
+  if (compact) return "更早";
   const yesterday = new Date(now - 86_400_000);
   if (date.toDateString() === yesterday.toDateString()) return "昨天";
   return `${date.getMonth() + 1}月${date.getDate()}日`;

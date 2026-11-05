@@ -1,11 +1,44 @@
 import "@testing-library/jest-dom/vitest";
-import { cleanup, render } from "@testing-library/react";
+import { cleanup, render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import type { CanonicalToolCall } from "@web-assist/contracts";
 import { afterEach, expect, it } from "vitest";
 
 import { Trace } from "./Trace";
 
 afterEach(cleanup);
+
+it("keeps compact thinking collapsed and exposes the original reasoning on demand", async () => {
+  render(<Trace compact reasoning="检查改动与测试覆盖。" traceDurationMs={6000} streaming />);
+  const toggle = screen.getByRole("button", { name: "展开执行过程" });
+  expect(toggle).toHaveTextContent("已思考 6 秒");
+  expect(toggle).toHaveAttribute("aria-expanded", "false");
+  await userEvent.click(toggle);
+  await userEvent.click(screen.getByRole("button", { name: "展开思考详情" }));
+  expect(screen.getAllByText("检查改动与测试覆盖。").some((element) => !element.hidden)).toBe(true);
+});
+
+it("never marks a pending compact tool as completed and retains its failure reason", () => {
+  const view = render(
+    <Trace
+      compact
+      toolCalls={[{ id: "read", name: "page_snapshot", arguments: {}, status: "planned" }]}
+      streaming
+    />,
+  );
+  expect(screen.getByRole("button", { name: "展开执行过程" })).toHaveTextContent(
+    "读取页面内容 · 1 步",
+  );
+  expect(view.container.querySelector(".wa-trace-inline-head .lucide-check")).toBeNull();
+  view.rerender(
+    <Trace
+      compact
+      toolCalls={[{ id: "read", name: "page_snapshot", arguments: {}, status: "failed" }]}
+      traceError="读取被拒绝"
+    />,
+  );
+  expect(screen.getByRole("button", { name: "展开执行过程" })).toHaveTextContent("读取被拒绝");
+});
 
 const plannedCall: CanonicalToolCall = {
   id: "call-planned",

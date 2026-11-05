@@ -4,10 +4,13 @@ import type {
   PageSourceResource,
   PageSourceSearchHit,
 } from "@web-assist/contracts";
-import { Code2, Download, RefreshCw, Search, Trash2 } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import { Code2, Download, File, RefreshCw, Search, Trash2 } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import "../../styles/r11-data.css";
+import { createPortal } from "react-dom";
 import { Select } from "../../platform/ui/Select";
 
+import { chromeSettingsSource, type SettingsSource } from "../settings/source";
 import { chromePageSourceUiSource, type PageSourceUiSource } from "./ui-source";
 
 function errorMessage(error: unknown): {
@@ -53,13 +56,41 @@ function unavailableLabel(reason: string | undefined): string {
 export function PageSourceView({
   source = chromePageSourceUiSource,
   onOpenSettings,
+  settingsSource = chromeSettingsSource,
 }: {
   source?: PageSourceUiSource;
   onOpenSettings?: () => void;
+  settingsSource?: Pick<SettingsSource, "load" | "subscribe">;
 }) {
+  const workspace = useRef<HTMLElement>(null);
+  const [actionsTarget, setActionsTarget] = useState<Element | null>(null);
+  useEffect(() => {
+    const root = workspace.current?.getRootNode();
+    if (root instanceof Document || root instanceof ShadowRoot)
+      setActionsTarget(root.querySelector("[data-r11-source-actions]"));
+  }, []);
+  const [enhancedEnabled, setEnhancedEnabled] = useState<boolean>();
+  useEffect(() => {
+    let active = true;
+    const apply = (enabled: boolean) => {
+      if (active) setEnhancedEnabled(enabled);
+    };
+    void settingsSource
+      .load()
+      .then((settings) => apply(settings.permissions.enhancedControl.enabled))
+      .catch(() => undefined);
+    const unsubscribe = settingsSource.subscribe?.((settings) =>
+      apply(settings.permissions.enhancedControl.enabled),
+    );
+    return () => {
+      active = false;
+      unsubscribe?.();
+    };
+  }, [settingsSource]);
   const [tab, setTab] = useState<{ id: number; url: string; title: string }>();
   const [resources, setResources] = useState<PageSourceResource[]>([]);
   const [hits, setHits] = useState<PageSourceSearchHit[]>([]);
+  const [highlightLine, setHighlightLine] = useState<number>();
   const [selected, setSelected] = useState<PageSourceReadResult>();
   const [overlays, setOverlays] = useState<PageSourceOverlay[]>([]);
   const [query, setQuery] = useState("");
@@ -89,16 +120,6 @@ export function PageSourceView({
     };
   }, [source]);
 
-  const grouped = useMemo(
-    () =>
-      resources.reduce<Record<string, PageSourceResource[]>>((output, resource) => {
-        const group = output[resource.kind] ?? [];
-        group.push(resource);
-        output[resource.kind] = group;
-        return output;
-      }, {}),
-    [resources],
-  );
   const run = async (operation: () => Promise<void>) => {
     setBusy(true);
     setError(undefined);
@@ -112,12 +133,65 @@ export function PageSourceView({
   };
   const read = (resourceId: string, startLine = 1) =>
     run(async () => {
+      setHighlightLine(startLine > 1 ? startLine : undefined);
       setSelected(await source.read({ resourceId, startLine, lineCount: 200 }));
     });
 
+  const captureAge = resources.length
+    ? Math.max(
+        0,
+        Math.floor(
+          (Date.now() - Math.max(...resources.map((resource) => resource.capturedAt))) / 60000,
+        ),
+      )
+    : undefined;
+  let capturedHost = "";
+  try {
+    capturedHost = tab?.url ? new URL(tab.url).hostname : "";
+  } catch {
+    /* The page title remains available for unsupported URLs. */
+  }
+  const actions = (
+    <div className="wa-r11-source-actions">
+      {" "}
+      <button
+        type="button"
+        aria-label="采集当前页源码"
+        title="采集当前页源码"
+        disabled={busy || !tab}
+        onClick={() =>
+          tab &&
+          void run(async () => {
+            const captured = await source.capture(tab.id);
+            setResources(captured);
+            setHits([]);
+            setSelected(undefined);
+          })
+        }
+      >
+        <RefreshCw aria-hidden="true" size={16} />
+      </button>{" "}
+      {selected?.resource.artifactId ? (
+        <button
+          type="button"
+          aria-label="下载源码 Artifact"
+          title="下载源码 Artifact"
+          onClick={() =>
+            void source.downloadArtifact(
+              selected?.resource.artifactId ?? "",
+              resourceName(selected.resource),
+            )
+          }
+        >
+          <Download aria-hidden="true" size={15} />
+        </button>
+      ) : null}
+    </div>
+  );
   return (
-    <main className="wa-source-workspace">
-      <header className="wa-source-header">
+    <main ref={workspace} className="wa-source-workspace">
+      {actionsTarget ? createPortal(actions, actionsTarget) : null}
+      <header className={`wa-source-header ${actionsTarget ? "is-portaled" : ""}`}>
         <span className="wa-source-mark">
           <Code2 aria-hidden="true" size={18} />
         </span>
@@ -125,23 +199,7 @@ export function PageSourceView({
           <h1>页面源码</h1>
           <small title={tab?.url}>{tab?.title ?? "正在读取当前标签页"}</small>
         </span>
-        <button
-          type="button"
-          aria-label="采集当前页源码"
-          title="采集当前页源码"
-          disabled={busy || !tab}
-          onClick={() =>
-            tab &&
-            void run(async () => {
-              const captured = await source.capture(tab.id);
-              setResources(captured);
-              setHits([]);
-              setSelected(undefined);
-            })
-          }
-        >
-          <RefreshCw aria-hidden="true" size={16} />
-        </button>
+        {!actionsTarget ? actions : null}
       </header>
 
       {error?.needsPermission ? (
@@ -190,6 +248,14 @@ export function PageSourceView({
 
       <div className="wa-source-layout">
         <nav aria-label="源码资源">
+          <h2 className="wa-r11-group wa-r11-resource-title">
+            <span>源码资源 · {resources.length}</span>
+            {capturedHost && captureAge !== undefined ? (
+              <small>
+                {capturedHost} · {captureAge === 0 ? "刚刚" : `${captureAge} 分钟前`}采集
+              </small>
+            ) : null}
+          </h2>
           {hits.length > 0 ? (
             <section>
               <h2>搜索结果</h2>
@@ -227,27 +293,37 @@ export function PageSourceView({
               ))}
             </section>
           ) : null}
-          {Object.entries(grouped).map(([kind, items]) => (
-            <section key={kind}>
-              <h2>{kind}</h2>
-              {items.map((resource) => (
-                <button
-                  key={resource.id}
-                  type="button"
-                  onClick={() => resource.availability === "available" && void read(resource.id)}
-                  disabled={resource.availability !== "available"}
-                >
-                  <strong>{resourceName(resource)}</strong>
-                  <small>
-                    {resource.source} ·{" "}
-                    {resource.availability === "available"
-                      ? `${resource.size} B`
-                      : unavailableLabel(resource.unavailableReason)}
-                  </small>
-                </button>
-              ))}
-            </section>
-          ))}
+          <section className="wa-r11-resources">
+            {resources.map((resource) => (
+              <button
+                key={resource.id}
+                type="button"
+                onClick={() => resource.availability === "available" && void read(resource.id)}
+                disabled={resource.availability !== "available"}
+              >
+                <File aria-hidden="true" size={16} />
+                <strong>{resourceName(resource)}</strong>
+                <small>
+                  {
+                    {
+                      dom: "文档",
+                      html: "文档",
+                      script: "脚本",
+                      stylesheet: "样式",
+                      "source-map": "映射",
+                      response: "响应",
+                    }[resource.kind]
+                  }{" "}
+                  ·{" "}
+                  {resource.availability === "available"
+                    ? resource.size >= 1_000_000
+                      ? `${(resource.size / 1_000_000).toFixed(1)} MB`
+                      : `${Math.round(resource.size / 1000)} KB`
+                    : unavailableLabel(resource.unavailableReason)}
+                </small>
+              </button>
+            ))}
+          </section>
           {resources.length === 0 ? <p>尚未采集当前页面。</p> : null}
         </nav>
 
@@ -255,24 +331,7 @@ export function PageSourceView({
           {selected ? (
             <>
               <header>
-                <span>
-                  {resourceName(selected.resource)} · {selected.startLine}-{selected.endLine}
-                </span>
-                {selected.resource.artifactId ? (
-                  <button
-                    type="button"
-                    aria-label="下载源码 Artifact"
-                    title="下载源码 Artifact"
-                    onClick={() =>
-                      void source.downloadArtifact(
-                        selected.resource.artifactId ?? "",
-                        resourceName(selected.resource),
-                      )
-                    }
-                  >
-                    <Download aria-hidden="true" size={15} />
-                  </button>
-                ) : null}
+                <span>源码查看器 · {resourceName(selected.resource)}</span>
               </header>
               {selected.resource.sourceMapUrl ? (
                 <p>
@@ -280,7 +339,38 @@ export function PageSourceView({
                   <code> sourcesContent </code> 时，原始文件也会作为独立资源加入列表。
                 </p>
               ) : null}
-              <pre>{selected.text}</pre>
+              <pre className="wa-r11-code">
+                {selected.text.split("\n").map((line, index) => (
+                  <button
+                    type="button"
+                    aria-label={`选择第 ${selected.startLine + index} 行`}
+                    aria-pressed={selected.startLine + index === highlightLine}
+                    onClick={() => setHighlightLine(selected.startLine + index)}
+                    className={`wa-r11-code-line ${selected.startLine + index === highlightLine ? "is-highlight" : ""}`}
+                    // biome-ignore lint/suspicious/noArrayIndexKey: absolute source line is the stable identity in this immutable read window.
+                    key={selected.startLine + index}
+                  >
+                    <span aria-hidden="true" className="wa-r11-line-number">
+                      {selected.startLine + index}
+                    </span>
+                    <code>{line || " "}</code>
+                  </button>
+                ))}
+              </pre>
+              {selected.truncated ? (
+                <p className="wa-source-truncated" role="status">
+                  当前片段超过读取上限，末行仅显示前缀。可下载完整源码；下一段将跳过这一行。
+                </p>
+              ) : null}
+              {selected.hasMore ? (
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => void read(selected.resource.id, selected.endLine + 1)}
+                >
+                  {selected.truncated ? "跳过截断行，读取下一段" : "读取下一段"}
+                </button>
+              ) : null}
             </>
           ) : (
             <p>选择资源查看按行读取的源码片段。</p>
@@ -290,91 +380,120 @@ export function PageSourceView({
 
       <section className="wa-source-overlays" aria-labelledby="source-overlays-title">
         <header>
-          <h2 id="source-overlays-title">Overlay</h2>
+          <h2 id="source-overlays-title">源码覆盖 Overlay</h2>
         </header>
-        <div className="wa-source-overlay-editor">
-          <Select
-            aria-label="Overlay 类型"
-            value={overlayKind}
-            onChange={(value) => setOverlayKind(value as "css" | "javascript")}
-          >
-            <option value="css">CSS</option>
-            <option value="javascript">JavaScript</option>
-          </Select>
-          <label>
-            <input
-              type="checkbox"
-              checked={persistent}
-              onChange={(event) => setPersistent(event.currentTarget.checked)}
-            />{" "}
-            持久应用
-          </label>
-          <textarea
-            aria-label="Overlay 代码"
-            value={overlayCode}
-            onChange={(event) => setOverlayCode(event.currentTarget.value)}
-            placeholder={
-              overlayKind === "css" ? "body { }" : "document.body.dataset.example = 'on'"
-            }
-          />
-          <button
-            type="button"
-            disabled={!tab || !overlayCode.trim() || busy}
-            onClick={() =>
-              tab &&
-              void run(async () => {
-                const overlay = await source.applyOverlay({
-                  tabId: tab.id,
-                  kind: overlayKind,
-                  code: overlayCode,
-                  persistent,
-                });
-                setOverlays((current) => [overlay, ...current]);
-                setOverlayCode("");
-              })
-            }
-          >
-            应用 Overlay
-          </button>
-        </div>
-        <p>停用或移除 JavaScript 不会还原已经产生的页面副作用。</p>
-        <ol>
-          {overlays.map((overlay) => (
-            <li key={overlay.id}>
-              <label>
-                <input
-                  type="checkbox"
-                  checked={overlay.enabled}
-                  onChange={(event) =>
+        <div className="wa-r11-overlay-card">
+          <ol>
+            {overlays.map((overlay) => (
+              <li key={overlay.id}>
+                <label>
+                  <input
+                    type="checkbox"
+                    role="switch"
+                    aria-checked={overlay.enabled}
+                    aria-label={`${overlay.kind} · ${overlay.persistent ? "持久" : "临时"}`}
+                    checked={overlay.enabled}
+                    onChange={(event) =>
+                      void run(async () => {
+                        const next = await source.setOverlayEnabled(
+                          overlay.id,
+                          event.currentTarget.checked,
+                        );
+                        setOverlays((current) =>
+                          current.map((item) => (item.id === next.id ? next : item)),
+                        );
+                      })
+                    }
+                  />{" "}
+                  <span>
+                    {overlay.kind === "css" ? "CSS" : "JavaScript"} Overlay ·{" "}
+                    {overlay.persistent ? "持久" : "临时"}
+                    <small>已应用到 {new URL(overlay.origin).hostname}</small>
+                  </span>
+                </label>
+                <button
+                  type="button"
+                  aria-label={`移除 Overlay ${overlay.id}`}
+                  title="移除 Overlay"
+                  onClick={() =>
                     void run(async () => {
-                      const next = await source.setOverlayEnabled(
-                        overlay.id,
-                        event.currentTarget.checked,
-                      );
-                      setOverlays((current) =>
-                        current.map((item) => (item.id === next.id ? next : item)),
-                      );
+                      await source.removeOverlay(overlay.id);
+                      setOverlays((current) => current.filter(({ id }) => id !== overlay.id));
                     })
                   }
-                />{" "}
-                {overlay.kind} · {overlay.persistent ? "持久" : "临时"}
-              </label>
-              <button
-                type="button"
-                aria-label={`移除 Overlay ${overlay.id}`}
-                title="移除 Overlay"
-                onClick={() =>
-                  void run(async () => {
-                    await source.removeOverlay(overlay.id);
-                    setOverlays((current) => current.filter(({ id }) => id !== overlay.id));
-                  })
-                }
-              >
-                <Trash2 aria-hidden="true" size={15} />
+                >
+                  <Trash2 aria-hidden="true" size={15} />
+                </button>
+              </li>
+            ))}
+          </ol>
+          <div className="wa-r11-js-permission">
+            <span>
+              <strong>JavaScript Overlay</strong>
+              <small>
+                {enhancedEnabled === true
+                  ? "增强页面控制权限已开启"
+                  : enhancedEnabled === false
+                    ? "需开启增强页面控制权限"
+                    : "正在检查增强页面控制权限"}
+              </small>
+            </span>
+            {onOpenSettings && enhancedEnabled !== true ? (
+              <button type="button" onClick={onOpenSettings}>
+                {enhancedEnabled === false ? "开启" : "查看权限"}
               </button>
-            </li>
-          ))}
-        </ol>
+            ) : null}
+          </div>
+        </div>
+        <details className="wa-r11-overlay-create">
+          <summary>添加源码覆盖</summary>
+          <div className="wa-source-overlay-editor">
+            <Select
+              aria-label="Overlay 类型"
+              value={overlayKind}
+              onChange={(value) => setOverlayKind(value as "css" | "javascript")}
+            >
+              <option value="css">CSS</option>
+              <option value="javascript">JavaScript</option>
+            </Select>
+            <label>
+              <input
+                type="checkbox"
+                checked={persistent}
+                onChange={(event) => setPersistent(event.currentTarget.checked)}
+              />{" "}
+              持久应用
+            </label>
+            <textarea
+              aria-label="Overlay 代码"
+              value={overlayCode}
+              onChange={(event) => setOverlayCode(event.currentTarget.value)}
+              placeholder={
+                overlayKind === "css" ? "body { }" : "document.body.dataset.example = 'on'"
+              }
+            />
+            <button
+              type="button"
+              disabled={!tab || !overlayCode.trim() || busy}
+              onClick={() =>
+                tab &&
+                void run(async () => {
+                  const overlay = await source.applyOverlay({
+                    tabId: tab.id,
+                    kind: overlayKind,
+                    code: overlayCode,
+                    persistent,
+                  });
+                  setOverlays((current) => [overlay, ...current]);
+                  setOverlayCode("");
+                })
+              }
+            >
+              应用 Overlay
+            </button>
+          </div>
+          <p>停用或移除 JavaScript 不会还原已经产生的页面副作用。</p>
+        </details>
       </section>
     </main>
   );

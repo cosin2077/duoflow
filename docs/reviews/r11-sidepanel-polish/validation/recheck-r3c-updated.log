@@ -1,0 +1,14 @@
+
+Running 1 test using 1 worker
+
+(node:1182992) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+[Width 320] hit: {"checked":true,"trackRect":{"top":440,"left":252,"width":40,"height":24},"cardRect":{"x":16,"y":425,"width":288,"height":54,"top":425,"right":304,"bottom":479,"left":16},"discoveryRect":{"x":0,"y":84,"width":320,"height":736,"top":84,"right":320,"bottom":820,"left":0},"topTagName":"INPUT","topClassName":"","isSwitchOrDescendant":true}
+[Width 400] hit: {"checked":true,"trackRect":{"top":376,"left":332,"width":40,"height":24},"cardRect":{"x":16,"y":361,"width":368,"height":54,"top":361,"right":384,"bottom":415,"left":16},"discoveryRect":{"x":0,"y":84,"width":400,"height":736,"top":84,"right":400,"bottom":820,"left":0},"topTagName":"INPUT","topClassName":"","isSwitchOrDescendant":true}
+[Width 600] hit: {"checked":true,"trackRect":{"top":349,"left":512,"width":40,"height":24},"cardRect":{"x":36,"y":334,"width":528,"height":54,"top":334,"right":564,"bottom":388,"left":36},"discoveryRect":{"x":0,"y":84,"width":600,"height":736,"top":84,"right":600,"bottom":820,"left":0},"topTagName":"INPUT","topClassName":"","isSwitchOrDescendant":true}
+[Task width 320] overflow: {"vw":320,"count":0,"items":[]}
+[Task width 400] overflow: {"vw":400,"count":0,"items":[]}
+[Task width 600] overflow: {"vw":600,"count":0,"items":[]}
+  ✓  1 e2e/r3c-sidepanel.spec.ts:50:1 › R3C settings switch hit-test, task tab redo, and screenshot evidence (25.3s)
+
+  1 passed (26.0s)

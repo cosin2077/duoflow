@@ -1,0 +1,138 @@
+apps/extension/src/features/settings/sidepanel-settings-r11.css:348:1 lint/style/noDescendingSpecificity ━━━━━━━━━━
+
+  ! Descending specificity selector found. This selector specificity is (0, 3, 0)
+  
+    346 │ .wa-settings-sidepanel .wa-provider-form,
+    347 │ .wa-settings-sidepanel .wa-set-body > :is(.wa-set-page, .wa-set-group),
+  > 348 │ .wa-settings-sidepanel .wa-set-page > .wa-set-group {
+        │ ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    349 │   gap: var(--wa-xl);
+    350 │ }
+  
+  i This selector specificity is (0, 4, 0)
+  
+    71 │   display: none;
+    72 │ }
+  > 73 │ .wa-settings-view.wa-settings-sidepanel .wa-provider-form > .wa-set-group {
+       │ ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    74 │   background: transparent;
+    75 │   border-radius: 0;
+  
+  i Descending specificity selector may not be applied. Consider rearranging the order of the selectors. See MDN web docs for more details.
+  
+
+apps/extension/src/features/settings/sidepanel-settings-r11.css:409:1 lint/style/noDescendingSpecificity ━━━━━━━━━━
+
+  ! Descending specificity selector found. This selector specificity is (0, 3, 0)
+  
+    407 │ }
+    408 │ 
+  > 409 │ .wa-settings-sidepanel .wa-provider-form > .wa-set-group,
+        │ ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    410 │ .wa-settings-sidepanel .wa-provider-form > .wa-set-group:nth-child(-n + 2) {
+    411 │   margin: 0;
+  
+  i This selector specificity is (0, 4, 0)
+  
+    71 │   display: none;
+    72 │ }
+  > 73 │ .wa-settings-view.wa-settings-sidepanel .wa-provider-form > .wa-set-group {
+       │ ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    74 │   background: transparent;
+    75 │   border-radius: 0;
+  
+  i Descending specificity selector may not be applied. Consider rearranging the order of the selectors. See MDN web docs for more details.
+  
+
+apps/extension/src/features/settings/sidepanel-settings-r11.css:410:1 lint/style/noDescendingSpecificity ━━━━━━━━━━
+
+  ! Descending specificity selector found. This selector specificity is (0, 4, 0)Checked 2 files in 31ms. No fixes applied.
+Found 6 warnings.
+
+  
+    409 │ .wa-settings-sidepanel .wa-provider-form > .wa-set-group,
+  > 410 │ .wa-settings-sidepanel .wa-provider-form > .wa-set-group:nth-child(-n + 2) {
+        │ ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    411 │   margin: 0;
+    412 │   overflow: visible;
+  
+  i This selector specificity is (0, 5, 0)
+  
+    75 │   border-radius: 0;
+    76 │ }
+  > 77 │ .wa-settings-view.wa-settings-sidepanel .wa-provider-form > .wa-set-group:nth-child(-n + 2) {
+       │ ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    78 │   background: transparent;
+    79 │   border-radius: 0;
+  
+  i Descending specificity selector may not be applied. Consider rearranging the order of the selectors. See MDN web docs for more details.
+  
+
+apps/extension/src/features/settings/sidepanel-settings-r11.css:432:1 lint/style/noDescendingSpecificity ━━━━━━━━━━
+
+  ! Descending specificity selector found. This selector specificity is (0, 2, 0)
+  
+    431 │ .wa-settings-sidepanel .wa-set-body .wa-set-group-title,
+  > 432 │ .wa-settings-sidepanel .wa-set-group-title {
+        │ ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    433 │   display: block;
+    434 │   margin: 0 0 var(--wa-sm);
+  
+  i This selector specificity is (0, 3, 0)
+  
+    429 │ }
+    430 │ 
+  > 431 │ .wa-settings-sidepanel .wa-set-body .wa-set-group-title,
+        │ ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    432 │ .wa-settings-sidepanel .wa-set-group-title {
+    433 │   display: block;
+  
+  i Descending specificity selector may not be applied. Consider rearranging the order of the selectors. See MDN web docs for more details.
+  
+
+apps/extension/src/features/settings/sidepanel-settings-r11.css:444:1 lint/style/noDescendingSpecificity ━━━━━━━━━━
+
+  ! Descending specificity selector found. This selector specificity is (0, 2, 1)
+  
+    442 │ }
+    443 │ 
+  > 444 │ .wa-settings-sidepanel .wa-set-search-more > summary {
+        │ ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    445 │   min-height: calc(var(--wa-2xl) + var(--wa-md));
+    446 │   padding: var(--wa-sm) var(--wa-md);
+  
+  i This selector specificity is (0, 3, 1)
+  
+    302 │ }
+    303 │ 
+  > 304 │ .wa-settings-sidepanel .wa-set-field-head .wa-set-field-more > summary {
+        │ ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    305 │   display: grid;
+    306 │   width: var(--wa-lg);
+  
+  i Descending specificity selector may not be applied. Consider rearranging the order of the selectors. See MDN web docs for more details.
+  
+
+apps/extension/src/features/settings/sidepanel-settings-r11.css:591:3 lint/style/noDescendingSpecificity ━━━━━━━━━━
+
+  ! Descending specificity selector found. This selector specificity is (0, 3, 0)
+  
+    589 │     flex: 1 1 100%;
+    590 │   }
+  > 591 │   .wa-settings-view.wa-settings-sidepanel .wa-site-agent-control {
+        │   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    592 │     margin-inline-start: auto;
+    593 │   }
+  
+  i This selector specificity is (0, 4, 0)
+  
+    569 │ /* The shared field wrapper is positioned for a pin icon. The sidepanel has a
+    570 │    text action: let both real controls flow, and give them a second row when narrow. */
+  > 571 │ .wa-settings-view.wa-settings-sidepanel .wa-set-body .wa-site-agent-control {
+        │ ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    572 │   position: static;
+    573 │   display: flex;
+  
+  i Descending specificity selector may not be applied. Consider rearranging the order of the selectors. See MDN web docs for more details.
+  
+

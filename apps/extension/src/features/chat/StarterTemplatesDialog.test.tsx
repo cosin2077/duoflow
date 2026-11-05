@@ -51,9 +51,11 @@ describe("starter templates", () => {
     const nextDialog = screen.getByRole("dialog", { name: "首屏预设模板" });
     await user.click(within(nextDialog).getByRole("button", { name: "检查文档" }));
     await user.click(within(nextDialog).getByRole("button", { name: "删除模板 1" }));
-    await user.click(within(nextDialog).getByRole("button", { name: "提取要点" }));
+    await user.click(within(nextDialog).getByRole("button", { name: "帮我填写表单" }));
     await user.click(within(nextDialog).getByRole("button", { name: "删除模板 1" }));
-    await user.click(within(nextDialog).getByRole("button", { name: "解释页面" }));
+    await user.click(within(nextDialog).getByRole("button", { name: "翻译成中文" }));
+    await user.click(within(nextDialog).getByRole("button", { name: "删除模板 1" }));
+    await user.click(within(nextDialog).getByRole("button", { name: "提取页面数据" }));
     await user.click(within(nextDialog).getByRole("button", { name: "删除模板 1" }));
     await user.click(within(nextDialog).getByRole("button", { name: "保存" }));
     await waitFor(() => expect(screen.queryByRole("button", { name: "检查文档" })).toBeNull());
@@ -67,8 +69,8 @@ describe("starter templates", () => {
     const dialog = screen.getByRole("dialog", { name: "首屏预设模板" });
     await user.click(within(dialog).getByRole("button", { name: "总结当前页" }));
     await user.click(within(dialog).getByRole("button", { name: "删除模板 1" }));
-    await user.click(within(dialog).getByRole("button", { name: "解释页面" }));
-    expect(within(dialog).getAllByLabelText("名称")[0]).toHaveValue("解释页面");
+    await user.click(within(dialog).getByRole("button", { name: "帮我填写表单" }));
+    expect(within(dialog).getAllByLabelText("名称")[0]).toHaveValue("帮我填写表单");
     await user.click(within(dialog).getByRole("button", { name: "保存" }));
     await waitFor(() => expect(save).toHaveBeenCalledOnce());
     expect(save.mock.calls[0]?.[0]).toEqual(DEFAULT_STARTER_TEMPLATES.slice(1));
@@ -88,6 +90,6 @@ describe("starter templates", () => {
     await user.click(within(dialog).getByRole("button", { name: "总结当前页" }));
     await user.click(within(dialog).getByRole("button", { name: "保存" }));
     expect(await within(dialog).findByRole("alert")).toHaveTextContent("保存失败");
-    expect(within(dialog).getAllByLabelText("名称")[0]).toHaveValue("总结当前页");
+    expect(within(dialog).getAllByLabelText("名称")[0]).toHaveValue("总结这个页面");
   });
 });

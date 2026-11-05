@@ -1,0 +1,89 @@
+
+Running 32 tests using 1 worker
+
+(node:1169097) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+  ✓   1 e2e/conversation-manager-approval.spec.ts:23:1 › reuses explicit Main manager consent across scopes, actions, runs and Worker restart, then expires on refresh (20.1s)
+  ✓   2 e2e/conversation-manager-approval.spec.ts:146:1 › expires SidePanel manager consent when its approving UI closes and keeps other tools separate (15.0s)
+  ✓   3 e2e/conversation-manager-approval.spec.ts:214:1 › keeps managers separate and expires consent when Main switches away and back (15.4s)
+  ✓   4 e2e/provider-stream-lifecycle.spec.ts:3:1 › cancels the actual provider HTTP stream after DONE while preserving the final answer (5.6s)
+  ✓   5 e2e/provider-stream-lifecycle.spec.ts:20:1 › preserves partial output, fails native stream errors and dispatches no buffered tool (6.4s)
+  ✓   6 e2e/provider-stream-lifecycle.spec.ts:38:1 › retains the real final SSE payload without a trailing newline (5.6s)
+  ✓   7 e2e/provider-stream-lifecycle.spec.ts:51:1 › accepts padded DONE and metadata and closes the actual HTTP stream (4.6s)
+  ✓   8 e2e/provider-stream-lifecycle.spec.ts:67:1 › does not replay or dispatch interrupted tool-only generation (5.0s)
+  ✓   9 e2e/provider-stream-lifecycle.spec.ts:83:3 › fails real anthropic in-stream errors without replaying partial output (4.1s)
+  ✓  10 e2e/provider-stream-lifecycle.spec.ts:83:3 › fails real gemini in-stream errors without replaying partial output (4.9s)
+  ✓  11 e2e/provider-stream-lifecycle.spec.ts:108:1 › settles Anthropic message_stop and cancels a server-kept-open HTTP body (5.1s)
+  ✓  12 e2e/provider-stream-lifecycle.spec.ts:133:1 › keeps the configured budget and session when a legacy provider explicitly rejects the new field (8.1s)
+  ✓  13 e2e/provider-stream-lifecycle.spec.ts:168:1 › never retries context recovery after an actual tool parameter fragment (6.4s)
+  ✓  14 e2e/provider-stream-lifecycle.spec.ts:188:3 › persists automatic overflow summary with successful=true restart=false before a main retry (9.8s)
+  ✓  15 e2e/provider-stream-lifecycle.spec.ts:188:3 › persists automatic overflow summary with successful=false restart=false before a main retry (10.1s)
+  ✓  16 e2e/provider-stream-lifecycle.spec.ts:188:3 › persists automatic overflow summary with successful=true restart=true before a main retry (10.6s)
+  ✓  17 e2e/provider-stream-lifecycle.spec.ts:260:1 › continues once after failed soft compaction when the complete request is inside the hard budget (7.9s)
+  ✓  18 e2e/provider-stream-lifecycle.spec.ts:314:1 › settles and cancels an unfinished capped HTTP error without replaying or leaking headers (6.7s)
+  ✓  19 e2e/r11-contrast.spec.ts:9:3 › R11 badge text AA contrast light (6.5s)
+  ✓  20 e2e/r11-contrast.spec.ts:9:3 › R11 badge text AA contrast dark (6.4s)
+  ✓  21 e2e/r11-hud-edge.spec.ts:7:1 › R11 inspect mini HUD host left edge (6.8s)
+  ✓  22 e2e/r11-sidepanel-behavior.spec.ts:9:1 › R11 Meta+Enter steers the real active run while Enter persists a queued instruction (9.6s)
+  ✓  23 e2e/r11-sidepanel-behavior.spec.ts:98:1 › R11 real stream, conditional queue toolbar, persisted queue and stop (8.1s)
+  ✓  24 e2e/r11-sidepanel-visual.spec.ts:11:3 › R11 design comparison empty and navigation (37.3s)
+  ✓  25 e2e/r11-sidepanel-visual.spec.ts:11:3 › R11 design comparison running (7.2s)
+  ✓  26 e2e/r11-site-override.spec.ts:7:1 › R11 site scope remains readable and toggles a persisted real override (18.7s)
+  ✘  27 e2e/r3c-sidepanel.spec.ts:50:1 › R3C settings switch hit-test, task tab redo, and screenshot evidence (4.0m)
+(node:1181518) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+R4C_LIGHT_CONTRAST [{"selector":".wa-r11-queue-mode button[aria-checked='false']","minimum":4.5,"ratio":7.219873278143082},{"selector":".wa-queue-number","minimum":4.5,"ratio":7.562714184681825},{"selector":".wa-message-queue > header","minimum":4.5,"ratio":8.328467237312434},{"selector":".wa-message-queue > header strong","minimum":4.5,"ratio":8.328467237312434},{"selector":".wa-composer-hint","minimum":4.5,"ratio":8.916716038278679},{"selector":".wa-queue-grip","minimum":3,"ratio":8.916716038278679}]
+R4C_DARK_CONTRAST [{"selector":".wa-r11-queue-mode button[aria-checked='false']","minimum":4.5,"ratio":7.97486851602846},{"selector":".wa-queue-number","minimum":4.5,"ratio":7.517589441611171},{"selector":".wa-message-queue > header","minimum":4.5,"ratio":8.887052620690039},{"selector":".wa-message-queue > header strong","minimum":4.5,"ratio":8.887052620690039},{"selector":".wa-composer-hint","minimum":4.5,"ratio":9.76872020645294},{"selector":".wa-queue-grip","minimum":3,"ratio":8.887052620690039}]
+  ✓  28 e2e/r4c-queue.spec.ts:61:1 › sidepanel persists queue edits and keyboard/drag reordering, preserves queue after stop (10.6s)
+  ✓  29 e2e/r9-sidepanel.spec.ts:46:1 › R9 single-row header, overflow navigation, history, dark mode and screenshots (5.6s)
+  ✓  30 e2e/sidepanel-narrow.spec.ts:4:1 › slash menu stays input-card width and switches to two-line rows at 320px (2.0s)
+  ✓  31 e2e/sidepanel-narrow.spec.ts:65:1 › native extension page keeps header, attachments, settings and tasks inside five narrow widths (8.5s)
+  ✓  32 e2e/sidepanel-narrow.spec.ts:190:1 › 320px configured API Key placeholder is fully readable (2.5s)
+
+
+  1) e2e/r3c-sidepanel.spec.ts:50:1 › R3C settings switch hit-test, task tab redo, and screenshot evidence 
+
+    Test timeout of 240000ms exceeded.
+
+    Error: locator.click: Target page, context or browser has been closed
+    Call log:
+      - waiting for getByRole('navigation', { name: 'Web Assist 导航' }).getByRole('button', { name: '打开设置', exact: true })
+
+
+      72 |   const openSection = async (name: "设置" | "任务") => {
+      73 |     const back = sidepanel.getByRole("button", { name: "返回对话", exact: true });
+    > 74 |     if (await back.isVisible()) await back.click();
+         |                                                    ^
+      75 |     await sidepanel.getByRole("button", { name: "更多对话操作" }).click();
+      76 |     await sidepanel.getByRole("menuitem", { name, exact: true }).click();
+      77 |     if (name === "设置")
+        at /root/.paseo/worktrees/35heu0hy/feat-r11-sidepanel-polish/apps/extension/e2e/r3c-sidepanel.spec.ts:74:66
+
+    attachment #1: screenshot (image/png) ──────────────────────────────────────────────────────────
+    test-results/r3c-sidepanel-R3C-settings-b1083-edo-and-screenshot-evidence/test-failed-1.png
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    attachment #2: screenshot (image/png) ──────────────────────────────────────────────────────────
+    test-results/r3c-sidepanel-R3C-settings-b1083-edo-and-screenshot-evidence/test-failed-2.png
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    attachment #3: screenshot (image/png) ──────────────────────────────────────────────────────────
+    test-results/r3c-sidepanel-R3C-settings-b1083-edo-and-screenshot-evidence/test-failed-3.png
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    Error Context: test-results/r3c-sidepanel-R3C-settings-b1083-edo-and-screenshot-evidence/error-context.md
+
+    attachment #5: trace (application/zip) ─────────────────────────────────────────────────────────
+    test-results/r3c-sidepanel-R3C-settings-b1083-edo-and-screenshot-evidence/trace.zip
+    Usage:
+
+        pnpm exec playwright show-trace test-results/r3c-sidepanel-R3C-settings-b1083-edo-and-screenshot-evidence/trace.zip
+
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+  1 failed
+    e2e/r3c-sidepanel.spec.ts:50:1 › R3C settings switch hit-test, task tab redo, and screenshot evidence 
+  31 passed (8.8m)
+undefined
+/root/.paseo/worktrees/35heu0hy/feat-r11-sidepanel-polish/apps/extension:
+ ERR_PNPM_RECURSIVE_EXEC_FIRST_FAIL  Command failed with exit code 1: playwright test e2e/r11-sidepanel-visual.spec.ts e2e/r11-contrast.spec.ts e2e/r11-site-override.spec.ts e2e/r11-sidepanel-behavior.spec.ts e2e/r11-hud-edge.spec.ts e2e/r9-sidepanel.spec.ts e2e/r4c-queue.spec.ts e2e/r3c-sidepanel.spec.ts e2e/sidepanel-narrow.spec.ts e2e/conversation-manager-approval.spec.ts e2e/provider-stream-lifecycle.spec.ts

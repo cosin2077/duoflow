@@ -1,0 +1,104 @@
+[
+  {
+    "file": "settings-capabilities-narrow-linux.png",
+    "beforeSize": [
+      360,
+      812
+    ],
+    "afterSize": [
+      360,
+      816
+    ],
+    "beforeSHA256": "21b1470139240703e779c765caa09a04c6d8f74eea821e1a8de5c886afd7464c",
+    "afterSHA256": "8a930dc6068ae9e7c474a6a071f14c4e6eaf3559883b1d2f39c739f75cca894e",
+    "reviewedOldAndNew": true,
+    "noUnexpectedOverflowOrMisalignment": true,
+    "captionContrastFixedBeforeAcceptance": true,
+    "reason": "R11 36px category strip, compact execution/pacing rows with inline help, 24/8 group rhythm, neutral cards; description ink repaired before accepting baseline."
+  },
+  {
+    "file": "settings-capabilities-narrow-scroll-1-linux.png",
+    "beforeSize": [
+      360,
+      812
+    ],
+    "afterSize": [
+      360,
+      816
+    ],
+    "beforeSHA256": "21b1470139240703e779c765caa09a04c6d8f74eea821e1a8de5c886afd7464c",
+    "afterSHA256": "8a930dc6068ae9e7c474a6a071f14c4e6eaf3559883b1d2f39c739f75cca894e",
+    "reviewedOldAndNew": true,
+    "noUnexpectedOverflowOrMisalignment": true,
+    "captionContrastFixedBeforeAcceptance": true,
+    "reason": "First capabilities viewport is the same reviewed compact capability layout; viewport 812->816, real toggles remain inside cards."
+  },
+  {
+    "file": "settings-extensions-narrow-linux.png",
+    "beforeSize": [
+      360,
+      812
+    ],
+    "afterSize": [
+      360,
+      816
+    ],
+    "beforeSHA256": "eb705b950288c20b5de3b7dc46bb7d7b1bb6c7ab5960560029e348bb2666d8b2",
+    "afterSHA256": "eea1c389e0535ba5581b3f8a1361a55b5d9427ad3b11b2095fff7c721ef7f200",
+    "reviewedOldAndNew": true,
+    "noUnexpectedOverflowOrMisalignment": true,
+    "captionContrastFixedBeforeAcceptance": true,
+    "reason": "User-instruction/Tools section captions combined, neutral white compact inputs, 24/8 group rhythm; localhost port is fixture data."
+  },
+  {
+    "file": "settings-extensions-narrow-scroll-1-linux.png",
+    "beforeSize": [
+      360,
+      812
+    ],
+    "afterSize": [
+      360,
+      816
+    ],
+    "beforeSHA256": "6c90c51bdd8115df602c0d3b8ffb310f8e710d6c7da120a6939010e1ed0148d7",
+    "afterSHA256": "9daaeec7e4771fe1e8256b277ce036052d19e3798b9ab38cd8f122cb2b19c743",
+    "reviewedOldAndNew": true,
+    "noUnexpectedOverflowOrMisalignment": true,
+    "captionContrastFixedBeforeAcceptance": true,
+    "reason": "Middle extension slice follows compact user-instruction/Tools cards into Skills; original editable fields remain available."
+  },
+  {
+    "file": "settings-extensions-narrow-scroll-2-linux.png",
+    "beforeSize": [
+      360,
+      812
+    ],
+    "afterSize": [
+      360,
+      816
+    ],
+    "beforeSHA256": "4bd1a9f1879efc963a0c75a64e6415b0352e5386775620b563bf3cee3f90dfc4",
+    "afterSHA256": "199d4bf6dcf4beb7c77d1100cdffbcdbd6c09c21802fc1ddea6deff9d2d42e51",
+    "reviewedOldAndNew": true,
+    "noUnexpectedOverflowOrMisalignment": true,
+    "captionContrastFixedBeforeAcceptance": true,
+    "reason": "Compact Skills/JS/list/memory cards and folded help reposition the final slice; original textarea content remains internally scrollable."
+  },
+  {
+    "file": "settings-shortcuts-narrow-linux.png",
+    "beforeSize": [
+      360,
+      812
+    ],
+    "afterSize": [
+      360,
+      816
+    ],
+    "beforeSHA256": "2a8f8a6069efaadc2bf22aaeb62124d079923263bd3b80dd55d2019472943f6c",
+    "afterSHA256": "bbe072e4ef9fd4826a79fad073d4afab10167397bf0daf9d32942a243dd8eb2b",
+    "reviewedOldAndNew": true,
+    "noUnexpectedOverflowOrMisalignment": true,
+    "captionContrastFixedBeforeAcceptance": true,
+    "reason": "32px inputs, left-aligned vertical translation/highlight/note fields, aligned Chrome commands card, existing site-scope second row; 812->816 viewport."
+  }
+]

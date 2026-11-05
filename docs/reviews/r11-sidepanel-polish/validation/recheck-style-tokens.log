@@ -1,0 +1,29 @@
+=== Web Assist Style Tokens Audit (WP8-A) ===
+
+[Font-Size] Raw distinct values: 8 (limit <= 8): PASS
+  Raw values: {"0":2,"16px":1,"13px":4,"11px":9,"inherit":2,"12px":4,"0.85em":1,"18px":2}
+
+[Border-Radius] Raw distinct values: 8 (limit <= 8): PASS
+  Raw values: {"0":45,"999px":5,"50%":8,"12px 12px 2px":1,"12px 12px 12px 2px":1,"inherit":5,"8px":1,"0 var(--wa-radius-md) var(--wa-radius-md) 0":1}
+
+[Z-Index] Raw distinct values: 6 (limit <= 6): PASS
+  Max z-index: 20 (limit <= 1000)
+  Raw values: {"0":1,"1":4,"2":5,"3":3,"6":1,"20":1}
+
+[Box-Shadow] Raw distinct values: 5 (limit <= 5): PASS
+  Raw values: {"0 0 0 1px rgb(255 255 255 / 0.5)":1,"0 0 6px rgb(34 197 94 / 0.5)":1,"0 0 0 3px var(--wa-settings-success-soft)":1,"0 1px 2px rgb(87 71 238 / 8%),\n    0 8px 24px rgb(87 71 238 / 8%)":1,"0 0 0 3px var(--wa-accent-soft, #ede9fe),\n    0 0 0 5px var(--wa-accent, #5747ee)":1}
+
+[Spacing] Token usage: 799 / 1560 (51.2%, limit >= 50%): PASS
+
+[Color Contrast (WCAG AA >= 4.5)]
+  --wa-success-ink on warning bg: 5.04:1 [PASS]
+  --wa-success-ink on paper: 5.25:1 [PASS]
+  --wa-error-ink on warning bg: 5.84:1 [PASS]
+  --wa-error-ink on paper: 6.08:1 [PASS]
+  --wa-warning-ink-strong on warning bg: 5.59:1 [PASS]
+  --wa-warning-ink-strong on paper: 5.82:1 [PASS]
+  dark --wa-success-ink on dark paper: 7.35:1 [PASS]
+  dark --wa-error-ink on dark paper: 6.00:1 [PASS]
+  dark --wa-warning-ink on dark paper: 9.68:1 [PASS]
+
+✅ Style tokens audit PASSED all acceptance criteria.

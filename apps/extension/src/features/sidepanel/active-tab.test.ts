@@ -10,8 +10,8 @@ function harness() {
   let activate: (info: { tabId: number; windowId: number }) => void = () => undefined;
   let update: (
     tabId: number,
-    change: { status?: string; title?: string; url?: string },
-    current: ReturnType<typeof tab>,
+    change: { status?: string; title?: string; url?: string; favIconUrl?: string },
+    current: ReturnType<typeof tab> & { favIconUrl?: string },
   ) => void = () => undefined;
   const query = vi.fn(
     () =>
@@ -49,6 +49,21 @@ function harness() {
 afterEach(() => vi.unstubAllGlobals());
 
 describe("chromeActiveTabSource", () => {
+  it("publishes a late favicon update only for the currently bound tab", async () => {
+    const browser = harness();
+    const seen: Array<FollowedTab | undefined> = [];
+    const stop = chromeActiveTabSource.follow((current) => seen.push(current));
+    await vi.waitFor(() => expect(browser.query).toHaveBeenCalledTimes(1));
+    browser.queries[0]?.([tab(1)]);
+    await vi.waitFor(() => expect(seen.at(-1)?.id).toBe(1));
+    const favicon = "https://example.test/favicon.ico";
+    browser.update(1, { favIconUrl: favicon }, { ...tab(1), favIconUrl: favicon });
+    expect(seen.at(-1)?.favIconUrl).toBe(favicon);
+    const count = seen.length;
+    browser.update(2, { favIconUrl: favicon }, { ...tab(2), favIconUrl: favicon });
+    expect(seen).toHaveLength(count);
+    stop();
+  });
   it("does not follow an older query after a later tab activation", async () => {
     const browser = harness();
     const seen: Array<FollowedTab | undefined> = [];

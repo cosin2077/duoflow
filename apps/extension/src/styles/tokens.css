@@ -1968,6 +1968,12 @@
   container-type: inline-size;
   overflow: hidden;
 }
+/* R11: the sidebar composer adds its own 12px side inset, so `inset-inline: 0` on the
+   slash menu hugs the form box and ends up wider than the input card. Match the card. */
+.wa-chat-shell.is-sidepanel .wa-composer .wa-slash {
+  inset-inline: var(--wa-md);
+  bottom: calc(100% + var(--wa-md) + 8px);
+}
 .wa-slash-list {
   display: grid;
   grid-template-columns: max-content minmax(0, 1fr);
@@ -3445,6 +3451,13 @@ label.wa-attach-button:focus-within {
   right: 0;
   left: 0;
   max-width: var(--wa-reading-width);
+}
+/* R11 gives the sidebar composer its own 12px side inset. Toasts must follow the card
+   instead of the slot, otherwise they sit 12px wider on each side than the input card. */
+.wa-chat-shell.is-sidepanel .wa-chat-composer-slot .wa-toast-placement-sidepanel {
+  right: var(--wa-md);
+  left: var(--wa-md);
+  max-width: none;
 }
 .wa-toast-placement-settings {
   position: absolute;

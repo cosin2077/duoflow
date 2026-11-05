@@ -1,5 +1,14 @@
+import type { Page } from "@playwright/test";
 import { expect, test } from "./fixtures/extension";
 import { stopExtensionWorkerWithoutNavigating } from "./fixtures/worker-lifecycle";
+
+async function expectApprovalTool(page: Page, name: string) {
+  const prompt = page.locator(".wa-approval-prompt:visible");
+  await expect(prompt).toBeVisible();
+  const tool = prompt.getByText(new RegExp(`工具：${name} ·`, "u"));
+  if (!(await tool.isVisible())) await prompt.getByText("技术信息", { exact: true }).click();
+  await expect(tool).toBeVisible();
+}
 
 function receipt(content: unknown): Record<string, unknown> {
   if (typeof content !== "string") return {};
@@ -169,10 +178,8 @@ test("expires SidePanel manager consent when its approving UI closes and keeps o
   };
   const panel = await extension.openExtensionPage("sidepanel.html");
   try {
-    await panel
-      .getByRole("navigation", { name: "Web Assist 导航" })
-      .getByRole("button", { name: "任务" })
-      .click();
+    await panel.getByRole("button", { name: "更多对话操作" }).click();
+    await panel.getByRole("menuitem", { name: "任务", exact: true }).click();
     await extension.page.getByRole("button", { name: "打开 Web Assist" }).click();
     const send = async (prompt: string) => {
       await extension.page.getByRole("combobox", { name: "给 Agent 的指令" }).fill(prompt);
@@ -181,9 +188,7 @@ test("expires SidePanel manager consent when its approving UI closes and keeps o
     await send("SIDE_MANAGER_A");
     await expect(panel.getByRole("button", { name: "本会话允许", exact: true })).toBeVisible();
     await panel.getByRole("button", { name: "本会话允许", exact: true }).click();
-    await expect(
-      panel.locator(".wa-approval-prompt").getByText("create_file", { exact: true }),
-    ).toBeVisible();
+    await expectApprovalTool(panel, "create_file");
     await expect(panel.getByRole("button", { name: "批准并继续", exact: true })).toBeVisible();
     await expect(panel.getByRole("button", { name: "本会话允许", exact: true })).toHaveCount(0);
     await panel.getByRole("button", { name: "批准并继续", exact: true }).click();
@@ -194,9 +199,7 @@ test("expires SidePanel manager consent when its approving UI closes and keeps o
       extension.page.getByRole("button", { name: "本会话允许", exact: true }),
     ).toBeVisible();
     await extension.page.getByRole("button", { name: "拒绝", exact: true }).click();
-    await expect(
-      extension.page.locator(".wa-approval-prompt").getByText("create_file", { exact: true }),
-    ).toBeVisible();
+    await expectApprovalTool(extension.page, "create_file");
     await expect(
       extension.page.getByRole("button", { name: "批准并继续", exact: true }),
     ).toBeVisible();
@@ -258,9 +261,7 @@ test("keeps managers separate and expires consent when Main switches away and ba
     await page.getByRole("button", { name: "打开 Web Assist" }).click();
     await send("MANAGER_SWITCH_A");
     await page.getByRole("button", { name: "本会话允许", exact: true }).click();
-    await expect(
-      page.locator(".wa-approval-prompt").getByText("manage_skills", { exact: true }),
-    ).toBeVisible();
+    await expectApprovalTool(page, "manage_skills");
     expect(
       (await extension.toolCalls("manage_skills")).every((call) => !call.approvalGrantId),
     ).toBe(true);
@@ -277,9 +278,7 @@ test("keeps managers separate and expires consent when Main switches away and ba
     await page.getByRole("button", { name: "工作台", exact: true }).click();
     await page.getByRole("menuitem", { name: `切换到 ${title}`, exact: true }).click();
     await send("MANAGER_SWITCH_B");
-    await expect(
-      page.locator(".wa-approval-prompt").getByText("manage_system_prompt", { exact: true }),
-    ).toBeVisible();
+    await expectApprovalTool(page, "manage_system_prompt");
     expect(
       (await extension.rpc<{ extensions: { systemPrompt?: string } }>("settings.get", {}))
         .extensions.systemPrompt,

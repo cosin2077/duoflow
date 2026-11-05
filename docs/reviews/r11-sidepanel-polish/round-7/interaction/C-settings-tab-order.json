@@ -1,0 +1,194 @@
+[
+  {
+    "tag": "BUTTON",
+    "name": "Agent 与安全",
+    "rect": {
+      "x": 73.359375,
+      "y": 48,
+      "width": 81.15625,
+      "height": 24,
+      "top": 48,
+      "right": 154.515625,
+      "bottom": 72,
+      "left": 73.359375
+    },
+    "outline": "rgb(79, 70, 229) solid 2px",
+    "shadow": "none"
+  },
+  {
+    "tag": "BUTTON",
+    "name": "交互",
+    "rect": {
+      "x": 158.515625,
+      "y": 48,
+      "width": 53.375,
+      "height": 24,
+      "top": 48,
+      "right": 211.890625,
+      "bottom": 72,
+      "left": 158.515625
+    },
+    "outline": "rgb(79, 70, 229) solid 2px",
+    "shadow": "none"
+  },
+  {
+    "tag": "BUTTON",
+    "name": "扩展",
+    "rect": {
+      "x": 215.890625,
+      "y": 48,
+      "width": 53.359375,
+      "height": 24,
+      "top": 48,
+      "right": 269.25,
+      "bottom": 72,
+      "left": 215.890625
+    },
+    "outline": "rgb(79, 70, 229) solid 2px",
+    "shadow": "none"
+  },
+  {
+    "tag": "BUTTON",
+    "name": "任务",
+    "rect": {
+      "x": 273.25,
+      "y": 48,
+      "width": 53.375,
+      "height": 24,
+      "top": 48,
+      "right": 326.625,
+      "bottom": 72,
+      "left": 273.25
+    },
+    "outline": "rgb(79, 70, 229) solid 2px",
+    "shadow": "none"
+  },
+  {
+    "tag": "BUTTON",
+    "name": "备份",
+    "rect": {
+      "x": 330.625,
+      "y": 48,
+      "width": 53.375,
+      "height": 24,
+      "top": 48,
+      "right": 384,
+      "bottom": 72,
+      "left": 330.625
+    },
+    "outline": "rgb(79, 70, 229) solid 2px",
+    "shadow": "none"
+  },
+  {
+    "tag": "BUTTON",
+    "name": "Provider 协议",
+    "rect": {
+      "x": 260.875,
+      "y": 187.296875,
+      "width": 119.125,
+      "height": 32,
+      "top": 187.296875,
+      "right": 380,
+      "bottom": 219.296875,
+      "left": 260.875
+    },
+    "outline": "rgb(79, 70, 229) solid 2px",
+    "shadow": "none"
+  },
+  {
+    "tag": "SUMMARY",
+    "name": "API Base说明",
+    "rect": {
+      "x": 84.015625,
+      "y": 239.796875,
+      "width": 16,
+      "height": 16,
+      "top": 239.796875,
+      "right": 100.015625,
+      "bottom": 255.796875,
+      "left": 84.015625
+    },
+    "outline": "rgb(79, 70, 229) solid 2px",
+    "shadow": "none"
+  },
+  {
+    "tag": "INPUT",
+    "name": "API Base",
+    "rect": {
+      "x": 108.015625,
+      "y": 231.796875,
+      "width": 239.984375,
+      "height": 32,
+      "top": 231.796875,
+      "right": 348,
+      "bottom": 263.796875,
+      "left": 108.015625
+    },
+    "outline": "rgb(24, 24, 27) none 0px",
+    "shadow": "rgba(87, 71, 238, 0.055) 0px 0px 0px 1.40484px"
+  },
+  {
+    "tag": "BUTTON",
+    "name": "此配置仅本站生效：API Base",
+    "rect": {
+      "x": 356,
+      "y": 231.796875,
+      "width": 16,
+      "height": 32,
+      "top": 231.796875,
+      "right": 372,
+      "bottom": 263.796875,
+      "left": 356
+    },
+    "outline": "rgb(79, 70, 229) solid 2px",
+    "shadow": "none"
+  },
+  {
+    "tag": "INPUT",
+    "name": "API Key",
+    "rect": {
+      "x": 136.203125,
+      "y": 276.796875,
+      "width": 161.78125,
+      "height": 32,
+      "top": 276.796875,
+      "right": 297.984375,
+      "bottom": 308.796875,
+      "left": 136.203125
+    },
+    "outline": "rgb(24, 24, 27) none 0px",
+    "shadow": "rgba(0, 0, 0, 0) 0px 0px 0px 0px"
+  },
+  {
+    "tag": "BUTTON",
+    "name": "显示 API Key",
+    "rect": {
+      "x": 261.984375,
+      "y": 280.796875,
+      "width": 32,
+      "height": 32,
+      "top": 280.796875,
+      "right": 293.984375,
+      "bottom": 312.796875,
+      "left": 261.984375
+    },
+    "outline": "rgb(79, 70, 229) solid 2px",
+    "shadow": "none"
+  },
+  {
+    "tag": "BUTTON",
+    "name": "此配置仅本站生效：API Key",
+    "rect": {
+      "x": 305.984375,
+      "y": 276.796875,
+      "width": 16,
+      "height": 32,
+      "top": 276.796875,
+      "right": 321.984375,
+      "bottom": 308.796875,
+      "left": 305.984375
+    },
+    "outline": "rgb(79, 70, 229) solid 2px",
+    "shadow": "none"
+  }
+]

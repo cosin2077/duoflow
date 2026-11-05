@@ -61,6 +61,7 @@ import { useConversationDraftState } from "./use-conversation-draft";
 import { WebAssistIcon } from "./WebAssistIcon";
 
 export interface ChatShellProps {
+  runStartedAt?: number | undefined;
   variant?: "page" | "sidepanel";
   targetChip?: ReactNode;
   messages: CanonicalMessage[];
@@ -351,6 +352,7 @@ function FollowCard({
 }
 
 export function ChatShell({
+  runStartedAt,
   variant = "page",
   targetChip,
   messages,
@@ -579,7 +581,7 @@ export function ChatShell({
       title="新建会话"
       onClick={onNewConversation}
     >
-      <WebAssistIcon name="plus" aria-hidden="true" />
+      <WebAssistIcon name="pen" strokeWidth={1.6} aria-hidden="true" />
     </SidePanelButton>
   );
   const headerActions = (
@@ -598,6 +600,7 @@ export function ChatShell({
       ) : null}
       {sidepanel ? newConversationButton : null}
       <ConversationMenu
+        sidepanel={sidepanel}
         triggerLabel={sidepanel ? "打开历史会话" : "工作台"}
         closeRequest={libraryCloseRequest}
         conversations={conversations}
@@ -654,7 +657,9 @@ export function ChatShell({
           <SidePanelButton type="button" aria-label="任务" title="任务" onClick={onOpenTasks}>
             <ListChecks aria-hidden="true" size={16} />
             任务
-            <span className="wa-r9-menu-count">{runningConversationCount}</span>
+            <span className="wa-r9-menu-count">
+              {runningConversationCount > 0 ? `${runningConversationCount} 运行中` : ""}
+            </span>
           </SidePanelButton>
         ) : null}
         {sidepanel && onOpenPageSource ? (
@@ -952,6 +957,20 @@ export function ChatShell({
         </div>
       ) : null}
       <MessageList
+        compact={sidepanel}
+        runStartedAt={runStartedAt}
+        footer={
+          sidepanel && pendingApproval && onResolveApproval ? (
+            <ApprovalPrompt
+              call={pendingApproval}
+              allowConversation={allowConversationApproval}
+              messages={messages}
+              error={approvalError}
+              onResolve={onResolveApproval}
+              compact
+            />
+          ) : undefined
+        }
         onUserInputChange={onUserInputChange}
         conversationKey={conversationId}
         messages={messages}
@@ -995,7 +1014,7 @@ export function ChatShell({
       />
       {/* R3-A/Q3: no separate "已停止" divider. Stop semantics live in the assistant trace chip
           (and RunList); when a stop happens before any output the composer simply re-enables. */}
-      {pendingApproval && onResolveApproval ? (
+      {!sidepanel && pendingApproval && onResolveApproval ? (
         <ApprovalPrompt
           call={pendingApproval}
           allowConversation={allowConversationApproval}
@@ -1139,13 +1158,11 @@ export function ChatShell({
             {draftView && !providerNotConfigured ? (
               <>
                 {sidepanel && targetChip ? (
-                  <div className="wa-r9-page-context">
-                    <span>当前页面</span>
-                    {targetChip}
-                  </div>
+                  <div className="wa-r9-page-context">{targetChip}</div>
                 ) : null}
                 <Composer
                   disabled={Boolean(editorDisabled)}
+                  variant={sidepanel ? "sidepanel" : "page"}
                   onLoadArtifact={onLoadArtifact}
                   permission={permission}
                   running={active.includes(status)}

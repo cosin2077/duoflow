@@ -3081,13 +3081,14 @@ describe("ChatShell", () => {
 
     expect(screen.getByText("从当前页面开始")).toBeVisible();
     expect(screen.getByRole("button", { name: "总结当前页" })).toBeVisible();
-    expect(screen.getByRole("button", { name: "提取要点" })).toBeVisible();
-    expect(screen.getByRole("button", { name: "解释页面" })).toBeVisible();
+    expect(screen.getByRole("button", { name: "帮我填写表单" })).toBeVisible();
+    expect(screen.getByRole("button", { name: "翻译成中文" })).toBeVisible();
+    expect(screen.getByRole("button", { name: "提取页面数据" })).toBeVisible();
 
-    await user.click(screen.getByRole("button", { name: "提取要点" }));
+    await user.click(screen.getByRole("button", { name: "提取页面数据" }));
 
     expect(await screen.findByRole("combobox", { name: "给 Agent 的指令" })).toHaveValue(
-      "提取当前页面的关键要点",
+      "提取页面数据",
     );
   });
 
@@ -3620,5 +3621,7 @@ it("keeps native sidepanel chrome compact and cleans the title", async () => {
   expect(screen.queryByRole("button", { name: "打开设置" })).toBeNull();
   expect(container.querySelector(".wa-action-inline")).toBeNull();
   await userEvent.setup().click(screen.getByRole("button", { name: "更多对话操作" }));
+  expect(screen.queryByRole("menuitem", { name: "导出会话为 Markdown" })).not.toBeInTheDocument();
+  await userEvent.setup().click(screen.getByRole("menuitem", { name: "更多操作" }));
   expect(screen.getByRole("menuitem", { name: "导出会话为 Markdown" })).toBeVisible();
 });
