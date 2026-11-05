@@ -5,6 +5,7 @@
 /* Literal mock colors. Do not alias these to --wa-paper: .wa-settings-view
    already sets --wa-paper from --wa-settings-surface, so an alias cycles. */
 .wa-settings-sidepanel {
+  --wa-surface: #fff;
   --wa-settings-bg: #fff;
   --wa-settings-surface: #fff;
   --wa-settings-surface-soft: #f7f7f8;
@@ -36,6 +37,7 @@
 
 @media (prefers-color-scheme: dark) {
   .wa-settings-sidepanel {
+    --wa-surface: #161618;
     --wa-settings-bg: #161618;
     --wa-settings-surface: #161618;
     --wa-settings-surface-soft: #1f1f22;
@@ -404,15 +406,19 @@
 }
 
 .wa-settings-sidepanel .wa-r11-quick-row > span {
-  flex: 1;
+  flex: 0 0 auto;
+  min-width: 2em;
+  white-space: nowrap;
   color: var(--wa-ink);
   font-size: var(--wa-font-sm);
   text-align: left;
 }
 
 .wa-settings-sidepanel .wa-r11-quick-row > .wa-input-f {
-  flex: 0 1 auto;
-  width: auto;
+  flex: 0 1 calc(var(--wa-2xl) * 5);
+  width: 60%;
+  max-width: calc(var(--wa-2xl) * 5);
+  margin-left: auto;
   text-align: left;
 }
 
@@ -436,13 +442,14 @@
   border-radius: var(--wa-radius-md);
 }
 .wa-settings-view.wa-settings-sidepanel .wa-provider-form .wa-set-field > input {
-  flex: 0 1 var(--wa-settings-field-width, 200px);
-  width: var(--wa-settings-field-width, 200px);
+  flex: 0 1 var(--wa-settings-field-width, calc(var(--wa-2xl) * 6 + var(--wa-sm)));
+  width: var(--wa-settings-field-width, calc(var(--wa-2xl) * 6 + var(--wa-sm)));
   max-width: 60%;
+  margin-left: auto;
 }
 .wa-settings-view.wa-settings-sidepanel .wa-set-body .wa-set-row {
   min-height: calc(var(--wa-2xl) + var(--wa-md));
-  padding: var(--wa-sm) var(--wa-md);
+  padding: var(--wa-space-6) var(--wa-md);
 }
 .wa-settings-view.wa-settings-sidepanel .wa-set-field-actions > .wa-site-toggle:disabled {
   display: none;

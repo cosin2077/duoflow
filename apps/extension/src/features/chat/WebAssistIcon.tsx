@@ -159,9 +159,7 @@ export function WebAssistIcon({ name, ...props }: WebAssistIconProps) {
           <line x1="4" y1="18" x2="20" y2="18" />
         </>
       ) : null}
-      {name === "pen" ? (
-        <path d="M12 20h9M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z" />
-      ) : null}
+      {name === "pen" ? <path d="M12 20h9M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z" /> : null}
       {name === "plus" ? (
         <>
           <line x1="12" y1="5" x2="12" y2="19" />
