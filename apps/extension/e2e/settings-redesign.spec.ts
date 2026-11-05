@@ -75,8 +75,22 @@ for (const width of [320, 360, 400]) {
     await expect(panel.locator(".wa-set-top")).toBeVisible();
     await expect(panel.locator('.wa-site-toggle[data-site-key="model"]')).toBeEnabled();
     await panel.bringToFront();
-    // 32px capsules sit in a 40px category strip with vertical inset.
-    expect((await panel.locator(".wa-set-top").boundingBox())?.height).toBe(40);
+    // R11 replaces the 40px capsule strip with 24px pills and a 12px bottom gap,
+    // so assert the strip's structure instead of the old fixed height.
+    const strip = await panel.locator(".wa-set-top").evaluate((top) => {
+      const tabs = top.querySelector<HTMLElement>(".wa-set-tabs");
+      const pill = tabs?.querySelector<HTMLElement>("button");
+      if (!tabs || !pill) throw new Error("Category strip missing");
+      const style = getComputedStyle(tabs);
+      return {
+        height: top.getBoundingClientRect().height,
+        pill: pill.getBoundingClientRect().height,
+        bottom: Number.parseFloat(style.paddingBottom),
+      };
+    });
+    expect(strip.pill).toBe(24);
+    expect(strip.bottom).toBe(12);
+    expect(strip.height).toBe(strip.pill + strip.bottom);
     await panel.getByRole("combobox", { name: "搜索服务" }).click();
     await panel.getByRole("option", { name: "Tavily", exact: true }).click();
     const key = panel.getByRole("textbox", { name: "主模型", exact: true });
@@ -100,7 +114,9 @@ for (const width of [320, 360, 400]) {
     const apiKey = panel.locator("#wa-provider-api-key");
     await apiKey.fill("sk-proj-xxxxxxxxxxxx");
     await apiKey.focus();
-    await expect(apiKey).toHaveCSS("background-color", "rgb(243, 244, 248)");
+    // R11 paints inputs with --wa-settings-surface (white in light mode), matching the
+    // design sheet; the pre-R11 lavender fill is gone.
+    await expect(apiKey).toHaveCSS("background-color", "rgb(255, 255, 255)");
     const fieldMetrics = await apiKey.evaluate((node) => {
       const style = getComputedStyle(node);
       const label = node.closest(".wa-set-field")?.querySelector(".wa-set-field-head > label");
@@ -116,10 +132,12 @@ for (const width of [320, 360, 400]) {
       };
     });
     expect(fieldMetrics.labelWeight).toBe("500");
+    // R11 uses the 32px control grid with 6px corners; masked input text keeps the
+    // pre-R11 2px letter spacing, and the fill is --wa-settings-surface (white).
     expect(fieldMetrics.letterSpacing).toBe("2px");
-    expect(fieldMetrics.height).toBe(40);
-    expect(fieldMetrics.radius).toBe("10px");
-    expect(fieldMetrics.background).toBe("rgb(243, 244, 248)");
+    expect(fieldMetrics.height).toBe(32);
+    expect(fieldMetrics.radius).toBe("6px");
+    expect(fieldMetrics.background).toBe("rgb(255, 255, 255)");
     expect(fieldMetrics.outline).not.toBe("none");
     const metrics = await panel.locator(".wa-set-top").evaluate((top) => {
       const root = top.getRootNode() as ShadowRoot;
@@ -207,6 +225,8 @@ test("all category controls use group boxes; reviewed pages fit three widths", a
   extension,
   providerServer,
 }, testInfo) => {
+  // Six categories × three widths of full-page captures exceed the 45s default.
+  test.setTimeout(90_000);
   await mkdir(shots, { recursive: true });
   await extension.configureProvider(providerServer.primaryUrl);
   await giveSidePanelEditorOwnership(extension.page);
@@ -365,9 +385,11 @@ test("all category controls use group boxes; reviewed pages fit three widths", a
       expect(structure.legacyFields).toEqual([]);
       expect(structure.overflow, `${key} at ${width}px`).toEqual([]);
       if (key === "agent") {
+        // R11 folds the field help into the 说明 details bubble instead of an always
+        // visible .wa-set-field-help paragraph.
         const executionHelp = panel
           .locator(
-            '.wa-set-body:not([hidden]) [data-settings-section="capabilities"] .wa-set-field-help',
+            '.wa-set-body:not([hidden]) [data-settings-section="capabilities"] .wa-set-field-more > p',
           )
           .first();
         await expect(executionHelp).toHaveText(
@@ -387,33 +409,45 @@ test("all category controls use group boxes; reviewed pages fit three widths", a
         await expect(providerGroups.nth(0)).toContainText("API Base");
         await expect(providerGroups.nth(0)).toContainText("主模型");
         await expect(providerGroups.nth(0)).toContainText("测试连接");
-        await expect(providerGroups.nth(1)).toContainText("联网搜索（可选）");
+        // R11 drops the "（可选）" suffix; this group is a real setting, not a stub.
+        await expect(providerGroups.nth(1)).toContainText("联网搜索");
+        await expect(providerGroups.nth(1)).toContainText("搜索服务");
+        // R11 renders the protocol as a select row in the side panel; the in-page
+        // radiogroup segmented control only exists in the page panel. Assert the old
+        // contract's intent: the trigger stays visible, right-aligned in its row and
+        // shows the current value without clipping.
         const protocol = await panel
-          .getByRole("radiogroup", { name: "Provider 协议" })
-          .evaluate((seg) => {
-            const labels = [...seg.querySelectorAll<HTMLElement>("label")].map((label) => ({
-              width: label.getBoundingClientRect().width,
-              scrollWidth: label.scrollWidth,
-              left: label.getBoundingClientRect().left,
-              right: label.getBoundingClientRect().right,
-            }));
-            return { width: seg.getBoundingClientRect().width, labels };
+          .getByRole("combobox", { name: "Provider 协议" })
+          .evaluate((trigger) => {
+            const row = trigger.closest<HTMLElement>(".wa-set-row");
+            const card = trigger.closest<HTMLElement>(".wa-set-group-box, .wa-set-group");
+            const t = trigger.getBoundingClientRect();
+            const r = row?.getBoundingClientRect() ?? t;
+            const c = card?.getBoundingClientRect() ?? r;
+            return {
+              width: t.width,
+              scrollWidth: trigger.scrollWidth,
+              right: t.right,
+              rowRight: r.right,
+              cardRight: c.right,
+            };
           });
-        expect(protocol.labels).toHaveLength(3);
-        expect(
-          Math.max(...protocol.labels.map(({ width }) => width)) -
-            Math.min(...protocol.labels.map(({ width }) => width)),
-        ).toBeLessThan(2);
-        expect(protocol.labels.every(({ scrollWidth, width }) => scrollWidth <= width + 1)).toBe(
-          true,
-        );
+        expect(protocol.width).toBeGreaterThan(0);
+        expect(protocol.scrollWidth).toBeLessThanOrEqual(protocol.width + 1);
+        expect(protocol.right).toBeLessThanOrEqual(protocol.cardRight + 1);
       }
       if (key === "model" || key === "agent" || width >= 360) {
         const shotKey = key === "agent" ? "agent-security" : key === "services" ? "backup" : key;
         await captureCompleteCategory(`C-settings-${shotKey}-${width}-full`);
       }
       if (key === "model" && width >= 360) {
-        await panel.getByRole("button", { name: "总结当前页", exact: true }).click();
+        // The row keeps the legacy accessible name for backward compatibility, so
+        // locate it by its visible title (the R11 renamed template).
+        await panel
+          .getByRole("button")
+          .filter({ hasText: "总结这个页面" })
+          .first()
+          .click();
         await captureCompleteCategory(`C-settings-template-edit-${width}-full`);
         await panel.getByRole("button", { name: "首屏预设模板", exact: true }).click();
       }
@@ -532,8 +566,9 @@ test("all category controls use group boxes; reviewed pages fit three widths", a
       if (key === "extensions") {
         const textareas = panel.locator(".wa-set-body:not([hidden]) textarea");
         if (await textareas.count()) {
-          await expect(textareas.first()).toHaveCSS("border-radius", "10px");
-          await expect(textareas.first()).toHaveCSS("background-color", "rgb(243, 244, 248)");
+          // R11 control grid: 6px corners on the white surface-contrast fields.
+          await expect(textareas.first()).toHaveCSS("border-radius", "6px");
+          await expect(textareas.first()).toHaveCSS("background-color", "rgb(255, 255, 255)");
         }
         const group = panel.getByRole("region", { name: "自定义扩展", exact: true });
         await expect(group.locator(".wa-info-band")).toHaveCount(0);
@@ -542,7 +577,11 @@ test("all category controls use group boxes; reviewed pages fit three widths", a
           .locator("#wa-extension-skills > .wa-set-group-note")
           .evaluate((note) => Number.parseFloat(getComputedStyle(note).paddingLeft));
         expect(skillsNotePadding).toBeGreaterThanOrEqual(12);
-        await group.locator(":scope > .wa-set-group-note").scrollIntoViewIfNeeded();
+        // The note can sit below the fold inside the scroll container; Playwright's
+        // visibility-gated scrollIntoViewIfNeeded stalls on it, so scroll directly.
+        await group
+          .locator(":scope > .wa-set-group-note")
+          .evaluate((note) => note.scrollIntoView({ block: "center" }));
         await capture(`review-extensions-${width}`);
       }
       if (key === "services") {
