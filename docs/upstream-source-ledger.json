@@ -206,14 +206,38 @@
       "endLine": 263,
       "sourceSha256": "7069df890c59f9ef51b81dec576e241b9300291760be955b085e00bcf46c553c",
       "domain": "metadata/bootstrap",
-      "status": "unreviewed",
-      "upstreamSymbols": [],
-      "extensionPaths": [],
-      "testPaths": [],
+      "status": "native-upgrade-verified",
+      "upstreamSymbols": [
+        "disableServiceWorkerForHosts",
+        "unregisterAll",
+        "hasReloadGuard",
+        "setReloadGuard",
+        "clearReloadGuard",
+        "toTrustedHTML"
+      ],
+      "extensionPaths": [
+        "apps/extension/wxt.config.ts",
+        "apps/extension/entrypoints/content.content/index.ts",
+        "apps/extension/entrypoints/frame.content.ts",
+        "apps/extension/src/content/mount-page-shell.tsx",
+        "apps/extension/src/content/runtime.ts",
+        "apps/extension/src/features/enhanced-control/user-scripts.ts",
+        "apps/extension/src/features/tools/registry.ts",
+        "apps/extension/src/features/agent/browser-runtime-tools.ts",
+        "apps/extension/src/features/server/client.ts"
+      ],
+      "testPaths": [
+        "apps/extension/tests/manifest.test.ts",
+        "apps/extension/e2e/host-bootstrap.spec.ts",
+        "apps/extension/e2e/enhanced-control.spec.ts",
+        "apps/extension/e2e/development-build.spec.ts",
+        "apps/extension/src/features/enhanced-control/user-scripts.test.ts",
+        "apps/extension/src/features/sidepanel/SidePanelChat.test.tsx"
+      ],
       "visualStates": [],
       "serverLinks": [],
-      "nativeUpgrade": null,
-      "reviewNotes": ""
+      "nativeUpgrade": "Tampermonkey header contract is expressed through the MV3 manifest and native Chrome APIs: document_start content bootstrap, <all_urls> host access, manifest permissions, local extension icons replacing the embedded @icon, and the pinned html2canvas-pro resource is bundled under public/vendor; namespace is replaced by Chrome's extension identity and the native description is product-facing. file:// still requires Chrome's user-controlled file access toggle. GM APIs are not exposed as a universal compatibility layer: MAIN world access is separately approved through UserScriptExecutor, network/Server/file/download/cookie/notification/storage operations use scoped native services. The legacy x.com/grok.com ServiceWorker patch is not carried forward because extension networking does not depend on mutating page ServiceWorkerContainer; native E2E confirms the shell remains available while the page is ServiceWorker-controlled. Native content scripts run in an isolated world and create no page Trusted Types policy; E2E verifies the shell under enforced Trusted Types without creating the page default policy. The page shell remains top-frame; a separate all-frame executor supports native iframe operations, expanding on upstream @noframes behavior.",
+      "reviewNotes": "Fixed upstream 7ad6548 lines 1..263, SHA-256=7069df890c59f9ef51b81dec576e241b9300291760be955b085e00bcf46c553c. Declared bootstrap symbols are disableServiceWorkerForHosts plus its unregister/reload-guard helpers and toTrustedHTML. Native evidence: WXT manifest 3/3 tests; host-bootstrap dev MV3 E2E 2/2 (page shell stays available on a ServiceWorker-controlled page; under enforced Trusted Types, the shell mounts without a page defaultPolicy and page.execute/addHtml inserts a DOM node); extension typecheck passes. The legacy ServiceWorker workaround and page Trusted Types identity policy are intentionally omitted because MV3 content code is isolated and extension network requests do not depend on page SW/CSP mutation. Native manifest uses <all_urls> and Chrome permissions; file URLs still depend on the user's Chrome allow-file-access setting. GM_* grants map to native services and explicit approvals, not a compatibility API. Antigravity/Gemini 3.8 Flash High performed an independent read-only review of the full region and final test delta; no blocking findings. Browser evidence is the local pnpm dev build and isolated fixture only, with no real user profile or external-site claim."
     },
     {
       "file": "client",
