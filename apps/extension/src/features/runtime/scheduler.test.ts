@@ -136,6 +136,44 @@ describe("RuntimeScheduler", () => {
     });
   });
 
+  it("lets a restarted worker reclaim a due task only after the abandoned claim expires", async () => {
+    const { repository, alarms, execute, setNow } = setup();
+    await repository.put(task());
+    const abandoned = await repository.claimDue("task-1", "worker-before-crash", 10_000, 1_000);
+    expect(abandoned?.claim).toMatchObject({ owner: "worker-before-crash", expiresAt: 11_000 });
+
+    const restarted = new RuntimeScheduler({
+      repository,
+      alarms,
+      execute,
+      owner: "worker-after-restart",
+      now: () => 10_999,
+      claimTtlMs: 1_000,
+    });
+    await restarted.start();
+    await restarted.handleAlarm(RUNTIME_TASK_ALARM);
+    expect(execute).not.toHaveBeenCalled();
+
+    setNow(11_001);
+    const recovered = new RuntimeScheduler({
+      repository,
+      alarms,
+      execute,
+      owner: "worker-after-claim-expiry",
+      now: () => 11_001,
+      claimTtlMs: 1_000,
+    });
+    await recovered.start();
+    await recovered.handleAlarm(RUNTIME_TASK_ALARM);
+
+    expect(execute).toHaveBeenCalledOnce();
+    await expect(repository.get("task-1")).resolves.toMatchObject({
+      enabled: false,
+      claim: undefined,
+      lastStatus: "completed",
+    });
+  });
+
   it("starts due tasks from different conversations without global serialization", async () => {
     const { repository, scheduler, execute } = setup();
     execute.mockImplementation(async () => {

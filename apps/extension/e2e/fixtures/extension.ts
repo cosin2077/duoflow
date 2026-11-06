@@ -131,7 +131,7 @@ export interface ExtensionHarness {
   nativeCall<T = unknown>(method: string, params: unknown): Promise<T>;
   installCompanion(): Promise<NativeCompanionFixture>;
   reload(): Promise<void>;
-  computerBinding(): Promise<{ profile: string; browserPid: number; targetId: string }>;
+  computerBinding(page?: Page): Promise<{ profile: string; browserPid: number; targetId: string }>;
 }
 
 interface TestFixtures {
@@ -861,9 +861,9 @@ export const test = base.extend<TestFixtures & TestOptions, WorkerFixtures>({
           }
         }
       },
-      async computerBinding() {
+      async computerBinding(targetPage = page) {
         const browserPid = await chromiumPidForProfile(profile);
-        const session = await context.newCDPSession(page);
+        const session = await context.newCDPSession(targetPage);
         try {
           const result = await session.send("Target.getTargetInfo");
           return { profile, browserPid, targetId: result.targetInfo.targetId };
