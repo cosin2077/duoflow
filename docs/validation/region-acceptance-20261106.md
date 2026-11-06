@@ -4,9 +4,9 @@
 
 ## 真实进度和完成标准
 
-本轮开始重新读取机器账本：39 文件、92 区域、82,351 行；Client **43 unreviewed + 10 mapped = 53 未完成**，console-capture 已为 native-upgrade-verified；Server 35 source-verified + 2 native-upgrade-verified + 1 unreviewed（server-module-branding-logo）。机器门禁总计54未完成；53是Client口径。此后 magnet-search、verification-tools、result-timeout、metadata-bootstrap、constants-shared-state、trajectory-recorder 与 multi-session-runtime 已收口；当前Client剩余37 unreviewed + 9 mapped = 46，机器门禁剩余47（含1个Server Logo）。
+本轮开始重新读取机器账本：39 文件、92 区域、82,351 行；Client **43 unreviewed + 10 mapped = 53 未完成**，console-capture 已为 native-upgrade-verified；Server 35 source-verified + 2 native-upgrade-verified + 1 unreviewed（server-module-branding-logo）。机器门禁总计54未完成；53是Client口径。此后 magnet-search、verification-tools、result-timeout、metadata-bootstrap、constants-shared-state、trajectory-recorder、multi-session-runtime 与 config-storage 已收口；当前Client剩余36 unreviewed + 9 mapped = 45，机器门禁剩余46（含1个Server Logo）。
 
-result-timeout已按固定完整源码块、分支行为、正常/失败/取消/Worker重载恢复、开发构建E2E、差异记录及独立复核完成整区验收。当前其余46个未完成Client区域保持原状态，其中37个unreviewed、9个mapped。
+result-timeout与config-storage均已按固定源码块、分支行为、正常/失败/取消/Worker重载恢复、开发构建E2E、差异记录及独立复核完成整区验收。当前仍有45个未完成Client区域，其中36个unreviewed、9个mapped。
 
 完成一个区域必须满足：固定源码整块和hash、全部可执行符号/分支对应、正常/失败/取消与恢复的实际断言、适用的当前浏览器证据、原生差异及外部条件明确，并经独立复核。只有文件路径或测试数量不算验收。一个源码块可能含不同业务，例如 mouse-activity 的后半块实际上是选区浮条恢复；不能按标题遗漏。
 
@@ -18,12 +18,23 @@ result-timeout已按固定完整源码块、分支行为、正常/失败/取消/
 | constants-shared-state 603行 | 对照共享默认值、文档实例/标题、可取消等待、Run 持久化收尾/租约恢复、上下文校准与溢出恢复、LLM header 安全、归档/模板设置及旧页面状态裁剪。 | 对应 Zod 契约、CanonicalMessage 上下文投影、DocumentIdentity、IndexedDB Draft、ConversationLeaseCoordinator 等分层原生实现。用例补齐租约验证失败跳过写入、存储错误不 flush/release、abortableDelay 预取消与计时器清理、子代理 32/33 fileRef 边界；上下文过期提示只作用于被裁掉中间轮次后的旧成功页面状态，并保持为 untrusted envelope。`pnpm dev` `.output/chrome-mv3-dev` E2E验证reload轮换documentId、旧RPC返回STALE_TARGET，以及真实BFCache前后documentId相同并恢复网络历史。Antigravity独立最终只读复核未发现阻塞；状态`native-upgrade-verified`。标题12 vs15、模板4 vs3、fileRef 32 vs8、BFCache ID策略和IndexedDB草稿容量均记录为Native边界。 |
 | trajectory-recorder 1530行 | 对照轨迹脱敏/分片、实际请求输入引用、浏览器观察owner、生命周期flush、持久化事务/租约、容量回收、失败退避恢复、导出与后台短效会话隔离。 | 轨迹/观测/codec/设置单测181/181；当前worktree production build 上 `e2e/trajectory.spec.ts` 8/8，覆盖ZIP导出与Node离线展开、最新请求/图像资产、失败模型请求、HTTP/WS/SSE和owner隔离；`pnpm dev` build上其余7/7通过。Worker-stop用例在WXT HMR会触发宿主页reload，因此同一当前源码fresh production build验收；StrictMode提前关闭IndexedDB的问题已修复，dev管理/ZIP导出E2E通过。Antigravity最终独立只读复核未发现阻塞；状态`native-upgrade-verified`。 |
 | multi-session-runtime 2109行 | 对照事件总线、监控、调度器认领、会话状态/用量、Agent状态快照、草稿、任务错误与消息队列。 | 固定上游块 hash 已校验；相关单测 25 文件、523 项通过，extension/contracts/agent-core typecheck 均通过。`pnpm dev` 生成 `.output/chrome-mv3-dev` 后，MV3 E2E 覆盖 Worker 重启、原目标不可用转 blocked、新标签页同 URL 恢复并命中，以及侧栏队列编辑/排序/停止后继续。补充了目标重连与过期调度claim接管测试；Antigravity静态映射和最终异质只读复核无阻塞。事件回调超时、自动重放与监控缺页轮询等Native边界见下文；状态`native-upgrade-verified`。 |
+| config-storage 5190行 | 对照配置与Memory、FileSystem版本/读取/搜索、Archive分块/并发/恢复及AgentStorage。 | 22个Extension测试文件238项、4个Server测试文件21项、全workspace typecheck通过。`pnpm dev`加载`.output/chrome-mv3-dev`的Archive E2E 1/1通过。补齐FileSystem read/search的`maxOutputTokens`投影上限、FileSystem操作回执和AgentStorage远端CAS回滚；启动恢复可重试且拒绝覆盖第三方改动。Server 0.23不提供`agent_home_v1`，该Client provider按能力检查失败关闭；Google Drive未使用真实账号。Paseo Grok只读终审确认修复后无新增阻塞；状态`native-upgrade-verified`。 |
 | magnet-search 124行 | 首批补完目标表/token/页面取消缺陷；续批接通background配置→ServerClient→安全网关/受控索引，处理status/truncated，transport两次有限重试，Server断连取消贯穿DNS和Node HTTP。 | 固定上游三站差分、真实Server/Auth HTTP、受控索引的错误/恢复、dev实际扩展E2E均通过；Claude独立复核同意按此原生边界关闭。公网站点当前可用性不承诺；状态native-upgrade-verified。 |
 | verification-tools 115行 | 先失败后通过：保留静态/runtime错误并分别报告visualError/cleanupError；预取消不派发，晚到preview不截图/落盘，仍清理预览与租约。修复production sender滚动RPC的在途取消；沙箱滚动即时执行、关闭smooth/snap并回传实际偏移，裁剪和拼接用实际坐标。 | 已完成整区验收并经独立复核；native-upgrade-verified。静态实现复刻上游对parsererror元素的结论性失败，另有parse5恢复性警告和javascript: URL安全错误；视觉输出为分段PNG Artifact，单边最多16384px、总面积8M像素、最多256段；没有PNG编码字节上限，和上游受字符数约束的JPEG data URL不同。超出分段上限会保留原报告并给出visualError。 |
 | result-timeout 200行 | 修复下载读取取消竞态和交付后误取消Chrome下载；改用字节偏移识别WebP/AVIF；清理成功解读后冗余基础截图；恢复路径保留结构化失败回执；尾随runtime上下文仍投影本轮截图。 | 已完成整区验收并经三轮独立复核；native-upgrade-verified。直接与brokered普通脚本结果均受200k字符限制；覆盖模型180/600s期限、2s清理余量、高清图解读失败矩阵及Server fail-closed元数据。最新dev E2E验证真实Chrome下载暂停、Worker重载后保持、取消后interrupted且Agent诚实保留completionUnknown；503不创建下载项。 |
 | usage 119行 | 确认旧task parity固定0.76.8且只测区域外的辅助函数；当前usage-counters oracle的task为空、校准被stub，不能作为整区证明。现有有效局部证据保留。 | 当前pin下recordAgentTurn的任务/校准完整矩阵，unknown/partial统计UI与details焦点，取消后继续、pending重启、收到usage后流失败的计量；保持mapped。 |
 
 原生差异：magnet不向模型回传raw HTML/href，未知size与空magnet省略；单引号token/URL编码为额外支持；使用Server执行逐跳DNS/IP保护，未复制GM跨域与重试实现；取消传给dispatcher而非返回部分成功。waLog只为上游console参数构造器，不是原生产品能力。verify工具使用valid/errors和Artifact引用，不能宣称与上游所有字段完全一致。
+
+### config-storage 增量验收
+
+固定Client上游为`7ad6548e6678b47423d71118936c59d99dd37b89`的`4506..9695`行，共5190行，块SHA-256=`71fbe56620313ee538c5dc031f7df124eca0fb9fa5e9aed6848148976828ad8e`。账本登记157个区域顶层声明，覆盖GM配置/脱敏投影、Memory压缩、FileSystem、Archive传输与恢复、AgentStorage。Memory的4000字符作用域/输入、30秒启动、15秒流空闲、2000-token、500字符摘要值与固定上游一致；原生改用具revision的Dexie记录。设置迁移到`chrome.storage.local`可信上下文和串行snapshot写入，保留provider secret投影。FileSystem使用256KiB分块、不可变版本、租约/CAS和64/128MiB工作区/来源配额；工具公开的`maxOutputTokens`现对read和search完整JSON输出生效，search分页从首个未交付命中恢复，覆盖无重复/无跳项与单命中无法装入时失败。
+
+归档恢复前先把Portable Backup、页面自动化、FileSystem旧字节/操作回执和被覆盖的远端AgentStorage文件基线写入`restoreSnapshots.pending`。Worker启动后回滚本地数据库，再按etag/CAS恢复远端：当前值已经回到基线时跳过，仍是本次导入值时恢复或删除，检测到第三方改动则拒绝覆盖并保留pending claim供重试。测试模拟远端写入后Worker中断，并验证远端旧文件、FileSystem内容/操作回执和页面规则恢复；FileSystem补偿失败时仍继续尝试其他独立补偿。
+
+明确边界：原生不复制上游单个GM值4MiB门禁，使用Chrome storage/IndexedDB配额；FileSystem也没有上游跨模型轮次共享read预算和投影缩减重试，当前以read/search逐调用token与字节上限保护模型上下文。固定Server 0.23不声明`agent_home_v1`且没有`/storage`路由，Server AgentStorage adapter按capability fail-closed；Drive只做adapter级验证，未使用真实Google登录或网络服务。
+
+验证结果：22个Extension测试文件238项通过；4个Server测试文件21项通过；全workspace typecheck通过。`pnpm dev --host 127.0.0.1 --port 54230`生成的`.output/chrome-mv3-dev`通过`e2e/archive.spec.ts` 1/1，覆盖Server归档上传/列表、Worker reload和设置恢复；使用隔离Playwright profile，profile清理且runner已释放。Paseo Grok Build（agent `8a958f90-db3a-425a-9578-4f4beb80d7a0`，复核回执报告`grok-4.6`）以`2b3b243`为基点只读复核，先指出search预算缺口；修复后增量复核确认游标和超小预算处理无新增阻塞。Reviewer未运行测试、浏览器或网络；运行证据均由主线程取得。
 
 ### metadata-bootstrap 增量复核
 
@@ -94,7 +105,7 @@ Agent状态记事本按不可信上下文有界投影，XML特殊字符转义并
 | multi-session单测 | 25个定向单测文件、523/523通过；覆盖runtime event/lifecycle、monitor、scheduler/plugins、workflow/queue/recovery、draft与状态投影 |
 | multi-session类型/lint | extension、contracts、agent-core typecheck通过；`git diff --check`通过；Biome无error，保留`r4c-queue.spec.ts`中原有1条`noNonNullAssertion` warning |
 | multi-session真实MV3 dev E2E | `pnpm dev --host 127.0.0.1 --port 54230`输出 `.output/chrome-mv3-dev`；显式用`WEB_ASSIST_E2E_EXTENSION_PATH`加载。`monitor.spec.ts` 1/1、`r4c-queue.spec.ts` 1/1通过，使用隔离Playwright profile及本地fixture |
-| 上游输入 | 先前`pnpm audit:upstream`无warnings、`pnpm audit:repo`凭据审计通过；本轮`pnpm audit:source-ledger:progress`通过，固定行覆盖率100%。严格完整检查仍应因剩余46个Client区域和1个Server Logo失败，门禁定义未修改 |
+| 上游输入 | 先前`pnpm audit:upstream`无warnings、`pnpm audit:repo`凭据审计通过；本轮`pnpm audit:source-ledger:progress`通过，固定行覆盖率100%。严格完整检查仍应因剩余45个Client区域和1个Server Logo失败，门禁定义未修改 |
 
 首轮完整扩展回归3527过/1失败，323文件、3528测试，426秒。失败在SidePanelChat.test.tsx:370：新消息已显示，但目标按钮依赖的draftView仍未就绪，测试立即getByRole查找失败。原条件改为await findByRole等待目标按钮（名称、Tab 2描述及返回原会话的检查均未放宽），未改侧栏产品代码。原始失败和候选/基线单独62/62均保留；release补修及等待修订后，最终全量323文件3529项全部通过。
 
@@ -135,7 +146,7 @@ Agent状态记事本按不可信上下文有界投影，XML特殊字符转义并
 
 独立只读复核：[verification-tools复核](../reviews/verification-tools-review-20261106.md)。
 
-当前Client账本：37 unreviewed、9 mapped、8 native-upgrade-verified，共54个区域；其中46个Client区域仍未完成。Server另有1个unreviewed Logo，机器门禁剩余47。其他Client区域按下方队列顺序继续。本表保留原53个待验收区域（含已完成行），不会从范围清单中删去已收口项目。
+当前Client账本：36 unreviewed、9 mapped、9 native-upgrade-verified，共54个区域；其中45个待验收Client区域仍未完成。Server另有1个unreviewed Logo，机器门禁剩余46。其他Client区域按下方队列顺序继续。本表保留原53个待验收区域（含已完成行），不会从范围清单中删去已收口项目。
 
 ## 后续队列（完整53个Client区域，无遗漏）
 
@@ -156,7 +167,7 @@ Agent状态记事本按不可信上下文有界投影，XML特殊字符转义并
 | C 运行与持久状态 | `metadata-bootstrap` | native-upgrade-verified | 1–263 | 完整符号映射；并发、取消、Worker重启、持久化失败与不重放写入 |
 | C 运行与持久状态 | `constants-shared-state` | native-upgrade-verified | 264–866 | 完整符号映射；并发、取消、Worker重启、持久化失败与不重放写入 |
 | C 运行与持久状态 | `multi-session-runtime` | native-upgrade-verified | 2397–4505 | 事件/监控/调度/队列/草稿/状态投影均有行为与失败恢复证据；差异见验收段 |
-| C 运行与持久状态 | `config-storage` | unreviewed | 4506–9695 | 完整符号映射；并发、取消、Worker重启、持久化失败与不重放写入 |
+| C 运行与持久状态 | `config-storage` | native-upgrade-verified | 4506–9695 | 配置/Memory/FileSystem/Archive/AgentStorage及恢复证据见上文；GM配额、共享轮次预算、Server Agent Home与Drive账号边界已记录 |
 | C 运行与持久状态 | `long-running-state-tools` | unreviewed | 10976–17675 | 完整符号映射；并发、取消、Worker重启、持久化失败与不重放写入 |
 | C 运行与持久状态 | `tool-execution-boundary` | unreviewed | 34631–37305 | 完整符号映射；并发、取消、Worker重启、持久化失败与不重放写入 |
 | C 运行与持久状态 | `tool-registry` | unreviewed | 37816–38582 | 完整符号映射；并发、取消、Worker重启、持久化失败与不重放写入 |

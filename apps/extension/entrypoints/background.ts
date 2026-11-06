@@ -140,6 +140,7 @@ import { registerArtifactRoutes } from "../src/features/artifacts/routes";
 import { ArtifactService } from "../src/features/artifacts/service";
 import { createToolResultNormalizer } from "../src/features/artifacts/tool-result";
 import { registerArchiveRoutes } from "../src/features/backup/archive-routes";
+import { restoreExtensionArchiveSideEffects } from "../src/features/backup/extension-archive";
 import { createRestoreRecovery } from "../src/features/backup/recovery";
 import { createServerArchiveService } from "../src/features/backup/server-archive-service";
 import { classifyChromeTarget } from "../src/features/browser-control/controller";
@@ -789,8 +790,37 @@ export default defineBackground(() => {
     appsJournal,
     "extension-local",
   );
+  const restoreFileSystem = new FileSystemService(database);
+  const archiveRuntimeState = {
+    async loadPageAutomations() {
+      const stored = await chrome.storage.local.get(PAGE_AUTOMATION_STORAGE_KEY);
+      return Array.isArray(stored[PAGE_AUTOMATION_STORAGE_KEY])
+        ? stored[PAGE_AUTOMATION_STORAGE_KEY]
+        : [];
+    },
+    async savePageAutomations(rules: unknown[]) {
+      await chrome.storage.local.set({ [PAGE_AUTOMATION_STORAGE_KEY]: rules });
+    },
+    async loadLifecycleHooks() {
+      const stored = await chrome.storage.local.get(LIFECYCLE_HOOK_STORAGE_KEY);
+      return Array.isArray(stored[LIFECYCLE_HOOK_STORAGE_KEY])
+        ? stored[LIFECYCLE_HOOK_STORAGE_KEY]
+        : [];
+    },
+  };
+  let resolveAgentStorageReady!: (service: AgentStorageService) => void;
+  const agentStorageReady = new Promise<AgentStorageService>((resolve) => {
+    resolveAgentStorageReady = resolve;
+  });
+  let agentStorage: AgentStorageService;
   const restoreRecovery = createRestoreRecovery(database, settings, {
     warn: (message) => console.warn("[web-assist] Pending restore recovery failed", { message }),
+    restoreArchiveSideEffects: (snapshot) =>
+      restoreExtensionArchiveSideEffects(database, snapshot, {
+        fileSystem: restoreFileSystem,
+        runtimeState: archiveRuntimeState,
+        agentStorage: agentStorageReady,
+      }),
   });
   const supervisor = restoreRecovery.recoverOnStartup().then(() =>
     AgentSupervisor.open(database, {
@@ -822,25 +852,7 @@ export default defineBackground(() => {
     if (!profile) throw domainError("INVALID_CONFIGURATION", "The provider profile does not exist");
     return profile;
   };
-  let agentStorage: AgentStorageService;
   let fileSystem: FileSystemService | undefined;
-  const archiveRuntimeState = {
-    async loadPageAutomations() {
-      const stored = await chrome.storage.local.get(PAGE_AUTOMATION_STORAGE_KEY);
-      return Array.isArray(stored[PAGE_AUTOMATION_STORAGE_KEY])
-        ? stored[PAGE_AUTOMATION_STORAGE_KEY]
-        : [];
-    },
-    async savePageAutomations(rules: unknown[]) {
-      await chrome.storage.local.set({ [PAGE_AUTOMATION_STORAGE_KEY]: rules });
-    },
-    async loadLifecycleHooks() {
-      const stored = await chrome.storage.local.get(LIFECYCLE_HOOK_STORAGE_KEY);
-      return Array.isArray(stored[LIFECYCLE_HOOK_STORAGE_KEY])
-        ? stored[LIFECYCLE_HOOK_STORAGE_KEY]
-        : [];
-    },
-  };
   const drive = createChromeDriveBackupService(
     database,
     settings,
@@ -1111,6 +1123,7 @@ export default defineBackground(() => {
       },
     },
   );
+  resolveAgentStorageReady(agentStorage);
   const serverArchive = createServerArchiveService(
     database,
     settings,

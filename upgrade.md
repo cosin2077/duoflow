@@ -14,7 +14,8 @@
 - `constants-shared-state` 已验收为 `native-upgrade-verified`：覆盖可取消延时、Run 收尾/租约恢复、按模型校准预算、标题/模板/归档设置、子代理文件引用与旧页面快照投影。Native 会把上下文裁掉中间轮次后保留的旧成功页面状态标为过期，且 BFCache 恢复保留同一 Chrome document 身份；reload 与真实 BFCache E2E 均在 `pnpm dev` 生成目录通过。
 - `trajectory-recorder` 已验收为 `native-upgrade-verified`：脱敏前完整密钥扫描、content-addressed 请求输入、IndexedDB事务/配额逐出/退避恢复、owner绑定网络与DOM观测、Node离线展开器和短效会话隔离均有覆盖。配额满时优先逐出最旧已结束trace，保护活跃记录；容量释放且退避到期后可恢复。Options StrictMode 的 recorder dispose 已修复。dev build 其余7/7、current-worktree production build E2E 8/8；Worker-stop/no-navigation受WXT dev HMR整页reload影响，在fresh production build验证。Native默认关闭请求/全文记录，与上游默认开启请求记录不同。
 - `multi-session-runtime` 已验收为 `native-upgrade-verified`：持久事件、监控新document重连、调度claim过期恢复、队列/草稿/错误状态均按会话ID隔离。`pnpm dev` 当前生成目录的MV3 E2E覆盖Worker reload、目标缺失后重连和侧栏队列停止后继续；通用事件listener超时与自动重放差异已记录。
-- 在隔离Playwright profile通过 `pnpm dev` 加载当前 `.output/chrome-mv3-dev`，真实扩展设置连接本地Server并搜索受控索引，复验502、截断、私网重定向拒绝和恢复。verification-tools的长页smooth/snap和2D像素拼接也在dev E2E通过。上游用JPEG data URL并设字符预算；原生以分段PNG Artifact限制16384px单边、8M像素、256段，但未设PNG编码字节上限。剩余46个未完成Client区、截图及公网可用性边界见[续批记录](docs/validation/region-acceptance-20261106.md)。
+- `config-storage` 已验收为 `native-upgrade-verified`：设置与Memory迁移到Chrome storage/Dexie，FileSystem的read/search落实token/字节分页上限，Archive恢复持久化本地和远端AgentStorage回滚并在Worker启动重试。Pinned Server未提供`agent_home_v1`；GM单值4MiB上限、跨工具轮次共享读取预算与真实Google账号均作为边界记录。
+- 在隔离Playwright profile通过 `pnpm dev` 加载当前 `.output/chrome-mv3-dev`，真实扩展设置连接本地Server并搜索受控索引，复验502、截断、私网重定向拒绝和恢复。verification-tools的长页smooth/snap和2D像素拼接也在dev E2E通过。上游用JPEG data URL并设字符预算；原生以分段PNG Artifact限制16384px单边、8M像素、256段，但未设PNG编码字节上限。剩余45个未完成Client区、截图及公网可用性边界见[续批记录](docs/validation/region-acceptance-20261106.md)。
 
 ## CR 归档与工具边界
 
