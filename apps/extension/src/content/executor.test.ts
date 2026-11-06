@@ -388,7 +388,7 @@ describe("ContentPageExecutor", () => {
     expect(snapshot.truncated).toBe(true);
   });
 
-  it("bounds the serialized snapshot size and keeps the index map consistent", () => {
+  it("bounds the serialized snapshot size and keeps the index map consistent", async () => {
     document.body.innerHTML = Array.from(
       { length: 160 },
       (_, index) => `<input aria-label="Field ${index}" value="${"界".repeat(512)}">`,
@@ -402,6 +402,58 @@ describe("ContentPageExecutor", () => {
     expect(new TextEncoder().encode(JSON.stringify(snapshot)).byteLength).toBeLessThanOrEqual(
       64 * 1024,
     );
+    const last = snapshot.nodes.at(-1);
+    if (!last) throw new Error("bounded snapshot has no indexed controls");
+    const fields = document.querySelectorAll<HTMLInputElement>("input");
+    const retained = fields[last.index - 1];
+    const omitted = fields[last.index];
+    if (!retained || !omitted) throw new Error("byte limit did not trim a DOM control");
+
+    await executor.execute({
+      type: "input",
+      index: last.index,
+      revision: snapshot.revision,
+      value: "retained-index",
+    });
+
+    expect(retained.value).toBe("retained-index");
+    await expect(
+      executor.execute({
+        type: "input",
+        index: last.index + 1,
+        revision: snapshot.revision,
+        value: "must-not-target-omitted-control",
+      }),
+    ).rejects.toMatchObject({ code: "NOT_FOUND" });
+    expect(omitted.value).toBe("界".repeat(512));
+  });
+
+  it("reports truncation when the DOM scan reaches its node ceiling", () => {
+    const fragment = document.createDocumentFragment();
+    for (let index = 0; index < 20_050; index += 1) fragment.append(document.createElement("div"));
+    const beyondScanLimit = document.createElement("button");
+    beyondScanLimit.textContent = "Beyond scan limit";
+    fragment.append(beyondScanLimit);
+    document.body.append(fragment);
+
+    const snapshot = new ContentPageExecutor(document, "document-1").snapshot();
+
+    expect(snapshot.truncated).toBe(true);
+    expect(snapshot.nodes).toEqual([]);
+  });
+
+  it("reports truncation when open shadow traversal reaches its depth ceiling", () => {
+    let parent: ParentNode = document.body;
+    for (let depth = 0; depth < 65; depth += 1) {
+      const host = document.createElement("div");
+      const shadow = host.attachShadow({ mode: "open" });
+      parent.appendChild(host);
+      parent = shadow;
+    }
+
+    const snapshot = new ContentPageExecutor(document, "document-1").snapshot();
+
+    expect(snapshot.truncated).toBe(true);
   });
 
   it("omits elements whose rendered bounds are smaller than the interaction threshold", () => {
@@ -416,6 +468,26 @@ describe("ContentPageExecutor", () => {
     const snapshot = new ContentPageExecutor(document, "document-1").snapshot();
 
     expect(snapshot.nodes).toEqual([]);
+  });
+
+  it("cancels a pending snapshot and clears its readiness timer when the document closes", async () => {
+    vi.useFakeTimers();
+    const readyState = vi.spyOn(document, "readyState", "get").mockReturnValue("loading");
+    const removeListener = vi.spyOn(document, "removeEventListener");
+    const executor = new ContentPageExecutor(document, "pending-snapshot-doc");
+    try {
+      const pending = executor.execute({ type: "snapshot" });
+
+      executor.dispose();
+
+      await expect(pending).rejects.toMatchObject({ code: "STALE_TARGET" });
+      expect(removeListener).toHaveBeenCalledWith("DOMContentLoaded", expect.any(Function));
+    } finally {
+      executor.dispose();
+      readyState.mockRestore();
+      removeListener.mockRestore();
+      vi.useRealTimers();
+    }
   });
 
   it("redacts password and credential-like field values", () => {
