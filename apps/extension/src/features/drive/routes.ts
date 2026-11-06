@@ -55,7 +55,9 @@ export function registerDriveRoutes<T extends RpcRouter>(router: T, service: Dri
     )
     .register("drive.auto-backup.run", EmptySchema, () => service.runAutomaticBackup());
   if (service.archiveBackup && service.archiveList && service.archiveRestore) {
-    const { archiveBackup, archiveList, archiveRestore } = service;
+    const archiveBackup = service.archiveBackup.bind(service);
+    const archiveList = service.archiveList.bind(service);
+    const archiveRestore = service.archiveRestore.bind(service);
     return base
       .register("drive.archive.backup", EmptySchema, () => archiveBackup())
       .register("drive.archive.list", EmptySchema, () => archiveList())

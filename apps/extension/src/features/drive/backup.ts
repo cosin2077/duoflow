@@ -120,6 +120,7 @@ export interface DriveBackupDependencies {
   completeManualAuth(code: string): Promise<void>;
   isConnected(clientId: string): Promise<boolean>;
   disconnectAuth(): Promise<{ remoteRevoked: boolean } | undefined>;
+  abortRequests?(): void;
   testConnection(clientId: string): Promise<{ account?: string }>;
   createEncryptedBackup(passphrase: string): Promise<Uint8Array>;
   restoreEncryptedBackup(data: Uint8Array, passphrase: string): Promise<void>;
@@ -179,6 +180,7 @@ export class DriveBackupService {
    * the UI can tell "已清除本地授权" apart from "已在 Google 端撤销".
    */
   async disconnect(): Promise<{ disconnected: true; remoteRevoked: boolean }> {
+    this.dependencies.abortRequests?.();
     const [auth] = await Promise.all([
       this.dependencies.disconnectAuth(),
       this.dependencies.clearPassphrase(),
@@ -377,6 +379,7 @@ export function createChromeDriveBackupService(
     },
     isConnected: (clientId) => auth.isConnected(clientId),
     disconnectAuth: () => auth.disconnect(),
+    abortRequests: () => client.abortPendingRequests(),
     testConnection: (clientId) => client.testConnection(clientId),
     async createEncryptedBackup(passphrase) {
       const payload = await createPortableBackup(

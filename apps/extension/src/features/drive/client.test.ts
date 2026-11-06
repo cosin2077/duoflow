@@ -61,6 +61,135 @@ describe("DriveClient", () => {
       code: "REVISION_CONFLICT",
     });
   });
+  it("enforces maxBytes when the response has no stream body", async () => {
+    const response = {
+      ok: true,
+      status: 200,
+      headers: new Headers(),
+      body: null,
+      redirected: false,
+      url: "",
+      arrayBuffer: async () => new Uint8Array(6).buffer,
+    } as Response;
+    const request = vi.fn<typeof fetch>(async () => response);
+    const client = new DriveClient({ accessToken: async () => "fixture" }, request);
+
+    await expect(client.downloadFileId("client", "one", { maxBytes: 5 })).rejects.toMatchObject({
+      code: "PROVIDER_ERROR",
+    });
+  });
+
+  it("refreshes once after a GET 401 and retries with the replacement token", async () => {
+    const auth = {
+      accessToken: vi.fn(async () => "stale-token"),
+      refreshAccessToken: vi.fn(async () => "fresh-token"),
+    };
+    const request = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(new Response("unauthorized", { status: 401 }))
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ user: { emailAddress: "fixture@example.test" } })),
+      );
+    const client = new DriveClient(auth, request);
+
+    await expect(client.testConnection("client")).resolves.toEqual({
+      account: "fixture@example.test",
+    });
+    expect(auth.refreshAccessToken).toHaveBeenCalledOnce();
+    expect(auth.refreshAccessToken).toHaveBeenCalledWith("client", "stale-token");
+    expect(request).toHaveBeenCalledTimes(2);
+    expect(
+      request.mock.calls.map(([, init]) => new Headers(init?.headers).get("Authorization")),
+    ).toEqual(["Bearer stale-token", "Bearer fresh-token"]);
+    for (const [, init] of request.mock.calls) {
+      expect(init?.redirect).toBe("error");
+      expect(init?.credentials).toBe("omit");
+    }
+  });
+
+  it("does not retry a mutation after an authorization failure", async () => {
+    const auth = {
+      accessToken: vi.fn(async () => "stale-token"),
+      refreshAccessToken: vi.fn(async () => "fresh-token"),
+    };
+    const request = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(new Response(JSON.stringify({ files: [] })))
+      .mockResolvedValueOnce(new Response("unauthorized", { status: 401 }));
+    const client = new DriveClient(auth, request);
+
+    await expect(client.uploadNamed("client", "file", new Uint8Array([1]))).rejects.toMatchObject({
+      code: "PROVIDER_ERROR",
+    });
+    expect(request).toHaveBeenCalledTimes(2);
+    expect(request.mock.calls[1]?.[1]?.method).toBe("POST");
+    expect(auth.refreshAccessToken).not.toHaveBeenCalled();
+  });
+
+  it("times out and aborts a stalled Drive request", async () => {
+    vi.useFakeTimers();
+    try {
+      let markStarted: () => void = () => {};
+      const started = new Promise<void>((resolve) => {
+        markStarted = resolve;
+      });
+      const request = vi.fn<typeof fetch>(
+        async (_input, init) =>
+          new Promise((_resolve, reject) => {
+            markStarted();
+            init?.signal?.addEventListener("abort", () => reject(init.signal?.reason), {
+              once: true,
+            });
+          }),
+      );
+      const client = new DriveClient({ accessToken: async () => "fixture" }, request);
+      const pending = client.testConnection("client");
+      const rejected = expect(pending).rejects.toMatchObject({ code: "PROVIDER_ERROR" });
+      await started;
+      await vi.advanceTimersByTimeAsync(30_000);
+
+      await rejected;
+      expect(request.mock.calls[0]?.[1]?.signal?.aborted).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("aborts in-flight Drive requests when asked to cancel pending work", async () => {
+    let markStarted: () => void = () => {};
+    const started = new Promise<void>((resolve) => {
+      markStarted = resolve;
+    });
+    const request = vi.fn<typeof fetch>(
+      async (_input, init) =>
+        new Promise((_resolve, reject) => {
+          markStarted();
+          init?.signal?.addEventListener("abort", () => reject(init.signal?.reason), {
+            once: true,
+          });
+        }),
+    );
+    const client = new DriveClient({ accessToken: async () => "fixture" }, request);
+    const pending = client.testConnection("client");
+    const rejected = expect(pending).rejects.toMatchObject({ code: "ABORTED" });
+    await started;
+    client.abortPendingRequests();
+
+    await rejected;
+    expect(request.mock.calls[0]?.[1]?.signal?.aborted).toBe(true);
+  });
+
+  it("rejects a response that reports a cross-origin redirect", async () => {
+    const response = new Response(JSON.stringify({ user: {} }));
+    Object.defineProperty(response, "url", { value: "https://attacker.example/data" });
+    const request = vi.fn<typeof fetch>(async () => response);
+    const client = new DriveClient({ accessToken: async () => "fixture" }, request);
+
+    await expect(client.testConnection("client")).rejects.toMatchObject({
+      code: "PROVIDER_ERROR",
+    });
+    expect(request.mock.calls[0]?.[1]?.redirect).toBe("error");
+  });
   it("updates the newest exact backup file and never exposes the bearer token", async () => {
     const request = vi
       .fn<typeof fetch>()

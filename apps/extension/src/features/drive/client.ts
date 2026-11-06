@@ -3,6 +3,7 @@ import { z } from "zod";
 
 const API_ROOT = "https://www.googleapis.com";
 const BACKUP_NAME = "web-assist-backup.webassist";
+const DRIVE_REQUEST_TIMEOUT_MS = 30_000;
 
 const DriveFileSchema = z
   .object({
@@ -21,6 +22,7 @@ const DriveFileListSchema = z.object({ files: z.array(DriveFileSchema).default([
 
 export interface DriveAccessTokenSource {
   accessToken(clientId: string): Promise<string>;
+  refreshAccessToken?(clientId: string, rejectedToken: string): Promise<string>;
 }
 
 export interface DriveFileResult {
@@ -38,11 +40,117 @@ export interface DriveDownloadOptions {
   maxBytes?: number;
 }
 
+function abortable<T>(promise: Promise<T>, signal: AbortSignal): Promise<T> {
+  if (signal.aborted) return Promise.reject(signal.reason);
+  return new Promise((resolve, reject) => {
+    const onAbort = () => {
+      signal.removeEventListener("abort", onAbort);
+      reject(signal.reason);
+    };
+    signal.addEventListener("abort", onAbort, { once: true });
+    if (signal.aborted) {
+      onAbort();
+      return;
+    }
+    promise.then(
+      (value) => {
+        signal.removeEventListener("abort", onAbort);
+        resolve(value);
+      },
+      (error: unknown) => {
+        signal.removeEventListener("abort", onAbort);
+        reject(error);
+      },
+    );
+  });
+}
+
+function timedResponse(response: Response, signal: AbortSignal, onComplete: () => void): Response {
+  if (!response.body) {
+    onComplete();
+    return response;
+  }
+  const reader = response.body.getReader();
+  let controller: ReadableStreamDefaultController<Uint8Array> | undefined;
+  let completed = false;
+  const complete = () => {
+    if (completed) return;
+    completed = true;
+    signal.removeEventListener("abort", onAbort);
+    onComplete();
+  };
+  const onAbort = () => {
+    const reason =
+      signal.reason ?? new DOMException("Google Drive request was cancelled", "AbortError");
+    void reader.cancel(reason).catch(() => undefined);
+    try {
+      controller?.error(reason);
+    } catch {
+      // The stream may already be closed by its consumer.
+    }
+    complete();
+  };
+  const body = new ReadableStream<Uint8Array>({
+    start(streamController) {
+      controller = streamController;
+      signal.addEventListener("abort", onAbort, { once: true });
+      if (signal.aborted) onAbort();
+    },
+    async pull(streamController) {
+      try {
+        const next = await reader.read();
+        if (next.done) {
+          streamController.close();
+          complete();
+        } else {
+          streamController.enqueue(next.value);
+        }
+      } catch (error) {
+        try {
+          streamController.error(error);
+        } catch {
+          // The request may have timed out while the read was pending.
+        }
+        complete();
+      }
+    },
+    async cancel(reason) {
+      try {
+        await reader.cancel(reason);
+      } finally {
+        complete();
+      }
+    },
+  });
+  return new Response(body, {
+    status: response.status,
+    statusText: response.statusText,
+    headers: response.headers,
+  });
+}
+
+function hasUnsafeRedirect(response: Response): boolean {
+  if (response.redirected) return true;
+  if (!response.url) return false;
+  try {
+    return new URL(response.url).origin !== new URL(API_ROOT).origin;
+  } catch {
+    return true;
+  }
+}
+
 export class DriveClient {
+  private readonly pendingRequests = new Set<AbortController>();
+
   constructor(
     private readonly auth: DriveAccessTokenSource,
     private readonly request: typeof fetch = fetch,
   ) {}
+
+  abortPendingRequests(): void {
+    const error = domainError("ABORTED", "Google Drive request was cancelled");
+    for (const controller of this.pendingRequests) controller.abort(error);
+  }
 
   async status(clientId: string): Promise<{ state: "connected" }> {
     await this.auth.accessToken(clientId);
@@ -132,20 +240,25 @@ export class DriveClient {
   ): Promise<Uint8Array> {
     if (!fileId.trim() || fileId.length > 1024)
       throw domainError("INVALID_MESSAGE", "Google Drive file ID 无效");
+    const maxBytes = options.maxBytes;
+    if (maxBytes !== undefined && (!Number.isSafeInteger(maxBytes) || maxBytes < 1))
+      throw domainError("INVALID_MESSAGE", "Google Drive 响应大小上限无效");
     const response = await this.authorized(
       clientId,
       `${API_ROOT}/drive/v3/files/${encodeURIComponent(fileId)}?alt=media`,
     );
-    const maxBytes = options.maxBytes;
-    if (maxBytes !== undefined && (!Number.isSafeInteger(maxBytes) || maxBytes < 1))
-      throw domainError("INVALID_MESSAGE", "Google Drive 响应大小上限无效");
     const declared = Number(response.headers.get("content-length"));
     if (maxBytes !== undefined && Number.isFinite(declared) && declared > maxBytes) {
       void response.body?.cancel().catch(() => undefined);
       throw domainError("PROVIDER_ERROR", "Google Drive 响应超过允许大小", false);
     }
-    if (maxBytes === undefined || response.body === null)
-      return new Uint8Array(await response.arrayBuffer());
+    if (maxBytes === undefined) return new Uint8Array(await response.arrayBuffer());
+    if (response.body === null) {
+      const bytes = new Uint8Array(await response.arrayBuffer());
+      if (bytes.byteLength > maxBytes)
+        throw domainError("PROVIDER_ERROR", "Google Drive 响应超过允许大小", false);
+      return bytes;
+    }
     const reader = response.body.getReader();
     const chunks: Uint8Array[] = [];
     let total = 0;
@@ -291,18 +404,97 @@ export class DriveClient {
     input: string,
     init: RequestInit = {},
   ): Promise<Response> {
-    const accessToken = await this.auth.accessToken(clientId);
-    const headers = new Headers(init.headers);
-    headers.set("Authorization", `Bearer ${accessToken}`);
-    const response = await this.request(input, { ...init, headers });
-    if (!response.ok) {
-      void response.body?.cancel().catch(() => undefined);
-      if ([409, 412].includes(response.status))
-        throw domainError("REVISION_CONFLICT", "Google Drive 资源版本冲突");
-      throw domainError("PROVIDER_ERROR", "Google Drive request failed", response.status >= 500, {
-        status: response.status,
+    const controller = new AbortController();
+    this.pendingRequests.add(controller);
+    let timedOut = false;
+    let retainedForBody = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const timeoutError = () =>
+      domainError("PROVIDER_ERROR", "Google Drive request timed out", true, {
+        timeoutMs: DRIVE_REQUEST_TIMEOUT_MS,
       });
+    const cancellationError = () => domainError("ABORTED", "Google Drive request was cancelled");
+    const cleanup = () => {
+      if (timer !== undefined) clearTimeout(timer);
+      init.signal?.removeEventListener("abort", abortFromCaller);
+      this.pendingRequests.delete(controller);
+    };
+    const abortFromCaller = () => controller.abort(cancellationError());
+    const throwIfAborted = () => {
+      if (controller.signal.aborted) throw timedOut ? timeoutError() : cancellationError();
+    };
+    const requestWithToken = async (accessToken: string): Promise<Response> => {
+      const headers = new Headers(init.headers);
+      headers.set("Authorization", `Bearer ${accessToken}`);
+      const response = await abortable(
+        this.request(input, {
+          ...init,
+          method,
+          headers,
+          credentials: "omit",
+          redirect: "error",
+          signal: controller.signal,
+        }),
+        controller.signal,
+      );
+      throwIfAborted();
+      return response;
+    };
+    const cancelBody = async (response: Response) => {
+      await response.body?.cancel().catch(() => undefined);
+    };
+    const method = String(init.method ?? "GET").toUpperCase();
+
+    try {
+      init.signal?.addEventListener("abort", abortFromCaller, { once: true });
+      if (init.signal?.aborted) abortFromCaller();
+      timer = setTimeout(() => {
+        timedOut = true;
+        controller.abort(timeoutError());
+      }, DRIVE_REQUEST_TIMEOUT_MS);
+      throwIfAborted();
+      let accessToken = await abortable(this.auth.accessToken(clientId), controller.signal);
+      throwIfAborted();
+      let response = await requestWithToken(accessToken);
+      if (hasUnsafeRedirect(response)) {
+        await cancelBody(response);
+        throw domainError("PROVIDER_ERROR", "Google Drive request refused a cross-origin redirect");
+      }
+      if (response.status === 401 && method === "GET" && this.auth.refreshAccessToken) {
+        await cancelBody(response);
+        accessToken = await abortable(
+          this.auth.refreshAccessToken(clientId, accessToken),
+          controller.signal,
+        );
+        throwIfAborted();
+        response = await requestWithToken(accessToken);
+        if (hasUnsafeRedirect(response)) {
+          await cancelBody(response);
+          throw domainError(
+            "PROVIDER_ERROR",
+            "Google Drive request refused a cross-origin redirect",
+          );
+        }
+      }
+      if (!response.ok) {
+        await cancelBody(response);
+        if ([409, 412].includes(response.status))
+          throw domainError("REVISION_CONFLICT", "Google Drive 资源版本冲突");
+        throw domainError("PROVIDER_ERROR", "Google Drive request failed", response.status >= 500, {
+          status: response.status,
+        });
+      }
+      if (!response.body) {
+        cleanup();
+        return response;
+      }
+      retainedForBody = true;
+      return timedResponse(response, controller.signal, cleanup);
+    } catch (error) {
+      if (controller.signal.aborted) throwIfAborted();
+      throw error;
+    } finally {
+      if (!retainedForBody) cleanup();
     }
-    return response;
   }
 }

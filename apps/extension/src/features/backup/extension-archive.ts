@@ -1053,7 +1053,8 @@ function isUnavailableProviderError(error: unknown): boolean {
     (code === "INVALID_CONFIGURATION" &&
       /^(?:Google Client ID is not configured|Google Drive is not connected|Agent Storage Drive provider is unavailable)$/u.test(
         message,
-      ))
+      )) ||
+    message === "Server 地址未配置"
   );
 }
 

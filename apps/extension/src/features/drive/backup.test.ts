@@ -35,6 +35,29 @@ function dependencies(autoBackup = false) {
 }
 
 describe("DriveBackupService", () => {
+  it("aborts Drive requests before clearing local authorization on disconnect", async () => {
+    const order: string[] = [];
+    const deps = {
+      ...dependencies(),
+      abortRequests: vi.fn(() => order.push("abort")),
+      disconnectAuth: vi.fn(async () => {
+        order.push("auth");
+        return { remoteRevoked: true };
+      }),
+      clearPassphrase: vi.fn(async () => {
+        order.push("passphrase");
+      }),
+    };
+    const service = new DriveBackupService(deps);
+
+    await expect(service.disconnect()).resolves.toEqual({
+      disconnected: true,
+      remoteRevoked: true,
+    });
+    expect(order[0]).toBe("abort");
+    expect(deps.abortRequests).toHaveBeenCalledOnce();
+  });
+
   it("returns skipped fields from the archive restore operation", async () => {
     const chunks = new Map<string, string>();
     const globals = await createArchivePart({ settings: {}, siteData: {}, memo: null }, chunks);

@@ -706,6 +706,41 @@ describe("extension archive", () => {
     ]);
   });
 
+  it("records a missing Server URL as a coverage limitation", async () => {
+    const database = new WebAssistDatabase(`archive-${crypto.randomUUID()}`);
+    databases.push(database);
+    const server: AgentStorageAdapter = {
+      async list() {
+        throw new Error("Server 地址未配置");
+      },
+      async get() {
+        throw new Error("unreachable");
+      },
+      async put() {
+        throw new Error("unreachable");
+      },
+      async delete() {
+        throw new Error("unreachable");
+      },
+    };
+    const agentStorage = new AgentStorageService(database, { server });
+
+    const bundle = await createExtensionArchive(
+      database,
+      settings,
+      { id: `device_${"f".repeat(32)}`, name: "Fixture" },
+      100,
+      { agentStorage },
+    );
+
+    expect(bundle.manifest.coverage.limitations).toEqual(
+      expect.arrayContaining([
+        expect.stringContaining("Agent Home provider drive"),
+        expect.stringContaining("Agent Home provider server 未能导出"),
+      ]),
+    );
+  });
+
   it("does not hide secondary provider corruption as a coverage limitation", async () => {
     const database = new WebAssistDatabase(`archive-${crypto.randomUUID()}`);
     databases.push(database);
