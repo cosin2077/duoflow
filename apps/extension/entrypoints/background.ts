@@ -232,6 +232,7 @@ import { RUNTIME_TASK_ALARM, RuntimeScheduler } from "../src/features/runtime/sc
 import { SiteToolRegistrationStore } from "../src/features/runtime/site-tool-registration";
 import { DynamicWebSearch } from "../src/features/search/web-search";
 import { requireServerCapabilities, ServerClient } from "../src/features/server/client";
+import { createMagnetIndexFetcher } from "../src/features/server/magnet-fetch";
 import { registerServerRoutes } from "../src/features/server/routes";
 import { isTrustedExtensionPage } from "../src/features/settings/access";
 import { loadActiveSettingsContext } from "../src/features/settings/active-context";
@@ -1924,37 +1925,10 @@ export default defineBackground(() => {
         },
         search: researchSearch,
         fetch,
-        safeFetchText: async (url, signal) => {
-          const serverSettings = (await settings.getSnapshot()).services.server;
-          if (!serverSettings.url.trim()) {
-            throw domainError(
-              "INVALID_CONFIGURATION",
-              "search_magnet 需要已配置的 HTTP Server 以执行逐跳 DNS/IP 校验",
-            );
-          }
-          const result = z
-            .object({
-              ok: z.boolean(),
-              status: z.number().int(),
-              content: z.string(),
-            })
-            .passthrough()
-            .parse(
-              await server.json(
-                serverSettings,
-                "/fetch",
-                { url, max_bytes: 2 * 1024 * 1024 },
-                signal,
-              ),
-            );
-          if (!result.ok)
-            throw domainError(
-              "PROVIDER_ERROR",
-              `Server fetch failed with status ${result.status}`,
-              true,
-            );
-          return result.content;
-        },
+        safeFetchText: createMagnetIndexFetcher(
+          async () => (await settings.getSnapshot()).services.server,
+          server,
+        ),
         cdp,
         downloads: chrome.downloads,
         clearConsoleLogs: (tabId) => executePageConsoleCommand(tabId, "clear", pageConsoleCommands),

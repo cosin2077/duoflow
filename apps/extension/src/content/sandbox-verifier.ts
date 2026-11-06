@@ -13,19 +13,49 @@ export interface SandboxVerificationResult {
   errors: SandboxVerificationIssue[];
   timedOut: boolean;
   preview?:
-    | { id: string; rect: { x: number; y: number; width: number; height: number } }
+    | {
+        id: string;
+        rect: { x: number; y: number; width: number; height: number };
+        contentWidth: number;
+        contentHeight: number;
+        contentTruncated: boolean;
+      }
     | undefined;
 }
 
+const MAX_VISUAL_SCREENSHOT_DIMENSION = 16_384;
+
 const activePreviews = new WeakMap<
   Document,
-  Map<string, { iframe: HTMLIFrameElement; timer: number }>
+  Map<
+    string,
+    {
+      iframe: HTMLIFrameElement;
+      timer: number;
+      channel: string;
+      contentWidth: number;
+      contentHeight: number;
+      contentTruncated: boolean;
+      cleanup?: () => void;
+    }
+  >
 >();
 
 function previewMap(document: Document) {
   const existing = activePreviews.get(document);
   if (existing) return existing;
-  const created = new Map<string, { iframe: HTMLIFrameElement; timer: number }>();
+  const created = new Map<
+    string,
+    {
+      iframe: HTMLIFrameElement;
+      timer: number;
+      channel: string;
+      contentWidth: number;
+      contentHeight: number;
+      contentTruncated: boolean;
+      cleanup?: () => void;
+    }
+  >();
   activePreviews.set(document, created);
   return created;
 }
@@ -35,13 +65,104 @@ export function closeSandboxVerification(document: Document, id: string): boolea
   const preview = previews?.get(id);
   if (!preview) return false;
   document.defaultView?.clearTimeout(preview.timer);
+  preview.cleanup?.();
+  try {
+    preview.iframe.hidePopover?.();
+  } catch {
+    // Removing the iframe below remains the final cleanup if the host closed its popover.
+  }
   preview.iframe.remove();
   previews?.delete(id);
   return true;
 }
 
+export function closeAllSandboxVerifications(document: Document): void {
+  for (const id of activePreviews.get(document)?.keys() ?? [])
+    closeSandboxVerification(document, id);
+}
+
+export function scrollSandboxVerification(
+  document: Document,
+  id: string,
+  left: number,
+  top: number,
+  signal?: AbortSignal,
+): Promise<{ left: number; top: number }> {
+  const preview = activePreviews.get(document)?.get(id);
+  const view = document.defaultView;
+  if (!preview || !view) return Promise.reject(new DOMException("验证预览已关闭", "AbortError"));
+  const frameWindow = preview.iframe.contentWindow;
+  if (!frameWindow) return Promise.reject(new DOMException("验证预览已关闭", "AbortError"));
+  signal?.throwIfAborted();
+  const requestId = crypto.randomUUID();
+  return new Promise((resolve, reject) => {
+    let settled = false;
+    const cleanup = () => {
+      view.clearTimeout(timer);
+      view.removeEventListener("message", onMessage);
+      signal?.removeEventListener("abort", onAbort);
+    };
+    const finish = (error?: unknown, position?: { left: number; top: number }) => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      if (error !== undefined) reject(error);
+      else if (position === undefined) reject(new Error("隔离页面未返回滚动位置"));
+      else resolve(position);
+    };
+    const onMessage = (event: MessageEvent) => {
+      if (
+        event.source === frameWindow &&
+        typeof event.data === "object" &&
+        event.data !== null &&
+        event.data.channel === preview.channel &&
+        event.data.type === "capture-scroll-ready" &&
+        event.data.id === requestId &&
+        Number.isFinite(event.data.left) &&
+        Number.isFinite(event.data.top)
+      ) {
+        finish(undefined, { left: event.data.left, top: event.data.top });
+      }
+    };
+    const onAbort = () => finish(signal?.reason ?? new DOMException("截图已取消", "AbortError"));
+    const timer = view.setTimeout(
+      () => finish(new DOMException("隔离页面滚动超时", "TimeoutError")),
+      2_000,
+    );
+    view.addEventListener("message", onMessage);
+    signal?.addEventListener("abort", onAbort, { once: true });
+    if (signal?.aborted) {
+      onAbort();
+      return;
+    }
+    try {
+      frameWindow.postMessage(
+        { channel: preview.channel, type: "capture-scroll", id: requestId, left, top },
+        "*",
+      );
+    } catch (error) {
+      finish(error);
+    }
+  });
+}
+
 function bridgeSource(channel: string): string {
-  return `(function(){const channel=${JSON.stringify(channel)};const post=(type,message)=>parent.postMessage({channel,type,message:String(message||"").slice(0,500)},"*");addEventListener("error",event=>{if(event.target&&event.target!==window){const target=event.target;post("resource-error","Resource failed: "+(target.src||target.href||target.tagName||"unknown"));return;}post("js-error",event.message||"Unknown runtime error")},true);addEventListener("unhandledrejection",event=>post("unhandledrejection",event.reason?.message||event.reason||"Unhandled rejection"));const original=console.error.bind(console);console.error=(...args)=>{post("console-error",args.map(value=>value?.message||String(value)).join(" "));original(...args)};try{window.alert=window.confirm=window.prompt=()=>undefined}catch{};post("ready","");})();`;
+  return `(function(){
+const channel=${JSON.stringify(channel)};
+const post=(type,message)=>parent.postMessage({channel,type,message:String(message||"").slice(0,500)},"*");
+addEventListener("error",event=>{if(event.target&&event.target!==window){const target=event.target;post("resource-error","Resource failed: "+(target.src||target.href||target.tagName||"unknown"));return;}post("js-error",event.message||"Unknown runtime error")},true);
+addEventListener("unhandledrejection",event=>post("unhandledrejection",event.reason?.message||event.reason||"Unhandled rejection"));
+const original=console.error.bind(console);
+console.error=(...args)=>{post("console-error",args.map(value=>value?.message||String(value)).join(" "));original(...args)};
+const measure=()=>{const root=document.documentElement,body=document.body;if(!root)return;const width=Math.ceil(Math.max(root.scrollWidth,root.clientWidth,body?.scrollWidth||0,body?.clientWidth||0));const height=Math.ceil(Math.max(root.scrollHeight,root.clientHeight,body?.scrollHeight||0,body?.clientHeight||0));post("content-size",JSON.stringify({width,height}))};
+const scheduleMeasure=()=>requestAnimationFrame(()=>requestAnimationFrame(measure));
+const observe=()=>{const root=document.documentElement;if(!root)return;try{new MutationObserver(scheduleMeasure).observe(root,{childList:true,subtree:true,attributes:true,characterData:true})}catch{}scheduleMeasure()};
+addEventListener("message",event=>{const request=event.data;if(event.source!==parent||request?.channel!==channel||request.type!=="capture-scroll"||typeof request.id!=="string")return;const left=Number(request.left),top=Number(request.top);if(!Number.isFinite(left)||!Number.isFinite(top))return;const root=document.documentElement,body=document.body;root?.style.setProperty("scroll-behavior","auto","important");root?.style.setProperty("scroll-snap-type","none","important");body?.style.setProperty("scroll-behavior","auto","important");body?.style.setProperty("scroll-snap-type","none","important");scrollTo({left:Math.max(0,left),top:Math.max(0,top),behavior:"instant"});requestAnimationFrame(()=>requestAnimationFrame(()=>parent.postMessage({channel,type:"capture-scroll-ready",id:request.id,left:scrollX,top:scrollY},"*")))});
+if(document.readyState==="loading")addEventListener("DOMContentLoaded",observe,{once:true});else observe();
+addEventListener("load",scheduleMeasure,{once:true});
+try{window.alert=window.confirm=window.prompt=()=>undefined}catch{}
+post("ready","");
+})();`;
 }
 
 export function buildSandboxVerificationDocument(
@@ -83,9 +204,14 @@ export function verifyInSandbox(
     visual?: boolean;
     width?: number;
     height?: number;
+    signal?: AbortSignal;
   },
 ): Promise<SandboxVerificationResult> {
-  return new Promise((resolve) => {
+  return new Promise((resolve, reject) => {
+    if (input.signal?.aborted) {
+      reject(input.signal.reason ?? new DOMException("验证已取消", "AbortError"));
+      return;
+    }
     const view = document.defaultView;
     if (!view) {
       resolve({
@@ -100,10 +226,20 @@ export function verifyInSandbox(
     const iframe = document.createElement("iframe");
     iframe.setAttribute("sandbox", "allow-scripts");
     if (!input.visual) iframe.setAttribute("aria-hidden", "true");
-    const width = input.width ?? 480;
-    const height = input.height ?? 640;
+    if (input.visual) iframe.setAttribute("popover", "manual");
+    const requestedWidth = input.width ?? 480;
+    const width = input.visual
+      ? Math.min(requestedWidth, Math.max(1, view.innerWidth - 24))
+      : requestedWidth;
+    const requestedHeight = input.height ?? 640;
+    const height = input.visual
+      ? Math.min(requestedHeight, Math.max(1, view.innerHeight - 36))
+      : requestedHeight;
+    let contentWidth = width;
+    let contentHeight = height;
+    let contentTruncated = false;
     iframe.style.cssText = input.visual
-      ? `position:fixed;left:12px;top:18px;width:${width}px;height:${height}px;border:1px solid #ccc;background:#fff;z-index:2147483647`
+      ? `position:fixed;left:12px;top:18px;width:${width}px;height:${height}px;margin:0;padding:0;border:0;outline:1px solid #ccc;background:#fff;z-index:2147483647`
       : `position:fixed;left:-10000px;top:0;width:${width}px;height:${height}px;border:0;visibility:hidden`;
     const errors: SandboxVerificationIssue[] = [];
     let finished = false;
@@ -117,7 +253,7 @@ export function verifyInSandbox(
       if (settleTimer !== undefined) view.clearTimeout(settleTimer);
       settleTimer = view.setTimeout(() => finish(false), 800);
     };
-    const finish = (timedOut: boolean) => {
+    const finish = (timedOut: boolean, failure?: unknown) => {
       if (finished) return;
       finished = true;
       if (timeoutTimer !== undefined) view.clearTimeout(timeoutTimer);
@@ -125,6 +261,12 @@ export function verifyInSandbox(
       if (collectionTimer !== undefined) view.clearTimeout(collectionTimer);
       view.removeEventListener("message", onMessage);
       iframe.removeEventListener("load", onLoad);
+      input.signal?.removeEventListener("abort", onAbort);
+      if (failure !== undefined) {
+        iframe.remove();
+        reject(failure);
+        return;
+      }
       if (!bridgeReady) {
         errors.push({
           type: "verification-unavailable",
@@ -137,21 +279,37 @@ export function verifyInSandbox(
         const id = `verification-${crypto.randomUUID()}`;
         const bounds = iframe.getBoundingClientRect();
         const timer = view.setTimeout(() => closeSandboxVerification(document, id), 30_000);
-        previewMap(document).set(id, { iframe, timer });
+        const cancelPreview = () => closeSandboxVerification(document, id);
+        previewMap(document).set(id, {
+          iframe,
+          timer,
+          channel,
+          contentWidth,
+          contentHeight,
+          contentTruncated,
+          cleanup: () => input.signal?.removeEventListener("abort", cancelPreview),
+        });
+        input.signal?.addEventListener("abort", cancelPreview, { once: true });
+        if (input.signal?.aborted) cancelPreview();
         preview = {
           id,
           rect: {
-            x: bounds.left + view.scrollX,
-            y: bounds.top + view.scrollY,
+            x: bounds.left,
+            y: bounds.top,
             width: bounds.width,
             height: bounds.height,
           },
+          contentWidth,
+          contentHeight,
+          contentTruncated,
         };
       } else {
         iframe.remove();
       }
       resolve({ errors, timedOut, ...(preview === undefined ? {} : { preview }) });
     };
+    const onAbort = () =>
+      finish(false, input.signal?.reason ?? new DOMException("验证已取消", "AbortError"));
     const collectNextJavaScriptErrors = () => {
       collectionTimer = view.setTimeout(() => {
         collectionTimer = undefined;
@@ -172,10 +330,51 @@ export function verifyInSandbox(
         typeof event.data !== "object" ||
         event.data === null ||
         event.data.channel !== channel ||
-        !["ready", "js-error", "unhandledrejection", "console-error", "resource-error"].includes(
-          event.data.type,
-        )
+        ![
+          "ready",
+          "content-size",
+          "js-error",
+          "unhandledrejection",
+          "console-error",
+          "resource-error",
+        ].includes(event.data.type)
       ) {
+        return;
+      }
+      if (event.data.type === "content-size") {
+        if (!input.visual) return;
+        try {
+          const size: unknown = JSON.parse(String(event.data.message));
+          if (
+            typeof size !== "object" ||
+            size === null ||
+            !("width" in size) ||
+            !("height" in size)
+          )
+            return;
+          const reportedWidth = size.width;
+          const reportedHeight = size.height;
+          if (
+            typeof reportedWidth !== "number" ||
+            typeof reportedHeight !== "number" ||
+            !Number.isFinite(reportedWidth) ||
+            !Number.isFinite(reportedHeight)
+          )
+            return;
+          contentWidth = Math.max(
+            width,
+            Math.min(MAX_VISUAL_SCREENSHOT_DIMENSION, Math.ceil(reportedWidth)),
+          );
+          contentHeight = Math.max(
+            height,
+            Math.min(MAX_VISUAL_SCREENSHOT_DIMENSION, Math.ceil(reportedHeight)),
+          );
+          contentTruncated ||=
+            reportedWidth > MAX_VISUAL_SCREENSHOT_DIMENSION ||
+            reportedHeight > MAX_VISUAL_SCREENSHOT_DIMENSION;
+        } catch {
+          // Malformed resize reports do not affect verification correctness.
+        }
         return;
       }
       if (event.data.type === "ready") {
@@ -196,12 +395,23 @@ export function verifyInSandbox(
       });
     };
     view.addEventListener("message", onMessage);
+    input.signal?.addEventListener("abort", onAbort, { once: true });
+    if (input.signal?.aborted) {
+      onAbort();
+      return;
+    }
     if (input.kind === "html") {
       iframe.addEventListener("load", onLoad);
       timeoutTimer = view.setTimeout(() => finish(true), input.timeout);
     }
-    iframe.srcdoc = buildSandboxVerificationDocument(input.kind, input.source, channel);
-    (document.body ?? document.documentElement).append(iframe);
+    try {
+      iframe.srcdoc = buildSandboxVerificationDocument(input.kind, input.source, channel);
+      (document.body ?? document.documentElement).append(iframe);
+      if (input.visual) iframe.showPopover?.();
+    } catch (error) {
+      finish(false, error ?? new Error("无法创建验证沙箱"));
+      return;
+    }
     if (input.kind === "javascript") {
       collectionStartedAt = Date.now();
       collectNextJavaScriptErrors();

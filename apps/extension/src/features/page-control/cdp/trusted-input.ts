@@ -1,6 +1,7 @@
 import { domainError, type PageTarget } from "@web-assist/contracts";
 
 import { createRpcClient } from "../../../platform/messaging/client";
+import { chromePageVerification } from "../../../platform/messaging/page-command-port";
 import { KeyedRunLease } from "../../supervisor/run-lease";
 import type { PageCommand } from "../types";
 import type { CdpPageController } from "./controller";
@@ -278,6 +279,8 @@ export function createTrustedPageCommandSender(
 
   const execute = async (target: PageTarget, command: PageCommand, signal?: AbortSignal) => {
     signal?.throwIfAborted();
+    if (command.type === "verifyCode" || command.type === "scrollVerification")
+      return chromePageVerification(target, command, signal);
     if (
       command.type !== "click" &&
       command.type !== "clickAt" &&

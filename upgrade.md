@@ -3,8 +3,13 @@
 ## 逐区验收第一批（2026-11-06）
 
 - 磁力搜索保持Server的逐跳DNS/IP安全抓取；限定目标索引表、从script获取动态token，取消与deadline不再变成部分成功或继续抓详情。
-- HTML校验保留已完成的静态/运行时报告；视觉链或预览清理失败分别报告，取消后不继续截图落盘。校验请求和产物存储传递取消信号，阶段间复核取消。
+- HTML校验保留已完成的静态/运行时报告；视觉链或预览清理失败分别报告，取消后不继续截图落盘。verify请求、截图滚动和产物存储都传递取消信号；隔离页滚动设为即时并禁用snap/smooth，回传实际偏移后裁剪拼接。
 - 补验“工具已返回、结果交付超时/取消”的回执，不建议自动重放原操作。完整区域与外部条件缺口见[验收记录](docs/validation/region-acceptance-20261106.md)，未将局部通过当作整区完成。
+
+## 逐区验收续批（2026-11-06）
+
+- `search_magnet` 已完成固定上游区域差分和真实Server HTTP链路验收。Server逐跳DNS/IP校验保留；客户端中断能取消DNS/HTTP请求；坏状态码、认证失败、截断索引不会作为有效HTML解析；传输错误有限重试。磁力入口的单请求超时16s、单工具总预算20s，Server有效文本上限200KiB。
+- 在隔离Playwright profile通过 `pnpm dev` 加载当前 `.output/chrome-mv3-dev`，真实扩展设置连接本地Server并搜索受控索引，复验502、截断、私网重定向拒绝和恢复。verification-tools的长页smooth/snap和2D像素拼接也在dev E2E通过。上游用JPEG data URL并设字符预算；原生以分段PNG Artifact限制16384px单边、8M像素、256段，但未设PNG编码字节上限。截图、公网可用性边界及其余51个未完成Client区见[续批记录](docs/validation/region-acceptance-20261106.md)。
 
 ## CR 归档与工具边界
 

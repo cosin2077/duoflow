@@ -107,7 +107,17 @@ export interface ExtensionHarness {
   enableUserScripts(): Promise<void>;
   runStatuses(): Promise<string[]>;
   artifacts(): Promise<StoredArtifact[]>;
-  screenshotPixelStats(): Promise<Array<{ artifactId: string; coloredPixels: number }>>;
+  screenshotPixelStats(options?: { includeImage?: boolean }): Promise<
+    Array<{
+      artifactId: string;
+      width: number;
+      height: number;
+      coloredPixels: number;
+      topCenter: { red: number; green: number; blue: number };
+      bottomCenter: { red: number; green: number; blue: number };
+      pngBase64?: string;
+    }>
+  >;
   annotations(pageUrl: string): Promise<StoredAnnotation[]>;
   toolCalls(name: string): Promise<StoredToolCall[]>;
   messages(): Promise<StoredMessage[]>;
@@ -416,53 +426,89 @@ export const test = base.extend<TestFixtures & TestOptions, WorkerFixtures>({
           await options.close();
         }
       },
-      async screenshotPixelStats() {
+      async screenshotPixelStats({ includeImage = false } = {}) {
         const options = await openExtensionPage("options.html");
         try {
-          return await options.evaluate(async () => {
-            const database = await new Promise<IDBDatabase>((resolveDatabase, reject) => {
-              const request = indexedDB.open("web-assist");
-              request.onsuccess = () => resolveDatabase(request.result);
-              request.onerror = () => reject(request.error);
-            });
-            const readAll = <T>(store: string) =>
-              new Promise<T[]>((resolveRecords, reject) => {
-                const request = database.transaction(store).objectStore(store).getAll();
-                request.onsuccess = () => resolveRecords(request.result as T[]);
+          return await options.evaluate(
+            async ({ includeImage }) => {
+              const database = await new Promise<IDBDatabase>((resolveDatabase, reject) => {
+                const request = indexedDB.open("web-assist");
+                request.onsuccess = () => resolveDatabase(request.result);
                 request.onerror = () => reject(request.error);
               });
-            try {
-              const artifacts = await readAll<StoredArtifact>("artifacts");
-              const blobs = await readAll<{ sha256: string; blob: Blob }>("artifactBlobs");
-              const byHash = new Map(blobs.map((record) => [record.sha256, record.blob]));
-              const results: Array<{ artifactId: string; coloredPixels: number }> = [];
-              for (const artifact of artifacts.filter(
-                ({ kind, mimeType }) => kind === "screenshot" && mimeType === "image/png",
-              )) {
-                const blob = byHash.get(artifact.sha256);
-                if (!blob) continue;
-                const bitmap = await createImageBitmap(blob);
-                const canvas = new OffscreenCanvas(bitmap.width, bitmap.height);
-                const context = canvas.getContext("2d");
-                if (!context) continue;
-                context.drawImage(bitmap, 0, 0);
-                const pixels = context.getImageData(0, 0, bitmap.width, bitmap.height).data;
-                let coloredPixels = 0;
-                for (let index = 0; index < pixels.length; index += 4) {
-                  const red = pixels[index] ?? 255;
-                  const green = pixels[index + 1] ?? 255;
-                  const blue = pixels[index + 2] ?? 255;
-                  const alpha = pixels[index + 3] ?? 0;
-                  if (alpha > 0 && (red < 245 || green < 245 || blue < 245)) coloredPixels += 1;
+              const readAll = <T>(store: string) =>
+                new Promise<T[]>((resolveRecords, reject) => {
+                  const request = database.transaction(store).objectStore(store).getAll();
+                  request.onsuccess = () => resolveRecords(request.result as T[]);
+                  request.onerror = () => reject(request.error);
+                });
+              try {
+                const artifacts = await readAll<StoredArtifact>("artifacts");
+                const blobs = await readAll<{ sha256: string; blob: Blob }>("artifactBlobs");
+                const byHash = new Map(blobs.map((record) => [record.sha256, record.blob]));
+                const results: Array<{
+                  artifactId: string;
+                  width: number;
+                  height: number;
+                  coloredPixels: number;
+                  topCenter: { red: number; green: number; blue: number };
+                  bottomCenter: { red: number; green: number; blue: number };
+                  pngBase64?: string;
+                }> = [];
+                for (const artifact of artifacts.filter(
+                  ({ kind, mimeType }) => kind === "screenshot" && mimeType === "image/png",
+                )) {
+                  const blob = byHash.get(artifact.sha256);
+                  if (!blob) continue;
+                  const bitmap = await createImageBitmap(blob);
+                  const canvas = new OffscreenCanvas(bitmap.width, bitmap.height);
+                  const context = canvas.getContext("2d");
+                  if (!context) continue;
+                  context.drawImage(bitmap, 0, 0);
+                  const pixels = context.getImageData(0, 0, bitmap.width, bitmap.height).data;
+                  let coloredPixels = 0;
+                  for (let index = 0; index < pixels.length; index += 4) {
+                    const red = pixels[index] ?? 255;
+                    const green = pixels[index + 1] ?? 255;
+                    const blue = pixels[index + 2] ?? 255;
+                    const alpha = pixels[index + 3] ?? 0;
+                    if (alpha > 0 && (red < 245 || green < 245 || blue < 245)) coloredPixels += 1;
+                  }
+                  const sample = (y: number) => {
+                    const offset = (y * bitmap.width + Math.floor(bitmap.width / 2)) * 4;
+                    return {
+                      red: pixels[offset] ?? 255,
+                      green: pixels[offset + 1] ?? 255,
+                      blue: pixels[offset + 2] ?? 255,
+                    };
+                  };
+                  let pngBase64: string | undefined;
+                  if (includeImage) {
+                    const bytes = new Uint8Array(await blob.arrayBuffer());
+                    let binary = "";
+                    for (let offset = 0; offset < bytes.length; offset += 0x8000) {
+                      binary += String.fromCharCode(...bytes.subarray(offset, offset + 0x8000));
+                    }
+                    pngBase64 = btoa(binary);
+                  }
+                  results.push({
+                    artifactId: artifact.id,
+                    width: bitmap.width,
+                    height: bitmap.height,
+                    coloredPixels,
+                    topCenter: sample(Math.min(300, bitmap.height - 1)),
+                    bottomCenter: sample(Math.max(0, bitmap.height - 60)),
+                    ...(pngBase64 === undefined ? {} : { pngBase64 }),
+                  });
+                  bitmap.close();
                 }
-                results.push({ artifactId: artifact.id, coloredPixels });
-                bitmap.close();
+                return results;
+              } finally {
+                database.close();
               }
-              return results;
-            } finally {
-              database.close();
-            }
-          });
+            },
+            { includeImage },
+          );
         } finally {
           await options.close();
         }

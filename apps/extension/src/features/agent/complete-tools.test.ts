@@ -77,11 +77,60 @@ async function executeLegacySkillState(
 }
 const databases: WebAssistDatabase[] = [];
 const originalFetch = globalThis.fetch;
+let restoreScreenshotRasterizer: (() => void) | undefined;
+let screenshotDrawImage = vi.fn();
+
+function stubScreenshotRasterizer() {
+  screenshotDrawImage = vi.fn();
+  const globals = globalThis as unknown as Record<string, unknown>;
+  const keys = ["OffscreenCanvas", "createImageBitmap"] as const;
+  const originals = new Map(
+    keys.map((key) => [key, { had: Object.hasOwn(globals, key), value: globals[key] }]),
+  );
+  class TestOffscreenCanvas {
+    constructor(
+      readonly width: number,
+      readonly height: number,
+    ) {}
+
+    getContext() {
+      return { drawImage: screenshotDrawImage } as unknown as OffscreenCanvasRenderingContext2D;
+    }
+
+    async convertToBlob() {
+      return new Blob(["fixture screenshot"], { type: "image/png" });
+    }
+  }
+  Object.defineProperty(globals, "OffscreenCanvas", {
+    configurable: true,
+    writable: true,
+    value: TestOffscreenCanvas,
+  });
+  Object.defineProperty(globals, "createImageBitmap", {
+    configurable: true,
+    writable: true,
+    value: async () => ({ width: 480, height: 640, close: vi.fn() }),
+  });
+  restoreScreenshotRasterizer = () => {
+    for (const key of keys) {
+      const original = originals.get(key);
+      if (original?.had)
+        Object.defineProperty(globals, key, {
+          configurable: true,
+          writable: true,
+          value: original.value,
+        });
+      else Reflect.deleteProperty(globals, key);
+    }
+    restoreScreenshotRasterizer = undefined;
+  };
+}
 
 beforeAll(() => vi.stubGlobal("Blob", NodeBlob));
 afterAll(() => vi.unstubAllGlobals());
 
 afterEach(async () => {
+  restoreScreenshotRasterizer?.();
   vi.stubGlobal("fetch", originalFetch);
   await Promise.all(databases.splice(0).map((database) => database.delete()));
 });
@@ -2910,7 +2959,7 @@ describe("complete browser Agent tools", () => {
     );
   });
 
-  it("rejects non-classic-script syntax before sandbox execution for upstream 0.78.13", async () => {
+  it("rejects non-classic-script syntax before sandbox execution for the pinned upstream", async () => {
     const database = new WebAssistDatabase(`complete-tools-${crypto.randomUUID()}`);
     databases.push(database);
     const send = vi.fn(async () => ({ errors: [], timedOut: false }));
@@ -2929,8 +2978,8 @@ describe("complete browser Agent tools", () => {
     }
     expect(send).not.toHaveBeenCalled();
   });
-  it("compares classic-script acceptance with the pinned 0.78.13 parser without evaluating code", async () => {
-    const commit = "8dcf9eecec288abcf55e9ce8f3055e094d0535aa";
+  it("compares classic-script acceptance with the pinned parser without evaluating code", async () => {
+    const commit = "7ad6548e6678b47423d71118936c59d99dd37b89";
     const source = (
       await readUpstreamFile("userscript/tampermonkey.web-assist.js", process.cwd(), commit)
     ).toString("utf8");
@@ -3021,6 +3070,100 @@ describe("complete browser Agent tools", () => {
     expect(JSON.parse(dependent.observation).information).toEqual([
       "External dependencies: 1 image(s), 1 script(s); rendering may be incomplete when unavailable",
     ]);
+  });
+
+  it("rejects JavaScript URLs, warns on inline handlers, and reports parse warnings separately", async () => {
+    const database = new WebAssistDatabase(`verification-html-static-${crypto.randomUUID()}`);
+    databases.push(database);
+    const send = vi.fn(async () => ({ errors: [], timedOut: false }));
+    const registry = createRegistry(database, { send });
+
+    const unsafe = await execute(registry, "verify_html", {
+      html: '<html><body><a href="javascript:alert(1)" onclick="alert(1)">link</a></body></html>',
+    });
+    expect(JSON.parse(unsafe.observation)).toMatchObject({
+      valid: false,
+      errors: ["Unsafe JavaScript URL in href"],
+      warnings: expect.arrayContaining(["Inline event attribute: onclick"]),
+    });
+    expect(send).not.toHaveBeenCalled();
+
+    const parseWarning = await execute(registry, "verify_html", {
+      html: "<html><body><p>Missing doctype</body></html>",
+    });
+    expect(JSON.parse(parseWarning.observation)).toMatchObject({
+      valid: true,
+      warnings: [expect.stringContaining("missing-doctype at 1:1")],
+    });
+    expect(send).toHaveBeenCalledOnce();
+  });
+
+  it("treats an HTML parsererror element as a parse failure like the upstream DOMParser check", async () => {
+    const database = new WebAssistDatabase(`verification-parsererror-${crypto.randomUUID()}`);
+    databases.push(database);
+    const send = vi.fn(async () => ({ errors: [], timedOut: false }));
+    const registry = createRegistry(database, { send });
+
+    const result = await execute(registry, "verify_html", {
+      html: "<!doctype html><html><body><parsererror>fixture parse error</parsererror></body></html>",
+    });
+
+    expect(JSON.parse(result.observation)).toEqual({
+      valid: false,
+      errors: ["fixture parse error"],
+      warnings: [],
+    });
+    expect(send).not.toHaveBeenCalled();
+  });
+
+  it("preserves static HTML findings when sandbox transport fails, then recovers on retry", async () => {
+    const database = new WebAssistDatabase(`verification-transport-${crypto.randomUUID()}`);
+    databases.push(database);
+    let disconnected = true;
+    const send = vi.fn(async () => {
+      if (disconnected) throw new Error("target document disconnected");
+      return { errors: [], timedOut: false };
+    });
+    const registry = createRegistry(database, { send });
+
+    const failed = await execute(registry, "verify_html", {
+      html: '<!doctype html><html><body> <script src="/fixture.js"></script></body></html>',
+    });
+    expect(JSON.parse(failed.observation)).toMatchObject({
+      valid: false,
+      errors: ["Sandbox verification failed: target document disconnected"],
+      warnings: ["Empty body: no visible text or media elements were found"],
+      information: [expect.stringContaining("1 script(s)")],
+    });
+
+    disconnected = false;
+    const recovered = await execute(registry, "verify_html", {
+      html: '<!doctype html><html><body> <script src="/fixture.js"></script></body></html>',
+    });
+    expect(JSON.parse(recovered.observation)).toMatchObject({ valid: true });
+    expect(send).toHaveBeenCalledTimes(2);
+  });
+
+  it("reports JavaScript sandbox transport failure and recovers on retry", async () => {
+    const database = new WebAssistDatabase(`verification-js-transport-${crypto.randomUUID()}`);
+    databases.push(database);
+    let disconnected = true;
+    const send = vi.fn(async () => {
+      if (disconnected) throw new Error("target document navigated");
+      return { errors: [], timedOut: false };
+    });
+    const registry = createRegistry(database, { send });
+
+    const failed = await execute(registry, "verify_js", { code: "void 0;" });
+    expect(JSON.parse(failed.observation)).toMatchObject({
+      valid: false,
+      errors: ["Sandbox verification failed: target document navigated"],
+    });
+
+    disconnected = false;
+    const recovered = await execute(registry, "verify_js", { code: "void 0;" });
+    expect(JSON.parse(recovered.observation)).toMatchObject({ valid: true, errors: [] });
+    expect(send).toHaveBeenCalledTimes(2);
   });
 
   it("matches upstream HTML and JavaScript empty-input and source-size guards", async () => {
@@ -3128,6 +3271,7 @@ describe("complete browser Agent tools", () => {
   });
 
   it("captures and interprets an isolated HTML render when visual verification is requested", async () => {
+    stubScreenshotRasterizer();
     const database = new WebAssistDatabase(`complete-tools-${crypto.randomUUID()}`);
     databases.push(database);
     const send = vi.fn(async (_target, command) => {
@@ -3141,6 +3285,8 @@ describe("complete browser Agent tools", () => {
           },
         };
       }
+      if (command.type === "scrollVerification")
+        return { scrolled: true, left: command.left, top: command.top };
       return { closed: true };
     });
     const cdpSend = vi.fn(async () => ({ data: "cG5n" }));
@@ -3183,12 +3329,124 @@ describe("complete browser Agent tools", () => {
     expect(release).toHaveBeenCalledOnce();
   });
 
-  it.each(["acquire", "capture", "interpret", "close", "release"] as const)(
+  it("crops screenshot tiles using the sandbox's actual scroll position", async () => {
+    stubScreenshotRasterizer();
+    const database = new WebAssistDatabase(`verification-actual-scroll-${crypto.randomUUID()}`);
+    databases.push(database);
+    const send = vi.fn<PageCommandSender>(async (_target, command) => {
+      if (command.type === "verifyCode")
+        return {
+          errors: [],
+          timedOut: false,
+          preview: {
+            id: "actual-scroll-preview",
+            rect: { x: 0, y: 0, width: 480, height: 640 },
+            contentWidth: 900,
+            contentHeight: 640,
+            contentTruncated: false,
+          },
+        };
+      if (command.type === "scrollVerification")
+        return { scrolled: true, left: command.left === 0 ? 0 : 430, top: command.top };
+      return { closed: true };
+    });
+    const registry = createRegistry(database, {
+      send,
+      cdp: {
+        acquire: vi.fn(async () => ({
+          send: vi.fn(async () => ({ data: "cG5n" })),
+          release: vi.fn(),
+        })),
+        consoleLogs: vi.fn(() => []),
+      },
+      interpretScreenshot: vi.fn(async () => "stitched"),
+    });
+
+    const result = await execute(registry, "verify_html", {
+      html: "<main>Wide fixture</main>",
+      visual: true,
+    });
+
+    expect(JSON.parse(result.observation)).toHaveProperty("visualArtifactId");
+    expect(screenshotDrawImage).toHaveBeenCalledTimes(2);
+    expect(screenshotDrawImage.mock.calls[1]).toMatchObject([
+      expect.any(Object),
+      50,
+      0,
+      420,
+      640,
+      480,
+      0,
+      420,
+      640,
+    ]);
+  });
+
+  it("keeps the verification report and truncation warning when the 256-tile cap blocks capture", async () => {
+    stubScreenshotRasterizer();
+    const database = new WebAssistDatabase(`verification-tile-cap-${crypto.randomUUID()}`);
+    databases.push(database);
+    const send = vi.fn<PageCommandSender>(async (_target, command) =>
+      command.type === "verifyCode"
+        ? {
+            errors: [],
+            timedOut: false,
+            preview: {
+              id: "tile-cap-preview",
+              rect: { x: 0, y: 0, width: 480, height: 320 },
+              contentWidth: 16_384,
+              contentHeight: 16_384,
+              contentTruncated: true,
+            },
+          }
+        : { closed: true },
+    );
+    const cdpSend = vi.fn(async () => ({ data: "unused" }));
+    const release = vi.fn();
+    const registry = createRegistry(database, {
+      send,
+      cdp: {
+        acquire: vi.fn(async () => ({ send: cdpSend, release })),
+        consoleLogs: vi.fn(() => []),
+      },
+      interpretScreenshot: vi.fn(async () => "unreachable"),
+    });
+
+    const result = await execute(registry, "verify_html", {
+      html: "<main>Oversized fixture</main>",
+      visual: true,
+    });
+    const report = JSON.parse(result.observation);
+
+    expect(report).toMatchObject({
+      valid: true,
+      runtime: { preview: { contentWidth: 16_384, contentHeight: 16_384, contentTruncated: true } },
+      visualError: expect.stringContaining("256-segment capture limit"),
+    });
+    expect(result.artifactIds).toBeUndefined();
+    expect(cdpSend).not.toHaveBeenCalled();
+    expect(send.mock.calls.some(([, command]) => command.type === "scrollVerification")).toBe(
+      false,
+    );
+    expect(send).toHaveBeenLastCalledWith(expect.any(Object), {
+      type: "closeVerification",
+      id: "tile-cap-preview",
+    });
+    expect(release).toHaveBeenCalledOnce();
+  });
+
+  it.each(["acquire", "capture", "persist", "interpret", "close", "release"] as const)(
     "keeps HTML verification results when visual %s fails and can run again",
     async (failure) => {
+      stubScreenshotRasterizer();
       const database = new WebAssistDatabase(`verification-failure-${crypto.randomUUID()}`);
       databases.push(database);
       let failing = true;
+      const artifacts = new ArtifactService(database);
+      if (failure === "persist")
+        vi.spyOn(artifacts, "create").mockRejectedValueOnce(
+          new Error("artifact storage unavailable"),
+        );
       const release = vi.fn(() => {
         if (failing && failure === "release") throw new Error("release unavailable");
       });
@@ -3202,6 +3460,8 @@ describe("complete browser Agent tools", () => {
               rect: { x: 12, y: 18, width: 480, height: 640 },
             },
           };
+        if (command.type === "scrollVerification")
+          return { scrolled: true, left: command.left, top: command.top };
         if (command.type === "closeVerification" && failing && failure === "close")
           throw new Error("cleanup unavailable");
         return { closed: true };
@@ -3212,6 +3472,7 @@ describe("complete browser Agent tools", () => {
       });
       const registry = createRegistry(database, {
         send,
+        artifacts,
         cdp: {
           acquire: vi.fn(async () => {
             if (failing && failure === "acquire") throw new Error("debugger unavailable");
@@ -3240,6 +3501,7 @@ describe("complete browser Agent tools", () => {
       ).toHaveLength(1);
       expect(release).toHaveBeenCalledTimes(failure === "acquire" ? 0 : 1);
       if (failure === "interpret") expect(result.artifactIds).toHaveLength(1);
+      if (failure === "persist") expect(result.artifactIds).toBeUndefined();
       failing = false;
       const recovered = JSON.parse(
         (await execute(registry, "verify_html", { html: "<main>Fixture</main>", visual: true }))
@@ -3300,6 +3562,7 @@ describe("complete browser Agent tools", () => {
   });
 
   it("does not persist a screenshot that finishes after HTML verification cancellation", async () => {
+    stubScreenshotRasterizer();
     const database = new WebAssistDatabase(`verification-capture-cancel-${crypto.randomUUID()}`);
     databases.push(database);
     const controller = new AbortController();
@@ -3311,7 +3574,9 @@ describe("complete browser Agent tools", () => {
             timedOut: false,
             preview: { id: "capture-preview", rect: { x: 1, y: 1, width: 480, height: 640 } },
           }
-        : { closed: true },
+        : command.type === "scrollVerification"
+          ? { scrolled: true, left: command.left, top: command.top }
+          : { closed: true },
     );
     const artifacts = new ArtifactService(database);
     const create = vi.spyOn(artifacts, "create");

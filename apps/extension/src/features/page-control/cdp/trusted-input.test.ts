@@ -1,6 +1,11 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { PageCommandSchema } from "../types";
 
+const pageVerificationMock = vi.hoisted(() => vi.fn());
+vi.mock("../../../platform/messaging/page-command-port", () => ({
+  chromePageVerification: (...args: unknown[]) => pageVerificationMock(...args),
+}));
+
 import type {
   CdpDebuggerAdapter,
   CdpDebuggerEventListener,
@@ -56,6 +61,7 @@ const target = { tabId: 7, frameId: 0, documentId: "doc-7", url: "https://fixtur
 
 afterEach(() => {
   vi.unstubAllGlobals();
+  pageVerificationMock.mockReset();
 });
 
 function installPageRpc(
@@ -88,6 +94,35 @@ function installPageRpc(
 }
 
 describe("trusted page input", () => {
+  it("routes screenshot scrolling through the cancellable document-bound command port", async () => {
+    const rpc = installPageRpc();
+    const controller = new AbortController();
+    const reason = new Error("Screenshot stopped");
+    pageVerificationMock.mockImplementation(
+      (_target: unknown, _command: unknown, signal: AbortSignal) =>
+        new Promise((_resolve, reject) => {
+          signal.addEventListener("abort", () => reject(signal.reason), { once: true });
+        }),
+    );
+    const scroll = {
+      type: "scrollVerification" as const,
+      id: "preview-1",
+      left: 0,
+      top: 300,
+    };
+    const pending = createTrustedPageCommandSender(new CdpPageController(new FakeDebugger()))(
+      target,
+      scroll,
+      controller.signal,
+    );
+
+    expect(pageVerificationMock).toHaveBeenCalledWith(target, scroll, controller.signal);
+    expect(rpc).not.toHaveBeenCalled();
+    controller.abort(reason);
+    await expect(pending).rejects.toBe(reason);
+    expect(controller.signal.aborted).toBe(true);
+  });
+
   it("serializes input sequences in one tab and refuses a cancelled queued write", async () => {
     installPageRpc();
     const firstPress = Promise.withResolvers<void>(),

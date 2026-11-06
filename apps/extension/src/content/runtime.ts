@@ -27,6 +27,11 @@ import { PageCommandSchema, PageControlError } from "../features/page-control/ty
 import { createAnnotationChangeHandler } from "../features/research/annotation-sync";
 import { CaptureConfigSchema } from "../features/trajectory/observations";
 import { createChromeRpcClient } from "../platform/messaging/client";
+import { onPortDisconnect } from "../platform/messaging/port-disconnect";
+import {
+  PAGE_COMMAND_PORT,
+  registerPageCommandPort,
+} from "../platform/messaging/page-command-port";
 import { RpcRouter } from "../platform/messaging/router";
 import { collectAllAnnotationPages } from "./annotation-pagination";
 import { createDocumentIdentity, type DocumentIdentity } from "./document-identity";
@@ -795,6 +800,24 @@ export function installContentExecutor(): InstalledContentExecutor {
     return { configured: true, flushed: !trajectory.deliveryFailed() };
   });
   const onMessage = createContentMessageHandler(identity, (message) => router.dispatch(message));
+  const commandPorts = new Set<() => void>();
+  const onCommandPort = (port: chrome.runtime.Port) => {
+    if (port.name !== PAGE_COMMAND_PORT) return;
+    if (port.sender?.id !== chrome.runtime.id) {
+      port.disconnect();
+      return;
+    }
+    let cleanup: () => void;
+    const forget = onPortDisconnect(port, () => {
+      commandPorts.delete(cleanup);
+      port.onDisconnect.removeListener(forget);
+    });
+    cleanup = registerPageCommandPort(port, identity.documentId, (command, signal) =>
+      executor.execute(command, signal),
+    );
+    commandPorts.add(cleanup);
+  };
+  chrome.runtime.onConnect.addListener(onCommandPort);
   const onLifecycleMessage = createContentLifecycleMessageHandler(identity, (event) => {
     if (window !== window.top) return;
     void pageAutomation?.handleLifecycle(event).catch(() => undefined);
@@ -1027,6 +1050,9 @@ export function installContentExecutor(): InstalledContentExecutor {
     identity,
     executor,
     dispose() {
+      chrome.runtime.onConnect.removeListener(onCommandPort);
+      for (const cleanup of commandPorts) cleanup();
+      commandPorts.clear();
       annotationLoadGeneration += 1;
       clearAnnotationRescanTimers();
       chrome.runtime.onMessage.removeListener(onMessage);

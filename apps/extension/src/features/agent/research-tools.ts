@@ -1087,11 +1087,12 @@ export function registerResearchTools(
             };
           }
         };
+        const found = await Promise.all(sites.map(searchSite));
         return {
           observation: JSON.stringify({
-            ok: true,
+            ok: found.some((site) => site.ok),
             keyword: input.keyword,
-            found: await Promise.all(sites.map(searchSite)),
+            found,
           }),
         };
       },
