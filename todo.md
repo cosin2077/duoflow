@@ -4,6 +4,8 @@
 
 ## 本轮已实施
 
+- [x] 2026-11-06逐区验收第一批：固定完整源码逐行审查magnet-search、verification-tools、result-timeout、usage；修复磁力目标表/token/取消与HTML视觉失败/取消收尾，补交付中断和失败恢复回归。53个Client区域的完整队列、已验证与缺口见[验收记录](docs/validation/region-acceptance-20261106.md)。仍有53个Client区域未完成整区验收；Server Logo另有1区，门禁总计54，未降低完成标准。
+
 - [x] 2026-10-23 提交前修复：侧栏权限保存后才启动草稿，旧初始化读取不覆盖用户选择；宿主留白原值/优先级恢复；跨 480px 断点滚动锁与留白同步；侧栏 32px 与页面触控 44px 隔离。380 项定向测试、类型检查、MV3 构建及差异空白检查通过；Biome 0 error，警告与浏览器夹具边界见 qa。
 - [x] 完成 Paseo 的 Antigravity、Claude、Grok 只读交叉审阅；补修初始化读取晚到覆盖草稿、深调研按钮被隐藏两项发现，增量复核无新确认问题。真实 Provider/完整扩展验收和 Antigravity 客户端尾部错误边界见 qa。
 

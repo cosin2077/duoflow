@@ -367,7 +367,7 @@ describe("SidePanelChat", () => {
     act(() => tabSource.emit({ id: 2, title: "Tab 2", url: "https://second.test/" }));
     expect(await screen.findByText("另一段回复")).toBeInTheDocument();
     expect(
-      screen.getByRole("button", {
+      await screen.findByRole("button", {
         name: /切换到当前网页|回到该页/u,
         description: /任务目标：Tab 2/u,
       }),

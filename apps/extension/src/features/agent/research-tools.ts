@@ -251,8 +251,8 @@ function rowCandidate(
   const titleAnchor = titleElement
     ? htmlElements(titleElement).find((element) => element.tagName === "a")
     : undefined;
-  const title = htmlText(titleAnchor ?? titleElement ?? row);
-  if (!title || (!magnet && !titleAnchor)) return undefined;
+  if (site === "wuji" ? !titleAnchor : !magnet) return undefined;
+  const title = htmlText(titleAnchor ?? ({ childNodes: [] } as unknown as HtmlNode));
   const sizeText = htmlText(
     descendants.find(
       (element) => htmlClass(element, "col-size") || htmlClass(element, "result-meta"),
@@ -277,7 +277,22 @@ function rowCandidate(
 function magnetRows(source: string, site: "wuji" | "u3c3" | "sukebei"): MagnetCandidate[] {
   const document = parseHtml(source);
   return htmlElements(document)
-    .filter((element) => element.tagName === "tr")
+    .filter((element) => {
+      if (element.tagName !== "tr") return false;
+      for (
+        let parent = element.parentNode;
+        parent;
+        parent = "parentNode" in parent ? parent.parentNode : null
+      ) {
+        if (
+          "tagName" in parent &&
+          parent.tagName === "table" &&
+          (site === "u3c3" || htmlClass(parent, site === "wuji" ? "file-list" : "torrent-table"))
+        )
+          return true;
+      }
+      return false;
+    })
     .flatMap((row) => {
       const candidate = rowCandidate(row, site);
       return candidate ? [candidate] : [];
@@ -986,6 +1001,13 @@ export function registerResearchTools(
       async (call, context) => {
         const input = SearchMagnetSchema.parse(call.arguments);
         const signal = toolAbortSignal(context, 20_000);
+        signal.throwIfAborted();
+        const fetchText = async (url: string) => {
+          signal.throwIfAborted();
+          const text = await dependencies.safeFetchText(url, signal);
+          signal.throwIfAborted();
+          return text;
+        };
         const requested =
           input.sites === "all"
             ? ["wuji", "u3c3", "sukebei"]
@@ -1012,13 +1034,18 @@ export function registerResearchTools(
             } else if (site === "sukebei") {
               searchUrl = `https://example.test/?f=0&c=0_0&q=${encodeURIComponent(input.keyword)}`;
             } else {
-              const token = (await dependencies.safeFetchText("https://example.test/", signal)).match(
-                /^\s*var\s+nmefafej\s*=\s*["']([^"']+)["']/m,
-              )?.[1];
+              const homepage = parseHtml(await fetchText("https://example.test/"));
+              const scripts = htmlElements(homepage)
+                .filter((element) => element.tagName === "script")
+                .map((element) =>
+                  element.childNodes.map((child) => ("value" in child ? child.value : "")).join(""),
+                )
+                .join("\n");
+              const token = scripts.match(/^\s*var\s+nmefafej\s*=\s*["']([^"']+)["']/m)?.[1];
               if (!token) throw new Error("u3c3 search token is unavailable");
               searchUrl = `https://example.test/?search2=${encodeURIComponent(token)}&search=${encodeURIComponent(input.keyword)}`;
             }
-            let items = magnetRows(await dependencies.safeFetchText(searchUrl, signal), site)
+            let items = magnetRows(await fetchText(searchUrl), site)
               .filter(
                 (item) =>
                   site !== "u3c3" || item.title.toLowerCase().includes(input.keyword.toLowerCase()),
@@ -1031,9 +1058,10 @@ export function registerResearchTools(
                   const detailUrl = new URL(item.detailUrl, "https://example.test/").toString();
                   const { detailUrl: _detailUrl, ...candidate } = item;
                   try {
-                    const magnet = firstMagnet(await dependencies.safeFetchText(detailUrl, signal));
+                    const magnet = firstMagnet(await fetchText(detailUrl));
                     return { ...candidate, ...(magnet === undefined ? {} : { magnet }) };
                   } catch (error) {
+                    signal.throwIfAborted();
                     return {
                       ...candidate,
                       error: error instanceof Error ? error.message : "Magnet detail fetch failed",
@@ -1050,6 +1078,7 @@ export function registerResearchTools(
               items: items.map(({ detailUrl: _detailUrl, ...item }) => item),
             };
           } catch (error) {
+            signal.throwIfAborted();
             return {
               site,
               label: labels[site],
