@@ -246,6 +246,63 @@ describe("DriveAuthService", () => {
     );
   });
 
+  it("force-refreshes a rejected access token even when it has not expired", async () => {
+    const store = tokenStore({
+      clientId: "client",
+      accessToken: "stale",
+      refreshToken: "refresh-1",
+      expiresAt: 10_000,
+      scope: "https://www.googleapis.com/auth/drive.file",
+    });
+    const request = vi.fn<typeof fetch>(
+      async () =>
+        new Response(
+          JSON.stringify({
+            access_token: "fresh",
+            expires_in: 3600,
+            scope: "https://www.googleapis.com/auth/drive.file",
+            token_type: "Bearer",
+          }),
+        ),
+    );
+    const auth = new DriveAuthService(store, pendingStore(), {
+      now: () => 1_000,
+      randomBytes: (length) => new Uint8Array(length),
+      redirectUrl: () => "https://extension-id.chromiumapp.org/google-drive",
+      launch: vi.fn(),
+      open: vi.fn(),
+      request,
+    });
+
+    await expect(auth.refreshAccessToken("client", "stale")).resolves.toBe("fresh");
+    expect(new URLSearchParams(String(request.mock.calls[0]?.[1]?.body)).get("grant_type")).toBe(
+      "refresh_token",
+    );
+    expect(await store.load()).toMatchObject({ accessToken: "fresh", refreshToken: "refresh-1" });
+  });
+
+  it("uses a token another request already refreshed instead of refreshing it again", async () => {
+    const store = tokenStore({
+      clientId: "client",
+      accessToken: "fresh",
+      refreshToken: "refresh-1",
+      expiresAt: 10_000,
+      scope: "https://www.googleapis.com/auth/drive.file",
+    });
+    const request = vi.fn<typeof fetch>();
+    const auth = new DriveAuthService(store, pendingStore(), {
+      now: () => 1_000,
+      randomBytes: (length) => new Uint8Array(length),
+      redirectUrl: () => "https://extension-id.chromiumapp.org/google-drive",
+      launch: vi.fn(),
+      open: vi.fn(),
+      request,
+    });
+
+    await expect(auth.refreshAccessToken("client", "stale")).resolves.toBe("fresh");
+    expect(request).not.toHaveBeenCalled();
+  });
+
   it("shares one refresh across concurrent callers instead of racing token exchanges", async () => {
     const store = tokenStore({
       clientId: "client",

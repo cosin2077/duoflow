@@ -64,4 +64,47 @@ describe("Drive routes", () => {
     expect(response).toMatchObject({ ok: false, error: { code: "INVALID_MESSAGE" } });
     expect(service.backup).not.toHaveBeenCalled();
   });
+
+  it("preserves the Drive service receiver for archive routes", async () => {
+    const service = {
+      status: vi.fn(),
+      connect: vi.fn(),
+      startManual: vi.fn(),
+      completeManual: vi.fn(),
+      test: vi.fn(),
+      disconnect: vi.fn(),
+      backup: vi.fn(),
+      restore: vi.fn(),
+      runAutomaticBackup: vi.fn(),
+      archiveCalls: 0,
+      async archiveBackup() {
+        this.archiveCalls += 1;
+        return { id: "snapshot_fixture", sites: this.archiveCalls, bytes: 3 };
+      },
+      async archiveList() {
+        this.archiveCalls += 1;
+        return [];
+      },
+      async archiveRestore(id: string) {
+        this.archiveCalls += 1;
+        return { restored: id === "snapshot_0123456789abcdef0123456789abcdef", skipped: [] };
+      },
+    };
+    const router = registerDriveRoutes(new RpcRouter(), service);
+    const dispatch = (method: string, params: unknown) =>
+      router.dispatch({ version: 1, id: createId("request"), method, params });
+
+    await expect(dispatch("drive.archive.backup", {})).resolves.toMatchObject({
+      ok: true,
+      value: { id: "snapshot_fixture", sites: 1, bytes: 3 },
+    });
+    await expect(dispatch("drive.archive.list", {})).resolves.toMatchObject({
+      ok: true,
+      value: [],
+    });
+    await expect(
+      dispatch("drive.archive.restore", { id: "snapshot_0123456789abcdef0123456789abcdef" }),
+    ).resolves.toMatchObject({ ok: true, value: { restored: true } });
+    expect(service.archiveCalls).toBe(3);
+  });
 });

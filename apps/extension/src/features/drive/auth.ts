@@ -210,6 +210,21 @@ export class DriveAuthService {
     return this.refreshOnce(clientId, current, current.refreshToken, generation);
   }
 
+  /** Refreshes a token rejected by a Drive GET, unless another request already replaced it. */
+  async refreshAccessToken(clientId: string, rejectedToken: string): Promise<string> {
+    const generation = this.generation;
+    const current = await this.mutate(() => this.store.load(), generation);
+    if (generation !== this.generation) throw domainError("ABORTED", "Google Drive 授权状态已变化");
+    if (!current || current.clientId !== clientId) {
+      throw domainError("INVALID_CONFIGURATION", "Google Drive is not connected");
+    }
+    if (current.accessToken !== rejectedToken) return current.accessToken;
+    if (!current.refreshToken) {
+      throw domainError("INVALID_CONFIGURATION", "Google Drive authorization has expired");
+    }
+    return this.refreshOnce(clientId, current, current.refreshToken, generation);
+  }
+
   /**
    * Concurrent callers (archive chunk I/O, parallel DriveClient.authorized calls)
    * must share a single refresh: two exchanges for the same grant race to persist
