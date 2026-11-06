@@ -9,7 +9,10 @@ import {
   resolveContextCalibrationFactor as resolveStoredContextCalibrationFactor,
 } from "@web-assist/contracts";
 import type { ModelRequest } from "../providers/types";
-import { stringifyPromptEnvelope } from "./prompt-envelope";
+import { stringifyPromptEnvelope, stringifyUntrustedEnvelope } from "./prompt-envelope";
+
+const PAGE_STATE_TOOLS = new Set(["page_snapshot", "get_page_text", "resolve_text"]);
+const STALE_PAGE_STATE_RESULT = "[历史页面状态已过期，如需最新状态请重新调用 page_snapshot]";
 
 export interface ContextProjectionOptions {
   contextWindow: number;
@@ -257,7 +260,52 @@ export function projectModelContext(
     selectedMessages = selectHistoryGroups(conversation, requiredTokens, budget).messages;
   }
 
+  const selectedIds = new Set(selectedMessages.map(({ id }) => id));
+  const stalePageStateMessageIds = new Set<string>();
+  // A retained page observation is stale only when a newer request survives after a dropped round.
+  let hasSelectedUserAfter = false;
+  let omittedRoundAfter = false;
+  for (let index = conversation.length - 1; index >= 0; index -= 1) {
+    const message = conversation[index];
+    if (message?.role === "user" && selectedIds.has(message.id)) {
+      hasSelectedUserAfter = true;
+      omittedRoundAfter = false;
+      continue;
+    }
+    if (!message || !selectedIds.has(message.id)) {
+      if (hasSelectedUserAfter) omittedRoundAfter = true;
+      continue;
+    }
+    if (
+      message?.role !== "tool" ||
+      message.status !== "complete" ||
+      message.toolResult?.status !== "completed" ||
+      !PAGE_STATE_TOOLS.has(message.toolResult.name)
+    ) {
+      continue;
+    }
+    if (hasSelectedUserAfter && omittedRoundAfter) {
+      stalePageStateMessageIds.add(message.id);
+    }
+  }
+
   return [...required, ...selectedMessages].map((message) => {
+    if (
+      stalePageStateMessageIds.has(message.id) &&
+      message.role === "tool" &&
+      message.toolResult !== undefined
+    ) {
+      const staleResult = stringifyUntrustedEnvelope(
+        message.toolResult.outputTrust,
+        STALE_PAGE_STATE_RESULT,
+        { historical: true, tool: message.toolResult.name },
+      );
+      return {
+        ...message,
+        content: staleResult,
+        toolResult: { ...message.toolResult, result: staleResult },
+      };
+    }
     if (message.contextSummary !== undefined) {
       return {
         ...message,
