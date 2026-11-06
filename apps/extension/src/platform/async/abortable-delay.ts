@@ -1,5 +1,5 @@
 /** Releases the timer and listener on completion or cancellation. */
-export function abortableDelay(milliseconds: number, signal?: AbortSignal): Promise<void> {
+export async function abortableDelay(milliseconds: number, signal?: AbortSignal): Promise<void> {
   signal?.throwIfAborted();
   return new Promise((resolve, reject) => {
     const cleanup = () => {

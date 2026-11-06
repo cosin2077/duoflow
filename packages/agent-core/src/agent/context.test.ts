@@ -217,6 +217,116 @@ describe("projectModelContext", () => {
     ).toBe(406);
   });
 
+  it.each(["page_snapshot", "get_page_text", "resolve_text"])(
+    "marks a retained %s receipt stale when a newer history round is omitted",
+    (name) => {
+      const toolCallId = ToolCallIdSchema.parse(createId("tool"));
+      const oldResult = "The old document contained a private button label.";
+      const call = CanonicalMessageSchema.parse({
+        ...message("assistant", ""),
+        toolCallIds: [toolCallId],
+        toolCalls: [{ id: "old-page-call", name, arguments: {} }],
+      });
+      const receipt = CanonicalMessageSchema.parse({
+        ...message("tool", oldResult, { toolCallIds: [toolCallId] }),
+        status: "complete",
+        toolResult: {
+          toolCallId,
+          name,
+          result: oldResult,
+          outputTrust: "page",
+          status: "completed",
+        },
+      });
+      const skippedRound = [
+        message("user", "Request between page snapshots"),
+        message("assistant", "x".repeat(100_000)),
+      ];
+      const latestRequest = message("user", "Inspect the current page");
+      const projected = projectModelContext(
+        [message("user", "Read the old page"), call, receipt, ...skippedRound, latestRequest],
+        { contextWindow: 20_000 },
+      );
+      const projectedReceipt = projected.find(({ id }) => id === receipt.id);
+
+      expect(projectedReceipt?.content).toContain("历史页面状态已过期");
+      expect(projectedReceipt?.toolResult?.result).toBe(projectedReceipt?.content);
+      expect(projectedReceipt?.toolResult?.result).toContain("page_snapshot");
+      expect(projected.map(({ id }) => id)).not.toContain(skippedRound[0]?.id);
+      expect(receipt.toolResult?.result).toBe(oldResult);
+    },
+  );
+
+  it("keeps the page state returned after the latest user request", () => {
+    const toolCallId = ToolCallIdSchema.parse(createId("tool"));
+    const currentResult = "The current document contains a Save button.";
+    const receipt = CanonicalMessageSchema.parse({
+      ...message("tool", currentResult, { toolCallIds: [toolCallId] }),
+      status: "complete",
+      toolResult: {
+        toolCallId,
+        name: "page_snapshot",
+        result: currentResult,
+        outputTrust: "page",
+        status: "completed",
+      },
+    });
+
+    const projected = projectModelContext([message("user", "Inspect this page"), receipt], {
+      contextWindow: 1_000,
+    });
+    expect(projected.find(({ id }) => id === receipt.id)).toEqual(receipt);
+  });
+
+  it("keeps older page state when its complete history is still in the projection", () => {
+    const toolCallId = ToolCallIdSchema.parse(createId("tool"));
+    const result = "The earlier page contained a Save button.";
+    const call = CanonicalMessageSchema.parse({
+      ...message("assistant", ""),
+      toolCallIds: [toolCallId],
+      toolCalls: [{ id: "page-call", name: "page_snapshot", arguments: {} }],
+    });
+    const receipt = CanonicalMessageSchema.parse({
+      ...message("tool", result, { toolCallIds: [toolCallId] }),
+      status: "complete",
+      toolResult: {
+        toolCallId,
+        name: "page_snapshot",
+        result,
+        outputTrust: "page",
+        status: "completed",
+      },
+    });
+    const projected = projectModelContext(
+      [message("user", "Read this page"), call, receipt, message("user", "What was on it?")],
+      { contextWindow: 1_000 },
+    );
+
+    expect(projected.find(({ id }) => id === receipt.id)).toEqual(receipt);
+  });
+
+  it("preserves failed page-state diagnostics after a newer user request", () => {
+    const toolCallId = ToolCallIdSchema.parse(createId("tool"));
+    const failure = "page_snapshot failed: target document was replaced";
+    const receipt = CanonicalMessageSchema.parse({
+      ...message("tool", failure, { toolCallIds: [toolCallId] }),
+      status: "error",
+      toolResult: {
+        toolCallId,
+        name: "page_snapshot",
+        result: failure,
+        outputTrust: "page",
+        status: "failed",
+      },
+    });
+
+    const projected = projectModelContext(
+      [message("user", "Inspect the page"), receipt, message("user", "Retry on the current page")],
+      { contextWindow: 1_000 },
+    );
+    expect(projected.find(({ id }) => id === receipt.id)).toEqual(receipt);
+  });
+
   it("uses the latest summary as the boundary for earlier non-system messages", () => {
     const oldAssistantId = MessageIdSchema.parse(createId("message"));
     const messages = [
