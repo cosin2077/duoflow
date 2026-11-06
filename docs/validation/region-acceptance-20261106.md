@@ -4,9 +4,9 @@
 
 ## 真实进度和完成标准
 
-本轮开始重新读取机器账本：39 文件、92 区域、82,351 行；Client **43 unreviewed + 10 mapped = 53 未完成**，console-capture 已为 native-upgrade-verified；Server 35 source-verified + 2 native-upgrade-verified + 1 unreviewed（server-module-branding-logo）。机器门禁总计54未完成；53是Client口径。
+本轮开始重新读取机器账本：39 文件、92 区域、82,351 行；Client **43 unreviewed + 10 mapped = 53 未完成**，console-capture 已为 native-upgrade-verified；Server 35 source-verified + 2 native-upgrade-verified + 1 unreviewed（server-module-branding-logo）。机器门禁总计54未完成；53是Client口径。此后 magnet-search、verification-tools 与 result-timeout 已各自收口；当前Client剩余41 unreviewed + 9 mapped = 50，机器门禁剩余51（含1个Server Logo）。
 
-本轮没有把局部通过改成整区完成：**Client未完成数仍为53，机器门禁总数54**。4个区域已逐行审查，修复两个区域的确认问题，补充可执行的差分与取消/恢复回归。其余49个Client区域只建立后续队列，未宣称本轮审查或运行通过。
+result-timeout已按固定完整源码块、分支行为、正常/失败/取消/Worker重载恢复、开发构建E2E、差异记录及独立复核完成整区验收。其他41个未完成Client区域继续保留原状态；9个mapped区域仍需按各自账本缺口推进。
 
 完成一个区域必须满足：固定源码整块和hash、全部可执行符号/分支对应、正常/失败/取消与恢复的实际断言、适用的当前浏览器证据、原生差异及外部条件明确，并经独立复核。只有文件路径或测试数量不算验收。一个源码块可能含不同业务，例如 mouse-activity 的后半块实际上是选区浮条恢复；不能按标题遗漏。
 
@@ -16,10 +16,18 @@
 | --- | --- | --- |
 | magnet-search 124行 | 首批补完目标表/token/页面取消缺陷；续批接通background配置→ServerClient→安全网关/受控索引，处理status/truncated，transport两次有限重试，Server断连取消贯穿DNS和Node HTTP。 | 固定上游三站差分、真实Server/Auth HTTP、受控索引的错误/恢复、dev实际扩展E2E均通过；Claude独立复核同意按此原生边界关闭。公网站点当前可用性不承诺；状态native-upgrade-verified。 |
 | verification-tools 115行 | 先失败后通过：保留静态/runtime错误并分别报告visualError/cleanupError；预取消不派发，晚到preview不截图/落盘，仍清理预览与租约。修复production sender滚动RPC的在途取消；沙箱滚动即时执行、关闭smooth/snap并回传实际偏移，裁剪和拼接用实际坐标。 | 已完成整区验收并经独立复核；native-upgrade-verified。静态实现复刻上游对parsererror元素的结论性失败，另有parse5恢复性警告和javascript: URL安全错误；视觉输出为分段PNG Artifact，单边最多16384px、总面积8M像素、最多256段；没有PNG编码字节上限，和上游受字符数约束的JPEG data URL不同。超出分段上限会保留原报告并给出visualError。 |
-| result-timeout 200行 | 补验执行器已成功、normalizer挂起时的超时与停止：返回tool_result_delivery_interrupted、toolReturned=true、retryRecommended=false，晚到成功不能改终态，也不重复执行原操作；清除timer。 | 文件/图片transcript及模型投影完整矩阵、下载进度deadline和恢复、审批时限、Server元数据协商差异；保持unreviewed。 |
+| result-timeout 200行 | 修复下载读取取消竞态和交付后误取消Chrome下载；改用字节偏移识别WebP/AVIF；清理成功解读后冗余基础截图；恢复路径保留结构化失败回执；尾随runtime上下文仍投影本轮截图。 | 已完成整区验收并经三轮独立复核；native-upgrade-verified。直接与brokered普通脚本结果均受200k字符限制；覆盖模型180/600s期限、2s清理余量、高清图解读失败矩阵及Server fail-closed元数据。最新dev E2E验证真实Chrome下载暂停、Worker重载后保持、取消后interrupted且Agent诚实保留completionUnknown；503不创建下载项。 |
 | usage 119行 | 确认旧task parity固定0.76.8且只测区域外的辅助函数；当前usage-counters oracle的task为空、校准被stub，不能作为整区证明。现有有效局部证据保留。 | 当前pin下recordAgentTurn的任务/校准完整矩阵，unknown/partial统计UI与details焦点，取消后继续、pending重启、收到usage后流失败的计量；保持mapped。 |
 
 原生差异：magnet不向模型回传raw HTML/href，未知size与空magnet省略；单引号token/URL编码为额外支持；使用Server执行逐跳DNS/IP保护，未复制GM跨域与重试实现；取消传给dispatcher而非返回部分成功。waLog只为上游console参数构造器，不是原生产品能力。verify工具使用valid/errors和Artifact引用，不能宣称与上游所有字段完全一致。
+
+### result-timeout 增量复核
+
+固定上游完整块为 `34431..34630`、SHA-256=`a47772a6d9b03776e1f603da3c50a008462e814e3bd9a764846a91c98aafdb67`。Antigravity（Gemini 3.8 Flash High 默认模型）首轮发现四项，主线程已修复：Run取消监听在回执已交付后仍会取消Chrome下载；TextDecoder字符偏移误拒部分合法WebP/AVIF；HD截图成功解读后留下无引用基础图；恢复路径丢弃failed observation。第二轮只读复核确认四项修复、尾随runtime user context下的本轮截图投影，以及E2E断言设计；未运行测试或浏览器。
+
+主线程随后补齐普通与brokered UserScript回执的200k字符边界（图片仅在合同20MiB范围内豁免）、`llm_process`默认180秒/最大600秒加2秒清理余量，以及HD截图无视觉能力和辅助解读失败时的base-model/HD-preview分离矩阵。上游`normalizeServerToolMetadata`缺省或无效元数据会回退为保守默认值；原生ServerClient对缺失、非法及与本机策略不匹配的元数据拒绝该工具并保留诊断，这是有测试支撑的fail-closed安全差异。原生Server元数据schema只开放当前七个Server工具所需的5种risk与3种outputTrust，拒绝其余上游枚举；源`main` surface在原生映射为`agent`，subagent/translation由运行上下文区分。上游`serializeResult`把原始字符串直接作为结果并对对象序列化失败回退`String(value)`；原生统一JSON序列化、`undefined`变为`"null"`、不可序列化结果失败，这是本机消息协议差异。原生下载另有20MiB响应上限、拒绝重定向和30秒请求阶段预算；这些边界与上游下载等待进度不同，均有定向覆盖。
+
+下载原生合同明确为“Chrome已接受，完成未知”：扩展把有界公网响应交给`chrome.downloads`，Chrome下载管理器持有后续状态，Agent不等待完成。最新dev E2E以本地慢速HTTP流创建真实Chrome下载、暂停后重载MV3 Worker，重启后仍读到同一`downloadId`且状态`in_progress/paused`；从Chrome取消后状态成为`interrupted`，Agent保存的回执仍是`accepted_by_chrome/completionUnknown=true`且不重放。另验证真实落盘、503在Chrome接管前失败且不创建下载项。与上游不同，Agent不会收到complete/interrupted终态，也没有上游5分钟无进度/30分钟最大运行时限；下载范围还受20MiB上限、禁止重定向和30秒请求阶段预算约束。这些都作为明确的Chrome异步交接合同记录，模型收到未知终态而不会误报下载成功。
 
 ## 本轮运行证据
 
@@ -33,6 +41,10 @@
 | 浏览器 | `playwright test e2e/sandbox-verification.spec.ts` 5/5；最终补修构建上另跑成功链1/1，含运行时/延迟错误、CSP网络隔离、>10000彩色像素和iframe清理；[最终现场](region-acceptance-sandbox-20261106.png) |
 | 脚本 | 根目录`pnpm test:scripts` 68/68 |
 | lint | 6个改动代码文件Biome 0 error / 5存量warning；与原始基线同一SidePanelChat文件诊断一致；`git diff --check`通过 |
+| result-timeout单测 | UserScript、tool-result、dispatcher三文件85/85；download/complete-tools 89/89；ServerClient metadata 15/15；其他区域定向组见原运行日志 |
+| result-timeout真实dev E2E | 在持续运行的`pnpm dev`生成目录`.output/chrome-mv3-dev`重新加载，`e2e/result-timeout.spec.ts` 最新1/1通过（24.5s）；本地fixture模型/网页、真实MV3/Chrome Downloads API及慢速本地下载流 |
+| result-timeout现场 | [dev扩展截图Artifact预览](region-acceptance-result-timeout-dev-20261106.png)；临时profile和本任务隔离runner已清理，`managed-task`侧栏会话未触碰 |
+| result-timeout类型/lint | 新增UserScript broker结果、timeout常量及E2E慢速下载fixture后extension typecheck通过；改动代码Biome 0 errors，workflow.test有3条既有warning/2条既有info；`git diff --check`通过 |
 | 上游输入 | `pnpm audit:upstream`通过，warnings为空；source-ledger进度检查通过；严格完整检查按预期失败（53Client+1Server）；staged内容的`pnpm audit:repo`凭据审计通过 |
 
 首轮完整扩展回归3527过/1失败，323文件、3528测试，426秒。失败在SidePanelChat.test.tsx:370：新消息已显示，但目标按钮依赖的draftView仍未就绪，测试立即getByRole查找失败。原条件改为await findByRole等待目标按钮（名称、Tab 2描述及返回原会话的检查均未放宽），未改侧栏产品代码。原始失败和候选/基线单独62/62均保留；release补修及等待修订后，最终全量323文件3529项全部通过。
@@ -84,7 +96,7 @@
 | --- | --- | --- | --- | --- |
 | A 工具返回与校验 | `magnet-search` | native-upgrade-verified | 30103–30226 | 已收口；公网索引不作实时可用性SLA |
 | A 工具返回与校验 | `verification-tools` | native-upgrade-verified | 34316–34430 | 已收口；静态解析与分段PNG边界见本轮记录 |
-| A 工具返回与校验 | `result-timeout` | unreviewed | 34431–34630 | 本轮逐行审查；按下方具体缺口继续 |
+| A 工具返回与校验 | `result-timeout` | native-upgrade-verified | 34431–34630 | Chrome异步交接、20MiB/重定向/请求阶段边界及脚本/图片/模型/Server差异均有行为证据并明确记录 |
 | A 工具返回与校验 | `usage` | mapped | 50526–50644 | 本轮逐行审查；按下方具体缺口继续 |
 | B 页面执行与观测 | `dom-snapshot` | mapped | 17676–17896 | 参数/权限/真实页面状态、失效文档、停止与恢复；需要时实测浏览器 |
 | B 页面执行与观测 | `page-events` | unreviewed | 17897–19172 | 参数/权限/真实页面状态、失效文档、停止与恢复；需要时实测浏览器 |
@@ -144,4 +156,6 @@ Paseo provider=claude / model=aigate（`03f94363-c17e-4d51-92d8-8dd94eccaef2`，
 
 两名Codex审查者的原报告分别为`/tmp/wa-search-usage-review.md`、`/tmp/wa-tool-regions-review.md`；后者对首次增量复审无新增问题。它们均为只读源码与断言审查，未自行跑浏览器或全量测试；运行证据由主线程负责。
 
-源码范围和测试入口见 [机器账本](../upstream-source-ledger.json)。严格完整性检查仍应失败，不能修改门禁定义或借此将51个Client未完成区域标零。Server Logo未完成单独保留，不混入上述Client队列。
+Paseo Antigravity / Gemini 3.8 Flash High（agent `3ddd4420-6118-40bd-9343-eaf23c84a4d3`）以`64654e5`为基点只读复核本worktree全部增量，重点检查UserScript结果上下限、模型deadline、截图Artifact矩阵与慢速下载E2E；结论未发现可复现缺陷或安全绕过，确认慢速流是测试夹具而非伪装产品行为。该Agent未运行测试或浏览器；其报告输出后Paseo事件标记errored，但`get_agent_activity`保留了完整的无问题结论。运行证据仍归主线程。
+
+源码范围和测试入口见 [机器账本](../upstream-source-ledger.json)。严格完整性检查仍应失败，当前剩余41个Client unreviewed、9个Client mapped及1个Server Logo；未修改门禁定义。Server Logo未完成单独保留，不混入Client队列。

@@ -108,6 +108,10 @@ export type DispatchResult =
       modelArtifactIds?: string[];
     };
 
+const MODEL_PROCESSING_DEFAULT_TIMEOUT_SEC = 180;
+const MODEL_PROCESSING_MAX_TIMEOUT_SEC = 600;
+const MODEL_PROCESSING_CLEANUP_GRACE_MS = 2_000;
+
 export function resolveToolTimeoutMs(definition: ToolDefinition, call: ToolCall): number {
   if (call.name !== "llm_process") return definition.runtime.timeoutMs;
   const args = call.arguments;
@@ -116,8 +120,10 @@ export function resolveToolTimeoutMs(definition: ToolDefinition, call: ToolCall)
       ? (args as { timeoutSec?: unknown }).timeoutSec
       : undefined;
   const timeoutSec =
-    typeof raw === "number" && Number.isFinite(raw) ? Math.min(600, Math.max(1, raw)) : 180;
-  return timeoutSec * 1_000 + 2_000;
+    typeof raw === "number" && Number.isFinite(raw) && raw > 0
+      ? Math.min(MODEL_PROCESSING_MAX_TIMEOUT_SEC, raw)
+      : MODEL_PROCESSING_DEFAULT_TIMEOUT_SEC;
+  return Math.ceil(timeoutSec * 1_000) + MODEL_PROCESSING_CLEANUP_GRACE_MS;
 }
 
 function isInternalAgentStatusCapability(

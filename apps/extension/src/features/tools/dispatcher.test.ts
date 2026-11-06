@@ -402,6 +402,10 @@ describe("tool timeout contracts", () => {
       createdAt: 1,
       updatedAt: 1,
     });
+    expect(resolveToolTimeoutMs(definition, { ...call, arguments: {} })).toBe(182_000);
+    expect(resolveToolTimeoutMs(definition, { ...call, arguments: { timeoutSec: 0.5 } })).toBe(
+      2_500,
+    );
     expect(resolveToolTimeoutMs(definition, call)).toBe(602_000);
   });
 

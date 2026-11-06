@@ -7505,6 +7505,123 @@ describe("AgentWorkflow", () => {
     });
   });
 
+  it("preserves a structured no-retry observation when a failed tool result is recovered", async () => {
+    const database = createDatabase();
+    const conversationId = createId("conversation");
+    const renderUi = ToolDefinitionSchema.parse({
+      name: "render_ui",
+      description: "Render a local user interface",
+      parameters: { type: "object" },
+      capability: {
+        scope: "local",
+        effect: "reversible-write",
+        risk: "low",
+        executor: "background",
+        replay: "safe",
+        permissions: [],
+      },
+      runtime: { outputTrust: "trusted-status", timeoutMs: 60_000, surfaces: ["agent"] },
+    });
+    const call = ToolCallSchema.parse({
+      id: createId("tool"),
+      runId: createId("run"),
+      name: "render_ui",
+      arguments: { title: "操作结果" },
+      capability: renderUi.capability,
+      definitionDigest: await toolDefinitionDigest(renderUi),
+      status: "dispatched",
+      idempotencyKey: "render-ui-delivery-interrupted",
+      createdAt: 1,
+      updatedAt: 2,
+    });
+    const messages = [
+      CanonicalMessageSchema.parse({
+        id: createId("message"),
+        conversationId,
+        role: "user",
+        content: "展示操作结果",
+        createdAt: 1,
+        updatedAt: 1,
+      }),
+      CanonicalMessageSchema.parse({
+        id: createId("message"),
+        conversationId,
+        role: "assistant",
+        content: "",
+        toolCallIds: [call.id],
+        createdAt: 2,
+        updatedAt: 2,
+      }),
+    ];
+    await new ConversationRepository(database).save(
+      ConversationSchema.parse({
+        id: conversationId,
+        title: "展示操作结果",
+        messageIds: messages.map(({ id }) => id),
+        createdAt: 1,
+        updatedAt: 2,
+        revision: 2,
+      }),
+      messages,
+    );
+    const interrupted = AgentRunSchema.parse({
+      id: call.runId,
+      sessionId: createId("session"),
+      conversationId,
+      mode: "guarded",
+      source: "user",
+      status: "waiting_tool",
+      target: target(),
+      activeToolCallId: call.id,
+      providerProfileId: profile.id,
+      revision: 3,
+      eventSequence: 3,
+      createdAt: 1,
+      updatedAt: 3,
+    });
+    await database.runs.put(interrupted);
+    await database.toolCalls.put(call);
+    const supervisor = await AgentSupervisor.open(database);
+    const observation = JSON.stringify({
+      ok: false,
+      code: "tool_result_delivery_interrupted",
+      toolReturned: true,
+      retryRecommended: false,
+    });
+    const workflow = new AgentWorkflow({
+      database,
+      supervisor,
+      loadProviderProfile: async () => profile,
+      createProvider: () =>
+        provider([
+          [
+            { type: "text", delta: "我会保留操作已执行的状态" },
+            { type: "finish", reason: "stop" },
+          ],
+        ]),
+      tools: [renderUi],
+      dispatchTool: async () => ({
+        ok: false,
+        error: domainError("TOOL_TIMEOUT", "工具执行已超时"),
+        observation,
+      }),
+    });
+
+    await workflow.recoverRun(call.runId);
+    await workflow.waitForIdle(call.runId);
+
+    const snapshot = await workflow.getSnapshot(call.runId);
+    expect(snapshot?.messages.find((message) => message.role === "tool")).toMatchObject({
+      content: observation,
+      toolResult: { result: observation, status: "failed" },
+    });
+    expect(await database.toolCalls.get(call.id)).toMatchObject({
+      status: "failed",
+      observation,
+    });
+    expect(snapshot?.messages.at(-1)?.content).toBe("我会保留操作已执行的状态");
+  });
+
   it("replays a dispatched parallel search batch in order after worker restart", async () => {
     const database = createDatabase();
     const conversationId = createId("conversation");
@@ -8104,6 +8221,73 @@ describe("AgentWorkflow", () => {
       frozen: true,
       stopCode: "USER_STOPPED",
     });
+  });
+
+  it("keeps an approval durably paused beyond the userscript timeout and recovers it after Worker restart", async () => {
+    const database = createDatabase();
+    const supervisor = await AgentSupervisor.open(database);
+    let now = 1_000;
+    const dispatchTool = vi.fn(async () => ({
+      ok: true as const,
+      observation: "执行完成",
+      outputTrust: "page" as const,
+    }));
+    const model = provider([
+      [
+        {
+          type: "tool-call",
+          id: "approval-long-wait",
+          name: "run_js",
+          arguments: { world: "MAIN", code: "document.title" },
+        },
+        { type: "finish", reason: "tool_calls" },
+      ],
+      [
+        { type: "text", delta: "已恢复并完成" },
+        { type: "finish", reason: "stop" },
+      ],
+    ]);
+    const options = {
+      database,
+      supervisor,
+      loadProviderProfile: async () => profile,
+      createProvider: () => model,
+      now: () => now,
+      tools: [enhancedScript],
+      dispatchTool,
+      requiresToolApproval: async () => true,
+      authorizeTool: async (call: ToolCall) =>
+        ToolCallSchema.parse({
+          ...call,
+          approvalGrantId: createId("grant"),
+          status: "approved",
+          updatedAt: now,
+        }),
+    };
+    const workflow = new AgentWorkflow(options);
+    const started = await workflow.start({ prompt: "运行需要审批的脚本", target: target() });
+    await workflow.waitForIdle(started.run.id);
+    expect((await workflow.getSnapshot(started.run.id))?.run.status).toBe("paused");
+    expect(await workflow.getPendingApproval(started.run.id)).toMatchObject({
+      name: "run_js",
+      arguments: { code: "document.title" },
+    });
+
+    now += 121_000;
+    const restarted = new AgentWorkflow(options);
+    await restarted.recover();
+
+    expect((await restarted.getSnapshot(started.run.id))?.run.status).toBe("paused");
+    expect(await restarted.getPendingApproval(started.run.id)).toMatchObject({
+      name: "run_js",
+      arguments: { code: "document.title" },
+    });
+    expect(dispatchTool).not.toHaveBeenCalled();
+
+    await restarted.resolveApproval(started.run.id, "approve");
+    await restarted.waitForIdle(started.run.id);
+    expect(dispatchTool).toHaveBeenCalledOnce();
+    expect((await restarted.getSnapshot(started.run.id))?.run.status).toBe("completed");
   });
 
   it.each(["resumed", "tool_planned"] as const)(

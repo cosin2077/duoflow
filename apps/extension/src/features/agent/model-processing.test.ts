@@ -89,6 +89,51 @@ describe("ModelProcessingService", () => {
     expect(readResource).not.toHaveBeenCalled();
   });
 
+  it("aborts a stalled model request at its deadline and never writes a partial output file", async () => {
+    const started = Promise.withResolvers<void>();
+    let requestSignal: AbortSignal | undefined;
+    const writeFileOutput = vi.fn(async () => ({}));
+    const runner = new ModelProcessingService({
+      loadProfile: async () => profile,
+      createProvider: () => ({
+        profile,
+        async *stream(_request, signal) {
+          requestSignal = signal;
+          started.resolve();
+          await new Promise<void>((_resolve, reject) => {
+            const abort = () => reject(signal.reason);
+            if (signal.aborted) abort();
+            else signal.addEventListener("abort", abort, { once: true });
+          });
+          yield { type: "text", delta: '"too late"' };
+          yield { type: "finish", reason: "stop" };
+        },
+      }),
+      writeFileOutput,
+    });
+    const pending = runner.process(
+      {
+        instruction: "处理输入",
+        timeoutSec: 0.01,
+        items: [{ id: "a", input: [{ text: "等待模型" }] }],
+        outputSchema: stringSchema,
+        output: { path: "existing.json", mode: "replace", expectedRevision: "rev" },
+      },
+      { ownerConvId: "conv", documentId: "doc", pageKey: "https://example.test/" },
+    );
+    await started.promise;
+    const result = await pending;
+
+    expect(result).toMatchObject({
+      ok: false,
+      status: "cancelled",
+      error: { code: "model_timeout" },
+      counts: { cancelled: 1, completed: 0 },
+    });
+    expect(requestSignal?.aborted).toBe(true);
+    expect(writeFileOutput).not.toHaveBeenCalled();
+  });
+
   it("returns failure summaries without crashing or reporting success for failed items", async () => {
     const runner = service(() => 42);
     const result = await runner.process({

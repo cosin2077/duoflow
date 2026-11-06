@@ -250,6 +250,34 @@ export class ProviderFixtureServer {
 
     this.primary = createServer(async (request, response) => {
       response.setHeader("access-control-allow-origin", "*");
+      if (request.url === "/slow-download") {
+        // Keep a real Chrome download in progress long enough for the MV3 restart scenario.
+        const totalBytes = 4 * 1024 * 1024;
+        const chunk = Buffer.alloc(64 * 1024, 0x78);
+        let sentBytes = 0;
+        const sendChunk = () => {
+          if (response.destroyed) {
+            clearInterval(timer);
+            return;
+          }
+          if (sentBytes >= totalBytes) {
+            clearInterval(timer);
+            response.end();
+            return;
+          }
+          const size = Math.min(chunk.byteLength, totalBytes - sentBytes);
+          sentBytes += size;
+          response.write(chunk.subarray(0, size));
+        };
+        response.writeHead(200, {
+          "content-length": String(totalBytes),
+          "content-type": "text/plain",
+        });
+        const timer = setInterval(sendChunk, 50);
+        response.on("close", () => clearInterval(timer));
+        sendChunk();
+        return;
+      }
       if (request.url?.startsWith("/network-passive?")) {
         const marker = new URL(request.url, "http://fixture.test").searchParams.get("marker");
         const chunks: Buffer[] = [];

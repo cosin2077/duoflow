@@ -10,15 +10,26 @@ import type { ArtifactService } from "./service";
 
 const MAX_IMAGE_BYTES = 15 * 1024 * 1024;
 
+function asciiEquals(bytes: Uint8Array, offset: number, value: string): boolean {
+  return Array.from(value).every(
+    (character, index) => bytes[offset + index] === character.charCodeAt(0),
+  );
+}
+
+function asciiRange(bytes: Uint8Array, offset: number, length: number): string {
+  return String.fromCharCode(...bytes.subarray(offset, offset + length));
+}
+
 function imageMimeType(bytes: Uint8Array): string | undefined {
   if ([137, 80, 78, 71, 13, 10, 26, 10].every((value, index) => bytes[index] === value))
     return "image/png";
   if (bytes[0] === 255 && bytes[1] === 216 && bytes[2] === 255) return "image/jpeg";
+  if (/^GIF8[79]a$/u.test(asciiRange(bytes, 0, 6))) return "image/gif";
+  if (asciiEquals(bytes, 0, "RIFF") && asciiEquals(bytes, 8, "WEBP")) return "image/webp";
+  if (asciiEquals(bytes, 0, "BM")) return "image/bmp";
+  if (asciiEquals(bytes, 4, "ftyp") && /avif|avis/u.test(asciiRange(bytes, 8, 24)))
+    return "image/avif";
   const prefix = new TextDecoder().decode(bytes);
-  if (/^GIF8[79]a/u.test(prefix)) return "image/gif";
-  if (prefix.startsWith("RIFF") && prefix.slice(8, 12) === "WEBP") return "image/webp";
-  if (prefix.startsWith("BM")) return "image/bmp";
-  if (prefix.slice(4, 8) === "ftyp" && /avif|avis/u.test(prefix.slice(8, 32))) return "image/avif";
   if (/^\s*(?:<\?xml[^>]*>\s*)?<svg[\s>]/iu.test(prefix)) return "image/svg+xml";
   return undefined;
 }
@@ -94,7 +105,7 @@ async function imageBlob(response: Response, signal?: AbortSignal): Promise<Blob
       offset += part.length;
       if (offset === prefix.length) break;
     }
-    const resolvedType = declaredImage ? mimeType : imageMimeType(prefix);
+    const resolvedType = imageMimeType(prefix);
     if (!resolvedType) throw domainError("INVALID_MESSAGE", "资产地址没有返回可识别图片");
     return new Blob(chunks, { type: resolvedType });
   } finally {
@@ -231,11 +242,17 @@ export function createToolResultNormalizer(dependencies: {
       }
       let interpretation = "visionSummary" in metadata ? metadata.visionSummary : undefined;
       let visionError = "visionError" in metadata ? metadata.visionError : undefined;
-      if (
-        screenshot &&
-        !interpretation &&
-        (await dependencies.shouldInterpretScreenshot?.(context.site))
-      ) {
+      let shouldInterpret = false;
+      if (screenshot && !interpretation && dependencies.shouldInterpretScreenshot) {
+        try {
+          shouldInterpret = await dependencies.shouldInterpretScreenshot(context.site);
+        } catch (error) {
+          context.signal?.throwIfAborted();
+          const detail = error instanceof Error ? error.message : String(error);
+          visionError = `辅助视觉解读失败；截图已保留供用户查看（${detail.slice(0, 500)}）`;
+        }
+      }
+      if (screenshot && !interpretation && shouldInterpret) {
         try {
           interpretation = await dependencies.interpretScreenshot?.({
             blob,
@@ -253,6 +270,9 @@ export function createToolResultNormalizer(dependencies: {
           const detail = error instanceof Error ? error.message : String(error);
           visionError = `辅助视觉解读失败；截图已保留供用户查看（${detail.slice(0, 500)}）`;
         }
+      }
+      if (screenshot && display.id !== stored.id && interpretation) {
+        await dependencies.artifacts.discard(stored.id).catch(() => false);
       }
       context.signal?.throwIfAborted();
       return {
