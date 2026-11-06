@@ -28,6 +28,38 @@ describe("finalizeRunStorageWithin", () => {
     expect(calls).toEqual(["verify", "persist", "flush", "release"]);
   });
 
+  it("skips every write when the conversation lease is no longer valid", async () => {
+    const calls: string[] = [];
+    await expect(
+      finalizeRunStorageWithin({
+        verifyLease: async () => {
+          calls.push("verify");
+          return false;
+        },
+        persist: async () => {
+          calls.push("persist");
+          return true;
+        },
+        flush: async () => {
+          calls.push("flush");
+          return true;
+        },
+        releaseLease: async () => {
+          calls.push("release");
+          return true;
+        },
+      }),
+    ).resolves.toEqual({
+      ok: false,
+      stage: "verify",
+      leaseValid: false,
+      persisted: false,
+      released: false,
+      timedOut: false,
+    });
+    expect(calls).toEqual(["verify"]);
+  });
+
   it("shares one deadline and never releases after a flush timeout", async () => {
     vi.useFakeTimers();
     const calls: string[] = [];
@@ -84,6 +116,40 @@ describe("finalizeRunStorageWithin", () => {
         },
       }),
     ).resolves.toMatchObject({ ok: false, stage: "persist", timedOut: false });
+    expect(calls).toEqual(["verify", "persist"]);
+  });
+
+  it("preserves a storage exception and does not flush or release", async () => {
+    const calls: string[] = [];
+    const storageError = new Error("storage unavailable");
+    await expect(
+      finalizeRunStorageWithin({
+        verifyLease: async () => {
+          calls.push("verify");
+          return true;
+        },
+        persist: async () => {
+          calls.push("persist");
+          throw storageError;
+        },
+        flush: async () => {
+          calls.push("flush");
+          return true;
+        },
+        releaseLease: async () => {
+          calls.push("release");
+          return true;
+        },
+      }),
+    ).resolves.toMatchObject({
+      ok: false,
+      stage: "persist",
+      leaseValid: true,
+      persisted: false,
+      released: false,
+      timedOut: false,
+      error: storageError,
+    });
     expect(calls).toEqual(["verify", "persist"]);
   });
 

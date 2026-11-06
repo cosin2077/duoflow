@@ -1,6 +1,47 @@
+import { execFile } from "node:child_process";
+import { promisify } from "node:util";
 import type { ExtensionHarness } from "./fixtures/extension";
 import { expect, test } from "./fixtures/extension";
 import { stopExtensionWorkerWithoutNavigating } from "./fixtures/worker-lifecycle";
+
+const execFileAsync = promisify(execFile);
+const guardScript = "/root/.codex/skills/computer-use-coordination/scripts/session_guard.py";
+const resource = "wa-region-acceptance-isolated-runner";
+
+async function reserve(extension: ExtensionHarness) {
+  const session = process.env.WA_REGION_ACCEPTANCE_SESSION;
+  if (!session) return async () => undefined;
+  const binding = await extension.computerBinding();
+  const common = ["--session", session];
+  await execFileAsync("python3", [
+    guardScript,
+    "bind",
+    resource,
+    ...common,
+    "--replace",
+    "--backend",
+    "playwright-live-wxt-dev",
+    "--browser-pid",
+    String(binding.browserPid),
+    "--profile",
+    binding.profile,
+    "--target-id",
+    binding.targetId,
+  ]);
+  const check = async () =>
+    execFileAsync("python3", [
+      guardScript,
+      "check",
+      resource,
+      ...common,
+      "--browser-pid",
+      String(binding.browserPid),
+      "--target-id",
+      binding.targetId,
+    ]);
+  await check();
+  return check;
+}
 
 async function networkTask(extension: ExtensionHarness, prompt: string) {
   const oldCalls = new Set((await extension.toolCalls("network_log")).map(({ id }) => id));
@@ -24,6 +65,26 @@ async function networkTask(extension: ExtensionHarness, prompt: string) {
     cleared?: number;
   };
 }
+
+async function documentIdentity(extension: ExtensionHarness): Promise<string | undefined> {
+  return (await extension.worker()).evaluate(async (url) => {
+    const tab = (await chrome.tabs.query({})).find((candidate) => candidate.url === url);
+    if (tab?.id === undefined) return undefined;
+    const response = await chrome.tabs.sendMessage(
+      tab.id,
+      {
+        version: 1,
+        id: `request_${crypto.randomUUID()}`,
+        method: "document.identity",
+        params: {},
+      },
+      { frameId: 0 },
+    );
+    const documentId = (response?.value as { documentId?: unknown } | undefined)?.documentId;
+    return response?.ok && typeof documentId === "string" ? documentId : undefined;
+  }, extension.page.url());
+}
+
 function responder(input: {
   prompt: string;
   messages: Array<{ role?: string; content?: unknown }>;
@@ -110,11 +171,27 @@ test.describe("actual back-forward cache", () => {
     extension,
     providerServer,
   }) => {
+    const check = await reserve(extension);
+    await check();
     providerServer.agentResponder = responder;
     const marker = crypto.randomUUID();
     try {
+      await check();
       await extension.configureProvider(providerServer.primaryUrl);
+      await check();
       await extension.page.goto(`${providerServer.primaryUrl}/network-cache-page`);
+      await check();
+      let initialDocumentId: string | undefined;
+      await expect
+        .poll(
+          async () => {
+            initialDocumentId = await documentIdentity(extension).catch(() => undefined);
+            return initialDocumentId !== undefined;
+          },
+          { timeout: 10_000, intervals: [25, 50, 100, 250] },
+        )
+        .toBe(true);
+      if (!initialDocumentId) throw new Error("Initial BFCache document identity is missing");
       await expect
         .poll(() => extension.page.evaluate(() => Reflect.get(window, "networkCacheShows")))
         .toMatchObject([{ persisted: false }]);
@@ -128,11 +205,26 @@ test.describe("actual back-forward cache", () => {
           url?.includes(marker),
         ),
       ).toBe(true);
+      await check();
       await extension.page.getByRole("link", { name: "Leave lifecycle page" }).click();
       await expect(
         extension.page.getByText("Lifecycle destination", { exact: true }),
       ).toBeVisible();
+      await check();
       await extension.page.goBack({ waitUntil: "commit" });
+      await check();
+      let restoredDocumentId: string | undefined;
+      await expect
+        .poll(
+          async () => {
+            restoredDocumentId = await documentIdentity(extension).catch(() => undefined);
+            return restoredDocumentId !== undefined;
+          },
+          { timeout: 10_000, intervals: [25, 50, 100, 250] },
+        )
+        .toBe(true);
+      if (!restoredDocumentId) throw new Error("Restored BFCache document identity is missing");
+      expect(restoredDocumentId).toBe(initialDocumentId);
       await expect
         .poll(() => extension.page.evaluate(() => Reflect.get(window, "networkCacheShows")))
         .toMatchObject([{ persisted: false }, { persisted: true }]);
@@ -151,11 +243,14 @@ test.describe("actual back-forward cache", () => {
       ).toHaveLength(1);
       expect(providerServer.networkDataRequests.get(marker)).toBe(1);
       await networkTask(extension, "NETWORK_LIFECYCLE_CACHE_CLEAR");
+      await check();
       await extension.page.getByRole("link", { name: "Leave lifecycle page" }).click();
       await expect(
         extension.page.getByText("Lifecycle destination", { exact: true }),
       ).toBeVisible();
+      await check();
       await extension.page.goBack({ waitUntil: "commit" });
+      await check();
       await expect
         .poll(() => extension.page.evaluate(() => Reflect.get(window, "networkCacheShows")))
         .toMatchObject([{ persisted: false }, { persisted: true }, { persisted: true }]);

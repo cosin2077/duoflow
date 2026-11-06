@@ -15,6 +15,7 @@ result-timeout已按固定完整源码块、分支行为、正常/失败/取消/
 | 范围 | 复现与最终行为 | 状态与边界 |
 | --- | --- | --- |
 | metadata-bootstrap 263行 | 对照Tampermonkey头部权限、document-start/no-frames、受控站点Service Worker workaround与Trusted Types policy；映射到MV3 manifest、WXT内容脚本和隔离执行世界。 | `manifest.test.ts` 3/3、extension typecheck、`pnpm dev` 加载 `.output/chrome-mv3-dev` 的 `host-bootstrap.spec.ts` 2/2；E2E验证Service Worker控制页面时页面壳可用，并在强制Trusted Types且无页面default policy时通过真实 `page.execute/addHtml` 插入节点。Antigravity独立只读复核未发现阻塞；状态`native-upgrade-verified`。主页面壳保持top-frame，Native另有frame executor；`file://`仍需用户在Chrome扩展详情开启文件访问。 |
+| constants-shared-state 603行 | 对照共享默认值、文档实例/标题、可取消等待、Run 持久化收尾/租约恢复、上下文校准与溢出恢复、LLM header 安全、归档/模板设置及旧页面状态裁剪。 | 对应 Zod 契约、CanonicalMessage 上下文投影、DocumentIdentity、IndexedDB Draft、ConversationLeaseCoordinator 等分层原生实现。用例补齐租约验证失败跳过写入、存储错误不 flush/release、abortableDelay 预取消与计时器清理、子代理 32/33 fileRef 边界；上下文过期提示只作用于被裁掉中间轮次后的旧成功页面状态，并保持为 untrusted envelope。`pnpm dev` `.output/chrome-mv3-dev` E2E验证reload轮换documentId、旧RPC返回STALE_TARGET，以及真实BFCache前后documentId相同并恢复网络历史。Antigravity独立最终只读复核未发现阻塞；状态`native-upgrade-verified`。标题12 vs15、模板4 vs3、fileRef 32 vs8、BFCache ID策略和IndexedDB草稿容量均记录为Native边界。 |
 | magnet-search 124行 | 首批补完目标表/token/页面取消缺陷；续批接通background配置→ServerClient→安全网关/受控索引，处理status/truncated，transport两次有限重试，Server断连取消贯穿DNS和Node HTTP。 | 固定上游三站差分、真实Server/Auth HTTP、受控索引的错误/恢复、dev实际扩展E2E均通过；Claude独立复核同意按此原生边界关闭。公网站点当前可用性不承诺；状态native-upgrade-verified。 |
 | verification-tools 115行 | 先失败后通过：保留静态/runtime错误并分别报告visualError/cleanupError；预取消不派发，晚到preview不截图/落盘，仍清理预览与租约。修复production sender滚动RPC的在途取消；沙箱滚动即时执行、关闭smooth/snap并回传实际偏移，裁剪和拼接用实际坐标。 | 已完成整区验收并经独立复核；native-upgrade-verified。静态实现复刻上游对parsererror元素的结论性失败，另有parse5恢复性警告和javascript: URL安全错误；视觉输出为分段PNG Artifact，单边最多16384px、总面积8M像素、最多256段；没有PNG编码字节上限，和上游受字符数约束的JPEG data URL不同。超出分段上限会保留原报告并给出visualError。 |
 | result-timeout 200行 | 修复下载读取取消竞态和交付后误取消Chrome下载；改用字节偏移识别WebP/AVIF；清理成功解读后冗余基础截图；恢复路径保留结构化失败回执；尾随runtime上下文仍投影本轮截图。 | 已完成整区验收并经三轮独立复核；native-upgrade-verified。直接与brokered普通脚本结果均受200k字符限制；覆盖模型180/600s期限、2s清理余量、高清图解读失败矩阵及Server fail-closed元数据。最新dev E2E验证真实Chrome下载暂停、Worker重载后保持、取消后interrupted且Agent诚实保留completionUnknown；503不创建下载项。 |
@@ -27,6 +28,16 @@ result-timeout已按固定完整源码块、分支行为、正常/失败/取消/
 固定上游块为 `1..263`、SHA-256=`7069df890c59f9ef51b81dec576e241b9300291760be955b085e00bcf46c553c`。静态映射确认WXT manifest登记name/version/icon、`<all_urls>` host permission和Chrome API权限；`content.content`以`document_start`启动顶层页面壳，独立`frame.content`负责iframe执行。Tampermonkey的`unsafeWindow`、GM网络/存储/下载/标签/剪贴板等能力由原生执行器、浏览器API、服务端和Artifact服务替代，不提供通用GM兼容层；页面脚本的MAIN world仍需要显式审批。`@connect *`不直接成为工具任意联网权限，外部工具继续受`connectOrigins`与公网/SSRF策略限制。
 
 上游在`x.com`/`grok.com`主动禁用页面Service Worker，是为Tampermonkey修改CSP头的旧绕行；MV3扩展的网络请求不依赖页面SW。本地MV3 E2E确认受Service Worker控制的文档仍能挂载页面壳；在强制Trusted Types且没有页面default policy时，原生`page.execute/addHtml`仍成功插入DOM节点。Native没有注册页面侧`web-assist` identity policy；扩展内容脚本在隔离世界使用受控DOM API。Antigravity/Gemini 3.8 Flash High 对完整区域与该E2E增量做独立只读复核，未发现阻塞。外部条件：`file://`需要用户在Chrome扩展详情启用“允许访问文件网址”；此开关未由测试自动开启或伪造。
+
+### constants-shared-state 增量复核
+
+固定上游块为 `264..866`、SHA-256=`445068cad6abe1f7aa8271566f5638823f434f3f50ff0448e32b13f016876f98`，列入35个可执行 helper 与三个主要共享状态。Native把页面状态按 `Document`/扩展存储分层：content UUID 每文档生成；同文档内稳定，整页 reload 后变化；过期 `page.execute` 返回 `STALE_TARGET`。真实 BFCache E2E直接比较恢复前后的 documentId，相同身份会重新注册 Content Executor；这与上游在 persisted `pageshow` 时重置 `AGENT_PAGE_INSTANCE_ID` 不同，符合 Chrome 文档生命周期。UI dismiss 状态在原生 PageUiState 中按 Document 保存；品牌 PNG 用扩展打包资源。
+
+上下文窗口和校准按 provider+model 分键，未知模型回退1M窗口，模型窗口保留100项并限制在16K..8M；输出预留最多占20%，压缩软阈值为窗口80%减输出预算，通用溢出按最多1.25倍增长、系数上限32。LLM header schema 限制32项、单值4096字符、总长16384字符，并拒绝浏览器/协议管理字段；合并保持大小写不敏感，空 `x-session-id` 关闭自动会话头。原生 settings 由typed schemas拆分管理；模板默认4项（上游3项），对话标题最多12字符（上游15）。归档输入用严格 schema 清洗/拒绝非法配置，旧油猴 helper 会对部分错误 header 静默回退空对象。
+
+运行收尾维持 `verify -> persist -> flush -> release` 单一5秒deadline；租约验证失败不再写入，persist/flush失败不错误释放租约，租约恢复按本地token原子收回并保留storage-error诊断。可取消等待先检查预取消并在完成/取消后清理 timer/listener；此轮修正了 `abortableDelay` 预取消同步 throw 与其 Promise 返回契约不一致的问题。测试覆盖阶段顺序、flush timeout、persist false/throw、release false和租约过期/换token/并发恢复。`spawn_sub_agent` 原生允许32个父任务授权 fileRef（上游8个），仍仅开放 allowlist 中的只读 stat/read；工具schema逐项限制ref长4096字符。Native 草稿使用IndexedDB CAS/事务，可保存50MiB单草稿与30MiB附件；上游页面localStorage总存储预算1MiB且索引最多64项。
+
+旧 `page_snapshot`、`get_page_text`、`resolve_text` 结果不会作为自动刷新的当前状态使用：当上下文预算裁掉新旧轮次之间的消息、但仍保留更早的页面状态结果时，投影会将其替换为带 untrusted envelope 的重新读取提示；完整保留的历史、最新请求后的页面读取和失败诊断不被替换。CanonicalMessage 历史投影测试覆盖正常、丢轮、失败及恢复场景；真实 MV3 reload/BFCache E2E覆盖页面身份轮换、STALE_TARGET拒绝与BFCache身份保留。Antigravity/Gemini 3.8 Flash High 最终独立只读复核未发现阻塞；状态`native-upgrade-verified`。
 
 ### result-timeout 增量复核
 
