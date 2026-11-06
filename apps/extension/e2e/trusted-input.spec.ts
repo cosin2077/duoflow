@@ -1,4 +1,10 @@
 import { expect, test } from "./fixtures/extension";
+import { reserveRegionAcceptanceRunner } from "./fixtures/region-runner";
+
+test.beforeEach(async ({ extension }) => {
+  const check = await reserveRegionAcceptanceRunner(extension, "playwright-trusted-input-e2e");
+  await check();
+});
 
 test("replaces existing input contents rather than appending", async ({
   extension,
