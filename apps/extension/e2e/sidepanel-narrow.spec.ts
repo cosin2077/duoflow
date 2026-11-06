@@ -1,6 +1,28 @@
 import type { Page } from "@playwright/test";
 import { expect, test } from "./fixtures/extension";
 
+test("unconfigured provider onboarding stays centered at narrow sidepanel widths", async ({
+  extension,
+}) => {
+  const panel = await extension.openExtensionPage("sidepanel.html");
+  await expect(panel.getByRole("button", { name: "连接模型", exact: true })).toBeVisible();
+  for (const width of [320, 360, 400]) {
+    await panel.setViewportSize({ width, height: 820 });
+    const centers = await Promise.all(
+      [
+        panel.locator(".wa-provider-connect"),
+        panel.locator(".wa-provider-connect > button"),
+        panel.locator(".wa-onboarding-permissions summary"),
+      ].map(async (element) => {
+        const bounds = await element.boundingBox();
+        if (!bounds) throw new Error("Provider onboarding geometry is unavailable");
+        return bounds.x + bounds.width / 2;
+      }),
+    );
+    expect(centers.every((center) => Math.abs(center - width / 2) <= 8)).toBe(true);
+  }
+});
+
 test("slash menu stays input-card width and switches to two-line rows at 320px", async ({
   extension,
   providerServer,
