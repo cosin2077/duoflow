@@ -104,4 +104,77 @@ describe("R9 sidepanel narrow geometry (source CSS, real Chromium)", () => {
       }
     });
   }
+
+  for (const width of [320, 360, 400]) {
+    it(`centers provider onboarding in the ${width}px empty state`, async () => {
+      const page = await browser.newPage({ viewport: { width, height: 820 } });
+      try {
+        await page.setContent(`<html><head><style>${css()}</style></head><body style="margin:0">
+          <main class="wa-root wa-extension-shell is-chat" style="width:100vw;height:820px">
+            <div class="wa-message-scroll" style="height:100%">
+              <div class="wa-conversation-empty-state">
+                <div class="wa-provider-connect" role="status">
+                  <strong>连接一个模型</strong><span>连接模型后即可开始</span>
+                  <button type="button">连接模型</button>
+                  <details class="wa-onboarding-permissions"><summary>权限说明</summary><p>权限内容</p></details>
+                </div>
+              </div>
+            </div>
+          </main>
+        </body></html>`);
+        const centers = await page.evaluate(() => {
+          const center = (selector: string) => {
+            const rect = document.querySelector(selector)?.getBoundingClientRect();
+            if (!rect) throw new Error(`Missing element: ${selector}`);
+            return rect.left + rect.width / 2;
+          };
+          const scroll = document.querySelector(".wa-message-scroll")?.getBoundingClientRect();
+          const onboarding = document
+            .querySelector(".wa-provider-connect")
+            ?.getBoundingClientRect();
+          if (!scroll || !onboarding) throw new Error("Missing onboarding geometry");
+          return {
+            viewport: innerWidth / 2,
+            onboarding: center(".wa-provider-connect"),
+            button: center(".wa-provider-connect > button"),
+            permissions: center(".wa-onboarding-permissions summary"),
+            verticalOffset:
+              onboarding.top + onboarding.height / 2 - (scroll.top + scroll.height / 2),
+          };
+        });
+        for (const center of [centers.onboarding, centers.button, centers.permissions]) {
+          expect(Math.abs(center - centers.viewport)).toBeLessThanOrEqual(8);
+        }
+        expect(Math.abs(centers.verticalOffset)).toBeLessThanOrEqual(2);
+      } finally {
+        await page.close();
+      }
+    });
+  }
+
+  it("keeps the configured quick-start empty state left aligned", async () => {
+    const page = await browser.newPage({ viewport: { width: 360, height: 820 } });
+    try {
+      await page.setContent(`<html><head><style>${css()}</style></head><body style="margin:0">
+        <main class="wa-root wa-extension-shell is-chat" style="width:100vw;height:820px">
+          <div class="wa-message-scroll" style="height:100%">
+            <div class="wa-conversation-empty-state"><strong>有什么可以帮你？</strong>
+              <div class="wa-r9-template-heading"><span>快速开始</span></div>
+            </div>
+          </div>
+        </main>
+      </body></html>`);
+      const alignment = await page.locator(".wa-conversation-empty-state").evaluate((element) => ({
+        items: getComputedStyle(element).alignItems,
+        text: getComputedStyle(element).textAlign,
+        titleLeft: element.querySelector("strong")?.getBoundingClientRect().left,
+      }));
+      expect(alignment.items).toBe("stretch");
+      expect(alignment.text).toBe("left");
+      expect(alignment.titleLeft).toBeGreaterThanOrEqual(15);
+      expect(alignment.titleLeft).toBeLessThan(360 / 2 - 60);
+    } finally {
+      await page.close();
+    }
+  });
 });
