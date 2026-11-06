@@ -66,6 +66,7 @@ interface ClickOutcome {
   clicked: true;
   label?: string;
   verified: boolean;
+  navigation_pending?: true;
   hit?: string;
   message?: string;
 }
@@ -146,7 +147,37 @@ function uploadAccepts(input: HTMLInputElement, file: { name: string; mimeType: 
 
 function isExtensionMutationTarget(node: Node): boolean {
   const element = node instanceof Element ? node : node.parentElement;
-  return element?.closest("[data-web-assist-root], .wa-root") !== null;
+  return (
+    element !== null &&
+    element.closest("[data-web-assist-root], [data-web-assist-owned], .wa-root") !== null
+  );
+}
+
+function abortError(signal: AbortSignal): unknown {
+  return signal.reason ?? new DOMException("The operation was aborted", "AbortError");
+}
+
+function mayNavigateCurrentTab(
+  target: Element,
+  command: { button?: "left" | "right" | "middle"; modifiers?: string[] },
+): boolean {
+  if ((command.button !== undefined && command.button !== "left") || command.modifiers?.length) {
+    return false;
+  }
+  const link = target.closest("a[href]");
+  if (!(link instanceof HTMLAnchorElement) || link.hasAttribute("download")) return false;
+  const targetName = (link.getAttribute("target") ?? "").trim().toLowerCase();
+  const windowName = (link.ownerDocument.defaultView?.name ?? "").trim().toLowerCase();
+  if (!["", "_self", "_top", "_parent", windowName].includes(targetName)) return false;
+  return link.protocol === "http:" || link.protocol === "https:";
+}
+
+function coordinateActionTarget(target: Element): Element {
+  return (
+    target.closest(
+      'a[href],button,input,select,textarea,[contenteditable],[tabindex],[role="button"],[role="link"],[role="menuitem"]',
+    ) ?? target
+  );
 }
 
 function clickTargetStillMatches(
@@ -469,7 +500,10 @@ export class ContentPageExecutor {
     string,
     Extract<PageCommand, { type: "renderReadingAid" }>["record"]
   >();
-  private readonly coordinateTargetTokens = new WeakMap<Element, string>();
+  private readonly coordinateTargetTokens = new WeakMap<
+    Element,
+    { actionTarget: Element; token: string }
+  >();
   private readonly pageContent: PageContentService;
   private readonly pageResourceLeases = new Map<string, () => void>();
   private readonly pendingUploadTargets = new Map<
@@ -706,14 +740,52 @@ export class ContentPageExecutor {
     if (pointer?.showForElement(element, action) && pulse) pointer.pulse();
   }
 
-  private async waitForScrollTargetStable(target: Element): Promise<void> {
+  private operationSignal(signal?: AbortSignal): AbortSignal {
+    return signal ? AbortSignal.any([signal, this.lifetime.signal]) : this.lifetime.signal;
+  }
+
+  private async waitForScrollTargetStable(target: Element, signal: AbortSignal): Promise<void> {
     const view = this.document.defaultView;
     if (!view) return;
-    await new Promise<void>((resolve) => {
+    if (signal.aborted) {
+      throw abortError(signal);
+    }
+    await new Promise<void>((resolve, reject) => {
       const started = view.performance.now();
       let previous: DOMRect | undefined;
       let stableFrames = 0;
+      let animationFrame: number | undefined;
+      let timeout: number | undefined;
+      let settled = false;
+      const cleanup = () => {
+        if (animationFrame !== undefined) view.cancelAnimationFrame(animationFrame);
+        if (timeout !== undefined) view.clearTimeout(timeout);
+        signal.removeEventListener("abort", onAbort);
+      };
+      const finish = () => {
+        if (settled) return;
+        settled = true;
+        cleanup();
+        resolve();
+      };
+      const onAbort = () => {
+        if (settled) return;
+        settled = true;
+        cleanup();
+        reject(abortError(signal));
+      };
       const sample = () => {
+        animationFrame = undefined;
+        if (signal.aborted) {
+          onAbort();
+          return;
+        }
+        if (!target.isConnected) {
+          settled = true;
+          cleanup();
+          reject(new PageControlError("STALE_TARGET", "点击前页面目标已失效"));
+          return;
+        }
         const rect = target.getBoundingClientRect();
         if (
           previous &&
@@ -729,12 +801,18 @@ export class ContentPageExecutor {
           (stableFrames >= 4 && view.performance.now() - started >= 80) ||
           view.performance.now() - started >= 2500
         ) {
-          resolve();
+          finish();
           return;
         }
-        view.requestAnimationFrame(sample);
+        animationFrame = view.requestAnimationFrame(sample);
       };
-      view.requestAnimationFrame(sample);
+      signal.addEventListener("abort", onAbort, { once: true });
+      if (signal.aborted) {
+        onAbort();
+        return;
+      }
+      timeout = view.setTimeout(finish, 2500);
+      animationFrame = view.requestAnimationFrame(sample);
     });
   }
 
@@ -742,7 +820,9 @@ export class ContentPageExecutor {
     if (!this.operationPointerEnabled) this.operationPointer?.hideNow();
   }
 
-  async click(command: ClickCommand): Promise<ClickOutcome> {
+  async click(command: ClickCommand, signal?: AbortSignal): Promise<ClickOutcome> {
+    const operationSignal = this.operationSignal(signal);
+    if (operationSignal.aborted) throw abortError(operationSignal);
     const parsed = ClickCommandSchema.parse({ type: "click", ...command });
     const target = this.resolve(parsed.index, parsed.revision);
     // Fail closed: submit/commit clicks run only when the background vouches for approval.
@@ -753,7 +833,8 @@ export class ContentPageExecutor {
       );
     }
     target.scrollIntoView?.({ block: "center", inline: "center" });
-    await this.waitForScrollTargetStable(target);
+    await this.waitForScrollTargetStable(target, operationSignal);
+    if (operationSignal.aborted) throw abortError(operationSignal);
     const bounds = target.getBoundingClientRect();
     const x = bounds.left + bounds.width / 2;
     const y = bounds.top + bounds.height / 2;
@@ -775,8 +856,11 @@ export class ContentPageExecutor {
         );
       }
       const label = elementDisplayLabel(target);
-      const outcome = await this.observeClickEffect(target, () =>
-        clickElementAt(target, x, y, parsed),
+      const outcome = await this.observeClickEffect(
+        target,
+        () => clickElementAt(target, x, y, parsed),
+        undefined,
+        mayNavigateCurrentTab(target, parsed),
       );
       return label ? { ...outcome, label } : outcome;
     } finally {
@@ -818,9 +902,9 @@ export class ContentPageExecutor {
         };
       }
       case "click":
-        return this.click(command);
+        return this.click(command, signal);
       case "clickAt":
-        return this.clickAt(command);
+        return this.clickAt(command, signal);
       case "resolveClickAt": {
         const resolution = this.resolveClickAt(command).resolution;
         if (
@@ -982,9 +1066,11 @@ export class ContentPageExecutor {
       case "scroll": {
         if (command.index !== undefined) {
           const element = this.resolve(command.index, command.revision);
+          const operationSignal = this.operationSignal(signal);
+          if (operationSignal.aborted) throw abortError(operationSignal);
           if ("scrollIntoView" in element && typeof element.scrollIntoView === "function") {
             element.scrollIntoView({ block: "center", inline: "center" });
-            await this.waitForScrollTargetStable(element);
+            await this.waitForScrollTargetStable(element, operationSignal);
           }
           this.showOperationPointer(element, "滚动");
         } else if (command.direction === "top") {
@@ -1478,8 +1564,10 @@ export class ContentPageExecutor {
     this.showOperationPointer(source, "拖拽");
   }
 
-  private async clickAt(command: ClickAtCommand): Promise<ClickOutcome> {
-    const { target, clientX, clientY, resolution } = this.resolveClickAt({
+  private async clickAt(command: ClickAtCommand, signal?: AbortSignal): Promise<ClickOutcome> {
+    const operationSignal = this.operationSignal(signal);
+    if (operationSignal.aborted) throw abortError(operationSignal);
+    const { target, actionTarget, clientX, clientY, resolution } = this.resolveClickAt({
       type: "resolveClickAt",
       x: command.x,
       y: command.y,
@@ -1514,15 +1602,13 @@ export class ContentPageExecutor {
       });
       if (
         latest.target !== target ||
+        latest.actionTarget !== actionTarget ||
         target.closest("a[href]") !== originalLink ||
         (originalLink?.href ?? "") !== originalHref
       ) {
         throw new PageControlError("STALE_TARGET", "点击前坐标命中目标已变化，请重新截图并重试");
       }
-      const focusTarget =
-        target.closest("a[href],button,input,select,textarea,[contenteditable],[tabindex]") ??
-        target;
-      if (focusTarget instanceof HTMLElement) focusTarget.focus();
+      if (actionTarget instanceof HTMLElement) actionTarget.focus();
       const focused = this.resolveClickAt({
         type: "resolveClickAt",
         x: command.x,
@@ -1533,6 +1619,7 @@ export class ContentPageExecutor {
       });
       if (
         focused.target !== target ||
+        focused.actionTarget !== actionTarget ||
         target.closest("a[href]") !== originalLink ||
         (originalLink?.href ?? "") !== originalHref
       ) {
@@ -1540,8 +1627,9 @@ export class ContentPageExecutor {
       }
       return await this.observeClickEffect(
         target,
-        () => clickElementAt(target, clientX, clientY, command),
+        () => clickElementAt(actionTarget, clientX, clientY, command),
         resolution.hit,
+        mayNavigateCurrentTab(actionTarget, command),
       );
     } finally {
       this.hideOperationPointer();
@@ -1550,6 +1638,7 @@ export class ContentPageExecutor {
 
   private resolveClickAt(command: ResolveClickAtCommand): {
     target: Element;
+    actionTarget: Element;
     clientX: number;
     clientY: number;
     resolution: ClickAtTargetResolution;
@@ -1592,27 +1681,30 @@ export class ContentPageExecutor {
     }
     if (!target)
       throw new PageControlError("NOT_FOUND", "No page element exists at the coordinate");
-    let targetToken = this.coordinateTargetTokens.get(target);
-    if (targetToken === undefined) {
-      targetToken = crypto.randomUUID();
-      this.coordinateTargetTokens.set(target, targetToken);
+    const actionTarget = coordinateActionTarget(target);
+    let tokenEntry = this.coordinateTargetTokens.get(target);
+    if (tokenEntry?.actionTarget !== actionTarget) {
+      tokenEntry = { actionTarget, token: crypto.randomUUID() };
+      this.coordinateTargetTokens.set(target, tokenEntry);
     }
     return {
       target,
+      actionTarget,
       clientX,
       clientY,
       resolution: {
         hit: hitDescription(target),
         risk: clickTargetRisk(target),
-        targetToken,
+        targetToken: tokenEntry.token,
       },
     };
   }
 
   private async observeClickEffect(
     target: Element,
-    dispatch: () => void,
+    dispatch: () => boolean | undefined,
     hit?: string,
+    canNavigateCurrentTab = false,
   ): Promise<ClickOutcome> {
     const beforeUrl = this.document.location.href;
     const beforeSignature = clickEffectSignature(target);
@@ -1630,9 +1722,15 @@ export class ContentPageExecutor {
       attributes: true,
       characterData: true,
     });
+    let defaultPrevented = false;
     try {
-      dispatch();
+      defaultPrevented = dispatch() === false;
       await Promise.resolve();
+      const view = this.document.defaultView;
+      await new Promise<void>((resolve) => {
+        if (view) view.setTimeout(resolve, 0);
+        else globalThis.setTimeout(resolve, 0);
+      });
     } finally {
       observer.disconnect();
     }
@@ -1640,15 +1738,18 @@ export class ContentPageExecutor {
       this.document.location.href !== beforeUrl ||
       clickEffectSignature(target) !== beforeSignature ||
       observedMutation;
+    const navigationPending = canNavigateCurrentTab && !defaultPrevented && !verified;
     return {
       clicked: true,
       verified,
+      ...(navigationPending ? { navigation_pending: true as const } : {}),
       ...(hit === undefined ? {} : { hit }),
       ...(verified
         ? {}
         : {
-            message:
-              "点击事件已派发，但未观察到页面变化；请调用 page_snapshot 或 wait_for 验证结果后再继续。",
+            message: navigationPending
+              ? "导航点击已派发，但当前文档尚未观察到跳转；若页面未加载新地址，请重新截图或调用 page_snapshot 验证。"
+              : "点击事件已派发，但未观察到页面变化；请调用 page_snapshot 或 wait_for 验证结果后再继续。",
           }),
     };
   }

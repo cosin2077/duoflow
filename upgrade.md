@@ -18,7 +18,8 @@
 - `drive-backup` 已验收为 `native-upgrade-verified`：托管Server OAuth改为Chrome Identity PKCE，仅申请`drive.file`；Drive请求有30秒整响应超时、断开取消、重定向拒绝和GET 401单次刷新，Archive v5按哈希分块并用CAS发布。隔离MV3 E2E覆盖加密备份、归档上传/恢复、连接检查和revoke成功；不提供Full Drive scope入口，也未使用真实Google账号。
 - `long-running-state-tools` 已验收为 `native-upgrade-verified`：218个上游声明映射到Dexie会话变量、共享库/锁、运行时和会话仓储；新增transaction revision CAS，避免同revision并发写覆盖；隔离MV3 E2E验证变量跨Worker重启续跑读取及活动Run恢复。Native以扩展跨Origin存储替代GM key/value，跨页自动Run仍要求明确权限和目标Tab；256Ki单值、1Mi conversation LRU、7天TTL及单值超预算拒绝均有行为覆盖。
 - `dom-snapshot` 已验收为 `native-upgrade-verified`：结构快照限制250个控件、20,000节点扫描、64层开放Shadow DOM及64KiB JSON，敏感值脱敏；revision绑定阻止旧编号操作，字节裁剪后的索引也经行为验证。隔离MV3 E2E验证Provider读取快照并按编号点击跨源链接后，同一Run在新document继续。Native用document身份和持久Run替代油猴的会话缓存/点击导航标记；closed Shadow DOM与完整浏览器辅助技术命名树不在契约内。
-- 在隔离Playwright profile通过 `pnpm dev` 加载当前 `.output/chrome-mv3-dev`，真实扩展设置连接本地Server并搜索受控索引，复验502、截断、私网重定向拒绝和恢复。verification-tools的长页smooth/snap和2D像素拼接也在dev E2E通过。上游用JPEG data URL并设字符预算；原生以分段PNG Artifact限制16384px单边、8M像素、256段，但未设PNG编码字节上限。剩余42个未完成Client区、截图及公网可用性边界见[续批记录](docs/validation/region-acceptance-20261106.md)。
+- `page-events` 已验收为 `native-upgrade-verified`：点击前派发完整pointer/mouse hover序列，修饰键保留legacy fields，三击、可操作祖先坐标点击、祖先绑定审批CAS、异步DOM效果、navigation_pending与滚动等待取消均有行为断言。Native仍通过`NavigationService`执行显式navigate/go_back，不复制同页锚点捷径或SPA软导航点击；页面工具结果不附逐工具虚拟指针元数据，Trusted Input另有独立状态回执。14个定向单测文件203/203、生产构建MV3 fixture E2E 17/17通过；完整差异见[验收记录](docs/validation/region-acceptance-20261106.md)。
+- 在隔离Playwright profile通过 `pnpm dev` 加载当前 `.output/chrome-mv3-dev`，真实扩展设置连接本地Server并搜索受控索引，复验502、截断、私网重定向拒绝和恢复。verification-tools的长页smooth/snap和2D像素拼接也在dev E2E通过。上游用JPEG data URL并设字符预算；原生以分段PNG Artifact限制16384px单边、8M像素、256段，但未设PNG编码字节上限。剩余41个未完成Client区、截图及公网可用性边界见[续批记录](docs/validation/region-acceptance-20261106.md)。
 
 ## CR 归档与工具边界
 

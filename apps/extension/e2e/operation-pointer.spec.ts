@@ -2,8 +2,11 @@ import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { expect, test } from "./fixtures/extension";
+import { reserveRegionAcceptanceRunner } from "./fixtures/region-runner";
 
 test.beforeEach(async ({ extension, providerServer }) => {
+  const check = await reserveRegionAcceptanceRunner(extension, "playwright-operation-pointer-e2e");
+  await check();
   await extension.configureProvider(providerServer.primaryUrl);
   providerServer.agentResponder = ({ prompt }) =>
     prompt.startsWith("POINTER_")
