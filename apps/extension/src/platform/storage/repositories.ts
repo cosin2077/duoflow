@@ -11,6 +11,7 @@ import {
   ConversationAutomationStateSchema,
   type ConversationId,
   ConversationSchema,
+  domainError,
   type RemoteTask,
   RemoteTaskSchema,
   type RunId,
@@ -240,7 +241,7 @@ export class ConversationRepository {
   async save(
     conversationInput: unknown,
     messageInputs: readonly unknown[],
-    options: { lease?: ConversationLeaseAuthority } = {},
+    options: { expectedRevision?: number; lease?: ConversationLeaseAuthority } = {},
   ): Promise<void> {
     const conversation = ConversationSchema.parse(conversationInput);
     const messages = messageInputs.map((message) => CanonicalMessageSchema.parse(message));
@@ -267,6 +268,57 @@ export class ConversationRepository {
           storedConversation === undefined
             ? undefined
             : ConversationSchema.parse(storedConversation);
+        const actualRevision = currentConversation?.revision ?? 0;
+        if (options.expectedRevision !== undefined && actualRevision !== options.expectedRevision) {
+          throw domainError("REVISION_CONFLICT", "revision conflict", false, {
+            actualRevision,
+          });
+        }
+        if (
+          currentConversation !== undefined &&
+          options.expectedRevision === undefined &&
+          options.lease === undefined
+        ) {
+          if (conversation.revision <= actualRevision) {
+            const {
+              agentStatus: _storedAgentStatus,
+              revision: _storedRevision,
+              updatedAt: _storedUpdatedAt,
+              ...storedState
+            } = currentConversation;
+            const {
+              agentStatus: _incomingAgentStatus,
+              revision: _incomingRevision,
+              updatedAt: _incomingUpdatedAt,
+              ...incomingState
+            } = conversation;
+            const storedMessages = await this.database.messages.bulkGet(
+              messages.map(({ id }) => id),
+            );
+            const unchangedMessages = messages.every((message, index) => {
+              const stored = storedMessages[index];
+              if (stored === undefined) return false;
+              const canonicalStored = CanonicalMessageSchema.parse(stored);
+              const canonicalIncoming = CanonicalMessageSchema.parse({
+                ...message,
+                ...(canonicalStored.collapsed === undefined
+                  ? {}
+                  : { collapsed: canonicalStored.collapsed }),
+              });
+              return JSON.stringify(canonicalIncoming) === JSON.stringify(canonicalStored);
+            });
+            if (JSON.stringify(incomingState) === JSON.stringify(storedState) && unchangedMessages)
+              return;
+            throw domainError("REVISION_CONFLICT", "revision conflict", false, {
+              actualRevision,
+            });
+          }
+          if (conversation.revision !== actualRevision + 1) {
+            throw domainError("REVISION_CONFLICT", "revision conflict", false, {
+              actualRevision,
+            });
+          }
+        }
         const agentStatus =
           currentConversation?.agentStatus === undefined
             ? conversation.agentStatus
