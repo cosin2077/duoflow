@@ -1,15 +1,56 @@
+import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
+import { promisify } from "node:util";
 import { PNG } from "pngjs";
 import { expandRequestBody, type InputDefinition } from "../src/features/trajectory/input-codec";
 import { type ExtensionHarness, expect, test } from "./fixtures/extension";
 import { stopExtensionWorkerWithoutNavigating } from "./fixtures/worker-lifecycle";
 import { readZip } from "./fixtures/zip-reader";
 
+const execFileAsync = promisify(execFile);
+const guardScript = "/root/.codex/skills/computer-use-coordination/scripts/session_guard.py";
+const resource = "wa-region-acceptance-isolated-runner";
+
+async function reserve(extension: ExtensionHarness) {
+  const session = process.env.WA_REGION_ACCEPTANCE_SESSION;
+  if (!session) return async () => undefined;
+  const binding = await extension.computerBinding();
+  const common = ["--session", session];
+  await execFileAsync("python3", [
+    guardScript,
+    "bind",
+    resource,
+    ...common,
+    "--replace",
+    "--backend",
+    "playwright-live-wxt-dev",
+    "--browser-pid",
+    String(binding.browserPid),
+    "--profile",
+    binding.profile,
+    "--target-id",
+    binding.targetId,
+  ]);
+  const check = async () =>
+    execFileAsync("python3", [
+      guardScript,
+      "check",
+      resource,
+      ...common,
+      "--browser-pid",
+      String(binding.browserPid),
+      "--target-id",
+      binding.targetId,
+    ]);
+  await check();
+  return check;
+}
+
 async function completedBackgroundDownload(extension: ExtensionHarness, suffix: string) {
   const worker = await extension.worker();
   const read = () =>
-    worker.evaluate(async (suffix) => {
+    worker.evaluate(async () => {
       const matches = (await chrome.downloads.search({})).filter((item) =>
         item.url.startsWith("blob:chrome-extension://"),
       );
@@ -43,21 +84,41 @@ async function trajectoryState(page: import("@playwright/test").Page) {
       const [traces, events] = await Promise.all([
         readAll<{
           complete: boolean;
+          id: string;
+          traceId: string;
           conversationId: string;
           eventCount: number;
           status: string;
+          scope: "site" | "global";
+          storageOrigin: string;
           failureReasons: string[];
         }>("trajectoryTraces"),
         readAll<{ type: string; data: unknown }>("trajectoryEvents"),
       ]);
       return {
-        traces: traces.map(({ complete, conversationId, eventCount, status, failureReasons }) => ({
-          complete,
-          conversationId,
-          eventCount,
-          status,
-          failureReasons,
-        })),
+        traces: traces.map(
+          ({
+            id,
+            traceId,
+            complete,
+            conversationId,
+            eventCount,
+            status,
+            scope,
+            storageOrigin,
+            failureReasons,
+          }) => ({
+            id,
+            traceId,
+            complete,
+            conversationId,
+            eventCount,
+            status,
+            scope,
+            storageOrigin,
+            failureReasons,
+          }),
+        ),
         events: events.map(({ type }) => type),
         serialized: JSON.stringify(events),
       };
@@ -67,8 +128,17 @@ async function trajectoryState(page: import("@playwright/test").Page) {
   });
 }
 
+let checkTrajectoryRunner: () => Promise<unknown> = async () => undefined;
+
 test.beforeEach(async ({ extension, providerServer }) => {
+  checkTrajectoryRunner = await reserve(extension);
+  await checkTrajectoryRunner();
   await extension.configureProvider(providerServer.primaryUrl);
+  await checkTrajectoryRunner();
+});
+
+test.afterEach(async () => {
+  await checkTrajectoryRunner();
 });
 
 test("records an Agent run in extension storage and exports a ZIP trace", async ({
@@ -92,6 +162,7 @@ test("records an Agent run in extension storage and exports a ZIP trace", async 
   await extension.page.getByRole("button", { name: "管理执行轨迹" }).click();
   const options = await optionsOpened;
   try {
+    await expect(options).toHaveURL(new RegExp(`${extension.id}/options\\.html`, "u"));
     const optionsUrl = new URL(options.url());
     const conversationId = (await trajectoryState(options)).traces[0]?.conversationId;
     if (!conversationId) throw new Error("轨迹记录缺少会话 ID");
@@ -118,7 +189,16 @@ test("records an Agent run in extension storage and exports a ZIP trace", async 
 
     const trajectorySettings = options.locator('[data-settings-section="trajectory"]');
     await trajectorySettings.scrollIntoViewIfNeeded();
-    await expect(manager.locator(".wa-trajectory-row")).toHaveCount(1);
+    const row = manager.locator(".wa-trajectory-row");
+    try {
+      await expect(row).toHaveCount(1);
+    } catch (error) {
+      const scope = await manager.getByRole("combobox", { name: "查看范围" }).getAttribute("value");
+      throw new Error(
+        `轨迹记录未显示：${JSON.stringify({ scope, records: stored.traces, dialog: await manager.innerText() })}`,
+        { cause: error },
+      );
+    }
     const downloadPromise = options.waitForEvent("download");
     await manager.getByRole("button", { name: "导出 ZIP" }).click();
     const download = await downloadPromise;
@@ -159,13 +239,22 @@ test("opts in to lightweight requests, exports actual latest JSON and previews i
         .poll(async () => (await extension.runStatuses()).every((status) => status === "completed"))
         .toBe(true);
     }
-    const nonce = await extension.page.evaluate(() => {
+    const pageStateBefore = await extension.page.evaluate(() => {
       document.body.dataset.trajectoryNonce = crypto.randomUUID();
-      return document.body.dataset.trajectoryNonce;
+      return {
+        url: location.href,
+        timeOrigin: performance.timeOrigin,
+        nonce: document.body.dataset.trajectoryNonce,
+      };
     });
     await stopExtensionWorkerWithoutNavigating(extension);
     await extension.rpc("settings.get", {});
-    expect(await extension.page.getAttribute("body", "data-trajectory-nonce")).toBe(nonce);
+    const pageStateAfter = await extension.page.evaluate(() => ({
+      url: location.href,
+      timeOrigin: performance.timeOrigin,
+      nonce: document.body.dataset.trajectoryNonce,
+    }));
+    expect(pageStateAfter).toEqual(pageStateBefore);
     await extension.page.getByRole("button", { name: "工作台" }).click();
     const row = extension.page.locator(".wa-conversation-row").first();
     await row.getByRole("button", { name: /会话操作/ }).click();
@@ -210,7 +299,7 @@ test("opts in to lightweight requests, exports actual latest JSON and previews i
     await extension.rpc("settings.agent.save", {
       settings: { ...initial.agent, llmRequestRecordingEnabled: false, trajectoryEnabled: false },
     });
-    const unrecorded = "WIRE_EXPORT_UNRECORDED_PRIVATE_" + crypto.randomUUID();
+    const unrecorded = `WIRE_EXPORT_UNRECORDED_PRIVATE_${crypto.randomUUID()}`;
     await extension.page.getByRole("combobox", { name: "给 Agent 的指令" }).fill(unrecorded);
     await extension.page.getByRole("button", { name: "发送指令" }).click();
     await expect
