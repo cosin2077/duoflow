@@ -2,6 +2,10 @@
 
 当前基线见 [alignment](docs/alignment.md)：上游 `7ad6548e6678b47423d71118936c59d99dd37b89`（油猴 Client 0.83.0 / Server 0.23.0），扩展 0.83.0。以下按日期保留各轮实际执行的命令与结论，较早轮次里的基线原文只代表那一轮。
 
+## 2026-11-06 侧栏模型连接引导居中
+
+补齐未配置模型引导的垂直居中与几何断言，保持已配置态左对齐。布局测试 9/9、窄屏扩展 e2e 4/4、脚本测试 68/68，以及 extension typecheck/build 通过。垂直 mutation 能使三条回归断言失败，还原后全绿；Biome 0 error / 26 存量 warning。隔离 Chromium 的真实扩展标签页验证不代表原生侧栏容器或真实模型验收。源码、截图、构建来源和 Claude 只读复核见[收尾记录](docs/reviews/sidepanel-onboarding-center/RESULTS.md)。
+
 ## 2026-10-28 Mini HUD 显隐持久化
 
 对齐上游 HEAD `80582db` 的 `miniHudOpen`（该提交在固定基线 7ad6548 之后，仅此一处油猴功能增量）。改动：contracts `miniHudOpen` 默认 true；public settings 读取/补丁/投影与 background 两处 readiness、`ReadinessSchema` 同步暴露；`PageAgentApp` 的 FAB/快捷键切换、`openSurface`、`changeUiMode(→mini)` 持久化显隐（失败回滚并提示"迷你对话开关保存失败，请重试"），`refreshReadiness` 跟随持久化值，移除页面内存 `miniAutoOpened`。
