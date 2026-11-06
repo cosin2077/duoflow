@@ -165,6 +165,60 @@ describe("persistent page monitor", () => {
     expect((await h.repository.get(monitor.id))?.monitor?.state).toBe("cancelled");
     expect(h.notify).not.toHaveBeenCalled();
   });
+  it("keeps a missing-page monitor active and resumes against the fresh document at the same URL", async () => {
+    const h = setup();
+    const { monitor } = await h.create();
+    let now = 10_000;
+    let documentId: string | undefined;
+    const observedDocuments = new WeakMap<MonitorObservation, string>();
+    const observe = async (observedUrl: string): Promise<MonitorObservation | undefined> => {
+      if (!documentId) return undefined;
+      const result: MonitorObservation = {
+        ...h.observation(),
+        at: now,
+        url: observedUrl,
+        text: documentId === "document-before-close" ? "100" : "110",
+      };
+      observedDocuments.set(result, documentId);
+      return result;
+    };
+    const service = new PageMonitorService({
+      database: h.database,
+      now: () => now,
+      observe,
+      isObservationCurrent: (observation) => observedDocuments.get(observation) === documentId,
+    });
+
+    const first = await h.repository.get(monitor.id);
+    if (!first?.nextRunAt) throw new Error("initial monitor schedule missing");
+    const missedPage = await h.repository.claimDue(monitor.id, "worker-before-close", now, 30_000);
+    if (!missedPage) throw new Error("initial monitor claim missing");
+    await service.tick(missedPage, new AbortController().signal);
+    await expect(h.repository.get(monitor.id)).resolves.toMatchObject({
+      enabled: true,
+      nextRunAt: now + 5_000,
+      monitor: { state: "blocked", checks: 0, baseline: { text: "100" } },
+    });
+
+    documentId = "document-after-reopen";
+    now += 5_000;
+    h.setNow(now);
+    const reopened = await h.repository.get(monitor.id);
+    if (!reopened?.nextRunAt) throw new Error("reopened monitor schedule missing");
+    const resumed = await h.repository.claimDue(monitor.id, "worker-after-reopen", now, 30_000);
+    if (!resumed) throw new Error("reopened monitor claim missing");
+    await service.tick(resumed, new AbortController().signal);
+
+    await expect(h.repository.get(monitor.id)).resolves.toMatchObject({
+      enabled: false,
+      nextRunAt: null,
+      monitor: {
+        state: "matched",
+        evidence: { text: "110", url },
+        baseline: { text: "100" },
+      },
+    });
+  });
   it("preserves matched evidence when native notification display is unconfirmed", async () => {
     const h = setup();
     const { monitor } = await h.create();
