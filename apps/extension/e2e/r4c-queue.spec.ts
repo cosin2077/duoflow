@@ -1,6 +1,48 @@
+import { execFile } from "node:child_process";
 import { mkdir } from "node:fs/promises";
+import { join } from "node:path";
+import { promisify } from "node:util";
 import type { Page } from "@playwright/test";
-import { expect, test } from "./fixtures/extension";
+import { type ExtensionHarness, expect, test } from "./fixtures/extension";
+
+const execFileAsync = promisify(execFile);
+const guardScript = "/root/.codex/skills/computer-use-coordination/scripts/session_guard.py";
+const resource = "wa-region-acceptance-isolated-runner";
+
+async function reserve(extension: ExtensionHarness) {
+  const session = process.env.WA_REGION_ACCEPTANCE_SESSION;
+  if (!session) return async () => undefined;
+  const binding = await extension.computerBinding();
+  const common = ["--session", session];
+  await execFileAsync("python3", [
+    guardScript,
+    "bind",
+    resource,
+    ...common,
+    "--replace",
+    "--backend",
+    "playwright-live-wxt-dev",
+    "--browser-pid",
+    String(binding.browserPid),
+    "--profile",
+    binding.profile,
+    "--target-id",
+    binding.targetId,
+  ]);
+  const check = async () =>
+    execFileAsync("python3", [
+      guardScript,
+      "check",
+      resource,
+      ...common,
+      "--browser-pid",
+      String(binding.browserPid),
+      "--target-id",
+      binding.targetId,
+    ]);
+  await check();
+  return check;
+}
 
 async function assertQueueContrast(page: Page) {
   const ratios = await page.locator(".wa-chat-composer-slot").evaluate((root) => {
@@ -63,7 +105,10 @@ test("sidepanel persists queue edits and keyboard/drag reordering, preserves que
   providerServer,
 }) => {
   test.setTimeout(120_000);
-  await mkdir("/tmp/r4c-shots", { recursive: true });
+  const check = await reserve(extension);
+  await check();
+  const screenshotDirectory = test.info().outputPath("screenshots");
+  await mkdir(screenshotDirectory, { recursive: true });
   let holdRunning = true;
   providerServer.agentResponder = ({ prompt }) =>
     holdRunning && prompt.includes("R4C_RUNNING")
@@ -74,6 +119,7 @@ test("sidepanel persists queue edits and keyboard/drag reordering, preserves que
   // Hide the in-page UI through its UI before the sidepanel acquires the shared editor.
   const close = page.getByRole("button", { name: "关闭 Web Assist" });
   if (await close.isVisible()) await close.click();
+  await check();
   // The existing tab-based sidepanel harness loses its editor-handoff port on run start.
   // Isolate that unrelated protocol only; all agent/queue RPCs and IndexedDB stay real.
   await page.context().addInitScript(() => {
@@ -103,6 +149,7 @@ test("sidepanel persists queue edits and keyboard/drag reordering, preserves que
     }) as typeof chrome.runtime.connect;
   });
   const panel = await extension.openExtensionPage("sidepanel.html");
+  await check();
   expect(
     await panel.evaluate(
       async () => (await chrome.tabs.query({ active: true, currentWindow: true }))[0]?.url,
@@ -118,11 +165,12 @@ test("sidepanel persists queue edits and keyboard/drag reordering, preserves que
   if (await take.isVisible()) await take.click();
   await expect(input).toBeEnabled();
   const shot = async (name: string) => {
+    await check();
     await panel.evaluate(async () => {
       await document.fonts.ready;
       await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
     });
-    await panel.screenshot({ path: `/tmp/r4c-shots/${name}.png` });
+    await panel.screenshot({ path: join(screenshotDirectory, `${name}.png`) });
   };
   await input.focus();
   await input.fill("/re");
@@ -284,6 +332,6 @@ test("sidepanel persists queue edits and keyboard/drag reordering, preserves que
   await pageInput.fill("R4C_RUNNING 页面内验证");
   await pageInput.press("Enter");
   await expect(page.getByRole("button", { name: "停止任务", exact: true })).toBeVisible();
-  await page.screenshot({ path: "/tmp/r4c-shots/inpage-running.png" });
+  await page.screenshot({ path: join(screenshotDirectory, "inpage-running.png") });
   delete providerServer.agentResponder;
 });
