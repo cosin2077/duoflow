@@ -1,5 +1,5 @@
 import { execFile } from "node:child_process";
-import { cp, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { cp, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { promisify } from "node:util";
@@ -51,8 +51,11 @@ interface StoredToolCall {
 
 interface StoredMessage {
   conversationId: string;
+  role: string;
   content: string;
   artifactIds: string[];
+  modelArtifactIds?: string[];
+  toolResult?: { name?: string };
 }
 
 interface StoredDraft {
@@ -128,6 +131,7 @@ export interface ExtensionHarness {
   nativeCall<T = unknown>(method: string, params: unknown): Promise<T>;
   installCompanion(): Promise<NativeCompanionFixture>;
   reload(): Promise<void>;
+  computerBinding(): Promise<{ profile: string; browserPid: number; targetId: string }>;
 }
 
 interface TestFixtures {
@@ -145,6 +149,27 @@ interface WorkerFixtures {
 
 async function extensionWorker(context: BrowserContext): Promise<Worker> {
   return context.serviceWorkers()[0] ?? context.waitForEvent("serviceworker");
+}
+
+async function chromiumPidForProfile(profile: string): Promise<number> {
+  for (const entry of await readdir("/proc", { withFileTypes: true })) {
+    if (!entry.isDirectory() || !/^\d+$/u.test(entry.name)) continue;
+    try {
+      const args = (await readFile(`/proc/${entry.name}/cmdline`, "utf8"))
+        .split("\0")
+        .filter(Boolean);
+      if (
+        args[0]?.includes("chrome") &&
+        args.includes(`--user-data-dir=${profile}`) &&
+        !args.some((arg) => arg.startsWith("--type="))
+      ) {
+        return Number(entry.name);
+      }
+    } catch {
+      // Processes can exit between listing /proc and reading cmdline.
+    }
+  }
+  throw new Error(`Chromium main process for profile ${profile} is missing`);
 }
 
 async function trustedRpc(page: Page, method: string, params: unknown): Promise<unknown> {
@@ -834,6 +859,16 @@ export const test = base.extend<TestFixtures & TestOptions, WorkerFixtures>({
           if (pageUrl !== "about:blank" && !page.isClosed()) {
             await page.goto(pageUrl, { waitUntil: "commit" });
           }
+        }
+      },
+      async computerBinding() {
+        const browserPid = await chromiumPidForProfile(profile);
+        const session = await context.newCDPSession(page);
+        try {
+          const result = await session.send("Target.getTargetInfo");
+          return { profile, browserPid, targetId: result.targetInfo.targetId };
+        } finally {
+          await session.detach();
         }
       },
     };

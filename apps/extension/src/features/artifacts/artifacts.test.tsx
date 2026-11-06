@@ -139,6 +139,29 @@ describe("ArtifactView", () => {
     expect(onPreview).toHaveBeenCalledWith(artifact);
     expect(onDownload).toHaveBeenCalledWith(artifact);
   });
+
+  it.each([
+    [0, "0 B"],
+    [1023, "1023 B"],
+    [1024, "1 KB"],
+    [1024 ** 2, "1.0 MB"],
+  ])("renders %i bytes with the native artifact size label %s", (size, label) => {
+    const artifact = {
+      id: ArtifactIdSchema.parse(
+        `artifact_00000000-0000-4000-8000-${String(size).padStart(12, "0")}`,
+      ),
+      kind: "file" as const,
+      mimeType: "image/png",
+      name: "image.png",
+      size,
+      sha256: "a".repeat(64),
+      createdAt: 10,
+    };
+
+    render(<ArtifactView artifacts={[artifact]} onPreview={vi.fn()} onDownload={vi.fn()} />);
+
+    expect(screen.getByText(`${label} · image/png`)).toBeInTheDocument();
+  });
 });
 
 describe("safe HTML preview", () => {

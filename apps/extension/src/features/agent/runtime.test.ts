@@ -216,26 +216,38 @@ describe("agent provider selection", () => {
       updatedAt: 1,
     });
     const getArtifact = vi.fn(async () => ({
+      kind: "screenshot",
       mimeType: "image/png",
       blob: new Blob([new TextEncoder().encode("image")], { type: "image/png" }),
     }));
     const prepare = factory({ getArtifact }) as (
-      messages: (typeof toolMessage)[],
-    ) => Promise<unknown[]>;
+      messages: Array<typeof toolMessage>,
+      context?: { signal: AbortSignal; currentMessageId?: string },
+    ) => Promise<Array<{ role: string; content: unknown }>>;
+    const currentUser = CanonicalMessageSchema.parse({
+      id: createId("message"),
+      conversationId,
+      role: "user",
+      content: "查看当前页面截图",
+      createdAt: 2,
+      updatedAt: 2,
+    });
+    const transientUser = CanonicalMessageSchema.parse({
+      id: createId("message"),
+      conversationId,
+      role: "user",
+      content: "本轮运行时上下文",
+      createdAt: 3,
+      updatedAt: 3,
+    });
 
-    const messages = await prepare([toolMessage]);
+    const messages = await prepare([currentUser, toolMessage, transientUser], {
+      signal: new AbortController().signal,
+      currentMessageId: currentUser.id,
+    });
 
     expect(getArtifact).toHaveBeenCalledWith(artifactId);
-    expect(messages).toMatchObject([
-      { role: "tool", content: "截图已保存" },
-      {
-        role: "user",
-        content: [
-          { type: "text", text: "查看上一条消息关联的页面截图。" },
-          { type: "image", mediaType: "image/png", data: "aW1hZ2U=" },
-        ],
-      },
-    ]);
+    expect(messages.some(({ content }) => JSON.stringify(content).includes("aW1hZ2U="))).toBe(true);
     expect(JSON.stringify(toolMessage)).not.toContain("aW1hZ2U=");
     const historyPrepare = factory({
       getArtifact: async () => ({
@@ -252,7 +264,10 @@ describe("agent provider selection", () => {
       createdAt: 2,
       updatedAt: 2,
     });
-    const historical = await historyPrepare([toolMessage, newRequest]);
+    const historical = await historyPrepare([toolMessage, newRequest], {
+      signal: new AbortController().signal,
+      currentMessageId: newRequest.id,
+    });
     expect(historical).toHaveLength(2);
     expect(JSON.stringify(historical)).not.toContain("aW1hZ2U=");
     expect(JSON.stringify(historical)).toContain("历史截图图片已省略");

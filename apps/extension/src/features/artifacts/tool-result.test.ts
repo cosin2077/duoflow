@@ -100,6 +100,213 @@ describe("generated image delivery", () => {
     expect(interpreted.modelArtifactIds).toEqual([]);
     expect(interpreted.observation).toContain("截图中有按钮");
   });
+  it("keeps high-definition user preview separate from the image sent to the current model", async () => {
+    const { db, artifacts } = setup();
+    const highDefinitionUrl = `${dataUrl}#high-definition`;
+    const fetchImage = vi.fn(fetch);
+    const delivered = await createToolResultNormalizer({
+      artifacts,
+      fetch: fetchImage,
+      shouldInterpretScreenshot: async () => false,
+    })(
+      {
+        observation: JSON.stringify({
+          resultType: "screenshot",
+          dataUrl,
+          hdUrl: highDefinitionUrl,
+          width: 1,
+          height: 1,
+          area: "fullpage",
+          coord_space: "fullpage",
+          coord_scale: 2,
+          coord_scale_y: 3,
+        }),
+      },
+      context,
+    );
+    const displayId = delivered.artifactIds?.[0];
+    const modelId = delivered.modelArtifactIds?.[0];
+    if (!displayId || !modelId) throw new Error("screenshot artifacts were not retained");
+
+    const display = await artifacts.get(ArtifactIdSchema.parse(displayId));
+    const modelImage = await artifacts.get(ArtifactIdSchema.parse(modelId));
+    expect(display).toMatchObject({ name: "hd-screenshot.png", kind: "screenshot" });
+    expect(modelImage).toMatchObject({ name: "screenshot.png", kind: "screenshot" });
+    expect(displayId).not.toBe(modelId);
+    expect(JSON.parse(delivered.observation)).toMatchObject({
+      resultType: "screenshot",
+      artifactId: displayId,
+      coord_space: "fullpage",
+      coord_scale: 2,
+      coord_scale_y: 3,
+      saved: true,
+    });
+    expect(delivered.observation).not.toContain(png);
+    expect(fetchImage).toHaveBeenCalledTimes(2);
+    expect(await db.artifacts.count()).toBe(2);
+  });
+  it("discards a redundant base screenshot when the high-definition preview has a vision summary", async () => {
+    const { db, artifacts } = setup();
+    const result = await createToolResultNormalizer({
+      artifacts,
+      fetch: vi.fn(fetch),
+      shouldInterpretScreenshot: async () => true,
+      interpretScreenshot: async () => "高分辨率截图解读完成",
+    })(
+      {
+        observation: JSON.stringify({
+          resultType: "screenshot",
+          dataUrl,
+          hdUrl: `${dataUrl}#high-definition`,
+          width: 1,
+          height: 1,
+          area: "viewport",
+          coord_space: "viewport",
+          coord_scale: 1,
+        }),
+      },
+      context,
+    );
+    const artifactsAfterDelivery = await db.artifacts.toArray();
+
+    expect(result.artifactIds).toEqual([expect.any(String)]);
+    expect(result.modelArtifactIds).toEqual([]);
+    expect(JSON.parse(result.observation)).toMatchObject({
+      saved: true,
+      visionSummary: "高分辨率截图解读完成",
+    });
+    expect(artifactsAfterDelivery).toHaveLength(1);
+    expect(artifactsAfterDelivery[0]?.name).toBe("hd-screenshot.png");
+  });
+  it("retains the screenshot when no auxiliary vision model can describe it", async () => {
+    const { db, artifacts } = setup();
+    const result = await createToolResultNormalizer({
+      artifacts,
+      fetch,
+      shouldInterpretScreenshot: async () => true,
+      interpretScreenshot: async () => undefined,
+    })(
+      {
+        observation: JSON.stringify({
+          resultType: "screenshot",
+          dataUrl,
+          width: 1,
+          height: 1,
+          area: "viewport",
+          coord_space: "viewport",
+          coord_scale: 1,
+        }),
+      },
+      context,
+    );
+    const screenshotId = result.artifactIds?.[0];
+
+    expect(JSON.parse(result.observation)).toMatchObject({
+      ok: true,
+      saved: true,
+      visionError: expect.stringContaining("未配置可用视觉模型"),
+    });
+    expect(result.modelArtifactIds).toEqual([screenshotId]);
+    expect(screenshotId).toBeDefined();
+    expect(await artifacts.get(ArtifactIdSchema.parse(screenshotId ?? ""))).toBeDefined();
+    expect(await db.artifacts.count()).toBe(1);
+  });
+  it.each(["unavailable", "failed"] as const)(
+    "keeps the base model image and HD preview when screenshot interpretation is %s",
+    async (outcome) => {
+      const { db, artifacts } = setup();
+      const interpretScreenshot = vi.fn(async () => {
+        if (outcome === "failed") throw new Error("vision offline");
+        return undefined;
+      });
+      const result = await createToolResultNormalizer({
+        artifacts,
+        fetch,
+        shouldInterpretScreenshot: async () => true,
+        interpretScreenshot,
+      })(
+        {
+          observation: JSON.stringify({
+            resultType: "screenshot",
+            dataUrl,
+            hdUrl: `${dataUrl}#high-definition`,
+            width: 1,
+            height: 1,
+            area: "viewport",
+            coord_space: "viewport",
+            coord_scale: 1,
+          }),
+        },
+        context,
+      );
+      const displayId = result.artifactIds?.[0];
+      const modelId = result.modelArtifactIds?.[0];
+      const display = displayId
+        ? await artifacts.get(ArtifactIdSchema.parse(displayId))
+        : undefined;
+      const modelImage = modelId ? await artifacts.get(ArtifactIdSchema.parse(modelId)) : undefined;
+
+      expect(JSON.parse(result.observation)).toMatchObject({
+        saved: true,
+        artifactId: displayId,
+        visionError: expect.stringContaining(
+          outcome === "failed" ? "vision offline" : "未配置可用视觉模型",
+        ),
+      });
+      expect(display).toMatchObject({ name: "hd-screenshot.png", kind: "screenshot" });
+      expect(modelImage).toMatchObject({ name: "screenshot.png", kind: "screenshot" });
+      expect(modelId).not.toBe(displayId);
+      expect(await db.artifacts.count()).toBe(2);
+      expect(interpretScreenshot).toHaveBeenCalledOnce();
+    },
+  );
+  it.each(["eligibility", "interpretation"] as const)(
+    "keeps the screenshot artifact when optional %s fails",
+    async (failure) => {
+      const { db, artifacts } = setup();
+      const interpretScreenshot = vi.fn(async () => {
+        throw new Error("vision offline");
+      });
+      const result = await createToolResultNormalizer({
+        artifacts,
+        fetch,
+        shouldInterpretScreenshot: async () => {
+          if (failure === "eligibility") throw new Error("vision policy unavailable");
+          return true;
+        },
+        interpretScreenshot,
+      })(
+        {
+          observation: JSON.stringify({
+            resultType: "screenshot",
+            dataUrl,
+            width: 1,
+            height: 1,
+            area: "viewport",
+            coord_space: "viewport",
+            coord_scale: 1,
+          }),
+        },
+        context,
+      );
+      const observation = JSON.parse(result.observation);
+      const artifactId = result.artifactIds?.[0];
+
+      expect(observation).toMatchObject({
+        ok: true,
+        resultType: "screenshot",
+        saved: true,
+        visionError: expect.stringContaining(
+          failure === "eligibility" ? "vision policy unavailable" : "vision offline",
+        ),
+      });
+      expect(result.modelArtifactIds).toEqual([artifactId]);
+      expect(artifactId).toBeDefined();
+      expect(await artifacts.get(ArtifactIdSchema.parse(artifactId))).toBeDefined();
+      expect(await db.artifacts.count()).toBe(1);
+      expect(interpretScreenshot).toHaveBeenCalledTimes(failure === "eligibility" ? 0 : 1);
+    },
+  );
   it("delivers a callable script receipt while preserving its identity and stripping nested pixels", async () => {
     const { artifacts } = setup();
     const observation = JSON.stringify({
@@ -296,6 +503,206 @@ describe("generated image delivery", () => {
       { ...context, assetConnectOrigins: ["https://fixture.test"] },
     );
     expect(JSON.parse(large.observation)).toMatchObject({ ok: false });
+    expect(await db.artifacts.count()).toBe(0);
+  });
+  it("rejects invalid image sources, failed HTTP responses, and empty images without artifacts", async () => {
+    const { db, artifacts } = setup();
+    const fetchImage = vi.fn<typeof fetch>(
+      async () => new Response(null, { status: 503, headers: { "content-type": "image/png" } }),
+    );
+    const normalize = createToolResultNormalizer({ artifacts, fetch: fetchImage });
+
+    for (const observation of [
+      JSON.stringify({ resultType: "asset", dataUrl: "data:text/plain,not-an-image" }),
+      JSON.stringify({ resultType: "asset", url: "ftp://fixture.test/image.png" }),
+      JSON.stringify({ resultType: "asset", url: "https://user:pass@fixture.test/image.png" }),
+    ]) {
+      const result = await normalize({ observation }, context);
+      expect(JSON.parse(result.observation)).toMatchObject({
+        ok: false,
+        code: "invalid_asset",
+        retryRecommended: false,
+      });
+    }
+    expect(fetchImage).not.toHaveBeenCalled();
+
+    const failedHttp = await normalize(
+      {
+        observation: JSON.stringify({ resultType: "asset", url: "https://fixture.test/fail.png" }),
+      },
+      { ...context, assetConnectOrigins: ["https://fixture.test"] },
+    );
+    expect(JSON.parse(failedHttp.observation)).toMatchObject({ ok: false, code: "invalid_asset" });
+    fetchImage.mockResolvedValueOnce(
+      new Response(null, { status: 200, headers: { "content-type": "image/png" } }),
+    );
+    const empty = await normalize(
+      {
+        observation: JSON.stringify({ resultType: "asset", url: "https://fixture.test/empty.png" }),
+      },
+      { ...context, assetConnectOrigins: ["https://fixture.test"] },
+    );
+    expect(JSON.parse(empty.observation)).toMatchObject({ ok: false, code: "invalid_asset" });
+    expect(fetchImage).toHaveBeenCalledTimes(2);
+    expect(await db.artifacts.count()).toBe(0);
+  });
+  it.each([
+    ["WebP", "image/webp", [82, 73, 70, 70, 0, 194, 160, 0, 87, 69, 66, 80]],
+    ["AVIF", "image/avif", [0, 0, 0, 16, 102, 116, 121, 112, 97, 118, 105, 102, 0, 0, 0, 0]],
+  ] as const)(
+    "sniffs %s signatures by byte offsets rather than UTF-8 character positions",
+    async (_name, mimeType, signature) => {
+      const { db, artifacts } = setup();
+      const bytes = Uint8Array.from(signature);
+      const fetchImage = vi.fn<typeof fetch>(
+        async () =>
+          new Response(bytes, { headers: { "content-type": "application/octet-stream" } }),
+      );
+      const result = await createToolResultNormalizer({ artifacts, fetch: fetchImage })(
+        {
+          observation: JSON.stringify({ resultType: "asset", url: "https://fixture.test/image" }),
+        },
+        { ...context, assetConnectOrigins: ["https://fixture.test"] },
+      );
+      const artifactId = result.artifactIds?.[0];
+
+      expect(JSON.parse(result.observation)).toMatchObject({ ok: true, saved: true });
+      expect(artifactId).toBeDefined();
+      expect(await artifacts.get(ArtifactIdSchema.parse(artifactId ?? ""))).toMatchObject({
+        mimeType,
+        size: bytes.byteLength,
+      });
+      expect(await db.artifacts.count()).toBe(1);
+    },
+  );
+  it("rejects declared image content that is not a supported image", async () => {
+    const { db, artifacts } = setup();
+    const fetchImage = vi.fn<typeof fetch>(
+      async () => new Response("not an image", { headers: { "content-type": "image/png" } }),
+    );
+    const result = await createToolResultNormalizer({ artifacts, fetch: fetchImage })(
+      { observation: JSON.stringify({ resultType: "asset", dataUrl: "data:image/png,broken" }) },
+      context,
+    );
+
+    expect(JSON.parse(result.observation)).toMatchObject({
+      ok: false,
+      code: "invalid_asset",
+      retryRecommended: false,
+    });
+    expect(result.artifactIds).toEqual([]);
+    expect(await db.artifacts.count()).toBe(0);
+  });
+  it("bounds an untrusted streamed image without a Content-Length", async () => {
+    const { db, artifacts } = setup();
+    const cancel = vi.fn();
+    const chunk = new Uint8Array(4 * 1024 * 1024);
+    let chunks = 0;
+    const body = new ReadableStream<Uint8Array>(
+      {
+        pull(controller) {
+          if (chunks === 4) {
+            controller.close();
+            return;
+          }
+          chunks += 1;
+          controller.enqueue(chunk.slice());
+        },
+        cancel,
+      },
+      { highWaterMark: 0 },
+    );
+    const fetchImage = vi.fn<typeof fetch>(
+      async () => new Response(body, { headers: { "content-type": "image/png" } }),
+    );
+    const result = await createToolResultNormalizer({ artifacts, fetch: fetchImage })(
+      {
+        observation: JSON.stringify({ resultType: "asset", url: "https://fixture.test/large.png" }),
+      },
+      { ...context, assetConnectOrigins: ["https://fixture.test"] },
+    );
+
+    expect(JSON.parse(result.observation)).toMatchObject({ ok: false, code: "invalid_asset" });
+    expect(JSON.parse(result.observation).error).toContain("15MiB");
+    expect(chunks).toBe(4);
+    expect(cancel).toHaveBeenCalledOnce();
+    expect(result.artifactIds).toEqual([]);
+    expect(await db.artifacts.count()).toBe(0);
+  });
+  it("discards the base screenshot if its requested high-definition image cannot be imported", async () => {
+    const { db, artifacts } = setup();
+    const fetchImage = vi
+      .fn<typeof fetch>(
+        async () =>
+          new Response(
+            Uint8Array.from(atob(png), (character) => character.charCodeAt(0)),
+            { headers: { "content-type": "image/png" } },
+          ),
+      )
+      .mockResolvedValueOnce(
+        new Response(
+          Uint8Array.from(atob(png), (character) => character.charCodeAt(0)),
+          { headers: { "content-type": "image/png" } },
+        ),
+      )
+      .mockResolvedValueOnce(
+        new Response("HD unavailable", { status: 503, headers: { "content-type": "text/plain" } }),
+      );
+    const result = await createToolResultNormalizer({ artifacts, fetch: fetchImage })(
+      {
+        observation: JSON.stringify({
+          resultType: "screenshot",
+          dataUrl,
+          hdUrl: `${dataUrl}#hd`,
+          width: 1,
+          height: 1,
+          area: "viewport",
+          coord_space: "viewport",
+          coord_scale: 1,
+        }),
+      },
+      context,
+    );
+
+    expect(JSON.parse(result.observation)).toMatchObject({
+      ok: false,
+      code: "invalid_asset",
+      toolReturned: true,
+      retryRecommended: false,
+    });
+    expect(result.artifactIds).toEqual([]);
+    expect(await db.artifacts.count()).toBe(0);
+    expect(fetchImage).toHaveBeenCalledTimes(2);
+  });
+  it("cancels an in-flight image read before persisting an artifact", async () => {
+    const { db, artifacts } = setup();
+    const controller = new AbortController();
+    const started = Promise.withResolvers<void>();
+    const cancel = vi.fn();
+    const body = new ReadableStream<Uint8Array>(
+      {
+        pull() {
+          started.resolve();
+        },
+        cancel,
+      },
+      { highWaterMark: 0 },
+    );
+    const fetchImage = vi.fn<typeof fetch>(
+      async () => new Response(body, { headers: { "content-type": "image/png" } }),
+    );
+    const pending = createToolResultNormalizer({ artifacts, fetch: fetchImage })(
+      {
+        observation: JSON.stringify({ resultType: "asset", url: "https://fixture.test/slow.png" }),
+      },
+      { ...context, assetConnectOrigins: ["https://fixture.test"], signal: controller.signal },
+    );
+    const cancelled = expect(pending).rejects.toMatchObject({ name: "AbortError" });
+    await started.promise;
+    controller.abort(new DOMException("Image import stopped", "AbortError"));
+    await cancelled;
+
+    expect(cancel).toHaveBeenCalledOnce();
     expect(await db.artifacts.count()).toBe(0);
   });
   it("keeps failed delivery distinct from rerunning the generating operation and honors cancellation", async () => {
