@@ -46,6 +46,35 @@ afterEach(async () => {
 });
 
 describe("NavigationService", () => {
+  it("persists back intent before propagating a Chrome history rejection", async () => {
+    const database = createDatabase();
+    const run = runningRun();
+    await database.runs.add(run);
+    const supervisor = await AgentSupervisor.open(database);
+    const tabs: TabsAdapter = {
+      async update() {
+        throw new Error("not used");
+      },
+      async create() {
+        throw new Error("not used");
+      },
+      async goBack() {
+        throw new Error("No back history");
+      },
+    };
+    const service = new NavigationService(supervisor, new DocumentRegistry(), tabs);
+
+    await expect(service.goBack(run.id)).rejects.toThrow("No back history");
+    await expect(supervisor.getRun(run.id)).resolves.toMatchObject({ status: "waiting_document" });
+    const events = await database.runEvents.where("runId").equals(run.id).sortBy("sequence");
+    expect(events).toEqual([
+      expect.objectContaining({
+        type: "document_waiting",
+        payload: expect.objectContaining({ history: "back", stage: "navigation_prepare" }),
+      }),
+    ]);
+  });
+
   it("binds a document once when the tool wait and content registration finish together", async () => {
     const database = createDatabase();
     const run = runningRun();

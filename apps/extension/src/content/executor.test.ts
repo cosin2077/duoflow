@@ -755,7 +755,7 @@ describe("ContentPageExecutor", () => {
     expect((result as { results: unknown[] }).results).toHaveLength(620);
   });
 
-  it("dispatches right-click and modified double-click browser event sequences", async () => {
+  it("dispatches hover before right-click and modified double-click event sequences", async () => {
     document.body.innerHTML = '<button aria-label="Target">Target</button>';
     const executor = new ContentPageExecutor(document, "document-1");
     const snapshot = executor.snapshot();
@@ -763,6 +763,12 @@ describe("ContentPageExecutor", () => {
     if (!target) throw new Error("click fixture is missing");
     const observed: Array<{ type: string; detail: number; ctrlKey: boolean }> = [];
     for (const type of [
+      "pointerover",
+      "pointerenter",
+      "mouseover",
+      "mouseenter",
+      "pointermove",
+      "mousemove",
       "pointerdown",
       "mousedown",
       "pointerup",
@@ -794,15 +800,299 @@ describe("ContentPageExecutor", () => {
       modifiers: [],
     });
 
-    expect(observed.slice(0, 5).map(({ type }) => type)).toEqual([
+    expect(observed.slice(0, 6).map(({ type }) => type)).toEqual([
+      "pointerover",
+      "pointerenter",
+      "mouseover",
+      "mouseenter",
+      "pointermove",
+      "mousemove",
+    ]);
+    expect(observed.slice(6, 11).map(({ type }) => type)).toEqual([
       "pointerdown",
       "mousedown",
       "pointerup",
       "mouseup",
       "contextmenu",
     ]);
-    expect(observed.slice(0, 5).every(({ ctrlKey }) => ctrlKey)).toBe(true);
+    expect(observed.slice(6, 11).every(({ ctrlKey }) => ctrlKey)).toBe(true);
     expect(observed.some(({ type, detail }) => type === "dblclick" && detail === 2)).toBe(true);
+  });
+
+  it("cancels scroll stabilization when the document executor is disposed", async () => {
+    document.body.innerHTML = '<button aria-label="Moving target">Target</button>';
+    const executor = new ContentPageExecutor(document, "document-1");
+    const snapshot = executor.snapshot();
+    const pendingClick = executor.execute({
+      type: "click",
+      index: 1,
+      revision: snapshot.revision,
+    });
+
+    executor.dispose();
+
+    await expect(pendingClick).rejects.toMatchObject({ code: "STALE_TARGET" });
+  });
+
+  it("cancels scroll stabilization when the page command signal aborts", async () => {
+    document.body.innerHTML = '<button aria-label="Moving target">Target</button>';
+    const executor = new ContentPageExecutor(document, "document-1");
+    const snapshot = executor.snapshot();
+    const controller = new AbortController();
+    const pendingClick = executor.execute(
+      { type: "click", index: 1, revision: snapshot.revision },
+      controller.signal,
+    );
+    const abortReason = new DOMException("fixture cancelled", "AbortError");
+
+    controller.abort(abortReason);
+
+    await expect(pendingClick).rejects.toBe(abortReason);
+  });
+
+  it("dispatches the final click for a triple-click and reports modifier key fields", async () => {
+    document.body.innerHTML = '<button aria-label="Target">Target</button>';
+    const executor = new ContentPageExecutor(document, "document-1");
+    const snapshot = executor.snapshot();
+    const target = document.querySelector("button");
+    if (!target) throw new Error("click fixture is missing");
+    const clicks: string[] = [];
+    target.addEventListener("click", (event) => clicks.push(`click:${event.detail}`));
+    target.addEventListener("dblclick", (event) => clicks.push(`dblclick:${event.detail}`));
+
+    await executor.execute({
+      type: "click",
+      index: 1,
+      revision: snapshot.revision,
+      clickCount: 3,
+    });
+    const keys: KeyboardEvent[] = [];
+    for (const type of ["keydown", "keypress", "keyup"] as const) {
+      target.addEventListener(type, (event) => keys.push(event));
+    }
+    await executor.execute({
+      type: "pressKey",
+      index: 1,
+      revision: snapshot.revision,
+      key: "Shift",
+      modifiers: ["ctrl"],
+    });
+
+    expect(clicks).toEqual(["click:3", "dblclick:3", "click:3"]);
+    expect(keys).toHaveLength(3);
+    expect(keys.map(({ keyCode, location, ctrlKey }) => ({ keyCode, location, ctrlKey }))).toEqual(
+      Array(3).fill({ keyCode: 16, location: 1, ctrlKey: true }),
+    );
+    expect(keys[0]?.code).toBe("ShiftLeft");
+    expect(keys[0]?.which).toBe(16);
+  });
+
+  it("dispatches the full pointer and mouse hover sequence", async () => {
+    document.body.innerHTML = '<button aria-label="Hover target">Target</button>';
+    const target = document.querySelector("button");
+    if (!target) throw new Error("hover fixture is missing");
+    const events: string[] = [];
+    for (const type of [
+      "pointerover",
+      "pointerenter",
+      "mouseover",
+      "mouseenter",
+      "pointermove",
+      "mousemove",
+    ]) {
+      target.addEventListener(type, () => events.push(type));
+    }
+    const executor = new ContentPageExecutor(document, "document-1");
+    const snapshot = executor.snapshot();
+
+    await executor.execute({ type: "hover", index: 1, revision: snapshot.revision });
+
+    expect(events).toEqual([
+      "pointerover",
+      "pointerenter",
+      "mouseover",
+      "mouseenter",
+      "pointermove",
+      "mousemove",
+    ]);
+  });
+
+  it("observes a page mutation scheduled in the next macrotask", async () => {
+    document.body.innerHTML = `
+      <button aria-label="Page target">Page target</button>
+      <output id="page-result"></output>
+    `;
+    const target = document.querySelector("button");
+    const pageResult = document.querySelector("#page-result");
+    if (!target || !pageResult) throw new Error("page mutation fixtures are missing");
+    target.addEventListener("click", () => {
+      window.setTimeout(() => pageResult.append("updated"), 0);
+    });
+    const executor = new ContentPageExecutor(document, "document-1");
+    const snapshot = executor.snapshot();
+
+    await expect(
+      executor.execute({ type: "click", index: 1, revision: snapshot.revision }),
+    ).resolves.toMatchObject({ clicked: true, verified: true });
+    expect(pageResult.textContent).toBe("updated");
+  });
+
+  it("does not count owned UI mutations as page click effects", async () => {
+    document.body.innerHTML = `
+      <button aria-label="Page target">Page target</button>
+      <div data-web-assist-owned></div>
+    `;
+    const target = document.querySelector("button");
+    const ownedUi = document.querySelector("[data-web-assist-owned]");
+    if (!target || !ownedUi) throw new Error("click observer fixtures are missing");
+    target.addEventListener("click", () => {
+      window.setTimeout(() => ownedUi.setAttribute("data-pulse", "done"), 0);
+    });
+    const executor = new ContentPageExecutor(document, "document-1");
+    const snapshot = executor.snapshot();
+
+    await expect(
+      executor.execute({ type: "click", index: 1, revision: snapshot.revision }),
+    ).resolves.toMatchObject({
+      clicked: true,
+      verified: false,
+      message:
+        "点击事件已派发，但未观察到页面变化；请调用 page_snapshot 或 wait_for 验证结果后再继续。",
+    });
+    expect(ownedUi.getAttribute("data-pulse")).toBe("done");
+  });
+
+  it("marks an uncancelled current-tab link click as navigation pending", async () => {
+    document.body.innerHTML = '<a href="https://example.test/next">Next page</a>';
+    const executor = new ContentPageExecutor(document, "document-1");
+    const snapshot = executor.snapshot();
+    const reportJsdomNavigation = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    try {
+      await expect(
+        executor.execute({ type: "click", index: 1, revision: snapshot.revision }),
+      ).resolves.toMatchObject({
+        clicked: true,
+        verified: false,
+        navigation_pending: true,
+        message:
+          "导航点击已派发，但当前文档尚未观察到跳转；若页面未加载新地址，请重新截图或调用 page_snapshot 验证。",
+      });
+    } finally {
+      reportJsdomNavigation.mockRestore();
+    }
+  });
+
+  it("does not report navigation pending when a link click is cancelled", async () => {
+    document.body.innerHTML = '<a href="https://example.test/next">Cancelled link</a>';
+    const link = document.querySelector("a");
+    if (!link) throw new Error("link fixture is missing");
+    link.addEventListener("click", (event) => event.preventDefault());
+    const executor = new ContentPageExecutor(document, "document-1");
+    const snapshot = executor.snapshot();
+
+    const result = await executor.execute({
+      type: "click",
+      index: 1,
+      revision: snapshot.revision,
+    });
+    expect(result).toMatchObject({ clicked: true, verified: false });
+    expect(result).not.toHaveProperty("navigation_pending");
+  });
+
+  it("reports a coordinate link click as navigation pending", async () => {
+    document.body.innerHTML = '<a href="https://example.test/next">Next page</a>';
+    const link = document.querySelector("a");
+    if (!link) throw new Error("coordinate link fixture is missing");
+    Object.defineProperty(document, "elementFromPoint", {
+      configurable: true,
+      value: vi.fn(() => link),
+    });
+    const executor = new ContentPageExecutor(document, "document-1");
+    const reportJsdomNavigation = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    try {
+      await expect(executor.execute({ type: "clickAt", x: 20, y: 20 })).resolves.toMatchObject({
+        clicked: true,
+        verified: false,
+        navigation_pending: true,
+      });
+    } finally {
+      reportJsdomNavigation.mockRestore();
+    }
+  });
+
+  it("keeps coordinate navigation status when the hit is inside a link", async () => {
+    document.body.innerHTML =
+      '<a href="https://example.test/next"><span id="hit">Next page</span></a>';
+    const hit = document.querySelector<HTMLSpanElement>("#hit");
+    if (!hit) throw new Error("nested coordinate link fixture is missing");
+    Object.defineProperty(document, "elementFromPoint", {
+      configurable: true,
+      value: vi.fn(() => hit),
+    });
+    const executor = new ContentPageExecutor(document, "document-1");
+    const reportJsdomNavigation = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    try {
+      await expect(executor.execute({ type: "clickAt", x: 20, y: 20 })).resolves.toMatchObject({
+        clicked: true,
+        verified: false,
+        navigation_pending: true,
+        hit: "span#hit",
+      });
+    } finally {
+      reportJsdomNavigation.mockRestore();
+    }
+  });
+
+  it("invalidates coordinate approval when the actionable ancestor changes", async () => {
+    document.body.innerHTML = '<button id="old"><span id="hit">Action</span></button>';
+    const oldAction = document.querySelector<HTMLButtonElement>("#old");
+    const hit = document.querySelector<HTMLSpanElement>("#hit");
+    if (!oldAction || !hit) throw new Error("coordinate approval fixtures are missing");
+    Object.defineProperty(document, "elementFromPoint", {
+      configurable: true,
+      value: vi.fn(() => hit),
+    });
+    const executor = new ContentPageExecutor(document, "document-1");
+    const resolution = await executor.execute({ type: "resolveClickAt", x: 20, y: 20 });
+    const targetToken = (resolution as { targetToken: string }).targetToken;
+    const replacementLink = document.createElement("a");
+    replacementLink.href = "https://example.test/next";
+    const clicked = vi.fn();
+    replacementLink.addEventListener("click", clicked);
+    replacementLink.append(hit);
+    oldAction.remove();
+
+    await expect(
+      executor.execute({ type: "clickAt", x: 20, y: 20, expectedTargetToken: targetToken }),
+    ).rejects.toMatchObject({ code: "STALE_TARGET" });
+    expect(clicked).not.toHaveBeenCalled();
+  });
+
+  it("dispatches coordinate clicks on the nearest actionable ancestor", async () => {
+    document.body.innerHTML = '<button id="parent"><span id="hit">Action</span></button>';
+    const parent = document.querySelector<HTMLButtonElement>("#parent");
+    const hit = document.querySelector<HTMLSpanElement>("#hit");
+    if (!parent || !hit) throw new Error("nested coordinate fixtures are missing");
+    Object.defineProperty(document, "elementFromPoint", {
+      configurable: true,
+      value: vi.fn(() => hit),
+    });
+    const parentClick = vi.fn((event: MouseEvent) => {
+      parent.setAttribute("aria-pressed", String(event.target === parent));
+    });
+    const hitClick = vi.fn();
+    parent.addEventListener("click", parentClick);
+    hit.addEventListener("click", hitClick);
+    const executor = new ContentPageExecutor(document, "document-1");
+
+    await expect(executor.execute({ type: "clickAt", x: 20, y: 20 })).resolves.toMatchObject({
+      clicked: true,
+      verified: true,
+      hit: "span#hit",
+    });
+    expect(parentClick).toHaveBeenCalledOnce();
+    expect(hitClick).not.toHaveBeenCalled();
+    expect(parent.getAttribute("aria-pressed")).toBe("true");
   });
 
   it("converts document coordinates to viewport coordinates and reports the hit and effect", async () => {
@@ -962,6 +1252,31 @@ describe("ContentPageExecutor", () => {
     ).rejects.toMatchObject({
       code: "STALE_TARGET",
       message: "审批后坐标命中目标已变化，请重新截图并重试",
+    });
+    expect(clicked).not.toHaveBeenCalled();
+  });
+
+  it("rejects a coordinate click when focusing its target changes the hit target", async () => {
+    document.body.innerHTML =
+      '<button id="first">First</button><button id="second">Second</button>';
+    const first = document.querySelector<HTMLButtonElement>("#first");
+    const second = document.querySelector<HTMLButtonElement>("#second");
+    if (!first || !second) throw new Error("focus guard fixtures are missing");
+    let hit: Element = first;
+    Object.defineProperty(document, "elementFromPoint", {
+      configurable: true,
+      value: () => hit,
+    });
+    first.addEventListener("focus", () => {
+      hit = second;
+    });
+    const clicked = vi.fn();
+    second.addEventListener("click", clicked);
+    const executor = new ContentPageExecutor(document, "document-1");
+
+    await expect(executor.execute({ type: "clickAt", x: 20, y: 20 })).rejects.toMatchObject({
+      code: "STALE_TARGET",
+      message: "聚焦后坐标命中目标已变化，请重新截图并重试",
     });
     expect(clicked).not.toHaveBeenCalled();
   });

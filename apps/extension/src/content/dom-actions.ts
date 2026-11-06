@@ -2,6 +2,11 @@ import { PageControlError } from "../features/page-control/types";
 import { isSensitiveField } from "./redaction";
 
 type Modifier = "shift" | "ctrl" | "alt" | "meta";
+type UiEventInit = MouseEventInit & {
+  pointerId?: number;
+  pointerType?: string;
+  isPrimary?: boolean;
+};
 
 function modifierFlags(
   modifiers: Modifier[],
@@ -17,21 +22,49 @@ function modifierFlags(
 function dispatchMouseEvent(
   element: Element,
   type: string,
-  init: MouseEventInit,
+  init: UiEventInit,
   pointer = false,
-): void {
+): boolean {
   const view = element.ownerDocument.defaultView;
   const EventConstructor =
     pointer && view?.PointerEvent !== undefined
       ? view.PointerEvent
       : (view?.MouseEvent ?? MouseEvent);
   try {
-    element.dispatchEvent(new EventConstructor(type, { ...init, view }));
+    return element.dispatchEvent(new EventConstructor(type, { ...init, view }));
   } catch (error) {
-    if (!(error instanceof TypeError) || !String(error.message).includes("member view"))
+    if (
+      !(error instanceof TypeError) ||
+      !/member view|Failed to convert value to 'Window'/u.test(String(error.message))
+    )
       throw error;
-    element.dispatchEvent(new EventConstructor(type, init));
+    return element.dispatchEvent(new EventConstructor(type, init));
   }
+}
+
+function dispatchMouseMoveSequence(
+  element: Element,
+  clientX: number,
+  clientY: number,
+  modifiers: Modifier[],
+): void {
+  const base: UiEventInit = {
+    bubbles: true,
+    cancelable: true,
+    clientX,
+    clientY,
+    button: 0,
+    buttons: 0,
+    detail: 0,
+    ...modifierFlags(modifiers),
+  };
+  const pointer = { ...base, pointerId: 1, pointerType: "mouse", isPrimary: true };
+  dispatchMouseEvent(element, "pointerover", pointer, true);
+  dispatchMouseEvent(element, "pointerenter", pointer, true);
+  dispatchMouseEvent(element, "mouseover", base);
+  dispatchMouseEvent(element, "mouseenter", base);
+  dispatchMouseEvent(element, "pointermove", pointer, true);
+  dispatchMouseEvent(element, "mousemove", base);
 }
 
 function dispatchClickSequence(
@@ -43,7 +76,7 @@ function dispatchClickSequence(
     clickCount?: number;
     modifiers?: Modifier[];
   },
-): void {
+): boolean {
   const button = options.button === "right" ? 2 : options.button === "middle" ? 1 : 0;
   const buttons = button === 0 ? 1 : button === 1 ? 4 : 2;
   const detail = Math.min(Math.max(options.clickCount ?? 1, 1), 3);
@@ -56,20 +89,23 @@ function dispatchClickSequence(
     detail,
     ...modifierFlags(options.modifiers ?? []),
   };
+  dispatchMouseMoveSequence(element, clientX, clientY, options.modifiers ?? []);
   dispatchMouseEvent(element, "pointerdown", { ...base, buttons }, true);
   dispatchMouseEvent(element, "mousedown", { ...base, buttons });
   dispatchMouseEvent(element, "pointerup", { ...base, buttons: 0 }, true);
   dispatchMouseEvent(element, "mouseup", { ...base, buttons: 0 });
   if (button === 2) {
-    dispatchMouseEvent(element, "contextmenu", { ...base, buttons: 0 });
-    return;
+    return dispatchMouseEvent(element, "contextmenu", { ...base, buttons: 0 });
   }
   if (button === 1) {
-    dispatchMouseEvent(element, "auxclick", { ...base, buttons: 0 });
-    return;
+    return dispatchMouseEvent(element, "auxclick", { ...base, buttons: 0 });
   }
-  dispatchMouseEvent(element, "click", { ...base, buttons: 0 });
-  if (detail > 1) dispatchMouseEvent(element, "dblclick", { ...base, buttons: 0 });
+  const allowed = dispatchMouseEvent(element, "click", { ...base, buttons: 0 });
+  if (detail > 1) {
+    dispatchMouseEvent(element, "dblclick", { ...base, buttons: 0 });
+    if (detail > 2) dispatchMouseEvent(element, "click", { ...base, buttons: 0 });
+  }
+  return allowed;
 }
 
 export function clickElement(
@@ -79,7 +115,7 @@ export function clickElement(
     clickCount?: number;
     modifiers?: Modifier[];
   } = {},
-): void {
+): boolean {
   if (!(element instanceof HTMLElement)) {
     throw new PageControlError("NOT_FOUND", "The target cannot be clicked");
   }
@@ -92,7 +128,7 @@ export function clickElement(
   element.scrollIntoView?.({ block: "center", inline: "center" });
   element.focus();
   const bounds = element.getBoundingClientRect();
-  dispatchClickSequence(
+  return dispatchClickSequence(
     element,
     bounds.left + bounds.width / 2,
     bounds.top + bounds.height / 2,
@@ -109,7 +145,7 @@ export function clickElementAt(
     clickCount?: number;
     modifiers?: Modifier[];
   } = {},
-): void {
+): boolean {
   if (
     ("disabled" in element && Boolean((element as HTMLButtonElement).disabled)) ||
     element.getAttribute("aria-disabled") === "true"
@@ -117,7 +153,7 @@ export function clickElementAt(
     throw new PageControlError("PERMISSION_DENIED", "The target is disabled");
   }
   if (element instanceof HTMLElement) element.focus();
-  dispatchClickSequence(element, clientX, clientY, options);
+  return dispatchClickSequence(element, clientX, clientY, options);
 }
 
 export function inputElement(element: Element, value: string): void {
@@ -183,24 +219,29 @@ function requireHtmlElement(element: Element): HTMLElement {
   return element;
 }
 
-const KEY_SPECS: Record<string, { key: string; code: string; keyCode: number }> = {
-  Enter: { key: "Enter", code: "Enter", keyCode: 13 },
-  Escape: { key: "Escape", code: "Escape", keyCode: 27 },
-  Tab: { key: "Tab", code: "Tab", keyCode: 9 },
-  Backspace: { key: "Backspace", code: "Backspace", keyCode: 8 },
-  Delete: { key: "Delete", code: "Delete", keyCode: 46 },
-  ArrowUp: { key: "ArrowUp", code: "ArrowUp", keyCode: 38 },
-  ArrowDown: { key: "ArrowDown", code: "ArrowDown", keyCode: 40 },
-  ArrowLeft: { key: "ArrowLeft", code: "ArrowLeft", keyCode: 37 },
-  ArrowRight: { key: "ArrowRight", code: "ArrowRight", keyCode: 39 },
-  Space: { key: " ", code: "Space", keyCode: 32 },
-  Home: { key: "Home", code: "Home", keyCode: 36 },
-  End: { key: "End", code: "End", keyCode: 35 },
-  PageUp: { key: "PageUp", code: "PageUp", keyCode: 33 },
-  PageDown: { key: "PageDown", code: "PageDown", keyCode: 34 },
-};
+const KEY_SPECS: Record<string, { key: string; code: string; keyCode: number; location?: number }> =
+  {
+    Enter: { key: "Enter", code: "Enter", keyCode: 13 },
+    Escape: { key: "Escape", code: "Escape", keyCode: 27 },
+    Tab: { key: "Tab", code: "Tab", keyCode: 9 },
+    Backspace: { key: "Backspace", code: "Backspace", keyCode: 8 },
+    Delete: { key: "Delete", code: "Delete", keyCode: 46 },
+    ArrowUp: { key: "ArrowUp", code: "ArrowUp", keyCode: 38 },
+    ArrowDown: { key: "ArrowDown", code: "ArrowDown", keyCode: 40 },
+    ArrowLeft: { key: "ArrowLeft", code: "ArrowLeft", keyCode: 37 },
+    ArrowRight: { key: "ArrowRight", code: "ArrowRight", keyCode: 39 },
+    Space: { key: " ", code: "Space", keyCode: 32 },
+    Home: { key: "Home", code: "Home", keyCode: 36 },
+    End: { key: "End", code: "End", keyCode: 35 },
+    PageUp: { key: "PageUp", code: "PageUp", keyCode: 33 },
+    PageDown: { key: "PageDown", code: "PageDown", keyCode: 34 },
+    Shift: { key: "Shift", code: "ShiftLeft", keyCode: 16, location: 1 },
+    Control: { key: "Control", code: "ControlLeft", keyCode: 17, location: 1 },
+    Alt: { key: "Alt", code: "AltLeft", keyCode: 18, location: 1 },
+    Meta: { key: "Meta", code: "MetaLeft", keyCode: 91, location: 1 },
+  };
 
-function keySpec(input: string): { key: string; code: string; keyCode: number } {
+function keySpec(input: string): { key: string; code: string; keyCode: number; location?: number } {
   const normalized = input === " " ? "Space" : input;
   const known = KEY_SPECS[normalized];
   if (known) return known;
@@ -222,15 +263,22 @@ export function pressElementKey(element: Element, key: string, modifiers: Modifi
   const target = requireHtmlElement(element);
   target.focus();
   const spec = keySpec(key);
-  const init: KeyboardEventInit = {
+  const init: KeyboardEventInit & { which: number } = {
     ...spec,
+    which: spec.keyCode,
     bubbles: true,
     cancelable: true,
     ...modifierFlags(modifiers),
   };
-  target.dispatchEvent(new KeyboardEvent("keydown", init));
-  target.dispatchEvent(new KeyboardEvent("keypress", init));
-  target.dispatchEvent(new KeyboardEvent("keyup", init));
+  const view = target.ownerDocument.defaultView;
+  const KeyboardEventConstructor = view?.KeyboardEvent ?? KeyboardEvent;
+  for (const type of ["keydown", "keypress", "keyup"] as const) {
+    const event = new KeyboardEventConstructor(type, init);
+    if (event.which !== init.which) {
+      Object.defineProperty(event, "which", { configurable: true, value: init.which });
+    }
+    target.dispatchEvent(event);
+  }
 }
 
 export function selectElementOptions(element: Element, values: string[]): void {
@@ -256,9 +304,13 @@ export function selectElementOptions(element: Element, values: string[]): void {
 
 export function hoverElement(element: Element): void {
   const target = requireHtmlElement(element);
-  target.dispatchEvent(new MouseEvent("mouseover", { bubbles: true }));
-  target.dispatchEvent(new MouseEvent("mouseenter", { bubbles: false }));
-  target.dispatchEvent(new MouseEvent("mousemove", { bubbles: true }));
+  const bounds = target.getBoundingClientRect();
+  dispatchMouseMoveSequence(
+    target,
+    bounds.left + bounds.width / 2,
+    bounds.top + bounds.height / 2,
+    [],
+  );
 }
 
 export function checkElement(element: Element, checked?: boolean): boolean {

@@ -1,5 +1,11 @@
 import type { Frame, Locator, Page } from "@playwright/test";
 import { type ExtensionHarness as Extension, expect, test } from "./fixtures/extension";
+import { reserveRegionAcceptanceRunner } from "./fixtures/region-runner";
+
+test.beforeEach(async ({ extension }) => {
+  const check = await reserveRegionAcceptanceRunner(extension, "playwright-frame-pointer-e2e");
+  await check();
+});
 
 async function targetFrame(extension: Extension, marker: string) {
   let target: { tabId: number; frameId: number; documentId: string } | undefined;
