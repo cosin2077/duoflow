@@ -4,7 +4,7 @@
 
 ## 真实进度和完成标准
 
-本轮开始重新读取机器账本：39 文件、92 区域、82,351 行；Client **43 unreviewed + 10 mapped = 53 未完成**，console-capture 已为 native-upgrade-verified；Server 35 source-verified + 2 native-upgrade-verified + 1 unreviewed（server-module-branding-logo）。机器门禁总计54未完成；53是Client口径。此后 magnet-search、verification-tools 与 result-timeout 已各自收口；当前Client剩余41 unreviewed + 9 mapped = 50，机器门禁剩余51（含1个Server Logo）。
+本轮开始重新读取机器账本：39 文件、92 区域、82,351 行；Client **43 unreviewed + 10 mapped = 53 未完成**，console-capture 已为 native-upgrade-verified；Server 35 source-verified + 2 native-upgrade-verified + 1 unreviewed（server-module-branding-logo）。机器门禁总计54未完成；53是Client口径。此后 magnet-search、verification-tools、result-timeout、metadata-bootstrap、constants-shared-state 与 trajectory-recorder 已收口；当前Client剩余38 unreviewed + 9 mapped = 47，机器门禁剩余48（含1个Server Logo）。
 
 result-timeout已按固定完整源码块、分支行为、正常/失败/取消/Worker重载恢复、开发构建E2E、差异记录及独立复核完成整区验收。其他41个未完成Client区域继续保留原状态；9个mapped区域仍需按各自账本缺口推进。
 
@@ -16,6 +16,7 @@ result-timeout已按固定完整源码块、分支行为、正常/失败/取消/
 | --- | --- | --- |
 | metadata-bootstrap 263行 | 对照Tampermonkey头部权限、document-start/no-frames、受控站点Service Worker workaround与Trusted Types policy；映射到MV3 manifest、WXT内容脚本和隔离执行世界。 | `manifest.test.ts` 3/3、extension typecheck、`pnpm dev` 加载 `.output/chrome-mv3-dev` 的 `host-bootstrap.spec.ts` 2/2；E2E验证Service Worker控制页面时页面壳可用，并在强制Trusted Types且无页面default policy时通过真实 `page.execute/addHtml` 插入节点。Antigravity独立只读复核未发现阻塞；状态`native-upgrade-verified`。主页面壳保持top-frame，Native另有frame executor；`file://`仍需用户在Chrome扩展详情开启文件访问。 |
 | constants-shared-state 603行 | 对照共享默认值、文档实例/标题、可取消等待、Run 持久化收尾/租约恢复、上下文校准与溢出恢复、LLM header 安全、归档/模板设置及旧页面状态裁剪。 | 对应 Zod 契约、CanonicalMessage 上下文投影、DocumentIdentity、IndexedDB Draft、ConversationLeaseCoordinator 等分层原生实现。用例补齐租约验证失败跳过写入、存储错误不 flush/release、abortableDelay 预取消与计时器清理、子代理 32/33 fileRef 边界；上下文过期提示只作用于被裁掉中间轮次后的旧成功页面状态，并保持为 untrusted envelope。`pnpm dev` `.output/chrome-mv3-dev` E2E验证reload轮换documentId、旧RPC返回STALE_TARGET，以及真实BFCache前后documentId相同并恢复网络历史。Antigravity独立最终只读复核未发现阻塞；状态`native-upgrade-verified`。标题12 vs15、模板4 vs3、fileRef 32 vs8、BFCache ID策略和IndexedDB草稿容量均记录为Native边界。 |
+| trajectory-recorder 1530行 | 对照轨迹脱敏/分片、实际请求输入引用、浏览器观察owner、生命周期flush、持久化事务/租约、容量回收、失败退避恢复、导出与后台短效会话隔离。 | 轨迹/观测/codec/设置单测181/181；当前worktree production build 上 `e2e/trajectory.spec.ts` 8/8，覆盖ZIP导出与Node离线展开、最新请求/图像资产、失败模型请求、HTTP/WS/SSE和owner隔离；`pnpm dev` build上其余7/7通过。Worker-stop用例在WXT HMR会触发宿主页reload，因此同一当前源码fresh production build验收；StrictMode提前关闭IndexedDB的问题已修复，dev管理/ZIP导出E2E通过。Antigravity最终独立只读复核未发现阻塞；状态`native-upgrade-verified`。 |
 | magnet-search 124行 | 首批补完目标表/token/页面取消缺陷；续批接通background配置→ServerClient→安全网关/受控索引，处理status/truncated，transport两次有限重试，Server断连取消贯穿DNS和Node HTTP。 | 固定上游三站差分、真实Server/Auth HTTP、受控索引的错误/恢复、dev实际扩展E2E均通过；Claude独立复核同意按此原生边界关闭。公网站点当前可用性不承诺；状态native-upgrade-verified。 |
 | verification-tools 115行 | 先失败后通过：保留静态/runtime错误并分别报告visualError/cleanupError；预取消不派发，晚到preview不截图/落盘，仍清理预览与租约。修复production sender滚动RPC的在途取消；沙箱滚动即时执行、关闭smooth/snap并回传实际偏移，裁剪和拼接用实际坐标。 | 已完成整区验收并经独立复核；native-upgrade-verified。静态实现复刻上游对parsererror元素的结论性失败，另有parse5恢复性警告和javascript: URL安全错误；视觉输出为分段PNG Artifact，单边最多16384px、总面积8M像素、最多256段；没有PNG编码字节上限，和上游受字符数约束的JPEG data URL不同。超出分段上限会保留原报告并给出visualError。 |
 | result-timeout 200行 | 修复下载读取取消竞态和交付后误取消Chrome下载；改用字节偏移识别WebP/AVIF；清理成功解读后冗余基础截图；恢复路径保留结构化失败回执；尾随runtime上下文仍投影本轮截图。 | 已完成整区验收并经三轮独立复核；native-upgrade-verified。直接与brokered普通脚本结果均受200k字符限制；覆盖模型180/600s期限、2s清理余量、高清图解读失败矩阵及Server fail-closed元数据。最新dev E2E验证真实Chrome下载暂停、Worker重载后保持、取消后interrupted且Agent诚实保留completionUnknown；503不创建下载项。 |
@@ -38,6 +39,16 @@ result-timeout已按固定完整源码块、分支行为、正常/失败/取消/
 运行收尾维持 `verify -> persist -> flush -> release` 单一5秒deadline；租约验证失败不再写入，persist/flush失败不错误释放租约，租约恢复按本地token原子收回并保留storage-error诊断。可取消等待先检查预取消并在完成/取消后清理 timer/listener；此轮修正了 `abortableDelay` 预取消同步 throw 与其 Promise 返回契约不一致的问题。测试覆盖阶段顺序、flush timeout、persist false/throw、release false和租约过期/换token/并发恢复。`spawn_sub_agent` 原生允许32个父任务授权 fileRef（上游8个），仍仅开放 allowlist 中的只读 stat/read；工具schema逐项限制ref长4096字符。Native 草稿使用IndexedDB CAS/事务，可保存50MiB单草稿与30MiB附件；上游页面localStorage总存储预算1MiB且索引最多64项。
 
 旧 `page_snapshot`、`get_page_text`、`resolve_text` 结果不会作为自动刷新的当前状态使用：当上下文预算裁掉新旧轮次之间的消息、但仍保留更早的页面状态结果时，投影会将其替换为带 untrusted envelope 的重新读取提示；完整保留的历史、最新请求后的页面读取和失败诊断不被替换。CanonicalMessage 历史投影测试覆盖正常、丢轮、失败及恢复场景；真实 MV3 reload/BFCache E2E覆盖页面身份轮换、STALE_TARGET拒绝与BFCache身份保留。Antigravity/Gemini 3.8 Flash High 最终独立只读复核未发现阻塞；状态`native-upgrade-verified`。
+
+### trajectory-recorder 增量复核
+
+固定上游块为 `867..2396`、SHA-256=`ffe431fe60a22736df6821777ed99ae2131ee657165c3904b73d4b34b1133537`。上游包含脱敏器、内容哈希/资产投影、input_refs编码、压缩、记录器状态机、两种存储adapter、facade、浏览器事件聚合和短效会话过滤。Native 将记录器放进 extension-local Dexie 三表（trace/event/payload），以 SHA-256 内容寻址并原子提交 payload、event、index 与记录序号；ZIP 中的 `expand-requests.mjs` 由普通 Node 进程独立执行测试，验证重复位置、缺定义拒绝和不完整记录错误。
+
+隐私扫描先遍历待记录数据并收集 settings 与 payload 内凭据；扫描超过深度/节点/字符串上限时返回 missing 标记，不写可能漏敏感值的半成品。HTTP只留经过脱敏的 metadata/counters，不落响应正文。新增quota行为矩阵：空间不足时按最旧已结束trace回收并级联删除payload/event，活跃trace不会被驱逐；只有活跃记录仍占满容量时，目标trace标为incomplete、停止该trace写入并进入backoff，容量释放且等待退避后恢复。原有测试还覆盖pending队列上限、worker重启续租、损坏输入fail-closed、scope继承以及连续/间歇存储失败恢复。
+
+Browser Observer仅在有CaptureOwner时运行：Content Script按document/frame绑定并过滤扩展UI、输入框与敏感字段；DOM变化和鼠标采样有界批处理；网络正文不归档，迟到事件不会转移给后续run，无法覆盖的数据会标注gap。E2E验证用户请求/浏览器事件/图像资产/失败response/HTTP字节数/WebSocket和EventSource多会话所有权及离线导出。短效Tab Task由ID前缀与`ephemeralTask`契约双重标记并从持久对话表面过滤；Native工具许可改用run/site/digest/expiry范围的ApprovalGrant。
+
+Capture defaults：Native完整轨迹与轻量LLM请求记录默认均关闭（上游请求记录默认开启）；启用后仍受本地storage scope、保留期和容量限制。WXT dev模式会在手动停止Worker时热重载宿主页，所以不导航Worker restart合同由同一工作树最新production build验收；dev其余7条与production完整8条均通过。Options下TrajectoryView的React StrictMode模拟卸载曾同步dispose复用的Dexie实例，当前延迟释放且重挂载会取消释放，dev E2E已验证记录可见并成功导出。production build provenance为buildId `1abe0c4cdd7eb55c`、sourceCommit `a5d40af24eff44dcd4f04294ffd991eedea1f385`、sourceDirty `true`；它是本机候选构建，不代表已部署或用户安装版本。记录内容只在扩展本地保存，导出前仍应审阅。Antigravity/Gemini 3.8 Flash High最终独立只读复核未发现阻塞；状态`native-upgrade-verified`。
 
 ### result-timeout 增量复核
 

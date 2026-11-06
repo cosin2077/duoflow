@@ -44,6 +44,7 @@ export function TrajectoryView({
   const [status, setStatus] = useState("");
   const exportController = useRef<AbortController | undefined>(undefined);
   const listRequest = useRef(0);
+  const disposeTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
 
   useEffect(() => {
     try {
@@ -53,13 +54,21 @@ export function TrajectoryView({
     }
   }, [settings, storage]);
 
-  useEffect(
-    () => () => {
+  useEffect(() => {
+    if (disposeTimer.current !== undefined) {
+      clearTimeout(disposeTimer.current);
+      disposeTimer.current = undefined;
+    }
+    return () => {
       exportController.current?.abort();
-      void storage.recorder.dispose().finally(() => storage.database.close());
-    },
-    [storage],
-  );
+      // StrictMode replays effects immediately after cleanup in development. Defer final
+      // disposal one task so the replayed setup can reclaim this still-mounted recorder.
+      disposeTimer.current = setTimeout(() => {
+        disposeTimer.current = undefined;
+        void storage.recorder.dispose().finally(() => storage.database.close());
+      }, 0);
+    };
+  }, [storage]);
 
   const refresh = useCallback(async () => {
     const request = ++listRequest.current;
