@@ -11,7 +11,8 @@
 - `search_magnet` 已完成固定上游区域差分和真实Server HTTP链路验收。Server逐跳DNS/IP校验保留；客户端中断能取消DNS/HTTP请求；坏状态码、认证失败、截断索引不会作为有效HTML解析；传输错误有限重试。磁力入口的单请求超时16s、单工具总预算20s，Server有效文本上限200KiB。
 - `result-timeout` 已完成整区验收：普通与brokered脚本回执有200k字符上限；文件与图片通过 fileRef/Artifact 有界投影；Chrome 下载采用“已接管、完成未知”异步合同，Worker 重载后由 Chrome Downloads 持有进度与终态。Agent 不收到 complete/interrupted，下载限定20MiB并禁止重定向；这一差异明确告知模型，不伪报成功。
 - `metadata-bootstrap` 已验收为 `native-upgrade-verified`：油猴头部映射为 MV3 manifest、document-start 内容脚本、Chrome permissions、隔离执行世界和打包资源；不再 patch 页面 Service Worker，也不创建页面 Trusted Types policy。`pnpm dev` 的 MV3 E2E 覆盖 Service Worker 控制页面、强制 Trusted Types 页面挂载，以及 `page.execute/addHtml` 插入 DOM 节点；`file://` 仍取决于 Chrome 用户开关。
-- 在隔离Playwright profile通过 `pnpm dev` 加载当前 `.output/chrome-mv3-dev`，真实扩展设置连接本地Server并搜索受控索引，复验502、截断、私网重定向拒绝和恢复。verification-tools的长页smooth/snap和2D像素拼接也在dev E2E通过。上游用JPEG data URL并设字符预算；原生以分段PNG Artifact限制16384px单边、8M像素、256段，但未设PNG编码字节上限。剩余49个未完成Client区、截图及公网可用性边界见[续批记录](docs/validation/region-acceptance-20261106.md)。
+- `constants-shared-state` 已验收为 `native-upgrade-verified`：覆盖可取消延时、Run 收尾/租约恢复、按模型校准预算、标题/模板/归档设置、子代理文件引用与旧页面快照投影。Native 会把上下文裁掉中间轮次后保留的旧成功页面状态标为过期，且 BFCache 恢复保留同一 Chrome document 身份；reload 与真实 BFCache E2E 均在 `pnpm dev` 生成目录通过。
+- 在隔离Playwright profile通过 `pnpm dev` 加载当前 `.output/chrome-mv3-dev`，真实扩展设置连接本地Server并搜索受控索引，复验502、截断、私网重定向拒绝和恢复。verification-tools的长页smooth/snap和2D像素拼接也在dev E2E通过。上游用JPEG data URL并设字符预算；原生以分段PNG Artifact限制16384px单边、8M像素、256段，但未设PNG编码字节上限。剩余48个未完成Client区、截图及公网可用性边界见[续批记录](docs/validation/region-acceptance-20261106.md)。
 
 ## CR 归档与工具边界
 

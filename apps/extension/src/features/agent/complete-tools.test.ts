@@ -3663,6 +3663,23 @@ describe("complete browser Agent tools", () => {
     ).rejects.toMatchObject({ code: "PERMISSION_DENIED" });
   });
 
+  it("accepts at most 32 scoped file references for a sub-agent", async () => {
+    const database = new WebAssistDatabase(`complete-tools-${crypto.randomUUID()}`);
+    databases.push(database);
+    const registry = createRegistry(database);
+    const fileRefs = Array.from({ length: 32 }, (_, index) => `file_ref_${index}`);
+
+    await expect(
+      execute(registry, "spawn_sub_agent", { task: "读取这些文件", fileRefs }),
+    ).resolves.toEqual({ observation: "子任务结果" });
+    await expect(
+      execute(registry, "spawn_sub_agent", {
+        task: "读取这些文件",
+        fileRefs: [...fileRefs, "file_ref_32"],
+      }),
+    ).rejects.toThrow();
+  });
+
   it("maps upstream search, extraction, fetch, and network-log arguments", async () => {
     const database = new WebAssistDatabase(`complete-tools-${crypto.randomUUID()}`);
     databases.push(database);
