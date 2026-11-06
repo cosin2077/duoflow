@@ -146,6 +146,7 @@ function createRegistry(
       conflictAction: "uniquify" | "overwrite" | "prompt";
       saveAs: boolean;
     }) => Promise<number>;
+    cancelDownload?: (downloadId: number) => Promise<void>;
     search?: SearchProvider;
     cdp?: BrowserToolDependencies["cdp"];
     interpretScreenshot?: BrowserToolDependencies["interpretScreenshot"];
@@ -221,7 +222,10 @@ function createRegistry(
         ? {}
         : { renderAnnotations: overrides.renderAnnotations }),
       cdp: overrides.cdp ?? { acquire: vi.fn(), consoleLogs: vi.fn(() => []) },
-      downloads: { download: overrides.download ?? vi.fn(async () => 1) },
+      downloads: {
+        download: overrides.download ?? vi.fn(async () => 1),
+        ...(overrides.cancelDownload === undefined ? {} : { cancel: overrides.cancelDownload }),
+      },
       clearConsoleLogs: vi.fn(async () => undefined),
       flushConsoleLogs: vi.fn(async () => undefined),
       artifacts,
@@ -464,6 +468,10 @@ describe("complete browser Agent tools", () => {
     expect(extensionObservation).toMatchObject({
       url: input.url,
       filename: "report.pdf",
+      downloadId: 42,
+      status: "accepted_by_chrome",
+      accepted: true,
+      completionUnknown: true,
       saveAs: true,
       conflictAction: "prompt",
     });
@@ -1622,7 +1630,7 @@ describe("complete browser Agent tools", () => {
       }),
     ).resolves.toEqual({
       observation:
-        '{"downloadId":42,"url":"https://8.8.8.8/report.pdf","filename":"reports/report.pdf"}',
+        '{"downloadId":42,"status":"accepted_by_chrome","accepted":true,"completionUnknown":true,"url":"https://8.8.8.8/report.pdf","filename":"reports/report.pdf"}',
     });
     await expect(execute(registry, "console_logs", { level: "error", limit: 20 })).resolves.toEqual(
       {
@@ -1673,7 +1681,7 @@ describe("complete browser Agent tools", () => {
       }),
     ).resolves.toEqual({
       observation:
-        '{"downloadId":43,"url":"https://8.8.8.8/report.bin","filename":"report.bin","saveAs":true,"conflictAction":"overwrite"}',
+        '{"downloadId":43,"status":"accepted_by_chrome","accepted":true,"completionUnknown":true,"url":"https://8.8.8.8/report.bin","filename":"report.bin","saveAs":true,"conflictAction":"overwrite"}',
     });
     expect(download).toHaveBeenCalledWith(
       expect.objectContaining({ saveAs: true, conflictAction: "overwrite" }),
@@ -1720,7 +1728,7 @@ describe("complete browser Agent tools", () => {
       ),
     ).resolves.toEqual({
       observation:
-        '{"downloadId":44,"url":"https://8.8.8.8/private.bin","filename":"private.bin","headers":{"Authorization":"[redacted]","Referer":"https://example.test/library","X-Trace":"trace-1","Numeric":"42"}}',
+        '{"downloadId":44,"status":"accepted_by_chrome","accepted":true,"completionUnknown":true,"url":"https://8.8.8.8/private.bin","filename":"private.bin","headers":{"Authorization":"[redacted]","Referer":"https://example.test/library","X-Trace":"trace-1","Numeric":"42"}}',
     });
     const requestInit = fetchStub.mock.calls[0]?.[1];
     const requestHeaders = new Headers(requestInit?.headers);
@@ -4156,12 +4164,15 @@ describe("complete browser Agent tools", () => {
     databases.push(database);
     const started = Promise.withResolvers<void>();
     const cancel = vi.fn();
-    const body = new ReadableStream<Uint8Array>({
-      pull() {
-        started.resolve();
+    const body = new ReadableStream<Uint8Array>(
+      {
+        pull() {
+          started.resolve();
+        },
+        cancel,
       },
-      cancel,
-    });
+      { highWaterMark: 0 },
+    );
     const fetchStub = vi.fn(async () => new Response(body, { status: 200 }));
     vi.stubGlobal("fetch", fetchStub);
     const download = vi.fn(async () => 7);
@@ -4183,7 +4194,104 @@ describe("complete browser Agent tools", () => {
 
     await expect(pending).rejects.toMatchObject({ name: "AbortError" });
     await vi.waitFor(() => expect(cancel).toHaveBeenCalledOnce());
+    // Let the cancelled reader's completion continuation run; it must not schedule
+    // a Chrome download after the dispatcher has already returned ABORTED.
+    await new Promise((resolve) => setTimeout(resolve, 0));
     expect(download).not.toHaveBeenCalled();
+  });
+
+  it("does not launch a Chrome download when cancellation wins the response handoff", async () => {
+    const database = new WebAssistDatabase(`complete-tools-${crypto.randomUUID()}`);
+    databases.push(database);
+    const controller = new AbortController();
+    const download = vi.fn(async () => 7);
+    const fetchStub = vi.fn(async () => {
+      controller.abort(new DOMException("Agent stopped after response", "AbortError"));
+      return new Response(null, { status: 200 });
+    });
+    vi.stubGlobal("fetch", fetchStub);
+    const registry = createRegistry(database, {
+      fetch: fetchStub as typeof fetch,
+      download,
+    });
+
+    await expect(
+      execute(
+        registry,
+        "download_file",
+        { url: "https://8.8.8.8/empty.bin" },
+        createId("run"),
+        controller.signal,
+      ),
+    ).rejects.toMatchObject({ name: "AbortError" });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    expect(fetchStub).toHaveBeenCalledOnce();
+    expect(download).not.toHaveBeenCalled();
+  });
+
+  it("cancels the Chrome download if stop arrives before its identifier is returned", async () => {
+    const database = new WebAssistDatabase(`complete-tools-${crypto.randomUUID()}`);
+    databases.push(database);
+    const started = Promise.withResolvers<void>();
+    const returned = Promise.withResolvers<number>();
+    const controller = new AbortController();
+    const download = vi.fn(() => {
+      started.resolve();
+      return returned.promise;
+    });
+    const cancelDownload = vi.fn(async () => undefined);
+    const fetchStub = vi.fn<typeof fetch>(async () => new Response(null, { status: 200 }));
+    vi.stubGlobal("fetch", fetchStub);
+    const registry = createRegistry(database, {
+      fetch: fetchStub,
+      download,
+      cancelDownload,
+    });
+
+    const pending = execute(
+      registry,
+      "download_file",
+      { url: "https://8.8.8.8/slow.bin" },
+      createId("run"),
+      controller.signal,
+    );
+    await started.promise;
+    controller.abort(new DOMException("Agent stopped after Chrome accepted", "AbortError"));
+    returned.resolve(47);
+
+    await expect(pending).rejects.toMatchObject({ name: "AbortError" });
+    expect(cancelDownload).toHaveBeenCalledWith(47);
+  });
+
+  it("leaves a Chrome-accepted download running after its receipt is handed off", async () => {
+    const database = new WebAssistDatabase(`complete-tools-${crypto.randomUUID()}`);
+    databases.push(database);
+    const controller = new AbortController();
+    const cancelDownload = vi.fn(async () => undefined);
+    const fetchStub = vi.fn<typeof fetch>(async () => new Response(null, { status: 200 }));
+    vi.stubGlobal("fetch", fetchStub);
+    const registry = createRegistry(database, {
+      fetch: fetchStub,
+      download: vi.fn(async () => 48),
+      cancelDownload,
+    });
+
+    await expect(
+      execute(
+        registry,
+        "download_file",
+        { url: "https://8.8.8.8/already-accepted.bin" },
+        createId("run"),
+        controller.signal,
+      ),
+    ).resolves.toMatchObject({
+      observation: expect.stringContaining('"status":"accepted_by_chrome"'),
+    });
+
+    controller.abort(new DOMException("Result delivery stopped", "AbortError"));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(cancelDownload).not.toHaveBeenCalled();
   });
 
   it("registers Page Source tools when the native workspace is available", () => {

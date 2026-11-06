@@ -1,4 +1,9 @@
-import { domainError, type PermissionDomain, type RunId } from "@web-assist/contracts";
+import {
+  domainError,
+  isImageToolObservation,
+  type PermissionDomain,
+  type RunId,
+} from "@web-assist/contracts";
 
 import {
   EnhancedControlPolicy,
@@ -40,9 +45,20 @@ function runPrefix(runId: RunId): string {
 }
 
 const RUN_SCRIPT_PREFIX = "web-assist-run_";
+const MAX_SCRIPT_RESULT_CHARS = 200_000;
+
+function assertBoundedResult(result: string): string {
+  if (result.length > MAX_SCRIPT_RESULT_CHARS && !isImageToolObservation(result)) {
+    throw domainError(
+      "QUOTA_EXCEEDED",
+      "页面脚本结果超过200000字符；请写入文件并返回fileRef，或缩小结果",
+    );
+  }
+  return result;
+}
 
 function serializeResult(value: unknown): string {
-  return JSON.stringify(value) ?? "null";
+  return assertBoundedResult(JSON.stringify(value) ?? "null");
 }
 
 export class UserScriptExecutor {
@@ -99,7 +115,10 @@ export class UserScriptExecutor {
           frameId: failure.frameId,
         });
       }
-      if (brokerResult !== undefined) return await brokerResult;
+      if (brokerResult !== undefined) {
+        const result = await brokerResult;
+        return { ...result, observation: assertBoundedResult(result.observation) };
+      }
       const value =
         results.length === 1 ? results[0]?.result : results.map((result) => result.result);
       return { observation: serializeResult(value) };

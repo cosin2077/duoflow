@@ -84,6 +84,12 @@ describe("ServerClient", () => {
   it("rejects unknown or out-of-range Server tool runtime metadata", () => {
     const valid = { risk: "PRIVILEGED_IO", outputTrust: "server", timeoutMs: 60_000 };
     expect(ServerToolRuntimeMetadataSchema.safeParse(valid).success).toBe(true);
+    expect(ServerToolRuntimeMetadataSchema.safeParse({ ...valid, timeoutMs: 100 }).success).toBe(
+      true,
+    );
+    expect(
+      ServerToolRuntimeMetadataSchema.safeParse({ ...valid, timeoutMs: 300_000 }).success,
+    ).toBe(true);
     expect(
       ServerToolRuntimeMetadataSchema.safeParse({
         risk: "CODE_EXEC",
@@ -279,6 +285,41 @@ describe("ServerClient", () => {
     expect(connection.toolDiagnostics).toEqual([
       { code: "unsupported_metadata", toolName: "server_fs_read" },
       { code: "duplicate_tool", toolName: "server_fetch" },
+    ]);
+  });
+
+  it("fails closed on missing and valid-but-mismatched native runtime metadata", async () => {
+    const fetcher = vi
+      .fn<ServerFetcher>()
+      .mockResolvedValueOnce(response({ ok: true, version: "0.12.0", capabilities: ["fetch"] }))
+      .mockResolvedValueOnce(
+        response({
+          ok: true,
+          tools: [
+            {
+              type: "function",
+              xWebAssist: { risk: "READ", outputTrust: "trusted-status", timeoutMs: 100 },
+              function: { name: "server_info", description: "mismatched deadline", parameters: {} },
+            },
+            {
+              type: "function",
+              function: { name: "server_fetch", description: "missing metadata", parameters: {} },
+            },
+            {
+              type: "function",
+              xWebAssist: { risk: "PRIVILEGED_IO", outputTrust: "server", timeoutMs: 60_000 },
+              function: { name: "server_fetch", description: "valid", parameters: {} },
+            },
+          ],
+        }),
+      );
+
+    const connection = await new ServerClient({ fetch: fetcher }).probe(settings);
+
+    expect(connection.tools.map(({ function: tool }) => tool.name)).toEqual(["server_fetch"]);
+    expect(connection.toolDiagnostics).toEqual([
+      { code: "metadata_mismatch", toolName: "server_info" },
+      { code: "invalid_tool", toolName: "server_fetch" },
     ]);
   });
 

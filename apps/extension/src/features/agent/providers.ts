@@ -247,7 +247,11 @@ export function createModelMessagePreparer({
 }) {
   return async (
     messages: CanonicalMessage[],
-    context?: { signal: AbortSignal; profile?: ProviderProfile },
+    context?: {
+      signal: AbortSignal;
+      profile?: ProviderProfile;
+      currentMessageId?: CanonicalMessage["id"];
+    },
   ): Promise<ModelMessage[]> => {
     const prepared: ModelMessage[] = [];
     const signal = context?.signal;
@@ -259,7 +263,14 @@ export function createModelMessagePreparer({
     );
     let remainingImageCount = MAX_MODEL_IMAGE_ATTACHMENTS;
     let remainingImageBytes = MAX_MODEL_IMAGE_BYTES;
-    const currentUserIndex = messages.findLastIndex((message) => message.role === "user");
+    const currentMessageIndex =
+      context?.currentMessageId === undefined
+        ? -1
+        : messages.findIndex((message) => message.id === context.currentMessageId);
+    const currentUserIndex =
+      currentMessageIndex < 0
+        ? messages.findLastIndex((message) => message.role === "user")
+        : currentMessageIndex;
     for (const [messageIndex, message] of messages.entries()) {
       signal?.throwIfAborted();
       const modelMessage = toModelMessage(message);

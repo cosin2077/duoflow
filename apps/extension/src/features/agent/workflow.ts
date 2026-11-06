@@ -908,7 +908,7 @@ function recoveredToolMessage(
   result: DispatchResult,
   now: number,
 ): CanonicalMessage {
-  const resultContent = result.ok ? result.observation : result.error.message;
+  const resultContent = result.observation ?? (result.ok ? "Tool completed" : result.error.message);
   return CanonicalMessageSchema.parse({
     id: MessageIdSchema.parse(createId("message")),
     conversationId,
@@ -6155,13 +6155,13 @@ export class AgentWorkflow {
     )
       throw domainError("UNCERTAIN_SIDE_EFFECT", "已保存的工具结果与对账结论不一致");
     const storedCall = (await this.options.toolCallProtection?.protect(call)) ?? call;
+    const resultContent =
+      result.observation ?? (result.ok ? "Tool completed" : result.error.message);
     await this.toolCalls.save(
       ToolCallSchema.parse({
         ...storedCall,
         status: result.ok ? "committed" : "failed",
-        ...(result.ok
-          ? { observation: result.observation }
-          : { observation: result.error.message }),
+        observation: resultContent,
         ...(result.ok && result.artifactIds !== undefined
           ? { artifactIds: result.artifactIds }
           : {}),

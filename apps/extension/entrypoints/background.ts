@@ -2581,7 +2581,13 @@ export default defineBackground(() => {
                 ? {}
                 : { currentMessageId: context.currentMessageId }),
             }),
-            { profile: context.profile, signal: context.signal },
+            {
+              profile: context.profile,
+              signal: context.signal,
+              ...(context.currentMessageId === undefined
+                ? {}
+                : { currentMessageId: context.currentMessageId }),
+            },
           ),
         recoverModelInput: async (error, messages, context) =>
           (

@@ -243,6 +243,29 @@ describe("projectToolOutput", () => {
       },
     ],
     [
+      "preserves nullish fallback and zero byte precedence",
+      {
+        resultType: "file",
+        filename: "",
+        fileRef: "",
+        path: "",
+        revision: "",
+        bytes: 0,
+        size: 12,
+        preview: null,
+        file: {
+          path: "outputs/report.txt",
+          fileRef: "nested_ref",
+          revision: "nested_revision",
+          bytes: 99,
+          contentType: "text/plain",
+          preview: "nested preview",
+          capture: { complete: true },
+        },
+        capture: { complete: "unknown" },
+      },
+    ],
+    [
       "keeps bounded semantic status fields",
       {
         resultType: "file",
