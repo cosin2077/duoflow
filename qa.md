@@ -1,5 +1,11 @@
 # 当前验证记录
 
+## 2026-11-06 逐区行为与失败恢复验收第一批
+
+逐行复核固定上游7ad6548的magnet-search、verification-tools、result-timeout、usage共558行。复现并修复磁力搜索表格/token来源与取消问题，以及HTML视觉失败降级和取消后副作用；补结果normalizer中断回归。4文件162项定向测试、extension typecheck/MV3 build、68项脚本测试和上游对齐审计通过。隔离Chromium的sandbox验证5/5通过，另为成功现场截图补跑1/1；不是用户Chrome、真实Provider或整区视觉验收。
+
+候选与原始基线的SidePanelChat文件独立复跑均62/62；原完整批次一项即时查询在草稿加载前失败，改为等待同条件目标按钮后，最终完整扩展回归323文件、3529/3529通过。staged凭据审计通过；命令、原始失败及截图见[完整验收记录](docs/validation/region-acceptance-20261106.md)。Client仍53区未完成，Server Logo另1区，严格完整性审计仍按预期失败；不通过改状态降低门槛。构建来源为4672650+本轮未提交代码（sourceDirty=true），不称干净提交构建。
+
 当前基线见 [alignment](docs/alignment.md)：上游 `7ad6548e6678b47423d71118936c59d99dd37b89`（油猴 Client 0.83.0 / Server 0.23.0），扩展 0.83.0。以下按日期保留各轮实际执行的命令与结论，较早轮次里的基线原文只代表那一轮。
 
 ## 2026-11-06 侧栏模型连接引导居中
