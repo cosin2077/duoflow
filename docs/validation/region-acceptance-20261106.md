@@ -14,12 +14,19 @@ result-timeout已按固定完整源码块、分支行为、正常/失败/取消/
 
 | 范围 | 复现与最终行为 | 状态与边界 |
 | --- | --- | --- |
+| metadata-bootstrap 263行 | 对照Tampermonkey头部权限、document-start/no-frames、受控站点Service Worker workaround与Trusted Types policy；映射到MV3 manifest、WXT内容脚本和隔离执行世界。 | `manifest.test.ts` 3/3、extension typecheck、`pnpm dev` 加载 `.output/chrome-mv3-dev` 的 `host-bootstrap.spec.ts` 2/2；E2E验证Service Worker控制页面时页面壳可用，并在强制Trusted Types且无页面default policy时通过真实 `page.execute/addHtml` 插入节点。Antigravity独立只读复核未发现阻塞；状态`native-upgrade-verified`。主页面壳保持top-frame，Native另有frame executor；`file://`仍需用户在Chrome扩展详情开启文件访问。 |
 | magnet-search 124行 | 首批补完目标表/token/页面取消缺陷；续批接通background配置→ServerClient→安全网关/受控索引，处理status/truncated，transport两次有限重试，Server断连取消贯穿DNS和Node HTTP。 | 固定上游三站差分、真实Server/Auth HTTP、受控索引的错误/恢复、dev实际扩展E2E均通过；Claude独立复核同意按此原生边界关闭。公网站点当前可用性不承诺；状态native-upgrade-verified。 |
 | verification-tools 115行 | 先失败后通过：保留静态/runtime错误并分别报告visualError/cleanupError；预取消不派发，晚到preview不截图/落盘，仍清理预览与租约。修复production sender滚动RPC的在途取消；沙箱滚动即时执行、关闭smooth/snap并回传实际偏移，裁剪和拼接用实际坐标。 | 已完成整区验收并经独立复核；native-upgrade-verified。静态实现复刻上游对parsererror元素的结论性失败，另有parse5恢复性警告和javascript: URL安全错误；视觉输出为分段PNG Artifact，单边最多16384px、总面积8M像素、最多256段；没有PNG编码字节上限，和上游受字符数约束的JPEG data URL不同。超出分段上限会保留原报告并给出visualError。 |
 | result-timeout 200行 | 修复下载读取取消竞态和交付后误取消Chrome下载；改用字节偏移识别WebP/AVIF；清理成功解读后冗余基础截图；恢复路径保留结构化失败回执；尾随runtime上下文仍投影本轮截图。 | 已完成整区验收并经三轮独立复核；native-upgrade-verified。直接与brokered普通脚本结果均受200k字符限制；覆盖模型180/600s期限、2s清理余量、高清图解读失败矩阵及Server fail-closed元数据。最新dev E2E验证真实Chrome下载暂停、Worker重载后保持、取消后interrupted且Agent诚实保留completionUnknown；503不创建下载项。 |
 | usage 119行 | 确认旧task parity固定0.76.8且只测区域外的辅助函数；当前usage-counters oracle的task为空、校准被stub，不能作为整区证明。现有有效局部证据保留。 | 当前pin下recordAgentTurn的任务/校准完整矩阵，unknown/partial统计UI与details焦点，取消后继续、pending重启、收到usage后流失败的计量；保持mapped。 |
 
 原生差异：magnet不向模型回传raw HTML/href，未知size与空magnet省略；单引号token/URL编码为额外支持；使用Server执行逐跳DNS/IP保护，未复制GM跨域与重试实现；取消传给dispatcher而非返回部分成功。waLog只为上游console参数构造器，不是原生产品能力。verify工具使用valid/errors和Artifact引用，不能宣称与上游所有字段完全一致。
+
+### metadata-bootstrap 增量复核
+
+固定上游块为 `1..263`、SHA-256=`7069df890c59f9ef51b81dec576e241b9300291760be955b085e00bcf46c553c`。静态映射确认WXT manifest登记name/version/icon、`<all_urls>` host permission和Chrome API权限；`content.content`以`document_start`启动顶层页面壳，独立`frame.content`负责iframe执行。Tampermonkey的`unsafeWindow`、GM网络/存储/下载/标签/剪贴板等能力由原生执行器、浏览器API、服务端和Artifact服务替代，不提供通用GM兼容层；页面脚本的MAIN world仍需要显式审批。`@connect *`不直接成为工具任意联网权限，外部工具继续受`connectOrigins`与公网/SSRF策略限制。
+
+上游在`x.com`/`grok.com`主动禁用页面Service Worker，是为Tampermonkey修改CSP头的旧绕行；MV3扩展的网络请求不依赖页面SW。本地MV3 E2E确认受Service Worker控制的文档仍能挂载页面壳；在强制Trusted Types且没有页面default policy时，原生`page.execute/addHtml`仍成功插入DOM节点。Native没有注册页面侧`web-assist` identity policy；扩展内容脚本在隔离世界使用受控DOM API。Antigravity/Gemini 3.8 Flash High 对完整区域与该E2E增量做独立只读复核，未发现阻塞。外部条件：`file://`需要用户在Chrome扩展详情启用“允许访问文件网址”；此开关未由测试自动开启或伪造。
 
 ### result-timeout 增量复核
 
