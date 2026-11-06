@@ -4,9 +4,9 @@
 
 ## 真实进度和完成标准
 
-本轮开始重新读取机器账本：39 文件、92 区域、82,351 行；Client **43 unreviewed + 10 mapped = 53 未完成**，console-capture 已为 native-upgrade-verified；Server 35 source-verified + 2 native-upgrade-verified + 1 unreviewed（server-module-branding-logo）。机器门禁总计54未完成；53是Client口径。此后 magnet-search、verification-tools、result-timeout、metadata-bootstrap、constants-shared-state、trajectory-recorder、multi-session-runtime、config-storage、drive-backup 与 long-running-state-tools 已收口；当前Client剩余34 unreviewed + 9 mapped = 43，机器门禁剩余44（含1个Server Logo）。
+本轮开始重新读取机器账本：39 文件、92 区域、82,351 行；Client **43 unreviewed + 10 mapped = 53 未完成**，console-capture 已为 native-upgrade-verified；Server 35 source-verified + 2 native-upgrade-verified + 1 unreviewed（server-module-branding-logo）。机器门禁总计54未完成；53是Client口径。此后 magnet-search、verification-tools、result-timeout、metadata-bootstrap、constants-shared-state、trajectory-recorder、multi-session-runtime、config-storage、drive-backup、long-running-state-tools 与 dom-snapshot 已收口；当前Client剩余34 unreviewed + 8 mapped = 42，机器门禁剩余43（含1个Server Logo）。
 
-result-timeout、config-storage、drive-backup与long-running-state-tools均已按固定源码块、分支行为、正常/失败/取消/Worker重载恢复、浏览器fixture E2E、差异记录及独立复核完成整区验收。当前仍有43个未完成Client区域，其中34个unreviewed、9个mapped。
+result-timeout、config-storage、drive-backup、long-running-state-tools与dom-snapshot均已按固定源码块、分支行为、正常/失败/取消及适用恢复、浏览器fixture E2E、差异记录及独立复核完成整区验收。Worker重载恢复按各区需要单独记录。当前仍有42个未完成Client区域，其中34个unreviewed、8个mapped。
 
 完成一个区域必须满足：固定源码整块和hash、全部可执行符号/分支对应、正常/失败/取消与恢复的实际断言、适用的当前浏览器证据、原生差异及外部条件明确，并经独立复核。只有文件路径或测试数量不算验收。一个源码块可能含不同业务，例如 mouse-activity 的后半块实际上是选区浮条恢复；不能按标题遗漏。
 
@@ -112,6 +112,16 @@ Agent状态记事本按不可信上下文有界投影，XML特殊字符转义并
 
 定向单测25个文件、523项通过；另有2个dev E2E用例均1/1通过。extension、contracts和agent-core typecheck通过，`git diff --check`通过。`pnpm dev --host 127.0.0.1 --port 54230`生成并持续提供本工作树`.output/chrome-mv3-dev`；隔离Playwright profile显式从该目录加载monitor与queue E2E。首次monitor设置尝试与dev启动期HMR碰撞，移除一个冗余的Worker探测后复跑通过；最终用例覆盖没有受到放宽。Antigravity/Gemini 3.8 Flash High独立只读静态复核提出目标重连和过期claim断言缺口，已补齐；事件listener超时与回放限制作为Native边界明示。浏览器证据仅代表本机候选dev构建，不代表部署或用户安装版本。
 
+### dom-snapshot 增量验收
+
+固定上游块为`17676..17896`，共221行，SHA-256=`72d2f094a340bd8d3a12d62cc6705c3393f7d174b61cc1a5d09a9e754e718ca5`。15个声明包含会话快照缓存状态，以及可见交互控件收集、文本裁剪/格式化、索引解析和链接导航恢复准备/收尾函数。Native在单个Chrome document执行器中生成带revision的结构快照，单独以`PageContentService`读取更长正文；页面动作按当前revision解析编号，旧版本与已脱离元素拒绝执行。
+
+快照最多保留250个控件、扫描20,000个节点、遍历开放Shadow DOM至64层，并将整个JSON压在64KiB内；节点值、名称和选项均有长度界限。密码/凭据值、敏感placeholder和敏感select选项不进入模型输出，hidden/inert/透明控件和Web Assist自身UI不收录。截断、过期revision、字节裁剪后最后一个保留索引可真实操作、下一个被省略索引拒绝、DOM扫描上限和Shadow深度上限均有行为断言。文档仍在解析时快照最多等待10秒；页面executor关闭会取消等待并清理DOMContentLoaded监听。单次`page.execute`消息没有把Run级abort传入该等待；此路径有10秒上限，独立可取消命令端口仅用于代码核验和验证滚动。
+
+`page_snapshot`由Provider fixture实际调用并接收可访问、受限和脱敏结果。另一项隔离MV3 E2E让Provider先读快照，再用其中的索引点击指向第二个本地origin的链接；新document绑定后同一Run继续并完成，覆盖Native对userscript链接恢复辅助函数的替代路径。差异：Native用文档身份、revision和持久Run恢复，不保留userscript的per-conversation元素缓存、selector字符串、首句/正文拼接及点击前恢复标记；开放Shadow DOM可见，关闭Shadow DOM与完整浏览器辅助技术命名树不可用。边界与E2E仅代表本地fixture和当前候选dev构建。
+
+8个定向单测文件122/122通过，覆盖Executor、content RPC、页面工具合同/重试、文档ready和NavigationService；Extension typecheck通过，3个改动测试文件Biome通过。`pnpm dev --host 127.0.0.1 --port 54232`生成当前worktree `.output/chrome-mv3-dev`。Provider快照与跨源链接续跑两个Chromium E2E均通过，使用隔离Playwright profile、显式扩展路径和本地fixture；没有使用用户登录态或真实外网。Grok/grok-4.7完成只读独立映射并提出边界测试缺口；最终异质复核见账本reviewNotes。主代理取得所有运行证据，审阅代理未运行测试或浏览器。
+
 ## 本轮运行证据
 
 | 检查 | 结果与范围 |
@@ -135,7 +145,7 @@ Agent状态记事本按不可信上下文有界投影，XML特殊字符转义并
 | long-running-state-tools类型/账本 | Extension typecheck、改动文件Biome、`audit:upstream`、`audit:upstream:index`和`pnpm audit:source-ledger:progress`通过；上游固定行覆盖率100% |
 | long-running-state-tools production build | `pnpm --filter @web-assist/extension run build`通过；buildId=`d140f3abd3c70d33`，sourceCommit=`85a7975a1e1c786f42e3fe3e214f8c8f66defb6e`，sourceDirty=`true` |
 | long-running-state-tools真实MV3 E2E | 隔离Chromium加载`.output/chrome-mv3`，`e2e/conversation-state-tools.spec.ts` 1/1通过：真实`var_save`→Worker停止/唤醒→同会话续跑`var_load`，并验证活动Run在Worker重启后恢复；本地Provider/page fixture，无外网 |
-| 上游输入 | 先前`pnpm audit:upstream`无warnings、`pnpm audit:repo`凭据审计通过；本轮`pnpm audit:source-ledger:progress`通过，固定行覆盖率100%。严格完整检查仍应因剩余43个Client区域和1个Server Logo失败，门禁定义未修改 |
+| 上游输入 | 先前`pnpm audit:upstream`无warnings、`pnpm audit:repo`凭据审计通过；本轮`pnpm audit:source-ledger:progress`通过，固定行覆盖率100%。严格完整检查仍应因剩余42个Client区域和1个Server Logo失败，门禁定义未修改 |
 
 首轮完整扩展回归3527过/1失败，323文件、3528测试，426秒。失败在SidePanelChat.test.tsx:370：新消息已显示，但目标按钮依赖的draftView仍未就绪，测试立即getByRole查找失败。原条件改为await findByRole等待目标按钮（名称、Tab 2描述及返回原会话的检查均未放宽），未改侧栏产品代码。原始失败和候选/基线单独62/62均保留；release补修及等待修订后，最终全量323文件3529项全部通过。
 
@@ -176,7 +186,7 @@ Agent状态记事本按不可信上下文有界投影，XML特殊字符转义并
 
 独立只读复核：[verification-tools复核](../reviews/verification-tools-review-20261106.md)。
 
-当前Client账本：34 unreviewed、9 mapped、11 native-upgrade-verified，共54个区域；其中43个待验收Client区域仍未完成。Server另有1个unreviewed Logo，机器门禁剩余44。其他Client区域按下方队列顺序继续。本表保留原53个待验收区域（含已完成行），不会从范围清单中删去已收口项目。
+当前Client账本：34 unreviewed、8 mapped、12 native-upgrade-verified，共54个区域；其中42个待验收Client区域仍未完成。Server另有1个unreviewed Logo，机器门禁剩余43。其他Client区域按下方队列顺序继续。本表保留原53个待验收区域（含已完成行），不会从范围清单中删去已收口项目。
 
 ## 后续队列（完整53个Client区域，无遗漏）
 

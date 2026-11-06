@@ -1341,8 +1341,9 @@
       "endLine": 17896,
       "sourceSha256": "72d2f094a340bd8d3a12d62cc6705c3393f7d174b61cc1a5d09a9e754e718ca5",
       "domain": "page-snapshot",
-      "status": "mapped",
+      "status": "native-upgrade-verified",
       "upstreamSymbols": [
+        "snapshotCaches",
         "getSnapshotCache",
         "truncateText",
         "firstSentence",
@@ -1362,23 +1363,32 @@
         "apps/extension/src/content/dom-snapshot.ts",
         "apps/extension/src/content/executor.ts",
         "apps/extension/src/content/dom-actions.ts",
+        "apps/extension/src/content/runtime.ts",
         "apps/extension/src/features/page-control/types.ts",
         "apps/extension/src/features/agent/page-tools.ts",
-        "apps/extension/src/features/agent/runtime-recovery.ts"
+        "apps/extension/src/features/agent/tools.ts",
+        "apps/extension/src/features/agent/runtime-recovery.ts",
+        "apps/extension/src/features/supervisor/navigation.ts",
+        "apps/extension/src/features/supervisor/document-registry.ts"
       ],
       "testPaths": [
         "apps/extension/src/content/executor.test.ts",
+        "apps/extension/src/content/runtime.test.ts",
         "apps/extension/src/features/agent/runtime.test.ts",
         "apps/extension/e2e/agent-workflows.spec.ts",
         "apps/extension/e2e/page-shell.spec.ts",
         "apps/extension/src/content/document-ready.test.ts",
         "apps/extension/src/content/dom-actions-parity.test.ts",
-        "apps/extension/e2e/agent-evaluation.spec.ts"
+        "apps/extension/e2e/agent-evaluation.spec.ts",
+        "apps/extension/e2e/dom-snapshot-acceptance.spec.ts",
+        "apps/extension/src/features/agent/page-read-retry.test.ts",
+        "apps/extension/src/features/agent/page-contracts.test.ts",
+        "apps/extension/src/features/supervisor/navigation.test.ts"
       ],
       "visualStates": [],
       "serverLinks": [],
-      "nativeUpgrade": null,
-      "reviewNotes": "Reviewed the upstream snapshot and indexed-element/navigation helpers against the extension content executor, Agent page tools, browser actions and recovery lifecycle. The extension exposes fuller implicit control roles, associated/ARIA names, checkbox and select state, open-shadow content and frame boundaries. Snapshot values, names, choices, tree traversal and total JSON output are bounded; sensitive values, sensitive placeholders and sensitive select options remain redacted or omitted. A truncated marker tells the Agent to use page-content tools for additional material. Unlike the upstream helper's 80-row text rendering, the extension keeps up to 250 stable DOM indexes and reports truncation. Local executor tests cover accessible controls, stale-index safety, shadow/frame traversal and secret filtering; Chromium fixture exercises the complete Provider-to-page-snapshot path. This is source/path mapping with local evidence, not a paired Tampermonkey differential; closed shadow roots and full accessibility-tree naming remain unavailable, and navigation recovery is implemented through MV3 document binding rather than the userscript snapshot cache. 2026-10-04补充固定0.75.8证据：DOM双运行时与八类实际Chromium任务；包含解析就绪、导航目标刷新、iframe模拟事件、原件及504后只读状态核对。证据限于列出的用例，mapped状态保持。"
+      "nativeUpgrade": "The extension creates a document-scoped, revisioned structured PageSnapshot rather than a conversation-keyed list of formatted selector rows. It indexes at most 250 actionable controls, scans at most 20,000 elements, traverses open shadow roots to depth 64, and caps the complete JSON snapshot at 64 KiB; truncation is explicit and page-content tools provide further reading. Accessible names, implicit/ARIA roles, checkbox/select state, frame boundaries, and bounded value/name/URL fields are represented directly. Credential values, sensitive placeholders, and sensitive select choices are redacted or omitted. Indexed actions resolve through the current revision and connected Element map; replaced revisions fail with STALE_TARGET, missing indexes with NOT_FOUND, including indexes omitted by byte trimming. The upstream whole-page text, first-sentence formatter, CSS selector output, conversation-level cache, and prepareLinkNavigation/settleLinkNavigation helpers are not copied. Native page text has a separate PageContentService; Chrome document identity, durable Run state, and document rebinding replace the userscript navigation cache. A local MV3 E2E confirms that a provider-directed indexed anchor click can cross origins and continue the same run after the new document binds. Open shadow roots are supported; closed roots and a full browser accessibility tree remain outside the snapshot contract. The snapshot waits for DOMContentLoaded and fails closed after 10 seconds; disposing its document executor cancels the wait. The one-shot page.execute RPC does not carry a run-level abort into this wait; the separate cancellable command port only accepts verifyCode and scrollVerification.",
+      "reviewNotes": "Pinned upstream 7ad6548 lines 17676..17896 (221 lines), SHA-256=72d2f094a340bd8d3a12d62cc6705c3393f7d174b61cc1a5d09a9e754e718ca5; all 15 upstream declarations, including snapshotCaches state, were checked against the native page snapshot, indexed action, and document-navigation paths. Eight targeted unit-test files passed 122/122, including role/state and redaction assertions, 250-node/20,000-scan/64-shadow-depth/64KiB bounds, an interaction through a byte-trimmed retained index and rejection of the omitted index, stale revision handling, document-ready timeout/disposal cleanup, and navigation binding/tool contracts. Extension typecheck and changed-file Biome passed. Two isolated Chromium MV3 dev E2E tests passed with local page/provider fixtures: structured accessible/redacted snapshot reached the Provider; an indexed cross-origin anchor click bound the replacement document and completed the same Agent run. Grok/grok-4.7 agent 72741880-8cce-4481-9cb5-9f6c6da1d2ca independently mapped the source and identified boundary test gaps; direct assertions now cover scan/shadow/byte trimming, document-disposal cancellation, and cross-origin link continuation. Run-level abort is not carried by the one-shot snapshot RPC and remains a bounded cancellation boundary as described in nativeUpgrade. Final independent read-only review by Paseo Antigravity/Gemini 3.8 Flash High agent 4961e7d6-2580-49f9-b73c-ae9fda2fd11a at base 7094f3663e39dcfb2abb132061d5587c04df977e confirmed the 15-symbol map, eight unit-test files, E2E assertions and corrected ledger; its initial P3 notes were withdrawn or closed after targeted verification. No P0-P3 findings remain. Reviewers did not run tests, browser, or network. Runtime evidence belongs to the primary agent. Evidence is a local dev build, not production or a user-installed extension."
     },
     {
       "file": "client",
