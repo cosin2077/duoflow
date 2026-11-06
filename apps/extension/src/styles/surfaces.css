@@ -6549,7 +6549,11 @@ body,
 .wa-extension-shell.is-chat .wa-conversation-empty-state:has(> .wa-provider-connect) {
   align-items: center;
   justify-content: center;
+  padding: 20px 16px;
   text-align: center;
+}
+.wa-extension-shell.is-chat .wa-conversation-empty-state > .wa-provider-connect {
+  margin: 0;
 }
 .wa-extension-shell.is-chat .wa-conversation-empty-state > strong:first-child {
   font-size: var(--wa-font-lg);
