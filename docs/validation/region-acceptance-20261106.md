@@ -4,9 +4,9 @@
 
 ## 真实进度和完成标准
 
-本轮开始重新读取机器账本：39 文件、92 区域、82,351 行；Client **43 unreviewed + 10 mapped = 53 未完成**，console-capture 已为 native-upgrade-verified；Server 35 source-verified + 2 native-upgrade-verified + 1 unreviewed（server-module-branding-logo）。机器门禁总计54未完成；53是Client口径。此后 magnet-search、verification-tools、result-timeout、metadata-bootstrap、constants-shared-state、trajectory-recorder、multi-session-runtime、config-storage、drive-backup、long-running-state-tools 与 dom-snapshot 已收口；当前Client剩余34 unreviewed + 8 mapped = 42，机器门禁剩余43（含1个Server Logo）。
+本轮开始重新读取机器账本：39 文件、92 区域、82,351 行；Client **43 unreviewed + 10 mapped = 53 未完成**，console-capture 已为 native-upgrade-verified；Server 35 source-verified + 2 native-upgrade-verified + 1 unreviewed（server-module-branding-logo）。机器门禁总计54未完成；53是Client口径。此后 magnet-search、verification-tools、result-timeout、metadata-bootstrap、constants-shared-state、trajectory-recorder、multi-session-runtime、config-storage、drive-backup、long-running-state-tools、dom-snapshot 与 page-events 已收口。当前Client剩余33 unreviewed + 8 mapped = 41，机器门禁剩余42（含1个Server Logo）。
 
-result-timeout、config-storage、drive-backup、long-running-state-tools与dom-snapshot均已按固定源码块、分支行为、正常/失败/取消及适用恢复、浏览器fixture E2E、差异记录及独立复核完成整区验收。Worker重载恢复按各区需要单独记录。当前仍有42个未完成Client区域，其中34个unreviewed、8个mapped。
+result-timeout、config-storage、drive-backup、long-running-state-tools、dom-snapshot与page-events均已按固定源码块、分支行为、正常/失败/取消及适用恢复、浏览器fixture E2E、差异记录及独立复核完成整区验收。Worker重载恢复按各区需要单独记录。当前仍有41个未完成Client区域，其中33个unreviewed、8个mapped。
 
 完成一个区域必须满足：固定源码整块和hash、全部可执行符号/分支对应、正常/失败/取消与恢复的实际断言、适用的当前浏览器证据、原生差异及外部条件明确，并经独立复核。只有文件路径或测试数量不算验收。一个源码块可能含不同业务，例如 mouse-activity 的后半块实际上是选区浮条恢复；不能按标题遗漏。
 
@@ -122,6 +122,16 @@ Agent状态记事本按不可信上下文有界投影，XML特殊字符转义并
 
 8个定向单测文件122/122通过，覆盖Executor、content RPC、页面工具合同/重试、文档ready和NavigationService；Extension typecheck通过，3个改动测试文件Biome通过。`pnpm dev --host 127.0.0.1 --port 54232`生成当前worktree `.output/chrome-mv3-dev`。Provider快照与跨源链接续跑两个Chromium E2E均通过，使用隔离Playwright profile、显式扩展路径和本地fixture；没有使用用户登录态或真实外网。Grok/grok-4.7完成只读独立映射并提出边界测试缺口；最终异质复核见账本reviewNotes。主代理取得所有运行证据，审阅代理未运行测试或浏览器。
 
+### page-events 增量验收
+
+固定上游为`7ad6548e6678b47423d71118936c59d99dd37b89`的`17897..19172`行，共1276行，SHA-256=`0cedbdd67ca68b21cb743e83b2ea2f66bed0c75e94276c9711def6ec9c952f7e`；按账本算法`split("\n").slice(17896,19172).join("\n")`复算一致。此前Claude审计误将包含终止空行的shell命令替换结果与账本对比，现已撤回哈希异常；这是尾换行口径差异，不是上游漂移。38个顶层声明全部按源码顺序登记。
+
+Native pointer使用Shadow DOM与基于tab/frame/document身份的认证relay；用户接管需要可信暂停事件。合成点击现在先派发六个pointer/mouse hover事件；hover工具也派发同一序列。键盘事件补充Shift/Control/Alt/Meta及`code/keyCode/which/location`，三击补最后一个click。`click_at`保留命中元素与审批token，但将事件派发到最近可操作祖先；焦点导致命中改变时拒绝执行。观察点击效果跨过microtask和一个macrotask，识别下一轮DOM更新并排除`data-web-assist-owned`内的扩展变化；同标签页链接未被取消且尚未观察到效果时返回`navigation_pending`。按内容executor的lifetime或页面命令signal取消滚动稳定等待会立即释放动画帧与计时器。`go_back`持久化document-waiting意图后委托Chrome tabs API；适配器拒绝会原样冒泡，Native不另行读取`history.length`并生成专用空历史错误。
+
+明确的原生边界：`navigate`/`go_back`通过`NavigationService`调用Chrome tabs API并由文档绑定/Run恢复处理，不实现userscript的hash专用无刷新路径或同源SPA链接软导航；Chrome回退失败时保留持久的`waiting_document`意图并向调用方返回适配器错误，没有另查`history.length`生成专用消息。独立CDP Trusted Input路径报告自身可信提交状态，页面工具结果不附加userscript的逐工具虚拟指针元数据。它们已在机器账本与[upgrade说明](../../upgrade.md)登记，没有宣称行为等价。
+
+14个定向单测文件203/203通过；三个未取消外站链接用例会触发JSDOM预期的“navigation not implemented”诊断，不执行真实网络请求。Extension typecheck、改动文件Biome、`audit:upstream`、`audit:upstream:index`、source-ledger progress audit与`git diff --check`通过。最新production build ID=`d811957f86a4b4aa`，sourceCommit=`0421539113c5`，sourceDirty=`true`；4个隔离生产构建MV3 E2E套件17/17通过，profile已关闭并释放runner。Paseo Grok/grok-4.7复核关闭了坐标祖先审批P2、撤回testPaths遗漏P3，未发现剩余P0-P3。
+
 ## 本轮运行证据
 
 | 检查 | 结果与范围 |
@@ -145,7 +155,7 @@ Agent状态记事本按不可信上下文有界投影，XML特殊字符转义并
 | long-running-state-tools类型/账本 | Extension typecheck、改动文件Biome、`audit:upstream`、`audit:upstream:index`和`pnpm audit:source-ledger:progress`通过；上游固定行覆盖率100% |
 | long-running-state-tools production build | `pnpm --filter @web-assist/extension run build`通过；buildId=`d140f3abd3c70d33`，sourceCommit=`85a7975a1e1c786f42e3fe3e214f8c8f66defb6e`，sourceDirty=`true` |
 | long-running-state-tools真实MV3 E2E | 隔离Chromium加载`.output/chrome-mv3`，`e2e/conversation-state-tools.spec.ts` 1/1通过：真实`var_save`→Worker停止/唤醒→同会话续跑`var_load`，并验证活动Run在Worker重启后恢复；本地Provider/page fixture，无外网 |
-| 上游输入 | 先前`pnpm audit:upstream`无warnings、`pnpm audit:repo`凭据审计通过；本轮`pnpm audit:source-ledger:progress`通过，固定行覆盖率100%。严格完整检查仍应因剩余42个Client区域和1个Server Logo失败，门禁定义未修改 |
+| 上游输入 | 先前`pnpm audit:upstream`无warnings、`pnpm audit:repo`凭据审计通过；本轮`pnpm audit:source-ledger:progress`通过，固定行覆盖率100%。严格完整检查仍应因剩余41个Client区域和1个Server Logo失败，门禁定义未修改 |
 
 首轮完整扩展回归3527过/1失败，323文件、3528测试，426秒。失败在SidePanelChat.test.tsx:370：新消息已显示，但目标按钮依赖的draftView仍未就绪，测试立即getByRole查找失败。原条件改为await findByRole等待目标按钮（名称、Tab 2描述及返回原会话的检查均未放宽），未改侧栏产品代码。原始失败和候选/基线单独62/62均保留；release补修及等待修订后，最终全量323文件3529项全部通过。
 
@@ -186,7 +196,7 @@ Agent状态记事本按不可信上下文有界投影，XML特殊字符转义并
 
 独立只读复核：[verification-tools复核](../reviews/verification-tools-review-20261106.md)。
 
-当前Client账本：34 unreviewed、8 mapped、12 native-upgrade-verified，共54个区域；其中42个待验收Client区域仍未完成。Server另有1个unreviewed Logo，机器门禁剩余43。其他Client区域按下方队列顺序继续。本表保留原53个待验收区域（含已完成行），不会从范围清单中删去已收口项目。
+当前Client账本：33 unreviewed、8 mapped、13 native-upgrade-verified，共54个区域；其中41个待验收Client区域仍未完成。Server另有1个unreviewed Logo，机器门禁剩余42。其他Client区域按下方队列顺序继续。本表保留原53个待验收区域（含已完成行），不会从范围清单中删去已收口项目。
 
 ## 后续队列（完整53个Client区域，无遗漏）
 
@@ -198,8 +208,8 @@ Agent状态记事本按不可信上下文有界投影，XML特殊字符转义并
 | A 工具返回与校验 | `verification-tools` | native-upgrade-verified | 34316–34430 | 已收口；静态解析与分段PNG边界见本轮记录 |
 | A 工具返回与校验 | `result-timeout` | native-upgrade-verified | 34431–34630 | Chrome异步交接、20MiB/重定向/请求阶段边界及脚本/图片/模型/Server差异均有行为证据并明确记录 |
 | A 工具返回与校验 | `usage` | mapped | 50526–50644 | 本轮逐行审查；按下方具体缺口继续 |
-| B 页面执行与观测 | `dom-snapshot` | mapped | 17676–17896 | 参数/权限/真实页面状态、失效文档、停止与恢复；需要时实测浏览器 |
-| B 页面执行与观测 | `page-events` | unreviewed | 17897–19172 | 参数/权限/真实页面状态、失效文档、停止与恢复；需要时实测浏览器 |
+| B 页面执行与观测 | `dom-snapshot` | native-upgrade-verified | 17676–17896 | 快照限额/脱敏、索引失效、Document取消及跨源链接续跑均已验收 |
+| B 页面执行与观测 | `page-events` | native-upgrade-verified | 17897–19172 | 38个声明完整映射；事件、取消、审批祖先CAS和生产MV3恢复行为已验收，SPA软导航与指针元数据差异已登记 |
 | B 页面执行与观测 | `dom-edit-helpers` | unreviewed | 28044–28935 | 参数/权限/真实页面状态、失效文档、停止与恢复；需要时实测浏览器 |
 | B 页面执行与观测 | `structured-ui` | unreviewed | 28936–30102 | 参数/权限/真实页面状态、失效文档、停止与恢复；需要时实测浏览器 |
 | B 页面执行与观测 | `mouse-activity` | unreviewed | 43548–43709 | 参数/权限/真实页面状态、失效文档、停止与恢复；需要时实测浏览器 |

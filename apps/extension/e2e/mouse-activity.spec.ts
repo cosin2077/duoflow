@@ -1,4 +1,10 @@
 import { expect, test } from "./fixtures/extension";
+import { reserveRegionAcceptanceRunner } from "./fixtures/region-runner";
+
+test.beforeEach(async ({ extension }) => {
+  const check = await reserveRegionAcceptanceRunner(extension, "playwright-mouse-activity-e2e");
+  await check();
+});
 
 test("reports useful mouse activity without form values and resets it on navigation", async ({
   extension,
