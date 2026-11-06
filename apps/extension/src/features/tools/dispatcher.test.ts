@@ -14,6 +14,67 @@ import { ToolRegistry } from "./registry";
 afterEach(() => vi.useRealTimers());
 
 describe("the common tool execution boundary", () => {
+  it.each(["timeout", "abort"] as const)(
+    "keeps a returned tool from being replayed when result normalization ends in %s",
+    async (interruption) => {
+      const original = definition("delivery_fixture", "read");
+      const tool = ToolDefinitionSchema.parse({
+        ...original,
+        runtime: { ...original.runtime, timeoutMs: 100 },
+      });
+      const call = await callFor(tool);
+      const controller = new AbortController();
+      let normalized: ((result: { observation: string }) => void) | undefined;
+      let started: (() => void) | undefined;
+      const normalizing = new Promise<void>((resolve) => {
+        started = resolve;
+      });
+      const normalize = vi.fn(
+        async () =>
+          new Promise<{ observation: string }>((resolve) => {
+            normalized = resolve;
+            started?.();
+          }),
+      );
+      const execute = vi.fn(async () => ({ observation: "operation already performed" }));
+      const dispatcher = new ToolDispatcher(
+        new ToolRegistry().register(tool, execute),
+        new GrantService(memoryStorage()),
+        undefined,
+        undefined,
+        normalize,
+      );
+      vi.useFakeTimers();
+      const pending = dispatcher.dispatch(call, {
+        mode: "autonomous",
+        site: "https://fixture.test",
+        signal: controller.signal,
+      });
+      await normalizing;
+      if (interruption === "abort")
+        controller.abort(new DOMException("Fixture stopped", "AbortError"));
+      else await vi.advanceTimersByTimeAsync(100);
+      const receipt = await pending;
+      expect(receipt).toMatchObject({
+        ok: false,
+        error: { code: interruption === "abort" ? "ABORTED" : "TOOL_TIMEOUT" },
+      });
+      expect(JSON.parse(receipt.observation ?? "null")).toEqual({
+        ok: false,
+        code: "tool_result_delivery_interrupted",
+        toolReturned: true,
+        retryRecommended: false,
+      });
+      expect(normalize).toHaveBeenCalledOnce();
+      expect(execute).toHaveBeenCalledOnce();
+      const saved = JSON.stringify(receipt);
+      normalized?.({ observation: "late normalized success" });
+      await vi.advanceTimersByTimeAsync(1_000);
+      expect(JSON.stringify(receipt)).toBe(saved);
+      expect(execute).toHaveBeenCalledOnce();
+      expect(vi.getTimerCount()).toBe(0);
+    },
+  );
   it.each(["", "about:blank", "chrome-extension://fixture/options.html"])(
     "keeps HTTP assets denied for a tool without HTTP origins at %s",
     async (site) => {

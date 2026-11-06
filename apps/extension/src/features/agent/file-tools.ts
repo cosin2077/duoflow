@@ -468,21 +468,26 @@ export function registerFileTools(
       ),
       async (call, context) => {
         const input = VerifyHtmlSchema.parse(call.arguments);
+        context.signal?.throwIfAborted();
         const source = input.html ?? "";
         const inputError = verificationInputError(source, "html");
         if (inputError !== undefined) return verificationInputFailure(inputError);
         const staticResult = htmlVerification(source);
         const runtimeResult = staticResult.valid
           ? SandboxVerificationSchema.parse(
-              await send(requireTarget(context.target), {
-                type: "verifyCode",
-                kind: "html",
-                source,
-                timeout: input.timeout,
-                visual: input.visual,
-                ...(input.width === undefined ? {} : { width: input.width }),
-                ...(input.height === undefined ? {} : { height: input.height }),
-              }),
+              await send(
+                requireTarget(context.target),
+                {
+                  type: "verifyCode",
+                  kind: "html",
+                  source,
+                  timeout: input.timeout,
+                  visual: input.visual,
+                  ...(input.width === undefined ? {} : { width: input.width }),
+                  ...(input.height === undefined ? {} : { height: input.height }),
+                },
+                context.signal,
+              ),
             )
           : undefined;
         const runtimeErrors =
@@ -503,11 +508,15 @@ export function registerFileTools(
         ];
         let visualArtifact: Awaited<ReturnType<typeof artifacts.create>> | undefined;
         let interpretation: string | undefined;
+        let visualError: string | undefined;
+        let cleanupError: string | undefined;
         if (runtimeResult?.preview !== undefined) {
           const target = requireTarget(context.target);
           let lease: Pick<CdpLease, "release" | "send"> | undefined;
           try {
+            context.signal?.throwIfAborted();
             lease = await dependencies.cdp.acquire(target.tabId);
+            context.signal?.throwIfAborted();
             const screenshot = ScreenshotResultSchema.parse(
               await lease.send("Page.captureScreenshot", {
                 format: "png",
@@ -515,13 +524,18 @@ export function registerFileTools(
                 clip: { ...runtimeResult.preview.rect, scale: 1 },
               }),
             );
+            context.signal?.throwIfAborted();
             const blob = new Blob([decodeBase64(screenshot.data)], { type: "image/png" });
-            visualArtifact = await artifacts.create({
-              kind: "screenshot",
-              mimeType: "image/png",
-              name: "html-verification.png",
-              blob,
-            });
+            visualArtifact = await artifacts.create(
+              {
+                kind: "screenshot",
+                mimeType: "image/png",
+                name: "html-verification.png",
+                blob,
+              },
+              context.signal,
+            );
+            context.signal?.throwIfAborted();
             const sessionId = context.sessionId ?? context.conversationId;
             interpretation = await dependencies.interpretScreenshot?.({
               blob,
@@ -531,11 +545,28 @@ export function registerFileTools(
               ...(sessionId === undefined ? {} : { sessionId }),
               ...(target.url === undefined ? {} : { site: target.url }),
             });
+            context.signal?.throwIfAborted();
+          } catch (error) {
+            context.signal?.throwIfAborted();
+            if (error instanceof Error && error.name === "AbortError") throw error;
+            visualError = error instanceof Error ? error.message : "Visual verification failed";
           } finally {
-            lease?.release();
-            await send(target, { type: "closeVerification", id: runtimeResult.preview.id });
+            try {
+              lease?.release();
+            } catch (error) {
+              cleanupError = error instanceof Error ? error.message : "CDP lease release failed";
+            }
+            try {
+              // Cleanup must still run after cancellation and must not hide the original report.
+              await send(target, { type: "closeVerification", id: runtimeResult.preview.id });
+            } catch (error) {
+              const message =
+                error instanceof Error ? error.message : "Verification cleanup failed";
+              cleanupError = cleanupError ? `${cleanupError}; ${message}` : message;
+            }
           }
         }
+        context.signal?.throwIfAborted();
         return {
           observation: JSON.stringify({
             valid: errors.length === 0,
@@ -547,6 +578,8 @@ export function registerFileTools(
             ...(runtimeResult === undefined ? {} : { runtime: runtimeResult }),
             ...(visualArtifact === undefined ? {} : { visualArtifactId: visualArtifact.id }),
             ...(interpretation === undefined ? {} : { interpretation }),
+            ...(visualError === undefined ? {} : { visualError }),
+            ...(cleanupError === undefined ? {} : { cleanupError }),
           }),
           ...(visualArtifact === undefined ? {} : { artifactIds: [visualArtifact.id] }),
           ...(visualArtifact === undefined
@@ -570,21 +603,27 @@ export function registerFileTools(
       ),
       async (call, context) => {
         const input = VerifyJsSchema.parse(call.arguments);
+        context.signal?.throwIfAborted();
         const source = input.code ?? "";
         const inputError = verificationInputError(source, "code");
         if (inputError !== undefined) return verificationInputFailure(inputError);
         const staticResult = jsVerification(source);
         const runtime = staticResult.valid
           ? SandboxVerificationSchema.parse(
-              await send(requireTarget(context.target), {
-                type: "verifyCode",
-                kind: "javascript",
-                source,
-                timeout: input.timeout,
-                visual: false,
-              }),
+              await send(
+                requireTarget(context.target),
+                {
+                  type: "verifyCode",
+                  kind: "javascript",
+                  source,
+                  timeout: input.timeout,
+                  visual: false,
+                },
+                context.signal,
+              ),
             )
           : undefined;
+        context.signal?.throwIfAborted();
         const errors = [
           ...staticResult.errors,
           ...(runtime?.errors

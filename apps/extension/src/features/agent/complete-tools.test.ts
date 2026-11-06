@@ -1435,7 +1435,7 @@ describe("complete browser Agent tools", () => {
     const database = new WebAssistDatabase(`complete-tools-${crypto.randomUUID()}`);
     databases.push(database);
     const safeFetchText = vi.fn(async (url: string) => {
-      if (url === "https://example.test/") return 'var nmefafej = "current-token";';
+      if (url === "https://example.test/") return '<script>var nmefafej = "current-token";</script>';
       return [
         '<table><tr><td>1</td><td>SAMPLE-050 release</td><td>12</td><td>1.5 GiB</td><td>2026-09-24</td><td><a href="magnet:?xt=urn:btih:DEF456">磁力</a></td></tr>',
         '<tr><td>2</td><td>unrelated recommendation</td><td>9</td><td>700 MiB</td><td>2026-09-23</td><td><a href="magnet:?xt=urn:btih:BAD000">磁力</a></td></tr></table>',
@@ -2882,22 +2882,32 @@ describe("complete browser Agent tools", () => {
     await expect(
       execute(registry, "verify_js", { code: "const ready = true;" }),
     ).resolves.toMatchObject({ observation: expect.stringContaining('"valid":true') });
-    expect(send).toHaveBeenNthCalledWith(1, expect.anything(), {
-      type: "verifyCode",
-      kind: "html",
-      source: "<!doctype html><main>Ready</main>",
-      timeout: 5_000,
-      visual: false,
-      width: 800,
-      height: 600,
-    });
-    expect(send).toHaveBeenNthCalledWith(2, expect.anything(), {
-      type: "verifyCode",
-      kind: "javascript",
-      source: "const ready = true;",
-      timeout: 8_000,
-      visual: false,
-    });
+    expect(send).toHaveBeenNthCalledWith(
+      1,
+      expect.anything(),
+      {
+        type: "verifyCode",
+        kind: "html",
+        source: "<!doctype html><main>Ready</main>",
+        timeout: 5_000,
+        visual: false,
+        width: 800,
+        height: 600,
+      },
+      undefined,
+    );
+    expect(send).toHaveBeenNthCalledWith(
+      2,
+      expect.anything(),
+      {
+        type: "verifyCode",
+        kind: "javascript",
+        source: "const ready = true;",
+        timeout: 8_000,
+        visual: false,
+      },
+      undefined,
+    );
   });
 
   it("rejects non-classic-script syntax before sandbox execution for upstream 0.78.13", async () => {
@@ -3104,13 +3114,17 @@ describe("complete browser Agent tools", () => {
         timedOut: false,
       },
     });
-    expect(send).toHaveBeenCalledWith(expect.objectContaining({ documentId: "document-1" }), {
-      type: "verifyCode",
-      kind: "javascript",
-      source: 'throw new Error("runtime boom")',
-      timeout: 2_000,
-      visual: false,
-    });
+    expect(send).toHaveBeenCalledWith(
+      expect.objectContaining({ documentId: "document-1" }),
+      {
+        type: "verifyCode",
+        kind: "javascript",
+        source: 'throw new Error("runtime boom")',
+        timeout: 2_000,
+        visual: false,
+      },
+      undefined,
+    );
   });
 
   it("captures and interprets an isolated HTML render when visual verification is requested", async () => {
@@ -3168,6 +3182,191 @@ describe("complete browser Agent tools", () => {
     );
     expect(release).toHaveBeenCalledOnce();
   });
+
+  it.each(["acquire", "capture", "interpret", "close", "release"] as const)(
+    "keeps HTML verification results when visual %s fails and can run again",
+    async (failure) => {
+      const database = new WebAssistDatabase(`verification-failure-${crypto.randomUUID()}`);
+      databases.push(database);
+      let failing = true;
+      const release = vi.fn(() => {
+        if (failing && failure === "release") throw new Error("release unavailable");
+      });
+      const send = vi.fn<PageCommandSender>(async (_target, command) => {
+        if (command.type === "verifyCode")
+          return {
+            errors: [{ type: "js-error", severity: "error", message: "original runtime error" }],
+            timedOut: false,
+            preview: {
+              id: "verification-failure",
+              rect: { x: 12, y: 18, width: 480, height: 640 },
+            },
+          };
+        if (command.type === "closeVerification" && failing && failure === "close")
+          throw new Error("cleanup unavailable");
+        return { closed: true };
+      });
+      const cdpSend = vi.fn(async () => {
+        if (failing && failure === "capture") throw new Error("capture unavailable");
+        return { data: "cG5n" };
+      });
+      const registry = createRegistry(database, {
+        send,
+        cdp: {
+          acquire: vi.fn(async () => {
+            if (failing && failure === "acquire") throw new Error("debugger unavailable");
+            return { send: cdpSend, release };
+          }),
+          consoleLogs: vi.fn(() => []),
+        },
+        interpretScreenshot: vi.fn(async () => {
+          if (failing && failure === "interpret") throw new Error("vision unavailable");
+          return "rendered fixture";
+        }),
+      });
+      const result = await execute(registry, "verify_html", {
+        html: "<main>Fixture</main>",
+        visual: true,
+      });
+      expect(JSON.parse(result.observation)).toMatchObject({
+        valid: false,
+        errors: ["original runtime error"],
+        ...(failure === "close" || failure === "release"
+          ? { cleanupError: failure === "close" ? "cleanup unavailable" : "release unavailable" }
+          : { visualError: expect.stringContaining("unavailable") }),
+      });
+      expect(
+        send.mock.calls.filter(([, command]) => command.type === "closeVerification"),
+      ).toHaveLength(1);
+      expect(release).toHaveBeenCalledTimes(failure === "acquire" ? 0 : 1);
+      if (failure === "interpret") expect(result.artifactIds).toHaveLength(1);
+      failing = false;
+      const recovered = JSON.parse(
+        (await execute(registry, "verify_html", { html: "<main>Fixture</main>", visual: true }))
+          .observation,
+      );
+      expect(recovered).toMatchObject({
+        interpretation: "rendered fixture",
+        errors: ["original runtime error"],
+      });
+      expect(recovered).not.toHaveProperty("visualError");
+      expect(recovered).not.toHaveProperty("cleanupError");
+    },
+  );
+
+  it("does not capture or persist a late HTML preview after cancellation, and closes it once", async () => {
+    const database = new WebAssistDatabase(`verification-cancel-${crypto.randomUUID()}`);
+    databases.push(database);
+    const controller = new AbortController();
+    let complete: ((value: unknown) => void) | undefined;
+    const send = vi.fn<PageCommandSender>(async (_target, command) => {
+      if (command.type === "verifyCode")
+        return new Promise((resolve) => {
+          complete = resolve;
+        });
+      return { closed: true };
+    });
+    const acquire = vi.fn(async () => ({ send: vi.fn(), release: vi.fn() }));
+    const artifacts = new ArtifactService(database);
+    const create = vi.spyOn(artifacts, "create");
+    const registry = createRegistry(database, {
+      send,
+      cdp: { acquire, consoleLogs: vi.fn(() => []) },
+      artifacts,
+    });
+    const pending = execute(
+      registry,
+      "verify_html",
+      { html: "<main>Fixture</main>", visual: true },
+      createId("run"),
+      controller.signal,
+    );
+    const rejected = expect(pending).rejects.toThrow("Fixture stopped");
+    expect(complete).toBeTypeOf("function");
+    controller.abort(new DOMException("Fixture stopped", "AbortError"));
+    complete?.({
+      errors: [],
+      timedOut: false,
+      preview: { id: "late-preview", rect: { x: 1, y: 1, width: 480, height: 640 } },
+    });
+    await rejected;
+    expect(acquire).not.toHaveBeenCalled();
+    expect(create).not.toHaveBeenCalled();
+    expect(send).toHaveBeenLastCalledWith(expect.any(Object), {
+      type: "closeVerification",
+      id: "late-preview",
+    });
+    expect(send.mock.calls[0]?.[2]).toBe(controller.signal);
+  });
+
+  it("does not persist a screenshot that finishes after HTML verification cancellation", async () => {
+    const database = new WebAssistDatabase(`verification-capture-cancel-${crypto.randomUUID()}`);
+    databases.push(database);
+    const controller = new AbortController();
+    const release = vi.fn();
+    const send = vi.fn<PageCommandSender>(async (_target, command) =>
+      command.type === "verifyCode"
+        ? {
+            errors: [],
+            timedOut: false,
+            preview: { id: "capture-preview", rect: { x: 1, y: 1, width: 480, height: 640 } },
+          }
+        : { closed: true },
+    );
+    const artifacts = new ArtifactService(database);
+    const create = vi.spyOn(artifacts, "create");
+    const registry = createRegistry(database, {
+      send,
+      artifacts,
+      cdp: {
+        acquire: vi.fn(async () => ({
+          release,
+          send: vi.fn(async () => {
+            controller.abort(new DOMException("Capture stopped", "AbortError"));
+            return { data: "cG5n" };
+          }),
+        })),
+        consoleLogs: vi.fn(() => []),
+      },
+    });
+    await expect(
+      execute(
+        registry,
+        "verify_html",
+        { html: "<main>Fixture</main>", visual: true },
+        createId("run"),
+        controller.signal,
+      ),
+    ).rejects.toThrow("Capture stopped");
+    expect(create).not.toHaveBeenCalled();
+    expect(release).toHaveBeenCalledOnce();
+    expect(send).toHaveBeenLastCalledWith(expect.any(Object), {
+      type: "closeVerification",
+      id: "capture-preview",
+    });
+  });
+
+  it.each(["verify_html", "verify_js"] as const)(
+    "does not start pre-cancelled %s",
+    async (name) => {
+      const database = new WebAssistDatabase(`verification-pre-cancel-${crypto.randomUUID()}`);
+      databases.push(database);
+      const send = vi.fn<PageCommandSender>();
+      const registry = createRegistry(database, { send });
+      const controller = new AbortController();
+      controller.abort(new DOMException("Already stopped", "AbortError"));
+      await expect(
+        execute(
+          registry,
+          name,
+          name === "verify_html" ? { html: "<main>Fixture</main>" } : { code: "void 0;" },
+          createId("run"),
+          controller.signal,
+        ),
+      ).rejects.toThrow("Already stopped");
+      expect(send).not.toHaveBeenCalled();
+    },
+  );
 
   it("runs search and sub-agent reads while refusing private fetch targets", async () => {
     const database = new WebAssistDatabase(`complete-tools-${crypto.randomUUID()}`);

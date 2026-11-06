@@ -504,20 +504,29 @@
       "domain": "search",
       "status": "mapped",
       "upstreamSymbols": [
-        "SearchMagnetSchema",
-        "search_magnet",
-        "magnetRows"
+        "parseSizeMB",
+        "fetchHtml",
+        "getU3c3Token",
+        "MAGNET_SITES",
+        "searchMagnetSite",
+        "waLog"
       ],
       "extensionPaths": [
-        "apps/extension/src/features/agent/research-tools.ts"
+        "apps/extension/src/features/agent/research-tools.ts",
+        "apps/extension/entrypoints/background.ts",
+        "apps/extension/src/features/server/client.ts"
       ],
       "testPaths": [
-        "apps/extension/src/features/agent/complete-tools.test.ts"
+        "apps/extension/src/features/agent/complete-tools.test.ts",
+        "apps/extension/src/features/agent/magnet-search-parity.test.ts",
+        "apps/extension/src/features/server/client.test.ts"
       ],
       "visualStates": [],
-      "serverLinks": [],
+      "serverLinks": [
+        "apps/server/src/fetch/fetch-gateway.ts"
+      ],
       "nativeUpgrade": null,
-      "reviewNotes": "扩展按用户选择的公开索引并发安全抓取、解析和限制候选数量；测试使用本地 fixture，实时索引可用性及内容差分未验收。"
+      "reviewNotes": "2026-11-06复核固定7ad6548的30103..30226完整124行及hash。新增差分执行原始区域，覆盖三站/单位/limit/空结果/整站及单详情失败/再次执行/并发/表格噪声/token来源/参数拒绝/取消与deadline；修复目标表外行混入、页面正文冒充token、取消后派发/成功回执。原生省略raw/href、未知sizeMB和空magnet；接纳单引号与安全编码token，相对URL按URL解析；取消向dispatcher传播，不转换部分成功。仍mapped：抓取依赖HTTP Server，完整真实工具到Server抓取链及当前网络重试/HTTP失败合同待专门验收；实时索引可用性未测。waLog仅为上游诊断标签构造器，无原生业务合同。详见docs/validation/region-acceptance-20261106.md"
     },
     {
       "file": "client",
@@ -592,13 +601,12 @@
         "verify_js"
       ],
       "extensionPaths": [
-        "apps/extension/src/features/agent/research-verification.ts",
         "apps/extension/src/features/agent/file-tools.ts",
         "apps/extension/src/content/sandbox-verifier.ts",
-        "apps/extension/src/content/executor.ts"
+        "apps/extension/src/content/executor.ts",
+        "apps/extension/src/features/artifacts/service.ts"
       ],
       "testPaths": [
-        "apps/extension/src/features/agent/research-verification.test.ts",
         "apps/extension/src/features/agent/complete-tools.test.ts",
         "apps/extension/e2e/sandbox-verification.spec.ts",
         "apps/extension/src/content/sandbox-verifier.test.ts"
@@ -606,7 +614,7 @@
       "visualStates": [],
       "serverLinks": [],
       "nativeUpgrade": null,
-      "reviewNotes": "0.78.16源块已变化，旧映射入口保留用于逐区复核；本轮新增合同/实现/验证见docs/alignment.md和qa.md。旧通过状态未继承，仍需完整行为/恢复/适用视觉差分。"
+      "reviewNotes": "2026-11-06复核固定7ad6548的34316..34430完整115行。移除误映射的研究引文核验文件；真实实现为file-tools与sandbox-verifier。修复HTML视觉acquire/capture/interpret错误丢既有报告、cleanup错误覆盖报告、取消后晚到preview/截图继续落盘；verifyCode传signal，artifact写入传signal，阶段间复核取消。定向注入失败/取消/恢复与隔离Chromium sandbox-verification验证见docs/validation/region-acceptance-20261106.md。保持unreviewed：完整HTML静态差分、send错误降级、长HTML/窄视口截图范围、内容端sandbox停止时立即销毁、导航/预览过期以及Promise拒绝等尚缺完整验收。 Claude复审补出的lease.release失败覆盖回执已另用故障注入先红后绿补修；生产PageCommandSender未实现RPC在途取消，保留为明确缺口。"
     },
     {
       "file": "client",
@@ -623,7 +631,20 @@
         "toolResultString",
         "toolResultForApi",
         "serializeToolResultForApi",
-        "TOOL_TIMEOUT_MS"
+        "TOOL_TIMEOUT_MS",
+        "formatFileSize",
+        "DOWNLOAD_INACTIVITY_TIMEOUT_MS",
+        "DOWNLOAD_MAX_RUNTIME_MS",
+        "TOOL_APPROVAL_TIMEOUT_MS",
+        "RUN_JS_TIMEOUT_MS",
+        "MODEL_PROCESSING_DEFAULT_TIMEOUT_SEC",
+        "MODEL_PROCESSING_MAX_TIMEOUT_SEC",
+        "MODEL_PROCESSING_CLEANUP_GRACE_MS",
+        "TOOL_SURFACES",
+        "TOOL_RISKS",
+        "TOOL_OUTPUT_TRUST",
+        "toolRegistry",
+        "normalizeServerToolMetadata"
       ],
       "extensionPaths": [
         "apps/extension/src/features/tools/dispatcher.ts",
@@ -632,7 +653,10 @@
         "apps/extension/src/features/artifacts/service.ts",
         "apps/extension/src/features/agent/file-system-tools.ts",
         "packages/agent-core/src/agent/tool-output.ts",
-        "packages/agent-core/src/agent/run-agent.ts"
+        "packages/agent-core/src/agent/run-agent.ts",
+        "apps/extension/src/features/artifacts/tool-result.ts",
+        "apps/extension/src/features/server/types.ts",
+        "apps/extension/src/features/server/client.ts"
       ],
       "testPaths": [
         "apps/extension/src/features/tools/dispatcher.test.ts",
@@ -641,12 +665,14 @@
         "apps/extension/src/features/agent/file-system-tools.test.ts",
         "apps/extension/src/features/agent/workflow.test.ts",
         "packages/agent-core/src/agent/tool-output.test.ts",
-        "packages/agent-core/src/agent/run-agent.test.ts"
+        "packages/agent-core/src/agent/run-agent.test.ts",
+        "apps/extension/src/features/artifacts/tool-result.test.ts",
+        "apps/extension/src/features/server/client.test.ts"
       ],
       "visualStates": [],
       "serverLinks": [],
       "nativeUpgrade": null,
-      "reviewNotes": "0.78.16源块已变化，旧映射入口保留用于逐区复核；本轮新增合同/实现/验证见docs/alignment.md和qa.md。旧通过状态未继承，仍需完整行为/恢复/适用视觉差分。"
+      "reviewNotes": "2026-11-06完整复核固定7ad6548的34431..34630共200行；补遗漏的文件大小格式、下载/审批/模型时限、枚举/注册表与Server元数据符号和实际路径。新增执行器已返回但normalizer挂起的deadline/abort回归，断言tool_result_delivery_interrupted、retryRecommended=false、late success不能改回执且执行器只调用一次。保持unreviewed：序列化/图像API与历史投影完整矩阵、下载活动型deadline与恢复、审批时限、Server协商原生差异仍待验收；不能以两个新用例提升整区。详见docs/validation/region-acceptance-20261106.md"
     },
     {
       "file": "client",
@@ -1042,10 +1068,11 @@
       "domain": "usage",
       "status": "mapped",
       "upstreamSymbols": [
-        "usage",
-        "inputTokens",
-        "outputTokens",
-        "totalTokens"
+        "fmtTokens",
+        "fmtLatency",
+        "recordAgentTurn",
+        "recordTurn",
+        "updateStatsBar"
       ],
       "extensionPaths": [
         "apps/extension/src/features/agent/workflow.ts",
@@ -1064,7 +1091,7 @@
       "visualStates": [],
       "serverLinks": [],
       "nativeUpgrade": null,
-      "reviewNotes": "用量从 Provider 回执归一化并持久化到 Run/会话，再按当前模型限制显示。新增 `usageCounters` 与上游 `recordAgentTurn` 直接对照：仅有的 token 项按已知值累计；total_tokens 缺失时仅在 input/output 都已知时求和；input 缺失时保留之前的 lastPromptTokens。6 组计量场景直接对照通过。该区的 UI 展示、计量供应商差异和完整上游行为测试仍未逐项审计。 2026-10-04：重新映射固定c2c8c47增量；具体功能回归见qa。仅表示源码与实现路径已复核，不宣称区域全部行为等价。"
+      "reviewNotes": "用量从 Provider 回执归一化并持久化到 Run/会话，再按当前模型限制显示。新增 `usageCounters` 与上游 `recordAgentTurn` 直接对照：仅有的 token 项按已知值累计；total_tokens 缺失时仅在 input/output 都已知时求和；input 缺失时保留之前的 lastPromptTokens。6 组计量场景直接对照通过。该区的 UI 展示、计量供应商差异和完整上游行为测试仍未逐项审计。 2026-10-04：重新映射固定c2c8c47增量；具体功能回归见qa。仅表示源码与实现路径已复核，不宣称区域全部行为等价。 2026-11-06逐行复核当前50526..50644：task-usage-parity仍固定旧0.76.8且只提取辅助函数；usage-counters虽读取当前recordAgentTurn，但校准被stub且task为空。二者不支持当前整区验收。优先补任务计量/校准/统计UI矩阵，以及取消后继续、pending重启恢复、收到usage后流失败和details焦点保持；保持mapped。详见docs/validation/region-acceptance-20261106.md"
     },
     {
       "file": "client",
