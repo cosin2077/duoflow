@@ -6546,6 +6546,11 @@ body,
   color: var(--wa-ink-soft);
   text-align: left;
 }
+.wa-extension-shell.is-chat .wa-conversation-empty-state:has(> .wa-provider-connect) {
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+}
 .wa-extension-shell.is-chat .wa-conversation-empty-state > strong:first-child {
   font-size: var(--wa-font-lg);
   line-height: 1.3;
