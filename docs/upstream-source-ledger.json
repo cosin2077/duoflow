@@ -642,7 +642,7 @@
       "endLine": 34630,
       "sourceSha256": "a47772a6d9b03776e1f603da3c50a008462e814e3bd9a764846a91c98aafdb67",
       "domain": "tool-runtime",
-      "status": "unreviewed",
+      "status": "native-upgrade-verified",
       "upstreamSymbols": [
         "serializeResult",
         "normalizeToolResult",
@@ -666,32 +666,55 @@
         "normalizeServerToolMetadata"
       ],
       "extensionPaths": [
+        "apps/extension/entrypoints/background.ts",
+        "apps/extension/src/features/agent/browser-runtime-tools.ts",
+        "apps/extension/src/features/agent/file-tools.ts",
         "apps/extension/src/features/tools/dispatcher.ts",
         "apps/extension/src/features/tools/registry.ts",
         "apps/extension/src/features/agent/workflow.ts",
         "apps/extension/src/features/artifacts/service.ts",
         "apps/extension/src/features/agent/file-system-tools.ts",
+        "apps/extension/src/features/agent/model-tools.ts",
+        "apps/extension/src/features/agent/model-processing.ts",
+        "apps/extension/src/features/agent/model-capabilities.ts",
+        "apps/extension/src/features/agent/multimodal-fallback.ts",
+        "apps/extension/src/features/agent/providers.ts",
+        "apps/extension/src/features/enhanced-control/tool.ts",
+        "apps/extension/src/features/enhanced-control/user-scripts.ts",
+        "apps/extension/src/features/artifacts/ArtifactView.tsx",
         "packages/agent-core/src/agent/tool-output.ts",
         "packages/agent-core/src/agent/run-agent.ts",
         "apps/extension/src/features/artifacts/tool-result.ts",
         "apps/extension/src/features/server/types.ts",
-        "apps/extension/src/features/server/client.ts"
+        "apps/extension/src/features/server/client.ts",
+        "apps/extension/src/features/agent/server-tools.ts",
+        "apps/extension/src/features/downloads/service.ts",
+        "apps/server/src/tools.ts"
       ],
       "testPaths": [
+        "apps/extension/src/features/agent/complete-tools.test.ts",
         "apps/extension/src/features/tools/dispatcher.test.ts",
         "apps/extension/src/features/tools/grants.test.ts",
         "apps/extension/src/features/artifacts/service.test.ts",
+        "apps/extension/src/features/artifacts/artifacts.test.tsx",
         "apps/extension/src/features/agent/file-system-tools.test.ts",
+        "apps/extension/src/features/agent/model-processing.test.ts",
+        "apps/extension/src/features/agent/runtime.test.ts",
         "apps/extension/src/features/agent/workflow.test.ts",
+        "apps/extension/src/features/enhanced-control/user-scripts.test.ts",
         "packages/agent-core/src/agent/tool-output.test.ts",
         "packages/agent-core/src/agent/run-agent.test.ts",
         "apps/extension/src/features/artifacts/tool-result.test.ts",
-        "apps/extension/src/features/server/client.test.ts"
+        "apps/extension/src/features/server/client.test.ts",
+        "apps/extension/src/features/agent/server-tools.test.ts",
+        "apps/extension/src/features/downloads/service.test.ts",
+        "apps/extension/e2e/result-timeout.spec.ts",
+        "apps/server/test/remote-control/http-integration.test.mjs"
       ],
       "visualStates": [],
       "serverLinks": [],
-      "nativeUpgrade": null,
-      "reviewNotes": "2026-11-06完整复核固定7ad6548的34431..34630共200行；补遗漏的文件大小格式、下载/审批/模型时限、枚举/注册表与Server元数据符号和实际路径。新增执行器已返回但normalizer挂起的deadline/abort回归，断言tool_result_delivery_interrupted、retryRecommended=false、late success不能改回执且执行器只调用一次。保持unreviewed：序列化/图像API与历史投影完整矩阵、下载活动型deadline与恢复、审批时限、Server协商原生差异仍待验收；不能以两个新用例提升整区。详见docs/validation/region-acceptance-20261106.md"
+      "nativeUpgrade": "原生UserScript把直接与brokered返回值统一JSON序列化并限制普通结果200,000字符（undefined转为字符串null、循环或BigInt序列化失败）；仅结构合法的asset/screenshot例外，观测UTF-8最多20MiB，导入图片原件最多15MiB，之后转成Artifact引用。上游保留原始字符串、对序列化异常回退String(value)，asset按20MiB字符限制。截图/文件通过Artifact和fileRef投影；WebP/AVIF按字节头识别。llm_process默认180秒、最大600秒，Dispatcher在Service期限后留2秒清理余量；run_js为180秒；审批超过上游120秒仍durable pause并可在Worker重载后恢复。download_file只允许不超过20MiB的响应、拒绝重定向，30秒请求阶段完成后交给chrome.downloads并返回accepted_by_chrome/completionUnknown；Chrome下载管理器跨Worker重载持有进度与终态，Agent不接收complete/interrupted，且不实现上游5分钟无进度/30分钟最大时限。Server元数据使用固定工具allowlist与风险/信任子集，缺失、非法或策略不匹配时fail-closed并出诊断；上游回退到保守默认值。原生main surface映射为agent，subagent/translation由运行上下文区分。",
+      "reviewNotes": "固定上游7ad6548完整200行；SHA-256=a47772a6d9b03776e1f603da3c50a008462e814e3bd9a764846a91c98aafdb67。早先Antigravity两轮确认四项原始缺陷修复及当前消息锚点/截图投影。最终增量复核由Paseo Antigravity默认Gemini 3.8 Flash High完成（agent 3ddd4420-6118-40bd-9343-eaf23c84a4d3，基于64654e5检查全部21个modified与3个untracked文件，只读git diff/show/status和源码审查；未运行测试、浏览器或网络），结论未发现可复现代码缺陷或安全绕过，确认慢速下载hook仅是测试fixture，不伪装产品能力。Paseo最终事件标记errored，但get_agent_activity保留其完整无问题结论。主线程行为证据：UserScript/tool-result/dispatcher定向85/85，complete-tools/download 89/89，ServerClient 15/15，extension typecheck，Biome 0 error，git diff --check，audit:upstream warnings为空；持续pnpm dev加载.output/chrome-mv3-dev的真实MV3 E2E 1/1通过24.5秒。E2E实际暂停Chrome下载、重载Worker后读取同一in_progress/paused记录、取消后manager变interrupted而Agent回执保持completionUnknown，并验证成功落盘、503在Chrome接管前失败且无下载项。原生异步交接与20MiB/重定向/30秒边界、Server metadata fail-closed、JSON结果协议差异均已明确记录；不得宣称Agent获得下载complete/interrupted通知。详见docs/validation/region-acceptance-20261106.md与docs/reviews/result-timeout-antigravity-20261106.md"
     },
     {
       "file": "client",

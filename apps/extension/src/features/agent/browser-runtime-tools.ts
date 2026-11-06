@@ -14,6 +14,7 @@ interface DownloadsApi {
     conflictAction: "uniquify" | "overwrite" | "prompt";
     saveAs: boolean;
   }): Promise<number>;
+  cancel?(downloadId: number): Promise<void>;
 }
 
 export interface BrowserRuntimeToolDependencies {
@@ -217,6 +218,7 @@ async function readBoundedBody(response: Response, signal: AbortSignal): Promise
     while (true) {
       signal.throwIfAborted();
       const { done, value } = await reader.read();
+      signal.throwIfAborted();
       if (done) break;
       total += value.byteLength;
       if (total > MAX_DOWNLOAD_BYTES) {
@@ -399,26 +401,25 @@ export function registerBrowserRuntimeTools(
           );
         }
         const signal = toolAbortSignal(context, 30_000);
-        const { response, url: finalUrl } = await fetchBrowserPublicUrl(
-          globalThis.fetch,
-          input.url,
-          {
-            credentials: "omit",
-            ...(normalizedHeaders === undefined
-              ? {}
-              : {
-                  headers: normalizedHeaders.headers,
-                  ...(normalizedHeaders.referrer === undefined
-                    ? {}
-                    : { referrer: normalizedHeaders.referrer }),
-                }),
-            signal,
-          },
-        );
+        const fetched = await fetchBrowserPublicUrl(globalThis.fetch, input.url, {
+          credentials: "omit",
+          ...(normalizedHeaders === undefined
+            ? {}
+            : {
+                headers: normalizedHeaders.headers,
+                ...(normalizedHeaders.referrer === undefined
+                  ? {}
+                  : { referrer: normalizedHeaders.referrer }),
+              }),
+          signal,
+        });
+        signal.throwIfAborted();
+        const { response, url: finalUrl } = fetched;
         if (!response.ok) {
           throw domainError("INTERNAL", `Download request failed with status ${response.status}`);
         }
         const bytes = await readBoundedBody(response, signal);
+        signal.throwIfAborted();
         const url = finalUrl.toString();
         let fallback: string;
         try {
@@ -430,6 +431,7 @@ export function registerBrowserRuntimeTools(
         }
         const filename = input.filename ?? (fallback.slice(0, 240) || "download");
         const downloadPath = input.path === undefined ? undefined : `${input.path}/${filename}`;
+        signal.throwIfAborted();
         const downloadId = await dependencies.downloads.download({
           url: `data:${responseMimeType(response)};base64,${encodeBase64(bytes)}`,
           filename: downloadPath ?? filename,
@@ -439,9 +441,16 @@ export function registerBrowserRuntimeTools(
         if (!Number.isInteger(downloadId)) {
           throw domainError("INTERNAL", "Chrome did not return a download identifier");
         }
+        if (signal.aborted) {
+          await dependencies.downloads.cancel?.(downloadId).catch(() => undefined);
+          signal.throwIfAborted();
+        }
         return {
           observation: JSON.stringify({
             downloadId,
+            status: "accepted_by_chrome",
+            accepted: true,
+            completionUnknown: true,
             url,
             filename,
             ...(normalizedHeaders === undefined ? {} : { headers: normalizedHeaders.output }),

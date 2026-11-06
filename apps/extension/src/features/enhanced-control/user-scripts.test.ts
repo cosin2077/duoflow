@@ -176,6 +176,124 @@ describe("UserScriptExecutor", () => {
     });
   });
 
+  it.each([
+    ["undefined", undefined, "null"],
+    ["null", null, "null"],
+    ["boolean", true, "true"],
+    ["number", 42, "42"],
+    ["non-finite number", Number.POSITIVE_INFINITY, "null"],
+    ["string", "hello", '"hello"'],
+    ["array", [1, "two"], '[1,"two"]'],
+    ["object", { ok: true }, '{"ok":true}'],
+  ] as const)("serializes a native page result returned as %s", async (_kind, value, expected) => {
+    const userScripts = api();
+    userScripts.execute = vi.fn(async () => [{ documentId: "doc_1", frameId: 0, result: value }]);
+    const executor = new UserScriptExecutor(userScripts, async () => ({
+      enabled: true,
+      acknowledgedAt: 10,
+    }));
+
+    await expect(
+      executor.execute({ world: "USER_SCRIPT", code: "document.title" }, context),
+    ).resolves.toEqual({ observation: expected });
+  });
+
+  it.each([
+    ["BigInt", () => BigInt(1)],
+    [
+      "circular object",
+      () => {
+        const value: { self?: unknown } = {};
+        value.self = value;
+        return value;
+      },
+    ],
+  ] as const)(
+    "returns a serialization error for %s instead of a stale result",
+    async (_kind, create) => {
+      const userScripts = api();
+      userScripts.execute = vi.fn(async () => [
+        { documentId: "doc_1", frameId: 0, result: create() },
+      ]);
+      const executor = new UserScriptExecutor(userScripts, async () => ({
+        enabled: true,
+        acknowledgedAt: 10,
+      }));
+
+      await expect(
+        executor.execute({ world: "USER_SCRIPT", code: "document.title" }, context),
+      ).rejects.toBeInstanceOf(TypeError);
+      expect(userScripts.execute).toHaveBeenCalledOnce();
+    },
+  );
+
+  it("enforces the result boundary while retaining the bounded image exception", async () => {
+    const userScripts = api();
+    const atLimit = "x".repeat(199_998);
+    const image = {
+      resultType: "asset",
+      kind: "image",
+      dataUrl: `data:image/png;base64,${"A".repeat(200_010)}`,
+    };
+    userScripts.execute = vi
+      .fn()
+      .mockResolvedValueOnce([{ documentId: "doc_1", frameId: 0, result: atLimit }])
+      .mockResolvedValueOnce([{ documentId: "doc_1", frameId: 0, result: "x".repeat(199_999) }])
+      .mockResolvedValueOnce([{ documentId: "doc_1", frameId: 0, result: image }]);
+    const executor = new UserScriptExecutor(userScripts, async () => ({
+      enabled: true,
+      acknowledgedAt: 10,
+    }));
+
+    const exactLimit = await executor.execute({ world: "USER_SCRIPT", code: "atLimit" }, context);
+    expect(exactLimit.observation).toHaveLength(200_000);
+    await expect(
+      executor.execute({ world: "USER_SCRIPT", code: "largeText" }, context),
+    ).rejects.toMatchObject({
+      code: "QUOTA_EXCEEDED",
+      message: expect.stringContaining("200000字符"),
+    });
+    await expect(
+      executor.execute({ world: "USER_SCRIPT", code: "largeImage" }, context),
+    ).resolves.toEqual({ observation: JSON.stringify(image) });
+    expect(userScripts.execute).toHaveBeenCalledTimes(3);
+  });
+
+  it("enforces the result boundary on brokered custom tool receipts", async () => {
+    const userScripts = api();
+    userScripts.execute = vi.fn(async () => [
+      { documentId: "doc_1", frameId: 0, result: undefined },
+    ]);
+    const executor = new UserScriptExecutor(userScripts, async () => ({
+      enabled: true,
+      acknowledgedAt: 10,
+    }));
+
+    await expect(
+      executor.execute(
+        {
+          world: "USER_SCRIPT",
+          worldId: "wa-custom-fixture",
+          messaging: true,
+          code: "void chrome.runtime.sendMessage({ type: 'fixture' })",
+        },
+        {
+          ...context,
+          target: {
+            ...context.target,
+            documentId: "web-assist-document-7",
+            chromeDocumentId: "chrome-document-7",
+          },
+        },
+        Promise.resolve({ observation: JSON.stringify("x".repeat(200_000)) }),
+      ),
+    ).rejects.toMatchObject({
+      code: "QUOTA_EXCEEDED",
+      message: expect.stringContaining("200000字符"),
+    });
+    expect(userScripts.resetWorldConfiguration).toHaveBeenCalledWith("wa-custom-fixture");
+  });
+
   it("opens messaging only in a temporary isolated user-script world", async () => {
     const userScripts = api();
     const executor = new UserScriptExecutor(userScripts, async () => ({
