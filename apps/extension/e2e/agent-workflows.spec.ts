@@ -1,4 +1,46 @@
-import { expect, test } from "./fixtures/extension";
+import { execFile } from "node:child_process";
+import { promisify } from "node:util";
+
+import { type ExtensionHarness, expect, test } from "./fixtures/extension";
+
+const execFileAsync = promisify(execFile);
+const guardScript = "/root/.codex/skills/computer-use-coordination/scripts/session_guard.py";
+const resource = "wa-region-acceptance-isolated-runner";
+
+async function reserve(extension: ExtensionHarness) {
+  const session = process.env.WA_REGION_ACCEPTANCE_SESSION;
+  if (!session) return async () => undefined;
+  const binding = await extension.computerBinding();
+  const common = ["--session", session];
+  await execFileAsync("python3", [
+    guardScript,
+    "bind",
+    resource,
+    ...common,
+    "--replace",
+    "--backend",
+    "playwright-dom-snapshot-e2e",
+    "--browser-pid",
+    String(binding.browserPid),
+    "--profile",
+    binding.profile,
+    "--target-id",
+    binding.targetId,
+  ]);
+  const check = () =>
+    execFileAsync("python3", [
+      guardScript,
+      "check",
+      resource,
+      ...common,
+      "--browser-pid",
+      String(binding.browserPid),
+      "--target-id",
+      binding.targetId,
+    ]);
+  await check();
+  return check;
+}
 
 async function openAgent(page: import("@playwright/test").Page): Promise<void> {
   await page.getByRole("button", { name: "打开 Web Assist" }).click();
@@ -165,7 +207,11 @@ test("sends bounded, accessible, redacted DOM snapshot state to the Provider", a
   extension,
   providerServer,
 }) => {
+  const check = await reserve(extension);
+  if (process.env.WA_REGION_ACCEPTANCE_SESSION)
+    expect(process.env.WEB_ASSIST_E2E_EXTENSION_PATH).toMatch(/chrome-mv3-dev$/u);
   await extension.page.goto(`${providerServer.primaryUrl}/basic`);
+  await check();
   await extension.page.evaluate(() => {
     document.body.insertAdjacentHTML(
       "beforeend",
@@ -187,6 +233,7 @@ test("sends bounded, accessible, redacted DOM snapshot state to the Provider", a
   await openAgent(extension.page);
   await send(extension.page, "DOM_SNAPSHOT_STATE");
   await expect(extension.page.getByText("快照语义已采集")).toBeVisible();
+  await check();
 
   const snapshots = providerServer.capturedPageSnapshots.map((content) => {
     const envelope =
