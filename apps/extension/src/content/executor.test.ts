@@ -23,6 +23,56 @@ describe("ContentPageExecutor", () => {
     localStorage.clear();
     sessionStorage.clear();
   });
+  it("destroys in-flight and retained verification sandboxes when the document executor closes", async () => {
+    vi.useFakeTimers();
+    try {
+      const activeExecutor = new ContentPageExecutor(document, "active-verification-doc");
+      const activeVerification = activeExecutor.execute({
+        type: "verifyCode",
+        kind: "javascript",
+        source: "void 0;",
+        timeout: 5_000,
+        visual: false,
+      });
+      expect(document.querySelector('iframe[sandbox="allow-scripts"]')).not.toBeNull();
+      activeExecutor.dispose();
+      await expect(activeVerification).rejects.toMatchObject({ code: "STALE_TARGET" });
+      expect(document.querySelector('iframe[sandbox="allow-scripts"]')).toBeNull();
+
+      const previewExecutor = new ContentPageExecutor(document, "preview-verification-doc");
+      const previewVerification = previewExecutor.execute({
+        type: "verifyCode",
+        kind: "html",
+        source: "<main>Preview fixture</main>",
+        timeout: 5_000,
+        visual: true,
+      });
+      const preview = document.querySelector<HTMLIFrameElement>('iframe[sandbox="allow-scripts"]');
+      if (!preview) throw new Error("Visual verification frame missing");
+      const channelMatch = preview.srcdoc.match(/const channel=([^;]+);/u);
+      if (!channelMatch?.[1]) throw new Error("Visual verification channel missing");
+      window.dispatchEvent(
+        new MessageEvent("message", {
+          source: preview.contentWindow,
+          data: { channel: JSON.parse(channelMatch[1]), type: "ready", message: "" },
+        }),
+      );
+      preview.dispatchEvent(new Event("load"));
+      await vi.advanceTimersByTimeAsync(800);
+      await expect(previewVerification).resolves.toMatchObject({
+        preview: { id: expect.any(String) },
+      });
+      expect(preview.isConnected).toBe(true);
+
+      previewExecutor.dispose();
+
+      expect(preview.isConnected).toBe(false);
+      expect(document.querySelector('iframe[sandbox="allow-scripts"]')).toBeNull();
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
   it("checks focused editable identity and refuses focus redirected to a sensitive field", async () => {
     document.body.innerHTML =
       '<input id="ordinary" aria-label="Ordinary"><input id="password" type="password">';

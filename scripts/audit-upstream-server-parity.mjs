@@ -40,12 +40,27 @@ const EXPECTED_NATIVE_UPGRADES = {
       "本地以有界候选路径替代单一 package.json 相对路径；OpenAPI contract test 验证 /health 和 OpenAPI 暴露的版本。",
   },
   "server/app": {
-    testPaths: ["apps/server/test/legacy/security.test.mjs"],
-    requiredLocalEvidence: ["drainRequestBody", "DRAIN_LIMIT_BYTES"],
+    testPaths: [
+      "apps/server/test/legacy/security.test.mjs",
+      "apps/server/test/fetch/fetch-client-abort.test.ts",
+    ],
+    requiredLocalEvidence: ["drainRequestBody", "DRAIN_LIMIT_BYTES", "options.fetchGateway"],
     nativeUpgrade:
-      "错误响应前排空未读完的请求体（上限 8 MiB），避免 bodyLimit 超限时 socket 被 RST，客户端只能拿到 fetch failed / EPIPE 而看不到 413。",
+      "错误响应前排空未读完的请求体（上限 8 MiB），避免 bodyLimit 超限时 socket 被 RST，客户端只能拿到 fetch failed / EPIPE 而看不到 413；允许测试在真实 HTTP/auth 路由内注入抓取传输以验证调用断连取消。",
     reviewNotes:
-      "Fastify 在 bodyLimit 触发后移除解析器监听并立即回包，此时客户端仍在写。security.test.mjs 断言超限上传必须收到干净 413 而非连接错误。",
+      "Fastify 在 bodyLimit 触发后移除解析器监听并立即回包，此时客户端仍在写。security.test.mjs 断言超限上传必须收到干净 413 而非连接错误。fetch-client-abort.test.ts 经真实回环 HTTP client close 验证取消进入 fetch gateway。",
+  },
+  "server/fetch/fetch-gateway": {
+    testPaths: [
+      "apps/server/test/fetch/fetch-gateway.test.ts",
+      "apps/server/test/fetch/fetch-client-abort.test.ts",
+      "apps/extension/src/features/server/magnet-fetch-http.test.ts",
+    ],
+    requiredLocalEvidence: ["readonly fetchOnce", "options.signal", "signal?.throwIfAborted()"],
+    nativeUpgrade:
+      "fetchOne/fetchBatch 接收可选 AbortSignal；DNS 等待与 Node HTTP(S) request 均可取消，并在 redirect 循环与失败回退前再次检查取消。fetchOnce 注入仅为确定性回归测试 seam。",
+    reviewNotes:
+      "生产请求仍固定公用 fetchHttpOnce；接口断连由 fetch-file-routes 的 reply close/request aborted 驱动 signal。真实路由断连用例与确定性网关用例覆盖取消和顺序。磁力适配器有效读取上限为200 KiB（Server cap），每次Server请求显式16s（共享Client默认8s），在Agent 20s总预算内容忍慢索引；Server UA为web-assist-server/版本。",
   },
   "server/remote-control/task-coordinator": {
     testPaths: ["apps/server/test/remote-control/task-coordinator.test.ts"],
@@ -105,10 +120,21 @@ const EXPECTED_NATIVE_UPGRADES = {
       "上游 read 固定从头读 MAX_BYTES 且 FileReadBodySchema 无分页参数，写读上限不对称造成事实上的数据丢失。file-workspace.test.ts 覆盖分页往返、跨分页多字节边界与参数越界。",
   },
   "server/http/routes/fetch-file-routes": {
-    testPaths: ["apps/server/test/files/file-workspace.test.ts"],
-    requiredLocalEvidence: ["request.body.offset", "request.body.length"],
-    nativeUpgrade: "fs/read 路由透传 offset/length 分页参数。",
-    reviewNotes: "分页语义由 file-workspace.read 实现并测试；路由只做参数透传。",
+    testPaths: [
+      "apps/server/test/files/file-workspace.test.ts",
+      "apps/server/test/fetch/fetch-client-abort.test.ts",
+    ],
+    requiredLocalEvidence: [
+      "request.body.offset",
+      "request.body.length",
+      "whileConnected",
+      'reply.raw.once("close"',
+      'request.raw.once("aborted"',
+    ],
+    nativeUpgrade:
+      "fs/read 路由透传 offset/length 分页参数；/fetch 与 /fetch-batch 将请求体断连传播为下游 AbortSignal，并清理断连监听。",
+    reviewNotes:
+      "分页语义由 file-workspace.read 实现并测试；fetch-client-abort.test.ts 使用真实 loopback HTTP socket 中断验证 onRequest disconnect 会取消抓取层；路由 signal 在成功和失败路径均移除监听。",
   },
   "server/http/routes/tts-routes": {
     testPaths: ["apps/server/test/tts/edge-tts-adapter.test.ts"],

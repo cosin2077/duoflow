@@ -6,6 +6,7 @@ import {
   type ToolDefinition,
 } from "@web-assist/contracts";
 import { createRpcClient } from "../../platform/messaging/client";
+import { chromePageVerification } from "../../platform/messaging/page-command-port";
 import type { WebAssistDatabase } from "../../platform/storage/database";
 import type { ArtifactService } from "../artifacts/service";
 import { bytesToBase64 } from "../backup/types";
@@ -426,10 +427,14 @@ export function createBrowserToolRegistry(
   return registry;
 }
 
-export const chromePageCommandSender: PageCommandSender = (target, command) =>
-  createRpcClient((request) =>
+export const chromePageCommandSender: PageCommandSender = (target, command, signal) => {
+  if (command.type === "verifyCode" || command.type === "scrollVerification")
+    return chromePageVerification(target, command, signal);
+  signal?.throwIfAborted();
+  return createRpcClient((request) =>
     chrome.tabs.sendMessage(target.tabId, request, { frameId: target.frameId }),
   ).call("page.execute", { documentId: target.documentId, command });
+};
 
 export async function cleanupPageModifications(
   send: PageCommandSender,

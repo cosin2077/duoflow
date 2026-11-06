@@ -91,6 +91,7 @@ export async function reconcileCreatedFileCall(
   };
 }
 const VERIFY_SOURCE_MAX_CHARS = 500_000;
+const MAX_VISUAL_SCREENSHOT_TILES = 256;
 const VerifyHtmlSchema = z
   .object({
     html: z.string().optional(),
@@ -130,6 +131,9 @@ const SandboxVerificationSchema = z
         rect: z
           .object({ x: z.number(), y: z.number(), width: z.number(), height: z.number() })
           .strict(),
+        contentWidth: z.number().int().min(1).max(16_384).optional(),
+        contentHeight: z.number().int().min(1).max(16_384).optional(),
+        contentTruncated: z.boolean().optional(),
       })
       .strict()
       .optional(),
@@ -162,6 +166,27 @@ function htmlVerification(source: string): {
       warnings.push(`${error.code} at ${error.startLine}:${error.startCol}`);
     },
   });
+  const textContent = (node: DefaultTreeAdapterMap["node"]): string => {
+    if (node.nodeName === "#text" && "value" in node) return node.value;
+    if ("childNodes" in node) return node.childNodes.map(textContent).join("");
+    return "";
+  };
+  const findParserError = (node: DefaultTreeAdapterMap["node"]): string | undefined => {
+    if ("tagName" in node && node.tagName === "parsererror")
+      return textContent(node).trim().slice(0, 300);
+    if ("childNodes" in node) {
+      for (const child of node.childNodes) {
+        const error = findParserError(child);
+        if (error !== undefined) return error;
+      }
+    }
+    return undefined;
+  };
+  const parserError = findParserError(document);
+  if (parserError !== undefined) {
+    // Match DOMParser's parsererror-element check before its empty-body and dependency checks.
+    return { valid: false, errors: [parserError], warnings: [], information: [] };
+  }
   const visibleTags = new Set(["img", "canvas", "svg", "video", "iframe", "embed", "object"]);
   let hasBody = false;
   let hasBodyText = false;
@@ -245,6 +270,112 @@ function decodeBase64(value: string): Uint8Array<ArrayBuffer> {
   const bytes = new Uint8Array(buffer);
   for (let index = 0; index < binary.length; index += 1) bytes[index] = binary.charCodeAt(index);
   return bytes;
+}
+
+async function captureSandboxScreenshot(
+  lease: Pick<CdpLease, "send">,
+  send: PageCommandSender,
+  target: PageTarget & { documentId: string },
+  preview: NonNullable<z.infer<typeof SandboxVerificationSchema>["preview"]>,
+  signal?: AbortSignal,
+): Promise<Blob> {
+  const contentWidth = Math.max(1, Math.floor(preview.contentWidth ?? preview.rect.width));
+  const contentHeight = Math.max(1, Math.floor(preview.contentHeight ?? preview.rect.height));
+  const outputScale = Math.min(1, Math.sqrt(8_000_000 / Math.max(1, contentWidth * contentHeight)));
+  const outputWidth = Math.max(1, Math.floor(contentWidth * outputScale));
+  const outputHeight = Math.max(1, Math.floor(contentHeight * outputScale));
+  const canvas = new OffscreenCanvas(outputWidth, outputHeight);
+  const context = canvas.getContext("2d");
+  if (!context) throw new Error("Screenshot canvas is unavailable");
+  const viewportWidth = Math.max(1, Math.floor(preview.rect.width));
+  const viewportHeight = Math.max(1, Math.floor(preview.rect.height));
+  const maxScrollLeft = Math.max(0, contentWidth - viewportWidth);
+  const maxScrollTop = Math.max(0, contentHeight - viewportHeight);
+  const tileCount =
+    Math.ceil(contentWidth / viewportWidth) * Math.ceil(contentHeight / viewportHeight);
+  if (tileCount > MAX_VISUAL_SCREENSHOT_TILES)
+    throw new Error("HTML screenshot exceeds the 256-segment capture limit");
+
+  for (let destinationTop = 0; destinationTop < contentHeight; destinationTop += viewportHeight) {
+    const height = Math.min(viewportHeight, contentHeight - destinationTop);
+    const scrollTop = Math.min(destinationTop, maxScrollTop);
+    for (
+      let destinationLeft = 0;
+      destinationLeft < contentWidth;
+      destinationLeft += viewportWidth
+    ) {
+      signal?.throwIfAborted();
+      const width = Math.min(viewportWidth, contentWidth - destinationLeft);
+      const scrollLeft = Math.min(destinationLeft, maxScrollLeft);
+      const position = z
+        .object({ left: z.number().finite(), top: z.number().finite() })
+        .parse(
+          await send(
+            target,
+            { type: "scrollVerification", id: preview.id, left: scrollLeft, top: scrollTop },
+            signal,
+          ),
+        );
+      signal?.throwIfAborted();
+      const sourceLeft = destinationLeft - position.left;
+      const sourceTop = destinationTop - position.top;
+      if (
+        sourceLeft < 0 ||
+        sourceTop < 0 ||
+        sourceLeft + width > viewportWidth + 1 ||
+        sourceTop + height > viewportHeight + 1
+      ) {
+        throw new Error("HTML screenshot scroll did not reach the requested region");
+      }
+      const screenshot = ScreenshotResultSchema.parse(
+        await lease.send("Page.captureScreenshot", {
+          format: "png",
+          captureBeyondViewport: false,
+          clip: {
+            x: preview.rect.x,
+            y: preview.rect.y,
+            width: viewportWidth,
+            height: viewportHeight,
+            scale: 1,
+          },
+        }),
+      );
+      signal?.throwIfAborted();
+      const bitmap = await createImageBitmap(
+        new Blob([decodeBase64(screenshot.data)], { type: "image/png" }),
+      );
+      const pixelScaleX = bitmap.width / viewportWidth;
+      const pixelScaleY = bitmap.height / viewportHeight;
+      const sourceX = Math.floor(sourceLeft * pixelScaleX);
+      const sourceY = Math.floor(sourceTop * pixelScaleY);
+      const sourceRight = Math.min(bitmap.width, Math.ceil((sourceLeft + width) * pixelScaleX));
+      const sourceBottom = Math.min(bitmap.height, Math.ceil((sourceTop + height) * pixelScaleY));
+      const destinationX = Math.round(destinationLeft * outputScale);
+      const destinationY = Math.round(destinationTop * outputScale);
+      const destinationRight =
+        destinationLeft + width >= contentWidth
+          ? outputWidth
+          : Math.round((destinationLeft + width) * outputScale);
+      const destinationBottom =
+        destinationTop + height >= contentHeight
+          ? outputHeight
+          : Math.round((destinationTop + height) * outputScale);
+      context.drawImage(
+        bitmap,
+        sourceX,
+        sourceY,
+        Math.max(1, sourceRight - sourceX),
+        Math.max(1, sourceBottom - sourceY),
+        destinationX,
+        destinationY,
+        Math.max(1, destinationRight - destinationX),
+        Math.max(1, destinationBottom - destinationY),
+      );
+      bitmap.close();
+    }
+  }
+  signal?.throwIfAborted();
+  return canvas.convertToBlob({ type: "image/png" });
 }
 
 function fileMimeType(name: string): string {
@@ -473,8 +604,11 @@ export function registerFileTools(
         const inputError = verificationInputError(source, "html");
         if (inputError !== undefined) return verificationInputFailure(inputError);
         const staticResult = htmlVerification(source);
-        const runtimeResult = staticResult.valid
-          ? SandboxVerificationSchema.parse(
+        let runtimeResult: z.infer<typeof SandboxVerificationSchema> | undefined;
+        let sandboxFailure: string | undefined;
+        if (staticResult.valid) {
+          try {
+            runtimeResult = SandboxVerificationSchema.parse(
               await send(
                 requireTarget(context.target),
                 {
@@ -488,8 +622,13 @@ export function registerFileTools(
                 },
                 context.signal,
               ),
-            )
-          : undefined;
+            );
+          } catch (error) {
+            context.signal?.throwIfAborted();
+            if (error instanceof Error && error.name === "AbortError") throw error;
+            sandboxFailure = (error instanceof Error ? error.message : String(error)).slice(0, 500);
+          }
+        }
         const runtimeErrors =
           runtimeResult?.errors
             .filter(({ severity }) => severity === "error")
@@ -500,9 +639,12 @@ export function registerFileTools(
             .map(({ message }) => message) ?? [];
         const errors = [
           ...staticResult.errors,
+          ...(sandboxFailure === undefined
+            ? []
+            : [`Sandbox verification failed: ${sandboxFailure}`]),
           ...runtimeErrors,
           ...(runtimeResult?.timedOut ? ["Sandbox verification timed out"] : []),
-          ...(input.visual && runtimeResult?.preview === undefined
+          ...(input.visual && sandboxFailure === undefined && runtimeResult?.preview === undefined
             ? ["Visual preview was not created"]
             : []),
         ];
@@ -517,15 +659,14 @@ export function registerFileTools(
             context.signal?.throwIfAborted();
             lease = await dependencies.cdp.acquire(target.tabId);
             context.signal?.throwIfAborted();
-            const screenshot = ScreenshotResultSchema.parse(
-              await lease.send("Page.captureScreenshot", {
-                format: "png",
-                captureBeyondViewport: false,
-                clip: { ...runtimeResult.preview.rect, scale: 1 },
-              }),
+            const blob = await captureSandboxScreenshot(
+              lease,
+              send,
+              target,
+              runtimeResult.preview,
+              context.signal,
             );
             context.signal?.throwIfAborted();
-            const blob = new Blob([decodeBase64(screenshot.data)], { type: "image/png" });
             visualArtifact = await artifacts.create(
               {
                 kind: "screenshot",
@@ -571,7 +712,13 @@ export function registerFileTools(
           observation: JSON.stringify({
             valid: errors.length === 0,
             errors,
-            warnings: [...staticResult.warnings, ...runtimeWarnings],
+            warnings: [
+              ...staticResult.warnings,
+              ...runtimeWarnings,
+              ...(runtimeResult?.preview?.contentTruncated
+                ? ["Visual screenshot content exceeded the 16384px per-dimension limit"]
+                : []),
+            ],
             ...(staticResult.information.length === 0
               ? {}
               : { information: staticResult.information }),
@@ -608,8 +755,11 @@ export function registerFileTools(
         const inputError = verificationInputError(source, "code");
         if (inputError !== undefined) return verificationInputFailure(inputError);
         const staticResult = jsVerification(source);
-        const runtime = staticResult.valid
-          ? SandboxVerificationSchema.parse(
+        let runtime: z.infer<typeof SandboxVerificationSchema> | undefined;
+        let sandboxFailure: string | undefined;
+        if (staticResult.valid) {
+          try {
+            runtime = SandboxVerificationSchema.parse(
               await send(
                 requireTarget(context.target),
                 {
@@ -621,11 +771,19 @@ export function registerFileTools(
                 },
                 context.signal,
               ),
-            )
-          : undefined;
+            );
+          } catch (error) {
+            context.signal?.throwIfAborted();
+            if (error instanceof Error && error.name === "AbortError") throw error;
+            sandboxFailure = (error instanceof Error ? error.message : String(error)).slice(0, 500);
+          }
+        }
         context.signal?.throwIfAborted();
         const errors = [
           ...staticResult.errors,
+          ...(sandboxFailure === undefined
+            ? []
+            : [`Sandbox verification failed: ${sandboxFailure}`]),
           ...(runtime?.errors
             .filter(({ severity }) => severity === "error")
             .map(({ message }) => message) ?? []),

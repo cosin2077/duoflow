@@ -18,6 +18,7 @@ export interface ResolvedAddress {
 
 export interface FetchOnceOptions {
   readonly resolveAddresses?: (hostname: string) => Promise<readonly ResolvedAddress[]>;
+  readonly signal?: AbortSignal;
 }
 
 export interface HttpFetchResult {
@@ -139,17 +140,27 @@ function timeoutError(): Error {
   return error;
 }
 
-async function withinDeadline<T>(promise: Promise<T>, deadline: number): Promise<T> {
+async function withinDeadline<T>(
+  promise: Promise<T>,
+  deadline: number,
+  signal?: AbortSignal,
+): Promise<T> {
+  signal?.throwIfAborted();
   let timer: NodeJS.Timeout | undefined;
+  let abort: (() => void) | undefined;
   try {
     return await Promise.race([
       promise,
       new Promise<never>((_resolve, reject) => {
         timer = setTimeout(() => reject(timeoutError()), Math.max(1, deadline - Date.now()));
+        abort = () => reject(signal?.reason ?? new Error("抓取已取消"));
+        signal?.addEventListener("abort", abort, { once: true });
+        if (signal?.aborted) abort();
       }),
     ]);
   } finally {
     if (timer) clearTimeout(timer);
+    if (abort) signal?.removeEventListener("abort", abort);
   }
 }
 
@@ -159,6 +170,7 @@ export async function fetchHttpOnce(
   deadline: number,
   options: FetchOnceOptions = {},
 ): Promise<HttpFetchResult> {
+  options.signal?.throwIfAborted();
   const parsed = new URL(target);
   if (parsed.protocol !== "http:" && parsed.protocol !== "https:")
     throw new Error("仅支持 http/https URL");
@@ -166,7 +178,9 @@ export async function fetchHttpOnce(
   const addresses = await withinDeadline(
     (options.resolveAddresses ?? resolvePublicAddresses)(parsed.hostname),
     deadline,
+    options.signal,
   );
+  options.signal?.throwIfAborted();
   const selected = addresses[0];
   if (!selected) throw new Error("DNS 未返回地址");
   const transport = parsed.protocol === "https:" ? https : http;
@@ -189,6 +203,7 @@ export async function fetchHttpOnce(
       parsed,
       {
         method: "GET",
+        ...(options.signal ? { signal: options.signal } : {}),
         headers: { "user-agent": `web-assist-server/${SERVER_VERSION}` },
         lookup(_hostname, lookupOptions, callback) {
           if (lookupOptions?.all) callback(null, [...addresses]);
@@ -262,7 +277,10 @@ export type FetchResult =
   | { ok: false; error: string };
 
 export class FetchGateway {
-  async fetchOne(url: unknown, maxBytes?: unknown): Promise<FetchResult> {
+  constructor(private readonly fetchOnce: typeof fetchHttpOnce = fetchHttpOnce) {}
+
+  async fetchOne(url: unknown, maxBytes?: unknown, signal?: AbortSignal): Promise<FetchResult> {
+    signal?.throwIfAborted();
     if (!/^https?:\/\//i.test(String(url ?? "")))
       return { ok: false, error: "仅支持 http/https URL" };
     const cap = Math.min(
@@ -273,7 +291,8 @@ export class FetchGateway {
     try {
       let target = String(url);
       for (let redirects = 0; redirects <= FETCH_MAX_REDIRECTS; redirects += 1) {
-        const result = await fetchHttpOnce(target, cap, deadline);
+        const result = await this.fetchOnce(target, cap, deadline, signal ? { signal } : {});
+        signal?.throwIfAborted();
         if (result.redirect) {
           if (redirects === FETCH_MAX_REDIRECTS)
             throw new Error(`重定向超过 ${FETCH_MAX_REDIRECTS} 次`);
@@ -296,6 +315,7 @@ export class FetchGateway {
         };
       }
     } catch (error) {
+      signal?.throwIfAborted();
       return {
         ok: false,
         error: `抓取失败: ${error instanceof Error && error.name === "AbortError" ? `超时(${FETCH_TIMEOUT_MS / 1000}s)` : errorMessage(error)}`,
@@ -307,6 +327,7 @@ export class FetchGateway {
   async fetchBatch(
     urls: unknown,
     maxBytes?: unknown,
+    signal?: AbortSignal,
   ): Promise<{ ok: true; count: number; results: Array<FetchResult & { url: string }> }> {
     const list = Array.isArray(urls)
       ? urls
@@ -318,10 +339,12 @@ export class FetchGateway {
     let cursor = 0;
     const worker = async (): Promise<void> => {
       while (cursor < list.length) {
+        signal?.throwIfAborted();
         const index = cursor;
         cursor += 1;
         const url = list[index];
-        if (url !== undefined) results[index] = { url, ...(await this.fetchOne(url, maxBytes)) };
+        if (url !== undefined)
+          results[index] = { url, ...(await this.fetchOne(url, maxBytes, signal)) };
       }
     };
     await Promise.all(Array.from({ length: Math.min(BATCH_CONCURRENCY, list.length) }, worker));

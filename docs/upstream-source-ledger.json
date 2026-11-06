@@ -502,7 +502,7 @@
       "endLine": 30226,
       "sourceSha256": "7907bf56e27bc6dee13c94d8d5609f7dd2e84e4ebc7bf20308307ae00486dd83",
       "domain": "search",
-      "status": "mapped",
+      "status": "native-upgrade-verified",
       "upstreamSymbols": [
         "parseSizeMB",
         "fetchHtml",
@@ -513,20 +513,30 @@
       ],
       "extensionPaths": [
         "apps/extension/src/features/agent/research-tools.ts",
+        "apps/extension/src/features/server/magnet-fetch.ts",
         "apps/extension/entrypoints/background.ts",
-        "apps/extension/src/features/server/client.ts"
+        "apps/extension/src/features/server/client.ts",
+        "apps/server/src/fetch/fetch-gateway.ts",
+        "apps/server/src/http/routes/fetch-file-routes.ts"
       ],
       "testPaths": [
         "apps/extension/src/features/agent/complete-tools.test.ts",
         "apps/extension/src/features/agent/magnet-search-parity.test.ts",
-        "apps/extension/src/features/server/client.test.ts"
+        "apps/extension/src/features/server/magnet-fetch.test.ts",
+        "apps/extension/src/features/server/magnet-fetch-http.test.ts",
+        "apps/extension/e2e/magnet-acceptance.spec.ts",
+        "apps/server/test/fetch/fetch-gateway.test.ts",
+        "apps/server/test/security/fetch-security.test.ts",
+        "apps/server/test/security/fetch-redirect.test.ts",
+        "apps/server/test/fetch/fetch-client-abort.test.ts"
       ],
       "visualStates": [],
       "serverLinks": [
-        "apps/server/src/fetch/fetch-gateway.ts"
+        "server/fetch-gateway",
+        "server/http/routes/fetch-file-routes"
       ],
-      "nativeUpgrade": null,
-      "reviewNotes": "2026-11-06复核固定7ad6548的30103..30226完整124行及hash。新增差分执行原始区域，覆盖三站/单位/limit/空结果/整站及单详情失败/再次执行/并发/表格噪声/token来源/参数拒绝/取消与deadline；修复目标表外行混入、页面正文冒充token、取消后派发/成功回执。原生省略raw/href、未知sizeMB和空magnet；接纳单引号与安全编码token，相对URL按URL解析；取消向dispatcher传播，不转换部分成功。仍mapped：抓取依赖HTTP Server，完整真实工具到Server抓取链及当前网络重试/HTTP失败合同待专门验收；实时索引可用性未测。waLog仅为上游诊断标签构造器，无原生业务合同。详见docs/validation/region-acceptance-20261106.md"
+      "nativeUpgrade": "抓取经可配置Server执行逐跳DNS/IP校验；连接断开传递AbortSignal并关闭Node HTTP(S)请求。使用受控扩展名接收合成索引HTML验证真实Server/Auth/路由/抓取Gateway，不覆盖公网站点可用性。",
+      "reviewNotes": "固定7ad6548完整30103..30226共124行，SHA-256=7907bf56e27bc6dee13c94d8d5609f7dd2e84e4ebc7bf20308307ae00486dd83。完整VM oracle在三索引上比较候选、大小单位、limit、空表、表外广告、token脚本来源、站点/详情失败、并发顺序和重试调用。实际扩展entrypoint接settings与ServerClient；adapter复核status/truncated，HTTP只对传输错误有限重试，认证、SSRF、HTTP失败不重试。真实Server HTTP与本地受控索引端到端通过正确/错误token、200/502/截断、重定向至私网拒绝、传输断开关闭底层慢请求及再次调用恢复。dev端到端加载pnpm dev输出.chrome-mv3-dev，跑三站查询、失败后恢复和截图。复审：Claude确认该124行可native-upgrade-verified。差异/边界：公开站点不保证当前可用或TLS/UA兼容；Server强制文本抓取cap=200KiB（扩展请求2MiB但服务端取小），每跳timeout 16s、工具总预算20s，传输失败重试1s/2s、HTTP/Auth/SSRF结果不重试，Server自有UA；u3c3允许单引号token并URI编码；native不回传raw/href，size无效和空magnet省略；waLog仅源标签构造器。"
     },
     {
       "file": "client",
@@ -595,7 +605,7 @@
       "endLine": 34430,
       "sourceSha256": "d5e54a6bd5afc5ecfa2b3798b93da592db8d6b87c89b7cd0137a7d3f7189f58c",
       "domain": "verification",
-      "status": "unreviewed",
+      "status": "native-upgrade-verified",
       "upstreamSymbols": [
         "verify_html",
         "verify_js"
@@ -604,17 +614,26 @@
         "apps/extension/src/features/agent/file-tools.ts",
         "apps/extension/src/content/sandbox-verifier.ts",
         "apps/extension/src/content/executor.ts",
-        "apps/extension/src/features/artifacts/service.ts"
+        "apps/extension/src/features/artifacts/service.ts",
+        "apps/extension/entrypoints/background.ts",
+        "apps/extension/src/features/page-control/cdp/trusted-input.ts"
       ],
       "testPaths": [
         "apps/extension/src/features/agent/complete-tools.test.ts",
         "apps/extension/e2e/sandbox-verification.spec.ts",
-        "apps/extension/src/content/sandbox-verifier.test.ts"
+        "apps/extension/src/content/sandbox-verifier.test.ts",
+        "apps/extension/src/features/page-control/cdp/trusted-input.test.ts",
+        "apps/extension/src/platform/messaging/page-command-port.test.ts",
+        "apps/extension/e2e/verification-cancel.spec.ts"
       ],
-      "visualStates": [],
+      "visualStates": [
+        "9000px HTML smooth/snap with a short viewport and same-layer overlay; bottom color and output area asserted",
+        "700x600 two-dimensional tile capture; all four quadrant pixels asserted",
+        "Per-dimension 16384px truncation and 256-tile visual failure preserve the report"
+      ],
       "serverLinks": [],
-      "nativeUpgrade": null,
-      "reviewNotes": "2026-11-06复核固定7ad6548的34316..34430完整115行。移除误映射的研究引文核验文件；真实实现为file-tools与sandbox-verifier。修复HTML视觉acquire/capture/interpret错误丢既有报告、cleanup错误覆盖报告、取消后晚到preview/截图继续落盘；verifyCode传signal，artifact写入传signal，阶段间复核取消。定向注入失败/取消/恢复与隔离Chromium sandbox-verification验证见docs/validation/region-acceptance-20261106.md。保持unreviewed：完整HTML静态差分、send错误降级、长HTML/窄视口截图范围、内容端sandbox停止时立即销毁、导航/预览过期以及Promise拒绝等尚缺完整验收。 Claude复审补出的lease.release失败覆盖回执已另用故障注入先红后绿补修；生产PageCommandSender未实现RPC在途取消，保留为明确缺口。"
+      "nativeUpgrade": "HTML静态解析复刻DOMParser parsererror元素失败语义，并额外报告parse5恢复警告及javascript: URL安全错误。视觉采用分段PNG Artifact；production滚动命令取消贯通隔离iframe，禁用smooth/snap并用实际scrollX/Y裁剪拼接。限制单边16384px、面积8M像素、256段；不设PNG编码字节上限。",
+      "reviewNotes": "固定7ad6548完整34316..34430共115行，SHA-256=d5e54a6bd5afc5ecfa2b3798b93da592db8d6b87c89b7cd0137a7d3f7189f58c。覆盖verify_html/verify_js输入限制、静态检查、隔离运行及runtime/Promise/resource错误、视觉Artifact、失败降级、取消、deadline、cleanup与恢复。定向4文件121/121通过、extension typecheck、Biome；pnpm dev加载本worktree .output/chrome-mv3-dev的development-build/sandbox/cancel E2E 12/12通过。独立复核者 /root/verification_capture_review 两轮只读源码与断言审查：初轮指出production sender取消未接通及smooth/snap拼接偏移问题，主线程修复；复查parsererror语义后确认无新增代码阻断。该复核未运行测试或浏览器，运行证据归主线程。Paseo Claude增量复核尝试因API 403/IP临时封禁未完成，不计为通过。差异/边界：静态解析用parse5，额外warnings/安全规则如实记录；原生分段PNG与上游JPEG data URL和thumbnail/HD投影不同，无独立编码字节上限，动态页面多段截图非原子帧。详细证据见docs/validation/region-acceptance-20261106.md与docs/reviews/verification-tools-review-20261106.md。"
     },
     {
       "file": "client",
@@ -1609,7 +1628,7 @@
       "endLine": 313,
       "sourceSha256": "e9a83a1f5377d191e22ea3f277e06acd13eadd0806a3ac230fc3f66600d27775",
       "domain": "server-fetch",
-      "status": "source-verified",
+      "status": "native-upgrade-verified",
       "upstreamSymbols": [
         "FetchGateway",
         "FetchOnceOptions",
@@ -1621,15 +1640,23 @@
         "resolvePublicAddresses"
       ],
       "extensionPaths": [
-        "apps/server/src/fetch/fetch-gateway.ts"
+        "apps/server/src/fetch/fetch-gateway.ts",
+        "apps/server/src/http/routes/fetch-file-routes.ts",
+        "apps/server/src/app.ts",
+        "apps/extension/src/features/server/magnet-fetch.ts"
       ],
       "testPaths": [
-        "scripts/audit-upstream-server-parity.test.mjs"
+        "scripts/audit-upstream-server-parity.test.mjs",
+        "apps/server/test/fetch/fetch-gateway.test.ts",
+        "apps/server/test/fetch/fetch-client-abort.test.ts",
+        "apps/server/test/security/fetch-security.test.ts",
+        "apps/server/test/security/fetch-redirect.test.ts",
+        "apps/extension/src/features/server/magnet-fetch-http.test.ts"
       ],
       "visualStates": [],
       "serverLinks": [],
-      "nativeUpgrade": null,
-      "reviewNotes": "同一 TypeScript 编译器转译后的 JavaScript AST 与当前上游相同；专用审计测试锁定此证据。源码一致不代表生产配置、跨进程互操作或真实 OAuth 已验收。"
+      "nativeUpgrade": "fetchOne/fetchBatch接受AbortSignal；DNS deadline等待可提前取消，Node HTTP(S) request通过signal销毁，redirect前与catch返回前检查取消。Fastify /fetch和/fetch-batch监听reply close及request aborted并向gateway传signal。注入fetchOnce仅作为可控测试seam，生产默认仍用fetchHttpOnce。",
+      "reviewNotes": "Server AST相对上游的受审差异由scripts/audit-upstream-server-parity锁定；本轮附加差异是传输取消和fetchOnce测试注入。fetch-client-abort.test.ts经真实loopback HTTP socket断开验证route AbortSignal；网关/SSRF/redirect测试与扩展磁力Server集成通过。该验收覆盖Server模块完整313行及固定来源差异，不宣称公网服务部署或索引可用性。"
     },
     {
       "file": "server/files/file-workspace",

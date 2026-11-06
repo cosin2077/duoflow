@@ -54,7 +54,12 @@ import { PageContentService } from "./page-content";
 import { PageModificationRegistry, type RunUiTool } from "./page-modifications";
 import { resolveUserPasswordTarget } from "./password-target";
 import { isSensitiveField } from "./redaction";
-import { closeSandboxVerification, verifyInSandbox } from "./sandbox-verifier";
+import {
+  closeAllSandboxVerifications,
+  closeSandboxVerification,
+  scrollSandboxVerification,
+  verifyInSandbox,
+} from "./sandbox-verifier";
 import { createSkillRecordingController, type SkillRecordingController } from "./skill-recording";
 
 interface ClickOutcome {
@@ -562,6 +567,7 @@ export class ContentPageExecutor {
   dispose(): void {
     this.releasePageUi();
     this.lifetime.abort(new PageControlError("STALE_TARGET", "页面执行器已关闭"));
+    closeAllSandboxVerifications(this.document);
     this.pageAutomation?.dispose("executor_dispose");
     this.lifecycleHooks?.dispose("executor_dispose");
     this.mouseActivity.dispose();
@@ -788,7 +794,7 @@ export class ContentPageExecutor {
     }
   }
 
-  async execute(input: unknown): Promise<unknown> {
+  async execute(input: unknown, signal?: AbortSignal): Promise<unknown> {
     const command = PageCommandSchema.parse(input);
     if (["snapshot", "getPageText", "getPageHtml", "resolveText"].includes(command.type)) {
       await waitForDocumentReady(this.document, this.lifetime.signal);
@@ -1408,6 +1414,7 @@ export class ContentPageExecutor {
         });
       case "verifyCode":
         return verifyInSandbox(this.document, {
+          signal: signal ? AbortSignal.any([signal, this.lifetime.signal]) : this.lifetime.signal,
           kind: command.kind,
           source: command.source,
           timeout: command.timeout,
@@ -1417,6 +1424,14 @@ export class ContentPageExecutor {
         });
       case "closeVerification":
         return { closed: closeSandboxVerification(this.document, command.id) };
+      case "scrollVerification":
+        return scrollSandboxVerification(
+          this.document,
+          command.id,
+          command.left,
+          command.top,
+          signal ? AbortSignal.any([signal, this.lifetime.signal]) : this.lifetime.signal,
+        ).then(({ left, top }) => ({ scrolled: true, left, top }));
       case "managePageAutomations":
         return (
           this.pageAutomation?.manage(command.command as PageAutomationCommand, {

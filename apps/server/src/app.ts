@@ -61,6 +61,8 @@ export interface BuildAppOptions {
   readonly vpsSandboxCommand?: string | false;
   /** 测试注入：覆盖按配置自动构建的托管 Drive OAuth broker。 */
   readonly driveAuthBroker?: DriveAuthBrokerLike;
+  /** Allows an isolated transport while exercising the real HTTP/auth/fetch pipeline. */
+  readonly fetchGateway?: FetchGateway;
 }
 
 function object(value: unknown): JsonObject {
@@ -143,7 +145,7 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
   await registerOpenApiGenerator(app);
   const authConfig = loadAuthConfig(config);
   const authenticator = createAuthenticator(authConfig);
-  const fetchGateway = new FetchGateway();
+  const fetchGateway = options.fetchGateway ?? new FetchGateway();
   const tts = new EdgeTtsAdapter();
   const vpsJudge =
     options.vpsJudge ??

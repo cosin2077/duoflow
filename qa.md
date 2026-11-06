@@ -1,10 +1,23 @@
 # 当前验证记录
 
+## 2026-11-06 逐区续进：magnet-search、verification-tools 与 dev 实际扩展
+
+磁力搜索124行整区已标native-upgrade-verified。固定上游parity + `magnet-fetch` adapter单测 + 本地真实Server HTTP/Auth/SSRF + dev真实扩展E2E。Server断连信号可贯穿到Node HTTP请求；HTTP状态/截断正确分类；仅传输失败有限重试。
+
+- Extension定向：238项通过；加入 verify sandbox取消unit和Port请求确认/断开生命周期。
+- Server定向：11项既有fetch/auth/security测试 + 1项真实HTTP route abort；typecheck通过。
+- Browser：通过 `pnpm dev` 运行，加载并核验worktree `.output/chrome-mv3-dev`（不是生产output）。dev构建识别1/1，磁力Server全链E2E 1/1，sandbox abort后移除1/1，sandbox成功/错误/CSP/清理5/5。
+- 公网真实索引HTML和成功率未验；受控索引传输不代表公网SLA。单跳16s timeout、Server 200KiB上限与原生UA记入区域review。
+
+verification-tools整区验收通过：production滚动命令取消信号接通；隔离iframe强制即时滚动、禁用snap并回传真实位置，截图按回执坐标拼接。Extension定向121/121，typecheck与Biome通过；`pnpm dev` 加载 `.output/chrome-mv3-dev` 后，development-build、sandbox与取消场景12/12通过，覆盖长页smooth/snap、覆盖层、2D四角像素、Promise拒绝、parsererror和滚动等待中断。单边限制16384px、面积8M、最多256段；超段保留报告并返回visualError。PNG无独立编码字节上限、静态parse5与上游DOMParser/JPEG有明示原生差异，详见验收记录。
+
+当前Client 42 unreviewed + 9 mapped = 51个未完成；Server Logo另1个，机器账本合计52。之后仍依照[续进队列](docs/validation/region-acceptance-20261106.md)逐区完成。
+
 ## 2026-11-06 逐区行为与失败恢复验收第一批
 
-逐行复核固定上游7ad6548的magnet-search、verification-tools、result-timeout、usage共558行。复现并修复磁力搜索表格/token来源与取消问题，以及HTML视觉失败降级和取消后副作用；补结果normalizer中断回归。4文件162项定向测试、extension typecheck/MV3 build、68项脚本测试和上游对齐审计通过。隔离Chromium的sandbox验证5/5通过，另为成功现场截图补跑1/1；不是用户Chrome、真实Provider或整区视觉验收。
+逐行复核固定上游7ad6548的magnet-search、verification-tools、result-timeout、usage共558行。磁力和verification-tools已按记录的原生边界完成并独立复核；result-timeout、usage仍未关闭。早前4文件162项定向、extension typecheck/MV3 build、68项脚本测试和上游对齐审计通过；verification-tools最终增量另跑121项与dev E2E 12/12。隔离Chromium结果不是用户Chrome登录态或真实Provider验收。
 
-候选与原始基线的SidePanelChat文件独立复跑均62/62；原完整批次一项即时查询在草稿加载前失败，改为等待同条件目标按钮后，最终完整扩展回归323文件、3529/3529通过。staged凭据审计通过；命令、原始失败及截图见[完整验收记录](docs/validation/region-acceptance-20261106.md)。Client仍53区未完成，Server Logo另1区，严格完整性审计仍按预期失败；不通过改状态降低门槛。构建来源为4672650+本轮未提交代码（sourceDirty=true），不称干净提交构建。
+候选与原始基线的SidePanelChat文件独立复跑均62/62；此前完整扩展回归323文件、3529/3529通过。此次verification-tools改动另做4文件121/121，未重跑全量扩展套件。staged凭据审计通过；命令、原始失败及截图见[完整验收记录](docs/validation/region-acceptance-20261106.md)。Client仍51区未完成，Server Logo另1区，严格完整性审计仍按预期失败；不通过改状态降低门槛。构建来源为4672650+本轮未提交代码（sourceDirty=true），不称干净提交构建。
 
 当前基线见 [alignment](docs/alignment.md)：上游 `7ad6548e6678b47423d71118936c59d99dd37b89`（油猴 Client 0.83.0 / Server 0.23.0），扩展 0.83.0。以下按日期保留各轮实际执行的命令与结论，较早轮次里的基线原文只代表那一轮。
 
@@ -98,7 +111,7 @@ CR修复后17文件228项定向检查、20项固定输入/生成器检查及tsc�
 
 ## 边界与资源
 
-Client 42 unreviewed / 11 mapped / 1 native；53区域仍缺整区行为/恢复/适用视觉，原鼠标Oracle因新hash降级；Server 36 source / 2 native。严格完成审计继续应当失败。未访问真实Provider、用户Chrome登录态、Google/Drive或生产Server，未验Linux/systemd/Bubblewrap与真实外部归档恢复。标签焦点/favicon改动的证明来自定向DOM测试，不代表全部站点CSP已验。
+Client 42 unreviewed / 9 mapped / 3 native；51个区域仍缺整区行为/恢复/适用视觉，原鼠标Oracle因新hash降级；Server 34 source / 3 native / 1 unreviewed。严格完成审计继续应当失败。未访问真实Provider、用户Chrome登录态、Google/Drive或生产Server，未验Linux/systemd/Bubblewrap与真实外部归档恢复。标签焦点/favicon改动的证明来自定向DOM测试，不代表全部站点CSP已验。
 
 只使用仓库依赖、本机HTTP和独立临时Chromium profile；旧trusted-input-reliability工作区保留。测试profile和HTTP服务随fixture关闭；本任务5个临时产物目录及构建日志已按确切路径删除并核验不存在。正式扩展构建保留在apps/extension/.output/chrome-mv3。
 

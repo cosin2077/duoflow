@@ -637,6 +637,14 @@ export const VerifyCodeCommandSchema = z
 export const CloseVerificationCommandSchema = z
   .object({ type: z.literal("closeVerification"), id: z.string().min(1) })
   .strict();
+export const ScrollVerificationCommandSchema = z
+  .object({
+    type: z.literal("scrollVerification"),
+    id: z.string().min(1),
+    left: z.number().finite().min(0),
+    top: z.number().finite().min(0),
+  })
+  .strict();
 export const ManageSkillRecordingCommandSchema = z
   .object({
     type: z.literal("manageSkillRecording"),
@@ -748,6 +756,7 @@ export const PageCommandSchema = z.discriminatedUnion("type", [
   NetworkLogCommandSchema,
   VerifyCodeCommandSchema,
   CloseVerificationCommandSchema,
+  ScrollVerificationCommandSchema,
   ManagePageAutomationsCommandSchema,
   ManageLifecycleHooksCommandSchema,
   ManageSkillRecordingCommandSchema,

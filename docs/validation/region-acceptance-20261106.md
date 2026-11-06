@@ -12,10 +12,10 @@
 
 ## 本轮确认与修复
 
-| 范围 | 复现与最终行为 | 仍缺的完整验收 |
+| 范围 | 复现与最终行为 | 状态与边界 |
 | --- | --- | --- |
-| magnet-search 124行 | 差分复现目标表之外推荐行被收入、正文中的假token先于script生效；取消/20秒deadline后还可能抓详情并回成功。现在限定目标表、只从script取token、每次网络前后检查取消，站点和详情catch不吞取消。新增测试执行完整固定源码，比较三站输出、单位、数量、缺字段、空结果、token、整站/单详情失败与再次执行、并发和参数。 | 真实工具→配置→HTTP Server→安全fetch的整条链，网络重试/HTTP失败合同；不以fixture证明实时索引可用。保持mapped。 |
-| verification-tools 115行 | 先失败后通过：CDP连接/截图/视觉解读失败、租约释放/预览关闭失败会让整个工具抛错并丢原报告。现在保留静态/runtime错误，单列visualError或cleanupError；预先取消不派发，晚到preview/截图不继续capture或写产物，仍清理预览和租约。 | 完整HTML静态差分、生产RPC在途取消及内容端sandbox中止/导航销毁、长HTML/短视口/覆盖层下的截图完整性、send失败降级、Promise拒绝等；保持unreviewed。当前传信号不等于内容端能立即销毁。 |
+| magnet-search 124行 | 首批补完目标表/token/页面取消缺陷；续批接通background配置→ServerClient→安全网关/受控索引，处理status/truncated，transport两次有限重试，Server断连取消贯穿DNS和Node HTTP。 | 固定上游三站差分、真实Server/Auth HTTP、受控索引的错误/恢复、dev实际扩展E2E均通过；Claude独立复核同意按此原生边界关闭。公网站点当前可用性不承诺；状态native-upgrade-verified。 |
+| verification-tools 115行 | 先失败后通过：保留静态/runtime错误并分别报告visualError/cleanupError；预取消不派发，晚到preview不截图/落盘，仍清理预览与租约。修复production sender滚动RPC的在途取消；沙箱滚动即时执行、关闭smooth/snap并回传实际偏移，裁剪和拼接用实际坐标。 | 已完成整区验收并经独立复核；native-upgrade-verified。静态实现复刻上游对parsererror元素的结论性失败，另有parse5恢复性警告和javascript: URL安全错误；视觉输出为分段PNG Artifact，单边最多16384px、总面积8M像素、最多256段；没有PNG编码字节上限，和上游受字符数约束的JPEG data URL不同。超出分段上限会保留原报告并给出visualError。 |
 | result-timeout 200行 | 补验执行器已成功、normalizer挂起时的超时与停止：返回tool_result_delivery_interrupted、toolReturned=true、retryRecommended=false，晚到成功不能改终态，也不重复执行原操作；清除timer。 | 文件/图片transcript及模型投影完整矩阵、下载进度deadline和恢复、审批时限、Server元数据协商差异；保持unreviewed。 |
 | usage 119行 | 确认旧task parity固定0.76.8且只测区域外的辅助函数；当前usage-counters oracle的task为空、校准被stub，不能作为整区证明。现有有效局部证据保留。 | 当前pin下recordAgentTurn的任务/校准完整矩阵，unknown/partial统计UI与details焦点，取消后继续、pending重启、收到usage后流失败的计量；保持mapped。 |
 
@@ -41,14 +41,49 @@
 
 实际Chromium为仓库已有channel，专属临时profile，加载本worktree的真实MV3构建，宿主页和provider为本地fixture；不代表真实Provider、用户Chrome登录态、Google账号或生产Server验收。浏览器协作资源 `wa-region-acceptance-isolated-runner`，与managed-main独立。
 
+## 逐区推进续批（2026-11-06）
+
+### 磁力搜索整区验收完成
+
+该区域固定 `7ad6548` 的 SHA-256 为 `7907bf56e27bc6dee13c94d8d5609f7dd2e84e4ebc7bf20308307ae00486dd83`，原始完整124行由 parity oracle 执行。外部边界是实时公网索引不作可用性或TLS/UA SLA；行为验收通过合成站点内容加真实Server HTTP/Auth/FetchGateway及真实MV3扩展完成。
+
+新增Server请求断连时取消下游DNS/HTTP：Fastify把reply close/request aborted传至gateway signal，Node request接收signal；取消不成为站点级部分失败，响应socket与索引连接关闭。extension adapter每个Server request timeout设16s（共享默认8s）、search工具总时限20s；传输错误最多重试2次（1s/2s），认证/HTTP/SSRF拒绝不重试。扩展请求2MiB但Server对文本抓取硬限200KiB，truncated响应整体拒绝。Server UA与u3c3 token引号/编码行为如实记录为native差异。
+
+| 检查 | 结果 |
+| --- | --- |
+| Extension + 完整VM差分 | 8个测试文件238项定向回归通过，包含磁力与取消Port；Server请求16s超时覆盖额外由9s慢索引真实HTTP测试通过 |
+| Server fetch/Auth/SSRF | 11项定向回归通过；新增真实loopback HTTP socket断开路由测试通过；Server typecheck和AST parity审计通过 |
+| 真实dev扩展E2E | `pnpm dev` 加载当前worktree `.output/chrome-mv3-dev`；dev目录识别1/1、磁力失败/恢复1/1、sandbox取消移除1/1、sandbox验证错误/CSP/像素/清理5/5 |
+| 现场截图 | [pnpm dev扩展和磁力搜索结果/恢复](region-acceptance-magnet-dev-20261106.png)；取消sandbox截图随Playwright测试附件 |
+
+独立Claude复核认可此区域按该边界关闭；报告：[磁力区域复审](../reviews/magnet-acceptance-claude-20261106.md)。未把公开索引实时状态作为产品成功率证明。
+
+### verification-tools 整区验收
+
+固定上游 `7ad6548` 的 `34316..34430` 共115行，SHA-256=`d5e54a6bd5afc5ecfa2b3798b93da592db8d6b87c89b7cd0137a7d3f7189f58c`。逐符号核对 `verify_html`/`verify_js` 的输入大小、静态解析、隔离运行、运行时/Promise/资源错误、视觉预览、截图Artifact及cleanup。除前述报告保留、失败降级和取消恢复外，本轮补齐production `scrollVerification` 可取消端口、即时滚动与实际scrollX/Y回执；横纵向拼接按实际偏移裁剪，无法覆盖时显式返回visualError而不落错位图。
+
+| 检查 | 结果 |
+| --- | --- |
+| Extension定向回归 | 4个测试文件121/121通过，覆盖parsererror与静态错误/额外安全警告、sandbox等待取消、可信sender把signal传入scroll命令、实际偏移裁剪、维度截断、256段上限、Artifact/视觉/cleanup失败与恢复 |
+| 类型/lint | extension typecheck通过；9个改动源文件与E2E文件Biome通过；`git diff --check`通过 |
+| 当前开发版E2E | `pnpm dev --host 127.0.0.1 --port 54230` 正在运行，明确加载本worktree `.output/chrome-mv3-dev`；dev目录识别、运行时错误、Promise拒绝、长页、2D像素拼接、五类失败、verify取消、滚动等待取消共12/12通过 |
+| 图像检查 | 9000px长页在smooth+snap样式、短视口和同层遮罩下保留底部像素，面积不超过8M；700×600二维四色图的四角像素精确匹配 |
+| 页面截图 | [dev扩展长页拼接现场](region-acceptance-verification-dev-20261106.png)；浏览器为仓库Playwright临时profile，非用户Chrome登录态 |
+
+已知原生差异：HTML静态解析由parse5替代DOMParser；parsererror元素与上游同样结论性失败，parse5额外的部分恢复性警告不会阻止sandbox，`javascript:` URL会被拒绝、inline event仅警告。视觉产物是分段PNG Artifact而不是上游单帧JPEG及thumbnail/HD data URL，拥有16,384px单边、8M像素和256段保护，但没有独立PNG编码字节上限。多段截图按顺序采集，不提供动态页面原子帧保证；超限与截图/解释失败均保留静态和运行报告并返回visualError。未使用真实Provider、用户登录态或生产服务，未声称视觉字段完全等价。
+
+独立只读复核：[verification-tools复核](../reviews/verification-tools-review-20261106.md)。
+
+当前Client账本：42 unreviewed、9 mapped、3 native-upgrade-verified，共**51个Client区域仍未完成**；Server另有1个unreviewed Logo，总未完成52。其他Client区域按下方队列顺序继续。本表保留原53个待验收区域（含已完成行），不会从范围清单中删去已收口项目。
+
 ## 后续队列（完整53个Client区域，无遗漏）
 
-各行仍为未完成。队列顺序以依赖和失败风险为先；具体测试只在实际执行并检查断言后记入已验证。
+本表保留原始53个待验收区域，已完成的行继续留作追溯；队列顺序以依赖和失败风险为先，只对未完成区域继续推进。
 
 | 批次 | 区域 | 当前状态 | 固定上游行 | 下一步验收 |
 | --- | --- | --- | --- | --- |
-| A 工具返回与校验 | `magnet-search` | mapped | 30103–30226 | 本轮逐行审查；按下方具体缺口继续 |
-| A 工具返回与校验 | `verification-tools` | unreviewed | 34316–34430 | 本轮逐行审查；按下方具体缺口继续 |
+| A 工具返回与校验 | `magnet-search` | native-upgrade-verified | 30103–30226 | 已收口；公网索引不作实时可用性SLA |
+| A 工具返回与校验 | `verification-tools` | native-upgrade-verified | 34316–34430 | 已收口；静态解析与分段PNG边界见本轮记录 |
 | A 工具返回与校验 | `result-timeout` | unreviewed | 34431–34630 | 本轮逐行审查；按下方具体缺口继续 |
 | A 工具返回与校验 | `usage` | mapped | 50526–50644 | 本轮逐行审查；按下方具体缺口继续 |
 | B 页面执行与观测 | `dom-snapshot` | mapped | 17676–17896 | 参数/权限/真实页面状态、失效文档、停止与恢复；需要时实测浏览器 |
@@ -109,4 +144,4 @@ Paseo provider=claude / model=aigate（`03f94363-c17e-4d51-92d8-8dd94eccaef2`，
 
 两名Codex审查者的原报告分别为`/tmp/wa-search-usage-review.md`、`/tmp/wa-tool-regions-review.md`；后者对首次增量复审无新增问题。它们均为只读源码与断言审查，未自行跑浏览器或全量测试；运行证据由主线程负责。
 
-源码范围和测试入口见 [机器账本](../upstream-source-ledger.json)。严格完整性检查仍应失败，不能修改门禁定义或借此将53个Client区域标零。Server Logo未完成单独保留，不混入上述Client队列。
+源码范围和测试入口见 [机器账本](../upstream-source-ledger.json)。严格完整性检查仍应失败，不能修改门禁定义或借此将51个Client未完成区域标零。Server Logo未完成单独保留，不混入上述Client队列。
