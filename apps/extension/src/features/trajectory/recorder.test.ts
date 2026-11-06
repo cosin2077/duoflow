@@ -425,6 +425,131 @@ describe("TrajectoryRecorder", () => {
     await recorder.dispose();
   });
 
+  it("evicts the oldest ended trace for quota but keeps active traces", async () => {
+    const database = createDatabase();
+    const configured = settings(true);
+    configured.agent.trajectoryMaxMiB = 8;
+    const recorder = new TrajectoryRecorder(database, configured, () => 100);
+    const oldRun = run("quota-oldest");
+    const old = recorder.startRun({ run: oldRun, messages: messages(oldRun.conversationId) });
+    if (!old) throw Error("old trace context missing");
+    recorder.record(old, "tool.raw_result", {
+      name: "page_snapshot",
+      result: `old payload ${"x".repeat(3_000)}`,
+    });
+    recorder.endRun(old.runId, { status: "completed" });
+    await recorder.flush(old.traceRecordId);
+    expect((await recorder.snapshot(old.traceRecordId)).payloads.length).toBeGreaterThan(0);
+
+    const activeRun = run("quota-active");
+    const active = recorder.startRun({
+      run: activeRun,
+      messages: messages(activeRun.conversationId),
+    });
+    if (!active) throw Error("active trace context missing");
+    await recorder.flush(active.traceRecordId);
+    const activeRow = await database.trajectoryTraces.get(active.traceRecordId);
+    if (!activeRow) throw Error("active trace row missing");
+    await database.trajectoryTraces.update(old.traceRecordId, {
+      bytes: 8 * 1024 * 1024 - activeRow.bytes - 1,
+      updatedAt: 1,
+    });
+
+    const freshRun = run("quota-fresh");
+    const fresh = recorder.startRun({
+      run: freshRun,
+      messages: messages(freshRun.conversationId),
+    });
+    if (!fresh) throw Error("fresh trace context missing");
+    recorder.record(fresh, "tool.call", { name: "page_snapshot" });
+    await recorder.flush(fresh.traceRecordId);
+
+    await expect(database.trajectoryTraces.get(old.traceRecordId)).resolves.toBeUndefined();
+    await expect(
+      database.trajectoryEvents.where("traceRecordId").equals(old.traceRecordId).count(),
+    ).resolves.toBe(0);
+    await expect(
+      database.trajectoryPayloads.where("traceRecordId").equals(old.traceRecordId).count(),
+    ).resolves.toBe(0);
+    await expect(database.trajectoryTraces.get(active.traceRecordId)).resolves.toMatchObject({
+      activeRuns: [expect.objectContaining({ runId: active.runId })],
+    });
+    await expect(database.trajectoryTraces.get(fresh.traceRecordId)).resolves.toBeDefined();
+
+    recorder.endRun(active.runId);
+    recorder.endRun(fresh.runId, { status: "completed" });
+    await recorder.dispose();
+  });
+
+  it("marks an un-evictable quota failure incomplete and parks the active trace", async () => {
+    const database = createDatabase();
+    const configured = settings(true);
+    configured.agent.trajectoryMaxMiB = 8;
+    let now = 100;
+    const failures: string[] = [];
+    const recorder = new TrajectoryRecorder(
+      database,
+      configured,
+      () => now,
+      (_traceId, reason) => failures.push(reason),
+    );
+    const agentRun = run("quota-active");
+    const context = recorder.startRun({
+      run: agentRun,
+      messages: messages(agentRun.conversationId),
+    });
+    if (!context) throw Error("recording context missing");
+    await recorder.flush(context.traceRecordId);
+    await database.trajectoryTraces.update(context.traceRecordId, { bytes: 8 * 1024 * 1024 });
+
+    recorder.record(context, "tool.call", { name: "must-not-persist" });
+    await recorder.flush(context.traceRecordId);
+    await vi.waitFor(async () => {
+      const trace = await database.trajectoryTraces.get(context.traceRecordId);
+      expect(trace?.failureReasons).toContain("quota");
+      expect(trace?.complete).toBe(false);
+    });
+    expect(recorder.activeContexts()).toHaveLength(0);
+    expect(failures).toEqual(["quota"]);
+    await expect(
+      database.trajectoryEvents
+        .where("traceRecordId")
+        .equals(context.traceRecordId)
+        .filter((event) => event.type === "tool.call")
+        .count(),
+    ).resolves.toBe(0);
+    expect(
+      recorder.startRun({
+        run: { ...agentRun, id: createId("run") },
+        messages: messages(agentRun.conversationId),
+      }),
+    ).toBeNull();
+
+    await database.trajectoryTraces.update(context.traceRecordId, { bytes: 0 });
+    now += 30_001;
+    const resumedRun = { ...agentRun, id: createId("run") };
+    const resumed = recorder.startRun({
+      run: resumedRun,
+      messages: messages(agentRun.conversationId),
+    });
+    if (!resumed) throw Error("trace did not recover after quota was freed");
+    recorder.record(resumed, "tool.call", { name: "after-quota" });
+    await recorder.flush(resumed.traceRecordId);
+    expect(
+      (
+        await database.trajectoryEvents
+          .where("traceRecordId")
+          .equals(context.traceRecordId)
+          .toArray()
+      ).some(
+        (event) => event.type === "tool.call" && JSON.stringify(event.data).includes("after-quota"),
+      ),
+    ).toBe(true);
+    recorder.endRun(resumedRun.id, { status: "completed" });
+    await recorder.flush();
+    await recorder.dispose();
+  });
+
   it("discovers event credentials before encoding earlier fields and suppresses incomplete scans", async () => {
     const database = createDatabase();
     const recorder = new TrajectoryRecorder(database, settings(true));
