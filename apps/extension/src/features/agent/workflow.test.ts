@@ -5460,6 +5460,78 @@ describe("AgentWorkflow", () => {
     });
   });
 
+  it("keeps the original compaction failure when its warning notice loses a revision race", async () => {
+    const database = createDatabase();
+    const supervisor = await AgentSupervisor.open(database);
+    let releaseFirstResponse: () => void = () => undefined;
+    let announceFirstRequest: () => void = () => undefined;
+    const firstRequestStarted = new Promise<void>((resolve) => {
+      announceFirstRequest = resolve;
+    });
+    const firstResponseReleased = new Promise<void>((resolve) => {
+      releaseFirstResponse = resolve;
+    });
+    const compactionFailure = new Error("summary provider failed");
+    let providerCalls = 0;
+    const workflow = new AgentWorkflow({
+      database,
+      supervisor,
+      loadProviderProfile: async () => profile,
+      createProvider: () => ({
+        profile,
+        async *stream(_request, signal) {
+          providerCalls += 1;
+          if (providerCalls === 1) {
+            announceFirstRequest();
+            await firstResponseReleased;
+            signal.throwIfAborted();
+            yield { type: "text" as const, delta: "页面任务完成" };
+            yield { type: "finish" as const, reason: "stop" };
+            return;
+          }
+          throw compactionFailure;
+        },
+      }),
+      tools: [],
+      dispatchTool: vi.fn(),
+    });
+
+    const started = await workflow.start({ prompt: "完成页面任务", target: target() });
+    await firstRequestStarted;
+    await workflow.requestCompaction(started.run.id);
+    const repository = new ConversationRepository(database);
+    const saveWithoutConflict = repository.save.bind(repository);
+    let concurrentWriteInserted = false;
+    vi.spyOn(ConversationRepository.prototype, "save").mockImplementation(async (...args) => {
+      const [conversationInput, , options] = args;
+      const saving = ConversationSchema.parse(conversationInput);
+      if (
+        !concurrentWriteInserted &&
+        saving.id === started.conversation.id &&
+        options?.expectedRevision !== undefined
+      ) {
+        concurrentWriteInserted = true;
+        await database.transaction("rw", database.conversations, async () => {
+          const stored = await database.conversations.get(started.conversation.id);
+          if (!stored) throw new Error("Conversation disappeared during compaction fixture");
+          const current = ConversationSchema.parse(stored);
+          await database.conversations.put(
+            ConversationSchema.parse({
+              ...current,
+              revision: current.revision + 1,
+              updatedAt: current.updatedAt + 1,
+            }),
+          );
+        });
+      }
+      return saveWithoutConflict(...args);
+    });
+
+    releaseFirstResponse();
+    await expect(workflow.waitForIdle(started.run.id)).rejects.toBe(compactionFailure);
+    expect(concurrentWriteInserted).toBe(true);
+  });
+
   it("uses the configured timeout for deferred compaction", async () => {
     const timeout = vi.spyOn(AbortSignal, "timeout");
     const database = createDatabase();
@@ -6193,7 +6265,9 @@ describe("AgentWorkflow", () => {
       revision: snapshot.conversation.revision + 7,
       updatedAt: snapshot.conversation.updatedAt + 7,
     };
-    await new ConversationRepository(database).save(conversation, messages);
+    await new ConversationRepository(database).save(conversation, messages, {
+      expectedRevision: snapshot.conversation.revision,
+    });
 
     const forked = await workflow.forkConversation(started.run.id, forkPoint.id, target());
     const branchWorkspaceId = `origin:https://example.test:conversation:${forked.conversation.id}`;
@@ -6345,6 +6419,7 @@ describe("AgentWorkflow", () => {
         updatedAt: snapshot.conversation.updatedAt + 3,
       },
       messages,
+      { expectedRevision: snapshot.conversation.revision },
     );
     vi.spyOn(ConversationRepository.prototype, "save").mockRejectedValueOnce(
       new Error("模拟分支会话写入失败"),
@@ -7382,11 +7457,49 @@ describe("AgentWorkflow", () => {
       tools: [pageSnapshot],
       dispatchTool,
     });
+    const repository = new ConversationRepository(database);
+    const saveWithoutConflict = repository.save.bind(repository);
+    let concurrentWriteInserted = false;
+    vi.spyOn(ConversationRepository.prototype, "save").mockImplementation(async (...args) => {
+      const [conversationInput, , options] = args;
+      const saving = ConversationSchema.parse(conversationInput);
+      if (
+        !concurrentWriteInserted &&
+        saving.id === conversationId &&
+        options?.expectedRevision !== undefined
+      ) {
+        concurrentWriteInserted = true;
+        await database.transaction("rw", database.conversations, database.messages, async () => {
+          const stored = await database.conversations.get(conversationId);
+          if (!stored) throw new Error("Conversation disappeared during recovery fixture");
+          const current = ConversationSchema.parse(stored);
+          const notice = CanonicalMessageSchema.parse({
+            id: createId("message"),
+            conversationId,
+            role: "system",
+            content: "并发持久化的会话状态",
+            createdAt: current.updatedAt + 1,
+            updatedAt: current.updatedAt + 1,
+          });
+          await database.messages.put(notice);
+          await database.conversations.put(
+            ConversationSchema.parse({
+              ...current,
+              messageIds: [...current.messageIds, notice.id],
+              revision: current.revision + 1,
+              updatedAt: notice.updatedAt,
+            }),
+          );
+        });
+      }
+      return saveWithoutConflict(...args);
+    });
 
     await workflow.recover();
     await workflow.waitForIdle(interrupted.id);
 
     expect(dispatchTool).toHaveBeenCalledOnce();
+    expect(concurrentWriteInserted).toBe(true);
     await expect(workflow.getSnapshot(interrupted.id)).resolves.toMatchObject({
       run: { status: "completed" },
       messages: [
@@ -7403,6 +7516,7 @@ describe("AgentWorkflow", () => {
             },
           ],
         },
+        { role: "system", content: "并发持久化的会话状态" },
         { role: "tool", content: '{"title":"Recovered"}' },
         { role: "assistant", content: "恢复后标题是 Recovered" },
       ],

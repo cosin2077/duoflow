@@ -49,6 +49,7 @@ import {
   ConversationSchema,
   contextCalibrationModelKey,
   createId,
+  DomainErrorSchema,
   domainError,
   type MessageId,
   MessageIdSchema,
@@ -685,6 +686,10 @@ class ApprovalPause extends Error {
 }
 
 const terminalStatuses = new Set(["completed", "failed", "aborted"]);
+function isConversationRevisionConflict(error: unknown): boolean {
+  const parsed = DomainErrorSchema.safeParse(error);
+  return parsed.success && parsed.data.code === "REVISION_CONFLICT";
+}
 // A stop aborts whatever the executor was working on. Calls that never reached a terminal state
 // (never dispatched, dispatched but unresolved, ...) can no longer be resolved by a later step.
 const interruptedToolCallStatuses: ReadonlySet<ToolCallStatus> = new Set<ToolCallStatus>([
@@ -1587,7 +1592,9 @@ export class AgentWorkflow {
         updatedAt: this.now(),
         revision: current.conversation.revision + 1,
       });
-      await this.conversations.save(conversation, current.messages);
+      await this.conversations.save(conversation, current.messages, {
+        expectedRevision: current.conversation.revision,
+      });
       return { ...current, conversation };
     });
   }
@@ -1626,7 +1633,9 @@ export class AgentWorkflow {
         updatedAt: this.now(),
         revision: current.conversation.revision + 1,
       });
-      await this.conversations.save(conversation, current.messages);
+      await this.conversations.save(conversation, current.messages, {
+        expectedRevision: current.conversation.revision,
+      });
       return { ...current, conversation };
     });
   }
@@ -1720,7 +1729,9 @@ export class AgentWorkflow {
         updatedAt: this.now(),
         revision: current.conversation.revision + 1,
       });
-      await this.conversations.save(conversation, current.messages);
+      await this.conversations.save(conversation, current.messages, {
+        expectedRevision: current.conversation.revision,
+      });
       return { ...current, conversation };
     });
   }
@@ -2075,7 +2086,9 @@ export class AgentWorkflow {
         revision: current.conversation.revision + 1,
         updatedAt: this.now(),
       });
-      await this.conversations.save(renamed, current.messages);
+      await this.conversations.save(renamed, current.messages, {
+        expectedRevision: current.conversation.revision,
+      });
       return renamed;
     });
   }
@@ -5278,7 +5291,16 @@ export class AgentWorkflow {
           const lease = this.durableConversationLease.authority(snapshot.conversation.id);
           if (!lease) throw error;
           await this.conversations.save(conversation, messages, { lease });
-        } else await this.conversations.save(conversation, messages);
+        } else {
+          try {
+            await this.conversations.save(conversation, messages, {
+              expectedRevision: current.conversation.revision,
+            });
+          } catch (saveError) {
+            if (isConversationRevisionConflict(saveError)) throw error;
+            throw saveError;
+          }
+        }
       });
       return undefined;
     }
@@ -6169,67 +6191,83 @@ export class AgentWorkflow {
       }),
     );
     await this.conversationLease.run(snapshot.conversation.id, async () => {
-      const current = await this.requireSnapshot(snapshot.run.id);
-      const message = recoveredToolMessage(current.conversation.id, call, result, completedAt);
-      const existingResult = current.messages.findLast(
-        (item) => item.role === "tool" && item.toolCallIds.includes(call.id),
-      );
-      const linkedAssistantCallIndex = current.messages.findIndex(
-        (item) => item.role === "assistant" && item.toolCallIds.includes(call.id),
-      );
-      const finalizedMessages = current.messages.map((item, index) => {
-        if (index !== linkedAssistantCallIndex || item.role !== "assistant") return item;
-        const existingCall = item.toolCalls?.some(({ id }) => id === call.idempotencyKey);
-        const canonicalCall = recoveredCanonicalToolCall(call, result);
-        const updated = CanonicalMessageSchema.parse({
-          ...item,
-          toolCallIds: [...new Set([...item.toolCallIds, call.id])],
-          toolCalls: existingCall
-            ? item.toolCalls?.map((toolCall) =>
-                toolCall.id !== call.idempotencyKey ? toolCall : { ...toolCall, ...canonicalCall },
-              )
-            : [...(item.toolCalls ?? []), canonicalCall],
-          updatedAt: completedAt,
+      let current = await this.requireSnapshot(snapshot.run.id);
+      let committed: { conversation: Conversation; messages: CanonicalMessage[] } | undefined;
+      for (let attempt = 0; attempt < 3; attempt += 1) {
+        const message = recoveredToolMessage(current.conversation.id, call, result, completedAt);
+        const existingResult = current.messages.findLast(
+          (item) => item.role === "tool" && item.toolCallIds.includes(call.id),
+        );
+        const linkedAssistantCallIndex = current.messages.findIndex(
+          (item) => item.role === "assistant" && item.toolCallIds.includes(call.id),
+        );
+        const finalizedMessages = current.messages.map((item, index) => {
+          if (index !== linkedAssistantCallIndex || item.role !== "assistant") return item;
+          const existingCall = item.toolCalls?.some(({ id }) => id === call.idempotencyKey);
+          const canonicalCall = recoveredCanonicalToolCall(call, result);
+          const updated = CanonicalMessageSchema.parse({
+            ...item,
+            toolCallIds: [...new Set([...item.toolCallIds, call.id])],
+            toolCalls: existingCall
+              ? item.toolCalls?.map((toolCall) =>
+                  toolCall.id !== call.idempotencyKey
+                    ? toolCall
+                    : { ...toolCall, ...canonicalCall },
+                )
+              : [...(item.toolCalls ?? []), canonicalCall],
+            updatedAt: completedAt,
+          });
+          return this.options.toolCallProtection?.sanitizeMessage(updated) ?? updated;
         });
-        return this.options.toolCallProtection?.sanitizeMessage(updated) ?? updated;
-      });
-      const assistantCall =
-        linkedAssistantCallIndex >= 0
-          ? undefined
-          : CanonicalMessageSchema.parse({
-              id: MessageIdSchema.parse(createId("message")),
-              conversationId: current.conversation.id,
-              role: "assistant",
-              content: "",
-              toolCallIds: [call.id],
-              toolCalls: [recoveredCanonicalToolCall(call, result)],
-              status: "complete",
-              createdAt: call.createdAt,
-              updatedAt: completedAt,
-            });
-      const storedAssistantCall =
-        assistantCall === undefined
-          ? undefined
-          : (this.options.toolCallProtection?.sanitizeMessage(assistantCall) ?? assistantCall);
-      const messages = [
-        ...finalizedMessages,
-        ...(storedAssistantCall === undefined ? [] : [storedAssistantCall]),
-        ...(existingResult ? [] : [message]),
-      ];
-      const conversation = ConversationSchema.parse({
-        ...current.conversation,
-        messageIds: messages.map(({ id }) => id),
-        updatedAt: completedAt,
-        revision: current.conversation.revision + 1,
-      });
-      await this.conversations.save(conversation, messages);
+        const assistantCall =
+          linkedAssistantCallIndex >= 0
+            ? undefined
+            : CanonicalMessageSchema.parse({
+                id: MessageIdSchema.parse(createId("message")),
+                conversationId: current.conversation.id,
+                role: "assistant",
+                content: "",
+                toolCallIds: [call.id],
+                toolCalls: [recoveredCanonicalToolCall(call, result)],
+                status: "complete",
+                createdAt: call.createdAt,
+                updatedAt: completedAt,
+              });
+        const storedAssistantCall =
+          assistantCall === undefined
+            ? undefined
+            : (this.options.toolCallProtection?.sanitizeMessage(assistantCall) ?? assistantCall);
+        const messages = [
+          ...finalizedMessages,
+          ...(storedAssistantCall === undefined ? [] : [storedAssistantCall]),
+          ...(existingResult ? [] : [message]),
+        ];
+        const conversation = ConversationSchema.parse({
+          ...current.conversation,
+          messageIds: messages.map(({ id }) => id),
+          updatedAt: completedAt,
+          revision: current.conversation.revision + 1,
+        });
+        try {
+          await this.conversations.save(conversation, messages, {
+            expectedRevision: current.conversation.revision,
+          });
+          committed = { conversation, messages };
+          break;
+        } catch (error) {
+          if (!isConversationRevisionConflict(error) || attempt === 2) throw error;
+          current = await this.requireSnapshot(snapshot.run.id);
+        }
+      }
+      if (committed === undefined)
+        throw domainError("INTERNAL", "Recovered tool result could not be committed");
       const run = await this.options.supervisor.transitionWith(
         snapshot.run.id,
         "tool_committed",
         { toolCallId: call.id, ok: result.ok, replay: true },
         (next) => removeActiveToolCall(next, call.id),
       );
-      if (resume) this.launch({ run, conversation, messages }, provider, "continue");
+      if (resume) this.launch({ run, ...committed }, provider, "continue");
     });
     await this.options.toolCallProtection?.clear(call.id);
   }

@@ -16,7 +16,8 @@
 - `multi-session-runtime` 已验收为 `native-upgrade-verified`：持久事件、监控新document重连、调度claim过期恢复、队列/草稿/错误状态均按会话ID隔离。`pnpm dev` 当前生成目录的MV3 E2E覆盖Worker reload、目标缺失后重连和侧栏队列停止后继续；通用事件listener超时与自动重放差异已记录。
 - `config-storage` 已验收为 `native-upgrade-verified`：设置与Memory迁移到Chrome storage/Dexie，FileSystem的read/search落实token/字节分页上限，Archive恢复持久化本地和远端AgentStorage回滚并在Worker启动重试。Pinned Server未提供`agent_home_v1`；GM单值4MiB上限、跨工具轮次共享读取预算与真实Google账号均作为边界记录。
 - `drive-backup` 已验收为 `native-upgrade-verified`：托管Server OAuth改为Chrome Identity PKCE，仅申请`drive.file`；Drive请求有30秒整响应超时、断开取消、重定向拒绝和GET 401单次刷新，Archive v5按哈希分块并用CAS发布。隔离MV3 E2E覆盖加密备份、归档上传/恢复、连接检查和revoke成功；不提供Full Drive scope入口，也未使用真实Google账号。
-- 在隔离Playwright profile通过 `pnpm dev` 加载当前 `.output/chrome-mv3-dev`，真实扩展设置连接本地Server并搜索受控索引，复验502、截断、私网重定向拒绝和恢复。verification-tools的长页smooth/snap和2D像素拼接也在dev E2E通过。上游用JPEG data URL并设字符预算；原生以分段PNG Artifact限制16384px单边、8M像素、256段，但未设PNG编码字节上限。剩余44个未完成Client区、截图及公网可用性边界见[续批记录](docs/validation/region-acceptance-20261106.md)。
+- `long-running-state-tools` 已验收为 `native-upgrade-verified`：218个上游声明映射到Dexie会话变量、共享库/锁、运行时和会话仓储；新增transaction revision CAS，避免同revision并发写覆盖；隔离MV3 E2E验证变量跨Worker重启续跑读取及活动Run恢复。Native以扩展跨Origin存储替代GM key/value，跨页自动Run仍要求明确权限和目标Tab；256Ki单值、1Mi conversation LRU、7天TTL及单值超预算拒绝均有行为覆盖。
+- 在隔离Playwright profile通过 `pnpm dev` 加载当前 `.output/chrome-mv3-dev`，真实扩展设置连接本地Server并搜索受控索引，复验502、截断、私网重定向拒绝和恢复。verification-tools的长页smooth/snap和2D像素拼接也在dev E2E通过。上游用JPEG data URL并设字符预算；原生以分段PNG Artifact限制16384px单边、8M像素、256段，但未设PNG编码字节上限。剩余43个未完成Client区、截图及公网可用性边界见[续批记录](docs/validation/region-acceptance-20261106.md)。
 
 ## CR 归档与工具边界
 

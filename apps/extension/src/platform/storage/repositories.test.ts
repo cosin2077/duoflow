@@ -581,6 +581,110 @@ describe("storage repositories", () => {
     });
   });
 
+  it("uses the expected revision as a transactional CAS for concurrent aggregate edits", async () => {
+    const database = createDatabase();
+    const repository = new ConversationRepository(database);
+    const conversationId = createId("conversation");
+    const message = CanonicalMessageSchema.parse({
+      id: createId("message"),
+      conversationId,
+      role: "user",
+      content: "Initial value",
+      createdAt: 10,
+      updatedAt: 10,
+    });
+    const conversation = ConversationSchema.parse({
+      id: conversationId,
+      title: "Initial title",
+      messageIds: [message.id],
+      createdAt: 10,
+      updatedAt: 10,
+      revision: 1,
+    });
+    await repository.save(conversation, [message]);
+
+    const left = ConversationSchema.parse({
+      ...conversation,
+      title: "Writer A",
+      updatedAt: 20,
+      revision: 2,
+    });
+    const right = ConversationSchema.parse({
+      ...conversation,
+      title: "Writer B",
+      updatedAt: 21,
+      revision: 2,
+    });
+    const results = await Promise.allSettled([
+      repository.save(
+        left,
+        [CanonicalMessageSchema.parse({ ...message, content: "writer-a", updatedAt: 20 })],
+        { expectedRevision: 1 },
+      ),
+      repository.save(right, [
+        CanonicalMessageSchema.parse({ ...message, content: "writer-b", updatedAt: 21 }),
+      ]),
+    ]);
+
+    expect(results.filter(({ status }) => status === "fulfilled")).toHaveLength(1);
+    expect(results.filter(({ status }) => status === "rejected")).toHaveLength(1);
+    const conflict = results.find(({ status }) => status === "rejected");
+    expect(conflict).toMatchObject({
+      status: "rejected",
+      reason: { code: "REVISION_CONFLICT", details: { actualRevision: 2 } },
+    });
+    const saved = await repository.get(conversationId);
+    expect(saved).toBeDefined();
+    expect([
+      { title: "Writer A", content: "writer-a" },
+      { title: "Writer B", content: "writer-b" },
+    ]).toContainEqual({
+      title: saved?.conversation.title,
+      content: saved?.messages[0]?.content,
+    });
+    expect(saved?.conversation.revision).toBe(2);
+  });
+
+  it("rejects changed content that reuses an already committed revision", async () => {
+    const database = createDatabase();
+    const repository = new ConversationRepository(database);
+    const conversationId = createId("conversation");
+    const message = CanonicalMessageSchema.parse({
+      id: createId("message"),
+      conversationId,
+      role: "user",
+      content: "Initial value",
+      createdAt: 10,
+      updatedAt: 10,
+    });
+    const conversation = ConversationSchema.parse({
+      id: conversationId,
+      title: "Initial title",
+      messageIds: [message.id],
+      createdAt: 10,
+      updatedAt: 10,
+      revision: 1,
+    });
+    await repository.save(conversation, [message]);
+
+    await repository.save(
+      ConversationSchema.parse({ ...conversation, title: "Committed", revision: 2 }),
+      [message],
+      { expectedRevision: 1 },
+    );
+    await expect(
+      repository.save(
+        ConversationSchema.parse({ ...conversation, title: "Stale overwrite", revision: 2 }),
+        [CanonicalMessageSchema.parse({ ...message, content: "stale message" })],
+      ),
+    ).rejects.toMatchObject({ code: "REVISION_CONFLICT", details: { actualRevision: 2 } });
+
+    await expect(repository.get(conversationId)).resolves.toMatchObject({
+      conversation: { title: "Committed", revision: 2 },
+      messages: [{ content: "Initial value" }],
+    });
+  });
+
   it("preserves an assistant collapse preference across stale aggregate saves", async () => {
     const database = createDatabase();
     const repository = new ConversationRepository(database, () => 20);
