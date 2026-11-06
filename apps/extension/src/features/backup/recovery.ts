@@ -24,7 +24,10 @@ export interface RestoreRecovery {
 export function createRestoreRecovery(
   database: WebAssistDatabase,
   settings: BackupSettingsStore,
-  options: { warn?: (message: string) => void } = {},
+  options: {
+    warn?: (message: string) => void;
+    restoreArchiveSideEffects?: (snapshot: unknown) => Promise<void>;
+  } = {},
 ): RestoreRecovery {
   let failure: string | undefined;
   const status = async (): Promise<RestoreRecoveryStatus> => {
@@ -37,7 +40,11 @@ export function createRestoreRecovery(
   };
   const attempt = async (): Promise<boolean> => {
     try {
-      const recovered = await recoverPendingRestore(database, settings);
+      const recovered = await recoverPendingRestore(database, settings, {
+        ...(options.restoreArchiveSideEffects === undefined
+          ? {}
+          : { restoreArchiveSideEffects: options.restoreArchiveSideEffects }),
+      });
       failure = undefined;
       return recovered;
     } catch (error) {

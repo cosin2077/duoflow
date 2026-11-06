@@ -1,3 +1,4 @@
+import { estimateTextTokens } from "@web-assist/agent-core";
 import type { PageTarget } from "@web-assist/contracts";
 import Dexie from "dexie";
 import type {
@@ -14,6 +15,42 @@ export const MAX_FILE_BYTES = 30 * 1024 * 1024;
 const MAX_WORKSPACE_BYTES = 64 * 1024 * 1024;
 const MAX_ORIGIN_BYTES = 128 * 1024 * 1024;
 const MAX_PATH = 1_024;
+const DEFAULT_TOOL_OUTPUT_TOKENS = 2_000;
+const MAX_TOOL_OUTPUT_TOKENS = 8_000;
+const DEFAULT_READ_BYTES = 32 * 1024;
+const MAX_READ_BYTES = 8 * 1024 * 1024;
+
+function toolOutputTokenBudget(value: unknown): number {
+  const requested = Number(value);
+  return Number.isFinite(requested) && requested > 0
+    ? Math.min(MAX_TOOL_OUTPUT_TOKENS, Math.max(1, Math.floor(requested)))
+    : DEFAULT_TOOL_OUTPUT_TOKENS;
+}
+
+function boundedReadPrefixLength(
+  value: string,
+  maxChars: number,
+  maxOutputTokens: number,
+  maxBytes: number,
+): number {
+  const encoder = new TextEncoder();
+  const codePoints = Array.from(value.slice(0, maxChars));
+  let lower = 0;
+  let upper = codePoints.length;
+  while (lower < upper) {
+    const middle = Math.ceil((lower + upper) / 2);
+    const prefix = codePoints.slice(0, middle).join("");
+    if (
+      estimateTextTokens(prefix) <= maxOutputTokens &&
+      encoder.encode(prefix).byteLength <= maxBytes
+    ) {
+      lower = middle;
+    } else {
+      upper = middle - 1;
+    }
+  }
+  return codePoints.slice(0, lower).join("").length;
+}
 
 export type FileContext = {
   workspaceId?: string;
@@ -1127,7 +1164,26 @@ export class FileSystemService {
           if (!Number.isSafeInteger(offset) || offset < 0 || offset > content.length)
             throw fsError("range_invalid", "UTF-16 offset 无效");
           const limit = Math.min(64_000, Math.max(1, raw.maxChars ?? range.limit ?? 8_000));
-          const value = content.slice(offset, offset + limit);
+          const maxOutputTokens = toolOutputTokenBudget(raw.maxOutputTokens);
+          const requestedBytes = Number(raw.maxBytes);
+          const maxBytes =
+            Number.isFinite(requestedBytes) && requestedBytes > 0
+              ? Math.min(MAX_READ_BYTES, Math.max(1, Math.floor(requestedBytes)))
+              : DEFAULT_READ_BYTES;
+          const boundedText = content.slice(offset, offset + limit);
+          const boundedLength = boundedReadPrefixLength(
+            boundedText,
+            limit,
+            maxOutputTokens,
+            maxBytes,
+          );
+          if (boundedLength === 0 && offset < content.length) {
+            throw fsError(
+              "read_budget_too_small",
+              "read token/byte budget is too small for the next character",
+            );
+          }
+          const value = boundedText.slice(0, boundedLength);
           const end = offset + value.length;
           const complete = end >= content.length;
           const linesBefore = content.slice(0, offset).split("\n").length;
@@ -1281,6 +1337,7 @@ export class FileSystemService {
         const requestedMaxMs = Math.max(1, Number(raw.maxMs) || 1_000);
         const maxMs = Math.min(1_000, requestedMaxMs);
         const limit = Math.min(100, Math.max(1, Math.floor(Number(raw.limit) || 20)));
+        const maxOutputTokens = toolOutputTokenBudget(raw.maxOutputTokens);
         const targetFileRef = raw.fileRef == null ? "" : String(raw.fileRef);
         const exactVersion = targetFileRef ? await this.versionFor(raw, ctx) : undefined;
         const entries = exactVersion
@@ -1353,6 +1410,7 @@ export class FileSystemService {
           line: number;
           preview: string;
         }> = [];
+        const matchPositions: Array<{ entryIndex: number; start: number; end: number }> = [];
         const started = Date.now();
         let scannedBytes = 0;
         let complete = true;
@@ -1451,6 +1509,7 @@ export class FileSystemService {
               extraMatchFound = true;
               break;
             }
+            matchPositions.push({ entryIndex: index, start: matchStart, end: matchEnd });
             matches.push({
               path: candidate.path,
               fileRef: candidate.version.fileRef,
@@ -1494,7 +1553,7 @@ export class FileSystemService {
             break;
           }
         }
-        const nextCursor = complete
+        let nextCursor = complete
           ? null
           : encodeCursor({
               kind: "search",
@@ -1508,6 +1567,7 @@ export class FileSystemService {
               offset: resumeOffset,
               skipThrough: resumeSkipThrough,
             });
+        let firstOmittedMatch: (typeof matchPositions)[number] | undefined;
         result = {
           ok: true,
           query,
@@ -1516,6 +1576,44 @@ export class FileSystemService {
           complete,
           nextCursor,
         };
+        while (estimateTextTokens(JSON.stringify(result)) > maxOutputTokens && matches.length > 0) {
+          const omitted = matchPositions.pop();
+          if (!omitted) break;
+          matches.pop();
+          firstOmittedMatch = omitted;
+          const previous = matchPositions.at(-1);
+          const continuesPreviousFile = previous?.entryIndex === omitted.entryIndex;
+          complete = false;
+          nextCursor = encodeCursor({
+            kind: "search",
+            workspaceId: ctx.workspaceId,
+            path: prefix,
+            query,
+            caseSensitive,
+            fileRef: targetFileRef,
+            snapshot,
+            entryIndex: omitted.entryIndex,
+            offset: continuesPreviousFile ? previous.end : omitted.start,
+            skipThrough: continuesPreviousFile ? previous.end : 0,
+          });
+          result = {
+            ok: true,
+            query,
+            matches,
+            scannedBytes,
+            complete,
+            nextCursor,
+          };
+        }
+        if (
+          estimateTextTokens(JSON.stringify(result)) > maxOutputTokens ||
+          (firstOmittedMatch !== undefined && matches.length === 0)
+        ) {
+          throw fsError(
+            "search_output_budget_too_small",
+            "search result cannot make progress within maxOutputTokens",
+          );
+        }
         break;
       }
       case "write":

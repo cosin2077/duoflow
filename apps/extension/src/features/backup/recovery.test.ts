@@ -1,12 +1,20 @@
 import "fake-indexeddb/auto";
 
-import { AgentRunSchema, createId, SettingsSnapshotSchema } from "@web-assist/contracts";
+import {
+  AgentRunSchema,
+  createId,
+  domainError,
+  SettingsSnapshotSchema,
+} from "@web-assist/contracts";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { RpcRouter } from "../../platform/messaging/router";
 import { WebAssistDatabase } from "../../platform/storage/database";
+import { type AgentStorageAdapter, AgentStorageService } from "../agent/agent-storage";
+import { FileSystemService } from "../agent/file-system";
 import { registerArchiveRoutes } from "./archive-routes";
 import { createPortableBackup } from "./export";
+import { restoreExtensionArchiveSideEffects } from "./extension-archive";
 import { restorePortableBackupAndSettings } from "./import";
 import { createRestoreRecovery } from "./recovery";
 
@@ -63,6 +71,257 @@ async function interruptedRestore(): Promise<{
 }
 
 describe("restore recovery", () => {
+  it("restores FileSystem bytes and operation receipts after an interrupted Archive restore", async () => {
+    const database = openDatabase();
+    const source = openDatabase();
+    const destinationFileSystem = new FileSystemService(database);
+    const sourceFileSystem = new FileSystemService(source);
+    const origin = "https://files.example";
+    const previousWorkspace = `origin:${origin}:conversation:previous`;
+    const incomingWorkspace = `origin:${origin}:conversation:incoming`;
+    const previousSettings = settings;
+    let currentSettings = previousSettings;
+    let restoredPageAutomations: unknown[] | undefined;
+    const store = {
+      getSnapshot: async () => currentSettings,
+      replaceSnapshot: async (value: typeof settings) => {
+        currentSettings = value;
+        return value;
+      },
+    };
+
+    const previousBackup = await createPortableBackup(database, previousSettings, 100);
+    const remoteFiles = new Map<
+      string,
+      {
+        content: string;
+        contentType: "text/plain" | "application/json";
+        etag: string;
+        updatedAt: number;
+      }
+    >();
+    let remoteRevision = 0;
+    const remote: AgentStorageAdapter = {
+      async list() {
+        return {
+          ok: true,
+          truncated: false,
+          entries: [...remoteFiles.entries()].map(([path, file]) => ({
+            type: "file" as const,
+            path,
+            contentType: file.contentType,
+            bytes: new TextEncoder().encode(file.content).byteLength,
+            etag: file.etag,
+            updatedAt: file.updatedAt,
+          })),
+        };
+      },
+      async get(input) {
+        const path = String(input.path);
+        const file = remoteFiles.get(path);
+        if (!file) throw domainError("NOT_FOUND", "not found");
+        return {
+          ok: true,
+          file: {
+            type: "file" as const,
+            path,
+            ...file,
+            bytes: new TextEncoder().encode(file.content).byteLength,
+          },
+        };
+      },
+      async put(input) {
+        const path = String(input.path);
+        const previous = remoteFiles.get(path);
+        if (input.ifNoneMatch && previous)
+          throw domainError("REVISION_CONFLICT", "remote file exists");
+        if (input.ifMatch !== undefined && previous?.etag !== input.ifMatch)
+          throw domainError("REVISION_CONFLICT", "remote file changed");
+        const content = String(input.content ?? "");
+        const file = {
+          content,
+          contentType: input.contentType ?? "text/plain",
+          etag: (++remoteRevision).toString(16).padStart(64, "0"),
+          updatedAt: remoteRevision,
+        };
+        remoteFiles.set(path, file);
+        return {
+          ok: true,
+          file: {
+            type: "file" as const,
+            path,
+            ...file,
+            bytes: new TextEncoder().encode(content).byteLength,
+          },
+        };
+      },
+      async delete(input) {
+        const path = String(input.path);
+        const previous = remoteFiles.get(path);
+        if (input.ifMatch !== undefined && previous?.etag !== input.ifMatch)
+          throw domainError("REVISION_CONFLICT", "remote file changed");
+        remoteFiles.delete(path);
+        return { ok: true, path, deleted: true };
+      },
+    };
+    const agentStorage = new AgentStorageService(database, { server: remote });
+    await remote.put({
+      path: "remote/a.txt",
+      content: "before",
+      contentType: "text/plain",
+      ifNoneMatch: true,
+    });
+    const incomingAgentStorage = {
+      version: 1 as const,
+      files: [
+        {
+          provider: "server" as const,
+          path: "remote/a.txt",
+          contentType: "text/plain" as const,
+          content: "after",
+        },
+        {
+          provider: "server" as const,
+          path: "remote/new.txt",
+          contentType: "text/plain" as const,
+          content: "new remote file",
+        },
+      ],
+    };
+    const previousAgentStorage = await agentStorage.captureImportRollback(incomingAgentStorage);
+    await agentStorage.importCatalog(incomingAgentStorage, previousAgentStorage);
+    await destinationFileSystem.execute(
+      { action: "write", path: "notes.txt", content: "before", mode: "create" },
+      { workspaceId: previousWorkspace, operationId: "archive-restore-previous-write" },
+    );
+    const previousFileSystem = await destinationFileSystem.exportArchive({ origins: [origin] });
+    await sourceFileSystem.execute(
+      { action: "write", path: "notes.txt", content: "after", mode: "create" },
+      { workspaceId: previousWorkspace },
+    );
+    await sourceFileSystem.execute(
+      { action: "write", path: "new.txt", content: "new workspace", mode: "create" },
+      { workspaceId: incomingWorkspace },
+    );
+    const importedFileSystem = await sourceFileSystem.exportArchive({ origins: [origin] });
+    const operationWorkspaceIds = [previousWorkspace, incomingWorkspace];
+    const previousOperations = await database.fileSystemOperations
+      .where("workspaceId")
+      .anyOf(operationWorkspaceIds)
+      .toArray();
+    await destinationFileSystem.importArchive(importedFileSystem);
+
+    const changedSettings = SettingsSnapshotSchema.parse({
+      ...previousSettings,
+      agent: {
+        ...previousSettings.agent,
+        resumeInterruptedRuns: !previousSettings.agent.resumeInterruptedRuns,
+      },
+    });
+    currentSettings = changedSettings;
+    await database.restoreSnapshots.put({
+      id: "pending",
+      createdAt: 101,
+      phase: "applying",
+      payload: {
+        settings: previousSettings,
+        backup: previousBackup,
+        kind: "archive",
+        archiveRollback: {
+          pageAutomations: [{ id: "previous-rule" }],
+          fileSystem: {
+            archive: previousFileSystem,
+            incomingWorkspaceIds: operationWorkspaceIds,
+            operationWorkspaceIds,
+            operations: previousOperations,
+          },
+          agentStorage: previousAgentStorage,
+        },
+      },
+    });
+
+    const recovery = createRestoreRecovery(database, store, {
+      restoreArchiveSideEffects: (snapshot) =>
+        restoreExtensionArchiveSideEffects(database, snapshot, {
+          fileSystem: destinationFileSystem,
+          runtimeState: {
+            savePageAutomations: async (rules) => {
+              restoredPageAutomations = rules;
+            },
+          },
+          agentStorage,
+        }),
+    });
+    await recovery.recoverOnStartup();
+
+    expect(restoredPageAutomations).toEqual([{ id: "previous-rule" }]);
+    await expect(store.getSnapshot()).resolves.toEqual(previousSettings);
+    await expect(database.restoreSnapshots.get("pending")).resolves.toBeUndefined();
+    await expect(
+      destinationFileSystem.execute(
+        { action: "read", path: "notes.txt" },
+        { workspaceId: previousWorkspace },
+      ),
+    ).resolves.toMatchObject({ content: "before" });
+    await expect(
+      destinationFileSystem.execute(
+        { action: "stat", path: "new.txt" },
+        { workspaceId: incomingWorkspace },
+      ),
+    ).rejects.toMatchObject({ code: "file_not_found" });
+    await expect(
+      database.fileSystemOperations.where("workspaceId").equals(previousWorkspace).toArray(),
+    ).resolves.toContainEqual(
+      expect.objectContaining({ operationId: "archive-restore-previous-write" }),
+    );
+    await expect(
+      agentStorage.execute({ action: "get", provider: "server", path: "remote/a.txt" }),
+    ).resolves.toMatchObject({ file: { content: "before" } });
+    await expect(
+      agentStorage.execute({ action: "get", provider: "server", path: "remote/new.txt" }),
+    ).rejects.toMatchObject({ code: "NOT_FOUND" });
+  });
+
+  it("attempts remote and automation rollback even when FileSystem rollback fails", async () => {
+    const database = openDatabase();
+    const savePageAutomations = vi.fn(async () => undefined);
+    const rollbackImport = vi.fn(async () => undefined);
+    const fileSystem = {
+      importArchive: vi.fn(async () => {
+        throw new Error("simulated FileSystem rollback failure");
+      }),
+    } as unknown as FileSystemService;
+
+    await expect(
+      restoreExtensionArchiveSideEffects(
+        database,
+        {
+          fileSystem: {
+            archive: { catalog: { entries: [] } },
+            incomingWorkspaceIds: [],
+            operationWorkspaceIds: [],
+            operations: [],
+          },
+          pageAutomations: [],
+          agentStorage: { version: 1, expectedBefore: [], targets: [], previousRemoteFiles: [] },
+        },
+        {
+          fileSystem,
+          runtimeState: { savePageAutomations },
+          agentStorage: { rollbackImport } as unknown as AgentStorageService,
+        },
+      ),
+    ).rejects.toThrow("simulated FileSystem rollback failure");
+
+    expect(savePageAutomations).toHaveBeenCalledWith([]);
+    expect(rollbackImport).toHaveBeenCalledWith({
+      version: 1,
+      expectedBefore: [],
+      targets: [],
+      previousRemoteFiles: [],
+    });
+  });
+
   it("clears the claim left by an interrupted restore and re-opens importing", async () => {
     const { database, store } = await interruptedRestore();
     await expect(database.restoreSnapshots.get("pending")).resolves.toMatchObject({

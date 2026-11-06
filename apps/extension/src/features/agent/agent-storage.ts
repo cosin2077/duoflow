@@ -30,6 +30,23 @@ export interface AgentStorageServiceOptions {
   resolveDefaultProvider?: () => Promise<"drive" | "server" | undefined>;
 }
 
+export interface AgentStorageImportRollbackSnapshot {
+  version: 1;
+  expectedBefore: Array<{
+    provider: "default" | "drive" | "server";
+    path: string;
+    contentType: string | null;
+    contentHash: string | null;
+  }>;
+  targets: Array<{
+    provider: "drive" | "server";
+    path: string;
+    contentType: string;
+    contentHash: string;
+  }>;
+  previousRemoteFiles: AgentStorageCatalogFile[];
+}
+
 const MAX_CONTENT_BYTES = 30 * 1024 * 1024;
 const MAX_CATALOG_FILES = 10_000;
 const MAX_CATALOG_BYTES = 64 * 1024 * 1024;
@@ -168,8 +185,57 @@ export class AgentStorageService {
     return validateCatalog({ version: 1, files });
   }
 
+  /** Capture only the paths an archive import can overwrite, before any provider is mutated. */
+  async captureImportRollback(catalogInput: unknown): Promise<AgentStorageImportRollbackSnapshot> {
+    const catalog = validateCatalog(catalogInput);
+    const unique = new Map<string, AgentStorageCatalogFile>();
+    for (const file of catalog.files) {
+      const identity = `${file.provider}:${file.path}`;
+      const previous = unique.get(identity);
+      if (
+        previous &&
+        (previous.content !== file.content || previous.contentType !== file.contentType)
+      ) {
+        throw domainError("REVISION_CONFLICT", `Agent Home 归档路径重复：${file.path}`);
+      }
+      unique.set(identity, file);
+    }
+
+    const expectedBefore: AgentStorageImportRollbackSnapshot["expectedBefore"] = [];
+    const targets: AgentStorageImportRollbackSnapshot["targets"] = [];
+    const previousRemoteFiles: AgentStorageCatalogFile[] = [];
+    for (const file of unique.values()) {
+      if (file.provider === "default") continue;
+      const before = await this.readForArchive(file.provider, file.path);
+      expectedBefore.push({
+        provider: file.provider,
+        path: file.path,
+        contentType: before?.contentType ?? null,
+        contentHash: before === undefined ? null : await etag(before.content),
+      });
+      targets.push({
+        provider: file.provider,
+        path: file.path,
+        contentType: file.contentType,
+        contentHash: await etag(file.content),
+      });
+      if (before !== undefined) {
+        previousRemoteFiles.push({
+          provider: file.provider,
+          path: file.path,
+          contentType: before.contentType,
+          content: before.content,
+        });
+      }
+    }
+    return { version: 1, expectedBefore, targets, previousRemoteFiles };
+  }
+
   /** Import a validated archive catalog, rolling back completed provider writes on failure. */
-  async importCatalog(catalogInput: unknown): Promise<{ imported: number; total: number }> {
+  async importCatalog(
+    catalogInput: unknown,
+    rollbackSnapshot?: AgentStorageImportRollbackSnapshot,
+  ): Promise<{ imported: number; total: number }> {
     const catalog = validateCatalog(catalogInput);
     const unique = new Map<string, AgentStorageCatalogFile>();
     for (const file of catalog.files) {
@@ -183,11 +249,37 @@ export class AgentStorageService {
       }
       unique.set(key, file);
     }
+    const expectedBefore = new Map(
+      rollbackSnapshot?.expectedBefore.map((entry) => [`${entry.provider}:${entry.path}`, entry]),
+    );
+    const remoteCount = [...unique.values()].filter((file) => file.provider !== "default").length;
+    if (rollbackSnapshot && expectedBefore.size !== remoteCount) {
+      throw domainError(
+        "INVALID_CONFIGURATION",
+        "Agent Home rollback snapshot does not match the archive",
+      );
+    }
     const changes: Array<{ file: AgentStorageCatalogFile; before?: AgentStorageFile }> = [];
     try {
       for (const file of unique.values()) {
         const before = await this.readForArchive(file.provider, file.path);
-        await this.writeForArchive(file);
+        const expected = expectedBefore.get(`${file.provider}:${file.path}`);
+        if (rollbackSnapshot && file.provider !== "default" && !expected) {
+          throw domainError("INVALID_CONFIGURATION", "Agent Home rollback snapshot is incomplete");
+        }
+        if (expected) {
+          const actualHash = before === undefined ? null : await etag(before.content);
+          if (
+            actualHash !== expected.contentHash ||
+            (before?.contentType ?? null) !== expected.contentType
+          ) {
+            throw domainError(
+              "REVISION_CONFLICT",
+              `Agent Home 文件在归档恢复期间已变化：${file.path}`,
+            );
+          }
+        }
+        await this.writeForArchive(file, { expectedBefore: before ?? null });
         changes.push({ file, ...(before === undefined ? {} : { before }) });
       }
       return { imported: changes.length, total: unique.size };
@@ -195,20 +287,134 @@ export class AgentStorageService {
       for (const change of changes.reverse()) {
         try {
           if (change.before === undefined) {
-            await this.deleteForArchive(change.file.provider, change.file.path);
+            const current = await this.readForArchive(change.file.provider, change.file.path);
+            if (current)
+              await this.deleteForArchive(change.file.provider, change.file.path, current);
           } else {
-            await this.writeForArchive({
-              provider: change.file.provider,
-              path: change.before.path,
-              contentType: change.before.contentType,
-              content: change.before.content,
-            });
+            const current = await this.readForArchive(change.file.provider, change.file.path);
+            if (current) {
+              await this.writeForArchive(
+                {
+                  provider: change.file.provider,
+                  path: change.before.path,
+                  contentType: change.before.contentType,
+                  content: change.before.content,
+                },
+                { expectedBefore: current },
+              );
+            }
           }
         } catch {
           throw domainError("UNCERTAIN_SIDE_EFFECT", "Agent Home 归档恢复失败，回滚无法确认");
         }
       }
       throw error;
+    }
+  }
+
+  /** Idempotently compensate remote writes left by a Worker interrupted mid-restore. */
+  async rollbackImport(snapshotInput: unknown): Promise<void> {
+    const snapshot = snapshotInput as Partial<AgentStorageImportRollbackSnapshot> | null;
+    if (
+      snapshot?.version !== 1 ||
+      !Array.isArray(snapshot.expectedBefore) ||
+      !Array.isArray(snapshot.targets) ||
+      !Array.isArray(snapshot.previousRemoteFiles)
+    ) {
+      throw domainError("UNCERTAIN_SIDE_EFFECT", "Agent Home rollback snapshot is invalid");
+    }
+    const previousRemoteCatalogFiles = validateCatalog({
+      version: 1,
+      files: snapshot.previousRemoteFiles,
+    }).files;
+    const targetKeys = new Set<string>();
+    for (const target of snapshot.targets) {
+      if (
+        (target.provider !== "drive" && target.provider !== "server") ||
+        (target.contentType !== "text/plain" && target.contentType !== "application/json") ||
+        !/^[a-f0-9]{64}$/u.test(target.contentHash)
+      ) {
+        throw domainError("UNCERTAIN_SIDE_EFFECT", "Agent Home rollback target is invalid");
+      }
+      AgentStoragePathSchema.parse(target.path);
+      const key = `${target.provider}:${target.path}`;
+      if (targetKeys.has(key)) {
+        throw domainError("UNCERTAIN_SIDE_EFFECT", "Agent Home rollback target is duplicated");
+      }
+      targetKeys.add(key);
+    }
+    const expectedBefore = new Map(
+      snapshot.expectedBefore.map((entry) => [`${entry.provider}:${entry.path}`, entry]),
+    );
+    const previousRemoteFiles = new Map(
+      previousRemoteCatalogFiles.map((file) => [`${file.provider}:${file.path}`, file]),
+    );
+    if (
+      previousRemoteCatalogFiles.some(
+        (file) => file.provider === "default" || !targetKeys.has(`${file.provider}:${file.path}`),
+      )
+    ) {
+      throw domainError("UNCERTAIN_SIDE_EFFECT", "Agent Home previous-provider files are invalid");
+    }
+    if (expectedBefore.size !== targetKeys.size) {
+      throw domainError("UNCERTAIN_SIDE_EFFECT", "Agent Home rollback baseline is incomplete");
+    }
+    for (const target of [...snapshot.targets].reverse()) {
+      const key = `${target.provider}:${target.path}`;
+      const expected = expectedBefore.get(key);
+      if (
+        !expected ||
+        expected.provider !== target.provider ||
+        (expected.contentType !== null &&
+          expected.contentType !== "text/plain" &&
+          expected.contentType !== "application/json") ||
+        (expected.contentHash !== null && !/^[a-f0-9]{64}$/u.test(expected.contentHash))
+      ) {
+        throw domainError(
+          "UNCERTAIN_SIDE_EFFECT",
+          "Agent Home rollback target is missing its baseline",
+        );
+      }
+      const current = await this.readForArchive(target.provider, target.path);
+      const currentHash = current === undefined ? null : await etag(current.content);
+      if (
+        currentHash === expected.contentHash &&
+        (current?.contentType ?? null) === expected.contentType
+      ) {
+        continue;
+      }
+      if (
+        !current ||
+        current.contentType !== target.contentType ||
+        currentHash !== target.contentHash
+      ) {
+        throw domainError(
+          "UNCERTAIN_SIDE_EFFECT",
+          `Agent Home 文件恢复状态已变化，拒绝覆盖：${target.path}`,
+        );
+      }
+      const previous = previousRemoteFiles.get(key);
+      if (previous) {
+        if (
+          expected.contentHash === null ||
+          expected.contentHash !== (await etag(previous.content)) ||
+          expected.contentType !== previous.contentType
+        ) {
+          throw domainError(
+            "UNCERTAIN_SIDE_EFFECT",
+            "Agent Home rollback file does not match its baseline",
+          );
+        }
+        await this.writeForArchive(previous, { expectedBefore: current });
+      } else {
+        if (expected.contentHash !== null) {
+          throw domainError(
+            "UNCERTAIN_SIDE_EFFECT",
+            "Agent Home rollback baseline file is missing",
+          );
+        }
+        await this.deleteForArchive(target.provider, target.path, current);
+      }
     }
   }
 
@@ -350,7 +556,10 @@ export class AgentStorageService {
     }
   }
 
-  private async writeForArchive(file: AgentStorageCatalogFile): Promise<void> {
+  private async writeForArchive(
+    file: AgentStorageCatalogFile,
+    options: { expectedBefore?: AgentStorageFile | null } = {},
+  ): Promise<void> {
     if (file.provider === "default") {
       await this.putLocal({
         action: "put",
@@ -361,33 +570,54 @@ export class AgentStorageService {
         recursive: false,
         limit: 50,
         offset: 0,
+        ...(Object.hasOwn(options, "expectedBefore")
+          ? options.expectedBefore === null
+            ? { ifNoneMatch: true }
+            : options.expectedBefore === undefined
+              ? {}
+              : { ifMatch: options.expectedBefore.etag }
+          : {}),
       });
       return;
     }
     const adapter = this.adapters[file.provider];
     if (!adapter)
       throw domainError("INVALID_CONFIGURATION", `STORAGE_PROVIDER_UNAVAILABLE: ${file.provider}`);
-    const before = await this.readForArchive(file.provider, file.path);
+    const before = Object.hasOwn(options, "expectedBefore")
+      ? options.expectedBefore
+      : await this.readForArchive(file.provider, file.path);
     await adapter.put({
       path: file.path,
       content: file.content,
       contentType: file.contentType,
-      ...(before === undefined ? { ifNoneMatch: true as const } : { ifMatch: before.etag }),
+      ...(before == null ? { ifNoneMatch: true as const } : { ifMatch: before.etag }),
     });
   }
 
   private async deleteForArchive(
     provider: "default" | "drive" | "server",
     path: string,
+    expectedBefore?: AgentStorageFile,
   ): Promise<void> {
     if (provider === "default") {
-      await this.database.globalState.delete(key(provider, path));
+      const before = expectedBefore ?? (await this.readForArchive(provider, path));
+      if (before) {
+        await this.deleteLocal({
+          action: "delete",
+          provider: "default",
+          path,
+          ifMatch: before.etag,
+          recursive: false,
+          limit: 50,
+          offset: 0,
+        });
+      }
       return;
     }
     const adapter = this.adapters[provider];
     if (!adapter)
       throw domainError("INVALID_CONFIGURATION", `STORAGE_PROVIDER_UNAVAILABLE: ${provider}`);
-    const before = await this.readForArchive(provider, path);
+    const before = expectedBefore ?? (await this.readForArchive(provider, path));
     if (before !== undefined) await adapter.delete({ path, ifMatch: before.etag });
   }
 }

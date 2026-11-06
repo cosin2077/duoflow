@@ -1,4 +1,5 @@
 import "fake-indexeddb/auto";
+import { estimateTextTokens } from "@web-assist/agent-core";
 import {
   createId,
   type ToolCall,
@@ -21,6 +22,36 @@ afterEach(async () => {
 });
 
 describe("registerFileSystemTool", () => {
+  it("honors the model read-token limit through the registered tool", async () => {
+    const database = new WebAssistDatabase(`file-system-tools-read-budget-${crypto.randomUUID()}`);
+    databases.push(database);
+    const service = new FileSystemService(database);
+    const registry = registerFileSystemTool(new ToolRegistry(), service);
+    const tool = registry.get("file_system");
+    if (!tool) throw new Error("FileSystem tool was not registered");
+    const context = {
+      site: "https://files.example/",
+      conversationId: "conversation-read-budget",
+    };
+    await service.execute(
+      { action: "write", path: "notes/budget.txt", content: "中".repeat(100) },
+      { workspaceId: "origin:https://files.example:conversation:conversation-read-budget" },
+    );
+
+    const result = await tool.execute(
+      {
+        id: "tool_read_budget",
+        runId: "run_read_budget",
+        arguments: { action: "read", path: "notes/budget.txt", maxOutputTokens: 16 },
+      } as unknown as ToolCall,
+      context,
+    );
+
+    const observation = JSON.parse(result.observation) as { content: string; complete: boolean };
+    expect(estimateTextTokens(observation.content)).toBeLessThanOrEqual(16);
+    expect(observation.complete).toBe(false);
+  });
+
   it("keeps the internal Base64 bridge out of the public schema and writes decoded bytes", async () => {
     const database = new WebAssistDatabase(`file-system-tools-${crypto.randomUUID()}`);
     databases.push(database);

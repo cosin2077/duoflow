@@ -316,6 +316,88 @@ describe("extension archive", () => {
     ).resolves.toMatchObject({ content: "报告内容", complete: true });
   });
 
+  it("persists the FileSystem rollback snapshot before Archive import can replace bytes", async () => {
+    const source = new WebAssistDatabase(`archive-source-${crypto.randomUUID()}`);
+    const destination = new WebAssistDatabase(`archive-destination-${crypto.randomUUID()}`);
+    databases.push(source, destination);
+    const sourceFileSystem = new FileSystemService(source);
+    const destinationFileSystem = new FileSystemService(destination);
+    const existingWorkspace = "origin:https://files.example:conversation:existing";
+    const incomingWorkspace = "origin:https://files.example:conversation:incoming";
+    await destinationFileSystem.execute(
+      { action: "write", path: "notes.txt", content: "before", mode: "create" },
+      { workspaceId: existingWorkspace, operationId: "archive-before-write" },
+    );
+    await sourceFileSystem.execute(
+      { action: "write", path: "notes.txt", content: "after", mode: "create" },
+      { workspaceId: existingWorkspace },
+    );
+    await sourceFileSystem.execute(
+      { action: "write", path: "new.txt", content: "new workspace", mode: "create" },
+      { workspaceId: incomingWorkspace },
+    );
+    const bundle = await createExtensionArchive(source, settings, undefined, Date.now(), {
+      fileSystem: sourceFileSystem,
+    });
+
+    let firstImport = true;
+    let persistedRollback: unknown;
+    const fileSystem = {
+      exportArchive: (options?: Parameters<FileSystemService["exportArchive"]>[0]) =>
+        destinationFileSystem.exportArchive(options),
+      importArchive: async (archive: Parameters<FileSystemService["importArchive"]>[0]) => {
+        if (firstImport) {
+          const pending = await destination.restoreSnapshots.get("pending");
+          persistedRollback = (pending?.payload as Record<string, unknown> | undefined)
+            ?.archiveRollback;
+        }
+        const result = await destinationFileSystem.importArchive(archive);
+        if (firstImport) {
+          firstImport = false;
+          throw new Error("simulated interruption after FileSystem commit");
+        }
+        return result;
+      },
+      clearWorkspace: (context: Parameters<FileSystemService["clearWorkspace"]>[0]) =>
+        destinationFileSystem.clearWorkspace(context),
+    } as FileSystemService;
+
+    await expect(
+      restoreExtensionArchive(
+        destination,
+        { getSnapshot: async () => settings, replaceSnapshot: async (value) => value },
+        bundle,
+        { fileSystem },
+      ),
+    ).rejects.toThrow("simulated interruption after FileSystem commit");
+
+    expect(persistedRollback).toMatchObject({
+      fileSystem: {
+        incomingWorkspaceIds: expect.arrayContaining([existingWorkspace, incomingWorkspace]),
+        archive: {
+          catalog: {
+            entries: expect.arrayContaining([
+              expect.objectContaining({ workspaceId: existingWorkspace }),
+            ]),
+          },
+        },
+      },
+    });
+    await expect(destination.restoreSnapshots.get("pending")).resolves.toBeUndefined();
+    await expect(
+      destinationFileSystem.execute(
+        { action: "read", path: "notes.txt" },
+        { workspaceId: existingWorkspace },
+      ),
+    ).resolves.toMatchObject({ content: "before" });
+    await expect(
+      destinationFileSystem.execute(
+        { action: "stat", path: "new.txt" },
+        { workspaceId: incomingWorkspace },
+      ),
+    ).rejects.toMatchObject({ code: "file_not_found" });
+  });
+
   it("publishes complete global records and per-origin history with verified chunks", async () => {
     const database = new WebAssistDatabase(`archive-${crypto.randomUUID()}`);
     databases.push(database);

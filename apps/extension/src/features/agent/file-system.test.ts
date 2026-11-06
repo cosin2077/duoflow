@@ -1,4 +1,5 @@
 import "fake-indexeddb/auto";
+import { estimateTextTokens } from "@web-assist/agent-core";
 import { createId } from "@web-assist/contracts";
 import Dexie from "dexie";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -668,6 +669,39 @@ describe("FileSystemService", () => {
     });
   });
 
+  it("bounds read pages by maxOutputTokens without splitting or skipping text", async () => {
+    const service = create();
+    const context = { workspaceId: "workspace-read-token-budget" };
+    const content = `${"中".repeat(80)}${"abc🙂".repeat(30)}`;
+    const created = (await service.execute(
+      { action: "write", path: "notes/budget.txt", content },
+      context,
+    )) as { file: { fileRef: string } };
+
+    const pages: string[] = [];
+    let cursor: string | undefined;
+    for (let index = 0; index < 20; index += 1) {
+      const page = (await service.execute(
+        {
+          action: "read",
+          fileRef: created.file.fileRef,
+          maxOutputTokens: 32,
+          maxBytes: 64,
+          ...(cursor === undefined ? {} : { cursor }),
+        },
+        context,
+      )) as { content: string; complete: boolean; nextCursor: string | null };
+      expect(estimateTextTokens(page.content)).toBeLessThanOrEqual(32);
+      expect(new TextEncoder().encode(page.content).byteLength).toBeLessThanOrEqual(64);
+      pages.push(page.content);
+      if (page.complete) break;
+      if (!page.nextCursor) throw new Error("Incomplete read page did not provide a cursor");
+      cursor = page.nextCursor;
+    }
+
+    expect(pages.join("")).toBe(content);
+  });
+
   it("按行读取时不把末尾换行计入下一行", async () => {
     const service = create();
     const context = { workspaceId: "workspace-line-range" };
@@ -741,6 +775,76 @@ describe("FileSystemService", () => {
       context,
     )) as { matches: Array<{ offset: number; line: number }> };
     expect(unicode.matches).toMatchObject([{ offset: 10, line: 2 }]);
+  });
+
+  it("按 maxOutputTokens 裁剪搜索页并从第一个遗漏命中继续", async () => {
+    const service = create();
+    const context = { workspaceId: "workspace-search-token-budget" };
+    const content = Array.from({ length: 80 }, (_, index) => `item-${index} needle context`).join(
+      "\n",
+    );
+    await service.execute({ action: "write", path: "many.txt", content }, context);
+
+    const offsets: number[] = [];
+    const expectedOffsets: number[] = [];
+    let expectedOffset = 0;
+    while (expectedOffset < content.length) {
+      const found = content.indexOf("needle", expectedOffset);
+      if (found < 0) break;
+      expectedOffsets.push(found);
+      expectedOffset = found + "needle".length;
+    }
+    let cursor: string | undefined;
+    let complete = false;
+    for (let pageNumber = 0; pageNumber < 100; pageNumber += 1) {
+      const page = (await service.execute(
+        {
+          action: "search",
+          path: "many.txt",
+          query: "needle",
+          limit: 100,
+          maxBytes: 1024 * 1024,
+          maxOutputTokens: 512,
+          ...(cursor === undefined ? {} : { cursor }),
+        },
+        context,
+      )) as {
+        matches: Array<{ offset: number }>;
+        complete: boolean;
+        nextCursor: string | null;
+      };
+      expect(estimateTextTokens(JSON.stringify(page))).toBeLessThanOrEqual(512);
+      offsets.push(...page.matches.map((match) => match.offset));
+      if (page.complete) {
+        complete = true;
+        break;
+      }
+      if (!page.nextCursor) throw new Error("Incomplete search page did not provide a cursor");
+      cursor = page.nextCursor;
+    }
+
+    expect(complete).toBe(true);
+    expect(offsets).toEqual(expectedOffsets);
+    await expect(
+      service.execute(
+        { action: "search", path: "many.txt", query: "needle", maxOutputTokens: 1 },
+        context,
+      ),
+    ).rejects.toMatchObject({ code: "search_output_budget_too_small" });
+  });
+
+  it("拒绝在单个搜索命中也无法放进 token 预算时返回空游标页", async () => {
+    const service = create();
+    const context = { workspaceId: "workspace-search-single-match-budget" };
+    const path = `${"a".repeat(900)}.txt`;
+    await service.execute({ action: "write", path, content: "needle" }, context);
+
+    await expect(
+      service.execute(
+        { action: "search", path: "", query: "needle", maxOutputTokens: 100 },
+        context,
+      ),
+    ).rejects.toMatchObject({ code: "search_output_budget_too_small" });
   });
 
   it("可按不可变 fileRef 搜索历史版本并拒绝过期搜索游标", async () => {

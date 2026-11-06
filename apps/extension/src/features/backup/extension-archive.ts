@@ -13,8 +13,11 @@ import {
   type SettingsSnapshot,
 } from "@web-assist/contracts";
 
-import type { WebAssistDatabase } from "../../platform/storage/database";
-import type { AgentStorageService } from "../agent/agent-storage";
+import type { FileSystemOperationRecord, WebAssistDatabase } from "../../platform/storage/database";
+import type {
+  AgentStorageImportRollbackSnapshot,
+  AgentStorageService,
+} from "../agent/agent-storage";
 import type { FileSystemArchive, FileSystemService } from "../agent/file-system";
 import { LifecycleHookInputSchema } from "../agent/lifecycle-hooks-schema";
 import { PageAutomationRuleInputSchema } from "../agent/page-automation-schema";
@@ -69,6 +72,19 @@ export interface ExtensionArchiveRuntimeState {
   loadPageAutomations?(): Promise<unknown[]>;
   savePageAutomations?(rules: unknown[]): Promise<void>;
   loadLifecycleHooks?(): Promise<unknown[]>;
+}
+
+export interface ExtensionArchiveFileSystemRollback {
+  archive: FileSystemArchive;
+  incomingWorkspaceIds: string[];
+  operationWorkspaceIds: string[];
+  operations: FileSystemOperationRecord[];
+}
+
+export interface ExtensionArchiveRollbackSnapshot {
+  pageAutomations?: unknown[];
+  fileSystem?: ExtensionArchiveFileSystemRollback;
+  agentStorage?: AgentStorageImportRollbackSnapshot;
 }
 
 function normalizeArchiveRuntimeList(
@@ -553,6 +569,179 @@ function plainRecord(value: unknown): Record<string, unknown> | undefined {
     : undefined;
 }
 
+type ValidatedExtensionArchive = Awaited<ReturnType<typeof validateArchiveBundle>>;
+
+function fileSystemWorkspaceIdsForOrigin(
+  fileSystem: { catalog: unknown },
+  origin: string,
+): string[] {
+  const catalog = plainRecord(fileSystem.catalog);
+  if (!catalog || !Array.isArray(catalog.entries)) {
+    throw domainError("INVALID_CONFIGURATION", "Archive FileSystem catalog 无效");
+  }
+  const prefix = `origin:${origin}:conversation:`;
+  return catalog.entries.map((rawEntry) => {
+    const workspaceId = plainRecord(rawEntry)?.workspaceId;
+    if (
+      typeof workspaceId !== "string" ||
+      !workspaceId.startsWith(prefix) ||
+      workspaceId.length > 512
+    ) {
+      throw domainError("INVALID_CONFIGURATION", "Archive FileSystem workspace 不属于其站点来源");
+    }
+    return workspaceId;
+  });
+}
+
+async function captureFileSystemRollback(
+  database: WebAssistDatabase,
+  fileSystem: FileSystemService | undefined,
+  validated: ValidatedExtensionArchive,
+): Promise<ExtensionArchiveFileSystemRollback | undefined> {
+  const sites = validated.sites.filter((site) => site.fileSystem !== undefined);
+  if (sites.length === 0) return undefined;
+  if (!fileSystem) return undefined;
+
+  const incomingWorkspaceIds = [
+    ...new Set(
+      sites.flatMap((site) =>
+        fileSystemWorkspaceIdsForOrigin(site.fileSystem as { catalog: unknown }, site.data.origin),
+      ),
+    ),
+  ];
+  const archive = await fileSystem.exportArchive({
+    origins: [...new Set(sites.map((site) => site.data.origin))],
+  });
+  const operationWorkspaceIds = [
+    ...new Set([
+      ...incomingWorkspaceIds,
+      ...archive.catalog.entries.map((entry) => entry.workspaceId),
+    ]),
+  ];
+  const operations =
+    operationWorkspaceIds.length === 0
+      ? []
+      : await database.fileSystemOperations
+          .where("workspaceId")
+          .anyOf(operationWorkspaceIds)
+          .toArray();
+  return { archive, incomingWorkspaceIds, operationWorkspaceIds, operations };
+}
+
+export async function restoreExtensionArchiveSideEffects(
+  database: WebAssistDatabase,
+  snapshotInput: unknown,
+  options: {
+    fileSystem?: FileSystemService;
+    runtimeState?: ExtensionArchiveRuntimeState;
+    agentStorage?: AgentStorageService | Promise<AgentStorageService | undefined>;
+  } = {},
+): Promise<void> {
+  const snapshot = plainRecord(snapshotInput);
+  if (!snapshot) {
+    throw domainError("UNCERTAIN_SIDE_EFFECT", "Archive rollback snapshot is invalid");
+  }
+
+  const failures: unknown[] = [];
+  if (snapshot.fileSystem !== undefined) {
+    try {
+      const state = plainRecord(snapshot.fileSystem);
+      const archive = plainRecord(state?.archive) as unknown as FileSystemArchive | undefined;
+      const incomingWorkspaceIds = state?.incomingWorkspaceIds;
+      const operationWorkspaceIds = state?.operationWorkspaceIds;
+      const operations = state?.operations;
+      if (
+        !archive?.catalog ||
+        !Array.isArray(incomingWorkspaceIds) ||
+        !incomingWorkspaceIds.every(
+          (id) => typeof id === "string" && id.length > 0 && id.length <= 512,
+        ) ||
+        !Array.isArray(operationWorkspaceIds) ||
+        !operationWorkspaceIds.every(
+          (id) => typeof id === "string" && id.length > 0 && id.length <= 512,
+        ) ||
+        !Array.isArray(operations) ||
+        !operations.every((operation) => {
+          const record = plainRecord(operation);
+          return typeof record?.workspaceId === "string" && typeof record.operationId === "string";
+        })
+      ) {
+        throw domainError(
+          "UNCERTAIN_SIDE_EFFECT",
+          "Archive FileSystem rollback snapshot is invalid",
+        );
+      }
+      if (!options.fileSystem) {
+        throw domainError(
+          "UNCERTAIN_SIDE_EFFECT",
+          "FileSystem is required to recover the interrupted Archive restore",
+        );
+      }
+
+      await options.fileSystem.importArchive(archive);
+      const previousWorkspaceIds = new Set(
+        archive.catalog.entries.map((entry) => entry.workspaceId),
+      );
+      for (const workspaceId of new Set(incomingWorkspaceIds as string[])) {
+        if (!previousWorkspaceIds.has(workspaceId)) {
+          await options.fileSystem.clearWorkspace({ workspaceId });
+        }
+      }
+      await database.transaction("rw", database.fileSystemOperations, async () => {
+        const scopedWorkspaceIds = [...new Set(operationWorkspaceIds as string[])];
+        if (scopedWorkspaceIds.length > 0) {
+          await database.fileSystemOperations
+            .where("workspaceId")
+            .anyOf(scopedWorkspaceIds)
+            .delete();
+        }
+        if (operations.length > 0) {
+          await database.fileSystemOperations.bulkPut(operations as FileSystemOperationRecord[]);
+        }
+      });
+    } catch (error) {
+      failures.push(error);
+    }
+  }
+
+  if (snapshot.pageAutomations !== undefined) {
+    try {
+      if (!Array.isArray(snapshot.pageAutomations) || !options.runtimeState?.savePageAutomations) {
+        throw domainError(
+          "UNCERTAIN_SIDE_EFFECT",
+          "Page automation storage is required to recover the interrupted Archive restore",
+        );
+      }
+      await options.runtimeState.savePageAutomations(snapshot.pageAutomations);
+    } catch (error) {
+      failures.push(error);
+    }
+  }
+
+  if (snapshot.agentStorage !== undefined) {
+    try {
+      const agentStorage = await options.agentStorage;
+      if (!agentStorage) {
+        throw domainError(
+          "UNCERTAIN_SIDE_EFFECT",
+          "Agent Home providers are required to recover the interrupted Archive restore",
+        );
+      }
+      await agentStorage.rollbackImport(snapshot.agentStorage);
+    } catch (error) {
+      failures.push(error);
+    }
+  }
+
+  if (failures.length > 0) throw failures[0];
+}
+
+function agentStorageCatalogForArchive(validated: ValidatedExtensionArchive): unknown {
+  if (validated.agentStorage !== undefined) return validated.agentStorage;
+  const globalStore = plainRecord(validated.globals.globalStore);
+  return globalStore?.agentStorageCatalog;
+}
+
 function parseUpstreamMemoRecords(
   value: unknown,
   now: number,
@@ -874,17 +1063,15 @@ async function restoreExtensionArchiveUnlocked(
     getSnapshot(): Promise<SettingsSnapshot>;
     replaceSnapshot(value: SettingsSnapshot): Promise<SettingsSnapshot>;
   },
-  bundle: ExtensionArchiveBundle,
+  validated: ValidatedExtensionArchive,
   options: {
     agentStorage?: AgentStorageService;
     fileSystem?: FileSystemService;
     runtimeState?: ExtensionArchiveRuntimeState;
   } = {},
+  agentStorageRollback?: AgentStorageImportRollbackSnapshot,
 ): Promise<ArchiveRestoreResult> {
   const skipped: string[] = [];
-  const validated = await validateArchiveBundle(bundle.manifest, async (hash) =>
-    bundle.chunks.get(hash),
-  );
   const runtimeState = options.runtimeState;
   const restoredPageAutomations =
     validated.globals.pageAutomations === undefined
@@ -964,7 +1151,7 @@ async function restoreExtensionArchiveUnlocked(
   }
   if (agentStorageCatalog !== undefined) {
     if (options.agentStorage) {
-      await options.agentStorage.importCatalog(agentStorageCatalog);
+      await options.agentStorage.importCatalog(agentStorageCatalog, agentStorageRollback);
     } else {
       const files = parseAgentStorageCatalog(agentStorageCatalog);
       if (files.some((file) => file.provider !== "default")) {
@@ -1014,33 +1201,54 @@ export function restoreExtensionArchive(
   } = {},
 ): Promise<ArchiveRestoreResult> {
   return withRestoreLock(database, async () => {
+    const validated = await validateArchiveBundle(bundle.manifest, async (hash) =>
+      bundle.chunks.get(hash),
+    );
     const previousSettings = await settings.getSnapshot();
     const previousDatabase = await createPortableBackup(database, previousSettings);
     const previousPageAutomations = options.runtimeState?.loadPageAutomations
       ? await options.runtimeState.loadPageAutomations()
       : undefined;
-    const previousFileSystem = options.fileSystem
-      ? await options.fileSystem.exportArchive()
-      : undefined;
+    const previousFileSystem = await captureFileSystemRollback(
+      database,
+      options.fileSystem,
+      validated,
+    );
+    const incomingAgentStorage = agentStorageCatalogForArchive(validated);
+    const previousAgentStorage =
+      incomingAgentStorage === undefined || options.agentStorage === undefined
+        ? undefined
+        : await options.agentStorage.captureImportRollback(incomingAgentStorage);
+    const archiveRollback: ExtensionArchiveRollbackSnapshot = {
+      ...(previousPageAutomations === undefined
+        ? {}
+        : { pageAutomations: previousPageAutomations }),
+      ...(previousFileSystem === undefined ? {} : { fileSystem: previousFileSystem }),
+      ...(previousAgentStorage === undefined ? {} : { agentStorage: previousAgentStorage }),
+    };
     await claimRestoreSnapshot(database, {
       settings: previousSettings,
       backup: previousDatabase,
       kind: "archive",
+      ...(Object.keys(archiveRollback).length === 0 ? {} : { archiveRollback }),
     });
     try {
       await database.restoreSnapshots.update("pending", { phase: "applying" });
-      const result = await restoreExtensionArchiveUnlocked(database, settings, bundle, options);
+      const result = await restoreExtensionArchiveUnlocked(
+        database,
+        settings,
+        validated,
+        options,
+        previousAgentStorage,
+      );
       await database.restoreSnapshots.delete("pending");
       return result;
     } catch (error) {
       try {
         await restorePortableBackupUnlocked(database, previousDatabase, { allowActiveRuns: true });
         await settings.replaceSnapshot(previousSettings);
-        if (previousPageAutomations !== undefined && options.runtimeState?.savePageAutomations) {
-          await options.runtimeState.savePageAutomations(previousPageAutomations);
-        }
-        if (previousFileSystem && options.fileSystem) {
-          await options.fileSystem.importArchive(previousFileSystem);
+        if (Object.keys(archiveRollback).length > 0) {
+          await restoreExtensionArchiveSideEffects(database, archiveRollback, options);
         }
         await runRollbackContinuation(error);
         await database.restoreSnapshots.delete("pending");

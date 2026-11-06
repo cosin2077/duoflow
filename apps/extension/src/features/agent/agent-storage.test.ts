@@ -209,6 +209,130 @@ describe("AgentStorageService", () => {
     ).resolves.toMatchObject({ file: { content: "remote" } });
   });
 
+  it("rolls back remote catalog writes after an interrupted Worker restore", async () => {
+    const files = new Map<
+      string,
+      {
+        content: string;
+        contentType: "text/plain" | "application/json";
+        etag: string;
+        updatedAt: number;
+      }
+    >();
+    const etagFor = (content: string) =>
+      content === "before" ? "a".repeat(64) : content === "after" ? "b".repeat(64) : "c".repeat(64);
+    files.set("remote/a.txt", {
+      content: "before",
+      contentType: "text/plain",
+      etag: etagFor("before"),
+      updatedAt: 1,
+    });
+    const remote: AgentStorageAdapter = {
+      async list() {
+        return {
+          ok: true,
+          truncated: false,
+          entries: [...files.entries()].map(([path, file]) => ({
+            type: "file" as const,
+            path,
+            contentType: file.contentType,
+            bytes: new TextEncoder().encode(file.content).byteLength,
+            etag: file.etag,
+            updatedAt: file.updatedAt,
+          })),
+        };
+      },
+      async get(input) {
+        const file = files.get(String(input.path));
+        if (!file) throw domainError("NOT_FOUND", "not found");
+        return {
+          ok: true,
+          file: {
+            type: "file" as const,
+            path: String(input.path),
+            ...file,
+            bytes: new TextEncoder().encode(file.content).byteLength,
+          },
+        };
+      },
+      async put(input) {
+        const path = String(input.path);
+        const previous = files.get(path);
+        if (input.ifNoneMatch && previous) throw domainError("REVISION_CONFLICT", "exists");
+        if (input.ifMatch !== undefined && previous?.etag !== input.ifMatch)
+          throw domainError("REVISION_CONFLICT", "etag changed");
+        const content = String(input.content ?? "");
+        const file = {
+          content,
+          contentType: input.contentType ?? "text/plain",
+          etag: etagFor(content),
+          updatedAt: Date.now(),
+        } as const;
+        files.set(path, file);
+        return {
+          ok: true,
+          file: {
+            type: "file" as const,
+            path,
+            ...file,
+            bytes: new TextEncoder().encode(content).byteLength,
+          },
+        };
+      },
+      async delete(input) {
+        const path = String(input.path);
+        const previous = files.get(path);
+        if (input.ifMatch !== undefined && previous?.etag !== input.ifMatch)
+          throw domainError("REVISION_CONFLICT", "etag changed");
+        files.delete(path);
+        return { ok: true, path, deleted: true };
+      },
+    };
+    const database = new WebAssistDatabase(`agent-storage-crash-rollback-${crypto.randomUUID()}`);
+    databases.push(database);
+    const service = new AgentStorageService(database, { server: remote });
+    const catalog = {
+      version: 1 as const,
+      files: [
+        {
+          provider: "server" as const,
+          path: "remote/a.txt",
+          contentType: "text/plain" as const,
+          content: "after",
+        },
+        {
+          provider: "server" as const,
+          path: "remote/new.txt",
+          contentType: "text/plain" as const,
+          content: "created",
+        },
+      ],
+    };
+    const rollback = await service.captureImportRollback(catalog);
+
+    await service.importCatalog(catalog, rollback);
+    await service.rollbackImport(rollback);
+
+    await expect(
+      service.execute({ action: "get", provider: "server", path: "remote/a.txt" }),
+    ).resolves.toMatchObject({ file: { content: "before" } });
+    await expect(
+      service.execute({ action: "get", provider: "server", path: "remote/new.txt" }),
+    ).rejects.toMatchObject({ code: "NOT_FOUND" });
+
+    const staleRollback = await service.captureImportRollback(catalog);
+    files.set("remote/a.txt", {
+      content: "changed elsewhere",
+      contentType: "text/plain",
+      etag: "d".repeat(64),
+      updatedAt: Date.now(),
+    });
+    await expect(service.rollbackImport(staleRollback)).rejects.toMatchObject({
+      code: "UNCERTAIN_SIDE_EFFECT",
+    });
+    expect(files.get("remote/a.txt")?.content).toBe("changed elsewhere");
+  });
+
   it("远端恢复写入失败且补偿也失败时报告不确定副作用", async () => {
     const database = new WebAssistDatabase(`agent-storage-rollback-${crypto.randomUUID()}`);
     databases.push(database);

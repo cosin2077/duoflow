@@ -336,6 +336,7 @@ export function restorePortableBackupAndSettings(
 export function recoverPendingRestore(
   database: WebAssistDatabase,
   settings: BackupSettingsStore,
+  options: { restoreArchiveSideEffects?: (snapshot: unknown) => Promise<void> } = {},
 ): Promise<boolean> {
   return withRestoreLock(database, async () => {
     const pending = await database.restoreSnapshots.get("pending");
@@ -350,6 +351,15 @@ export function recoverPendingRestore(
     await restorePortableBackupUnlocked(database, previousDatabase, { allowActiveRuns: true });
     await restoreAnnotationSnapshot(database, record);
     await settings.replaceSnapshot(previousSettings);
+    if (record.archiveRollback !== undefined) {
+      if (!options.restoreArchiveSideEffects) {
+        throw domainError(
+          "UNCERTAIN_SIDE_EFFECT",
+          "Archive rollback state exists but its local recovery service is unavailable",
+        );
+      }
+      await options.restoreArchiveSideEffects(record.archiveRollback);
+    }
     await database.restoreSnapshots.delete("pending");
     return true;
   });
