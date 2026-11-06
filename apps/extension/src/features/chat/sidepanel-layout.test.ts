@@ -128,16 +128,24 @@ describe("R9 sidepanel narrow geometry (source CSS, real Chromium)", () => {
             if (!rect) throw new Error(`Missing element: ${selector}`);
             return rect.left + rect.width / 2;
           };
+          const scroll = document.querySelector(".wa-message-scroll")?.getBoundingClientRect();
+          const onboarding = document
+            .querySelector(".wa-provider-connect")
+            ?.getBoundingClientRect();
+          if (!scroll || !onboarding) throw new Error("Missing onboarding geometry");
           return {
             viewport: innerWidth / 2,
             onboarding: center(".wa-provider-connect"),
             button: center(".wa-provider-connect > button"),
             permissions: center(".wa-onboarding-permissions summary"),
+            verticalOffset:
+              onboarding.top + onboarding.height / 2 - (scroll.top + scroll.height / 2),
           };
         });
         for (const center of [centers.onboarding, centers.button, centers.permissions]) {
           expect(Math.abs(center - centers.viewport)).toBeLessThanOrEqual(8);
         }
+        expect(Math.abs(centers.verticalOffset)).toBeLessThanOrEqual(2);
       } finally {
         await page.close();
       }

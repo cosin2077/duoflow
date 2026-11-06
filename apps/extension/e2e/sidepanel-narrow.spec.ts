@@ -3,7 +3,7 @@ import { expect, test } from "./fixtures/extension";
 
 test("unconfigured provider onboarding stays centered at narrow sidepanel widths", async ({
   extension,
-}) => {
+}, testInfo) => {
   const panel = await extension.openExtensionPage("sidepanel.html");
   await expect(panel.getByRole("button", { name: "连接模型", exact: true })).toBeVisible();
   for (const width of [320, 360, 400]) {
@@ -20,6 +20,18 @@ test("unconfigured provider onboarding stays centered at narrow sidepanel widths
       }),
     );
     expect(centers.every((center) => Math.abs(center - width / 2) <= 8)).toBe(true);
+    for (const height of [600, 820]) {
+      await panel.setViewportSize({ width, height });
+      await expect(async () => {
+        const scroll = await panel.locator(".wa-message-scroll").boundingBox();
+        const onboarding = await panel.locator(".wa-provider-connect").boundingBox();
+        if (!scroll || !onboarding) throw new Error("Provider onboarding geometry is unavailable");
+        expect(
+          Math.abs(onboarding.y + onboarding.height / 2 - (scroll.y + scroll.height / 2)),
+        ).toBeLessThanOrEqual(2);
+      }).toPass();
+    }
+    await panel.screenshot({ path: testInfo.outputPath(`onboarding-${width}.png`) });
   }
 });
 
