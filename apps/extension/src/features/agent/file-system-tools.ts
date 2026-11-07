@@ -1,3 +1,4 @@
+import { estimateTextTokens } from "@web-assist/agent-core";
 import {
   domainError,
   type ToolCall,
@@ -5,8 +6,12 @@ import {
   ToolCapabilitySchema,
 } from "@web-assist/contracts";
 import { z } from "zod";
-import type { ToolExecutionContext, ToolRegistry } from "../tools/registry";
-import type { FileAction, FileRange, FileSystemService } from "./file-system";
+import type {
+  ToolExecutionContext,
+  ToolFileReadBudgetState,
+  ToolRegistry,
+} from "../tools/registry";
+import type { FileAction, FileContext, FileRange, FileSystemService } from "./file-system";
 import { verifyResearchArtifacts } from "./research-verification";
 import { defineTool, objectParameters } from "./tool-definition";
 
@@ -19,6 +24,9 @@ const fileRangeSchema = z
   })
   .strict();
 const MAX_FILE_BYTES = 30 * 1024 * 1024;
+const MODEL_READ_MIN_TOKENS = 64;
+const MODEL_READ_DEFAULT_TOKENS = 2_000;
+const MODEL_READ_MAX_TOKENS = 8_000;
 
 const fileSourceRefSchema = z
   .object({
@@ -430,6 +438,76 @@ function fileAction(input: FileSystemToolInput): FileAction {
   return withoutOperationId(input) as FileAction;
 }
 
+function fileReadBudgetError(availableTokens: number, requiredTokens?: number) {
+  return {
+    ok: false,
+    code: "file_read_budget_exceeded",
+    error: `FileSystem read 超出本轮模型预算（可用 ${Math.max(0, Math.floor(availableTokens))} token）`,
+    availableTokens: Math.max(0, Math.floor(availableTokens)),
+    ...(requiredTokens === undefined
+      ? {}
+      : { requiredTokens: Math.max(0, Math.ceil(requiredTokens)) }),
+  };
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+async function executeBudgetedFileRead(
+  service: FileSystemService,
+  input: Extract<FileAction, { action: "read" }>,
+  context: FileContext,
+  budget: ToolFileReadBudgetState,
+): Promise<unknown> {
+  const available = Math.max(0, Math.floor(budget.remaining));
+  if (!available) return fileReadBudgetError(available);
+  if (available < MODEL_READ_MIN_TOKENS)
+    return fileReadBudgetError(available, MODEL_READ_MIN_TOKENS);
+  const requested = Number(input.maxOutputTokens);
+  const requestedTokens =
+    Number.isFinite(requested) && requested > 0
+      ? Math.min(MODEL_READ_MAX_TOKENS, Math.floor(requested))
+      : MODEL_READ_DEFAULT_TOKENS;
+  const allocation = Math.min(available, requestedTokens);
+  budget.remaining = Math.max(0, available - allocation);
+  let maxOutputTokens = Math.max(1, allocation - 128);
+  try {
+    for (let attempt = 0; attempt < 9; attempt += 1) {
+      const result = await service.execute({ ...input, maxOutputTokens }, context);
+      if (isRecord(result) && result.ok === false) {
+        budget.remaining += allocation;
+        return result;
+      }
+      const serialized = JSON.stringify(result) ?? "null";
+      const tokens = Math.ceil(estimateTextTokens(serialized));
+      if (tokens <= allocation) {
+        budget.consumed += tokens;
+        budget.remaining += allocation - tokens;
+        return result;
+      }
+      const bodyTokens =
+        isRecord(result) && typeof result.content === "string"
+          ? estimateTextTokens(result.content)
+          : 0;
+      const metadataTokens = Math.max(0, tokens - bodyTokens);
+      if (!bodyTokens || metadataTokens >= allocation || maxOutputTokens <= 1) break;
+      const bodyBudget = Math.max(1, allocation - metadataTokens);
+      const nextMax = Math.min(
+        maxOutputTokens - 1,
+        Math.floor((maxOutputTokens * bodyBudget) / bodyTokens),
+      );
+      if (nextMax < 1 || nextMax >= maxOutputTokens) break;
+      maxOutputTokens = nextMax;
+    }
+    budget.remaining += allocation;
+    return fileReadBudgetError(available, allocation + 1);
+  } catch (error) {
+    budget.remaining += allocation;
+    throw error;
+  }
+}
+
 export async function reconcileFileSystemCall(
   service: FileSystemService,
   call: ToolCall,
@@ -566,14 +644,20 @@ export function registerFileSystemTool(
           throw domainError("PERMISSION_DENIED", "子代理不能修改 FileSystem");
         }
       }
-      return {
-        observation: JSON.stringify(
-          await service.execute(input, {
-            ...fileContext(context, call, explicitOperationId),
-            workspaceId: selectedId,
-          }),
-        ),
+      const filesystemContext = {
+        ...fileContext(context, call, explicitOperationId),
+        workspaceId: selectedId,
       };
+      const result =
+        input.action === "read" && context.fileReadBudgetState
+          ? await executeBudgetedFileRead(
+              service,
+              input,
+              filesystemContext,
+              context.fileReadBudgetState,
+            )
+          : await service.execute(input, filesystemContext);
+      return { observation: JSON.stringify(result) };
     },
     (call) => {
       const raw = call.arguments as Record<string, unknown>;

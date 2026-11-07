@@ -11,7 +11,7 @@ import {
 import { describe, expect, it, vi } from "vitest";
 
 import { ToolDispatcher } from "./dispatcher";
-import { GrantService, type SessionStorageArea } from "./grants";
+import { approvalSitePattern, GrantService, type SessionStorageArea } from "./grants";
 import { ToolRegistry, toolAbortSignal } from "./registry";
 
 function memoryStorage(): SessionStorageArea {
@@ -528,6 +528,25 @@ describe("ToolDispatcher grants", () => {
     await expect(grants.verify(grant.id, approved, "https://other.test")).resolves.toBe(false);
   });
 
+  it("binds about:blank approval grants to that exact opaque URL", async () => {
+    const grants = new GrantService(memoryStorage(), () => 100);
+    const original = call();
+    const grant = await grants.issue({
+      runId: original.runId,
+      sitePattern: approvalSitePattern("about:blank"),
+      capabilities: [original.name],
+      definitionDigest: original.definitionDigest,
+      toolCallId: original.id,
+      ttlMs: 10_000,
+      replayAllowed: false,
+    });
+    const approved = ToolCallSchema.parse({ ...original, approvalGrantId: grant.id });
+
+    await expect(grants.verify(grant.id, approved, "about:blank")).resolves.toBe(true);
+    await expect(grants.verify(grant.id, approved, "about:srcdoc")).resolves.toBe(false);
+    expect(() => approvalSitePattern("data:text/html,opaque")).toThrow();
+  });
+
   it("consumes a one-shot grant on dispatch and never reuses it", async () => {
     const grants = new GrantService(memoryStorage(), () => 100);
     const original = call();
@@ -555,6 +574,92 @@ describe("ToolDispatcher grants", () => {
     await expect(
       dispatcher.dispatch(approved, { mode: "guarded", site: "https://example.test/path" }),
     ).resolves.toMatchObject({ ok: false, error: { code: "APPROVAL_REQUIRED" } });
+  });
+
+  it("does not execute when one-shot grant removal fails", async () => {
+    const storage = memoryStorage();
+    const remove = storage.remove.bind(storage);
+    let failRemoval = true;
+    storage.remove = async (key) => {
+      if (failRemoval && key.startsWith("web-assist.grant.")) {
+        failRemoval = false;
+        throw new Error("session storage is unavailable");
+      }
+      await remove(key);
+    };
+    const grants = new GrantService(storage, () => 100);
+    const original = call();
+    const grant = await grants.issue({
+      runId: original.runId,
+      sitePattern: "https://example.test",
+      capabilities: [original.name],
+      definitionDigest: original.definitionDigest,
+      toolCallId: original.id,
+      ttlMs: 10_000,
+      replayAllowed: false,
+    });
+    const approved = ToolCallSchema.parse({ ...original, approvalGrantId: grant.id });
+    const execute = vi.fn(async () => ({ observation: "submitted" }));
+    const dispatcher = new ToolDispatcher(
+      new ToolRegistry().register(submitDefinition, execute),
+      grants,
+    );
+
+    await expect(
+      dispatcher.dispatch(approved, { mode: "guarded", site: "https://example.test" }),
+    ).resolves.toMatchObject({ ok: false, error: { code: "APPROVAL_REQUIRED" } });
+    expect(execute).not.toHaveBeenCalled();
+
+    await expect(
+      dispatcher.dispatch(approved, { mode: "guarded", site: "https://example.test" }),
+    ).resolves.toMatchObject({ ok: true });
+    expect(execute).toHaveBeenCalledOnce();
+  });
+
+  it("atomically allows only one concurrent dispatch to consume a one-shot grant", async () => {
+    const storage = memoryStorage();
+    const grants = new GrantService(storage, () => 100);
+    const original = call();
+    const grant = await grants.issue({
+      runId: original.runId,
+      sitePattern: "https://example.test",
+      capabilities: [original.name],
+      definitionDigest: original.definitionDigest,
+      toolCallId: original.id,
+      ttlMs: 10_000,
+      replayAllowed: false,
+    });
+    const approved = ToolCallSchema.parse({ ...original, approvalGrantId: grant.id });
+    const get = storage.get.bind(storage);
+    let grantReads = 0;
+    let releaseReads: (() => void) | undefined;
+    const bothVerified = new Promise<void>((resolve) => {
+      releaseReads = resolve;
+    });
+    storage.get = async (key) => {
+      if (key.startsWith("web-assist.grant.")) {
+        grantReads += 1;
+        if (grantReads === 2) releaseReads?.();
+        await bothVerified;
+      }
+      return get(key);
+    };
+    const execute = vi.fn(async () => ({ observation: "submitted" }));
+    const dispatcher = new ToolDispatcher(
+      new ToolRegistry().register(submitDefinition, execute),
+      grants,
+    );
+
+    const results = await Promise.all([
+      dispatcher.dispatch(approved, { mode: "guarded", site: "https://example.test" }),
+      dispatcher.dispatch(approved, { mode: "guarded", site: "https://example.test" }),
+    ]);
+
+    expect(results.filter((result) => result.ok)).toHaveLength(1);
+    expect(results.filter((result) => !result.ok)).toMatchObject([
+      { ok: false, error: { code: "APPROVAL_REQUIRED" } },
+    ]);
+    expect(execute).toHaveBeenCalledOnce();
   });
 
   it("keeps a replayable grant after it authorizes a call", async () => {
