@@ -10,6 +10,7 @@ import {
 } from "@web-assist/contracts";
 import { type DefaultTreeAdapterMap, parse as parseHtml } from "parse5";
 import { z } from "zod";
+import { collectAllAnnotationPages } from "../../content/annotation-pagination";
 import { redactNetworkUrl } from "../../content/network-observer";
 import type { CreateArtifactInput } from "../artifacts/service";
 import type { CdpLease } from "../page-control/cdp/controller";
@@ -83,6 +84,40 @@ export interface ResearchToolDependencies {
   ): Promise<string>;
   /** 旧版 annotate 仅供迁移/测试；生产注册集关闭。 */
   legacyAnnotationTools?: boolean;
+}
+
+async function renderCurrentPageAnnotations(
+  pageAnnotations: ResearchToolDependencies["pageAnnotations"],
+  renderAnnotations: NonNullable<ResearchToolDependencies["renderAnnotations"]>,
+  target: PageTarget,
+  pageUrl: string,
+  action: "reconcile" | "reveal" = "reconcile",
+  id?: string,
+): Promise<unknown> {
+  try {
+    const records = await collectAllAnnotationPages((cursor) =>
+      pageAnnotations.list({
+        pageUrl,
+        limit: 100,
+        ...(cursor === undefined ? {} : { cursor }),
+      }),
+    );
+    return await renderAnnotations(target, {
+      type: "renderPageAnnotations",
+      action,
+      records,
+      ...(id === undefined ? {} : { id }),
+    });
+  } catch (cause) {
+    return {
+      ok: false,
+      coverage: { storage: true, dom: false },
+      error: {
+        code: "RENDER_FAILED",
+        message: cause instanceof Error ? cause.message : String(cause),
+      },
+    };
+  }
 }
 
 const backgroundRead = {
@@ -627,24 +662,12 @@ export function registerResearchTools(
             error: { code: "RENDERER_UNAVAILABLE", message: "页面渲染器未连接" },
           };
           if (context.target && dependencies.renderAnnotations) {
-            try {
-              rendering = await dependencies.renderAnnotations(context.target, {
-                type: "renderPageAnnotations",
-                action: "reconcile",
-                records: committed.items.flatMap((item) =>
-                  item.after === null ? [] : [item.after],
-                ),
-              });
-            } catch (cause) {
-              rendering = {
-                ok: false,
-                coverage: { storage: true, dom: false },
-                error: {
-                  code: "RENDER_FAILED",
-                  message: cause instanceof Error ? cause.message : String(cause),
-                },
-              };
-            }
+            rendering = await renderCurrentPageAnnotations(
+              dependencies.pageAnnotations,
+              dependencies.renderAnnotations,
+              context.target,
+              context.site,
+            );
           }
           return { observation: JSON.stringify({ ...committed, rendering }) };
         }
@@ -737,27 +760,12 @@ export function registerResearchTools(
             error: { code: "RENDERER_UNAVAILABLE", message: "页面渲染器未连接" },
           };
           if (context.target && dependencies.renderAnnotations) {
-            try {
-              const records = await Promise.all(
-                reconciled.items
-                  .filter((item) => item.status === "stored")
-                  .map((item) => dependencies.pageAnnotations.get(item.id, context.site)),
-              );
-              rendering = await dependencies.renderAnnotations(context.target, {
-                type: "renderPageAnnotations",
-                action: "reconcile",
-                records,
-              });
-            } catch (cause) {
-              rendering = {
-                ok: false,
-                coverage: { storage: true, dom: false },
-                error: {
-                  code: "RENDER_FAILED",
-                  message: cause instanceof Error ? cause.message : String(cause),
-                },
-              };
-            }
+            rendering = await renderCurrentPageAnnotations(
+              dependencies.pageAnnotations,
+              dependencies.renderAnnotations,
+              context.target,
+              context.site,
+            );
           }
           return { observation: JSON.stringify({ ...reconciled, rendering }) };
         }
@@ -769,35 +777,36 @@ export function registerResearchTools(
             error: { code: "RENDERER_UNAVAILABLE", message: "页面渲染器未连接" },
           };
           if (context.target && dependencies.renderAnnotations) {
-            try {
-              rendering = await dependencies.renderAnnotations(context.target, {
-                type: "renderPageAnnotations",
-                action: "reveal",
-                records: [revealed.record],
-                id: input.id,
-              });
-            } catch (cause) {
-              rendering = {
-                ok: false,
-                coverage: { storage: true, dom: false },
-                error: {
-                  code: "RENDER_FAILED",
-                  message: cause instanceof Error ? cause.message : String(cause),
-                },
-              };
-            }
+            rendering = await renderCurrentPageAnnotations(
+              dependencies.pageAnnotations,
+              dependencies.renderAnnotations,
+              context.target,
+              context.site,
+              "reveal",
+              input.id,
+            );
           }
           return { observation: JSON.stringify({ ...revealed, rendering }) };
         }
-        return {
-          observation: JSON.stringify(
-            await dependencies.pageAnnotations.undo({
-              operationId: input.operationId,
-              ...(input.itemIds === undefined ? {} : { itemIds: input.itemIds }),
-              context: annotationContext,
-            }),
-          ),
+        const undone = await dependencies.pageAnnotations.undo({
+          operationId: input.operationId,
+          ...(input.itemIds === undefined ? {} : { itemIds: input.itemIds }),
+          context: annotationContext,
+        });
+        let rendering: unknown = {
+          ok: false,
+          coverage: { storage: true, dom: false },
+          error: { code: "RENDERER_UNAVAILABLE", message: "页面渲染器未连接" },
         };
+        if (context.target && dependencies.renderAnnotations) {
+          rendering = await renderCurrentPageAnnotations(
+            dependencies.pageAnnotations,
+            dependencies.renderAnnotations,
+            context.target,
+            context.site,
+          );
+        }
+        return { observation: JSON.stringify({ ...undone, rendering }) };
       },
       (call) =>
         ["preview_batch", "list", "get", "verify"].includes(String(call.arguments.action ?? ""))

@@ -574,13 +574,26 @@ describe("research persistence", () => {
     });
     await database.pageAnnotations.put(record);
     const complete = vi.fn(async () => ({ text: "更新译文", model: "translation-model" }));
-    const router = registerResearchRoutes(new RpcRouter(), database, () => 30, complete);
+    const annotationChanged = vi.fn(async () => undefined);
+    const router = registerResearchRoutes(
+      new RpcRouter(),
+      database,
+      () => 30,
+      complete,
+      undefined,
+      annotationChanged,
+    );
 
     const retried = await router.dispatch({
       version: 1,
       id: createId("request"),
       method: "research.annotation.v3.retry",
-      params: { pageUrl: record.pageKey, id: record.id, expectedRevision: 1 },
+      params: {
+        pageUrl: record.pageKey,
+        id: record.id,
+        expectedRevision: 1,
+        documentId: "current-document",
+      },
     });
 
     expect(retried).toMatchObject({
@@ -597,6 +610,7 @@ describe("research persistence", () => {
       targetLanguage: "zh-CN",
       pageUrl: record.pageKey,
     });
+    expect(annotationChanged).toHaveBeenCalledExactlyOnceWith(record.pageKey, "current-document");
 
     const stale = await router.dispatch({
       version: 1,

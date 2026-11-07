@@ -12,10 +12,14 @@ export async function notifyAnnotationChange(
   pageUrl: string,
   bindings: readonly DocumentBinding[],
   send: (binding: DocumentBinding, message: AnnotationChangeMessage) => Promise<unknown>,
+  excludeDocumentId?: string,
 ): Promise<void> {
   const pageKey = normalizePageKey(pageUrl);
   const matching = bindings.filter(
-    (binding) => binding.frameId === 0 && normalizePageKey(binding.url) === pageKey,
+    (binding) =>
+      binding.frameId === 0 &&
+      binding.documentId !== excludeDocumentId &&
+      normalizePageKey(binding.url) === pageKey,
   );
   const results = await Promise.allSettled(
     matching.map(async (binding) =>

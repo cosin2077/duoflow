@@ -5,7 +5,11 @@ import { RpcRouter } from "../../platform/messaging/router";
 import { WebAssistDatabase } from "../../platform/storage/database";
 import type { DocumentBinding } from "../supervisor/document-registry";
 import { PageAnnotationRenderer } from "./annotation-renderer";
-import { createAnnotationChangeHandler, notifyAnnotationChange } from "./annotation-sync";
+import {
+  type AnnotationChangeMessage,
+  createAnnotationChangeHandler,
+  notifyAnnotationChange,
+} from "./annotation-sync";
 import { PageAnnotationRepository, PageAnnotationService } from "./annotation-v3";
 import { registerResearchRoutes } from "./routes";
 
@@ -29,7 +33,9 @@ it("notifies only the current top documents matching the normalized page", async
   });
   const first = binding(1, "https://example.test/review#one");
   const second = binding(2, "https://example.test/review#two");
-  const send = vi.fn(async () => undefined);
+  const send = vi.fn(
+    async (_binding: DocumentBinding, _message: AnnotationChangeMessage) => undefined,
+  );
   await notifyAnnotationChange(
     "https://example.test/review#changed",
     [
@@ -59,6 +65,28 @@ it("notifies only the current top documents matching the normalized page", async
       },
     ],
   ]);
+});
+
+it("does not reconcile the originating document during an in-place annotation update", async () => {
+  const binding = (tabId: number): DocumentBinding => ({
+    tabId,
+    frameId: 0,
+    url: "https://example.test/review",
+    documentId: `document-${tabId}`,
+    chromeDocumentId: `chrome-${tabId}`,
+    navigationEpoch: 1,
+    registeredAt: 1,
+  });
+  const origin = binding(1);
+  const other = binding(2);
+  const send = vi.fn(
+    async (_binding: DocumentBinding, _message: AnnotationChangeMessage) => undefined,
+  );
+
+  await notifyAnnotationChange(origin.url, [origin, other], send, origin.documentId);
+
+  expect(send).toHaveBeenCalledOnce();
+  expect(send.mock.calls[0]?.[0]).toBe(other);
 });
 
 it("rejects stale-document and unrelated-page notifications before reloading records", async () => {

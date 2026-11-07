@@ -4,9 +4,9 @@
 
 ## 真实进度和完成标准
 
-本轮开始重新读取机器账本：39 文件、92 区域、82,351 行；Client **43 unreviewed + 10 mapped = 53 未完成**，console-capture 已为 native-upgrade-verified；Server 35 source-verified + 2 native-upgrade-verified + 1 unreviewed（server-module-branding-logo）。机器门禁总计54未完成；53是Client口径。此后 magnet-search、verification-tools、result-timeout、metadata-bootstrap、constants-shared-state、trajectory-recorder、multi-session-runtime、config-storage、drive-backup、long-running-state-tools、dom-snapshot 与 page-events 已收口。当前Client剩余33 unreviewed + 8 mapped = 41，机器门禁剩余42（含1个Server Logo）。
+本轮开始重新读取机器账本：39 文件、92 区域、82,351 行；Client **43 unreviewed + 10 mapped = 53 未完成**，console-capture 已为 native-upgrade-verified；Server 35 source-verified + 2 native-upgrade-verified + 1 unreviewed（server-module-branding-logo）。机器门禁总计54未完成；53是Client口径。此后 magnet-search、verification-tools、result-timeout、metadata-bootstrap、constants-shared-state、trajectory-recorder、multi-session-runtime、config-storage、drive-backup、long-running-state-tools、dom-snapshot、page-events与selection-context已收口。selection-context终审支持native-upgrade-verified。当前Client剩余32 unreviewed + 8 mapped = 40，机器门禁剩余41（含1个Server Logo）。
 
-result-timeout、config-storage、drive-backup、long-running-state-tools、dom-snapshot与page-events均已按固定源码块、分支行为、正常/失败/取消及适用恢复、浏览器fixture E2E、差异记录及独立复核完成整区验收。Worker重载恢复按各区需要单独记录。当前仍有41个未完成Client区域，其中33个unreviewed、8个mapped。
+result-timeout、config-storage、drive-backup、long-running-state-tools、dom-snapshot、page-events与selection-context均已按固定源码块、分支行为、正常/失败/取消及适用恢复、浏览器fixture E2E、差异记录及独立复核完成整区验收。Worker重载恢复按各区需要单独记录。selection-context终审确认无P0-P2并支持native-upgrade-verified，4项P3边界已登记。当前仍有40个待完成Client区域，其中32个unreviewed、8个mapped。
 
 完成一个区域必须满足：固定源码整块和hash、全部可执行符号/分支对应、正常/失败/取消与恢复的实际断言、适用的当前浏览器证据、原生差异及外部条件明确，并经独立复核。只有文件路径或测试数量不算验收。一个源码块可能含不同业务，例如 mouse-activity 的后半块实际上是选区浮条恢复；不能按标题遗漏。
 
@@ -132,6 +132,16 @@ Native pointer使用Shadow DOM与基于tab/frame/document身份的认证relay；
 
 14个定向单测文件203/203通过；三个未取消外站链接用例会触发JSDOM预期的“navigation not implemented”诊断，不执行真实网络请求。Extension typecheck、改动文件Biome、`audit:upstream`、`audit:upstream:index`、source-ledger progress audit与`git diff --check`通过。最新production build ID=`d811957f86a4b4aa`，sourceCommit=`0421539113c5`，sourceDirty=`true`；4个隔离生产构建MV3 E2E套件17/17通过，profile已关闭并释放runner。Paseo Grok/grok-4.7复核关闭了坐标祖先审批P2、撤回testPaths遗漏P3，未发现剩余P0-P3。
 
+### selection-context 增量验收
+
+固定上游为 `7ad6548e6678b47423d71118936c59d99dd37b89` 的 `19173..27675` 行，共8,503行，SHA-256=`f4a5782aa5e0f01693388fe687a518d55bf64dc7b84c6a4922f2562fe5c73ea5`（按账本的无尾换行切片算法）。已登记134个顶层声明，分为选区捕获、Page Annotation存储/服务、标注DOM渲染、PageContent/ResourceStore、Model Processing、FileSystem输入胶水和LLM工具schema七族。
+
+复核与补丁关闭了Agent批量提交/撤销/子集reconcile/reveal只渲染部分记录而导致其他标注从页面投影消失的问题；V3重试写回的变更广播现排除来源document，避免当前标注卡被自身reconcile销毁，同时仍通知同页其他顶层文档。Undo逆操作纳入origin配额与每页20条操作保留，保留源操作以支持幂等重放；撤销新建标注时deleted计数一致。PageContent按lastAccess滑动30分钟TTL、估算总32MiB LRU、每快照最多50,000文本节点；保留资源阻止驱逐。元素引用检查连接状态，超maxChars拒绝返回不受限内容。Model Processing工具参数现在从runtime Zod schema导出Draft-7 JSON Schema，并补足资源输入/绑定目标oneOf和可表达的输出schema条件；Zod仍负责JSON Schema无法表示的重复ID、动态required成员和跨字段比较等约束，runtime拒绝仍为最终校验。
+
+验证：18个定向Extension测试文件467/467，另两个Extension测试文件5/5，Contracts标注schema测试4/4；Extension typecheck、14个改动文件Biome与diff check通过。Production MV3 build ID=`6aaaee166889d889`（sourceCommit=`52176937c63cb22de0818a831867a955895513b3`，sourceDirty=true）。隔离本地provider/网页fixture的`research.spec.ts` 12/12通过，包含选区高亮布局恢复、批注重载/编辑/删除、分组重试、Clip Library桌面/窄屏几何、Inline Agent恢复和触控尺寸；未使用真实登录态或生产网络。浏览器占用使用`wa-region-acceptance-isolated-runner`，完成后已释放；未触碰被其他任务持有的`managed-task`。
+
+四项跨区边界已分别归属：Conversation/Annotation CAS与持久操作机制引用已验收的`long-running-state-tools`，DOM编号快照引用`dom-snapshot`，FileSystem归档/存储容量引用`config-storage`；本区只认领对应页面/工具调用路径及本轮新行为断言。页面内容只表示已加载DOM，iframe/closed shadow/canvas不纳入快照；不声称跨文档保留页面瞬时引用。Claude/aigate终审支持`native-upgrade-verified`，无P0-P2。四项非阻塞P3为：遗留批注路由未排除来源文档广播、工具schema kind/ref缺少负向dispatcher用例、大页textRef去重存在O(n²)路径、标注写后全量重载最多5000条。JSON Schema不能表达`endLine >= startLine`、全局ID唯一、trim后的长度与运行时default注入，这些约束由Zod负责。
+
 ## 本轮运行证据
 
 | 检查 | 结果与范围 |
@@ -155,7 +165,7 @@ Native pointer使用Shadow DOM与基于tab/frame/document身份的认证relay；
 | long-running-state-tools类型/账本 | Extension typecheck、改动文件Biome、`audit:upstream`、`audit:upstream:index`和`pnpm audit:source-ledger:progress`通过；上游固定行覆盖率100% |
 | long-running-state-tools production build | `pnpm --filter @web-assist/extension run build`通过；buildId=`d140f3abd3c70d33`，sourceCommit=`85a7975a1e1c786f42e3fe3e214f8c8f66defb6e`，sourceDirty=`true` |
 | long-running-state-tools真实MV3 E2E | 隔离Chromium加载`.output/chrome-mv3`，`e2e/conversation-state-tools.spec.ts` 1/1通过：真实`var_save`→Worker停止/唤醒→同会话续跑`var_load`，并验证活动Run在Worker重启后恢复；本地Provider/page fixture，无外网 |
-| 上游输入 | 先前`pnpm audit:upstream`无warnings、`pnpm audit:repo`凭据审计通过；本轮`pnpm audit:source-ledger:progress`通过，固定行覆盖率100%。严格完整检查仍应因剩余41个Client区域和1个Server Logo失败，门禁定义未修改 |
+| 上游输入 | 先前`pnpm audit:upstream`无warnings、`pnpm audit:repo`凭据审计通过；本轮`pnpm audit:source-ledger:progress`通过，固定行覆盖率100%。严格完整检查仍应因剩余40个Client区域和1个Server Logo失败，门禁定义未修改 |
 
 首轮完整扩展回归3527过/1失败，323文件、3528测试，426秒。失败在SidePanelChat.test.tsx:370：新消息已显示，但目标按钮依赖的draftView仍未就绪，测试立即getByRole查找失败。原条件改为await findByRole等待目标按钮（名称、Tab 2描述及返回原会话的检查均未放宽），未改侧栏产品代码。原始失败和候选/基线单独62/62均保留；release补修及等待修订后，最终全量323文件3529项全部通过。
 
@@ -196,7 +206,7 @@ Native pointer使用Shadow DOM与基于tab/frame/document身份的认证relay；
 
 独立只读复核：[verification-tools复核](../reviews/verification-tools-review-20261106.md)。
 
-当前Client账本：33 unreviewed、8 mapped、13 native-upgrade-verified，共54个区域；其中41个待验收Client区域仍未完成。Server另有1个unreviewed Logo，机器门禁剩余42。其他Client区域按下方队列顺序继续。本表保留原53个待验收区域（含已完成行），不会从范围清单中删去已收口项目。
+当前Client账本：32 unreviewed、8 mapped、14 native-upgrade-verified，共54个区域；其中40个待验收Client区域仍未完成。Server另有1个unreviewed Logo，机器门禁剩余41。其他Client区域按下方队列顺序继续。本表保留原53个待验收区域（含已完成行），不会从范围清单中删去已收口项目。
 
 ## 后续队列（完整53个Client区域，无遗漏）
 
@@ -239,7 +249,7 @@ Native pointer使用Shadow DOM与基于tab/frame/document身份的认证relay；
 | E 网络与外部组件 | `builtin-tools` | unreviewed | 30257–34315 | 传输/鉴权/重试/长流/终态；Google依既定边界仅逻辑，不触碰账号 |
 | F 阅读与选区 | `annotations` | mapped | 41827–42573 | 选区失效/DOM变化/SPA/输入焦点/持久化错误；适用视觉与恢复 |
 | F 阅读与选区 | `conversation-anchors` | unreviewed | 42574–43443 | 选区失效/DOM变化/SPA/输入焦点/持久化错误；适用视觉与恢复 |
-| F 阅读与选区 | `selection-context` | unreviewed | 19173–27675 | 选区失效/DOM变化/SPA/输入焦点/持久化错误；适用视觉与恢复 |
+| F 阅读与选区 | `selection-context` | native-upgrade-verified | 19173–27675 | 134个声明、标注全页投影与广播排除、PageContent边界、模型文件输入及工具schema均已验收；4项非阻塞P3与JSON Schema边界见上文 |
 | F 阅读与选区 | `selection-toolbar` | mapped | 43444–43547 | 选区失效/DOM变化/SPA/输入焦点/持久化错误；适用视觉与恢复 |
 | F 阅读与选区 | `annotation-toolbar` | unreviewed | 43710–43752 | 选区失效/DOM变化/SPA/输入焦点/持久化错误；适用视觉与恢复 |
 | F 阅读与选区 | `translation` | unreviewed | 43753–45051 | 选区失效/DOM变化/SPA/输入焦点/持久化错误；适用视觉与恢复 |
@@ -270,4 +280,4 @@ Paseo Antigravity / Gemini 3.8 Flash High（agent `3ddd4420-6118-40bd-9343-eaf23
 
 Paseo Antigravity / Gemini 3.8 Flash High（agent `9ae493fe-9f0d-4995-94a4-2578d76f49cc`）只读映射multi-session-runtime固定源码与测试，未写文件、跑测试或操作浏览器。它指出目标页面重新打开和过期调度claim缺少恢复断言，主线程已补上；并列出事件监听超时与任务中心组合等边界。Paseo Grok / Grok 4.7（agent `b4ace5b0-03ec-43f4-8426-acf0df2e7c19`，默认模型）随后以`e01aa7ec`为基点只读复核最终8文件增量和固定上游块，未运行测试、浏览器或网络，结论建议`native-upgrade-verified`且无阻塞。其非阻塞核对说明：monitor单测用闭包模拟document身份、实际URL重定位由dev E2E覆盖；claim过期测试不覆盖同进程续租loop、已有claim-renewal测试覆盖该路径；`runtime.task.changed`诊断emit另行catch错误，不阻塞control flow。账本列27条testPaths（含2个E2E），本轮统计的25个文件、523项为单测口径。
 
-源码范围和测试入口见 [机器账本](../upstream-source-ledger.json)。严格完整性检查仍应失败，当前剩余35个Client unreviewed、9个Client mapped及1个Server Logo；未修改门禁定义。Server Logo未完成单独保留，不混入Client队列。
+源码范围和测试入口见 [机器账本](../upstream-source-ledger.json)。严格完整性检查仍应失败，当前剩余32个Client unreviewed、8个Client mapped及1个Server Logo；未修改门禁定义。Server Logo未完成单独保留，不混入Client队列。

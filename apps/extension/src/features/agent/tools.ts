@@ -152,6 +152,7 @@ export interface BrowserToolDependencies {
   fileSystem?: FileSystemService;
   resolveAnnotationTarget?: ResearchToolDependencies["resolveAnnotationTarget"];
   renderAnnotations?: ResearchToolDependencies["renderAnnotations"];
+  onAnnotationsChanged?: (pageUrl: string, documentId?: string) => Promise<unknown>;
   agentConfig?: AgentConfigSettingsAdapter;
   scripts?: ScriptToolDependencies;
   /** 生产路径关闭 userscript 已撤下的 annotate/reading-aid 工具；测试与迁移可显式保留。 */
@@ -282,6 +283,8 @@ export function createBrowserToolRegistry(
   const annotations = new AnnotationService(dependencies.database);
   const pageAnnotations = new PageAnnotationService(
     new PageAnnotationRepository(dependencies.database),
+    Date.now,
+    dependencies.onAnnotationsChanged,
   );
   const memories = dependencies.memories ?? new MemoryService(dependencies.database);
   const state = new ToolStateService(dependencies.database);

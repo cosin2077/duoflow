@@ -164,6 +164,7 @@ function createRegistry(
     fileSystem?: BrowserToolDependencies["fileSystem"];
     resolveAnnotationTarget?: BrowserToolDependencies["resolveAnnotationTarget"];
     renderAnnotations?: BrowserToolDependencies["renderAnnotations"];
+    onAnnotationsChanged?: BrowserToolDependencies["onAnnotationsChanged"];
     agentConfig?: BrowserToolDependencies["agentConfig"];
     scripts?: BrowserToolDependencies["scripts"];
   } = {},
@@ -221,6 +222,9 @@ function createRegistry(
       ...(overrides.renderAnnotations === undefined
         ? {}
         : { renderAnnotations: overrides.renderAnnotations }),
+      ...(overrides.onAnnotationsChanged === undefined
+        ? {}
+        : { onAnnotationsChanged: overrides.onAnnotationsChanged }),
       cdp: overrides.cdp ?? { acquire: vi.fn(), consoleLogs: vi.fn(() => []) },
       downloads: {
         download: overrides.download ?? vi.fn(async () => 1),
@@ -661,6 +665,36 @@ describe("complete browser Agent tools", () => {
       }
     }
     expect(gaps).toEqual([]);
+  });
+
+  it("exposes llm_process source and output constraints in its JSON Schema", () => {
+    const database = new WebAssistDatabase(`complete-tools-${crypto.randomUUID()}`);
+    databases.push(database);
+    const object = (value: unknown) => z.record(z.string(), z.unknown()).parse(value);
+    const parameters = object(createRegistry(database).get("llm_process")?.definition.parameters);
+    const properties = object(parameters.properties);
+    const contextItems = object(object(properties.context).items);
+    const itemsSchema = object(object(properties.items).items);
+    const itemProperties = object(itemsSchema.properties);
+    const inputItems = object(object(itemProperties.input).items);
+    const bindingTarget = object(object(object(itemProperties.binding).properties).target);
+    const outputSchema = object(properties.outputSchema);
+    const definitions = object(parameters.definitions);
+    const outputDefinition = object(definitions.__schema0);
+    const conditionals = outputDefinition.allOf as unknown[];
+
+    expect(contextItems.oneOf).toHaveLength(3);
+    expect(inputItems.oneOf).toHaveLength(3);
+    expect(bindingTarget.oneOf).toHaveLength(2);
+    expect(outputSchema.$ref).toBe("#/definitions/__schema0");
+    expect(conditionals).toHaveLength(5);
+    const objectConditional = object(conditionals[0]);
+    const objectBranches = objectConditional.anyOf as unknown[];
+    expect(objectBranches).toHaveLength(2);
+    expect(object(objectBranches[1])).toMatchObject({
+      required: ["properties", "additionalProperties"],
+      properties: { additionalProperties: { const: false } },
+    });
   });
 
   it("paginates get_page_text output into the conversation FileSystem", async () => {
@@ -2637,6 +2671,82 @@ describe("complete browser Agent tools", () => {
       coverage: { storage: true, dom: false },
       error: { code: "RENDER_FAILED" },
     });
+  });
+
+  it("reconciles the full active annotation set after batch writes, undo, reveal, and subset checks", async () => {
+    const database = new WebAssistDatabase(`complete-tools-${crypto.randomUUID()}`);
+    databases.push(database);
+    const renderAnnotations = vi.fn<NonNullable<BrowserToolDependencies["renderAnnotations"]>>(
+      async () => ({ ok: true, coverage: { storage: true, dom: true } }),
+    );
+    const onAnnotationsChanged = vi.fn(async () => undefined);
+    const registry = createRegistry(database, { renderAnnotations, onAnnotationsChanged });
+    const renderedIds = () =>
+      renderAnnotations.mock.calls
+        .at(-1)?.[1]
+        .records?.map((record) => record.id)
+        .sort() ?? [];
+    const apply = async (requestKey: string, changes: Array<{ itemId: string; exact: string }>) =>
+      JSON.parse(
+        (
+          await execute(
+            registry,
+            "manage_annotations",
+            {
+              action: "apply_batch",
+              requestKey,
+              changes: changes.map(({ itemId, exact }) => ({
+                itemId,
+                op: "create",
+                target: { kind: "text", anchor: { exact } },
+                presentation: { style: "highlight", color: "yellow" },
+              })),
+            },
+            createId("run"),
+            undefined,
+            undefined,
+            true,
+          )
+        ).observation,
+      ) as { operationId: string; items: Array<{ id: string }> };
+
+    const first = await apply("render-full-set-first", [
+      { itemId: "first", exact: "First annotation" },
+      { itemId: "second", exact: "Second annotation" },
+    ]);
+    const initialIds = first.items.map((item) => item.id).sort();
+    expect(renderedIds()).toEqual(initialIds);
+
+    const third = await apply("render-full-set-third", [
+      { itemId: "third", exact: "Third annotation" },
+    ]);
+    const allIds = [...initialIds, ...third.items.map((item) => item.id)].sort();
+    expect(renderedIds()).toEqual(allIds);
+
+    await execute(registry, "manage_annotations", {
+      action: "reconcile",
+      ids: [initialIds[0]],
+    });
+    expect(renderedIds()).toEqual(allIds);
+
+    await execute(registry, "manage_annotations", {
+      action: "reveal",
+      id: initialIds[0],
+    });
+    expect(renderedIds()).toEqual(allIds);
+
+    await execute(
+      registry,
+      "manage_annotations",
+      { action: "undo", operationId: third.operationId },
+      createId("run"),
+      undefined,
+      undefined,
+      true,
+    );
+    expect(renderedIds()).toEqual(initialIds);
+    expect(onAnnotationsChanged).toHaveBeenCalledTimes(3);
+    expect(onAnnotationsChanged).toHaveBeenCalledWith("https://example.test/article", "document-1");
   });
 
   it("delegates the current upstream cross_page contract to the browser-level runtime", async () => {

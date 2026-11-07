@@ -27,11 +27,11 @@ import { PageCommandSchema, PageControlError } from "../features/page-control/ty
 import { createAnnotationChangeHandler } from "../features/research/annotation-sync";
 import { CaptureConfigSchema } from "../features/trajectory/observations";
 import { createChromeRpcClient } from "../platform/messaging/client";
-import { onPortDisconnect } from "../platform/messaging/port-disconnect";
 import {
   PAGE_COMMAND_PORT,
   registerPageCommandPort,
 } from "../platform/messaging/page-command-port";
+import { onPortDisconnect } from "../platform/messaging/port-disconnect";
 import { RpcRouter } from "../platform/messaging/router";
 import { collectAllAnnotationPages } from "./annotation-pagination";
 import { createDocumentIdentity, type DocumentIdentity } from "./document-identity";
@@ -510,6 +510,7 @@ export function installContentExecutor(): InstalledContentExecutor {
           pageUrl: record.pageKey,
           id: record.id,
           expectedRevision: record.revision,
+          documentId: identity.documentId,
         }),
       refreshPageAnnotation: async (record) =>
         PageAnnotationRecordSchema.parse(
