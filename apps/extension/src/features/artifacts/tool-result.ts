@@ -254,14 +254,18 @@ function fileProjection(
     if (projectedTokens > available) {
       base.preview = "";
       base.previewTruncated = payload.length > 0;
-      base.ok = false;
-      base.code = "file_projection_budget_exceeded";
-      base.error = "结果文件已保存，但本轮模型预算不足以传递预览；可稍后按 fileRef 读取";
-      base.toolReturned = true;
-      base.retryRecommended = false;
+      const minimumProjectionTokens = Math.ceil(estimateTextTokens(JSON.stringify(base)));
       base.projectionBudgetExceeded = true;
       base.projectionAvailableTokens = available;
-      base.projectionRequiredTokens = projectedTokens;
+      base.projectionRequiredTokens = minimumProjectionTokens;
+      // A missing preview does not mean an already-saved file result was lost.
+      if (saved === undefined) {
+        base.ok = false;
+        base.code = "file_projection_budget_exceeded";
+        base.error = "工具结果未能保存，且本轮模型预算不足以传递完整回执；请缩小上下文或稍后重试";
+        base.toolReturned = true;
+        base.retryRecommended = false;
+      }
     }
     const consumed = Math.min(available, Math.ceil(estimateTextTokens(JSON.stringify(base))));
     budget.consumed += consumed;

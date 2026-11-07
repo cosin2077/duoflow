@@ -6,7 +6,7 @@
 
 本轮开始重新读取机器账本：39 文件、92 区域、82,351 行；Client **43 unreviewed + 10 mapped = 53 未完成**，console-capture 已为 native-upgrade-verified；Server 35 source-verified + 2 native-upgrade-verified + 1 unreviewed（server-module-branding-logo）。机器门禁总计54未完成；53是Client口径。此后 magnet-search、verification-tools、result-timeout、metadata-bootstrap、constants-shared-state、trajectory-recorder、multi-session-runtime、config-storage、drive-backup、long-running-state-tools、dom-snapshot、page-events、selection-context、network-dom-observer、dom-edit-helpers、structured-ui、builtin-tools与tool-execution-boundary均已收口。当前Client剩余27 unreviewed + 8 mapped = 35，机器门禁剩余36（含1个Server Logo）。
 
-result-timeout、config-storage、drive-backup、long-running-state-tools、dom-snapshot、page-events、selection-context、network-dom-observer、dom-edit-helpers、structured-ui、builtin-tools与tool-execution-boundary均已按固定源码块、分支行为、正常/失败/取消及适用恢复、浏览器fixture E2E、差异记录及独立复核完成整区验收。Worker重载恢复按各区需要单独记录。selection-context终审确认无P0-P2并支持native-upgrade-verified，4项P3边界已登记；network-dom-observer终审确认无剩余P0-P2，三项P3修复均有回归断言；dom-edit-helpers独立Claude/aigate终审确认无P0-P2并支持native-upgrade-verified，2项MemoryService.update低风险P3及哈希提取口径说明已记入账本；structured-ui第二轮Claude/aigate独立复核确认ask_agent P1关闭、无剩余P0-P2，四项P3观察已登记；builtin-tools Claude/aigate终审确认Cookie P1关闭且无剩余P0-P2，3项P3投影/事务测试差异已登记；tool-execution-boundary独立Claude/aigate初审发现的两项P3已修复并在当前构建上复验。当前仍有35个待完成Client区域，其中27个unreviewed、8个mapped。
+result-timeout、config-storage、drive-backup、long-running-state-tools、dom-snapshot、page-events、selection-context、network-dom-observer、dom-edit-helpers、structured-ui与builtin-tools均已按固定源码块、分支行为、正常/失败/取消及适用恢复、浏览器fixture E2E、差异记录及独立复核完成整区验收。Worker重载恢复按各区需要单独记录。selection-context终审确认无P0-P2并支持native-upgrade-verified，4项P3边界已登记；network-dom-observer终审确认无剩余P0-P2，三项P3修复均有回归断言；dom-edit-helpers独立Claude/aigate终审确认无P0-P2并支持native-upgrade-verified，2项MemoryService.update低风险P3及哈希提取口径说明已记入账本；structured-ui第二轮Claude/aigate独立复核确认ask_agent P1关闭、无剩余P0-P2，四项P3观察已登记；builtin-tools Claude/aigate终审确认Cookie P1关闭且无剩余P0-P2，3项P3投影/事务测试差异已登记。tool-execution-boundary第一、二轮复核指出的两项P3和一项P2均已修复；第三轮指出的预算失败分支测试缺口与7项alignment状态偏差也已补齐。第四轮Claude/aigate终审确认修复、断言与账本状态一致，未发现新问题。当前仍有35个待完成Client区域，其中27个unreviewed、8个mapped。
 
 完成一个区域必须满足：固定源码整块和hash、全部可执行符号/分支对应、正常/失败/取消与恢复的实际断言、适用的当前浏览器证据、原生差异及外部条件明确，并经独立复核。只有文件路径或测试数量不算验收。一个源码块可能含不同业务，例如 mouse-activity 的后半块实际上是选区浮条恢复；不能按标题遗漏。
 
@@ -209,16 +209,16 @@ Native结构化页面UI使用白名单DOM建树、500节点/20层限制、危险
 
 Native Dispatcher按surface隔离工具，研究模式在fullAccess前执行工具白名单和`research/<taskCycleId>/`输出目录限制。一次性grant有并发消费互斥，过期或存储删除失败时不执行工具；敏感参数放入session存储信封，恢复前核对工具名、Run与版本后还原。审批卡片屏蔽重复Enter/Space及IME组合按键。普通工具结果限制200,000字符；大结果转为origin+conversation隔离的FileSystem fileRef，并由每个工具轮共享8,000 token预算控制读取和预览。工具已经执行但结果归一化失败时返回`UNCERTAIN_SIDE_EFFECT`，不自动重放。
 
-普通JSON内嵌data URL现保持普通结果语义；小结果原样保留，超限结果按FileSystem fileRef合同外置。审批及Worker恢复的单个dispatch获得新预算，同一恢复批次共享状态。非阻塞原生差异：外置文件预览会消费Native共享预算，上游使用`withoutFileReadBudget`不计该预览；声明为asset/screenshot但无效的媒体由Native移除并fail-closed，上游则原样传递。`long-running-state-tools`已登记的RPC在途取消边界没有在本区修复。
+普通JSON内嵌data URL现保持普通结果语义；小结果原样保留，超限结果按FileSystem fileRef合同外置。审批及Worker恢复的单个dispatch获得新预算，同一恢复批次共享状态。非阻塞原生差异：Native自动外置的大结果和既有fileRef回执投影都消费工具轮预算；上游`externalizeToolResult`的file分支使用`withoutFileReadBudget`排除此投影。预算无法容纳预览但文件已保存时，Native保留`ok:true`和fileRef并标记`projectionBudgetExceeded`；只有保存失败才返回失败回执。声明为asset/screenshot但无效的媒体由Native移除并fail-closed，上游则原样传递。`long-running-state-tools`已登记的RPC在途取消边界没有在本区修复。
 
 | 检查 | 结果 |
 | --- | --- |
-| Extension定向单测 | 20个文件627/627通过，覆盖Dispatcher/research gate、grant并发与失败关闭、参数恢复、审批UI、FileSystem预算、工作流恢复与结果投影 |
+| Extension定向单测 | 20个文件628/628通过，覆盖Dispatcher/research gate、grant并发与失败关闭、参数恢复、审批UI、FileSystem预算、工作流恢复与结果投影；新增断言锁定预算耗尽时已保存create_file回执仍为成功 |
 | agent-core定向单测 | `run-agent.test.ts`与`tool-output.test.ts`共2个文件88/88通过 |
 | 类型与lint | Extension typecheck通过；本区16个TS/TSX改动文件Biome无错误，3个既有warning和2条信息提示；`git diff --check`通过 |
-| Production MV3 build | buildId=`63ca7d714e1a5545`，bundleHash=`63ca7d714e1a55451e8c0f91aa14b1cc5a7c7f006f3ff182b7d2e716d7cc5ed9`；`sourceCommit=06fcd7c44410a99f51a7cf96ea682f440473caea`，`sourceDirty=true` |
+| Production MV3 build | hotfix buildId=`b900342545873743`，bundleHash=`b9003425458737436ece89000b6789af0b44669f5ee5301405d3b4cf60af44ba`；`sourceCommit=5654afb39d3ce86f7ecc8b3c0214119c679b47d8`，`sourceDirty=true` |
 | Production MV3 E2E | `pnpm --filter @web-assist/extension exec playwright test e2e/tool-execution-boundary.spec.ts`，隔离临时profile和本地Provider fixture，3/3通过：research越界写入拒绝、大结果跨Worker重载按fileRef读回、重复Enter不批准。runner已释放，临时profile已自动清理 |
-| 独立复核 | Claude/aigate初审未发现P0–P2，指出两项P3：普通结果内嵌data URL误判为invalid_asset、审批/恢复dispatch缺少fileReadBudgetState；两项均已修复并经上述单测与生产E2E复验 |
+| 独立复核 | Claude/aigate初审指出两项P3，已修复；第二轮指出已保存create_file回执在预算耗尽时被误标失败，已修复；第三轮指出保存失败+预算耗尽缺少断言及alignment 7项状态过期，现已补断言并同步账本。第四轮确认四项检查点通过、无新问题；未运行测试/浏览器，运行证据由主线程取得 |
 | 外部边界 | 未使用真实账号、真实Provider或生产网络；headless MV3 fixture不证明真实登录态、系统级通知或所有页面权限配置 |
 
 ## 本轮运行证据
