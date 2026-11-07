@@ -1,6 +1,6 @@
 import type { CanonicalMessage, ToolCall } from "@web-assist/contracts";
 import { AlertTriangle, Shield } from "lucide-react";
-import { useEffect, useState } from "react";
+import { type KeyboardEvent as ReactKeyboardEvent, useEffect, useState } from "react";
 import { chromeArtifactSource } from "../artifacts/source";
 import { type ApprovalScope, isConversationManager } from "../tools/approval-scope";
 import {
@@ -52,6 +52,17 @@ function siteHost(formAction: string | undefined): string | undefined {
     return new URL(formAction).host || undefined;
   } catch {
     return undefined;
+  }
+}
+
+function preventAccidentalApprovalKey(event: ReactKeyboardEvent<HTMLButtonElement>): void {
+  const native = event.nativeEvent;
+  if (
+    (event.key === "Enter" || event.key === " ") &&
+    (native.repeat || native.isComposing || native.keyCode === 229)
+  ) {
+    // Prevent the browser's native button activation as well as React handlers.
+    event.preventDefault();
   }
 }
 
@@ -244,6 +255,7 @@ export function ApprovalPrompt({
           <button
             type="button"
             aria-label="批准并继续"
+            onKeyDown={preventAccidentalApprovalKey}
             onClick={(event) => {
               if (event.isTrusted) onResolve("approve", "once");
             }}
@@ -253,6 +265,7 @@ export function ApprovalPrompt({
           {allowConversation && isConversationManager(call.name) ? (
             <button
               type="button"
+              onKeyDown={preventAccidentalApprovalKey}
               onClick={(event) => {
                 if (event.isTrusted) onResolve("approve", "conversation");
               }}

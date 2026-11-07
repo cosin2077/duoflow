@@ -94,7 +94,11 @@ import { finalizeRunStorageWithin } from "../supervisor/run-finalization";
 import { KeyedRunLease } from "../supervisor/run-lease";
 import type { AgentSupervisor } from "../supervisor/supervisor";
 import type { ApprovalSelection } from "../tools/approval-scope";
-import type { DispatchContext, DispatchResult } from "../tools/dispatcher";
+import {
+  createToolFileReadBudgetState,
+  type DispatchContext,
+  type DispatchResult,
+} from "../tools/dispatcher";
 import { projectExtensionCallArguments } from "../tools/extension-call-protection";
 import {
   AUTO_STEERING_MESSAGE_CHAR_BUDGET,
@@ -3246,6 +3250,7 @@ export class AgentWorkflow {
         source: snapshot.run.source ?? "user",
         surface: "agent",
         conversationId: snapshot.run.conversationId,
+        fileReadBudgetState: createToolFileReadBudgetState(),
         ...(snapshot.run.researchMode === undefined
           ? {}
           : { researchMode: snapshot.run.researchMode }),
@@ -4338,6 +4343,7 @@ export class AgentWorkflow {
         }
       },
     };
+    let fileReadBudgetState = createToolFileReadBudgetState();
     const dispatchContext = (): DispatchContext => {
       const taskCycleId = currentTaskCycleId(messages);
       return {
@@ -4349,6 +4355,7 @@ export class AgentWorkflow {
         conversationId: run.conversationId,
         sessionId: run.conversationId,
         researchMode: run.researchMode === true,
+        fileReadBudgetState,
         ...(taskCycleId === undefined ? {} : { taskCycleId }),
         ...(run.target === undefined ? {} : { target: run.target }),
         signal: active.controller.signal,
@@ -4667,6 +4674,7 @@ export class AgentWorkflow {
             }
           },
           afterToolRound: async ({ signal }) => {
+            fileReadBudgetState = createToolFileReadBudgetState();
             const compacted = await this.runRequestedCompaction(initial.run.id, signal);
             if (!compacted) return undefined;
             conversation = compacted.conversation;
@@ -5942,6 +5950,7 @@ export class AgentWorkflow {
               mode: snapshot.run.mode,
               site: snapshot.run.target?.url ?? "about:blank",
               conversationId: snapshot.conversation.id,
+              fileReadBudgetState: createToolFileReadBudgetState(),
               surface: "agent",
               source: "user",
               ...(recoveryTaskCycleId ? { taskCycleId: recoveryTaskCycleId } : {}),
@@ -6043,6 +6052,7 @@ export class AgentWorkflow {
         mode: dispatchedRun.mode,
         site: dispatchedRun.target?.url ?? "about:blank",
         conversationId: snapshot.run.conversationId,
+        fileReadBudgetState: createToolFileReadBudgetState(),
         fullAccessEnabled: false,
         surface: "agent",
         source: "system",
@@ -6115,6 +6125,7 @@ export class AgentWorkflow {
     const dispatchedRun = await this.options.supervisor.getRun(snapshot.run.id);
     if (!dispatchedRun) throw domainError("NOT_FOUND", "Run disappeared during recovery");
     const taskCycleId = currentTaskCycleId(snapshot.messages);
+    const fileReadBudgetState = createToolFileReadBudgetState();
     const results = await Promise.all(
       validCalls.map(async (call) => {
         const executionCall = (await this.options.toolCallProtection?.restore(call)) ?? call;
@@ -6124,6 +6135,7 @@ export class AgentWorkflow {
             mode: dispatchedRun.mode,
             site: dispatchedRun.target?.url ?? "about:blank",
             conversationId: snapshot.run.conversationId,
+            fileReadBudgetState,
             fullAccessEnabled: false,
             surface: "agent",
             source: "system",

@@ -75,6 +75,38 @@ describe("the common tool execution boundary", () => {
       expect(vi.getTimerCount()).toBe(0);
     },
   );
+  it("marks a returned side effect uncertain when result normalization fails", async () => {
+    const tool = definition("normalization_failure_fixture");
+    const execute = vi.fn(async () => ({ observation: "operation already performed" }));
+    const normalize = vi.fn(async () => {
+      throw new Error("projection failed");
+    });
+    const dispatcher = new ToolDispatcher(
+      new ToolRegistry().register(tool, execute),
+      new GrantService(memoryStorage()),
+      undefined,
+      undefined,
+      normalize,
+    );
+
+    const result = await dispatcher.dispatch(await callFor(tool), {
+      mode: "autonomous",
+      site: "https://fixture.test",
+    });
+
+    expect(result).toMatchObject({
+      ok: false,
+      error: { code: "UNCERTAIN_SIDE_EFFECT", retryable: false },
+    });
+    expect(JSON.parse(result.observation ?? "null")).toMatchObject({
+      ok: false,
+      code: "tool_result_delivery_interrupted",
+      toolReturned: true,
+      retryRecommended: false,
+    });
+    expect(execute).toHaveBeenCalledOnce();
+    expect(normalize).toHaveBeenCalledOnce();
+  });
   it.each(["", "about:blank", "chrome-extension://fixture/options.html"])(
     "keeps HTTP assets denied for a tool without HTTP origins at %s",
     async (site) => {
@@ -409,8 +441,8 @@ describe("tool timeout contracts", () => {
     expect(resolveToolTimeoutMs(definition, call)).toBe(602_000);
   });
 
-  it("passes host-owned research task cycle identity to tool execution", async () => {
-    const tool = definition("task_cycle_reader", "read");
+  it("allows an approved research read tool and passes the host-owned task cycle", async () => {
+    const tool = definition("web_search", "read");
     const registry = new ToolRegistry();
     let observedTaskCycleId: string | undefined;
     registry.register(tool, async (_call, context) => {
@@ -429,6 +461,83 @@ describe("tool timeout contracts", () => {
       }),
     ).resolves.toMatchObject({ ok: true });
     expect(observedTaskCycleId).toMatch(/^message_/u);
+  });
+
+  it("denies unlisted writes in research mode before dispatch, even when autonomous", async () => {
+    const tool = definition("custom_research_writer");
+    const execute = vi.fn(async () => ({ observation: "must not run" }));
+    const dispatcher = new ToolDispatcher(
+      new ToolRegistry().register(tool, execute),
+      new GrantService(memoryStorage()),
+    );
+
+    await expect(
+      dispatcher.dispatch(await callFor(tool), {
+        mode: "autonomous",
+        site: "https://example.test",
+        source: "user",
+        surface: "agent",
+        researchMode: true,
+        taskCycleId: createId("message"),
+      }),
+    ).resolves.toMatchObject({ ok: false, error: { code: "PERMISSION_DENIED" } });
+    expect(execute).not.toHaveBeenCalled();
+  });
+
+  it("confines research output writes to the current task cycle directory", async () => {
+    const baseTool = definition("file_system");
+    const tool = ToolDefinitionSchema.parse({
+      ...baseTool,
+      parameters: {
+        type: "object",
+        properties: { action: { type: "string" }, path: { type: "string" } },
+        required: ["action", "path"],
+        additionalProperties: false,
+      },
+    });
+    const execute = vi.fn(async () => ({ observation: "saved" }));
+    const dispatcher = new ToolDispatcher(
+      new ToolRegistry().register(tool, execute),
+      new GrantService(memoryStorage()),
+    );
+    const taskCycleId = "message_fixture";
+
+    await expect(
+      dispatcher.dispatch(
+        await callFor(tool, {
+          action: "write",
+          path: `research/${taskCycleId}/sources.jsonl`,
+        }),
+        {
+          mode: "autonomous",
+          site: "https://example.test",
+          source: "user",
+          surface: "agent",
+          researchMode: true,
+          taskCycleId,
+        },
+      ),
+    ).resolves.toMatchObject({ ok: true });
+    expect(execute).toHaveBeenCalledOnce();
+
+    execute.mockClear();
+    await expect(
+      dispatcher.dispatch(
+        await callFor(tool, {
+          action: "write",
+          path: `research/${taskCycleId}/../../outside.md`,
+        }),
+        {
+          mode: "autonomous",
+          site: "https://example.test",
+          source: "user",
+          surface: "agent",
+          researchMode: true,
+          taskCycleId,
+        },
+      ),
+    ).resolves.toMatchObject({ ok: false, error: { code: "PERMISSION_DENIED" } });
+    expect(execute).not.toHaveBeenCalled();
   });
 });
 
@@ -453,6 +562,73 @@ describe("explicit failure receipts", () => {
       observation: receipt,
       error: { message: "目标不存在" },
     });
+  });
+
+  it("extracts a nested failure message without discarding the original receipt", async () => {
+    const tool = definition("nested_receipt", "read");
+    const receipt = JSON.stringify({
+      ok: false,
+      error: { code: "not_found", message: "nested failure" },
+    });
+    const execute = vi.fn(async () => ({ observation: receipt }));
+    const dispatcher = new ToolDispatcher(
+      new ToolRegistry().register(tool, execute),
+      new GrantService(memoryStorage()),
+    );
+
+    await expect(
+      dispatcher.dispatch(await callFor(tool), {
+        mode: "read_only",
+        site: "https://example.test",
+      }),
+    ).resolves.toMatchObject({
+      ok: false,
+      error: { code: "INTERNAL", message: "nested failure" },
+      observation: receipt,
+    });
+  });
+});
+
+describe("prepared approval contexts", () => {
+  it("allows registered approval hooks to use non-Apps context kinds", async () => {
+    const tool = definition("prepared_approval_fixture");
+    const approvalContext = {
+      kind: "callable_script" as const,
+      scriptId: "script-fixture",
+      revision: 1,
+      sourceHash: `sha256:${"a".repeat(64)}`,
+      documentId: "document-fixture",
+      url: "https://example.test/",
+    };
+    const execute = vi.fn(async () => ({ observation: "approved" }));
+    const registry = new ToolRegistry().register(tool, execute, undefined, undefined, undefined);
+    const registered = registry.get(tool.name);
+    if (!registered) throw new Error("fixture tool was not registered");
+    registered.prepareApproval = async () => approvalContext;
+    const grants = new GrantService(memoryStorage());
+    const dispatcher = new ToolDispatcher(registry, grants);
+    const planned = await callFor(tool);
+    const context = { mode: "guarded" as const, site: "https://example.test" };
+    const requirement = await dispatcher.approvalRequirement(planned, context);
+    if (!requirement || typeof requirement !== "object")
+      throw new Error("prepared approval context was not returned");
+    const grant = await grants.issue({
+      runId: planned.runId,
+      sitePattern: "https://example.test/*",
+      capabilities: [planned.name],
+      definitionDigest: planned.definitionDigest,
+      toolCallId: planned.id,
+      ttlMs: 10_000,
+      replayAllowed: false,
+    });
+    const approved = ToolCallSchema.parse({
+      ...planned,
+      approvalContext: requirement.context,
+      approvalGrantId: grant.id,
+    });
+
+    await expect(dispatcher.dispatch(approved, context)).resolves.toMatchObject({ ok: true });
+    expect(execute).toHaveBeenCalledWith(approved, expect.objectContaining({ approvalContext }));
   });
 });
 

@@ -26,6 +26,14 @@ export interface GrantRequest {
 
 const SECRET_KEY = "web-assist.grant-signing-key";
 const GRANT_PREFIX = "web-assist.grant.";
+const grantsBeingConsumed = new Set<string>();
+
+export function approvalSitePattern(site: string): string {
+  const url = new URL(site);
+  if (url.origin !== "null") return `${url.origin}/*`;
+  if (url.href === "about:blank") return "about:blank";
+  throw new Error("Opaque page URLs cannot receive a reusable site-bound grant");
+}
 
 function grantPayload(grant: Omit<ApprovalGrant, "signature">): string {
   return JSON.stringify([
@@ -55,11 +63,20 @@ function hexToBytes(hex: string): Uint8Array<ArrayBuffer> {
 
 function siteMatches(pattern: string, site: string): boolean {
   try {
-    const expected = new URL(pattern.endsWith("/*") ? pattern.slice(0, -1) : pattern);
+    const wildcard = pattern.endsWith("/*");
+    const expected = new URL(wildcard ? pattern.slice(0, -1) : pattern);
     const actual = new URL(site);
+    if (expected.origin === "null" || actual.origin === "null") {
+      return (
+        !wildcard &&
+        expected.origin === "null" &&
+        actual.origin === "null" &&
+        expected.href === actual.href
+      );
+    }
     return (
       expected.origin === actual.origin &&
-      (!pattern.endsWith("/*") || actual.pathname.startsWith(expected.pathname))
+      (!wildcard || actual.pathname.startsWith(expected.pathname))
     );
   } catch {
     return false;
@@ -141,11 +158,22 @@ export class GrantService {
    * replayAllowed=true 的授权保留到过期，由 verify 的过期分支清理。
    * 消费不放在 verify 里：verify 是纯判定，多处按谓词方式重复调用。
    */
-  async consume(grantId: ApprovalGrant["id"]): Promise<void> {
+  async consume(grantId: ApprovalGrant["id"]): Promise<boolean> {
     const key = `${GRANT_PREFIX}${grantId}`;
-    const parsed = ApprovalGrantSchema.safeParse((await this.storage.get(key))[key]);
-    if (parsed.success && parsed.data.replayAllowed) return;
-    await this.storage.remove(key).catch(() => undefined);
+    if (grantsBeingConsumed.has(key)) return false;
+    grantsBeingConsumed.add(key);
+    try {
+      const parsed = ApprovalGrantSchema.safeParse((await this.storage.get(key))[key]);
+      if (!parsed.success || parsed.data.expiresAt < this.now()) return false;
+      if (parsed.data.replayAllowed) return true;
+      await this.storage.remove(key);
+      return true;
+    } catch {
+      // A failed delete must fail closed: dispatch cannot run while a one-shot grant remains.
+      return false;
+    } finally {
+      grantsBeingConsumed.delete(key);
+    }
   }
 
   private async signingKey(): Promise<CryptoKey> {

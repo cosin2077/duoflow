@@ -20,6 +20,7 @@ import type {
   RegisteredTool,
   ToolExecutionContext,
   ToolExecutionResult,
+  ToolFileReadBudgetState,
   ToolRegistry,
 } from "./registry";
 
@@ -75,6 +76,7 @@ export interface DispatchContext {
   sessionId?: string;
   researchMode?: boolean;
   taskCycleId?: string;
+  fileReadBudgetState?: ToolFileReadBudgetState;
   target?: PageTarget;
   signal?: AbortSignal;
   verifyLease?: () => Promise<boolean>;
@@ -111,6 +113,92 @@ export type DispatchResult =
 const MODEL_PROCESSING_DEFAULT_TIMEOUT_SEC = 180;
 const MODEL_PROCESSING_MAX_TIMEOUT_SEC = 600;
 const MODEL_PROCESSING_CLEANUP_GRACE_MS = 2_000;
+const RESEARCH_READ_TOOLS = new Set([
+  "page_snapshot",
+  "get_element_text",
+  "get_page_text",
+  "resolve_text",
+  "get_page_html",
+  "web_search",
+  "web_extract",
+  "fetch_url",
+  "spawn_sub_agent",
+  "read_result",
+  "llm_process",
+  "manage_memory",
+  "file_system",
+  "wait",
+]);
+const RESEARCH_FILE_READ_ACTIONS = new Set([
+  "info",
+  "workspaces",
+  "list",
+  "stat",
+  "read",
+  "search",
+  "verify_research",
+]);
+const RESEARCH_OUTPUT_PATH_TOOLS = new Set(["file_system", "llm_process", "get_page_text"]);
+
+function researchOutputPathAllowed(
+  arguments_: ToolCall["arguments"],
+  taskCycleId: string | undefined,
+): boolean {
+  if (!taskCycleId || taskCycleId.includes("/") || taskCycleId.includes("\\")) return false;
+  const output = arguments_.output;
+  const raw =
+    arguments_.path ??
+    (output && typeof output === "object" && !Array.isArray(output)
+      ? (output as { path?: unknown }).path
+      : undefined);
+  if (typeof raw !== "string") return false;
+  const path = raw.replace(/^\/+/, "");
+  const segments = path.split("/");
+  if (
+    !path ||
+    path.includes("\\") ||
+    segments.some((segment) => !segment || segment === "." || segment === "..")
+  )
+    return false;
+  return path.startsWith(`research/${taskCycleId}/`);
+}
+
+function isResearchToolAllowed(
+  call: ToolCall,
+  capability: ToolCapability,
+  context: DispatchContext,
+): boolean {
+  const name = call.name;
+  const action = String(call.arguments.action ?? "").toLowerCase();
+  if (
+    [
+      "update_agent_status",
+      "record_reflection",
+      "scroll",
+      "wait_for",
+      "navigate",
+      "go_back",
+    ].includes(name)
+  )
+    return true;
+  if (name === "file_system" && !RESEARCH_FILE_READ_ACTIONS.has(action)) {
+    return researchOutputPathAllowed(call.arguments, context.taskCycleId);
+  }
+  if (["llm_process", "get_page_text"].includes(name) && call.arguments.output !== undefined) {
+    return researchOutputPathAllowed(call.arguments, context.taskCycleId);
+  }
+  if (capability.effect === "read" && RESEARCH_READ_TOOLS.has(name)) return true;
+  return (
+    RESEARCH_OUTPUT_PATH_TOOLS.has(name) &&
+    researchOutputPathAllowed(call.arguments, context.taskCycleId)
+  );
+}
+
+const TOOL_FILE_READ_BUDGET_PER_ROUND = 8_000;
+
+export function createToolFileReadBudgetState(): ToolFileReadBudgetState {
+  return { remaining: TOOL_FILE_READ_BUDGET_PER_ROUND, consumed: 0 };
+}
 
 export function resolveToolTimeoutMs(definition: ToolDefinition, call: ToolCall): number {
   if (call.name !== "llm_process") return definition.runtime.timeoutMs;
@@ -344,6 +432,19 @@ export class ToolDispatcher {
     }
     const capability = registered.classifyCapability?.(call) ?? call.capability;
 
+    if (context.researchMode === true && !isResearchToolAllowed(call, capability, context)) {
+      return {
+        ok: false,
+        error: {
+          ok: false,
+          error: domainError(
+            "PERMISSION_DENIED",
+            "深度研究模式只允许只读调查，输出只能写入当前研究任务目录",
+          ),
+        },
+      };
+    }
+
     if (
       call.name === "record_reflection" &&
       ((context.surface ?? "agent") !== "agent" ||
@@ -414,13 +515,13 @@ export class ToolDispatcher {
     if (checkApproval && approvalRequired) {
       if (
         registered.prepareApproval &&
-        (call.approvalContext ?? context.approvalContext)?.kind !== "apps_operation"
+        (call.approvalContext ?? context.approvalContext) === undefined
       )
         return {
           ok: false,
           error: {
             ok: false,
-            error: domainError("APPROVAL_REQUIRED", "需要先准备Apps目标并审批变更摘要"),
+            error: domainError("APPROVAL_REQUIRED", "需要先准备目标并审批变更摘要"),
           },
         };
       if (
@@ -478,7 +579,15 @@ export class ToolDispatcher {
     if (!prepared.ok) return prepared.error;
     const { registered, approvalGranted, approvedGrantId } = prepared.value;
     // 一次性授权在真正开始执行时消费；verify 只是判定，会被多处按谓词重复调用。
-    if (approvedGrantId !== undefined) await this.grants.consume(approvedGrantId);
+    if (approvedGrantId !== undefined && !(await this.grants.consume(approvedGrantId))) {
+      return {
+        ok: false,
+        error: domainError(
+          "APPROVAL_REQUIRED",
+          "此一次性授权已使用或无法安全消费，请重新确认后再试",
+        ),
+      };
+    }
     const timeout = new AbortController();
     const timer = setTimeout(
       () => timeout.abort(new DOMException("Tool execution timed out", "TimeoutError")),
@@ -509,6 +618,11 @@ export class ToolDispatcher {
         toolCallId: call.idempotencyKey,
         ...(context.researchMode === undefined ? {} : { researchMode: context.researchMode }),
         ...(context.taskCycleId === undefined ? {} : { taskCycleId: context.taskCycleId }),
+        ...(context.fileReadBudgetState === undefined
+          ? {}
+          : { fileReadBudgetState: context.fileReadBudgetState }),
+        toolName: call.name,
+        ...(typeof call.arguments.action === "string" ? { toolAction: call.arguments.action } : {}),
         ...(context.target === undefined ? {} : { target: context.target }),
         signal,
         ...(context.verifyLease === undefined ? {} : { verifyLease: context.verifyLease }),
@@ -611,6 +725,22 @@ export class ToolDispatcher {
                 }),
               }
             : {}),
+        };
+      }
+      if (toolReturned) {
+        return {
+          ok: false,
+          error: domainError(
+            "UNCERTAIN_SIDE_EFFECT",
+            "工具已返回结果，但结果处理失败；请核对原操作，不要自动重放",
+            false,
+          ),
+          observation: JSON.stringify({
+            ok: false,
+            code: "tool_result_delivery_interrupted",
+            toolReturned: true,
+            retryRecommended: false,
+          }),
         };
       }
       if (error instanceof RpcClientError) {
