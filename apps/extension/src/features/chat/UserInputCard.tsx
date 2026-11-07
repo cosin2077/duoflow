@@ -40,6 +40,25 @@ function defaultValues(r: UserInputRequest): UserInputValues {
     ...r.values,
   };
 }
+async function copyText(text: string): Promise<void> {
+  try {
+    if (!navigator.clipboard) throw new Error("Clipboard API is unavailable");
+    await navigator.clipboard.writeText(text);
+    return;
+  } catch {
+    const textarea = document.createElement("textarea");
+    textarea.value = text;
+    textarea.style.position = "fixed";
+    textarea.style.opacity = "0";
+    document.body.append(textarea);
+    textarea.select();
+    try {
+      if (!document.execCommand("copy")) throw new Error("Clipboard fallback failed");
+    } finally {
+      textarea.remove();
+    }
+  }
+}
 export function UserInputCard({
   message,
   onChange,
@@ -561,11 +580,9 @@ export function UserInputCard({
                       if (!e.isTrusted) return;
                       if (a.type === "submit") void submit(a.id);
                       else if (a.type === "copy")
-                        void navigator.clipboard
-                          .writeText(
-                            a.source ? userInputValueText(values[a.source]) : (a.text ?? content),
-                          )
-                          .catch(() => setErrors({ form: "复制失败" }));
+                        void copyText(
+                          a.source ? userInputValueText(values[a.source]) : (a.text ?? content),
+                        ).catch(() => setErrors({ form: "复制失败" }));
                       else void act({ type: "action", id: a.id });
                     }}
                   >

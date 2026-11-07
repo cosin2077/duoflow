@@ -13,6 +13,29 @@ import {
 import { ContentPageExecutor } from "./executor";
 import { installPageNetworkObserver } from "./network-observer";
 
+function dispatchTrustedClick(target: HTMLElement): void {
+  const event = new MouseEvent("click", { bubbles: true, cancelable: true });
+  const eventImpl = implMatching(
+    event,
+    (candidate) => typeof Reflect.get(candidate, "isTrusted") === "boolean",
+  );
+  const targetImpl = implMatching(
+    target,
+    (candidate) => typeof Reflect.get(candidate, "_dispatch") === "function",
+  );
+  if (!eventImpl || !targetImpl) throw new Error("jsdom event internals are unavailable");
+  Reflect.set(eventImpl, "isTrusted", true);
+  Reflect.get(targetImpl, "_dispatch").call(targetImpl, eventImpl);
+}
+
+function implMatching(value: object, matches: (candidate: object) => boolean): object | undefined {
+  for (const symbol of Object.getOwnPropertySymbols(value)) {
+    const candidate = Reflect.get(value, symbol);
+    if (typeof candidate === "object" && candidate !== null && matches(candidate)) return candidate;
+  }
+  return undefined;
+}
+
 describe("ContentPageExecutor", () => {
   afterEach(() => {
     vi.restoreAllMocks();
@@ -1999,15 +2022,14 @@ describe("ContentPageExecutor", () => {
   });
 
   it("creates a structured UI tree with local and background-backed actions", async () => {
-    document.body.innerHTML = '<main><button aria-label="Anchor">Anchor</button></main>';
+    document.body.innerHTML =
+      '<input id="result" value="host-page"><main><button aria-label="Anchor">Anchor</button></main>';
     const runTool = vi.fn(async () => ({ observation: "tool complete" }));
     const executor = new ContentPageExecutor(document, "document-1", runTool);
-    const snapshot = executor.snapshot();
 
     await executor.execute({
       type: "createUi",
-      revision: snapshot.revision,
-      anchorIndex: 1,
+      anchorSelector: '[aria-label="Anchor"]',
       position: "after",
       ownerId: "run-1",
       spec: {
@@ -2018,6 +2040,9 @@ describe("ContentPageExecutor", () => {
         children: [
           { tag: "input", id: "query", value: "browser agent", attrs: { type: "search" } },
           { tag: "input", id: "result", value: "" },
+          { tag: "input", id: "selected", value: "choice", attrs: { type: "radio" } },
+          { tag: "p", id: "label", text: "original label" },
+          { tag: "br", id: "line-break" },
           {
             tag: "button",
             text: "Apply",
@@ -2033,8 +2058,15 @@ describe("ContentPageExecutor", () => {
                 type: "run_tool",
                 name: "web_search",
                 definitionDigest: "0".repeat(64),
-                args: { query: { ref: "#query" } },
+                args: { query: { ref: "#query" }, selected: { ref: "#selected" } },
               },
+            },
+          },
+          {
+            tag: "button",
+            text: "Update label",
+            on: {
+              click: { type: "set_text", selector: "#label", value: "updated label" },
             },
           },
         ],
@@ -2045,19 +2077,188 @@ describe("ContentPageExecutor", () => {
     const region = document.querySelector('[aria-label="Research form"]');
     const buttons = region?.querySelectorAll("button");
     if (!anchor || !region || !buttons) throw new Error("structured UI was not created");
+    const [applyButton, runButton, updateButton] = buttons;
+    if (!applyButton || !runButton || !updateButton)
+      throw new Error("structured UI actions were not created");
     expect(anchor.nextElementSibling).toBe(region);
     expect((region as HTMLElement).style.display).toBe("grid");
-    buttons[0]?.click();
+    expect(region.querySelector("#line-break")?.tagName).toBe("BR");
+    dispatchTrustedClick(applyButton);
     expect((region.querySelector("#result") as HTMLInputElement).value).toBe("browser agent");
-    buttons[1]?.click();
+    expect((document.querySelector("#result") as HTMLInputElement).value).toBe("host-page");
+    (region.querySelector("#selected") as HTMLInputElement).checked = true;
+    dispatchTrustedClick(runButton);
     await vi.waitFor(() =>
       expect(runTool).toHaveBeenCalledWith("run-1", "web_search", "0".repeat(64), {
         query: "browser agent",
+        selected: true,
       }),
     );
+    dispatchTrustedClick(updateButton);
+    expect(region.querySelector("#label")?.textContent).toBe("updated label");
 
     await executor.execute({ type: "cleanupModifications", ownerId: "run-1" });
     expect(document.querySelector("#research-form")).toBeNull();
+  });
+
+  it("ignores synthetic UI events and serializes each pending button action", async () => {
+    const first = Promise.withResolvers<void>();
+    const retry = Promise.withResolvers<void>();
+    const runTool = vi.fn().mockReturnValueOnce(first.promise).mockReturnValueOnce(retry.promise);
+    const executor = new ContentPageExecutor(document, "document-1", runTool);
+    await executor.execute({
+      type: "createUi",
+      position: "append",
+      ownerId: "run-1",
+      spec: {
+        tag: "button",
+        id: "guarded-action",
+        text: "Run",
+        on: {
+          click: {
+            type: "run_tool",
+            name: "wait",
+            definitionDigest: "0".repeat(64),
+            args: { ms: 100 },
+          },
+        },
+      },
+    });
+
+    const button = document.querySelector<HTMLButtonElement>("#guarded-action");
+    if (!button) throw new Error("structured UI button was not created");
+    button.click();
+    expect(runTool).not.toHaveBeenCalled();
+
+    dispatchTrustedClick(button);
+    dispatchTrustedClick(button);
+    expect(runTool).toHaveBeenCalledTimes(1);
+    expect(button.disabled).toBe(true);
+    expect(button.getAttribute("aria-busy")).toBe("true");
+
+    first.reject(new Error("injected action failure"));
+    await vi.waitFor(() => expect(button.disabled).toBe(false));
+    expect(button.hasAttribute("aria-busy")).toBe(false);
+
+    dispatchTrustedClick(button);
+    expect(runTool).toHaveBeenCalledTimes(2);
+    retry.resolve();
+    await vi.waitFor(() => expect(button.disabled).toBe(false));
+  });
+
+  it("preserves native checkbox toggling when ignoring synthetic UI actions", async () => {
+    const runTool = vi.fn(async () => ({ observation: "must not run" }));
+    const executor = new ContentPageExecutor(document, "document-1", runTool);
+    await executor.execute({
+      type: "createUi",
+      position: "append",
+      ownerId: "run-1",
+      spec: {
+        tag: "input",
+        id: "guarded-checkbox",
+        attrs: { type: "checkbox" },
+        on: {
+          click: {
+            type: "run_tool",
+            name: "wait",
+            definitionDigest: "0".repeat(64),
+            args: { ms: 100 },
+          },
+        },
+      },
+    });
+
+    const checkbox = document.querySelector<HTMLInputElement>("#guarded-checkbox");
+    if (!checkbox) throw new Error("structured UI checkbox was not created");
+    checkbox.click();
+
+    expect(checkbox.checked).toBe(true);
+    expect(runTool).not.toHaveBeenCalled();
+  });
+
+  it("copies structured UI text with the execCommand fallback", async () => {
+    const previousClipboard = Object.getOwnPropertyDescriptor(navigator, "clipboard");
+    const previousExecCommand = Object.getOwnPropertyDescriptor(document, "execCommand");
+    const execCommand = vi.fn(() => true);
+    Object.defineProperty(navigator, "clipboard", { configurable: true, value: undefined });
+    Object.defineProperty(document, "execCommand", { configurable: true, value: execCommand });
+
+    try {
+      const executor = new ContentPageExecutor(document, "document-1");
+      await executor.execute({
+        type: "createUi",
+        position: "append",
+        ownerId: "run-1",
+        spec: {
+          tag: "button",
+          id: "copy-action",
+          text: "Copy",
+          on: { click: { type: "copy", text: "copied from structured UI" } },
+        },
+      });
+
+      const button = document.querySelector<HTMLButtonElement>("#copy-action");
+      if (!button) throw new Error("structured UI copy button was not created");
+      dispatchTrustedClick(button);
+      await vi.waitFor(() => expect(execCommand).toHaveBeenCalledWith("copy"));
+      expect(document.querySelector("textarea")).toBeNull();
+    } finally {
+      if (previousClipboard === undefined) Reflect.deleteProperty(navigator, "clipboard");
+      else Object.defineProperty(navigator, "clipboard", previousClipboard);
+      if (previousExecCommand === undefined) Reflect.deleteProperty(document, "execCommand");
+      else Object.defineProperty(document, "execCommand", previousExecCommand);
+    }
+  });
+
+  it("keeps same-page UI navigation local and requires absolute HTTP(S) open_url links", async () => {
+    const open = vi.spyOn(window, "open").mockReturnValue(null);
+    const executor = new ContentPageExecutor(document, "document-1");
+    await executor.execute({
+      type: "createUi",
+      position: "append",
+      ownerId: "run-1",
+      spec: {
+        tag: "section",
+        children: [
+          {
+            tag: "button",
+            id: "anchor-navigation",
+            text: "Anchor",
+            on: {
+              click: {
+                type: "navigate",
+                url: "#section",
+              },
+            },
+          },
+          {
+            tag: "button",
+            id: "relative-open",
+            text: "Relative",
+            on: { click: { type: "open_url", url: "/relative" } },
+          },
+          {
+            tag: "button",
+            id: "absolute-open",
+            text: "Absolute",
+            on: { click: { type: "open_url", url: "https://example.test/absolute" } },
+          },
+        ],
+      },
+    });
+
+    const anchorNavigation = document.querySelector<HTMLElement>("#anchor-navigation");
+    const relativeOpen = document.querySelector<HTMLElement>("#relative-open");
+    const absoluteOpen = document.querySelector<HTMLElement>("#absolute-open");
+    if (!anchorNavigation || !relativeOpen || !absoluteOpen)
+      throw new Error("structured navigation actions were not created");
+    dispatchTrustedClick(anchorNavigation);
+    expect(location.hash).toBe("#section");
+    expect(open).not.toHaveBeenCalled();
+    dispatchTrustedClick(relativeOpen);
+    expect(open).not.toHaveBeenCalled();
+    dispatchTrustedClick(absoluteOpen);
+    expect(open).toHaveBeenCalledWith("https://example.test/absolute", "_blank", "noopener");
   });
 
   it("rejects unsafe structured UI attributes before insertion", async () => {
@@ -2076,6 +2277,15 @@ describe("ContentPageExecutor", () => {
       }),
     ).rejects.toMatchObject({ code: "PERMISSION_DENIED" });
     expect(document.body.textContent).not.toContain("Unsafe");
+    await expect(
+      executor.execute({
+        type: "createUi",
+        position: "append",
+        ownerId: "run-1",
+        spec: { tag: "input", attrs: { type: "checkbox", checked: "false" } },
+      }),
+    ).rejects.toMatchObject({ code: "PERMISSION_DENIED" });
+    expect(document.querySelector('input[type="checkbox"]')).toBeNull();
   });
 
   it("returns page text without extension UI or sensitive field values", async () => {
