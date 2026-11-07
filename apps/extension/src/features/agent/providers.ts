@@ -215,18 +215,25 @@ async function attachmentNote(
     });
     return { note, used: 0 };
   }
-  if (maxCharacters <= 0) return { used: 0 };
+  if (maxCharacters <= 0) {
+    const note = projectToolOutput({
+      tool,
+      trust: "local-file",
+      observation: `附件文件 ${label}：本轮文本附件预算已用完，正文未发送`,
+    });
+    return { note, used: 0 };
+  }
   try {
     const readable = artifact.blob.slice(0, Math.min(artifact.blob.size, maxCharacters * 4));
-    const content = new TextDecoder()
-      .decode(await blobBytes(readable, signal))
-      .slice(0, maxCharacters);
+    const decoded = new TextDecoder().decode(await blobBytes(readable, signal));
+    const content = decoded.slice(0, maxCharacters);
+    const truncated = readable.size < artifact.blob.size || decoded.length > maxCharacters;
     const note = projectToolOutput({
       tool,
       trust: "local-file",
       observation: content
-        ? `附件文件 ${label}，内容如下：\n${content}`
-        : `附件文件 ${label}：空文本文件`,
+        ? `附件文件 ${label}，内容如下${truncated ? "（正文已截断，未提供完整原文）" : ""}：\n${content}`
+        : `附件文件 ${label}：空文本文件${truncated ? "（正文已截断，未提供完整原文）" : ""}`,
     });
     return { note, used: content.length };
   } catch {
