@@ -1,4 +1,10 @@
 import { expect, test } from "./fixtures/extension";
+import { regionAcceptanceBackend, reserveRegionAcceptanceRunner } from "./fixtures/region-runner";
+
+test.beforeEach(async ({ extension }) => {
+  const check = await reserveRegionAcceptanceRunner(extension, regionAcceptanceBackend());
+  await check();
+});
 
 for (const kind of ["script", "tool"] as const) {
   test(`rejects invalid ${kind} create before any approval and keeps source unevaluated`, async ({

@@ -1,6 +1,7 @@
 import "fake-indexeddb/auto";
 import { createId, ToolDefinitionSchema } from "@web-assist/contracts";
-import { afterEach, describe, expect, it } from "vitest";
+import Dexie from "dexie";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { WebAssistDatabase } from "../../platform/storage/database";
 import { ToolDiscoveryService } from "./tool-discovery";
 
@@ -59,6 +60,46 @@ describe("ToolDiscoveryService", () => {
       recreated.resolve({ name: "write_report", arguments: { content: "fixture" } }, context),
     ).resolves.toEqual({ name: "write_report", arguments: { content: "fixture" } });
   });
+
+  it("does not persist an execution grant when discovery is canceled during its write", async () => {
+    const { database, context } = fixture();
+    const controller = new AbortController();
+    let markWriteStarted!: () => void;
+    const writeStarted = new Promise<void>((resolve) => {
+      markWriteStarted = resolve;
+    });
+    let unblockWrite!: () => void;
+    const writeGate = new Promise<void>((resolve) => {
+      unblockWrite = resolve;
+    });
+    const originalPut = database.globalState.put.bind(database.globalState);
+    const put = vi.spyOn(database.globalState, "put").mockImplementation((value, key) => {
+      if (value.key === `tool-discovery:${context.parentRunId}`) {
+        markWriteStarted();
+        return Dexie.Promise.resolve(writeGate).then(() => originalPut(value, key));
+      }
+      return originalPut(value, key);
+    });
+
+    try {
+      const search = new ToolDiscoveryService(database, async () => [definition]).search(
+        { query: "write_report" },
+        { ...context, signal: controller.signal },
+      );
+      await writeStarted;
+      controller.abort(new DOMException("Stopped by user", "AbortError"));
+      unblockWrite();
+
+      await expect(search).rejects.toMatchObject({ name: "AbortError" });
+      await expect(database.globalState.get(`tool-discovery:${context.parentRunId}`)).resolves.toBe(
+        undefined,
+      );
+    } finally {
+      unblockWrite();
+      put.mockRestore();
+    }
+  });
+
   it("keys discovery records per run so run terminal cleanup can drop exactly one run", async () => {
     const { database, context } = fixture();
     const service = new ToolDiscoveryService(database, async () => [definition]);

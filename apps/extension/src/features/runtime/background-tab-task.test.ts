@@ -453,6 +453,41 @@ describe("BackgroundTabTaskService", () => {
     );
   });
 
+  it("returns a pending timeout for a waited task while keeping its late completion watcher", async () => {
+    vi.useFakeTimers();
+    try {
+      const { service, dependencies, complete, envelopes } = setup();
+      const sourceRunId = createId("run");
+      const waiting = service.dispatch(sourceRunId, {
+        url: "https://child.example/task",
+        instruction: "完成签到",
+        wait: true,
+      });
+      await vi.waitFor(() => expect(dependencies.subscribe).toHaveBeenCalledOnce());
+      const childRun = firstEnvelope(envelopes).childRunId;
+
+      await vi.advanceTimersByTimeAsync(5 * 60_000);
+
+      await expect(waiting).resolves.toMatchObject({
+        status: "timeout",
+        runId: childRun,
+        message: "等待超时，任务仍在后台执行",
+      });
+      expect(firstEnvelope(envelopes)).toMatchObject({ status: "active", phase: "monitoring" });
+      expect(dependencies.stopRun).not.toHaveBeenCalled();
+      expect(dependencies.appendOutcome).not.toHaveBeenCalled();
+
+      complete();
+      await vi.waitFor(() => expect(dependencies.appendOutcome).toHaveBeenCalledOnce());
+
+      expect(firstEnvelope(envelopes)).toMatchObject({ status: "completed", phase: "terminal" });
+      expect(dependencies.closeTab).toHaveBeenCalledWith(9);
+      expect(dependencies.deleteChildConversation).toHaveBeenCalledWith(childRun);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("prefers a private child transcript when the host provides one", async () => {
     const { service, dependencies, complete, child } = setup();
     const createEphemeralChildDraft = vi.fn(

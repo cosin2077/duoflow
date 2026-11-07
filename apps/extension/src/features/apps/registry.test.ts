@@ -156,6 +156,168 @@ describe("AppsOperationRegistry", () => {
       expect(execute).not.toHaveBeenCalled();
     },
   );
+
+  it("retires a prepared Apps write when its approval is canceled", async () => {
+    const values = new Map<string, unknown>();
+    const storage: AppsStorageArea = {
+      get: async <T>(key: string) => values.get(key) as T | undefined,
+      set: async (key, value) => {
+        values.set(key, structuredClone(value));
+      },
+      remove: async (key) => void values.delete(key),
+      keys: async (prefix) => [...values.keys()].filter((key) => key.startsWith(prefix)),
+    };
+    const execute = vi.fn(operation().execute);
+    const descriptor = operation({ effect: "write", replay: "reconcile_only", execute });
+    const journal = new AppsOperationJournal(storage, "owner-1");
+    const registry = new AppsOperationRegistry(
+      { list: () => [connection()] },
+      [{ appId: "notes", operations: [descriptor] }],
+      journal,
+      "owner-1",
+    );
+    const binding = { callId: "call-cancel", runId: "run-cancel" };
+    const approval = await registry.prepareApproval(descriptor.toolName, "notes-a", {}, binding);
+
+    await registry.cancelApproval(approval);
+
+    await expect(journal.get(approval.operationId)).resolves.toMatchObject({
+      state: "cancelled",
+      dispatched: false,
+    });
+    await expect(
+      registry.execute(descriptor.toolName, "notes-a", {}, undefined, {
+        approvalGranted: true,
+        preparedApproval: approval,
+        approvalBinding: binding,
+      }),
+    ).rejects.toMatchObject({ code: "STALE_TARGET" });
+    expect(execute).not.toHaveBeenCalled();
+  });
+
+  it("retires only the undispatched approvals owned by the terminal Run", async () => {
+    const values = new Map<string, unknown>();
+    const storage: AppsStorageArea = {
+      get: async <T>(key: string) => values.get(key) as T | undefined,
+      set: async (key, value) => {
+        values.set(key, structuredClone(value));
+      },
+      remove: async (key) => void values.delete(key),
+      keys: async (prefix) => [...values.keys()].filter((key) => key.startsWith(prefix)),
+    };
+    const descriptor = operation({ effect: "write", replay: "reconcile_only" });
+    const journal = new AppsOperationJournal(storage, "owner-1");
+    const registry = new AppsOperationRegistry(
+      { list: () => [connection()] },
+      [{ appId: "notes", operations: [descriptor] }],
+      journal,
+      "owner-1",
+    );
+    const stopped = await registry.prepareApproval(
+      descriptor.toolName,
+      "notes-a",
+      {},
+      {
+        callId: "call-stopped",
+        runId: "run-stopped",
+      },
+    );
+    const active = await registry.prepareApproval(
+      descriptor.toolName,
+      "notes-a",
+      {},
+      {
+        callId: "call-active",
+        runId: "run-active",
+      },
+    );
+
+    await registry.retireApprovals("run-stopped");
+
+    await expect(journal.get(stopped.operationId)).resolves.toMatchObject({
+      state: "cancelled",
+      dispatched: false,
+    });
+    await expect(journal.get(active.operationId)).resolves.toMatchObject({
+      state: "awaiting_approval",
+      dispatched: false,
+    });
+  });
+
+  it("marks a canceled dispatched Apps operation for reconciliation without replay", async () => {
+    const values = new Map<string, unknown>();
+    const storage: AppsStorageArea = {
+      get: async <T>(key: string) => values.get(key) as T | undefined,
+      set: async (key, value) => {
+        values.set(key, structuredClone(value));
+      },
+      remove: async (key) => void values.delete(key),
+      keys: async (prefix) => [...values.keys()].filter((key) => key.startsWith(prefix)),
+    };
+    let markStarted!: () => void;
+    const started = new Promise<void>((resolve) => {
+      markStarted = resolve;
+    });
+    const execute = vi.fn(async (_change, context) => {
+      markStarted();
+      await new Promise<void>((_resolve, reject) => {
+        if (context.signal.aborted) {
+          reject(context.signal.reason);
+          return;
+        }
+        context.signal.addEventListener("abort", () => reject(context.signal.reason), {
+          once: true,
+        });
+      });
+      return { data: {}, resources: [], verification: "provider_response" as const };
+    });
+    const reconcile = vi
+      .fn()
+      .mockResolvedValueOnce({
+        state: "inconclusive" as const,
+        reason: "outside state unavailable",
+      })
+      .mockResolvedValueOnce({ state: "observed_not_applied" as const });
+    const descriptor = operation({ effect: "write", replay: "reconcile_only", execute, reconcile });
+    const journal = new AppsOperationJournal(storage, "owner-1");
+    const registry = new AppsOperationRegistry(
+      { list: () => [connection()] },
+      [{ appId: "notes", operations: [descriptor] }],
+      journal,
+      "owner-1",
+    );
+    const binding = { callId: "call-running-cancel", runId: "run-running-cancel" };
+    const approval = await registry.prepareApproval(descriptor.toolName, "notes-a", {}, binding);
+    const controller = new AbortController();
+    const execution = registry.execute(descriptor.toolName, "notes-a", {}, controller.signal, {
+      approvalGranted: true,
+      preparedApproval: approval,
+      approvalBinding: binding,
+    });
+
+    await started;
+    controller.abort(new DOMException("Stopped by user", "AbortError"));
+
+    await expect(execution).rejects.toMatchObject({ name: "AbortError" });
+    await expect(journal.get(approval.operationId)).resolves.toMatchObject({
+      state: "needs_verification",
+      dispatched: true,
+    });
+    await expect(registry.reconcile(approval.operationId)).resolves.toMatchObject({
+      state: "inconclusive",
+    });
+    await expect(journal.get(approval.operationId)).resolves.toMatchObject({
+      state: "needs_verification",
+      dispatched: true,
+    });
+    await expect(registry.reconcile(approval.operationId)).resolves.toMatchObject({
+      state: "observed_not_applied",
+    });
+    await expect(journal.get(approval.operationId)).resolves.toMatchObject({ state: "failed" });
+    expect(execute).toHaveBeenCalledOnce();
+    expect(reconcile).toHaveBeenCalledTimes(2);
+  });
+
   it("requires approval for writes and scopes reconciliation to prepared targets", async () => {
     const values = new Map<string, unknown>();
     const storage: AppsStorageArea = {

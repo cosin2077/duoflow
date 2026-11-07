@@ -1,45 +1,8 @@
-import { execFile } from "node:child_process";
-import { promisify } from "node:util";
-
 import { type ExtensionHarness, expect, test } from "./fixtures/extension";
-
-const execFileAsync = promisify(execFile);
-const guardScript = "/root/.codex/skills/computer-use-coordination/scripts/session_guard.py";
-const resource = "wa-region-acceptance-isolated-runner";
+import { regionAcceptanceBackend, reserveRegionAcceptanceRunner } from "./fixtures/region-runner";
 
 async function reserve(extension: ExtensionHarness) {
-  const session = process.env.WA_REGION_ACCEPTANCE_SESSION;
-  if (!session) return async () => undefined;
-  const binding = await extension.computerBinding();
-  const common = ["--session", session];
-  await execFileAsync("python3", [
-    guardScript,
-    "bind",
-    resource,
-    ...common,
-    "--replace",
-    "--backend",
-    "playwright-dom-snapshot-e2e",
-    "--browser-pid",
-    String(binding.browserPid),
-    "--profile",
-    binding.profile,
-    "--target-id",
-    binding.targetId,
-  ]);
-  const check = () =>
-    execFileAsync("python3", [
-      guardScript,
-      "check",
-      resource,
-      ...common,
-      "--browser-pid",
-      String(binding.browserPid),
-      "--target-id",
-      binding.targetId,
-    ]);
-  await check();
-  return check;
+  return reserveRegionAcceptanceRunner(extension, regionAcceptanceBackend());
 }
 
 async function openAgent(page: import("@playwright/test").Page): Promise<void> {
@@ -343,6 +306,8 @@ test("moves the run into an agent-created tab and continues there", async ({
   extension,
   providerServer,
 }) => {
+  const check = await reserve(extension);
+  await check();
   await extension.page.goto(`${providerServer.primaryUrl}/basic`);
   await openAgent(extension.page);
   await send(extension.page, "OPEN_TAB");

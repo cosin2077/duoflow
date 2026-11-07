@@ -1,5 +1,11 @@
 import type { MemoryEntry, SettingsSnapshot } from "@web-assist/contracts";
 import { expect, test } from "./fixtures/extension";
+import { regionAcceptanceBackend, reserveRegionAcceptanceRunner } from "./fixtures/region-runner";
+
+test.beforeEach(async ({ extension }) => {
+  const check = await reserveRegionAcceptanceRunner(extension, regionAcceptanceBackend());
+  await check();
+});
 
 test("manages old text and new Memory through real approvals, reload and active text", async ({
   extension,

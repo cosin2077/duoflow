@@ -4,9 +4,9 @@
 
 ## 真实进度和完成标准
 
-本轮开始重新读取机器账本：39 文件、92 区域、82,351 行；Client **43 unreviewed + 10 mapped = 53 未完成**，console-capture 已为 native-upgrade-verified；Server 35 source-verified + 2 native-upgrade-verified + 1 unreviewed（server-module-branding-logo）。机器门禁总计54未完成；53是Client口径。此后 magnet-search、verification-tools、result-timeout、metadata-bootstrap、constants-shared-state、trajectory-recorder、multi-session-runtime、config-storage、drive-backup、long-running-state-tools、dom-snapshot、page-events、selection-context、network-dom-observer、dom-edit-helpers、structured-ui、builtin-tools、tool-execution-boundary与server-tools均已收口。当前Client剩余27 unreviewed + 7 mapped = 34，机器门禁剩余35（含1个Server Logo）。
+本轮开始重新读取机器账本：39 文件、92 区域、82,351 行；Client **43 unreviewed + 10 mapped = 53 未完成**，console-capture 已为 native-upgrade-verified；Server 35 source-verified + 2 native-upgrade-verified + 1 unreviewed（server-module-branding-logo）。机器门禁总计54未完成；53是Client口径。此后 magnet-search、verification-tools、result-timeout、metadata-bootstrap、constants-shared-state、trajectory-recorder、multi-session-runtime、config-storage、drive-backup、long-running-state-tools、dom-snapshot、page-events、selection-context、network-dom-observer、dom-edit-helpers、structured-ui、builtin-tools、tool-execution-boundary、server-tools与tool-registry均已收口。当前Client剩余26 unreviewed + 7 mapped = 33，机器门禁剩余34（含1个Server Logo）。
 
-result-timeout、config-storage、drive-backup、long-running-state-tools、dom-snapshot、page-events、selection-context、network-dom-observer、dom-edit-helpers、structured-ui与builtin-tools均已按固定源码块、分支行为、正常/失败/取消及适用恢复、浏览器fixture E2E、差异记录及独立复核完成整区验收。Worker重载恢复按各区需要单独记录。selection-context终审确认无P0-P2并支持native-upgrade-verified，4项P3边界已登记；network-dom-observer终审确认无剩余P0-P2，三项P3修复均有回归断言；dom-edit-helpers独立Claude/aigate终审确认无P0-P2并支持native-upgrade-verified，2项MemoryService.update低风险P3及哈希提取口径说明已记入账本；structured-ui第二轮Claude/aigate独立复核确认ask_agent P1关闭、无剩余P0-P2，四项P3观察已登记；builtin-tools Claude/aigate终审确认Cookie P1关闭且无剩余P0-P2，3项P3投影/事务测试差异已登记。tool-execution-boundary第一、二轮复核指出的两项P3和一项P2均已修复；第三轮指出的预算失败分支测试缺口与7项alignment状态偏差也已补齐。第四轮Claude/aigate终审确认修复、断言与账本状态一致，未发现新问题。当前仍有34个待完成Client区域，其中27个unreviewed、7个mapped。
+result-timeout、config-storage、drive-backup、long-running-state-tools、dom-snapshot、page-events、selection-context、network-dom-observer、dom-edit-helpers、structured-ui与builtin-tools均已按固定源码块、分支行为、正常/失败/取消及适用恢复、浏览器fixture E2E、差异记录及独立复核完成整区验收。Worker重载恢复按各区需要单独记录。selection-context终审确认无P0-P2并支持native-upgrade-verified，4项P3边界已登记；network-dom-observer终审确认无剩余P0-P2，三项P3修复均有回归断言；dom-edit-helpers独立Claude/aigate终审确认无P0-P2并支持native-upgrade-verified，2项MemoryService.update低风险P3及哈希提取口径说明已记入账本；structured-ui第二轮Claude/aigate独立复核确认ask_agent P1关闭、无剩余P0-P2，四项P3观察已登记；builtin-tools Claude/aigate终审确认Cookie P1关闭且无剩余P0-P2，3项P3投影/事务测试差异已登记。tool-execution-boundary第一、二轮复核指出的两项P3和一项P2均已修复；第三轮指出的预算失败分支测试缺口与7项alignment状态偏差也已补齐。第四轮Claude/aigate终审确认修复、断言与账本状态一致，未发现新问题。当前仍有33个待完成Client区域，其中26个unreviewed、7个mapped。
 
 完成一个区域必须满足：固定源码整块和hash、全部可执行符号/分支对应、正常/失败/取消与恢复的实际断言、适用的当前浏览器证据、原生差异及外部条件明确，并经独立复核。只有文件路径或测试数量不算验收。一个源码块可能含不同业务，例如 mouse-activity 的后半块实际上是选区浮条恢复；不能按标题遗漏。
 
@@ -238,6 +238,22 @@ server_fs_write通过Native Dispatcher在guarded模式要求一次性用户grant
 | 独立复核 | Claude/aigate初审发现1项P1、3项P2：Shell审批代际/显示预览匹配、并发probe、401阻断本地Run、恢复Run取消信号；均已修复并有回归断言。复核所称第二终态造成永久409 outbox不成立：仓储事务只接受首个终态；当前取消先abort执行器，终态竞态测试观察到cancelled。最终只读复核未发现新的P0–P2；提出的审批URL归一差异已统一使用normalizeServerUrl，并由带空白/尾斜杠的重新解析回归测试覆盖。复核未运行测试或浏览器，运行证据由主线程取得 |
 | 原生边界 | Native不复制上游60秒Server健康心跳和三次失败断开提示；工具上下文重探Server，瞬时错误会暂时移除可选Server工具；`server.storage.*`旧RPC指向Pinned Server未提供且无当前消费者的端点；内容页若拒绝自动播放，TTS工具目前仍可能只报告请求成功。未来或自定义Server工具在固定allowlist之外会被忽略。未验证真实Edge TTS、VPS Shell、Server账号或生产网络 |
 
+### tool-registry 整区验收（2026-11-07）
+
+固定上游为 `7ad6548e6678b47423d71118936c59d99dd37b89` 的 `userscript/tampermonkey.web-assist.js` `37816..38582` 行（767行），SHA-256=`f8e852a209121fefafb393977a200237c6331cf830e5fe6d5fc9956ffb6ebcd2`。块内54个顶层绑定（22个const、32个function）按源码顺序登记，映射到强类型 `ToolRegistry`/`ToolDispatcher`、Apps操作注册和journal、子代理资源约束、常驻工具发现、记忆与Agent状态工具。账本列有23条生产路径和21条测试/E2E路径。
+
+Native重复注册会报错且保留原执行器和目录顺序。Apps操作在审批前冻结目标、参数和摘要并绑定Run/Call；停止或撤销会回收尚未派发的准备项，已派发写入取消后进入`needs_verification`，只能对账而不重放。`search_tools`的授权写入遇到取消时会中止Dexie事务，避免持久化迟到授权。`open_tab(wait:true)`在五分钟到期时返回pending但保留后台任务观察器，Dispatcher为回执额外留五秒；回归覆盖pending后任务继续并最终完成。能力风险/执行器/重放策略由Native结构化capability承载，子代理文件引用限制为最多32项并按会话、文档和资源授权检查。
+
+非阻塞差异：Native没有上游`sanitizeToolDefinitionForPolicy`模型定义清洗步骤，模型定义保留`confirmed`约定；实际执行由各工具校验与Dispatcher capability/grant策略控制，逐次审批服从当前运行模式；以常驻`search_tools`/`call_tool`和run/document绑定的definition digest grant替代上游仅在冷启动时的延迟定义；Native未给翻译工具注册`translation` surface；`cross_page`保留固定五分钟期限，`open_tab`等待超时则不终止后台任务。`server-remote` Apps来源在两侧均不开放。独立Claude只读映射未发现P0–P2；Apps逐状态投影和后台Run终态清理接线仍缺独立的逐分支回归断言，不阻塞收口。
+
+| 检查 | 结果 |
+| --- | --- |
+| 定向单测 | 20个Extension测试文件433/433通过；覆盖注册冲突、工具发现定义/取消、Apps准备与审批取消/Run回收/派发后对账、子代理资源、记忆/状态定义及等待任务pending回执 |
+| 类型与lint | Extension typecheck通过；13个改动TS/TSX文件Biome通过；`git diff --check`通过 |
+| Production MV3 build | `buildId=f0f16aa511d41935`，`bundleHash=f0f16aa511d419352ec56a1d4c8fa59b963df9462bc6b9cf50065f6a4bc0ec29`；`sourceCommit=9c5d9260dda9bed2205c012df163abbc187a4d3b`，`sourceDirty=true` |
+| MV3 E2E | production `tool-validation.spec.ts` 6/6；dev `agent-workflows` open_tab 1/1、`tool-save-discovery` 1/1、`memory-management` 3/3；隔离临时profile与本地fixture |
+| 独立复核与边界 | Claude完成只读映射及固定SHA/54绑定核对。Grok最终差分静态复核确认无新增P0–P2、账本符号/路径数正确，并发现后已修复开头的旧计数；两位复核者均未运行本区测试/浏览器，433/433、typecheck、Biome、build与E2E结果由主线程取得。未使用真实Google账号、真实Provider或生产服务；工具定义清洗、translation surface与上游cold-start deferral差异已如实登记 |
+
 ## 本轮运行证据
 
 | 检查 | 结果与范围 |
@@ -261,7 +277,7 @@ server_fs_write通过Native Dispatcher在guarded模式要求一次性用户grant
 | long-running-state-tools类型/账本 | Extension typecheck、改动文件Biome、`audit:upstream`、`audit:upstream:index`和`pnpm audit:source-ledger:progress`通过；上游固定行覆盖率100% |
 | long-running-state-tools production build | `pnpm --filter @web-assist/extension run build`通过；buildId=`d140f3abd3c70d33`，sourceCommit=`85a7975a1e1c786f42e3fe3e214f8c8f66defb6e`，sourceDirty=`true` |
 | long-running-state-tools真实MV3 E2E | 隔离Chromium加载`.output/chrome-mv3`，`e2e/conversation-state-tools.spec.ts` 1/1通过：真实`var_save`→Worker停止/唤醒→同会话续跑`var_load`，并验证活动Run在Worker重启后恢复；本地Provider/page fixture，无外网 |
-| 上游输入 | 先前`pnpm audit:upstream`无warnings、`pnpm audit:repo`凭据审计通过；本轮`pnpm audit:source-ledger:progress`通过，固定行覆盖率100%。严格完整检查仍应因剩余34个Client区域和1个Server Logo失败，门禁定义未修改 |
+| 上游输入 | 先前`pnpm audit:upstream`无warnings、`pnpm audit:repo`凭据审计通过；本轮`pnpm audit:source-ledger:progress`通过，固定行覆盖率100%。严格完整检查仍应因剩余33个Client区域和1个Server Logo失败，门禁定义未修改 |
 
 首轮完整扩展回归3527过/1失败，323文件、3528测试，426秒。失败在SidePanelChat.test.tsx:370：新消息已显示，但目标按钮依赖的draftView仍未就绪，测试立即getByRole查找失败。原条件改为await findByRole等待目标按钮（名称、Tab 2描述及返回原会话的检查均未放宽），未改侧栏产品代码。原始失败和候选/基线单独62/62均保留；release补修及等待修订后，最终全量323文件3529项全部通过。
 
@@ -302,7 +318,7 @@ server_fs_write通过Native Dispatcher在guarded模式要求一次性用户grant
 
 独立只读复核：[verification-tools复核](../reviews/verification-tools-review-20261106.md)。
 
-当前Client账本：27 unreviewed、7 mapped、20 native-upgrade-verified，共54个区域；其中34个待验收Client区域仍未完成。Server另有1个unreviewed Logo，机器门禁剩余35。其他Client区域按下方队列顺序继续。本表保留原53个待验收区域（含已完成行），不会从范围清单中删去已收口项目。
+当前Client账本：26 unreviewed、7 mapped、21 native-upgrade-verified，共54个区域；其中33个待验收Client区域仍未完成。Server另有1个unreviewed Logo，机器门禁剩余34。其他Client区域按下方队列顺序继续。本表保留原53个待验收区域（含已完成行），不会从范围清单中删去已收口项目。
 
 ## 后续队列（完整53个Client区域，无遗漏）
 
@@ -326,7 +342,7 @@ server_fs_write通过Native Dispatcher在guarded模式要求一次性用户grant
 | C 运行与持久状态 | `config-storage` | native-upgrade-verified | 4506–9695 | 配置/Memory/FileSystem/Archive/AgentStorage及恢复证据见上文；GM配额、共享轮次预算、Server Agent Home与Drive账号边界已记录 |
 | C 运行与持久状态 | `long-running-state-tools` | native-upgrade-verified | 10976–17675 | 218个声明完整映射；变量边界/LRU/TTL、并发CAS、跨页恢复、标注与活动Run Worker重启证据见上文 |
 | C 运行与持久状态 | `tool-execution-boundary` | native-upgrade-verified | 34631–37305 | 69个声明完整映射；研究模式/授权fail-closed、敏感参数恢复、结果fileRef预算和uncertain副作用恢复已验收；差异见本区验收段 |
-| C 运行与持久状态 | `tool-registry` | unreviewed | 37816–38582 | 完整符号映射；并发、取消、Worker重启、持久化失败与不重放写入 |
+| C 运行与持久状态 | `tool-registry` | native-upgrade-verified | 37816–38582 | 54个声明完整映射；注册冲突、Apps审批/回收/取消、发现授权事务回滚、子代理资源边界和open_tab等待回执均有定向断言；差异见tool-registry验收段 |
 | C 运行与持久状态 | `agent-subagents` | unreviewed | 47609–50525 | 完整符号映射；并发、取消、Worker重启、持久化失败与不重放写入 |
 | C 运行与持久状态 | `auto-steering` | unreviewed | 50645–51267 | 完整符号映射；并发、取消、Worker重启、持久化失败与不重放写入 |
 | C 运行与持久状态 | `reasoning-bank` | unreviewed | 51268–53642 | 完整符号映射；并发、取消、Worker重启、持久化失败与不重放写入 |

@@ -121,7 +121,10 @@ describe("structured Memory management", () => {
   it("requires real approval/main surface and rolls back a failed live lease check", async () => {
     const { run, database } = setup();
     await expect(
-      run({ action: "create", scope: "global", content: "blocked" }, { approvalGranted: false }),
+      run(
+        { action: "create", scope: "global", content: "blocked", confirmed: true },
+        { approvalGranted: false },
+      ),
     ).rejects.toThrow("审批");
     await expect(run({ action: "list" }, { source: "runtime" })).rejects.toThrow("主 Agent");
     let checks = 0;

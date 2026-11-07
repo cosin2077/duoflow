@@ -441,6 +441,24 @@ describe("tool timeout contracts", () => {
     expect(resolveToolTimeoutMs(definition, call)).toBe(602_000);
   });
 
+  it("leaves a deadline grace after the pending receipt for a waited background tab task", async () => {
+    const openTab = ToolDefinitionSchema.parse({
+      ...definition("open_tab"),
+      runtime: { ...definition("open_tab").runtime, timeoutMs: 300_000 },
+    });
+    const crossPage = ToolDefinitionSchema.parse({
+      ...definition("cross_page"),
+      runtime: { ...definition("cross_page").runtime, timeoutMs: 300_000 },
+    });
+    const openTabWait = await callFor(openTab, { url: "https://example.test", wait: true });
+    const openTabDispatch = await callFor(openTab, { url: "https://example.test", wait: false });
+    const crossPageWait = await callFor(crossPage, { action: "send", mode: "run", wait: true });
+
+    expect(resolveToolTimeoutMs(openTab, openTabDispatch)).toBe(300_000);
+    expect(resolveToolTimeoutMs(openTab, openTabWait)).toBe(305_000);
+    expect(resolveToolTimeoutMs(crossPage, crossPageWait)).toBe(300_000);
+  });
+
   it("allows an approved research read tool and passes the host-owned task cycle", async () => {
     const tool = definition("web_search", "read");
     const registry = new ToolRegistry();
