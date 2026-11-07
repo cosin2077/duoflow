@@ -1,4 +1,5 @@
 import { expect, test } from "./fixtures/extension";
+import { regionAcceptanceBackend, reserveRegionAcceptanceRunner } from "./fixtures/region-runner";
 
 test("captures page console output continuously and clears queued document records", async ({
   extension,
@@ -58,17 +59,33 @@ test("captures page console output continuously and clears queued document recor
   expect(afterClearRead).not.toContain("console-log-clear-marker");
 });
 
-test("captures a full-page screenshot through the real CDP controller", async ({
+test("captures full-page screenshots and recovers after a debugger detach", async ({
   extension,
   providerServer,
 }) => {
+  const check = await reserveRegionAcceptanceRunner(extension, regionAcceptanceBackend());
+  await check();
   await extension.configureProvider(providerServer.primaryUrl);
+  await check();
   await extension.page.goto(`${providerServer.primaryUrl}/wide`);
+  await check();
+  await extension.page.evaluate(() => {
+    const sentinel = document.createElement("div");
+    sentinel.id = "screenshot-owned-ui-sentinel";
+    sentinel.setAttribute("data-web-assist-root", "");
+    sentinel.style.cssText =
+      "position:fixed;inset:0;z-index:2147483647;pointer-events:none;background:rgb(255,0,255)";
+    document.body.append(sentinel);
+  });
+  await check();
   await extension.page.getByRole("button", { name: "打开 Web Assist" }).click();
+  await check();
   await extension.page.getByRole("combobox", { name: "给 Agent 的指令" }).fill("CDP_SCREENSHOT");
+  await check();
   await extension.page.getByRole("button", { name: "发送指令" }).click();
 
   await expect(extension.page.getByText("全页截图已保存")).toBeVisible();
+  await check();
   await expect
     .poll(() => extension.artifacts())
     .toContainEqual(
@@ -89,19 +106,50 @@ test("captures a full-page screenshot through the real CDP controller", async ({
         artifactIds: [expect.any(String)],
       }),
     );
+  await expect
+    .poll(() =>
+      extension.page
+        .locator("#screenshot-owned-ui-sentinel")
+        .evaluate((element) => getComputedStyle(element).display),
+    )
+    .toBe("block");
+  const artifacts = await extension.artifacts();
+  const modelScreenshot = artifacts.find(({ name }) => name === "full-page-model.png");
+  if (!modelScreenshot) throw new Error("model screenshot artifact is missing");
+  const pixelStats = await extension.screenshotPixelStats({ includeImage: true });
+  const screenshot = pixelStats.find(({ artifactId }) => artifactId === modelScreenshot.id);
+  if (!screenshot?.pngBase64) throw new Error("model screenshot image bytes are missing");
+  const sentinelPixels = await extension.page.evaluate(async (pngBase64) => {
+    const image = new Image();
+    image.src = `data:image/png;base64,${pngBase64}`;
+    await image.decode();
+    const canvas = document.createElement("canvas");
+    canvas.width = image.naturalWidth;
+    canvas.height = image.naturalHeight;
+    const context = canvas.getContext("2d");
+    if (!context) throw new Error("screenshot pixel canvas is unavailable");
+    context.drawImage(image, 0, 0);
+    const pixels = context.getImageData(0, 0, canvas.width, canvas.height).data;
+    let count = 0;
+    for (let offset = 0; offset < pixels.length; offset += 4) {
+      if (pixels[offset] === 255 && pixels[offset + 1] === 0 && pixels[offset + 2] === 255)
+        count += 1;
+    }
+    return count;
+  }, screenshot.pngBase64);
+  expect(sentinelPixels).toBe(0);
 
-  await extension.page.waitForTimeout(16_000);
-  const releasedAfterIdle = await (await extension.worker()).evaluate(async (targetUrl) => {
+  const debuggerDetached = await (await extension.worker()).evaluate(async (targetUrl) => {
     const tab = (await chrome.tabs.query({})).find((candidate) => candidate.url === targetUrl);
     if (tab?.id === undefined) throw new Error("CDP E2E tab is missing");
     try {
       await chrome.debugger.detach({ tabId: tab.id });
-      return false;
-    } catch {
       return true;
+    } catch {
+      return false;
     }
   }, extension.page.url());
-  expect(releasedAfterIdle).toBe(true);
+  expect(debuggerDetached).toBe(true);
   await extension.page.getByRole("combobox", { name: "给 Agent 的指令" }).fill("CDP_SCREENSHOT");
   await extension.page.getByRole("button", { name: "发送指令" }).click();
 

@@ -98,6 +98,7 @@ import {
 import { executeCustomTool } from "../src/features/agent/runtime-customization";
 import { RuntimeCustomizationService } from "../src/features/agent/runtime-customization-service";
 import { recoverConfiguredRuns, recoverDocumentRuns } from "../src/features/agent/runtime-recovery";
+import { createScreenshotUiIsolation } from "../src/features/agent/screenshot-ui";
 import { ScriptManagementService } from "../src/features/agent/script-management";
 import { ScriptStore } from "../src/features/agent/script-store";
 import {
@@ -331,6 +332,51 @@ async function captureVisibleViewport(
     bitmap.close();
   }
 }
+
+const withScreenshotUiHidden = createScreenshotUiIsolation({
+  insertCSS: async (target, css) => {
+    const chromeDocumentId = target.chromeDocumentId;
+    if (!chromeDocumentId)
+      throw domainError("STALE_TARGET", "Screenshot target has no Chrome document identity");
+    await chrome.scripting.insertCSS({
+      target: { tabId: target.tabId, documentIds: [chromeDocumentId] },
+      css,
+      origin: "USER",
+    });
+  },
+  ownedUiIsHidden: async (target, selector) => {
+    const chromeDocumentId = target.chromeDocumentId;
+    if (!chromeDocumentId) return false;
+    const [visibility] = await chrome.scripting.executeScript({
+      target: { tabId: target.tabId, documentIds: [chromeDocumentId] },
+      world: "ISOLATED",
+      func: (ownedUiSelector: string) =>
+        Array.from(document.querySelectorAll(ownedUiSelector)).every(
+          (element) => getComputedStyle(element).display === "none",
+        ),
+      args: [selector],
+    });
+    return visibility?.result === true;
+  },
+  removeCSS: async (target, css) => {
+    const chromeDocumentId = target.chromeDocumentId;
+    if (!chromeDocumentId)
+      throw domainError("STALE_TARGET", "Screenshot target has no Chrome document identity");
+    await chrome.scripting.removeCSS({
+      target: { tabId: target.tabId, documentIds: [chromeDocumentId] },
+      css,
+      origin: "USER",
+    });
+  },
+  isCurrentDocument: async (target) => {
+    const chromeDocumentId = target.chromeDocumentId;
+    if (!chromeDocumentId) return false;
+    const frame = await chrome.webNavigation
+      .getFrame({ tabId: target.tabId, frameId: 0 })
+      .catch(() => undefined);
+    return frame?.documentId === chromeDocumentId;
+  },
+});
 
 function reportBackgroundFailure(
   stage: string,
@@ -2098,6 +2144,7 @@ export default defineBackground(() => {
         },
         legacyAnnotationTools: false,
         captureVisibleViewport,
+        withScreenshotUiHidden,
         interpretScreenshot,
         shouldInterpretScreenshot: async (site) =>
           (await modelCapabilities.getVisionSupportFor(
