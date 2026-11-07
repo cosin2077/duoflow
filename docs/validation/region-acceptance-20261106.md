@@ -4,9 +4,9 @@
 
 ## 真实进度和完成标准
 
-本轮开始重新读取机器账本：39 文件、92 区域、82,351 行；Client **43 unreviewed + 10 mapped = 53 未完成**，console-capture 已为 native-upgrade-verified；Server 35 source-verified + 2 native-upgrade-verified + 1 unreviewed（server-module-branding-logo）。机器门禁总计54未完成；53是Client口径。此后 magnet-search、verification-tools、result-timeout、metadata-bootstrap、constants-shared-state、trajectory-recorder、multi-session-runtime、config-storage、drive-backup、long-running-state-tools、dom-snapshot、page-events、selection-context、network-dom-observer、dom-edit-helpers、structured-ui、builtin-tools、tool-execution-boundary、server-tools、tool-registry、screenshot-engine、screenshot-recognition、attachments与iframe-renderer均已收口。当前Client剩余22 unreviewed + 7 mapped = 29，机器门禁剩余30（含1个Server Logo）。
+本轮开始重新读取机器账本：39 文件、92 区域、82,351 行；Client **43 unreviewed + 10 mapped = 53 未完成**，console-capture 已为 native-upgrade-verified；Server 35 source-verified + 2 native-upgrade-verified + 1 unreviewed（server-module-branding-logo）。机器门禁总计54未完成；53是Client口径。此后 magnet-search、verification-tools、result-timeout、metadata-bootstrap、constants-shared-state、trajectory-recorder、multi-session-runtime、config-storage、drive-backup、long-running-state-tools、dom-snapshot、page-events、selection-context、network-dom-observer、dom-edit-helpers、structured-ui、builtin-tools、tool-execution-boundary、server-tools、tool-registry、screenshot-engine、screenshot-recognition、attachments与iframe-renderer均已收口。当前Client剩余21 unreviewed + 8 mapped = 29，机器门禁剩余30（含1个Server Logo）。
 
-result-timeout、config-storage、drive-backup、long-running-state-tools、dom-snapshot、page-events、selection-context、network-dom-observer、dom-edit-helpers、structured-ui与builtin-tools均已按固定源码块、分支行为、正常/失败/取消及适用恢复、浏览器fixture E2E、差异记录及独立复核完成整区验收。Worker重载恢复按各区需要单独记录。selection-context终审确认无P0-P2并支持native-upgrade-verified，4项P3边界已登记；network-dom-observer终审确认无剩余P0-P2，三项P3修复均有回归断言；dom-edit-helpers独立Claude/aigate终审确认无P0-P2并支持native-upgrade-verified，2项MemoryService.update低风险P3及哈希提取口径说明已记入账本；structured-ui第二轮Claude/aigate独立复核确认ask_agent P1关闭、无剩余P0-P2，四项P3观察已登记；builtin-tools Claude/aigate终审确认Cookie P1关闭且无剩余P0-P2，3项P3投影/事务测试差异已登记。tool-execution-boundary第一、二轮复核指出的两项P3和一项P2均已修复；第三轮指出的预算失败分支测试缺口与7项alignment状态偏差也已补齐。第四轮Claude/aigate终审确认修复、断言与账本状态一致，未发现新问题。screenshot-engine映射覆盖全部31个绑定，视觉解释失败与自有UI入镜两项P2均已修复，并通过定向测试和dev MV3截图复验。screenshot-recognition覆盖全部21个绑定；重复截图快捷键的host隐藏竞态已修复，选区动作重入与Escape传播也已固定。attachments覆盖全部40个绑定；上传RPC现接受30 MiB文件，文本投影明确说明截断/未发送，production MV3 E2E验证30 MiB附件上传、刷新与下载SHA-256。当前仍有29个待完成Client区域，其中22个unreviewed、7个mapped。
+result-timeout、config-storage、drive-backup、long-running-state-tools、dom-snapshot、page-events、selection-context、network-dom-observer、dom-edit-helpers、structured-ui与builtin-tools均已按固定源码块、分支行为、正常/失败/取消及适用恢复、浏览器fixture E2E、差异记录及独立复核完成整区验收。Worker重载恢复按各区需要单独记录。selection-context终审确认无P0-P2并支持native-upgrade-verified，4项P3边界已登记；network-dom-observer终审确认无剩余P0-P2，三项P3修复均有回归断言；dom-edit-helpers独立Claude/aigate终审确认无P0-P2并支持native-upgrade-verified，2项MemoryService.update低风险P3及哈希提取口径说明已记入账本；structured-ui第二轮Claude/aigate独立复核确认ask_agent P1关闭、无剩余P0-P2，四项P3观察已登记；builtin-tools Claude/aigate终审确认Cookie P1关闭且无剩余P0-P2，3项P3投影/事务测试差异已登记。tool-execution-boundary第一、二轮复核指出的两项P3和一项P2均已修复；第三轮指出的预算失败分支测试缺口与7项alignment状态偏差也已补齐。第四轮Claude/aigate终审确认修复、断言与账本状态一致，未发现新问题。screenshot-engine映射覆盖全部31个绑定，视觉解释失败与自有UI入镜两项P2均已修复，并通过定向测试和dev MV3截图复验。screenshot-recognition覆盖全部21个绑定；重复截图快捷键的host隐藏竞态已修复，选区动作重入与Escape传播也已固定。attachments覆盖全部40个绑定；上传RPC现接受30 MiB文件，文本投影明确说明截断/未发送，production MV3 E2E验证30 MiB附件上传、刷新与下载SHA-256。当前仍有29个待完成Client区域，其中21个unreviewed、8个mapped。
 
 完成一个区域必须满足：固定源码整块和hash、全部可执行符号/分支对应、正常/失败/取消与恢复的实际断言、适用的当前浏览器证据、原生差异及外部条件明确，并经独立复核。只有文件路径或测试数量不算验收。一个源码块可能含不同业务，例如 mouse-activity 的后半块实际上是选区浮条恢复；不能按标题遗漏。
 
@@ -385,7 +385,7 @@ Native重复注册会报错且保留原执行器和目录顺序。Apps操作在�
 
 ### custom-tools 边界映射（2026-11-07）
 
-固定上游 `7ad6548e6678b47423d71118936c59d99dd37b89` 的 `40627..40629`（3行），SHA-256=`158f8e63d4ca825e29b9b5243245b29ef9f34e5160bff03b0b78a838eb60a757`。这三行只有自定义工具区块标题和 GM 跨域传输/取消约定，没有可执行绑定；`gmFetch` 从 `40630` 开始，属于相邻且仍为 `unreviewed` 的 `network-layer`。因此本区维持 `mapped`，不将注释映射等同于功能整区验收。
+固定上游 `7ad6548e6678b47423d71118936c59d99dd37b89` 的 `40627..40629`（3行），SHA-256=`158f8e63d4ca825e29b9b5243245b29ef9f34e5160bff03b0b78a838eb60a757`。这三行只有自定义工具区块标题和 GM 跨域传输/取消约定，没有可执行绑定；`gmFetch` 从 `40630` 开始，属于相邻的 `network-layer`，其映射与差异见下节。因此本区维持 `mapped`，不将注释映射等同于功能整区验收。
 
 原生替代路径分开实现：registered page tool 的 `fetch.page` 直接调用页面原生 `window.fetch`；只有 `gmFetch/fetch.gm` 检查 `connectOrigins`，执行 signal 会通过 page bridge 取消调用。特权 `manage_tools` 工具通过五分钟、绑定 Chrome document 的 grant 调用 Service Worker fetch，撤销 grant 会中止在途请求；`call_script` 有独立的脚本/网络权限 grant。没有提供贯穿这些执行域的通用 GM 兼容层。
 
@@ -400,9 +400,30 @@ Native重复注册会报错且保留原执行器和目录顺序。Apps操作在�
 | 检查 | 结果 |
 | --- | --- |
 | 隔离 dev MV3 E2E | `runtime-tools.spec.ts` 的 registered page tool 执行、同源 reload 后持久恢复、特权 origin broker fetch 共3/3通过；页面工具审批从现行“更多对话操作 → 任务”菜单进入 |
-| 覆盖边界 | E2E 使用本地 provider fixture 和 Playwright 临时 profile；没有覆盖旧 GM 行为、`run_js` helper 兼容或整个 `network-layer`。上游 network-layer 仍在后续队列 |
+| 覆盖边界 | E2E 使用本地 provider fixture 和 Playwright 临时 profile；没有覆盖旧 GM 行为、`run_js` helper 兼容或整个 `network-layer`。`network-layer` 已完成映射，但保留已知差异、未升级为整区验收 |
 
-当前Client账本：22 unreviewed、7 mapped、25 native-upgrade-verified，共54个区域；其中29个待验收Client区域仍未完成。Server另有1个unreviewed Logo，机器门禁剩余30。其他Client区域按下方队列顺序继续。本表保留原53个待验收区域（含已完成行），不会从范围清单中删去已收口项目。
+### network-layer 区域映射（2026-11-07）
+
+固定上游 `7ad6548e6678b47423d71118936c59d99dd37b89` 的 `40630..41826`，SHA-256=`dc1e69511ec77926f8feef0893b2126a080d117fda44c83146d0988aadbb52d2`。ledger 哈希范围含末尾空行 `41826`（故为1197行）；最后一个可执行顶层绑定 `runCustomTool` 在 `41812`，可执行代码止于 `41825`。区间有40个顶层绑定，覆盖 GM/Fetch 与流式请求、HTTP错误、page/privileged helper、站点工具审批和 schema 编译。映射到原生 provider adapters、extension background fetch、AnySearch/search provider、page-tool bridge 与 privileged fetch broker；完整绑定和路径清单见机器账本。
+
+原生 model provider 使用扩展 Service Worker 的 Fetch，并由 `agent-core` provider adapter 解析 OpenAI-compatible、Anthropic、Gemini SSE；取消会传到 Fetch/Response reader。Native没有 GM 请求通道。`llmRequestMode` 仍留在设置中以兼容导入；schema 注释说明原生固定使用 background fetch，`auto/fetch/gm` 不切换实际传输。registered page tool 的 `gmFetch` 在上下游都执行 allowlist 后走页面 `window.fetch`，仍受页面 CORS；特权工具才经文档绑定 grant 走 background broker。
+
+已确认的迁移差异：
+
+- **P1，managed 自定义工具运行时**：`manage_tools` 的 `runtime=page` 只向实现传入参数和注册上下文，缺少上游 `$`、`sleep`、`gmFetch` 等 helper 及注入后可用的取消信号。特权实现仅得到 `fetch` 和 `files.readBytes/stat`，旧 `page/state/shared/progress/waitFor/log` 及 `files.save/writeStream/read` 脚本需要改写。相关路径与 `runtime-customization` 证据也见 `custom-tools` 边界段。
+- **P2，工具网络重试与同源代理**：上游调用搜索抓取的 `gmFetch` 显式设 `retries:2`，网络错误/超时最多三次、按1s/2s退避；原生 `web_search` 和 `fetch_url` 的网络失败是单次请求。AnySearch 的多 key 轮换只处理部分 HTTP 状态，model provider 的重试策略不覆盖这些工具调用。另一个有限差异是依赖活动页面 Cookie 的同源 LLM 反代：上游页面 fetch 会带同源 Cookie，MV3 Service Worker fetch 不共享活动页面 Cookie。
+- **P3，注册边界与错误/响应形态**：原生拒绝带尾斜杠的 `connectOrigins`，上游会规范化；特权/持久化 site-tool 注册路由遇名称冲突时拒绝整个批次，而上游逐个注册并可部分成功；原生没有上游被拒后30秒不再弹窗的 cooldown。特权 `fetch` 不处理调用方的 `init.signal`，取消由 run/grant 管理。上游会剥离合成的 `confirmed` 参数；原生审批使用 Dispatcher grant，外部调用若仍携带 schema 未声明的 `confirmed`，严格参数校验可能拒绝。错误体上限为原生2048字节、上游4096字符；特权 broker 将响应缓冲后以 base64 返回，默认2MiB、上限5MiB，没有 `body.getReader()` facade；model SSE 路径仍使用真实流式 `Response.body`。原生编译更宽容：坏工具单项诊断，不使整个范围失效。
+
+| 检查 | 结果 |
+| --- | --- |
+| agent-core provider/SSE | 6个测试文件155/155通过，覆盖 HTTP 错误、重试预算、分帧、结束标志、流式取消和 provider 请求/事件映射 |
+| Extension 工具与搜索 | 13个测试文件330/330通过，覆盖 page helper/origin/cancel、站点注册、schema oracle、特权 grant 与限额、工具编译/校验、搜索及 `fetch_url` URL 边界；agent config 测试验证 `llmRequestMode` 持久化，不证明它会切换传输 |
+| 类型检查 | `@web-assist/agent-core` 与 Extension typecheck 均通过；合计19个定向文件485/485 |
+| 证据边界 | 所有定向请求使用注入 Fetch 或本地 fixture；此前 `runtime-tools.spec.ts` 的 dev MV3 本地 fixture 3/3 只覆盖 page tool、reload 恢复和特权 broker 请求。现有 `provider-stream-lifecycle.spec.ts` 已登记但本轮未运行；不代表真实 provider/搜索 API 或整区通过 |
+
+无 P0。`network-layer` 状态由 `unreviewed` 更新为 `mapped`；已完成绑定映射，保留上述 P1/P2/P3，未标为 `native-upgrade-verified`。
+
+当前Client账本：21 unreviewed、8 mapped、25 native-upgrade-verified，共54个区域；其中29个待验收Client区域仍未完成。Server另有1个unreviewed Logo，机器门禁剩余30。其他Client区域按下方队列顺序继续。本表保留原53个待验收区域（含已完成行），不会从范围清单中删去已收口项目。
 
 ## 后续队列（完整53个Client区域，无遗漏）
 
@@ -439,8 +460,8 @@ Native重复注册会报错且保留原执行器和目录顺序。Apps操作在�
 | D 文件与图像 | `iframe-renderer` | native-upgrade-verified | 40292–40626 | 13个绑定完整映射；sandbox隔离、Artifact safe/run、消息边界、视觉拼接、取消清理及production MV3断言已验收；FileWorkspace和拖拽浮窗差异见本区记录 |
 | E 网络与外部组件 | `drive-backup` | native-upgrade-verified | 9696–10975 | 90个声明完整映射；Drive Archive E2E、取消/期限/限额/撤销、外部账号边界见上文 |
 | E 网络与外部组件 | `server-tools` | native-upgrade-verified | 37306–37815 | 41个声明完整映射；超时/取消、工具审批、Remote Control Worker恢复及production MV3 E2E已验收；Server/TTS/VPS真实账号边界见本区验收段 |
-| E 网络与外部组件 | `custom-tools` | mapped | 40627–40629 | 3行GM传输/取消契约注释已映射到page tool桥、文档绑定特权fetch grant、call_script与run_js；dev MV3关键路径3/3；manage_tools/run_js上下文和取消差异见下文；network-layer仍未验收 |
-| E 网络与外部组件 | `network-layer` | unreviewed | 40630–41826 | 传输/鉴权/重试/长流/终态；Google依既定边界仅逻辑，不触碰账号 |
+| E 网络与外部组件 | `custom-tools` | mapped | 40627–40629 | 3行GM传输/取消契约注释已映射到page tool桥、文档绑定特权fetch grant、call_script与run_js；dev MV3关键路径3/3；manage_tools/run_js上下文和取消差异见本节；network-layer已映射但仍有差异 |
+| E 网络与外部组件 | `network-layer` | mapped | 40630–41826 | 40个顶层绑定已映射到provider/SSE、搜索/抓取、page与privileged tool runtime；重试/helper/流式响应差异和定向测试见network-layer映射段 |
 | E 网络与外部组件 | `llm-client` | unreviewed | 46417–47608 | 传输/鉴权/重试/长流/终态；Google依既定边界仅逻辑，不触碰账号 |
 | E 网络与外部组件 | `builtin-tools` | native-upgrade-verified | 30257–34315 | 80个绑定、70个方法完整映射；Cookie强制审批、通知取消、Agent Library取消与消息限额均有回归断言和dev MV3 E2E |
 | F 阅读与选区 | `annotations` | mapped | 41827–42573 | 选区失效/DOM变化/SPA/输入焦点/持久化错误；适用视觉与恢复 |
