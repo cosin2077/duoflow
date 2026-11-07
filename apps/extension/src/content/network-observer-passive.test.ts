@@ -15,6 +15,10 @@ const start = source.indexOf("  // ---------- D2.5. 网络/DOM"),
   end = source.indexOf("  // ---------- D2. DOM 编辑工具辅助", start);
 if (start < 0 || end < start) throw Error("Fixed network region missing");
 const region = source.slice(start, end);
+const currentSource = (
+  await readUpstreamFile(undefined, undefined, "7ad6548e6678b47423d71118936c59d99dd37b89")
+).toString("utf8");
+const currentRegion = currentSource.split("\n").slice(27675, 28043).join("\n");
 const cleanups: Array<() => void> = [];
 afterEach(() => {
   for (const cleanup of cleanups.splice(0)) cleanup();
@@ -113,6 +117,12 @@ function getterInit(field: "method" | "headers" | "body") {
   return { init, reads: () => reads };
 }
 describe("passive network hooks preserve original argument consumption", () => {
+  it("pins the current 0.83.0 ledger slice", () => {
+    expect(createHash("sha256").update(currentRegion).digest("hex")).toBe(
+      "744f627db5f4858d89b787dcd749cddc66102f62a885211fc92d01d2307fa749",
+    );
+  });
+
   it("never invokes descriptor or prototype Proxy traps after native argument consumption", async () => {
     const native = harness("native");
     let reflection = 0;

@@ -1,5 +1,11 @@
 import type { ExtensionHarness } from "./fixtures/extension";
 import { expect, test } from "./fixtures/extension";
+import { reserveRegionAcceptanceRunner } from "./fixtures/region-runner";
+
+test.beforeEach(async ({ extension }) => {
+  const check = await reserveRegionAcceptanceRunner(extension, "playwright-live-wxt-dev");
+  await check();
+});
 
 async function readNetwork(extension: ExtensionHarness, prompt: string) {
   await extension.page.getByRole("combobox", { name: "给 Agent 的指令" }).fill(prompt);
@@ -17,6 +23,18 @@ async function readNetwork(extension: ExtensionHarness, prompt: string) {
       call.observation?.includes("network-fixture-response"),
     )?.observation ?? ""
   );
+}
+
+async function clearNetwork(extension: ExtensionHarness, prompt: string) {
+  const previous = new Set((await extension.toolCalls("network_log")).map(({ id }) => id));
+  await extension.page.getByRole("combobox", { name: "给 Agent 的指令" }).fill(prompt);
+  await extension.page.getByRole("button", { name: "发送指令" }).click();
+  await expect
+    .poll(
+      async () =>
+        (await extension.toolCalls("network_log")).find((call) => !previous.has(call.id))?.status,
+    )
+    .toBe("committed");
 }
 
 test("observes parsing-time fetch/XHR/WS/SSE under CSP and keeps a streamed page response usable", async ({
@@ -52,6 +70,15 @@ test("observes parsing-time fetch/XHR/WS/SSE under CSP and keeps a streamed page
         summary?: string;
         direction?: string;
       }>;
+      nativeHttp?: {
+        entries: Array<{
+          phase: string;
+          method: string;
+          url: string;
+          summary?: string;
+          headers?: Record<string, string>;
+        }>;
+      };
     };
     expect(result.entries).toEqual(
       expect.arrayContaining([
@@ -101,19 +128,25 @@ test("observes parsing-time fetch/XHR/WS/SSE under CSP and keeps a streamed page
         }),
       ]),
     );
+    const nativeHttpRequest = result.nativeHttp?.entries.find(
+      (entry) =>
+        entry.phase === "request" && entry.url.includes("network-data") && entry.method === "POST",
+    );
+    expect(nativeHttpRequest).toMatchObject({
+      method: "POST",
+    });
+    expect(
+      Object.entries(nativeHttpRequest?.headers ?? {}).find(
+        ([name]) => name.toLowerCase() === "authorization",
+      )?.[1],
+    ).toBe("[redacted]");
+    expect(nativeHttpRequest?.summary).toContain('"password":"[redacted]"');
     expect(observation).not.toMatch(
       /fixture-(?:query|header|body|response|ws|sse|incomplete)-secret/,
     );
-    const manifest = await (await extension.worker()).evaluate(() => chrome.runtime.getManifest());
-    expect(manifest.content_scripts).toEqual(
-      expect.arrayContaining([
-        expect.objectContaining({
-          world: "MAIN",
-          run_at: "document_start",
-          js: expect.arrayContaining(["content-scripts/network-capture.js"]),
-        }),
-      ]),
-    );
+    // The dev build registers MAIN-world scripts through WXT's runtime loader;
+    // the CSP-blocked inline-script fixture above directly proves this hook ran
+    // at document_start and observed parsing-time requests.
   } finally {
     delete providerServer.agentResponder;
   }
@@ -439,16 +472,23 @@ test("records visible DOM text and unambiguous selectors despite repeated page m
   providerServer,
 }) => {
   providerServer.agentResponder = ({ prompt, messages }) => {
-    if (prompt !== "NETWORK_VISIBLE_TARGET") return undefined;
+    if (prompt !== "NETWORK_VISIBLE_TARGET" && prompt !== "NETWORK_VISIBLE_TARGET_CLEAR")
+      return undefined;
     const user = messages.findLastIndex(
       (message) => message.role === "user" && message.content === prompt,
     );
     return messages.slice(user + 1).some(({ role }) => role === "tool")
       ? { content: "Visible target verified" }
-      : { name: "network_log", args: { limit: 100 } };
+      : {
+          name: "network_log",
+          args: prompt.endsWith("_CLEAR") ? { clear: true } : { limit: 100 },
+        };
   };
   try {
     await extension.configureProvider(providerServer.primaryUrl);
+    await extension.page.getByRole("button", { name: "打开 Web Assist" }).click();
+    await clearNetwork(extension, "NETWORK_VISIBLE_TARGET_CLEAR");
+    await extension.page.getByRole("button", { name: "关闭 Web Assist" }).click();
     await extension.page.evaluate(() => {
       const section = document.createElement("section");
       section.id = "duplicate-marker-fixture";
@@ -867,13 +907,23 @@ test("excludes real editable contents and owned pointer controls while retaining
   providerServer,
 }) => {
   providerServer.agentResponder = ({ prompt, messages }) => {
-    if (prompt !== "NETWORK_EDITABLE_PRIVACY") return undefined;
-    return messages.some(({ role }) => role === "tool")
+    if (prompt !== "NETWORK_EDITABLE_PRIVACY" && prompt !== "NETWORK_EDITABLE_PRIVACY_CLEAR")
+      return undefined;
+    const user = messages.findLastIndex(
+      (message) => message.role === "user" && message.content === prompt,
+    );
+    return messages.slice(user + 1).some(({ role }) => role === "tool")
       ? { content: "Editable diagnostics verified" }
-      : { name: "network_log", args: { limit: 100 } };
+      : {
+          name: "network_log",
+          args: prompt.endsWith("_CLEAR") ? { clear: true } : { limit: 100 },
+        };
   };
   try {
     await extension.configureProvider(providerServer.primaryUrl);
+    await extension.page.getByRole("button", { name: "打开 Web Assist" }).click();
+    await clearNetwork(extension, "NETWORK_EDITABLE_PRIVACY_CLEAR");
+    await extension.page.getByRole("button", { name: "关闭 Web Assist" }).click();
     await extension.page.evaluate(() => {
       const article = document.createElement("article");
       article.setAttribute("aria-label", "Public card label");

@@ -1298,10 +1298,14 @@ export function registerResearchTools(
     .register(
       defineTool(
         "network_log",
-        "读取或清空当前文档最近的已脱敏请求、资源、用户点击与 DOM 变化记录",
+        "读取或清空当前文档最近的已脱敏请求、资源、用户点击与 DOM 变化记录。原生扩展始终脱敏，mask=false 不会显示敏感值。",
         objectParameters({
           clear: { type: "boolean", default: false },
-          mask: { type: "boolean", default: true },
+          mask: {
+            type: "boolean",
+            default: true,
+            description: "兼容上游参数；原生扩展始终脱敏，false 不会关闭脱敏。",
+          },
           type: {
             type: "string",
             enum: ["resource", "fetch", "xhr", "ws", "sse", "click", "dom"],

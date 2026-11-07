@@ -4,9 +4,9 @@
 
 ## 真实进度和完成标准
 
-本轮开始重新读取机器账本：39 文件、92 区域、82,351 行；Client **43 unreviewed + 10 mapped = 53 未完成**，console-capture 已为 native-upgrade-verified；Server 35 source-verified + 2 native-upgrade-verified + 1 unreviewed（server-module-branding-logo）。机器门禁总计54未完成；53是Client口径。此后 magnet-search、verification-tools、result-timeout、metadata-bootstrap、constants-shared-state、trajectory-recorder、multi-session-runtime、config-storage、drive-backup、long-running-state-tools、dom-snapshot、page-events与selection-context已收口。selection-context终审支持native-upgrade-verified。当前Client剩余32 unreviewed + 8 mapped = 40，机器门禁剩余41（含1个Server Logo）。
+本轮开始重新读取机器账本：39 文件、92 区域、82,351 行；Client **43 unreviewed + 10 mapped = 53 未完成**，console-capture 已为 native-upgrade-verified；Server 35 source-verified + 2 native-upgrade-verified + 1 unreviewed（server-module-branding-logo）。机器门禁总计54未完成；53是Client口径。此后 magnet-search、verification-tools、result-timeout、metadata-bootstrap、constants-shared-state、trajectory-recorder、multi-session-runtime、config-storage、drive-backup、long-running-state-tools、dom-snapshot、page-events、selection-context与network-dom-observer已收口。当前Client剩余31 unreviewed + 8 mapped = 39，机器门禁剩余40（含1个Server Logo）。
 
-result-timeout、config-storage、drive-backup、long-running-state-tools、dom-snapshot、page-events与selection-context均已按固定源码块、分支行为、正常/失败/取消及适用恢复、浏览器fixture E2E、差异记录及独立复核完成整区验收。Worker重载恢复按各区需要单独记录。selection-context终审确认无P0-P2并支持native-upgrade-verified，4项P3边界已登记。当前仍有40个待完成Client区域，其中32个unreviewed、8个mapped。
+result-timeout、config-storage、drive-backup、long-running-state-tools、dom-snapshot、page-events、selection-context与network-dom-observer均已按固定源码块、分支行为、正常/失败/取消及适用恢复、浏览器fixture E2E、差异记录及独立复核完成整区验收。Worker重载恢复按各区需要单独记录。selection-context终审确认无P0-P2并支持native-upgrade-verified，4项P3边界已登记；network-dom-observer终审确认无剩余P0-P2，三项P3修复均有回归断言。当前仍有39个待完成Client区域，其中31个unreviewed、8个mapped。
 
 完成一个区域必须满足：固定源码整块和hash、全部可执行符号/分支对应、正常/失败/取消与恢复的实际断言、适用的当前浏览器证据、原生差异及外部条件明确，并经独立复核。只有文件路径或测试数量不算验收。一个源码块可能含不同业务，例如 mouse-activity 的后半块实际上是选区浮条恢复；不能按标题遗漏。
 
@@ -142,6 +142,16 @@ Native pointer使用Shadow DOM与基于tab/frame/document身份的认证relay；
 
 四项跨区边界已分别归属：Conversation/Annotation CAS与持久操作机制引用已验收的`long-running-state-tools`，DOM编号快照引用`dom-snapshot`，FileSystem归档/存储容量引用`config-storage`；本区只认领对应页面/工具调用路径及本轮新行为断言。页面内容只表示已加载DOM，iframe/closed shadow/canvas不纳入快照；不声称跨文档保留页面瞬时引用。Claude/aigate终审支持`native-upgrade-verified`，无P0-P2。四项非阻塞P3为：遗留批注路由未排除来源文档广播、工具schema kind/ref缺少负向dispatcher用例、大页textRef去重存在O(n²)路径、标注写后全量重载最多5000条。JSON Schema不能表达`endLine >= startLine`、全局ID唯一、trim后的长度与运行时default注入，这些约束由Zod负责。
 
+### network-dom-observer 增量验收
+
+固定上游为 `7ad6548e6678b47423d71118936c59d99dd37b89` 的 `27676..28043` 行（368个split条目，末尾空项按账本算法保留），SHA-256=`744f627db5f4858d89b787dcd749cddc66102f62a885211fc92d01d2307fa749`。14个顶层声明已按顺序映射：9个容量/状态常量、`netLog`、`netLogEst`、`netLogPush`、`installNetHook`、`installNetObserver`。
+
+原生入口由 `network-capture.content.ts` 在 MAIN world 的 document-start 安装，隔离 world `NetworkObserver` 汇总网络、Performance ResourceTiming、可信点击和DOM变化。`chrome.webRequest` 的 Native HTTP 旁路补足普通 fetch/XHR 请求的method、真实传输header和受限body摘要；`network_log` 默认无type过滤时返回该旁路。页面hook不反射任意RequestInit getter/Proxy，以免二次读取改变请求语义；type过滤的page-hook条目可不含RequestInit字段。敏感URL query/fragment、header和结构化/文本正文始终脱敏；`mask=false`仅保留上游参数兼容，不会关闭原生脱敏。XHR声明响应长度大于5MiB时跳过`responseText`；未知或压缩长度仍可能在采样时读取大文本。主页面的日志不会合并子frame或页面Worker流量。
+
+失败/恢复覆盖包括fetch错误不重发、XHR复用清理、失败安装slot在readiness握手后恢复、采样取消与1秒期限、响应clone不影响页面body、flush/clear水位及在途响应保留、dispose失败闭合；dom事件限制为每批5项、300ms节流及自有UI/编辑字段排除。哈希路由保持原样，OAuth query-like fragment（含值内斜杠）按参数键脱敏；XHR具体跳过原因不会被通用不可用提示覆盖，测试spy在每例后恢复。13个定向Extension测试文件430/430通过。`pnpm dev`当前`.output/chrome-mv3-dev`上的network observer与非Worker-stop passive MV3 E2E 21/21通过；production MV3 build ID=`47af9734ac8ad4e2`上的Worker stop、BFCache恢复、重复注入和native HTTP恢复4/4通过。Extension typecheck和9个改动TS/JSON文件Biome通过。独立只读终审确认三项P3修复，无剩余P0-P2。隔离headless Chromium使用本地Provider/page fixtures，Worker-stop用production避免WXT dev HMR重载页面；未使用真实账号或生产网络。
+
+状态为`native-upgrade-verified`。原生边界包括：始终脱敏、webRequest旁路只在无type过滤时提供独立HTTP详情、XHR未知/压缩长度上限，以及主页面/子frame/页面Worker范围。
+
 ## 本轮运行证据
 
 | 检查 | 结果与范围 |
@@ -206,7 +216,7 @@ Native pointer使用Shadow DOM与基于tab/frame/document身份的认证relay；
 
 独立只读复核：[verification-tools复核](../reviews/verification-tools-review-20261106.md)。
 
-当前Client账本：32 unreviewed、8 mapped、14 native-upgrade-verified，共54个区域；其中40个待验收Client区域仍未完成。Server另有1个unreviewed Logo，机器门禁剩余41。其他Client区域按下方队列顺序继续。本表保留原53个待验收区域（含已完成行），不会从范围清单中删去已收口项目。
+当前Client账本：31 unreviewed、9 mapped、14 native-upgrade-verified，共54个区域；其中40个待验收Client区域仍未完成。Server另有1个unreviewed Logo，机器门禁剩余41。其他Client区域按下方队列顺序继续。本表保留原53个待验收区域（含已完成行），不会从范围清单中删去已收口项目。
 
 ## 后续队列（完整53个Client区域，无遗漏）
 
@@ -223,7 +233,7 @@ Native pointer使用Shadow DOM与基于tab/frame/document身份的认证relay；
 | B 页面执行与观测 | `dom-edit-helpers` | unreviewed | 28044–28935 | 参数/权限/真实页面状态、失效文档、停止与恢复；需要时实测浏览器 |
 | B 页面执行与观测 | `structured-ui` | unreviewed | 28936–30102 | 参数/权限/真实页面状态、失效文档、停止与恢复；需要时实测浏览器 |
 | B 页面执行与观测 | `mouse-activity` | unreviewed | 43548–43709 | 参数/权限/真实页面状态、失效文档、停止与恢复；需要时实测浏览器 |
-| B 页面执行与观测 | `network-dom-observer` | unreviewed | 27676–28043 | 参数/权限/真实页面状态、失效文档、停止与恢复；需要时实测浏览器 |
+| B 页面执行与观测 | `network-dom-observer` | native-upgrade-verified | 27676–28043 | 14个声明完整映射；fetch/XHR/WS/SSE、可信点击/DOM、buffer/clear watermarks及Worker/BFCache恢复有直接行为断言；原生差异见本区验收记录 |
 | C 运行与持久状态 | `metadata-bootstrap` | native-upgrade-verified | 1–263 | 完整符号映射；并发、取消、Worker重启、持久化失败与不重放写入 |
 | C 运行与持久状态 | `constants-shared-state` | native-upgrade-verified | 264–866 | 完整符号映射；并发、取消、Worker重启、持久化失败与不重放写入 |
 | C 运行与持久状态 | `multi-session-runtime` | native-upgrade-verified | 2397–4505 | 事件/监控/调度/队列/草稿/状态投影均有行为与失败恢复证据；差异见验收段 |

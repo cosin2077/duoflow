@@ -14,7 +14,10 @@ import { ContentPageExecutor } from "./executor";
 import { installPageNetworkObserver } from "./network-observer";
 
 describe("ContentPageExecutor", () => {
-  afterEach(() => vi.unstubAllGlobals());
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+  });
 
   beforeEach(() => {
     Reflect.deleteProperty(document, "elementFromPoint");
@@ -2178,6 +2181,17 @@ describe("ContentPageExecutor", () => {
       transferSize: 120,
     } as PerformanceResourceTiming;
     const getEntries = vi.spyOn(performance, "getEntriesByType").mockReturnValue([entry]);
+    vi.spyOn(window, "postMessage").mockImplementation((message) => {
+      queueMicrotask(() => {
+        window.dispatchEvent(
+          new MessageEvent("message", {
+            data: message,
+            origin: window.location.origin,
+            source: window,
+          }),
+        );
+      });
+    });
     const hook = installPageNetworkObserver(window);
     const executor = new ContentPageExecutor(document, "document-1");
 

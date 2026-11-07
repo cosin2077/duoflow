@@ -4,8 +4,23 @@ import {
   installPageNetworkObserver,
   NetworkObserver,
   PAGE_OBSERVER_CHANNEL,
+  redactNetworkUrl,
   redactObservationSummary,
 } from "./network-observer";
+
+beforeEach(() => {
+  vi.spyOn(window, "postMessage").mockImplementation((message) => {
+    queueMicrotask(() => {
+      window.dispatchEvent(
+        new MessageEvent("message", {
+          data: message,
+          origin: window.location.origin,
+          source: window,
+        }),
+      );
+    });
+  });
+});
 
 describe("passive network observation boundaries", () => {
   afterEach(async () => {
@@ -313,6 +328,110 @@ describe("XHR reuse and bounded field redaction", () => {
       if (original) Object.defineProperty(window, "XMLHttpRequest", original);
     }
   });
+  it("does not read a declared oversized XHR response body", async () => {
+    let responseTextReads = 0;
+    class Xhr extends window.EventTarget {
+      status = 200;
+      get responseText() {
+        responseTextReads++;
+        return "fixture-large-response";
+      }
+      open() {}
+      send() {}
+      setRequestHeader() {}
+      getResponseHeader(name: string) {
+        if (name === "content-type") return "text/plain";
+        if (name === "content-length") return String(5 * 1024 * 1024 + 1);
+        return null;
+      }
+    }
+    const original = Object.getOwnPropertyDescriptor(window, "XMLHttpRequest");
+    Object.defineProperty(window, "XMLHttpRequest", {
+      configurable: true,
+      writable: true,
+      value: Xhr,
+    });
+    vi.spyOn(performance, "getEntriesByType").mockReturnValue([]);
+    const capture = installPageNetworkObserver(window);
+    const observer = new NetworkObserver(performance, window, document);
+    try {
+      const xhr = new window.XMLHttpRequest();
+      xhr.open("GET", "https://fixture.test/large-xhr");
+      xhr.send();
+      xhr.dispatchEvent(new window.Event("load"));
+      await vi.waitFor(() =>
+        expect(
+          observer
+            .snapshot({ type: "xhr" })
+            .entries.some((entry) => "phase" in entry && entry.phase === "response"),
+        ).toBe(true),
+      );
+      const response = observer
+        .snapshot({ type: "xhr" })
+        .entries.find((entry) => "phase" in entry && entry.phase === "response");
+      expect(response).toMatchObject({
+        phase: "response",
+        responseBytes: 5 * 1024 * 1024 + 1,
+        note: "response exceeds 5 MiB; body not sampled",
+      });
+      expect(responseTextReads).toBe(0);
+    } finally {
+      observer.dispose();
+      capture.dispose();
+      if (original) Object.defineProperty(window, "XMLHttpRequest", original);
+    }
+  });
+  it("preserves a specific XHR body note when another response field is unavailable", async () => {
+    class Xhr extends window.EventTarget {
+      get status(): number {
+        throw new Error("fixture status unavailable");
+      }
+      get responseText() {
+        throw new Error("event-stream body must not be read");
+      }
+      open() {}
+      send() {}
+      setRequestHeader() {}
+      getResponseHeader(name: string) {
+        return name === "content-type" ? "text/event-stream" : null;
+      }
+    }
+    const original = Object.getOwnPropertyDescriptor(window, "XMLHttpRequest");
+    Object.defineProperty(window, "XMLHttpRequest", {
+      configurable: true,
+      writable: true,
+      value: Xhr,
+    });
+    vi.spyOn(performance, "getEntriesByType").mockReturnValue([]);
+    const capture = installPageNetworkObserver(window);
+    const observer = new NetworkObserver(performance, window, document);
+    try {
+      const xhr = new window.XMLHttpRequest();
+      xhr.open("GET", "https://fixture.test/event-stream");
+      xhr.send();
+      xhr.dispatchEvent(new window.Event("load"));
+      await vi.waitFor(() =>
+        expect(
+          observer
+            .snapshot({ type: "xhr" })
+            .entries.some((entry) => "phase" in entry && entry.phase === "response"),
+        ).toBe(true),
+      );
+      const response = observer
+        .snapshot({ type: "xhr" })
+        .entries.find((entry) => "phase" in entry && entry.phase === "response");
+      expect(response).toMatchObject({
+        phase: "response",
+        note: "event-stream body not sampled",
+      });
+      expect(response).not.toHaveProperty("status");
+      expect(response).not.toHaveProperty("summary");
+    } finally {
+      observer.dispose();
+      capture.dispose();
+      if (original) Object.defineProperty(window, "XMLHttpRequest", original);
+    }
+  });
   it("observes legal prototype.call XHR methods on existing instances", async () => {
     const send = vi.fn();
     class Xhr extends window.EventTarget {
@@ -512,6 +631,50 @@ describe("network observation ownership and failures", () => {
 });
 
 describe("NetworkObserver", () => {
+  it("redacts sensitive parameters in OAuth-style URL fragments", () => {
+    const result = new URL(
+      redactNetworkUrl(
+        "https://example.test/callback#/finish?access_token=fixture-fragment-secret&id_token=fixture-id-secret&state=public",
+      ),
+    );
+    const query = new URLSearchParams(result.hash.slice(result.hash.indexOf("?") + 1));
+    expect(result.hash).not.toContain("fixture-fragment-secret");
+    expect(result.hash).not.toContain("fixture-id-secret");
+    expect(query.get("access_token")).toBe("[redacted]");
+    expect(query.get("id_token")).toBe("[redacted]");
+    expect(query.get("state")).toBe("public");
+  });
+
+  it("preserves hash routes while redacting bare OAuth parameter fragments", () => {
+    for (const fragment of ["#password-reset", "#/sessions", "#/auth/login"]) {
+      expect(redactNetworkUrl(`https://example.test/${fragment}`)).toBe(
+        `https://example.test/${fragment}`,
+      );
+    }
+    const result = new URL(
+      redactNetworkUrl("https://example.test/callback#access_token=fixture-secret&state=public"),
+    );
+    const params = new URLSearchParams(result.hash.slice(1));
+    expect(params.get("access_token")).toBe("[redacted]");
+    expect(params.get("state")).toBe("public");
+    expect(result.hash).not.toContain("fixture-secret");
+  });
+
+  it.each([
+    ["#access_token=fixture/secret&state=public", "public"],
+    ["#access_token=fixture-secret&state=/finish", "/finish"],
+  ])(
+    "redacts bare OAuth parameters when a fragment value contains a slash: %s",
+    (fragment, state) => {
+      const result = new URL(redactNetworkUrl(`https://example.test/callback${fragment}`));
+      const params = new URLSearchParams(result.hash.slice(1));
+
+      expect(params.get("access_token")).toBe("[redacted]");
+      expect(params.get("state")).toBe(state);
+      expect(result.hash).not.toContain("fixture");
+    },
+  );
+
   beforeEach(() => {
     document.documentElement.innerHTML = "<head></head><body></body>";
   });

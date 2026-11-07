@@ -6,6 +6,8 @@ import { isNetworkErrorName } from "../features/trajectory/network-metadata";
 
 const SENSITIVE_PARAMETER =
   /(?:api[_-]?key|(?:access[_-]?)?token|auth(?:orization)?|cookie|credential|password|secret|session)/i;
+const SENSITIVE_FRAGMENT_PARAMETER =
+  /^(?:access[_-]?token|id[_-]?token|refresh[_-]?token|token|auth(?:orization)?(?:[_-](?:token|key))?|session(?:[_-](?:id|token))?|password|passwd|secret|credential|cookie|api[_-]?(?:key|token)|client[_-]?(?:secret|token))$/i;
 const PAGE_ENTRY_TYPES = new Set(["fetch", "xhr", "ws", "sse"] as const);
 const MAX_ENTRIES = 1_000;
 const MAX_BUFFER_CHARS = 4_000_000;
@@ -126,6 +128,30 @@ export function redactNetworkUrl(input: string, base = location.href): string {
     const url = new URL(input, base);
     for (const key of [...url.searchParams.keys()]) {
       if (SENSITIVE_PARAMETER.test(key)) url.searchParams.set(key, "[redacted]");
+    }
+    const fragment = url.hash.slice(1);
+    const fragmentQuery = fragment.indexOf("?");
+    const fragmentEquals = fragment.indexOf("=");
+    const isBareParameterFragment =
+      fragmentEquals > 0 &&
+      (fragmentQuery < 0 || fragmentEquals < fragmentQuery) &&
+      !fragment.slice(0, fragmentEquals).includes("/");
+    if (fragmentQuery >= 0 || isBareParameterFragment) {
+      const fragmentPrefix = isBareParameterFragment ? "" : fragment.slice(0, fragmentQuery + 1);
+      const fragmentParams = new URLSearchParams(
+        isBareParameterFragment ? fragment : fragment.slice(fragmentQuery + 1),
+      );
+      let fragmentChanged = false;
+      for (const key of [...fragmentParams.keys()]) {
+        const sensitive = !isBareParameterFragment
+          ? SENSITIVE_PARAMETER.test(key)
+          : SENSITIVE_FRAGMENT_PARAMETER.test(key);
+        if (sensitive) {
+          fragmentParams.set(key, "[redacted]");
+          fragmentChanged = true;
+        }
+      }
+      if (fragmentChanged) url.hash = `${fragmentPrefix}${fragmentParams.toString()}`;
     }
     url.username = "";
     url.password = "";
@@ -554,7 +580,7 @@ export class NetworkObserver {
   private readonly onMessage = (event: MessageEvent<unknown>): void => {
     if (this.disposed) return;
     if (event.source !== null && event.source !== this.target) return;
-    if (event.origin && event.origin !== this.target.location.origin) return;
+    if (event.origin !== this.target.location.origin) return;
     if (!event.data || typeof event.data !== "object") return;
     const message = event.data as Record<string, unknown>;
     if (message.channel !== PAGE_OBSERVER_CHANNEL) return;
@@ -754,10 +780,7 @@ const headersForEach = (() => {
   }
 })();
 
-function metadataProperty(
-  input: unknown,
-  nativeGetter?: () => unknown,
-): MetadataValue {
+function metadataProperty(input: unknown, nativeGetter?: () => unknown): MetadataValue {
   if (input === null || (typeof input !== "object" && typeof input !== "function"))
     return { unavailable: false };
   if (nativeGetter) {
@@ -1009,7 +1032,7 @@ export function installPageNetworkObserver(target: Window = window): { dispose()
   };
   const onReady = (event: MessageEvent<unknown>) => {
     if (event.source !== null && event.source !== target) return;
-    if (event.origin && event.origin !== target.location.origin) return;
+    if (event.origin !== target.location.origin) return;
     const message = event.data;
     if (
       !message ||
@@ -1037,7 +1060,7 @@ export function installPageNetworkObserver(target: Window = window): { dispose()
     if (message.direction === "clear") {
       for (let index = queue.length - 1; index >= 0; index--) {
         const row = queue[index];
-        if (!row || row.direction !== "observation") continue;
+        if (row?.direction !== "observation") continue;
         discarded++;
         if (row.capture) {
           row.entry = metadataOnly(row.entry);
@@ -1311,6 +1334,7 @@ export function installPageNetworkObserver(target: Window = window): { dispose()
       const originalOpen = prototype.open;
       const originalSend = prototype.send;
       const originalSetHeader = prototype.setRequestHeader;
+      const originalGetResponseHeader = prototype.getResponseHeader;
       interface XhrState {
         method?: string;
         url: string;
@@ -1390,9 +1414,18 @@ export function installPageNetworkObserver(target: Window = window): { dispose()
           let contentType = "";
           let status: number | undefined;
           let summary: string | undefined;
+          let responseBytes: number | undefined;
+          let note: string | undefined;
           let unavailable = false;
           try {
-            contentType = this.getResponseHeader("content-type") ?? "";
+            contentType = Reflect.apply(originalGetResponseHeader, this, ["content-type"]) ?? "";
+          } catch {
+            unavailable = true;
+          }
+          try {
+            responseBytes = declaredLength(
+              Reflect.apply(originalGetResponseHeader, this, ["content-length"]) ?? "",
+            );
           } catch {
             unavailable = true;
           }
@@ -1401,7 +1434,11 @@ export function installPageNetworkObserver(target: Window = window): { dispose()
           } catch {
             unavailable = true;
           }
-          if (!/event-stream/iu.test(contentType)) {
+          if (/event-stream/iu.test(contentType)) {
+            note = "event-stream body not sampled";
+          } else if (responseBytes !== undefined && responseBytes > MAX_RESPONSE_BYTES) {
+            note = "response exceeds 5 MiB; body not sampled";
+          } else {
             try {
               summary = redactObservationSummary(this.responseText ?? "");
             } catch {
@@ -1420,7 +1457,9 @@ export function installPageNetworkObserver(target: Window = window): { dispose()
             ...(error === undefined ? {} : { error }),
             ...(status === undefined ? {} : { status }),
             ...(summary === undefined ? {} : { summary }),
-            ...(unavailable ? { note: "response body unavailable" } : {}),
+            ...(responseBytes === undefined ? {} : { responseBytes }),
+            ...(note === undefined ? {} : { note }),
+            ...(note === undefined && unavailable ? { note: "response body unavailable" } : {}),
           });
         };
         const load = () => finish("response");

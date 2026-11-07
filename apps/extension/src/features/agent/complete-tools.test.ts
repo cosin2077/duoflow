@@ -3840,6 +3840,12 @@ describe("complete browser Agent tools", () => {
       action: "clear",
       limit: 12,
     });
+    expect(registry.get("network_log")?.definition.description).toContain(
+      "mask=false 不会显示敏感值",
+    );
+    expect(registry.get("network_log")?.definition.parameters).toMatchObject({
+      properties: { mask: { description: expect.stringContaining("始终脱敏") } },
+    });
   });
 
   it("accepts vertical web_search arguments and forwards the active run signal", async () => {
