@@ -83,7 +83,10 @@ test("creates an approved structured UI, gates synthetic actions, serializes cli
     await expect(section).toContainText("Approved page controls");
     await expect.poll(() => extension.runStatuses()).toContain("waiting_model");
 
-    await action.evaluate((button) => button.click());
+    await action.evaluate((button) => {
+      if (!(button instanceof HTMLElement)) throw new Error("Expected a page UI button");
+      button.click();
+    });
     await expect.poll(() => extension.toolCalls("wait")).toHaveLength(0);
 
     const bounds = await action.boundingBox();
@@ -252,7 +255,7 @@ test("queues an ask-agent action onto the active run that owns its page UI", asy
       };
     }
     if (toolResults.length === 1) return { name: "wait", args: { ms: 10_000 } };
-    return { text: "原会话首轮已完成" };
+    return { content: "原会话首轮已完成" };
   };
 
   try {
