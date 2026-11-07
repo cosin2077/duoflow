@@ -230,7 +230,7 @@ HTML 插入采用真实 DOM 节点重建，剥离危险标签/属性与非 http(
 
 独立只读复核：[verification-tools复核](../reviews/verification-tools-review-20261106.md)。
 
-当前Client账本：30 unreviewed、8 mapped、17 native-upgrade-verified，共55个区域；其中38个待验收Client区域仍未完成。Server另有1个unreviewed Logo，机器门禁剩余39。其他Client区域按下方队列顺序继续。本表保留原53个待验收区域（含已完成行），不会从范围清单中删去已收口项目。
+当前Client账本：30 unreviewed、8 mapped、16 native-upgrade-verified，共54个区域；其中38个待验收Client区域仍未完成。Server另有1个unreviewed Logo，机器门禁剩余39。其他Client区域按下方队列顺序继续。本表保留原53个待验收区域（含已完成行），不会从范围清单中删去已收口项目。
 
 ## 后续队列（完整53个Client区域，无遗漏）
 
