@@ -223,4 +223,74 @@ describe("R9 sidepanel narrow geometry (source CSS, real Chromium)", () => {
       await page.close();
     }
   });
+
+  for (const width of [280, 320, 360, 420]) {
+    it(`keeps the expanded assistant text at the same horizontal position at ${width}px`, async () => {
+      const page = await browser.newPage({ viewport: { width, height: 600 } });
+      try {
+        const paragraphs = Array.from(
+          { length: 28 },
+          (_, index) => `<p>长回复第 ${index + 1} 行，展开全文后应沿用折叠时的左边界。</p>`,
+        ).join("");
+        await page.setContent(`<html><head><style>${sidepanelCss()}</style></head><body style="margin:0">
+        <main class="wa-root wa-extension-shell is-chat" style="width:${width}px;height:600px">
+          <section class="wa-chat-shell is-sidepanel" style="display:flex;width:100%;height:100%;flex-direction:column">
+            <header class="wa-chat-header" style="height:40px">Web Assist</header>
+            <div class="wa-message-scroll" data-testid="message-scroll">
+              <ol class="wa-message-list"><li class="wa-message wa-message-assistant">
+                <div class="wa-message-bubble"><div class="wa-message-content-wrap is-collapsed">
+                  <div class="wa-message-content-inner" style="max-height:300px">${paragraphs}</div>
+                  <button class="wa-message-content-toggle" type="button" aria-label="展开全文">展开全文</button>
+                </div></div>
+              </li></ol>
+            </div>
+            <div class="wa-chat-composer-slot" style="height:100px"></div>
+          </section>
+        </main>
+        <script>
+          const toggle = document.querySelector('.wa-message-content-toggle');
+          toggle.addEventListener('click', () => {
+            document.querySelector('.wa-message-content-wrap').classList.remove('is-collapsed');
+            document.querySelector('.wa-message-content-inner').style.maxHeight = 'none';
+            toggle.classList.add('is-expanded');
+          });
+        </script>
+      </body></html>`);
+        const inner = page.locator(".wa-message-content-inner");
+        const before = await inner.evaluate((element) =>
+          Math.round(element.getBoundingClientRect().left),
+        );
+        await page.getByRole("button", { name: "展开全文" }).click();
+        const after = await inner.evaluate((element) =>
+          Math.round(element.getBoundingClientRect().left),
+        );
+
+        expect(after).toBe(before);
+      } finally {
+        await page.close();
+      }
+    });
+  }
+
+  it("fades collapsed sidepanel replies to the transparent assistant surface color", async () => {
+    const page = await browser.newPage({ viewport: { width: 360, height: 795 } });
+    try {
+      await page.setContent(`<html><head><style>${sidepanelCss()}</style></head><body style="margin:0">
+        <main class="wa-root wa-extension-shell is-chat" style="--wa-paper:rgb(10,20,30);--wa-paper-muted:rgb(60,70,80)">
+          <section class="wa-chat-shell is-sidepanel">
+            <div class="wa-message-assistant"><div class="wa-message-bubble">
+              <div class="wa-message-content-wrap is-collapsed"><div class="wa-message-content-inner">长回复</div></div>
+            </div></div>
+          </section>
+        </main>
+      </body></html>`);
+      const background = await page
+        .locator(".wa-message-content-wrap")
+        .evaluate((element) => getComputedStyle(element, "::after").backgroundImage);
+
+      expect(background).toContain("10, 20, 30");
+    } finally {
+      await page.close();
+    }
+  });
 });

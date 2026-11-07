@@ -121,6 +121,27 @@ describe("message list actions", () => {
     }
   });
 
+  it("preserves a reader's detached position when streaming ends until a new follow request", async () => {
+    const first = message("assistant", "正在生成的回复");
+    const view = renderList([first], { streaming: true, followRequest: 0 });
+    const boundary = screen.getByTestId("message-scroll-boundary");
+    Object.defineProperties(boundary, {
+      scrollHeight: { configurable: true, value: 1_000 },
+      clientHeight: { configurable: true, value: 200 },
+    });
+    boundary.scrollTop = 100;
+    await act(async () => {
+      boundary.dispatchEvent(new Event("scroll", { bubbles: true }));
+    });
+    expect(boundary.scrollTop).toBe(100);
+
+    view.rerender(<MessageList messages={[first]} streaming={false} followRequest={0} />);
+    expect(boundary.scrollTop).toBe(100);
+
+    view.rerender(<MessageList messages={[first]} streaming={false} followRequest={1} />);
+    expect(boundary.scrollTop).toBe(1_000);
+  });
+
   it("counts messages arriving while detached and clears the count on return", async () => {
     const first = message("assistant", "已读回复");
     const next = message("assistant", "未读回复");

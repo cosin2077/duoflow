@@ -581,8 +581,15 @@ export function MessageList({
     }
   }, [activeScrollState, progressKey]);
 
+  const lastAppliedFollowRequest = useRef<{
+    state: typeof activeScrollState;
+    request: number;
+  } | null>(null);
   useEffect(() => {
     if (followRequest === undefined) return;
+    const lastApplied = lastAppliedFollowRequest.current;
+    if (lastApplied?.state === activeScrollState && lastApplied.request === followRequest) return;
+    lastAppliedFollowRequest.current = { state: activeScrollState, request: followRequest };
     activeScrollState.following = true;
     const boundary = scrollBoundaryRef.current;
     if (boundary) {

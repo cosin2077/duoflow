@@ -138,8 +138,26 @@ test("R11 real stream, conditional queue toolbar, persisted queue and stop", asy
   await input.press("Enter");
   await expect(panel.getByText("正在检查表单校验逻辑", { exact: true })).toBeVisible();
   await expect(panel.getByRole("radiogroup", { name: "运行中发送方式" })).toBeHidden();
+  const stop = panel.getByRole("button", { name: "停止任务", exact: true });
+  const rect = async (selector: string) =>
+    panel.locator(selector).evaluate((element) => {
+      const bounds = element.getBoundingClientRect();
+      return { left: bounds.left, right: bounds.right, width: bounds.width };
+    });
+  expect(await panel.locator(".wa-send-button.is-reserved").count()).toBe(1);
+  const emptyStop = await rect(".wa-composer-stop");
   await input.fill("顺便整理必填项");
   await expect(panel.getByRole("radiogroup", { name: "运行中发送方式" })).toBeVisible();
+  const draftStop = await rect(".wa-composer-stop");
+  expect(draftStop.left).toBeCloseTo(emptyStop.left, 0);
+  for (const width of [280, 320, 360, 400]) {
+    await panel.setViewportSize({ width, height: 820 });
+    const [clientWidth, scrollWidth] = await panel
+      .locator(".wa-composer-toolbar")
+      .evaluate((element) => [element.clientWidth, element.scrollWidth]);
+    expect(scrollWidth).toBeLessThanOrEqual(clientWidth);
+  }
+  await panel.setViewportSize({ width: 400, height: 820 });
   await input.press("Enter");
   const queue = panel.getByRole("region", { name: "排队中的指令" });
   await expect(queue.getByRole("listitem")).toHaveCount(1);
@@ -153,10 +171,52 @@ test("R11 real stream, conditional queue toolbar, persisted queue and stop", asy
   });
   await panel.reload();
   await expect(queue).toContainText("顺便整理必填项");
-  await panel.getByRole("button", { name: "停止任务", exact: true }).click();
+  await stop.click();
   const confirm = panel.getByRole("alertdialog", { name: "停止当前任务？" });
   await expect(confirm).toBeVisible();
   await confirm.getByRole("button", { name: "确认停止", exact: true }).click();
   await expect.poll(() => extension.runStatuses()).toContain("aborted");
   expect(providerServer.requestCount("R11 检查页面表单校验")).toBe(1);
+});
+
+test("R11 expanding a long sidepanel reply preserves its horizontal position", async ({
+  extension,
+  providerServer,
+}) => {
+  await extension.configureProvider(providerServer.primaryUrl);
+  await extension.page.bringToFront();
+  const close = extension.page.getByRole("button", { name: "关闭 Web Assist", exact: true });
+  if (await close.isVisible()) await close.click();
+  const tabId = await (await extension.worker()).evaluate(
+    async () => (await chrome.tabs.query({ active: true, currentWindow: true }))[0]?.id,
+  );
+  if (tabId === undefined) throw new Error("Missing host tab");
+  await installVisualSeed(extension.context, tabId, "live");
+
+  const response = Array.from(
+    { length: 32 },
+    (_, index) =>
+      `第 ${index + 1} 段：这是一段用于验证侧栏长回复展开后横向位置稳定的完整测试内容。`,
+  ).join("\n\n");
+  providerServer.agentResponder = ({ prompt }) =>
+    prompt === "R11_LONG_EXPAND" ? { content: response } : undefined;
+  const panel = await extension.openExtensionPage("sidepanel.html");
+  await panel.setViewportSize({ width: 360, height: 820 });
+  const input = panel.locator(".wa-composer textarea");
+  await input.fill("R11_LONG_EXPAND");
+  await input.press("Enter");
+
+  const expand = panel.getByRole("button", { name: "展开全文", exact: true });
+  await expect(expand).toBeVisible();
+  const inner = panel.locator(".wa-message-assistant .wa-message-content-inner").last();
+  const before = await inner.evaluate((element) =>
+    Math.round(element.getBoundingClientRect().left),
+  );
+  await expand.click();
+  await expect(panel.getByRole("button", { name: "收起", exact: true }).last()).toBeVisible();
+  await expect
+    .poll(() => inner.evaluate((element) => (element as HTMLElement).style.maxHeight))
+    .toBe("");
+  const after = await inner.evaluate((element) => Math.round(element.getBoundingClientRect().left));
+  expect(after).toBe(before);
 });

@@ -192,6 +192,10 @@
   color: var(--wa-on-accent);
   background: var(--wa-accent);
 }
+.wa-chat-shell.is-sidepanel .wa-composer-card .wa-send-button.is-reserved {
+  visibility: hidden;
+  pointer-events: none;
+}
 .wa-chat-shell.is-sidepanel .wa-composer-card .wa-send-button:disabled {
   color: var(--wa-ink-soft);
   background: var(--wa-fill);
@@ -229,6 +233,10 @@
 .wa-r11-queue-mode > button[aria-checked="true"] {
   color: var(--wa-accent);
   background: var(--wa-accent-soft);
+}
+.wa-chat-shell.is-sidepanel .wa-r11-queue-mode {
+  gap: 2px;
+  padding-inline: 2px;
 }
 .wa-chat-shell.is-sidepanel .wa-message-scroll {
   padding: 0 var(--wa-lg);
@@ -268,6 +276,9 @@
   border: 0;
   background: transparent;
   box-shadow: none;
+}
+.wa-chat-shell.is-sidepanel .wa-message-content-wrap.is-collapsed::after {
+  background: linear-gradient(to bottom, transparent, var(--wa-paper) 88%);
 }
 .wa-chat-shell.is-sidepanel .wa-message-assistant .wa-message-content-inner {
   font-size: var(--wa-font-md);

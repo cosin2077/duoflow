@@ -2113,6 +2113,7 @@ describe("ChatShell", () => {
     const onStop = vi.fn();
     render(
       <DraftChatShell
+        variant="sidepanel"
         messages={[]}
         status="running"
         activity={{ phase: "streaming", detail: "模型正在生成回复", startedAt: 1 }}
@@ -2127,6 +2128,10 @@ describe("ChatShell", () => {
     const stop = within(composer).getByRole("button", { name: "停止任务" });
     expect(within(composer).queryByText("任务运行中")).not.toBeInTheDocument();
     expect(within(composer).queryByRole("button", { name: "排队" })).not.toBeInTheDocument();
+    const reservedSend = composer.querySelector<HTMLButtonElement>(".wa-send-button.is-reserved");
+    expect(reservedSend).not.toBeNull();
+    expect(reservedSend).toHaveAttribute("aria-hidden", "true");
+    expect(reservedSend).toBeDisabled();
     await userEvent.setup().click(stop);
     expect(onStop).not.toHaveBeenCalled();
     await userEvent.click(screen.getByRole("button", { name: "确认停止" }));
