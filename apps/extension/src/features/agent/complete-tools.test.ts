@@ -244,7 +244,7 @@ function createRegistry(
           set: vi.fn(async () => undefined),
           remove: vi.fn(async () => undefined),
         },
-        notifications: { create: vi.fn(async (id) => id) },
+        notifications: { create: vi.fn(async (id) => id), clear: vi.fn(async () => false) },
         clipboard: { writeText: vi.fn(async () => undefined) },
         runtime: { getURL: (path) => `chrome-extension://test/${path}` },
       },

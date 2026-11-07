@@ -1,5 +1,7 @@
-import { createId, ToolCallSchema } from "@web-assist/contracts";
+import { createId, ToolCallSchema, toolDefinitionDigest } from "@web-assist/contracts";
 import { describe, expect, it, vi } from "vitest";
+import { ToolDispatcher } from "../tools/dispatcher";
+import { GrantService } from "../tools/grants";
 import { ToolRegistry } from "../tools/registry";
 import { type NativeBrowserToolDependencies, registerNativeBrowserTools } from "./native-tools";
 
@@ -10,7 +12,7 @@ function dependencies(): NativeBrowserToolDependencies {
       set: vi.fn(async () => undefined),
       remove: vi.fn(async () => undefined),
     },
-    notifications: { create: vi.fn(async (id) => id) },
+    notifications: { create: vi.fn(async (id) => id), clear: vi.fn(async () => false) },
     clipboard: { writeText: vi.fn(async () => undefined) },
     runtime: { getURL: (path) => `chrome-extension://test/${path}` },
   };
@@ -140,6 +142,50 @@ describe("native browser tools", () => {
     expect(approved.cookies[0].value).toBe("secret");
   });
 
+  it("requires an explicit grant for sensitive cookie access in autonomous and full-access modes", async () => {
+    const native = dependencies();
+    const registry = registerNativeBrowserTools(new ToolRegistry(), native);
+    const tool = registry.get("manage_cookies");
+    if (!tool) throw new Error("Missing manage_cookies");
+    const digest = await toolDefinitionDigest(tool.definition);
+    const sensitiveCalls = [
+      { action: "list", reveal: true },
+      { action: "set", name: "fixture", value: "synthetic" },
+      { action: "delete", name: "fixture" },
+    ].map((arguments_) =>
+      ToolCallSchema.parse({
+        ...call(registry, "manage_cookies", arguments_),
+        definitionDigest: digest,
+      }),
+    );
+    const dispatcher = new ToolDispatcher(
+      registry,
+      new GrantService({
+        get: async () => ({}),
+        set: async () => undefined,
+        remove: async () => undefined,
+      }),
+    );
+    const context = {
+      mode: "autonomous" as const,
+      fullAccessEnabled: true,
+      source: "user" as const,
+      surface: "agent" as const,
+      site: "https://example.test/article",
+    };
+
+    for (const cookieCall of sensitiveCalls) {
+      expect(await dispatcher.requiresApproval(cookieCall, context)).toBe(true);
+      await expect(dispatcher.dispatch(cookieCall, context)).resolves.toMatchObject({
+        ok: false,
+        error: { code: "APPROVAL_REQUIRED" },
+      });
+    }
+    expect(native.cookies.getAll).not.toHaveBeenCalled();
+    expect(native.cookies.set).not.toHaveBeenCalled();
+    expect(native.cookies.remove).not.toHaveBeenCalled();
+  });
+
   it("sets and deletes browser cookies with the full native attributes", async () => {
     const native = dependencies();
     const registry = registerNativeBrowserTools(new ToolRegistry(), native);
@@ -224,6 +270,61 @@ describe("native browser tools", () => {
     );
     expect(result).toMatchObject({ ok: false, code: "notification_permission_denied" });
     expect(native.notifications.create).not.toHaveBeenCalled();
+  });
+
+  it("does not submit a notification when the run stops while permission is pending", async () => {
+    const native = dependencies();
+    let resolvePermission: ((permission: "granted" | "denied") => void) | undefined;
+    native.notifications.getPermissionLevel = vi.fn(
+      () =>
+        new Promise<"granted" | "denied">((resolve) => {
+          resolvePermission = resolve;
+        }),
+    );
+    const registry = registerNativeBrowserTools(new ToolRegistry(), native);
+    const controller = new AbortController();
+    const pending = execute(
+      registry,
+      "notify_user",
+      { text: "完成" },
+      { signal: controller.signal },
+    );
+    await vi.waitFor(() => expect(native.notifications.getPermissionLevel).toHaveBeenCalledOnce());
+
+    controller.abort(new DOMException("Stopped", "AbortError"));
+    resolvePermission?.("granted");
+
+    await expect(pending).rejects.toMatchObject({ name: "AbortError" });
+    expect(native.notifications.create).not.toHaveBeenCalled();
+    expect(native.notifications.clear).not.toHaveBeenCalled();
+  });
+
+  it("clears a notification if the run stops while Chrome is creating it", async () => {
+    const native = dependencies();
+    let resolveCreate: ((notificationId: string) => void) | undefined;
+    native.notifications.create = vi.fn(
+      () =>
+        new Promise<string>((resolve) => {
+          resolveCreate = resolve;
+        }),
+    );
+    const registry = registerNativeBrowserTools(new ToolRegistry(), native);
+    const controller = new AbortController();
+    const pending = execute(
+      registry,
+      "notify_user",
+      { text: "完成" },
+      { signal: controller.signal },
+    );
+    await vi.waitFor(() => expect(native.notifications.create).toHaveBeenCalledOnce());
+    const notificationId = vi.mocked(native.notifications.create).mock.calls[0]?.[0];
+    expect(notificationId).toEqual(expect.any(String));
+
+    controller.abort(new DOMException("Stopped", "AbortError"));
+    resolveCreate?.(notificationId ?? "");
+
+    await expect(pending).rejects.toMatchObject({ name: "AbortError" });
+    expect(native.notifications.clear).toHaveBeenCalledWith(notificationId);
   });
 
   it("uses stable notification IDs and the extension icon", async () => {

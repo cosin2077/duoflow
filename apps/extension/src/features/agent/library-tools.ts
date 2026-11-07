@@ -25,6 +25,8 @@ const MAX_LIMIT = 50;
 const MAX_QUERY_CHARS = 500;
 const MAX_SEARCH_CHARS = 200_000;
 const MAX_PAGE_ANNOTATIONS = 5_000;
+const MAX_MESSAGE_CHARS = 12_000;
+const MAX_TOOL_ARGUMENT_CHARS = 2_000;
 
 const libraryRead = {
   scope: "local",
@@ -113,6 +115,15 @@ function pageKey(value: string): string {
   const url = new URL(value);
   url.hash = "";
   return url.href;
+}
+
+function boundedMessageText(value: unknown, limit: number): string {
+  try {
+    const text = typeof value === "string" ? value : JSON.stringify(value);
+    return String(text ?? "").slice(0, limit);
+  } catch {
+    return String(value ?? "").slice(0, limit);
+  }
 }
 
 function pageTargetsForUrl(
@@ -429,7 +440,7 @@ export function registerAgentLibraryTool(
         throw domainError("INVALID_MESSAGE", "Agent Library requires an HTTP(S) page");
       const currentPage = pageKey(currentUrl);
       const query = parsed.query?.trim().toLocaleLowerCase() ?? "";
-      const limit = parsed.limit ?? (parsed.view === "messages" ? 10 : 20);
+      const limit = parsed.limit ?? 20;
       const sourcePageTargets = (url: string) =>
         pageTargetsForUrl(url, [context.target, ...(dependencies.listPageTargets?.() ?? [])]);
       const clearResearchMark = async (url: string, recordId: string) => {
@@ -677,9 +688,17 @@ export function registerAgentLibraryTool(
                         id: message.id,
                         role: message.role,
                         ts: message.createdAt,
-                        content: message.content,
+                        content: boundedMessageText(message.content, MAX_MESSAGE_CHARS),
                         ...(message.toolCalls?.length
-                          ? { toolCalls: message.toolCalls.slice(0, 50) }
+                          ? {
+                              toolCalls: message.toolCalls.slice(0, 50).map((toolCall) => ({
+                                ...toolCall,
+                                arguments: boundedMessageText(
+                                  toolCall.arguments,
+                                  MAX_TOOL_ARGUMENT_CHARS,
+                                ),
+                              })),
+                            }
                           : {}),
                       })),
                       nextCursor:
@@ -714,7 +733,9 @@ export function registerAgentLibraryTool(
         if (action === "delete") {
           if (context.approvalGranted !== true)
             throw domainError("APPROVAL_REQUIRED", "Conversation deletion requires approval");
-          await dependencies.deleteConversation?.(conversation.id, parsed.expectedRevision ?? -1);
+          if (!dependencies.deleteConversation)
+            throw domainError("INTERNAL", "Conversation deletion service is unavailable");
+          await dependencies.deleteConversation(conversation.id, parsed.expectedRevision ?? -1);
           return {
             observation: JSON.stringify({
               ok: true,
@@ -827,6 +848,7 @@ export function registerAgentLibraryTool(
                 ownerConvId: context.conversationId ?? "agent-library",
                 source: "agent",
                 ...(context.target?.documentId ? { documentId: context.target.documentId } : {}),
+                ...(context.signal ? { signal: context.signal } : {}),
               },
             });
           } catch (error) {
@@ -969,7 +991,15 @@ export function registerAgentLibraryTool(
               ok: true,
               resource: "clip",
               ref: parsed.ref,
-              status: outcomes.some((outcome) => outcome !== undefined) ? "revealed" : "not_found",
+              status: outcomes.some(
+                (outcome) =>
+                  outcome !== null &&
+                  typeof outcome === "object" &&
+                  "revealed" in outcome &&
+                  outcome.revealed === true,
+              )
+                ? "revealed"
+                : "not_found",
               render: outcomes,
             }),
           };

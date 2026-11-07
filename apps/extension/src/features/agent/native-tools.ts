@@ -11,6 +11,7 @@ export interface NativeBrowserToolDependencies {
   notifications: {
     getPermissionLevel?(): Promise<"granted" | "denied">;
     create(notificationId: string, options: BrowserNotificationCreateOptions): Promise<string>;
+    clear(notificationId: string): Promise<boolean>;
   };
   clipboard: {
     writeText(text: string, signal?: AbortSignal): Promise<void>;
@@ -225,7 +226,10 @@ export function registerNativeBrowserTools(
         }
       },
       classifyCookieCapability,
-      undefined,
+      (call) => {
+        const action = String(call.arguments.action ?? "list").toLowerCase();
+        return (action === "list" && call.arguments.reveal === true) || action !== "list";
+      },
       (call, context) => {
         const args = call.arguments;
         const action = String(args.action ?? "list").toLowerCase();
@@ -250,7 +254,9 @@ export function registerNativeBrowserTools(
         ),
         { ...browserWrite, permissions: ["notifications"] },
       ),
-      async (call) => {
+      async (call, context) => {
+        const signal = context.signal;
+        signal?.throwIfAborted();
         const title = String(call.arguments.title ?? "").trim() || "Web Assist";
         const text = String(call.arguments.text ?? "").trim();
         if (!text) return { observation: JSON.stringify({ ok: false, error: "缺少 text" }) };
@@ -259,7 +265,9 @@ export function registerNativeBrowserTools(
         }
         const notificationId = `web-assist.tool:${call.runId}:${call.id}`;
         try {
-          if ((await dependencies.notifications.getPermissionLevel?.()) === "denied") {
+          const permission = await dependencies.notifications.getPermissionLevel?.();
+          signal?.throwIfAborted();
+          if (permission === "denied") {
             return {
               observation: JSON.stringify({
                 ok: false,
@@ -268,13 +276,26 @@ export function registerNativeBrowserTools(
               }),
             };
           }
-          await dependencies.notifications.create(notificationId, {
-            type: "basic",
-            iconUrl: dependencies.runtime.getURL("icons/icon-128.png"),
-            title,
-            message: text,
-            priority: 1,
-          });
+          signal?.throwIfAborted();
+          const clearOnAbort = () => {
+            void dependencies.notifications.clear(notificationId).catch(() => false);
+          };
+          signal?.addEventListener("abort", clearOnAbort, { once: true });
+          try {
+            await dependencies.notifications.create(notificationId, {
+              type: "basic",
+              iconUrl: dependencies.runtime.getURL("icons/icon-128.png"),
+              title,
+              message: text,
+              priority: 1,
+            });
+            if (signal?.aborted) {
+              await dependencies.notifications.clear(notificationId).catch(() => false);
+              signal.throwIfAborted();
+            }
+          } finally {
+            signal?.removeEventListener("abort", clearOnAbort);
+          }
           return {
             observation: JSON.stringify({
               ok: true,
@@ -287,6 +308,8 @@ export function registerNativeBrowserTools(
             }),
           };
         } catch (error) {
+          if (signal?.aborted || (error instanceof Error && error.name === "AbortError"))
+            throw error;
           return {
             observation: JSON.stringify({
               ok: false,
