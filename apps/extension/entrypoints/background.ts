@@ -2345,6 +2345,9 @@ export default defineBackground(() => {
                 ...(executionContext.signal === undefined
                   ? {}
                   : { signal: executionContext.signal }),
+                ...(executionContext.registerAbortConfirmation === undefined
+                  ? {}
+                  : { registerAbortConfirmation: executionContext.registerAbortConfirmation }),
               },
               privilegedCustomToolFetch,
             );

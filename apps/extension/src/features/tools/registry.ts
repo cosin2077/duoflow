@@ -1,5 +1,6 @@
 import type {
   AppsResourceRef,
+  DomainError,
   PageTarget,
   RunMode,
   ToolApprovalContext,
@@ -39,6 +40,8 @@ export interface ToolExecutionContext {
   sessionId?: string;
   approvalGranted?: boolean;
   signal?: AbortSignal;
+  /** A tool with explicit cancellation can report whether its in-page work stopped. */
+  registerAbortConfirmation?: (confirmation: Promise<DomainError | undefined>) => void;
   verifyLease?: () => Promise<boolean>;
   /** Read-only lease fence for a transaction; must never recover/rotate authority. */
   verifyWriteLease?: () => Promise<boolean>;

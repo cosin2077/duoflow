@@ -1,3 +1,4 @@
+import { createRequire } from "node:module";
 import {
   CustomToolSchema,
   createId,
@@ -6,12 +7,24 @@ import {
   StoredSkillSchema,
 } from "@web-assist/contracts";
 import { describe, expect, it, vi } from "vitest";
-
+import { UserScriptExecutor, type UserScriptsApi } from "../enhanced-control/user-scripts";
 import {
   buildAgentRuntimeCustomization,
   executeCustomTool,
   validateCustomToolImplementation,
 } from "./runtime-customization";
+
+interface RuntimeTestWindow extends Window {
+  eval(code: string): unknown;
+  close(): void;
+}
+
+const { JSDOM } = createRequire(import.meta.url)("jsdom") as {
+  JSDOM: new (
+    html: string,
+    options: { url: string; runScripts: "outside-only" },
+  ) => { window: RuntimeTestWindow };
+};
 
 it("applies host-scoped Prompt/Tools and retains hostname-scoped legacy Memory on port sites", () => {
   const settings = SettingsSnapshotSchema.parse({
@@ -478,6 +491,193 @@ describe("Agent runtime customization", () => {
     );
   });
 
+  it("runs page custom tools with the page helper runtime and declared-origin gmFetch", async () => {
+    const dom = new JSDOM("<!doctype html><button id='target'>Target</button>", {
+      url: "https://example.test/page",
+      runScripts: "outside-only",
+    });
+    const page = dom.window as unknown as Window & typeof globalThis;
+    const pageFetch = vi.fn(
+      async () =>
+        ({
+          json: async () => ({ source: "allowlisted" }),
+        }) as unknown as Response,
+    );
+    Object.defineProperty(page, "fetch", { configurable: true, value: pageFetch });
+    const executor = {
+      execute: async ({ code }: { code: string }) => ({
+        observation: JSON.stringify(await page.eval(code)),
+      }),
+    };
+    const settings = SettingsSnapshotSchema.parse({
+      providers: { profiles: [] },
+      permissions: { enhancedControl: { enabled: true, acknowledgedAt: 1 } },
+      extensions: {
+        globalToolsRaw: JSON.stringify([
+          {
+            name: "read_page_api",
+            description: "读取页面授权的数据源",
+            parameters: {
+              type: "object",
+              properties: { url: { type: "string" } },
+              required: ["url"],
+              additionalProperties: false,
+            },
+            implementation:
+              "async (args, _registrationContext, invocation) => ({ target: runtime.$('#target')?.textContent, hasSignal: invocation.signal instanceof AbortSignal, data: await (await runtime.gmFetch(args.url)).json() })",
+            runtime: "page",
+            connectOrigins: ["https://api.example.test"],
+          },
+        ]),
+      },
+    });
+    const tool = buildAgentRuntimeCustomization(settings, "https://example.test/page", new Set())
+      .tools[0];
+    if (!tool) throw new Error("page custom tool fixture missing");
+    const context = {
+      runId: "run_00000000-0000-4000-8000-000000000000",
+      site: "https://example.test/page",
+      target: { tabId: 3, frameId: 0 },
+      approvalGranted: true,
+    };
+
+    await expect(
+      executeCustomTool(executor, tool, { url: "https://api.example.test/data" }, context),
+    ).resolves.toEqual({
+      observation: '{"target":"Target","hasSignal":true,"data":{"source":"allowlisted"}}',
+    });
+    expect(pageFetch).toHaveBeenCalledOnce();
+    expect(pageFetch).toHaveBeenCalledWith(
+      "https://api.example.test/data",
+      expect.objectContaining({ signal: expect.any(page.AbortSignal) }),
+    );
+
+    await expect(
+      executeCustomTool(executor, tool, { url: "https://unapproved.example.test/data" }, context),
+    ).rejects.toThrow(/origin 未授权/u);
+    expect(pageFetch).toHaveBeenCalledOnce();
+    dom.window.close();
+  });
+
+  it("cancels an in-flight page gmFetch and permits the next invocation", async () => {
+    const dom = new JSDOM("<!doctype html>", {
+      url: "https://example.test/page",
+      runScripts: "outside-only",
+    });
+    const page = dom.window as unknown as Window & typeof globalThis;
+    let holdFetch = true;
+    let pageFetchSignal: AbortSignal | undefined;
+    let releaseFetch: () => void = () => undefined;
+    const pageFetch = vi.fn((_input: RequestInfo | URL, init?: RequestInit) => {
+      pageFetchSignal = init?.signal as AbortSignal | undefined;
+      if (!pageFetchSignal) throw new Error("gmFetch did not pass an invocation signal");
+      if (!holdFetch) {
+        return Promise.resolve({ json: async () => ({ source: "recovered" }) } as Response);
+      }
+      return new Promise<Response>((_resolve, reject) => {
+        const timer = setTimeout(() => reject(new Error("fixture request expired")), 1_000);
+        const onAbort = () => {
+          clearTimeout(timer);
+          reject(pageFetchSignal?.reason ?? new DOMException("Aborted", "AbortError"));
+        };
+        releaseFetch = () => {
+          clearTimeout(timer);
+          reject(new Error("fixture request released"));
+        };
+        pageFetchSignal?.addEventListener("abort", onAbort, { once: true });
+      });
+    });
+    Object.defineProperty(page, "fetch", { configurable: true, value: pageFetch });
+    const userScripts: UserScriptsApi = {
+      getScripts: vi.fn(async () => []),
+      execute: vi.fn(async (injection) => {
+        const value = await page.eval(injection.js?.[0]?.code ?? "void 0");
+        return [{ documentId: "doc_1", frameId: 0, result: value }];
+      }),
+      register: vi.fn(async () => undefined),
+      unregister: vi.fn(async () => undefined),
+    };
+    const executor = new UserScriptExecutor(userScripts, async () => ({
+      enabled: true,
+      acknowledgedAt: 1,
+    }));
+    const settings = SettingsSnapshotSchema.parse({
+      providers: { profiles: [] },
+      permissions: { enhancedControl: { enabled: true, acknowledgedAt: 1 } },
+      extensions: {
+        globalToolsRaw: JSON.stringify([
+          {
+            name: "read_page_api",
+            description: "读取页面授权的数据源",
+            parameters: {
+              type: "object",
+              properties: { url: { type: "string" } },
+              required: ["url"],
+              additionalProperties: false,
+            },
+            implementation: "async (args) => (await runtime.gmFetch(args.url)).json()",
+            runtime: "page",
+            connectOrigins: ["https://api.example.test"],
+          },
+        ]),
+      },
+    });
+    const tool = buildAgentRuntimeCustomization(settings, "https://example.test/page", new Set())
+      .tools[0];
+    if (!tool) throw new Error("page custom tool fixture missing");
+    const controller = new AbortController();
+    const context = {
+      runId: "run_00000000-0000-4000-8000-000000000000",
+      site: "https://example.test/page",
+      target: { tabId: 3, frameId: 0 },
+      approvalGranted: true,
+      signal: controller.signal,
+    };
+    const pending = executeCustomTool(
+      executor,
+      tool,
+      { url: "https://api.example.test/slow" },
+      context,
+    );
+    await vi.waitFor(() => expect(pageFetch).toHaveBeenCalledOnce());
+    controller.abort(new DOMException("cancelled", "AbortError"));
+    const outcomePromise = pending.then(
+      () => "resolved",
+      (error: unknown) => error,
+    );
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const outcome = await Promise.race([
+      outcomePromise,
+      new Promise<"timeout">((resolve) => {
+        timer = setTimeout(() => resolve("timeout"), 250);
+      }),
+    ]);
+    if (timer !== undefined) clearTimeout(timer);
+    expect(outcome).toMatchObject({ name: "AbortError" });
+    expect(pageFetchSignal?.aborted).toBe(true);
+    await vi.waitFor(() => {
+      expect(page.eval("typeof globalThis.__webAssistPageCustomToolExecutions")).toBe("undefined");
+    });
+
+    holdFetch = false;
+    await expect(
+      executeCustomTool(
+        executor,
+        tool,
+        { url: "https://api.example.test/ready" },
+        {
+          runId: context.runId,
+          site: context.site,
+          target: context.target,
+          approvalGranted: context.approvalGranted,
+        },
+      ),
+    ).resolves.toEqual({ observation: '{"source":"recovered"}' });
+    expect(pageFetch).toHaveBeenCalledTimes(2);
+    releaseFetch();
+    dom.window.close();
+  });
+
   it("isolates privileged custom tools and preserves declared connection origins", async () => {
     const brokerResult = Promise.resolve({ observation: '{"fixture":"privileged-network"}' });
     const execute = vi.fn(
@@ -549,7 +749,16 @@ describe("Agent runtime customization", () => {
   });
 
   it("passes approved site registration context in the upstream runtime argument positions", async () => {
-    const executor = vi.fn(async (_request: { code: string }) => ({ observation: "null" }));
+    const dom = new JSDOM("<!doctype html>", {
+      url: "https://example.test/page",
+      runScripts: "outside-only",
+    });
+    const pageWindow = dom.window as unknown as Window & typeof globalThis;
+    const executor = vi.fn(async (request: { world: "MAIN" | "USER_SCRIPT"; code: string }) =>
+      request.world === "MAIN"
+        ? { observation: JSON.stringify(await pageWindow.eval(request.code)) }
+        : { observation: "null" },
+    );
     const settings = SettingsSnapshotSchema.parse({
       providers: { profiles: [] },
       permissions: {
@@ -588,20 +797,19 @@ describe("Agent runtime customization", () => {
     );
     if (!page || !privileged) throw new Error("site runtime tools were not assembled");
 
-    await executeCustomTool(
-      { execute: executor },
-      page,
-      {},
-      {
-        runId: "run_00000000-0000-4000-8000-000000000000",
-        site: "https://example.test/page",
-        target: { tabId: 3, frameId: 0 },
-        approvalGranted: true,
-      },
-    );
-    expect(executor.mock.calls[0]?.[0].code).toContain(
-      'implementation({}, {"marker":"page-context"})',
-    );
+    await expect(
+      executeCustomTool(
+        { execute: executor },
+        page,
+        {},
+        {
+          runId: "run_00000000-0000-4000-8000-000000000000",
+          site: "https://example.test/page",
+          target: { tabId: 3, frameId: 0 },
+          approvalGranted: true,
+        },
+      ),
+    ).resolves.toEqual({ observation: '"page-context"' });
 
     const brokerResult = Promise.resolve({ observation: "null" });
     const issue = vi.fn(() => ({ token: "context-grant", result: brokerResult, revoke: vi.fn() }));
@@ -620,6 +828,7 @@ describe("Agent runtime customization", () => {
     expect(executor.mock.calls[1]?.[0].code).toContain(
       'files: Object.freeze({ readBytes, stat }) }), {"marker":"privileged-context"}',
     );
+    dom.window.close();
   });
 });
 

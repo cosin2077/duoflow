@@ -173,6 +173,8 @@ export class ProviderFixtureServer {
   readonly capturedPageSnapshots: unknown[] = [];
   readonly capturedFileSystemResults: string[] = [];
   readonly customToolFetchRequests: Array<{ cookie?: string; marker?: string }> = [];
+  pageToolSlowFetchRequests = 0;
+  pageToolSlowFetchAborts = 0;
   sandboxPingRequests = 0;
   earlyStreamCloses = 0;
   readonly streamCloses = new Map<string, number>();
@@ -276,6 +278,26 @@ export class ProviderFixtureServer {
         const timer = setInterval(sendChunk, 50);
         response.on("close", () => clearInterval(timer));
         sendChunk();
+        return;
+      }
+      if (request.url === "/page-tool-slow") {
+        this.pageToolSlowFetchRequests += 1;
+        response.writeHead(200, { "content-type": "application/json" });
+        response.flushHeaders();
+        const timer = setTimeout(() => {
+          response.end(JSON.stringify({ source: "page-tool-late" }));
+        }, 15_000);
+        this.pending.add(response);
+        response.once("close", () => {
+          this.pending.delete(response);
+          clearTimeout(timer);
+          if (!response.writableEnded) this.pageToolSlowFetchAborts += 1;
+        });
+        return;
+      }
+      if (request.url === "/page-tool-fast") {
+        response.setHeader("content-type", "application/json");
+        response.end(JSON.stringify({ source: "page-tool-fast" }));
         return;
       }
       if (request.url?.startsWith("/network-passive?")) {
