@@ -197,7 +197,7 @@ Native结构化页面UI使用白名单DOM建树、500节点/20层限制、危险
 | --- | --- |
 | 定向单测 | 28个Extension文件373/373通过，覆盖工具参数/注册、审批、取消、持久化、上传/下载、技能录制、搜索、会话资料库和错误恢复 |
 | 类型/lint | Extension typecheck通过；7个改动TS文件Biome无错误；源码账本JSON解析通过；`git diff --check`通过 |
-| Production MV3 build | 通过；build ID=`7c8e9a8ff72ce123`，bundleHash=`7c8e9a8ff72ce1231945fcb8937ec27e6dd7860c9ca73b3ad381810810d02144`；`sourceCommit=29193e41dfda83973ea5afd568ebb74852f5d9c6`，`sourceDirty=true` |
+| Production MV3 build | 合并后复跑通过；build ID=`7c8e9a8ff72ce123`，bundleHash=`7c8e9a8ff72ce1231945fcb8937ec27e6dd7860c9ca73b3ad381810810d02144`；`sourceCommit=3d7c8ccf385474561de452c21308afec0081a407`，`sourceDirty=true` |
 | 当前开发版E2E | `pnpm dev --host 127.0.0.1 --port 54234`加载worktree `.output/chrome-mv3-dev`；隔离Playwright profile与本地Provider fixture，`builtin-tools.spec.ts` 2/2通过：autonomous+fullAccess Cookie reveal停在用户审批、notify_user实际写入Chrome通知并验证回执ID；runner已释放 |
 | 独立复核 | Paseo Claude/aigate agent `b619b4f9-88cc-4c47-be68-386c3b0e9275`两轮只读复核确认Cookie P1关闭、最终分页与CRUD断言有效、无剩余P0-P2；未运行测试/构建/浏览器 |
 | 原生边界/P3 | Cookie对所有敏感操作始终逐次审批；Native会话历史把工具结果保留为独立`role=tool`消息，而非上游嵌套在`toolCalls[].result`中；notify_user回执只确认扩展API已接受提交，不声称OS已显示，不提供上游channel/uncertain字段；目前没有单测在标注写入后、Dexie事务resolve前主动中止的精确间隙 |
