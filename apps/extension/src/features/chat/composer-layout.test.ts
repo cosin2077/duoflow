@@ -12,6 +12,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 const STYLES_DIR = path.resolve(__dirname, "../../styles");
 const STYLESHEET = path.join(STYLES_DIR, "surfaces.css");
 const TOKENS = path.join(STYLES_DIR, "tokens.css");
+const R11_CHAT = path.join(STYLES_DIR, "r11-chat.css");
 
 /**
  * surfaces.css starts with `@import "./tokens.css"`, which cannot resolve inside a setContent
@@ -21,6 +22,10 @@ function loadStylesheet(): string {
   const surfaces = readFileSync(STYLESHEET, "utf-8");
   const tokens = readFileSync(TOKENS, "utf-8");
   return `${tokens}\n${surfaces.replace(/@import\s+["']\.\/tokens\.css["'];?/g, "")}`;
+}
+
+function loadSidepanelStylesheet(): string {
+  return `${loadStylesheet()}\n${readFileSync(R11_CHAT, "utf-8")}`;
 }
 
 const MARKUP = `
@@ -36,6 +41,40 @@ const MARKUP = `
 
 /** Composer's "running, empty input" state: capsule status + stop, no steer/queue buttons. */
 const WIDTHS = [320, 360, 400, 480];
+
+function runningSidePanelMarkup(hasText: boolean): string {
+  const queueMode = hasText
+    ? `<div class="wa-r11-queue-mode" role="radiogroup" aria-label="运行中发送方式">
+        <button role="radio" aria-checked="true">排队</button><button role="radio" aria-checked="false">插话</button>
+      </div>`
+    : "";
+  const sendButton = hasText
+    ? `<button class="wa-send-button" aria-label="排队"><svg width="16" height="16"></svg></button>`
+    : `<button class="wa-send-button is-reserved" aria-label="排队" aria-hidden="true" tabindex="-1" disabled><svg width="16" height="16"></svg></button>`;
+  return `
+  <main class="wa-root wa-extension-shell is-chat">
+    <section class="wa-chat-shell is-sidepanel">
+      <form class="wa-composer" data-task-state="running">
+        <div class="wa-composer-card">
+          <div class="wa-composer-input-wrap"><textarea id="sidepanel-box" rows="1">${hasText ? "补充一句" : ""}</textarea></div>
+          <div class="wa-composer-toolbar">
+            <fieldset class="wa-composer-actions">
+              <label class="wa-icon-button wa-attach-button"><svg width="16" height="16"></svg></label>
+              <button class="wa-deep-research-toggle"><svg width="15" height="15"></svg><span class="wa-r9-tool-label">深度调研</span></button>
+            </fieldset>
+            <div class="wa-composer-permission is-running"><div class="wa-permission-control">
+              <button class="wa-more-button"><svg width="16" height="16"></svg><span class="wa-r9-permission-label">权限</span></button>
+            </div></div>
+            <div class="wa-composer-toolbar-spacer" aria-hidden="true"></div>
+            ${queueMode}
+            <button class="wa-composer-stop" aria-label="停止任务"><span></span></button>
+            ${sendButton}
+          </div>
+        </div>
+      </form>
+    </section>
+  </main>`;
+}
 
 describe("composer narrow layout (source CSS, real Chromium)", () => {
   let browser: Browser | undefined;
@@ -119,4 +158,80 @@ describe("composer narrow layout (source CSS, real Chromium)", () => {
       }
     });
   }
+});
+
+describe("sidepanel running composer controls (source CSS, real Chromium)", () => {
+  let browser: Browser | undefined;
+
+  beforeAll(async () => {
+    browser = await chromium.launch({
+      executablePath: chromium.executablePath(),
+      args: ["--no-sandbox"],
+    });
+  });
+
+  afterAll(async () => {
+    await browser?.close();
+  });
+
+  for (const width of [280, 320, 360, 400]) {
+    it(`keeps the queue, stop, and send controls inside the sidepanel at ${width}px`, async () => {
+      if (!browser) throw new Error("chromium did not start");
+      const page = await browser.newPage({ viewport: { width, height: 820 } });
+      try {
+        await page.setContent(
+          `<html><head><style>${loadSidepanelStylesheet()}</style></head><body style="margin:0">${runningSidePanelMarkup(true)}</body></html>`,
+        );
+        const bounds = await page.evaluate(() => {
+          const pick = (selector: string) => document.querySelector(selector) as HTMLElement;
+          const box = (element: HTMLElement) => {
+            const rect = element.getBoundingClientRect();
+            return { left: rect.left, right: rect.right };
+          };
+          const toolbar = pick(".wa-composer-toolbar");
+          const card = pick(".wa-composer-card");
+          return {
+            viewportWidth: innerWidth,
+            documentWidth: document.documentElement.scrollWidth,
+            toolbarWidth: toolbar.clientWidth,
+            toolbarScrollWidth: toolbar.scrollWidth,
+            card: box(card),
+            queue: box(pick(".wa-r11-queue-mode")),
+            stop: box(pick(".wa-composer-stop")),
+            send: box(pick(".wa-send-button")),
+          };
+        });
+
+        expect(bounds.documentWidth).toBeLessThanOrEqual(bounds.viewportWidth);
+        expect(bounds.toolbarScrollWidth).toBeLessThanOrEqual(bounds.toolbarWidth + 1);
+        for (const control of [bounds.queue, bounds.stop, bounds.send]) {
+          expect(control.left).toBeGreaterThanOrEqual(bounds.card.left);
+          expect(control.right).toBeLessThanOrEqual(bounds.card.right);
+        }
+      } finally {
+        await page.close();
+      }
+    });
+  }
+
+  it("keeps the stop control anchored when the first draft character reveals send controls", async () => {
+    if (!browser) throw new Error("chromium did not start");
+    const page = await browser.newPage({ viewport: { width: 360, height: 820 } });
+    try {
+      const stopLeft = async (hasText: boolean) => {
+        await page.setContent(
+          `<html><head><style>${loadSidepanelStylesheet()}</style></head><body style="margin:0">${runningSidePanelMarkup(hasText)}</body></html>`,
+        );
+        return page
+          .locator(".wa-composer-stop")
+          .evaluate((button) => button.getBoundingClientRect().left);
+      };
+
+      const emptyStopLeft = await stopLeft(false);
+      const draftStopLeft = await stopLeft(true);
+      expect(draftStopLeft).toBeCloseTo(emptyStopLeft, 0);
+    } finally {
+      await page.close();
+    }
+  });
 });

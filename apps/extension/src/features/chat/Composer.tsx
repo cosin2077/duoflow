@@ -149,6 +149,11 @@ function ComposerSession({
   const sendLabel = active ? (steerMode ? "插话" : "排队") : "发送指令";
   const stopVisible =
     onStop !== undefined && (running || autoSteering || taskState === "approval" || stopping);
+  const sendButtonVisible = !locked && (!active || hasText || autoSteering);
+  // Keep the send slot reserved during an empty sidepanel run so typing the first character
+  // reveals the control without moving the adjacent stop button.
+  const reserveSidepanelSendButton =
+    variant === "sidepanel" && running && !hasText && !locked && !disabled;
   // WA-023: an empty send does nothing, so it must not look actionable.
   const canSubmit = hasText || attachments.length > 0;
   // Only the text changes the required height; width changes are owned by the observer below.
@@ -635,12 +640,15 @@ function ComposerSession({
               )}
             </button>
           ) : null}
-          {!locked && (!active || hasText || autoSteering) ? (
+          {sendButtonVisible || reserveSidepanelSendButton ? (
             <button
-              className="wa-send-button"
+              className={`wa-send-button${reserveSidepanelSendButton ? " is-reserved" : ""}`}
               type="submit"
               aria-label={sendLabel}
+              aria-hidden={reserveSidepanelSendButton || undefined}
+              tabIndex={reserveSidepanelSendButton ? -1 : undefined}
               disabled={
+                reserveSidepanelSendButton ||
                 permissionSaving ||
                 disabled ||
                 pendingAttachments > 0 ||
