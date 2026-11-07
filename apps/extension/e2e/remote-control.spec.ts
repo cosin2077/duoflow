@@ -6,6 +6,8 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { expect, test } from "./fixtures/extension";
+import { reserveRegionAcceptanceRunner } from "./fixtures/region-runner";
+import { stopExtensionWorkerWithoutNavigating } from "./fixtures/worker-lifecycle";
 
 const SERVER_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../server");
 
@@ -93,10 +95,11 @@ async function startServer(
   return { child, origin, close };
 }
 
-test("executes an upstream Remote Control task through the unpacked extension", async ({
+test("recovers an upstream Remote Control task after the extension Worker restarts", async ({
   extension,
   providerServer,
 }) => {
+  test.setTimeout(120_000);
   const root = await mkdtemp(path.join(tmpdir(), "web-assist-remote-e2e-"));
   const token = "remote-e2e-token";
   const server = await startServer(root, token);
@@ -113,11 +116,25 @@ test("executes an upstream Remote Control task through the unpacked extension", 
     });
 
   try {
+    const checkRunner = await reserveRegionAcceptanceRunner(
+      extension,
+      "playwright-live-mv3-production",
+    );
+    await checkRunner();
     await extension.configureProvider(providerServer.primaryUrl);
+    await checkRunner();
     await extension.page.goto(`${providerServer.primaryUrl}/basic`);
+    await checkRunner();
     await expect(extension.page.getByRole("button", { name: "打开 Web Assist" })).toBeVisible();
     await extension.configureServer(`${origin}/web-assist`, token);
+    await checkRunner();
     await extension.enablePermissions(["remoteControl"]);
+    await checkRunner();
+    const agentSettings = await extension.rpc<{ agent: { resumeInterruptedRuns: boolean } }>(
+      "settings.get",
+      {},
+    );
+    expect(agentSettings.agent.resumeInterruptedRuns).toBe(false);
 
     await expect
       .poll(async () => {
@@ -127,8 +144,14 @@ test("executes an upstream Remote Control task through the unpacked extension", 
       })
       .toBeGreaterThan(0);
 
+    providerServer.agentResponder = ({ prompt }) =>
+      prompt === "REMOTE_RUN_WORKER_RECOVERY"
+        ? providerServer.requestCount(prompt) === 1
+          ? { hold: true, progress: "Remote task is waiting for Worker recovery" }
+          : { content: "Remote task recovered after Worker restart" }
+        : undefined;
     const created = await request("/remote-control/tasks", {
-      idempotencyKey: "remote-e2e-run",
+      idempotencyKey: "remote-e2e-worker-recovery",
       action: "agent.run",
       target: {
         clientId: "",
@@ -136,12 +159,15 @@ test("executes an upstream Remote Control task through the unpacked extension", 
         host: new URL(extension.page.url()).host,
         conversation: { mode: "new", id: "" },
       },
-      input: { text: "REMOTE_RUN", url: "" },
+      input: { text: "REMOTE_RUN_WORKER_RECOVERY", url: "" },
       expiresInMs: 60_000,
     });
     expect(created.status).toBe(201);
     const createdBody = (await created.json()) as { task: { taskId: string } };
 
+    await expect
+      .poll(() => providerServer.requestCount("REMOTE_RUN_WORKER_RECOVERY"), { timeout: 45_000 })
+      .toBe(1);
     await expect
       .poll(
         async () => {
@@ -151,14 +177,73 @@ test("executes an upstream Remote Control task through the unpacked extension", 
           const payload = (await response.json()) as { task?: { status?: string } };
           return payload.task?.status;
         },
-        { timeout: 30_000 },
+        { timeout: 15_000 },
+      )
+      .toBe("running");
+
+    const runsBeforeRestart = await extension.rpc<Array<{ id: string; status: string }>>(
+      "run.list",
+      {},
+    );
+    const activeRunsBeforeRestart = runsBeforeRestart.filter(({ status }) =>
+      ["running", "waiting_model", "waiting_tool"].includes(status),
+    );
+    expect(activeRunsBeforeRestart).toHaveLength(1);
+    const persistedRunId = activeRunsBeforeRestart[0]?.id;
+    expect(persistedRunId).toBeDefined();
+
+    await stopExtensionWorkerWithoutNavigating(extension);
+    await checkRunner();
+    await extension.rpc("settings.get", {});
+    try {
+      await expect
+        .poll(() => providerServer.requestCount("REMOTE_RUN_WORKER_RECOVERY"), {
+          timeout: 45_000,
+        })
+        .toBe(2);
+    } catch (error) {
+      const response = await request(
+        `/remote-control/tasks/${encodeURIComponent(createdBody.task.taskId)}`,
+      );
+      const payload = (await response.json()) as { task?: { status?: string } };
+      throw new Error(
+        `Remote task did not resume after Worker restart: ${JSON.stringify({
+          taskStatus: payload.task?.status,
+          providerRequests: providerServer.requestCount("REMOTE_RUN_WORKER_RECOVERY"),
+          runStatuses: await extension.runStatuses(),
+        })}`,
+        { cause: error },
+      );
+    }
+    await expect
+      .poll(
+        async () => {
+          const response = await request(
+            `/remote-control/tasks/${encodeURIComponent(createdBody.task.taskId)}`,
+          );
+          const payload = (await response.json()) as { task?: { status?: string } };
+          return payload.task?.status;
+        },
+        { timeout: 45_000 },
       )
       .toBe("completed");
-    await expect.poll(() => providerServer.requestCount("REMOTE_RUN")).toBeGreaterThan(0);
+    expect(providerServer.requestCount("REMOTE_RUN_WORKER_RECOVERY")).toBe(2);
+    const runsAfterRestart = await extension.rpc<Array<{ id: string; status: string }>>(
+      "run.list",
+      {},
+    );
+    expect(runsAfterRestart.map(({ id }) => id)).toEqual(runsBeforeRestart.map(({ id }) => id));
+    await expect(extension.rpc("run.get", { id: persistedRunId })).resolves.toMatchObject({
+      id: persistedRunId,
+      status: "completed",
+    });
     await expect
       .poll(() => extension.messages())
-      .toContainEqual(expect.objectContaining({ content: "E2E fixture ready" }));
+      .toContainEqual(
+        expect.objectContaining({ content: "Remote task recovered after Worker restart" }),
+      );
   } finally {
+    delete providerServer.agentResponder;
     await server.close();
     await rm(root, { recursive: true });
   }

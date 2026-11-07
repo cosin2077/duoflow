@@ -1,3 +1,4 @@
+import type { ServerSettings } from "@web-assist/contracts";
 import { describe, expect, it, vi } from "vitest";
 
 import {
@@ -52,6 +53,94 @@ describe("ServerClient", () => {
     await expect(
       new ServerClient({ fetch: fetcher }).json(settings, "/config/dump", {}, controller.signal),
     ).rejects.toBe(reason);
+  });
+
+  it("discards an in-flight response after the configured Server identity changes", async () => {
+    let current = settings;
+    let releaseResponse!: (value: ServerFetchResponse) => void;
+    let markRequestStarted!: () => void;
+    const requestStarted = new Promise<void>((resolve) => {
+      markRequestStarted = resolve;
+    });
+    const fetcher = vi.fn<ServerFetcher>(() => {
+      markRequestStarted();
+      return new Promise((resolve) => {
+        releaseResponse = resolve;
+      });
+    });
+    const identity = (value: ServerSettings) =>
+      JSON.stringify([value.url, value.authMode, value.username, value.password, value.token]);
+    const client = new ServerClient({
+      fetch: fetcher,
+      isCurrentSettings: (captured) => identity(captured) === identity(current),
+    });
+    const pending = client.json(settings, "/fs/read", { path: "notes.txt" });
+    await requestStarted;
+    current = { ...settings, url: "https://next-server.example" };
+    const staleResponse = response({ ok: true, content: "from previous Server" });
+    const readBody = vi.spyOn(staleResponse, "json");
+
+    releaseResponse(staleResponse);
+
+    await expect(pending).rejects.toThrow("Server connection changed; retry");
+    expect(readBody).not.toHaveBeenCalled();
+  });
+
+  it("preserves an external abort that arrives while a timed-out response body is cancelled", async () => {
+    vi.useFakeTimers();
+    try {
+      const controller = new AbortController();
+      const reason = new DOMException("cancelled by user", "AbortError");
+      let releaseCancel!: () => void;
+      let markCancelStarted!: () => void;
+      let requestSignal: AbortSignal | undefined;
+      const cancelStarted = new Promise<void>((resolve) => {
+        markCancelStarted = resolve;
+      });
+      const cancelPending = new Promise<void>((resolve) => {
+        releaseCancel = resolve;
+      });
+      const value = {
+        ok: true,
+        status: 200,
+        headers: new Headers(),
+        body: {
+          cancel: vi.fn(() => {
+            markCancelStarted();
+            return cancelPending;
+          }),
+        },
+        json: vi.fn(
+          () =>
+            new Promise<unknown>((_resolve, reject) => {
+              requestSignal?.addEventListener("abort", () => reject(requestSignal?.reason), {
+                once: true,
+              });
+            }),
+        ),
+        arrayBuffer: async () => new ArrayBuffer(0),
+      };
+      const fetcher = vi.fn<ServerFetcher>(async (_input, init) => {
+        requestSignal = init?.signal ?? undefined;
+        return value;
+      });
+      const pending = new ServerClient({ fetch: fetcher, timeoutMs: 100 }).json(
+        settings,
+        "/fetch",
+        { url: "https://example.test" },
+        controller.signal,
+      );
+      const rejection = expect(pending).rejects.toBe(reason);
+
+      await vi.advanceTimersByTimeAsync(100);
+      await cancelStarted;
+      controller.abort(reason);
+      releaseCancel();
+
+      await rejection;
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("honors a per-request deadline without shortening subsequent requests", async () => {
@@ -382,7 +471,37 @@ describe("ServerClient", () => {
     ).rejects.toBe(reason);
   });
 
-  it("rejects a stale probe after a newer connection probe starts", async () => {
+  it("allows overlapping probes for the same Server connection", async () => {
+    const fetcher = vi.fn<ServerFetcher>(async (input) =>
+      String(input).endsWith("/health")
+        ? response({ ok: true, version: "0.12.0", capabilities: [] })
+        : response({ ok: true, tools: [] }),
+    );
+    const client = new ServerClient({ fetch: fetcher });
+
+    const [first, second] = await Promise.all([client.probe(settings), client.probe(settings)]);
+
+    expect(first.generation).toBeGreaterThan(0);
+    expect(second.generation).toBe(first.generation);
+  });
+
+  it("keeps the same Server connection generation after Worker reconstruction", async () => {
+    const fetcher = vi.fn<ServerFetcher>(async (input) =>
+      String(input).endsWith("/health")
+        ? response({ ok: true, version: "0.12.0", capabilities: [] })
+        : response({ ok: true, tools: [] }),
+    );
+    const client = new ServerClient({ fetch: fetcher });
+    const original = await client.probe(settings);
+    const changedSettings = { ...settings, token: "updated-token" };
+    const changed = await client.probe(changedSettings);
+    const restarted = await new ServerClient({ fetch: fetcher }).probe(changedSettings);
+
+    expect(changed.generation).not.toBe(original.generation);
+    expect(restarted.generation).toBe(changed.generation);
+  });
+
+  it("rejects an old probe after the configured Server connection changes", async () => {
     let releaseFirstHealth!: (value: ServerFetchResponse) => void;
     const firstHealth = new Promise<ServerFetchResponse>((resolve) => {
       releaseFirstHealth = resolve;
@@ -396,9 +515,9 @@ describe("ServerClient", () => {
     const client = new ServerClient({ fetch: fetcher });
 
     const staleProbe = client.probe(settings);
-    expect(fetcher).toHaveBeenCalledTimes(1);
-    const currentProbe = client.probe(settings);
-    await expect(currentProbe).resolves.toMatchObject({ generation: 2 });
+    await vi.waitFor(() => expect(fetcher).toHaveBeenCalledTimes(1));
+    const currentProbe = client.probe({ ...settings, url: "https://next-server.example" });
+    await expect(currentProbe).resolves.toMatchObject({ generation: expect.any(Number) });
 
     releaseFirstHealth(response({ ok: true, version: "0.12.0", capabilities: [] }));
     await expect(staleProbe).rejects.toThrow("Server connection changed; retry");

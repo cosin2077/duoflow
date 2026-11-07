@@ -207,6 +207,16 @@ export function normalizeServerUrl(value: string): string {
   return value.trim().replace(/\/+$/, "");
 }
 
+export function serverSettingsIdentity(settings: ServerSettings): string {
+  return JSON.stringify([
+    normalizeServerUrl(settings.url),
+    settings.authMode,
+    settings.username,
+    settings.password,
+    settings.token,
+  ]);
+}
+
 export function serverApiUrl(baseUrl: string, endpoint: string): string {
   const base = normalizeServerUrl(baseUrl);
   const route = endpoint.startsWith("/") ? endpoint : `/${endpoint}`;
