@@ -1,4 +1,4 @@
-import type { ServerSettings } from "@web-assist/contracts";
+import { canonicalSha256Digest, type ServerSettings } from "@web-assist/contracts";
 import { z } from "zod";
 
 import {
@@ -15,6 +15,7 @@ import {
   ServerToolRuntimeMetadataSchema,
   safeServerToolName,
   serverApiUrl,
+  serverSettingsIdentity,
 } from "./types";
 
 export interface ServerFetchResponse {
@@ -51,11 +52,14 @@ export function serverRequestHeaders(settings: ServerSettings, extra: HeadersIni
 export interface ServerClientOptions {
   fetch?: ServerFetcher;
   timeoutMs?: number;
+  isCurrentSettings?: (settings: ServerSettings) => boolean | Promise<boolean>;
 }
 
 export interface ServerRequestOptions {
   timeoutMs?: number;
 }
+
+export const SERVER_TTS_TIMEOUT_MS = 15_000;
 
 const ServerToolsPayloadSchema = z
   .object({
@@ -142,16 +146,28 @@ function isAbortError(error: unknown): boolean {
 export class ServerClient {
   private readonly fetcher: ServerFetcher;
   private readonly timeoutMs: number;
+  private readonly isCurrentSettings: ServerClientOptions["isCurrentSettings"];
   private generation = 0;
+  private requestedIdentity: string | undefined;
 
   constructor(options: ServerClientOptions = {}) {
     this.fetcher = options.fetch ?? ((input, init) => globalThis.fetch(input, init));
     this.timeoutMs = options.timeoutMs ?? 8_000;
+    this.isCurrentSettings = options.isCurrentSettings;
   }
 
   async probe(settings: ServerSettings, signal?: AbortSignal): Promise<ServerConnection> {
     signal?.throwIfAborted();
-    const generation = ++this.generation;
+    const identity = serverSettingsIdentity(settings);
+    this.requestedIdentity = identity;
+    const identityDigest = await canonicalSha256Digest(identity);
+    signal?.throwIfAborted();
+    if (this.requestedIdentity !== identity) throw new Error("Server connection changed; retry");
+    // Keep the connection generation stable for unchanged credentials across
+    // repeated probes and Worker restarts, while a changed Server invalidates
+    // responses already in flight.
+    const generation = Number.parseInt(identityDigest.slice(0, 13), 16) + 1;
+    this.generation = generation;
     const health = await this.health(settings, signal);
     let negotiation: ServerToolNegotiation;
     try {
@@ -164,7 +180,9 @@ export class ServerClient {
       negotiation = { tools: [], diagnostics: [diagnostic("request_failed")] };
     }
     signal?.throwIfAborted();
-    if (generation !== this.generation) throw new Error("Server connection changed; retry");
+    if (generation !== this.generation || this.requestedIdentity !== identity) {
+      throw new Error("Server connection changed; retry");
+    }
     return {
       settings,
       health,
@@ -295,6 +313,10 @@ export class ServerClient {
   ): Promise<T> {
     signal?.throwIfAborted();
     if (!settings.url.trim()) throw new Error("Server 地址未配置");
+    if (this.isCurrentSettings) {
+      await this.assertCurrentSettings(settings);
+      signal?.throwIfAborted();
+    }
     const timeoutMs = options.timeoutMs ?? this.timeoutMs;
     if (!Number.isFinite(timeoutMs) || timeoutMs < 1 || timeoutMs > 300_000) {
       throw new Error("Server 请求时限无效");
@@ -319,9 +341,17 @@ export class ServerClient {
         credentials: "omit",
       });
       controller.signal.throwIfAborted();
+      if (this.isCurrentSettings) {
+        await this.assertCurrentSettings(settings);
+        controller.signal.throwIfAborted();
+      }
       if (!response.ok) throw new ServerHttpError(response.status);
       const result = await consume(response);
       controller.signal.throwIfAborted();
+      if (this.isCurrentSettings) {
+        await this.assertCurrentSettings(settings);
+        controller.signal.throwIfAborted();
+      }
       return result;
     } catch (error) {
       await response?.body?.cancel().catch(() => undefined);
@@ -335,6 +365,12 @@ export class ServerClient {
     } finally {
       clearTimeout(timer);
       signal?.removeEventListener("abort", onAbort);
+    }
+  }
+
+  private async assertCurrentSettings(settings: ServerSettings): Promise<void> {
+    if (this.isCurrentSettings && !(await this.isCurrentSettings(settings))) {
+      throw new Error("Server connection changed; retry");
     }
   }
 }

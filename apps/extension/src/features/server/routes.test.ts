@@ -126,6 +126,8 @@ describe("Server routes", () => {
       expect.objectContaining({ url: "https://server.example" }),
       "/tts/edge",
       { text: "你好", voice: "Edge", rate: 180 },
+      undefined,
+      { timeoutMs: 15_000 },
     );
   });
 

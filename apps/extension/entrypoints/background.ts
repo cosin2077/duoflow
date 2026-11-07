@@ -235,6 +235,7 @@ import { DynamicWebSearch } from "../src/features/search/web-search";
 import { requireServerCapabilities, ServerClient } from "../src/features/server/client";
 import { createMagnetIndexFetcher } from "../src/features/server/magnet-fetch";
 import { registerServerRoutes } from "../src/features/server/routes";
+import { serverSettingsIdentity } from "../src/features/server/types";
 import { isTrustedExtensionPage } from "../src/features/settings/access";
 import { loadActiveSettingsContext } from "../src/features/settings/active-context";
 import {
@@ -646,7 +647,11 @@ export default defineBackground(() => {
     chrome.storage.local,
     chrome.storage.session,
   );
-  const server = new ServerClient();
+  const server = new ServerClient({
+    isCurrentSettings: async (captured) =>
+      serverSettingsIdentity(captured) ===
+      serverSettingsIdentity((await settings.getSnapshot()).services.server),
+  });
   const conversationVisibility = new ConversationVisibilityRegistry(chrome.storage.session);
   const appsConnections = new AppsConnectionStore({
     local: createChromeStorageArea(chrome.storage.local),
@@ -882,6 +887,77 @@ export default defineBackground(() => {
     void archiveAutoBackup?.schedule().catch(() => undefined);
   });
   const documents = new DocumentRegistry();
+  const recoverRegisteredDocument = async ({
+    tabId,
+    frameId,
+    chromeDocumentId,
+    url,
+  }: AgentDocumentRecoveryInput) => {
+    const requestId = RequestIdSchema.parse(createId("request"));
+    const response = RpcResponseSchema.safeParse(
+      await chrome.tabs.sendMessage(
+        tabId,
+        {
+          version: 1,
+          id: requestId,
+          method: "document.identity",
+          params: {},
+        },
+        {
+          frameId,
+          ...(chromeDocumentId === undefined ? {} : { documentId: chromeDocumentId }),
+        },
+      ),
+    );
+    if (!response.success || response.data.id !== requestId || !response.data.ok) {
+      return undefined;
+    }
+    const registration = DocumentRegistrationSchema.safeParse(response.data.value);
+    if (!registration.success) return undefined;
+    return registerContentDocument(
+      documents,
+      {
+        tabId,
+        frameId,
+        ...(chromeDocumentId === undefined ? {} : { chromeDocumentId }),
+        ...(url === undefined ? {} : { url }),
+      },
+      registration.data,
+    );
+  };
+  const recoverOpenDocuments = async () => {
+    const tabs = await chrome.tabs.query({});
+    await Promise.all(
+      tabs.flatMap(({ id }) =>
+        id === undefined
+          ? []
+          : [
+              (async () => {
+                try {
+                  const frame = await chrome.webNavigation.getFrame({ tabId: id, frameId: 0 });
+                  if (
+                    frame === null ||
+                    frame === undefined ||
+                    !["http:", "https:"].includes(new URL(frame.url).protocol)
+                  ) {
+                    return;
+                  }
+                  await recoverRegisteredDocument({
+                    tabId: id,
+                    frameId: 0,
+                    ...(frame.documentId === undefined
+                      ? {}
+                      : { chromeDocumentId: frame.documentId }),
+                    url: frame.url,
+                  });
+                } catch {
+                  // Tabs without an available content script are not registered endpoints.
+                }
+              })(),
+            ],
+      ),
+    );
+  };
   const notifyPageAnnotationChange = (pageUrl: string, originDocumentId?: string) =>
     notifyAnnotationChange(
       pageUrl,
@@ -988,6 +1064,7 @@ export default defineBackground(() => {
   remoteControlCoordinator = new RemoteControlCoordinator({
     database,
     documents,
+    recoverDocuments: recoverOpenDocuments,
     extensionId: chrome.runtime.id,
     clientIdStorage: chrome.storage.local,
     loadSettings: () => settings.getSnapshot(),
@@ -2818,44 +2895,6 @@ export default defineBackground(() => {
     )
     .catch((error: unknown) => reportBackgroundFailure("runtime-lifecycle-connect", error));
   void runtimeStartup.ensureReady().catch(() => undefined);
-  const recoverRegisteredDocument = async ({
-    tabId,
-    frameId,
-    chromeDocumentId,
-    url,
-  }: AgentDocumentRecoveryInput) => {
-    const requestId = RequestIdSchema.parse(createId("request"));
-    const response = RpcResponseSchema.safeParse(
-      await chrome.tabs.sendMessage(
-        tabId,
-        {
-          version: 1,
-          id: requestId,
-          method: "document.identity",
-          params: {},
-        },
-        {
-          frameId,
-          ...(chromeDocumentId === undefined ? {} : { documentId: chromeDocumentId }),
-        },
-      ),
-    );
-    if (!response.success || response.data.id !== requestId || !response.data.ok) {
-      return undefined;
-    }
-    const registration = DocumentRegistrationSchema.safeParse(response.data.value);
-    if (!registration.success) return undefined;
-    return registerContentDocument(
-      documents,
-      {
-        tabId,
-        frameId,
-        ...(chromeDocumentId === undefined ? {} : { chromeDocumentId }),
-        ...(url === undefined ? {} : { url }),
-      },
-      registration.data,
-    );
-  };
   const emitDocumentReady = async (binding: DocumentBinding, source: string) => {
     const agent = await workflow;
     const latest = await agent.findLatestForTab(binding.tabId);

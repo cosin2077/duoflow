@@ -11,6 +11,7 @@ interface RecoveryDependencies {
   refreshAcceptance(task: RemoteTask): Promise<void>;
   getRunForTask(record: StoredRemoteTask): Promise<Pick<AgentRun, "id" | "status"> | undefined>;
   resumeTask(record: StoredRemoteTask, task: RemoteTask): Promise<void>;
+  recoverActiveRun(runId: AgentRun["id"]): Promise<void>;
   reportTerminal(
     taskId: string,
     status: RemoteTerminalStatus,
@@ -67,6 +68,15 @@ export async function recoverRemoteControlState(
             await dependencies.reportTerminal(recovered.taskId, status, {});
           } else if (run.status === "created") {
             await dependencies.resumeTask(record, recovered);
+          } else if (
+            run.status === "running" ||
+            run.status === "waiting_model" ||
+            run.status === "waiting_tool"
+          ) {
+            // Remote tasks have an explicit Server-side owner and must recover even when
+            // the user's ordinary interrupted-run auto-resume preference is disabled.
+            // The workflow applies its normal replay/uncertain policy to any active tool.
+            await dependencies.recoverActiveRun(run.id);
           }
           return;
         }
