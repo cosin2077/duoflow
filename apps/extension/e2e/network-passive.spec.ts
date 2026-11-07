@@ -1,5 +1,15 @@
 import { expect, test } from "./fixtures/extension";
+import { reserveRegionAcceptanceRunner } from "./fixtures/region-runner";
 import { stopExtensionWorkerWithoutNavigating } from "./fixtures/worker-lifecycle";
+
+const acceptanceBackend = process.env.WEB_ASSIST_E2E_EXTENSION_PATH?.endsWith("chrome-mv3-dev")
+  ? "playwright-live-wxt-dev"
+  : "playwright-live-wxt-production";
+
+test.beforeEach(async ({ extension }) => {
+  const check = await reserveRegionAcceptanceRunner(extension, acceptanceBackend);
+  await check();
+});
 
 for (const field of ["method", "headers", "body", "inherited"] as const) {
   test(`preserves actual native fetch consumption and HTTP with ${field} options`, async ({

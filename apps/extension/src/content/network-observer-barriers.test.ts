@@ -311,4 +311,50 @@ describe("network read/clear world barriers", () => {
       h.dispose();
     }
   });
+  it("rejects observations and ready messages with an empty origin", async () => {
+    vi.spyOn(performance, "getEntriesByType").mockReturnValue([]);
+    const posted: Message[] = [];
+    const target = Object.assign(new EventTarget(), {
+      location: { href: "https://fixture.test/page", origin: "https://fixture.test" },
+      fetch: vi.fn<typeof fetch>(async () => new Response("fixture response")),
+      postMessage(message: Message) {
+        posted.push(message);
+      },
+    });
+    const observer = new NetworkObserver(performance, target as unknown as Window, document);
+    const hook = installPageNetworkObserver(target as unknown as Window);
+    try {
+      target.dispatchEvent(
+        new MessageEvent("message", {
+          source: null,
+          origin: "",
+          data: observation(1, "forged-empty-origin"),
+        }),
+      );
+      expect(observer.snapshot().entries).toHaveLength(0);
+
+      await target.fetch("https://fixture.test/queued-before-ready");
+      await Promise.resolve();
+      target.dispatchEvent(
+        new MessageEvent("message", {
+          source: null,
+          origin: "",
+          data: { channel: PAGE_OBSERVER_CHANNEL, direction: "ready" },
+        }),
+      );
+      expect(posted.filter(({ direction }) => direction === "observation")).toHaveLength(0);
+
+      target.dispatchEvent(
+        new MessageEvent("message", {
+          source: target as unknown as MessageEventSource,
+          origin: target.location.origin,
+          data: { channel: PAGE_OBSERVER_CHANNEL, direction: "ready" },
+        }),
+      );
+      expect(posted.some(({ direction }) => direction === "observation")).toBe(true);
+    } finally {
+      observer.dispose();
+      hook.dispose();
+    }
+  });
 });
