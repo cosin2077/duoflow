@@ -216,8 +216,8 @@ Native Dispatcher按surface隔离工具，研究模式在fullAccess前执行工�
 | Extension定向单测 | 20个文件628/628通过，覆盖Dispatcher/research gate、grant并发与失败关闭、参数恢复、审批UI、FileSystem预算、工作流恢复与结果投影；新增断言锁定预算耗尽时已保存create_file回执仍为成功 |
 | agent-core定向单测 | `run-agent.test.ts`与`tool-output.test.ts`共2个文件88/88通过 |
 | 类型与lint | Extension typecheck通过；本区16个TS/TSX改动文件Biome无错误，3个既有warning和2条信息提示；`git diff --check`通过 |
-| Production MV3 build | hotfix buildId=`b900342545873743`，bundleHash=`b9003425458737436ece89000b6789af0b44669f5ee5301405d3b4cf60af44ba`；`sourceCommit=5654afb39d3ce86f7ecc8b3c0214119c679b47d8`，`sourceDirty=true` |
-| Production MV3 E2E | `pnpm --filter @web-assist/extension exec playwright test e2e/tool-execution-boundary.spec.ts`，隔离临时profile和本地Provider fixture，3/3通过：research越界写入拒绝、大结果跨Worker重载按fileRef读回、重复Enter不批准。runner已释放，临时profile已自动清理 |
+| Production MV3 build | 合并后buildId=`b1f24d7b5fff286a`，bundleHash=`b1f24d7b5fff286a5e61f9658ec91dff4721e6becc5000f67d2dd7ee52cb2af4`；`sourceCommit=a108461dc9cda43b9e55890d7a4ed26e7ace0326`，`sourceDirty=true` |
+| Production MV3 E2E | 合并后从`.output/chrome-mv3`加载扩展，`playwright test e2e/tool-execution-boundary.spec.ts`在隔离临时profile和本地Provider fixture下3/3通过：research越界写入拒绝、大结果跨Worker重载按fileRef读回、重复Enter不批准。runner已释放，临时profile已自动清理 |
 | 独立复核 | Claude/aigate初审指出两项P3，已修复；第二轮指出已保存create_file回执在预算耗尽时被误标失败，已修复；第三轮指出保存失败+预算耗尽缺少断言及alignment 7项状态过期，现已补断言并同步账本。第四轮确认四项检查点通过、无新问题；未运行测试/浏览器，运行证据由主线程取得 |
 | 外部边界 | 未使用真实账号、真实Provider或生产网络；headless MV3 fixture不证明真实登录态、系统级通知或所有页面权限配置 |
 
