@@ -831,7 +831,7 @@ describe("bounded ordinary tool results", () => {
     expect(stored.content).toBe(JSON.stringify(JSON.parse(largeObservation)));
   });
 
-  it("keeps the durable fileRef when the shared round budget cannot carry a preview", async () => {
+  it("keeps a successful durable fileRef when the shared round budget cannot carry a preview", async () => {
     const { db, artifacts } = setup();
     const fileSystem = new FileSystemService(db);
     const budget = { remaining: 64, consumed: 0 };
@@ -849,14 +849,15 @@ describe("bounded ordinary tool results", () => {
     const receipt = JSON.parse(result.observation);
 
     expect(receipt).toMatchObject({
-      ok: false,
-      code: "file_projection_budget_exceeded",
+      ok: true,
       resultType: "file",
       saved: true,
       fileRef: expect.any(String),
       preview: "",
-      retryRecommended: false,
+      projectionBudgetExceeded: true,
     });
+    expect(receipt.code).toBeUndefined();
+    expect(receipt.retryRecommended).toBeUndefined();
     expect(budget.remaining).toBe(0);
     expect(budget.consumed).toBe(64);
   });
@@ -915,6 +916,47 @@ describe("bounded ordinary tool results", () => {
     expect(result.observation).not.toContain("x".repeat(1_000));
   });
 
+  it("preserves a saved file result when the shared round budget cannot carry its projection", async () => {
+    const { artifacts } = setup();
+    const budget = { remaining: 0, consumed: 8_000 };
+    const observation = JSON.stringify({
+      ok: true,
+      resultType: "file",
+      filename: "report.json",
+      fileRef: "file_ref_saved_result",
+      path: "reports/report.json",
+      revision: "revision_saved_result",
+      contentType: "application/json",
+      bytes: 20_000,
+      saved: true,
+      content: "x".repeat(20_000),
+      preview: "x".repeat(1_000),
+    });
+    const result = await createToolResultNormalizer({ artifacts, fetch })(
+      { observation },
+      {
+        ...context,
+        toolName: "create_file",
+        fileReadBudgetState: budget,
+      },
+    );
+    const projected = JSON.parse(result.observation);
+
+    expect(projected).toMatchObject({
+      ok: true,
+      resultType: "file",
+      saved: true,
+      fileRef: "file_ref_saved_result",
+      preview: "",
+      previewTruncated: true,
+      projectionBudgetExceeded: true,
+      projectionAvailableTokens: 0,
+    });
+    expect(projected.code).toBeUndefined();
+    expect(projected.retryRecommended).toBeUndefined();
+    expect(budget).toEqual({ remaining: 0, consumed: 8_000 });
+  });
+
   it("keeps a bounded saved:false receipt when automatic externalization fails", async () => {
     const { artifacts } = setup();
     const fileSystem = {
@@ -922,6 +964,7 @@ describe("bounded ordinary tool results", () => {
         throw new Error("synthetic storage failure".repeat(500));
       }),
     } as unknown as FileSystemService;
+    const budget = { remaining: 64, consumed: 0 };
     const observation = JSON.stringify({ ok: true, content: "x".repeat(12_000) });
 
     const result = await createToolResultNormalizer({ artifacts, fileSystem, fetch })(
@@ -932,12 +975,23 @@ describe("bounded ordinary tool results", () => {
         parentRunId: "run-result-failure",
         toolCallId: "provider-call-failure",
         toolName: "var_load",
+        fileReadBudgetState: budget,
       },
     );
     const receipt = JSON.parse(result.observation);
 
-    expect(receipt).toMatchObject({ resultType: "file", saved: false, previewTruncated: true });
+    expect(receipt).toMatchObject({
+      ok: false,
+      code: "file_projection_budget_exceeded",
+      resultType: "file",
+      saved: false,
+      previewTruncated: true,
+      projectionBudgetExceeded: true,
+      projectionAvailableTokens: 64,
+      retryRecommended: false,
+    });
     expect(receipt.storageError).toHaveLength(512);
+    expect(budget).toEqual({ remaining: 0, consumed: 64 });
     expect(result.observation.length).toBeLessThan(5_000);
     expect(result.observation).not.toContain("x".repeat(2_000));
   });
