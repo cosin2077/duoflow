@@ -63,12 +63,7 @@ test("manages old text and new Memory through real approvals, reload and active 
     if (step === 11) return command({ action: "delete", scope: "global", contains: "fresh" });
     return { content: "记忆管理完成" };
   };
-  const sidepanel = await extension.openExtensionPage("sidepanel.html");
   try {
-    await sidepanel
-      .getByRole("navigation", { name: "Web Assist 导航" })
-      .getByRole("button", { name: "任务" })
-      .click();
     await extension.page.goto(`${providerServer.primaryUrl}/basic`);
     await extension.page.getByRole("button", { name: "打开 Web Assist" }).click();
     await extension.page
@@ -76,7 +71,7 @@ test("manages old text and new Memory through real approvals, reload and active 
       .fill("MEMORY_MANAGEMENT");
     await extension.page.getByRole("button", { name: "发送指令" }).click();
     for (let approval = 0; approval < 8; approval++) {
-      const approve = sidepanel.getByRole("button", { name: "批准并继续" });
+      const approve = extension.page.getByRole("button", { name: "批准并继续" });
       await expect(approve, `approval ${approval}`)
         .toBeVisible()
         .catch((error) => {
@@ -120,7 +115,6 @@ test("manages old text and new Memory through real approvals, reload and active 
     }
   } finally {
     delete providerServer.agentResponder;
-    await sidepanel.close();
   }
 });
 
@@ -148,7 +142,9 @@ test("stale Memory drafts cannot revive another page's newer body and index", as
     const before = (await extension.rpc<SettingsSnapshot>("settings.get", {})).extensions;
     await stale.fill("stale memory draft");
     await older.getByRole("textbox", { name: "全局用户指令" }).focus();
-    await expect(older.getByRole("status").filter({ hasText: "保存失败" })).toBeVisible();
+    await expect(
+      older.getByRole("status").filter({ hasText: "记忆已被其他页面修改，请重新读取后保存" }),
+    ).toBeVisible();
     const after = (await extension.rpc<SettingsSnapshot>("settings.get", {})).extensions;
     expect(after.globalMemory).toBe(before.globalMemory);
     expect(after.globalMemoryRecords).toEqual(before.globalMemoryRecords);
@@ -198,19 +194,14 @@ test("excludes a disabled indexed Memory body from the next run after reload", a
     });
     return { content: "上下文检查完成" };
   };
-  const sidepanel = await extension.openExtensionPage("sidepanel.html");
   try {
-    await sidepanel
-      .getByRole("navigation", { name: "Web Assist 导航" })
-      .getByRole("button", { name: "任务" })
-      .click();
     await extension.page.goto(`${providerServer.primaryUrl}/basic`);
     await extension.page.getByRole("button", { name: "打开 Web Assist" }).click();
     await extension.page
       .getByRole("combobox", { name: "给 Agent 的指令" })
       .fill("MEMORY_DISABLE_FOR_NEXT_RUN");
     await extension.page.getByRole("button", { name: "发送指令" }).click();
-    await sidepanel.getByRole("button", { name: "批准并继续" }).click();
+    await extension.page.getByRole("button", { name: "批准并继续" }).click();
     await expect(extension.page.getByText("记忆已停用", { exact: true })).toBeVisible();
     await extension.page.reload();
     await extension.page.getByRole("button", { name: "打开 Web Assist" }).click();
@@ -224,6 +215,5 @@ test("excludes a disabled indexed Memory body from the next run after reload", a
     expect(JSON.stringify(memoryContext)).not.toContain(row.id);
   } finally {
     delete providerServer.agentResponder;
-    await sidepanel.close();
   }
 });

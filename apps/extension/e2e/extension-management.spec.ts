@@ -33,24 +33,41 @@ test("isolates Tools, guides and Prompt through real approvals, reload and prote
   const receipts: Record<string, unknown>[] = [];
   providerServer.agentResponder = ({ prompt, messages }) => {
     if (prompt !== "MANAGEMENT_DOMAINS") return undefined;
-    const responses = messages
-      .filter((message) => message.role === "tool")
-      .map((message) => {
+    const toolMessages = messages.filter((message) => message.role === "tool");
+    const rawResponses = toolMessages.map((message) => {
+      try {
+        return JSON.parse(String(message.content)) as Record<string, unknown>;
+      } catch {
+        return {};
+      }
+    });
+    const responses = rawResponses.map((value) => {
+      if (value.__wa_message && typeof value.payload === "string") {
         try {
-          return JSON.parse(String(message.content));
+          return JSON.parse(value.payload) as Record<string, unknown>;
         } catch {
           return {};
         }
-      });
+      }
+      return value;
+    });
     const step = responses.length;
-    if (responses.length > 0) receipts.splice(0, receipts.length, ...responses);
+    if (rawResponses.length > 0) receipts.splice(0, receipts.length, ...rawResponses);
     if (step === 0)
       return {
         name: "manage_tools",
         args: { action: "get", scope: "global", name: "fixture_tool", view: "source" },
       };
     const tool = responses[0];
-    if (step === 1)
+    if (step === 1) {
+      if (
+        !tool ||
+        typeof tool.version !== "number" ||
+        typeof tool.revision !== "string" ||
+        typeof tool.sourceEditToken !== "string" ||
+        typeof tool.implementation !== "string"
+      )
+        return { error: "Tool source result is incomplete" };
       return {
         name: "manage_tools",
         args: {
@@ -63,6 +80,7 @@ test("isolates Tools, guides and Prompt through real approvals, reload and prote
           changes: { implementation: tool.implementation.replace("args.value", "args.value + 1") },
         },
       };
+    }
     if (step === 2)
       return {
         name: "manage_skills",
@@ -82,24 +100,23 @@ test("isolates Tools, guides and Prompt through real approvals, reload and prote
         args: { action: "get", scope: "global", name: "fixture_guide" },
       };
     if (step === 4) return { name: "manage_system_prompt", args: { action: "get", scope: "site" } };
-    if (step === 5)
+    if (step === 5) {
+      const sitePrompt = responses[4];
+      if (!sitePrompt || typeof sitePrompt.version !== "string")
+        return { error: "Site Prompt version is missing" };
       return {
         name: "manage_system_prompt",
         args: {
           action: "update",
           scope: "site",
           content: "new site instructions",
-          expectedVersion: responses[4].version,
+          expectedVersion: sitePrompt.version,
         },
       };
+    }
     return { content: "三分区管理完成" };
   };
-  const sidepanel = await extension.openExtensionPage("sidepanel.html");
   try {
-    await sidepanel
-      .getByRole("navigation", { name: "Web Assist 导航" })
-      .getByRole("button", { name: "任务" })
-      .click();
     await extension.page.goto(`${providerServer.primaryUrl}/basic`);
     await extension.page.getByRole("button", { name: "打开 Web Assist" }).click();
     await extension.page
@@ -107,7 +124,7 @@ test("isolates Tools, guides and Prompt through real approvals, reload and prote
       .fill("MANAGEMENT_DOMAINS");
     await extension.page.getByRole("button", { name: "发送指令" }).click();
     for (let approval = 0; approval < 3; approval++) {
-      const approve = sidepanel.getByRole("button", { name: "批准并继续" });
+      const approve = extension.page.getByRole("button", { name: "批准并继续" });
       await expect(
         approve,
         `approval ${approval}, receipts ${JSON.stringify(receipts)}`,
@@ -141,7 +158,8 @@ test("isolates Tools, guides and Prompt through real approvals, reload and prote
     const calls = await extension.toolCalls("manage_tools");
     expect(calls).toHaveLength(2);
     expect(JSON.stringify(calls)).not.toContain(secret);
-    const messages = await sidepanel.evaluate(async () => {
+    const storagePage = await extension.openExtensionPage("options.html");
+    const messages = await storagePage.evaluate(async () => {
       const database = await new Promise<IDBDatabase>((resolve, reject) => {
         const request = indexedDB.open("web-assist");
         request.onsuccess = () => resolve(request.result);
@@ -158,12 +176,12 @@ test("isolates Tools, guides and Prompt through real approvals, reload and prote
       }
     });
     expect(JSON.stringify(messages)).not.toContain(secret);
+    await storagePage.close();
     await extension.page.reload();
     await extension.page.getByRole("button", { name: "打开 Web Assist" }).click();
     await expect(extension.page.getByText("三分区管理完成", { exact: true })).toBeVisible();
   } finally {
     delete providerServer.agentResponder;
-    await sidepanel.close();
   }
 });
 

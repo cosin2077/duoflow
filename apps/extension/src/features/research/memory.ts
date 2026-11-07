@@ -182,41 +182,50 @@ export class MemoryService {
       active?: boolean;
     },
   ): Promise<MemoryEntry> {
-    const existing = await this.readScope(
-      input.scope,
-      input.scope === "site" ? input.site : undefined,
+    for (let attempt = 0; attempt < 3; attempt += 1) {
+      const existing = await this.readScope(
+        input.scope,
+        input.scope === "site" ? input.site : undefined,
+      );
+      const timestamp = Math.max(
+        this.now(),
+        existing.reduce((latest, entry) => Math.max(latest, entry.updatedAt + 1), 0),
+      );
+      const memory = MemoryEntrySchema.parse({
+        id: createId("memory"),
+        ...input,
+        title: options.title ?? input.content.split("\n", 1)[0]?.trim().slice(0, 100) ?? "",
+        active: options.active ?? true,
+        revision: 1,
+        createdAt: timestamp,
+        updatedAt: timestamp,
+      });
+      const duplicate = existing.find(
+        (candidate) => candidate.content.trim() === memory.content.trim(),
+      );
+      if (duplicate) return duplicate;
+      const next = [...existing, memory].sort(compareMemoryOrder);
+      const persisted = await this.compactIfNeeded(
+        next,
+        memory.scope,
+        memory.site,
+        options.signal,
+        options.pageUrl,
+        options.sessionId ?? createId("session"),
+      );
+      options.signal?.throwIfAborted();
+      await options.beforeWrite?.();
+      options.signal?.throwIfAborted();
+      if (
+        await this.persistScope(memory.scope, memory.site, existing, persisted, options.beforeWrite)
+      ) {
+        return persisted.find(({ id }) => id === memory.id) ?? memory;
+      }
+    }
+    throw domainError(
+      "REVISION_CONFLICT",
+      "Memory changed repeatedly during append; retry the write",
     );
-    const timestamp = Math.max(
-      this.now(),
-      existing.reduce((latest, entry) => Math.max(latest, entry.updatedAt + 1), 0),
-    );
-    const memory = MemoryEntrySchema.parse({
-      id: createId("memory"),
-      ...input,
-      title: options.title ?? input.content.split("\n", 1)[0]?.trim().slice(0, 100) ?? "",
-      active: options.active ?? true,
-      revision: 1,
-      createdAt: timestamp,
-      updatedAt: timestamp,
-    });
-    const duplicate = existing.find(
-      (candidate) => candidate.content.trim() === memory.content.trim(),
-    );
-    if (duplicate) return duplicate;
-    const next = [...existing, memory].sort(compareMemoryOrder);
-    const persisted = await this.compactIfNeeded(
-      next,
-      memory.scope,
-      memory.site,
-      options.signal,
-      options.pageUrl,
-      options.sessionId ?? createId("session"),
-    );
-    options.signal?.throwIfAborted();
-    await options.beforeWrite?.();
-    options.signal?.throwIfAborted();
-    await this.persistScope(memory.scope, memory.site, existing, persisted, options.beforeWrite);
-    return persisted.find(({ id }) => id === memory.id) ?? memory;
   }
 
   async relevantTo(pageUrl: string): Promise<MemoryEntry[]> {
@@ -467,7 +476,9 @@ export class MemoryService {
         undefined,
         options.sessionId ?? createId("session"),
       );
-      await this.persistScope(parsed.scope, parsed.site, existing, persisted);
+      if (!(await this.persistScope(parsed.scope, parsed.site, existing, persisted))) {
+        throw domainError("REVISION_CONFLICT", "Memory changed while updating; retry the write");
+      }
       return persisted.find(({ id: entryId }) => entryId === id) ?? parsed;
     });
   }
@@ -593,17 +604,28 @@ export class MemoryService {
     previous: readonly MemoryEntry[],
     next: readonly MemoryEntry[],
     beforeWrite?: () => Promise<void>,
-  ): Promise<void> {
-    const nextIds = new Set(next.map(({ id }) => id));
+  ): Promise<boolean> {
+    let committed = false;
     await this.database.transaction("rw", this.database.memories, async () => {
+      const current = await this.readScope(scope, site);
+      if (
+        current.length !== previous.length ||
+        current.some((entry, index) => JSON.stringify(entry) !== JSON.stringify(previous[index]))
+      ) {
+        return;
+      }
+      const nextIds = new Set(next.map(({ id }) => id));
       const removed = previous.filter(({ id }) => !nextIds.has(id)).map(({ id }) => id);
       if (removed.length > 0) await this.database.memories.bulkDelete(removed);
       await this.database.memories.bulkPut(next.map((entry) => MemoryEntrySchema.parse(entry)));
       if (beforeWrite) await Dexie.waitFor(Dexie.ignoreTransaction(beforeWrite));
+      committed = true;
     });
+    if (!committed) return false;
     const total = contentSize(
       (await this.readScope(scope, site)).filter((entry) => entry.active !== false),
     );
     if (total > MEMORY_SCOPE_MAX_CHARS) throw new Error("Memory scope exceeded its storage budget");
+    return true;
   }
 }

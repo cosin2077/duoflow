@@ -38,7 +38,11 @@ function safeUrl(value: string, tag: string, attribute: string): boolean {
   if (!trimmed) return true;
   if (/^(?:javascript|vbscript):/iu.test(trimmed)) return false;
   if (/^data:/iu.test(trimmed)) {
-    return tag === "IMG" && attribute === "src" && /^data:image\//iu.test(trimmed);
+    return (
+      tag === "IMG" &&
+      attribute === "src" &&
+      /^data:image\/(?:avif|bmp|gif|jpe?g|png|tiff|webp)(?:;|,)/iu.test(trimmed)
+    );
   }
   return !/^[a-z][a-z\d+.-]*:/iu.test(trimmed) || /^https?:/iu.test(trimmed);
 }

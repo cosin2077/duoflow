@@ -4,13 +4,13 @@
 
 本轮将首屏模板、面板透明度、Mini HUD 位置及展开状态、未知模型上下文默认值、主 Agent 自动执行授权、输入事件隔离、空会话复用、会话标题兜底对齐到 0.83.0。首轮响应后可并行命名，工具仍运行时也能发布标题；标题提交不覆盖用户手动命名，停止后不接受迟到结果。页面内 Ctrl/Cmd 编辑组合键与粘贴不会进入宿主页监听，文件粘贴仍走附件流程；显式新建会话会复用同标签页真正为空的草稿。标注悬停关闭延迟及详情卡动效已更新。原生页面和侧栏仍共享扩展自己的会话、权限和存储机制，扩展专有能力继续遵守原有权限边界。
 
-差分验证包括定向自动化测试，以及在隔离 Chromium 中加载扩展实测模板、透明度、Mini HUD 的保存、刷新、跨标签同步与拖动，并按真实键盘事件确认宿主页收不到面板内 Ctrl/Cmd+字符编辑快捷键。空会话复用由工作流测试覆盖可复用与草稿非空两种分支。可复验入口为 `apps/extension/e2e/alignment-0830.spec.ts`；这些验证不覆盖所有上游功能。按当前源码账本，92 个区域中Client 31 unreviewed + 9 mapped = **40个未完成**，Server Logo另有1个未完成，总计41。仍需逐区行为、异常恢复及必要的真实浏览器验收。账本的完整源码覆盖只表示已建立索引，并不表示所有行为已对齐。2026-11-06首批及[续批](validation/region-acceptance-continuation-20261106.md)已分别完成4区完整复核与磁力搜索区；dev E2E通过 `pnpm dev` 加载当前worktree的 `.output/chrome-mv3-dev`。剩余40个Client区域依序继续。
+差分验证包括定向自动化测试，以及在隔离 Chromium 中加载扩展实测模板、透明度、Mini HUD 的保存、刷新、跨标签同步与拖动，并按真实键盘事件确认宿主页收不到面板内 Ctrl/Cmd+字符编辑快捷键。空会话复用由工作流测试覆盖可复用与草稿非空两种分支。可复验入口为 `apps/extension/e2e/alignment-0830.spec.ts`；这些验证不覆盖所有上游功能。按当前源码账本，92 个区域中Client 30 unreviewed + 8 mapped = **38个未完成**，Server Logo另有1个未完成，总计39。仍需逐区行为、异常恢复及必要的真实浏览器验收。账本的完整源码覆盖只表示已建立索引，并不表示所有行为已对齐。2026-11-06首批及[续批](validation/region-acceptance-continuation-20261106.md)已分别完成4区完整复核与磁力搜索区；dev E2E通过 `pnpm dev` 加载当前worktree的 `.output/chrome-mv3-dev`。剩余38个Client区域依序继续。
 
 以下原有清单和历史验证记录最初基于 **515c4a42649967f8593019dbb00a8869ed46a34e（Client 0.81.0 / Server 0.23.0）**，其对应的环境、截图与验证结果均保留为历史证据，不代表当前 0.83.0 全量验收。
 
 ## 功能对齐总览（实现优先）
 
-这里回答“功能有没有、哪里仍缺实现”；下方源码账本回答“有没有完成整区验收”。**40个Client区域和1个Server区域待完整验收，不等于41个功能未实现。** 当前74个上游工具（71个直接defineTool，另3个为ask_user/render_ui/run_js）均有对应注册/配置入口，模型、页面Agent、会话、脚本、文件、备份、Apps、Server及Companion主体已实现；工具集合会按权限与组件配置裁剪。存在入口不代表所有参数和输出分支已对齐。
+这里回答“功能有没有、哪里仍缺实现”；下方源码账本回答“有没有完成整区验收”。**38个Client区域和1个Server区域待完整验收，不等于39个功能未实现。** 当前74个上游工具（71个直接defineTool，另3个为ask_user/render_ui/run_js）均有对应注册/配置入口，模型、页面Agent、会话、脚本、文件、备份、Apps、Server及Companion主体已实现；工具集合会按权限与组件配置裁剪。存在入口不代表所有参数和输出分支已对齐。
 
 ### 全部上游工具
 
@@ -174,7 +174,7 @@ Shadow DOM和原生document_start注入；不可变fileRef历史；研究锚点�
 | `page-events` | native-upgrade-verified | [operation-pointer.ts](../apps/extension/src/content/operation-pointer.ts)、[dom-actions.ts](../apps/extension/src/content/dom-actions.ts)、[executor.ts](../apps/extension/src/content/executor.ts)、[NavigationService](../apps/extension/src/features/supervisor/navigation.ts) | 点击祖先审批CAS、事件/取消/恢复行为与生产MV3 E2E已验收；SPA软导航和指针元数据边界见[验收记录](validation/region-acceptance-20261106.md) |
 | `selection-context` | native-upgrade-verified | [page-content.ts](../apps/extension/src/content/page-content.ts)、[annotation-v3.ts](../apps/extension/src/features/research/annotation-v3.ts)、[model-processing.ts](../apps/extension/src/features/agent/model-processing.ts)、[file-system.ts](../apps/extension/src/features/agent/file-system.ts) | 134个声明、行为断言与本地fixture验收已完成；JSON Schema边界与4项非阻塞P3见[验收记录](validation/region-acceptance-20261106.md) |
 | `network-dom-observer` | native-upgrade-verified | [network-observer.ts](../apps/extension/src/content/network-observer.ts)、[executor.ts](../apps/extension/src/content/executor.ts)、[research-tools.ts](../apps/extension/src/features/agent/research-tools.ts)、[native-http-observer.ts](../apps/extension/src/features/page-control/native-http-observer.ts)、[network-capture.content.ts](../apps/extension/entrypoints/network-capture.content.ts) | 14个声明、网络/DOM观察、脱敏、限额、清理和Worker恢复已验收；OAuth fragment与hash路由行为已直接验证，原生边界见[验收记录](validation/region-acceptance-20261106.md) |
-| `dom-edit-helpers` | unreviewed | [page-modifications.ts](../apps/extension/src/content/page-modifications.ts)、[memory-tools.ts](../apps/extension/src/features/agent/memory-tools.ts) | 完整行为/恢复/适用视觉 |
+| `dom-edit-helpers` | native-upgrade-verified | [page-modifications.ts](../apps/extension/src/content/page-modifications.ts)、[page-modification-tools.ts](../apps/extension/src/features/agent/page-modification-tools.ts)、[memory-tools.ts](../apps/extension/src/features/agent/memory-tools.ts)、[memory.ts](../apps/extension/src/features/research/memory.ts)、[extension-management-tools.ts](../apps/extension/src/features/agent/extension-management-tools.ts)、[script-tools.ts](../apps/extension/src/features/agent/script-tools.ts) | 49个声明覆盖确认/记忆/扩展与脚本管理/HTML与CSS；跨实例追加CAS与完整行为验收已完成，非阻塞差异见[验收记录](validation/region-acceptance-20261106.md) |
 | `structured-ui` | unreviewed | [page-modifications.ts](../apps/extension/src/content/page-modifications.ts)、[page-modification-tools.ts](../apps/extension/src/features/agent/page-modification-tools.ts) | 完整行为/恢复/适用视觉 |
 | `magnet-search` | native-upgrade-verified | [research-tools.ts](../apps/extension/src/features/agent/research-tools.ts) | dev目录真实扩展→真实Server HTTP/鉴权→安全网关→受控索引；固定上游差分、状态/截断/SSRF/取消/重试/恢复通过；公网索引不作SLA |
 | `console-capture` | native-upgrade-verified | [console-capture.content.ts](../apps/extension/entrypoints/console-capture.content.ts)、[page-console-capture.ts](../apps/extension/src/content/page-console-capture.ts) | 完整行为/恢复/适用视觉 |
