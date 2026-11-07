@@ -389,6 +389,8 @@ Native重复注册会报错且保留原执行器和目录顺序。Apps操作在�
 
 原生替代路径分开实现：registered page tool 的 `fetch.page` 直接调用页面原生 `window.fetch`；只有 `gmFetch/fetch.gm` 检查 `connectOrigins`，执行 signal 会通过 page bridge 取消调用。`manage_tools` 的 page runtime 对应上游 page helper 集合，并额外提供 `page`、`fetch.page/gm` 和 invocation signal；取消通过同一绑定 world 注入并等待确认，失败或两秒未确认会报告 `UNCERTAIN_SIDE_EFFECT`。特权 `manage_tools` 工具通过五分钟、绑定 Chrome document 的 grant 调用 Service Worker fetch，撤销 grant 会中止在途请求；`call_script` 有独立的脚本/网络权限 grant。没有提供贯穿这些执行域的通用 GM 兼容层。
 
+针对旧状态 `5f3bfef` 的只读复核曾报告两项页面工具取消问题：取消注入失败仍被当作已取消，以及执行结果可能在取消确认前返回。当前 `8567343` 已加入同 world 取消确认；注入失败或两秒未确认会返回不可重试的 `UNCERTAIN_SIDE_EFFECT`，执行先完成时也会等待取消确认后再决定结果。`user-scripts.test.ts` 覆盖迟到成功与注入失败，`runtime-tools.spec.ts` 覆盖停止后 fetch 中止及后续恢复。复核提到的 invocation signal 覆盖调用方 `options.signal` 与固定上游 page helper 的 `currentSignal || options.signal` 优先级一致，不构成迁移差异。
+
 发现的迁移差异：
 
 - **P1，特权工具上下文**：当前只暴露 `fetch` 与 `files.readBytes/stat`，缺少旧运行时的 `page`、`state`、`shared`、`progress`、`waitFor`、`log`、`files.save/writeStream/read` 等能力，依赖这些 helper 的工具需改写。
@@ -398,8 +400,9 @@ Native重复注册会报错且保留原执行器和目录顺序。Apps操作在�
 
 | 检查 | 结果 |
 | --- | --- |
-| 隔离 dev MV3 E2E | 原有 `runtime-tools.spec.ts` registered page tool、reload恢复和特权 broker 用例为3/3；本轮在 sourceCommit=`5f3bfef`、sourceDirty=true 的最新 dev build 上，停止取消/恢复用例另为1/1通过，使用本地 fixture 和临时 profile；页面工具审批从现行“更多对话操作 → 任务”菜单进入 |
-| 覆盖边界 | E2E 使用本地 provider fixture 和 Playwright 临时 profile；没有覆盖旧 GM 行为、`run_js` helper 兼容或整个 `network-layer`。`network-layer` 已完成映射，但保留已知差异、未升级为整区验收 |
+| Direct unit tests | 7个测试文件205/205通过，覆盖 page helper/origin/取消、特权broker grant/限制、call_script执行授权与结果、run_js User Scripts执行门及参数校验 |
+| 隔离 dev MV3 E2E | Playwright加载本worktree的`.output/chrome-mv3-dev`；测试启动时HEAD=`8567343`、工作树dirty。dev输出不含`build-info.json`，这记录的是启动时源码状态，不是产物内嵌的构建来源证明。`runtime-tools.spec.ts` 5/5、`callable-script.spec.ts` 6/6、`tool-validation.spec.ts` 6/6通过。首轮两次出现 `enableUserScripts()` 后MV3 wake handshake超时；相应单例与整文件重跑均通过，未放宽断言。使用本地fixture与Playwright临时profile，没有真实账号或公网服务 |
+| 覆盖边界 | E2E 覆盖 page tool normal/declared-origin/取消恢复、跨文档持久工具、特权broker、call_script 版本审批/嵌套工具/停止与超时、工具schema拒绝；没有覆盖 `run_js` 的上游 `runtime.fetch.gm/files/state/shared/progress/waitFor/log` 运行时。特权 custom tool helper 同样缺上游完整集合；这些差异仍记录在本区和相邻 `network-layer`，因此本区保持 `mapped` |
 
 ### network-layer 区域映射（2026-11-07）
 
