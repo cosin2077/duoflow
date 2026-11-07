@@ -182,6 +182,7 @@ Native结构化页面UI使用白名单DOM建树、500节点/20层限制、危险
 | 类型/lint | Extension typecheck通过；13个改动TS文件Biome无错误，保留两个既有`noNonNullAssertion`警告；`git diff --check`通过 |
 | 当前开发版E2E | `pnpm dev`加载本worktree`.output/chrome-mv3-dev`；隔离Playwright profile与本地Provider/page fixture，structured-ui.spec.ts 3/3通过：审批建树/合成点击拒绝/重复点击串行/停止清理、跨文档run恢复、ask_agent活动run队列与停止保留 |
 | Production MV3 build | 合并后复跑通过；build ID=`6d9eafb860322e9d`，bundleHash=`6d9eafb860322e9d728614b2577e14e9f823020943acb33715a71c998a91bc8e`；`sourceCommit=480e0b46d3e55e7c544fa8ae97e01f0dc47a09db`，`sourceDirty=true` |
+| 合并后Production MV3 E2E | 从上述`.output/chrome-mv3`加载扩展；隔离headless Playwright profile与本地Provider/page fixture，structured-ui.spec.ts 3/3通过；runner已释放 |
 | 外部边界 | 未使用真实Provider、用户账号或生产网络；未做跨源OOPIF导航或真实页面视觉设计审查。非阻塞P3：成功路由会将页面面板切到owner会话；`agent.queue.add`依赖扩展生成的ownerRunId与私有bus，不再单独做tab校验；ownerRunId缺少conversationId时消息会被丢弃；enqueue竞争回退的双重失败直接显示配置错误且没有单独竞态测试。 |
 
 ## 本轮运行证据
