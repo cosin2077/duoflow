@@ -4,13 +4,13 @@
 
 本轮将首屏模板、面板透明度、Mini HUD 位置及展开状态、未知模型上下文默认值、主 Agent 自动执行授权、输入事件隔离、空会话复用、会话标题兜底对齐到 0.83.0。首轮响应后可并行命名，工具仍运行时也能发布标题；标题提交不覆盖用户手动命名，停止后不接受迟到结果。页面内 Ctrl/Cmd 编辑组合键与粘贴不会进入宿主页监听，文件粘贴仍走附件流程；显式新建会话会复用同标签页真正为空的草稿。标注悬停关闭延迟及详情卡动效已更新。原生页面和侧栏仍共享扩展自己的会话、权限和存储机制，扩展专有能力继续遵守原有权限边界。
 
-差分验证包括定向自动化测试，以及在隔离 Chromium 中加载扩展实测模板、透明度、Mini HUD 的保存、刷新、跨标签同步与拖动，并按真实键盘事件确认宿主页收不到面板内 Ctrl/Cmd+字符编辑快捷键。空会话复用由工作流测试覆盖可复用与草稿非空两种分支。可复验入口为 `apps/extension/e2e/alignment-0830.spec.ts`；这些验证不覆盖所有上游功能。按当前源码账本，92 个区域中Client 25 unreviewed + 7 mapped = **32个未完成**，Server Logo另有1个未完成，总计33。仍需逐区行为、异常恢复及必要的真实浏览器验收。账本的完整源码覆盖只表示已建立索引，并不表示所有行为已对齐。2026-11-06首批及[续批](validation/region-acceptance-continuation-20261106.md)已分别完成4区完整复核与磁力搜索区；structured-ui和builtin-tools的dev MV3 E2E均通过 `pnpm dev` 加载各自worktree的 `.output/chrome-mv3-dev`。tool-execution-boundary和server-tools的production MV3 E2E均从固定构建目录通过；tool-registry和screenshot-engine的定向单测、MV3回归已完成。剩余32个Client区域依序继续。
+差分验证包括定向自动化测试，以及在隔离 Chromium 中加载扩展实测模板、透明度、Mini HUD 的保存、刷新、跨标签同步与拖动，并按真实键盘事件确认宿主页收不到面板内 Ctrl/Cmd+字符编辑快捷键。空会话复用由工作流测试覆盖可复用与草稿非空两种分支。可复验入口为 `apps/extension/e2e/alignment-0830.spec.ts`；这些验证不覆盖所有上游功能。按当前源码账本，92 个区域中Client 24 unreviewed + 7 mapped = **31个未完成**，Server Logo另有1个未完成，总计32。仍需逐区行为、异常恢复及必要的真实浏览器验收。账本的完整源码覆盖只表示已建立索引，并不表示所有行为已对齐。2026-11-06首批及[续批](validation/region-acceptance-continuation-20261106.md)已分别完成4区完整复核与磁力搜索区；structured-ui和builtin-tools的dev MV3 E2E均通过 `pnpm dev` 加载各自worktree的 `.output/chrome-mv3-dev`。tool-execution-boundary和server-tools的production MV3 E2E均从固定构建目录通过；tool-registry、screenshot-engine和screenshot-recognition的定向单测、MV3回归已完成。剩余31个Client区域依序继续。
 
 以下原有清单和历史验证记录最初基于 **515c4a42649967f8593019dbb00a8869ed46a34e（Client 0.81.0 / Server 0.23.0）**，其对应的环境、截图与验证结果均保留为历史证据，不代表当前 0.83.0 全量验收。
 
 ## 功能对齐总览（实现优先）
 
-这里回答“功能有没有、哪里仍缺实现”；下方源码账本回答“有没有完成整区验收”。**32个Client区域和1个Server区域待完整验收，不等于33个功能未实现。** 当前74个上游工具（71个直接defineTool，另3个为ask_user/render_ui/run_js）均有对应注册/配置入口，模型、页面Agent、会话、脚本、文件、备份、Apps、Server及Companion主体已实现；工具集合会按权限与组件配置裁剪。存在入口不代表所有参数和输出分支已对齐。
+这里回答“功能有没有、哪里仍缺实现”；下方源码账本回答“有没有完成整区验收”。**31个Client区域和1个Server区域待完整验收，不等于32个功能未实现。** 当前74个上游工具（71个直接defineTool，另3个为ask_user/render_ui/run_js）均有对应注册/配置入口，模型、页面Agent、会话、脚本、文件、备份、Apps、Server及Companion主体已实现；工具集合会按权限与组件配置裁剪。存在入口不代表所有参数和输出分支已对齐。
 
 ### 全部上游工具
 
@@ -148,7 +148,7 @@
 | 实际工具合同 | 74项；SHA256 `9e303582eb45908e32c3993ac5b972344594d701cb0328e55a0218d94055f099` |
 | 上游行为文件 | 79文件；SHA256 `882285ecd0ff4669984811d54919180bd2059882ce3c34a7eaef30af6eedeed6`；不是已全部双运行时验收 |
 | Server源码 | 38文件；SHA256 `ec71c0c71738b53138378356c08d4717f030be508047465bad15f71e977fed25`；源码账本35source/2native/1unreviewed，不代表全部运行验收 |
-| 源码账本 | 39文件、92区域、82,351行；Client25unreviewed/7mapped/22native；Server34source/3native/1unreviewed（Logo） |
+| 源码账本 | 39文件、92区域、82,351行；Client24unreviewed/7mapped/23native；Server34source/3native/1unreviewed（Logo） |
 | 历史Oracle | 原0.77.1网络/console/Archive比较显式固定c2c8c47；默认Oracle固定0.83.0的7ad6548，历史0.79.12单独固定b84e93b；历史通过不继承到新源码 |
 
 机器细节见[source ledger](upstream-source-ledger.json)与[surface index](upstream-surface-index.json)。人工清单保留本地入口供复核，变动区域不继承旧完成状态；mapped仅证明源码/路径映射。全面完成必须每区包含可观察行为、失败恢复及适用视觉证据。
@@ -185,7 +185,7 @@ Shadow DOM和原生document_start注入；不可变fileRef历史；研究锚点�
 | `server-tools` | native-upgrade-verified | [server-tools.ts](../apps/extension/src/features/agent/server-tools.ts)、[client.ts](../apps/extension/src/features/server/client.ts)、[coordinator.ts](../apps/extension/src/features/remote-control/coordinator.ts)、[config.ts](../apps/extension/src/features/server/config.ts) | 41个声明、稳定连接代际与规范化Shell审批地址、可选工具故障隔离、Remote Control重启恢复/取消、TTS期限与production MV3 E2E已验收；非阻塞差异见[验收记录](validation/region-acceptance-20261106.md) |
 | `tool-registry` | native-upgrade-verified | [tools.ts](../apps/extension/src/features/agent/tools.ts)、[registry.ts](../apps/extension/src/features/tools/registry.ts)、[dispatcher.ts](../apps/extension/src/features/tools/dispatcher.ts)、[tool-adapter.ts](../apps/extension/src/features/apps/tool-adapter.ts)、[tool-discovery.ts](../apps/extension/src/features/agent/tool-discovery.ts)、[sub-agent.ts](../apps/extension/src/features/agent/sub-agent.ts) | 54个上游绑定完整映射；Apps审批与Run收尾、发现授权取消回滚、等待任务pending回执和状态差异见验收记录 |
 | `screenshot-engine` | native-upgrade-verified | [research-tools.ts](../apps/extension/src/features/agent/research-tools.ts)、[screenshot-limits.ts](../apps/extension/src/features/agent/screenshot-limits.ts)、[screenshot-ui.ts](../apps/extension/src/features/agent/screenshot-ui.ts)、[providers.ts](../apps/extension/src/features/agent/providers.ts)、[multimodal-fallback.ts](../apps/extension/src/features/agent/multimodal-fallback.ts)、[background.ts](../apps/extension/entrypoints/background.ts) | 31个上游绑定完整映射；截图视觉失败保留Artifact，自有UI按document隐藏并恢复，限额/坐标/恢复差异见验收记录 |
-| `screenshot-recognition` | unreviewed | [PageAgentApp.tsx](../apps/extension/src/app/PageAgentApp.tsx)、[source.ts](../apps/extension/src/features/capture/source.ts) | 完整行为/恢复/适用视觉 |
+| `screenshot-recognition` | native-upgrade-verified | [PageAgentApp.tsx](../apps/extension/src/app/PageAgentApp.tsx)、[source.ts](../apps/extension/src/features/capture/source.ts)、[RegionCapture.tsx](../apps/extension/src/features/capture/RegionCapture.tsx)、[screenshot-ui.ts](../apps/extension/src/features/agent/screenshot-ui.ts)、[ShortcutsView.tsx](../apps/extension/src/features/settings/ShortcutsView.tsx) | 21个上游绑定完整映射；重入、裁剪、主/Inline草稿路由、UI隐藏恢复及非阻塞截图差异见验收记录 |
 | `attachments` | unreviewed | [PageAgentApp.tsx](../apps/extension/src/app/PageAgentApp.tsx)、[file-system.ts](../apps/extension/src/features/agent/file-system.ts) | 完整行为/恢复/适用视觉 |
 | `iframe-renderer` | unreviewed | [preview.tsx](../apps/extension/src/features/artifacts/preview.tsx)、[ArtifactView.tsx](../apps/extension/src/features/artifacts/ArtifactView.tsx) | 完整行为/恢复/适用视觉 |
 | `custom-tools` | mapped | [runtime-customization.ts](../apps/extension/src/features/agent/runtime-customization.ts)、[privileged-custom-tool-fetch.ts](../apps/extension/src/features/agent/privileged-custom-tool-fetch.ts) | 完整行为/恢复/适用视觉 |

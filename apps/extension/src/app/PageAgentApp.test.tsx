@@ -1051,12 +1051,14 @@ describe("PageAgentApp agent workflow", () => {
   });
 
   it("opens region capture from the configured screenshot shortcut", async () => {
+    let resolveCapture!: (frame: { dataUrl: string; width: number; height: number }) => void;
+    const pendingCapture = new Promise<{ dataUrl: string; width: number; height: number }>(
+      (resolve) => {
+        resolveCapture = resolve;
+      },
+    );
     const captureSource = {
-      capture: vi.fn(async () => ({
-        dataUrl: "data:image/png;base64,fixture",
-        width: 1280,
-        height: 800,
-      })),
+      capture: vi.fn(() => pendingCapture),
       crop: vi.fn(),
       copy: vi.fn(),
       download: vi.fn(),
@@ -1076,20 +1078,43 @@ describe("PageAgentApp agent workflow", () => {
     render(<PageAgentApp extensionSource={extensionSource} captureSource={captureSource} />);
     await waitFor(() => expect(extensionSource.readiness).toHaveBeenCalledOnce());
     fireEvent.keyDown(document, { key: "s", altKey: true });
+    fireEvent.keyDown(document, { key: "s", altKey: true });
+    await waitFor(() => expect(captureSource.capture).toHaveBeenCalledOnce());
+
+    await act(async () => {
+      resolveCapture({
+        dataUrl: "data:image/png;base64,fixture",
+        width: 1280,
+        height: 800,
+      });
+    });
+    const dialog = await screen.findByRole("dialog", { name: "区域截图" });
+    fireEvent.keyDown(document, { key: "s", altKey: true });
+    expect(captureSource.capture).toHaveBeenCalledOnce();
+
+    fireEvent.keyDown(document, { key: "Escape" });
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "区域截图" })).toBeNull());
+    fireEvent.keyDown(document, { key: "s", altKey: true });
 
     await waitFor(() => expect(captureSource.capture).toHaveBeenCalledWith("page"));
+    await waitFor(() => expect(captureSource.capture).toHaveBeenCalledTimes(2));
+    expect(dialog).not.toBeInTheDocument();
     expect(await screen.findByRole("dialog", { name: "区域截图" })).toBeInTheDocument();
   });
 
   it("routes an Agent screenshot into the open Inline conversation and persists it on send", async () => {
     const screenshot = new File(["pixels"], "capture.png", { type: "image/png" });
+    let resolveCrop!: (file: File) => void;
+    const pendingCrop = new Promise<File>((resolve) => {
+      resolveCrop = resolve;
+    });
     const captureSource = {
       capture: vi.fn(async () => ({
         dataUrl: "data:image/png;base64,fixture",
         width: 1_000,
         height: 500,
       })),
-      crop: vi.fn(async () => screenshot),
+      crop: vi.fn(() => pendingCrop),
       copy: vi.fn(),
       download: vi.fn(),
     };
@@ -1155,10 +1180,25 @@ describe("PageAgentApp agent workflow", () => {
     pointer("pointerdown", 100, 100);
     pointer("pointermove", 400, 300);
     pointer("pointerup", 400, 300);
-    await user.click(screen.getByRole("button", { name: /交给 Agent/ }));
+    const attachButton = screen.getByRole("button", { name: /交给 Agent/ });
+    await user.click(attachButton);
+    expect(attachButton).toBeDisabled();
+    await user.click(attachButton);
+    expect(captureSource.crop).toHaveBeenCalledOnce();
+    fireEvent.keyDown(document, { key: "Escape" });
+    fireEvent.keyDown(document, { key: "s", altKey: true });
+    expect(captureSource.capture).toHaveBeenCalledOnce();
+
+    await act(async () => {
+      resolveCrop(screenshot);
+    });
 
     expect(await screen.findByText("capture.png")).toBeInTheDocument();
     expect(dialog).not.toBeInTheDocument();
+    fireEvent.keyDown(document, { key: "s", altKey: true });
+    await waitFor(() => expect(captureSource.capture).toHaveBeenCalledTimes(2));
+    expect(await screen.findByRole("dialog", { name: "区域截图" })).toBeInTheDocument();
+    fireEvent.keyDown(document, { key: "Escape" });
     expect(screen.queryByRole("region", { name: "Web Assist 对话" })).not.toBeInTheDocument();
     await user.type(screen.getByRole("combobox", { name: "围绕选区提问" }), "检查截图证据");
     await user.click(screen.getByRole("button", { name: "发送 Inline 问题" }));

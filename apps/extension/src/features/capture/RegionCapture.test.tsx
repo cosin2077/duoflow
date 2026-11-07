@@ -37,10 +37,11 @@ afterAll(() => {
 });
 
 function renderCapture(onAttach = vi.fn()) {
+  const onCancel = vi.fn();
   const view = render(
     <RegionCapture
       frame={frame}
-      onCancel={vi.fn()}
+      onCancel={onCancel}
       onCopy={vi.fn()}
       onDownload={vi.fn()}
       onAttach={onAttach}
@@ -63,7 +64,7 @@ function renderCapture(onAttach = vi.fn()) {
   stage.setPointerCapture = (pointerId) => captured.add(pointerId);
   stage.hasPointerCapture = (pointerId) => captured.has(pointerId);
   stage.releasePointerCapture = (pointerId) => captured.delete(pointerId);
-  return { ...view, stage, onAttach };
+  return { ...view, stage, onAttach, onCancel };
 }
 
 function drag(
@@ -88,6 +89,20 @@ afterEach(() => {
 });
 
 describe("RegionCapture", () => {
+  it("cancels on Escape without bubbling the key into the page", () => {
+    const { onCancel } = renderCapture();
+    const onPageKeydown = vi.fn();
+    window.addEventListener("keydown", onPageKeydown);
+
+    try {
+      fireEvent.keyDown(document, { key: "Escape" });
+      expect(onCancel).toHaveBeenCalledOnce();
+      expect(onPageKeydown).not.toHaveBeenCalled();
+    } finally {
+      window.removeEventListener("keydown", onPageKeydown);
+    }
+  });
+
   it("moves an existing selection without changing its dimensions", () => {
     const { container, stage, onAttach } = renderCapture();
     drag(stage, [100, 100], [400, 300]);
