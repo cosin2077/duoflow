@@ -383,6 +383,25 @@ Native重复注册会报错且保留原执行器和目录顺序。Apps操作在�
 
 独立Claude/aigate只读映射未发现P0-P2。最终差分复核发现E2E网络断言存在假通过窗口：原测试没等fetch settle，可能在请求到达前关闭frame；现改为等待fetch拒绝和connect-src CSP事件，production MV3复跑3/3通过。记录的非阻断P3：HTML源码文件在FileWorkspace中仍只显示源码，没有渲染预览；Artifact预览以modal替代可拖动/缩放浮层；verify_html恒阻断远程图片、脚本和连接并将资源错误视为失败，上游则在宿主页CSP允许时可以加载外部资源；被测HTML与错误桥处于同一frame realm，可伪造自己的错误/尺寸/滚动回报；command-port把执行异常归并为通用“页面校验失败”；最终断言前的一次E2E曾出现空预览帧，增加字节和srcdoc内容断言后重复3次通过，原因尚未确认。这些边界不影响主机隔离或取消清理结论。
 
+### custom-tools 边界映射（2026-11-07）
+
+固定上游 `7ad6548e6678b47423d71118936c59d99dd37b89` 的 `40627..40629`（3行），SHA-256=`158f8e63d4ca825e29b9b5243245b29ef9f34e5160bff03b0b78a838eb60a757`。这三行只有自定义工具区块标题和 GM 跨域传输/取消约定，没有可执行绑定；`gmFetch` 从 `40630` 开始，属于相邻且仍为 `unreviewed` 的 `network-layer`。因此本区维持 `mapped`，不将注释映射等同于功能整区验收。
+
+原生替代路径分开实现：registered page tool 的 `fetch.page` 直接调用页面原生 `window.fetch`；只有 `gmFetch/fetch.gm` 检查 `connectOrigins`，执行 signal 会通过 page bridge 取消调用。特权 `manage_tools` 工具通过五分钟、绑定 Chrome document 的 grant 调用 Service Worker fetch，撤销 grant 会中止在途请求；`call_script` 有独立的脚本/网络权限 grant。没有提供贯穿这些执行域的通用 GM 兼容层。
+
+发现的迁移差异：
+
+- **P1，`manage_tools` 的 `runtime=page`**：`runtime-customization.ts` 注入的函数只收到 `args` 与注册上下文，没有旧 page helpers 或注入后可用的取消通道。依赖 `$`、`sleep`、`gmFetch` 的既有工具需要改写；停止运行不会中断已注入的函数。
+- **P1，特权工具上下文**：当前只暴露 `fetch` 与 `files.readBytes/stat`，缺少旧运行时的 `page`、`state`、`shared`、`progress`、`waitFor`、`log`、`files.save/writeStream/read` 等能力，依赖这些 helper 的工具需改写。
+- **P2，`run_js`**：Chrome User Scripts 直接注入代码，没有上游的 `runtime.fetch.gm`、文件、共享状态和进度等运行时对象。执行 signal 在注入前检查，但无法停止已运行的页面代码。
+- **P2，特权broker传输策略**：原生broker不做上游 `gmFetch` 的有限重试，并收紧为不带凭据、拒绝重定向、请求/响应字节上限、并发限制和五分钟 grant TTL；这些限制不代表页面原生 `fetch.page` 的行为。
+- **P3，特权broker响应形态与宿主**：broker响应没有 `ReadableStream` body，网络请求由扩展 Service Worker 发出；页面 `fetch.page` 保留浏览器原生 `Response`/body 和页面网络语义。
+
+| 检查 | 结果 |
+| --- | --- |
+| 隔离 dev MV3 E2E | `runtime-tools.spec.ts` 的 registered page tool 执行、同源 reload 后持久恢复、特权 origin broker fetch 共3/3通过；页面工具审批从现行“更多对话操作 → 任务”菜单进入 |
+| 覆盖边界 | E2E 使用本地 provider fixture 和 Playwright 临时 profile；没有覆盖旧 GM 行为、`run_js` helper 兼容或整个 `network-layer`。上游 network-layer 仍在后续队列 |
+
 当前Client账本：22 unreviewed、7 mapped、25 native-upgrade-verified，共54个区域；其中29个待验收Client区域仍未完成。Server另有1个unreviewed Logo，机器门禁剩余30。其他Client区域按下方队列顺序继续。本表保留原53个待验收区域（含已完成行），不会从范围清单中删去已收口项目。
 
 ## 后续队列（完整53个Client区域，无遗漏）
@@ -420,7 +439,7 @@ Native重复注册会报错且保留原执行器和目录顺序。Apps操作在�
 | D 文件与图像 | `iframe-renderer` | native-upgrade-verified | 40292–40626 | 13个绑定完整映射；sandbox隔离、Artifact safe/run、消息边界、视觉拼接、取消清理及production MV3断言已验收；FileWorkspace和拖拽浮窗差异见本区记录 |
 | E 网络与外部组件 | `drive-backup` | native-upgrade-verified | 9696–10975 | 90个声明完整映射；Drive Archive E2E、取消/期限/限额/撤销、外部账号边界见上文 |
 | E 网络与外部组件 | `server-tools` | native-upgrade-verified | 37306–37815 | 41个声明完整映射；超时/取消、工具审批、Remote Control Worker恢复及production MV3 E2E已验收；Server/TTS/VPS真实账号边界见本区验收段 |
-| E 网络与外部组件 | `custom-tools` | mapped | 40627–40629 | 此块仅3行注释；核对实际fetch包装在network-layer的归属，避免把注释标完成当作功能验收 |
+| E 网络与外部组件 | `custom-tools` | mapped | 40627–40629 | 3行GM传输/取消契约注释已映射到page tool桥、文档绑定特权fetch grant、call_script与run_js；dev MV3关键路径3/3；manage_tools/run_js上下文和取消差异见下文；network-layer仍未验收 |
 | E 网络与外部组件 | `network-layer` | unreviewed | 40630–41826 | 传输/鉴权/重试/长流/终态；Google依既定边界仅逻辑，不触碰账号 |
 | E 网络与外部组件 | `llm-client` | unreviewed | 46417–47608 | 传输/鉴权/重试/长流/终态；Google依既定边界仅逻辑，不触碰账号 |
 | E 网络与外部组件 | `builtin-tools` | native-upgrade-verified | 30257–34315 | 80个绑定、70个方法完整映射；Cookie强制审批、通知取消、Agent Library取消与消息限额均有回归断言和dev MV3 E2E |
