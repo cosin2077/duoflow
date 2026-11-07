@@ -4,9 +4,9 @@
 
 ## 真实进度和完成标准
 
-本轮开始重新读取机器账本：39 文件、92 区域、82,351 行；Client **43 unreviewed + 10 mapped = 53 未完成**，console-capture 已为 native-upgrade-verified；Server 35 source-verified + 2 native-upgrade-verified + 1 unreviewed（server-module-branding-logo）。机器门禁总计54未完成；53是Client口径。此后 magnet-search、verification-tools、result-timeout、metadata-bootstrap、constants-shared-state、trajectory-recorder、multi-session-runtime、config-storage、drive-backup、long-running-state-tools、dom-snapshot、page-events、selection-context、network-dom-observer、dom-edit-helpers、structured-ui、builtin-tools、tool-execution-boundary、server-tools、tool-registry、screenshot-engine、screenshot-recognition与attachments均已收口。当前Client剩余23 unreviewed + 7 mapped = 30，机器门禁剩余31（含1个Server Logo）。
+本轮开始重新读取机器账本：39 文件、92 区域、82,351 行；Client **43 unreviewed + 10 mapped = 53 未完成**，console-capture 已为 native-upgrade-verified；Server 35 source-verified + 2 native-upgrade-verified + 1 unreviewed（server-module-branding-logo）。机器门禁总计54未完成；53是Client口径。此后 magnet-search、verification-tools、result-timeout、metadata-bootstrap、constants-shared-state、trajectory-recorder、multi-session-runtime、config-storage、drive-backup、long-running-state-tools、dom-snapshot、page-events、selection-context、network-dom-observer、dom-edit-helpers、structured-ui、builtin-tools、tool-execution-boundary、server-tools、tool-registry、screenshot-engine、screenshot-recognition、attachments与iframe-renderer均已收口。当前Client剩余22 unreviewed + 7 mapped = 29，机器门禁剩余30（含1个Server Logo）。
 
-result-timeout、config-storage、drive-backup、long-running-state-tools、dom-snapshot、page-events、selection-context、network-dom-observer、dom-edit-helpers、structured-ui与builtin-tools均已按固定源码块、分支行为、正常/失败/取消及适用恢复、浏览器fixture E2E、差异记录及独立复核完成整区验收。Worker重载恢复按各区需要单独记录。selection-context终审确认无P0-P2并支持native-upgrade-verified，4项P3边界已登记；network-dom-observer终审确认无剩余P0-P2，三项P3修复均有回归断言；dom-edit-helpers独立Claude/aigate终审确认无P0-P2并支持native-upgrade-verified，2项MemoryService.update低风险P3及哈希提取口径说明已记入账本；structured-ui第二轮Claude/aigate独立复核确认ask_agent P1关闭、无剩余P0-P2，四项P3观察已登记；builtin-tools Claude/aigate终审确认Cookie P1关闭且无剩余P0-P2，3项P3投影/事务测试差异已登记。tool-execution-boundary第一、二轮复核指出的两项P3和一项P2均已修复；第三轮指出的预算失败分支测试缺口与7项alignment状态偏差也已补齐。第四轮Claude/aigate终审确认修复、断言与账本状态一致，未发现新问题。screenshot-engine映射覆盖全部31个绑定，视觉解释失败与自有UI入镜两项P2均已修复，并通过定向测试和dev MV3截图复验。screenshot-recognition覆盖全部21个绑定；重复截图快捷键的host隐藏竞态已修复，选区动作重入与Escape传播也已固定。attachments覆盖全部40个绑定；上传RPC现接受30 MiB文件，文本投影明确说明截断/未发送，production MV3 E2E验证30 MiB附件上传、刷新与下载SHA-256。当前仍有30个待完成Client区域，其中23个unreviewed、7个mapped。
+result-timeout、config-storage、drive-backup、long-running-state-tools、dom-snapshot、page-events、selection-context、network-dom-observer、dom-edit-helpers、structured-ui与builtin-tools均已按固定源码块、分支行为、正常/失败/取消及适用恢复、浏览器fixture E2E、差异记录及独立复核完成整区验收。Worker重载恢复按各区需要单独记录。selection-context终审确认无P0-P2并支持native-upgrade-verified，4项P3边界已登记；network-dom-observer终审确认无剩余P0-P2，三项P3修复均有回归断言；dom-edit-helpers独立Claude/aigate终审确认无P0-P2并支持native-upgrade-verified，2项MemoryService.update低风险P3及哈希提取口径说明已记入账本；structured-ui第二轮Claude/aigate独立复核确认ask_agent P1关闭、无剩余P0-P2，四项P3观察已登记；builtin-tools Claude/aigate终审确认Cookie P1关闭且无剩余P0-P2，3项P3投影/事务测试差异已登记。tool-execution-boundary第一、二轮复核指出的两项P3和一项P2均已修复；第三轮指出的预算失败分支测试缺口与7项alignment状态偏差也已补齐。第四轮Claude/aigate终审确认修复、断言与账本状态一致，未发现新问题。screenshot-engine映射覆盖全部31个绑定，视觉解释失败与自有UI入镜两项P2均已修复，并通过定向测试和dev MV3截图复验。screenshot-recognition覆盖全部21个绑定；重复截图快捷键的host隐藏竞态已修复，选区动作重入与Escape传播也已固定。attachments覆盖全部40个绑定；上传RPC现接受30 MiB文件，文本投影明确说明截断/未发送，production MV3 E2E验证30 MiB附件上传、刷新与下载SHA-256。当前仍有29个待完成Client区域，其中22个unreviewed、7个mapped。
 
 完成一个区域必须满足：固定源码整块和hash、全部可执行符号/分支对应、正常/失败/取消与恢复的实际断言、适用的当前浏览器证据、原生差异及外部条件明确，并经独立复核。只有文件路径或测试数量不算验收。一个源码块可能含不同业务，例如 mouse-activity 的后半块实际上是选区浮条恢复；不能按标题遗漏。
 
@@ -327,7 +327,7 @@ Native重复注册会报错且保留原执行器和目录顺序。Apps操作在�
 | long-running-state-tools类型/账本 | Extension typecheck、改动文件Biome、`audit:upstream`、`audit:upstream:index`和`pnpm audit:source-ledger:progress`通过；上游固定行覆盖率100% |
 | long-running-state-tools production build | `pnpm --filter @web-assist/extension run build`通过；buildId=`d140f3abd3c70d33`，sourceCommit=`85a7975a1e1c786f42e3fe3e214f8c8f66defb6e`，sourceDirty=`true` |
 | long-running-state-tools真实MV3 E2E | 隔离Chromium加载`.output/chrome-mv3`，`e2e/conversation-state-tools.spec.ts` 1/1通过：真实`var_save`→Worker停止/唤醒→同会话续跑`var_load`，并验证活动Run在Worker重启后恢复；本地Provider/page fixture，无外网 |
-| 上游输入 | 先前`pnpm audit:upstream`无warnings、`pnpm audit:repo`凭据审计通过；本轮`pnpm audit:source-ledger:progress`通过，固定行覆盖率100%。严格完整检查仍应因剩余30个Client区域和1个Server Logo失败，门禁定义未修改 |
+| 上游输入 | 先前`pnpm audit:upstream`无warnings、`pnpm audit:repo`凭据审计通过；本轮`pnpm audit:source-ledger:progress`通过，固定行覆盖率100%。严格完整检查仍应因剩余29个Client区域和1个Server Logo失败，门禁定义未修改 |
 
 首轮完整扩展回归3527过/1失败，323文件、3528测试，426秒。失败在SidePanelChat.test.tsx:370：新消息已显示，但目标按钮依赖的draftView仍未就绪，测试立即getByRole查找失败。原条件改为await findByRole等待目标按钮（名称、Tab 2描述及返回原会话的检查均未放宽），未改侧栏产品代码。原始失败和候选/基线单独62/62均保留；release补修及等待修订后，最终全量323文件3529项全部通过。
 
@@ -368,7 +368,22 @@ Native重复注册会报错且保留原执行器和目录顺序。Apps操作在�
 
 独立只读复核：[verification-tools复核](../reviews/verification-tools-review-20261106.md)。
 
-当前Client账本：23 unreviewed、7 mapped、24 native-upgrade-verified，共54个区域；其中30个待验收Client区域仍未完成。Server另有1个unreviewed Logo，机器门禁剩余31。其他Client区域按下方队列顺序继续。本表保留原53个待验收区域（含已完成行），不会从范围清单中删去已收口项目。
+### iframe-renderer 区域验收
+
+固定上游 `7ad6548e6678b47423d71118936c59d99dd37b89` 的 `userscript/tampermonkey.web-assist.js` `40292..40626`（335行），SHA-256=`4413522444de7759e991a8aa7a249aab7fa710f75185573a8e4add70a1cb72c0`。按源码顺序映射13个绑定，覆盖错误/截图桥、资源加载、拖拽遮罩与预览盒、iframe销毁/等待/截图/保留。上游调用点包括 `verify_html`、`verify_js`，以及区域外工作区入口 `openFileDescriptorHtmlPreview`。
+
+原生验证使用文档绑定的 `sandbox=allow-scripts` iframe、opaque origin、限制网络的CSP和检查消息来源与随机channel的错误桥；工具Port断开会取消在途验证并销毁iframe。视觉验证改用CDP分段截图并保存为PNG Artifact。附件HTML默认安全预览，用户明确点“运行 HTML 预览”后才执行内联脚本，运行模式仍禁止网络。
+
+| 检查 | 结果 |
+| --- | --- |
+| 定向单测 | 7个测试文件139项通过；complete-tools仅运行本区匹配用例，另88项无关用例跳过。覆盖CSP、消息边界、取消/超时清理、Artifact safe/run状态、Artifact持久化、CDP tile截图、失败回执保留和FAB指针捕获拖动 |
+| Production MV3 E2E | `research.spec.ts` HTML附件safe/run与网络隔离通过；最终版回读Artifact字节、等待iframe srcdoc、fetch拒绝和connect-src CSP事件后重复3/3。此前诊断版曾一次显示空帧，最终版未复现；`sandbox-verification.spec.ts`错误、parser/resource/CSP拒绝、长页及二维像素拼接9/9；`verification-cancel.spec.ts`iframe清理/重试与滚动取消2/2。共12项不同用例通过 |
+| 构建与来源 | buildId=`5c7d52e12bc6999a`，bundleHash=`5c7d52e12bc6999af11d072d621a0521072960d32fb7c821f07be784076ecad4`，sourceCommit=`24a89ce5c36bc7b840a834d552c5cce937a80843`，sourceDirty=`true`（dirty仅含E2E/文档改动，扩展源码与构建基线相同） |
+| 浏览器与资源 | 本地provider fixture + 临时Chromium profile加载本worktree的production MV3；进程和profile均已退出/删除，`wa-region-acceptance-isolated-runner`已释放。未用真实账号、Provider或生产服务 |
+
+独立Claude/aigate只读映射未发现P0-P2。最终差分复核发现E2E网络断言存在假通过窗口：原测试没等fetch settle，可能在请求到达前关闭frame；现改为等待fetch拒绝和connect-src CSP事件，production MV3复跑3/3通过。记录的非阻断P3：HTML源码文件在FileWorkspace中仍只显示源码，没有渲染预览；Artifact预览以modal替代可拖动/缩放浮层；被测HTML与错误桥处于同一frame realm，可伪造自己的错误/尺寸/滚动回报；command-port把执行异常归并为通用“页面校验失败”；最终断言前的一次E2E曾出现空预览帧，增加字节和srcdoc内容断言后重复3次通过，原因尚未确认。这些边界不影响主机隔离或取消清理结论。
+
+当前Client账本：22 unreviewed、7 mapped、25 native-upgrade-verified，共54个区域；其中29个待验收Client区域仍未完成。Server另有1个unreviewed Logo，机器门禁剩余30。其他Client区域按下方队列顺序继续。本表保留原53个待验收区域（含已完成行），不会从范围清单中删去已收口项目。
 
 ## 后续队列（完整53个Client区域，无遗漏）
 
@@ -402,7 +417,7 @@ Native重复注册会报错且保留原执行器和目录顺序。Apps操作在�
 | D 文件与图像 | `attachments` | native-upgrade-verified | 39634–40291 | 40个绑定映射；revision草稿和Artifact恢复、20项/30MiB/50MiB边界、模型输入与30MiB production MV3上传/刷新/下载SHA-256回归均有断言；模型预算/图片上限差异见attachments验收段 |
 | D 文件与图像 | `screenshot-engine` | native-upgrade-verified | 38583–39047 | 31个绑定完整映射；viewport/fullpage/element、限额、坐标、视觉失败回执、自有UI隐藏/恢复均有定向与MV3断言；渲染就绪和PNG Artifact差异见验收段 |
 | D 文件与图像 | `screenshot-recognition` | native-upgrade-verified | 39048–39633 | 21个绑定完整映射；page/screen capture、host隐藏恢复、区域拖拽/resize、裁剪/复制/下载/草稿路由有生产路径与定向断言；格式、screen确认与quota差异见验收段 |
-| D 文件与图像 | `iframe-renderer` | unreviewed | 40292–40626 | 原件/引用/容量/损坏/截图坐标；失败与重启后恢复 |
+| D 文件与图像 | `iframe-renderer` | native-upgrade-verified | 40292–40626 | 13个绑定完整映射；sandbox隔离、Artifact safe/run、消息边界、视觉拼接、取消清理及production MV3断言已验收；FileWorkspace和拖拽浮窗差异见本区记录 |
 | E 网络与外部组件 | `drive-backup` | native-upgrade-verified | 9696–10975 | 90个声明完整映射；Drive Archive E2E、取消/期限/限额/撤销、外部账号边界见上文 |
 | E 网络与外部组件 | `server-tools` | native-upgrade-verified | 37306–37815 | 41个声明完整映射；超时/取消、工具审批、Remote Control Worker恢复及production MV3 E2E已验收；Server/TTS/VPS真实账号边界见本区验收段 |
 | E 网络与外部组件 | `custom-tools` | mapped | 40627–40629 | 此块仅3行注释；核对实际fetch包装在network-layer的归属，避免把注释标完成当作功能验收 |

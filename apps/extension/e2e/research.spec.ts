@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 
 import { expect, test } from "./fixtures/extension";
-import { reserveRegionAcceptanceRunner } from "./fixtures/region-runner";
+import { regionAcceptanceBackend, reserveRegionAcceptanceRunner } from "./fixtures/region-runner";
 import { selectOption } from "./fixtures/select-option";
 
 async function selectText(page: import("@playwright/test").Page, selector: string): Promise<void> {
@@ -67,7 +67,7 @@ test("preserves paragraph structure and layout when highlighting and restoring a
 });
 
 test.beforeEach(async ({ extension, providerServer }) => {
-  const check = await reserveRegionAcceptanceRunner(extension, "playwright-selection-context-e2e");
+  const check = await reserveRegionAcceptanceRunner(extension, regionAcceptanceBackend());
   await check();
   await extension.configureProvider(providerServer.primaryUrl);
   await extension.page.goto(`${providerServer.primaryUrl}/basic`);
@@ -489,6 +489,72 @@ test("restores attachment references and provides safe preview and download", as
   const download = extension.page.waitForEvent("download");
   await extension.page.getByRole("button", { name: "下载附件 1" }).click();
   expect((await download).suggestedFilename()).toBe("evidence.txt");
+});
+
+test("keeps HTML attachments sandboxed until the user explicitly runs them", async ({
+  extension,
+  providerServer,
+}) => {
+  await openAgent(extension.page);
+  const sandboxPingUrl = JSON.stringify(`${providerServer.primaryUrl}/sandbox-ping`);
+  const html = `<!doctype html><html><body><main>HTML_ATTACHMENT_PREVIEW</main><script>
+document.documentElement.dataset.previewRan="yes";
+document.addEventListener("securitypolicyviolation", (event) => {
+  if (event.effectiveDirective === "connect-src") document.documentElement.dataset.networkBlocked="yes";
+});
+fetch(${sandboxPingUrl})
+  .then(() => { document.documentElement.dataset.fetchResult="allowed"; })
+  .catch(() => { document.documentElement.dataset.fetchResult="rejected"; });
+</script></body></html>`;
+  await extension.page.getByLabel("添加附件").setInputFiles({
+    name: "preview.html",
+    mimeType: "text/html",
+    buffer: Buffer.from(html),
+  });
+  await expect(extension.page.getByText("preview.html")).toBeVisible();
+  await extension.page
+    .getByRole("combobox", { name: "给 Agent 的指令" })
+    .fill("HTML_ATTACHMENT_PREVIEW_E2E");
+  await extension.page.getByRole("button", { name: "发送指令" }).click();
+  await expect
+    .poll(() => extension.messages())
+    .toContainEqual(
+      expect.objectContaining({
+        content: "HTML_ATTACHMENT_PREVIEW_E2E",
+        artifactIds: [expect.any(String)],
+      }),
+    );
+  await expect.poll(() => extension.runStatuses()).toContain("completed");
+  const sentMessage = (await extension.messages()).find(
+    ({ content }) => content === "HTML_ATTACHMENT_PREVIEW_E2E",
+  );
+  const artifactId = sentMessage?.artifactIds[0];
+  if (!artifactId) throw new Error("The HTML attachment reference was not persisted");
+  const stored = await extension.rpc<{ artifact: { size: number }; base64: string }>(
+    "artifact.get",
+    { id: artifactId },
+  );
+  expect(stored.artifact.size).toBe(Buffer.byteLength(html));
+  expect(Buffer.from(stored.base64, "base64").toString("utf8")).toBe(html);
+
+  await extension.page.getByRole("button", { name: "预览附件 1" }).click();
+  await expect(extension.page.getByRole("dialog", { name: "预览 preview.html" })).toBeVisible();
+  const safeFrame = extension.page.locator('iframe[title="preview.html 安全预览"]');
+  await expect
+    .poll(() => safeFrame.evaluate((frame) => (frame as HTMLIFrameElement).srcdoc))
+    .toContain("HTML_ATTACHMENT_PREVIEW");
+  const safeHtml = extension.page.frameLocator('iframe[title="preview.html 安全预览"]');
+  await expect(safeHtml.locator("main")).toHaveText("HTML_ATTACHMENT_PREVIEW");
+  await expect(safeHtml.locator("html")).not.toHaveAttribute("data-preview-ran", "yes");
+
+  await extension.page.getByRole("button", { name: "运行 HTML 预览" }).click();
+  const runningHtml = extension.page.frameLocator('iframe[title="preview.html 运行预览"]');
+  await expect(runningHtml.locator("html")).toHaveAttribute("data-preview-ran", "yes");
+  await expect(runningHtml.locator("html")).toHaveAttribute("data-fetch-result", "rejected");
+  await expect(runningHtml.locator("html")).toHaveAttribute("data-network-blocked", "yes");
+  expect(providerServer.sandboxPingRequests).toBe(0);
+  await extension.page.getByRole("button", { name: "关闭产物预览" }).click();
+  await expect(extension.page.locator('iframe[sandbox="allow-scripts"]')).toHaveCount(0);
 });
 
 test("persists and restores a maximum-size attachment through the browser RPC", async ({
