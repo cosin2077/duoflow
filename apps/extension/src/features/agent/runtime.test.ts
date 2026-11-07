@@ -397,6 +397,41 @@ describe("agent provider selection", () => {
     expect(String(prepared[1]?.content)).not.toContain("MUST_NOT_BE_SENT");
   });
 
+  it("does not split an emoji when a text attachment hits the character budget", async () => {
+    const factory = Reflect.get(providerRuntime, "createModelMessagePreparer");
+    if (typeof factory !== "function") throw new Error("message preparer is unavailable");
+    const artifactId = createId("artifact");
+    const text = `${"x".repeat(199_999)}😀HIDDEN_TAIL`;
+    const message = CanonicalMessageSchema.parse({
+      id: createId("message"),
+      conversationId: createId("conversation"),
+      role: "user",
+      content: "分析附件",
+      artifactIds: [artifactId],
+      modelArtifactIds: [artifactId],
+      createdAt: 1,
+      updatedAt: 1,
+    });
+    const prepare = factory({
+      getArtifact: vi.fn(async () => ({
+        name: "emoji.txt",
+        mimeType: "text/plain",
+        size: text.length,
+        blob: new Blob([text]),
+      })),
+    }) as (input: (typeof message)[]) => Promise<Array<{ content: unknown }>>;
+
+    const [prepared] = await prepare([message]);
+    const content = String(prepared?.content ?? "");
+    const envelope = JSON.parse(content.slice(content.indexOf("{")).trim());
+
+    expect(envelope.payload).toContain("正文已截断，未提供完整原文");
+    expect(envelope.payload).not.toContain("😀");
+    expect(envelope.payload).not.toContain("\uD83D");
+    expect(envelope.payload).not.toContain("\uDE00");
+    expect(envelope.payload).not.toContain("HIDDEN_TAIL");
+  });
+
   it("bounds the total image count and image bytes projected into one model request", async () => {
     const factory = Reflect.get(providerRuntime, "createModelMessagePreparer");
     if (typeof factory !== "function") throw new Error("message preparer is unavailable");

@@ -6,7 +6,7 @@
 
 本轮开始重新读取机器账本：39 文件、92 区域、82,351 行；Client **43 unreviewed + 10 mapped = 53 未完成**，console-capture 已为 native-upgrade-verified；Server 35 source-verified + 2 native-upgrade-verified + 1 unreviewed（server-module-branding-logo）。机器门禁总计54未完成；53是Client口径。此后 magnet-search、verification-tools、result-timeout、metadata-bootstrap、constants-shared-state、trajectory-recorder、multi-session-runtime、config-storage、drive-backup、long-running-state-tools、dom-snapshot、page-events、selection-context、network-dom-observer、dom-edit-helpers、structured-ui、builtin-tools、tool-execution-boundary、server-tools、tool-registry、screenshot-engine、screenshot-recognition与attachments均已收口。当前Client剩余23 unreviewed + 7 mapped = 30，机器门禁剩余31（含1个Server Logo）。
 
-result-timeout、config-storage、drive-backup、long-running-state-tools、dom-snapshot、page-events、selection-context、network-dom-observer、dom-edit-helpers、structured-ui与builtin-tools均已按固定源码块、分支行为、正常/失败/取消及适用恢复、浏览器fixture E2E、差异记录及独立复核完成整区验收。Worker重载恢复按各区需要单独记录。selection-context终审确认无P0-P2并支持native-upgrade-verified，4项P3边界已登记；network-dom-observer终审确认无剩余P0-P2，三项P3修复均有回归断言；dom-edit-helpers独立Claude/aigate终审确认无P0-P2并支持native-upgrade-verified，2项MemoryService.update低风险P3及哈希提取口径说明已记入账本；structured-ui第二轮Claude/aigate独立复核确认ask_agent P1关闭、无剩余P0-P2，四项P3观察已登记；builtin-tools Claude/aigate终审确认Cookie P1关闭且无剩余P0-P2，3项P3投影/事务测试差异已登记。tool-execution-boundary第一、二轮复核指出的两项P3和一项P2均已修复；第三轮指出的预算失败分支测试缺口与7项alignment状态偏差也已补齐。第四轮Claude/aigate终审确认修复、断言与账本状态一致，未发现新问题。screenshot-engine映射覆盖全部31个绑定，视觉解释失败与自有UI入镜两项P2均已修复，并通过定向测试和dev MV3截图复验。screenshot-recognition覆盖全部21个绑定；重复截图快捷键的host隐藏竞态已修复，选区动作重入与Escape传播也已固定。attachments覆盖全部40个绑定；上传RPC现接受30 MiB文件，文本投影明确说明截断/未发送，production MV3 E2E验证11 MiB附件持久化。当前仍有30个待完成Client区域，其中23个unreviewed、7个mapped。
+result-timeout、config-storage、drive-backup、long-running-state-tools、dom-snapshot、page-events、selection-context、network-dom-observer、dom-edit-helpers、structured-ui与builtin-tools均已按固定源码块、分支行为、正常/失败/取消及适用恢复、浏览器fixture E2E、差异记录及独立复核完成整区验收。Worker重载恢复按各区需要单独记录。selection-context终审确认无P0-P2并支持native-upgrade-verified，4项P3边界已登记；network-dom-observer终审确认无剩余P0-P2，三项P3修复均有回归断言；dom-edit-helpers独立Claude/aigate终审确认无P0-P2并支持native-upgrade-verified，2项MemoryService.update低风险P3及哈希提取口径说明已记入账本；structured-ui第二轮Claude/aigate独立复核确认ask_agent P1关闭、无剩余P0-P2，四项P3观察已登记；builtin-tools Claude/aigate终审确认Cookie P1关闭且无剩余P0-P2，3项P3投影/事务测试差异已登记。tool-execution-boundary第一、二轮复核指出的两项P3和一项P2均已修复；第三轮指出的预算失败分支测试缺口与7项alignment状态偏差也已补齐。第四轮Claude/aigate终审确认修复、断言与账本状态一致，未发现新问题。screenshot-engine映射覆盖全部31个绑定，视觉解释失败与自有UI入镜两项P2均已修复，并通过定向测试和dev MV3截图复验。screenshot-recognition覆盖全部21个绑定；重复截图快捷键的host隐藏竞态已修复，选区动作重入与Escape传播也已固定。attachments覆盖全部40个绑定；上传RPC现接受30 MiB文件，文本投影明确说明截断/未发送，production MV3 E2E验证30 MiB附件上传、刷新与下载SHA-256。当前仍有30个待完成Client区域，其中23个unreviewed、7个mapped。
 
 完成一个区域必须满足：固定源码整块和hash、全部可执行符号/分支对应、正常/失败/取消与恢复的实际断言、适用的当前浏览器证据、原生差异及外部条件明确，并经独立复核。只有文件路径或测试数量不算验收。一个源码块可能含不同业务，例如 mouse-activity 的后半块实际上是选区浮条恢复；不能按标题遗漏。
 
@@ -292,17 +292,17 @@ Native重复注册会报错且保留原执行器和目录顺序。Apps操作在�
 
 原生用`ConversationDraftRepository`和`ConversationDraftController`将附件ID与文本草稿一起写入IndexedDB，通过revision CAS保护跨窗口更新；上传原件保存在内容哈希去重的Artifact blob中，canonical message和draft只持有Artifact ID。发送成功后才消费已提交草稿，Agent启动失败时附件仍留在草稿。主面板、Side Panel与Inline共用选择、粘贴、拖放和附件托盘，限制每草稿20项、单项30 MiB、合计50 MiB；粘贴超过4000字符时转成文本附件。
 
-原生Artifact RPC此前只接受14,000,000个Base64字符，和草稿30 MiB上限冲突；现在共享30 MiB字节上限并将Base64字符上限设为精确编码大小。文件名在传输前trim、空名回退为`未命名文件`，超长名按255 UTF-16单位截断且不拆分Unicode码点。文本附件进入模型请求时用`local-file`不可信数据投影，合计最多200,000字符；截断正文和因预算耗尽未发送的正文都会明确标出。二进制附件只给出元数据。图片保留原始Artifact，由Provider投影每次请求最多4张/12 MiB并提示省略项；不支持视觉输入时沿用`MultimodalFallback`。运行中的Run禁止加入新附件，提示等待本轮结束。
+原生Artifact RPC此前只接受14,000,000个Base64字符，和草稿30 MiB上限冲突；现在共享30 MiB字节上限并将Base64字符上限设为精确编码大小。Chrome与内存Artifact源都在传输/保存前归一化文件名：trim、空名回退为`未命名文件`，超长名按255 UTF-16单位截断且不拆分Unicode码点。文本附件进入模型请求时用`local-file`不可信数据投影，合计最多200,000字符；截断正文和因预算耗尽未发送的正文都会明确标出，且不会截断在emoji代理对中间。二进制附件只给出元数据。图片保留原始Artifact，由Provider投影每次请求最多4张/12 MiB并提示省略项；不支持视觉输入时沿用`MultimodalFallback`。运行中的Run禁止加入新附件，提示等待本轮结束。
 
 与上游相比，Native以完整Artifact原件替代压缩JPEG预览图，使用固定字符预算而不是按模型上下文比例分配文本额度，并按Provider请求上限裁减图片；附件不能加入正在运行的任务。Side Panel采用共享Composer/托盘实现，但本轮没有单独跑Side Panel附件拖放E2E。
 
 | 检查 | 结果 |
 | --- | --- |
-| 定向单测 | 12个Extension测试文件333/333通过；覆盖草稿revision与发送消费、附件持久化/回读、文件名和容量、文本截断/预算耗尽提示、图片预算提示、主/Inline交互与会话导出 |
+| 定向单测 | 12个Extension测试文件334/334通过；覆盖草稿revision与发送消费、附件持久化/回读、文件名和容量、文本截断/预算耗尽提示及Unicode边界、图片预算提示、主/Inline交互与会话导出 |
 | 类型与lint | Extension typecheck通过；9个改动TS/TSX文件Biome通过；`git diff --check`通过 |
-| Production MV3 build | buildId=`6619cdc3608489b3`，bundleHash=`6619cdc3608489b3d4f1eca4fb1f296c9a92bd2daaecf8a988b774b349205d46`；sourceCommit=`0be97e442785c9b397dba5dd575227417be73f1c`，sourceDirty=`true` |
-| Production MV3 E2E | `e2e/research.spec.ts` 附件用例3/3通过：正常附件在扩展页刷新后保留预览/下载，11 MiB文件穿过实际Chrome runtime RPC并持久化，20个附件仅以Artifact ID引用。使用隔离Chromium和本地fixture；浏览器进程退出后释放runner |
-| 只读映射与终审 | Antigravity映射确认固定SHA、40个绑定和生产/测试路径；本轮修复RPC上限和模型截断提示。最终独立diff复核待完成；所有运行证据由主线程取得 |
+| Production MV3 build | buildId=`5c7d52e12bc6999a`，bundleHash=`5c7d52e12bc6999af11d072d621a0521072960d32fb7c821f07be784076ecad4`；sourceCommit=`e8ce02e2c349e1748dbe4b918c36510ee352ce61`，sourceDirty=`true` |
+| Production MV3 E2E | `e2e/research.spec.ts` 附件用例3/3通过：正常附件在扩展页刷新后保留预览/下载，30 MiB上限文件穿过实际Chrome runtime RPC，发送后刷新并下载，字节数和SHA-256与原件一致；20个附件仅以Artifact ID引用。使用隔离Chromium和本地fixture；浏览器进程退出后释放runner |
+| 只读映射与终审 | Antigravity映射确认固定SHA、40个绑定和生产/测试路径。Paseo Grok 4.7（agent `e7eb4531-c079-4af9-92e5-e1b967fd195d`）最终差分复核无新P0-P2；指出的内存Artifact源文件名归一、emoji截断边界和30 MiB浏览器验证差异已补修，测试与E2E证据由主线程取得 |
 
 ## 本轮运行证据
 

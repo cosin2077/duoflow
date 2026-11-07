@@ -5,7 +5,7 @@ import { type StoredArtifact, StoredArtifactSchema } from "../../platform/storag
 import { readBlobBytes } from "./blob-bytes";
 import type { ResolvedArtifact } from "./service";
 
-function normalizeArtifactName(name: string): string {
+export function normalizeArtifactName(name: string): string {
   const trimmed = name.trim();
   if (!trimmed) return "未命名文件";
   let normalized = "";
@@ -75,7 +75,7 @@ export function createMemoryArtifactSource(now: () => number = Date.now): Artifa
         id: ArtifactIdSchema.parse(`artifact_${crypto.randomUUID()}`),
         kind: "file",
         mimeType: file.type || "application/octet-stream",
-        name: file.name,
+        name: normalizeArtifactName(file.name),
         size: file.size,
         sha256: [
           ...new Uint8Array(

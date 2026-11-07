@@ -1,3 +1,6 @@
+import { createHash } from "node:crypto";
+import { readFile } from "node:fs/promises";
+
 import { expect, test } from "./fixtures/extension";
 import { reserveRegionAcceptanceRunner } from "./fixtures/region-runner";
 import { selectOption } from "./fixtures/select-option";
@@ -488,22 +491,54 @@ test("restores attachment references and provides safe preview and download", as
   expect((await download).suggestedFilename()).toBe("evidence.txt");
 });
 
-test("persists an 11 MiB attachment through the browser RPC", async ({ extension }) => {
+test("persists and restores a maximum-size attachment through the browser RPC", async ({
+  extension,
+}) => {
+  test.setTimeout(90_000);
   await openAgent(extension.page);
-  const size = 11 * 1024 * 1024;
+  const size = 30 * 1024 * 1024;
+  const bytes = Buffer.alloc(size, 0x61);
+  const expectedHash = createHash("sha256").update(bytes).digest("hex");
   await extension.page.getByLabel("添加附件").setInputFiles({
     name: "large-attachment.bin",
     mimeType: "application/octet-stream",
-    buffer: Buffer.alloc(size, 0x61),
+    buffer: bytes,
   });
 
   await expect(extension.page.getByText("large-attachment.bin")).toBeVisible();
   await expect
-    .poll(() => extension.drafts())
+    .poll(() => extension.drafts(), { timeout: 45_000 })
     .toContainEqual(expect.objectContaining({ artifactIds: [expect.any(String)] }));
   await expect
-    .poll(() => extension.artifacts())
+    .poll(() => extension.artifacts(), { timeout: 45_000 })
     .toContainEqual(expect.objectContaining({ name: "large-attachment.bin", size }));
+
+  await extension.page
+    .getByRole("combobox", { name: "给 Agent 的指令" })
+    .fill("ATTACHMENT_MAX_SIZE_E2E");
+  await extension.page.getByRole("button", { name: "发送指令" }).click();
+  await expect
+    .poll(() => extension.messages(), { timeout: 45_000 })
+    .toContainEqual(
+      expect.objectContaining({
+        content: "ATTACHMENT_MAX_SIZE_E2E",
+        artifactIds: [expect.any(String)],
+      }),
+    );
+  await expect.poll(() => extension.runStatuses(), { timeout: 45_000 }).toContain("completed");
+
+  await extension.page.reload();
+  await openAgent(extension.page);
+  await expect(extension.page.getByRole("button", { name: "下载附件 1" })).toBeVisible();
+  const downloadPromise = extension.page.waitForEvent("download");
+  await extension.page.getByRole("button", { name: "下载附件 1" }).click();
+  const download = await downloadPromise;
+  const downloadPath = await download.path();
+  if (!downloadPath) throw new Error("The maximum-size attachment download has no file path");
+  const downloaded = await readFile(downloadPath);
+  expect(download.suggestedFilename()).toBe("large-attachment.bin");
+  expect(downloaded.byteLength).toBe(size);
+  expect(createHash("sha256").update(downloaded).digest("hex")).toBe(expectedHash);
 });
 
 test("persists twenty canonical attachment references without embedding file bytes", async ({
