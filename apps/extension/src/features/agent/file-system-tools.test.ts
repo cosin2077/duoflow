@@ -7,7 +7,7 @@ import {
   ToolCapabilitySchema,
   toolDefinitionDigest,
 } from "@web-assist/contracts";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { WebAssistDatabase } from "../../platform/storage/database";
 import { ToolDispatcher } from "../tools/dispatcher";
 import { GrantService } from "../tools/grants";
@@ -50,6 +50,37 @@ describe("registerFileSystemTool", () => {
     const observation = JSON.parse(result.observation) as { content: string; complete: boolean };
     expect(estimateTextTokens(observation.content)).toBeLessThanOrEqual(16);
     expect(observation.complete).toBe(false);
+  });
+
+  it("shares a model-round FileSystem read budget across separate tool calls", async () => {
+    const execute = vi.fn(async () => ({ ok: true, content: "x", complete: true }));
+    const service = { execute } as unknown as FileSystemService;
+    const tool = registerFileSystemTool(new ToolRegistry(), service).get("file_system");
+    if (!tool) throw new Error("FileSystem tool was not registered");
+    const budget = { remaining: 70, consumed: 0 };
+    const context = {
+      site: "https://files.example/",
+      conversationId: "conversation-shared-budget",
+      fileReadBudgetState: budget,
+    };
+    const call = (id: string) =>
+      ({
+        id,
+        runId: "run-shared-budget",
+        arguments: { action: "read", path: "notes.txt", maxOutputTokens: 8_000 },
+      }) as unknown as ToolCall;
+
+    const first = await tool.execute(call("tool-first-read"), context);
+    expect(JSON.parse(first.observation)).toMatchObject({ ok: true, content: "x" });
+    expect(budget.consumed).toBeGreaterThan(0);
+    expect(budget.remaining).toBeLessThan(64);
+
+    const second = await tool.execute(call("tool-second-read"), context);
+    expect(JSON.parse(second.observation)).toMatchObject({
+      ok: false,
+      code: "file_read_budget_exceeded",
+    });
+    expect(execute).toHaveBeenCalledOnce();
   });
 
   it("keeps the internal Base64 bridge out of the public schema and writes decoded bytes", async () => {

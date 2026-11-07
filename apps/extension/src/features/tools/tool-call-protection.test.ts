@@ -228,6 +228,52 @@ describe("session tool call protection", () => {
       code: "INVALID_CONFIGURATION",
     });
   });
+
+  it("redacts nested secrets from ordinary persisted calls and restores only the bound arguments", async () => {
+    const secret = "fixture-generic-private-value";
+    const protection = createSessionToolCallProtection(memoryStorage());
+    const original = ToolCallSchema.parse({
+      ...(await downloadCall()),
+      name: "fetch_url",
+      arguments: {
+        url: "https://example.test/",
+        request: { password: secret, nested: { apiKey: secret } },
+      },
+    });
+
+    const protectedCall = await protection.protect(original);
+    const message = CanonicalMessageSchema.parse({
+      id: createId("message"),
+      conversationId: createId("conversation"),
+      role: "assistant",
+      content: "",
+      toolCalls: [
+        {
+          id: original.idempotencyKey,
+          name: original.name,
+          arguments: original.arguments,
+        },
+      ],
+      toolCallIds: [original.id],
+      createdAt: 1,
+      updatedAt: 1,
+    });
+    const sanitizedMessage = protection.sanitizeMessage(message);
+
+    expect(JSON.stringify(protectedCall.arguments)).not.toContain(secret);
+    expect(JSON.stringify(sanitizedMessage)).not.toContain(secret);
+    expect(protectedCall.arguments).toMatchObject({
+      request: { password: "[已脱敏]", nested: { apiKey: "[已脱敏]" } },
+      protectedArguments: true,
+    });
+    await expect(protection.restore(protectedCall)).resolves.toEqual(original);
+    await expect(
+      protection.restore({
+        ...protectedCall,
+        arguments: { ...protectedCall.arguments, url: "https://attacker.test/" },
+      }),
+    ).rejects.toMatchObject({ code: "INVALID_CONFIGURATION" });
+  });
 });
 
 it("redacts nested management source in unresolved proxy stream diagnostics", () => {

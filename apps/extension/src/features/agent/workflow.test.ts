@@ -7438,7 +7438,7 @@ describe("AgentWorkflow", () => {
     await database.runs.put(interrupted);
     await database.toolCalls.put(tool);
     const supervisor = await AgentSupervisor.open(database);
-    const dispatchTool = vi.fn(async () => ({
+    const dispatchTool = vi.fn(async (_call: ToolCall, _context: DispatchContext) => ({
       ok: true as const,
       observation: '{"title":"Recovered"}',
       outputTrust: "page" as const,
@@ -7499,6 +7499,10 @@ describe("AgentWorkflow", () => {
     await workflow.waitForIdle(interrupted.id);
 
     expect(dispatchTool).toHaveBeenCalledOnce();
+    expect(dispatchTool.mock.calls[0]?.[1].fileReadBudgetState).toEqual({
+      remaining: 8_000,
+      consumed: 0,
+    });
     expect(concurrentWriteInserted).toBe(true);
     await expect(workflow.getSnapshot(interrupted.id)).resolves.toMatchObject({
       run: { status: "completed" },
@@ -7805,7 +7809,7 @@ describe("AgentWorkflow", () => {
     await database.runs.put(interrupted);
     await database.toolCalls.bulkPut(runCalls);
     const supervisor = await AgentSupervisor.open(database);
-    const dispatchTool = vi.fn(async (call: ToolCall) => ({
+    const dispatchTool = vi.fn(async (call: ToolCall, _context: DispatchContext) => ({
       ok: true as const,
       observation: String((call.arguments as { query: string }).query),
       outputTrust: "web" as const,
@@ -7829,6 +7833,11 @@ describe("AgentWorkflow", () => {
     await workflow.waitForIdle(interrupted.id);
 
     expect(dispatchTool).toHaveBeenCalledTimes(2);
+    const recoveredBudgets = dispatchTool.mock.calls.map(
+      ([, context]) => context.fileReadBudgetState,
+    );
+    expect(recoveredBudgets[0]).toEqual({ remaining: 8_000, consumed: 0 });
+    expect(recoveredBudgets[1]).toBe(recoveredBudgets[0]);
     await expect(workflow.getSnapshot(interrupted.id)).resolves.toMatchObject({
       run: { status: "completed" },
       messages: [
@@ -8659,6 +8668,7 @@ describe("AgentWorkflow", () => {
         source: "user",
         signal: expect.any(AbortSignal),
         verifyLease: expect.any(Function),
+        fileReadBudgetState: { remaining: 8_000, consumed: 0 },
       }),
     );
     await expect(workflow.getSnapshot(started.run.id)).resolves.toMatchObject({

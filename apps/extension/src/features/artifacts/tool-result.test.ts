@@ -4,6 +4,7 @@ import { projectToolOutput } from "@web-assist/agent-core";
 import { ArtifactIdSchema, isImageToolObservation } from "@web-assist/contracts";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { WebAssistDatabase } from "../../platform/storage/database";
+import { FileSystemService } from "../agent/file-system";
 import { readBlobBytes } from "./blob-bytes";
 import { ArtifactService } from "./service";
 import { createToolResultNormalizer } from "./tool-result";
@@ -725,5 +726,236 @@ describe("generated image delivery", () => {
         { ...context, signal: AbortSignal.abort() },
       ),
     ).rejects.toMatchObject({ name: "AbortError" });
+  });
+});
+
+describe("bounded ordinary tool results", () => {
+  it("externalizes large plain results to a durable conversation fileRef", async () => {
+    const { db, artifacts } = setup();
+    const fileSystem = new FileSystemService(db);
+    const conversationId = "conversation-tool-result";
+    const observation = JSON.stringify({ ok: true, content: "x".repeat(12_000) });
+    const budget = { remaining: 8_000, consumed: 0 };
+    const result = await createToolResultNormalizer({ artifacts, fileSystem, fetch })(
+      { observation },
+      {
+        ...context,
+        conversationId,
+        parentRunId: "run-tool-result",
+        toolCallId: "provider-call-result",
+        toolName: "var_load",
+        fileReadBudgetState: budget,
+      },
+    );
+    const receipt = JSON.parse(result.observation) as {
+      resultType: string;
+      fileRef: string;
+      path: string;
+      preview: string;
+      bytes: number;
+      saved: boolean;
+    };
+
+    expect(receipt).toMatchObject({
+      resultType: "file",
+      saved: true,
+      path: "artifacts/tool-results/provider-call-result.json",
+    });
+    expect(receipt.fileRef).toBeTruthy();
+    expect(receipt.bytes).toBeGreaterThan(12_000);
+    expect(receipt.preview.length).toBeLessThan(2_000);
+    expect(result.observation.length).toBeLessThan(5_000);
+    expect(budget.consumed).toBeGreaterThan(0);
+    expect(budget.remaining).toBeLessThan(8_000);
+
+    const restartedFileSystem = new FileSystemService(db);
+    const stored = (await restartedFileSystem.execute(
+      {
+        action: "read",
+        fileRef: receipt.fileRef,
+        maxChars: 30_000,
+        maxBytes: 2 * 1024 * 1024,
+        maxOutputTokens: 8_000,
+      },
+      { workspaceId: `origin:https://fixture.test:conversation:${conversationId}` },
+    )) as { content: string; complete: boolean };
+    expect(stored.complete).toBe(true);
+    expect(stored.content).toBe(JSON.stringify(JSON.parse(observation)));
+  });
+
+  it("preserves nested data URLs in ordinary results and externalizes them when oversized", async () => {
+    const { db, artifacts } = setup();
+    const fileSystem = new FileSystemService(db);
+    const normalize = createToolResultNormalizer({ artifacts, fileSystem, fetch });
+    const smallObservation = JSON.stringify({
+      ok: true,
+      preview: { image: `data:image/png;base64,${"A".repeat(1_024)}` },
+    });
+    const small = await normalize({ observation: smallObservation }, context);
+
+    expect(small.observation).toBe(smallObservation);
+
+    const largeObservation = JSON.stringify({
+      ok: true,
+      preview: { image: `data:image/png;base64,${"B".repeat(16_000)}` },
+    });
+    const large = await normalize(
+      { observation: largeObservation },
+      {
+        ...context,
+        conversationId: "conversation-nested-data-url",
+        parentRunId: "run-nested-data-url",
+        toolCallId: "provider-call-nested-data-url",
+        toolName: "web_extract",
+      },
+    );
+    const receipt = JSON.parse(large.observation) as { fileRef: string; saved: boolean };
+
+    expect(receipt).toMatchObject({
+      fileRef: expect.any(String),
+      saved: true,
+      previewTruncated: true,
+    });
+    expect(large.observation).not.toContain("B".repeat(16_000));
+    const stored = (await fileSystem.execute(
+      {
+        action: "read",
+        fileRef: receipt.fileRef,
+        maxChars: 30_000,
+        maxBytes: 2 * 1024 * 1024,
+        maxOutputTokens: 8_000,
+      },
+      { workspaceId: "origin:https://fixture.test:conversation:conversation-nested-data-url" },
+    )) as { content: string; complete: boolean };
+    expect(stored.complete).toBe(true);
+    expect(stored.content).toBe(JSON.stringify(JSON.parse(largeObservation)));
+  });
+
+  it("keeps the durable fileRef when the shared round budget cannot carry a preview", async () => {
+    const { db, artifacts } = setup();
+    const fileSystem = new FileSystemService(db);
+    const budget = { remaining: 64, consumed: 0 };
+    const result = await createToolResultNormalizer({ artifacts, fileSystem, fetch })(
+      { observation: JSON.stringify({ content: "x".repeat(12_000) }) },
+      {
+        ...context,
+        conversationId: "conversation-small-budget",
+        parentRunId: "run-small-budget",
+        toolCallId: "provider-call-small-budget",
+        toolName: "var_load",
+        fileReadBudgetState: budget,
+      },
+    );
+    const receipt = JSON.parse(result.observation);
+
+    expect(receipt).toMatchObject({
+      ok: false,
+      code: "file_projection_budget_exceeded",
+      resultType: "file",
+      saved: true,
+      fileRef: expect.any(String),
+      preview: "",
+      retryRecommended: false,
+    });
+    expect(budget.remaining).toBe(0);
+    expect(budget.consumed).toBe(64);
+  });
+
+  it("does not externalize sensitive results and caps oversized inline observations", async () => {
+    const { artifacts } = setup();
+    const execute = vi.fn(async () => ({ file: { fileRef: "should-not-be-used" } }));
+    const fileSystem = { execute } as unknown as FileSystemService;
+    const secret = "fixture-output-private-canary";
+    const observation = JSON.stringify({ password: secret, content: "x".repeat(220_000) });
+
+    const result = await createToolResultNormalizer({ artifacts, fileSystem, fetch })(
+      { observation },
+      {
+        ...context,
+        conversationId: "conversation-sensitive-result",
+        parentRunId: "run-sensitive-result",
+        toolCallId: "provider-call-sensitive",
+        toolName: "var_load",
+      },
+    );
+
+    expect(execute).not.toHaveBeenCalled();
+    expect(result.observation).toHaveLength(200_000 + "\n…(结果已截断)".length);
+    expect(result.observation).toContain(secret);
+    expect(result.observation.endsWith("…(结果已截断)")).toBe(true);
+  });
+
+  it("keeps existing file references while removing duplicated file bodies from history", async () => {
+    const { artifacts } = setup();
+    const observation = JSON.stringify({
+      ok: true,
+      resultType: "file",
+      filename: "report.json",
+      fileRef: "file_ref_existing",
+      path: "reports/report.json",
+      revision: "revision_1",
+      contentType: "application/json",
+      content: "x".repeat(20_000),
+      preview: '{"ok":true}',
+    });
+    const result = await createToolResultNormalizer({ artifacts, fetch })(
+      { observation },
+      { ...context, toolName: "file_system", toolAction: "write" },
+    );
+    const projected = JSON.parse(result.observation);
+
+    expect(projected).toMatchObject({
+      resultType: "file",
+      fileRef: "file_ref_existing",
+      path: "reports/report.json",
+      saved: true,
+      preview: '{"ok":true}',
+    });
+    expect(projected.content).toBeUndefined();
+    expect(result.observation).not.toContain("x".repeat(1_000));
+  });
+
+  it("keeps a bounded saved:false receipt when automatic externalization fails", async () => {
+    const { artifacts } = setup();
+    const fileSystem = {
+      execute: vi.fn(async () => {
+        throw new Error("synthetic storage failure".repeat(500));
+      }),
+    } as unknown as FileSystemService;
+    const observation = JSON.stringify({ ok: true, content: "x".repeat(12_000) });
+
+    const result = await createToolResultNormalizer({ artifacts, fileSystem, fetch })(
+      { observation },
+      {
+        ...context,
+        conversationId: "conversation-result-failure",
+        parentRunId: "run-result-failure",
+        toolCallId: "provider-call-failure",
+        toolName: "var_load",
+      },
+    );
+    const receipt = JSON.parse(result.observation);
+
+    expect(receipt).toMatchObject({ resultType: "file", saved: false, previewTruncated: true });
+    expect(receipt.storageError).toHaveLength(512);
+    expect(result.observation.length).toBeLessThan(5_000);
+    expect(result.observation).not.toContain("x".repeat(2_000));
+  });
+
+  it("does not pass through an invalid inline media payload as ordinary tool data", async () => {
+    const { artifacts } = setup();
+    const observation = JSON.stringify({
+      resultType: "asset",
+      kind: "image",
+      dataUrl: `data:image/png;base64,${"A".repeat(16_000)}`,
+    });
+    const result = await createToolResultNormalizer({ artifacts, fetch })({ observation }, context);
+
+    expect(JSON.parse(result.observation)).toMatchObject({
+      ok: false,
+      code: "invalid_asset",
+      retryRecommended: false,
+    });
+    expect(result.observation).not.toContain("data:image/");
   });
 });

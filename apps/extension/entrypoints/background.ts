@@ -259,7 +259,7 @@ import {
   ConversationManagerApproval,
 } from "../src/features/tools/conversation-manager-approval";
 import { type DispatchContext, ToolDispatcher } from "../src/features/tools/dispatcher";
-import { GrantService } from "../src/features/tools/grants";
+import { approvalSitePattern, GrantService } from "../src/features/tools/grants";
 import type { ToolRegistry } from "../src/features/tools/registry";
 import { createSessionToolCallProtection } from "../src/features/tools/tool-call-protection";
 import { buildTrajectoryZip, trajectoryFilename } from "../src/features/trajectory/export";
@@ -2158,10 +2158,9 @@ export default defineBackground(() => {
     context.signal?.throwIfAborted();
     const executionCall = await toolCallProtection.restore(call);
     context.signal?.throwIfAborted();
-    const origin = new URL(context.site).origin;
     const grant = await grants.issue({
       runId: call.runId,
-      sitePattern: `${origin}/*`,
+      sitePattern: approvalSitePattern(context.site),
       capabilities: [call.name],
       definitionDigest: call.definitionDigest,
       toolCallId: call.id,
@@ -2244,6 +2243,7 @@ export default defineBackground(() => {
     },
     createToolResultNormalizer({
       artifacts,
+      fileSystem,
       fetch,
       interpretScreenshot,
       shouldInterpretScreenshot: async (site) =>

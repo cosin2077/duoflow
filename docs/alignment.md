@@ -4,13 +4,13 @@
 
 本轮将首屏模板、面板透明度、Mini HUD 位置及展开状态、未知模型上下文默认值、主 Agent 自动执行授权、输入事件隔离、空会话复用、会话标题兜底对齐到 0.83.0。首轮响应后可并行命名，工具仍运行时也能发布标题；标题提交不覆盖用户手动命名，停止后不接受迟到结果。页面内 Ctrl/Cmd 编辑组合键与粘贴不会进入宿主页监听，文件粘贴仍走附件流程；显式新建会话会复用同标签页真正为空的草稿。标注悬停关闭延迟及详情卡动效已更新。原生页面和侧栏仍共享扩展自己的会话、权限和存储机制，扩展专有能力继续遵守原有权限边界。
 
-差分验证包括定向自动化测试，以及在隔离 Chromium 中加载扩展实测模板、透明度、Mini HUD 的保存、刷新、跨标签同步与拖动，并按真实键盘事件确认宿主页收不到面板内 Ctrl/Cmd+字符编辑快捷键。空会话复用由工作流测试覆盖可复用与草稿非空两种分支。可复验入口为 `apps/extension/e2e/alignment-0830.spec.ts`；这些验证不覆盖所有上游功能。按当前源码账本，92 个区域中Client 28 unreviewed + 8 mapped = **36个未完成**，Server Logo另有1个未完成，总计37。仍需逐区行为、异常恢复及必要的真实浏览器验收。账本的完整源码覆盖只表示已建立索引，并不表示所有行为已对齐。2026-11-06首批及[续批](validation/region-acceptance-continuation-20261106.md)已分别完成4区完整复核与磁力搜索区；structured-ui和builtin-tools的dev MV3 E2E均通过 `pnpm dev` 加载各自worktree的 `.output/chrome-mv3-dev`。剩余36个Client区域依序继续。
+差分验证包括定向自动化测试，以及在隔离 Chromium 中加载扩展实测模板、透明度、Mini HUD 的保存、刷新、跨标签同步与拖动，并按真实键盘事件确认宿主页收不到面板内 Ctrl/Cmd+字符编辑快捷键。空会话复用由工作流测试覆盖可复用与草稿非空两种分支。可复验入口为 `apps/extension/e2e/alignment-0830.spec.ts`；这些验证不覆盖所有上游功能。按当前源码账本，92 个区域中Client 27 unreviewed + 8 mapped = **35个未完成**，Server Logo另有1个未完成，总计36。仍需逐区行为、异常恢复及必要的真实浏览器验收。账本的完整源码覆盖只表示已建立索引，并不表示所有行为已对齐。2026-11-06首批及[续批](validation/region-acceptance-continuation-20261106.md)已分别完成4区完整复核与磁力搜索区；structured-ui和builtin-tools的dev MV3 E2E均通过 `pnpm dev` 加载各自worktree的 `.output/chrome-mv3-dev`。tool-execution-boundary的production MV3 E2E从固定构建目录通过。剩余35个Client区域依序继续。
 
 以下原有清单和历史验证记录最初基于 **515c4a42649967f8593019dbb00a8869ed46a34e（Client 0.81.0 / Server 0.23.0）**，其对应的环境、截图与验证结果均保留为历史证据，不代表当前 0.83.0 全量验收。
 
 ## 功能对齐总览（实现优先）
 
-这里回答“功能有没有、哪里仍缺实现”；下方源码账本回答“有没有完成整区验收”。**36个Client区域和1个Server区域待完整验收，不等于37个功能未实现。** 当前74个上游工具（71个直接defineTool，另3个为ask_user/render_ui/run_js）均有对应注册/配置入口，模型、页面Agent、会话、脚本、文件、备份、Apps、Server及Companion主体已实现；工具集合会按权限与组件配置裁剪。存在入口不代表所有参数和输出分支已对齐。
+这里回答“功能有没有、哪里仍缺实现”；下方源码账本回答“有没有完成整区验收”。**35个Client区域和1个Server区域待完整验收，不等于36个功能未实现。** 当前74个上游工具（71个直接defineTool，另3个为ask_user/render_ui/run_js）均有对应注册/配置入口，模型、页面Agent、会话、脚本、文件、备份、Apps、Server及Companion主体已实现；工具集合会按权限与组件配置裁剪。存在入口不代表所有参数和输出分支已对齐。
 
 ### 全部上游工具
 
@@ -181,7 +181,7 @@ Shadow DOM和原生document_start注入；不可变fileRef历史；研究锚点�
 | `builtin-tools` | native-upgrade-verified | [tools.ts](../apps/extension/src/features/agent/tools.ts)、[native-tools.ts](../apps/extension/src/features/agent/native-tools.ts)、[library-tools.ts](../apps/extension/src/features/agent/library-tools.ts)、[page-tools.ts](../apps/extension/src/features/agent/page-tools.ts)、[background.ts](../apps/extension/entrypoints/background.ts) | 80个绑定和70个工具方法完整映射；Cookie强制审批、通知取消回滚、资料库取消/输出限额及dev MV3 E2E已验收；P3边界见[验收记录](validation/region-acceptance-20261106.md) |
 | `verification-tools` | unreviewed | [research-verification.ts](../apps/extension/src/features/agent/research-verification.ts)、[file-tools.ts](../apps/extension/src/features/agent/file-tools.ts) | 完整行为/恢复/适用视觉 |
 | `result-timeout` | unreviewed | [dispatcher.ts](../apps/extension/src/features/tools/dispatcher.ts)、[registry.ts](../apps/extension/src/features/tools/registry.ts) | 完整行为/恢复/适用视觉 |
-| `tool-execution-boundary` | unreviewed | [registry.ts](../apps/extension/src/features/tools/registry.ts)、[dispatcher.ts](../apps/extension/src/features/tools/dispatcher.ts) | 完整行为/恢复/适用视觉 |
+| `tool-execution-boundary` | native-upgrade-verified | [registry.ts](../apps/extension/src/features/tools/registry.ts)、[tool-definition.ts](../apps/extension/src/features/agent/tool-definition.ts)、[dispatcher.ts](../apps/extension/src/features/tools/dispatcher.ts)、[grants.ts](../apps/extension/src/features/tools/grants.ts)、[tool-call-protection.ts](../apps/extension/src/features/tools/tool-call-protection.ts)、[ApprovalPrompt.tsx](../apps/extension/src/features/chat/ApprovalPrompt.tsx)、[tool-result.ts](../apps/extension/src/features/artifacts/tool-result.ts)、[workflow.ts](../apps/extension/src/features/agent/workflow.ts) | 69个上游绑定完整映射；研究模式白名单、一次性授权、参数恢复保护、fileRef外置预算、UNCERTAIN_SIDE_EFFECT及production MV3恢复已验收；差异见验收记录 |
 | `server-tools` | mapped | [server-tools.ts](../apps/extension/src/features/agent/server-tools.ts)、[config.ts](../apps/extension/src/features/server/config.ts) | 完整行为/恢复/适用视觉 |
 | `tool-registry` | unreviewed | [tools.ts](../apps/extension/src/features/agent/tools.ts)、[drive-adapter.ts](../apps/extension/src/features/agent/drive-adapter.ts) | 完整行为/恢复/适用视觉 |
 | `screenshot-engine` | unreviewed | [screenshot-limits.ts](../apps/extension/src/features/agent/screenshot-limits.ts)、[page-tools.ts](../apps/extension/src/features/agent/page-tools.ts) | 完整行为/恢复/适用视觉 |
