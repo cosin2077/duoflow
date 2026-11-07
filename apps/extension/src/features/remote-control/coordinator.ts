@@ -97,6 +97,7 @@ interface RemoteControlTabs {
 interface RemoteControlCoordinatorOptions {
   database: WebAssistDatabase;
   documents: DocumentRegistry;
+  recoverDocuments?(): Promise<void>;
   extensionId: string;
   clientIdStorage: RemoteClientIdStorage;
   loadSettings(): Promise<SettingsSnapshot>;
@@ -131,6 +132,7 @@ export class RemoteControlCoordinator {
   private transport: RemoteControlTransport | undefined;
   private readonly recoveredExecutions = new Map<string, AbortController>();
   private pendingRecoveryTaskIds = new Set<string>();
+  private pendingRecoveryPromise: Promise<void> | undefined;
   private generation = 0;
   private started = false;
 
@@ -196,7 +198,10 @@ export class RemoteControlCoordinator {
 
   async pull(): Promise<void> {
     if (this.transport === undefined) await this.reconcile();
-    await this.transport?.pull();
+    const transport = this.transport;
+    if (transport === undefined) return;
+    await this.recoverPendingTasks(transport);
+    await transport.pull();
   }
 
   async prepareNavigation(runId: RunId, url?: string): Promise<void> {
@@ -334,14 +339,29 @@ export class RemoteControlCoordinator {
 
   async handleAlarm(): Promise<void> {
     await this.reconcile();
-    if (this.transport !== undefined && this.pendingRecoveryTaskIds.size > 0) {
-      this.pendingRecoveryTaskIds = new Set(
-        await this.recoverState(this.transport, this.pendingRecoveryTaskIds),
-      );
-    }
+    const transport = this.transport;
+    if (transport !== undefined) await this.recoverPendingTasks(transport);
     await this.replayOutbox();
-    await this.transport?.heartbeat();
-    await this.transport?.pull();
+    await transport?.heartbeat();
+    await transport?.pull();
+  }
+
+  private async recoverPendingTasks(transport: RemoteControlTransport): Promise<void> {
+    if (this.pendingRecoveryPromise !== undefined) {
+      await this.pendingRecoveryPromise;
+      return;
+    }
+    if (this.pendingRecoveryTaskIds.size === 0) return;
+    const taskIds = new Set(this.pendingRecoveryTaskIds);
+    const recovery = this.recoverState(transport, taskIds).then((failedTaskIds) => {
+      if (this.transport === transport) this.pendingRecoveryTaskIds = new Set(failedTaskIds);
+    });
+    this.pendingRecoveryPromise = recovery;
+    try {
+      await recovery;
+    } finally {
+      if (this.pendingRecoveryPromise === recovery) this.pendingRecoveryPromise = undefined;
+    }
   }
 
   async recordTerminal(
@@ -399,6 +419,8 @@ export class RemoteControlCoordinator {
       this.options.clientIdStorage,
       this.options.extensionId,
     );
+    if (generation !== this.generation) return;
+    await this.options.recoverDocuments?.();
     if (generation !== this.generation) return;
     const transport = this.createTransport(clientId);
     this.transport = transport;
@@ -818,11 +840,16 @@ export class RemoteControlCoordinator {
         return this.options.supervisor.then((supervisor) => supervisor.getRun(runId));
       },
       resumeTask: (record, task) => this.resumeRecoveredTask(record, task),
+      recoverActiveRun: (runId) =>
+        this.options.loadWorkflow().then((workflow) => workflow.recoverRun(runId)),
       reportTerminal: (taskId, type, payload) => this.recordTerminal(taskId, type, payload),
     });
   }
 
   private async cancelTask(taskId: string): Promise<void> {
+    this.recoveredExecutions
+      .get(taskId)
+      ?.abort(new DOMException("Remote task cancelled", "AbortError"));
     const stored = await this.options.database.remoteTasks.get(taskId);
     if (stored) {
       const runId = stored.runId;

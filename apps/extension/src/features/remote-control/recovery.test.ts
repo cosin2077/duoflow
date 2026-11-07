@@ -85,6 +85,7 @@ describe("Remote Control recovery", () => {
         };
       },
       resumeTask: async () => undefined,
+      recoverActiveRun: async () => undefined,
       reportTerminal,
     });
 
@@ -139,11 +140,37 @@ describe("Remote Control recovery", () => {
         getRunForTask: async () => ({ id: runId, status: "created" as const }),
         reportTerminal: async () => undefined,
         resumeTask,
+        recoverActiveRun: async () => undefined,
       };
 
       await recoverRemoteControlState(dependencies);
 
       expect(resumeTask).toHaveBeenCalledWith(record, record.task);
+    },
+  );
+
+  it.each(["running", "waiting_model", "waiting_tool"] as const)(
+    "delegates an active %s Remote Run to workflow recovery without restarting its draft",
+    async (status) => {
+      const conversationId = createId("conversation");
+      const runId = createId("run");
+      const record = stored(task(`active-${status}`, "agent.run", conversationId), runId);
+      const resumeTask = vi.fn(async () => undefined);
+      const recoverActiveRun = vi.fn(async () => undefined);
+
+      await recoverRemoteControlState({
+        listRecoverable: async () => [record],
+        prepareTarget: async (input) => input,
+        recoverAcceptance: async (input) => input,
+        refreshAcceptance: async () => undefined,
+        getRunForTask: async () => ({ id: runId, status }),
+        resumeTask,
+        recoverActiveRun,
+        reportTerminal: async () => undefined,
+      });
+
+      expect(recoverActiveRun).toHaveBeenCalledWith(runId);
+      expect(resumeTask).not.toHaveBeenCalled();
     },
   );
 
@@ -190,6 +217,7 @@ describe("Remote Control recovery", () => {
       },
       getRunForTask: async () => ({ id: runId, status: "created" }),
       resumeTask: async () => undefined,
+      recoverActiveRun: async () => undefined,
       reportTerminal: async () => undefined,
     });
 

@@ -412,11 +412,19 @@ describe("RemoteControlCoordinator", () => {
       },
       services: { server },
     });
-    const start = vi.fn(async () => undefined);
+    const startup: string[] = [];
+    const recoverDocuments = vi.fn(async () => {
+      startup.push("documents");
+    });
+    const start = vi.fn(async (beforePull?: () => Promise<void>) => {
+      startup.push("transport");
+      await beforePull?.();
+    });
     const stop = vi.fn();
     const coordinator = new RemoteControlCoordinator({
       database,
       documents: new DocumentRegistry(),
+      recoverDocuments,
       extensionId: "extension-id",
       clientIdStorage: {
         get: async () => ({}),
@@ -455,6 +463,7 @@ describe("RemoteControlCoordinator", () => {
 
     await coordinator.reconcile();
     expect(start).toHaveBeenCalledOnce();
+    expect(startup.slice(0, 2)).toEqual(["documents", "transport"]);
     expect(coordinator.isStarted()).toBe(true);
 
     snapshot = SettingsSnapshotSchema.parse({
@@ -471,7 +480,7 @@ describe("RemoteControlCoordinator", () => {
     database.close();
   });
 
-  it("retries a transient acceptance recovery failure on the next alarm", async () => {
+  it("retries a transient acceptance recovery failure on the next endpoint pull", async () => {
     const database = new WebAssistDatabase(`remote-recovery-${crypto.randomUUID()}`);
     const server = {
       url: "https://server.example",
@@ -590,7 +599,7 @@ describe("RemoteControlCoordinator", () => {
     });
 
     await coordinator.reconcile();
-    await coordinator.handleAlarm();
+    await coordinator.pull();
 
     expect(recoverAcceptance).toHaveBeenCalledTimes(2);
     database.close();
@@ -740,6 +749,192 @@ describe("RemoteControlCoordinator", () => {
       expect(unhandled).not.toHaveBeenCalled();
     } finally {
       process.off("unhandledRejection", unhandled);
+      database.close();
+    }
+  });
+
+  it("reports a cancellation for a recovered Run before stopping its resumed execution", async () => {
+    const database = new WebAssistDatabase(`remote-cancel-recovered-${crypto.randomUUID()}`);
+    const server = {
+      url: "https://server.example",
+      authMode: "token" as const,
+      username: "",
+      password: "",
+      token: "token",
+    };
+    const snapshot = SettingsSnapshotSchema.parse({
+      providers: { profiles: [] },
+      permissions: {
+        remoteControl: {
+          enabled: true,
+          acknowledgedAt: 1,
+          connectionFingerprint: await remoteControlConnectionFingerprint(server),
+        },
+      },
+      services: { server },
+    });
+    const runId = createId("run");
+    const conversationId = createId("conversation");
+    const createdRun = AgentRunSchema.parse({
+      id: runId,
+      sessionId: createId("session"),
+      conversationId,
+      mode: "guarded",
+      status: "created",
+      target: { tabId: 7, frameId: 0, documentId: "document-1", url: "https://example.com" },
+      revision: 1,
+      eventSequence: 1,
+      createdAt: 1,
+      updatedAt: 1,
+    });
+    let currentRun = createdRun;
+    const abortedRun = AgentRunSchema.parse({ ...createdRun, status: "aborted", revision: 2 });
+    const remoteTask = RemoteTaskSchema.parse({
+      v: 1,
+      taskId: "recovered-cancel-task",
+      idempotencyKey: "recovered-cancel-key",
+      action: "agent.run",
+      target: {
+        clientId: "extension-id:client-1",
+        tabId: "7",
+        host: "example.com",
+        conversation: { mode: "id", id: conversationId },
+      },
+      input: { text: "continue the recovered run", url: "" },
+      resolvedClientId: "extension-id:client-1",
+      resolvedTabId: "7",
+      resolvedConvId: conversationId,
+      status: "running",
+      blockedReason: "",
+      claim: null,
+      execution: {
+        id: "execution-1",
+        phase: "running",
+        origin: "https://example.com",
+        navigation: null,
+        clientId: "extension-id:client-1",
+        tabId: "7",
+        convId: conversationId,
+        acceptedAt: 1,
+        lastEventAt: 1,
+        lastSequence: 1,
+        lastEventHash: "hash",
+      },
+      result: "",
+      error: "",
+      createdAt: 1,
+      updatedAt: 1,
+      expiresAt: Date.now() + 60_000,
+      finishedAt: null,
+      claimToken: "claim-1",
+      executionToken: "execution-1",
+    });
+    const stored: StoredRemoteTask = {
+      id: remoteTask.taskId,
+      task: remoteTask,
+      tabId: 7,
+      runId,
+      runOwnership: "none",
+      createdTab: false,
+      executionStatus: "executing",
+      receivedAt: 1,
+      updatedAt: 1,
+    };
+    await database.remoteTasks.put(stored);
+    const repository = new RemoteControlTaskRepository(database);
+    const documents = new DocumentRegistry();
+    documents.registerNew({
+      tabId: 7,
+      frameId: 0,
+      documentId: "document-1",
+      url: "https://example.com",
+      registeredAt: 1,
+    });
+    let releaseIdle!: () => void;
+    let markWaiting!: () => void;
+    const waiting = new Promise<void>((resolve) => {
+      markWaiting = resolve;
+    });
+    const idle = new Promise<void>((resolve) => {
+      releaseIdle = resolve;
+    });
+    let markTerminal!: () => void;
+    const terminal = new Promise<void>((resolve) => {
+      markTerminal = resolve;
+    });
+    let firstTerminal: "completed" | "failed" | "cancelled" | undefined;
+    let cancelRemote: ((taskId: string) => void) | undefined;
+    const coordinator = new RemoteControlCoordinator({
+      database,
+      documents,
+      extensionId: "extension-id",
+      clientIdStorage: {
+        get: async () => ({ "web-assist.client-id.v1": "extension-id:client-1" }),
+        set: async () => undefined,
+      },
+      loadSettings: async () => snapshot,
+      remoteTasks: repository,
+      runtimeEvents: { emit: async () => ({}) as never },
+      supervisor: Promise.resolve({
+        getRun: async () => currentRun,
+        transition: async (_id, type) => {
+          if (type === "aborted") currentRun = abortedRun;
+          return currentRun;
+        },
+        subscribeSnapshots: () => () => undefined,
+      }),
+      loadWorkflow: async () =>
+        ({
+          continueDraftFromRemote: async () => {
+            currentRun = AgentRunSchema.parse({ ...createdRun, status: "running", revision: 2 });
+            return { run: currentRun };
+          },
+          waitForIdle: async () => {
+            markWaiting();
+            await idle;
+          },
+          stop: async () => {
+            currentRun = abortedRun;
+            releaseIdle();
+            await terminal;
+          },
+        }) as never,
+      tabs: {
+        create: async () => ({ id: 7 }),
+        remove: async () => undefined,
+        get: async () => ({ title: "Example" }),
+        queryActive: async () => [],
+      },
+      createConversationRepository: (source) => new ConversationRepository(source),
+      createClient: (clientOptions) => {
+        cancelRemote = clientOptions.cancel;
+        return {
+          start: async (beforePull) => beforePull?.(),
+          stop: () => undefined,
+          report: async (_taskId, _executionToken, type) => {
+            if (firstTerminal === undefined) {
+              firstTerminal = type;
+              markTerminal();
+            }
+            return 1;
+          },
+          release: () => undefined,
+          recoverAcceptance: async () => remoteTask,
+          heartbeat: async () => undefined,
+          pull: async () => undefined,
+        };
+      },
+    });
+
+    try {
+      await coordinator.reconcile();
+      await waiting;
+      if (!cancelRemote) throw new Error("Remote cancellation callback is unavailable");
+      cancelRemote(remoteTask.taskId);
+      await terminal;
+
+      expect(firstTerminal).toBe("cancelled");
+    } finally {
       database.close();
     }
   });

@@ -4,9 +4,9 @@
 
 ## 真实进度和完成标准
 
-本轮开始重新读取机器账本：39 文件、92 区域、82,351 行；Client **43 unreviewed + 10 mapped = 53 未完成**，console-capture 已为 native-upgrade-verified；Server 35 source-verified + 2 native-upgrade-verified + 1 unreviewed（server-module-branding-logo）。机器门禁总计54未完成；53是Client口径。此后 magnet-search、verification-tools、result-timeout、metadata-bootstrap、constants-shared-state、trajectory-recorder、multi-session-runtime、config-storage、drive-backup、long-running-state-tools、dom-snapshot、page-events、selection-context、network-dom-observer、dom-edit-helpers、structured-ui、builtin-tools与tool-execution-boundary均已收口。当前Client剩余27 unreviewed + 8 mapped = 35，机器门禁剩余36（含1个Server Logo）。
+本轮开始重新读取机器账本：39 文件、92 区域、82,351 行；Client **43 unreviewed + 10 mapped = 53 未完成**，console-capture 已为 native-upgrade-verified；Server 35 source-verified + 2 native-upgrade-verified + 1 unreviewed（server-module-branding-logo）。机器门禁总计54未完成；53是Client口径。此后 magnet-search、verification-tools、result-timeout、metadata-bootstrap、constants-shared-state、trajectory-recorder、multi-session-runtime、config-storage、drive-backup、long-running-state-tools、dom-snapshot、page-events、selection-context、network-dom-observer、dom-edit-helpers、structured-ui、builtin-tools、tool-execution-boundary与server-tools均已收口。当前Client剩余27 unreviewed + 7 mapped = 34，机器门禁剩余35（含1个Server Logo）。
 
-result-timeout、config-storage、drive-backup、long-running-state-tools、dom-snapshot、page-events、selection-context、network-dom-observer、dom-edit-helpers、structured-ui与builtin-tools均已按固定源码块、分支行为、正常/失败/取消及适用恢复、浏览器fixture E2E、差异记录及独立复核完成整区验收。Worker重载恢复按各区需要单独记录。selection-context终审确认无P0-P2并支持native-upgrade-verified，4项P3边界已登记；network-dom-observer终审确认无剩余P0-P2，三项P3修复均有回归断言；dom-edit-helpers独立Claude/aigate终审确认无P0-P2并支持native-upgrade-verified，2项MemoryService.update低风险P3及哈希提取口径说明已记入账本；structured-ui第二轮Claude/aigate独立复核确认ask_agent P1关闭、无剩余P0-P2，四项P3观察已登记；builtin-tools Claude/aigate终审确认Cookie P1关闭且无剩余P0-P2，3项P3投影/事务测试差异已登记。tool-execution-boundary第一、二轮复核指出的两项P3和一项P2均已修复；第三轮指出的预算失败分支测试缺口与7项alignment状态偏差也已补齐。第四轮Claude/aigate终审确认修复、断言与账本状态一致，未发现新问题。当前仍有35个待完成Client区域，其中27个unreviewed、8个mapped。
+result-timeout、config-storage、drive-backup、long-running-state-tools、dom-snapshot、page-events、selection-context、network-dom-observer、dom-edit-helpers、structured-ui与builtin-tools均已按固定源码块、分支行为、正常/失败/取消及适用恢复、浏览器fixture E2E、差异记录及独立复核完成整区验收。Worker重载恢复按各区需要单独记录。selection-context终审确认无P0-P2并支持native-upgrade-verified，4项P3边界已登记；network-dom-observer终审确认无剩余P0-P2，三项P3修复均有回归断言；dom-edit-helpers独立Claude/aigate终审确认无P0-P2并支持native-upgrade-verified，2项MemoryService.update低风险P3及哈希提取口径说明已记入账本；structured-ui第二轮Claude/aigate独立复核确认ask_agent P1关闭、无剩余P0-P2，四项P3观察已登记；builtin-tools Claude/aigate终审确认Cookie P1关闭且无剩余P0-P2，3项P3投影/事务测试差异已登记。tool-execution-boundary第一、二轮复核指出的两项P3和一项P2均已修复；第三轮指出的预算失败分支测试缺口与7项alignment状态偏差也已补齐。第四轮Claude/aigate终审确认修复、断言与账本状态一致，未发现新问题。当前仍有34个待完成Client区域，其中27个unreviewed、7个mapped。
 
 完成一个区域必须满足：固定源码整块和hash、全部可执行符号/分支对应、正常/失败/取消与恢复的实际断言、适用的当前浏览器证据、原生差异及外部条件明确，并经独立复核。只有文件路径或测试数量不算验收。一个源码块可能含不同业务，例如 mouse-activity 的后半块实际上是选区浮条恢复；不能按标题遗漏。
 
@@ -221,6 +221,23 @@ Native Dispatcher按surface隔离工具，研究模式在fullAccess前执行工�
 | 独立复核 | Claude/aigate初审指出两项P3，已修复；第二轮指出已保存create_file回执在预算耗尽时被误标失败，已修复；第三轮指出保存失败+预算耗尽缺少断言及alignment 7项状态过期，现已补断言并同步账本。第四轮确认四项检查点通过、无新问题；未运行测试/浏览器，运行证据由主线程取得 |
 | 外部边界 | 未使用真实账号、真实Provider或生产网络；headless MV3 fixture不证明真实登录态、系统级通知或所有页面权限配置 |
 
+### server-tools 整区验收（2026-11-07）
+
+固定上游为 7ad6548e6678b47423d71118936c59d99dd37b89 的 userscript/tampermonkey.web-assist.js 37306..37815 行（510行），SHA-256=b04c93348e690c089db88972b993c7fadb08fd8f9d0a90956e64921b7068b4c0。块内41个顶层绑定均按源码顺序登记，映射到ServerClient、固定工具注册、Remote Control coordinator/持久恢复、权限设置和TTS入口。
+
+Native使用Bearer/Basic认证、拒绝重定向、不附浏览器Cookie，并将AbortSignal传入Server请求；普通请求默认8秒，Shell 120秒。Server连接代际由地址与凭据身份稳定派生，同配置的并发probe不会互相作废，Worker重建后仍保持相同代际，配置变化会拒绝旧probe；Shell审批由Pinned Server按当前用户身份和命令hash校验。server_shell恢复审批使用服务端命令hash，不把脱敏/截断的显示预览与原命令比较；本地审批地址统一经normalizeServerUrl比较。回归测试覆盖同一Server地址从无空白/尾斜杠变为首尾空白/多尾斜杠后重新解析并恢复审批。发现Server TTS两条原生链路沿用8秒默认值，短于上游15秒；已统一为15秒并补工具与RPC路由断言。Server health/tool清单通过schema校验，但执行固定allowlist里的7个工具；风险、输出信任与期限元数据需精确匹配。Server返回的超长JSON结果现在以有效JSON截断回执表达。401和瞬时连接失败会隐藏可选Server工具，避免阻断本地Run。portable config通过Extension Archive转换，保留本机地址和凭据，并拒绝覆盖可执行工具、执行模式和Provider路由等高危值；历史Server /config读写接口不再作为活动RPC。TTS单测覆盖二进制与JSON错误处理、data URL交接；未验证真实音频播放或Edge服务。
+
+server_fs_write通过Native Dispatcher在guarded模式要求一次性用户grant；autonomous/fullAccess服从本机执行策略，不接受模型参数替代运行时授权。server_shell不论模式都要求本地grant；若服务端judge另外要求确认，则对同一命令hash走服务端approve/deny。相比上游autonomous模式，Native始终要求Shell本地用户审批，这是刻意加强。Remote Control许可指纹绑定Server地址与凭据；任务claim、Run/Tab/Document身份、终态outbox及恢复状态持久化。Worker启动时用现有document.identity恢复顶层页面绑定，再恢复Server task；这不依赖普通Run的resumeInterruptedRuns偏好。E2E实际将该偏好保持为false，暂停Provider流、停止扩展Worker，再唤醒并验证同一个task、同一个原Run完成，Provider请求数从首次1次增至恢复后的2次，且没有新建Run。取消恢复中的Run先中止本地执行信号，避免把用户取消报告成执行失败；终态事务只允许一个状态进入outbox。
+
+| 检查 | 结果 |
+| --- | --- |
+| 定向单测 | 18个Extension测试文件244/244通过；覆盖并发probe、同凭据多次解析、401可选工具降级、Shell脱敏预览审批、TTS/RPC、Remote Control claim/recovery/取消与预算等路径 |
+| 类型与lint | Extension typecheck通过；15个改动TS/TSX文件Biome无错误；git diff --check通过 |
+| Production MV3 build | buildId=333aa84920b64ede，bundleHash=333aa84920b64ede83482b5f1189968f03b02e51598a94e98aa415246533d1b1；sourceCommit=e7a646524e04f38a38296e429c99b8587d26fef5，sourceDirty=true |
+| Production MV3 E2E | `e2e/remote-control.spec.ts` 1/1通过；隔离临时Chromium profile、本地Server与Provider fixture；普通自动恢复偏好为false，扩展Worker真实停止后同task、原Run恢复并完成，Provider请求1→2且Run列表无新增项；临时profile已删除、region runner已释放 |
+| 独立复核 | Claude/aigate初审发现1项P1、3项P2：Shell审批代际/显示预览匹配、并发probe、401阻断本地Run、恢复Run取消信号；均已修复并有回归断言。复核所称第二终态造成永久409 outbox不成立：仓储事务只接受首个终态；当前取消先abort执行器，终态竞态测试观察到cancelled。最终只读复核未发现新的P0–P2；提出的审批URL归一差异已统一使用normalizeServerUrl，并由带空白/尾斜杠的重新解析回归测试覆盖。复核未运行测试或浏览器，运行证据由主线程取得 |
+| 原生边界 | Native不复制上游60秒Server健康心跳和三次失败断开提示；工具上下文重探Server，瞬时错误会暂时移除可选Server工具；`server.storage.*`旧RPC指向Pinned Server未提供且无当前消费者的端点；内容页若拒绝自动播放，TTS工具目前仍可能只报告请求成功。未来或自定义Server工具在固定allowlist之外会被忽略。未验证真实Edge TTS、VPS Shell、Server账号或生产网络 |
+
 ## 本轮运行证据
 
 | 检查 | 结果与范围 |
@@ -244,7 +261,7 @@ Native Dispatcher按surface隔离工具，研究模式在fullAccess前执行工�
 | long-running-state-tools类型/账本 | Extension typecheck、改动文件Biome、`audit:upstream`、`audit:upstream:index`和`pnpm audit:source-ledger:progress`通过；上游固定行覆盖率100% |
 | long-running-state-tools production build | `pnpm --filter @web-assist/extension run build`通过；buildId=`d140f3abd3c70d33`，sourceCommit=`85a7975a1e1c786f42e3fe3e214f8c8f66defb6e`，sourceDirty=`true` |
 | long-running-state-tools真实MV3 E2E | 隔离Chromium加载`.output/chrome-mv3`，`e2e/conversation-state-tools.spec.ts` 1/1通过：真实`var_save`→Worker停止/唤醒→同会话续跑`var_load`，并验证活动Run在Worker重启后恢复；本地Provider/page fixture，无外网 |
-| 上游输入 | 先前`pnpm audit:upstream`无warnings、`pnpm audit:repo`凭据审计通过；本轮`pnpm audit:source-ledger:progress`通过，固定行覆盖率100%。严格完整检查仍应因剩余35个Client区域和1个Server Logo失败，门禁定义未修改 |
+| 上游输入 | 先前`pnpm audit:upstream`无warnings、`pnpm audit:repo`凭据审计通过；本轮`pnpm audit:source-ledger:progress`通过，固定行覆盖率100%。严格完整检查仍应因剩余34个Client区域和1个Server Logo失败，门禁定义未修改 |
 
 首轮完整扩展回归3527过/1失败，323文件、3528测试，426秒。失败在SidePanelChat.test.tsx:370：新消息已显示，但目标按钮依赖的draftView仍未就绪，测试立即getByRole查找失败。原条件改为await findByRole等待目标按钮（名称、Tab 2描述及返回原会话的检查均未放宽），未改侧栏产品代码。原始失败和候选/基线单独62/62均保留；release补修及等待修订后，最终全量323文件3529项全部通过。
 
@@ -285,7 +302,7 @@ Native Dispatcher按surface隔离工具，研究模式在fullAccess前执行工�
 
 独立只读复核：[verification-tools复核](../reviews/verification-tools-review-20261106.md)。
 
-当前Client账本：27 unreviewed、8 mapped、19 native-upgrade-verified，共54个区域；其中35个待验收Client区域仍未完成。Server另有1个unreviewed Logo，机器门禁剩余36。其他Client区域按下方队列顺序继续。本表保留原53个待验收区域（含已完成行），不会从范围清单中删去已收口项目。
+当前Client账本：27 unreviewed、7 mapped、20 native-upgrade-verified，共54个区域；其中34个待验收Client区域仍未完成。Server另有1个unreviewed Logo，机器门禁剩余35。其他Client区域按下方队列顺序继续。本表保留原53个待验收区域（含已完成行），不会从范围清单中删去已收口项目。
 
 ## 后续队列（完整53个Client区域，无遗漏）
 
@@ -321,7 +338,7 @@ Native Dispatcher按surface隔离工具，研究模式在fullAccess前执行工�
 | D 文件与图像 | `screenshot-recognition` | unreviewed | 39048–39633 | 原件/引用/容量/损坏/截图坐标；失败与重启后恢复 |
 | D 文件与图像 | `iframe-renderer` | unreviewed | 40292–40626 | 原件/引用/容量/损坏/截图坐标；失败与重启后恢复 |
 | E 网络与外部组件 | `drive-backup` | native-upgrade-verified | 9696–10975 | 90个声明完整映射；Drive Archive E2E、取消/期限/限额/撤销、外部账号边界见上文 |
-| E 网络与外部组件 | `server-tools` | mapped | 37306–37815 | 传输/鉴权/重试/长流/终态；Google依既定边界仅逻辑，不触碰账号 |
+| E 网络与外部组件 | `server-tools` | native-upgrade-verified | 37306–37815 | 41个声明完整映射；超时/取消、工具审批、Remote Control Worker恢复及production MV3 E2E已验收；Server/TTS/VPS真实账号边界见本区验收段 |
 | E 网络与外部组件 | `custom-tools` | mapped | 40627–40629 | 此块仅3行注释；核对实际fetch包装在network-layer的归属，避免把注释标完成当作功能验收 |
 | E 网络与外部组件 | `network-layer` | unreviewed | 40630–41826 | 传输/鉴权/重试/长流/终态；Google依既定边界仅逻辑，不触碰账号 |
 | E 网络与外部组件 | `llm-client` | unreviewed | 46417–47608 | 传输/鉴权/重试/长流/终态；Google依既定边界仅逻辑，不触碰账号 |

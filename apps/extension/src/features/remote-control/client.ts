@@ -329,7 +329,11 @@ export class RemoteControlClient {
     }
     const resumed = RemoteTaskSchema.parse({ ...task, ...publicTask });
     this.sequences.set(task.taskId, publicTask.execution.lastSequence);
-    this.active.set(task.taskId, { executionToken: task.executionToken });
+    const active = this.active.get(task.taskId);
+    this.active.set(task.taskId, {
+      executionToken: task.executionToken,
+      ...(active?.controller === undefined ? {} : { controller: active.controller }),
+    });
     return resumed;
   }
 

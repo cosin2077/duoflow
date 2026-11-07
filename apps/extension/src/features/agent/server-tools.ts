@@ -5,15 +5,15 @@ import {
   type ToolDefinition,
   ToolDefinitionSchema,
 } from "@web-assist/contracts";
-import type { ServerClient } from "../server/client";
+import { SERVER_TTS_TIMEOUT_MS, type ServerClient } from "../server/client";
 import type {
   ServerConnection,
   ServerToolEnvelope,
   ServerToolRuntimeMetadata,
 } from "../server/types";
 import {
+  normalizeServerUrl,
   SERVER_TOOL_METADATA_BY_NAME,
-  ServerHttpError,
   VpsApprovalActionResponseSchema,
   VpsExecResultSchema,
 } from "../server/types";
@@ -34,6 +34,7 @@ export interface ServerToolClient {
     endpoint: string,
     body: unknown,
     signal?: AbortSignal,
+    options?: { timeoutMs?: number },
   ): Promise<ArrayBuffer>;
 }
 
@@ -120,7 +121,23 @@ const serverToolPolicies = {
 >;
 
 function observation(value: unknown): { observation: string } {
-  return { observation: JSON.stringify(value).slice(0, MAX_OBSERVATION_CHARS) };
+  const serialized = JSON.stringify(value) ?? "null";
+  if (serialized.length <= MAX_OBSERVATION_CHARS) return { observation: serialized };
+
+  const receipt = (previewLength: number) =>
+    JSON.stringify({
+      truncated: true,
+      preview: serialized.slice(0, previewLength),
+      serializedLength: serialized.length,
+    });
+  let low = 0;
+  let high = serialized.length;
+  while (low < high) {
+    const middle = Math.ceil((low + high) / 2);
+    if (receipt(middle).length <= MAX_OBSERVATION_CHARS) low = middle;
+    else high = middle - 1;
+  }
+  return { observation: receipt(low) };
 }
 
 function fixedDefinition(envelope: ServerToolEnvelope): ToolDefinition | undefined {
@@ -239,6 +256,7 @@ export function createServerTools(
                 ...(args.voice === undefined ? {} : { voice: String(args.voice) }),
               },
               context.signal,
+              { timeoutMs: SERVER_TTS_TIMEOUT_MS },
             );
             const serverError = parseBinaryServerError(bytes);
             if (serverError) throw new Error(serverError);
@@ -254,12 +272,11 @@ export function createServerTools(
           const cwd = String(args.cwd ?? "").trim();
           const approval = context.approvalContext;
           if (approval?.kind === "server_shell") {
+            // Pending approvals outlive this Worker; the persisted generation is
+            // diagnostic only. The Server validates ownership and commandHash.
             if (
-              approval.serverUrl !== settings.url.replace(/\/+$/u, "") ||
-              approval.serverGeneration !== connection.generation ||
-              approval.expiresAt <= Date.now() ||
-              approval.commandPreview !== command ||
-              approval.cwdPreview !== cwd
+              approval.serverUrl !== normalizeServerUrl(settings.url) ||
+              approval.expiresAt <= Date.now()
             ) {
               throw domainError(
                 "APPROVAL_REQUIRED",
@@ -308,7 +325,7 @@ export function createServerTools(
               {
                 serverShellApproval: {
                   kind: "server_shell",
-                  serverUrl: settings.url.replace(/\/+$/u, ""),
+                  serverUrl: normalizeServerUrl(settings.url),
                   serverGeneration: connection.generation,
                   approvalId: result.approval.id,
                   commandHash: result.approval.commandHash,
@@ -348,7 +365,7 @@ export async function denyServerShellApproval(
   settings: ServerSettings,
   context: Extract<ToolApprovalContext, { kind: "server_shell" }>,
 ): Promise<void> {
-  if (settings.url.replace(/\/+$/u, "") !== context.serverUrl) return;
+  if (normalizeServerUrl(settings.url) !== context.serverUrl) return;
   await client.json(
     settings,
     `/vps/approvals/${encodeURIComponent(context.approvalId)}/deny`,
@@ -368,13 +385,7 @@ export async function loadServerTools(
   try {
     const connection = await client.probe(settings);
     return createServerTools(client, settings, connection, reservedNames, playAudio);
-  } catch (error) {
-    if (
-      (error instanceof ServerHttpError && error.status === 401) ||
-      (error instanceof Error && error.message === "Server connection changed; retry")
-    ) {
-      throw error;
-    }
+  } catch {
     return [];
   }
 }
