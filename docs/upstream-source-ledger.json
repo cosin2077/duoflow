@@ -3031,21 +3031,32 @@
         "GM cross-origin transport requirement for custom tools and run_js"
       ],
       "extensionPaths": [
+        "apps/extension/src/content/page-tool-api.ts",
+        "apps/extension/src/features/agent/runtime-customization-service.ts",
         "apps/extension/src/features/agent/runtime-customization.ts",
         "apps/extension/src/features/agent/privileged-custom-tool-fetch.ts",
+        "apps/extension/src/features/agent/script-tools.ts",
+        "apps/extension/src/features/agent/callable-script-executor.ts",
+        "apps/extension/src/features/enhanced-control/tool.ts",
+        "apps/extension/src/features/enhanced-control/user-scripts.ts",
+        "apps/extension/entrypoints/background.ts",
         "apps/extension/src/features/settings/ExtensionsView.tsx"
       ],
       "testPaths": [
+        "apps/extension/src/content/page-tool-api.test.ts",
+        "apps/extension/src/features/agent/runtime-customization-service.test.ts",
         "apps/extension/src/features/agent/runtime-customization.test.ts",
         "apps/extension/src/features/agent/privileged-custom-tool-fetch.test.ts",
+        "apps/extension/src/features/agent/callable-script-executor.test.ts",
+        "apps/extension/src/features/enhanced-control/user-scripts.test.ts",
         "apps/extension/e2e/runtime-tools.spec.ts",
         "apps/extension/src/features/agent/tool-validation-parity.test.ts",
         "apps/extension/e2e/tool-validation.spec.ts"
       ],
       "visualStates": [],
       "serverLinks": [],
-      "nativeUpgrade": "The Chrome extension separates ordinary page-realm custom tools from explicitly privileged tools and brokers declared cross-origin requests through a short-lived, document-bound background grant instead of exposing a blanket GM_xmlhttpRequest capability.",
-      "reviewNotes": "Read all three current boundary/comment lines. The actual transport, helper injection, compilation and scoped-tool implementation begins in the following network-layer region and is mapped there. This boundary confirms that upstream custom tools and run_js assume a GM cross-origin request primitive; the extension must preserve useful cross-origin behavior through declared, approved Chrome host capabilities without copying GM compatibility code. 2026-10-07独立对照最新8dcf9ee/0.78.13校验增量：共用ToolParameterSchema/Arguments和无求值函数AST；普通function/尾注释、保护源码精确回写、审批前预检及提交/执行复验、run_now外层失败与版本守卫实施。固定源合同/语法回归121项，原生有界引用检查和存量root归一化/坏项隔离另列差异；具体执行证据在qa。账本整体仍0.77.1，区域保持mapped，未扩展为全新版本/全部行为验收。"
+      "nativeUpgrade": "Registered page tools expose direct fetch.page through the page's native window.fetch, plus origin-checked gmFetch/fetch.gm and invocation cancellation through the bridge; explicitly privileged custom tools use short-lived document-bound background fetch grants for declared origins. These are scoped Chrome capabilities, not a generic GM compatibility runtime; differences for manage_tools page tools and run_js are recorded below.",
+      "reviewNotes": "2026-11-07 pinned-boundary review: upstream 40627..40629 is three comment-only lines (section heading and the GM cross-origin/abort contract); executable gmFetch starts at 40630 in the adjacent network-layer region, which remains unreviewed. Native alternatives mapped here are registered page tools through page-tool-api: fetch.page delegates directly to the page's window.fetch, while gmFetch/fetch.gm checks connectOrigins and the bridge carries invocation cancellation; privileged custom tools use a short-lived document-bound background fetch grant whose revocation aborts in-flight requests; call_script has its own scoped runtime/fetch grant. This boundary remains mapped and does not imply full custom-tools or network-layer acceptance. P1 compatibility gaps: manage_tools runtime=page functions receive only args and registration context, without the upstream page helpers or an in-run cancellation channel; privileged functions receive fetch plus files.readBytes/stat rather than the full upstream helper set. P2 gaps: run_js injects code without the upstream runtime.fetch.gm/files/shared/state/progress/waitFor/log bridge, and cancellation cannot stop already injected code; the privileged broker omits GM retries and tightens credentials, redirects, byte limits, concurrency, and grant TTL. P3 differences: only the privileged broker response lacks a ReadableStream body and uses extension service-worker fetch; page fetch.page retains native page-fetch Response and browser semantics. Local-fixture dev MV3 E2E covers registered page-tool execution, same-origin reload persistence, and privileged broker fetch (3/3 on 2026-11-07)."
     },
     {
       "file": "client",

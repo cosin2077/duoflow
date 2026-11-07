@@ -1,5 +1,11 @@
 import { expect, test } from "./fixtures/extension";
 import { registerPageSiteToolsWithApproval } from "./fixtures/page-site-tools";
+import { regionAcceptanceBackend, reserveRegionAcceptanceRunner } from "./fixtures/region-runner";
+
+test.beforeEach(async ({ extension }) => {
+  const check = await reserveRegionAcceptanceRunner(extension, regionAcceptanceBackend());
+  await check();
+});
 
 test("clicks a visual target by viewport coordinates and verifies the page effect", async ({
   extension,
@@ -87,10 +93,8 @@ test("executes an explicitly approved page-provided runtime tool", async ({
 
   const sidepanel = await extension.openExtensionPage("sidepanel.html");
   try {
-    await sidepanel
-      .getByRole("navigation", { name: "Web Assist 导航" })
-      .getByRole("button", { name: "任务" })
-      .click();
+    await sidepanel.getByRole("button", { name: "更多对话操作", exact: true }).click();
+    await sidepanel.getByRole("menuitem", { name: "任务", exact: true }).click();
     await sidepanel.getByRole("button", { name: "批准并继续" }).click();
     await expect
       .poll(() => extension.toolCalls("site_runtime_marker"))
@@ -171,10 +175,8 @@ test("restores an approved persistent site tool in a new document on the same or
 
   const sidepanel = await extension.openExtensionPage("sidepanel.html");
   try {
-    await sidepanel
-      .getByRole("navigation", { name: "Web Assist 导航" })
-      .getByRole("button", { name: "任务" })
-      .click();
+    await sidepanel.getByRole("button", { name: "更多对话操作", exact: true }).click();
+    await sidepanel.getByRole("menuitem", { name: "任务", exact: true }).click();
     await sidepanel.getByRole("button", { name: "批准并继续" }).click();
   } finally {
     await sidepanel.close();
@@ -241,10 +243,8 @@ test("executes an approved privileged custom tool through the background origin 
 
   const sidepanel = await extension.openExtensionPage("sidepanel.html");
   try {
-    await sidepanel
-      .getByRole("navigation", { name: "Web Assist 导航" })
-      .getByRole("button", { name: "任务" })
-      .click();
+    await sidepanel.getByRole("button", { name: "更多对话操作", exact: true }).click();
+    await sidepanel.getByRole("menuitem", { name: "任务", exact: true }).click();
     await sidepanel.getByRole("button", { name: "批准并继续" }).click();
   } finally {
     await sidepanel.close();
