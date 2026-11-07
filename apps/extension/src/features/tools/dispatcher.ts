@@ -1,5 +1,6 @@
 import {
   type AppsResourceRef,
+  type DomainError,
   DomainErrorSchema,
   domainError,
   type PageTarget,
@@ -605,6 +606,7 @@ export class ToolDispatcher {
         : AbortSignal.any([context.signal, timeout.signal]);
     let onAbort: (() => void) | undefined;
     let toolReturned = false;
+    let abortConfirmation: Promise<DomainError | undefined> | undefined;
 
     try {
       if (signal.aborted) throw signal.reason;
@@ -631,6 +633,9 @@ export class ToolDispatcher {
         ...(typeof call.arguments.action === "string" ? { toolAction: call.arguments.action } : {}),
         ...(context.target === undefined ? {} : { target: context.target }),
         signal,
+        registerAbortConfirmation: (confirmation) => {
+          abortConfirmation = confirmation;
+        },
         ...(context.verifyLease === undefined ? {} : { verifyLease: context.verifyLease }),
         ...(context.verifyWriteLease === undefined
           ? {}
@@ -660,7 +665,27 @@ export class ToolDispatcher {
       });
       void execution.catch(() => undefined);
       const aborted = new Promise<never>((_resolve, reject) => {
-        onAbort = () => reject(signal.reason ?? new DOMException("Aborted", "AbortError"));
+        onAbort = () => {
+          const abortReason = signal.reason ?? new DOMException("Aborted", "AbortError");
+          queueMicrotask(() => {
+            const confirmation = abortConfirmation;
+            if (confirmation === undefined) {
+              reject(abortReason);
+              return;
+            }
+            void confirmation.then(
+              (failure) => reject(failure ?? abortReason),
+              () =>
+                reject(
+                  domainError(
+                    "UNCERTAIN_SIDE_EFFECT",
+                    "工具取消未确认，操作结果可能未知；请检查页面状态后再继续，不要自动重试",
+                    false,
+                  ),
+                ),
+            );
+          });
+        };
         signal.addEventListener("abort", onAbort, { once: true });
         if (signal.aborted) onAbort();
       });
@@ -692,6 +717,10 @@ export class ToolDispatcher {
       }
       return { ok: true, ...result, outputTrust: registered.definition.runtime.outputTrust };
     } catch (error) {
+      const typed = DomainErrorSchema.safeParse(error);
+      if (typed.success && typed.data.code === "UNCERTAIN_SIDE_EFFECT") {
+        return { ok: false, error: typed.data };
+      }
       if (timeout.signal.aborted) {
         return {
           ok: false,
@@ -761,7 +790,6 @@ export class ToolDispatcher {
           ),
         };
       }
-      const typed = DomainErrorSchema.safeParse(error);
       if (typed.success) return { ok: false, error: typed.data };
       if (error instanceof Error && error.name === "ToolValidationError")
         return { ok: false, error: toolValidationFailure(error) };

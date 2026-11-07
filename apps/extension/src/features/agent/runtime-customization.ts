@@ -2,6 +2,7 @@ import { stringifyPromptEnvelope } from "@web-assist/agent-core";
 import {
   type CustomTool,
   CustomToolSchema,
+  type DomainError,
   isImageToolObservation,
   type MemoryEntry,
   RunIdSchema,
@@ -21,6 +22,7 @@ export const RUNTIME_MEMORY_SCOPE_MAX_CHARS = 4_000;
 const MEMORY_OVERVIEW_MAX_ITEMS = 3;
 const MEMORY_DIRECTORY_MAX_ITEMS = 20;
 const MEMORY_ENTRY_PREVIEW_MAX_CHARS = 180;
+const PAGE_CUSTOM_TOOL_EXECUTIONS = "__webAssistPageCustomToolExecutions";
 
 const BASE_SYSTEM_PROMPT = `你是 Web Assist，一个嵌入网页的通用浏览器 Agent。始终使用中文，保持简洁、准确，并如实说明操作结果。
 
@@ -87,6 +89,7 @@ interface CustomScriptExecutor {
     request: {
       world: "MAIN" | "USER_SCRIPT";
       code: string;
+      abortCode?: string;
       messaging?: boolean;
       worldId?: string;
     },
@@ -95,6 +98,8 @@ interface CustomScriptExecutor {
       site: string;
       target: { tabId: number; frameId: number };
       approvalGranted: boolean;
+      signal?: AbortSignal;
+      registerAbortConfirmation?: (confirmation: Promise<DomainError | undefined>) => void;
     },
     brokerResult?: Promise<{ observation: string }>,
   ): Promise<{ observation: string }>;
@@ -336,6 +341,7 @@ export function executeCustomTool(
     };
     approvalGranted: boolean;
     signal?: AbortSignal;
+    registerAbortConfirmation?: (confirmation: Promise<DomainError | undefined>) => void;
   },
   fetchBroker?: PrivilegedCustomToolFetchGrantIssuer,
 ): Promise<{ observation: string }> {
@@ -369,17 +375,128 @@ export function executeCustomTool(
       .execute({ world: "USER_SCRIPT", worldId, messaging: true, code }, context, grant.result)
       .finally(grant.revoke);
   }
-  const code = `(async () => {
-  const implementation = (${tool.implementation}\n);
-  if (typeof implementation !== "function") throw new Error("Custom tool implementation must be a function");
-  return await implementation(${JSON.stringify(args)}${
-    tool.registrationContext === undefined ? "" : `, ${JSON.stringify(tool.registrationContext)}`
-  });
-})()`;
+  const { code, abortCode } = pageCustomToolCode(tool, args);
   return executor.execute(
-    { world: tool.definition.capability.scope === "browser" ? "USER_SCRIPT" : "MAIN", code },
+    {
+      world: tool.definition.capability.scope === "browser" ? "USER_SCRIPT" : "MAIN",
+      code,
+      abortCode,
+    },
     context,
   );
+}
+
+function pageCustomToolCode(
+  tool: RuntimeCustomTool,
+  args: Record<string, unknown>,
+): { code: string; abortCode: string } {
+  const argsJson = JSON.stringify(args);
+  const registrationContextJson = JSON.stringify(tool.registrationContext) ?? "undefined";
+  const connectOriginsJson = JSON.stringify(tool.connectOrigins);
+  const invocationId = crypto.randomUUID();
+  const invocationIdJson = JSON.stringify(invocationId);
+  const registryKeyJson = JSON.stringify(PAGE_CUSTOM_TOOL_EXECUTIONS);
+  const code = `(() => {
+  const allowedOrigins = new Set(${connectOriginsJson});
+  const controller = new AbortController();
+  const signal = controller.signal;
+  const registryKey = ${registryKeyJson};
+  const root = globalThis;
+  const registry = root[registryKey] instanceof Map ? root[registryKey] : new Map();
+  root[registryKey] = registry;
+  registry.set(${invocationIdJson}, controller);
+  const page = Object.freeze({
+    document,
+    window,
+    pageWindow: window,
+    location,
+    get url() { return location.href; },
+    get origin() { return location.origin; },
+  });
+  const sleep = (milliseconds) => new Promise((resolve, reject) => {
+    if (signal.aborted) { reject(signal.reason || new DOMException("Aborted", "AbortError")); return; }
+    const timer = setTimeout(() => {
+      signal.removeEventListener("abort", onAbort);
+      resolve();
+    }, Math.max(0, Number(milliseconds) || 0));
+    const onAbort = () => {
+      clearTimeout(timer);
+      reject(signal.reason || new DOMException("Aborted", "AbortError"));
+    };
+    signal.addEventListener("abort", onAbort, { once: true });
+    if (signal.aborted) onAbort();
+  });
+  const pageFetch = (input, init = {}) => window.fetch(input, { ...init, signal });
+  const gmFetch = async (input, options = {}) => {
+    let target;
+    try { target = new URL(String(input), window.location.href); }
+    catch { throw new Error("runtime.gmFetch URL 无效"); }
+    if (!allowedOrigins.has(target.origin)) throw new Error("runtime.gmFetch origin 未授权: " + target.origin);
+    return pageFetch(target.href, options);
+  };
+  const query = (selector) => document.querySelector(selector);
+  const queryAll = (selector) => Array.from(document.querySelectorAll(selector));
+  const runtime = Object.freeze({
+    $: query,
+    $$: queryAll,
+    click(selector) {
+      const element = query(selector);
+      if (!element) return false;
+      element.click();
+      return true;
+    },
+    text(selector) {
+      const element = query(selector);
+      if (!element) return "";
+      return String(element.innerText || element.value || "").trim();
+    },
+    input(selector, value) {
+      const element = query(selector);
+      if (!element) return false;
+      if (element instanceof HTMLInputElement || element instanceof HTMLTextAreaElement) {
+        const prototype = element instanceof HTMLInputElement
+          ? HTMLInputElement.prototype
+          : HTMLTextAreaElement.prototype;
+        Object.getOwnPropertyDescriptor(prototype, "value")?.set?.call(element, String(value));
+      } else {
+        element.textContent = String(value);
+      }
+      element.dispatchEvent(new Event("input", { bubbles: true }));
+      element.dispatchEvent(new Event("change", { bubbles: true }));
+      return true;
+    },
+    json(value) { return JSON.stringify(value); },
+    page,
+    signal,
+    abortSignal: signal,
+    sleep,
+    gmFetch,
+    fetch: Object.freeze({ page: pageFetch, gm: gmFetch }),
+  });
+  const invocation = Object.freeze({
+    signal,
+    toolName: ${JSON.stringify(tool.definition.name)},
+    invocationId: ${invocationIdJson},
+  });
+  const implementation = (${tool.implementation}\n);
+  return Promise.resolve()
+    .then(() => {
+      if (typeof implementation !== "function") throw new Error("Custom tool implementation must be a function");
+      return implementation(${argsJson}, ${registrationContextJson}, invocation);
+    })
+    .finally(() => {
+      if (registry.get(${invocationIdJson}) === controller) registry.delete(${invocationIdJson});
+      if (registry.size === 0 && root[registryKey] === registry) delete root[registryKey];
+    });
+})()`;
+  const abortCode = `(() => {
+  const registry = globalThis[${registryKeyJson}];
+  const controller = registry instanceof Map ? registry.get(${invocationIdJson}) : undefined;
+  if (!controller) return { cancelled: false };
+  controller.abort(new DOMException("Custom tool execution aborted", "AbortError"));
+  return { cancelled: true };
+})()`;
+  return { code, abortCode };
 }
 
 function privilegedCustomToolCode(

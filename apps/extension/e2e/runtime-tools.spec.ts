@@ -261,3 +261,89 @@ test("executes an approved privileged custom tool through the background origin 
   await expect.poll(() => providerServer.customToolFetchRequests).toEqual([{ marker: "approved" }]);
   await expect(extension.page.getByText("特权自定义工具已完成")).toBeVisible();
 });
+
+test("cancels a page custom-tool fetch and recovers on the next invocation", async ({
+  extension,
+  providerServer,
+}) => {
+  await extension.enableUserScripts();
+  await extension.enableEnhancedControl();
+  await extension.configureProvider(providerServer.primaryUrl);
+  const snapshot = await extension.rpc<{ extensions: Record<string, unknown> }>("settings.get", {});
+  await extension.rpc("settings.extensions.save", {
+    settings: {
+      ...snapshot.extensions,
+      globalToolsRaw: JSON.stringify([
+        {
+          name: "page_gm_fetch",
+          description: "读取页面授权的数据源",
+          parameters: {
+            type: "object",
+            properties: { url: { type: "string" } },
+            required: ["url"],
+            additionalProperties: false,
+          },
+          implementation:
+            "async (args) => { const response = await runtime.gmFetch(args.url); return await response.json(); }",
+          runtime: "page",
+          connectOrigins: [new URL(providerServer.primaryUrl).origin],
+        },
+      ]),
+    },
+  });
+  providerServer.agentResponder = ({ prompt }) => {
+    if (prompt === "PAGE_GM_FETCH_CANCEL") {
+      return {
+        name: "page_gm_fetch",
+        args: { url: `${providerServer.primaryUrl}/page-tool-slow` },
+      };
+    }
+    if (prompt === "PAGE_GM_FETCH_RECOVER") {
+      return providerServer.requestCount(prompt) > 1
+        ? { content: "页面工具取消后可以恢复" }
+        : {
+            name: "page_gm_fetch",
+            args: { url: `${providerServer.primaryUrl}/page-tool-fast` },
+          };
+    }
+    return undefined;
+  };
+
+  try {
+    await extension.page.goto(`${providerServer.primaryUrl}/basic`);
+    await extension.page.getByRole("button", { name: "打开 Web Assist" }).click();
+    await extension.page
+      .getByRole("combobox", { name: "给 Agent 的指令" })
+      .fill("PAGE_GM_FETCH_CANCEL");
+    await extension.page.getByRole("button", { name: "发送指令" }).click();
+    await expect.poll(() => extension.runStatuses()).toContain("paused");
+    await extension.page.getByRole("button", { name: "批准并继续" }).click();
+    await expect.poll(() => providerServer.pageToolSlowFetchRequests).toBe(1);
+
+    await extension.page.getByRole("button", { name: "停止任务" }).click();
+    await extension.page
+      .getByRole("alertdialog", { name: "停止当前任务？" })
+      .getByRole("button", { name: "确认停止" })
+      .click();
+    await expect.poll(() => extension.runStatuses()).toContain("aborted");
+    await expect.poll(() => providerServer.pageToolSlowFetchAborts).toBe(1);
+
+    await extension.page
+      .getByRole("combobox", { name: "给 Agent 的指令" })
+      .fill("PAGE_GM_FETCH_RECOVER");
+    await extension.page.getByRole("button", { name: "发送指令" }).click();
+    await expect.poll(() => extension.runStatuses()).toContain("paused");
+    await extension.page.getByRole("button", { name: "批准并继续" }).click();
+    await expect
+      .poll(() => extension.toolCalls("page_gm_fetch"))
+      .toContainEqual(
+        expect.objectContaining({
+          status: "committed",
+          observation: expect.stringContaining('"source":"page-tool-fast"'),
+        }),
+      );
+    await expect(extension.page.getByText("页面工具取消后可以恢复")).toBeVisible();
+  } finally {
+    delete providerServer.agentResponder;
+  }
+});

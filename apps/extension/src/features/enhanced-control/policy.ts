@@ -1,4 +1,9 @@
-import { domainError, type PermissionDomain, type RunId } from "@web-assist/contracts";
+import {
+  type DomainError,
+  domainError,
+  type PermissionDomain,
+  type RunId,
+} from "@web-assist/contracts";
 
 export type EnhancedExecutionWorld = chrome.userScripts.ExecutionWorld;
 
@@ -13,6 +18,7 @@ export interface EnhancedExecutionContext {
   };
   approvalGranted: boolean;
   signal?: AbortSignal;
+  registerAbortConfirmation?: (confirmation: Promise<DomainError | undefined>) => void;
   beforeInject?: () => Promise<void>;
 }
 

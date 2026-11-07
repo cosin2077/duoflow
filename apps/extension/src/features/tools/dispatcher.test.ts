@@ -1,5 +1,6 @@
 import {
   createId,
+  domainError,
   ToolCallSchema,
   ToolDefinitionSchema,
   toolDefinitionDigest,
@@ -7,6 +8,7 @@ import {
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { RpcClientError } from "../../platform/messaging/client";
+import { UserScriptExecutor, type UserScriptsApi } from "../enhanced-control/user-scripts";
 import { resolveToolTimeoutMs, ToolDispatcher } from "./dispatcher";
 import { GrantService } from "./grants";
 import { ToolRegistry } from "./registry";
@@ -106,6 +108,125 @@ describe("the common tool execution boundary", () => {
     });
     expect(execute).toHaveBeenCalledOnce();
     expect(normalize).toHaveBeenCalledOnce();
+  });
+  it("keeps cancellation unconfirmed page work marked uncertain", async () => {
+    const tool = definition("unconfirmed_page_cancellation");
+    const run =
+      Promise.withResolvers<
+        Array<{ documentId: string; error?: string; frameId: number; result: unknown }>
+      >();
+    const cancellation =
+      Promise.withResolvers<
+        Array<{ documentId: string; error?: string; frameId: number; result: unknown }>
+      >();
+    const userScripts: UserScriptsApi = {
+      getScripts: vi.fn(async () => []),
+      execute: vi.fn((injection) => {
+        const code = injection.js?.[0]?.code;
+        return code === "run" ? run.promise : cancellation.promise;
+      }),
+      register: vi.fn(async () => undefined),
+      unregister: vi.fn(async () => undefined),
+    };
+    const executor = new UserScriptExecutor(userScripts, async () => ({
+      enabled: true,
+      acknowledgedAt: 1,
+    }));
+    const execute = vi.fn((_call, context) =>
+      executor.execute(
+        { world: "MAIN", code: "run", abortCode: "cancel" },
+        {
+          runId: _call.runId,
+          site: context.site,
+          target: { tabId: 7, frameId: 0 },
+          approvalGranted: true,
+          ...(context.signal === undefined ? {} : { signal: context.signal }),
+          ...(context.registerAbortConfirmation === undefined
+            ? {}
+            : { registerAbortConfirmation: context.registerAbortConfirmation }),
+        },
+      ),
+    );
+    const dispatcher = new ToolDispatcher(
+      new ToolRegistry().register(tool, execute),
+      new GrantService(memoryStorage()),
+    );
+    const controller = new AbortController();
+    const pending = dispatcher.dispatch(await callFor(tool), {
+      mode: "autonomous",
+      site: "https://fixture.test",
+      signal: controller.signal,
+    });
+    await vi.waitFor(() => expect(userScripts.execute).toHaveBeenCalledOnce());
+    controller.abort(new DOMException("Fixture stopped", "AbortError"));
+    await vi.waitFor(() => expect(userScripts.execute).toHaveBeenCalledTimes(2));
+    run.resolve([{ documentId: "doc_1", frameId: 0, result: "late success" }]);
+    let settled = false;
+    void pending.then(
+      () => {
+        settled = true;
+      },
+      () => {
+        settled = true;
+      },
+    );
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(settled).toBe(false);
+
+    cancellation.reject(new Error("User Scripts API became unavailable"));
+    const result = await pending;
+    expect(result).toMatchObject({ ok: false, error: { code: "UNCERTAIN_SIDE_EFFECT" } });
+    expect(execute).toHaveBeenCalledOnce();
+  });
+  it("keeps a timed-out page operation uncertain when its abort is not confirmed", async () => {
+    vi.useFakeTimers();
+    const base = definition("timed_out_page_cancellation");
+    const tool = ToolDefinitionSchema.parse({
+      ...base,
+      runtime: { ...base.runtime, timeoutMs: 100 },
+    });
+    const confirmation = Promise.withResolvers<ReturnType<typeof domainError> | undefined>();
+    const started = Promise.withResolvers<void>();
+    const ready = Promise.withResolvers<void>();
+    const execution = Promise.withResolvers<{ observation: string }>();
+    const execute = vi.fn(async (_call, context) => {
+      started.resolve();
+      await Promise.resolve();
+      context.signal?.addEventListener(
+        "abort",
+        () => context.registerAbortConfirmation?.(confirmation.promise),
+        { once: true },
+      );
+      ready.resolve();
+      return execution.promise;
+    });
+    const dispatcher = new ToolDispatcher(
+      new ToolRegistry().register(tool, execute),
+      new GrantService(memoryStorage()),
+    );
+    const pending = dispatcher.dispatch(await callFor(tool), {
+      mode: "autonomous",
+      site: "https://fixture.test",
+    });
+    await started.promise;
+    await ready.promise;
+    await vi.advanceTimersByTimeAsync(100);
+    confirmation.resolve(
+      domainError("UNCERTAIN_SIDE_EFFECT", "Timed-out page cancellation was not confirmed", false),
+    );
+
+    await expect(pending).resolves.toMatchObject({
+      ok: false,
+      error: {
+        code: "UNCERTAIN_SIDE_EFFECT",
+        message: "Timed-out page cancellation was not confirmed",
+        retryable: false,
+      },
+    });
+    execution.resolve({ observation: "late page success" });
+    await Promise.resolve();
+    expect(execute).toHaveBeenCalledOnce();
+    expect(vi.getTimerCount()).toBe(0);
   });
   it.each(["", "about:blank", "chrome-extension://fixture/options.html"])(
     "keeps HTTP assets denied for a tool without HTTP origins at %s",

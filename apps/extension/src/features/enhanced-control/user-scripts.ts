@@ -32,6 +32,7 @@ export interface UserScriptsApi {
 export interface UserScriptRequest {
   world: EnhancedExecutionWorld;
   code: string;
+  abortCode?: string;
   messaging?: boolean;
   worldId?: string;
 }
@@ -46,6 +47,54 @@ function runPrefix(runId: RunId): string {
 
 const RUN_SCRIPT_PREFIX = "web-assist-run_";
 const MAX_SCRIPT_RESULT_CHARS = 200_000;
+const ABORT_CONFIRMATION_TIMEOUT_MS = 2_000;
+
+function uncertainPageScriptCancellation(): ReturnType<typeof domainError> {
+  return domainError(
+    "UNCERTAIN_SIDE_EFFECT",
+    "页面自定义工具取消未确认，结果可能仍在执行；请检查页面状态后再继续，不要自动重试",
+    false,
+  );
+}
+
+function confirmPageScriptCancellation(
+  inject: () => Promise<UserScriptInjectionResult[]>,
+): Promise<ReturnType<typeof domainError> | undefined> {
+  return new Promise((resolve) => {
+    const timer = setTimeout(
+      () => resolve(uncertainPageScriptCancellation()),
+      ABORT_CONFIRMATION_TIMEOUT_MS,
+    );
+    let injection: Promise<UserScriptInjectionResult[]>;
+    try {
+      injection = inject();
+    } catch {
+      clearTimeout(timer);
+      resolve(uncertainPageScriptCancellation());
+      return;
+    }
+    void injection.then(
+      (results) => {
+        clearTimeout(timer);
+        const confirmed = results.some((result) => {
+          const value = result.result;
+          return (
+            result.error === undefined &&
+            typeof value === "object" &&
+            value !== null &&
+            "cancelled" in value &&
+            value.cancelled === true
+          );
+        });
+        resolve(confirmed ? undefined : uncertainPageScriptCancellation());
+      },
+      () => {
+        clearTimeout(timer);
+        resolve(uncertainPageScriptCancellation());
+      },
+    );
+  });
+}
 
 function assertBoundedResult(result: string): string {
   if (result.length > MAX_SCRIPT_RESULT_CHARS && !isImageToolObservation(result)) {
@@ -98,16 +147,74 @@ export class UserScriptExecutor {
       context.signal?.throwIfAborted();
       if (generation !== this.generation)
         throw domainError("PERMISSION_DENIED", "Enhanced Page Control permission was revoked");
-      const results = await this.api.execute({
+      const target =
+        context.target.chromeDocumentId === undefined
+          ? { tabId: context.target.tabId, frameIds: [context.target.frameId] }
+          : { tabId: context.target.tabId, documentIds: [context.target.chromeDocumentId] };
+      const execution = this.api.execute({
         injectImmediately: true,
         js: [{ code: request.code }],
-        target:
-          context.target.chromeDocumentId === undefined
-            ? { tabId: context.target.tabId, frameIds: [context.target.frameId] }
-            : { tabId: context.target.tabId, documentIds: [context.target.chromeDocumentId] },
+        target,
         world: request.world,
         ...(request.worldId === undefined ? {} : { worldId: request.worldId }),
       });
+      let results: UserScriptInjectionResult[];
+      if (context.signal !== undefined && request.abortCode !== undefined) {
+        let abortConfirmation: Promise<ReturnType<typeof domainError> | undefined> | undefined;
+        let removeAbortListener: () => void = () => {};
+        const cancelled = new Promise<never>((_resolve, reject) => {
+          let abortStarted = false;
+          const abort = () => {
+            if (abortStarted) return;
+            abortStarted = true;
+            abortConfirmation = confirmPageScriptCancellation(() =>
+              this.api.execute({
+                injectImmediately: true,
+                js: [{ code: request.abortCode as string }],
+                target,
+                world: request.world,
+                ...(request.worldId === undefined ? {} : { worldId: request.worldId }),
+              }),
+            );
+            context.registerAbortConfirmation?.(abortConfirmation);
+            void abortConfirmation.then((failure) => {
+              reject(
+                failure ?? context.signal?.reason ?? new DOMException("Aborted", "AbortError"),
+              );
+            });
+          };
+          context.signal?.addEventListener("abort", abort, { once: true });
+          removeAbortListener = () => context.signal?.removeEventListener("abort", abort);
+          if (context.signal?.aborted) abort();
+        });
+        void execution.catch(() => undefined);
+        const guardedExecution = (async () => {
+          try {
+            const value = await execution;
+            if (context.signal?.aborted) {
+              const failure = await abortConfirmation;
+              if (failure) throw failure;
+              context.signal.throwIfAborted();
+            }
+            return value;
+          } catch (error) {
+            if (context.signal?.aborted) {
+              const failure = await abortConfirmation;
+              if (failure) throw failure;
+              context.signal.throwIfAborted();
+            }
+            throw error;
+          }
+        })();
+        try {
+          results = await Promise.race([guardedExecution, cancelled]);
+        } finally {
+          removeAbortListener();
+        }
+      } else {
+        results = await execution;
+      }
+      context.signal?.throwIfAborted();
       const failure = results.find((result) => result.error !== undefined);
       if (failure?.error !== undefined) {
         throw domainError("INTERNAL", "User script execution failed", false, {

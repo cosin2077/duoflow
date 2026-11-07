@@ -5,6 +5,13 @@ import { registerEnhancedControlTool } from "./tool";
 import type { UserScriptsApi } from "./user-scripts";
 import { getChromeUserScriptsApi, UserScriptExecutor } from "./user-scripts";
 
+interface TestInjectionResult {
+  documentId: string;
+  error?: string;
+  frameId: number;
+  result: unknown;
+}
+
 it("observes User Scripts being granted and revoked after the background starts", async () => {
   const chromeApi: { userScripts?: UserScriptsApi } = {};
   vi.stubGlobal("chrome", chromeApi);
@@ -116,6 +123,120 @@ describe("UserScriptExecutor", () => {
         expect(userScripts.resetWorldConfiguration).toHaveBeenCalledWith("wa-test-cancel");
     },
   );
+
+  it("injects the supplied cancellation code into the same script world", async () => {
+    const userScripts = api();
+    let startedResolve: () => void = () => undefined;
+    let cancelResolve: () => void = () => undefined;
+    const started = new Promise<void>((resolve) => {
+      startedResolve = resolve;
+    });
+    const cancelled = new Promise<void>((resolve) => {
+      cancelResolve = resolve;
+    });
+    const cancelInjected = vi.fn();
+    userScripts.execute = vi.fn(async (injection) => {
+      const code = injection.js?.[0]?.code;
+      if (code === "run") {
+        startedResolve();
+        await cancelled;
+        return [];
+      }
+      if (code === "cancel") {
+        cancelInjected();
+        cancelResolve();
+        return [{ documentId: "doc_1", frameId: 0, result: { cancelled: true } }];
+      }
+      return [];
+    });
+    const executor = new UserScriptExecutor(userScripts, async () => ({
+      enabled: true,
+      acknowledgedAt: 1,
+    }));
+    const controller = new AbortController();
+    const pending = executor.execute(
+      {
+        world: "USER_SCRIPT",
+        worldId: "wa-test-abort",
+        messaging: true,
+        code: "run",
+        abortCode: "cancel",
+      },
+      { ...context, signal: controller.signal },
+    );
+    await started;
+    controller.abort(new DOMException("cancelled", "AbortError"));
+    const outcomePromise = pending.then(
+      () => "resolved",
+      (error: unknown) => error,
+    );
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const outcome = await Promise.race([
+      outcomePromise,
+      new Promise<"timeout">((resolve) => {
+        timer = setTimeout(() => resolve("timeout"), 250);
+      }),
+    ]);
+    if (timer !== undefined) clearTimeout(timer);
+
+    expect(outcome).toMatchObject({ name: "AbortError" });
+    expect(cancelInjected).toHaveBeenCalledOnce();
+    expect(userScripts.execute).toHaveBeenCalledTimes(2);
+    expect(userScripts.execute).toHaveBeenNthCalledWith(
+      2,
+      expect.objectContaining({
+        world: "USER_SCRIPT",
+        worldId: "wa-test-abort",
+        js: [{ code: "cancel" }],
+      }),
+    );
+  });
+
+  it("reports uncertain outcome when page execution settles before cancellation injection fails", async () => {
+    const userScripts = api();
+    const run = Promise.withResolvers<TestInjectionResult[]>();
+    const cancellation = Promise.withResolvers<TestInjectionResult[]>();
+    userScripts.execute = vi.fn((injection) => {
+      const code = injection.js?.[0]?.code;
+      if (code === "run") return run.promise;
+      if (code === "cancel") return cancellation.promise;
+      return Promise.resolve([]);
+    });
+    const executor = new UserScriptExecutor(userScripts, async () => ({
+      enabled: true,
+      acknowledgedAt: 1,
+    }));
+    const controller = new AbortController();
+    const pending = executor.execute(
+      {
+        world: "MAIN",
+        code: "run",
+        abortCode: "cancel",
+      },
+      { ...context, approvalGranted: true, signal: controller.signal },
+    );
+    await vi.waitFor(() => expect(userScripts.execute).toHaveBeenCalledOnce());
+    controller.abort(new DOMException("cancelled", "AbortError"));
+    run.resolve([{ documentId: "doc_1", frameId: 0, result: "late success" }]);
+
+    let settled = false;
+    void pending.then(
+      () => {
+        settled = true;
+      },
+      () => {
+        settled = true;
+      },
+    );
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(settled).toBe(false);
+
+    cancellation.reject(new Error("User Scripts API became unavailable"));
+    await expect(pending).rejects.toMatchObject({
+      code: "UNCERTAIN_SIDE_EFFECT",
+      retryable: false,
+    });
+  });
 
   it("never injects after cleanupAll revokes permission during a delayed readiness check", async () => {
     const userScripts = api();
