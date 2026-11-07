@@ -185,6 +185,8 @@ export class ToolDiscoveryService {
         value: { binding: bound.binding, definitions: { ...prior, ...grants } },
         updatedAt: Date.now(),
       });
+      // Abort the transaction if cancellation arrived while the IndexedDB write was pending.
+      context.signal?.throwIfAborted();
     });
     return {
       ok: true,

@@ -1,4 +1,10 @@
 import { expect, test } from "./fixtures/extension";
+import { regionAcceptanceBackend, reserveRegionAcceptanceRunner } from "./fixtures/region-runner";
+
+test.beforeEach(async ({ extension }) => {
+  const check = await reserveRegionAcceptanceRunner(extension, regionAcceptanceBackend());
+  await check();
+});
 
 test("makes a UI-saved Tool discoverable and executable in a new run after granting script access", async ({
   extension,

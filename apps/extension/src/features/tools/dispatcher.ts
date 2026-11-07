@@ -34,6 +34,7 @@ interface PreparedToolExecution {
 }
 
 const TOOL_PREFLIGHT_TIMEOUT_MS = 60_000;
+const OPEN_TAB_WAIT_TIMEOUT_GRACE_MS = 5_000;
 
 function executionContext(context: DispatchContext): DispatchContext {
   if (
@@ -201,6 +202,11 @@ export function createToolFileReadBudgetState(): ToolFileReadBudgetState {
 }
 
 export function resolveToolTimeoutMs(definition: ToolDefinition, call: ToolCall): number {
+  if (call.name === "open_tab" && call.arguments.wait === true) {
+    // The background task reports its pending receipt at its own 5-minute deadline.
+    // Leave time for that receipt to win before the outer dispatcher aborts the call.
+    return definition.runtime.timeoutMs + OPEN_TAB_WAIT_TIMEOUT_GRACE_MS;
+  }
   if (call.name !== "llm_process") return definition.runtime.timeoutMs;
   const args = call.arguments;
   const raw =
