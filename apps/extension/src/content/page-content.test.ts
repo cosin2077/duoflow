@@ -1,6 +1,11 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { PageContentService } from "./page-content";
+
+afterEach(() => {
+  vi.useRealTimers();
+  document.body.replaceChildren();
+});
 
 describe("PageContentService", () => {
   it("freezes page size in a cursor and rejects an explicit size change", () => {
@@ -157,6 +162,163 @@ describe("PageContentService", () => {
     expect(
       service.read({ elementRef, ownerConvId: "conversation-1", pageKey: location.href }),
     ).toMatchObject({ ok: true, text: "元素正文" });
+  });
+
+  it("rejects an elementRef after its target is replaced with identical text", () => {
+    document.body.innerHTML = "<main><article data-target>稳定元素正文</article></main>";
+    const service = new PageContentService(document, "document-1", () => document.body);
+    const snapshot = service.read({
+      scope: "page",
+      ownerConvId: "conversation-1",
+      pageKey: location.href,
+    });
+    expect(snapshot.ok).toBe(true);
+    if (!snapshot.ok) return;
+    const resolved = service.resolve({
+      snapshotRef: snapshot.snapshotRef,
+      ownerConvId: "conversation-1",
+      pageKey: location.href,
+      queries: [{ id: "target", element: { selector: "[data-target]" } }],
+    });
+    expect(resolved.ok).toBe(true);
+    if (!resolved.ok) return;
+    const elementRef = resolved.items[0]?.elementRef;
+    const target = document.querySelector("[data-target]");
+    if (!elementRef || !target) throw new Error("element reference fixture missing");
+    target.replaceWith(target.cloneNode(true));
+
+    expect(
+      service.read({
+        elementRef,
+        ownerConvId: "conversation-1",
+        pageKey: location.href,
+      }),
+    ).toMatchObject({ ok: false, code: "stale_ref" });
+  });
+
+  it("refuses elementRef text larger than the requested output bound", () => {
+    document.body.innerHTML = "<main><article data-target>很长的元素正文</article></main>";
+    const service = new PageContentService(document, "document-1", () => document.body);
+    const snapshot = service.read({
+      scope: "page",
+      ownerConvId: "conversation-1",
+      pageKey: location.href,
+    });
+    expect(snapshot.ok).toBe(true);
+    if (!snapshot.ok) return;
+    const resolved = service.resolve({
+      snapshotRef: snapshot.snapshotRef,
+      ownerConvId: "conversation-1",
+      pageKey: location.href,
+      queries: [{ id: "target", element: { selector: "[data-target]" } }],
+    });
+    expect(resolved.ok).toBe(true);
+    if (!resolved.ok) return;
+    const elementRef = resolved.items[0]?.elementRef;
+    if (!elementRef) throw new Error("element reference missing");
+
+    expect(
+      service.read({
+        elementRef,
+        maxChars: 2,
+        ownerConvId: "conversation-1",
+        pageKey: location.href,
+      }),
+    ).toMatchObject({ ok: false, code: "resource_limit" });
+  });
+
+  it("extends snapshot lifetime on access and expires it after inactivity", () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-01-01T00:00:00.000Z"));
+    document.body.innerHTML = "<main><p>持久快照</p></main>";
+    const service = new PageContentService(document, "document-1", () => document.body);
+    const snapshot = service.read({
+      scope: "page",
+      ownerConvId: "conversation-1",
+      pageKey: location.href,
+    });
+    expect(snapshot.ok).toBe(true);
+    if (!snapshot.ok) return;
+
+    vi.advanceTimersByTime(29 * 60 * 1000);
+    expect(
+      service.read({
+        snapshotRef: snapshot.snapshotRef,
+        ownerConvId: "conversation-1",
+        pageKey: location.href,
+      }),
+    ).toMatchObject({ ok: true });
+    vi.advanceTimersByTime(29 * 60 * 1000);
+    expect(
+      service.read({
+        snapshotRef: snapshot.snapshotRef,
+        ownerConvId: "conversation-1",
+        pageKey: location.href,
+      }),
+    ).toMatchObject({ ok: true });
+    vi.advanceTimersByTime(31 * 60 * 1000);
+    expect(
+      service.read({
+        snapshotRef: snapshot.snapshotRef,
+        ownerConvId: "conversation-1",
+        pageKey: location.href,
+      }),
+    ).toMatchObject({ ok: false, code: "stale_ref" });
+  });
+
+  it("evicts the least recently used snapshot when the aggregate byte budget is exceeded", () => {
+    document.body.innerHTML = "<main><p></p></main>";
+    const paragraph = document.querySelector("p");
+    if (!paragraph) throw new Error("large snapshot fixture missing");
+    paragraph.textContent = "x".repeat(2_000_000);
+    const service = new PageContentService(document, "document-1", () => document.body);
+    const first = service.read({
+      scope: "page",
+      ownerConvId: "conversation-1",
+      pageKey: location.href,
+    });
+    expect(first.ok).toBe(true);
+    if (!first.ok) return;
+    service.read({
+      scope: "page",
+      ownerConvId: "conversation-2",
+      pageKey: location.href,
+    });
+    service.read({
+      scope: "page",
+      ownerConvId: "conversation-3",
+      pageKey: location.href,
+    });
+
+    expect(
+      service.read({
+        snapshotRef: first.snapshotRef,
+        ownerConvId: "conversation-1",
+        pageKey: location.href,
+      }),
+    ).toMatchObject({ ok: false, code: "stale_ref" });
+  });
+
+  it("stops indexing after the text-node scan limit", () => {
+    const root = document.createElement("main");
+    const paragraph = document.createElement("p");
+    const fragment = document.createDocumentFragment();
+    for (let index = 0; index < 50_001; index += 1) {
+      fragment.append(document.createTextNode("x"));
+    }
+    paragraph.append(fragment);
+    root.append(paragraph);
+    document.body.replaceChildren(root);
+    const service = new PageContentService(document, "document-1", () => document.body);
+
+    expect(
+      service.read({
+        scope: "element",
+        selector: "main",
+        ownerConvId: "conversation-1",
+        pageKey: location.href,
+      }),
+    ).toMatchObject({ ok: false, code: "resource_limit" });
   });
 
   it("honors withinTextRef and rejects slices that split a grapheme", () => {
@@ -336,6 +498,41 @@ describe("PageContentService", () => {
     expect(refreshed).toMatchObject({ ok: true, text: "新增前缀，原始正文，新增后缀" });
   });
 
+  it("assigns a valid textRef to blocks added after a snapshot", () => {
+    document.body.innerHTML = "<main><p>首段原文</p></main>";
+    const service = new PageContentService(document, "document-1", () => document.body);
+    const initial = service.read({
+      scope: "page",
+      ownerConvId: "conversation-1",
+      pageKey: location.href,
+    });
+    expect(initial.ok).toBe(true);
+    if (!initial.ok) return;
+    const added = document.createElement("p");
+    added.textContent = "动态加载的新段落";
+    document.querySelector("main")?.append(added);
+
+    const refreshed = service.read({
+      snapshotRef: initial.snapshotRef,
+      ownerConvId: "conversation-1",
+      pageKey: location.href,
+    });
+    expect(refreshed).toMatchObject({
+      ok: true,
+      blocks: [{ text: "首段原文" }, { text: "动态加载的新段落" }],
+    });
+    if (!refreshed.ok) return;
+    const addedRef = refreshed.blocks.find((block) => block.text === "动态加载的新段落")?.textRef;
+    if (!addedRef) throw new Error("refreshed block textRef missing");
+    expect(
+      service.read({
+        textRef: addedRef,
+        ownerConvId: "conversation-1",
+        pageKey: location.href,
+      }),
+    ).toMatchObject({ ok: true, text: "动态加载的新段落" });
+  });
+
   it("does not accept a snapshot when a later block changed but the first block survived", () => {
     document.body.innerHTML = "<main><p>首段仍然存在</p><p>第二段原文</p></main>";
     const service = new PageContentService(document, "document-1", () => document.body);
@@ -350,13 +547,14 @@ describe("PageContentService", () => {
     expect(secondParagraph).not.toBeNull();
     if (!secondParagraph) return;
     secondParagraph.textContent = "第二段已被替换";
-    expect(
+    const stale = () =>
       service.read({
         snapshotRef: initial.snapshotRef,
         ownerConvId: "conversation-1",
         pageKey: location.href,
-      }),
-    ).toMatchObject({ ok: false, code: "stale_ref" });
+      });
+    expect(stale()).toMatchObject({ ok: false, code: "stale_ref" });
+    expect(stale()).toMatchObject({ ok: false, code: "stale_ref" });
   });
 
   it("retains a delegated snapshot across snapshot eviction until released", () => {

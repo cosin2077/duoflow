@@ -1,4 +1,5 @@
 import { expect, test } from "./fixtures/extension";
+import { reserveRegionAcceptanceRunner } from "./fixtures/region-runner";
 import { selectOption } from "./fixtures/select-option";
 
 async function selectText(page: import("@playwright/test").Page, selector: string): Promise<void> {
@@ -63,8 +64,11 @@ test("preserves paragraph structure and layout when highlighting and restoring a
 });
 
 test.beforeEach(async ({ extension, providerServer }) => {
+  const check = await reserveRegionAcceptanceRunner(extension, "playwright-selection-context-e2e");
+  await check();
   await extension.configureProvider(providerServer.primaryUrl);
   await extension.page.goto(`${providerServer.primaryUrl}/basic`);
+  await check();
 });
 
 test("persists annotations across reload and supports editing and deletion", async ({
@@ -148,6 +152,14 @@ test("retries grouped reading aids in order and continues after one provider fai
   await expect(detail).toContainText("阅读辅助 2");
   await expect(detail).toContainText("阅读辅助 3");
   await detail.getByRole("button", { name: "重试同组翻译" }).click();
+  await expect
+    .poll(
+      () =>
+        providerServer.taskPrompts.filter((prompt) =>
+          passages.some((text) => prompt.includes(text)),
+        ).length,
+    )
+    .toBe(3);
 
   for (const passage of passages) {
     const status = detail.locator(`[data-annotation-status="${idsByPassage.get(passage)}"]`);

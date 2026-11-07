@@ -55,7 +55,7 @@ export function registerResearchRoutes<T extends RpcRouter>(
   now: () => number = Date.now,
   complete?: (input: ResearchCompletionInput) => Promise<{ text: string; model: string }>,
   memoryService?: MemoryService,
-  onAnnotationsChanged?: (pageUrl: string) => Promise<unknown>,
+  onAnnotationsChanged?: (pageUrl: string, documentId?: string) => Promise<unknown>,
 ): T {
   const pageAnnotations = new PageAnnotationService(
     new PageAnnotationRepository(database, now),
@@ -272,9 +272,10 @@ export function registerResearchRoutes<T extends RpcRouter>(
           pageUrl: PageUrlSchema,
           id: AnnotationIdSchema,
           expectedRevision: z.number().int().positive(),
+          documentId: z.string().trim().min(1).max(512).optional(),
         })
         .strict(),
-      async ({ pageUrl, id, expectedRevision }) => {
+      async ({ pageUrl, id, expectedRevision, documentId }) => {
         if (!complete) {
           throw domainError("PROVIDER_ERROR", "阅读辅助重试不可用：未配置模型服务");
         }
@@ -322,7 +323,12 @@ export function registerResearchRoutes<T extends RpcRouter>(
             },
           ],
           requestKey,
-          context: { pageUrl, ownerConvId: "page-ui", source: "translation" },
+          context: {
+            pageUrl,
+            ownerConvId: "page-ui",
+            source: "translation",
+            ...(documentId === undefined ? {} : { documentId }),
+          },
         });
         const updated = committed.items[0]?.after;
         if (!updated) throw domainError("INTERNAL", "阅读辅助重试未写回标注记录");

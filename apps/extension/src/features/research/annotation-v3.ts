@@ -233,7 +233,9 @@ function commitResult(
 ): AnnotationCommitResult {
   const created = operation.items.filter((item) => item.op === "create").length;
   const updated = operation.items.filter((item) => item.op === "update").length;
-  const deleted = operation.items.filter((item) => item.op === "delete").length;
+  const deleted = operation.items.filter(
+    (item) => item.op === "delete" || (item.op === "undo" && item.after?.tombstone === true),
+  ).length;
   return {
     ok: true,
     status:
@@ -601,6 +603,7 @@ export class PageAnnotationRepository {
           createdAt: timestamp,
           updatedAt: timestamp,
         });
+        await this.assertQuota(source.pageKey, writes, undoOperation);
         await this.database.pageAnnotations.bulkPut(writes);
         await this.database.annotationOperations.put(
           PageAnnotationOperationSchema.parse({
@@ -610,6 +613,7 @@ export class PageAnnotationRepository {
           }),
         );
         await this.database.annotationOperations.add(undoOperation);
+        await this.trimOperations(source.pageKey, [source.operationId, undoOperation.operationId]);
         input.context.signal?.throwIfAborted();
         result = commitResult(undoOperation);
       },
@@ -667,13 +671,17 @@ export class PageAnnotationRepository {
     this.importedPages.add(pageKey);
   }
 
-  private async trimOperations(pageKey: string, preserveId: string): Promise<void> {
+  private async trimOperations(
+    pageKey: string,
+    preserveIds: string | readonly string[],
+  ): Promise<void> {
+    const preserved = new Set(typeof preserveIds === "string" ? [preserveIds] : preserveIds);
     const operations = (
       await this.database.annotationOperations.where("pageKey").equals(pageKey).toArray()
     ).sort((left, right) => right.createdAt - left.createdAt);
     const expired = operations
-      .filter((operation) => operation.operationId !== preserveId)
-      .slice(MAX_OPERATIONS_PER_PAGE - 1)
+      .filter((operation) => !preserved.has(operation.operationId))
+      .slice(Math.max(0, MAX_OPERATIONS_PER_PAGE - preserved.size))
       .map((operation) => operation.operationId);
     if (expired.length > 0) await this.database.annotationOperations.bulkDelete(expired);
   }
@@ -693,7 +701,7 @@ export class PageAnnotationService {
   constructor(
     private readonly repository: PageAnnotationRepository,
     private readonly now: () => number = Date.now,
-    private readonly onCommitted?: (pageUrl: string) => Promise<unknown>,
+    private readonly onCommitted?: (pageUrl: string, documentId?: string) => Promise<unknown>,
   ) {}
 
   async previewBatch(input: {
@@ -812,7 +820,7 @@ export class PageAnnotationService {
       failureMode,
       context: input.context,
     });
-    await this.publishCommitted(input.context.pageUrl);
+    await this.publishCommitted(input.context.pageUrl, input.context.documentId);
     return result;
   }
 
@@ -910,13 +918,13 @@ export class PageAnnotationService {
 
   async undo(input: { operationId: string; itemIds?: string[]; context: AnnotationV3Context }) {
     const result = await this.repository.undo(input);
-    await this.publishCommitted(input.context.pageUrl);
+    await this.publishCommitted(input.context.pageUrl, input.context.documentId);
     return result;
   }
 
-  private async publishCommitted(pageUrl: string): Promise<void> {
+  private async publishCommitted(pageUrl: string, documentId?: string): Promise<void> {
     try {
-      await this.onCommitted?.(pageUrl);
+      await this.onCommitted?.(pageUrl, documentId);
     } catch {
       console.warn("[web-assist] 标注已保存，但页面显示同步失败");
     }

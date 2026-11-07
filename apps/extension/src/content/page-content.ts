@@ -51,6 +51,7 @@ interface Snapshot {
   lastAccessAt: number;
   retainCount: number;
   contentSignature: string;
+  estimatedBytes: number;
 }
 
 const BLOCK_TAGS = new Map<string, PageContentBlock["kind"]>([
@@ -79,7 +80,9 @@ const SKIP_TAGS = new Set([
 ]);
 const TTL_MS = 30 * 60 * 1000;
 const MAX_BYTES = 32 * 1024 * 1024;
+const MAX_TOTAL_BYTES = 32 * 1024 * 1024;
 const MAX_CHARS = 4 * 1024 * 1024;
+const MAX_TEXT_NODES = 50_000;
 
 function contentError(code: PageContentErrorCode, message: string): ContentError {
   const error = new Error(message) as ContentError;
@@ -205,9 +208,32 @@ function graphemeBoundaries(text: string): Set<number> {
   return boundaries;
 }
 
+function estimateSnapshotBytes(
+  snapshot: Snapshot,
+  contentSignature = snapshot.contentSignature,
+): number {
+  const blockBytes = snapshot.blocks.reduce(
+    (total, block) => total + 256 + block.text.length * 2,
+    0,
+  );
+  const textRefBytes = [...snapshot.textRefs.values()].reduce(
+    (total, reference) => total + 128 + reference.text.length * 2,
+    0,
+  );
+  const elementRefBytes = [...snapshot.elementRefs.values()].reduce(
+    (total, reference) => total + 128 + reference.text.length * 2,
+    0,
+  );
+  const cursorsBytes = (snapshot.cursors.size + snapshot.textCursors.size) * 128;
+  return (
+    512 + contentSignature.length * 2 + blockBytes + textRefBytes + elementRefBytes + cursorsBytes
+  );
+}
+
 export class PageContentService {
   private readonly snapshots = new Map<string, Snapshot>();
   private readonly maxSnapshots = 32;
+  private snapshotBytes = 0;
 
   constructor(
     private readonly document: Document,
@@ -217,6 +243,7 @@ export class PageContentService {
 
   dispose(): void {
     this.snapshots.clear();
+    this.snapshotBytes = 0;
   }
 
   retain(
@@ -240,6 +267,7 @@ export class PageContentService {
       if (released) return;
       released = true;
       snapshot.retainCount = Math.max(0, snapshot.retainCount - 1);
+      snapshot.lastAccessAt = Date.now();
       this.evictSnapshots();
     };
   }
@@ -278,6 +306,8 @@ export class PageContentService {
     }
     const reference = snapshot.elementRefs.get(input.ref);
     if (!reference) throw contentError("stale_ref", "elementRef 已失效");
+    if (!reference.element.isConnected || !snapshot.root.contains(reference.element))
+      throw contentError("stale_ref", "elementRef 已失效");
     return {
       kind: "element",
       selectorHint: selectorHint(reference.element),
@@ -318,7 +348,11 @@ export class PageContentService {
         this.assertAuthorizedResource(elementRef, input.authorizedResourceRefs);
         const reference = snapshot.elementRefs.get(elementRef);
         if (!reference) throw contentError("stale_ref", "elementRef 已失效");
+        if (!reference.element.isConnected || !snapshot.root.contains(reference.element))
+          throw contentError("stale_ref", "elementRef 已失效");
         const text = normalizeText(reference.text);
+        if (text.length > maxChars)
+          throw contentError("resource_limit", "elementRef 内容超过 maxChars，请读取快照分段");
         return {
           ok: true,
           snapshotRef: snapshot.ref,
@@ -362,6 +396,7 @@ export class PageContentService {
         if (reference.text.length > maxChars) {
           const end = Math.max(1, Math.min(reference.text.length, maxEnd));
           const nextCursor = newRef("cursor");
+          this.reserveSnapshotBytes(snapshot, snapshot.estimatedBytes + 128);
           snapshot.textCursors.set(nextCursor, {
             textRef,
             offset: end,
@@ -442,6 +477,7 @@ export class PageContentService {
             const nextCursor =
               textCursor.offset + actualEnd < source.text.length ? newRef("cursor") : null;
             if (nextCursor) {
+              this.reserveSnapshotBytes(snapshot, snapshot.estimatedBytes + 128);
               snapshot.textCursors.set(nextCursor, {
                 textRef: textCursor.textRef,
                 offset: textCursor.offset + actualEnd,
@@ -514,7 +550,10 @@ export class PageContentService {
       const payload = pages[pageIndex];
       if (!payload) throw contentError("stale_ref", "分页 cursor 已失效");
       const nextCursor = pageIndex + 1 < pages.length ? newRef("cursor") : null;
-      if (nextCursor) snapshot.cursors.set(nextCursor, { pageIndex: pageIndex + 1, maxChars });
+      if (nextCursor) {
+        this.reserveSnapshotBytes(snapshot, snapshot.estimatedBytes + 128);
+        snapshot.cursors.set(nextCursor, { pageIndex: pageIndex + 1, maxChars });
+      }
       const allText = snapshot.blocks.map((block) => block.text).join("\n\n");
       return {
         ok: true,
@@ -668,28 +707,70 @@ export class PageContentService {
       lastAccessAt: Date.now(),
       retainCount: 0,
       contentSignature: normalizeText(root.textContent ?? ""),
+      estimatedBytes: 0,
     };
     for (const block of blocks) {
       const textRef = newRef("text");
       snapshot.textRefs.set(textRef, { block, start: 0, end: block.text.length, text: block.text });
     }
+    snapshot.estimatedBytes = estimateSnapshotBytes(snapshot);
+    if (
+      snapshot.estimatedBytes > MAX_TOTAL_BYTES ||
+      !this.makeSnapshotRoom(snapshot.estimatedBytes, 1)
+    ) {
+      throw contentError("resource_limit", "页面临时资源超过总容量限制");
+    }
     this.snapshots.set(snapshot.ref, snapshot);
-    this.evictSnapshots();
+    this.snapshotBytes += snapshot.estimatedBytes;
     return snapshot;
   }
 
   private evictSnapshots(): void {
-    while (this.snapshots.size > this.maxSnapshots) {
-      const candidate = [...this.snapshots.values()].find((entry) => entry.retainCount === 0);
-      if (!candidate) return;
-      this.snapshots.delete(candidate.ref);
+    this.makeSnapshotRoom(0, 0);
+  }
+
+  private makeSnapshotRoom(
+    additionalBytes: number,
+    additionalSnapshots: number,
+    protectedRef?: string,
+  ) {
+    while (
+      this.snapshotBytes + additionalBytes > MAX_TOTAL_BYTES ||
+      this.snapshots.size + additionalSnapshots > this.maxSnapshots
+    ) {
+      const candidate = [...this.snapshots.values()]
+        .filter((entry) => entry.ref !== protectedRef && entry.retainCount === 0)
+        .sort((left, right) => left.lastAccessAt - right.lastAccessAt)[0];
+      if (!candidate) return false;
+      this.removeSnapshot(candidate.ref);
     }
+    return true;
+  }
+
+  private removeSnapshot(ref: string): void {
+    const snapshot = this.snapshots.get(ref);
+    if (!snapshot) return;
+    this.snapshots.delete(ref);
+    this.snapshotBytes = Math.max(0, this.snapshotBytes - snapshot.estimatedBytes);
+  }
+
+  private reserveSnapshotBytes(snapshot: Snapshot, nextBytes: number): void {
+    const additionalBytes = nextBytes - snapshot.estimatedBytes;
+    if (additionalBytes > 0 && !this.makeSnapshotRoom(additionalBytes, 0, snapshot.ref)) {
+      throw contentError("resource_limit", "页面临时资源超过总容量限制");
+    }
+    this.snapshotBytes += additionalBytes;
+    snapshot.estimatedBytes = nextBytes;
   }
 
   private buildBlocks(root: Element, segment: PageContentSegment, range?: Range): Block[] {
     const groups = new Map<Element, Array<{ node: Text; text: string }>>();
     const walker = this.document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+    let nodeCount = 0;
     for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+      nodeCount += 1;
+      if (nodeCount > MAX_TEXT_NODES)
+        throw contentError("resource_limit", "页面文本节点超过索引上限");
       const textNode = node as Text;
       const parent = textNode.parentElement;
       if (!parent || isExcluded(parent) || !textNode.nodeValue?.trim()) continue;
@@ -752,7 +833,7 @@ export class PageContentService {
     for (const block of snapshot.blocks) {
       const textRef =
         [...snapshot.textRefs.entries()].find(([, value]) => value.block === block)?.[0] ??
-        newRef("text");
+        this.putTextRef(snapshot, block, 0, block.text.length);
       if (block.text.length <= maxChars && current.length && chars + block.text.length > maxChars)
         flush();
       if (block.text.length <= maxChars) {
@@ -775,8 +856,7 @@ export class PageContentService {
         while (end > start && !boundaries.has(end)) end -= 1;
         if (end <= start) end = Math.min(block.text.length, start + maxChars);
         if (current.length) flush();
-        const ref = newRef("text");
-        snapshot.textRefs.set(ref, { block, start, end, text: block.text.slice(start, end) });
+        const ref = this.putTextRef(snapshot, block, start, end);
         current.push({
           id: `${block.id}_part_${part}`,
           textRef: ref,
@@ -805,8 +885,12 @@ export class PageContentService {
     ownerConvId: string,
     currentPageKey: string,
   ): Snapshot {
-    if (!snapshot || Date.now() - snapshot.createdAt > TTL_MS)
+    const currentTime = Date.now();
+    if (!snapshot) throw contentError("stale_ref", "页面快照已过期");
+    if (snapshot.retainCount === 0 && currentTime - snapshot.lastAccessAt > TTL_MS) {
+      this.removeSnapshot(snapshot.ref);
       throw contentError("stale_ref", "页面快照已过期");
+    }
     if (snapshot.ownerConvId !== ownerConvId)
       throw contentError("owner_mismatch", "页面快照不属于当前会话");
     if (snapshot.documentId !== this.documentId || snapshot.pageKey !== currentPageKey)
@@ -814,10 +898,16 @@ export class PageContentService {
     if (!snapshot.root.isConnected) throw contentError("stale_ref", "页面正文结构已替换");
     const currentText = normalizeText(snapshot.root.textContent ?? "");
     if (currentText !== snapshot.contentSignature) {
-      this.refreshSnapshot(snapshot);
-      snapshot.contentSignature = currentText;
+      try {
+        this.refreshSnapshot(snapshot);
+        this.reserveSnapshotBytes(snapshot, estimateSnapshotBytes(snapshot, currentText));
+        snapshot.contentSignature = currentText;
+      } catch (error) {
+        this.removeSnapshot(snapshot.ref);
+        throw error;
+      }
     }
-    snapshot.lastAccessAt = Date.now();
+    snapshot.lastAccessAt = currentTime;
     return snapshot;
   }
 
@@ -1077,9 +1167,11 @@ export class PageContentService {
             matchCount: candidates.length,
           };
         const elementRef = newRef("element");
+        const text = candidate.textContent ?? "";
+        this.reserveSnapshotBytes(snapshot, snapshot.estimatedBytes + 128 + text.length * 2);
         snapshot.elementRefs.set(elementRef, {
           element: candidate,
-          text: candidate.textContent ?? "",
+          text,
         });
         return {
           id: query.id,
@@ -1102,8 +1194,13 @@ export class PageContentService {
   }
 
   private putTextRef(snapshot: Snapshot, block: Block, start: number, end: number): string {
+    const text = block.text.slice(start, end);
+    for (const [ref, value] of snapshot.textRefs) {
+      if (value.block === block && value.start === start && value.end === end) return ref;
+    }
     const ref = newRef("text");
-    snapshot.textRefs.set(ref, { block, start, end, text: block.text.slice(start, end) });
+    this.reserveSnapshotBytes(snapshot, snapshot.estimatedBytes + 128 + text.length * 2);
+    snapshot.textRefs.set(ref, { block, start, end, text });
     return ref;
   }
 }

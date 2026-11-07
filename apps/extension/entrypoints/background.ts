@@ -882,6 +882,19 @@ export default defineBackground(() => {
     void archiveAutoBackup?.schedule().catch(() => undefined);
   });
   const documents = new DocumentRegistry();
+  const notifyPageAnnotationChange = (pageUrl: string, originDocumentId?: string) =>
+    notifyAnnotationChange(
+      pageUrl,
+      documents.list(),
+      (binding, message) =>
+        chrome.tabs.sendMessage(binding.tabId, message, {
+          frameId: binding.frameId,
+          ...(binding.chromeDocumentId === undefined
+            ? {}
+            : { documentId: binding.chromeDocumentId }),
+        }),
+      originDocumentId,
+    );
   const tabCloseListeners = new Map<number, Set<() => void>>();
   let remoteControlCoordinator: RemoteControlCoordinator;
   const backgroundTabTasks = new BackgroundTabTaskService({
@@ -1991,6 +2004,7 @@ export default defineBackground(() => {
           return PageAnnotationTargetSchema.parse(response);
         },
         renderAnnotations: (target, command) => pageCommandSender(target, command),
+        onAnnotationsChanged: notifyPageAnnotationChange,
         scripts: scriptTools,
         agentConfig: {
           load: () => settings.getSnapshot(),
@@ -3160,15 +3174,7 @@ export default defineBackground(() => {
               search: researchSearch,
             }),
           runtimeMemories,
-          (pageUrl) =>
-            notifyAnnotationChange(pageUrl, documents.list(), (binding, message) =>
-              chrome.tabs.sendMessage(binding.tabId, message, {
-                frameId: binding.frameId,
-                ...(binding.chromeDocumentId === undefined
-                  ? {}
-                  : { documentId: binding.chromeDocumentId }),
-              }),
-            ),
+          notifyPageAnnotationChange,
         ),
         artifacts,
       ),

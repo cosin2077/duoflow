@@ -234,12 +234,39 @@ describe("PageAnnotationService", () => {
       throw new Error("create operation did not return an annotation id");
 
     expect(undone).toMatchObject({ status: "undone", counts: { skipped: 0 } });
+    expect(undone.counts.deleted).toBe(1);
     expect(replayed).toMatchObject({
       status: "undone",
       operationId: undone.operationId,
       replayed: true,
     });
     expect((await database.pageAnnotations.get(createdId))?.tombstone).toBe(true);
+  });
+
+  it("keeps inverse operations inside the per-page operation retention limit", async () => {
+    const database = createDatabase();
+    const repository = new PageAnnotationRepository(database, () => 43);
+    const operationIds: string[] = [];
+
+    for (let index = 0; index < 20; index += 1) {
+      const result = await repository.commit({
+        requestKey: `retention-${index}`,
+        requestHash: `retention-hash-${index}`,
+        changes: [createChange(`retention-item-${index}`)],
+        failureMode: "all_or_nothing",
+        context,
+      });
+      operationIds.push(result.operationId);
+    }
+
+    expect(await database.annotationOperations.count()).toBe(20);
+    const oldestOperationId = operationIds[0];
+    if (!oldestOperationId) throw new Error("oldest operation id missing");
+    const undone = await repository.undo({ operationId: oldestOperationId, context });
+    const replayed = await repository.undo({ operationId: oldestOperationId, context });
+
+    expect(await database.annotationOperations.count()).toBe(20);
+    expect(replayed).toMatchObject({ operationId: undone.operationId, replayed: true });
   });
 
   it("imports legacy annotation rows once into the V3 authority table", async () => {
