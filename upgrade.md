@@ -25,7 +25,11 @@
 - `structured-ui` 已验收为 `native-upgrade-verified`：59个上游声明完整映射；原生页面控件限定安全标签/属性和节点数，创建时走运行时审批，可信点击触发动作，异步按钮自动禁用防重复；`ask_agent` 固定到创建控件的owner Run，会话活跃时进入持久队列，空闲时续接原Run。ask_user/render_ui使用会话存储与本地密码填写；剪贴板API失败时退到本地`execCommand`。首轮独立复核发现的P1已修复，二轮确认无P0-P2；四项低风险边界见[验收记录](docs/validation/region-acceptance-20261106.md)。
 - `builtin-tools` 已验收为 `native-upgrade-verified`：80个上游绑定和70个范围内工具方法完整映射。Cookie敏感读取/修改在autonomous与fullAccess下也必须经逐次用户授权；通知创建贯通停止清理；会话资料库把取消传到标注事务，并限制会话消息文本、工具参数和分页。28个定向测试文件373/373通过；本轮 `pnpm dev` 当前生成目录加载的MV3 E2E 2/2通过，分别验证Cookie审批和真实Chrome通知回执。Claude/aigate终审确认无P0-P2；toolResult投影、通知显示状态和事务内取消间隙作为非阻塞P3记入[验收记录](docs/validation/region-acceptance-20261106.md)。
 - `tool-execution-boundary` 已验收为 `native-upgrade-verified`：69个上游绑定完整映射，研究模式在fullAccess前限制工具与输出目录，一次性grant及敏感参数恢复失败关闭；大结果转成会话fileRef并按工具轮共用8,000 token预算，预算耗尽时保留已保存文件的成功回执，执行后交付中断则标记不确定且不自动重放。定向Extension单测20文件628/628、agent-core 2文件88/88，production MV3 E2E 3/3通过。声明式无效媒体fail-closed与file projection扣预算的差异已写入[验收记录](docs/validation/region-acceptance-20261106.md)。
-- 在隔离Playwright profile通过 `pnpm dev` 加载当前 `.output/chrome-mv3-dev`，真实扩展设置连接本地Server并搜索受控索引，复验502、截断、私网重定向拒绝和恢复。verification-tools的长页smooth/snap和2D像素拼接也在dev E2E通过。上游用JPEG data URL并设字符预算；原生以分段PNG Artifact限制16384px单边、8M像素、256段，但未设PNG编码字节上限。剩余35个未完成Client区、截图及公网可用性边界见[续批记录](docs/validation/region-acceptance-20261106.md)。
+- 在隔离Playwright profile通过 `pnpm dev` 加载当前 `.output/chrome-mv3-dev`，真实扩展设置连接本地Server并搜索受控索引，复验502、截断、私网重定向拒绝和恢复。verification-tools的长页smooth/snap和2D像素拼接也在dev E2E通过。上游用JPEG data URL并设字符预算；原生以分段PNG Artifact限制16384px单边、8M像素、256段，但未设PNG编码字节上限。剩余34个未完成Client区、截图及公网可用性边界见[续批记录](docs/validation/region-acceptance-20261106.md)。
+
+## server-tools 区域验收
+
+server-tools 已验收为 native-upgrade-verified：41个上游绑定完整映射；Server连接代际稳定绑定地址与凭据，Shell审批跨probe及Worker重建可恢复，本地审批地址统一trim和去尾斜杠，并以服务端命令hash处理脱敏预览。401不会中止本地Run；恢复中的Remote Run取消会中止执行器，Worker启动先重建顶层document身份，再恢复同一task和原Run。TTS期限已对齐到15秒，超长Server结果保持有效JSON截断回执。18个Extension定向测试文件244/244、production MV3 Remote Control E2E 1/1通过。Native始终要求Server Shell本地审批，瞬时Server错误会临时隐藏工具，旧`server.storage.*`端点与TTS自动播放反馈仍是已记录边界；详见[验收记录](docs/validation/region-acceptance-20261106.md)。
 
 ## CR 归档与工具边界
 

@@ -8,7 +8,7 @@ import {
 import { z } from "zod";
 
 import type { RpcRouter } from "../../platform/messaging/router";
-import type { ServerClient } from "./client";
+import { SERVER_TTS_TIMEOUT_MS, type ServerClient } from "./client";
 import { ServerHealthSchema, ServerHttpError } from "./types";
 
 export interface ServerRouteSettings {
@@ -154,11 +154,17 @@ export function registerServerRoutes<T extends RpcRouter>(
         const snapshot = await settings.getSnapshot();
         return withServerRequest(async () => ({
           dataUrl: parseTtsBytes(
-            await client.binary(snapshot.services.server, "/tts/edge", {
-              text,
-              ...(voice === undefined ? {} : { voice }),
-              ...(rate === undefined ? {} : { rate }),
-            }),
+            await client.binary(
+              snapshot.services.server,
+              "/tts/edge",
+              {
+                text,
+                ...(voice === undefined ? {} : { voice }),
+                ...(rate === undefined ? {} : { rate }),
+              },
+              undefined,
+              { timeoutMs: SERVER_TTS_TIMEOUT_MS },
+            ),
           ),
         }));
       },

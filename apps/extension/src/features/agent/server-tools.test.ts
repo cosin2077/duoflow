@@ -1,6 +1,6 @@
-import { createId } from "@web-assist/contracts";
+import { createId, type ToolApprovalContext } from "@web-assist/contracts";
 import { describe, expect, it, vi } from "vitest";
-import type { ServerClient } from "../server/client";
+import { ServerClient, type ServerFetcher } from "../server/client";
 import { ServerHttpError } from "../server/types";
 import { createServerTools, denyServerShellApproval, loadServerTools } from "./server-tools";
 
@@ -11,6 +11,12 @@ const settings = {
   password: "",
   token: "test-token",
 };
+
+function jsonResponse(value: unknown): Response {
+  return new Response(JSON.stringify(value), {
+    headers: { "content-type": "application/json" },
+  });
+}
 
 const connection = {
   settings,
@@ -43,16 +49,14 @@ const connection = {
 };
 
 describe("Server tools", () => {
-  it("preserves Server authentication failures while loading optional tools", async () => {
+  it("keeps optional Server tools disabled without failing the whole run on authentication failure", async () => {
     const client = {
       probe: vi.fn(async () => {
         throw new ServerHttpError(401);
       }),
     } as unknown as ServerClient;
 
-    await expect(loadServerTools(client, settings, new Set())).rejects.toMatchObject({
-      status: 401,
-    });
+    await expect(loadServerTools(client, settings, new Set())).resolves.toEqual([]);
   });
 
   it("does not execute or expose the negotiated shell tool before local support is enabled", () => {
@@ -117,6 +121,43 @@ describe("Server tools", () => {
       undefined,
     );
     expect(result.observation).toContain("https://example.com");
+  });
+
+  it("returns a valid JSON truncation receipt for oversized Server fetch results", async () => {
+    const client = {
+      json: vi.fn(async () => ({ content: '"\\\n'.repeat(80_000), truncated: false })),
+      binary: vi.fn(),
+    };
+    const tools = createServerTools(client, settings, connection, new Set());
+    const fetchTool = tools.find(({ definition }) => definition.name === "server_fetch");
+    if (!fetchTool) throw new Error("server_fetch tool missing");
+
+    const result = await fetchTool.execute(
+      {
+        id: createId("tool"),
+        runId: createId("run"),
+        name: "server_fetch",
+        arguments: { url: "https://example.com" },
+        capability: fetchTool.definition.capability,
+        definitionDigest: "0".repeat(64),
+        status: "dispatched",
+        idempotencyKey: "idem-large-fetch",
+        artifactIds: [],
+        createdAt: 0,
+        updatedAt: 0,
+      },
+      { site: "https://example.com" },
+    );
+    const observation = JSON.parse(result.observation) as {
+      truncated?: boolean;
+      preview?: string;
+      serializedLength?: number;
+    };
+
+    expect(result.observation.length).toBeLessThanOrEqual(200_000);
+    expect(observation).toMatchObject({ truncated: true });
+    expect(observation.preview).toContain("content");
+    expect(observation.serializedLength).toBeGreaterThan(200_000);
   });
 
   it("marks file writes as external writes and relies on the Dispatcher approval gate", async () => {
@@ -265,10 +306,14 @@ describe("Server tools", () => {
         { site: "https://example.com", target: { tabId: 7, frameId: 0 } },
       ),
     ).rejects.toThrow("语音合成失败");
+    expect(client.binary).toHaveBeenCalledWith(settings, "/tts/edge", { text: "你好" }, undefined, {
+      timeoutMs: 15_000,
+    });
     expect(playAudio).not.toHaveBeenCalled();
   });
 
-  it("pauses Server Shell on a server approval and approves the same hash exactly once", async () => {
+  it("approves a Server Shell command by its hash when the preview is redacted and truncated", async () => {
+    const command = `curl -H 'Authorization: Bearer ${"local-token-".repeat(20)}' https://example.test ${"x".repeat(500)}`;
     const shellConnection = {
       ...connection,
       generation: 7,
@@ -287,8 +332,8 @@ describe("Server tools", () => {
     };
     const approval = {
       id: "approval-1",
-      commandPreview: "printf hello",
-      cwdPreview: "/tmp",
+      commandPreview: "curl -H 'Authorization: Bearer ***' https://example.test xxxxxxxxx…",
+      cwdPreview: "/srv/workspaces/agent",
       risk: "high" as const,
       reason: "需要确认",
       commandHash: `sha256:${"a".repeat(64)}`,
@@ -326,7 +371,7 @@ describe("Server tools", () => {
       id: createId("tool"),
       runId: createId("run"),
       name: "server_shell",
-      arguments: { command: "printf hello", cwd: "/tmp" },
+      arguments: { command, cwd: "/tmp" },
       capability: shell.definition.capability,
       definitionDigest: "0".repeat(64),
       status: "dispatched" as const,
@@ -361,6 +406,121 @@ describe("Server tools", () => {
       undefined,
       { timeoutMs: 120_000 },
     );
+  });
+
+  it("resumes a Server Shell approval when a fresh tool resolution normalizes the same URL", async () => {
+    const initialSettings = {
+      ...settings,
+      url: "http://127.0.0.1:8787/remote/assist",
+    };
+    const resumedSettings = {
+      ...initialSettings,
+      url: "  http://127.0.0.1:8787/remote/assist///  ",
+    };
+    const command = `curl -H 'Authorization: Bearer ${"server-secret-".repeat(12)}' https://example.test ${"x".repeat(450)}`;
+    const approval = {
+      id: "approval-fresh-resolution",
+      commandPreview: "curl -H 'Authorization: Bearer ***' https://example.test xxxxxxxxx…",
+      cwdPreview: "/srv/workspaces/agent",
+      risk: "high" as const,
+      reason: "需要确认",
+      commandHash: `sha256:${"d".repeat(64)}`,
+      expiresAt: Date.now() + 30_000,
+    };
+    const requests: Array<{ url: string; body: unknown }> = [];
+    const fetcher = vi.fn<ServerFetcher>(async (input, init) => {
+      const url = String(input);
+      const body = init?.body === undefined ? undefined : JSON.parse(String(init.body));
+      requests.push({ url, body });
+      if (url.endsWith("/api/health")) {
+        return jsonResponse({ ok: true, version: "0.5.0", capabilities: ["vps"] });
+      }
+      if (url.endsWith("/api/tools")) {
+        return jsonResponse({
+          ok: true,
+          tools: [
+            {
+              type: "function",
+              xWebAssist: { risk: "CODE_EXEC", outputTrust: "web", timeoutMs: 120_000 },
+              function: {
+                name: "server_shell",
+                description: "shell",
+                parameters: { type: "object" },
+              },
+            },
+          ],
+        });
+      }
+      if (url.endsWith("/api/vps/exec")) {
+        return jsonResponse({
+          ok: false,
+          error: "需要人工确认",
+          layer: "judge",
+          decision: "confirm",
+          need_confirmation: true,
+          approval,
+        });
+      }
+      if (url.endsWith("/api/vps/approvals/approval-fresh-resolution/approve")) {
+        return jsonResponse({
+          ok: true,
+          exit: 0,
+          stdout: "done",
+          stderr: "",
+          durationMs: 4,
+          truncated: false,
+          cwd: "/srv/workspaces/agent",
+        });
+      }
+      throw new Error(`Unexpected Server request: ${url}`);
+    });
+    const client = new ServerClient({ fetch: fetcher });
+    const originalTools = await loadServerTools(client, initialSettings, new Set());
+    const originalShell = originalTools.find(
+      ({ definition }) => definition.name === "server_shell",
+    );
+    if (!originalShell) throw new Error("server_shell tool missing");
+    const call = {
+      id: createId("tool"),
+      runId: createId("run"),
+      name: "server_shell",
+      arguments: { command, cwd: "/tmp" },
+      capability: originalShell.definition.capability,
+      definitionDigest: "0".repeat(64),
+      status: "dispatched" as const,
+      idempotencyKey: "idem-fresh-resolution",
+      artifactIds: [],
+      createdAt: 0,
+      updatedAt: 0,
+    };
+    const initialError = await originalShell.execute(call, { site: initialSettings.url }).then(
+      () => {
+        throw new Error("Server Shell should pause for confirmation");
+      },
+      (error: unknown) => error as { details?: { serverShellApproval?: ToolApprovalContext } },
+    );
+    expect(initialError).toMatchObject({ code: "APPROVAL_REQUIRED" });
+    const approvalContext = initialError.details?.serverShellApproval;
+    if (approvalContext?.kind !== "server_shell") {
+      throw new Error("Server Shell approval context is missing");
+    }
+    expect(approvalContext.serverUrl).toBe(initialSettings.url);
+
+    const resumedTools = await loadServerTools(client, resumedSettings, new Set());
+    const resumedShell = resumedTools.find(({ definition }) => definition.name === "server_shell");
+    if (!resumedShell) throw new Error("server_shell tool missing after fresh resolution");
+    const result = await resumedShell.execute(call, {
+      site: resumedSettings.url,
+      approvalContext,
+    });
+
+    expect(result.observation).toContain('"exit":0');
+    expect(requests.filter(({ url }) => url.endsWith("/api/vps/exec"))).toHaveLength(1);
+    expect(
+      requests.filter(({ url }) =>
+        url.endsWith("/api/vps/approvals/approval-fresh-resolution/approve"),
+      ),
+    ).toHaveLength(1);
   });
 
   it("denies a pending Server Shell approval with a short cleanup deadline", async () => {

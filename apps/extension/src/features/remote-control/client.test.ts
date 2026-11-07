@@ -530,6 +530,52 @@ describe("RemoteControlClient", () => {
     expect(resumed.execution?.navigation).toBeNull();
   });
 
+  it("keeps the active cancellation signal when resuming a navigated execution", async () => {
+    const activeController = new AbortController();
+    const activeTask = RemoteTaskSchema.parse({
+      ...task("running"),
+      claimToken: "claim_1",
+      executionToken: "exec_1",
+    });
+    const cancel = vi.fn();
+    const client = new RemoteControlClient(
+      options({
+        fetch: async (input, init) => {
+          const url = String(input);
+          const body = JSON.parse(String(init?.body ?? "{}")) as Record<string, unknown>;
+          if (url.endsWith("/pull")) {
+            return body.registerOnly === true
+              ? response({ task: null, claimToken: "", cancelCommands: [] })
+              : response({
+                  task: null,
+                  claimToken: "",
+                  cancelCommands: [
+                    { taskId: activeTask.taskId, executionToken: "exec_1", tabId: "7" },
+                  ],
+                });
+          }
+          if (url.endsWith("/resume")) return response({ task: task("running") });
+          throw new Error(`Unexpected URL ${url}`);
+        },
+        cancel,
+      }),
+    );
+    (
+      client as unknown as {
+        active: Map<string, { executionToken: string; controller: AbortController }>;
+      }
+    ).active.set(activeTask.taskId, {
+      controller: activeController,
+      executionToken: "exec_1",
+    });
+
+    await client.resumeExecution(activeTask, endpoint());
+    await client.pull();
+
+    expect(activeController.signal.aborted).toBe(true);
+    expect(cancel).toHaveBeenCalledWith(activeTask.taskId);
+  });
+
   it("rejects a navigation permit response for a different task or URL", async () => {
     const base = task("running");
     const active = RemoteTaskSchema.parse({
