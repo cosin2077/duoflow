@@ -1,5 +1,17 @@
 import { expect, test } from "./fixtures/extension";
 
+function toolResult(content: unknown): Record<string, unknown> {
+  if (typeof content !== "string") return {};
+  try {
+    const value = JSON.parse(content) as Record<string, unknown>;
+    if (value.__wa_message && typeof value.payload === "string")
+      return JSON.parse(value.payload) as Record<string, unknown>;
+    return value;
+  } catch {
+    return {};
+  }
+}
+
 test("creates, reads and calls a saved function in one run with version-bound approvals", async ({
   extension,
   providerServer,
@@ -10,10 +22,10 @@ test("creates, reads and calls a saved function in one run with version-bound ap
   const receipts: Record<string, unknown>[] = [];
   providerServer.agentResponder = ({ prompt, messages }) => {
     if (prompt !== "CALLABLE_SAME_RUN") return undefined;
-    const results = messages
-      .filter(({ role }) => role === "tool")
-      .map(({ content }) => JSON.parse(String(content)));
-    receipts.splice(0, receipts.length, ...results);
+    const toolMessages = messages.filter(({ role }) => role === "tool");
+    const rawResults = toolMessages.map(({ content }) => JSON.parse(String(content)));
+    const results = toolMessages.map(({ content }) => toolResult(content));
+    receipts.splice(0, receipts.length, ...rawResults);
     if (results.length === 0)
       return {
         name: "manage_scripts",
@@ -36,37 +48,42 @@ test("creates, reads and calls a saved function in one run with version-bound ap
           },
         },
       };
-    const hook = results[0].hook;
-    if (results.length === 1)
+    const rawHook = results[0]?.hook;
+    const hook =
+      rawHook && typeof rawHook === "object"
+        ? (rawHook as { id?: unknown; revision?: unknown })
+        : undefined;
+    if (results.length === 1) {
+      if (!hook || typeof hook.id !== "string")
+        return { error: "Created script result is missing" };
       return { name: "manage_scripts", args: { action: "get", id: hook.id } };
-    if (results.length === 2)
+    }
+    if (results.length === 2) {
+      if (!hook || typeof hook.id !== "string" || typeof hook.revision !== "number")
+        return { error: "Created script revision is missing" };
       return {
         name: "call_script",
         args: { id: hook.id, expectedRevision: hook.revision, args: { jobId: "job-1" } },
       };
+    }
     return { content: "函数调用完成" };
   };
-  const sidepanel = await extension.openExtensionPage("sidepanel.html");
   try {
-    await sidepanel
-      .getByRole("navigation", { name: "Web Assist 导航" })
-      .getByRole("button", { name: "任务" })
-      .click();
     await extension.page.goto(`${providerServer.primaryUrl}/basic`);
     await extension.page.getByRole("button", { name: "打开 Web Assist" }).click();
     await extension.page
       .getByRole("combobox", { name: "给 Agent 的指令" })
       .fill("CALLABLE_SAME_RUN");
     await extension.page.getByRole("button", { name: "发送指令" }).click();
-    await expect(sidepanel.getByRole("button", { name: "批准并继续" })).toBeVisible();
-    await sidepanel.getByRole("button", { name: "批准并继续" }).click();
+    await expect(extension.page.getByRole("button", { name: "批准并继续" })).toBeVisible();
+    await extension.page.getByRole("button", { name: "批准并继续" }).click();
     await expect
       .poll(async () =>
         (await extension.toolCalls("manage_scripts")).some(({ status }) => status === "committed"),
       )
       .toBe(true);
-    await expect(sidepanel.getByRole("button", { name: "批准并继续" })).toBeVisible();
-    await sidepanel.getByRole("button", { name: "批准并继续" }).click();
+    await expect(extension.page.getByRole("button", { name: "批准并继续" })).toBeVisible();
+    await extension.page.getByRole("button", { name: "批准并继续" }).click();
     await expect
       .poll(() => extension.toolCalls("call_script"))
       .toContainEqual(
@@ -93,7 +110,6 @@ test("creates, reads and calls a saved function in one run with version-bound ap
     await expect(extension.page.locator("body")).not.toHaveAttribute("data-callable-job", /.+/u);
   } finally {
     delete providerServer.agentResponder;
-    await sidepanel.close();
   }
 });
 
@@ -121,23 +137,18 @@ test("rejects a saved function changed while its old approval is pending", async
     updatedAt: now,
   };
   await extension.rpc("settings.lifecycle-hooks.save", { hooks: [hook] });
-  providerServer.agentResponder = ({ prompt, messages }) =>
+  providerServer.agentResponder = ({ prompt }) =>
     prompt === "CALLABLE_STALE"
       ? providerServer.requestCount("CALLABLE_STALE") > 1
         ? { content: "已检查版本变化" }
         : { name: "call_script", args: { id: hook.id, expectedRevision: 1 } }
       : undefined;
-  const sidepanel = await extension.openExtensionPage("sidepanel.html");
   try {
-    await sidepanel
-      .getByRole("navigation", { name: "Web Assist 导航" })
-      .getByRole("button", { name: "任务" })
-      .click();
     await extension.page.goto(`${providerServer.primaryUrl}/basic`);
     await extension.page.getByRole("button", { name: "打开 Web Assist" }).click();
     await extension.page.getByRole("combobox", { name: "给 Agent 的指令" }).fill("CALLABLE_STALE");
     await extension.page.getByRole("button", { name: "发送指令" }).click();
-    await expect(sidepanel.getByRole("button", { name: "批准并继续" })).toBeVisible();
+    await expect(extension.page.getByRole("button", { name: "批准并继续" })).toBeVisible();
     await extension.rpc("settings.lifecycle-hooks.save", {
       hooks: [
         {
@@ -148,7 +159,7 @@ test("rejects a saved function changed while its old approval is pending", async
         },
       ],
     });
-    await sidepanel.getByRole("button", { name: "批准并继续" }).click();
+    await extension.page.getByRole("button", { name: "批准并继续" }).click();
     await expect
       .poll(() => extension.toolCalls("call_script"))
       .toContainEqual(
@@ -158,7 +169,6 @@ test("rejects a saved function changed while its old approval is pending", async
     await expect(extension.page.locator("body")).not.toHaveAttribute("data-stale-callable", /.+/u);
   } finally {
     delete providerServer.agentResponder;
-    await sidepanel.close();
   }
 });
 
@@ -193,23 +203,18 @@ test("keeps nested tools independently approved and bound to the calling convers
         ? { content: "嵌套检查完成" }
         : { name: "call_script", args: { id: hook.id, expectedRevision: 1 } }
       : undefined;
-  const sidepanel = await extension.openExtensionPage("sidepanel.html");
   try {
-    await sidepanel
-      .getByRole("navigation", { name: "Web Assist 导航" })
-      .getByRole("button", { name: "任务" })
-      .click();
     await extension.page.goto(`${providerServer.primaryUrl}/basic`);
     await extension.page.getByRole("button", { name: "打开 Web Assist" }).click();
     await extension.page.getByRole("combobox", { name: "给 Agent 的指令" }).fill("CALLABLE_NESTED");
     await extension.page.getByRole("button", { name: "发送指令" }).click();
-    await expect(sidepanel.getByRole("button", { name: "批准并继续" })).toBeVisible();
+    await expect(extension.page.getByRole("button", { name: "批准并继续" })).toBeVisible();
     const runs = await extension.rpc<
       Array<{ id: string; conversationId: string; target?: { tabId: number } }>
     >("run.list", {});
     const owner = runs.at(-1);
     if (!owner) throw new Error("missing parent run");
-    await sidepanel.getByRole("button", { name: "批准并继续" }).click();
+    await extension.page.getByRole("button", { name: "批准并继续" }).click();
     const nestedApproval = extension.page.locator("[data-web-assist-hook-approval]");
     await expect(nestedApproval).toHaveAttribute("data-state", "pending");
     await expect(extension.page.locator("body")).not.toHaveAttribute("data-nested-callable", /.+/u);
@@ -230,7 +235,6 @@ test("keeps nested tools independently approved and bound to the calling convers
       .toContainEqual(expect.objectContaining({ status: "committed" }));
   } finally {
     delete providerServer.agentResponder;
-    await sidepanel.close();
   }
 });
 
@@ -325,20 +329,15 @@ for (const ending of ["timeout", "stop"] as const) {
           ? { content: "中止检查结束" }
           : { name: "call_script", args: { id: hook.id, expectedRevision: 1 } }
         : undefined;
-    const sidepanel = await extension.openExtensionPage("sidepanel.html");
     try {
-      await sidepanel
-        .getByRole("navigation", { name: "Web Assist 导航" })
-        .getByRole("button", { name: "任务" })
-        .click();
       await extension.page.goto(`${providerServer.primaryUrl}/basic`);
       await extension.page.getByRole("button", { name: "打开 Web Assist" }).click();
       await extension.page
         .getByRole("combobox", { name: "给 Agent 的指令" })
         .fill(`CALLABLE_CANCEL_${ending}`);
       await extension.page.getByRole("button", { name: "发送指令" }).click();
-      await expect(sidepanel.getByRole("button", { name: "批准并继续" })).toBeVisible();
-      await sidepanel.getByRole("button", { name: "批准并继续" }).click();
+      await expect(extension.page.getByRole("button", { name: "批准并继续" })).toBeVisible();
+      await extension.page.getByRole("button", { name: "批准并继续" }).click();
       await expect(extension.page.locator("body")).toHaveAttribute(
         "data-cancel-callable-started",
         "yes",
@@ -366,7 +365,6 @@ for (const ending of ["timeout", "stop"] as const) {
       );
     } finally {
       delete providerServer.agentResponder;
-      await sidepanel.close();
     }
   });
 }

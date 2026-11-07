@@ -1880,6 +1880,37 @@ describe("ContentPageExecutor", () => {
     expect(document.querySelector('[data-kind="safe"]')).toBeNull();
   });
 
+  it("allows raster data images but strips active SVG data URLs", async () => {
+    const executor = new ContentPageExecutor(document, "document-1");
+    await executor.execute({
+      type: "addHtml",
+      html: '<img id="raster" src="data:image/png;base64,iVBORw0KGgo="><img id="vector" src="data:image/svg+xml,%3Csvg%3E">',
+      ownerId: "run-1",
+    });
+
+    expect(document.querySelector<HTMLImageElement>("#raster")?.getAttribute("src")).toBe(
+      "data:image/png;base64,iVBORw0KGgo=",
+    );
+    expect(document.querySelector<HTMLImageElement>("#vector")?.hasAttribute("src")).toBe(false);
+    await executor.execute({ type: "cleanupModifications", ownerId: "run-1" });
+    expect(document.querySelector("#raster, #vector")).toBeNull();
+  });
+
+  it("rejects empty and oversized sanitized HTML before inserting partial content", async () => {
+    const executor = new ContentPageExecutor(document, "document-1");
+    const command = (html: string) => executor.execute({ type: "addHtml", html, ownerId: "run-1" });
+
+    await expect(command("<script>fixture()</script>")).rejects.toMatchObject({
+      code: "PERMISSION_DENIED",
+    });
+    await expect(command("<p>item</p>".repeat(501))).rejects.toMatchObject({
+      code: "PERMISSION_DENIED",
+    });
+    const deepHtml = `${"<div>".repeat(22)}nested${"</div>".repeat(22)}`;
+    await expect(command(deepHtml)).rejects.toMatchObject({ code: "PERMISSION_DENIED" });
+    expect(document.querySelectorAll('[data-web-assist-modification="run-1"]')).toHaveLength(0);
+  });
+
   it("supports bounded custom CSS properties and restores the prior style", async () => {
     document.body.innerHTML = '<button id="target">Target</button>';
     const executor = new ContentPageExecutor(document, "document-1");
@@ -1896,6 +1927,37 @@ describe("ContentPageExecutor", () => {
     await executor.execute({ type: "cleanupModifications", ownerId: "run-1" });
     expect(document.querySelector("#target")?.getAttribute("style")).toBe("");
 
+    await executor.execute({
+      type: "setStyle",
+      index: 1,
+      revision: snapshot.revision,
+      styles: { "background-color": "red" },
+      ownerId: "run-3",
+    });
+    expect(
+      document.querySelector<HTMLElement>("#target")?.style.getPropertyValue("background-color"),
+    ).toBe("red");
+    await expect(
+      executor.execute({
+        type: "setStyle",
+        index: 1,
+        revision: snapshot.revision,
+        styles: { "background-image": "none" },
+        ownerId: "run-4",
+      }),
+    ).rejects.toMatchObject({ code: "PERMISSION_DENIED" });
+    await expect(
+      executor.execute({
+        type: "setStyle",
+        index: 1,
+        revision: snapshot.revision,
+        styles: { backgroundColor: "blue" },
+        ownerId: "run-5",
+      }),
+    ).rejects.toMatchObject({ code: "PERMISSION_DENIED" });
+    await executor.execute({ type: "cleanupModifications", ownerId: "run-3" });
+    expect(document.querySelector("#target")?.getAttribute("style")).toBe("");
+
     await expect(
       executor.execute({
         type: "setStyle",
@@ -1905,6 +1967,35 @@ describe("ContentPageExecutor", () => {
         ownerId: "run-2",
       }),
     ).rejects.toMatchObject({ code: "PERMISSION_DENIED" });
+  });
+
+  it("blocks CSS imports and script URLs while keeping injected styles run-owned", async () => {
+    const executor = new ContentPageExecutor(document, "document-1");
+
+    await expect(
+      executor.execute({
+        type: "injectCss",
+        css: '@import "https://example.test/a.css";',
+        ownerId: "run-1",
+      }),
+    ).rejects.toMatchObject({ code: "PERMISSION_DENIED" });
+    await expect(
+      executor.execute({
+        type: "injectCss",
+        css: "body { background: url(javascript:fixture()) }",
+        ownerId: "run-1",
+      }),
+    ).rejects.toMatchObject({ code: "PERMISSION_DENIED" });
+    await executor.execute({
+      type: "injectCss",
+      css: "body { background: url(https://example.test/image.png) }",
+      ownerId: "run-1",
+    });
+    expect(document.querySelector("style[data-web-assist-modification]")?.textContent).toContain(
+      "https://example.test/image.png",
+    );
+    await executor.execute({ type: "cleanupModifications", ownerId: "run-1" });
+    expect(document.querySelector("style[data-web-assist-modification]")).toBeNull();
   });
 
   it("creates a structured UI tree with local and background-backed actions", async () => {
