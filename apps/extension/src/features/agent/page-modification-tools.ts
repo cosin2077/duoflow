@@ -1,4 +1,5 @@
 import {
+  ConversationIdSchema,
   domainError,
   type PageTarget,
   type ToolDefinition,
@@ -239,6 +240,10 @@ export function registerPageModificationTools(
               ...anchorFields(input.anchor),
               ...(input.revision === undefined ? {} : { revision: input.revision }),
               position: input.position,
+              ...(context.conversationId === undefined
+                ? {}
+                : { ownerConversationId: ConversationIdSchema.parse(context.conversationId) }),
+              ownerRunId: call.runId,
               spec: await bindUiToolDefinitions(input.spec, (name) =>
                 resolveUiToolDefinition(name, context),
               ),

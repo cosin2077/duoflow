@@ -2820,8 +2820,8 @@ export function PageAgentApp({
     ],
   );
   const sendMessage = useCallback(
-    (content: string, forceNew = false) => {
-      const conversationId = session?.conversation.id ?? newConversationId;
+    (content: string, forceNew = false, targetConversationId?: ConversationId) => {
+      const conversationId = targetConversationId ?? session?.conversation.id ?? newConversationId;
       void draftController
         .load(conversationId)
         .then((current) =>
@@ -2833,6 +2833,87 @@ export function PageAgentApp({
       return true;
     },
     [draftController, newConversationId, sendDraft, session?.conversation.id],
+  );
+  const sendPageUiQuestion = useCallback(
+    (
+      content: string,
+      conversationId?: ConversationId,
+      ownerRunId?: AgentSessionSnapshot["run"]["id"],
+    ) => {
+      if (conversationId === undefined || !browserAgentSource) {
+        if (conversationId === undefined) {
+          sendMessage(content);
+        } else {
+          addLocalUserMessage(content, []);
+        }
+        return;
+      }
+
+      setAgentError(undefined);
+      void (async () => {
+        let owner = ownerRunId ? await browserAgentSource.get(ownerRunId) : undefined;
+        if (owner && owner.conversation.id !== conversationId) {
+          throw new Error("页面问题的所属会话与运行记录不匹配");
+        }
+        owner ??= (await browserAgentSource.list()).find(
+          (candidate) => candidate.conversation.id === conversationId,
+        );
+        if (!owner) throw new Error("页面问题所属会话已失效，请刷新页面后重试");
+
+        if (activeRunStatuses.has(owner.run.status)) {
+          try {
+            await browserAgentSource.enqueue(owner.run.id, content);
+          } catch (error) {
+            const latest = await browserAgentSource.get(owner.run.id);
+            if (!latest || !resumableStatuses.has(latest.run.status)) throw error;
+            owner = latest;
+          }
+        }
+
+        if (!activeRunStatuses.has(owner.run.status)) {
+          if (!resumableStatuses.has(owner.run.status)) {
+            throw new Error("所属会话正在结束，请稍后重试");
+          }
+          const started = await browserAgentSource.start(
+            content,
+            owner.run.id,
+            [],
+            undefined,
+            conversationId,
+          );
+          rememberSelection(started);
+          upsertSnapshot(started);
+          const queued = await browserAgentSource.listQueue(started.run.id).catch(() => []);
+          setQueuedInstructions(queued);
+          setConversationQueueCount(started.conversation.id, queued.length);
+          return;
+        }
+
+        const latest =
+          (await browserAgentSource.list().catch(() => [])).find(
+            (candidate) => candidate.conversation.id === conversationId,
+          ) ??
+          (await browserAgentSource.get(owner.run.id)) ??
+          owner;
+        const queued = await browserAgentSource.listQueue(latest.run.id).catch(() => []);
+        rememberSelection(latest);
+        upsertSnapshot(latest);
+        setQueuedInstructions(queued);
+        setConversationQueueCount(conversationId, queued.length);
+        pushPageToast("success", "问题已排入原会话");
+      })().catch((error: unknown) => {
+        setAgentError(visibleError(error, "无法向原会话提问"));
+      });
+    },
+    [
+      addLocalUserMessage,
+      browserAgentSource,
+      pushPageToast,
+      rememberSelection,
+      sendMessage,
+      setConversationQueueCount,
+      upsertSnapshot,
+    ],
   );
   const changeConversationPermission = async (
     runId: import("@web-assist/contracts").AgentRun["id"],
@@ -3322,7 +3403,7 @@ export function PageAgentApp({
       if (type === "web-assist.shell.ask-ui") {
         if (!detail.question) return;
         openSurface();
-        sendMessage(detail.question);
+        sendPageUiQuestion(detail.question, detail.conversationId, detail.ownerRunId);
         return;
       }
       const selectionText = detail.selectionText;
@@ -3373,7 +3454,7 @@ export function PageAgentApp({
     handleSelectedAnnotation,
     openSurface,
     pushPageToast,
-    sendMessage,
+    sendPageUiQuestion,
     pageUiState,
     togglePanel,
   ]);

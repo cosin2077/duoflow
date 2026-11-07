@@ -1445,6 +1445,8 @@ describe("complete browser Agent tools", () => {
     databases.push(database);
     const send = vi.fn(async (_target, command) => ({ type: command.type }));
     const registry = createRegistry(database, { send });
+    const uiRunId = createId("run");
+    const uiConversationId = createId("conversation");
 
     await execute(registry, "add_element", {
       html: '<aside data-kind="note">Agent note</aside>',
@@ -1453,11 +1455,20 @@ describe("complete browser Agent tools", () => {
     });
     await execute(registry, "remove_element", { idx: 3 });
     await execute(registry, "set_style", { idx: 4, prop: "color", value: "red" });
-    await execute(registry, "create_ui", {
-      spec: { tag: "button", text: "Run" },
-      anchor: "main > article",
-      position: "prepend",
-    });
+    await execute(
+      registry,
+      "create_ui",
+      {
+        spec: { tag: "button", text: "Run" },
+        anchor: "main > article",
+        position: "prepend",
+      },
+      uiRunId,
+      undefined,
+      undefined,
+      false,
+      uiConversationId,
+    );
 
     expect(send.mock.calls.map(([, command]) => command)).toEqual([
       {
@@ -1474,9 +1485,55 @@ describe("complete browser Agent tools", () => {
         spec: { tag: "button", text: "Run" },
         anchorSelector: "main > article",
         position: "prepend",
-        ownerId: expect.any(String),
+        ownerId: uiRunId,
+        ownerConversationId: uiConversationId,
+        ownerRunId: uiRunId,
       },
     ]);
+  });
+
+  it("requires explicit confirmation for persistent page automation changes", async () => {
+    const database = new WebAssistDatabase(`complete-tools-${crypto.randomUUID()}`);
+    databases.push(database);
+    const send = vi.fn(async (_target, command) => ({ type: command.type }));
+    const registry = createRegistry(database, { send });
+    const rule = {
+      name: "Hide fixture banner",
+      scope: { origins: ["https://example.test"], paths: ["/*"] },
+      triggers: ["dom_ready"],
+      match: { selectors: [".fixture-banner"] },
+      action: { type: "hide" },
+    };
+
+    const confirmation = await execute(registry, "manage_page_automations", {
+      action: "create",
+      rule,
+    });
+    expect(JSON.parse(confirmation.observation)).toMatchObject({
+      ok: false,
+      code: "confirmation_required",
+      need_confirmation: true,
+      summary: { name: "Hide fixture banner", selectors: [".fixture-banner"] },
+    });
+    expect(send).not.toHaveBeenCalled();
+
+    await execute(registry, "manage_page_automations", {
+      action: "create",
+      rule,
+      confirmed: true,
+    });
+    expect(send).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({
+        type: "managePageAutomations",
+        command: expect.objectContaining({
+          action: "create",
+          confirmed: true,
+          rule: expect.objectContaining({ name: "Hide fixture banner" }),
+        }),
+      }),
+      undefined,
+    );
   });
 
   it("searches a selected magnet index and returns bounded magnet candidates", async () => {

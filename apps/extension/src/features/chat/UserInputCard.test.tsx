@@ -116,6 +116,122 @@ describe("trusted conversation interaction", () => {
     expect(send).not.toHaveBeenCalled();
     expect(screen.getByRole("tab", { name: "第一项" }).getAttribute("aria-selected")).toBe("true");
   });
+  it("falls back to execCommand when copying a card action is denied", async () => {
+    const source = message("card");
+    const request = source.userInput;
+    if (!request) throw new Error("missing user input request");
+    const cardMessage = CanonicalMessageSchema.parse({
+      ...source,
+      userInput: {
+        ...request,
+        spec: {
+          ...request.spec,
+          actions: [{ id: "copy", label: "复制正文", type: "copy", text: "copied locally" }],
+        },
+      },
+    });
+    const writeText = vi.fn(async () => {
+      throw new Error("clipboard permission denied");
+    });
+    const execCommand = vi.fn(() => true);
+    const oldExecCommand = Object.getOwnPropertyDescriptor(document, "execCommand");
+    vi.stubGlobal("navigator", { clipboard: { writeText } });
+    Object.defineProperty(document, "execCommand", {
+      configurable: true,
+      value: execCommand,
+    });
+
+    try {
+      render(<UserInputCard message={cardMessage} onChange={() => undefined} />);
+      await act(async () => {
+        dispatchTrusted(
+          screen.getByRole("button", { name: "复制正文" }),
+          new MouseEvent("click", { bubbles: true, cancelable: true }),
+        );
+      });
+      expect(writeText).toHaveBeenCalledWith("copied locally");
+      expect(execCommand).toHaveBeenCalledWith("copy");
+      expect(document.querySelector("textarea")).toBeNull();
+      expect(screen.queryByText("复制失败")).toBeNull();
+    } finally {
+      if (oldExecCommand === undefined) Reflect.deleteProperty(document, "execCommand");
+      else Object.defineProperty(document, "execCommand", oldExecCommand);
+    }
+  });
+  it("keeps password delivery retryable without persisting the password after the page changes", async () => {
+    const source = message("form", true);
+    const original = source.userInput;
+    if (!original) throw new Error("missing password request");
+    const pagePassword = document.createElement("input");
+    pagePassword.type = "password";
+    pagePassword.id = "password";
+    Object.defineProperty(pagePassword, "getClientRects", {
+      configurable: true,
+      value: () => [{ width: 120, height: 32 }],
+    });
+    document.body.append(pagePassword);
+
+    let request = original;
+    const rpc = vi.fn(
+      async (call: { id: string; method: string; params: { command?: { type: string } } }) => {
+        if (call.method === "agent.user-input.respond" && call.params.command?.type === "submit") {
+          request = {
+            ...request,
+            status: "filling",
+            revision: request.revision + 1,
+            passwordStatus: { secret: { provided: true, filled: false } },
+          };
+          pagePassword.remove();
+        }
+        return {
+          version: 1,
+          id: call.id,
+          ok: true,
+          value: { messages: [{ ...source, userInput: request }] },
+        };
+      },
+    );
+    vi.stubGlobal("chrome", { runtime: { sendMessage: rpc } });
+
+    const roots: ShadowRoot[] = [];
+    const nativeAttachShadow = HTMLElement.prototype.attachShadow;
+    const attachShadow = vi
+      .spyOn(HTMLElement.prototype, "attachShadow")
+      .mockImplementation(function (this: HTMLElement, init: ShadowRootInit) {
+        const root = Reflect.apply(nativeAttachShadow, this, [init]) as ShadowRoot;
+        roots.push(root);
+        return root;
+      });
+
+    try {
+      render(<UserInputCard message={source} onChange={() => undefined} />);
+      const password = roots[0]?.querySelector<HTMLInputElement>("input[type=password]");
+      if (!password) throw new Error("protected password control was not created");
+      const canary = "synthetic-password-canary";
+      password.value = canary;
+
+      await act(async () => {
+        dispatchTrusted(
+          screen.getByRole("button", { name: "提交并继续" }),
+          new MouseEvent("click", { bubbles: true, cancelable: true }),
+        );
+        await vi.waitFor(() => expect(rpc).toHaveBeenCalledTimes(2));
+      });
+
+      await screen.findByRole("button", { name: "重新填写并继续" });
+      expect(screen.getByRole("button", { name: "重新填写并继续" })).toHaveProperty(
+        "disabled",
+        false,
+      );
+      expect(screen.getByRole("alert").textContent).toContain("密码目标需唯一匹配");
+      expect(password.value).toBe("");
+      expect(JSON.stringify(rpc.mock.calls)).not.toContain(canary);
+      expect(request.status).toBe("filling");
+      expect(request.passwordStatus.secret).toEqual({ provided: true, filled: false });
+    } finally {
+      attachShadow.mockRestore();
+    }
+  });
   it("keeps password controls outside the surrounding open DOM", () => {
     const view = render(
       <UserInputCard message={message("form", true)} onChange={() => undefined} />,

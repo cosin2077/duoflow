@@ -1487,6 +1487,8 @@ export class ContentPageExecutor {
             command.spec,
             anchor,
             command.position,
+            command.ownerConversationId,
+            command.ownerRunId,
           ),
         };
       }

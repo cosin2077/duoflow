@@ -1,3 +1,10 @@
+import {
+  type ConversationId,
+  ConversationIdSchema,
+  type RunId,
+  RunIdSchema,
+} from "@web-assist/contracts";
+
 /**
  * 隔离世界内部的 shell 命令通道。
  *
@@ -14,7 +21,12 @@ export type ShellCommandDetail =
       message: string;
       kind: "info" | "success" | "warning" | "error";
     }
-  | { type: "web-assist.shell.ask-ui"; question: string }
+  | {
+      type: "web-assist.shell.ask-ui";
+      question: string;
+      conversationId?: ConversationId;
+      ownerRunId?: RunId;
+    }
   | { type: "web-assist.shell.ask-selection"; selectionText: string }
   | { type: "web-assist.shell.translate-selection"; selectionText: string }
   | { type: "web-assist.shell.highlight-selection"; selectionText: string };
@@ -63,7 +75,19 @@ export function parseShellCommandDetail(value: unknown): ShellCommandDetail | un
   }
   if (type === "web-assist.shell.ask-ui") {
     const question = readText(value, "question");
-    return question === undefined ? undefined : { type, question };
+    if (question === undefined) return undefined;
+    const rawConversationId = readField(value, "conversationId");
+    const rawOwnerRunId = readField(value, "ownerRunId");
+    if (rawConversationId === undefined) {
+      return rawOwnerRunId === undefined ? { type, question } : undefined;
+    }
+    const conversationId = ConversationIdSchema.safeParse(rawConversationId);
+    if (!conversationId.success) return undefined;
+    if (rawOwnerRunId === undefined) return { type, question, conversationId: conversationId.data };
+    const ownerRunId = RunIdSchema.safeParse(rawOwnerRunId);
+    return ownerRunId.success
+      ? { type, question, conversationId: conversationId.data, ownerRunId: ownerRunId.data }
+      : undefined;
   }
   if (type === "web-assist.shell.ask-selection") {
     const selectionText = readText(value, "selectionText");

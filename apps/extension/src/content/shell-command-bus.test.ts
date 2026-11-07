@@ -1,3 +1,4 @@
+import { createId } from "@web-assist/contracts";
 import { describe, expect, it, vi } from "vitest";
 
 import {
@@ -84,6 +85,41 @@ describe("parseShellCommandDetail", () => {
     expect(
       parseShellCommandDetail({ type: "web-assist.shell.ask-selection", selectionText: "选区" }),
     ).toEqual({ type: "web-assist.shell.ask-selection", selectionText: "选区" });
+  });
+
+  it("retains only a valid conversation id on page UI follow-up commands", () => {
+    const conversationId = createId("conversation");
+    const ownerRunId = createId("run");
+    expect(
+      parseShellCommandDetail({
+        type: "web-assist.shell.ask-ui",
+        question: "提问",
+        conversationId,
+        ownerRunId,
+      }),
+    ).toEqual({ type: "web-assist.shell.ask-ui", question: "提问", conversationId, ownerRunId });
+    expect(
+      parseShellCommandDetail({
+        type: "web-assist.shell.ask-ui",
+        question: "提问",
+        conversationId: "not-a-conversation-id",
+      }),
+    ).toBeUndefined();
+    expect(
+      parseShellCommandDetail({
+        type: "web-assist.shell.ask-ui",
+        question: "提问",
+        ownerRunId,
+      }),
+    ).toBeUndefined();
+    expect(
+      parseShellCommandDetail({
+        type: "web-assist.shell.ask-ui",
+        question: "提问",
+        conversationId,
+        ownerRunId: "not-a-run-id",
+      }),
+    ).toBeUndefined();
   });
 
   it("rejects unknown, malformed, and empty commands instead of defaulting them", () => {
