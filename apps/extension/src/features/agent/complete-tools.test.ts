@@ -149,6 +149,7 @@ function createRegistry(
     cancelDownload?: (downloadId: number) => Promise<void>;
     search?: SearchProvider;
     cdp?: BrowserToolDependencies["cdp"];
+    withScreenshotUiHidden?: BrowserToolDependencies["withScreenshotUiHidden"];
     interpretScreenshot?: BrowserToolDependencies["interpretScreenshot"];
     captureVisibleViewport?: BrowserToolDependencies["captureVisibleViewport"];
     openBackgroundTask?: BrowserToolDependencies["openBackgroundTask"];
@@ -212,6 +213,9 @@ function createRegistry(
       ...(overrides.captureVisibleViewport === undefined
         ? {}
         : { captureVisibleViewport: overrides.captureVisibleViewport }),
+      ...(overrides.withScreenshotUiHidden === undefined
+        ? {}
+        : { withScreenshotUiHidden: overrides.withScreenshotUiHidden }),
       ...(overrides.modelProcessing === undefined
         ? {}
         : { modelProcessing: overrides.modelProcessing }),
@@ -4025,6 +4029,166 @@ describe("complete browser Agent tools", () => {
     });
     expect(captureVisibleViewport).toHaveBeenCalledWith(expect.any(Number), 800);
     expect(acquire).not.toHaveBeenCalled();
+  });
+
+  it("keeps the saved visible screenshot when optional vision interpretation fails", async () => {
+    const database = new WebAssistDatabase(
+      `complete-tools-screenshot-vision-failure-${crypto.randomUUID()}`,
+    );
+    databases.push(database);
+    const events: string[] = [];
+    const captureVisibleViewport = vi.fn(async () => {
+      events.push("capture");
+      return { blob: new Blob(["png"], { type: "image/png" }), coordScale: 1 };
+    });
+    const interpretScreenshot = vi.fn(async () => {
+      events.push("interpret");
+      throw new Error("vision unavailable Bearer synthetic-screenshot-canary");
+    });
+    const withScreenshotUiHidden = vi.fn(async (_target, _signal, capture) => {
+      events.push("hide");
+      try {
+        return await capture();
+      } finally {
+        events.push("restore");
+      }
+    });
+    const registry = createRegistry(database, {
+      captureVisibleViewport,
+      withScreenshotUiHidden,
+      interpretScreenshot,
+    });
+
+    const result = await execute(registry, "take_screenshot", {
+      area: "viewport",
+      analyze: true,
+      question: "页面顶部有什么？",
+    });
+
+    expect(result.observation).toContain("视觉模型解读失败：vision unavailable Bearer ***");
+    expect(result.observation).not.toContain("synthetic-screenshot-canary");
+    expect(result.artifactIds).toHaveLength(1);
+    expect(result.modelArtifactIds).toEqual(result.artifactIds);
+    expect(events).toEqual(["hide", "capture", "restore", "interpret"]);
+  });
+
+  it("reports missing vision configuration without losing a CDP screenshot artifact", async () => {
+    const database = new WebAssistDatabase(
+      `complete-tools-screenshot-no-vision-${crypto.randomUUID()}`,
+    );
+    databases.push(database);
+    const cdpSend = vi.fn(async (method: string) =>
+      method === "Page.getLayoutMetrics"
+        ? { cssContentSize: { x: 0, y: 0, width: 800, height: 600 } }
+        : { data: "cG5n" },
+    );
+    const release = vi.fn();
+    const interpretScreenshot = vi.fn(async () => undefined);
+    const registry = createRegistry(database, {
+      cdp: {
+        acquire: vi.fn(async () => ({ send: cdpSend, release })),
+        consoleLogs: vi.fn(() => []),
+      },
+      withScreenshotUiHidden: async (_target, _signal, capture) => capture(),
+      interpretScreenshot,
+    });
+
+    const result = await execute(registry, "take_screenshot", {
+      area: "fullpage",
+      analyze: true,
+    });
+
+    expect(result.observation).toContain("视觉模型解读失败：未配置可用的视觉模型");
+    expect(result.artifactIds).toHaveLength(1);
+    expect(result.modelArtifactIds).toEqual(result.artifactIds);
+    expect(interpretScreenshot).toHaveBeenCalledOnce();
+    expect(release).toHaveBeenCalledOnce();
+  });
+
+  it("falls back to CDP when the visible viewport screenshot API fails", async () => {
+    const database = new WebAssistDatabase(
+      `complete-tools-screenshot-fallback-${crypto.randomUUID()}`,
+    );
+    databases.push(database);
+    const captureVisibleViewport = vi.fn(async () => {
+      throw new Error("visible capture unavailable");
+    });
+    const cdpSend = vi.fn(async (method: string) => {
+      if (method === "Page.getLayoutMetrics") {
+        return { cssVisualViewport: { pageX: 0, pageY: 0, clientWidth: 800, clientHeight: 600 } };
+      }
+      return { data: "cG5n" };
+    });
+    const release = vi.fn();
+    const registry = createRegistry(database, {
+      captureVisibleViewport,
+      cdp: {
+        acquire: vi.fn(async () => ({ send: cdpSend, release })),
+        consoleLogs: vi.fn(() => []),
+      },
+    });
+
+    const result = await execute(registry, "take_screenshot", { area: "viewport" });
+
+    expect(captureVisibleViewport).toHaveBeenCalledOnce();
+    expect(cdpSend).toHaveBeenCalledWith("Page.getLayoutMetrics");
+    expect(cdpSend).toHaveBeenCalledWith("Page.captureScreenshot", {
+      format: "png",
+      captureBeyondViewport: false,
+    });
+    expect(result).toMatchObject({ artifactIds: [expect.any(String)] });
+    expect(release).toHaveBeenCalledOnce();
+  });
+
+  it("does not persist a CDP screenshot canceled while capture is in flight", async () => {
+    const database = new WebAssistDatabase(
+      `complete-tools-screenshot-cancel-${crypto.randomUUID()}`,
+    );
+    databases.push(database);
+    let markCaptureStarted!: () => void;
+    const captureStarted = new Promise<void>((resolve) => {
+      markCaptureStarted = resolve;
+    });
+    let unblockCapture!: () => void;
+    const captureGate = new Promise<void>((resolve) => {
+      unblockCapture = resolve;
+    });
+    const cdpSend = vi.fn(async (method: string) => {
+      if (method === "Page.getLayoutMetrics") {
+        return { cssContentSize: { x: 0, y: 0, width: 800, height: 600 } };
+      }
+      markCaptureStarted();
+      await captureGate;
+      return { data: "cG5n" };
+    });
+    const release = vi.fn();
+    const createArtifact = vi.fn();
+    const registry = createRegistry(database, {
+      cdp: {
+        acquire: vi.fn(async () => ({ send: cdpSend, release })),
+        consoleLogs: vi.fn(() => []),
+      },
+      artifacts: { create: createArtifact, get: vi.fn() },
+    });
+    const controller = new AbortController();
+    try {
+      const capture = execute(
+        registry,
+        "take_screenshot",
+        { area: "fullpage" },
+        undefined,
+        controller.signal,
+      );
+      await captureStarted;
+      controller.abort(new DOMException("Stopped by user", "AbortError"));
+      unblockCapture();
+
+      await expect(capture).rejects.toMatchObject({ name: "AbortError" });
+      expect(createArtifact).not.toHaveBeenCalled();
+      expect(release).toHaveBeenCalledOnce();
+    } finally {
+      unblockCapture();
+    }
   });
 
   it("dispatches open_tab through the background task service with validated options", async () => {

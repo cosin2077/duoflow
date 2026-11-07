@@ -160,6 +160,7 @@ export interface BrowserToolDependencies {
   interpretScreenshot?: ResearchToolDependencies["interpretScreenshot"];
   shouldInterpretScreenshot?: ResearchToolDependencies["shouldInterpretScreenshot"];
   captureVisibleViewport?: ResearchToolDependencies["captureVisibleViewport"];
+  withScreenshotUiHidden?: ResearchToolDependencies["withScreenshotUiHidden"];
   requestCompaction: BrowserRuntimeToolDependencies["requestCompaction"];
   openBackgroundTask?: BrowserRuntimeToolDependencies["openBackgroundTask"];
   renameConversation?: (
@@ -345,6 +346,9 @@ export function createBrowserToolRegistry(
       : {}),
     ...(dependencies.shouldInterpretScreenshot
       ? { shouldInterpretScreenshot: dependencies.shouldInterpretScreenshot }
+      : {}),
+    ...(dependencies.withScreenshotUiHidden
+      ? { withScreenshotUiHidden: dependencies.withScreenshotUiHidden }
       : {}),
   });
   registerAgentLibraryTool(registry, {
