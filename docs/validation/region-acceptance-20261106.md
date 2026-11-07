@@ -4,9 +4,9 @@
 
 ## 真实进度和完成标准
 
-本轮开始重新读取机器账本：39 文件、92 区域、82,351 行；Client **43 unreviewed + 10 mapped = 53 未完成**，console-capture 已为 native-upgrade-verified；Server 35 source-verified + 2 native-upgrade-verified + 1 unreviewed（server-module-branding-logo）。机器门禁总计54未完成；53是Client口径。此后 magnet-search、verification-tools、result-timeout、metadata-bootstrap、constants-shared-state、trajectory-recorder、multi-session-runtime、config-storage、drive-backup、long-running-state-tools、dom-snapshot、page-events、selection-context、network-dom-observer与dom-edit-helpers均已收口。当前Client剩余30 unreviewed + 8 mapped = 38，机器门禁剩余39（含1个Server Logo）。
+本轮开始重新读取机器账本：39 文件、92 区域、82,351 行；Client **43 unreviewed + 10 mapped = 53 未完成**，console-capture 已为 native-upgrade-verified；Server 35 source-verified + 2 native-upgrade-verified + 1 unreviewed（server-module-branding-logo）。机器门禁总计54未完成；53是Client口径。此后 magnet-search、verification-tools、result-timeout、metadata-bootstrap、constants-shared-state、trajectory-recorder、multi-session-runtime、config-storage、drive-backup、long-running-state-tools、dom-snapshot、page-events、selection-context、network-dom-observer、dom-edit-helpers与structured-ui均已收口。当前Client剩余29 unreviewed + 8 mapped = 37，机器门禁剩余38（含1个Server Logo）。
 
-result-timeout、config-storage、drive-backup、long-running-state-tools、dom-snapshot、page-events、selection-context、network-dom-observer与dom-edit-helpers均已按固定源码块、分支行为、正常/失败/取消及适用恢复、浏览器fixture E2E、差异记录及独立复核完成整区验收。Worker重载恢复按各区需要单独记录。selection-context终审确认无P0-P2并支持native-upgrade-verified，4项P3边界已登记；network-dom-observer终审确认无剩余P0-P2，三项P3修复均有回归断言；dom-edit-helpers独立Claude/aigate终审确认无P0-P2并支持native-upgrade-verified，2项MemoryService.update低风险P3及哈希提取口径说明已记入账本。当前仍有38个待完成Client区域，其中30个unreviewed、8个mapped。
+result-timeout、config-storage、drive-backup、long-running-state-tools、dom-snapshot、page-events、selection-context、network-dom-observer、dom-edit-helpers与structured-ui均已按固定源码块、分支行为、正常/失败/取消及适用恢复、浏览器fixture E2E、差异记录及独立复核完成整区验收。Worker重载恢复按各区需要单独记录。selection-context终审确认无P0-P2并支持native-upgrade-verified，4项P3边界已登记；network-dom-observer终审确认无剩余P0-P2，三项P3修复均有回归断言；dom-edit-helpers独立Claude/aigate终审确认无P0-P2并支持native-upgrade-verified，2项MemoryService.update低风险P3及哈希提取口径说明已记入账本；structured-ui第二轮Claude/aigate独立复核确认ask_agent P1关闭、无剩余P0-P2，四项P3观察已登记。当前仍有37个待完成Client区域，其中29个unreviewed、8个mapped。
 
 完成一个区域必须满足：固定源码整块和hash、全部可执行符号/分支对应、正常/失败/取消与恢复的实际断言、适用的当前浏览器证据、原生差异及外部条件明确，并经独立复核。只有文件路径或测试数量不算验收。一个源码块可能含不同业务，例如 mouse-activity 的后半块实际上是选区浮条恢复；不能按标题遗漏。
 
@@ -166,6 +166,24 @@ HTML 插入采用真实 DOM 节点重建，剥离危险标签/属性与非 http(
 
 状态为`native-upgrade-verified`。Claude/aigate high 独立只读终审复核了固定锚点、49个符号、Memory事务CAS与测试断言、HTML/CSS安全边界及审批E2E，结论为无P0-P2并支持升级。非阻塞P3：`MemoryService.update()`当前无生产调用方，其REVISION_CONFLICT分支无回归测试，且写前未检查`options.signal`；若该API进入生产调用，应补齐覆盖和中止检查。账本记录的源哈希按892行以换行符连接且不带末尾换行计算。尚未声称等价的差异：确认交互由用户策略统一管理；结构化Memory的摘要/容量模型；HTML/SVG及栅格data URL边界；CSS属性白名单，以及独立inject_css的外链资源行为。
 
+### structured-ui 增量验收（2026-11-07）
+
+固定上游为`7ad6548e6678b47423d71118936c59d99dd37b89`的`28936..30102`行（1167行），SHA-256=`fada3b9c3713a44c552adb2030f93db77e7a1961f07568c317e2e4e28ff9a0d4`。AST复核确认59个顶层绑定名；首次映射报告中的67为计数错误，账本现按源码顺序登记完整59项，并列出生产路径和测试路径。
+
+Native结构化页面UI使用白名单DOM建树、500节点/20层限制、危险URL拒绝、run owner清理。带动作的链接/按钮只响应可信点击，异步按钮用disabled与`aria-busy`防重复；`set_text`优先匹配组件内id，并支持普通文本、radio状态和剪贴板失败降级。创建控件使用ToolDispatcher运行时审批，不沿用模型`confirmed`往返；明确选择autonomous/fullAccess的用户策略可免逐次审批。`navigate`以location/hash完成页面动作，跨文档后由Native run/document绑定机制恢复，不保留油猴的页内导航恢复标记。
+
+独立Claude/aigate首轮复核发现1个P1：`ask_agent`消息只带conversationId却复用当前选中的run；owner会话活动时可能以错误路径重复start并revision冲突，面板切到另一会话时则可能投递到错误run。现将ownerRunId与conversationId一同绑定到页面UI，隔离世界解析时校验两个ID；活跃owner run进入持久队列，终态/草稿owner run按原run续接，enqueue与run结束竞争时只在最新run已可续接时回退。新增App级双会话单测和MV3 E2E，覆盖等待工具期间排队、停止后队列仍保留。第二轮Claude/aigate只读增量复核确认初审P1关闭、无新P0-P2，账本状态升级为`native-upgrade-verified`。
+
+`ask_user`/`render_ui`继续使用可恢复会话状态与租约；密码值只在目标页面控件中存在，提交失败清空本地值，保留`filling`意图供用户重新输入，而不是引入上游`delivery_failed`状态名。Page automations保留模型`confirmed`门控；反思日志改用IndexedDB而非GM设置存储。以上是已记录的原生机制差异。
+
+| 检查 | 结果 |
+| --- | --- |
+| Extension定向单测 | 16个文件404/404通过；contracts的user-input测试1个文件8/8通过 |
+| 类型/lint | Extension typecheck通过；13个改动TS文件Biome无错误，保留两个既有`noNonNullAssertion`警告；`git diff --check`通过 |
+| 当前开发版E2E | `pnpm dev`加载本worktree`.output/chrome-mv3-dev`；隔离Playwright profile与本地Provider/page fixture，structured-ui.spec.ts 3/3通过：审批建树/合成点击拒绝/重复点击串行/停止清理、跨文档run恢复、ask_agent活动run队列与停止保留 |
+| Production MV3 build | 通过；build ID=`6d9eafb860322e9d`，bundleHash=`6d9eafb860322e9d728614b2577e14e9f823020943acb33715a71c998a91bc8e`；`sourceCommit=caeeb492ddd828b4807cd5c18954f2d64614c438`，`sourceDirty=true` |
+| 外部边界 | 未使用真实Provider、用户账号或生产网络；未做跨源OOPIF导航或真实页面视觉设计审查。非阻塞P3：成功路由会将页面面板切到owner会话；`agent.queue.add`依赖扩展生成的ownerRunId与私有bus，不再单独做tab校验；ownerRunId缺少conversationId时消息会被丢弃；enqueue竞争回退的双重失败直接显示配置错误且没有单独竞态测试。 |
+
 ## 本轮运行证据
 
 | 检查 | 结果与范围 |
@@ -189,7 +207,7 @@ HTML 插入采用真实 DOM 节点重建，剥离危险标签/属性与非 http(
 | long-running-state-tools类型/账本 | Extension typecheck、改动文件Biome、`audit:upstream`、`audit:upstream:index`和`pnpm audit:source-ledger:progress`通过；上游固定行覆盖率100% |
 | long-running-state-tools production build | `pnpm --filter @web-assist/extension run build`通过；buildId=`d140f3abd3c70d33`，sourceCommit=`85a7975a1e1c786f42e3fe3e214f8c8f66defb6e`，sourceDirty=`true` |
 | long-running-state-tools真实MV3 E2E | 隔离Chromium加载`.output/chrome-mv3`，`e2e/conversation-state-tools.spec.ts` 1/1通过：真实`var_save`→Worker停止/唤醒→同会话续跑`var_load`，并验证活动Run在Worker重启后恢复；本地Provider/page fixture，无外网 |
-| 上游输入 | 先前`pnpm audit:upstream`无warnings、`pnpm audit:repo`凭据审计通过；本轮`pnpm audit:source-ledger:progress`通过，固定行覆盖率100%。严格完整检查仍应因剩余38个Client区域和1个Server Logo失败，门禁定义未修改 |
+| 上游输入 | 先前`pnpm audit:upstream`无warnings、`pnpm audit:repo`凭据审计通过；本轮`pnpm audit:source-ledger:progress`通过，固定行覆盖率100%。严格完整检查仍应因剩余37个Client区域和1个Server Logo失败，门禁定义未修改 |
 
 首轮完整扩展回归3527过/1失败，323文件、3528测试，426秒。失败在SidePanelChat.test.tsx:370：新消息已显示，但目标按钮依赖的draftView仍未就绪，测试立即getByRole查找失败。原条件改为await findByRole等待目标按钮（名称、Tab 2描述及返回原会话的检查均未放宽），未改侧栏产品代码。原始失败和候选/基线单独62/62均保留；release补修及等待修订后，最终全量323文件3529项全部通过。
 
@@ -230,7 +248,7 @@ HTML 插入采用真实 DOM 节点重建，剥离危险标签/属性与非 http(
 
 独立只读复核：[verification-tools复核](../reviews/verification-tools-review-20261106.md)。
 
-当前Client账本：30 unreviewed、8 mapped、16 native-upgrade-verified，共54个区域；其中38个待验收Client区域仍未完成。Server另有1个unreviewed Logo，机器门禁剩余39。其他Client区域按下方队列顺序继续。本表保留原53个待验收区域（含已完成行），不会从范围清单中删去已收口项目。
+当前Client账本：29 unreviewed、8 mapped、17 native-upgrade-verified，共54个区域；其中37个待验收Client区域仍未完成。Server另有1个unreviewed Logo，机器门禁剩余38。其他Client区域按下方队列顺序继续。本表保留原53个待验收区域（含已完成行），不会从范围清单中删去已收口项目。
 
 ## 后续队列（完整53个Client区域，无遗漏）
 
@@ -245,7 +263,7 @@ HTML 插入采用真实 DOM 节点重建，剥离危险标签/属性与非 http(
 | B 页面执行与观测 | `dom-snapshot` | native-upgrade-verified | 17676–17896 | 快照限额/脱敏、索引失效、Document取消及跨源链接续跑均已验收 |
 | B 页面执行与观测 | `page-events` | native-upgrade-verified | 17897–19172 | 38个声明完整映射；事件、取消、审批祖先CAS和生产MV3恢复行为已验收，SPA软导航与指针元数据差异已登记 |
 | B 页面执行与观测 | `dom-edit-helpers` | native-upgrade-verified | 28044–28935 | 49个声明完整映射；Memory跨实例CAS、Tool/Script审批、HTML/CSS边界与production MV3行为已验收，两个低风险MemoryService.update P3已登记 |
-| B 页面执行与观测 | `structured-ui` | unreviewed | 28936–30102 | 参数/权限/真实页面状态、失效文档、停止与恢复；需要时实测浏览器 |
+| B 页面执行与观测 | `structured-ui` | native-upgrade-verified | 28936–30102 | 59个声明完整映射；ownerRunId路由、活动队列、跨文档恢复和停止保留已验收；P3边界见验收段 |
 | B 页面执行与观测 | `mouse-activity` | unreviewed | 43548–43709 | 参数/权限/真实页面状态、失效文档、停止与恢复；需要时实测浏览器 |
 | B 页面执行与观测 | `network-dom-observer` | native-upgrade-verified | 27676–28043 | 14个声明完整映射；fetch/XHR/WS/SSE、可信点击/DOM、buffer/clear watermarks及Worker/BFCache恢复有直接行为断言；原生差异见本区验收记录 |
 | C 运行与持久状态 | `metadata-bootstrap` | native-upgrade-verified | 1–263 | 完整符号映射；并发、取消、Worker重启、持久化失败与不重放写入 |

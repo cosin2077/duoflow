@@ -1834,6 +1834,71 @@ describe("PageAgentApp agent workflow", () => {
     await waitFor(() => expect(vi.mocked(start).mock.calls[0]?.[0]).toBe("内部提问"));
   });
 
+  it("routes a page UI ask-agent action to the conversation that created it", async () => {
+    const owner = session("completed", ["原会话"]);
+    const selected = session("completed", ["当前选中的其他会话"]);
+    const start = vi.fn(async () => owner);
+    const agents = agentSource({
+      current: vi.fn(async () => selected),
+      get: vi.fn(async (runId) => (runId === owner.run.id ? owner : undefined)),
+      start,
+    });
+    render(<PageAgentApp agentSource={agents} />);
+
+    act(() => {
+      publishShellCommand({
+        type: "web-assist.shell.ask-ui",
+        question: "属于原会话的问题",
+        conversationId: owner.conversation.id,
+        ownerRunId: owner.run.id,
+      });
+    });
+
+    await waitFor(() => expect(start).toHaveBeenCalled());
+    expect(start).toHaveBeenCalledWith(
+      "属于原会话的问题",
+      owner.run.id,
+      [],
+      undefined,
+      owner.conversation.id,
+    );
+    expect(agents.enqueue).not.toHaveBeenCalled();
+  });
+
+  it("queues page UI follow-ups on the owner run even when another conversation is selected", async () => {
+    const owner = session("waiting_model", ["原会话"]);
+    const selected = session("completed", ["当前选中的其他会话"]);
+    const instruction = QueuedInstructionSchema.parse({
+      id: createId("queue"),
+      conversationId: owner.conversation.id,
+      content: "追加到正在运行的原会话",
+      position: 0,
+      createdAt: 2,
+      updatedAt: 2,
+    });
+    const agents = agentSource({
+      current: vi.fn(async () => selected),
+      get: vi.fn(async (runId) => (runId === owner.run.id ? owner : undefined)),
+      enqueue: vi.fn(async () => instruction),
+      listQueue: vi.fn(async () => [instruction]),
+    });
+    render(<PageAgentApp agentSource={agents} />);
+
+    act(() => {
+      publishShellCommand({
+        type: "web-assist.shell.ask-ui",
+        question: instruction.content,
+        conversationId: owner.conversation.id,
+        ownerRunId: owner.run.id,
+      });
+    });
+
+    await waitFor(() =>
+      expect(agents.enqueue).toHaveBeenCalledWith(owner.run.id, instruction.content),
+    );
+    expect(agents.start).not.toHaveBeenCalled();
+  });
+
   it("shows a page toast from the internal shell bus notify command", () => {
     render(<PageAgentApp />);
 

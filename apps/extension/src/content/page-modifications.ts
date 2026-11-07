@@ -1,3 +1,4 @@
+import type { ConversationId, RunId } from "@web-assist/contracts";
 import { PageControlError, type UiAction, type UiNodeSpec } from "../features/page-control/types";
 import { preferredScrollBehavior } from "../platform/ui/reduced-motion";
 import { inputElement } from "./dom-actions";
@@ -67,11 +68,17 @@ function applyAttributes(
     ) {
       throw new PageControlError("PERMISSION_DENIED", `Input type is not allowed: ${serialized}`);
     }
-    if (normalized === "checked" && element instanceof HTMLInputElement) {
-      element.checked = Boolean(value);
+    if (normalized === "checked") {
+      if (typeof value !== "boolean") {
+        throw new PageControlError("PERMISSION_DENIED", "The checked attribute must be boolean");
+      }
+      if (element instanceof HTMLInputElement) element.checked = value;
       continue;
     }
     if (["disabled", "readonly"].includes(normalized)) {
+      if (typeof value !== "boolean") {
+        throw new PageControlError("PERMISSION_DENIED", `${normalized} must be boolean`);
+      }
       if (value) element.setAttribute(normalized, "");
       continue;
     }
@@ -257,6 +264,8 @@ export class PageModificationRegistry {
     spec: UiNodeSpec,
     anchor: Element | undefined,
     position: "append" | "prepend" | "before" | "after",
+    ownerConversationId?: ConversationId,
+    ownerRunId?: RunId,
   ): string {
     const idMap = new Map<string, HTMLElement>();
     let nodeCount = 0;
@@ -283,10 +292,23 @@ export class PageModificationRegistry {
       if (nodeSpec.style !== undefined) applyStyles(element, nodeSpec.style);
       for (const [eventName, action] of Object.entries(nodeSpec.on ?? {})) {
         element.addEventListener(eventName, (event) => {
-          event.preventDefault();
-          void this.runUiAction(ownerId, action, idMap).catch((error: unknown) => {
+          if (
+            eventName === "click" &&
+            (element instanceof HTMLAnchorElement || element instanceof HTMLButtonElement)
+          ) {
+            event.preventDefault();
+          }
+          if (!event.isTrusted) return;
+          const execute = () =>
+            this.runUiAction(ownerId, action, idMap, ownerConversationId, ownerRunId);
+          const reportFailure = (error: unknown) => {
             this.notify(error instanceof Error ? error.message : "UI action failed", "error");
-          });
+          };
+          if (eventName === "click" && element instanceof HTMLButtonElement) {
+            void this.runButtonAction(element, execute).catch(reportFailure);
+          } else {
+            void execute().catch(reportFailure);
+          }
         });
       }
       for (const child of nodeSpec.children ?? []) element.append(build(child, depth + 1));
@@ -320,7 +342,10 @@ export class PageModificationRegistry {
       const referenced = idMap.get(value.ref.replace(/^#/u, ""));
       if (!referenced)
         throw new PageControlError("NOT_FOUND", `UI reference not found: ${value.ref}`);
-      if (referenced instanceof HTMLInputElement && referenced.type === "checkbox") {
+      if (
+        referenced instanceof HTMLInputElement &&
+        ["checkbox", "radio"].includes(referenced.type)
+      ) {
         return referenced.checked;
       }
       if (
@@ -341,17 +366,41 @@ export class PageModificationRegistry {
     ownerId: string,
     action: UiAction,
     idMap: ReadonlyMap<string, HTMLElement>,
+    ownerConversationId?: ConversationId,
+    ownerRunId?: RunId,
   ): Promise<void> {
     if (action.type === "set_text") {
       const selector = String(this.resolveValue(action.selector, idMap) ?? "");
-      let target: Element | null;
-      try {
-        target = this.document.querySelector(selector);
-      } catch {
-        throw new PageControlError("NOT_FOUND", "The UI action selector is invalid");
+      const uiId = /^#[a-zA-Z_][\w-]*$/u.test(selector) ? idMap.get(selector.slice(1)) : undefined;
+      let target: Element | null = uiId ?? null;
+      if (target === null) {
+        try {
+          target = this.document.querySelector(selector);
+        } catch {
+          throw new PageControlError("NOT_FOUND", "The UI action selector is invalid");
+        }
       }
       if (!target) throw new PageControlError("NOT_FOUND", `UI target not found: ${selector}`);
-      inputElement(target, String(this.resolveValue(action.value, idMap) ?? ""));
+      const value = String(this.resolveValue(action.value, idMap) ?? "");
+      if (
+        target instanceof HTMLInputElement ||
+        target instanceof HTMLTextAreaElement ||
+        target instanceof HTMLSelectElement ||
+        (target instanceof HTMLElement &&
+          (target.isContentEditable || target.getAttribute("contenteditable") === "true"))
+      ) {
+        if (
+          target instanceof HTMLSelectElement &&
+          ![...target.options].some((option) => option.value === value)
+        ) {
+          throw new PageControlError("PERMISSION_DENIED", "The UI value is not a select option");
+        }
+        inputElement(target, value);
+      } else {
+        target.textContent = value;
+        target.dispatchEvent(new Event("input", { bubbles: true }));
+        target.dispatchEvent(new Event("change", { bubbles: true }));
+      }
       return;
     }
     if (action.type === "scroll_to") {
@@ -369,16 +418,38 @@ export class PageModificationRegistry {
       return;
     }
     if (action.type === "copy") {
+      const text = String(this.resolveValue(action.text, idMap) ?? "");
       const clipboard = this.document.defaultView?.navigator.clipboard;
-      if (!clipboard) throw new PageControlError("PERMISSION_DENIED", "Clipboard is unavailable");
-      await clipboard.writeText(String(this.resolveValue(action.text, idMap) ?? ""));
+      try {
+        if (!clipboard) throw new Error("Clipboard API is unavailable");
+        await clipboard.writeText(text);
+      } catch {
+        const textarea = this.document.createElement("textarea");
+        textarea.value = text;
+        textarea.style.position = "fixed";
+        textarea.style.opacity = "0";
+        this.document.body.append(textarea);
+        textarea.select();
+        try {
+          if (!this.document.execCommand("copy")) throw new Error("Clipboard fallback failed");
+        } catch {
+          throw new PageControlError("PERMISSION_DENIED", "Clipboard is unavailable");
+        } finally {
+          textarea.remove();
+        }
+      }
       this.notify("已复制", "success");
       return;
     }
     if (action.type === "ask_agent") {
       const question = String(this.resolveValue(action.question, idMap) ?? "").trim();
       if (!question) throw new PageControlError("NOT_FOUND", "Agent question is empty");
-      publishShellCommand({ type: "web-assist.shell.ask-ui", question });
+      publishShellCommand({
+        type: "web-assist.shell.ask-ui",
+        question,
+        ...(ownerConversationId === undefined ? {} : { conversationId: ownerConversationId }),
+        ...(ownerRunId === undefined ? {} : { ownerRunId }),
+      });
       return;
     }
     if (action.type === "run_tool") {
@@ -405,13 +476,58 @@ export class PageModificationRegistry {
       throw new PageControlError("PERMISSION_DENIED", "Unsafe UI navigation URL");
     }
     if (action.type === "open_url") {
+      if (!/^https?:\/\//iu.test(url)) {
+        throw new PageControlError(
+          "PERMISSION_DENIED",
+          "open_url requires an absolute HTTP(S) URL",
+        );
+      }
       this.document.defaultView?.open(url, "_blank", "noopener");
-    } else {
-      this.document.defaultView?.location.assign(url);
+      return;
+    }
+    if (action.type === "navigate") {
+      let destination: URL;
+      try {
+        destination = new URL(url, this.document.URL);
+      } catch {
+        throw new PageControlError("NOT_FOUND", "UI navigation URL is invalid");
+      }
+      if (!["http:", "https:"].includes(destination.protocol)) {
+        throw new PageControlError("PERMISSION_DENIED", "UI navigation only supports HTTP(S) URLs");
+      }
+      const current = new URL(this.document.URL);
+      if (
+        destination.origin === current.origin &&
+        destination.pathname === current.pathname &&
+        destination.search === current.search
+      ) {
+        const view = this.document.defaultView;
+        if (destination.hash !== current.hash && view) view.location.hash = destination.hash;
+        return;
+      }
+      this.document.defaultView?.location.assign(destination.href);
     }
   }
 
   private notify(message: string, kind: "info" | "success" | "error"): void {
     publishShellCommand({ type: "web-assist.shell.notify", message, kind });
+  }
+
+  private async runButtonAction(
+    button: HTMLButtonElement,
+    action: () => Promise<void>,
+  ): Promise<void> {
+    if (button.disabled || button.getAttribute("aria-busy") === "true") return;
+    const wasDisabled = button.disabled;
+    const previousBusy = button.getAttribute("aria-busy");
+    button.disabled = true;
+    button.setAttribute("aria-busy", "true");
+    try {
+      await action();
+    } finally {
+      button.disabled = wasDisabled;
+      if (previousBusy === null) button.removeAttribute("aria-busy");
+      else button.setAttribute("aria-busy", previousBusy);
+    }
   }
 }

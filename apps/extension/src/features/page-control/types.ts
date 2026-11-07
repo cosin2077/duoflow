@@ -1,8 +1,10 @@
 import type { DomainErrorCode } from "@web-assist/contracts";
 import {
+  ConversationIdSchema,
   PageAnnotationRecordSchema,
   PageContentResolveQuerySchema,
   ResearchAnchorRecordSchema,
+  RunIdSchema,
   Sha256DigestSchema,
 } from "@web-assist/contracts";
 import { z } from "zod";
@@ -513,6 +515,7 @@ const UI_TAGS = [
   "a",
   "aside",
   "button",
+  "br",
   "code",
   "div",
   "em",
@@ -598,6 +601,8 @@ export const CreateUiCommandSchema = z
     revision: z.number().int().positive().optional(),
     position: z.enum(["append", "prepend", "before", "after"]).default("append"),
     ownerId: z.string().min(1),
+    ownerConversationId: ConversationIdSchema.optional(),
+    ownerRunId: RunIdSchema.optional(),
   })
   .strict()
   .superRefine((command, context) => {
