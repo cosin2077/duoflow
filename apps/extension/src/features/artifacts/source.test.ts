@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 
-import { chromeArtifactSource, createMemoryArtifactSource } from "./source";
+import { chromeArtifactSource, createMemoryArtifactSource, normalizeArtifactName } from "./source";
 
 describe("createMemoryArtifactSource", () => {
   it("persists File objects that only expose the Blob FileReader contract", async () => {
@@ -20,7 +20,8 @@ describe("createMemoryArtifactSource", () => {
   it.each([
     ["", "未命名文件"],
     ["😀".repeat(200), "😀".repeat(127)],
-  ])("normalizes attachment names before sending RPC (%j)", async (name, expected) => {
+  ])("normalizes attachment names across artifact sources (%j)", async (name, expected) => {
+    expect(normalizeArtifactName(name)).toBe(expected);
     const sendMessage = vi.fn(async (request: { id: string; params: { name: string } }) => ({
       version: 1,
       id: request.id,
@@ -38,9 +39,11 @@ describe("createMemoryArtifactSource", () => {
     vi.stubGlobal("chrome", { runtime: { sendMessage } });
     try {
       await chromeArtifactSource.create(new File([], name));
+      const memoryArtifact = await createMemoryArtifactSource().create(new File([], name));
       expect(sendMessage).toHaveBeenCalledWith(
         expect.objectContaining({ params: expect.objectContaining({ name: expected }) }),
       );
+      expect(memoryArtifact.name).toBe(expected);
     } finally {
       vi.unstubAllGlobals();
     }

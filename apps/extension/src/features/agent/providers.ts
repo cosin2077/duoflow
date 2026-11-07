@@ -198,6 +198,16 @@ function artifactLabel(id: string, artifact: ModelArtifact): string {
   return `${artifact.name ?? "未命名文件"}（${artifact.size ?? artifact.blob.size} B，${artifact.mimeType}，Artifact ${id}）`;
 }
 
+function textPrefixWithoutSplitSurrogate(text: string, maxCharacters: number): string {
+  let end = Math.min(text.length, maxCharacters);
+  const previous = text.charCodeAt(end - 1);
+  const next = text.charCodeAt(end);
+  if (previous >= 0xd800 && previous <= 0xdbff && next >= 0xdc00 && next <= 0xdfff) {
+    end -= 1;
+  }
+  return text.slice(0, end);
+}
+
 async function attachmentNote(
   id: string,
   artifact: ModelArtifact,
@@ -226,7 +236,7 @@ async function attachmentNote(
   try {
     const readable = artifact.blob.slice(0, Math.min(artifact.blob.size, maxCharacters * 4));
     const decoded = new TextDecoder().decode(await blobBytes(readable, signal));
-    const content = decoded.slice(0, maxCharacters);
+    const content = textPrefixWithoutSplitSurrogate(decoded, maxCharacters);
     const truncated = readable.size < artifact.blob.size || decoded.length > maxCharacters;
     const note = projectToolOutput({
       tool,
