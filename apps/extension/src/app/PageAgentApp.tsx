@@ -952,6 +952,10 @@ export function PageAgentApp({
   const [pageToasts, setPageToasts] = useState<PageToast[]>([]);
   const pageToastClock = useRef(new WeakMap<PageToast, number>());
   const [captureFrame, setCaptureFrame] = useState<ScreenshotFrame>();
+  const captureActive = useRef(false);
+  const captureDialogOpen = useRef(false);
+  const captureActionActive = useRef(false);
+  const [captureActionBusy, setCaptureActionBusy] = useState(false);
   const [newConversationId] = useState<ConversationId>(() => createId("conversation"));
   const miniConversationId = session?.conversation.id ?? newConversationId;
   const miniCanonicalDraft = useConversationDraft(draftController, miniConversationId);
@@ -1384,7 +1388,9 @@ export function PageAgentApp({
     [browserAgentSource, setRunStopping],
   );
   const beginRegionCapture = useCallback(async () => {
-    if (pageUiState.snapshot() || !browserCaptureSource) return;
+    if (captureActive.current || pageUiState.snapshot() || !browserCaptureSource) return;
+    captureActive.current = true;
+    let captureDialogOpened = false;
     const rootNode = rootRef.current?.getRootNode();
     const host =
       rootNode instanceof ShadowRoot && rootNode.host instanceof HTMLElement
@@ -1394,11 +1400,16 @@ export function PageAgentApp({
     if (host) host.style.visibility = "hidden";
     try {
       const frame = await browserCaptureSource.capture(shortcuts.screenshotMode);
-      if (!pageUiState.snapshot()) setCaptureFrame(frame);
+      if (!pageUiState.snapshot()) {
+        captureDialogOpen.current = true;
+        setCaptureFrame(frame);
+        captureDialogOpened = true;
+      }
     } catch (error) {
       pushPageToast("error", visibleError(error, "无法开始截图，请检查页面权限后重试"));
     } finally {
       if (host) host.style.visibility = previousVisibility ?? "";
+      if (!captureDialogOpened) captureActive.current = false;
     }
   }, [browserCaptureSource, pushPageToast, shortcuts.screenshotMode, pageUiState]);
   const highlightRange = useCallback(
@@ -3982,13 +3993,27 @@ export function PageAgentApp({
     region: NormalizedCaptureRegion,
     action: (file: File) => void | Promise<void>,
   ) => {
-    if (!browserCaptureSource || !captureFrame) return;
-    void browserCaptureSource
-      .crop(captureFrame, region)
+    const source = browserCaptureSource;
+    const frame = captureFrame;
+    if (!source || !frame || captureActionActive.current) return;
+    captureActionActive.current = true;
+    setCaptureActionBusy(true);
+    void Promise.resolve()
+      .then(() => source.crop(frame, region))
       .then(action)
       .catch((error: unknown) =>
         pushPageToast("error", visibleError(error, "截图处理失败，请重新框选后重试")),
-      );
+      )
+      .finally(() => {
+        captureActionActive.current = false;
+        setCaptureActionBusy(false);
+        if (!captureDialogOpen.current) captureActive.current = false;
+      });
+  };
+  const closeRegionCapture = () => {
+    captureDialogOpen.current = false;
+    if (!captureActionActive.current) captureActive.current = false;
+    setCaptureFrame(undefined);
   };
   const loadArtifactPreview = useCallback(
     async (artifactId: string) => {
@@ -5520,41 +5545,36 @@ export function PageAgentApp({
       {captureFrame ? (
         <RegionCapture
           frame={captureFrame}
-          onCancel={() => setCaptureFrame(undefined)}
+          actionBusy={captureActionBusy}
+          onCancel={closeRegionCapture}
           onCopy={(region) =>
             runCaptureAction(region, async (file) => {
               await browserCaptureSource?.copy(file);
-              setCaptureFrame(undefined);
+              closeRegionCapture();
               pushPageToast("success", "截图已复制到剪贴板");
             })
           }
           onDownload={(region) =>
             runCaptureAction(region, (file) => {
               browserCaptureSource?.download(file);
-              setCaptureFrame(undefined);
+              closeRegionCapture();
               pushPageToast("success", "截图已下载");
             })
           }
           onAttach={(region) =>
-            runCaptureAction(region, (file) => {
-              setCaptureFrame(undefined);
+            runCaptureAction(region, async (file) => {
               if (!inlineAgent) openSurface();
               const conversationId =
                 inlineAgent?.conversationId ?? session?.conversation.id ?? newConversationId;
-              void draftController
-                .addFiles(conversationId, [file])
-                .then((view) => {
-                  if (view.attachmentWarnings?.length) {
-                    throw new Error(view.attachmentWarnings.join("；"));
-                  }
-                  pushPageToast(
-                    "success",
-                    inlineAgent ? "截图已加入 Inline 待发送附件" : "截图已加入主 Agent 待发送附件",
-                  );
-                })
-                .catch((error: unknown) =>
-                  pushPageToast("error", visibleError(error, "截图加入草稿失败")),
-                );
+              const view = await draftController.addFiles(conversationId, [file]);
+              if (view.attachmentWarnings?.length) {
+                throw new Error(view.attachmentWarnings.join("；"));
+              }
+              closeRegionCapture();
+              pushPageToast(
+                "success",
+                inlineAgent ? "截图已加入 Inline 待发送附件" : "截图已加入主 Agent 待发送附件",
+              );
             })
           }
         />

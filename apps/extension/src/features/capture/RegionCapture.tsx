@@ -81,6 +81,7 @@ function resizeRegion(
 }
 
 export function RegionCapture({
+  actionBusy = false,
   frame,
   onCancel,
   onCopy,
@@ -88,6 +89,7 @@ export function RegionCapture({
   onAttach,
 }: {
   frame: ScreenshotFrame;
+  actionBusy?: boolean;
   onCancel(): void;
   onCopy(region: NormalizedCaptureRegion): void;
   onDownload(region: NormalizedCaptureRegion): void;
@@ -101,6 +103,7 @@ export function RegionCapture({
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key !== "Escape") return;
       event.preventDefault();
+      event.stopPropagation();
       onCancel();
     };
     document.addEventListener("keydown", onKeyDown, true);
@@ -237,16 +240,20 @@ export function RegionCapture({
         ) : null}
       </div>
       <div className="wa-capture-actions" hidden={!hasSelection}>
-        <button type="button" disabled={!hasSelection} onClick={() => action(onCopy)}>
+        <button type="button" disabled={!hasSelection || actionBusy} onClick={() => action(onCopy)}>
           <Clipboard aria-hidden="true" size={15} /> 复制
         </button>
-        <button type="button" disabled={!hasSelection} onClick={() => action(onDownload)}>
+        <button
+          type="button"
+          disabled={!hasSelection || actionBusy}
+          onClick={() => action(onDownload)}
+        >
           <Download aria-hidden="true" size={15} /> 下载
         </button>
         <button
           type="button"
           className="is-primary"
-          disabled={!hasSelection}
+          disabled={!hasSelection || actionBusy}
           onClick={() => action(onAttach)}
         >
           <MessageSquareText aria-hidden="true" size={15} /> 交给 Agent
