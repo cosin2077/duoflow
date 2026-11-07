@@ -399,7 +399,7 @@ Native重复注册会报错且保留原执行器和目录顺序。Apps操作在�
 | C 运行与持久状态 | `lifecycle-hooks` | unreviewed | 70060–74826 | 完整符号映射；并发、取消、Worker重启、持久化失败与不重放写入 |
 | C 运行与持久状态 | `startup` | mapped | 74827–75112 | 完整符号映射；并发、取消、Worker重启、持久化失败与不重放写入 |
 | D 文件与图像 | `trajectory-recorder` | native-upgrade-verified | 867–2396 | 原件/引用/容量/损坏/截图坐标；失败与重启后恢复 |
-| D 文件与图像 | `attachments` | native-upgrade-verified | 39634–40291 | 40个绑定映射；revision草稿和Artifact恢复、20项/30MiB/50MiB边界、模型输入与11MiB production MV3 RPC回归均有断言；模型预算/图片上限差异见attachments验收段 |
+| D 文件与图像 | `attachments` | native-upgrade-verified | 39634–40291 | 40个绑定映射；revision草稿和Artifact恢复、20项/30MiB/50MiB边界、模型输入与30MiB production MV3上传/刷新/下载SHA-256回归均有断言；模型预算/图片上限差异见attachments验收段 |
 | D 文件与图像 | `screenshot-engine` | native-upgrade-verified | 38583–39047 | 31个绑定完整映射；viewport/fullpage/element、限额、坐标、视觉失败回执、自有UI隐藏/恢复均有定向与MV3断言；渲染就绪和PNG Artifact差异见验收段 |
 | D 文件与图像 | `screenshot-recognition` | native-upgrade-verified | 39048–39633 | 21个绑定完整映射；page/screen capture、host隐藏恢复、区域拖拽/resize、裁剪/复制/下载/草稿路由有生产路径与定向断言；格式、screen确认与quota差异见验收段 |
 | D 文件与图像 | `iframe-renderer` | unreviewed | 40292–40626 | 原件/引用/容量/损坏/截图坐标；失败与重启后恢复 |
