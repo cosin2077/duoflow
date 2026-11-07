@@ -2,6 +2,12 @@ import { Buffer } from "node:buffer";
 import { writeFile } from "node:fs/promises";
 import { PNG } from "pngjs";
 import { expect, test } from "./fixtures/extension";
+import { regionAcceptanceBackend, reserveRegionAcceptanceRunner } from "./fixtures/region-runner";
+
+test.beforeEach(async ({ extension }) => {
+  const check = await reserveRegionAcceptanceRunner(extension, regionAcceptanceBackend());
+  await check();
+});
 
 test("verifies sandbox runtime errors, CSP isolation, visual pixels, and cleanup", async ({
   extension,
