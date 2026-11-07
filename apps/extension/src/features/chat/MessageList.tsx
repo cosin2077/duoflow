@@ -938,110 +938,112 @@ export function MessageList({
                         </div>
                       ) : null}
                     </div>
-                    <fieldset className="wa-message-actions" aria-label="消息操作">
-                      {message.role === "user" &&
-                      message.kind !== "background-tab-outcome" &&
-                      onEdit ? (
+                    {message.role === "assistant" && !message.content.trim() ? null : (
+                      <fieldset className="wa-message-actions" aria-label="消息操作">
+                        {message.role === "user" &&
+                        message.kind !== "background-tab-outcome" &&
+                        onEdit ? (
+                          <button
+                            type="button"
+                            aria-label="编辑这条消息"
+                            title={editLocked ? "请先停止任务再编辑" : "编辑"}
+                            disabled={editLocked}
+                            onClick={() => {
+                              setDraft(message.content);
+                              setEditError(undefined);
+                              setEditingId(message.id);
+                            }}
+                          >
+                            <Pencil aria-hidden="true" size={14} />
+                          </button>
+                        ) : null}
                         <button
                           type="button"
-                          aria-label="编辑这条消息"
-                          title={editLocked ? "请先停止任务再编辑" : "编辑"}
-                          disabled={editLocked}
-                          onClick={() => {
-                            setDraft(message.content);
-                            setEditError(undefined);
-                            setEditingId(message.id);
-                          }}
-                        >
-                          <Pencil aria-hidden="true" size={14} />
-                        </button>
-                      ) : null}
-                      <button
-                        type="button"
-                        aria-label={
-                          copiedId === message.id
-                            ? "已复制"
-                            : copyFailedId === message.id
-                              ? "复制失败，请手动选中文本复制"
-                              : "复制这条消息"
-                        }
-                        title={
-                          copiedId === message.id
-                            ? "已复制"
-                            : copyFailedId === message.id
-                              ? "复制失败，请手动选中文本复制"
-                              : "复制"
-                        }
-                        className={
-                          copiedId === message.id
-                            ? "is-copied"
-                            : copyFailedId === message.id
-                              ? "is-copy-failed"
-                              : undefined
-                        }
-                        onClick={() =>
-                          void copyText(message.content).then((ok) => {
-                            if (ok) {
-                              setCopiedId(message.id);
-                              setCopyFailedId(undefined);
-                              window.setTimeout(() => setCopiedId(undefined), 1_500);
-                            } else {
-                              setCopiedId(undefined);
-                              setCopyFailedId(message.id);
-                              window.setTimeout(() => setCopyFailedId(undefined), 3_000);
-                            }
-                          })
-                        }
-                      >
-                        {copiedId === message.id ? (
-                          <Check aria-hidden="true" size={14} />
-                        ) : (
-                          <WebAssistIcon name="copy" aria-hidden="true" />
-                        )}
-                      </button>
-                      {copyFailedId === message.id ? (
-                        <span className="wa-copy-failed-hint" role="status">
-                          复制失败，请手动选中文本复制
-                        </span>
-                      ) : null}
-                      {message.role === "assistant" && onSpeak ? (
-                        <button
-                          className="wa-message-speak"
-                          type="button"
-                          aria-label="朗读这条消息"
-                          title="朗读"
-                          onClick={() => onSpeak(message)}
-                        >
-                          <Volume2 aria-hidden="true" size={14} />
-                        </button>
-                      ) : null}
-                      {onRegenerate ? (
-                        <button
-                          type="button"
-                          aria-label="重新生成这条回复"
-                          title={editLocked ? "请先停止任务再重新生成" : "重新生成"}
-                          disabled={editLocked}
+                          aria-label={
+                            copiedId === message.id
+                              ? "已复制"
+                              : copyFailedId === message.id
+                                ? "复制失败，请手动选中文本复制"
+                                : "复制这条消息"
+                          }
+                          title={
+                            copiedId === message.id
+                              ? "已复制"
+                              : copyFailedId === message.id
+                                ? "复制失败，请手动选中文本复制"
+                                : "复制"
+                          }
+                          className={
+                            copiedId === message.id
+                              ? "is-copied"
+                              : copyFailedId === message.id
+                                ? "is-copy-failed"
+                                : undefined
+                          }
                           onClick={() =>
-                            void Promise.resolve(onRegenerate(message)).catch(() => undefined)
+                            void copyText(message.content).then((ok) => {
+                              if (ok) {
+                                setCopiedId(message.id);
+                                setCopyFailedId(undefined);
+                                window.setTimeout(() => setCopiedId(undefined), 1_500);
+                              } else {
+                                setCopiedId(undefined);
+                                setCopyFailedId(message.id);
+                                window.setTimeout(() => setCopyFailedId(undefined), 3_000);
+                              }
+                            })
                           }
                         >
-                          <WebAssistIcon name="refresh" aria-hidden="true" />
+                          {copiedId === message.id ? (
+                            <Check aria-hidden="true" size={14} />
+                          ) : (
+                            <WebAssistIcon name="copy" aria-hidden="true" />
+                          )}
                         </button>
-                      ) : null}
-                      {message.role === "assistant" ? (
-                        <button
-                          type="button"
-                          aria-label="从这条消息分叉"
-                          title="分叉"
-                          onClick={() => onFork?.(message)}
-                        >
-                          <WebAssistIcon name="fork" aria-hidden="true" />
-                        </button>
-                      ) : null}
-                      <span className="wa-message-time">
-                        {formatMessageTime(message.createdAt)}
-                      </span>
-                    </fieldset>
+                        {copyFailedId === message.id ? (
+                          <span className="wa-copy-failed-hint" role="status">
+                            复制失败，请手动选中文本复制
+                          </span>
+                        ) : null}
+                        {message.role === "assistant" && onSpeak ? (
+                          <button
+                            className="wa-message-speak"
+                            type="button"
+                            aria-label="朗读这条消息"
+                            title="朗读"
+                            onClick={() => onSpeak(message)}
+                          >
+                            <Volume2 aria-hidden="true" size={14} />
+                          </button>
+                        ) : null}
+                        {onRegenerate ? (
+                          <button
+                            type="button"
+                            aria-label="重新生成这条回复"
+                            title={editLocked ? "请先停止任务再重新生成" : "重新生成"}
+                            disabled={editLocked}
+                            onClick={() =>
+                              void Promise.resolve(onRegenerate(message)).catch(() => undefined)
+                            }
+                          >
+                            <WebAssistIcon name="refresh" aria-hidden="true" />
+                          </button>
+                        ) : null}
+                        {message.role === "assistant" ? (
+                          <button
+                            type="button"
+                            aria-label="从这条消息分叉"
+                            title="分叉"
+                            onClick={() => onFork?.(message)}
+                          >
+                            <WebAssistIcon name="fork" aria-hidden="true" />
+                          </button>
+                        ) : null}
+                        <span className="wa-message-time">
+                          {formatMessageTime(message.createdAt)}
+                        </span>
+                      </fieldset>
+                    )}
                   </li>
                 );
               })}

@@ -198,6 +198,24 @@ describe("message list actions", () => {
     expect(screen.queryByRole("button", { name: "重新生成这条回复" })).not.toBeInTheDocument();
   });
 
+  it("hides body actions for an assistant trace with no response text", () => {
+    const traceOnly = CanonicalMessageSchema.parse({
+      ...message("assistant", ""),
+      reasoning: "思考过程",
+    });
+    renderList([traceOnly], {
+      onSpeak: vi.fn(),
+      onRegenerate: vi.fn(async () => true),
+      onFork: vi.fn(),
+    });
+
+    expect(screen.queryByRole("group", { name: "消息操作" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "复制这条消息" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "朗读这条消息" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "重新生成这条回复" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "从这条消息分叉" })).not.toBeInTheDocument();
+  });
+
   it("shows edit and regenerate for user messages in the reference order", () => {
     renderList([message("user", "第一轮")], {
       onEdit: vi.fn(async () => true),

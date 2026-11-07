@@ -286,19 +286,11 @@
   display: none;
 }
 .wa-chat-shell.is-sidepanel .wa-message-actions {
-  position: absolute;
-  right: 0;
-  bottom: 0;
-  translate: 0 100%;
-  z-index: var(--wa-z-popover);
-  margin: 0;
-  background: var(--wa-paper);
-  visibility: visible;
-  pointer-events: none;
-}
-.wa-chat-shell.is-sidepanel .wa-message:hover .wa-message-actions,
-.wa-chat-shell.is-sidepanel .wa-message:focus-within .wa-message-actions {
-  pointer-events: auto;
+  position: static;
+  height: 36px;
+  margin: var(--wa-xs) 0 0;
+  translate: none;
+  background: transparent;
 }
 .wa-chat-shell.is-sidepanel .wa-conversation-progress-status {
   flex: 0 1 auto;
