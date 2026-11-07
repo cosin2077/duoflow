@@ -5,6 +5,17 @@ import { type StoredArtifact, StoredArtifactSchema } from "../../platform/storag
 import { readBlobBytes } from "./blob-bytes";
 import type { ResolvedArtifact } from "./service";
 
+function normalizeArtifactName(name: string): string {
+  const trimmed = name.trim();
+  if (!trimmed) return "未命名文件";
+  let normalized = "";
+  for (const character of trimmed) {
+    if (normalized.length + character.length > 255) break;
+    normalized += character;
+  }
+  return normalized || "未命名文件";
+}
+
 function encodeBytes(bytes: Uint8Array): string {
   let binary = "";
   const chunkSize = 32_768;
@@ -32,7 +43,7 @@ export const chromeArtifactSource: ArtifactSource = {
   async create(file) {
     return StoredArtifactSchema.parse(
       await createChromeRpcClient().call("artifact.create", {
-        name: file.name,
+        name: normalizeArtifactName(file.name),
         mimeType: file.type || "application/octet-stream",
         base64: encodeBytes(new Uint8Array(await readBlobBytes(file))),
       }),

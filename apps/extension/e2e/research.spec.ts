@@ -488,6 +488,24 @@ test("restores attachment references and provides safe preview and download", as
   expect((await download).suggestedFilename()).toBe("evidence.txt");
 });
 
+test("persists an 11 MiB attachment through the browser RPC", async ({ extension }) => {
+  await openAgent(extension.page);
+  const size = 11 * 1024 * 1024;
+  await extension.page.getByLabel("添加附件").setInputFiles({
+    name: "large-attachment.bin",
+    mimeType: "application/octet-stream",
+    buffer: Buffer.alloc(size, 0x61),
+  });
+
+  await expect(extension.page.getByText("large-attachment.bin")).toBeVisible();
+  await expect
+    .poll(() => extension.drafts())
+    .toContainEqual(expect.objectContaining({ artifactIds: [expect.any(String)] }));
+  await expect
+    .poll(() => extension.artifacts())
+    .toContainEqual(expect.objectContaining({ name: "large-attachment.bin", size }));
+});
+
 test("persists twenty canonical attachment references without embedding file bytes", async ({
   extension,
 }) => {

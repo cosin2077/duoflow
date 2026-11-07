@@ -1,7 +1,7 @@
 import "fake-indexeddb/auto";
 import "@testing-library/jest-dom/vitest";
 
-import { Blob as NodeBlob } from "node:buffer";
+import { Buffer, Blob as NodeBlob } from "node:buffer";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { ArtifactIdSchema } from "@web-assist/contracts";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
@@ -53,6 +53,29 @@ describe("ArtifactService", () => {
       ok: true,
       value: { artifact: { id: artifactId, name: "note.txt" }, base64: "aGVsbG8=" },
     });
+  });
+
+  it("accepts an 11 MiB attachment through the production RPC route", async () => {
+    const { database, service } = createService();
+    const router = registerArtifactRoutes(new RpcRouter(), service);
+    const size = 11 * 1024 * 1024;
+    const base64 = Buffer.alloc(size, 0x61).toString("base64");
+
+    const created = await router.dispatch({
+      version: 1,
+      id: `request_${crypto.randomUUID()}`,
+      method: "artifact.create",
+      params: { name: "large.bin", mimeType: "application/octet-stream", base64 },
+    });
+
+    expect(created.ok).toBe(true);
+    if (!created.ok) return;
+    const artifactId = (created.value as { id: string }).id;
+    await expect(service.get(ArtifactIdSchema.parse(artifactId))).resolves.toMatchObject({
+      size,
+      blob: { size },
+    });
+    await expect(database.artifactBlobs.count()).resolves.toBe(1);
   });
 
   it("hashes real bytes and stores one blob for duplicate content", async () => {

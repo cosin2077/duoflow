@@ -2,11 +2,12 @@ import { ArtifactIdSchema, domainError } from "@web-assist/contracts";
 import { z } from "zod";
 
 import type { RpcRouter } from "../../platform/messaging/router";
+import { MAX_USER_ATTACHMENT_BASE64_CHARS } from "./limits";
 import type { ArtifactService } from "./service";
 
 const Base64Schema = z
   .string()
-  .max(14_000_000)
+  .max(MAX_USER_ATTACHMENT_BASE64_CHARS)
   .refine((value) => {
     try {
       atob(value);

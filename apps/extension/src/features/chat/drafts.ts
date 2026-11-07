@@ -7,9 +7,10 @@ import {
 } from "@web-assist/contracts";
 
 import type { WebAssistDatabase } from "../../platform/storage/database";
+import { MAX_USER_ATTACHMENT_BYTES } from "../artifacts/limits";
 
 export const maximumDraftAttachmentCount = 20;
-export const maximumDraftAttachmentBytes = 30 * 1024 * 1024;
+export const maximumDraftAttachmentBytes = MAX_USER_ATTACHMENT_BYTES;
 export const maximumDraftBytes = 50 * 1024 * 1024;
 
 export interface ConversationDraftPatch {
