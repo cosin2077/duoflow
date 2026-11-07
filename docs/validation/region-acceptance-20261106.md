@@ -381,7 +381,7 @@ Native重复注册会报错且保留原执行器和目录顺序。Apps操作在�
 | 构建与来源 | buildId=`5c7d52e12bc6999a`，bundleHash=`5c7d52e12bc6999af11d072d621a0521072960d32fb7c821f07be784076ecad4`，sourceCommit=`24a89ce5c36bc7b840a834d552c5cce937a80843`，sourceDirty=`true`（dirty仅含E2E/文档改动，扩展源码与构建基线相同） |
 | 浏览器与资源 | 本地provider fixture + 临时Chromium profile加载本worktree的production MV3；进程和profile均已退出/删除，`wa-region-acceptance-isolated-runner`已释放。未用真实账号、Provider或生产服务 |
 
-独立Claude/aigate只读映射未发现P0-P2。最终差分复核发现E2E网络断言存在假通过窗口：原测试没等fetch settle，可能在请求到达前关闭frame；现改为等待fetch拒绝和connect-src CSP事件，production MV3复跑3/3通过。记录的非阻断P3：HTML源码文件在FileWorkspace中仍只显示源码，没有渲染预览；Artifact预览以modal替代可拖动/缩放浮层；被测HTML与错误桥处于同一frame realm，可伪造自己的错误/尺寸/滚动回报；command-port把执行异常归并为通用“页面校验失败”；最终断言前的一次E2E曾出现空预览帧，增加字节和srcdoc内容断言后重复3次通过，原因尚未确认。这些边界不影响主机隔离或取消清理结论。
+独立Claude/aigate只读映射未发现P0-P2。最终差分复核发现E2E网络断言存在假通过窗口：原测试没等fetch settle，可能在请求到达前关闭frame；现改为等待fetch拒绝和connect-src CSP事件，production MV3复跑3/3通过。记录的非阻断P3：HTML源码文件在FileWorkspace中仍只显示源码，没有渲染预览；Artifact预览以modal替代可拖动/缩放浮层；verify_html恒阻断远程图片、脚本和连接并将资源错误视为失败，上游则在宿主页CSP允许时可以加载外部资源；被测HTML与错误桥处于同一frame realm，可伪造自己的错误/尺寸/滚动回报；command-port把执行异常归并为通用“页面校验失败”；最终断言前的一次E2E曾出现空预览帧，增加字节和srcdoc内容断言后重复3次通过，原因尚未确认。这些边界不影响主机隔离或取消清理结论。
 
 当前Client账本：22 unreviewed、7 mapped、25 native-upgrade-verified，共54个区域；其中29个待验收Client区域仍未完成。Server另有1个unreviewed Logo，机器门禁剩余30。其他Client区域按下方队列顺序继续。本表保留原53个待验收区域（含已完成行），不会从范围清单中删去已收口项目。
 
