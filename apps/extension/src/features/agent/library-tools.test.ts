@@ -1,6 +1,7 @@
 import "fake-indexeddb/auto";
 
 import {
+  CanonicalMessageSchema,
   ConversationSchema,
   createId,
   PageAnnotationRecordSchema,
@@ -85,7 +86,7 @@ function call(registry: ToolRegistry, args: Record<string, unknown>) {
 async function execute(
   registry: ToolRegistry,
   args: Record<string, unknown>,
-  options: { approvalGranted?: boolean; url?: string } = {},
+  options: { approvalGranted?: boolean; signal?: AbortSignal; url?: string } = {},
 ) {
   const registered = registry.get("manage_agent_library");
   if (!registered) throw new Error("Missing manage_agent_library");
@@ -94,6 +95,7 @@ async function execute(
     target: { tabId: 1, frameId: 0, url: options.url ?? pageUrl },
     conversationId: createId("conversation"),
     ...(options.approvalGranted === undefined ? {} : { approvalGranted: options.approvalGranted }),
+    ...(options.signal === undefined ? {} : { signal: options.signal }),
   });
   return JSON.parse(result.observation) as Record<string, unknown>;
 }
@@ -158,6 +160,178 @@ describe("manage_agent_library", () => {
     expect(pageClips.items).toHaveLength(1);
   });
 
+  it("bounds conversation message text and serialized tool-call arguments", async () => {
+    const database = createDatabase();
+    const messageId = createId("message");
+    const owner = conversation({ messageIds: [messageId] });
+    const message = CanonicalMessageSchema.parse({
+      id: messageId,
+      conversationId: owner.id,
+      role: "assistant",
+      content: "c".repeat(12_100),
+      toolCalls: [
+        {
+          id: "tool-call-1",
+          name: "web_search",
+          arguments: { query: "q".repeat(2_100) },
+          status: "committed",
+        },
+      ],
+      createdAt: 1,
+      updatedAt: 1,
+    });
+    await database.conversations.put(owner);
+    await database.messages.put(message);
+    const { registry } = setup(database);
+
+    const result = await execute(registry, {
+      action: "get",
+      resource: "conversation",
+      ref: `conversation:${owner.id}`,
+      view: "messages",
+    });
+    const messages = (
+      result.item as {
+        messages: Array<{
+          content: string;
+          toolCalls?: Array<{ arguments: string }>;
+        }>;
+      }
+    ).messages;
+
+    expect(messages[0]?.content).toHaveLength(12_000);
+    expect(messages[0]?.toolCalls?.[0]?.arguments).toHaveLength(2_000);
+    expect(messages[0]?.toolCalls?.[0]?.arguments).not.toContain("q".repeat(2_100));
+  });
+
+  it("uses the upstream default page size for conversation messages", async () => {
+    const database = createDatabase();
+    const messageIds = Array.from({ length: 22 }, () => createId("message"));
+    const owner = conversation({ messageIds });
+    await database.conversations.put(owner);
+    await database.messages.bulkPut(
+      messageIds.map((id, index) =>
+        CanonicalMessageSchema.parse({
+          id,
+          conversationId: owner.id,
+          role: "user",
+          content: `message-${index}`,
+          createdAt: index + 1,
+          updatedAt: index + 1,
+        }),
+      ),
+    );
+    const { registry } = setup(database);
+
+    const first = await execute(registry, {
+      action: "get",
+      resource: "conversation",
+      ref: `conversation:${owner.id}`,
+      view: "messages",
+    });
+    const firstItem = first.item as { messages: unknown[]; nextCursor: string | null };
+    const firstMessages = firstItem.messages;
+    expect(firstMessages).toHaveLength(20);
+    expect(firstItem.nextCursor).toEqual(expect.any(String));
+
+    const second = await execute(registry, {
+      action: "get",
+      resource: "conversation",
+      ref: `conversation:${owner.id}`,
+      view: "messages",
+      cursor: firstItem.nextCursor,
+    });
+    const secondItem = second.item as { messages: unknown[]; nextCursor: string | null };
+    expect(secondItem.messages).toHaveLength(2);
+    expect(secondItem.nextCursor).toBeNull();
+  });
+
+  it("reads conversation summaries and keeps rename/delete behind approval and revision checks", async () => {
+    const database = createDatabase();
+    const original = conversation({ revision: 4 });
+    await database.conversations.put(original);
+    const renameConversation = vi.fn(async (_id, title, expectedRevision) =>
+      conversation({ ...original, title, revision: expectedRevision + 1 }),
+    );
+    const deleteConversation = vi.fn(async () => undefined);
+    const { registry } = setup(database, { renameConversation, deleteConversation });
+    const ref = `conversation:${original.id}`;
+
+    const summary = await execute(registry, {
+      action: "get",
+      resource: "conversation",
+      ref,
+    });
+    expect(summary.item).toMatchObject({ id: original.id, title: "Saved conversation" });
+    await expect(
+      execute(registry, {
+        action: "rename",
+        resource: "conversation",
+        ref,
+        title: "New title",
+        expectedRevision: 4,
+        confirmed: true,
+      }),
+    ).rejects.toMatchObject({ code: "APPROVAL_REQUIRED" });
+    const renamed = await execute(
+      registry,
+      {
+        action: "rename",
+        resource: "conversation",
+        ref,
+        title: "New title",
+        expectedRevision: 4,
+        confirmed: true,
+      },
+      { approvalGranted: true },
+    );
+    expect(renameConversation).toHaveBeenCalledWith(original.id, "New title", 4);
+    expect(renamed.item).toMatchObject({ title: "New title", revision: 5 });
+
+    await expect(
+      execute(registry, {
+        action: "delete",
+        resource: "conversation",
+        ref,
+        expectedRevision: 5,
+        confirmed: true,
+      }),
+    ).rejects.toMatchObject({ code: "APPROVAL_REQUIRED" });
+    await execute(
+      registry,
+      {
+        action: "delete",
+        resource: "conversation",
+        ref,
+        expectedRevision: 5,
+        confirmed: true,
+      },
+      { approvalGranted: true },
+    );
+    expect(deleteConversation).toHaveBeenCalledWith(original.id, 5);
+  });
+
+  it("does not report conversation deletion success when its repository route is unavailable", async () => {
+    const database = createDatabase();
+    const original = conversation();
+    await database.conversations.put(original);
+    const { registry } = setup(database);
+
+    await expect(
+      execute(
+        registry,
+        {
+          action: "delete",
+          resource: "conversation",
+          ref: `conversation:${original.id}`,
+          expectedRevision: original.revision,
+          confirmed: true,
+        },
+        { approvalGranted: true },
+      ),
+    ).rejects.toMatchObject({ code: "INTERNAL" });
+  });
+
   it("requires confirmation and approval, detects stale revisions, and makes annotation deletion idempotent", async () => {
     const database = createDatabase();
     const { registry, service } = setup(database);
@@ -220,6 +394,40 @@ describe("manage_agent_library", () => {
     expect(replayed.storage).toBe("already_deleted");
   });
 
+  it("does not commit annotation deletion after the run is cancelled", async () => {
+    const database = createDatabase();
+    const { registry, service } = setup(database);
+    const record = await createAnnotation(service);
+    const applyBatch = service.applyBatch.bind(service);
+    let releaseApply: (() => void) | undefined;
+    const gate = new Promise<void>((resolve) => {
+      releaseApply = resolve;
+    });
+    const applySpy = vi.spyOn(service, "applyBatch").mockImplementation(async (input) => {
+      await gate;
+      return applyBatch(input);
+    });
+    const controller = new AbortController();
+    const pending = execute(
+      registry,
+      {
+        action: "delete",
+        ref: `annotation:${record.id}`,
+        resource: "clip",
+        expectedRevision: record.revision,
+        confirmed: true,
+      },
+      { approvalGranted: true, signal: controller.signal },
+    );
+    await vi.waitFor(() => expect(applySpy).toHaveBeenCalledOnce());
+
+    controller.abort(new DOMException("Stopped", "AbortError"));
+    releaseApply?.();
+
+    await expect(pending).rejects.toMatchObject({ name: "AbortError" });
+    expect((await service.get(record.id, pageUrl))?.tombstone).toBe(false);
+  });
+
   it("deletes an orphaned Agent anchor at revision zero and reports linked conversation revision", async () => {
     const database = createDatabase();
     const linked = conversation({ revision: 7 });
@@ -257,7 +465,7 @@ describe("manage_agent_library", () => {
 
   it("only refreshes the matching page and opens another same-origin page for reveal", async () => {
     const database = createDatabase();
-    const renderAnnotations = vi.fn(async () => ({ rendered: true }));
+    const renderAnnotations = vi.fn(async () => ({ ok: true, revealed: true }));
     const openSourcePage = vi.fn(async () => undefined);
     const { registry, service } = setup(database, { renderAnnotations, openSourcePage });
     const current = await createAnnotation(service);
@@ -295,6 +503,21 @@ describe("manage_agent_library", () => {
     expect(openSourcePage).toHaveBeenCalledWith("https://example.test/other");
     expect(deletedOtherPage.storage).toBe("deleted");
     expect(renderAnnotations).toHaveBeenCalledTimes(1);
+  });
+
+  it("reports a missing page annotation when the renderer cannot reveal it", async () => {
+    const database = createDatabase();
+    const renderAnnotations = vi.fn(async () => ({ ok: true, revealed: false }));
+    const { registry, service } = setup(database, { renderAnnotations });
+    const record = await createAnnotation(service);
+
+    const result = await execute(registry, {
+      action: "reveal",
+      ref: `annotation:${record.id}`,
+      resource: "clip",
+    });
+
+    expect(result.status).toBe("not_found");
   });
 
   it("reveals an Inline Agent anchor in an already open source document", async () => {

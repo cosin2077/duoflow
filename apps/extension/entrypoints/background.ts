@@ -1971,6 +1971,7 @@ export default defineBackground(() => {
             getPermissionLevel: () => chrome.notifications.getPermissionLevel(),
             create: (notificationId, options) =>
               chrome.notifications.create(notificationId, options),
+            clear: (notificationId) => chrome.notifications.clear(notificationId),
           },
           clipboard,
           runtime: { getURL: (path) => chrome.runtime.getURL(path) },
