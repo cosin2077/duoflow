@@ -15,6 +15,11 @@ import type {
  */
 export type AssetConnectOrigins = readonly string[] | "all";
 
+export interface ToolFileReadBudgetState {
+  remaining: number;
+  consumed: number;
+}
+
 /** Undeclared ("undefined") fails closed; only the explicit "all" grant allows every origin. */
 export function assetOriginAllowed(
   origins: AssetConnectOrigins | undefined,
@@ -39,6 +44,9 @@ export interface ToolExecutionContext {
   verifyWriteLease?: () => Promise<boolean>;
   researchMode?: boolean;
   taskCycleId?: string;
+  fileReadBudgetState?: ToolFileReadBudgetState;
+  toolName?: string;
+  toolAction?: string;
   approvalContext?: ToolApprovalContext;
   readOnly?: boolean;
   surface?: "agent" | "page-ui" | "subagent" | "translation";

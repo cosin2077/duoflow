@@ -1,14 +1,443 @@
+import { estimateTextTokens } from "@web-assist/agent-core";
 import {
   domainError,
   getToolImageResult,
   MAX_IMAGE_OBSERVATION_BYTES,
   ScreenshotToolMetadataSchema,
 } from "@web-assist/contracts";
+import type { FileContext, FileSystemService } from "../agent/file-system";
 import type { ToolExecutionContext, ToolExecutionResult } from "../tools/registry";
 import { assetOriginAllowed } from "../tools/registry";
 import type { ArtifactService } from "./service";
 
 const MAX_IMAGE_BYTES = 15 * 1024 * 1024;
+const MAX_OBSERVATION_CHARS = 200_000;
+const TOOL_RESULT_EXTERNALIZE_BYTES = 8 * 1024;
+const TOOL_RESULT_EXTERNALIZE_TOKENS = 2_000;
+const TOOL_RESULT_PREVIEW_BYTES = 1_024;
+const TOOL_RESULT_PREVIEW_TOKENS = 256;
+const RESULT_SEMANTIC_KEYS = [
+  "ok",
+  "error",
+  "code",
+  "status",
+  "need_confirmation",
+  "cancelled",
+  "message",
+  "reason",
+  "warning",
+  "completionUnknown",
+  "retryRecommended",
+  "accepted",
+  "completed",
+  "state",
+  "action",
+  "count",
+  "total",
+  "truncated",
+  "partial",
+  "saved",
+  "storageError",
+  "resultRef",
+] as const;
+const SENSITIVE_RESULT_KEY =
+  /^(?:authorization|cookie|set-cookie|password|passwd|secret|token|api[_-]?key|access[_-]?token|refresh[_-]?token|id[_-]?token|credentials?|approval(?:[_-]?id)?|commandhash|headers?)$/iu;
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function isPlainJson(value: unknown, seen = new WeakSet<object>(), depth = 0): boolean {
+  if (value === null || typeof value === "string" || typeof value === "boolean") return true;
+  if (typeof value === "number") return Number.isFinite(value);
+  if (typeof value !== "object" || depth > 64 || seen.has(value)) return false;
+  if (
+    !Array.isArray(value) &&
+    Object.getPrototypeOf(value) !== Object.prototype &&
+    Object.getPrototypeOf(value) !== null
+  )
+    return false;
+  seen.add(value);
+  const entries = Array.isArray(value) ? value : Object.values(value);
+  const valid = entries.every((entry) => isPlainJson(entry, seen, depth + 1));
+  seen.delete(value);
+  return valid;
+}
+
+function hasSensitiveToolResult(
+  value: unknown,
+  toolName: string,
+  seen = new WeakSet<object>(),
+): boolean {
+  if (/(?:cookie|credential|approval)/iu.test(toolName)) return true;
+  if (typeof value === "string")
+    return /(?:\b(?:bearer|basic)\s+[A-Za-z0-9._~+/=-]+|(?:^|\n)cookie\s*:)/iu.test(value);
+  if (!value || typeof value !== "object" || seen.has(value)) return false;
+  seen.add(value);
+  const entries = Array.isArray(value)
+    ? value.map((entry) => ["", entry] as const)
+    : Object.entries(value);
+  for (const [key, entry] of entries) {
+    if (key && SENSITIVE_RESULT_KEY.test(key)) {
+      seen.delete(value);
+      return true;
+    }
+    if (hasSensitiveToolResult(entry, "", seen)) {
+      seen.delete(value);
+      return true;
+    }
+  }
+  seen.delete(value);
+  return false;
+}
+
+function hasDeclaredAssetToolResult(value: unknown, seen = new WeakSet<object>()): boolean {
+  if (!value || typeof value !== "object" || seen.has(value)) return false;
+  if (isRecord(value) && ["asset", "screenshot"].includes(String(value.resultType))) return true;
+  seen.add(value);
+  const entries = Array.isArray(value)
+    ? value.map((entry) => ["", entry] as const)
+    : Object.entries(value);
+  for (const [, entry] of entries) {
+    if (hasDeclaredAssetToolResult(entry, seen)) {
+      seen.delete(value);
+      return true;
+    }
+  }
+  seen.delete(value);
+  return false;
+}
+
+function boundedResultPreview(value: string, maxTokens = TOOL_RESULT_PREVIEW_TOKENS): string {
+  const encoder = new TextEncoder();
+  let preview = "";
+  let bytes = 0;
+  for (const character of value) {
+    const characterBytes = encoder.encode(character).byteLength;
+    const candidate = preview + character;
+    if (
+      bytes + characterBytes > TOOL_RESULT_PREVIEW_BYTES ||
+      estimateTextTokens(candidate) > maxTokens
+    )
+      break;
+    preview = candidate;
+    bytes += characterBytes;
+  }
+  return preview;
+}
+
+function semanticResultProjection(value: unknown): Record<string, unknown> {
+  if (!isRecord(value)) return {};
+  const projected: Record<string, unknown> = {};
+  for (const key of RESULT_SEMANTIC_KEYS) {
+    if (!Object.hasOwn(value, key)) continue;
+    const entry = value[key];
+    if (key === "error" && isRecord(entry)) {
+      const error: Record<string, unknown> = {};
+      for (const nestedKey of ["code", "message", "retryable"] as const) {
+        const nestedValue = entry[nestedKey];
+        if (nestedKey === "retryable" && typeof nestedValue === "boolean")
+          error.retryable = nestedValue;
+        else if (typeof nestedValue === "string")
+          error[nestedKey] = nestedValue.slice(0, nestedKey === "code" ? 128 : 512);
+      }
+      if (Object.keys(error).length) projected.error = error;
+    } else if (typeof entry === "string") {
+      projected[key] = entry.slice(
+        0,
+        key === "error" || key === "message" || key === "reason" || key === "warning" ? 512 : 256,
+      );
+    } else if (typeof entry === "number" || typeof entry === "boolean" || entry === null) {
+      projected[key] = entry;
+    }
+  }
+  return projected;
+}
+
+function resultCapture(value: unknown): { complete: boolean; reason?: string } {
+  const source = isRecord(value) ? value : {};
+  const capture = isRecord(source.capture) ? source.capture : {};
+  const status = String(source.status ?? capture.status ?? "").toLowerCase();
+  const incomplete =
+    source.complete === false ||
+    source.truncated === true ||
+    source.partial === true ||
+    source.cancelled === true ||
+    capture.complete === false ||
+    capture.truncated === true ||
+    capture.partial === true ||
+    status === "partial" ||
+    status === "cancelled" ||
+    status === "canceled";
+  if (!incomplete) return { complete: true };
+  const reason = String(
+    capture.reason ??
+      source.reason ??
+      (status === "cancelled" || status === "canceled"
+        ? "cancelled"
+        : source.truncated === true || capture.truncated === true
+          ? "truncated"
+          : "partial"),
+  ).slice(0, 200);
+  return { complete: false, ...(reason ? { reason } : {}) };
+}
+
+function existingFileReference(
+  value: Record<string, unknown>,
+): { fileRef: string; file: Record<string, unknown> } | undefined {
+  const candidates = [
+    { value, file: value.file },
+    { value: value.file, file: value.file },
+    { value: value.output, file: isRecord(value.output) ? value.output.file : undefined },
+    {
+      value: isRecord(value.output) ? value.output.file : undefined,
+      file: isRecord(value.output) ? value.output.file : undefined,
+    },
+  ];
+  for (const candidate of candidates) {
+    if (!isRecord(candidate.value)) continue;
+    const fileRef = candidate.value.fileRef;
+    if (typeof fileRef === "string" && fileRef.trim()) {
+      return {
+        fileRef: fileRef.trim(),
+        file: isRecord(candidate.file) ? candidate.file : candidate.value,
+      };
+    }
+  }
+  return undefined;
+}
+
+function fileProjection(
+  value: unknown,
+  payload: string,
+  contentType: string,
+  path: string,
+  fallbackBytes: number,
+  saved: { fileRef: string; path: string; revision: string; bytes: number } | undefined,
+  storageError?: string,
+  budget?: ToolExecutionContext["fileReadBudgetState"],
+): Record<string, unknown> {
+  const source = isRecord(value) ? value : {};
+  const file = existingFileReference(source)?.file;
+  const base: Record<string, unknown> = {
+    ...semanticResultProjection(source),
+    resultType: "file",
+    filename: saved?.path ?? String(source.filename ?? file?.path ?? path),
+    path: saved?.path ?? String(source.path ?? file?.path ?? path),
+    bytes: saved?.bytes ?? fallbackBytes,
+    contentType,
+    preview: "",
+    previewTruncated: payload.length > 0,
+    capture: resultCapture(source),
+    ...(saved === undefined
+      ? { saved: false, toolReturned: true, retryRecommended: false }
+      : { saved: true, fileRef: saved.fileRef, revision: saved.revision }),
+    ...(storageError === undefined ? {} : { storageError: storageError.slice(0, 512) }),
+  };
+  const available = budget === undefined ? null : Math.max(0, Math.floor(budget.remaining));
+  const metadataTokens = estimateTextTokens(JSON.stringify(base));
+  const previewTokens =
+    available === null
+      ? TOOL_RESULT_PREVIEW_TOKENS
+      : Math.max(0, Math.min(TOOL_RESULT_PREVIEW_TOKENS, available - metadataTokens - 16));
+  const preview = boundedResultPreview(payload, previewTokens);
+  base.preview = preview;
+  base.previewTruncated = preview.length < payload.length;
+  const controlResult =
+    source.ok === false ||
+    source.need_confirmation === true ||
+    source.cancelled === true ||
+    source.status === "failed" ||
+    source.status === "error";
+  if (budget !== undefined && available !== null && !controlResult) {
+    const projectedTokens = Math.ceil(estimateTextTokens(JSON.stringify(base)));
+    if (projectedTokens > available) {
+      base.preview = "";
+      base.previewTruncated = payload.length > 0;
+      base.ok = false;
+      base.code = "file_projection_budget_exceeded";
+      base.error = "结果文件已保存，但本轮模型预算不足以传递预览；可稍后按 fileRef 读取";
+      base.toolReturned = true;
+      base.retryRecommended = false;
+      base.projectionBudgetExceeded = true;
+      base.projectionAvailableTokens = available;
+      base.projectionRequiredTokens = projectedTokens;
+    }
+    const consumed = Math.min(available, Math.ceil(estimateTextTokens(JSON.stringify(base))));
+    budget.consumed += consumed;
+    budget.remaining = Math.max(0, available - consumed);
+  }
+  if (!Object.hasOwn(base, "ok")) base.ok = true;
+  return base;
+}
+
+function truncateObservation(observation: string): string {
+  if (observation.length <= MAX_OBSERVATION_CHARS) return observation;
+  return `${observation.slice(0, MAX_OBSERVATION_CHARS)}\n…(结果已截断)`;
+}
+
+async function externalizeOrdinaryToolResult(
+  result: ToolExecutionResult,
+  context: ToolExecutionContext,
+  dependencies: { fileSystem?: Pick<FileSystemService, "execute"> },
+): Promise<ToolExecutionResult> {
+  const toolName = String(context.toolName ?? "");
+  if (
+    ["global_store", "memo"].includes(toolName) ||
+    (toolName === "file_system" && context.toolAction === "read")
+  )
+    return result;
+  let parsed: unknown = result.observation;
+  let parsedJson = false;
+  try {
+    parsed = JSON.parse(result.observation);
+    parsedJson = true;
+  } catch {
+    // Plain-text observations are valid results and can also be externalized.
+  }
+  if (
+    toolName === "llm_process" &&
+    isRecord(parsed) &&
+    parsed.resultRef &&
+    Array.isArray(parsed.items)
+  )
+    return result;
+  if (parsedJson && !isPlainJson(parsed))
+    return { ...result, observation: truncateObservation(result.observation) };
+  if (parsedJson && hasDeclaredAssetToolResult(parsed)) {
+    return {
+      ...result,
+      observation: JSON.stringify({
+        ok: false,
+        code: "invalid_asset",
+        error: "工具返回了无法验证的媒体资产，内容已从工具结果中移除",
+        retryRecommended: false,
+      }),
+    };
+  }
+  if (isRecord(parsed) && parsed.resultType === "file") {
+    const reference = existingFileReference(parsed);
+    const file = reference?.file ?? (isRecord(parsed.file) ? parsed.file : {});
+    const previewSource = String(parsed.preview ?? file.preview ?? parsed.content ?? "");
+    const path = String(parsed.path ?? file.path ?? "tool-result.txt");
+    const bytes = Number(parsed.bytes ?? parsed.size ?? file.bytes) || previewSource.length;
+    const saved =
+      reference === undefined
+        ? undefined
+        : {
+            fileRef: reference.fileRef,
+            path,
+            revision: String(parsed.revision ?? file.revision ?? ""),
+            bytes,
+          };
+    return {
+      ...result,
+      observation: JSON.stringify({
+        ...fileProjection(
+          parsed,
+          previewSource,
+          String(parsed.contentType ?? file.contentType ?? "text/plain"),
+          path,
+          bytes,
+          saved,
+          undefined,
+          context.fileReadBudgetState,
+        ),
+        filename: String(parsed.filename ?? path),
+      }),
+    };
+  }
+  if (hasSensitiveToolResult(parsed, toolName))
+    return { ...result, observation: truncateObservation(result.observation) };
+  const payload =
+    parsedJson && typeof parsed !== "string" ? JSON.stringify(parsed) : result.observation;
+  const byteLength = new TextEncoder().encode(payload).byteLength;
+  if (
+    byteLength <= TOOL_RESULT_EXTERNALIZE_BYTES &&
+    estimateTextTokens(payload) <= TOOL_RESULT_EXTERNALIZE_TOKENS
+  )
+    return result;
+
+  const callId = String(context.toolCallId ?? "").trim();
+  const conversationId = String(context.conversationId ?? "").trim();
+  const runId = String(context.parentRunId ?? "").trim();
+  let origin = "";
+  try {
+    const url = new URL(context.site);
+    if (["http:", "https:"].includes(url.protocol) && !url.username && !url.password)
+      origin = url.origin;
+  } catch {
+    // Non-HTTP tools still receive a bounded failure receipt below.
+  }
+  const safeCallId =
+    callId
+      .replace(/[^A-Za-z0-9._-]+/gu, "_")
+      .replace(/^\.+/u, "")
+      .slice(0, 120) || "call";
+  const extension = parsedJson && typeof parsed !== "string" ? "json" : "txt";
+  const path = `artifacts/tool-results/${safeCallId}.${extension}`;
+  let saved: { fileRef: string; path: string; revision: string; bytes: number } | undefined;
+  let storageError: string | undefined;
+  if (dependencies.fileSystem && callId && conversationId && runId && origin) {
+    try {
+      const fileContext: FileContext = {
+        workspaceId: `origin:${origin}:conversation:${conversationId}`,
+        ownerConvId: conversationId,
+        operationId: `tool-result:${safeCallId}`,
+        provenance: {
+          runId,
+          callId,
+          ...(context.taskCycleId === undefined ? {} : { taskCycleId: context.taskCycleId }),
+        },
+        ...(context.verifyLease === undefined ? {} : { verifyLease: context.verifyLease }),
+        ...(context.verifyWriteLease === undefined
+          ? {}
+          : { verifyWriteLease: context.verifyWriteLease }),
+        ...(context.signal === undefined ? {} : { signal: context.signal }),
+        ...(context.target === undefined ? {} : { target: context.target }),
+      };
+      const written = await dependencies.fileSystem.execute(
+        {
+          action: "write",
+          path,
+          content: payload,
+          contentType: extension === "json" ? "application/json" : "text/plain",
+          mode: "create",
+        },
+        fileContext,
+      );
+      const file = isRecord(written) && isRecord(written.file) ? written.file : undefined;
+      if (typeof file?.fileRef !== "string" || !file.fileRef)
+        throw new Error("FileSystem 未返回文件引用");
+      saved = {
+        fileRef: file.fileRef,
+        path: String(file.path ?? path),
+        revision: String(file.revision ?? ""),
+        bytes: Number(file.bytes) || byteLength,
+      };
+    } catch (error) {
+      storageError =
+        error instanceof Error ? error.message.slice(0, 512) : String(error).slice(0, 512);
+    }
+  } else {
+    storageError = "当前运行没有可用的会话 FileSystem 引用";
+  }
+  return {
+    ...result,
+    observation: JSON.stringify(
+      fileProjection(
+        parsed,
+        payload,
+        extension === "json" ? "application/json" : "text/plain",
+        path,
+        byteLength,
+        saved,
+        storageError,
+        context.fileReadBudgetState,
+      ),
+    ),
+  };
+}
 
 function asciiEquals(bytes: Uint8Array, offset: number, value: string): boolean {
   return Array.from(value).every(
@@ -118,6 +547,7 @@ async function imageBlob(response: Response, signal?: AbortSignal): Promise<Blob
 /** Converts the upstream asset protocol into durable, UI-only extension artifacts. */
 export function createToolResultNormalizer(dependencies: {
   artifacts: Pick<ArtifactService, "create" | "discard">;
+  fileSystem?: Pick<FileSystemService, "execute">;
   fetch: typeof fetch;
   shouldInterpretScreenshot?: (site: string) => Promise<boolean>;
   interpretScreenshot?: (input: {
@@ -132,15 +562,16 @@ export function createToolResultNormalizer(dependencies: {
     result: ToolExecutionResult,
     context: ToolExecutionContext,
   ): Promise<ToolExecutionResult> => {
-    if (!/"resultType"\s*:\s*"(?:asset|screenshot)"/u.test(result.observation)) return result;
+    if (!/"resultType"\s*:\s*"(?:asset|screenshot)"/u.test(result.observation))
+      return externalizeOrdinaryToolResult(result, context, dependencies);
     let value: unknown;
     try {
       value = JSON.parse(result.observation);
     } catch {
-      return result;
+      return externalizeOrdinaryToolResult(result, context, dependencies);
     }
     const asset = getToolImageResult(value);
-    if (!asset) return result;
+    if (!asset) return externalizeOrdinaryToolResult(result, context, dependencies);
     const screenshot = asset.resultType === "screenshot";
     const receipt = value as Record<string, unknown>;
     const observation = (image: Record<string, unknown>) =>

@@ -1,5 +1,5 @@
 import "@testing-library/jest-dom/vitest";
-import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { cleanup, createEvent, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 
 import { ApprovalPrompt } from "./ApprovalPrompt";
@@ -35,10 +35,10 @@ it("leads a page_commit approval with the site submission intent, keeping the ri
   expect(screen.getByText(/^站点 httpbin\.org/u)).toBeVisible();
 
   const technical = screen.getByText(/PAGE_COMMIT/u).closest("details");
-  expect(technical).not.toBeNull();
-  expect(within(technical!).getByText("技术信息")).toBeInTheDocument();
-  expect(within(technical!).getByText(/click_element/u)).toBeInTheDocument();
-  expect(within(technical!).getByText("custname")).toBeInTheDocument();
+  if (!technical) throw new Error("Missing technical approval details");
+  expect(within(technical).getByText("技术信息")).toBeInTheDocument();
+  expect(within(technical).getByText(/click_element/u)).toBeInTheDocument();
+  expect(within(technical).getByText("custname")).toBeInTheDocument();
 
   expect(screen.getByRole("button", { name: "拒绝" })).toBeInTheDocument();
   expect(screen.getByRole("button", { name: "批准并继续" })).toBeInTheDocument();
@@ -81,6 +81,42 @@ it("presents a custom tool approval in plain language and keeps enums and JSON i
   expect(onResolve).toHaveBeenCalledWith("reject");
   fireEvent.click(within(approval).getByRole("button", { name: "批准并继续" }));
   expect(onResolve).not.toHaveBeenCalledWith("approve", "once");
+});
+
+it("prevents repeated and IME approval keys from activating either approval button", () => {
+  const onResolve = vi.fn();
+  render(
+    <ApprovalPrompt
+      call={
+        {
+          id: "call-key-protection",
+          name: "manage_scripts",
+          arguments: { action: "create" },
+          capability: { risk: "high", effect: "external-write", scope: "local" },
+        } as never
+      }
+      allowConversation
+      onResolve={onResolve}
+    />,
+  );
+
+  const targets = [
+    screen.getByRole("button", { name: "批准并继续" }),
+    screen.getByRole("button", { name: "本会话允许" }),
+  ];
+  for (const target of targets) {
+    for (const init of [
+      { key: "Enter", repeat: true },
+      { key: " ", repeat: true },
+      { key: "Enter", isComposing: true },
+      { key: "Enter", keyCode: 229 },
+    ]) {
+      const event = createEvent.keyDown(target, init);
+      fireEvent(target, event);
+      expect(event.defaultPrevented).toBe(true);
+    }
+  }
+  expect(onResolve).not.toHaveBeenCalled();
 });
 
 it("labels a callable script as saved code and identifies it without exposing technical context up front", () => {

@@ -13,6 +13,36 @@ import { projectExtensionCallArguments } from "./extension-call-protection";
 import type { SessionStorageArea } from "./grants";
 
 const STORAGE_PREFIX = "web-assist.tool-call-arguments.";
+const SENSITIVE_ARGUMENT_KEY =
+  /(?:authorization|cookie|password|passwd|secret|token|credential|api[_-]?key|private[_-]?key|approval(?:[_-]?id)?|commandhash)/iu;
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function redactNestedArgument(value: unknown, key = "", depth = 0): unknown {
+  if (depth > 12) return "[结构过深]";
+  if (SENSITIVE_ARGUMENT_KEY.test(key)) return "[已脱敏]";
+  if (/^headers?$/iu.test(key)) return "[请求头已隐藏]";
+  if (Array.isArray(value)) return value.map((item) => redactNestedArgument(item, "", depth + 1));
+  if (isRecord(value)) {
+    return Object.fromEntries(
+      Object.entries(value).map(([childKey, child]) => [
+        childKey,
+        redactNestedArgument(child, childKey, depth + 1),
+      ]),
+    );
+  }
+  return value;
+}
+
+function sameJsonValue(left: unknown, right: unknown): boolean {
+  try {
+    return JSON.stringify(left) === JSON.stringify(right);
+  } catch {
+    return false;
+  }
+}
 
 function storageKey(toolCallId: ToolCall["id"]): string {
   return `${STORAGE_PREFIX}${toolCallId}`;
@@ -48,14 +78,23 @@ function redactArguments(
   }
   const extension = projectExtensionCallArguments(call.name, call.arguments);
   if (extension) return extension;
-  const headers = protectedHeaders(call);
-  if (headers === undefined) return call.arguments;
-  const { headers: _, ...visible } = call.arguments;
-  const headerNames =
-    headers !== null && typeof headers === "object" && !Array.isArray(headers)
-      ? Object.keys(headers as Record<string, unknown>)
-      : [];
-  return { ...visible, headerNames };
+  const recorded = { ...call.arguments };
+  if (Object.hasOwn(recorded, "headers")) {
+    const rawHeaders = recorded.headers;
+    const headers = protectedHeaders(call);
+    delete recorded.headers;
+    const names =
+      headers !== undefined &&
+      headers !== null &&
+      typeof headers === "object" &&
+      !Array.isArray(headers)
+        ? Object.keys(headers as Record<string, unknown>)
+        : isRecord(rawHeaders)
+          ? Object.keys(rawHeaders)
+          : [];
+    if (names.length > 0) recorded.headerNames = names;
+  }
+  return redactNestedArgument(recorded) as Record<string, unknown>;
 }
 
 export function createSessionToolCallProtection(
@@ -80,10 +119,31 @@ export function createSessionToolCallProtection(
           });
         return ToolCallSchema.parse({ ...call, arguments: visible });
       }
+      const redacted = redactArguments(call);
+      if (sameJsonValue(redacted, call.arguments)) return call;
       const headers = protectedHeaders(call);
-      if (headers === undefined) return call;
-      await storage.set({ [storageKey(call.id)]: headers });
-      return ToolCallSchema.parse({ ...call, arguments: redactArguments(call) });
+      if (headers !== undefined) {
+        const rawWithoutHeaders = { ...call.arguments };
+        delete rawWithoutHeaders.headers;
+        delete rawWithoutHeaders.headerNames;
+        const visibleWithoutHeaders = { ...redacted };
+        delete visibleWithoutHeaders.headerNames;
+        if (sameJsonValue(rawWithoutHeaders, visibleWithoutHeaders)) {
+          await storage.set({ [storageKey(call.id)]: headers });
+          return ToolCallSchema.parse({ ...call, arguments: redacted });
+        }
+      }
+      const protectedVisible = { ...redacted, protectedArguments: true };
+      await storage.set({
+        [storageKey(call.id)]: {
+          kind: "tool-arguments",
+          name: call.name,
+          runId: call.runId,
+          arguments: call.arguments,
+          visible: protectedVisible,
+        },
+      });
+      return ToolCallSchema.parse({ ...call, arguments: protectedVisible });
     },
 
     async restore(call: ToolCall): Promise<ToolCall> {
@@ -109,6 +169,25 @@ export function createSessionToolCallProtection(
             "INVALID_CONFIGURATION",
             "受保护扩展参数已过期或被修改，请重新发起调用",
           );
+        return ToolCallSchema.parse({ ...call, arguments: stored.arguments });
+      }
+      if (call.arguments.protectedArguments === true) {
+        const key = storageKey(call.id);
+        const stored = (await storage.get(key))[key];
+        if (
+          !isRecord(stored) ||
+          stored.kind !== "tool-arguments" ||
+          stored.name !== call.name ||
+          stored.runId !== call.runId ||
+          !isRecord(stored.visible) ||
+          !isRecord(stored.arguments) ||
+          (await extensionRevision(stored.visible)) !== (await extensionRevision(call.arguments))
+        ) {
+          throw domainError(
+            "INVALID_CONFIGURATION",
+            "受保护的工具参数已过期或被修改，请重新发起调用",
+          );
+        }
         return ToolCallSchema.parse({ ...call, arguments: stored.arguments });
       }
       if (
