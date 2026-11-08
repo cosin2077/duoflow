@@ -3437,7 +3437,12 @@ export class AgentWorkflow {
         return;
       }
       const provider = await this.providerFor(snapshot.run);
+      const stopAfterRejectedAnnotation =
+        decision === "reject" && pending.name === "manage_annotations";
       await this.commitRecoveredTool(snapshot, provider, executionCall, result, false);
+      if (stopAfterRejectedAnnotation) {
+        await this.stop(runId, { kind: "programmatic", code: "ANNOTATION_APPROVAL_REJECTED" });
+      }
       await this.durableConversationLease.release(snapshot.conversation.id);
       approvalConversationId = undefined;
       const committed = await this.requireSnapshot(runId);
@@ -5094,7 +5099,10 @@ export class AgentWorkflow {
       }
       const terminal = await this.options.supervisor.getRun(initial.run.id);
       const reflection =
-        terminal?.status === "failed" && failureMessage && this.options.reflectOnFailure;
+        terminal?.status === "failed" &&
+        terminal.researchMode !== true &&
+        failureMessage &&
+        this.options.reflectOnFailure;
       if (reflection)
         this.recordTrajectory(initial.run.id, "run.auxiliary.start", {
           kind: "failure_reflection",
