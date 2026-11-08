@@ -1,9 +1,9 @@
 import "@testing-library/jest-dom/vitest";
 
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { createId, ResearchAnchorRecordSchema } from "@web-assist/contracts";
 import { afterEach, describe, expect, it, vi } from "vitest";
-
+import { HOVER_DISMISS_DELAY_MS } from "./hover-surface";
 import { ResearchAnchorIcons } from "./research-anchor-icons";
 
 afterEach(() => {
@@ -108,11 +108,239 @@ describe("ResearchAnchorIcons", () => {
       await waitFor(() =>
         expect(screen.queryByRole("alertdialog", { name: "删除 Inline 对话" })).toBeNull(),
       );
+      await waitFor(() =>
+        expect(screen.getByRole("button", { name: "删除对话：目标文本" })).toHaveFocus(),
+      );
     } finally {
       Object.defineProperty(Range.prototype, "getBoundingClientRect", {
         configurable: true,
         value: original,
       });
+    }
+  });
+
+  it("delays pointer dismissal and keeps the strip open while keyboard focus stays inside", () => {
+    vi.useFakeTimers();
+    const article = document.createElement("article");
+    article.textContent = "目标文本";
+    document.body.append(article);
+    const originalRangeBounds = Object.getOwnPropertyDescriptor(
+      Range.prototype,
+      "getBoundingClientRect",
+    );
+    Object.defineProperty(Range.prototype, "getBoundingClientRect", {
+      configurable: true,
+      value: () => ({ left: 40, top: 30, right: 120, bottom: 52, width: 80, height: 22 }),
+    });
+    const originalBodyTabIndex = document.body.getAttribute("tabindex");
+    const agent = record("agent");
+
+    try {
+      render(
+        <ResearchAnchorIcons
+          records={[agent]}
+          onOpen={vi.fn()}
+          onDelete={vi.fn(async () => true)}
+        />,
+      );
+      const icon = screen.getByRole("button", { name: "打开已保存 Inline 对话" });
+      const toolbar = screen.getByRole("toolbar", { name: "网页锚点操作：目标文本" });
+      fireEvent.mouseEnter(icon);
+      const continueButton = screen.getByRole("button", { name: "继续对话：目标文本" });
+
+      fireEvent.mouseLeave(toolbar);
+      act(() => vi.advanceTimersByTime(HOVER_DISMISS_DELAY_MS - 1));
+      expect(continueButton).toBeInTheDocument();
+      fireEvent.mouseEnter(icon);
+      act(() => vi.advanceTimersByTime(HOVER_DISMISS_DELAY_MS + 1));
+      expect(continueButton).toBeInTheDocument();
+
+      icon.focus();
+      fireEvent.mouseLeave(toolbar);
+      act(() => vi.advanceTimersByTime(HOVER_DISMISS_DELAY_MS + 1));
+      expect(continueButton).toBeInTheDocument();
+
+      document.body.tabIndex = -1;
+      document.body.focus();
+      act(() => vi.advanceTimersByTime(HOVER_DISMISS_DELAY_MS));
+      expect(screen.queryByRole("button", { name: "继续对话：目标文本" })).not.toBeInTheDocument();
+    } finally {
+      vi.useRealTimers();
+      if (originalBodyTabIndex === null) document.body.removeAttribute("tabindex");
+      else document.body.setAttribute("tabindex", originalBodyTabIndex);
+      if (originalRangeBounds) {
+        Object.defineProperty(Range.prototype, "getBoundingClientRect", originalRangeBounds);
+      } else {
+        Reflect.deleteProperty(Range.prototype, "getBoundingClientRect");
+      }
+    }
+  });
+
+  it("supports arrow navigation and Escape focus recovery in the delete confirmation", async () => {
+    const article = document.createElement("article");
+    article.textContent = "目标文本";
+    document.body.append(article);
+    const originalRangeBounds = Object.getOwnPropertyDescriptor(
+      Range.prototype,
+      "getBoundingClientRect",
+    );
+    Object.defineProperty(Range.prototype, "getBoundingClientRect", {
+      configurable: true,
+      value: () => ({ left: 40, top: 30, right: 120, bottom: 52, width: 80, height: 22 }),
+    });
+    const agent = record("agent");
+
+    try {
+      render(
+        <ResearchAnchorIcons
+          records={[agent]}
+          onOpen={vi.fn()}
+          onDelete={vi.fn(async () => true)}
+        />,
+      );
+      const icon = screen.getByRole("button", { name: "打开已保存 Inline 对话" });
+      fireEvent.focus(icon);
+      const continueButton = screen.getByRole("button", { name: "继续对话：目标文本" });
+      const deleteButton = screen.getByRole("button", { name: "删除对话：目标文本" });
+
+      continueButton.focus();
+      fireEvent.keyDown(continueButton, { key: "ArrowRight" });
+      expect(deleteButton).toHaveFocus();
+      fireEvent.keyDown(deleteButton, { key: "ArrowLeft" });
+      expect(continueButton).toHaveFocus();
+
+      fireEvent.click(deleteButton);
+      const confirmation = await screen.findByRole("alertdialog", { name: "删除 Inline 对话" });
+      const confirmButton = confirmation.querySelector<HTMLButtonElement>("button");
+      if (!confirmButton) throw new Error("Delete confirmation action is missing");
+      await waitFor(() => expect(confirmButton).toHaveFocus());
+      fireEvent.keyDown(confirmButton, { key: "Escape" });
+
+      await waitFor(() => expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument());
+      await waitFor(() =>
+        expect(screen.getByRole("button", { name: "删除对话：目标文本" })).toHaveFocus(),
+      );
+    } finally {
+      if (originalRangeBounds) {
+        Object.defineProperty(Range.prototype, "getBoundingClientRect", originalRangeBounds);
+      } else {
+        Reflect.deleteProperty(Range.prototype, "getBoundingClientRect");
+      }
+    }
+  });
+
+  it("keeps the operation strip recoverable when the delete callback rejects", async () => {
+    const article = document.createElement("article");
+    const agent = record("agent");
+    const mark = document.createElement("mark");
+    mark.dataset.webAssistResearch = agent.id;
+    mark.textContent = "目标文本";
+    article.append(mark);
+    document.body.append(article);
+    const originalRangeBounds = Object.getOwnPropertyDescriptor(
+      Range.prototype,
+      "getBoundingClientRect",
+    );
+    Object.defineProperty(Range.prototype, "getBoundingClientRect", {
+      configurable: true,
+      value: () => ({ left: 40, top: 30, right: 120, bottom: 52, width: 80, height: 22 }),
+    });
+    const onDelete = vi
+      .fn()
+      .mockRejectedValueOnce(new Error("synthetic delete failure"))
+      .mockResolvedValueOnce(true);
+    const originalBodyTabIndex = document.body.getAttribute("tabindex");
+
+    try {
+      render(<ResearchAnchorIcons records={[agent]} onOpen={vi.fn()} onDelete={onDelete} />);
+      const icon = screen.getByRole("button", { name: "打开已保存 Inline 对话" });
+      fireEvent.focus(icon);
+      fireEvent.click(screen.getByRole("button", { name: "删除对话：目标文本" }));
+      const confirmation = await screen.findByRole("alertdialog", { name: "删除 Inline 对话" });
+      fireEvent.click(confirmation.querySelector<HTMLButtonElement>("button") as HTMLButtonElement);
+
+      expect(await screen.findByRole("alert")).toHaveTextContent(
+        "删除失败；锚点和会话仍保留，请重试。",
+      );
+      expect(onDelete).toHaveBeenCalledExactlyOnceWith(agent);
+      expect(icon).toBeInTheDocument();
+      expect(confirmation).toBeInTheDocument();
+
+      document.body.tabIndex = -1;
+      document.body.focus();
+      expect(document.activeElement).toBe(document.body);
+      vi.useFakeTimers();
+      try {
+        act(() => {
+          fireEvent.mouseOut(mark, { relatedTarget: document.body });
+          vi.advanceTimersByTime(HOVER_DISMISS_DELAY_MS);
+        });
+        expect(confirmation).toBeInTheDocument();
+      } finally {
+        vi.useRealTimers();
+      }
+
+      const retryButton = confirmation.querySelector<HTMLButtonElement>("button");
+      if (!retryButton) throw new Error("Delete confirmation action is missing");
+      fireEvent.click(retryButton);
+      await waitFor(() => expect(onDelete).toHaveBeenCalledTimes(2));
+      await waitFor(() => expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument());
+      expect(screen.queryByRole("button", { name: "继续对话：目标文本" })).not.toBeInTheDocument();
+    } finally {
+      if (originalRangeBounds) {
+        Object.defineProperty(Range.prototype, "getBoundingClientRect", originalRangeBounds);
+      } else {
+        Reflect.deleteProperty(Range.prototype, "getBoundingClientRect");
+      }
+      if (originalBodyTabIndex === null) document.body.removeAttribute("tabindex");
+      else document.body.setAttribute("tabindex", originalBodyTabIndex);
+    }
+  });
+
+  it("locks confirmation actions and prevents duplicate delete calls while deletion is pending", async () => {
+    const article = document.createElement("article");
+    article.textContent = "目标文本";
+    document.body.append(article);
+    const originalRangeBounds = Object.getOwnPropertyDescriptor(
+      Range.prototype,
+      "getBoundingClientRect",
+    );
+    Object.defineProperty(Range.prototype, "getBoundingClientRect", {
+      configurable: true,
+      value: () => ({ left: 40, top: 30, right: 120, bottom: 52, width: 80, height: 22 }),
+    });
+    const agent = record("agent");
+    const deletion = Promise.withResolvers<boolean>();
+    const onDelete = vi.fn(() => deletion.promise);
+
+    try {
+      render(<ResearchAnchorIcons records={[agent]} onOpen={vi.fn()} onDelete={onDelete} />);
+      fireEvent.focus(screen.getByRole("button", { name: "打开已保存 Inline 对话" }));
+      fireEvent.click(screen.getByRole("button", { name: "删除对话：目标文本" }));
+      const confirmation = await screen.findByRole("alertdialog", { name: "删除 Inline 对话" });
+      const confirm = confirmation.querySelector<HTMLButtonElement>("button");
+      const cancel = confirmation.querySelectorAll<HTMLButtonElement>("button")[1];
+      if (!confirm || !cancel) throw new Error("Delete confirmation actions are missing");
+      fireEvent.click(confirm);
+
+      await waitFor(() => expect(confirm).toBeDisabled());
+      expect(confirm).toHaveTextContent("正在删除");
+      expect(cancel).toBeDisabled();
+      fireEvent.click(confirm);
+      fireEvent.click(cancel);
+      expect(onDelete).toHaveBeenCalledExactlyOnceWith(agent);
+      expect(confirmation).toBeInTheDocument();
+
+      await act(async () => deletion.resolve(false));
+      expect(await screen.findByRole("alert")).toHaveTextContent(
+        "删除失败；锚点和会话仍保留，请重试。",
+      );
+    } finally {
+      if (originalRangeBounds) {
+        Object.defineProperty(Range.prototype, "getBoundingClientRect", originalRangeBounds);
+      } else {
+        Reflect.deleteProperty(Range.prototype, "getBoundingClientRect");
+      }
     }
   });
 
@@ -147,6 +375,7 @@ describe("ResearchAnchorIcons", () => {
       fireEvent.click(continueButton);
 
       expect(onOpen).toHaveBeenCalledWith(agent, { x: 80, y: 52 });
+      expect(screen.queryByRole("button", { name: "继续对话：目标文本" })).not.toBeInTheDocument();
     } finally {
       Object.defineProperty(Range.prototype, "getBoundingClientRect", {
         configurable: true,

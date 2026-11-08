@@ -3452,14 +3452,34 @@
       "endLine": 43752,
       "sourceSha256": "004175499a4085c597b0082e4f15ba6007947dd54011ee42dabc0d375d92dafe",
       "domain": "ui",
-      "status": "unreviewed",
-      "upstreamSymbols": [],
-      "extensionPaths": [],
-      "testPaths": [],
-      "visualStates": [],
+      "status": "native-upgrade-verified",
+      "upstreamSymbols": [
+        "anchorActsMark",
+        "anchorActsTimer",
+        "cancelHideAnchorActs",
+        "scheduleHideAnchorActs",
+        "getAnchorActs",
+        "hideAnchorActs",
+        "cancelSurfaceMotion",
+        "HOVER_DISMISS_DELAY_MS"
+      ],
+      "extensionPaths": [
+        "apps/extension/src/features/research/research-anchor-icons.tsx",
+        "apps/extension/src/features/research/hover-surface.ts",
+        "apps/extension/src/app/PageAgentApp.tsx"
+      ],
+      "testPaths": [
+        "apps/extension/src/features/research/research-anchor-icons.test.tsx",
+        "apps/extension/src/app/PageAgentApp.test.tsx",
+        "apps/extension/e2e/research.spec.ts"
+      ],
+      "visualStates": [
+        "Hover or focus on a persisted Inline anchor opens the continue/delete strip; leaving it waits 2 seconds and focus within it keeps it open",
+        "Continuing a conversation closes the strip; delete confirmation supports cancel, failure recovery, and successful anchor/session removal"
+      ],
       "serverLinks": [],
-      "nativeUpgrade": null,
-      "reviewNotes": ""
+      "nativeUpgrade": "ResearchAnchorIcons replaces the upstream reusable DOM strip with a per-anchor React toolbar in a body portal. It maps mark/icon hover and keyboard focus to a shared 2-second dismissal timer, keeps the strip open while focus stays inside, and handles delete confirmation, cancellation, errors, and retry. Continue now clears the active strip before opening the anchored conversation.",
+      "reviewNotes": "Pinned upstream 7ad6548e6678b47423d71118936c59d99dd37b89 userscript/tampermonkey.web-assist.js lines 43710..43752 inclusive, 43 lines, SHA-256 004175499a4085c597b0082e4f15ba6007947dd54011ee42dabc0d375d92dafe; boundary and hash independently verified. This block contains the anchor strip timer/state, lazy creation, pointer/focus listeners, delayed exit and hide cleanup. Its show path is defined in the preceding conversation-anchors block and document scroll calls hideAnchorActs after this block. Native mappings are ResearchAnchorIcons and PageAgentApp; the native shared helper uses the same 2,000ms delay and additionally supports arrow-key roving and Escape focus recovery. A P2 was reproduced: clicking Continue left the native strip open while opening Inline; the component now cancels the timer and clears activeId before onOpen. Eight ResearchAnchorIcons tests cover accessible actions, delay/focus retention, keyboard recovery, pending duplicate-delete prevention, rejection/false/success deletion and continue-dismiss behavior; two PageAgentApp deletion integration tests passed. The explicit .output/chrome-mv3-dev MV3 E2E passed 1/1, covering persisted mark hover, continue dismissal/reopen, and confirmed deletion. Native keeps/repositions the hover strip during document scroll where upstream hides it; the per-anchor React portal also differs from the reusable userscript DOM bar. P3: unlike upstream global Escape dismissal, Escape is handled only from the focused toolbar to cancel delete confirmation; it does not globally dismiss an active strip. No P0-P2 remains."
     },
     {
       "file": "client",

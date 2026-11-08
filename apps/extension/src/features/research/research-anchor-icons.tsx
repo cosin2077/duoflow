@@ -142,6 +142,7 @@ export function ResearchAnchorIcons({
         nextControl?.dataset.webAssistAnchorControl === id
       )
         return;
+      if (confirmationId === id || deletingId === id) return;
       if (hoverCloseTimer.current !== undefined) window.clearTimeout(hoverCloseTimer.current);
       hoverCloseTimer.current = window.setTimeout(() => {
         hoverCloseTimer.current = undefined;
@@ -160,7 +161,7 @@ export function ResearchAnchorIcons({
       if (hoverCloseTimer.current !== undefined) window.clearTimeout(hoverCloseTimer.current);
       hoverCloseTimer.current = undefined;
     };
-  }, [records]);
+  }, [confirmationId, deletingId, records]);
 
   useEffect(() => {
     let frame = 0;
@@ -258,6 +259,12 @@ export function ResearchAnchorIcons({
             setDeleteErrorId(undefined);
             setActiveId(record.id);
             window.requestAnimationFrame(() => deleteButtons.current.get(record.id)?.focus());
+          };
+          const continueConversation = () => {
+            if (hoverCloseTimer.current !== undefined) window.clearTimeout(hoverCloseTimer.current);
+            hoverCloseTimer.current = undefined;
+            setActiveId((current) => (current === record.id ? undefined : current));
+            onOpen(record, { x: anchorX, y: anchorY });
           };
           const confirmDelete = async () => {
             if (!agentRecord || deleting) return;
@@ -377,7 +384,7 @@ export function ResearchAnchorIcons({
                         type="button"
                         aria-label={`继续对话：${record.anchor.exact.slice(0, 40)}`}
                         title={`继续「${record.anchor.exact.slice(0, 40)}」`}
-                        onClick={() => onOpen(record, { x: anchorX, y: anchorY })}
+                        onClick={continueConversation}
                         style={actionButtonStyle}
                       >
                         <MessageSquareText aria-hidden="true" size={14} />
