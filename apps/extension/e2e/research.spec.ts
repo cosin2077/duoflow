@@ -479,7 +479,9 @@ test("restores an unsent Inline question from its persisted page anchor after re
   ).toHaveValue(question);
 });
 
-test("continues and deletes an Inline anchor from its text hover strip", async ({ extension }) => {
+test("continues and deletes an Inline anchor from its text hover strip", async ({
+  extension,
+}, testInfo) => {
   const pageUrl = extension.page.url();
   const question = "保留并删除锚点会话";
   await selectText(extension.page, "h1");
@@ -495,7 +497,14 @@ test("continues and deletes an Inline anchor from its text hover strip", async (
   const savedIcon = extension.page.getByRole("button", { name: "打开已保存 Inline 对话" });
   await expect(savedIcon).toBeVisible();
   await extension.page.locator("mark[data-web-assist-research]").hover();
-  await expect(extension.page.getByRole("button", { name: /继续对话：/ })).toBeVisible();
+  const continueButton = extension.page.getByRole("button", { name: /继续对话：/ });
+  await expect(continueButton).toBeVisible();
+  await extension.page.screenshot({ path: testInfo.outputPath("anchor-hover-actions.png") });
+  await continueButton.click();
+  await expect(continueButton).toBeHidden();
+  await expect(extension.page.getByRole("dialog", { name: "Inline Agent" })).toBeVisible();
+  await extension.page.reload();
+  await expect(savedIcon).toBeVisible();
   await savedIcon.focus();
   await expect(extension.page.getByRole("button", { name: /继续对话：/ })).toBeVisible();
   await extension.page.getByRole("button", { name: /删除对话：/ }).click();
