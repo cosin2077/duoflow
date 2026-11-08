@@ -2574,7 +2574,7 @@ describe("SelectionToolbar", () => {
     document.getSelection()?.addRange(range);
     const ttsSource = {
       speak: vi.fn(async () => {
-        throw new Error("speech unavailable");
+        throw new Error("语音服务未配置");
       }),
     };
     vi.stubGlobal("chrome", undefined);
@@ -2584,8 +2584,64 @@ describe("SelectionToolbar", () => {
     await userEvent.click(await screen.findByRole("button", { name: "朗读" }));
 
     expect(ttsSource.speak).toHaveBeenCalledWith("需要朗读");
-    expect(await screen.findByText("朗读失败，请检查语音服务后重试")).toBeInTheDocument();
+    expect(await screen.findByText("语音服务未配置")).toBeInTheDocument();
     vi.unstubAllGlobals();
+  });
+
+  it("confirms a live selection after speech succeeds", async () => {
+    const article = document.createElement("p");
+    article.textContent = "需要朗读";
+    document.body.append(article);
+    const text = article.firstChild;
+    if (!(text instanceof Text)) throw new Error("fixture");
+    const range = selectText(text);
+    document.getSelection()?.removeAllRanges();
+    document.getSelection()?.addRange(range);
+    const ttsSource = { speak: vi.fn(async () => undefined) };
+    vi.stubGlobal("chrome", undefined);
+    try {
+      render(<PageAgentApp ttsSource={ttsSource} />);
+
+      fireEvent.pointerUp(document);
+      await userEvent.click(await screen.findByRole("button", { name: "朗读" }));
+
+      expect(ttsSource.speak).toHaveBeenCalledWith("需要朗读");
+      expect(await screen.findByText("已开始朗读")).toBeInTheDocument();
+    } finally {
+      vi.unstubAllGlobals();
+      article.remove();
+      document.getSelection()?.removeAllRanges();
+    }
+  });
+
+  it("keeps credential-bearing speech errors on the safe fallback", async () => {
+    const article = document.createElement("p");
+    article.textContent = "需要朗读";
+    document.body.append(article);
+    const text = article.firstChild;
+    if (!(text instanceof Text)) throw new Error("fixture");
+    const range = selectText(text);
+    document.getSelection()?.removeAllRanges();
+    document.getSelection()?.addRange(range);
+    const ttsSource = {
+      speak: vi.fn(async () => {
+        throw new Error("语音服务失败：Authorization token synthetic-test-canary");
+      }),
+    };
+    vi.stubGlobal("chrome", undefined);
+    try {
+      render(<PageAgentApp ttsSource={ttsSource} />);
+
+      fireEvent.pointerUp(document);
+      await userEvent.click(await screen.findByRole("button", { name: "朗读" }));
+
+      expect(await screen.findByText("朗读失败，请检查语音服务后重试")).toBeInTheDocument();
+      expect(screen.queryByText(/synthetic-test-canary/)).not.toBeInTheDocument();
+    } finally {
+      vi.unstubAllGlobals();
+      article.remove();
+      document.getSelection()?.removeAllRanges();
+    }
   });
 
   it("connects a real page selection to the background annotation source", async () => {

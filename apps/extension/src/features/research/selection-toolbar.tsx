@@ -27,6 +27,7 @@ const ICON_PROPS = {
 };
 
 function SelectionIcon({ children }: { children: ReactNode }) {
+  // biome-ignore lint/a11y/noSvgWithoutTitle: Decorative icon is aria-hidden; visible button text provides its name.
   return <svg {...ICON_PROPS}>{children}</svg>;
 }
 
@@ -119,6 +120,12 @@ export function SelectionToolbar({
         )
       : undefined;
   const placement = fitted?.placement ?? position.placement;
+  // fitSelectionBar returns the bottom edge for `top`; left alignment disables the CSS
+  // translateY(-100%), so convert that edge to the top coordinate expected by this component.
+  const fittedTop =
+    fitted?.placement === "top" && position.alignment === "left"
+      ? fitted.y - (barSize?.height ?? 0)
+      : fitted?.y;
   const reset = position.alignment === "left" ? { transform: "none" } : undefined;
 
   return (
@@ -137,7 +144,7 @@ export function SelectionToolbar({
         // 让两种方式的 `y` 都表示「工具条顶边」，翻转到选区上方时不会压住选中文字。
         ...reset,
         left: fitted?.x ?? position.x,
-        top: fitted?.y ?? position.y,
+        top: fittedTop ?? position.y,
       }}
       onPointerDown={(event) => event.preventDefault()}
     >

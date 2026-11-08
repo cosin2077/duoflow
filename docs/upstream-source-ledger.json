@@ -3360,23 +3360,43 @@
       "endLine": 43547,
       "sourceSha256": "db28ab9647eed1d71f5cc344cbc5f0cf2ccfa3e0fe2b0b893c8a807af6a39442",
       "domain": "ui",
-      "status": "mapped",
+      "status": "native-upgrade-verified",
       "upstreamSymbols": [
-        "selection toolbar",
-        "selection operation marker"
+        "getSelBar",
+        "refreshSelBarTtsBtn",
+        "hideSelBar",
+        "lastMousePos"
       ],
       "extensionPaths": [
+        "apps/extension/src/app/PageAgentApp.tsx",
+        "apps/extension/src/features/audio/tts.ts",
+        "apps/extension/src/features/research/floating-position.ts",
+        "apps/extension/src/features/research/selection-bar-placement.ts",
+        "apps/extension/src/features/research/selection-language.ts",
         "apps/extension/src/features/research/selection-toolbar.tsx",
-        "apps/extension/src/features/research/selection-operation-marker.ts"
+        "apps/extension/src/features/research/selection-operation-marker.ts",
+        "apps/extension/src/features/research/source.ts",
+        "apps/extension/src/features/server/client.ts",
+        "apps/extension/src/features/server/routes.ts",
+        "apps/extension/src/features/server/source.ts"
       ],
       "testPaths": [
+        "apps/extension/e2e/selection-toolbar.spec.ts",
         "apps/extension/src/app/PageAgentApp.test.tsx",
-        "apps/extension/src/features/research/selection-operation-marker.test.ts"
+        "apps/extension/src/features/audio/tts.test.ts",
+        "apps/extension/src/features/research/SelectionToolbar.test.tsx",
+        "apps/extension/src/features/research/research.test.tsx",
+        "apps/extension/src/features/research/selection-bar-placement.test.ts",
+        "apps/extension/src/features/research/selection-language.test.ts",
+        "apps/extension/src/features/research/selection-operation-marker.test.ts",
+        "apps/extension/src/features/server/routes.test.ts"
       ],
-      "visualStates": [],
+      "visualStates": [
+        "Narrow viewport: selection toolbar remains within 8px viewport edges, enters the popover top layer above a z-index 2147483647 host overlay, and the highlighter remains clickable"
+      ],
       "serverLinks": [],
-      "nativeUpgrade": null,
-      "reviewNotes": "选区工具栏由隔离 UI 承载，共享操作标记区分高亮、批注、翻译和 Inline Agent；测试覆盖定位、视口变化与操作标记生命周期。"
+      "nativeUpgrade": "Native renders the upstream five actions in a Shadow DOM SelectionToolbar, enters the browser popover top layer to escape the host stacking context, measures the real toolbar size, and flips/clamps its selection-relative position. SelectionOperationMarker draws per-action Light DOM markers and coalesces scroll/resize relayout; annotation/translation/Inline/TTS handlers use their native services. The left-aligned top-placement coordinate mismatch found in current MV3 E2E was fixed by converting fitSelectionBar's bottom-edge coordinate to the top-edge coordinate used when CSS translateY is disabled. The operation toolbar preserves visible-text accessible names and conditionally exposes server speech.",
+      "reviewNotes": "Pinned upstream 7ad6548e6678b47423d71118936c59d99dd37b89 userscript/tampermonkey.web-assist.js lines 43444..43547 inclusive, 104 lines, SHA-256 db28ab9647eed1d71f5cc344cbc5f0cf2ccfa3e0fe2b0b893c8a807af6a39442; boundary and top-level bindings independently verified. getSelBar creates highlight/note/translate/ask/TTS buttons; ask has missing-selection, existing-anchor reuse, create-and-open, stale-range fallback, catch and finally branches; TTS has capability visibility and promise success/failure cleanup. Claude initially reported a duplicate-anchor P2 based on the upstream comment, then withdrew it after DOM boundary verification showed the upstream zero-width mark does not intersect a different same-paragraph selection; native overlapping-range reuse/restoration is stricter than the upstream no-op check. Claude also withdrew the claimed lack of TTS tests after the case-sensitive SelectionToolbar.test.tsx and research.test.tsx coverage was found. Confirmed P2: selection TTS failures hid actionable Chinese error details; speakSelection now uses visibleError with a safe fallback, with success, actionable-error and synthetic credential-redaction integration assertions. Current MV3 E2E on pnpm dev output reproduced a 5.6px bottom overflow for left-aligned top placement; the coordinate conversion was fixed, and the same test passed with a 360x700 viewport, host overlay at z-index 2147483647, successful highlighter click and persisted annotation. The spec now asserts WEB_ASSIST_E2E_EXTENSION_PATH ends with chrome-mv3-dev. Seven focused unit files passed 223/223; Extension typecheck passed. Biome has no errors and retains one existing PageAgentApp non-null assertion warning. P3 boundaries: native speech visibility uses a one-time health capability probe and may remain visible after disconnect; PageAgentApp has no reverse selection-toolbar page-annotation UI lock; positioning uses the first visible range rect and fit/flip rules rather than upstream caret/last-mouse distance selection; lastMousePos is declared at this boundary and consumed in the adjacent mouse-activity region. Real Ketch banner, long multi-line selections and older Safari/Chrome popover fallback were not tested. Grok 4.7 final read-only diff review confirmed the dev-output guard and canary documentation and reported no new P0-P3."
     },
     {
       "file": "client",
