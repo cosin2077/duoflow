@@ -1633,14 +1633,18 @@ describe("PageAgentApp agent workflow", () => {
       ),
       openSettings: vi.fn(async () => undefined),
     };
+    const research = researchSource();
 
-    render(<PageAgentApp researchSource={researchSource()} extensionSource={extensionSource} />);
+    render(<PageAgentApp researchSource={research} extensionSource={extensionSource} />);
     await waitFor(() => expect(extensionSource.readiness).toHaveBeenCalledOnce());
     fireEvent.pointerUp(document);
     fireEvent.keyDown(document, { key: "n", ctrlKey: true });
 
     expect(await screen.findByRole("dialog", { name: "编辑批注" })).toBeInTheDocument();
     expect(screen.getByRole("radio", { name: "粉色批注" })).toBeChecked();
+    fireEvent.click(screen.getByRole("button", { name: "保存批注" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("注释内容不能为空");
+    expect(research.createAnnotation).not.toHaveBeenCalled();
     article.remove();
     document.getSelection()?.removeAllRanges();
   });
@@ -3440,6 +3444,58 @@ describe("PageAgentApp agent workflow", () => {
     await waitFor(() => expect(source.delete).toHaveBeenCalledWith(inlineConversation.run.id));
     expect(research.deleteResearchAnchor).not.toHaveBeenCalled();
     expect(screen.queryByText("目标原文")).not.toBeInTheDocument();
+  });
+
+  it("removes the page anchor mark when its conversation is deleted from the chat list", async () => {
+    document.body.replaceChildren();
+    const article = document.createElement("p");
+    article.textContent = "会话删除后不应留下锚点";
+    document.body.append(article);
+    const inlineConversation = session("completed", ["读取标题"]);
+    const anchor = ResearchAnchorRecordSchema.parse({
+      id: createId("research"),
+      kind: "agent",
+      pageKey: location.href,
+      anchor: {
+        exact: article.textContent,
+        prefix: "",
+        suffix: "",
+        start: 0,
+        end: article.textContent.length,
+      },
+      conversationId: inlineConversation.conversation.id,
+      createdAt: 1,
+      updatedAt: 1,
+    });
+    const agents = agentSource({
+      current: vi.fn(async () => inlineConversation),
+      list: vi.fn(async () => [inlineConversation]),
+      delete: vi.fn(async () => undefined),
+    });
+    const research = researchSource({
+      listResearchAnchors: vi.fn(async () => [anchor]),
+      listLibrary: vi.fn(async () => ({ annotations: [], researchAnchors: [anchor] })),
+    });
+    const user = userEvent.setup();
+    try {
+      render(<PageAgentApp agentSource={agents} researchSource={research} />);
+      await waitFor(() =>
+        expect(document.querySelector("mark[data-web-assist-research]")).not.toBeNull(),
+      );
+
+      await user.click(screen.getByRole("button", { name: "打开 Web Assist" }));
+      await user.click(await screen.findByRole("button", { name: "工作台" }));
+      await user.click(screen.getByRole("button", { name: "会话操作：读取标题" }));
+      await user.click(screen.getByRole("menuitem", { name: "删除 读取标题" }));
+      await user.click(screen.getByRole("button", { name: "确认删除 读取标题" }));
+
+      await waitFor(() => expect(agents.delete).toHaveBeenCalledWith(inlineConversation.run.id));
+      await waitFor(() =>
+        expect(document.querySelector("mark[data-web-assist-research]")).toBeNull(),
+      );
+    } finally {
+      article.remove();
+    }
   });
 
   it("tracks run phases and keeps an unseen completion on the launcher", async () => {

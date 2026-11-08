@@ -583,6 +583,9 @@ export interface AgentWorkflowOptions {
 
   database: WebAssistDatabase;
   supervisor: AgentSupervisor;
+  onResearchAnchorsRemoved?: (
+    anchors: readonly { id: string; pageKey: string }[],
+  ) => Promise<void> | void;
   maxToolCalls?: number | undefined;
   autoNameConversations?: boolean;
   loadProviderProfile(profileId?: string, site?: string): Promise<ProviderProfile>;
@@ -2179,6 +2182,7 @@ export class AgentWorkflow {
     relatedRuns: readonly AgentRun[],
     guard?: { anchorId: string; expectedRevision: number },
   ): Promise<void> {
+    let removedResearchAnchors: Array<{ id: string; pageKey: string }> = [];
     const runIds = relatedRuns.map(({ id }) => id);
     const queuedInstructionIds = await this.options.database.queuedInstructions
       .where("conversationId")
@@ -2277,6 +2281,11 @@ export class AgentWorkflow {
         await this.options.database.queuedInstructions.bulkDelete(queuedInstructionIds);
         await this.options.database.queueClaims.delete(snapshot.conversation.id);
         await this.options.database.messages.bulkDelete(snapshot.conversation.messageIds);
+        removedResearchAnchors = await this.options.database.researchAnchors
+          .where("conversationId")
+          .equals(snapshot.conversation.id)
+          .toArray()
+          .then((records) => records.map(({ id, pageKey }) => ({ id, pageKey })));
         await this.options.database.researchAnchors
           .where("conversationId")
           .equals(snapshot.conversation.id)
@@ -2310,6 +2319,16 @@ export class AgentWorkflow {
         }
       },
     );
+    if (removedResearchAnchors.length > 0) {
+      try {
+        await this.options.onResearchAnchorsRemoved?.(removedResearchAnchors);
+      } catch (error) {
+        console.warn(
+          "[web-assist] Failed to clear removed research anchors from live pages",
+          safeErrorMessage(error, "Research anchor page cleanup failed"),
+        );
+      }
+    }
   }
 
   async enforceConversationLimit(

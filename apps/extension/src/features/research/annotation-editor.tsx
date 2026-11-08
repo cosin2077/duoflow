@@ -79,7 +79,7 @@ export function AnnotationEditor({
           rows={2}
           value={note}
           disabled={saving}
-          placeholder="备注（可选）"
+          placeholder={requireNote ? "请输入注释" : "备注（可选）"}
           onChange={(event) => {
             setNote(event.currentTarget.value);
             setNoteError(undefined);

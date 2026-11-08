@@ -4481,9 +4481,20 @@ export function PageAgentApp({
                 .catch((error: unknown) => setAgentError(visibleError(error, "无法重命名会话")));
             }}
             onDeleteConversation={(runId) => {
+              const deletedConversation = conversations.find(({ run }) => run.id === runId);
+              const deletedConversationId =
+                deletedConversation?.conversation.id ??
+                (session?.run.id === runId ? session.conversation.id : undefined);
               void browserAgentSource
                 ?.delete(runId)
                 .then(() => {
+                  if (deletedConversationId) {
+                    const keepOtherConversation = (record: ResearchAnchorRecord) =>
+                      record.kind !== "agent" || record.conversationId !== deletedConversationId;
+                    setResearchAnchors((current) => current.filter(keepOtherConversation));
+                    setSiteResearchAnchors((current) => current.filter(keepOtherConversation));
+                    if (inlineAgent?.conversationId === deletedConversationId) closeInlineAgent();
+                  }
                   setConversations((current) => {
                     const remaining = current.filter(({ run }) => run.id !== runId);
                     if (session?.run.id === runId) selectSnapshot(remaining[0]);
@@ -5042,6 +5053,7 @@ export function PageAgentApp({
           text={editingAnnotationSelection.text}
           position={editingAnnotationSelection.position}
           initialColor={shortcuts.noteColor}
+          requireNote
           onCancel={() => {
             annotationOperationMarker.current?.clear();
             annotationOperationMarker.current = undefined;

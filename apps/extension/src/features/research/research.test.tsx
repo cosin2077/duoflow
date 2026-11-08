@@ -2615,6 +2615,7 @@ describe("SelectionToolbar", () => {
     const user = userEvent.setup();
     await user.click(await screen.findByRole("button", { name: "注释" }));
     expect(screen.getByRole("dialog", { name: "编辑批注" })).toBeInTheDocument();
+    await user.type(screen.getByRole("textbox", { name: "批注备注" }), "有效注释");
     await user.click(screen.getByRole("button", { name: "保存批注" }));
 
     await waitFor(() =>
@@ -2647,6 +2648,7 @@ describe("SelectionToolbar", () => {
     fireEvent.pointerUp(document);
     const user = userEvent.setup();
     await user.click(await screen.findByRole("button", { name: "注释" }));
+    await user.type(screen.getByRole("textbox", { name: "批注备注" }), "失败后保留草稿");
     await user.click(screen.getByRole("button", { name: "保存批注" }));
 
     expect(await screen.findByText("批注保存失败，请重新选择文本后重试")).toBeInTheDocument();

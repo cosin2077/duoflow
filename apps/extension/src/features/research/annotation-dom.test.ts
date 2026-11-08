@@ -168,6 +168,52 @@ describe("annotation renderers", () => {
     expect(unresolved.map(({ id }) => id)).toEqual([records[1]?.id]);
   });
 
+  it("keeps the first overlapping agent anchor during restoration", () => {
+    document.body.innerHTML = "<article><p>前缀目标文字后缀</p></article>";
+    const article = document.querySelector("article");
+    if (!(article instanceof HTMLElement)) throw new Error("Missing article fixture");
+    const conversationId = createId("conversation");
+    const anchors = [
+      ResearchAnchorRecordSchema.parse({
+        ...common,
+        id: createId("research"),
+        kind: "agent",
+        pageKey: "https://example.test/",
+        anchor: { exact: "目标文", prefix: "前缀", suffix: "字后缀", start: 2, end: 5 },
+        conversationId,
+      }),
+      ResearchAnchorRecordSchema.parse({
+        ...common,
+        id: createId("research"),
+        kind: "agent",
+        pageKey: "https://example.test/",
+        anchor: { exact: "文字", prefix: "前缀目标文", suffix: "后缀", start: 4, end: 6 },
+        conversationId,
+      }),
+      ResearchAnchorRecordSchema.parse({
+        ...common,
+        id: createId("research"),
+        kind: "agent",
+        pageKey: "https://example.test/",
+        anchor: { exact: "前缀", prefix: "", suffix: "目标文字后缀", start: 0, end: 2 },
+        conversationId: createId("conversation"),
+      }),
+    ];
+    const renderer = new ResearchAnchorRenderer();
+
+    const unresolved = renderer.render(anchors, article);
+
+    expect(article.querySelectorAll("mark[data-web-assist-research]")).toHaveLength(2);
+    expect(article.querySelector("mark mark")).toBeNull();
+    expect(
+      [...article.querySelectorAll<HTMLElement>("mark[data-web-assist-research]")].map(
+        ({ dataset }) => dataset.webAssistResearch,
+      ),
+    ).toEqual(expect.arrayContaining([anchors[0]?.id, anchors[2]?.id]));
+    expect(unresolved.map(({ id }) => id)).toEqual([anchors[1]?.id]);
+    renderer.clear();
+  });
+
   it("creates highlight marks from the root's owner document", () => {
     const { article, first } = fixture();
     const frame = document.createElement("div");
