@@ -1119,6 +1119,225 @@ describe("AgentWorkflow", () => {
     expect(failure?.conversation.stats?.totalTokens).toBe(480);
   });
 
+  it("marks a canceled request incomplete and carries its task lower bound into recovery", async () => {
+    const database = createDatabase();
+    const supervisor = await AgentSupervisor.open(database);
+    let callCount = 0;
+    let interruptedSignal: AbortSignal | undefined;
+    let markRequestStarted!: () => void;
+    const requestStarted = new Promise<void>((resolve) => {
+      markRequestStarted = resolve;
+    });
+    const workflow = new AgentWorkflow({
+      database,
+      supervisor,
+      loadProviderProfile: async () => profile,
+      createProvider: () => ({
+        profile,
+        async *stream(_request, signal) {
+          callCount += 1;
+          if (callCount === 1) {
+            interruptedSignal = signal;
+            markRequestStarted();
+            await new Promise<void>((_resolve, reject) => {
+              const abort = () =>
+                reject(signal.reason ?? new DOMException("stopped", "AbortError"));
+              if (signal.aborted) abort();
+              else signal.addEventListener("abort", abort, { once: true });
+            });
+            return;
+          }
+          yield { type: "text", delta: "继续完成" };
+          yield { type: "usage", inputTokens: 100, outputTokens: 20, totalTokens: 120 };
+          yield { type: "finish", reason: "stop" };
+        },
+      }),
+      tools: [],
+      dispatchTool: vi.fn(),
+    });
+
+    const started = await workflow.start({ prompt: "检查页面", target: target() });
+    await requestStarted;
+    await expect(workflow.getSnapshot(started.run.id)).resolves.toMatchObject({
+      conversation: { stats: { taskUsage: { turns: 1, pending: true } } },
+    });
+
+    await workflow.stop(started.run.id, { kind: "user", code: "USER_STOPPED" });
+    await workflow.waitForIdle(started.run.id);
+    expect(interruptedSignal?.aborted).toBe(true);
+    const canceled = await workflow.getSnapshot(started.run.id);
+    const taskCycleId = canceled?.conversation.stats?.taskUsage?.taskCycleId;
+    expect(canceled?.run.status).toBe("aborted");
+    expect(canceled?.conversation.stats?.taskUsage).toMatchObject({
+      turns: 1,
+      totalTokens: 0,
+      hasUsage: false,
+      tokensComplete: false,
+      lastLatencyMs: null,
+      pending: false,
+    });
+
+    const recovered = await workflow.continueDraft(started.run.id, "继续", target());
+    await workflow.waitForIdle(recovered.run.id);
+    const resumed = await workflow.getSnapshot(recovered.run.id);
+    expect(resumed?.run.status).toBe("completed");
+    expect(resumed?.conversation.stats?.taskUsage).toMatchObject({
+      taskCycleId,
+      turns: 2,
+      totalTokens: 120,
+      hasUsage: true,
+      tokensComplete: false,
+      pending: false,
+    });
+  });
+
+  it("persists provider usage reported before an interrupted stream fails", async () => {
+    const database = createDatabase();
+    const supervisor = await AgentSupervisor.open(database);
+    const workflow = new AgentWorkflow({
+      database,
+      supervisor,
+      loadProviderProfile: async () => profile,
+      createProvider: () => ({
+        profile,
+        async *stream() {
+          yield { type: "text", delta: "部分回答" };
+          yield { type: "usage", inputTokens: 100, outputTokens: 20, totalTokens: 120 };
+          throw new Error("provider stream interrupted after usage");
+        },
+      }),
+      tools: [],
+      dispatchTool: vi.fn(),
+    });
+
+    const started = await workflow.start({ prompt: "统计中断前的用量", target: target() });
+    await workflow.waitForIdle(started.run.id);
+    const failed = await workflow.getSnapshot(started.run.id);
+
+    expect(failed?.run.status).toBe("failed");
+    expect(failed?.conversation.stats).toMatchObject({
+      turns: 1,
+      totalTokens: 120,
+      lastPromptTokens: 100,
+      taskUsage: {
+        turns: 1,
+        totalTokens: 120,
+        hasUsage: true,
+        tokensComplete: false,
+        pending: false,
+      },
+    });
+  });
+
+  it("keeps a retried request pending after recording usage from its interrupted attempt", async () => {
+    const database = createDatabase();
+    const supervisor = await AgentSupervisor.open(database);
+    let callCount = 0;
+    let markRetryStarted!: () => void;
+    const retryStarted = new Promise<void>((resolve) => {
+      markRetryStarted = resolve;
+    });
+    const workflow = new AgentWorkflow({
+      database,
+      supervisor,
+      loadProviderProfile: async () => profile,
+      createProvider: () => ({
+        profile,
+        async *stream(_request, signal) {
+          callCount += 1;
+          if (callCount === 1) {
+            yield { type: "usage", inputTokens: 100, outputTokens: 20, totalTokens: 120 };
+            throw new ProviderStreamError("PROVIDER_ERROR", "temporary stream interruption", true);
+          }
+          markRetryStarted();
+          await new Promise<void>((_resolve, reject) => {
+            const abort = () => reject(signal.reason ?? new DOMException("stopped", "AbortError"));
+            if (signal.aborted) abort();
+            else signal.addEventListener("abort", abort, { once: true });
+          });
+        },
+      }),
+      tools: [],
+      dispatchTool: vi.fn(),
+    });
+
+    const started = await workflow.start({ prompt: "重试中断用量", target: target() });
+    await retryStarted;
+    await expect(workflow.getSnapshot(started.run.id)).resolves.toMatchObject({
+      conversation: {
+        stats: {
+          taskUsage: {
+            turns: 1,
+            totalTokens: 120,
+            hasUsage: true,
+            tokensComplete: true,
+            pending: true,
+          },
+        },
+      },
+    });
+
+    await workflow.stop(started.run.id, { kind: "user", code: "USER_STOPPED" });
+    await workflow.waitForIdle(started.run.id);
+    await expect(workflow.getSnapshot(started.run.id)).resolves.toMatchObject({
+      run: { status: "aborted" },
+      conversation: {
+        stats: {
+          taskUsage: {
+            turns: 1,
+            totalTokens: 120,
+            hasUsage: true,
+            tokensComplete: false,
+            pending: false,
+          },
+        },
+      },
+    });
+  });
+
+  it("keeps task usage incomplete when an interrupted retry reports input tokens only", async () => {
+    const database = createDatabase();
+    const supervisor = await AgentSupervisor.open(database);
+    let callCount = 0;
+    const workflow = new AgentWorkflow({
+      database,
+      supervisor,
+      loadProviderProfile: async () => profile,
+      createProvider: () => ({
+        profile,
+        async *stream() {
+          callCount += 1;
+          if (callCount === 1) {
+            yield { type: "usage", inputTokens: 100, outputTokens: null, totalTokens: null };
+            throw new ProviderStreamError("PROVIDER_ERROR", "temporary stream interruption", true);
+          }
+          yield { type: "text", delta: "重试后完成" };
+          yield { type: "usage", inputTokens: 100, outputTokens: 20, totalTokens: 120 };
+          yield { type: "finish", reason: "stop" };
+        },
+      }),
+      tools: [],
+      dispatchTool: vi.fn(),
+    });
+
+    const started = await workflow.start({ prompt: "检查重试用量完整性", target: target() });
+    await workflow.waitForIdle(started.run.id);
+    await expect(workflow.getSnapshot(started.run.id)).resolves.toMatchObject({
+      run: { status: "completed" },
+      conversation: {
+        stats: {
+          taskUsage: {
+            turns: 1,
+            totalTokens: 120,
+            hasUsage: true,
+            tokensComplete: false,
+            pending: false,
+          },
+        },
+      },
+    });
+  });
+
   it("freezes in-flight context window and recomputes it with the idle model", async () => {
     const database = createDatabase();
     const supervisor = await AgentSupervisor.open(database);
@@ -6958,6 +7177,18 @@ describe("AgentWorkflow", () => {
         createdAt: 1,
         updatedAt: 1,
         revision: 1,
+        stats: {
+          taskUsage: {
+            taskCycleId: message.id,
+            turns: 1,
+            totalTokens: 0,
+            turnsComplete: true,
+            tokensComplete: true,
+            hasUsage: false,
+            lastLatencyMs: null,
+            pending: true,
+          },
+        },
       }),
       [message],
     );
@@ -6984,6 +7215,7 @@ describe("AgentWorkflow", () => {
         provider([
           [
             { type: "text", delta: "已从后台恢复" },
+            { type: "usage", inputTokens: 100, outputTokens: 20, totalTokens: 120 },
             { type: "finish", reason: "stop" },
           ],
         ]),
@@ -7002,6 +7234,19 @@ describe("AgentWorkflow", () => {
     await expect(workflow.getSnapshot(interrupted.id)).resolves.toMatchObject({
       run: { status: "completed" },
       messages: [{ content: "恢复后继续" }, { content: "已从后台恢复" }],
+      conversation: {
+        stats: {
+          taskUsage: {
+            taskCycleId: message.id,
+            turns: 2,
+            totalTokens: 120,
+            turnsComplete: true,
+            tokensComplete: false,
+            hasUsage: true,
+            pending: false,
+          },
+        },
+      },
     });
     await expect(
       database.runEvents.where("runId").equals(interrupted.id).toArray(),

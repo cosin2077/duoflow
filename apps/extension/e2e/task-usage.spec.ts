@@ -1,9 +1,12 @@
 import { expect, test } from "./fixtures/extension";
+import { regionAcceptanceBackend, reserveRegionAcceptanceRunner } from "./fixtures/region-runner";
 
 test("persists per-task usage, continues after reload and keeps details open", async ({
   extension,
   providerServer,
 }) => {
+  const check = await reserveRegionAcceptanceRunner(extension, regionAcceptanceBackend());
+  await check();
   await extension.configureProvider(providerServer.primaryUrl);
   const snapshot = await extension.rpc<{ capabilities: Record<string, unknown> }>(
     "settings.get",

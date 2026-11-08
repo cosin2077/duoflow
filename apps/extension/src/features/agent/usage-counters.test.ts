@@ -1,7 +1,16 @@
 import { runInNewContext } from "node:vm";
+import {
+  CanonicalMessageSchema,
+  ConversationSchema,
+  contextCalibrationModelKey,
+  createId,
+  ProviderProfileSchema,
+  recordContextCalibration,
+} from "@web-assist/contracts";
 import { describe, expect, it } from "vitest";
 import { readUpstreamFile } from "../../../../../scripts/upstream-snapshot.mjs";
 
+import { beginTaskRequest, settleTaskRequest, taskUsageFor } from "./task-usage";
 import { usageCounters } from "./usage-counters";
 
 const upstreamSource = (await readUpstreamFile()).toString("utf8");
@@ -92,17 +101,33 @@ const upstreamNormalizeUsage = runInNewContext(
   outputTotal: number | null;
 } | null;
 const upstreamRecordAgentTurn = runInNewContext(
-  `${["isPendingContinuationUserMessage", "currentUserTaskCycleId", "normalizeTaskUsage", "ensureTaskUsage", "setUsageContext"].map((name) => extractFunction(upstreamSource, name)).join("\n")}
+  `${[
+    "isPendingContinuationUserMessage",
+    "currentUserTaskCycleId",
+    "normalizeTaskUsage",
+    "ensureTaskUsage",
+    "setUsageContext",
+    "contextCalibrationKey",
+    "normalizeContextCalibrationMap",
+  ]
+    .map((name) => extractFunction(upstreamSource, name))
+    .join("\n")}
 (${extractFunction(upstreamSource, "recordAgentTurn")})`,
   {
-    chatSettings: { contextWindow: 1000000 },
+    chatSettings: {
+      apiBase: "https://provider.example/v1",
+      model: "agent-model",
+      contextWindow: 1000000,
+    },
     resolveContextWindow: () => 1000000,
-    contextCalibrationKey: () => "fixture",
-    normalizeContextCalibrationMap: () => ({}),
     normalizeCompletionUsage: upstreamNormalizeUsage,
+    Date: { now: () => 123 },
   },
 ) as (
-  conversation: { stats?: Record<string, unknown> },
+  conversation: {
+    messages?: Array<{ id: string; role: string; taskCycleId?: string | undefined }>;
+    stats?: Record<string, unknown>;
+  },
   state: Record<string, unknown>,
   usage: Record<string, unknown>,
   latencyMs: number,
@@ -116,6 +141,20 @@ const initial = {
   totalTokens: 20,
   lastPromptTokens: 7,
   lastLatencyMs: 11,
+};
+const profile = ProviderProfileSchema.parse({
+  id: "primary",
+  name: "Primary",
+  kind: "openai-compatible",
+  baseUrl: "https://provider.example/v1",
+  model: "agent-model",
+  apiKey: "fixture-key",
+  contextWindow: 1000000,
+});
+const contextConfig = {
+  apiBase: profile.baseUrl,
+  model: profile.model,
+  contextWindow: profile.contextWindow,
 };
 
 describe("conversation usage counters against the current userscript", () => {
@@ -157,9 +196,43 @@ describe("conversation usage counters against the current userscript", () => {
   ])("matches conversation accounting for %s", (_name, rawUsage, providerUsage) => {
     const upstreamUsage = upstreamNormalizeUsage(rawUsage);
     const counters = usageCounters(providerUsage);
-    const conversation: { stats?: Record<string, unknown> } = { stats: { ...initial } };
-    const state: Record<string, unknown> = { ...initial };
+    const conversationId = createId("conversation");
+    const request = CanonicalMessageSchema.parse({
+      id: createId("message"),
+      conversationId,
+      role: "user",
+      content: "检查页面",
+      createdAt: 1,
+      updatedAt: 1,
+    });
+    const key = contextCalibrationModelKey(profile);
+    const calibration = {
+      [key]: { factor: 3, estimateTokens: 100, promptTokens: 300, updatedAt: 10 },
+    };
+    const savedConversation = ConversationSchema.parse({
+      id: conversationId,
+      title: "fixture",
+      createdAt: 1,
+      updatedAt: 1,
+      revision: 1,
+      stats: { ...initial, contextCalibrationByModel: calibration },
+    });
+    const nativeTask = taskUsageFor(savedConversation, [request]);
+    if (!nativeTask) throw new Error("missing native task usage");
+    const pendingTask = beginTaskRequest(nativeTask);
+    const conversation = {
+      ...savedConversation,
+      messages: [request],
+      stats: { ...savedConversation.stats, taskUsage: pendingTask },
+    };
+    const state: Record<string, unknown> = { ...initial, usageRequestPending: true };
     const latencyMs = 42;
+    const estimatedPromptTokens = 2;
+    const requestMeta = {
+      taskCycleId: request.id,
+      estimatedPromptTokens,
+      config: contextConfig,
+    };
 
     upstreamRecordAgentTurn(
       conversation,
@@ -168,7 +241,7 @@ describe("conversation usage counters against the current userscript", () => {
       latencyMs,
       () => {},
       () => {},
-      {},
+      requestMeta,
     );
 
     const expected = {
@@ -188,5 +261,24 @@ describe("conversation usage counters against the current userscript", () => {
 
     expect(state).toMatchObject(expected);
     expect(conversation.stats).toMatchObject(expected);
+    const nextNativeTask = settleTaskRequest(pendingTask, counters, latencyMs);
+    const upstreamTask = conversation.stats?.taskUsage as Record<string, unknown> | undefined;
+    if (!upstreamTask) throw new Error("upstream did not persist task usage");
+    const { pending: _pending, ...normalizedUpstreamTask } = upstreamTask;
+    const { pending: _nativePending, ...normalizedNativeTask } = nextNativeTask;
+    expect(normalizedNativeTask).toEqual(normalizedUpstreamTask);
+
+    const expectedCalibration =
+      counters.inputTokens === undefined
+        ? calibration
+        : recordContextCalibration(
+            calibration,
+            profile,
+            counters.inputTokens,
+            estimatedPromptTokens,
+            123,
+          );
+    expect(state.contextCalibrationByModel).toEqual(expectedCalibration);
+    expect(conversation.stats?.contextCalibrationByModel).toEqual(expectedCalibration);
   });
 });

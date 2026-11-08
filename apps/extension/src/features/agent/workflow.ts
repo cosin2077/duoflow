@@ -136,6 +136,7 @@ import { SharedStoreService, sharedStoreDirectoryPrompt } from "./shared-store";
 import { skillExecutionPrefix } from "./skill-execution";
 import { taskOutcomeConversationPrefix } from "./task-outcome";
 import {
+  accumulatePendingTaskUsage,
   beginTaskRequest,
   currentTaskCycleId,
   settleTaskRequest,
@@ -290,6 +291,7 @@ const CONVERSATION_TITLE_PROMPT =
 
 interface ConversationUsageUpdate {
   requestStarted?: boolean;
+  accumulateWhilePending?: boolean;
   contextWindow?: number;
   estimatedPromptTokens: number;
   latencyMs: number;
@@ -4196,7 +4198,9 @@ export class AgentWorkflow {
         const nextTask = task
           ? update.requestStarted
             ? beginTaskRequest(task)
-            : settleTaskRequest(task, usage, update.latencyMs)
+            : update.accumulateWhilePending && usage && task.pending
+              ? accumulatePendingTaskUsage(task, usage, update.latencyMs)
+              : settleTaskRequest(task, usage, update.latencyMs)
           : undefined;
         const nextCalibration =
           usage && (usage.inputTokens ?? 0) > 0 && update.estimatedPromptTokens > 0
@@ -4814,6 +4818,14 @@ export class AgentWorkflow {
                 `${safeErrorMessage(error).slice(0, 120)}（${attempt}/${maxRetries}，${Math.max(0, Math.round(delayMs / 1000))} 秒后重试）`,
               );
             },
+          },
+          onInterruptedUsage: async (usage, durationMs, estimatedPromptTokens) => {
+            await updateConversationUsage({
+              accumulateWhilePending: true,
+              usage: usageCounters(usage),
+              latencyMs: durationMs,
+              estimatedPromptTokens,
+            });
           },
           maxTurns,
           maxToolCalls: researchMode

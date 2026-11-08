@@ -1850,6 +1850,95 @@ describe("ChatShell", () => {
     expect(screen.getByRole("status", { name: "Agent 用量" })).toHaveTextContent("上轮 368ms");
   });
 
+  it("preserves usage details disclosure and focus when usage refreshes", async () => {
+    const user = userEvent.setup();
+    const taskCycleId = MessageIdSchema.parse(createId("message"));
+    const props = {
+      messages: [],
+      status: "completed" as const,
+      usage: {
+        turns: 1,
+        hasTask: true,
+        taskUsage: {
+          taskCycleId,
+          turns: 1,
+          totalTokens: 120,
+          turnsComplete: true,
+          tokensComplete: true,
+          hasUsage: true,
+          lastLatencyMs: 240,
+          pending: false,
+        },
+        context: { tokens: 100, estimated: false, contextWindow: 32_000 },
+        inputTokens: 100,
+        outputTokens: 20,
+        totalTokens: 120,
+        lastTurnMs: 240,
+      },
+      usageLimits: { maxTurns: 20, contextWindow: 32_000 },
+      onSend: () => true,
+    };
+    const view = render(<DraftChatShell {...props} />);
+    const summary = screen.getByText("详情");
+    await user.click(summary);
+    expect(summary).toHaveFocus();
+    expect(screen.getByText("详情").closest("details")).toHaveAttribute("open");
+
+    view.rerender(
+      <DraftChatShell
+        {...props}
+        usage={{
+          ...props.usage,
+          turns: 2,
+          taskUsage: { ...props.usage.taskUsage, turns: 2, totalTokens: 240 },
+          totalTokens: 240,
+        }}
+      />,
+    );
+
+    const refreshedSummary = screen.getByText("详情");
+    expect(refreshedSummary.closest("details")).toHaveAttribute("open");
+    expect(refreshedSummary).toHaveFocus();
+  });
+
+  it("shows a known usage lower bound and an unknown context after interruption", () => {
+    render(
+      <DraftChatShell
+        messages={[]}
+        status="aborted"
+        usage={{
+          turns: 1,
+          hasTask: true,
+          taskUsage: {
+            taskCycleId: MessageIdSchema.parse(createId("message")),
+            turns: 2,
+            totalTokens: 120,
+            turnsComplete: true,
+            tokensComplete: false,
+            hasUsage: true,
+            lastLatencyMs: null,
+            pending: false,
+          },
+          context: { tokens: null, estimated: true, contextWindow: 32_000 },
+          inputTokens: 100,
+          outputTokens: 20,
+          totalTokens: 120,
+          lastTurnMs: 0,
+        }}
+        usageLimits={{ maxTurns: 20, contextWindow: 32_000 }}
+        onSend={() => true}
+      />,
+    );
+
+    const usage = screen.getByRole("status", { name: "Agent 用量" });
+    expect(usage).toHaveTextContent("本次轮次 2");
+    expect(usage).toHaveTextContent("上下文 —/32.0k");
+    expect(usage).toHaveTextContent("本次用量 ≥120 tok");
+    expect(usage).not.toHaveTextContent("上轮");
+    fireEvent.click(screen.getByText("详情"));
+    expect(usage).toHaveTextContent("会话历史累计（已记录）：1 轮 · 120 tok");
+  });
+
   it("shows durable activity and a separate composer stop control", async () => {
     const onStop = vi.fn();
     const user = userEvent.setup();

@@ -50,6 +50,20 @@ export function beginTaskRequest(task: TaskUsage): TaskUsage {
     pending: true,
   };
 }
+export function accumulatePendingTaskUsage(
+  task: TaskUsage,
+  usage: UsageCounters,
+  latencyMs: number,
+): TaskUsage {
+  const reported = usage.totalTokens;
+  return {
+    ...task,
+    totalTokens: task.totalTokens + (reported ?? 0),
+    hasUsage: task.hasUsage || reported !== undefined,
+    tokensComplete: task.tokensComplete && reported !== undefined,
+    lastLatencyMs: Math.max(0, latencyMs),
+  };
+}
 export function settleTaskRequest(
   task: TaskUsage,
   usage: UsageCounters | undefined,

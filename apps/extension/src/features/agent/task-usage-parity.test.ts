@@ -16,7 +16,7 @@ import {
   taskUsageFor,
 } from "./task-usage";
 
-const commit = "79969d2fc28219dc318e0c0534d44f97e6715eab";
+const commit = "7ad6548e6678b47423d71118936c59d99dd37b89";
 const source = execFileSync(
   "git",
   ["--no-replace-objects", "show", `${commit}:userscript/tampermonkey.web-assist.js`],
@@ -78,7 +78,7 @@ function common(task: ReturnType<typeof taskUsageFor>) {
   void pending;
   return rest;
 }
-describe("fixed 0.76.8 user task usage differential", () => {
+describe("fixed 0.83.0 user task usage differential", () => {
   it("agrees on fresh and legacy task completeness without copying history totals", () => {
     const request = message("检查页面");
     for (const messages of [[request], [request, message("旧答复", "assistant")]]) {
