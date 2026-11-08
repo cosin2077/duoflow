@@ -803,9 +803,10 @@ export function createLifecycleHookManager(
         (event.type === "run_now" || hook.triggers.includes(event.type as LifecycleHookTrigger)) &&
         scopeMatches(hook, url),
     );
-    return Promise.all(
-      activeHooks.map((hook) => execute(hook, { ...event, documentId, navigationId })),
-    );
+    const results: LifecycleHookResult[] = [];
+    for (const hook of activeHooks)
+      results.push(await execute(hook, { ...event, documentId, navigationId }));
+    return results;
   };
   const start = async () => {
     if (ready) return { ok: true as const, count: hooks.length };
@@ -1025,10 +1026,15 @@ export function createLifecycleHookManager(
           logger("invalid_hook_skipped", error);
         }
       }
-      abortAll("生命周期 Hook 配置已更新");
-      clearQueue();
+      for (const previous of hooks) {
+        const unchanged = loaded.some(
+          (next) => next.id === previous.id && next.revision === previous.revision && next.enabled,
+        );
+        if (unchanged) continue;
+        abort(previous.id, "生命周期 Hook 配置已更新");
+        clearQueue(previous.id);
+      }
       hooks = loaded;
-      runCounts.clear();
       return { ok: true as const, count: hooks.length };
     } catch (error) {
       return {

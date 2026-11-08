@@ -1209,12 +1209,34 @@ export function createChromeStorageArea(area: chrome.storage.StorageArea): AppsS
 export function createFetchAppsNetwork(fetcher: typeof fetch = fetch): AppsNetwork {
   return {
     async request(input) {
-      const response = await fetcher(input.url, {
+      let target: URL;
+      try {
+        target = new URL(input.url);
+      } catch {
+        throw error("invalid_request", "Apps provider URL is invalid");
+      }
+      if (
+        target.protocol !== "https:" ||
+        target.username ||
+        target.password ||
+        !["https://www.googleapis.com", "https://oauth2.googleapis.com"].includes(target.origin)
+      )
+        throw error("invalid_request", "Apps provider origin is not allowed");
+      const response = await fetcher(target.toString(), {
         method: input.method,
         ...(input.headers === undefined ? {} : { headers: input.headers }),
         ...(input.data === undefined ? {} : { body: input.data }),
         ...(input.signal === undefined ? {} : { signal: input.signal }),
+        redirect: "error",
       });
+      let finalUrl: URL;
+      try {
+        finalUrl = new URL(response.url || target.toString());
+      } catch {
+        throw error("unsafe_redirect", "Apps provider returned an invalid final URL");
+      }
+      if (response.redirected || finalUrl.origin !== target.origin)
+        throw error("unsafe_redirect", "Apps provider redirected outside its pinned origin");
       let body: unknown;
       try {
         body = await response.json();

@@ -272,6 +272,118 @@ describe("lifecycle hook manager", () => {
     });
   });
 
+  it("executes matching Hooks serially in saved order", async () => {
+    const order: string[] = [];
+    let releaseFirst!: () => void;
+    let markFirstStarted!: () => void;
+    const firstGate = new Promise<void>((resolve) => {
+      releaseFirst = resolve;
+    });
+    const firstStarted = new Promise<void>((resolve) => {
+      markFirstStarted = resolve;
+    });
+    const manager = createLifecycleHookManager({
+      document,
+      window,
+      storage: createStorage(),
+      documentId: "doc-1",
+      executeHook: async ({ hook: runningHook }) => {
+        order.push(`${runningHook.id}:start`);
+        if (runningHook.id === "hook_first") {
+          markFirstStarted();
+          await firstGate;
+        }
+        order.push(`${runningHook.id}:end`);
+      },
+    });
+    await manager.start();
+    for (const id of ["hook_first", "hook_second"])
+      await manager.manage(
+        { action: "create", hook: hook({ id, triggers: ["dom_ready"] }) },
+        { confirmed: true },
+      );
+
+    const dispatch = manager.handleLifecycle({ type: "dom_ready", documentId: "doc-1" });
+    await firstStarted;
+    expect(order).toEqual(["hook_first:start"]);
+    releaseFirst();
+    await expect(dispatch).resolves.toHaveLength(2);
+    expect(order).toEqual([
+      "hook_first:start",
+      "hook_first:end",
+      "hook_second:start",
+      "hook_second:end",
+    ]);
+    manager.dispose();
+  });
+
+  it("preserves per-document run limits and unchanged executions across reload", async () => {
+    const storage = createStorage();
+    let releaseRun!: () => void;
+    let markRunStarted!: () => void;
+    let runSignal: AbortSignal | undefined;
+    const runGate = new Promise<void>((resolve) => {
+      releaseRun = resolve;
+    });
+    const runStarted = new Promise<void>((resolve) => {
+      markRunStarted = resolve;
+    });
+    const executeHook = vi.fn(async ({ signal }: { signal: AbortSignal }) => {
+      runSignal = signal;
+      markRunStarted();
+      await runGate;
+    });
+    const manager = createLifecycleHookManager({
+      document,
+      window,
+      storage,
+      documentId: "doc-1",
+      executeHook,
+    });
+    let writer: ReturnType<typeof createLifecycleHookManager> | undefined;
+    await manager.start();
+    await manager.manage(
+      {
+        action: "create",
+        hook: hook({
+          id: "hook_limited",
+          triggers: ["dom_ready"],
+          options: { debounceMs: 50, timeoutMs: 5_000, maxRunsPerDocument: 1 },
+        }),
+      },
+      { confirmed: true },
+    );
+
+    const pendingDispatch = manager.handleLifecycle({ type: "dom_ready", documentId: "doc-1" });
+    await runStarted;
+    try {
+      writer = createLifecycleHookManager({
+        document,
+        window,
+        storage,
+        documentId: "doc-writer",
+        executeHook: testExecuteHook,
+      });
+      await writer.start();
+      await writer.manage(
+        { action: "create", hook: hook({ id: "hook_unrelated", triggers: ["pageshow"] }) },
+        { confirmed: true },
+      );
+      await expect(manager.reload()).resolves.toMatchObject({ ok: true, count: 2 });
+      expect(runSignal?.aborted).toBe(false);
+
+      releaseRun();
+      await pendingDispatch;
+      const [limited] = await manager.handleLifecycle({ type: "dom_ready", documentId: "doc-1" });
+      expect(limited).toMatchObject({ hookId: "hook_limited", skipped: "run_limit", runs: 1 });
+      expect(executeHook).toHaveBeenCalledOnce();
+    } finally {
+      releaseRun();
+      manager.dispose();
+      writer?.dispose();
+    }
+  });
+
   it("executes DOM code on dom_ready and exposes runtime context", async () => {
     const notify = vi.fn(async (details: Record<string, unknown>) => ({ ok: true, ...details }));
     const manager = createLifecycleHookManager({
@@ -510,7 +622,10 @@ describe("lifecycle hook manager", () => {
     expect(result).toMatchObject({
       ok: true,
       compiled: true,
-      review: { warnings: expect.any(Array) },
+      review: {
+        warnings: expect.arrayContaining([expect.stringContaining("死循环")]),
+        summary: expect.stringContaining("不构成安全审查"),
+      },
     });
     expect(document.body.dataset.bad).toBeUndefined();
     expect(storage.value()).toEqual([]);

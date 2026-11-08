@@ -5,6 +5,7 @@ async function pageRpc<T>(
   method: string,
   params: unknown,
 ): Promise<T> {
+  await extension.page.bringToFront();
   return (await (
     await extension.worker()
   ).evaluate(

@@ -1,7 +1,7 @@
 import type { AppsStorageArea } from "@web-assist/contracts";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { AppsNetwork } from "./connections";
-import { AppsConnectionStore } from "./connections";
+import { AppsConnectionStore, createFetchAppsNetwork } from "./connections";
 
 function storage(
   values = new Map<string, unknown>(),
@@ -41,6 +41,57 @@ function network() {
 
 afterEach(() => {
   vi.restoreAllMocks();
+});
+
+describe("createFetchAppsNetwork", () => {
+  it("pins OAuth requests to Google origins and disables redirects", async () => {
+    const fetcher = vi.fn(async (_input: RequestInfo | URL, init?: RequestInit) => {
+      expect(init?.redirect).toBe("error");
+      return {
+        status: 200,
+        url: "https://oauth2.googleapis.com/token",
+        redirected: false,
+        json: async () => ({ access_token: "access" }),
+      } as Response;
+    });
+    const network = createFetchAppsNetwork(fetcher as typeof fetch);
+
+    await expect(
+      network.request({
+        method: "POST",
+        url: "https://oauth2.googleapis.com/token",
+        data: "client_secret=private-value",
+      }),
+    ).resolves.toMatchObject({ body: { access_token: "access" } });
+    expect(fetcher).toHaveBeenCalledOnce();
+  });
+
+  it("rejects non-Google origins before issuing a request", async () => {
+    const fetcher = vi.fn();
+    const network = createFetchAppsNetwork(fetcher as typeof fetch);
+
+    await expect(
+      network.request({ method: "POST", url: "https://attacker.example/token" }),
+    ).rejects.toMatchObject({ code: "invalid_request" });
+    expect(fetcher).not.toHaveBeenCalled();
+  });
+
+  it("rejects a response that followed a cross-origin redirect", async () => {
+    const fetcher = vi.fn(
+      async () =>
+        ({
+          status: 200,
+          url: "https://attacker.example/token",
+          redirected: true,
+          json: async () => ({ access_token: "must-not-be-accepted" }),
+        }) as Response,
+    );
+    const network = createFetchAppsNetwork(fetcher as typeof fetch);
+
+    await expect(
+      network.request({ method: "POST", url: "https://oauth2.googleapis.com/token" }),
+    ).rejects.toMatchObject({ code: "unsafe_redirect" });
+  });
 });
 
 describe("AppsConnectionStore", () => {
