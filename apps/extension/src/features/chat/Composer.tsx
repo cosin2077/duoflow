@@ -143,17 +143,14 @@ function ComposerSession({
   }, [running]);
   const locked = stopping || taskState === "approval" || stop.open || compacting;
   const active = running || autoSteering || stopping || taskState === "approval";
-  // R11 侧栏：分段控件只在已有内容时出现；键盘快捷键（↵ 排队 / ⌘↵ 插话）不依赖它，始终可用。
-  const showSendModeSegment = active && !autoSteering && (variant !== "sidepanel" || hasText);
+  // Keep sidepanel run controls in stable slots while the user types.
+  const showSendModeSegment = active && !autoSteering && (variant !== "sidepanel" || !locked);
   const steerMode = autoSteering || (running && sendMode === "steer");
   const sendLabel = active ? (steerMode ? "插话" : "排队") : "发送指令";
   const stopVisible =
     onStop !== undefined && (running || autoSteering || taskState === "approval" || stopping);
-  const sendButtonVisible = !locked && (!active || hasText || autoSteering);
-  // Keep the send slot reserved during an empty sidepanel run so typing the first character
-  // reveals the control without moving the adjacent stop button.
-  const reserveSidepanelSendButton =
-    variant === "sidepanel" && running && !hasText && !locked && !disabled;
+  const sendButtonVisible =
+    !locked && (!active || hasText || autoSteering || variant === "sidepanel");
   // WA-023: an empty send does nothing, so it must not look actionable.
   const canSubmit = hasText || attachments.length > 0;
   // Only the text changes the required height; width changes are owned by the observer below.
@@ -640,15 +637,12 @@ function ComposerSession({
               )}
             </button>
           ) : null}
-          {sendButtonVisible || reserveSidepanelSendButton ? (
+          {sendButtonVisible ? (
             <button
-              className={`wa-send-button${reserveSidepanelSendButton ? " is-reserved" : ""}`}
+              className="wa-send-button"
               type="submit"
               aria-label={sendLabel}
-              aria-hidden={reserveSidepanelSendButton || undefined}
-              tabIndex={reserveSidepanelSendButton ? -1 : undefined}
               disabled={
-                reserveSidepanelSendButton ||
                 permissionSaving ||
                 disabled ||
                 pendingAttachments > 0 ||

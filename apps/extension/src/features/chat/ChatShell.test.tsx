@@ -2109,7 +2109,7 @@ describe("ChatShell", () => {
     expect(within(composer).queryByRole("button", { name: /任务运行中/ })).not.toBeInTheDocument();
   });
 
-  it("renders the running capsule with stop on the left and status text on the right", async () => {
+  it("renders running controls in stable slots with an empty draft", async () => {
     const onStop = vi.fn();
     render(
       <DraftChatShell
@@ -2127,11 +2127,11 @@ describe("ChatShell", () => {
     expect(composer.querySelector(".wa-submit-group")).toBeNull();
     const stop = within(composer).getByRole("button", { name: "停止任务" });
     expect(within(composer).queryByText("任务运行中")).not.toBeInTheDocument();
-    expect(within(composer).queryByRole("button", { name: "排队" })).not.toBeInTheDocument();
-    const reservedSend = composer.querySelector<HTMLButtonElement>(".wa-send-button.is-reserved");
-    expect(reservedSend).not.toBeNull();
-    expect(reservedSend).toHaveAttribute("aria-hidden", "true");
-    expect(reservedSend).toBeDisabled();
+    expect(within(composer).getByRole("radiogroup", { name: "运行中发送方式" })).toBeVisible();
+    const send = composer.querySelector<HTMLButtonElement>(".wa-send-button");
+    expect(send).not.toBeNull();
+    expect(send).toBeVisible();
+    expect(send).toBeDisabled();
     await userEvent.setup().click(stop);
     expect(onStop).not.toHaveBeenCalled();
     await userEvent.click(screen.getByRole("button", { name: "确认停止" }));

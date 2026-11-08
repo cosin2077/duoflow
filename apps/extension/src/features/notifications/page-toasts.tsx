@@ -129,6 +129,35 @@ function toastDuration(toast: Toast): number {
   );
 }
 
+function ToastProgress({
+  duration,
+  remaining,
+  paused,
+  leaving,
+}: {
+  duration: number;
+  remaining: number;
+  paused: boolean;
+  leaving: boolean;
+}) {
+  // The animation delay is its starting point. Keep it fixed while the CSS
+  // animation pauses; rebasing it on resume makes the bar jump to a new offset.
+  const [elapsed] = useState(() => Math.max(0, duration - remaining));
+  return (
+    <span className="wa-page-toast-progress" aria-hidden="true">
+      <i
+        style={
+          {
+            "--wa-toast-duration": `${duration}ms`,
+            "--wa-toast-elapsed": `-${elapsed}ms`,
+            animationPlayState: paused || leaving ? "paused" : "running",
+          } as CSSProperties
+        }
+      />
+    </span>
+  );
+}
+
 function ToastItem({
   toast,
   onDismiss,
@@ -223,18 +252,13 @@ function ToastItem({
         </button>
       </div>
       {duration > 0 ? (
-        <span className="wa-page-toast-progress" aria-hidden="true">
-          <i
-            key={clockRevision}
-            style={
-              {
-                "--wa-toast-duration": `${duration}ms`,
-                "--wa-toast-elapsed": `-${duration - remaining}ms`,
-                animationPlayState: paused || leaving ? "paused" : "running",
-              } as CSSProperties
-            }
-          />
-        </span>
+        <ToastProgress
+          key={clockRevision}
+          duration={duration}
+          remaining={remaining}
+          paused={paused}
+          leaving={leaving}
+        />
       ) : null}
     </div>
   );

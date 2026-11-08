@@ -192,10 +192,6 @@
   color: var(--wa-on-accent);
   background: var(--wa-accent);
 }
-.wa-chat-shell.is-sidepanel .wa-composer-card .wa-send-button.is-reserved {
-  visibility: hidden;
-  pointer-events: none;
-}
 .wa-chat-shell.is-sidepanel .wa-composer-card .wa-send-button:disabled {
   color: var(--wa-ink-soft);
   background: var(--wa-fill);
@@ -217,18 +213,25 @@
 .wa-r11-queue-mode {
   display: inline-flex;
   flex: none;
-  padding: var(--wa-xs);
-  gap: var(--wa-xs);
+  box-sizing: border-box;
+  min-height: var(--wa-size-send);
+  padding: 2px;
+  gap: 2px;
   background: var(--wa-paper-muted);
-  border-radius: var(--wa-radius-sm);
+  border-radius: var(--wa-radius-pill);
 }
 .wa-r11-queue-mode > button {
-  min-height: var(--wa-size-tool);
+  display: inline-flex;
+  align-items: center;
+  min-height: calc(var(--wa-size-send) - 4px);
   padding: 0 var(--wa-xs);
   border: 0;
+  border-radius: var(--wa-radius-pill);
   color: var(--wa-ink-soft);
   background: transparent;
   font-size: var(--wa-font-xs);
+  line-height: 1;
+  white-space: nowrap;
 }
 .wa-r11-queue-mode > button[aria-checked="true"] {
   color: var(--wa-accent);
@@ -240,6 +243,7 @@
 }
 .wa-chat-shell.is-sidepanel .wa-message-scroll {
   padding: 0 var(--wa-lg);
+  scrollbar-gutter: stable;
 }
 .wa-chat-shell.is-sidepanel .wa-message-scroll:has(.wa-conversation-empty-state) {
   padding: 0;
@@ -287,7 +291,7 @@
 .wa-chat-shell.is-sidepanel .wa-message-assistant .wa-message-content-inner p {
   margin: var(--wa-sm) 0;
 }
-.wa-chat-shell.is-sidepanel .wa-message-assistant .wa-message-content-inner ol {
+.wa-chat-shell.is-sidepanel .wa-message-assistant .wa-message-content-inner :is(ol, ul) {
   padding-left: var(--wa-lg);
 }
 .wa-chat-shell.is-sidepanel .wa-message-assistant .wa-message-content-inner li {
@@ -297,11 +301,53 @@
   display: none;
 }
 .wa-chat-shell.is-sidepanel .wa-message-actions {
+  /* Keep controls tabbable; focus-within expands the row as keyboard focus reaches it. */
   position: static;
-  height: 36px;
-  margin: var(--wa-xs) 0 0;
+  display: flex;
+  height: 0;
+  min-height: 0;
+  overflow: hidden;
   translate: none;
+  margin: 0;
+  opacity: 0;
+  visibility: visible;
   background: transparent;
+  pointer-events: none;
+}
+.wa-chat-shell.is-sidepanel .wa-message:hover .wa-message-actions,
+.wa-chat-shell.is-sidepanel .wa-message:focus-within .wa-message-actions {
+  height: auto;
+  min-height: 32px;
+  overflow: visible;
+  margin: var(--wa-xs) 0 0;
+  opacity: 1;
+  pointer-events: auto;
+}
+@media (hover: none) {
+  .wa-chat-shell.is-sidepanel .wa-message-actions {
+    height: auto;
+    min-height: 32px;
+    overflow: visible;
+    margin: var(--wa-xs) 0 0;
+    opacity: 1;
+    pointer-events: auto;
+  }
+}
+.wa-chat-shell.is-sidepanel .wa-message-actions button {
+  width: 32px;
+  min-width: 32px;
+  height: 32px;
+  min-height: 32px;
+}
+.wa-chat-shell.is-sidepanel .wa-message-content-toggle.is-expanded {
+  position: static;
+  display: flex;
+  width: fit-content;
+  left: auto;
+  bottom: auto;
+  transform: none;
+  justify-content: center;
+  margin: var(--wa-sm) auto 0;
 }
 .wa-chat-shell.is-sidepanel .wa-conversation-progress-status {
   flex: 0 1 auto;
@@ -476,7 +522,7 @@
   border-color: var(--wa-accent);
   color: var(--wa-on-accent);
 }
-@media (max-width: 360px) {
+@media (max-width: 390px) {
   .wa-chat-shell.is-sidepanel .wa-composer-card .wa-deep-research-toggle {
     padding-inline: var(--wa-xs);
   }
@@ -486,5 +532,8 @@
   .wa-chat-shell.is-sidepanel .wa-composer-toolbar:has(.wa-r11-queue-mode) .wa-r9-tool-label,
   .wa-chat-shell.is-sidepanel .wa-composer-toolbar:has(.wa-r11-queue-mode) .wa-r9-permission-label {
     display: none;
+  }
+  .wa-chat-shell.is-sidepanel .wa-r11-queue-mode > button {
+    padding-inline: 3px;
   }
 }

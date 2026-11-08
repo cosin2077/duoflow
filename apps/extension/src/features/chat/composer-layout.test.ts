@@ -39,18 +39,14 @@ const MARKUP = `
     </div>
   </form></div></div>`;
 
-/** Composer's "running, empty input" state: capsule status + stop, no steer/queue buttons. */
+/** Composer's running controls keep their slots while the draft is empty or non-empty. */
 const WIDTHS = [320, 360, 400, 480];
 
 function runningSidePanelMarkup(hasText: boolean): string {
-  const queueMode = hasText
-    ? `<div class="wa-r11-queue-mode" role="radiogroup" aria-label="运行中发送方式">
+  const queueMode = `<div class="wa-r11-queue-mode" role="radiogroup" aria-label="运行中发送方式">
         <button role="radio" aria-checked="true">排队</button><button role="radio" aria-checked="false">插话</button>
-      </div>`
-    : "";
-  const sendButton = hasText
-    ? `<button class="wa-send-button" aria-label="排队"><svg width="16" height="16"></svg></button>`
-    : `<button class="wa-send-button is-reserved" aria-label="排队" aria-hidden="true" tabindex="-1" disabled><svg width="16" height="16"></svg></button>`;
+      </div>`;
+  const sendButton = `<button class="wa-send-button" aria-label="排队"${hasText ? "" : " disabled"}><svg width="16" height="16"></svg></button>`;
   return `
   <main class="wa-root wa-extension-shell is-chat">
     <section class="wa-chat-shell is-sidepanel">
@@ -214,22 +210,38 @@ describe("sidepanel running composer controls (source CSS, real Chromium)", () =
     });
   }
 
-  it("keeps the stop control anchored when the first draft character reveals send controls", async () => {
+  it("keeps the queue, stop, and send controls in fixed slots while typing", async () => {
     if (!browser) throw new Error("chromium did not start");
     const page = await browser.newPage({ viewport: { width: 360, height: 820 } });
     try {
-      const stopLeft = async (hasText: boolean) => {
+      const controls = async (hasText: boolean) => {
         await page.setContent(
           `<html><head><style>${loadSidepanelStylesheet()}</style></head><body style="margin:0">${runningSidePanelMarkup(hasText)}</body></html>`,
         );
-        return page
-          .locator(".wa-composer-stop")
-          .evaluate((button) => button.getBoundingClientRect().left);
+        return page.evaluate(() => {
+          const box = (selector: string) => {
+            const rect = document.querySelector(selector)?.getBoundingClientRect();
+            return rect ? { left: rect.left, right: rect.right } : null;
+          };
+          return {
+            queue: box(".wa-r11-queue-mode"),
+            stop: box(".wa-composer-stop"),
+            send: box(".wa-send-button"),
+            sendDisabled: (document.querySelector(".wa-send-button") as HTMLButtonElement).disabled,
+          };
+        });
       };
 
-      const emptyStopLeft = await stopLeft(false);
-      const draftStopLeft = await stopLeft(true);
-      expect(draftStopLeft).toBeCloseTo(emptyStopLeft, 0);
+      const empty = await controls(false);
+      const draft = await controls(true);
+      expect(empty.sendDisabled).toBe(true);
+      expect(draft.sendDisabled).toBe(false);
+      for (const name of ["queue", "stop", "send"] as const) {
+        expect(empty[name]).not.toBeNull();
+        expect(draft[name]).not.toBeNull();
+        expect(draft[name]?.left).toBeCloseTo(empty[name]?.left ?? Number.NaN, 0);
+        expect(draft[name]?.right).toBeCloseTo(empty[name]?.right ?? Number.NaN, 0);
+      }
     } finally {
       await page.close();
     }

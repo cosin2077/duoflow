@@ -5949,11 +5949,24 @@ button[aria-busy="true"]:not([data-busy-cancellable]):not([data-busy-label])::af
   display: inline-flex;
   align-items: center;
 }
+.wa-root .wa-action-popover:has(> .wa-permission-item) {
+  box-sizing: border-box;
+  width: min(18rem, calc(100vw - 1rem));
+  min-width: min(15rem, calc(100vw - 1rem));
+  max-width: calc(100vw - 1rem);
+}
 .wa-root .wa-action-popover .wa-permission-item {
-  display: flex;
-  align-items: center;
-  gap: var(--wa-sm);
+  display: grid;
+  grid-template-columns: 16px minmax(0, 1fr);
+  grid-template-rows: auto auto;
+  align-items: start;
+  column-gap: var(--wa-sm);
+  row-gap: 2px;
   width: 100%;
+  min-width: 0;
+  min-height: 0;
+  height: auto;
+  box-sizing: border-box;
   padding: var(--wa-sm) var(--wa-md);
   border: none;
   border-radius: var(--wa-radius-sm);
@@ -5963,7 +5976,34 @@ button[aria-busy="true"]:not([data-busy-cancellable]):not([data-busy-label])::af
   font-size: var(--wa-font-sm);
   cursor: pointer;
   text-align: left;
+  white-space: normal;
+  line-height: 1.35;
   transition: background 0.12s ease;
+}
+.wa-root .wa-action-popover .wa-permission-item > svg {
+  grid-column: 1;
+  grid-row: 1 / span 2;
+  align-self: start;
+  margin-top: 1px;
+}
+.wa-root .wa-action-popover .wa-permission-item > span {
+  grid-column: 2;
+  grid-row: 1;
+  min-width: 0;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.wa-root .wa-action-popover .wa-permission-item > small {
+  grid-column: 2;
+  grid-row: 2;
+  display: block;
+  min-width: 0;
+  color: var(--wa-ink-soft);
+  font-size: var(--wa-font-xs);
+  font-weight: 400;
+  line-height: 1.35;
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 .wa-root .wa-action-popover .wa-permission-item:hover {
   background: var(--wa-paper-muted);
