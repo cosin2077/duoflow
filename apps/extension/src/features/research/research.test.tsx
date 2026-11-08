@@ -136,6 +136,9 @@ function researchSource(overrides: Partial<ResearchSource> = {}): ResearchSource
     createAnnotation: vi.fn(async () => {
       throw new Error("not configured");
     }),
+    createAnnotationBatch: vi.fn(async () => {
+      throw new Error("not configured");
+    }),
     updateAnnotation: vi.fn(async () => {
       throw new Error("not configured");
     }),

@@ -46,7 +46,7 @@ export const ANNOTATION_MAX_TEXT_FRAGMENTS = 64;
 
 export const PageAnnotationTextAnchorSchema = z
   .object({
-    exact: z.string().min(1).max(20_000),
+    exact: z.string().min(1).max(32_000),
     prefix: z.string().max(512).optional(),
     suffix: z.string().max(512).optional(),
     scopeHint: z.string().max(2_000).optional(),

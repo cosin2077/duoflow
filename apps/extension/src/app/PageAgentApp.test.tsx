@@ -689,6 +689,9 @@ function researchSource(overrides: Partial<ResearchSource> = {}): ResearchSource
     createAnnotation: vi.fn(async () => {
       throw new Error("not configured");
     }),
+    createAnnotationBatch: vi.fn(async () => {
+      throw new Error("not configured");
+    }),
     createResearchAnchor: vi.fn(async (input) => {
       const { pageUrl, ...payload } = input;
       return ResearchAnchorRecordSchema.parse({
@@ -2755,7 +2758,9 @@ describe("PageAgentApp agent workflow", () => {
     await user.click(screen.getByRole("button", { name: "删除：先核对链接来源" }));
     await waitFor(() => expect(screen.getByRole("alert")).toHaveTextContent("无法删除队列项"));
 
-    fireEvent.keyDown(within(queue).getAllByRole("listitem")[0]!, {
+    const firstQueueItem = within(queue).getAllByRole("listitem")[0];
+    if (!firstQueueItem) throw new Error("first queue item is missing");
+    fireEvent.keyDown(firstQueueItem, {
       key: "ArrowDown",
       altKey: true,
     });
@@ -2928,6 +2933,61 @@ describe("PageAgentApp agent workflow", () => {
         }),
       ),
     );
+    article.remove();
+    document.getSelection()?.removeAllRanges();
+  });
+
+  it("stores a cross-block selection as a grouped annotation batch", async () => {
+    const article = document.createElement("article");
+    article.innerHTML = "<p>First selected block</p><p>Second selected block</p>";
+    document.body.append(article);
+    const first = article.querySelector("p")?.firstChild;
+    const second = article.querySelectorAll("p")[1]?.firstChild;
+    if (!(first instanceof Text) || !(second instanceof Text)) {
+      throw new Error("selection fixture is missing text nodes");
+    }
+    const range = document.createRange();
+    range.setStart(first, 0);
+    range.setEnd(second, second.length);
+    document.getSelection()?.removeAllRanges();
+    document.getSelection()?.addRange(range);
+    const createAnnotationBatch = vi.fn(
+      async ({ pageUrl, items }: Parameters<ResearchSource["createAnnotationBatch"]>[0]) =>
+        items.map(({ anchor, color, note }) =>
+          AnnotationRecordSchema.parse({
+            id: createId("annotation"),
+            pageKey: pageUrl,
+            anchor,
+            color,
+            ...(note === undefined ? {} : { note }),
+            createdAt: 1,
+            updatedAt: 1,
+          }),
+        ),
+    );
+    const research = researchSource({ createAnnotationBatch });
+    render(<PageAgentApp researchSource={research} />);
+
+    act(() => {
+      publishShellCommand({
+        type: "web-assist.shell.highlight-selection",
+        selectionText: range.toString(),
+      });
+    });
+
+    await waitFor(() => expect(createAnnotationBatch).toHaveBeenCalledOnce());
+    expect(createAnnotationBatch).toHaveBeenCalledWith({
+      pageUrl: location.href,
+      items: [
+        expect.objectContaining({
+          anchor: expect.objectContaining({ exact: "First selected block" }),
+        }),
+        expect.objectContaining({
+          anchor: expect.objectContaining({ exact: "Second selected block" }),
+        }),
+      ],
+    });
+    expect(research.createAnnotation).not.toHaveBeenCalled();
     article.remove();
     document.getSelection()?.removeAllRanges();
   });

@@ -74,6 +74,86 @@ describe("PageAnnotationService", () => {
     expect(await database.annotationOperations.count()).toBe(1);
   });
 
+  it("rolls back a cancelled transactional write and recovers with the same request key", async () => {
+    const database = createDatabase();
+    const committed = vi.fn(async () => undefined);
+    const service = new PageAnnotationService(
+      new PageAnnotationRepository(database),
+      Date.now,
+      committed,
+    );
+    const controller = new AbortController();
+    const reason = new DOMException("Cancelled during write", "AbortError");
+    const abortOnCreate = () => {
+      controller.abort(reason);
+    };
+    database.pageAnnotations.hook("creating").subscribe(abortOnCreate);
+
+    try {
+      await expect(
+        service.applyBatch({
+          changes: [createChange()],
+          requestKey: "cancelled-write-recovery",
+          context: { ...context, signal: controller.signal },
+        }),
+      ).rejects.toMatchObject({ name: "AbortError" });
+    } finally {
+      database.pageAnnotations.hook("creating").unsubscribe(abortOnCreate);
+    }
+
+    expect(await database.pageAnnotations.count()).toBe(0);
+    expect(await database.annotationOperations.count()).toBe(0);
+    expect(committed).not.toHaveBeenCalled();
+
+    const recovered = await service.applyBatch({
+      changes: [createChange()],
+      requestKey: "cancelled-write-recovery",
+      context,
+    });
+    expect(recovered).toMatchObject({ saved: true, status: "committed" });
+    expect(recovered).not.toHaveProperty("replayed");
+    expect(await database.pageAnnotations.count()).toBe(1);
+    expect(await database.annotationOperations.count()).toBe(1);
+    expect(committed).toHaveBeenCalledOnce();
+  });
+
+  it("rolls back a storage failure before publishing and allows a same-key retry", async () => {
+    const database = createDatabase();
+    const committed = vi.fn(async () => undefined);
+    const service = new PageAnnotationService(
+      new PageAnnotationRepository(database),
+      Date.now,
+      committed,
+    );
+    const operationAdd = vi
+      .spyOn(database.annotationOperations, "add")
+      .mockRejectedValueOnce(new DOMException("Storage quota", "QuotaExceededError"));
+
+    await expect(
+      service.applyBatch({
+        changes: [createChange()],
+        requestKey: "storage-failure-recovery",
+        context,
+      }),
+    ).rejects.toThrow("Storage quota");
+    operationAdd.mockRestore();
+
+    expect(await database.pageAnnotations.count()).toBe(0);
+    expect(await database.annotationOperations.count()).toBe(0);
+    expect(committed).not.toHaveBeenCalled();
+
+    const recovered = await service.applyBatch({
+      changes: [createChange()],
+      requestKey: "storage-failure-recovery",
+      context,
+    });
+    expect(recovered).toMatchObject({ saved: true, status: "committed" });
+    expect(recovered).not.toHaveProperty("replayed", true);
+    expect(await database.pageAnnotations.count()).toBe(1);
+    expect(await database.annotationOperations.count()).toBe(1);
+    expect(committed).toHaveBeenCalledOnce();
+  });
+
   it("verifies typed target references against stored annotation targets", async () => {
     const database = createDatabase();
     const service = new PageAnnotationService(

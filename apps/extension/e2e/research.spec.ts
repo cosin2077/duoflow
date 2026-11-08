@@ -70,7 +70,16 @@ test.beforeEach(async ({ extension, providerServer }) => {
   const check = await reserveRegionAcceptanceRunner(extension, regionAcceptanceBackend());
   await check();
   await extension.configureProvider(providerServer.primaryUrl);
-  await extension.page.goto(`${providerServer.primaryUrl}/basic`);
+  await extension.page.waitForLoadState("domcontentloaded");
+  const pageUrl = new URL("/basic", providerServer.primaryUrl).href;
+  if (extension.page.url() !== pageUrl) {
+    await extension.page.goto(pageUrl, { waitUntil: "domcontentloaded" });
+  }
+  const openButton = extension.page.getByRole("button", { name: "打开 Web Assist" });
+  if (!(await openButton.isVisible())) {
+    await extension.page.reload({ waitUntil: "domcontentloaded" });
+  }
+  await expect(openButton).toBeVisible();
   await check();
 });
 
@@ -105,6 +114,88 @@ test("persists annotations across reload and supports editing and deletion", asy
   await extension.page.getByRole("button", { name: "确认删除注释：Web Assist E2E" }).click();
   await expect.poll(() => extension.annotations(pageUrl)).toHaveLength(0);
   await expect(extension.page.getByText("当前范围暂无摘录")).toBeVisible();
+});
+
+test("stores cross-block selection annotations as a recoverable group", async ({
+  extension,
+  providerServer,
+}) => {
+  const page = extension.page;
+  await page.route("**/multi-block-selection", (route) =>
+    route.fulfill({
+      contentType: "text/html",
+      body: "<!doctype html><article><p id=first>First selected block</p><p id=second>Second selected block</p></article>",
+    }),
+  );
+  await page.goto(`${providerServer.primaryUrl}/multi-block-selection`);
+  await page.getByRole("button", { name: "打开 Web Assist" }).waitFor();
+  const points = await page.evaluate(() => {
+    const first = document.querySelector("#first")?.firstChild;
+    const second = document.querySelector("#second")?.firstChild;
+    if (!(first instanceof Text) || !(second instanceof Text)) {
+      throw new Error("Cross-block selection fixture is missing text");
+    }
+    const start = document.createRange();
+    start.setStart(first, 0);
+    start.setEnd(first, 1);
+    const end = document.createRange();
+    end.setStart(second, second.length - 1);
+    end.setEnd(second, second.length);
+    const startRect = start.getBoundingClientRect();
+    const endRect = end.getBoundingClientRect();
+    return {
+      startX: startRect.left + 1,
+      startY: startRect.top + startRect.height / 2,
+      endX: endRect.right - 1,
+      endY: endRect.top + endRect.height / 2,
+    };
+  });
+  await page.mouse.move(points.startX, points.startY);
+  await page.mouse.down();
+  await page.mouse.move(points.endX, points.endY, { steps: 12 });
+  await page.mouse.up();
+  await page.getByRole("button", { name: "高亮", exact: true }).click();
+
+  const pageUrl = page.url();
+  const list = () =>
+    extension.rpc<{
+      items: Array<{
+        groupId?: string;
+        target: { kind: "text"; anchor: { exact: string; startHint?: number } };
+        presentation: { color: string };
+        revision: number;
+      }>;
+    }>("research.annotation.v3.manage", {
+      pageUrl,
+      ownerConvId: "page-ui",
+      request: { action: "list", limit: 50 },
+    });
+  await expect.poll(async () => (await list()).items).toHaveLength(2);
+  const created = (await list()).items;
+  expect(
+    [...created]
+      .sort(
+        (left, right) => (left.target.anchor.startHint ?? 0) - (right.target.anchor.startHint ?? 0),
+      )
+      .map(({ target }) => target.anchor.exact),
+  ).toEqual(["First selected block", "Second selected block"]);
+  const groupId = created[0]?.groupId;
+  expect(groupId).toBeTruthy();
+  expect(created.every((item) => item.groupId === groupId)).toBe(true);
+  await expect(page.locator("mark[data-web-assist-annotation-v3]")).toHaveCount(2);
+
+  await page.reload();
+  const marks = page.locator("mark[data-web-assist-annotation-v3]");
+  await expect(marks).toHaveCount(2);
+  await marks.first().click();
+  const detail = page.getByRole("dialog", { name: "网页标注详情" });
+  await expect(detail).toContainText("First selected block");
+  await expect(detail).toContainText("Second selected block");
+  await detail.getByRole("button", { name: "设为柔绿" }).click();
+  await expect
+    .poll(async () => (await list()).items.map(({ presentation }) => presentation.color))
+    .toEqual(["green", "green"]);
+  expect((await list()).items.map(({ revision }) => revision)).toEqual([2, 2]);
 });
 
 test("retries grouped reading aids in order and continues after one provider failure", async ({

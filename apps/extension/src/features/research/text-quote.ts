@@ -8,7 +8,10 @@ import {
 import { isSensitiveField } from "../../content/redaction";
 
 const CONTEXT_LENGTH = 64;
-const EXCLUDED_TEXT_PARENT = "script, style, noscript, textarea, select, [data-web-assist-root]";
+const MAX_SELECTION_ANNOTATION_CHARS = 32_000;
+const EXCLUDED_TEXT_PARENT =
+  "script, style, noscript, textarea, option, select, svg, [data-web-assist-root]";
+const ANNOTATION_BLOCK_TAGS = new Set(["H1", "H2", "H3", "H4", "H5", "H6", "P", "LI", "TD", "TH"]);
 
 export type TextQuoteMatch =
   | { status: "found"; range: Range; anchor: TextQuoteAnchor }
@@ -31,50 +34,31 @@ function textNodes(root: Node): Text[] {
   return nodes;
 }
 
-function boundaryOffset(
-  nodes: readonly Text[],
-  container: Node,
-  offset: number,
-): number | undefined {
-  // A triple-click or whole-block selection puts the boundary on an Element whose offset is a
-  // child index rather than a character count, so map it by measuring the text before that point
-  // instead of trying to read the index as an offset.
-  if (container.nodeType !== Node.TEXT_NODE) {
-    const ownerDocument = container.ownerDocument;
-    const first = nodes[0];
-    if (!ownerDocument || !first) return undefined;
-    const head = ownerDocument.createRange();
-    try {
-      head.setStart(first, 0);
-      head.setEnd(container, offset);
-    } catch {
-      // The boundary sits before the first tracked text node: nothing precedes it.
-      return 0;
-    }
-    let total = 0;
-    for (const node of nodes) {
-      const span = ownerDocument.createRange();
-      span.setStart(node, 0);
-      span.setEnd(node, node.data.length);
-      const covered =
-        head.compareBoundaryPoints(Range.START_TO_START, span) <= 0 &&
-        head.compareBoundaryPoints(Range.END_TO_END, span) >= 0;
-      if (covered) {
-        total += node.data.length;
-        continue;
-      }
-      // Only the node holding the boundary can be partially preceded; anything later precedes none.
-      if (head.endContainer === node) total += head.endOffset;
-      break;
-    }
-    return total;
-  }
-  let total = 0;
+interface SelectedTextSpan {
+  node: Text;
+  start: number;
+  end: number;
+}
+
+function selectedTextSpans(range: Range, nodes: readonly Text[]): SelectedTextSpan[] {
+  const spans: SelectedTextSpan[] = [];
   for (const node of nodes) {
-    if (node === container) return total + offset;
-    total += node.data.length;
+    if (!range.intersectsNode(node)) continue;
+    const start = node === range.startContainer ? range.startOffset : 0;
+    const end = node === range.endContainer ? range.endOffset : node.data.length;
+    if (end > start) spans.push({ node, start, end });
   }
-  return undefined;
+  return spans;
+}
+
+function textOffsets(nodes: readonly Text[]): { text: string; starts: Map<Text, number> } {
+  let text = "";
+  const starts = new Map<Text, number>();
+  for (const node of nodes) {
+    starts.set(node, text.length);
+    text += node.data;
+  }
+  return { text, starts };
 }
 
 function sensitiveAncestor(node: Node, root: Node): Element | undefined {
@@ -85,6 +69,103 @@ function sensitiveAncestor(node: Node, root: Node): Element | undefined {
     current = current.parentElement;
   }
   return undefined;
+}
+
+function annotationBlockFor(node: Text, root: Node): Element {
+  let current = node.parentElement;
+  while (current && current !== root) {
+    if (ANNOTATION_BLOCK_TAGS.has(current.tagName)) return current;
+    current = current.parentElement;
+  }
+  if (root instanceof Element) return root;
+  const parent = node.parentElement;
+  if (!parent) throw domainError("INVALID_MESSAGE", "Selection is outside the research document");
+  return parent.ownerDocument.body ?? parent;
+}
+
+/** Split a frozen selection into the nearest heading, paragraph, list-item, or table-cell blocks. */
+export function createTextQuoteSegments(
+  range: Range,
+  root: Node = document.body,
+): TextQuoteAnchor[] {
+  if (range.collapsed) throw domainError("INVALID_MESSAGE", "A text quote cannot be empty");
+  const nodes = textNodes(root);
+  if (nodes.length === 0) throw domainError("INVALID_MESSAGE", "A text quote cannot be empty");
+  const { text: fullText, starts: nodeStarts } = textOffsets(nodes);
+  const selectionSpans = selectedTextSpans(range, nodes);
+  const selectedChars = selectionSpans.reduce((total, span) => total + span.end - span.start, 0);
+  if (selectedChars > MAX_SELECTION_ANNOTATION_CHARS) {
+    throw domainError("QUOTA_EXCEEDED", "选中文本超过 32K，未保存标注");
+  }
+
+  const byBlock = new Map<Element, Array<{ node: Text; start: number; end: number }>>();
+  for (const span of selectionSpans) {
+    if (sensitiveAncestor(span.node, root)) {
+      throw domainError("PERMISSION_DENIED", "Sensitive selections cannot enter research tools");
+    }
+    const block = annotationBlockFor(span.node, root);
+    const spans = byBlock.get(block) ?? [];
+    spans.push(span);
+    byBlock.set(block, spans);
+  }
+
+  const anchors: TextQuoteAnchor[] = [];
+  let totalChars = 0;
+  for (const spans of byBlock.values()) {
+    let first = 0;
+    let firstStart = spans[0]?.start ?? 0;
+    while (first < spans.length) {
+      const span = spans[first];
+      if (!span) break;
+      while (firstStart < span.end && /\s/u.test(span.node.data[firstStart] ?? "")) firstStart += 1;
+      if (firstStart < span.end) break;
+      first += 1;
+      firstStart = spans[first]?.start ?? 0;
+    }
+
+    let last = spans.length - 1;
+    let lastEnd = spans[last]?.end ?? 0;
+    while (last >= first) {
+      const span = spans[last];
+      if (!span) break;
+      while (lastEnd > span.start && /\s/u.test(span.node.data[lastEnd - 1] ?? "")) lastEnd -= 1;
+      if (lastEnd > span.start) break;
+      last -= 1;
+      lastEnd = spans[last]?.end ?? 0;
+    }
+    if (first > last) continue;
+
+    const pieces: string[] = [];
+    for (let index = first; index <= last; index += 1) {
+      const span = spans[index];
+      if (!span) continue;
+      const start = index === first ? firstStart : span.start;
+      const end = index === last ? lastEnd : span.end;
+      pieces.push(span.node.data.slice(start, end));
+    }
+    const exact = pieces.join("");
+    if (!exact) continue;
+    totalChars += exact.length;
+    if (totalChars > MAX_SELECTION_ANNOTATION_CHARS) {
+      throw domainError("QUOTA_EXCEEDED", "选中文本超过 32K，未保存标注");
+    }
+    const firstSpan = spans[first];
+    const lastSpan = spans[last];
+    if (!firstSpan || !lastSpan) continue;
+    const start = (nodeStarts.get(firstSpan.node) ?? 0) + firstStart;
+    const end = (nodeStarts.get(lastSpan.node) ?? 0) + lastEnd;
+    anchors.push(
+      TextQuoteAnchorSchema.parse({
+        exact,
+        prefix: fullText.slice(Math.max(0, start - CONTEXT_LENGTH), start),
+        suffix: fullText.slice(end, end + CONTEXT_LENGTH),
+        start,
+        end,
+      }),
+    );
+  }
+  if (anchors.length === 0) throw domainError("INVALID_MESSAGE", "A text quote cannot be empty");
+  return anchors;
 }
 
 function commonSuffix(left: string, right: string): number {
@@ -101,11 +182,22 @@ function commonPrefix(left: string, right: string): number {
   return length;
 }
 
-function pointAt(nodes: readonly Text[], absoluteOffset: number): [Text, number] | undefined {
+function pointAt(
+  nodes: readonly Text[],
+  absoluteOffset: number,
+  preferNextAtBoundary = false,
+): [Text, number] | undefined {
   let consumed = 0;
-  for (const node of nodes) {
+  for (let index = 0; index < nodes.length; index += 1) {
+    const node = nodes[index];
+    if (!node) continue;
     const next = consumed + node.data.length;
-    if (absoluteOffset <= next) return [node, absoluteOffset - consumed];
+    if (absoluteOffset < next) return [node, absoluteOffset - consumed];
+    if (absoluteOffset === next) {
+      const following = nodes[index + 1];
+      if (preferNextAtBoundary && following) return [following, 0];
+      return [node, node.data.length];
+    }
     consumed = next;
   }
   return undefined;
@@ -169,33 +261,38 @@ export function normalizePageKey(input: string): string {
   url.hash = "";
   url.username = "";
   url.password = "";
+  const search = new URLSearchParams(url.search);
+  search.delete("_wa_task");
+  url.search = search.toString() ? `?${search.toString()}` : "";
   return url.href;
 }
 
 export function createTextQuote(range: Range, root: Node = document.body): TextQuoteAnchor {
-  const exact = range.toString();
-  if (!exact) throw domainError("INVALID_MESSAGE", "A text quote cannot be empty");
-  if (
-    sensitiveAncestor(range.startContainer, root) ||
-    sensitiveAncestor(range.endContainer, root) ||
-    textNodes(root).some(
-      (node) => range.intersectsNode(node) && sensitiveAncestor(node, root) !== undefined,
-    )
-  ) {
+  const nodes = textNodes(root);
+  const spans = selectedTextSpans(range, nodes);
+  if (!spans.length) throw domainError("INVALID_MESSAGE", "A text quote cannot be empty");
+  if (spans.some((span) => sensitiveAncestor(span.node, root) !== undefined)) {
     throw domainError("PERMISSION_DENIED", "Sensitive selections cannot enter research tools");
   }
-  const nodes = textNodes(root);
-  const text = nodes.map((node) => node.data).join("");
-  const start = boundaryOffset(nodes, range.startContainer, range.startOffset);
-  if (start === undefined || text.slice(start, start + exact.length) !== exact) {
+  const { text, starts } = textOffsets(nodes);
+  const first = spans[0];
+  const last = spans.at(-1);
+  if (!first || !last) throw domainError("INVALID_MESSAGE", "A text quote cannot be empty");
+  const exact = spans.map((span) => span.node.data.slice(span.start, span.end)).join("");
+  const start = (starts.get(first.node) ?? 0) + first.start;
+  const end = (starts.get(last.node) ?? 0) + last.end;
+  if (!exact || text.slice(start, end) !== exact) {
     throw domainError("INVALID_MESSAGE", "Selection is outside the research document");
+  }
+  if (exact.length > MAX_SELECTION_ANNOTATION_CHARS) {
+    throw domainError("QUOTA_EXCEEDED", "选中文本超过 32K，未保存标注");
   }
   return TextQuoteAnchorSchema.parse({
     exact,
     prefix: text.slice(Math.max(0, start - CONTEXT_LENGTH), start),
-    suffix: text.slice(start + exact.length, start + exact.length + CONTEXT_LENGTH),
+    suffix: text.slice(end, end + CONTEXT_LENGTH),
     start,
-    end: start + exact.length,
+    end,
   });
 }
 
@@ -206,7 +303,7 @@ export function createTextQuoteForText(input: string, root: Node = document.body
   const text = nodes.map((node) => node.data).join("");
   const start = text.indexOf(exact);
   if (start < 0) throw domainError("NOT_FOUND", "The requested page text was not found");
-  const startPoint = pointAt(nodes, start);
+  const startPoint = pointAt(nodes, start, true);
   const endPoint = pointAt(nodes, start + exact.length);
   if (!startPoint || !endPoint) {
     throw domainError("NOT_FOUND", "The requested page text could not be anchored");
@@ -238,7 +335,7 @@ export function resolveTextQuote(
     return score(right) - score(left);
   })[0];
   if (start !== undefined) {
-    const startPoint = pointAt(nodes, start);
+    const startPoint = pointAt(nodes, start, true);
     const endPoint = pointAt(nodes, start + anchor.exact.length);
     if (!startPoint || !endPoint) return undefined;
     const range = (root.ownerDocument ?? document).createRange();
@@ -269,7 +366,7 @@ export function resolveTextQuote(
   const sourceStart = normalized.starts[normalizedStart];
   const sourceEnd = normalized.ends[normalizedStart + exact.length - 1];
   if (sourceStart === undefined || sourceEnd === undefined) return undefined;
-  const startPoint = pointAt(nodes, sourceStart);
+  const startPoint = pointAt(nodes, sourceStart, true);
   const endPoint = pointAt(nodes, sourceEnd);
   if (!startPoint || !endPoint) return undefined;
   const range = (root.ownerDocument ?? document).createRange();
@@ -284,10 +381,10 @@ export function findExactPageAnnotationMatches(
   root: Node = document.body,
 ): PageAnnotationRecord[] {
   const selected = createTextQuote(selection, root);
-  return records.filter((record) => {
+  const segments = createTextQuoteSegments(selection, root);
+  const eligible = records.filter((record) => {
     if (
       record.tombstone ||
-      record.groupId ||
       record.target.kind !== "text" ||
       record.purpose === "translation" ||
       record.purpose === "explanation" ||
@@ -295,29 +392,62 @@ export function findExactPageAnnotationMatches(
     ) {
       return false;
     }
-    const anchor = record.target.anchor;
-    if (anchor.exact !== selected.exact) return false;
-    if (anchor.startHint !== undefined) {
-      const start = anchor.startHint;
-      const end = anchor.endHint ?? start + anchor.exact.length;
-      return start === selected.start && end === selected.end;
+    return true;
+  });
+  const exactMatch = (record: PageAnnotationRecord, anchor: TextQuoteAnchor) => {
+    if (record.target.kind !== "text") return false;
+    const stored = record.target.anchor;
+    if (stored.exact !== anchor.exact) return false;
+    if (stored.startHint !== undefined) {
+      return (
+        stored.startHint === anchor.start &&
+        (stored.endHint ?? stored.startHint + stored.exact.length) === anchor.end
+      );
     }
     const candidate = resolveTextQuote(
       {
-        exact: anchor.exact,
-        prefix: anchor.prefix ?? "",
-        suffix: anchor.suffix ?? "",
+        exact: stored.exact,
+        prefix: stored.prefix ?? "",
+        suffix: stored.suffix ?? "",
         start: 0,
-        end: anchor.exact.length,
+        end: stored.exact.length,
       },
       root,
     );
+    const expected = resolveTextQuote(anchor, root);
     return Boolean(
       candidate &&
-        selection.compareBoundaryPoints(Range.START_TO_START, candidate) === 0 &&
-        selection.compareBoundaryPoints(Range.END_TO_END, candidate) === 0,
+        expected &&
+        expected.compareBoundaryPoints(Range.START_TO_START, candidate) === 0 &&
+        expected.compareBoundaryPoints(Range.END_TO_END, candidate) === 0,
     );
-  });
+  };
+
+  const singles = eligible.filter(
+    (record) => record.groupId === undefined && exactMatch(record, selected),
+  );
+  if (singles.length > 0) return singles;
+  const groups = new Map<string, PageAnnotationRecord[]>();
+  for (const record of eligible) {
+    if (!record.groupId) continue;
+    const group = groups.get(record.groupId) ?? [];
+    group.push(record);
+    groups.set(record.groupId, group);
+  }
+  for (const group of groups.values()) {
+    const ordered = group.toSorted(
+      (left, right) =>
+        (left.target.kind === "text" ? (left.target.anchor.startHint ?? 0) : 0) -
+        (right.target.kind === "text" ? (right.target.anchor.startHint ?? 0) : 0),
+    );
+    const matchesBySegment = segments.map((segment) =>
+      ordered.filter((record) => exactMatch(record, segment)),
+    );
+    if (matchesBySegment.length > 0 && matchesBySegment.every((matches) => matches.length === 1)) {
+      return matchesBySegment.flat();
+    }
+  }
+  return [];
 }
 
 export function resolveTextQuoteMatch(
@@ -336,7 +466,7 @@ export function resolveTextQuoteMatch(
   if ((!hasContext && candidates.length > 1) || (hasContext && tied.length > 1)) {
     return { status: "ambiguous", matches: tied.length > 1 ? tied.length : candidates.length };
   }
-  const startPoint = pointAt(nodes, best.start);
+  const startPoint = pointAt(nodes, best.start, true);
   const endPoint = pointAt(nodes, best.start + exact.length);
   if (!startPoint || !endPoint) return { status: "missing" };
   const ownerDocument = root.ownerDocument ?? document;

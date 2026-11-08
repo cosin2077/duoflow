@@ -14,8 +14,31 @@ import {
 import { z } from "zod";
 
 import { createChromeRpcClient } from "../../platform/messaging/client";
+import { legacyColorOf, requireV3Color } from "./annotations";
 import type { ResearchCompletionInput, ResearchCompletionResult } from "./completion";
 import { streamTranslation } from "./translation-stream";
+
+function legacyPageAnnotation(record: PageAnnotationRecord): AnnotationRecord {
+  if (record.target.kind !== "text") throw new Error("Element annotations are not exposed here");
+  const anchor = record.target.anchor;
+  return AnnotationRecordSchema.parse({
+    id: record.id,
+    pageKey: record.pageKey,
+    anchor: {
+      exact: anchor.exact,
+      prefix: anchor.prefix ?? "",
+      suffix: anchor.suffix ?? "",
+      start: anchor.startHint ?? 0,
+      end: anchor.endHint ?? (anchor.startHint ?? 0) + anchor.exact.length,
+    },
+    color: legacyColorOf(record.presentation.color),
+    ...(record.content?.sections?.length
+      ? { note: record.content.sections.map((section) => section.markdown).join("\n\n") }
+      : {}),
+    createdAt: record.createdAt,
+    updatedAt: record.updatedAt,
+  });
+}
 
 export interface ResearchSource {
   listPageAnnotations(pageUrl: string): Promise<PageAnnotationRecord[]>;
@@ -35,6 +58,10 @@ export interface ResearchSource {
     color: AnnotationColor;
     note?: string;
   }): Promise<AnnotationRecord>;
+  createAnnotationBatch(input: {
+    pageUrl: string;
+    items: Array<{ anchor: TextQuoteAnchor; color: AnnotationColor; note?: string }>;
+  }): Promise<AnnotationRecord[]>;
   updateAnnotation(
     id: AnnotationRecord["id"],
     input: { color?: AnnotationColor; note?: string; expectedRevision?: number },
@@ -128,6 +155,56 @@ export const chromeResearchSource: ResearchSource = {
     return AnnotationRecordSchema.parse(
       await createChromeRpcClient().call("research.annotation.create", input),
     );
+  },
+  async createAnnotationBatch({ pageUrl, items }) {
+    if (items.length === 0) throw new Error("Annotation batch is empty");
+    const requestKey = `page-ui-create-${crypto.randomUUID()}`;
+    const groupId = items.length > 1 ? `ann_group_${crypto.randomUUID()}` : undefined;
+    const changes: PageAnnotationChange[] = items.map((item, index) => ({
+      itemId: `selection_${index + 1}`,
+      op: "create",
+      target: {
+        kind: "text",
+        anchor: {
+          exact: item.anchor.exact,
+          prefix: item.anchor.prefix,
+          suffix: item.anchor.suffix,
+          startHint: item.anchor.start,
+          endHint: item.anchor.end,
+        },
+      },
+      presentation: {
+        style: item.note === undefined ? "highlight" : "note",
+        color: requireV3Color(item.color),
+      },
+      ...(item.note === undefined
+        ? {}
+        : { content: { sections: [{ title: "注释", markdown: item.note }] } }),
+      purpose: item.note === undefined ? "highlight" : "note",
+      ...(groupId === undefined ? {} : { groupId }),
+    }));
+    const result = z
+      .object({
+        saved: z.literal(true),
+        items: z.array(z.object({ after: PageAnnotationRecordSchema.nullable() }).passthrough()),
+      })
+      .passthrough()
+      .parse(
+        await createChromeRpcClient().call("research.annotation.v3.manage", {
+          pageUrl,
+          ownerConvId: "page-ui",
+          request: {
+            action: "apply_batch",
+            requestKey,
+            failureMode: "all_or_nothing",
+            changes,
+          },
+        }),
+      );
+    return result.items.map(({ after }) => {
+      if (!after) throw new Error("Annotation batch did not return a saved record");
+      return legacyPageAnnotation(after);
+    });
   },
   async listResearchAnchors(pageUrl) {
     const result = await createChromeRpcClient().call<unknown[]>("research.anchor.list", {

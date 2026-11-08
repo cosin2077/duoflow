@@ -134,6 +134,7 @@ import { SelectionToolbar } from "../features/research/selection-toolbar";
 import { chromeResearchSource, type ResearchSource } from "../features/research/source";
 import {
   createTextQuote,
+  createTextQuoteSegments,
   findExactPageAnnotationMatches,
   normalizePageKey,
   resolveTextQuote,
@@ -264,6 +265,28 @@ function pageAnnotationForManager(record: PageAnnotationRecord): AnnotationRecor
     createdAt: record.createdAt,
     updatedAt: record.updatedAt,
   };
+}
+
+async function createAnnotationsForSelection(
+  source: ResearchSource,
+  input: {
+    pageUrl: string;
+    range: Range;
+    color: Parameters<ResearchSource["createAnnotation"]>[0]["color"];
+    note?: string;
+  },
+): Promise<AnnotationRecord[]> {
+  const items = createTextQuoteSegments(input.range).map((anchor) => ({
+    anchor,
+    color: input.color,
+    ...(input.note === undefined ? {} : { note: input.note }),
+  }));
+  if (items.length === 1) {
+    const item = items[0];
+    if (!item) throw new Error("Selection annotation is missing");
+    return [await source.createAnnotation({ pageUrl: input.pageUrl, ...item })];
+  }
+  return source.createAnnotationBatch({ pageUrl: input.pageUrl, items });
 }
 
 type QueueActionSource = Pick<
@@ -1415,25 +1438,20 @@ export function PageAgentApp({
   const highlightRange = useCallback(
     (range: Range, existingMarker?: ReturnType<typeof beginSelectionOperationMarker>) => {
       const operationMarker = existingMarker ?? beginSelectionOperationMarker(range, "highlight");
-      try {
-        const anchor = createTextQuote(range);
-        void source
-          .createAnnotation({
-            pageUrl: location.href,
-            anchor,
-            color: shortcuts.highlightColor,
-          })
-          .then((annotation) => {
-            setAnnotations((current) => [...current, annotation]);
-            setSiteAnnotations((current) => [...current, annotation]);
-            pushPageToast("success", "已高亮选中文本");
-          })
-          .catch(() => pushPageToast("error", "高亮失败，请重新选择文本后重试"))
-          .finally(() => operationMarker?.clear());
-      } catch {
-        operationMarker?.clear();
-        pushPageToast("error", "高亮失败，请重新选择文本后重试");
-      }
+      void createAnnotationsForSelection(source, {
+        pageUrl: location.href,
+        range,
+        color: shortcuts.highlightColor,
+      })
+        .then((created) => {
+          setAnnotations((current) => [...current, ...created]);
+          setSiteAnnotations((current) => [...current, ...created]);
+          pushPageToast("success", "已高亮选中文本");
+        })
+        .catch((error: unknown) =>
+          pushPageToast("error", visibleError(error, "高亮失败，请重新选择文本后重试")),
+        )
+        .finally(() => operationMarker?.clear());
     },
     [pushPageToast, shortcuts.highlightColor, source],
   );
@@ -5031,17 +5049,15 @@ export function PageAgentApp({
             setEditingAnnotationSelection(undefined);
           }}
           onSave={({ color, note }) => {
-            const anchor = createTextQuote(editingAnnotationSelection.range);
-            return source
-              .createAnnotation({
-                pageUrl: location.href,
-                anchor,
-                color,
-                ...(note === undefined ? {} : { note }),
-              })
-              .then((annotation) => {
-                setAnnotations((current) => [...current, annotation]);
-                setSiteAnnotations((current) => [...current, annotation]);
+            return createAnnotationsForSelection(source, {
+              pageUrl: location.href,
+              range: editingAnnotationSelection.range,
+              color,
+              ...(note === undefined ? {} : { note }),
+            })
+              .then((created) => {
+                setAnnotations((current) => [...current, ...created]);
+                setSiteAnnotations((current) => [...current, ...created]);
                 annotationOperationMarker.current?.clear();
                 annotationOperationMarker.current = undefined;
                 setEditingAnnotation(false);
