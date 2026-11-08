@@ -1,10 +1,14 @@
 import { expect, test } from "./fixtures/extension";
+import { regionAcceptanceBackend, reserveRegionAcceptanceRunner } from "./fixtures/region-runner";
 
 test("sets and clears the persisted conversation model without sending slash commands to the provider", async ({
   extension,
   providerServer,
 }) => {
+  const check = await reserveRegionAcceptanceRunner(extension, regionAcceptanceBackend());
+  await check();
   await extension.configureProvider(providerServer.primaryUrl);
+  await check();
   providerServer.agentResponder = ({ prompt }) =>
     prompt.startsWith("MODEL_") ? { content: `done ${prompt}` } : undefined;
   const page = extension.page;
@@ -14,10 +18,12 @@ test("sets and clears the persisted conversation model without sending slash com
       .find((body) => body.messages?.some((message) => message.content === prompt));
   try {
     await page.getByRole("button", { name: "打开 Web Assist" }).click();
+    await check();
     const input = page.getByRole("combobox", { name: "给 Agent 的指令" });
     const submit = async (text: string) => {
       await input.fill(text);
       await page.getByRole("button", { name: "发送指令" }).click();
+      await check();
     };
     await submit("MODEL_FIRST");
     await expect(page.getByText("done MODEL_FIRST", { exact: true })).toBeVisible();
