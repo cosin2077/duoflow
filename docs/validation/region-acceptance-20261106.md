@@ -4,9 +4,9 @@
 
 ## 真实进度和完成标准
 
-本轮开始重新读取机器账本：39 文件、92 区域、82,351 行；Client **43 unreviewed + 10 mapped = 53 未完成**，console-capture 已为 native-upgrade-verified；Server 35 source-verified + 2 native-upgrade-verified + 1 unreviewed（server-module-branding-logo）。机器门禁总计54未完成；53是Client口径。此后 magnet-search、verification-tools、result-timeout、metadata-bootstrap、constants-shared-state、trajectory-recorder、multi-session-runtime、config-storage、drive-backup、long-running-state-tools、dom-snapshot、page-events、selection-context、network-dom-observer、dom-edit-helpers、structured-ui、builtin-tools、tool-execution-boundary、server-tools、tool-registry、screenshot-engine、screenshot-recognition、attachments、iframe-renderer、annotations、conversation-anchors、selection-toolbar、mouse-activity、annotation-toolbar、translation、inline-agent与llm-client均已收口。当前Client剩余15 unreviewed + 6 mapped = 21，机器门禁剩余22（含1个Server Logo）。
+本轮开始重新读取机器账本：39 文件、92 区域、82,351 行；Client **43 unreviewed + 10 mapped = 53 未完成**，console-capture 已为 native-upgrade-verified；Server 34 source-verified + 3 native-upgrade-verified + 1 unreviewed（server-module-branding-logo）。机器门禁总计54未完成；53是Client口径。此后 magnet-search、verification-tools、result-timeout、metadata-bootstrap、constants-shared-state、trajectory-recorder、multi-session-runtime、config-storage、drive-backup、long-running-state-tools、dom-snapshot、page-events、selection-context、network-dom-observer、dom-edit-helpers、structured-ui、builtin-tools、tool-execution-boundary、server-tools、tool-registry、screenshot-engine、screenshot-recognition、attachments、iframe-renderer、annotations、conversation-anchors、selection-toolbar、mouse-activity、annotation-toolbar、translation、inline-agent、llm-client与agent-subagents均已收口。当前Client剩余14 unreviewed + 6 mapped = 20，机器门禁剩余21（含1个Server Logo）。
 
-result-timeout、config-storage、drive-backup、long-running-state-tools、dom-snapshot、page-events、selection-context、network-dom-observer、dom-edit-helpers、structured-ui与builtin-tools均已按固定源码块、分支行为、正常/失败/取消及适用恢复、浏览器fixture E2E、差异记录及独立复核完成整区验收。Worker重载恢复按各区需要单独记录。selection-context终审确认无P0-P2并支持native-upgrade-verified，4项P3边界已登记；network-dom-observer终审确认无剩余P0-P2，三项P3修复均有回归断言；dom-edit-helpers独立Claude/aigate终审确认无P0-P2并支持native-upgrade-verified，2项MemoryService.update低风险P3及哈希提取口径说明已记入账本；structured-ui第二轮Claude/aigate独立复核确认ask_agent P1关闭、无剩余P0-P2，四项P3观察已登记；builtin-tools Claude/aigate终审确认Cookie P1关闭且无剩余P0-P2，3项P3投影/事务测试差异已登记。tool-execution-boundary第一、二轮复核指出的两项P3和一项P2均已修复；第三轮指出的预算失败分支测试缺口与7项alignment状态偏差也已补齐。第四轮Claude/aigate终审确认修复、断言与账本状态一致，未发现新问题。screenshot-engine映射覆盖全部31个绑定，视觉解释失败与自有UI入镜两项P2均已修复，并通过定向测试和dev MV3截图复验。screenshot-recognition覆盖全部21个绑定；重复截图快捷键的host隐藏竞态已修复，选区动作重入与Escape传播也已固定。attachments覆盖全部40个绑定；上传RPC现接受30 MiB文件，文本投影明确说明截断/未发送，production MV3 E2E验证30 MiB附件上传、刷新与下载SHA-256。当前仍有21个待完成Client区域，其中15个unreviewed、6个mapped。
+result-timeout、config-storage、drive-backup、long-running-state-tools、dom-snapshot、page-events、selection-context、network-dom-observer、dom-edit-helpers、structured-ui与builtin-tools均已按固定源码块、分支行为、正常/失败/取消及适用恢复、浏览器fixture E2E、差异记录及独立复核完成整区验收。Worker重载恢复按各区需要单独记录。selection-context终审确认无P0-P2并支持native-upgrade-verified，4项P3边界已登记；network-dom-observer终审确认无剩余P0-P2，三项P3修复均有回归断言；dom-edit-helpers独立Claude/aigate终审确认无P0-P2并支持native-upgrade-verified，2项MemoryService.update低风险P3及哈希提取口径说明已记入账本；structured-ui第二轮Claude/aigate独立复核确认ask_agent P1关闭、无剩余P0-P2，四项P3观察已登记；builtin-tools Claude/aigate终审确认Cookie P1关闭且无剩余P0-P2，3项P3投影/事务测试差异已登记。tool-execution-boundary第一、二轮复核指出的两项P3和一项P2均已修复；第三轮指出的预算失败分支测试缺口与7项alignment状态偏差也已补齐。第四轮Claude/aigate终审确认修复、断言与账本状态一致，未发现新问题。screenshot-engine映射覆盖全部31个绑定，视觉解释失败与自有UI入镜两项P2均已修复，并通过定向测试和dev MV3截图复验。screenshot-recognition覆盖全部21个绑定；重复截图快捷键的host隐藏竞态已修复，选区动作重入与Escape传播也已固定。attachments覆盖全部40个绑定；上传RPC现接受30 MiB文件，文本投影明确说明截断/未发送，production MV3 E2E验证30 MiB附件上传、刷新与下载SHA-256。当前仍有20个待完成Client区域，其中14个unreviewed、6个mapped。
 
 完成一个区域必须满足：固定源码整块和hash、全部可执行符号/分支对应、正常/失败/取消与恢复的实际断言、适用的当前浏览器证据、原生差异及外部条件明确，并经独立复核。只有文件路径或测试数量不算验收。一个源码块可能含不同业务，例如 mouse-activity 的后半块实际上是选区浮条恢复；不能按标题遗漏。
 
@@ -548,7 +548,23 @@ P3差异均非阻断：当选区没有有效Range且无AnchorRect时，上游将
 
 所有网络场景使用本地Provider fixture，未调用真实模型、Google账号或公网服务；测试profile、Chromium与本地dev server均已退出。六项P3为协议支持、schema清洗、工具数上限、请求槽位实现、底层重试默认契约和首个有效流事件后的首输出计时差异，不构成当前仓库路径上的P0–P2行为缺陷。
 
-当前Client账本：15 unreviewed、6 mapped、33 native-upgrade-verified，共54个区域；其中21个待验收Client区域仍未完成。Server另有1个unreviewed Logo，机器门禁剩余22。其他Client区域按下方队列顺序继续。本表保留原清单中的已完成行以供追溯，不从范围清单中删除已收口项目。
+### agent-subagents 区域行为验收（2026-11-08）
+
+固定上游 `7ad6548e6678b47423d71118936c59d99dd37b89` 的 `47609..50525`，2,917行，SHA-256=`ab8e5566186546f4681f5d8f5dba7f63d99a854a9ade1c654cc5fd87d8816a74`。按源码顺序登记63个顶层绑定，覆盖子代理运行、共享上下文投影、token预算、历史压缩/摘要重试、租约与deadline、手动压缩命令及任务用量。
+
+原生 `createSubAgentRunner` 通过MV3 background接线，使用独立模型会话和只读工具策略；授权的页面 `resourceRefs` 会预校验并持有租约，`allowedFileRefs` 在每次FileSystem stat/read执行时检查，子任务checkpoint写入Dexie。父取消和子任务期限合并成一个execution signal，并传入Provider及每次工具的 `ToolExecutionContext`；挂起Provider/工具均可中止，随后写入cancelled终态并释放页面资源租约。Worker中断也会补齐未完成工具回执。Agent请求按模型窗口预算投影近期历史并保护最新用户消息；摘要压缩通过conversation lease与revision CAS提交，失败保留原历史。任务级token与turn计数持久化。`SubRunScheduler` 是未接入生产路径的额外原语；本地以单次逻辑压缩、消息内联摘要和Canonical消息模型实现会话，不复制上游三轮压缩流程或独立summary容器，这些属于架构差异。
+
+当前无P0–P2，保留8项P3：子代理结果超过200,000字符时，上游额外写入artifact并返回artifactRef，本地父任务只收到截断摘要，但完整子任务消息仍在本地归档；本地静态工具清单可见 `get_page_html`，执行层仍拒绝未授权整页读取；`allowedFileRefs` schema上限为32而上游为8；父模型收到纯文本摘要/状态后缀而非结构化usage与artifactRefs；空结果本地失败关闭、上游返回占位成功；非法timeout参数本地schema拒绝、上游回退默认值；用户原文附录由上游尾部标题改为原生摘要的编号章节；粗略token估算的CJK字符范围及tool-call长度算法不同。
+
+| 检查 | 结果 |
+| --- | --- |
+| 定向行为测试 | 此前28个测试文件715/715通过；本轮重跑 `sub-agent.test.ts` 11/11，覆盖父取消、Provider与工具期限中止、cancelled终态和资源租约释放 |
+| 类型与lint | Extension、agent-core、contracts typecheck通过；本轮改动测试文件Biome通过，`git diff --check`通过 |
+| 当前dev MV3 E2E | `agent-workflows.spec.ts` 隔离Playwright临时profile、本地Provider/page fixture，2/2：子代理拒绝读取整页HTML并将明确拒绝结论返回父任务；Page Agent `/super-compact` 后reload，摘要卡仍可展开并显示程序附加的用户消息章节和两条原文 |
+
+Paseo Claude 独立映射确认固定块hash、63个绑定、只读子代理/上下文/压缩/用量路径及上述差异；最终复核发现期限signal最初未传入工具，本轮将合并signal传到 `ToolExecutionContext` 并新增挂起工具取消回归后关闭该P2。补丁后的独立只读终审确认无新增P0–P2或实质P3；该审查未运行测试或浏览器，运行证据由本轮主线程取得。子代理长结果的差异仅是父模型缺少上游artifactRef，不代表归档中的运行消息丢失。
+
+当前Client账本：14 unreviewed、6 mapped、34 native-upgrade-verified，共54个区域；其中20个待验收Client区域仍未完成。Server另有1个unreviewed Logo，机器门禁剩余21。其他Client区域按下方队列顺序继续。本表保留原清单中的已完成行以供追溯，不从范围清单中删除已收口项目。
 
 ## 后续队列（完整53个Client区域，无遗漏）
 
@@ -573,7 +589,7 @@ P3差异均非阻断：当选区没有有效Range且无AnchorRect时，上游将
 | C 运行与持久状态 | `long-running-state-tools` | native-upgrade-verified | 10976–17675 | 218个声明完整映射；变量边界/LRU/TTL、并发CAS、跨页恢复、标注与活动Run Worker重启证据见上文 |
 | C 运行与持久状态 | `tool-execution-boundary` | native-upgrade-verified | 34631–37305 | 69个声明完整映射；研究模式/授权fail-closed、敏感参数恢复、结果fileRef预算和uncertain副作用恢复已验收；差异见本区验收段 |
 | C 运行与持久状态 | `tool-registry` | native-upgrade-verified | 37816–38582 | 54个声明完整映射；注册冲突、Apps审批/回收/取消、发现授权事务回滚、子代理资源边界和open_tab等待回执均有定向断言；差异见tool-registry验收段 |
-| C 运行与持久状态 | `agent-subagents` | unreviewed | 47609–50525 | 完整符号映射；并发、取消、Worker重启、持久化失败与不重放写入 |
+| C 运行与持久状态 | `agent-subagents` | native-upgrade-verified | 47609–50525 | 63个绑定完整映射；只读子代理、页面租约/checkpoint、历史投影、压缩CAS与用量路径有定向单测；dev MV3覆盖子代理拒绝整页HTML与Page Agent摘要reload恢复；8项P3见验收段 |
 | C 运行与持久状态 | `auto-steering` | unreviewed | 50645–51267 | 完整符号映射；并发、取消、Worker重启、持久化失败与不重放写入 |
 | C 运行与持久状态 | `reasoning-bank` | unreviewed | 51268–53642 | 完整符号映射；并发、取消、Worker重启、持久化失败与不重放写入 |
 | C 运行与持久状态 | `lifecycle-hooks` | unreviewed | 70060–74826 | 完整符号映射；并发、取消、Worker重启、持久化失败与不重放写入 |
@@ -622,4 +638,4 @@ Paseo Antigravity / Gemini 3.8 Flash High（agent `3ddd4420-6118-40bd-9343-eaf23
 
 Paseo Antigravity / Gemini 3.8 Flash High（agent `9ae493fe-9f0d-4995-94a4-2578d76f49cc`）只读映射multi-session-runtime固定源码与测试，未写文件、跑测试或操作浏览器。它指出目标页面重新打开和过期调度claim缺少恢复断言，主线程已补上；并列出事件监听超时与任务中心组合等边界。Paseo Grok / Grok 4.7（agent `b4ace5b0-03ec-43f4-8426-acf0df2e7c19`，默认模型）随后以`e01aa7ec`为基点只读复核最终8文件增量和固定上游块，未运行测试、浏览器或网络，结论建议`native-upgrade-verified`且无阻塞。其非阻塞核对说明：monitor单测用闭包模拟document身份、实际URL重定位由dev E2E覆盖；claim过期测试不覆盖同进程续租loop、已有claim-renewal测试覆盖该路径；`runtime.task.changed`诊断emit另行catch错误，不阻塞control flow。账本列27条testPaths（含2个E2E），本轮统计的25个文件、523项为单测口径。
 
-源码范围和测试入口见 [机器账本](../upstream-source-ledger.json)。严格完整性检查仍应失败，当前剩余15个Client unreviewed、6个Client mapped及1个Server Logo；未修改门禁定义。Server Logo未完成单独保留，不混入Client队列。
+源码范围和测试入口见 [机器账本](../upstream-source-ledger.json)。严格完整性检查仍应失败，当前剩余14个Client unreviewed、6个Client mapped及1个Server Logo；未修改门禁定义。Server Logo未完成单独保留，不混入Client队列。

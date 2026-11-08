@@ -93,6 +93,124 @@ test("executes a page tool through the real provider and injected UI", async ({
   await expect.poll(() => extension.runStatuses()).toContain("completed");
 });
 
+test("runs an isolated read-only sub-agent and returns its finding to the parent", async ({
+  extension,
+  providerServer,
+}) => {
+  const check = await reserve(extension);
+  await check();
+  let childDeniedFullHtml = false;
+  let childPromptSeen = false;
+  let parentSawChildSummary = false;
+  providerServer.agentResponder = ({ prompt, messages }) => {
+    if (prompt === "SUB_AGENT_E2E") {
+      const toolResult = [...messages].reverse().find(({ role }) => role === "tool");
+      if (!toolResult) {
+        return {
+          name: "spawn_sub_agent",
+          args: { task: "SUB_AGENT_CHILD_E2E", max_rounds: 2, timeout_sec: 30 },
+        };
+      }
+      parentSawChildSummary = JSON.stringify(toolResult.content).includes(
+        "只读子代理拒绝了整页HTML请求",
+      );
+      return {
+        content: parentSawChildSummary ? "主任务已收到只读子任务摘要" : "主任务未收到子任务摘要",
+      };
+    }
+    if (prompt.includes("SUB_AGENT_CHILD_E2E")) {
+      childPromptSeen = true;
+      const toolResult = [...messages].reverse().find(({ role }) => role === "tool");
+      if (!toolResult) return { name: "get_page_html", args: {} };
+      const denial = JSON.stringify(toolResult.content);
+      childDeniedFullHtml = denial.includes("只读子代理不能读取整页 HTML");
+      return {
+        content: childDeniedFullHtml
+          ? "只读子代理拒绝了整页HTML请求"
+          : "子代理未收到完整页面HTML拒绝回执",
+      };
+    }
+    return undefined;
+  };
+
+  await extension.page.goto(`${providerServer.primaryUrl}/basic`);
+  await openAgent(extension.page);
+  await send(extension.page, "SUB_AGENT_E2E");
+
+  await expect(
+    extension.page.getByText("主任务已收到只读子任务摘要", { exact: true }),
+  ).toBeVisible();
+  await expect.poll(() => extension.runStatuses()).toContain("completed");
+  expect(providerServer.requestCount("SUB_AGENT_E2E")).toBe(2);
+  expect(providerServer.requestCount("SUB_AGENT_CHILD_E2E")).toBe(2);
+  expect(childPromptSeen).toBe(true);
+  expect(childDeniedFullHtml).toBe(true);
+  expect(parentSawChildSummary).toBe(true);
+
+  const childRequest = providerServer.modelRequestBodies
+    .map(
+      ({ body }) =>
+        body as {
+          messages?: Array<{ role?: string; content?: unknown }>;
+          tools?: Array<{ function?: { name?: string } }>;
+        },
+    )
+    .find(({ messages }) =>
+      messages?.some(({ role, content }) => role === "user" && content === "SUB_AGENT_CHILD_E2E"),
+    );
+  const childToolNames = childRequest?.tools?.map(({ function: tool }) => tool?.name) ?? [];
+  expect(childToolNames).toContain("get_page_html");
+  expect(childToolNames).not.toContain("click_element");
+});
+
+test("compacts page Agent history and shows the persisted summary", async ({
+  extension,
+  providerServer,
+}) => {
+  const check = await reserve(extension);
+  await check();
+  const summary = [
+    "1. 用户的最终目标与偏好：检查页面并核对表单校验。",
+    "2. 关键技术概念与使用的工具：浏览器表单。",
+    "3. 涉及的页面与操作：已检查当前页面。",
+    "4. 错误与修复：无。",
+    "5. 已解决的问题与进行中的排查：页面分析完成。",
+    "6. 所有用户消息：系统会单独附加原始文本。",
+    "7. 待办任务：继续核对校验。",
+    "8. 当前工作：等待确认。",
+    "9. 可选的下一步：完成验证。",
+  ].join("\n");
+  let summaryCalls = 0;
+  providerServer.agentResponder = ({ messages }) => {
+    if (String(messages[0]?.content).startsWith("你是对话摘要助手")) {
+      summaryCalls += 1;
+      return { content: summary };
+    }
+    return { content: `页面分析完成。${"已核对表单字段及校验流程。".repeat(180)}` };
+  };
+
+  await extension.page.goto(`${providerServer.primaryUrl}/basic`);
+  await openAgent(extension.page);
+  await send(extension.page, "先检查页面字段");
+  await expect(extension.page.getByText("页面分析完成。", { exact: false })).toBeVisible();
+  await expect.poll(() => extension.runStatuses()).toContain("completed");
+  await send(extension.page, "再检查表单校验");
+  await expect.poll(() => providerServer.requestCount("再检查表单校验")).toBe(1);
+  await expect.poll(() => extension.runStatuses()).toContain("completed");
+
+  await send(extension.page, "/super-compact");
+  await expect.poll(() => summaryCalls).toBeGreaterThan(0);
+  await extension.page.reload();
+  await openAgent(extension.page);
+  const summaryCard = extension.page.locator(".wa-context-summary-card");
+  await expect(summaryCard).toBeVisible();
+  await summaryCard.locator("summary").click();
+  await summaryCard.getByRole("button", { name: /展开全部/u }).click();
+  await expect(summaryCard).toContainText("所有用户消息");
+  await expect(summaryCard).toContainText("先检查页面字段");
+  await expect(summaryCard).toContainText("再检查表单校验");
+});
+
 test("forks a conversation with its referenced FileSystem file and reads the copied file", async ({
   extension,
   providerServer,

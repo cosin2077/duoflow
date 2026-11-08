@@ -4,13 +4,13 @@
 
 本轮将首屏模板、面板透明度、Mini HUD 位置及展开状态、未知模型上下文默认值、主 Agent 自动执行授权、输入事件隔离、空会话复用、会话标题兜底对齐到 0.83.0。首轮响应后可并行命名，工具仍运行时也能发布标题；标题提交不覆盖用户手动命名，停止后不接受迟到结果。页面内 Ctrl/Cmd 编辑组合键与粘贴不会进入宿主页监听，文件粘贴仍走附件流程；显式新建会话会复用同标签页真正为空的草稿。标注悬停关闭延迟及详情卡动效已更新。原生页面和侧栏仍共享扩展自己的会话、权限和存储机制，扩展专有能力继续遵守原有权限边界。
 
-差分验证包括定向自动化测试，以及在隔离 Chromium 中加载扩展实测模板、透明度、Mini HUD 的保存、刷新、跨标签同步与拖动，并按真实键盘事件确认宿主页收不到面板内 Ctrl/Cmd+字符编辑快捷键。空会话复用由工作流测试覆盖可复用与草稿非空两种分支。可复验入口为 `apps/extension/e2e/alignment-0830.spec.ts`；这些验证不覆盖所有上游功能。按当前源码账本，92 个区域中Client 15 unreviewed + 6 mapped = **21个未完成**，Server Logo另有1个未完成，总计22。仍需逐区行为、异常恢复及必要的真实浏览器验收。账本的完整源码覆盖只表示已建立索引，并不表示所有行为已对齐。2026-11-06首批及[续批](validation/region-acceptance-continuation-20261106.md)已分别完成4区完整复核与磁力搜索区；structured-ui和builtin-tools的dev MV3 E2E均通过 `pnpm dev` 加载各自worktree的 `.output/chrome-mv3-dev`。tool-execution-boundary和server-tools的production MV3 E2E均从固定构建目录通过；tool-registry、screenshot-engine、screenshot-recognition、attachments和iframe-renderer的MV3回归及annotations的定向单测/MV3回归已完成；conversation-anchors的定向行为测试和typecheck通过，未运行E2E；selection-toolbar已完成当前dev MV3窄屏遮罩回归；mouse-activity已完成鼠标轨迹与选区滚动定位验收；annotation-toolbar已完成 hover 操作条状态与删除恢复验收；translation已完成翻译、解释取消、失败/保存恢复及dev MV3验收；inline-agent已完成Inline卡片、Mini HUD与运行恢复验收；llm-client已完成Provider流、重试、失败与取消验收。剩余21个Client区域依序继续。
+差分验证包括定向自动化测试，以及在隔离 Chromium 中加载扩展实测模板、透明度、Mini HUD 的保存、刷新、跨标签同步与拖动，并按真实键盘事件确认宿主页收不到面板内 Ctrl/Cmd+字符编辑快捷键。空会话复用由工作流测试覆盖可复用与草稿非空两种分支。可复验入口为 `apps/extension/e2e/alignment-0830.spec.ts`；这些验证不覆盖所有上游功能。按当前源码账本，92 个区域中Client 14 unreviewed + 6 mapped = **20个未完成**，Server Logo另有1个未完成，总计21。仍需逐区行为、异常恢复及必要的真实浏览器验收。账本的完整源码覆盖只表示已建立索引，并不表示所有行为已对齐。2026-11-06首批及[续批](validation/region-acceptance-continuation-20261106.md)已分别完成4区完整复核与磁力搜索区；structured-ui和builtin-tools的dev MV3 E2E均通过 `pnpm dev` 加载各自worktree的 `.output/chrome-mv3-dev`。tool-execution-boundary和server-tools的production MV3 E2E均从固定构建目录通过；tool-registry、screenshot-engine、screenshot-recognition、attachments和iframe-renderer的MV3回归及annotations的定向单测/MV3回归已完成；conversation-anchors的定向行为测试和typecheck通过，未运行E2E；selection-toolbar已完成当前dev MV3窄屏遮罩回归；mouse-activity已完成鼠标轨迹与选区滚动定位验收；annotation-toolbar已完成 hover 操作条状态与删除恢复验收；translation已完成翻译、解释取消、失败/保存恢复及dev MV3验收；inline-agent已完成Inline卡片、Mini HUD与运行恢复验收；llm-client已完成Provider流、重试、失败与取消验收；agent-subagents已完成子代理隔离、上下文投影、压缩和用量验收。剩余20个Client区域依序继续。
 
 以下原有清单和历史验证记录最初基于 **515c4a42649967f8593019dbb00a8869ed46a34e（Client 0.81.0 / Server 0.23.0）**，其对应的环境、截图与验证结果均保留为历史证据，不代表当前 0.83.0 全量验收。
 
 ## 功能对齐总览（实现优先）
 
-这里回答“功能有没有、哪里仍缺实现”；下方源码账本回答“有没有完成整区验收”。**21个Client区域和1个Server区域待完整验收，不等于22个功能未实现。** 当前74个上游工具（71个直接defineTool，另3个为ask_user/render_ui/run_js）均有对应注册/配置入口，模型、页面Agent、会话、脚本、文件、备份、Apps、Server及Companion主体已实现；工具集合会按权限与组件配置裁剪。存在入口不代表所有参数和输出分支已对齐。
+这里回答“功能有没有、哪里仍缺实现”；下方源码账本回答“有没有完成整区验收”。**20个Client区域和1个Server区域待完整验收，不等于21个功能未实现。** 当前74个上游工具（71个直接defineTool，另3个为ask_user/render_ui/run_js）均有对应注册/配置入口，模型、页面Agent、会话、脚本、文件、备份、Apps、Server及Companion主体已实现；工具集合会按权限与组件配置裁剪。存在入口不代表所有参数和输出分支已对齐。
 
 ### 全部上游工具
 
@@ -147,8 +147,8 @@
 | Client源码 | SHA256 `da60515d176048ce2b1056a8282c175ce43dc7a8927b01473862aea21103e311` |
 | 实际工具合同 | 74项；SHA256 `9e303582eb45908e32c3993ac5b972344594d701cb0328e55a0218d94055f099` |
 | 上游行为文件 | 79文件；SHA256 `882285ecd0ff4669984811d54919180bd2059882ce3c34a7eaef30af6eedeed6`；不是已全部双运行时验收 |
-| Server源码 | 38文件；SHA256 `ec71c0c71738b53138378356c08d4717f030be508047465bad15f71e977fed25`；源码账本35source/2native/1unreviewed，不代表全部运行验收 |
-| 源码账本 | 39文件、92区域、82,351行；Client20unreviewed/6mapped/28native；Server34source/3native/1unreviewed（Logo） |
+| Server源码 | 38文件；SHA256 `ec71c0c71738b53138378356c08d4717f030be508047465bad15f71e977fed25`；源码账本34source/3native/1unreviewed，不代表全部运行验收 |
+| 源码账本 | 39文件、92区域、82,351行；Client14unreviewed/6mapped/34native；Server34source/3native/1unreviewed（Logo） |
 | 历史Oracle | 原0.77.1网络/console/Archive比较显式固定c2c8c47；默认Oracle固定0.83.0的7ad6548，历史0.79.12单独固定b84e93b；历史通过不继承到新源码 |
 
 机器细节见[source ledger](upstream-source-ledger.json)与[surface index](upstream-surface-index.json)。人工清单保留本地入口供复核，变动区域不继承旧完成状态；mapped仅证明源码/路径映射。全面完成必须每区包含可观察行为、失败恢复及适用视觉证据。
@@ -198,7 +198,7 @@ Shadow DOM和原生document_start注入；不可变fileRef历史；研究锚点�
 | `translation` | native-upgrade-verified | [PageAgentApp.tsx](../apps/extension/src/app/PageAgentApp.tsx)、[completion.ts](../apps/extension/src/features/research/completion.ts)、[translation-stream.ts](../apps/extension/src/features/research/translation-stream.ts)、[inline-agent.tsx](../apps/extension/src/features/research/inline-agent.tsx) | 翻译/释义流、Hold-to-Explain取消、锚点保存恢复及ClipLibrary投影均有直接断言；dev MV3翻译、取消、分组重试3/3；删除入口与待定UI形态差异见验收记录 |
 | `inline-agent` | native-upgrade-verified | [PageAgentApp.tsx](../apps/extension/src/app/PageAgentApp.tsx)、[inline-agent.tsx](../apps/extension/src/features/research/inline-agent.tsx)、[MiniHud.tsx](../apps/extension/src/features/mini-hud/MiniHud.tsx)、[geometry.ts](../apps/extension/src/features/mini-hud/geometry.ts)、[MessageList.tsx](../apps/extension/src/features/chat/MessageList.tsx) | 62个上游绑定覆盖Inline卡片、Mini HUD、队列/Steering、停止与恢复；9个定向测试文件397/397，当前dev MV3交互16/16；异常兜底定位与Mini HUD投影优化差异见验收记录 |
 | `llm-client` | native-upgrade-verified | [openai-compatible.ts](../packages/agent-core/src/providers/openai-compatible.ts)、[anthropic.ts](../packages/agent-core/src/providers/anthropic.ts)、[gemini.ts](../packages/agent-core/src/providers/gemini.ts)、[run-agent.ts](../packages/agent-core/src/agent/run-agent.ts)、[model-processing.ts](../apps/extension/src/features/agent/model-processing.ts)、[model-capabilities.ts](../apps/extension/src/features/agent/model-capabilities.ts)、[providers.ts](../apps/extension/src/features/agent/providers.ts)、[recorder.ts](../apps/extension/src/features/trajectory/recorder.ts)、[response.ts](../apps/extension/src/features/trajectory/response.ts) | 35个绑定完整映射；25个定向测试文件456/456、三个包typecheck通过；dev MV3 Provider流E2E 15/15；6项P3架构与契约差异见验收记录 |
-| `agent-subagents` | unreviewed | [sub-agents.ts](../packages/agent-core/src/agent/sub-agents.ts)、[sub-agent.ts](../apps/extension/src/features/agent/sub-agent.ts) | 完整行为/恢复/适用视觉 |
+| `agent-subagents` | native-upgrade-verified | [background.ts](../apps/extension/entrypoints/background.ts)、[sub-agent.ts](../apps/extension/src/features/agent/sub-agent.ts)、[research-tools.ts](../apps/extension/src/features/agent/research-tools.ts)、[context.ts](../packages/agent-core/src/agent/context.ts)、[workflow.ts](../apps/extension/src/features/agent/workflow.ts) | 63个绑定映射到只读子代理、页面资源租约/checkpoint、历史投影与压缩；文件引用在stat/read时授权；父取消/期限中止Provider和工具并释放页面租约，Page Agent摘要reload后仍可见；8项P3见验收记录 |
 | `usage` | mapped | [workflow.ts](../apps/extension/src/features/agent/workflow.ts)、[usage-counters.ts](../apps/extension/src/features/agent/usage-counters.ts) | 完整行为/恢复/适用视觉 |
 | `auto-steering` | unreviewed | [auto-steering-context.ts](../apps/extension/src/features/agent/auto-steering-context.ts)、[workflow.ts](../apps/extension/src/features/agent/workflow.ts) | 完整行为/恢复/适用视觉 |
 | `reasoning-bank` | unreviewed | [failure-reflection.ts](../apps/extension/src/features/agent/failure-reflection.ts)、[memory.ts](../apps/extension/src/features/research/memory.ts) | 完整行为/恢复/适用视觉 |
