@@ -4,7 +4,7 @@
 
 ## 真实进度和完成标准
 
-本轮开始重新读取机器账本：39 文件、92 区域、82,351 行；Client **43 unreviewed + 10 mapped = 53 未完成**，console-capture 已为 native-upgrade-verified；Server 35 source-verified + 2 native-upgrade-verified + 1 unreviewed（server-module-branding-logo）。机器门禁总计54未完成；53是Client口径。此后 magnet-search、verification-tools、result-timeout、metadata-bootstrap、constants-shared-state、trajectory-recorder、multi-session-runtime、config-storage、drive-backup、long-running-state-tools、dom-snapshot、page-events、selection-context、network-dom-observer、dom-edit-helpers、structured-ui、builtin-tools、tool-execution-boundary、server-tools、tool-registry、screenshot-engine、screenshot-recognition、attachments、iframe-renderer与annotations均已收口。当前Client剩余21 unreviewed + 7 mapped = 28，机器门禁剩余29（含1个Server Logo）。
+本轮开始重新读取机器账本：39 文件、92 区域、82,351 行；Client **43 unreviewed + 10 mapped = 53 未完成**，console-capture 已为 native-upgrade-verified；Server 35 source-verified + 2 native-upgrade-verified + 1 unreviewed（server-module-branding-logo）。机器门禁总计54未完成；53是Client口径。此后 magnet-search、verification-tools、result-timeout、metadata-bootstrap、constants-shared-state、trajectory-recorder、multi-session-runtime、config-storage、drive-backup、long-running-state-tools、dom-snapshot、page-events、selection-context、network-dom-observer、dom-edit-helpers、structured-ui、builtin-tools、tool-execution-boundary、server-tools、tool-registry、screenshot-engine、screenshot-recognition、attachments、iframe-renderer、annotations与conversation-anchors均已收口。当前Client剩余20 unreviewed + 7 mapped = 27，机器门禁剩余28（含1个Server Logo）。
 
 result-timeout、config-storage、drive-backup、long-running-state-tools、dom-snapshot、page-events、selection-context、network-dom-observer、dom-edit-helpers、structured-ui与builtin-tools均已按固定源码块、分支行为、正常/失败/取消及适用恢复、浏览器fixture E2E、差异记录及独立复核完成整区验收。Worker重载恢复按各区需要单独记录。selection-context终审确认无P0-P2并支持native-upgrade-verified，4项P3边界已登记；network-dom-observer终审确认无剩余P0-P2，三项P3修复均有回归断言；dom-edit-helpers独立Claude/aigate终审确认无P0-P2并支持native-upgrade-verified，2项MemoryService.update低风险P3及哈希提取口径说明已记入账本；structured-ui第二轮Claude/aigate独立复核确认ask_agent P1关闭、无剩余P0-P2，四项P3观察已登记；builtin-tools Claude/aigate终审确认Cookie P1关闭且无剩余P0-P2，3项P3投影/事务测试差异已登记。tool-execution-boundary第一、二轮复核指出的两项P3和一项P2均已修复；第三轮指出的预算失败分支测试缺口与7项alignment状态偏差也已补齐。第四轮Claude/aigate终审确认修复、断言与账本状态一致，未发现新问题。screenshot-engine映射覆盖全部31个绑定，视觉解释失败与自有UI入镜两项P2均已修复，并通过定向测试和dev MV3截图复验。screenshot-recognition覆盖全部21个绑定；重复截图快捷键的host隐藏竞态已修复，选区动作重入与Escape传播也已固定。attachments覆盖全部40个绑定；上传RPC现接受30 MiB文件，文本投影明确说明截断/未发送，production MV3 E2E验证30 MiB附件上传、刷新与下载SHA-256。当前仍有29个待完成Client区域，其中21个unreviewed、8个mapped。
 
@@ -444,7 +444,23 @@ Native重复注册会报错且保留原执行器和目录顺序。Apps操作在�
 
 补修后 Grok 4.7 最终只读复审未发现新的 P0-P2；`annotations` 维持 `native-upgrade-verified`。本区覆盖了固定边界全部顶层绑定及主要生产链路，P3差异和真实站点边界均已如实记录。
 
-当前Client账本：21 unreviewed、7 mapped、26 native-upgrade-verified，共54个区域；其中28个待验收Client区域仍未完成。Server另有1个unreviewed Logo，机器门禁剩余29。其他Client区域按下方队列顺序继续。本表保留原清单中的已完成行以供追溯，不从范围清单中删除已收口项目。
+### conversation-anchors 区域行为验收（2026-11-08）
+
+固定上游 `7ad6548e6678b47423d71118936c59d99dd37b89` 的 `42574..43443`，870行，SHA-256=`d143baf745c6d92248b9b1e3a29332c8f716c2fd7ebfa46330dede2645b279e8`。44个顶层绑定按源码顺序登记。本块包含F2会话锚点（42574..43321）和注释输入弹窗（43322..43443）；后者与annotations区域在职责上相邻，账本仍按固定连续源码边界记在本区。
+
+原生将agent锚点与canonical会话共同存入IndexedDB，Inline创建失败会回滚草稿/锚点；图标恢复、重新打开会话、停止并删除会话均沿用同一锚点ID。删除会话时，工作流在aggregate事务内取出并删除锚点；事务提交后按规范化origin向所有已注册的同源文档分批发送 `clearReadingAid`，ContentPageExecutor删除内存mark并通知接收事件的页面React清除本页与站点投影。这覆盖从其他同源页面发起删除时仍打开的站点资料库列表；未注册文档要等重新加载。PageAgentApp会话列表删除也在成功后过滤本地页与站点投影。恢复渲染按记录输入顺序保留第一个相互重叠的agent范围，报告其余未解析记录；互不相交的范围仍可在同一段落显示。新建和编辑注释都拒绝空注释。
+
+两项P2已修复：主面板、Side Panel和资料库共用的工作流删除路径现在清理所有已注册页面中的对应锚点；DOM恢复不再让重叠的agent锚点竞争包裹同一文本。P3保留：原生不淘汰到20条锚点上限，Dexie真值替代独立投影/写队列；图标尺寸和颜色不同，会话改名不反写mark标题；页面删除API不暴露上游的stopRunning/expectedRevision/throwOnError组合；注释弹窗不提供跨段落组级单一编辑；固定区域里的注释弹窗职责与annotations交界。真实页面的重叠历史数据与浏览器差异未做GUI验收。
+
+| 检查 | 结果 |
+| --- | --- |
+| 定向行为测试 | 8个文件465/465：PageAgentApp 122、workflow 164、Content executor 82、annotation DOM 13、锚点图标4、anchor deletion 3、research anchors 74、同源页面清理3 |
+| 类型与lint | Extension typecheck通过；Biome 0错误，保留4条既有warning和2条既有info；`git diff --check`通过 |
+| 浏览器 | 本区未重跑MV3 E2E、未做真实页面GUI验收；上游视觉与重叠数据仅由DOM/组件行为测试覆盖 |
+
+Claude独立映射确认固定范围和SHA；两项P2由定向回归覆盖。Grok最终差分复审发现的跨页面站点投影P3已通过同源文档清理回归修复，并由helper测试覆盖同源通知、失效文档隔离及30条分批；未执行浏览器E2E。
+
+当前Client账本：20 unreviewed、7 mapped、27 native-upgrade-verified，共54个区域；其中27个待验收Client区域仍未完成。Server另有1个unreviewed Logo，机器门禁剩余28。其他Client区域按下方队列顺序继续。本表保留原清单中的已完成行以供追溯，不从范围清单中删除已收口项目。
 
 ## 后续队列（完整53个Client区域，无遗漏）
 
@@ -486,7 +502,7 @@ Native重复注册会报错且保留原执行器和目录顺序。Apps操作在�
 | E 网络与外部组件 | `llm-client` | unreviewed | 46417–47608 | 传输/鉴权/重试/长流/终态；Google依既定边界仅逻辑，不触碰账号 |
 | E 网络与外部组件 | `builtin-tools` | native-upgrade-verified | 30257–34315 | 80个绑定、70个方法完整映射；Cookie强制审批、通知取消、Agent Library取消与消息限额均有回归断言和dev MV3 E2E |
 | F 阅读与选区 | `annotations` | native-upgrade-verified | 41827–42573 | 41个顶层绑定完整映射；多块选区分组、transaction取消/失败回滚、host DOM恢复、跨文档同步和dev MV3交互已验收；P3差异见本区记录 |
-| F 阅读与选区 | `conversation-anchors` | unreviewed | 42574–43443 | 选区失效/DOM变化/SPA/输入焦点/持久化错误；适用视觉与恢复 |
+| F 阅读与选区 | `conversation-anchors` | native-upgrade-verified | 42574–43443 | 44个绑定映射；事务删除后清理活页面锚点，重叠恢复与图标恢复有直接测试；无浏览器E2E，P3见本区记录 |
 | F 阅读与选区 | `selection-context` | native-upgrade-verified | 19173–27675 | 134个声明、标注全页投影与广播排除、PageContent边界、模型文件输入及工具schema均已验收；4项非阻塞P3与JSON Schema边界见上文 |
 | F 阅读与选区 | `selection-toolbar` | mapped | 43444–43547 | 选区失效/DOM变化/SPA/输入焦点/持久化错误；适用视觉与恢复 |
 | F 阅读与选区 | `annotation-toolbar` | unreviewed | 43710–43752 | 选区失效/DOM变化/SPA/输入焦点/持久化错误；适用视觉与恢复 |

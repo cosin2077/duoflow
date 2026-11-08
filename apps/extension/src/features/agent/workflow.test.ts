@@ -6703,9 +6703,11 @@ describe("AgentWorkflow", () => {
   it("deletes research anchors bound to a removed conversation in the same aggregate", async () => {
     const database = createDatabase();
     const supervisor = await AgentSupervisor.open(database);
+    const onResearchAnchorsRemoved = vi.fn(async () => undefined);
     const workflow = new AgentWorkflow({
       database,
       supervisor,
+      onResearchAnchorsRemoved,
       loadProviderProfile: async () => profile,
       createProvider: () => provider([]),
       tools: [],
@@ -6726,6 +6728,9 @@ describe("AgentWorkflow", () => {
     await workflow.deleteConversation(removed.run.id);
 
     await expect(database.researchAnchors.get(anchor.id)).resolves.toBeUndefined();
+    expect(onResearchAnchorsRemoved).toHaveBeenCalledWith([
+      { id: anchor.id, pageKey: anchor.pageKey },
+    ]);
   });
 
   it("deletes an Inline Agent anchor and canonical conversation as one revision-checked aggregate", async () => {

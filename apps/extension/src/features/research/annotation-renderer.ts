@@ -21,6 +21,13 @@ interface WrapResult {
   resolved: boolean;
 }
 
+function rangesOverlap(left: Range, right: Range): boolean {
+  return (
+    left.compareBoundaryPoints(Range.START_TO_END, right) > 0 &&
+    right.compareBoundaryPoints(Range.START_TO_END, left) > 0
+  );
+}
+
 /**
  * Wrap only selected text leaves; extracting a cross-element Range clones host ancestors.
  *
@@ -97,10 +104,22 @@ export class ResearchAnchorRenderer {
       if (range) resolved.push({ record, range });
       else unresolved.push(record);
     }
-    resolved.sort((left, right) =>
+    const accepted: typeof resolved = [];
+    const acceptedAgentRanges: Range[] = [];
+    for (const candidate of resolved) {
+      if (candidate.record.kind === "agent") {
+        if (acceptedAgentRanges.some((range) => rangesOverlap(range, candidate.range))) {
+          unresolved.push(candidate.record);
+          continue;
+        }
+        acceptedAgentRanges.push(candidate.range);
+      }
+      accepted.push(candidate);
+    }
+    accepted.sort((left, right) =>
       right.range.compareBoundaryPoints(Range.START_TO_START, left.range),
     );
-    for (const { record, range } of resolved) {
+    for (const { record, range } of accepted) {
       try {
         const mark = (root.ownerDocument ?? document).createElement("mark");
         const pending =

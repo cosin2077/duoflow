@@ -205,6 +205,7 @@ import {
 import { registerPageSourceRoutes } from "../src/features/page-source/routes";
 import { createChromePageSourceWorkspace } from "../src/features/page-source/source";
 import { RemoteControlCoordinator } from "../src/features/remote-control/coordinator";
+import { clearRemovedResearchAnchors } from "../src/features/research/anchor-page-cleanup";
 import { notifyAnnotationChange } from "../src/features/research/annotation-sync";
 import { completeResearchRequest } from "../src/features/research/completion";
 import { MemoryService } from "../src/features/research/memory";
@@ -2686,6 +2687,12 @@ export default defineBackground(() => {
         database,
         supervisor: ready,
         autoNameConversations: true,
+        onResearchAnchorsRemoved: (anchors) =>
+          clearRemovedResearchAnchors(
+            anchors,
+            documents.list().map(pageTargetFromDocument),
+            pageCommandSender,
+          ),
         loadProviderProfile,
         resolveDiscoveredTool: (input, context) => toolDiscovery.resolve(input, context),
         loadAgentSettings: async () => (await settings.getSnapshot()).agent,
