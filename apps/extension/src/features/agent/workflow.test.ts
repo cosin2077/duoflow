@@ -3752,6 +3752,64 @@ describe("AgentWorkflow", () => {
     });
   });
 
+  it.each(["awaiting_user", "paused", "blocked"] as const)(
+    "does not resume an Auto Steering task marked %s",
+    async (taskStatus) => {
+      const database = createDatabase();
+      const supervisor = await AgentSupervisor.open(database);
+      const conversations = new ConversationRepository(database);
+      const agentStarted = Promise.withResolvers<void>();
+      const releaseAgent = Promise.withResolvers<void>();
+      let judgeCalls = 0;
+      const workflow = new AgentWorkflow({
+        database,
+        supervisor,
+        loadProviderProfile: async () => profile,
+        loadAgentSettings: async () => ({
+          autoSteering: true,
+          autoSteerOnComplete: true,
+          autoSteeringModel: "judge-model",
+          autoSteeringMax: 3,
+        }),
+        createProvider: (selected) => ({
+          profile: selected,
+          async *stream() {
+            if (selected.model === "judge-model") {
+              judgeCalls += 1;
+              yield {
+                type: "text" as const,
+                delta:
+                  '{"decision":"continue","reason_code":"task_incomplete","evidence":"仍有未完成步骤"}',
+              };
+            } else {
+              agentStarted.resolve();
+              await releaseAgent.promise;
+              yield { type: "text" as const, delta: "当前步骤已记录" };
+            }
+            yield { type: "finish" as const, reason: "stop" };
+          },
+        }),
+        tools: [],
+        dispatchTool: vi.fn(),
+      });
+
+      const started = await workflow.start({ prompt: "等待外部条件", target: target() });
+      try {
+        await agentStarted.promise;
+        await conversations.updateAgentStatus(started.run.id, { taskStatus });
+      } finally {
+        releaseAgent.resolve();
+      }
+      await workflow.waitForIdle(started.run.id);
+
+      expect(judgeCalls).toBe(0);
+      await expect(workflow.getSnapshot(started.run.id)).resolves.toMatchObject({
+        run: { status: "completed" },
+        conversation: { agentStatus: { taskStatus } },
+      });
+    },
+  );
+
   it("resets the Auto Steering retry count after ten inactive minutes", async () => {
     const database = createDatabase();
     const supervisor = await AgentSupervisor.open(database);

@@ -462,6 +462,33 @@ function autoSteeringWindowExpired(run: AgentRun, now: number): boolean {
   return lastActivityAt > 0 && now - lastActivityAt > AUTO_STEERING_WINDOW_MS;
 }
 
+function agentTaskPauseReason(
+  conversation: Conversation,
+  messages: readonly CanonicalMessage[],
+): string | undefined {
+  if (
+    messages.some(
+      (message) =>
+        message.userInput !== undefined &&
+        (message.userInput.status === "pending" || message.userInput.status === "filling"),
+    )
+  ) {
+    return "awaiting_user";
+  }
+  const taskCycleId = currentTaskCycleId(messages);
+  const notebook = conversation.agentStatus;
+  if (
+    taskCycleId &&
+    notebook?.taskCycleId === taskCycleId &&
+    (notebook.taskStatus === "awaiting_user" ||
+      notebook.taskStatus === "paused" ||
+      notebook.taskStatus === "blocked")
+  ) {
+    return notebook.taskStatus;
+  }
+  return undefined;
+}
+
 export interface AutoSteeringDiagnostic {
   runId: AgentRun["id"];
   conversationId: Conversation["id"];
@@ -5456,6 +5483,7 @@ export class AgentWorkflow {
     }
     const initialConversation = await this.conversations.get(run.conversationId);
     if (!initialConversation) return undefined;
+    if (agentTaskPauseReason(initialConversation.conversation, messages)) return undefined;
     const customPrompt = String(
       initialConversation.conversation.autoSteerPrompt ?? settings.autoSteerPrompt,
     ).trim();
