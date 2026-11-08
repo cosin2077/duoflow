@@ -3926,7 +3926,7 @@
       "endLine": 50644,
       "sourceSha256": "57f2986acfb626de7112a1f98260e494d51ccb6aad16f93c4afa1f440ba0ada6",
       "domain": "usage",
-      "status": "mapped",
+      "status": "native-upgrade-verified",
       "upstreamSymbols": [
         "fmtTokens",
         "fmtLatency",
@@ -3938,20 +3938,22 @@
         "apps/extension/src/features/agent/workflow.ts",
         "apps/extension/src/features/agent/usage-counters.ts",
         "apps/extension/src/app/PageAgentApp.tsx",
-        "packages/agent-core/src/agent/agent-status.ts",
-        "apps/extension/src/features/agent/task-usage.ts"
+        "apps/extension/src/features/agent/task-usage.ts",
+        "apps/extension/src/features/chat/ChatShell.tsx",
+        "packages/agent-core/src/agent/run-agent.ts"
       ],
       "testPaths": [
         "apps/extension/src/features/agent/usage-counters.test.ts",
         "apps/extension/src/features/agent/workflow.test.ts",
         "apps/extension/src/app/PageAgentApp.test.tsx",
-        "packages/agent-core/src/agent/agent-status.test.ts",
-        "apps/extension/src/features/agent/task-usage-parity.test.ts"
+        "apps/extension/src/features/agent/task-usage-parity.test.ts",
+        "apps/extension/src/features/chat/ChatShell.test.tsx",
+        "apps/extension/e2e/task-usage.spec.ts"
       ],
       "visualStates": [],
       "serverLinks": [],
-      "nativeUpgrade": null,
-      "reviewNotes": "用量从 Provider 回执归一化并持久化到 Run/会话，再按当前模型限制显示。新增 `usageCounters` 与上游 `recordAgentTurn` 直接对照：仅有的 token 项按已知值累计；total_tokens 缺失时仅在 input/output 都已知时求和；input 缺失时保留之前的 lastPromptTokens。6 组计量场景直接对照通过。该区的 UI 展示、计量供应商差异和完整上游行为测试仍未逐项审计。 2026-10-04：重新映射固定c2c8c47增量；具体功能回归见qa。仅表示源码与实现路径已复核，不宣称区域全部行为等价。 2026-11-06逐行复核当前50526..50644：task-usage-parity仍固定旧0.76.8且只提取辅助函数；usage-counters虽读取当前recordAgentTurn，但校准被stub且task为空。二者不支持当前整区验收。优先补任务计量/校准/统计UI矩阵，以及取消后继续、pending重启恢复、收到usage后流失败和details焦点保持；保持mapped。详见docs/validation/region-acceptance-20261106.md"
+      "nativeUpgrade": "The native extension normalizes provider usage into durable conversation and task-cycle counters, calibrates context estimates by provider/model, and renders current-task, context, latency, lower-bound and history totals in ChatShell. Model-request checkpoints mark pending logical requests. Usage observed before an interrupted retry is accumulated while that request remains pending; success or final run cleanup settles completeness, and input-only usage keeps token totals incomplete. Compaction usage remains in the conversation history ledger and does not enter the current task counter.",
+      "reviewNotes": "Pinned upstream 7ad6548e6678b47423d71118936c59d99dd37b89 userscript/tampermonkey.web-assist.js lines 50526..50644 inclusive (119 lines), SHA-256=57f2986acfb626de7112a1f98260e494d51ccb6aad16f93c4afa1f440ba0ada6; five top-level bindings are mapped in order: fmtTokens/fmtLatency to ChatShell formatting, recordAgentTurn/recordTurn to workflow usage checkpoints and durable counters, updateStatsBar to PageAgentApp/ChatShell projection. task-usage-parity extracts task-cycle helpers from the pinned source; usage-counters compares six provider usage shapes, task counters and context calibration against pinned recordAgentTurn. Workflow regressions cover missing usage, cancellation then continuation, pending request recovery after Worker restart, and usage received before a failed stream; ChatShell tests cover known lower bounds, unknown context, formatting and disclosure focus/open state across rerenders. The targeted Vitest suite and current-worktree dev MV3 task-usage.spec.ts passed; the E2E uses a local provider fixture and an isolated temporary Chromium profile. No P0-P2. Three P3 boundaries: interrupted-attempt usage updates conversation/task counters but not AgentRun.usage; native compaction request usage contributes to conversation history totals while the upstream compact stream has no onTurn accounting; toggling showUsageStats off unmounts the native details element and loses its open state, while upstream only hides the existing bar. These are documented accounting/UI boundaries, not blockers. The follow-up review found and closed the retry-pending race: interrupted-attempt usage no longer settles the logical task request early, and input-only usage remains incomplete after a successful retry."
     },
     {
       "file": "client",

@@ -190,6 +190,12 @@ export interface RunAgentOptions {
    * so a progressed attempt always fails through to the caller.
    */
   retry?: ModelRetryOptions;
+  /** Persist provider usage observed before a stream failed or was interrupted. */
+  onInterruptedUsage?(
+    usage: Usage,
+    durationMs: number,
+    estimatedPromptTokens: number,
+  ): Promise<void> | void;
 }
 
 export interface ModelRetryOptions {
@@ -372,6 +378,7 @@ async function collectRound(
   onProgress?: (progress: Pick<CollectedRound, "content" | "reasoning" | "calls">) => Promise<void>,
   onResponseStarted?: () => void,
   onGenerationProgress?: () => void,
+  onUsageObserved?: (usage: Usage) => void,
 ): Promise<CollectedRound> {
   const startedAt = Date.now();
   let content = "";
@@ -403,7 +410,10 @@ async function collectRound(
         changed = true;
         break;
       case "usage":
-        usage = event;
+        if (!signal.aborted) {
+          usage = event;
+          onUsageObserved?.(event);
+        }
         break;
       case "finish":
         finishReason = event.reason;
@@ -509,6 +519,7 @@ async function collectRoundWithRetry(
   options: ModelRetryOptions | undefined,
   onProgress?: (progress: Pick<CollectedRound, "content" | "reasoning" | "calls">) => Promise<void>,
   onGenerationProgress?: () => void,
+  onInterruptedUsage?: (usage: Usage, durationMs: number) => Promise<void> | void,
 ): Promise<CollectedRound> {
   const retry = { ...DEFAULT_MODEL_RETRY, ...(options ?? {}) };
   const maxRetries = Math.max(0, Math.floor(Number(retry.maxRetries) || 0));
@@ -532,6 +543,7 @@ async function collectRoundWithRetry(
   let lastError: unknown;
 
   for (let attempt = 0; attempt <= maxRetries; attempt += 1) {
+    const attemptStartedAt = Date.now();
     signal.throwIfAborted();
     const remainingBeforeAttempt = retryBudgetMs - Math.max(0, Date.now() - startedAt);
     if (attempt > 0 && remainingBeforeAttempt <= 0) throw lastError;
@@ -546,6 +558,7 @@ async function collectRoundWithRetry(
     let progressed = false;
     let responseStarted = false;
     let timeoutError: ProviderStreamError | undefined;
+    let lastUsage: Usage | undefined;
     let rejectTimeout: ((error: ProviderStreamError) => void) | undefined;
     const clearTimer = () => {
       if (timer !== undefined) modelClearTimeout(timer);
@@ -589,6 +602,9 @@ async function collectRoundWithRetry(
         onGenerationProgress?.();
         scheduleTimeout(streamIdleTimeoutMs, "stream_idle");
       },
+      (usage) => {
+        if (!attemptController.signal.aborted) lastUsage = usage;
+      },
     );
     // A provider may not honour AbortSignal. Attach a rejection handler so a
     // timed-out iterator cannot become an unhandled rejection after the retry.
@@ -603,6 +619,9 @@ async function collectRoundWithRetry(
     } catch (error) {
       lastError = timeoutError ?? error;
       attemptController.abort(lastError);
+      if (lastUsage !== undefined) {
+        await onInterruptedUsage?.(lastUsage, Math.max(0, Date.now() - attemptStartedAt));
+      }
       if (signal.aborted) throw signal.reason ?? lastError;
       const phaseRetryLimit =
         timeoutError?.timeoutPhase === "response_start"
@@ -875,6 +894,10 @@ export async function runAgent(options: RunAgentOptions): Promise<RunAgentResult
         () => {
           emittedProgress = true;
         },
+        options.onInterruptedUsage === undefined
+          ? undefined
+          : (usage, durationMs) =>
+              options.onInterruptedUsage?.(usage, durationMs, estimatedPromptTokens),
       );
     };
     if (options.onContextOverflow && estimatedPromptTokens * factor() >= compactionThreshold) {
