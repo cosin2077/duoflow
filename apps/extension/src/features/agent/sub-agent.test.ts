@@ -25,6 +25,23 @@ afterEach(async () => {
   await Promise.all(databases.splice(0).map((database) => database.delete()));
 });
 
+function pendingProvider(onSignal: (signal: AbortSignal) => void): ModelProvider {
+  return {
+    profile,
+    async *stream(_request, signal) {
+      onSignal(signal);
+      yield { type: "text", delta: "等待子任务结束" };
+      await new Promise<void>((_resolve, reject) => {
+        const abort = () =>
+          reject(signal.reason ?? new DOMException("Sub-agent stopped", "AbortError"));
+        if (signal.aborted) abort();
+        else signal.addEventListener("abort", abort, { once: true });
+      });
+      yield { type: "finish", reason: "stop" };
+    },
+  };
+}
+
 describe("createSubAgentRunner", () => {
   it("keeps one private model session ID across child-agent turns", async () => {
     const requests: string[] = [];
@@ -169,6 +186,7 @@ describe("createSubAgentRunner", () => {
       surface: "subagent",
       site: target.url,
       sessionId: expect.stringMatching(/^session_/u),
+      signal: expect.any(AbortSignal),
       target,
     });
   });
@@ -453,5 +471,150 @@ describe("createSubAgentRunner", () => {
         expect.objectContaining({ role: "assistant", status: "aborted" }),
       ]),
     });
+  });
+
+  it("aborts a running child with its parent and releases delegated page resources", async () => {
+    const controller = new AbortController();
+    const release = vi.fn();
+    const terminal = vi.fn();
+    let childSignal: AbortSignal | undefined;
+    let markStarted!: () => void;
+    const started = new Promise<void>((resolve) => {
+      markStarted = resolve;
+    });
+    const runner = createSubAgentRunner({
+      loadProvider: async () => profile,
+      createProvider: () =>
+        pendingProvider((signal) => {
+          childSignal = signal;
+          markStarted();
+        }),
+      resolveTool: () => undefined,
+      retainResourceRefs: async () => release,
+      onRunTerminal: terminal,
+    });
+
+    const result = runner(
+      {
+        task: "等待并取消只读子任务",
+        resourceRefs: ["snapshot_parent"],
+        maxRounds: 2,
+        timeoutSeconds: 30,
+      },
+      controller.signal,
+      { site: "https://example.test" },
+    );
+    await started;
+    controller.abort(new DOMException("Parent stopped", "AbortError"));
+
+    await expect(result).rejects.toBeTruthy();
+    expect(childSignal?.aborted).toBe(true);
+    expect(terminal).toHaveBeenCalledWith(expect.any(String), "cancelled");
+    expect(release).toHaveBeenCalledOnce();
+  });
+
+  it("stops the provider and releases the child when its own deadline expires", async () => {
+    const release = vi.fn();
+    const terminal = vi.fn();
+    let childSignal: AbortSignal | undefined;
+    let markStarted!: () => void;
+    const started = new Promise<void>((resolve) => {
+      markStarted = resolve;
+    });
+    const runner = createSubAgentRunner({
+      loadProvider: async () => profile,
+      createProvider: () =>
+        pendingProvider((signal) => {
+          childSignal = signal;
+          markStarted();
+        }),
+      resolveTool: () => undefined,
+      retainResourceRefs: async () => release,
+      onRunTerminal: terminal,
+    });
+
+    const result = runner(
+      {
+        task: "等待子任务超时",
+        resourceRefs: ["snapshot_parent"],
+        maxRounds: 2,
+        timeoutSeconds: 1,
+      },
+      new AbortController().signal,
+      { site: "https://example.test" },
+    );
+    await started;
+
+    await expect(result).rejects.toBeTruthy();
+    expect(childSignal?.aborted).toBe(true);
+    expect(terminal).toHaveBeenCalledWith(expect.any(String), "cancelled");
+    expect(release).toHaveBeenCalledOnce();
+  });
+
+  it("aborts an in-flight child tool and releases its resources when its deadline expires", async () => {
+    const release = vi.fn();
+    const terminal = vi.fn();
+    let toolSignal: AbortSignal | undefined;
+    let markStarted!: () => void;
+    const started = new Promise<void>((resolve) => {
+      markStarted = resolve;
+    });
+    const provider: ModelProvider = {
+      profile,
+      async *stream() {
+        yield { type: "tool-call", id: "child-tool-call", name: "get_page_text", arguments: {} };
+        yield { type: "finish", reason: "tool_calls" };
+      },
+    };
+    const readTool: RegisteredTool = {
+      definition: defineTool("get_page_text", "读取页面正文", objectParameters({}), {
+        scope: "page",
+        effect: "read",
+        risk: "low",
+        executor: "content",
+        replay: "safe",
+        permissions: [],
+        runtime: { outputTrust: "page", timeoutMs: 30_000, surfaces: ["agent"] },
+      }),
+      async execute(_call, context) {
+        toolSignal = context.signal;
+        markStarted();
+        if (!context.signal) throw new Error("Child tool did not receive its execution signal");
+        await new Promise<void>((_resolve, reject) => {
+          const abort = () =>
+            reject(context.signal?.reason ?? new DOMException("Child tool stopped", "AbortError"));
+          if (context.signal?.aborted) abort();
+          else context.signal?.addEventListener("abort", abort, { once: true });
+        });
+        return { observation: "不应在期限后返回" };
+      },
+    };
+    const runner = createSubAgentRunner({
+      loadProvider: async () => profile,
+      createProvider: () => provider,
+      resolveTool: (name) => (name === "get_page_text" ? readTool : undefined),
+      retainResourceRefs: async () => release,
+      onRunTerminal: terminal,
+    });
+
+    const result = runner(
+      {
+        task: "等待只读工具并取消",
+        resourceRefs: ["snapshot_parent"],
+        maxRounds: 2,
+        timeoutSeconds: 1,
+      },
+      new AbortController().signal,
+      {
+        site: "https://example.test",
+        target: { tabId: 7, frameId: 0, documentId: "doc-1", url: "https://example.test" },
+      },
+    );
+    await started;
+
+    await expect(result).rejects.toBeTruthy();
+    expect(toolSignal?.aborted).toBe(true);
+    expect(terminal).toHaveBeenCalledWith(expect.any(String), "cancelled");
+    expect(release).toHaveBeenCalledOnce();
   });
 });

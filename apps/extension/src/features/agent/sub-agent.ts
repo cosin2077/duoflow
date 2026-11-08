@@ -5,6 +5,7 @@ import {
   CanonicalMessageSchema,
   ConversationIdSchema,
   createId,
+  DomainErrorSchema,
   domainError,
   MessageIdSchema,
   type ProviderProfile,
@@ -367,6 +368,7 @@ export function createSubAgentRunner(dependencies: SubAgentRunnerDependencies) {
               }
               const executionContext = {
                 ...context,
+                signal: executionSignal,
                 sessionId,
                 readOnly: true as const,
                 surface: "subagent" as const,
@@ -380,13 +382,16 @@ export function createSubAgentRunner(dependencies: SubAgentRunnerDependencies) {
               }
               return { ok: true, ...(await registered.execute(call, executionContext)) };
             } catch (error) {
+              const typedError = DomainErrorSchema.safeParse(error);
               return {
                 ok: false,
-                error: domainError(
-                  "INTERNAL",
-                  error instanceof Error ? error.message : "子代理工具执行失败",
-                  true,
-                ),
+                error: typedError.success
+                  ? typedError.data
+                  : domainError(
+                      "INTERNAL",
+                      error instanceof Error ? error.message : "子代理工具执行失败",
+                      true,
+                    ),
               };
             }
           },
