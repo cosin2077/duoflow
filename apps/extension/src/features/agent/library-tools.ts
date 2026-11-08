@@ -17,6 +17,7 @@ import { z } from "zod";
 import type { WebAssistDatabase } from "../../platform/storage/database";
 import type { PageCommand } from "../page-control/types";
 import type { PageAnnotationService } from "../research/annotation-v3";
+import { normalizePageKey } from "../research/text-quote";
 import type { ToolRegistry } from "../tools/registry";
 import type { ResearchToolDependencies } from "./research-tools";
 import { defineTool, objectParameters } from "./tool-definition";
@@ -112,9 +113,7 @@ function safeOrigin(value: string | undefined): string | undefined {
 }
 
 function pageKey(value: string): string {
-  const url = new URL(value);
-  url.hash = "";
-  return url.href;
+  return normalizePageKey(value);
 }
 
 function boundedMessageText(value: unknown, limit: number): string {

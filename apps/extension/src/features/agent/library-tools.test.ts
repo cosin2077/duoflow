@@ -505,6 +505,37 @@ describe("manage_agent_library", () => {
     expect(renderAnnotations).toHaveBeenCalledTimes(1);
   });
 
+  it("uses the annotation page-key normalization for task URLs and encoded queries", async () => {
+    const database = createDatabase();
+    const currentUrl = "https://example.test/article?q=hello%20world&_wa_task=run-1#section";
+    const renderAnnotations = vi.fn(async () => ({ ok: true, revealed: true }));
+    const openSourcePage = vi.fn(async () => undefined);
+    const { registry, service } = setup(database, {
+      listPageTargets: () => [{ tabId: 1, frameId: 0, url: currentUrl }],
+      renderAnnotations,
+      openSourcePage,
+    });
+    const annotation = await createAnnotation(service, currentUrl);
+
+    const pageClips = await execute(
+      registry,
+      { action: "list", resource: "clip", scope: "page" },
+      { url: currentUrl },
+    );
+    expect(pageClips.items).toEqual(
+      expect.arrayContaining([expect.objectContaining({ ref: `annotation:${annotation.id}` })]),
+    );
+
+    const revealed = await execute(
+      registry,
+      { action: "reveal", resource: "clip", ref: `annotation:${annotation.id}` },
+      { url: currentUrl },
+    );
+    expect(revealed.status).toBe("revealed");
+    expect(renderAnnotations).toHaveBeenCalledOnce();
+    expect(openSourcePage).not.toHaveBeenCalled();
+  });
+
   it("reports a missing page annotation when the renderer cannot reveal it", async () => {
     const database = createDatabase();
     const renderAnnotations = vi.fn(async () => ({ ok: true, revealed: false }));

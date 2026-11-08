@@ -11,7 +11,7 @@ const TimestampSchema = z.number().int().nonnegative();
 
 export const TextQuoteAnchorSchema = z
   .object({
-    exact: z.string().min(1).max(20_000),
+    exact: z.string().min(1).max(32_000),
     prefix: z.string().max(128),
     suffix: z.string().max(128),
     start: z.number().int().nonnegative(),
