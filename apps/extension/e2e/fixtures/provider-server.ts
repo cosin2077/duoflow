@@ -776,6 +776,10 @@ export class ProviderFixtureServer {
         );
         return;
       }
+      if (request.url === "/reading-aid-cancel") {
+        response.end(html("Reading Aid Cancel E2E", "<main><h1>CANCEL_READING_AID</h1></main>"));
+        return;
+      }
       if (request.url === "/annotation-retry") {
         response.end(
           html(
@@ -1115,6 +1119,21 @@ export class ProviderFixtureServer {
         connection: "keep-alive",
         "access-control-allow-origin": "*",
       });
+      if (prompt.includes("CANCEL_READING_AID")) {
+        this.pending.add(response);
+        response.once("close", () => {
+          this.pending.delete(response);
+          this.streamCloses.set(
+            "CANCEL_READING_AID",
+            (this.streamCloses.get("CANCEL_READING_AID") ?? 0) + 1,
+          );
+        });
+        response.write(
+          jsonChunk({ choices: [{ delta: { content: '{"kind":"explanation","explanation":"' } }] }),
+        );
+        // Hold the reading-aid request open until the UI cancels its runtime stream.
+        return;
+      }
       if (prompt === "OUTPUT_LEGACY_PARAMETER") {
         sendText(response, "旧协议输出预算已保留");
         return;

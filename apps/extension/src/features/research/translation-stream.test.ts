@@ -28,6 +28,11 @@ const input = {
   targetLanguage: "zh-CN",
   pageUrl: "https://example.test/article",
 };
+const explanationInput = {
+  kind: "explain" as const,
+  text: "selected term",
+  pageUrl: "https://example.test/article",
+};
 function ports(
   sender: BackgroundMessageSender = {
     id: "extension",
@@ -138,6 +143,64 @@ describe("translation stream transport", () => {
     gate.resolve({ text: "late", model: "fixture" });
     await Promise.resolve();
     expect(p.server.postMessage).not.toHaveBeenCalled();
+  });
+  it("streams and aborts a hold-to-explain request when its cancel signal fires", async () => {
+    const p = ports();
+    const gate = Promise.withResolvers<ResearchCompletionResult>();
+    let providerSignal: AbortSignal | undefined;
+    const complete = vi.fn(async (request: unknown, signal: AbortSignal) => {
+      expect(request).toMatchObject({ kind: "explain", text: "selected term" });
+      providerSignal = signal;
+      return gate.promise;
+    });
+    registerTranslationStream(p.server, "extension", complete, () => "failed");
+    const controller = new AbortController();
+    const pending = streamTranslation(
+      explanationInput,
+      () => undefined,
+      () => p.client,
+      controller.signal,
+    );
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(complete).toHaveBeenCalledOnce();
+
+    controller.abort(new DOMException("User cancelled", "AbortError"));
+    await expect(pending).rejects.toMatchObject({ name: "AbortError" });
+    expect(providerSignal?.aborted).toBe(true);
+    gate.resolve({ text: "late explanation", model: "fixture", kind: "explanation" });
+    await Promise.resolve();
+    expect(p.server.postMessage).not.toHaveBeenCalled();
+  });
+  it("returns structured explanation results through the shared stream port", async () => {
+    const p = ports();
+    registerTranslationStream(
+      p.server,
+      "extension",
+      async (request) => {
+        expect(request).toMatchObject({ kind: "explain", text: "selected term" });
+        return {
+          text: "释义：结合上下文后的含义。",
+          model: "fixture",
+          kind: "explanation",
+          explanation: "结合上下文后的含义。",
+          sources: [{ title: "Reference", url: "https://docs.example.test/term" }],
+        };
+      },
+      () => "failed",
+    );
+
+    await expect(
+      streamTranslation(
+        explanationInput,
+        () => undefined,
+        () => p.client,
+      ),
+    ).resolves.toMatchObject({
+      kind: "explanation",
+      explanation: "结合上下文后的含义。",
+      sources: [{ title: "Reference", url: "https://docs.example.test/term" }],
+    });
   });
   it("limits concurrent requests in a document and cancels all disconnected work", async () => {
     const sender = {

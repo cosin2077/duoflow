@@ -50,6 +50,12 @@ function selectPassage(element: HTMLElement, selectedText = element.textContent 
   fireEvent.pointerUp(document);
 }
 
+function parseTranslationResearchRecord(input: unknown) {
+  const record = ResearchAnchorRecordSchema.parse(input);
+  if (record.kind !== "translation") throw new Error("Expected a translation research record");
+  return record;
+}
+
 function extensionReadiness(shortcuts: typeof defaultShortcuts = defaultShortcuts) {
   return {
     providerConfigured: true,
@@ -2350,6 +2356,93 @@ describe("PageAgentApp agent workflow", () => {
     document.getSelection()?.removeAllRanges();
   });
 
+  it("aborts an Alt-drag explanation and leaves its page marker retryable", async () => {
+    const article = document.createElement("p");
+    article.textContent = "Cancel this pending explanation";
+    document.body.append(article);
+    const text = article.firstChild;
+    if (!(text instanceof Text)) throw new Error("selection fixture is missing");
+    const range = document.createRange();
+    range.selectNodeContents(text);
+    const setSelection = () => {
+      const current = document.getSelection();
+      current?.removeAllRanges();
+      current?.addRange(range);
+    };
+    const pointer = (target: Element, type: string, x: number, y: number) => {
+      const event = new MouseEvent(type, { bubbles: true, button: 0, clientX: x, clientY: y });
+      Object.defineProperties(event, {
+        pointerId: { value: 7 },
+        pointerType: { value: "mouse" },
+        isPrimary: { value: true },
+      });
+      fireEvent(target, event);
+    };
+    const pending = ResearchAnchorRecordSchema.parse({
+      id: createId("research"),
+      kind: "explanation",
+      pageKey: location.href,
+      anchor: { exact: article.textContent, prefix: "", suffix: "", start: 0, end: 6 },
+      content: "正在理解…关闭卡片后仍会继续。",
+      model: "pending",
+      createdAt: 1,
+      updatedAt: 1,
+    });
+    let signal: AbortSignal | undefined;
+    const completeStreaming = vi.fn(
+      (_input: unknown, _onContent: (value: string) => void, activeSignal?: AbortSignal) =>
+        new Promise<{ text: string; model: string }>((_resolve, reject) => {
+          if (!activeSignal) throw new Error("Explanation stream did not receive an abort signal");
+          signal = activeSignal;
+          activeSignal.addEventListener("abort", () => reject(activeSignal.reason), { once: true });
+        }),
+    );
+    const updateResearchTranslation = vi.fn(
+      async (_id: string, input: { content: string; model: string; readingAid?: unknown }) =>
+        ResearchAnchorRecordSchema.parse({
+          ...pending,
+          content: input.content,
+          model: input.model,
+          updatedAt: 2,
+        }),
+    );
+    const research = researchSource({
+      createResearchAnchor: vi.fn(async () => pending),
+      completeStreaming,
+      updateResearchTranslation,
+    });
+    const user = userEvent.setup();
+
+    try {
+      render(<PageAgentApp researchSource={research} />);
+      fireEvent.keyDown(document, { key: "Alt", repeat: false });
+      pointer(article, "pointerdown", 10, 10);
+      setSelection();
+      pointer(article, "pointerup", 40, 40);
+      await screen.findByRole("dialog", { name: "解释" });
+      await waitFor(() => expect(completeStreaming).toHaveBeenCalledOnce());
+      await user.click(screen.getByRole("button", { name: "取消解释" }));
+
+      await waitFor(() => expect(signal?.aborted).toBe(true));
+      expect(await screen.findByRole("alert")).toHaveTextContent("已取消");
+      expect(updateResearchTranslation).toHaveBeenCalledWith(
+        pending.id,
+        {
+          content: "解释已取消，可重新打开页面标记重试。",
+          model: "pending",
+          readingAid: null,
+        },
+        expect.any(String),
+      );
+      expect(article.querySelector("mark.wa-research-text.is-explanation")).toHaveTextContent(
+        "Cancel this pending explanation",
+      );
+    } finally {
+      article.remove();
+      document.getSelection()?.removeAllRanges();
+    }
+  });
+
   it("restores the canonical Inline draft when reopening its persisted page anchor", async () => {
     const originalRangeBounds = Object.getOwnPropertyDescriptor(
       Range.prototype,
@@ -3494,6 +3587,122 @@ describe("PageAgentApp agent workflow", () => {
       expect.any(String),
     );
     expect(research.createResearchAnchor).toHaveBeenCalledOnce();
+  });
+
+  it("preserves the saved translation when a replacement request fails", async () => {
+    const article = document.createElement("p");
+    article.textContent = "Retry without losing the stored translation";
+    document.body.append(article);
+    const pending = parseTranslationResearchRecord({
+      id: createId("research"),
+      kind: "translation",
+      pageKey: location.href,
+      anchor: { exact: article.textContent, prefix: "", suffix: "", start: 0, end: 5 },
+      content: "正在翻译…关闭卡片后仍会继续。",
+      model: "pending",
+      targetLanguage: "zh-CN",
+      createdAt: 1,
+      updatedAt: 1,
+    });
+    let stored = pending;
+    const complete = vi
+      .fn()
+      .mockResolvedValueOnce({ text: "已保存译文", model: "translation-model" })
+      .mockRejectedValueOnce(new Error("NetworkError: synthetic provider failure"));
+    const updateResearchTranslation = vi.fn(
+      async (_id: string, input: { content: string; model: string; readingAid?: unknown }) => {
+        stored = parseTranslationResearchRecord({
+          ...stored,
+          content: input.content,
+          model: input.model,
+          updatedAt: stored.updatedAt + 1,
+        });
+        return stored;
+      },
+    );
+    const research = researchSource({
+      complete,
+      createResearchAnchor: vi.fn(async () => stored),
+      updateResearchTranslation,
+    });
+    const user = userEvent.setup();
+
+    try {
+      render(<PageAgentApp researchSource={research} />);
+      selectPassage(article);
+      await user.click(await screen.findByRole("button", { name: "翻译" }));
+      expect(await screen.findByText("已保存译文")).toBeInTheDocument();
+      await user.click(screen.getByRole("button", { name: "重新翻译" }));
+
+      expect(await screen.findByRole("alert")).toHaveTextContent("重新翻译失败");
+      expect(stored.content).toBe("已保存译文");
+      expect(updateResearchTranslation).toHaveBeenCalledOnce();
+      expect(screen.getByRole("dialog", { name: "翻译" })).toHaveTextContent("已保存译文");
+    } finally {
+      article.remove();
+      document.getSelection()?.removeAllRanges();
+    }
+  });
+
+  it("surfaces translation persistence failures and lets the user retry", async () => {
+    const article = document.createElement("p");
+    article.textContent = "Recover a translation after a storage failure";
+    document.body.append(article);
+    const pending = parseTranslationResearchRecord({
+      id: createId("research"),
+      kind: "translation",
+      pageKey: location.href,
+      anchor: { exact: article.textContent, prefix: "", suffix: "", start: 0, end: 7 },
+      content: "正在翻译…关闭卡片后仍会继续。",
+      model: "pending",
+      targetLanguage: "zh-CN",
+      createdAt: 1,
+      updatedAt: 1,
+    });
+    let stored = pending;
+    const complete = vi
+      .fn()
+      .mockResolvedValueOnce({ text: "生成但未保存的译文", model: "translation-model" })
+      .mockResolvedValueOnce({ text: "重试后保存的译文", model: "translation-model-2" });
+    const updateResearchTranslation = vi
+      .fn()
+      .mockRejectedValueOnce(new Error("Synthetic storage failure"))
+      .mockImplementation(
+        async (_id: string, input: { content: string; model: string; readingAid?: unknown }) => {
+          stored = parseTranslationResearchRecord({
+            ...stored,
+            content: input.content,
+            model: input.model,
+            updatedAt: stored.updatedAt + 1,
+          });
+          return stored;
+        },
+      );
+    const research = researchSource({
+      complete,
+      createResearchAnchor: vi.fn(async () => stored),
+      updateResearchTranslation,
+    });
+    const user = userEvent.setup();
+
+    try {
+      render(<PageAgentApp researchSource={research} />);
+      selectPassage(article);
+      await user.click(await screen.findByRole("button", { name: "翻译" }));
+
+      expect(await screen.findByText("生成但未保存的译文")).toBeInTheDocument();
+      expect(await screen.findByRole("alert")).toHaveTextContent("保存失败");
+      expect(stored.content).toBe("正在翻译…关闭卡片后仍会继续。");
+      await user.click(screen.getByRole("button", { name: "重新翻译" }));
+
+      expect(await screen.findByText("重试后保存的译文")).toBeInTheDocument();
+      expect(stored.content).toBe("重试后保存的译文");
+      expect(updateResearchTranslation).toHaveBeenCalledTimes(2);
+      expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    } finally {
+      article.remove();
+      document.getSelection()?.removeAllRanges();
+    }
   });
 
   it("updates and deletes persisted annotations from the page Agent", async () => {

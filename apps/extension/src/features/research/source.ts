@@ -83,6 +83,7 @@ export interface ResearchSource {
   completeStreaming?(
     input: ResearchCompletionInput,
     onContent: (text: string) => void,
+    signal?: AbortSignal,
   ): Promise<ResearchCompletionResult>;
 }
 
@@ -251,10 +252,10 @@ export const chromeResearchSource: ResearchSource = {
   async deleteResearchAnchor(id, pageUrl) {
     await createChromeRpcClient().call("research.anchor.delete", { id, pageUrl });
   },
-  async completeStreaming(input, onContent) {
-    return input.kind === "translate"
-      ? streamTranslation(input, onContent)
-      : createChromeRpcClient().call("research.complete", input);
+  async completeStreaming(input, onContent, signal) {
+    return input.kind === "ask"
+      ? createChromeRpcClient().call("research.complete", input)
+      : streamTranslation(input, onContent, undefined, signal);
   },
   async complete(input) {
     return createChromeRpcClient().call("research.complete", input);
