@@ -7,23 +7,34 @@ import type { ClientRuntimePort } from "../../platform/messaging/streams";
 import type { ResearchCompletionInput, ResearchCompletionResult } from "./completion";
 
 export const TRANSLATION_STREAM_PORT = "web-assist.translation-stream";
-const InputSchema = z
+type StreamableResearchCompletionInput = Exclude<ResearchCompletionInput, { kind: "ask" }>;
+const ContextSchema = z
   .object({
-    kind: z.literal("translate"),
-    text: z.string().trim().min(1).max(100_000),
-    targetLanguage: z.string().trim().min(1).max(100),
-    pageUrl: z.string().url(),
-    context: z
-      .object({
-        before: z.string().max(500).optional(),
-        after: z.string().max(500).optional(),
-        paragraph: z.string().max(3_000).optional(),
-        title: z.string().max(500).optional(),
-      })
-      .strict()
-      .optional(),
+    before: z.string().max(500).optional(),
+    after: z.string().max(500).optional(),
+    paragraph: z.string().max(3_000).optional(),
+    title: z.string().max(500).optional(),
   })
   .strict();
+const InputSchema = z.discriminatedUnion("kind", [
+  z
+    .object({
+      kind: z.literal("translate"),
+      text: z.string().trim().min(1).max(100_000),
+      targetLanguage: z.string().trim().min(1).max(100),
+      pageUrl: z.string().url(),
+      context: ContextSchema.optional(),
+    })
+    .strict(),
+  z
+    .object({
+      kind: z.literal("explain"),
+      text: z.string().trim().min(1).max(100_000),
+      pageUrl: z.string().url(),
+      context: ContextSchema.optional(),
+    })
+    .strict(),
+]);
 const RequestSchema = z.object({ id: z.string().uuid(), input: InputSchema }).strict();
 const ResultSchema = z
   .object({
@@ -51,20 +62,23 @@ export interface TranslationPort extends RuntimePort {
 const rates = new Map<string, { start: number; count: number; active: number }>();
 
 export function streamTranslation(
-  input: Extract<ResearchCompletionInput, { kind: "translate" }>,
+  input: StreamableResearchCompletionInput,
   onContent: (text: string) => void,
   connect: () => ClientRuntimePort = () =>
     chrome.runtime.connect({ name: TRANSLATION_STREAM_PORT }),
+  signal?: AbortSignal,
 ): Promise<ResearchCompletionResult> {
   const request = RequestSchema.parse({ id: crypto.randomUUID(), input });
   return new Promise((resolve, reject) => {
     const port = connect();
     let settled = false;
+    let abortListener: (() => void) | undefined;
     const timeout = setTimeout(() => finish(new Error("翻译请求超时")), 65_000);
     const finish = (error?: Error, result?: ResearchCompletionResult) => {
       if (settled) return;
       settled = true;
       clearTimeout(timeout);
+      if (abortListener) signal?.removeEventListener("abort", abortListener);
       port.onMessage.removeListener(message);
       port.onDisconnect.removeListener(disconnected);
       port.disconnect();
@@ -100,7 +114,18 @@ export function streamTranslation(
     const disconnected = onPortDisconnect(port, () => {
       finish(new Error("翻译连接中断，请重试"));
     });
+    abortListener = () =>
+      finish(
+        signal?.reason instanceof Error
+          ? signal.reason
+          : new DOMException("用户取消页面理解", "AbortError"),
+      );
+    signal?.addEventListener("abort", abortListener, { once: true });
     port.onMessage.addListener(message);
+    if (signal?.aborted) {
+      abortListener();
+      return;
+    }
     try {
       port.postMessage(request);
     } catch {
@@ -113,7 +138,7 @@ export function registerTranslationStream(
   port: TranslationPort,
   extensionId: string,
   complete: (
-    input: Extract<ResearchCompletionInput, { kind: "translate" }>,
+    input: StreamableResearchCompletionInput,
     signal: AbortSignal,
     onContent: (text: string) => void,
   ) => Promise<ResearchCompletionResult>,

@@ -16,6 +16,24 @@ async function selectText(page: import("@playwright/test").Page, selector: strin
   await page.mouse.up();
 }
 
+async function holdSelectText(
+  page: import("@playwright/test").Page,
+  selector: string,
+): Promise<void> {
+  const bounds = await page.locator(selector).boundingBox();
+  if (!bounds) throw new Error(`Selection target is missing: ${selector}`);
+  await page.keyboard.down("Alt");
+  try {
+    const y = bounds.y + bounds.height / 2;
+    await page.mouse.move(bounds.x + 3, y);
+    await page.mouse.down();
+    await page.mouse.move(bounds.x + bounds.width - 3, y, { steps: 8 });
+    await page.mouse.up();
+  } finally {
+    await page.keyboard.up("Alt");
+  }
+}
+
 async function openAgent(page: import("@playwright/test").Page): Promise<void> {
   await page.getByRole("button", { name: "打开 Web Assist" }).click();
 }
@@ -379,6 +397,7 @@ test("matches the upstream clip-library geometry on desktop and narrow viewports
 test("translates a selection inline, restores its marker, and promotes the result", async ({
   extension,
 }, testInfo) => {
+  expect(process.env.WEB_ASSIST_E2E_EXTENSION_PATH).toMatch(/chrome-mv3-dev$/u);
   await selectText(extension.page, "h1");
   await extension.page.getByRole("button", { name: "翻译" }).click();
 
@@ -435,6 +454,37 @@ test("translates a selection inline, restores its marker, and promotes the resul
   await expect(extension.page.getByRole("dialog", { name: "翻译" })).toContainText(
     "网页助手端到端",
   );
+});
+
+test("cancels a hold-to-explain request and keeps the page marker retryable", async ({
+  extension,
+  providerServer,
+}, testInfo) => {
+  expect(process.env.WEB_ASSIST_E2E_EXTENSION_PATH).toMatch(/chrome-mv3-dev$/u);
+  await extension.page.goto(`${providerServer.primaryUrl}/reading-aid-cancel`);
+  await expect(extension.page.getByRole("button", { name: "打开 Web Assist" })).toBeVisible();
+  await holdSelectText(extension.page, "h1");
+
+  const card = extension.page.getByRole("dialog", { name: "解释" });
+  await expect(card).toBeVisible();
+  await expect(extension.page.getByRole("button", { name: "取消解释" })).toBeVisible();
+  await expect
+    .poll(
+      () =>
+        providerServer.taskPrompts.filter((prompt) => prompt.includes("CANCEL_READING_AID")).length,
+    )
+    .toBe(1);
+
+  await extension.page.getByRole("button", { name: "取消解释" }).click();
+  await expect(extension.page.getByRole("alert")).toContainText("已取消");
+  await expect.poll(() => providerServer.streamCloses.get("CANCEL_READING_AID")).toBe(1);
+  await extension.page.screenshot({ path: testInfo.outputPath("hold-explanation-cancelled.png") });
+
+  const marker = extension.page.locator("mark.wa-research-text.is-explanation");
+  await expect(marker).toContainText("CANCEL_READING_AID");
+  await marker.click();
+  await expect(card).toContainText("解释已取消");
+  await expect(extension.page.getByRole("button", { name: "重新解释" })).toBeVisible();
 });
 
 test("renders the Inline Agent card with the reference interaction model", async ({

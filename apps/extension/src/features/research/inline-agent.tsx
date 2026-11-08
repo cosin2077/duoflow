@@ -811,6 +811,7 @@ export function TranslationCard({
   onClose,
   onPromote,
   onRetry,
+  onCancel,
   onPositionChange,
   onSizeChange,
 }: {
@@ -826,6 +827,7 @@ export function TranslationCard({
   onClose(): void;
   onPromote?(result: string): void;
   onRetry?(): void;
+  onCancel?(): void;
   onPositionChange?(position: ResearchPopoverPosition): void;
   onSizeChange?(size: { width: number; height: number }): void;
 }) {
@@ -1041,6 +1043,16 @@ export function TranslationCard({
           {label}
         </strong>
         <span className="wa-xlate-head-actions">
+          {loading && onCancel ? (
+            <button
+              type="button"
+              aria-label={`取消${label}`}
+              title={`取消${label}`}
+              onClick={onCancel}
+            >
+              <X aria-hidden="true" size={15} />
+            </button>
+          ) : null}
           {onRetry ? (
             <button
               type="button"
@@ -1097,7 +1109,7 @@ export function TranslationCard({
             </ul>
           </section>
         ) : null}
-        {sections.length > 0 && !loading && !error && onPromote ? (
+        {sections.length > 0 && !loading && onPromote ? (
           <button
             type="button"
             className="wa-xlate-promote"
