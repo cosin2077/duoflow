@@ -1595,7 +1595,9 @@ export function PageAgentApp({
       void speech
         .speak(text)
         .then(() => pushPageToast("success", "已开始朗读"))
-        .catch(() => pushPageToast("error", "朗读失败，请检查语音服务后重试"))
+        .catch((error: unknown) =>
+          pushPageToast("error", visibleError(error, "朗读失败，请检查语音服务后重试")),
+        )
         .finally(() => operationMarker?.clear());
     },
     [pushPageToast, speech],
