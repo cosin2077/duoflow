@@ -2715,6 +2715,39 @@ describe("AgentWorkflow", () => {
     );
   });
 
+  it("does not reflect on failures from research-mode runs", async () => {
+    const database = createDatabase();
+    const supervisor = await AgentSupervisor.open(database);
+    const reflectOnFailure = vi.fn(async () => undefined);
+    const workflow = new AgentWorkflow({
+      database,
+      supervisor,
+      loadProviderProfile: async () => profile,
+      createProvider: () => ({
+        profile,
+        // biome-ignore lint/correctness/useYield: this provider fails before the first stream event.
+        async *stream() {
+          throw new Error("研究页面结构与预期不一致");
+        },
+      }),
+      tools: [],
+      dispatchTool: vi.fn(),
+      reflectOnFailure,
+    });
+
+    const started = await workflow.start({
+      prompt: "先调研页面证据",
+      target: target(),
+      researchMode: true,
+    });
+    await workflow.waitForIdle(started.run.id);
+
+    expect(reflectOnFailure).not.toHaveBeenCalled();
+    await expect(workflow.getSnapshot(started.run.id)).resolves.toMatchObject({
+      run: { status: "failed", researchMode: true },
+    });
+  });
+
   it("marks thrown tool dispatches uncertain and records their duration in the trace", async () => {
     const database = createDatabase();
     const supervisor = await AgentSupervisor.open(database);
@@ -9508,6 +9541,100 @@ describe("AgentWorkflow", () => {
         }),
       ]),
     });
+  });
+
+  it("aborts after a rejected annotation approval without invoking Auto Steering", async () => {
+    const database = createDatabase();
+    const supervisor = await AgentSupervisor.open(database);
+    const manageAnnotations = ToolDefinitionSchema.parse({
+      name: "manage_annotations",
+      description: "Manage page annotations",
+      parameters: { type: "object" },
+      capability: {
+        scope: "page",
+        effect: "reversible-write",
+        risk: "medium",
+        executor: "content",
+        replay: "never",
+        permissions: [],
+      },
+      runtime: { outputTrust: "page", timeoutMs: 30_000, surfaces: ["agent"] },
+    });
+    let modelCalls = 0;
+    let judgeCalls = 0;
+    const dispatchTool = vi.fn();
+    const workflow = new AgentWorkflow({
+      database,
+      supervisor,
+      loadProviderProfile: async () => profile,
+      loadAgentSettings: async () => ({
+        autoSteering: true,
+        autoSteerOnComplete: true,
+        autoSteeringModel: "judge-model",
+        autoSteeringMax: 1,
+      }),
+      createProvider: (selected) => ({
+        profile: selected,
+        async *stream(_request, signal) {
+          signal.throwIfAborted();
+          if (selected.model === "judge-model") {
+            judgeCalls += 1;
+            yield {
+              type: "text" as const,
+              delta:
+                '{"decision":"continue","reason_code":"task_incomplete","evidence":"尚有未完成步骤"}',
+            };
+          } else if (modelCalls++ === 0) {
+            yield {
+              type: "tool-call" as const,
+              id: "annotation-approval-rejected",
+              name: "manage_annotations",
+              arguments: { action: "apply_batch" },
+            };
+            yield { type: "finish" as const, reason: "tool_calls" };
+            return;
+          } else {
+            yield { type: "text" as const, delta: "我会尝试其他方式" };
+          }
+          yield { type: "finish" as const, reason: "stop" };
+        },
+      }),
+      tools: [manageAnnotations],
+      dispatchTool,
+      requiresToolApproval: async (call) => call.name === "manage_annotations",
+    });
+
+    const started = await workflow.start({ prompt: "添加页面标注", target: target() });
+    await workflow.waitForIdle(started.run.id);
+    await expect(workflow.getSnapshot(started.run.id)).resolves.toMatchObject({
+      run: { status: "paused" },
+    });
+
+    await workflow.resolveApproval(started.run.id, "reject");
+    await workflow.waitForIdle(started.run.id);
+
+    expect(dispatchTool).not.toHaveBeenCalled();
+    expect(modelCalls).toBe(1);
+    expect(judgeCalls).toBe(0);
+    await expect(workflow.getSnapshot(started.run.id)).resolves.toMatchObject({
+      run: { status: "aborted" },
+      messages: expect.arrayContaining([
+        expect.objectContaining({
+          role: "tool",
+          content: expect.stringContaining("用户拒绝了此工具调用"),
+        }),
+      ]),
+    });
+    await expect(
+      database.runEvents.where("runId").equals(started.run.id).toArray(),
+    ).resolves.toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          type: "aborted",
+          payload: { kind: "programmatic", code: "ANNOTATION_APPROVAL_REJECTED" },
+        }),
+      ]),
+    );
   });
 
   it("fails before model execution when another worker owns the conversation lease", async () => {
