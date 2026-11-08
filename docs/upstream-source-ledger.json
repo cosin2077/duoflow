@@ -3405,14 +3405,45 @@
       "endLine": 43709,
       "sourceSha256": "391768557c26034cc7a83e7944910fac355c8c0014d7fce8ea36c0478af15190",
       "domain": "observers",
-      "status": "unreviewed",
-      "upstreamSymbols": [],
-      "extensionPaths": [],
-      "testPaths": [],
-      "visualStates": [],
+      "status": "native-upgrade-verified",
+      "upstreamSymbols": [
+        "MOUSE_TRAIL_LIMIT",
+        "mouseTrail",
+        "trailLast",
+        "currentHoverInfo",
+        "normalizeTrailElement",
+        "summarizeTrailElement",
+        "recordMouseTrail",
+        "selBarAnchor",
+        "pointerNearRect",
+        "selBarSnapshotRect",
+        "updateSelBar"
+      ],
+      "extensionPaths": [
+        "apps/extension/src/content/mouse-activity.ts",
+        "apps/extension/src/content/executor.ts",
+        "apps/extension/src/app/PageAgentApp.tsx",
+        "apps/extension/src/features/research/selection-toolbar.tsx",
+        "apps/extension/src/features/research/floating-position.ts",
+        "apps/extension/src/features/research/selection-bar-placement.ts"
+      ],
+      "testPaths": [
+        "apps/extension/src/content/mouse-activity.test.ts",
+        "apps/extension/src/content/mouse-activity-parity.test.ts",
+        "apps/extension/src/app/PageAgentApp.test.tsx",
+        "apps/extension/src/features/research/SelectionToolbar.test.tsx",
+        "apps/extension/src/features/research/selection-bar-placement.test.ts",
+        "apps/extension/src/features/research/selection-operation-marker.test.ts",
+        "apps/extension/e2e/mouse-activity.spec.ts",
+        "apps/extension/e2e/selection-toolbar.spec.ts"
+      ],
+      "visualStates": [
+        "Selection toolbar follows a selected range during document or visualViewport scrolling and hides when the Range is detached or leaves the viewport",
+        "Current dev MV3 toolbar remains within a narrow viewport above a host overlay and follows scrolling selection geometry"
+      ],
       "serverLinks": [],
-      "nativeUpgrade": null,
-      "reviewNotes": ""
+      "nativeUpgrade": "MouseActivityTracker records bounded semantic hover samples in memory, filters sensitive values, and resets on navigation. The selection snapshot path retains its TTL, consumed, pointer-near, and detached-range guards. Document and visualViewport scrolling now remeasure the connected Range, update the toolbar's viewport-relative position, and dismiss it after the selection leaves the viewport.",
+      "reviewNotes": "Pinned upstream 7ad6548e6678b47423d71118936c59d99dd37b89 userscript/tampermonkey.web-assist.js lines 43548..43709 inclusive, 162 lines, SHA-256 391768557c26034cc7a83e7944910fac355c8c0014d7fce8ea36c0478af15190; independent boundary/hash review passed. The region has 11 top-level bindings plus the updateSelBar branch set: a 10,000-entry FIFO, semantic element normalization/summarization, 12px/250ms suppression, mouseover primary sampling, >5s/>40px mousemove fallback, selection anchor/pointer proximity, 1,500ms snapshot TTL, and live-versus-snapshot positioning. Native behavior tests cover bounded sampling, privacy negatives, shadow targets, disposal, document isolation, and a source harness parity sequence; PageAgentApp has direct assertions for retained host-cleared selection, distant-pointer rejection, snapshot TTL expiry, scroll reposition, and off-screen dismissal. Native enhancements include stricter contenteditable privacy filtering, viewport coordinate clamping, summarized snapshots, and disposal. The confirmed P2 scroll divergence was fixed: document capture and visualViewport scroll are coalesced to animation frames, visible connected ranges are repositioned, and detached/off-screen ranges clear the toolbar and selection ref. Six focused unit files passed 148/148; Extension typecheck passed. With the explicit .output/chrome-mv3-dev path and an isolated Playwright profile, selection-toolbar E2E passed 2/2 (narrow host overlay plus real scroll geometry/screenshot) and mouse-activity E2E passed 1/1, including form-value redaction and navigation reset. The initial combined run hit a transient execution-context-destroyed error during the mouse test's Provider fixture setup; the isolated rerun passed without assertion changes. P3 differences: native positioning uses the first Range client rect and fit/flip rules instead of the upstream caret/lastMousePos model; lastMousePos is declared just before this range and is consumed after it; the annotation UI reverse-lock remains recorded with selection-toolbar. Independent final read-only review by Paseo Grok/grok-4.7 at base bf7f015 confirmed Range identity guards, rAF/listener cleanup, test coverage, and ledger counts; no new P0-P3. The reviewer did not run tests or browser. No external site, real Ketch overlay, or managed persistent browser profile was used. No P0-P2 remains."
     },
     {
       "file": "client",

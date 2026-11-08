@@ -1501,6 +1501,56 @@ describe("PageAgentApp agent workflow", () => {
     }
   });
 
+  it("repositions the selection toolbar while scrolling and hides it after the selection leaves the viewport", async () => {
+    const originalRangeBounds = Object.getOwnPropertyDescriptor(
+      Range.prototype,
+      "getBoundingClientRect",
+    );
+    let bounds = { left: 120, top: 300, right: 220, bottom: 320, width: 100, height: 20 };
+    Object.defineProperty(Range.prototype, "getBoundingClientRect", {
+      configurable: true,
+      value: () => bounds,
+    });
+    const article = document.createElement("p");
+    article.textContent = "随页面滚动重新定位的选区";
+    document.body.append(article);
+    const text = article.firstChild;
+    if (!(text instanceof Text)) throw new Error("selection fixture is missing");
+    const range = document.createRange();
+    range.selectNodeContents(text);
+    const currentRange = document.getSelection();
+    currentRange?.removeAllRanges();
+    currentRange?.addRange(range);
+
+    try {
+      render(<PageAgentApp />);
+      fireEvent(
+        document,
+        new MouseEvent("pointerup", { bubbles: true, clientX: 220, clientY: 320 }),
+      );
+      const toolbar = screen.getByRole("toolbar", { name: /随页面滚动重新定位的选区/ });
+      expect(toolbar).toHaveStyle({ left: "120px", top: "292px" });
+
+      bounds = { left: 240, top: 420, right: 340, bottom: 440, width: 100, height: 20 };
+      fireEvent.scroll(document);
+
+      await waitFor(() => expect(toolbar).toHaveStyle({ left: "240px", top: "412px" }));
+
+      bounds = { left: 240, top: 800, right: 340, bottom: 820, width: 100, height: 20 };
+      fireEvent.scroll(document);
+
+      await waitFor(() => expect(screen.queryByRole("toolbar")).not.toBeInTheDocument());
+    } finally {
+      article.remove();
+      document.getSelection()?.removeAllRanges();
+      if (originalRangeBounds) {
+        Object.defineProperty(Range.prototype, "getBoundingClientRect", originalRangeBounds);
+      } else {
+        Reflect.deleteProperty(Range.prototype, "getBoundingClientRect");
+      }
+    }
+  });
+
   it("loads page shortcuts on mount and hides the selection toolbar for the current site", async () => {
     const article = document.createElement("p");
     article.textContent = "由网站处理的选区";
@@ -2152,6 +2202,95 @@ describe("PageAgentApp agent workflow", () => {
       expect(await screen.findByRole("button", { name: "问 Agent" })).toBeVisible();
       expect(screen.getByText("宿主页面会主动清除选区")).toBeInTheDocument();
     } finally {
+      document.getSelection()?.removeAllRanges();
+      article.remove();
+      if (originalRangeBounds) {
+        Object.defineProperty(Range.prototype, "getBoundingClientRect", originalRangeBounds);
+      } else {
+        Reflect.deleteProperty(Range.prototype, "getBoundingClientRect");
+      }
+    }
+  });
+
+  it("does not restore a captured selection after a pointerup far from its Range", async () => {
+    const originalRangeBounds = Object.getOwnPropertyDescriptor(
+      Range.prototype,
+      "getBoundingClientRect",
+    );
+    Object.defineProperty(Range.prototype, "getBoundingClientRect", {
+      configurable: true,
+      value: () => ({ left: 100, top: 100, right: 200, bottom: 120, width: 100, height: 20 }),
+    });
+    const article = document.createElement("p");
+    article.textContent = "只在选区附近恢复";
+    document.body.append(article);
+    const text = article.firstChild;
+    if (!(text instanceof Text)) throw new Error("selection fixture is missing");
+    const range = document.createRange();
+    range.selectNodeContents(text);
+    document.getSelection()?.removeAllRanges();
+    document.getSelection()?.addRange(range);
+    let getSelection: ReturnType<typeof vi.spyOn> | undefined;
+    try {
+      render(<PageAgentApp />);
+      fireEvent.pointerUp(document, { clientX: 150, clientY: 110 });
+      await screen.findByRole("toolbar", { name: /只在选区附近恢复/ });
+
+      getSelection = vi.spyOn(document, "getSelection").mockReturnValue({
+        isCollapsed: true,
+        rangeCount: 0,
+      } as Selection);
+      act(() => fireEvent.pointerUp(document, { clientX: 500, clientY: 500 }));
+
+      expect(screen.queryByRole("toolbar")).not.toBeInTheDocument();
+    } finally {
+      getSelection?.mockRestore();
+      document.getSelection()?.removeAllRanges();
+      article.remove();
+      if (originalRangeBounds) {
+        Object.defineProperty(Range.prototype, "getBoundingClientRect", originalRangeBounds);
+      } else {
+        Reflect.deleteProperty(Range.prototype, "getBoundingClientRect");
+      }
+    }
+  });
+
+  it("does not restore a captured selection after its snapshot TTL expires", async () => {
+    const originalRangeBounds = Object.getOwnPropertyDescriptor(
+      Range.prototype,
+      "getBoundingClientRect",
+    );
+    Object.defineProperty(Range.prototype, "getBoundingClientRect", {
+      configurable: true,
+      value: () => ({ left: 100, top: 100, right: 200, bottom: 120, width: 100, height: 20 }),
+    });
+    const now = vi.spyOn(Date, "now").mockReturnValue(1_000);
+    const article = document.createElement("p");
+    article.textContent = "快照过期后不再恢复";
+    document.body.append(article);
+    const text = article.firstChild;
+    if (!(text instanceof Text)) throw new Error("selection fixture is missing");
+    const range = document.createRange();
+    range.selectNodeContents(text);
+    document.getSelection()?.removeAllRanges();
+    document.getSelection()?.addRange(range);
+    let getSelection: ReturnType<typeof vi.spyOn> | undefined;
+    try {
+      render(<PageAgentApp />);
+      fireEvent.pointerUp(document, { clientX: 150, clientY: 110 });
+      await screen.findByRole("toolbar", { name: /快照过期后不再恢复/ });
+
+      getSelection = vi.spyOn(document, "getSelection").mockReturnValue({
+        isCollapsed: true,
+        rangeCount: 0,
+      } as Selection);
+      now.mockReturnValue(2_501);
+      act(() => fireEvent.pointerUp(document, { clientX: 150, clientY: 110 }));
+
+      expect(screen.queryByRole("toolbar")).not.toBeInTheDocument();
+    } finally {
+      getSelection?.mockRestore();
+      now.mockRestore();
       document.getSelection()?.removeAllRanges();
       article.remove();
       if (originalRangeBounds) {

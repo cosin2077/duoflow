@@ -1797,6 +1797,63 @@ export function PageAgentApp({
     return () => window.removeEventListener("resize", handleResize);
   }, [inlineAgent, pageViewportWidth, panelDocked]);
   useEffect(() => {
+    let frame: number | undefined;
+    const relayoutSelection = () => {
+      if (pageUiState.snapshot()) return;
+      const current = selectionRef.current;
+      if (!current) return;
+      const dismissSelection = () => {
+        if (selectionRef.current?.range === current.range) selectionRef.current = undefined;
+        setSelection((active) => (active?.range === current.range ? undefined : active));
+      };
+      try {
+        if (!current.range.startContainer.isConnected) {
+          dismissSelection();
+          return;
+        }
+        const bounds = current.range.getBoundingClientRect();
+        const hasBounds = bounds.width > 0 || bounds.bottom > bounds.top;
+        const isVisible =
+          hasBounds &&
+          bounds.right > 0 &&
+          bounds.left < window.innerWidth &&
+          bounds.bottom > 0 &&
+          bounds.top < window.innerHeight;
+        if (!isVisible) {
+          dismissSelection();
+          return;
+        }
+        if (selectionRef.current?.range !== current.range) return;
+        const next: SelectionState = {
+          ...current,
+          position: positionResearchPopover(bounds, window.innerWidth),
+          toolbarPosition: positionResearchPopover(bounds, window.innerWidth, {
+            alignment: "left",
+            width: 320,
+          }),
+        };
+        selectionRef.current = next;
+        setSelection((active) => (active?.range === current.range ? next : active));
+      } catch {
+        dismissSelection();
+      }
+    };
+    const scheduleRelayout = () => {
+      if (frame !== undefined) return;
+      frame = window.requestAnimationFrame(() => {
+        frame = undefined;
+        relayoutSelection();
+      });
+    };
+    document.addEventListener("scroll", scheduleRelayout, true);
+    window.visualViewport?.addEventListener("scroll", scheduleRelayout, { passive: true });
+    return () => {
+      document.removeEventListener("scroll", scheduleRelayout, true);
+      window.visualViewport?.removeEventListener("scroll", scheduleRelayout);
+      if (frame !== undefined) window.cancelAnimationFrame(frame);
+    };
+  }, [pageUiState.snapshot]);
+  useEffect(() => {
     if (inlineAgent && window.innerWidth <= 480) setOpen(false);
   }, [inlineAgent]);
   // Mobile bottom sheet: the handle drives height live, then snaps to peek/expanded or dismisses.
