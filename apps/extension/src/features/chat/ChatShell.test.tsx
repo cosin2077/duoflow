@@ -2569,6 +2569,7 @@ describe("ChatShell", () => {
     const onNewConversation = vi.fn();
     const onRenameConversation = vi.fn();
     const onDeleteConversation = vi.fn();
+    const onStopConversation = vi.fn();
     const onOpenSettings = vi.fn();
     const onClose = vi.fn();
     const firstRunId = RunIdSchema.parse(createId("run"));
@@ -2581,13 +2582,14 @@ describe("ChatShell", () => {
         title="页面研究"
         conversations={[
           { runId: firstRunId, title: "页面研究", status: "completed", updatedAt: 2 },
-          { runId: secondRunId, title: "表单填写", status: "created", updatedAt: 1 },
+          { runId: secondRunId, title: "表单填写", status: "running", updatedAt: 1 },
         ]}
         activeRunId={firstRunId}
         onSelectConversation={onSelectConversation}
         onNewConversation={onNewConversation}
         onRenameConversation={onRenameConversation}
         onDeleteConversation={onDeleteConversation}
+        onStopConversation={onStopConversation}
         onPreviewLatestRequest={async () => ({ record: { request: "preview" } })}
         onExportLatestRequest={async () => ({ messageCount: 1 })}
         onOpenSettings={onOpenSettings}
@@ -2597,6 +2599,14 @@ describe("ChatShell", () => {
     );
 
     await user.click(screen.getByRole("button", { name: "工作台" }));
+    await user.click(screen.getByRole("tab", { name: "任务" }));
+    for (const action of screen.getAllByRole("button", {
+      name: /任务：表单填写|打开会话：表单填写/u,
+    })) {
+      expect(action).toHaveAttribute("data-tip");
+      expect(action).not.toHaveAttribute("title");
+    }
+    await user.click(screen.getByRole("tab", { name: "会话" }));
     await user.click(screen.getByRole("menuitem", { name: "切换到 表单填写" }));
     await user.click(screen.getByRole("button", { name: "新建会话" }));
     await user.click(screen.getByRole("button", { name: "更多对话操作" }));
@@ -2614,6 +2624,11 @@ describe("ChatShell", () => {
       "导出会话 表单填写 的最新请求",
     );
     await user.click(screen.getByRole("menuitem", { name: "重命名 表单填写" }));
+    expect(screen.getByRole("button", { name: "保存会话名称" })).toHaveAttribute(
+      "data-tip",
+      "保存会话名称",
+    );
+    expect(screen.getByRole("button", { name: "保存会话名称" })).not.toHaveAttribute("title");
     const titleEditor = screen.getByRole("textbox", { name: "重命名会话" });
     await user.clear(titleEditor);
     await user.type(titleEditor, "资料整理");

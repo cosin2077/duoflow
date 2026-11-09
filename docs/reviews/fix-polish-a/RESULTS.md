@@ -29,6 +29,13 @@
 - 本次 follow-up：Extension typecheck 通过；ActionMenu 与 ChatShell Vitest 147/147；按钮名称审计通过；`page-shell`、`selection-toolbar`、`inpage-panel-style` 18/18 通过，增强断言后的 `inpage-panel-style` 再跑 2/2 通过。变异断言临时给关闭按钮加回 `title` 时确实捕获到重复，再移除后恢复通过。
 - 图标菜单项 screenshot：[ActionMenu 即时提示](action-menu-export-tooltip.png)。
 
+## 任务行提示补修
+
+- `ConversationMenu.tsx` 的重命名保存按钮和九类 `.wa-task-action` 操作（恢复、放弃、打开、重试任务、重试保存、清错、停止、运行队首消息、停用定时任务）统一使用 `data-tip`，保留 `aria-label`。
+- `rg -n 'title=' apps/extension/src` 全量复核：ConversationMenu 剩余命中是标题/文件文本提示，或 ActionMenu 子项的源属性；ActionMenu 在渲染时剥除子项 `title`，图标项由 `aria-label` 生成即时 tooltip。全仓自定义 tooltip 样式入口已核对，未发现额外同时输出 title 的自定义提示按钮。
+- Task 面板与重命名编辑态加入 `inpage-panel-style` 检查；ChatShell Vitest 为任务动作与保存按钮断言 `data-tip` 且无 `title`。
+- 本补修验证：typecheck、相关 Vitest 147/147、按钮名称审计、inpage-panel-style E2E 2/2 通过。
+
 ## 截图
 
 - [页内顶栏 hover](page-header-hover-320.png)
