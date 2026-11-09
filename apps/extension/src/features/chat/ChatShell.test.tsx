@@ -2138,6 +2138,49 @@ describe("ChatShell", () => {
     expect(onStop).toHaveBeenCalledOnce();
   });
 
+  it("reserves sidepanel control slots while approval is locked or auto-steering", async () => {
+    const props = {
+      variant: "sidepanel" as const,
+      messages: [],
+      status: "running" as const,
+      onStop: vi.fn(),
+      onSend: () => undefined,
+    };
+    const view = render(
+      <DraftChatShell
+        {...props}
+        activity={{ phase: "approval", detail: "确认工具操作", startedAt: 1 }}
+      />,
+    );
+    let composer = (await screen.findByRole("combobox", { name: "给 Agent 的补充指令" })).closest(
+      ".wa-composer",
+    ) as HTMLElement;
+    let mode = composer.querySelector<HTMLElement>(".wa-r11-queue-mode");
+    let send = composer.querySelector<HTMLButtonElement>(".wa-send-button");
+    expect(mode).toHaveClass("is-reserved");
+    expect(mode).toHaveAttribute("aria-hidden", "true");
+    expect(send).toHaveClass("is-reserved");
+    expect(send).toHaveAttribute("aria-hidden", "true");
+    expect(send).toBeDisabled();
+
+    view.rerender(
+      <DraftChatShell
+        {...props}
+        activity={{ phase: "steering", detail: "自动插话运行中", startedAt: 1 }}
+      />,
+    );
+    composer = (await screen.findByRole("combobox", { name: "给 Agent 的补充指令" })).closest(
+      ".wa-composer",
+    ) as HTMLElement;
+    mode = composer.querySelector<HTMLElement>(".wa-r11-queue-mode");
+    send = composer.querySelector<HTMLButtonElement>(".wa-send-button");
+    expect(mode).toHaveClass("is-reserved");
+    expect(mode).toHaveAttribute("aria-hidden", "true");
+    expect(send).not.toHaveClass("is-reserved");
+    expect(send).not.toHaveAttribute("aria-hidden");
+    expect(send).toBeDisabled();
+  });
+
   it("keeps stop visible next to 插话/排队 while running text exists", async () => {
     const onStop = vi.fn();
     const user = userEvent.setup();
