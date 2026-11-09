@@ -385,8 +385,40 @@ export function DriveView({
           </div>
           <span
             className={connected ? "wa-service-status-icon is-ready" : "wa-service-status-icon"}
+            role="status"
+            aria-label={statusLabel(connection)}
+            title={statusLabel(connection)}
           />
         </div>
+        <SettingsField
+          label="OAuth Client ID"
+          id={`${fieldId}-client`}
+          optionsTag="label"
+          optionsClassName="wa-field"
+        >
+          <input
+            id={`${fieldId}-client`}
+            aria-label="Google Drive OAuth Client ID"
+            value={drive.clientId}
+            placeholder="Google OAuth Client ID"
+            onChange={(event) => setDraft({ ...drive, clientId: event.currentTarget.value })}
+            onBlur={flush}
+          />
+        </SettingsField>
+        <SettingsField
+          label="Drive 备份密码"
+          id={`${fieldId}-backup-password`}
+          optionsTag="label"
+          optionsClassName="wa-field"
+        >
+          <SecretInput
+            id={`${fieldId}-backup-password`}
+            label="Drive 备份密码"
+            autoComplete="new-password"
+            value={passphrase}
+            onChange={(event) => setPassphrase(event.currentTarget.value)}
+          />
+        </SettingsField>
         {!connected ? (
           <div className="wa-drive-code-row">
             <input

@@ -181,6 +181,7 @@ export function SettingsView({
   serverSource,
   runtimeTaskSource = chromeRuntimeTaskSource,
   surface = "options",
+  desktopOptionsLayout = false,
   initialCategory,
   initialSection,
   initialTrajectoryConversationId,
@@ -193,6 +194,7 @@ export function SettingsView({
   serverSource?: ServerSource;
   runtimeTaskSource?: RuntimeTaskSource;
   surface?: "options" | "sidepanel";
+  desktopOptionsLayout?: boolean;
   initialCategory?: string;
   initialSection?: string;
   initialTrajectoryConversationId?: string;
@@ -371,6 +373,7 @@ export function SettingsView({
           ? (sidePanelCategoryBySection[sectionKey] ?? "services")
           : (categoryBySection[sectionKey] ?? "services");
       section.dataset.settingsCategory = category;
+      const advancedSection = section.dataset.settingsLevel === "advanced";
       const units = [
         ...section.querySelectorAll<HTMLElement>(
           '[data-settings-level="advanced"],.wa-set-field,.wa-field,.wa-switch-line,.wa-toggle-row,.wa-runtime-task-list > li,.wa-service-block',
@@ -393,9 +396,8 @@ export function SettingsView({
         // (e.g. shortcuts). The side panel keeps its own filtering.
         const allUnitsHidden = units.length > 0 && units.every((unit) => unit.hidden);
         section.hidden =
-          (surface === "sidepanel" &&
-            (category !== activeCategory ||
-              (section.dataset.settingsLevel === "advanced" && !showAdvanced))) ||
+          ((surface === "sidepanel" || (surface === "options" && desktopOptionsLayout)) &&
+            (category !== activeCategory || (advancedSection && !showAdvanced))) ||
           (surface !== "sidepanel" && sectionKey === "conversation-export" && allUnitsHidden);
         if (!section.hidden) visibleSections += 1;
         continue;
@@ -415,11 +417,14 @@ export function SettingsView({
     if (settingsSearchEmpty.current) {
       settingsSearchEmpty.current.hidden = !query || visibleSections > 0;
     }
-    // 分组标题只在 options 完整浏览态显示；搜索和侧栏按类目过滤时隐藏，避免标题悬空。
+    // Category navigation owns the options hierarchy; legacy group labels would duplicate it.
     for (const group of flow.querySelectorAll<HTMLElement>("[data-settings-group]")) {
-      group.hidden = Boolean(query) || surface === "sidepanel";
+      group.hidden =
+        Boolean(query) ||
+        surface === "sidepanel" ||
+        (surface === "options" && desktopOptionsLayout);
     }
-  }, [activeCategory, settingsQuery, showAdvanced, surface]);
+  }, [activeCategory, desktopOptionsLayout, settingsQuery, showAdvanced, surface]);
   useEffect(() => {
     const flow = settingsFlow.current;
     if (!flow || (!initialCategory && !initialSection && !initialExtensionSection)) return;
@@ -1037,7 +1042,7 @@ export function SettingsView({
           </>
         ) : (
           <>
-            <details className="wa-capability-advanced">
+            <details className="wa-capability-advanced" data-settings-level="advanced">
               <summary>Chrome 原生服务、数据与诊断</summary>
               <details
                 className="wa-service-block wa-service-disclosure"
@@ -1064,13 +1069,8 @@ export function SettingsView({
                   </div>
                 </div>
               </details>
-              <DriveView
-                settings={settings.services.drive}
-                resetSignal={formResetRevision}
-                onSave={(drive) => saveServices({ drive })}
-              />
-              <DataSettingsView />
             </details>
+            <DataSettingsView />
           </>
         )}
       </SettingsSection>
@@ -1081,7 +1081,7 @@ export function SettingsView({
     <SettingsDesignContext value={surface === "sidepanel"}>
       <main
         ref={closeDialogRef}
-        className={`wa-surface wa-settings-view wa-settings-${surface}`}
+        className={`wa-surface wa-settings-view wa-settings-${surface === "options" && !desktopOptionsLayout ? "full" : surface}${desktopOptionsLayout ? " wa-settings-options" : ""}`}
         data-settings-density={settings.agent.settingsDensity}
         onFocusCapture={(event) => {
           if (isSettingsEditor(event.target)) editing.current = true;
@@ -1247,115 +1247,100 @@ export function SettingsView({
                   </label>
                 </div>
               </section>
-              <div className="wa-settings-discovery">
-                <div className="wa-settings-toolbar">
-                  <label className="wa-settings-search-wrap">
-                    <span className="wa-sr-only">搜索设置</span>
-                    <WebAssistIcon name="search" aria-hidden="true" />
-                    <input
-                      type="search"
-                      aria-label="搜索设置"
-                      placeholder="搜索设置"
-                      value={settingsQuery}
-                      onChange={(event) => setSettingsQuery(event.currentTarget.value)}
-                    />
-                  </label>
-                  <label className="wa-settings-advanced-control">
-                    <input
-                      type="checkbox"
-                      aria-label="显示高级选项"
-                      checked={showAdvanced}
-                      onChange={(event) => {
-                        const next = event.currentTarget.checked;
-                        showAdvancedDirty.current = true;
-                        setShowAdvanced(next);
-                        const agent = AgentBehaviorSettingsSchema.parse({
-                          ...settingsRef.current.agent,
-                          showAdvancedSettings: next,
-                        });
-                        save(
-                          { ...settingsRef.current, agent },
-                          settingsSource.saveAgent(agent),
-                          true,
-                        );
-                      }}
-                    />
-                    <span>显示高级</span>
-                  </label>
-                  <fieldset className="wa-density-toolbar">
-                    <legend className="wa-sr-only">设置布局</legend>
-                    {(
-                      [
-                        ["compact", "紧凑"],
-                        ["medium", "中等"],
-                        ["spacious", "宽松"],
-                      ] as const
-                    ).map(([value, label]) => (
+              <div className="wa-options-layout">
+                <aside className="wa-settings-discovery" aria-label="设置导航">
+                  <nav className="wa-settings-category-nav" aria-label="设置分类">
+                    {settingsCategories.map(([key, label]) => (
                       <button
-                        key={value}
+                        key={key}
                         type="button"
-                        aria-pressed={settings.agent.settingsDensity === value}
+                        aria-current={activeCategory === key ? "true" : "false"}
                         onClick={() => {
-                          const agent = AgentBehaviorSettingsSchema.parse({
-                            ...settings.agent,
-                            settingsDensity: value,
-                          });
-                          save({ ...settings, agent }, settingsSource.saveAgent(agent));
+                          setSettingsQuery("");
+                          setActiveCategory(key);
+                          if (!desktopOptionsLayout) {
+                            const section = settingsFlow.current?.querySelector<HTMLElement>(
+                              `[data-settings-category="${key}"]`,
+                            );
+                            section?.scrollIntoView?.({ block: "start", behavior: "instant" });
+                          }
                         }}
                       >
                         {label}
                       </button>
                     ))}
-                  </fieldset>
-                </div>
-                <nav className="wa-settings-category-nav" aria-label="设置分类">
-                  {settingsCategories.map(([key, label]) => (
-                    <button
-                      key={key}
-                      type="button"
-                      aria-current={activeCategory === key ? "true" : "false"}
-                      onFocus={(event) =>
-                        event.currentTarget.scrollIntoView?.({
-                          block: "nearest",
-                          inline: "nearest",
-                        })
-                      }
-                      onClick={(event) => {
-                        event.currentTarget.scrollIntoView?.({
-                          block: "nearest",
-                          inline: "nearest",
-                        });
-                        setSettingsQuery("");
-                        setActiveCategory(key);
-                        queueMicrotask(() => {
-                          const flow = settingsFlow.current;
-                          const body = flow?.closest<HTMLElement>(".wa-settings-body");
-                          const section = flow?.querySelector<HTMLElement>(
-                            `[data-settings-category="${key}"]`,
+                  </nav>
+                  <small className="wa-options-nav-hint" aria-hidden="true">
+                    左右滑动查看更多分类
+                  </small>
+                </aside>
+                <div className="wa-options-content">
+                  <div className="wa-settings-toolbar">
+                    <label className="wa-settings-search-wrap">
+                      <span className="wa-sr-only">搜索设置</span>
+                      <WebAssistIcon name="search" aria-hidden="true" />
+                      <input
+                        type="search"
+                        aria-label="搜索设置"
+                        placeholder="搜索设置"
+                        value={settingsQuery}
+                        onChange={(event) => setSettingsQuery(event.currentTarget.value)}
+                      />
+                    </label>
+                    <label className="wa-settings-advanced-control">
+                      <input
+                        type="checkbox"
+                        aria-label="显示高级选项"
+                        checked={showAdvanced}
+                        onChange={(event) => {
+                          const next = event.currentTarget.checked;
+                          showAdvancedDirty.current = true;
+                          setShowAdvanced(next);
+                          const agent = AgentBehaviorSettingsSchema.parse({
+                            ...settingsRef.current.agent,
+                            showAdvancedSettings: next,
+                          });
+                          save(
+                            { ...settingsRef.current, agent },
+                            settingsSource.saveAgent(agent),
+                            true,
                           );
-                          // Review 1.10: land on the section heading, below the sticky search/category bar.
-                          const sticky = body?.querySelector<HTMLElement>(".wa-settings-discovery");
-                          if (section && sticky) {
-                            section.style.scrollMarginTop = `${sticky.offsetHeight + 12}px`;
-                          }
-                          if (typeof section?.scrollIntoView === "function") {
-                            section.scrollIntoView({
-                              block: "start",
-                              behavior: "instant",
+                        }}
+                      />
+                      <span>显示高级</span>
+                    </label>
+                    <fieldset className="wa-density-toolbar">
+                      <legend className="wa-sr-only">设置布局</legend>
+                      {(
+                        [
+                          ["compact", "紧凑"],
+                          ["medium", "中等"],
+                          ["spacious", "宽松"],
+                        ] as const
+                      ).map(([value, label]) => (
+                        <button
+                          key={value}
+                          type="button"
+                          aria-pressed={settings.agent.settingsDensity === value}
+                          onClick={() => {
+                            const agent = AgentBehaviorSettingsSchema.parse({
+                              ...settings.agent,
+                              settingsDensity: value,
                             });
-                          }
-                        });
-                      }}
-                    >
-                      {label}
-                    </button>
-                  ))}
-                </nav>
+                            save({ ...settings, agent }, settingsSource.saveAgent(agent));
+                          }}
+                        >
+                          {label}
+                        </button>
+                      ))}
+                    </fieldset>
+                  </div>
+                  <p ref={settingsSearchEmpty} className="wa-settings-search-empty" hidden>
+                    没有匹配的设置
+                  </p>
+                  {settingsContent}
+                </div>
               </div>
-              <p ref={settingsSearchEmpty} className="wa-settings-search-empty" hidden>
-                没有匹配的设置
-              </p>
-              {settingsContent}
             </div>
           )}
         </div>

@@ -85,7 +85,7 @@ async function expectSettingsFit(page: Page, names = sectionNames, expectHeading
   expect(layout.offenders, JSON.stringify(layout)).toEqual([]);
 }
 
-async function expectSharedSettingsSnapshots(page: Page, suffix: string) {
+async function expectSharedSettingsSnapshots(page: Page, suffix: string, names: readonly string[]) {
   const surfaces = [
     ["status", page.getByRole("region", { name: "配置状态" })],
     ["provider", page.getByRole("region", { name: "模型与 API" })],
@@ -93,7 +93,7 @@ async function expectSharedSettingsSnapshots(page: Page, suffix: string) {
     ["shortcuts", page.getByRole("region", { name: "快捷键与标注" })],
     ["extensions", page.getByRole("region", { name: "自定义扩展" })],
   ] as const;
-  for (const [name, surface] of surfaces) {
+  for (const [name, surface] of surfaces.filter(([name]) => names.includes(name))) {
     await expect(surface).toHaveScreenshot(`settings-${name}-${suffix}.png`, {
       animations: "disabled",
       maxDiffPixelRatio: 0.002,
@@ -105,127 +105,162 @@ test("keeps the complete settings flow aligned at options widths", async ({
   extension,
 }, testInfo) => {
   const options = await extension.openExtensionPage("options.html");
+  const categories = [
+    { name: "概览", category: "overview", keys: ["status", "about"], snapshot: "status" },
+    {
+      name: "模型",
+      category: "model",
+      keys: ["provider", "native-provider"],
+      snapshot: "provider",
+    },
+    {
+      name: "Agent 与安全",
+      category: "agent",
+      keys: ["capabilities", "native-permissions", "browser-control"],
+      snapshot: "capabilities",
+    },
+    {
+      name: "交互",
+      category: "interaction",
+      keys: ["appearance", "shortcuts", "conversation-export", "trajectory", "reflections"],
+      snapshot: "shortcuts",
+    },
+    {
+      name: "自定义扩展",
+      category: "extensions",
+      keys: ["extensions", "page-extensions", "page-source-control"],
+      snapshot: "extensions",
+    },
+    { name: "任务", category: "tasks", keys: ["runtime"] },
+    {
+      name: "服务与备份",
+      category: "services",
+      keys: ["services", "native-services", "apps-runtime"],
+    },
+  ] as const;
+  const allKeys = categories.flatMap(({ keys }) => [...keys]);
+  const navigation = options.getByRole("navigation", { name: "设置分类" });
   try {
     for (const width of [805, 1280]) {
       await options.setViewportSize({ width, height: 1200 });
       await options.evaluate(() => scrollTo(0, 0));
-      await expectSettingsFit(options);
-      const geometry = await options.evaluate(() => {
-        const root = document.querySelector<HTMLElement>("#root")?.shadowRoot ?? document;
-        const host = document.querySelector<HTMLElement>("#root");
-        const flow = root.querySelector<HTMLElement>(".wa-settings-flow");
-        const settingsBody = root.querySelector<HTMLElement>(".wa-settings-body");
-        const settings = root.querySelector<HTMLElement>(".wa-settings-view");
-        const section = root.querySelector<HTMLElement>(".wa-settings-section");
-        const providerLabel = root.querySelector<HTMLElement>(
-          ".wa-provider-form .wa-field > :is(.wa-field-label, span:first-child)",
-        );
-        const providerControl = root.querySelector<HTMLElement>(
-          ".wa-provider-form .wa-field > input, .wa-provider-form .wa-field > .wa-secret-input",
-        );
-        const extensionNavigation = root.querySelector<HTMLElement>(".wa-settings-tabs");
-        const extensionNavigationButtons = [
-          ...root.querySelectorAll<HTMLElement>(".wa-settings-tabs > button"),
-        ];
-        const statusItems = [...root.querySelectorAll<HTMLElement>(".wa-status-grid > div")];
-        const sections = [...root.querySelectorAll<HTMLElement>(".wa-settings-section")].filter(
-          (item) => item.getBoundingClientRect().height > 0,
-        );
-        const sectionBounds = sections.map((item) => item.getBoundingClientRect());
-        const sectionGaps = sectionBounds.slice(1).map((bounds, index) => {
-          const previous = sectionBounds[index];
-          const intentionalGroups = [
-            ...(flow?.querySelectorAll<HTMLElement>(".wa-settings-group") ?? []),
-          ].filter((group) => {
-            const rect = group.getBoundingClientRect();
-            return rect.top >= (previous?.bottom ?? bounds.top) && rect.bottom <= bounds.top;
-          });
-          const gap = bounds.top - (previous?.bottom ?? bounds.top);
-          // Group headers own their 16px internal rhythm plus the 20px flow margins.
-          const allowance =
-            36 +
-            intentionalGroups.reduce(
-              (total, group) => total + group.getBoundingClientRect().height,
-              0,
-            );
+      await options.getByRole("checkbox", { name: "显示高级选项" }).check();
+      await expect(options.locator(".wa-page-toasts")).toHaveCount(0, { timeout: 8_000 });
+      for (const optionsCategory of categories) {
+        const { name, category, keys } = optionsCategory;
+        const snapshot = "snapshot" in optionsCategory ? optionsCategory.snapshot : undefined;
+        const categoryButton = navigation.getByRole("button", { name, exact: true });
+        await categoryButton.click();
+        await expect(categoryButton).toHaveAttribute("aria-current", "true");
+        await expectSettingsFit(options, [], true);
+        const categoryContents = await options
+          .locator(".wa-settings-flow [data-settings-section]")
+          .evaluateAll((elements) =>
+            elements.map((element) => ({
+              key: (element as HTMLElement).dataset.settingsSection ?? "",
+              category: (element as HTMLElement).dataset.settingsCategory ?? "",
+              visible: element.getBoundingClientRect().height > 0,
+            })),
+          );
+        expect(
+          categoryContents.some((section) => section.category === category && section.visible),
+        ).toBe(true);
+        for (const key of allKeys) {
+          const matches = categoryContents.filter((content) => content.key === key);
+          expect(matches.length, `expected section ${key} to exist`).toBeGreaterThan(0);
+          for (const match of matches) expect(match.visible).toBe(keys.includes(key as never));
+        }
+        const geometry = await options.evaluate(() => {
+          const root = document.querySelector<HTMLElement>("#root")?.shadowRoot ?? document;
+          const flow = root.querySelector<HTMLElement>(".wa-settings-flow");
+          const body = root.querySelector<HTMLElement>(".wa-settings-body");
+          const settings = root.querySelector<HTMLElement>(".wa-settings-view");
+          const card = root.querySelector<HTMLElement>(".wa-settings-view > .wa-settings-card");
+          const nav = root.querySelector<HTMLElement>(".wa-settings-category-nav");
+          const content = root.querySelector<HTMLElement>(".wa-options-content");
+          const section = root.querySelector<HTMLElement>(
+            ".wa-settings-flow .wa-settings-section:not([hidden])",
+          );
+          const providerLabel = root.querySelector<HTMLElement>(
+            ".wa-provider-form .wa-field > :is(.wa-field-label, span:first-child)",
+          );
+          const providerControl = root.querySelector<HTMLElement>(
+            ".wa-provider-form .wa-field > input, .wa-provider-form .wa-field > .wa-secret-input",
+          );
+          const statusItems = [...root.querySelectorAll<HTMLElement>(".wa-status-grid > div")];
+          const extensionNavigation = root.querySelector<HTMLElement>(".wa-settings-tabs");
+          const extensionNavigationButtons = [
+            ...root.querySelectorAll<HTMLElement>(".wa-settings-tabs > button"),
+          ];
+          const sectionBounds = [
+            ...(flow?.querySelectorAll<HTMLElement>(
+              ":scope > .wa-settings-section:not([hidden])",
+            ) ?? []),
+          ].map((item) => item.getBoundingClientRect());
           return {
-            gap,
-            allowance,
-            groupNames: intentionalGroups.map((group) => group.textContent?.trim()),
+            cardWidth: card?.getBoundingClientRect().width ?? 0,
+            navRight: nav?.getBoundingClientRect().right ?? 0,
+            contentLeft: content?.getBoundingClientRect().left ?? 0,
+            bodyOverflowY: body ? getComputedStyle(body).overflowY : "",
+            pageBackground: settings ? getComputedStyle(settings).backgroundColor : "",
+            sectionBackground: section ? getComputedStyle(section).backgroundColor : "",
+            sectionRadius: section ? getComputedStyle(section).borderRadius : "",
+            statusTops: statusItems.map((item) => Math.round(item.getBoundingClientRect().top)),
+            labelRight: providerLabel?.getBoundingClientRect().right ?? 0,
+            controlLeft: providerControl?.getBoundingClientRect().left ?? 0,
+            extensionNavigationDisplay: extensionNavigation
+              ? getComputedStyle(extensionNavigation).display
+              : "",
+            extensionNavigationColors: extensionNavigationButtons.map(
+              (button) => getComputedStyle(button).color,
+            ),
+            maxSectionGap: Math.max(
+              0,
+              ...sectionBounds
+                .slice(1)
+                .map((bounds, index) => bounds.top - (sectionBounds[index]?.bottom ?? bounds.top)),
+            ),
+            flowHeight: flow?.getBoundingClientRect().height ?? 0,
           };
         });
-        return {
-          flowWidth: Math.round(flow?.getBoundingClientRect().width ?? 0),
-          labelRight: Math.round(providerLabel?.getBoundingClientRect().right ?? 0),
-          controlLeft: Math.round(providerControl?.getBoundingClientRect().left ?? 0),
-          statusTops: statusItems.map((item) => Math.round(item.getBoundingClientRect().top)),
-          pageBackground: settings ? getComputedStyle(settings).backgroundColor : "",
-          sectionBackground: section ? getComputedStyle(section).backgroundColor : "",
-          sectionRadius: section ? getComputedStyle(section).borderRadius : "",
-          extensionNavigationDisplay: extensionNavigation
-            ? getComputedStyle(extensionNavigation).display
-            : "",
-          extensionNavigationColors: extensionNavigationButtons.map(
-            (button) => getComputedStyle(button).color,
-          ),
-          pageHeight: host?.scrollHeight ?? document.documentElement.scrollHeight,
-          contentHeight: settingsBody?.scrollHeight ?? 0,
-          maxUnexpectedSectionGap: Math.max(
-            0,
-            ...sectionGaps.map(({ gap, allowance }) => gap - allowance),
-          ),
-          sectionGaps,
-          trailingGap:
-            (flow?.scrollHeight ?? 0) -
-            ((sections.at(-1)?.offsetTop ?? 0) -
-              (flow?.offsetTop ?? 0) +
-              (sections.at(-1)?.offsetHeight ?? 0)),
-        };
-      });
-      expect(geometry.flowWidth).toBe(width === 805 ? 747 : 870);
-      expect(geometry.controlLeft).toBeGreaterThanOrEqual(geometry.labelRight);
-      expect(new Set(geometry.statusTops).size).toBe(1);
-      expect(geometry.pageBackground).toBe("rgb(247, 248, 252)");
-      expect(geometry.sectionBackground).toBe("rgb(253, 253, 255)");
-      expect(geometry.sectionRadius).toBe("12px");
-      expect(geometry.extensionNavigationDisplay).toBe("grid");
-      expect(new Set(geometry.extensionNavigationColors).size).toBeGreaterThan(1);
+        expect(geometry.cardWidth).toBeLessThanOrEqual(1_040);
+        expect(geometry.cardWidth).toBeGreaterThan(600);
+        expect(geometry.navRight).toBeLessThan(geometry.contentLeft);
+        expect(geometry.bodyOverflowY).toBe("visible");
+        expect(geometry.pageBackground).toBe("rgb(253, 253, 255)");
+        expect(geometry.sectionBackground).toBe("rgb(253, 253, 255)");
+        expect(geometry.sectionRadius).toBe("12px");
+        expect(geometry.flowHeight).toBeGreaterThan(0);
+        expect(geometry.maxSectionGap).toBeLessThanOrEqual(48);
+        if (name === "概览") expect(new Set(geometry.statusTops).size).toBe(1);
+        if (name === "模型")
+          expect(geometry.controlLeft).toBeGreaterThanOrEqual(geometry.labelRight);
+        if (name === "自定义扩展") {
+          expect(geometry.extensionNavigationDisplay).toBe("grid");
+          expect(new Set(geometry.extensionNavigationColors).size).toBeGreaterThan(1);
+        }
+        if (width === 805 && snapshot)
+          await expectSharedSettingsSnapshots(options, "desktop", [snapshot]);
+      }
+      const card = options.locator(".wa-settings-view > .wa-settings-card");
+      const mediumWidth = await card.evaluate((element) => element.getBoundingClientRect().width);
+      if (width === 1280) {
+        await options.getByRole("button", { name: "紧凑" }).click();
+        await expect(card).toHaveCSS("width", `${mediumWidth}px`);
+        await options.getByRole("button", { name: "宽松" }).click();
+        await expect(card).toHaveCSS("width", `${mediumWidth}px`);
+        await options.getByRole("button", { name: "中等" }).click();
+        await expect(card).toHaveCSS("width", `${mediumWidth}px`);
+        await options.evaluate(() => scrollTo(0, document.documentElement.scrollHeight));
+        await expect
+          .poll(() => options.evaluate(() => document.documentElement.scrollTop))
+          .toBeGreaterThan(0);
+        await options.evaluate(() => scrollTo(0, 0));
+      }
       await options.screenshot({
         path: testInfo.outputPath(`options-${width}.png`),
         fullPage: true,
       });
-      // options.html fixes the viewport height and scrolls its own settings body.
-      expect(geometry.pageHeight).toBe(1_200);
-      expect(geometry.contentHeight).toBeGreaterThan(2_000);
-      const optionsBody = options.locator(".wa-settings-body");
-      await optionsBody.evaluate((element) => (element.scrollTop = element.scrollHeight));
-      await expect
-        .poll(() => optionsBody.evaluate((element) => element.scrollTop))
-        .toBeGreaterThan(0);
-      await optionsBody.evaluate((element) => (element.scrollTop = 0));
-      expect(
-        geometry.maxUnexpectedSectionGap,
-        JSON.stringify(geometry.sectionGaps),
-      ).toBeLessThanOrEqual(16);
-      expect(geometry.trailingGap).toBeLessThanOrEqual(80);
-      if (width === 805) await expectSharedSettingsSnapshots(options, "desktop");
-      if (width === 1280) {
-        await options.getByRole("button", { name: "紧凑" }).click();
-        await expect(options.locator(".wa-settings-view > .wa-settings-card")).toHaveCSS(
-          "width",
-          "720px",
-        );
-        await options.getByRole("button", { name: "宽松" }).click();
-        await expect(options.locator(".wa-settings-view > .wa-settings-card")).toHaveCSS(
-          "width",
-          "900px",
-        );
-        await options.getByRole("button", { name: "中等" }).click();
-        await expect(options.locator(".wa-settings-view > .wa-settings-card")).toHaveCSS(
-          "width",
-          "896px",
-        );
-      }
     }
   } finally {
     await options.close();
@@ -431,7 +466,12 @@ test("captures the settings reference at the desktop reference width", async ({
   const options = await extension.openExtensionPage("options.html");
   try {
     await options.setViewportSize({ width: 805, height: 1200 });
-    await expectSettingsFit(options);
+    await options.getByRole("checkbox", { name: "显示高级选项" }).check();
+    await options
+      .getByRole("navigation", { name: "设置分类" })
+      .getByRole("button", { name: "模型", exact: true })
+      .click();
+    await expectSettingsFit(options, [], true);
     const geometry = await options.locator(".wa-settings-view").evaluate((element) => {
       const bounds = element.getBoundingClientRect();
       const card = element.querySelector<HTMLElement>(".wa-settings-card");
@@ -442,19 +482,19 @@ test("captures the settings reference at the desktop reference width", async ({
         cardHeight: Math.round(card?.getBoundingClientRect().height ?? 0),
         bodyClientHeight: body?.clientHeight ?? 0,
         bodyScrollHeight: body?.scrollHeight ?? 0,
+        bodyOverflowY: body ? getComputedStyle(body).overflowY : "",
       };
     });
     expect(geometry.width).toBe(805);
-    // The options surface is a fixed viewport card; the internal body is the scroll container.
-    expect(geometry.height).toBe(1_200);
-    expect(geometry.cardHeight).toBe(1_120);
-    expect(geometry.bodyScrollHeight).toBeGreaterThan(geometry.bodyClientHeight);
-    const optionsBody = options.locator(".wa-settings-body");
-    await optionsBody.evaluate((element) => (element.scrollTop = element.scrollHeight));
+    expect(geometry.height).toBeGreaterThan(1_200);
+    expect(geometry.cardHeight).toBeGreaterThan(0);
+    expect(geometry.bodyOverflowY).toBe("visible");
+    expect(geometry.bodyScrollHeight).toBeLessThanOrEqual(geometry.bodyClientHeight + 1);
+    await options.evaluate(() => scrollTo(0, document.documentElement.scrollHeight));
     await expect
-      .poll(() => optionsBody.evaluate((element) => element.scrollTop))
+      .poll(() => options.evaluate(() => document.documentElement.scrollTop))
       .toBeGreaterThan(0);
-    await optionsBody.evaluate((element) => (element.scrollTop = 0));
+    await options.evaluate(() => scrollTo(0, 0));
     await options.screenshot({
       path: testInfo.outputPath("settings-reference-805.png"),
       fullPage: true,
@@ -471,6 +511,10 @@ test("connects to the HTTP Server while keeping archive ownership separate", asy
   const options = await extension.openExtensionPage("options.html");
   const userServerUrl = `${providerServer.primaryUrl}/remote/assist`;
   try {
+    await options
+      .getByRole("navigation", { name: "设置分类" })
+      .getByRole("button", { name: "服务与备份", exact: true })
+      .click();
     await options.getByLabel("Server 地址").fill(userServerUrl);
     await selectOption(options.getByLabel("鉴权方式"), "token");
     await options.getByLabel("Server Token", { exact: true }).fill("e2e-server-token");
@@ -480,6 +524,10 @@ test("connects to the HTTP Server while keeping archive ownership separate", asy
     await expect(options.getByText("已连接 · 0.5.0")).toBeVisible();
     await expect(options.getByRole("button", { name: /同步配置|从 Server 恢复/ })).toHaveCount(0);
 
+    await options
+      .getByRole("navigation", { name: "设置分类" })
+      .getByRole("button", { name: "交互", exact: true })
+      .click();
     await options.getByLabel("面板快捷键").fill("alt+z");
     await options.getByLabel("面板快捷键").blur();
     await expect(options.getByText("所有更改已保存")).toBeVisible();

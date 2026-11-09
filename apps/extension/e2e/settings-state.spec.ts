@@ -39,6 +39,10 @@ test("uses two Escape steps, keeps the confirmation on top, and persists don't-r
   const options = await extension.openExtensionPage("options.html");
   try {
     await expect(options.getByRole("button", { name: "关闭设置" })).toBeVisible();
+    await options
+      .getByRole("navigation", { name: "设置分类" })
+      .getByRole("button", { name: "自定义扩展", exact: true })
+      .click();
     const optionEditor = options.getByRole("textbox", { name: "全局用户指令" });
     await optionEditor.focus();
     await optionEditor.press("Escape");
@@ -84,19 +88,26 @@ test("keeps long table folding across hiding the panel, explicit collapse and re
     await extension.page.getByRole("button", { name: "关闭 Web Assist" }).click();
     await expect.poll(async () => (await extension.runStatuses()).includes("completed")).toBe(true);
     await extension.page.getByRole("button", { name: "打开 Web Assist" }).click();
-    const collapse = extension.page.getByRole("button", { name: "收起长消息" });
-    await expect(collapse).toBeVisible();
+    const toggle = extension.page.locator(".wa-message-content-toggle");
+    await expect(toggle).toHaveAttribute("aria-expanded", "false");
+    const message = toggle.locator("..");
+    await expect(message).toHaveClass(/is-collapsed/);
+    await toggle.click();
+    await expect(toggle).toHaveAttribute("aria-expanded", "true");
+    await expect(message).not.toHaveClass(/is-collapsed/);
+    await expect(
+      extension.page.getByRole("columnheader", { name: "Row", exact: true }),
+    ).toBeVisible();
+    const collapse = extension.page.getByRole("button", { name: "收起", exact: true });
     await collapse.click();
-    await expect(extension.page.getByRole("button", { name: "展开长消息" })).toHaveAttribute(
-      "aria-expanded",
-      "false",
-    );
+    await expect(message).toHaveClass(/is-collapsed/);
+    await expect(toggle).toHaveAttribute("aria-expanded", "false");
     await extension.page.reload();
     await extension.page.getByRole("button", { name: "打开 Web Assist" }).click();
-    const expand = extension.page.getByRole("button", { name: "展开长消息" });
-    await expect(expand).toHaveAttribute("aria-expanded", "false");
-    await expand.click();
-    await expect(collapse).toHaveAttribute("aria-expanded", "true");
+    await expect(message).toHaveClass(/is-collapsed/);
+    await toggle.click();
+    await expect(toggle).toHaveAttribute("aria-expanded", "true");
+    await expect(message).not.toHaveClass(/is-collapsed/);
     await expect(
       extension.page.getByRole("columnheader", { name: "Row", exact: true }),
     ).toBeVisible();
