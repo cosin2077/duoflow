@@ -30,11 +30,34 @@ const modelWrite = {
 } as const;
 
 function draft7Schema(schema: z.ZodType): Record<string, unknown> {
-  return z.toJSONSchema(schema, {
+  const result = z.toJSONSchema(schema, {
     target: "draft-7",
     io: "input",
     unrepresentable: "any",
   }) as Record<string, unknown>;
+  stripRedundantPropertyNames(result);
+  return result;
+}
+
+function stripRedundantPropertyNames(schema: unknown): void {
+  if (Array.isArray(schema)) {
+    for (const child of schema) stripRedundantPropertyNames(child);
+    return;
+  }
+  if (!schema || typeof schema !== "object") return;
+  const record = schema as Record<string, unknown>;
+  const propertyNames = record.propertyNames;
+  if (
+    propertyNames &&
+    typeof propertyNames === "object" &&
+    !Array.isArray(propertyNames) &&
+    Object.keys(propertyNames).length === 1 &&
+    (propertyNames as Record<string, unknown>).type === "string"
+  ) {
+    // JSON object keys are already strings; this generated constraint adds no validation.
+    delete record.propertyNames;
+  }
+  for (const child of Object.values(record)) stripRedundantPropertyNames(child);
 }
 
 const modelFileRangeParameters = draft7Schema(ModelFileRangeSchema);
