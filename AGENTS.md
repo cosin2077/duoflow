@@ -36,3 +36,6 @@ Claude 的 IS_SANDBOX=1：本机 paseo.service 已注入，经 Paseo 创建的 c
 - 在功能分支：提交后合并进 `main`，再推 `origin/main`。
 - 只提交本轮改动。别人留在工作区、与本轮无关的未提交文件不要带上。
 - 合并冲突先解决再推。推送失败要在同一轮修好，不要把未推送的提交留在本地就结束。
+
+
+@local-LLM-key.md 这是 web-assist 真实测试使用的 LLM 相关配置
