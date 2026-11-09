@@ -613,7 +613,7 @@ describe("SettingsView", () => {
 
     const search = await screen.findByLabelText("搜索 API Key");
     const token = screen.getByLabelText("Server Token");
-    expect(search).toHaveAttribute("type", "password");
+    expect(search).toHaveClass("wa-secret-textarea-masked");
     expect(search).toHaveValue("search-secret");
     expect(token).toHaveAttribute("type", "password");
     expect(token).toHaveValue("");
@@ -621,7 +621,7 @@ describe("SettingsView", () => {
     await user.click(screen.getByRole("button", { name: "显示 搜索 API Key" }));
     await user.click(screen.getByRole("button", { name: "显示 Server Token" }));
 
-    expect(search).toHaveAttribute("type", "text");
+    expect(search).not.toHaveClass("wa-secret-textarea-masked");
     expect(search).toHaveValue("search-secret");
     expect(screen.queryByRole("button", { name: "清除 搜索 API Key" })).not.toBeInTheDocument();
     expect(token).toHaveAttribute("type", "text");
@@ -1281,7 +1281,7 @@ describe("SettingsView", () => {
 
     const input = await screen.findByLabelText("搜索 API Key");
     expect(input).toHaveValue("before-secret");
-    expect(input).toHaveAttribute("type", "password");
+    expect(input).toHaveClass("wa-secret-textarea-masked");
     await userEvent.setup().click(screen.getByRole("button", { name: "检测连接" }));
     await waitFor(() =>
       expect(screen.getByRole("button", { name: "从 Server 恢复配置" })).toBeEnabled(),
@@ -1290,7 +1290,7 @@ describe("SettingsView", () => {
 
     await waitFor(() => expect(screen.getByText("旧版配置已读取，请迁移到归档中心")).toBeVisible());
     expect(input).toHaveValue("restored-secret");
-    expect(input).toHaveAttribute("type", "password");
+    expect(input).toHaveClass("wa-secret-textarea-masked");
   });
 
   it("rolls back AnySearch state when saving fails", async () => {

@@ -573,3 +573,9 @@ R-007 本地页面兼容补充：同标签且双方为 file URL 时沿用既有�
 - **页面面板输入框控件标签竖排叠字（P2，布局）**：页面内面板只注入 `tokens.css`（`PageAgentApp.tsx` 的 `tokens.css?inline`），而 `.wa-r9-tool-label` / `.wa-r9-permission-label` 的 `display: none` 原本只在 `surfaces.css`。缺少该规则时，38–44px 的「单次深度调研」和权限按钮把「深度调研」「随全局设置」逐字换行，撑到 69px 高并与输入框占位文字重叠。现在默认隐藏规则移入 `tokens.css`，侧栏仍通过 `surfaces.css` 的 `.wa-extension-shell.is-chat` 显式恢复文字标签。
 
 两项均补充了回归测试：`file-system-tools.test.ts` 用真实 `FileSystemService` 复现预算重试并断言重试 operationId 与首次记录并存；`composer-layout.test.ts` 新增页面面板分组，在 320/360/400 三档宽度下只加载 `tokens.css`，断言两个标签为 `display: none`、权限按钮不溢出且标签不与输入框重叠（撤掉 CSS 修复时该分组 3 项全部失败）。验证：`file_system` 相关 89/89、chat/tools/artifacts 520/520、脚本测试 68/68、全仓 typecheck 通过、Biome 与基线持平（323 errors 均为既有问题）。
+
+## AnySearch 多 Key 设置与轮换（2026-11-09）
+
+- 多 Key 共用一个解析入口，支持中英文逗号、分号和换行；trim、去空项并按首次出现顺序去重。设置页用可显隐的多行密钥框显示识别数量、空项和重复项，不改写 storage 中用户输入的原文。
+- 设置页测试与 Agent 搜索复用同一 AnySearch provider；鉴权失败、限流和网络错误按顺序切换 Key，错误提示标出失败 Key 序号。空白配置的按钮状态依据解析后的有效 Key 数量判断。
+- 覆盖解析、轮换、错误分类、设置保存/回显与 320/400/最大化视口的构建产物截图；属于原生扩展设置与联网搜索路径，未改油猴脚本。
