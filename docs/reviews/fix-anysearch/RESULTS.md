@@ -30,3 +30,17 @@
   - `anysearch-keys-cleared.png`
 
 截图使用合成 Key 字符串，不包含真实凭据。
+
+## 复审 P2/P3 回修（2026-11-09）
+
+- AnySearch textarea 为 reveal 按钮保留 token 化右侧内边距；拼写检查关闭。
+- 解析摘要在 sidepanel 的「搜索配置」展开后单独占行；颜色改为 `--wa-ink-soft`（最小对比度达 AA）。
+- `PROVIDER_ERROR` 不标记可重试；429 `QUOTA_EXCEEDED` 保留可重试。补充 401、429、网络及 500 状态断言。
+- 再次截图 320/400；新增 textarea 右侧 padding 几何断言、拼写检查和 sidepanel 摘要显示单测。
+
+### 本轮验证
+
+- frozen install、全仓 typecheck、构建、`test:scripts` 68 项、agent-core 313 项、tokens 审计、按钮可访问名称审计均通过。
+- 定向 AnySearch/ProviderForm 单测 25 项通过；build artifact Playwright AnySearch 流程及 320/400/1920 截图通过。
+- extension 全量 Vitest 有 1 项超时：既有 `page-content.test.ts` 50,001 节点扫描超出 15 秒；单独重跑该用例通过（8.09 秒），未改阈值。窄屏 sidepanel E2E 属于已确认的 origin/main 基线失败，本轮未处理。
+- Biome 检查退出码 0，报告 32 条 warning、8 条 info；style token 检查通过。`--wa-ink-soft` 对当前纸面背景实测对比度：options 4.83:1，sidepanel 7.22:1 以上。

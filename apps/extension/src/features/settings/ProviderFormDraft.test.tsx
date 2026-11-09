@@ -5,6 +5,7 @@ import { AgentBehaviorSettingsSchema, ProviderProfileSchema } from "@web-assist/
 import type { ComponentProps } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ProviderForm } from "./ProviderForm";
+import { SettingsDesignContext } from "./SettingsDesign";
 
 afterEach(() => {
   cleanup();
@@ -25,6 +26,7 @@ const profile = ProviderProfileSchema.parse({
 function renderForm(
   overrides: Partial<ComponentProps<typeof ProviderForm>> = {},
   initiallyEmpty = false,
+  sidepanel = false,
 ) {
   const props: ComponentProps<typeof ProviderForm> = {
     ...(initiallyEmpty ? {} : { profile }),
@@ -37,13 +39,21 @@ function renderForm(
     onConversationCount: vi.fn(async () => 0),
     ...overrides,
   };
-  const view = render(<ProviderForm {...props} />);
+  const view = render(
+    <SettingsDesignContext.Provider value={sidepanel}>
+      <ProviderForm {...props} />
+    </SettingsDesignContext.Provider>,
+  );
   return {
     ...view,
     props,
     update: (next: Partial<ComponentProps<typeof ProviderForm>>) => {
       Object.assign(props, next);
-      view.rerender(<ProviderForm {...props} />);
+      view.rerender(
+        <SettingsDesignContext.Provider value={sidepanel}>
+          <ProviderForm {...props} />
+        </SettingsDesignContext.Provider>,
+      );
     },
   };
 }
@@ -93,6 +103,16 @@ describe("ProviderForm draft synchronization", () => {
     expect(feedback).toHaveTextContent("未识别有效 Key");
     expect(feedback).toHaveTextContent("忽略 5 个空项");
     expect(screen.getByRole("button", { name: "测试搜索" })).toBeDisabled();
+  });
+
+  it("shows the parsed key summary in side-panel settings", () => {
+    renderForm({ search: { provider: "anysearch", apiKey: "one,two", endpoint: "" } }, false, true);
+    fireEvent.click(screen.getByText("搜索配置"));
+    const feedback = document.querySelector(
+      '[data-settings-label="搜索 API Key"] .wa-search-key-feedback',
+    );
+    expect(feedback).toBeVisible();
+    expect(feedback).toHaveTextContent("已识别 2 个 Key");
   });
 
   it("preserves later typing when an earlier save returns and synchronizes untouched fields", () => {

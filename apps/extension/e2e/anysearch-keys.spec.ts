@@ -45,6 +45,7 @@ test("parses, saves, rotates, and reveals AnySearch keys at responsive widths", 
   const reloadedGroup = options.getByRole("group", { name: "联网搜索" });
   const reloadedKey = reloadedGroup.getByLabel("搜索 API Key", { exact: true });
   await expect(reloadedKey).toHaveValue(keyValue);
+  await expect(reloadedKey).toHaveAttribute("spellcheck", "false");
   await reloadedGroup.getByRole("button", { name: "显示 搜索 API Key" }).click();
   await expect(reloadedKey).not.toHaveClass(/wa-secret-textarea-masked/);
 
@@ -55,6 +56,20 @@ test("parses, saves, rotates, and reveals AnySearch keys at responsive widths", 
   ] as const) {
     await options.setViewportSize({ width, height });
     await reloadedGroup.scrollIntoViewIfNeeded();
+    const textInset = await reloadedKey.evaluate((textarea) => {
+      const button = textarea.parentElement?.querySelector("button");
+      if (!button) throw new Error("Key visibility button is missing");
+      const input = textarea.getBoundingClientRect();
+      const reveal = button.getBoundingClientRect();
+      return {
+        rightPadding: Number.parseFloat(getComputedStyle(textarea).paddingRight),
+        buttonWidth: reveal.width,
+        rightInset: input.right - reveal.right,
+      };
+    });
+    expect(textInset.rightPadding).toBeGreaterThanOrEqual(
+      textInset.buttonWidth + textInset.rightInset,
+    );
     await expect
       .poll(() => reloadedGroup.evaluate((element) => element.scrollWidth <= element.clientWidth))
       .toBe(true);
