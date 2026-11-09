@@ -573,3 +573,9 @@ R-007 本地页面兼容补充：同标签且双方为 file URL 时沿用既有�
 - **页面面板输入框控件标签竖排叠字（P2，布局）**：页面内面板只注入 `tokens.css`（`PageAgentApp.tsx` 的 `tokens.css?inline`），而 `.wa-r9-tool-label` / `.wa-r9-permission-label` 的 `display: none` 原本只在 `surfaces.css`。缺少该规则时，38–44px 的「单次深度调研」和权限按钮把「深度调研」「随全局设置」逐字换行，撑到 69px 高并与输入框占位文字重叠。现在默认隐藏规则移入 `tokens.css`，侧栏仍通过 `surfaces.css` 的 `.wa-extension-shell.is-chat` 显式恢复文字标签。
 
 两项均补充了回归测试：`file-system-tools.test.ts` 用真实 `FileSystemService` 复现预算重试并断言重试 operationId 与首次记录并存；`composer-layout.test.ts` 新增页面面板分组，在 320/360/400 三档宽度下只加载 `tokens.css`，断言两个标签为 `display: none`、权限按钮不溢出且标签不与输入框重叠（撤掉 CSS 修复时该分组 3 项全部失败）。验证：`file_system` 相关 89/89、chat/tools/artifacts 520/520、脚本测试 68/68、全仓 typecheck 通过、Biome 与基线持平（323 errors 均为既有问题）。
+
+## 原生扩展桌面设置页（2026-11-09）
+
+- 独立 options 页改为宽屏单滚动布局：左侧分类导航、右侧分类内容，最大宽度 1040px；分类点击直接切换可见内容，密度仅调节内容节奏，不改变容器宽度。
+- 修复选项提示、备份文件选择、Server 地址示例、浏览器命令显示名与中英文混排；Google Drive 备份保留单一入口。侧栏沿用原有布局与共享 tokens。
+- 视口与交互截图及门禁记录见 `docs/reviews/fix-options-page/RESULTS.md`。

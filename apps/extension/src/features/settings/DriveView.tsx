@@ -378,6 +378,21 @@ export function DriveView({
   if (variant === "shared") {
     return (
       <div className="wa-service-box">
+        <SettingsField
+          label="OAuth Client ID"
+          id={`${fieldId}-client`}
+          optionsTag="label"
+          optionsClassName="wa-field"
+        >
+          <input
+            id={`${fieldId}-client`}
+            aria-label="Google Drive OAuth Client ID"
+            value={drive.clientId}
+            placeholder="Google OAuth Client ID"
+            onChange={(event) => setDraft({ ...drive, clientId: event.currentTarget.value })}
+            onBlur={flush}
+          />
+        </SettingsField>
         <div className="wa-service-head">
           <div>
             <div className="wa-service-title">Google Drive 备份</div>

@@ -17,10 +17,15 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { CompanionView } from "../features/settings/CompanionView";
 import { DataSettingsView } from "../features/settings/DataSettingsView";
 import { ProviderForm } from "../features/settings/ProviderForm";
-import { OptionsApp } from "./OptionsApp";
+import { OptionsApp as OptionsAppComponent } from "./OptionsApp";
 import { RunsView, SidePanelApp } from "./SidePanelApp";
 
 afterEach(cleanup);
+
+// These tests verify settings data flows, not the standalone page navigation.
+function OptionsApp(props: Parameters<typeof OptionsAppComponent>[0]) {
+  return <OptionsAppComponent {...props} desktopOptionsLayout={false} />;
+}
 
 function run(status: "running" | "paused" | "uncertain" | "failed" | "completed", tabId: number) {
   return AgentRunSchema.parse({

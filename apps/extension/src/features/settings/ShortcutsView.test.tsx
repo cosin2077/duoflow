@@ -50,7 +50,8 @@ describe("ShortcutsView browser commands [WA-012]", () => {
       />,
     );
 
-    expect(await screen.findByText("打开 Web Assist 侧栏")).toBeInTheDocument();
+    expect(await screen.findByText("打开扩展弹窗/面板")).toBeInTheDocument();
+    expect(screen.queryByText("_execute_action")).not.toBeInTheDocument();
     expect(screen.getByText("Alt+Shift+W")).toBeInTheDocument();
     expect(screen.getByText("未设置")).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "在 Chrome 中修改快捷键" }));
