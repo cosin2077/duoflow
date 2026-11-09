@@ -21,7 +21,7 @@ describe("selection toolbar placement", () => {
 
     expect(fit.placement).toBe("top");
     expect(fit.x).toBe(300);
-    expect(bottomEdge(fit, bar.height)).toBe(200);
+    expect(bottomEdge(fit, bar.height)).toBe(208 - SELECTION_BAR_EDGE_GAP);
   });
 
   it("flips above the selection when the bottom placement would overflow", () => {

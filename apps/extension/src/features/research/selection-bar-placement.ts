@@ -5,7 +5,7 @@
  * 可以盖住它。仅提高内部 z-index 无效，所以工具条改用 Popover 进入 top layer；进入 top layer
  * 后它不受宿主层叠上下文约束，也就必须自己保证不越出视口。
  */
-export const SELECTION_BAR_EDGE_GAP = 8;
+export const SELECTION_BAR_EDGE_GAP = 12;
 
 export interface SelectionBarFit {
   x: number;

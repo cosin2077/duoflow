@@ -641,7 +641,7 @@ export function ChatShell({
         onDeleteClip={onDeleteClip}
       />
       {!sidepanel ? newConversationButton : null}
-      <ActionMenu label="更多对话操作" inline={!sidepanel}>
+      <ActionMenu label="更多对话操作" inline={false}>
         {sidepanel ? (
           <SidePanelButton
             type="button"
@@ -762,6 +762,7 @@ export function ChatShell({
           className="wa-r9-secondary-action"
           aria-label="打开文件工作区"
           title="文件工作区"
+          disabled={!activeRunId}
           onClick={() => {
             if (!activeRunId) return;
             setLibraryCloseRequest((current) => current + 1);
@@ -776,7 +777,7 @@ export function ChatShell({
           className="wa-r9-secondary-action"
           aria-label="压缩上下文"
           title="压缩上下文"
-          disabled={active.includes(status) || compacting}
+          disabled={messages.length === 0 || active.includes(status) || compacting}
           onClick={() => void handleCompact()}
         >
           <WebAssistIcon name="archive" aria-hidden="true" />
@@ -921,10 +922,16 @@ export function ChatShell({
         <div className="wa-r9-header-actions">
           {sidepanel ? (
             <span
-              className={`wa-r9-run-state${active.includes(status) ? " is-running" : ""}${extensionPaused ? " is-paused" : ""}`}
+              className={`wa-r9-run-state${active.includes(status) ? " is-running" : ""}${extensionPaused ? " is-paused" : ""}${providerNotConfigured ? " is-unconfigured" : ""}`}
             >
               <i aria-hidden="true" />
-              {extensionPaused ? "已暂停" : active.includes(status) ? "运行中" : "就绪"}
+              {extensionPaused
+                ? "已暂停"
+                : providerNotConfigured
+                  ? "未连接模型"
+                  : active.includes(status)
+                    ? "运行中"
+                    : "就绪"}
               {extensionPaused && onResumeExtension ? (
                 <SidePanelButton
                   type="button"
