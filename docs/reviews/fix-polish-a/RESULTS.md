@@ -21,6 +21,14 @@
 - `pnpm build`：通过。
 - Playwright `page-shell.spec.ts`、`selection-toolbar.spec.ts`、`inpage-panel-style.spec.ts`：18/18 通过，使用 `.output/chrome-mv3-dev` 与独立测试 profile。
 
+## 独立复审 P2 补修
+
+- 工作台中的 ConversationMenu ActionMenu 启用即时 tooltip；关闭按钮用 `data-tip` 自定义提示并移除重复 `title`。ActionMenu 图标项保留 `aria-label`，以 `data-tip` 展示即时提示并移除原生 `title`；菜单静态可见文案也保留。
+- 双提示 E2E 现在检查工作台历史弹层、ActionMenu 与「更多操作」子菜单打开态；对历史关闭按钮临时注入 `title`，验证该检查器拒绝页面，然后恢复 DOM 并再次通过。
+- 全仓搜索了自定义提示选择器和 `data-tip` 用法；生产源码的两类自定义实现（聊天顶栏 `aria-label`、`data-tip`）都进入检查器。其他带 `title` 的弹窗关闭和设置控件没有自定义 tooltip 样式，保留其原生提示。
+- 本次 follow-up：Extension typecheck 通过；ActionMenu 与 ChatShell Vitest 147/147；按钮名称审计通过；`page-shell`、`selection-toolbar`、`inpage-panel-style` 18/18 通过，增强断言后的 `inpage-panel-style` 再跑 2/2 通过。变异断言临时给关闭按钮加回 `title` 时确实捕获到重复，再移除后恢复通过。
+- 图标菜单项 screenshot：[ActionMenu 即时提示](action-menu-export-tooltip.png)。
+
 ## 截图
 
 - [页内顶栏 hover](page-header-hover-320.png)

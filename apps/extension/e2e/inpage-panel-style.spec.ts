@@ -9,7 +9,7 @@ async function expectNoDuplicateInstantTooltips(page: import("@playwright/test")
     const matches: Array<{ label: string; title: string }> = [];
     const visit = (root: Document | ShadowRoot) => {
       for (const button of root.querySelectorAll<HTMLButtonElement>(
-        ".wa-chat-header button[aria-label], button.is-close[data-tip]",
+        ".wa-chat-header button[aria-label], button[data-tip]",
       )) {
         if (button.hasAttribute("title")) {
           matches.push({
@@ -123,6 +123,19 @@ test("page panel shares R11 empty state, sized icons, and compact header actions
   const panel = page.locator(".wa-page-panel");
   await expect(panel).toBeVisible();
   await expectNoDuplicateInstantTooltips(page);
+
+  const workbenchButton = panel.getByRole("button", { name: "工作台" });
+  await workbenchButton.click();
+  const history = page.getByRole("dialog", { name: "工作台" });
+  await expect(history).toBeVisible();
+  await expectNoDuplicateInstantTooltips(page);
+  const historyClose = history.getByRole("button", { name: "关闭工作台" });
+  await historyClose.evaluate((button) => button.setAttribute("title", "关闭"));
+  await expect(expectNoDuplicateInstantTooltips(page)).rejects.toThrow();
+  await historyClose.evaluate((button) => button.removeAttribute("title"));
+  await expectNoDuplicateInstantTooltips(page);
+  await historyClose.click();
+
   const contentStyles = await page.evaluate(() => {
     const host = document.querySelector<HTMLElement>("[data-web-assist-root]");
     const styles = [...(host?.shadowRoot?.querySelectorAll("style") ?? [])]
@@ -205,7 +218,26 @@ test("page panel shares R11 empty state, sized icons, and compact header actions
   const menu = page.getByRole("menu");
   await expectNoDuplicateInstantTooltips(page);
   await menu.getByRole("menuitem", { name: "更多操作" }).click();
+  await expectNoDuplicateInstantTooltips(page);
   const markdown = menu.getByRole("menuitem", { name: "导出会话为 Markdown" });
+  await expect(markdown).toHaveAttribute("data-tip", "导出会话为 Markdown");
+  await expect(markdown).not.toHaveAttribute("title");
+  await expect(markdown.locator("span")).toHaveCount(0);
+  const instantItems: Array<[string, string]> = [
+    ["导出会话为 JSON", "导出会话为 JSON"],
+    ["打开文件工作区", "打开文件工作区"],
+    ["压缩上下文", "压缩上下文"],
+  ];
+  for (const [name, tip] of instantItems) {
+    const item = menu.getByRole("menuitem", { name });
+    await expect(item).toHaveAttribute("data-tip", tip);
+    await expect(item).not.toHaveAttribute("title");
+  }
+  await markdown.hover();
+  await expect
+    .poll(() => markdown.evaluate((button) => getComputedStyle(button, "::after").content))
+    .toBe('"导出会话为 Markdown"');
+  await capture(page, "action-menu-export-tooltip.png");
   const json = menu.getByRole("menuitem", { name: "导出会话为 JSON" });
   const files = menu.getByRole("menuitem", { name: "打开文件工作区" });
   const compact = menu.getByRole("menuitem", { name: "压缩上下文" });

@@ -498,8 +498,9 @@ export function ConversationMenu({
             <h2>{historyTitle}</h2>
             <button
               type="button"
+              className="is-close"
               aria-label={`关闭${historyTitle}`}
-              title="关闭"
+              data-tip="关闭"
               onClick={closeAndRestoreFocus}
             >
               <X aria-hidden="true" size={15} />
@@ -787,7 +788,7 @@ export function ConversationMenu({
                                   />
                                 ) : null}
                               </button>
-                              <ActionMenu label={`会话操作：${conversation.title}`}>
+                              <ActionMenu label={`会话操作：${conversation.title}`} instantTooltip>
                                 {onPreviewLatestRequest ? (
                                   <button
                                     type="button"

@@ -2588,6 +2588,8 @@ describe("ChatShell", () => {
         onNewConversation={onNewConversation}
         onRenameConversation={onRenameConversation}
         onDeleteConversation={onDeleteConversation}
+        onPreviewLatestRequest={async () => ({ record: { request: "preview" } })}
+        onExportLatestRequest={async () => ({ messageCount: 1 })}
         onOpenSettings={onOpenSettings}
         onClose={onClose}
         onSend={() => undefined}
@@ -2603,6 +2605,14 @@ describe("ChatShell", () => {
 
     await user.click(screen.getByRole("button", { name: "工作台" }));
     await user.click(screen.getByRole("button", { name: "会话操作：表单填写" }));
+    expect(screen.getByRole("button", { name: "会话操作：表单填写" })).not.toHaveAttribute("title");
+    expect(
+      screen.getByRole("menuitem", { name: "查看会话 表单填写 的最新请求" }),
+    ).not.toHaveAttribute("title");
+    expect(screen.getByRole("menuitem", { name: "导出会话 表单填写 的最新请求" })).toHaveAttribute(
+      "data-tip",
+      "导出会话 表单填写 的最新请求",
+    );
     await user.click(screen.getByRole("menuitem", { name: "重命名 表单填写" }));
     const titleEditor = screen.getByRole("textbox", { name: "重命名会话" });
     await user.clear(titleEditor);
