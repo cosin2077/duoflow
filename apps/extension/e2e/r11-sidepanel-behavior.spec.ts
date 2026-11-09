@@ -177,6 +177,17 @@ test("R11 real stream keeps the queue toolbar stable, persists queue items, and 
   await expect(queue.getByRole("listitem")).toHaveCount(1);
   await expect(queue).toContainText("顺便整理必填项");
   await expect(input).toHaveValue("");
+  await expect(sendMode).toBeVisible();
+  await expect(send).toBeDisabled();
+  const queuedControls = {
+    queue: await rect(".wa-r11-queue-mode"),
+    stop: await rect(".wa-composer-stop"),
+    send: await rect(".wa-send-button"),
+  };
+  for (const name of ["queue", "stop", "send"] as const) {
+    expect(queuedControls[name].left).toBeCloseTo(emptyControls[name].left, 0);
+    expect(queuedControls[name].right).toBeCloseTo(emptyControls[name].right, 0);
+  }
   const directory = resolve(reviewRoot, "behavior");
   await mkdir(directory, { recursive: true });
   await panel.screenshot({
