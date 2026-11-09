@@ -145,12 +145,14 @@ function ComposerSession({
   const active = running || autoSteering || stopping || taskState === "approval";
   // Keep sidepanel run controls in stable slots while the user types.
   const showSendModeSegment = active && !autoSteering && (variant !== "sidepanel" || !locked);
+  const reserveSidepanelModeSegment = variant === "sidepanel" && active && !showSendModeSegment;
   const steerMode = autoSteering || (running && sendMode === "steer");
   const sendLabel = active ? (steerMode ? "插话" : "排队") : "发送指令";
   const stopVisible =
     onStop !== undefined && (running || autoSteering || taskState === "approval" || stopping);
   const sendButtonVisible =
     !locked && (!active || hasText || autoSteering || variant === "sidepanel");
+  const reserveSidepanelSendButton = variant === "sidepanel" && active && !sendButtonVisible;
   // WA-023: an empty send does nothing, so it must not look actionable.
   const canSubmit = hasText || attachments.length > 0;
   // Only the text changes the required height; width changes are owned by the observer below.
@@ -590,8 +592,13 @@ function ComposerSession({
             />
           </div>
           <div className="wa-composer-toolbar-spacer" aria-hidden="true" />
-          {variant === "sidepanel" && showSendModeSegment ? (
-            <div className="wa-r11-queue-mode" role="radiogroup" aria-label="运行中发送方式">
+          {variant === "sidepanel" && (showSendModeSegment || reserveSidepanelModeSegment) ? (
+            <div
+              className={`wa-r11-queue-mode${reserveSidepanelModeSegment ? " is-reserved" : ""}`}
+              role="radiogroup"
+              aria-label="运行中发送方式"
+              aria-hidden={reserveSidepanelModeSegment || undefined}
+            >
               {(["queue", "steer"] as const).map((mode) => (
                 // biome-ignore lint/a11y/useSemanticElements: Radio buttons share the existing keyboard send mode state.
                 <button
@@ -599,7 +606,7 @@ function ComposerSession({
                   role="radio"
                   key={mode}
                   aria-checked={sendMode === mode}
-                  tabIndex={sendMode === mode ? 0 : -1}
+                  tabIndex={!reserveSidepanelModeSegment && sendMode === mode ? 0 : -1}
                   onKeyDown={(event) => {
                     if (
                       !event.nativeEvent.isComposing &&
@@ -614,7 +621,7 @@ function ComposerSession({
                     }
                   }}
                   onClick={() => setSendMode(mode)}
-                  disabled={locked || disabled}
+                  disabled={reserveSidepanelModeSegment || locked || disabled}
                 >
                   {mode === "queue" ? "排队" : "插话"}
                 </button>
@@ -637,12 +644,15 @@ function ComposerSession({
               )}
             </button>
           ) : null}
-          {sendButtonVisible ? (
+          {sendButtonVisible || reserveSidepanelSendButton ? (
             <button
-              className="wa-send-button"
+              className={`wa-send-button${reserveSidepanelSendButton ? " is-reserved" : ""}`}
               type="submit"
               aria-label={sendLabel}
+              aria-hidden={reserveSidepanelSendButton || undefined}
+              tabIndex={reserveSidepanelSendButton ? -1 : undefined}
               disabled={
+                reserveSidepanelSendButton ||
                 permissionSaving ||
                 disabled ||
                 pendingAttachments > 0 ||

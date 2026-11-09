@@ -192,6 +192,11 @@
   color: var(--wa-on-accent);
   background: var(--wa-accent);
 }
+.wa-chat-shell.is-sidepanel .wa-composer-card .wa-send-button.is-reserved,
+.wa-chat-shell.is-sidepanel .wa-r11-queue-mode.is-reserved {
+  visibility: hidden;
+  pointer-events: none;
+}
 .wa-chat-shell.is-sidepanel .wa-composer-card .wa-send-button:disabled {
   color: var(--wa-ink-soft);
   background: var(--wa-fill);
@@ -317,7 +322,7 @@
 .wa-chat-shell.is-sidepanel .wa-message:hover .wa-message-actions,
 .wa-chat-shell.is-sidepanel .wa-message:focus-within .wa-message-actions {
   height: auto;
-  min-height: 32px;
+  min-height: var(--wa-2xl);
   overflow: visible;
   margin: var(--wa-xs) 0 0;
   opacity: 1;
@@ -326,7 +331,7 @@
 @media (hover: none) {
   .wa-chat-shell.is-sidepanel .wa-message-actions {
     height: auto;
-    min-height: 32px;
+    min-height: var(--wa-2xl);
     overflow: visible;
     margin: var(--wa-xs) 0 0;
     opacity: 1;
@@ -334,10 +339,10 @@
   }
 }
 .wa-chat-shell.is-sidepanel .wa-message-actions button {
-  width: 32px;
-  min-width: 32px;
-  height: 32px;
-  min-height: 32px;
+  width: var(--wa-2xl);
+  min-width: var(--wa-2xl);
+  height: var(--wa-2xl);
+  min-height: var(--wa-2xl);
 }
 .wa-chat-shell.is-sidepanel .wa-message-content-toggle.is-expanded {
   position: static;

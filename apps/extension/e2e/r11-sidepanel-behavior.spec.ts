@@ -121,12 +121,41 @@ test("R11 real stream keeps the queue toolbar stable, persists queue items, and 
     exact: true,
   });
   await expect(permissions).toContainText("按需确认");
+  await panel.setViewportSize({ width: 280, height: 820 });
   await permissions.click();
   const permissionMenu = panel.getByRole("menu", {
     name: "会话运行权限：跟随全局设置",
     exact: true,
   });
   await expect(permissionMenu.getByRole("menuitemradio")).toHaveCount(4);
+  const menuLayout = await permissionMenu.evaluate((menu) => {
+    const bounds = menu.getBoundingClientRect();
+    return {
+      viewportWidth: innerWidth,
+      documentWidth: document.documentElement.scrollWidth,
+      menu: { left: bounds.left, right: bounds.right },
+      items: [...menu.querySelectorAll<HTMLElement>(".wa-permission-item")].map((item) => {
+        const itemBounds = item.getBoundingClientRect();
+        const description = item.querySelector("small");
+        return {
+          left: itemBounds.left,
+          right: itemBounds.right,
+          clientWidth: item.clientWidth,
+          scrollWidth: item.scrollWidth,
+          descriptionHeight: description?.getBoundingClientRect().height ?? 0,
+        };
+      }),
+    };
+  });
+  expect(menuLayout.menu.left).toBeGreaterThanOrEqual(0);
+  expect(menuLayout.menu.right).toBeLessThanOrEqual(menuLayout.viewportWidth);
+  expect(menuLayout.documentWidth).toBeLessThanOrEqual(menuLayout.viewportWidth);
+  for (const item of menuLayout.items) {
+    expect(item.left).toBeGreaterThanOrEqual(menuLayout.menu.left);
+    expect(item.right).toBeLessThanOrEqual(menuLayout.menu.right);
+    expect(item.scrollWidth).toBeLessThanOrEqual(item.clientWidth + 1);
+    expect(item.descriptionHeight).toBeGreaterThan(0);
+  }
   await permissionMenu.getByRole("menuitemradio", { name: "只读", exact: true }).click();
   await expect(
     panel.getByRole("button", { name: "会话运行权限：只读", exact: true }),
@@ -134,6 +163,7 @@ test("R11 real stream keeps the queue toolbar stable, persists queue items, and 
   await panel.getByRole("button", { name: "会话运行权限：只读", exact: true }).click();
   await panel.getByRole("menuitemradio", { name: "跟随全局设置", exact: true }).click();
   await expect(permissions).toContainText("按需确认");
+  await panel.setViewportSize({ width: 400, height: 820 });
   await input.fill("R11 检查页面表单校验");
   await input.press("Enter");
   await expect(panel.getByText("正在检查表单校验逻辑", { exact: true })).toBeVisible();
