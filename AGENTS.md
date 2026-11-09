@@ -7,6 +7,8 @@
 
 -  如果是基于 paseo 的开发, 可以通过 paseo 自带的多 agents 通信能力使用这几个 agent: codex claude grok antigravity
 
+-  **会话与工程复用**：用 paseo 起多 agent 会话时不要重复新建工程，一律挂到本项目已有的 workspace 下再派活（先 `paseo workspace ls` 查，用 `--workspace <id>` 或项目根目录下的 `--cwd`）；只有需要与主工作区隔离并行写时才开 worktree workspace。agent 用完要清理，收尾 `paseo ls` 检查一遍，一次性会话用 `paseo archive <id>`（软删）或 `paseo delete <id>`（硬删）回收，临时 worktree 用 `paseo workspace archive <id>`，别把 idle/closed 会话挂在那儿不管。
+
 6. 通过 paseo 启动 subagent
 用对应 provider 的默认模型，不要指定模型，除非有特殊理由。
 
