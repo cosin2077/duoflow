@@ -2703,6 +2703,26 @@ describe("ChatShell", () => {
     expect(screen.queryByRole("dialog", { name: "工作台" })).not.toBeInTheDocument();
   });
 
+  it("keeps the sidepanel handoff label in the menu without a duplicate native tooltip", async () => {
+    const user = userEvent.setup();
+    render(
+      <DraftChatShell
+        messages={[]}
+        status="paused"
+        variant="sidepanel"
+        transferLabel="在页面输入"
+        onTransferElsewhere={vi.fn()}
+        onSend={vi.fn()}
+      />,
+    );
+
+    await user.click(screen.getByRole("button", { name: "更多对话操作" }));
+    await user.click(screen.getByRole("menuitem", { name: "更多操作" }));
+    const transfer = screen.getByRole("menuitem", { name: "在页面输入" });
+    expect(transfer).toBeVisible();
+    expect(transfer).not.toHaveAttribute("title");
+  });
+
   it("uses the upstream workbench tabs for conversations, clips, and tasks", async () => {
     const user = userEvent.setup();
     const clipEntries = buildClipEntries({

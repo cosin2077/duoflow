@@ -704,11 +704,11 @@ export function ChatShell({
           <button
             type="button"
             aria-label={transferLabel}
-            title={transferLabel}
             disabled={editorBusy}
             onClick={onTransferElsewhere}
           >
             <ArrowRightLeft size={16} aria-hidden="true" />
+            <span>{transferLabel}</span>
           </button>
         ) : null}
         {!sidepanel && onToggleDocked ? (
