@@ -569,10 +569,10 @@ R-007 本地页面兼容补充：同标签且双方为 file URL 时沿用既有�
 
 用真实 Chromium 加载 `.output/chrome-mv3`、连接真实 LLM 网关在多个外部站点跑通 Agent 后，定位并修复两处问题。二者都是原生扩展独有的路径，油猴脚本没有对应实现。
 
-- **FileSystem 预算重读的幂等冲突（P1，数据路径）**：`file_system` 读取会外置到会话文件的大结果时，`executeBudgetedFileRead` 在正文超出本轮 token 预算时会用更小的 `maxOutputTokens` 重试同一调用；但 `maxOutputTokens` 属于 `operationId` 的输入指纹，重试因此命中首次记录并抛 `operationId 已用于另一份输入`。该错误又被 Dispatcher 的兜底分支吞成通用的 `The tool execution failed`，模型只能看到无信息量的失败并绕路（实测 Hacker News 场景额外消耗 4 次工具调用）。现在每次重试使用 `<原 operationId>:retry:<attempt>` 的独立 operationId，首次尝试仍保留原 id 以维持对账查询语义。修复后同一场景 `file_system` 由 failed 转为 committed，工具调用 7 → 3，耗时 65.4s → 45.2s；MDN 场景同样由 failed 转 committed。
+- **FileSystem 预算重读的幂等冲突（P1，数据路径）**：`file_system` 读取会外置到会话文件的大结果时，`executeBudgetedFileRead` 在正文超出本轮 token 预算时会用更小的 `maxOutputTokens` 重试同一调用；但 `maxOutputTokens` 属于 `operationId` 的输入指纹，重试因此命中首次记录并抛 `operationId 已用于另一份输入`。该错误又被 Dispatcher 的兜底分支吞成通用的 `The tool execution failed`，模型只能看到无信息量的失败并绕路（实测 Hacker News 场景额外消耗 4 次工具调用）。现在重试不再携带 operationId（读操作无副作用、本就不参与对账），因此既不触发幂等比对，也不会在 `fileSystemOperations` 里按重试次数累积记录；首次尝试仍保留原 id，重复派发同一调用时仍能命中该缓存。修复后同一场景 `file_system` 由 failed 转为 committed，工具调用 7 → 3，耗时 65.4s → 45.2s；MDN 场景同样由 failed 转 committed。
 - **页面面板输入框控件标签竖排叠字（P2，布局）**：页面内面板只注入 `tokens.css`（`PageAgentApp.tsx` 的 `tokens.css?inline`），而 `.wa-r9-tool-label` / `.wa-r9-permission-label` 的 `display: none` 原本只在 `surfaces.css`。缺少该规则时，38–44px 的「单次深度调研」和权限按钮把「深度调研」「随全局设置」逐字换行，撑到 69px 高并与输入框占位文字重叠。现在默认隐藏规则移入 `tokens.css`，侧栏仍通过 `surfaces.css` 的 `.wa-extension-shell.is-chat` 显式恢复文字标签。
 
-两项均补充了回归测试：`file-system-tools.test.ts` 用真实 `FileSystemService` 复现预算重试并断言重试 operationId 与首次记录并存；`composer-layout.test.ts` 新增页面面板分组，在 320/360/400 三档宽度下只加载 `tokens.css`，断言两个标签为 `display: none`、权限按钮不溢出且标签不与输入框重叠（撤掉 CSS 修复时该分组 3 项全部失败）。验证：`file_system` 相关 89/89、chat/tools/artifacts 520/520、脚本测试 68/68、全仓 typecheck 通过、Biome 与基线持平（323 errors 均为既有问题）。
+两项均补充了回归测试：`file-system-tools.test.ts` 用真实 `FileSystemService` 复现预算重试，断言只有首次尝试留下幂等记录、重试不累积；`composer-layout.test.ts` 新增页面面板分组，在 320/360/400 三档宽度下只加载 `tokens.css`，断言两个标签为 `display: none`、权限按钮不溢出且标签不与输入框重叠（撤掉 CSS 修复时该分组 3 项全部失败）。验证：`file_system` 相关 89/89、chat/tools/artifacts 520/520、脚本测试 68/68、全仓 typecheck 通过、Biome 与基线持平（323 errors 均为既有问题）。
 
 ## AnySearch 多 Key 设置与轮换（2026-11-09）
 
