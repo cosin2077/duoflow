@@ -459,6 +459,7 @@ export function ConversationMenu({
         aria-label={triggerLabel}
         aria-haspopup="dialog"
         aria-expanded={open}
+        data-tip={triggerLabel}
         onClick={() => setOpen((current) => !current)}
       >
         <WebAssistIcon name="menu" aria-hidden="true" />
