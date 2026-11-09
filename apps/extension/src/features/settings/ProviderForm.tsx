@@ -1056,7 +1056,9 @@ export function ProviderForm({
                   <SecretTextarea
                     id="wa-provider-search-api-key"
                     label="搜索 API Key"
+                    className="wa-anysearch-key-input"
                     rows={2}
+                    spellCheck={false}
                     value={searchDraft.apiKey}
                     placeholder="可用逗号、分号或换行分隔多个 Key"
                     onChange={(event) =>
@@ -1381,7 +1383,9 @@ export function ProviderForm({
                 <SecretTextarea
                   id="wa-provider-search-api-key"
                   label="搜索 API Key"
+                  className="wa-anysearch-key-input"
                   rows={2}
+                  spellCheck={false}
                   value={searchDraft.apiKey}
                   placeholder="可用逗号、分号或换行分隔多个 Key"
                   onChange={(event) =>

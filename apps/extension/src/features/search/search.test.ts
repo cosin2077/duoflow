@@ -141,6 +141,7 @@ describe("AnySearchProvider", () => {
     for (const [status, expected] of [
       [403, "第 1 个 Key：Key 无效"],
       [429, "第 1 个 Key：已限流"],
+      [500, "第 1 个 Key：服务错误（HTTP 500）"],
     ] as const) {
       const provider = new AnySearchProvider({
         apiKey: "one-key",
@@ -150,6 +151,7 @@ describe("AnySearchProvider", () => {
         .search({ query: "Chrome extension" }, new AbortController().signal)
         .catch((cause: unknown) => cause);
       expect(describeAnySearchFailure(error)).toBe(expected);
+      expect(error).toMatchObject({ retryable: status === 429 });
     }
   });
 
@@ -165,6 +167,7 @@ describe("AnySearchProvider", () => {
       .catch((cause: unknown) => cause);
 
     expect(describeAnySearchFailure(error)).toBe("第 1 个 Key：网络请求失败");
+    expect(error).toMatchObject({ retryable: false });
   });
 
   it("rotates configured API keys for authenticated MCP extraction", async () => {
@@ -200,7 +203,7 @@ describe("AnySearchProvider", () => {
 
     expect(error).toMatchObject({
       code: "PROVIDER_ERROR",
-      retryable: true,
+      retryable: false,
       details: { keyIndex: 1, keyCount: 2, failureKind: "provider-error", httpStatus: 500 },
     });
     expect(fetch).toHaveBeenCalledOnce();

@@ -88,7 +88,7 @@ function keyFailure(
         : lastFailure === "network"
           ? "AnySearch provider could not be reached"
           : `AnySearch provider returned HTTP ${status ?? "error"}`;
-  return domainError(code, message, status === undefined || status === 429 || status >= 500, {
+  return domainError(code, message, code === "QUOTA_EXCEEDED", {
     ...(status === undefined ? {} : { httpStatus: status }),
     failureKind: allKeysAttempted ? "all-keys-failed" : lastFailure,
     lastFailure,
@@ -113,7 +113,7 @@ export function describeAnySearchFailure(error: unknown): string | undefined {
         ? "已限流"
         : lastFailure === "network"
           ? "网络请求失败"
-          : `服务错误（HTTP ${String(record.httpStatus ?? "未知")})`;
+          : `服务错误（HTTP ${String(record.httpStatus ?? "未知")}）`;
   return record.failureKind === "all-keys-failed"
     ? `全部 ${keyCount} 个 Key 均失败；第 ${keyIndex} 个 Key：${reason}`
     : `第 ${keyIndex} 个 Key：${reason}`;
