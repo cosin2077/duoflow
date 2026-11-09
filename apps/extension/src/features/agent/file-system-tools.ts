@@ -454,6 +454,12 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
+/** FileContext without the idempotency key; strict optional types reject `operationId: undefined`. */
+function contextWithoutOperationId(context: FileContext): FileContext {
+  const { operationId: _operationId, ...rest } = context;
+  return rest;
+}
+
 async function executeBudgetedFileRead(
   service: FileSystemService,
   input: Extract<FileAction, { action: "read" }>,
@@ -473,11 +479,14 @@ async function executeBudgetedFileRead(
   budget.remaining = Math.max(0, available - allocation);
   let maxOutputTokens = Math.max(1, allocation - 128);
   // Each retry narrows `maxOutputTokens`, which is itself part of the action
-  // fingerprint FileSystemService uses for `operationId` idempotency. Reusing the
-  // call's operationId would therefore trip "operationId 已用于另一份输入" and the
-  // model would only see a generic tool failure. Retries are a bounded internal
-  // detail of one call, so give each attempt its own operationId and leave the
-  // first attempt (the one a reconciliation would look up) on the original one.
+  // fingerprint FileSystemService compares against the `operationId` record. A
+  // retry reusing the call's operationId would therefore trip
+  // "operationId 已用于另一份输入" and the model would only see a generic tool
+  // failure. Reads have no side effects and never take part in reconciliation
+  // (`reconcileFileSystemCall` skips non-write actions), so the retries simply
+  // drop the operationId: they neither read nor write an idempotency record, and
+  // nothing accumulates in `fileSystemOperations`. The first attempt keeps the
+  // call's own id so a repeated dispatch of the same call still hits that cache.
   const baseOperationId = context.operationId;
   try {
     for (let attempt = 0; attempt < 9; attempt += 1) {
@@ -485,7 +494,7 @@ async function executeBudgetedFileRead(
         { ...input, maxOutputTokens },
         attempt === 0 || baseOperationId === undefined
           ? context
-          : { ...context, operationId: `${baseOperationId}:retry:${attempt}` },
+          : contextWithoutOperationId(context),
       );
       if (isRecord(result) && result.ok === false) {
         budget.remaining += allocation;

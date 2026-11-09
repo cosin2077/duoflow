@@ -83,7 +83,7 @@ describe("registerFileSystemTool", () => {
     expect(execute).toHaveBeenCalledOnce();
   });
 
-  it("gives each budget retry its own operationId so narrowing the token budget is not an idempotency conflict", async () => {
+  it("keeps budget retries out of operationId idempotency so narrowing the token budget cannot conflict", async () => {
     const database = new WebAssistDatabase(`file-system-tools-retry-${crypto.randomUUID()}`);
     databases.push(database);
     const service = new FileSystemService(database);
@@ -127,15 +127,19 @@ describe("registerFileSystemTool", () => {
     );
 
     expect(JSON.parse(result.observation)).toMatchObject({ content: expect.any(String) });
-    const retried = (
-      await database.fileSystemOperations.where("workspaceId").equals(workspaceId).toArray()
-    ).filter(({ operationId }) => operationId.startsWith("tool:tool_retry_read:retry:"));
-    expect(retried.length).toBeGreaterThan(0);
-    // The first attempt keeps the call's own operationId, so a bounded lookup by
-    // the original id still finds a record instead of a conflict.
+    // The first attempt keeps the call's own operationId, so a repeated dispatch
+    // of the same call still finds that record instead of a conflict.
     expect(
       await database.fileSystemOperations.get([workspaceId, "tool:tool_retry_read"]),
     ).toBeDefined();
+    // Retries carry no operationId at all: reads have no side effects, so every
+    // retry must leave `fileSystemOperations` untouched rather than accumulate
+    // one record per narrowing step.
+    const records = await database.fileSystemOperations
+      .where("workspaceId")
+      .equals(workspaceId)
+      .toArray();
+    expect(records.map(({ operationId }) => operationId)).toEqual(["tool:tool_retry_read"]);
   });
 
   it("keeps the internal Base64 bridge out of the public schema and writes decoded bytes", async () => {
