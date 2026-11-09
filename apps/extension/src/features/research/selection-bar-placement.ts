@@ -5,7 +5,7 @@
  * 可以盖住它。仅提高内部 z-index 无效，所以工具条改用 Popover 进入 top layer；进入 top layer
  * 后它不受宿主层叠上下文约束，也就必须自己保证不越出视口。
  */
-export const SELECTION_BAR_EDGE_GAP = 8;
+export const SELECTION_BAR_EDGE_GAP = 12;
 
 export interface SelectionBarFit {
   x: number;
@@ -17,7 +17,7 @@ export interface SelectionBarFit {
  * 计算工具条的固定定位坐标。
  *
  * 定位模型沿用 `.wa-sel-bar` 的既有样式：`is-top` 用 `translateY(-100%)`，所以 top 方式的 `y`
- * 是工具条**底边**；bottom 方式的 `y` 是**顶边**。两种方式都离视口各边至少 8px。
+ * 是工具条**底边**；bottom 方式的 `y` 是**顶边**。两种方式都离视口各边至少 12px。
  *
  * 首选位置放不下时翻到选区的另一侧；两侧都放不下就保持在首选侧并夹进视口。
  */

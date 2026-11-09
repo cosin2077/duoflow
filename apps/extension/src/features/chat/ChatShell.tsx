@@ -578,7 +578,6 @@ export function ChatShell({
       type="button"
       className="wa-header-button"
       aria-label="新建会话"
-      title="新建会话"
       onClick={onNewConversation}
     >
       <WebAssistIcon name="pen" strokeWidth={1.6} aria-hidden="true" />
@@ -591,7 +590,6 @@ export function ChatShell({
           type="button"
           className="wa-r9-secondary-action"
           aria-label={transferLabel}
-          title={transferLabel}
           disabled={editorBusy}
           onClick={onTransferElsewhere}
         >
@@ -641,7 +639,7 @@ export function ChatShell({
         onDeleteClip={onDeleteClip}
       />
       {!sidepanel ? newConversationButton : null}
-      <ActionMenu label="更多对话操作" inline={!sidepanel}>
+      <ActionMenu label="更多对话操作" instantTooltip>
         {sidepanel ? (
           <SidePanelButton
             type="button"
@@ -706,11 +704,11 @@ export function ChatShell({
           <button
             type="button"
             aria-label={transferLabel}
-            title={transferLabel}
             disabled={editorBusy}
             onClick={onTransferElsewhere}
           >
             <ArrowRightLeft size={16} aria-hidden="true" />
+            <span>{transferLabel}</span>
           </button>
         ) : null}
         {!sidepanel && onToggleDocked ? (
@@ -718,7 +716,6 @@ export function ChatShell({
             type="button"
             className="wa-header-button"
             aria-label={docked ? "取消停靠" : "停靠面板"}
-            title={docked ? "取消停靠" : "停靠面板"}
             aria-pressed={docked === true}
             onClick={onToggleDocked}
           >
@@ -762,6 +759,7 @@ export function ChatShell({
           className="wa-r9-secondary-action"
           aria-label="打开文件工作区"
           title="文件工作区"
+          disabled={!activeRunId}
           onClick={() => {
             if (!activeRunId) return;
             setLibraryCloseRequest((current) => current + 1);
@@ -776,7 +774,7 @@ export function ChatShell({
           className="wa-r9-secondary-action"
           aria-label="压缩上下文"
           title="压缩上下文"
-          disabled={active.includes(status) || compacting}
+          disabled={messages.length === 0 || active.includes(status) || compacting}
           onClick={() => void handleCompact()}
         >
           <WebAssistIcon name="archive" aria-hidden="true" />
@@ -786,7 +784,6 @@ export function ChatShell({
             type="button"
             className="wa-header-button"
             aria-label="打开设置"
-            title="打开设置"
             onClick={() => {
               setLibraryCloseRequest((current) => current + 1);
               onOpenSettings?.();
@@ -801,7 +798,6 @@ export function ChatShell({
           type="button"
           className="wa-header-button"
           aria-label="最小化为迷你条"
-          title="最小化为迷你条"
           onClick={onSwitchToMiniHud}
         >
           <svg
@@ -820,7 +816,6 @@ export function ChatShell({
           type="button"
           className="wa-header-button"
           aria-label={maximized ? "恢复原始尺寸" : "最大化对话面板"}
-          title={maximized ? "恢复原始尺寸" : "最大化对话面板"}
           aria-pressed={maximized === true}
           onClick={onToggleMaximized}
         >
@@ -832,7 +827,6 @@ export function ChatShell({
           type="button"
           className="wa-header-button"
           aria-label="关闭 Web Assist"
-          title="关闭 Web Assist（Esc）"
           onClick={onClose}
         >
           <WebAssistIcon name="x" aria-hidden="true" />
@@ -921,10 +915,16 @@ export function ChatShell({
         <div className="wa-r9-header-actions">
           {sidepanel ? (
             <span
-              className={`wa-r9-run-state${active.includes(status) ? " is-running" : ""}${extensionPaused ? " is-paused" : ""}`}
+              className={`wa-r9-run-state${active.includes(status) ? " is-running" : ""}${extensionPaused ? " is-paused" : ""}${providerNotConfigured ? " is-unconfigured" : ""}`}
             >
               <i aria-hidden="true" />
-              {extensionPaused ? "已暂停" : active.includes(status) ? "运行中" : "就绪"}
+              {extensionPaused
+                ? "已暂停"
+                : providerNotConfigured
+                  ? "未连接模型"
+                  : active.includes(status)
+                    ? "运行中"
+                    : "就绪"}
               {extensionPaused && onResumeExtension ? (
                 <SidePanelButton
                   type="button"

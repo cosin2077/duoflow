@@ -809,7 +809,8 @@ describe("PageAgentApp agent workflow", () => {
       />,
     );
     await user.click(screen.getByRole("button", { name: /打开 Web Assist/u }));
-    await user.click(screen.getByRole("button", { name: "打开设置" }));
+    await user.click(screen.getByRole("button", { name: "更多对话操作" }));
+    await user.click(screen.getByRole("menuitem", { name: "打开设置" }));
     await user.click(await screen.findByRole("button", { name: "关闭本页 Web Assist" }));
     await user.click(screen.getByRole("button", { name: "确认关闭本页" }));
     await waitFor(() =>
@@ -4332,7 +4333,8 @@ describe("PageAgentApp agent workflow", () => {
     };
     render(<PageAgentApp extensionSource={extensionSource} />);
     fireEvent.click(screen.getByRole("button", { name: "打开 Web Assist" }));
-    fireEvent.click(screen.getByRole("button", { name: "打开设置" }));
+    fireEvent.click(screen.getByRole("button", { name: "更多对话操作" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "打开设置" }));
 
     expect(await screen.findByText("无法打开设置，请重新加载扩展后重试")).toBeInTheDocument();
   });
@@ -4355,7 +4357,8 @@ describe("PageAgentApp agent workflow", () => {
     render(<PageAgentApp settingsSource={settingsSource} extensionSource={extensionSource} />);
 
     await user.click(screen.getByRole("button", { name: "打开 Web Assist" }));
-    await user.click(screen.getByRole("button", { name: "打开设置" }));
+    await user.click(screen.getByRole("button", { name: "更多对话操作" }));
+    await user.click(screen.getByRole("menuitem", { name: "打开设置" }));
     const dialog = await screen.findByRole("dialog", { name: "页面设置" });
     expect(settingsSource.load).toHaveBeenCalledOnce();
     await user.click(screen.getByRole("checkbox", { name: "显示使用统计" }));

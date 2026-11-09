@@ -37,14 +37,14 @@ function hasVisibleText(node: ReactNode): boolean {
 export function ActionMenu({
   label,
   children,
-  inline = false,
+  instantTooltip = false,
   icon,
   disabled = false,
   disabledDescription,
 }: {
   label: string;
   children: ReactNode;
-  inline?: boolean;
+  instantTooltip?: boolean;
   icon?: ReactNode;
   disabled?: boolean;
   disabledDescription?: string | undefined;
@@ -80,7 +80,7 @@ export function ActionMenu({
     if (disabled) setOpen(false);
   }, [disabled]);
   const buttons = Children.toArray(children).filter(isValidElement) as ActionButton[];
-  const sidePanelMenu = label === "更多对话操作" && !inline;
+  const sidePanelMenu = label === "更多对话操作";
   const isSecondary = (button: ActionButton) =>
     button.props.className?.includes("wa-r9-secondary-action") ||
     button.props["aria-label"] === "在页面输入";
@@ -142,14 +142,14 @@ export function ActionMenu({
     };
   }, [open, id, menu]);
   return (
-    <div className={`wa-action-menu${inline ? " wa-header-action-menu" : ""}`}>
+    <div className="wa-action-menu">
       <button
         ref={trigger}
         disabled={disabled}
         type="button"
         className={`wa-header-button wa-more-button${keyboard ? "" : " wa-pointer-focus"}`}
         onPointerDown={() => setKeyboard(false)}
-        title={label}
+        title={instantTooltip ? undefined : label}
         aria-label={label}
         aria-description={disabled && disabledDescription ? disabledDescription : undefined}
         aria-haspopup="menu"
@@ -179,7 +179,6 @@ export function ActionMenu({
       >
         {icon ?? <MoreHorizontal aria-hidden="true" size={16} />}
       </button>
-      {inline && !open ? <div className="wa-action-inline">{children}</div> : null}
       {open
         ? createPortal(
             <div
