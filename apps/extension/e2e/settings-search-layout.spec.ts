@@ -22,7 +22,7 @@ async function exerciseSearchSettings(extension: ExtensionHarness, page: Page, t
   await group.getByRole("radio", { name: "AnySearch" }).check();
   const choices = group.locator(".wa-settings-shell-density");
   const endpoint = group.getByText("默认 https://api.anysearch.com/v1/search");
-  const secret = group.locator(".wa-secret-input");
+  const secret = group.locator(".wa-secret-textarea");
   const actions = group.locator(".wa-provider-actions");
   const testButton = group.getByRole("button", { name: "测试搜索" });
   const hint = group.getByText("任选一种。AnySearch 可填多个 Key", { exact: false });

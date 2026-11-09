@@ -346,6 +346,11 @@
     justify-self: end;
   }
 
+  .wa-settings-sidepanel .wa-provider-form .wa-set-field > .wa-search-key-feedback {
+    grid-column: 1;
+    grid-row: 3;
+  }
+
   .wa-settings-sidepanel .wa-provider-form .wa-set-field > .wa-set-field-error,
   .wa-settings-sidepanel .wa-provider-form .wa-set-field > [role="alert"] {
     grid-column: 1;

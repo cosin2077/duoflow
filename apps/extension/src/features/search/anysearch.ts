@@ -25,15 +25,98 @@ export interface DynamicAnySearchProviderOptions {
   fetch?: typeof fetch;
 }
 
-function parseApiKeys(value: string | undefined): string[] {
-  return String(value ?? "")
-    .split(",")
-    .map((key) => key.trim())
-    .filter(Boolean);
+export interface ParsedAnySearchKeys {
+  keys: string[];
+  emptyCount: number;
+  duplicateCount: number;
+}
+
+export function parseAnySearchKeys(value: string | undefined): ParsedAnySearchKeys {
+  if (!value?.trim()) return { keys: [], emptyCount: 0, duplicateCount: 0 };
+  const keys: string[] = [];
+  const seen = new Set<string>();
+  let emptyCount = 0;
+  let duplicateCount = 0;
+  for (const part of value.split(/[,，;；]|\r\n?|\n/u)) {
+    const key = part.trim();
+    if (!key) {
+      emptyCount += 1;
+    } else if (seen.has(key)) {
+      duplicateCount += 1;
+    } else {
+      seen.add(key);
+      keys.push(key);
+    }
+  }
+  return { keys, emptyCount, duplicateCount };
 }
 
 function rotatesKey(status: number | undefined): boolean {
   return status === 401 || status === 403 || status === 429;
+}
+
+type AnySearchFailureKind =
+  | "invalid-key"
+  | "rate-limit"
+  | "network"
+  | "provider-error"
+  | "all-keys-failed";
+
+function failureKind(status: number | undefined): "invalid-key" | "rate-limit" | undefined {
+  if (status === 401 || status === 403) return "invalid-key";
+  if (status === 429) return "rate-limit";
+  return undefined;
+}
+
+function keyFailure(
+  status: number | undefined,
+  keyIndex: number,
+  keyCount: number,
+  kind: AnySearchFailureKind = status === undefined
+    ? "network"
+    : (failureKind(status) ?? "provider-error"),
+  allKeysAttempted = false,
+) {
+  const lastFailure = kind;
+  const code = status === 429 ? "QUOTA_EXCEEDED" : "PROVIDER_ERROR";
+  const message = allKeysAttempted
+    ? `All ${keyCount} AnySearch API keys failed`
+    : lastFailure === "invalid-key"
+      ? "AnySearch API key is invalid"
+      : lastFailure === "rate-limit"
+        ? "AnySearch API key is rate limited"
+        : lastFailure === "network"
+          ? "AnySearch provider could not be reached"
+          : `AnySearch provider returned HTTP ${status ?? "error"}`;
+  return domainError(code, message, code === "QUOTA_EXCEEDED", {
+    ...(status === undefined ? {} : { httpStatus: status }),
+    failureKind: allKeysAttempted ? "all-keys-failed" : lastFailure,
+    lastFailure,
+    keyIndex,
+    keyCount,
+  });
+}
+
+export function describeAnySearchFailure(error: unknown): string | undefined {
+  if (!error || typeof error !== "object" || !("details" in error)) return undefined;
+  const details = error.details;
+  if (!details || typeof details !== "object") return undefined;
+  const record = details as Record<string, unknown>;
+  const keyIndex = typeof record.keyIndex === "number" ? record.keyIndex : undefined;
+  const keyCount = typeof record.keyCount === "number" ? record.keyCount : undefined;
+  if (keyIndex === undefined || keyCount === undefined) return undefined;
+  const lastFailure = record.lastFailure;
+  const reason =
+    lastFailure === "invalid-key"
+      ? "Key 无效"
+      : lastFailure === "rate-limit"
+        ? "已限流"
+        : lastFailure === "network"
+          ? "网络请求失败"
+          : `服务错误（HTTP ${String(record.httpStatus ?? "未知")}）`;
+  return record.failureKind === "all-keys-failed"
+    ? `全部 ${keyCount} 个 Key 均失败；第 ${keyIndex} 个 Key：${reason}`
+    : `第 ${keyIndex} 个 Key：${reason}`;
 }
 
 function errorHttpStatus(error: unknown): number | undefined {
@@ -109,8 +192,14 @@ export class AnySearchProvider implements SearchProvider {
   private readonly fetchImplementation: typeof fetch;
 
   constructor(options: AnySearchProviderOptions = {}) {
-    this.apiKeys = parseApiKeys(options.apiKey);
+    this.apiKeys = parseAnySearchKeys(options.apiKey).keys;
     this.fetchImplementation = options.fetch ?? ((input, init) => fetch(input, init));
+  }
+
+  async test(signal: AbortSignal = new AbortController().signal): Promise<{ latencyMs: number }> {
+    const started = performance.now();
+    await this.search({ query: "web assist", maxResults: 1 }, signal);
+    return { latencyMs: Math.round(performance.now() - started) };
   }
 
   async search(input: SearchQuery, signal: AbortSignal): Promise<SearchResult> {
@@ -128,6 +217,7 @@ export class AnySearchProvider implements SearchProvider {
         if (signal.aborted || (cause instanceof DOMException && cause.name === "AbortError")) {
           throw domainError("ABORTED", "Search request was aborted");
         }
+        if (isAnySearchKeyFailure(cause)) throw cause;
         throw domainError("PROVIDER_ERROR", "Search provider could not be reached", true);
       }
       if (!response.ok) {
@@ -211,28 +301,89 @@ export class AnySearchProvider implements SearchProvider {
         return await this.connector(apiKey).call(tool, argumentsValue, signal);
       } catch (error) {
         lastError = error;
-        if (!rotatesKey(errorHttpStatus(error)) || index === this.apiKeys.length - 1) throw error;
+        const status = errorHttpStatus(error);
+        const network = isAnySearchNetworkError(error);
+        if ((!rotatesKey(status) && !network) || index === this.apiKeys.length - 1) {
+          if (network) {
+            throw keyFailure(
+              undefined,
+              index + 1,
+              this.apiKeys.length,
+              "network",
+              index === this.apiKeys.length - 1 && this.apiKeys.length > 1,
+            );
+          }
+          if (status !== undefined) {
+            throw keyFailure(
+              status,
+              index + 1,
+              this.apiKeys.length,
+              undefined,
+              index === this.apiKeys.length - 1 && this.apiKeys.length > 1 && rotatesKey(status),
+            );
+          }
+          throw error;
+        }
       }
     }
     throw lastError;
   }
 
   private async fetchWithApiKeys(endpoint: string, init: RequestInit): Promise<Response> {
-    let lastResponse: Response | undefined;
-    for (const apiKey of this.apiKeys) {
-      const response = await this.fetchImplementation(endpoint, {
-        ...init,
-        headers: {
-          ...Object.fromEntries(new Headers(init.headers).entries()),
-          authorization: `Bearer ${apiKey}`,
-        },
-      });
-      lastResponse = response;
-      if (!rotatesKey(response.status)) return response;
+    for (const [index, apiKey] of this.apiKeys.entries()) {
+      let response: Response;
+      try {
+        response = await this.fetchImplementation(endpoint, {
+          ...init,
+          headers: {
+            ...Object.fromEntries(new Headers(init.headers).entries()),
+            authorization: `Bearer ${apiKey}`,
+          },
+        });
+      } catch (error) {
+        if (
+          init.signal?.aborted ||
+          (error instanceof DOMException && error.name === "AbortError")
+        ) {
+          throw domainError("ABORTED", "Search request was aborted");
+        }
+        if (index < this.apiKeys.length - 1) continue;
+        throw keyFailure(
+          undefined,
+          index + 1,
+          this.apiKeys.length,
+          "network",
+          this.apiKeys.length > 1,
+        );
+      }
+      if (response.ok) return response;
+      if (!rotatesKey(response.status)) {
+        throw keyFailure(response.status, index + 1, this.apiKeys.length);
+      }
+      if (index === this.apiKeys.length - 1) {
+        throw keyFailure(
+          response.status,
+          index + 1,
+          this.apiKeys.length,
+          undefined,
+          this.apiKeys.length > 1,
+        );
+      }
     }
-    if (lastResponse) return lastResponse;
     throw domainError("INVALID_CONFIGURATION", "AnySearch API key is not configured");
   }
+}
+
+function isAnySearchNetworkError(error: unknown): boolean {
+  if (!error || typeof error !== "object" || !("details" in error)) return false;
+  const details = error.details;
+  return Boolean(details && typeof details === "object" && "networkError" in details);
+}
+
+function isAnySearchKeyFailure(error: unknown): boolean {
+  if (!error || typeof error !== "object" || !("details" in error)) return false;
+  const details = error.details;
+  return Boolean(details && typeof details === "object" && "keyIndex" in details);
 }
 
 export class DynamicAnySearchProvider implements SearchProvider {

@@ -84,7 +84,9 @@ export class HttpMcpConnector {
       if (signal.aborted || (cause instanceof DOMException && cause.name === "AbortError")) {
         throw domainError("ABORTED", "Search request was aborted");
       }
-      throw domainError("PROVIDER_ERROR", "Search provider could not be reached", true);
+      throw domainError("PROVIDER_ERROR", "Search provider could not be reached", true, {
+        networkError: true,
+      });
     }
 
     if (!response.ok) {
