@@ -564,3 +564,12 @@ R-007 本地页面兼容补充：同标签且双方为 file URL 时沿用既有�
 - 未配置模型时，引导在对话滚动区内水平、垂直居中；单独重置快速开始页的不对称留白与子元素外边距。已配置模型的快速开始页继续左对齐。
 - 布局回归检查 320/360/400 三档宽度；扩展页面回归另检查 600/820 两档高度。该调整仅涉及原生扩展侧栏，未改油猴脚本。
 
+
+## 真实链路实测修复：预算重读幂等与页面面板控件标签（2026-11-09）
+
+用真实 Chromium 加载 `.output/chrome-mv3`、连接真实 LLM 网关在多个外部站点跑通 Agent 后，定位并修复两处问题。二者都是原生扩展独有的路径，油猴脚本没有对应实现。
+
+- **FileSystem 预算重读的幂等冲突（P1，数据路径）**：`file_system` 读取会外置到会话文件的大结果时，`executeBudgetedFileRead` 在正文超出本轮 token 预算时会用更小的 `maxOutputTokens` 重试同一调用；但 `maxOutputTokens` 属于 `operationId` 的输入指纹，重试因此命中首次记录并抛 `operationId 已用于另一份输入`。该错误又被 Dispatcher 的兜底分支吞成通用的 `The tool execution failed`，模型只能看到无信息量的失败并绕路（实测 Hacker News 场景额外消耗 4 次工具调用）。现在每次重试使用 `<原 operationId>:retry:<attempt>` 的独立 operationId，首次尝试仍保留原 id 以维持对账查询语义。修复后同一场景 `file_system` 由 failed 转为 committed，工具调用 7 → 3，耗时 65.4s → 45.2s；MDN 场景同样由 failed 转 committed。
+- **页面面板输入框控件标签竖排叠字（P2，布局）**：页面内面板只注入 `tokens.css`（`PageAgentApp.tsx` 的 `tokens.css?inline`），而 `.wa-r9-tool-label` / `.wa-r9-permission-label` 的 `display: none` 原本只在 `surfaces.css`。缺少该规则时，38–44px 的「单次深度调研」和权限按钮把「深度调研」「随全局设置」逐字换行，撑到 69px 高并与输入框占位文字重叠。现在默认隐藏规则移入 `tokens.css`，侧栏仍通过 `surfaces.css` 的 `.wa-extension-shell.is-chat` 显式恢复文字标签。
+
+两项均补充了回归测试：`file-system-tools.test.ts` 用真实 `FileSystemService` 复现预算重试并断言重试 operationId 与首次记录并存；`composer-layout.test.ts` 新增页面面板分组，在 320/360/400 三档宽度下只加载 `tokens.css`，断言两个标签为 `display: none`、权限按钮不溢出且标签不与输入框重叠（撤掉 CSS 修复时该分组 3 项全部失败）。验证：`file_system` 相关 89/89、chat/tools/artifacts 520/520、脚本测试 68/68、全仓 typecheck 通过、Biome 与基线持平（323 errors 均为既有问题）。
