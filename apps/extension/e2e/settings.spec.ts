@@ -239,8 +239,10 @@ test("keeps the complete settings flow aligned at options widths", async ({
           expect(geometry.extensionNavigationDisplay).toBe("grid");
           expect(new Set(geometry.extensionNavigationColors).size).toBeGreaterThan(1);
         }
-        if (width === 805 && snapshot)
+        if (width === 805 && snapshot) {
+          await expect(options.locator(".wa-page-toasts")).toHaveCount(0, { timeout: 8_000 });
           await expectSharedSettingsSnapshots(options, "desktop", [snapshot]);
+        }
       }
       const card = options.locator(".wa-settings-view > .wa-settings-card");
       const mediumWidth = await card.evaluate((element) => element.getBoundingClientRect().width);

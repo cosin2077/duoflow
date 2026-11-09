@@ -211,28 +211,26 @@ export function ExtensionsView({
           </SettingsRow>
         </SettingsGroup>
       ) : (
-        <>
-          <nav className="wa-settings-tabs" aria-label="扩展配置导航">
-            {(
-              [
-                ["tools", "Tools"],
-                ["skills", "Skills"],
-                ["prompt", "System Prompt"],
-                ["scripts", "JS 脚本"],
-                ["memory", "记忆"],
-              ] as const
-            ).map(([section, label]) => (
-              <button
-                key={section}
-                type="button"
-                aria-current={activeSection === section ? "location" : undefined}
-                onClick={() => navigate(section)}
-              >
-                {label}
-              </button>
-            ))}
-          </nav>
-        </>
+        <nav className="wa-settings-tabs" aria-label="扩展配置导航">
+          {(
+            [
+              ["tools", "Tools"],
+              ["skills", "Skills"],
+              ["prompt", "System Prompt"],
+              ["scripts", "JS 脚本"],
+              ["memory", "记忆"],
+            ] as const
+          ).map(([section, label]) => (
+            <button
+              key={section}
+              type="button"
+              aria-current={activeSection === section ? "location" : undefined}
+              onClick={() => navigate(section)}
+            >
+              {label}
+            </button>
+          ))}
+        </nav>
       )}
       {siteKey && Object.hasOwn(draft.systemPromptOverrides, siteKey) ? (
         <div className="wa-hint" role="note">

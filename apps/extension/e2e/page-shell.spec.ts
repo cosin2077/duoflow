@@ -301,6 +301,10 @@ test("skips CSS-collapsed controls when wrapping a page Dialog", async ({ extens
 test("renders real settings and exports a redacted diagnostic download", async ({ extension }) => {
   const options = await extension.openExtensionPage("options.html");
   await expect(options.getByRole("heading", { name: "Web Assist" })).toBeVisible();
+  await options
+    .getByRole("navigation", { name: "设置分类" })
+    .getByRole("button", { name: "服务与备份", exact: true })
+    .click();
   await expect(options.getByRole("region", { name: "服务与备份" })).toBeVisible();
 
   await options.getByRole("checkbox", { name: "显示高级选项" }).check();
