@@ -132,6 +132,7 @@ export function DataSettingsView({
         <button
           className={sidepanel ? "wa-set-btn" : undefined}
           type="button"
+          {...(sidepanel ? {} : { "data-settings-level": "advanced" })}
           onClick={() =>
             run(async () => {
               const result = await diagnosticSource().exportDiagnostics();

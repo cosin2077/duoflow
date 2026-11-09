@@ -32,6 +32,21 @@ test("desktop options navigation, density, and narrow layouts", async ({ extensi
   await categoryNav.getByRole("button", { name: "交互" }).click();
   await expect(page.locator('[data-settings-section="appearance"]')).toBeVisible();
   await expect(page.locator('[data-settings-section="provider"]')).toBeHidden();
+  const opacity = page.getByRole("slider", { name: "面板不透明度" });
+  await expect(opacity).toHaveCSS("appearance", "none");
+  expect(
+    Number.parseFloat(
+      await opacity.evaluate(
+        (element) => getComputedStyle(element, "::-webkit-slider-runnable-track").height,
+      ),
+    ),
+  ).toBeGreaterThan(0);
+  const shortcutSuffixes = page.locator(".wa-shortcut-suffix");
+  const suffixWidths = await shortcutSuffixes.evaluateAll((elements) =>
+    elements.map((element) => element.getBoundingClientRect().width),
+  );
+  expect(suffixWidths.length).toBeGreaterThan(1);
+  expect(new Set(suffixWidths).size).toBe(1);
   await categoryNav.getByRole("button", { name: "Agent 与安全" }).click();
   const permissionSwitch = page.locator('.wa-switch-line input[role="switch"]').first();
   const permissionSwitchStyle = await permissionSwitch.evaluate((element) => {
@@ -43,11 +58,17 @@ test("desktop options navigation, density, and narrow layouts", async ({ extensi
   await categoryNav.getByRole("button", { name: "服务与备份" }).click();
   const nativeServices = page.locator('[data-settings-section="native-services"]');
   const advanced = checkbox;
-  await expect(nativeServices).toBeHidden();
-  await advanced.check();
+  const nativeCompanion = nativeServices.locator("details.wa-capability-advanced");
   await expect(nativeServices).toBeVisible();
+  await expect(nativeServices.getByRole("button", { name: "导出加密备份" })).toBeVisible();
+  await expect(nativeServices.getByRole("button", { name: "导入备份" })).toBeVisible();
+  await expect(nativeCompanion).toBeHidden();
+  await advanced.check();
+  await expect(nativeCompanion).toBeVisible();
   await advanced.uncheck();
-  await expect(nativeServices).toBeHidden();
+  await expect(nativeServices).toBeVisible();
+  await expect(nativeCompanion).toBeHidden();
+  await expect(nativeServices.getByRole("button", { name: "导出加密备份" })).toBeVisible();
   const disabledAction = page.locator('[data-settings-section="services"] button:disabled').first();
   await expect(disabledAction).toBeVisible();
   await expect(disabledAction).toHaveCSS("opacity", "0.5");
@@ -84,9 +105,54 @@ test("desktop options navigation, density, and narrow layouts", async ({ extensi
     [1440, 1000, "options-maximized.png"],
   ] as const) {
     await page.setViewportSize({ width, height });
+    if (width <= 400)
+      await expect(page.getByText("左右滑动查看更多分类", { exact: true })).toBeVisible();
     await expect(card).toBeVisible();
     const pageWidth = await page.evaluate(() => document.documentElement.scrollWidth);
     expect(pageWidth).toBeLessThanOrEqual(width);
     await page.screenshot({ path: resolve(reviewDir, name), fullPage: true });
   }
+});
+
+test("routes settings deep links to their category and scroll target", async ({ extension }) => {
+  const page = await extension.openExtensionPage("options.html");
+  const optionsBase = `chrome-extension://${extension.id}/options.html`;
+  const navigation = page.getByRole("navigation", { name: "设置分类" });
+
+  await page.goto(`${optionsBase}?focus=custom-tools`);
+  await expect(navigation.getByRole("button", { name: "自定义扩展" })).toHaveAttribute(
+    "aria-current",
+    "true",
+  );
+  const tools = page.locator("#wa-extension-tools");
+  await expect(tools).toBeVisible();
+  await expect(tools).toBeInViewport();
+
+  await page.goto(`${optionsBase}?focus=page-source`);
+  await expect(navigation.getByRole("button", { name: "自定义扩展" })).toHaveAttribute(
+    "aria-current",
+    "true",
+  );
+  const pageSource = page.locator('[data-settings-section="page-source-control"]');
+  await expect(pageSource).toBeVisible();
+  await expect(pageSource).toBeInViewport();
+
+  await page.goto(`${optionsBase}?focus=model`);
+  await expect(navigation.getByRole("button", { name: "模型" })).toHaveAttribute(
+    "aria-current",
+    "true",
+  );
+  const provider = page.locator('[data-settings-section="provider"]');
+  await expect(provider).toBeVisible();
+  await expect(provider).toBeInViewport();
+
+  await page.goto(`${optionsBase}?focus=trajectory`);
+  await expect(navigation.getByRole("button", { name: "交互" })).toHaveAttribute(
+    "aria-current",
+    "true",
+  );
+  const trajectory = page.locator('[data-settings-section="trajectory"]');
+  await expect(trajectory).toBeVisible();
+  await expect(trajectory).toBeInViewport();
+  await expect(page.getByRole("dialog", { name: "执行轨迹管理" })).toBeVisible();
 });

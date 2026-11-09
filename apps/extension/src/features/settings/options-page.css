@@ -79,6 +79,10 @@
   overflow: visible;
 }
 
+.wa-settings-options .wa-options-nav-hint {
+  display: none;
+}
+
 .wa-settings-options .wa-settings-category-nav button {
   width: 100%;
   min-height: 2.5rem;
@@ -92,6 +96,12 @@
 
 .wa-settings-options .wa-settings-tabs > button {
   white-space: nowrap;
+}
+
+.wa-settings-options .wa-shortcut-suffix {
+  width: 7rem;
+  min-width: 7rem;
+  flex: 0 0 7rem;
 }
 
 .wa-settings-options .wa-options-content {
@@ -433,8 +443,9 @@
 
 .wa-settings-options .wa-settings-opacity input[type="range"] {
   height: 1.25rem;
-  accent-color: var(--wa-accent);
-  appearance: auto;
+  appearance: none;
+  -webkit-appearance: none;
+  background: transparent;
   cursor: pointer;
 }
 
@@ -470,7 +481,7 @@
   box-shadow: var(--wa-shadow-sm);
 }
 
-.wa-settings-options .wa-site-toggle {
+.wa-settings-options .wa-site-toggle:disabled {
   display: none;
 }
 
@@ -502,6 +513,15 @@
     gap: var(--wa-xs);
     overflow-x: auto;
     padding-bottom: var(--wa-xs);
+    scrollbar-width: thin;
+    scrollbar-color: var(--wa-line-strong) transparent;
+  }
+
+  .wa-settings-options .wa-options-nav-hint {
+    display: block;
+    padding-top: var(--wa-xs);
+    color: var(--wa-ink-soft);
+    font-size: var(--wa-font-2xs);
   }
 
   .wa-settings-options .wa-settings-category-nav button {

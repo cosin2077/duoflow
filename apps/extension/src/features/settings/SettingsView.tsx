@@ -373,9 +373,7 @@ export function SettingsView({
           ? (sidePanelCategoryBySection[sectionKey] ?? "services")
           : (categoryBySection[sectionKey] ?? "services");
       section.dataset.settingsCategory = category;
-      const advancedSection =
-        section.dataset.settingsLevel === "advanced" ||
-        (desktopOptionsLayout && sectionKey === "native-services");
+      const advancedSection = section.dataset.settingsLevel === "advanced";
       const units = [
         ...section.querySelectorAll<HTMLElement>(
           '[data-settings-level="advanced"],.wa-set-field,.wa-field,.wa-switch-line,.wa-toggle-row,.wa-runtime-task-list > li,.wa-service-block',
@@ -435,14 +433,10 @@ export function SettingsView({
       : flow.querySelector<HTMLElement>(
           `[data-settings-section="${initialSection ?? initialCategory}"]`,
         );
-    if (
-      surface !== "sidepanel" &&
-      !desktopOptionsLayout &&
-      typeof target?.scrollIntoView === "function"
-    ) {
+    if (surface !== "sidepanel" && typeof target?.scrollIntoView === "function") {
       target.scrollIntoView({ block: "start", behavior: "instant" });
     }
-  }, [desktopOptionsLayout, initialCategory, initialExtensionSection, initialSection, surface]);
+  }, [initialCategory, initialExtensionSection, initialSection, surface]);
 
   const save = (
     optimistic: SettingsSnapshot,
@@ -1048,7 +1042,7 @@ export function SettingsView({
           </>
         ) : (
           <>
-            <details className="wa-capability-advanced">
+            <details className="wa-capability-advanced" data-settings-level="advanced">
               <summary>Chrome 原生服务、数据与诊断</summary>
               <details
                 className="wa-service-block wa-service-disclosure"
@@ -1075,8 +1069,8 @@ export function SettingsView({
                   </div>
                 </div>
               </details>
-              <DataSettingsView />
             </details>
+            <DataSettingsView />
           </>
         )}
       </SettingsSection>
@@ -1276,6 +1270,9 @@ export function SettingsView({
                       </button>
                     ))}
                   </nav>
+                  <small className="wa-options-nav-hint" aria-hidden="true">
+                    左右滑动查看更多分类
+                  </small>
                 </aside>
                 <div className="wa-options-content">
                   <div className="wa-settings-toolbar">

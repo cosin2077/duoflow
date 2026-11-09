@@ -63,9 +63,12 @@ describe("DriveView", () => {
       expect(window.confirm).toHaveBeenCalledWith(
         expect.stringContaining("生命周期 Hook 和自定义工具脚本不会导入"),
       );
-      expect(await screen.findByRole("status")).toHaveTextContent(
-        "已跳过：globalToolsRaw、siteToolsRaw:evil.test、apiBase、lifecycleHooks",
-      );
+      expect(
+        await screen.findByText(
+          "已从归档恢复；已跳过：globalToolsRaw、siteToolsRaw:evil.test、apiBase、lifecycleHooks",
+          { exact: true },
+        ),
+      ).toHaveAttribute("role", "status");
     },
   );
   it.each([false, true])(

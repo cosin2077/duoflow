@@ -378,6 +378,18 @@ export function DriveView({
   if (variant === "shared") {
     return (
       <div className="wa-service-box">
+        <div className="wa-service-head">
+          <div>
+            <div className="wa-service-title">Google Drive 备份</div>
+            <div className="wa-service-meta">OAuth 授权后可手动或自动备份配置与会话。</div>
+          </div>
+          <span
+            className={connected ? "wa-service-status-icon is-ready" : "wa-service-status-icon"}
+            role="status"
+            aria-label={statusLabel(connection)}
+            title={statusLabel(connection)}
+          />
+        </div>
         <SettingsField
           label="OAuth Client ID"
           id={`${fieldId}-client`}
@@ -393,15 +405,20 @@ export function DriveView({
             onBlur={flush}
           />
         </SettingsField>
-        <div className="wa-service-head">
-          <div>
-            <div className="wa-service-title">Google Drive 备份</div>
-            <div className="wa-service-meta">OAuth 授权后可手动或自动备份配置与会话。</div>
-          </div>
-          <span
-            className={connected ? "wa-service-status-icon is-ready" : "wa-service-status-icon"}
+        <SettingsField
+          label="Drive 备份密码"
+          id={`${fieldId}-backup-password`}
+          optionsTag="label"
+          optionsClassName="wa-field"
+        >
+          <SecretInput
+            id={`${fieldId}-backup-password`}
+            label="Drive 备份密码"
+            autoComplete="new-password"
+            value={passphrase}
+            onChange={(event) => setPassphrase(event.currentTarget.value)}
           />
-        </div>
+        </SettingsField>
         {!connected ? (
           <div className="wa-drive-code-row">
             <input
