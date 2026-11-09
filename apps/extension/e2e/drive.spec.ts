@@ -199,17 +199,24 @@ test("backs up, restores, tests, and disconnects Google Drive through the settin
   await extension.configureDriveFixture("fixture-client-id");
   await check();
   const options = await extension.openExtensionPage("options.html");
-  await options.getByRole("checkbox", { name: "显示高级选项" }).check();
-  const services = options.getByRole("region", {
+  await options
+    .getByRole("navigation", { name: "设置分类" })
+    .getByRole("button", { name: "服务与备份", exact: true })
+    .click();
+  const services = options.getByRole("region", { name: "服务与备份" });
+  const drive = services.locator(".wa-service-box").filter({ hasText: "Google Drive 备份" });
+  const driveStatus = drive.locator(".wa-service-status-icon");
+  const nativeServices = options.getByRole("region", {
     name: "Chrome 原生服务、数据与诊断",
   });
-  await services.locator("details.wa-capability-advanced > summary").click();
-
-  await expect(services.getByText("已连接", { exact: true })).toBeVisible();
+  await expect(nativeServices).toBeVisible();
+  await expect(nativeServices.getByRole("button", { name: "导出加密备份" })).toBeVisible();
+  await expect(nativeServices.getByRole("button", { name: "导入备份" })).toBeVisible();
+  await expect(driveStatus).toHaveAttribute("aria-label", "已连接");
   await check();
   await services.getByLabel("Drive 备份密码", { exact: true }).fill("fixture-passphrase");
   await services.getByRole("button", { name: "立即备份" }).click();
-  await expect(services.getByRole("status")).toContainText("已备份");
+  await expect(services.getByText(/已备份/)).toBeVisible();
   await check();
   await expect
     .poll(() =>
@@ -267,21 +274,17 @@ test("backs up, restores, tests, and disconnects Google Drive through the settin
     .toBeGreaterThan(0);
 
   await services.getByRole("button", { name: "测试" }).click();
-  await expect(services.getByText("已连接 fixture@example.test")).toBeVisible();
+  await expect(driveStatus).toHaveAttribute("aria-label", "已连接 fixture@example.test");
   await check();
   options.once("dialog", (dialog) => dialog.accept());
   await services.getByRole("button", { name: "从云端恢复" }).click();
-  await expect(services.getByRole("status")).toContainText("已从云端恢复");
+  await expect(services.getByText("已从云端恢复")).toBeVisible();
   await check();
 
   options.once("dialog", (dialog) => dialog.accept());
   await services.getByRole("button", { name: "断开" }).click();
-  await expect(
-    services.locator("summary").filter({ hasText: "Google Drive 备份" }).getByText("未连接"),
-  ).toBeVisible();
-  await expect(services.getByRole("status")).toContainText(
-    "已断开 Google Drive，并已在 Google 端撤销授权",
-  );
+  await expect(driveStatus).toHaveAttribute("aria-label", "未连接");
+  await expect(services.getByText("已断开 Google Drive，并已在 Google 端撤销授权")).toBeVisible();
   await expect
     .poll(() =>
       worker.evaluate(() =>

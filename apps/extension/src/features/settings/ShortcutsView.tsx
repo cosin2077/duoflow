@@ -6,7 +6,7 @@ import {
 import { useEffect, useState } from "react";
 import { Select } from "../../platform/ui/Select";
 import { WebAssistIcon } from "../chat/WebAssistIcon";
-import { SettingsRow, SettingsSection } from "./SettingsDesign";
+import { SettingsSection, useSettingsDesign } from "./SettingsDesign";
 import "./sidepanel-settings-r11.css";
 import { SettingsSelect } from "./SettingsSelect";
 import { SiteOverrideButton } from "./SiteOverrideButton";
@@ -37,6 +37,7 @@ export function ShortcutsView({
   commandsSource?: { getAll(): Promise<ChromeCommand[]> };
   onOpenChromeShortcuts?: () => void;
 }) {
+  const sidepanel = useSettingsDesign();
   const { draft, setDraft, flush, commitNow } = useDebouncedCommit({
     value: settings,
     onCommit: onSave,
@@ -190,14 +191,25 @@ export function ShortcutsView({
       <div className="wa-settings-chrome-commands wa-r11-commands">
         <div className="wa-subtitle">浏览器快捷键</div>
         {chromeCommands.length > 0 ? (
-          <ul className="wa-settings-chrome-command-list">
-            {chromeCommands.map((command) => (
-              <li key={command.name}>
-                <span>{command.description || command.name}</span>
-                <code>{command.shortcut || "未设置"}</code>
-              </li>
-            ))}
-          </ul>
+          <>
+            <ul className="wa-settings-chrome-command-list">
+              {chromeCommands.map((command) => (
+                <li key={command.name}>
+                  <span>
+                    {!sidepanel && command.name === "_execute_action"
+                      ? "打开扩展弹窗/面板"
+                      : command.description || command.name}
+                  </span>
+                  <code>{command.shortcut || "未设置"}</code>
+                </li>
+              ))}
+            </ul>
+            <small>
+              Chrome 建议默认值为 Alt+Shift+W（macOS：Command+Shift+Y）和
+              Alt+Shift+A；侧栏命令没有默认值。当前值以 Chrome 为准，显示“未设置”时可在 Chrome
+              中配置。
+            </small>
+          </>
         ) : (
           <small>
             {commandsHint ??

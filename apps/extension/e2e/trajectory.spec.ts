@@ -188,8 +188,15 @@ test("records an Agent run in extension storage and exports a ZIP trace", async 
     const stored = await trajectoryState(options);
     expect(stored.serialized).not.toContain("e2e-local-key");
 
+    await expect(
+      options.getByRole("navigation", { name: "设置分类" }).getByRole("button", {
+        name: "交互",
+        exact: true,
+      }),
+    ).toHaveAttribute("aria-current", "true");
     const trajectorySettings = options.locator('[data-settings-section="trajectory"]');
-    await trajectorySettings.scrollIntoViewIfNeeded();
+    await expect(trajectorySettings).toBeVisible();
+    await expect(trajectorySettings).toBeInViewport();
     const row = manager.locator(".wa-trajectory-row");
     try {
       await expect(row).toHaveCount(1);

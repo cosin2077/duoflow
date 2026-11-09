@@ -6,12 +6,14 @@ export function OptionsApp({
   settingsSource,
   serverSource,
   surface = "options",
+  desktopOptionsLayout = surface === "options",
   onClose,
   focus,
 }: {
   settingsSource?: SettingsSource;
   serverSource?: ServerSource;
   surface?: "options" | "sidepanel";
+  desktopOptionsLayout?: boolean;
   onClose?: () => void;
   focus?: "model" | "page-source";
 }) {
@@ -23,6 +25,7 @@ export function OptionsApp({
   return (
     <SettingsView
       surface={surface}
+      desktopOptionsLayout={desktopOptionsLayout}
       {...(surface === "sidepanel" && typeof chrome !== "undefined"
         ? {
             onOpenFullSettings: () =>

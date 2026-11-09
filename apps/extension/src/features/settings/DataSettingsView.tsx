@@ -72,38 +72,22 @@ export function DataSettingsView({
           onChange={(event) => setPassphrase(event.currentTarget.value)}
         />
       </SettingsField>
-      {sidepanel ? (
-        <SettingsField label="选择加密备份文件">
-          <div className="wa-set-file-picker">
-            <span title={file?.name}>{file?.name ?? "未选择文件"}</span>
-            <SettingsButton type="button" onClick={() => fileInput.current?.click()}>
-              选择文件
-            </SettingsButton>
-            <input
-              ref={fileInput}
-              className="wa-set-file-input"
-              type="file"
-              accept=".webassist,application/json"
-              aria-label="选择加密备份文件"
-              onChange={(event) => setFile(event.currentTarget.files?.[0])}
-            />
-          </div>
-        </SettingsField>
-      ) : (
-        <SettingsField
-          label="选择加密备份文件"
-          id="wa-datasettingsview-1"
-          optionsTag="label"
-          optionsClassName="wa-field"
-        >
+      <SettingsField label="选择加密备份文件">
+        <div className="wa-set-file-picker">
+          <span title={file?.name}>{file?.name ?? "未选择文件"}</span>
+          <SettingsButton type="button" onClick={() => fileInput.current?.click()}>
+            选择文件
+          </SettingsButton>
           <input
-            id="wa-datasettingsview-1"
+            ref={fileInput}
+            className="wa-set-file-input"
             type="file"
             accept=".webassist,application/json"
+            aria-label="选择加密备份文件"
             onChange={(event) => setFile(event.currentTarget.files?.[0])}
           />
-        </SettingsField>
-      )}
+        </div>
+      </SettingsField>
       <div className="wa-data-actions">
         <button
           className={sidepanel ? "wa-set-btn" : undefined}
@@ -148,6 +132,7 @@ export function DataSettingsView({
         <button
           className={sidepanel ? "wa-set-btn" : undefined}
           type="button"
+          {...(sidepanel ? {} : { "data-settings-level": "advanced" })}
           onClick={() =>
             run(async () => {
               const result = await diagnosticSource().exportDiagnostics();
