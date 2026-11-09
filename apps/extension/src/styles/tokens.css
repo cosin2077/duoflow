@@ -1700,6 +1700,15 @@
   width: 18px;
   height: 18px;
 }
+/* The in-page panel injects only this stylesheet, so the compact-control text
+   labels are hidden here rather than in surfaces.css. The side panel opts back
+   in through `.wa-extension-shell.is-chat` in surfaces.css. Leaving these
+   visible inside the 38-44px page controls stacks each character onto its own
+   line and overlaps the textarea placeholder. */
+.wa-r9-tool-label,
+.wa-r9-permission-label {
+  display: none;
+}
 /* R4-C: independent stop/send and ephemeral running send mode. */
 /* Deliberately stronger than the mock: small text stays above WCAG AA on tinted fills. */
 .wa-composer,

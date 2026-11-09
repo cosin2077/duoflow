@@ -472,9 +472,21 @@ async function executeBudgetedFileRead(
   const allocation = Math.min(available, requestedTokens);
   budget.remaining = Math.max(0, available - allocation);
   let maxOutputTokens = Math.max(1, allocation - 128);
+  // Each retry narrows `maxOutputTokens`, which is itself part of the action
+  // fingerprint FileSystemService uses for `operationId` idempotency. Reusing the
+  // call's operationId would therefore trip "operationId 已用于另一份输入" and the
+  // model would only see a generic tool failure. Retries are a bounded internal
+  // detail of one call, so give each attempt its own operationId and leave the
+  // first attempt (the one a reconciliation would look up) on the original one.
+  const baseOperationId = context.operationId;
   try {
     for (let attempt = 0; attempt < 9; attempt += 1) {
-      const result = await service.execute({ ...input, maxOutputTokens }, context);
+      const result = await service.execute(
+        { ...input, maxOutputTokens },
+        attempt === 0 || baseOperationId === undefined
+          ? context
+          : { ...context, operationId: `${baseOperationId}:retry:${attempt}` },
+      );
       if (isRecord(result) && result.ok === false) {
         budget.remaining += allocation;
         return result;

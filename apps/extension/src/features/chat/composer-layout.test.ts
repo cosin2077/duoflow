@@ -308,3 +308,87 @@ describe("sidepanel running composer controls (source CSS, real Chromium)", () =
     }
   });
 });
+
+/**
+ * The in-page panel injects ONLY tokens.css (`PageAgentApp.tsx` imports
+ * `tokens.css?inline`), so any label the side panel hides in surfaces.css must
+ * also be hidden there. Otherwise the 38-44px page controls squeeze each
+ * character onto its own line and the text runs over the placeholder.
+ */
+describe("in-page panel composer labels (tokens.css only, real Chromium)", () => {
+  const pagePanelMarkup = `
+    <div class="wa-root wa-page-root">
+      <section class="wa-chat-shell">
+        <form class="wa-composer">
+          <div class="wa-composer-card">
+            <textarea id="panel-box" rows="1" placeholder="告诉我你想在页面上做什么..."></textarea>
+            <div class="wa-composer-toolbar">
+              <fieldset class="wa-composer-actions">
+                <label class="wa-icon-button wa-attach-button"><svg width="16" height="16"></svg></label>
+                <button class="wa-deep-research-toggle"><svg width="15" height="15"></svg><span class="wa-r9-tool-label">深度调研</span></button>
+              </fieldset>
+              <div class="wa-composer-permission"><div class="wa-permission-control">
+                <button class="wa-more-button"><svg width="16" height="16"></svg><span class="wa-r9-permission-label">随全局设置</span></button>
+              </div></div>
+              <div class="wa-composer-toolbar-spacer" aria-hidden="true"></div>
+              <button class="wa-send-button"><svg width="16" height="16"></svg></button>
+            </div>
+          </div>
+        </form>
+      </section>
+    </div>`;
+
+  let browser: Browser | undefined;
+
+  beforeAll(async () => {
+    browser = await chromium.launch({
+      executablePath: chromium.executablePath(),
+      args: ["--no-sandbox"],
+    });
+  });
+
+  afterAll(async () => {
+    await browser?.close();
+  });
+
+  for (const width of [320, 360, 400]) {
+    it(`hides the compact-control labels inside the page panel at ${width}px`, async () => {
+      if (!browser) throw new Error("chromium did not start");
+      const page = await browser.newPage({ viewport: { width, height: 700 } });
+      try {
+        await page.setContent(
+          `<html><head><style>${readFileSync(TOKENS, "utf-8")}</style></head><body style="margin:0">${pagePanelMarkup}</body></html>`,
+        );
+        const metrics = await page.evaluate(() => {
+          const pick = (selector: string) => document.querySelector(selector) as HTMLElement;
+          const rect = (element: HTMLElement) => {
+            const box = element.getBoundingClientRect();
+            return { left: box.left, right: box.right, top: box.top, bottom: box.bottom };
+          };
+          const overlaps = (a: ReturnType<typeof rect>, b: ReturnType<typeof rect>) =>
+            !(a.right <= b.left || b.right <= a.left || a.bottom <= b.top || b.bottom <= a.top);
+          const toolLabel = pick(".wa-r9-tool-label");
+          const permissionLabel = pick(".wa-r9-permission-label");
+          const textarea = pick("#panel-box");
+          const permissionButton = pick(".wa-more-button");
+          return {
+            toolLabelDisplay: getComputedStyle(toolLabel).display,
+            permissionLabelDisplay: getComputedStyle(permissionLabel).display,
+            permissionOverflow: permissionButton.scrollHeight - permissionButton.clientHeight,
+            labelOverlapsTextarea:
+              overlaps(rect(toolLabel), rect(textarea)) ||
+              overlaps(rect(permissionLabel), rect(textarea)),
+          };
+        });
+
+        expect(metrics.toolLabelDisplay).toBe("none");
+        expect(metrics.permissionLabelDisplay).toBe("none");
+        // A hidden label cannot stretch the 32px control or reach the textarea.
+        expect(metrics.permissionOverflow).toBeLessThanOrEqual(0);
+        expect(metrics.labelOverlapsTextarea).toBe(false);
+      } finally {
+        await page.close();
+      }
+    });
+  }
+});

@@ -83,6 +83,61 @@ describe("registerFileSystemTool", () => {
     expect(execute).toHaveBeenCalledOnce();
   });
 
+  it("gives each budget retry its own operationId so narrowing the token budget is not an idempotency conflict", async () => {
+    const database = new WebAssistDatabase(`file-system-tools-retry-${crypto.randomUUID()}`);
+    databases.push(database);
+    const service = new FileSystemService(database);
+    const tool = registerFileSystemTool(new ToolRegistry(), service).get("file_system");
+    if (!tool) throw new Error("FileSystem tool was not registered");
+    const conversationId = "conversation-retry-budget";
+    const workspaceId = `origin:https://files.example:conversation:${conversationId}`;
+    const context = {
+      site: "https://files.example/",
+      conversationId,
+      // The workflow always seeds this; without it the budgeted retry never runs.
+      fileReadBudgetState: { remaining: 8_000, consumed: 0 },
+    };
+    // Escaped-JSON payload: the read truncates the body to the token budget, but
+    // the escaped serialization of the whole receipt still exceeds the
+    // allocation, which makes the tool retry at a smaller maxOutputTokens.
+    const nodes = Array.from({ length: 300 }, (_, index) => ({
+      index,
+      tag: "a",
+      role: "link",
+      name: `"link ${index}"`,
+      href: `"https://files.example/path/${index}"`,
+    }));
+    await service.execute(
+      {
+        action: "write",
+        path: "artifacts/tool-results/call_snapshot.json",
+        content: JSON.stringify({ nodes }),
+        mode: "create",
+      },
+      { workspaceId },
+    );
+
+    const result = await tool.execute(
+      {
+        id: "tool_retry_read",
+        runId: "run_retry_read",
+        arguments: { action: "read", path: "artifacts/tool-results/call_snapshot.json" },
+      } as unknown as ToolCall,
+      context,
+    );
+
+    expect(JSON.parse(result.observation)).toMatchObject({ content: expect.any(String) });
+    const retried = (
+      await database.fileSystemOperations.where("workspaceId").equals(workspaceId).toArray()
+    ).filter(({ operationId }) => operationId.startsWith("tool:tool_retry_read:retry:"));
+    expect(retried.length).toBeGreaterThan(0);
+    // The first attempt keeps the call's own operationId, so a bounded lookup by
+    // the original id still finds a record instead of a conflict.
+    expect(
+      await database.fileSystemOperations.get([workspaceId, "tool:tool_retry_read"]),
+    ).toBeDefined();
+  });
+
   it("keeps the internal Base64 bridge out of the public schema and writes decoded bytes", async () => {
     const database = new WebAssistDatabase(`file-system-tools-${crypto.randomUUID()}`);
     databases.push(database);
