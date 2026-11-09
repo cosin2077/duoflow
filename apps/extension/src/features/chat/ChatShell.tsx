@@ -578,7 +578,6 @@ export function ChatShell({
       type="button"
       className="wa-header-button"
       aria-label="新建会话"
-      title="新建会话"
       onClick={onNewConversation}
     >
       <WebAssistIcon name="pen" strokeWidth={1.6} aria-hidden="true" />
@@ -591,7 +590,6 @@ export function ChatShell({
           type="button"
           className="wa-r9-secondary-action"
           aria-label={transferLabel}
-          title={transferLabel}
           disabled={editorBusy}
           onClick={onTransferElsewhere}
         >
@@ -641,7 +639,7 @@ export function ChatShell({
         onDeleteClip={onDeleteClip}
       />
       {!sidepanel ? newConversationButton : null}
-      <ActionMenu label="更多对话操作" inline={false}>
+      <ActionMenu label="更多对话操作" instantTooltip>
         {sidepanel ? (
           <SidePanelButton
             type="button"
@@ -718,7 +716,6 @@ export function ChatShell({
             type="button"
             className="wa-header-button"
             aria-label={docked ? "取消停靠" : "停靠面板"}
-            title={docked ? "取消停靠" : "停靠面板"}
             aria-pressed={docked === true}
             onClick={onToggleDocked}
           >
@@ -787,7 +784,6 @@ export function ChatShell({
             type="button"
             className="wa-header-button"
             aria-label="打开设置"
-            title="打开设置"
             onClick={() => {
               setLibraryCloseRequest((current) => current + 1);
               onOpenSettings?.();
@@ -802,7 +798,6 @@ export function ChatShell({
           type="button"
           className="wa-header-button"
           aria-label="最小化为迷你条"
-          title="最小化为迷你条"
           onClick={onSwitchToMiniHud}
         >
           <svg
@@ -821,7 +816,6 @@ export function ChatShell({
           type="button"
           className="wa-header-button"
           aria-label={maximized ? "恢复原始尺寸" : "最大化对话面板"}
-          title={maximized ? "恢复原始尺寸" : "最大化对话面板"}
           aria-pressed={maximized === true}
           onClick={onToggleMaximized}
         >
@@ -833,7 +827,6 @@ export function ChatShell({
           type="button"
           className="wa-header-button"
           aria-label="关闭 Web Assist"
-          title="关闭 Web Assist（Esc）"
           onClick={onClose}
         >
           <WebAssistIcon name="x" aria-hidden="true" />

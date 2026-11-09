@@ -9,22 +9,75 @@ async function capture(page: import("@playwright/test").Page, name: string): Pro
   await page.screenshot({ path: resolve(reviewRoot, name), fullPage: false });
 }
 
+async function expectDocumentSurface(
+  page: import("@playwright/test").Page,
+  options: { dark?: boolean } = {},
+): Promise<void> {
+  const measurements = await page.evaluate(() => {
+    const root = document.querySelector<HTMLElement>("#root");
+    const shadowMount = root?.shadowRoot?.querySelector<HTMLElement>(".wa-root");
+    const shadowStyles = [...(root?.shadowRoot?.querySelectorAll("style") ?? [])]
+      .map((style) => style.textContent ?? "")
+      .join("\n");
+    return {
+      margin: getComputedStyle(document.body).margin,
+      backgroundColor: getComputedStyle(document.body).backgroundColor,
+      scrollHeight: document.documentElement.scrollHeight,
+      clientHeight: document.documentElement.clientHeight,
+      rootBoxSizing: root ? getComputedStyle(root).boxSizing : "missing",
+      token: shadowMount
+        ? getComputedStyle(shadowMount).getPropertyValue("--wa-accent").trim()
+        : "",
+      hasSharedComponentRules: shadowStyles.includes(".wa-chat-shell"),
+    };
+  });
+  expect(measurements.margin).toBe("0px");
+  expect(measurements.scrollHeight).toBe(measurements.clientHeight);
+  expect(measurements.rootBoxSizing).toBe("border-box");
+  expect(measurements.token).not.toBe("");
+  expect(measurements.hasSharedComponentRules).toBe(true);
+  if (options.dark) {
+    const channels = measurements.backgroundColor.match(/\d+/gu)?.map(Number) ?? [];
+    expect(channels).toHaveLength(3);
+    // The dark document surface uses near-black neutral tokens; keep each channel in the dark range.
+    expect(
+      channels.every((channel) => channel < 64),
+      measurements.backgroundColor,
+    ).toBe(true);
+  }
+}
+
 test("side panel uses a consistent unconfigured status and settings surface", async ({
   extension,
   providerServer,
 }) => {
   const sidepanel = await extension.openExtensionPage("sidepanel.html");
+  await sidepanel.setViewportSize({ width: 400, height: 900 });
+  await expectDocumentSurface(sidepanel);
   const status = sidepanel.locator(".wa-r9-run-state");
   await expect(status).toContainText("未连接模型");
   await expect(status).not.toContainText("就绪");
   await expect(status.locator("i")).toHaveCSS("background-color", "rgb(217, 119, 6)");
   await capture(sidepanel, "sidepanel-empty-400.png");
 
+  await sidepanel.emulateMedia({ colorScheme: "dark" });
+  await expectDocumentSurface(sidepanel, { dark: true });
+  await capture(sidepanel, "sidepanel-dark-400.png");
+  await sidepanel.emulateMedia({ colorScheme: "light" });
+
   await sidepanel.getByRole("button", { name: "更多对话操作" }).click();
   await sidepanel.getByRole("menuitem", { name: "设置" }).click();
   await expect(sidepanel.locator(".wa-settings-sidepanel")).toBeVisible();
   await capture(sidepanel, "sidepanel-settings.png");
   await sidepanel.close();
+
+  const options = await extension.openExtensionPage("options.html");
+  await options.setViewportSize({ width: 1000, height: 900 });
+  await expectDocumentSurface(options);
+  await options.emulateMedia({ colorScheme: "dark" });
+  await expectDocumentSurface(options, { dark: true });
+  await capture(options, "options-dark.png");
+  await options.close();
 
   await extension.configureProvider(providerServer.primaryUrl);
   const configured = await extension.openExtensionPage("sidepanel.html");
@@ -42,6 +95,21 @@ test("page panel shares R11 empty state, sized icons, and compact header actions
   await page.getByRole("button", { name: "打开 Web Assist" }).click();
   const panel = page.locator(".wa-page-panel");
   await expect(panel).toBeVisible();
+  const contentStyles = await page.evaluate(() => {
+    const host = document.querySelector<HTMLElement>("[data-web-assist-root]");
+    const styles = [...(host?.shadowRoot?.querySelectorAll("style") ?? [])]
+      .map((style) => style.textContent ?? "")
+      .join("\n");
+    const mount = host?.shadowRoot?.querySelector<HTMLElement>(".wa-page-root");
+    return {
+      token: mount ? getComputedStyle(mount).getPropertyValue("--wa-accent").trim() : "",
+      hasSharedComponentRules: styles.includes(".wa-chat-shell"),
+      hasButtonReset: styles.includes("appearance:none") || styles.includes("appearance: none"),
+    };
+  });
+  expect(contentStyles.token).not.toBe("");
+  expect(contentStyles.hasSharedComponentRules).toBe(true);
+  expect(contentStyles.hasButtonReset).toBe(true);
   const template = panel.locator(".wa-r9-template-list > button").first();
   await expect(template).toBeVisible();
   await expect(template).toHaveCSS("display", "flex");
@@ -94,10 +162,15 @@ test("page panel shares R11 empty state, sized icons, and compact header actions
   await capture(page, "page-header-320.png");
   const moreButton = header.getByRole("button", { name: "更多对话操作" });
   await moreButton.hover();
-  const duplicateTooltip = await moreButton.evaluate((button) =>
-    getComputedStyle(button, "::after").content,
-  );
-  expect(duplicateTooltip).toBe("none");
+  const tooltip = await moreButton.evaluate((button) => ({
+    content: getComputedStyle(button, "::after").content,
+    nativeTitle: button.getAttribute("title"),
+  }));
+  expect(tooltip.content).toContain("更多对话操作");
+  expect(tooltip.nativeTitle).toBeNull();
+  await expect
+    .poll(() => moreButton.evaluate((button) => getComputedStyle(button, "::after").opacity))
+    .toBe("1");
   await capture(page, "page-header-hover-320.png");
 
   await moreButton.click();

@@ -102,14 +102,10 @@ describe("execution trace height transition (WA-065)", () => {
   });
 });
 
-describe("narrow container action menu folding (WA-051)", () => {
-  it("folds header icons into more menu when container is 420px or less", () => {
-    expect(tokens).toMatch(
-      /@container\s*\(max-width:\s*420px\)\s*\{[\s\S]*?\.wa-header-action-menu > \.wa-more-button\s*\{[^}]*display:\s*inline-grid/u,
-    );
-    expect(tokens).toMatch(
-      /@container\s*\(max-width:\s*420px\)\s*\{[\s\S]*?\.wa-header-action-menu > \.wa-action-inline\s*\{[^}]*display:\s*none/u,
-    );
+describe("header action menu styles", () => {
+  it("does not retain the removed inline action branch", () => {
+    expect(tokens).not.toContain(".wa-header-action-menu");
+    expect(tokens).not.toContain(".wa-action-inline");
   });
 });
 

@@ -21,5 +21,8 @@ describe("shared extension surface styles", () => {
     expect(shared).toContain('@import "./surfaces.css";');
     expect(shared).toContain('@import "./r11-chat.css";');
     expect(read("src/styles/surfaces.css")).toContain('@import "./tokens.css";');
+    for (const entry of ["entrypoints/sidepanel/main.tsx", "entrypoints/options/main.tsx"]) {
+      expect(read(entry), entry).toContain('"../../src/styles/shared.css"');
+    }
   });
 });
