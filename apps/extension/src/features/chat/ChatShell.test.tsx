@@ -2328,7 +2328,9 @@ describe("ChatShell", () => {
       />,
     );
 
-    await user.click(screen.getByRole("button", { name: "压缩上下文" }));
+    await user.click(screen.getByRole("button", { name: "更多对话操作" }));
+    await user.click(screen.getByRole("menuitem", { name: "更多操作" }));
+    await user.click(screen.getByRole("menuitem", { name: "压缩上下文" }));
 
     expect(onCompact).toHaveBeenCalledOnce();
   });
@@ -2595,7 +2597,8 @@ describe("ChatShell", () => {
     await user.click(screen.getByRole("button", { name: "工作台" }));
     await user.click(screen.getByRole("menuitem", { name: "切换到 表单填写" }));
     await user.click(screen.getByRole("button", { name: "新建会话" }));
-    await user.click(screen.getByRole("button", { name: "打开设置" }));
+    await user.click(screen.getByRole("button", { name: "更多对话操作" }));
+    await user.click(screen.getByRole("menuitem", { name: "打开设置" }));
     await user.click(screen.getByRole("button", { name: "关闭 Web Assist" }));
 
     await user.click(screen.getByRole("button", { name: "工作台" }));
@@ -2693,7 +2696,8 @@ describe("ChatShell", () => {
     await user.click(screen.getByRole("button", { name: "工作台" }));
     expect(screen.getByRole("dialog", { name: "工作台" })).toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole("button", { name: "打开设置" }));
+    await user.click(screen.getByRole("button", { name: "更多对话操作" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "打开设置" }));
 
     expect(onOpenSettings).toHaveBeenCalledOnce();
     expect(screen.queryByRole("dialog", { name: "工作台" })).not.toBeInTheDocument();
@@ -3511,7 +3515,8 @@ describe("ChatShell", () => {
   });
 
   describe("WP8-B accessibility: accessible names and Esc handling", () => {
-    it("exposes accessible names for all header actions", () => {
+    it("exposes accessible names for all header and overflow actions", async () => {
+      const user = userEvent.setup();
       render(
         <DraftChatShell
           messages={[]}
@@ -3533,18 +3538,21 @@ describe("ChatShell", () => {
 
       expect(screen.getByRole("button", { name: "拖动调整面板高度" })).toBeInTheDocument();
       expect(screen.getByRole("button", { name: "新建会话" })).toBeInTheDocument();
-      expect(screen.getByRole("button", { name: "停靠面板" })).toBeInTheDocument();
-      expect(screen.getByRole("button", { name: "导出会话为 Markdown" })).toBeInTheDocument();
-      expect(screen.getByRole("button", { name: "导出会话为 JSON" })).toBeInTheDocument();
-      expect(screen.getByRole("button", { name: "打开文件工作区" })).toBeInTheDocument();
-      expect(screen.getByRole("button", { name: "压缩上下文" })).toBeInTheDocument();
       // R8 #15: 菜单里的「切换到迷你助手」已删除，页头的「最小化为迷你条」是唯一入口。
       expect(screen.queryByRole("button", { name: "切换到迷你助手" })).not.toBeInTheDocument();
       expect(screen.getByRole("button", { name: "最小化为迷你条" })).toBeInTheDocument();
-      expect(screen.getByRole("button", { name: "打开设置" })).toBeInTheDocument();
       expect(screen.getByRole("button", { name: "最大化对话面板" })).toBeInTheDocument();
       expect(screen.getByRole("button", { name: "关闭 Web Assist" })).toBeInTheDocument();
       expect(screen.getByRole("button", { name: "清除选中上下文" })).toBeInTheDocument();
+
+      await user.click(screen.getByRole("button", { name: "更多对话操作" }));
+      expect(screen.getByRole("menuitem", { name: "停靠面板" })).toBeInTheDocument();
+      expect(screen.getByRole("menuitem", { name: "打开设置" })).toBeInTheDocument();
+      await user.click(screen.getByRole("menuitem", { name: "更多操作" }));
+      expect(screen.getByRole("menuitem", { name: "导出会话为 Markdown" })).toBeInTheDocument();
+      expect(screen.getByRole("menuitem", { name: "导出会话为 JSON" })).toBeInTheDocument();
+      expect(screen.getByRole("menuitem", { name: "打开文件工作区" })).toBeInTheDocument();
+      expect(screen.getByRole("menuitem", { name: "压缩上下文" })).toBeInTheDocument();
     });
 
     it("closes the panel on Escape when input is empty or element inside panel is focused", () => {

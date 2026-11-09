@@ -156,8 +156,8 @@ describe("R9 sidepanel narrow geometry (source CSS, real Chromium)", () => {
   it("keeps the configured quick-start empty state left aligned", async () => {
     const page = await browser.newPage({ viewport: { width: 360, height: 820 } });
     try {
-      await page.setContent(`<html><head><style>${css()}</style></head><body style="margin:0">
-        <main class="wa-root wa-extension-shell is-chat" style="width:100vw;height:820px">
+      await page.setContent(`<html><head><style>${sidepanelCss()}</style></head><body style="margin:0">
+        <main class="wa-root wa-extension-shell is-chat wa-chat-shell" style="width:100vw;height:820px">
           <div class="wa-message-scroll" style="height:100%">
             <div class="wa-conversation-empty-state"><strong>有什么可以帮你？</strong>
               <div class="wa-r9-template-heading"><span>快速开始</span></div>

@@ -71,6 +71,15 @@
   --wa-font-md: 14px;
   --wa-font-lg: 16px;
   --wa-font-xl: 1.3125rem;
+  --wa-font-greeting: var(--wa-font-xl);
+  --wa-space-6: 6px;
+  --wa-space-10: 10px;
+  --wa-space-20: 20px;
+  --wa-2xl: 32px;
+  --wa-empty-state-top-space: calc(var(--wa-2xl) * 3);
+  --wa-size-send: 36px;
+  --wa-size-tool: 28px;
+  --wa-favicon-radius: 3px;
   --wa-xs: 0.25rem;
   --wa-sm: 0.5rem;
   --wa-md: 0.75rem;
@@ -6238,29 +6247,6 @@ button[aria-busy="true"]:not([data-busy-cancellable]):not([data-busy-label])::af
   font-size: var(--wa-font-2xs);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
-}
-
-/* Instant, readable labels for icon-only header buttons (native title is slow). */
-.wa-chat-header button[aria-label] {
-  position: relative;
-}
-.wa-chat-header button[aria-label]:hover::after,
-.wa-chat-header button[aria-label]:focus-visible::after {
-  content: attr(aria-label);
-  position: absolute;
-  z-index: var(--wa-z-overlay);
-  top: calc(100% + 4px);
-  right: 0;
-  padding: 3px var(--wa-sm);
-  border-radius: var(--wa-radius-xs);
-  color: #fff;
-  background: rgb(20 22 30 / 88%);
-  font-size: var(--wa-font-2xs);
-  font-weight: 500;
-  line-height: 1.4;
-  white-space: nowrap;
-  pointer-events: none;
-  animation: wa-panel-enter 120ms var(--wa-ease-out) 250ms both;
 }
 
 /* Review 1.6: the 工作台 (≡) trigger shows it is open, and its popover stacks above the transcript. */
