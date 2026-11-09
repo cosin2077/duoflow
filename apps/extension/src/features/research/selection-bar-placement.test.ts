@@ -21,7 +21,7 @@ describe("selection toolbar placement", () => {
 
     expect(fit.placement).toBe("top");
     expect(fit.x).toBe(300);
-    expect(bottomEdge(fit, bar.height)).toBe(200);
+    expect(bottomEdge(fit, bar.height)).toBe(208 - SELECTION_BAR_EDGE_GAP);
   });
 
   it("flips above the selection when the bottom placement would overflow", () => {
@@ -30,11 +30,11 @@ describe("selection toolbar placement", () => {
     const fit = fitSelectionBar({ x: 200, y: 768, placement: "bottom" }, selection, viewport, bar);
 
     expect(fit.placement).toBe("top");
-    // At least 8px below the bar's bottom edge, and above the selection.
+    // At least 12px below the bar's bottom edge, and above the selection.
     expect(bottomEdge(fit, bar.height)).toBeLessThanOrEqual(selection.top - SELECTION_BAR_EDGE_GAP);
   });
 
-  it("never leaves less than 8px to the viewport bottom", () => {
+  it("never leaves less than 12px to the viewport bottom", () => {
     for (const placement of ["top", "bottom"] as const) {
       const fit = fitSelectionBar(
         { x: 10, y: 795, placement },
@@ -67,7 +67,7 @@ describe("selection toolbar placement", () => {
   });
 
   it("stays inside the viewport when neither side can fit", () => {
-    // Tiny viewport: no room above or below, so both edges must still be within 8px.
+    // Tiny viewport: no room above or below, so both edges must still be within 12px.
     const small = { width: 400, height: 120 };
     const fit = fitSelectionBar(
       { x: 100, y: 60, placement: "bottom" },

@@ -149,7 +149,7 @@ import { chromeTrajectorySource, type TrajectorySource } from "../features/traje
 import { type PageUiState, pageUiStateFor } from "../platform/ui/page-ui-state";
 import { preferredScrollBehavior } from "../platform/ui/reduced-motion";
 import { deepActiveElement, lockDocumentScroll } from "../platform/ui/ui-root";
-import styles from "../styles/tokens.css?inline";
+import styles from "../styles/shared.css?inline";
 
 const serverSpeech = {
   async speak(text: string, options: { voice?: string; rate?: number }) {

@@ -71,6 +71,14 @@
   --wa-font-md: 14px;
   --wa-font-lg: 16px;
   --wa-font-xl: 1.3125rem;
+  --wa-space-6: 6px;
+  --wa-space-10: 10px;
+  --wa-space-20: 20px;
+  --wa-2xl: 32px;
+  --wa-empty-state-top-space: calc(var(--wa-2xl) * 3);
+  --wa-size-send: 36px;
+  --wa-size-tool: 28px;
+  --wa-favicon-radius: 3px;
   --wa-xs: 0.25rem;
   --wa-sm: 0.5rem;
   --wa-md: 0.75rem;
@@ -5658,22 +5666,6 @@ mark.wa-research-text.is-pending {
   }
 }
 
-.wa-action-inline {
-  display: flex;
-  gap: 0.125rem;
-}
-.wa-header-action-menu > .wa-more-button {
-  display: none;
-}
-@container (max-width: 420px) {
-  .wa-header-action-menu > .wa-more-button {
-    display: inline-grid;
-  }
-  .wa-header-action-menu > .wa-action-inline {
-    display: none;
-  }
-}
-
 .wa-chat-identity {
   flex: 1;
 }
@@ -6240,7 +6232,7 @@ button[aria-busy="true"]:not([data-busy-cancellable]):not([data-busy-label])::af
   overflow-wrap: anywhere;
 }
 
-/* Instant, readable labels for icon-only header buttons (native title is slow). */
+/* Instant header labels use the accessible name and avoid duplicate native title bubbles. */
 .wa-chat-header button[aria-label] {
   position: relative;
 }
@@ -6260,7 +6252,7 @@ button[aria-busy="true"]:not([data-busy-cancellable]):not([data-busy-label])::af
   line-height: 1.4;
   white-space: nowrap;
   pointer-events: none;
-  animation: wa-panel-enter 120ms var(--wa-ease-out) 250ms both;
+  animation: wa-panel-enter 120ms var(--wa-ease-out) 120ms both;
 }
 
 /* Review 1.6: the 工作台 (≡) trigger shows it is open, and its popover stacks above the transcript. */
