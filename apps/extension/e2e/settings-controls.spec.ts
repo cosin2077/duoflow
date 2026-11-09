@@ -109,7 +109,7 @@ test("saves global settings from real controls and reveals AnySearch without a d
     )
     .toBe("fixture-search-key");
   await options.getByRole("button", { name: "显示 搜索 API Key" }).click();
-  await expect(key).toHaveAttribute("type", "text");
+  await expect(key).not.toHaveClass(/wa-secret-textarea-masked/);
   await expect(key).toHaveValue("fixture-search-key");
   await options.getByRole("button", { name: "隐藏 搜索 API Key" }).click();
   await expect(options.getByRole("button", { name: "清除 搜索 API Key" })).toHaveCount(0);

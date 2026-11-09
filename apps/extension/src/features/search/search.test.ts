@@ -1,7 +1,12 @@
 import { describe, expect, it, vi } from "vitest";
 
 import { WEB_ASSIST_VERSION } from "../../version";
-import { AnySearchProvider, DynamicAnySearchProvider } from "./anysearch";
+import {
+  AnySearchProvider,
+  DynamicAnySearchProvider,
+  describeAnySearchFailure,
+  parseAnySearchKeys,
+} from "./anysearch";
 import { HttpMcpConnector } from "./http-mcp";
 
 function mcpText(text: string): Response {
@@ -13,6 +18,15 @@ function mcpText(text: string): Response {
 }
 
 describe("AnySearchProvider", () => {
+  it("parses comma, Chinese comma, semicolon, and newline separated keys", () => {
+    expect(parseAnySearchKeys(" first ,second， second; ;third\r\nfourth\n")).toEqual({
+      keys: ["first", "second", "third", "fourth"],
+      emptyCount: 2,
+      duplicateCount: 1,
+    });
+    expect(parseAnySearchKeys(" \n ")).toEqual({ keys: [], emptyCount: 0, duplicateCount: 0 });
+  });
+
   it("accepts the news vertical declared by the latest web-assist tool contract", async () => {
     const fetch = vi.fn<typeof globalThis.fetch>(async () => mcpText("ok"));
     const provider = new AnySearchProvider({ fetch });
@@ -101,6 +115,58 @@ describe("AnySearchProvider", () => {
     ).toEqual(["Bearer first-secret", "Bearer second-secret", "Bearer third-secret"]);
   });
 
+  it("continues to the next key after a network failure and reports the final key index", async () => {
+    const fetch = vi
+      .fn<typeof globalThis.fetch>()
+      .mockRejectedValueOnce(new TypeError("offline"))
+      .mockResolvedValueOnce(new Response("unauthorized", { status: 401 }));
+    const provider = new AnySearchProvider({ apiKey: "first, second", fetch });
+    const error = await provider
+      .search({ query: "Chrome extension" }, new AbortController().signal)
+      .catch((cause: unknown) => cause);
+
+    expect(fetch).toHaveBeenCalledTimes(2);
+    expect(error).toMatchObject({
+      details: {
+        failureKind: "all-keys-failed",
+        lastFailure: "invalid-key",
+        keyIndex: 2,
+        keyCount: 2,
+      },
+    });
+    expect(describeAnySearchFailure(error)).toBe("全部 2 个 Key 均失败；第 2 个 Key：Key 无效");
+  });
+
+  it("reports the specific failure for a single invalid or rate-limited key", async () => {
+    for (const [status, expected] of [
+      [403, "第 1 个 Key：Key 无效"],
+      [429, "第 1 个 Key：已限流"],
+    ] as const) {
+      const provider = new AnySearchProvider({
+        apiKey: "one-key",
+        fetch: vi.fn<typeof globalThis.fetch>(async () => new Response("failed", { status })),
+      });
+      const error = await provider
+        .search({ query: "Chrome extension" }, new AbortController().signal)
+        .catch((cause: unknown) => cause);
+      expect(describeAnySearchFailure(error)).toBe(expected);
+    }
+  });
+
+  it("reports network failures with the failing key index", async () => {
+    const provider = new AnySearchProvider({
+      apiKey: "first-key",
+      fetch: vi.fn<typeof globalThis.fetch>(async () => {
+        throw new TypeError("offline");
+      }),
+    });
+    const error = await provider
+      .search({ query: "Chrome extension" }, new AbortController().signal)
+      .catch((cause: unknown) => cause);
+
+    expect(describeAnySearchFailure(error)).toBe("第 1 个 Key：网络请求失败");
+  });
+
   it("rotates configured API keys for authenticated MCP extraction", async () => {
     const fetch = vi
       .fn<typeof globalThis.fetch>()
@@ -132,7 +198,11 @@ describe("AnySearchProvider", () => {
       .search({ query: "Chrome extension" }, new AbortController().signal)
       .catch((cause: unknown) => cause);
 
-    expect(error).toMatchObject({ code: "PROVIDER_ERROR" });
+    expect(error).toMatchObject({
+      code: "PROVIDER_ERROR",
+      retryable: true,
+      details: { keyIndex: 1, keyCount: 2, failureKind: "provider-error", httpStatus: 500 },
+    });
     expect(fetch).toHaveBeenCalledOnce();
     expect(JSON.stringify(error)).not.toContain("first-secret");
     expect(JSON.stringify(error)).not.toContain("second-secret");

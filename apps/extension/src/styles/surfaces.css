@@ -4027,9 +4027,16 @@ input:focus-visible,
   margin: var(--wa-md) 0;
   padding: var(--wa-md) var(--wa-md) var(--wa-md);
 }
-.wa-provider-form .wa-field.wa-search-settings > :is(input, .wa-secret-input, small) {
+.wa-provider-form
+  .wa-field.wa-search-settings
+  > :is(input, .wa-secret-input, .wa-secret-textarea, small) {
   grid-column: 1;
   grid-row: auto;
+}
+.wa-search-key-feedback {
+  color: var(--wa-ink-faint);
+  font-size: var(--wa-font-xs);
+  line-height: 1.45;
 }
 .wa-provider-form .wa-field.wa-search-settings input[type="radio"] {
   all: revert;
