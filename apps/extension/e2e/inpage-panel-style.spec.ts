@@ -134,6 +134,26 @@ test("page panel shares R11 empty state, sized icons, and compact header actions
   await expect(expectNoDuplicateInstantTooltips(page)).rejects.toThrow();
   await historyClose.evaluate((button) => button.removeAttribute("title"));
   await expectNoDuplicateInstantTooltips(page);
+
+  await history.getByRole("tab", { name: "任务" }).click();
+  const taskPanel = history.getByRole("tabpanel", { name: "任务" });
+  await expect(taskPanel).toBeVisible();
+  await expectNoDuplicateInstantTooltips(page);
+  for (const button of await taskPanel.locator("button.wa-task-action").all()) {
+    await expect(button).toHaveAttribute("data-tip");
+    await expect(button).not.toHaveAttribute("title");
+  }
+
+  await history.getByRole("tab", { name: "会话" }).click();
+  const conversationActions = history.locator(".wa-conversation-list .wa-conversation-action");
+  if ((await conversationActions.count()) > 0) {
+    await conversationActions.first().click();
+    await history.getByRole("menuitem", { name: /^重命名/u }).click();
+    const saveName = history.getByRole("button", { name: "保存会话名称" });
+    await expect(saveName).toHaveAttribute("data-tip", "保存会话名称");
+    await expect(saveName).not.toHaveAttribute("title");
+    await expectNoDuplicateInstantTooltips(page);
+  }
   await historyClose.click();
 
   const contentStyles = await page.evaluate(() => {

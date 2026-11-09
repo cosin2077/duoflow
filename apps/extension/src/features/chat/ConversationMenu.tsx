@@ -717,7 +717,11 @@ export function ConversationMenu({
                                 value={renameDraft}
                                 onChange={(event) => setRenameDraft(event.target.value)}
                               />
-                              <button type="submit" aria-label="保存会话名称" title="保存会话名称">
+                              <button
+                                type="submit"
+                                aria-label="保存会话名称"
+                                data-tip="保存会话名称"
+                              >
                                 <Check aria-hidden="true" size={14} />
                               </button>
                             </form>
@@ -960,7 +964,7 @@ export function ConversationMenu({
                                 type="button"
                                 className="wa-task-action"
                                 aria-label={`继续任务：${conversation.title}`}
-                                title="继续任务"
+                                data-tip="继续任务"
                                 onClick={() => onResolveRecovery?.(conversation.runId, "resume")}
                               >
                                 <RotateCcw aria-hidden="true" size={13} />
@@ -969,7 +973,7 @@ export function ConversationMenu({
                                 type="button"
                                 className="wa-task-action"
                                 aria-label={`放弃任务：${conversation.title}`}
-                                title="放弃任务"
+                                data-tip="放弃任务"
                                 onClick={() => onResolveRecovery?.(conversation.runId, "discard")}
                               >
                                 <Trash2 aria-hidden="true" size={13} />
@@ -986,7 +990,7 @@ export function ConversationMenu({
                             type="button"
                             className="wa-task-action"
                             aria-label={`打开会话：${conversation.title}`}
-                            title="打开会话"
+                            data-tip="打开会话"
                             onClick={() => {
                               onSelect?.(conversation.runId);
                               setOpen(false);
@@ -1001,7 +1005,7 @@ export function ConversationMenu({
                                   type="button"
                                   className="wa-task-action"
                                   aria-label={`重试任务：${conversation.title}`}
-                                  title="重试任务"
+                                  data-tip="重试任务"
                                   onClick={() => {
                                     if (taskError.retry.kind !== "rerun") return;
                                     onRetryTask(conversation.runId, taskError.retry.messageId);
@@ -1014,7 +1018,7 @@ export function ConversationMenu({
                                   type="button"
                                   className="wa-task-action"
                                   aria-label={`重试保存：${conversation.title}`}
-                                  title="重试保存"
+                                  data-tip="重试保存"
                                   onClick={() => onRetrySave(conversation.runId)}
                                 >
                                   <RotateCcw aria-hidden="true" size={13} />
@@ -1025,7 +1029,7 @@ export function ConversationMenu({
                                   type="button"
                                   className="wa-task-action"
                                   aria-label={`清除错误：${conversation.title}`}
-                                  title="清除错误"
+                                  data-tip="清除错误"
                                   onClick={() => onDismissTaskError(conversation.runId)}
                                 >
                                   <X aria-hidden="true" size={13} />
@@ -1037,7 +1041,7 @@ export function ConversationMenu({
                               type="button"
                               className="wa-task-action"
                               aria-label={`停止任务：${conversation.title}`}
-                              title="停止任务"
+                              data-tip="停止任务"
                               onClick={() => onStop(conversation.runId)}
                             >
                               <Square aria-hidden="true" size={12} fill="currentColor" />
@@ -1047,7 +1051,7 @@ export function ConversationMenu({
                               type="button"
                               className="wa-task-action"
                               aria-label={`运行队首消息：${conversation.title}`}
-                              title="运行队首消息"
+                              data-tip="运行队首消息"
                               onClick={() => onRunQueued(conversation.runId)}
                             >
                               <Play aria-hidden="true" size={13} />
@@ -1080,7 +1084,7 @@ export function ConversationMenu({
                             type="button"
                             className="wa-task-action"
                             aria-label={`停用定时任务：${title}`}
-                            title="停用定时任务"
+                            data-tip="停用定时任务"
                             onClick={() => onDisableRuntimeTask?.(task.id)}
                           >
                             <X aria-hidden="true" size={13} />
