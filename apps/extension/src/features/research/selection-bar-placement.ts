@@ -6,6 +6,7 @@
  * 后它不受宿主层叠上下文约束，也就必须自己保证不越出视口。
  */
 export const SELECTION_BAR_EDGE_GAP = 12;
+export const SELECTION_BAR_SELECTION_GAP = 8;
 
 export interface SelectionBarFit {
   x: number;
@@ -23,11 +24,12 @@ export interface SelectionBarFit {
  */
 export function fitSelectionBar(
   preferred: { x: number; y: number; placement: "top" | "bottom" },
-  selection: { left: number; top: number; bottom: number; width: number },
+  selection: { left: number; top: number; bottom: number; width: number; lineHeight?: number },
   viewport: { width: number; height: number },
   bar: { width: number; height: number },
 ): SelectionBarFit {
   const gap = SELECTION_BAR_EDGE_GAP;
+  const selectionGap = SELECTION_BAR_SELECTION_GAP;
   const height = Math.max(0, bar.height);
   const maxX = Math.max(gap, viewport.width - bar.width - gap);
   const x = Math.min(Math.max(preferred.x, gap), maxX);
@@ -40,19 +42,21 @@ export function fitSelectionBar(
 
   const above: SelectionBarFit = {
     x,
-    y: clampTopY(selection.top - gap),
+    y: clampTopY(selection.top - selectionGap),
     placement: "top",
   };
   const below: SelectionBarFit = {
     x,
-    y: clampBottomY(selection.bottom + gap),
+    y: clampBottomY(selection.bottom + (selection.lineHeight ?? 0) + selectionGap),
     placement: "bottom",
   };
 
   const fitsAbove =
-    selection.top - gap - height >= gap && selection.top - gap <= viewport.height - gap;
+    selection.top - selectionGap - height >= gap &&
+    selection.top - selectionGap <= viewport.height - gap;
   const fitsBelow =
-    selection.bottom + gap >= gap && selection.bottom + gap + height <= viewport.height - gap;
+    selection.bottom + (selection.lineHeight ?? 0) + selectionGap >= gap &&
+    selection.bottom + (selection.lineHeight ?? 0) + selectionGap + height <= viewport.height - gap;
 
   if (preferred.placement === "top" && fitsAbove) return above;
   if (fitsBelow) return below;

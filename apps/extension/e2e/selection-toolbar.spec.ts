@@ -1,5 +1,14 @@
+import { mkdir } from "node:fs/promises";
+import { resolve } from "node:path";
 import { expect, test } from "./fixtures/extension";
 import { regionAcceptanceBackend, reserveRegionAcceptanceRunner } from "./fixtures/region-runner";
+
+const reviewRoot = resolve(process.cwd(), "../../docs/reviews/fix-polish-a");
+
+async function captureReviewScreenshot(page: import("@playwright/test").Page, name: string) {
+  await mkdir(reviewRoot, { recursive: true });
+  await page.screenshot({ path: resolve(reviewRoot, name), fullPage: false });
+}
 
 async function selectText(page: import("@playwright/test").Page, selector: string): Promise<void> {
   await page.getByRole("button", { name: "打开 Web Assist" }).waitFor();
@@ -27,7 +36,7 @@ test.beforeEach(async ({ extension, providerServer }) => {
 test("selection toolbar stays above a host overlay and inside a narrow viewport", async ({
   extension,
   providerServer,
-}, testInfo) => {
+}) => {
   expect(process.env.WEB_ASSIST_E2E_EXTENSION_PATH).toMatch(/chrome-mv3-dev$/u);
   const page = extension.page;
   await page.route("**/selection-toolbar-fixture", (route) =>
@@ -65,7 +74,7 @@ test("selection toolbar stays above a host overlay and inside a narrow viewport"
   expect(bounds.x + bounds.width).toBeLessThanOrEqual(352);
   expect(bounds.y).toBeGreaterThanOrEqual(8);
   expect(bounds.y + bounds.height).toBeLessThanOrEqual(692);
-  await page.screenshot({ path: testInfo.outputPath("selection-toolbar-top-layer.png") });
+  await captureReviewScreenshot(page, "selection-toolbar-top-layer.png");
 
   await toolbar.getByRole("button", { name: "高亮", exact: true }).click();
   await expect(page.locator("mark[data-web-assist-annotation-v3]")).toBeVisible();
@@ -75,7 +84,7 @@ test("selection toolbar stays above a host overlay and inside a narrow viewport"
 test("selection toolbar follows a selected range while the document scrolls", async ({
   extension,
   providerServer,
-}, testInfo) => {
+}) => {
   expect(process.env.WEB_ASSIST_E2E_EXTENSION_PATH).toMatch(/chrome-mv3-dev$/u);
   const page = extension.page;
   await page.route("**/selection-scroll-fixture", (route) =>
@@ -110,5 +119,94 @@ test("selection toolbar follows a selected range while the document scrolls", as
   if (!moved || selectionTop === undefined)
     throw new Error("Scrolled selection geometry is missing");
   expect(moved.y + moved.height).toBeLessThanOrEqual(selectionTop);
-  await page.screenshot({ path: testInfo.outputPath("selection-toolbar-after-scroll.png") });
+  await captureReviewScreenshot(page, "selection-toolbar-after-scroll.png");
+});
+
+test("places the toolbar above the selection by default without covering adjacent text", async ({
+  extension,
+  providerServer,
+}) => {
+  const page = extension.page;
+  await page.route("**/selection-above-fixture", (route) =>
+    route.fulfill({
+      contentType: "text/html",
+      body: `<!doctype html>
+        <style>
+          body { margin: 0; font: 16px/24px sans-serif; }
+          #selected, #next { position: absolute; left: 24px; height: 24px; white-space: nowrap; }
+          #selected { top: 320px; }
+          #next { top: 344px; }
+        </style>
+        <div id="selected">Select this text above the toolbar</div>
+        <div id="next">Adjacent text line remains unobscured</div>`,
+    }),
+  );
+  await page.setViewportSize({ width: 800, height: 700 });
+  await page.goto(`${providerServer.primaryUrl}/selection-above-fixture`);
+  await selectText(page, "#selected");
+  const toolbar = page.locator(".wa-sel-bar");
+  await expect(toolbar).toBeVisible();
+  const selectedText = await page.evaluate(() => window.getSelection()?.toString());
+  if (!selectedText) throw new Error("The fixture text was not selected");
+  await expect(toolbar).toHaveAttribute("aria-label", `选中文本：${selectedText.slice(0, 80)}`);
+  const adjacent = await page.evaluate(() => {
+    const selection = window.getSelection()?.getRangeAt(0)?.getBoundingClientRect();
+    const next = document.querySelector<HTMLElement>("#next")?.getBoundingClientRect();
+    if (!selection || !next) throw new Error("Selection placement geometry is missing");
+    return { selection, next };
+  });
+  const bar = await toolbar.boundingBox();
+  if (!bar) throw new Error("Selection toolbar has no browser geometry");
+  expect(bar.y + bar.height).toBeLessThanOrEqual(adjacent.selection.top - 8);
+  expect(bar.y + bar.height).toBeLessThanOrEqual(adjacent.next.top);
+  await captureReviewScreenshot(page, "selection-toolbar-above.png");
+});
+
+test("flips below only when needed and leaves the selected row's next line clear", async ({
+  extension,
+  providerServer,
+}) => {
+  const page = extension.page;
+  await page.route("**/selection-below-fixture", (route) =>
+    route.fulfill({
+      contentType: "text/html",
+      body: `<!doctype html>
+        <style>
+          body { margin: 0; font: 16px/24px sans-serif; }
+          #selected, #next { position: absolute; left: 24px; height: 24px; white-space: nowrap; }
+          #selected { top: 8px; }
+          #next { top: 32px; }
+        </style>
+        <div id="selected">Select this text near the top edge</div>
+        <div id="next">Adjacent text line remains unobscured</div>`,
+    }),
+  );
+  await page.setViewportSize({ width: 800, height: 700 });
+  await page.goto(`${providerServer.primaryUrl}/selection-below-fixture`);
+  await selectText(page, "#selected");
+  const toolbar = page.locator(".wa-sel-bar");
+  await expect(toolbar).toBeVisible();
+  await expect(toolbar).toHaveAttribute(
+    "aria-label",
+    "选中文本：Select this text near the top edge",
+  );
+  const geometry = await page.evaluate(() => {
+    const selection = window.getSelection()?.getRangeAt(0)?.getBoundingClientRect();
+    const selected = document.querySelector<HTMLElement>("#selected");
+    const next = document.querySelector<HTMLElement>("#next")?.getBoundingClientRect();
+    if (!selection || !selected || !next)
+      throw new Error("Selection placement geometry is missing");
+    return {
+      selection,
+      next,
+      lineHeight: Number.parseFloat(getComputedStyle(selected).lineHeight),
+      viewportHeight: innerHeight,
+    };
+  });
+  const bar = await toolbar.boundingBox();
+  if (!bar) throw new Error("Selection toolbar has no browser geometry");
+  expect(bar.y).toBeGreaterThanOrEqual(geometry.selection.bottom + geometry.lineHeight + 8);
+  expect(bar.y).toBeGreaterThanOrEqual(geometry.next.bottom);
+  expect(bar.y + bar.height).toBeLessThanOrEqual(geometry.viewportHeight - 12);
+  await captureReviewScreenshot(page, "selection-toolbar-below.png");
 });

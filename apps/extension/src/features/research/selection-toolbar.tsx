@@ -34,11 +34,38 @@ function SelectionIcon({ children }: { children: ReactNode }) {
 /** 选区的第一块可见矩形（视口坐标）；跨行选区取首行，工具条贴首行不会跑出屏幕。 */
 function visibleRangeRect(
   range: Range | undefined,
-): { left: number; top: number; bottom: number; width: number } | undefined {
+): { left: number; top: number; bottom: number; width: number; lineHeight?: number } | undefined {
   if (typeof range?.getClientRects !== "function") return undefined;
   const rect = range.getClientRects()[0] ?? range.getBoundingClientRect();
   if (!rect || (rect.width === 0 && rect.height === 0)) return undefined;
-  return { left: rect.left, top: rect.top, bottom: rect.bottom, width: rect.width };
+  const element =
+    range.commonAncestorContainer.nodeType === 1
+      ? (range.commonAncestorContainer as Element)
+      : range.commonAncestorContainer.parentElement;
+  const ownerDocument =
+    range.startContainer.ownerDocument ??
+    (range.startContainer.nodeType === 9 ? (range.startContainer as Document) : undefined);
+  const computedLineHeight =
+    element && ownerDocument?.defaultView
+      ? Number.parseFloat(ownerDocument.defaultView.getComputedStyle(element).lineHeight)
+      : Number.NaN;
+  const fontSize =
+    element && ownerDocument?.defaultView
+      ? Number.parseFloat(ownerDocument.defaultView.getComputedStyle(element).fontSize)
+      : Number.NaN;
+  const lineHeight = Number.isFinite(computedLineHeight)
+    ? computedLineHeight
+    : Number.isFinite(fontSize)
+      ? fontSize * 1.2
+      : undefined;
+  const wholeRange = range.getBoundingClientRect();
+  return {
+    left: rect.left,
+    top: rect.top,
+    bottom: Math.max(rect.bottom, wholeRange.bottom),
+    width: rect.width,
+    ...(lineHeight === undefined ? {} : { lineHeight }),
+  };
 }
 
 /** 文档当前选区；没有选区时返回 undefined（`getRangeAt(0)` 会抛 IndexSizeError）。 */

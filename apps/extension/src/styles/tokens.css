@@ -6245,8 +6245,8 @@ button[aria-busy="true"]:not([data-busy-cancellable]):not([data-busy-label])::af
   right: 0;
   padding: 3px var(--wa-sm);
   border-radius: var(--wa-radius-xs);
-  color: #fff;
-  background: rgb(20 22 30 / 88%);
+  color: var(--wa-paper);
+  background: var(--wa-ink);
   font-size: var(--wa-font-2xs);
   font-weight: 500;
   line-height: 1.4;
@@ -6413,19 +6413,19 @@ button.is-copied {
   -webkit-line-clamp: 4;
 }
 /* Instant hover labels for icon-only page toolbars (native title tooltips are slow). */
-button.is-close[data-tip] {
+button[data-tip] {
   position: relative;
 }
-button.is-close[data-tip]:hover::after,
-button.is-close[data-tip]:focus-visible::after {
+button[data-tip]:hover::after,
+button[data-tip]:focus-visible::after {
   position: absolute;
   top: calc(100% + 4px);
   left: 50%;
-  z-index: 2;
+  z-index: var(--wa-z-overlay);
   padding: 2px var(--wa-sm);
   border-radius: var(--wa-radius-xs);
-  background: rgba(17, 24, 39, 0.92);
-  color: #fff;
+  background: var(--wa-ink);
+  color: var(--wa-paper);
   content: attr(data-tip);
   font-size: var(--wa-font-2xs);
   line-height: 1.4;
@@ -6433,7 +6433,6 @@ button.is-close[data-tip]:focus-visible::after {
   transform: translateX(-50%);
   white-space: nowrap;
 }
-
 /* Shared controls: use platform semantics with Web Assist's own appearance. */
 .wa-root .wa-custom-select,
 .wa-settings-view .wa-custom-select {
