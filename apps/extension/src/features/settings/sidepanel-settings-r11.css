@@ -66,7 +66,7 @@
   }
 }
 
-/* Six equal columns at 400px; narrower panels scroll to the selected category. */
+/* Keep category labels intact; extra width fills the rail, narrow panels scroll. */
 .wa-settings-view.wa-settings-sidepanel .wa-set-body[hidden] {
   display: none;
 }
@@ -96,11 +96,11 @@
 }
 
 .wa-settings-sidepanel .wa-set-tabs button {
-  flex: 1 1 0;
+  flex: 1 0 max-content;
   height: auto;
   min-height: var(--wa-xl);
-  min-width: 0;
-  padding: var(--wa-xs) 0;
+  min-width: max-content;
+  padding: var(--wa-xs) var(--wa-sm);
   border-radius: var(--wa-radius-pill);
   color: var(--wa-ink-soft);
   font: 400 var(--wa-font-xs) / var(--wa-lg) var(--wa-font-body);
@@ -109,7 +109,7 @@
 }
 
 .wa-settings-sidepanel .wa-set-tabs button[data-category="agent"] {
-  flex: 1 1 0;
+  flex: 1 0 max-content;
   font-size: var(--wa-font-2xs);
   letter-spacing: -0.6px;
 }
@@ -198,30 +198,61 @@
   opacity: 0.45;
 }
 
-/* One row: label, optional help, control. Controls match the 32px design. */
+/* Keep labels, values and optional scope actions in stable columns. */
 .wa-settings-sidepanel .wa-provider-form .wa-set-field {
-  display: flex;
+  display: grid;
+  grid-template-columns: minmax(0, 32%) minmax(0, 1fr) max-content;
   align-items: center;
-  gap: var(--wa-sm);
+  column-gap: var(--wa-md);
+  row-gap: var(--wa-xs);
   min-height: calc(var(--wa-2xl) + var(--wa-md));
   padding: var(--wa-space-6) var(--wa-md);
+}
+.wa-settings-sidepanel .wa-provider-form .wa-set-field:not(:has(> .wa-set-field-actions)) {
+  grid-template-columns: minmax(0, 32%) minmax(0, 1fr);
 }
 
 .wa-settings-sidepanel .wa-provider-form .wa-set-field-head {
   display: flex;
-  flex: 0 0 auto;
+  grid-column: 1;
+  grid-row: 1;
+  flex-wrap: wrap;
   align-items: center;
   gap: var(--wa-xs);
   min-width: 0;
   margin: 0;
 }
 
-.wa-settings-sidepanel .wa-provider-form .wa-set-field > :is(input, .wa-secret-input) {
-  flex: 1 1 auto;
-  width: auto;
+.wa-settings-sidepanel .wa-provider-form .wa-set-field-head > label {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.wa-settings-sidepanel
+  .wa-provider-form
+  .wa-set-field
+  > :is(input, textarea, select, .wa-secret-input, .wa-secret-textarea, .wa-custom-select) {
+  grid-column: 2;
+  grid-row: 1;
+  justify-self: start;
+  flex: none;
+  width: min(var(--wa-settings-field-width, calc(var(--wa-2xl) * 6 + var(--wa-sm))), 100%);
+  max-width: 100%;
   min-width: 0;
+  margin: 0;
+}
+
+.wa-settings-sidepanel
+  .wa-provider-form
+  .wa-set-field
+  > :is(input, select, .wa-secret-input, .wa-custom-select) {
   height: var(--wa-2xl);
   min-height: var(--wa-2xl);
+  border-radius: var(--wa-radius-sm);
+}
+
+.wa-settings-sidepanel .wa-provider-form .wa-set-field > :is(textarea, .wa-secret-textarea) {
+  min-height: calc(var(--wa-2xl) * 2);
   border-radius: var(--wa-radius-sm);
 }
 
@@ -245,32 +276,80 @@
   width: auto;
 }
 
-/* R11 stacks the label, the control and its actions on one flex line. At 320px that
-   line runs out of room: label + reveal + clear leave roughly 80px for the input, so
-   even the "已配置" placeholder is clipped. Drop back to a stacked row, as the design
-   sheet does for narrow sidebars, and let the control take the full width. */
-@media (max-width: 380px) {
+.wa-settings-sidepanel .wa-provider-form .wa-set-field > .wa-set-field-actions {
+  position: static;
+  grid-column: 3;
+  grid-row: 1;
+  flex: none;
+  height: auto;
+  align-self: center;
+  justify-self: end;
+  margin: 0;
+}
+.wa-settings-sidepanel .wa-provider-form .wa-set-field > .wa-set-field-error,
+.wa-settings-sidepanel .wa-provider-form .wa-set-field > [role="alert"] {
+  grid-column: 1 / -1;
+  grid-row: 2;
+  margin: 0;
+}
+
+/* The appearance mode is a SettingsField too, but it lives outside ProviderForm. */
+.wa-settings-view.wa-settings-sidepanel .wa-set-field:has(> .wa-set-seg) {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  row-gap: var(--wa-sm);
+}
+.wa-settings-view.wa-settings-sidepanel .wa-set-field:has(> .wa-set-seg) > .wa-set-field-head {
+  grid-column: 1;
+  grid-row: 1;
+  margin: 0;
+}
+.wa-settings-view.wa-settings-sidepanel .wa-set-field:has(> .wa-set-seg) > .wa-set-seg {
+  grid-column: 1;
+  grid-row: 2;
+  justify-self: stretch;
+  width: 100%;
+  max-width: 100%;
+}
+
+/* Stack label, control and actions only when a narrow panel cannot keep a useful
+   value column beside the label. */
+@media (max-width: 520px) {
   .wa-settings-sidepanel .wa-provider-form .wa-set-field {
-    flex-wrap: wrap;
+    grid-template-columns: minmax(0, 1fr);
     align-items: flex-start;
+  }
+  .wa-settings-sidepanel .wa-provider-form .wa-set-field:not(:has(> .wa-set-field-actions)) {
+    grid-template-columns: minmax(0, 1fr);
   }
 
   .wa-settings-sidepanel .wa-provider-form .wa-set-field-head {
-    flex: 1 0 100%;
+    grid-column: 1;
+    grid-row: 1;
   }
 
-  .wa-settings-sidepanel
+  .wa-settings-view.wa-settings-sidepanel
     .wa-provider-form
     .wa-set-field
-    > :is(input, .wa-secret-input, .wa-custom-select, .wa-set-seg) {
-    flex: 1 1 100%;
+    > :is(input, textarea, select, .wa-secret-input, .wa-secret-textarea, .wa-custom-select) {
+    grid-column: 1;
+    grid-row: 2;
+    justify-self: stretch;
     width: 100%;
+    max-width: 100%;
   }
 
-  .wa-settings-sidepanel .wa-provider-form .wa-set-field-actions {
-    flex: 1 0 100%;
+  .wa-settings-sidepanel .wa-provider-form .wa-set-field > .wa-set-field-actions {
+    grid-column: 1;
+    grid-row: 3;
     justify-content: flex-end;
-    margin-inline-start: 0;
+    justify-self: end;
+  }
+
+  .wa-settings-sidepanel .wa-provider-form .wa-set-field > .wa-set-field-error,
+  .wa-settings-sidepanel .wa-provider-form .wa-set-field > [role="alert"] {
+    grid-column: 1;
+    grid-row: 4;
   }
 }
 
@@ -280,13 +359,6 @@
   height: var(--wa-2xl);
   min-height: var(--wa-2xl);
   border-radius: var(--wa-radius-sm);
-}
-
-.wa-settings-sidepanel .wa-provider-form .wa-set-field-actions {
-  position: static;
-  flex: none;
-  height: auto;
-  margin: 0;
 }
 
 .wa-settings-sidepanel .wa-set-text-btn {
@@ -507,10 +579,10 @@
   border-radius: var(--wa-radius-md);
 }
 .wa-settings-view.wa-settings-sidepanel .wa-provider-form .wa-set-field > input {
-  flex: 0 1 var(--wa-settings-field-width, calc(var(--wa-2xl) * 6 + var(--wa-sm)));
-  width: var(--wa-settings-field-width, calc(var(--wa-2xl) * 6 + var(--wa-sm)));
-  max-width: 60%;
-  margin-left: auto;
+  flex: none;
+  width: min(var(--wa-settings-field-width, calc(var(--wa-2xl) * 6 + var(--wa-sm))), 100%);
+  max-width: 100%;
+  margin: 0;
 }
 .wa-settings-view.wa-settings-sidepanel .wa-set-body .wa-set-row {
   min-height: calc(var(--wa-2xl) + var(--wa-md));
@@ -596,9 +668,17 @@
   .wa-set-field-actions:has(> .wa-site-toggle:disabled):not(:has(> button:not(.wa-site-toggle))) {
   display: none;
 }
+@media (max-width: 520px) {
+  .wa-settings-view.wa-settings-sidepanel
+    .wa-provider-form
+    .wa-set-field-actions
+    > .wa-set-text-btn {
+    margin: 0;
+  }
+}
 @media (max-width: 399px) {
   .wa-settings-sidepanel .wa-set-tabs button,
   .wa-settings-sidepanel .wa-set-tabs button[data-category="agent"] {
-    flex: 1 0 calc(var(--wa-2xl) + var(--wa-xl));
+    flex: 0 0 max-content;
   }
 }

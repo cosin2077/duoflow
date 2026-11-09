@@ -398,6 +398,36 @@ describe("ToastViewport", () => {
     second.unmount();
   });
 
+  it("keeps the progress animation offset continuous across hover pause and resume", () => {
+    vi.useFakeTimers();
+    const onDismiss = vi.fn();
+    const { container } = render(
+      <ToastViewport
+        toasts={[{ id: "continuous", kind: "success", title: "已保存" }]}
+        onDismiss={onDismiss}
+      />,
+    );
+    const stack = container.querySelector("section") as HTMLElement;
+    const progress = container.querySelector(".wa-page-toast-progress i") as HTMLElement;
+    act(() => vi.advanceTimersByTime(800));
+    const elapsed = progress.style.getPropertyValue("--wa-toast-elapsed");
+
+    fireEvent.mouseEnter(stack);
+    expect(progress.style.animationPlayState).toBe("paused");
+    act(() => vi.advanceTimersByTime(1500));
+    fireEvent.mouseLeave(stack);
+
+    expect(container.querySelector(".wa-page-toast-progress i")).toBe(progress);
+    expect(progress.style.getPropertyValue("--wa-toast-elapsed")).toBe(elapsed);
+    expect(progress.style.animationPlayState).toBe("running");
+    act(() => vi.advanceTimersByTime(2199));
+    expect(container.querySelector(".is-leaving")).toBeNull();
+    act(() => vi.advanceTimersByTime(1));
+    expect(container.querySelector(".is-leaving")).not.toBeNull();
+    act(() => vi.advanceTimersByTime(300));
+    expect(onDismiss).toHaveBeenCalledExactlyOnceWith("continuous");
+  });
+
   it("dismisses the newest toast with Escape", () => {
     vi.useFakeTimers();
     const onDismiss = vi.fn();
