@@ -93,6 +93,20 @@ describe("ActionMenu", () => {
     const item = screen.getByRole("menuitem", { name: "导出" });
     expect(item).toHaveTextContent(/^导出$/);
   });
+  it("replaces icon-only native titles with an accessible instant tooltip in instant menus", () => {
+    render(
+      <ActionMenu label="会话操作" instantTooltip>
+        <button type="button" aria-label="导出 Markdown" title="导出 Markdown">
+          <svg aria-hidden="true" />
+        </button>
+      </ActionMenu>,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "会话操作" }));
+    const item = screen.getByRole("menuitem", { name: "导出 Markdown" });
+    expect(item).not.toHaveAttribute("title");
+    expect(item).toHaveAttribute("data-tip", "导出 Markdown");
+    expect(item).not.toHaveTextContent("导出 Markdown");
+  });
   it("lets Tab and Shift+Tab leave the menu without a focus trap", () => {
     render(
       <ActionMenu label="操作">
