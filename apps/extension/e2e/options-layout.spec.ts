@@ -16,17 +16,42 @@ test("desktop options navigation, density, and narrow layouts", async ({ extensi
   );
   await expect(page.locator('[data-settings-section="status"]')).toBeVisible();
   await expect(page.locator('[data-settings-section="provider"]')).toBeHidden();
+  const checkbox = page.getByRole("checkbox", { name: "显示高级选项" });
+  const checkboxBox = await checkbox.evaluate((element) =>
+    element.getBoundingClientRect().toJSON(),
+  );
+  expect(checkboxBox.width).toBe(16);
+  expect(checkboxBox.height).toBe(16);
+  const masterTrack = page.locator(".wa-extension-master .wa-switch-track");
+  const masterTrackSize = await masterTrack.evaluate((element) => {
+    const style = getComputedStyle(element);
+    return { width: style.width, height: style.height };
+  });
+  expect(masterTrackSize).toEqual({ width: "40px", height: "24px" });
+
   await categoryNav.getByRole("button", { name: "交互" }).click();
   await expect(page.locator('[data-settings-section="appearance"]')).toBeVisible();
   await expect(page.locator('[data-settings-section="provider"]')).toBeHidden();
+  await categoryNav.getByRole("button", { name: "Agent 与安全" }).click();
+  const permissionSwitch = page.locator('.wa-switch-line input[role="switch"]').first();
+  const permissionSwitchStyle = await permissionSwitch.evaluate((element) => {
+    const style = getComputedStyle(element);
+    return { width: style.width, height: style.height };
+  });
+  expect(permissionSwitchStyle).toEqual({ width: "40px", height: "24px" });
+
   await categoryNav.getByRole("button", { name: "服务与备份" }).click();
   const nativeServices = page.locator('[data-settings-section="native-services"]');
-  const advanced = page.getByRole("checkbox", { name: "显示高级选项" });
+  const advanced = checkbox;
   await expect(nativeServices).toBeHidden();
   await advanced.check();
   await expect(nativeServices).toBeVisible();
   await advanced.uncheck();
   await expect(nativeServices).toBeHidden();
+  const disabledAction = page.locator('[data-settings-section="services"] button:disabled').first();
+  await expect(disabledAction).toBeVisible();
+  await expect(disabledAction).toHaveCSS("opacity", "0.5");
+  await expect(disabledAction).toHaveCSS("cursor", "not-allowed");
   await categoryNav.getByRole("button", { name: "交互" }).click();
 
   const beforeDensity = await card.evaluate((element) => element.getBoundingClientRect().width);
@@ -55,6 +80,7 @@ test("desktop options navigation, density, and narrow layouts", async ({ extensi
   for (const [width, height, name] of [
     [320, 900, "options-320.png"],
     [400, 900, "options-400.png"],
+    [1024, 900, "options-1024.png"],
     [1440, 1000, "options-maximized.png"],
   ] as const) {
     await page.setViewportSize({ width, height });
