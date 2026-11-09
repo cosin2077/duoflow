@@ -74,6 +74,9 @@ describe("result delivery contracts", () => {
 
   it("accepts declared file ranges through dispatcher preflight", async () => {
     const registry = registerModelProcessingTools(new ToolRegistry(), undefined);
+    expect(registry.get("llm_process")?.definition.parameters).not.toHaveProperty(
+      "properties.headers.propertyNames",
+    );
     const dispatcher = new ToolDispatcher(
       registry,
       new GrantService({

@@ -40,8 +40,9 @@ test("WP8-B accessibility: all production buttons have an accessible name", () =
     // conditional compact send mode (+1), inline trace toggle (+1), source line/
     // next-window/permission controls (+3), and real persistent task actions (+4).
     // Net +9; every added button must still pass the same naming audit above.
-    364,
-    "Expected exactly 364 buttons across src and entrypoints",
+    // The in-flight TranslationCard now exposes its named “取消翻译/释义” action (+1).
+    365,
+    "Expected exactly 365 buttons across src and entrypoints",
   );
 });
 

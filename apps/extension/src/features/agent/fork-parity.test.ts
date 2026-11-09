@@ -267,7 +267,7 @@ async function runExtensionFork(versioned: boolean) {
     {
       ...snapshot.conversation,
       messageIds: messages.map(({ id }) => id),
-      revision: snapshot.conversation.revision + 3,
+      revision: snapshot.conversation.revision + 1,
       updatedAt: snapshot.conversation.updatedAt + 3,
     },
     messages,
