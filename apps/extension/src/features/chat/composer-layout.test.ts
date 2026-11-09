@@ -12,6 +12,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 const STYLES_DIR = path.resolve(__dirname, "../../styles");
 const STYLESHEET = path.join(STYLES_DIR, "surfaces.css");
 const TOKENS = path.join(STYLES_DIR, "tokens.css");
+const SIDEPANEL_POLISH = path.join(STYLES_DIR, "sidepanel-polish.css");
 const R11_CHAT = path.join(STYLES_DIR, "r11-chat.css");
 
 /**
@@ -25,7 +26,7 @@ function loadStylesheet(): string {
 }
 
 function loadSidepanelStylesheet(): string {
-  return `${loadStylesheet()}\n${readFileSync(R11_CHAT, "utf-8")}`;
+  return `${loadStylesheet()}\n${readFileSync(SIDEPANEL_POLISH, "utf-8")}\n${readFileSync(R11_CHAT, "utf-8")}`;
 }
 
 const MARKUP = `
@@ -173,6 +174,26 @@ describe("sidepanel running composer controls (source CSS, real Chromium)", () =
 
   afterAll(async () => {
     await browser?.close();
+  });
+
+  it("loads the native sidepanel sizing tokens into the Chromium fixture", async () => {
+    if (!browser) throw new Error("chromium did not start");
+    const page = await browser.newPage({ viewport: { width: 360, height: 820 } });
+    try {
+      await page.setContent(
+        `<html><head><style>${loadSidepanelStylesheet()}</style></head><body style="margin:0">${runningSidePanelMarkup(false)}</body></html>`,
+      );
+      const tokens = await page.locator(".wa-root.wa-extension-shell").evaluate((element) => {
+        const style = getComputedStyle(element);
+        return {
+          actionSize: style.getPropertyValue("--wa-2xl").trim(),
+          sendSize: style.getPropertyValue("--wa-size-send").trim(),
+        };
+      });
+      expect(tokens).toEqual({ actionSize: "32px", sendSize: "36px" });
+    } finally {
+      await page.close();
+    }
   });
 
   for (const width of [280, 320, 360, 400]) {
