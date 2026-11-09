@@ -12,6 +12,8 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 const STYLES_DIR = path.resolve(__dirname, "../../styles");
 const STYLESHEET = path.join(STYLES_DIR, "surfaces.css");
 const TOKENS = path.join(STYLES_DIR, "tokens.css");
+const SIDEPANEL_POLISH = path.join(STYLES_DIR, "sidepanel-polish.css");
+const R11_CHAT = path.join(STYLES_DIR, "r11-chat.css");
 
 /**
  * surfaces.css starts with `@import "./tokens.css"`, which cannot resolve inside a setContent
@@ -21,6 +23,10 @@ function loadStylesheet(): string {
   const surfaces = readFileSync(STYLESHEET, "utf-8");
   const tokens = readFileSync(TOKENS, "utf-8");
   return `${tokens}\n${surfaces.replace(/@import\s+["']\.\/tokens\.css["'];?/g, "")}`;
+}
+
+function loadSidepanelStylesheet(): string {
+  return `${loadStylesheet()}\n${readFileSync(SIDEPANEL_POLISH, "utf-8")}\n${readFileSync(R11_CHAT, "utf-8")}`;
 }
 
 const MARKUP = `
@@ -34,8 +40,43 @@ const MARKUP = `
     </div>
   </form></div></div>`;
 
-/** Composer's "running, empty input" state: capsule status + stop, no steer/queue buttons. */
+/** Composer's running controls keep their slots while the draft is empty or non-empty. */
 const WIDTHS = [320, 360, 400, 480];
+
+function runningSidePanelMarkup(
+  hasText: boolean,
+  state: "running" | "locked" | "steering" = "running",
+): string {
+  const reserveMode = state !== "running";
+  const reserveSend = state === "locked";
+  const queueMode = `<div class="wa-r11-queue-mode${reserveMode ? " is-reserved" : ""}" role="radiogroup" aria-label="运行中发送方式"${reserveMode ? ' aria-hidden="true"' : ""}>
+        <button role="radio" aria-checked="true"${reserveMode ? ' tabindex="-1" disabled' : ""}>排队</button><button role="radio" aria-checked="false"${reserveMode ? ' tabindex="-1" disabled' : ""}>插话</button>
+      </div>`;
+  const sendButton = `<button class="wa-send-button${reserveSend ? " is-reserved" : ""}" aria-label="排队"${reserveSend ? ' aria-hidden="true" tabindex="-1" disabled' : hasText ? "" : " disabled"}><svg width="16" height="16"></svg></button>`;
+  return `
+  <main class="wa-root wa-extension-shell is-chat">
+    <section class="wa-chat-shell is-sidepanel">
+      <form class="wa-composer" data-task-state="running">
+        <div class="wa-composer-card">
+          <div class="wa-composer-input-wrap"><textarea id="sidepanel-box" rows="1">${hasText ? "补充一句" : ""}</textarea></div>
+          <div class="wa-composer-toolbar">
+            <fieldset class="wa-composer-actions">
+              <label class="wa-icon-button wa-attach-button"><svg width="16" height="16"></svg></label>
+              <button class="wa-deep-research-toggle"><svg width="15" height="15"></svg><span class="wa-r9-tool-label">深度调研</span></button>
+            </fieldset>
+            <div class="wa-composer-permission is-running"><div class="wa-permission-control">
+              <button class="wa-more-button"><svg width="16" height="16"></svg><span class="wa-r9-permission-label">权限</span></button>
+            </div></div>
+            <div class="wa-composer-toolbar-spacer" aria-hidden="true"></div>
+            ${queueMode}
+            <button class="wa-composer-stop" aria-label="停止任务"><span></span></button>
+            ${sendButton}
+          </div>
+        </div>
+      </form>
+    </section>
+  </main>`;
+}
 
 describe("composer narrow layout (source CSS, real Chromium)", () => {
   let browser: Browser | undefined;
@@ -119,4 +160,151 @@ describe("composer narrow layout (source CSS, real Chromium)", () => {
       }
     });
   }
+});
+
+describe("sidepanel running composer controls (source CSS, real Chromium)", () => {
+  let browser: Browser | undefined;
+
+  beforeAll(async () => {
+    browser = await chromium.launch({
+      executablePath: chromium.executablePath(),
+      args: ["--no-sandbox"],
+    });
+  });
+
+  afterAll(async () => {
+    await browser?.close();
+  });
+
+  it("loads the native sidepanel sizing tokens into the Chromium fixture", async () => {
+    if (!browser) throw new Error("chromium did not start");
+    const page = await browser.newPage({ viewport: { width: 360, height: 820 } });
+    try {
+      await page.setContent(
+        `<html><head><style>${loadSidepanelStylesheet()}</style></head><body style="margin:0">${runningSidePanelMarkup(false)}</body></html>`,
+      );
+      const tokens = await page.locator(".wa-root.wa-extension-shell").evaluate((element) => {
+        const style = getComputedStyle(element);
+        return {
+          actionSize: style.getPropertyValue("--wa-2xl").trim(),
+          sendSize: style.getPropertyValue("--wa-size-send").trim(),
+        };
+      });
+      expect(tokens).toEqual({ actionSize: "32px", sendSize: "36px" });
+    } finally {
+      await page.close();
+    }
+  });
+
+  for (const width of [280, 320, 360, 400]) {
+    it(`keeps the queue, stop, and send controls inside the sidepanel at ${width}px`, async () => {
+      if (!browser) throw new Error("chromium did not start");
+      const page = await browser.newPage({ viewport: { width, height: 820 } });
+      try {
+        await page.setContent(
+          `<html><head><style>${loadSidepanelStylesheet()}</style></head><body style="margin:0">${runningSidePanelMarkup(true)}</body></html>`,
+        );
+        const bounds = await page.evaluate(() => {
+          const pick = (selector: string) => document.querySelector(selector) as HTMLElement;
+          const box = (element: HTMLElement) => {
+            const rect = element.getBoundingClientRect();
+            return { left: rect.left, right: rect.right };
+          };
+          const toolbar = pick(".wa-composer-toolbar");
+          const card = pick(".wa-composer-card");
+          return {
+            viewportWidth: innerWidth,
+            documentWidth: document.documentElement.scrollWidth,
+            toolbarWidth: toolbar.clientWidth,
+            toolbarScrollWidth: toolbar.scrollWidth,
+            card: box(card),
+            queue: box(pick(".wa-r11-queue-mode")),
+            stop: box(pick(".wa-composer-stop")),
+            send: box(pick(".wa-send-button")),
+          };
+        });
+
+        expect(bounds.documentWidth).toBeLessThanOrEqual(bounds.viewportWidth);
+        expect(bounds.toolbarScrollWidth).toBeLessThanOrEqual(bounds.toolbarWidth + 1);
+        for (const control of [bounds.queue, bounds.stop, bounds.send]) {
+          expect(control.left).toBeGreaterThanOrEqual(bounds.card.left);
+          expect(control.right).toBeLessThanOrEqual(bounds.card.right);
+        }
+      } finally {
+        await page.close();
+      }
+    });
+  }
+
+  it("keeps the queue, stop, and send controls in fixed slots while typing", async () => {
+    if (!browser) throw new Error("chromium did not start");
+    const page = await browser.newPage({ viewport: { width: 360, height: 820 } });
+    try {
+      const controls = async (hasText: boolean) => {
+        await page.setContent(
+          `<html><head><style>${loadSidepanelStylesheet()}</style></head><body style="margin:0">${runningSidePanelMarkup(hasText)}</body></html>`,
+        );
+        return page.evaluate(() => {
+          const box = (selector: string) => {
+            const rect = document.querySelector(selector)?.getBoundingClientRect();
+            return rect ? { left: rect.left, right: rect.right } : null;
+          };
+          return {
+            queue: box(".wa-r11-queue-mode"),
+            stop: box(".wa-composer-stop"),
+            send: box(".wa-send-button"),
+            sendDisabled: (document.querySelector(".wa-send-button") as HTMLButtonElement).disabled,
+          };
+        });
+      };
+
+      const empty = await controls(false);
+      const draft = await controls(true);
+      expect(empty.sendDisabled).toBe(true);
+      expect(draft.sendDisabled).toBe(false);
+      for (const name of ["queue", "stop", "send"] as const) {
+        expect(empty[name]).not.toBeNull();
+        expect(draft[name]).not.toBeNull();
+        expect(draft[name]?.left).toBeCloseTo(empty[name]?.left ?? Number.NaN, 0);
+        expect(draft[name]?.right).toBeCloseTo(empty[name]?.right ?? Number.NaN, 0);
+      }
+    } finally {
+      await page.close();
+    }
+  });
+
+  it("keeps hidden sidepanel controls in their slots while locked or auto-steering", async () => {
+    if (!browser) throw new Error("chromium did not start");
+    const page = await browser.newPage({ viewport: { width: 360, height: 820 } });
+    try {
+      const controls = async (state: "running" | "locked" | "steering") => {
+        await page.setContent(
+          `<html><head><style>${loadSidepanelStylesheet()}</style></head><body style="margin:0">${runningSidePanelMarkup(false, state)}</body></html>`,
+        );
+        return page.evaluate(() => {
+          const box = (selector: string) => {
+            const rect = document.querySelector(selector)?.getBoundingClientRect();
+            return rect ? { left: rect.left, right: rect.right, width: rect.width } : null;
+          };
+          return {
+            queue: box(".wa-r11-queue-mode"),
+            stop: box(".wa-composer-stop"),
+            send: box(".wa-send-button"),
+          };
+        });
+      };
+
+      const running = await controls("running");
+      for (const state of ["locked", "steering"] as const) {
+        const current = await controls(state);
+        for (const name of ["queue", "stop", "send"] as const) {
+          expect(current[name]).not.toBeNull();
+          expect(current[name]?.left).toBeCloseTo(running[name]?.left ?? Number.NaN, 0);
+          expect(current[name]?.right).toBeCloseTo(running[name]?.right ?? Number.NaN, 0);
+        }
+      }
+    } finally {
+      await page.close();
+    }
+  });
 });

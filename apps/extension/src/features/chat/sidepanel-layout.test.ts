@@ -7,6 +7,7 @@ const styles = path.resolve(__dirname, "../../styles");
 const css = () =>
   readFileSync(path.join(styles, "tokens.css"), "utf8") +
   readFileSync(path.join(styles, "surfaces.css"), "utf8").replace(/@import[^;]+;/g, "");
+const sidepanelCss = () => css() + readFileSync(path.join(styles, "r11-chat.css"), "utf8");
 const button = (label: string) =>
   `<button aria-label="${label}"><svg width="15" height="15"></svg></button>`;
 // Mirrors the R9 single-row header; the live React navigation is covered by Playwright e2e.
@@ -173,6 +174,121 @@ describe("R9 sidepanel narrow geometry (source CSS, real Chromium)", () => {
       expect(alignment.text).toBe("left");
       expect(alignment.titleLeft).toBeGreaterThanOrEqual(15);
       expect(alignment.titleLeft).toBeLessThan(360 / 2 - 60);
+    } finally {
+      await page.close();
+    }
+  });
+
+  it("keeps a hovered assistant action row above the next user message", async () => {
+    const page = await browser.newPage({ viewport: { width: 360, height: 795 } });
+    try {
+      await page.setContent(`<html><head><style>${sidepanelCss()}</style></head><body style="margin:0">
+        <main class="wa-root" style="width:360px;height:795px">
+          <section class="wa-chat-shell is-sidepanel" style="display:flex;height:100%;flex-direction:column">
+            <div class="wa-message-scroll" style="height:100%">
+              <ol class="wa-message-list">
+                <li class="wa-message wa-message-assistant">
+                  <div class="wa-message-bubble"><div class="wa-message-content-inner">
+                    <p>助手的长回复包含多行内容，下面紧接着用户的新消息。</p>
+                  </div></div>
+                  <fieldset class="wa-message-actions" aria-label="消息操作">
+                    <button aria-label="复制这条消息"><svg width="14" height="14"></svg></button>
+                    <button aria-label="重新生成这条回复"><svg width="14" height="14"></svg></button>
+                    <button aria-label="从这条消息分叉"><svg width="14" height="14"></svg></button>
+                    <span class="wa-message-time">07:00:00</span>
+                  </fieldset>
+                </li>
+                <li class="wa-message wa-message-user">
+                  <div class="wa-message-bubble" data-testid="next-user-bubble">这是一条新消息</div>
+                </li>
+              </ol>
+            </div>
+          </section>
+        </main>
+      </body></html>`);
+      await page.locator(".wa-message-assistant").hover();
+      const bounds = await page.evaluate(() => {
+        const actions = document.querySelector(".wa-message-assistant .wa-message-actions");
+        const next = document.querySelector("[data-testid=next-user-bubble]");
+        if (!actions || !next) throw new Error("Missing message action or next bubble");
+        return {
+          actionPosition: getComputedStyle(actions).position,
+          actionsBottom: actions.getBoundingClientRect().bottom,
+          nextTop: next.getBoundingClientRect().top,
+        };
+      });
+      expect(bounds.actionPosition).toBe("static");
+      expect(bounds.actionsBottom).toBeLessThanOrEqual(bounds.nextTop);
+    } finally {
+      await page.close();
+    }
+  });
+
+  for (const width of [280, 320, 360, 420]) {
+    it(`keeps the expanded assistant text at the same horizontal position at ${width}px`, async () => {
+      const page = await browser.newPage({ viewport: { width, height: 600 } });
+      try {
+        const paragraphs = Array.from(
+          { length: 28 },
+          (_, index) => `<p>长回复第 ${index + 1} 行，展开全文后应沿用折叠时的左边界。</p>`,
+        ).join("");
+        await page.setContent(`<html><head><style>${sidepanelCss()}</style></head><body style="margin:0">
+        <main class="wa-root wa-extension-shell is-chat" style="width:${width}px;height:600px">
+          <section class="wa-chat-shell is-sidepanel" style="display:flex;width:100%;height:100%;flex-direction:column">
+            <header class="wa-chat-header" style="height:40px">Web Assist</header>
+            <div class="wa-message-scroll" data-testid="message-scroll">
+              <ol class="wa-message-list"><li class="wa-message wa-message-assistant">
+                <div class="wa-message-bubble"><div class="wa-message-content-wrap is-collapsed">
+                  <div class="wa-message-content-inner" style="max-height:300px">${paragraphs}</div>
+                  <button class="wa-message-content-toggle" type="button" aria-label="展开全文">展开全文</button>
+                </div></div>
+              </li></ol>
+            </div>
+            <div class="wa-chat-composer-slot" style="height:100px"></div>
+          </section>
+        </main>
+        <script>
+          const toggle = document.querySelector('.wa-message-content-toggle');
+          toggle.addEventListener('click', () => {
+            document.querySelector('.wa-message-content-wrap').classList.remove('is-collapsed');
+            document.querySelector('.wa-message-content-inner').style.maxHeight = 'none';
+            toggle.classList.add('is-expanded');
+          });
+        </script>
+      </body></html>`);
+        const inner = page.locator(".wa-message-content-inner");
+        const before = await inner.evaluate((element) =>
+          Math.round(element.getBoundingClientRect().left),
+        );
+        await page.getByRole("button", { name: "展开全文" }).click();
+        const after = await inner.evaluate((element) =>
+          Math.round(element.getBoundingClientRect().left),
+        );
+
+        expect(after).toBe(before);
+      } finally {
+        await page.close();
+      }
+    });
+  }
+
+  it("fades collapsed sidepanel replies to the transparent assistant surface color", async () => {
+    const page = await browser.newPage({ viewport: { width: 360, height: 795 } });
+    try {
+      await page.setContent(`<html><head><style>${sidepanelCss()}</style></head><body style="margin:0">
+        <main class="wa-root wa-extension-shell is-chat" style="--wa-paper:rgb(10,20,30);--wa-paper-muted:rgb(60,70,80)">
+          <section class="wa-chat-shell is-sidepanel">
+            <div class="wa-message-assistant"><div class="wa-message-bubble">
+              <div class="wa-message-content-wrap is-collapsed"><div class="wa-message-content-inner">长回复</div></div>
+            </div></div>
+          </section>
+        </main>
+      </body></html>`);
+      const background = await page
+        .locator(".wa-message-content-wrap")
+        .evaluate((element) => getComputedStyle(element, "::after").backgroundImage);
+
+      expect(background).toContain("10, 20, 30");
     } finally {
       await page.close();
     }

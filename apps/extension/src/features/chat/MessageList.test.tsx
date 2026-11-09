@@ -121,6 +121,27 @@ describe("message list actions", () => {
     }
   });
 
+  it("preserves a reader's detached position when streaming ends until a new follow request", async () => {
+    const first = message("assistant", "正在生成的回复");
+    const view = renderList([first], { streaming: true, followRequest: 0 });
+    const boundary = screen.getByTestId("message-scroll-boundary");
+    Object.defineProperties(boundary, {
+      scrollHeight: { configurable: true, value: 1_000 },
+      clientHeight: { configurable: true, value: 200 },
+    });
+    boundary.scrollTop = 100;
+    await act(async () => {
+      boundary.dispatchEvent(new Event("scroll", { bubbles: true }));
+    });
+    expect(boundary.scrollTop).toBe(100);
+
+    view.rerender(<MessageList messages={[first]} streaming={false} followRequest={0} />);
+    expect(boundary.scrollTop).toBe(100);
+
+    view.rerender(<MessageList messages={[first]} streaming={false} followRequest={1} />);
+    expect(boundary.scrollTop).toBe(1_000);
+  });
+
   it("counts messages arriving while detached and clears the count on return", async () => {
     const first = message("assistant", "已读回复");
     const next = message("assistant", "未读回复");
@@ -196,6 +217,24 @@ describe("message list actions", () => {
     expect(screen.queryByRole("button", { name: "编辑这条消息" })).not.toBeInTheDocument();
     // Regenerate without a handler stays hidden as well.
     expect(screen.queryByRole("button", { name: "重新生成这条回复" })).not.toBeInTheDocument();
+  });
+
+  it("hides body actions for an assistant trace with no response text", () => {
+    const traceOnly = CanonicalMessageSchema.parse({
+      ...message("assistant", ""),
+      reasoning: "思考过程",
+    });
+    renderList([traceOnly], {
+      onSpeak: vi.fn(),
+      onRegenerate: vi.fn(async () => true),
+      onFork: vi.fn(),
+    });
+
+    expect(screen.queryByRole("group", { name: "消息操作" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "复制这条消息" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "朗读这条消息" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "重新生成这条回复" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "从这条消息分叉" })).not.toBeInTheDocument();
   });
 
   it("shows edit and regenerate for user messages in the reference order", () => {
