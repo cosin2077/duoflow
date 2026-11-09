@@ -2,6 +2,10 @@ import { expect, test } from "./fixtures/extension";
 
 test("restores saved agent numeric fields after loading settings", async ({ extension }) => {
   const options = await extension.openExtensionPage("options.html");
+  await options
+    .getByRole("navigation", { name: "设置分类" })
+    .getByRole("button", { name: "模型", exact: true })
+    .click();
   await options.getByRole("checkbox", { name: "显示高级选项" }).check();
   for (const [label, key, value] of [
     ["压缩超时（秒）", "compactTimeoutSec", 777],
@@ -17,6 +21,10 @@ test("restores saved agent numeric fields after loading settings", async ({ exte
       )
       .toBe(value);
     await options.reload();
+    await options
+      .getByRole("navigation", { name: "设置分类" })
+      .getByRole("button", { name: "模型", exact: true })
+      .click();
     await expect(options.getByLabel(label, { exact: true })).toHaveValue(String(value));
   }
 });
@@ -90,6 +98,10 @@ test("saves global settings from real controls and reveals AnySearch without a d
   extension,
 }, testInfo) => {
   const options = await extension.openExtensionPage("options.html");
+  await options
+    .getByRole("navigation", { name: "设置分类" })
+    .getByRole("button", { name: "模型", exact: true })
+    .click();
   await options.getByRole("checkbox", { name: "显示高级选项" }).check();
   await expect
     .poll(
@@ -124,6 +136,10 @@ test("saves global settings from real controls and reveals AnySearch without a d
     )
     .toBe("full");
   await options.reload();
+  await options
+    .getByRole("navigation", { name: "设置分类" })
+    .getByRole("button", { name: "模型", exact: true })
+    .click();
   await expect(options.getByRole("combobox", { name: "压缩后的历史显示" })).toHaveText("完整历史");
   await expect(options.getByText("全局配置保存失败，请重试")).toHaveCount(0);
   await options.screenshot({ path: testInfo.outputPath("settings-controls.png") });
@@ -135,32 +151,42 @@ test("opens and dismisses every visible settings select without native menus or 
   const options = await extension.openExtensionPage("options.html");
   await options.getByRole("checkbox", { name: "显示高级选项" }).check();
   await expect(options.locator("select")).toHaveCount(0);
-  const controls = options.getByRole("combobox");
-  expect(await controls.count()).toBeGreaterThan(8);
+  const navigation = options.getByRole("navigation", { name: "设置分类" });
+  const categories = ["概览", "模型", "Agent 与安全", "交互", "自定义扩展", "任务", "服务与备份"];
+  let controlCount = 0;
   for (const width of [805, 400]) {
     await options.setViewportSize({ width, height: 900 });
-    for (let index = 0; index < (await controls.count()); index += 1) {
-      const control = controls.nth(index);
-      if (!(await control.isVisible()) || (await control.isDisabled())) continue;
-      expect(await control.evaluate((node) => getComputedStyle(node, "::after").display)).toBe(
-        "none",
-      );
-      await control.click();
-      const popup = options.getByRole("listbox");
-      await expect(popup).toBeVisible();
-      const bounds = await popup.boundingBox();
-      if (!bounds) throw new Error("Dropdown has no layout bounds");
-      expect(bounds.x).toBeGreaterThanOrEqual(0);
-      expect(bounds.x + bounds.width).toBeLessThanOrEqual(width);
-      expect(bounds.y).toBeGreaterThanOrEqual(0);
-      expect(bounds.y + bounds.height).toBeLessThanOrEqual(900);
-      await control.press("Escape");
-      await expect(popup).toHaveCount(0);
-      await expect(control).toBeFocused();
+    for (const category of categories) {
+      await navigation.getByRole("button", { name: category, exact: true }).click();
+      const controls = options.getByRole("combobox");
+      const count = await controls.count();
+      controlCount += count;
+      for (let index = 0; index < count; index += 1) {
+        const control = controls.nth(index);
+        if (!(await control.isVisible()) || (await control.isDisabled())) continue;
+        expect(await control.evaluate((node) => getComputedStyle(node, "::after").display)).toBe(
+          "none",
+        );
+        await control.click();
+        const popup = options.getByRole("listbox");
+        await expect(popup).toBeVisible();
+        const bounds = await popup.boundingBox();
+        if (!bounds) throw new Error("Dropdown has no layout bounds");
+        expect(bounds.x).toBeGreaterThanOrEqual(0);
+        expect(bounds.x + bounds.width).toBeLessThanOrEqual(width);
+        expect(bounds.y).toBeGreaterThanOrEqual(0);
+        expect(bounds.y + bounds.height).toBeLessThanOrEqual(900);
+        await control.press("Escape");
+        await expect(popup).toHaveCount(0);
+        await expect(control).toBeFocused();
+      }
     }
+    expect(controlCount).toBeGreaterThan(8);
+    await navigation.getByRole("button", { name: "模型", exact: true }).click();
     await options.getByRole("combobox", { name: "压缩后的历史显示" }).click();
     await options.screenshot({ path: testInfo.outputPath(`select-${width}.png`) });
     await options.keyboard.press("Escape");
+    controlCount = 0;
   }
 });
 
@@ -173,22 +199,14 @@ test("retains the side-panel page composer when switching settings and chat", as
   // behavior is covered separately by route tests, not by this layout check.
   const sidepanel = await extension.openExtensionPage("sidepanel.html");
   await sidepanel.setViewportSize({ width: 400, height: 800 });
-  await extension.page.bringToFront();
-  await sidepanel
-    .getByRole("navigation", { name: "Web Assist 导航" })
-    .getByRole("button", { name: "对话", exact: true })
-    .click();
+  await sidepanel.bringToFront();
   const editor = sidepanel.getByRole("combobox", { name: "给 Agent 的指令" });
   await expect(editor).toBeEnabled();
   await editor.fill("切换设置后保留的草稿");
-  await sidepanel
-    .getByRole("navigation")
-    .getByRole("button", { name: "打开设置", exact: true })
-    .click();
-  await sidepanel
-    .getByRole("navigation", { name: "Web Assist 导航" })
-    .getByRole("button", { name: "对话", exact: true })
-    .click();
+  await sidepanel.getByRole("button", { name: "更多对话操作" }).click();
+  await sidepanel.getByRole("menuitem", { name: "设置", exact: true }).click();
+  await expect(sidepanel.getByText("设置", { exact: true })).toBeVisible();
+  await sidepanel.getByRole("button", { name: "返回对话" }).click();
   await expect(editor).toHaveValue("切换设置后保留的草稿");
   await expect(editor).toBeInViewport();
   await sidepanel.screenshot({ path: testInfo.outputPath("sidepanel-composer.png") });

@@ -10,7 +10,10 @@
 - 合并 Google Drive Client ID 与备份设置到同一入口；使用文件选择按钮、友好命令名和安全 Server 地址示例；修正文案与窄屏扩展子导航。
 - 浏览器控制、页面源码与页面扩展保留唯一卡片标题；开关行标签仍作为屏幕阅读器名称。
 - Options 页将普通复选框统一为 16×16px、开关轨道统一为 40×24px，禁用按钮统一为 50% 不透明度、禁用指针和中性底色；只覆盖 options，不改侧栏规则或共享 tokens。
-- 单测将控件数据流测试显式置于全量内容模式；浏览器 E2E 覆盖真实 Options 页面分类筛选、密度宽度和窄屏布局。
+- 加密备份/恢复默认可见；只把 Native Companion 与脱敏诊断按钮列为高级项。Drive Client ID 与密码字段放在唯一 Drive 备份标题下。
+- 修复范围滑块的 WebKit 原生 appearance 覆盖（删除无效 accent-color 规则）；为窄屏分类横向滚动增加提示；快捷键后缀固定宽度。
+- `focus=custom-tools`、`focus=page-source`、`focus=model`、`focus=trajectory` 会选中所属分类并定位目标。控件数据流单测使用显式全量内容模式；真实页面导航由 E2E 覆盖。
+- 旧 options E2E 逐类导航后执行原有可见性、几何、保存、下拉菜单及状态断言；旧长表用例改为检查当前“展开全文/收起”控件和 `aria-expanded` 状态。
 
 ## 门禁
 
@@ -18,14 +21,17 @@
 | --- | --- |
 | `pnpm install --frozen-lockfile` | 通过 |
 | `pnpm typecheck` | 通过 |
-| Extension Vitest | 333 文件，3850 测试通过；标题修正后的相关回归 2/2 通过 |
+| Extension Vitest | 333 文件，3850 测试通过 |
 | Agent Core Vitest | 15 文件，313 测试通过 |
 | `pnpm test:scripts` | 68 测试通过 |
 | `pnpm build` | 通过；含 Server、Website、Companion、Extension |
 | Biome（本轮改动文件） | 通过 |
 | `check-style-tokens.mjs` | 通过 |
 | `check-button-accessible-names.mjs` | 通过 |
-| Options Playwright E2E | 1 测试通过；断言复选框 16×16px、开关 40×24px、禁用态样式；检查分类切换、高级项显隐、密度宽度、提示位置及 320/400/1024/1440px 无横向溢出 |
+| Options/settings 与侧栏设置 Playwright E2E | 27 测试通过：options-layout、settings、settings-controls、settings-search-layout、settings-state、settings-site-scope、Drive、settings-redesign、R11 描述对比 |
+| 轨迹深链与 ZIP 导出 Playwright E2E | 1/1 通过 |
+
+本轮保留所有 E2E 行为和几何断言。更新了 8 张已有设置区截图基线：options section 截图改为右侧内容列宽；侧栏 Provider/快捷键截图按当前窄屏字段堆叠和建议快捷键文案更新。
 
 ## 截图
 

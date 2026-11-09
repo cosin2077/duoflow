@@ -4,7 +4,7 @@ import { expect, test } from "./fixtures/extension";
 
 async function exerciseSearchSettings(extension: ExtensionHarness, page: Page, testInfo: TestInfo) {
   if (page.url().includes("sidepanel.html")) {
-    const group = page.getByRole("region", { name: "联网搜索（可选）" });
+    const group = page.getByRole("region", { name: "联网搜索" });
     const control = group.getByRole("combobox", { name: "搜索服务" });
     for (const provider of ["Tavily", "Brave", "AnySearch", "SearXNG"]) {
       await control.click();
@@ -18,6 +18,10 @@ async function exerciseSearchSettings(extension: ExtensionHarness, page: Page, t
     await group.screenshot({ path: testInfo.outputPath("search-sidepanel.png") });
     return;
   }
+  await page
+    .getByRole("navigation", { name: "设置分类" })
+    .getByRole("button", { name: "模型", exact: true })
+    .click();
   const group = page.getByRole("group", { name: "联网搜索" });
   await group.getByRole("radio", { name: "AnySearch" }).check();
   const choices = group.locator(".wa-settings-shell-density");
@@ -80,10 +84,9 @@ test("keeps search provider controls readable in the narrow side panel", async (
   const sidepanel = await extension.openExtensionPage("sidepanel.html");
   try {
     await sidepanel.setViewportSize({ width: 340, height: 900 });
-    await sidepanel
-      .getByRole("navigation", { name: "Web Assist 导航" })
-      .getByRole("button", { name: "打开设置", exact: true })
-      .click();
+    await sidepanel.bringToFront();
+    await sidepanel.getByRole("button", { name: "更多对话操作" }).click();
+    await sidepanel.getByRole("menuitem", { name: "设置", exact: true }).click();
     await sidepanel
       .getByRole("navigation", { name: "设置分类" })
       .getByRole("button", { name: "模型", exact: true })
