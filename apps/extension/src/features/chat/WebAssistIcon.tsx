@@ -70,7 +70,9 @@ const iconTitles: Record<WebAssistIconName, string> = {
 };
 
 export function WebAssistIcon({ name, ...props }: WebAssistIconProps) {
+  const decorative = props["aria-hidden"] === true || props["aria-hidden"] === "true";
   return (
+    // biome-ignore lint/a11y/noSvgWithoutTitle: Decorative instances are labelled by their button; informative instances render the title below.
     <svg
       viewBox="0 0 24 24"
       fill="none"
@@ -80,7 +82,7 @@ export function WebAssistIcon({ name, ...props }: WebAssistIconProps) {
       strokeLinejoin="round"
       {...props}
     >
-      <title>{iconTitles[name]}</title>
+      {decorative ? null : <title>{iconTitles[name]}</title>}
       {name === "maximize" ? <path d="M8 3H3v5M16 3h5v5M21 16v5h-5M8 21H3v-5" /> : null}
       {name === "restore" ? (
         <>

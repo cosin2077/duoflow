@@ -107,6 +107,32 @@ describe("ActionMenu", () => {
     expect(item).toHaveAttribute("data-tip", "导出 Markdown");
     expect(item).not.toHaveTextContent("导出 Markdown");
   });
+  it("keeps accessible labels visible for disabled sidepanel secondary actions", () => {
+    render(
+      <ActionMenu label="更多对话操作" instantTooltip showLabelsForIconActions>
+        <button type="button" aria-label="历史会话">
+          历史会话
+        </button>
+        <button
+          type="button"
+          className="wa-r9-secondary-action"
+          aria-label="导出会话为 JSON"
+          disabled
+        >
+          <svg aria-hidden="true" />
+        </button>
+      </ActionMenu>,
+    );
+    const trigger = screen.getByRole("button", { name: "更多对话操作" });
+    expect(trigger).not.toHaveAttribute("title");
+    expect(trigger).toHaveAttribute("data-tip", "更多对话操作");
+    fireEvent.click(trigger);
+    fireEvent.click(screen.getByRole("menuitem", { name: "更多操作" }));
+    const item = screen.getByRole("menuitem", { name: "导出会话为 JSON" });
+    expect(item).toBeDisabled();
+    expect(item.querySelector("span")).toHaveTextContent("导出会话为 JSON");
+    expect(item).not.toHaveAttribute("title");
+  });
   it("lets Tab and Shift+Tab leave the menu without a focus trap", () => {
     render(
       <ActionMenu label="操作">

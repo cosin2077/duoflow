@@ -2297,6 +2297,10 @@ input:focus-visible,
   color: var(--wa-ink-soft);
   font-size: var(--wa-font-xs);
 }
+.wa-settings-options .wa-switch-line > span > small {
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
 .wa-switch-line input[role="switch"] {
   position: relative;
   -webkit-appearance: none;
