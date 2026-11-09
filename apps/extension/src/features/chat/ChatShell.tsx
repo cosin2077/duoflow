@@ -639,7 +639,7 @@ export function ChatShell({
         onDeleteClip={onDeleteClip}
       />
       {!sidepanel ? newConversationButton : null}
-      <ActionMenu label="更多对话操作" instantTooltip>
+      <ActionMenu label="更多对话操作" instantTooltip showLabelsForIconActions={sidepanel}>
         {sidepanel ? (
           <SidePanelButton
             type="button"
@@ -804,6 +804,7 @@ export function ChatShell({
           type="button"
           className="wa-header-button"
           aria-label={maximized ? "恢复原始尺寸" : "最大化对话面板"}
+          data-tip={maximized ? "恢复尺寸" : "最大化"}
           aria-pressed={maximized === true}
           onClick={onToggleMaximized}
         >
@@ -815,6 +816,7 @@ export function ChatShell({
           type="button"
           className="wa-header-button"
           aria-label="关闭 Web Assist"
+          data-tip="关闭"
           onClick={onClose}
         >
           <WebAssistIcon name="x" aria-hidden="true" />

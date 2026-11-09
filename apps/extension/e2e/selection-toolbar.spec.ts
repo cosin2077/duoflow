@@ -11,7 +11,7 @@ async function captureReviewScreenshot(page: import("@playwright/test").Page, na
 }
 
 async function selectText(page: import("@playwright/test").Page, selector: string): Promise<void> {
-  await page.getByRole("button", { name: "打开 Web Assist" }).waitFor();
+  await page.locator(".wa-fab").waitFor();
   const bounds = await page.locator(selector).boundingBox();
   if (!bounds) throw new Error(`Selection target is missing: ${selector}`);
   const y = bounds.y + bounds.height / 2;
@@ -209,4 +209,47 @@ test("flips below only when needed and leaves the selected row's next line clear
   expect(bar.y).toBeGreaterThanOrEqual(geometry.next.bottom);
   expect(bar.y + bar.height).toBeLessThanOrEqual(geometry.viewportHeight - 12);
   await captureReviewScreenshot(page, "selection-toolbar-below.png");
+});
+
+test("removes the selection toolbar when the page panel closes or maximizes", async ({
+  extension,
+  providerServer,
+}) => {
+  const page = extension.page;
+  await page.route("**/selection-panel-cleanup-fixture", (route) =>
+    route.fulfill({
+      contentType: "text/html",
+      body: `<!doctype html>
+        <style>body { margin: 0; font: 16px/24px sans-serif; } #selection { margin: 240px 24px; }</style>
+        <p id="selection">Selection toolbar must leave with the page panel</p>`,
+    }),
+  );
+  await page.goto(`${providerServer.primaryUrl}/selection-panel-cleanup-fixture`);
+  const launcher = page.getByRole("button", { name: "打开 Web Assist" });
+  await expect(launcher).toBeVisible();
+  await launcher.click();
+  const panel = page.locator(".wa-page-panel");
+  await expect(panel).toBeVisible();
+
+  await selectText(page, "#selection");
+  const toolbar = page.locator(".wa-sel-bar");
+  await expect(toolbar).toBeVisible();
+  await expect(panel.locator(".wa-selection-context-bar")).toContainText(
+    "Selection toolbar must leave with the page panel",
+  );
+
+  await panel.getByRole("button", { name: "关闭 Web Assist" }).click();
+  await expect(toolbar).toHaveCount(0);
+  await expect(page.locator(".wa-selection-context-bar")).toHaveCount(0);
+  await page.mouse.wheel(0, 80);
+  await expect(toolbar).toHaveCount(0);
+
+  await launcher.click();
+  await expect(panel).toBeVisible();
+  await selectText(page, "#selection");
+  await expect(toolbar).toBeVisible();
+  await panel.getByRole("button", { name: "最大化对话面板" }).click();
+  await expect(panel).toHaveClass(/is-maximized/u);
+  await expect(toolbar).toHaveCount(0);
+  await expect(panel.locator(".wa-selection-context-bar")).toHaveCount(0);
 });

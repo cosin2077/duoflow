@@ -738,6 +738,8 @@ export function PageAgentApp({
   const panelScroll = useRef<number | undefined>(undefined);
   const windowPanelScroll = useRef<number | undefined>(undefined);
   const closePanel = useCallback(() => {
+    selectionRef.current = undefined;
+    setSelection(undefined);
     setPanelRetained(false);
     setOpen(false);
     setClosing(true);
@@ -1383,6 +1385,10 @@ export function PageAgentApp({
       return;
     }
     const maximized = !panelMaximizedRef.current;
+    if (maximized) {
+      selectionRef.current = undefined;
+      setSelection(undefined);
+    }
     const scroller = rootRef.current?.querySelector<HTMLElement>(".wa-message-scroll");
     if (maximized && scroller) windowPanelScroll.current = scroller.scrollTop;
     if (!maximized) panelScroll.current = windowPanelScroll.current;
@@ -4429,7 +4435,10 @@ export function PageAgentApp({
                 : undefined
             }
             selectionText={selection?.text}
-            onClearSelection={() => setSelection(undefined)}
+            onClearSelection={() => {
+              selectionRef.current = undefined;
+              setSelection(undefined);
+            }}
             editorDisabled={startingHandoff || editorHandoff.busy || editorHandoff.readOnly}
             editorBusy={startingHandoff || editorHandoff.busy || editorHandoff.pending}
             {...(providerConfigured === false ? { providerNotConfigured: true } : {})}
