@@ -13,6 +13,11 @@
   padding: 0 var(--wa-sm);
   font-size: var(--wa-font-sm);
 }
+.wa-action-popover.wa-sidepanel-more > button:disabled {
+  color: var(--wa-ink);
+  opacity: 1;
+  cursor: not-allowed;
+}
 .wa-sidepanel-more > button > svg {
   stroke-width: 1.6;
 }

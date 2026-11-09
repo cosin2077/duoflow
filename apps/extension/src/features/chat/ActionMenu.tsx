@@ -39,6 +39,7 @@ export function ActionMenu({
   label,
   children,
   instantTooltip = false,
+  showLabelsForIconActions = false,
   icon,
   disabled = false,
   disabledDescription,
@@ -46,6 +47,7 @@ export function ActionMenu({
   label: string;
   children: ReactNode;
   instantTooltip?: boolean;
+  showLabelsForIconActions?: boolean;
   icon?: ReactNode;
   disabled?: boolean;
   disabledDescription?: string | undefined;
@@ -151,6 +153,7 @@ export function ActionMenu({
         className={`wa-header-button wa-more-button${keyboard ? "" : " wa-pointer-focus"}`}
         onPointerDown={() => setKeyboard(false)}
         title={instantTooltip ? undefined : label}
+        data-tip={instantTooltip ? label : undefined}
         aria-label={label}
         aria-description={disabled && disabledDescription ? disabledDescription : undefined}
         aria-haspopup="menu"
@@ -260,14 +263,18 @@ export function ActionMenu({
                       role:
                         button.props["aria-checked"] === undefined ? "menuitem" : "menuitemradio",
                       title: undefined,
-                      "data-tip": instantTooltip && !hasText ? accessibleName : undefined,
+                      "data-tip":
+                        instantTooltip && !showLabelsForIconActions && !hasText
+                          ? accessibleName
+                          : undefined,
                       className:
                         `${button.props.className ?? ""}${secondaryFirst ? " wa-r9-secondary-action-first" : ""}`.trim(),
                       children: (
                         <>
                           {button.props.children}
-                          {hasText || (instantTooltip && accessibleName) ? null : (
-                            <span>{button.props.title}</span>
+                          {hasText ||
+                          (instantTooltip && accessibleName && !showLabelsForIconActions) ? null : (
+                            <span>{accessibleName}</span>
                           )}
                         </>
                       ),

@@ -6,15 +6,17 @@ const reviewRoot = resolve(process.cwd(), "../../docs/reviews/fix-polish-a");
 
 async function expectNoDuplicateInstantTooltips(page: import("@playwright/test").Page) {
   const duplicates = await page.evaluate(() => {
-    const matches: Array<{ label: string; title: string }> = [];
+    const matches: Array<{ label: string; title: string; iconTitle: string | null }> = [];
     const visit = (root: Document | ShadowRoot) => {
       for (const button of root.querySelectorAll<HTMLButtonElement>(
-        ".wa-chat-header button[aria-label], button[data-tip]",
+        ".wa-chat-header button[aria-label], .wa-conversation-popover button[aria-label], button[data-tip]",
       )) {
-        if (button.hasAttribute("title")) {
+        const iconTitle = button.querySelector("svg > title")?.textContent ?? null;
+        if (button.hasAttribute("title") || (button.hasAttribute("data-tip") && iconTitle)) {
           matches.push({
             label: button.getAttribute("aria-label") ?? button.getAttribute("data-tip") ?? "",
             title: button.title,
+            iconTitle,
           });
         }
       }
@@ -91,6 +93,37 @@ test("side panel uses a consistent unconfigured status and settings surface", as
   await sidepanel.emulateMedia({ colorScheme: "light" });
 
   await sidepanel.getByRole("button", { name: "更多对话操作" }).click();
+  await sidepanel.getByRole("menuitem", { name: "更多操作" }).click();
+  for (const name of ["导出会话为 Markdown", "导出会话为 JSON", "打开文件工作区", "压缩上下文"]) {
+    const item = sidepanel.getByRole("menuitem", { name });
+    await expect(item).toBeVisible();
+    await expect(item.locator("span").last()).toHaveText(name);
+    await expect(item).toHaveCSS("opacity", "1");
+    const contrast = await item.evaluate((button) => {
+      const parse = (value: string) => value.match(/[\d.]+/gu)?.map(Number) ?? [];
+      const luminance = (value: string) => {
+        const channels = parse(value)
+          .slice(0, 3)
+          .map((channel) => {
+            const normalized = channel / 255;
+            return normalized <= 0.04045
+              ? normalized / 12.92
+              : ((normalized + 0.055) / 1.055) ** 2.4;
+          });
+        const [red = 0, green = 0, blue = 0] = channels;
+        return red * 0.2126 + green * 0.7152 + blue * 0.0722;
+      };
+      const foreground = luminance(getComputedStyle(button).color);
+      const menu = button.parentElement;
+      if (!menu) throw new Error("More actions menu item has no menu container");
+      const background = luminance(getComputedStyle(menu).backgroundColor);
+      return (Math.max(foreground, background) + 0.05) / (Math.min(foreground, background) + 0.05);
+    });
+    expect(contrast).toBeGreaterThanOrEqual(4.5);
+  }
+  await sidepanel.keyboard.press("Escape");
+  await sidepanel.keyboard.press("Escape");
+  await sidepanel.getByRole("button", { name: "更多对话操作" }).click();
   await sidepanel.getByRole("menuitem", { name: "设置" }).click();
   await expect(sidepanel.locator(".wa-settings-sidepanel")).toBeVisible();
   await expectNoDuplicateInstantTooltips(sidepanel);
@@ -98,13 +131,24 @@ test("side panel uses a consistent unconfigured status and settings surface", as
   await sidepanel.close();
 
   const options = await extension.openExtensionPage("options.html");
-  await options.setViewportSize({ width: 1000, height: 900 });
-  await expectNoDuplicateInstantTooltips(options);
-  await expectDocumentSurface(options);
-  await options.emulateMedia({ colorScheme: "dark" });
-  await expectDocumentSurface(options, { dark: true });
-  await capture(options, "options-dark.png");
+  await options.setViewportSize({ width: 1024, height: 900 });
+  await options.getByRole("button", { name: "自定义扩展" }).click();
+  const sourcePermission = options.locator(".wa-switch-line").filter({ hasText: "页面源码" });
+  const sourceDescription = sourcePermission.locator("small");
+  await expect(sourceDescription).toContainText("JavaScript Overlay 还需增强页面控制权限。");
+  await expect(sourceDescription).toHaveCSS("white-space", "normal");
+  const sourceDescriptionBox = await sourceDescription.boundingBox();
+  if (!sourceDescriptionBox) throw new Error("Page source description is not laid out");
+  expect(sourceDescriptionBox.height).toBeGreaterThan(18);
   await options.close();
+  const optionsSurface = await extension.openExtensionPage("options.html");
+  await optionsSurface.setViewportSize({ width: 1000, height: 900 });
+  await expectNoDuplicateInstantTooltips(optionsSurface);
+  await expectDocumentSurface(optionsSurface);
+  await optionsSurface.emulateMedia({ colorScheme: "dark" });
+  await expectDocumentSurface(optionsSurface, { dark: true });
+  await capture(optionsSurface, "options-dark.png");
+  await optionsSurface.close();
 
   await extension.configureProvider(providerServer.primaryUrl);
   const configured = await extension.openExtensionPage("sidepanel.html");
