@@ -2,8 +2,10 @@ import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 
 import { expect, test } from "./fixtures/extension";
+import { openOptionsCategory } from "./fixtures/options-navigation";
 
 async function openNativeServices(options: import("@playwright/test").Page) {
+  await openOptionsCategory(options, "服务与备份");
   await options.getByRole("checkbox", { name: "显示高级选项" }).check();
   const nativeServices = options.getByRole("region", {
     name: "Chrome 原生服务、数据与诊断",

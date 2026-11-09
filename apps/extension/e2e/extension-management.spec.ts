@@ -1,4 +1,5 @@
 import { expect, test } from "./fixtures/extension";
+import { openOptionsCategory } from "./fixtures/options-navigation";
 
 test("isolates Tools, guides and Prompt through real approvals, reload and protected history", async ({
   extension,
@@ -208,7 +209,10 @@ test("keeps five editable domains separate and rejects stale Skills editors", as
   const options = await extension.openExtensionPage("options.html");
   const other = await extension.openExtensionPage("options.html");
   try {
+    await openOptionsCategory(options, "自定义扩展");
+    await openOptionsCategory(other, "自定义扩展");
     const navigation = options.getByRole("navigation", { name: "扩展配置导航" });
+    await expect(navigation).toBeVisible();
     expect(await navigation.getByRole("button").allTextContents()).toEqual([
       "Tools",
       "Skills",
@@ -251,6 +255,7 @@ test("keeps five editable domains separate and rejects stale Skills editors", as
       },
     });
     await options.reload();
+    await openOptionsCategory(options, "自定义扩展");
     await expect(options.getByRole("textbox", { name: "全局Skills JSON" })).toContainText(
       "review_page",
     );

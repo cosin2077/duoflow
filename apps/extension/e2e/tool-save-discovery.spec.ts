@@ -1,4 +1,5 @@
 import { expect, test } from "./fixtures/extension";
+import { openOptionsCategory } from "./fixtures/options-navigation";
 import { regionAcceptanceBackend, reserveRegionAcceptanceRunner } from "./fixtures/region-runner";
 
 test.beforeEach(async ({ extension }) => {
@@ -22,7 +23,7 @@ test("makes a UI-saved Tool discoverable and executable in a new run after grant
   const options = await extension.openExtensionPage("options.html");
   try {
     options.on("dialog", (dialog) => void dialog.accept());
-    await options.getByRole("button", { name: "自定义扩展", exact: true }).click();
+    await openOptionsCategory(options, "自定义扩展");
     await expect(options.getByText(/允许用户脚本.*增强页面控制/u)).toBeVisible();
     const editor = options.getByRole("textbox", { name: "全局工具 JSON" });
     await editor.fill(source);

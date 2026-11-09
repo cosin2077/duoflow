@@ -1,5 +1,6 @@
 import type { MemoryEntry, SettingsSnapshot } from "@web-assist/contracts";
 import { expect, test } from "./fixtures/extension";
+import { openOptionsCategory } from "./fixtures/options-navigation";
 import { regionAcceptanceBackend, reserveRegionAcceptanceRunner } from "./fixtures/region-runner";
 
 test.beforeEach(async ({ extension }) => {
@@ -113,6 +114,7 @@ test("manages old text and new Memory through real approvals, reload and active 
     await extension.page.reload();
     const options = await extension.openExtensionPage("options.html");
     try {
+      await openOptionsCategory(options, "自定义扩展");
       await expect(options.getByRole("textbox", { name: "全局长期记忆" })).toHaveValue(
         "retained fact",
       );
@@ -134,6 +136,8 @@ test("stale Memory drafts cannot revive another page's newer body and index", as
   const older = await extension.openExtensionPage("options.html");
   const current = await extension.openExtensionPage("options.html");
   try {
+    await openOptionsCategory(older, "自定义扩展");
+    await openOptionsCategory(current, "自定义扩展");
     const stale = older.getByRole("textbox", { name: "全局长期记忆" });
     await expect(stale).toHaveValue("original memory");
     await stale.focus();
@@ -155,6 +159,7 @@ test("stale Memory drafts cannot revive another page's newer body and index", as
     expect(after.globalMemory).toBe(before.globalMemory);
     expect(after.globalMemoryRecords).toEqual(before.globalMemoryRecords);
     await older.reload();
+    await openOptionsCategory(older, "自定义扩展");
     await expect(older.getByRole("textbox", { name: "全局长期记忆" })).toHaveValue(
       "new authoritative memory",
     );

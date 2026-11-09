@@ -2,6 +2,7 @@ import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 
 import { type ExtensionHarness, expect, test } from "./fixtures/extension";
+import { openOptionsCategory } from "./fixtures/options-navigation";
 
 const execFileAsync = promisify(execFile);
 const guardScript = "/root/.codex/skills/computer-use-coordination/scripts/session_guard.py";
@@ -199,10 +200,7 @@ test("backs up, restores, tests, and disconnects Google Drive through the settin
   await extension.configureDriveFixture("fixture-client-id");
   await check();
   const options = await extension.openExtensionPage("options.html");
-  await options
-    .getByRole("navigation", { name: "设置分类" })
-    .getByRole("button", { name: "服务与备份", exact: true })
-    .click();
+  await openOptionsCategory(options, "服务与备份");
   const services = options.getByRole("region", { name: "服务与备份" });
   const drive = services.locator(".wa-service-box").filter({ hasText: "Google Drive 备份" });
   const driveStatus = drive.locator(".wa-service-status-icon");
