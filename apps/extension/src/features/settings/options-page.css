@@ -37,12 +37,6 @@
   box-shadow: none;
 }
 
-.wa-settings-options .wa-extension-master-card[data-enabled] {
-  border-color: transparent;
-  background: transparent;
-  box-shadow: none;
-}
-
 .wa-settings-options .wa-extension-master {
   border-bottom: 1px solid var(--wa-line);
   padding: 0 0 var(--wa-md);
@@ -275,6 +269,7 @@
   height: 32px;
 }
 
+/* Keep these master overrides: their extra specificity wins over shared R11 rules. */
 .wa-settings-options .wa-extension-master .wa-switch {
   width: 40px;
   height: 32px;
