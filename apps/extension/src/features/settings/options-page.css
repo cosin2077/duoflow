@@ -1,0 +1,373 @@
+.wa-settings-view.wa-settings-options {
+  min-height: 100vh;
+  height: auto;
+  align-items: flex-start;
+  padding: var(--wa-xl) var(--wa-lg);
+  overflow: visible;
+  background: var(--wa-paper);
+}
+
+.wa-settings-view.wa-settings-options[data-settings-density] .wa-settings-card {
+  width: min(100%, 65rem);
+  max-width: 65rem;
+  height: auto;
+  max-height: none;
+  overflow: visible;
+  border-radius: var(--wa-radius-lg);
+  box-shadow: var(--wa-shadow-sm);
+}
+
+.wa-settings-options .wa-settings-body {
+  display: grid;
+  min-height: 0;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--wa-lg);
+  overflow: visible;
+  padding: var(--wa-lg);
+}
+
+.wa-settings-options .wa-extension-master-card {
+  width: 100%;
+  max-width: none;
+  min-height: 0;
+  border: 0;
+  border-radius: 0;
+  margin: 0;
+  background: transparent;
+  box-shadow: none;
+}
+
+.wa-settings-options .wa-extension-master-card[data-enabled] {
+  border-color: transparent;
+  background: transparent;
+  box-shadow: none;
+}
+
+.wa-settings-options .wa-extension-master {
+  border-bottom: 1px solid var(--wa-line);
+  padding: 0 0 var(--wa-md);
+}
+
+.wa-settings-options .wa-options-layout {
+  display: grid;
+  min-width: 0;
+  grid-template-columns: 12rem minmax(0, 1fr);
+  align-items: start;
+  gap: var(--wa-xl);
+}
+
+.wa-settings-options .wa-settings-discovery {
+  position: sticky;
+  top: var(--wa-lg);
+  display: block;
+  min-width: 0;
+  border: 0;
+  padding: 0;
+  background: transparent;
+}
+
+.wa-settings-options .wa-toast-placement-settings {
+  right: var(--wa-lg);
+  bottom: var(--wa-lg);
+  left: auto;
+  width: min(22.5rem, calc(100vw - 2rem));
+}
+
+.wa-settings-options .wa-settings-category-nav {
+  display: grid;
+  gap: var(--wa-xs);
+  overflow: visible;
+}
+
+.wa-settings-options .wa-settings-category-nav button {
+  width: 100%;
+  min-height: 2.5rem;
+  padding: var(--wa-sm) var(--wa-md);
+  text-align: left;
+}
+
+.wa-settings-options .wa-settings-tabs {
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+}
+
+.wa-settings-options .wa-settings-tabs > button {
+  white-space: nowrap;
+}
+
+.wa-settings-options .wa-options-content {
+  display: grid;
+  min-width: 0;
+  align-content: start;
+  gap: var(--wa-md);
+}
+
+.wa-settings-options .wa-settings-toolbar {
+  grid-template-columns: minmax(10rem, 1fr) auto auto;
+  padding-bottom: var(--wa-md);
+  border-bottom: 1px solid var(--wa-line);
+}
+
+.wa-settings-options .wa-settings-flow {
+  min-width: 0;
+  gap: var(--wa-md);
+}
+
+.wa-settings-options .wa-trajectory-input {
+  position: relative;
+  display: block;
+}
+
+.wa-settings-options .wa-trajectory-input input {
+  padding-right: 3rem;
+}
+
+.wa-settings-options .wa-trajectory-unit {
+  position: absolute;
+  top: 50%;
+  right: var(--wa-md);
+  transform: translateY(-50%);
+  pointer-events: none;
+}
+
+.wa-settings-options .wa-trajectory-storage {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--wa-sm);
+}
+
+.wa-settings-options .wa-trajectory-storage > span {
+  margin-right: auto;
+}
+
+.wa-settings-options .wa-settings-about-facts {
+  display: grid;
+  margin: 0;
+  border-top: 1px solid var(--wa-line);
+}
+
+.wa-settings-options .wa-settings-about-facts > div {
+  display: grid;
+  grid-template-columns: minmax(8rem, 0.35fr) minmax(0, 1fr);
+  gap: var(--wa-md);
+  padding-block: var(--wa-md);
+  border-bottom: 1px solid var(--wa-line);
+}
+
+.wa-settings-options .wa-settings-about-facts dt {
+  color: var(--wa-ink-soft);
+}
+
+.wa-settings-options .wa-settings-about-facts dd {
+  min-width: 0;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.wa-settings-options .wa-settings-group[data-settings-group] {
+  display: none;
+}
+
+.wa-settings-options .wa-settings-section {
+  min-width: 0;
+}
+
+.wa-settings-options .wa-set-field {
+  position: relative;
+}
+
+.wa-settings-options .wa-set-field-more {
+  position: static;
+  padding: 0;
+}
+
+.wa-settings-options .wa-set-field-more > summary {
+  display: grid;
+  width: var(--wa-lg);
+  height: var(--wa-lg);
+  place-items: center;
+  border-radius: var(--wa-radius-pill);
+  color: var(--wa-ink-soft);
+  font-size: 0;
+  cursor: pointer;
+  list-style: none;
+}
+
+.wa-settings-options .wa-set-field-more > summary::before {
+  content: "i";
+  font-size: var(--wa-font-2xs);
+  font-style: italic;
+  line-height: 1;
+}
+
+.wa-settings-options .wa-set-field-more > p {
+  position: absolute;
+  z-index: var(--wa-z-popover);
+  top: calc(100% + var(--wa-xs));
+  right: 0;
+  left: 0;
+  width: auto;
+  max-width: none;
+  overflow-wrap: anywhere;
+  margin: 0;
+  padding: var(--wa-sm);
+  border: 1px solid var(--wa-line);
+  border-radius: var(--wa-radius-sm);
+  color: var(--wa-ink-soft);
+  background: var(--wa-paper);
+  box-shadow: var(--wa-shadow-sm);
+  font-size: var(--wa-font-xs);
+}
+
+.wa-settings-options .wa-set-file-picker {
+  position: relative;
+  display: flex;
+  min-width: 0;
+  min-height: 2.5rem;
+  align-items: center;
+  gap: var(--wa-sm);
+  border: 1px solid var(--wa-line-subtle);
+  border-radius: var(--wa-radius-field);
+  padding: 0 var(--wa-xs) 0 var(--wa-sm);
+  background: var(--wa-paper-muted);
+}
+
+.wa-settings-options .wa-set-file-picker > span {
+  min-width: 0;
+  flex: 1;
+  overflow: hidden;
+  color: var(--wa-ink-soft);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.wa-settings-options .wa-set-file-input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.wa-settings-options .wa-settings-opacity input[type="range"] {
+  height: 1.25rem;
+  accent-color: var(--wa-accent);
+  appearance: auto;
+  cursor: pointer;
+}
+
+.wa-settings-options .wa-settings-opacity input[type="range"]::-webkit-slider-runnable-track {
+  height: 0.3rem;
+  border-radius: var(--wa-radius-pill);
+  background: var(--wa-line-strong);
+}
+
+.wa-settings-options .wa-settings-opacity input[type="range"]::-webkit-slider-thumb {
+  width: 1rem;
+  height: 1rem;
+  margin-top: -0.35rem;
+  border: 2px solid var(--wa-paper);
+  border-radius: var(--wa-radius-pill);
+  background: var(--wa-accent);
+  box-shadow: var(--wa-shadow-sm);
+  appearance: none;
+}
+
+.wa-settings-options .wa-settings-opacity input[type="range"]::-moz-range-track {
+  height: 0.3rem;
+  border-radius: var(--wa-radius-pill);
+  background: var(--wa-line-strong);
+}
+
+.wa-settings-options .wa-settings-opacity input[type="range"]::-moz-range-thumb {
+  width: 0.75rem;
+  height: 0.75rem;
+  border: 2px solid var(--wa-paper);
+  border-radius: var(--wa-radius-pill);
+  background: var(--wa-accent);
+  box-shadow: var(--wa-shadow-sm);
+}
+
+.wa-settings-options .wa-site-toggle {
+  display: none;
+}
+
+@media (max-width: 48rem) {
+  .wa-settings-view.wa-settings-options {
+    padding: var(--wa-md);
+  }
+
+  .wa-settings-view.wa-settings-options[data-settings-density] .wa-settings-card {
+    width: 100%;
+  }
+
+  .wa-settings-options .wa-settings-body {
+    gap: var(--wa-md);
+    padding: var(--wa-md);
+  }
+
+  .wa-settings-options .wa-options-layout {
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--wa-md);
+  }
+
+  .wa-settings-options .wa-settings-discovery {
+    position: static;
+  }
+
+  .wa-settings-options .wa-settings-category-nav {
+    display: flex;
+    gap: var(--wa-xs);
+    overflow-x: auto;
+    padding-bottom: var(--wa-xs);
+  }
+
+  .wa-settings-options .wa-settings-category-nav button {
+    width: auto;
+    flex: 0 0 auto;
+  }
+
+  .wa-settings-options .wa-settings-tabs {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  .wa-settings-options .wa-settings-toolbar {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+
+  .wa-settings-options .wa-settings-toolbar > .wa-density-toolbar {
+    grid-column: 1 / -1;
+  }
+}
+
+@media (max-width: 24rem) {
+  .wa-settings-view.wa-settings-options {
+    padding: var(--wa-sm);
+  }
+
+  .wa-settings-options .wa-settings-body {
+    padding: var(--wa-sm);
+  }
+
+  .wa-settings-options .wa-settings-toolbar {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .wa-settings-options .wa-settings-header {
+    gap: var(--wa-xs);
+    padding-inline: var(--wa-sm);
+  }
+
+  .wa-settings-options .wa-settings-header h1 {
+    white-space: nowrap;
+  }
+
+  .wa-settings-options .wa-settings-page-name {
+    display: none;
+  }
+
+  .wa-settings-options .wa-settings-advanced-control {
+    padding-inline: 0;
+  }
+}

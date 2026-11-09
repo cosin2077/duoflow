@@ -212,7 +212,6 @@ export function ExtensionsView({
         </SettingsGroup>
       ) : (
         <>
-          {" "}
           <nav className="wa-settings-tabs" aria-label="扩展配置导航">
             {(
               [
@@ -377,9 +376,9 @@ export function ExtensionsView({
         <div className="wa-extension-help">
           <WebAssistIcon name="messageSquare" aria-hidden="true" />
           <span>
-            Agent 可在流程层及后用 memorize 自动追加，也可直接在此编辑。设置页 implementation
-            默认使用 Web Assist 全权限，可操作页面、使用 GM API 与 runtime
-            辅助函数；仅保存可信代码。
+            Agent 可在流程执行中或结束后调用 memorize
+            自动追加长期记忆，也可直接在此编辑。扩展脚本默认拥有 Web Assist
+            的完整权限，可操作页面、使用 GM API 和运行时辅助函数；请仅保存可信代码。
           </span>
         </div>
       ) : null}

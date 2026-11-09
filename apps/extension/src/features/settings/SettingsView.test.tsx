@@ -5,12 +5,18 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testi
 import userEvent from "@testing-library/user-event";
 import { domainError, type SettingsSnapshot, SettingsSnapshotSchema } from "@web-assist/contracts";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { OptionsApp } from "../../app/OptionsApp";
+import { OptionsApp as OptionsAppComponent } from "../../app/OptionsApp";
 import { RpcClientError } from "../../platform/messaging/client";
 import type { ServerSource } from "../server/source";
 import type { ServerHealth } from "../server/types";
 import { SettingsView } from "./SettingsView";
 import type { SettingsSource } from "./source";
+
+// These unit tests cover settings controls across categories. The real options
+// page's category switching and viewport layout are exercised by Playwright.
+function OptionsApp(props: Parameters<typeof OptionsAppComponent>[0]) {
+  return <OptionsAppComponent {...props} desktopOptionsLayout={false} />;
+}
 
 afterEach(() => {
   cleanup();
@@ -2000,9 +2006,11 @@ describe("SettingsView", () => {
     expect(within(services).getByText("本地服务")).toBeVisible();
     expect(within(services).queryByText("Native Companion")).toBeNull();
     expect(within(services).getByLabelText("Google Drive OAuth 授权码")).toBeVisible();
+    expect(within(services).getByLabelText("Google Drive OAuth Client ID")).toBeVisible();
+    expect(screen.getAllByText("Google Drive 备份")).toHaveLength(1);
     const nativeServices = screen.getByRole("region", { name: "Chrome 原生服务、数据与诊断" });
     expect(within(nativeServices).getByText("Native Companion")).toBeInTheDocument();
-    expect(within(nativeServices).getByText("OAuth Client ID")).toBeInTheDocument();
+    expect(within(nativeServices).queryByText("OAuth Client ID")).toBeNull();
   });
 
   it("refreshes the complete settings snapshot after restoring from Server", async () => {
