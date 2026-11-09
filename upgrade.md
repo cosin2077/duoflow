@@ -1,5 +1,11 @@
 # Chrome 原生增强
 
+## UI 悬浮提示与划词工具条（2026-11-09）
+
+- 聊天顶栏的即时提示继续使用 `aria-label`，移除同一按钮上的原生 `title`；截图取消按钮也移除与 `data-tip` 重复的 `title`。Playwright DOM 检查覆盖页内面板、侧栏、菜单、设置、Mini HUD 和 Options。
+- 划词工具条默认上置，顶部放不下才下置；下置坐标按 Range 底边、文本行高和 8px 间距计算，并保留 12px 视口安全边距。E2E 覆盖上/下置时工具条不与选区及相邻文本行相交。
+- 验证：extension Vitest 3860/3860、agent-core Vitest 313/313、scripts 68/68、三个 Playwright spec 18/18、typecheck、build、样式 Token 与按钮名称审计通过。Biome 检查改动文件无错误，保留仓库原有 warning。截图与详细结果见 [fix-polish-a](docs/reviews/fix-polish-a/RESULTS.md)。
+
 ## 逐区验收第一批（2026-11-06）
 
 - 磁力搜索保持Server的逐跳DNS/IP安全抓取；限定目标索引表、从script获取动态token，取消与deadline不再变成部分成功或继续抓详情。

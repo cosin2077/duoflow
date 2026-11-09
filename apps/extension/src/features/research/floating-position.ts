@@ -8,7 +8,7 @@ export interface ResearchPopoverPosition {
 export function positionResearchPopover(
   bounds: Pick<DOMRect, "left" | "top" | "bottom" | "width">,
   viewportWidth: number,
-  options?: { alignment: "left"; width: number },
+  options?: { alignment: "left"; width: number; preferAbove?: boolean },
 ): ResearchPopoverPosition {
   const x = (() => {
     if (options?.alignment === "left") {
@@ -20,7 +20,7 @@ export function positionResearchPopover(
     return Math.min(Math.max(center, halfWidth + 8), viewportWidth - halfWidth - 8);
   })();
   const position = options?.alignment === "left" ? { x, alignment: options.alignment } : { x };
-  if (bounds.top < 220) {
+  if (bounds.top < 220 && !options?.preferAbove) {
     return { ...position, y: bounds.bottom + 8, placement: "bottom" };
   }
   return { ...position, y: bounds.top - 8, placement: "top" };
