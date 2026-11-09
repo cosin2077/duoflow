@@ -1,4 +1,5 @@
 import { expect, test } from "./fixtures/extension";
+import { openOptionsCategory } from "./fixtures/options-navigation";
 
 function unpack(value: unknown): unknown {
   if (typeof value !== "string") return value;
@@ -82,6 +83,7 @@ test("applies the persisted output budget and super compact before the next requ
   await extension.configureProvider(providerServer.primaryUrl);
   const options = await extension.openExtensionPage("options.html");
   try {
+    await openOptionsCategory(options, "模型");
     await options.getByRole("checkbox", { name: "显示高级选项", exact: true }).check();
     const field = options.getByRole("spinbutton", { name: "单轮输出上限" });
     await field.fill("12345");
@@ -95,6 +97,7 @@ test("applies the persisted output budget and super compact before the next requ
       })
       .toBe(12345);
     await options.reload();
+    await openOptionsCategory(options, "模型");
     await expect(field).toHaveValue("12345");
   } finally {
     await options.close();

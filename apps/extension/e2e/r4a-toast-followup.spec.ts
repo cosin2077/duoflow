@@ -1,6 +1,7 @@
 import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
 import { type ExtensionHarness, expect, test } from "./fixtures/extension";
+import { openOptionsCategory } from "./fixtures/options-navigation";
 
 async function capture(page: import("@playwright/test").Page, name: string) {
   const directory = "/tmp/r4a-artifacts/shots";
@@ -105,6 +106,8 @@ test("options save toast remains fixed while the options body is scrolled", asyn
 }) => {
   const options = await extension.openExtensionPage("options.html");
   try {
+    await options.setViewportSize({ width: 1280, height: 600 });
+    await openOptionsCategory(options, "交互");
     const shortcut = options.getByLabel("面板快捷键");
     await shortcut.scrollIntoViewIfNeeded();
     await shortcut.fill("alt+z");
@@ -120,8 +123,7 @@ test("options save toast remains fixed while the options body is scrolled", asyn
         top: bounds.top,
         bottom: bounds.bottom,
         viewportHeight: innerHeight,
-        scrollTop:
-          (element.getRootNode() as ShadowRoot).querySelector(".wa-settings-body")?.scrollTop ?? 0,
+        scrollTop: document.scrollingElement?.scrollTop ?? 0,
       };
     });
     expect(geometry.position).toBe("fixed");

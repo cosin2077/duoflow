@@ -1,4 +1,5 @@
 import { expect, test } from "./fixtures/extension";
+import { openOptionsCategory } from "./fixtures/options-navigation";
 import { regionAcceptanceBackend, reserveRegionAcceptanceRunner } from "./fixtures/region-runner";
 
 test.beforeEach(async ({ extension }) => {
@@ -249,6 +250,7 @@ test("edits and persists callable metadata without adding lifecycle triggers", a
 }) => {
   const options = await extension.openExtensionPage("options.html");
   try {
+    await openOptionsCategory(options, "自定义扩展");
     const editor = options.locator(".wa-lifecycle-hooks");
     await editor.getByRole("button", { name: "新建脚本" }).click();
     await editor.getByRole("radio", { name: "Agent 按需调用" }).check();
@@ -288,6 +290,7 @@ test("edits and persists callable metadata without adding lifecycle triggers", a
       }),
     );
     await options.reload();
+    await openOptionsCategory(options, "自定义扩展");
     const row = options.locator(".wa-hook-row").filter({ hasText: "编辑器检查函数" });
     await row.getByRole("button", { name: "编辑", exact: true }).click();
     await expect(options.getByRole("radio", { name: "Agent 按需调用" })).toBeChecked();

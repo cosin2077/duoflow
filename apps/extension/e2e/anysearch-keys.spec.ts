@@ -1,15 +1,13 @@
 import { mkdir } from "node:fs/promises";
 import { resolve } from "node:path";
 import { expect, test } from "./fixtures/extension";
+import { openOptionsCategory } from "./fixtures/options-navigation";
 
 test("parses, saves, rotates, and reveals AnySearch keys at responsive widths", async ({
   extension,
 }) => {
   const options = await extension.openExtensionPage("options.html");
-  await options
-    .getByRole("navigation", { name: "设置分类" })
-    .getByRole("button", { name: "模型", exact: true })
-    .click();
+  await openOptionsCategory(options, "模型");
   const group = options.getByRole("group", { name: "联网搜索" });
   await group.getByRole("radio", { name: "AnySearch" }).check();
   const keyInput = group.getByLabel("搜索 API Key", { exact: true });
@@ -46,10 +44,7 @@ test("parses, saves, rotates, and reveals AnySearch keys at responsive widths", 
   const outputDir = resolve(process.cwd(), "../../docs/reviews/fix-anysearch");
   await mkdir(outputDir, { recursive: true });
   await options.reload();
-  await options
-    .getByRole("navigation", { name: "设置分类" })
-    .getByRole("button", { name: "模型", exact: true })
-    .click();
+  await openOptionsCategory(options, "模型");
   const reloadedGroup = options.getByRole("group", { name: "联网搜索" });
   const reloadedKey = reloadedGroup.getByLabel("搜索 API Key", { exact: true });
   await expect(reloadedKey).toHaveValue(keyValue);
