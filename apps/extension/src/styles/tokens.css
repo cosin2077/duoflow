@@ -6245,8 +6245,8 @@ button[aria-busy="true"]:not([data-busy-cancellable]):not([data-busy-label])::af
   right: 0;
   padding: 3px var(--wa-sm);
   border-radius: var(--wa-radius-xs);
-  color: #fff;
-  background: rgb(20 22 30 / 88%);
+  color: var(--wa-paper);
+  background: var(--wa-ink);
   font-size: var(--wa-font-2xs);
   font-weight: 500;
   line-height: 1.4;
@@ -6424,8 +6424,8 @@ button.is-close[data-tip]:focus-visible::after {
   z-index: 2;
   padding: 2px var(--wa-sm);
   border-radius: var(--wa-radius-xs);
-  background: rgba(17, 24, 39, 0.92);
-  color: #fff;
+  background: var(--wa-ink);
+  color: var(--wa-paper);
   content: attr(data-tip);
   font-size: var(--wa-font-2xs);
   line-height: 1.4;

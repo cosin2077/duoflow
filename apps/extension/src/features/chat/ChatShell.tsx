@@ -644,7 +644,6 @@ export function ChatShell({
           <SidePanelButton
             type="button"
             aria-label="历史会话"
-            title="历史会话"
             onClick={(event) => openSidePanelHistory(event.currentTarget)}
           >
             <History aria-hidden="true" size={16} />
@@ -652,7 +651,7 @@ export function ChatShell({
           </SidePanelButton>
         ) : null}
         {sidepanel && onOpenTasks ? (
-          <SidePanelButton type="button" aria-label="任务" title="任务" onClick={onOpenTasks}>
+          <SidePanelButton type="button" aria-label="任务" onClick={onOpenTasks}>
             <ListChecks aria-hidden="true" size={16} />
             任务
             <span className="wa-r9-menu-count">
@@ -661,12 +660,7 @@ export function ChatShell({
           </SidePanelButton>
         ) : null}
         {sidepanel && onOpenPageSource ? (
-          <SidePanelButton
-            type="button"
-            aria-label="页面源码"
-            title="页面源码"
-            onClick={onOpenPageSource}
-          >
+          <SidePanelButton type="button" aria-label="页面源码" onClick={onOpenPageSource}>
             <Code2 aria-hidden="true" size={16} />
             页面源码
           </SidePanelButton>
@@ -675,7 +669,6 @@ export function ChatShell({
           <SidePanelButton
             type="button"
             aria-label="固定到此标签页"
-            title="固定到此标签页"
             onClick={() => void onPinToTab()}
           >
             <Pin aria-hidden="true" size={16} />
@@ -686,7 +679,6 @@ export function ChatShell({
           <SidePanelButton
             type="button"
             aria-label="导出本会话轨迹"
-            title="导出本会话轨迹"
             disabled={!activeRunId}
             onClick={() => activeRunId && void onExportTrajectory(activeRunId)}
           >
@@ -695,7 +687,7 @@ export function ChatShell({
           </SidePanelButton>
         ) : null}
         {sidepanel && onOpenSettings ? (
-          <SidePanelButton type="button" aria-label="设置" title="设置" onClick={onOpenSettings}>
+          <SidePanelButton type="button" aria-label="设置" onClick={onOpenSettings}>
             <Settings aria-hidden="true" size={16} />
             设置
           </SidePanelButton>
@@ -726,7 +718,6 @@ export function ChatShell({
           type="button"
           className="wa-r9-secondary-action"
           aria-label="导出会话为 Markdown"
-          title="导出为 Markdown"
           disabled={messages.length === 0}
           onClick={() =>
             downloadText(
@@ -742,7 +733,6 @@ export function ChatShell({
           type="button"
           className="wa-r9-secondary-action"
           aria-label="导出会话为 JSON"
-          title="导出为 JSON"
           disabled={messages.length === 0}
           onClick={() =>
             downloadText(
@@ -758,7 +748,6 @@ export function ChatShell({
           type="button"
           className="wa-r9-secondary-action"
           aria-label="打开文件工作区"
-          title="文件工作区"
           disabled={!activeRunId}
           onClick={() => {
             if (!activeRunId) return;
@@ -773,7 +762,6 @@ export function ChatShell({
           type="button"
           className="wa-r9-secondary-action"
           aria-label="压缩上下文"
-          title="压缩上下文"
           disabled={messages.length === 0 || active.includes(status) || compacting}
           onClick={() => void handleCompact()}
         >

@@ -2,7 +2,31 @@ import { mkdir } from "node:fs/promises";
 import { resolve } from "node:path";
 import { expect, test } from "./fixtures/extension";
 
-const reviewRoot = resolve(process.cwd(), "../../docs/reviews/fix-inpage-panel");
+const reviewRoot = resolve(process.cwd(), "../../docs/reviews/fix-polish-a");
+
+async function expectNoDuplicateInstantTooltips(page: import("@playwright/test").Page) {
+  const duplicates = await page.evaluate(() => {
+    const matches: Array<{ label: string; title: string }> = [];
+    const visit = (root: Document | ShadowRoot) => {
+      for (const button of root.querySelectorAll<HTMLButtonElement>(
+        ".wa-chat-header button[aria-label], button.is-close[data-tip]",
+      )) {
+        if (button.hasAttribute("title")) {
+          matches.push({
+            label: button.getAttribute("aria-label") ?? button.getAttribute("data-tip") ?? "",
+            title: button.title,
+          });
+        }
+      }
+      for (const element of root.querySelectorAll<HTMLElement>("*")) {
+        if (element.shadowRoot) visit(element.shadowRoot);
+      }
+    };
+    visit(document);
+    return matches;
+  });
+  expect(duplicates).toEqual([]);
+}
 
 async function capture(page: import("@playwright/test").Page, name: string): Promise<void> {
   await mkdir(reviewRoot, { recursive: true });
@@ -55,6 +79,7 @@ test("side panel uses a consistent unconfigured status and settings surface", as
   await sidepanel.setViewportSize({ width: 400, height: 900 });
   await expectDocumentSurface(sidepanel);
   const status = sidepanel.locator(".wa-r9-run-state");
+  await expectNoDuplicateInstantTooltips(sidepanel);
   await expect(status).toContainText("未连接模型");
   await expect(status).not.toContainText("就绪");
   await expect(status.locator("i")).toHaveCSS("background-color", "rgb(217, 119, 6)");
@@ -68,11 +93,13 @@ test("side panel uses a consistent unconfigured status and settings surface", as
   await sidepanel.getByRole("button", { name: "更多对话操作" }).click();
   await sidepanel.getByRole("menuitem", { name: "设置" }).click();
   await expect(sidepanel.locator(".wa-settings-sidepanel")).toBeVisible();
+  await expectNoDuplicateInstantTooltips(sidepanel);
   await capture(sidepanel, "sidepanel-settings.png");
   await sidepanel.close();
 
   const options = await extension.openExtensionPage("options.html");
   await options.setViewportSize({ width: 1000, height: 900 });
+  await expectNoDuplicateInstantTooltips(options);
   await expectDocumentSurface(options);
   await options.emulateMedia({ colorScheme: "dark" });
   await expectDocumentSurface(options, { dark: true });
@@ -95,6 +122,7 @@ test("page panel shares R11 empty state, sized icons, and compact header actions
   await page.getByRole("button", { name: "打开 Web Assist" }).click();
   const panel = page.locator(".wa-page-panel");
   await expect(panel).toBeVisible();
+  await expectNoDuplicateInstantTooltips(page);
   const contentStyles = await page.evaluate(() => {
     const host = document.querySelector<HTMLElement>("[data-web-assist-root]");
     const styles = [...(host?.shadowRoot?.querySelectorAll("style") ?? [])]
@@ -175,6 +203,7 @@ test("page panel shares R11 empty state, sized icons, and compact header actions
 
   await moreButton.click();
   const menu = page.getByRole("menu");
+  await expectNoDuplicateInstantTooltips(page);
   await menu.getByRole("menuitem", { name: "更多操作" }).click();
   const markdown = menu.getByRole("menuitem", { name: "导出会话为 Markdown" });
   const json = menu.getByRole("menuitem", { name: "导出会话为 JSON" });
@@ -196,6 +225,7 @@ test("page panel shares R11 empty state, sized icons, and compact header actions
   await page.getByRole("menuitem", { name: "打开设置" }).click();
   const pageSettings = page.getByRole("dialog", { name: "页面设置" });
   await expect(pageSettings).toBeVisible();
+  await expectNoDuplicateInstantTooltips(page);
   await capture(page, "page-settings.png");
   await pageSettings.getByRole("button", { name: "关闭", exact: true }).click();
 
@@ -206,5 +236,6 @@ test("page panel shares R11 empty state, sized icons, and compact header actions
 
   await page.locator(".wa-chat-header").getByRole("button", { name: "最小化为迷你条" }).click();
   await expect(page.locator("[data-mini-hud]")).toBeVisible();
+  await expectNoDuplicateInstantTooltips(page);
   await capture(page, "page-mini-hud.png");
 });
