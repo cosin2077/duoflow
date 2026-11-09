@@ -7,6 +7,7 @@ import settingsStyles from "../../src/features/settings/sidepanel-settings-r11.c
 import { $ui, ensureOpenUiShadowRoot } from "../../src/platform/ui/ui-root";
 import dataStyles from "../../src/styles/r11-data.css?inline";
 import sharedStyles from "../../src/styles/shared.css?inline";
+import "../../src/styles/shared.css";
 import polishStyles from "../../src/styles/sidepanel-polish.css?inline";
 
 const host = $ui<HTMLElement>("#root");

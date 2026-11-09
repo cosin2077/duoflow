@@ -133,10 +133,6 @@
   color: var(--wa-ink);
   font-size: var(--wa-font-sm);
   font-weight: 500;
-}
-.wa-chat-shell .wa-conversation-empty-state .wa-r9-template-list > button b {
-  font-size: var(--wa-font-sm);
-  font-weight: 500;
   line-height: 1.55;
 }
 .wa-chat-shell .wa-conversation-empty-state .wa-r9-template-list > button i {
@@ -170,8 +166,7 @@
   gap: var(--wa-xs);
 }
 .wa-chat-shell .wa-header-actions > .wa-header-button,
-.wa-chat-shell .wa-header-actions > .wa-r9-secondary-action,
-.wa-chat-shell .wa-action-inline > .wa-r9-secondary-action {
+.wa-chat-shell .wa-header-actions > .wa-r9-secondary-action {
   display: inline-grid;
   width: var(--wa-2xl);
   min-width: var(--wa-2xl);
@@ -183,8 +178,7 @@
   place-items: center;
 }
 .wa-chat-shell .wa-header-actions > .wa-header-button > svg,
-.wa-chat-shell .wa-header-actions > .wa-r9-secondary-action > svg,
-.wa-chat-shell .wa-action-inline > .wa-r9-secondary-action > svg {
+.wa-chat-shell .wa-header-actions > .wa-r9-secondary-action > svg {
   display: block;
   width: var(--wa-lg);
   height: var(--wa-lg);
