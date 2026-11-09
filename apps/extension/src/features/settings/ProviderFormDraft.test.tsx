@@ -1,6 +1,6 @@
 import "@testing-library/jest-dom/vitest";
 
-import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { AgentBehaviorSettingsSchema, ProviderProfileSchema } from "@web-assist/contracts";
 import type { ComponentProps } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -9,6 +9,7 @@ import { ProviderForm } from "./ProviderForm";
 afterEach(() => {
   cleanup();
   vi.useRealTimers();
+  vi.unstubAllGlobals();
   vi.restoreAllMocks();
 });
 
@@ -56,6 +57,44 @@ function flushAutoSave() {
 }
 
 describe("ProviderForm draft synchronization", () => {
+  it("shows normalized AnySearch key counts and tests with the runtime rotation path", async () => {
+    const fetch = vi
+      .fn<typeof globalThis.fetch>()
+      .mockResolvedValueOnce(new Response("expired", { status: 401 }))
+      .mockResolvedValueOnce(Response.json({ data: { results: [] } }));
+    vi.stubGlobal("fetch", fetch);
+    const onSearchSave = vi.fn();
+    renderForm({
+      search: { provider: "anysearch", apiKey: "", endpoint: "" },
+      onSearchSave,
+    });
+
+    const keys = screen.getByLabelText("搜索 API Key");
+    fireEvent.change(keys, { target: { value: "first，first\n, second;" } });
+    expect(screen.getByText("已识别 2 个 Key · 忽略 2 个空项 · 去重 1 项")).toBeInTheDocument();
+    fireEvent.blur(keys);
+    expect(onSearchSave).toHaveBeenLastCalledWith({
+      provider: "anysearch",
+      apiKey: "first，first\n, second;",
+      endpoint: "",
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "测试搜索" }));
+    await screen.findByText(/^搜索可用/);
+    await waitFor(() => expect(fetch).toHaveBeenCalledTimes(2));
+    expect(
+      fetch.mock.calls.map(([, init]) => new Headers(init?.headers).get("authorization")),
+    ).toEqual(["Bearer first", "Bearer second"]);
+  });
+
+  it("disables AnySearch testing when no non-empty key remains", () => {
+    renderForm({ search: { provider: "anysearch", apiKey: " , ， ;\n", endpoint: "" } });
+    const feedback = document.querySelector(".wa-search-key-feedback");
+    expect(feedback).toHaveTextContent("未识别有效 Key");
+    expect(feedback).toHaveTextContent("忽略 5 个空项");
+    expect(screen.getByRole("button", { name: "测试搜索" })).toBeDisabled();
+  });
+
   it("preserves later typing when an earlier save returns and synchronizes untouched fields", () => {
     vi.useFakeTimers();
     const onSave = vi.fn();

@@ -8,10 +8,15 @@ import {
   type ProviderSiteOverride,
   type ServiceSettings,
 } from "@web-assist/contracts";
-import { type FocusEvent, type FormEvent, useEffect, useRef, useState } from "react";
+import { type FocusEvent, type FormEvent, useEffect, useMemo, useRef, useState } from "react";
 import { useForm } from "react-hook-form";
 import { NumberInput } from "../../platform/ui/NumberInput";
 import { Select } from "../../platform/ui/Select";
+import {
+  AnySearchProvider,
+  describeAnySearchFailure,
+  parseAnySearchKeys,
+} from "../search/anysearch";
 import {
   ConfigurableWebSearch,
   defaultSearchEndpoint,
@@ -134,6 +139,12 @@ export function isPlausibleBaseUrl(value: string): boolean {
   }
 }
 
+function hasSearchKey(search: ServiceSettings["search"]): boolean {
+  if (search.provider === "searxng") return true;
+  if (search.provider === "anysearch") return parseAnySearchKeys(search.apiKey).keys.length > 0;
+  return Boolean(search.apiKey.trim());
+}
+
 export function ProviderForm({
   profile,
   agent,
@@ -192,6 +203,23 @@ export function ProviderForm({
     setDraft: setSearchDraft,
     flush: flushSearch,
   } = useDebouncedCommit({ value: search, onCommit: onSearchSave, resetSignal });
+  const parsedAnySearchKeys = useMemo(
+    () => parseAnySearchKeys(searchDraft.apiKey),
+    [searchDraft.apiKey],
+  );
+  const anySearchKeyFeedback = [
+    searchDraft.apiKey.trim()
+      ? parsedAnySearchKeys.keys.length > 0
+        ? `已识别 ${parsedAnySearchKeys.keys.length} 个 Key`
+        : "未识别有效 Key"
+      : "支持英文或中文逗号、分号和换行",
+    ...(parsedAnySearchKeys.emptyCount > 0
+      ? [`忽略 ${parsedAnySearchKeys.emptyCount} 个空项`]
+      : []),
+    ...(parsedAnySearchKeys.duplicateCount > 0
+      ? [`去重 ${parsedAnySearchKeys.duplicateCount} 项`]
+      : []),
+  ].join(" · ");
   const {
     register,
     watch,
@@ -206,6 +234,26 @@ export function ProviderForm({
     defaultValues: providerFormValues(profile),
   });
   const kind = watch("kind");
+  const testSearch = async () => {
+    setTestingSearch(true);
+    setSearchStatus(undefined);
+    try {
+      const tester =
+        searchDraft.provider === "anysearch"
+          ? new AnySearchProvider({ apiKey: searchDraft.apiKey })
+          : new ConfigurableWebSearch(searchDraft);
+      const result = await tester.test();
+      setSearchStatus(`搜索可用 · ${result.latencyMs} ms`);
+    } catch (error) {
+      setSearchStatus(
+        searchDraft.provider === "anysearch"
+          ? (describeAnySearchFailure(error) ?? "搜索测试失败，请检查服务状态")
+          : "搜索测试失败，请检查地址和密钥",
+      );
+    } finally {
+      setTestingSearch(false);
+    }
+  };
   const examples = {
     "openai-compatible": { baseUrl: "https://api.example.com/v1", model: "your-model-id" },
     anthropic: { baseUrl: "https://api.anthropic.com/v1", model: "claude-sonnet-4-6" },
@@ -1004,18 +1052,37 @@ export function ProviderForm({
                 id="wa-provider-search-api-key"
                 configured={Boolean(searchDraft.apiKey)}
               >
-                <SecretInput
-                  bare
-                  id="wa-provider-search-api-key"
-                  label="搜索 API Key"
-                  autoComplete="new-password"
-                  value={searchDraft.apiKey}
-                  placeholder="未配置"
-                  onChange={(event) =>
-                    setSearchDraft({ ...searchDraft, apiKey: event.currentTarget.value })
-                  }
-                  onBlur={() => flushSearch()}
-                />
+                {searchDraft.provider === "anysearch" ? (
+                  <SecretTextarea
+                    id="wa-provider-search-api-key"
+                    label="搜索 API Key"
+                    rows={2}
+                    value={searchDraft.apiKey}
+                    placeholder="可用逗号、分号或换行分隔多个 Key"
+                    onChange={(event) =>
+                      setSearchDraft({ ...searchDraft, apiKey: event.currentTarget.value })
+                    }
+                    onBlur={() => flushSearch()}
+                  />
+                ) : (
+                  <SecretInput
+                    bare
+                    id="wa-provider-search-api-key"
+                    label="搜索 API Key"
+                    autoComplete="new-password"
+                    value={searchDraft.apiKey}
+                    placeholder="未配置"
+                    onChange={(event) =>
+                      setSearchDraft({ ...searchDraft, apiKey: event.currentTarget.value })
+                    }
+                    onBlur={() => flushSearch()}
+                  />
+                )}
+                {searchDraft.provider === "anysearch" ? (
+                  <small className="wa-search-key-feedback" aria-live="polite">
+                    {anySearchKeyFeedback}
+                  </small>
+                ) : null}
               </SettingsField>
               <SettingsRow
                 title="测试搜索"
@@ -1028,7 +1095,7 @@ export function ProviderForm({
                     >
                       {searchStatus}
                     </output>
-                  ) : !searchDraft.apiKey && searchDraft.provider !== "searxng" ? (
+                  ) : !hasSearchKey(searchDraft) ? (
                     "配置 Key 后可用"
                   ) : undefined
                 }
@@ -1038,22 +1105,8 @@ export function ProviderForm({
                   className="wa-set-btn"
                   aria-label="测试搜索"
                   aria-busy={testingSearch}
-                  disabled={
-                    testingSearch || (!searchDraft.apiKey && searchDraft.provider !== "searxng")
-                  }
-                  onClick={() => {
-                    setTestingSearch(true);
-                    setSearchStatus(undefined);
-                    void new ConfigurableWebSearch({
-                      provider: searchDraft.provider,
-                      apiKey: searchDraft.apiKey,
-                      endpoint: searchDraft.endpoint,
-                    })
-                      .test()
-                      .then((result) => setSearchStatus(`搜索可用 · ${result.latencyMs} ms`))
-                      .catch(() => setSearchStatus("搜索测试失败，请检查地址和密钥"))
-                      .finally(() => setTestingSearch(false));
-                  }}
+                  disabled={testingSearch || !hasSearchKey(searchDraft)}
+                  onClick={() => void testSearch()}
                 >
                   {testingSearch ? "测试中…" : "测试"}
                 </button>
@@ -1324,36 +1377,43 @@ export function ProviderForm({
                   默认 {defaultSearchEndpoint(searchDraft.provider as WebSearchProviderId)}
                 </small>
               )}
-              <SecretInput
-                id="wa-provider-search-api-key"
-                label="搜索 API Key"
-                autoComplete="new-password"
-                configured={Boolean(searchDraft.apiKey)}
-                value={searchDraft.apiKey}
-                placeholder={searchDraft.provider === "searxng" ? "可选" : "未配置"}
-                onChange={(event) =>
-                  setSearchDraft({ ...searchDraft, apiKey: event.currentTarget.value })
-                }
-                onBlur={() => flushSearch()}
-              />
+              {searchDraft.provider === "anysearch" ? (
+                <SecretTextarea
+                  id="wa-provider-search-api-key"
+                  label="搜索 API Key"
+                  rows={2}
+                  value={searchDraft.apiKey}
+                  placeholder="可用逗号、分号或换行分隔多个 Key"
+                  onChange={(event) =>
+                    setSearchDraft({ ...searchDraft, apiKey: event.currentTarget.value })
+                  }
+                  onBlur={() => flushSearch()}
+                />
+              ) : (
+                <SecretInput
+                  id="wa-provider-search-api-key"
+                  label="搜索 API Key"
+                  autoComplete="new-password"
+                  configured={Boolean(searchDraft.apiKey)}
+                  value={searchDraft.apiKey}
+                  placeholder="未配置"
+                  onChange={(event) =>
+                    setSearchDraft({ ...searchDraft, apiKey: event.currentTarget.value })
+                  }
+                  onBlur={() => flushSearch()}
+                />
+              )}
+              {searchDraft.provider === "anysearch" ? (
+                <small className="wa-search-key-feedback" aria-live="polite">
+                  {anySearchKeyFeedback}
+                </small>
+              ) : null}
               <div className="wa-provider-actions">
                 <button
                   type="button"
                   className="wa-outline-command"
-                  disabled={testingSearch}
-                  onClick={() => {
-                    setTestingSearch(true);
-                    setSearchStatus(undefined);
-                    void new ConfigurableWebSearch({
-                      provider: searchDraft.provider,
-                      apiKey: searchDraft.apiKey,
-                      endpoint: searchDraft.endpoint,
-                    })
-                      .test()
-                      .then((result) => setSearchStatus(`搜索可用（${result.latencyMs}ms）`))
-                      .catch(() => setSearchStatus("搜索测试失败，请检查地址和密钥"))
-                      .finally(() => setTestingSearch(false));
-                  }}
+                  disabled={testingSearch || !hasSearchKey(searchDraft)}
+                  onClick={() => void testSearch()}
                 >
                   {testingSearch ? "测试中…" : "测试搜索"}
                 </button>
