@@ -172,6 +172,187 @@
   min-width: 0;
 }
 
+/* Options-only control system: align the 3 switch implementations with R11's
+   40×24 track, keep native checkboxes at the shared 16px size, and normalize
+   disabled actions without changing the sidepanel's own controls. */
+.wa-settings-view.wa-settings-options input[type="checkbox"]:not([role="switch"]),
+.wa-settings-view.wa-settings-options input[type="radio"] {
+  width: 16px;
+  height: 16px;
+  min-height: 16px;
+  flex: none;
+  border: 1px solid var(--wa-line-strong);
+  border-radius: var(--wa-radius-xs);
+  background: var(--wa-paper-raised);
+  box-shadow: none;
+  cursor: pointer;
+}
+
+.wa-settings-view.wa-settings-options input[type="radio"] {
+  border-radius: var(--wa-radius-round);
+}
+
+.wa-settings-view.wa-settings-options input:is([type="checkbox"], [type="radio"]):checked {
+  border-color: var(--wa-accent);
+  background: var(--wa-accent);
+  color: var(--wa-on-accent);
+}
+
+.wa-settings-options .wa-settings-advanced-control input:checked::after {
+  width: 7px;
+  height: 4px;
+  margin: 0;
+}
+
+.wa-settings-options .wa-set-switch {
+  position: relative;
+  display: block;
+  width: 40px;
+  height: 32px;
+  flex: none;
+}
+
+.wa-settings-options .wa-set-switch > input {
+  position: absolute;
+  inset: 0;
+  z-index: var(--wa-z-base);
+  width: 40px;
+  height: 32px;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.wa-settings-options .wa-set-switch > span,
+.wa-settings-options .wa-switch-track {
+  position: absolute;
+  top: 4px;
+  left: 0;
+  width: 40px;
+  height: 24px;
+  border-radius: var(--wa-radius-pill);
+  background: var(--wa-line-strong);
+}
+
+.wa-settings-options .wa-set-switch > span::after,
+.wa-settings-options .wa-switch-track::after {
+  top: 2px;
+  left: 2px;
+  width: 20px;
+  height: 20px;
+  border-radius: var(--wa-radius-pill);
+  background: var(--wa-paper);
+  box-shadow: var(--wa-shadow-switch);
+}
+
+.wa-settings-options .wa-set-switch > input:checked + span,
+.wa-settings-options .wa-switch input:checked + .wa-switch-track {
+  background: var(--wa-accent);
+}
+
+.wa-settings-options .wa-set-switch > input:checked + span::after,
+.wa-settings-options .wa-switch input:checked + .wa-switch-track::after {
+  transform: translateX(16px);
+}
+
+.wa-settings-options .wa-switch {
+  width: 40px;
+  height: 32px;
+}
+
+.wa-settings-options .wa-switch input {
+  width: 40px;
+  height: 32px;
+}
+
+.wa-settings-options .wa-extension-master .wa-switch {
+  width: 40px;
+  height: 32px;
+}
+
+.wa-settings-options .wa-extension-master .wa-switch input {
+  width: 40px;
+  height: 32px;
+}
+
+.wa-settings-options .wa-switch-track {
+  top: 4px;
+  width: 40px;
+  height: 24px;
+}
+
+.wa-settings-options .wa-extension-master .wa-switch-track {
+  width: 40px;
+  height: 24px;
+}
+
+.wa-settings-options .wa-extension-master .wa-switch-track::after {
+  top: 2px;
+  left: 2px;
+  width: 20px;
+  height: 20px;
+}
+
+.wa-settings-options .wa-extension-master .wa-switch input:checked + .wa-switch-track::after {
+  transform: translateX(16px);
+}
+
+.wa-settings-options .wa-set-switch:has(input:focus-visible) > span,
+.wa-settings-options .wa-switch input:focus-visible + .wa-switch-track,
+.wa-settings-options .wa-switch-line input[role="switch"]:focus-visible {
+  outline: 2px solid var(--wa-accent);
+  outline-offset: 2px;
+}
+
+.wa-settings-options .wa-set-switch:has(input:disabled),
+.wa-settings-options .wa-switch:has(input:disabled) {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.wa-settings-options .wa-switch-line input[role="switch"] {
+  width: 40px;
+  min-width: 40px;
+  height: 24px;
+  border: 0;
+  border-radius: var(--wa-radius-pill);
+  background: var(--wa-line-strong);
+  cursor: pointer;
+}
+
+.wa-settings-options .wa-switch-line input[role="switch"]::before {
+  top: 2px;
+  left: 2px;
+  width: 20px;
+  height: 20px;
+  background: var(--wa-paper);
+  box-shadow: var(--wa-shadow-switch);
+}
+
+.wa-settings-options .wa-switch-line input[role="switch"]:checked {
+  border-color: var(--wa-accent);
+  background: var(--wa-accent);
+}
+
+.wa-settings-options .wa-switch-line input[role="switch"]:checked::before {
+  transform: translateX(16px);
+}
+
+.wa-settings-options .wa-switch-line input[role="switch"]:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.wa-settings-view.wa-settings-options button:disabled,
+.wa-settings-view.wa-settings-options button:disabled:hover {
+  border-color: var(--wa-line);
+  color: var(--wa-ink-soft);
+  background: var(--wa-paper-muted);
+  box-shadow: none;
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
 .wa-settings-options .wa-set-field {
   position: relative;
 }
