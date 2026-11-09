@@ -31,6 +31,7 @@ export function PageExtensionsView({
         description="允许当前网页注册 Page Tool 与 Runtime Plugin；每次执行仍校验文档身份。"
         permission={permission}
         availability={availability}
+        showLabel={false}
         onChange={onChange}
       />
     </SettingsSection>

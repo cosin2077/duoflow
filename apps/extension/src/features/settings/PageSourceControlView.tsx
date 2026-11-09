@@ -31,6 +31,7 @@ export function PageSourceControlView({
         description="允许采集、搜索和按行读取当前页面及网络资源源码，并通过 CSS Overlay 修改已授权页面；JavaScript Overlay 还需增强页面控制权限。"
         permission={permission}
         availability={availability}
+        showLabel={false}
         onChange={onChange}
       />
     </SettingsSection>

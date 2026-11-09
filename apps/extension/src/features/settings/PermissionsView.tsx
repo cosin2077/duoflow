@@ -20,12 +20,14 @@ export function PermissionSwitch({
   description,
   permission,
   availability,
+  showLabel = true,
   onChange,
 }: {
   label: string;
   description: string;
   permission: PermissionDomain;
   availability: PermissionAvailability[PermissionName];
+  showLabel?: boolean;
   onChange(enabled: boolean): void;
 }) {
   const sidepanel = useSettingsDesign();
@@ -44,7 +46,7 @@ export function PermissionSwitch({
   return (
     <label className="wa-switch-line is-risk">
       <span>
-        <strong>{label}</strong>
+        <strong className={showLabel ? undefined : "wa-sr-only"}>{label}</strong>
         <small>{description}</small>
         {!availability.available && availability.reason ? (
           <small>{availability.reason}</small>
