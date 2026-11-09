@@ -17,12 +17,13 @@ import { deepActiveElement, useUiRoot } from "../../platform/ui/ui-root";
 import { useManagedDialog } from "../../platform/ui/use-managed-dialog";
 
 type ActionButton = ReactElement<{
-  title?: string;
+  title?: string | undefined;
   children?: ReactNode;
   role?: string;
   "aria-checked"?: boolean;
   "aria-label"?: string | undefined;
   className?: string;
+  "data-tip"?: string | undefined;
 }>;
 
 function hasVisibleText(node: ReactNode): boolean {
@@ -252,16 +253,20 @@ export function ActionMenu({
                     const secondary = button.props.className?.includes("wa-r9-secondary-action");
                     const secondaryFirst = secondary && !secondaryStarted;
                     if (secondary) secondaryStarted = true;
+                    const accessibleName = button.props["aria-label"] ?? button.props.title;
+                    const hasText = hasVisibleText(button.props.children);
                     return cloneElement(button, {
-                      "aria-label": button.props["aria-label"] ?? button.props.title,
+                      "aria-label": accessibleName,
                       role:
                         button.props["aria-checked"] === undefined ? "menuitem" : "menuitemradio",
+                      title: undefined,
+                      "data-tip": instantTooltip && !hasText ? accessibleName : undefined,
                       className:
                         `${button.props.className ?? ""}${secondaryFirst ? " wa-r9-secondary-action-first" : ""}`.trim(),
                       children: (
                         <>
                           {button.props.children}
-                          {hasVisibleText(button.props.children) ? null : (
+                          {hasText || (instantTooltip && accessibleName) ? null : (
                             <span>{button.props.title}</span>
                           )}
                         </>

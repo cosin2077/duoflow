@@ -1,6 +1,10 @@
 import { describe, expect, it } from "vitest";
 
-import { fitSelectionBar, SELECTION_BAR_EDGE_GAP } from "./selection-bar-placement";
+import {
+  fitSelectionBar,
+  SELECTION_BAR_EDGE_GAP,
+  SELECTION_BAR_SELECTION_GAP,
+} from "./selection-bar-placement";
 
 const viewport = { width: 1200, height: 800 };
 const bar = { width: 320, height: 28 };
@@ -21,7 +25,7 @@ describe("selection toolbar placement", () => {
 
     expect(fit.placement).toBe("top");
     expect(fit.x).toBe(300);
-    expect(bottomEdge(fit, bar.height)).toBe(208 - SELECTION_BAR_EDGE_GAP);
+    expect(bottomEdge(fit, bar.height)).toBe(208 - SELECTION_BAR_SELECTION_GAP);
   });
 
   it("flips above the selection when the bottom placement would overflow", () => {
@@ -30,8 +34,18 @@ describe("selection toolbar placement", () => {
     const fit = fitSelectionBar({ x: 200, y: 768, placement: "bottom" }, selection, viewport, bar);
 
     expect(fit.placement).toBe("top");
-    // At least 12px below the bar's bottom edge, and above the selection.
-    expect(bottomEdge(fit, bar.height)).toBeLessThanOrEqual(selection.top - SELECTION_BAR_EDGE_GAP);
+    // At least 8px below the bar's bottom edge, and above the selection.
+    expect(bottomEdge(fit, bar.height)).toBeLessThanOrEqual(
+      selection.top - SELECTION_BAR_SELECTION_GAP,
+    );
+  });
+
+  it("reserves one text line plus an 8px gap when it must render below", () => {
+    const selection = { left: 200, top: 20, bottom: 40, width: 160, lineHeight: 24 };
+    const fit = fitSelectionBar({ x: 200, y: 48, placement: "bottom" }, selection, viewport, bar);
+
+    expect(fit.placement).toBe("bottom");
+    expect(topEdge(fit, bar.height)).toBe(selection.bottom + selection.lineHeight + 8);
   });
 
   it("never leaves less than 12px to the viewport bottom", () => {

@@ -262,7 +262,6 @@ export function RegionCapture({
           type="button"
           className="is-close"
           aria-label="取消截图"
-          title="取消（Esc）"
           data-tip="取消"
           onClick={onCancel}
         >
