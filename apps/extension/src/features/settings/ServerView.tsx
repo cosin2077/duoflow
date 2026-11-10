@@ -588,9 +588,11 @@ export function ServerView({
         ) : null}
       </div>
       {archive !== undefined ? (
-        <div className="wa-service-archive-settings" data-archive-settings>
-          <label className="wa-field" htmlFor="wa-archive-provider">
-            <span>Archive v5 自动备份目标</span>
+        <div className="wa-field wa-service-archive-settings" data-archive-settings>
+          <label className="wa-field-label" htmlFor="wa-archive-provider">
+            Archive v5 自动备份目标
+          </label>
+          <div className="wa-service-archive-control">
             <Select
               id="wa-archive-provider"
               className="wa-input-f"
@@ -607,21 +609,20 @@ export function ServerView({
               <option value="drive">Google Drive</option>
               <option value="server">Web Assist Server</option>
             </Select>
-          </label>
-          <label className="wa-check-line wa-service-check">
-            <input
-              type="checkbox"
-              checked={archive.autoBackup}
-              disabled={!archive.backupProvider}
-              onChange={(event) =>
-                onArchiveChange?.({ ...archive, autoBackup: event.currentTarget.checked })
-              }
-            />
-            会话变更后自动创建 Archive v5 归档
-          </label>
-          <div className="wa-hint">
-            Archive v5
-            与旧版加密备份独立；启用后会在会话变更后合并调度一次，未连接目标时保留失败状态并等待下一次变更。
+            <label className="wa-check-line wa-service-check">
+              <input
+                type="checkbox"
+                checked={archive.autoBackup}
+                disabled={!archive.backupProvider}
+                onChange={(event) =>
+                  onArchiveChange?.({ ...archive, autoBackup: event.currentTarget.checked })
+                }
+              />
+              会话变更后自动创建 Archive v5 归档
+            </label>
+            <div className="wa-hint">
+              Archive v5 与旧版加密备份独立；启用后会在会话变更后合并调度一次，未连接目标时保留失败状态并等待下一次变更。
+            </div>
           </div>
         </div>
       ) : null}
@@ -636,23 +637,25 @@ export function ServerView({
       </div>
       <div className="wa-field wa-server-client-field">
         <label className="wa-field-label" htmlFor="wa-server-client-name">客户端名称</label>
-        <input
-          id="wa-server-client-name"
-          className="wa-input-f"
-          aria-label="远程控制客户端名称"
-          maxLength={120}
-          placeholder={
-            remoteControlEnabled ? "浏览器名称，例如 Office Chrome" : "留空自动生成浏览器名称"
-          }
-          spellCheck={false}
-          value={clientName}
-          onChange={(event) => setClientName(event.currentTarget.value)}
-          onBlur={() => {
-            if (clientName.trim()) onRemoteClientNameChange?.(clientName);
-          }}
-        />
-        <div className="wa-hint" aria-live="polite">
-          {remoteControlEnabled ? "已开启" : "已关闭"}
+        <div className="wa-server-client-control">
+          <input
+            id="wa-server-client-name"
+            className="wa-input-f"
+            aria-label="远程控制客户端名称"
+            maxLength={120}
+            placeholder={
+              remoteControlEnabled ? "浏览器名称，例如 Office Chrome" : "留空自动生成浏览器名称"
+            }
+            spellCheck={false}
+            value={clientName}
+            onChange={(event) => setClientName(event.currentTarget.value)}
+            onBlur={() => {
+              if (clientName.trim()) onRemoteClientNameChange?.(clientName);
+            }}
+          />
+          <div className="wa-hint" aria-live="polite">
+            {remoteControlEnabled ? "已开启" : "已关闭"}
+          </div>
         </div>
       </div>
       {source.dump !== undefined && source.load !== undefined ? (
