@@ -1,4 +1,4 @@
-import { mkdir } from "node:fs/promises";
+import { mkdir, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import type { Locator, Page } from "@playwright/test";
 import type { AgentBehaviorSettings } from "@web-assist/contracts";
@@ -17,6 +17,86 @@ async function hitTarget(locator: Locator) {
     const hit = root.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2);
     return !!hit && (hit === element || element.contains(hit));
   });
+}
+async function verifyTransparentPixels(page: Page, name: string) {
+  await mkdir(shots, { recursive: true });
+  const geometry = await page.locator(".mini-answer").evaluate((answer) => {
+    const root = answer.getRootNode() as ShadowRoot;
+    const rect = (e: Element) =>
+      e.getBoundingClientRect().toJSON() as { x: number; y: number; width: number; height: number };
+    const composer = root.querySelector(".mini-composer");
+    if (!composer) throw new Error("Mini composer missing");
+    return {
+      answer: rect(answer),
+      bubbles: [...answer.querySelectorAll(".mini-entry, .mini-typing")].map(rect),
+      composer: rect(composer),
+    };
+  });
+  const visible = PNG.sync.read(await page.screenshot({ animations: "disabled" }));
+  // Paint ablation only: hide the HUD without moving any host content. This is a
+  // pixel reference, not a scripted substitute for exercising a product control.
+  const hidden = PNG.sync.read(
+    await page.screenshot({
+      animations: "disabled",
+      style: "[data-mini-hud] { visibility: hidden !important; }",
+      path: resolve(shots, `${name}-hidden.png`),
+    }),
+  );
+  // Negative control reproduces the previous clipped, broad bubble shadows.
+  const previous = PNG.sync.read(
+    await page.screenshot({
+      animations: "disabled",
+      style: ".mini-entry, .mini-typing { box-shadow: var(--wa-popover-shadow) !important; }",
+    }),
+  );
+  const contains = (
+    r: { x: number; y: number; width: number; height: number },
+    x: number,
+    y: number,
+    padding: number,
+  ) =>
+    x >= r.x - padding &&
+    x < r.x + r.width + padding &&
+    y >= r.y - padding &&
+    y < r.y + r.height + padding;
+  let sampled = 0;
+  let changed = 0;
+  let previousChanged = 0;
+  let maxDelta = 0;
+  const a = geometry.answer;
+  for (let y = Math.ceil(a.y); y < a.y + a.height; y += 3) {
+    for (let x = Math.ceil(a.x); x < a.x + a.width; x += 3) {
+      // Keep each bubble's compact shadow and the unchanged input bar shadow out
+      // of the page-background comparison; include the scroller's outer edges.
+      if (
+        geometry.bubbles.some((b) => contains(b, x, y, 8)) ||
+        contains(geometry.composer, x, y, 48)
+      )
+        continue;
+      const i = (y * hidden.width + x) * 4;
+      let delta = 0;
+      let oldDelta = 0;
+      for (let c = 0; c < 3; c += 1) {
+        delta = Math.max(delta, Math.abs((visible.data[i + c] ?? 0) - (hidden.data[i + c] ?? 0)));
+        oldDelta = Math.max(
+          oldDelta,
+          Math.abs((previous.data[i + c] ?? 0) - (hidden.data[i + c] ?? 0)),
+        );
+      }
+      sampled += 1;
+      if (delta) changed += 1;
+      if (oldDelta) previousChanged += 1;
+      maxDelta = Math.max(maxDelta, delta);
+    }
+  }
+  await writeFile(
+    resolve(shots, `${name}-pixels.json`),
+    JSON.stringify({ sampled, changed, maxDelta, previousChanged }, null, 2),
+  );
+  expect(sampled).toBeGreaterThan(100);
+  expect(previousChanged).toBeGreaterThan(0);
+  expect(changed).toBe(0);
+  expect(maxDelta).toBe(0);
 }
 function pdfFile() {
   const objects = [
@@ -107,8 +187,27 @@ for (const surface of ["page", "sidepanel"] as const) {
         const m = await menu.boundingBox();
         if (!t || !m) throw new Error("Permission geometry missing");
         expect(Math.abs(m.x - Math.max(8, Math.min(t.x, width - m.width - 8)))).toBeLessThan(1);
-        expect(m.width).toBeGreaterThanOrEqual(192);
-        expect(m.width).toBeLessThanOrEqual(224);
+        const intrinsic = await menu.evaluate((element) => {
+          const labels = [...element.querySelectorAll(".wa-permission-item > span")].map(
+            (label) => {
+              const range = document.createRange();
+              range.selectNodeContents(label);
+              return range.getBoundingClientRect().width;
+            },
+          );
+          // Two 16px icons, two 8px gaps, item inline padding 16px,
+          // menu padding 8px and border 2px. There is no artificial minimum width.
+          return Math.max(...labels) + 74;
+        });
+        expect(Math.abs(m.width - intrinsic)).toBeLessThan(1);
+        if (t.x + m.width <= width - 8) expect(Math.abs(m.x - t.x)).toBeLessThan(1);
+        await expect(trigger.locator(".wa-r9-permission-label")).toHaveText("跟随全局");
+        await expect(trigger).toHaveAttribute("aria-description", /当前生效：/);
+        await expect(trigger).toHaveAttribute("data-tip", /当前：/);
+        await expect(menu.getByRole("menuitemradio", { name: "跟随全局设置" })).toHaveAttribute(
+          "aria-checked",
+          "true",
+        );
         const items = menu.getByRole("menuitemradio");
         await expect(items).toHaveCount(4);
         for (const item of await items.all()) {
@@ -127,6 +226,18 @@ for (const surface of ["page", "sidepanel"] as const) {
         await capture(page, `${surface}-${width}-${scheme}-permission`);
         await page.keyboard.press("Escape");
         await expect(trigger).toBeFocused();
+        if (surface === "sidepanel") {
+          const research = page.getByRole("button", { name: "单次深度调研" });
+          const researchBox = await research.boundingBox();
+          const triggerBox = await trigger.boundingBox();
+          if (!researchBox || !triggerBox) throw new Error("Toolbar geometry missing");
+          expect(triggerBox.x - researchBox.x - researchBox.width).toBeGreaterThanOrEqual(8);
+          const ring = await trigger.evaluate((e) => {
+            const s = getComputedStyle(e);
+            return Number.parseFloat(s.outlineWidth) + Number.parseFloat(s.outlineOffset);
+          });
+          expect(triggerBox.x - ring).toBeGreaterThan(researchBox.x + researchBox.width);
+        }
         const metrics = await tray.evaluate((list) => {
           const chip = list.querySelector("li");
           const remove = chip?.querySelector(".wa-attachment-remove");
@@ -137,7 +248,8 @@ for (const surface of ["page", "sidepanel"] as const) {
           const root = list.getRootNode() as ShadowRoot;
           return {
             centerDelta: Math.abs(a.y + a.height / 2 - b.y - b.height / 2),
-            scrollable: list.scrollWidth > list.clientWidth,
+            scrollable: list.scrollHeight > list.clientHeight,
+            horizontalOverflow: list.scrollWidth > list.clientWidth,
             right: list.getBoundingClientRect().right,
             documentOverflow: document.documentElement.scrollWidth > innerWidth,
             rows: new Set([...list.children].map((e) => e.getBoundingClientRect().top)).size,
@@ -145,10 +257,11 @@ for (const surface of ["page", "sidepanel"] as const) {
           };
         });
         expect(metrics.centerDelta).toBeLessThan(1);
-        expect(metrics.scrollable).toBe(true);
+        if (width <= 400) expect(metrics.scrollable).toBe(true);
         expect(metrics.right).toBeLessThanOrEqual(width);
         expect(metrics.documentOverflow).toBe(false);
-        expect(metrics.rows).toBe(1);
+        expect(metrics.rows).toBeGreaterThan(1);
+        expect(metrics.horizontalOverflow).toBe(false);
         expect(metrics.hit).toBe(true);
         const toolbar = await page.locator(".wa-composer-toolbar").evaluate((bar) => {
           const boxes = [...bar.querySelectorAll("button")]
@@ -158,10 +271,30 @@ for (const surface of ["page", "sidepanel"] as const) {
           return {
             centerDelta: Math.max(...centers) - Math.min(...centers),
             right: Math.max(...boxes.map((r) => r.right)),
+            gaps: boxes.slice(1).map((r, i) => r.left - (boxes[i]?.right ?? 0)),
           };
         });
         expect(toolbar.centerDelta).toBeLessThanOrEqual(1);
         expect(toolbar.right).toBeLessThanOrEqual(width);
+        if (surface === "sidepanel") expect(toolbar.gaps.every((gap) => gap >= 4)).toBe(true);
+        // Every remove action is fully visible once its row is scrolled into view.
+        // No horizontal scrolling or partly clipped chip is needed to reach it.
+        for (const chip of await tray.locator("li").all()) {
+          const remove = chip.getByRole("button", { name: /^移除附件/ });
+          await chip.scrollIntoViewIfNeeded();
+          const c = await chip.boundingBox();
+          const b = await remove.boundingBox();
+          const area = await tray.boundingBox();
+          if (!c || !b || !area) throw new Error("Attachment geometry missing");
+          expect(c.y).toBeGreaterThanOrEqual(area.y);
+          expect(c.y + c.height).toBeLessThanOrEqual(area.y + area.height);
+          expect(c.x).toBeGreaterThanOrEqual(area.x);
+          expect(c.x + c.width).toBeLessThanOrEqual(area.x + area.width);
+          expect(b.x).toBeGreaterThanOrEqual(c.x);
+          expect(b.x + b.width).toBeLessThanOrEqual(c.x + c.width);
+          expect(await hitTarget(remove)).toBe(true);
+        }
+        await tray.locator("li").first().scrollIntoViewIfNeeded();
         await capture(page, `${surface}-${width}-${scheme}-attachments`);
         const preview = tray.getByRole("button", { name: "预览附件 photo.png", exact: true });
         await preview.click();
@@ -294,11 +427,18 @@ test("mini HUD has a transparent list with opaque, distinct left/right bubbles",
     content: "Agent answer\n\n- first\n- second\n\n```js\nconst answer = 42;\n```",
   });
   const page = extension.page;
-  await page.goto(`${providerServer.primaryUrl}/basic`);
+  await page.route("**/t98-hud-background", (route) =>
+    route.fulfill({
+      contentType: "text/html",
+      body: "<!doctype html><style>body{margin:24px;background:#fff;color:#202439;font:16px sans-serif}@media(prefers-color-scheme:dark){body{background:#101216;color:#eeeaf5}}</style><h1>Web Assist E2E</h1><p>Transparent conversation surface</p>",
+    }),
+  );
+  await page.goto(`${providerServer.primaryUrl}/t98-hud-background`);
   const input = page.locator(".mini-composer").getByRole("textbox", { name: "给 Agent 的指令" });
   await input.fill("User question");
   await input.press("Enter");
   await expect(page.locator('.mini-entry[data-role="assistant"]')).toContainText("Agent answer");
+  await expect(page.locator(".mini-typing")).toHaveCount(0);
   for (const scheme of ["light", "dark"] as const) {
     await page.emulateMedia({ colorScheme: scheme });
     for (const width of [400, 1280]) {
@@ -324,6 +464,11 @@ test("mini HUD has a transparent list with opaque, distinct left/right bubbles",
           background: bg.backgroundColor,
           shadow: bg.boxShadow,
           blur: bg.backdropFilter,
+          filter: bg.filter,
+          mask: bg.maskImage,
+          backgroundImage: bg.backgroundImage,
+          innerBackground: getComputedStyle(list).backgroundColor,
+          innerShadow: getComputedStyle(list).boxShadow,
           listBorder: bg.borderTopWidth,
           agentRight: a.right,
           listOverflow: list.scrollWidth > list.clientWidth,
@@ -337,6 +482,11 @@ test("mini HUD has a transparent list with opaque, distinct left/right bubbles",
       expect(metrics.background).toBe("rgba(0, 0, 0, 0)");
       expect(metrics.shadow).toBe("none");
       expect(metrics.blur).toBe("none");
+      expect(metrics.filter).toBe("none");
+      expect(metrics.mask).toBe("none");
+      expect(metrics.backgroundImage).toBe("none");
+      expect(metrics.innerBackground).toBe("rgba(0, 0, 0, 0)");
+      expect(metrics.innerShadow).toBe("none");
       expect(metrics.listBorder).toBe("0px");
       expect(metrics.border).toBe("1px");
       expect(metrics.userTail).toBe("4px");
@@ -344,6 +494,7 @@ test("mini HUD has a transparent list with opaque, distinct left/right bubbles",
       expect(metrics.agentRight).toBeLessThan(metrics.listRight);
       expect(metrics.listOverflow).toBe(false);
       await expect(page.locator('.mini-entry[data-role="assistant"] li')).toHaveCount(2);
+      await verifyTransparentPixels(page, `mini-${width}-${scheme}`);
       await capture(page, `mini-${width}-${scheme}`);
     }
   }

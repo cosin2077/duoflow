@@ -71,3 +71,23 @@ it("does not use a media play triangle for the autonomous mode", async () => {
   expect(autonomous.querySelectorAll("svg.lucide-play")).toHaveLength(0);
   expect(container).toBeTruthy();
 });
+
+it.each(["read_only", "guarded", "autonomous"] as const)(
+  "names the inherited selection separately from the effective %s mode",
+  async (effectiveMode) => {
+    render(
+      <ConversationPermission effectiveMode={effectiveMode} onChange={async () => undefined} />,
+    );
+    const trigger = screen.getByRole("button", { name: "会话运行权限：跟随全局设置" });
+    expect(trigger).toHaveTextContent("跟随全局");
+    expect(trigger.querySelector(".lucide-settings")).not.toBeNull();
+    expect(trigger).toHaveAttribute("aria-description", expect.stringContaining("当前生效："));
+    expect(trigger).toHaveAttribute("data-tip", expect.stringContaining("当前："));
+    expect(trigger).not.toHaveAttribute("title");
+    await userEvent.setup().click(trigger);
+    expect(screen.getByRole("menuitemradio", { name: "跟随全局设置" })).toHaveAttribute(
+      "aria-checked",
+      "true",
+    );
+  },
+);

@@ -42,14 +42,16 @@ export function ActionMenu({
   tooltip = true,
   disabled = false,
   disabledDescription,
+  description,
   align = "end",
 }: {
   label: string;
   children: ReactNode;
   icon?: ReactNode;
-  tooltip?: boolean;
+  tooltip?: boolean | string;
   disabled?: boolean;
   disabledDescription?: string | undefined;
+  description?: string | undefined;
   align?: "start" | "end";
 }) {
   const id = useId();
@@ -154,9 +156,9 @@ export function ActionMenu({
         type="button"
         className={`wa-header-button wa-more-button${keyboard ? "" : " wa-pointer-focus"}`}
         onPointerDown={() => setKeyboard(false)}
-        data-tip={tooltip ? label : undefined}
+        data-tip={typeof tooltip === "string" ? tooltip : tooltip ? label : undefined}
         aria-label={label}
-        aria-description={disabled && disabledDescription ? disabledDescription : undefined}
+        aria-description={disabled && disabledDescription ? disabledDescription : description}
         aria-haspopup="menu"
         aria-expanded={open}
         aria-controls={id}

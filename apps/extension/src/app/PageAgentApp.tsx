@@ -804,6 +804,8 @@ export function PageAgentApp({
   const [pendingApproval, setPendingApproval] = useState<ToolCall>();
   const [defaultConversationMode, setDefaultConversationMode] =
     useState<import("@web-assist/contracts").RunMode>();
+  const [inheritedExecutionMode, setInheritedExecutionMode] =
+    useState<import("@web-assist/contracts").RunMode>();
   const [approvalError, setApprovalError] = useState<string>();
   const [inlinePendingApproval, setInlinePendingApproval] = useState<ToolCall>();
   const [inlineApprovalError, setInlineApprovalError] = useState<string>();
@@ -1056,6 +1058,7 @@ export function PageAgentApp({
       const readiness = await browserExtensionSource?.readiness();
       if (!readiness || requestId !== readinessRequest.current) return;
       setProviderConfigured(readiness.providerConfigured);
+      setInheritedExecutionMode(readiness.executionMode);
       if (readiness.starterTemplates) setStarterTemplates(readiness.starterTemplates);
       setPanelOpacity(readiness.panelOpacity ?? 100);
       if (!miniExpandedSave.current.pending)
@@ -3133,6 +3136,7 @@ export function PageAgentApp({
     snapshot && browserAgentSource?.setConversationPermission
       ? {
           mode: snapshot.conversation.executionMode,
+          effectiveMode: snapshot.run.mode,
           disabled:
             snapshot.run.activity?.phase === "steering" ||
             snapshot.run.activity?.phase === "compacting",
@@ -5002,6 +5006,7 @@ export function PageAgentApp({
               (browserAgentSource?.setConversationPermission
                 ? {
                     mode: defaultConversationMode,
+                    effectiveMode: defaultConversationMode ?? inheritedExecutionMode,
                     onChange: async (mode) => {
                       const draft = await browserAgentSource.create(newConversationId);
                       upsertSnapshot(draft);
