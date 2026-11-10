@@ -16,7 +16,7 @@ body {
   font: 1rem / 1.5 var(--wa-font-body);
 }
 body:has(.wa-settings-options) {
-  background: #fff;
+  background: #f7f8fc;
 }
 button,
 input,
