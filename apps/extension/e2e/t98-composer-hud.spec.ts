@@ -4,6 +4,7 @@ import type { Locator, Page } from "@playwright/test";
 import type { AgentBehaviorSettings } from "@web-assist/contracts";
 import { PNG } from "pngjs";
 import { expect, test } from "./fixtures/extension";
+import { nativeArtifactDownload } from "./fixtures/native-download";
 import { isolateSidepanelEditorPort } from "./fixtures/sidepanel-editor";
 
 const shots = resolve(import.meta.dirname, "../output/t98-composer-hud");
@@ -21,6 +22,24 @@ async function hitTarget(locator: Locator) {
 }
 async function verifyTransparentPixels(page: Page, name: string) {
   await mkdir(shots, { recursive: true });
+  await page.evaluate(() => document.fonts.ready);
+  // Resizing and focus loss can still be transitioning the input bar's shadow.
+  // Compare settled paint, keeping the exact zero-difference assertion below.
+  await expect
+    .poll(() =>
+      page
+        .locator("[data-mini-hud]")
+        .evaluate((root) =>
+          root
+            .getAnimations({ subtree: true })
+            .every(
+              (animation) =>
+                animation.effect?.getComputedTiming().endTime === Infinity ||
+                animation.playState === "finished",
+            ),
+        ),
+    )
+    .toBe(true);
   const geometry = await page.locator(".mini-answer").evaluate((answer) => {
     const root = answer.getRootNode() as ShadowRoot;
     const rect = (e: Element) =>
@@ -647,16 +666,13 @@ test("attachment persistent download is accepted by Chrome", async ({ extension 
     mimeType: "text/plain",
     base64: Buffer.from("download lifecycle").toString("base64"),
   });
-  const result = await extension.rpc<{ downloadId: number }>("artifact.download", {
-    id: artifact.id,
+  let acceptedId: number | undefined;
+  const { item, bytes } = await nativeArtifactDownload(extension, "lifecycle.txt", async () => {
+    const result = await extension.rpc<{ downloadId: number }>("artifact.download", {
+      id: artifact.id,
+    });
+    acceptedId = result.downloadId;
   });
-  const worker = await extension.worker();
-  await expect
-    .poll(() =>
-      worker.evaluate(
-        async (id) => (await chrome.downloads.search({ id }))[0]?.state,
-        result.downloadId,
-      ),
-    )
-    .toBe("complete");
+  expect(item.id).toBe(acceptedId);
+  expect(bytes.toString("utf8")).toBe("download lifecycle");
 });
