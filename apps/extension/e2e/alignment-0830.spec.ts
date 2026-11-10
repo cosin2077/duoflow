@@ -51,6 +51,10 @@ test("persists templates, opacity, and Mini HUD layout in an isolated extension"
     await (await extension.worker()).evaluate(() => chrome.runtime.getManifest().version),
   ).toBe("0.86.0");
   await extension.configureProvider(providerServer.primaryUrl);
+  const miniHudAnswerPrompt = "MINI_HUD_COLLAPSE_FIXTURE";
+  const miniHudAnswer = "迷你助手折叠持久化测试答案";
+  providerServer.agentResponder = ({ prompt }) =>
+    prompt === miniHudAnswerPrompt ? { content: miniHudAnswer } : undefined;
   check();
   await page.getByRole("button", { name: "打开 Web Assist" }).click();
   await page.evaluate(() => {
@@ -92,6 +96,13 @@ test("persists templates, opacity, and Mini HUD layout in an isolated extension"
   await page.reload();
   await page.getByRole("button", { name: "打开 Web Assist" }).click();
   await expect(page.getByRole("button", { name: "检查文档" })).toBeVisible();
+  await page.getByRole("combobox", { name: "给 Agent 的指令" }).fill(miniHudAnswerPrompt);
+  await page.getByRole("button", { name: "发送指令" }).click();
+  await expect(page.locator(".wa-message-assistant .wa-message-content")).toContainText(
+    miniHudAnswer,
+  );
+  await expect.poll(() => extension.runStatuses()).toContain("completed");
+  delete providerServer.agentResponder;
   await page.getByRole("button", { name: "更多对话操作" }).click();
   await page.getByRole("menuitem", { name: "打开设置" }).click();
   const settings = page.getByRole("dialog", { name: "页面设置" });
@@ -121,7 +132,7 @@ test("persists templates, opacity, and Mini HUD layout in an isolated extension"
   await settings.getByRole("button", { name: "关闭", exact: true }).click();
   const handle = page.getByRole("button", { name: "拖动迷你助手" });
   await expect(handle).toBeVisible();
-  await expect(page.locator(".mini-answer")).toBeHidden();
+  await expect(page.locator(".mini-answer")).toBeVisible();
   const before = await handle.boundingBox();
   if (!before) throw new Error("Mini handle bounds unavailable");
   check();
@@ -150,6 +161,7 @@ test("persists templates, opacity, and Mini HUD layout in an isolated extension"
           .miniAnswerExpanded,
     )
     .toBe(false);
+  await expect(page.locator(".mini-answer")).toBeHidden();
   await page.screenshot({ path: testInfo.outputPath("mini-hud.png") });
   check();
   await page.reload();
