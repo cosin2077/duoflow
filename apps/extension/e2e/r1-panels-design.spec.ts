@@ -53,6 +53,19 @@ test("R1 panel geometry and approved narrow history layout", async ({
       if (width >= 400) {
         await expect(panel.getByRole("button", { name: "在侧栏输入" })).toBeVisible();
         await expect(panel.locator(".wa-conversation-menu > .wa-header-button")).toBeVisible();
+        if (width === 400) {
+          const headerGap = await panel.locator(".wa-header-actions").evaluate((actions) => {
+            const history = actions.querySelector<HTMLElement>(".wa-conversation-menu");
+            const newConversation = actions.querySelector<HTMLElement>(
+              ":scope > .wa-header-button",
+            );
+            if (!history || !newConversation) throw new Error("Header actions missing");
+            const historyBox = history.getBoundingClientRect();
+            const newConversationBox = newConversation.getBoundingClientRect();
+            return newConversationBox.left - historyBox.right;
+          });
+          expect(headerGap).toBe(4);
+        }
       }
       await page.screenshot({ path: resolve(shotDir, `empty-${theme}-${width}.png`) });
 
@@ -150,6 +163,7 @@ test("R1 panel geometry and approved narrow history layout", async ({
         hintBelow: true,
         hintDoesNotOverlapInput: true,
       });
+      await page.mouse.move(0, 0);
       await page.screenshot({ path: resolve(shotDir, `input-${theme}-${width}.png`) });
 
       await more.hover();
@@ -237,6 +251,40 @@ test("R1 panel geometry and approved narrow history layout", async ({
       expect(permissionGeometry.labelOverflow).toBeLessThanOrEqual(0);
       expect(permissionGeometry.chevronGap).toBeLessThanOrEqual(3);
       expect(permissionGeometry.iconWidth).toBe(14);
+      if (width === 400) {
+        const typography = await composer.evaluate((root) => {
+          const research = root.querySelector<HTMLElement>(".wa-deep-research-toggle");
+          const researchLabel = root.querySelector<HTMLElement>(".wa-r9-tool-label");
+          const permissionButton = root.querySelector<HTMLElement>(
+            ".wa-permission-control .wa-more-button",
+          );
+          const permissionLabel = root.querySelector<HTMLElement>(".wa-r9-permission-label");
+          if (!research || !researchLabel || !permissionButton || !permissionLabel) {
+            throw new Error("Composer labels missing");
+          }
+          const researchStyle = getComputedStyle(researchLabel);
+          const permissionStyle = getComputedStyle(permissionLabel);
+          const icon = research.querySelector<SVGElement>("svg");
+          const shield = permissionButton.querySelector<SVGElement>("svg");
+          if (!icon || !shield) throw new Error("Composer icons missing");
+          return {
+            researchSize: researchStyle.fontSize,
+            researchWeight: researchStyle.fontWeight,
+            permissionSize: permissionStyle.fontSize,
+            permissionWeight: permissionStyle.fontWeight,
+            researchColor: researchStyle.color,
+            permissionColor: permissionStyle.color,
+            shieldGap:
+              permissionLabel.getBoundingClientRect().left - shield.getBoundingClientRect().right,
+          };
+        });
+        expect(typography.researchSize).toBe("13px");
+        expect(typography.researchWeight).toBe("400");
+        expect(typography.permissionSize).toBe("13px");
+        expect(typography.permissionWeight).toBe("400");
+        expect(typography.researchColor).toBe(typography.permissionColor);
+        expect(typography.shieldGap).toBe(4);
+      }
       await page.screenshot({ path: resolve(shotDir, `permission-tip-${theme}-${width}.png`) });
       await page.mouse.move(0, 0);
     }
