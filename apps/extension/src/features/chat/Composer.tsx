@@ -666,22 +666,15 @@ function ComposerSession({
         </div>
       </div>
       <div className="wa-composer-hint">
-        {stopping ? (
-          "停止后排队项保留，可继续发送或删除"
-        ) : taskState === "approval" ? (
-          "—"
-        ) : running ? (
-          <>
-            <span>↵ 按所选方式发送 · ⇧↵ 换行</span>
-            {steerMode && !autoSteering ? (
-              <span className="wa-hint-extra"> · 插话在下一步生效</span>
-            ) : null}
-          </>
-        ) : steerMode ? (
-          "↵ 发送 · ⇧↵ 换行"
-        ) : (
-          "↵ 发送 · ⇧↵ 换行"
-        )}
+        {stopping
+          ? "停止后排队项保留，可继续发送或删除"
+          : taskState === "approval"
+            ? "—"
+            : running
+              ? "↵ 按所选方式发送 · ⇧↵ 换行"
+              : steerMode
+                ? "↵ 发送 · ⇧↵ 换行"
+                : "↵ 发送 · ⇧↵ 换行"}
       </div>
     </form>
   );

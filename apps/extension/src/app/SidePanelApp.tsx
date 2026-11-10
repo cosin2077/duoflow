@@ -662,7 +662,7 @@ export function RunsView({
                   />
                 ) : null}
                 <details className="wa-r11-task-more">
-                  <summary aria-label="更多任务操作与筛选" title="更多任务操作与筛选">
+                  <summary aria-label="更多任务操作与筛选" data-tip="更多任务操作与筛选">
                     <MoreHorizontal aria-hidden="true" size={16} />
                   </summary>
                   <button

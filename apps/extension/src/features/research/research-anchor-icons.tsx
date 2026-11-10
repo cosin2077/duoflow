@@ -396,7 +396,6 @@ export function ResearchAnchorIcons({
                         }}
                         type="button"
                         aria-label={`删除对话：${record.anchor.exact.slice(0, 40)}`}
-                        title="删除该段落的对话标记与全部记录"
                         onClick={() => {
                           setDeleteErrorId(undefined);
                           setConfirmationId(record.id);
