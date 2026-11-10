@@ -51,29 +51,30 @@
   font-size: 20px;
 }
 
-.wa-settings-options > .wa-settings-card > .wa-save-footer {
-  position: fixed;
-  z-index: calc(var(--wa-z-sticky) + 1);
-  top: 8px;
-  right: 76px;
-  min-height: 40px;
+.wa-settings-options > .wa-settings-card > .wa-settings-header > .wa-save-footer {
+  position: static;
+  z-index: auto;
+  min-height: 36px;
+  flex: none;
+  margin: 0 0 0 auto;
   border: 0;
-  padding-inline: 10px;
+  padding-inline: var(--wa-space-10);
   color: var(--wa-settings-success);
   background: transparent;
   font-size: 14px;
   pointer-events: none;
 }
 
-.wa-settings-options > .wa-settings-card > .wa-save-footer:is(.is-invalid, .is-error) {
+.wa-settings-options > .wa-settings-card > .wa-settings-header > .wa-save-footer:is(.is-invalid, .is-error) {
   color: var(--wa-settings-danger);
 }
 
-.wa-settings-options > .wa-settings-card > .wa-save-footer .wa-save-dot {
+.wa-settings-options > .wa-settings-card > .wa-settings-header > .wa-save-footer .wa-save-dot {
   width: 8px;
   height: 8px;
   box-shadow: none;
 }
+.wa-settings-options .wa-save-copy-short { display: none; }
 
 .wa-settings-options > .wa-settings-card > .wa-settings-body {
   display: block;
@@ -1035,22 +1036,19 @@
     column-gap: 12px;
   }
 
-  .wa-settings-options > .wa-settings-card > .wa-save-footer {
-    position: static;
-    min-height: 16px;
-    justify-content: flex-end;
-    margin: 0;
-    padding-inline: 16px;
-    right: auto;
-    top: auto;
+  .wa-settings-options > .wa-settings-card > .wa-settings-header > .wa-save-footer {
+    min-height: 32px;
+    gap: var(--wa-xs);
+    margin-left: auto;
+    padding-inline: var(--wa-xs);
+    font-size: var(--wa-font-xs);
   }
 
-  .wa-settings-options .wa-save-copy {
-    display: none;
-  }
+  .wa-settings-options .wa-save-copy-full { display: none; }
+  .wa-settings-options .wa-save-copy-short { display: inline; }
 }
 
-@media (max-width: 24rem) {
+@media (max-width: 25rem) {
   .wa-settings-view.wa-settings-options {
     padding: 0;
   }
@@ -1063,14 +1061,23 @@
     grid-template-columns: minmax(0, 1fr);
   }
 
-  .wa-settings-options .wa-settings-header {
+  .wa-settings-options > .wa-settings-card > .wa-settings-header {
     gap: var(--wa-xs);
     padding-inline: var(--wa-sm);
   }
 
-  .wa-settings-options .wa-settings-header h1 {
+  .wa-settings-options > .wa-settings-card > .wa-settings-header > .wa-save-footer {
+    gap: var(--wa-xs);
+    padding-inline: 0;
+    font-size: var(--wa-font-2xs);
+  }
+
+  .wa-settings-options > .wa-settings-card > .wa-settings-header h1 {
     white-space: nowrap;
   }
+
+  .wa-settings-options > .wa-settings-card > .wa-settings-header .wa-brand-mark { width: 32px; height: 32px; }
+  .wa-settings-options .wa-settings-header .wa-version { padding-inline: var(--wa-xs); }
 
   .wa-settings-options .wa-settings-page-name {
     display: none;
