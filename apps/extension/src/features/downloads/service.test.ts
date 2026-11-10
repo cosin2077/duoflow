@@ -219,3 +219,29 @@ describe("PersistentDownloadService", () => {
     expect(sanitizeDownloadFilename("..")).toBe("download");
   });
 });
+
+it.each(["complete", "interrupted"])(
+  "keeps URL ownership during a slow download and releases only on %s",
+  async (state) => {
+    vi.useFakeTimers();
+    try {
+      const native = createFixture();
+      await native.service.download(new Blob(["slow bytes"]), "slow.txt");
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(native.rows.has("download-new")).toBe(true);
+      expect(native.runtime.sendMessage).not.toHaveBeenCalledWith(
+        expect.objectContaining({ type: "web-assist.offscreen.download.revoke" }),
+      );
+      native.getListener()?.({ id: 10, state: { current: state } });
+      await vi.waitFor(() => expect(native.rows.has("download-new")).toBe(false));
+      expect(native.runtime.sendMessage).toHaveBeenCalledWith(
+        expect.objectContaining({
+          type: "web-assist.offscreen.download.revoke",
+          downloadId: "download-new",
+        }),
+      );
+    } finally {
+      vi.useRealTimers();
+    }
+  },
+);

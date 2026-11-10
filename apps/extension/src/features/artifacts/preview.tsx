@@ -14,10 +14,11 @@ export interface HtmlPreviewDocument {
 }
 
 export type HtmlPreviewMode = "safe" | "run";
+export const MAX_TEXT_PREVIEW_BYTES = 2 * 1024 * 1024;
 
 export function isTextArtifact(artifact: Pick<ResolvedArtifact, "mimeType" | "name">): boolean {
   return (
-    /^(?:text\/|application\/(?:json|.*\+json|javascript|xml|.*\+xml|x-(?:yaml|sh|python|typescript)))(?:;|$|\b)/i.test(
+    /^(?:text\/[^;\s]+|application\/(?:json|[\w.+-]+\+json|javascript|xml|[\w.+-]+\+xml|x-(?:yaml|sh|python|typescript)))(?:\s*;|$)/i.test(
       artifact.mimeType,
     ) ||
     /\.(?:txt|md|markdown|csv|tsv|json|jsonl|yaml|yml|toml|ini|log|js|jsx|ts|tsx|css|scss|html|xml|py|rs|go|java|c|h|cpp|sh|sql)$/i.test(
@@ -26,14 +27,10 @@ export function isTextArtifact(artifact: Pick<ResolvedArtifact, "mimeType" | "na
   );
 }
 
-export function downloadArtifactFile(artifact: ResolvedArtifact): void {
-  const url = URL.createObjectURL(artifact.blob);
-  const anchor = document.createElement("a");
-  anchor.href = url;
-  anchor.download = artifact.name ?? "web-assist-artifact";
-  anchor.click();
-  // Let the browser consume the URL before releasing it.
-  setTimeout(() => URL.revokeObjectURL(url), 1_000);
+export async function downloadArtifactFile(artifact: ResolvedArtifact): Promise<void> {
+  // The offscreen persistent-download owner retains its URL until Chrome reports
+  // complete/interrupted, even if this preview or its host page closes meanwhile.
+  await createChromeRpcClient().call("artifact.download", { id: artifact.id });
 }
 
 function randomNonce(): string {
@@ -106,7 +103,7 @@ export function ArtifactPreviewDialog({
 }: {
   artifact: ResolvedArtifact;
   onClose(): void;
-  onDownload(): void;
+  onDownload(): void | Promise<void>;
 }) {
   const [text, setText] = useState("");
   const [objectUrl, setObjectUrl] = useState<string>();
@@ -116,6 +113,8 @@ export function ArtifactPreviewDialog({
   const trigger = useRef(deepActiveElement(document));
   const pdf = artifact.mimeType === "application/pdf" || /\.pdf$/i.test(artifact.name ?? "");
   const textPreview = isTextArtifact(artifact);
+  const textTooLarge =
+    textPreview && Math.max(artifact.size, artifact.blob.size) > MAX_TEXT_PREVIEW_BYTES;
   const dialogRef = useManagedDialog<HTMLElement>(onClose, '[aria-label="关闭产物预览"]');
   // 父组件每次重建 artifact 对象时，blob/mimeType 内容不变但对象身份会变，
   // 直接进依赖数组会重读 blob。用 ref 取最新值，effect 只按产物 id 触发。
@@ -131,7 +130,7 @@ export function ArtifactPreviewDialog({
     setText("");
     setObjectUrl(undefined);
     setError(undefined);
-    if (isTextArtifact(latest.current)) {
+    if (isTextArtifact(latest.current) && !textTooLarge) {
       void blob
         .text()
         .then((value) => {
@@ -144,15 +143,23 @@ export function ArtifactPreviewDialog({
     if (mimeType.startsWith("image/") || (pdf && location.protocol === "chrome-extension:")) {
       const url = URL.createObjectURL(pdf ? new Blob([blob], { type: "application/pdf" }) : blob);
       setObjectUrl(url);
+      let released = false;
+      const release = () => {
+        if (released) return;
+        released = true;
+        URL.revokeObjectURL(url);
+      };
+      window.addEventListener("pagehide", release);
       return () => {
         active = false;
-        URL.revokeObjectURL(url);
+        window.removeEventListener("pagehide", release);
+        release();
       };
     }
     return () => {
       active = false;
     };
-  }, [artifactId, pdf]);
+  }, [artifactId, pdf, textTooLarge]);
   const name = artifact.name ?? "未命名产物";
   return createPortal(
     <section
@@ -165,7 +172,7 @@ export function ArtifactPreviewDialog({
       <header>
         <strong>{name}</strong>
         <div>
-          {artifact.mimeType === "text/html" ? (
+          {artifact.mimeType === "text/html" && !textTooLarge ? (
             <>
               <button
                 type="button"
@@ -189,7 +196,15 @@ export function ArtifactPreviewDialog({
               </button>
             </>
           ) : null}
-          <button type="button" aria-label={`下载 ${name}`} onClick={onDownload}>
+          <button
+            type="button"
+            aria-label={`下载 ${name}`}
+            onClick={() => {
+              void Promise.resolve()
+                .then(onDownload)
+                .catch(() => setError("无法下载文件，请重试。"));
+            }}
+          >
             <Download aria-hidden="true" size={15} />
           </button>
           <button type="button" aria-label="关闭产物预览" onClick={onClose}>
@@ -198,7 +213,15 @@ export function ArtifactPreviewDialog({
         </div>
       </header>
       {error ? <p role="alert">{error}</p> : null}
-      {pdf ? (
+      {textTooLarge ? (
+        <div className="wa-artifact-file-info">
+          <p>
+            {artifact.mimeType} ·{" "}
+            {(Math.max(artifact.size, artifact.blob.size) / 1024 / 1024).toFixed(1)} MB
+          </p>
+          <p>文件超过 2 MB 预览上限，请下载后查看。</p>
+        </div>
+      ) : pdf ? (
         objectUrl ? (
           <iframe title={`${name} PDF 预览`} src={objectUrl} />
         ) : (

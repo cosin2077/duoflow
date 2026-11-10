@@ -68,3 +68,12 @@ it("shows non-image names and never creates a URL after unmount", async () => {
   });
   expect(create).not.toHaveBeenCalled();
 });
+
+it("renders inert attachment information rather than a disabled preview button without a callback", () => {
+  render(
+    <AttachmentTray artifacts={[{ ...image, mimeType: "application/zip" }]} onRemove={vi.fn()} />,
+  );
+  expect(screen.getByText("照片.png")).toBeVisible();
+  expect(screen.queryByRole("button", { name: /^预览附件/ })).toBeNull();
+  expect(screen.getByRole("button", { name: "移除附件 照片.png" })).toBeEnabled();
+});

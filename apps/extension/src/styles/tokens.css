@@ -6433,6 +6433,7 @@ summary[data-tip]:focus-visible::after {
 }
 /* An expanded trigger's popup already provides context. Suppress both shared
    data-tip labels and the header's aria-label fallback, for pointer and keyboard. */
+.wa-composer [aria-haspopup][aria-expanded="true"]::after,
 [data-tip][aria-haspopup][aria-expanded="true"]::after,
 .wa-chat-header button[aria-expanded="true"]::after {
   content: none;
@@ -6778,6 +6779,8 @@ summary[data-tip]:focus-visible::after {
   cursor: pointer;
 }
 .wa-root .wa-attachment-tray .wa-attachment-preview {
+  display: flex;
+  align-items: center;
   flex: 1;
   height: 40px;
   justify-content: flex-start;

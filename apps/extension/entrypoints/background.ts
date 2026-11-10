@@ -3274,6 +3274,7 @@ export default defineBackground(() => {
           notifyPageAnnotationChange,
         ),
         artifacts,
+        persistentDownloads,
       ),
       conversationDrafts,
     ),

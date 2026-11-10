@@ -29,6 +29,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react
 import { subscribeIsolatedPaste } from "../../content/ui-input-isolation";
 import { useManagedDialog } from "../../platform/ui/use-managed-dialog";
 import { isDeepResearchRequest } from "../agent/research-mode";
+import type { ResolvedArtifact } from "../artifacts/service";
 import { ApprovalPrompt } from "../chat/ApprovalPrompt";
 import { AttachmentDropOverlay, useAttachmentDrop } from "../chat/AttachmentDropZone";
 import { AttachmentTray, clipboardAttachmentFiles } from "../chat/AttachmentTray";
@@ -111,6 +112,9 @@ export function InlineAgentCard({
   onAutoSteerPrompt,
   onModel,
   permission,
+  onLoadArtifact,
+  onPreviewArtifact,
+  onDownloadArtifact,
   onCompact,
   onNewConversation,
   stopping = false,
@@ -150,6 +154,9 @@ export function InlineAgentCard({
   onAutoSteerPrompt?: ComposerProps["onAutoSteerPrompt"] | undefined;
   onModel?: ComposerProps["onModel"] | undefined;
   permission?: ComposerProps["permission"] | undefined;
+  onLoadArtifact?: ((id: string) => Promise<ResolvedArtifact>) | undefined;
+  onPreviewArtifact?: ((id: string) => void) | undefined;
+  onDownloadArtifact?: ((id: string) => void) | undefined;
   onCompact?: ComposerProps["onCompact"] | undefined;
   onNewConversation?: (() => void) | undefined;
   stopping?: boolean;
@@ -545,6 +552,9 @@ export function InlineAgentCard({
       {messages && messages.length > 0 ? (
         <div className="wa-inline-messages">
           <MessageList
+            onLoadArtifact={onLoadArtifact}
+            onPreviewArtifact={onPreviewArtifact}
+            onDownloadArtifact={onDownloadArtifact}
             onUserInputChange={onUserInputChange}
             messages={messages}
             compactionFeedback={compactionFeedback}
@@ -602,6 +612,8 @@ export function InlineAgentCard({
         onReorder={onReorderQueue}
       />
       <AttachmentTray
+        onLoad={onLoadArtifact}
+        onPreview={onPreviewArtifact}
         artifacts={draftView?.attachments ?? []}
         onRemove={(artifactId) => void draftController.removeAttachment(conversationId, artifactId)}
       />

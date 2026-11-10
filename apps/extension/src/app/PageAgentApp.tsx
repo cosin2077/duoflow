@@ -5333,6 +5333,17 @@ export function PageAgentApp({
       ) : null}
       {visibleInlineAgent ? (
         <InlineAgentCard
+          onLoadArtifact={loadArtifactPreview}
+          onPreviewArtifact={(id) => {
+            void loadArtifactPreview(id)
+              .then(setPreviewArtifact)
+              .catch(() => pushPageToast("error", "无法预览附件"));
+          }}
+          onDownloadArtifact={(id) => {
+            void loadArtifactPreview(id)
+              .then(downloadArtifactFile)
+              .catch(() => pushPageToast("error", "无法下载附件"));
+          }}
           {...visibleInlineAgent}
           {...(visibleInlineAgent.session?.messages === undefined
             ? {}
