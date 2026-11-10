@@ -30,18 +30,35 @@ test("matches the approved starter-template dialog at narrow widths and themes",
 
     const geometry = await dialog.evaluate((element) => {
       const box = element.getBoundingClientRect();
+      const title = element.querySelector<HTMLElement>(".wa-starter-title-line h2");
+      const name = element.querySelector<HTMLElement>(".wa-starter-name");
+      const addIcon = element.querySelector<HTMLElement>(".wa-starter-add-icon");
       return {
         width: box.width,
         expectedWidth: Math.min(340, window.innerWidth - 40),
         centered: Math.abs(box.left + box.width / 2 - window.innerWidth / 2) <= 1,
         noOverflow: element.scrollWidth <= element.clientWidth,
         radius: getComputedStyle(element).borderRadius,
+        contentLefts: {
+          title: title?.getBoundingClientRect().left,
+          name: name?.getBoundingClientRect().left,
+          addIcon: addIcon?.getBoundingClientRect().left,
+        },
       };
     });
     expect(geometry.width).toBe(geometry.expectedWidth);
     expect(geometry.centered).toBe(true);
     expect(geometry.noOverflow).toBe(true);
     expect(geometry.radius).toBe("14px");
+    expect(geometry.contentLefts.title).toBeDefined();
+    expect(geometry.contentLefts.name).toBeDefined();
+    expect(geometry.contentLefts.addIcon).toBeDefined();
+    expect(
+      Math.abs((geometry.contentLefts.name ?? NaN) - (geometry.contentLefts.title ?? 0)),
+    ).toBeLessThanOrEqual(1);
+    expect(
+      Math.abs((geometry.contentLefts.addIcon ?? NaN) - (geometry.contentLefts.title ?? 0)),
+    ).toBeLessThanOrEqual(1);
     const footer = dialog.locator(".wa-starter-dialog-footer");
     const footerGeometry = await footer.evaluate((element) => {
       const secondary = element.querySelector<HTMLElement>(".wa-starter-secondary-actions");
@@ -49,7 +66,9 @@ test("matches the approved starter-template dialog at narrow widths and themes",
       if (!secondary || !primary) return null;
       const left = secondary.getBoundingClientRect();
       const right = primary.getBoundingClientRect();
-      const cancel = element.querySelector<HTMLElement>(".wa-starter-primary-actions .wa-starter-secondary");
+      const cancel = element.querySelector<HTMLElement>(
+        ".wa-starter-primary-actions .wa-starter-secondary",
+      );
       const cancelStyle = cancel ? getComputedStyle(cancel) : null;
       return {
         sameRow: Math.abs(left.top - right.top) <= 1,
@@ -94,9 +113,18 @@ test("matches the approved starter-template dialog at narrow widths and themes",
     );
     expect(hoverGripFocusVisible).toBe(false);
     const nameAfterHover = await row.locator(".wa-starter-name").boundingBox();
+    const gripBox = await row.locator(".wa-starter-grip").boundingBox();
+    const gripGlyphBox = await row.locator(".wa-starter-grip svg").boundingBox();
     expect(nameBeforeHover).not.toBeNull();
     expect(nameAfterHover).not.toBeNull();
     expect(nameAfterHover?.x).toBe(nameBeforeHover?.x);
+    const rowBox = await row.boundingBox();
+    expect(rowBox).not.toBeNull();
+    expect(gripBox?.width).toBe(28);
+    expect(gripBox?.height).toBe(28);
+    expect(gripGlyphBox?.width).toBe(8);
+    expect(gripGlyphBox?.height).toBe(14);
+    expect(Math.abs((gripGlyphBox?.x ?? NaN) - ((rowBox?.x ?? 0) + 4))).toBeLessThanOrEqual(1);
     const hoverColor = await row
       .locator(".wa-starter-row")
       .evaluate((element) => getComputedStyle(element).backgroundColor);
@@ -120,6 +148,10 @@ test("matches the approved starter-template dialog at narrow widths and themes",
     await prompt.fill("点击模板时，这段提示词会直接发送给 Agent。");
     await prompt.focus();
     await expect(prompt).toBeFocused();
+    await expect(prompt).toHaveAttribute("maxlength", "4000");
+    await expect(
+      dialog.locator(".wa-starter-field").nth(1).locator(".wa-starter-character-count"),
+    ).toContainText("/4000");
     const editor = await dialog.evaluate((element) => {
       const input = element.querySelector<HTMLInputElement>(".wa-starter-field input");
       const textarea = element.querySelector<HTMLTextAreaElement>(".wa-starter-field textarea");
@@ -215,7 +247,18 @@ test("matches the approved starter-template dialog at narrow widths and themes",
     };
   });
   expect(gripHit.isTarget, JSON.stringify(gripHit)).toBe(true);
-  await firstGrip.dragTo(secondItem);
+  const grip = await firstGrip.boundingBox();
+  const target = await secondItem.boundingBox();
+  if (!grip || !target) throw new Error("Template drag geometry is missing");
+  const gripX = grip.x + grip.width / 2;
+  const gripY = grip.y + grip.height / 2;
+  await extension.page.mouse.move(gripX, gripY);
+  await extension.page.mouse.down();
+  await extension.page.mouse.move(gripX + 8, gripY, { steps: 2 });
+  await extension.page.mouse.move(target.x + target.width / 2, target.y + target.height / 2, {
+    steps: 12,
+  });
+  await extension.page.mouse.up();
   await expect(initialRows.nth(0)).toHaveAttribute("aria-label", secondName ?? "");
   const movedGrip = dialog.locator(".wa-starter-grip").nth(1);
   await movedGrip.focus();
