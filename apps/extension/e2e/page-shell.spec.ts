@@ -1,8 +1,4 @@
-import { mkdir } from "node:fs/promises";
-import { resolve } from "node:path";
 import { expect, test } from "./fixtures/extension";
-
-const REGRESSION_SHOTS = "/root/worktrees/t98-shots/fix-t98-panel-layout";
 
 test("registers the toolbar action and opens the Side Panel on the conversation view", async ({
   extension,
@@ -156,6 +152,35 @@ test("keeps the injected agent within a narrow viewport", async ({ extension }, 
   expect(bounds).not.toBeNull();
   expect(bounds?.x).toBe(0);
   expect(bounds?.width).toBe(360);
+  const sheetHandle = extension.page.locator(".wa-sheet-handle");
+  await expect(sheetHandle).toHaveCSS("position", "absolute");
+  await expect(sheetHandle).not.toHaveAttribute("data-tip");
+  const sheetHitGeometry = await extension.page
+    .getByRole("button", { name: "更多对话操作" })
+    .evaluate((button) => {
+      const root = button.getRootNode();
+      const buttonRect = button.getBoundingClientRect();
+      if (!(root instanceof ShadowRoot)) return null;
+      const handle = root.querySelector<HTMLElement>(".wa-sheet-handle");
+      if (!handle) return null;
+      const handleRect = handle.getBoundingClientRect();
+      const hit = root.elementFromPoint(
+        buttonRect.left + buttonRect.width / 2,
+        buttonRect.top + buttonRect.height / 2,
+      );
+      return {
+        handleOverlapsButton:
+          handleRect.left < buttonRect.right &&
+          handleRect.right > buttonRect.left &&
+          handleRect.top < buttonRect.bottom &&
+          handleRect.bottom > buttonRect.top,
+        hitButton: hit === button || button.contains(hit),
+      };
+    });
+  expect(sheetHitGeometry).toEqual({ handleOverlapsButton: false, hitButton: true });
+  await extension.page.getByRole("button", { name: "更多对话操作" }).click();
+  await expect(extension.page.getByRole("menu", { name: "更多对话操作" })).toBeVisible();
+  await extension.page.keyboard.press("Escape");
   await expect
     .poll(() => extension.page.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
     .toBe(true);
@@ -286,7 +311,7 @@ test("keeps Markdown Lightbox focus and overlay ownership inside the page Shadow
 test("centers the starter-template dialog over the full page viewport", async ({
   extension,
   providerServer,
-}) => {
+}, testInfo) => {
   await extension.configureProvider(providerServer.primaryUrl);
   await extension.page.goto(`${providerServer.primaryUrl}/basic`);
   await extension.page.getByRole("button", { name: "打开 Web Assist" }).click();
@@ -328,8 +353,7 @@ test("centers the starter-template dialog over the full page viewport", async ({
     );
   });
   expect(hitTest).toBe(true);
-  await mkdir(REGRESSION_SHOTS, { recursive: true });
-  await extension.page.screenshot({ path: resolve(REGRESSION_SHOTS, "starter-dialog-light.png") });
+  await extension.page.screenshot({ path: testInfo.outputPath("starter-dialog-light.png") });
   const footer = dialog.locator(".wa-starter-dialog-footer");
   const wideFooter = await footer.evaluate((element) => {
     const secondary = element.querySelector<HTMLElement>(".wa-starter-secondary-actions");
@@ -344,7 +368,7 @@ test("centers the starter-template dialog over the full page viewport", async ({
   });
   expect(wideFooter).toEqual({ sameRow: true, ordered: true });
   await extension.page.emulateMedia({ colorScheme: "dark" });
-  await extension.page.screenshot({ path: resolve(REGRESSION_SHOTS, "starter-dialog-dark.png") });
+  await extension.page.screenshot({ path: testInfo.outputPath("starter-dialog-dark.png") });
   await extension.page.emulateMedia({ colorScheme: "light" });
   await extension.page.setViewportSize({ width: 320, height: 860 });
   const narrowFooter = await footer.evaluate((element) => {
@@ -373,14 +397,12 @@ test("centers the starter-template dialog over the full page viewport", async ({
   });
   expect(narrowFooter.fits).toBe(true);
   expect(narrowFooter.insideDialog).toBe(true);
+  expect(narrowFooter.secondaryTop).toBeDefined();
+  expect(narrowFooter.primaryTop).toBeDefined();
   expect(narrowFooter.primaryTop).toBeGreaterThanOrEqual(narrowFooter.secondaryTop ?? 0);
-  await extension.page.screenshot({
-    path: resolve(REGRESSION_SHOTS, "starter-dialog-light-320.png"),
-  });
+  await extension.page.screenshot({ path: testInfo.outputPath("starter-dialog-light-320.png") });
   await extension.page.emulateMedia({ colorScheme: "dark" });
-  await extension.page.screenshot({
-    path: resolve(REGRESSION_SHOTS, "starter-dialog-dark-320.png"),
-  });
+  await extension.page.screenshot({ path: testInfo.outputPath("starter-dialog-dark-320.png") });
   await extension.page.emulateMedia({ colorScheme: "light" });
   await extension.page.setViewportSize({ width: 1280, height: 720 });
   await dialog.locator(".wa-starter-row").first().click();

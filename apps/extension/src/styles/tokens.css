@@ -4982,17 +4982,18 @@ mark.wa-research-text.is-pending {
   .wa-sheet-handle {
     position: absolute;
     top: 0;
-    left: 0;
+    left: 50%;
     z-index: 6;
     display: grid;
-    width: 100%;
-    height: 28px;
+    width: 48px;
+    height: 16px;
     place-items: center;
     border: 0;
     padding: 0;
     background: transparent;
     cursor: grab;
     touch-action: none;
+    transform: translateX(-50%);
   }
   .wa-sheet-handle::after {
     width: 40px;
@@ -6473,7 +6474,7 @@ button.is-copied {
   -webkit-line-clamp: 4;
 }
 /* Instant hover labels for icon-only page toolbars (native title tooltips are slow). */
-:where(button, label, summary)[data-tip] {
+[data-tip]:is(button, label, summary) {
   position: relative;
 }
 button[data-tip]:hover::after,
@@ -6497,8 +6498,8 @@ summary[data-tip]:focus-visible::after {
   transform: translateX(-50%);
   white-space: nowrap;
 }
-:where(button, label, summary)[data-tip][data-tip-placement="top"]:hover::after,
-:where(button, label, summary)[data-tip][data-tip-placement="top"]:focus-visible::after {
+[data-tip][data-tip-placement="top"]:is(button, label, summary):hover::after,
+[data-tip][data-tip-placement="top"]:is(button, label, summary):focus-visible::after {
   top: auto;
   bottom: calc(100% + 4px);
 }

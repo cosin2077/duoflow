@@ -1,10 +1,8 @@
-import { mkdir } from "node:fs/promises";
-import { resolve } from "node:path";
 import { expect, test } from "./fixtures/extension";
 
-const reviewDir = resolve(process.cwd(), "../../docs/reviews/fix-options-page");
-
-test("desktop options navigation, fixed layout, and narrow layouts", async ({ extension }) => {
+test("desktop options navigation, fixed layout, and narrow layouts", async ({
+  extension,
+}, testInfo) => {
   const page = await extension.openExtensionPage("options.html");
   await expect(page.locator(".wa-settings-view")).toBeVisible();
   await expect(page.getByRole("button", { name: "紧凑" })).toHaveCount(0);
@@ -131,7 +129,6 @@ test("desktop options navigation, fixed layout, and narrow layouts", async ({ ex
   ).toBeLessThanOrEqual(2);
   await expect(page.locator(".wa-page-toasts")).toHaveCount(0, { timeout: 8_000 });
 
-  await mkdir(reviewDir, { recursive: true });
   for (const [width, height, name] of [
     [320, 900, "options-320.png"],
     [400, 900, "options-400.png"],
@@ -145,7 +142,7 @@ test("desktop options navigation, fixed layout, and narrow layouts", async ({ ex
     await expect(card).toBeVisible();
     const pageWidth = await page.evaluate(() => document.documentElement.scrollWidth);
     expect(pageWidth).toBeLessThanOrEqual(width);
-    await page.screenshot({ path: resolve(reviewDir, name), fullPage: true });
+    await page.screenshot({ path: testInfo.outputPath(name), fullPage: true });
   }
 });
 

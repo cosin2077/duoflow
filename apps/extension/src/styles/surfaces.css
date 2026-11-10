@@ -4066,6 +4066,7 @@ input:focus-visible,
 }
 .wa-provider-form .wa-field.wa-search-settings > .wa-provider-actions {
   display: flex;
+  grid-column: 1;
   flex-direction: row;
   align-items: center;
   justify-content: flex-start;

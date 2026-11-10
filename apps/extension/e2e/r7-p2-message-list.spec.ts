@@ -1,17 +1,13 @@
-import { mkdir } from "node:fs/promises";
-import { resolve } from "node:path";
 import { expect, test } from "./fixtures/extension";
 
 const LONG_REPLY = Array.from(
   { length: 34 },
   (_, index) => `第 ${index + 1} 行：检查长消息渐隐、折叠胶囊与滚动提示在窄窗口下的布局。`,
 ).join("\n\n");
-const REVIEW_SHOTS = "/root/worktrees/t98-shots/fix-t98-panel-layout";
-
 test("R7 P2 folds long replies and floats the scroll action at the scroller corner", async ({
   extension,
   providerServer,
-}) => {
+}, testInfo) => {
   test.setTimeout(120_000);
   providerServer.agentResponder = () => ({ content: LONG_REPLY });
   await extension.configureProvider(providerServer.primaryUrl);
@@ -77,13 +73,12 @@ test("R7 P2 folds long replies and floats the scroll action at the scroller corn
   expect(sidepanelFade.mask).toContain("linear-gradient");
   expect(sidepanelFade.hitToggle).toBe(true);
   expect(sidepanelFade.opacity).toBe("1");
-  await mkdir(REVIEW_SHOTS, { recursive: true });
   await sidepanel.screenshot({
-    path: resolve(REVIEW_SHOTS, "sidepanel-long-message-light-320.png"),
+    path: testInfo.outputPath("sidepanel-long-message-light-320.png"),
   });
   await sidepanel.emulateMedia({ colorScheme: "dark" });
   await sidepanel.screenshot({
-    path: resolve(REVIEW_SHOTS, "sidepanel-long-message-dark-320.png"),
+    path: testInfo.outputPath("sidepanel-long-message-dark-320.png"),
   });
   await sidepanel.close();
   await expand.click();
@@ -164,8 +159,7 @@ test("R7 P2 folds long replies and floats the scroll action at the scroller corn
       scrollerBox.y + scrollerBox.height,
     );
   }
-  await mkdir(REVIEW_SHOTS, { recursive: true });
-  await panel.screenshot({ path: resolve(REVIEW_SHOTS, "message-list-scrolled.png") });
+  await panel.screenshot({ path: testInfo.outputPath("message-list-scrolled.png") });
 
   await scrollButton.click();
   await expect(panel.getByRole("button", { name: "收起" })).toBeVisible();
@@ -175,11 +169,11 @@ test("R7 P2 folds long replies and floats the scroll action at the scroller corn
   for (const width of [360, 320, 600]) {
     await page.setViewportSize({ width, height: 800 });
     await page.evaluate(() => document.fonts.ready);
-    await panel.screenshot({ path: resolve(REVIEW_SHOTS, `message-list-${width}.png`) });
+    await panel.screenshot({ path: testInfo.outputPath(`message-list-${width}.png`) });
   }
   await page.emulateMedia({ colorScheme: "dark" });
   await page.evaluate(() => document.fonts.ready);
-  await panel.screenshot({ path: resolve(REVIEW_SHOTS, "message-list-dark.png") });
+  await panel.screenshot({ path: testInfo.outputPath("message-list-dark.png") });
 
   // The fade masks content, so it stays background-agnostic even when dark surface tokens differ.
   const darkFade = await expand.evaluate((button) => {
@@ -216,5 +210,5 @@ test("R7 P2 folds long replies and floats the scroll action at the scroller corn
   expect(darkScrolled).toMatchObject({ insideScroller: false, rightGap: 16, bottomGap: 12 });
   expect(darkScrolled?.scrollTop).toBeGreaterThan(0);
   expect(darkScrolled?.distanceFromBottom).toBeGreaterThan(40);
-  await panel.screenshot({ path: resolve(REVIEW_SHOTS, "message-list-scrolled-dark.png") });
+  await panel.screenshot({ path: testInfo.outputPath("message-list-scrolled-dark.png") });
 });
