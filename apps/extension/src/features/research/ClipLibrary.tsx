@@ -62,7 +62,7 @@ function ClipAction({
       type="button"
       className="wa-clip-action"
       aria-label={label}
-      title={label.split("：", 1)[0]}
+      data-tip={label.split("：", 1)[0]}
       onClick={onClick}
     >
       {children}

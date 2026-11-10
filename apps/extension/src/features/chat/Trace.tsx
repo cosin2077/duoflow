@@ -272,7 +272,7 @@ export function Trace({
             <button
               type="button"
               className="wa-execution-trace-toggle"
-              title="展开/收起执行过程"
+              data-tip="展开/收起执行过程"
               aria-label={collapsed ? "展开执行过程" : "收起执行过程"}
               aria-controls={bodyId}
               aria-expanded={!collapsed}

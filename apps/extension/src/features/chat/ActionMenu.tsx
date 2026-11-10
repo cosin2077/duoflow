@@ -38,17 +38,15 @@ function hasVisibleText(node: ReactNode): boolean {
 export function ActionMenu({
   label,
   children,
-  instantTooltip = false,
-  showLabelsForIconActions = false,
   icon,
+  tooltip = true,
   disabled = false,
   disabledDescription,
 }: {
   label: string;
   children: ReactNode;
-  instantTooltip?: boolean;
-  showLabelsForIconActions?: boolean;
   icon?: ReactNode;
+  tooltip?: boolean;
   disabled?: boolean;
   disabledDescription?: string | undefined;
 }) {
@@ -152,8 +150,7 @@ export function ActionMenu({
         type="button"
         className={`wa-header-button wa-more-button${keyboard ? "" : " wa-pointer-focus"}`}
         onPointerDown={() => setKeyboard(false)}
-        title={instantTooltip ? undefined : label}
-        data-tip={instantTooltip ? label : undefined}
+        data-tip={tooltip ? label : undefined}
         aria-label={label}
         aria-description={disabled && disabledDescription ? disabledDescription : undefined}
         aria-haspopup="menu"
@@ -263,19 +260,13 @@ export function ActionMenu({
                       role:
                         button.props["aria-checked"] === undefined ? "menuitem" : "menuitemradio",
                       title: undefined,
-                      "data-tip":
-                        instantTooltip && !showLabelsForIconActions && !hasText
-                          ? accessibleName
-                          : undefined,
+                      "data-tip": undefined,
                       className:
                         `${button.props.className ?? ""}${secondaryFirst ? " wa-r9-secondary-action-first" : ""}`.trim(),
                       children: (
                         <>
                           {button.props.children}
-                          {hasText ||
-                          (instantTooltip && accessibleName && !showLabelsForIconActions) ? null : (
-                            <span>{accessibleName}</span>
-                          )}
+                          {hasText ? null : <span>{accessibleName}</span>}
                         </>
                       ),
                     });

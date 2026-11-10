@@ -244,7 +244,6 @@ function CollapsibleAssistantContent({
           className={`wa-message-content-toggle${collapsed ? "" : " is-expanded"}`}
           type="button"
           aria-label={collapsed ? "展开全文" : "收起"}
-          title={collapsed ? "展开全文" : "收起"}
           aria-expanded={!collapsed}
           aria-controls={contentId}
           disabled={saving}
@@ -697,7 +696,6 @@ export function MessageList({
                         key={key}
                         type="button"
                         aria-label={visual.accessibleName}
-                        title={prompt}
                         onClick={() => onEmptyPrompt?.(prompt)}
                       >
                         <TemplateIcon aria-hidden="true" size={16} strokeWidth={1.6} />
@@ -953,7 +951,7 @@ export function MessageList({
                           <button
                             type="button"
                             aria-label="编辑这条消息"
-                            title={editLocked ? "请先停止任务再编辑" : "编辑"}
+                            data-tip={editLocked ? "请先停止任务再编辑" : "编辑"}
                             disabled={editLocked}
                             onClick={() => {
                               setDraft(message.content);
@@ -973,7 +971,7 @@ export function MessageList({
                                 ? "复制失败，请手动选中文本复制"
                                 : "复制这条消息"
                           }
-                          title={
+                          data-tip={
                             copiedId === message.id
                               ? "已复制"
                               : copyFailedId === message.id
@@ -1017,7 +1015,7 @@ export function MessageList({
                             className="wa-message-speak"
                             type="button"
                             aria-label="朗读这条消息"
-                            title="朗读"
+                            data-tip="朗读"
                             onClick={() => onSpeak(message)}
                           >
                             <Volume2 aria-hidden="true" size={14} />
@@ -1027,7 +1025,7 @@ export function MessageList({
                           <button
                             type="button"
                             aria-label="重新生成这条回复"
-                            title={editLocked ? "请先停止任务再重新生成" : "重新生成"}
+                            data-tip={editLocked ? "请先停止任务再重新生成" : "重新生成"}
                             disabled={editLocked}
                             onClick={() =>
                               void Promise.resolve(onRegenerate(message)).catch(() => undefined)
@@ -1040,7 +1038,7 @@ export function MessageList({
                           <button
                             type="button"
                             aria-label="从这条消息分叉"
-                            title="分叉"
+                            data-tip="分叉"
                             onClick={() => onFork?.(message)}
                           >
                             <WebAssistIcon name="fork" aria-hidden="true" />
@@ -1098,7 +1096,7 @@ export function MessageList({
                       type="button"
                       className="wa-conversation-progress-stop"
                       aria-label="停止当前任务"
-                      title="停止当前任务"
+                      data-tip="停止当前任务"
                       disabled={stopping}
                       onClick={onStop}
                     >
@@ -1223,7 +1221,6 @@ function MessageArtifactPreview({
       type="button"
       className={`wa-message-attachment-preview${imageUrl ? " is-image" : ""}`}
       aria-label={`预览附件 ${index + 1}${artifact?.name ? `：${artifact.name}` : ""}`}
-      title={failed ? "无法读取附件预览" : `${label} · 点击预览`}
       onClick={() => onPreview?.(artifactId)}
     >
       {imageUrl ? (

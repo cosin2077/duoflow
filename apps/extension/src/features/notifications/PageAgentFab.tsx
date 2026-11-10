@@ -281,7 +281,7 @@ export function PageAgentFab({
         className="af-tools"
         type="button"
         aria-label="打开自定义工具设置"
-        title="自定义工具"
+        data-tip="自定义工具"
         onClick={onTools}
       >
         <Settings2 className="af-badge" aria-hidden="true" />

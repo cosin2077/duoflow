@@ -8,7 +8,11 @@ afterEach(cleanup);
 it("shows each permission mode and its consequences", async () => {
   const user = userEvent.setup();
   render(<ConversationPermission mode="guarded" onChange={async () => undefined} />);
-  await user.click(screen.getByRole("button", { name: "会话运行权限：按需确认" }));
+  const trigger = screen.getByRole("button", { name: "会话运行权限：按需确认" });
+  expect(trigger).toHaveTextContent("按需确认");
+  expect(trigger).not.toHaveAttribute("title");
+  expect(trigger).not.toHaveAttribute("data-tip");
+  await user.click(trigger);
   expect(screen.getByRole("menuitemradio", { name: "只读" })).toHaveTextContent("仅允许读取");
   expect(screen.getByRole("menuitemradio", { name: "按需确认" })).toHaveTextContent(
     "提交、写入和代码需确认",
