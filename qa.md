@@ -19,7 +19,7 @@ verification-tools整区验收通过：production滚动命令取消信号接通�
 
 候选与原始基线的SidePanelChat文件独立复跑均62/62；此前完整扩展回归323文件、3529/3529通过。此次verification-tools改动另做4文件121/121，未重跑全量扩展套件。staged凭据审计通过；命令、原始失败及截图见[完整验收记录](docs/validation/region-acceptance-20261106.md)。Client仍51区未完成，Server Logo另1区，严格完整性审计仍按预期失败；不通过改状态降低门槛。构建来源为4672650+本轮未提交代码（sourceDirty=true），不称干净提交构建。
 
-当前基线见 [alignment](docs/alignment.md)：上游 `7ad6548e6678b47423d71118936c59d99dd37b89`（油猴 Client 0.83.0 / Server 0.23.0），扩展 0.84.0。以下按日期保留各轮实际执行的命令与结论，较早轮次里的基线原文只代表那一轮。
+当前基线见 [alignment](docs/alignment.md)：上游 `7ad6548e6678b47423d71118936c59d99dd37b89`（油猴 Client 0.83.0 / Server 0.23.0），扩展 0.85.0。以下按日期保留各轮实际执行的命令与结论，较早轮次里的基线原文只代表那一轮。
 
 ## 2026-11-06 侧栏模型连接引导居中
 
