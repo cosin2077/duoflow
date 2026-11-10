@@ -407,6 +407,8 @@ test("centers the starter-template dialog over the full page viewport", async ({
   await extension.page.setViewportSize({ width: 1280, height: 720 });
   await dialog.locator(".wa-starter-row").first().click();
   await dialog.getByLabel("名称").fill("中心命中回归");
+  await dialog.getByRole("button", { name: "返回模板列表" }).click();
+  await expect(dialog.getByRole("button", { name: "保存", exact: true })).toBeVisible();
   await dialog.getByRole("button", { name: "保存", exact: true }).click();
   await expect(dialog).toHaveCount(0);
   await expect(extension.page.getByRole("button", { name: "中心命中回归" })).toBeVisible();
@@ -415,7 +417,7 @@ test("centers the starter-template dialog over the full page viewport", async ({
   await expect(extension.page.getByRole("button", { name: "中心命中回归" })).toBeVisible();
   await extension.page.getByRole("button", { name: "管理首屏预设模板" }).click();
   const cancelDialog = extension.page.getByRole("dialog", { name: "首屏预设模板" });
-  await cancelDialog.getByRole("button", { name: /中心命中回归/u }).click();
+  await cancelDialog.locator('.wa-starter-row[aria-label="中心命中回归"]').click();
   await cancelDialog.getByLabel("名称").fill("取消不应保存");
   await cancelDialog.getByRole("button", { name: "取消", exact: true }).click();
   await expect(cancelDialog).toHaveCount(0);

@@ -400,9 +400,24 @@ test("desktop page panel resizes from every edge and keeps the wide overflow men
     expect(item.position, item.edge ?? "resize handle").toBe("absolute");
     expect(item.cursor, item.edge ?? "resize handle").toMatch(/resize/u);
     expect(item.tooltip).not.toContain("拖动调整面板大小");
-    if (["nw", "ne", "se", "sw"].includes(item.edge ?? "")) expect(item.hasGrip).toBe(true);
+    if (["nw", "ne", "se", "sw"].includes(item.edge ?? "")) {
+      expect(item.hasGrip, `${item.edge} corner grip visibility`).toBe(item.edge === "se");
+    }
     expect(item.width).toBeGreaterThan(0);
     expect(item.height).toBeGreaterThan(0);
+  }
+  for (const edge of ["nw", "ne", "sw", "se"]) {
+    const control = panel.locator(`.wa-panel-resize[data-edge="${edge}"]`);
+    await control.hover();
+    const hasGrip = await control.evaluate((element) => {
+      const style = getComputedStyle(element, "::after");
+      return (
+        style.content !== "none" &&
+        [style.borderTopWidth, style.borderRightWidth, style.borderBottomWidth, style.borderLeftWidth]
+          .some((width) => width !== "0px")
+      );
+    });
+    expect(hasGrip, `${edge} hover grip visibility`).toBe(edge === "se");
   }
   let capturedLiveBadge = false;
   for (const edge of ["nw", "ne", "se", "sw", "n", "e", "s", "w"]) {
@@ -418,6 +433,21 @@ test("desktop page panel resizes from every edge and keeps the wide overflow men
       await page.mouse.move(centerX, centerY);
       await page.mouse.down();
       await page.mouse.move(centerX + dx, centerY + dy, { steps: 4 });
+      if (["nw", "ne", "se", "sw"].includes(edge)) {
+        const hasGrip = await control.evaluate((element) => {
+          const style = getComputedStyle(element, "::after");
+          return (
+            style.content !== "none" &&
+            [
+              style.borderTopWidth,
+              style.borderRightWidth,
+              style.borderBottomWidth,
+              style.borderLeftWidth,
+            ].some((width) => width !== "0px")
+          );
+        });
+        expect(hasGrip, `${edge} resize grip visibility`).toBe(edge === "se");
+      }
       const badge = panel.locator(".wa-panel-size-badge");
       await expect(badge).toBeVisible();
       await expect(badge).toHaveAttribute("data-resizing", "true");
