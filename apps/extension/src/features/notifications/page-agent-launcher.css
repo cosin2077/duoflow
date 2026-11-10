@@ -164,7 +164,7 @@
 .wa-fab-anchor[data-tools] .af-badge {
   transform: scale(1);
 }
-.af-tools {
+.wa-fab-anchor .af-tools {
   position: absolute;
   top: -18px;
   right: -18px;

@@ -8,7 +8,7 @@ describe("ActionMenu", () => {
   it("keeps secondary sidepanel actions accessible through a keyboard submenu", async () => {
     const exportAction = vi.fn();
     render(
-      <ActionMenu label="更多对话操作">
+      <ActionMenu label="更多对话操作" nestSecondary>
         <button type="button">历史会话</button>
         <button type="button" className="wa-r9-secondary-action" onClick={exportAction}>
           导出 Markdown
@@ -109,7 +109,7 @@ describe("ActionMenu", () => {
   });
   it("keeps accessible labels visible for disabled sidepanel secondary actions", () => {
     render(
-      <ActionMenu label="更多对话操作">
+      <ActionMenu label="更多对话操作" nestSecondary>
         <button type="button" aria-label="历史会话">
           历史会话
         </button>
@@ -132,6 +132,18 @@ describe("ActionMenu", () => {
     expect(item).toBeDisabled();
     expect(item.querySelector("span")).toHaveTextContent("导出会话为 JSON");
     expect(item).not.toHaveAttribute("title");
+  });
+  it("shows secondary actions directly when no primary action can anchor a submenu", () => {
+    render(
+      <ActionMenu label="更多对话操作" nestSecondary>
+        <button type="button" className="wa-r9-secondary-action" aria-label="在页面输入">
+          在页面输入
+        </button>
+      </ActionMenu>,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "更多对话操作" }));
+    expect(screen.getByRole("menuitem", { name: "在页面输入" })).toBeVisible();
+    expect(screen.queryByRole("menuitem", { name: "更多操作" })).toBeNull();
   });
   it("lets Tab and Shift+Tab leave the menu without a focus trap", () => {
     render(

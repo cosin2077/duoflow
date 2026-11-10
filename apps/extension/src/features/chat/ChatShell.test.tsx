@@ -2339,7 +2339,6 @@ describe("ChatShell", () => {
     );
 
     await user.click(screen.getByRole("button", { name: "更多对话操作" }));
-    await user.click(screen.getByRole("menuitem", { name: "更多操作" }));
     await user.click(screen.getByRole("menuitem", { name: "压缩上下文" }));
 
     expect(onCompact).toHaveBeenCalledOnce();
@@ -3607,7 +3606,6 @@ describe("ChatShell", () => {
       await user.click(screen.getByRole("button", { name: "更多对话操作" }));
       expect(screen.queryByRole("menuitem", { name: "停靠面板" })).not.toBeInTheDocument();
       expect(screen.queryByRole("menuitem", { name: "打开设置" })).not.toBeInTheDocument();
-      await user.click(screen.getByRole("menuitem", { name: "更多操作" }));
       expect(screen.getByRole("menuitem", { name: "导出会话为 Markdown" })).toBeInTheDocument();
       expect(screen.getByRole("menuitem", { name: "导出会话为 JSON" })).toBeInTheDocument();
       expect(screen.getByRole("menuitem", { name: "打开文件工作区" })).toBeInTheDocument();

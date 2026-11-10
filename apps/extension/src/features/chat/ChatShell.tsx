@@ -682,7 +682,7 @@ export function ChatShell({
           <WebAssistIcon name="settings" aria-hidden="true" />
         </button>
       ) : null}
-      <ActionMenu label="更多对话操作">
+      <ActionMenu label="更多对话操作" nestSecondary={sidepanel}>
         {sidepanel ? (
           <SidePanelButton
             type="button"
@@ -938,6 +938,7 @@ export function ChatShell({
               <button
                 type="button"
                 aria-label="会话标题：打开历史与重命名"
+                data-tip="会话标题：打开历史与重命名"
                 onClick={(event) => openSidePanelHistory(event.currentTarget)}
               >
                 {displayTitle}

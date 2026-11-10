@@ -365,9 +365,6 @@
   background: transparent;
   box-shadow: none;
 }
-.wa-chat-shell.is-sidepanel .wa-message-content-wrap.is-collapsed::after {
-  background: linear-gradient(to bottom, transparent, var(--wa-paper) 88%);
-}
 .wa-chat-shell.is-sidepanel .wa-message-assistant .wa-message-content-inner {
   font-size: var(--wa-font-md);
   line-height: 1.7;

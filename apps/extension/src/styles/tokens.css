@@ -884,20 +884,20 @@
   word-break: break-word;
   transition: max-height 220ms var(--wa-ease-out);
 }
+.wa-message-content-wrap.is-collapsed .wa-message-content-inner {
+  -webkit-mask-image: linear-gradient(
+    to bottom,
+    #000 calc(100% - var(--wa-fade-h, 72px)),
+    transparent 100%
+  );
+  mask-image: linear-gradient(
+    to bottom,
+    #000 calc(100% - var(--wa-fade-h, 72px)),
+    transparent 100%
+  );
+}
 .wa-message-content-wrap {
   position: relative;
-}
-.wa-message-content-wrap.is-collapsed::after {
-  position: absolute;
-  right: 0;
-  bottom: 0;
-  left: 0;
-  height: var(--wa-fade-h, 72px);
-  /* Must end on the assistant bubble's own fill (--wa-paper-muted), not --wa-paper: in dark
-   * mode those two differ and the mismatch reads as a fog band over the text. */
-  background: linear-gradient(to bottom, transparent, var(--wa-paper-muted) 88%);
-  content: "";
-  pointer-events: none;
 }
 /* `.wa-root button { font: inherit }` outranks a bare class, so the toggle qualifies with
  * the root: the capsule must stay 12px/500 rather than inheriting the 14px/400 body font. */
@@ -1088,7 +1088,7 @@
   width: 17px;
   height: 17px;
 }
-.wa-shot-lb-close {
+.wa-shot-lb .wa-shot-lb-close {
   position: fixed;
   top: max(16px, env(safe-area-inset-top, 0px));
   right: max(16px, env(safe-area-inset-right, 0px));
@@ -3120,6 +3120,11 @@ label.wa-attach-button:focus-within {
   background: color-mix(in srgb, #000 28%, transparent);
   border-radius: inherit;
 }
+.wa-starter-backdrop {
+  position: fixed;
+  z-index: var(--wa-z-max);
+  border-radius: 0;
+}
 .wa-file-workspace-confirm,
 .wa-confirm-dialog {
   width: min(100%, 24rem);
@@ -4031,7 +4036,7 @@ label.wa-attach-button:focus-within {
     transform: translateY(0.5rem) scale(0.98);
   }
 }
-.wa-panel-resize {
+.wa-panel-resize[data-edge] {
   position: absolute;
   z-index: 3;
   width: 14px;
@@ -4099,15 +4104,41 @@ label.wa-attach-button:focus-within {
 .wa-panel-resize[data-edge="s"]::before {
   height: 4px;
 }
+.wa-panel-resize[data-edge="nw"]::after,
+.wa-panel-resize[data-edge="ne"]::after,
+.wa-panel-resize[data-edge="se"]::after,
 .wa-panel-resize[data-edge="sw"]::after {
   position: absolute;
-  left: 0;
-  bottom: 0;
-  width: 14px;
-  height: 14px;
-  border-left: 2px solid var(--wa-ink-faint);
-  border-bottom: 2px solid var(--wa-ink-faint);
+  width: 9px;
+  height: 9px;
+  border-color: var(--wa-ink-faint);
+  border-style: solid;
+  border-width: 0;
   content: "";
+}
+.wa-panel-resize[data-edge="nw"]::after {
+  top: 2px;
+  left: 2px;
+  border-top-width: 2px;
+  border-left-width: 2px;
+}
+.wa-panel-resize[data-edge="ne"]::after {
+  top: 2px;
+  right: 2px;
+  border-top-width: 2px;
+  border-right-width: 2px;
+}
+.wa-panel-resize[data-edge="se"]::after {
+  right: 2px;
+  bottom: 2px;
+  border-right-width: 2px;
+  border-bottom-width: 2px;
+}
+.wa-panel-resize[data-edge="sw"]::after {
+  bottom: 2px;
+  left: 2px;
+  border-bottom-width: 2px;
+  border-left-width: 2px;
 }
 .wa-panel-size-badge {
   position: absolute;
@@ -4165,6 +4196,9 @@ mark.wa-research-text.is-pending {
   color: var(--wa-ink);
   background: var(--wa-paper-raised);
   box-shadow: var(--wa-shadow);
+}
+.wa-artifact-dialog {
+  z-index: var(--wa-z-max);
 }
 .wa-selection-context-bar {
   display: flex;
@@ -6258,25 +6292,6 @@ button[aria-busy="true"]:not([data-busy-cancellable]):not([data-busy-label])::af
 .wa-chat-header button[aria-label] {
   position: relative;
 }
-.wa-chat-header button[aria-label]:not([data-tip]):hover::after,
-.wa-chat-header button[aria-label]:not([data-tip]):focus-visible::after {
-  content: attr(aria-label);
-  position: absolute;
-  z-index: var(--wa-z-overlay);
-  top: calc(100% + 4px);
-  right: 0;
-  padding: 3px var(--wa-sm);
-  border-radius: var(--wa-radius-xs);
-  color: var(--wa-paper);
-  background: var(--wa-ink);
-  font-size: var(--wa-font-2xs);
-  font-weight: 500;
-  line-height: 1.4;
-  white-space: nowrap;
-  pointer-events: none;
-  animation: wa-panel-enter 120ms var(--wa-ease-out) 120ms both;
-}
-
 /* Review 1.6: the 工作台 (≡) trigger shows it is open, and its popover stacks above the transcript. */
 .wa-conversation-popover {
   z-index: var(--wa-z-overlay);
@@ -6435,9 +6450,7 @@ button.is-copied {
   -webkit-line-clamp: 4;
 }
 /* Instant hover labels for icon-only page toolbars (native title tooltips are slow). */
-button[data-tip],
-label[data-tip],
-summary[data-tip] {
+:where(button, label, summary)[data-tip] {
   position: relative;
 }
 button[data-tip]:hover::after,
@@ -6460,6 +6473,11 @@ summary[data-tip]:focus-visible::after {
   pointer-events: none;
   transform: translateX(-50%);
   white-space: nowrap;
+}
+:where(button, label, summary)[data-tip][data-tip-placement="top"]:hover::after,
+:where(button, label, summary)[data-tip][data-tip-placement="top"]:focus-visible::after {
+  top: auto;
+  bottom: calc(100% + 4px);
 }
 /* Shared controls: use platform semantics with Web Assist's own appearance. */
 .wa-root .wa-custom-select,

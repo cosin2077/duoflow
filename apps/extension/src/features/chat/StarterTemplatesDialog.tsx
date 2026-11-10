@@ -33,7 +33,7 @@ export function StarterTemplatesDialog({
     setError(undefined);
   };
   return createPortal(
-    <div className="wa-confirm-backdrop" role="presentation">
+    <div className="wa-confirm-backdrop wa-starter-backdrop" role="presentation">
       <form
         ref={dialog}
         className="wa-starter-dialog"
