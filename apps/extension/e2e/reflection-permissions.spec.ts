@@ -32,8 +32,16 @@ test("shares Inline permission with its promoted main conversation", async ({
   await page.setViewportSize({ width: 390, height: 844 });
   const icon = main.getByRole("button", { name: "会话运行权限：自动执行" });
   await expect
-    .poll(async () => Math.abs(((await icon.boundingBox())?.width ?? 0) - 44))
+    .poll(async () => Math.abs(((await icon.boundingBox())?.height ?? 0) - 44))
     .toBeLessThanOrEqual(1);
+  await expect.poll(async () => (await icon.boundingBox())?.width ?? 0).toBeGreaterThanOrEqual(44);
+  const permissionLabel = icon.locator(".wa-r9-permission-label");
+  await expect(permissionLabel).toBeVisible();
+  await expect(permissionLabel).toHaveText("自动执行");
+  expect(await permissionLabel.evaluate((label) => label.scrollWidth <= label.clientWidth)).toBe(
+    true,
+  );
+  expect(await icon.evaluate((trigger) => trigger.scrollWidth <= trigger.clientWidth)).toBe(true);
   await icon.click();
   await expect(page.getByRole("menuitemradio", { name: "自动执行", exact: true })).toHaveAttribute(
     "aria-checked",
@@ -109,7 +117,19 @@ test("keeps page composer touch targets at 44px at 390px without losing the runn
   ]) {
     const box = await composer.locator(selector).boundingBox();
     expect(Math.abs((box?.height ?? 0) - 44), selector).toBeLessThanOrEqual(1);
-    if (selector !== ".wa-send-button")
+    if (selector === ".wa-permission-control .wa-more-button") {
+      expect(box?.width, selector).toBeGreaterThanOrEqual(44);
+      const trigger = composer.locator(selector);
+      const label = trigger.locator(".wa-r9-permission-label");
+      await expect(label).toBeVisible();
+      await expect(label).toHaveText("跟随全局");
+      expect(await label.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(
+        true,
+      );
+      expect(await trigger.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(
+        true,
+      );
+    } else if (selector !== ".wa-send-button")
       expect(Math.abs((box?.width ?? 0) - 44), selector).toBeLessThanOrEqual(1);
     else expect(box?.width).toBeGreaterThanOrEqual(44);
   }

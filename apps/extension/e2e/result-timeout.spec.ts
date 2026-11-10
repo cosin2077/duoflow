@@ -3,6 +3,7 @@ import { readFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { promisify } from "node:util";
 import { type ExtensionHarness, expect, test } from "./fixtures/extension";
+import { nativeArtifactDownload } from "./fixtures/native-download";
 
 const execFileAsync = promisify(execFile);
 const guardScript = "/root/.codex/skills/computer-use-coordination/scripts/session_guard.py";
@@ -154,10 +155,23 @@ test("persists screenshots and bounded file results through real model rounds", 
     ),
   });
 
-  const download = extension.page.waitForEvent("download");
+  const screenshots = (await extension.artifacts()).filter(
+    ({ name }) => name === "full-page-hd.png",
+  );
+  expect(screenshots).toHaveLength(1);
+  const screenshot = screenshots[0];
+  if (!screenshot) throw new Error("Full-page screenshot artifact missing");
+  const storedScreenshot = await extension.rpc<{ artifact: { size: number }; base64: string }>(
+    "artifact.get",
+    { id: screenshot.id },
+  );
   await check();
-  await preview.getByRole("button", { name: "下载 full-page-hd.png" }).click();
-  expect((await download).suggestedFilename()).toBe("full-page-hd.png");
+  const { bytes } = await nativeArtifactDownload(extension, "full-page-hd.png", () =>
+    preview.getByRole("button", { name: "下载 full-page-hd.png" }).click(),
+  );
+  expect(bytes.byteLength).toBe(storedScreenshot.artifact.size);
+  expect(bytes).toEqual(Buffer.from(storedScreenshot.base64, "base64"));
+  expect([...bytes.subarray(0, 8)]).toEqual([137, 80, 78, 71, 13, 10, 26, 10]);
   await check();
   await preview.getByRole("button", { name: "关闭产物预览" }).click();
 

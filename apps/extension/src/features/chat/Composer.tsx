@@ -34,6 +34,7 @@ import { useSlashCommandAutocomplete } from "./use-slash-command-autocomplete";
 import { WebAssistIcon } from "./WebAssistIcon";
 
 export interface ComposerProps {
+  onPreviewAttachment?: ((id: string) => void) | undefined;
   onLoadArtifact?: ((id: string) => Promise<ResolvedArtifact>) | undefined;
   permission?: ConversationPermissionProps | undefined;
   running?: boolean;
@@ -72,6 +73,7 @@ export function Composer({ ...props }: ComposerProps) {
 }
 
 function ComposerSession({
+  onPreviewAttachment,
   onLoadArtifact,
   permission,
   running = false,
@@ -452,6 +454,7 @@ function ComposerSession({
       </label>
       <div className="wa-composer-card">
         <AttachmentTray
+          onPreview={onPreviewAttachment}
           onLoad={onLoadArtifact}
           artifacts={attachments}
           onRemove={(artifactId) =>

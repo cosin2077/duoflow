@@ -183,6 +183,9 @@ for (const caseId of [
       };
       await extension.configureProvider(providerServer.primaryUrl);
       await extension.page.goto(`${server.origin}/cases/${caseId}`);
+      // onInstalled may open welcome.html in front of this fixture tab.
+      // Native frame/tab operations must start from the actual user target.
+      await extension.page.bringToFront();
       if (caseId === "takeover") server.fixture.completeHumanStep();
       const download = caseId === "download" ? extension.page.waitForEvent("download") : undefined;
       void download?.catch(() => {});

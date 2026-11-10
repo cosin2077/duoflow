@@ -38,6 +38,7 @@ async function encodeBlob(blob: Blob): Promise<string> {
 export function registerArtifactRoutes<T extends RpcRouter>(
   router: T,
   artifacts: Pick<ArtifactService, "create" | "get" | "list">,
+  downloads?: { download(blob: Blob, filename: string): Promise<number> },
 ): T {
   return router
     .register(
@@ -58,6 +59,14 @@ export function registerArtifactRoutes<T extends RpcRouter>(
         }),
     )
     .register("artifact.list", z.object({}).strict(), () => artifacts.list())
+    .register("artifact.download", z.object({ id: ArtifactIdSchema }).strict(), async ({ id }) => {
+      if (!downloads) throw domainError("INTERNAL", "Download service unavailable");
+      const artifact = await artifacts.get(id);
+      if (!artifact) throw domainError("NOT_FOUND", "Artifact not found");
+      return {
+        downloadId: await downloads.download(artifact.blob, artifact.name ?? "web-assist-artifact"),
+      };
+    })
     .register("artifact.get", z.object({ id: ArtifactIdSchema }).strict(), async ({ id }) => {
       const artifact = await artifacts.get(id);
       if (!artifact) throw domainError("NOT_FOUND", "Artifact not found");

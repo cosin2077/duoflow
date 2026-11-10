@@ -286,6 +286,11 @@ test("page panel shares R11 empty state, sized icons, and compact header actions
   await capture(page, "page-header-hover-320.png");
 
   await moreButton.click();
+  await expect(moreButton).toHaveAttribute("aria-expanded", "true");
+  await moreButton.hover();
+  expect(await moreButton.evaluate((button) => getComputedStyle(button, "::after").display)).toBe(
+    "none",
+  );
   const menu = page.getByRole("menu");
   await expectNoDuplicateInstantTooltips(page);
   await expect(menu.getByRole("menuitem", { name: "导出会话为 Markdown" })).toBeVisible();
