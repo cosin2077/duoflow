@@ -1082,7 +1082,6 @@ export function SettingsView({
       <main
         ref={closeDialogRef}
         className={`wa-surface wa-settings-view wa-settings-${surface === "options" && !desktopOptionsLayout ? "full" : surface}${desktopOptionsLayout ? " wa-settings-options" : ""}`}
-        data-settings-density={settings.agent.settingsDensity}
         onFocusCapture={(event) => {
           if (isSettingsEditor(event.target)) editing.current = true;
         }}
@@ -1202,51 +1201,6 @@ export function SettingsView({
             </SidePanelSettingsLayout>
           ) : (
             <div className="wa-settings-body">
-              <section
-                className="wa-settings-card wa-extension-master-card"
-                aria-label="Web Assist 运行状态"
-                data-enabled={settings.agent.extensionEnabled ? "true" : "false"}
-              >
-                <div
-                  className="wa-capability-row wa-extension-master"
-                  data-enabled={settings.agent.extensionEnabled ? "true" : "false"}
-                >
-                  <span className="wa-extension-master-mark" aria-hidden="true">
-                    <WebAssistIcon name="sparkles" />
-                  </span>
-                  <label className="wa-capability-copy" htmlFor="wa-extension-enabled">
-                    <strong>
-                      {settings.agent.extensionEnabled ? "Web Assist 已启用" : "Web Assist 已暂停"}
-                      <span className="wa-extension-master-status" aria-hidden="true">
-                        {settings.agent.extensionEnabled ? "运行中" : "已暂停"}
-                      </span>
-                    </strong>
-                    <span>
-                      {settings.agent.extensionEnabled
-                        ? "正在注入页面并响应快捷键，随时可在侧栏对话。"
-                        : "已暂停：不注入页面、不响应快捷键。"}
-                    </span>
-                  </label>
-                  <label className="wa-switch" htmlFor="wa-extension-enabled">
-                    <input
-                      id="wa-extension-enabled"
-                      type="checkbox"
-                      role="switch"
-                      aria-label="启用 Web Assist"
-                      aria-checked={settings.agent.extensionEnabled}
-                      checked={settings.agent.extensionEnabled}
-                      onChange={(event) => {
-                        const agent = AgentBehaviorSettingsSchema.parse({
-                          ...settingsRef.current.agent,
-                          extensionEnabled: event.currentTarget.checked,
-                        });
-                        save({ ...settingsRef.current, agent }, settingsSource.saveAgent(agent));
-                      }}
-                    />
-                    <span className="wa-switch-track" aria-hidden="true" />
-                  </label>
-                </div>
-              </section>
               <div className="wa-options-layout">
                 <aside className="wa-settings-discovery" aria-label="设置导航">
                   <nav className="wa-settings-category-nav" aria-label="设置分类">
@@ -1309,32 +1263,57 @@ export function SettingsView({
                       />
                       <span>显示高级</span>
                     </label>
-                    <fieldset className="wa-density-toolbar">
-                      <legend className="wa-sr-only">设置布局</legend>
-                      {(
-                        [
-                          ["compact", "紧凑"],
-                          ["medium", "中等"],
-                          ["spacious", "宽松"],
-                        ] as const
-                      ).map(([value, label]) => (
-                        <button
-                          key={value}
-                          type="button"
-                          aria-pressed={settings.agent.settingsDensity === value}
-                          onClick={() => {
-                            const agent = AgentBehaviorSettingsSchema.parse({
-                              ...settings.agent,
-                              settingsDensity: value,
-                            });
-                            save({ ...settings, agent }, settingsSource.saveAgent(agent));
-                          }}
-                        >
-                          {label}
-                        </button>
-                      ))}
-                    </fieldset>
                   </div>
+                  <section
+                    className="wa-settings-card wa-extension-master-card"
+                    aria-label="Web Assist 运行状态"
+                    data-enabled={settings.agent.extensionEnabled ? "true" : "false"}
+                  >
+                    <div
+                      className="wa-capability-row wa-extension-master"
+                      data-enabled={settings.agent.extensionEnabled ? "true" : "false"}
+                    >
+                      <span className="wa-extension-master-mark" aria-hidden="true">
+                        <WebAssistIcon name="sparkles" />
+                      </span>
+                      <label className="wa-capability-copy" htmlFor="wa-extension-enabled">
+                        <strong>
+                          {settings.agent.extensionEnabled
+                            ? "Web Assist 已启用"
+                            : "Web Assist 已暂停"}
+                          <span className="wa-extension-master-status" aria-hidden="true">
+                            {settings.agent.extensionEnabled ? "运行中" : "已暂停"}
+                          </span>
+                        </strong>
+                        <span>
+                          {settings.agent.extensionEnabled
+                            ? "正在注入页面并响应快捷键，随时可在侧栏对话。"
+                            : "已暂停：不注入页面、不响应快捷键。"}
+                        </span>
+                      </label>
+                      <label className="wa-switch" htmlFor="wa-extension-enabled">
+                        <input
+                          id="wa-extension-enabled"
+                          type="checkbox"
+                          role="switch"
+                          aria-label="启用 Web Assist"
+                          aria-checked={settings.agent.extensionEnabled}
+                          checked={settings.agent.extensionEnabled}
+                          onChange={(event) => {
+                            const agent = AgentBehaviorSettingsSchema.parse({
+                              ...settingsRef.current.agent,
+                              extensionEnabled: event.currentTarget.checked,
+                            });
+                            save(
+                              { ...settingsRef.current, agent },
+                              settingsSource.saveAgent(agent),
+                            );
+                          }}
+                        />
+                        <span className="wa-switch-track" aria-hidden="true" />
+                      </label>
+                    </div>
+                  </section>
                   <p ref={settingsSearchEmpty} className="wa-settings-search-empty" hidden>
                     没有匹配的设置
                   </p>

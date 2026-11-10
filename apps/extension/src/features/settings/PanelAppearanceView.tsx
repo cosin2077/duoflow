@@ -63,20 +63,22 @@ export function PanelAppearanceView({
       ) : (
         <>
           {" "}
-          <fieldset className="wa-settings-shell-density">
+          <fieldset className="wa-settings-mode-fieldset">
             <legend>界面模式</legend>
-            {(["full", "mini"] as const).map((mode) => (
-              <label key={mode}>
-                <input
-                  type="radio"
-                  name="wa-appearance-mode"
-                  value={mode}
-                  checked={agent.uiMode === mode}
-                  onChange={() => onChange({ uiMode: mode })}
-                />
-                {mode === "full" ? "完整面板" : "Mini HUD"}
-              </label>
-            ))}
+            <div className="wa-panel-mode-options">
+              {(["full", "mini"] as const).map((mode) => (
+                <label key={mode}>
+                  <input
+                    type="radio"
+                    name="wa-appearance-mode"
+                    value={mode}
+                    checked={agent.uiMode === mode}
+                    onChange={() => onChange({ uiMode: mode })}
+                  />
+                  {mode === "full" ? "完整面板" : "Mini HUD"}
+                </label>
+              ))}
+            </div>
           </fieldset>
         </>
       )}

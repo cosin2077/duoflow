@@ -448,32 +448,17 @@ describe("SettingsView", () => {
     }
   });
 
-  it("persists the three upstream settings densities and projects the selected width", async () => {
-    const initial = snapshot();
-    const source = sourceFor(initial);
-    const user = userEvent.setup();
-    render(<OptionsApp settingsSource={source} />);
+  it("uses one fixed options layout without density controls", async () => {
+    render(<OptionsApp settingsSource={sourceFor(snapshot())} />);
 
-    const spacious = await screen.findByRole("button", { name: "宽松" });
-    expect(screen.getByRole("button", { name: "中等" })).toHaveAttribute("aria-pressed", "true");
-    expect(document.querySelector(".wa-settings-view")).toHaveAttribute(
+    await screen.findByRole("navigation", { name: "设置分类" });
+    expect(screen.queryByRole("button", { name: "紧凑" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "中等" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "宽松" })).not.toBeInTheDocument();
+    expect(document.querySelector(".wa-settings-view")).not.toHaveAttribute(
       "data-settings-density",
-      "medium",
     );
-
-    await user.click(spacious);
-
-    await waitFor(() =>
-      expect(source.saveAgent).toHaveBeenLastCalledWith(
-        expect.objectContaining({ settingsDensity: "spacious" }),
-      ),
-    );
-    expect(spacious).toHaveAttribute("aria-pressed", "true");
-    expect(document.querySelector(".wa-settings-view")).toHaveAttribute(
-      "data-settings-density",
-      "spacious",
-    );
-    expect(await screen.findByText("全局配置已保存")).toBeVisible();
+    expect(screen.getByRole("switch", { name: "启用 Web Assist" })).toBeVisible();
   });
 
   it("marks invalid shortcuts and model drafts in the save status and recovers after correction", async () => {

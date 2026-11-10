@@ -178,6 +178,7 @@ test("keeps the complete settings flow aligned at options widths", async ({
           const card = root.querySelector<HTMLElement>(".wa-settings-view > .wa-settings-card");
           const nav = root.querySelector<HTMLElement>(".wa-settings-category-nav");
           const content = root.querySelector<HTMLElement>(".wa-options-content");
+          const viewport = root.querySelector<HTMLElement>(".wa-settings-view");
           const section = root.querySelector<HTMLElement>(
             ".wa-settings-flow .wa-settings-section:not([hidden])",
           );
@@ -201,6 +202,8 @@ test("keeps the complete settings flow aligned at options widths", async ({
             cardWidth: card?.getBoundingClientRect().width ?? 0,
             navRight: nav?.getBoundingClientRect().right ?? 0,
             contentLeft: content?.getBoundingClientRect().left ?? 0,
+            contentWidth: content?.getBoundingClientRect().width ?? 0,
+            viewportWidth: viewport?.getBoundingClientRect().width ?? 0,
             bodyOverflowY: body ? getComputedStyle(body).overflowY : "",
             pageBackground: settings ? getComputedStyle(settings).backgroundColor : "",
             sectionBackground: section ? getComputedStyle(section).backgroundColor : "",
@@ -223,13 +226,14 @@ test("keeps the complete settings flow aligned at options widths", async ({
             flowHeight: flow?.getBoundingClientRect().height ?? 0,
           };
         });
-        expect(geometry.cardWidth).toBeLessThanOrEqual(1_040);
-        expect(geometry.cardWidth).toBeGreaterThan(600);
+        expect(geometry.cardWidth).toBeGreaterThanOrEqual(geometry.viewportWidth);
+        expect(geometry.contentWidth).toBeLessThanOrEqual(1_560);
+        expect(geometry.contentWidth).toBeGreaterThan(500);
         expect(geometry.navRight).toBeLessThan(geometry.contentLeft);
         expect(geometry.bodyOverflowY).toBe("visible");
-        expect(geometry.pageBackground).toBe("rgb(253, 253, 255)");
+        expect(geometry.pageBackground).toBe("rgb(247, 248, 252)");
         expect(geometry.sectionBackground).toBe("rgb(253, 253, 255)");
-        expect(geometry.sectionRadius).toBe("12px");
+        expect(geometry.sectionRadius).toBe("16px");
         expect(geometry.flowHeight).toBeGreaterThan(0);
         expect(geometry.maxSectionGap).toBeLessThanOrEqual(48);
         if (name === "概览") expect(new Set(geometry.statusTops).size).toBe(1);
@@ -244,15 +248,10 @@ test("keeps the complete settings flow aligned at options widths", async ({
           await expectSharedSettingsSnapshots(options, "desktop", [snapshot]);
         }
       }
-      const card = options.locator(".wa-settings-view > .wa-settings-card");
-      const mediumWidth = await card.evaluate((element) => element.getBoundingClientRect().width);
       if (width === 1280) {
-        await options.getByRole("button", { name: "紧凑" }).click();
-        await expect(card).toHaveCSS("width", `${mediumWidth}px`);
-        await options.getByRole("button", { name: "宽松" }).click();
-        await expect(card).toHaveCSS("width", `${mediumWidth}px`);
-        await options.getByRole("button", { name: "中等" }).click();
-        await expect(card).toHaveCSS("width", `${mediumWidth}px`);
+        await expect(options.getByRole("button", { name: "紧凑" })).toHaveCount(0);
+        await expect(options.getByRole("button", { name: "中等" })).toHaveCount(0);
+        await expect(options.getByRole("button", { name: "宽松" })).toHaveCount(0);
         await options.evaluate(() => scrollTo(0, document.documentElement.scrollHeight));
         await expect
           .poll(() => options.evaluate(() => document.documentElement.scrollTop))
