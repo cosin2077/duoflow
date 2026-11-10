@@ -51,22 +51,31 @@ test("keeps the API key site pin clear of the clear-key action", async ({
     await options.reload();
     await openOptionsCategory(options, "模型");
     const pin = options.locator('.wa-site-toggle[data-site-key="apiKey"]');
+    const eye = options.getByRole("button", { name: "显示 API Key", exact: true });
     const clear = options.getByRole("button", { name: "清除 API Key", exact: true });
     await expect(pin).toBeVisible();
+    await expect(eye).toBeVisible();
     await expect(clear).toBeVisible();
     const geometry = await clear.evaluate((clearButton) => {
       const root = clearButton.getRootNode();
       if (!(root instanceof ShadowRoot)) return null;
       const pinButton = root.querySelector<HTMLElement>('.wa-site-toggle[data-site-key="apiKey"]');
-      if (!pinButton) return null;
+      const eyeButton = root.querySelector<HTMLElement>('button[aria-label="显示 API Key"]');
+      if (!pinButton || !eyeButton) return null;
       const clearBox = clearButton.getBoundingClientRect();
       const pinBox = pinButton.getBoundingClientRect();
+      const eyeBox = eyeButton.getBoundingClientRect();
       const hit = root.elementFromPoint(
         clearBox.left + clearBox.width / 2,
         clearBox.top + clearBox.height / 2,
       );
       return {
         pinPosition: getComputedStyle(pinButton).position,
+        overlapsEye:
+          pinBox.left < eyeBox.right &&
+          pinBox.right > eyeBox.left &&
+          pinBox.top < eyeBox.bottom &&
+          pinBox.bottom > eyeBox.top,
         overlaps:
           pinBox.left < clearBox.right &&
           pinBox.right > clearBox.left &&
@@ -77,6 +86,7 @@ test("keeps the API key site pin clear of the clear-key action", async ({
     });
     expect(geometry).toEqual({
       pinPosition: "static",
+      overlapsEye: false,
       overlaps: false,
       centerHitsClear: true,
     });

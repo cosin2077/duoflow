@@ -114,6 +114,12 @@ export function ServerView({
       ]),
     ).values(),
   );
+  const serviceStatusText = health
+    ? `已连接 · ${health.version}${toolDiagnostics.length > 0 ? " · 有工具诊断" : ""}`
+    : server.url
+      ? "未检测"
+      : "未配置";
+  const serviceStatusClass = health ? "is-ready" : server.url ? "is-unchecked" : "is-unconfigured";
   useEffect(() => {
     if (remoteControlEnabled) setClientName(remoteClientName);
   }, [remoteClientName, remoteControlEnabled]);
@@ -432,21 +438,31 @@ export function ServerView({
     <div className="wa-service-box">
       <div className="wa-service-head">
         <div>
-          <div className="wa-service-title">本地服务</div>
+          {sidepanel ? (
+            <div className="wa-service-title">本地服务</div>
+          ) : (
+            <div className="wa-service-heading">
+              <div className="wa-service-title">本地服务</div>
+              <span
+                className={`wa-service-status ${serviceStatusClass}`}
+                role="status"
+                aria-live="polite"
+              >
+                <span className="wa-service-status-dot" aria-hidden="true" />
+                <span>{serviceStatusText}</span>
+              </span>
+            </div>
+          )}
           <div className="wa-service-meta">
             API 根地址；留空禁用服务端抓取、本地文件读写与归档备份。远程部署必须使用 HTTPS。
           </div>
         </div>
-        <span
-          className={health ? "wa-service-status-icon is-ready" : "wa-service-status-icon"}
-          title={
-            health
-              ? `已连接 · ${health.version}${toolDiagnostics.length > 0 ? " · 有工具诊断" : ""}`
-              : server.url
-                ? "未检测"
-                : "未配置"
-          }
-        />
+        {sidepanel ? (
+          <span
+            className={health ? "wa-service-status-icon is-ready" : "wa-service-status-icon"}
+            title={serviceStatusText}
+          />
+        ) : null}
       </div>
       <div className="wa-field wa-server-url-field">
         <label className="wa-field-label" htmlFor="wa-server-url">Server 地址</label>

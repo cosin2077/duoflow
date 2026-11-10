@@ -604,10 +604,22 @@ describe("SettingsView", () => {
 
     const search = await screen.findByLabelText("搜索 API Key");
     const token = screen.getByLabelText("Server Token");
+    const tokenControls = token.closest(".wa-secret-input");
+    const showToken = screen.getByRole("button", { name: "显示 Server Token" });
+    const clearToken = screen.getByRole("button", { name: "清除 Server Token" });
     expect(search).toHaveClass("wa-secret-textarea-masked");
     expect(search).toHaveValue("search-secret");
     expect(token).toHaveAttribute("type", "password");
     expect(token).toHaveValue("");
+    expect(tokenControls).toContainElement(showToken);
+    expect(tokenControls).toContainElement(clearToken);
+    expect(clearToken).toBeEnabled();
+
+    token.focus();
+    await user.tab();
+    expect(showToken).toHaveFocus();
+    await user.tab();
+    expect(clearToken).toHaveFocus();
 
     await user.click(screen.getByRole("button", { name: "显示 搜索 API Key" }));
     await user.click(screen.getByRole("button", { name: "显示 Server Token" }));
@@ -616,6 +628,23 @@ describe("SettingsView", () => {
     expect(search).toHaveValue("search-secret");
     expect(screen.queryByRole("button", { name: "清除 搜索 API Key" })).not.toBeInTheDocument();
     expect(token).toHaveAttribute("type", "text");
+  });
+
+  it("keeps the Options Server Token clear action disabled when no token is saved", async () => {
+    const base = snapshot();
+    const initial = snapshot({
+      services: {
+        ...base.services,
+        server: { ...base.services.server, url: "https://server.example", token: "" },
+      },
+    });
+    render(<OptionsApp settingsSource={sourceFor(initial)} />);
+
+    const token = await screen.findByLabelText("Server Token");
+    const wrapper = token.closest(".wa-secret-input");
+    const clear = screen.getByRole("button", { name: "清除 Server Token" });
+    expect(wrapper).toContainElement(screen.getByRole("button", { name: "显示 Server Token" }));
+    expect(clear).toBeDisabled();
   });
 
   it("clears saved Search, Server Token, and Server password credentials explicitly", async () => {
@@ -2130,11 +2159,15 @@ describe("SettingsView", () => {
     render(<OptionsApp settingsSource={source} serverSource={serverSource} />);
 
     await user.click(await screen.findByRole("button", { name: "检测连接" }));
-    expect(await screen.findByText("已连接 · 0.5.0")).toBeVisible();
+    expect(
+      await screen.findByText("已连接 · 0.5.0", { selector: ".wa-server-test-status" }),
+    ).toBeVisible();
     expect(screen.getByRole("button", { name: "从 Server 恢复配置" })).toBeEnabled();
 
     await user.type(screen.getByLabelText("Server 地址"), "/next");
-    expect(document.querySelector(".wa-service-status-icon")).toHaveAttribute("title", "未检测");
+    await waitFor(() =>
+      expect(document.querySelector(".wa-service-status")).toHaveTextContent("未检测"),
+    );
     expect(screen.getByRole("button", { name: "从 Server 恢复配置" })).toBeDisabled();
   });
 

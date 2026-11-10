@@ -526,7 +526,10 @@ test("connects to the HTTP Server while keeping archive ownership separate", asy
     await expect(options.getByText("所有更改已保存")).toBeVisible();
 
     await options.getByRole("button", { name: "检测连接" }).click();
-    await expect(options.getByText("已连接 · 0.5.0")).toBeVisible();
+    await expect(options.locator(".wa-server-test-status")).toHaveText(
+      "已连接 · 0.5.0 · 可用工具 0",
+    );
+    await expect(options.locator(".wa-service-status")).toHaveText("已连接 · 0.5.0 · 有工具诊断");
     await expect(options.getByRole("button", { name: /同步配置|从 Server 恢复/ })).toHaveCount(0);
 
     await options
