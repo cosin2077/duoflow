@@ -387,7 +387,8 @@ test("matches the upstream clip-library geometry on desktop and narrow viewports
   await extension.page.getByRole("button", { name: "关闭工作台" }).click();
   await extension.page.getByRole("button", { name: "关闭 Web Assist" }).click();
   await openAgent(extension.page);
-  await extension.page.getByRole("button", { name: "工作台" }).click();
+  await extension.page.getByRole("button", { name: "更多对话操作" }).click();
+  await extension.page.getByRole("menuitem", { name: "历史会话" }).click();
   await extension.page.getByRole("tab", { name: "摘录" }).click();
   await expect(library).toBeVisible();
   await expectNarrowLibrary();

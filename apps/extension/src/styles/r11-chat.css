@@ -623,12 +623,12 @@
   min-height: var(--wa-size-tool);
 }
 .wa-page-root .wa-composer-card .wa-send-button {
-  width: var(--wa-2xl) !important;
-  min-width: var(--wa-2xl) !important;
-  max-width: var(--wa-2xl) !important;
-  height: var(--wa-2xl) !important;
-  min-height: var(--wa-2xl) !important;
-  max-height: var(--wa-2xl) !important;
+  width: var(--wa-2xl);
+  min-width: var(--wa-2xl);
+  max-width: var(--wa-2xl);
+  height: var(--wa-2xl);
+  min-height: var(--wa-2xl);
+  max-height: var(--wa-2xl);
 }
 .wa-chat-shell.is-sidepanel .wa-composer-card .wa-send-button {
   width: var(--wa-2xl);
@@ -804,19 +804,19 @@
 .wa-page-root .wa-composer-toolbar { column-gap: calc(var(--wa-xs) / 2); }
 .wa-page-root .wa-composer-card .wa-attach-button,
 .wa-page-root .wa-composer-card .wa-deep-research-toggle {
-  width: var(--wa-size-tool) !important;
-  min-width: var(--wa-size-tool) !important;
-  max-width: var(--wa-size-tool) !important;
-  height: var(--wa-size-tool) !important;
-  min-height: var(--wa-size-tool) !important;
-  max-height: var(--wa-size-tool) !important;
-  padding: 0 !important;
+  width: var(--wa-size-tool);
+  min-width: var(--wa-size-tool);
+  max-width: var(--wa-size-tool);
+  height: var(--wa-size-tool);
+  min-height: var(--wa-size-tool);
+  max-height: var(--wa-size-tool);
+  padding: 0;
 }
 .wa-page-root .wa-composer-card .wa-permission-control .wa-more-button {
   display: inline-flex;
-  width: max-content !important;
-  min-width: 0 !important;
-  max-width: none !important;
+  width: max-content;
+  min-width: 0;
+  max-width: none;
   height: var(--wa-size-tool);
   min-height: var(--wa-size-tool);
   gap: calc(var(--wa-xs) / 2);
@@ -848,6 +848,11 @@
     height: var(--wa-size-tool);
     min-height: var(--wa-size-tool);
   }
+  .wa-page-root .wa-composer-card .wa-deep-research-toggle {
+    width: 44px;
+    min-width: 44px;
+    max-width: 44px;
+  }
   .wa-chat-shell.is-sidepanel .wa-composer-card .wa-deep-research-toggle { width: 32px; min-width: 32px; }
   .wa-chat-shell:not(.is-sidepanel) .wa-composer-card .wa-r9-tool-label { display: none; }
 }
@@ -860,10 +865,10 @@
     font-weight: 400;
   }
   .wa-page-root .wa-composer-card .wa-deep-research-toggle {
-    width: auto !important;
-    min-width: var(--wa-size-tool) !important;
-    max-width: none !important;
-    padding-inline: var(--wa-xs) !important;
+    width: auto;
+    min-width: var(--wa-size-tool);
+    max-width: none;
+    padding-inline: var(--wa-xs);
     gap: calc(var(--wa-xs) / 2);
   }
   .wa-page-root .wa-composer-card .wa-permission-control .wa-more-button > svg:first-child {
