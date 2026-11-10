@@ -209,7 +209,7 @@
   white-space: normal;
 }
 .wa-chat-shell.is-sidepanel .wa-composer-toolbar {
-  gap: 0;
+  gap: var(--wa-xs) var(--wa-sm);
   flex-wrap: wrap;
   min-height: var(--wa-size-send);
 }
@@ -220,7 +220,7 @@
   padding: 0;
   margin: 0;
   border: 0;
-  gap: 0;
+  gap: var(--wa-xs);
   flex: none;
 }
 .wa-chat-shell.is-sidepanel .wa-composer-card .wa-attach-button {

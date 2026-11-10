@@ -73,7 +73,9 @@
   border-radius: var(--wa-panel-radius) var(--wa-panel-radius) var(--wa-panel-radius) var(--wa-radius-xs);
   border: 1px solid var(--wa-line);
   background: var(--wa-paper-muted);
-  box-shadow: var(--wa-popover-shadow);
+  /* A compact bubble shadow fits inside the scroll padding; broad popover shadows
+     were clipped into a rectangular band at the transparent scroller's edges. */
+  box-shadow: var(--wa-shadow-sm);
   overflow-wrap: anywhere;
 }
 .mini-entry[data-role="user"] {

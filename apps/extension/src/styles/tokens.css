@@ -5959,7 +5959,7 @@ button[aria-busy="true"]:not([data-busy-cancellable]):not([data-busy-label])::af
 .wa-root .wa-action-popover:has(> .wa-permission-item) {
   box-sizing: border-box;
   width: max-content;
-  min-width: min(13rem, calc(100vw - 1rem));
+  min-width: 0;
   max-width: calc(100vw - 1rem);
   gap: 2px;
   padding: var(--wa-xs);
@@ -6720,20 +6720,22 @@ summary[data-tip]:focus-visible::after {
 .wa-settings-opacity small {
   color: var(--wa-ink-soft);
 }
-/* One bounded, keyboard-scrollable strip; each chip has two separate actions. */
+/* Wrap complete chips; many rows scroll vertically without hiding a chip's remove action. */
 .wa-attachment-tray {
   display: flex;
   min-width: 0;
   width: 100%;
   box-sizing: border-box;
-  flex-wrap: nowrap;
+  flex-wrap: wrap;
   flex: none;
   gap: var(--wa-sm);
   max-width: 100%;
   margin: 0 0 var(--wa-sm);
   padding: var(--wa-xs) 0 var(--wa-sm);
-  overflow-x: auto;
-  overflow-y: hidden;
+  max-height: calc(48px * 3 + var(--wa-sm) * 3 + var(--wa-xs) + 1px);
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
   scrollbar-width: thin;
   border-bottom: 1px solid var(--wa-line);
   list-style: none;
@@ -6741,9 +6743,10 @@ summary[data-tip]:focus-visible::after {
 .wa-attachment-tray li {
   display: flex;
   align-items: center;
-  flex: 0 0 auto;
+  flex: 0 1 auto;
   min-width: 0;
-  width: min(180px, 100%);
+  width: max-content;
+  max-width: min(180px, 100%);
   height: 48px;
   gap: var(--wa-xs);
   padding: 3px;
