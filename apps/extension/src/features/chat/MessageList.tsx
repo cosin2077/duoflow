@@ -1044,9 +1044,23 @@ export function MessageList({
                             <WebAssistIcon name="fork" aria-hidden="true" />
                           </button>
                         ) : null}
-                        <span className="wa-message-time">
-                          {formatMessageTime(message.createdAt)}
-                        </span>
+                        <time
+                          className="wa-message-time"
+                          title={formatMessageTime(message.createdAt)}
+                        >
+                          <span className="wa-message-time-full">
+                            {formatMessageTime(message.createdAt)}
+                          </span>
+                          <span className="wa-message-time-short">
+                            {message.createdAt
+                              ? new Date(message.createdAt).toLocaleTimeString([], {
+                                  hour: "2-digit",
+                                  minute: "2-digit",
+                                  hour12: false,
+                                })
+                              : ""}
+                          </span>
+                        </time>
                       </fieldset>
                     )}
                   </li>

@@ -432,7 +432,8 @@ describe("in-page panel composer labels (tokens.css only, real Chromium)", () =>
           };
         });
 
-        expect(metrics.toolLabelDisplay).toBe("none");
+        // Flex items report blockified display when visible; at 320/360 the compact copy is hidden.
+        expect(metrics.toolLabelDisplay).toBe(width < 400 ? "none" : "block");
         expect(metrics.permissionLabelDisplay).not.toBe("none");
         // The text chip remains within the wrapping toolbar and cannot reach the textarea.
         expect(metrics.permissionOverflow).toBeLessThanOrEqual(0);
