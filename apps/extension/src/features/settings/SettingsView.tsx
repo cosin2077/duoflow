@@ -756,6 +756,9 @@ export function SettingsView({
             {profile ? "已配置" : "未配置"}
           </span>
         </header>
+        {desktopOptionsLayout ? (
+          <p className="wa-section-description">连接任意兼容的模型服务，所有配置只保存在本机。</p>
+        ) : null}
         <ProviderForm
           {...(profile === undefined ? {} : { profile })}
           agent={settings.agent}
@@ -946,10 +949,15 @@ export function SettingsView({
         title="服务与备份"
         groupedChildren
         heading={
-          <header className="wa-section-heading">
-            <WebAssistIcon name="server" aria-hidden="true" />
-            <h2 id="services-title">服务与备份</h2>
-          </header>
+          <>
+            <header className="wa-section-heading">
+              <WebAssistIcon name="server" aria-hidden="true" />
+              <h2 id="services-title">服务与备份</h2>
+            </header>
+            {desktopOptionsLayout ? (
+              <p className="wa-section-description">管理 Apps、Server、Drive 与本地备份。</p>
+            ) : null}
+          </>
         }
       >
         <div className="wa-service-stack">
@@ -1212,7 +1220,9 @@ export function SettingsView({
                         onClick={() => {
                           setSettingsQuery("");
                           setActiveCategory(key);
-                          if (!desktopOptionsLayout) {
+                          if (desktopOptionsLayout) {
+                            window.scrollTo({ top: 0, behavior: "instant" });
+                          } else {
                             const section = settingsFlow.current?.querySelector<HTMLElement>(
                               `[data-settings-category="${key}"]`,
                             );

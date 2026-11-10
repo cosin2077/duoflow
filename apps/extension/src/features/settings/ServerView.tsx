@@ -448,47 +448,51 @@ export function ServerView({
           }
         />
       </div>
-      <div className="wa-server-grid">
-        <input
-          className="wa-input-f"
-          aria-label="Server 地址"
-          value={server.url}
-          placeholder={
-            sidepanel ? "https://wa.example.test/web-assist" : "https://your-server.example"
-          }
-          spellCheck={false}
-          onChange={(event) => update({ url: event.currentTarget.value })}
-          onBlur={flush}
-        />
-        <button
-          className="wa-settings-button wa-server-test"
-          type="button"
-          aria-label="检测连接"
-          aria-busy={busy === "health"}
-          disabled={busy !== undefined}
-          onClick={() =>
-            run("health", async (isCurrent) => {
-              await flushBeforeAction();
-              if (!isCurrent()) return;
-              setHealth(undefined);
-              setToolCount(undefined);
-              setToolDiagnostics([]);
-              await probe(isCurrent);
-            })
-          }
-        >
-          <WebAssistIcon name="refresh" aria-hidden="true" />
-          <span>{busy === "health" ? "检测中" : "测试"}</span>
-        </button>
-      </div>
-      <div
-        className={error ? "wa-server-test-status is-error" : "wa-server-test-status"}
-        aria-live="polite"
-      >
-        {error ??
-          (health
-            ? `已连接 · ${health.version}${toolCount === undefined ? "" : ` · 可用工具 ${toolCount}`}`
-            : "")}
+      <div className="wa-field wa-server-url-field">
+        <label className="wa-field-label" htmlFor="wa-server-url">Server 地址</label>
+        <div className="wa-server-grid">
+          <input
+            id="wa-server-url"
+            className="wa-input-f"
+            aria-label="Server 地址"
+            value={server.url}
+            placeholder={
+              sidepanel ? "https://wa.example.test/web-assist" : "https://your-server.example"
+            }
+            spellCheck={false}
+            onChange={(event) => update({ url: event.currentTarget.value })}
+            onBlur={flush}
+          />
+          <button
+            className="wa-settings-button wa-server-test"
+            type="button"
+            aria-label="检测连接"
+            aria-busy={busy === "health"}
+            disabled={busy !== undefined}
+            onClick={() =>
+              run("health", async (isCurrent) => {
+                await flushBeforeAction();
+                if (!isCurrent()) return;
+                setHealth(undefined);
+                setToolCount(undefined);
+                setToolDiagnostics([]);
+                await probe(isCurrent);
+              })
+            }
+          >
+            <WebAssistIcon name="refresh" aria-hidden="true" />
+            <span>{busy === "health" ? "检测中" : "测试"}</span>
+          </button>
+          <div
+            className={error ? "wa-server-test-status is-error" : "wa-server-test-status"}
+            aria-live="polite"
+          >
+            {error ??
+              (health
+                ? `已连接 · ${health.version}${toolCount === undefined ? "" : ` · 可用工具 ${toolCount}`}`
+                : "尚未测试")}
+          </div>
+        </div>
       </div>
       {toolDiagnostics.length > 0 ? (
         <div className="wa-hint wa-server-diagnostics" data-server-diagnostics aria-live="polite">
@@ -500,17 +504,21 @@ export function ServerView({
         </div>
       ) : null}
       <div className="wa-server-auth-grid">
-        <Select
-          className="wa-input-f"
-          aria-label="鉴权方式"
-          value={server.authMode}
-          onChange={(value) => update({ authMode: value as typeof server.authMode }, true)}
-        >
-          <option value="token">Bearer Token</option>
-          <option value="basic">用户名与密码</option>
-        </Select>
+        <label className="wa-field">
+          <span className="wa-field-label">鉴权方式</span>
+          <Select
+            className="wa-input-f"
+            aria-label="鉴权方式"
+            value={server.authMode}
+            onChange={(value) => update({ authMode: value as typeof server.authMode }, true)}
+          >
+            <option value="token">Bearer Token</option>
+            <option value="basic">用户名与密码</option>
+          </Select>
+        </label>
         {server.authMode === "token" ? (
-          <div>
+          <div className="wa-field">
+            <label className="wa-field-label" htmlFor="wa-server-token">Server Token</label>
             <SecretInput
               id="wa-server-token"
               label="Server Token"
@@ -539,44 +547,52 @@ export function ServerView({
         ) : null}
         {server.authMode === "basic" ? (
           <div className="wa-server-basic-fields">
-            <input
-              className="wa-input-f"
-              aria-label="用户名"
-              autoComplete="username"
-              value={server.username}
-              onChange={(event) => update({ username: event.currentTarget.value })}
-              onBlur={flush}
-            />
-            <SecretInput
-              id="wa-server-password"
-              label="密码"
-              configured={Boolean(server.password)}
-              onClear={() => {
-                if (!window.confirm("确认清除 Server 密码？Server 鉴权将失败。")) return;
-                setPasswordDraft("");
-                update({ password: "" }, true);
-              }}
-              clearLabel="清除 Server 密码"
-              autoComplete="new-password"
-              placeholder={server.password ? "已配置" : "密码"}
-              value={passwordDraft}
-              onChange={(event) => {
-                const next = event.currentTarget.value;
-                setPasswordDraft(next);
-                if (next) update({ password: next });
-              }}
-              onBlur={() => {
-                flush();
-                setPasswordDraft("");
-              }}
-            />
+            <label className="wa-field">
+              <span className="wa-field-label">用户名</span>
+              <input
+                className="wa-input-f"
+                aria-label="用户名"
+                autoComplete="username"
+                value={server.username}
+                onChange={(event) => update({ username: event.currentTarget.value })}
+                onBlur={flush}
+              />
+            </label>
+            <div className="wa-field">
+              <label className="wa-field-label" htmlFor="wa-server-password">密码</label>
+              <SecretInput
+                id="wa-server-password"
+                label="密码"
+                configured={Boolean(server.password)}
+                onClear={() => {
+                  if (!window.confirm("确认清除 Server 密码？Server 鉴权将失败。")) return;
+                  setPasswordDraft("");
+                  update({ password: "" }, true);
+                }}
+                clearLabel="清除 Server 密码"
+                autoComplete="new-password"
+                placeholder={server.password ? "已配置" : "密码"}
+                value={passwordDraft}
+                onChange={(event) => {
+                  const next = event.currentTarget.value;
+                  setPasswordDraft(next);
+                  if (next) update({ password: next });
+                }}
+                onBlur={() => {
+                  flush();
+                  setPasswordDraft("");
+                }}
+              />
+            </div>
           </div>
         ) : null}
       </div>
       {archive !== undefined ? (
-        <div className="wa-service-archive-settings" data-archive-settings>
-          <label className="wa-field" htmlFor="wa-archive-provider">
-            <span>Archive v5 自动备份目标</span>
+        <div className="wa-field wa-service-archive-settings" data-archive-settings>
+          <label className="wa-field-label" htmlFor="wa-archive-provider">
+            Archive v5 自动备份目标
+          </label>
+          <div className="wa-service-archive-control">
             <Select
               id="wa-archive-provider"
               className="wa-input-f"
@@ -593,21 +609,20 @@ export function ServerView({
               <option value="drive">Google Drive</option>
               <option value="server">Web Assist Server</option>
             </Select>
-          </label>
-          <label className="wa-check-line wa-service-check">
-            <input
-              type="checkbox"
-              checked={archive.autoBackup}
-              disabled={!archive.backupProvider}
-              onChange={(event) =>
-                onArchiveChange?.({ ...archive, autoBackup: event.currentTarget.checked })
-              }
-            />
-            会话变更后自动创建 Archive v5 归档
-          </label>
-          <div className="wa-hint">
-            Archive v5
-            与旧版加密备份独立；启用后会在会话变更后合并调度一次，未连接目标时保留失败状态并等待下一次变更。
+            <label className="wa-check-line wa-service-check">
+              <input
+                type="checkbox"
+                checked={archive.autoBackup}
+                disabled={!archive.backupProvider}
+                onChange={(event) =>
+                  onArchiveChange?.({ ...archive, autoBackup: event.currentTarget.checked })
+                }
+              />
+              会话变更后自动创建 Archive v5 归档
+            </label>
+            <div className="wa-hint">
+              Archive v5 与旧版加密备份独立；启用后会在会话变更后合并调度一次，未连接目标时保留失败状态并等待下一次变更。
+            </div>
           </div>
         </div>
       ) : null}
@@ -620,22 +635,28 @@ export function ServerView({
         />
         <label htmlFor="wa-server-remote-control">允许 Server Remote Control</label>
       </div>
-      <input
-        className="wa-input-f"
-        aria-label="远程控制客户端名称"
-        maxLength={120}
-        placeholder={
-          remoteControlEnabled ? "浏览器名称，例如 Office Chrome" : "留空自动生成浏览器名称"
-        }
-        spellCheck={false}
-        value={clientName}
-        onChange={(event) => setClientName(event.currentTarget.value)}
-        onBlur={() => {
-          if (clientName.trim()) onRemoteClientNameChange?.(clientName);
-        }}
-      />
-      <div className="wa-hint" aria-live="polite">
-        {remoteControlEnabled ? "已开启" : "已关闭"}
+      <div className="wa-field wa-server-client-field">
+        <label className="wa-field-label" htmlFor="wa-server-client-name">客户端名称</label>
+        <div className="wa-server-client-control">
+          <input
+            id="wa-server-client-name"
+            className="wa-input-f"
+            aria-label="远程控制客户端名称"
+            maxLength={120}
+            placeholder={
+              remoteControlEnabled ? "浏览器名称，例如 Office Chrome" : "留空自动生成浏览器名称"
+            }
+            spellCheck={false}
+            value={clientName}
+            onChange={(event) => setClientName(event.currentTarget.value)}
+            onBlur={() => {
+              if (clientName.trim()) onRemoteClientNameChange?.(clientName);
+            }}
+          />
+          <div className="wa-hint" aria-live="polite">
+            {remoteControlEnabled ? "已开启" : "已关闭"}
+          </div>
+        </div>
       </div>
       {source.dump !== undefined && source.load !== undefined ? (
         <div className="wa-drive-actions wa-server-actions" data-legacy-server-config>
