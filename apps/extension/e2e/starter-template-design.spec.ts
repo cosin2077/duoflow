@@ -49,13 +49,30 @@ test("matches the approved starter-template dialog at narrow widths and themes",
       if (!secondary || !primary) return null;
       const left = secondary.getBoundingClientRect();
       const right = primary.getBoundingClientRect();
+      const cancel = element.querySelector<HTMLElement>(".wa-starter-primary-actions .wa-starter-secondary");
+      const cancelStyle = cancel ? getComputedStyle(cancel) : null;
       return {
         sameRow: Math.abs(left.top - right.top) <= 1,
         ordered: left.right <= right.left,
         inside: element.scrollWidth <= element.clientWidth,
+        cancel: cancelStyle
+          ? {
+              height: cancelStyle.height,
+              borderRadius: cancelStyle.borderRadius,
+              paddingInline: [cancelStyle.paddingLeft, cancelStyle.paddingRight],
+              background: cancelStyle.backgroundColor,
+              boxShadow: cancelStyle.boxShadow,
+            }
+          : null,
       };
     });
-    expect(footerGeometry).toEqual({ sameRow: true, ordered: true, inside: true });
+    expect(footerGeometry).toMatchObject({ sameRow: true, ordered: true, inside: true });
+    expect(footerGeometry?.cancel).toMatchObject({
+      height: "32px",
+      borderRadius: "8px",
+      paddingInline: ["14px", "14px"],
+    });
+    expect(footerGeometry?.cancel?.boxShadow).toContain("inset");
 
     const row = dialog.locator(".wa-starter-item").nth(1);
     await expect(row).toHaveCSS("height", "52px");
@@ -66,20 +83,34 @@ test("matches the approved starter-template dialog at narrow widths and themes",
     );
     await capture(`starter-list-light-${width}.png`);
 
-    await row.locator(".wa-starter-row").focus();
-    await extension.page.keyboard.press("Tab");
-    await expect(row.locator(".wa-starter-grip")).toBeFocused();
-    await expect(row.locator(".wa-starter-edit")).toHaveCSS("opacity", "1");
+    const nameBeforeHover = await row.locator(".wa-starter-name").boundingBox();
     await row.hover();
     await expect(row.locator(".wa-starter-grip")).toBeVisible();
     await expect(row.locator(".wa-starter-edit")).toBeVisible();
     await expect(row.locator(".wa-starter-grip")).toHaveCSS("opacity", "1");
     await expect(row.locator(".wa-starter-edit")).toHaveCSS("opacity", "1");
+    const hoverGripFocusVisible = await row.locator(".wa-starter-grip").evaluate((element) =>
+      element.matches(":focus-visible"),
+    );
+    expect(hoverGripFocusVisible).toBe(false);
+    const nameAfterHover = await row.locator(".wa-starter-name").boundingBox();
+    expect(nameBeforeHover).not.toBeNull();
+    expect(nameAfterHover).not.toBeNull();
+    expect(nameAfterHover?.x).toBe(nameBeforeHover?.x);
     const hoverColor = await row
       .locator(".wa-starter-row")
       .evaluate((element) => getComputedStyle(element).backgroundColor);
     expect(hoverColor).not.toBe("rgba(0, 0, 0, 0)");
     await capture(`starter-hover-light-${width}.png`);
+
+    await row.locator(".wa-starter-row").focus();
+    await extension.page.keyboard.press("Tab");
+    await expect(row.locator(".wa-starter-grip")).toBeFocused();
+    const gripFocusVisible = await row.locator(".wa-starter-grip").evaluate((element) =>
+      element.matches(":focus-visible"),
+    );
+    expect(gripFocusVisible).toBe(true);
+    await expect(row.locator(".wa-starter-edit")).toHaveCSS("opacity", "1");
 
     await row.getByRole("button", { name: /^编辑模板/u }).click();
     const name = dialog.getByLabel("名称");
@@ -135,6 +166,10 @@ test("matches the approved starter-template dialog at narrow widths and themes",
     await darkRow.hover();
     await expect(darkRow.locator(".wa-starter-edit")).toBeVisible();
     await expect(darkRow.locator(".wa-starter-edit")).toHaveCSS("opacity", "1");
+    const darkGripFocusVisible = await darkRow.locator(".wa-starter-grip").evaluate((element) =>
+      element.matches(":focus-visible"),
+    );
+    expect(darkGripFocusVisible).toBe(false);
     await capture(`starter-hover-dark-${width}.png`);
     await darkRow.getByRole("button", { name: /^编辑模板/u }).click();
     const darkPrompt = darkDialog.getByLabel("提示词");
@@ -143,9 +178,13 @@ test("matches the approved starter-template dialog at narrow widths and themes",
       surface: getComputedStyle(element).backgroundColor,
       ink: getComputedStyle(element).color,
       textarea: getComputedStyle(element.querySelector("textarea") as HTMLElement).backgroundColor,
+      cancel: getComputedStyle(
+        element.querySelector(".wa-starter-primary-actions .wa-starter-secondary") as HTMLElement,
+      ).boxShadow,
     }));
     expect(darkColors.surface).not.toBe("rgb(255, 255, 255)");
     expect(darkColors.ink).not.toBe("rgb(32, 36, 57)");
+    expect(darkColors.cancel).toContain("inset");
     await capture(`starter-edit-dark-${width}.png`);
     await extension.page.getByRole("button", { name: "关闭模板管理" }).click();
     await expect(darkDialog).toHaveCount(0);

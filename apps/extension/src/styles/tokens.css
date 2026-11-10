@@ -6742,7 +6742,7 @@ summary[data-tip]:focus-visible::after {
   align-items: center;
   border: 0;
   border-radius: var(--wa-radius-field);
-  padding: 0 calc(var(--wa-2xl) + var(--wa-md)) 0 var(--wa-lg);
+  padding: 0 calc(var(--wa-2xl) + var(--wa-md)) 0 calc(var(--wa-2xl) + var(--wa-xs));
   background: transparent;
   color: var(--wa-ink);
   font: inherit;
@@ -6751,7 +6751,6 @@ summary[data-tip]:focus-visible::after {
 }
 .wa-starter-item:hover .wa-starter-row,
 .wa-starter-item:focus-within .wa-starter-row {
-  padding-left: calc(var(--wa-2xl) + var(--wa-xs));
   background: var(--wa-fill);
 }
 .wa-starter-row:focus-visible {
@@ -6959,10 +6958,11 @@ summary[data-tip]:focus-visible::after {
 .wa-starter-delete {
   color: var(--wa-error-ink);
 }
-.wa-starter-secondary {
+.wa-starter-dialog-footer .wa-starter-secondary {
   background: var(--wa-surface);
   color: var(--wa-ink);
-  border: 1px solid var(--wa-line);
+  border: 0;
+  box-shadow: inset 0 0 0 1px var(--wa-line);
 }
 .wa-starter-secondary:hover:not(:disabled),
 .wa-starter-secondary:focus-visible {
