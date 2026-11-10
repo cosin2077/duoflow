@@ -1244,6 +1244,14 @@
   width: 100%; max-width: 480px; margin-inline-start: 0;
 }
 .wa-settings-options .wa-provider-form .wa-provider-actions > button { width: auto; flex: none; }
+.wa-settings-options .wa-provider-form .wa-field-control > .wa-provider-actions {
+  display: flex; align-items: center; gap: var(--wa-space-10); width: 100%; max-width: 480px;
+  margin: 12px 0 0; padding: 0;
+}
+.wa-settings-options .wa-provider-form .wa-field-control > .wa-provider-actions > button { margin: 0; }
+.wa-settings-options .wa-provider-form .wa-field-control > .wa-provider-test-details {
+  margin-top: var(--wa-space-10);
+}
 .wa-settings-options .wa-provider-form .wa-provider-actions button {
   min-height: 32px; border: 1px solid var(--wa-line-subtle); border-radius: var(--wa-radius-md);
   color: var(--wa-ink); background: var(--wa-surface); box-shadow: none;
@@ -1266,15 +1274,242 @@
   margin: 4px 0 0; color: var(--wa-ink-soft); font-size: var(--wa-font-sm); line-height: 20px;
 }
 
+/* Search belongs to the same settings row system as the model fields. */
+.wa-settings-view.wa-settings-options .wa-provider-form .wa-field.wa-search-settings {
+  display: grid; grid-template-columns: minmax(0, 1fr); align-items: start; gap: 0;
+  box-sizing: border-box; min-width: 0; border: 0; border-bottom: 1px solid var(--wa-line-subtle);
+  border-radius: 0; margin: 0; padding: var(--wa-space-20) 0;
+}
+.wa-settings-view.wa-settings-options .wa-provider-form .wa-field.wa-search-settings > legend {
+  float: left; width: 100%; grid-column: 1; grid-row: 1; margin: 0; padding: 0;
+  color: var(--wa-ink); font-size: var(--wa-font-md); font-weight: 500; line-height: 20px;
+}
+.wa-settings-view.wa-settings-options .wa-provider-form .wa-field.wa-search-settings > .wa-search-description {
+  grid-column: 1; grid-row: 2; margin: 2px 0 0; color: var(--wa-ink-soft);
+  font-size: var(--wa-font-xs); line-height: 18px;
+}
+.wa-settings-view.wa-settings-options .wa-provider-form .wa-field.wa-search-settings > .wa-search-controls {
+  grid-column: 1; grid-row: 3; display: grid; min-width: 0; gap: var(--wa-space-10);
+  width: 100%; max-width: 480px; margin-top: 10px;
+}
+.wa-settings-options .wa-provider-form .wa-search-protocol {
+  display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); min-width: 0; height: 36px;
+  gap: 2px; border-radius: var(--wa-radius-lg); padding: 3px; background: var(--wa-fill);
+}
+.wa-settings-options .wa-provider-form .wa-search-protocol > label {
+  display: flex; min-width: 0; align-items: center; justify-content: center;
+  border-radius: var(--wa-radius-segment); color: var(--wa-ink-soft); font-size: var(--wa-font-sm);
+  cursor: pointer;
+}
+.wa-settings-options .wa-provider-form .wa-search-protocol > label > input {
+  position: absolute; width: 1px; height: 1px; min-height: 1px; opacity: 0;
+}
+.wa-settings-options .wa-provider-form .wa-search-protocol > label:has(input:checked) {
+  color: var(--wa-ink); background: var(--wa-surface); box-shadow: var(--wa-shadow-segment); font-weight: 500;
+}
+.wa-settings-options .wa-provider-form .wa-search-protocol > label:has(input:focus-visible) {
+  outline: 2px solid var(--wa-accent); outline-offset: 1px;
+}
+.wa-settings-options .wa-provider-form .wa-search-details {
+  display: grid; min-width: 0; justify-items: start; gap: var(--wa-space-10);
+}
+.wa-settings-options .wa-provider-form .wa-search-details > :is(input, .wa-secret-input, .wa-secret-textarea) {
+  width: 100%; max-width: 480px; min-width: 0;
+}
+.wa-settings-options .wa-provider-form .wa-search-details > input {
+  box-sizing: border-box; height: 36px; min-height: 36px;
+}
+.wa-settings-options .wa-provider-form .wa-search-endpoint,
+.wa-settings-options .wa-provider-form .wa-search-key-feedback {
+  display: block; margin: 0; color: var(--wa-ink-soft); font-size: var(--wa-font-xs); line-height: 18px;
+}
+.wa-settings-options .wa-provider-form .wa-search-details .wa-secret-textarea textarea {
+  box-sizing: border-box; height: 72px; min-height: 72px; width: 100%;
+  border-radius: var(--wa-radius-md); font-family: var(--wa-font-mono);
+}
+.wa-settings-options .wa-provider-form .wa-search-details .wa-provider-actions {
+  grid-column: 1; display: flex; align-items: center; justify-content: flex-start;
+  gap: var(--wa-space-10); width: 100%; margin: 0; padding: 0;
+}
+.wa-settings-options .wa-provider-form .wa-search-details .wa-provider-actions > button {
+  width: auto; min-height: 32px; flex: none; margin: 0; border: 1px solid var(--wa-line-subtle);
+  border-radius: var(--wa-radius-md); color: var(--wa-ink); background: var(--wa-surface); box-shadow: none;
+}
+.wa-settings-options .wa-provider-form .wa-search-details .wa-provider-actions > output {
+  color: var(--wa-ink-soft); font-size: var(--wa-font-xs); line-height: 18px;
+}
+
+/* Service settings use headings and rows instead of nested cards. */
+.wa-settings-options .wa-service-stack { display: grid; min-width: 0; gap: var(--wa-lg); margin-top: var(--wa-lg); }
+.wa-settings-options .wa-service-stack > .wa-service-block,
+.wa-settings-options .wa-service-stack > .wa-service-box,
+.wa-settings-options .wa-service-stack > .wa-shared-store-manager,
+.wa-settings-options [data-settings-section="native-services"] > .wa-data-service {
+  min-width: 0; border: 0; border-radius: 0; margin: 0; padding: 0; background: transparent; box-shadow: none;
+}
+.wa-settings-options .wa-service-stack > .wa-service-block > .wa-section-heading { margin: 0; }
+.wa-settings-options .wa-service-stack > .wa-service-block > .wa-section-heading h2,
+.wa-settings-options .wa-service-box .wa-service-title,
+.wa-settings-options .wa-service-disclosure > summary strong,
+.wa-settings-options .wa-shared-store-heading h3,
+.wa-settings-options .wa-data-service > header h2 {
+  color: var(--wa-ink); font-size: 15px; font-weight: 600; line-height: 22px;
+}
+.wa-settings-options .wa-service-stack > .wa-service-block > .wa-service-meta,
+.wa-settings-options .wa-service-box .wa-service-meta,
+.wa-settings-options .wa-service-disclosure > summary small,
+.wa-settings-options .wa-shared-store-heading p,
+.wa-settings-options .wa-data-service > header p {
+  margin: 4px 0 0; color: var(--wa-ink-soft); font-size: var(--wa-font-xs); line-height: 18px;
+}
+.wa-settings-options .wa-service-head { margin: 0 0 var(--wa-space-10); }
+.wa-settings-options .wa-service-box + .wa-service-box { margin-top: 0; }
+.wa-settings-options .wa-service-stack .wa-field,
+.wa-settings-options .wa-data-service .wa-field,
+.wa-settings-options .wa-data-service .wa-set-field {
+  display: grid; grid-template-columns: minmax(0, 1fr); align-items: start; gap: 0;
+  min-width: 0; box-sizing: border-box; border-bottom: 1px solid var(--wa-line-subtle);
+  padding: var(--wa-space-20) 0;
+}
+.wa-settings-options .wa-service-stack .wa-field > label { display: contents; }
+.wa-settings-options .wa-service-stack .wa-field > .wa-field-label,
+.wa-settings-options .wa-service-stack .wa-field > label > span,
+.wa-settings-options .wa-service-stack .wa-field > span:first-child,
+.wa-settings-options .wa-data-service .wa-set-field > .wa-set-field-head {
+  grid-column: 1; grid-row: 1; align-self: start; color: var(--wa-ink);
+  font-size: var(--wa-font-md); font-weight: 500; line-height: 20px;
+}
+.wa-settings-options .wa-service-stack .wa-field > :is(input, .wa-secret-input, .wa-custom-select, .wa-set-file-picker),
+.wa-settings-options .wa-service-stack .wa-field > .wa-server-grid,
+.wa-settings-options .wa-service-stack .wa-field > label > :is(input, .wa-secret-input, .wa-custom-select),
+.wa-settings-options .wa-data-service .wa-set-field > :is(input, .wa-secret-input, .wa-custom-select, .wa-set-file-picker) {
+  grid-column: 1; grid-row: 2; width: 100%; max-width: 480px; min-width: 0;
+  min-height: var(--wa-settings-control-height); margin-top: 10px;
+}
+.wa-settings-options .wa-service-stack .wa-field input,
+.wa-settings-options .wa-service-stack .wa-field .wa-secret-input input {
+  box-sizing: border-box; height: 36px; min-height: 36px; border-radius: var(--wa-radius-md);
+}
+.wa-settings-options .wa-service-box .wa-server-grid,
+.wa-settings-options .wa-service-box .wa-server-auth-grid { margin-top: 0; }
+.wa-settings-options .wa-service-box .wa-server-grid { gap: var(--wa-space-10); }
+.wa-settings-options .wa-service-box .wa-server-grid > .wa-input-f {
+  box-sizing: border-box; height: 36px; min-height: 36px; border-radius: var(--wa-radius-md);
+}
+.wa-settings-options .wa-service-box .wa-server-test-status { margin: 4px 0 0; }
+.wa-settings-options .wa-service-box .wa-server-test {
+  border-color: var(--wa-accent); color: var(--wa-on-accent); background: var(--wa-accent);
+}
+.wa-settings-options .wa-service-box .wa-server-test:disabled {
+  border-color: var(--wa-line-subtle); color: var(--wa-ink-faint); background: var(--wa-fill);
+  opacity: 1;
+}
+.wa-settings-options .wa-service-box .wa-server-auth-grid { grid-template-columns: minmax(0, 1fr); gap: 0; }
+.wa-settings-options .wa-service-box .wa-server-auth-grid > :is(.wa-input-f, div, .wa-server-basic-fields) {
+  min-width: 0; max-width: 760px;
+}
+.wa-settings-options .wa-service-box .wa-server-auth-grid > .wa-field { max-width: 760px; }
+.wa-settings-options .wa-service-box .wa-server-basic-fields { grid-template-columns: 1fr; gap: var(--wa-space-10); max-width: 760px; }
+.wa-settings-options .wa-service-stack .wa-drive-actions,
+.wa-settings-options .wa-service-stack .wa-service-actions,
+.wa-settings-options .wa-service-stack .wa-data-actions {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-start;
+  gap: var(--wa-space-10); margin: var(--wa-space-10) 0 0; padding: 0;
+}
+.wa-settings-options .wa-service-stack :is(.wa-drive-actions, .wa-service-actions, .wa-data-actions) > button {
+  width: auto; min-width: 0; min-height: 32px; flex: 0 1 auto; margin: 0; padding: 6px 12px;
+  border: 1px solid var(--wa-line-subtle); border-radius: var(--wa-radius-md);
+  color: var(--wa-ink); background: var(--wa-surface); box-shadow: none; font-size: var(--wa-font-xs);
+}
+.wa-settings-options .wa-service-stack :is(.wa-drive-actions, .wa-service-actions, .wa-data-actions) > .wa-primary-command {
+  border-color: var(--wa-accent); color: var(--wa-on-accent); background: var(--wa-accent);
+}
+.wa-settings-options .wa-service-stack .wa-drive-actions:not(.wa-drive-backup-actions) > button:not(:first-child),
+.wa-settings-options .wa-service-stack .wa-drive-backup-actions > button,
+.wa-settings-options .wa-service-stack .wa-service-actions > button:not(:first-child),
+.wa-settings-options .wa-service-stack .wa-data-actions > button:not(:first-child) {
+  border-color: var(--wa-line-subtle); color: var(--wa-ink-soft); background: transparent;
+}
+.wa-settings-options .wa-service-stack :is(.wa-drive-actions, .wa-service-actions, .wa-data-actions) > button:disabled {
+  opacity: 0.5; border-color: var(--wa-line-subtle); color: var(--wa-ink-faint); background: var(--wa-fill);
+}
+.wa-settings-options .wa-service-stack .wa-drive-backup-actions > button:not(:first-child),
+.wa-settings-options .wa-service-stack .wa-data-actions > button:not(:first-child) {
+  border-color: var(--wa-line-subtle); color: var(--wa-ink-soft); background: transparent;
+}
+.wa-settings-options .wa-data-service .wa-data-actions {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-start;
+  gap: var(--wa-space-10); margin: var(--wa-space-10) 0 0; padding: 0;
+}
+.wa-settings-options .wa-data-service .wa-data-actions > button {
+  width: auto; min-width: 0; min-height: 32px; flex: 0 1 auto; margin: 0; padding: 6px 12px;
+  border: 1px solid var(--wa-line-subtle); border-radius: var(--wa-radius-md);
+  color: var(--wa-ink); background: var(--wa-surface); box-shadow: none; font-size: var(--wa-font-xs);
+}
+.wa-settings-options .wa-data-service .wa-data-actions > button:first-child {
+  border-color: var(--wa-accent); color: var(--wa-on-accent); background: var(--wa-accent);
+}
+.wa-settings-options .wa-data-service .wa-data-actions > button:not(:first-child) {
+  border-color: var(--wa-line-subtle); color: var(--wa-ink-soft); background: transparent;
+}
+.wa-settings-options .wa-data-service .wa-data-actions > button:disabled {
+  border-color: var(--wa-line-subtle); color: var(--wa-ink-faint); background: var(--wa-fill);
+}
+.wa-settings-options .wa-service-stack .wa-drive-code-row { display: flex; flex-wrap: wrap; gap: var(--wa-space-10); max-width: 480px; margin-top: var(--wa-space-10); }
+.wa-settings-options .wa-service-stack .wa-drive-code-row > .wa-input-f { min-width: min(100%, 18rem); min-height: 36px; flex: 1 1 16rem; }
+.wa-settings-options .wa-service-stack .wa-drive-code-row > .wa-settings-button {
+  border-color: var(--wa-line-subtle); color: var(--wa-ink-soft); background: transparent;
+}
+.wa-settings-options .wa-service-stack .wa-drive-code-row > .wa-settings-button:disabled {
+  color: var(--wa-ink-faint); background: var(--wa-fill); opacity: 1;
+}
+.wa-settings-options .wa-service-stack .wa-drive-auto-row,
+.wa-settings-options .wa-service-stack .wa-server-remote-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--wa-space-10); margin-top: var(--wa-space-10); }
+.wa-settings-options .wa-service-stack .wa-service-archive-settings { display: grid; gap: var(--wa-space-10); margin-top: var(--wa-space-10); }
+.wa-settings-options .wa-service-stack .wa-shared-store-toolbar,
+.wa-settings-options .wa-service-stack .wa-shared-store-search,
+.wa-settings-options .wa-service-stack .wa-shared-store-pagination { min-width: 0; }
+
+@media (min-width: 1200px) {
+  .wa-settings-view.wa-settings-options .wa-provider-form .wa-field.wa-search-settings { grid-template-columns: 240px minmax(0, 480px); column-gap: 40px; }
+  .wa-settings-view.wa-settings-options .wa-provider-form .wa-field.wa-search-settings > legend { grid-column: 1; grid-row: 1; padding-top: 8px; }
+  .wa-settings-view.wa-settings-options .wa-provider-form .wa-field.wa-search-settings > .wa-search-description { grid-column: 1; grid-row: 2; }
+  .wa-settings-view.wa-settings-options .wa-provider-form .wa-field.wa-search-settings > .wa-search-controls { grid-column: 2; grid-row: 1 / span 2; margin-top: 0; }
+  .wa-settings-options .wa-service-stack .wa-field {
+    grid-template-columns: 240px minmax(0, 480px); column-gap: 40px;
+  }
+  .wa-settings-options .wa-service-stack .wa-field > .wa-field-label,
+  .wa-settings-options .wa-service-stack .wa-field > label > span,
+  .wa-settings-options .wa-service-stack .wa-field > span:first-child,
+  .wa-settings-options .wa-data-service .wa-set-field > .wa-set-field-head {
+    grid-column: 1; grid-row: 1; padding-top: 8px;
+  }
+  .wa-settings-options .wa-service-stack .wa-field > :is(input, .wa-secret-input, .wa-custom-select, .wa-set-file-picker),
+  .wa-settings-options .wa-service-stack .wa-field > .wa-server-grid,
+  .wa-settings-options .wa-service-stack .wa-field > label > :is(input, .wa-secret-input, .wa-custom-select) {
+    grid-column: 2; grid-row: 1; margin-top: 0;
+  }
+  .wa-settings-options .wa-data-service .wa-field { grid-template-columns: 240px minmax(0, 480px); column-gap: 40px; }
+  .wa-settings-options .wa-data-service .wa-field > .wa-field-label,
+  .wa-settings-options .wa-data-service .wa-field > span:first-child { grid-column: 1; grid-row: 1; padding-top: 8px; }
+  .wa-settings-options .wa-data-service .wa-field > :is(input, .wa-secret-input, .wa-custom-select, .wa-set-file-picker),
+  .wa-settings-options .wa-data-service .wa-field > label > :is(input, .wa-secret-input, .wa-custom-select),
+  .wa-settings-options .wa-data-service .wa-set-field > :is(input, .wa-secret-input, .wa-custom-select, .wa-set-file-picker) {
+    grid-column: 2; grid-row: 1; margin-top: 0;
+  }
+  .wa-settings-options .wa-service-box .wa-server-grid { grid-template-columns: minmax(0, 480px) auto; max-width: 600px; }
+  .wa-settings-options .wa-service-box .wa-server-auth-grid > .wa-field { grid-template-columns: 240px minmax(0, 480px); column-gap: 40px; max-width: 760px; }
+  .wa-settings-options .wa-service-box .wa-server-basic-fields { grid-template-columns: minmax(0, 1fr); column-gap: 0; }
+  .wa-settings-options .wa-service-box .wa-server-grid { max-width: 600px; }
+  .wa-settings-options .wa-service-box .wa-server-grid > .wa-input-f { max-width: 480px; }
+}
+
 @media (min-width: 1200px) {
   .wa-settings-options .wa-provider-form .wa-form-grid {
     grid-template-columns: minmax(0, 1fr);
   }
   .wa-settings-options .wa-provider-form .wa-form-grid > .wa-field {
     grid-column: 1 / -1;
-  }
-  .wa-settings-options .wa-provider-form .wa-provider-actions {
-    grid-column: 1 !important; margin-inline-start: 280px !important; justify-content: flex-start;
   }
   .wa-settings-options .wa-provider-form .wa-field,
   .wa-settings-options .wa-settings-section .wa-capability-mode,
@@ -1302,6 +1537,5 @@
     grid-column: 2; grid-row: 1 / span 2; margin-top: 0;
   }
   .wa-settings-options .wa-provider-form .wa-provider-protocol-options { margin-top: 0; }
-  .wa-settings-options .wa-provider-form .wa-provider-actions { grid-column: 2; grid-row: 3; margin-top: 10px; }
   .wa-settings-options .wa-provider-form .wa-field:has(.wa-secret-textarea) > .wa-field-control { grid-row: 1 / span 2; }
 }

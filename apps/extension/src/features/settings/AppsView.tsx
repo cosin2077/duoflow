@@ -272,35 +272,37 @@ export function AppsView({ source = chromeAppsSource }: { source?: AppsSource })
         {serverBroker ? " 当前使用 Web Assist Server 托管 Drive OAuth。" : ""}
       </p>
       <div className="wa-field">
-        <label>
-          Profile ID
-          <input value={profileId} onChange={(event) => setProfileId(event.currentTarget.value)} />
-        </label>
+        <label className="wa-field-label" htmlFor="wa-apps-profile-id">Profile ID</label>
+        <input
+          id="wa-apps-profile-id"
+          value={profileId}
+          onChange={(event) => setProfileId(event.currentTarget.value)}
+        />
       </div>
       <div className="wa-field">
-        <label>
-          OAuth Client ID
-          <input value={clientId} onChange={(event) => setClientId(event.currentTarget.value)} />
-        </label>
+        <label className="wa-field-label" htmlFor="wa-apps-client-id">OAuth Client ID</label>
+        <input
+          id="wa-apps-client-id"
+          value={clientId}
+          onChange={(event) => setClientId(event.currentTarget.value)}
+        />
       </div>
       <div className="wa-field">
-        <label>
-          OAuth Client 密钥
-          <input
-            type="password"
-            value={clientSecret}
-            onChange={(event) => setClientSecret(event.currentTarget.value)}
-          />
-        </label>
+        <label className="wa-field-label" htmlFor="wa-apps-client-secret">OAuth Client 密钥</label>
+        <input
+          id="wa-apps-client-secret"
+          type="password"
+          value={clientSecret}
+          onChange={(event) => setClientSecret(event.currentTarget.value)}
+        />
       </div>
       <div className="wa-field">
-        <label>
-          Redirect URI
-          <input
-            value={redirectUri}
-            onChange={(event) => setRedirectUri(event.currentTarget.value)}
-          />
-        </label>
+        <label className="wa-field-label" htmlFor="wa-apps-redirect-uri">Redirect URI</label>
+        <input
+          id="wa-apps-redirect-uri"
+          value={redirectUri}
+          onChange={(event) => setRedirectUri(event.currentTarget.value)}
+        />
       </div>
       <div className="wa-drive-actions">
         <button
