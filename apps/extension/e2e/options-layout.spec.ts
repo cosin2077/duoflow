@@ -199,6 +199,105 @@ test("options honors dark theme tokens and keeps settings text readable", async 
   expect(contrast.bodyContrast).toBeGreaterThanOrEqual(4.5);
 });
 
+test("the narrow options save status never blocks the close button", async ({ extension }) => {
+  for (const width of [320, 328, 360, 400, 480]) {
+    const page = await extension.openExtensionPage("options.html");
+    await page.setViewportSize({ width, height: 800 });
+    const closeButton = page.getByRole("button", { name: "关闭设置" });
+    await expect(closeButton).toBeVisible();
+    const target = await closeButton.evaluate((button) => {
+      const rect = button.getBoundingClientRect();
+      const root = button.getRootNode();
+      if (!(root instanceof ShadowRoot))
+        throw new Error("Options is not mounted in its shadow root");
+      const x = rect.left + rect.width / 2;
+      const y = rect.top + rect.height / 2;
+      const hit = root.elementFromPoint(x, y);
+      const status = root.querySelector<HTMLElement>(".wa-save-footer");
+      const statusRect = status?.getBoundingClientRect();
+      return {
+        x,
+        y,
+        buttonContainsHit: hit === button || button.contains(hit),
+        hitButtonName: hit?.closest("button")?.getAttribute("aria-label") ?? null,
+        statusPointerEvents: status ? getComputedStyle(status).pointerEvents : "missing",
+        overlapsClose: Boolean(
+          statusRect &&
+            statusRect.left < rect.right &&
+            statusRect.right > rect.left &&
+            statusRect.top < rect.bottom &&
+            statusRect.bottom > rect.top,
+        ),
+      };
+    });
+    expect(target.buttonContainsHit, `close center was intercepted at ${width}px`).toBe(true);
+    expect(target.hitButtonName).toBe("关闭设置");
+    expect(target.statusPointerEvents).toBe("none");
+    expect(target.overlapsClose).toBe(false);
+
+    if (width <= 328) {
+      const closed = page.waitForEvent("close");
+      await page.mouse.click(target.x, target.y);
+      await closed;
+    } else {
+      await page.close();
+    }
+  }
+});
+
+test("invalid API Base save status uses the danger theme color", async ({ extension }) => {
+  const page = await extension.openExtensionPage("options.html");
+  await page.goto(`chrome-extension://${extension.id}/options.html?focus=model`);
+  const baseUrl = page.getByRole("textbox", { name: "API Base" }).first();
+  await expect(baseUrl).toBeVisible();
+  await baseUrl.fill("not-a-valid-url");
+  await baseUrl.press("Tab");
+  await expect(baseUrl).toHaveAttribute("aria-invalid", "true");
+  const status = page.locator(".wa-save-footer");
+  await expect(status).toHaveClass(/is-invalid/);
+  const colors = await status.evaluate((element) => {
+    const expected = document.createElement("span");
+    expected.style.color = "var(--wa-settings-danger)";
+    element.parentElement?.append(expected);
+    const expectedColor = getComputedStyle(expected).color;
+    expected.remove();
+    return { actual: getComputedStyle(element).color, expected: expectedColor };
+  });
+  expect(colors.actual).toBe(colors.expected);
+});
+
+test("enabled status description meets AA contrast in light and dark themes", async ({
+  extension,
+}) => {
+  const page = await extension.openExtensionPage("options.html");
+  for (const colorScheme of ["light", "dark"] as const) {
+    await page.emulateMedia({ colorScheme });
+    const contrast = await page.locator(".wa-extension-master-card").evaluate((card) => {
+      const description = card.querySelector<HTMLElement>(".wa-capability-copy > span");
+      if (!description) throw new Error("Options status description is missing");
+      const rgb = (value: string) =>
+        value
+          .match(/[\d.]+/g)
+          ?.slice(0, 3)
+          .map(Number) ?? [];
+      const luminance = (value: string) => {
+        const channels = rgb(value).map((channel) => {
+          const normalized = channel / 255;
+          return normalized <= 0.04045 ? normalized / 12.92 : ((normalized + 0.055) / 1.055) ** 2.4;
+        });
+        return (
+          (channels[0] ?? 0) * 0.2126 + (channels[1] ?? 0) * 0.7152 + (channels[2] ?? 0) * 0.0722
+        );
+      };
+      const foreground = getComputedStyle(description).color;
+      const background = getComputedStyle(card).backgroundColor;
+      const values = [luminance(foreground), luminance(background)].sort((a, b) => b - a);
+      return ((values[0] ?? 0) + 0.05) / ((values[1] ?? 0) + 0.05);
+    });
+    expect(contrast, `${colorScheme} status description contrast`).toBeGreaterThanOrEqual(4.5);
+  }
+});
+
 test("routes settings deep links to their category and scroll target", async ({ extension }) => {
   const page = await extension.openExtensionPage("options.html");
   const optionsBase = `chrome-extension://${extension.id}/options.html`;
