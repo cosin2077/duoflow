@@ -5129,7 +5129,7 @@ export function PageAgentApp({
               className="wa-panel-resize"
               data-edge={direction}
               aria-label={direction === "se" ? "调整面板大小" : `调整面板大小（${direction}）`}
-              title="拖动调整面板大小"
+              data-tip="拖动调整面板大小"
               onPointerDown={(event) => {
                 if (window.innerWidth <= 480 || panelMaximized || event.button !== 0) return;
                 event.preventDefault();

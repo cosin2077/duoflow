@@ -259,10 +259,10 @@ describe("message list actions", () => {
     });
     const pencil = screen.getByRole("button", { name: "编辑这条消息" });
     expect(pencil).toBeDisabled();
-    expect(pencil).toHaveAttribute("title", "请先停止任务再编辑");
+    expect(pencil).toHaveAttribute("data-tip", "请先停止任务再编辑");
     const regenerate = screen.getByRole("button", { name: "重新生成这条回复" });
     expect(regenerate).toBeDisabled();
-    expect(regenerate).toHaveAttribute("title", "请先停止任务再重新生成");
+    expect(regenerate).toHaveAttribute("data-tip", "请先停止任务再重新生成");
   });
 
   it("locks edit and regenerate while stopping", () => {

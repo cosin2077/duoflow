@@ -254,7 +254,7 @@ export function MessageQueue({
                   aria-label={`拖动排序：${item.content}`}
                   className="wa-queue-grip"
                   draggable
-                  title="拖动排序；Alt+↑/↓ 调整顺序"
+                  data-tip="拖动排序；Alt+↑/↓ 调整顺序"
                   onDragStart={(event) => {
                     dragging.current = item.id;
                     event.dataTransfer.effectAllowed = "move";

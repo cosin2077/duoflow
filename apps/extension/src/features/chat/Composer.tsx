@@ -63,7 +63,7 @@ export interface ComposerProps {
   historyMessageCount?: number | undefined;
   onCommandHelp?: (() => void) | undefined;
   onExport?: ((format: "json" | "markdown" | "html") => void) | undefined;
-  /** R11: 侧栏作用域。排队/插话分段仅在已有输入时出现；占位文案改为「继续补充，回车加入队列」。 */
+  /** R11: 侧栏作用域，控制紧凑布局和运行时发送方式分段。 */
   variant?: "page" | "sidepanel" | undefined;
 }
 
@@ -148,6 +148,9 @@ function ComposerSession({
   const reserveSidepanelModeSegment = variant === "sidepanel" && active && !showSendModeSegment;
   const steerMode = autoSteering || (running && sendMode === "steer");
   const sendLabel = active ? (steerMode ? "插话" : "排队") : "发送指令";
+  const steerShortcut = /Mac|iPhone|iPad/.test(navigator.platform)
+    ? "⌘+Enter 插话"
+    : "Ctrl+Enter 插话";
   const stopVisible =
     onStop !== undefined && (running || autoSteering || taskState === "approval" || stopping);
   const sendButtonVisible =
@@ -474,16 +477,14 @@ function ComposerSession({
                 : stopping
                   ? "正在停止，可先输入下一条"
                   : variant === "sidepanel" && active
-                    ? steerMode
-                      ? "继续补充，回车立即插话"
-                      : "继续补充，回车加入队列"
+                    ? "继续补充指令"
                     : taskState === "approval"
                       ? "先处理上方确认"
                       : active
                         ? steerMode
-                          ? "插话，下一步立即生效"
+                          ? "补充指令，按所选方式发送"
                           : variant === "sidepanel"
-                            ? "继续补充，回车加入队列"
+                            ? "继续补充指令"
                             : "补充指令，任务完成后发送"
                         : variant === "sidepanel"
                           ? "询问当前页面，或输入 / 使用命令"
@@ -508,82 +509,80 @@ function ComposerSession({
           />
         </div>
         <div className="wa-composer-toolbar">
-          {active && variant !== "sidepanel" ? (
-            autoSteering ? null : (
-              <div
-                className="wa-send-mode"
-                role="radiogroup"
-                aria-label="运行中发送方式"
-                aria-disabled={locked}
-                {...(showSendModeSegment ? {} : { hidden: true })}
-              >
-                {(["queue", "steer"] as const).map((mode) => (
-                  // biome-ignore lint/a11y/useSemanticElements: Explicit ARIA radio buttons match the segmented-control design and roving focus.
-                  <button
-                    key={mode}
-                    type="button"
-                    role="radio"
-                    aria-checked={sendMode === mode}
-                    tabIndex={sendMode === mode ? 0 : -1}
-                    disabled={locked || disabled}
-                    className={mode === "steer" ? "is-steer" : undefined}
-                    onClick={() => setSendMode(mode)}
-                    onKeyDown={(event) => {
-                      if (
-                        event.nativeEvent.isComposing ||
-                        !["ArrowLeft", "ArrowRight"].includes(event.key)
-                      )
-                        return;
-                      event.preventDefault();
-                      const next = sendMode === "queue" ? "steer" : "queue";
-                      setSendMode(next);
-                      event.currentTarget.parentElement
-                        ?.querySelectorAll<HTMLButtonElement>("button")
-                        [next === "queue" ? 0 : 1]?.focus();
-                    }}
-                  >
-                    {mode === "queue" ? (
-                      <Clock strokeWidth={1.75} size={12} aria-hidden="true" />
-                    ) : (
-                      <Zap strokeWidth={1.75} size={12} aria-hidden="true" />
-                    )}
-                    {mode === "queue" ? "排队" : "插话"}
-                  </button>
-                ))}
-              </div>
-            )
-          ) : (
-            <fieldset className="wa-composer-actions">
-              <legend className="wa-sr-only">消息发送选项</legend>
-              <label className="wa-icon-button wa-attach-button" title="添加附件">
-                <WebAssistIcon name="paperclip" aria-hidden="true" />
-                <input
-                  ref={fileInput}
-                  type="file"
-                  multiple
-                  aria-label="添加附件"
-                  onChange={(event) => {
-                    addFiles([...(event.currentTarget.files ?? [])]);
+          <fieldset className="wa-composer-actions">
+            <legend className="wa-sr-only">消息发送选项</legend>
+            <label className="wa-icon-button wa-attach-button" data-tip="添加附件">
+              <WebAssistIcon name="paperclip" aria-hidden="true" />
+              <input
+                ref={fileInput}
+                type="file"
+                multiple
+                aria-label="添加附件"
+                onChange={(event) => {
+                  addFiles([...(event.currentTarget.files ?? [])]);
+                }}
+              />
+            </label>
+            <button
+              type="button"
+              className={`wa-deep-research-toggle${researchArmed ? " is-armed" : ""}`}
+              aria-label="单次深度调研"
+              aria-pressed={researchArmed}
+              data-tip={
+                researchArmed
+                  ? "取消单次深度调研"
+                  : "开启后仅应用于下一条成功提交的消息；不会自动判断或触发"
+              }
+              onClick={() => setResearchArmed((armed) => !armed)}
+            >
+              <Telescope strokeWidth={1.75} aria-hidden="true" size={15} />
+              <span className="wa-r9-tool-label">深度调研</span>
+            </button>
+          </fieldset>
+          {active && variant !== "sidepanel" && !autoSteering ? (
+            <div
+              className="wa-send-mode"
+              role="radiogroup"
+              aria-label="运行中发送方式"
+              aria-disabled={locked}
+              {...(showSendModeSegment ? {} : { hidden: true })}
+            >
+              {(["queue", "steer"] as const).map((mode) => (
+                // biome-ignore lint/a11y/useSemanticElements: Explicit ARIA radio buttons match the segmented-control design and roving focus.
+                <button
+                  key={mode}
+                  type="button"
+                  role="radio"
+                  aria-checked={sendMode === mode}
+                  tabIndex={sendMode === mode ? 0 : -1}
+                  disabled={locked || disabled}
+                  className={mode === "steer" ? "is-steer" : undefined}
+                  data-tip={mode === "steer" ? steerShortcut : undefined}
+                  onClick={() => setSendMode(mode)}
+                  onKeyDown={(event) => {
+                    if (
+                      event.nativeEvent.isComposing ||
+                      !["ArrowLeft", "ArrowRight"].includes(event.key)
+                    )
+                      return;
+                    event.preventDefault();
+                    const next = sendMode === "queue" ? "steer" : "queue";
+                    setSendMode(next);
+                    event.currentTarget.parentElement
+                      ?.querySelectorAll<HTMLButtonElement>("button")
+                      [next === "queue" ? 0 : 1]?.focus();
                   }}
-                />
-              </label>
-              <button
-                type="button"
-                className={`wa-deep-research-toggle${researchArmed ? " is-armed" : ""}`}
-                aria-label="单次深度调研"
-                aria-pressed={researchArmed}
-                title={
-                  researchArmed
-                    ? "取消单次深度调研"
-                    : "开启后仅应用于下一条成功提交的消息；不会自动判断或触发"
-                }
-                onClick={() => setResearchArmed((armed) => !armed)}
-              >
-                <Telescope strokeWidth={1.75} aria-hidden="true" size={15} />
-                <span className="wa-r9-tool-label">深度调研</span>
-              </button>
-            </fieldset>
-          )}
+                >
+                  {mode === "queue" ? (
+                    <Clock strokeWidth={1.75} size={12} aria-hidden="true" />
+                  ) : (
+                    <Zap strokeWidth={1.75} size={12} aria-hidden="true" />
+                  )}
+                  {mode === "queue" ? "排队" : "插话"}
+                </button>
+              ))}
+            </div>
+          ) : null}
           <div className={`wa-composer-permission${active ? " is-running" : ""}`}>
             <ConversationPermission
               {...activePermission}
@@ -633,7 +632,7 @@ function ComposerSession({
               type="button"
               className="wa-composer-stop"
               aria-label="停止任务"
-              title="停止任务"
+              data-tip="停止任务"
               disabled={stopping || disabled || stop.open}
               onClick={stop.request}
             >
@@ -649,6 +648,7 @@ function ComposerSession({
               className={`wa-send-button${reserveSidepanelSendButton ? " is-reserved" : ""}`}
               type="submit"
               aria-label={sendLabel}
+              data-tip={sendLabel}
               aria-hidden={reserveSidepanelSendButton || undefined}
               tabIndex={reserveSidepanelSendButton ? -1 : undefined}
               disabled={
@@ -670,16 +670,15 @@ function ComposerSession({
           "停止后排队项保留，可继续发送或删除"
         ) : taskState === "approval" ? (
           "—"
-        ) : steerMode ? (
-          <>
-            <span>↵ 插话 · ⇧↵ 换行</span>
-            {!autoSteering && <span className="wa-hint-extra"> · 插话在下一步生效</span>}
-          </>
         ) : running ? (
           <>
-            <span>↵ 排队 · ⌘↵ 插话</span>
-            <span className="wa-hint-extra"> · ⇧↵ 换行</span>
+            <span>↵ 按所选方式发送 · ⇧↵ 换行</span>
+            {steerMode && !autoSteering ? (
+              <span className="wa-hint-extra"> · 插话在下一步生效</span>
+            ) : null}
           </>
+        ) : steerMode ? (
+          "↵ 发送 · ⇧↵ 换行"
         ) : (
           "↵ 发送 · ⇧↵ 换行"
         )}

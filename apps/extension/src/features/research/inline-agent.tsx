@@ -488,7 +488,7 @@ export function InlineAgentCard({
               <button
                 type="button"
                 aria-label={copied ? "已复制" : "复制回答"}
-                title={copied ? "已复制" : "复制回答"}
+                data-tip={copied ? "已复制" : "复制回答"}
                 onClick={() =>
                   void copyText(response).then((ok) => {
                     setCopied(ok);
@@ -505,7 +505,7 @@ export function InlineAgentCard({
               <button
                 type="button"
                 aria-label="打开主会话"
-                title="在侧栏打开"
+                data-tip="在侧栏打开"
                 onClick={() => onPromote(response)}
               >
                 <ArrowUpRight aria-hidden="true" size={15} />
@@ -521,7 +521,7 @@ export function InlineAgentCard({
         type="button"
         className="wa-inline-resize"
         aria-label="调整 Inline Agent 大小"
-        title="拖动调整大小"
+        data-tip="拖动调整大小"
         onPointerDown={(event) => {
           if (event.button !== 0) return;
           event.preventDefault();
@@ -745,7 +745,7 @@ export function InlineAgentCard({
               className={`wa-icon-button wa-research-mode-toggle${researchArmed ? " is-armed" : ""}`}
               aria-label="单次深度调研"
               aria-pressed={researchArmed}
-              title={researchArmed ? "取消单次深度调研" : "开启单次深度调研"}
+              data-tip={researchArmed ? "取消单次深度调研" : "开启单次深度调研"}
               onClick={() => setResearchArmed((armed) => !armed)}
             >
               <Search aria-hidden="true" size={15} />
@@ -764,7 +764,7 @@ export function InlineAgentCard({
                   type="button"
                   className="wa-icon-button wa-stop-button"
                   aria-label={stopping ? "停止中" : "停止运行"}
-                  title={stopping ? "正在停止" : "停止当前任务"}
+                  data-tip={stopping ? "正在停止" : "停止当前任务"}
                   disabled={stopping || permissionSaving || stop.open}
                   onClick={stop.request}
                 >
@@ -1047,7 +1047,7 @@ export function TranslationCard({
             <button
               type="button"
               aria-label={`取消${label}`}
-              title={`取消${label}`}
+              data-tip={`取消${label}`}
               onClick={onCancel}
             >
               <X aria-hidden="true" size={15} />
@@ -1057,7 +1057,7 @@ export function TranslationCard({
             <button
               type="button"
               aria-label={`重新${label}`}
-              title={`重新${label}`}
+              data-tip={`重新${label}`}
               disabled={loading}
               onClick={onRetry}
             >
@@ -1124,7 +1124,7 @@ export function TranslationCard({
         type="button"
         className="wa-xlate-resize"
         aria-label="调整翻译卡片大小"
-        title="拖动调整大小"
+        data-tip="拖动调整大小"
         onPointerDown={(event) => {
           if (event.button !== 0) return;
           event.preventDefault();

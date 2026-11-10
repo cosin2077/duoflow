@@ -282,7 +282,7 @@ export function SharedStoreManagerView({
           <button
             type="button"
             className="wa-icon-button"
-            title="刷新"
+            data-tip="刷新"
             aria-label="刷新共享资料"
             onClick={refresh}
           >
@@ -351,7 +351,7 @@ export function SharedStoreManagerView({
                   <button
                     type="button"
                     className="wa-icon-button"
-                    title="预览"
+                    data-tip="预览"
                     aria-label={`预览 ${name}`}
                     aria-expanded={preview?.id === id}
                     onClick={() => {
@@ -364,7 +364,7 @@ export function SharedStoreManagerView({
                   <button
                     type="button"
                     className="wa-icon-button"
-                    title="下载完整内容"
+                    data-tip="下载完整内容"
                     aria-label={`下载 ${name}`}
                     onClick={() => {
                       void download(item).catch((cause: unknown) =>
@@ -377,7 +377,7 @@ export function SharedStoreManagerView({
                   <button
                     type="button"
                     className="wa-icon-button is-danger"
-                    title="删除"
+                    data-tip="删除"
                     aria-label={`删除 ${name}`}
                     onClick={() => setPendingDelete(item)}
                   >
@@ -413,7 +413,7 @@ export function SharedStoreManagerView({
         <button
           type="button"
           className="wa-icon-button"
-          title="上一页"
+          data-tip="上一页"
           aria-label="上一页"
           disabled={offset === 0 || loading}
           onClick={() => setOffset(Math.max(0, offset - PAGE_SIZE))}
@@ -428,7 +428,7 @@ export function SharedStoreManagerView({
         <button
           type="button"
           className="wa-icon-button"
-          title="下一页"
+          data-tip="下一页"
           aria-label="下一页"
           disabled={nextOffset === null || loading}
           onClick={() => {

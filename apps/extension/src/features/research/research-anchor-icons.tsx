@@ -383,7 +383,6 @@ export function ResearchAnchorIcons({
                       <button
                         type="button"
                         aria-label={`继续对话：${record.anchor.exact.slice(0, 40)}`}
-                        title={`继续「${record.anchor.exact.slice(0, 40)}」`}
                         onClick={continueConversation}
                         style={actionButtonStyle}
                       >
@@ -415,7 +414,7 @@ export function ResearchAnchorIcons({
                 type="button"
                 data-web-assist-anchor-icon={record.id}
                 aria-label={labelFor(record)}
-                title={labelFor(record)}
+                data-tip={labelFor(record)}
                 onClick={() => onOpen(record, { x: left, y: top })}
                 onMouseEnter={activateActions}
                 onFocus={activateActions}

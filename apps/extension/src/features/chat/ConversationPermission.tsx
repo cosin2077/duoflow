@@ -60,6 +60,7 @@ export function ConversationPermission({
     <div className="wa-permission-control">
       <ActionMenu
         label={`会话运行权限：${selected.label}`}
+        tooltip={false}
         icon={
           <>
             <TriggerIcon aria-hidden="true" size={16} strokeWidth={1.6} />

@@ -199,7 +199,7 @@ export function RuntimeTasksView({
                 <button
                   type="button"
                   className="wa-icon-button"
-                  title={task.enabled ? "停用任务" : "启用任务"}
+                  data-tip={task.enabled ? "停用任务" : "启用任务"}
                   aria-label={task.enabled ? "停用任务" : "启用任务"}
                   onClick={() => setEnabled(task.id, !task.enabled)}
                 >
@@ -212,7 +212,7 @@ export function RuntimeTasksView({
                 <button
                   type="button"
                   className="wa-icon-button"
-                  title="取消任务"
+                  data-tip="取消任务"
                   aria-label="取消任务"
                   onClick={() => cancel(task.id)}
                 >

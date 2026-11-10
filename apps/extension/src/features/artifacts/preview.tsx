@@ -135,7 +135,7 @@ export function ArtifactPreviewDialog({
                 className={htmlMode === "safe" ? "is-active" : undefined}
                 aria-label="安全 HTML 预览"
                 aria-pressed={htmlMode === "safe"}
-                title="安全预览"
+                data-tip="安全预览"
                 onClick={() => setHtmlMode("safe")}
               >
                 <ShieldCheck aria-hidden="true" size={15} />
@@ -145,7 +145,7 @@ export function ArtifactPreviewDialog({
                 className={htmlMode === "run" ? "is-active is-risk" : "is-risk"}
                 aria-label="运行 HTML 预览"
                 aria-pressed={htmlMode === "run"}
-                title="在隔离沙箱中运行"
+                data-tip="在隔离沙箱中运行"
                 onClick={() => setHtmlMode("run")}
               >
                 <Play aria-hidden="true" size={15} />

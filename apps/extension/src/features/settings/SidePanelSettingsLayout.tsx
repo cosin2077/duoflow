@@ -272,7 +272,7 @@ export function SidePanelSettingsLayout({
                 className="wa-set-icon-btn wa-set-search-trigger"
                 type="button"
                 aria-label="搜索设置"
-                title="搜索设置"
+                data-tip="搜索设置"
                 onClick={() => {
                   setFocused(true);
                   requestAnimationFrame(() => search.current?.focus());
