@@ -13,16 +13,30 @@ it("shows each permission mode and its consequences", async () => {
   expect(trigger).not.toHaveAttribute("title");
   expect(trigger).not.toHaveAttribute("data-tip");
   await user.click(trigger);
-  expect(screen.getByRole("menuitemradio", { name: "只读" })).toHaveTextContent("仅允许读取");
-  expect(screen.getByRole("menuitemradio", { name: "按需确认" })).toHaveTextContent(
-    "提交、写入和代码需确认",
+  expect(screen.getByRole("menuitemradio", { name: "只读" })).toHaveAttribute(
+    "aria-description",
+    "仅允许读取，不修改页面或数据",
+  );
+  expect(screen.getByRole("menuitemradio", { name: "按需确认" })).toHaveAttribute(
+    "aria-description",
+    "浏览与普通交互直接执行；提交、写入和代码需确认",
   );
   expect(screen.getAllByRole("menuitemradio")).toHaveLength(4);
-  expect(screen.getByRole("menuitemradio", { name: "跟随全局设置" })).toHaveTextContent(
+  // Descriptions stay accessible without bloating every option into two rows.
+  expect(screen.getByRole("menuitemradio", { name: "只读" })).toHaveTextContent(/^只读$/);
+  expect(
+    screen.getByRole("menuitemradio", { name: "按需确认" }).querySelector(".lucide-check"),
+  ).not.toBeNull();
+  expect(
+    screen.getByRole("menuitemradio", { name: "只读" }).querySelector(".lucide-check"),
+  ).toBeNull();
+  expect(screen.getByRole("menuitemradio", { name: "跟随全局设置" })).toHaveAttribute(
+    "aria-description",
     "使用插件设置中的运行权限",
   );
-  expect(screen.getByRole("menuitemradio", { name: "自动执行" })).toHaveTextContent(
-    "部分原生能力仍需确认",
+  expect(screen.getByRole("menuitemradio", { name: "自动执行" })).toHaveAttribute(
+    "aria-description",
+    "允许主 Agent 自动执行提交、写入和代码；部分原生能力仍需确认",
   );
 });
 

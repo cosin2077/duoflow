@@ -40,17 +40,15 @@
      导致「内容变短→锚点被夹死→后续增长不跟随」的不确定行为。 */
   overflow-anchor: none;
   padding: var(--wa-md);
-  border-radius: var(--wa-radius-md);
-  border: 1px solid var(--wa-line);
-  background: color-mix(in srgb, var(--wa-paper) 97%, transparent);
-  backdrop-filter: blur(2px);
-  box-shadow: var(--wa-shadow);
+  border: 0;
+  background: transparent;
+  backdrop-filter: none;
+  box-shadow: none;
+  overscroll-behavior: contain;
   font-size: var(--wa-font-sm);
   line-height: 1.55;
 }
-/* R8 #15: 深色网页 + 深色主题下半透明浅描边，卡片边界仍然可辨。 */
 @media (prefers-color-scheme: dark) {
-  .mini-answer,
   .mini-composer {
     border-color: color-mix(in srgb, var(--wa-line) 60%, rgb(255 255 255 / 0.18));
   }
@@ -58,11 +56,47 @@
 .mini-answer[hidden] {
   display: none;
 }
-.mini-entry + .mini-entry {
-  margin-top: var(--wa-sm);
+.mini-answer-inner {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--wa-sm);
+  min-width: 0;
+}
+.mini-entry,
+.mini-typing {
+  box-sizing: border-box;
+  min-width: 0;
+  max-width: 88%;
+  align-self: flex-start;
+  padding: 7px 11px;
+  border-radius: var(--wa-panel-radius) var(--wa-panel-radius) var(--wa-panel-radius) var(--wa-radius-xs);
+  border: 1px solid var(--wa-line);
+  background: var(--wa-paper-muted);
+  box-shadow: var(--wa-popover-shadow);
+  overflow-wrap: anywhere;
 }
 .mini-entry[data-role="user"] {
-  color: var(--wa-ink-soft);
+  align-self: flex-end;
+  max-width: 85%;
+  border-color: transparent;
+  border-radius: var(--wa-panel-radius) var(--wa-panel-radius) var(--wa-radius-xs) var(--wa-panel-radius);
+  background: var(--wa-user-bg);
+  color: var(--wa-user-fg);
+  white-space: pre-wrap;
+}
+.mini-entry > :first-child {
+  margin-top: 0;
+}
+.mini-entry > :last-child {
+  margin-bottom: 0;
+}
+.mini-entry :is(ul, ol) {
+  padding-left: 1.5em;
+}
+.mini-entry code {
+  font-family: var(--wa-font-mono);
+  font-size: var(--wa-font-xs);
 }
 /* R8 #10: 代码块与长链接不撑破卡片。 */
 .mini-answer pre {

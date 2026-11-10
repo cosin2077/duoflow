@@ -1,0 +1,350 @@
+import { mkdir } from "node:fs/promises";
+import { resolve } from "node:path";
+import type { Locator, Page } from "@playwright/test";
+import type { AgentBehaviorSettings } from "@web-assist/contracts";
+import { PNG } from "pngjs";
+import { expect, test } from "./fixtures/extension";
+
+const shots = resolve("/root/worktrees/t98-shots/fix-t98-composer-hud");
+async function capture(page: Page, name: string) {
+  await mkdir(shots, { recursive: true });
+  await page.screenshot({ path: resolve(shots, `${name}.png`), animations: "disabled" });
+}
+async function hitTarget(locator: Locator) {
+  return locator.evaluate((element) => {
+    const r = element.getBoundingClientRect();
+    const root = element.getRootNode() as Document | ShadowRoot;
+    const hit = root.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2);
+    return !!hit && (hit === element || element.contains(hit));
+  });
+}
+function pdfFile() {
+  const objects = [
+    "<< /Type /Catalog /Pages 2 0 R >>",
+    "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+    "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 400 400] /Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R >>",
+    "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+    "<< /Length 47 >>\nstream\nBT /F1 20 Tf 40 300 Td (T98 PDF Preview) Tj ET\nendstream",
+  ];
+  let pdf = "%PDF-1.4\n";
+  const offsets = [0];
+  for (const [index, object] of objects.entries()) {
+    offsets.push(Buffer.byteLength(pdf));
+    pdf += `${index + 1} 0 obj\n${object}\nendobj\n`;
+  }
+  const start = Buffer.byteLength(pdf);
+  pdf += `xref\n0 6\n0000000000 65535 f \n${offsets
+    .slice(1)
+    .map((n) => `${String(n).padStart(10, "0")} 00000 n \n`)
+    .join("")}trailer\n<< /Size 6 /Root 1 0 R >>\nstartxref\n${start}\n%%EOF`;
+  return { name: "report.pdf", mimeType: "application/pdf", buffer: Buffer.from(pdf) };
+}
+function imageFile() {
+  const png = new PNG({ width: 320, height: 200 });
+  for (let y = 0; y < png.height; y += 1) {
+    for (let x = 0; x < png.width; x += 1) {
+      const i = (y * png.width + x) * 4;
+      const circle = (x - 160) ** 2 + (y - 100) ** 2 < 45 ** 2;
+      png.data.set(circle ? [245, 245, 255, 255] : [70 + x / 4, 55 + y / 3, 205, 255], i);
+    }
+  }
+  return { name: "photo.png", mimeType: "image/png", buffer: PNG.sync.write(png) };
+}
+const files = [
+  imageFile(),
+  pdfFile(),
+  {
+    name: "notes.md",
+    mimeType: "text/markdown",
+    buffer: Buffer.from("# Attachment preview\n\n- one\n- two"),
+  },
+  { name: "data.csv", mimeType: "text/csv", buffer: Buffer.from("name,value\nalpha,42") },
+  { name: "data.json", mimeType: "application/json", buffer: Buffer.from('{"value":42}') },
+  {
+    name: "example.ts",
+    mimeType: "application/octet-stream",
+    buffer: Buffer.from("const answer = 42;"),
+  },
+  { name: "archive.zip", mimeType: "application/zip", buffer: Buffer.from("binary fixture") },
+  {
+    name: `${"very-long-file-name-".repeat(8)}.txt`,
+    mimeType: "text/plain",
+    buffer: Buffer.from("Long filename"),
+  },
+];
+
+for (const surface of ["page", "sidepanel"] as const) {
+  test(`${surface}: compact left menu, centered chips, previews and responsive geometry`, async ({
+    extension,
+    providerServer,
+  }) => {
+    test.setTimeout(180_000);
+    await extension.configureProvider(providerServer.primaryUrl);
+    providerServer.agentResponder = () => ({ content: "Attachment received" });
+    const page =
+      surface === "page" ? extension.page : await extension.openExtensionPage("sidepanel.html");
+    if (surface === "page") await page.getByRole("button", { name: "打开 Web Assist" }).click();
+    const take = page.getByRole("button", { name: "在这里继续" });
+    if (await take.isVisible()) await take.click();
+    await page.locator('input[type="file"]').setInputFiles(files);
+    const tray = page.getByRole("list", { name: "待发送附件" });
+    await expect(tray.locator("li")).toHaveCount(8);
+    for (const scheme of ["light", "dark"] as const) {
+      await page.emulateMedia({ colorScheme: scheme });
+      for (const width of surface === "sidepanel" ? [320, 360, 400] : [400, 1280]) {
+        await page.setViewportSize({ width, height: 860 });
+        const trigger = page.getByRole("button", { name: /^会话运行权限：/ });
+        await trigger.click();
+        const menu = page.getByRole("menu", { name: /^会话运行权限：/ });
+        await expect(menu).toBeVisible();
+        // Wait for the entrance animation before measuring final geometry.
+        await expect
+          .poll(() =>
+            menu.evaluate((e) => e.getAnimations().every((a) => a.playState === "finished")),
+          )
+          .toBe(true);
+        const t = await trigger.boundingBox();
+        const m = await menu.boundingBox();
+        if (!t || !m) throw new Error("Permission geometry missing");
+        expect(Math.abs(m.x - Math.max(8, Math.min(t.x, width - m.width - 8)))).toBeLessThan(1);
+        expect(m.width).toBeGreaterThanOrEqual(192);
+        expect(m.width).toBeLessThanOrEqual(224);
+        const items = menu.getByRole("menuitemradio");
+        await expect(items).toHaveCount(4);
+        for (const item of await items.all()) {
+          const box = await item.boundingBox();
+          expect(box?.height).toBeGreaterThanOrEqual(32);
+          expect(box?.height).toBeLessThanOrEqual(36);
+          expect(await hitTarget(item)).toBe(true);
+          await expect(item).toHaveAttribute("aria-description", /.+/);
+          await expect(item.locator("small")).toHaveCount(0);
+        }
+        const origin = await menu.evaluate((e) =>
+          getComputedStyle(e).transformOrigin.split(" ").map(Number.parseFloat),
+        );
+        expect(origin[0]).toBe(0);
+        expect(origin[1]).toBeCloseTo(m.y < t.y ? m.height : 0, 0);
+        await capture(page, `${surface}-${width}-${scheme}-permission`);
+        await page.keyboard.press("Escape");
+        await expect(trigger).toBeFocused();
+        const metrics = await tray.evaluate((list) => {
+          const chip = list.querySelector("li");
+          const remove = chip?.querySelector(".wa-attachment-remove");
+          const name = chip?.querySelector(".wa-attachment-preview span");
+          if (!chip || !remove || !name) throw new Error("Chip missing");
+          const a = chip.getBoundingClientRect();
+          const b = remove.getBoundingClientRect();
+          const root = list.getRootNode() as ShadowRoot;
+          return {
+            centerDelta: Math.abs(a.y + a.height / 2 - b.y - b.height / 2),
+            scrollable: list.scrollWidth > list.clientWidth,
+            right: list.getBoundingClientRect().right,
+            documentOverflow: document.documentElement.scrollWidth > innerWidth,
+            rows: new Set([...list.children].map((e) => e.getBoundingClientRect().top)).size,
+            hit: remove.contains(root.elementFromPoint(b.x + b.width / 2, b.y + b.height / 2)),
+          };
+        });
+        expect(metrics.centerDelta).toBeLessThan(1);
+        expect(metrics.scrollable).toBe(true);
+        expect(metrics.right).toBeLessThanOrEqual(width);
+        expect(metrics.documentOverflow).toBe(false);
+        expect(metrics.rows).toBe(1);
+        expect(metrics.hit).toBe(true);
+        const toolbar = await page.locator(".wa-composer-toolbar").evaluate((bar) => {
+          const boxes = [...bar.querySelectorAll("button")]
+            .map((e) => e.getBoundingClientRect())
+            .filter((r) => r.width && r.height);
+          const centers = boxes.map((r) => r.y + r.height / 2);
+          return {
+            centerDelta: Math.max(...centers) - Math.min(...centers),
+            right: Math.max(...boxes.map((r) => r.right)),
+          };
+        });
+        expect(toolbar.centerDelta).toBeLessThanOrEqual(1);
+        expect(toolbar.right).toBeLessThanOrEqual(width);
+        await capture(page, `${surface}-${width}-${scheme}-attachments`);
+        const preview = tray.getByRole("button", { name: "预览附件 photo.png", exact: true });
+        await preview.click();
+        const dialog = page.getByRole("dialog", { name: "预览 photo.png", exact: true });
+        await expect(dialog.getByRole("img")).toBeVisible();
+        await expect
+          .poll(() => dialog.getByRole("img").evaluate((e) => (e as HTMLImageElement).naturalWidth))
+          .toBeGreaterThan(0);
+        await expect(dialog).toHaveCSS("z-index", "2147483647");
+        expect(await hitTarget(dialog.getByRole("button", { name: "关闭产物预览" }))).toBe(true);
+        await capture(page, `${surface}-${width}-${scheme}-image-preview`);
+        await page.keyboard.press("Escape");
+        await expect(dialog).toBeHidden();
+        await expect(preview).toBeFocused();
+      }
+    }
+    for (const [name, content] of [
+      ["notes.md", "# Attachment preview"],
+      ["data.csv", "alpha,42"],
+      ["data.json", '{"value":42}'],
+      ["example.ts", "const answer = 42;"],
+    ] as const) {
+      await tray.getByRole("button", { name: `预览附件 ${name}`, exact: true }).click();
+      await expect(page.getByRole("dialog", { name: /^预览 / }).locator("pre")).toContainText(
+        content,
+      );
+      await page.keyboard.press("Escape");
+    }
+    await tray.getByRole("button", { name: "预览附件 archive.zip", exact: true }).click();
+    const fallback = page.getByRole("dialog", { name: "预览 archive.zip" });
+    await expect(fallback).toContainText("application/zip");
+    const download = page.waitForEvent("download");
+    await fallback.getByRole("button", { name: "下载 archive.zip" }).click();
+    expect((await download).suggestedFilename()).toBe("archive.zip");
+    await page.keyboard.press("Escape");
+    const lastChip = tray.locator("li").last();
+    const longName = lastChip.locator(".wa-attachment-preview span");
+    await lastChip.getByRole("button", { name: /^预览附件/ }).focus();
+    await expect(longName).toHaveCSS("text-overflow", "ellipsis");
+    expect(await longName.evaluate((e) => e.scrollWidth > e.clientWidth)).toBe(true);
+    await page.keyboard.press("Tab");
+    const removeLast = lastChip.getByRole("button", { name: /^移除附件/ });
+    await expect(removeLast).toBeFocused();
+    await expect(removeLast).toHaveCSS("outline-style", "solid");
+    await removeLast.click();
+    await expect(tray.locator("li")).toHaveCount(7);
+    await expect(page.getByRole("dialog", { name: /^预览 / })).toHaveCount(0);
+    // Sent-message buttons must share the same preview callback on both surfaces.
+    await page
+      .getByRole("combobox", { name: "给 Agent 的指令", exact: true })
+      .fill("Preview these attachments");
+    await page.getByRole("button", { name: "发送指令", exact: true }).click();
+    await expect(page.locator(".wa-message-assistant")).toContainText("Attachment received", {
+      timeout: 30_000,
+    });
+    await page
+      .locator(".wa-message-artifacts")
+      .getByRole("button", { name: /预览附件.*notes.md/ })
+      .click();
+    await expect(page.getByRole("dialog", { name: /^预览 / }).locator("pre")).toContainText(
+      "# Attachment preview",
+    );
+    await page.keyboard.press("Escape");
+    await capture(page, `${surface}-sent-attachments`);
+  });
+}
+
+test("PDF opens from a strict-CSP host into a working extension-origin viewer", async ({
+  extension,
+  providerServer,
+}) => {
+  test.setTimeout(90_000);
+  await extension.configureProvider(providerServer.primaryUrl);
+  const page = extension.page;
+  await page.route("**/t98-strict-csp", (route) =>
+    route.fulfill({
+      contentType: "text/html",
+      headers: {
+        "Content-Security-Policy":
+          "default-src 'none'; script-src 'none'; style-src 'unsafe-inline'; img-src 'none'; frame-src 'none'; object-src 'none'",
+      },
+      body: "<!doctype html><title>Strict CSP</title><h1>PDF preview test</h1>",
+    }),
+  );
+  await page.goto(`${providerServer.primaryUrl}/t98-strict-csp`);
+  await page.getByRole("button", { name: "打开 Web Assist" }).click();
+  await page.locator('input[type="file"]').setInputFiles(pdfFile());
+  await page.getByRole("button", { name: "预览附件 report.pdf", exact: true }).click();
+  const opened = extension.context.waitForEvent("page");
+  await page.getByRole("button", { name: "在新标签页中预览 PDF" }).click();
+  const viewer = await opened;
+  await viewer.waitForURL(`chrome-extension://${extension.id}/attachment-preview.html#*`);
+  const frame = viewer.locator('iframe[title="report.pdf PDF 预览"]');
+  await expect(frame).toBeVisible();
+  await expect(frame).toHaveAttribute("src", /^blob:chrome-extension:/);
+  await capture(viewer, "pdf-extension-viewer");
+  await expect
+    .poll(() =>
+      viewer.frames().some((f) => f.url().includes("mhjfbmdgcfjbbpaeojofohoefgiehjai/index.html")),
+    )
+    .toBe(true);
+  const native = viewer
+    .frames()
+    .find((f) => f.url().includes("mhjfbmdgcfjbbpaeojofohoefgiehjai/index.html"));
+  if (!native) throw new Error("Native PDF viewer did not load");
+  await expect(native.locator("viewer-toolbar")).toBeVisible();
+  // Recent Chromium runs the PDF UI in a native OOPIF, outside the blob embedder DOM.
+  // A parsed page count proves the PDF bytes loaded, not merely an empty iframe.
+  await expect(native.locator("viewer-toolbar")).toHaveJSProperty("docLength", 1);
+
+  await capture(viewer, "pdf-extension-viewer");
+  await viewer.close();
+  await page.keyboard.press("Escape");
+  await expect(
+    page.getByRole("button", { name: "预览附件 report.pdf", exact: true }),
+  ).toBeFocused();
+});
+
+test("mini HUD has a transparent list with opaque, distinct left/right bubbles", async ({
+  extension,
+  providerServer,
+}) => {
+  test.setTimeout(90_000);
+  const snapshot = await extension.rpc<{ agent: AgentBehaviorSettings }>("settings.get", {});
+  await extension.rpc("settings.agent.save", {
+    settings: { ...snapshot.agent, uiMode: "mini", miniHudOpen: true },
+  });
+  await extension.configureProvider(providerServer.primaryUrl);
+  providerServer.agentResponder = () => ({
+    content: "Agent answer\n\n- first\n- second\n\n```js\nconst answer = 42;\n```",
+  });
+  const page = extension.page;
+  await page.goto(`${providerServer.primaryUrl}/basic`);
+  const input = page.locator(".mini-composer").getByRole("textbox", { name: "给 Agent 的指令" });
+  await input.fill("User question");
+  await input.press("Enter");
+  await expect(page.locator('.mini-entry[data-role="assistant"]')).toContainText("Agent answer");
+  for (const scheme of ["light", "dark"] as const) {
+    await page.emulateMedia({ colorScheme: scheme });
+    for (const width of [400, 1280]) {
+      await page.setViewportSize({ width, height: 860 });
+      const metrics = await page.locator(".mini-answer-inner").evaluate((list) => {
+        const user = list.querySelector<HTMLElement>('[data-role="user"]');
+        const agent = list.querySelector<HTMLElement>('[data-role="assistant"]');
+        if (!user || !agent || !list.parentElement) throw new Error("Mini transcript missing");
+        const u = user.getBoundingClientRect();
+        const a = agent.getBoundingClientRect();
+        const l = list.getBoundingClientRect();
+        const bg = getComputedStyle(list.parentElement);
+        return {
+          userRight: u.right,
+          agentLeft: a.left,
+          listRight: l.right,
+          listLeft: l.left,
+          userBg: getComputedStyle(user).backgroundColor,
+          agentBg: getComputedStyle(agent).backgroundColor,
+          border: getComputedStyle(agent).borderLeftWidth,
+          userTail: getComputedStyle(user).borderBottomRightRadius,
+          agentTail: getComputedStyle(agent).borderBottomLeftRadius,
+          background: bg.backgroundColor,
+          shadow: bg.boxShadow,
+          blur: bg.backdropFilter,
+          listBorder: bg.borderTopWidth,
+          agentRight: a.right,
+          listOverflow: list.scrollWidth > list.clientWidth,
+        };
+      });
+      expect(Math.abs(metrics.userRight - metrics.listRight)).toBeLessThan(1);
+      expect(Math.abs(metrics.agentLeft - metrics.listLeft)).toBeLessThan(1);
+      expect(metrics.userBg).not.toBe(metrics.agentBg);
+      expect(metrics.userBg).not.toContain("rgba");
+      expect(metrics.agentBg).not.toContain("rgba");
+      expect(metrics.background).toBe("rgba(0, 0, 0, 0)");
+      expect(metrics.shadow).toBe("none");
+      expect(metrics.blur).toBe("none");
+      expect(metrics.listBorder).toBe("0px");
+      expect(metrics.border).toBe("1px");
+      expect(metrics.userTail).toBe("4px");
+      expect(metrics.agentTail).toBe("4px");
+      expect(metrics.agentRight).toBeLessThan(metrics.listRight);
+      expect(metrics.listOverflow).toBe(false);
+      await expect(page.locator('.mini-entry[data-role="assistant"] li')).toHaveCount(2);
+      await capture(page, `mini-${width}-${scheme}`);
+    }
+  }
+});

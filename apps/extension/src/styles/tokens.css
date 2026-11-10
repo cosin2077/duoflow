@@ -1182,8 +1182,7 @@
     transition: none;
   }
 }
-.wa-message-artifacts,
-.wa-attachment-tray {
+.wa-message-artifacts {
   display: flex;
   min-width: 0;
   flex-wrap: wrap;
@@ -1192,8 +1191,7 @@
   margin: 0.55rem 0 0;
   list-style: none;
 }
-.wa-message-artifacts li,
-.wa-attachment-tray li {
+.wa-message-artifacts li {
   display: grid;
   min-width: 0;
   align-items: center;
@@ -1248,8 +1246,7 @@
   outline: var(--wa-focus-ring);
   outline-offset: -2px;
 }
-.wa-message-artifacts span,
-.wa-attachment-tray span {
+.wa-message-artifacts span {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -1275,8 +1272,7 @@
 .wa-message-artifacts .wa-message-attachment-preview.is-image span {
   max-width: 14rem;
 }
-.wa-message-artifacts button,
-.wa-attachment-tray button {
+.wa-message-artifacts button:not(.wa-message-attachment-preview) {
   display: grid;
   width: 1.75rem;
   height: 1.75rem;
@@ -2636,16 +2632,6 @@
 }
 .wa-queue-actions button:disabled {
   opacity: 0.28;
-}
-.wa-attachment-tray {
-  grid-column: 1 / -1;
-  margin: 0 0 var(--wa-sm);
-}
-.wa-attachment-tray li {
-  grid-template-columns: auto minmax(0, 1fr) 1.75rem;
-  width: min(100%, 11.5rem);
-  gap: var(--wa-sm);
-  padding-left: var(--wa-sm);
 }
 .wa-attachment-error {
   grid-column: 1 / -1;
@@ -4831,8 +4817,10 @@ mark.wa-research-text.is-pending {
   color: var(--wa-accent-strong);
 }
 .wa-artifact-dialog {
-  width: min(44rem, calc(100vw - 1rem));
-  height: min(34rem, calc(100dvh - 1rem));
+  z-index: var(--wa-z-max);
+  pointer-events: auto;
+  width: min(56rem, calc(100vw - 1rem));
+  height: min(44rem, calc(100dvh - 1rem));
 }
 .wa-artifact-dialog > header {
   min-height: 2.5rem;
@@ -4847,6 +4835,7 @@ mark.wa-research-text.is-pending {
 }
 .wa-artifact-dialog > header div {
   display: flex;
+  flex: none;
 }
 .wa-artifact-dialog > header button.is-active {
   color: var(--wa-accent-strong);
@@ -5969,23 +5958,23 @@ button[aria-busy="true"]:not([data-busy-cancellable]):not([data-busy-label])::af
 }
 .wa-root .wa-action-popover:has(> .wa-permission-item) {
   box-sizing: border-box;
-  width: min(18rem, calc(100vw - 1rem));
-  min-width: min(15rem, calc(100vw - 1rem));
+  width: max-content;
+  min-width: min(13rem, calc(100vw - 1rem));
   max-width: calc(100vw - 1rem);
+  gap: 2px;
+  padding: var(--wa-xs);
 }
 .wa-root .wa-action-popover .wa-permission-item {
   display: grid;
-  grid-template-columns: 16px minmax(0, 1fr);
-  grid-template-rows: auto auto;
-  align-items: start;
-  column-gap: var(--wa-sm);
-  row-gap: 2px;
+  grid-template-columns: 16px minmax(0, 1fr) 16px;
+  align-items: center;
+  gap: var(--wa-sm);
   width: 100%;
   min-width: 0;
-  min-height: 0;
-  height: auto;
+  min-height: 34px;
+  height: 34px;
   box-sizing: border-box;
-  padding: var(--wa-sm) var(--wa-md);
+  padding: 0 var(--wa-sm);
   border: none;
   border-radius: var(--wa-radius-sm);
   background: transparent;
@@ -5994,34 +5983,14 @@ button[aria-busy="true"]:not([data-busy-cancellable]):not([data-busy-label])::af
   font-size: var(--wa-font-sm);
   cursor: pointer;
   text-align: left;
-  white-space: normal;
-  line-height: 1.35;
-  transition: background 0.12s ease;
+  white-space: nowrap;
 }
 .wa-root .wa-action-popover .wa-permission-item > svg {
-  grid-column: 1;
-  grid-row: 1 / span 2;
-  align-self: start;
-  margin-top: 1px;
+  width: 16px;
+  height: 16px;
 }
 .wa-root .wa-action-popover .wa-permission-item > span {
-  grid-column: 2;
-  grid-row: 1;
   min-width: 0;
-  white-space: normal;
-  overflow-wrap: anywhere;
-}
-.wa-root .wa-action-popover .wa-permission-item > small {
-  grid-column: 2;
-  grid-row: 2;
-  display: block;
-  min-width: 0;
-  color: var(--wa-ink-soft);
-  font-size: var(--wa-font-xs);
-  font-weight: 400;
-  line-height: 1.35;
-  white-space: normal;
-  overflow-wrap: anywhere;
 }
 .wa-root .wa-action-popover .wa-permission-item:hover {
   background: var(--wa-paper-muted);
@@ -6751,8 +6720,8 @@ summary[data-tip]:focus-visible::after {
 .wa-settings-opacity small {
   color: var(--wa-ink-soft);
 }
-/* Pending attachments stay in one horizontal strip inside the composer card. */
-.wa-composer-card .wa-attachment-tray {
+/* One bounded, keyboard-scrollable strip; each chip has two separate actions. */
+.wa-attachment-tray {
   display: flex;
   min-width: 0;
   width: 100%;
@@ -6767,42 +6736,74 @@ summary[data-tip]:focus-visible::after {
   overflow-y: hidden;
   scrollbar-width: thin;
   border-bottom: 1px solid var(--wa-line);
+  list-style: none;
 }
-.wa-composer-card .wa-attachment-tray li {
-  position: relative;
+.wa-attachment-tray li {
   display: flex;
+  align-items: center;
   flex: 0 0 auto;
-  box-sizing: border-box;
+  min-width: 0;
+  width: min(180px, 100%);
   height: 48px;
-  max-width: 180px;
   gap: var(--wa-xs);
-  padding: 3px 26px 3px 3px;
+  padding: 3px;
+  border: 1px solid var(--wa-line);
+  border-radius: var(--wa-radius-sm);
+  color: var(--wa-ink-soft);
+  background: var(--wa-paper-raised);
+  font-size: var(--wa-font-xs);
 }
-.wa-composer-card .wa-attachment-tray img {
+.wa-root .wa-attachment-tray button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 0;
+  min-width: 0;
+  border: 0;
+  padding: 0;
+  color: inherit;
+  background: transparent;
+  border-radius: var(--wa-radius-xs);
+  cursor: pointer;
+}
+.wa-root .wa-attachment-tray .wa-attachment-preview {
+  flex: 1;
+  height: 40px;
+  justify-content: flex-start;
+  gap: var(--wa-sm);
+  overflow: hidden;
+  text-align: left;
+  font: inherit;
+}
+.wa-attachment-preview img {
   width: 40px;
   height: 40px;
   flex: none;
   object-fit: cover;
   border-radius: var(--wa-radius-sm);
 }
-.wa-composer-card .wa-attachment-tray li > svg {
+.wa-attachment-preview > svg {
   flex: none;
+  margin-left: var(--wa-xs);
 }
-.wa-composer-card .wa-attachment-tray li > span {
+.wa-attachment-preview > span {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.wa-composer-card .wa-attachment-tray li > button {
-  position: absolute;
-  top: 0;
-  right: 0;
-  width: 24px;
-  height: 24px;
-  min-width: 24px;
-  min-height: 24px;
-  border-radius: var(--wa-radius-pill);
+.wa-root .wa-attachment-tray .wa-attachment-remove {
+  flex: none;
+  width: 28px;
+  height: 32px;
+}
+.wa-root .wa-attachment-tray button:hover {
+  background: var(--wa-fill);
+  color: var(--wa-ink);
+}
+.wa-root .wa-attachment-tray button:focus-visible {
+  outline: var(--wa-focus-ring);
+  outline-offset: -2px;
 }
 
 /* Managed menus focus an item even for pointer opens; reserve the ring for keyboard input. */
@@ -6827,4 +6828,14 @@ summary[data-tip]:focus-visible::after {
 .wa-compaction-activity time {
   margin-left: auto;
   font-variant-numeric: tabular-nums;
+}
+
+.wa-artifact-file-info {
+  padding: var(--wa-md);
+  color: var(--wa-ink-soft);
+}
+.wa-artifact-file-info > button {
+  display: flex;
+  align-items: center;
+  gap: var(--wa-sm);
 }

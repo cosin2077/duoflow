@@ -27,6 +27,8 @@ import { ExtensionViewContext } from "../../app/ExtensionShell";
 import { setRpcTargetTab } from "../../platform/messaging/client";
 import { getActiveRun, setActiveRun, subscribeActiveRun } from "../agent/active-run";
 import { type AgentSource, createChromeAgentSource } from "../agent/source";
+import { ArtifactPreviewDialog, downloadArtifactFile } from "../artifacts/preview";
+import type { ResolvedArtifact } from "../artifacts/service";
 import { type ArtifactSource, chromeArtifactSource } from "../artifacts/source";
 import { ChatShell, type ChatShellProps } from "../chat/ChatShell";
 import { ConversationDraftController } from "../chat/draft-controller";
@@ -310,6 +312,7 @@ export function SidePanelChat({
   const drafts = draftSource ?? chromeConversationDraftSource;
   const artifacts = artifactSource ?? chromeArtifactSource;
   const loadArtifact = useCallback((id: string) => artifacts.get(id), [artifacts]);
+  const [previewArtifact, setPreviewArtifact] = useState<ResolvedArtifact>();
   const draftController = useMemo(
     () => new ConversationDraftController(drafts, artifacts),
     [drafts, artifacts],
@@ -1423,6 +1426,20 @@ export function SidePanelChat({
           session?.run.activity?.startedAt
         }
         onLoadArtifact={loadArtifact}
+        onPreviewArtifact={(id) => {
+          void loadArtifact(id)
+            .then(setPreviewArtifact)
+            .catch(() => {
+              toastPush.current?.({ kind: "error", title: "无法预览这个附件" });
+            });
+        }}
+        onDownloadArtifact={(id) => {
+          void loadArtifact(id)
+            .then(downloadArtifactFile)
+            .catch(() => {
+              toastPush.current?.({ kind: "error", title: "无法下载这个附件" });
+            });
+        }}
         variant="sidepanel"
         onToastReady={captureToastPush}
         targetChip={
@@ -1775,6 +1792,13 @@ export function SidePanelChat({
         permission={permission}
         onSend={onSend}
       />
+      {previewArtifact ? (
+        <ArtifactPreviewDialog
+          artifact={previewArtifact}
+          onClose={() => setPreviewArtifact(undefined)}
+          onDownload={() => downloadArtifactFile(previewArtifact)}
+        />
+      ) : null}
     </section>
   );
 }
