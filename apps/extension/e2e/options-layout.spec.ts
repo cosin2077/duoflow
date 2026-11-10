@@ -237,7 +237,7 @@ test("the narrow options save status never blocks the close button", async ({ ex
 
     if (width <= 328) {
       const closed = page.waitForEvent("close");
-      await page.mouse.click(target.x, target.y);
+      await page.mouse.click(target.x, target.y).catch(() => undefined);
       await closed;
     } else {
       await page.close();
