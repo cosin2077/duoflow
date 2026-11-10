@@ -1192,19 +1192,39 @@
 }
 .wa-settings-options .wa-provider-form #wa-provider-base-url,
 .wa-settings-options .wa-provider-form #wa-provider-model { font-family: var(--wa-font-mono); }
-.wa-settings-options .wa-provider-form .wa-secret-input { width: 100%; max-width: 480px; }
-.wa-settings-options .wa-provider-form .wa-secret-input:not(:has(.wa-site-toggle)) {
-  position: relative; display: block; max-width: 480px;
+.wa-settings-options .wa-secret-input {
+  position: relative; display: block; width: 100%; max-width: 480px; min-width: 0;
 }
-.wa-settings-options .wa-provider-form .wa-secret-input:not(:has(.wa-site-toggle)) > input {
-  width: 100%; padding-right: 64px;
+.wa-settings-options .wa-secret-input:has(.wa-site-toggle) { display: grid; }
+.wa-settings-options .wa-secret-input > input {
+  box-sizing: border-box; width: 100%; max-width: none; min-width: 0;
+  height: 36px; min-height: 36px; padding-inline-end: 36px; border-radius: var(--wa-radius-md);
 }
-.wa-settings-options .wa-provider-form .wa-secret-input:not(:has(.wa-site-toggle)) > button {
-  position: absolute; top: 50%; width: 28px; height: 28px; transform: translateY(-50%);
+.wa-settings-options .wa-secret-input:has(.wa-secret-clear) > input { padding-inline-end: 64px; }
+.wa-settings-options .wa-secret-input:has(.wa-site-toggle):not(:has(.wa-secret-clear)) > input { padding-inline-end: 64px; }
+.wa-settings-options .wa-secret-input:has(.wa-site-toggle):has(.wa-secret-clear) > input { padding-inline-end: 92px; }
+.wa-settings-options .wa-secret-input > button:not(.wa-site-toggle) {
+  position: absolute; top: 50%; right: 4px; z-index: 1; display: grid;
+  width: 28px; height: 28px; place-items: center; transform: translateY(-50%);
+  border: 0; border-radius: var(--wa-radius-sm); padding: 0;
+  color: var(--wa-ink-soft); background: transparent;
 }
-.wa-settings-options .wa-provider-form .wa-secret-input:not(:has(.wa-site-toggle)) > button:not(.wa-secret-clear) { right: 32px; }
-.wa-settings-options .wa-provider-form .wa-secret-input:not(:has(.wa-site-toggle)) > .wa-secret-clear { right: 4px; }
-.wa-settings-options .wa-provider-form .wa-secret-input > .wa-site-toggle { right: 4px; }
+.wa-settings-options .wa-secret-input:has(.wa-secret-clear) > button:not(.wa-site-toggle):not(.wa-secret-clear) { right: 32px; }
+.wa-settings-options .wa-secret-input:has(.wa-site-toggle):not(:has(.wa-secret-clear)) > button:not(.wa-site-toggle) { right: 32px; }
+.wa-settings-options .wa-secret-input:has(.wa-site-toggle):has(.wa-secret-clear) > button:not(.wa-site-toggle):not(.wa-secret-clear) { right: 60px; }
+.wa-settings-options .wa-secret-input > .wa-secret-clear { right: 4px; }
+.wa-settings-options .wa-secret-input:has(.wa-site-toggle) > .wa-site-toggle {
+  position: static; grid-area: 1 / 1; z-index: 1; justify-self: end; align-self: center;
+  width: 28px; height: 28px; margin-inline-end: 0; transform: none;
+}
+.wa-settings-options .wa-secret-input:has(.wa-site-toggle) > .wa-site-toggle.is-shifted { margin-inline-end: 32px; }
+.wa-settings-options .wa-secret-input:has(.wa-site-toggle):not(:has(.wa-secret-clear)) > button:not(.wa-site-toggle) { right: 32px; }
+.wa-settings-options .wa-secret-input > button:focus-visible {
+  outline: 2px solid var(--wa-accent); outline-offset: 1px;
+}
+.wa-settings-options .wa-secret-input:focus-within > input { padding-inline-end: 64px; }
+.wa-settings-options .wa-secret-input:has(.wa-site-toggle):not(:has(.wa-secret-clear)):focus-within > input { padding-inline-end: 64px; }
+.wa-settings-options .wa-secret-input:has(.wa-site-toggle):has(.wa-secret-clear):focus-within > input { padding-inline-end: 92px; }
 .wa-settings-options .wa-provider-form .wa-field-control,
 .wa-settings-options .wa-provider-form .wa-field-control > input,
 .wa-settings-options .wa-provider-form .wa-field-control > .wa-secret-input { width: 100%; }
@@ -1372,6 +1392,13 @@
   margin: 4px 0 0; color: var(--wa-ink-soft); font-size: var(--wa-font-xs); line-height: 18px;
 }
 .wa-settings-options .wa-service-head { margin: 0 0 var(--wa-space-10); }
+.wa-settings-options .wa-service-heading { display: flex; min-width: 0; flex-wrap: wrap; align-items: center; gap: var(--wa-space-10); }
+.wa-settings-options .wa-service-heading .wa-service-title { margin-bottom: 0; }
+.wa-settings-options .wa-service-status { display: inline-flex; min-width: 0; align-items: center; gap: var(--wa-space-10); color: var(--wa-ink-soft); font-size: var(--wa-font-xs); line-height: 18px; }
+.wa-settings-options .wa-service-status.is-ready { color: var(--wa-settings-success); }
+.wa-settings-options .wa-service-status-dot { box-sizing: border-box; width: 6px; height: 6px; flex: none; border-radius: var(--wa-radius-round); background: var(--wa-ink-faint); }
+.wa-settings-options .wa-service-status.is-unchecked .wa-service-status-dot { border: 1px solid var(--wa-settings-warning-line); background: transparent; }
+.wa-settings-options .wa-service-status.is-ready .wa-service-status-dot { background: var(--wa-settings-success); }
 .wa-settings-options .wa-service-box + .wa-service-box { margin-top: 0; }
 .wa-settings-options .wa-service-stack .wa-field,
 .wa-settings-options .wa-data-service .wa-field,
@@ -1565,4 +1592,24 @@
   }
   .wa-settings-options .wa-provider-form .wa-provider-protocol-options { margin-top: 0; }
   .wa-settings-options .wa-provider-form .wa-field:has(.wa-secret-textarea) > .wa-field-control { grid-row: 1 / span 2; }
+}
+
+@media (max-width: 400px) {
+  .wa-settings-options .wa-save-copy { display: inline; }
+  .wa-settings-options .wa-secret-input > input,
+  .wa-settings-options .wa-provider-form .wa-secret-input > input {
+    height: 44px !important;
+    min-height: 44px !important;
+  }
+  .wa-settings-options .wa-secret-input:not(:has(.wa-site-toggle)):not(:has(.wa-secret-clear)) > input { padding-inline-end: 44px; }
+  .wa-settings-options .wa-secret-input:has(.wa-secret-clear):not(:has(.wa-site-toggle)) > input { padding-inline-end: 88px; }
+  .wa-settings-options .wa-secret-input:has(.wa-site-toggle):not(:has(.wa-secret-clear)) > input { padding-inline-end: 88px; }
+  .wa-settings-options .wa-secret-input:has(.wa-site-toggle):has(.wa-secret-clear) > input { padding-inline-end: 132px; }
+  .wa-settings-options .wa-secret-input > button:not(.wa-site-toggle) { width: 44px; height: 44px; }
+  .wa-settings-options .wa-secret-input:has(.wa-secret-clear):not(:has(.wa-site-toggle)) > button:not(.wa-site-toggle):not(.wa-secret-clear) { right: 44px; }
+  .wa-settings-options .wa-secret-input:has(.wa-site-toggle):not(:has(.wa-secret-clear)) > button:not(.wa-site-toggle) { right: 44px; }
+  .wa-settings-options .wa-secret-input:has(.wa-site-toggle):has(.wa-secret-clear) > button:not(.wa-site-toggle):not(.wa-secret-clear) { right: 88px; }
+  .wa-settings-options .wa-secret-input > .wa-secret-clear { right: 0; }
+  .wa-settings-options .wa-secret-input:has(.wa-site-toggle) > .wa-site-toggle { width: 44px; height: 44px; }
+  .wa-settings-options .wa-secret-input:has(.wa-site-toggle) > .wa-site-toggle.is-shifted { margin-inline-end: 44px; }
 }
