@@ -456,6 +456,7 @@ export function ChatShell({
   selectionText,
   onClearSelection,
 }: ChatShellProps) {
+  const sidepanel = variant === "sidepanel";
   const [chatToasts, setChatToasts] = useState<Toast[]>([]);
   const pushChatToast = useCallback((toast: Omit<Toast, "id">) => {
     setChatToasts((current) => upsertToast(current, toast));
@@ -485,6 +486,22 @@ export function ChatShell({
   >();
   const [libraryCloseRequest, setLibraryCloseRequest] = useState(0);
   const [filesOpen, setFilesOpen] = useState(false);
+  const chatHeaderRef = useRef<HTMLElement>(null);
+  const [wideHeader, setWideHeader] = useState(!sidepanel);
+  useEffect(() => {
+    if (sidepanel) return;
+    const header = chatHeaderRef.current;
+    if (!header) return;
+    if (typeof ResizeObserver === "undefined") return;
+    const update = () => {
+      const width = header.getBoundingClientRect().width;
+      setWideHeader(width === 0 || width >= 520);
+    };
+    update();
+    const observer = new ResizeObserver(update);
+    observer.observe(header);
+    return () => observer.disconnect();
+  }, [sidepanel]);
   const [shortcutError, setShortcutError] = useState<string>();
   const {
     view: draftView,
@@ -553,7 +570,6 @@ export function ChatShell({
           return accepted;
         }
       : undefined;
-  const sidepanel = variant === "sidepanel";
   // R7/P3: owner-side hint that the other surface is mirroring this conversation. It only
   // exists while that surface is online and never replaces the composer.
   const sidebarChip =
@@ -561,7 +577,6 @@ export function ChatShell({
       <button
         type="button"
         className="wa-sync-viewer-chip"
-        title="另一界面正在同步查看这个会话"
         onClick={() => onFocusPeer?.()}
         disabled={!onFocusPeer}
       >
@@ -578,6 +593,7 @@ export function ChatShell({
       type="button"
       className="wa-header-button"
       aria-label="新建会话"
+      data-tip="新建会话"
       onClick={onNewConversation}
     >
       <WebAssistIcon name="pen" strokeWidth={1.6} aria-hidden="true" />
@@ -590,6 +606,7 @@ export function ChatShell({
           type="button"
           className="wa-r9-secondary-action"
           aria-label={transferLabel}
+          data-tip={transferLabel}
           disabled={editorBusy}
           onClick={onTransferElsewhere}
         >
@@ -639,7 +656,33 @@ export function ChatShell({
         onDeleteClip={onDeleteClip}
       />
       {!sidepanel ? newConversationButton : null}
-      <ActionMenu label="更多对话操作" instantTooltip showLabelsForIconActions={sidepanel}>
+      {!sidepanel && wideHeader && onToggleDocked ? (
+        <button
+          type="button"
+          className="wa-header-button"
+          aria-label={docked ? "取消停靠" : "停靠面板"}
+          data-tip={docked ? "取消停靠" : "停靠面板"}
+          aria-pressed={docked === true}
+          onClick={onToggleDocked}
+        >
+          <WebAssistIcon name="pin" aria-hidden="true" />
+        </button>
+      ) : null}
+      {!sidepanel && wideHeader ? (
+        <button
+          type="button"
+          className="wa-header-button"
+          aria-label="打开设置"
+          data-tip="设置"
+          onClick={() => {
+            setLibraryCloseRequest((current) => current + 1);
+            onOpenSettings?.();
+          }}
+        >
+          <WebAssistIcon name="settings" aria-hidden="true" />
+        </button>
+      ) : null}
+      <ActionMenu label="更多对话操作">
         {sidepanel ? (
           <SidePanelButton
             type="button"
@@ -703,7 +746,7 @@ export function ChatShell({
             <span>{transferLabel}</span>
           </button>
         ) : null}
-        {!sidepanel && onToggleDocked ? (
+        {!sidepanel && !wideHeader && onToggleDocked ? (
           <button
             type="button"
             className="wa-header-button"
@@ -767,7 +810,7 @@ export function ChatShell({
         >
           <WebAssistIcon name="archive" aria-hidden="true" />
         </button>
-        {!sidepanel ? (
+        {!sidepanel && !wideHeader ? (
           <button
             type="button"
             className="wa-header-button"
@@ -786,6 +829,7 @@ export function ChatShell({
           type="button"
           className="wa-header-button"
           aria-label="最小化为迷你条"
+          data-tip="最小化"
           onClick={onSwitchToMiniHud}
         >
           <svg
@@ -865,12 +909,13 @@ export function ChatShell({
           type="button"
           className="wa-sheet-handle"
           aria-label="拖动调整面板高度"
-          title="上滑展开，下滑关闭"
+          data-tip="上滑展开，下滑关闭"
           onPointerDown={onSheetDrag}
         />
       ) : null}
       {/* biome-ignore lint/a11y/noStaticElementInteractions: title-bar gesture supplements the accessible maximize button and shortcut. */}
       <header
+        ref={chatHeaderRef}
         className="wa-chat-header"
         onPointerDown={sidepanel ? undefined : onHeaderPointerDown}
         onDoubleClick={
@@ -937,7 +982,7 @@ export function ChatShell({
             <button
               type="button"
               className="wa-selection-context-clear"
-              title="清除选中上下文"
+              data-tip="清除选中上下文"
               aria-label="清除选中上下文"
               onClick={onClearSelection}
             >

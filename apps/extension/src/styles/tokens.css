@@ -7,7 +7,7 @@
   --wa-panel-radius: 14px;
   --wa-page-inset: 8px;
   --wa-panel-gap: 12px;
-  --wa-reading-width: clamp(560px, calc(56cqi + 192px), 880px);
+  --wa-reading-width: 800px;
   --wa-panel-scrim: rgb(15 23 42 / 0.1);
   --wa-size-badge-bg: #202439;
   --wa-size-badge-ink: #ffffff;
@@ -901,24 +901,21 @@
 /* `.wa-root button { font: inherit }` outranks a bare class, so the toggle qualifies with
  * the root: the capsule must stay 12px/500 rather than inheriting the 14px/400 body font. */
 .wa-root .wa-message-content-toggle {
-  position: absolute;
-  bottom: 10px;
-  left: 50%;
+  position: static;
   z-index: 1;
-  display: inline-flex;
+  display: flex;
   box-sizing: border-box;
   min-height: 28px;
   align-items: center;
   justify-content: center;
   gap: 6px;
   flex-wrap: nowrap;
-  transform: translateX(-50%);
   font-size: var(--wa-font-xs);
   font-weight: 500;
   line-height: 1;
-  width: auto;
   white-space: nowrap;
-  margin: 0;
+  width: fit-content;
+  margin: var(--wa-sm) auto 0;
   padding: 0 12px 0 10px;
   border: 1px solid var(--wa-line);
   border-radius: var(--wa-radius-pill);
@@ -933,10 +930,10 @@
   background: var(--wa-paper-muted);
 }
 .wa-root .wa-message-content-toggle.is-expanded {
-  position: static;
+  position: relative;
+  width: fit-content;
   min-height: 24px;
-  transform: none;
-  justify-content: flex-start;
+  justify-content: center;
   padding: 0 8px 0 6px;
   border: 0;
   border-radius: var(--wa-radius-sm);
@@ -1536,7 +1533,7 @@
   max-height: 160px;
   padding: var(--wa-xs) var(--wa-sm);
   border-radius: var(--wa-radius-xs);
-  margin: 0;
+  margin: var(--wa-sm) auto 0;
   overflow-y: auto;
   background: var(--wa-code-bg);
   font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
@@ -1562,7 +1559,7 @@
   flex-direction: column;
   gap: var(--wa-xs);
   border: 1px solid var(--wa-line);
-  border-radius: var(--wa-radius-lg);
+  border-radius: var(--wa-panel-radius);
   background: var(--wa-paper-raised);
   padding: var(--wa-sm) var(--wa-md);
   min-width: 0;
@@ -1717,6 +1714,16 @@
 .wa-r9-permission-label {
   display: none;
 }
+.wa-page-root .wa-composer-card .wa-r9-permission-label {
+  display: inline !important;
+}
+.wa-page-root .wa-composer-card .wa-permission-control .wa-more-button {
+  width: auto !important;
+  min-width: 0 !important;
+  max-width: none !important;
+  gap: var(--wa-xs);
+  padding-inline: var(--wa-sm);
+}
 /* R4-C: independent stop/send and ephemeral running send mode. */
 /* Deliberately stronger than the mock: small text stays above WCAG AA on tinted fills. */
 .wa-composer,
@@ -1771,7 +1778,7 @@
   color: var(--wa-queue-ink);
 }
 .wa-composer-toolbar {
-  flex-wrap: nowrap;
+  flex-wrap: wrap;
   gap: 4px;
   height: 32px;
   margin-top: 4px;
@@ -1932,19 +1939,28 @@
     display: none;
   }
 }
-.wa-chat-shell .wa-chat-composer-slot,
-.wa-chat-shell .wa-message-list,
-.wa-chat-shell > .wa-activity-bar,
-.wa-chat-shell > .wa-conversation-progress {
-  width: min(calc(100% - 32px), var(--wa-reading-width));
+.wa-chat-shell:not(.is-sidepanel) .wa-chat-composer-slot,
+.wa-chat-shell:not(.is-sidepanel) .wa-message-list,
+.wa-chat-shell:not(.is-sidepanel) > .wa-activity-bar,
+.wa-chat-shell:not(.is-sidepanel) > .wa-conversation-progress {
+  width: min(calc(100% - 48px), var(--wa-reading-width));
   max-width: none;
   margin-inline: auto;
 }
-.wa-chat-shell .wa-message-list {
+.wa-chat-shell:not(.is-sidepanel) .wa-message-list {
   padding-inline: 0;
 }
-.wa-chat-shell .wa-chat-composer-slot {
+.wa-chat-shell:not(.is-sidepanel) .wa-chat-composer-slot {
   padding: 4px 0 14px;
+}
+.wa-chat-shell:not(.is-sidepanel) .wa-message-scroll:has(.wa-conversation-empty-state) {
+  padding-inline: 0;
+}
+.wa-chat-shell:not(.is-sidepanel) .wa-conversation-empty-state {
+  width: min(calc(100% - 48px), var(--wa-reading-width));
+  max-width: 100%;
+  flex: none;
+  margin-inline: auto;
 }
 .wa-chat-shell .wa-message-queue {
   width: 100%;
@@ -1952,11 +1968,11 @@
 }
 /* Below 400px use the narrow gutter; 400px retains the §8 368px acceptance width. */
 @container (max-width: 399px) {
-  .wa-chat-shell .wa-chat-composer-slot,
-  .wa-chat-shell .wa-message-list,
-  .wa-chat-shell > .wa-activity-bar,
-  .wa-chat-shell > .wa-conversation-progress {
-    width: calc(100% - 24px);
+  .wa-chat-shell:not(.is-sidepanel) .wa-chat-composer-slot,
+  .wa-chat-shell:not(.is-sidepanel) .wa-message-list,
+  .wa-chat-shell:not(.is-sidepanel) > .wa-activity-bar,
+  .wa-chat-shell:not(.is-sidepanel) > .wa-conversation-progress {
+    width: calc(100% - 48px);
   }
 }
 @media (prefers-reduced-motion: reduce) {
@@ -6024,7 +6040,6 @@ button[aria-busy="true"]:not([data-busy-cancellable]):not([data-busy-label])::af
     height: 44px;
   }
   .wa-page-root .wa-composer-card .wa-attach-button,
-  .wa-page-root .wa-composer-card .wa-permission-control .wa-more-button,
   .wa-page-root .wa-composer-card .wa-deep-research-toggle,
   .wa-page-root .wa-composer-card .wa-composer-stop,
   .wa-page-root .wa-composer-card .wa-send-button {
@@ -6039,6 +6054,12 @@ button[aria-busy="true"]:not([data-busy-cancellable]):not([data-busy-label])::af
     width: 44px !important;
     min-width: 44px !important;
     max-width: 44px !important;
+  }
+  .wa-page-root .wa-composer-card .wa-permission-control .wa-more-button {
+    width: auto !important;
+    min-width: 0 !important;
+    max-width: none !important;
+    padding-inline: var(--wa-sm);
   }
   .wa-page-root .wa-composer-card .wa-send-button {
     width: 44px !important;
@@ -6236,8 +6257,8 @@ button[aria-busy="true"]:not([data-busy-cancellable]):not([data-busy-label])::af
 .wa-chat-header button[aria-label] {
   position: relative;
 }
-.wa-chat-header button[aria-label]:hover::after,
-.wa-chat-header button[aria-label]:focus-visible::after {
+.wa-chat-header button[aria-label]:not([data-tip]):hover::after,
+.wa-chat-header button[aria-label]:not([data-tip]):focus-visible::after {
   content: attr(aria-label);
   position: absolute;
   z-index: var(--wa-z-overlay);
@@ -6413,11 +6434,17 @@ button.is-copied {
   -webkit-line-clamp: 4;
 }
 /* Instant hover labels for icon-only page toolbars (native title tooltips are slow). */
-button[data-tip] {
+button[data-tip],
+label[data-tip],
+summary[data-tip] {
   position: relative;
 }
 button[data-tip]:hover::after,
-button[data-tip]:focus-visible::after {
+button[data-tip]:focus-visible::after,
+label[data-tip]:hover::after,
+label[data-tip]:focus-visible::after,
+summary[data-tip]:hover::after,
+summary[data-tip]:focus-visible::after {
   position: absolute;
   top: calc(100% + 4px);
   left: 50%;

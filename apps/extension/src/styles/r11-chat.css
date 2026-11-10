@@ -205,12 +205,16 @@
   color: var(--wa-ink-faint);
 }
 .wa-chat-shell.is-sidepanel .wa-composer-hint {
-  display: none;
+  display: block;
+  white-space: normal;
 }
 .wa-chat-shell.is-sidepanel .wa-composer-toolbar {
   gap: 0;
-  flex-wrap: nowrap;
+  flex-wrap: wrap;
   min-height: var(--wa-size-send);
+}
+.wa-chat-shell.is-sidepanel .wa-composer-card .wa-r9-permission-label {
+  display: inline;
 }
 .wa-chat-shell.is-sidepanel .wa-composer-actions {
   padding: 0;
@@ -420,12 +424,11 @@
   min-height: var(--wa-2xl);
 }
 .wa-chat-shell.is-sidepanel .wa-message-content-toggle.is-expanded {
-  position: static;
+  position: relative;
   display: flex;
   width: fit-content;
   left: auto;
   bottom: auto;
-  transform: none;
   justify-content: center;
   margin: var(--wa-sm) auto 0;
 }
@@ -608,10 +611,6 @@
   }
   .wa-chat-shell.is-sidepanel .wa-composer-card .wa-permission-control .wa-more-button {
     padding-inline: var(--wa-xs);
-  }
-  .wa-chat-shell.is-sidepanel .wa-composer-toolbar:has(.wa-r11-queue-mode) .wa-r9-tool-label,
-  .wa-chat-shell.is-sidepanel .wa-composer-toolbar:has(.wa-r11-queue-mode) .wa-r9-permission-label {
-    display: none;
   }
   .wa-chat-shell.is-sidepanel .wa-r11-queue-mode > button {
     padding-inline: 3px;

@@ -157,7 +157,7 @@ export function PageSourceView({
       <button
         type="button"
         aria-label="采集当前页源码"
-        title="采集当前页源码"
+        data-tip="采集当前页源码"
         disabled={busy || !tab}
         onClick={() =>
           tab &&
@@ -175,7 +175,7 @@ export function PageSourceView({
         <button
           type="button"
           aria-label="下载源码 Artifact"
-          title="下载源码 Artifact"
+          data-tip="下载源码 Artifact"
           onClick={() =>
             void source.downloadArtifact(
               selected?.resource.artifactId ?? "",
@@ -239,7 +239,7 @@ export function PageSourceView({
         <button
           type="submit"
           aria-label="搜索源码"
-          title="搜索源码"
+          data-tip="搜索源码"
           disabled={busy || !query.trim()}
         >
           <Search aria-hidden="true" size={16} />
@@ -414,7 +414,7 @@ export function PageSourceView({
                 <button
                   type="button"
                   aria-label={`移除 Overlay ${overlay.id}`}
-                  title="移除 Overlay"
+                  data-tip="移除 Overlay"
                   onClick={() =>
                     void run(async () => {
                       await source.removeOverlay(overlay.id);

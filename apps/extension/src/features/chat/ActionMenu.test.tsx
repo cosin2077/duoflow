@@ -93,9 +93,9 @@ describe("ActionMenu", () => {
     const item = screen.getByRole("menuitem", { name: "导出" });
     expect(item).toHaveTextContent(/^导出$/);
   });
-  it("replaces icon-only native titles with an accessible instant tooltip in instant menus", () => {
+  it("shows accessible names for icon-only items instead of using menu tooltips", () => {
     render(
-      <ActionMenu label="会话操作" instantTooltip>
+      <ActionMenu label="会话操作">
         <button type="button" aria-label="导出 Markdown" title="导出 Markdown">
           <svg aria-hidden="true" />
         </button>
@@ -104,12 +104,12 @@ describe("ActionMenu", () => {
     fireEvent.click(screen.getByRole("button", { name: "会话操作" }));
     const item = screen.getByRole("menuitem", { name: "导出 Markdown" });
     expect(item).not.toHaveAttribute("title");
-    expect(item).toHaveAttribute("data-tip", "导出 Markdown");
-    expect(item).not.toHaveTextContent("导出 Markdown");
+    expect(item).not.toHaveAttribute("data-tip");
+    expect(item).toHaveTextContent("导出 Markdown");
   });
   it("keeps accessible labels visible for disabled sidepanel secondary actions", () => {
     render(
-      <ActionMenu label="更多对话操作" instantTooltip showLabelsForIconActions>
+      <ActionMenu label="更多对话操作">
         <button type="button" aria-label="历史会话">
           历史会话
         </button>
@@ -154,6 +154,22 @@ describe("ActionMenu", () => {
       expect(screen.queryByRole("menu")).toBeNull();
       expect(trigger).toHaveFocus();
     }
+  });
+  it("never combines native title and instant tooltip on one control", () => {
+    const { container } = render(
+      <ActionMenu label="更多操作">
+        <button type="button" aria-label="下载" title="下载">
+          <svg aria-hidden="true" />
+        </button>
+      </ActionMenu>,
+    );
+    for (const control of container.querySelectorAll("button, [role='menuitem']")) {
+      expect(control.hasAttribute("title") && control.hasAttribute("data-tip")).toBe(false);
+    }
+    expect(screen.getByRole("button", { name: "更多操作" })).toHaveAttribute(
+      "data-tip",
+      "更多操作",
+    );
   });
   it("runs an action once and closes on outside, viewport and another menu", async () => {
     const action = vi.fn();

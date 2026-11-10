@@ -68,7 +68,13 @@ export function SiteOverrideButton({
       aria-label={`此配置仅本站生效：${label}`}
       aria-pressed={active}
       disabled={disabled}
-      title={active ? "已仅本站生效（点击恢复跟随全局）" : "让此配置仅本站生效（不影响其他站点）"}
+      data-tip={
+        sidepanel
+          ? undefined
+          : active
+            ? "已仅本站生效（点击恢复跟随全局）"
+            : "让此配置仅本站生效（不影响其他站点）"
+      }
       onPointerDown={beginActivation}
       onMouseDown={beginActivation}
       onClick={() => {

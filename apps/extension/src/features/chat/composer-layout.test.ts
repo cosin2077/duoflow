@@ -265,8 +265,9 @@ describe("sidepanel running composer controls (source CSS, real Chromium)", () =
       for (const name of ["queue", "stop", "send"] as const) {
         expect(empty[name]).not.toBeNull();
         expect(draft[name]).not.toBeNull();
-        expect(draft[name]?.left).toBeCloseTo(empty[name]?.left ?? Number.NaN, 0);
-        expect(draft[name]?.right).toBeCloseTo(empty[name]?.right ?? Number.NaN, 0);
+        const message = `${name}: empty=${JSON.stringify(empty[name])}, draft=${JSON.stringify(draft[name])}`;
+        expect(draft[name]?.left, message).toBeCloseTo(empty[name]?.left ?? Number.NaN, 0);
+        expect(draft[name]?.right, message).toBeCloseTo(empty[name]?.right ?? Number.NaN, 0);
       }
     } finally {
       await page.close();
@@ -299,14 +300,64 @@ describe("sidepanel running composer controls (source CSS, real Chromium)", () =
         const current = await controls(state);
         for (const name of ["queue", "stop", "send"] as const) {
           expect(current[name]).not.toBeNull();
-          expect(current[name]?.left).toBeCloseTo(running[name]?.left ?? Number.NaN, 0);
-          expect(current[name]?.right).toBeCloseTo(running[name]?.right ?? Number.NaN, 0);
+          const message = `${state} ${name}: running=${JSON.stringify(running[name])}, current=${JSON.stringify(current[name])}`;
+          expect(current[name]?.left, message).toBeCloseTo(running[name]?.left ?? Number.NaN, 0);
+          expect(current[name]?.right, message).toBeCloseTo(running[name]?.right ?? Number.NaN, 0);
         }
       }
     } finally {
       await page.close();
     }
   });
+});
+
+describe("in-page reading column alignment (source CSS, real Chromium)", () => {
+  let browser: Browser | undefined;
+
+  beforeAll(async () => {
+    browser = await chromium.launch({
+      executablePath: chromium.executablePath(),
+      args: ["--no-sandbox"],
+    });
+  });
+
+  afterAll(async () => {
+    await browser?.close();
+  });
+
+  for (const width of [420, 1200]) {
+    it(`aligns the welcome content and composer at ${width}px`, async () => {
+      if (!browser) throw new Error("chromium did not start");
+      const page = await browser.newPage({ viewport: { width, height: 760 } });
+      try {
+        await page.setContent(`<html><head><style>${loadStylesheet()}</style></head><body style="margin:0">
+          <main class="wa-root wa-page-root" style="width:${width}px;height:760px">
+            <section class="wa-chat-shell" style="display:flex;width:100%;height:100%;flex-direction:column">
+              <div class="wa-message-scroll"><div class="wa-conversation-empty-state">
+                <strong>从当前页面开始</strong><div class="wa-r9-template-list"><button>快速开始</button></div>
+              </div></div>
+              <div class="wa-chat-composer-slot"><form class="wa-composer"><div class="wa-composer-card">输入框</div></form></div>
+            </section>
+          </main>
+        </body></html>`);
+        const boxes = await page.evaluate(() => {
+          const read = (selector: string) => {
+            const rect = document.querySelector(selector)?.getBoundingClientRect();
+            if (!rect) throw new Error(`missing ${selector}`);
+            return { left: Math.round(rect.left), width: Math.round(rect.width) };
+          };
+          return {
+            welcome: read(".wa-conversation-empty-state"),
+            composer: read(".wa-chat-composer-slot"),
+          };
+        });
+        expect(boxes.welcome).toEqual(boxes.composer);
+        expect(boxes.composer.width).toBe(width === 420 ? 370 : 800);
+      } finally {
+        await page.close();
+      }
+    });
+  }
 });
 
 /**
@@ -328,7 +379,7 @@ describe("in-page panel composer labels (tokens.css only, real Chromium)", () =>
                 <button class="wa-deep-research-toggle"><svg width="15" height="15"></svg><span class="wa-r9-tool-label">深度调研</span></button>
               </fieldset>
               <div class="wa-composer-permission"><div class="wa-permission-control">
-                <button class="wa-more-button"><svg width="16" height="16"></svg><span class="wa-r9-permission-label">随全局设置</span></button>
+              <button class="wa-more-button"><svg width="16" height="16"></svg><span class="wa-r9-permission-label">跟随全局设置</span></button>
               </div></div>
               <div class="wa-composer-toolbar-spacer" aria-hidden="true"></div>
               <button class="wa-send-button"><svg width="16" height="16"></svg></button>
@@ -352,7 +403,7 @@ describe("in-page panel composer labels (tokens.css only, real Chromium)", () =>
   });
 
   for (const width of [320, 360, 400]) {
-    it(`hides the compact-control labels inside the page panel at ${width}px`, async () => {
+    it(`keeps the permission label visible inside the page panel at ${width}px`, async () => {
       if (!browser) throw new Error("chromium did not start");
       const page = await browser.newPage({ viewport: { width, height: 700 } });
       try {
@@ -382,8 +433,8 @@ describe("in-page panel composer labels (tokens.css only, real Chromium)", () =>
         });
 
         expect(metrics.toolLabelDisplay).toBe("none");
-        expect(metrics.permissionLabelDisplay).toBe("none");
-        // A hidden label cannot stretch the 32px control or reach the textarea.
+        expect(metrics.permissionLabelDisplay).not.toBe("none");
+        // The text chip remains within the wrapping toolbar and cannot reach the textarea.
         expect(metrics.permissionOverflow).toBeLessThanOrEqual(0);
         expect(metrics.labelOverlapsTextarea).toBe(false);
       } finally {

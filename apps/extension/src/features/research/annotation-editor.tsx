@@ -91,7 +91,7 @@ export function AnnotationEditor({
         <button
           type="button"
           aria-label="取消批注"
-          title="取消"
+          data-tip="取消"
           disabled={saving}
           onClick={requestCancel}
         >
@@ -100,7 +100,7 @@ export function AnnotationEditor({
         <button
           type="button"
           aria-label="保存批注"
-          title={saving ? "保存中" : "保存"}
+          data-tip={saving ? "保存中" : "保存"}
           disabled={saving}
           onClick={() => {
             if (requireNote && !note.trim()) {

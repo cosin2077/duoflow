@@ -917,7 +917,7 @@ describe("MessageList", () => {
       await user.click(copyButton);
 
       expect(await screen.findByText("复制失败，请手动选中文本复制")).toBeInTheDocument();
-      expect(copyButton).toHaveAttribute("title", "复制失败，请手动选中文本复制");
+      expect(copyButton).toHaveAttribute("data-tip", "复制失败，请手动选中文本复制");
     } finally {
       if (originalClipboard) {
         Object.defineProperty(navigator, "clipboard", {
@@ -2199,6 +2199,16 @@ describe("ChatShell", () => {
       ".wa-composer",
     ) as HTMLElement;
     const textbox = composer.querySelector("textarea") as HTMLTextAreaElement;
+    const hint = composer.querySelector(".wa-composer-hint") as HTMLElement;
+    expect(hint).toHaveTextContent("↵ 按所选方式发送 · ⇧↵ 换行");
+    expect(hint.textContent).not.toMatch(/排队|插话/u);
+    expect(textbox.placeholder).not.toMatch(/排队|插话/u);
+    expect(composer.querySelector(".wa-attach-button")).toBeInTheDocument();
+    expect(within(composer).getByRole("button", { name: "单次深度调研" })).toBeInTheDocument();
+    expect(composer.querySelector(".wa-send-mode [data-tip]")).toHaveAttribute(
+      "data-tip",
+      expect.stringMatching(/^(?:Ctrl|⌘)\+Enter 插话$/u),
+    );
     await user.type(textbox, "改看第二段");
     const stop = within(composer).getByRole("button", { name: "停止任务" });
     const send = within(composer).getByRole("button", { name: "排队" });
@@ -2609,8 +2619,7 @@ describe("ChatShell", () => {
     await user.click(screen.getByRole("tab", { name: "会话" }));
     await user.click(screen.getByRole("menuitem", { name: "切换到 表单填写" }));
     await user.click(screen.getByRole("button", { name: "新建会话" }));
-    await user.click(screen.getByRole("button", { name: "更多对话操作" }));
-    await user.click(screen.getByRole("menuitem", { name: "打开设置" }));
+    await user.click(screen.getByRole("button", { name: "打开设置" }));
     await user.click(screen.getByRole("button", { name: "关闭 Web Assist" }));
 
     await user.click(screen.getByRole("button", { name: "工作台" }));
@@ -2619,10 +2628,11 @@ describe("ChatShell", () => {
     expect(
       screen.getByRole("menuitem", { name: "查看会话 表单填写 的最新请求" }),
     ).not.toHaveAttribute("title");
-    expect(screen.getByRole("menuitem", { name: "导出会话 表单填写 的最新请求" })).toHaveAttribute(
-      "data-tip",
-      "导出会话 表单填写 的最新请求",
-    );
+    const exportRequest = screen.getByRole("menuitem", {
+      name: "导出会话 表单填写 的最新请求",
+    });
+    expect(exportRequest).not.toHaveAttribute("data-tip");
+    expect(exportRequest).toHaveTextContent("导出会话 表单填写 的最新请求");
     await user.click(screen.getByRole("menuitem", { name: "重命名 表单填写" }));
     expect(screen.getByRole("button", { name: "保存会话名称" })).toHaveAttribute(
       "data-tip",
@@ -2721,8 +2731,7 @@ describe("ChatShell", () => {
     await user.click(screen.getByRole("button", { name: "工作台" }));
     expect(screen.getByRole("dialog", { name: "工作台" })).toBeInTheDocument();
 
-    await user.click(screen.getByRole("button", { name: "更多对话操作" }));
-    fireEvent.click(screen.getByRole("menuitem", { name: "打开设置" }));
+    fireEvent.click(screen.getByRole("button", { name: "打开设置" }));
 
     expect(onOpenSettings).toHaveBeenCalledOnce();
     expect(screen.queryByRole("dialog", { name: "工作台" })).not.toBeInTheDocument();
@@ -3589,10 +3598,15 @@ describe("ChatShell", () => {
       expect(screen.getByRole("button", { name: "最大化对话面板" })).toBeInTheDocument();
       expect(screen.getByRole("button", { name: "关闭 Web Assist" })).toBeInTheDocument();
       expect(screen.getByRole("button", { name: "清除选中上下文" })).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "停靠面板" })).toHaveAttribute(
+        "data-tip",
+        "停靠面板",
+      );
+      expect(screen.getByRole("button", { name: "打开设置" })).toHaveAttribute("data-tip", "设置");
 
       await user.click(screen.getByRole("button", { name: "更多对话操作" }));
-      expect(screen.getByRole("menuitem", { name: "停靠面板" })).toBeInTheDocument();
-      expect(screen.getByRole("menuitem", { name: "打开设置" })).toBeInTheDocument();
+      expect(screen.queryByRole("menuitem", { name: "停靠面板" })).not.toBeInTheDocument();
+      expect(screen.queryByRole("menuitem", { name: "打开设置" })).not.toBeInTheDocument();
       await user.click(screen.getByRole("menuitem", { name: "更多操作" }));
       expect(screen.getByRole("menuitem", { name: "导出会话为 Markdown" })).toBeInTheDocument();
       expect(screen.getByRole("menuitem", { name: "导出会话为 JSON" })).toBeInTheDocument();

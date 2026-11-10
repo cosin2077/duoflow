@@ -64,7 +64,7 @@ export function ExtensionShell({
                 aria-current={view === "chat" ? "page" : undefined}
                 className={view === "chat" ? "is-active" : undefined}
                 aria-label="对话"
-                title="对话"
+                data-tip="对话"
                 onClick={() => setView("chat")}
               >
                 <MessageSquare aria-hidden="true" size={15} />
@@ -75,7 +75,7 @@ export function ExtensionShell({
               aria-current={view === "settings" ? "page" : undefined}
               className={view === "settings" ? "is-active" : undefined}
               aria-label="打开设置"
-              title="设置"
+              data-tip="设置"
               onClick={() => setView("settings")}
             >
               <Settings aria-hidden="true" size={15} />
@@ -85,7 +85,7 @@ export function ExtensionShell({
               aria-current={view === "runs" ? "page" : undefined}
               className={view === "runs" ? "is-active" : undefined}
               aria-label="任务"
-              title="任务"
+              data-tip="任务"
               onClick={() => setView("runs")}
             >
               <ListChecks aria-hidden="true" size={15} />
@@ -95,7 +95,7 @@ export function ExtensionShell({
               aria-current={view === "source" ? "page" : undefined}
               className={view === "source" ? "is-active" : undefined}
               aria-label="源码"
-              title="页面源码工作台"
+              data-tip="页面源码工作台"
               onClick={() => setView("source")}
             >
               <Code2 aria-hidden="true" size={15} />

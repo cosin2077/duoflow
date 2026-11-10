@@ -80,7 +80,7 @@ export function ActivityBar({
           type="button"
           className="wa-activity-stop"
           aria-label="停止当前任务"
-          title="停止当前任务"
+          data-tip="停止当前任务"
           disabled={stopping || projection.phase === "stopping"}
           onClick={onStop}
         >
