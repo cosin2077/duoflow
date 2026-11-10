@@ -260,12 +260,12 @@ test("page panel shares R11 empty state, sized icons, and compact header actions
         iconWidth: iconRect?.width,
         iconHeight: iconRect?.height,
       };
-    }),
+    }).filter((metric) => metric.width > 0 && metric.height > 0),
   );
   expect(iconMetrics.length).toBeGreaterThan(0);
   for (const metric of iconMetrics) {
-    expect(metric.width, metric.name ?? "header button").toBe(32);
-    expect(metric.height, metric.name ?? "header button").toBe(32);
+    expect(metric.width, metric.name ?? "header button").toBe(28);
+    expect(metric.height, metric.name ?? "header button").toBe(28);
     if (metric.iconWidth !== undefined) {
       expect(metric.iconWidth, metric.name ?? "header icon").toBe(16);
       expect(metric.iconHeight, metric.name ?? "header icon").toBe(16);

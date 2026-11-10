@@ -485,6 +485,7 @@ export function ChatShell({
     { messageId: CanonicalMessage["id"]; request: number } | undefined
   >();
   const [libraryCloseRequest, setLibraryCloseRequest] = useState(0);
+  const [libraryOpenRequest, setLibraryOpenRequest] = useState(0);
   const [filesOpen, setFilesOpen] = useState(false);
   const chatHeaderRef = useRef<HTMLElement>(null);
   const [wideHeader, setWideHeader] = useState(!sidepanel);
@@ -618,6 +619,7 @@ export function ChatShell({
         sidepanel={sidepanel}
         triggerLabel={sidepanel ? "打开历史会话" : "工作台"}
         closeRequest={libraryCloseRequest}
+        openRequest={libraryOpenRequest}
         conversations={conversations}
         activeRunId={activeRunId}
         onStartTrajectoryRecording={onStartTrajectoryRecording}
@@ -683,6 +685,28 @@ export function ChatShell({
         </button>
       ) : null}
       <ActionMenu label="更多对话操作" nestSecondary={sidepanel}>
+        {!sidepanel && transferLabel && onTransferElsewhere ? (
+          <button
+            type="button"
+            className="wa-r1-compact-header-item wa-r1-compact-switch"
+            aria-label={transferLabel}
+            onClick={onTransferElsewhere}
+          >
+            <ArrowRightLeft aria-hidden="true" size={16} />
+            <span>{transferLabel}</span>
+          </button>
+        ) : null}
+        {!sidepanel ? (
+          <button
+            type="button"
+            className="wa-r1-compact-header-item wa-r1-compact-history"
+            aria-label="历史会话"
+            onClick={() => setLibraryOpenRequest((current) => current + 1)}
+          >
+            <History aria-hidden="true" size={16} />
+            <span>历史会话</span>
+          </button>
+        ) : null}
         {sidepanel ? (
           <SidePanelButton
             type="button"
