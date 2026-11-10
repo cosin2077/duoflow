@@ -4,7 +4,7 @@
   height: auto;
   padding: 0;
   overflow: visible;
-  background: #f7f8fc;
+  background: var(--wa-settings-bg);
   --wa-settings-space-1: 8px;
   --wa-settings-space-2: 12px;
   --wa-settings-space-3: 16px;
@@ -39,8 +39,8 @@
   top: 0;
   min-height: 56px;
   padding-inline: 24px;
-  border-bottom: 1px solid #e6e8f0;
-  box-shadow: 0 1px 2px rgb(32 36 57 / 3%);
+  border-bottom: 1px solid var(--wa-settings-line);
+  box-shadow: var(--wa-shadow-sm);
 }
 
 .wa-settings-options > .wa-settings-card > .wa-settings-header .wa-brand-mark {
@@ -53,14 +53,14 @@
 }
 
 .wa-settings-options > .wa-settings-card > .wa-save-footer {
-  position: absolute;
+  position: fixed;
   z-index: calc(var(--wa-z-sticky) + 1);
   top: 8px;
   right: 76px;
   min-height: 40px;
   border: 0;
   padding-inline: 10px;
-  color: #23814c;
+  color: var(--wa-settings-success);
   background: transparent;
   font-size: 14px;
 }
@@ -92,7 +92,7 @@
   border: 0;
   border-radius: var(--wa-radius-lg);
   margin: 0;
-  background: #f1efff;
+  background: var(--wa-settings-accent-soft);
   box-shadow: none;
 }
 
@@ -116,9 +116,9 @@
   height: calc(100vh - 56px);
   min-width: 0;
   border: 0;
-  border-right: 1px solid #e6e8f0;
+  border-right: 1px solid var(--wa-settings-line);
   padding: 24px 16px;
-  background: #f7f8fc;
+  background: var(--wa-settings-bg);
 }
 
 .wa-settings-options .wa-toast-placement-settings {
@@ -190,18 +190,18 @@
 
 .wa-settings-options .wa-extension-master-card {
   margin: 0 0 4px;
-  border: 1px solid #e5e1ff;
-  background: #f1efff;
+  border: 1px solid var(--wa-settings-line);
+  background: var(--wa-settings-accent-soft);
 }
 
 .wa-settings-options .wa-extension-master-card[data-enabled="true"] {
-  border-color: #e5e1ff;
-  background: #f1efff;
+  border-color: var(--wa-settings-line);
+  background: var(--wa-settings-accent-soft);
   box-shadow: none;
 }
 
 .wa-settings-options .wa-extension-master-card[data-enabled="false"] {
-  background: #f5f6fa;
+  background: var(--wa-settings-surface-soft);
   box-shadow: none;
 }
 
@@ -246,11 +246,11 @@
 }
 
 .wa-settings-options .wa-settings-section {
-  border-color: #e6e8f0;
+  border-color: var(--wa-settings-line);
   border-radius: 16px;
   padding: 0 24px 22px;
-  background: #fff;
-  box-shadow: 0 1px 2px rgb(32 36 57 / 3%);
+  background: var(--wa-settings-surface);
+  box-shadow: var(--wa-shadow-sm);
 }
 
 .wa-settings-options .wa-section-heading {
@@ -377,6 +377,19 @@
   align-self: center;
 }
 
+.wa-settings-options .wa-settings-section .wa-capability-transport-control {
+  position: relative;
+  grid-column: 2;
+  grid-row: 1 / span 2;
+  align-self: center;
+  min-width: 0;
+}
+
+.wa-settings-options .wa-settings-section .wa-capability-transport-control > .wa-select-trigger {
+  width: 100%;
+  padding-right: 58px;
+}
+
 .wa-settings-options .wa-provider-form .wa-field > small,
 .wa-settings-options .wa-provider-form .wa-field > [role="alert"],
 .wa-settings-options .wa-settings-section .wa-capability-mode > small,
@@ -396,8 +409,8 @@
 }
 
 .wa-settings-options .wa-settings-section .wa-capability-transport-indicator {
-  top: calc(var(--wa-settings-row-padding) + var(--wa-settings-control-height) / 2);
-  right: calc(42% + 34px);
+  top: 50%;
+  right: 34px;
   translate: 0 -50%;
 }
 
@@ -451,6 +464,12 @@
 .wa-settings-options .wa-capability-row.wa-risk + small {
   margin: -4px 14px 10px;
   overflow-wrap: anywhere;
+}
+
+.wa-settings-options .wa-capability-row.wa-risk .wa-capability-risk-note {
+  display: block;
+  margin-top: 2px;
+  color: var(--wa-settings-muted);
 }
 
 .wa-settings-options .wa-capability-group-title {
@@ -948,7 +967,7 @@
     top: 56px;
     height: auto;
     border-right: 0;
-    border-bottom: 1px solid #e6e8f0;
+    border-bottom: 1px solid var(--wa-settings-line);
     padding: 12px 16px 8px;
   }
 
@@ -1008,10 +1027,6 @@
   .wa-settings-options .wa-settings-section > .wa-settings-opacity {
     grid-template-columns: minmax(0, 1fr) minmax(112px, 42%);
     column-gap: 12px;
-  }
-
-  .wa-settings-options .wa-settings-section .wa-capability-transport-indicator {
-    right: calc(42% + 26px);
   }
 
   .wa-settings-options > .wa-settings-card > .wa-save-footer {
