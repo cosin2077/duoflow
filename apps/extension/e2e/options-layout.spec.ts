@@ -4,9 +4,12 @@ import { expect, test } from "./fixtures/extension";
 
 const reviewDir = resolve(process.cwd(), "../../docs/reviews/fix-options-page");
 
-test("desktop options navigation, density, and narrow layouts", async ({ extension }) => {
+test("desktop options navigation, fixed layout, and narrow layouts", async ({ extension }) => {
   const page = await extension.openExtensionPage("options.html");
   await expect(page.locator(".wa-settings-view")).toBeVisible();
+  await expect(page.getByRole("button", { name: "紧凑" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "中等" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "宽松" })).toHaveCount(0);
   const card = page.locator(".wa-settings-view > .wa-settings-card");
   const categoryNav = page.getByRole("navigation", { name: "设置分类" });
 
@@ -16,6 +19,11 @@ test("desktop options navigation, density, and narrow layouts", async ({ extensi
   );
   await expect(page.locator('[data-settings-section="status"]')).toBeVisible();
   await expect(page.locator('[data-settings-section="provider"]')).toBeHidden();
+  expect(
+    await page
+      .locator(".wa-extension-master-card")
+      .evaluate((element) => element.getBoundingClientRect().height),
+  ).toBeLessThan(120);
   const checkbox = page.getByRole("checkbox", { name: "显示高级选项" });
   const checkboxBox = await checkbox.evaluate((element) =>
     element.getBoundingClientRect().toJSON(),
@@ -75,12 +83,6 @@ test("desktop options navigation, density, and narrow layouts", async ({ extensi
   await expect(disabledAction).toHaveCSS("cursor", "not-allowed");
   await categoryNav.getByRole("button", { name: "交互" }).click();
 
-  const beforeDensity = await card.evaluate((element) => element.getBoundingClientRect().width);
-  await page.getByRole("button", { name: "紧凑" }).click();
-  await expect(page.locator(".wa-settings-view")).toHaveAttribute(
-    "data-settings-density",
-    "compact",
-  );
   const toast = page.locator(".wa-toast-placement-settings");
   await expect(toast).toBeVisible();
   const toastRect = await toast.evaluate((element) => element.getBoundingClientRect().toJSON());
@@ -88,19 +90,13 @@ test("desktop options navigation, density, and narrow layouts", async ({ extensi
   expect(
     Math.abs((await page.evaluate(() => innerWidth)) - toastRect.right - 16),
   ).toBeLessThanOrEqual(2);
-  const afterDensity = await card.evaluate((element) => element.getBoundingClientRect().width);
-  expect(Math.abs(beforeDensity - afterDensity)).toBeLessThanOrEqual(1);
-  await page.getByRole("button", { name: "中等" }).click();
-  await expect(page.locator(".wa-settings-view")).toHaveAttribute(
-    "data-settings-density",
-    "medium",
-  );
   await expect(page.locator(".wa-page-toasts")).toHaveCount(0, { timeout: 8_000 });
 
   await mkdir(reviewDir, { recursive: true });
   for (const [width, height, name] of [
     [320, 900, "options-320.png"],
     [400, 900, "options-400.png"],
+    [700, 900, "options-700.png"],
     [1024, 900, "options-1024.png"],
     [1440, 1000, "options-maximized.png"],
   ] as const) {

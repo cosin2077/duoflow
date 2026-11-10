@@ -160,14 +160,15 @@ describe("SettingsShell", () => {
     expect(onClose).toHaveBeenCalledOnce();
   });
 
-  it("applies a display setting immediately and exposes the trusted entry", async () => {
+  it("hides density controls and exposes the trusted entry", async () => {
     const source = sourceFor();
-    const user = userEvent.setup();
     render(<SettingsShell source={source} onClose={() => undefined} />);
 
-    await user.click(await screen.findByRole("button", { name: "紧凑" }));
-    expect(source.patch).toHaveBeenCalledWith({ agent: { settingsDensity: "compact" } });
-    await user.click(screen.getByRole("button", { name: "打开完整设置" }));
+    expect(await screen.findByRole("button", { name: "打开完整设置" })).toBeVisible();
+    expect(screen.queryByRole("button", { name: "紧凑" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "中等" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "宽松" })).not.toBeInTheDocument();
+    await userEvent.setup().click(screen.getByRole("button", { name: "打开完整设置" }));
     expect(source.openTrustedSettings).toHaveBeenCalledOnce();
   });
 
@@ -219,28 +220,29 @@ describe("SettingsShell", () => {
     const user = userEvent.setup();
     render(<SettingsShell source={source} onClose={() => undefined} />);
 
-    await user.click(await screen.findByRole("button", { name: "紧凑" }));
+    await user.click(await screen.findByRole("checkbox", { name: "显示使用统计" }));
     await waitFor(() => expect(patch).toHaveBeenCalledTimes(1));
-    await user.click(screen.getByRole("button", { name: "宽松" }));
+    await user.click(screen.getByRole("checkbox", { name: "显示 Agent 操作指针" }));
     expect(patch).toHaveBeenCalledTimes(1);
 
     const compact = snapshot();
-    compact.agent.settingsDensity = "compact";
+    compact.capabilities.showUsageStats = true;
     first.resolve(compact);
     await waitFor(() => expect(patch).toHaveBeenCalledTimes(2));
 
     second.reject(new Error("server-secret"));
     expect(await screen.findByRole("alert")).toHaveTextContent("页面设置保存失败，请重试");
     expect(screen.queryByText("server-secret")).toBeNull();
-    expect(screen.getByRole("button", { name: "紧凑" })).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByRole("checkbox", { name: "显示使用统计" })).toBeChecked();
 
     await user.click(screen.getByRole("button", { name: "重试保存" }));
     await waitFor(() => expect(patch).toHaveBeenCalledTimes(3));
-    const spacious = snapshot();
-    spacious.agent.settingsDensity = "spacious";
-    retry.resolve(spacious);
+    const retried = snapshot();
+    retried.capabilities.showUsageStats = true;
+    retried.capabilities.agentOperationPointerEnabled = true;
+    retry.resolve(retried);
     await waitFor(() =>
-      expect(screen.getByRole("button", { name: "宽松" })).toHaveAttribute("aria-pressed", "true"),
+      expect(screen.getByRole("checkbox", { name: "显示 Agent 操作指针" })).toBeChecked(),
     );
   });
 
