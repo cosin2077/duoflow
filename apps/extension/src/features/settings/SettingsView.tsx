@@ -735,6 +735,51 @@ export function SettingsView({
     !pendingSiteDrafts.systemPrompt &&
     !error;
   const hideQuietSave = surface === "sidepanel" && saveQuiet;
+  const saveStatusFullText = hasInvalidSettings
+    ? "配置存在无效字段，请修正后保存"
+    : saveState === "error"
+      ? "部分更改未保存"
+      : pendingSiteDrafts.provider || pendingSiteDrafts.systemPrompt
+        ? "编辑中，失焦后保存"
+        : saveState === "saving"
+          ? "正在保存更改"
+          : saveState === "saved"
+            ? "所有更改已保存"
+            : "更改会自动保存";
+  const saveStatusShortText =
+    hasInvalidSettings || saveState === "error"
+      ? "保存失败"
+      : saveState === "saving"
+        ? "保存中"
+        : saveState === "saved"
+          ? "已保存"
+          : "自动保存";
+  const saveStatus = (
+    <footer
+      className={`wa-save-footer is-${
+        hasInvalidSettings
+          ? "invalid"
+          : saveState === "error"
+            ? "error"
+            : pendingSiteDrafts.provider || pendingSiteDrafts.systemPrompt
+              ? "pending"
+              : saveState
+      }`}
+      role="status"
+      aria-label={saveStatusFullText}
+      title={saveStatusFullText}
+      hidden={surface === "sidepanel" || hideQuietSave}
+    >
+      <span className="wa-save-dot" aria-hidden="true" />
+      <span className="wa-save-copy">
+        <span className="wa-save-copy-full">{saveStatusFullText}</span>
+        <span className="wa-save-copy-short" aria-hidden="true">
+          {saveStatusShortText}
+        </span>
+      </span>
+      {error ? <strong role="alert">{error}</strong> : null}
+    </footer>
+  );
   const settingsContent = (
     <div className="wa-settings-flow" ref={settingsFlow}>
       <header className="wa-settings-group" data-settings-group="basic">
@@ -1149,36 +1194,9 @@ export function SettingsView({
             version={extensionVersion()}
             surface={surface}
             {...(onClose === undefined ? {} : { onClose })}
+            {...(surface === "options" ? { saveStatus } : {})}
           />
-          <footer
-            className={`wa-save-footer is-${
-              hasInvalidSettings
-                ? "invalid"
-                : saveState === "error"
-                  ? "error"
-                  : pendingSiteDrafts.provider || pendingSiteDrafts.systemPrompt
-                    ? "pending"
-                    : saveState
-            }`}
-            role="status"
-            hidden={surface === "sidepanel" || hideQuietSave}
-          >
-            <span className="wa-save-dot" aria-hidden="true" />
-            <span className="wa-save-copy">
-              {hasInvalidSettings
-                ? "配置存在无效字段，请修正后保存"
-                : saveState === "error"
-                  ? "部分更改未保存"
-                  : pendingSiteDrafts.provider || pendingSiteDrafts.systemPrompt
-                    ? "编辑中，失焦后保存"
-                    : saveState === "saving"
-                      ? "正在保存更改"
-                      : saveState === "saved"
-                        ? "所有更改已保存"
-                        : "更改会自动保存"}
-            </span>
-            {error ? <strong role="alert">{error}</strong> : null}
-          </footer>
+          {surface === "sidepanel" ? saveStatus : null}
           {surface === "sidepanel" ? (
             <SidePanelSettingsLayout
               flow={settingsFlow}

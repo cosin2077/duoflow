@@ -231,6 +231,7 @@ test("the narrow options save status never blocks the close button", async ({ ex
     expect(target.hitButtonName).toBe("关闭设置");
     expect(target.statusPointerEvents).toBe("none");
     expect(target.overlapsClose).toBe(false);
+    expect(target.x).toBeLessThan(width);
 
     if (width <= 328) {
       const closed = page.waitForEvent("close");

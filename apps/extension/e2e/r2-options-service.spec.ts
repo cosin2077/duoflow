@@ -27,6 +27,7 @@ test("Options Server Token shares the control column and keeps accessible action
       const eye = page.getByRole("button", { name: "显示 Server Token", exact: true });
       const clear = page.getByRole("button", { name: "清除 Server Token", exact: true });
       const status = page.locator(".wa-service-status");
+      const saveStatus = page.locator(".wa-settings-header > .wa-save-footer");
       const saveCopy = page.locator(".wa-save-copy");
 
       await expect(token).toBeVisible();
@@ -36,8 +37,37 @@ test("Options Server Token shares the control column and keeps accessible action
       await expect(status).toHaveText("未配置");
       await expect(page.getByText("仅保存在本机扩展存储", { exact: false })).toHaveCount(0);
       if (width <= 400) {
-        await expect(saveCopy).toBeVisible();
-        await expect(saveCopy).toContainText(/保存|失焦/);
+        await expect(saveCopy.locator(".wa-save-copy-short")).toBeVisible();
+        await expect(saveCopy.locator(".wa-save-copy-short")).toHaveText("自动保存");
+        await expect(saveStatus).toHaveAttribute("aria-label", "更改会自动保存");
+        await expect(saveStatus).toHaveAttribute("title", "更改会自动保存");
+        const [headerBox, statusBox, titleBox, versionBox, closeBox, navBox] = await Promise.all([
+          page.locator(".wa-settings-header").boundingBox(),
+          saveStatus.boundingBox(),
+          page.getByRole("heading", { name: "Web Assist" }).boundingBox(),
+          page.locator(".wa-version").boundingBox(),
+          page.getByRole("button", { name: "关闭设置" }).boundingBox(),
+          navigation.boundingBox(),
+        ]);
+        if (!headerBox || !statusBox || !titleBox || !versionBox || !closeBox || !navBox)
+          throw new Error("Narrow header geometry is unavailable");
+        expect(statusBox.y).toBeGreaterThanOrEqual(headerBox.y);
+        expect(statusBox.y + statusBox.height).toBeLessThanOrEqual(headerBox.y + headerBox.height);
+        expect(statusBox.x).toBeGreaterThanOrEqual(versionBox.x + versionBox.width);
+        expect(statusBox.x + statusBox.width).toBeLessThanOrEqual(closeBox.x);
+        expect(statusBox.x).toBeGreaterThanOrEqual(titleBox.x + titleBox.width);
+        expect(closeBox.x + closeBox.width).toBeLessThanOrEqual(width);
+        expect(navBox.y).toBeGreaterThanOrEqual(headerBox.y + headerBox.height - 1);
+        const titleWidth = await page
+          .getByRole("heading", { name: "Web Assist" })
+          .evaluate((element) => ({
+            scrollWidth: element.scrollWidth,
+            clientWidth: element.clientWidth,
+          }));
+        expect(titleWidth.scrollWidth).toBeLessThanOrEqual(titleWidth.clientWidth);
+      } else {
+        await expect(saveCopy.locator(".wa-save-copy-full")).toBeVisible();
+        await expect(saveCopy.locator(".wa-save-copy-full")).toHaveText("更改会自动保存");
       }
 
       const [authBox, tokenBox, wrapperBox, eyeBox, clearBox] = await Promise.all([
@@ -73,7 +103,7 @@ test("Options Server Token shares the control column and keeps accessible action
         expect(clearBox.height).toBeGreaterThanOrEqual(44);
       }
       await page.screenshot({
-        path: resolve(screenshotDir, `service-${theme}-${width}.png`),
+        path: resolve(screenshotDir, `header-inline-${theme}-${width}.png`),
         fullPage: true,
         animations: "disabled",
       });
@@ -121,5 +151,81 @@ test("Options Server Token shares the control column and keeps accessible action
       path: resolve(screenshotDir, "model-api-key-dark-1280.png"),
       animations: "disabled",
     });
+  await page.close();
+});
+
+test("shows accurate short save states and captures all local service status states", async ({
+  extension,
+  providerServer,
+}) => {
+  test.setTimeout(180_000);
+  await mkdir(screenshotDir, { recursive: true });
+  const page = await extension.openExtensionPage("options.html");
+  const navigation = page.getByRole("navigation", { name: "设置分类" });
+  const serviceCategory = navigation.getByRole("button", { name: "服务与备份", exact: true });
+  const saveStatus = page.locator(".wa-settings-header > .wa-save-footer");
+  const serviceStatus = page.locator(".wa-service-status");
+
+  await page.setViewportSize({ width: 360, height: 900 });
+  await expect(saveStatus).toHaveAttribute("aria-label", "更改会自动保存");
+  await navigation.getByRole("button", { name: "交互", exact: true }).click();
+  const advanced = page.getByRole("checkbox", { name: "显示高级选项" });
+  await advanced.check();
+  await expect(saveStatus).toHaveAttribute("aria-label", "所有更改已保存");
+  await expect(saveStatus.locator(".wa-save-copy-short")).toHaveText("已保存");
+  await expect(saveStatus).toHaveAttribute("title", "所有更改已保存");
+
+  await serviceCategory.click();
+  await expect(serviceStatus).toHaveText("未配置");
+  const widths = [360, 1280] as const;
+  for (const theme of themes) {
+    await page.emulateMedia({ colorScheme: theme });
+    for (const width of widths) {
+      await page.setViewportSize({ width, height: 960 });
+      await expect(serviceStatus).toHaveText("未配置");
+      await expect(serviceStatus).toHaveAttribute("role", "status");
+      await page.screenshot({
+        path: resolve(screenshotDir, `service-status-unconfigured-${theme}-${width}.png`),
+        fullPage: true,
+        animations: "disabled",
+      });
+    }
+  }
+
+  await page
+    .getByLabel("Server 地址", { exact: true })
+    .fill(`${providerServer.primaryUrl}/remote/assist`);
+  await page.getByLabel("Server Token", { exact: true }).fill("e2e-server-token");
+  await expect(saveStatus).toHaveAttribute("aria-label", "所有更改已保存");
+  await expect(serviceStatus).toHaveText("未检测");
+  for (const theme of themes) {
+    await page.emulateMedia({ colorScheme: theme });
+    for (const width of widths) {
+      await page.setViewportSize({ width, height: 960 });
+      await expect(serviceStatus).toHaveText("未检测");
+      await expect(serviceStatus).toHaveAttribute("role", "status");
+      await page.screenshot({
+        path: resolve(screenshotDir, `service-status-untested-${theme}-${width}.png`),
+        fullPage: true,
+        animations: "disabled",
+      });
+    }
+  }
+
+  await page.getByRole("button", { name: "检测连接" }).click();
+  await expect(serviceStatus).toHaveText("已连接 · 0.5.0 · 有工具诊断");
+  await expect(serviceStatus).toHaveAttribute("role", "status");
+  for (const theme of themes) {
+    await page.emulateMedia({ colorScheme: theme });
+    for (const width of widths) {
+      await page.setViewportSize({ width, height: 960 });
+      await expect(serviceStatus).toHaveText("已连接 · 0.5.0 · 有工具诊断");
+      await page.screenshot({
+        path: resolve(screenshotDir, `service-status-connected-${theme}-${width}.png`),
+        fullPage: true,
+        animations: "disabled",
+      });
+    }
+  }
   await page.close();
 });
