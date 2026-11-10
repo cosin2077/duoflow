@@ -1474,6 +1474,14 @@
 .wa-settings-options .wa-service-stack .wa-drive-auto-row,
 .wa-settings-options .wa-service-stack .wa-server-remote-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--wa-space-10); margin-top: var(--wa-space-10); }
 .wa-settings-options .wa-service-stack .wa-service-archive-settings { display: grid; gap: var(--wa-space-10); margin-top: var(--wa-space-10); }
+.wa-settings-options .wa-service-stack .wa-service-archive-control { display: grid; justify-items: start; gap: var(--wa-space-10); }
+.wa-settings-options .wa-service-stack .wa-service-archive-control > .wa-custom-select { width: 100%; max-width: 480px; }
+.wa-settings-options .wa-service-stack .wa-service-archive-control > .wa-service-check { margin: 0; font-size: var(--wa-font-sm); line-height: 20px; }
+.wa-settings-options .wa-service-stack .wa-service-archive-control > .wa-hint { margin: 0; }
+.wa-settings-options .wa-service-stack .wa-server-client-control { display: grid; min-width: 0; justify-items: start; gap: var(--wa-space-10); }
+.wa-settings-options .wa-service-stack .wa-server-client-control > .wa-input-f { width: 100%; max-width: 480px; }
+.wa-settings-options .wa-service-stack .wa-server-client-control > .wa-hint { margin: 0; }
+.wa-settings-options .wa-service-stack .wa-server-remote-row > label { font-size: var(--wa-font-sm); line-height: 20px; }
 .wa-settings-options .wa-service-stack .wa-shared-store-toolbar,
 .wa-settings-options .wa-service-stack .wa-shared-store-search,
 .wa-settings-options .wa-service-stack .wa-shared-store-pagination { min-width: 0; }
@@ -1493,6 +1501,8 @@
     grid-column: 1; grid-row: 1; padding-top: 8px;
   }
   .wa-settings-options .wa-service-stack .wa-field > :is(input, .wa-secret-input, .wa-custom-select, .wa-set-file-picker),
+  .wa-settings-options .wa-service-stack .wa-server-client-control,
+  .wa-settings-options .wa-service-stack .wa-service-archive-control,
   .wa-settings-options .wa-service-stack .wa-field > .wa-server-grid,
   .wa-settings-options .wa-service-stack .wa-field > label > :is(input, .wa-secret-input, .wa-custom-select) {
     grid-column: 2; grid-row: 1; margin-top: 0;
@@ -1510,10 +1520,12 @@
   .wa-settings-options .wa-service-box .wa-server-basic-fields { grid-template-columns: minmax(0, 1fr); column-gap: 0; }
   .wa-settings-options .wa-service-box .wa-server-grid { max-width: 600px; }
   .wa-settings-options .wa-service-box .wa-server-grid > .wa-input-f { max-width: 480px; }
-  .wa-settings-options .wa-service-stack :is(.wa-drive-code-row, .wa-drive-actions, .wa-service-actions, .wa-server-remote-row, .wa-drive-auto-row, .wa-service-check) {
+  .wa-settings-options .wa-service-stack :is(.wa-drive-code-row, .wa-drive-actions, .wa-service-actions, .wa-server-remote-row, .wa-drive-auto-row) {
     margin-inline-start: 280px;
   }
-  .wa-settings-options .wa-service-stack :is(.wa-drive-code-row, .wa-drive-actions, .wa-service-actions, .wa-server-remote-row, .wa-drive-auto-row, .wa-service-check) {
+  .wa-settings-options .wa-service-stack .wa-server-client-control { grid-column: 2; grid-row: 1; margin-inline-start: 0; }
+  .wa-settings-options .wa-service-stack .wa-service-archive-control { grid-column: 2; grid-row: 1; max-width: 480px; }
+  .wa-settings-options .wa-service-stack :is(.wa-drive-code-row, .wa-drive-actions, .wa-service-actions, .wa-server-remote-row, .wa-drive-auto-row) {
     max-width: 480px;
   }
   .wa-settings-options .wa-data-service .wa-data-actions { max-width: 480px; margin-inline-start: 280px; }

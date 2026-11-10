@@ -23,32 +23,56 @@ async function exerciseSearchSettings(extension: ExtensionHarness, page: Page, t
     .getByRole("button", { name: "模型", exact: true })
     .click();
   const group = page.getByRole("group", { name: "联网搜索" });
-  await group.getByRole("radio", { name: "AnySearch" }).check();
-  const choices = group.locator(".wa-settings-shell-density");
+  await group
+    .getByRole("radiogroup", { name: "搜索服务" })
+    .locator("label")
+    .filter({ hasText: "AnySearch" })
+    .click();
+  const choices = group.locator(".wa-search-protocol[role='radiogroup']");
   const endpoint = group.getByText("默认 https://api.anysearch.com/v1/search");
   const secret = group.locator(".wa-secret-textarea");
   const actions = group.locator(".wa-provider-actions");
   const testButton = group.getByRole("button", { name: "测试搜索" });
-  const hint = group.getByText("任选一种。AnySearch 可填多个 Key", { exact: false });
+  const description = group.locator(".wa-search-description");
+  const keyFeedback = group.locator(".wa-search-key-feedback");
   const boxes = await Promise.all(
-    [choices, endpoint, secret, actions, testButton, hint].map((locator) => locator.boundingBox()),
+    [choices, endpoint, secret, keyFeedback, actions, testButton, description].map((locator) =>
+      locator.boundingBox(),
+    ),
   );
   if (boxes.some((box) => box === null)) throw new Error("Search controls are missing");
-  const [choicesBox, endpointBox, secretBox, actionsBox, buttonBox, hintBox] = boxes;
-  if (!choicesBox || !endpointBox || !secretBox || !actionsBox || !buttonBox || !hintBox)
+  const [choicesBox, endpointBox, secretBox, feedbackBox, actionsBox, buttonBox, descriptionBox] = boxes;
+  if (
+    !choicesBox ||
+    !endpointBox ||
+    !secretBox ||
+    !feedbackBox ||
+    !actionsBox ||
+    !buttonBox ||
+    !descriptionBox
+  )
     throw new Error("Search controls are missing");
   expect(endpointBox.y).toBeGreaterThanOrEqual(choicesBox.y + choicesBox.height - 1);
   expect(secretBox.y).toBeGreaterThanOrEqual(endpointBox.y + endpointBox.height - 1);
-  expect(buttonBox.y).toBeGreaterThanOrEqual(secretBox.y + secretBox.height - 1);
-  expect(hintBox.y).toBeGreaterThanOrEqual(buttonBox.y + buttonBox.height - 1);
+  expect(feedbackBox.y).toBeGreaterThanOrEqual(secretBox.y + secretBox.height - 1);
+  expect(buttonBox.y).toBeGreaterThanOrEqual(feedbackBox.y + feedbackBox.height - 1);
   expect(Math.abs(buttonBox.x - actionsBox.x)).toBeLessThanOrEqual(1);
   expect(Math.abs(buttonBox.x - secretBox.x)).toBeLessThanOrEqual(1);
+  if ((page.viewportSize()?.width ?? 0) >= 1200) {
+    expect(descriptionBox.x + descriptionBox.width).toBeLessThanOrEqual(choicesBox.x);
+  } else {
+    expect(descriptionBox.y + descriptionBox.height).toBeLessThanOrEqual(choicesBox.y);
+  }
   expect(buttonBox.width).toBeGreaterThanOrEqual(60);
   expect(buttonBox.width).toBeLessThan(actionsBox.width);
   expect(buttonBox.height).toBeGreaterThanOrEqual(32);
   await group.screenshot({ path: testInfo.outputPath("search-options.png") });
   for (const provider of ["Tavily", "Brave", "AnySearch", "SearXNG"] as const) {
-    await group.getByRole("radio", { name: provider }).check();
+    const option = group
+      .getByRole("radiogroup", { name: "搜索服务" })
+      .locator("label")
+      .filter({ hasText: provider });
+    await option.click();
     await expect(group.getByRole("radio", { name: provider })).toBeChecked();
     await expect
       .poll(async () => {

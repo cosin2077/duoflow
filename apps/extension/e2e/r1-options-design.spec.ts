@@ -196,7 +196,13 @@ test("matches R1 Options rows and captures every category at both widths and the
         ? selectors.flatMap((selector) => {
             const element = root.querySelector<HTMLElement>(selector);
             if (!element || element.getBoundingClientRect().width === 0) return [];
-            return [element.getBoundingClientRect().left - profileControl.left];
+            return [{
+              selector,
+              viewport: innerWidth,
+              targetLeft: element.getBoundingClientRect().left,
+              controlLeft: profileControl.left,
+              offset: element.getBoundingClientRect().left - profileControl.left,
+            }];
           })
         : [];
       return {
@@ -221,8 +227,8 @@ test("matches R1 Options rows and captures every category at both widths and the
         expect(row.offset, JSON.stringify(row)).toBeGreaterThanOrEqual(10);
     }
     expect(serviceGeometry.serviceControlOffsets).toHaveLength(6);
-    for (const offset of serviceGeometry.serviceControlOffsets)
-      expect(Math.abs(offset)).toBeLessThanOrEqual(1);
+    for (const geometry of serviceGeometry.serviceControlOffsets)
+      expect(Math.abs(geometry.offset), JSON.stringify(geometry)).toBeLessThanOrEqual(1);
 
     for (const colorScheme of ["light", "dark"] as const) {
       await page.emulateMedia({ colorScheme });
