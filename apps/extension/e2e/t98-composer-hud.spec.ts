@@ -42,6 +42,32 @@ async function verifyTransparentPixels(page: Page, name: string) {
         ),
     )
     .toBe(true);
+  // A resize updates the HUD's viewport state and its measured dimensions through React and
+  // ResizeObserver. Wait for the actual layout signature to settle before comparing paint.
+  let previousLayout = "";
+  let stableLayoutReads = 0;
+  await expect
+    .poll(async () => {
+      const layout = await page.locator(".mini-answer").evaluate((answer) => {
+        const root = answer.getRootNode() as ShadowRoot;
+        const composer = root.querySelector(".mini-composer");
+        if (!composer) throw new Error("Mini composer missing");
+        const rect = (element: Element) => {
+          const value = element.getBoundingClientRect();
+          return [value.x, value.y, value.width, value.height];
+        };
+        return JSON.stringify({
+          answer: rect(answer),
+          composer: rect(composer),
+          bubbles: [...answer.querySelectorAll(".mini-entry, .mini-typing")].map(rect),
+          scroll: [answer.scrollTop, answer.scrollHeight, answer.clientHeight],
+        });
+      });
+      stableLayoutReads = layout === previousLayout ? stableLayoutReads + 1 : 0;
+      previousLayout = layout;
+      return stableLayoutReads >= 2;
+    })
+    .toBe(true);
   const geometry = await page.locator(".mini-answer").evaluate((answer) => {
     const root = answer.getRootNode() as ShadowRoot;
     const rect = (e: Element) =>

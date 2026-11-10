@@ -137,7 +137,18 @@ test("keeps page composer touch targets at 44px at 390px without losing the runn
   await composer.locator("textarea").press("Enter");
   await expect(page.getByText("TOUCH_PERMISSION_RUNNING", { exact: true })).toBeVisible();
   await expect(composer.getByRole("button", { name: "会话运行权限：跟随全局设置" })).toBeDisabled();
-  const stop = await composer.locator(".wa-composer-stop").boundingBox();
+  const stopButton = composer.locator(".wa-composer-stop");
+  await expect
+    .poll(() =>
+      stopButton.evaluate((element) =>
+        element
+          .getAnimations()
+          .filter((animation) => animation.effect?.getComputedTiming().endTime !== Infinity)
+          .every((animation) => animation.playState === "finished"),
+      ),
+    )
+    .toBe(true);
+  const stop = await stopButton.boundingBox();
   expect(Math.abs((stop?.width ?? 0) - 44)).toBeLessThanOrEqual(1);
   expect(Math.abs((stop?.height ?? 0) - 44)).toBeLessThanOrEqual(1);
 });
