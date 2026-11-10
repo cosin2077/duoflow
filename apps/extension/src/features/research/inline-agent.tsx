@@ -723,7 +723,7 @@ export function InlineAgentCard({
               }}
             />
           </div>
-          <label className="wa-icon-button wa-inline-attach-action" title="添加 Inline 附件">
+          <label className="wa-icon-button wa-inline-attach-action" data-tip="添加 Inline 附件">
             <Paperclip aria-hidden="true" size={15} />
             <input
               ref={fileInputRef}

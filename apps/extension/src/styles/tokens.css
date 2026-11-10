@@ -154,7 +154,7 @@
   -webkit-font-smoothing: antialiased;
 }
 .wa-overlay-root {
-  position: relative;
+  position: static;
   z-index: var(--wa-z-max);
 }
 .wa-root button,
@@ -944,9 +944,6 @@
 .wa-root .wa-message-content-toggle.is-expanded:hover {
   color: var(--wa-ink);
   background: var(--wa-fill);
-}
-.wa-root .wa-message-content-toggle:active {
-  translate: 0 1px;
 }
 .wa-message-content-lines {
   flex: none;
@@ -1942,18 +1939,18 @@
     display: none;
   }
 }
-.wa-chat-shell .wa-chat-composer-slot,
-.wa-chat-shell .wa-message-list,
-.wa-chat-shell > .wa-activity-bar,
-.wa-chat-shell > .wa-conversation-progress {
+.wa-chat-shell:not(.is-sidepanel) .wa-chat-composer-slot,
+.wa-chat-shell:not(.is-sidepanel) .wa-message-list,
+.wa-chat-shell:not(.is-sidepanel) > .wa-activity-bar,
+.wa-chat-shell:not(.is-sidepanel) > .wa-conversation-progress {
   width: min(calc(100% - 48px), var(--wa-reading-width));
   max-width: none;
   margin-inline: auto;
 }
-.wa-chat-shell .wa-message-list {
+.wa-chat-shell:not(.is-sidepanel) .wa-message-list {
   padding-inline: 0;
 }
-.wa-chat-shell .wa-chat-composer-slot {
+.wa-chat-shell:not(.is-sidepanel) .wa-chat-composer-slot {
   padding: 4px 0 14px;
 }
 .wa-chat-shell:not(.is-sidepanel) .wa-message-scroll:has(.wa-conversation-empty-state) {
@@ -1971,10 +1968,10 @@
 }
 /* Below 400px use the narrow gutter; 400px retains the §8 368px acceptance width. */
 @container (max-width: 399px) {
-  .wa-chat-shell .wa-chat-composer-slot,
-  .wa-chat-shell .wa-message-list,
-  .wa-chat-shell > .wa-activity-bar,
-  .wa-chat-shell > .wa-conversation-progress {
+  .wa-chat-shell:not(.is-sidepanel) .wa-chat-composer-slot,
+  .wa-chat-shell:not(.is-sidepanel) .wa-message-list,
+  .wa-chat-shell:not(.is-sidepanel) > .wa-activity-bar,
+  .wa-chat-shell:not(.is-sidepanel) > .wa-conversation-progress {
     width: calc(100% - 48px);
   }
 }
@@ -6438,13 +6435,16 @@ button.is-copied {
 }
 /* Instant hover labels for icon-only page toolbars (native title tooltips are slow). */
 button[data-tip],
-label[data-tip] {
+label[data-tip],
+summary[data-tip] {
   position: relative;
 }
 button[data-tip]:hover::after,
 button[data-tip]:focus-visible::after,
 label[data-tip]:hover::after,
-label[data-tip]:focus-visible::after {
+label[data-tip]:focus-visible::after,
+summary[data-tip]:hover::after,
+summary[data-tip]:focus-visible::after {
   position: absolute;
   top: calc(100% + 4px);
   left: 50%;

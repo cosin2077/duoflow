@@ -265,6 +265,40 @@ test("keeps Markdown Lightbox focus and overlay ownership inside the page Shadow
   await expect.poll(() => extension.page.evaluate(() => document.body.style.overflow)).toBe("");
 });
 
+test("centers the starter-template dialog over the full page viewport", async ({
+  extension,
+  providerServer,
+}) => {
+  await extension.configureProvider(providerServer.primaryUrl);
+  await extension.page.goto(`${providerServer.primaryUrl}/basic`);
+  await extension.page.getByRole("button", { name: "打开 Web Assist" }).click();
+  await expect(extension.page.getByRole("heading", { name: "新对话" })).toBeVisible();
+  await extension.page.getByRole("button", { name: "管理首屏预设模板" }).click();
+
+  const dialog = extension.page.getByRole("dialog", { name: "首屏预设模板" });
+  await expect(dialog).toBeVisible();
+  const geometry = await dialog.evaluate((element) => {
+    const backdrop = element.parentElement;
+    if (!backdrop) throw new Error("Starter template backdrop is missing");
+    const backdropRect = backdrop.getBoundingClientRect();
+    const dialogRect = element.getBoundingClientRect();
+    return {
+      viewportHeight: window.innerHeight,
+      backdropTop: backdropRect.top,
+      backdropHeight: backdropRect.height,
+      dialogTop: dialogRect.top,
+      dialogHeight: dialogRect.height,
+    };
+  });
+  expect(Math.abs(geometry.backdropTop)).toBeLessThanOrEqual(1);
+  expect(Math.abs(geometry.backdropHeight - geometry.viewportHeight)).toBeLessThanOrEqual(1);
+  expect(
+    Math.abs(geometry.dialogTop + geometry.dialogHeight / 2 - geometry.viewportHeight / 2),
+  ).toBeLessThanOrEqual(1);
+  await dialog.getByRole("button", { name: "取消" }).click();
+  await expect(dialog).toHaveCount(0);
+});
+
 test("skips CSS-collapsed controls when wrapping a page Dialog", async ({ extension }) => {
   await extension.page.getByRole("button", { name: "打开 Web Assist" }).click();
   await extension.page.getByRole("button", { name: "工作台" }).click();

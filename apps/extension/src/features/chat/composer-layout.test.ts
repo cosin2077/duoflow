@@ -265,8 +265,9 @@ describe("sidepanel running composer controls (source CSS, real Chromium)", () =
       for (const name of ["queue", "stop", "send"] as const) {
         expect(empty[name]).not.toBeNull();
         expect(draft[name]).not.toBeNull();
-        expect(draft[name]?.left).toBeCloseTo(empty[name]?.left ?? Number.NaN, 0);
-        expect(draft[name]?.right).toBeCloseTo(empty[name]?.right ?? Number.NaN, 0);
+        const message = `${name}: empty=${JSON.stringify(empty[name])}, draft=${JSON.stringify(draft[name])}`;
+        expect(draft[name]?.left, message).toBeCloseTo(empty[name]?.left ?? Number.NaN, 0);
+        expect(draft[name]?.right, message).toBeCloseTo(empty[name]?.right ?? Number.NaN, 0);
       }
     } finally {
       await page.close();
@@ -299,8 +300,9 @@ describe("sidepanel running composer controls (source CSS, real Chromium)", () =
         const current = await controls(state);
         for (const name of ["queue", "stop", "send"] as const) {
           expect(current[name]).not.toBeNull();
-          expect(current[name]?.left).toBeCloseTo(running[name]?.left ?? Number.NaN, 0);
-          expect(current[name]?.right).toBeCloseTo(running[name]?.right ?? Number.NaN, 0);
+          const message = `${state} ${name}: running=${JSON.stringify(running[name])}, current=${JSON.stringify(current[name])}`;
+          expect(current[name]?.left, message).toBeCloseTo(running[name]?.left ?? Number.NaN, 0);
+          expect(current[name]?.right, message).toBeCloseTo(running[name]?.right ?? Number.NaN, 0);
         }
       }
     } finally {
@@ -377,7 +379,7 @@ describe("in-page panel composer labels (tokens.css only, real Chromium)", () =>
                 <button class="wa-deep-research-toggle"><svg width="15" height="15"></svg><span class="wa-r9-tool-label">深度调研</span></button>
               </fieldset>
               <div class="wa-composer-permission"><div class="wa-permission-control">
-                <button class="wa-more-button"><svg width="16" height="16"></svg><span class="wa-r9-permission-label">随全局设置</span></button>
+              <button class="wa-more-button"><svg width="16" height="16"></svg><span class="wa-r9-permission-label">跟随全局设置</span></button>
               </div></div>
               <div class="wa-composer-toolbar-spacer" aria-hidden="true"></div>
               <button class="wa-send-button"><svg width="16" height="16"></svg></button>
