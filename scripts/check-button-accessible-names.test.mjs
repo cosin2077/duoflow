@@ -43,8 +43,10 @@ test("WP8-B accessibility: all production buttons have an accessible name", () =
     // The in-flight TranslationCard now exposes its named “取消翻译/释义” action (+1).
     // Wide page headers render dock/settings directly; narrow headers retain menu branches (+2).
     // The Options and SettingsShell density controls were removed from the UI (-4).
-    365,
-    "Expected exactly 365 buttons across src and entrypoints",
+    // The starter-template dialog adds a close action, separate drag/edit controls,
+    // and a distinct editor completion action (+5).
+    370,
+    "Expected exactly 370 buttons across src and entrypoints",
   );
 });
 
