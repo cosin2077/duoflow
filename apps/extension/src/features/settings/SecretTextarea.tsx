@@ -4,15 +4,18 @@ import { type TextareaHTMLAttributes, useState } from "react";
 export function SecretTextarea({
   label,
   className,
+  value,
   ...props
 }: TextareaHTMLAttributes<HTMLTextAreaElement> & { label: string }) {
   const [visible, setVisible] = useState(false);
+  const hasValue = typeof value === "string" && value.length > 0;
   return (
     <span className="wa-secret-textarea">
       <textarea
         {...props}
+        value={value}
         aria-label={label}
-        className={`${className ?? ""}${visible ? "" : " wa-secret-textarea-masked"}`.trim()}
+        className={`${className ?? ""}${hasValue && !visible ? " wa-secret-textarea-masked" : ""}`.trim()}
       />
       <button
         type="button"

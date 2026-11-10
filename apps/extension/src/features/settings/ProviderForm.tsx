@@ -57,7 +57,10 @@ function providerFormValues(profile?: ProviderProfile): ProviderFormValues {
     maxOutputTokens: profile?.maxOutputTokens ?? DEFAULT_MAX_OUTPUT_TOKENS,
     maxTurns: profile?.maxTurns ?? 2_000,
     apiKey: "",
-    customHeaders: JSON.stringify(profile?.customHeaders ?? {}, null, 2),
+    customHeaders:
+      profile?.customHeaders && Object.keys(profile.customHeaders).length > 0
+        ? JSON.stringify(profile.customHeaders, null, 2)
+        : "",
   };
 }
 
@@ -543,21 +546,24 @@ export function ProviderForm({
     );
     updatePendingSiteDraft(key, false);
   };
-  const siteToggle = (key: ProviderSiteOverrideKey, label: string, shifted = false) => (
-    <SiteOverrideButton
-      active={siteOverride !== undefined && Object.hasOwn(siteOverride, key)}
-      disabled={!siteKey || !profile || !onSiteOverrideChange}
-      label={label}
-      scopeKey={key}
-      shifted={shifted}
-      onActivationStart={cancelAutoSave}
-      onActivationCancel={() => {
-        updatePendingSiteDraft(key, false);
-        scheduleAutoSave();
-      }}
-      onClick={() => toggleSiteOverride(key)}
-    />
-  );
+  const siteToggle = (key: ProviderSiteOverrideKey, label: string, shifted = false) => {
+    if (!sidepanel && (!siteKey || !profile || !onSiteOverrideChange)) return null;
+    return (
+      <SiteOverrideButton
+        active={siteOverride !== undefined && Object.hasOwn(siteOverride, key)}
+        disabled={!siteKey || !profile || !onSiteOverrideChange}
+        label={label}
+        scopeKey={key}
+        shifted={shifted}
+        onActivationStart={cancelAutoSave}
+        onActivationCancel={() => {
+          updatePendingSiteDraft(key, false);
+          scheduleAutoSave();
+        }}
+        onClick={() => toggleSiteOverride(key)}
+      />
+    );
+  };
 
   const advancedFields = (
     <>
@@ -1134,6 +1140,7 @@ export function ProviderForm({
                   aria-invalid={Boolean(errors.customHeaders)}
                   rows={4}
                   spellCheck={false}
+                  placeholder={'{\n  "X-Org-Id": "org_…",\n  "X-Trace-Source": "web-assist"\n}'}
                   data-provider-field="true"
                   data-provider-site-key="customHeaders"
                   data-site-draft-pending={
@@ -1148,26 +1155,32 @@ export function ProviderForm({
         </>
       ) : (
         <>
-          <fieldset className="wa-settings-shell-density" aria-label="Provider 协议">
-            <legend>Provider 协议</legend>
+          <fieldset className="wa-field wa-provider-protocol" aria-label="Provider 协议">
+            <legend className="wa-field-label">Provider 协议</legend>
             <small>模型服务使用的接口类型；不确定时选 OpenAI-compatible。</small>
-            {(
-              [
-                ["openai-compatible", "OpenAI-compatible"],
-                ["anthropic", "Anthropic"],
-                ["gemini", "Gemini"],
-              ] as const
-            ).map(([value, label]) => (
-              <label key={value}>
-                <input
-                  type="radio"
-                  data-provider-field="true"
-                  value={value}
-                  {...register("kind")}
-                />
-                {label}
-              </label>
-            ))}
+            <div
+              className="wa-provider-protocol-options"
+              role="radiogroup"
+              aria-label="Provider 协议选项"
+            >
+              {(
+                [
+                  ["openai-compatible", "OpenAI-compatible"],
+                  ["anthropic", "Anthropic"],
+                  ["gemini", "Gemini"],
+                ] as const
+              ).map(([value, label]) => (
+                <label key={value}>
+                  <input
+                    type="radio"
+                    data-provider-field="true"
+                    value={value}
+                    {...register("kind")}
+                  />
+                  <span>{label}</span>
+                </label>
+              ))}
+            </div>
           </fieldset>
           <div className="wa-form-grid">
             <div className="wa-field wa-span-two">
@@ -1261,7 +1274,9 @@ export function ProviderForm({
                 >
                   {testStatus.summary}
                 </output>
-              ) : null}
+              ) : (
+                <span className="wa-provider-test-result">尚未测试</span>
+              )}
             </div>
             {testStatus?.kind === "error" ? (
               <details className="wa-provider-test-details">
@@ -1285,7 +1300,7 @@ export function ProviderForm({
                   data-site-draft-pending={
                     pendingSiteDraftKeys.includes("customHeaders") ? "1" : undefined
                   }
-                  placeholder={'{"x-api-version":"2024-01-01"}'}
+                  placeholder={'{\n  "X-Org-Id": "org_…",\n  "X-Trace-Source": "web-assist"\n}'}
                   {...register("customHeaders")}
                 />
                 {siteToggle("customHeaders", "LLM 自定义 Headers")}

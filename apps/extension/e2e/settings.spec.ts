@@ -210,6 +210,7 @@ test("keeps the complete settings flow aligned at options widths", async ({
             sectionRadius: section ? getComputedStyle(section).borderRadius : "",
             statusTops: statusItems.map((item) => Math.round(item.getBoundingClientRect().top)),
             labelRight: providerLabel?.getBoundingClientRect().right ?? 0,
+            labelLeft: providerLabel?.getBoundingClientRect().left ?? 0,
             controlLeft: providerControl?.getBoundingClientRect().left ?? 0,
             extensionNavigationDisplay: extensionNavigation
               ? getComputedStyle(extensionNavigation).display
@@ -232,13 +233,16 @@ test("keeps the complete settings flow aligned at options widths", async ({
         expect(geometry.navRight).toBeLessThan(geometry.contentLeft);
         expect(geometry.bodyOverflowY).toBe("visible");
         expect(geometry.pageBackground).toBe("rgb(247, 248, 252)");
-        expect(geometry.sectionBackground).toBe("rgb(253, 253, 255)");
-        expect(geometry.sectionRadius).toBe("16px");
+        expect(geometry.sectionBackground).toBe("rgba(0, 0, 0, 0)");
+        expect(geometry.sectionRadius).toBe("0px");
         expect(geometry.flowHeight).toBeGreaterThan(0);
         expect(geometry.maxSectionGap).toBeLessThanOrEqual(48);
         if (name === "概览") expect(new Set(geometry.statusTops).size).toBe(1);
-        if (name === "模型")
-          expect(geometry.controlLeft).toBeGreaterThanOrEqual(geometry.labelRight);
+        if (name === "模型") {
+          if (width >= 1200)
+            expect(geometry.controlLeft).toBeGreaterThanOrEqual(geometry.labelRight);
+          else expect(geometry.controlLeft).toBeCloseTo(geometry.labelLeft, 0);
+        }
         if (name === "自定义扩展") {
           expect(geometry.extensionNavigationDisplay).toBe("grid");
           expect(new Set(geometry.extensionNavigationColors).size).toBeGreaterThan(1);
