@@ -1,8 +1,4 @@
-import { mkdir } from "node:fs/promises";
-import { resolve } from "node:path";
 import { expect, test } from "./fixtures/extension";
-
-const reviewRoot = "/root/worktrees/t98-shots/fix-t98-panel-layout";
 
 async function expectNoDuplicateInstantTooltips(page: import("@playwright/test").Page) {
   const duplicates = await page.evaluate(() => {
@@ -31,8 +27,7 @@ async function expectNoDuplicateInstantTooltips(page: import("@playwright/test")
 }
 
 async function capture(page: import("@playwright/test").Page, name: string): Promise<void> {
-  await mkdir(reviewRoot, { recursive: true });
-  await page.screenshot({ path: resolve(reviewRoot, name), fullPage: false });
+  await page.screenshot({ path: test.info().outputPath(name), fullPage: false });
 }
 
 async function expectDocumentSurface(

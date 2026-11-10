@@ -166,6 +166,7 @@ function installTooltipPlacement(root: HTMLElement | ShadowRoot): void {
     const view = target.ownerDocument.defaultView;
     if (!view) return;
     const rect = target.getBoundingClientRect();
+    // Instant tooltip line-height plus its 4px gap; flip before either reaches the viewport edge.
     if (rect.bottom + 28 > view.innerHeight) target.dataset.tipPlacement = "top";
     else delete target.dataset.tipPlacement;
   };
