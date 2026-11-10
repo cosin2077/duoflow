@@ -42,6 +42,7 @@ export function ActionMenu({
   tooltip = true,
   disabled = false,
   disabledDescription,
+  nestSecondary = false,
 }: {
   label: string;
   children: ReactNode;
@@ -49,6 +50,7 @@ export function ActionMenu({
   tooltip?: boolean;
   disabled?: boolean;
   disabledDescription?: string | undefined;
+  nestSecondary?: boolean;
 }) {
   const id = useId();
   const uiRoot = useUiRoot();
@@ -81,11 +83,12 @@ export function ActionMenu({
     if (disabled) setOpen(false);
   }, [disabled]);
   const buttons = Children.toArray(children).filter(isValidElement) as ActionButton[];
-  const sidePanelMenu = label === "更多对话操作";
+  const sidePanelMenu = nestSecondary;
   const isSecondary = (button: ActionButton) =>
     button.props.className?.includes("wa-r9-secondary-action") ||
     button.props["aria-label"] === "在页面输入";
-  const hasSecondary = sidePanelMenu && buttons.some(isSecondary);
+  const hasSecondary =
+    sidePanelMenu && buttons.some(isSecondary) && buttons.some((b) => !isSecondary(b));
   const close = (restore = false) => {
     setOpen(false);
     setMoreOpen(false);
@@ -185,7 +188,7 @@ export function ActionMenu({
             <div
               ref={menu}
               id={id}
-              className={`wa-action-popover${sidePanelMenu ? " wa-sidepanel-more" : ""}${keyboard ? "" : " wa-pointer-focus"}`}
+              className={`wa-action-popover${hasSecondary ? " wa-sidepanel-more" : ""}${keyboard ? "" : " wa-pointer-focus"}`}
               data-action-menu
               role="menu"
               aria-label={label}

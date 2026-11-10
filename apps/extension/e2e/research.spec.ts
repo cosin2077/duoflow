@@ -428,6 +428,11 @@ test("translates a selection inline, restores its marker, and promotes the resul
   expect(moved?.x).toBeGreaterThan(initial.x);
 
   const resize = translation.getByRole("button", { name: "调整翻译卡片大小" });
+  await expect(resize).toHaveCSS("position", "absolute");
+  expect(await resize.getAttribute("data-tip")).toBeNull();
+  expect(
+    await resize.evaluate((button) => getComputedStyle(button, "::after").content),
+  ).not.toContain("拖动调整大小");
   const resizeBounds = await resize.boundingBox();
   if (!resizeBounds || !moved) throw new Error("Translation resize handle is missing");
   await extension.page.mouse.move(resizeBounds.x + 4, resizeBounds.y + 4);
@@ -494,6 +499,12 @@ test("renders the Inline Agent card with the reference interaction model", async
   await extension.page.getByRole("button", { name: "问 Agent" }).click();
   const inline = extension.page.getByRole("dialog", { name: "Inline Agent" });
   await expect(inline).toBeVisible();
+  const resize = inline.locator(".wa-inline-resize");
+  await expect(resize).toHaveCSS("position", "absolute");
+  expect(await resize.getAttribute("data-tip")).toBeNull();
+  expect(
+    await resize.evaluate((button) => getComputedStyle(button, "::after").content),
+  ).not.toContain("拖动调整大小");
   await expect(inline.getByRole("heading", { name: "选区对话，不是当前主会话" })).toBeVisible();
   await expect(inline.getByRole("button", { name: "发送 Inline 问题" })).toBeDisabled();
   await extension.page.screenshot({ path: testInfo.outputPath("inline-agent-card.png") });
@@ -627,7 +638,29 @@ test("restores attachment references and provides safe preview and download", as
     );
   await expect(extension.page.getByRole("button", { name: "预览附件 1" })).toBeVisible();
   await extension.page.getByRole("button", { name: "预览附件 1" }).click();
-  await expect(extension.page.getByRole("dialog", { name: "预览 evidence.txt" })).toBeVisible();
+  const artifactDialog = extension.page.getByRole("dialog", { name: "预览 evidence.txt" });
+  await expect(artifactDialog).toBeVisible();
+  const artifactGeometry = await artifactDialog.evaluate((dialog) => {
+    const rect = dialog.getBoundingClientRect();
+    const panel = dialog.ownerDocument.querySelector<HTMLElement>(".wa-page-panel");
+    const panelStyle = panel ? getComputedStyle(panel) : null;
+    const style = getComputedStyle(dialog);
+    const hit = document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2);
+    const root = dialog.getRootNode();
+    return {
+      position: style.position,
+      zIndex: Number.parseInt(style.zIndex, 10),
+      panelZIndex: Number.parseInt(panelStyle?.zIndex ?? "0", 10),
+      insideViewport:
+        rect.left >= 0 && rect.top >= 0 && rect.right <= innerWidth && rect.bottom <= innerHeight,
+      hitDialog:
+        hit === dialog || dialog.contains(hit) || (root instanceof ShadowRoot && hit === root.host),
+    };
+  });
+  expect(artifactGeometry.position).toBe("fixed");
+  expect(artifactGeometry.zIndex).toBeGreaterThan(artifactGeometry.panelZIndex);
+  expect(artifactGeometry.insideViewport).toBe(true);
+  expect(artifactGeometry.hitDialog).toBe(true);
   await expect(extension.page.getByText("e2e attachment body")).toBeVisible();
   await extension.page.getByRole("button", { name: "关闭产物预览" }).click();
 

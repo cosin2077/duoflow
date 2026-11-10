@@ -682,7 +682,7 @@ export function ChatShell({
           <WebAssistIcon name="settings" aria-hidden="true" />
         </button>
       ) : null}
-      <ActionMenu label="更多对话操作">
+      <ActionMenu label="更多对话操作" nestSecondary={sidepanel}>
         {sidepanel ? (
           <SidePanelButton
             type="button"
@@ -909,7 +909,6 @@ export function ChatShell({
           type="button"
           className="wa-sheet-handle"
           aria-label="拖动调整面板高度"
-          data-tip="上滑展开，下滑关闭"
           onPointerDown={onSheetDrag}
         />
       ) : null}
@@ -938,6 +937,7 @@ export function ChatShell({
               <button
                 type="button"
                 aria-label="会话标题：打开历史与重命名"
+                data-tip="打开历史"
                 onClick={(event) => openSidePanelHistory(event.currentTarget)}
               >
                 {displayTitle}

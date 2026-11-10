@@ -152,6 +152,35 @@ test("keeps the injected agent within a narrow viewport", async ({ extension }, 
   expect(bounds).not.toBeNull();
   expect(bounds?.x).toBe(0);
   expect(bounds?.width).toBe(360);
+  const sheetHandle = extension.page.locator(".wa-sheet-handle");
+  await expect(sheetHandle).toHaveCSS("position", "absolute");
+  await expect(sheetHandle).not.toHaveAttribute("data-tip");
+  const sheetHitGeometry = await extension.page
+    .getByRole("button", { name: "更多对话操作" })
+    .evaluate((button) => {
+      const root = button.getRootNode();
+      const buttonRect = button.getBoundingClientRect();
+      if (!(root instanceof ShadowRoot)) return null;
+      const handle = root.querySelector<HTMLElement>(".wa-sheet-handle");
+      if (!handle) return null;
+      const handleRect = handle.getBoundingClientRect();
+      const hit = root.elementFromPoint(
+        buttonRect.left + buttonRect.width / 2,
+        buttonRect.top + buttonRect.height / 2,
+      );
+      return {
+        handleOverlapsButton:
+          handleRect.left < buttonRect.right &&
+          handleRect.right > buttonRect.left &&
+          handleRect.top < buttonRect.bottom &&
+          handleRect.bottom > buttonRect.top,
+        hitButton: hit === button || button.contains(hit),
+      };
+    });
+  expect(sheetHitGeometry).toEqual({ handleOverlapsButton: false, hitButton: true });
+  await extension.page.getByRole("button", { name: "更多对话操作" }).click();
+  await expect(extension.page.getByRole("menu", { name: "更多对话操作" })).toBeVisible();
+  await extension.page.keyboard.press("Escape");
   await expect
     .poll(() => extension.page.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
     .toBe(true);
@@ -235,6 +264,20 @@ test("keeps Markdown Lightbox focus and overlay ownership inside the page Shadow
 
   const lightbox = extension.page.getByRole("dialog", { name: "截图放大预览" });
   await expect(lightbox).toBeVisible();
+  const lightboxCloseGeometry = await lightbox
+    .getByRole("button", { name: "关闭截图" })
+    .evaluate((button) => {
+      const style = getComputedStyle(button);
+      const rect = button.getBoundingClientRect();
+      return {
+        position: style.position,
+        right: window.innerWidth - rect.right,
+        top: rect.top,
+      };
+    });
+  expect(lightboxCloseGeometry.position).toBe("fixed");
+  expect(lightboxCloseGeometry.right).toBeGreaterThanOrEqual(0);
+  expect(lightboxCloseGeometry.top).toBeGreaterThanOrEqual(0);
   await expect
     .poll(() =>
       extension.page.evaluate(() => {
@@ -268,7 +311,7 @@ test("keeps Markdown Lightbox focus and overlay ownership inside the page Shadow
 test("centers the starter-template dialog over the full page viewport", async ({
   extension,
   providerServer,
-}) => {
+}, testInfo) => {
   await extension.configureProvider(providerServer.primaryUrl);
   await extension.page.goto(`${providerServer.primaryUrl}/basic`);
   await extension.page.getByRole("button", { name: "打开 Web Assist" }).click();
@@ -286,17 +329,110 @@ test("centers the starter-template dialog over the full page viewport", async ({
       viewportHeight: window.innerHeight,
       backdropTop: backdropRect.top,
       backdropHeight: backdropRect.height,
+      backdropPosition: getComputedStyle(backdrop).position,
+      backdropZIndex: Number.parseInt(getComputedStyle(backdrop).zIndex, 10),
       dialogTop: dialogRect.top,
       dialogHeight: dialogRect.height,
     };
   });
   expect(Math.abs(geometry.backdropTop)).toBeLessThanOrEqual(1);
   expect(Math.abs(geometry.backdropHeight - geometry.viewportHeight)).toBeLessThanOrEqual(1);
+  expect(geometry.backdropPosition).toBe("fixed");
+  expect(geometry.backdropZIndex).toBeGreaterThan(2_147_483_642);
   expect(
     Math.abs(geometry.dialogTop + geometry.dialogHeight / 2 - geometry.viewportHeight / 2),
   ).toBeLessThanOrEqual(1);
-  await dialog.getByRole("button", { name: "取消" }).click();
+  const hitTest = await dialog.evaluate((element) => {
+    const rect = element.getBoundingClientRect();
+    const hit = document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2);
+    const root = element.getRootNode();
+    return Boolean(
+      hit &&
+        (element.contains(hit) ||
+          (root instanceof ShadowRoot && hit === root.host && root.host.shadowRoot === root)),
+    );
+  });
+  expect(hitTest).toBe(true);
+  await extension.page.screenshot({ path: testInfo.outputPath("starter-dialog-light.png") });
+  const footer = dialog.locator(".wa-starter-dialog-footer");
+  const wideFooter = await footer.evaluate((element) => {
+    const secondary = element.querySelector<HTMLElement>(".wa-starter-secondary-actions");
+    const primary = element.querySelector<HTMLElement>(".wa-starter-primary-actions");
+    if (!secondary || !primary) return null;
+    const secondaryBox = secondary.getBoundingClientRect();
+    const primaryBox = primary.getBoundingClientRect();
+    return {
+      sameRow: Math.abs(secondaryBox.top - primaryBox.top) <= 1,
+      ordered: secondaryBox.right <= primaryBox.left,
+    };
+  });
+  expect(wideFooter).toEqual({ sameRow: true, ordered: true });
+  await extension.page.emulateMedia({ colorScheme: "dark" });
+  await extension.page.screenshot({ path: testInfo.outputPath("starter-dialog-dark.png") });
+  await extension.page.emulateMedia({ colorScheme: "light" });
+  await extension.page.setViewportSize({ width: 320, height: 860 });
+  const narrowFooter = await footer.evaluate((element) => {
+    const dialogElement = element.closest<HTMLElement>(".wa-starter-dialog");
+    const buttons = [...element.querySelectorAll<HTMLElement>("button")];
+    const footerBox = element.getBoundingClientRect();
+    const dialogBox = dialogElement?.getBoundingClientRect();
+    return {
+      fits: element.scrollWidth <= element.clientWidth,
+      insideDialog: Boolean(
+        dialogBox &&
+          footerBox.left >= dialogBox.left &&
+          footerBox.right <= dialogBox.right &&
+          buttons.every((button) => {
+            const rect = button.getBoundingClientRect();
+            return rect.left >= footerBox.left && rect.right <= footerBox.right;
+          }),
+      ),
+      secondaryTop: element
+        .querySelector<HTMLElement>(".wa-starter-secondary-actions")
+        ?.getBoundingClientRect().top,
+      primaryTop: element
+        .querySelector<HTMLElement>(".wa-starter-primary-actions")
+        ?.getBoundingClientRect().top,
+    };
+  });
+  expect(narrowFooter.fits).toBe(true);
+  expect(narrowFooter.insideDialog).toBe(true);
+  expect(narrowFooter.secondaryTop).toBeDefined();
+  expect(narrowFooter.primaryTop).toBeDefined();
+  expect(narrowFooter.primaryTop).toBeGreaterThanOrEqual(narrowFooter.secondaryTop ?? 0);
+  await extension.page.screenshot({ path: testInfo.outputPath("starter-dialog-light-320.png") });
+  await extension.page.emulateMedia({ colorScheme: "dark" });
+  await extension.page.screenshot({ path: testInfo.outputPath("starter-dialog-dark-320.png") });
+  await extension.page.emulateMedia({ colorScheme: "light" });
+  await extension.page.setViewportSize({ width: 1280, height: 720 });
+  await dialog.locator(".wa-starter-row").first().click();
+  await dialog.getByLabel("名称").fill("中心命中回归");
+  await dialog.getByRole("button", { name: "返回模板列表" }).click();
+  await expect(dialog.getByRole("button", { name: "保存", exact: true })).toBeVisible();
+  await dialog.getByRole("button", { name: "保存", exact: true }).click();
   await expect(dialog).toHaveCount(0);
+  await expect(extension.page.getByRole("button", { name: "中心命中回归" })).toBeVisible();
+  await extension.page.reload();
+  await extension.page.getByRole("button", { name: "打开 Web Assist" }).click();
+  await expect(extension.page.getByRole("button", { name: "中心命中回归" })).toBeVisible();
+  await extension.page.getByRole("button", { name: "管理首屏预设模板" }).click();
+  const cancelDialog = extension.page.getByRole("dialog", { name: "首屏预设模板" });
+  await cancelDialog.locator('.wa-starter-row[aria-label="中心命中回归"]').click();
+  await cancelDialog.getByLabel("名称").fill("取消不应保存");
+  await cancelDialog.getByRole("button", { name: "取消", exact: true }).click();
+  await expect(cancelDialog).toHaveCount(0);
+  await expect(extension.page.getByRole("button", { name: "中心命中回归" })).toBeVisible();
+  await extension.page.getByRole("button", { name: "管理首屏预设模板" }).click();
+  await extension.page.keyboard.press("Escape");
+  await expect(extension.page.getByRole("dialog", { name: "首屏预设模板" })).toHaveCount(0);
+  const openSettings = extension.page.getByRole("button", { name: "打开设置" });
+  if (await openSettings.count()) {
+    await openSettings.click();
+  } else {
+    await extension.page.getByRole("button", { name: "更多对话操作" }).click();
+    await extension.page.getByRole("menuitem", { name: "打开设置" }).click();
+  }
+  await expect(extension.page.getByRole("dialog", { name: "页面设置" })).toBeVisible();
 });
 
 test("skips CSS-collapsed controls when wrapping a page Dialog", async ({ extension }) => {
