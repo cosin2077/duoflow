@@ -8,7 +8,12 @@ import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest
 import { RpcRouter } from "../../platform/messaging/router";
 import { WebAssistDatabase } from "../../platform/storage/database";
 import { ArtifactView } from "./ArtifactView";
-import { ArtifactPreview, ArtifactPreviewDialog, createHtmlPreviewDocument } from "./preview";
+import {
+  ArtifactPreview,
+  ArtifactPreviewDialog,
+  createHtmlPreviewDocument,
+  isTextArtifact,
+} from "./preview";
 import { registerArtifactRoutes } from "./routes";
 import { ArtifactService } from "./service";
 
@@ -244,5 +249,22 @@ describe("safe HTML preview", () => {
     const frame = screen.getByTitle("研究报告预览");
     expect(frame).toHaveAttribute("sandbox", "allow-scripts");
     expect(frame).not.toHaveAttribute("allow", expect.stringContaining("clipboard"));
+  });
+});
+
+describe("attachment text preview formats", () => {
+  it.each([
+    "notes.md",
+    "data.csv",
+    "data.json",
+    "example.tsx",
+    "script.py",
+    "main.rs",
+    "config.yaml",
+  ])("recognizes %s even without a useful MIME type", (name) => {
+    expect(isTextArtifact({ name, mimeType: "application/octet-stream" })).toBe(true);
+  });
+  it.each(["photo.png", "report.pdf", "archive.zip"])("keeps %s out of text previews", (name) => {
+    expect(isTextArtifact({ name, mimeType: "application/octet-stream" })).toBe(false);
   });
 });

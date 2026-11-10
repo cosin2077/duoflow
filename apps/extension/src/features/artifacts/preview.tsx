@@ -1,5 +1,8 @@
-import { Download, Play, ShieldCheck, X } from "lucide-react";
+import { Download, ExternalLink, Play, ShieldCheck, X } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
+import { createChromeRpcClient } from "../../platform/messaging/client";
+import { deepActiveElement, useUiRoot } from "../../platform/ui/ui-root";
 import { useManagedDialog } from "../../platform/ui/use-managed-dialog";
 import type { ResolvedArtifact } from "./service";
 
@@ -11,6 +14,27 @@ export interface HtmlPreviewDocument {
 }
 
 export type HtmlPreviewMode = "safe" | "run";
+
+export function isTextArtifact(artifact: Pick<ResolvedArtifact, "mimeType" | "name">): boolean {
+  return (
+    /^(?:text\/|application\/(?:json|.*\+json|javascript|xml|.*\+xml|x-(?:yaml|sh|python|typescript)))(?:;|$|\b)/i.test(
+      artifact.mimeType,
+    ) ||
+    /\.(?:txt|md|markdown|csv|tsv|json|jsonl|yaml|yml|toml|ini|log|js|jsx|ts|tsx|css|scss|html|xml|py|rs|go|java|c|h|cpp|sh|sql)$/i.test(
+      artifact.name ?? "",
+    )
+  );
+}
+
+export function downloadArtifactFile(artifact: ResolvedArtifact): void {
+  const url = URL.createObjectURL(artifact.blob);
+  const anchor = document.createElement("a");
+  anchor.href = url;
+  anchor.download = artifact.name ?? "web-assist-artifact";
+  anchor.click();
+  // Let the browser consume the URL before releasing it.
+  setTimeout(() => URL.revokeObjectURL(url), 1_000);
+}
 
 function randomNonce(): string {
   return crypto.randomUUID().replaceAll("-", "");
@@ -87,6 +111,11 @@ export function ArtifactPreviewDialog({
   const [text, setText] = useState("");
   const [objectUrl, setObjectUrl] = useState<string>();
   const [htmlMode, setHtmlMode] = useState<HtmlPreviewMode>("safe");
+  const [error, setError] = useState<string>();
+  const uiRoot = useUiRoot();
+  const trigger = useRef(deepActiveElement(document));
+  const pdf = artifact.mimeType === "application/pdf" || /\.pdf$/i.test(artifact.name ?? "");
+  const textPreview = isTextArtifact(artifact);
   const dialogRef = useManagedDialog<HTMLElement>(onClose, '[aria-label="关闭产物预览"]');
   // 父组件每次重建 artifact 对象时，blob/mimeType 内容不变但对象身份会变，
   // 直接进依赖数组会重读 blob。用 ref 取最新值，effect 只按产物 id 触发。
@@ -99,13 +128,21 @@ export function ArtifactPreviewDialog({
     // 异步读完后产物可能已经换了一个；只在仍指向同一个产物时落盘。
     const isCurrent = () => active && latest.current.id === artifactId;
     setHtmlMode("safe");
-    if (/^(?:text\/|application\/(?:json|javascript))/i.test(mimeType)) {
-      void blob.text().then((value) => {
-        if (isCurrent()) setText(value);
-      });
+    setText("");
+    setObjectUrl(undefined);
+    setError(undefined);
+    if (isTextArtifact(latest.current)) {
+      void blob
+        .text()
+        .then((value) => {
+          if (isCurrent()) setText(value);
+        })
+        .catch(() => {
+          if (isCurrent()) setError("无法读取文件，请下载后查看。");
+        });
     }
-    if (mimeType.startsWith("image/")) {
-      const url = URL.createObjectURL(blob);
+    if (mimeType.startsWith("image/") || (pdf && location.protocol === "chrome-extension:")) {
+      const url = URL.createObjectURL(pdf ? new Blob([blob], { type: "application/pdf" }) : blob);
       setObjectUrl(url);
       return () => {
         active = false;
@@ -115,9 +152,9 @@ export function ArtifactPreviewDialog({
     return () => {
       active = false;
     };
-  }, [artifactId]);
+  }, [artifactId, pdf]);
   const name = artifact.name ?? "未命名产物";
-  return (
+  return createPortal(
     <section
       ref={dialogRef}
       className="wa-artifact-dialog"
@@ -160,7 +197,33 @@ export function ArtifactPreviewDialog({
           </button>
         </div>
       </header>
-      {artifact.mimeType === "text/html" ? (
+      {error ? <p role="alert">{error}</p> : null}
+      {pdf ? (
+        objectUrl ? (
+          <iframe title={`${name} PDF 预览`} src={objectUrl} />
+        ) : (
+          <div className="wa-artifact-file-info">
+            <p>PDF · {(artifact.size / 1024).toFixed(1)} KB</p>
+            <button
+              type="button"
+              onClick={() => {
+                // Background opens an extension-owned page: host frame-src/object-src policies
+                // cannot block the PDF viewer, and no file bytes are exposed to the host page.
+                void createChromeRpcClient()
+                  .call("extension.url.open", {
+                    url: chrome.runtime.getURL(
+                      `/attachment-preview.html#${encodeURIComponent(artifact.id)}`,
+                    ),
+                  })
+                  .catch(() => setError("无法打开 PDF 预览，请下载后查看。"));
+              }}
+            >
+              <ExternalLink aria-hidden="true" size={16} />
+              在新标签页中预览 PDF
+            </button>
+          </div>
+        )
+      ) : artifact.mimeType === "text/html" ? (
         <ArtifactPreview
           html={text}
           mode={htmlMode}
@@ -168,11 +231,17 @@ export function ArtifactPreviewDialog({
         />
       ) : artifact.mimeType.startsWith("image/") && objectUrl ? (
         <img src={objectUrl} alt={name} />
-      ) : /^(?:text\/|application\/(?:json|javascript))/i.test(artifact.mimeType) ? (
+      ) : textPreview ? (
         <pre>{text}</pre>
       ) : (
-        <p>此文件类型不支持安全预览，请下载后查看。</p>
+        <div className="wa-artifact-file-info">
+          <p>
+            {artifact.mimeType || "未知文件类型"} · {(artifact.size / 1024).toFixed(1)} KB
+          </p>
+          <p>此文件类型不支持安全预览，请使用上方下载按钮查看。</p>
+        </div>
       )}
-    </section>
+    </section>,
+    uiRoot.getOverlayContainer(trigger.current),
   );
 }

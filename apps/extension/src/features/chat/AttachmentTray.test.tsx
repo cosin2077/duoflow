@@ -24,15 +24,20 @@ it("loads an image thumbnail, removes by accessible name and releases its URL", 
   Object.defineProperty(URL, "createObjectURL", { configurable: true, value: create });
   Object.defineProperty(URL, "revokeObjectURL", { configurable: true, value: revoke });
   const remove = vi.fn();
+  const preview = vi.fn();
   const { unmount } = render(
     <AttachmentTray
       artifacts={[image]}
       onLoad={async () => ({ ...image, blob: new Blob(["png"], { type: "image/png" }) })}
       onRemove={remove}
+      onPreview={preview}
     />,
   );
   expect(await screen.findByRole("img", { name: "照片.png" })).toHaveAttribute("src", "blob:photo");
   expect(screen.getByRole("img")).toHaveAttribute("width", "40");
+  await userEvent.setup().click(screen.getByRole("button", { name: "预览附件 照片.png" }));
+  expect(preview).toHaveBeenCalledWith(image.id);
+  expect(remove).not.toHaveBeenCalled();
   await userEvent.setup().click(screen.getByRole("button", { name: "移除附件 照片.png" }));
   expect(remove).toHaveBeenCalledWith(image.id);
   unmount();

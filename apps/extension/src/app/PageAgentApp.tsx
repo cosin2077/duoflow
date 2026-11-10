@@ -43,7 +43,7 @@ import {
 import { isDeepResearchRequest, stripDeepResearchCommand } from "../features/agent/research-mode";
 import { type AgentSource, chromeAgentSource } from "../features/agent/source";
 import { currentTaskCycleId } from "../features/agent/task-usage";
-import { ArtifactPreviewDialog } from "../features/artifacts/preview";
+import { ArtifactPreviewDialog, downloadArtifactFile } from "../features/artifacts/preview";
 import type { ResolvedArtifact } from "../features/artifacts/service";
 import {
   type ArtifactSource,
@@ -3547,14 +3547,7 @@ export function PageAgentApp({
     togglePanel,
     toggleMaximized,
   ]);
-  const downloadArtifact = (artifact: ResolvedArtifact) => {
-    const url = URL.createObjectURL(artifact.blob);
-    const anchor = document.createElement("a");
-    anchor.href = url;
-    anchor.download = artifact.name ?? "web-assist-artifact";
-    anchor.click();
-    URL.revokeObjectURL(url);
-  };
+  const downloadArtifact = downloadArtifactFile;
 
   useEffect(() => {
     // 只订阅模块私有总线，不再监听 window 上的同名公开事件：页面脚本无法伪造。

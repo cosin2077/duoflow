@@ -1,5 +1,5 @@
 import type { RunMode } from "@web-assist/contracts";
-import { ChevronDown, Eye, Settings, Shield, Zap } from "lucide-react";
+import { Check, ChevronDown, Eye, Settings, Shield, Zap } from "lucide-react";
 import { useState } from "react";
 import { ActionMenu } from "./ActionMenu";
 
@@ -59,6 +59,7 @@ export function ConversationPermission({
   return (
     <div className="wa-permission-control">
       <ActionMenu
+        align="start"
         label={`会话运行权限：${selected.label}`}
         tooltip={false}
         icon={
@@ -98,7 +99,7 @@ export function ConversationPermission({
           >
             <option.Icon aria-hidden="true" size={16} />
             <span>{option.label}</span>
-            <small>{option.description}</small>
+            {option.mode === mode ? <Check aria-hidden="true" size={16} /> : null}
           </button>
         ))}
       </ActionMenu>

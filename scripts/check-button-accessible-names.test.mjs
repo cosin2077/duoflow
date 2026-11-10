@@ -43,8 +43,9 @@ test("WP8-B accessibility: all production buttons have an accessible name", () =
     // The in-flight TranslationCard now exposes its named “取消翻译/释义” action (+1).
     // Wide page headers render dock/settings directly; narrow headers retain menu branches (+2).
     // The Options and SettingsShell density controls were removed from the UI (-4).
-    365,
-    "Expected exactly 365 buttons across src and entrypoints",
+    // T98-B adds a distinct attachment preview action and a PDF open-in-tab action (+2).
+    367,
+    "Expected exactly 367 buttons across src and entrypoints",
   );
 });
 
