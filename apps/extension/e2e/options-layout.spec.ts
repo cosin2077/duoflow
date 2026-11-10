@@ -37,6 +37,26 @@ test("desktop options navigation, fixed layout, and narrow layouts", async ({ ex
   });
   expect(masterTrackSize).toEqual({ width: "40px", height: "24px" });
 
+  await categoryNav.getByRole("button", { name: "Agent 与安全" }).click();
+  await page.evaluate(() => scrollTo(0, 465));
+  await expect
+    .poll(() => page.evaluate(() => document.documentElement.scrollTop))
+    .toBeGreaterThanOrEqual(465);
+  const stickyGeometry = await page.evaluate(() => {
+    const root = document.querySelector<HTMLElement>("#root")?.shadowRoot ?? document;
+    const header = root.querySelector<HTMLElement>(".wa-settings-header");
+    const saveStatus = root.querySelector<HTMLElement>(".wa-save-footer");
+    return {
+      headerTop: header?.getBoundingClientRect().top ?? Number.NEGATIVE_INFINITY,
+      saveTop: saveStatus?.getBoundingClientRect().top ?? Number.NEGATIVE_INFINITY,
+      saveBottom: saveStatus?.getBoundingClientRect().bottom ?? Number.POSITIVE_INFINITY,
+    };
+  });
+  expect(Math.abs(stickyGeometry.headerTop)).toBeLessThanOrEqual(1);
+  expect(stickyGeometry.saveTop).toBeGreaterThanOrEqual(0);
+  expect(stickyGeometry.saveBottom).toBeLessThanOrEqual(56);
+  await page.evaluate(() => scrollTo(0, 0));
+
   await categoryNav.getByRole("button", { name: "交互" }).click();
   await expect(page.locator('[data-settings-section="appearance"]')).toBeVisible();
   await expect(page.locator('[data-settings-section="provider"]')).toBeHidden();
@@ -62,6 +82,25 @@ test("desktop options navigation, fixed layout, and narrow layouts", async ({ ex
     return { width: style.width, height: style.height };
   });
   expect(permissionSwitchStyle).toEqual({ width: "40px", height: "24px" });
+  const transportGeometry = await page.evaluate(() => {
+    const root = document.querySelector<HTMLElement>("#root")?.shadowRoot ?? document;
+    const select = root.querySelector<HTMLElement>(
+      '.wa-capability-transport-control [aria-label="LLM 请求通道"]',
+    );
+    const pin = root.querySelector<HTMLElement>(".wa-capability-transport-indicator");
+    if (!select || !pin) return null;
+    const selectRect = select.getBoundingClientRect();
+    const pinRect = pin.getBoundingClientRect();
+    return {
+      centerDelta: Math.abs(
+        pinRect.top + pinRect.height / 2 - (selectRect.top + selectRect.height / 2),
+      ),
+      arrowClearance: selectRect.right - pinRect.right,
+    };
+  });
+  expect(transportGeometry).not.toBeNull();
+  expect(transportGeometry?.centerDelta).toBeLessThanOrEqual(1);
+  expect(transportGeometry?.arrowClearance).toBeGreaterThanOrEqual(24);
 
   await categoryNav.getByRole("button", { name: "服务与备份" }).click();
   const nativeServices = page.locator('[data-settings-section="native-services"]');
@@ -108,6 +147,56 @@ test("desktop options navigation, fixed layout, and narrow layouts", async ({ ex
     expect(pageWidth).toBeLessThanOrEqual(width);
     await page.screenshot({ path: resolve(reviewDir, name), fullPage: true });
   }
+});
+
+test("options honors dark theme tokens and keeps settings text readable", async ({ extension }) => {
+  const page = await extension.openExtensionPage("options.html");
+  await page.emulateMedia({ colorScheme: "dark" });
+  await expect(page.locator(".wa-settings-section h2").first()).toBeVisible();
+  await page.getByRole("button", { name: "Agent 与安全" }).click();
+
+  const contrast = await page.evaluate(() => {
+    const root = document.querySelector<HTMLElement>("#root")?.shadowRoot ?? document;
+    const settings = root.querySelector<HTMLElement>(".wa-settings-view");
+    const section = root.querySelector<HTMLElement>('[data-settings-section="capabilities"]');
+    const title = section?.querySelector<HTMLElement>("h2");
+    const body = section?.querySelector<HTMLElement>(".wa-capability-copy > span");
+    const rgb = (value: string) =>
+      value
+        .match(/[\d.]+/g)
+        ?.slice(0, 3)
+        .map(Number) ?? [];
+    const luminance = (value: string) => {
+      const channels = rgb(value).map((channel) => {
+        const normalized = channel / 255;
+        return normalized <= 0.04045 ? normalized / 12.92 : ((normalized + 0.055) / 1.055) ** 2.4;
+      });
+      return (
+        (channels[0] ?? 0) * 0.2126 + (channels[1] ?? 0) * 0.7152 + (channels[2] ?? 0) * 0.0722
+      );
+    };
+    const ratio = (foreground: string, background: string) => {
+      const values = [luminance(foreground), luminance(background)].sort((a, b) => b - a);
+      return ((values[0] ?? 0) + 0.05) / ((values[1] ?? 0) + 0.05);
+    };
+    const rootStyle = settings ? getComputedStyle(settings) : null;
+    const sectionStyle = section ? getComputedStyle(section) : null;
+    const titleStyle = title ? getComputedStyle(title) : null;
+    const bodyStyle = body ? getComputedStyle(body) : null;
+    return {
+      viewBackground: rootStyle?.backgroundColor ?? "",
+      cardBackground: sectionStyle?.backgroundColor ?? "",
+      titleContrast:
+        titleStyle && sectionStyle ? ratio(titleStyle.color, sectionStyle.backgroundColor) : 0,
+      bodyContrast:
+        bodyStyle && sectionStyle ? ratio(bodyStyle.color, sectionStyle.backgroundColor) : 0,
+    };
+  });
+
+  expect(contrast.viewBackground).not.toBe("rgb(247, 248, 252)");
+  expect(contrast.cardBackground).not.toBe("rgb(255, 255, 255)");
+  expect(contrast.titleContrast).toBeGreaterThanOrEqual(4.5);
+  expect(contrast.bodyContrast).toBeGreaterThanOrEqual(4.5);
 });
 
 test("routes settings deep links to their category and scroll target", async ({ extension }) => {

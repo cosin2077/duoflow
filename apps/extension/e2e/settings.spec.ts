@@ -232,7 +232,7 @@ test("keeps the complete settings flow aligned at options widths", async ({
         expect(geometry.navRight).toBeLessThan(geometry.contentLeft);
         expect(geometry.bodyOverflowY).toBe("visible");
         expect(geometry.pageBackground).toBe("rgb(247, 248, 252)");
-        expect(geometry.sectionBackground).toBe("rgb(255, 255, 255)");
+        expect(geometry.sectionBackground).toBe("rgb(253, 253, 255)");
         expect(geometry.sectionRadius).toBe("16px");
         expect(geometry.flowHeight).toBeGreaterThan(0);
         expect(geometry.maxSectionGap).toBeLessThanOrEqual(48);

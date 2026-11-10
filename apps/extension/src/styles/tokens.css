@@ -95,6 +95,7 @@
   --wa-shadow-lg: 0 8px 32px rgb(0 0 0 / 0.16);
   --wa-shadow: var(--wa-shadow-lg);
   --wa-z-base: 1;
+  --wa-z-sticky: 5;
   --wa-z-popover: 10;
   --wa-z-overlay: 20;
   --wa-z-page-shield: 2147483639;
