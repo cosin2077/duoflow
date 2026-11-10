@@ -9,7 +9,9 @@ import type {
 } from "@web-assist/contracts";
 import {
   Activity,
+  ArrowLeft,
   Check,
+  Clock3,
   Download,
   Eye,
   FileText,
@@ -53,6 +55,10 @@ export interface ConversationMenuProps {
   sidepanel?: boolean;
   triggerLabel?: string;
   closeRequest?: number;
+  openRequest?: number;
+  onNewConversation?: (() => void) | undefined;
+  onOpenSettings?: (() => void) | undefined;
+  onOpenTasks?: (() => void) | undefined;
   conversations: ConversationListItem[];
   activeRunId?: string | undefined;
   onStartTrajectoryRecording?: ((runId: AgentRun["id"]) => Promise<boolean> | boolean) | undefined;
@@ -108,6 +114,10 @@ export function ConversationMenu({
   sidepanel = false,
   triggerLabel = "工作台",
   closeRequest = 0,
+  openRequest = 0,
+  onNewConversation,
+  onOpenSettings,
+  onOpenTasks,
   conversations,
   activeRunId,
   onStartTrajectoryRecording,
@@ -181,6 +191,9 @@ export function ConversationMenu({
   useEffect(() => {
     if (closeRequest > 0) setOpen(false);
   }, [closeRequest]);
+  useEffect(() => {
+    if (openRequest > 0) setOpen(true);
+  }, [openRequest]);
 
   useEffect(() => {
     if (!open) return;
@@ -496,7 +509,53 @@ export function ConversationMenu({
           }}
         >
           <div className="wa-conversation-popover-title">
+            {sidepanel ? (
+              <button
+                type="button"
+                className="wa-history-back"
+                aria-label="返回对话"
+                data-tip="返回对话"
+                onClick={closeAndRestoreFocus}
+              >
+                <ArrowLeft aria-hidden="true" size={18} />
+              </button>
+            ) : null}
             <h2>{historyTitle}</h2>
+            {sidepanel ? (
+              <div className="wa-history-header-actions">
+                <button
+                  type="button"
+                  className="wa-header-button"
+                  aria-label="新建会话"
+                  data-tip="新建会话"
+                  onClick={() => {
+                    setOpen(false);
+                    onNewConversation?.();
+                  }}
+                >
+                  <Pencil aria-hidden="true" size={16} />
+                </button>
+                <ActionMenu label="更多历史操作">
+                  {onOpenTasks ? (
+                    <button type="button" aria-label="任务" onClick={onOpenTasks}>
+                      任务
+                    </button>
+                  ) : null}
+                  {onOpenSettings ? (
+                    <button
+                      type="button"
+                      aria-label="设置"
+                      onClick={() => {
+                        setOpen(false);
+                        onOpenSettings();
+                      }}
+                    >
+                      设置
+                    </button>
+                  ) : null}
+                </ActionMenu>
+              </div>
+            ) : null}
             <button
               type="button"
               className="is-close"
@@ -676,13 +735,25 @@ export function ConversationMenu({
             </div>
             <div className="wa-conversation-list" aria-busy={Boolean(conversationSearchPending)}>
               {visibleConversations.length === 0 ? (
-                <p className="wa-conversation-empty">
-                  {conversationSearchPending
-                    ? "正在搜索会话正文…"
-                    : normalizedConversationQuery
-                      ? "没有匹配的会话"
-                      : "此标签页还没有会话（历史按标签页保存，其他页面的会话请在对应标签页打开）"}
-                </p>
+                <div
+                  className={`wa-conversation-empty${!conversationSearchPending && !normalizedConversationQuery ? " is-tab-empty" : ""}`}
+                >
+                  {!conversationSearchPending && !normalizedConversationQuery && sidepanel ? (
+                    <>
+                      <span className="wa-history-empty-icon">
+                        <Clock3 aria-hidden="true" size={24} />
+                      </span>
+                      <strong>这个标签页还没有会话</strong>
+                      <span>历史按标签页保存，其他页面的会话请到对应标签页打开</span>
+                    </>
+                  ) : conversationSearchPending ? (
+                    "正在搜索会话正文…"
+                  ) : normalizedConversationQuery ? (
+                    "没有匹配的会话"
+                  ) : (
+                    "此标签页还没有会话（历史按标签页保存，其他页面的会话请在对应标签页打开）"
+                  )}
+                </div>
               ) : (
                 <>
                   {pagedConversations.map(({ conversation, snippet, messageId }, index) => {

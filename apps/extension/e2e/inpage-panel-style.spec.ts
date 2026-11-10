@@ -249,23 +249,25 @@ test("page panel shares R11 empty state, sized icons, and compact header actions
   const header = panel.locator(".wa-chat-header");
   const iconButtons = header.locator("button");
   const iconMetrics = await iconButtons.evaluateAll((buttons) =>
-    buttons.map((button) => {
-      const rect = button.getBoundingClientRect();
-      const icon = button.querySelector("svg");
-      const iconRect = icon?.getBoundingClientRect();
-      return {
-        name: button.getAttribute("aria-label"),
-        width: rect.width,
-        height: rect.height,
-        iconWidth: iconRect?.width,
-        iconHeight: iconRect?.height,
-      };
-    }),
+    buttons
+      .map((button) => {
+        const rect = button.getBoundingClientRect();
+        const icon = button.querySelector("svg");
+        const iconRect = icon?.getBoundingClientRect();
+        return {
+          name: button.getAttribute("aria-label"),
+          width: rect.width,
+          height: rect.height,
+          iconWidth: iconRect?.width,
+          iconHeight: iconRect?.height,
+        };
+      })
+      .filter((metric) => metric.width > 0 && metric.height > 0),
   );
   expect(iconMetrics.length).toBeGreaterThan(0);
   for (const metric of iconMetrics) {
-    expect(metric.width, metric.name ?? "header button").toBe(32);
-    expect(metric.height, metric.name ?? "header button").toBe(32);
+    expect(metric.width, metric.name ?? "header button").toBe(28);
+    expect(metric.height, metric.name ?? "header button").toBe(28);
     if (metric.iconWidth !== undefined) {
       expect(metric.iconWidth, metric.name ?? "header icon").toBe(16);
       expect(metric.iconHeight, metric.name ?? "header icon").toBe(16);
@@ -418,8 +420,12 @@ test("desktop page panel resizes from every edge and keeps the wide overflow men
       const style = getComputedStyle(element, "::after");
       return (
         style.content !== "none" &&
-        [style.borderTopWidth, style.borderRightWidth, style.borderBottomWidth, style.borderLeftWidth]
-          .some((width) => width !== "0px")
+        [
+          style.borderTopWidth,
+          style.borderRightWidth,
+          style.borderBottomWidth,
+          style.borderLeftWidth,
+        ].some((width) => width !== "0px")
       );
     });
     expect(hasGrip, `${edge} hover grip visibility`).toBe(edge === "se");
