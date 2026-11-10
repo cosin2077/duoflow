@@ -144,6 +144,10 @@ test("R1 panel geometry and approved narrow history layout", async ({
         };
         const card = bounds(".wa-composer-card");
         const send = bounds(".wa-send-button");
+        const sendVisual = getComputedStyle(
+          root.querySelector<HTMLElement>(".wa-send-button")!,
+          "::before",
+        );
         const hint = bounds(".wa-composer-hint");
         const placeholder = bounds("textarea");
         return {
@@ -153,13 +157,18 @@ test("R1 panel geometry and approved narrow history layout", async ({
             send.top >= card.top &&
             send.bottom <= card.bottom,
           sendSize: { width: send.width, height: send.height },
+          sendVisualSize: {
+            width: Number.parseFloat(sendVisual.width),
+            height: Number.parseFloat(sendVisual.height),
+          },
           hintBelow: hint.top >= card.bottom + 5,
           hintDoesNotOverlapInput: hint.top >= placeholder.bottom,
         };
       });
       expect(geometry).toEqual({
         sendInside: true,
-        sendSize: { width: 32, height: 32 },
+        sendSize: { width: 44, height: 44 },
+        sendVisualSize: { width: 32, height: 32 },
         hintBelow: true,
         hintDoesNotOverlapInput: true,
       });

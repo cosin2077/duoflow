@@ -6042,6 +6042,7 @@ button[aria-busy="true"]:not([data-busy-cancellable]):not([data-busy-label])::af
   }
   .wa-page-root .wa-composer-card .wa-attach-button,
   .wa-page-root .wa-composer-card .wa-deep-research-toggle,
+  .wa-page-root .wa-composer-card .wa-permission-control .wa-more-button,
   .wa-page-root .wa-composer-card .wa-composer-stop,
   .wa-page-root .wa-composer-card .wa-send-button {
     height: 44px !important;
@@ -6050,7 +6051,6 @@ button[aria-busy="true"]:not([data-busy-cancellable]):not([data-busy-label])::af
   }
   .wa-page-root .wa-composer-card .wa-attach-button,
   .wa-page-root .wa-composer-card .wa-permission-control .wa-more-button,
-  .wa-page-root .wa-composer-card .wa-deep-research-toggle,
   .wa-page-root .wa-composer-card .wa-composer-stop {
     width: 44px !important;
     min-width: 44px !important;
@@ -6067,6 +6067,31 @@ button[aria-busy="true"]:not([data-busy-cancellable]):not([data-busy-label])::af
     min-width: 44px !important;
     max-width: 44px !important;
     padding: 0;
+    position: relative;
+    background: transparent;
+  }
+  .wa-page-root .wa-composer-card .wa-send-button::before {
+    position: absolute;
+    inset: 0;
+    width: 32px;
+    height: 32px;
+    margin: auto;
+    border-radius: var(--wa-radius-round);
+    background: var(--wa-accent);
+    content: "";
+  }
+  .wa-page-root .wa-composer-card .wa-send-button:hover {
+    background: transparent;
+  }
+  .wa-page-root .wa-composer-card .wa-send-button:hover::before {
+    background: var(--wa-accent-strong);
+  }
+  .wa-page-root .wa-composer-card .wa-send-button:disabled::before {
+    background: var(--wa-fill-strong);
+  }
+  .wa-page-root .wa-composer-card .wa-send-button > svg {
+    position: relative;
+    z-index: 1;
   }
 }
 @keyframes wa-task-spin {
