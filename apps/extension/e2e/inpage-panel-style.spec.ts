@@ -279,6 +279,11 @@ test("page panel shares R11 empty state, sized icons, and compact header actions
   await capture(page, "page-header-hover-320.png");
 
   await moreButton.click();
+  await expect(moreButton).toHaveAttribute("aria-expanded", "true");
+  await moreButton.hover();
+  expect(await moreButton.evaluate((button) => getComputedStyle(button, "::after").display)).toBe(
+    "none",
+  );
   const menu = page.getByRole("menu");
   await expectNoDuplicateInstantTooltips(page);
   await menu.getByRole("menuitem", { name: "更多操作" }).click();
@@ -287,11 +292,7 @@ test("page panel shares R11 empty state, sized icons, and compact header actions
   await expect(markdown).not.toHaveAttribute("data-tip");
   await expect(markdown).not.toHaveAttribute("title");
   await expect(markdown.locator("span")).toHaveText("导出会话为 Markdown");
-  const labelledItems = [
-    "导出会话为 JSON",
-    "打开文件工作区",
-    "压缩上下文",
-  ];
+  const labelledItems = ["导出会话为 JSON", "打开文件工作区", "压缩上下文"];
   for (const name of labelledItems) {
     const item = menu.getByRole("menuitem", { name });
     await expect(item).not.toHaveAttribute("data-tip");

@@ -6255,10 +6255,6 @@ button[aria-busy="true"]:not([data-busy-cancellable]):not([data-busy-label])::af
   color: var(--wa-accent, #2563eb);
   background: color-mix(in srgb, var(--wa-accent, #2563eb) 14%, transparent);
 }
-.wa-chat-header button[aria-expanded="true"]::after {
-  display: none;
-}
-
 /* Round 3 P1: the 测试连接 result is always visible next to the button. */
 .wa-provider-actions {
   display: flex;
@@ -6429,6 +6425,18 @@ summary[data-tip]:focus-visible::after {
   pointer-events: none;
   transform: translateX(-50%);
   white-space: nowrap;
+}
+/* Composer controls sit above the send hint: place their labels upward. */
+.wa-composer :is(button, label, summary)[data-tip]::after {
+  top: auto;
+  bottom: calc(100% + 4px);
+}
+/* An expanded trigger's popup already provides context. Suppress both shared
+   data-tip labels and the header's aria-label fallback, for pointer and keyboard. */
+[data-tip][aria-haspopup][aria-expanded="true"]::after,
+.wa-chat-header button[aria-expanded="true"]::after {
+  content: none;
+  display: none;
 }
 /* Shared controls: use platform semantics with Web Assist's own appearance. */
 .wa-root .wa-custom-select,

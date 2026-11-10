@@ -84,3 +84,16 @@ PNG 抽样结果（RGB 差要求精确为 0；旧气泡阴影为负对照）：
 | mini-1280-dark | 6359 | 0 / 0 | 1118 |
 
 原 37 张截图已在原路径覆盖；附加 4 张 `mini-*-hidden.png` 和 4 份 `mini-*-pixels.json`。抽样排除气泡及紧凑阴影的 8px 范围，以及保持原样的输入条阴影 48px 范围，覆盖列表边缘与气泡间的页面背景。原始日志与最终退出码见同目录 `validation/review-*`、`validation/gate-results.json`。
+
+## Tooltip 复审修正（基于 fc8a60f）
+
+- 共享 `data-tip` tooltip 在 `aria-haspopup` + `aria-expanded="true"` 时不绘制；保留顶栏 `aria-label` tooltip 的同类规则。普通折叠/展开按钮不受菜单规则影响。
+- Composer 的共享 tooltip 改为控件上方，保留顶栏原有下置方式。关闭权限菜单后，hover/键盘焦点 tooltip 的真实计算边界必须在控件上方且不与发送 hint 行相交。
+- E2E 覆盖两端、浅/深色和指定宽度：打开菜单并再次 hover 触发器时 `::after` 为 `display:none`；关闭后有提示且不遮挡 hint。顶栏更多菜单补同类断言，Mini HUD 折叠按钮保留操作提示。
+- 原权限菜单截图在同目录覆盖，新增 `*-permission-tooltip.png` 展示关闭时向上显示的提示。保留既有像素零差及负对照断言；普通折叠按钮 hover 检查在像素采样之后执行，避免交互扰动绘制基线。
+
+本轮最终门禁均退出码 **0**：全量 Vitest 334 文件、3881/3881，typecheck，scripts 68/68，style tokens，button names（367 按钮、0 缺名），production / development build，相关 E2E 6/6（`t98-composer-hud` + `inpage-panel-style`）。版本仍为 0.85.0。
+
+全量首跑在汇总前被终止，退出码 143；随后以 `nice -n -5 pnpm --filter @web-assist/extension run test --maxWorkers=2` 完整重跑通过，312.15 秒。初轮 E2E 新增的折叠按钮 hover 检查位于像素采样前，出现 62 个像素差；将独立交互检查移到采样后，保留原有零差与负对照断言，最终 6/6 通过。没有修改测试超时或降低阈值。
+
+同目录原图已覆盖，另有 10 张 `*-permission-tooltip.png` 展示关闭时的上置提示；目前共 51 张 PNG。原始日志与退出码见 `validation/tooltip-*`、`validation/gate-results.json`。

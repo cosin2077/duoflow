@@ -177,6 +177,13 @@ for (const surface of ["page", "sidepanel"] as const) {
         await trigger.click();
         const menu = page.getByRole("menu", { name: /^会话运行权限：/ });
         await expect(menu).toBeVisible();
+        await trigger.hover();
+        await expect(trigger).toHaveAttribute("aria-expanded", "true");
+        // The pointer is still on the trigger while its menu owns keyboard focus.
+        // Expanded menu/popover triggers must never paint a second tooltip.
+        expect(
+          await trigger.evaluate((button) => getComputedStyle(button, "::after").display),
+        ).toBe("none");
         // Wait for the entrance animation before measuring final geometry.
         await expect
           .poll(() =>
@@ -226,6 +233,37 @@ for (const surface of ["page", "sidepanel"] as const) {
         await capture(page, `${surface}-${width}-${scheme}-permission`);
         await page.keyboard.press("Escape");
         await expect(trigger).toBeFocused();
+        await expect(trigger).toHaveAttribute("aria-expanded", "false");
+        const tooltip = await trigger.evaluate((button) => {
+          const s = getComputedStyle(button, "::after");
+          const b = button.getBoundingClientRect();
+          const inset = getComputedStyle(button);
+          const extra =
+            s.boxSizing === "border-box"
+              ? 0
+              : Number.parseFloat(s.paddingTop) +
+                Number.parseFloat(s.paddingBottom) +
+                Number.parseFloat(s.borderTopWidth) +
+                Number.parseFloat(s.borderBottomWidth);
+          const height = Number.parseFloat(s.height) + extra;
+          const bottom =
+            b.bottom - Number.parseFloat(inset.borderBottomWidth) - Number.parseFloat(s.bottom);
+          return {
+            display: s.display,
+            content: s.content,
+            top: bottom - height,
+            bottom,
+            triggerTop: b.top,
+          };
+        });
+        expect(tooltip.display).not.toBe("none");
+        expect(tooltip.content).toContain("当前：");
+        expect(tooltip.top).toBeGreaterThanOrEqual(0);
+        expect(tooltip.bottom).toBeLessThanOrEqual(tooltip.triggerTop);
+        const hint = await page.locator(".wa-composer-hint").boundingBox();
+        if (!hint) throw new Error("Send hint missing");
+        expect(tooltip.bottom <= hint.y || tooltip.top >= hint.y + hint.height).toBe(true);
+        await capture(page, `${surface}-${width}-${scheme}-permission-tooltip`);
         if (surface === "sidepanel") {
           const research = page.getByRole("button", { name: "单次深度调研" });
           const researchBox = await research.boundingBox();
@@ -498,4 +536,11 @@ test("mini HUD has a transparent list with opaque, distinct left/right bubbles",
       await capture(page, `mini-${width}-${scheme}`);
     }
   }
+  // Check the disclosure after capturing paint references, so hovering a bar
+  // control cannot perturb the existing pixel-ablation measurements.
+  const collapse = page.getByRole("button", { name: "折叠答案区" });
+  await collapse.hover();
+  expect(await collapse.evaluate((button) => getComputedStyle(button, "::after").display)).not.toBe(
+    "none",
+  );
 });
