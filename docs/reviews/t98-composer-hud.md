@@ -54,7 +54,7 @@ E2E 均通过 `WEB_ASSIST_E2E_EXTENSION_PATH=.output/chrome-mv3-dev xvfb-run -a 
 
 ## 证据与边界
 
-截图目录：`/root/worktrees/t98-shots/fix-t98-composer-hud/`。`page-*` 覆盖页内 400/1280，`sidepanel-*` 覆盖 320/360/400，均含 light/dark、菜单、附件和图片预览；`mini-*` 覆盖 400/1280 的 light/dark；`pdf-extension-viewer.png` 展示已渲染的单页 PDF。
+截图目录：[`apps/extension/output/t98-composer-hud/`](../../apps/extension/output/t98-composer-hud/)。`page-*` 覆盖页内 400/1280，`sidepanel-*` 覆盖 320/360/400，均含 light/dark、菜单、附件和图片预览；`mini-*` 覆盖 400/1280 的 light/dark；`pdf-extension-viewer.png` 展示已渲染的单页 PDF。
 
 使用仓库隔离 Chromium profile、当前开发构建及本地 provider fixture；验证真实扩展和浏览器行为，未使用生产 LLM 或真实账号。Markdown 采用安全文本视图，没有增加富文本渲染；其余未知格式以文件信息及下载兜底。
 
