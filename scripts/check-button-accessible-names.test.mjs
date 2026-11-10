@@ -45,8 +45,9 @@ test("WP8-B accessibility: all production buttons have an accessible name", () =
     // The Options and SettingsShell density controls were removed from the UI (-4).
     // The starter-template dialog adds a close action, separate drag/edit controls,
     // and a distinct editor completion action (+5).
-    370,
-    "Expected exactly 370 buttons across src and entrypoints",
+    // T98-B adds a distinct attachment preview action and a PDF open-in-tab action (+2).
+    372,
+    "Expected exactly 372 buttons across src and entrypoints",
   );
 });
 

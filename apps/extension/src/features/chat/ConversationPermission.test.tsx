@@ -13,16 +13,30 @@ it("shows each permission mode and its consequences", async () => {
   expect(trigger).not.toHaveAttribute("title");
   expect(trigger).not.toHaveAttribute("data-tip");
   await user.click(trigger);
-  expect(screen.getByRole("menuitemradio", { name: "只读" })).toHaveTextContent("仅允许读取");
-  expect(screen.getByRole("menuitemradio", { name: "按需确认" })).toHaveTextContent(
-    "提交、写入和代码需确认",
+  expect(screen.getByRole("menuitemradio", { name: "只读" })).toHaveAttribute(
+    "aria-description",
+    "仅允许读取，不修改页面或数据",
+  );
+  expect(screen.getByRole("menuitemradio", { name: "按需确认" })).toHaveAttribute(
+    "aria-description",
+    "浏览与普通交互直接执行；提交、写入和代码需确认",
   );
   expect(screen.getAllByRole("menuitemradio")).toHaveLength(4);
-  expect(screen.getByRole("menuitemradio", { name: "跟随全局设置" })).toHaveTextContent(
+  // Descriptions stay accessible without bloating every option into two rows.
+  expect(screen.getByRole("menuitemradio", { name: "只读" })).toHaveTextContent(/^只读$/);
+  expect(
+    screen.getByRole("menuitemradio", { name: "按需确认" }).querySelector(".lucide-check"),
+  ).not.toBeNull();
+  expect(
+    screen.getByRole("menuitemradio", { name: "只读" }).querySelector(".lucide-check"),
+  ).toBeNull();
+  expect(screen.getByRole("menuitemradio", { name: "跟随全局设置" })).toHaveAttribute(
+    "aria-description",
     "使用插件设置中的运行权限",
   );
-  expect(screen.getByRole("menuitemradio", { name: "自动执行" })).toHaveTextContent(
-    "部分原生能力仍需确认",
+  expect(screen.getByRole("menuitemradio", { name: "自动执行" })).toHaveAttribute(
+    "aria-description",
+    "允许主 Agent 自动执行提交、写入和代码；部分原生能力仍需确认",
   );
 });
 
@@ -57,3 +71,23 @@ it("does not use a media play triangle for the autonomous mode", async () => {
   expect(autonomous.querySelectorAll("svg.lucide-play")).toHaveLength(0);
   expect(container).toBeTruthy();
 });
+
+it.each(["read_only", "guarded", "autonomous"] as const)(
+  "names the inherited selection separately from the effective %s mode",
+  async (effectiveMode) => {
+    render(
+      <ConversationPermission effectiveMode={effectiveMode} onChange={async () => undefined} />,
+    );
+    const trigger = screen.getByRole("button", { name: "会话运行权限：跟随全局设置" });
+    expect(trigger).toHaveTextContent("跟随全局");
+    expect(trigger.querySelector(".lucide-settings")).not.toBeNull();
+    expect(trigger).toHaveAttribute("aria-description", expect.stringContaining("当前生效："));
+    expect(trigger).toHaveAttribute("data-tip", expect.stringContaining("当前："));
+    expect(trigger).not.toHaveAttribute("title");
+    await userEvent.setup().click(trigger);
+    expect(screen.getByRole("menuitemradio", { name: "跟随全局设置" })).toHaveAttribute(
+      "aria-checked",
+      "true",
+    );
+  },
+);

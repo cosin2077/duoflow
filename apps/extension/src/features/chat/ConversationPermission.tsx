@@ -1,15 +1,11 @@
 import type { RunMode } from "@web-assist/contracts";
-import { ChevronDown, Eye, Settings, Shield, Zap } from "lucide-react";
+import { Check, ChevronDown, Eye, Settings, Shield, Zap } from "lucide-react";
 import { useState } from "react";
 import { ActionMenu } from "./ActionMenu";
 
 export interface ConversationPermissionProps {
   mode?: RunMode | undefined;
-  /**
-   * R11: 全局默认运行模式。mode 为 undefined（跟随全局）时，触发器视觉显示
-   * 实际生效的模式（盾牌 + 该模式名称），可访问名称仍为「会话运行权限：跟随全局设置」，
-   * 菜单中「跟随全局设置」选项保持不变。
-   */
+  /** Inherited mode is supplementary information; the trigger always names the selection. */
   effectiveMode?: RunMode | undefined;
   disabled?: boolean | undefined;
   disabledDescription?: string | undefined;
@@ -49,18 +45,22 @@ export function ConversationPermission({
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string>();
   const selected = options.find((option) => option.mode === mode) ?? options[0];
-  // R11: 未显式选择时，触发器视觉呈现真实继承的模式；aria 名称保留「跟随全局设置」。
   const inherited =
     mode === undefined && effectiveMode !== undefined
       ? (options.find((option) => option.mode === effectiveMode) ?? undefined)
       : undefined;
-  const TriggerIcon = inherited?.Icon ?? selected.Icon;
-  const triggerText = inherited?.label ?? selected.label;
+  const TriggerIcon = selected.Icon;
+  const triggerText = mode === undefined ? "跟随全局" : selected.label;
+  const description = inherited
+    ? `跟随全局设置，当前生效：${inherited.label}。${inherited.description}`
+    : selected.description;
   return (
     <div className="wa-permission-control">
       <ActionMenu
+        align="start"
         label={`会话运行权限：${selected.label}`}
-        tooltip={false}
+        tooltip={inherited ? `跟随全局设置 · 当前：${inherited.label}` : false}
+        description={description}
         icon={
           <>
             <TriggerIcon aria-hidden="true" size={16} strokeWidth={1.6} />
@@ -98,7 +98,7 @@ export function ConversationPermission({
           >
             <option.Icon aria-hidden="true" size={16} />
             <span>{option.label}</span>
-            <small>{option.description}</small>
+            {option.mode === mode ? <Check aria-hidden="true" size={16} /> : null}
           </button>
         ))}
       </ActionMenu>

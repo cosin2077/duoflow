@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
-import { readFile } from "node:fs/promises";
 
 import { expect, test } from "./fixtures/extension";
+import { nativeArtifactDownload } from "./fixtures/native-download";
 import { regionAcceptanceBackend, reserveRegionAcceptanceRunner } from "./fixtures/region-runner";
 import { selectOption } from "./fixtures/select-option";
 
@@ -507,6 +507,19 @@ test("renders the Inline Agent card with the reference interaction model", async
   ).not.toContain("拖动调整大小");
   await expect(inline.getByRole("heading", { name: "选区对话，不是当前主会话" })).toBeVisible();
   await expect(inline.getByRole("button", { name: "发送 Inline 问题" })).toBeDisabled();
+  await inline.locator('input[type="file"]').setInputFiles({
+    name: "inline-notes.txt",
+    mimeType: "text/plain",
+    buffer: Buffer.from("Inline attachment preview"),
+  });
+  const preview = inline.getByRole("button", { name: "预览附件 inline-notes.txt" });
+  await expect(preview).toBeEnabled();
+  await preview.click();
+  const dialog = extension.page.getByRole("dialog", { name: "预览 inline-notes.txt" });
+  await expect(dialog.locator("pre")).toHaveText("Inline attachment preview");
+  await extension.page.keyboard.press("Escape");
+  await expect(dialog).toBeHidden();
+  await expect(preview).toBeFocused();
   await extension.page.screenshot({ path: testInfo.outputPath("inline-agent-card.png") });
 });
 
@@ -593,7 +606,7 @@ test("keeps Inline and translation actions at least 44px on narrow touch layouts
   const inline = extension.page.getByRole("dialog", { name: "Inline Agent" });
   for (const control of [
     inline.getByRole("button", { name: "关闭 Inline Agent" }),
-    inline.locator('label[title="添加 Inline 附件"]'),
+    inline.locator('label[data-tip="添加 Inline 附件"]'),
     inline.getByRole("button", { name: "发送 Inline 问题" }),
   ]) {
     const bounds = await control.boundingBox();
@@ -669,9 +682,10 @@ test("restores attachment references and provides safe preview and download", as
   await openAgent(extension.page);
   await expect(extension.page.getByRole("button", { name: "预览附件 1" })).toBeVisible();
 
-  const download = extension.page.waitForEvent("download");
-  await extension.page.getByRole("button", { name: "下载附件 1" }).click();
-  expect((await download).suggestedFilename()).toBe("evidence.txt");
+  const { bytes } = await nativeArtifactDownload(extension, "evidence.txt", () =>
+    extension.page.getByRole("button", { name: "下载附件 1" }).click(),
+  );
+  expect(bytes.toString("utf8")).toBe("e2e attachment body");
 });
 
 test("keeps HTML attachments sandboxed until the user explicitly runs them", async ({
@@ -779,13 +793,11 @@ test("persists and restores a maximum-size attachment through the browser RPC", 
   await extension.page.reload();
   await openAgent(extension.page);
   await expect(extension.page.getByRole("button", { name: "下载附件 1" })).toBeVisible();
-  const downloadPromise = extension.page.waitForEvent("download");
-  await extension.page.getByRole("button", { name: "下载附件 1" }).click();
-  const download = await downloadPromise;
-  const downloadPath = await download.path();
-  if (!downloadPath) throw new Error("The maximum-size attachment download has no file path");
-  const downloaded = await readFile(downloadPath);
-  expect(download.suggestedFilename()).toBe("large-attachment.bin");
+  const { bytes: downloaded } = await nativeArtifactDownload(
+    extension,
+    "large-attachment.bin",
+    () => extension.page.getByRole("button", { name: "下载附件 1" }).click(),
+  );
   expect(downloaded.byteLength).toBe(size);
   expect(createHash("sha256").update(downloaded).digest("hex")).toBe(expectedHash);
 });

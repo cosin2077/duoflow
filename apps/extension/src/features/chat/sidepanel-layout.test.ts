@@ -18,7 +18,7 @@ const markup = `<main class="wa-root wa-extension-shell is-chat">
 <div class="wa-selection-context-bar">选中的上下文</div><div class="wa-editor-handoff-notice">当前浏览页面与任务目标不同，请确认执行页面。</div>
 <div class="wa-message-scroll"><ol class="wa-message-list"><li>消息内容</li></ol></div>
 <div class="wa-chat-composer-slot"><div class="wa-r9-page-context"><span>当前页面</span><button class="wa-target-chip"><span class="wa-target-label">very-long-domain.example.test</span><span role="img" aria-label="页面不可用"><svg width="12" height="12"></svg></span></button></div><form class="wa-composer"><div class="wa-composer-card">
-<ul class="wa-attachment-tray">${Array.from({ length: 8 }, (_, i) => `<li><img width="40" height="40" alt="图片${i}" src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg'/%3E"><span>很长的图片附件名称${i}.png</span><button aria-label="移除附件 ${i}">×</button></li>`).join("")}</ul>
+<ul class="wa-attachment-tray">${Array.from({ length: 8 }, (_, i) => `<li><button class="wa-attachment-preview" aria-label="预览附件 ${i}"><img width="40" height="40" alt="图片${i}" src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg'/%3E"><span>很长的图片附件名称${i}.png</span></button><button class="wa-attachment-remove" aria-label="移除附件 ${i}">×</button></li>`).join("")}</ul>
 <textarea aria-label="指令" rows="1"></textarea><div class="wa-composer-toolbar">${button("添加附件")}${button("发送")}</div>
 </div></form></div></section></section></div></main>`;
 
@@ -34,7 +34,7 @@ describe("R9 sidepanel narrow geometry (source CSS, real Chromium)", () => {
     await browser?.close();
   });
   for (const width of [320, 360, 400, 480, 600]) {
-    it(`keeps the single header row and attachment strip inside ${width}px`, async () => {
+    it(`keeps the single header row and wrapped attachments inside ${width}px`, async () => {
       const page = await browser.newPage({ viewport: { width, height: 820 } });
       try {
         await page.setContent(
@@ -47,7 +47,7 @@ describe("R9 sidepanel narrow geometry (source CSS, real Chromium)", () => {
             return { top: r.top, bottom: r.bottom, right: r.right, height: r.height };
           };
           const tray = pick(".wa-attachment-tray");
-          const removers = [...tray.querySelectorAll("button")];
+          const removers = [...tray.querySelectorAll(".wa-attachment-remove")];
           return {
             header: rect(".wa-chat-header"),
             nav: rect(".wa-extension-nav"),
@@ -71,7 +71,8 @@ describe("R9 sidepanel narrow geometry (source CSS, real Chromium)", () => {
             rows: new Set(
               [...tray.children].map((el) => Math.round(el.getBoundingClientRect().top)),
             ).size,
-            scrollable: tray.scrollWidth > tray.clientWidth,
+            scrollable: tray.scrollHeight > tray.clientHeight,
+            horizontalOverflow: tray.scrollWidth > tray.clientWidth,
             removeSizes: removers.map((el) => ({
               width: el.getBoundingClientRect().width,
               height: el.getBoundingClientRect().height,
@@ -91,9 +92,10 @@ describe("R9 sidepanel narrow geometry (source CSS, real Chromium)", () => {
         expect(result.overflow).toBe(false);
         expect(result.tray.right).toBeLessThanOrEqual(width);
         expect(result.composer.right).toBeLessThanOrEqual(width);
-        expect(result.rows).toBe(1);
-        expect(result.scrollable).toBe(true);
-        expect(result.tray.height).toBeLessThanOrEqual(65);
+        expect(result.rows).toBeGreaterThan(1);
+        expect(result.horizontalOverflow).toBe(false);
+        expect(result.scrollable).toBe(result.rows > 3);
+        expect(result.tray.height).toBeLessThanOrEqual(173);
         expect(result.thumbnail.height).toBe(40);
         expect(result.removeSizes.every((r) => r.width >= 24 && r.height >= 24)).toBe(true);
         expect(result.message.top).toBeGreaterThanOrEqual(result.notice.bottom);

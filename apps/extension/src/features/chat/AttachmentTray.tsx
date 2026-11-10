@@ -32,9 +32,11 @@ export function AttachmentTray({
   artifacts,
   onRemove,
   onLoad,
+  onPreview,
 }: {
   artifacts: readonly StoredArtifact[];
   onLoad?: ((id: string) => Promise<ResolvedArtifact>) | undefined;
+  onPreview?: ((id: string) => void) | undefined;
   onRemove(id: StoredArtifact["id"]): void;
 }) {
   if (artifacts.length === 0) return null;
@@ -42,10 +44,25 @@ export function AttachmentTray({
     <ul className="wa-attachment-tray" aria-label="待发送附件">
       {artifacts.map((artifact) => (
         <li key={artifact.id}>
-          <AttachmentThumbnail artifact={artifact} onLoad={onLoad} />
-          <span title={artifact.name}>{artifact.name ?? "未命名附件"}</span>
+          {onPreview ? (
+            <button
+              type="button"
+              className="wa-attachment-preview"
+              aria-label={`预览附件 ${artifact.name ?? "未命名附件"}`}
+              onClick={() => onPreview(artifact.id)}
+            >
+              <AttachmentThumbnail artifact={artifact} onLoad={onLoad} />
+              <span>{artifact.name ?? "未命名附件"}</span>
+            </button>
+          ) : (
+            <span className="wa-attachment-preview">
+              <AttachmentThumbnail artifact={artifact} onLoad={onLoad} />
+              <span>{artifact.name ?? "未命名附件"}</span>
+            </span>
+          )}
           <button
             type="button"
+            className="wa-attachment-remove"
             aria-label={`移除附件 ${artifact.name ?? "未命名附件"}`}
             onClick={() => onRemove(artifact.id)}
           >

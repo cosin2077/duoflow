@@ -1196,6 +1196,7 @@ export function ChatShell({
                   <div className="wa-r9-page-context">{targetChip}</div>
                 ) : null}
                 <Composer
+                  onPreviewAttachment={onPreviewArtifact}
                   disabled={Boolean(editorDisabled)}
                   variant={sidepanel ? "sidepanel" : "page"}
                   onLoadArtifact={onLoadArtifact}

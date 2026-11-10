@@ -43,14 +43,18 @@ export function ActionMenu({
   disabled = false,
   disabledDescription,
   nestSecondary = false,
+  description,
+  align = "end",
 }: {
   label: string;
   children: ReactNode;
   icon?: ReactNode;
-  tooltip?: boolean;
+  tooltip?: boolean | string;
   disabled?: boolean;
   disabledDescription?: string | undefined;
   nestSecondary?: boolean;
+  description?: string | undefined;
+  align?: "start" | "end";
 }) {
   const id = useId();
   const uiRoot = useUiRoot();
@@ -78,7 +82,7 @@ export function ActionMenu({
     '[role^="menuitem"]:not(:disabled)',
     { enabled: open, trigger: trigger.current, modal: false, trapFocus: false },
   );
-  const [position, setPosition] = useState({ left: 8, top: 8 });
+  const [position, setPosition] = useState({ left: 8, top: 8, transformOrigin: "top right" });
   useEffect(() => {
     if (disabled) setOpen(false);
   }, [disabled]);
@@ -101,20 +105,22 @@ export function ActionMenu({
     // Entrance scale transforms must not shift the final anchor.
     const content = { width: menu.current.offsetWidth, height: menu.current.offsetHeight };
     const view = trigger.current.ownerDocument.defaultView;
+    const below = rect.bottom + content.height + 8 <= (view?.innerHeight ?? 600);
     setPosition({
       left: Math.max(
         8,
-        Math.min(rect.right - content.width, (view?.innerWidth ?? 800) - content.width - 8),
+        Math.min(
+          align === "start" ? rect.left : rect.right - content.width,
+          (view?.innerWidth ?? 800) - content.width - 8,
+        ),
       ),
-      top:
-        rect.bottom + content.height + 8 <= (view?.innerHeight ?? 600)
-          ? rect.bottom + 4
-          : Math.max(8, rect.top - content.height - 4),
+      top: below ? rect.bottom + 4 : Math.max(8, rect.top - content.height - 4),
+      transformOrigin: `${below ? "top" : "bottom"} ${align === "start" ? "left" : "right"}`,
     });
     menu.current
       .querySelector<HTMLButtonElement>("button:not(:disabled)")
       ?.focus({ preventScroll: true });
-  }, [open, moreOpen, menu]);
+  }, [open, moreOpen, menu, align]);
   useEffect(() => {
     if (!open) return;
     const document = trigger.current?.ownerDocument;
@@ -153,9 +159,9 @@ export function ActionMenu({
         type="button"
         className={`wa-header-button wa-more-button${keyboard ? "" : " wa-pointer-focus"}`}
         onPointerDown={() => setKeyboard(false)}
-        data-tip={tooltip ? label : undefined}
+        data-tip={typeof tooltip === "string" ? tooltip : tooltip ? label : undefined}
         aria-label={label}
-        aria-description={disabled && disabledDescription ? disabledDescription : undefined}
+        aria-description={disabled && disabledDescription ? disabledDescription : description}
         aria-haspopup="menu"
         aria-expanded={open}
         aria-controls={id}

@@ -43,7 +43,7 @@ import {
 import { isDeepResearchRequest, stripDeepResearchCommand } from "../features/agent/research-mode";
 import { type AgentSource, chromeAgentSource } from "../features/agent/source";
 import { currentTaskCycleId } from "../features/agent/task-usage";
-import { ArtifactPreviewDialog } from "../features/artifacts/preview";
+import { ArtifactPreviewDialog, downloadArtifactFile } from "../features/artifacts/preview";
 import type { ResolvedArtifact } from "../features/artifacts/service";
 import {
   type ArtifactSource,
@@ -804,6 +804,8 @@ export function PageAgentApp({
   const [pendingApproval, setPendingApproval] = useState<ToolCall>();
   const [defaultConversationMode, setDefaultConversationMode] =
     useState<import("@web-assist/contracts").RunMode>();
+  const [inheritedExecutionMode, setInheritedExecutionMode] =
+    useState<import("@web-assist/contracts").RunMode>();
   const [approvalError, setApprovalError] = useState<string>();
   const [inlinePendingApproval, setInlinePendingApproval] = useState<ToolCall>();
   const [inlineApprovalError, setInlineApprovalError] = useState<string>();
@@ -1056,6 +1058,7 @@ export function PageAgentApp({
       const readiness = await browserExtensionSource?.readiness();
       if (!readiness || requestId !== readinessRequest.current) return;
       setProviderConfigured(readiness.providerConfigured);
+      setInheritedExecutionMode(readiness.executionMode);
       if (readiness.starterTemplates) setStarterTemplates(readiness.starterTemplates);
       setPanelOpacity(readiness.panelOpacity ?? 100);
       if (!miniExpandedSave.current.pending)
@@ -3133,6 +3136,7 @@ export function PageAgentApp({
     snapshot && browserAgentSource?.setConversationPermission
       ? {
           mode: snapshot.conversation.executionMode,
+          effectiveMode: snapshot.run.mode,
           disabled:
             snapshot.run.activity?.phase === "steering" ||
             snapshot.run.activity?.phase === "compacting",
@@ -3547,14 +3551,7 @@ export function PageAgentApp({
     togglePanel,
     toggleMaximized,
   ]);
-  const downloadArtifact = (artifact: ResolvedArtifact) => {
-    const url = URL.createObjectURL(artifact.blob);
-    const anchor = document.createElement("a");
-    anchor.href = url;
-    anchor.download = artifact.name ?? "web-assist-artifact";
-    anchor.click();
-    URL.revokeObjectURL(url);
-  };
+  const downloadArtifact = downloadArtifactFile;
 
   useEffect(() => {
     // 只订阅模块私有总线，不再监听 window 上的同名公开事件：页面脚本无法伪造。
@@ -5009,6 +5006,7 @@ export function PageAgentApp({
               (browserAgentSource?.setConversationPermission
                 ? {
                     mode: defaultConversationMode,
+                    effectiveMode: defaultConversationMode ?? inheritedExecutionMode,
                     onChange: async (mode) => {
                       const draft = await browserAgentSource.create(newConversationId);
                       upsertSnapshot(draft);
@@ -5334,6 +5332,17 @@ export function PageAgentApp({
       ) : null}
       {visibleInlineAgent ? (
         <InlineAgentCard
+          onLoadArtifact={loadArtifactPreview}
+          onPreviewArtifact={(id) => {
+            void loadArtifactPreview(id)
+              .then(setPreviewArtifact)
+              .catch(() => pushPageToast("error", "无法预览附件"));
+          }}
+          onDownloadArtifact={(id) => {
+            void loadArtifactPreview(id)
+              .then(downloadArtifactFile)
+              .catch(() => pushPageToast("error", "无法下载附件"));
+          }}
           {...visibleInlineAgent}
           {...(visibleInlineAgent.session?.messages === undefined
             ? {}

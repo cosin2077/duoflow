@@ -215,3 +215,31 @@ describe("ActionMenu", () => {
     expect(screen.getByRole("menu", { name: "二" })).toBeInTheDocument();
   });
 });
+
+it.each([
+  { align: "start" as const, x: 120, y: 100, left: 120, top: 124, origin: "top left" },
+  { align: "end" as const, x: 120, y: 100, left: 8, top: 124, origin: "top right" },
+  { align: "start" as const, x: 900, y: 720, left: 816, top: 576, origin: "bottom left" },
+])("anchors $align and clamps/flips with matching origin", ({ align, x, y, left, top, origin }) => {
+  vi.spyOn(HTMLElement.prototype, "offsetWidth", "get").mockReturnValue(200);
+  vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockReturnValue(140);
+  const { unmount } = render(
+    <ActionMenu label="定位菜单" align={align}>
+      <button type="button">选项</button>
+    </ActionMenu>,
+  );
+  const trigger = screen.getByRole("button", { name: "定位菜单" });
+  vi.spyOn(trigger, "getBoundingClientRect").mockReturnValue({
+    left: x,
+    right: x + 60,
+    top: y,
+    bottom: y + 20,
+  } as DOMRect);
+  fireEvent.click(trigger);
+  const menu = screen.getByRole("menu");
+  expect(menu.style.left).toBe(`${left}px`);
+  expect(menu.style.top).toBe(`${top}px`);
+  expect(menu.style.transformOrigin).toBe(origin);
+  unmount();
+  vi.restoreAllMocks();
+});
