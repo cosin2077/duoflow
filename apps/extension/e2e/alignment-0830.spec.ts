@@ -77,8 +77,13 @@ test("persists templates, opacity, and Mini HUD layout in an isolated extension"
   await composer.fill("");
   await page.getByRole("button", { name: "管理首屏预设模板" }).click();
   const dialog = page.getByRole("dialog", { name: "首屏预设模板" });
+  // The redesigned dialog lists templates first; editing opens in the same dialog.
+  const firstTemplate = dialog.locator(".wa-starter-item").first();
+  await firstTemplate.hover();
+  await firstTemplate.getByRole("button", { name: /^编辑模板/u }).click();
   await dialog.getByLabel("名称").first().fill("检查文档");
   await dialog.getByLabel("提示词").first().fill("列出文档中的要点");
+  await dialog.getByRole("button", { name: "完成", exact: true }).click();
   await dialog.getByRole("button", { name: "保存", exact: true }).click();
   await expect(dialog).toBeHidden();
   await expect(page.getByRole("button", { name: "检查文档" })).toBeVisible();
@@ -106,7 +111,7 @@ test("persists templates, opacity, and Mini HUD layout in an isolated extension"
     .toBe(60);
   await page.screenshot({ path: testInfo.outputPath("opacity.png") });
   check();
-  await settings.getByRole("button", { name: "迷你对话", exact: true }).click();
+  await settings.getByRole("button", { name: "迷你助手", exact: true }).click();
   await expect
     .poll(
       async () =>
@@ -114,7 +119,7 @@ test("persists templates, opacity, and Mini HUD layout in an isolated extension"
     )
     .toBe("mini");
   await settings.getByRole("button", { name: "关闭", exact: true }).click();
-  const handle = page.getByRole("button", { name: "拖动迷你对话" });
+  const handle = page.getByRole("button", { name: "拖动迷你助手" });
   await expect(handle).toBeVisible();
   await expect(page.locator(".mini-answer")).toBeHidden();
   const before = await handle.boundingBox();
@@ -159,7 +164,7 @@ test("persists templates, opacity, and Mini HUD layout in an isolated extension"
     check = await bindGuard(other, profile);
     check();
     await other.goto(`${providerServer.primaryUrl}/basic`);
-    const otherHandle = other.getByRole("button", { name: "拖动迷你对话" });
+    const otherHandle = other.getByRole("button", { name: "拖动迷你助手" });
     await expect(otherHandle).toBeVisible();
     const otherPosition = await otherHandle.boundingBox();
     if (!otherPosition) throw new Error("Mini handle missing in second tab");

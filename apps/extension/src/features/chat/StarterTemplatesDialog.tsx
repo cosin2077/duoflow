@@ -339,11 +339,13 @@ export function StarterTemplatesDialog({
               取消
             </button>
             {selectedId === undefined ? (
-              <button type="submit" className="wa-starter-primary" disabled={saving}>
+              // Distinct keys stop React reusing the 完成 node as a submit button mid-click.
+              <button key="save" type="submit" className="wa-starter-primary" disabled={saving}>
                 {saving ? "保存中…" : "保存"}
               </button>
             ) : (
               <button
+                key="done"
                 type="button"
                 className="wa-starter-primary"
                 onClick={() => setSelectedId(undefined)}
