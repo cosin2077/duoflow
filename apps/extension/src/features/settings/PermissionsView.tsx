@@ -72,6 +72,7 @@ function CapabilityRow({
   id,
   label,
   description,
+  riskNote,
   checked,
   risk,
   riskLite,
@@ -83,6 +84,7 @@ function CapabilityRow({
   id: string;
   label: string;
   description: string;
+  riskNote?: string;
   checked: boolean;
   risk?: boolean;
   riskLite?: boolean;
@@ -119,6 +121,7 @@ function CapabilityRow({
             </>
           ) : null}
         </span>
+        {riskNote ? <span className="wa-capability-risk-note">{riskNote}</span> : null}
       </label>
       <label className="wa-switch" htmlFor={id}>
         <input
@@ -208,6 +211,7 @@ export function PermissionsView({
               id="wa-full-access"
               label="完全访问权限"
               description="允许主 Agent 自动执行页面提交、持久化写入、代码工具、Server 文件与命令等高风险操作；仍受硬性安全规则限制。"
+              riskNote="只在本会话选择跟随全局、且全局不是只读时生效。本会话若选了自动执行，不会打开完全访问。"
               checked={agent.fullAccessEnabled}
               risk
               onChange={(fullAccessEnabled) => {
@@ -222,11 +226,7 @@ export function PermissionsView({
                 onAgentChange({ ...agent, fullAccessEnabled });
               }}
             />
-            <small>
-              {sidepanel
-                ? "跟随全局且非只读时生效。"
-                : "只在本会话选择跟随全局、且全局不是只读时生效。本会话若选了自动执行，不会打开完全访问。"}
-            </small>
+            {sidepanel ? <small>跟随全局且非只读时生效。</small> : null}
             <SettingsField
               label={sidepanel ? "请求通道" : "LLM 请求通道"}
               id="wa-permissionsview-2"
@@ -240,19 +240,21 @@ export function PermissionsView({
                 </>
               }
             >
-              <SettingsSelect
-                id="wa-permissionsview-2"
-                ariaLabel="LLM 请求通道"
-                value="fetch"
-                options={[{ value: "fetch", label: "扩展后台 fetch（固定）" }]}
-                disabled
-                onChange={() => undefined}
-              />
-              <WebAssistIcon
-                className="wa-capability-transport-indicator"
-                name="pin"
-                aria-hidden="true"
-              />
+              <div className="wa-capability-transport-control">
+                <SettingsSelect
+                  id="wa-permissionsview-2"
+                  ariaLabel="LLM 请求通道"
+                  value="fetch"
+                  options={[{ value: "fetch", label: "扩展后台 fetch（固定）" }]}
+                  disabled
+                  onChange={() => undefined}
+                />
+                <WebAssistIcon
+                  className="wa-capability-transport-indicator"
+                  name="pin"
+                  aria-hidden="true"
+                />
+              </div>
             </SettingsField>
             <CapabilityRow
               id="wa-dom-tools"

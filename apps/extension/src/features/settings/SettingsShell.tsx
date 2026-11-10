@@ -421,19 +421,6 @@ export function SettingsShell({
                   />
                   <small>仅对完整面板生效，拖动时实时预览。</small>
                 </label>
-                <fieldset className="wa-settings-shell-density">
-                  <legend>界面密度</legend>
-                  {(["compact", "medium", "spacious"] as const).map((density) => (
-                    <button
-                      key={density}
-                      type="button"
-                      aria-pressed={settings.agent.settingsDensity === density}
-                      onClick={() => patch({ agent: { settingsDensity: density } })}
-                    >
-                      {density === "compact" ? "紧凑" : density === "medium" ? "中等" : "宽松"}
-                    </button>
-                  ))}
-                </fieldset>
                 <label className="wa-settings-shell-field" htmlFor="wa-shell-history-display">
                   <span>历史消息显示</span>
                   <Select

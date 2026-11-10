@@ -4,9 +4,12 @@ import { expect, test } from "./fixtures/extension";
 
 const reviewDir = resolve(process.cwd(), "../../docs/reviews/fix-options-page");
 
-test("desktop options navigation, density, and narrow layouts", async ({ extension }) => {
+test("desktop options navigation, fixed layout, and narrow layouts", async ({ extension }) => {
   const page = await extension.openExtensionPage("options.html");
   await expect(page.locator(".wa-settings-view")).toBeVisible();
+  await expect(page.getByRole("button", { name: "紧凑" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "中等" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "宽松" })).toHaveCount(0);
   const card = page.locator(".wa-settings-view > .wa-settings-card");
   const categoryNav = page.getByRole("navigation", { name: "设置分类" });
 
@@ -16,6 +19,11 @@ test("desktop options navigation, density, and narrow layouts", async ({ extensi
   );
   await expect(page.locator('[data-settings-section="status"]')).toBeVisible();
   await expect(page.locator('[data-settings-section="provider"]')).toBeHidden();
+  expect(
+    await page
+      .locator(".wa-extension-master-card")
+      .evaluate((element) => element.getBoundingClientRect().height),
+  ).toBeLessThan(120);
   const checkbox = page.getByRole("checkbox", { name: "显示高级选项" });
   const checkboxBox = await checkbox.evaluate((element) =>
     element.getBoundingClientRect().toJSON(),
@@ -28,6 +36,26 @@ test("desktop options navigation, density, and narrow layouts", async ({ extensi
     return { width: style.width, height: style.height };
   });
   expect(masterTrackSize).toEqual({ width: "40px", height: "24px" });
+
+  await categoryNav.getByRole("button", { name: "Agent 与安全" }).click();
+  await page.evaluate(() => scrollTo(0, 465));
+  await expect
+    .poll(() => page.evaluate(() => document.documentElement.scrollTop))
+    .toBeGreaterThanOrEqual(465);
+  const stickyGeometry = await page.evaluate(() => {
+    const root = document.querySelector<HTMLElement>("#root")?.shadowRoot ?? document;
+    const header = root.querySelector<HTMLElement>(".wa-settings-header");
+    const saveStatus = root.querySelector<HTMLElement>(".wa-save-footer");
+    return {
+      headerTop: header?.getBoundingClientRect().top ?? Number.NEGATIVE_INFINITY,
+      saveTop: saveStatus?.getBoundingClientRect().top ?? Number.NEGATIVE_INFINITY,
+      saveBottom: saveStatus?.getBoundingClientRect().bottom ?? Number.POSITIVE_INFINITY,
+    };
+  });
+  expect(Math.abs(stickyGeometry.headerTop)).toBeLessThanOrEqual(1);
+  expect(stickyGeometry.saveTop).toBeGreaterThanOrEqual(0);
+  expect(stickyGeometry.saveBottom).toBeLessThanOrEqual(56);
+  await page.evaluate(() => scrollTo(0, 0));
 
   await categoryNav.getByRole("button", { name: "交互" }).click();
   await expect(page.locator('[data-settings-section="appearance"]')).toBeVisible();
@@ -54,6 +82,25 @@ test("desktop options navigation, density, and narrow layouts", async ({ extensi
     return { width: style.width, height: style.height };
   });
   expect(permissionSwitchStyle).toEqual({ width: "40px", height: "24px" });
+  const transportGeometry = await page.evaluate(() => {
+    const root = document.querySelector<HTMLElement>("#root")?.shadowRoot ?? document;
+    const select = root.querySelector<HTMLElement>(
+      '.wa-capability-transport-control [aria-label="LLM 请求通道"]',
+    );
+    const pin = root.querySelector<HTMLElement>(".wa-capability-transport-indicator");
+    if (!select || !pin) return null;
+    const selectRect = select.getBoundingClientRect();
+    const pinRect = pin.getBoundingClientRect();
+    return {
+      centerDelta: Math.abs(
+        pinRect.top + pinRect.height / 2 - (selectRect.top + selectRect.height / 2),
+      ),
+      arrowClearance: selectRect.right - pinRect.right,
+    };
+  });
+  expect(transportGeometry).not.toBeNull();
+  expect(transportGeometry?.centerDelta).toBeLessThanOrEqual(1);
+  expect(transportGeometry?.arrowClearance).toBeGreaterThanOrEqual(24);
 
   await categoryNav.getByRole("button", { name: "服务与备份" }).click();
   const nativeServices = page.locator('[data-settings-section="native-services"]');
@@ -75,12 +122,6 @@ test("desktop options navigation, density, and narrow layouts", async ({ extensi
   await expect(disabledAction).toHaveCSS("cursor", "not-allowed");
   await categoryNav.getByRole("button", { name: "交互" }).click();
 
-  const beforeDensity = await card.evaluate((element) => element.getBoundingClientRect().width);
-  await page.getByRole("button", { name: "紧凑" }).click();
-  await expect(page.locator(".wa-settings-view")).toHaveAttribute(
-    "data-settings-density",
-    "compact",
-  );
   const toast = page.locator(".wa-toast-placement-settings");
   await expect(toast).toBeVisible();
   const toastRect = await toast.evaluate((element) => element.getBoundingClientRect().toJSON());
@@ -88,19 +129,13 @@ test("desktop options navigation, density, and narrow layouts", async ({ extensi
   expect(
     Math.abs((await page.evaluate(() => innerWidth)) - toastRect.right - 16),
   ).toBeLessThanOrEqual(2);
-  const afterDensity = await card.evaluate((element) => element.getBoundingClientRect().width);
-  expect(Math.abs(beforeDensity - afterDensity)).toBeLessThanOrEqual(1);
-  await page.getByRole("button", { name: "中等" }).click();
-  await expect(page.locator(".wa-settings-view")).toHaveAttribute(
-    "data-settings-density",
-    "medium",
-  );
   await expect(page.locator(".wa-page-toasts")).toHaveCount(0, { timeout: 8_000 });
 
   await mkdir(reviewDir, { recursive: true });
   for (const [width, height, name] of [
     [320, 900, "options-320.png"],
     [400, 900, "options-400.png"],
+    [700, 900, "options-700.png"],
     [1024, 900, "options-1024.png"],
     [1440, 1000, "options-maximized.png"],
   ] as const) {
@@ -111,6 +146,155 @@ test("desktop options navigation, density, and narrow layouts", async ({ extensi
     const pageWidth = await page.evaluate(() => document.documentElement.scrollWidth);
     expect(pageWidth).toBeLessThanOrEqual(width);
     await page.screenshot({ path: resolve(reviewDir, name), fullPage: true });
+  }
+});
+
+test("options honors dark theme tokens and keeps settings text readable", async ({ extension }) => {
+  const page = await extension.openExtensionPage("options.html");
+  await page.emulateMedia({ colorScheme: "dark" });
+  await expect(page.locator(".wa-settings-section h2").first()).toBeVisible();
+  await page.getByRole("button", { name: "Agent 与安全" }).click();
+
+  const contrast = await page.evaluate(() => {
+    const root = document.querySelector<HTMLElement>("#root")?.shadowRoot ?? document;
+    const settings = root.querySelector<HTMLElement>(".wa-settings-view");
+    const section = root.querySelector<HTMLElement>('[data-settings-section="capabilities"]');
+    const title = section?.querySelector<HTMLElement>("h2");
+    const body = section?.querySelector<HTMLElement>(".wa-capability-copy > span");
+    const rgb = (value: string) =>
+      value
+        .match(/[\d.]+/g)
+        ?.slice(0, 3)
+        .map(Number) ?? [];
+    const luminance = (value: string) => {
+      const channels = rgb(value).map((channel) => {
+        const normalized = channel / 255;
+        return normalized <= 0.04045 ? normalized / 12.92 : ((normalized + 0.055) / 1.055) ** 2.4;
+      });
+      return (
+        (channels[0] ?? 0) * 0.2126 + (channels[1] ?? 0) * 0.7152 + (channels[2] ?? 0) * 0.0722
+      );
+    };
+    const ratio = (foreground: string, background: string) => {
+      const values = [luminance(foreground), luminance(background)].sort((a, b) => b - a);
+      return ((values[0] ?? 0) + 0.05) / ((values[1] ?? 0) + 0.05);
+    };
+    const rootStyle = settings ? getComputedStyle(settings) : null;
+    const sectionStyle = section ? getComputedStyle(section) : null;
+    const titleStyle = title ? getComputedStyle(title) : null;
+    const bodyStyle = body ? getComputedStyle(body) : null;
+    return {
+      viewBackground: rootStyle?.backgroundColor ?? "",
+      cardBackground: sectionStyle?.backgroundColor ?? "",
+      titleContrast:
+        titleStyle && sectionStyle ? ratio(titleStyle.color, sectionStyle.backgroundColor) : 0,
+      bodyContrast:
+        bodyStyle && sectionStyle ? ratio(bodyStyle.color, sectionStyle.backgroundColor) : 0,
+    };
+  });
+
+  expect(contrast.viewBackground).not.toBe("rgb(247, 248, 252)");
+  expect(contrast.cardBackground).not.toBe("rgb(255, 255, 255)");
+  expect(contrast.titleContrast).toBeGreaterThanOrEqual(4.5);
+  expect(contrast.bodyContrast).toBeGreaterThanOrEqual(4.5);
+});
+
+test("the narrow options save status never blocks the close button", async ({ extension }) => {
+  for (const width of [320, 328, 360, 400, 480]) {
+    const page = await extension.openExtensionPage("options.html");
+    await page.setViewportSize({ width, height: 800 });
+    const closeButton = page.getByRole("button", { name: "关闭设置" });
+    await expect(closeButton).toBeVisible();
+    const target = await closeButton.evaluate((button) => {
+      const rect = button.getBoundingClientRect();
+      const root = button.getRootNode();
+      if (!(root instanceof ShadowRoot))
+        throw new Error("Options is not mounted in its shadow root");
+      const x = rect.left + rect.width / 2;
+      const y = rect.top + rect.height / 2;
+      const hit = root.elementFromPoint(x, y);
+      const status = root.querySelector<HTMLElement>(".wa-save-footer");
+      const statusRect = status?.getBoundingClientRect();
+      return {
+        x,
+        y,
+        buttonContainsHit: hit === button || button.contains(hit),
+        hitButtonName: hit?.closest("button")?.getAttribute("aria-label") ?? null,
+        statusPointerEvents: status ? getComputedStyle(status).pointerEvents : "missing",
+        overlapsClose: Boolean(
+          statusRect &&
+            statusRect.left < rect.right &&
+            statusRect.right > rect.left &&
+            statusRect.top < rect.bottom &&
+            statusRect.bottom > rect.top,
+        ),
+      };
+    });
+    expect(target.buttonContainsHit, `close center was intercepted at ${width}px`).toBe(true);
+    expect(target.hitButtonName).toBe("关闭设置");
+    expect(target.statusPointerEvents).toBe("none");
+    expect(target.overlapsClose).toBe(false);
+
+    if (width <= 328) {
+      const closed = page.waitForEvent("close");
+      await page.mouse.click(target.x, target.y);
+      await closed;
+    } else {
+      await page.close();
+    }
+  }
+});
+
+test("invalid API Base save status uses the danger theme color", async ({ extension }) => {
+  const page = await extension.openExtensionPage("options.html");
+  await page.goto(`chrome-extension://${extension.id}/options.html?focus=model`);
+  const baseUrl = page.getByRole("textbox", { name: "API Base" }).first();
+  await expect(baseUrl).toBeVisible();
+  await baseUrl.fill("not-a-valid-url");
+  await baseUrl.press("Tab");
+  await expect(baseUrl).toHaveAttribute("aria-invalid", "true");
+  const status = page.locator(".wa-save-footer");
+  await expect(status).toHaveClass(/is-invalid/);
+  const colors = await status.evaluate((element) => {
+    const expected = document.createElement("span");
+    expected.style.color = "var(--wa-settings-danger)";
+    element.parentElement?.append(expected);
+    const expectedColor = getComputedStyle(expected).color;
+    expected.remove();
+    return { actual: getComputedStyle(element).color, expected: expectedColor };
+  });
+  expect(colors.actual).toBe(colors.expected);
+});
+
+test("enabled status description meets AA contrast in light and dark themes", async ({
+  extension,
+}) => {
+  const page = await extension.openExtensionPage("options.html");
+  for (const colorScheme of ["light", "dark"] as const) {
+    await page.emulateMedia({ colorScheme });
+    const contrast = await page.locator(".wa-extension-master-card").evaluate((card) => {
+      const description = card.querySelector<HTMLElement>(".wa-capability-copy > span");
+      if (!description) throw new Error("Options status description is missing");
+      const rgb = (value: string) =>
+        value
+          .match(/[\d.]+/g)
+          ?.slice(0, 3)
+          .map(Number) ?? [];
+      const luminance = (value: string) => {
+        const channels = rgb(value).map((channel) => {
+          const normalized = channel / 255;
+          return normalized <= 0.04045 ? normalized / 12.92 : ((normalized + 0.055) / 1.055) ** 2.4;
+        });
+        return (
+          (channels[0] ?? 0) * 0.2126 + (channels[1] ?? 0) * 0.7152 + (channels[2] ?? 0) * 0.0722
+        );
+      };
+      const foreground = getComputedStyle(description).color;
+      const background = getComputedStyle(card).backgroundColor;
+      const values = [luminance(foreground), luminance(background)].sort((a, b) => b - a);
+      return ((values[0] ?? 0) + 0.05) / ((values[1] ?? 0) + 0.05);
+    });
+    expect(contrast, `${colorScheme} status description contrast`).toBeGreaterThanOrEqual(4.5);
   }
 });
 
