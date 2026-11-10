@@ -521,7 +521,6 @@ export function InlineAgentCard({
         type="button"
         className="wa-inline-resize"
         aria-label="调整 Inline Agent 大小"
-        data-tip="拖动调整大小"
         onPointerDown={(event) => {
           if (event.button !== 0) return;
           event.preventDefault();
@@ -1124,7 +1123,6 @@ export function TranslationCard({
         type="button"
         className="wa-xlate-resize"
         aria-label="调整翻译卡片大小"
-        data-tip="拖动调整大小"
         onPointerDown={(event) => {
           if (event.button !== 0) return;
           event.preventDefault();

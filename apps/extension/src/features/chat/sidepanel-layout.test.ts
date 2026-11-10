@@ -291,7 +291,7 @@ describe("R9 sidepanel narrow geometry (source CSS, real Chromium)", () => {
     });
   }
 
-  it("fades collapsed sidepanel replies to the transparent assistant surface color", async () => {
+  it("fades collapsed sidepanel reply content with a background-agnostic mask", async () => {
     const page = await browser.newPage({ viewport: { width: 360, height: 795 } });
     try {
       await page.setContent(`<html><head><style>${sidepanelCss()}</style></head><body style="margin:0">
@@ -303,11 +303,15 @@ describe("R9 sidepanel narrow geometry (source CSS, real Chromium)", () => {
           </section>
         </main>
       </body></html>`);
-      const background = await page
-        .locator(".wa-message-content-wrap")
-        .evaluate((element) => getComputedStyle(element, "::after").backgroundImage);
-
-      expect(background).toContain("10, 20, 30");
+      const fade = await page.locator(".wa-message-content-wrap").evaluate((element) => {
+        const content = element.querySelector(".wa-message-content-inner");
+        return {
+          mask: content ? getComputedStyle(content).maskImage : "",
+          overlayContent: getComputedStyle(element, "::after").content,
+        };
+      });
+      expect(fade.mask).toContain("linear-gradient");
+      expect(fade.overlayContent).toBe("none");
     } finally {
       await page.close();
     }

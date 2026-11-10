@@ -37,3 +37,56 @@ for (const width of [360, 1280]) {
     }
   });
 }
+
+test("keeps the API key site pin clear of the clear-key action", async ({
+  extension,
+  providerServer,
+}) => {
+  await extension.configureProvider(providerServer.primaryUrl);
+  await extension.page.goto(`${providerServer.primaryUrl}/basic`);
+  const options = await extension.openExtensionPage("options.html");
+  try {
+    await options.setViewportSize({ width: 1280, height: 900 });
+    await extension.page.bringToFront();
+    await options.reload();
+    await openOptionsCategory(options, "模型");
+    const pin = options.locator('.wa-site-toggle[data-site-key="apiKey"]');
+    const clear = options.getByRole("button", { name: "清除 API Key", exact: true });
+    await expect(pin).toBeVisible();
+    await expect(clear).toBeVisible();
+    const geometry = await clear.evaluate((clearButton) => {
+      const root = clearButton.getRootNode();
+      if (!(root instanceof ShadowRoot)) return null;
+      const pinButton = root.querySelector<HTMLElement>('.wa-site-toggle[data-site-key="apiKey"]');
+      if (!pinButton) return null;
+      const clearBox = clearButton.getBoundingClientRect();
+      const pinBox = pinButton.getBoundingClientRect();
+      const hit = root.elementFromPoint(
+        clearBox.left + clearBox.width / 2,
+        clearBox.top + clearBox.height / 2,
+      );
+      return {
+        pinPosition: getComputedStyle(pinButton).position,
+        overlaps:
+          pinBox.left < clearBox.right &&
+          pinBox.right > clearBox.left &&
+          pinBox.top < clearBox.bottom &&
+          pinBox.bottom > clearBox.top,
+        centerHitsClear: hit === clearButton || clearButton.contains(hit),
+      };
+    });
+    expect(geometry).toEqual({
+      pinPosition: "static",
+      overlaps: false,
+      centerHitsClear: true,
+    });
+    options.once("dialog", (dialog) => void dialog.accept());
+    const clearBox = await clear.boundingBox();
+    if (!clearBox) throw new Error("Clear API Key button has no geometry");
+    await options.mouse.click(clearBox.x + clearBox.width / 2, clearBox.y + clearBox.height / 2);
+    await expect(options.getByPlaceholder("已清除，保存后生效")).toBeVisible();
+    await expect(pin).toBeVisible();
+  } finally {
+    await options.close();
+  }
+});

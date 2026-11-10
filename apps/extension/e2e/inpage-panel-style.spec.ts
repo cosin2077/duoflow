@@ -1,8 +1,4 @@
-import { mkdir } from "node:fs/promises";
-import { resolve } from "node:path";
 import { expect, test } from "./fixtures/extension";
-
-const reviewRoot = resolve(process.cwd(), "../../docs/reviews/fix-polish-a");
 
 async function expectNoDuplicateInstantTooltips(page: import("@playwright/test").Page) {
   const duplicates = await page.evaluate(() => {
@@ -31,8 +27,7 @@ async function expectNoDuplicateInstantTooltips(page: import("@playwright/test")
 }
 
 async function capture(page: import("@playwright/test").Page, name: string): Promise<void> {
-  await mkdir(reviewRoot, { recursive: true });
-  await page.screenshot({ path: resolve(reviewRoot, name), fullPage: false });
+  await page.screenshot({ path: test.info().outputPath(name), fullPage: false });
 }
 
 async function expectDocumentSurface(
@@ -91,6 +86,13 @@ test("side panel uses a consistent unconfigured status and settings surface", as
   await expectDocumentSurface(sidepanel, { dark: true });
   await capture(sidepanel, "sidepanel-dark-400.png");
   await sidepanel.emulateMedia({ colorScheme: "light" });
+  for (const width of [320, 360, 400]) {
+    await sidepanel.setViewportSize({ width, height: 820 });
+    await capture(sidepanel, `sidepanel-light-${width}.png`);
+    await sidepanel.emulateMedia({ colorScheme: "dark" });
+    await capture(sidepanel, `sidepanel-dark-${width}.png`);
+    await sidepanel.emulateMedia({ colorScheme: "light" });
+  }
 
   await sidepanel.getByRole("button", { name: "更多对话操作" }).click();
   await sidepanel.getByRole("menuitem", { name: "更多操作" }).click();
@@ -167,6 +169,8 @@ test("page panel shares R11 empty state, sized icons, and compact header actions
   const panel = page.locator(".wa-page-panel");
   await expect(panel).toBeVisible();
   await expectNoDuplicateInstantTooltips(page);
+  const toolsButton = page.locator(".af-tools");
+  await expect(toolsButton).toHaveCSS("position", "absolute");
 
   const workbenchButton = panel.getByRole("button", { name: "工作台" });
   await workbenchButton.click();
@@ -238,6 +242,9 @@ test("page panel shares R11 empty state, sized icons, and compact header actions
   await page.setViewportSize({ width: 320, height: 800 });
   await expect(template).toBeVisible();
   await capture(page, "page-empty-320.png");
+  await page.emulateMedia({ colorScheme: "dark" });
+  await capture(page, "page-dark-narrow-320.png");
+  await page.emulateMedia({ colorScheme: "light" });
 
   const header = panel.locator(".wa-chat-header");
   const iconButtons = header.locator("button");
@@ -281,17 +288,13 @@ test("page panel shares R11 empty state, sized icons, and compact header actions
   await moreButton.click();
   const menu = page.getByRole("menu");
   await expectNoDuplicateInstantTooltips(page);
-  await menu.getByRole("menuitem", { name: "更多操作" }).click();
-  await expectNoDuplicateInstantTooltips(page);
+  await expect(menu.getByRole("menuitem", { name: "导出会话为 Markdown" })).toBeVisible();
+  await expect(menu.getByRole("menuitem", { name: "更多操作" })).toHaveCount(0);
   const markdown = menu.getByRole("menuitem", { name: "导出会话为 Markdown" });
   await expect(markdown).not.toHaveAttribute("data-tip");
   await expect(markdown).not.toHaveAttribute("title");
   await expect(markdown.locator("span")).toHaveText("导出会话为 Markdown");
-  const labelledItems = [
-    "导出会话为 JSON",
-    "打开文件工作区",
-    "压缩上下文",
-  ];
+  const labelledItems = ["导出会话为 JSON", "打开文件工作区", "压缩上下文"];
   for (const name of labelledItems) {
     const item = menu.getByRole("menuitem", { name });
     await expect(item).not.toHaveAttribute("data-tip");
@@ -313,7 +316,6 @@ test("page panel shares R11 empty state, sized icons, and compact header actions
     await expect(item.locator("svg")).toHaveJSProperty("clientHeight", 16);
   }
   await page.keyboard.press("Escape");
-  await page.keyboard.press("Escape");
   await expect(page.getByRole("menu")).toBeHidden();
 
   await panel.getByRole("button", { name: "更多对话操作" }).click();
@@ -325,12 +327,176 @@ test("page panel shares R11 empty state, sized icons, and compact header actions
   await pageSettings.getByRole("button", { name: "关闭", exact: true }).click();
 
   await page.setViewportSize({ width: 1280, height: 900 });
+  await page.emulateMedia({ colorScheme: "dark" });
+  await capture(page, "page-dark-wide.png");
+  await page.emulateMedia({ colorScheme: "light" });
   await panel.getByRole("button", { name: "最大化对话面板" }).click();
   await expect(panel).toHaveClass(/is-maximized/u);
   await capture(page, "page-maximized.png");
 
   await page.locator(".wa-chat-header").getByRole("button", { name: "最小化为迷你条" }).click();
   await expect(page.locator("[data-mini-hud]")).toBeVisible();
+  const hudTooltip = page.locator("[data-mini-hud] [data-tip]").first();
+  await hudTooltip.hover();
+  await expect(hudTooltip).toHaveAttribute("data-tip-placement", "top");
+  const hudTooltipGeometry = await hudTooltip.evaluate((button) => ({
+    bottom: button.getBoundingClientRect().bottom,
+    viewportHeight: window.innerHeight,
+    tooltipBottom: getComputedStyle(button, "::after").bottom,
+  }));
+  expect(hudTooltipGeometry.bottom + 28).toBeGreaterThan(hudTooltipGeometry.viewportHeight);
+  expect(hudTooltipGeometry.tooltipBottom).not.toBe("auto");
   await expectNoDuplicateInstantTooltips(page);
   await capture(page, "page-mini-hud.png");
+});
+
+test("desktop page panel resizes from every edge and keeps the wide overflow menu flat", async ({
+  extension,
+  providerServer,
+}) => {
+  await extension.configureProvider(providerServer.primaryUrl);
+  const page = extension.page;
+  await page.setViewportSize({ width: 1280, height: 860 });
+  await page.goto(`${providerServer.primaryUrl}/basic`);
+  await page.getByRole("button", { name: "打开 Web Assist" }).click();
+  const panel = page.locator(".wa-page-panel");
+  await expect(panel).toBeVisible();
+  const initial = await panel.boundingBox();
+  const title = await panel.locator(".wa-chat-header h1").boundingBox();
+  if (!initial || !title) throw new Error("desktop panel geometry is missing");
+  const startX = title.x + Math.min(12, title.width / 2);
+  const startY = title.y + title.height / 2;
+  const deltaX = (1280 - initial.width) / 2 - initial.x;
+  const deltaY = (860 - initial.height) / 2 - initial.y;
+  await page.mouse.move(startX, startY);
+  await page.mouse.down();
+  await page.mouse.move(startX + deltaX, startY + deltaY, { steps: 6 });
+  await page.mouse.up();
+
+  const handles = panel.locator(".wa-panel-resize");
+  await expect(handles).toHaveCount(8);
+  const metrics = await handles.evaluateAll((items) =>
+    items.map((item) => {
+      const rect = item.getBoundingClientRect();
+      const style = getComputedStyle(item);
+      const grip = getComputedStyle(item, "::after");
+      return {
+        edge: item.getAttribute("data-edge"),
+        position: style.position,
+        cursor: style.cursor,
+        hasGrip: [
+          grip.borderTopWidth,
+          grip.borderRightWidth,
+          grip.borderBottomWidth,
+          grip.borderLeftWidth,
+        ].some((width) => width !== "0px"),
+        tooltip: grip.content,
+        width: rect.width,
+        height: rect.height,
+      };
+    }),
+  );
+  for (const item of metrics) {
+    expect(item.position, item.edge ?? "resize handle").toBe("absolute");
+    expect(item.cursor, item.edge ?? "resize handle").toMatch(/resize/u);
+    expect(item.tooltip).not.toContain("拖动调整面板大小");
+    if (["nw", "ne", "se", "sw"].includes(item.edge ?? "")) {
+      expect(item.hasGrip, `${item.edge} corner grip visibility`).toBe(item.edge === "se");
+    }
+    expect(item.width).toBeGreaterThan(0);
+    expect(item.height).toBeGreaterThan(0);
+  }
+  for (const edge of ["nw", "ne", "sw", "se"]) {
+    const control = panel.locator(`.wa-panel-resize[data-edge="${edge}"]`);
+    await control.hover();
+    const hasGrip = await control.evaluate((element) => {
+      const style = getComputedStyle(element, "::after");
+      return (
+        style.content !== "none" &&
+        [style.borderTopWidth, style.borderRightWidth, style.borderBottomWidth, style.borderLeftWidth]
+          .some((width) => width !== "0px")
+      );
+    });
+    expect(hasGrip, `${edge} hover grip visibility`).toBe(edge === "se");
+  }
+  let capturedLiveBadge = false;
+  for (const edge of ["nw", "ne", "se", "sw", "n", "e", "s", "w"]) {
+    const control = panel.locator(`.wa-panel-resize[data-edge="${edge}"]`);
+    const before = await panel.boundingBox();
+    const handle = await control.boundingBox();
+    if (!before || !handle) throw new Error(`${edge} resize geometry is missing`);
+    const centerX = handle.x + handle.width / 2;
+    const centerY = handle.y + handle.height / 2;
+    const deltaX = edge.includes("w") ? -24 : edge.includes("e") ? 24 : 0;
+    const deltaY = edge.includes("n") ? -20 : edge.includes("s") ? 20 : 0;
+    const drag = async (dx: number, dy: number) => {
+      await page.mouse.move(centerX, centerY);
+      await page.mouse.down();
+      await page.mouse.move(centerX + dx, centerY + dy, { steps: 4 });
+      if (["nw", "ne", "se", "sw"].includes(edge)) {
+        const hasGrip = await control.evaluate((element) => {
+          const style = getComputedStyle(element, "::after");
+          return (
+            style.content !== "none" &&
+            [
+              style.borderTopWidth,
+              style.borderRightWidth,
+              style.borderBottomWidth,
+              style.borderLeftWidth,
+            ].some((width) => width !== "0px")
+          );
+        });
+        expect(hasGrip, `${edge} resize grip visibility`).toBe(edge === "se");
+      }
+      const badge = panel.locator(".wa-panel-size-badge");
+      await expect(badge).toBeVisible();
+      await expect(badge).toHaveAttribute("data-resizing", "true");
+      const badgePosition = await badge.evaluate((element) => {
+        const panelElement = element.closest<HTMLElement>(".wa-page-panel");
+        const hint = panelElement?.querySelector<HTMLElement>(".wa-composer-hint");
+        if (!panelElement || !hint) return null;
+        const panelBox = panelElement.getBoundingClientRect();
+        const badgeBox = element.getBoundingClientRect();
+        const hintBox = hint.getBoundingClientRect();
+        return {
+          centered:
+            Math.abs(badgeBox.left + badgeBox.width / 2 - (panelBox.left + panelBox.width / 2)) <=
+            2,
+          aboveHint: badgeBox.bottom < hintBox.top,
+        };
+      });
+      expect(badgePosition).toEqual({ centered: true, aboveHint: true });
+      if (!capturedLiveBadge) {
+        await capture(page, "page-resize-light-wide.png");
+        capturedLiveBadge = true;
+      }
+      await page.mouse.up();
+      await expect(badge).not.toHaveAttribute("data-resizing", "true", { timeout: 600 });
+      await expect(badge).toHaveCount(0, { timeout: 600 });
+    };
+    await drag(deltaX, deltaY);
+    const first = await panel.boundingBox();
+    if (first && Math.abs(first.width + first.height - before.width - before.height) <= 10) {
+      // The default panel nearly fills the viewport vertically. On a clamped edge, drag inward.
+      await drag(-deltaX, -deltaY);
+    }
+    await expect
+      .poll(async () => {
+        const next = await panel.boundingBox();
+        return next ? Math.abs(next.width + next.height - before.width - before.height) : 0;
+      })
+      .toBeGreaterThan(10);
+  }
+  const header = panel.locator(".wa-chat-header");
+  await expect
+    .poll(async () => (await header.boundingBox())?.width ?? 0)
+    .toBeGreaterThanOrEqual(520);
+  await page.emulateMedia({ colorScheme: "dark" });
+  await capture(page, "page-resize-dark-wide.png");
+  await capture(page, "page-dark-wide.png");
+  await page.emulateMedia({ colorScheme: "light" });
+  await panel.getByRole("button", { name: "更多对话操作" }).click();
+  const menu = page.getByRole("menu", { name: "更多对话操作" });
+  await expect(menu.getByRole("menuitem", { name: "导出会话为 Markdown" })).toBeVisible();
+  await expect(menu.getByRole("menuitem", { name: "更多操作" })).toHaveCount(0);
 });
