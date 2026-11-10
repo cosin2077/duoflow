@@ -6949,10 +6949,12 @@ summary[data-tip]:focus-visible::after {
   color: var(--wa-error-ink);
 }
 .wa-starter-dialog-footer .wa-starter-secondary {
+  /* Local token: resolves --wa-line on this element so dark themes keep their stroke. */
+  --wa-starter-secondary-stroke: inset 0 0 0 1px var(--wa-line);
   background: var(--wa-surface);
   color: var(--wa-ink);
   border: 0;
-  box-shadow: inset 0 0 0 1px var(--wa-line);
+  box-shadow: var(--wa-starter-secondary-stroke);
 }
 .wa-starter-secondary:hover:not(:disabled),
 .wa-starter-secondary:focus-visible {
