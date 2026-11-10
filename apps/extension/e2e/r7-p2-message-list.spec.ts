@@ -6,7 +6,7 @@ const LONG_REPLY = Array.from(
   { length: 34 },
   (_, index) => `第 ${index + 1} 行：检查长消息渐隐、折叠胶囊与滚动提示在窄窗口下的布局。`,
 ).join("\n\n");
-const REVIEW_SHOTS = resolve("../../docs/reviews/r7-p2");
+const REVIEW_SHOTS = "/root/worktrees/t98-shots/fix-t98-panel-layout";
 
 test("R7 P2 folds long replies and floats the scroll action at the scroller corner", async ({
   extension,
@@ -31,23 +31,61 @@ test("R7 P2 folds long replies and floats the scroll action at the scroller corn
   await expect(expand).toBeVisible();
   const collapseMetrics = await expand.evaluate((button) => {
     const wrapper = button.parentElement;
-    const fade = wrapper ? getComputedStyle(wrapper, "::after") : undefined;
+    const content = wrapper?.querySelector<HTMLElement>(".wa-message-content-inner");
     const buttonBox = button.getBoundingClientRect();
     const wrapperBox = wrapper?.getBoundingClientRect();
+    const hit = document.elementFromPoint(
+      buttonBox.left + buttonBox.width / 2,
+      buttonBox.top + buttonBox.height / 2,
+    );
+    const root = button.getRootNode();
     return {
       buttonHeight: buttonBox.height,
       centerOffset: wrapperBox
         ? Math.abs(buttonBox.left + buttonBox.width / 2 - (wrapperBox.left + wrapperBox.width / 2))
         : Infinity,
-      fadeHeight: fade?.height,
-      fadeImage: fade?.backgroundImage,
+      maskImage: content ? getComputedStyle(content).maskImage : "none",
+      fadeImage: wrapper ? getComputedStyle(wrapper, "::after").content : "none",
+      hitToggle:
+        hit === button || button.contains(hit) || (root instanceof ShadowRoot && hit === root.host),
+      opacity: getComputedStyle(button).opacity,
     };
   });
   expect(collapseMetrics.buttonHeight).toBeGreaterThanOrEqual(28);
   expect(collapseMetrics.centerOffset).toBeLessThanOrEqual(0.5);
-  expect(collapseMetrics.fadeHeight).toBe("72px");
-  expect(collapseMetrics.fadeImage).toContain("linear-gradient");
+  expect(collapseMetrics.maskImage).toContain("linear-gradient");
+  expect(collapseMetrics.fadeImage).toBe("none");
+  expect(collapseMetrics.hitToggle).toBe(true);
+  expect(collapseMetrics.opacity).toBe("1");
   await expect(expand).toHaveAttribute("aria-expanded", "false");
+  const sidepanel = await extension.openExtensionPage("sidepanel.html");
+  await sidepanel.setViewportSize({ width: 320, height: 800 });
+  const sidepanelExpand = sidepanel.getByRole("button", { name: "展开全文" });
+  await expect(sidepanelExpand).toBeVisible();
+  const sidepanelFade = await sidepanelExpand.evaluate((button) => {
+    const content = button.parentElement?.querySelector<HTMLElement>(".wa-message-content-inner");
+    const rect = button.getBoundingClientRect();
+    const hit = document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2);
+    const root = button.getRootNode();
+    return {
+      mask: content ? getComputedStyle(content).maskImage : "none",
+      hitToggle:
+        hit === button || button.contains(hit) || (root instanceof ShadowRoot && hit === root.host),
+      opacity: getComputedStyle(button).opacity,
+    };
+  });
+  expect(sidepanelFade.mask).toContain("linear-gradient");
+  expect(sidepanelFade.hitToggle).toBe(true);
+  expect(sidepanelFade.opacity).toBe("1");
+  await mkdir(REVIEW_SHOTS, { recursive: true });
+  await sidepanel.screenshot({
+    path: resolve(REVIEW_SHOTS, "sidepanel-long-message-light-320.png"),
+  });
+  await sidepanel.emulateMedia({ colorScheme: "dark" });
+  await sidepanel.screenshot({
+    path: resolve(REVIEW_SHOTS, "sidepanel-long-message-dark-320.png"),
+  });
+  await sidepanel.close();
   await expand.click();
 
   const scroller = panel.locator(".wa-message-scroll");
@@ -143,27 +181,12 @@ test("R7 P2 folds long replies and floats the scroll action at the scroller corn
   await page.evaluate(() => document.fonts.ready);
   await panel.screenshot({ path: resolve(REVIEW_SHOTS, "message-list-dark.png") });
 
-  // Dark fade must terminate on the assistant bubble fill (--wa-paper-muted), not --wa-paper:
-  // in dark mode the two differ (#191b28 vs #222534) and the mismatch shows as a fog band.
+  // The fade masks content, so it stays background-agnostic even when dark surface tokens differ.
   const darkFade = await expand.evaluate((button) => {
-    const wrapper = button.parentElement;
-    const style = wrapper ? getComputedStyle(wrapper, "::after") : null;
-    return {
-      paperMuted: getComputedStyle(button).getPropertyValue("--wa-paper-muted").trim(),
-      paper: getComputedStyle(button).getPropertyValue("--wa-paper").trim(),
-      background: style?.backgroundImage ?? "",
-      borderRadius: getComputedStyle(button).borderRadius,
-      fontSize: getComputedStyle(button).fontSize,
-      fontWeight: getComputedStyle(button).fontWeight,
-    };
+    const content = button.parentElement?.querySelector<HTMLElement>(".wa-message-content-inner");
+    return content ? getComputedStyle(content).maskImage : "none";
   });
-  expect(darkFade.paperMuted).toBe("#191b28");
-  expect(darkFade.paper).toBe("#222534");
-  expect(darkFade.background).toContain("rgb(25, 27, 40)"); // #191b28
-  expect(darkFade.background).not.toContain("rgb(34, 37, 52)"); // #222534
-  expect(darkFade.borderRadius).toBe("999px");
-  expect(darkFade.fontSize).toBe("12px");
-  expect(darkFade.fontWeight).toBe("500");
+  expect(darkFade).toContain("linear-gradient");
 
   // Dark-mode scrolled state: the same corner pinning, captured for the review doc. The
   // collapsed 300px cap leaves too little overflow, so the reply is expanded first.

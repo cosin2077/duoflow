@@ -25,6 +25,7 @@ export function ensureOpenUiShadowRoot(
   mount.className = "wa-root";
   mount.setAttribute(UI_SHADOW_MOUNT_ATTRIBUTE, "");
   shadow.append(mount);
+  installTooltipPlacement(mount);
   return mount;
 }
 
@@ -135,6 +136,7 @@ export function findUiRoot(node: Node | null | undefined): HTMLElement | null {
 }
 
 export function ensureUiOverlayContainer(root: HTMLElement | ShadowRoot): HTMLElement {
+  installTooltipPlacement(root);
   const existing = [...root.children].find(
     (child): child is HTMLElement =>
       child instanceof HTMLElement && child.hasAttribute(UI_OVERLAY_ROOT_ATTRIBUTE),
@@ -146,6 +148,29 @@ export function ensureUiOverlayContainer(root: HTMLElement | ShadowRoot): HTMLEl
   overlay.setAttribute(UI_OVERLAY_ROOT_ATTRIBUTE, "");
   root.append(overlay);
   return overlay;
+}
+
+const tooltipPlacementRoots = new WeakSet<HTMLElement | ShadowRoot>();
+
+function installTooltipPlacement(root: HTMLElement | ShadowRoot): void {
+  if (tooltipPlacementRoots.has(root)) return;
+  tooltipPlacementRoots.add(root);
+  const update = (event: Event) => {
+    const target = event
+      .composedPath()
+      .find(
+        (item): item is HTMLElement =>
+          item instanceof HTMLElement && item.matches(":where(button, label, summary)[data-tip]"),
+      );
+    if (!target) return;
+    const view = target.ownerDocument.defaultView;
+    if (!view) return;
+    const rect = target.getBoundingClientRect();
+    if (rect.bottom + 28 > view.innerHeight) target.dataset.tipPlacement = "top";
+    else delete target.dataset.tipPlacement;
+  };
+  root.addEventListener("pointerover", update, true);
+  root.addEventListener("focusin", update, true);
 }
 
 export function getUiOverlayContainer(node: Node): HTMLElement {
@@ -202,11 +227,16 @@ export function createUiRootController(container: HTMLElement): UiRootController
     container.matches(UI_ROOT_SELECTOR)
       ? container
       : container.querySelector<HTMLElement>(UI_ROOT_SELECTOR);
+  const getTooltipRoot = () => {
+    const root = getRootElement();
+    if (root) installTooltipPlacement(root);
+    return root;
+  };
   return {
     ownerDocument,
-    getRootElement,
+    getRootElement: getTooltipRoot,
     getOverlayContainer(node) {
-      const root = getRootElement();
+      const root = getTooltipRoot();
       if (root) return ensureUiOverlayContainer(root);
       return getUiOverlayContainer(node ?? container);
     },

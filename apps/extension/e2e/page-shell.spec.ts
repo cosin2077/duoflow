@@ -1,4 +1,8 @@
+import { mkdir } from "node:fs/promises";
+import { resolve } from "node:path";
 import { expect, test } from "./fixtures/extension";
+
+const REGRESSION_SHOTS = "/root/worktrees/t98-shots/fix-t98-panel-layout";
 
 test("registers the toolbar action and opens the Side Panel on the conversation view", async ({
   extension,
@@ -235,6 +239,20 @@ test("keeps Markdown Lightbox focus and overlay ownership inside the page Shadow
 
   const lightbox = extension.page.getByRole("dialog", { name: "截图放大预览" });
   await expect(lightbox).toBeVisible();
+  const lightboxCloseGeometry = await lightbox
+    .getByRole("button", { name: "关闭截图" })
+    .evaluate((button) => {
+      const style = getComputedStyle(button);
+      const rect = button.getBoundingClientRect();
+      return {
+        position: style.position,
+        right: window.innerWidth - rect.right,
+        top: rect.top,
+      };
+    });
+  expect(lightboxCloseGeometry.position).toBe("fixed");
+  expect(lightboxCloseGeometry.right).toBeGreaterThanOrEqual(0);
+  expect(lightboxCloseGeometry.top).toBeGreaterThanOrEqual(0);
   await expect
     .poll(() =>
       extension.page.evaluate(() => {
@@ -286,17 +304,61 @@ test("centers the starter-template dialog over the full page viewport", async ({
       viewportHeight: window.innerHeight,
       backdropTop: backdropRect.top,
       backdropHeight: backdropRect.height,
+      backdropPosition: getComputedStyle(backdrop).position,
+      backdropZIndex: Number.parseInt(getComputedStyle(backdrop).zIndex, 10),
       dialogTop: dialogRect.top,
       dialogHeight: dialogRect.height,
     };
   });
   expect(Math.abs(geometry.backdropTop)).toBeLessThanOrEqual(1);
   expect(Math.abs(geometry.backdropHeight - geometry.viewportHeight)).toBeLessThanOrEqual(1);
+  expect(geometry.backdropPosition).toBe("fixed");
+  expect(geometry.backdropZIndex).toBeGreaterThan(2_147_483_642);
   expect(
     Math.abs(geometry.dialogTop + geometry.dialogHeight / 2 - geometry.viewportHeight / 2),
   ).toBeLessThanOrEqual(1);
-  await dialog.getByRole("button", { name: "取消" }).click();
+  const hitTest = await dialog.evaluate((element) => {
+    const rect = element.getBoundingClientRect();
+    const hit = document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2);
+    const root = element.getRootNode();
+    return Boolean(
+      hit &&
+        (element.contains(hit) ||
+          (root instanceof ShadowRoot && hit === root.host && root.host.shadowRoot === root)),
+    );
+  });
+  expect(hitTest).toBe(true);
+  await mkdir(REGRESSION_SHOTS, { recursive: true });
+  await extension.page.screenshot({ path: resolve(REGRESSION_SHOTS, "starter-dialog-light.png") });
+  await extension.page.emulateMedia({ colorScheme: "dark" });
+  await extension.page.screenshot({ path: resolve(REGRESSION_SHOTS, "starter-dialog-dark.png") });
+  await extension.page.emulateMedia({ colorScheme: "light" });
+  await dialog.locator(".wa-starter-row").first().click();
+  await dialog.getByLabel("名称").fill("中心命中回归");
+  await dialog.getByRole("button", { name: "保存", exact: true }).click();
   await expect(dialog).toHaveCount(0);
+  await expect(extension.page.getByRole("button", { name: "中心命中回归" })).toBeVisible();
+  await extension.page.reload();
+  await extension.page.getByRole("button", { name: "打开 Web Assist" }).click();
+  await expect(extension.page.getByRole("button", { name: "中心命中回归" })).toBeVisible();
+  await extension.page.getByRole("button", { name: "管理首屏预设模板" }).click();
+  const cancelDialog = extension.page.getByRole("dialog", { name: "首屏预设模板" });
+  await cancelDialog.getByRole("button", { name: /中心命中回归/u }).click();
+  await cancelDialog.getByLabel("名称").fill("取消不应保存");
+  await cancelDialog.getByRole("button", { name: "取消", exact: true }).click();
+  await expect(cancelDialog).toHaveCount(0);
+  await expect(extension.page.getByRole("button", { name: "中心命中回归" })).toBeVisible();
+  await extension.page.getByRole("button", { name: "管理首屏预设模板" }).click();
+  await extension.page.keyboard.press("Escape");
+  await expect(extension.page.getByRole("dialog", { name: "首屏预设模板" })).toHaveCount(0);
+  const openSettings = extension.page.getByRole("button", { name: "打开设置" });
+  if (await openSettings.count()) {
+    await openSettings.click();
+  } else {
+    await extension.page.getByRole("button", { name: "更多对话操作" }).click();
+    await extension.page.getByRole("menuitem", { name: "打开设置" }).click();
+  }
+  await expect(extension.page.getByRole("dialog", { name: "页面设置" })).toBeVisible();
 });
 
 test("skips CSS-collapsed controls when wrapping a page Dialog", async ({ extension }) => {
