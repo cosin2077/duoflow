@@ -409,6 +409,7 @@ test("desktop page panel resizes from every edge and keeps the wide overflow men
     expect(item.width).toBeGreaterThan(0);
     expect(item.height).toBeGreaterThan(0);
   }
+  let capturedLiveBadge = false;
   for (const edge of ["nw", "ne", "se", "sw", "n", "e", "s", "w"]) {
     const control = panel.locator(`.wa-panel-resize[data-edge="${edge}"]`);
     const before = await panel.boundingBox();
@@ -422,7 +423,31 @@ test("desktop page panel resizes from every edge and keeps the wide overflow men
       await page.mouse.move(centerX, centerY);
       await page.mouse.down();
       await page.mouse.move(centerX + dx, centerY + dy, { steps: 4 });
+      const badge = panel.locator(".wa-panel-size-badge");
+      await expect(badge).toBeVisible();
+      await expect(badge).toHaveAttribute("data-resizing", "true");
+      const badgePosition = await badge.evaluate((element) => {
+        const panelElement = element.closest<HTMLElement>(".wa-page-panel");
+        const hint = panelElement?.querySelector<HTMLElement>(".wa-composer-hint");
+        if (!panelElement || !hint) return null;
+        const panelBox = panelElement.getBoundingClientRect();
+        const badgeBox = element.getBoundingClientRect();
+        const hintBox = hint.getBoundingClientRect();
+        return {
+          centered:
+            Math.abs(badgeBox.left + badgeBox.width / 2 - (panelBox.left + panelBox.width / 2)) <=
+            2,
+          aboveHint: badgeBox.bottom < hintBox.top,
+        };
+      });
+      expect(badgePosition).toEqual({ centered: true, aboveHint: true });
+      if (!capturedLiveBadge) {
+        await capture(page, "page-resize-light-wide.png");
+        capturedLiveBadge = true;
+      }
       await page.mouse.up();
+      await expect(badge).not.toHaveAttribute("data-resizing", "true", { timeout: 600 });
+      await expect(badge).toHaveCount(0, { timeout: 600 });
     };
     await drag(deltaX, deltaY);
     const first = await panel.boundingBox();
@@ -441,9 +466,9 @@ test("desktop page panel resizes from every edge and keeps the wide overflow men
   await expect
     .poll(async () => (await header.boundingBox())?.width ?? 0)
     .toBeGreaterThanOrEqual(520);
-  await capture(page, "page-resize-light-wide.png");
   await page.emulateMedia({ colorScheme: "dark" });
   await capture(page, "page-resize-dark-wide.png");
+  await capture(page, "page-dark-wide.png");
   await page.emulateMedia({ colorScheme: "light" });
   await panel.getByRole("button", { name: "更多对话操作" }).click();
   const menu = page.getByRole("menu", { name: "更多对话操作" });

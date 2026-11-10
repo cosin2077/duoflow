@@ -330,9 +330,59 @@ test("centers the starter-template dialog over the full page viewport", async ({
   expect(hitTest).toBe(true);
   await mkdir(REGRESSION_SHOTS, { recursive: true });
   await extension.page.screenshot({ path: resolve(REGRESSION_SHOTS, "starter-dialog-light.png") });
+  const footer = dialog.locator(".wa-starter-dialog-footer");
+  const wideFooter = await footer.evaluate((element) => {
+    const secondary = element.querySelector<HTMLElement>(".wa-starter-secondary-actions");
+    const primary = element.querySelector<HTMLElement>(".wa-starter-primary-actions");
+    if (!secondary || !primary) return null;
+    const secondaryBox = secondary.getBoundingClientRect();
+    const primaryBox = primary.getBoundingClientRect();
+    return {
+      sameRow: Math.abs(secondaryBox.top - primaryBox.top) <= 1,
+      ordered: secondaryBox.right <= primaryBox.left,
+    };
+  });
+  expect(wideFooter).toEqual({ sameRow: true, ordered: true });
   await extension.page.emulateMedia({ colorScheme: "dark" });
   await extension.page.screenshot({ path: resolve(REGRESSION_SHOTS, "starter-dialog-dark.png") });
   await extension.page.emulateMedia({ colorScheme: "light" });
+  await extension.page.setViewportSize({ width: 320, height: 860 });
+  const narrowFooter = await footer.evaluate((element) => {
+    const dialogElement = element.closest<HTMLElement>(".wa-starter-dialog");
+    const buttons = [...element.querySelectorAll<HTMLElement>("button")];
+    const footerBox = element.getBoundingClientRect();
+    const dialogBox = dialogElement?.getBoundingClientRect();
+    return {
+      fits: element.scrollWidth <= element.clientWidth,
+      insideDialog: Boolean(
+        dialogBox &&
+          footerBox.left >= dialogBox.left &&
+          footerBox.right <= dialogBox.right &&
+          buttons.every((button) => {
+            const rect = button.getBoundingClientRect();
+            return rect.left >= footerBox.left && rect.right <= footerBox.right;
+          }),
+      ),
+      secondaryTop: element
+        .querySelector<HTMLElement>(".wa-starter-secondary-actions")
+        ?.getBoundingClientRect().top,
+      primaryTop: element
+        .querySelector<HTMLElement>(".wa-starter-primary-actions")
+        ?.getBoundingClientRect().top,
+    };
+  });
+  expect(narrowFooter.fits).toBe(true);
+  expect(narrowFooter.insideDialog).toBe(true);
+  expect(narrowFooter.primaryTop).toBeGreaterThanOrEqual(narrowFooter.secondaryTop ?? 0);
+  await extension.page.screenshot({
+    path: resolve(REGRESSION_SHOTS, "starter-dialog-light-320.png"),
+  });
+  await extension.page.emulateMedia({ colorScheme: "dark" });
+  await extension.page.screenshot({
+    path: resolve(REGRESSION_SHOTS, "starter-dialog-dark-320.png"),
+  });
+  await extension.page.emulateMedia({ colorScheme: "light" });
+  await extension.page.setViewportSize({ width: 1280, height: 720 });
   await dialog.locator(".wa-starter-row").first().click();
   await dialog.getByLabel("名称").fill("中心命中回归");
   await dialog.getByRole("button", { name: "保存", exact: true }).click();
