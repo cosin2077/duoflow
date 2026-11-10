@@ -46,8 +46,9 @@ test("WP8-B accessibility: all production buttons have an accessible name", () =
     // The starter-template dialog adds a close action, separate drag/edit controls,
     // and a distinct editor completion action (+5).
     // T98-B adds a distinct attachment preview action and a PDF open-in-tab action (+2).
-    372,
-    "Expected exactly 372 buttons across src and entrypoints",
+    // R1 adds compact-header switch/history, the history back button, and history header actions (+6).
+    378,
+    "Expected exactly 378 buttons across src and entrypoints",
   );
 });
 

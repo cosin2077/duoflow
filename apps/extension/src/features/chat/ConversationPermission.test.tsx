@@ -80,7 +80,7 @@ it.each(["read_only", "guarded", "autonomous"] as const)(
     );
     const trigger = screen.getByRole("button", { name: "会话运行权限：跟随全局设置" });
     expect(trigger).toHaveTextContent("跟随全局");
-    expect(trigger.querySelector(".lucide-settings")).not.toBeNull();
+    expect(trigger.querySelector(".lucide-shield")).not.toBeNull();
     expect(trigger).toHaveAttribute("aria-description", expect.stringContaining("当前生效："));
     expect(trigger).toHaveAttribute("data-tip", expect.stringContaining("当前："));
     expect(trigger).not.toHaveAttribute("title");

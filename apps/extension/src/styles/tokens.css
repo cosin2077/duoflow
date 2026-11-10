@@ -1711,6 +1711,7 @@
 .wa-r9-permission-label {
   display: none;
 }
+.wa-page-root .wa-r9-tool-label { display: none; }
 .wa-page-root .wa-composer-card .wa-r9-permission-label {
   display: inline !important;
 }
@@ -6041,6 +6042,7 @@ button[aria-busy="true"]:not([data-busy-cancellable]):not([data-busy-label])::af
   }
   .wa-page-root .wa-composer-card .wa-attach-button,
   .wa-page-root .wa-composer-card .wa-deep-research-toggle,
+  .wa-page-root .wa-composer-card .wa-permission-control .wa-more-button,
   .wa-page-root .wa-composer-card .wa-composer-stop,
   .wa-page-root .wa-composer-card .wa-send-button {
     height: 44px !important;
@@ -6049,7 +6051,6 @@ button[aria-busy="true"]:not([data-busy-cancellable]):not([data-busy-label])::af
   }
   .wa-page-root .wa-composer-card .wa-attach-button,
   .wa-page-root .wa-composer-card .wa-permission-control .wa-more-button,
-  .wa-page-root .wa-composer-card .wa-deep-research-toggle,
   .wa-page-root .wa-composer-card .wa-composer-stop {
     width: 44px !important;
     min-width: 44px !important;
@@ -6066,6 +6067,31 @@ button[aria-busy="true"]:not([data-busy-cancellable]):not([data-busy-label])::af
     min-width: 44px !important;
     max-width: 44px !important;
     padding: 0;
+    position: relative;
+    background: transparent;
+  }
+  .wa-page-root .wa-composer-card .wa-send-button::before {
+    position: absolute;
+    inset: 0;
+    width: 32px;
+    height: 32px;
+    margin: auto;
+    border-radius: var(--wa-radius-round);
+    background: var(--wa-accent);
+    content: "";
+  }
+  .wa-page-root .wa-composer-card .wa-send-button:hover {
+    background: transparent;
+  }
+  .wa-page-root .wa-composer-card .wa-send-button:hover::before {
+    background: var(--wa-accent-strong);
+  }
+  .wa-page-root .wa-composer-card .wa-send-button:disabled::before {
+    background: var(--wa-fill-strong);
+  }
+  .wa-page-root .wa-composer-card .wa-send-button > svg {
+    position: relative;
+    z-index: 1;
   }
 }
 @keyframes wa-task-spin {
@@ -6450,6 +6476,11 @@ summary[data-tip]:focus-visible::after {
 .wa-composer [aria-haspopup][aria-expanded="true"]::after,
 [data-tip][aria-haspopup][aria-expanded="true"]::after,
 .wa-chat-header button[aria-expanded="true"]::after {
+  content: none;
+  display: none;
+}
+[data-tip][aria-haspopup][aria-expanded="true"]::before,
+.wa-chat-header button[aria-expanded="true"]::before {
   content: none;
   display: none;
 }
@@ -7112,4 +7143,88 @@ summary[data-tip]:focus-visible::after {
   display: flex;
   align-items: center;
   gap: var(--wa-sm);
+}
+
+/* R1 panel geometry: keep the composer controls on one line at compact widths. */
+.wa-root .wa-composer-toolbar { flex-wrap: nowrap; }
+.wa-root .wa-composer-toolbar .wa-composer-actions { flex: 0 1 auto; min-width: 0; }
+.wa-root .wa-composer-hint { margin-top: 6px; padding-inline: 12px; }
+.wa-page-root .wa-chat-header h1 { min-width: 72px; white-space: nowrap; }
+.wa-page-root .wa-composer-card .wa-r9-permission-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.wa-root .wa-message-time-short { display: none; }
+.wa-root .wa-message-content-toggle.is-expanded {
+  position: sticky;
+  bottom: var(--wa-md);
+  margin: var(--wa-sm) 0 var(--wa-sm) auto;
+  background: var(--wa-surface);
+  box-shadow: var(--wa-toast-shadow);
+}
+
+/* Tooltip positions are measured against the viewport by ui-root.ts. */
+button[data-tip]:hover::after, button[data-tip]:focus-visible::after,
+label[data-tip]:hover::after, label[data-tip]:focus-visible::after,
+summary[data-tip]:hover::after, summary[data-tip]:focus-visible::after {
+  left: var(--wa-tip-left, 50%);
+  transform: none;
+}
+button[data-tip]:hover::before, button[data-tip]:focus-visible::before,
+label[data-tip]:hover::before, label[data-tip]:focus-visible::before,
+summary[data-tip]:hover::before, summary[data-tip]:focus-visible::before {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: calc(100% + 1px);
+  z-index: var(--wa-z-overlay);
+  width: 7px;
+  height: 7px;
+  background: var(--wa-ink);
+  transform: translateX(-50%) rotate(45deg);
+  pointer-events: none;
+}
+[data-tip][data-tip-placement="top"]:is(button, label, summary):hover::before,
+[data-tip][data-tip-placement="top"]:is(button, label, summary):focus-visible::before,
+.wa-composer :is(button, label, summary)[data-tip]:hover::before,
+.wa-composer :is(button, label, summary)[data-tip]:focus-visible::before {
+  top: auto;
+  bottom: calc(100% + 1px);
+}
+.wa-composer :is(button, label, summary)[data-tip]::after {
+  top: calc(100% + 4px);
+  bottom: auto;
+}
+.wa-composer .wa-permission-control :is(button, label, summary)[data-tip]::after {
+  top: calc(100% + 4px);
+  bottom: auto;
+}
+button[data-tip]:hover::after,
+button[data-tip]:focus-visible::after,
+label[data-tip]:hover::after,
+label[data-tip]:focus-visible::after,
+summary[data-tip]:hover::after,
+summary[data-tip]:focus-visible::after {
+  max-width: calc(100vw - 16px);
+  width: max-content;
+  box-sizing: border-box;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+@media (max-width: 320px) {
+  .wa-root .wa-message-time-full { display: none; }
+  .wa-root .wa-message-time-short { display: inline; }
+}
+@media (min-width: 400px) {
+  .wa-page-root .wa-composer-card .wa-r9-tool-label { display: inline !important; }
+  .wa-page-root .wa-composer-card .wa-deep-research-toggle {
+    width: auto;
+    min-width: 0;
+    max-width: none;
+    gap: var(--wa-xs);
+    padding-inline: var(--wa-sm);
+  }
 }

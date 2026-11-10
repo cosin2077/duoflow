@@ -166,6 +166,22 @@ function installTooltipPlacement(root: HTMLElement | ShadowRoot): void {
     const view = target.ownerDocument.defaultView;
     if (!view) return;
     const rect = target.getBoundingClientRect();
+    const text = target.dataset.tip ?? "";
+    if (typeof view.CanvasRenderingContext2D !== "undefined") {
+      const style = view.getComputedStyle(target);
+      const canvas = target.ownerDocument.createElement("canvas");
+      const context = canvas.getContext("2d");
+      if (context) {
+        const fontSize = style.getPropertyValue("--wa-font-2xs").trim() || "11px";
+        context.font = `${fontSize} ${style.fontFamily}`;
+        const width = Math.ceil(context.measureText(text).width) + 16;
+        const left = Math.max(
+          8,
+          Math.min(rect.left + rect.width / 2 - width / 2, view.innerWidth - 8 - width),
+        );
+        target.style.setProperty("--wa-tip-left", `${left - rect.left}px`);
+      }
+    }
     // Instant tooltip line-height plus its 4px gap; flip before either reaches the viewport edge.
     if (rect.bottom + 28 > view.innerHeight) target.dataset.tipPlacement = "top";
     else delete target.dataset.tipPlacement;

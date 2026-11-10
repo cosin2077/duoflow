@@ -668,9 +668,7 @@ export function MessageList({
                 <strong>
                   {editStarterTemplatesInSettings ? "有什么可以帮你？" : "从当前页面开始"}
                 </strong>
-                {editStarterTemplatesInSettings ? (
-                  <span className="wa-r9-empty-hint">我能阅读并操作当前页面。</span>
-                ) : null}
+                <span className="wa-r9-empty-hint">我能阅读并操作当前页面。</span>
                 <div className="wa-r9-template-heading">
                   <span>快速开始</span>
                   {onSaveStarterTemplates ? (
@@ -1044,9 +1042,23 @@ export function MessageList({
                             <WebAssistIcon name="fork" aria-hidden="true" />
                           </button>
                         ) : null}
-                        <span className="wa-message-time">
-                          {formatMessageTime(message.createdAt)}
-                        </span>
+                        <time
+                          className="wa-message-time"
+                          title={formatMessageTime(message.createdAt)}
+                        >
+                          <span className="wa-message-time-full">
+                            {formatMessageTime(message.createdAt)}
+                          </span>
+                          <span className="wa-message-time-short">
+                            {message.createdAt
+                              ? new Date(message.createdAt).toLocaleTimeString([], {
+                                  hour: "2-digit",
+                                  minute: "2-digit",
+                                  hour12: false,
+                                })
+                              : ""}
+                          </span>
+                        </time>
                       </fieldset>
                     )}
                   </li>

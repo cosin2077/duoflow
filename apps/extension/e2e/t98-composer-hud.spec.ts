@@ -22,6 +22,8 @@ async function hitTarget(locator: Locator) {
 }
 async function verifyTransparentPixels(page: Page, name: string) {
   await mkdir(shots, { recursive: true });
+  // Keep transient hover tooltips out of the paint ablation comparison.
+  await page.mouse.move(0, 0);
   await page.evaluate(() => document.fonts.ready);
   // Resizing and focus loss can still be transitioning the input bar's shadow.
   // Compare settled paint, keeping the exact zero-difference assertion below.
@@ -280,7 +282,6 @@ for (const surface of ["page", "sidepanel"] as const) {
         const tooltip = await trigger.evaluate((button) => {
           const s = getComputedStyle(button, "::after");
           const b = button.getBoundingClientRect();
-          const inset = getComputedStyle(button);
           const extra =
             s.boxSizing === "border-box"
               ? 0
@@ -289,23 +290,32 @@ for (const surface of ["page", "sidepanel"] as const) {
                 Number.parseFloat(s.borderTopWidth) +
                 Number.parseFloat(s.borderBottomWidth);
           const height = Number.parseFloat(s.height) + extra;
-          const bottom =
-            b.bottom - Number.parseFloat(inset.borderBottomWidth) - Number.parseFloat(s.bottom);
+          const top =
+            s.top !== "auto"
+              ? b.top + Number.parseFloat(s.top)
+              : b.bottom - Number.parseFloat(s.bottom) - height;
+          const bottom = top + height;
+          const textarea = button.closest(".wa-composer")?.querySelector("textarea");
+          if (!textarea) throw new Error("Composer textarea missing");
+          const input = textarea.getBoundingClientRect();
           return {
             display: s.display,
             content: s.content,
-            top: bottom - height,
+            top,
             bottom,
             triggerTop: b.top,
+            triggerBottom: b.bottom,
+            inputTop: input.top,
+            inputBottom: input.bottom,
           };
         });
         expect(tooltip.display).not.toBe("none");
         expect(tooltip.content).toContain("当前：");
         expect(tooltip.top).toBeGreaterThanOrEqual(0);
-        expect(tooltip.bottom).toBeLessThanOrEqual(tooltip.triggerTop);
-        const hint = await page.locator(".wa-composer-hint").boundingBox();
-        if (!hint) throw new Error("Send hint missing");
-        expect(tooltip.bottom <= hint.y || tooltip.top >= hint.y + hint.height).toBe(true);
+        expect(tooltip.bottom <= tooltip.triggerTop || tooltip.top >= tooltip.triggerBottom).toBe(
+          true,
+        );
+        expect(tooltip.bottom <= tooltip.inputTop || tooltip.top >= tooltip.inputBottom).toBe(true);
         await capture(page, `${surface}-${width}-${scheme}-permission-tooltip`);
         // Non-default selections used to escape the hide rule through CSS specificity.
         await trigger.click();
