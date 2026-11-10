@@ -852,11 +852,26 @@
   .wa-chat-shell:not(.is-sidepanel) .wa-composer-card .wa-r9-tool-label { display: none; }
 }
 @media (min-width: 400px) and (max-width: 480px) {
+  .wa-page-root .wa-chat-header .wa-header-actions { gap: var(--wa-xs); }
+  .wa-page-root .wa-composer-card .wa-deep-research-toggle,
+  .wa-page-root .wa-composer-card .wa-permission-control .wa-more-button {
+    color: var(--wa-ink-soft);
+    font-size: var(--wa-font-sm);
+    font-weight: 400;
+  }
   .wa-page-root .wa-composer-card .wa-deep-research-toggle {
     width: auto !important;
     min-width: var(--wa-size-tool) !important;
     max-width: none !important;
     padding-inline: var(--wa-xs) !important;
     gap: calc(var(--wa-xs) / 2);
+  }
+  .wa-page-root .wa-composer-card .wa-permission-control .wa-more-button > svg:first-child {
+    margin-right: calc(var(--wa-xs) / 2);
+  }
+  .wa-page-root .wa-composer-card .wa-r9-permission-label {
+    color: var(--wa-ink-soft);
+    font-size: var(--wa-font-sm);
+    font-weight: 400;
   }
 }
