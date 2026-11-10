@@ -662,14 +662,13 @@ export function RunsView({
                   />
                 ) : null}
                 <details className="wa-r11-task-more">
-                  <summary aria-label="更多任务操作与筛选" title="更多任务操作与筛选">
+                  <summary aria-label="更多任务操作与筛选" data-tip="更多任务操作与筛选">
                     <MoreHorizontal aria-hidden="true" size={16} />
                   </summary>
                   <button
                     type="button"
                     className="wa-run-secondary"
                     aria-label="聚焦目标网页"
-                    title="聚焦目标网页"
                     onClick={() => runCommand(() => onFocusTarget?.(selected), "无法聚焦目标网页")}
                   >
                     <ExternalLink aria-hidden="true" size={14} />
@@ -681,7 +680,7 @@ export function RunsView({
                       type="button"
                       className="wa-run-icon-button"
                       aria-label="新建浏览器任务"
-                      title="新建任务"
+                      data-tip="新建任务"
                       onClick={() => runCommand(onNewTask, "无法在当前网页打开 Agent")}
                     >
                       <Plus aria-hidden="true" />

@@ -121,7 +121,7 @@ function MarkdownImageLightbox({ image, onClose }: { image: LightboxImage; onClo
           type="button"
           className="wa-shot-lb-tool"
           aria-label="缩小图片"
-          title="缩小图片"
+          data-tip="缩小图片"
           onClick={() => setBoundedScale(scale - 0.25)}
         >
           <Minus aria-hidden="true" />
@@ -130,7 +130,6 @@ function MarkdownImageLightbox({ image, onClose }: { image: LightboxImage; onClo
           type="button"
           className="wa-shot-lb-scale"
           aria-label="重置图片缩放"
-          title="重置图片缩放"
           aria-live="polite"
           onClick={() => setScale(1)}
         >
@@ -140,7 +139,7 @@ function MarkdownImageLightbox({ image, onClose }: { image: LightboxImage; onClo
           type="button"
           className="wa-shot-lb-tool"
           aria-label="放大图片"
-          title="放大图片"
+          data-tip="放大图片"
           onClick={() => setBoundedScale(scale + 0.25)}
         >
           <Plus aria-hidden="true" />
@@ -150,7 +149,7 @@ function MarkdownImageLightbox({ image, onClose }: { image: LightboxImage; onClo
         type="button"
         className="wa-shot-lb-close"
         aria-label="关闭截图"
-        title="关闭"
+        data-tip="关闭"
         onClick={onClose}
       >
         <X aria-hidden="true" />

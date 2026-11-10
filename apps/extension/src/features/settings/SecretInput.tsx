@@ -38,7 +38,7 @@ export function SecretInput({
           type="button"
           className="wa-secret-clear"
           aria-label={clearLabel ?? `清除 ${label}`}
-          title={clearLabel ?? `清除 ${label}`}
+          data-tip={clearLabel ?? `清除 ${label}`}
           disabled={!configured}
           onClick={onClear}
         >

@@ -793,13 +793,12 @@ export function ConversationMenu({
                                   />
                                 ) : null}
                               </button>
-                              <ActionMenu label={`会话操作：${conversation.title}`} instantTooltip>
+                              <ActionMenu label={`会话操作：${conversation.title}`}>
                                 {onPreviewLatestRequest ? (
                                   <button
                                     type="button"
                                     className="wa-conversation-action"
                                     aria-label={`查看会话 ${conversation.title} 的最新请求`}
-                                    title="查看最新LLM请求"
                                     onClick={() => {
                                       void onPreviewLatestRequest(conversation.runId)
                                         .then((value) => {
@@ -822,7 +821,6 @@ export function ConversationMenu({
                                     type="button"
                                     className="wa-conversation-action"
                                     aria-label={`导出会话 ${conversation.title} 的最新请求`}
-                                    title="导出最新LLM请求"
                                     disabled={requestBusyId !== undefined}
                                     onClick={() => void exportLatestRequest(conversation)}
                                   >
@@ -834,7 +832,6 @@ export function ConversationMenu({
                                   type="button"
                                   className="wa-conversation-action"
                                   aria-label={`重命名 ${conversation.title}`}
-                                  title="重命名"
                                   onClick={() => {
                                     setDeletingId(undefined);
                                     setRenameDraft(conversation.title);
@@ -847,7 +844,6 @@ export function ConversationMenu({
                                   type="button"
                                   className="wa-conversation-action wa-conversation-delete"
                                   aria-label={`删除 ${conversation.title}`}
-                                  title="删除会话"
                                   onClick={() => {
                                     setRenamingId(undefined);
                                     setDeletingId(conversation.runId);

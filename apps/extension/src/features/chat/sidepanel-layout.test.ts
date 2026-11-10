@@ -225,7 +225,7 @@ describe("R9 sidepanel narrow geometry (source CSS, real Chromium)", () => {
   });
 
   for (const width of [280, 320, 360, 420]) {
-    it(`keeps the expanded assistant text at the same horizontal position at ${width}px`, async () => {
+    it(`keeps the expanded text and toggle at the same horizontal position at ${width}px`, async () => {
       const page = await browser.newPage({ viewport: { width, height: 600 } });
       try {
         const paragraphs = Array.from(
@@ -257,15 +257,34 @@ describe("R9 sidepanel narrow geometry (source CSS, real Chromium)", () => {
         </script>
       </body></html>`);
         const inner = page.locator(".wa-message-content-inner");
+        const toggle = page.getByRole("button", { name: "展开全文" });
+        const horizontalCenter = (element: Element) => {
+          const rect = element.getBoundingClientRect();
+          return Math.round(rect.left + rect.width / 2);
+        };
         const before = await inner.evaluate((element) =>
           Math.round(element.getBoundingClientRect().left),
         );
-        await page.getByRole("button", { name: "展开全文" }).click();
+        const toggleBefore = await toggle.evaluate(horizontalCenter);
+        const toggleBox = await toggle.boundingBox();
+        if (!toggleBox) throw new Error("toggle has no browser bounds");
+        await page.mouse.move(
+          toggleBox.x + toggleBox.width / 2,
+          toggleBox.y + toggleBox.height / 2,
+        );
+        await page.mouse.down();
+        const toggleActive = await toggle.evaluate(horizontalCenter);
+        await page.mouse.up();
         const after = await inner.evaluate((element) =>
           Math.round(element.getBoundingClientRect().left),
         );
+        const toggleAfter = await page
+          .locator(".wa-message-content-toggle")
+          .evaluate(horizontalCenter);
 
         expect(after).toBe(before);
+        expect(toggleActive).toBe(toggleBefore);
+        expect(toggleAfter).toBe(toggleBefore);
       } finally {
         await page.close();
       }

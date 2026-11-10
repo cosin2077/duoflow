@@ -284,24 +284,23 @@ test("page panel shares R11 empty state, sized icons, and compact header actions
   await menu.getByRole("menuitem", { name: "更多操作" }).click();
   await expectNoDuplicateInstantTooltips(page);
   const markdown = menu.getByRole("menuitem", { name: "导出会话为 Markdown" });
-  await expect(markdown).toHaveAttribute("data-tip", "导出会话为 Markdown");
+  await expect(markdown).not.toHaveAttribute("data-tip");
   await expect(markdown).not.toHaveAttribute("title");
-  await expect(markdown.locator("span")).toHaveCount(0);
-  const instantItems: Array<[string, string]> = [
-    ["导出会话为 JSON", "导出会话为 JSON"],
-    ["打开文件工作区", "打开文件工作区"],
-    ["压缩上下文", "压缩上下文"],
+  await expect(markdown.locator("span")).toHaveText("导出会话为 Markdown");
+  const labelledItems = [
+    "导出会话为 JSON",
+    "打开文件工作区",
+    "压缩上下文",
   ];
-  for (const [name, tip] of instantItems) {
+  for (const name of labelledItems) {
     const item = menu.getByRole("menuitem", { name });
-    await expect(item).toHaveAttribute("data-tip", tip);
+    await expect(item).not.toHaveAttribute("data-tip");
     await expect(item).not.toHaveAttribute("title");
+    await expect(item.locator("span")).toHaveText(name);
   }
-  await markdown.hover();
   await expect
     .poll(() => markdown.evaluate((button) => getComputedStyle(button, "::after").content))
-    .toBe('"导出会话为 Markdown"');
-  await capture(page, "action-menu-export-tooltip.png");
+    .toBe("none");
   const json = menu.getByRole("menuitem", { name: "导出会话为 JSON" });
   const files = menu.getByRole("menuitem", { name: "打开文件工作区" });
   const compact = menu.getByRole("menuitem", { name: "压缩上下文" });

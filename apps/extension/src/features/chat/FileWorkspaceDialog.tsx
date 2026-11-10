@@ -227,7 +227,7 @@ export function FileWorkspaceDialog({
             >
               <Trash2 size={14} aria-hidden="true" />
             </button>
-            <button type="button" onClick={onClose} aria-label="关闭文件工作区" title="关闭">
+            <button type="button" onClick={onClose} aria-label="关闭文件工作区" data-tip="关闭">
               <X size={14} aria-hidden="true" />
             </button>
           </div>

@@ -37,10 +37,9 @@ it("matches the userscript selection bar: icon plus label, speak hidden until en
     expect(screen.getByText(label)).toBeVisible();
   }
   expect(screen.queryByText("朗读")).not.toBeInTheDocument();
-  expect(screen.getByRole("button", { name: "高亮" })).toHaveAttribute(
-    "title",
-    expect.stringContaining("高亮颜色"),
-  );
+  const highlight = screen.getByRole("button", { name: "高亮" });
+  expect(highlight).not.toHaveAttribute("title");
+  expect(highlight).not.toHaveAttribute("data-tip");
   expect(screen.getByRole("toolbar")).toHaveClass("wa-sel-bar");
 
   rerender(
@@ -64,16 +63,18 @@ it("labels the Chinese selection action as 解释 rather than 翻译", () => {
   expect(screen.getByText("解释")).toBeVisible();
   expect(screen.queryByText("翻译")).not.toBeInTheDocument();
   const action = screen.getByRole("button", { name: "解释" });
-  expect(action).toHaveAttribute("title", expect.stringContaining("已是中文"));
+  expect(action).not.toHaveAttribute("title");
+  expect(action).not.toHaveAttribute("data-tip");
 });
 
 it("gives every toolbar button an accessible name", () => {
   renderToolbar("Plain English selection", true);
 
-  // Visible text is the accessible name; every button must expose one, plus a tooltip.
+  // The visible text is the accessible name; labeled controls do not need tooltip attributes.
   for (const name of ["高亮", "注释", "翻译", "问 Agent", "朗读"]) {
     const button = screen.getByRole("button", { name });
     expect(button.textContent?.trim()).toBe(name);
-    expect(button).toHaveAttribute("title");
+    expect(button).not.toHaveAttribute("title");
+    expect(button).not.toHaveAttribute("data-tip");
   }
 });
