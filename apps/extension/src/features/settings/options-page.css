@@ -258,6 +258,7 @@
   box-shadow: var(--wa-shadow-sm);
 }
 
+
 .wa-settings-options .wa-section-heading {
   min-height: 64px;
   gap: 10px;
@@ -1078,4 +1079,229 @@
   .wa-settings-options .wa-settings-advanced-control {
     padding-inline: 0;
   }
+}
+
+/* R1 Options: flat section hierarchy and a shared, responsive settings row. */
+.wa-settings-options {
+  --wa-settings-control-height: 36px;
+  --wa-settings-row-padding: var(--wa-space-20);
+}
+
+.wa-settings-options .wa-settings-flow {
+  gap: 32px;
+}
+
+.wa-settings-options .wa-settings-section {
+  border: 0;
+  border-radius: 0;
+  padding: 0;
+  background: transparent;
+  box-shadow: none;
+}
+
+.wa-settings-options { --wa-settings-control-height: 36px; }
+.wa-settings-options .wa-settings-flow { gap: 32px; }
+.wa-settings-options .wa-settings-section,
+.wa-settings-options .wa-service-block {
+  min-width: 0;
+  border: 0;
+  border-radius: 0;
+  padding: 0;
+  background: transparent;
+  box-shadow: none;
+}
+.wa-settings-options .wa-section-heading { min-height: 0; margin: 0; gap: var(--wa-space-10); }
+.wa-settings-options .wa-section-heading > svg,
+.wa-settings-options .wa-section-heading > [aria-hidden="true"] { display: none; }
+.wa-settings-options .wa-section-heading h2,
+.wa-settings-options .wa-settings-section > h2 { font-size: 18px; line-height: 26px; font-weight: 600; }
+.wa-settings-options .wa-section-description {
+  margin: 4px 0 0; color: var(--wa-ink-soft); font-size: var(--wa-font-sm); line-height: 20px;
+}
+.wa-settings-options .wa-status-pill { font-size: var(--wa-font-2xs); }
+.wa-settings-options .wa-settings-group[data-settings-group="basic"] { display: block; margin: 0; border: 0; padding: 0; }
+.wa-settings-options .wa-settings-group[data-settings-group="basic"] > :is(h2, small) { display: none; }
+.wa-settings-options .wa-extension-master-card {
+  border: 1px solid var(--wa-line-subtle);
+  border-radius: var(--wa-radius-lg);
+  background: var(--wa-surface);
+}
+.wa-settings-options .wa-extension-master { min-height: 64px; padding: 14px 16px; }
+.wa-settings-options .wa-settings-advanced-control { color: var(--wa-ink-soft); font-size: var(--wa-font-sm); font-weight: 400; }
+.wa-settings-options .wa-settings-header .wa-icon-command {
+  width: 32px; height: 32px; border: 0; border-radius: var(--wa-radius-md);
+  color: var(--wa-ink-soft); background: transparent; box-shadow: none;
+}
+.wa-settings-options .wa-settings-header .wa-icon-command:hover { background: var(--wa-fill); }
+.wa-settings-options .wa-settings-section .wa-set-group-box { border: 0; border-radius: 0; padding: 0; background: transparent; box-shadow: none; }
+.wa-settings-options .wa-settings-section .wa-set-group-box > :is(.wa-set-row, .wa-set-field, .wa-capability-row, .wa-switch-line, .wa-toggle-row),
+.wa-settings-options .wa-provider-form .wa-field,
+.wa-settings-options .wa-settings-section .wa-capability-mode,
+.wa-settings-options .wa-settings-section .wa-set-field,
+.wa-settings-options [data-settings-section="shortcuts"] .wa-shortcuts-layout > div:not(.wa-r11-quick),
+.wa-settings-options [data-settings-section="shortcuts"] .wa-r11-quick-row,
+.wa-settings-options [data-settings-section="shortcuts"] .wa-shortcut-check-row,
+.wa-settings-options [data-settings-section="shortcuts"] .wa-select-field,
+.wa-settings-options .wa-settings-section > .wa-settings-mode-fieldset,
+.wa-settings-options .wa-settings-section > .wa-settings-opacity {
+  box-sizing: border-box;
+  min-width: 0;
+  border-bottom: 1px solid var(--wa-line-subtle);
+  padding: var(--wa-space-20) 0;
+}
+.wa-settings-options .wa-provider-form .wa-field,
+.wa-settings-options .wa-settings-section .wa-capability-mode,
+.wa-settings-options .wa-settings-section .wa-set-field,
+.wa-settings-options [data-settings-section="shortcuts"] .wa-shortcuts-layout > div:not(.wa-r11-quick),
+.wa-settings-options [data-settings-section="shortcuts"] .wa-r11-quick-row,
+.wa-settings-options [data-settings-section="shortcuts"] .wa-select-field,
+.wa-settings-options .wa-settings-section > .wa-settings-mode-fieldset,
+.wa-settings-options .wa-settings-section > .wa-settings-opacity {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-items: start;
+  gap: 0;
+}
+.wa-settings-options .wa-provider-form .wa-field > :is(.wa-field-label, span:first-child),
+.wa-settings-options .wa-settings-section .wa-capability-mode > span:first-child,
+.wa-settings-options .wa-settings-section .wa-set-field > .wa-set-field-head,
+.wa-settings-options .wa-settings-section > .wa-settings-mode-fieldset > legend,
+.wa-settings-options .wa-settings-section .wa-settings-opacity > span {
+  grid-column: 1; grid-row: 1; align-self: start; padding: 0;
+  color: var(--wa-ink); font-size: var(--wa-font-md); font-weight: 500; line-height: 20px;
+}
+.wa-settings-options .wa-provider-form .wa-field > :is(small, [role="alert"]),
+.wa-settings-options .wa-settings-section .wa-capability-mode > small,
+.wa-settings-options .wa-settings-section .wa-set-field > :is(small, [role="alert"], .wa-set-field-error),
+.wa-settings-options .wa-settings-section .wa-settings-opacity > small {
+  grid-column: 1; grid-row: 2; align-self: start; margin: 2px 0 0;
+  color: var(--wa-ink-soft); font-size: var(--wa-font-xs); line-height: 18px;
+}
+.wa-settings-options .wa-provider-form .wa-field > :is(input, textarea, .wa-custom-select, .wa-field-control, .wa-secret-input),
+.wa-settings-options .wa-settings-section .wa-capability-mode > .wa-select-trigger,
+.wa-settings-options .wa-settings-section .wa-set-field > :is(input, textarea, .wa-custom-select, .wa-secret-input, .wa-set-seg, .wa-set-field-actions) {
+  grid-column: 1; grid-row: 3; width: 100%; min-width: 0; max-width: 480px;
+  min-height: var(--wa-settings-control-height); margin-top: 10px; align-self: start;
+}
+.wa-settings-options .wa-provider-form .wa-field input,
+.wa-settings-options .wa-provider-form .wa-secret-input input {
+  box-sizing: border-box !important;
+  min-height: 36px !important;
+  height: 36px !important;
+  border-radius: var(--wa-radius-md);
+}
+.wa-settings-options .wa-provider-form #wa-provider-base-url,
+.wa-settings-options .wa-provider-form #wa-provider-model { font-family: var(--wa-font-mono); }
+.wa-settings-options .wa-provider-form .wa-secret-input { width: 100%; max-width: 480px; }
+.wa-settings-options .wa-provider-form .wa-secret-input:not(:has(.wa-site-toggle)) {
+  position: relative; display: block; max-width: 480px;
+}
+.wa-settings-options .wa-provider-form .wa-secret-input:not(:has(.wa-site-toggle)) > input {
+  width: 100%; padding-right: 64px;
+}
+.wa-settings-options .wa-provider-form .wa-secret-input:not(:has(.wa-site-toggle)) > button {
+  position: absolute; top: 50%; width: 28px; height: 28px; transform: translateY(-50%);
+}
+.wa-settings-options .wa-provider-form .wa-secret-input:not(:has(.wa-site-toggle)) > button:not(.wa-secret-clear) { right: 32px; }
+.wa-settings-options .wa-provider-form .wa-secret-input:not(:has(.wa-site-toggle)) > .wa-secret-clear { right: 4px; }
+.wa-settings-options .wa-provider-form .wa-secret-input > .wa-site-toggle { right: 4px; }
+.wa-settings-options .wa-provider-form .wa-field-control,
+.wa-settings-options .wa-provider-form .wa-field-control > input,
+.wa-settings-options .wa-provider-form .wa-field-control > .wa-secret-input { width: 100%; }
+.wa-settings-options .wa-provider-form .wa-provider-protocol {
+  display: grid; grid-template-columns: minmax(0, 1fr); gap: 0; border: 0;
+  border-bottom: 1px solid var(--wa-line-subtle); margin: 0; padding: var(--wa-space-20) 0;
+}
+.wa-settings-options .wa-provider-protocol > legend {
+  float: left; width: 100%; margin: 0; padding: 0; color: var(--wa-ink);
+  font-size: var(--wa-font-md); font-weight: 500; line-height: 20px;
+}
+.wa-settings-options .wa-provider-protocol > small {
+  grid-column: 1; margin-top: 2px; color: var(--wa-ink-soft);
+  font-size: var(--wa-font-xs); line-height: 18px;
+}
+.wa-settings-options .wa-provider-protocol-options {
+  display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); width: 100%;
+  max-width: 480px; height: 36px; gap: 2px; margin-top: 10px;
+  border-radius: var(--wa-radius-lg); padding: 3px; background: var(--wa-fill);
+}
+.wa-settings-options .wa-provider-protocol-options > label {
+  display: flex; min-width: 0; align-items: center; justify-content: center; gap: 5px;
+  border-radius: var(--wa-radius-segment); color: var(--wa-ink-soft); font-size: var(--wa-font-sm); cursor: pointer;
+}
+.wa-settings-options .wa-provider-protocol-options > label > input {
+  position: absolute; width: 1px; height: 1px; min-height: 1px; opacity: 0;
+}
+.wa-settings-options .wa-provider-protocol-options > label:has(input:checked) {
+  color: var(--wa-ink); background: var(--wa-surface); box-shadow: var(--wa-shadow-segment); font-weight: 500;
+}
+.wa-settings-options .wa-provider-protocol-options > label:has(input:focus-visible) { outline: 2px solid var(--wa-accent); outline-offset: 1px; }
+.wa-settings-options .wa-provider-form .wa-provider-actions {
+  grid-column: 1; grid-row: 4; display: flex; align-items: center; gap: var(--wa-space-10); margin: 10px 0 0;
+}
+.wa-settings-options .wa-provider-form .wa-form-grid > .wa-provider-actions {
+  grid-column: 1 !important; display: flex !important; grid-template-columns: none !important;
+  width: 100%; max-width: 480px; margin-inline-start: 0;
+}
+.wa-settings-options .wa-provider-form .wa-provider-actions > button { width: auto; flex: none; }
+.wa-settings-options .wa-provider-form .wa-provider-actions button {
+  min-height: 32px; border: 1px solid var(--wa-line-subtle); border-radius: var(--wa-radius-md);
+  color: var(--wa-ink); background: var(--wa-surface); box-shadow: none;
+}
+.wa-settings-options .wa-provider-test-result { color: var(--wa-ink-soft); font-size: var(--wa-font-xs); }
+.wa-settings-options .wa-provider-test-result.is-ok { color: var(--wa-ink-soft); }
+.wa-settings-options .wa-provider-form .wa-secret-textarea { width: 100%; max-width: 480px; }
+.wa-settings-options .wa-provider-form .wa-secret-textarea textarea {
+  box-sizing: border-box; min-height: 116px !important; height: 116px !important; border-radius: var(--wa-radius-md);
+  font-family: var(--wa-font-mono); white-space: pre;
+}
+.wa-settings-options .wa-provider-form .wa-field:has(.wa-secret-textarea) > .wa-field-control { grid-row: 3; }
+.wa-settings-options .wa-status-section .wa-status-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.wa-settings-options .wa-status-section .wa-status-grid > div { min-width: 0; }
+.wa-settings-options .wa-extension-master-card[data-enabled="true"] {
+  border-color: var(--wa-line-subtle); background: var(--wa-surface); box-shadow: none;
+}
+.wa-settings-options .wa-service-block > .wa-section-heading { margin: 0; }
+.wa-settings-options .wa-service-block > .wa-service-meta {
+  margin: 4px 0 0; color: var(--wa-ink-soft); font-size: var(--wa-font-sm); line-height: 20px;
+}
+
+@media (min-width: 1200px) {
+  .wa-settings-options .wa-provider-form .wa-form-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .wa-settings-options .wa-provider-form .wa-form-grid > .wa-field {
+    grid-column: 1 / -1;
+  }
+  .wa-settings-options .wa-provider-form .wa-provider-actions {
+    grid-column: 1 !important; margin-inline-start: 280px !important; justify-content: flex-start;
+  }
+  .wa-settings-options .wa-provider-form .wa-field,
+  .wa-settings-options .wa-settings-section .wa-capability-mode,
+  .wa-settings-options .wa-settings-section .wa-set-field,
+  .wa-settings-options [data-settings-section="shortcuts"] .wa-shortcuts-layout > div:not(.wa-r11-quick),
+  .wa-settings-options [data-settings-section="shortcuts"] .wa-r11-quick-row,
+  .wa-settings-options [data-settings-section="shortcuts"] .wa-select-field,
+  .wa-settings-options .wa-provider-form .wa-provider-protocol {
+    grid-template-columns: 240px minmax(0, 480px); column-gap: 40px;
+  }
+  .wa-settings-options .wa-provider-form .wa-field > :is(.wa-field-label, span:first-child),
+  .wa-settings-options .wa-settings-section .wa-capability-mode > span:first-child,
+  .wa-settings-options .wa-settings-section .wa-set-field > .wa-set-field-head,
+  .wa-settings-options .wa-provider-protocol > legend {
+    grid-column: 1; grid-row: 1; padding-top: 8px;
+  }
+  .wa-settings-options .wa-provider-form .wa-field > :is(small, [role="alert"]),
+  .wa-settings-options .wa-settings-section .wa-capability-mode > small,
+  .wa-settings-options .wa-settings-section .wa-set-field > :is(small, [role="alert"], .wa-set-field-error),
+  .wa-settings-options .wa-provider-protocol > small { grid-column: 1; grid-row: 2; }
+  .wa-settings-options .wa-provider-form .wa-field > :is(input, textarea, .wa-custom-select, .wa-field-control, .wa-secret-input),
+  .wa-settings-options .wa-settings-section .wa-capability-mode > .wa-select-trigger,
+  .wa-settings-options .wa-settings-section .wa-set-field > :is(input, textarea, .wa-custom-select, .wa-secret-input, .wa-set-seg, .wa-set-field-actions),
+  .wa-settings-options .wa-provider-protocol-options {
+    grid-column: 2; grid-row: 1 / span 2; margin-top: 0;
+  }
+  .wa-settings-options .wa-provider-form .wa-provider-protocol-options { margin-top: 0; }
+  .wa-settings-options .wa-provider-form .wa-provider-actions { grid-column: 2; grid-row: 3; margin-top: 10px; }
+  .wa-settings-options .wa-provider-form .wa-field:has(.wa-secret-textarea) > .wa-field-control { grid-row: 1 / span 2; }
 }

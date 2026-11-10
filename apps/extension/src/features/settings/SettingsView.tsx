@@ -756,6 +756,9 @@ export function SettingsView({
             {profile ? "已配置" : "未配置"}
           </span>
         </header>
+        {desktopOptionsLayout ? (
+          <p className="wa-section-description">连接任意兼容的模型服务，所有配置只保存在本机。</p>
+        ) : null}
         <ProviderForm
           {...(profile === undefined ? {} : { profile })}
           agent={settings.agent}
@@ -1212,7 +1215,9 @@ export function SettingsView({
                         onClick={() => {
                           setSettingsQuery("");
                           setActiveCategory(key);
-                          if (!desktopOptionsLayout) {
+                          if (desktopOptionsLayout) {
+                            window.scrollTo({ top: 0, behavior: "instant" });
+                          } else {
                             const section = settingsFlow.current?.querySelector<HTMLElement>(
                               `[data-settings-category="${key}"]`,
                             );
