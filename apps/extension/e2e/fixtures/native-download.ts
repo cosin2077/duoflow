@@ -46,6 +46,8 @@ export async function nativeArtifactDownload(
   await expect.poll(read).toMatchObject({ state: "complete", exists: true });
   const item = await read();
   if (!item) throw new Error("Chrome lost the completed attachment download");
+  // Each fixture uses an empty download directory and unique names. Chrome's
+  // conflictAction: "uniquify" may add a suffix on collisions; none is expected here.
   expect(basename(item.filename)).toBe(expectedFilename);
   const bytes = await readFile(item.filename);
   expect(item.fileSize).toBe(bytes.byteLength);
