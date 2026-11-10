@@ -99,18 +99,36 @@ export function StarterTemplatesDialog({
         role="dialog"
         aria-modal="true"
         aria-label="首屏预设模板"
+        onPointerMove={(event) => {
+          const movingId = draggingId.current;
+          if (movingId === undefined || (event.buttons & 1) === 0) return;
+          const target = event.target instanceof Element
+            ? event.target.closest<HTMLElement>(".wa-starter-item")
+            : null;
+          const targetIdValue = target?.dataset.templateId;
+          const targetId = Number(targetIdValue);
+          if (targetIdValue !== undefined && Number.isFinite(targetId) && targetId !== movingId) {
+            reorderBefore(movingId, targetId);
+          }
+        }}
+        onPointerUp={() => {
+          draggingId.current = undefined;
+        }}
+        onPointerCancel={() => {
+          draggingId.current = undefined;
+        }}
         onSubmit={(event) => {
           event.preventDefault();
           if (saving) return;
-          if (draft.some((item) => item.prompt.length > 2000)) {
-            setError("每条提示词最多 2000 字，请先缩短超出的内容。");
+          if (draft.some((item) => item.prompt.length > 4000)) {
+            setError("每条提示词最多 4000 字，请先缩短超出的内容。");
             return;
           }
           const result = StarterTemplatesSchema.safeParse(
             draft.map(({ label, prompt }) => ({ label, prompt })),
           );
           if (!result.success) {
-            setError("请填写每个模板的名称和提示词，名称最多 24 字，提示词最多 2000 字。");
+            setError("请填写每个模板的名称和提示词，名称最多 24 字，提示词最多 4000 字。");
             return;
           }
           setSaving(true);
@@ -151,18 +169,7 @@ export function StarterTemplatesDialog({
                   <li
                     key={item.id}
                     className="wa-starter-item"
-                    onDragOver={(event) => {
-                      if (draggingId.current === undefined) return;
-                      event.preventDefault();
-                      event.dataTransfer.dropEffect = "move";
-                    }}
-                    onDrop={(event) => {
-                      event.preventDefault();
-                      if (draggingId.current !== undefined) {
-                        reorderBefore(draggingId.current, item.id);
-                      }
-                      draggingId.current = undefined;
-                    }}
+                    data-template-id={item.id}
                   >
                     <button
                       ref={(element) => {
@@ -187,14 +194,11 @@ export function StarterTemplatesDialog({
                       className="wa-starter-icon-button wa-starter-grip"
                       aria-label={`调整 ${item.label || "未命名模板"} 顺序，使用上下方向键移动`}
                       aria-keyshortcuts="ArrowUp ArrowDown"
-                      draggable="true"
-                      onDragStart={(event) => {
+                      onPointerDown={(event) => {
+                        if (event.button !== 0) return;
+                        event.preventDefault();
+                        event.stopPropagation();
                         draggingId.current = item.id;
-                        event.dataTransfer.effectAllowed = "move";
-                        event.dataTransfer.setData("text/plain", String(item.id));
-                      }}
-                      onDragEnd={() => {
-                        draggingId.current = undefined;
                       }}
                       onKeyDown={(event) => {
                         if (event.key === "ArrowUp") {
@@ -283,11 +287,11 @@ export function StarterTemplatesDialog({
                   <label className="wa-starter-field">
                     <span className="wa-starter-field-label">
                       <span>提示词</span>
-                      <span className="wa-starter-character-count">{item.prompt.length}/2000</span>
+                      <span className="wa-starter-character-count">{item.prompt.length}/4000</span>
                     </span>
                     <textarea
                       required
-                      maxLength={2000}
+                      maxLength={4000}
                       value={item.prompt}
                       onChange={(event) => update(index, "prompt", event.currentTarget.value)}
                     />

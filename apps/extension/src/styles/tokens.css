@@ -6742,7 +6742,7 @@ summary[data-tip]:focus-visible::after {
   align-items: center;
   border: 0;
   border-radius: var(--wa-radius-field);
-  padding: 0 calc(var(--wa-2xl) + var(--wa-md)) 0 calc(var(--wa-2xl) + var(--wa-xs));
+  padding: 0 calc(var(--wa-2xl) + var(--wa-md)) 0 var(--wa-lg);
   background: transparent;
   color: var(--wa-ink);
   font: inherit;
@@ -6783,8 +6783,11 @@ summary[data-tip]:focus-visible::after {
 .wa-starter-grip {
   position: absolute;
   z-index: 1;
-  top: var(--wa-md);
-  left: var(--wa-xs);
+  top: 50%;
+  left: calc(0px - var(--wa-sm) + var(--wa-xs) / 2);
+  width: 28px;
+  height: 28px;
+  transform: translateY(-50%);
   color: var(--wa-ink-faint);
   opacity: 0;
   pointer-events: none;
@@ -6792,6 +6795,15 @@ summary[data-tip]:focus-visible::after {
 }
 .wa-starter-grip:active {
   cursor: grabbing;
+}
+.wa-starter-grip svg {
+  position: absolute;
+  top: 50%;
+  left: calc(var(--wa-sm) + var(--wa-xs) / 2);
+  width: 8px;
+  height: 14px;
+  transform: translateY(-50%);
+  pointer-events: none;
 }
 .wa-starter-item:hover .wa-starter-grip,
 .wa-starter-item:focus-within .wa-starter-grip {
