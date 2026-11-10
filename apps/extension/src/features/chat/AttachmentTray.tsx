@@ -44,16 +44,22 @@ export function AttachmentTray({
     <ul className="wa-attachment-tray" aria-label="待发送附件">
       {artifacts.map((artifact) => (
         <li key={artifact.id}>
-          <button
-            type="button"
-            className="wa-attachment-preview"
-            aria-label={`预览附件 ${artifact.name ?? "未命名附件"}`}
-            disabled={!onPreview}
-            onClick={() => onPreview?.(artifact.id)}
-          >
-            <AttachmentThumbnail artifact={artifact} onLoad={onLoad} />
-            <span>{artifact.name ?? "未命名附件"}</span>
-          </button>
+          {onPreview ? (
+            <button
+              type="button"
+              className="wa-attachment-preview"
+              aria-label={`预览附件 ${artifact.name ?? "未命名附件"}`}
+              onClick={() => onPreview(artifact.id)}
+            >
+              <AttachmentThumbnail artifact={artifact} onLoad={onLoad} />
+              <span>{artifact.name ?? "未命名附件"}</span>
+            </button>
+          ) : (
+            <span className="wa-attachment-preview">
+              <AttachmentThumbnail artifact={artifact} onLoad={onLoad} />
+              <span>{artifact.name ?? "未命名附件"}</span>
+            </span>
+          )}
           <button
             type="button"
             className="wa-attachment-remove"

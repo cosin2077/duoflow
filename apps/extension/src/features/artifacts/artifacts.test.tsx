@@ -13,6 +13,7 @@ import {
   ArtifactPreviewDialog,
   createHtmlPreviewDocument,
   isTextArtifact,
+  MAX_TEXT_PREVIEW_BYTES,
 } from "./preview";
 import { registerArtifactRoutes } from "./routes";
 import { ArtifactService } from "./service";
@@ -266,5 +267,90 @@ describe("attachment text preview formats", () => {
   });
   it.each(["photo.png", "report.pdf", "archive.zip"])("keeps %s out of text previews", (name) => {
     expect(isTextArtifact({ name, mimeType: "application/octet-stream" })).toBe(false);
+  });
+});
+
+describe("bounded preview and URL ownership", () => {
+  const base = {
+    id: ArtifactIdSchema.parse("artifact_00000000-0000-4000-8000-000000000003"),
+    kind: "file" as const,
+    name: "large.html",
+    mimeType: "text/html",
+    size: 1,
+    sha256: "c".repeat(64),
+    createdAt: 10,
+  };
+  it("never reads or renders an oversized text/HTML blob even if metadata understates its size", () => {
+    const blob = new Blob(["x".repeat(MAX_TEXT_PREVIEW_BYTES + 1)], { type: "text/html" });
+    const text = vi.spyOn(blob, "text");
+    render(
+      <ArtifactPreviewDialog artifact={{ ...base, blob }} onClose={vi.fn()} onDownload={vi.fn()} />,
+    );
+    expect(screen.getByText(/超过 2 MB/)).toBeVisible();
+    expect(screen.queryByRole("button", { name: "运行 HTML 预览" })).toBeNull();
+    expect(document.querySelector("iframe, pre")).toBeNull();
+    expect(text).not.toHaveBeenCalled();
+  });
+  it("releases an image URL on pagehide, and only once when subsequently unmounted", () => {
+    const create = vi.fn(() => "blob:owned-preview");
+    const revoke = vi.fn();
+    Object.defineProperty(URL, "createObjectURL", { configurable: true, value: create });
+    Object.defineProperty(URL, "revokeObjectURL", { configurable: true, value: revoke });
+    const { unmount } = render(
+      <ArtifactPreviewDialog
+        artifact={{ ...base, mimeType: "image/png", name: "image.png", blob: new Blob(["png"]) }}
+        onClose={vi.fn()}
+        onDownload={vi.fn()}
+      />,
+    );
+    expect(create).toHaveBeenCalledOnce();
+    expect(revoke).not.toHaveBeenCalled();
+    window.dispatchEvent(new Event("pagehide"));
+    expect(revoke).toHaveBeenCalledExactlyOnceWith("blob:owned-preview");
+    unmount();
+    expect(revoke).toHaveBeenCalledOnce();
+  });
+  it("dispatches downloads to the persistent owner with original bytes and propagates missing artifacts", async () => {
+    const { service } = createService();
+    const artifact = await service.create({
+      kind: "file",
+      name: "notes.txt",
+      mimeType: "text/plain",
+      blob: new Blob(["download bytes"], { type: "text/plain" }),
+    });
+    const download = vi.fn(async (_blob: Blob, _filename: string) => 17);
+    const router = registerArtifactRoutes(new RpcRouter(), service, { download });
+    const request = (id: string) =>
+      router.dispatch({
+        version: 1,
+        id: `request_${crypto.randomUUID()}`,
+        method: "artifact.download",
+        params: { id },
+      });
+    expect(await request(artifact.id)).toMatchObject({ ok: true, value: { downloadId: 17 } });
+    expect(download).toHaveBeenCalledExactlyOnceWith(expect.any(Blob), "notes.txt");
+    expect(await download.mock.calls[0]?.[0]?.text()).toBe("download bytes");
+    expect(await request("artifact_00000000-0000-4000-8000-000000000099")).toMatchObject({
+      ok: false,
+      error: { code: "NOT_FOUND" },
+    });
+    expect(download).toHaveBeenCalledOnce();
+  });
+  it.each([
+    "application/json-patch",
+    "application/javascript-evil",
+    "application/xml-zip",
+    "application/x-python-binary",
+  ])("rejects MIME prefixes such as %s", (mimeType) => {
+    expect(isTextArtifact({ mimeType, name: "opaque.bin" })).toBe(false);
+  });
+  it.each([
+    "text/plain",
+    "text/markdown; charset=utf-8",
+    "application/json; charset=utf-8",
+    "application/problem+json",
+    "application/javascript",
+  ])("recognizes complete MIME %s", (mimeType) => {
+    expect(isTextArtifact({ mimeType })).toBe(true);
   });
 });

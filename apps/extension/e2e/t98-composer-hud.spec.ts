@@ -1,11 +1,12 @@
-import { mkdir, writeFile } from "node:fs/promises";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import type { Locator, Page } from "@playwright/test";
 import type { AgentBehaviorSettings } from "@web-assist/contracts";
 import { PNG } from "pngjs";
 import { expect, test } from "./fixtures/extension";
+import { isolateSidepanelEditorPort } from "./fixtures/sidepanel-editor";
 
-const shots = resolve("/root/worktrees/t98-shots/fix-t98-composer-hud");
+const shots = resolve(import.meta.dirname, "../output/t98-composer-hud");
 async function capture(page: Page, name: string) {
   await mkdir(shots, { recursive: true });
   await page.screenshot({ path: resolve(shots, `${name}.png`), animations: "disabled" });
@@ -161,11 +162,34 @@ for (const surface of ["page", "sidepanel"] as const) {
     test.setTimeout(180_000);
     await extension.configureProvider(providerServer.primaryUrl);
     providerServer.agentResponder = () => ({ content: "Attachment received" });
+    // sidepanel.html in a tab has no native side-panel editor-port lifecycle.
+    // Use the existing fixture to isolate only that handshake; drafts, artifacts,
+    // permissions, provider HTTP, downloads and UI interactions all remain real.
+    if (surface === "sidepanel") await isolateSidepanelEditorPort(extension.page);
     const page =
       surface === "page" ? extension.page : await extension.openExtensionPage("sidepanel.html");
     if (surface === "page") await page.getByRole("button", { name: "打开 Web Assist" }).click();
+    if (surface === "sidepanel") {
+      // Permission writes need the real webpage target, not the sidepanel.html tab.
+      await extension.page.bringToFront();
+      await expect(page.locator(".wa-target-chip")).toContainText("127.0.0.1");
+    }
     const take = page.getByRole("button", { name: "在这里继续" });
     if (await take.isVisible()) await take.click();
+    if (surface === "sidepanel") {
+      await page
+        .getByRole("combobox", { name: "给 Agent 的指令", exact: true })
+        .fill("Establish the permission-test conversation");
+      await page.getByRole("button", { name: "发送指令", exact: true }).click();
+      await expect(page.locator(".wa-message-assistant").last()).toContainText(
+        "Attachment received",
+        { timeout: 30_000 },
+      );
+      await expect(page.getByRole("button", { name: /^会话运行权限：/ })).toBeEnabled();
+      await expect(
+        page.getByRole("combobox", { name: "给 Agent 的指令", exact: true }),
+      ).toBeEditable();
+    }
     await page.locator('input[type="file"]').setInputFiles(files);
     const tray = page.getByRole("list", { name: "待发送附件" });
     await expect(tray.locator("li")).toHaveCount(8);
@@ -264,6 +288,17 @@ for (const surface of ["page", "sidepanel"] as const) {
         if (!hint) throw new Error("Send hint missing");
         expect(tooltip.bottom <= hint.y || tooltip.top >= hint.y + hint.height).toBe(true);
         await capture(page, `${surface}-${width}-${scheme}-permission-tooltip`);
+        // Non-default selections used to escape the hide rule through CSS specificity.
+        await trigger.click();
+        await page.getByRole("menuitemradio", { name: "只读", exact: true }).click();
+        const readOnly = page.getByRole("button", { name: "会话运行权限：只读" });
+        await readOnly.click();
+        await readOnly.hover();
+        expect(
+          await readOnly.evaluate((button) => getComputedStyle(button, "::after").display),
+        ).toBe("none");
+        await page.getByRole("menuitemradio", { name: "跟随全局设置", exact: true }).click();
+        await expect(trigger.locator(".wa-r9-permission-label")).toHaveText("跟随全局");
         if (surface === "sidepanel") {
           const research = page.getByRole("button", { name: "单次深度调研" });
           const researchBox = await research.boundingBox();
@@ -364,10 +399,53 @@ for (const surface of ["page", "sidepanel"] as const) {
     await tray.getByRole("button", { name: "预览附件 archive.zip", exact: true }).click();
     const fallback = page.getByRole("dialog", { name: "预览 archive.zip" });
     await expect(fallback).toContainText("application/zip");
-    const download = page.waitForEvent("download");
     await fallback.getByRole("button", { name: "下载 archive.zip" }).click();
-    expect((await download).suggestedFilename()).toBe("archive.zip");
     await page.keyboard.press("Escape");
+    // The background/offscreen owner survives closing the preview. Verify Chrome's
+    // completed file and pending-download cleanup instead of a page-local event.
+    const worker = await extension.worker();
+    // Playwright redirects Chrome's final filename to a UUID artifact. Identify
+    // this extension's completed ZIP by its type/length, then verify exact bytes.
+    const downloaded = () =>
+      worker.evaluate(
+        async (extensionId) =>
+          (await chrome.downloads.search({ state: "complete" })).find(
+            (item) =>
+              item.byExtensionId === extensionId &&
+              item.mime === "application/zip" &&
+              item.totalBytes === 14,
+          ),
+        extension.id,
+      );
+    await expect.poll(downloaded).toBeTruthy();
+    const item = await downloaded();
+    if (!item) throw new Error("Attachment download missing");
+    expect(await readFile(item.filename, "utf8")).toBe("binary fixture");
+    await expect
+      .poll(() =>
+        worker.evaluate(async () => {
+          const db = await new Promise<IDBDatabase>((resolve, reject) => {
+            const request = indexedDB.open("web-assist");
+            request.onsuccess = () => resolve(request.result);
+            request.onerror = () => reject(request.error);
+          });
+          try {
+            if (!db.objectStoreNames.contains("pendingDownloads"))
+              throw new Error("Download store missing");
+            return await new Promise<number>((resolve, reject) => {
+              const request = db
+                .transaction("pendingDownloads")
+                .objectStore("pendingDownloads")
+                .count();
+              request.onsuccess = () => resolve(request.result);
+              request.onerror = () => reject(request.error);
+            });
+          } finally {
+            db.close();
+          }
+        }),
+      )
+      .toBe(0);
     const lastChip = tray.locator("li").last();
     const longName = lastChip.locator(".wa-attachment-preview span");
     await lastChip.getByRole("button", { name: /^预览附件/ }).focus();
@@ -385,9 +463,12 @@ for (const surface of ["page", "sidepanel"] as const) {
       .getByRole("combobox", { name: "给 Agent 的指令", exact: true })
       .fill("Preview these attachments");
     await page.getByRole("button", { name: "发送指令", exact: true }).click();
-    await expect(page.locator(".wa-message-assistant")).toContainText("Attachment received", {
-      timeout: 30_000,
-    });
+    await expect(page.locator(".wa-message-assistant").last()).toContainText(
+      "Attachment received",
+      {
+        timeout: 30_000,
+      },
+    );
     await page
       .locator(".wa-message-artifacts")
       .getByRole("button", { name: /预览附件.*notes.md/ })
@@ -444,7 +525,22 @@ test("PDF opens from a strict-CSP host into a working extension-origin viewer", 
   await expect(native.locator("viewer-toolbar")).toHaveJSProperty("docLength", 1);
 
   await capture(viewer, "pdf-extension-viewer");
+  const released: string[] = [];
+  viewer.on("console", (message) => {
+    if (message.text() === "t98-preview-url-released") released.push(message.text());
+  });
+  await viewer.evaluate(
+    (url) => {
+      const revoke = URL.revokeObjectURL.bind(URL);
+      URL.revokeObjectURL = (value) => {
+        if (value === url) console.info("t98-preview-url-released");
+        revoke(value);
+      };
+    },
+    await frame.getAttribute("src"),
+  );
   await viewer.close();
+  await expect.poll(() => released.length).toBe(1);
   await page.keyboard.press("Escape");
   await expect(
     page.getByRole("button", { name: "预览附件 report.pdf", exact: true }),
@@ -543,4 +639,24 @@ test("mini HUD has a transparent list with opaque, distinct left/right bubbles",
   expect(await collapse.evaluate((button) => getComputedStyle(button, "::after").display)).not.toBe(
     "none",
   );
+});
+
+test("attachment persistent download is accepted by Chrome", async ({ extension }) => {
+  const artifact = await extension.rpc<{ id: string }>("artifact.create", {
+    name: "lifecycle.txt",
+    mimeType: "text/plain",
+    base64: Buffer.from("download lifecycle").toString("base64"),
+  });
+  const result = await extension.rpc<{ downloadId: number }>("artifact.download", {
+    id: artifact.id,
+  });
+  const worker = await extension.worker();
+  await expect
+    .poll(() =>
+      worker.evaluate(
+        async (id) => (await chrome.downloads.search({ id }))[0]?.state,
+        result.downloadId,
+      ),
+    )
+    .toBe("complete");
 });

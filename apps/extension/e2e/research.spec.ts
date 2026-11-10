@@ -496,6 +496,19 @@ test("renders the Inline Agent card with the reference interaction model", async
   await expect(inline).toBeVisible();
   await expect(inline.getByRole("heading", { name: "选区对话，不是当前主会话" })).toBeVisible();
   await expect(inline.getByRole("button", { name: "发送 Inline 问题" })).toBeDisabled();
+  await inline.locator('input[type="file"]').setInputFiles({
+    name: "inline-notes.txt",
+    mimeType: "text/plain",
+    buffer: Buffer.from("Inline attachment preview"),
+  });
+  const preview = inline.getByRole("button", { name: "预览附件 inline-notes.txt" });
+  await expect(preview).toBeEnabled();
+  await preview.click();
+  const dialog = extension.page.getByRole("dialog", { name: "预览 inline-notes.txt" });
+  await expect(dialog.locator("pre")).toHaveText("Inline attachment preview");
+  await extension.page.keyboard.press("Escape");
+  await expect(dialog).toBeHidden();
+  await expect(preview).toBeFocused();
   await extension.page.screenshot({ path: testInfo.outputPath("inline-agent-card.png") });
 });
 
