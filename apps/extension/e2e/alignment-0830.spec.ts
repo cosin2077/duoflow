@@ -49,7 +49,7 @@ test("persists templates, opacity, and Mini HUD layout in an isolated extension"
   check();
   expect(
     await (await extension.worker()).evaluate(() => chrome.runtime.getManifest().version),
-  ).toBe("0.85.0");
+  ).toBe("0.86.0");
   await extension.configureProvider(providerServer.primaryUrl);
   check();
   await page.getByRole("button", { name: "打开 Web Assist" }).click();
