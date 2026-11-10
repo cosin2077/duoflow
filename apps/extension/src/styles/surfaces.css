@@ -643,7 +643,6 @@ input:focus-visible,
   --wa-settings-control-height: 36px;
   --wa-settings-control-padding-y: 7px;
   --wa-settings-label-column: 160px;
-  --wa-settings-label-offset: 8px;
   --wa-settings-site-toggle-size: 32px;
   --wa-settings-space-1: 6px;
   --wa-settings-space-2: 8px;
@@ -730,7 +729,6 @@ input:focus-visible,
   --wa-settings-control-height: 30px;
   --wa-settings-control-padding-y: 5px;
   --wa-settings-label-column: 128px;
-  --wa-settings-label-offset: 4px;
   --wa-settings-site-toggle-size: 28px;
 }
 .wa-settings-view[data-settings-density="spacious"] .wa-settings-card {
@@ -776,7 +774,6 @@ input:focus-visible,
   --wa-settings-control-height: 40px;
   --wa-settings-control-padding-y: 9px;
   --wa-settings-label-column: 176px;
-  --wa-settings-label-offset: 10px;
   --wa-settings-site-toggle-size: 34px;
 }
 .wa-settings-body {
@@ -998,7 +995,8 @@ input:focus-visible,
   background: var(--wa-settings-surface);
   box-shadow: var(--wa-shadow-sm);
 }
-.wa-settings-shell-density {
+.wa-settings-shell-density,
+.wa-settings-mode-fieldset {
   display: flex;
   flex-wrap: wrap;
   gap: var(--wa-sm);
@@ -1007,14 +1005,16 @@ input:focus-visible,
   padding: 0;
   margin: 0;
 }
-.wa-settings-shell-density legend {
+.wa-settings-shell-density legend,
+.wa-settings-mode-fieldset legend {
   width: 100%;
   margin-bottom: var(--wa-xs);
   color: var(--wa-settings-muted);
   font-size: var(--wa-font-xs);
   font-weight: 600;
 }
-.wa-settings-shell-density label {
+.wa-settings-shell-density label,
+.wa-settings-mode-fieldset label {
   display: inline-flex;
   align-items: center;
   gap: var(--wa-sm);
@@ -1029,17 +1029,20 @@ input:focus-visible,
   user-select: none;
   transition: all 0.15s ease;
 }
-.wa-settings-shell-density label:hover {
+.wa-settings-shell-density label:hover,
+.wa-settings-mode-fieldset label:hover {
   border-color: var(--wa-settings-accent);
   background: var(--wa-settings-surface-soft);
 }
-.wa-settings-shell-density label:has(input:checked) {
+.wa-settings-shell-density label:has(input:checked),
+.wa-settings-mode-fieldset label:has(input:checked) {
   border-color: var(--wa-settings-accent);
   background: var(--wa-settings-accent-soft);
   color: var(--wa-settings-accent);
   font-weight: 600;
 }
-.wa-settings-shell-density label input[type="radio"] {
+.wa-settings-shell-density label input[type="radio"],
+.wa-settings-mode-fieldset label input[type="radio"] {
   accent-color: var(--wa-settings-accent);
   margin: 0;
   cursor: pointer;

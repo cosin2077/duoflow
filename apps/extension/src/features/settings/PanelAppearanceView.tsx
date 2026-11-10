@@ -63,7 +63,7 @@ export function PanelAppearanceView({
       ) : (
         <>
           {" "}
-          <fieldset className="wa-settings-shell-density">
+          <fieldset className="wa-settings-mode-fieldset">
             <legend>界面模式</legend>
             <div className="wa-panel-mode-options">
               {(["full", "mini"] as const).map((mode) => (

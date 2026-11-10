@@ -41,8 +41,9 @@ test("WP8-B accessibility: all production buttons have an accessible name", () =
     // next-window/permission controls (+3), and real persistent task actions (+4).
     // Net +9; every added button must still pass the same naming audit above.
     // The in-flight TranslationCard now exposes its named “取消翻译/释义” action (+1).
-    365,
-    "Expected exactly 365 buttons across src and entrypoints",
+    // The Options and SettingsShell density controls were removed from the UI (4 buttons total).
+    363,
+    "Expected exactly 363 buttons across src and entrypoints",
   );
 });
 
