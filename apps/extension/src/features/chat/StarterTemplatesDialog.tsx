@@ -82,30 +82,6 @@ export function StarterTemplatesDialog({
               ))}
             </ul>
             <p aria-live="polite">{draft.length} / 12 个模板</p>
-            <div className="wa-starter-actions">
-              <button
-                type="button"
-                data-starter-first={draft.length === 0 ? "" : undefined}
-                disabled={draft.length >= 12}
-                onClick={() => {
-                  const id = nextId.current++;
-                  setDraft((current) => [...current, { label: "", prompt: "", id }]);
-                  setSelectedId(id);
-                }}
-              >
-                <Plus size={16} aria-hidden="true" /> 添加模板
-              </button>
-              <button
-                type="button"
-                onClick={() =>
-                  setDraft(
-                    DEFAULT_STARTER_TEMPLATES.map((item) => ({ ...item, id: nextId.current++ })),
-                  )
-                }
-              >
-                恢复默认
-              </button>
-            </div>
           </>
         ) : (
           <>
@@ -155,13 +131,41 @@ export function StarterTemplatesDialog({
           </>
         )}
         {error ? <p role="alert">{error}</p> : null}
-        <div className="wa-starter-actions">
-          <button type="button" disabled={saving} onClick={onClose}>
-            取消
-          </button>
-          <button type="submit" disabled={saving}>
-            {saving ? "保存中…" : "保存"}
-          </button>
+        <div className="wa-starter-dialog-footer">
+          {selectedId === undefined ? (
+            <div className="wa-starter-secondary-actions">
+              <button
+                type="button"
+                data-starter-first={draft.length === 0 ? "" : undefined}
+                disabled={draft.length >= 12}
+                onClick={() => {
+                  const id = nextId.current++;
+                  setDraft((current) => [...current, { label: "", prompt: "", id }]);
+                  setSelectedId(id);
+                }}
+              >
+                <Plus size={16} aria-hidden="true" /> 添加模板
+              </button>
+              <button
+                type="button"
+                onClick={() =>
+                  setDraft(
+                    DEFAULT_STARTER_TEMPLATES.map((item) => ({ ...item, id: nextId.current++ })),
+                  )
+                }
+              >
+                恢复默认
+              </button>
+            </div>
+          ) : null}
+          <div className="wa-starter-primary-actions">
+            <button type="button" disabled={saving} onClick={onClose}>
+              取消
+            </button>
+            <button type="submit" disabled={saving}>
+              {saving ? "保存中…" : "保存"}
+            </button>
+          </div>
         </div>
       </form>
     </div>,
