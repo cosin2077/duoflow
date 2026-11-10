@@ -13,6 +13,9 @@ test("matches R1 Options rows and captures every category at both widths and the
 
   for (const width of [800, 1280]) {
     await page.setViewportSize({ width, height: width === 800 ? 1000 : 960 });
+    const advanced = page.getByRole("checkbox", { name: "显示高级选项" });
+    if (!(await advanced.isChecked())) await advanced.check();
+    await expect(page.locator(".wa-page-toasts")).toHaveCount(0, { timeout: 8_000 });
     await navigation.getByRole("button", { name: "模型", exact: true }).click();
     await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
     await navigation.getByRole("button", { name: "概览", exact: true }).click();
@@ -29,6 +32,7 @@ test("matches R1 Options rows and captures every category at both widths and the
     await page.keyboard.press("ArrowLeft");
     await expect(protocols.first()).toBeChecked();
     await protocols.first().blur();
+    await expect(page.locator(".wa-page-toasts")).toHaveCount(0, { timeout: 8_000 });
 
     const geometry = await page.evaluate(() => {
       const root = document.querySelector<HTMLElement>("#root")?.shadowRoot ?? document;
@@ -36,6 +40,7 @@ test("matches R1 Options rows and captures every category at both widths and the
         ".wa-provider-form .wa-field-label[for='wa-provider-base-url']",
       );
       const control = root.querySelector<HTMLElement>("#wa-provider-base-url");
+      const modelControl = root.querySelector<HTMLElement>("#wa-provider-model");
       const rows = [...root.querySelectorAll<HTMLElement>(".wa-provider-form .wa-field")];
       const field = rows.find((row) => row.contains(control));
       const testButton = root.querySelector<HTMLElement>(".wa-provider-actions > button");
@@ -44,6 +49,7 @@ test("matches R1 Options rows and captures every category at both widths and the
       return {
         label: label?.getBoundingClientRect().toJSON(),
         control: control?.getBoundingClientRect().toJSON(),
+        modelControl: modelControl?.getBoundingClientRect().toJSON(),
         testButton: testButton?.getBoundingClientRect().toJSON(),
         rowDisplay: rows.find((row) => row.contains(control))
           ? getComputedStyle(rows.find((row) => row.contains(control))!).display
@@ -74,6 +80,39 @@ test("matches R1 Options rows and captures every category at both widths and the
       expect(geometry.control!.height).toBe(36);
       expect(geometry.testButton!.x, JSON.stringify(geometry)).toBeCloseTo(geometry.control!.x, 0);
     }
+    expect(geometry.testButton!.y - geometry.modelControl!.bottom, JSON.stringify(geometry)).toBeCloseTo(12, 0);
+    expect(geometry.testButton!.x, JSON.stringify(geometry)).toBeCloseTo(geometry.modelControl!.x, 0);
+
+    const searchNotes = await page.evaluate(() => {
+      const root = document.querySelector<HTMLElement>("#root")?.shadowRoot ?? document;
+      return [...(root.querySelector(".wa-search-settings")?.querySelectorAll("small, output") ?? [])]
+        .map((element) => element.getBoundingClientRect().toJSON())
+        .filter((bounds) => bounds.width > 0 && bounds.height > 0);
+    });
+    for (let first = 0; first < searchNotes.length; first += 1) {
+      for (let second = first + 1; second < searchNotes.length; second += 1) {
+        const a = searchNotes[first]!;
+        const b = searchNotes[second]!;
+        const intersects =
+          a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
+        expect(intersects, "联网搜索说明文字不能重叠：" + JSON.stringify({ a, b })).toBe(false);
+      }
+    }
+
+    await navigation.getByRole("button", { name: "服务与备份", exact: true }).click();
+    const serviceHeadingGaps = await page.evaluate(() => {
+      const root = document.querySelector<HTMLElement>("#root")?.shadowRoot ?? document;
+      const headings = [
+        ...root.querySelectorAll<HTMLElement>(
+          '[data-settings-section="services"] .wa-service-stack > [data-settings-section="apps-runtime"] .wa-section-heading, [data-settings-section="services"] .wa-service-stack > .wa-service-box .wa-service-title, [data-settings-section="services"] .wa-service-stack > .wa-shared-store-manager .wa-shared-store-heading',
+        ),
+      ].map((element) => element.getBoundingClientRect());
+      return headings
+        .slice(1)
+        .map((bounds, index) => bounds.top - (headings[index]?.bottom ?? bounds.top));
+    });
+    expect(serviceHeadingGaps.length).toBeGreaterThanOrEqual(3);
+    for (const gap of serviceHeadingGaps) expect(gap).toBeGreaterThanOrEqual(24);
 
     for (const colorScheme of ["light", "dark"] as const) {
       await page.emulateMedia({ colorScheme });

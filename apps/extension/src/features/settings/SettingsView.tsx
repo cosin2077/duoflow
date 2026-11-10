@@ -949,10 +949,15 @@ export function SettingsView({
         title="服务与备份"
         groupedChildren
         heading={
-          <header className="wa-section-heading">
-            <WebAssistIcon name="server" aria-hidden="true" />
-            <h2 id="services-title">服务与备份</h2>
-          </header>
+          <>
+            <header className="wa-section-heading">
+              <WebAssistIcon name="server" aria-hidden="true" />
+              <h2 id="services-title">服务与备份</h2>
+            </header>
+            {desktopOptionsLayout ? (
+              <p className="wa-section-description">管理 Apps、Server、Drive 与本地备份。</p>
+            ) : null}
+          </>
         }
       >
         <div className="wa-service-stack">

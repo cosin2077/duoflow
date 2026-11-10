@@ -1239,7 +1239,7 @@ export function ProviderForm({
               <label className="wa-field-label" htmlFor="wa-provider-model">
                 主模型
               </label>
-              <span className="wa-field-control">
+              <div className="wa-field-control">
                 <input
                   id="wa-provider-model"
                   aria-label="主模型"
@@ -1251,39 +1251,39 @@ export function ProviderForm({
                   {...register("model", { required: true })}
                 />
                 {siteToggle("model", "主模型")}
-              </span>
+                <div className="wa-provider-actions">
+                  <button
+                    type="button"
+                    className="wa-outline-command"
+                    disabled={testing}
+                    aria-busy={testing}
+                    data-busy-label=""
+                    onClick={() => void test()}
+                  >
+                    {testing ? "测试中…" : "测试连接"}
+                  </button>
+                  {testStatus ? (
+                    <output
+                      className={`wa-provider-test-result ${
+                        testStatus.kind === "success" ? "is-ok" : "is-error"
+                      }`}
+                      role={testStatus.kind === "success" ? "status" : "alert"}
+                    >
+                      {testStatus.summary}
+                    </output>
+                  ) : (
+                    <span className="wa-provider-test-result">尚未测试</span>
+                  )}
+                </div>
+                {testStatus?.kind === "error" ? (
+                  <details className="wa-provider-test-details">
+                    <summary>诊断详情</summary>
+                    <pre>{testStatus.detail}</pre>
+                  </details>
+                ) : null}
+              </div>
               <small>示例仅说明格式，请填写服务商提供的地址与模型 ID。</small>
             </div>
-            <div className="wa-provider-actions">
-              <button
-                type="button"
-                className="wa-outline-command"
-                disabled={testing}
-                aria-busy={testing}
-                data-busy-label=""
-                onClick={() => void test()}
-              >
-                {testing ? "测试中…" : "测试连接"}
-              </button>
-              {testStatus ? (
-                <output
-                  className={`wa-provider-test-result ${
-                    testStatus.kind === "success" ? "is-ok" : "is-error"
-                  }`}
-                  role={testStatus.kind === "success" ? "status" : "alert"}
-                >
-                  {testStatus.summary}
-                </output>
-              ) : (
-                <span className="wa-provider-test-result">尚未测试</span>
-              )}
-            </div>
-            {testStatus?.kind === "error" ? (
-              <details className="wa-provider-test-details">
-                <summary>诊断详情</summary>
-                <pre>{testStatus.detail}</pre>
-              </details>
-            ) : null}
             <div className="wa-field wa-span-two" data-settings-level="advanced">
               <label className="wa-field-label" htmlFor="wa-provider-custom-headers">
                 LLM 自定义 Headers
@@ -1353,96 +1353,102 @@ export function ProviderForm({
               <small>主模型不支持图片时配置，截图将先由视觉模型解读。</small>
             </div>
             <fieldset className="wa-field wa-span-two wa-search-settings" aria-label="联网搜索">
-              <legend>联网搜索（可选）</legend>
-              <div className="wa-settings-shell-density">
-                {(
-                  [
-                    ["tavily", "Tavily"],
-                    ["brave", "Brave"],
-                    ["anysearch", "AnySearch"],
-                    ["searxng", "SearXNG"],
-                  ] as const
-                ).map(([value, label]) => (
-                  <label key={value}>
+              <legend className="wa-field-label">联网搜索（可选）</legend>
+              <small className="wa-search-description">
+                任选一种。AnySearch 可填多个 Key，限流时轮换。仅保存在本地。
+              </small>
+              <div className="wa-search-controls">
+                <div className="wa-search-protocol" role="radiogroup" aria-label="搜索服务">
+                  {(
+                    [
+                      ["tavily", "Tavily"],
+                      ["brave", "Brave"],
+                      ["anysearch", "AnySearch"],
+                      ["searxng", "SearXNG"],
+                    ] as const
+                  ).map(([value, label]) => (
+                    <label key={value}>
+                      <input
+                        type="radio"
+                        name="wa-provider-search"
+                        value={value}
+                        checked={searchDraft.provider === value}
+                        onChange={() => {
+                          const next = { ...searchDraft, provider: value };
+                          setSearchDraft(next);
+                          onSearchSave(next);
+                        }}
+                      />
+                      <span>{label}</span>
+                    </label>
+                  ))}
+                </div>
+                <div className="wa-search-details">
+                  {searchDraft.provider === "searxng" ? (
                     <input
-                      type="radio"
-                      name="wa-provider-search"
-                      value={value}
-                      checked={searchDraft.provider === value}
-                      onChange={() => {
-                        const next = { ...searchDraft, provider: value };
-                        setSearchDraft(next);
-                        onSearchSave(next);
-                      }}
+                      aria-label="SearXNG 地址"
+                      value={searchDraft.endpoint}
+                      placeholder="https://searx.example"
+                      onChange={(event) =>
+                        setSearchDraft({ ...searchDraft, endpoint: event.currentTarget.value })
+                      }
+                      onBlur={() => flushSearch()}
                     />
-                    {label}
-                  </label>
-                ))}
+                  ) : (
+                    <small className="wa-search-endpoint">
+                      默认 {defaultSearchEndpoint(searchDraft.provider as WebSearchProviderId)}
+                    </small>
+                  )}
+                  {searchDraft.provider === "anysearch" ? (
+                    <SecretTextarea
+                      id="wa-provider-search-api-key"
+                      label="搜索 API Key"
+                      className="wa-anysearch-key-input"
+                      rows={2}
+                      spellCheck={false}
+                      value={searchDraft.apiKey}
+                      placeholder="可用逗号、分号或换行分隔多个 Key"
+                      onChange={(event) =>
+                        setSearchDraft({ ...searchDraft, apiKey: event.currentTarget.value })
+                      }
+                      onBlur={() => flushSearch()}
+                    />
+                  ) : (
+                    <SecretInput
+                      id="wa-provider-search-api-key"
+                      label="搜索 API Key"
+                      autoComplete="new-password"
+                      configured={Boolean(searchDraft.apiKey)}
+                      value={searchDraft.apiKey}
+                      placeholder="未配置"
+                      onChange={(event) =>
+                        setSearchDraft({ ...searchDraft, apiKey: event.currentTarget.value })
+                      }
+                      onBlur={() => flushSearch()}
+                    />
+                  )}
+                  {searchDraft.provider === "anysearch" ? (
+                    <small className="wa-search-key-feedback" aria-live="polite">
+                      {anySearchKeyFeedback}
+                    </small>
+                  ) : null}
+                  <div className="wa-provider-actions">
+                    <button
+                      type="button"
+                      className="wa-outline-command"
+                      disabled={testingSearch || !hasSearchKey(searchDraft)}
+                      onClick={() => void testSearch()}
+                    >
+                      {testingSearch ? "测试中…" : "测试搜索"}
+                    </button>
+                    {searchStatus ? (
+                      <output className={searchStatus.startsWith("搜索可用") ? "is-ok" : "is-error"}>
+                        {searchStatus}
+                      </output>
+                    ) : null}
+                  </div>
+                </div>
               </div>
-              {searchDraft.provider === "searxng" ? (
-                <input
-                  aria-label="SearXNG 地址"
-                  value={searchDraft.endpoint}
-                  placeholder="https://searx.example"
-                  onChange={(event) =>
-                    setSearchDraft({ ...searchDraft, endpoint: event.currentTarget.value })
-                  }
-                  onBlur={() => flushSearch()}
-                />
-              ) : (
-                <small>
-                  默认 {defaultSearchEndpoint(searchDraft.provider as WebSearchProviderId)}
-                </small>
-              )}
-              {searchDraft.provider === "anysearch" ? (
-                <SecretTextarea
-                  id="wa-provider-search-api-key"
-                  label="搜索 API Key"
-                  className="wa-anysearch-key-input"
-                  rows={2}
-                  spellCheck={false}
-                  value={searchDraft.apiKey}
-                  placeholder="可用逗号、分号或换行分隔多个 Key"
-                  onChange={(event) =>
-                    setSearchDraft({ ...searchDraft, apiKey: event.currentTarget.value })
-                  }
-                  onBlur={() => flushSearch()}
-                />
-              ) : (
-                <SecretInput
-                  id="wa-provider-search-api-key"
-                  label="搜索 API Key"
-                  autoComplete="new-password"
-                  configured={Boolean(searchDraft.apiKey)}
-                  value={searchDraft.apiKey}
-                  placeholder="未配置"
-                  onChange={(event) =>
-                    setSearchDraft({ ...searchDraft, apiKey: event.currentTarget.value })
-                  }
-                  onBlur={() => flushSearch()}
-                />
-              )}
-              {searchDraft.provider === "anysearch" ? (
-                <small className="wa-search-key-feedback" aria-live="polite">
-                  {anySearchKeyFeedback}
-                </small>
-              ) : null}
-              <div className="wa-provider-actions">
-                <button
-                  type="button"
-                  className="wa-outline-command"
-                  disabled={testingSearch || !hasSearchKey(searchDraft)}
-                  onClick={() => void testSearch()}
-                >
-                  {testingSearch ? "测试中…" : "测试搜索"}
-                </button>
-                {searchStatus ? (
-                  <output className={searchStatus.startsWith("搜索可用") ? "is-ok" : "is-error"}>
-                    {searchStatus}
-                  </output>
-                ) : null}
-              </div>
-              <small>任选一种。AnySearch 可填多个 Key，限流时轮换。仅保存在本地。</small>
             </fieldset>
             {advancedFields}
           </div>
