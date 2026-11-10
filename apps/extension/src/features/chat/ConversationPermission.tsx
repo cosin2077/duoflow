@@ -49,7 +49,7 @@ export function ConversationPermission({
     mode === undefined && effectiveMode !== undefined
       ? (options.find((option) => option.mode === effectiveMode) ?? undefined)
       : undefined;
-  const TriggerIcon = selected.Icon;
+  const TriggerIcon = Shield;
   const triggerText = mode === undefined ? "跟随全局" : selected.label;
   const description = inherited
     ? `跟随全局设置，当前生效：${inherited.label}。${inherited.description}`
@@ -63,9 +63,9 @@ export function ConversationPermission({
         description={description}
         icon={
           <>
-            <TriggerIcon aria-hidden="true" size={16} strokeWidth={1.6} />
+            <TriggerIcon aria-hidden="true" size={14} strokeWidth={1.6} />
             <span className="wa-r9-permission-label">{triggerText}</span>
-            <ChevronDown aria-hidden="true" size={16} strokeWidth={1.6} className="wa-r9-chevron" />
+            <ChevronDown aria-hidden="true" size={12} strokeWidth={1.8} className="wa-r9-chevron" />
           </>
         }
         disabled={disabled || saving}

@@ -180,7 +180,6 @@ function installTooltipPlacement(root: HTMLElement | ShadowRoot): void {
           Math.min(rect.left + rect.width / 2 - width / 2, view.innerWidth - 8 - width),
         );
         target.style.setProperty("--wa-tip-left", `${left - rect.left}px`);
-        target.style.setProperty("--wa-tip-arrow", `${rect.left + rect.width / 2 - left}px`);
       }
     }
     // Instant tooltip line-height plus its 4px gap; flip before either reaches the viewport edge.

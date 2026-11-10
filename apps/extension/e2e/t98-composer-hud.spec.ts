@@ -22,6 +22,8 @@ async function hitTarget(locator: Locator) {
 }
 async function verifyTransparentPixels(page: Page, name: string) {
   await mkdir(shots, { recursive: true });
+  // Keep transient hover tooltips out of the paint ablation comparison.
+  await page.mouse.move(0, 0);
   await page.evaluate(() => document.fonts.ready);
   // Resizing and focus loss can still be transitioning the input bar's shadow.
   // Compare settled paint, keeping the exact zero-difference assertion below.

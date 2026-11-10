@@ -10,6 +10,7 @@ test("R1 panel geometry and approved narrow history layout", async ({
 }) => {
   test.setTimeout(180_000);
   await mkdir(shotDir, { recursive: true });
+  await extension.page.setViewportSize({ width: 320, height: 820 });
   await extension.configureProvider(providerServer.primaryUrl);
   await extension.page.goto(`${providerServer.primaryUrl}/basic`);
   await extension.page.getByRole("button", { name: "打开 Web Assist" }).click();
@@ -22,8 +23,27 @@ test("R1 panel geometry and approved narrow history layout", async ({
       await page.emulateMedia({ colorScheme: theme });
       await expect(panel).toBeVisible();
       await page.mouse.move(0, 0);
+      const sheet = page.locator(".wa-page-panel");
+      await expect
+        .poll(async () => {
+          const box = await sheet.boundingBox();
+          return box ? { x: box.x, width: box.width } : null;
+        })
+        .toEqual({ x: 0, width });
+      const sheetBox = await sheet.boundingBox();
+      expect(sheetBox).not.toBeNull();
+      expect(sheetBox?.x).toBe(0);
+      expect(sheetBox?.width).toBe(width);
+      expect((sheetBox?.x ?? 0) + (sheetBox?.width ?? 0)).toBeLessThanOrEqual(width);
+      const close = page.getByRole("button", { name: "关闭 Web Assist" });
+      await expect(close).toBeVisible();
+      const closeBox = await close.boundingBox();
+      expect((closeBox?.x ?? 0) + (closeBox?.width ?? 0)).toBeLessThanOrEqual(width);
       const titleBox = await panel.locator(".wa-chat-header h1").boundingBox();
       expect(titleBox?.width ?? 0, `header title at ${width}px`).toBeGreaterThanOrEqual(72);
+      const emptySubtitle = panel.getByText("我能阅读并操作当前页面。", { exact: true });
+      await expect(emptySubtitle).toBeVisible();
+      await expect(emptySubtitle).toHaveCSS("font-size", "13px");
       const visibleHeaderButtons = await panel
         .locator(".wa-chat-header .wa-header-actions button:visible")
         .evaluateAll((buttons) => buttons.map((button) => button.getBoundingClientRect().toJSON()));
@@ -38,11 +58,57 @@ test("R1 panel geometry and approved narrow history layout", async ({
 
       const more = panel.getByRole("button", { name: "更多对话操作" });
       await more.click();
+      const menu = page.getByRole("menu", { name: "更多对话操作" });
+      await expect
+        .poll(() =>
+          menu.evaluate((element) =>
+            element.getAnimations().every((animation) => animation.playState === "finished"),
+          ),
+        )
+        .toBe(true);
+      const menuStyle = await menu.evaluate((element) => {
+        const style = getComputedStyle(element);
+        const channels = style.backgroundColor.match(/[\d.]+/gu)?.map(Number) ?? [];
+        const rows = [...element.querySelectorAll<HTMLElement>(":scope > button")]
+          .map((button) => {
+            const rect = button.getBoundingClientRect();
+            const rowStyle = getComputedStyle(button);
+            return {
+              fontSize: rowStyle.fontSize,
+              fontWeight: rowStyle.fontWeight,
+              height: rect.height,
+              visible: rect.width > 0 && rect.height > 0,
+            };
+          })
+          .filter((row) => row.visible);
+        return {
+          width: element.getBoundingClientRect().width,
+          alpha: channels.length === 4 ? channels[3] : 1,
+          opacity: style.opacity,
+          radius: style.borderRadius,
+          shadow: style.boxShadow,
+          rows,
+        };
+      });
+      expect(menuStyle.width).toBe(216);
+      expect(menuStyle.alpha).toBe(1);
+      expect(menuStyle.opacity).toBe("1");
+      expect(menuStyle.radius).toBe("12px");
+      expect(menuStyle.shadow).not.toBe("none");
+      expect(new Set(menuStyle.rows.map((row) => row.fontSize))).toEqual(new Set(["13px"]));
+      expect(new Set(menuStyle.rows.map((row) => row.fontWeight))).toEqual(new Set(["400"]));
+      expect(new Set(menuStyle.rows.map((row) => row.height))).toEqual(new Set([32]));
+      expect(await more.evaluate((button) => getComputedStyle(button, "::before").display)).toBe(
+        "none",
+      );
       if (width < 400) {
         const compactItems = page.locator(".wa-action-popover > .wa-r1-compact-header-item");
         await expect(compactItems).toHaveCount(2);
-        await expect(compactItems.nth(0)).toContainText(/侧边栏|侧栏/u);
+        await expect(compactItems.nth(0)).toHaveText("切换到侧边栏");
         await expect(compactItems.nth(1)).toHaveText("历史会话");
+        await expect(
+          page.locator('.wa-action-popover[aria-label="更多对话操作"] > button').nth(2),
+        ).toHaveCSS("border-top-style", "solid");
         await expect(page.getByRole("menuitem", { name: "停靠面板" })).toBeVisible();
       }
       await page.screenshot({ path: resolve(shotDir, `more-${theme}-${width}.png`) });
@@ -73,12 +139,14 @@ test("R1 panel geometry and approved narrow history layout", async ({
             send.right <= card.right &&
             send.top >= card.top &&
             send.bottom <= card.bottom,
+          sendSize: { width: send.width, height: send.height },
           hintBelow: hint.top >= card.bottom + 5,
           hintDoesNotOverlapInput: hint.top >= placeholder.bottom,
         };
       });
       expect(geometry).toEqual({
         sendInside: true,
+        sendSize: { width: 32, height: 32 },
         hintBelow: true,
         hintDoesNotOverlapInput: true,
       });
@@ -87,6 +155,7 @@ test("R1 panel geometry and approved narrow history layout", async ({
       await more.hover();
       const tip = await more.evaluate((button) => {
         const pseudo = getComputedStyle(button, "::after");
+        const pointer = getComputedStyle(button, "::before");
         const canvas = document.createElement("canvas");
         const context = canvas.getContext("2d");
         if (!context) throw new Error("Tooltip measurement canvas unavailable");
@@ -96,11 +165,34 @@ test("R1 panel geometry and approved narrow history layout", async ({
           Math.ceil(context.measureText(button.dataset.tip ?? "").width) + 16,
           innerWidth - 16,
         );
-        const left = button.getBoundingClientRect().left + Number.parseFloat(pseudo.left);
-        return { left, right: left + width, viewport: innerWidth };
+        const rect = button.getBoundingClientRect();
+        const left = rect.left + Number.parseFloat(pseudo.left);
+        const top = rect.top + Number.parseFloat(pseudo.top);
+        const pointerTop = rect.top + Number.parseFloat(pointer.top);
+        const boxHeight =
+          Number.parseFloat(pseudo.lineHeight) +
+          Number.parseFloat(pseudo.paddingTop) +
+          Number.parseFloat(pseudo.paddingBottom);
+        return {
+          left,
+          right: left + width,
+          viewport: innerWidth,
+          whiteSpace: pseudo.whiteSpace,
+          height: boxHeight,
+          center: rect.left + rect.width / 2,
+          pointerCenter: rect.left + Number.parseFloat(pointer.left),
+          top,
+          pointerTop,
+          pointerHeight: Number.parseFloat(pointer.height),
+        };
       });
-      expect(tip.left).toBeGreaterThanOrEqual(7);
-      expect(tip.right).toBeLessThanOrEqual(tip.viewport - 7);
+      expect(tip.left).toBeGreaterThanOrEqual(8);
+      expect(tip.right).toBeLessThanOrEqual(tip.viewport - 8);
+      expect(tip.whiteSpace).toBe("nowrap");
+      expect(tip.height).toBeLessThanOrEqual(28);
+      expect(Math.abs(tip.pointerCenter - tip.center)).toBeLessThanOrEqual(0.5);
+      expect(tip.pointerTop).toBeLessThanOrEqual(tip.top);
+      expect(tip.pointerTop + tip.pointerHeight).toBeGreaterThanOrEqual(tip.top);
       await page.screenshot({ path: resolve(shotDir, `tooltip-${theme}-${width}.png`) });
       await page.mouse.move(0, 0);
 
@@ -131,6 +223,20 @@ test("R1 panel geometry and approved narrow history layout", async ({
       expect(permissionTip.left).toBeGreaterThanOrEqual(7);
       expect(permissionTip.right).toBeLessThanOrEqual(permissionTip.viewport - 7);
       expect(permissionTip.top).toBeGreaterThan(permissionTip.textareaBottom);
+      await expect(composer.locator(".wa-r9-permission-label")).toHaveText("跟随全局");
+      const permissionGeometry = await permission.evaluate((button) => {
+        const label = button.querySelector<HTMLElement>(".wa-r9-permission-label");
+        const chevron = button.querySelector<HTMLElement>(".wa-r9-chevron");
+        if (!label || !chevron) throw new Error("Permission label or chevron missing");
+        return {
+          labelOverflow: label.scrollWidth - label.clientWidth,
+          chevronGap: chevron.getBoundingClientRect().left - label.getBoundingClientRect().right,
+          iconWidth: button.querySelector<SVGElement>("svg")?.getBoundingClientRect().width ?? 0,
+        };
+      });
+      expect(permissionGeometry.labelOverflow).toBeLessThanOrEqual(0);
+      expect(permissionGeometry.chevronGap).toBeLessThanOrEqual(3);
+      expect(permissionGeometry.iconWidth).toBe(14);
       await page.screenshot({ path: resolve(shotDir, `permission-tip-${theme}-${width}.png`) });
       await page.mouse.move(0, 0);
     }
@@ -142,12 +248,16 @@ test("R1 panel geometry and approved narrow history layout", async ({
       for (const theme of ["light", "dark"] as const) {
         await sidepanel.setViewportSize({ width, height: 820 });
         await sidepanel.emulateMedia({ colorScheme: theme });
+        const sideSend = await sidepanel.locator(".wa-composer .wa-send-button").boundingBox();
+        expect(sideSend).toMatchObject({ width: 32, height: 32 });
         await sidepanel.getByRole("button", { name: "更多对话操作" }).click();
         await sidepanel.getByRole("menuitem", { name: "历史会话" }).click();
         await expect(sidepanel.getByRole("heading", { name: "历史会话" })).toBeVisible();
         await expect(sidepanel.getByRole("button", { name: "返回对话" })).toBeVisible();
-        await expect(sidepanel.getByText("这个标签页还没有会话")).toBeVisible();
         const history = sidepanel.locator(".wa-conversation-popover");
+        await expect(history.getByRole("button", { name: "新建会话" })).toBeVisible();
+        await expect(history.getByRole("button", { name: "更多历史操作" })).toBeVisible();
+        await expect(sidepanel.getByText("这个标签页还没有会话")).toBeVisible();
         await expect
           .poll(() =>
             history.evaluate((root) =>
