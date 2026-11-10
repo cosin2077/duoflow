@@ -620,6 +620,9 @@ export function ChatShell({
         triggerLabel={sidepanel ? "打开历史会话" : "工作台"}
         closeRequest={libraryCloseRequest}
         openRequest={libraryOpenRequest}
+        onNewConversation={onNewConversation}
+        onOpenSettings={onOpenSettings}
+        onOpenTasks={onOpenTasks}
         conversations={conversations}
         activeRunId={activeRunId}
         onStartTrajectoryRecording={onStartTrajectoryRecording}
@@ -689,11 +692,11 @@ export function ChatShell({
           <button
             type="button"
             className="wa-r1-compact-header-item wa-r1-compact-switch"
-            aria-label={transferLabel}
+            aria-label="切换到侧边栏"
             onClick={onTransferElsewhere}
           >
             <ArrowRightLeft aria-hidden="true" size={16} />
-            <span>{transferLabel}</span>
+            <span>切换到侧边栏</span>
           </button>
         ) : null}
         {!sidepanel ? (

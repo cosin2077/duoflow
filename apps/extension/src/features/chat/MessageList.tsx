@@ -668,9 +668,7 @@ export function MessageList({
                 <strong>
                   {editStarterTemplatesInSettings ? "有什么可以帮你？" : "从当前页面开始"}
                 </strong>
-                {editStarterTemplatesInSettings ? (
-                  <span className="wa-r9-empty-hint">我能阅读并操作当前页面。</span>
-                ) : null}
+                <span className="wa-r9-empty-hint">我能阅读并操作当前页面。</span>
                 <div className="wa-r9-template-heading">
                   <span>快速开始</span>
                   {onSaveStarterTemplates ? (

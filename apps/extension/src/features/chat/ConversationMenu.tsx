@@ -56,6 +56,9 @@ export interface ConversationMenuProps {
   triggerLabel?: string;
   closeRequest?: number;
   openRequest?: number;
+  onNewConversation?: (() => void) | undefined;
+  onOpenSettings?: (() => void) | undefined;
+  onOpenTasks?: (() => void) | undefined;
   conversations: ConversationListItem[];
   activeRunId?: string | undefined;
   onStartTrajectoryRecording?: ((runId: AgentRun["id"]) => Promise<boolean> | boolean) | undefined;
@@ -112,6 +115,9 @@ export function ConversationMenu({
   triggerLabel = "工作台",
   closeRequest = 0,
   openRequest = 0,
+  onNewConversation,
+  onOpenSettings,
+  onOpenTasks,
   conversations,
   activeRunId,
   onStartTrajectoryRecording,
@@ -515,6 +521,41 @@ export function ConversationMenu({
               </button>
             ) : null}
             <h2>{historyTitle}</h2>
+            {sidepanel ? (
+              <div className="wa-history-header-actions">
+                <button
+                  type="button"
+                  className="wa-header-button"
+                  aria-label="新建会话"
+                  data-tip="新建会话"
+                  onClick={() => {
+                    setOpen(false);
+                    onNewConversation?.();
+                  }}
+                >
+                  <Pencil aria-hidden="true" size={16} />
+                </button>
+                <ActionMenu label="更多历史操作">
+                  {onOpenTasks ? (
+                    <button type="button" aria-label="任务" onClick={onOpenTasks}>
+                      任务
+                    </button>
+                  ) : null}
+                  {onOpenSettings ? (
+                    <button
+                      type="button"
+                      aria-label="设置"
+                      onClick={() => {
+                        setOpen(false);
+                        onOpenSettings();
+                      }}
+                    >
+                      设置
+                    </button>
+                  ) : null}
+                </ActionMenu>
+              </div>
+            ) : null}
             <button
               type="button"
               className="is-close"

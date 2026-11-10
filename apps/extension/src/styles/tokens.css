@@ -6454,6 +6454,11 @@ summary[data-tip]:focus-visible::after {
   content: none;
   display: none;
 }
+[data-tip][aria-haspopup][aria-expanded="true"]::before,
+.wa-chat-header button[aria-expanded="true"]::before {
+  content: none;
+  display: none;
+}
 /* Shared controls: use platform semantics with Web Assist's own appearance. */
 .wa-root .wa-custom-select,
 .wa-settings-view .wa-custom-select {
@@ -7147,7 +7152,7 @@ label[data-tip]:hover::before, label[data-tip]:focus-visible::before,
 summary[data-tip]:hover::before, summary[data-tip]:focus-visible::before {
   content: "";
   position: absolute;
-  left: var(--wa-tip-arrow, 50%);
+  left: 50%;
   top: calc(100% + 1px);
   z-index: var(--wa-z-overlay);
   width: 7px;
@@ -7178,8 +7183,11 @@ label[data-tip]:focus-visible::after,
 summary[data-tip]:hover::after,
 summary[data-tip]:focus-visible::after {
   max-width: calc(100vw - 16px);
-  white-space: normal;
-  overflow-wrap: anywhere;
+  width: max-content;
+  box-sizing: border-box;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 @media (max-width: 320px) {
   .wa-root .wa-message-time-full { display: none; }
