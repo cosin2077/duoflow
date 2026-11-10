@@ -46,6 +46,31 @@ test("matches R1 Options rows and captures every category at both widths and the
       const testButton = root.querySelector<HTMLElement>(".wa-provider-actions > button");
       const segmented = root.querySelector<HTMLElement>(".wa-provider-protocol-options");
       const options = segmented ? ([...segmented.children] as HTMLElement[]) : [];
+      const radios = [
+        ...root.querySelectorAll<HTMLInputElement>(
+          ".wa-provider-protocol-options input[type='radio'], .wa-search-protocol input[type='radio']",
+        ),
+      ];
+      const rowTopOffsets = rows.flatMap((row) => {
+        const label = row.querySelector<HTMLElement>(":scope > .wa-field-label");
+        const control = row.querySelector<HTMLElement>(
+          ":scope > input, :scope > textarea, :scope > .wa-field-control, :scope > .wa-secret-input",
+        );
+        if (!label || !control) return [];
+        const labelBounds = label.getBoundingClientRect();
+        const controlBounds = control.getBoundingClientRect();
+        return [
+          {
+            name: label.textContent?.trim() ?? row.dataset.settingsLabel ?? row.className,
+            offset: Math.abs(labelBounds.top - controlBounds.top),
+            label: labelBounds.toJSON(),
+            control: controlBounds.toJSON(),
+            grid: getComputedStyle(row).gridTemplateColumns,
+            labelGrid: getComputedStyle(label).gridRow,
+            controlGrid: getComputedStyle(control).gridRow,
+          },
+        ];
+      });
       return {
         label: label?.getBoundingClientRect().toJSON(),
         control: control?.getBoundingClientRect().toJSON(),
@@ -58,6 +83,12 @@ test("matches R1 Options rows and captures every category at both widths and the
         viewport: innerWidth,
         fieldBounds: field?.getBoundingClientRect().toJSON(),
         options: options.map((item) => item.getBoundingClientRect().width),
+        radios: radios.map((radio) => ({
+          opacity: getComputedStyle(radio).opacity,
+          width: radio.getBoundingClientRect().width,
+          tabIndex: radio.tabIndex,
+        })),
+        rowTopOffsets,
         segmentedHeight: segmented?.getBoundingClientRect().height,
         headersPlaceholder: root.querySelector<HTMLTextAreaElement>("#wa-provider-custom-headers")
           ?.placeholder,
@@ -71,6 +102,17 @@ test("matches R1 Options rows and captures every category at both widths and the
     expect(geometry.options).toHaveLength(3);
     expect(Math.max(...geometry.options) - Math.min(...geometry.options)).toBeLessThanOrEqual(1);
     expect(geometry.headersPlaceholder).toContain('"X-Trace-Source": "web-assist"');
+    expect(geometry.radios.length).toBeGreaterThanOrEqual(7);
+    for (const radio of geometry.radios) {
+      expect(radio.opacity).toBe("0");
+      expect(radio.width).toBeLessThanOrEqual(1);
+      expect(radio.tabIndex).toBeGreaterThanOrEqual(0);
+    }
+    if (width === 1280) {
+      expect(geometry.rowTopOffsets.length).toBeGreaterThan(3);
+      for (const row of geometry.rowTopOffsets)
+        expect(row.offset, JSON.stringify(row)).toBeLessThanOrEqual(10);
+    }
     if (width === 800) {
       expect(geometry.control!.y).toBeGreaterThan(geometry.label!.y);
       expect(geometry.control!.x, JSON.stringify(geometry)).toBeCloseTo(geometry.label!.x, 0);
@@ -100,19 +142,87 @@ test("matches R1 Options rows and captures every category at both widths and the
     }
 
     await navigation.getByRole("button", { name: "服务与备份", exact: true }).click();
-    const serviceHeadingGaps = await page.evaluate(() => {
+    const serviceGeometry = await page.evaluate(() => {
       const root = document.querySelector<HTMLElement>("#root")?.shadowRoot ?? document;
       const headings = [
         ...root.querySelectorAll<HTMLElement>(
           '[data-settings-section="services"] .wa-service-stack > [data-settings-section="apps-runtime"] .wa-section-heading, [data-settings-section="services"] .wa-service-stack > .wa-service-box .wa-service-title, [data-settings-section="services"] .wa-service-stack > .wa-shared-store-manager .wa-shared-store-heading',
         ),
       ].map((element) => element.getBoundingClientRect());
-      return headings
-        .slice(1)
-        .map((bounds, index) => bounds.top - (headings[index]?.bottom ?? bounds.top));
+      const profileControl = root
+        .querySelector<HTMLElement>("#wa-apps-profile-id")
+        ?.getBoundingClientRect();
+      const nativeSummary = root.querySelector<HTMLElement>(
+        '[data-settings-section="native-services"] > .wa-capability-advanced > summary',
+      )?.getBoundingClientRect();
+      const dataHeader = root.querySelector<HTMLElement>(
+        '[data-settings-section="native-services"] > .wa-data-service > header',
+      )?.getBoundingClientRect();
+      const rowTopOffsets = [
+        ...root.querySelectorAll<HTMLElement>(
+          '[data-settings-section="services"] .wa-service-stack .wa-field, [data-settings-section="services"] .wa-data-service .wa-field',
+        ),
+      ].flatMap((row) => {
+        const label = row.querySelector<HTMLElement>(
+          ":scope > .wa-field-label, :scope > span:first-child, :scope > label > span:first-child",
+        );
+        const control = row.querySelector<HTMLElement>(
+          ":scope > input, :scope > .wa-secret-input, :scope > .wa-custom-select, :scope > .wa-server-grid, :scope > label > input, :scope > label > .wa-secret-input, :scope > label > .wa-custom-select",
+        );
+        if (!label || !control) return [];
+        const labelBounds = label.getBoundingClientRect();
+        const controlBounds = control.getBoundingClientRect();
+        return [
+          {
+            name: label.textContent?.trim() ?? row.dataset.settingsLabel ?? row.className,
+            offset: Math.abs(labelBounds.top - controlBounds.top),
+            label: labelBounds.toJSON(),
+            control: controlBounds.toJSON(),
+            grid: getComputedStyle(row).gridTemplateColumns,
+            labelGrid: getComputedStyle(label).gridRow,
+            controlGrid: getComputedStyle(control).gridRow,
+          },
+        ];
+      });
+      const selectors = [
+        "#wa-server-remote-control",
+        ".wa-service-check input",
+        "#wa-drive-auto",
+        ".wa-drive-code-row > input",
+        ".wa-service-stack > .wa-service-box .wa-drive-actions > button",
+        ".wa-data-service .wa-data-actions > button",
+      ];
+      const serviceControlOffsets = profileControl
+        ? selectors.flatMap((selector) => {
+            const element = root.querySelector<HTMLElement>(selector);
+            if (!element || element.getBoundingClientRect().width === 0) return [];
+            return [element.getBoundingClientRect().left - profileControl.left];
+          })
+        : [];
+      return {
+        headingGaps: headings
+          .slice(1)
+          .map((bounds, index) => bounds.top - (headings[index]?.bottom ?? bounds.top)),
+        rowTopOffsets,
+        serviceControlOffsets,
+        nativeServiceGap:
+          nativeSummary && dataHeader ? dataHeader.top - nativeSummary.bottom : undefined,
+      };
     });
-    expect(serviceHeadingGaps.length).toBeGreaterThanOrEqual(3);
-    for (const gap of serviceHeadingGaps) expect(gap).toBeGreaterThanOrEqual(24);
+    expect(serviceGeometry.headingGaps.length).toBeGreaterThanOrEqual(3);
+    for (const gap of serviceGeometry.headingGaps) expect(gap).toBeGreaterThanOrEqual(32);
+    expect(serviceGeometry.nativeServiceGap).toBeGreaterThanOrEqual(32);
+    expect(serviceGeometry.rowTopOffsets.length).toBeGreaterThan(4);
+    if (width === 1280) {
+      for (const row of serviceGeometry.rowTopOffsets)
+        expect(row.offset, JSON.stringify(row)).toBeLessThanOrEqual(10);
+    } else {
+      for (const row of serviceGeometry.rowTopOffsets)
+        expect(row.offset, JSON.stringify(row)).toBeGreaterThanOrEqual(10);
+    }
+    expect(serviceGeometry.serviceControlOffsets).toHaveLength(6);
+    for (const offset of serviceGeometry.serviceControlOffsets)
+      expect(Math.abs(offset)).toBeLessThanOrEqual(1);
 
     for (const colorScheme of ["light", "dark"] as const) {
       await page.emulateMedia({ colorScheme });
