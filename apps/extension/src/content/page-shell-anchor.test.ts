@@ -1,10 +1,10 @@
 import { describe, expect, it } from "vitest";
 import {
-  PAGE_SHELL_UI_ANCHOR,
   isolatePageShellHost,
+  PAGE_SHELL_UI_ANCHOR,
+  type PageShellMountState,
   pageShellReattachTarget,
   pageShellWatchdogAction,
-  type PageShellMountState,
 } from "./page-shell-anchor";
 
 describe("in-page UI mount order", () => {
@@ -83,9 +83,9 @@ describe("in-page UI mount order", () => {
       mountInProgress: false,
       hasMounted: false,
     };
-    expect(
-      pageShellWatchdogAction(state, { hostConnected: false, targetAvailable: true }),
-    ).toBe("skip");
+    expect(pageShellWatchdogAction(state, { hostConnected: false, targetAvailable: true })).toBe(
+      "skip",
+    );
 
     state.autoMountPending = false;
     state.mountInProgress = true;
@@ -130,8 +130,8 @@ describe("in-page UI mount order", () => {
       "reattach",
     );
     replacement.append(host);
-    expect(pageShellWatchdogAction(state, { hostConnected: host.isConnected, targetAvailable: true })).toBe(
-      "skip",
-    );
+    expect(
+      pageShellWatchdogAction(state, { hostConnected: host.isConnected, targetAvailable: true }),
+    ).toBe("skip");
   });
 });
