@@ -1,6 +1,33 @@
 /** Keep the page surface in the document's sequential focus order. */
 export const PAGE_SHELL_UI_ANCHOR = "body";
 
+const PAGE_SHELL_HOST_STYLES: ReadonlyArray<readonly [string, string]> = [
+  ["position", "fixed"],
+  ["inset", "0"],
+  ["z-index", "2147483642"],
+  ["display", "block"],
+  ["flex-direction", "row"],
+  ["writing-mode", "horizontal-tb"],
+  ["font-size", "16px"],
+  ["color", "CanvasText"],
+  ["width", "100vw"],
+  ["height", "100vh"],
+  ["margin", "0"],
+  ["padding", "0"],
+  ["border", "0"],
+  ["box-sizing", "border-box"],
+  ["overflow", "visible"],
+  ["pointer-events", "none"],
+];
+
+/** Reset the WXT host itself without changing styles inside its shadow root. */
+export function isolatePageShellHost(host: HTMLElement): void {
+  host.style.setProperty("all", "initial", "important");
+  for (const [property, value] of PAGE_SHELL_HOST_STYLES) {
+    host.style.setProperty(property, value, "important");
+  }
+}
+
 /** The shell watchdog reattaches only after body exists; never place it beside body under html. */
 export function pageShellReattachTarget(document: Document): HTMLElement | null {
   return document.body;
