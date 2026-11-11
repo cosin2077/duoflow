@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import { WebAssistIcon } from "../chat/WebAssistIcon";
 
 function webAssistLogoUrl(): string {
@@ -10,10 +11,12 @@ export function SettingsHeader({
   version,
   onClose,
   surface = "options",
+  saveStatus,
 }: {
   version: string;
   onClose?: () => void;
   surface?: "options" | "sidepanel";
+  saveStatus?: ReactNode;
 }) {
   if (surface === "sidepanel") return null;
   return (
@@ -28,6 +31,7 @@ export function SettingsHeader({
       )}
       <span className="wa-settings-page-name">插件设置</span>
       <span className="wa-version">v{version}</span>
+      {saveStatus}
       <button
         type="button"
         className="wa-icon-command"

@@ -42,6 +42,62 @@ function setup(sidepanel = false) {
 }
 
 describe("ServerView connection lifecycle", () => {
+  it("renders readable Options status text for unconfigured and untested servers", async () => {
+    const source: ServerSource = {
+      health: vi.fn(async () => ({ ok: true as const, version: "0.5.0", capabilities: [] })),
+    };
+    render(
+      <SettingsDesignContext value={false}>
+        <ServerView
+          settings={{ url: "", authMode: "token", token: "", username: "", password: "" }}
+          source={source}
+          onSave={async () => undefined}
+        />
+      </SettingsDesignContext>,
+    );
+
+    const status = screen.getByRole("status");
+    expect(status).toHaveTextContent("未配置");
+    expect(status.querySelector(".wa-service-status-dot")).toHaveAttribute("aria-hidden", "true");
+    fireEvent.change(screen.getByLabelText("Server 地址"), {
+      target: { value: "https://server.example" },
+    });
+    await waitFor(() => expect(status).toHaveTextContent("未检测"));
+  });
+
+  it("shows the connected version and tool-diagnostic state as accessible text", async () => {
+    const connected: ServerConnectionStatus = {
+      health: { ok: true, version: "0.12.0", capabilities: ["vps"] },
+      toolCount: 6,
+      toolDiagnostics: [{ code: "unsupported_tool", toolName: "server_shell" }],
+      generation: 1,
+    };
+    const source: ServerSource = {
+      status: vi.fn(async () => connected),
+      health: vi.fn(async () => ({ ok: true as const, version: "0.12.0", capabilities: ["vps"] })),
+    };
+    render(
+      <SettingsDesignContext value={false}>
+        <ServerView
+          settings={{
+            url: "https://server.example",
+            authMode: "token",
+            token: "",
+            username: "",
+            password: "",
+          }}
+          source={source}
+          onSave={async () => undefined}
+        />
+      </SettingsDesignContext>,
+    );
+
+    const status = screen.getByRole("status");
+    fireEvent.click(screen.getByRole("button", { name: "检测连接" }));
+    await waitFor(() => expect(status).toHaveTextContent("已连接 · 0.12.0 · 有工具诊断"));
+    expect(status.querySelector(".wa-service-status-dot")).toHaveAttribute("aria-hidden", "true");
+  });
+
   it.each([false, true])(
     "ignores a successful probe after the server address changes (sidepanel=%s)",
     async (sidepanel) => {
