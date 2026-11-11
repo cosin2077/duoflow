@@ -1223,6 +1223,11 @@
   height: 36px;
   border-radius: var(--wa-radius-md);
 }
+.wa-settings-options .wa-provider-form .wa-field > input[type="number"] {
+  box-sizing: border-box;
+  min-height: 36px;
+  height: 36px;
+}
 .wa-settings-options .wa-provider-form .wa-secret-input > input {
   box-sizing: border-box;
   min-height: 36px;
