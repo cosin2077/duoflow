@@ -77,7 +77,7 @@ Google/Drive按用户要求只检查逻辑；本阶段以功能对齐和原生�
 ## R2 continuation
 
 - DONE/verified：`fix/r2-options` HEAD `2064f97`；完整 Options E2E 套件 28/28，`settings-provider-desktop.png` golden 未变（19:21 PST）；Provider 标量输入均为 36px。
-- NOT executed：54 张 clean Options 截图未执行。准备的临时 spec：`/root/worktrees/fix-t98-b/apps/extension/e2e/r2-options-clean-capture.tmp.spec.ts`。saving/error 可能被 Chrome 禁止覆写 `chrome.runtime.sendMessage` 阻塞，尚未验证。
+- DONE（2026-11-10 23:07 PST 采集，2026-11-10 23:15 PST parent 亲审）：54/54 张 clean Options 截图已在 `b649edd`（0.86.2，buildId `1986ad4015e64a4a`）上采集，0 缺项；本地服务 24 张 + 标题栏 30 张（idle/editing/saving/saved/error，saving/error 经页面本地 RPC fixture）。parent 审阅了 7 张联系表，针对标题栏与本地服务做了视觉验收，**不是**逐页逐字段的全页验收。证据（VPS 本地，不在仓库）：`/root/worktrees/t98-shots/r2-options/clean/`（含 index.md）。采集用的临时 spec 仍未跟踪：`/root/worktrees/fix-t98-b/apps/extension/e2e/r2-options-clean-capture.tmp.spec.ts`。
 - NOT merged：`fix/r2-running-toolbar` HEAD `bcc92c9`，worktree `/root/worktrees/r2-running-toolbar`，session `d7a81df`。
   - 尚红：idle send-x 精确基线检查：360 light 271 vs 266.64；360 dark 271 vs 270.84；400 light 311 vs 309.2；480 light 391 vs 387.41。
   - 待决：`8c89e1a` baseline 本身 light≠dark send-x，可能是在 220ms panel width transition 中途截图；需 parent decision。
@@ -107,4 +107,42 @@ WEB_ASSIST_E2E_EXTENSION_PATH=.output/chrome-mv3-dev xvfb-run -a pnpm exec playw
 WEB_ASSIST_E2E_EXTENSION_PATH=.output/chrome-mv3-dev xvfb-run -a pnpm exec playwright test e2e/reflection-permissions.spec.ts --reporter=line
 WEB_ASSIST_E2E_EXTENSION_PATH=.output/chrome-mv3-dev xvfb-run -a pnpm exec playwright test e2e/research.spec.ts --reporter=line
 WEB_ASSIST_E2E_EXTENSION_PATH=.output/chrome-mv3-dev xvfb-run -a pnpm exec playwright test e2e/t98-composer-hud.spec.ts --reporter=line
+```
+
+### R2 checkpoint（2026-11-11 01:05 PST）
+
+本节是状态 checkpoint：**R2 未完成**。main 只更新文档，0.86.2 版本不变；toolbar 未合入，baseline 未重录。
+
+- **A｜idle send-x 诊断（2026-11-11 00:11 PST 结束，`d7a81df`）**
+  - 方法：两个构建跑同一临时诊断 spec，`--workers=1 --repeat-each=5`，旧 helper 等待顺序与新 settle 两种模式。
+    - `8c89e1a`：buildId `d1bf008f25218d6b`
+    - `bcc92c9`：buildId `a8dcf8a368a9aece`
+  - 结果：4 次运行各 5 passed，共 20 passed / 200 samples。
+    - 新 settle 模式：两个构建的 send-x 完全一致，与主题无关：360 = 271，400 = 311，480 = 391。
+    - 旧 helper 模式：每个采样都有正在运行的 panel 宽度动画（220ms transition）。send-x 分散：8c89e1a light-360 为 253.6–266.6，light-400 为 299.8–308.1。
+  - 结论：旧 baseline 的主题间差异与过渡中途采样相符。新 settle 下 8c89e1a 与 bcc92c9 没有差异，未发现产品回归。
+  - 局限：
+    - 原 baseline 的 480 light 值 387.41 不在本次 light-480 旧模式样本范围内（369.4–377.4）；历史帧无法还原。
+    - bcc92c9 有 30/50 个样本设置了 `data-research-compact`（8c89e1a 为 0），但 send-x 不受影响。
+  - **baseline JSON 未改**；是否按新 settle 重录或调整断言，需要 parent 决定。
+  - 证据（VPS 本地）：`/root/worktrees/t98-shots/r2-baseline-send-x/`，包括 `summary.json`、各 `<build>/<mode>/{runner.log,raw.jsonl,samples.json}` 和 `build.json`。
+- **B｜R2 覆盖缺口探针（2026-11-11 00:29 PST 结束，`46ad94f`，在 `b649edd` 上）**：2 passed / 3 failed。
+  - 通过：cooperative callable timeout（不会有迟到的页面写入）；in-page disabled send 随空草稿变化。
+  - 失败，**尚未分清是 spec 问题还是产品问题**：
+    - retry 后输入框没有恢复为 `R2_PROVIDER_RETRY`（实际为空）。
+    - side panel 期望 `running`，实际为 `["waiting_model"]`，因此 running-task 视图未打开验证。
+    - 从页面输入框按 Tab 12 次，都没有进入 page Agent 的 ShadowRoot。
+  - 未测：provider HTTP stream timeout，因为没有可控 fixture。
+  - 日志（VPS 本地）：`/root/worktrees/t98-shots/r2-coverage-verify/playwright.log` 和 `test-results/`。
+  - 探针 spec 与说明保存在**本地 WIP 分支** `wip/r2-coverage-gaps`（commit `b594f43`，worktree `/root/worktrees/r2-coverage-wip`，未推送，不进 main 测试套件）：`apps/extension/e2e/r2-coverage-gaps.tmp.spec.ts`、`docs/r2-coverage-gaps.tmp.md`。
+- **仍未合入 / 未完成**
+  - `fix/r2-running-toolbar` `bcc92c9`：idle 基线断言仍红，待 baseline 决策。完整 Vitest、style、button、Biome 尚未在最终 HEAD 上完整验证。
+  - `fix/r2-flakes` `3205b09`：仅改测试，未进入 main。
+  - 上面 B 的 3 项失败加 provider stream timeout；side panel 设置页重设计（已延期）。
+- **复跑命令**（apps/extension 内，不加短的外层 timeout）：
+
+```bash
+cd /root/worktrees/r2-coverage-wip/apps/extension
+pnpm install --frozen-lockfile && pnpm exec wxt build --mode development
+WEB_ASSIST_E2E_EXTENSION_PATH=.output/chrome-mv3-dev xvfb-run -a pnpm exec playwright test e2e/r2-coverage-gaps.tmp.spec.ts --workers=1 --reporter=line
 ```
