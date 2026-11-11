@@ -19,14 +19,48 @@ const baselinePath = fileURLToPath(
 );
 
 async function finishFiniteAnimations(page: import("@playwright/test").Page) {
-  await page.evaluate(async () => {
-    await document.fonts.ready;
-    const finite = document.getAnimations().filter((animation) => {
-      const timing = animation.effect?.getComputedTiming();
-      return animation.playState === "running" && timing?.iterations !== Infinity;
-    });
-    await Promise.all(finite.map((animation) => animation.finished.catch(() => undefined)));
-  });
+  const composer = page.locator(".wa-composer").first();
+  if ((await composer.count()) === 0) return;
+  await Promise.all([
+    page.evaluate(async () => {
+      await document.fonts.ready;
+      const finite = document.getAnimations().filter((animation) => {
+        const timing = animation.effect?.getComputedTiming();
+        return animation.playState === "running" && timing?.iterations !== Infinity;
+      });
+      await Promise.all(finite.map((animation) => animation.finished.catch(() => undefined)));
+    }),
+    composer.evaluate(async (root) => {
+      const runningFiniteAnimations = () => {
+        const animations = new Set<Animation>();
+        let ancestor: Element | null = root;
+        while (ancestor) {
+          for (const animation of ancestor.getAnimations({ subtree: true })) {
+            animations.add(animation);
+          }
+          ancestor = ancestor.parentElement;
+        }
+        const tree = root.getRootNode();
+        if (tree instanceof ShadowRoot) {
+          for (const animation of tree.getAnimations({ subtree: true })) animations.add(animation);
+        }
+        return [...animations].filter((animation) => {
+          const timing = animation.effect?.getComputedTiming();
+          return animation.playState === "running" && timing?.iterations !== Infinity;
+        });
+      };
+      for (let attempt = 0; attempt < 20; attempt += 1) {
+        const running = runningFiniteAnimations();
+        if (running.length > 0) {
+          await Promise.all(running.map((animation) => animation.finished.catch(() => undefined)));
+        } else {
+          await new Promise<void>((resolveFrame) => requestAnimationFrame(() => resolveFrame()));
+          if (runningFiniteAnimations().length === 0) return;
+        }
+      }
+      throw new Error("Composer and panel animations did not settle");
+    }),
+  ]);
 }
 
 async function capture(
@@ -36,8 +70,34 @@ async function capture(
   width: number,
 ) {
   await page.mouse.move(1, 1);
+  await page.evaluate(() => {
+    let active = document.activeElement;
+    while (active?.shadowRoot?.activeElement) active = active.shadowRoot.activeElement;
+    if (active instanceof HTMLElement) active.blur();
+  });
   await finishFiniteAnimations(page);
   await page.screenshot({ path: resolve(screenshotDirectory, `${state}-${theme}-${width}.png`) });
+  await page.locator(".wa-composer textarea").focus();
+  await page.keyboard.press("Tab");
+  await expect
+    .poll(() =>
+      page.evaluate(() => {
+        let active = document.activeElement;
+        while (active?.shadowRoot?.activeElement) active = active.shadowRoot.activeElement;
+        return active instanceof HTMLElement && active.matches(":focus-visible") && Boolean(active.closest(".wa-composer"));
+      }),
+    )
+    .toBe(true);
+  await page.mouse.move(1, 1);
+  await finishFiniteAnimations(page);
+  await page.screenshot({
+    path: resolve(screenshotDirectory, `${state}-${theme}-${width}-focus.png`),
+  });
+  await page.evaluate(() => {
+    let active = document.activeElement;
+    while (active?.shadowRoot?.activeElement) active = active.shadowRoot.activeElement;
+    if (active instanceof HTMLElement) active.blur();
+  });
 }
 
 async function toolbarGeometry(
@@ -45,7 +105,30 @@ async function toolbarGeometry(
   composer: import("@playwright/test").Locator,
   sidepanel = false,
 ) {
+  await page.mouse.move(1, 1);
   await finishFiniteAnimations(page);
+  let previousLayout = "";
+  let consecutiveStableLayouts = 0;
+  await expect
+    .poll(
+      async () => {
+        const layout = await composer.evaluate((root) =>
+          JSON.stringify(
+            [root, ...root.querySelectorAll(".wa-composer-card, .wa-composer-toolbar, .wa-composer-hint, .wa-composer-toolbar *")].map(
+              (element) => {
+                const { x, y, width, height } = element.getBoundingClientRect();
+                return [x, y, width, height];
+              },
+            ),
+          ),
+        );
+        consecutiveStableLayouts = layout === previousLayout ? consecutiveStableLayouts + 1 : 0;
+        previousLayout = layout;
+        return consecutiveStableLayouts >= 3;
+      },
+      { interval: 16, timeout: 3000 },
+    )
+    .toBe(true);
   return composer.evaluate((root, isSidepanel) => {
     const card = root.querySelector<HTMLElement>(".wa-composer-card");
     const toolbar = root.querySelector<HTMLElement>(".wa-composer-toolbar");
@@ -86,7 +169,10 @@ async function toolbarGeometry(
     const overflow = Array.from(toolbar.querySelectorAll<HTMLElement>("*"))
       .filter(visible)
       .filter((element) => element.scrollWidth > element.clientWidth + 1)
-      .map((element) => element.className || element.tagName);
+      .map(
+        (element) =>
+          `${element.className || element.tagName}:${element.scrollWidth}/${element.clientWidth}`,
+      );
     const wrappedLabels = Array.from(
       toolbar.querySelectorAll<HTMLElement>(".wa-r9-tool-label, .wa-r9-permission-label"),
     )
@@ -215,7 +301,7 @@ test("in-page running toolbar stays aligned at narrow widths and idle geometry i
         expect(geometry.wrappedLabels).toEqual([]);
       }
       idle.set(key, geometry);
-      await capture(page, "page-idle", theme, width);
+      if (width === 800) await capture(page, "page-idle", theme, width);
     }
   }
   await page.setViewportSize({ width: 320, height: 820 });

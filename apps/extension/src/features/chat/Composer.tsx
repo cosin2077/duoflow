@@ -176,6 +176,24 @@ function ComposerSession({
     const input = composerInput.current;
     if (input) resizeComposerTextarea(input);
   }, [draft.text]);
+  useLayoutEffect(() => {
+    if (variant !== "page") return;
+    const toolbar = composerInput.current
+      ?.closest<HTMLElement>(".wa-composer")
+      ?.querySelector<HTMLElement>(".wa-composer-toolbar");
+    if (!toolbar || typeof ResizeObserver === "undefined") return;
+    const updateResearchLabel = () => {
+      if (toolbar.getBoundingClientRect().width < 300) toolbar.dataset.researchCompact = "true";
+      else delete toolbar.dataset.researchCompact;
+    };
+    updateResearchLabel();
+    const observer = new ResizeObserver(updateResearchLabel);
+    observer.observe(toolbar);
+    return () => {
+      observer.disconnect();
+      delete toolbar.dataset.researchCompact;
+    };
+  }, [variant]);
   useEffect(() => {
     const input = composerInput.current;
     if (!input || typeof ResizeObserver === "undefined") return;

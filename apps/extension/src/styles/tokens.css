@@ -7221,7 +7221,7 @@ summary[data-tip]:focus-visible::after {
   .wa-root .wa-message-time-full { display: none; }
   .wa-root .wa-message-time-short { display: inline; }
 }
-@container page-composer-toolbar (min-width: 300px) {
+@media (min-width: 400px) {
   .wa-page-root .wa-composer-card .wa-r9-tool-label { display: inline; }
   .wa-page-root .wa-composer-card .wa-deep-research-toggle {
     width: auto;
@@ -7229,5 +7229,13 @@ summary[data-tip]:focus-visible::after {
     max-width: none;
     gap: var(--wa-xs);
     padding-inline: var(--wa-sm);
+  }
+  .wa-page-root .wa-composer-toolbar[data-research-compact] .wa-r9-tool-label { display: none; }
+  .wa-page-root .wa-composer-toolbar[data-research-compact] .wa-deep-research-toggle {
+    width: var(--wa-size-tool);
+    min-width: var(--wa-size-tool);
+    max-width: var(--wa-size-tool);
+    gap: 0;
+    padding-inline: 0;
   }
 }

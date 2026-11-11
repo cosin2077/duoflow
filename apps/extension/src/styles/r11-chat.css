@@ -884,14 +884,13 @@
   color: var(--wa-ink-soft);
   font-size: 13px;
 }
-.wa-page-root .wa-composer.is-active .wa-composer-actions { gap: calc(var(--wa-xs) / 2); }
-.wa-page-root .wa-composer.is-active .wa-composer-toolbar { column-gap: calc(var(--wa-xs) / 2); }
+.wa-page-root .wa-composer-actions { gap: calc(var(--wa-xs) / 2); }
+.wa-page-root .wa-composer-toolbar { column-gap: calc(var(--wa-xs) / 2); }
 .wa-page-root .wa-composer:not(.is-active) .wa-composer-card .wa-attach-button {
   width: 32px;
   min-width: 32px;
   max-width: 32px;
 }
-.wa-page-root .wa-composer-toolbar { container: page-composer-toolbar / inline-size; }
 .wa-page-root .wa-composer-card .wa-attach-button,
 .wa-page-root .wa-composer-card .wa-deep-research-toggle {
   width: var(--wa-size-tool);
