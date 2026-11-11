@@ -1,4 +1,5 @@
 import { mountPageShell } from "../../src/content/mount-page-shell";
+import { PAGE_SHELL_UI_ANCHOR, pageShellReattachTarget } from "../../src/content/page-shell-anchor";
 import { installContentExecutor } from "../../src/content/runtime";
 import { parseShellCommandDetail, publishShellCommand } from "../../src/content/shell-command-bus";
 import {
@@ -71,7 +72,7 @@ export default defineContentScript({
     const ui = await createShadowRootUi(ctx, {
       name: "web-assist",
       position: "overlay",
-      anchor: "html",
+      anchor: PAGE_SHELL_UI_ANCHOR,
       zIndex: 2147483642,
       onMount(container) {
         return mountPageShell(container, installedExecutor.executor.operationPointerSource);
@@ -89,7 +90,7 @@ export default defineContentScript({
         if (ui.shadowHost.isConnected) shellUnavailableReported = false;
         return;
       }
-      const anchor = document.documentElement;
+      const anchor = pageShellReattachTarget(document);
       if (!anchor) {
         if (!shellUnavailableReported) {
           console.warn("[web-assist] Page shell is temporarily unavailable", {

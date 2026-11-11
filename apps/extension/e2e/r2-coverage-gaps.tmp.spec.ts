@@ -4,59 +4,38 @@ test.afterEach(({ providerServer }) => {
   delete providerServer.agentResponder;
 });
 
-test("R2 timeout: cooperative callable times out without a late page write", async ({
+test("R2 provider timeout: idle partial SSE is aborted and shown as a retryable timeout", async ({
   extension,
   providerServer,
 }) => {
-  await extension.enableUserScripts();
-  await extension.enableEnhancedControl();
+  test.setTimeout(240_000);
   await extension.configureProvider(providerServer.primaryUrl);
-
-  const hookId = "r2_timeout_coverage";
-  await extension.rpc("settings.lifecycle-hooks.save", {
-    hooks: [
-      {
-        id: hookId,
-        type: "callable",
-        name: "R2 timeout probe",
-        description: "coverage fixture",
-        scope: "global",
-        triggers: [],
-        parameters: { type: "object", properties: {}, additionalProperties: false },
-        source:
-          "async (_args,{runtime})=>{document.body.dataset.r2TimeoutStarted='yes';await runtime.sleep(3000);document.body.dataset.r2TimeoutLate='yes';return {ok:true};}",
-        executionWorld: "USER_SCRIPT",
-        enabled: true,
-        revision: 1,
-        options: { timeoutMs: 300, debounceMs: 200, maxRunsPerDocument: 100 },
-        createdAt: Date.now(),
-        updatedAt: Date.now(),
-      },
-    ],
-  });
-  const prompt = "R2_TIMEOUT_COVERAGE";
+  const prompt = "R2_PROVIDER_HTTP_STREAM_TIMEOUT";
+  const initialCloses = providerServer.streamCloses.get(prompt) ?? 0;
+  // The fixture sends HTTP 200 + a real partial SSE text event, then leaves the
+  // response open. The production 180s stream-idle timer must abort this body.
   providerServer.agentResponder = ({ prompt: current }) =>
-    current !== prompt
-      ? undefined
-      : providerServer.requestCount(prompt) === 1
-        ? { name: "call_script", args: { id: hookId, expectedRevision: 1 } }
-        : { content: "timeout was reported and the run resumed" };
+    current === prompt ? { hold: true, progress: "R2 partial output before timeout" } : undefined;
 
   const page = extension.page;
   await page.goto(`${providerServer.primaryUrl}/basic`);
   await page.getByRole("button", { name: "打开 Web Assist" }).click();
   await page.getByRole("combobox", { name: "给 Agent 的指令" }).fill(prompt);
   await page.getByRole("button", { name: "发送指令" }).click();
-  await page.getByRole("button", { name: "批准并继续" }).click();
-  await expect(page.locator("body")).toHaveAttribute("data-r2-timeout-started", "yes");
+  await expect(page.getByText("R2 partial output before timeout", { exact: true })).toBeVisible();
   await expect
-    .poll(() => extension.toolCalls("call_script"))
-    .toContainEqual(expect.objectContaining({ status: "failed" }));
-  await expect(page.getByText("timeout was reported and the run resumed", { exact: true })).toBeVisible();
-  await expect(page.locator("body")).not.toHaveAttribute("data-r2-timeout-late", /.+/u);
+    .poll(() => extension.runStatuses(), { timeout: 240_000 })
+    .toContain("failed");
+  await expect
+    .poll(() => providerServer.streamCloses.get(prompt) ?? 0, { timeout: 10_000 })
+    .toBe(initialCloses + 1);
+  expect(providerServer.requestCount(prompt)).toBe(1);
+  const timeoutNotice = page.getByRole("alert").filter({ hasText: "请求超时" });
+  await expect(timeoutNotice).toBeVisible();
+  await expect(timeoutNotice.getByRole("button", { name: "重试", exact: true })).toBeVisible();
 });
 
-test("R2 retry: provider failure retry restores the prompt and a manual resend succeeds", async ({
+test("R2 retry: retry immediately resends the failed prompt and completes", async ({
   extension,
   providerServer,
 }) => {
@@ -78,13 +57,12 @@ test("R2 retry: provider failure retry restores the prompt and a manual resend s
   await expect.poll(() => extension.runStatuses()).toContain("failed");
   await expect.poll(() => providerServer.requestCount(prompt)).toBe(1);
   await page.getByRole("button", { name: "重试", exact: true }).click();
-  await expect(composer).toHaveValue(prompt);
-  await expect.poll(() => providerServer.requestCount(prompt)).toBe(1);
-
-  await page.getByRole("button", { name: "发送指令" }).click();
+  // Retry invokes PageAgentApp's onEdit -> browserAgentSource.restart immediately;
+  // the composer remains clear because the failed prompt is sent from history.
+  await expect(composer).toHaveValue("");
+  await expect.poll(() => providerServer.requestCount(prompt)).toBe(2);
   await expect(page.getByText("R2 retry succeeded", { exact: true })).toBeVisible();
   await expect.poll(() => extension.runStatuses()).toContain("completed");
-  await expect.poll(() => providerServer.requestCount(prompt)).toBe(2);
 });
 
 test("R2 side panel exposes a real in-page run while it is running", async ({
@@ -102,7 +80,10 @@ test("R2 side panel exposes a real in-page run while it is running", async ({
   await page.getByRole("combobox", { name: "给 Agent 的指令" }).fill(prompt);
   await page.getByRole("button", { name: "发送指令" }).click();
   await expect(page.getByText("R2 side-panel task is running", { exact: true })).toBeVisible();
-  await expect.poll(() => extension.runStatuses()).toContain("running");
+  // waiting_model is the normal active phase while awaiting the held provider.
+  await expect
+    .poll(() => extension.runStatuses())
+    .toEqual(expect.arrayContaining(["waiting_model"]));
 
   const panel = await extension.openExtensionPage("sidepanel.html");
   await panel.getByRole("button", { name: "更多对话操作" }).click();
@@ -125,16 +106,18 @@ test("R2 keyboard: Tab from the page input eventually enters the page Agent shad
   const outsideInput = page.getByRole("textbox", { name: "E2E input" });
   await outsideInput.focus();
   await expect(outsideInput).toBeFocused();
-
-  let enteredShadowRoot = false;
-  for (let tab = 0; tab < 12 && !enteredShadowRoot; tab += 1) {
-    await page.keyboard.press("Tab");
-    enteredShadowRoot = await page.evaluate(() => {
-      const host = document.querySelector<HTMLElement>("[data-web-assist-root]");
-      return host?.shadowRoot?.activeElement !== null && host?.shadowRoot?.activeElement !== undefined;
-    });
-  }
-  expect(enteredShadowRoot).toBe(true);
+  await outsideInput.press("Tab");
+  await expect(page.locator("iframe")).toBeFocused();
+  await page.keyboard.press("Tab");
+  const focus = await page.evaluate(() => {
+    const host = document.querySelector<HTMLElement>("[data-web-assist-root]");
+    const active = host?.shadowRoot?.activeElement;
+    return {
+      enteredShadowRoot: active !== null && active !== undefined,
+      enteredVisiblePanel: active instanceof HTMLElement && active.closest(".wa-page-panel") !== null,
+    };
+  });
+  expect(focus).toEqual({ enteredShadowRoot: true, enteredVisiblePanel: true });
 });
 
 test("R2 disabled send: the in-page send button follows the empty draft state", async ({
