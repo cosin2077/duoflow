@@ -3618,19 +3618,7 @@ describe("ChatShell", () => {
       expect(screen.getByRole("button", { name: "打开设置" })).toHaveAttribute("data-tip", "设置");
 
       await user.click(screen.getByRole("button", { name: "更多对话操作" }));
-      const researchMenuItem = screen.getByRole("menuitem", { name: "单次深度调研" });
-      expect(researchMenuItem).toHaveAttribute("aria-pressed", "false");
-      expect(researchMenuItem).toHaveAttribute(
-        "data-tip",
-        "开启后仅应用于下一条成功提交的消息；不会自动判断或触发",
-      );
-      await user.click(researchMenuItem);
-      expect(screen.queryByRole("menu")).not.toBeInTheDocument();
-      await user.click(screen.getByRole("button", { name: "更多对话操作" }));
-      expect(screen.getByRole("menuitem", { name: "单次深度调研" })).toHaveAttribute(
-        "aria-pressed",
-        "true",
-      );
+      expect(screen.queryByRole("menuitem", { name: "单次深度调研" })).not.toBeInTheDocument();
       expect(screen.queryByRole("menuitem", { name: "停靠面板" })).not.toBeInTheDocument();
       expect(screen.queryByRole("menuitem", { name: "打开设置" })).not.toBeInTheDocument();
       expect(screen.getByRole("menuitem", { name: "导出会话为 Markdown" })).toBeInTheDocument();

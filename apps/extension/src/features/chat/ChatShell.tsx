@@ -21,7 +21,6 @@ import {
   PenLine,
   Pin,
   Settings,
-  Telescope,
 } from "lucide-react";
 import {
   type PointerEventHandler,
@@ -466,12 +465,6 @@ export function ChatShell({
     onToastReady?.(pushChatToast);
   }, [onToastReady, pushChatToast]);
   const [stopRequest, setStopRequest] = useState(0);
-  const [researchMode, setResearchMode] = useState({ conversationId, armed: false });
-  const researchArmed = researchMode.conversationId === conversationId && researchMode.armed;
-  const setResearchArmed = (update: boolean | ((current: boolean) => boolean)) => {
-    const next = typeof update === "function" ? update(researchArmed) : update;
-    setResearchMode({ conversationId, armed: next });
-  };
   const handleCommandHelp = useCallback(() => {
     pushChatToast({
       kind: "info",
@@ -694,23 +687,7 @@ export function ChatShell({
           <WebAssistIcon name="settings" aria-hidden="true" />
         </button>
       ) : null}
-      <ActionMenu label="更多对话操作" nestSecondary={sidepanel} preserveChildTooltips={!sidepanel}>
-        {!sidepanel ? (
-          <button
-            type="button"
-            aria-label="单次深度调研"
-            aria-pressed={researchArmed}
-            data-tip={
-              researchArmed
-                ? "取消单次深度调研"
-                : "开启后仅应用于下一条成功提交的消息；不会自动判断或触发"
-            }
-            onClick={() => setResearchArmed((armed) => !armed)}
-          >
-            <Telescope aria-hidden="true" size={16} />
-            单次深度调研
-          </button>
-        ) : null}
+      <ActionMenu label="更多对话操作" nestSecondary={sidepanel}>
         {!sidepanel && transferLabel && onTransferElsewhere ? (
           <button
             type="button"
@@ -1249,8 +1226,6 @@ export function ChatShell({
                   onPreviewAttachment={onPreviewArtifact}
                   disabled={Boolean(editorDisabled)}
                   variant={sidepanel ? "sidepanel" : "page"}
-                  researchArmed={researchArmed}
-                  onResearchArmedChange={setResearchArmed}
                   onLoadArtifact={onLoadArtifact}
                   permission={permission}
                   running={active.includes(status)}
