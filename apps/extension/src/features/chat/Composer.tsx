@@ -66,6 +66,8 @@ export interface ComposerProps {
   onExport?: ((format: "json" | "markdown" | "html") => void) | undefined;
   /** R11: 侧栏作用域，控制紧凑布局和运行时发送方式分段。 */
   variant?: "page" | "sidepanel" | undefined;
+  researchArmed?: boolean | undefined;
+  onResearchArmedChange?: ((armed: boolean) => void) | undefined;
 }
 
 export function Composer({ ...props }: ComposerProps) {
@@ -98,6 +100,8 @@ function ComposerSession({
   onCommandHelp,
   onExport,
   variant = "page",
+  researchArmed: controlledResearchArmed,
+  onResearchArmedChange,
 }: ComposerProps) {
   const [permissionSaving, setPermissionSaving] = useState(false);
   const [internalMode, setInternalMode] = useState<RunMode | undefined>(undefined);
@@ -109,7 +113,13 @@ function ComposerSession({
   };
   const [attachmentError, setAttachmentError] = useState<string>();
   const [pendingAttachments, setPendingAttachments] = useState(0);
-  const [researchArmed, setResearchArmed] = useState(false);
+  const [localResearchArmed, setLocalResearchArmed] = useState(false);
+  const researchArmed = controlledResearchArmed ?? localResearchArmed;
+  const setResearchArmed = (update: boolean | ((current: boolean) => boolean)) => {
+    const next = typeof update === "function" ? update(researchArmed) : update;
+    if (onResearchArmedChange) onResearchArmedChange(next);
+    else setLocalResearchArmed(next);
+  };
   const fileInput = useRef<HTMLInputElement>(null);
   const composerInput = useRef<HTMLTextAreaElement>(null);
   const stop = useStopConfirmation({

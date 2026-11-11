@@ -43,6 +43,7 @@ export function ActionMenu({
   disabled = false,
   disabledDescription,
   nestSecondary = false,
+  preserveChildTooltips = false,
   description,
   align = "end",
 }: {
@@ -53,6 +54,7 @@ export function ActionMenu({
   disabled?: boolean;
   disabledDescription?: string | undefined;
   nestSecondary?: boolean;
+  preserveChildTooltips?: boolean;
   description?: string | undefined;
   align?: "start" | "end";
 }) {
@@ -269,7 +271,7 @@ export function ActionMenu({
                       role:
                         button.props["aria-checked"] === undefined ? "menuitem" : "menuitemradio",
                       title: undefined,
-                      "data-tip": undefined,
+                      "data-tip": preserveChildTooltips ? button.props["data-tip"] : undefined,
                       className:
                         `${button.props.className ?? ""}${secondaryFirst ? " wa-r9-secondary-action-first" : ""}`.trim(),
                       children: (

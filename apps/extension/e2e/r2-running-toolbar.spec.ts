@@ -180,11 +180,40 @@ test("in-page running toolbar stays aligned at narrow widths and idle geometry i
       const expected = baseline.measurements[key];
       expect(expected, `8c89e1a baseline missing ${key}`).toBeDefined();
       try {
-        expect(await measureIdleToolbar(page, composer)).toEqual(expected);
+        const measured = await measureIdleToolbar(page, composer);
+        if (width === 800 && expected) {
+          // Intentional fix: 8c89e1a showed the research label inside a narrow 800px panel;
+          // the toolbar container now keeps it icon-only while preserving other baseline geometry.
+          expect(measured).toEqual({
+            ...expected,
+            labels: { ...expected.labels, research: false },
+          });
+          const research = composer.locator(".wa-deep-research-toggle");
+          await expect(research.locator(".wa-r9-tool-label")).toBeHidden();
+          const iconOnly = await research.evaluate((button) => {
+            const box = button.getBoundingClientRect();
+            const cardElement = button.closest(".wa-composer-card");
+            if (!cardElement) return false;
+            const card = cardElement.getBoundingClientRect();
+            return (
+              box.width >= 28 &&
+              box.height >= 28 &&
+              box.left >= card.left &&
+              box.right <= card.right
+            );
+          });
+          expect(iconOnly).toBe(true);
+        } else {
+          expect(measured).toEqual(expected);
+        }
       } catch (error) {
         idleBaselineMismatches.push(`${key}: ${String(error)}`);
       }
       const geometry = await toolbarGeometry(page, composer);
+      if (width === 800) {
+        expect(geometry.overflow).toEqual([]);
+        expect(geometry.wrappedLabels).toEqual([]);
+      }
       idle.set(key, geometry);
       await capture(page, "page-idle", theme, width);
     }
@@ -200,6 +229,14 @@ test("in-page running toolbar stays aligned at narrow widths and idle geometry i
       await expect(composer).toHaveClass(/\bis-active\b/u);
       assertToolbarGeometry(await toolbarGeometry(page, composer));
       await capture(page, "page-running", theme, width);
+      if (width === 320) {
+        await expect(composer.locator(".wa-deep-research-toggle")).toBeHidden();
+        await panel.getByRole("button", { name: "更多对话操作" }).click();
+        const researchMenuItem = page.getByRole("menuitem", { name: "单次深度调研" });
+        await expect(researchMenuItem).toBeVisible();
+        await expect(researchMenuItem).toHaveAttribute("data-tip", /下一条成功提交/u);
+        await panel.getByRole("button", { name: "更多对话操作" }).click();
+      }
     }
   }
 

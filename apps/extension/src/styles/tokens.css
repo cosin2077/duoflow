@@ -7221,7 +7221,7 @@ summary[data-tip]:focus-visible::after {
   .wa-root .wa-message-time-full { display: none; }
   .wa-root .wa-message-time-short { display: inline; }
 }
-@media (min-width: 400px) {
+@container page-composer-toolbar (min-width: 300px) {
   .wa-page-root .wa-composer-card .wa-r9-tool-label { display: inline; }
   .wa-page-root .wa-composer-card .wa-deep-research-toggle {
     width: auto;
