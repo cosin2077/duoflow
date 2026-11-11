@@ -467,8 +467,7 @@ export function ChatShell({
   }, [onToastReady, pushChatToast]);
   const [stopRequest, setStopRequest] = useState(0);
   const [researchMode, setResearchMode] = useState({ conversationId, armed: false });
-  const researchArmed =
-    researchMode.conversationId === conversationId && researchMode.armed;
+  const researchArmed = researchMode.conversationId === conversationId && researchMode.armed;
   const setResearchArmed = (update: boolean | ((current: boolean) => boolean)) => {
     const next = typeof update === "function" ? update(researchArmed) : update;
     setResearchMode({ conversationId, armed: next });
@@ -695,11 +694,7 @@ export function ChatShell({
           <WebAssistIcon name="settings" aria-hidden="true" />
         </button>
       ) : null}
-      <ActionMenu
-        label="更多对话操作"
-        nestSecondary={sidepanel}
-        preserveChildTooltips={!sidepanel}
-      >
+      <ActionMenu label="更多对话操作" nestSecondary={sidepanel} preserveChildTooltips={!sidepanel}>
         {!sidepanel ? (
           <button
             type="button"

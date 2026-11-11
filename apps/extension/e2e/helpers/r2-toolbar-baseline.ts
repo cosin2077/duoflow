@@ -17,17 +17,66 @@ export interface IdleToolbarMeasurement {
 export interface IdleToolbarBaseline {
   sourceCommit: typeof baselineSourceCommit;
   status: "recorded" | "pending-browser-recording";
-  measurements: Partial<Record<`${(typeof baselineThemes)[number]}-${(typeof baselineWidths)[number]}`, IdleToolbarMeasurement>>;
+  measurements: Partial<
+    Record<
+      `${(typeof baselineThemes)[number]}-${(typeof baselineWidths)[number]}`,
+      IdleToolbarMeasurement
+    >
+  >;
 }
 
-export async function measureIdleToolbar(page: Page, composer: Locator): Promise<IdleToolbarMeasurement> {
-  await page.evaluate(async () => {
-    await document.fonts.ready;
-    const finiteAnimations = document.getAnimations().filter((animation) => {
-      const timing = animation.effect?.getComputedTiming();
-      return animation.playState === "running" && timing?.iterations !== Infinity;
-    });
-    await Promise.all(finiteAnimations.map((animation) => animation.finished.catch(() => undefined)));
+export async function measureIdleToolbar(
+  _page: Page,
+  composer: Locator,
+): Promise<IdleToolbarMeasurement> {
+  await composer.evaluate(async (root) => {
+    await root.ownerDocument.fonts.ready;
+    const layoutSignature = () =>
+      JSON.stringify(
+        [
+          root.closest(".wa-page-panel"),
+          root,
+          ...root.querySelectorAll(
+            ".wa-composer-card, .wa-composer-toolbar, .wa-composer-toolbar *",
+          ),
+        ].map((element) => {
+          if (!element) return null;
+          const { x, y, width, height } = element.getBoundingClientRect();
+          return [x, y, width, height];
+        }),
+      );
+    const runningFiniteAnimations = () => {
+      const animations = new Set<Animation>();
+      let ancestor: Element | null = root;
+      while (ancestor) {
+        for (const animation of ancestor.getAnimations({ subtree: true }))
+          animations.add(animation);
+        ancestor = ancestor.parentElement;
+      }
+      const tree = root.getRootNode();
+      if (tree instanceof ShadowRoot) {
+        for (const animation of tree.getAnimations()) animations.add(animation);
+      }
+      return [...animations].filter((animation) => {
+        const timing = animation.effect?.getComputedTiming();
+        return animation.playState === "running" && timing?.iterations !== Infinity;
+      });
+    };
+    let previous = "";
+    let stableFrames = 0;
+    for (let attempt = 0; attempt < 30; attempt += 1) {
+      const animations = runningFiniteAnimations();
+      if (animations.length > 0) {
+        await Promise.all(animations.map((animation) => animation.finished.catch(() => undefined)));
+      }
+      await new Promise<void>((resolveFrame) => requestAnimationFrame(() => resolveFrame()));
+      const current = layoutSignature();
+      stableFrames =
+        current === previous && runningFiniteAnimations().length === 0 ? stableFrames + 1 : 0;
+      previous = current;
+      if (stableFrames >= 2) return;
+    }
+    throw new Error("Idle composer geometry did not settle");
   });
   return composer.evaluate((root) => {
     const rect = (element: Element) => {
@@ -87,7 +136,9 @@ export async function recordIdleToolbarBaseline(
   outputPath: string,
 ): Promise<IdleToolbarBaseline> {
   if (process.env.R2_IDLE_BASELINE_SOURCE_COMMIT !== baselineSourceCommit) {
-    throw new Error(`Set R2_IDLE_BASELINE_SOURCE_COMMIT=${baselineSourceCommit} for the baseline build`);
+    throw new Error(
+      `Set R2_IDLE_BASELINE_SOURCE_COMMIT=${baselineSourceCommit} for the baseline build`,
+    );
   }
   const measurements: IdleToolbarBaseline["measurements"] = {};
   for (const width of baselineWidths) {

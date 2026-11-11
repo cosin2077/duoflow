@@ -5,9 +5,9 @@ import { expect, test } from "./fixtures/extension";
 import { isolateSidepanelEditorPort } from "./fixtures/sidepanel-editor";
 import {
   baselineSourceCommit,
+  type IdleToolbarBaseline,
   measureIdleToolbar,
   recordIdleToolbarBaseline,
-  type IdleToolbarBaseline,
 } from "./helpers/r2-toolbar-baseline";
 
 const screenshotDirectory = "/root/worktrees/t98-shots/r2-running-toolbar";
@@ -84,7 +84,11 @@ async function capture(
       page.evaluate(() => {
         let active = document.activeElement;
         while (active?.shadowRoot?.activeElement) active = active.shadowRoot.activeElement;
-        return active instanceof HTMLElement && active.matches(":focus-visible") && Boolean(active.closest(".wa-composer"));
+        return (
+          active instanceof HTMLElement &&
+          active.matches(":focus-visible") &&
+          Boolean(active.closest(".wa-composer"))
+        );
       }),
     )
     .toBe(true);
@@ -114,12 +118,15 @@ async function toolbarGeometry(
       async () => {
         const layout = await composer.evaluate((root) =>
           JSON.stringify(
-            [root, ...root.querySelectorAll(".wa-composer-card, .wa-composer-toolbar, .wa-composer-hint, .wa-composer-toolbar *")].map(
-              (element) => {
-                const { x, y, width, height } = element.getBoundingClientRect();
-                return [x, y, width, height];
-              },
-            ),
+            [
+              root,
+              ...root.querySelectorAll(
+                ".wa-composer-card, .wa-composer-toolbar, .wa-composer-hint, .wa-composer-toolbar *",
+              ),
+            ].map((element) => {
+              const { x, y, width, height } = element.getBoundingClientRect();
+              return [x, y, width, height];
+            }),
           ),
         );
         consecutiveStableLayouts = layout === previousLayout ? consecutiveStableLayouts + 1 : 0;
@@ -219,8 +226,11 @@ function assertToolbarGeometry(geometry: Awaited<ReturnType<typeof toolbarGeomet
   expect(Math.max(...centers) - Math.min(...centers)).toBeLessThanOrEqual(1);
   for (let first = 0; first < geometry.controls.length; first += 1) {
     for (let second = first + 1; second < geometry.controls.length; second += 1) {
-      const a = geometry.controls[first]!.rect;
-      const b = geometry.controls[second]!.rect;
+      const firstControl = geometry.controls[first];
+      const secondControl = geometry.controls[second];
+      if (!firstControl || !secondControl) throw new Error("Toolbar control disappeared");
+      const a = firstControl.rect;
+      const b = secondControl.rect;
       expect(a.right <= b.left + 1 || b.right <= a.left + 1).toBe(true);
     }
   }
@@ -233,7 +243,8 @@ function assertToolbarGeometry(geometry: Awaited<ReturnType<typeof toolbarGeomet
     expect(geometry.selectedPill.top).toBeGreaterThanOrEqual(geometry.selectedTarget.top);
     expect(geometry.selectedPill.bottom).toBeLessThanOrEqual(geometry.selectedTarget.bottom);
   }
-  const verticalOverlap = geometry.toolbar.bottom > geometry.hint.top && geometry.toolbar.top < geometry.hint.bottom;
+  const verticalOverlap =
+    geometry.toolbar.bottom > geometry.hint.top && geometry.toolbar.top < geometry.hint.bottom;
   expect(verticalOverlap).toBe(false);
 }
 
@@ -328,7 +339,9 @@ test("in-page running toolbar stays aligned at narrow widths and idle geometry i
 
   await composer.locator("textarea").fill("排队验证消息");
   await composer.locator("textarea").press("Enter");
-  await expect(page.getByRole("region", { name: "排队中的指令" }).getByRole("listitem")).toHaveCount(1);
+  await expect(
+    page.getByRole("region", { name: "排队中的指令" }).getByRole("listitem"),
+  ).toHaveCount(1);
   for (const width of pageWidths) {
     for (const theme of themes) {
       await page.setViewportSize({ width, height: 820 });
@@ -348,7 +361,10 @@ test("in-page running toolbar stays aligned at narrow widths and idle geometry i
     }
   }
   await composer.getByRole("button", { name: "停止任务", exact: true }).click();
-  await page.getByRole("alertdialog", { name: "停止当前任务？" }).getByRole("button", { name: "确认停止", exact: true }).click();
+  await page
+    .getByRole("alertdialog", { name: "停止当前任务？" })
+    .getByRole("button", { name: "确认停止", exact: true })
+    .click();
   await expect.poll(() => extension.runStatuses()).toContain("aborted");
 
   for (const width of idleWidths) {
@@ -428,12 +444,18 @@ test("side-panel running toolbar keeps send on the composer row with empty and n
       expect(draftGeometry.stop).toMatchObject({ visible: true, disabled: false });
       expect(draftGeometry.send).toMatchObject({ visible: true, disabled: false });
       if (!(await compactMode.isVisible())) {
-        const selectedMode = composer.locator('.wa-r11-queue-mode [role="radio"][aria-checked="true"]');
+        const selectedMode = composer.locator(
+          '.wa-r11-queue-mode [role="radio"][aria-checked="true"]',
+        );
         await selectedMode.focus();
         await selectedMode.press("ArrowRight");
-        await expect(composer.locator('.wa-r11-queue-mode [role="radio"][aria-checked="true"]')).toHaveText("插话");
+        await expect(
+          composer.locator('.wa-r11-queue-mode [role="radio"][aria-checked="true"]'),
+        ).toHaveText("插话");
         await selectedMode.press("ArrowLeft");
-        await expect(composer.locator('.wa-r11-queue-mode [role="radio"][aria-checked="true"]')).toHaveText("排队");
+        await expect(
+          composer.locator('.wa-r11-queue-mode [role="radio"][aria-checked="true"]'),
+        ).toHaveText("排队");
       }
       await capture(panel, "sidepanel-running-draft", theme, width);
     }

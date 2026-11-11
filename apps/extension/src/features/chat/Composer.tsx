@@ -166,7 +166,8 @@ function ComposerSession({
   const stopVisible =
     onStop !== undefined && (running || autoSteering || taskState === "approval" || stopping);
   const sendButtonVisible = !locked && (!active || hasText || autoSteering);
-  const reserveSidepanelSendButton = variant === "sidepanel" && active && locked && !sendButtonVisible;
+  const reserveSidepanelSendButton =
+    variant === "sidepanel" && active && locked && !sendButtonVisible;
   // WA-023: an empty send does nothing, so it must not look actionable.
   const canSubmit = hasText || attachments.length > 0;
   // Only the text changes the required height; width changes are owned by the observer below.
@@ -436,26 +437,27 @@ function ComposerSession({
       )}
     </button>
   ) : null;
-  const sendButton = sendButtonVisible || reserveSidepanelSendButton ? (
-    <button
-      className={`wa-send-button${reserveSidepanelSendButton ? " is-reserved" : ""}`}
-      type="submit"
-      aria-label={sendLabel}
-      data-tip={sendLabel}
-      aria-hidden={reserveSidepanelSendButton || undefined}
-      tabIndex={reserveSidepanelSendButton ? -1 : undefined}
-      disabled={
-        reserveSidepanelSendButton ||
-        permissionSaving ||
-        disabled ||
-        pendingAttachments > 0 ||
-        !canSubmit ||
-        (active && attachments.length > 0)
-      }
-    >
-      {steerMode ? <Zap strokeWidth={1.6} size={16} aria-hidden="true" /> : <ArrowUpIcon />}
-    </button>
-  ) : null;
+  const sendButton =
+    sendButtonVisible || reserveSidepanelSendButton ? (
+      <button
+        className={`wa-send-button${reserveSidepanelSendButton ? " is-reserved" : ""}`}
+        type="submit"
+        aria-label={sendLabel}
+        data-tip={sendLabel}
+        aria-hidden={reserveSidepanelSendButton || undefined}
+        tabIndex={reserveSidepanelSendButton ? -1 : undefined}
+        disabled={
+          reserveSidepanelSendButton ||
+          permissionSaving ||
+          disabled ||
+          pendingAttachments > 0 ||
+          !canSubmit ||
+          (active && attachments.length > 0)
+        }
+      >
+        {steerMode ? <Zap strokeWidth={1.6} size={16} aria-hidden="true" /> : <ArrowUpIcon />}
+      </button>
+    ) : null;
   const steerNow = () => {
     if (attachments.length > 0) {
       setAttachmentError("带附件的消息请等待当前运行结束");
@@ -701,12 +703,13 @@ function ComposerSession({
               className="wa-r11-queue-mode-compact"
               aria-label="插话模式"
               aria-pressed={sendMode === "steer"}
-              data-tip={
-                sendMode === "queue" ? "当前排队，切换到插话" : "当前插话，切换到排队"
-              }
+              data-tip={sendMode === "queue" ? "当前排队，切换到插话" : "当前插话，切换到排队"}
               onClick={() => setSendMode((mode) => (mode === "queue" ? "steer" : "queue"))}
               onKeyDown={(event) => {
-                if (!event.nativeEvent.isComposing && ["ArrowLeft", "ArrowRight"].includes(event.key)) {
+                if (
+                  !event.nativeEvent.isComposing &&
+                  ["ArrowLeft", "ArrowRight"].includes(event.key)
+                ) {
                   event.preventDefault();
                   setSendMode(event.key === "ArrowRight" ? "steer" : "queue");
                 }
