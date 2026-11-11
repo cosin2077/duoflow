@@ -6596,7 +6596,10 @@ body,
   gap: var(--wa-xs);
   padding: 0 var(--wa-sm);
 }
-.wa-extension-shell.is-chat:not(:has(.wa-composer.is-active)) .wa-composer-card .wa-permission-control .wa-more-button {
+.wa-extension-shell.is-chat:not(:has(.wa-composer.is-active))
+  .wa-composer-card
+  .wa-permission-control
+  .wa-more-button {
   width: auto !important;
   min-width: 0 !important;
   max-width: none !important;
