@@ -1,5 +1,6 @@
 import { mkdir, readFile } from "node:fs/promises";
 import { resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 import { expect, test } from "./fixtures/extension";
 import { isolateSidepanelEditorPort } from "./fixtures/sidepanel-editor";
 import {
@@ -13,8 +14,8 @@ const screenshotDirectory = "/root/worktrees/t98-shots/r2-running-toolbar";
 const themes = ["light", "dark"] as const;
 const pageWidths = [320, 360, 400] as const;
 const idleWidths = [320, 360, 400, 480, 800] as const;
-const baselinePath = resolve(
-  "apps/extension/e2e/fixtures/r2-running-toolbar-baseline-8c89e1a.json",
+const baselinePath = fileURLToPath(
+  new URL("./fixtures/r2-running-toolbar-baseline-8c89e1a.json", import.meta.url),
 );
 
 async function finishFiniteAnimations(page: import("@playwright/test").Page) {
@@ -216,7 +217,10 @@ test("in-page running toolbar stays aligned at narrow widths and idle geometry i
   }
 });
 
-test("record 8c89e1a idle toolbar baseline (explicit opt-in only)", async ({ extension }) => {
+test("record 8c89e1a idle toolbar baseline (explicit opt-in only)", async ({
+  extension,
+  providerServer,
+}) => {
   test.skip(
     process.env.R2_RECORD_IDLE_BASELINE !== "1",
     "Use only with the 8c89e1a extension build at BROWSER GO",
@@ -224,9 +228,10 @@ test("record 8c89e1a idle toolbar baseline (explicit opt-in only)", async ({ ext
   if (process.env.R2_IDLE_BASELINE_SOURCE_COMMIT !== baselineSourceCommit) {
     throw new Error(`Refusing to record without source commit ${baselineSourceCommit}`);
   }
+  await extension.configureProvider(providerServer.primaryUrl);
   await extension.page.setViewportSize({ width: 320, height: 820 });
   await extension.page.getByRole("button", { name: "打开 Web Assist" }).click();
-  const composer = extension.page.locator(".wa-page-panel .wa-composer");
+  const composer = extension.page.locator(".wa-composer");
   await expect(composer).toBeVisible();
   await recordIdleToolbarBaseline(extension.page, composer, baselinePath);
 });
