@@ -1,0 +1,431 @@
+{
+  "sourceCommit": "8c89e1a",
+  "status": "recorded",
+  "provenance": {
+    "sourceCommit": "8c89e1ae7f43ccd986e8649b2430359c55c51917",
+    "buildId": "44937a66f89b3a28",
+    "settleRule": "Wait for finite animations, no running .wa-page-panel width transition, and stable panel/composer/card/toolbar/spacer rects across at least two animation frames."
+  },
+  "measurements": {
+    "light-320": {
+      "controls": {
+        "attachment": {
+          "x": 45,
+          "y": 719,
+          "width": 44,
+          "height": 44
+        },
+        "research": {
+          "x": 91,
+          "y": 719,
+          "width": 44,
+          "height": 44
+        },
+        "permission": {
+          "x": 126.98,
+          "y": 719,
+          "width": 100.02,
+          "height": 44
+        },
+        "send": {
+          "x": 231,
+          "y": 719,
+          "width": 44,
+          "height": 44
+        }
+      },
+      "labels": {
+        "research": false,
+        "permission": true
+      },
+      "attachStyle": {
+        "border": "1px solid rgba(0, 0, 0, 0)",
+        "backgroundColor": "rgba(0, 0, 0, 0)",
+        "padding": "0px"
+      },
+      "permissionStyle": {
+        "border": "1px solid rgba(0, 0, 0, 0)",
+        "backgroundColor": "rgba(0, 0, 0, 0)",
+        "padding": "0px 4px"
+      }
+    },
+    "dark-320": {
+      "controls": {
+        "attachment": {
+          "x": 45,
+          "y": 719,
+          "width": 44,
+          "height": 44
+        },
+        "research": {
+          "x": 91,
+          "y": 719,
+          "width": 44,
+          "height": 44
+        },
+        "permission": {
+          "x": 126.98,
+          "y": 719,
+          "width": 100.02,
+          "height": 44
+        },
+        "send": {
+          "x": 231,
+          "y": 719,
+          "width": 44,
+          "height": 44
+        }
+      },
+      "labels": {
+        "research": false,
+        "permission": true
+      },
+      "attachStyle": {
+        "border": "1px solid rgba(0, 0, 0, 0)",
+        "backgroundColor": "rgba(0, 0, 0, 0)",
+        "padding": "0px"
+      },
+      "permissionStyle": {
+        "border": "1px solid rgba(0, 0, 0, 0)",
+        "backgroundColor": "rgba(0, 0, 0, 0)",
+        "padding": "0px 4px"
+      }
+    },
+    "light-360": {
+      "controls": {
+        "attachment": {
+          "x": 45,
+          "y": 719,
+          "width": 44,
+          "height": 44
+        },
+        "research": {
+          "x": 91,
+          "y": 719,
+          "width": 44,
+          "height": 44
+        },
+        "permission": {
+          "x": 137,
+          "y": 719,
+          "width": 100.02,
+          "height": 44
+        },
+        "send": {
+          "x": 271,
+          "y": 719,
+          "width": 44,
+          "height": 44
+        }
+      },
+      "labels": {
+        "research": false,
+        "permission": true
+      },
+      "attachStyle": {
+        "border": "1px solid rgba(0, 0, 0, 0)",
+        "backgroundColor": "rgba(0, 0, 0, 0)",
+        "padding": "0px"
+      },
+      "permissionStyle": {
+        "border": "1px solid rgba(0, 0, 0, 0)",
+        "backgroundColor": "rgba(0, 0, 0, 0)",
+        "padding": "0px 4px"
+      }
+    },
+    "dark-360": {
+      "controls": {
+        "attachment": {
+          "x": 45,
+          "y": 719,
+          "width": 44,
+          "height": 44
+        },
+        "research": {
+          "x": 91,
+          "y": 719,
+          "width": 44,
+          "height": 44
+        },
+        "permission": {
+          "x": 137,
+          "y": 719,
+          "width": 100.02,
+          "height": 44
+        },
+        "send": {
+          "x": 271,
+          "y": 719,
+          "width": 44,
+          "height": 44
+        }
+      },
+      "labels": {
+        "research": false,
+        "permission": true
+      },
+      "attachStyle": {
+        "border": "1px solid rgba(0, 0, 0, 0)",
+        "backgroundColor": "rgba(0, 0, 0, 0)",
+        "padding": "0px"
+      },
+      "permissionStyle": {
+        "border": "1px solid rgba(0, 0, 0, 0)",
+        "backgroundColor": "rgba(0, 0, 0, 0)",
+        "padding": "0px 4px"
+      }
+    },
+    "light-400": {
+      "controls": {
+        "attachment": {
+          "x": 45,
+          "y": 719,
+          "width": 44,
+          "height": 44
+        },
+        "research": {
+          "x": 91,
+          "y": 719,
+          "width": 82.02,
+          "height": 44
+        },
+        "permission": {
+          "x": 175.02,
+          "y": 719,
+          "width": 94.02,
+          "height": 44
+        },
+        "send": {
+          "x": 311,
+          "y": 719,
+          "width": 44,
+          "height": 44
+        }
+      },
+      "labels": {
+        "research": true,
+        "permission": true
+      },
+      "attachStyle": {
+        "border": "1px solid rgba(0, 0, 0, 0)",
+        "backgroundColor": "rgba(0, 0, 0, 0)",
+        "padding": "0px"
+      },
+      "permissionStyle": {
+        "border": "1px solid rgba(0, 0, 0, 0)",
+        "backgroundColor": "rgba(0, 0, 0, 0)",
+        "padding": "0px 4px"
+      }
+    },
+    "dark-400": {
+      "controls": {
+        "attachment": {
+          "x": 45,
+          "y": 719,
+          "width": 44,
+          "height": 44
+        },
+        "research": {
+          "x": 91,
+          "y": 719,
+          "width": 82.02,
+          "height": 44
+        },
+        "permission": {
+          "x": 175.02,
+          "y": 719,
+          "width": 94.02,
+          "height": 44
+        },
+        "send": {
+          "x": 311,
+          "y": 719,
+          "width": 44,
+          "height": 44
+        }
+      },
+      "labels": {
+        "research": true,
+        "permission": true
+      },
+      "attachStyle": {
+        "border": "1px solid rgba(0, 0, 0, 0)",
+        "backgroundColor": "rgba(0, 0, 0, 0)",
+        "padding": "0px"
+      },
+      "permissionStyle": {
+        "border": "1px solid rgba(0, 0, 0, 0)",
+        "backgroundColor": "rgba(0, 0, 0, 0)",
+        "padding": "0px 4px"
+      }
+    },
+    "light-480": {
+      "controls": {
+        "attachment": {
+          "x": 45,
+          "y": 719,
+          "width": 44,
+          "height": 44
+        },
+        "research": {
+          "x": 91,
+          "y": 719,
+          "width": 82.02,
+          "height": 44
+        },
+        "permission": {
+          "x": 175.02,
+          "y": 719,
+          "width": 94.02,
+          "height": 44
+        },
+        "send": {
+          "x": 391,
+          "y": 719,
+          "width": 44,
+          "height": 44
+        }
+      },
+      "labels": {
+        "research": true,
+        "permission": true
+      },
+      "attachStyle": {
+        "border": "1px solid rgba(0, 0, 0, 0)",
+        "backgroundColor": "rgba(0, 0, 0, 0)",
+        "padding": "0px"
+      },
+      "permissionStyle": {
+        "border": "1px solid rgba(0, 0, 0, 0)",
+        "backgroundColor": "rgba(0, 0, 0, 0)",
+        "padding": "0px 4px"
+      }
+    },
+    "dark-480": {
+      "controls": {
+        "attachment": {
+          "x": 45,
+          "y": 719,
+          "width": 44,
+          "height": 44
+        },
+        "research": {
+          "x": 91,
+          "y": 719,
+          "width": 82.02,
+          "height": 44
+        },
+        "permission": {
+          "x": 175.02,
+          "y": 719,
+          "width": 94.02,
+          "height": 44
+        },
+        "send": {
+          "x": 391,
+          "y": 719,
+          "width": 44,
+          "height": 44
+        }
+      },
+      "labels": {
+        "research": true,
+        "permission": true
+      },
+      "attachStyle": {
+        "border": "1px solid rgba(0, 0, 0, 0)",
+        "backgroundColor": "rgba(0, 0, 0, 0)",
+        "padding": "0px"
+      },
+      "permissionStyle": {
+        "border": "1px solid rgba(0, 0, 0, 0)",
+        "backgroundColor": "rgba(0, 0, 0, 0)",
+        "padding": "0px 4px"
+      }
+    },
+    "light-800": {
+      "controls": {
+        "attachment": {
+          "x": 45,
+          "y": 733,
+          "width": 32,
+          "height": 28
+        },
+        "research": {
+          "x": 79,
+          "y": 733,
+          "width": 28,
+          "height": 28
+        },
+        "permission": {
+          "x": 109,
+          "y": 733,
+          "width": 100.02,
+          "height": 28
+        },
+        "send": {
+          "x": 307,
+          "y": 731,
+          "width": 32,
+          "height": 32
+        }
+      },
+      "labels": {
+        "research": true,
+        "permission": true
+      },
+      "attachStyle": {
+        "border": "1px solid rgba(0, 0, 0, 0)",
+        "backgroundColor": "rgba(0, 0, 0, 0)",
+        "padding": "0px"
+      },
+      "permissionStyle": {
+        "border": "1px solid rgba(0, 0, 0, 0)",
+        "backgroundColor": "rgba(0, 0, 0, 0)",
+        "padding": "0px 4px"
+      }
+    },
+    "dark-800": {
+      "controls": {
+        "attachment": {
+          "x": 45,
+          "y": 733,
+          "width": 32,
+          "height": 28
+        },
+        "research": {
+          "x": 79,
+          "y": 733,
+          "width": 28,
+          "height": 28
+        },
+        "permission": {
+          "x": 109,
+          "y": 733,
+          "width": 100.02,
+          "height": 28
+        },
+        "send": {
+          "x": 307,
+          "y": 731,
+          "width": 32,
+          "height": 32
+        }
+      },
+      "labels": {
+        "research": true,
+        "permission": true
+      },
+      "attachStyle": {
+        "border": "1px solid rgba(0, 0, 0, 0)",
+        "backgroundColor": "rgba(0, 0, 0, 0)",
+        "padding": "0px"
+      },
+      "permissionStyle": {
+        "border": "1px solid rgba(0, 0, 0, 0)",
+        "backgroundColor": "rgba(0, 0, 0, 0)",
+        "padding": "0px 4px"
+      }
+    }
+  }
+}

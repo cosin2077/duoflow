@@ -66,6 +66,8 @@ export interface ComposerProps {
   onExport?: ((format: "json" | "markdown" | "html") => void) | undefined;
   /** R11: 侧栏作用域，控制紧凑布局和运行时发送方式分段。 */
   variant?: "page" | "sidepanel" | undefined;
+  researchArmed?: boolean | undefined;
+  onResearchArmedChange?: ((armed: boolean) => void) | undefined;
 }
 
 export function Composer({ ...props }: ComposerProps) {
@@ -98,6 +100,8 @@ function ComposerSession({
   onCommandHelp,
   onExport,
   variant = "page",
+  researchArmed: controlledResearchArmed,
+  onResearchArmedChange,
 }: ComposerProps) {
   const [permissionSaving, setPermissionSaving] = useState(false);
   const [internalMode, setInternalMode] = useState<RunMode | undefined>(undefined);
@@ -109,7 +113,13 @@ function ComposerSession({
   };
   const [attachmentError, setAttachmentError] = useState<string>();
   const [pendingAttachments, setPendingAttachments] = useState(0);
-  const [researchArmed, setResearchArmed] = useState(false);
+  const [localResearchArmed, setLocalResearchArmed] = useState(false);
+  const researchArmed = controlledResearchArmed ?? localResearchArmed;
+  const setResearchArmed = (update: boolean | ((current: boolean) => boolean)) => {
+    const next = typeof update === "function" ? update(researchArmed) : update;
+    if (onResearchArmedChange) onResearchArmedChange(next);
+    else setLocalResearchArmed(next);
+  };
   const fileInput = useRef<HTMLInputElement>(null);
   const composerInput = useRef<HTMLTextAreaElement>(null);
   const stop = useStopConfirmation({
@@ -145,7 +155,7 @@ function ComposerSession({
   }, [running]);
   const locked = stopping || taskState === "approval" || stop.open || compacting;
   const active = running || autoSteering || stopping || taskState === "approval";
-  // Keep sidepanel run controls in stable slots while the user types.
+  // Sidepanel run controls stay stable while the user types; an empty send has no action.
   const showSendModeSegment = active && !autoSteering && (variant !== "sidepanel" || !locked);
   const reserveSidepanelModeSegment = variant === "sidepanel" && active && !showSendModeSegment;
   const steerMode = autoSteering || (running && sendMode === "steer");
@@ -155,9 +165,9 @@ function ComposerSession({
     : "Ctrl+Enter 插话";
   const stopVisible =
     onStop !== undefined && (running || autoSteering || taskState === "approval" || stopping);
-  const sendButtonVisible =
-    !locked && (!active || hasText || autoSteering || variant === "sidepanel");
-  const reserveSidepanelSendButton = variant === "sidepanel" && active && !sendButtonVisible;
+  const sendButtonVisible = !locked && (!active || hasText || autoSteering);
+  const reserveSidepanelSendButton =
+    variant === "sidepanel" && active && locked && !sendButtonVisible;
   // WA-023: an empty send does nothing, so it must not look actionable.
   const canSubmit = hasText || attachments.length > 0;
   // Only the text changes the required height; width changes are owned by the observer below.
@@ -167,6 +177,24 @@ function ComposerSession({
     const input = composerInput.current;
     if (input) resizeComposerTextarea(input);
   }, [draft.text]);
+  useLayoutEffect(() => {
+    if (variant !== "page") return;
+    const toolbar = composerInput.current
+      ?.closest<HTMLElement>(".wa-composer")
+      ?.querySelector<HTMLElement>(".wa-composer-toolbar");
+    if (!toolbar || typeof ResizeObserver === "undefined") return;
+    const updateResearchLabel = () => {
+      if (toolbar.getBoundingClientRect().width < 300) toolbar.dataset.researchCompact = "true";
+      else delete toolbar.dataset.researchCompact;
+    };
+    updateResearchLabel();
+    const observer = new ResizeObserver(updateResearchLabel);
+    observer.observe(toolbar);
+    return () => {
+      observer.disconnect();
+      delete toolbar.dataset.researchCompact;
+    };
+  }, [variant]);
   useEffect(() => {
     const input = composerInput.current;
     if (!input || typeof ResizeObserver === "undefined") return;
@@ -393,6 +421,43 @@ function ComposerSession({
     event.preventDefault();
     submitLive();
   };
+  const stopButton = stopVisible ? (
+    <button
+      type="button"
+      className="wa-composer-stop"
+      aria-label="停止任务"
+      data-tip="停止任务"
+      disabled={stopping || disabled || stop.open}
+      onClick={stop.request}
+    >
+      {stopping ? (
+        <LoaderCircle strokeWidth={1.75} size={14} aria-hidden="true" />
+      ) : (
+        <span aria-hidden="true" />
+      )}
+    </button>
+  ) : null;
+  const sendButton =
+    sendButtonVisible || reserveSidepanelSendButton ? (
+      <button
+        className={`wa-send-button${reserveSidepanelSendButton ? " is-reserved" : ""}`}
+        type="submit"
+        aria-label={sendLabel}
+        data-tip={sendLabel}
+        aria-hidden={reserveSidepanelSendButton || undefined}
+        tabIndex={reserveSidepanelSendButton ? -1 : undefined}
+        disabled={
+          reserveSidepanelSendButton ||
+          permissionSaving ||
+          disabled ||
+          pendingAttachments > 0 ||
+          !canSubmit ||
+          (active && attachments.length > 0)
+        }
+      >
+        {steerMode ? <Zap strokeWidth={1.6} size={16} aria-hidden="true" /> : <ArrowUpIcon />}
+      </button>
+    ) : null;
   const steerNow = () => {
     if (attachments.length > 0) {
       setAttachmentError("带附件的消息请等待当前运行结束");
@@ -429,7 +494,7 @@ function ComposerSession({
 
   return (
     <form
-      className="wa-composer"
+      className={`wa-composer${active ? " is-active" : ""}`}
       data-task-state={taskState}
       data-locked={stop.open || undefined}
       onSubmit={handleSubmit}
@@ -542,6 +607,14 @@ function ComposerSession({
               <span className="wa-r9-tool-label">深度调研</span>
             </button>
           </fieldset>
+          <div className={`wa-composer-permission${active ? " is-running" : ""}`}>
+            <ConversationPermission
+              {...activePermission}
+              disabled={activePermission.disabled || active || activityPhase === "compacting"}
+              onSaving={setPermissionSaving}
+            />
+          </div>
+          <div className="wa-composer-toolbar-spacer" aria-hidden="true" />
           {active && variant !== "sidepanel" && !autoSteering ? (
             <div
               className="wa-send-mode"
@@ -576,24 +649,18 @@ function ComposerSession({
                       [next === "queue" ? 0 : 1]?.focus();
                   }}
                 >
-                  {mode === "queue" ? (
-                    <Clock strokeWidth={1.75} size={12} aria-hidden="true" />
-                  ) : (
-                    <Zap strokeWidth={1.75} size={12} aria-hidden="true" />
-                  )}
-                  {mode === "queue" ? "排队" : "插话"}
+                  <span className="wa-send-mode-visual">
+                    {mode === "queue" ? (
+                      <Clock strokeWidth={1.75} size={12} aria-hidden="true" />
+                    ) : (
+                      <Zap strokeWidth={1.75} size={12} aria-hidden="true" />
+                    )}
+                    {mode === "queue" ? "排队" : "插话"}
+                  </span>
                 </button>
               ))}
             </div>
           ) : null}
-          <div className={`wa-composer-permission${active ? " is-running" : ""}`}>
-            <ConversationPermission
-              {...activePermission}
-              disabled={activePermission.disabled || active || activityPhase === "compacting"}
-              onSaving={setPermissionSaving}
-            />
-          </div>
-          <div className="wa-composer-toolbar-spacer" aria-hidden="true" />
           {variant === "sidepanel" && (showSendModeSegment || reserveSidepanelModeSegment) ? (
             <div
               className={`wa-r11-queue-mode${reserveSidepanelModeSegment ? " is-reserved" : ""}`}
@@ -630,42 +697,38 @@ function ComposerSession({
               ))}
             </div>
           ) : null}
-          {stopVisible ? (
+          {variant === "sidepanel" && showSendModeSegment ? (
             <button
               type="button"
-              className="wa-composer-stop"
-              aria-label="停止任务"
-              data-tip="停止任务"
-              disabled={stopping || disabled || stop.open}
-              onClick={stop.request}
+              className="wa-r11-queue-mode-compact"
+              aria-label="插话模式"
+              aria-pressed={sendMode === "steer"}
+              data-tip={sendMode === "queue" ? "当前排队，切换到插话" : "当前插话，切换到排队"}
+              onClick={() => setSendMode((mode) => (mode === "queue" ? "steer" : "queue"))}
+              onKeyDown={(event) => {
+                if (
+                  !event.nativeEvent.isComposing &&
+                  ["ArrowLeft", "ArrowRight"].includes(event.key)
+                ) {
+                  event.preventDefault();
+                  setSendMode(event.key === "ArrowRight" ? "steer" : "queue");
+                }
+              }}
             >
-              {stopping ? (
-                <LoaderCircle strokeWidth={1.75} size={14} aria-hidden="true" />
-              ) : (
-                <span aria-hidden="true" />
-              )}
+              {sendMode === "queue" ? "排队" : "插话"}
             </button>
           ) : null}
-          {sendButtonVisible || reserveSidepanelSendButton ? (
-            <button
-              className={`wa-send-button${reserveSidepanelSendButton ? " is-reserved" : ""}`}
-              type="submit"
-              aria-label={sendLabel}
-              data-tip={sendLabel}
-              aria-hidden={reserveSidepanelSendButton || undefined}
-              tabIndex={reserveSidepanelSendButton ? -1 : undefined}
-              disabled={
-                reserveSidepanelSendButton ||
-                permissionSaving ||
-                disabled ||
-                pendingAttachments > 0 ||
-                !canSubmit ||
-                (active && attachments.length > 0)
-              }
-            >
-              {steerMode ? <Zap strokeWidth={1.6} size={16} aria-hidden="true" /> : <ArrowUpIcon />}
-            </button>
-          ) : null}
+          {variant === "sidepanel" ? (
+            <>
+              {sendButton}
+              {stopButton}
+            </>
+          ) : (
+            <>
+              {stopButton}
+              {sendButton}
+            </>
+          )}
         </div>
       </div>
       <div className="wa-composer-hint">

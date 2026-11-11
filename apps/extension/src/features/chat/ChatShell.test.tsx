@@ -2128,12 +2128,16 @@ describe("ChatShell", () => {
     const stop = within(composer).getByRole("button", { name: "停止任务" });
     expect(within(composer).queryByText("任务运行中")).not.toBeInTheDocument();
     expect(within(composer).getByRole("radiogroup", { name: "运行中发送方式" })).toBeVisible();
+    const compactMode = within(composer).getByRole("button", { name: "插话模式" });
+    expect(compactMode).toHaveTextContent("排队");
+    expect(compactMode).toHaveAttribute("aria-pressed", "false");
+    expect(compactMode).toHaveAttribute("data-tip", "当前排队，切换到插话");
     const send = composer.querySelector<HTMLButtonElement>(".wa-send-button");
-    expect(send).not.toBeNull();
-    expect(send).toBeVisible();
-    expect(send).toBeDisabled();
+    expect(send).toBeNull();
     await userEvent.setup().click(stop);
     expect(onStop).not.toHaveBeenCalled();
+    expect(composer.querySelector(".wa-r11-queue-mode-compact")).toBeNull();
+    expect(within(composer).getByRole("alertdialog", { name: "停止当前任务？" })).toBeVisible();
     await userEvent.click(screen.getByRole("button", { name: "确认停止" }));
     expect(onStop).toHaveBeenCalledOnce();
   });
@@ -2159,6 +2163,7 @@ describe("ChatShell", () => {
     let send = composer.querySelector<HTMLButtonElement>(".wa-send-button");
     expect(mode).toHaveClass("is-reserved");
     expect(mode).toHaveAttribute("aria-hidden", "true");
+    expect(composer.querySelector(".wa-r11-queue-mode-compact")).toBeNull();
     expect(send).toHaveClass("is-reserved");
     expect(send).toHaveAttribute("aria-hidden", "true");
     expect(send).toBeDisabled();
@@ -2176,6 +2181,7 @@ describe("ChatShell", () => {
     send = composer.querySelector<HTMLButtonElement>(".wa-send-button");
     expect(mode).toHaveClass("is-reserved");
     expect(mode).toHaveAttribute("aria-hidden", "true");
+    expect(composer.querySelector(".wa-r11-queue-mode-compact")).toBeNull();
     expect(send).not.toHaveClass("is-reserved");
     expect(send).not.toHaveAttribute("aria-hidden");
     expect(send).toBeDisabled();
@@ -2200,6 +2206,7 @@ describe("ChatShell", () => {
     ) as HTMLElement;
     const textbox = composer.querySelector("textarea") as HTMLTextAreaElement;
     const hint = composer.querySelector(".wa-composer-hint") as HTMLElement;
+    expect(composer).toHaveClass("is-active");
     expect(hint).toHaveTextContent("↵ 按所选方式发送 · ⇧↵ 换行");
     expect(hint.textContent).not.toMatch(/排队|插话/u);
     expect(textbox.placeholder).not.toMatch(/排队|插话/u);
@@ -2215,6 +2222,13 @@ describe("ChatShell", () => {
     expect(stop).toBeVisible();
     expect(send).toBeVisible();
     expect(stop.compareDocumentPosition(send)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+    const permission = composer.querySelector(".wa-composer-permission");
+    const spacer = composer.querySelector(".wa-composer-toolbar-spacer");
+    const mode = composer.querySelector(".wa-send-mode");
+    if (!permission || !spacer || !mode) throw new Error("Running toolbar controls are missing");
+    expect(permission.compareDocumentPosition(spacer)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+    expect(spacer.compareDocumentPosition(mode)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+    expect(mode?.compareDocumentPosition(stop)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
     await user.click(stop);
     expect(onStop).not.toHaveBeenCalled();
     await userEvent.click(screen.getByRole("button", { name: "确认停止" }));
@@ -3604,6 +3618,19 @@ describe("ChatShell", () => {
       expect(screen.getByRole("button", { name: "打开设置" })).toHaveAttribute("data-tip", "设置");
 
       await user.click(screen.getByRole("button", { name: "更多对话操作" }));
+      const researchMenuItem = screen.getByRole("menuitem", { name: "单次深度调研" });
+      expect(researchMenuItem).toHaveAttribute("aria-pressed", "false");
+      expect(researchMenuItem).toHaveAttribute(
+        "data-tip",
+        "开启后仅应用于下一条成功提交的消息；不会自动判断或触发",
+      );
+      await user.click(researchMenuItem);
+      expect(screen.queryByRole("menu")).not.toBeInTheDocument();
+      await user.click(screen.getByRole("button", { name: "更多对话操作" }));
+      expect(screen.getByRole("menuitem", { name: "单次深度调研" })).toHaveAttribute(
+        "aria-pressed",
+        "true",
+      );
       expect(screen.queryByRole("menuitem", { name: "停靠面板" })).not.toBeInTheDocument();
       expect(screen.queryByRole("menuitem", { name: "打开设置" })).not.toBeInTheDocument();
       expect(screen.getByRole("menuitem", { name: "导出会话为 Markdown" })).toBeInTheDocument();
