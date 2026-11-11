@@ -1,6 +1,7 @@
 import { mountPageShell } from "../../src/content/mount-page-shell";
 import {
   PAGE_SHELL_UI_ANCHOR,
+  isolatePageShellHost,
   pageShellReattachTarget,
   pageShellWatchdogAction,
   type PageShellMountState,
@@ -88,6 +89,10 @@ export default defineContentScript({
       onMount(container) {
         shellMountState.mountInProgress = true;
         try {
+          const root = container.getRootNode();
+          if (root instanceof ShadowRoot && root.host instanceof HTMLElement) {
+            isolatePageShellHost(root.host);
+          }
           const mounted = mountPageShell(container, installedExecutor.executor.operationPointerSource);
           shellMountState.hasMounted = true;
           return mounted;
@@ -133,6 +138,7 @@ export default defineContentScript({
         shellMountState.mountInProgress = true;
         if (action === "mount") ui.mount();
         else anchor.append(ui.shadowHost);
+        isolatePageShellHost(ui.shadowHost);
       } catch {
         if (!shellUnavailableReported) {
           console.warn("[web-assist] Page shell reattachment failed", {

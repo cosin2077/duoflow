@@ -21,8 +21,12 @@
       }
 
       body > * {
+        display: flex;
+        flex-direction: column;
+        writing-mode: vertical-rl;
+        width: 50%;
         color: rgb(255, 0, 0);
-        font-size: 72px;
+        font-size: 48px;
       }
 
       body > div {
@@ -35,7 +39,7 @@
     <div id="site-direct-child">Site direct child</div>
     <main>
       <h1>Body style fixture</h1>
-      <button id="primary-button">Primary action</button>
+      <button id="primary-button" type="button">Primary action</button>
     </main>
   </body>
 </html>
