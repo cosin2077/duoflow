@@ -584,12 +584,14 @@ function ComposerSession({
                       [next === "queue" ? 0 : 1]?.focus();
                   }}
                 >
-                  {mode === "queue" ? (
-                    <Clock strokeWidth={1.75} size={12} aria-hidden="true" />
-                  ) : (
-                    <Zap strokeWidth={1.75} size={12} aria-hidden="true" />
-                  )}
-                  {mode === "queue" ? "排队" : "插话"}
+                  <span className="wa-send-mode-visual">
+                    {mode === "queue" ? (
+                      <Clock strokeWidth={1.75} size={12} aria-hidden="true" />
+                    ) : (
+                      <Zap strokeWidth={1.75} size={12} aria-hidden="true" />
+                    )}
+                    {mode === "queue" ? "排队" : "插话"}
+                  </span>
                 </button>
               ))}
             </div>
