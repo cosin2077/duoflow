@@ -1,6 +1,11 @@
 {
   "sourceCommit": "8c89e1a",
   "status": "recorded",
+  "provenance": {
+    "sourceCommit": "8c89e1ae7f43ccd986e8649b2430359c55c51917",
+    "buildId": "44937a66f89b3a28",
+    "settleRule": "Wait for finite animations, no running .wa-page-panel width transition, and stable panel/composer/card/toolbar/spacer rects across at least two animation frames."
+  },
   "measurements": {
     "light-320": {
       "controls": {
@@ -107,7 +112,7 @@
           "height": 44
         },
         "send": {
-          "x": 266.64,
+          "x": 271,
           "y": 719,
           "width": 44,
           "height": 44
@@ -149,7 +154,7 @@
           "height": 44
         },
         "send": {
-          "x": 270.84,
+          "x": 271,
           "y": 719,
           "width": 44,
           "height": 44
@@ -191,7 +196,7 @@
           "height": 44
         },
         "send": {
-          "x": 309.2,
+          "x": 311,
           "y": 719,
           "width": 44,
           "height": 44
@@ -275,7 +280,7 @@
           "height": 44
         },
         "send": {
-          "x": 387.41,
+          "x": 391,
           "y": 719,
           "width": 44,
           "height": 44
