@@ -1216,17 +1216,12 @@
   grid-column: 1; grid-row: 3; width: 100%; min-width: 0; max-width: 480px;
   min-height: var(--wa-settings-control-height); margin-top: 10px; align-self: start;
 }
-.wa-settings-options .wa-provider-form .wa-field > input,
-.wa-settings-options .wa-provider-form .wa-field-control > input {
+.wa-settings-options .wa-provider-form .wa-field > input:not([type="checkbox"]):not([type="radio"]),
+.wa-settings-options .wa-provider-form .wa-field-control > input:not([type="checkbox"]):not([type="radio"]) {
   box-sizing: border-box;
   min-height: 36px;
   height: 36px;
   border-radius: var(--wa-radius-md);
-}
-.wa-settings-options .wa-provider-form .wa-field > input[type="number"] {
-  box-sizing: border-box;
-  min-height: 36px;
-  height: 36px;
 }
 .wa-settings-options .wa-provider-form .wa-secret-input > input {
   box-sizing: border-box;
