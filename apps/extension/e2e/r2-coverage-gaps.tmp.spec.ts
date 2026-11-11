@@ -84,6 +84,7 @@ test("R2 side panel exposes a real in-page run while it is running", async ({
   await expect
     .poll(() => extension.runStatuses())
     .toEqual(expect.arrayContaining(["waiting_model"]));
+  expect(providerServer.requestCount(prompt)).toBe(1);
 
   const panel = await extension.openExtensionPage("sidepanel.html");
   await panel.getByRole("button", { name: "更多对话操作" }).click();
@@ -91,7 +92,8 @@ test("R2 side panel exposes a real in-page run while it is running", async ({
   await expect(panel.getByRole("heading", { name: "浏览器任务" })).toBeVisible();
   await panel.getByRole("button", { name: /^运行中 [1-9]/u }).click();
   const list = panel.getByRole("navigation", { name: "运行列表" });
-  await expect(list).toContainText("R2_SIDE_PANEL_RUNNING_TASK");
+  // SidePanelApp normalizes the first user message and shows its 20-char title.
+  await expect(list).toContainText("R2SIDEPANELRUNNIN");
   await expect(list.locator(".wa-r11-status")).toContainText("运行中");
 });
 
