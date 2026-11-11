@@ -1,4 +1,10 @@
 import { mountPageShell } from "../../src/content/mount-page-shell";
+import {
+  PAGE_SHELL_UI_ANCHOR,
+  pageShellReattachTarget,
+  pageShellWatchdogAction,
+  type PageShellMountState,
+} from "../../src/content/page-shell-anchor";
 import { installContentExecutor } from "../../src/content/runtime";
 import { parseShellCommandDetail, publishShellCommand } from "../../src/content/shell-command-bus";
 import {
@@ -68,19 +74,37 @@ export default defineContentScript({
       if (shellCommand) publishShellCommand(shellCommand);
     };
     chrome.runtime.onMessage.addListener(handlePageMessage);
+    let disposed = false;
+    const shellMountState: PageShellMountState = {
+      autoMountPending: false,
+      mountInProgress: false,
+      hasMounted: false,
+    };
     const ui = await createShadowRootUi(ctx, {
       name: "web-assist",
       position: "overlay",
-      anchor: "html",
+      anchor: PAGE_SHELL_UI_ANCHOR,
       zIndex: 2147483642,
       onMount(container) {
-        return mountPageShell(container, installedExecutor.executor.operationPointerSource);
+        shellMountState.mountInProgress = true;
+        try {
+          const mounted = mountPageShell(container, installedExecutor.executor.operationPointerSource);
+          shellMountState.hasMounted = true;
+          return mounted;
+        } finally {
+          shellMountState.mountInProgress = false;
+          shellMountState.autoMountPending = false;
+        }
       },
       onRemove(root) {
-        root?.unmount();
+        try {
+          root?.unmount();
+        } finally {
+          // WXT's autoMount owns the next mount after the anchor disappears.
+          if (!disposed) shellMountState.autoMountPending = true;
+        }
       },
     });
-    let disposed = false;
     let shellCheckQueued = false;
     let shellUnavailableReported = false;
     const ensurePageShellConnected = () => {
@@ -89,8 +113,13 @@ export default defineContentScript({
         if (ui.shadowHost.isConnected) shellUnavailableReported = false;
         return;
       }
-      const anchor = document.documentElement;
-      if (!anchor) {
+      const anchor = pageShellReattachTarget(document);
+      const action = pageShellWatchdogAction(shellMountState, {
+        hostConnected: ui.shadowHost.isConnected,
+        targetAvailable: anchor !== null,
+      });
+      if (action === "skip") return;
+      if (action === "wait") {
         if (!shellUnavailableReported) {
           console.warn("[web-assist] Page shell is temporarily unavailable", {
             stage: "content-shell-watchdog",
@@ -99,8 +128,10 @@ export default defineContentScript({
         shellUnavailableReported = true;
         return;
       }
+      if (!anchor) return;
       try {
-        if (ui.mounted === undefined) ui.mount();
+        shellMountState.mountInProgress = true;
+        if (action === "mount") ui.mount();
         else anchor.append(ui.shadowHost);
       } catch {
         if (!shellUnavailableReported) {
@@ -110,6 +141,8 @@ export default defineContentScript({
         }
         shellUnavailableReported = true;
         return;
+      } finally {
+        shellMountState.mountInProgress = false;
       }
       if (!ui.shadowHost.isConnected) {
         if (!shellUnavailableReported) {
@@ -140,6 +173,7 @@ export default defineContentScript({
       installedExecutor.dispose();
       ui.remove();
     });
+    shellMountState.autoMountPending = true;
     ui.autoMount();
   },
 });
