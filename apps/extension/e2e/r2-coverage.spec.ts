@@ -6,7 +6,7 @@ test.afterEach(({ providerServer }) => {
   delete providerServer.agentResponder;
 });
 
-test("R2 provider timeout: idle partial SSE is aborted and shown as a retryable timeout", async ({
+test("aborts an idle partial provider stream after the real timeout and offers manual retry", async ({
   extension,
   providerServer,
 }) => {
@@ -25,19 +25,18 @@ test("R2 provider timeout: idle partial SSE is aborted and shown as a retryable 
   await page.getByRole("combobox", { name: "给 Agent 的指令" }).fill(prompt);
   await page.getByRole("button", { name: "发送指令" }).click();
   await expect(page.getByText("R2 partial output before timeout", { exact: true })).toBeVisible();
-  await expect
-    .poll(() => extension.runStatuses(), { timeout: 240_000 })
-    .toContain("failed");
+  await expect.poll(() => extension.runStatuses(), { timeout: 240_000 }).toContain("failed");
   await expect
     .poll(() => providerServer.streamCloses.get(prompt) ?? 0, { timeout: 10_000 })
     .toBe(initialCloses + 1);
   expect(providerServer.requestCount(prompt)).toBe(1);
   const timeoutNotice = page.getByRole("alert").filter({ hasText: "请求超时" });
   await expect(timeoutNotice).toBeVisible();
+  await expect(timeoutNotice).toContainText("可手动重试");
   await expect(timeoutNotice.getByRole("button", { name: "重试", exact: true })).toBeVisible();
 });
 
-test("R2 retry: retry immediately resends the failed prompt and completes", async ({
+test("retry resends the failed prompt from history and completes", async ({
   extension,
   providerServer,
 }) => {
@@ -67,7 +66,7 @@ test("R2 retry: retry immediately resends the failed prompt and completes", asyn
   await expect.poll(() => extension.runStatuses()).toContain("completed");
 });
 
-test("R2 side panel exposes a real in-page run while it is running", async ({
+test("side-panel task detail shows the unique held in-page run by identity", async ({
   extension,
   providerServer,
 }) => {
@@ -138,7 +137,7 @@ test("R2 side panel exposes a real in-page run while it is running", async ({
   await expect(selectedRunRow).toContainText("R2SIDEPANELRUNNIN");
 });
 
-test("R2 page shell has one host after open, reload, and body replacement", async ({
+test("page shell retains one host across open, reload, and body replacement", async ({
   extension,
   providerServer,
 }) => {
@@ -164,7 +163,7 @@ test("R2 page shell has one host after open, reload, and body replacement", asyn
   await expect.poll(() => host.count()).toBe(1);
 });
 
-test("R2 page shell remains in view under host body and direct-child styles", async ({
+test("page shell remains in the viewport under transformed body and direct-child styles", async ({
   extension,
   providerServer,
 }) => {
@@ -186,12 +185,8 @@ test("R2 page shell remains in view under host body and direct-child styles", as
   expect(panelBox).not.toBeNull();
   expect(panelBox?.x).toBeGreaterThanOrEqual(0);
   expect(panelBox?.y).toBeGreaterThanOrEqual(0);
-  expect((panelBox?.x ?? 0) + (panelBox?.width ?? 0)).toBeLessThanOrEqual(
-    viewport.width + 1,
-  );
-  expect((panelBox?.y ?? 0) + (panelBox?.height ?? 0)).toBeLessThanOrEqual(
-    viewport.height + 1,
-  );
+  expect((panelBox?.x ?? 0) + (panelBox?.width ?? 0)).toBeLessThanOrEqual(viewport.width + 1);
+  expect((panelBox?.y ?? 0) + (panelBox?.height ?? 0)).toBeLessThanOrEqual(viewport.height + 1);
 
   const hostStyle = await page.locator("[data-web-assist-root]").evaluate((host) => {
     const style = getComputedStyle(host);
@@ -229,7 +224,7 @@ test("R2 page shell remains in view under host body and direct-child styles", as
   await expect(page.locator("body")).toHaveCSS("contain", "layout paint");
 });
 
-test("R2 keyboard: Tab from the page input eventually enters the page Agent shadow root", async ({
+test("Tab from page content enters the visible in-page Agent panel", async ({
   extension,
   providerServer,
 }) => {
@@ -248,13 +243,14 @@ test("R2 keyboard: Tab from the page input eventually enters the page Agent shad
     const active = host?.shadowRoot?.activeElement;
     return {
       enteredShadowRoot: active !== null && active !== undefined,
-      enteredVisiblePanel: active instanceof HTMLElement && active.closest(".wa-page-panel") !== null,
+      enteredVisiblePanel:
+        active instanceof HTMLElement && active.closest(".wa-page-panel") !== null,
     };
   });
   expect(focus).toEqual({ enteredShadowRoot: true, enteredVisiblePanel: true });
 });
 
-test("R2 disabled send: the in-page send button follows the empty draft state", async ({
+test("in-page send is disabled for an empty draft and enabled only for a nonempty draft", async ({
   extension,
   providerServer,
 }) => {

@@ -21,7 +21,10 @@ describe("presentError", () => {
       "The model produced no output within 180 seconds",
       "The model stream made no progress for 180 seconds",
     ]) {
-      expect(presentError(message).summary).toBe("请求超时");
+      expect(presentError(message)).toMatchObject({
+        summary: "请求超时",
+        hint: "网络较慢或模型响应过久，可手动重试。",
+      });
     }
   });
 
