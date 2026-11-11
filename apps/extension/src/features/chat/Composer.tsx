@@ -429,7 +429,7 @@ function ComposerSession({
 
   return (
     <form
-      className="wa-composer"
+      className={`wa-composer${active ? " is-active" : ""}`}
       data-task-state={taskState}
       data-locked={stop.open || undefined}
       onSubmit={handleSubmit}
@@ -542,6 +542,14 @@ function ComposerSession({
               <span className="wa-r9-tool-label">深度调研</span>
             </button>
           </fieldset>
+          <div className={`wa-composer-permission${active ? " is-running" : ""}`}>
+            <ConversationPermission
+              {...activePermission}
+              disabled={activePermission.disabled || active || activityPhase === "compacting"}
+              onSaving={setPermissionSaving}
+            />
+          </div>
+          <div className="wa-composer-toolbar-spacer" aria-hidden="true" />
           {active && variant !== "sidepanel" && !autoSteering ? (
             <div
               className="wa-send-mode"
@@ -586,14 +594,6 @@ function ComposerSession({
               ))}
             </div>
           ) : null}
-          <div className={`wa-composer-permission${active ? " is-running" : ""}`}>
-            <ConversationPermission
-              {...activePermission}
-              disabled={activePermission.disabled || active || activityPhase === "compacting"}
-              onSaving={setPermissionSaving}
-            />
-          </div>
-          <div className="wa-composer-toolbar-spacer" aria-hidden="true" />
           {variant === "sidepanel" && (showSendModeSegment || reserveSidepanelModeSegment) ? (
             <div
               className={`wa-r11-queue-mode${reserveSidepanelModeSegment ? " is-reserved" : ""}`}
