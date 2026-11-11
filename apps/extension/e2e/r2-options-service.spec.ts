@@ -82,7 +82,6 @@ test("Options Server Token shares the control column and keeps accessible action
       const eye = page.getByRole("button", { name: "显示 Server Token", exact: true });
       const clear = page.getByRole("button", { name: "清除 Server Token", exact: true });
       const status = page.locator(".wa-service-status");
-      const saveStatus = page.locator(".wa-settings-header > .wa-save-footer");
       const saveCopy = page.locator(".wa-save-copy");
 
       await expect(token).toBeVisible();
@@ -210,7 +209,10 @@ test("shows accurate short save states and captures all local service status sta
   await advanced.check();
   expect(await saveStatus.ariaSnapshot()).toBe("- status: 所有更改已保存");
   await expect(saveStatus.locator(".wa-save-copy-short")).toHaveText("已保存");
-  await expect(saveStatus.locator(".wa-save-copy-short")).toHaveAttribute("title", "所有更改已保存");
+  await expect(saveStatus.locator(".wa-save-copy-short")).toHaveAttribute(
+    "title",
+    "所有更改已保存",
+  );
 
   await serviceCategory.click();
   await expect(serviceStatus).toHaveText("未配置");
@@ -277,8 +279,6 @@ test("keeps editing and invalid save states on one narrow header row", async ({
   const page = await extension.openExtensionPage("options.html");
   await extension.page.bringToFront();
   const navigation = page.getByRole("navigation", { name: "设置分类" });
-  const saveStatus = page.locator(".wa-settings-header > .wa-save-footer");
-
   for (const width of [320, 360, 400] as const) {
     await page.setViewportSize({ width, height: 900 });
     await page.reload();
