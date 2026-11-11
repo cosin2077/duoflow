@@ -206,9 +206,13 @@ test("page shell remains in the viewport under transformed body and direct-child
       if (researchGeometry.labelWidth > 0 && researchGeometry.labelHeight > 0) {
         expect(researchGeometry.labelWidth).toBeGreaterThan(researchGeometry.labelHeight);
         expect(researchGeometry.labelHeight).toBeLessThanOrEqual(researchGeometry.lineHeight + 1);
-        expect(Math.abs(researchGeometry.iconTop - researchGeometry.labelTop)).toBeLessThanOrEqual(4);
+        expect(Math.abs(researchGeometry.iconTop - researchGeometry.labelTop)).toBeLessThanOrEqual(
+          4,
+        );
       } else {
-        expect(await researchButton.boundingBox().then((box) => box?.height ?? 999)).toBeLessThanOrEqual(32);
+        expect(
+          await researchButton.boundingBox().then((box) => box?.height ?? 999),
+        ).toBeLessThanOrEqual(32);
       }
 
       const toolbarRows = await page.locator(".wa-composer-toolbar").evaluate((toolbar) => {
@@ -216,7 +220,9 @@ test("page shell remains in the viewport under transformed body and direct-child
           const rect = child.getBoundingClientRect();
           return rect.width > 0 && rect.height > 0;
         });
-        return new Set(visibleChildren.map((child) => Math.round(child.getBoundingClientRect().top))).size;
+        return new Set(
+          visibleChildren.map((child) => Math.round(child.getBoundingClientRect().top)),
+        ).size;
       });
       expect(toolbarRows).toBe(1);
       const panelBox = await panel.boundingBox();
