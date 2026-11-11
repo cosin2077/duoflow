@@ -1,0 +1,238 @@
+import { mkdir } from "node:fs/promises";
+import { resolve } from "node:path";
+import { expect, test } from "./fixtures/extension";
+import { isolateSidepanelEditorPort } from "./fixtures/sidepanel-editor";
+
+const screenshotDirectory = "/root/worktrees/t98-shots/r2-running-toolbar";
+const themes = ["light", "dark"] as const;
+const pageWidths = [320, 360, 400] as const;
+const idleWidths = [320, 360, 400, 480, 800] as const;
+
+async function finishFiniteAnimations(page: import("@playwright/test").Page) {
+  await page.evaluate(async () => {
+    await document.fonts.ready;
+    const finite = document.getAnimations().filter((animation) => {
+      const timing = animation.effect?.getComputedTiming();
+      return animation.playState === "running" && timing?.iterations !== Infinity;
+    });
+    await Promise.all(finite.map((animation) => animation.finished.catch(() => undefined)));
+  });
+}
+
+async function capture(
+  page: import("@playwright/test").Page,
+  state: string,
+  theme: string,
+  width: number,
+) {
+  await page.mouse.move(1, 1);
+  await finishFiniteAnimations(page);
+  await page.screenshot({ path: resolve(screenshotDirectory, `${state}-${theme}-${width}.png`) });
+}
+
+async function toolbarGeometry(composer: import("@playwright/test").Locator, sidepanel = false) {
+  return composer.evaluate((root, isSidepanel) => {
+    const card = root.querySelector<HTMLElement>(".wa-composer-card");
+    const toolbar = root.querySelector<HTMLElement>(".wa-composer-toolbar");
+    const hint = root.querySelector<HTMLElement>(".wa-composer-hint");
+    if (!card || !toolbar || !hint) throw new Error("Composer card, toolbar or hint missing");
+    const definitions = [
+      ["attachment", ".wa-attach-button"],
+      ["research", ".wa-deep-research-toggle"],
+      ["permission", ".wa-permission-control .wa-more-button"],
+      ["stop", ".wa-composer-stop"],
+      ["send", ".wa-send-button"],
+      ["mode", isSidepanel ? ".wa-r11-queue-mode button" : ".wa-send-mode button"],
+    ] as const;
+    const rect = (element: Element) => {
+      const { x, y, width, height, top, right, bottom, left } = element.getBoundingClientRect();
+      return { x, y, width, height, top, right, bottom, left };
+    };
+    const visible = (element: Element) => {
+      const style = getComputedStyle(element);
+      return style.display !== "none" && style.visibility !== "hidden" && element.getClientRects().length > 0;
+    };
+    const controls = definitions.flatMap(([name, selector]) =>
+      Array.from(root.querySelectorAll(selector))
+        .filter(visible)
+        .map((element) => ({ name, rect: rect(element) })),
+    );
+    const overflow = Array.from(toolbar.querySelectorAll<HTMLElement>("*"))
+      .filter(visible)
+      .filter((element) => element.scrollWidth > element.clientWidth + 1)
+      .map((element) => element.className || element.tagName);
+    const wrappedLabels = Array.from(
+      toolbar.querySelectorAll<HTMLElement>(".wa-r9-tool-label, .wa-r9-permission-label"),
+    )
+      .filter(visible)
+      .filter((element) => {
+        const lineHeight = Number.parseFloat(getComputedStyle(element).lineHeight);
+        return element.getBoundingClientRect().height > lineHeight + 1;
+      })
+      .map((element) => element.className);
+    const selected = root.querySelector<HTMLElement>(
+      isSidepanel
+        ? ".wa-r11-queue-mode button[aria-checked='true']"
+        : ".wa-send-mode button[aria-checked='true']",
+    );
+    const selectedPill = selected?.querySelector<HTMLElement>(".wa-send-mode-visual");
+    const send = root.querySelector<HTMLButtonElement>(".wa-send-button");
+    const stop = root.querySelector<HTMLButtonElement>(".wa-composer-stop");
+    return {
+      card: rect(card),
+      toolbar: rect(toolbar),
+      hint: rect(hint),
+      controls,
+      overflow,
+      wrappedLabels,
+      selectedPill: selectedPill ? rect(selectedPill) : null,
+      selectedTarget: selected ? rect(selected) : null,
+      send: send ? { visible: visible(send), disabled: send.disabled } : null,
+      stop: stop ? { visible: visible(stop), disabled: stop.disabled } : null,
+    };
+  }, sidepanel);
+}
+
+function assertToolbarGeometry(geometry: Awaited<ReturnType<typeof toolbarGeometry>>) {
+  expect(geometry.controls.length).toBeGreaterThan(0);
+  for (const control of geometry.controls) {
+    expect(control.rect.width, `${control.name} target width`).toBeGreaterThanOrEqual(44);
+    expect(control.rect.height, `${control.name} target height`).toBeGreaterThanOrEqual(44);
+    expect(control.rect.left).toBeGreaterThanOrEqual(geometry.card.left - 1);
+    expect(control.rect.top).toBeGreaterThanOrEqual(geometry.card.top - 1);
+    expect(control.rect.right).toBeLessThanOrEqual(geometry.card.right + 1);
+    expect(control.rect.bottom).toBeLessThanOrEqual(geometry.card.bottom + 1);
+  }
+  const centers = geometry.controls.map(({ rect }) => rect.top + rect.height / 2);
+  expect(Math.max(...centers) - Math.min(...centers)).toBeLessThanOrEqual(1);
+  for (let first = 0; first < geometry.controls.length; first += 1) {
+    for (let second = first + 1; second < geometry.controls.length; second += 1) {
+      const a = geometry.controls[first]!.rect;
+      const b = geometry.controls[second]!.rect;
+      expect(a.right <= b.left + 1 || b.right <= a.left + 1).toBe(true);
+    }
+  }
+  expect(geometry.overflow).toEqual([]);
+  expect(geometry.wrappedLabels).toEqual([]);
+  if (geometry.selectedPill && geometry.selectedTarget) {
+    expect(geometry.selectedPill.height).toBe(30);
+    expect(geometry.selectedPill.left).toBeGreaterThanOrEqual(geometry.selectedTarget.left);
+    expect(geometry.selectedPill.right).toBeLessThanOrEqual(geometry.selectedTarget.right);
+    expect(geometry.selectedPill.top).toBeGreaterThanOrEqual(geometry.selectedTarget.top);
+    expect(geometry.selectedPill.bottom).toBeLessThanOrEqual(geometry.selectedTarget.bottom);
+  }
+  const verticalOverlap = geometry.toolbar.bottom > geometry.hint.top && geometry.toolbar.top < geometry.hint.bottom;
+  expect(verticalOverlap).toBe(false);
+}
+
+test("in-page running toolbar stays aligned at narrow widths and idle geometry is unchanged", async ({
+  extension,
+  providerServer,
+}) => {
+  test.setTimeout(240_000);
+  await mkdir(screenshotDirectory, { recursive: true });
+  await extension.configureProvider(providerServer.primaryUrl);
+  providerServer.agentResponder = () => ({ hold: true, progress: "R2 running toolbar" });
+  const page = extension.page;
+  await page.setViewportSize({ width: 320, height: 820 });
+  await page.getByRole("button", { name: "打开 Web Assist" }).click();
+  const panel = page.locator(".wa-page-panel");
+  const composer = panel.locator(".wa-composer");
+  const idle = new Map<string, Awaited<ReturnType<typeof toolbarGeometry>>>();
+
+  for (const width of idleWidths) {
+    for (const theme of themes) {
+      await page.setViewportSize({ width, height: 820 });
+      await page.emulateMedia({ colorScheme: theme });
+      await expect(composer).not.toHaveClass(/\bis-active\b/u);
+      const geometry = await toolbarGeometry(composer);
+      idle.set(`${theme}-${width}`, geometry);
+      await capture(page, "page-idle", theme, width);
+    }
+  }
+
+  await page.setViewportSize({ width: 320, height: 820 });
+  await composer.locator("textarea").fill("R2RT_HOLD");
+  await composer.getByRole("button", { name: "发送指令" }).click();
+  await expect(page.getByText("R2 running toolbar", { exact: true })).toBeVisible();
+  for (const width of pageWidths) {
+    for (const theme of themes) {
+      await page.setViewportSize({ width, height: 820 });
+      await page.emulateMedia({ colorScheme: theme });
+      await expect(composer).toHaveClass(/\bis-active\b/u);
+      assertToolbarGeometry(await toolbarGeometry(composer));
+      await capture(page, "page-running", theme, width);
+    }
+  }
+
+  await composer.locator("textarea").fill("排队验证消息");
+  await composer.locator("textarea").press("Enter");
+  await expect(page.getByRole("region", { name: "排队中的指令" }).getByRole("listitem")).toHaveCount(1);
+  for (const width of pageWidths) {
+    for (const theme of themes) {
+      await page.setViewportSize({ width, height: 820 });
+      await page.emulateMedia({ colorScheme: theme });
+      assertToolbarGeometry(await toolbarGeometry(composer));
+      await capture(page, "page-running-queued", theme, width);
+      await composer.getByRole("button", { name: "停止任务", exact: true }).click();
+      const confirmation = page.getByRole("alertdialog", { name: "停止当前任务？" });
+      await expect(confirmation).toBeVisible();
+      const confirmBox = await confirmation.boundingBox();
+      const cardBox = await composer.locator(".wa-composer-card").boundingBox();
+      expect(confirmBox).not.toBeNull();
+      expect(cardBox).not.toBeNull();
+      expect((confirmBox?.y ?? 0) + (confirmBox?.height ?? 0)).toBeLessThanOrEqual(cardBox?.y ?? 0);
+      await capture(page, "page-stop-confirm", theme, width);
+      await confirmation.getByRole("button", { name: "继续运行", exact: true }).click();
+    }
+  }
+  await composer.getByRole("button", { name: "停止任务", exact: true }).click();
+  await page.getByRole("alertdialog", { name: "停止当前任务？" }).getByRole("button", { name: "确认停止", exact: true }).click();
+  await expect.poll(() => extension.runStatuses()).toContain("aborted");
+
+  for (const width of idleWidths) {
+    for (const theme of themes) {
+      await page.setViewportSize({ width, height: 820 });
+      await page.emulateMedia({ colorScheme: theme });
+      await expect(composer).not.toHaveClass(/\bis-active\b/u);
+      expect(await toolbarGeometry(composer)).toEqual(idle.get(`${theme}-${width}`));
+    }
+  }
+});
+
+test("side-panel running toolbar keeps send on the composer row with empty and non-empty drafts", async ({
+  extension,
+  providerServer,
+}) => {
+  test.setTimeout(180_000);
+  await mkdir(screenshotDirectory, { recursive: true });
+  await extension.configureProvider(providerServer.primaryUrl);
+  providerServer.agentResponder = () => ({ hold: true, progress: "R2 sidepanel running toolbar" });
+  await isolateSidepanelEditorPort(extension.page);
+  const panel = await extension.openExtensionPage("sidepanel.html");
+  const composer = panel.locator(".wa-composer");
+  const input = composer.locator("textarea");
+  await input.fill("R2RT_SIDEPANEL_HOLD");
+  await input.press("Enter");
+  await expect(panel.getByText("R2 sidepanel running toolbar", { exact: true })).toBeVisible();
+
+  for (const width of pageWidths) {
+    for (const theme of themes) {
+      await panel.setViewportSize({ width, height: 820 });
+      await panel.emulateMedia({ colorScheme: theme });
+      await input.fill("");
+      const geometry = await toolbarGeometry(composer, true);
+      assertToolbarGeometry(geometry);
+      expect(geometry.stop).toMatchObject({ visible: true, disabled: false });
+      if (geometry.send?.visible) expect(geometry.send.disabled).toBe(true);
+      await capture(panel, "sidepanel-running-empty", theme, width);
+
+      await input.fill("侧栏队列消息");
+      const draftGeometry = await toolbarGeometry(composer, true);
+      assertToolbarGeometry(draftGeometry);
+      expect(draftGeometry.stop).toMatchObject({ visible: true, disabled: false });
+      expect(draftGeometry.send).toMatchObject({ visible: true, disabled: false });
+      await capture(panel, "sidepanel-running-draft", theme, width);
+    }
+  }
+});

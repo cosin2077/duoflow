@@ -802,6 +802,11 @@
 }
 .wa-page-root .wa-composer-actions { gap: calc(var(--wa-xs) / 2); }
 .wa-page-root .wa-composer-toolbar { column-gap: calc(var(--wa-xs) / 2); }
+.wa-page-root .wa-composer:not(.is-active) .wa-composer-card .wa-attach-button {
+  width: 32px;
+  min-width: 32px;
+  max-width: 32px;
+}
 .wa-page-root .wa-composer-card .wa-attach-button,
 .wa-page-root .wa-composer-card .wa-deep-research-toggle {
   width: var(--wa-size-tool);
@@ -886,9 +891,31 @@
   height: 44px;
   padding: 0;
   justify-content: center;
+  background: transparent;
+  box-shadow: none;
+}
+.wa-page-root .wa-composer.is-active .wa-send-mode-visual {
+  box-sizing: border-box;
+  display: inline-flex;
+  min-width: 30px;
+  height: 30px;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  padding-inline: 4px;
+  border-radius: var(--wa-radius-sm);
+  white-space: nowrap;
+}
+.wa-page-root .wa-composer.is-active .wa-send-mode button[aria-checked="true"] .wa-send-mode-visual {
+  background: var(--wa-surface);
+  box-shadow: var(--wa-seg-shadow);
+}
+.wa-page-root .wa-composer.is-active .wa-send-mode .is-steer[aria-checked="true"] .wa-send-mode-visual {
+  color: var(--wa-accent);
 }
 @media (max-width: 400px) {
   .wa-page-root .wa-composer.is-active .wa-send-mode svg { display: none; }
+  .wa-page-root .wa-composer.is-active .wa-send-mode-visual { padding-inline: 0; }
 }
 @container running-toolbar (min-width: 328px) {
   .wa-page-root .wa-composer.is-active .wa-composer-toolbar:not(:has(.wa-send-button)) .wa-r9-permission-label {
