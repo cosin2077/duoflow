@@ -1,6 +1,6 @@
 # R2 coverage gaps — executable preparation
 
-Prepared against `b649edd926388551f3f07459c1b777122a1e6a91` in `/root/worktrees/integrate-r2-options`. No browser was used and the prepared spec was not run. The only new files are this note and `apps/extension/e2e/r2-coverage-gaps.tmp.spec.ts`; both are untracked.
+Prepared from HEAD `b594f43` in `/root/worktrees/r2-coverage-wip`. Initial verification evidence came from `b649edd`. This phase attributes and updates the untracked e2e spec; the real provider timeout scenario is intentionally long and is for Phase D. No browser was used in Phase C.
 
 ## (a) Timeout and retry
 
@@ -10,21 +10,24 @@ Prepared against `b649edd926388551f3f07459c1b777122a1e6a91` in `/root/worktrees/
 - `apps/extension/e2e/provider-stream-lifecycle.spec.ts:314-345`, test `settles and cancels an unfinished capped HTTP error without replaying or leaking headers`: exercises a real local provider HTTP error; asserts the run fails, the stream closes, request count stays one, no buffered `page_snapshot` is dispatched, and the fixture header secret is absent from stored messages. It intentionally does not retry.
 - `apps/extension/src/features/chat/ChatShell.test.tsx:1283-1306`, test `offers retry, edit-resend, settings and details on the latest failure only`: verifies the latest failure exposes details/settings/retry/edit-resend and that retry invokes `onEdit` with the failed user's message. It is a component test, not a provider-backed browser flow.
 - `apps/extension/e2e/r6-ui.spec.ts:243-324`, test `R6 compression persists summary metadata, shows progress/success and warns on short history`: drives a real local summary failure, clicks its `重试` button, then asserts successful compaction. This covers retry for compaction, not retrying a failed provider turn.
+- Actual retry semantics: `apps/extension/src/features/chat/MessageList.tsx:769-785` wires an error's `重试` button to `onEdit(lastUserMessage, lastUserMessage.content)`. `apps/extension/src/app/PageAgentApp.tsx:5078-5085` implements that callback with `browserAgentSource.restart(..., { action: "edit", prompt: content })`. This is an immediate resend from history; it does not restore text into the composer. The initial assertion expecting the draft was wrong, not a product defect.
 - Fixture support: `apps/extension/e2e/fixtures/provider-server.ts:154-162,1269-1293` allows deterministic `agentResponder` outcomes (`error`, `content`, tool call, or `hold`); `hold` writes optional progress and leaves the response open until the client closes it. `apps/extension/e2e/fixtures/extension.ts:319-335` configures a local provider.
 
 ### Still unproven
 
-The in-page UI path from a failed provider turn to its retry action and successful manual resend is not covered end-to-end. The existing provider fixture has no short configurable transport-timeout knob: `hold` stays open until cancellation. The proposed spec pairs the existing deterministic callable timeout with a provider failure/retry flow; it does **not** claim to prove a timed-out provider HTTP request.
+The in-page UI path from a failed provider turn through immediate retry and successful second response was not covered end-to-end. The existing provider fixture has no short configurable transport-timeout knob: `hold` stays open until cancellation. The updated spec uses its real held HTTP stream with the production stream-idle deadline; that verification takes about 180 seconds and is reserved for Phase D.
 
 ### Prepared minimal test
 
-`r2-coverage-gaps.tmp.spec.ts` has two tests: `R2 timeout: cooperative callable times out without a late page write` reuses the current 300ms callable pattern and adds the visible completed follow-up; `R2 retry: provider failure retry restores the prompt and a manual resend succeeds` uses `agentResponder` to fail once, asserts retry restores the draft without sending, then manually resends and checks exactly two provider requests and completion.
+`r2-coverage-gaps.tmp.spec.ts` separates the existing callable timeout from the new HTTP stream timeout. The HTTP timeout case uses the existing `providerServer.agentResponder` `hold` response: its route sends HTTP 200, writes a partial SSE text event, and leaves the body open (`apps/extension/e2e/fixtures/provider-server.ts:1116-1121,1273-1286`). The production Agent's default stream-idle deadline is 180s (`packages/agent-core/src/agent/run-agent.ts:440-460`); timeout aborts the provider attempt (`:567-585`) and after partial output it does not retry (`:635-639`). The spec asserts visible timeout alert/retry action, failed run, one provider request, and server-observed response close. Source review found the generated `stream_idle` / `pre_output` / `response_start` messages were not matched by `presentError`, so they fell through to generic `请求失败`; the minimal classifier fix and three-message unit regression are included. No timeout duration is fabricated.
+
+The retry case now follows the source behavior: after clicking retry it expects the original composer to remain empty, the second provider request to occur automatically, and the successful answer/run completion to appear.
 
 Run only these tests:
 
 ```bash
 cd /root/worktrees/integrate-r2-options/apps/extension
-WEB_ASSIST_E2E_EXTENSION_PATH=.output/chrome-mv3-dev pnpm exec playwright test e2e/r2-coverage-gaps.tmp.spec.ts --grep "R2 timeout"
+WEB_ASSIST_E2E_EXTENSION_PATH=.output/chrome-mv3-dev pnpm exec playwright test e2e/r2-coverage-gaps.tmp.spec.ts --grep "R2 provider timeout"
 WEB_ASSIST_E2E_EXTENSION_PATH=.output/chrome-mv3-dev pnpm exec playwright test e2e/r2-coverage-gaps.tmp.spec.ts --grep "R2 retry"
 ```
 
@@ -40,7 +43,7 @@ WEB_ASSIST_E2E_EXTENSION_PATH=.output/chrome-mv3-dev pnpm exec playwright test e
 
 ### Still unproven
 
-No current e2e starts a real held in-page run and confirms that the side-panel Tasks view receives and displays that same run as active, with its running status.
+`waiting_model` is a legal active status, not a product failure: it is in `packages/contracts/src/runs.ts:66-77`, in the side-panel `RUNNING_STATUSES` set and filter at `apps/extension/src/app/SidePanelApp.tsx:56,251-259`, and maps to `运行中` in `apps/extension/src/features/runs/RunList.tsx:6-16`. The initial test stopped before opening the task view because its assertion only accepted the literal `running`. The updated spec accepts the observed `waiting_model` phase, then still navigates to the real task page and asserts the active run row/status.
 
 ### Prepared minimal test
 
@@ -61,11 +64,11 @@ WEB_ASSIST_E2E_EXTENSION_PATH=.output/chrome-mv3-dev pnpm exec playwright test e
 
 ### Still unproven
 
-There is no test that starts with focus on a normal document control outside `[data-web-assist-root]`, presses Tab through the page order, and proves focus enters the page Agent's shadow root.
+The first browser probe did not enter the panel within 12 Tab presses. Source attributes the reachability defect to placement: `apps/extension/entrypoints/content.content/index.ts:71-75` mounted the WXT shadow host as the last child of `<html>` (`anchor: "html"`), outside the page body's sequential focus order. `mount-page-shell.tsx:15-18` marks the WXT host and mounts React but sets no tabindex. WXT's `createIsolatedElement` creates a plain `div` host and open root without `tabindex` or `delegatesFocus` (`node_modules/.pnpm/@webext-core+isolated-element@3.0.0/node_modules/@webext-core/isolated-element/dist/index.mjs:50-62`); WXT's default append places it under the selected anchor (`node_modules/.pnpm/wxt@0.21.4_esbuild@0.28.2_rollup@4.62.4_typescript@7.0.2_vite@7.3.7_@types+node@26.4.0_jiti@2.7.0_tsx@4.23.13_yaml@2.9.1_goz3iw2rjdhu3hqientc5ox5ya/node_modules/wxt/dist/utils/content-script-ui/shared.mjs:27-41`). This is a page-panel keyboard access defect, not an invalid expectation. The minimal fix anchors to `body` and makes the shell watchdog reattach only into `body`; the sequential Tab assertion is updated to check the known order from the fixture input through its iframe to a focused control inside `.wa-page-panel`.
 
 ### Prepared minimal test
 
-The `R2 keyboard` case focuses the fixture's `E2E input`, presses Tab at most 12 times, and checks `host.shadowRoot.activeElement` after each keypress. It asserts that keyboard navigation reaches a real shadow-root control.
+The `R2 keyboard` case focuses the fixture's `E2E input`, verifies the next Tab reaches the fixture iframe, then verifies the following Tab reaches a focusable control inside the visible `.wa-page-panel` shadow root. The implementation anchors the WXT host under body, makes watchdog reattachment body-only, and adds a unit test for anchor/reattach order; the real Tab behavior remains for Phase D.
 
 ```bash
 cd /root/worktrees/integrate-r2-options/apps/extension
@@ -99,4 +102,18 @@ cd /root/worktrees/integrate-r2-options/apps/extension
 WEB_ASSIST_E2E_EXTENSION_PATH=.output/chrome-mv3-dev pnpm exec playwright test e2e/r2-coverage-gaps.tmp.spec.ts
 ```
 
-The spec is prepared only; none of these commands were executed in this phase.
+## Phase D verification commands
+
+The provider stream-idle timeout is the production 180-second default and this case sets a 240-second test timeout. Run sequentially with the single worker, preserving traces and screenshots outside the worktree:
+
+```bash
+cd /root/worktrees/r2-coverage-wip
+pnpm install --frozen-lockfile
+pnpm typecheck
+cd apps/extension
+pnpm exec vitest run src/content/page-shell-anchor.test.ts
+pnpm exec wxt build --mode development
+WEB_ASSIST_E2E_EXTENSION_PATH=.output/chrome-mv3-dev pnpm exec playwright test e2e/r2-coverage-gaps.tmp.spec.ts --workers=1 --output=/root/worktrees/t98-shots/t112-D/test-results
+```
+
+The five e2e tests are not run during Phase C; the provider HTTP timeout test lasts until the real 180-second stream-idle deadline.

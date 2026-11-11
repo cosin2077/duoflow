@@ -15,6 +15,16 @@ describe("presentError", () => {
     expect(presentError("weird thing happened").summary).toBe("请求失败");
   });
 
+  it("summarizes the provider stream timeout messages emitted by run-agent", () => {
+    for (const message of [
+      "The provider returned no valid stream event within 180 seconds",
+      "The model produced no output within 180 seconds",
+      "The model stream made no progress for 180 seconds",
+    ]) {
+      expect(presentError(message).summary).toBe("请求超时");
+    }
+  });
+
   it.each([
     "The sender document is not registered",
     "STALE_TARGET: page changed",

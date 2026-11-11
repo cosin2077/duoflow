@@ -80,7 +80,7 @@ const RULES: Array<{ test: RegExp; summary: string; hint?: string; settings?: bo
     hint: "可能是网关或模型兼容问题，可重试或更换模型。",
   },
   {
-    test: /timed? ?out|超时|deadline/iu,
+    test: /timed? ?out|超时|deadline|no valid stream event within|no output within|stream made no progress for/iu,
     summary: "请求超时",
     hint: "网络较慢或模型响应过久，可重试。",
   },
