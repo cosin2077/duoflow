@@ -1,12 +1,21 @@
-import { mkdir } from "node:fs/promises";
+import { mkdir, readFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { expect, test } from "./fixtures/extension";
 import { isolateSidepanelEditorPort } from "./fixtures/sidepanel-editor";
+import {
+  baselineSourceCommit,
+  measureIdleToolbar,
+  recordIdleToolbarBaseline,
+  type IdleToolbarBaseline,
+} from "./helpers/r2-toolbar-baseline";
 
 const screenshotDirectory = "/root/worktrees/t98-shots/r2-running-toolbar";
 const themes = ["light", "dark"] as const;
 const pageWidths = [320, 360, 400] as const;
 const idleWidths = [320, 360, 400, 480, 800] as const;
+const baselinePath = resolve(
+  "apps/extension/e2e/fixtures/r2-running-toolbar-baseline-8c89e1a.json",
+);
 
 async function finishFiniteAnimations(page: import("@playwright/test").Page) {
   await page.evaluate(async () => {
@@ -139,14 +148,21 @@ test("in-page running toolbar stays aligned at narrow widths and idle geometry i
   const panel = page.locator(".wa-page-panel");
   const composer = panel.locator(".wa-composer");
   const idle = new Map<string, Awaited<ReturnType<typeof toolbarGeometry>>>();
+  const baseline = JSON.parse(await readFile(baselinePath, "utf8")) as IdleToolbarBaseline;
+  expect(baseline.sourceCommit).toBe(baselineSourceCommit);
+  expect(baseline.status).toBe("recorded");
 
   for (const width of idleWidths) {
     for (const theme of themes) {
       await page.setViewportSize({ width, height: 820 });
       await page.emulateMedia({ colorScheme: theme });
       await expect(composer).not.toHaveClass(/\bis-active\b/u);
+      const key = `${theme}-${width}` as const;
+      const expected = baseline.measurements[key];
+      expect(expected, `8c89e1a baseline missing ${key}`).toBeDefined();
+      expect(await measureIdleToolbar(page, composer)).toEqual(expected);
       const geometry = await toolbarGeometry(composer);
-      idle.set(`${theme}-${width}`, geometry);
+      idle.set(key, geometry);
       await capture(page, "page-idle", theme, width);
     }
   }
@@ -198,6 +214,21 @@ test("in-page running toolbar stays aligned at narrow widths and idle geometry i
       expect(await toolbarGeometry(composer)).toEqual(idle.get(`${theme}-${width}`));
     }
   }
+});
+
+test("record 8c89e1a idle toolbar baseline (explicit opt-in only)", async ({ extension }) => {
+  test.skip(
+    process.env.R2_RECORD_IDLE_BASELINE !== "1",
+    "Use only with the 8c89e1a extension build at BROWSER GO",
+  );
+  if (process.env.R2_IDLE_BASELINE_SOURCE_COMMIT !== baselineSourceCommit) {
+    throw new Error(`Refusing to record without source commit ${baselineSourceCommit}`);
+  }
+  await extension.page.setViewportSize({ width: 320, height: 820 });
+  await extension.page.getByRole("button", { name: "打开 Web Assist" }).click();
+  const composer = extension.page.locator(".wa-page-panel .wa-composer");
+  await expect(composer).toBeVisible();
+  await recordIdleToolbarBaseline(extension.page, composer, baselinePath);
 });
 
 test("side-panel running toolbar keeps send on the composer row with empty and non-empty drafts", async ({

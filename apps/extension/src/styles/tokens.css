@@ -1629,17 +1629,19 @@
   border-radius: var(--wa-radius-md);
 }
 
-.wa-root:not(.wa-page-root) .wa-composer-card .wa-attach-button {
+.wa-root .wa-composer-card .wa-attach-button {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 32px !important;
-  min-width: 32px !important;
-  max-width: 32px !important;
   border: 1px solid transparent !important;
   background: transparent;
   color: var(--wa-ink-soft);
   cursor: pointer;
+}
+.wa-root:not(.wa-page-root) .wa-composer-card .wa-attach-button {
+  width: 32px !important;
+  min-width: 32px !important;
+  max-width: 32px !important;
 }
 .wa-root .wa-composer-card .wa-attach-button:hover {
   background: var(--wa-paper-muted);
@@ -1651,10 +1653,7 @@
   height: 18px !important;
 }
 
-.wa-root:not(.wa-page-root) .wa-composer-card .wa-permission-control .wa-more-button {
-  width: 32px !important;
-  min-width: 32px !important;
-  max-width: 32px !important;
+.wa-root .wa-composer-card .wa-permission-control .wa-more-button {
   padding: 0;
   display: inline-flex;
   align-items: center;
@@ -1662,6 +1661,11 @@
   border: 1px solid transparent;
   background: transparent;
   color: var(--wa-ink-soft);
+}
+.wa-root:not(.wa-page-root) .wa-composer-card .wa-permission-control .wa-more-button {
+  width: 32px !important;
+  min-width: 32px !important;
+  max-width: 32px !important;
 }
 .wa-root .wa-composer-card .wa-permission-control .wa-more-button:hover {
   background: var(--wa-paper-muted);
