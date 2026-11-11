@@ -1266,7 +1266,9 @@ describe("SettingsView", () => {
 
     await waitFor(() => expect(source.saveServices).toHaveBeenCalled());
     expect(
-      await screen.findByText("storage unavailable", { selector: 'strong[role="alert"]' }),
+      await screen.findByText("storage unavailable", {
+        selector: '.wa-save-error-detail[role="alert"]',
+      }),
     ).toBeVisible();
     expect(await screen.findByText("全局配置保存失败，请重试")).toBeVisible();
     expect(serverSource.health).not.toHaveBeenCalled();
@@ -2009,6 +2011,62 @@ describe("SettingsView", () => {
     await waitFor(() => expect(toggle).not.toBeChecked());
     expect(screen.getByLabelText("Context 窗口")).not.toBeVisible();
     expect(await screen.findByText("全局配置保存失败，请重试")).toBeVisible();
+  });
+
+  it("maps active and completed saves to concise labels without replacing live content", async () => {
+    const initial = snapshot();
+    const source = sourceFor(initial);
+    let resolveWrite!: (saved: SettingsSnapshot) => void;
+    const pendingWrite = new Promise<SettingsSnapshot>((resolve) => {
+      resolveWrite = resolve;
+    });
+    vi.mocked(source.saveAgent).mockReturnValue(pendingWrite);
+    const user = userEvent.setup();
+    render(<OptionsApp settingsSource={source} />);
+
+    await user.click(await screen.findByRole("checkbox", { name: "显示高级选项" }));
+    const status = document.querySelector<HTMLElement>(".wa-save-footer");
+    expect(status).not.toBeNull();
+    await waitFor(() =>
+      expect(status?.querySelector(".wa-save-copy-short")).toHaveTextContent("保存中"),
+    );
+    expect(status?.querySelector(".wa-save-copy-short")).toHaveAttribute("aria-hidden", "true");
+    expect(status?.querySelector(".wa-save-copy-full")).toHaveTextContent("正在保存更改");
+
+    await act(async () => {
+      resolveWrite(snapshot({ agent: { ...initial.agent, showAdvancedSettings: true } }));
+      await pendingWrite;
+    });
+    await waitFor(() =>
+      expect(status?.querySelector(".wa-save-copy-short")).toHaveTextContent("已保存"),
+    );
+    expect(status?.querySelector(".wa-save-copy-full")).toHaveTextContent("所有更改已保存");
+  });
+
+  it("keeps the full failure sentence in the save live region and exposes the error detail", async () => {
+    const initial = snapshot();
+    const source = sourceFor(initial);
+    vi.mocked(source.saveAgent).mockRejectedValueOnce(new Error("synthetic storage write failure"));
+    const user = userEvent.setup();
+    render(<OptionsApp settingsSource={source} />);
+
+    await user.click(await screen.findByRole("checkbox", { name: "显示高级选项" }));
+    await waitFor(() => expect(document.querySelector(".wa-save-footer")).toHaveClass("is-error"));
+
+    const status = document.querySelector<HTMLElement>(".wa-save-footer");
+    expect(status).not.toBeNull();
+    expect(status).toHaveAttribute("role", "status");
+    expect(status).toHaveAttribute("aria-live", "polite");
+    expect(status).toHaveAttribute("aria-atomic", "true");
+    expect(status).not.toHaveAttribute("aria-label");
+    expect(status?.querySelector(".wa-save-copy-short")).toHaveAttribute("title", "部分更改未保存");
+    expect(status?.querySelector(".wa-save-copy-full")).toHaveTextContent("部分更改未保存");
+    expect(status?.querySelector(".wa-save-copy-full")).not.toHaveAttribute("aria-hidden");
+    expect(status?.querySelector(".wa-save-copy-short")).toHaveTextContent("保存失败");
+    expect(status?.querySelector(".wa-save-copy-short")).toHaveAttribute("aria-hidden", "true");
+    const detail = document.querySelector<HTMLElement>(".wa-save-error-detail[role=alert]");
+    expect(detail).toBeVisible();
+    expect(detail).toHaveTextContent("synthetic storage write failure");
   });
 
   it("keeps service configuration expanded like the reference settings layout", async () => {
