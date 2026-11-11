@@ -145,7 +145,7 @@ function ComposerSession({
   }, [running]);
   const locked = stopping || taskState === "approval" || stop.open || compacting;
   const active = running || autoSteering || stopping || taskState === "approval";
-  // Keep sidepanel run controls in stable slots while the user types.
+  // Sidepanel run controls stay stable while the user types; an empty send has no action.
   const showSendModeSegment = active && !autoSteering && (variant !== "sidepanel" || !locked);
   const reserveSidepanelModeSegment = variant === "sidepanel" && active && !showSendModeSegment;
   const steerMode = autoSteering || (running && sendMode === "steer");
@@ -155,9 +155,8 @@ function ComposerSession({
     : "Ctrl+Enter 插话";
   const stopVisible =
     onStop !== undefined && (running || autoSteering || taskState === "approval" || stopping);
-  const sendButtonVisible =
-    !locked && (!active || hasText || autoSteering || variant === "sidepanel");
-  const reserveSidepanelSendButton = variant === "sidepanel" && active && !sendButtonVisible;
+  const sendButtonVisible = !locked && (!active || hasText || autoSteering);
+  const reserveSidepanelSendButton = variant === "sidepanel" && active && locked && !sendButtonVisible;
   // WA-023: an empty send does nothing, so it must not look actionable.
   const canSubmit = hasText || attachments.length > 0;
   // Only the text changes the required height; width changes are owned by the observer below.
@@ -393,6 +392,42 @@ function ComposerSession({
     event.preventDefault();
     submitLive();
   };
+  const stopButton = stopVisible ? (
+    <button
+      type="button"
+      className="wa-composer-stop"
+      aria-label="停止任务"
+      data-tip="停止任务"
+      disabled={stopping || disabled || stop.open}
+      onClick={stop.request}
+    >
+      {stopping ? (
+        <LoaderCircle strokeWidth={1.75} size={14} aria-hidden="true" />
+      ) : (
+        <span aria-hidden="true" />
+      )}
+    </button>
+  ) : null;
+  const sendButton = sendButtonVisible || reserveSidepanelSendButton ? (
+    <button
+      className={`wa-send-button${reserveSidepanelSendButton ? " is-reserved" : ""}`}
+      type="submit"
+      aria-label={sendLabel}
+      data-tip={sendLabel}
+      aria-hidden={reserveSidepanelSendButton || undefined}
+      tabIndex={reserveSidepanelSendButton ? -1 : undefined}
+      disabled={
+        reserveSidepanelSendButton ||
+        permissionSaving ||
+        disabled ||
+        pendingAttachments > 0 ||
+        !canSubmit ||
+        (active && attachments.length > 0)
+      }
+    >
+      {steerMode ? <Zap strokeWidth={1.6} size={16} aria-hidden="true" /> : <ArrowUpIcon />}
+    </button>
+  ) : null;
   const steerNow = () => {
     if (attachments.length > 0) {
       setAttachmentError("带附件的消息请等待当前运行结束");
@@ -632,42 +667,37 @@ function ComposerSession({
               ))}
             </div>
           ) : null}
-          {stopVisible ? (
+          {variant === "sidepanel" && showSendModeSegment ? (
             <button
               type="button"
-              className="wa-composer-stop"
-              aria-label="停止任务"
-              data-tip="停止任务"
-              disabled={stopping || disabled || stop.open}
-              onClick={stop.request}
-            >
-              {stopping ? (
-                <LoaderCircle strokeWidth={1.75} size={14} aria-hidden="true" />
-              ) : (
-                <span aria-hidden="true" />
-              )}
-            </button>
-          ) : null}
-          {sendButtonVisible || reserveSidepanelSendButton ? (
-            <button
-              className={`wa-send-button${reserveSidepanelSendButton ? " is-reserved" : ""}`}
-              type="submit"
-              aria-label={sendLabel}
-              data-tip={sendLabel}
-              aria-hidden={reserveSidepanelSendButton || undefined}
-              tabIndex={reserveSidepanelSendButton ? -1 : undefined}
-              disabled={
-                reserveSidepanelSendButton ||
-                permissionSaving ||
-                disabled ||
-                pendingAttachments > 0 ||
-                !canSubmit ||
-                (active && attachments.length > 0)
+              className="wa-r11-queue-mode-compact"
+              aria-label="插话模式"
+              aria-pressed={sendMode === "steer"}
+              data-tip={
+                sendMode === "queue" ? "当前排队，切换到插话" : "当前插话，切换到排队"
               }
+              onClick={() => setSendMode((mode) => (mode === "queue" ? "steer" : "queue"))}
+              onKeyDown={(event) => {
+                if (!event.nativeEvent.isComposing && ["ArrowLeft", "ArrowRight"].includes(event.key)) {
+                  event.preventDefault();
+                  setSendMode(event.key === "ArrowRight" ? "steer" : "queue");
+                }
+              }}
             >
-              {steerMode ? <Zap strokeWidth={1.6} size={16} aria-hidden="true" /> : <ArrowUpIcon />}
+              {sendMode === "queue" ? "排队" : "插话"}
             </button>
           ) : null}
+          {variant === "sidepanel" ? (
+            <>
+              {sendButton}
+              {stopButton}
+            </>
+          ) : (
+            <>
+              {stopButton}
+              {sendButton}
+            </>
+          )}
         </div>
       </div>
       <div className="wa-composer-hint">

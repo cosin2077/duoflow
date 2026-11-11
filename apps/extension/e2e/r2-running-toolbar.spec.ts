@@ -40,7 +40,12 @@ async function capture(
   await page.screenshot({ path: resolve(screenshotDirectory, `${state}-${theme}-${width}.png`) });
 }
 
-async function toolbarGeometry(composer: import("@playwright/test").Locator, sidepanel = false) {
+async function toolbarGeometry(
+  page: import("@playwright/test").Page,
+  composer: import("@playwright/test").Locator,
+  sidepanel = false,
+) {
+  await finishFiniteAnimations(page);
   return composer.evaluate((root, isSidepanel) => {
     const card = root.querySelector<HTMLElement>(".wa-composer-card");
     const toolbar = root.querySelector<HTMLElement>(".wa-composer-toolbar");
@@ -52,7 +57,12 @@ async function toolbarGeometry(composer: import("@playwright/test").Locator, sid
       ["permission", ".wa-permission-control .wa-more-button"],
       ["stop", ".wa-composer-stop"],
       ["send", ".wa-send-button"],
-      ["mode", isSidepanel ? ".wa-r11-queue-mode button" : ".wa-send-mode button"],
+      [
+        "mode",
+        isSidepanel
+          ? ".wa-r11-queue-mode button, .wa-r11-queue-mode-compact"
+          : ".wa-send-mode button",
+      ],
     ] as const;
     const rect = (element: Element) => {
       const { x, y, width, height, top, right, bottom, left } = element.getBoundingClientRect();
@@ -60,7 +70,13 @@ async function toolbarGeometry(composer: import("@playwright/test").Locator, sid
     };
     const visible = (element: Element) => {
       const style = getComputedStyle(element);
-      return style.display !== "none" && style.visibility !== "hidden" && element.getClientRects().length > 0;
+      return (
+        style.display !== "none" &&
+        style.visibility !== "hidden" &&
+        !element.closest(".wa-sr-only") &&
+        !(element instanceof HTMLInputElement && element.type === "file") &&
+        element.getClientRects().length > 0
+      );
     };
     const controls = definitions.flatMap(([name, selector]) =>
       Array.from(root.querySelectorAll(selector))
@@ -149,6 +165,7 @@ test("in-page running toolbar stays aligned at narrow widths and idle geometry i
   const panel = page.locator(".wa-page-panel");
   const composer = panel.locator(".wa-composer");
   const idle = new Map<string, Awaited<ReturnType<typeof toolbarGeometry>>>();
+  const idleBaselineMismatches: string[] = [];
   const baseline = JSON.parse(await readFile(baselinePath, "utf8")) as IdleToolbarBaseline;
   expect(baseline.sourceCommit).toBe(baselineSourceCommit);
   expect(baseline.status).toBe("recorded");
@@ -158,16 +175,20 @@ test("in-page running toolbar stays aligned at narrow widths and idle geometry i
       await page.setViewportSize({ width, height: 820 });
       await page.emulateMedia({ colorScheme: theme });
       await expect(composer).not.toHaveClass(/\bis-active\b/u);
+      await page.mouse.move(1, 1);
       const key = `${theme}-${width}` as const;
       const expected = baseline.measurements[key];
       expect(expected, `8c89e1a baseline missing ${key}`).toBeDefined();
-      expect(await measureIdleToolbar(page, composer)).toEqual(expected);
-      const geometry = await toolbarGeometry(composer);
+      try {
+        expect(await measureIdleToolbar(page, composer)).toEqual(expected);
+      } catch (error) {
+        idleBaselineMismatches.push(`${key}: ${String(error)}`);
+      }
+      const geometry = await toolbarGeometry(page, composer);
       idle.set(key, geometry);
       await capture(page, "page-idle", theme, width);
     }
   }
-
   await page.setViewportSize({ width: 320, height: 820 });
   await composer.locator("textarea").fill("R2RT_HOLD");
   await composer.getByRole("button", { name: "发送指令" }).click();
@@ -177,7 +198,7 @@ test("in-page running toolbar stays aligned at narrow widths and idle geometry i
       await page.setViewportSize({ width, height: 820 });
       await page.emulateMedia({ colorScheme: theme });
       await expect(composer).toHaveClass(/\bis-active\b/u);
-      assertToolbarGeometry(await toolbarGeometry(composer));
+      assertToolbarGeometry(await toolbarGeometry(page, composer));
       await capture(page, "page-running", theme, width);
     }
   }
@@ -189,7 +210,7 @@ test("in-page running toolbar stays aligned at narrow widths and idle geometry i
     for (const theme of themes) {
       await page.setViewportSize({ width, height: 820 });
       await page.emulateMedia({ colorScheme: theme });
-      assertToolbarGeometry(await toolbarGeometry(composer));
+      assertToolbarGeometry(await toolbarGeometry(page, composer));
       await capture(page, "page-running-queued", theme, width);
       await composer.getByRole("button", { name: "停止任务", exact: true }).click();
       const confirmation = page.getByRole("alertdialog", { name: "停止当前任务？" });
@@ -212,9 +233,10 @@ test("in-page running toolbar stays aligned at narrow widths and idle geometry i
       await page.setViewportSize({ width, height: 820 });
       await page.emulateMedia({ colorScheme: theme });
       await expect(composer).not.toHaveClass(/\bis-active\b/u);
-      expect(await toolbarGeometry(composer)).toEqual(idle.get(`${theme}-${width}`));
+      expect(await toolbarGeometry(page, composer)).toEqual(idle.get(`${theme}-${width}`));
     }
   }
+  expect(idleBaselineMismatches).toEqual([]);
 });
 
 test("record 8c89e1a idle toolbar baseline (explicit opt-in only)", async ({
@@ -257,17 +279,39 @@ test("side-panel running toolbar keeps send on the composer row with empty and n
       await panel.setViewportSize({ width, height: 820 });
       await panel.emulateMedia({ colorScheme: theme });
       await input.fill("");
-      const geometry = await toolbarGeometry(composer, true);
+      const geometry = await toolbarGeometry(panel, composer, true);
       assertToolbarGeometry(geometry);
       expect(geometry.stop).toMatchObject({ visible: true, disabled: false });
-      if (geometry.send?.visible) expect(geometry.send.disabled).toBe(true);
+      expect(geometry.send).toBeNull();
+      const compactMode = composer.locator(".wa-r11-queue-mode-compact");
+      if (await compactMode.isVisible()) {
+        await expect(compactMode).toHaveAttribute("aria-label", "插话模式");
+        await expect(compactMode).toHaveAttribute("aria-pressed", "false");
+        await expect(compactMode).toHaveAttribute("data-tip", "当前排队，切换到插话");
+        await expect(compactMode).toHaveText("排队");
+        await compactMode.focus();
+        await compactMode.press("ArrowRight");
+        await expect(compactMode).toHaveAttribute("aria-pressed", "true");
+        await expect(compactMode).toHaveAttribute("data-tip", "当前插话，切换到排队");
+        await expect(compactMode).toHaveText("插话");
+        await compactMode.press("ArrowLeft");
+        await expect(compactMode).toHaveAttribute("aria-pressed", "false");
+      }
       await capture(panel, "sidepanel-running-empty", theme, width);
 
       await input.fill("侧栏队列消息");
-      const draftGeometry = await toolbarGeometry(composer, true);
+      const draftGeometry = await toolbarGeometry(panel, composer, true);
       assertToolbarGeometry(draftGeometry);
       expect(draftGeometry.stop).toMatchObject({ visible: true, disabled: false });
       expect(draftGeometry.send).toMatchObject({ visible: true, disabled: false });
+      if (!(await compactMode.isVisible())) {
+        const selectedMode = composer.locator('.wa-r11-queue-mode [role="radio"][aria-checked="true"]');
+        await selectedMode.focus();
+        await selectedMode.press("ArrowRight");
+        await expect(composer.locator('.wa-r11-queue-mode [role="radio"][aria-checked="true"]')).toHaveText("插话");
+        await selectedMode.press("ArrowLeft");
+        await expect(composer.locator('.wa-r11-queue-mode [role="radio"][aria-checked="true"]')).toHaveText("排队");
+      }
       await capture(panel, "sidepanel-running-draft", theme, width);
     }
   }

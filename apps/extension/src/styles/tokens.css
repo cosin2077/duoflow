@@ -1638,7 +1638,7 @@
   color: var(--wa-ink-soft);
   cursor: pointer;
 }
-.wa-root:not(.wa-page-root) .wa-composer-card .wa-attach-button {
+.wa-root:not(.wa-page-root):not(:has(.wa-composer.is-active)) .wa-composer-card .wa-attach-button {
   width: 32px !important;
   min-width: 32px !important;
   max-width: 32px !important;
@@ -1662,7 +1662,7 @@
   background: transparent;
   color: var(--wa-ink-soft);
 }
-.wa-root:not(.wa-page-root) .wa-composer-card .wa-permission-control .wa-more-button {
+.wa-root:not(.wa-page-root):not(:has(.wa-composer.is-active)) .wa-composer-card .wa-permission-control .wa-more-button {
   width: 32px !important;
   min-width: 32px !important;
   max-width: 32px !important;

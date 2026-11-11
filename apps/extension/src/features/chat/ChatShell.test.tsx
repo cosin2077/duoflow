@@ -2128,12 +2128,16 @@ describe("ChatShell", () => {
     const stop = within(composer).getByRole("button", { name: "停止任务" });
     expect(within(composer).queryByText("任务运行中")).not.toBeInTheDocument();
     expect(within(composer).getByRole("radiogroup", { name: "运行中发送方式" })).toBeVisible();
+    const compactMode = within(composer).getByRole("button", { name: "插话模式" });
+    expect(compactMode).toHaveTextContent("排队");
+    expect(compactMode).toHaveAttribute("aria-pressed", "false");
+    expect(compactMode).toHaveAttribute("data-tip", "当前排队，切换到插话");
     const send = composer.querySelector<HTMLButtonElement>(".wa-send-button");
-    expect(send).not.toBeNull();
-    expect(send).toBeVisible();
-    expect(send).toBeDisabled();
+    expect(send).toBeNull();
     await userEvent.setup().click(stop);
     expect(onStop).not.toHaveBeenCalled();
+    expect(composer.querySelector(".wa-r11-queue-mode-compact")).toBeNull();
+    expect(within(composer).getByRole("alertdialog", { name: "停止当前任务？" })).toBeVisible();
     await userEvent.click(screen.getByRole("button", { name: "确认停止" }));
     expect(onStop).toHaveBeenCalledOnce();
   });
@@ -2159,6 +2163,7 @@ describe("ChatShell", () => {
     let send = composer.querySelector<HTMLButtonElement>(".wa-send-button");
     expect(mode).toHaveClass("is-reserved");
     expect(mode).toHaveAttribute("aria-hidden", "true");
+    expect(composer.querySelector(".wa-r11-queue-mode-compact")).toBeNull();
     expect(send).toHaveClass("is-reserved");
     expect(send).toHaveAttribute("aria-hidden", "true");
     expect(send).toBeDisabled();
@@ -2176,6 +2181,7 @@ describe("ChatShell", () => {
     send = composer.querySelector<HTMLButtonElement>(".wa-send-button");
     expect(mode).toHaveClass("is-reserved");
     expect(mode).toHaveAttribute("aria-hidden", "true");
+    expect(composer.querySelector(".wa-r11-queue-mode-compact")).toBeNull();
     expect(send).not.toHaveClass("is-reserved");
     expect(send).not.toHaveAttribute("aria-hidden");
     expect(send).toBeDisabled();
