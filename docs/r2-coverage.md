@@ -13,6 +13,8 @@ R2 remains incomplete. This file tracks the focused regression coverage currentl
 
 The body-anchor watchdog now defers first mount to WXT `autoMount`, reuses the existing host after body replacement, and avoids appending under `<html>`. Unit tests cover mount-in-progress, late body availability, reattachment, and a document without a body. These checks complement the real-page E2E cases; they do not replace browser verification.
 
+The attachment tray intentionally wraps complete chips into multiple rows and scrolls vertically when its bounded height is exceeded. `sidepanel-narrow.spec.ts` therefore checks for no horizontal overflow, a vertically scrollable tray, and that each chip can be brought fully into view; a one-row assertion was stale because it contradicted the existing tray CSS (`flex-wrap: wrap` and `overflow-y: auto`).
+
 ## Run the checks
 
 From the repository root:
