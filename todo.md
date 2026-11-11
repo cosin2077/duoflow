@@ -74,3 +74,19 @@ Google/Drive按用户要求只检查逻辑；本阶段以功能对齐和原生�
 - 更加健壮、合理的导入、导出相关实现（配置、会话两个层面）
 - browser use bridge 方案讨论
 
+## R2 continuation
+
+- DONE/verified：`fix/r2-options` HEAD `2064f97`；完整 Options E2E 套件 28/28，`settings-provider-desktop.png` golden 未变（19:21 PST）；Provider 标量输入均为 36px。
+- NOT executed：54 张 clean Options 截图未执行。准备的临时 spec：`/root/worktrees/fix-t98-b/apps/extension/e2e/r2-options-clean-capture.tmp.spec.ts`。saving/error 可能被 Chrome 禁止覆写 `chrome.runtime.sendMessage` 阻塞，尚未验证。
+- NOT merged：`fix/r2-running-toolbar` HEAD `bcc92c9`，worktree `/root/worktrees/r2-running-toolbar`，session `d7a81df`。
+  - 尚红：idle send-x 精确基线检查：360 light 271 vs 266.64；360 dark 271 vs 270.84；400 light 311 vs 309.2；480 light 391 vs 387.41。
+  - 待决：`8c89e1a` baseline 本身 light≠dark send-x，可能是在 220ms panel width transition 中途截图；需 parent decision。
+  - 其它结果：r2-running-toolbar 1 failed / 1 passed / 1 skipped；reflection-permissions 4/4、research 16/16、t98-composer-hud 5/5（21:47 PST）。未复现 “Attachment received”；未采集 fixture request count。
+  - 截图中的产品来源：大光标为 `#webassist-agent-pointer .wa-agent-operation-pointer__cursor`（`src/content/operation-pointer.ts:218`）；Stop 附近斜线为产品旋转进度环（`tokens.css:1859`）。
+- `fix/r2-flakes` `3205b09` 仅改测试，已 review，尚未进入 main。
+- R2 覆盖缺口：timeout/retry、side-panel running-task view、从页面外开始的 Tab、in-page disabled send。
+- 后续恢复命令（不含凭据）：
+  - `cd /root/worktrees/r2-running-toolbar && git status --short --branch`（worktree；session `d7a81df`）
+  - `cd /root/worktrees/fix-t98-b && git status --short --branch`（Options worktree；session `46ad94f`）
+  - `paseo logs d7a81df --tail 50`
+  - `paseo logs 46ad94f --tail 50`
