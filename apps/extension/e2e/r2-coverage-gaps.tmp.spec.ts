@@ -1,0 +1,273 @@
+import { readFile } from "node:fs/promises";
+import { fileURLToPath } from "node:url";
+import { expect, test } from "./fixtures/extension";
+
+test.afterEach(({ providerServer }) => {
+  delete providerServer.agentResponder;
+});
+
+test("R2 provider timeout: idle partial SSE is aborted and shown as a retryable timeout", async ({
+  extension,
+  providerServer,
+}) => {
+  test.setTimeout(240_000);
+  await extension.configureProvider(providerServer.primaryUrl);
+  const prompt = "R2_PROVIDER_HTTP_STREAM_TIMEOUT";
+  const initialCloses = providerServer.streamCloses.get(prompt) ?? 0;
+  // The fixture sends HTTP 200 + a real partial SSE text event, then leaves the
+  // response open. The production 180s stream-idle timer must abort this body.
+  providerServer.agentResponder = ({ prompt: current }) =>
+    current === prompt ? { hold: true, progress: "R2 partial output before timeout" } : undefined;
+
+  const page = extension.page;
+  await page.goto(`${providerServer.primaryUrl}/basic`);
+  await page.getByRole("button", { name: "打开 Web Assist" }).click();
+  await page.getByRole("combobox", { name: "给 Agent 的指令" }).fill(prompt);
+  await page.getByRole("button", { name: "发送指令" }).click();
+  await expect(page.getByText("R2 partial output before timeout", { exact: true })).toBeVisible();
+  await expect
+    .poll(() => extension.runStatuses(), { timeout: 240_000 })
+    .toContain("failed");
+  await expect
+    .poll(() => providerServer.streamCloses.get(prompt) ?? 0, { timeout: 10_000 })
+    .toBe(initialCloses + 1);
+  expect(providerServer.requestCount(prompt)).toBe(1);
+  const timeoutNotice = page.getByRole("alert").filter({ hasText: "请求超时" });
+  await expect(timeoutNotice).toBeVisible();
+  await expect(timeoutNotice.getByRole("button", { name: "重试", exact: true })).toBeVisible();
+});
+
+test("R2 retry: retry immediately resends the failed prompt and completes", async ({
+  extension,
+  providerServer,
+}) => {
+  await extension.configureProvider(providerServer.primaryUrl);
+  const prompt = "R2_PROVIDER_RETRY";
+  providerServer.agentResponder = ({ prompt: current }) =>
+    current !== prompt
+      ? undefined
+      : providerServer.requestCount(prompt) === 1
+        ? { error: "R2 deterministic provider failure" }
+        : { content: "R2 retry succeeded" };
+
+  const page = extension.page;
+  await page.goto(`${providerServer.primaryUrl}/basic`);
+  await page.getByRole("button", { name: "打开 Web Assist" }).click();
+  const composer = page.getByRole("combobox", { name: "给 Agent 的指令" });
+  await composer.fill(prompt);
+  await page.getByRole("button", { name: "发送指令" }).click();
+  await expect.poll(() => extension.runStatuses()).toContain("failed");
+  await expect.poll(() => providerServer.requestCount(prompt)).toBe(1);
+  await page.getByRole("button", { name: "重试", exact: true }).click();
+  // Retry invokes PageAgentApp's onEdit -> browserAgentSource.restart immediately;
+  // the composer remains clear because the failed prompt is sent from history.
+  await expect(composer).toHaveValue("");
+  await expect.poll(() => providerServer.requestCount(prompt)).toBe(2);
+  await expect(page.getByText("R2 retry succeeded", { exact: true })).toBeVisible();
+  await expect.poll(() => extension.runStatuses()).toContain("completed");
+});
+
+test("R2 side panel exposes a real in-page run while it is running", async ({
+  extension,
+  providerServer,
+}) => {
+  await extension.configureProvider(providerServer.primaryUrl);
+  const prompt = "R2_SIDE_PANEL_RUNNING_TASK";
+  const initialStreamCloses = providerServer.streamCloses.get(prompt) ?? 0;
+  providerServer.agentResponder = ({ prompt: current }) =>
+    current === prompt ? { hold: true, progress: "R2 side-panel task is running" } : undefined;
+
+  const page = extension.page;
+  await page.goto(`${providerServer.primaryUrl}/basic`);
+  await page.getByRole("button", { name: "打开 Web Assist" }).click();
+  await page.getByRole("combobox", { name: "给 Agent 的指令" }).fill(prompt);
+  await page.getByRole("button", { name: "发送指令" }).click();
+  await expect(page.getByText("R2 side-panel task is running", { exact: true })).toBeVisible();
+  // waiting_model is the normal active phase while awaiting the held provider.
+  await expect
+    .poll(() => extension.runStatuses())
+    .toEqual(expect.arrayContaining(["waiting_model"]));
+  expect(providerServer.requestCount(prompt)).toBe(1);
+
+  const messages = await extension.messages();
+  const promptMessages = messages.filter(
+    (message) => message.role === "user" && message.content.includes(prompt),
+  );
+  expect(new Set(promptMessages.map((message) => message.conversationId)).size).toBe(1);
+  const conversationId = promptMessages[0]?.conversationId;
+  expect(conversationId).toBeDefined();
+  const runs = await extension.rpc<
+    Array<{
+      id: string;
+      conversationId: string;
+      status: string;
+      target?: { url?: string };
+    }>
+  >("run.list", {});
+  const promptRuns = runs.filter(
+    (run) =>
+      run.conversationId === conversationId &&
+      ["running", "waiting_model", "waiting_tool", "waiting_document"].includes(run.status),
+  );
+  expect(promptRuns).toHaveLength(1);
+  const [promptRun] = promptRuns;
+  if (!promptRun?.target?.url) throw new Error("Held provider run has no page target");
+  expect(promptRun.status).toBe("waiting_model");
+
+  const panel = await extension.openExtensionPage("sidepanel.html");
+  await panel.evaluate(async (runId) => {
+    await chrome.storage.session.set({
+      "web-assist.side-panel-intent": { view: "runs", runId },
+    });
+  }, promptRun.id);
+  await expect(panel.getByRole("heading", { name: "浏览器任务" })).toBeVisible();
+  const list = panel.getByRole("navigation", { name: "运行列表" });
+  const runRows = list.locator(".wa-run-list > li:not(.wa-r11-embedded-persistent)");
+  await expect(runRows).toHaveCount(1);
+  const selectedRunRow = runRows.locator("button.is-selected");
+  await expect(selectedRunRow).toHaveCount(1);
+  await expect(selectedRunRow).toContainText("运行中");
+  const detail = panel.locator(".wa-run-detail");
+  await expect(detail.getByRole("heading")).toContainText("运行中");
+  await expect(detail.locator(".wa-run-fact").filter({ hasText: "目标" })).toContainText(
+    promptRun.target.url,
+  );
+  expect(providerServer.requestCount(prompt)).toBe(1);
+  expect(providerServer.streamCloses.get(prompt) ?? 0).toBe(initialStreamCloses);
+  // SidePanelApp normalizes the first user message and shows its 20-char title.
+  await expect(selectedRunRow).toContainText("R2SIDEPANELRUNNIN");
+});
+
+test("R2 page shell has one host after open, reload, and body replacement", async ({
+  extension,
+  providerServer,
+}) => {
+  const page = extension.page;
+  const host = page.locator("[data-web-assist-root]");
+  await page.goto(`${providerServer.primaryUrl}/basic`);
+  await expect(host).toHaveCount(1);
+  await page.getByRole("button", { name: "打开 Web Assist" }).click();
+  await expect(page.locator(".wa-page-panel")).toBeVisible();
+  await expect(host).toHaveCount(1);
+
+  await page.reload();
+  await expect(host).toHaveCount(1);
+  await page.getByRole("button", { name: "打开 Web Assist" }).click();
+  await expect(page.locator(".wa-page-panel")).toBeVisible();
+  await expect(host).toHaveCount(1);
+
+  await page.evaluate(() => {
+    const replacement = document.createElement("body");
+    replacement.innerHTML = "<main><h1>Body replacement</h1></main>";
+    document.body.replaceWith(replacement);
+  });
+  await expect.poll(() => host.count()).toBe(1);
+});
+
+test("R2 page shell remains in view under host body and direct-child styles", async ({
+  extension,
+  providerServer,
+}) => {
+  const page = extension.page;
+  const fixturePath = fileURLToPath(
+    new URL("./fixtures/pages/r2-body-style-anchor.html", import.meta.url),
+  );
+  const fixtureHtml = await readFile(fixturePath, "utf8");
+  await page.route("**/r2-body-style-anchor", (route) =>
+    route.fulfill({ status: 200, contentType: "text/html", body: fixtureHtml }),
+  );
+  await page.goto(`${providerServer.primaryUrl}/r2-body-style-anchor`);
+  await page.getByRole("button", { name: "打开 Web Assist" }).click();
+
+  const panel = page.locator(".wa-page-panel");
+  await expect(panel).toBeVisible();
+  const viewport = await page.evaluate(() => ({ width: innerWidth, height: innerHeight }));
+  const panelBox = await panel.boundingBox();
+  expect(panelBox).not.toBeNull();
+  expect(panelBox?.x).toBeGreaterThanOrEqual(0);
+  expect(panelBox?.y).toBeGreaterThanOrEqual(0);
+  expect((panelBox?.x ?? 0) + (panelBox?.width ?? 0)).toBeLessThanOrEqual(
+    viewport.width + 1,
+  );
+  expect((panelBox?.y ?? 0) + (panelBox?.height ?? 0)).toBeLessThanOrEqual(
+    viewport.height + 1,
+  );
+
+  const hostStyle = await page.locator("[data-web-assist-root]").evaluate((host) => {
+    const style = getComputedStyle(host);
+    const { x, y, right, bottom } = host.getBoundingClientRect();
+    return {
+      color: style.color,
+      fontSize: style.fontSize,
+      transform: style.transform,
+      clipPath: style.clipPath,
+      x,
+      y,
+      right,
+      bottom,
+    };
+  });
+  expect(hostStyle.color).not.toBe("rgb(255, 0, 0)");
+  expect(hostStyle.fontSize).not.toBe("72px");
+  expect(hostStyle.transform).toBe("none");
+  expect(hostStyle.clipPath).toBe("none");
+  expect(hostStyle.x).toBeGreaterThanOrEqual(0);
+  expect(hostStyle.y).toBeGreaterThanOrEqual(0);
+  expect(hostStyle.right).toBeLessThanOrEqual(viewport.width + 1);
+  expect(hostStyle.bottom).toBeLessThanOrEqual(viewport.height + 1);
+  const directChildStyle = await page.locator("#site-direct-child").evaluate((element) => {
+    const style = getComputedStyle(element);
+    return { color: style.color, fontSize: style.fontSize, transform: style.transform };
+  });
+  expect(directChildStyle.color).toBe("rgb(255, 0, 0)");
+  expect(directChildStyle.fontSize).toBe("72px");
+  expect(directChildStyle.transform).not.toBe("none");
+  await expect(page.locator("main")).toHaveCSS("color", "rgb(255, 0, 0)");
+  await expect(page.locator("main")).toHaveCSS("font-size", "72px");
+  await expect(page.locator("body")).toHaveCSS("transform", /matrix/u);
+  await expect(page.locator("body")).toHaveCSS("filter", "opacity(1)");
+  await expect(page.locator("body")).toHaveCSS("contain", "layout paint");
+});
+
+test("R2 keyboard: Tab from the page input eventually enters the page Agent shadow root", async ({
+  extension,
+  providerServer,
+}) => {
+  await extension.configureProvider(providerServer.primaryUrl);
+  const page = extension.page;
+  await page.goto(`${providerServer.primaryUrl}/basic`);
+  await page.getByRole("button", { name: "打开 Web Assist" }).click();
+  const outsideInput = page.getByRole("textbox", { name: "E2E input" });
+  await outsideInput.focus();
+  await expect(outsideInput).toBeFocused();
+  await outsideInput.press("Tab");
+  await expect(page.locator("iframe")).toBeFocused();
+  await page.keyboard.press("Tab");
+  const focus = await page.evaluate(() => {
+    const host = document.querySelector<HTMLElement>("[data-web-assist-root]");
+    const active = host?.shadowRoot?.activeElement;
+    return {
+      enteredShadowRoot: active !== null && active !== undefined,
+      enteredVisiblePanel: active instanceof HTMLElement && active.closest(".wa-page-panel") !== null,
+    };
+  });
+  expect(focus).toEqual({ enteredShadowRoot: true, enteredVisiblePanel: true });
+});
+
+test("R2 disabled send: the in-page send button follows the empty draft state", async ({
+  extension,
+  providerServer,
+}) => {
+  await extension.configureProvider(providerServer.primaryUrl);
+  const page = extension.page;
+  await page.goto(`${providerServer.primaryUrl}/basic`);
+  await page.getByRole("button", { name: "打开 Web Assist" }).click();
+
+  const composer = page.getByRole("combobox", { name: "给 Agent 的指令" });
+  const send = page.getByRole("button", { name: "发送指令", exact: true });
+  await expect(send).toBeDisabled();
+  await composer.fill("R2 disabled-send probe");
+  await expect(send).toBeEnabled();
+  await composer.fill("");
+  await expect(send).toBeDisabled();
+});
