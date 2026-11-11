@@ -146,3 +146,13 @@ cd /root/worktrees/r2-coverage-wip/apps/extension
 pnpm install --frozen-lockfile && pnpm exec wxt build --mode development
 WEB_ASSIST_E2E_EXTENSION_PATH=.output/chrome-mv3-dev xvfb-run -a pnpm exec playwright test e2e/r2-coverage-gaps.tmp.spec.ts --workers=1 --reporter=line
 ```
+
+### R2 integration candidate (2026-11-11 PST)
+
+Local candidate: `integrate/r2-0.86.3`, based on `6333ffe`, with `fix/r2-running-toolbar` and `fix/r2-coverage-t114` merged; `fix/r2-flakes` is inherited through the toolbar ancestry. The coverage spec and notes are now maintained as `apps/extension/e2e/r2-coverage.spec.ts` and `docs/r2-coverage.md`. Version 0.86.3 records this partial integration; **R2 is not complete**.
+
+- The ChatShell-level research state and overflow entry were split back out to `feat/r2-research-menu-entry` at `89aade2`; deciding whether to re-integrate that feature is pending.
+- Code complete: in-page running toolbar, stable baseline measurement, body-anchor lifecycle guard, side-panel run identity assertions, provider timeout classification/manual-retry hint, and named coverage cases.
+- Before final integration gates, observed: typecheck pass; ChatShell unit 140/140; `test:scripts` 68/68; style token audit pass; accessible-name audit 379/379; Biome comparison has no candidate-only diagnostics. The main baseline's `r11-chat.css`/`tokens.css` formatter diagnostics remain unchanged.
+- Remaining verification: final full Vitest, typecheck, scripts, style/button audits, scoped Biome, package build and extension development build. Browser E2E is intentionally not run in this no-browser phase; it requires I2 authorization.
+- Deferred: side-panel settings redesign; `feat/r2-research-menu-entry` scope decision; unexplained 8c89e1a light-480 send-x value `387.41` versus settled `391`.
