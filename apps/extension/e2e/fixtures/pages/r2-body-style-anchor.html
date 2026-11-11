@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>R2 body style anchor fixture</title>
+    <style>
+      html,
+      body {
+        box-sizing: border-box;
+        width: 100%;
+        min-height: 100%;
+        margin: 0;
+      }
+
+      body {
+        min-height: 100vh;
+        transform: translateZ(0);
+        filter: opacity(1);
+        contain: layout paint;
+      }
+
+      body > * {
+        color: rgb(255, 0, 0);
+        font-size: 72px;
+      }
+
+      body > div {
+        transform: translate(100vw, 100vh);
+        clip-path: inset(100%);
+      }
+    </style>
+  </head>
+  <body>
+    <div id="site-direct-child">Site direct child</div>
+    <main>
+      <h1>Body style fixture</h1>
+      <button id="primary-button">Primary action</button>
+    </main>
+  </body>
+</html>

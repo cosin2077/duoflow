@@ -117,3 +117,39 @@ WEB_ASSIST_E2E_EXTENSION_PATH=.output/chrome-mv3-dev pnpm exec playwright test e
 ```
 
 The five e2e tests are not run during Phase C; the provider HTTP timeout test lasts until the real 180-second stream-idle deadline.
+
+## t114 — body-anchor and run-identity hardening
+
+Base: `8a3454be6ccc42f9b7c19a6a33a21cf2eebb07ff`. E2E remains for I2; this phase runs only typecheck and the focused Vitest.
+
+### Body-anchor mount lifecycle
+
+- The WXT shell uses one host node. The watchdog now skips while WXT `autoMount` owns a mount, while a mount callback is in progress, or while the host is connected. After an established mount is detached by a page body replacement, the watchdog reuses that same host under the new `body`.
+- Unit coverage checks first-mount race suppression, host-connected/mount-in-progress suppression, late body availability, same-host reattachment, and a frameset-like document without a body.
+- Frameset behavior: `pageShellReattachTarget(document)` returns `null` when there is no body. The watchdog waits and warns once for that unavailable period; it does not append under `documentElement` or throw. When a body becomes available, WXT `autoMount` retains first-mount ownership.
+- I2 E2E asserts exactly one `[data-web-assist-root]` after initial open, reload/open, and `document.body` replacement.
+
+### Side-panel task identity and held request
+
+The test resolves the user prompt's conversation from `extension.messages()`, fetches real `run.list` snapshots, and requires exactly one active run for that conversation. It passes that run's ID through the real session-storage side-panel intent, then checks the selected row, running detail, title, and target URL. It also checks exactly one prompt row, `requestCount === 1`, and unchanged `streamCloses` while the detail is visible, proving the held provider response remains open. The normalized 20-character title remains a supplementary assertion.
+
+### Hostile body-style fixture
+
+`apps/extension/e2e/fixtures/pages/r2-body-style-anchor.html` applies `transform: translateZ(0)`, `filter: opacity(1)`, `contain: layout paint`, `body > *`, and `body > div` rules. The E2E checks the opened panel and host remain in the viewport, host reset styles survive, and the panel is not displaced or clipped by the transformed/contained body.
+
+### I2 verification commands
+
+Run the browser commands only in the parent-authorized I2 phase. The full spec includes the real 180-second HTTP stream timeout; do not wrap it in a short outer timeout.
+
+```bash
+cd /root/worktrees/t114-cov
+pnpm install --frozen-lockfile
+pnpm typecheck
+cd apps/extension
+pnpm exec vitest run src/content/page-shell-anchor.test.ts
+pnpm exec wxt build --mode development
+WEB_ASSIST_E2E_EXTENSION_PATH=.output/chrome-mv3-dev pnpm exec playwright test e2e/r2-coverage-gaps.tmp.spec.ts --grep "R2 side panel exposes a real in-page run while it is running" --workers=1
+WEB_ASSIST_E2E_EXTENSION_PATH=.output/chrome-mv3-dev pnpm exec playwright test e2e/r2-coverage-gaps.tmp.spec.ts --grep "R2 page shell has one host after open, reload, and body replacement" --workers=1
+WEB_ASSIST_E2E_EXTENSION_PATH=.output/chrome-mv3-dev pnpm exec playwright test e2e/r2-coverage-gaps.tmp.spec.ts --grep "R2 page shell remains in view under host body and direct-child styles" --workers=1
+WEB_ASSIST_E2E_EXTENSION_PATH=.output/chrome-mv3-dev pnpm exec playwright test e2e/r2-coverage-gaps.tmp.spec.ts --workers=1 --output=/root/worktrees/t98-shots/t114-I2/test-results
+```

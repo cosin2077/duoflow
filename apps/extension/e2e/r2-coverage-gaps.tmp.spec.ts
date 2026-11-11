@@ -1,3 +1,5 @@
+import { readFile } from "node:fs/promises";
+import { fileURLToPath } from "node:url";
 import { expect, test } from "./fixtures/extension";
 
 test.afterEach(({ providerServer }) => {
@@ -71,6 +73,7 @@ test("R2 side panel exposes a real in-page run while it is running", async ({
 }) => {
   await extension.configureProvider(providerServer.primaryUrl);
   const prompt = "R2_SIDE_PANEL_RUNNING_TASK";
+  const initialStreamCloses = providerServer.streamCloses.get(prompt) ?? 0;
   providerServer.agentResponder = ({ prompt: current }) =>
     current === prompt ? { hold: true, progress: "R2 side-panel task is running" } : undefined;
 
@@ -86,15 +89,144 @@ test("R2 side panel exposes a real in-page run while it is running", async ({
     .toEqual(expect.arrayContaining(["waiting_model"]));
   expect(providerServer.requestCount(prompt)).toBe(1);
 
+  const messages = await extension.messages();
+  const promptMessages = messages.filter(
+    (message) => message.role === "user" && message.content.includes(prompt),
+  );
+  expect(new Set(promptMessages.map((message) => message.conversationId)).size).toBe(1);
+  const conversationId = promptMessages[0]?.conversationId;
+  expect(conversationId).toBeDefined();
+  const runs = await extension.rpc<
+    Array<{
+      id: string;
+      conversationId: string;
+      status: string;
+      target?: { url?: string };
+    }>
+  >("run.list", {});
+  const promptRuns = runs.filter(
+    (run) =>
+      run.conversationId === conversationId &&
+      ["running", "waiting_model", "waiting_tool", "waiting_document"].includes(run.status),
+  );
+  expect(promptRuns).toHaveLength(1);
+  const [promptRun] = promptRuns;
+  if (!promptRun?.target?.url) throw new Error("Held provider run has no page target");
+  expect(promptRun.status).toBe("waiting_model");
+
   const panel = await extension.openExtensionPage("sidepanel.html");
-  await panel.getByRole("button", { name: "更多对话操作" }).click();
-  await panel.getByRole("menuitem", { name: "任务", exact: true }).click();
+  await panel.evaluate(async (runId) => {
+    await chrome.storage.session.set({
+      "web-assist.side-panel-intent": { view: "runs", runId },
+    });
+  }, promptRun.id);
   await expect(panel.getByRole("heading", { name: "浏览器任务" })).toBeVisible();
-  await panel.getByRole("button", { name: /^运行中 [1-9]/u }).click();
   const list = panel.getByRole("navigation", { name: "运行列表" });
+  const runRows = list.locator(".wa-run-list > li:not(.wa-r11-embedded-persistent)");
+  await expect(runRows).toHaveCount(1);
+  const selectedRunRow = runRows.locator("button.is-selected");
+  await expect(selectedRunRow).toHaveCount(1);
+  await expect(selectedRunRow).toContainText("运行中");
+  const detail = panel.locator(".wa-run-detail");
+  await expect(detail.getByRole("heading")).toContainText("运行中");
+  await expect(detail.locator(".wa-run-fact").filter({ hasText: "目标" })).toContainText(
+    promptRun.target.url,
+  );
+  expect(providerServer.requestCount(prompt)).toBe(1);
+  expect(providerServer.streamCloses.get(prompt) ?? 0).toBe(initialStreamCloses);
   // SidePanelApp normalizes the first user message and shows its 20-char title.
-  await expect(list).toContainText("R2SIDEPANELRUNNIN");
-  await expect(list.locator(".wa-r11-status")).toContainText("运行中");
+  await expect(selectedRunRow).toContainText("R2SIDEPANELRUNNIN");
+});
+
+test("R2 page shell has one host after open, reload, and body replacement", async ({
+  extension,
+  providerServer,
+}) => {
+  const page = extension.page;
+  const host = page.locator("[data-web-assist-root]");
+  await page.goto(`${providerServer.primaryUrl}/basic`);
+  await expect(host).toHaveCount(1);
+  await page.getByRole("button", { name: "打开 Web Assist" }).click();
+  await expect(page.locator(".wa-page-panel")).toBeVisible();
+  await expect(host).toHaveCount(1);
+
+  await page.reload();
+  await expect(host).toHaveCount(1);
+  await page.getByRole("button", { name: "打开 Web Assist" }).click();
+  await expect(page.locator(".wa-page-panel")).toBeVisible();
+  await expect(host).toHaveCount(1);
+
+  await page.evaluate(() => {
+    const replacement = document.createElement("body");
+    replacement.innerHTML = "<main><h1>Body replacement</h1></main>";
+    document.body.replaceWith(replacement);
+  });
+  await expect.poll(() => host.count()).toBe(1);
+});
+
+test("R2 page shell remains in view under host body and direct-child styles", async ({
+  extension,
+  providerServer,
+}) => {
+  const page = extension.page;
+  const fixturePath = fileURLToPath(
+    new URL("./fixtures/pages/r2-body-style-anchor.html", import.meta.url),
+  );
+  const fixtureHtml = await readFile(fixturePath, "utf8");
+  await page.route("**/r2-body-style-anchor", (route) =>
+    route.fulfill({ status: 200, contentType: "text/html", body: fixtureHtml }),
+  );
+  await page.goto(`${providerServer.primaryUrl}/r2-body-style-anchor`);
+  await page.getByRole("button", { name: "打开 Web Assist" }).click();
+
+  const panel = page.locator(".wa-page-panel");
+  await expect(panel).toBeVisible();
+  const viewport = await page.evaluate(() => ({ width: innerWidth, height: innerHeight }));
+  const panelBox = await panel.boundingBox();
+  expect(panelBox).not.toBeNull();
+  expect(panelBox?.x).toBeGreaterThanOrEqual(0);
+  expect(panelBox?.y).toBeGreaterThanOrEqual(0);
+  expect((panelBox?.x ?? 0) + (panelBox?.width ?? 0)).toBeLessThanOrEqual(
+    viewport.width + 1,
+  );
+  expect((panelBox?.y ?? 0) + (panelBox?.height ?? 0)).toBeLessThanOrEqual(
+    viewport.height + 1,
+  );
+
+  const hostStyle = await page.locator("[data-web-assist-root]").evaluate((host) => {
+    const style = getComputedStyle(host);
+    const { x, y, right, bottom } = host.getBoundingClientRect();
+    return {
+      color: style.color,
+      fontSize: style.fontSize,
+      transform: style.transform,
+      clipPath: style.clipPath,
+      x,
+      y,
+      right,
+      bottom,
+    };
+  });
+  expect(hostStyle.color).not.toBe("rgb(255, 0, 0)");
+  expect(hostStyle.fontSize).not.toBe("72px");
+  expect(hostStyle.transform).toBe("none");
+  expect(hostStyle.clipPath).toBe("none");
+  expect(hostStyle.x).toBeGreaterThanOrEqual(0);
+  expect(hostStyle.y).toBeGreaterThanOrEqual(0);
+  expect(hostStyle.right).toBeLessThanOrEqual(viewport.width + 1);
+  expect(hostStyle.bottom).toBeLessThanOrEqual(viewport.height + 1);
+  const directChildStyle = await page.locator("#site-direct-child").evaluate((element) => {
+    const style = getComputedStyle(element);
+    return { color: style.color, fontSize: style.fontSize, transform: style.transform };
+  });
+  expect(directChildStyle.color).toBe("rgb(255, 0, 0)");
+  expect(directChildStyle.fontSize).toBe("72px");
+  expect(directChildStyle.transform).not.toBe("none");
+  await expect(page.locator("main")).toHaveCSS("color", "rgb(255, 0, 0)");
+  await expect(page.locator("main")).toHaveCSS("font-size", "72px");
+  await expect(page.locator("body")).toHaveCSS("transform", /matrix/u);
+  await expect(page.locator("body")).toHaveCSS("filter", "opacity(1)");
+  await expect(page.locator("body")).toHaveCSS("contain", "layout paint");
 });
 
 test("R2 keyboard: Tab from the page input eventually enters the page Agent shadow root", async ({
