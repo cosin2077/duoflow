@@ -2200,6 +2200,7 @@ describe("ChatShell", () => {
     ) as HTMLElement;
     const textbox = composer.querySelector("textarea") as HTMLTextAreaElement;
     const hint = composer.querySelector(".wa-composer-hint") as HTMLElement;
+    expect(composer).toHaveClass("is-active");
     expect(hint).toHaveTextContent("↵ 按所选方式发送 · ⇧↵ 换行");
     expect(hint.textContent).not.toMatch(/排队|插话/u);
     expect(textbox.placeholder).not.toMatch(/排队|插话/u);
@@ -2215,6 +2216,13 @@ describe("ChatShell", () => {
     expect(stop).toBeVisible();
     expect(send).toBeVisible();
     expect(stop.compareDocumentPosition(send)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+    const permission = composer.querySelector(".wa-composer-permission");
+    const spacer = composer.querySelector(".wa-composer-toolbar-spacer");
+    const mode = composer.querySelector(".wa-send-mode");
+    if (!permission || !spacer || !mode) throw new Error("Running toolbar controls are missing");
+    expect(permission.compareDocumentPosition(spacer)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+    expect(spacer.compareDocumentPosition(mode)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+    expect(mode?.compareDocumentPosition(stop)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
     await user.click(stop);
     expect(onStop).not.toHaveBeenCalled();
     await userEvent.click(screen.getByRole("button", { name: "确认停止" }));
