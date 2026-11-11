@@ -749,13 +749,15 @@ export function SettingsView({
   const saveStatusShortText =
     hasInvalidSettings || saveState === "error"
       ? "保存失败"
-      : saveState === "saving"
-        ? "保存中"
-        : saveState === "saved"
-          ? "已保存"
-          : "自动保存";
+      : pendingSiteDrafts.provider || pendingSiteDrafts.systemPrompt
+        ? "编辑中"
+        : saveState === "saving"
+          ? "保存中"
+          : saveState === "saved"
+            ? "已保存"
+            : "自动保存";
   const saveStatus = (
-    <footer
+    <div
       className={`wa-save-footer is-${
         hasInvalidSettings
           ? "invalid"
@@ -766,20 +768,25 @@ export function SettingsView({
               : saveState
       }`}
       role="status"
-      aria-label={saveStatusFullText}
-      title={saveStatusFullText}
+      aria-live="polite"
+      aria-atomic="true"
       hidden={surface === "sidepanel" || hideQuietSave}
     >
       <span className="wa-save-dot" aria-hidden="true" />
       <span className="wa-save-copy">
         <span className="wa-save-copy-full">{saveStatusFullText}</span>
-        <span className="wa-save-copy-short" aria-hidden="true">
+        <span className="wa-save-copy-short" aria-hidden="true" title={saveStatusFullText}>
           {saveStatusShortText}
         </span>
       </span>
-      {error ? <strong role="alert">{error}</strong> : null}
-    </footer>
+    </div>
   );
+  const saveErrorDetail =
+    surface === "options" && error ? (
+      <div className="wa-save-error-detail" role="alert">
+        {error}
+      </div>
+    ) : null;
   const settingsContent = (
     <div className="wa-settings-flow" ref={settingsFlow}>
       <header className="wa-settings-group" data-settings-group="basic">
@@ -1196,6 +1203,7 @@ export function SettingsView({
             {...(onClose === undefined ? {} : { onClose })}
             {...(surface === "options" ? { saveStatus } : {})}
           />
+          {saveErrorDetail}
           {surface === "sidepanel" ? saveStatus : null}
           {surface === "sidepanel" ? (
             <SidePanelSettingsLayout
