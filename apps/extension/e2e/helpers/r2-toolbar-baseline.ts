@@ -17,6 +17,11 @@ export interface IdleToolbarMeasurement {
 export interface IdleToolbarBaseline {
   sourceCommit: typeof baselineSourceCommit;
   status: "recorded" | "pending-browser-recording";
+  provenance?: {
+    sourceCommit: string;
+    buildId: string;
+    settleRule: string;
+  };
   measurements: Partial<
     Record<
       `${(typeof baselineThemes)[number]}-${(typeof baselineWidths)[number]}`,
@@ -31,13 +36,14 @@ export async function measureIdleToolbar(
 ): Promise<IdleToolbarMeasurement> {
   await composer.evaluate(async (root) => {
     await root.ownerDocument.fonts.ready;
+    const panel = root.closest<HTMLElement>(".wa-page-panel");
     const layoutSignature = () =>
       JSON.stringify(
         [
-          root.closest(".wa-page-panel"),
+          panel,
           root,
           ...root.querySelectorAll(
-            ".wa-composer-card, .wa-composer-toolbar, .wa-composer-toolbar *",
+            ".wa-composer-card, .wa-composer-toolbar, .wa-composer-toolbar-spacer, .wa-composer-toolbar *",
           ),
         ].map((element) => {
           if (!element) return null;
@@ -45,6 +51,15 @@ export async function measureIdleToolbar(
           return [x, y, width, height];
         }),
       );
+    const panelWidthTransitionRunning = () =>
+      panel
+        ?.getAnimations({ subtree: true })
+        .some(
+          (animation) =>
+            animation.playState === "running" &&
+            "transitionProperty" in animation &&
+            (animation as CSSTransition).transitionProperty === "width",
+        ) ?? false;
     const runningFiniteAnimations = () => {
       const animations = new Set<Animation>();
       let ancestor: Element | null = root;
@@ -72,7 +87,11 @@ export async function measureIdleToolbar(
       await new Promise<void>((resolveFrame) => requestAnimationFrame(() => resolveFrame()));
       const current = layoutSignature();
       stableFrames =
-        current === previous && runningFiniteAnimations().length === 0 ? stableFrames + 1 : 0;
+        current === previous &&
+        runningFiniteAnimations().length === 0 &&
+        !panelWidthTransitionRunning()
+          ? stableFrames + 1
+          : 0;
       previous = current;
       if (stableFrames >= 2) return;
     }
@@ -140,6 +159,10 @@ export async function recordIdleToolbarBaseline(
       `Set R2_IDLE_BASELINE_SOURCE_COMMIT=${baselineSourceCommit} for the baseline build`,
     );
   }
+  const buildId = process.env.R2_IDLE_BASELINE_BUILD_ID;
+  const sourceSha = process.env.R2_IDLE_BASELINE_SOURCE_SHA;
+  if (!buildId) throw new Error("Set R2_IDLE_BASELINE_BUILD_ID for baseline provenance");
+  if (!sourceSha) throw new Error("Set R2_IDLE_BASELINE_SOURCE_SHA for baseline provenance");
   const measurements: IdleToolbarBaseline["measurements"] = {};
   for (const width of baselineWidths) {
     for (const theme of baselineThemes) {
@@ -152,6 +175,12 @@ export async function recordIdleToolbarBaseline(
   const baseline: IdleToolbarBaseline = {
     sourceCommit: baselineSourceCommit,
     status: "recorded",
+    provenance: {
+      sourceCommit: sourceSha,
+      buildId,
+      settleRule:
+        "Wait for finite animations, no running .wa-page-panel width transition, and stable panel/composer/card/toolbar/spacer rects across at least two animation frames.",
+    },
     measurements,
   };
   await mkdir(dirname(outputPath), { recursive: true });

@@ -394,7 +394,11 @@ test("record 8c89e1a idle toolbar baseline (explicit opt-in only)", async ({
   await extension.page.getByRole("button", { name: "打开 Web Assist" }).click();
   const composer = extension.page.locator(".wa-composer");
   await expect(composer).toBeVisible();
-  await recordIdleToolbarBaseline(extension.page, composer, baselinePath);
+  await recordIdleToolbarBaseline(
+    extension.page,
+    composer,
+    process.env.R2_IDLE_BASELINE_OUTPUT ?? baselinePath,
+  );
 });
 
 test("side-panel running toolbar keeps send on the composer row with empty and non-empty drafts", async ({
