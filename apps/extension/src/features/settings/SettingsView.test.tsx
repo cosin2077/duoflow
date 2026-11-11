@@ -604,10 +604,22 @@ describe("SettingsView", () => {
 
     const search = await screen.findByLabelText("搜索 API Key");
     const token = screen.getByLabelText("Server Token");
+    const tokenControls = token.closest(".wa-secret-input");
+    const showToken = screen.getByRole("button", { name: "显示 Server Token" });
+    const clearToken = screen.getByRole("button", { name: "清除 Server Token" });
     expect(search).toHaveClass("wa-secret-textarea-masked");
     expect(search).toHaveValue("search-secret");
     expect(token).toHaveAttribute("type", "password");
     expect(token).toHaveValue("");
+    expect(tokenControls).toContainElement(showToken);
+    expect(tokenControls).toContainElement(clearToken);
+    expect(clearToken).toBeEnabled();
+
+    token.focus();
+    await user.tab();
+    expect(showToken).toHaveFocus();
+    await user.tab();
+    expect(clearToken).toHaveFocus();
 
     await user.click(screen.getByRole("button", { name: "显示 搜索 API Key" }));
     await user.click(screen.getByRole("button", { name: "显示 Server Token" }));
@@ -616,6 +628,23 @@ describe("SettingsView", () => {
     expect(search).toHaveValue("search-secret");
     expect(screen.queryByRole("button", { name: "清除 搜索 API Key" })).not.toBeInTheDocument();
     expect(token).toHaveAttribute("type", "text");
+  });
+
+  it("keeps the Options Server Token clear action disabled when no token is saved", async () => {
+    const base = snapshot();
+    const initial = snapshot({
+      services: {
+        ...base.services,
+        server: { ...base.services.server, url: "https://server.example", token: "" },
+      },
+    });
+    render(<OptionsApp settingsSource={sourceFor(initial)} />);
+
+    const token = await screen.findByLabelText("Server Token");
+    const wrapper = token.closest(".wa-secret-input");
+    const clear = screen.getByRole("button", { name: "清除 Server Token" });
+    expect(wrapper).toContainElement(screen.getByRole("button", { name: "显示 Server Token" }));
+    expect(clear).toBeDisabled();
   });
 
   it("clears saved Search, Server Token, and Server password credentials explicitly", async () => {
@@ -1237,7 +1266,9 @@ describe("SettingsView", () => {
 
     await waitFor(() => expect(source.saveServices).toHaveBeenCalled());
     expect(
-      await screen.findByText("storage unavailable", { selector: 'strong[role="alert"]' }),
+      await screen.findByText("storage unavailable", {
+        selector: '.wa-save-error-detail[role="alert"]',
+      }),
     ).toBeVisible();
     expect(await screen.findByText("全局配置保存失败，请重试")).toBeVisible();
     expect(serverSource.health).not.toHaveBeenCalled();
@@ -1982,6 +2013,62 @@ describe("SettingsView", () => {
     expect(await screen.findByText("全局配置保存失败，请重试")).toBeVisible();
   });
 
+  it("maps active and completed saves to concise labels without replacing live content", async () => {
+    const initial = snapshot();
+    const source = sourceFor(initial);
+    let resolveWrite!: (saved: SettingsSnapshot) => void;
+    const pendingWrite = new Promise<SettingsSnapshot>((resolve) => {
+      resolveWrite = resolve;
+    });
+    vi.mocked(source.saveAgent).mockReturnValue(pendingWrite);
+    const user = userEvent.setup();
+    render(<OptionsApp settingsSource={source} />);
+
+    await user.click(await screen.findByRole("checkbox", { name: "显示高级选项" }));
+    const status = document.querySelector<HTMLElement>(".wa-save-footer");
+    expect(status).not.toBeNull();
+    await waitFor(() =>
+      expect(status?.querySelector(".wa-save-copy-short")).toHaveTextContent("保存中"),
+    );
+    expect(status?.querySelector(".wa-save-copy-short")).toHaveAttribute("aria-hidden", "true");
+    expect(status?.querySelector(".wa-save-copy-full")).toHaveTextContent("正在保存更改");
+
+    await act(async () => {
+      resolveWrite(snapshot({ agent: { ...initial.agent, showAdvancedSettings: true } }));
+      await pendingWrite;
+    });
+    await waitFor(() =>
+      expect(status?.querySelector(".wa-save-copy-short")).toHaveTextContent("已保存"),
+    );
+    expect(status?.querySelector(".wa-save-copy-full")).toHaveTextContent("所有更改已保存");
+  });
+
+  it("keeps the full failure sentence in the save live region and exposes the error detail", async () => {
+    const initial = snapshot();
+    const source = sourceFor(initial);
+    vi.mocked(source.saveAgent).mockRejectedValueOnce(new Error("synthetic storage write failure"));
+    const user = userEvent.setup();
+    render(<OptionsApp settingsSource={source} />);
+
+    await user.click(await screen.findByRole("checkbox", { name: "显示高级选项" }));
+    await waitFor(() => expect(document.querySelector(".wa-save-footer")).toHaveClass("is-error"));
+
+    const status = document.querySelector<HTMLElement>(".wa-save-footer");
+    expect(status).not.toBeNull();
+    expect(status).toHaveAttribute("role", "status");
+    expect(status).toHaveAttribute("aria-live", "polite");
+    expect(status).toHaveAttribute("aria-atomic", "true");
+    expect(status).not.toHaveAttribute("aria-label");
+    expect(status?.querySelector(".wa-save-copy-short")).toHaveAttribute("title", "部分更改未保存");
+    expect(status?.querySelector(".wa-save-copy-full")).toHaveTextContent("部分更改未保存");
+    expect(status?.querySelector(".wa-save-copy-full")).not.toHaveAttribute("aria-hidden");
+    expect(status?.querySelector(".wa-save-copy-short")).toHaveTextContent("保存失败");
+    expect(status?.querySelector(".wa-save-copy-short")).toHaveAttribute("aria-hidden", "true");
+    const detail = document.querySelector<HTMLElement>(".wa-save-error-detail[role=alert]");
+    expect(detail).toBeVisible();
+    expect(detail).toHaveTextContent("synthetic storage write failure");
+  });
+
   it("keeps service configuration expanded like the reference settings layout", async () => {
     render(<OptionsApp settingsSource={sourceFor(snapshot())} />);
 
@@ -2130,11 +2217,15 @@ describe("SettingsView", () => {
     render(<OptionsApp settingsSource={source} serverSource={serverSource} />);
 
     await user.click(await screen.findByRole("button", { name: "检测连接" }));
-    expect(await screen.findByText("已连接 · 0.5.0")).toBeVisible();
+    expect(
+      await screen.findByText("已连接 · 0.5.0", { selector: ".wa-server-test-status" }),
+    ).toBeVisible();
     expect(screen.getByRole("button", { name: "从 Server 恢复配置" })).toBeEnabled();
 
     await user.type(screen.getByLabelText("Server 地址"), "/next");
-    expect(document.querySelector(".wa-service-status-icon")).toHaveAttribute("title", "未检测");
+    await waitFor(() =>
+      expect(document.querySelector(".wa-service-status")).toHaveTextContent("未检测"),
+    );
     expect(screen.getByRole("button", { name: "从 Server 恢复配置" })).toBeDisabled();
   });
 
