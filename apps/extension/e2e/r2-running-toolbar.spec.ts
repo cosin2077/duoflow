@@ -42,7 +42,7 @@ async function finishFiniteAnimations(page: import("@playwright/test").Page) {
         }
         const tree = root.getRootNode();
         if (tree instanceof ShadowRoot) {
-          for (const animation of tree.getAnimations({ subtree: true })) animations.add(animation);
+          for (const animation of tree.getAnimations()) animations.add(animation);
         }
         return [...animations].filter((animation) => {
           const timing = animation.effect?.getComputedTiming();
@@ -126,7 +126,7 @@ async function toolbarGeometry(
         previousLayout = layout;
         return consecutiveStableLayouts >= 3;
       },
-      { interval: 16, timeout: 3000 },
+      { intervals: [16, 32, 64], timeout: 3000 },
     )
     .toBe(true);
   return composer.evaluate((root, isSidepanel) => {
