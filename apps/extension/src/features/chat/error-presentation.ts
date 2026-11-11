@@ -82,7 +82,7 @@ const RULES: Array<{ test: RegExp; summary: string; hint?: string; settings?: bo
   {
     test: /timed? ?out|超时|deadline/iu,
     summary: "请求超时",
-    hint: "网络较慢或模型响应过久，可重试。",
+    hint: "网络较慢或模型响应过久，可手动重试。",
   },
   {
     test: /failed to fetch|fetch failed|network|ECONN|ENOTFOUND|CORS|socket|网络|无法连接模型服务|ERR_CONNECTION/iu,
