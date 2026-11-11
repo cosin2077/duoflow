@@ -90,3 +90,21 @@ Google/Drive按用户要求只检查逻辑；本阶段以功能对齐和原生�
   - `cd /root/worktrees/fix-t98-b && git status --short --branch`（Options worktree；session `46ad94f`）
   - `paseo logs d7a81df --tail 50`
   - `paseo logs 46ad94f --tail 50`
+
+### R2 续接补充（2026-11-10 PST）
+
+- 本次 0.86.2 集成门禁（typecheck、Vitest 3902/3902、scripts 68/68、style tokens、button names、build、Options E2E 28/28）是 session `46ad94f` 执行后的终报结果。`apps/extension/test-results/.last-run.json` 为 `passed`（`failedTests: []`），可以核实；原始 runner 输出未保留。这不是独立的重复验证。
+- toolbar（`fix/r2-running-toolbar` HEAD `bcc92c9`）的验证状态：
+  - 已通过（在 HEAD `bcc92c9` 上，d7a81df 于 2026-11-10 21:34 PST 前的终报）：`pnpm typecheck`、`pnpm test:scripts` 68/68、`ChatShell.test.tsx` 140/140。
+  - 已通过（21:47 PST）：reflection-permissions 4/4、research 16/16、t98-composer-hud 5/5。r2-running-toolbar 为 1 failed / 1 passed / 1 skipped（idle send-x 基线）。
+  - 未在最终 `bcc92c9` 上完整验证：完整 Vitest、style-token、button-name、Biome（Biome 仍有 CSS 格式诊断；与 8c89e1a 对比：r11-chat.css 诊断数相同，tokens.css 少 8 项）。
+- toolbar 复跑命令（在 `/root/worktrees/r2-running-toolbar/apps/extension` 中逐条运行，不加短的外层 timeout；r2 spec 预算 240s，t98 每项 180s）：
+
+```bash
+cd /root/worktrees/r2-running-toolbar/apps/extension
+pnpm exec wxt build --mode development
+WEB_ASSIST_E2E_EXTENSION_PATH=.output/chrome-mv3-dev xvfb-run -a pnpm exec playwright test e2e/r2-running-toolbar.spec.ts --reporter=line
+WEB_ASSIST_E2E_EXTENSION_PATH=.output/chrome-mv3-dev xvfb-run -a pnpm exec playwright test e2e/reflection-permissions.spec.ts --reporter=line
+WEB_ASSIST_E2E_EXTENSION_PATH=.output/chrome-mv3-dev xvfb-run -a pnpm exec playwright test e2e/research.spec.ts --reporter=line
+WEB_ASSIST_E2E_EXTENSION_PATH=.output/chrome-mv3-dev xvfb-run -a pnpm exec playwright test e2e/t98-composer-hud.spec.ts --reporter=line
+```
