@@ -2,6 +2,8 @@
 
 ## 当前续接状态（2026-11-12，0.86.4）
 
+- 页面面板宽度改为跟随窗口：默认 45%（下限 420、上限 860），1280→576、1600→720、1920→860；未手动拖过时随窗口缩放，拖过则固定；旧版 420 只在仍停靠右下且未改动时升级。320/360 与 ≤480 的整宽行为不变。侧栏消息操作行改为常显，去掉 hover 时高度 0→32px 的跳动（`r11-sidepanel-behavior` 4/4、`sidepanel-layout` 15/15）。
+- 已知失败（非本轮引入）：`e2e/r7-page-modes.spec.ts:132`「message and input columns share the adaptive width」在 0.86.3 干净构建上同样失败（400px 面板期望 368 实得 352，列宽比预期窄 16px），需要单独确认是断言过时还是真实的内边距回归。
 - 整区验收队列本轮推进：`server-module-branding-logo`、`custom-tools`、`startup`、`markdown`、`floating-layout` 五个区域已转为 `native-upgrade-verified`，机器门禁未完成区域 17 → 12（剩 `network-layer`（mapped）与 `ui-css`、`host-accommodation`、`conversation-list`、`message-render`、`stream-render`、`tool-render`、`attachment-tray`、`settings-ui`、`conversation-operations`、`custom-tool-modal`、`mount-chat`）。证据：同批 vitest 15 文件 282 项、0.86.4 正式构建上 `host-bootstrap`/`markdown`/`page-ui-0810`/`tool-validation` 共 13/13。
 - 新发现（非本轮改动引入）：`e2e/agent-workflows.spec.ts:287`「sends bounded, accessible, redacted DOM snapshot state to the Provider」在 `39cb8db` 干净 worktree 重新构建后仍**稳定失败**，`providerServer.capturedPageSnapshots` 为空、`nodes` 为 `[]`，页面侧「快照语义已采集」断言本身通过；同一 spec 的「forks a conversation…」是抖动（复跑 2/2 通过）。R2 收尾时未跑这个 spec，所以此前没有暴露。需要定位快照没有随请求送达 Provider fixture 的原因。
 - 全仓 Biome 已清零 error：340 errors / 262 warnings → 0 errors / 234 warnings，`pnpm check` 退出码 0。修了 2 个真实 a11y 错误（`StarterTemplatesDialog` 的 aria-label 滥用改为 sr-only 文本、`ServerView` 用 label 包自定义 Select 改为 div + aria-label），其余为格式化与等价重写（optional chain、无意义 fragment、模板字符串、逗号运算符）。范围调整：排除 `media/promo-video`（独立 Remotion 包，自带 eslint 与 lockfile）、`docs/reviews/**` 关闭 formatter+linter（已归档证据产物），`**/*.svg` 关闭 noSvgWithoutTitle。剩余 234 条 warning 属结构性选择：noDescendingSpecificity 107、noImportantStyles 57（宿主页隔离必需的 !important）、noNonNullAssertion 68。
