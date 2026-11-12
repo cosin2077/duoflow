@@ -202,7 +202,7 @@ test("moves and resizes the desktop page Agent without leaving the viewport", as
       const bounds = await panel.boundingBox();
       return { width: Math.round(bounds?.width ?? 0), height: Math.round(bounds?.height ?? 0) };
     })
-    .toEqual({ width: 420, height: 876 });
+    .toEqual({ width: 576, height: 876 });
   // The new default fills the available height. First make room to exercise moving
   // and enlarging the window independently of the viewport boundary.
   const initialResize = extension.page.getByRole("button", { name: "调整面板大小", exact: true });
@@ -216,7 +216,7 @@ test("moves and resizes the desktop page Agent without leaving the viewport", as
   await extension.page.mouse.up();
   const initial = await panel.boundingBox();
   if (!initial) throw new Error("Page Agent panel is missing");
-  expect(Math.round(initial.width)).toBe(420);
+  expect(Math.round(initial.width)).toBe(576);
   expect(Math.round(initial.height)).toBe(640);
 
   const header = extension.page.locator(".wa-chat-header");

@@ -481,37 +481,20 @@
   display: none;
 }
 .wa-chat-shell.is-sidepanel .wa-message-actions {
-  /* Keep controls tabbable; focus-within expands the row as keyboard focus reaches it. */
+  /* Actions are always visible. The previous hover-only reveal collapsed this row to height 0 and
+     expanded it on hover, so every message jumped under the cursor and the controls were hidden
+     unless you happened to move the mouse over that message. */
   position: static;
   display: flex;
-  height: 0;
-  min-height: 0;
-  overflow: hidden;
-  translate: none;
-  margin: 0;
-  opacity: 0;
-  visibility: visible;
-  background: transparent;
-  pointer-events: none;
-}
-.wa-chat-shell.is-sidepanel .wa-message:hover .wa-message-actions,
-.wa-chat-shell.is-sidepanel .wa-message:focus-within .wa-message-actions {
   height: auto;
   min-height: var(--wa-2xl);
   overflow: visible;
+  translate: none;
   margin: var(--wa-xs) 0 0;
   opacity: 1;
+  visibility: visible;
+  background: transparent;
   pointer-events: auto;
-}
-@media (hover: none) {
-  .wa-chat-shell.is-sidepanel .wa-message-actions {
-    height: auto;
-    min-height: var(--wa-2xl);
-    overflow: visible;
-    margin: var(--wa-xs) 0 0;
-    opacity: 1;
-    pointer-events: auto;
-  }
 }
 .wa-chat-shell.is-sidepanel .wa-message-actions button {
   width: var(--wa-2xl);

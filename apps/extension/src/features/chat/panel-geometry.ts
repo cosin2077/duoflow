@@ -25,11 +25,49 @@ const EDGE_GAP = 12;
 const MIN_WIDTH = 360;
 const MIN_HEIGHT = 320;
 const DEFAULT_WIDTH = 420;
+const DEFAULT_WIDTH_RATIO = 0.45;
+const MAX_DEFAULT_WIDTH = 860;
 const LAUNCHER_SIZE = 64;
 const LAUNCHER_GAP = 24;
 
 function clamp(value: number, minimum: number, maximum: number): number {
   return Math.min(Math.max(value, minimum), Math.max(minimum, maximum));
+}
+
+/**
+ * Default window width for a given viewport. Narrow windows keep the historic 420px (or the full
+ * available width), wide windows let the panel use more of the page instead of staying a fixed
+ * column while the header and message column sit in a sea of empty space.
+ */
+export function defaultPanelWidth(viewport: ViewportSize): number {
+  const available = Math.max(0, viewport.width - EDGE_GAP * 2);
+  const preferred = Math.min(
+    Math.max(Math.round(viewport.width * DEFAULT_WIDTH_RATIO), DEFAULT_WIDTH),
+    MAX_DEFAULT_WIDTH,
+  );
+  return Math.min(preferred, available);
+}
+
+/** True when the panel still uses a default width, so a window resize should move it along. */
+export function followsDefaultPanelWidth(width: number, viewport: ViewportSize): boolean {
+  return Math.abs(width - defaultPanelWidth(viewport)) <= 1;
+}
+
+/**
+ * The historic fixed-width window: 420px docked to the right edge. Only that untouched layout is
+ * migrated to the responsive default; a 420px window the user dragged somewhere else is kept.
+ */
+export function isLegacyDefaultPanel(panel: PanelGeometry, viewport: ViewportSize): boolean {
+  return (
+    Math.abs(panel.width - DEFAULT_WIDTH) <= 1 &&
+    Math.abs(panel.x + panel.width - (viewport.width - EDGE_GAP)) <= 1
+  );
+}
+
+/** Re-applies the default width while keeping the docked right and bottom edges fixed. */
+export function withDefaultPanelWidth(panel: PanelGeometry, viewport: ViewportSize): PanelGeometry {
+  const width = defaultPanelWidth(viewport);
+  return clampPanel({ ...panel, width, x: panel.x + panel.width - width }, viewport);
 }
 
 export function calculatePageMaximized(viewport: ViewportSize): PanelGeometry {
@@ -61,11 +99,12 @@ export function clampPanel(panel: PanelGeometry, viewport: ViewportSize): PanelG
 }
 
 export function createDefaultPanel(viewport: ViewportSize): PanelGeometry {
+  const width = defaultPanelWidth(viewport);
   return clampPanel(
     {
-      x: viewport.width - DEFAULT_WIDTH - EDGE_GAP,
+      x: viewport.width - width - EDGE_GAP,
       y: EDGE_GAP,
-      width: DEFAULT_WIDTH,
+      width,
       height: viewport.height - EDGE_GAP * 2,
     },
     viewport,
