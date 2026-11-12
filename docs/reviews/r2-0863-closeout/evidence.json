@@ -46,5 +46,24 @@
       "bytes": 48156,
       "sha256": "2b2a133c87f943c4de33075272153c48c3d906b3af6190b30864d6c3f579a176"
     }
-  ]
+  ],
+  "productionBuild": {
+    "format": "web-assist-build",
+    "version": "0.86.3",
+    "buildId": "0655b30a8b3986e5",
+    "bundleHash": "0655b30a8b3986e51407b33c5c0bf31581b671d4a7f51099906e09a9da4163f2",
+    "sourceCommit": "9de7708d1a2243e29d13f56e47220ffa3c668dd9",
+    "sourceDirty": false,
+    "builtAt": "2026-11-12T04:28:43.136Z"
+  },
+  "productionSmoke": {
+    "passed": 3,
+    "failed": 0,
+    "cases": [
+      "transformed body viewport and composer",
+      "classic scrollbar overlays",
+      "selection close and maximize cleanup"
+    ],
+    "log": "/tmp/web-assist-r2-resume-20261112/production-smoke.log"
+  }
 }
