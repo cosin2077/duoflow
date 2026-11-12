@@ -5,7 +5,7 @@
     "sourceCommit": "8c89e1ae7f43ccd986e8649b2430359c55c51917",
     "buildId": "44937a66f89b3a28",
     "settleRule": "Wait for finite animations, no running .wa-page-panel width transition, and stable panel/composer/card/toolbar/spacer rects across at least two animation frames.",
-    "revision": "2026-11-12: research toggle sizes to its label at >=400px and is hidden when the idle toolbar is narrower than 250px, so research/permission geometry at 320/400/480 was re-recorded; all other widths unchanged."
+    "revision": "2026-11-12: narrow idle toolbars (<341px) render attach/research/permission/send as 44px icons with the research and permission labels hidden; from 341px both labels show and the research toggle sizes to its text. controls and labels re-recorded for 320/360/400/800; 480 unchanged."
   },
   "measurements": {
     "light-320": {
@@ -16,10 +16,16 @@
           "width": 44,
           "height": 44
         },
-        "permission": {
+        "research": {
           "x": 91,
           "y": 719,
-          "width": 100.02,
+          "width": 44,
+          "height": 44
+        },
+        "permission": {
+          "x": 137,
+          "y": 719,
+          "width": 44,
           "height": 44
         },
         "send": {
@@ -31,7 +37,7 @@
       },
       "labels": {
         "research": false,
-        "permission": true
+        "permission": false
       },
       "attachStyle": {
         "border": "1px solid rgba(0, 0, 0, 0)",
@@ -41,7 +47,7 @@
       "permissionStyle": {
         "border": "1px solid rgba(0, 0, 0, 0)",
         "backgroundColor": "rgba(0, 0, 0, 0)",
-        "padding": "0px 4px"
+        "padding": "0px"
       }
     },
     "dark-320": {
@@ -52,10 +58,16 @@
           "width": 44,
           "height": 44
         },
-        "permission": {
+        "research": {
           "x": 91,
           "y": 719,
-          "width": 100.02,
+          "width": 44,
+          "height": 44
+        },
+        "permission": {
+          "x": 137,
+          "y": 719,
+          "width": 44,
           "height": 44
         },
         "send": {
@@ -67,7 +79,7 @@
       },
       "labels": {
         "research": false,
-        "permission": true
+        "permission": false
       },
       "attachStyle": {
         "border": "1px solid rgba(0, 0, 0, 0)",
@@ -77,7 +89,7 @@
       "permissionStyle": {
         "border": "1px solid rgba(0, 0, 0, 0)",
         "backgroundColor": "rgba(0, 0, 0, 0)",
-        "padding": "0px 4px"
+        "padding": "0px"
       }
     },
     "light-360": {
@@ -97,7 +109,7 @@
         "permission": {
           "x": 137,
           "y": 719,
-          "width": 100.02,
+          "width": 44,
           "height": 44
         },
         "send": {
@@ -109,7 +121,7 @@
       },
       "labels": {
         "research": false,
-        "permission": true
+        "permission": false
       },
       "attachStyle": {
         "border": "1px solid rgba(0, 0, 0, 0)",
@@ -119,7 +131,7 @@
       "permissionStyle": {
         "border": "1px solid rgba(0, 0, 0, 0)",
         "backgroundColor": "rgba(0, 0, 0, 0)",
-        "padding": "0px 4px"
+        "padding": "0px"
       }
     },
     "dark-360": {
@@ -139,7 +151,7 @@
         "permission": {
           "x": 137,
           "y": 719,
-          "width": 100.02,
+          "width": 44,
           "height": 44
         },
         "send": {
@@ -151,7 +163,7 @@
       },
       "labels": {
         "research": false,
-        "permission": true
+        "permission": false
       },
       "attachStyle": {
         "border": "1px solid rgba(0, 0, 0, 0)",
@@ -161,7 +173,7 @@
       "permissionStyle": {
         "border": "1px solid rgba(0, 0, 0, 0)",
         "backgroundColor": "rgba(0, 0, 0, 0)",
-        "padding": "0px 4px"
+        "padding": "0px"
       }
     },
     "light-400": {
@@ -175,13 +187,13 @@
         "research": {
           "x": 91,
           "y": 719,
-          "width": 92.02,
+          "width": 44,
           "height": 44
         },
         "permission": {
-          "x": 185.02,
+          "x": 137,
           "y": 719,
-          "width": 94.02,
+          "width": 44,
           "height": 44
         },
         "send": {
@@ -192,8 +204,8 @@
         }
       },
       "labels": {
-        "research": true,
-        "permission": true
+        "research": false,
+        "permission": false
       },
       "attachStyle": {
         "border": "1px solid rgba(0, 0, 0, 0)",
@@ -203,7 +215,7 @@
       "permissionStyle": {
         "border": "1px solid rgba(0, 0, 0, 0)",
         "backgroundColor": "rgba(0, 0, 0, 0)",
-        "padding": "0px 4px"
+        "padding": "0px"
       }
     },
     "dark-400": {
@@ -217,13 +229,13 @@
         "research": {
           "x": 91,
           "y": 719,
-          "width": 92.02,
+          "width": 44,
           "height": 44
         },
         "permission": {
-          "x": 185.02,
+          "x": 137,
           "y": 719,
-          "width": 94.02,
+          "width": 44,
           "height": 44
         },
         "send": {
@@ -234,8 +246,8 @@
         }
       },
       "labels": {
-        "research": true,
-        "permission": true
+        "research": false,
+        "permission": false
       },
       "attachStyle": {
         "border": "1px solid rgba(0, 0, 0, 0)",
@@ -245,7 +257,7 @@
       "permissionStyle": {
         "border": "1px solid rgba(0, 0, 0, 0)",
         "backgroundColor": "rgba(0, 0, 0, 0)",
-        "padding": "0px 4px"
+        "padding": "0px"
       }
     },
     "light-480": {
@@ -343,17 +355,17 @@
         "research": {
           "x": 79,
           "y": 733,
-          "width": 28,
+          "width": 88.02,
           "height": 28
         },
         "permission": {
-          "x": 109,
+          "x": 169.02,
           "y": 733,
           "width": 100.02,
           "height": 28
         },
         "send": {
-          "x": 307,
+          "x": 367,
           "y": 731,
           "width": 32,
           "height": 32
@@ -385,17 +397,17 @@
         "research": {
           "x": 79,
           "y": 733,
-          "width": 28,
+          "width": 88.02,
           "height": 28
         },
         "permission": {
-          "x": 109,
+          "x": 169.02,
           "y": 733,
           "width": 100.02,
           "height": 28
         },
         "send": {
-          "x": 307,
+          "x": 367,
           "y": 731,
           "width": 32,
           "height": 32

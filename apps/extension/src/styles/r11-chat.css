@@ -992,16 +992,10 @@
   gap: 2px;
   height: 44px;
 }
-/* The idle composer needs the same guard: below ~250px the toolbar cannot fit attach, research,
-   permission and send at their 44px touch targets, and the flex row used to overlap the research
-   toggle with the permission control instead of dropping a control. */
+/* The idle page composer is measured as a container so narrow panels degrade by label instead of
+   dropping controls: below 341px attach, research, permission and send all stay, icon-only. */
 .wa-page-root .wa-composer:not(.is-active) .wa-composer-toolbar {
   container: idle-toolbar / inline-size;
-}
-@container idle-toolbar (max-width: 250px) {
-  .wa-page-root .wa-composer:not(.is-active) .wa-composer-card .wa-deep-research-toggle {
-    display: none;
-  }
 }
 @container running-toolbar (max-width: 292px) {
   .wa-page-root .wa-composer.is-active .wa-composer-card .wa-deep-research-toggle {
@@ -1202,13 +1196,35 @@
   }
 }
 
-/* When the research label is visible the toggle must size to its text. With a fixed 28-32px box the
-   48px「深度调研」label overflowed on both sides and painted over the attach button and the
-   permission control. The compact state keeps the icon-only box through [data-research-compact]. */
-.wa-root.wa-page-root .wa-composer-toolbar:not([data-research-compact]) .wa-deep-research-toggle {
-  width: auto;
-  min-width: 0;
-  max-width: none;
-  gap: var(--wa-xs);
-  padding-inline: var(--wa-sm);
+/* Narrow idle toolbars switch every text control to its 44px icon so nothing is clipped and no
+   label paints over its neighbour. The container is the toolbar itself, so a narrow panel inside a
+   wide window behaves exactly like a narrow window. */
+@container idle-toolbar (max-width: 340px) {
+  .wa-root.wa-page-root .wa-composer .wa-composer-card .wa-r9-tool-label,
+  .wa-root.wa-page-root .wa-composer .wa-composer-card .wa-r9-permission-label,
+  .wa-root.wa-page-root .wa-composer .wa-composer-card .wa-r9-chevron {
+    display: none;
+  }
+  .wa-root.wa-page-root .wa-composer .wa-composer-card .wa-deep-research-toggle,
+  .wa-root.wa-page-root .wa-composer .wa-composer-card .wa-permission-control .wa-more-button {
+    width: 44px;
+    min-width: 44px;
+    max-width: 44px;
+    height: 44px;
+    min-height: 44px;
+    padding: 0;
+    gap: 0;
+    justify-content: center;
+  }
+}
+/* With room for the label the toggle must size to its text. A fixed 28-32px box made the 48px
+   「深度调研」label overflow on both sides and paint over attach and the permission control. */
+@container idle-toolbar (min-width: 341px) {
+  .wa-root.wa-page-root .wa-composer-toolbar:not([data-research-compact]) .wa-deep-research-toggle {
+    width: auto;
+    min-width: 0;
+    max-width: none;
+    gap: var(--wa-xs);
+    padding-inline: var(--wa-sm);
+  }
 }
