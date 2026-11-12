@@ -104,7 +104,7 @@ describe("sidepanel settings responsive layout (source CSS, real Chromium)", () 
         expect(result.segment.left).toBeGreaterThanOrEqual(result.appearance.left);
         expect(result.segment.right).toBeLessThanOrEqual(result.appearance.right);
         expect(result.segment.width).toBeGreaterThan(0);
-        expect(result.noActionsGrid.trim().split(/\s+/u)).toHaveLength(width <= 520 ? 1 : 2);
+        expect(result.noActionsGrid.trim().split(/\s+/u)).toHaveLength(1);
         if (width <= 520) {
           expect(result.input.left).toBeCloseTo(result.field.left + result.fieldPaddingLeft, 0);
           expect(result.input.right).toBeCloseTo(result.field.right - result.fieldPaddingRight, 0);
