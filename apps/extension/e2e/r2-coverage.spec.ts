@@ -1,6 +1,7 @@
 import { readFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import { expect, test } from "./fixtures/extension";
+import { measureIdleToolbar } from "./helpers/r2-toolbar-baseline";
 
 test.afterEach(({ providerServer }) => {
   delete providerServer.agentResponder;
@@ -166,7 +167,7 @@ test("page shell retains one host across open, reload, and body replacement", as
 test("page shell remains in the viewport under transformed body and direct-child styles", async ({
   extension,
   providerServer,
-}) => {
+}, testInfo) => {
   await extension.configureProvider(providerServer.primaryUrl);
   const page = extension.page;
   const fixturePath = fileURLToPath(
@@ -177,18 +178,22 @@ test("page shell remains in the viewport under transformed body and direct-child
     route.fulfill({ status: 200, contentType: "text/html", body: fixtureHtml }),
   );
   await page.goto(`${providerServer.primaryUrl}/r2-body-style-anchor`);
-  await page.getByRole("button", { name: "打开 Web Assist" }).click();
 
   const panel = page.locator(".wa-page-panel");
-  await expect(panel).toBeVisible();
   for (const colorScheme of ["light", "dark"] as const) {
     await page.emulateMedia({ colorScheme });
     for (const width of [1280, 360] as const) {
-      await page.setViewportSize({ width, height: 900 });
+      const viewport = { width, height: 900 };
+      await page.setViewportSize(viewport);
+      // Each case starts at the default desktop geometry. Resizing an existing
+      // panel to mobile deliberately clamps its remembered desktop width.
+      await page.reload();
+      await page.getByRole("button", { name: "打开 Web Assist" }).click();
       await expect(panel).toBeVisible();
       await expect
         .poll(async () => panel.boundingBox().then((box) => box?.width ?? 0))
         .toBe(width === 360 ? 360 : 420);
+      await measureIdleToolbar(page, page.locator(".wa-composer"));
       const researchButton = page.getByRole("button", { name: "单次深度调研" });
       await expect(researchButton).toBeVisible();
       const researchGeometry = await researchButton.evaluate((button) => {
@@ -224,9 +229,12 @@ test("page shell remains in the viewport under transformed body and direct-child
           4,
         );
       } else {
-        expect(
-          await researchButton.boundingBox().then((box) => box?.height ?? 999),
-        ).toBeLessThanOrEqual(32);
+        // Page controls retain 44px touch targets at mobile widths. The hidden
+        // label must not turn this icon button into a taller, wrapped control.
+        await expect(researchButton.locator(".wa-r9-tool-label")).toBeHidden();
+        const buttonBox = await researchButton.boundingBox();
+        expect(buttonBox?.height).toBe(width === 360 ? 44 : 32);
+        if (width === 360) expect(buttonBox?.width).toBe(44);
       }
 
       const toolbarCenterSpread = await page.locator(".wa-composer-toolbar").evaluate((toolbar) => {
@@ -245,6 +253,12 @@ test("page shell remains in the viewport under transformed body and direct-child
       expect(panelBox).not.toBeNull();
       expect(panelBox?.x).toBeGreaterThanOrEqual(0);
       expect((panelBox?.x ?? 0) + (panelBox?.width ?? 0)).toBeLessThanOrEqual(width + 1);
+      expect(panelBox?.y).toBeGreaterThanOrEqual(0);
+      expect((panelBox?.y ?? 0) + (panelBox?.height ?? 0)).toBeLessThanOrEqual(viewport.height + 1);
+      await page.mouse.move(1, 1);
+      await page.screenshot({
+        path: testInfo.outputPath(`body-style-${colorScheme}-${width}.png`),
+      });
     }
   }
   await page.emulateMedia({ colorScheme: "light" });
