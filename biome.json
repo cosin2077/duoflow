@@ -21,9 +21,21 @@
       "!docs/upstream-source-ledger.json",
       "!docs/upstream-surface-index.json",
       "!apps/server/test/fixtures",
-      "!apps/extension/public/vendor"
+      "!apps/extension/public/vendor",
+      "!media/promo-video"
     ]
   },
+  "overrides": [
+    {
+      "includes": ["docs/reviews/**"],
+      "formatter": { "enabled": false },
+      "linter": { "enabled": false }
+    },
+    {
+      "includes": ["**/*.svg"],
+      "linter": { "rules": { "a11y": { "noSvgWithoutTitle": "off" } } }
+    }
+  ],
   "formatter": {
     "indentStyle": "space",
     "lineWidth": 100

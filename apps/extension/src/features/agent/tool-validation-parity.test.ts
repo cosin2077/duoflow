@@ -233,6 +233,7 @@ describe("fixed 0.78.13 Script and Tool validation", () => {
   it.each([
     "async(args)=>({ok:true})",
     "function(args){return args;}",
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: fixture holds agent source text verbatim.
     "/*before*/ (async(args)=>{return `nested ${`value ${args.id}`}`}) // after",
     "async()=>{} // end",
     "(()=>{globalThis.validationWasEvaluated=true;return ()=>1})()",

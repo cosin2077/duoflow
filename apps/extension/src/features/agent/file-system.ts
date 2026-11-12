@@ -1667,8 +1667,7 @@ export class FileSystemService {
     assertSignal(ctx.signal);
     const operation = await this.completedOperation(raw, ctx, await actionFingerprint(raw));
     if (
-      !operation ||
-      !operation.provenance ||
+      !operation?.provenance ||
       !ctx.provenance ||
       operation.provenance.runId !== ctx.provenance.runId ||
       operation.provenance.callId !== ctx.provenance.callId ||

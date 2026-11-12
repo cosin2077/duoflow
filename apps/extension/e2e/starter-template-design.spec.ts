@@ -108,9 +108,9 @@ test("matches the approved starter-template dialog at narrow widths and themes",
     await expect(row.locator(".wa-starter-edit")).toBeVisible();
     await expect(row.locator(".wa-starter-grip")).toHaveCSS("opacity", "1");
     await expect(row.locator(".wa-starter-edit")).toHaveCSS("opacity", "1");
-    const hoverGripFocusVisible = await row.locator(".wa-starter-grip").evaluate((element) =>
-      element.matches(":focus-visible"),
-    );
+    const hoverGripFocusVisible = await row
+      .locator(".wa-starter-grip")
+      .evaluate((element) => element.matches(":focus-visible"));
     expect(hoverGripFocusVisible).toBe(false);
     const nameAfterHover = await row.locator(".wa-starter-name").boundingBox();
     const gripBox = await row.locator(".wa-starter-grip").boundingBox();
@@ -134,9 +134,9 @@ test("matches the approved starter-template dialog at narrow widths and themes",
     await row.locator(".wa-starter-row").focus();
     await extension.page.keyboard.press("Tab");
     await expect(row.locator(".wa-starter-grip")).toBeFocused();
-    const gripFocusVisible = await row.locator(".wa-starter-grip").evaluate((element) =>
-      element.matches(":focus-visible"),
-    );
+    const gripFocusVisible = await row
+      .locator(".wa-starter-grip")
+      .evaluate((element) => element.matches(":focus-visible"));
     expect(gripFocusVisible).toBe(true);
     await expect(row.locator(".wa-starter-edit")).toHaveCSS("opacity", "1");
 
@@ -161,16 +161,16 @@ test("matches the approved starter-template dialog at narrow widths and themes",
       const footerButtons = footerElement
         ? [...footerElement.querySelectorAll<HTMLElement>("button")].map((button) => {
             const rect = button.getBoundingClientRect();
-            return footerBox
-              ? rect.left >= footerBox.left && rect.right <= footerBox.right
-              : false;
+            return footerBox ? rect.left >= footerBox.left && rect.right <= footerBox.right : false;
           })
         : [];
       return {
         inputHeight: input?.getBoundingClientRect().height,
         textareaHeight: textarea?.getBoundingClientRect().height,
         textareaFocus: textarea ? getComputedStyle(textarea).boxShadow : "none",
-        footerFits: Boolean(footerElement && footerElement.scrollWidth <= footerElement.clientWidth),
+        footerFits: Boolean(
+          footerElement && footerElement.scrollWidth <= footerElement.clientWidth,
+        ),
         footerButtonsInside: footerButtons.every(Boolean),
         inside: Boolean(
           footerBox && footerBox.left >= dialogBox.left && footerBox.right <= dialogBox.right,
@@ -198,9 +198,9 @@ test("matches the approved starter-template dialog at narrow widths and themes",
     await darkRow.hover();
     await expect(darkRow.locator(".wa-starter-edit")).toBeVisible();
     await expect(darkRow.locator(".wa-starter-edit")).toHaveCSS("opacity", "1");
-    const darkGripFocusVisible = await darkRow.locator(".wa-starter-grip").evaluate((element) =>
-      element.matches(":focus-visible"),
-    );
+    const darkGripFocusVisible = await darkRow
+      .locator(".wa-starter-grip")
+      .evaluate((element) => element.matches(":focus-visible"));
     expect(darkGripFocusVisible).toBe(false);
     await capture(`starter-hover-dark-${width}.png`);
     await darkRow.getByRole("button", { name: /^编辑模板/u }).click();
@@ -235,9 +235,10 @@ test("matches the approved starter-template dialog at narrow widths and themes",
   const gripHit = await firstGrip.evaluate((element) => {
     const rect = element.getBoundingClientRect();
     const root = element.getRootNode();
-    const hit = root instanceof ShadowRoot
-      ? root.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2)
-      : document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2);
+    const hit =
+      root instanceof ShadowRoot
+        ? root.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2)
+        : document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2);
     return {
       hit: hit instanceof Element ? hit.tagName.toLowerCase() : "none",
       isTarget: hit === element || Boolean(hit && element.contains(hit)),

@@ -212,8 +212,7 @@ export class ObservationCoordinator {
   recordNativeHttp(owner: CaptureOwner, entry: NativeHttpEntry): void {
     const ctx = this.recorder.contextForRun(owner.runId);
     if (
-      !ctx ||
-      ctx.captureMode !== "full" ||
+      ctx?.captureMode !== "full" ||
       this.nativeStopped.has(owner.runId) ||
       !this.recorder.activeContexts().some((active) => active.runId === owner.runId) ||
       ctx.target?.tabId !== entry.tabId ||
@@ -256,8 +255,7 @@ export class ObservationCoordinator {
       const ctx = this.recorder.contextForRun(row.owner.runId),
         target = ctx?.target;
       if (
-        !ctx ||
-        ctx.captureMode !== "full" ||
+        ctx?.captureMode !== "full" ||
         !target ||
         target.tabId !== sender.tab?.id ||
         target.frameId !== (sender.frameId ?? 0) ||

@@ -574,13 +574,11 @@ export function ProviderForm({
         optionsClassName="wa-field"
         advanced
         help={
-          <>
-            {sidepanel ? (
-              <>token；留空为默认 100 万，超过 80% 自动压缩</>
-            ) : (
-              <>token，0 或留空为默认 100 万；超过窗口 80% 自动压缩历史。</>
-            )}
-          </>
+          sidepanel ? (
+            <>token；留空为默认 100 万，超过 80% 自动压缩</>
+          ) : (
+            <>token，0 或留空为默认 100 万；超过窗口 80% 自动压缩历史。</>
+          )
         }
       >
         <NumberInput
@@ -601,16 +599,14 @@ export function ProviderForm({
         optionsClassName="wa-field"
         advanced
         help={
-          <>
-            {sidepanel ? (
-              <>默认 60,000 token；小窗口按 20% 限制，下一次运行生效。</>
-            ) : (
-              <>
-                默认 60,000 tokens；小窗口自动限制为窗口的
-                20%。请按模型服务支持的输出上限设置；下一次运行生效。
-              </>
-            )}
-          </>
+          sidepanel ? (
+            <>默认 60,000 token；小窗口按 20% 限制，下一次运行生效。</>
+          ) : (
+            <>
+              默认 60,000 tokens；小窗口自动限制为窗口的
+              20%。请按模型服务支持的输出上限设置；下一次运行生效。
+            </>
+          )
         }
       >
         <NumberInput
@@ -631,13 +627,11 @@ export function ProviderForm({
         optionsClassName="wa-field"
         advanced
         help={
-          <>
-            {sidepanel ? (
-              <>秒；范围 10–3600，默认 300。</>
-            ) : (
-              <>秒，范围 10–3600，默认 300；单次历史压缩的总时限。大历史/慢模型可调大。</>
-            )}
-          </>
+          sidepanel ? (
+            <>秒；范围 10–3600，默认 300。</>
+          ) : (
+            <>秒，范围 10–3600，默认 300；单次历史压缩的总时限。大历史/慢模型可调大。</>
+          )
         }
       >
         <NumberInput
@@ -664,13 +658,11 @@ export function ProviderForm({
         optionsClassName="wa-field"
         advanced
         help={
-          <>
-            {sidepanel ? (
-              <>个；默认 10000，调低需确认删除最旧空闲会话。</>
-            ) : (
-              <>当前 origin 最多保存的独立主会话数，默认 10000；调低并触发删除时会先确认。</>
-            )}
-          </>
+          sidepanel ? (
+            <>个；默认 10000，调低需确认删除最旧空闲会话。</>
+          ) : (
+            <>当前 origin 最多保存的独立主会话数，默认 10000；调低并触发删除时会先确认。</>
+          )
         }
       >
         <NumberInput
@@ -711,13 +703,11 @@ export function ProviderForm({
         optionsClassName="wa-field"
         advanced
         help={
-          <>
-            {sidepanel ? (
-              <>选择摘要与近期原文，或按批加载完整历史。</>
-            ) : (
-              <>模型上下文显示摘要与近期原文；完整历史仍按每批 100 条渐进加载。</>
-            )}
-          </>
+          sidepanel ? (
+            <>选择摘要与近期原文，或按批加载完整历史。</>
+          ) : (
+            <>模型上下文显示摘要与近期原文；完整历史仍按每批 100 条渐进加载。</>
+          )
         }
       >
         <Select
@@ -742,13 +732,11 @@ export function ProviderForm({
         optionsClassName="wa-field"
         advanced
         help={
-          <>
-            {sidepanel ? (
-              <>对话停止时判断是否继续；留空用主模型。</>
-            ) : (
-              <>对话停止时判断是否继续所用的轻量模型（可选）；留空用主模型。</>
-            )}
-          </>
+          sidepanel ? (
+            <>对话停止时判断是否继续；留空用主模型。</>
+          ) : (
+            <>对话停止时判断是否继续所用的轻量模型（可选）；留空用主模型。</>
+          )
         }
       >
         <input
@@ -770,13 +758,11 @@ export function ProviderForm({
         optionsClassName="wa-field"
         advanced
         help={
-          <>
-            {sidepanel ? (
-              <>次；默认 3，0 为禁用。</>
-            ) : (
-              <>连续自动模拟用户继续的上限（0 = 禁用），默认 3；超限即停，防无限循环。</>
-            )}
-          </>
+          sidepanel ? (
+            <>次；默认 3，0 为禁用。</>
+          ) : (
+            <>连续自动模拟用户继续的上限（0 = 禁用），默认 3；超限即停，防无限循环。</>
+          )
         }
       >
         <NumberInput
@@ -803,16 +789,13 @@ export function ProviderForm({
         optionsClassName="wa-field"
         advanced
         help={
-          <>
-            {sidepanel ? (
-              <>最多 4000 字符；当前会话可用命令临时覆盖。</>
-            ) : (
-              <>
-                作为全局默认判断规则；当前会话可用 /auto-steering-prompt 临时覆盖，最多 4000
-                个字符。
-              </>
-            )}
-          </>
+          sidepanel ? (
+            <>最多 4000 字符；当前会话可用命令临时覆盖。</>
+          ) : (
+            <>
+              作为全局默认判断规则；当前会话可用 /auto-steering-prompt 临时覆盖，最多 4000 个字符。
+            </>
+          )
         }
       >
         <textarea
@@ -1442,7 +1425,9 @@ export function ProviderForm({
                       {testingSearch ? "测试中…" : "测试搜索"}
                     </button>
                     {searchStatus ? (
-                      <output className={searchStatus.startsWith("搜索可用") ? "is-ok" : "is-error"}>
+                      <output
+                        className={searchStatus.startsWith("搜索可用") ? "is-ok" : "is-error"}
+                      >
                         {searchStatus}
                       </output>
                     ) : null}

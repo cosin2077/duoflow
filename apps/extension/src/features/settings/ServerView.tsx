@@ -465,7 +465,9 @@ export function ServerView({
         ) : null}
       </div>
       <div className="wa-field wa-server-url-field">
-        <label className="wa-field-label" htmlFor="wa-server-url">Server 地址</label>
+        <label className="wa-field-label" htmlFor="wa-server-url">
+          Server 地址
+        </label>
         <div className="wa-server-grid">
           <input
             id="wa-server-url"
@@ -520,7 +522,7 @@ export function ServerView({
         </div>
       ) : null}
       <div className="wa-server-auth-grid">
-        <label className="wa-field">
+        <div className="wa-field">
           <span className="wa-field-label">鉴权方式</span>
           <Select
             className="wa-input-f"
@@ -531,10 +533,12 @@ export function ServerView({
             <option value="token">Bearer Token</option>
             <option value="basic">用户名与密码</option>
           </Select>
-        </label>
+        </div>
         {server.authMode === "token" ? (
           <div className="wa-field">
-            <label className="wa-field-label" htmlFor="wa-server-token">Server Token</label>
+            <label className="wa-field-label" htmlFor="wa-server-token">
+              Server Token
+            </label>
             <SecretInput
               id="wa-server-token"
               label="Server Token"
@@ -575,7 +579,9 @@ export function ServerView({
               />
             </label>
             <div className="wa-field">
-              <label className="wa-field-label" htmlFor="wa-server-password">密码</label>
+              <label className="wa-field-label" htmlFor="wa-server-password">
+                密码
+              </label>
               <SecretInput
                 id="wa-server-password"
                 label="密码"
@@ -637,7 +643,8 @@ export function ServerView({
               会话变更后自动创建 Archive v5 归档
             </label>
             <div className="wa-hint">
-              Archive v5 与旧版加密备份独立；启用后会在会话变更后合并调度一次，未连接目标时保留失败状态并等待下一次变更。
+              Archive v5
+              与旧版加密备份独立；启用后会在会话变更后合并调度一次，未连接目标时保留失败状态并等待下一次变更。
             </div>
           </div>
         </div>
@@ -652,7 +659,9 @@ export function ServerView({
         <label htmlFor="wa-server-remote-control">允许 Server Remote Control</label>
       </div>
       <div className="wa-field wa-server-client-field">
-        <label className="wa-field-label" htmlFor="wa-server-client-name">客户端名称</label>
+        <label className="wa-field-label" htmlFor="wa-server-client-name">
+          客户端名称
+        </label>
         <div className="wa-server-client-control">
           <input
             id="wa-server-client-name"

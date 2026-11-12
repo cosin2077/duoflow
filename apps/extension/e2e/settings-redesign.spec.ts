@@ -210,7 +210,7 @@ for (const width of [320, 360, 400]) {
           .map((node) => node.className);
         return {
           overflow: overflowing,
-          gap: first && next && next.height ? next.top - first.bottom : 20,
+          gap: first && next?.height ? next.top - first.bottom : 20,
         };
       });
       expect(check.overflow).toEqual([]);

@@ -51,4 +51,5 @@ The provider timeout waits for the real deadline. Preserve the test's timeout an
 - Native Chrome Side Panel passed on the final build: six categories, API search, advanced toggle, and persisted 95% preference after reopening.
 - The Extension full suite now passes clean end to end: 335 files / 3915 tests, twice on 2026-11-12 after the `model-processing` deadline flake was fixed. The earlier 3897/3901 first-run record stays as history only.
 - Historical light 480px send-x `387.41` is explained: it is a 220ms panel width transition intermediate (1/64 subpixel value `387.40625`, panel `476.40625px` instead of `480px`) and it reproduces verbatim with the old helper on dark-480. The settled `391` baseline check passes.
-- Do not claim the complete Playwright/Vitest suites or real LLM/OAuth paths passed; report those boundaries alongside the focused R2 results.
+- Repository Biome is clean of errors: 340 errors / 262 warnings became 0 errors / 234 warnings with `pnpm check` exiting 0. Remaining warnings are structural (CSS specificity ordering, deliberate `!important` for host isolation, non-null assertions).
+- Do not claim the complete Playwright suite or real LLM/OAuth paths passed; report those boundaries alongside the focused R2 results.

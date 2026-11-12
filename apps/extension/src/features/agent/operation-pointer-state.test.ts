@@ -19,7 +19,7 @@ function region(from: string, to: string) {
   if (start < 0 || end <= start) throw Error("fixed upstream region unavailable");
   return source.slice(start, end);
 }
-const labels = region("  const CONVERSATION_ACTIVITY_LABELS = {", "\n  };") + "\n  };";
+const labels = `${region("  const CONVERSATION_ACTIVITY_LABELS = {", "\n  };")}\n  };`;
 const derive = region(
   "  function deriveConversationActivity(",
   "  function sanitizeTaskErrorMessage(",
@@ -31,7 +31,7 @@ const present = region(
 const fixedRegion = labels + derive + present;
 const context = createContext({});
 new Script(
-  fixedRegion + "\nglobalThis.presentation=agentOperationPointerActivityPresentation",
+  `${fixedRegion}\nglobalThis.presentation=agentOperationPointerActivityPresentation`,
 ).runInContext(context);
 const oracle = context.presentation as (state: unknown) => Record<string, unknown>;
 const phases: ConversationActivityPhase[] = [
@@ -89,7 +89,7 @@ describe("fixed 0.78.13 pointer state", () => {
   it.each(["tool", "approval"] as const)(
     "retains bounded, whitespace-normalized %s details",
     (phase) => {
-      const detail = "  first\n second  " + "detail".repeat(30);
+      const detail = `  first\n second  ${"detail".repeat(30)}`;
       expect(operationPointerPresentation(run("waiting_tool", phase, detail))).toMatchObject(
         oracle({ activity: { phase, detail }, controller: { signal: { aborted: false } } }),
       );

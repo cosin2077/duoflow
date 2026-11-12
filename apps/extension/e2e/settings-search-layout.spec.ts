@@ -41,7 +41,8 @@ async function exerciseSearchSettings(extension: ExtensionHarness, page: Page, t
     ),
   );
   if (boxes.some((box) => box === null)) throw new Error("Search controls are missing");
-  const [choicesBox, endpointBox, secretBox, feedbackBox, actionsBox, buttonBox, descriptionBox] = boxes;
+  const [choicesBox, endpointBox, secretBox, feedbackBox, actionsBox, buttonBox, descriptionBox] =
+    boxes;
   if (
     !choicesBox ||
     !endpointBox ||
