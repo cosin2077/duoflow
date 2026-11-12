@@ -104,18 +104,16 @@ async function measureRunningSidepanel(page: Page) {
     };
     const toolbar = pick(".wa-composer-toolbar");
     const card = pick(".wa-composer-card");
-    if (!toolbar || !card) throw new Error("Running composer fixture is missing");
+    const stop = pick(".wa-composer-stop");
+    const send = pick(".wa-send-button");
+    if (!toolbar || !card || !stop) throw new Error("Running composer fixture is missing");
     const controls = [
       ...toolbar.querySelectorAll<HTMLElement>(
         ".wa-attach-button,.wa-deep-research-toggle,.wa-more-button,.wa-r11-queue-mode button,.wa-r11-queue-mode-compact,.wa-composer-stop,.wa-send-button",
       ),
     ].filter((element) => {
       const style = getComputedStyle(element);
-      return (
-        style.display !== "none" &&
-        style.visibility !== "hidden" &&
-        element.getClientRects().length > 0
-      );
+      return style.display !== "none" && element.getClientRects().length > 0;
     });
     return {
       viewportWidth: innerWidth,
@@ -124,8 +122,8 @@ async function measureRunningSidepanel(page: Page) {
       toolbarScrollWidth: toolbar.scrollWidth,
       card: rect(card),
       controls: controls.map(rect),
-      stop: rect(pick(".wa-composer-stop")!),
-      send: pick(".wa-send-button") ? rect(pick(".wa-send-button")!) : null,
+      stop: rect(stop),
+      send: send ? rect(send) : null,
       modeReserved: pick(".wa-r11-queue-mode")?.getAttribute("aria-hidden") === "true",
       sendReserved: pick(".wa-send-button")?.getAttribute("aria-hidden") === "true",
     };
@@ -145,7 +143,10 @@ function expectRunningSidepanelFits(bounds: Awaited<ReturnType<typeof measureRun
     expect(control.bottom).toBeLessThanOrEqual(bounds.card.bottom);
   }
   for (let index = 1; index < bounds.controls.length; index++) {
-    expect(bounds.controls[index - 1]!.right).toBeLessThanOrEqual(bounds.controls[index]!.left + 1);
+    const previous = bounds.controls[index - 1];
+    const current = bounds.controls[index];
+    if (!previous || !current) throw new Error("Running control disappeared");
+    expect(previous.right).toBeLessThanOrEqual(current.left + 1);
   }
 }
 
@@ -300,8 +301,10 @@ describe("sidepanel running composer controls (source CSS, real Chromium)", () =
         expect(Boolean(bounds.send)).toBe(hasText);
         layouts.push(bounds);
       }
-      expect(layouts[1]!.stop).toEqual(layouts[0]!.stop);
-      expect(layouts[1]!.card).toEqual(layouts[0]!.card);
+      const [empty, draft] = layouts;
+      if (!empty || !draft) throw new Error("Both draft layouts are required");
+      expect(draft.stop).toEqual(empty.stop);
+      expect(draft.card).toEqual(empty.card);
     } finally {
       await page.close();
     }
