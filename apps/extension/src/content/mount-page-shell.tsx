@@ -6,12 +6,14 @@ import { getChromeLifecycleHookToolApprovalSource } from "../features/agent/life
 import type { OperationPointerSessionSource } from "../features/agent/operation-pointer-state";
 import { pageUiStateFor } from "../platform/ui/page-ui-state";
 import { UiRootProvider } from "../platform/ui/ui-root";
+import { applyPageShellMountTypography } from "./page-shell-anchor";
 import { installUiInputIsolation } from "./ui-input-isolation";
 
 export function mountPageShell(
   container: HTMLElement,
   operationPointerSource?: OperationPointerSessionSource,
 ): { unmount(): void } {
+  applyPageShellMountTypography(container);
   const rootNode = container.getRootNode();
   if (rootNode instanceof ShadowRoot && rootNode.host instanceof HTMLElement)
     rootNode.host.dataset.webAssistRoot = "";
