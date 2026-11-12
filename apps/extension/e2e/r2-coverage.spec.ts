@@ -167,6 +167,7 @@ test("page shell remains in the viewport under transformed body and direct-child
   extension,
   providerServer,
 }) => {
+  await extension.configureProvider(providerServer.primaryUrl);
   const page = extension.page;
   const fixturePath = fileURLToPath(
     new URL("./fixtures/pages/r2-body-style-anchor.html", import.meta.url),
