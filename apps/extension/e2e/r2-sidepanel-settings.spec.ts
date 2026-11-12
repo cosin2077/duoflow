@@ -71,7 +71,9 @@ test("persistent search jumps to advanced fields, preserves navigation, and supp
   const nav = panel.getByRole("navigation", { name: "设置分类" });
   await search.click();
   await expect(panel.getByRole("region", { name: "模型与 API" })).toBeVisible();
-  await expect(panel.getByRole("textbox", { name: "翻译模型（可选）", includeHidden: true })).toBeHidden();
+  await expect(
+    panel.getByRole("textbox", { name: "翻译模型（可选）", includeHidden: true }),
+  ).toBeHidden();
   await search.fill("压缩超时");
   await expect(panel.getByRole("option").filter({ hasText: "压缩超时" })).toBeVisible();
   await expect(nav).toBeVisible();
@@ -122,6 +124,7 @@ test("the one-shot research menu shares composer state and marks only the accept
 }, testInfo) => {
   await extension.configureProvider(providerServer.primaryUrl);
   providerServer.agentResponder = () => ({ content: "R2 research result" });
+  const initialRuns = await extension.rpc<Array<{ id: string }>>("run.list", {});
   const page = extension.page;
   await page.getByRole("button", { name: "打开 Web Assist" }).click();
   await page.getByRole("button", { name: "更多对话操作" }).click();
@@ -132,9 +135,27 @@ test("the one-shot research menu shares composer state and marks only the accept
   await page.getByRole("combobox", { name: "给 Agent 的指令" }).fill(prompt);
   await page.getByRole("button", { name: "发送指令" }).click();
   await expect(toggle).toHaveAttribute("aria-pressed", "false");
-  await expect.poll(() => extension.runStatuses()).toContain("completed");
-  const runs = await extension.rpc<Array<{ id: string; researchMode?: boolean }>>("run.list", {});
-  expect(runs.some((run) => run.researchMode === true)).toBe(true);
+  await expect
+    .poll(async () => {
+      const current = await extension.rpc<Array<{ id: string; status: string }>>("run.list", {});
+      return current.some(
+        (run) => !initialRuns.some((prior) => prior.id === run.id) && run.status === "completed",
+      );
+    })
+    .toBe(true);
+  const researchRuns = await extension.rpc<
+    Array<{ id: string; conversationId: string; researchMode?: boolean; status: string }>
+  >("run.list", {});
+  const researchRunIds = new Set(initialRuns.map((run) => run.id));
+  const acceptedResearchRuns = researchRuns.filter((run) => !researchRunIds.has(run.id));
+  expect(acceptedResearchRuns).toHaveLength(1);
+  const [acceptedResearchRun] = acceptedResearchRuns;
+  expect(acceptedResearchRun).toMatchObject({ status: "completed", researchMode: true });
+  const researchMessages = (await extension.messages()).filter(
+    (message) => message.role === "user" && message.content.includes(prompt),
+  );
+  expect(researchMessages).toHaveLength(1);
+  expect(researchMessages[0]?.conversationId).toBe(acceptedResearchRun?.conversationId);
   await page.getByRole("button", { name: "更多对话操作" }).click();
   await expect(page.getByRole("menuitemcheckbox", { name: "单次深度调研" })).toHaveAttribute(
     "aria-checked",
@@ -142,20 +163,32 @@ test("the one-shot research menu shares composer state and marks only the accept
   );
   await page.screenshot({ path: testInfo.outputPath("research-menu-reset.png") });
   await page.keyboard.press("Escape");
-  await page.getByRole("combobox", { name: "给 Agent 的指令" }).fill("R2_NORMAL_AFTER_RESEARCH");
+  const normalPrompt = "R2_NORMAL_AFTER_RESEARCH";
+  const beforeNormalRuns = await extension.rpc<Array<{ id: string }>>("run.list", {});
+  await page.getByRole("combobox", { name: "给 Agent 的指令" }).fill(normalPrompt);
   await page.getByRole("button", { name: "发送指令" }).click();
   await expect
     .poll(async () => {
-      const after = await extension.rpc<
-        Array<{ id: string; status: string; researchMode?: boolean }>
-      >("run.list", {});
-      return after.filter(
+      const current = await extension.rpc<Array<{ id: string; status: string }>>("run.list", {});
+      return current.some(
         (run) =>
-          !runs.some((prior) => prior.id === run.id) &&
-          run.status === "completed" &&
-          run.researchMode !== true,
-      ).length;
+          !beforeNormalRuns.some((prior) => prior.id === run.id) && run.status === "completed",
+      );
     })
-    .toBe(1);
+    .toBe(true);
+  const afterNormalRuns = await extension.rpc<
+    Array<{ id: string; conversationId: string; researchMode?: boolean; status: string }>
+  >("run.list", {});
+  const beforeNormalRunIds = new Set(beforeNormalRuns.map((run) => run.id));
+  const normalRuns = afterNormalRuns.filter((run) => !beforeNormalRunIds.has(run.id));
+  expect(normalRuns).toHaveLength(1);
+  const [normalRun] = normalRuns;
+  expect(normalRun?.status).toBe("completed");
+  expect(normalRun?.researchMode).not.toBe(true);
+  const normalMessages = (await extension.messages()).filter(
+    (message) => message.role === "user" && message.content.includes(normalPrompt),
+  );
+  expect(normalMessages).toHaveLength(1);
+  expect(normalMessages[0]?.conversationId).toBe(normalRun?.conversationId);
   delete providerServer.agentResponder;
 });
