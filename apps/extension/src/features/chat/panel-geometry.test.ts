@@ -5,22 +5,50 @@ import {
   clampPanel,
   clampSheetDragHeight,
   createDefaultPanel,
+  defaultPanelWidth,
+  followsDefaultPanelWidth,
   mobileKeyboardPanelViewport,
   movePanel,
   resizePanel,
   resolveSheetDrag,
   SHEET_EXPANDED_VH,
   SHEET_PEEK_VH,
+  withDefaultPanelWidth,
 } from "./panel-geometry";
 
 describe("page Agent panel geometry", () => {
-  it("opens a 420px window at the right edge with full available height", () => {
+  it("opens a wider window on wide viewports, docked to the right with full height", () => {
     expect(createDefaultPanel({ width: 1280, height: 900 })).toEqual({
-      x: 848,
+      x: 692,
       y: 12,
-      width: 420,
+      width: 576,
       height: 876,
     });
+  });
+
+  it("keeps the historic width on narrow viewports and caps the wide default", () => {
+    expect(defaultPanelWidth({ width: 360, height: 900 })).toBe(336);
+    expect(defaultPanelWidth({ width: 480, height: 900 })).toBe(420);
+    expect(defaultPanelWidth({ width: 900, height: 900 })).toBe(420);
+    expect(defaultPanelWidth({ width: 1600, height: 900 })).toBe(720);
+    expect(defaultPanelWidth({ width: 2560, height: 1200 })).toBe(860);
+  });
+
+  it("follows the default width on resize only while the user has not pinned it", () => {
+    const narrow = { width: 1280, height: 900 };
+    const wide = { width: 1600, height: 900 };
+    const defaultPanel = createDefaultPanel(narrow);
+
+    expect(followsDefaultPanelWidth(defaultPanel.width, narrow)).toBe(true);
+    expect(withDefaultPanelWidth(defaultPanel, wide)).toEqual({
+      x: 548,
+      y: 12,
+      width: 720,
+      height: 876,
+    });
+
+    const pinned = { ...defaultPanel, width: 500 };
+    expect(followsDefaultPanelWidth(pinned.width, narrow)).toBe(false);
   });
 
   it("clamps a moved panel to every viewport edge", () => {

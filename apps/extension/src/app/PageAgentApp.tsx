@@ -79,6 +79,8 @@ import {
   clampSheetDragHeight,
   createDefaultLauncher,
   createDefaultPanel,
+  followsDefaultPanelWidth,
+  isLegacyDefaultPanel,
   type LauncherPosition,
   mobileKeyboardPanelViewport,
   movePanel,
@@ -88,6 +90,7 @@ import {
   resizePanel,
   resolveSheetDrag,
   SHEET_PEEK_VH,
+  withDefaultPanelWidth,
 } from "../features/chat/panel-geometry";
 import { PROVIDER_NOT_CONFIGURED_ERROR } from "../features/chat/provider-onboarding";
 import { useConversationApprovalView } from "../features/chat/use-conversation-approval-view";
@@ -924,10 +927,18 @@ export function PageAgentApp({
     if (!narrowViewport || panelMaximized) return;
     return lockDocumentScroll(document);
   }, [dismissed, open, closing, narrowViewport, panelMaximized]);
+  const lastViewportRef = useRef(viewportSize());
   useEffect(() => {
     const refresh = () => {
+      const next = viewportSize();
+      const previous = lastViewportRef.current;
+      lastViewportRef.current = next;
       setPageViewportWidth(window.innerWidth);
-      setPanel((current) => clampPanel(current, viewportSize()));
+      setPanel((current) =>
+        followsDefaultPanelWidth(current.width, previous) || isLegacyDefaultPanel(current, previous)
+          ? withDefaultPanelWidth(current, next)
+          : clampPanel(current, next),
+      );
       setMaximizedViewport({
         x: window.visualViewport?.offsetLeft ?? 0,
         y: window.visualViewport?.offsetTop ?? 0,
@@ -1122,7 +1133,15 @@ export function PageAgentApp({
         }
         const restored: PageLayoutSettings = {};
         if (readiness.pageLayout.panel) {
-          const nextPanel = clampPanel(readiness.pageLayout.panel, viewportSize());
+          const viewport = viewportSize();
+          const clamped = clampPanel(readiness.pageLayout.panel, viewport);
+          // A remembered width that is still one of the defaults (including the historic fixed
+          // 420px) has to follow the responsive default instead of freezing a narrow column.
+          const nextPanel =
+            followsDefaultPanelWidth(clamped.width, viewport) ||
+            isLegacyDefaultPanel(clamped, viewport)
+              ? withDefaultPanelWidth(clamped, viewport)
+              : clamped;
           restored.panel = nextPanel;
           setPanel(nextPanel);
         }

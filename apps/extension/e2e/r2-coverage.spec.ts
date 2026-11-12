@@ -1,5 +1,6 @@
 import { readFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
+import { defaultPanelWidth } from "../src/features/chat/panel-geometry";
 import { expect, test } from "./fixtures/extension";
 import { measureIdleToolbar } from "./helpers/r2-toolbar-baseline";
 
@@ -192,7 +193,7 @@ test("page shell remains in the viewport under transformed body and direct-child
       await expect(panel).toBeVisible();
       await expect
         .poll(async () => panel.boundingBox().then((box) => box?.width ?? 0))
-        .toBe(width === 360 ? 360 : 420);
+        .toBe(width === 360 ? 360 : defaultPanelWidth(viewport));
       await measureIdleToolbar(page, page.locator(".wa-composer"));
       const researchButton = page.getByRole("button", { name: "单次深度调研" });
       await expect(researchButton).toBeVisible();
