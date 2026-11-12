@@ -1,0 +1,50 @@
+{
+  "version": "0.86.3",
+  "buildKind": "development",
+  "bundleHash": "c3775fa702834fe9bebe93b1886bcdd7b412f3cd936fa45415d44084f092dbdd",
+  "sourceDirtyAtBuild": true,
+  "productSourceEquivalentToCommit": "a89299d48d221f188e90334a71c99de41588db5c",
+  "note": "Built before the fix commit from 00ba372 plus the viewport-containment change. Temporary E2E coordination and test edits were present; this is not a clean committed build.",
+  "screenshots": [
+    {
+      "name": "body-style-light-1280.png",
+      "bytes": 61347,
+      "sha256": "5cbc3edde33ba46973f23677df3ff70e786891019029d9ffae083ec57a9b9c3b"
+    },
+    {
+      "name": "body-style-light-360.png",
+      "bytes": 40454,
+      "sha256": "0f4eb3b47cba18b916ecb7037a59bc367908cc1383fbb284fe2b0ef5128bcd32"
+    },
+    {
+      "name": "body-style-dark-1280.png",
+      "bytes": 63467,
+      "sha256": "dc9da400753fa74a74714b6b9f0d48d12c1d4f10ad3be65230bbd0d9c11f086d"
+    },
+    {
+      "name": "body-style-dark-360.png",
+      "bytes": 42174,
+      "sha256": "cfcb5994142d775991c22be3027bbf25e59d14e9ff003572577302961859b3f9"
+    },
+    {
+      "name": "page-idle-light-360.png",
+      "bytes": 51804,
+      "sha256": "76fd59ffa282d1f6d95a4da436b424ca33b973c23299995caf0501b3fd6ade01"
+    },
+    {
+      "name": "page-idle-light-800.png",
+      "bytes": 45944,
+      "sha256": "fe4edde48ab53b4d794697994f580e06f030558ca440898fa954cb8dacde82dd"
+    },
+    {
+      "name": "page-idle-dark-360.png",
+      "bytes": 52887,
+      "sha256": "7f360c46ca12d53ace597892a63674b517ca0d75e61976a5d6a4e6fec0325db3"
+    },
+    {
+      "name": "page-idle-dark-800.png",
+      "bytes": 48156,
+      "sha256": "2b2a133c87f943c4de33075272153c48c3d906b3af6190b30864d6c3f579a176"
+    }
+  ]
+}

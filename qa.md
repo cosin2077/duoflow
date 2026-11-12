@@ -1,5 +1,9 @@
 # 当前验证记录
 
+## 2026-11-12 0.86.3 集成收尾
+
+本轮接手 `00ba372` 候选并修复特殊页面下窄屏输入区裁切，保留 F3 的字体与单行芯片修正。Extension 3910/3910、其他工作区、68 项 scripts、类型检查及 R2 coverage 通过；最终相邻回归、Options、独立双轴复审与构建来源见[收尾报告](docs/validation/r2-0863-closeout-20261112.md)，8 张亲审原图见[截图索引](docs/reviews/r2-0863-closeout/README.md)。两份 CSS 的两处存量格式错误仍存在，不能据定向检查通过称全仓格式全绿。以下较早记录只表示各自当时的范围与状态。
+
 ## 2026-11-06 逐区续进：magnet-search、verification-tools 与 dev 实际扩展
 
 磁力搜索124行整区已标native-upgrade-verified。固定上游parity + `magnet-fetch` adapter单测 + 本地真实Server HTTP/Auth/SSRF + dev真实扩展E2E。Server断连信号可贯穿到Node HTTP请求；HTTP状态/截断正确分类；仅传输失败有限重试。
