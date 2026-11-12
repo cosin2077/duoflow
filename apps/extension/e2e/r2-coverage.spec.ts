@@ -180,6 +180,59 @@ test("page shell remains in the viewport under transformed body and direct-child
 
   const panel = page.locator(".wa-page-panel");
   await expect(panel).toBeVisible();
+  for (const colorScheme of ["light", "dark"] as const) {
+    await page.emulateMedia({ colorScheme });
+    for (const width of [1280, 360] as const) {
+      await page.setViewportSize({ width, height: 900 });
+      await expect(panel).toBeVisible();
+      await expect
+        .poll(async () => panel.boundingBox().then((box) => box?.width ?? 0))
+        .toBe(width === 360 ? 360 : 420);
+      const researchButton = page.getByRole("button", { name: "单次深度调研" });
+      await expect(researchButton).toBeVisible();
+      const researchGeometry = await researchButton.evaluate((button) => {
+        const label = button.querySelector<HTMLElement>(".wa-r9-tool-label");
+        const icon = button.querySelector<SVGElement>("svg");
+        const labelBox = label?.getBoundingClientRect();
+        const iconBox = icon?.getBoundingClientRect();
+        return {
+          labelWidth: labelBox?.width ?? 0,
+          labelHeight: labelBox?.height ?? 0,
+          iconTop: iconBox?.top ?? 0,
+          labelTop: labelBox?.top ?? 0,
+          lineHeight: label ? Number.parseFloat(getComputedStyle(label).lineHeight) : 0,
+        };
+      });
+      if (researchGeometry.labelWidth > 0 && researchGeometry.labelHeight > 0) {
+        expect(researchGeometry.labelWidth).toBeGreaterThan(researchGeometry.labelHeight);
+        expect(researchGeometry.labelHeight).toBeLessThanOrEqual(researchGeometry.lineHeight + 1);
+        expect(Math.abs(researchGeometry.iconTop - researchGeometry.labelTop)).toBeLessThanOrEqual(
+          4,
+        );
+      } else {
+        expect(
+          await researchButton.boundingBox().then((box) => box?.height ?? 999),
+        ).toBeLessThanOrEqual(32);
+      }
+
+      const toolbarRows = await page.locator(".wa-composer-toolbar").evaluate((toolbar) => {
+        const visibleChildren = [...toolbar.children].filter((child) => {
+          const rect = child.getBoundingClientRect();
+          return rect.width > 0 && rect.height > 0;
+        });
+        return new Set(
+          visibleChildren.map((child) => Math.round(child.getBoundingClientRect().top)),
+        ).size;
+      });
+      expect(toolbarRows).toBe(1);
+      const panelBox = await panel.boundingBox();
+      expect(panelBox).not.toBeNull();
+      expect(panelBox?.x).toBeGreaterThanOrEqual(0);
+      expect((panelBox?.x ?? 0) + (panelBox?.width ?? 0)).toBeLessThanOrEqual(width + 1);
+    }
+  }
+  await page.emulateMedia({ colorScheme: "light" });
+  await page.setViewportSize({ width: 1280, height: 900 });
   const viewport = await page.evaluate(() => ({ width: innerWidth, height: innerHeight }));
   const panelBox = await panel.boundingBox();
   expect(panelBox).not.toBeNull();

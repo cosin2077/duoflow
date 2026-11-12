@@ -1,12 +1,52 @@
 import { describe, expect, it } from "vitest";
 import {
+  isolatePageShellHost,
   PAGE_SHELL_UI_ANCHOR,
+  type PageShellMountState,
   pageShellReattachTarget,
   pageShellWatchdogAction,
-  type PageShellMountState,
 } from "./page-shell-anchor";
 
 describe("in-page UI mount order", () => {
+  it("isolates the WXT host from body and direct-child styles", () => {
+    const style = document.createElement("style");
+    style.textContent = `
+      body { transform: translateZ(0); filter: opacity(1); contain: layout paint; }
+      body > * {
+        display: flex;
+        flex-direction: column;
+        writing-mode: vertical-rl;
+        font-size: 48px;
+        width: 50%;
+        color: rgb(255, 0, 0);
+      }
+    `;
+    document.head.append(style);
+    const host = document.createElement("div");
+    host.dataset.isolatedHostTest = "";
+    document.body.append(host);
+
+    try {
+      isolatePageShellHost(host);
+
+      const computed = getComputedStyle(host);
+      expect(computed.display).toBe("block");
+      expect(computed.flexDirection).not.toBe("column");
+      expect(computed.writingMode).not.toBe("vertical-rl");
+      expect(computed.fontSize).not.toBe("48px");
+      expect(computed.width).not.toBe("50%");
+      expect(computed.color).not.toBe("rgb(255, 0, 0)");
+      expect(computed.position).toBe("fixed");
+      expect(computed.zIndex).toBe("2147483642");
+      expect(host.style.getPropertyPriority("all")).toBe("important");
+      expect(host.style.getPropertyPriority("display")).toBe("important");
+      expect(getComputedStyle(document.body).transform).toBe("translateZ(0)");
+    } finally {
+      style.remove();
+      host.remove();
+    }
+  });
+
   it("anchors the page shell after the host body controls for sequential focus navigation", () => {
     const page = document.implementation.createHTMLDocument("fixture");
     const main = page.createElement("main");
@@ -43,9 +83,9 @@ describe("in-page UI mount order", () => {
       mountInProgress: false,
       hasMounted: false,
     };
-    expect(
-      pageShellWatchdogAction(state, { hostConnected: false, targetAvailable: true }),
-    ).toBe("skip");
+    expect(pageShellWatchdogAction(state, { hostConnected: false, targetAvailable: true })).toBe(
+      "skip",
+    );
 
     state.autoMountPending = false;
     state.mountInProgress = true;
@@ -90,8 +130,8 @@ describe("in-page UI mount order", () => {
       "reattach",
     );
     replacement.append(host);
-    expect(pageShellWatchdogAction(state, { hostConnected: host.isConnected, targetAvailable: true })).toBe(
-      "skip",
-    );
+    expect(
+      pageShellWatchdogAction(state, { hostConnected: host.isConnected, targetAvailable: true }),
+    ).toBe("skip");
   });
 });

@@ -167,12 +167,41 @@ test("native extension page keeps header, attachments, settings and tasks inside
   for (const width of [320, 360, 400, 480, 600]) {
     await panel.setViewportSize({ width, height: 820 });
     await assertViewport(panel);
-    const rows = await panel
-      .locator(".wa-attachment-tray li")
-      .evaluateAll(
-        (items) => new Set(items.map((item) => Math.round(item.getBoundingClientRect().top))).size,
+    const tray = panel.locator(".wa-attachment-tray");
+    const trayLayout = await tray.evaluate((element) => {
+      const style = getComputedStyle(element);
+      return {
+        clientWidth: element.clientWidth,
+        scrollWidth: element.scrollWidth,
+        overflowX: style.overflowX,
+        overflowY: style.overflowY,
+      };
+    });
+    expect(trayLayout.scrollWidth).toBeLessThanOrEqual(trayLayout.clientWidth + 1);
+    expect(trayLayout.overflowX).toBe("hidden");
+    expect(trayLayout.overflowY).toBe("auto");
+    const attachmentChips = tray.locator("li");
+    await expect(attachmentChips).toHaveCount(6);
+    for (const chip of await attachmentChips.all()) {
+      await chip.evaluate((element) =>
+        element.scrollIntoView({ block: "nearest", inline: "nearest" }),
       );
-    expect(rows).toBe(1);
+      const chipBounds = await chip.boundingBox();
+      const trayBounds = await tray.boundingBox();
+      expect(chipBounds).not.toBeNull();
+      expect(trayBounds).not.toBeNull();
+      expect(chipBounds?.x).toBeGreaterThanOrEqual((trayBounds?.x ?? 0) - 1);
+      expect((chipBounds?.x ?? 0) + (chipBounds?.width ?? 0)).toBeLessThanOrEqual(
+        (trayBounds?.x ?? 0) + (trayBounds?.width ?? 0) + 1,
+      );
+      expect(chipBounds?.y).toBeGreaterThanOrEqual((trayBounds?.y ?? 0) - 1);
+      expect((chipBounds?.y ?? 0) + (chipBounds?.height ?? 0)).toBeLessThanOrEqual(
+        (trayBounds?.y ?? 0) + (trayBounds?.height ?? 0) + 1,
+      );
+    }
+    await tray.evaluate((element) => {
+      element.scrollTop = 0;
+    });
     await panel.screenshot({ path: testInfo.outputPath(`attachments-${width}.png`) });
   }
   await panel.getByRole("button", { name: "移除附件 照片.png" }).click();
