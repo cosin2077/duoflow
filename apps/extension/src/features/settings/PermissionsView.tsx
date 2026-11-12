@@ -172,7 +172,6 @@ export function PermissionsView({
         </header>
       }
     >
-      {sidepanel ? <h2 className="wa-set-group-title">能力开关</h2> : null}
       <div className="wa-capability-list">
         <section className="wa-capability-subgroup" aria-label="执行与权限">
           <div className="wa-capability-group-title">执行与权限</div>

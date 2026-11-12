@@ -267,7 +267,11 @@ export function ActionMenu({
                     return cloneElement(button, {
                       "aria-label": accessibleName,
                       role:
-                        button.props["aria-checked"] === undefined ? "menuitem" : "menuitemradio",
+                        button.props.role === "menuitemcheckbox"
+                          ? "menuitemcheckbox"
+                          : button.props["aria-checked"] === undefined
+                            ? "menuitem"
+                            : "menuitemradio",
                       title: undefined,
                       "data-tip": undefined,
                       className:

@@ -621,6 +621,7 @@ export function SettingsView({
                 const saved = await retrySave();
                 settingsRef.current = saved;
                 setSettings(saved);
+                if (syncAdvanced) setShowAdvanced(saved.agent.showAdvancedSettings);
                 setSaveState("saved");
                 setError(undefined);
               },
@@ -727,14 +728,6 @@ export function SettingsView({
   };
   const saveProviderProfile = (nextProfile: ProviderProfile, options?: { clearApiKey?: boolean }) =>
     commitProvider(nextProfile, siteOverride, options);
-  const saveQuiet =
-    !hasInvalidSettings &&
-    saveState !== "error" &&
-    saveState !== "saving" &&
-    !pendingSiteDrafts.provider &&
-    !pendingSiteDrafts.systemPrompt &&
-    !error;
-  const hideQuietSave = surface === "sidepanel" && saveQuiet;
   const saveStatusFullText = hasInvalidSettings
     ? "配置存在无效字段，请修正后保存"
     : saveState === "error"
@@ -770,7 +763,6 @@ export function SettingsView({
       role="status"
       aria-live="polite"
       aria-atomic="true"
-      hidden={surface === "sidepanel" || hideQuietSave}
     >
       <span className="wa-save-dot" aria-hidden="true" />
       <span className="wa-save-copy">
@@ -781,12 +773,11 @@ export function SettingsView({
       </span>
     </div>
   );
-  const saveErrorDetail =
-    surface === "options" && error ? (
-      <div className="wa-save-error-detail" role="alert">
-        {error}
-      </div>
-    ) : null;
+  const saveErrorDetail = error ? (
+    <div className="wa-save-error-detail" role="alert">
+      {error}
+    </div>
+  ) : null;
   const settingsContent = (
     <div className="wa-settings-flow" ref={settingsFlow}>
       <header className="wa-settings-group" data-settings-group="basic">
@@ -1204,9 +1195,9 @@ export function SettingsView({
             {...(surface === "options" ? { saveStatus } : {})}
           />
           {saveErrorDetail}
-          {surface === "sidepanel" ? saveStatus : null}
           {surface === "sidepanel" ? (
             <SidePanelSettingsLayout
+              saveStatus={saveStatus}
               flow={settingsFlow}
               category={activeCategory}
               onCategory={setActiveCategory}

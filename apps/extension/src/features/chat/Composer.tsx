@@ -66,6 +66,8 @@ export interface ComposerProps {
   onExport?: ((format: "json" | "markdown" | "html") => void) | undefined;
   /** R11: 侧栏作用域，控制紧凑布局和运行时发送方式分段。 */
   variant?: "page" | "sidepanel" | undefined;
+  researchArmed?: boolean;
+  onResearchArmedChange?: (armed: boolean) => void;
 }
 
 export function Composer({ ...props }: ComposerProps) {
@@ -98,6 +100,8 @@ function ComposerSession({
   onCommandHelp,
   onExport,
   variant = "page",
+  researchArmed: controlledResearchArmed,
+  onResearchArmedChange,
 }: ComposerProps) {
   const [permissionSaving, setPermissionSaving] = useState(false);
   const [internalMode, setInternalMode] = useState<RunMode | undefined>(undefined);
@@ -109,7 +113,12 @@ function ComposerSession({
   };
   const [attachmentError, setAttachmentError] = useState<string>();
   const [pendingAttachments, setPendingAttachments] = useState(0);
-  const [researchArmed, setResearchArmed] = useState(false);
+  const [localResearchArmed, setLocalResearchArmed] = useState(false);
+  const researchArmed = controlledResearchArmed ?? localResearchArmed;
+  const setResearchArmed = (armed: boolean) => {
+    if (onResearchArmedChange) onResearchArmedChange(armed);
+    else setLocalResearchArmed(armed);
+  };
   const fileInput = useRef<HTMLInputElement>(null);
   const composerInput = useRef<HTMLTextAreaElement>(null);
   const stop = useStopConfirmation({
@@ -591,7 +600,7 @@ function ComposerSession({
                   ? "取消单次深度调研"
                   : "开启后仅应用于下一条成功提交的消息；不会自动判断或触发"
               }
-              onClick={() => setResearchArmed((armed) => !armed)}
+              onClick={() => setResearchArmed(!researchArmed)}
             >
               <Telescope strokeWidth={1.75} aria-hidden="true" size={15} />
               <span className="wa-r9-tool-label">深度调研</span>
