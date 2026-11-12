@@ -1,6 +1,6 @@
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
-import { type Browser, chromium } from "@playwright/test";
+import { type Browser, chromium, type Page } from "@playwright/test";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 /**
@@ -52,11 +52,17 @@ function runningSidePanelMarkup(
   const queueMode = `<div class="wa-r11-queue-mode${reserveMode ? " is-reserved" : ""}" role="radiogroup" aria-label="运行中发送方式"${reserveMode ? ' aria-hidden="true"' : ""}>
         <button role="radio" aria-checked="true"${reserveMode ? ' tabindex="-1" disabled' : ""}>排队</button><button role="radio" aria-checked="false"${reserveMode ? ' tabindex="-1" disabled' : ""}>插话</button>
       </div>`;
-  const sendButton = `<button class="wa-send-button${reserveSend ? " is-reserved" : ""}" aria-label="排队"${reserveSend ? ' aria-hidden="true" tabindex="-1" disabled' : hasText ? "" : " disabled"}><svg width="16" height="16"></svg></button>`;
+  const sendButton =
+    hasText || state !== "running"
+      ? `<button class="wa-send-button${reserveSend ? " is-reserved" : ""}" aria-label="排队"${reserveSend ? ' aria-hidden="true" tabindex="-1" disabled' : ""}><svg width="16" height="16"></svg></button>`
+      : "";
+  const compactMode = reserveMode
+    ? ""
+    : '<button class="wa-r11-queue-mode-compact" aria-label="插话模式" aria-pressed="false">排队</button>';
   return `
   <main class="wa-root wa-extension-shell is-chat">
     <section class="wa-chat-shell is-sidepanel">
-      <form class="wa-composer" data-task-state="running">
+      <form class="wa-composer is-active" data-task-state="running">
         <div class="wa-composer-card">
           <div class="wa-composer-input-wrap"><textarea id="sidepanel-box" rows="1">${hasText ? "补充一句" : ""}</textarea></div>
           <div class="wa-composer-toolbar">
@@ -69,13 +75,78 @@ function runningSidePanelMarkup(
             </div></div>
             <div class="wa-composer-toolbar-spacer" aria-hidden="true"></div>
             ${queueMode}
-            <button class="wa-composer-stop" aria-label="停止任务"><span></span></button>
+            ${compactMode}
             ${sendButton}
+            <button class="wa-composer-stop" aria-label="停止任务"><span></span></button>
           </div>
         </div>
       </form>
     </section>
   </main>`;
+}
+
+async function measureRunningSidepanel(page: Page) {
+  await page.evaluate(async () => {
+    await document.fonts.ready;
+    await Promise.all(
+      document
+        .getAnimations()
+        .filter((animation) => animation.effect?.getComputedTiming().iterations !== Infinity)
+        .map((animation) => animation.finished.catch(() => undefined)),
+    );
+    await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+  });
+  return page.evaluate(() => {
+    const pick = (selector: string) => document.querySelector<HTMLElement>(selector);
+    const rect = (element: Element) => {
+      const { left, right, top, bottom, width, height } = element.getBoundingClientRect();
+      return { left, right, top, bottom, width, height };
+    };
+    const toolbar = pick(".wa-composer-toolbar");
+    const card = pick(".wa-composer-card");
+    if (!toolbar || !card) throw new Error("Running composer fixture is missing");
+    const controls = [
+      ...toolbar.querySelectorAll<HTMLElement>(
+        ".wa-attach-button,.wa-deep-research-toggle,.wa-more-button,.wa-r11-queue-mode button,.wa-r11-queue-mode-compact,.wa-composer-stop,.wa-send-button",
+      ),
+    ].filter((element) => {
+      const style = getComputedStyle(element);
+      return (
+        style.display !== "none" &&
+        style.visibility !== "hidden" &&
+        element.getClientRects().length > 0
+      );
+    });
+    return {
+      viewportWidth: innerWidth,
+      documentWidth: document.documentElement.scrollWidth,
+      toolbarWidth: toolbar.clientWidth,
+      toolbarScrollWidth: toolbar.scrollWidth,
+      card: rect(card),
+      controls: controls.map(rect),
+      stop: rect(pick(".wa-composer-stop")!),
+      send: pick(".wa-send-button") ? rect(pick(".wa-send-button")!) : null,
+      modeReserved: pick(".wa-r11-queue-mode")?.getAttribute("aria-hidden") === "true",
+      sendReserved: pick(".wa-send-button")?.getAttribute("aria-hidden") === "true",
+    };
+  });
+}
+
+function expectRunningSidepanelFits(bounds: Awaited<ReturnType<typeof measureRunningSidepanel>>) {
+  expect(bounds.documentWidth).toBeLessThanOrEqual(bounds.viewportWidth);
+  expect(bounds.toolbarScrollWidth).toBeLessThanOrEqual(bounds.toolbarWidth + 1);
+  expect(bounds.controls.length).toBeGreaterThanOrEqual(3);
+  for (const control of bounds.controls) {
+    expect(control.width).toBeGreaterThanOrEqual(44);
+    expect(control.height).toBeGreaterThanOrEqual(44);
+    expect(control.left).toBeGreaterThanOrEqual(bounds.card.left);
+    expect(control.right).toBeLessThanOrEqual(bounds.card.right);
+    expect(control.top).toBeGreaterThanOrEqual(bounds.card.top);
+    expect(control.bottom).toBeLessThanOrEqual(bounds.card.bottom);
+  }
+  for (let index = 1; index < bounds.controls.length; index++) {
+    expect(bounds.controls[index - 1]!.right).toBeLessThanOrEqual(bounds.controls[index]!.left + 1);
+  }
 }
 
 describe("composer narrow layout (source CSS, real Chromium)", () => {
@@ -197,38 +268,17 @@ describe("sidepanel running composer controls (source CSS, real Chromium)", () =
   });
 
   for (const width of [280, 320, 360, 400]) {
-    it(`keeps the queue, stop, and send controls inside the sidepanel at ${width}px`, async () => {
+    it(`keeps actual running controls inside the sidepanel at ${width}px`, async () => {
       if (!browser) throw new Error("chromium did not start");
       const page = await browser.newPage({ viewport: { width, height: 820 } });
       try {
-        await page.setContent(
-          `<html><head><style>${loadSidepanelStylesheet()}</style></head><body style="margin:0">${runningSidePanelMarkup(true)}</body></html>`,
-        );
-        const bounds = await page.evaluate(() => {
-          const pick = (selector: string) => document.querySelector(selector) as HTMLElement;
-          const box = (element: HTMLElement) => {
-            const rect = element.getBoundingClientRect();
-            return { left: rect.left, right: rect.right };
-          };
-          const toolbar = pick(".wa-composer-toolbar");
-          const card = pick(".wa-composer-card");
-          return {
-            viewportWidth: innerWidth,
-            documentWidth: document.documentElement.scrollWidth,
-            toolbarWidth: toolbar.clientWidth,
-            toolbarScrollWidth: toolbar.scrollWidth,
-            card: box(card),
-            queue: box(pick(".wa-r11-queue-mode")),
-            stop: box(pick(".wa-composer-stop")),
-            send: box(pick(".wa-send-button")),
-          };
-        });
-
-        expect(bounds.documentWidth).toBeLessThanOrEqual(bounds.viewportWidth);
-        expect(bounds.toolbarScrollWidth).toBeLessThanOrEqual(bounds.toolbarWidth + 1);
-        for (const control of [bounds.queue, bounds.stop, bounds.send]) {
-          expect(control.left).toBeGreaterThanOrEqual(bounds.card.left);
-          expect(control.right).toBeLessThanOrEqual(bounds.card.right);
+        for (const hasText of [false, true]) {
+          await page.setContent(
+            `<html><head><style>${loadSidepanelStylesheet()}</style></head><body style="margin:0">${runningSidePanelMarkup(hasText)}</body></html>`,
+          );
+          const bounds = await measureRunningSidepanel(page);
+          expectRunningSidepanelFits(bounds);
+          expect(Boolean(bounds.send)).toBe(hasText);
         }
       } finally {
         await page.close();
@@ -236,74 +286,40 @@ describe("sidepanel running composer controls (source CSS, real Chromium)", () =
     });
   }
 
-  it("keeps the queue, stop, and send controls in fixed slots while typing", async () => {
+  it("keeps stop aligned while sending becomes available for a nonempty draft", async () => {
     if (!browser) throw new Error("chromium did not start");
     const page = await browser.newPage({ viewport: { width: 360, height: 820 } });
     try {
-      const controls = async (hasText: boolean) => {
+      const layouts = [];
+      for (const hasText of [false, true]) {
         await page.setContent(
           `<html><head><style>${loadSidepanelStylesheet()}</style></head><body style="margin:0">${runningSidePanelMarkup(hasText)}</body></html>`,
         );
-        return page.evaluate(() => {
-          const box = (selector: string) => {
-            const rect = document.querySelector(selector)?.getBoundingClientRect();
-            return rect ? { left: rect.left, right: rect.right } : null;
-          };
-          return {
-            queue: box(".wa-r11-queue-mode"),
-            stop: box(".wa-composer-stop"),
-            send: box(".wa-send-button"),
-            sendDisabled: (document.querySelector(".wa-send-button") as HTMLButtonElement).disabled,
-          };
-        });
-      };
-
-      const empty = await controls(false);
-      const draft = await controls(true);
-      expect(empty.sendDisabled).toBe(true);
-      expect(draft.sendDisabled).toBe(false);
-      for (const name of ["queue", "stop", "send"] as const) {
-        expect(empty[name]).not.toBeNull();
-        expect(draft[name]).not.toBeNull();
-        const message = `${name}: empty=${JSON.stringify(empty[name])}, draft=${JSON.stringify(draft[name])}`;
-        expect(draft[name]?.left, message).toBeCloseTo(empty[name]?.left ?? Number.NaN, 0);
-        expect(draft[name]?.right, message).toBeCloseTo(empty[name]?.right ?? Number.NaN, 0);
+        const bounds = await measureRunningSidepanel(page);
+        expectRunningSidepanelFits(bounds);
+        expect(Boolean(bounds.send)).toBe(hasText);
+        layouts.push(bounds);
       }
+      expect(layouts[1]!.stop).toEqual(layouts[0]!.stop);
+      expect(layouts[1]!.card).toEqual(layouts[0]!.card);
     } finally {
       await page.close();
     }
   });
 
-  it("keeps hidden sidepanel controls in their slots while locked or auto-steering", async () => {
+  it("reserves locked controls and keeps auto-steering controls inside the card", async () => {
     if (!browser) throw new Error("chromium did not start");
     const page = await browser.newPage({ viewport: { width: 360, height: 820 } });
     try {
-      const controls = async (state: "running" | "locked" | "steering") => {
+      for (const state of ["running", "locked", "steering"] as const) {
         await page.setContent(
           `<html><head><style>${loadSidepanelStylesheet()}</style></head><body style="margin:0">${runningSidePanelMarkup(false, state)}</body></html>`,
         );
-        return page.evaluate(() => {
-          const box = (selector: string) => {
-            const rect = document.querySelector(selector)?.getBoundingClientRect();
-            return rect ? { left: rect.left, right: rect.right, width: rect.width } : null;
-          };
-          return {
-            queue: box(".wa-r11-queue-mode"),
-            stop: box(".wa-composer-stop"),
-            send: box(".wa-send-button"),
-          };
-        });
-      };
-
-      const running = await controls("running");
-      for (const state of ["locked", "steering"] as const) {
-        const current = await controls(state);
-        for (const name of ["queue", "stop", "send"] as const) {
-          expect(current[name]).not.toBeNull();
-          const message = `${state} ${name}: running=${JSON.stringify(running[name])}, current=${JSON.stringify(current[name])}`;
-          expect(current[name]?.left, message).toBeCloseTo(running[name]?.left ?? Number.NaN, 0);
-          expect(current[name]?.right, message).toBeCloseTo(running[name]?.right ?? Number.NaN, 0);
-        }
+        const bounds = await measureRunningSidepanel(page);
+        expectRunningSidepanelFits(bounds);
+        expect(bounds.modeReserved).toBe(state !== "running");
+        expect(bounds.sendReserved).toBe(state === "locked");
+        expect(Boolean(bounds.send)).toBe(state !== "running");
       }
     } finally {
       await page.close();
