@@ -721,3 +721,16 @@ Paseo Antigravity / Gemini 3.8 Flash High（agent `9ae493fe-9f0d-4995-94a4-2578d
 Native 差异：不把整段 base64 常驻后台上下文，改为 `runtime.getURL('icons/icon-128.png')` 引用打包资产（`run-notifications.ts`、`native-tools.ts`、`lifecycle-hook-runtime.ts` 三处通知路径一致）；UI 内品牌标记由 `scripts/sync-branding.mjs` 从品牌 SVG 生成 `brand-mark.svg`，品牌一致性由 `pnpm branding:check`（同步检查 + retired-branding 审计）守门。尺寸与上游一致，均为 128px。
 
 账本状态更新为 `native-upgrade-verified`；机器门禁未完成区域由 17 降为 16（Client 11 unreviewed + 5 mapped，Server Logo 关闭）。该区域尚未经异质独立复核，复核后再在账本备注中补记独立 reviewer 身份与范围。
+
+### 第二批：custom-tools / startup / markdown / floating-layout（2026-11-12）
+
+四个 mapped 区域在本轮收口为 `native-upgrade-verified`，机器门禁未完成区域由 16 降到 12（Client 1 mapped + 11 unreviewed）。
+
+- **custom-tools**（40627..40629，3 行）：该块只有小节注释与 GM 跨域/取消契约说明，无可执行语句；可执行的 `gmFetch` 属于相邻 network-layer。验收落在其引用的实现与审批路径：page-tool-api、runtime-customization(-service)、privileged-custom-tool-fetch、script-tools、callable-script-executor、enhanced-control。
+- **startup**（74827..75112，286 行）：bootChat 引导、`navSig`/`onSoftNavigation`/`installNavWatcher` 的 popstate + 600ms 轮询双通道、页面自动化与 lifecycle hook 启动。Native 改为 content 入口 → runtime → mount-page-shell 的挂载看护（R2 的 page-shell-anchor watchdog），body 替换由看护与 MutationObserver 重建，取代轮询签名比对。
+- **markdown**（53643..53829，187 行）：renderMarkdown/renderInline/sanitizeHref/MD_IMAGE_SRC_RE/MD_CACHE_MAX。Native 用 react-markdown + remark-gfm，href 与图片白名单按上游策略收紧，字符串级缓存不保留。
+- **floating-layout**（56529..56770，242 行）：positionFloat/positionPanel/applyFabPos/togglePanel。Native 由 panel-geometry 的 clampPanel/calculatePageMaximized/createDefaultPanel/mobileKeyboardPanelViewport 统一几何，launcher 与 FAB 承担吸附与开关。
+
+验证证据：同批 vitest 15 文件 / 282 项全绿（含 runtime、runtime-startup、lifecycle、scheduler、panel-geometry、PageAgentApp、launcher/Fab、markdown-parity、page-tool-api、runtime-customization 系列、privileged-custom-tool-fetch、callable-script-executor、user-scripts）；随后用正式构建 0.86.4（source `406be47`，buildId `d684dcc42b33c365`）跑 `e2e/host-bootstrap.spec.ts`、`e2e/markdown.spec.ts`、`e2e/page-ui-0810.spec.ts`、`e2e/tool-validation.spec.ts`，**13/13 通过**。floating-layout 的 visualStates 取自 page-ui-0810 的实际断言（390×844 dark + reduced motion、拖拽位置跨 reload 持久、键盘进入自定义工具设置并回到 FAB）。
+
+边界：这批仍是区域级行为与恢复的映射验收，没有做上游与 Native 的双运行时逐字节等价；GM 全局、@grant 权限与 `file://` 默认可用性属于原生有意差异。四个区域尚未经异质独立复核。

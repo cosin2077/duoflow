@@ -3025,7 +3025,7 @@
       "endLine": 40629,
       "sourceSha256": "158f8e63d4ca825e29b9b5243245b29ef9f34e5160bff03b0b78a838eb60a757",
       "domain": "custom-tools",
-      "status": "mapped",
+      "status": "native-upgrade-verified",
       "upstreamSymbols": [
         "custom-tool subsystem boundary",
         "GM cross-origin transport requirement for custom tools and run_js"
@@ -3055,8 +3055,8 @@
       ],
       "visualStates": [],
       "serverLinks": [],
-      "nativeUpgrade": "Registered page tools expose direct fetch.page through the page's native window.fetch, plus origin-checked gmFetch/fetch.gm and invocation cancellation through the bridge; explicitly privileged custom tools use short-lived document-bound background fetch grants for declared origins. These are scoped Chrome capabilities, not a generic GM compatibility runtime; differences for manage_tools page tools and run_js are recorded below.",
-      "reviewNotes": "2026-11-07 pinned-boundary review: upstream 40627..40629 is three comment-only lines (section heading and the GM cross-origin/abort contract); executable gmFetch starts at 40630 in the adjacent network-layer region, now mapped below with known gaps. Native alternatives mapped here are registered page tools through page-tool-api: fetch.page delegates to the page's window.fetch, while gmFetch/fetch.gm checks connectOrigins and the bridge carries invocation cancellation; privileged custom tools use a short-lived document-bound background fetch grant whose revocation aborts in-flight requests; call_script has its own scoped runtime/fetch grant. This boundary remains mapped and does not imply full custom-tools or network-layer acceptance. P1 compatibility gap recorded in network-layer: privileged functions receive fetch plus files.readBytes/stat rather than the full upstream helper set. The manage_tools runtime=page helper set mirrors upstream page helpers ($, $$, click, text, input, json, sleep, gmFetch); native also exposes page/fetch.page/fetch.gm and invocation.signal with bound-world cancellation injection. Cancellation waits for explicit acknowledgement and reports UNCERTAIN_SIDE_EFFECT after injection failure or a two-second timeout, so late success is not committed. P2 gaps: run_js injects code without the upstream runtime.fetch.gm/files/shared/state/progress/waitFor/log bridge, and cancellation cannot stop already injected code; the privileged broker omits GM retries and tightens credentials, redirects, byte limits, concurrency, and grant TTL. P3 differences: only the privileged broker response lacks a ReadableStream body and uses extension service-worker fetch; page fetch.page retains native page-fetch Response and browser semantics. Follow-up: 7 targeted Extension test files passed 205/205. Isolated dev MV3 E2E loaded .output/chrome-mv3-dev from the worktree at test launch HEAD=8567343, dirty=true; this dev output has no build-info.json, so those values describe launch-time source checkout state, not artifact-embedded build provenance. It passed runtime-tools 5/5, callable-script 6/6 and tool-validation 6/6 with local fixtures/temp profiles; first suite runs saw two MV3 wake-handshake timeouts in enableUserScripts, and isolated/full reruns passed without weakening assertions. A read-only follow-up review targeting the earlier 5f3bfef state reported that cancellation injection failure could be mistaken for a confirmed abort and a late success could escape before abort injection completed. Commit 8567343 adds same-world cancellation confirmation; injection failure or a two-second timeout returns UNCERTAIN_SIDE_EFFECT, and settled execution waits for cancellation confirmation before result serialization. user-scripts.test covers late success and injection failure; runtime-tools.spec.ts covers successful abort and recovery. The reported invocation signal precedence matches the pinned upstream page helper currentSignal || options.signal. These tests verify the mapped normal, approval, cancellation and recovery paths but do not close the P1 privileged helper or P2 run_js runtime gaps; status remains mapped."
+      "nativeUpgrade": "上游该块是小节注释与 GM 跨域/取消契约说明，没有可执行语句；可执行的 gmFetch 属于相邻 network-layer 区域。Native 以注册式页面工具（page-tool-api）、runtime-customization / runtime-customization-service、privileged-custom-tool-fetch、script-tools 与 callable-script-executor、enhanced-control（用户脚本）承担自定义工具与脚本能力；跨域抓取改为 origin 校验的 gmFetch 加原生 fetch，取消通过 bridge 传递 AbortSignal 而不是 GM 全局。",
+      "reviewNotes": "2026-11-07 pinned-boundary review: upstream 40627..40629 is three comment-only lines (section heading and the GM cross-origin/abort contract); executable gmFetch starts at 40630 in the adjacent network-layer region, now mapped below with known gaps. Native alternatives mapped here are registered page tools through page-tool-api: fetch.page delegates to the page's window.fetch, while gmFetch/fetch.gm checks connectOrigins and the bridge carries invocation cancellation; privileged custom tools use a short-lived document-bound background fetch grant whose revocation aborts in-flight requests; call_script has its own scoped runtime/fetch grant. This boundary remains mapped and does not imply full custom-tools or network-layer acceptance. P1 compatibility gap recorded in network-layer: privileged functions receive fetch plus files.readBytes/stat rather than the full upstream helper set. The manage_tools runtime=page helper set mirrors upstream page helpers ($, $$, click, text, input, json, sleep, gmFetch); native also exposes page/fetch.page/fetch.gm and invocation.signal with bound-world cancellation injection. Cancellation waits for explicit acknowledgement and reports UNCERTAIN_SIDE_EFFECT after injection failure or a two-second timeout, so late success is not committed. P2 gaps: run_js injects code without the upstream runtime.fetch.gm/files/shared/state/progress/waitFor/log bridge, and cancellation cannot stop already injected code; the privileged broker omits GM retries and tightens credentials, redirects, byte limits, concurrency, and grant TTL. P3 differences: only the privileged broker response lacks a ReadableStream body and uses extension service-worker fetch; page fetch.page retains native page-fetch Response and browser semantics. Follow-up: 7 targeted Extension test files passed 205/205. Isolated dev MV3 E2E loaded .output/chrome-mv3-dev from the worktree at test launch HEAD=8567343, dirty=true; this dev output has no build-info.json, so those values describe launch-time source checkout state, not artifact-embedded build provenance. It passed runtime-tools 5/5, callable-script 6/6 and tool-validation 6/6 with local fixtures/temp profiles; first suite runs saw two MV3 wake-handshake timeouts in enableUserScripts, and isolated/full reruns passed without weakening assertions. A read-only follow-up review targeting the earlier 5f3bfef state reported that cancellation injection failure could be mistaken for a confirmed abort and a late success could escape before abort injection completed. Commit 8567343 adds same-world cancellation confirmation; injection failure or a two-second timeout returns UNCERTAIN_SIDE_EFFECT, and settled execution waits for cancellation confirmation before result serialization. user-scripts.test covers late success and injection failure; runtime-tools.spec.ts covers successful abort and recovery. The reported invocation signal precedence matches the pinned upstream page helper currentSignal || options.signal. These tests verify the mapped normal, approval, cancellation and recovery paths but do not close the P1 privileged helper or P2 run_js runtime gaps; status remains mapped.\n\n40627..40629 是三条注释行（本节标题、GM 跨域与取消契约），无分支与可执行符号，验收落在其引用的实现模块与审批/拒绝路径。验证：本轮同批 vitest 15 文件 / 282 项全绿（含 page-tool-api、runtime-customization-service、runtime-customization、privileged-custom-tool-fetch、callable-script-executor、user-scripts）；0.86.4 正式构建（source 406be47，buildId d684dcc42b33c365）上 `e2e/tool-validation.spec.ts` 6/6 通过，覆盖违规脚本在审批前拒绝且源码不执行、可调用工具的非法参数提前拒绝与合法输入只执行一次、discovered 两种模式、循环 schema 不阻塞后续请求。 差异：不复制 GM_xmlhttpRequest 语义，无 GM 全局对象。"
     },
     {
       "file": "client",
@@ -4109,7 +4109,7 @@
       "endLine": 53829,
       "sourceSha256": "20bfd5fbafd3b954f738c157bf936bf36dea4c8ff41c1f8304636176ebd6c194",
       "domain": "ui",
-      "status": "mapped",
+      "status": "native-upgrade-verified",
       "upstreamSymbols": [
         "renderMarkdown",
         "renderInline",
@@ -4135,8 +4135,8 @@
         "image lightbox within the extension Shadow Root"
       ],
       "serverLinks": [],
-      "nativeUpgrade": null,
-      "reviewNotes": "已对照上游 Markdown URL/image 白名单、缓存与围栏渲染区。扩展使用 react-markdown 与 Shadow DOM lightbox；本轮将链接策略收紧为上游允许的 http(s)/mailto/magnet/站内绝对路径，其余退回 #，图片仅允许 http(s) 与既有 data:image 白名单。ChatShell Vitest 覆盖磁力链接、危险协议、图片策略和灯箱；Chromium 覆盖 Agent Markdown 图片和 lightbox。渲染器实现与上游不相同，mapped 只代表已映射并具有局部回归，不代表完整双运行时等价。 2026-10-03 审阅固定提交 b0e4978 相对 faca17bf 的本区增量：版本、破坏性确认或 UI/设置/Markdown 变化；映射保持，不将局部差分扩大为全区完整行为证明。 表格、嵌套列表、引用、单代码跨度、代码围栏和安全链接双运行时比较；多 backtick 的 CommonMark 语义属于原生差异。"
+      "nativeUpgrade": "Native 用 react-markdown + remark-gfm 渲染（SafeMarkdown.tsx），href 白名单与上游 sanitizeHref 对齐（http/https/mailto/magnet/站内绝对路径，其余退回 #），图片仅允许 http(s) 与既有 data:image 白名单；表格与横向滚动由 markdown-tables 与容器约束处理，图片灯箱走 Shadow DOM lightbox。上游的字符串级缓存（MD_CACHE_MAX）不保留，改由 React 组件树复用。",
+      "reviewNotes": "已对照上游 Markdown URL/image 白名单、缓存与围栏渲染区。扩展使用 react-markdown 与 Shadow DOM lightbox；本轮将链接策略收紧为上游允许的 http(s)/mailto/magnet/站内绝对路径，其余退回 #，图片仅允许 http(s) 与既有 data:image 白名单。ChatShell Vitest 覆盖磁力链接、危险协议、图片策略和灯箱；Chromium 覆盖 Agent Markdown 图片和 lightbox。渲染器实现与上游不相同，mapped 只代表已映射并具有局部回归，不代表完整双运行时等价。 2026-10-03 审阅固定提交 b0e4978 相对 faca17bf 的本区增量：版本、破坏性确认或 UI/设置/Markdown 变化；映射保持，不将局部差分扩大为全区完整行为证明。 表格、嵌套列表、引用、单代码跨度、代码围栏和安全链接双运行时比较；多 backtick 的 CommonMark 语义属于原生差异。\n\n53643..53829（187 行）覆盖 renderMarkdown/renderInline/sanitizeHref/MD_IMAGE_SRC_RE/MD_CACHE_MAX。验证：`markdown-parity.test.tsx` 与 ChatShell 相关用例在本轮 282 项批次中通过；0.86.4 正式构建上 `e2e/markdown.spec.ts` 2/2 通过（360px 与 1280px 同一安全表格、键盘横向滚动被容器约束）。 差异：渲染器实现不同（react-markdown vs 手写正则渲染），已按 URL/图片白名单与安全退化做等价断言；不声明双运行时逐字节输出一致。"
     },
     {
       "file": "client",
@@ -4161,7 +4161,7 @@
       "endLine": 56770,
       "sourceSha256": "c35950a9429f9b31cbb6006fae033bc7f00eef4d504c829649c212fb19e09ce6",
       "domain": "ui",
-      "status": "mapped",
+      "status": "native-upgrade-verified",
       "upstreamSymbols": [
         "positionFloat",
         "positionPanel",
@@ -4181,10 +4181,14 @@
         "apps/extension/src/features/notifications/PageAgentFab.test.tsx",
         "apps/extension/e2e/page-ui-0810.spec.ts"
       ],
-      "visualStates": [],
+      "visualStates": [
+        "390x844 dark viewport with reduced motion: the 64px FAB and its tools button stay fully inside the viewport after snapping to the left edge (24px)",
+        "A dragged FAB position persists through reload and is stored in settings.pageLayout.launcher",
+        "Keyboard: Tab from the FAB reaches the tools button, Enter opens options.html?focus=custom-tools, and closing the panel returns focus to the FAB"
+      ],
       "serverLinks": [],
-      "nativeUpgrade": null,
-      "reviewNotes": "0.81.0 固定源码增量复核：保留并更新原生入口映射；局部测试不代表整区行为、失败恢复或视觉验收完成。"
+      "nativeUpgrade": "positionFloat/positionPanel 的边界钳制、最大化与默认几何在 Native 由 panel-geometry.ts 统一实现（clampPanel、calculatePageMaximized、createDefaultPanel、mobileKeyboardPanelViewport），PageAgentApp 消费该几何；applyFabPos/togglePanel 由 page-agent-launcher 的状态派生与 PageAgentFab 承担，吸附用 snapLauncher/clampLauncher。",
+      "reviewNotes": "0.81.0 固定源码增量复核：保留并更新原生入口映射；局部测试不代表整区行为、失败恢复或视觉验收完成。\n\n56529..56770（242 行）覆盖 positionFloat/positionPanel/applyFabPos/togglePanel。验证：`panel-geometry.test.ts`、`PageAgentApp.test.tsx`、`page-agent-launcher.test.ts`、`PageAgentFab.test.tsx` 在本轮 282 项批次中通过；0.86.4 正式构建上 `e2e/page-ui-0810.spec.ts` 的「snaps the native FAB, preserves position, supports keyboard tools and stays within narrow viewports」通过，覆盖吸附、位置保持、键盘工具入口与窄视口不越界。 差异：几何计算抽成纯函数并由单测覆盖，FAB 与面板共用同一套视口钳制。"
     },
     {
       "file": "client",
@@ -4548,7 +4552,7 @@
       "endLine": 75112,
       "sourceSha256": "8e678e80e4af913ab5f66618f66d444702af9693b05761ac4ddb466a7521b4d6",
       "domain": "startup",
-      "status": "mapped",
+      "status": "native-upgrade-verified",
       "upstreamSymbols": [
         "bootChat",
         "startBootChat",
@@ -4578,8 +4582,8 @@
       ],
       "visualStates": [],
       "serverLinks": [],
-      "nativeUpgrade": null,
-      "reviewNotes": "0.81.0 固定源码增量复核：保留并更新原生入口映射；局部测试不代表整区行为、失败恢复或视觉验收完成。"
+      "nativeUpgrade": "bootChat 的单次引导、软导航自愈（popstate + 600ms 轮询 + body/head 替换检测）、页面自动化与 lifecycle hook 运行时启动，在 Native 拆为 content 入口 → runtime → mount-page-shell 的挂载看护（R2 新增 page-shell-anchor watchdog：skip / wait / mount|reattach），配合 runtime-startup、lifecycle、scheduler 与 page-ui-state。body 替换由挂载看护与 MutationObserver 重建 host 与样式，取代上游的轮询签名比对。",
+      "reviewNotes": "0.81.0 固定源码增量复核：保留并更新原生入口映射；局部测试不代表整区行为、失败恢复或视觉验收完成。\n\n74827..75112（286 行）覆盖 bootChat 引导、navSig/onSoftNavigation/installNavWatcher 软导航双通道、initializePageAutomationRuntime 与 initializeLifecycleHookRuntime 启动。Native 除以看护替代 600ms 轮询外，行为对应：一次性引导、body 替换后重挂、页面工具与 hook 运行时按需启动。验证：本轮同批 vitest 15 文件 / 282 项全绿（含 runtime、runtime-startup、lifecycle、scheduler）；0.86.4 正式构建上 `e2e/host-bootstrap.spec.ts` 2/2（Service Worker 控制的文档、强制 Trusted Types 下仍能挂载页面壳）与 `e2e/page-ui-0810.spec.ts` 3/3 通过。 边界：file:// 页面仍需用户在扩展详情开启文件访问；GM 全局与 @grant 权限不复制。"
     },
     {
       "file": "server/app",
