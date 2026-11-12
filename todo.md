@@ -4,9 +4,9 @@
 
 - R2 源码产品提交为 `a20e863bbf939a908bbf8601d0c6fcc9fa9f155a`；正式 build `0.86.4`，buildId `d036230b8a2be42d`，`sourceDirty:false`。
 - Standards 已确认 research armed P2 关闭；280px active fixture 17/17，删除 overflow 规则变红、还原变绿，44px 断言未弱化。最终相关 E2E 为 10 pass/1 个显式 skip。
-- Extension 全量首次为 3897/3901，定向复跑不能代表完整套件 clean rerun。原生 Side Panel 已在最终 build 上复验，截图与 95% 保存/重开证据已入库。
-- 完整 Playwright/Vitest suite、真实 LLM/OAuth 和上游全部 region 仍不在本轮完成范围；详见[收尾报告](docs/validation/r2-0864-closeout-20261112.md)。
-- light-480 旧帧 `387.41` 与当前稳定基线 `391` 差异原因未知；稳定基线检查已通过，作为非阻断历史备注归档。
+- Extension 全量单测已 clean rerun：335 文件 / 3915 项全绿（第二次全量，183.8s）。首跑的 `model-processing` 10ms 死线用例经 4 路并发 12 次复现 2 次确认为负载抖动，已改为 250ms 死线，压力复跑 20/20 通过。原生 Side Panel 已在最终 build 上复验，截图与 95% 保存/重开证据已入库。
+- 完整 Playwright E2E suite、真实 LLM/OAuth 和上游全部 region 仍不在本轮完成范围；详见[收尾报告](docs/validation/r2-0864-closeout-20261112.md)。
+- light-480 旧帧 `387.41` 已定性：它是 220ms 面板宽度过渡的中间采样（1/64 子像素值 `387.40625`，面板 `476.40625px`），旧 helper 复跑原样采到同值；稳定基线 `391` 正确。
 
 ## 0.86.3 集成 checkpoint（历史）
 
@@ -16,7 +16,7 @@
 - 收尾新增：扩展视口根节点建立布局包含，避免高于视口的 transformed body 将窄屏面板及输入区推到屏幕外；回归检查真实输入、焦点、发送命中与各主题/宽度边界。结果与截图索引见[收尾报告](docs/validation/r2-0863-closeout-20261112.md)。
 - 调研菜单与 ChatShell 状态：0.86.3 时留存于 `feat/r2-research-menu-entry`，已在 0.86.4 实现并纳入版本范围。
 - 侧栏设置重做：0.86.3 时延期，已在 0.86.4 实现；原生 Side Panel 验收仍单独待补。
-- 旧 `8c89e1a` 的 light-480 send-x `387.41` 历史帧未能还原；当前稳定采样值 `391` 检查通过，原因未知，作为非阻断历史记录。
+  - 旧 `8c89e1a` 的 light-480 send-x `387.41` 历史帧未能还原；当前稳定采样值 `391` 检查通过。（该值原因已在[收尾报告第 10 节](docs/validation/r2-0864-closeout-20261112.md)确认为宽度过渡中间采样。）
 - R2 全范围仍未完成；上述延期项不计为本次 0.86.3 集成收尾已完成。
 
 目标：全面对齐 `../web-assist-server`，完善 Chrome 扩展的独立可用性。当前固定 **Client 0.83.0 / Server 0.23.0，7ad6548**。实现合同见[对齐清单](docs/alignment.md)，原生差异见[upgrade](upgrade.md)，唯一当前验证记录见[qa](qa.md)。

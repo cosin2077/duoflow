@@ -19,7 +19,7 @@
 - 修复页内面板运行态工具栏窄宽度布局，保留关键控件 44px 命中目标、停止/发送位置和侧栏草稿发送行为；稳定 idle 工具栏测量等待布局动画结束，并修正 800px 窄卡片下深度调研标签竖排问题。
 - 页内壳层锚定 body，首次挂载由 WXT autoMount 独占，body 替换后复用 host；增加真实运行任务身份、重试、provider stream timeout、外部 Tab 进入、body 变换样式和空草稿发送覆盖。
 - provider stream timeout 提示明确为手动重试；修复本轮新增的 Biome 格式与主线 Options spec 未使用变量。
-- 这是部分 R2，**不是完整 R2**。深度调研「单次深度调研」更多菜单入口和 ChatShell 级状态已拆到 `feat/r2-research-menu-entry`，待单独决定是否纳入；侧栏设置重做仍延期。8c89e1a light-480 send-x `387.41` 与 settled `391` 的差异仍未解释，R2 浏览器用例仍需授权后验证。
+- 这是部分 R2，**不是完整 R2**。深度调研「单次深度调研」更多菜单入口和 ChatShell 级状态已拆到 `feat/r2-research-menu-entry`，待单独决定是否纳入；侧栏设置重做仍延期。8c89e1a light-480 send-x `387.41` 与 settled `391` 的差异当时未解释，0.86.4 收尾报告第 10 节已确认为 220ms 宽度过渡的中间采样（不是产品几何变化）；R2 浏览器用例仍需授权后验证。
 
 ## R2 Options 设置页修正（0.86.2，2026-11-10）
 
