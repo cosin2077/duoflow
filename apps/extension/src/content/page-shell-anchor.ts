@@ -8,7 +8,6 @@ const PAGE_SHELL_HOST_STYLES: ReadonlyArray<readonly [string, string]> = [
   ["display", "block"],
   ["flex-direction", "row"],
   ["writing-mode", "horizontal-tb"],
-  ["font-size", "16px"],
   ["color", "CanvasText"],
   ["width", "100vw"],
   ["height", "100vh"],
@@ -25,6 +24,30 @@ export function isolatePageShellHost(host: HTMLElement): void {
   host.style.setProperty("all", "initial", "important");
   for (const [property, value] of PAGE_SHELL_HOST_STYLES) {
     host.style.setProperty(property, value, "important");
+  }
+}
+
+const PAGE_SHELL_MOUNT_TEXT_STYLES: ReadonlyArray<readonly [string, string]> = [
+  ["font-size", "14px"],
+  ["line-height", "1.65"],
+  [
+    "font-family",
+    'var(--wa-font-body, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif)',
+  ],
+  ["writing-mode", "horizontal-tb"],
+  ["letter-spacing", "0"],
+  ["word-break", "normal"],
+  ["direction", "ltr"],
+  ["font-style", "normal"],
+  ["font-kerning", "normal"],
+  ["text-align", "left"],
+  ["text-transform", "none"],
+];
+
+/** Pin product typography at the shadow mount so it cannot inherit page metrics. */
+export function applyPageShellMountTypography(mount: HTMLElement): void {
+  for (const [property, value] of PAGE_SHELL_MOUNT_TEXT_STYLES) {
+    mount.style.setProperty(property, value);
   }
 }
 
