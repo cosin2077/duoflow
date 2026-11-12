@@ -10,6 +10,7 @@ R2 remains incomplete. This file tracks the focused regression coverage included
 - **Page shell lifecycle and layout:** the shell stays singular across initial mount, reload, and `document.body` replacement. A separate fixture applies transforms, filter, containment and direct-child rules; the test checks host reset styles, typography, single-line chips, and both horizontal and vertical panel bounds in light/dark at 1280/360px. It also checks the composer controls remain inside the viewport, accepts real focus/input, and verifies the enabled send button receives pointer input without submitting a task.
 - **Keyboard entry:** from a fixture page input, Tab reaches the fixture iframe and then a control inside the visible in-page panel.
 - **Disabled send:** the in-page send button is disabled for an empty draft, enabled for text, then disabled after clearing.
+- **Classic scrollbar overlays:** an opt-in fixture removes Playwright's default hidden-scrollbar flag, requires a real 17px gutter, and verifies the viewport root, hovered tooltip, and mouse-selected toolbar against the viewport bounds.
 
 The body-anchor watchdog now defers first mount to WXT `autoMount`, reuses the existing host after body replacement, and avoids appending under `<html>`. Unit tests cover mount-in-progress, late body availability, reattachment, and a document without a body. These checks complement the real-page E2E cases; they do not replace browser verification.
 
@@ -36,4 +37,4 @@ The provider timeout waits for the real deadline. Preserve the test's timeout an
 - The side-panel settings redesign is deferred.
 - The separate `feat/r2-research-menu-entry` branch contains the overflow entry and ChatShell-level research state; its inclusion is pending a scope decision.
 - The light 480px settled send-x difference remains unexplained.
-- Do not mark R2 complete until the deferred decisions and the remaining browser verification are resolved.
+- The 0.86.3 focused browser closeout is recorded in the validation report. Do not mark all of R2 complete until the deferred decisions and broader acceptance are resolved.
