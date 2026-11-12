@@ -1662,7 +1662,10 @@
   background: transparent;
   color: var(--wa-ink-soft);
 }
-.wa-root:not(.wa-page-root):not(:has(.wa-composer.is-active)) .wa-composer-card .wa-permission-control .wa-more-button {
+.wa-root:not(.wa-page-root):not(:has(.wa-composer.is-active))
+  .wa-composer-card
+  .wa-permission-control
+  .wa-more-button {
   width: 32px !important;
   min-width: 32px !important;
   max-width: 32px !important;
@@ -1715,7 +1718,9 @@
 .wa-r9-permission-label {
   display: none;
 }
-.wa-page-root .wa-r9-tool-label { display: none; }
+.wa-page-root .wa-r9-tool-label {
+  display: none;
+}
 .wa-page-root .wa-composer-card .wa-r9-permission-label {
   display: inline;
 }
@@ -6876,8 +6881,7 @@ summary[data-tip]:focus-visible::after {
   display: grid;
   gap: calc(var(--wa-md) + var(--wa-xs) / 2);
   overflow: auto;
-  padding: var(--wa-md) calc(var(--wa-lg) + var(--wa-xs))
-    calc(var(--wa-lg) + var(--wa-xs) / 2);
+  padding: var(--wa-md) calc(var(--wa-lg) + var(--wa-xs)) calc(var(--wa-lg) + var(--wa-xs) / 2);
 }
 .wa-starter-field {
   display: grid;
@@ -6935,8 +6939,7 @@ summary[data-tip]:focus-visible::after {
   line-height: 18px;
 }
 .wa-starter-error {
-  margin: 0 calc(var(--wa-lg) + var(--wa-xs))
-    calc(var(--wa-md) - var(--wa-xs) / 2);
+  margin: 0 calc(var(--wa-lg) + var(--wa-xs)) calc(var(--wa-md) - var(--wa-xs) / 2);
   color: var(--wa-error-ink);
   font-size: 12px;
   line-height: 18px;
@@ -7154,17 +7157,30 @@ summary[data-tip]:focus-visible::after {
 }
 
 /* R1 panel geometry: keep the composer controls on one line at compact widths. */
-.wa-root .wa-composer-toolbar { flex-wrap: nowrap; }
-.wa-root .wa-composer-toolbar .wa-composer-actions { flex: 0 1 auto; min-width: 0; }
-.wa-root .wa-composer-hint { margin-top: 6px; padding-inline: 12px; }
-.wa-page-root .wa-chat-header h1 { min-width: 72px; white-space: nowrap; }
+.wa-root .wa-composer-toolbar {
+  flex-wrap: nowrap;
+}
+.wa-root .wa-composer-toolbar .wa-composer-actions {
+  flex: 0 1 auto;
+  min-width: 0;
+}
+.wa-root .wa-composer-hint {
+  margin-top: 6px;
+  padding-inline: 12px;
+}
+.wa-page-root .wa-chat-header h1 {
+  min-width: 72px;
+  white-space: nowrap;
+}
 .wa-page-root .wa-composer-card .wa-r9-permission-label {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.wa-root .wa-message-time-short { display: none; }
+.wa-root .wa-message-time-short {
+  display: none;
+}
 .wa-root .wa-message-content-toggle.is-expanded {
   position: sticky;
   bottom: var(--wa-md);
@@ -7174,15 +7190,21 @@ summary[data-tip]:focus-visible::after {
 }
 
 /* Tooltip positions are measured against the viewport by ui-root.ts. */
-button[data-tip]:hover::after, button[data-tip]:focus-visible::after,
-label[data-tip]:hover::after, label[data-tip]:focus-visible::after,
-summary[data-tip]:hover::after, summary[data-tip]:focus-visible::after {
+button[data-tip]:hover::after,
+button[data-tip]:focus-visible::after,
+label[data-tip]:hover::after,
+label[data-tip]:focus-visible::after,
+summary[data-tip]:hover::after,
+summary[data-tip]:focus-visible::after {
   left: var(--wa-tip-left, 50%);
   transform: none;
 }
-button[data-tip]:hover::before, button[data-tip]:focus-visible::before,
-label[data-tip]:hover::before, label[data-tip]:focus-visible::before,
-summary[data-tip]:hover::before, summary[data-tip]:focus-visible::before {
+button[data-tip]:hover::before,
+button[data-tip]:focus-visible::before,
+label[data-tip]:hover::before,
+label[data-tip]:focus-visible::before,
+summary[data-tip]:hover::before,
+summary[data-tip]:focus-visible::before {
   content: "";
   position: absolute;
   left: 50%;
@@ -7223,11 +7245,17 @@ summary[data-tip]:focus-visible::after {
   white-space: nowrap;
 }
 @media (max-width: 320px) {
-  .wa-root .wa-message-time-full { display: none; }
-  .wa-root .wa-message-time-short { display: inline; }
+  .wa-root .wa-message-time-full {
+    display: none;
+  }
+  .wa-root .wa-message-time-short {
+    display: inline;
+  }
 }
 @media (min-width: 400px) {
-  .wa-page-root .wa-composer-card .wa-r9-tool-label { display: inline; }
+  .wa-page-root .wa-composer-card .wa-r9-tool-label {
+    display: inline;
+  }
   .wa-page-root .wa-composer-card .wa-deep-research-toggle {
     width: auto;
     min-width: 0;
@@ -7235,7 +7263,9 @@ summary[data-tip]:focus-visible::after {
     gap: var(--wa-xs);
     padding-inline: var(--wa-sm);
   }
-  .wa-page-root .wa-composer-toolbar[data-research-compact] .wa-r9-tool-label { display: none; }
+  .wa-page-root .wa-composer-toolbar[data-research-compact] .wa-r9-tool-label {
+    display: none;
+  }
   .wa-page-root .wa-composer-toolbar[data-research-compact] .wa-deep-research-toggle {
     width: var(--wa-size-tool);
     min-width: var(--wa-size-tool);
