@@ -1,6 +1,18 @@
 # R2 coverage status
 
-R2 remains incomplete. This file tracks the focused regression coverage included in `apps/extension/e2e/r2-coverage.spec.ts`; it is not an R2 completion claim. The 0.86.3 closeout results and remaining release boundaries are recorded in [the validation report](validation/r2-0863-closeout-20261112.md).
+The complete R2 source scope is consolidated in the 0.86.4 candidate. This file tracks focused regression coverage in `apps/extension/e2e/r2-coverage.spec.ts`; it does not attest that the 0.86.4 candidate has passed its gates. The previous 0.86.3 results remain scoped to that release in [its validation report](validation/r2-0863-closeout-20261112.md). Current evidence and pending acceptance items are listed in [the 0.86.4 closeout report](validation/r2-0864-closeout-20261112.md).
+
+## R2 source scope in 0.86.4
+
+- Options settings and provider field fixes carried forward from 0.86.2, including the recorded 54 clean screenshots; those screenshots were sampled by contact sheets and were not a full field-by-field acceptance.
+- In-page running toolbar behavior, stop/send controls, queued side-panel sends, stable idle geometry, and narrow-card research label layout.
+- Page-shell mount lifecycle, host style isolation, independent typography, transformed-body viewport containment, and body replacement handling.
+- Regression paths for provider stream timeout/manual retry and history retry, side-panel active-run identity, keyboard entry from outside the panel, disabled send state, real input/focus/send hit testing, and classic scrollbar overlays.
+- Side-panel settings redesign: six category navigation groups, persistent search, advanced-field navigation, keyboard recovery, saved-state feedback, and persistence after reopening.
+- One-shot deep research action in the overflow menu, shared composer draft state, per-conversation armed state, and applying research mode only to the accepted submitted run.
+- CSS formatter cleanup for the remaining shared `r11-chat.css` and `tokens.css` diagnostics.
+
+The list above records source scope only. Automated gates, 0.86.4 build provenance, updated browser evidence, and native Chrome side-panel acceptance remain pending.
 
 ## Covered paths
 
@@ -34,7 +46,8 @@ The provider timeout waits for the real deadline. Preserve the test's timeout an
 
 ## Remaining scope
 
-- The side-panel settings redesign is deferred.
-- The separate `feat/r2-research-menu-entry` branch contains the overflow entry and ChatShell-level research state; its inclusion is pending a scope decision.
-- The light 480px settled send-x difference remains unexplained.
-- The 0.86.3 focused browser closeout is recorded in the validation report. Do not mark all of R2 complete until the deferred decisions and broader acceptance are resolved.
+- Re-run focused R2 E2E and the relevant extension/unit regression against the 0.86.4 source, including settings navigation/search/save/reopen and one-shot research behavior.
+- Record typecheck, extension suite, scripts, style-token/button-name/branding/credential audits, shared CSS Biome results, and package/build metadata from the same fixed candidate SHA.
+- Re-capture and review current side-panel settings and one-shot research browser states. The prior 0.86.3 screenshots and native-side-panel caveat do not verify the new settings implementation; native Chrome side-panel acceptance is still pending.
+- Recheck the historical light 480px send-x difference (`387.41` vs settled `391`) on the fixed 0.86.4 build; its cause is not established by the source diff.
+- Do not mark R2 acceptance complete until the above evidence is attached to the closeout report. Source scope is present, but acceptance remains pending.
