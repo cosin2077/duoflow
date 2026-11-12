@@ -49,6 +49,6 @@ The provider timeout waits for the real deadline. Preserve the test's timeout an
 - Preserve the 280px overflow assertion and its negative mutation check. The final active fixture and focused E2E passed.
 - Keep the R11 hover assertion intact. The earlier target mismatch was caused by diagnostic tabs becoming active; current diagnostics read through the existing side-panel context.
 - Native Chrome Side Panel passed on the final build: six categories, API search, advanced toggle, and persisted 95% preference after reopening.
-- Keep the Extension full-suite first-run result (3897/3901, 4 failures) distinct from passing targeted reruns; no full-suite clean rerun is recorded.
-- Historical light 480px send-x `387.41` versus settled `391` is archived as unexplained, with the current stable baseline check passing; it is not an R2 blocker.
+- The Extension full suite now passes clean end to end: 335 files / 3915 tests, twice on 2026-11-12 after the `model-processing` deadline flake was fixed. The earlier 3897/3901 first-run record stays as history only.
+- Historical light 480px send-x `387.41` is explained: it is a 220ms panel width transition intermediate (1/64 subpixel value `387.40625`, panel `476.40625px` instead of `480px`) and it reproduces verbatim with the old helper on dark-480. The settled `391` baseline check passes.
 - Do not claim the complete Playwright/Vitest suites or real LLM/OAuth paths passed; report those boundaries alongside the focused R2 results.

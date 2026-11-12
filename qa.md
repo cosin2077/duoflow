@@ -4,7 +4,7 @@
 
 最终正式 MV3 build 来源 `a20e863bbf939a908bbf8601d0c6fcc9fa9f155a`，0.86.4、buildId `d036230b8a2be42d`、bundle SHA-256 `d036230b8a2be42d78c90160d8aa199515fb07e4f329f6aafe27f686d64ebcc3`、`sourceDirty:false`。Standards 已复核 Composer/menu armed P2 关闭；280px active fixture 17/17、规则删除负向变异失败/恢复通过，保留 44px 合同。最终 Extension typecheck 通过。两份共享 CSS Biome 0 error/95 warnings、CSSOM 规则归一化一致；12 文件 Biome 0 error/2 warnings。全仓 Biome 仍失败（333 errors/264 warnings；main 对照 340/268，文件集合不同，不作直接差值结论）。Source-ledger progress、surface index、branding、credential、server-parity、style-token 与 accessible-button 审计通过。
 
-Extension 全量首跑 3897/3901，4 项失败；定向复跑未等于完整 Extension suite 全绿。Expanded R2 E2E 19 pass/1 个显式 baseline-recording skip；最终固定产物上的设置/研究、运行工具栏和侧栏行为共 10 pass/1 个显式 skip，active-layout 17/17。原生 Chrome Side Panel 完成六类导航、API 搜索、高级设置显隐和 95% 偏好保存/重开。完整 E2E suite 与真实 LLM/OAuth 未运行。准确范围与边界见[收尾报告](docs/validation/r2-0864-closeout-20261112.md)和[截图证据](docs/reviews/r2-0864-closeout/README.md)。
+Extension 全量单测已 clean rerun：335 文件 / 3915 项两次复跑，第二次全绿（183.8s）；首跑 3897/3901 与后来 `model-processing` 10ms 死线抖动均已单独定性，该抖动已改为 250ms 死线并压力复跑 20/20。Expanded R2 E2E 19 pass/1 个显式 baseline-recording skip；最终固定产物上的设置/研究、运行工具栏和侧栏行为共 10 pass/1 个显式 skip，active-layout 17/17。原生 Chrome Side Panel 完成六类导航、API 搜索、高级设置显隐和 95% 偏好保存/重开。完整 Playwright E2E suite 与真实 LLM/OAuth 未运行。准确范围与边界见[收尾报告](docs/validation/r2-0864-closeout-20261112.md)和[截图证据](docs/reviews/r2-0864-closeout/README.md)。
 
 ## 2026-11-12 0.86.3 集成收尾
 
