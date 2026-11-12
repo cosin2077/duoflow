@@ -196,11 +196,11 @@ describe("SettingsView", () => {
     const user = userEvent.setup();
     const source = sourceFor(snapshot());
     const onClose = vi.fn();
-    const { container } = render(
-      <SettingsView surface="sidepanel" settingsSource={source} onClose={onClose} />,
-    );
-    await user.click(screen.getByRole("button", { name: "搜索设置" }));
-    let search = await screen.findByRole("searchbox", { name: "搜索设置" });
+    render(<SettingsView surface="sidepanel" settingsSource={source} onClose={onClose} />);
+    const search = await screen.findByRole("searchbox", { name: "搜索设置" });
+    await user.click(search);
+    expect(screen.getByRole("navigation", { name: "设置分类" })).toBeVisible();
+    expect(screen.getByRole("region", { name: "模型与 API" })).toBeVisible();
     await user.type(search, "模型");
     await waitFor(() => expect(screen.getAllByRole("option")).toHaveLength(4));
     expect(screen.getAllByRole("option")[0]).toHaveAttribute("aria-selected", "true");
@@ -210,11 +210,8 @@ describe("SettingsView", () => {
         expect.objectContaining({ showAdvancedSettings: true }),
       ),
     );
-    await waitFor(() =>
-      expect(screen.queryByRole("searchbox", { name: "搜索设置" })).not.toBeInTheDocument(),
-    );
-    await user.click(screen.getByRole("button", { name: "搜索设置" }));
-    search = screen.getByRole("searchbox", { name: "搜索设置" });
+    await waitFor(() => expect(search).toHaveValue(""));
+    await user.click(search);
     await user.type(search, "模型");
     await user.keyboard("{Escape}");
     expect(search).toHaveValue("");
@@ -222,11 +219,11 @@ describe("SettingsView", () => {
     await user.keyboard("{Escape}");
     expect(search).not.toHaveFocus();
     expect(screen.getByRole("navigation", { name: "设置分类" })).toBeVisible();
-    await user.click(screen.getByRole("button", { name: "搜索设置" }));
-    search = screen.getByRole("searchbox", { name: "搜索设置" });
+    await user.click(search);
     await user.type(search, "模型");
-    fireEvent.pointerDown(container);
-    expect(screen.queryByRole("searchbox", { name: "搜索设置" })).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "交互" }));
+    expect(search).toHaveValue("");
+    expect(search).toBeInTheDocument();
     expect(screen.getByRole("navigation", { name: "设置分类" })).toBeVisible();
     expect(onClose).not.toHaveBeenCalled();
   });
@@ -358,7 +355,7 @@ describe("SettingsView", () => {
     );
   }, 15_000);
 
-  it("starts side-panel settings at model with a search icon and an external icon", async () => {
+  it("starts side-panel settings at model with persistent search and a full-settings action", async () => {
     const user = userEvent.setup();
     const openFullSettings = vi.fn();
     render(
@@ -373,7 +370,7 @@ describe("SettingsView", () => {
     expect(screen.queryByText("插件设置")).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "关闭设置" })).not.toBeInTheDocument();
     expect(screen.queryByText("所有更改已保存")).not.toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "搜索设置" })).toBeVisible();
+    expect(screen.getByRole("searchbox", { name: "搜索设置" })).toBeVisible();
     expect(screen.queryByRole("button", { name: "紧凑" })).not.toBeInTheDocument();
     expect(screen.queryByRole("switch", { name: "页面源码" })).not.toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "扩展" }));
@@ -551,43 +548,44 @@ describe("SettingsView", () => {
     );
   });
 
-  it("shows accessible scroll controls only when categories overflow", async () => {
+  it("shows saving, failure and retry recovery in the sidepanel live status", async () => {
+    const initial = snapshot();
+    const source = sourceFor(initial);
+    const pending = Promise.withResolvers<SettingsSnapshot>();
+    vi.mocked(source.saveAgent).mockImplementationOnce(() => pending.promise);
+    const { container } = render(<SettingsView settingsSource={source} surface="sidepanel" />);
+    const user = userEvent.setup();
+    const advanced = await screen.findByRole("switch", { name: "显示高级选项" });
+    const status = container.querySelector<HTMLElement>(".wa-set-context .wa-save-footer");
+    if (!status) throw new Error("Sidepanel save status is missing");
+    expect(status).not.toHaveAttribute("hidden");
+    await user.click(advanced);
+    expect(status).toHaveTextContent("正在保存更改");
+    await act(async () => pending.reject(new Error("storage unavailable")));
+    await waitFor(() => expect(status).toHaveTextContent("部分更改未保存"));
+    expect(advanced).not.toBeChecked();
+    expect(screen.getByText("storage unavailable")).toBeVisible();
+    await user.click(screen.getByRole("button", { name: "重试" }));
+    await waitFor(() => expect(status).toHaveTextContent("所有更改已保存"));
+    expect(advanced).toBeChecked();
+    expect(source.saveAgent).toHaveBeenCalledTimes(2);
+  });
+
+  it("keeps all six categories reachable by arrows, Home and End without a scrolling rail", async () => {
     render(<SettingsView settingsSource={sourceFor(snapshot())} surface="sidepanel" />);
     const navigation = await screen.findByRole("navigation", { name: "设置分类" });
+    const user = userEvent.setup();
+    expect(within(navigation).getAllByRole("button")).toHaveLength(6);
     expect(screen.queryByRole("button", { name: "向后滚动设置分类" })).not.toBeInTheDocument();
-
-    let scrollLeft = 0;
-    Object.defineProperties(navigation, {
-      clientWidth: { configurable: true, value: 360 },
-      scrollWidth: { configurable: true, value: 463 },
-      scrollLeft: {
-        configurable: true,
-        get: () => scrollLeft,
-        set: (value: number) => {
-          scrollLeft = value;
-        },
-      },
-    });
-    const scrollBy = vi.fn(({ left }: ScrollToOptions) => {
-      scrollLeft = Math.max(0, Math.min(103, scrollLeft + (left ?? 0)));
-      fireEvent.scroll(navigation);
-    });
-    Object.defineProperty(navigation, "scrollBy", { configurable: true, value: scrollBy });
-    fireEvent.scroll(navigation);
-
-    const previous = await screen.findByRole("button", { name: "向前滚动设置分类" });
-    const next = screen.getByRole("button", { name: "向后滚动设置分类" });
-    expect(previous).toBeDisabled();
-    expect(next).toBeEnabled();
-    await userEvent.click(next);
-    expect(scrollBy).toHaveBeenCalledWith({ left: 288, behavior: "smooth" });
-    await waitFor(() => {
-      expect(previous).toBeEnabled();
-      expect(next).toBeDisabled();
-    });
-
-    await userEvent.click(previous);
-    expect(scrollBy).toHaveBeenLastCalledWith({ left: -288, behavior: "smooth" });
+    await user.click(within(navigation).getByRole("button", { name: "模型" }));
+    await user.keyboard("{ArrowDown}");
+    expect(within(navigation).getByRole("button", { name: "扩展" })).toHaveFocus();
+    expect(screen.getByRole("switch", { name: "页面源码" })).toBeVisible();
+    await user.keyboard("{End}");
+    expect(within(navigation).getByRole("button", { name: "备份" })).toHaveFocus();
+    await user.keyboard("{Home}");
+    expect(within(navigation).getByRole("button", { name: "模型" })).toHaveFocus();
+    expect(screen.getByRole("region", { name: "模型与 API" })).toBeVisible();
   });
 
   it("reveals every sensitive settings field on demand", async () => {

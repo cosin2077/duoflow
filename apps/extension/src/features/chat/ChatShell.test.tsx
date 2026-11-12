@@ -533,6 +533,69 @@ function NestedLightboxHarness() {
   );
 }
 
+describe("one-shot research menu", () => {
+  it("shares the menu selection with the composer and clears it only after accepted submission", async () => {
+    const onSend = vi.fn().mockReturnValueOnce(false).mockReturnValue(true);
+    render(<DraftChatShell messages={[]} status="created" onSend={onSend} />);
+    const user = userEvent.setup();
+    const input = await screen.findByRole("combobox", { name: "给 Agent 的指令" });
+    await user.click(screen.getByRole("button", { name: "更多对话操作" }));
+    await user.click(screen.getByRole("menuitemcheckbox", { name: "单次深度调研" }));
+    const toggle = screen.getByRole("button", { name: "单次深度调研" });
+    expect(toggle).toHaveAttribute("aria-pressed", "true");
+    await user.type(input, "核对浏览器 API");
+    await user.click(screen.getByRole("button", { name: "发送指令" }));
+    await waitFor(() => expect(onSend).toHaveBeenCalledOnce());
+    expect(onSend).toHaveBeenLastCalledWith(
+      expect.objectContaining({ text: "/research 核对浏览器 API" }),
+    );
+    expect(toggle).toHaveAttribute("aria-pressed", "true");
+    await user.click(screen.getByRole("button", { name: "更多对话操作" }));
+    expect(screen.getByRole("menuitemcheckbox", { name: "单次深度调研" })).toHaveAttribute(
+      "aria-checked",
+      "true",
+    );
+    await user.keyboard("{Escape}");
+    await user.click(screen.getByRole("button", { name: "发送指令" }));
+    await waitFor(() => expect(toggle).toHaveAttribute("aria-pressed", "false"));
+    expect(onSend).toHaveBeenCalledTimes(2);
+    await user.clear(input);
+    await user.type(input, "普通后续消息");
+    await user.click(screen.getByRole("button", { name: "发送指令" }));
+    await waitFor(() =>
+      expect(onSend).toHaveBeenLastCalledWith(expect.objectContaining({ text: "普通后续消息" })),
+    );
+  });
+
+  it("does not resurrect armed research when returning to an earlier conversation", async () => {
+    const first = createDraftTestHarness();
+    const secondId = createId("conversation");
+    const props = {
+      messages: [],
+      status: "created" as const,
+      onSend: vi.fn(() => true),
+      draftController: first.controller,
+    };
+    const { rerender } = render(<ChatShell {...props} conversationId={first.conversationId} />);
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole("button", { name: "单次深度调研" }));
+    rerender(<ChatShell {...props} conversationId={secondId} />);
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "单次深度调研" })).toHaveAttribute(
+        "aria-pressed",
+        "false",
+      ),
+    );
+    rerender(<ChatShell {...props} conversationId={first.conversationId} />);
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "单次深度调研" })).toHaveAttribute(
+        "aria-pressed",
+        "false",
+      ),
+    );
+  });
+});
+
 describe("Composer", () => {
   it("marks the next submitted prompt as explicit deep research", async () => {
     const onSend = vi.fn(() => true);

@@ -12,6 +12,7 @@ import type {
 } from "@web-assist/contracts";
 import {
   ArrowRightLeft,
+  Check,
   Code2,
   FileJson,
   History,
@@ -21,6 +22,7 @@ import {
   PenLine,
   Pin,
   Settings,
+  Telescope,
 } from "lucide-react";
 import {
   type PointerEventHandler,
@@ -465,6 +467,18 @@ export function ChatShell({
     onToastReady?.(pushChatToast);
   }, [onToastReady, pushChatToast]);
   const [stopRequest, setStopRequest] = useState(0);
+  const [researchMode, setResearchMode] = useState({ conversationId, armed: false });
+  const researchArmed = researchMode.conversationId === conversationId && researchMode.armed;
+  useEffect(() => {
+    setResearchMode((current) =>
+      current.conversationId === conversationId ? current : { conversationId, armed: false },
+    );
+  }, [conversationId]);
+  const setResearchArmed = (armed: boolean) => {
+    setResearchMode((current) =>
+      current.conversationId === conversationId ? { conversationId, armed } : current,
+    );
+  };
   const handleCommandHelp = useCallback(() => {
     pushChatToast({
       kind: "info",
@@ -688,6 +702,21 @@ export function ChatShell({
         </button>
       ) : null}
       <ActionMenu label="更多对话操作" nestSecondary={sidepanel}>
+        {!sidepanel ? (
+          <button
+            type="button"
+            role="menuitemcheckbox"
+            aria-label="单次深度调研"
+            aria-checked={researchArmed}
+            aria-description="仅用于下一条成功提交的消息；取消或发送失败时保留选择"
+            disabled={Boolean(editorDisabled) || active.includes(status) || compacting}
+            onClick={() => setResearchArmed(!researchArmed)}
+          >
+            <Telescope aria-hidden="true" size={16} />
+            <span>单次深度调研</span>
+            {researchArmed ? <Check aria-hidden="true" size={16} /> : null}
+          </button>
+        ) : null}
         {!sidepanel && transferLabel && onTransferElsewhere ? (
           <button
             type="button"
@@ -1223,6 +1252,8 @@ export function ChatShell({
                   <div className="wa-r9-page-context">{targetChip}</div>
                 ) : null}
                 <Composer
+                  researchArmed={researchArmed}
+                  onResearchArmedChange={setResearchArmed}
                   onPreviewAttachment={onPreviewArtifact}
                   disabled={Boolean(editorDisabled)}
                   variant={sidepanel ? "sidepanel" : "page"}
