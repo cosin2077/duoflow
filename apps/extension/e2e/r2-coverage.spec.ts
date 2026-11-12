@@ -255,6 +255,20 @@ test("page shell remains in the viewport under transformed body and direct-child
       expect((panelBox?.x ?? 0) + (panelBox?.width ?? 0)).toBeLessThanOrEqual(width + 1);
       expect(panelBox?.y).toBeGreaterThanOrEqual(0);
       expect((panelBox?.y ?? 0) + (panelBox?.height ?? 0)).toBeLessThanOrEqual(viewport.height + 1);
+      const input = page.getByRole("combobox", { name: "给 Agent 的指令" });
+      const send = page.getByRole("button", { name: "发送指令" });
+      for (const control of [input, page.locator(".wa-composer-toolbar"), send]) {
+        const box = await control.boundingBox();
+        expect(box).not.toBeNull();
+        expect(box?.y).toBeGreaterThanOrEqual(0);
+        expect((box?.y ?? 0) + (box?.height ?? 0)).toBeLessThanOrEqual(viewport.height + 1);
+      }
+      await input.click();
+      await expect(input).toBeFocused();
+      await input.fill("R2_VIEWPORT_DRAFT");
+      await send.click({ trial: true });
+      await input.fill("");
+      await page.getByText("从当前页面开始", { exact: true }).click();
       await page.mouse.move(1, 1);
       await page.screenshot({
         path: testInfo.outputPath(`body-style-${colorScheme}-${width}.png`),
@@ -288,7 +302,9 @@ test("page shell remains in the viewport under transformed body and direct-child
   });
   expect(hostStyle.color).not.toBe("rgb(255, 0, 0)");
   expect(hostStyle.fontSize).not.toBe("72px");
-  expect(hostStyle.inlineFontSize).toBe("");
+  // Chromium can expose `all: initial` as an inline longhand. Reject the old
+  // explicit host font override while accepting either CSSOM representation.
+  expect(["", "initial"]).toContain(hostStyle.inlineFontSize);
   expect(hostStyle.transform).toBe("none");
   expect(hostStyle.clipPath).toBe("none");
   expect(hostStyle.x).toBeGreaterThanOrEqual(0);
