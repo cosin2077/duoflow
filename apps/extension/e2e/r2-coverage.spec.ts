@@ -192,18 +192,31 @@ test("page shell remains in the viewport under transformed body and direct-child
       const researchButton = page.getByRole("button", { name: "单次深度调研" });
       await expect(researchButton).toBeVisible();
       const researchGeometry = await researchButton.evaluate((button) => {
+        const root = button.closest<HTMLElement>(".wa-root");
         const label = button.querySelector<HTMLElement>(".wa-r9-tool-label");
         const icon = button.querySelector<SVGElement>("svg");
         const labelBox = label?.getBoundingClientRect();
         const iconBox = icon?.getBoundingClientRect();
+        const buttonStyle = getComputedStyle(button);
+        const rootStyle = root ? getComputedStyle(root) : null;
         return {
           labelWidth: labelBox?.width ?? 0,
           labelHeight: labelBox?.height ?? 0,
           iconTop: iconBox?.top ?? 0,
           labelTop: labelBox?.top ?? 0,
           lineHeight: label ? Number.parseFloat(getComputedStyle(label).lineHeight) : 0,
+          whiteSpace: buttonStyle.whiteSpace,
+          flexShrink: buttonStyle.flexShrink,
+          rootFontSize: rootStyle?.fontSize ?? "",
+          rootLineHeight: rootStyle?.lineHeight ?? "",
+          rootWritingMode: rootStyle?.writingMode ?? "",
         };
       });
+      expect(researchGeometry.whiteSpace).toBe("nowrap");
+      expect(researchGeometry.flexShrink).toBe("0");
+      expect(researchGeometry.rootFontSize).toBe("14px");
+      expect(researchGeometry.rootLineHeight).toBe("23.1px");
+      expect(researchGeometry.rootWritingMode).toBe("horizontal-tb");
       if (researchGeometry.labelWidth > 0 && researchGeometry.labelHeight > 0) {
         expect(researchGeometry.labelWidth).toBeGreaterThan(researchGeometry.labelHeight);
         expect(researchGeometry.labelHeight).toBeLessThanOrEqual(researchGeometry.lineHeight + 1);
@@ -248,6 +261,7 @@ test("page shell remains in the viewport under transformed body and direct-child
     return {
       color: style.color,
       fontSize: style.fontSize,
+      inlineFontSize: (host as HTMLElement).style.getPropertyValue("font-size"),
       transform: style.transform,
       clipPath: style.clipPath,
       x,
@@ -258,6 +272,7 @@ test("page shell remains in the viewport under transformed body and direct-child
   });
   expect(hostStyle.color).not.toBe("rgb(255, 0, 0)");
   expect(hostStyle.fontSize).not.toBe("72px");
+  expect(hostStyle.inlineFontSize).toBe("");
   expect(hostStyle.transform).toBe("none");
   expect(hostStyle.clipPath).toBe("none");
   expect(hostStyle.x).toBeGreaterThanOrEqual(0);
@@ -269,10 +284,10 @@ test("page shell remains in the viewport under transformed body and direct-child
     return { color: style.color, fontSize: style.fontSize, transform: style.transform };
   });
   expect(directChildStyle.color).toBe("rgb(255, 0, 0)");
-  expect(directChildStyle.fontSize).toBe("72px");
+  expect(directChildStyle.fontSize).toBe("48px");
   expect(directChildStyle.transform).not.toBe("none");
   await expect(page.locator("main")).toHaveCSS("color", "rgb(255, 0, 0)");
-  await expect(page.locator("main")).toHaveCSS("font-size", "72px");
+  await expect(page.locator("main")).toHaveCSS("font-size", "48px");
   await expect(page.locator("body")).toHaveCSS("transform", /matrix/u);
   await expect(page.locator("body")).toHaveCSS("filter", "opacity(1)");
   await expect(page.locator("body")).toHaveCSS("contain", "layout paint");

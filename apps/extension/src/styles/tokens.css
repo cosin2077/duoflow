@@ -7239,3 +7239,8 @@ summary[data-tip]:focus-visible::after {
     padding-inline: 0;
   }
 }
+.wa-page-root .wa-composer-toolbar .wa-composer-actions > .wa-deep-research-toggle,
+.wa-page-root .wa-composer-toolbar .wa-composer-permission .wa-more-button {
+  white-space: nowrap;
+  flex-shrink: 0;
+}

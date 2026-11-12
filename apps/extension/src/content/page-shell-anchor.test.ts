@@ -1,5 +1,8 @@
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import {
+  applyPageShellMountTypography,
   isolatePageShellHost,
   PAGE_SHELL_UI_ANCHOR,
   type PageShellMountState,
@@ -33,18 +36,44 @@ describe("in-page UI mount order", () => {
       expect(computed.display).toBe("block");
       expect(computed.flexDirection).not.toBe("column");
       expect(computed.writingMode).not.toBe("vertical-rl");
-      expect(computed.fontSize).not.toBe("48px");
       expect(computed.width).not.toBe("50%");
       expect(computed.color).not.toBe("rgb(255, 0, 0)");
       expect(computed.position).toBe("fixed");
       expect(computed.zIndex).toBe("2147483642");
       expect(host.style.getPropertyPriority("all")).toBe("important");
       expect(host.style.getPropertyPriority("display")).toBe("important");
+      expect(host.style.getPropertyValue("font-size")).toBe("");
+      // JSDOM does not implement the `all` shorthand; the browser assertion in
+      // r2-coverage verifies that the hostile stylesheet cannot set this value.
       expect(getComputedStyle(document.body).transform).toBe("translateZ(0)");
     } finally {
       style.remove();
       host.remove();
     }
+  });
+
+  it("pins the shadow mount to the product typography baseline", () => {
+    const mount = document.createElement("div");
+    applyPageShellMountTypography(mount);
+
+    expect(mount.style.fontSize).toBe("14px");
+    expect(mount.style.lineHeight).toBe("1.65");
+    expect(mount.style.fontFamily).toContain("var(--wa-font-body");
+    expect(mount.style.writingMode).toBe("horizontal-tb");
+    expect(mount.style.letterSpacing).toBe("0");
+    expect(mount.style.wordBreak).toBe("normal");
+    expect(mount.style.direction).toBe("ltr");
+    expect(mount.style.textAlign).toBe("left");
+    expect(mount.style.textTransform).toBe("none");
+  });
+
+  it("keeps page composer chips on one unshrunk text line", () => {
+    const css = readFileSync(resolve(process.cwd(), "src/styles/tokens.css"), "utf8");
+    const chipRule = css.match(
+      /\.wa-page-root \.wa-composer-toolbar \.wa-composer-actions > \.wa-deep-research-toggle,\s*\.wa-page-root \.wa-composer-toolbar \.wa-composer-permission \.wa-more-button\s*\{([^}]*)\}/u,
+    );
+    expect(chipRule?.[1]).toMatch(/white-space:\s*nowrap/u);
+    expect(chipRule?.[1]).toMatch(/flex-shrink:\s*0/u);
   });
 
   it("anchors the page shell after the host body controls for sequential focus navigation", () => {
