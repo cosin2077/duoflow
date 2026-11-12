@@ -595,6 +595,7 @@ function ComposerSession({
               className={`wa-deep-research-toggle${researchArmed ? " is-armed" : ""}`}
               aria-label="单次深度调研"
               aria-pressed={researchArmed}
+              disabled={active || disabled || activityPhase === "compacting"}
               data-tip={
                 researchArmed
                   ? "取消单次深度调研"
