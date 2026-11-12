@@ -1,6 +1,6 @@
 import { mkdir } from "node:fs/promises";
 import { resolve } from "node:path";
-import { expect, test } from "./fixtures/extension";
+import { expect, test, trustedRpc } from "./fixtures/extension";
 import { installVisualSeed } from "./helpers/r11-seed";
 import { reviewRoot } from "./helpers/r11-visual";
 
@@ -11,6 +11,7 @@ test("R11 Meta+Enter steers the real active run while Enter persists a queued in
   providerServer,
 }) => {
   await extension.configureProvider(providerServer.primaryUrl);
+  await extension.page.goto(`${providerServer.primaryUrl}/basic`);
   await extension.page.bringToFront();
   const close = extension.page.getByRole("button", { name: "关闭 Web Assist", exact: true });
   if (await close.isVisible()) await close.click();
@@ -64,7 +65,7 @@ test("R11 Meta+Enter steers the real active run while Enter persists a queued in
   const { params } = accepted;
   const queue = panel.getByRole("region", { name: "排队中的指令" });
   await expect(queue).toBeHidden();
-  expect(await extension.rpc("agent.queue.list", { runId: params.runId })).toEqual([]);
+  expect(await trustedRpc(panel, "agent.queue.list", { runId: params.runId })).toEqual([]);
   await input.fill("随后整理必填项");
   await input.press("Enter");
   await expect(queue.getByRole("listitem")).toHaveCount(1);
@@ -81,7 +82,7 @@ test("R11 Meta+Enter steers the real active run while Enter persists a queued in
       }),
     }),
   ]);
-  expect(await extension.rpc("agent.queue.list", { runId: params.runId })).toEqual([
+  expect(await trustedRpc(panel, "agent.queue.list", { runId: params.runId })).toEqual([
     expect.objectContaining({ content: "随后整理必填项", position: 0 }),
   ]);
   const directory = resolve(reviewRoot, "behavior");
@@ -120,7 +121,9 @@ test("R11 real stream keeps the queue toolbar stable, persists queue items, and 
     name: "会话运行权限：跟随全局设置",
     exact: true,
   });
-  await expect(permissions).toContainText("按需确认");
+  await expect(permissions).toContainText("跟随全局");
+  await expect(permissions).toHaveAttribute("aria-description", /当前生效：按需确认/u);
+  await expect(permissions).toHaveAttribute("data-tip", /当前：按需确认/u);
   await panel.setViewportSize({ width: 280, height: 820 });
   await permissions.click();
   const permissionMenu = panel.getByRole("menu", {
@@ -136,13 +139,12 @@ test("R11 real stream keeps the queue toolbar stable, persists queue items, and 
       menu: { left: bounds.left, right: bounds.right },
       items: [...menu.querySelectorAll<HTMLElement>(".wa-permission-item")].map((item) => {
         const itemBounds = item.getBoundingClientRect();
-        const description = item.querySelector("small");
         return {
           left: itemBounds.left,
           right: itemBounds.right,
           clientWidth: item.clientWidth,
           scrollWidth: item.scrollWidth,
-          descriptionHeight: description?.getBoundingClientRect().height ?? 0,
+          text: item.textContent?.trim() ?? "",
         };
       }),
     };
@@ -154,7 +156,7 @@ test("R11 real stream keeps the queue toolbar stable, persists queue items, and 
     expect(item.left).toBeGreaterThanOrEqual(menuLayout.menu.left);
     expect(item.right).toBeLessThanOrEqual(menuLayout.menu.right);
     expect(item.scrollWidth).toBeLessThanOrEqual(item.clientWidth + 1);
-    expect(item.descriptionHeight).toBeGreaterThan(0);
+    expect(item.text).not.toBe("");
   }
   await permissionMenu.getByRole("menuitemradio", { name: "只读", exact: true }).click();
   await expect(
@@ -162,7 +164,9 @@ test("R11 real stream keeps the queue toolbar stable, persists queue items, and 
   ).toBeVisible();
   await panel.getByRole("button", { name: "会话运行权限：只读", exact: true }).click();
   await panel.getByRole("menuitemradio", { name: "跟随全局设置", exact: true }).click();
-  await expect(permissions).toContainText("按需确认");
+  await expect(permissions).toContainText("跟随全局");
+  await expect(permissions).toHaveAttribute("aria-description", /当前生效：按需确认/u);
+  await expect(permissions).toHaveAttribute("data-tip", /当前：按需确认/u);
   await panel.setViewportSize({ width: 400, height: 820 });
   await input.fill("R11 检查页面表单校验");
   await input.press("Enter");
@@ -170,36 +174,80 @@ test("R11 real stream keeps the queue toolbar stable, persists queue items, and 
   const sendMode = panel.getByRole("radiogroup", { name: "运行中发送方式" });
   await expect(sendMode).toBeVisible();
   const send = panel.locator(".wa-send-button");
-  await expect(send).toBeDisabled();
+  await expect(send).toHaveCount(0);
   const stop = panel.getByRole("button", { name: "停止任务", exact: true });
-  const rect = async (selector: string) =>
-    panel.locator(selector).evaluate((element) => {
-      const bounds = element.getBoundingClientRect();
-      return { left: bounds.left, right: bounds.right, width: bounds.width };
+  const assertToolbarGeometry = async () => {
+    const geometry = await panel.locator(".wa-composer").evaluate((root) => {
+      const card = root.querySelector(".wa-composer-card");
+      const toolbar = root.querySelector(".wa-composer-toolbar");
+      if (!card || !toolbar) throw new Error("Composer card or toolbar is missing");
+      const cardBounds = card.getBoundingClientRect();
+      const controls = [
+        ...root.querySelectorAll<HTMLElement>(
+          ".wa-attach-button, .wa-deep-research-toggle, .wa-permission-control button, .wa-r11-queue-mode button, .wa-r11-queue-mode-compact, .wa-composer-stop, .wa-send-button",
+        ),
+      ]
+        .filter((element) => {
+          const style = getComputedStyle(element);
+          return (
+            style.display !== "none" &&
+            style.visibility !== "hidden" &&
+            element.getClientRects().length > 0
+          );
+        })
+        .map((element) => {
+          const bounds = element.getBoundingClientRect();
+          return { left: bounds.left, right: bounds.right, top: bounds.top, bottom: bounds.bottom };
+        });
+      return {
+        card: {
+          left: cardBounds.left,
+          right: cardBounds.right,
+          top: cardBounds.top,
+          bottom: cardBounds.bottom,
+        },
+        toolbarWidth: toolbar.clientWidth,
+        toolbarScrollWidth: toolbar.scrollWidth,
+        controls,
+      };
     });
-  const emptyControls = {
-    queue: await rect(".wa-r11-queue-mode"),
-    stop: await rect(".wa-composer-stop"),
-    send: await rect(".wa-send-button"),
+    expect(geometry.controls.length).toBeGreaterThan(0);
+    expect(geometry.toolbarScrollWidth).toBeLessThanOrEqual(geometry.toolbarWidth);
+    const centers = geometry.controls.map(
+      (control) => control.top + (control.bottom - control.top) / 2,
+    );
+    expect(Math.max(...centers) - Math.min(...centers)).toBeLessThanOrEqual(1);
+    for (let i = 0; i < geometry.controls.length; i += 1) {
+      const first = geometry.controls[i];
+      if (!first) throw new Error("Toolbar control is missing");
+      expect(first.left).toBeGreaterThanOrEqual(geometry.card.left - 1);
+      expect(first.right).toBeLessThanOrEqual(geometry.card.right + 1);
+      expect(first.top).toBeGreaterThanOrEqual(geometry.card.top - 1);
+      expect(first.bottom).toBeLessThanOrEqual(geometry.card.bottom + 1);
+      for (const second of geometry.controls.slice(i + 1)) {
+        expect(first.right <= second.left + 1 || second.right <= first.left + 1).toBe(true);
+      }
+    }
   };
+  await assertToolbarGeometry();
   await input.fill("顺便整理必填项");
   await expect(sendMode).toBeVisible();
+  await expect(send).toBeVisible();
   await expect(send).toBeEnabled();
-  const draftControls = {
-    queue: await rect(".wa-r11-queue-mode"),
-    stop: await rect(".wa-composer-stop"),
-    send: await rect(".wa-send-button"),
-  };
-  for (const name of ["queue", "stop", "send"] as const) {
-    expect(draftControls[name].left).toBeCloseTo(emptyControls[name].left, 0);
-    expect(draftControls[name].right).toBeCloseTo(emptyControls[name].right, 0);
-  }
+  await assertToolbarGeometry();
   for (const width of [280, 320, 360, 400]) {
     await panel.setViewportSize({ width, height: 820 });
-    const [clientWidth, scrollWidth] = await panel
-      .locator(".wa-composer-toolbar")
-      .evaluate((element) => [element.clientWidth, element.scrollWidth]);
-    expect(scrollWidth).toBeLessThanOrEqual(clientWidth);
+    const compactMode = panel.locator(".wa-r11-queue-mode-compact");
+    await expect
+      .poll(async () =>
+        sendMode
+          .isVisible()
+          .then(Boolean)
+          .catch(() => false)
+          .then((visible) => visible || compactMode.isVisible()),
+      )
+      .toBe(true);
+    await assertToolbarGeometry();
   }
   await panel.setViewportSize({ width: 400, height: 820 });
   await input.press("Enter");
@@ -207,17 +255,9 @@ test("R11 real stream keeps the queue toolbar stable, persists queue items, and 
   await expect(queue.getByRole("listitem")).toHaveCount(1);
   await expect(queue).toContainText("顺便整理必填项");
   await expect(input).toHaveValue("");
+  await expect(send).toHaveCount(0);
   await expect(sendMode).toBeVisible();
-  await expect(send).toBeDisabled();
-  const queuedControls = {
-    queue: await rect(".wa-r11-queue-mode"),
-    stop: await rect(".wa-composer-stop"),
-    send: await rect(".wa-send-button"),
-  };
-  for (const name of ["queue", "stop", "send"] as const) {
-    expect(queuedControls[name].left).toBeCloseTo(emptyControls[name].left, 0);
-    expect(queuedControls[name].right).toBeCloseTo(emptyControls[name].right, 0);
-  }
+  await assertToolbarGeometry();
   const directory = resolve(reviewRoot, "behavior");
   await mkdir(directory, { recursive: true });
   await panel.screenshot({
@@ -281,6 +321,7 @@ test("R11 hovering message actions keeps them in flow above the next message", a
   providerServer,
 }) => {
   await extension.configureProvider(providerServer.primaryUrl);
+  await extension.page.goto(`${providerServer.primaryUrl}/basic`);
   await extension.page.bringToFront();
   const close = extension.page.getByRole("button", { name: "关闭 Web Assist", exact: true });
   if (await close.isVisible()) await close.click();
@@ -298,12 +339,36 @@ test("R11 hovering message actions keeps them in flow above the next message", a
   const panel = await extension.openExtensionPage("sidepanel.html");
   await panel.setViewportSize({ width: 360, height: 820 });
   const input = panel.locator(".wa-composer textarea");
+  // Read through this panel: opening an options tab for diagnostics would change
+  // the active browsing target followed by the tab-based side-panel fixture.
+  const seenRuns = new Set(
+    ((await trustedRpc(panel, "run.list", {})) as Array<{ id: string }>).map((run) => run.id),
+  );
   await input.fill("R11_HOVER_FIRST");
   await input.press("Enter");
   await expect(panel.getByText(firstReply, { exact: true })).toBeVisible();
+  const waitForCompletedRun = async (prompt: string) => {
+    await expect
+      .poll(async () => {
+        const runs = (await trustedRpc(panel, "run.list", {})) as Array<{
+          id: string;
+          status: string;
+        }>;
+        const next = runs.filter((run) => !seenRuns.has(run.id));
+        return next.length === 1 && next[0]?.status === "completed";
+      })
+      .toBe(true);
+    for (const run of (await trustedRpc(panel, "run.list", {})) as Array<{ id: string }>)
+      seenRuns.add(run.id);
+    expect(providerServer.requestCount(prompt)).toBe(1);
+    await expect(panel.locator(".wa-composer")).not.toHaveClass(/\bis-active\b/u);
+    await expect(panel.getByRole("button", { name: "停止任务", exact: true })).toBeHidden();
+  };
+  await waitForCompletedRun("R11_HOVER_FIRST");
   await input.fill("R11_HOVER_SECOND");
   await input.press("Enter");
   await expect(panel.getByText(secondReply, { exact: true })).toBeVisible();
+  await waitForCompletedRun("R11_HOVER_SECOND");
 
   const firstMessage = panel.locator(".wa-message-assistant[data-message-id]").filter({
     hasText: firstReply,
