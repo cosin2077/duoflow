@@ -229,16 +229,18 @@ test("page shell remains in the viewport under transformed body and direct-child
         ).toBeLessThanOrEqual(32);
       }
 
-      const toolbarRows = await page.locator(".wa-composer-toolbar").evaluate((toolbar) => {
+      const toolbarCenterSpread = await page.locator(".wa-composer-toolbar").evaluate((toolbar) => {
         const visibleChildren = [...toolbar.children].filter((child) => {
           const rect = child.getBoundingClientRect();
           return rect.width > 0 && rect.height > 0;
         });
-        return new Set(
-          visibleChildren.map((child) => Math.round(child.getBoundingClientRect().top)),
-        ).size;
+        const centers = visibleChildren.map((child) => {
+          const rect = child.getBoundingClientRect();
+          return rect.top + rect.height / 2;
+        });
+        return centers.length > 0 ? Math.max(...centers) - Math.min(...centers) : Infinity;
       });
-      expect(toolbarRows).toBe(1);
+      expect(toolbarCenterSpread).toBeLessThanOrEqual(1);
       const panelBox = await panel.boundingBox();
       expect(panelBox).not.toBeNull();
       expect(panelBox?.x).toBeGreaterThanOrEqual(0);
