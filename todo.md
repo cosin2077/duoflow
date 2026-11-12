@@ -157,3 +157,9 @@ Local candidate: `integrate/r2-0.86.3`, based on `6333ffe`, with `fix/r2-running
 - Biome common-scope comparison: main 3 errors / 132 warnings; candidate 4 errors / 122 warnings. The options-spec diagnostics and this round's `surfaces.css` formatter diagnostic were fixed. The two existing `r11-chat.css`/`tokens.css` format errors remain on both trees. Candidate adds formatter/import diagnostics in t114-owned `entrypoints/content.content/index.ts` and three formatter diagnostics in `src/content/page-shell-anchor.test.ts`; those files were explicitly excluded from my edits. Candidate-only Biome log: `/root/worktrees/t98-shots/t113/I1/biome-candidate-only-post-merge.log`.
 - Browser E2E is intentionally not run in this no-browser phase; it requires I2 authorization. The real 180s provider timeout remains an E2E case and has not been browser-verified in this phase.
 - Deferred: side-panel settings redesign; `feat/r2-research-menu-entry` scope decision; unexplained 8c89e1a light-480 send-x value `387.41` versus settled `391`.
+
+### F1 follow-up (2026-11-11 PST)
+
+- **Merged:** `fix/r2-f1-host-isolation` (`4ef49d0`) adds host isolation for the page-shell anchor, preventing page CSS such as `body > *` from leaking onto the extension host; adds body-replacement/watchdog coverage; and records the transformed-body geometry case.
+- **Tests:** fixes five Biome diagnostics in the F1 changes. `sidepanel-narrow.spec.ts` now checks every attachment chip remains within the tray's visible bounds instead of requiring all six chips to occupy one row; the same one-row assertion fails on base `6333ffe`, so this is a test correction for the intended scrollable tray behavior, not a product regression claim.
+- Version remains **0.86.3**. R2 is not complete. Deferred items remain: side-panel settings redesign, decision on `feat/r2-research-menu-entry`, and the unexplained 480px light send-x baseline value.
