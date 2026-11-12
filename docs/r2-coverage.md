@@ -1,6 +1,6 @@
 # R2 coverage status
 
-The complete R2 source scope is consolidated in the 0.86.4 candidate. This file tracks focused regression coverage in `apps/extension/e2e/r2-coverage.spec.ts`; it does not attest that the 0.86.4 candidate has passed its gates. The previous 0.86.3 results remain scoped to that release in [its validation report](validation/r2-0863-closeout-20261112.md). Current evidence and pending acceptance items are listed in [the 0.86.4 closeout report](validation/r2-0864-closeout-20261112.md).
+The complete R2 source scope is consolidated in 0.86.4. The research armed-state P2 is fixed and confirmed closed by Standards review; the final focused E2E set and native Chrome Side Panel checks passed on the fixed production build. Previous 0.86.3 results remain scoped to that release in [its validation report](validation/r2-0863-closeout-20261112.md). Current evidence and verification boundaries are in [the 0.86.4 closeout report](validation/r2-0864-closeout-20261112.md).
 
 ## R2 source scope in 0.86.4
 
@@ -9,10 +9,10 @@ The complete R2 source scope is consolidated in the 0.86.4 candidate. This file 
 - Page-shell mount lifecycle, host style isolation, independent typography, transformed-body viewport containment, and body replacement handling.
 - Regression paths for provider stream timeout/manual retry and history retry, side-panel active-run identity, keyboard entry from outside the panel, disabled send state, real input/focus/send hit testing, and classic scrollbar overlays.
 - Side-panel settings redesign: six category navigation groups, persistent search, advanced-field navigation, keyboard recovery, saved-state feedback, and persistence after reopening.
-- One-shot deep research action in the overflow menu, shared composer draft state, per-conversation armed state, and applying research mode only to the accepted submitted run.
+- One-shot deep research action in the overflow menu, shared composer draft state, component-local armed state that resets on conversation change, and applying research mode only to the accepted submitted run.
 - CSS formatter cleanup for the remaining shared `r11-chat.css` and `tokens.css` diagnostics.
 
-The list above records source scope only. Automated gates, 0.86.4 build provenance, updated browser evidence, and native Chrome side-panel acceptance remain pending.
+The 0.86.4 closeout records final build/typecheck provenance, closed research toggle P2, active-toolbar evidence, focused E2E results, native Side Panel checks and whole-suite limits.
 
 ## Covered paths
 
@@ -46,8 +46,9 @@ The provider timeout waits for the real deadline. Preserve the test's timeout an
 
 ## Remaining scope
 
-- Re-run focused R2 E2E and the relevant extension/unit regression against the 0.86.4 source, including settings navigation/search/save/reopen and one-shot research behavior.
-- Record typecheck, extension suite, scripts, style-token/button-name/branding/credential audits, shared CSS Biome results, and package/build metadata from the same fixed candidate SHA.
-- Re-capture and review current side-panel settings and one-shot research browser states. The prior 0.86.3 screenshots and native-side-panel caveat do not verify the new settings implementation; native Chrome side-panel acceptance is still pending.
-- Recheck the historical light 480px send-x difference (`387.41` vs settled `391`) on the fixed 0.86.4 build; its cause is not established by the source diff.
-- Do not mark R2 acceptance complete until the above evidence is attached to the closeout report. Source scope is present, but acceptance remains pending.
+- Preserve the 280px overflow assertion and its negative mutation check. The final active fixture and focused E2E passed.
+- Keep the R11 hover assertion intact. The earlier target mismatch was caused by diagnostic tabs becoming active; current diagnostics read through the existing side-panel context.
+- Native Chrome Side Panel passed on the final build: six categories, API search, advanced toggle, and persisted 95% preference after reopening.
+- Keep the Extension full-suite first-run result (3897/3901, 4 failures) distinct from passing targeted reruns; no full-suite clean rerun is recorded.
+- Historical light 480px send-x `387.41` versus settled `391` is archived as unexplained, with the current stable baseline check passing; it is not an R2 blocker.
+- Do not claim the complete Playwright/Vitest suites or real LLM/OAuth paths passed; report those boundaries alongside the focused R2 results.

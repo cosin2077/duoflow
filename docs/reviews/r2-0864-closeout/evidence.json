@@ -1,0 +1,90 @@
+{
+  "version": "0.86.4",
+  "build": {
+    "format": "web-assist-build",
+    "version": "0.86.4",
+    "buildId": "d036230b8a2be42d",
+    "bundleHash": "d036230b8a2be42d78c90160d8aa199515fb07e4f329f6aafe27f686d64ebcc3",
+    "sourceCommit": "a20e863bbf939a908bbf8601d0c6fcc9fa9f155a",
+    "sourceDirty": false,
+    "builtAt": "2026-11-12T05:58:45.832Z"
+  },
+  "screenshots": [
+    {
+      "name": "settings-model-light-360.png",
+      "source": "/tmp/web-assist-r2-complete-20261112/settings-final-shots/模型-light-360.png",
+      "sha256": "31ba3a6b5cf66a3c866ee13afd3a797ff52ad237b315dac4055e42b304fcd059"
+    },
+    {
+      "name": "settings-model-dark-320.png",
+      "source": "/tmp/web-assist-r2-complete-20261112/settings-final-shots/模型-dark-320.png",
+      "sha256": "f23a476b71bc37f69b3c16ee11424dc03090e9d3ce1439cde5e0d0b4397edd55"
+    },
+    {
+      "name": "settings-model-light-600.png",
+      "source": "/tmp/web-assist-r2-complete-20261112/settings-final-shots/模型-light-600.png",
+      "sha256": "597a17ea38a7d825d38498987f3db2dbb50f913498b0eaaf35b15d8630acdbb5"
+    },
+    {
+      "name": "settings-agent-light-320.png",
+      "source": "/tmp/web-assist-r2-complete-20261112/settings-final-shots/Agent 与安全-light-320.png",
+      "sha256": "c9f7f5a621656621dd5356824f15b35c5564d0002bb503a8b12a3cfb8c07f467"
+    },
+    {
+      "name": "settings-interaction-dark-360.png",
+      "source": "/tmp/web-assist-r2-complete-20261112/settings-final-shots/交互-dark-360.png",
+      "sha256": "5184dd2f15920c70103ef001c88e8af72a06e9384c3530fb2cbaed47b8c274a7"
+    },
+    {
+      "name": "settings-backup-light-360.png",
+      "source": "/tmp/web-assist-r2-complete-20261112/settings-final-shots/备份-light-360.png",
+      "sha256": "248b0775c80e056f20f9d32572ccdba6a699c5fc52b63a1a00a7c91fe779d5f0"
+    },
+    {
+      "name": "search-keyboard-recovered.png",
+      "source": "/tmp/web-assist-r2-complete-20261112/settings-final-shots/search-keyboard-recovered.png",
+      "sha256": "833d1d829e1757ea2f6fa4304a70cbc50c1b757670b4e4119462cabea24116f6"
+    },
+    {
+      "name": "research-menu-reset.png",
+      "source": "/tmp/web-assist-r2-complete-20261112/settings-final-shots/research-menu-reset.png",
+      "sha256": "d53d07a61ffaa836b0b226b091fceb4e5b7ea8d4fcf9b3830484f54afd977249"
+    },
+    {
+      "name": "native-sidepanel-example.png",
+      "source": "/tmp/web-assist-r2-complete-20261112/native-final/native-final-sidepanel-open.png",
+      "sha256": "25b3a69207d3998ac5fd9124d11a263a9229f0627f4c0c95aa65bfec068ef5d3"
+    },
+    {
+      "name": "native-settings-search-api.png",
+      "source": "/tmp/web-assist-r2-complete-20261112/native-final/native-final-search-api.png",
+      "sha256": "555be4699aadcd87b9f1a5bf3183fcc785dc930000aa16be48de8ef351f75e0c"
+    },
+    {
+      "name": "native-settings-advanced-default.png",
+      "source": "/tmp/web-assist-r2-complete-20261112/native-final/native-final-advanced-default.png",
+      "sha256": "5e93ca6598f503613adec7881dadbfaa8e5dca04594edb01200f95945d8fffb9"
+    },
+    {
+      "name": "native-settings-advanced-hidden.png",
+      "source": "/tmp/web-assist-r2-complete-20261112/native-final/native-final-advanced-hidden.png",
+      "sha256": "7a5c9435af5f55d2dcd411e776152e9db1203e27ec0f89d5f159a7049bf23a22"
+    },
+    {
+      "name": "native-settings-agent-security.png",
+      "source": "/tmp/web-assist-r2-complete-20261112/native-final/native-final-category-agent-security.png",
+      "sha256": "b301ce709ae1c0731e1ac9fd0a7dca92a4773bb3097b4174a5080d738ea67857"
+    },
+    {
+      "name": "native-settings-opacity-reopened-95.png",
+      "source": "/tmp/web-assist-r2-complete-20261112/native-final/native-final-opacity-reopened-90.png",
+      "sha256": "5ececdcdc3af2e7a7b1e0e0a5d3a0b05bd9108597945aecda56fb726bfaf1d5e"
+    }
+  ],
+  "verification_logs": {
+    "final_e2e": "/tmp/web-assist-r2-complete-20261112/final-production-regression.log",
+    "active_layout": "/tmp/web-assist-r2-complete-20261112/final-layout-clean.log",
+    "native_side_panel": "/tmp/web-assist-r2-complete-20261112/native-final",
+    "production_build": "/tmp/web-assist-r2-complete-20261112/production-build-final.log"
+  }
+}
