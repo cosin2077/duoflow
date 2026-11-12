@@ -711,3 +711,13 @@ Paseo Antigravity / Gemini 3.8 Flash High（agent `3ddd4420-6118-40bd-9343-eaf23
 Paseo Antigravity / Gemini 3.8 Flash High（agent `9ae493fe-9f0d-4995-94a4-2578d76f49cc`）只读映射multi-session-runtime固定源码与测试，未写文件、跑测试或操作浏览器。它指出目标页面重新打开和过期调度claim缺少恢复断言，主线程已补上；并列出事件监听超时与任务中心组合等边界。Paseo Grok / Grok 4.7（agent `b4ace5b0-03ec-43f4-8426-acf0df2e7c19`，默认模型）随后以`e01aa7ec`为基点只读复核最终8文件增量和固定上游块，未运行测试、浏览器或网络，结论建议`native-upgrade-verified`且无阻塞。其非阻塞核对说明：monitor单测用闭包模拟document身份、实际URL重定位由dev E2E覆盖；claim过期测试不覆盖同进程续租loop、已有claim-renewal测试覆盖该路径；`runtime.task.changed`诊断emit另行catch错误，不阻塞control flow。账本列27条testPaths（含2个E2E），本轮统计的25个文件、523项为单测口径。
 
 源码范围和测试入口见 [机器账本](../upstream-source-ledger.json)。严格完整性检查仍应失败，当前剩余11个Client unreviewed、5个Client mapped及1个Server Logo；未修改门禁定义。Server Logo未完成单独保留，不混入Client队列。
+
+### server-module-branding-logo 增量验收
+
+固定上游块为 `7ad6548e6678b47423d71118936c59d99dd37b89` 的 `src/branding/logo.ts` 全部 1..6 行（6 行），块 SHA-256=`465dd283f32a0f63427da939cc0fc94ad3310c0cbbb2e9acf416cbc613f7dbb8`。该模块只有一个导出：`WEB_ASSIST_LOGO_DATA_URL`，在 import 时用 `readFileSync` 读取 `assets/web-assist-icon.png` 并拼成 base64 PNG Data URL，与 userscript 安装图标同源（128px）。
+
+该块是纯常量构造，没有分支、失败、取消或恢复路径，因此验收断言落在实际使用点与资产本体：新增单测断言 `notifications.create` 的 `iconUrl` 固定为打包资产 `icons/icon-128.png`，并用 PNG 解码校验该资产确为 128×128（防止图标被替换成其它尺寸）；`run-notifications.test.ts` 21/21 通过。
+
+Native 差异：不把整段 base64 常驻后台上下文，改为 `runtime.getURL('icons/icon-128.png')` 引用打包资产（`run-notifications.ts`、`native-tools.ts`、`lifecycle-hook-runtime.ts` 三处通知路径一致）；UI 内品牌标记由 `scripts/sync-branding.mjs` 从品牌 SVG 生成 `brand-mark.svg`，品牌一致性由 `pnpm branding:check`（同步检查 + retired-branding 审计）守门。尺寸与上游一致，均为 128px。
+
+账本状态更新为 `native-upgrade-verified`；机器门禁未完成区域由 17 降为 16（Client 11 unreviewed + 5 mapped，Server Logo 关闭）。该区域尚未经异质独立复核，复核后再在账本备注中补记独立 reviewer 身份与范围。

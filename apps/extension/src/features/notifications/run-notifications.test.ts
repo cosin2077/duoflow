@@ -1,5 +1,9 @@
 import "fake-indexeddb/auto";
 import { type AgentRun, AgentRunSchema, createId, type RunEventType } from "@web-assist/contracts";
+import { existsSync } from "node:fs";
+import { readFile } from "node:fs/promises";
+import { resolve } from "node:path";
+import { PNG } from "pngjs";
 import { describe, expect, it, vi } from "vitest";
 import { WebAssistDatabase } from "../../platform/storage/database";
 
@@ -83,6 +87,31 @@ describe("RunNotificationService", () => {
       await database.conversations.delete(active.conversationId);
       database.close();
     }
+  });
+
+  it("uses the packaged 128px brand icon for desktop notifications", async () => {
+    const { service, create } = harness();
+    const active = run("waiting_model");
+    await service.hydrate([active]);
+    await service.handleSnapshot({ ...active, status: "completed", revision: 2 });
+    expect(create).toHaveBeenCalledWith(
+      expect.any(String),
+      expect.objectContaining({
+        type: "basic",
+        iconUrl: "chrome-extension://test/icons/icon-128.png",
+      }),
+    );
+  });
+
+  it("ships the 128px icon the notification path points at", async () => {
+    // vitest rewrites import.meta.url to the jsdom origin, so locate the packaged asset from the
+    // working directory: the suite runs either from apps/extension or from the workspace root.
+    const candidates = ["public/icons/icon-128.png", "apps/extension/public/icons/icon-128.png"];
+    const iconPath = candidates.map((candidate) => resolve(process.cwd(), candidate)).find(existsSync);
+    if (!iconPath) throw new Error("packaged icon-128.png is missing");
+    const raw = await readFile(iconPath);
+    const png = PNG.sync.read(raw);
+    expect([png.width, png.height]).toEqual([128, 128]);
   });
 
   it("falls back to a readable name when the conversation is unnamed", async () => {

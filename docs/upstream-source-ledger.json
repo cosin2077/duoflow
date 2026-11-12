@@ -4641,15 +4641,24 @@
       "startLine": 1,
       "endLine": 6,
       "sourceSha256": "465dd283f32a0f63427da939cc0fc94ad3310c0cbbb2e9acf416cbc613f7dbb8",
-      "domain": "server",
-      "status": "unreviewed",
-      "upstreamSymbols": [],
-      "extensionPaths": [],
-      "testPaths": [],
+      "domain": "server-branding",
+      "status": "native-upgrade-verified",
+      "upstreamSymbols": [
+        "WEB_ASSIST_LOGO_DATA_URL"
+      ],
+      "extensionPaths": [
+        "apps/extension/public/icons/icon-128.png",
+        "apps/extension/src/features/notifications/run-notifications.ts",
+        "apps/extension/src/features/notifications/brand-mark.svg",
+        "scripts/sync-branding.mjs"
+      ],
+      "testPaths": [
+        "apps/extension/src/features/notifications/run-notifications.test.ts"
+      ],
       "visualStates": [],
       "serverLinks": [],
-      "nativeUpgrade": null,
-      "reviewNotes": ""
+      "nativeUpgrade": "Native 不内联 base64 Data URL：桌面通知使用 runtime.getURL('icons/icon-128.png') 引用打包资产（run-notifications.ts、native-tools.ts、lifecycle-hook-runtime.ts），UI 内品牌标记由 sync-branding 从品牌 SVG 生成 brand-mark.svg，品牌一致性由 pnpm branding:check 的同步检查与 retired-branding 审计守门。",
+      "reviewNotes": "上游 src/branding/logo.ts 第 1-6 行为纯常量模块：import 时 readFileSync 读取 assets/web-assist-icon.png（128px，与 userscript 安装图标共用），拼成 base64 PNG Data URL 供通知等复用。该模块无分支、无失败/取消/恢复路径，因此验收断言落在图标尺寸与通知图标引用：新增单测断言 notifications.create 的 iconUrl 为 packaging 的 icons/icon-128.png，并用 PNG 解码验证该资产确为 128x128；run-notifications 21/21 通过。差异：原生以扩展打包资产 URL 取代 Worker 内联 Data URL，避免把整段 base64 常驻后台上下文；128px 尺寸与上游一致。"
     },
     {
       "file": "server/config/config",
