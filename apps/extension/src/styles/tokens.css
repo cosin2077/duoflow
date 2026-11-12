@@ -3931,6 +3931,11 @@ label.wa-attach-button:focus-within {
   font-size: var(--wa-font-xs);
   text-align: center;
 }
+.wa-page-root {
+  /* Keep fixed overlays relative to our viewport-sized root when body establishes
+     a taller containing block through transform, filter, or containment. */
+  contain: layout;
+}
 .wa-page-root[hidden] {
   display: none;
 }

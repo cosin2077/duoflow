@@ -10,7 +10,8 @@ import {
   recordIdleToolbarBaseline,
 } from "./helpers/r2-toolbar-baseline";
 
-const screenshotDirectory = "/root/worktrees/t98-shots/r2-running-toolbar";
+const screenshotDirectory =
+  process.env.WEB_ASSIST_R2_SCREENSHOT_DIR ?? "/root/worktrees/t98-shots/r2-running-toolbar";
 const themes = ["light", "dark"] as const;
 const pageWidths = [320, 360, 400] as const;
 const idleWidths = [320, 360, 400, 480, 800] as const;
@@ -312,7 +313,7 @@ test("in-page running toolbar stays aligned at narrow widths and idle geometry i
         expect(geometry.wrappedLabels).toEqual([]);
       }
       idle.set(key, geometry);
-      if (width === 800) await capture(page, "page-idle", theme, width);
+      if (width === 360 || width === 800) await capture(page, "page-idle", theme, width);
     }
   }
   await page.setViewportSize({ width: 320, height: 820 });
