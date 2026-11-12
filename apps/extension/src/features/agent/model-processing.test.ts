@@ -114,7 +114,11 @@ describe("ModelProcessingService", () => {
     const pending = runner.process(
       {
         instruction: "处理输入",
-        timeoutSec: 0.01,
+        // 250ms, not 10ms: the deadline must expire after the stream has started but long before
+        // any real progress. A 10ms budget lands inside process-setup scheduling noise on a loaded
+        // builder, where the deadline fires before the generator is iterated and the test blocks
+        // on `started` instead of exercising the stall path.
+        timeoutSec: 0.25,
         items: [{ id: "a", input: [{ text: "等待模型" }] }],
         outputSchema: stringSchema,
         output: { path: "existing.json", mode: "replace", expectedRevision: "rev" },
