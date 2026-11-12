@@ -48,7 +48,7 @@ test("WP8-B accessibility: all production buttons have an accessible name", () =
     // T98-B adds a distinct attachment preview action and a PDF open-in-tab action (+2).
     // R1 adds compact-header switch/history, the history back button, and history header actions (+6).
     // R2 adds a compact side-panel send-mode toggle (+1).
-    // R2 adds the one-shot research menu item (+1); current source inventory is 378.
+    // R2 settings redesign removes two SidePanelSettingsLayout buttons (-2); ChatShell adds the one-shot research menu item (+1), net -1 (379 -> 378).
     378,
     "Expected exactly 378 buttons across src and entrypoints",
   );
