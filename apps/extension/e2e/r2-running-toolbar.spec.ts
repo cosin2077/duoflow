@@ -330,7 +330,9 @@ test("in-page running toolbar stays aligned at narrow widths and idle geometry i
       if (width === 320) {
         await expect(composer.locator(".wa-deep-research-toggle")).toBeHidden();
         await panel.getByRole("button", { name: "更多对话操作" }).click();
-        await expect(page.getByRole("menuitem", { name: "单次深度调研" })).toHaveCount(0);
+        const researchMenuItem = page.getByRole("menuitemcheckbox", { name: "单次深度调研" });
+        await expect(researchMenuItem).toBeVisible();
+        await expect(researchMenuItem).toBeDisabled();
         await panel.getByRole("button", { name: "更多对话操作" }).click();
       }
     }
