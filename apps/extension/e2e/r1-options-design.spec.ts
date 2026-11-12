@@ -122,12 +122,20 @@ test("matches R1 Options rows and captures every category at both widths and the
       expect(geometry.control!.height).toBe(36);
       expect(geometry.testButton!.x, JSON.stringify(geometry)).toBeCloseTo(geometry.control!.x, 0);
     }
-    expect(geometry.testButton!.y - geometry.modelControl!.bottom, JSON.stringify(geometry)).toBeCloseTo(12, 0);
-    expect(geometry.testButton!.x, JSON.stringify(geometry)).toBeCloseTo(geometry.modelControl!.x, 0);
+    expect(
+      geometry.testButton!.y - geometry.modelControl!.bottom,
+      JSON.stringify(geometry),
+    ).toBeCloseTo(12, 0);
+    expect(geometry.testButton!.x, JSON.stringify(geometry)).toBeCloseTo(
+      geometry.modelControl!.x,
+      0,
+    );
 
     const searchNotes = await page.evaluate(() => {
       const root = document.querySelector<HTMLElement>("#root")?.shadowRoot ?? document;
-      return [...(root.querySelector(".wa-search-settings")?.querySelectorAll("small, output") ?? [])]
+      return [
+        ...(root.querySelector(".wa-search-settings")?.querySelectorAll("small, output") ?? []),
+      ]
         .map((element) => element.getBoundingClientRect().toJSON())
         .filter((bounds) => bounds.width > 0 && bounds.height > 0);
     });
@@ -137,7 +145,7 @@ test("matches R1 Options rows and captures every category at both widths and the
         const b = searchNotes[second]!;
         const intersects =
           a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
-        expect(intersects, "联网搜索说明文字不能重叠：" + JSON.stringify({ a, b })).toBe(false);
+        expect(intersects, `联网搜索说明文字不能重叠：${JSON.stringify({ a, b })}`).toBe(false);
       }
     }
 
@@ -152,12 +160,16 @@ test("matches R1 Options rows and captures every category at both widths and the
       const profileControl = root
         .querySelector<HTMLElement>("#wa-apps-profile-id")
         ?.getBoundingClientRect();
-      const nativeSummary = root.querySelector<HTMLElement>(
-        '[data-settings-section="native-services"] > .wa-capability-advanced > summary',
-      )?.getBoundingClientRect();
-      const dataHeader = root.querySelector<HTMLElement>(
-        '[data-settings-section="native-services"] > .wa-data-service > header',
-      )?.getBoundingClientRect();
+      const nativeSummary = root
+        .querySelector<HTMLElement>(
+          '[data-settings-section="native-services"] > .wa-capability-advanced > summary',
+        )
+        ?.getBoundingClientRect();
+      const dataHeader = root
+        .querySelector<HTMLElement>(
+          '[data-settings-section="native-services"] > .wa-data-service > header',
+        )
+        ?.getBoundingClientRect();
       const rowTopOffsets = [
         ...root.querySelectorAll<HTMLElement>(
           '[data-settings-section="services"] .wa-service-stack .wa-field, [data-settings-section="services"] .wa-data-service .wa-field',
@@ -196,13 +208,15 @@ test("matches R1 Options rows and captures every category at both widths and the
         ? selectors.flatMap((selector) => {
             const element = root.querySelector<HTMLElement>(selector);
             if (!element || element.getBoundingClientRect().width === 0) return [];
-            return [{
-              selector,
-              viewport: innerWidth,
-              targetLeft: element.getBoundingClientRect().left,
-              controlLeft: profileControl.left,
-              offset: element.getBoundingClientRect().left - profileControl.left,
-            }];
+            return [
+              {
+                selector,
+                viewport: innerWidth,
+                targetLeft: element.getBoundingClientRect().left,
+                controlLeft: profileControl.left,
+                offset: element.getBoundingClientRect().left - profileControl.left,
+              },
+            ];
           })
         : [];
       return {

@@ -142,7 +142,7 @@ export class PageTrajectoryObserver {
     while (text.length < 160 && count++ < 200) {
       const node = walker.nextNode();
       if (!node) break;
-      if (node.nodeType === 3) text += (node.nodeValue ?? "").slice(0, 320) + " ";
+      if (node.nodeType === 3) text += `${(node.nodeValue ?? "").slice(0, 320)} `;
     }
     return text.replace(/\s+/gu, " ").trim().slice(0, 160);
   }

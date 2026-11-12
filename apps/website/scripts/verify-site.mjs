@@ -1,10 +1,7 @@
 import assert from "node:assert/strict";
-import { install } from "../src/install.ts";
-import {
-  DISTRIBUTION_VERSION,
-  versionSentence,
-} from "../src/versions.ts";
 import { createHash } from "node:crypto";
+import { install } from "../src/install.ts";
+import { DISTRIBUTION_VERSION, versionSentence } from "../src/versions.ts";
 
 const args = process.argv.slice(2);
 const requireDownload = args.includes("--require-download");
@@ -58,50 +55,132 @@ for (const route of routes) {
 // Copy contracts use the built HTML; this HTTP verifier does not click pages.
 const zhHome = pageBodies.get("/");
 const enHome = pageBodies.get("/en/");
-check(/<a[^>]+href="\/install\/"[^>]*>下载开发预览版<\/a>/.test(zhHome), "Chinese primary link must say 下载开发预览版");
-check(enHome.includes(">Download the developer preview</a>"), "English primary link must name the developer preview");
+check(
+  /<a[^>]+href="\/install\/"[^>]*>下载开发预览版<\/a>/.test(zhHome),
+  "Chinese primary link must say 下载开发预览版",
+);
+check(
+  enHome.includes(">Download the developer preview</a>"),
+  "English primary link must name the developer preview",
+);
 for (const route of ["/", "/install/", "/privacy/"]) {
   const html = pageBodies.get(route);
   check(html.includes('href="/tos/">服务条款（英文）'), `${route} must label English terms`);
-  check(!/智能保护|受保护模式|自主模式|full-access/.test(html), `${route} must avoid retired permission names`);
+  check(
+    !/智能保护|受保护模式|自主模式|full-access/.test(html),
+    `${route} must avoid retired permission names`,
+  );
 }
-check(zhHome.includes("Chrome 138+ · 开发预览 · 需自备模型 · 基础使用不需要 Server"), "Hero must state preview requirements");
-for (const label of ["读一篇文章", "改一段工作通知", "操作与确认", "本地预设，不调用模型或操作真实网页"]) {
+check(
+  zhHome.includes("Chrome 138+ · 开发预览 · 需自备模型 · 基础使用不需要 Server"),
+  "Hero must state preview requirements",
+);
+for (const label of [
+  "读一篇文章",
+  "改一段工作通知",
+  "操作与确认",
+  "本地预设，不调用模型或操作真实网页",
+]) {
   check(zhHome.includes(label), `Demo must include ${label}`);
 }
-for (const [key, attribute] of [["research", "data-download-checklist"], ["writing", "data-copy-demo"], ["actions", 'data-demo-decision="approve"']]) {
-  const panel = zhHome.split(`data-demo-scenario="${key}"`)[1]?.split('class="demo-caption"')[0]?.split('data-demo-scenario=')[0];
-  check((panel?.match(new RegExp(`<button[^>]*${attribute}`, "g")) ?? []).length === 1, `${key} must have one primary result button`);
+for (const [key, attribute] of [
+  ["research", "data-download-checklist"],
+  ["writing", "data-copy-demo"],
+  ["actions", 'data-demo-decision="approve"'],
+]) {
+  const panel = zhHome
+    .split(`data-demo-scenario="${key}"`)[1]
+    ?.split('class="demo-caption"')[0]
+    ?.split("data-demo-scenario=")[0];
+  check(
+    (panel?.match(new RegExp(`<button[^>]*${attribute}`, "g")) ?? []).length === 1,
+    `${key} must have one primary result button`,
+  );
 }
-check(!pageBodies.get("/privacy/").includes(">服务条款<"), "Chinese privacy must not contain unqualified terms link text");
-check(pageBodies.get("/en/privacy/").includes('href="/tos/">Terms of service'), "English privacy must keep English terms text");
+check(
+  !pageBodies.get("/privacy/").includes(">服务条款<"),
+  "Chinese privacy must not contain unqualified terms link text",
+);
+check(
+  pageBodies.get("/en/privacy/").includes('href="/tos/">Terms of service'),
+  "English privacy must keep English terms text",
+);
 const chineseVersionSentence = versionSentence("zh");
 const englishVersionSentence = versionSentence("en");
 for (const route of ["/install/", "/en/install/"]) {
-  check(pageBodies.get(route).includes(chineseVersionSentence), `${route} must show the Chinese version sentence`);
-  if (route.startsWith("/en/")) check(pageBodies.get(route).includes(englishVersionSentence), "English install must explain versions in English");
+  check(
+    pageBodies.get(route).includes(chineseVersionSentence),
+    `${route} must show the Chinese version sentence`,
+  );
+  if (route.startsWith("/en/"))
+    check(
+      pageBodies.get(route).includes(englishVersionSentence),
+      "English install must explain versions in English",
+    );
 }
 // Exercise both template branches without packaging or modifying the extension.
 for (const locale of ["zh", "en"]) {
-  for (const release of [null, { version: DISTRIBUTION_VERSION, filename: `Web-Assist-${DISTRIBUTION_VERSION}.zip`, sha256: "0".repeat(64), bytes: 1024, minimumChromeVersion: "138" }]) {
+  for (const release of [
+    null,
+    {
+      version: DISTRIBUTION_VERSION,
+      filename: `Web-Assist-${DISTRIBUTION_VERSION}.zip`,
+      sha256: "0".repeat(64),
+      bytes: 1024,
+      minimumChromeVersion: "138",
+    },
+  ]) {
     const html = install(locale, release);
-    check(html.includes(chineseVersionSentence), `${locale} install must show Chinese versions with release=${Boolean(release)}`);
-    if (locale === "en") check(html.includes(englishVersionSentence), `English install must explain versions with release=${Boolean(release)}`);
+    check(
+      html.includes(chineseVersionSentence),
+      `${locale} install must show Chinese versions with release=${Boolean(release)}`,
+    );
+    if (locale === "en")
+      check(
+        html.includes(englishVersionSentence),
+        `English install must explain versions with release=${Boolean(release)}`,
+      );
   }
 }
-for (const [route, warning] of [["/install/", "读取和更改您在所有网站上的数据"], ["/en/install/", "Read and change all your data on all websites"]]) {
-  check(pageBodies.get(route).includes(warning), `${route} must preview Chrome's site-data permission warning`);
-  check(pageBodies.get(route).includes(route.startsWith("/en/") ? "page reading and actions" : "读取网页和执行页面操作"), `${route} must explain the permission`);
+for (const [route, warning] of [
+  ["/install/", "读取和更改您在所有网站上的数据"],
+  ["/en/install/", "Read and change all your data on all websites"],
+]) {
+  check(
+    pageBodies.get(route).includes(warning),
+    `${route} must preview Chrome's site-data permission warning`,
+  );
+  check(
+    pageBodies
+      .get(route)
+      .includes(route.startsWith("/en/") ? "page reading and actions" : "读取网页和执行页面操作"),
+    `${route} must explain the permission`,
+  );
 }
-for (const [route, phrase] of [["/install/", "PDF 阅读器"], ["/en/install/", "PDF viewer"]]) {
+for (const [route, phrase] of [
+  ["/install/", "PDF 阅读器"],
+  ["/en/install/", "PDF viewer"],
+]) {
   check(pageBodies.get(route).includes(phrase), `${route} must explain PDF page restrictions`);
 }
-for (const [route, warnings] of [["/install/", ["读取您的浏览记录", "显示通知"]], ["/en/install/", ["Read your browsing history", "Display notifications"]]]) {
-  for (const warning of warnings) check(pageBodies.get(route).includes(warning), `${route} must preview ${warning}`);
+for (const [route, warnings] of [
+  ["/install/", ["读取您的浏览记录", "显示通知"]],
+  ["/en/install/", ["Read your browsing history", "Display notifications"]],
+]) {
+  for (const warning of warnings)
+    check(pageBodies.get(route).includes(warning), `${route} must preview ${warning}`);
 }
 const installCopy = pageBodies.get("/install/");
-check(installCopy.includes(chineseVersionSentence), "Install must distinguish distribution and upstream versions");
-check(installCopy.includes("未上架商店的提示属于正常情况。<br>更新需要重新解压新版安装包。<br>请勿删除扩展文件夹。"), "Install must open with three setup warnings");
+check(
+  installCopy.includes(chineseVersionSentence),
+  "Install must distinguish distribution and upstream versions",
+);
+check(
+  installCopy.includes(
+    "未上架商店的提示属于正常情况。<br>更新需要重新解压新版安装包。<br>请勿删除扩展文件夹。",
+  ),
+  "Install must open with three setup warnings",
+);
 for (const [route, html] of pageBodies) {
   for (const match of html.matchAll(/\b(?:href|src)="([^"\s]+)"/g)) {
     if (match[1].startsWith("mailto:") || match[1].startsWith("https:")) continue;

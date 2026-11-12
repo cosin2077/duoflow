@@ -102,9 +102,10 @@ export function StarterTemplatesDialog({
         onPointerMove={(event) => {
           const movingId = draggingId.current;
           if (movingId === undefined || (event.buttons & 1) === 0) return;
-          const target = event.target instanceof Element
-            ? event.target.closest<HTMLElement>(".wa-starter-item")
-            : null;
+          const target =
+            event.target instanceof Element
+              ? event.target.closest<HTMLElement>(".wa-starter-item")
+              : null;
           const targetIdValue = target?.dataset.templateId;
           const targetId = Number(targetIdValue);
           if (targetIdValue !== undefined && Number.isFinite(targetId) && targetId !== movingId) {
@@ -146,9 +147,12 @@ export function StarterTemplatesDialog({
             <header className="wa-starter-header">
               <div className="wa-starter-heading-copy">
                 <div className="wa-starter-title-line">
-                  <h2 data-starter-first="" tabIndex={-1}>首屏预设模板</h2>
-                  <span className="wa-starter-count" aria-label={`${draft.length} / 12 个模板`}>
+                  <h2 data-starter-first="" tabIndex={-1}>
+                    首屏预设模板
+                  </h2>
+                  <span className="wa-starter-count">
                     {draft.length}/12
+                    <span className="wa-sr-only"> 个模板</span>
                   </span>
                 </div>
                 <p>所有网站共享，点击模板会直接发送提示词。</p>
@@ -166,11 +170,7 @@ export function StarterTemplatesDialog({
               {draft.map((item, index) => {
                 const visual = starterTemplateVisual(item.label, item.prompt, index);
                 return (
-                  <li
-                    key={item.id}
-                    className="wa-starter-item"
-                    data-template-id={item.id}
-                  >
+                  <li key={item.id} className="wa-starter-item" data-template-id={item.id}>
                     <button
                       ref={(element) => {
                         if (element) rows.current.set(item.id, element);
@@ -304,8 +304,14 @@ export function StarterTemplatesDialog({
             )}
           </>
         )}
-        {error ? <p className="wa-starter-error" role="alert">{error}</p> : null}
-        <footer className={`wa-starter-dialog-footer${selectedId === undefined ? "" : " is-editing"}`}>
+        {error ? (
+          <p className="wa-starter-error" role="alert">
+            {error}
+          </p>
+        ) : null}
+        <footer
+          className={`wa-starter-dialog-footer${selectedId === undefined ? "" : " is-editing"}`}
+        >
           {selectedId === undefined ? (
             <div className="wa-starter-secondary-actions">
               <button
@@ -335,7 +341,12 @@ export function StarterTemplatesDialog({
             </button>
           )}
           <div className="wa-starter-primary-actions">
-            <button type="button" className="wa-starter-secondary" disabled={saving} onClick={onClose}>
+            <button
+              type="button"
+              className="wa-starter-secondary"
+              disabled={saving}
+              onClick={onClose}
+            >
               取消
             </button>
             {selectedId === undefined ? (

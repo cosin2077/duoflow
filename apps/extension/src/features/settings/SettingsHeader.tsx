@@ -21,14 +21,14 @@ export function SettingsHeader({
   if (surface === "sidepanel") return null;
   return (
     <header className="wa-settings-header">
-      {(
+      {
         <>
           <div className="wa-brand-mark" aria-hidden="true">
             <img src={webAssistLogoUrl()} alt="" width={128} height={128} draggable={false} />
           </div>
           <h1>Web Assist</h1>
         </>
-      )}
+      }
       <span className="wa-settings-page-name">插件设置</span>
       <span className="wa-version">v{version}</span>
       {saveStatus}

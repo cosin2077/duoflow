@@ -32,7 +32,7 @@ describe("extension source protection", () => {
     for (const [resource, revision, original] of [
       ["b", "1", source],
       ["a", "2", source],
-      ["a", "1", source + " "],
+      ["a", "1", `${source} `],
     ]) {
       expect(() =>
         protection.restoreSource(

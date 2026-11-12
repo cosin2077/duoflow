@@ -55,8 +55,7 @@ export function checkButtonAccessibleNames(options = {}) {
         (attr) =>
           ts.isJsxAttribute(attr) &&
           attr.name.getText(sourceFile) === "aria-hidden" &&
-          attr.initializer !== undefined &&
-          attr.initializer.getText(sourceFile).includes("true"),
+          attr.initializer?.getText(sourceFile).includes("true"),
       );
     }
 

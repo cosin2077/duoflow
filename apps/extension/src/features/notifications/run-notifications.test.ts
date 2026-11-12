@@ -1,8 +1,8 @@
 import "fake-indexeddb/auto";
-import { type AgentRun, AgentRunSchema, createId, type RunEventType } from "@web-assist/contracts";
 import { existsSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { resolve } from "node:path";
+import { type AgentRun, AgentRunSchema, createId, type RunEventType } from "@web-assist/contracts";
 import { PNG } from "pngjs";
 import { describe, expect, it, vi } from "vitest";
 import { WebAssistDatabase } from "../../platform/storage/database";
@@ -107,7 +107,9 @@ describe("RunNotificationService", () => {
     // vitest rewrites import.meta.url to the jsdom origin, so locate the packaged asset from the
     // working directory: the suite runs either from apps/extension or from the workspace root.
     const candidates = ["public/icons/icon-128.png", "apps/extension/public/icons/icon-128.png"];
-    const iconPath = candidates.map((candidate) => resolve(process.cwd(), candidate)).find(existsSync);
+    const iconPath = candidates
+      .map((candidate) => resolve(process.cwd(), candidate))
+      .find(existsSync);
     if (!iconPath) throw new Error("packaged icon-128.png is missing");
     const raw = await readFile(iconPath);
     const png = PNG.sync.read(raw);

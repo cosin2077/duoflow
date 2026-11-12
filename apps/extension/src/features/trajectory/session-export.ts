@@ -338,7 +338,7 @@ export async function* sessionZipFiles(
       path: `${prefix}/inputs.jsonl`,
       chunks: (async function* () {
         for (const definition of definitions.values())
-          yield* textChunks(JSON.stringify(definition) + "\n");
+          yield* textChunks(`${JSON.stringify(definition)}\n`);
       })(),
     };
     yield { path: `${prefix}/FORMAT.md`, chunks: textChunks(RECORDING_FORMAT) };
@@ -353,7 +353,7 @@ export async function* sessionZipFiles(
       const chunks = async function* () {
         if (stream === "session")
           yield* textChunks(
-            JSON.stringify({
+            `${JSON.stringify({
               type: "session",
               version: 3,
               sessionId,
@@ -362,35 +362,35 @@ export async function* sessionZipFiles(
                 Math.min(...inputs.map((i) => i.manifest.startedAt)),
               ).toISOString(),
               taskOutcome,
-            }) + "\n",
+            })}\n`,
           );
         for (const event of rows) {
           const raw = project(event);
           const row = projectedRequests.get(event.id) ?? (raw ? await assetize(raw) : undefined);
-          if (row) yield* textChunks(JSON.stringify(row) + "\n");
+          if (row) yield* textChunks(`${JSON.stringify(row)}\n`);
         }
         if (stream === "session") {
           for (const outcome of taskOutcomes)
             yield* textChunks(
-              JSON.stringify({
+              `${JSON.stringify({
                 type: "task_outcome",
                 sessionId,
                 data: outcome,
                 scope: "declared-conditions",
                 observedAt: outcome.updatedAt,
-              }) + "\n",
+              })}\n`,
             );
           for (const [requestId, accumulator] of latestLegacyFrames)
             if (!terminalRequests.has(requestId))
               yield* textChunks(
-                JSON.stringify({
+                `${JSON.stringify({
                   type: "response",
                   sessionId,
                   requestId,
                   status: "interrupted",
                   legacy: true,
                   data: await assetize(accumulator.snapshot()),
-                }) + "\n",
+                })}\n`,
               );
           const responded = new Set(
             events
@@ -404,25 +404,25 @@ export async function* sessionZipFiles(
           for (const event of rows.filter((e) => e.type === "model.http_request"))
             if (!responded.has(String(decoded(event).requestId)))
               yield* textChunks(
-                JSON.stringify({
+                `${JSON.stringify({
                   type: "request_state",
                   sessionId,
                   runId: event.runId,
                   requestId: decoded(event).requestId,
                   phase: "pending",
                   reason: "recording_ended",
-                }) + "\n",
+                })}\n`,
               );
         }
         yield* textChunks(
-          JSON.stringify({
+          `${JSON.stringify({
             type: stream === "session" ? "session_end" : "stream_end",
             sessionId,
             stream,
             complete: !missing && inputs.every((input) => input.manifest.complete),
             pending: inputs.some((input) => input.manifest.status === "pending"),
             taskOutcome,
-          }) + "\n",
+          })}\n`,
         );
       };
       yield { path: `${prefix}/${stream}.jsonl`, chunks: chunks() };

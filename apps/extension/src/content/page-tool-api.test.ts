@@ -610,7 +610,7 @@ describe("page tool api compilation isolation", () => {
             implementation: [
               "async (args, registrationContext) => {",
               "  const seen = registrationContext.prefix;",
-              "  registrationContext.prefix = \"poisoned\";",
+              '  registrationContext.prefix = "poisoned";',
               "  return { seen, after: registrationContext.prefix };",
               "}",
             ].join("\n"),

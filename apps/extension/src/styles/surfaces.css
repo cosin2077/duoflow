@@ -528,7 +528,6 @@ input:focus-visible,
   color: var(--wa-ink);
   background: transparent;
 }
-/* biome-ignore lint/style/noDescendingSpecificity: run-list and source-nav selectors are independently scoped. */
 .wa-run-list button:hover,
 .wa-run-list button.is-selected {
   background: var(--wa-paper-muted);
@@ -540,7 +539,6 @@ input:focus-visible,
   display: grid;
   min-width: 0;
 }
-/* biome-ignore lint/style/noDescendingSpecificity: run-list and source-nav selectors are independently scoped. */
 .wa-run-copy strong {
   overflow: hidden;
   text-overflow: ellipsis;
@@ -1429,7 +1427,6 @@ input:focus-visible,
   min-width: 0;
   line-height: 1.35;
 }
-/* biome-ignore lint/style/noDescendingSpecificity: status-grid and source-nav selectors are independently scoped. */
 .wa-status-grid strong,
 .wa-status-grid small {
   overflow: hidden;
@@ -1437,7 +1434,6 @@ input:focus-visible,
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-/* biome-ignore lint/style/noDescendingSpecificity: status-grid and source-nav selectors are independently scoped. */
 .wa-status-grid strong {
   font-weight: 650;
 }
@@ -2584,7 +2580,6 @@ input:focus-visible,
   color: var(--wa-settings-label);
   font-size: var(--wa-font-xs);
 }
-/* biome-ignore lint/style/noDescendingSpecificity: extension settings and source-nav selectors are independently scoped. */
 .wa-extension-block-title strong {
   color: var(--wa-settings-text);
   font-size: var(--wa-font-sm);
@@ -3453,7 +3448,6 @@ input:focus-visible,
   background: var(--wa-settings-success);
   box-shadow: 0 0 0 3px var(--wa-settings-success-soft);
 }
-/* biome-ignore lint/style/noDescendingSpecificity: save-footer and source-nav selectors are independently scoped. */
 .wa-save-footer strong {
   overflow: hidden;
   color: var(--wa-error-ink);

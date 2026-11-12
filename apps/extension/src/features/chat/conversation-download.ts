@@ -59,7 +59,12 @@ export function conversationJson(title: string, messages: readonly Exportable[])
   )}\n`;
 }
 
-export function downloadText(filename: string, text: string, type: string, doc: Document = document) {
+export function downloadText(
+  filename: string,
+  text: string,
+  type: string,
+  doc: Document = document,
+) {
   const url = URL.createObjectURL(new Blob([text], { type }));
   const anchor = doc.createElement("a");
   anchor.href = url;
@@ -72,6 +77,9 @@ export function downloadText(filename: string, text: string, type: string, doc: 
 }
 
 export function exportFileBase(title: string): string {
-  const safe = title.replace(/[\\/:*?"<>|\s]+/gu, "-").replace(/^-+|-+$/gu, "").slice(0, 60);
+  const safe = title
+    .replace(/[\\/:*?"<>|\s]+/gu, "-")
+    .replace(/^-+|-+$/gu, "")
+    .slice(0, 60);
   return `${safe || "web-assist"}-${new Date().toISOString().slice(0, 10)}`;
 }

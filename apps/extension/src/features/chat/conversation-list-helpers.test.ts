@@ -1,14 +1,21 @@
 import { describe, expect, it } from "vitest";
 import { formatConversationTime, isEmptyDraftConversation } from "./ConversationMenu";
 
-const base = { runId: "run_a" as never, title: "新对话", status: "completed" as const, updatedAt: 0 };
+const base = {
+  runId: "run_a" as never,
+  title: "新对话",
+  status: "completed" as const,
+  updatedAt: 0,
+};
 
 describe("conversation history helpers", () => {
   it("hides never-used drafts but keeps active, queued and real ones", () => {
     expect(isEmptyDraftConversation({ ...base, messages: [] })).toBe(true);
     expect(isEmptyDraftConversation({ ...base, messages: [] }, "run_a")).toBe(false);
     expect(isEmptyDraftConversation({ ...base, messages: [], queueCount: 1 })).toBe(false);
-    expect(isEmptyDraftConversation({ ...base, messages: [{ role: "user" } as never] })).toBe(false);
+    expect(isEmptyDraftConversation({ ...base, messages: [{ role: "user" } as never] })).toBe(
+      false,
+    );
     expect(isEmptyDraftConversation(base)).toBe(false);
   });
 

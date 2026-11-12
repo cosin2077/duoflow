@@ -1186,7 +1186,7 @@ export function ChatShell({
               本次用量统计主模型请求，不含摘要、命名和子 Agent。~ 为上下文估算；≥ 为已知用量下限；—
               为暂无数据。
             </div>
-            {usage.hasTask && (!usage.taskUsage || !usage.taskUsage.turnsComplete) ? (
+            {usage.hasTask && !usage.taskUsage?.turnsComplete ? (
               <div>旧记录缺少本任务的完整统计，仅显示更新后记录的数据。</div>
             ) : null}
           </details>

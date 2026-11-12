@@ -2,6 +2,7 @@
 
 ## 当前续接状态（2026-11-12，0.86.4）
 
+- 全仓 Biome 已清零 error：340 errors / 262 warnings → 0 errors / 234 warnings，`pnpm check` 退出码 0。修了 2 个真实 a11y 错误（`StarterTemplatesDialog` 的 aria-label 滥用改为 sr-only 文本、`ServerView` 用 label 包自定义 Select 改为 div + aria-label），其余为格式化与等价重写（optional chain、无意义 fragment、模板字符串、逗号运算符）。范围调整：排除 `media/promo-video`（独立 Remotion 包，自带 eslint 与 lockfile）、`docs/reviews/**` 关闭 formatter+linter（已归档证据产物），`**/*.svg` 关闭 noSvgWithoutTitle。剩余 234 条 warning 属结构性选择：noDescendingSpecificity 107、noImportantStyles 57（宿主页隔离必需的 !important）、noNonNullAssertion 68。
 - Worktree 已回收：14 个历史 worktree 全部删除（13 个已完整并入 main；`fix/r2-flakes` `3205b09` 的 diff 对 main 为空、内容已等价）。`fix/r2-flakes`、`feature/r2-chat-verify`（后者仅剩被 `6437562` 修正过的旧注释）连同 15 个已合并分支一并删除；只有 main 保留分支。删除前把 3 个 worktree 里的未跟踪临时 spec/说明备份到 `/tmp/wa-followup-20261112/removed-worktrees/`。
 
 - R2 源码产品提交为 `a20e863bbf939a908bbf8601d0c6fcc9fa9f155a`；正式 build `0.86.4`，buildId `d036230b8a2be42d`，`sourceDirty:false`。

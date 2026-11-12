@@ -26,7 +26,10 @@ describe("commit action approval (round 4 P0)", () => {
         fields: [{ name: "custname", value: "Ada" }],
       }),
     });
-    expect(send).toHaveBeenCalledWith(target, expect.objectContaining({ type: "classifyTarget", index: 3 }));
+    expect(send).toHaveBeenCalledWith(
+      target,
+      expect.objectContaining({ type: "classifyTarget", index: 3 }),
+    );
   });
 
   it("fails closed when the page cannot classify the target", async () => {

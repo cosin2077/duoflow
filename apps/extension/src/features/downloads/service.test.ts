@@ -209,8 +209,8 @@ describe("PersistentDownloadService", () => {
     // 255 code points, i.e. 510 UTF-16 units: a unit-based slice would leave a
     // lone high surrogate at the end of the name.
     expect(Array.from(sanitizeDownloadFilename("\u{1f600}".repeat(400)))).toHaveLength(255);
-    expect(sanitizeDownloadFilename("a" + "\u{1f600}".repeat(400))).toBe(
-      "a" + "\u{1f600}".repeat(254),
+    expect(sanitizeDownloadFilename(`a${"\u{1f600}".repeat(400)}`)).toBe(
+      `a${"\u{1f600}".repeat(254)}`,
     );
   });
 

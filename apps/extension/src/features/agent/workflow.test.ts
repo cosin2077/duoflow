@@ -8803,12 +8803,16 @@ describe("AgentWorkflow", () => {
         enteredTransition();
         return gate;
       };
-      vi.spyOn(supervisor, "transition").mockImplementation(async (...args) =>
-        args[1] === gateType ? (await hold(), transition(...args)) : transition(...args),
-      );
-      vi.spyOn(supervisor, "transitionWith").mockImplementation(async (...args) =>
-        args[1] === gateType ? (await hold(), transitionWith(...args)) : transitionWith(...args),
-      );
+      vi.spyOn(supervisor, "transition").mockImplementation(async (...args) => {
+        if (args[1] !== gateType) return transition(...args);
+        await hold();
+        return transition(...args);
+      });
+      vi.spyOn(supervisor, "transitionWith").mockImplementation(async (...args) => {
+        if (args[1] !== gateType) return transitionWith(...args);
+        await hold();
+        return transitionWith(...args);
+      });
       const approval = workflow.resolveApproval(started.run.id, "approve");
       await entered;
       try {

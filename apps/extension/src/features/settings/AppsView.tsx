@@ -272,7 +272,9 @@ export function AppsView({ source = chromeAppsSource }: { source?: AppsSource })
         {serverBroker ? " 当前使用 Web Assist Server 托管 Drive OAuth。" : ""}
       </p>
       <div className="wa-field">
-        <label className="wa-field-label" htmlFor="wa-apps-profile-id">Profile ID</label>
+        <label className="wa-field-label" htmlFor="wa-apps-profile-id">
+          Profile ID
+        </label>
         <input
           id="wa-apps-profile-id"
           value={profileId}
@@ -280,7 +282,9 @@ export function AppsView({ source = chromeAppsSource }: { source?: AppsSource })
         />
       </div>
       <div className="wa-field">
-        <label className="wa-field-label" htmlFor="wa-apps-client-id">OAuth Client ID</label>
+        <label className="wa-field-label" htmlFor="wa-apps-client-id">
+          OAuth Client ID
+        </label>
         <input
           id="wa-apps-client-id"
           value={clientId}
@@ -288,7 +292,9 @@ export function AppsView({ source = chromeAppsSource }: { source?: AppsSource })
         />
       </div>
       <div className="wa-field">
-        <label className="wa-field-label" htmlFor="wa-apps-client-secret">OAuth Client 密钥</label>
+        <label className="wa-field-label" htmlFor="wa-apps-client-secret">
+          OAuth Client 密钥
+        </label>
         <input
           id="wa-apps-client-secret"
           type="password"
@@ -297,7 +303,9 @@ export function AppsView({ source = chromeAppsSource }: { source?: AppsSource })
         />
       </div>
       <div className="wa-field">
-        <label className="wa-field-label" htmlFor="wa-apps-redirect-uri">Redirect URI</label>
+        <label className="wa-field-label" htmlFor="wa-apps-redirect-uri">
+          Redirect URI
+        </label>
         <input
           id="wa-apps-redirect-uri"
           value={redirectUri}
