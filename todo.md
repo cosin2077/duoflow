@@ -163,3 +163,7 @@ Local candidate: `integrate/r2-0.86.3`, based on `6333ffe`, with `fix/r2-running
 - **Merged:** `fix/r2-f1-host-isolation` (`4ef49d0`) adds host isolation for the page-shell anchor, preventing page CSS such as `body > *` from leaking onto the extension host; adds body-replacement/watchdog coverage; and records the transformed-body geometry case.
 - **Tests:** fixes five Biome diagnostics in the F1 changes. `sidepanel-narrow.spec.ts` now checks every attachment chip remains within the tray's visible bounds instead of requiring all six chips to occupy one row; the same one-row assertion fails on base `6333ffe`, so this is a test correction for the intended scrollable tray behavior, not a product regression claim.
 - Version remains **0.86.3**. R2 is not complete. Deferred items remain: side-panel settings redesign, decision on `feat/r2-research-menu-entry`, and the unexplained 480px light send-x baseline value.
+
+### F3 follow-up (2026-11-12 PST)
+
+- **Merged:** `fix/r2-f3-host-font` pins the page-shell shadow mount typography to the product baseline and prevents the in-page research/permission chips from shrinking or wrapping their text. R2 remains incomplete; the deferred items above are unchanged.
