@@ -6,6 +6,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 const styles = path.resolve(__dirname, "../../styles");
 const polish = path.join(styles, "sidepanel-polish.css");
 const stylesheet = path.resolve(__dirname, "sidepanel-settings-r11.css");
+const saveErrorText = "syntheticstoragefailurewithoutspaces".repeat(8);
 const css = () =>
   [path.join(styles, "tokens.css"), path.join(styles, "surfaces.css"), polish, stylesheet]
     .map((file) => readFileSync(file, "utf8").replace(/@import[^;]+;/g, ""))
@@ -63,7 +64,7 @@ describe("sidepanel settings responsive layout (source CSS, real Chromium)", () 
   });
 
   for (const width of [320, 360, 380, 400, 420, 480, 500, 520, 521, 540, 574]) {
-    it(`keeps provider fields and the appearance segment aligned at ${width}px`, async () => {
+    it(`keeps provider fields in the single-column layout at ${width}px`, async () => {
       const page = await browser.newPage({ viewport: { width, height: 760 } });
       try {
         await page.setContent(
@@ -120,4 +121,32 @@ describe("sidepanel settings responsive layout (source CSS, real Chromium)", () 
       }
     });
   }
+
+  it("wraps a long sidepanel save error without horizontal overflow", async () => {
+    const width = 320;
+    const page = await browser.newPage({ viewport: { width, height: 760 } });
+    try {
+      await page.setContent(
+        `<html><head><style>${css()}</style></head><body style="margin:0"><main class="wa-root wa-settings-view wa-settings-sidepanel" style="width:100vw"><div class="wa-save-error-detail" role="alert">${saveErrorText}</div></main></body></html>`,
+      );
+      const result = await page.locator(".wa-save-error-detail").evaluate((element) => {
+        const bounds = element.getBoundingClientRect();
+        return {
+          left: bounds.left,
+          right: bounds.right,
+          width: bounds.width,
+          clientWidth: element.clientWidth,
+          scrollWidth: element.scrollWidth,
+          documentWidth: document.documentElement.scrollWidth,
+        };
+      });
+      expect(result.left).toBeGreaterThanOrEqual(0);
+      expect(result.right).toBeLessThanOrEqual(width);
+      expect(result.width).toBeLessThanOrEqual(width);
+      expect(result.scrollWidth).toBeLessThanOrEqual(result.clientWidth);
+      expect(result.documentWidth).toBeLessThanOrEqual(width);
+    } finally {
+      await page.close();
+    }
+  });
 });

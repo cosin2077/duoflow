@@ -217,6 +217,14 @@
 .wa-settings-sidepanel .wa-set-context .is-invalid {
   color: var(--wa-error-ink);
 }
+.wa-settings-view.wa-settings-sidepanel .wa-save-error-detail {
+  box-sizing: border-box;
+  min-width: 0;
+  max-width: 100%;
+  padding: var(--wa-sm);
+  color: var(--wa-error-ink);
+  overflow-wrap: anywhere;
+}
 .wa-settings-sidepanel .wa-set-scroll {
   min-height: 0;
   overflow-y: auto;
@@ -307,7 +315,7 @@
   background: var(--wa-settings-surface-soft);
   overflow: visible;
 }
-.wa-settings-sidepanel .wa-set-group-note {
+.wa-settings-view.wa-settings-sidepanel .wa-set-group-note {
   display: block;
   margin: var(--wa-sm) var(--wa-xs) 0;
   color: var(--wa-ink-soft);
@@ -594,7 +602,7 @@
     > .wa-capability-copy {
     flex: 1 1 100%;
   }
-  .wa-settings-view.wa-settings-sidepanel .wa-site-agent-control {
+  .wa-settings-view.wa-settings-sidepanel .wa-set-body .wa-site-agent-control {
     margin-inline-start: auto;
   }
 }

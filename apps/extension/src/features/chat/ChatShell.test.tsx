@@ -597,6 +597,41 @@ describe("one-shot research menu", () => {
 });
 
 describe("Composer", () => {
+  it("blocks research toggling during active, compacting, or disabled states and clears after an idle send", async () => {
+    const onSend = vi.fn(() => true);
+    const user = userEvent.setup();
+    const { rerender } = render(<DraftComposer onSend={onSend} running />);
+    await screen.findByRole("button", { name: "单次深度调研" });
+
+    for (const blocked of [
+      <DraftComposer key="active" onSend={onSend} running />,
+      <DraftComposer key="compacting" onSend={onSend} activityPhase="compacting" />,
+      <DraftComposer key="disabled" onSend={onSend} disabled />,
+    ]) {
+      rerender(blocked);
+      const blockedToggle = await screen.findByRole("button", { name: "单次深度调研" });
+      expect(blockedToggle).toBeDisabled();
+      await user.click(blockedToggle);
+      expect(blockedToggle).toHaveAttribute("aria-pressed", "false");
+    }
+
+    rerender(<DraftComposer onSend={onSend} />);
+    const idleToggle = await screen.findByRole("button", { name: "单次深度调研" });
+    expect(idleToggle).toBeEnabled();
+    await user.click(idleToggle);
+    expect(idleToggle).toHaveAttribute("aria-pressed", "true");
+    await user.type(await screen.findByRole("combobox", { name: "给 Agent 的指令" }), "核对路由");
+    await user.click(screen.getByRole("button", { name: "发送指令" }));
+    await waitFor(() =>
+      expect(onSend).toHaveBeenCalledWith(
+        expect.objectContaining({
+          text: "/research 核对路由",
+        }),
+      ),
+    );
+    await waitFor(() => expect(idleToggle).toHaveAttribute("aria-pressed", "false"));
+  });
+
   it("marks the next submitted prompt as explicit deep research", async () => {
     const onSend = vi.fn(() => true);
     const user = userEvent.setup();
