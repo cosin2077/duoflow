@@ -11,7 +11,7 @@ import {
 } from "./helpers/r2-toolbar-baseline";
 
 const screenshotDirectory =
-  process.env.WEB_ASSIST_R2_SCREENSHOT_DIR ?? "/root/worktrees/t98-shots/r2-running-toolbar";
+  process.env.WEB_ASSIST_R2_SCREENSHOT_DIR ?? resolve("test-results/r2-running-toolbar-shots");
 const themes = ["light", "dark"] as const;
 const pageWidths = [320, 360, 400] as const;
 const idleWidths = [320, 360, 400, 480, 800] as const;

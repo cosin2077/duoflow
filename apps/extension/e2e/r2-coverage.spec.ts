@@ -325,6 +325,85 @@ test("page shell remains in the viewport under transformed body and direct-child
   await expect(page.locator("body")).toHaveCSS("contain", "layout paint");
 });
 
+test.describe("classic scrollbar overlays", () => {
+  test.use({ classicScrollbarRequired: true });
+  test("keeps tooltip and selection overlays within a viewport with a classic scrollbar", async ({
+    extension,
+    providerServer,
+  }, testInfo) => {
+    await extension.configureProvider(providerServer.primaryUrl);
+    const page = extension.page;
+    await page.route("**/r2-classic-scrollbar", (route) =>
+      route.fulfill({
+        contentType: "text/html",
+        body: `<!doctype html><style>
+        html { overflow-y: scroll; scrollbar-gutter: stable; }
+        ::-webkit-scrollbar { width: 17px; }
+        body { margin: 0; min-height: 2000px; font: 16px/24px sans-serif; }
+        #selection { position: absolute; top: 800px; left: 24px; width: max-content; }
+        </style><p id="selection">Classic scrollbar selection</p>`,
+      }),
+    );
+    await page.goto(`${providerServer.primaryUrl}/r2-classic-scrollbar`);
+    const viewport = await page.evaluate(() => ({
+      width: innerWidth,
+      height: innerHeight,
+      clientWidth: document.documentElement.clientWidth,
+    }));
+    expect(viewport.width - viewport.clientWidth).toBe(17);
+    await page.getByRole("button", { name: "打开 Web Assist" }).click();
+    await measureIdleToolbar(page, page.locator(".wa-composer"));
+    expect(
+      await page.locator(".wa-page-root").evaluate((root) => root.getBoundingClientRect().width),
+    ).toBe(viewport.width);
+    const more = page.getByRole("button", { name: "更多对话操作" });
+    await more.hover();
+    const tip = await more.evaluate((button) => {
+      const box = button.getBoundingClientRect();
+      const pseudo = getComputedStyle(button, "::after");
+      const left = box.left + Number.parseFloat(pseudo.left);
+      const top =
+        pseudo.top === "auto"
+          ? box.bottom - Number.parseFloat(pseudo.bottom) - Number.parseFloat(pseudo.height)
+          : box.top + Number.parseFloat(pseudo.top);
+      return {
+        content: pseudo.content,
+        opacity: pseudo.opacity,
+        transform: pseudo.transform,
+        left,
+        top,
+        right: left + Number.parseFloat(pseudo.width),
+        bottom: top + Number.parseFloat(pseudo.height),
+      };
+    });
+    expect(tip.content).toContain("更多对话操作");
+    expect(tip.opacity).toBe("1");
+    expect(tip.transform).toBe("none");
+    expect(tip.left).toBeGreaterThanOrEqual(0);
+    expect(tip.top).toBeGreaterThanOrEqual(0);
+    expect(tip.right).toBeLessThanOrEqual(viewport.width);
+    expect(tip.bottom).toBeLessThanOrEqual(viewport.height);
+    await testInfo.attach("classic-scrollbar-geometry", {
+      body: JSON.stringify({ viewport, tip }),
+      contentType: "application/json",
+    });
+    const text = await page.locator("#selection").boundingBox();
+    if (!text) throw new Error("Selection fixture has no geometry");
+    await page.mouse.move(text.x + 1, text.y + text.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(text.x + text.width - 1, text.y + text.height / 2, { steps: 8 });
+    await page.mouse.up();
+    const toolbar = page.locator(".wa-sel-bar");
+    await expect(toolbar).toBeVisible();
+    const box = await toolbar.boundingBox();
+    expect(box?.x).toBeGreaterThanOrEqual(0);
+    expect(box?.y).toBeGreaterThanOrEqual(0);
+    expect((box?.x ?? 0) + (box?.width ?? 0)).toBeLessThanOrEqual(viewport.width);
+    expect((box?.y ?? 0) + (box?.height ?? 0)).toBeLessThanOrEqual(viewport.height);
+    await page.screenshot({ path: testInfo.outputPath("classic-scrollbar-overlays.png") });
+  });
+});
+
 test("Tab from page content enters the visible in-page Agent panel", async ({
   extension,
   providerServer,

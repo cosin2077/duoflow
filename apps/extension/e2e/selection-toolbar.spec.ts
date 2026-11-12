@@ -15,9 +15,9 @@ async function selectText(page: import("@playwright/test").Page, selector: strin
   const bounds = await page.locator(selector).boundingBox();
   if (!bounds) throw new Error(`Selection target is missing: ${selector}`);
   const y = bounds.y + bounds.height / 2;
-  await page.mouse.move(bounds.x + 3, y);
+  await page.mouse.move(bounds.x + 1, y);
   await page.mouse.down();
-  await page.mouse.move(bounds.x + bounds.width - 3, y, { steps: 8 });
+  await page.mouse.move(bounds.x + bounds.width - 1, y, { steps: 8 });
   await page.mouse.up();
 }
 
@@ -220,7 +220,7 @@ test("removes the selection toolbar when the page panel closes or maximizes", as
     route.fulfill({
       contentType: "text/html",
       body: `<!doctype html>
-        <style>body { margin: 0; font: 16px/24px sans-serif; } #selection { margin: 240px 24px; }</style>
+        <style>body { margin: 0; font: 16px/24px sans-serif; } #selection { margin: 240px 24px; width: max-content; }</style>
         <p id="selection">Selection toolbar must leave with the page panel</p>`,
     }),
   );
@@ -246,6 +246,10 @@ test("removes the selection toolbar when the page panel closes or maximizes", as
 
   await launcher.click();
   await expect(panel).toBeVisible();
+  // Closing the panel clears its context, but the browser can retain the native
+  // selection. Collapse it before dragging again so Chromium starts a fresh
+  // selection rather than dragging the already-selected text.
+  await page.locator("#selection").click();
   await selectText(page, "#selection");
   await expect(toolbar).toBeVisible();
   await panel.getByRole("button", { name: "最大化对话面板" }).click();

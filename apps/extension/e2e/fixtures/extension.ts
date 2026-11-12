@@ -141,6 +141,7 @@ interface TestFixtures {
 interface TestOptions {
   nativeMessagingRequired: boolean;
   backForwardCacheRequired: boolean;
+  classicScrollbarRequired: boolean;
 }
 
 interface WorkerFixtures {
@@ -191,6 +192,7 @@ async function trustedRpc(page: Page, method: string, params: unknown): Promise<
 export const test = base.extend<TestFixtures & TestOptions, WorkerFixtures>({
   nativeMessagingRequired: [false, { option: true }],
   backForwardCacheRequired: [false, { option: true }],
+  classicScrollbarRequired: [false, { option: true }],
   providerServer: [
     // biome-ignore lint/correctness/noEmptyPattern: Playwright requires the fixture dependency parameter.
     async ({}, use) => {
@@ -205,7 +207,13 @@ export const test = base.extend<TestFixtures & TestOptions, WorkerFixtures>({
     { scope: "worker" },
   ],
   extension: async (
-    { nativeMessagingRequired, backForwardCacheRequired, providerServer, deviceScaleFactor },
+    {
+      nativeMessagingRequired,
+      backForwardCacheRequired,
+      classicScrollbarRequired,
+      providerServer,
+      deviceScaleFactor,
+    },
     use,
   ) => {
     await assertExtensionBuild({
@@ -250,6 +258,7 @@ export const test = base.extend<TestFixtures & TestOptions, WorkerFixtures>({
       deviceScaleFactor: deviceScaleFactor ?? 1,
       ignoreDefaultArgs: [
         "--disable-extensions",
+        ...(classicScrollbarRequired ? ["--hide-scrollbars"] : []),
         ...(backForwardCacheRequired ? ["--disable-back-forward-cache"] : []),
       ],
       env: { ...processEnvironment, HOME: nativeHome },
