@@ -173,7 +173,7 @@ async function chromiumPidForProfile(profile: string): Promise<number> {
   throw new Error(`Chromium main process for profile ${profile} is missing`);
 }
 
-async function trustedRpc(page: Page, method: string, params: unknown): Promise<unknown> {
+export async function trustedRpc(page: Page, method: string, params: unknown): Promise<unknown> {
   return page.evaluate(
     async ({ method, params }) => {
       const response = await chrome.runtime.sendMessage({
