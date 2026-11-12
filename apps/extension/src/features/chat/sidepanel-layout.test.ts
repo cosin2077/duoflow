@@ -181,7 +181,7 @@ describe("R9 sidepanel narrow geometry (source CSS, real Chromium)", () => {
     }
   });
 
-  it("keeps a hovered assistant action row above the next user message", async () => {
+  it("fades the assistant action row in on hover without moving the transcript", async () => {
     const page = await browser.newPage({ viewport: { width: 360, height: 795 } });
     try {
       await page.setContent(`<html><head><style>${sidepanelCss()}</style></head><body style="margin:0">
@@ -208,19 +208,34 @@ describe("R9 sidepanel narrow geometry (source CSS, real Chromium)", () => {
           </section>
         </main>
       </body></html>`);
+      const layout = () =>
+        page.evaluate(() => {
+          const actions = document.querySelector(".wa-message-assistant .wa-message-actions");
+          const next = document.querySelector("[data-testid=next-user-bubble]");
+          if (!actions || !next) throw new Error("Missing message action or next bubble");
+          const style = getComputedStyle(actions);
+          return {
+            actionPosition: style.position,
+            actionOpacity: style.opacity,
+            actionVisibility: style.visibility,
+            actionsBottom: Math.round(actions.getBoundingClientRect().bottom),
+            nextTop: Math.round(next.getBoundingClientRect().top),
+          };
+        });
+      const idle = await layout();
+      expect(idle.actionPosition).toBe("static");
+      expect(idle.actionOpacity).toBe("0");
+      expect(idle.actionVisibility).toBe("hidden");
+
       await page.locator(".wa-message-assistant").hover();
-      const bounds = await page.evaluate(() => {
-        const actions = document.querySelector(".wa-message-assistant .wa-message-actions");
-        const next = document.querySelector("[data-testid=next-user-bubble]");
-        if (!actions || !next) throw new Error("Missing message action or next bubble");
-        return {
-          actionPosition: getComputedStyle(actions).position,
-          actionsBottom: actions.getBoundingClientRect().bottom,
-          nextTop: next.getBoundingClientRect().top,
-        };
-      });
-      expect(bounds.actionPosition).toBe("static");
-      expect(bounds.actionsBottom).toBeLessThanOrEqual(bounds.nextTop);
+      await page.waitForTimeout(250);
+      const hovered = await layout();
+      expect(hovered.actionOpacity).toBe("1");
+      expect(hovered.actionVisibility).toBe("visible");
+      // The row keeps its space, so hovering fades it in instead of shifting the transcript.
+      expect(hovered.actionsBottom).toBe(idle.actionsBottom);
+      expect(hovered.nextTop).toBe(idle.nextTop);
+      expect(hovered.actionsBottom).toBeLessThanOrEqual(hovered.nextTop);
     } finally {
       await page.close();
     }

@@ -481,9 +481,8 @@
   display: none;
 }
 .wa-chat-shell.is-sidepanel .wa-message-actions {
-  /* Actions are always visible. The previous hover-only reveal collapsed this row to height 0 and
-     expanded it on hover, so every message jumped under the cursor and the controls were hidden
-     unless you happened to move the mouse over that message. */
+  /* Hover fades the row in, but the box keeps its space in flow. Collapsing it to height 0 and
+     expanding on hover made the whole transcript jump under the cursor. */
   position: static;
   display: flex;
   height: auto;
@@ -491,10 +490,29 @@
   overflow: visible;
   translate: none;
   margin: var(--wa-xs) 0 0;
+  opacity: 0;
+  visibility: hidden;
+  background: transparent;
+  pointer-events: none;
+  transition:
+    opacity 120ms var(--wa-ease-out),
+    visibility 0s 120ms;
+}
+.wa-chat-shell.is-sidepanel .wa-message:hover .wa-message-actions,
+.wa-chat-shell.is-sidepanel .wa-message:focus-within .wa-message-actions {
   opacity: 1;
   visibility: visible;
-  background: transparent;
   pointer-events: auto;
+  transition:
+    opacity 120ms var(--wa-ease-out),
+    visibility 0s;
+}
+@media (hover: none) {
+  .wa-chat-shell.is-sidepanel .wa-message-actions {
+    opacity: 1;
+    visibility: visible;
+    pointer-events: auto;
+  }
 }
 .wa-chat-shell.is-sidepanel .wa-message-actions button {
   width: var(--wa-2xl);
