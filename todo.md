@@ -2,6 +2,8 @@
 
 ## 当前续接状态（2026-11-12，0.86.4）
 
+- Worktree 已回收：14 个历史 worktree 全部删除（13 个已完整并入 main；`fix/r2-flakes` `3205b09` 的 diff 对 main 为空、内容已等价）。`fix/r2-flakes`、`feature/r2-chat-verify`（后者仅剩被 `6437562` 修正过的旧注释）连同 15 个已合并分支一并删除；只有 main 保留分支。删除前把 3 个 worktree 里的未跟踪临时 spec/说明备份到 `/tmp/wa-followup-20261112/removed-worktrees/`。
+
 - R2 源码产品提交为 `a20e863bbf939a908bbf8601d0c6fcc9fa9f155a`；正式 build `0.86.4`，buildId `d036230b8a2be42d`，`sourceDirty:false`。
 - Standards 已确认 research armed P2 关闭；280px active fixture 17/17，删除 overflow 规则变红、还原变绿，44px 断言未弱化。最终相关 E2E 为 10 pass/1 个显式 skip。
 - Extension 全量单测已 clean rerun：335 文件 / 3915 项全绿（第二次全量，183.8s）。首跑的 `model-processing` 10ms 死线用例经 4 路并发 12 次复现 2 次确认为负载抖动，已改为 250ms 死线，压力复跑 20/20 通过。原生 Side Panel 已在最终 build 上复验，截图与 95% 保存/重开证据已入库。
