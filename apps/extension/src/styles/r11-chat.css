@@ -419,6 +419,11 @@
     display: grid;
   }
 }
+@container sidepanel-running-toolbar (max-width: 260px) {
+  .wa-chat-shell.is-sidepanel .wa-composer.is-active .wa-composer-card .wa-deep-research-toggle {
+    display: none;
+  }
+}
 .wa-chat-shell.is-sidepanel .wa-message-scroll {
   padding: 0 var(--wa-lg);
   scrollbar-gutter: stable;
