@@ -195,48 +195,22 @@ test("page shell remains in the viewport under transformed body and direct-child
         .poll(async () => panel.boundingBox().then((box) => box?.width ?? 0))
         .toBe(width === 360 ? 360 : defaultPanelWidth(viewport));
       await measureIdleToolbar(page, page.locator(".wa-composer"));
-      const researchButton = page.getByRole("button", { name: "单次深度调研" });
-      await expect(researchButton).toBeVisible();
-      const researchGeometry = await researchButton.evaluate((button) => {
-        const root = button.closest<HTMLElement>(".wa-root");
-        const label = button.querySelector<HTMLElement>(".wa-r9-tool-label");
-        const icon = button.querySelector<SVGElement>("svg");
-        const labelBox = label?.getBoundingClientRect();
-        const iconBox = icon?.getBoundingClientRect();
-        const buttonStyle = getComputedStyle(button);
-        const rootStyle = root ? getComputedStyle(root) : null;
+      await expect(page.getByRole("button", { name: "单次深度调研" })).toHaveCount(0);
+      const rootStyle = await panel.locator(".wa-chat-shell").evaluate((shell) => {
+        const root = shell.closest(".wa-root");
+        if (!root) throw new Error("Page root missing");
+        const style = getComputedStyle(root);
         return {
-          labelWidth: labelBox?.width ?? 0,
-          labelHeight: labelBox?.height ?? 0,
-          iconTop: iconBox?.top ?? 0,
-          labelTop: labelBox?.top ?? 0,
-          lineHeight: label ? Number.parseFloat(getComputedStyle(label).lineHeight) : 0,
-          whiteSpace: buttonStyle.whiteSpace,
-          flexShrink: buttonStyle.flexShrink,
-          rootFontSize: rootStyle?.fontSize ?? "",
-          rootLineHeight: rootStyle?.lineHeight ?? "",
-          rootWritingMode: rootStyle?.writingMode ?? "",
+          fontSize: style.fontSize,
+          lineHeight: style.lineHeight,
+          writingMode: style.writingMode,
         };
       });
-      expect(researchGeometry.whiteSpace).toBe("nowrap");
-      expect(researchGeometry.flexShrink).toBe("0");
-      expect(researchGeometry.rootFontSize).toBe("14px");
-      expect(researchGeometry.rootLineHeight).toBe("23.1px");
-      expect(researchGeometry.rootWritingMode).toBe("horizontal-tb");
-      if (researchGeometry.labelWidth > 0 && researchGeometry.labelHeight > 0) {
-        expect(researchGeometry.labelWidth).toBeGreaterThan(researchGeometry.labelHeight);
-        expect(researchGeometry.labelHeight).toBeLessThanOrEqual(researchGeometry.lineHeight + 1);
-        expect(Math.abs(researchGeometry.iconTop - researchGeometry.labelTop)).toBeLessThanOrEqual(
-          4,
-        );
-      } else {
-        // Page controls retain 44px touch targets at mobile widths. The hidden
-        // label must not turn this icon button into a taller, wrapped control.
-        await expect(researchButton.locator(".wa-r9-tool-label")).toBeHidden();
-        const buttonBox = await researchButton.boundingBox();
-        expect(buttonBox?.height).toBe(width === 360 ? 44 : 32);
-        if (width === 360) expect(buttonBox?.width).toBe(44);
-      }
+      expect(rootStyle).toEqual({
+        fontSize: "14px",
+        lineHeight: "23.1px",
+        writingMode: "horizontal-tb",
+      });
 
       const toolbarCenterSpread = await page.locator(".wa-composer-toolbar").evaluate((toolbar) => {
         const visibleChildren = [...toolbar.children].filter((child) => {

@@ -288,7 +288,7 @@
 .wa-chat-shell.is-sidepanel .wa-composer-card .wa-composer-stop::before {
   content: none;
 }
-.wa-chat-shell.is-sidepanel .wa-composer-card .wa-composer-stop > span {
+.wa-chat-shell.is-sidepanel .wa-composer-card .wa-composer-stop > .wa-composer-stop-square {
   width: 10px;
   height: 10px;
   background: currentColor;
@@ -1226,5 +1226,30 @@
     max-width: none;
     gap: var(--wa-xs);
     padding-inline: var(--wa-sm);
+  }
+}
+
+/* Wide page panels expose the same actions directly. Narrow panels keep the overflow menu. */
+.wa-header-expanded-actions {
+  border: 0;
+  margin: 0;
+  padding: 0;
+  min-width: 0;
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--wa-xs);
+}
+/* The spinner belongs to the stop control, not to tooltip ::after. */
+.wa-composer[data-task-state="approval"] .wa-composer-stop-ring {
+  animation-play-state: paused;
+}
+.wa-composer[data-task-state="stopping"] .wa-composer-stop > svg:not(.wa-composer-stop-ring) {
+  animation: wa-task-spin 1.2s linear infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .wa-composer-stop > .wa-composer-stop-ring,
+  .wa-composer[data-task-state="stopping"] .wa-composer-stop > svg:not(.wa-composer-stop-ring) {
+    animation: none;
   }
 }

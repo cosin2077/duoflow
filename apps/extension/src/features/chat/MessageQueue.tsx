@@ -1,5 +1,5 @@
 import type { QueuedInstruction, QueuedInstructionId } from "@web-assist/contracts";
-import { GripVertical, Pencil, Telescope, X, Zap } from "lucide-react";
+import { GripVertical, Pencil, X, Zap } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 
 export function MessageQueue({
@@ -74,7 +74,6 @@ export function MessageQueue({
   );
   const [editingId, setEditingId] = useState<QueuedInstructionId>();
   const [draft, setDraft] = useState("");
-  const [research, setResearch] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [announcement, setAnnouncement] = useState("");
   const dragging = useRef<QueuedInstructionId | undefined>(undefined);
@@ -116,7 +115,7 @@ export function MessageQueue({
       setConfirmDelete(true);
       return;
     }
-    onUpdate?.(id, draft.trim(), research);
+    onUpdate?.(id, draft.trim());
     cancel(id);
   };
   return (
@@ -209,16 +208,6 @@ export function MessageQueue({
                   }}
                 />
                 <div className="wa-queue-edit-bar">
-                  <button
-                    type="button"
-                    className="wa-queue-research-toggle"
-                    aria-label="队列项使用深度调研模式"
-                    aria-pressed={research}
-                    onClick={() => setResearch(!research)}
-                  >
-                    <Telescope strokeWidth={1.75} size={14} aria-hidden="true" />
-                    <span>深度调研</span>
-                  </button>
                   <span className="wa-queue-edit-spacer" />
                   <span className="wa-queue-edit-hint">↵ 保存 · Esc 取消</span>
                   <button type="button" onClick={() => cancel(item.id)}>
@@ -269,12 +258,7 @@ export function MessageQueue({
                 <span className="wa-queue-text" title={item.content}>
                   {item.content}
                 </span>
-                {item.researchMode ? (
-                  <small className="wa-queue-research-badge">
-                    <Telescope strokeWidth={1.75} size={12} aria-hidden="true" />
-                    调研
-                  </small>
-                ) : null}
+
                 <div className="wa-queue-actions">
                   <button
                     className="wa-queue-steer"
@@ -290,7 +274,6 @@ export function MessageQueue({
                     aria-label={`编辑：${item.content}`}
                     onClick={() => {
                       setDraft(item.content);
-                      setResearch(item.researchMode === true);
                       setConfirmDelete(false);
                       setEditingId(item.id);
                     }}

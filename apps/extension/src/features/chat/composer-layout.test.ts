@@ -35,7 +35,7 @@ const MARKUP = `
       <div class="wa-composer-toolbar">
         <div class="wa-send-mode" role="radiogroup" aria-label="运行中发送方式"><button role="radio" aria-checked="true">排队</button><button role="radio" aria-checked="false">插话</button></div>
         <div class="wa-composer-toolbar-spacer"></div>
-        <button class="wa-composer-stop" aria-label="停止任务"><span></span></button><button class="wa-send-button">排队</button>
+        <button class="wa-composer-stop" aria-label="停止任务"><svg class="wa-composer-stop-ring" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10" /></svg><span class="wa-composer-stop-square"></span></button><button class="wa-send-button">排队</button>
       </div>
     </div>
   </form></div></div>`;
@@ -68,7 +68,6 @@ function runningSidePanelMarkup(
           <div class="wa-composer-toolbar">
             <fieldset class="wa-composer-actions">
               <label class="wa-icon-button wa-attach-button"><svg width="16" height="16"></svg></label>
-              <button class="wa-deep-research-toggle"><svg width="15" height="15"></svg><span class="wa-r9-tool-label">深度调研</span></button>
             </fieldset>
             <div class="wa-composer-permission is-running"><div class="wa-permission-control">
               <button class="wa-more-button"><svg width="16" height="16"></svg><span class="wa-r9-permission-label">权限</span></button>
@@ -77,7 +76,7 @@ function runningSidePanelMarkup(
             ${queueMode}
             ${compactMode}
             ${sendButton}
-            <button class="wa-composer-stop" aria-label="停止任务"><span></span></button>
+            <button class="wa-composer-stop" aria-label="停止任务"><svg class="wa-composer-stop-ring" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10" /></svg><span class="wa-composer-stop-square"></span></button>
           </div>
         </div>
       </form>
@@ -395,7 +394,6 @@ describe("in-page panel composer labels (tokens.css only, real Chromium)", () =>
             <div class="wa-composer-toolbar">
               <fieldset class="wa-composer-actions">
                 <label class="wa-icon-button wa-attach-button"><svg width="16" height="16"></svg></label>
-                <button class="wa-deep-research-toggle"><svg width="15" height="15"></svg><span class="wa-r9-tool-label">深度调研</span></button>
               </fieldset>
               <div class="wa-composer-permission"><div class="wa-permission-control">
               <button class="wa-more-button"><svg width="16" height="16"></svg><span class="wa-r9-permission-label">跟随全局设置</span></button>
@@ -437,22 +435,17 @@ describe("in-page panel composer labels (tokens.css only, real Chromium)", () =>
           };
           const overlaps = (a: ReturnType<typeof rect>, b: ReturnType<typeof rect>) =>
             !(a.right <= b.left || b.right <= a.left || a.bottom <= b.top || b.bottom <= a.top);
-          const toolLabel = pick(".wa-r9-tool-label");
           const permissionLabel = pick(".wa-r9-permission-label");
           const textarea = pick("#panel-box");
           const permissionButton = pick(".wa-more-button");
           return {
-            toolLabelDisplay: getComputedStyle(toolLabel).display,
             permissionLabelDisplay: getComputedStyle(permissionLabel).display,
             permissionOverflow: permissionButton.scrollHeight - permissionButton.clientHeight,
-            labelOverlapsTextarea:
-              overlaps(rect(toolLabel), rect(textarea)) ||
-              overlaps(rect(permissionLabel), rect(textarea)),
+            labelOverlapsTextarea: overlaps(rect(permissionLabel), rect(textarea)),
           };
         });
 
         // Flex items report blockified display when visible; at 320/360 the compact copy is hidden.
-        expect(metrics.toolLabelDisplay).toBe(width < 400 ? "none" : "block");
         expect(metrics.permissionLabelDisplay).not.toBe("none");
         // The text chip remains within the wrapping toolbar and cannot reach the textarea.
         expect(metrics.permissionOverflow).toBeLessThanOrEqual(0);

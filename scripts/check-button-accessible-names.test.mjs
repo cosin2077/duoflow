@@ -49,8 +49,9 @@ test("WP8-B accessibility: all production buttons have an accessible name", () =
     // R1 adds compact-header switch/history, the history back button, and history header actions (+6).
     // R2 adds a compact side-panel send-mode toggle (+1).
     // R2 settings redesign removes two SidePanelSettingsLayout buttons (-2); ChatShell adds the one-shot research menu item (+1), net -1 (379 -> 378).
-    378,
-    "Expected exactly 378 buttons across src and entrypoints",
+    // Research composer/menu/queue-edit toggles removed (-3); behavior is delegated to skills/model.
+    375,
+    "Expected exactly 375 buttons across src and entrypoints",
   );
 });
 

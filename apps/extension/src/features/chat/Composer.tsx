@@ -4,7 +4,7 @@ import type {
   ConversationId,
   RunMode,
 } from "@web-assist/contracts";
-import { ArrowUp, Clock, LoaderCircle, Telescope, Zap } from "lucide-react";
+import { ArrowUp, Clock, LoaderCircle, Zap } from "lucide-react";
 
 /** R11: 发送键统一为向上箭头，设计稿的 ↑。 */
 function ArrowUpIcon() {
@@ -66,8 +66,6 @@ export interface ComposerProps {
   onExport?: ((format: "json" | "markdown" | "html") => void) | undefined;
   /** R11: 侧栏作用域，控制紧凑布局和运行时发送方式分段。 */
   variant?: "page" | "sidepanel" | undefined;
-  researchArmed?: boolean;
-  onResearchArmedChange?: (armed: boolean) => void;
 }
 
 export function Composer({ ...props }: ComposerProps) {
@@ -100,8 +98,6 @@ function ComposerSession({
   onCommandHelp,
   onExport,
   variant = "page",
-  researchArmed: controlledResearchArmed,
-  onResearchArmedChange,
 }: ComposerProps) {
   const [permissionSaving, setPermissionSaving] = useState(false);
   const [internalMode, setInternalMode] = useState<RunMode | undefined>(undefined);
@@ -113,12 +109,6 @@ function ComposerSession({
   };
   const [attachmentError, setAttachmentError] = useState<string>();
   const [pendingAttachments, setPendingAttachments] = useState(0);
-  const [localResearchArmed, setLocalResearchArmed] = useState(false);
-  const researchArmed = controlledResearchArmed ?? localResearchArmed;
-  const setResearchArmed = (armed: boolean) => {
-    if (onResearchArmedChange) onResearchArmedChange(armed);
-    else setLocalResearchArmed(armed);
-  };
   const fileInput = useRef<HTMLInputElement>(null);
   const composerInput = useRef<HTMLTextAreaElement>(null);
   const stop = useStopConfirmation({
@@ -176,24 +166,7 @@ function ComposerSession({
     const input = composerInput.current;
     if (input) resizeComposerTextarea(input);
   }, [draft.text]);
-  useLayoutEffect(() => {
-    if (variant !== "page") return;
-    const toolbar = composerInput.current
-      ?.closest<HTMLElement>(".wa-composer")
-      ?.querySelector<HTMLElement>(".wa-composer-toolbar");
-    if (!toolbar || typeof ResizeObserver === "undefined") return;
-    const updateResearchLabel = () => {
-      if (toolbar.getBoundingClientRect().width < 300) toolbar.dataset.researchCompact = "true";
-      else delete toolbar.dataset.researchCompact;
-    };
-    updateResearchLabel();
-    const observer = new ResizeObserver(updateResearchLabel);
-    observer.observe(toolbar);
-    return () => {
-      observer.disconnect();
-      delete toolbar.dataset.researchCompact;
-    };
-  }, [variant]);
+
   useEffect(() => {
     const input = composerInput.current;
     if (!input || typeof ResizeObserver === "undefined") return;
@@ -355,7 +328,7 @@ function ComposerSession({
     }
     void (async () => {
       const researchMessage =
-        researchArmed || parsed?.command.action === "research" || isDeepResearchRequest(prompt);
+        parsed?.command.action === "research" || isDeepResearchRequest(prompt);
       const researchPrompt =
         researchMessage && !isDeepResearchRequest(prompt) ? `/research ${prompt}` : prompt;
       const prepared = (await draftController.prepareSubmission(conversationId, researchPrompt))
@@ -366,7 +339,6 @@ function ComposerSession({
           ? onQueue?.(researchPrompt)
           : onSend(prepared));
       if (accepted === false) return;
-      setResearchArmed(false);
       if (running || autoSteering) await draftController.setText(conversationId, "");
       setAttachmentError(undefined);
       if (fileInput.current) fileInput.current.value = "";
@@ -425,14 +397,18 @@ function ComposerSession({
       type="button"
       className="wa-composer-stop"
       aria-label="停止任务"
-      data-tip="停止任务"
       disabled={stopping || disabled || stop.open}
       onClick={stop.request}
     >
       {stopping ? (
         <LoaderCircle strokeWidth={1.75} size={14} aria-hidden="true" />
       ) : (
-        <span aria-hidden="true" />
+        <>
+          <svg className="wa-composer-stop-ring" viewBox="0 0 24 24" aria-hidden="true">
+            <circle cx="12" cy="12" r="10" />
+          </svg>
+          <span className="wa-composer-stop-square" aria-hidden="true" />
+        </>
       )}
     </button>
   ) : null;
@@ -442,7 +418,6 @@ function ComposerSession({
         className={`wa-send-button${reserveSidepanelSendButton ? " is-reserved" : ""}`}
         type="submit"
         aria-label={sendLabel}
-        data-tip={sendLabel}
         aria-hidden={reserveSidepanelSendButton || undefined}
         tabIndex={reserveSidepanelSendButton ? -1 : undefined}
         disabled={
@@ -590,22 +565,6 @@ function ComposerSession({
                 }}
               />
             </label>
-            <button
-              type="button"
-              className={`wa-deep-research-toggle${researchArmed ? " is-armed" : ""}`}
-              aria-label="单次深度调研"
-              aria-pressed={researchArmed}
-              disabled={active || disabled || activityPhase === "compacting"}
-              data-tip={
-                researchArmed
-                  ? "取消单次深度调研"
-                  : "开启后仅应用于下一条成功提交的消息；不会自动判断或触发"
-              }
-              onClick={() => setResearchArmed(!researchArmed)}
-            >
-              <Telescope strokeWidth={1.75} aria-hidden="true" size={15} />
-              <span className="wa-r9-tool-label">深度调研</span>
-            </button>
           </fieldset>
           <div className={`wa-composer-permission${active ? " is-running" : ""}`}>
             <ConversationPermission
