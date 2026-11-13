@@ -82,7 +82,7 @@ describe("ProviderForm API Base persistence [WA-022]", () => {
   });
 
   it.each([false, true])(
-    "summarizes provider errors and folds redacted gateway details on sidepanel=%s",
+    "summarizes provider errors and shows redacted gateway details on hover on sidepanel=%s",
     async (sidepanel) => {
       const rawError =
         "连接测试失败，请检查 API 地址、密钥和模型（HTTP 503: no available provider · no_available_provider · 0 · 0 · 9999 · 10000 · provider-secret）";
@@ -97,11 +97,9 @@ describe("ProviderForm API Base persistence [WA-022]", () => {
       expect(alert).toHaveTextContent("网关没有该模型的可用服务，请检查模型名称或网关配置");
       expect(alert).not.toHaveTextContent(/503|no_available_provider|9999|10000|provider-secret/u);
 
-      const details = screen.getByText("诊断详情").closest("details");
-      expect(details).not.toBeNull();
-      expect(details).not.toHaveAttribute("open");
-      await user.click(screen.getByText("诊断详情"));
-      expect(details).toHaveAttribute("open");
+      expect(screen.queryByRole("tooltip")).not.toBeInTheDocument();
+      await user.hover(screen.getByRole("button", { name: "诊断详情" }));
+      const details = await screen.findByRole("tooltip");
       expect(details).toHaveTextContent("9999");
       expect(details).toHaveTextContent("[redacted]");
       expect(details).not.toHaveTextContent("provider-secret");

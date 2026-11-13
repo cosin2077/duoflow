@@ -128,9 +128,13 @@ export function SidePanelSettingsLayout({
           if (parent instanceof HTMLDetailsElement) parent.open = true;
         }
         result.target.scrollIntoView?.({ block: "center", inline: "nearest" });
-        const editor = result.target.querySelector<HTMLElement>(
-          'input:not([type="hidden"]):not(:disabled),textarea:not(:disabled),[role="combobox"]:not([aria-disabled="true"]),button:not(:disabled)',
-        );
+        const editor =
+          result.target.querySelector<HTMLElement>(
+            'input:not([type="hidden"]):not(:disabled),textarea:not(:disabled),[role="combobox"]:not([aria-disabled="true"])',
+          ) ??
+          result.target.querySelector<HTMLElement>(
+            "button:not(:disabled):not(.wa-settings-help-button)",
+          );
         editor?.focus({ preventScroll: true });
       }),
     );

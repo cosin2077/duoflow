@@ -50,8 +50,9 @@ test("WP8-B accessibility: all production buttons have an accessible name", () =
     // R2 adds a compact side-panel send-mode toggle (+1).
     // R2 settings redesign removes two SidePanelSettingsLayout buttons (-2); ChatShell adds the one-shot research menu item (+1), net -1 (379 -> 378).
     // Research composer/menu/queue-edit toggles removed (-3); behavior is delegated to skills/model.
-    375,
-    "Expected exactly 375 buttons across src and entrypoints",
+    // Shared settings help trigger replaces layout-expanding explanations (+1).
+    376,
+    "Expected exactly 376 buttons across src and entrypoints",
   );
 });
 

@@ -27,6 +27,7 @@ import { presentProviderConnectionError } from "./provider-connection";
 import { SecretInput } from "./SecretInput";
 import { SecretTextarea } from "./SecretTextarea";
 import { SettingsField, SettingsGroup, SettingsRow, useSettingsDesign } from "./SettingsDesign";
+import { SettingsHelp } from "./SettingsHelp";
 import { SettingsSelect } from "./SettingsSelect";
 import { SiteOverrideButton } from "./SiteOverrideButton";
 import { useDebouncedCommit } from "./use-debounced-commit";
@@ -988,14 +989,22 @@ export function ProviderForm({
               </button>
             </SettingsRow>
             {testStatus?.kind === "error" ? (
-              <details className="wa-provider-test-details">
-                <summary>诊断详情</summary>
+              <SettingsHelp label="诊断详情">
                 <pre>{testStatus.detail}</pre>
-              </details>
+              </SettingsHelp>
             ) : null}
           </SettingsGroup>
           <SettingsGroup title="联网搜索">
-            <SettingsRow title="搜索服务">
+            <SettingsRow
+              title={
+                <span className="wa-set-search-title">
+                  搜索服务
+                  <SettingsHelp label="搜索配置说明">
+                    任选一种搜索服务。AnySearch 可填多个 Key，限流时轮换。密钥仅保存在本地。
+                  </SettingsHelp>
+                </span>
+              }
+            >
               <SettingsSelect
                 ariaLabel="搜索服务"
                 triggerClassName="wa-set-select"
@@ -1034,78 +1043,78 @@ export function ProviderForm({
                 />
               </SettingsField>
             ) : null}
-            <details className="wa-set-search-more">
-              <summary>搜索配置</summary>
-              <SettingsField
-                label="搜索 API Key"
-                id="wa-provider-search-api-key"
-                configured={Boolean(searchDraft.apiKey)}
+
+            <SettingsField
+              label="搜索 API Key"
+              id="wa-provider-search-api-key"
+              help={
+                searchDraft.provider === "anysearch"
+                  ? "可用逗号、分号或换行分隔多个 Key，限流时自动轮换。"
+                  : "填写所选搜索服务提供的 API Key。"
+              }
+              configured={Boolean(searchDraft.apiKey)}
+            >
+              {searchDraft.provider === "anysearch" ? (
+                <SecretTextarea
+                  id="wa-provider-search-api-key"
+                  label="搜索 API Key"
+                  className="wa-anysearch-key-input"
+                  rows={2}
+                  spellCheck={false}
+                  value={searchDraft.apiKey}
+                  placeholder="可用逗号、分号或换行分隔多个 Key"
+                  onChange={(event) =>
+                    setSearchDraft({ ...searchDraft, apiKey: event.currentTarget.value })
+                  }
+                  onBlur={() => flushSearch()}
+                />
+              ) : (
+                <SecretInput
+                  bare
+                  id="wa-provider-search-api-key"
+                  label="搜索 API Key"
+                  autoComplete="new-password"
+                  value={searchDraft.apiKey}
+                  placeholder="未配置"
+                  onChange={(event) =>
+                    setSearchDraft({ ...searchDraft, apiKey: event.currentTarget.value })
+                  }
+                  onBlur={() => flushSearch()}
+                />
+              )}
+              {searchDraft.provider === "anysearch" && searchDraft.apiKey.trim() ? (
+                <small className="wa-search-key-feedback" aria-live="polite">
+                  {anySearchKeyFeedback}
+                </small>
+              ) : null}
+            </SettingsField>
+            <SettingsRow
+              title="测试搜索"
+              description={
+                searchStatus ? (
+                  <output
+                    role={searchStatus.startsWith("搜索可用") ? "status" : "alert"}
+                    title={searchStatus}
+                    className={searchStatus.startsWith("搜索可用") ? "is-ok" : "is-error"}
+                  >
+                    {searchStatus}
+                  </output>
+                ) : !hasSearchKey(searchDraft) ? (
+                  "配置 Key 后可用"
+                ) : undefined
+              }
+            >
+              <button
+                type="button"
+                className="wa-set-btn"
+                aria-label="测试搜索"
+                aria-busy={testingSearch}
+                disabled={testingSearch || !hasSearchKey(searchDraft)}
+                onClick={() => void testSearch()}
               >
-                {searchDraft.provider === "anysearch" ? (
-                  <SecretTextarea
-                    id="wa-provider-search-api-key"
-                    label="搜索 API Key"
-                    className="wa-anysearch-key-input"
-                    rows={2}
-                    spellCheck={false}
-                    value={searchDraft.apiKey}
-                    placeholder="可用逗号、分号或换行分隔多个 Key"
-                    onChange={(event) =>
-                      setSearchDraft({ ...searchDraft, apiKey: event.currentTarget.value })
-                    }
-                    onBlur={() => flushSearch()}
-                  />
-                ) : (
-                  <SecretInput
-                    bare
-                    id="wa-provider-search-api-key"
-                    label="搜索 API Key"
-                    autoComplete="new-password"
-                    value={searchDraft.apiKey}
-                    placeholder="未配置"
-                    onChange={(event) =>
-                      setSearchDraft({ ...searchDraft, apiKey: event.currentTarget.value })
-                    }
-                    onBlur={() => flushSearch()}
-                  />
-                )}
-                {searchDraft.provider === "anysearch" ? (
-                  <small className="wa-search-key-feedback" aria-live="polite">
-                    {anySearchKeyFeedback}
-                  </small>
-                ) : null}
-              </SettingsField>
-              <SettingsRow
-                title="测试搜索"
-                description={
-                  searchStatus ? (
-                    <output
-                      role={searchStatus.startsWith("搜索可用") ? "status" : "alert"}
-                      title={searchStatus}
-                      className={searchStatus.startsWith("搜索可用") ? "is-ok" : "is-error"}
-                    >
-                      {searchStatus}
-                    </output>
-                  ) : !hasSearchKey(searchDraft) ? (
-                    "配置 Key 后可用"
-                  ) : undefined
-                }
-              >
-                <button
-                  type="button"
-                  className="wa-set-btn"
-                  aria-label="测试搜索"
-                  aria-busy={testingSearch}
-                  disabled={testingSearch || !hasSearchKey(searchDraft)}
-                  onClick={() => void testSearch()}
-                >
-                  {testingSearch ? "测试中…" : "测试"}
-                </button>
-              </SettingsRow>
-              <p className="wa-set-search-note">
-                任选一种。AnySearch 可填多个 Key，限流时轮换。仅保存在本地。
-              </p>
-            </details>
+                {testingSearch ? "测试中…" : "测试"}
+              </button>
+            </SettingsRow>
           </SettingsGroup>
           <div data-settings-level="advanced">
             <SettingsGroup title="高级">
@@ -1259,10 +1268,9 @@ export function ProviderForm({
                   )}
                 </div>
                 {testStatus?.kind === "error" ? (
-                  <details className="wa-provider-test-details">
-                    <summary>诊断详情</summary>
+                  <SettingsHelp label="诊断详情">
                     <pre>{testStatus.detail}</pre>
-                  </details>
+                  </SettingsHelp>
                 ) : null}
               </div>
               <small>示例仅说明格式，请填写服务商提供的地址与模型 ID。</small>

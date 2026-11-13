@@ -333,7 +333,8 @@ test("all category controls use group boxes; reviewed pages fit three widths", a
         };
         const controls = [
           ...body.querySelectorAll<HTMLElement>('input,textarea,button,select,[role="combobox"]'),
-        ].filter(visible);
+        ].filter((node) => visible(node) && !node.closest(".wa-set-category-heading"));
+        // The category heading owns the global advanced switch; group-box assertions apply to fields.
         return {
           duplicateTitles: [...body.querySelectorAll(".wa-set-group")].flatMap((group) => {
             const heading = group.querySelector("h2");
@@ -385,17 +386,13 @@ test("all category controls use group boxes; reviewed pages fit three widths", a
       expect(structure.legacyFields).toEqual([]);
       expect(structure.overflow, `${key} at ${width}px`).toEqual([]);
       if (key === "agent") {
-        // R11 folds the field help into the 说明 details bubble instead of an always
-        // visible .wa-set-field-help paragraph.
-        const executionHelp = panel
-          .locator(
-            '.wa-set-body:not([hidden]) [data-settings-section="capabilities"] .wa-set-field-more > p',
-          )
-          .first();
+        await panel.getByRole("button", { name: "工具执行模式说明", exact: true }).hover();
+        const executionHelp = panel.getByRole("tooltip");
         await expect(executionHelp).toHaveText(
           "按需确认只在提交、持久化写入和执行代码前确认；子代理与翻译始终只读。",
         );
         await expect(executionHelp).toHaveCSS("white-space", "normal");
+        await panel.keyboard.press("Escape");
         await expect(panel.getByRole("combobox", { name: "工具执行模式" })).toContainText(
           "按需确认（推荐）",
         );

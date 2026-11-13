@@ -2,6 +2,8 @@ import { ChevronLeft, ChevronRight } from "lucide-react";
 import "./sidepanel-settings-r11.css";
 import { createContext, type ReactNode, useContext, useId } from "react";
 
+import { SettingsHelp } from "./SettingsHelp";
+
 export const SettingsDesignContext = createContext(false);
 export const useSettingsDesign = () => useContext(SettingsDesignContext);
 
@@ -107,22 +109,25 @@ export function SettingsField({
 }) {
   const sidepanel = useSettingsDesign();
   if (!sidepanel && optionsTag) {
-    const Tag = optionsTag;
+    const Tag = optionsTag === "label" && help ? "div" : optionsTag;
     return (
       <Tag
         className={optionsClassName ?? "wa-field"}
         data-settings-level={advanced ? "advanced" : undefined}
-        {...(optionsTag === "label" ? { htmlFor: id } : {})}
+        {...(Tag === "label" ? { htmlFor: id } : {})}
       >
-        {optionsTag === "label" ? (
+        {Tag === "label" ? (
           <span className="wa-field-label">{label}</span>
         ) : (
-          <label className="wa-field-label" htmlFor={id}>
-            {label}
-          </label>
+          <div className="wa-set-field-head">
+            <label className="wa-field-label" htmlFor={id}>
+              {label}
+            </label>
+            {help && !error ? <SettingsHelp label={`${label}说明`}>{help}</SettingsHelp> : null}
+          </div>
         )}
         {children}
-        {error ? <small role="alert">{error}</small> : help ? <small>{help}</small> : null}
+        {error ? <small role="alert">{error}</small> : null}
       </Tag>
     );
   }
@@ -135,12 +140,7 @@ export function SettingsField({
       <div className="wa-set-field-head">
         <label htmlFor={id}>{label}</label>
         {configured ? <span className="wa-set-field-status">已配置</span> : null}
-        {help && !error ? (
-          <details className="wa-set-field-more">
-            <summary aria-label={`${label}说明`}>说明</summary>
-            <p>{help}</p>
-          </details>
-        ) : null}
+        {help && !error ? <SettingsHelp label={`${label}说明`}>{help}</SettingsHelp> : null}
       </div>
       {children}
       {actions ? <span className="wa-set-field-actions">{actions}</span> : null}
