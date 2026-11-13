@@ -1,5 +1,11 @@
 # 当前验证记录
 
+## 2026-11-13 设置说明与搜索排版
+
+AnySearch 密钥控件、识别反馈、测试行分别布局，反馈显式放入第 3 行，修复与 textarea 同处第 2 行造成的重叠。纯说明型 details（字段帮助、诊断详情、存储说明）改为共用 SettingsHelp：hover/focus 显示、Esc 关闭、不占表单高度，浮层限位视口且使用 shared.css 注入 ShadowRoot。密钥显隐、自动保存不变。真正含配置控件的高级区域仍保留折叠。搜索结果跳转优先 focus 实际输入字段，避免说明按钮抢焦点。
+
+验证：ProviderForm/SettingsView 单测 92 项通过；补充含真实 Chromium 设置布局的定向复跑 29 项通过；scripts 68 项、Extension typecheck、Biome check 通过（保留存量 warnings）。相关扩展 E2E 最终 9/9 通过，涵盖侧栏 320/360/400/600px 深浅色、多密钥反馈不重叠、hover/focus/Esc、滚动关闭、键盘焦点保持，以及 options 帮助不改变输入框位置。原生 Chrome 窗口和真实外部搜索 API 未在本轮验证。
+
 ## 2026-11-13 面板操作修复
 
 宽头部实际 720px 时展开原更多菜单四项，窄头部仍可打开菜单；显式研究控件已从 Composer、更多菜单、队列编辑移除，原始提示词的 run/会话关联与 researchMode 未自动开启已做真实后台断言。发送键 hover 的 ::before/::after 均不生成内容；停止环通过 SVG stroke-dashoffset 动画实现，运行状态、hover、reduced-motion 和确认停止有真实浏览器断言。

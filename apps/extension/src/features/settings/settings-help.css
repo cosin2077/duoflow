@@ -1,0 +1,56 @@
+.wa-settings-help {
+  display: inline-flex;
+  flex: none;
+  vertical-align: middle;
+}
+.wa-root .wa-settings-help .wa-settings-help-button {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  min-width: 24px;
+  height: 24px;
+  min-height: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--wa-radius-round);
+  background: transparent;
+  color: var(--wa-ink-soft);
+  cursor: help;
+}
+.wa-root .wa-settings-help .wa-settings-help-button:is(:hover, :focus-visible) {
+  color: var(--wa-accent);
+  background: var(--wa-fill);
+}
+.wa-settings-help-tooltip {
+  position: fixed;
+  z-index: var(--wa-z-max);
+  width: max-content;
+  max-width: min(320px, calc(100vw - 16px));
+  max-height: calc(100dvh - 16px);
+  overflow: auto;
+  box-sizing: border-box;
+  margin: 0;
+  padding: var(--wa-sm) var(--wa-md);
+  border: 1px solid var(--wa-line);
+  border-radius: var(--wa-radius-md);
+  background: var(--wa-ink);
+  color: var(--wa-paper);
+  box-shadow: var(--wa-toast-shadow);
+  font: 400 var(--wa-font-xs) / 1.6 var(--wa-font-body);
+  text-align: left;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.wa-settings-help-tooltip p {
+  margin: 0;
+}
+.wa-settings-help-tooltip p + p {
+  margin-top: var(--wa-sm);
+}
+
+.wa-settings-help-tooltip pre {
+  margin: 0;
+  font: inherit;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}

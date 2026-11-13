@@ -332,45 +332,6 @@
   border-radius: var(--wa-radius-md);
   background: var(--wa-settings-surface-soft);
 }
-.wa-settings-sidepanel .wa-set-field-more {
-  min-width: 0;
-  max-width: 100%;
-}
-.wa-settings-sidepanel .wa-set-field-more > summary {
-  display: inline-grid;
-  place-items: center;
-  width: 20px;
-  min-width: 20px;
-  height: 20px;
-  padding: 0;
-  border-radius: var(--wa-radius-round);
-  list-style: none;
-  font-size: 0;
-  color: var(--wa-ink-soft);
-  cursor: pointer;
-}
-.wa-settings-sidepanel .wa-set-field-more > summary::before {
-  content: "i";
-  font-size: var(--wa-font-xs);
-  font-style: italic;
-}
-.wa-settings-sidepanel .wa-set-field-more > summary::-webkit-details-marker {
-  display: none;
-}
-.wa-settings-sidepanel .wa-set-field-more > summary:hover {
-  background: var(--wa-fill);
-  color: var(--wa-ink);
-}
-.wa-settings-sidepanel .wa-set-field-more[open] {
-  flex-basis: 100%;
-}
-.wa-settings-sidepanel .wa-set-field-more p {
-  margin: var(--wa-xs) 0;
-  color: var(--wa-ink-soft);
-  font-size: var(--wa-font-xs);
-  line-height: 1.5;
-  overflow-wrap: anywhere;
-}
 .wa-settings-view.wa-settings-sidepanel .wa-set-body .wa-set-row,
 .wa-settings-view.wa-settings-sidepanel
   .wa-set-body
@@ -605,4 +566,26 @@
   .wa-settings-view.wa-settings-sidepanel .wa-set-body .wa-site-agent-control {
     margin-inline-start: auto;
   }
+}
+
+/* Key feedback is a third grid row; sharing row 2 with the textarea caused overlapping text. */
+.wa-settings-view.wa-settings-sidepanel .wa-provider-form .wa-set-field > .wa-search-key-feedback {
+  grid-column: 1 / -1;
+  grid-row: 3;
+  margin: 0;
+}
+.wa-settings-view.wa-settings-sidepanel .wa-provider-form .wa-secret-textarea > textarea {
+  display: block;
+  width: 100%;
+  height: auto;
+  min-height: 72px;
+  margin: 0;
+  padding: var(--wa-sm) 44px var(--wa-sm) var(--wa-md);
+  line-height: 1.5;
+  resize: vertical;
+}
+.wa-set-search-title {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--wa-xs);
 }

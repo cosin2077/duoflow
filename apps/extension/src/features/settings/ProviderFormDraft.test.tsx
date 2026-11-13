@@ -107,7 +107,6 @@ describe("ProviderForm draft synchronization", () => {
 
   it("shows the parsed key summary in side-panel settings", () => {
     renderForm({ search: { provider: "anysearch", apiKey: "one,two", endpoint: "" } }, false, true);
-    fireEvent.click(screen.getByText("搜索配置"));
     const feedback = document.querySelector(
       '[data-settings-label="搜索 API Key"] .wa-search-key-feedback',
     );
