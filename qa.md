@@ -8,6 +8,8 @@ AnySearch 密钥控件、识别反馈、测试行分别布局，反馈显式放�
 
 干净构建截图与收尾复跑记录见 [docs/reviews/settings-help-20261113/](docs/reviews/settings-help-20261113/README.md)。收尾时在该构建上复跑 settings 单测 186 项、Extension typecheck 与 `settings-help.spec.ts` 2 项。
 
+真实 Chrome 154 复验（同一 0.86.4 产物，非 Chromium-for-testing）：侧栏设置 320/360/400/600px 下输入框与「已识别 N 个 Key」保持 8px 间隙、反馈到「测试搜索」25px、无横向溢出，帮助浮层可见且在视口内，Esc 可关闭，打开浮层不改变分组高度；options 1280px 悬停说明浮层不改变 main 高度。填入无效 Key 点「测试搜索」真实请求 `https://api.anysearch.com/v1/search` 返回 401 并提示「第 1 个 Key：Key 无效」。缺真实 AnySearch 凭据，200 成功路径与限流轮换未验证；原生 Chrome 侧栏外框未能自动唤出，验证取自真实 Chrome 中同源 `sidepanel.html` 渲染。证据见 [docs/reviews/settings-help-20261113/real-chrome/](docs/reviews/settings-help-20261113/real-chrome/)。
+
 ## 2026-11-13 面板操作修复
 
 宽头部实际 720px 时展开原更多菜单四项，窄头部仍可打开菜单；显式研究控件已从 Composer、更多菜单、队列编辑移除，原始提示词的 run/会话关联与 researchMode 未自动开启已做真实后台断言。发送键 hover 的 ::before/::after 均不生成内容；停止环通过 SVG stroke-dashoffset 动画实现，运行状态、hover、reduced-motion 和确认停止有真实浏览器断言。
