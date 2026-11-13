@@ -1,5 +1,11 @@
 # 当前验证记录
 
+## 2026-11-13 面板操作修复
+
+宽头部实际 720px 时展开原更多菜单四项，窄头部仍可打开菜单；显式研究控件已从 Composer、更多菜单、队列编辑移除，原始提示词的 run/会话关联与 researchMode 未自动开启已做真实后台断言。发送键 hover 的 ::before/::after 均不生成内容；停止环通过 SVG stroke-dashoffset 动画实现，运行状态、hover、reduced-motion 和确认停止有真实浏览器断言。
+
+验证：ChatShell/ActionMenu/composer-layout/sidepanel-layout 共 186 项通过（ActionMenu 15 项最终版本单独复跑通过）；scripts 68 项；隔离 production MV3 扩展 E2E 15/15，包含新 panel-control-feedback、R11 侧栏四项、R2 工具栏、宿主样式与经典滚动条、侧栏设置。原生 Chrome 窗口和真实 LLM/OAuth 未在本轮验证。只读子 agent 复核生产差异无源码确认 P0–P2。截图位于 docs/reviews/panel-controls-20261113/。
+
 ## 2026-11-12 0.86.4 R2 收尾
 
 最终正式 MV3 build 来源 `a20e863bbf939a908bbf8601d0c6fcc9fa9f155a`，0.86.4、buildId `d036230b8a2be42d`、bundle SHA-256 `d036230b8a2be42d78c90160d8aa199515fb07e4f329f6aafe27f686d64ebcc3`、`sourceDirty:false`。Standards 已复核 Composer/menu armed P2 关闭；280px active fixture 17/17、规则删除负向变异失败/恢复通过，保留 44px 合同。最终 Extension typecheck 通过。两份共享 CSS Biome 0 error/95 warnings、CSSOM 规则归一化一致；12 文件 Biome 0 error/2 warnings。全仓 Biome 仍失败（333 errors/264 warnings；main 对照 340/268，文件集合不同，不作直接差值结论）。Source-ledger progress、surface index、branding、credential、server-parity、style-token 与 accessible-button 审计通过。

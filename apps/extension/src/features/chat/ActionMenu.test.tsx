@@ -243,3 +243,38 @@ it.each([
   unmount();
   vi.restoreAllMocks();
 });
+
+it("exposes the same handlers as inline header actions without an overflow trigger", () => {
+  const onClick = vi.fn();
+  render(
+    <ActionMenu label="更多对话操作" inline>
+      <button type="button" aria-label="导出会话为 JSON" onClick={onClick}>
+        <svg aria-hidden="true" />
+      </button>
+      <button type="button" className="wa-r1-compact-header-item" aria-label="历史会话">
+        历史会话
+      </button>
+    </ActionMenu>,
+  );
+  expect(screen.queryByRole("button", { name: "更多对话操作" })).not.toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "历史会话" })).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: "导出会话为 JSON" }));
+  expect(onClick).toHaveBeenCalledOnce();
+});
+
+it("closes the overflow from its trigger without bubbling Escape into the page panel", () => {
+  const parentKey = vi.fn();
+  render(
+    <dialog open onKeyDown={parentKey}>
+      <ActionMenu label="更多对话操作">
+        <button type="button">打开文件</button>
+      </ActionMenu>
+    </dialog>,
+  );
+  const trigger = screen.getByRole("button", { name: "更多对话操作" });
+  fireEvent.click(trigger);
+  expect(screen.getByRole("menu")).toBeInTheDocument();
+  fireEvent.keyDown(trigger, { key: "Escape" });
+  expect(screen.queryByRole("menu")).not.toBeInTheDocument();
+  expect(parentKey).not.toHaveBeenCalled();
+});

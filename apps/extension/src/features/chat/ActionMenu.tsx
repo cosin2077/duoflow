@@ -19,7 +19,7 @@ import { useManagedDialog } from "../../platform/ui/use-managed-dialog";
 type ActionButton = ReactElement<{
   title?: string | undefined;
   children?: ReactNode;
-  role?: string;
+  role?: string | undefined;
   "aria-checked"?: boolean;
   "aria-label"?: string | undefined;
   className?: string;
@@ -43,6 +43,7 @@ export function ActionMenu({
   disabled = false,
   disabledDescription,
   nestSecondary = false,
+  inline = false,
   description,
   align = "end",
 }: {
@@ -53,6 +54,7 @@ export function ActionMenu({
   disabled?: boolean;
   disabledDescription?: string | undefined;
   nestSecondary?: boolean;
+  inline?: boolean;
   description?: string | undefined;
   align?: "start" | "end";
 }) {
@@ -63,6 +65,7 @@ export function ActionMenu({
   const [moreOpen, setMoreOpen] = useState(false);
   const [keyboard, setKeyboard] = useState(false);
   useEffect(() => {
+    if (inline) return;
     const document = trigger.current?.ownerDocument;
     if (!document) return;
     const key = () => setKeyboard(true);
@@ -73,7 +76,7 @@ export function ActionMenu({
       document.removeEventListener("keydown", key, true);
       document.removeEventListener("pointerdown", pointer, true);
     };
-  }, []);
+  }, [inline]);
   const menu = useManagedDialog<HTMLDivElement>(
     () => {
       if (moreOpen) setMoreOpen(false);
@@ -84,8 +87,8 @@ export function ActionMenu({
   );
   const [position, setPosition] = useState({ left: 8, top: 8, transformOrigin: "top right" });
   useEffect(() => {
-    if (disabled) setOpen(false);
-  }, [disabled]);
+    if (disabled || inline) setOpen(false);
+  }, [disabled, inline]);
   const buttons = Children.toArray(children).filter(isValidElement) as ActionButton[];
   const sidePanelMenu = nestSecondary;
   const isSecondary = (button: ActionButton) =>
@@ -151,6 +154,22 @@ export function ActionMenu({
       view?.removeEventListener("scroll", scroll, true);
     };
   }, [open, id, menu]);
+  if (inline) {
+    return (
+      <fieldset className="wa-header-expanded-actions" aria-label={label}>
+        {buttons
+          .filter((button) => !button.props.className?.includes("wa-r1-compact-header-item"))
+          .map((button) =>
+            cloneElement(button, {
+              role: undefined,
+              title: undefined,
+              "data-tip": button.props["aria-label"],
+              className: "wa-header-button",
+            }),
+          )}
+      </fieldset>
+    );
+  }
   return (
     <div className="wa-action-menu">
       <button
@@ -177,6 +196,12 @@ export function ActionMenu({
         }}
         onKeyDown={(event) => {
           setKeyboard(true);
+          if (open && event.key === "Escape") {
+            event.preventDefault();
+            event.stopPropagation();
+            close(true);
+            return;
+          }
           if (event.key === "ArrowDown") {
             event.preventDefault();
             setMoreOpen(false);

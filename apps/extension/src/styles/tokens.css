@@ -1855,30 +1855,36 @@
   cursor: pointer;
   animation: wa-composer-stop-in 180ms ease-out;
 }
-.wa-composer-stop > span {
+.wa-composer-stop > .wa-composer-stop-square {
   width: 10px;
   height: 10px;
   border-radius: var(--wa-radius-underline);
   background: currentColor;
 }
-.wa-composer-stop::after {
-  content: "";
+.wa-composer-stop > .wa-composer-stop-ring {
   position: absolute;
   inset: 1.5px;
-  border: 1.5px solid transparent;
-  border-top-color: var(--wa-accent);
-  border-right-color: color-mix(in srgb, var(--wa-accent) 35%, transparent);
-  border-radius: var(--wa-radius-round);
-  animation: wa-task-spin 1.2s linear infinite;
+  width: calc(100% - 3px);
+  height: calc(100% - 3px);
+  fill: none;
+  stroke: var(--wa-accent);
+  stroke-width: 1.2px;
+  stroke-linecap: round;
+  stroke-dasharray: 18 44.832;
+  animation: wa-stop-ring 1.2s linear infinite;
   pointer-events: none;
+}
+@keyframes wa-stop-ring {
+  from {
+    stroke-dashoffset: 0;
+  }
+  to {
+    stroke-dashoffset: -62.832;
+  }
 }
 .wa-composer-stop:hover:not(:disabled) {
   background: var(--wa-error-soft);
   color: var(--wa-error);
-}
-.wa-composer[data-task-state="stopping"] .wa-composer-stop::after {
-  border-top-color: var(--wa-queue-ink);
-  border-right-color: transparent;
 }
 .wa-composer-stop:disabled {
   cursor: default;
@@ -1988,7 +1994,7 @@
     transition: none !important;
     animation: none !important;
   }
-  .wa-composer-stop::after {
+  .wa-composer-stop > .wa-composer-stop-ring {
     animation: none;
   }
 }

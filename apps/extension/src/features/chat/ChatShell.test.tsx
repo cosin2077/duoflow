@@ -422,36 +422,6 @@ describe("slash command behavior", () => {
   });
 });
 
-function ConversationSwitchingComposer() {
-  const harness = useMemo(createDraftTestHarness, []);
-  const alternateConversationId = useMemo(() => createId("conversation"), []);
-  const [conversationId, setConversationId] = useState(harness.conversationId);
-  const view = useConversationDraft(harness.controller, conversationId);
-  return (
-    <>
-      <button
-        type="button"
-        onClick={() =>
-          setConversationId((currentId) =>
-            currentId === harness.conversationId ? alternateConversationId : harness.conversationId,
-          )
-        }
-      >
-        切换会话
-      </button>
-      {view ? (
-        <Composer
-          conversationId={conversationId}
-          draft={view.draft}
-          attachments={view.attachments}
-          draftController={harness.controller}
-          onSend={() => true}
-        />
-      ) : null}
-    </>
-  );
-}
-
 describe("run error bar", () => {
   it("keeps a raw transport failure out of the alert and behind 详情", async () => {
     // The real pipeline: transport TypeError → normalizeProviderError → presentError → bar.
@@ -533,146 +503,22 @@ function NestedLightboxHarness() {
   );
 }
 
-describe("one-shot research menu", () => {
-  it("shares the menu selection with the composer and clears it only after accepted submission", async () => {
-    const onSend = vi.fn().mockReturnValueOnce(false).mockReturnValue(true);
+describe("Composer", () => {
+  it("submits the original request without a research toggle or an injected mode prefix", async () => {
+    const onSend = vi.fn(() => true);
     render(<DraftChatShell messages={[]} status="created" onSend={onSend} />);
     const user = userEvent.setup();
     const input = await screen.findByRole("combobox", { name: "给 Agent 的指令" });
+    expect(screen.queryByRole("button", { name: "单次深度调研" })).not.toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "更多对话操作" }));
-    await user.click(screen.getByRole("menuitemcheckbox", { name: "单次深度调研" }));
-    const toggle = screen.getByRole("button", { name: "单次深度调研" });
-    expect(toggle).toHaveAttribute("aria-pressed", "true");
+    expect(
+      screen.queryByRole("menuitemcheckbox", { name: "单次深度调研" }),
+    ).not.toBeInTheDocument();
+    await user.keyboard("{Escape}");
     await user.type(input, "核对浏览器 API");
     await user.click(screen.getByRole("button", { name: "发送指令" }));
-    await waitFor(() => expect(onSend).toHaveBeenCalledOnce());
-    expect(onSend).toHaveBeenLastCalledWith(
-      expect.objectContaining({ text: "/research 核对浏览器 API" }),
-    );
-    expect(toggle).toHaveAttribute("aria-pressed", "true");
-    await user.click(screen.getByRole("button", { name: "更多对话操作" }));
-    expect(screen.getByRole("menuitemcheckbox", { name: "单次深度调研" })).toHaveAttribute(
-      "aria-checked",
-      "true",
-    );
-    await user.keyboard("{Escape}");
-    await user.click(screen.getByRole("button", { name: "发送指令" }));
-    await waitFor(() => expect(toggle).toHaveAttribute("aria-pressed", "false"));
-    expect(onSend).toHaveBeenCalledTimes(2);
-    await user.clear(input);
-    await user.type(input, "普通后续消息");
-    await user.click(screen.getByRole("button", { name: "发送指令" }));
     await waitFor(() =>
-      expect(onSend).toHaveBeenLastCalledWith(expect.objectContaining({ text: "普通后续消息" })),
-    );
-  });
-
-  it("does not resurrect armed research when returning to an earlier conversation", async () => {
-    const first = createDraftTestHarness();
-    const secondId = createId("conversation");
-    const props = {
-      messages: [],
-      status: "created" as const,
-      onSend: vi.fn(() => true),
-      draftController: first.controller,
-    };
-    const { rerender } = render(<ChatShell {...props} conversationId={first.conversationId} />);
-    const user = userEvent.setup();
-    await user.click(await screen.findByRole("button", { name: "单次深度调研" }));
-    rerender(<ChatShell {...props} conversationId={secondId} />);
-    await waitFor(() =>
-      expect(screen.getByRole("button", { name: "单次深度调研" })).toHaveAttribute(
-        "aria-pressed",
-        "false",
-      ),
-    );
-    rerender(<ChatShell {...props} conversationId={first.conversationId} />);
-    await waitFor(() =>
-      expect(screen.getByRole("button", { name: "单次深度调研" })).toHaveAttribute(
-        "aria-pressed",
-        "false",
-      ),
-    );
-  });
-});
-
-describe("Composer", () => {
-  it("blocks research toggling during active, compacting, or disabled states and clears after an idle send", async () => {
-    const onSend = vi.fn(() => true);
-    const user = userEvent.setup();
-    const { rerender } = render(<DraftComposer onSend={onSend} running />);
-    await screen.findByRole("button", { name: "单次深度调研" });
-
-    for (const blocked of [
-      <DraftComposer key="active" onSend={onSend} running />,
-      <DraftComposer key="compacting" onSend={onSend} activityPhase="compacting" />,
-      <DraftComposer key="disabled" onSend={onSend} disabled />,
-    ]) {
-      rerender(blocked);
-      const blockedToggle = await screen.findByRole("button", { name: "单次深度调研" });
-      expect(blockedToggle).toBeDisabled();
-      await user.click(blockedToggle);
-      expect(blockedToggle).toHaveAttribute("aria-pressed", "false");
-    }
-
-    rerender(<DraftComposer onSend={onSend} />);
-    const idleToggle = await screen.findByRole("button", { name: "单次深度调研" });
-    expect(idleToggle).toBeEnabled();
-    await user.click(idleToggle);
-    expect(idleToggle).toHaveAttribute("aria-pressed", "true");
-    await user.type(await screen.findByRole("combobox", { name: "给 Agent 的指令" }), "核对路由");
-    await user.click(screen.getByRole("button", { name: "发送指令" }));
-    await waitFor(() =>
-      expect(onSend).toHaveBeenCalledWith(
-        expect.objectContaining({
-          text: "/research 核对路由",
-        }),
-      ),
-    );
-    await waitFor(() => expect(idleToggle).toHaveAttribute("aria-pressed", "false"));
-  });
-
-  it("marks the next submitted prompt as explicit deep research", async () => {
-    const onSend = vi.fn(() => true);
-    const user = userEvent.setup();
-    render(<DraftComposer onSend={onSend} />);
-
-    await user.type(
-      await screen.findByRole("combobox", { name: "给 Agent 的指令" }),
-      "核对浏览器 API",
-    );
-    const toggle = screen.getByRole("button", { name: "单次深度调研" });
-    await user.click(toggle);
-
-    expect(toggle).toHaveAttribute("aria-pressed", "true");
-    await user.click(screen.getByRole("button", { name: "发送指令" }));
-
-    await waitFor(() =>
-      expect(onSend).toHaveBeenCalledWith(
-        expect.objectContaining({ text: "/research 核对浏览器 API" }),
-      ),
-    );
-  });
-
-  it("clears an armed research mode when switching conversations", async () => {
-    const user = userEvent.setup();
-    render(<ConversationSwitchingComposer />);
-
-    const toggle = await screen.findByRole("button", { name: "单次深度调研" });
-    await user.click(toggle);
-    expect(toggle).toHaveAttribute("aria-pressed", "true");
-
-    await user.click(screen.getByRole("button", { name: "切换会话" }));
-    await waitFor(() =>
-      expect(screen.getByRole("button", { name: "单次深度调研" })).toHaveAttribute(
-        "aria-pressed",
-        "false",
-      ),
-    );
-    await user.click(screen.getByRole("button", { name: "切换会话" }));
-    expect(screen.getByRole("button", { name: "单次深度调研" })).toHaveAttribute(
-      "aria-pressed",
-      "false",
+      expect(onSend).toHaveBeenCalledWith(expect.objectContaining({ text: "核对浏览器 API" })),
     );
   });
 
@@ -2309,7 +2155,9 @@ describe("ChatShell", () => {
     expect(hint.textContent).not.toMatch(/排队|插话/u);
     expect(textbox.placeholder).not.toMatch(/排队|插话/u);
     expect(composer.querySelector(".wa-attach-button")).toBeInTheDocument();
-    expect(within(composer).getByRole("button", { name: "单次深度调研" })).toBeInTheDocument();
+    expect(
+      within(composer).queryByRole("button", { name: "单次深度调研" }),
+    ).not.toBeInTheDocument();
     expect(composer.querySelector(".wa-send-mode [data-tip]")).toHaveAttribute(
       "data-tip",
       expect.stringMatching(/^(?:Ctrl|⌘)\+Enter 插话$/u),
@@ -2661,7 +2509,7 @@ describe("ChatShell", () => {
     await waitFor(() => expect(screen.getByRole("textbox", { name: "继续输入" })).toHaveFocus());
   });
 
-  it("shows and edits the queued research mode", async () => {
+  it("edits queued text without exposing a research setting", async () => {
     const user = userEvent.setup();
     const instruction = QueuedInstructionSchema.parse({
       id: createId("queue"),
@@ -2675,14 +2523,14 @@ describe("ChatShell", () => {
     const onUpdate = vi.fn();
     render(<MessageQueue items={[instruction]} onUpdate={onUpdate} />);
 
-    expect(screen.getByText("调研")).toBeInTheDocument();
+    expect(screen.queryByText("调研")).not.toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "编辑：比较浏览器 Agent 架构" }));
-    const researchToggle = screen.getByRole("button", { name: "队列项使用深度调研模式" });
-    expect(researchToggle).toHaveAttribute("aria-pressed", "true");
-    await user.click(researchToggle);
+    expect(
+      screen.queryByRole("button", { name: "队列项使用深度调研模式" }),
+    ).not.toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "保存" }));
 
-    expect(onUpdate).toHaveBeenCalledWith(instruction.id, instruction.content, false);
+    expect(onUpdate).toHaveBeenCalledWith(instruction.id, instruction.content);
   });
 
   it("shows functional conversation, new, settings, and close commands", async () => {
