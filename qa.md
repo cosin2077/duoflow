@@ -6,6 +6,8 @@ AnySearch 密钥控件、识别反馈、测试行分别布局，反馈显式放�
 
 验证：ProviderForm/SettingsView 单测 92 项通过；补充含真实 Chromium 设置布局的定向复跑 29 项通过；scripts 68 项、Extension typecheck、Biome check 通过（保留存量 warnings）。相关扩展 E2E 最终 9/9 通过，涵盖侧栏 320/360/400/600px 深浅色、多密钥反馈不重叠、hover/focus/Esc、滚动关闭、键盘焦点保持，以及 options 帮助不改变输入框位置。原生 Chrome 窗口和真实外部搜索 API 未在本轮验证。
 
+干净构建截图与收尾复跑记录见 [docs/reviews/settings-help-20261113/](docs/reviews/settings-help-20261113/README.md)。收尾时在该构建上复跑 settings 单测 186 项、Extension typecheck 与 `settings-help.spec.ts` 2 项。
+
 ## 2026-11-13 面板操作修复
 
 宽头部实际 720px 时展开原更多菜单四项，窄头部仍可打开菜单；显式研究控件已从 Composer、更多菜单、队列编辑移除，原始提示词的 run/会话关联与 researchMode 未自动开启已做真实后台断言。发送键 hover 的 ::before/::after 均不生成内容；停止环通过 SVG stroke-dashoffset 动画实现，运行状态、hover、reduced-motion 和确认停止有真实浏览器断言。
