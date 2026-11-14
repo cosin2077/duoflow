@@ -504,6 +504,40 @@ function NestedLightboxHarness() {
 }
 
 describe("Composer", () => {
+  it("swaps the send control for running controls the moment a message is accepted", async () => {
+    const pending = Promise.withResolvers<boolean>();
+    const onSend = vi.fn(() => pending.promise);
+    const onStop = vi.fn();
+    render(<DraftChatShell messages={[]} status="created" onSend={onSend} onStop={onStop} />);
+    const user = userEvent.setup();
+    const input = await screen.findByRole("combobox", { name: "给 Agent 的指令" });
+    await user.type(input, "从零秒就开始运行");
+    await user.click(screen.getByRole("button", { name: "发送指令" }));
+    await waitFor(() => expect(onSend).toHaveBeenCalledOnce());
+    const composer = input.closest(".wa-composer") as HTMLElement;
+    // The draft is already cleared; the right side must not be empty until the run reports back.
+    expect(within(composer).getByRole("button", { name: "停止任务" })).toBeVisible();
+    await act(async () => pending.resolve(true));
+  });
+
+  it("never renders a bare dash as the approval hint", async () => {
+    render(
+      <DraftChatShell
+        messages={[]}
+        status="running"
+        activity={{ phase: "approval", detail: "等待工具确认", startedAt: 1 }}
+        onSend={() => undefined}
+        onStop={vi.fn()}
+      />,
+    );
+    const composer = (await screen.findByPlaceholderText("先处理上方确认")).closest(
+      ".wa-composer",
+    ) as HTMLElement;
+    const hint = composer.querySelector(".wa-composer-hint");
+    expect(hint).toHaveTextContent("等待工具审批…");
+    expect(hint?.textContent).not.toBe("—");
+  });
+
   it("submits the original request without a research toggle or an injected mode prefix", async () => {
     const onSend = vi.fn(() => true);
     render(<DraftChatShell messages={[]} status="created" onSend={onSend} />);
