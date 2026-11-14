@@ -7,7 +7,7 @@
   --wa-panel-radius: 14px;
   --wa-page-inset: 8px;
   --wa-panel-gap: 12px;
-  --wa-reading-width: 800px;
+  --wa-reading-width: clamp(560px, calc(56cqi + 192px), 880px);
   --wa-panel-scrim: rgb(15 23 42 / 0.1);
   --wa-size-badge-bg: #202439;
   --wa-size-badge-ink: #ffffff;
@@ -232,6 +232,22 @@
   cursor: pointer;
 }
 .wa-provider-connect > button:hover {
+  border-color: transparent;
+  color: #fff;
+  background: color-mix(in oklab, var(--wa-accent) 88%, black);
+}
+/* The empty state's generic pill button rule lands after this block and would repaint the
+   onboarding CTA as a neutral secondary button. Keep the primary accent treatment there, with
+   enough specificity to survive r11-chat.css's empty-state button rule as well. */
+.wa-chat-shell .wa-conversation-empty-state .wa-provider-connect > button {
+  min-height: 34px;
+  border: 1px solid transparent;
+  border-radius: 999px;
+  color: #fff;
+  background: var(--wa-accent);
+  font-weight: 560;
+}
+.wa-chat-shell .wa-conversation-empty-state .wa-provider-connect > button:hover {
   border-color: transparent;
   color: #fff;
   background: color-mix(in oklab, var(--wa-accent) 88%, black);
@@ -1956,7 +1972,7 @@
 .wa-chat-shell:not(.is-sidepanel) .wa-message-list,
 .wa-chat-shell:not(.is-sidepanel) > .wa-activity-bar,
 .wa-chat-shell:not(.is-sidepanel) > .wa-conversation-progress {
-  width: min(calc(100% - 48px), var(--wa-reading-width));
+  width: min(calc(100% - 32px), var(--wa-reading-width));
   max-width: none;
   margin-inline: auto;
 }
@@ -1970,7 +1986,7 @@
   padding-inline: 0;
 }
 .wa-chat-shell:not(.is-sidepanel) .wa-conversation-empty-state {
-  width: min(calc(100% - 48px), var(--wa-reading-width));
+  width: min(calc(100% - 32px), var(--wa-reading-width));
   max-width: 100%;
   flex: none;
   margin-inline: auto;
@@ -1983,9 +1999,10 @@
 @container (max-width: 399px) {
   .wa-chat-shell:not(.is-sidepanel) .wa-chat-composer-slot,
   .wa-chat-shell:not(.is-sidepanel) .wa-message-list,
+  .wa-chat-shell:not(.is-sidepanel) .wa-conversation-empty-state,
   .wa-chat-shell:not(.is-sidepanel) > .wa-activity-bar,
   .wa-chat-shell:not(.is-sidepanel) > .wa-conversation-progress {
-    width: calc(100% - 48px);
+    width: calc(100% - 24px);
   }
 }
 @media (prefers-reduced-motion: reduce) {
@@ -3953,6 +3970,15 @@ label.wa-attach-button:focus-within {
 .wa-page-root:has([data-mini-hud]:not([data-exiting])) .wa-fab-anchor {
   visibility: hidden;
 }
+/* The Mini HUD answer area floats directly over page content; a transparent scroller let a dark
+   host table read through the gaps between bubbles. Keep a solid surface, and give it the same
+   card framing as the composer so it does not look like loose text on the page. */
+.wa-root [data-mini-hud] .mini-answer {
+  border: 1px solid var(--wa-line-subtle);
+  border-radius: var(--wa-radius-lg);
+  background: var(--wa-paper-raised);
+  box-shadow: var(--wa-shadow-md);
+}
 .wa-page-panel {
   position: fixed;
   z-index: var(--wa-z-page-panel);
@@ -4171,6 +4197,10 @@ mark.wa-research-text {
   color: inherit;
   background: transparent;
   cursor: pointer;
+  /* Saved research marks sit inline in the page text: dragging a new selection across one must
+     extend the selection instead of being swallowed by the mark's own pointer affordance. */
+  user-select: text;
+  -webkit-user-select: text;
   text-decoration-line: underline;
   text-decoration-style: dotted;
   text-decoration-thickness: 1px;
@@ -6490,6 +6520,12 @@ summary[data-tip]:focus-visible::after {
   top: auto;
   bottom: calc(100% + 4px);
 }
+/* The Mini HUD composer sits on the bottom edge of the viewport, so a downward tip
+   ("展开答案区") would be clipped. Always open its tips upward. */
+[data-mini-hud] :is(button, label, summary)[data-tip]::after {
+  top: auto;
+  bottom: calc(100% + 4px);
+}
 /* An expanded trigger's popup already provides context. Suppress both shared
    data-tip labels and the header's aria-label fallback, for pointer and keyboard. */
 .wa-composer [aria-haspopup][aria-expanded="true"]::after,
@@ -7225,7 +7261,9 @@ summary[data-tip]:focus-visible::before {
 [data-tip][data-tip-placement="top"]:is(button, label, summary):hover::before,
 [data-tip][data-tip-placement="top"]:is(button, label, summary):focus-visible::before,
 .wa-composer :is(button, label, summary)[data-tip]:hover::before,
-.wa-composer :is(button, label, summary)[data-tip]:focus-visible::before {
+.wa-composer :is(button, label, summary)[data-tip]:focus-visible::before,
+[data-mini-hud] :is(button, label, summary)[data-tip]:hover::before,
+[data-mini-hud] :is(button, label, summary)[data-tip]:focus-visible::before {
   top: auto;
   bottom: calc(100% + 1px);
 }
@@ -7236,6 +7274,11 @@ summary[data-tip]:focus-visible::before {
 .wa-composer .wa-permission-control :is(button, label, summary)[data-tip]::after {
   top: calc(100% + 4px);
   bottom: auto;
+}
+/* Later than the composer overrides above so the bottom-anchored Mini HUD keeps opening upward. */
+[data-mini-hud] :is(button, label, summary)[data-tip]::after {
+  top: auto;
+  bottom: calc(100% + 4px);
 }
 button[data-tip]:hover::after,
 button[data-tip]:focus-visible::after,

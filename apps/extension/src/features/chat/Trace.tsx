@@ -31,6 +31,32 @@ interface TraceProps {
   activity?: ConversationActivityState | undefined;
 }
 
+/**
+ * Tool failures arrive as JSON envelopes (`{"ok":false,"code":"invalid_arguments","error":"…"}`).
+ * The summary line should read the `error` sentence; the envelope itself belongs in the expanded
+ * details, which already print the raw result.
+ */
+function failureSummary(raw: string | undefined, fallback = "工具执行失败"): string {
+  if (!raw) return fallback;
+  let text = raw.trim();
+  try {
+    const parsed: unknown = JSON.parse(text);
+    if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+      const record = parsed as Record<string, unknown>;
+      const nested =
+        record.error && typeof record.error === "object"
+          ? (record.error as Record<string, unknown>)
+          : undefined;
+      const message = record.error ?? nested?.message ?? record.message ?? record.detail;
+      if (typeof message === "string" && message.trim()) text = message;
+      else if (typeof record.code === "string") text = record.code;
+    }
+  } catch {
+    // Plain text failures are already readable.
+  }
+  return safeErrorMessage(text, fallback).slice(0, 240);
+}
+
 export function Trace({
   compact = false,
   reasoning,
@@ -85,7 +111,7 @@ export function Trace({
     if (call.status === "uncertain" && result === undefined) {
       return "执行结果未确认，请核验后再操作";
     }
-    return safeErrorMessage(result?.result || message?.content, "工具执行失败").slice(0, 240);
+    return failureSummary(result?.result || message?.content);
   };
   const failedCalls = toolCalls.filter((call) => {
     const message = resultByCallId.get(call.id);

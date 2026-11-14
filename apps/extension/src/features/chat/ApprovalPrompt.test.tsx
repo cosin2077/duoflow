@@ -154,3 +154,33 @@ it("labels a callable script as saved code and identifies it without exposing te
   expect(technicalContent.getByText(/sha256:/u)).toBeInTheDocument();
   expect(technicalContent.getByText(/document-1/u)).toBeInTheDocument();
 });
+
+it("does not repeat the site when the action sentence already names it", () => {
+  render(
+    <ApprovalPrompt
+      call={
+        {
+          id: "call-root-host",
+          name: "click_element",
+          arguments: { idx: 2 },
+          capability: { risk: "page-commit", effect: "提交页面数据" },
+          approvalContext: {
+            kind: "page_commit",
+            action: "点击「查询」，提交查询到 127.0.0.1:4173",
+            target: "button",
+            formAction: "http://127.0.0.1:4173/",
+            method: "GET",
+            fields: [],
+          },
+        } as never
+      }
+      onResolve={vi.fn()}
+    />,
+  );
+
+  const approval = screen.getByRole("region", { name: "Agent 请求权限" });
+  const target = approval.querySelector(".wa-approval-target");
+  if (!target) throw new Error("Missing page_commit target copy");
+  expect(target.textContent).toBe("点击「查询」，提交查询到 127.0.0.1:4173");
+  expect(approval.querySelector(".wa-approval-site")).toBeNull();
+});
