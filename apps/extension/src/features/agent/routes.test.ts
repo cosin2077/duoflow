@@ -330,6 +330,80 @@ describe("agent message routes", () => {
     expect(remove).toMatchObject({ ok: true });
   });
 
+  it("reads successive chunks of one file through the sidepanel without an operation-id collision", async () => {
+    const database = new WebAssistDatabase(`agent-files-read-pages-${crypto.randomUUID()}`);
+    databases.push(database);
+    const filesystem = new FileSystemService(database);
+    const activeRun = run(7);
+    const snapshot = AgentSessionSnapshotSchema.parse({
+      run: activeRun,
+      conversation: {
+        id: activeRun.conversationId,
+        title: "Paged read fixture",
+        messageIds: [],
+        createdAt: 1,
+        updatedAt: 1,
+        revision: 1,
+      },
+      messages: [],
+    });
+    const workflow = {
+      ...unusedConversationMethods(),
+      start: vi.fn(),
+      getSnapshot: vi.fn(async () => snapshot),
+      findLatestForTab: vi.fn(async () => undefined),
+      steer: vi.fn(),
+      stop: vi.fn(async () => undefined),
+    };
+    const handler = createAgentMessageHandler({
+      workflow: Promise.resolve(workflow),
+      documents: { get: () => undefined },
+      extensionId: "extension-id",
+      getFileSystem: () => filesystem,
+    });
+    const sidePanelSender = {
+      id: "extension-id",
+      url: "chrome-extension://extension-id/sidepanel.html",
+      documentId: "sidepanel-document",
+      frameId: 0,
+    };
+    const workspaceId = `origin:https://example.test:conversation:${activeRun.conversationId}`;
+    const content = "0123456789".repeat(200);
+    const written = (await filesystem.execute(
+      { action: "write", path: "outputs/paged.txt", content },
+      { workspaceId },
+    )) as { file: { fileRef: string } };
+
+    const first = await handler(
+      request("agent.files.read", {
+        runId: activeRun.id,
+        fileRef: written.file.fileRef,
+        range: { offset: 0, limit: 100 },
+      }),
+      sidePanelSender,
+    );
+    expect(first).toMatchObject({ ok: true, value: { content: content.slice(0, 100) } });
+    const second = await handler(
+      request("agent.files.read", {
+        runId: activeRun.id,
+        fileRef: written.file.fileRef,
+        range: { offset: 100, limit: 100 },
+      }),
+      sidePanelSender,
+    );
+    expect(second).toMatchObject({ ok: true, value: { content: content.slice(100, 200) } });
+    const repeatFirst = await handler(
+      request("agent.files.read", {
+        runId: activeRun.id,
+        fileRef: written.file.fileRef,
+        range: { offset: 0, limit: 100 },
+      }),
+      sidePanelSender,
+    );
+    // 同一段重复读取仍命中幂等缓存，结果一致。
+    expect(repeatFirst).toMatchObject({ ok: true, value: { content: content.slice(0, 100) } });
+  });
+
   it("serializes an empty current conversation as an explicit null value", async () => {
     const workflow = {
       ...unusedConversationMethods(),

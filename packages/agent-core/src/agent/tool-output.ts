@@ -52,8 +52,10 @@ export function isTrustedStatusObservation(observation: string): boolean {
   return !observation.includes("\n") && !observation.includes("\r");
 }
 
-const FILE_RESULT_PREVIEW_BYTES = 1_024;
-const FILE_RESULT_PREVIEW_TOKENS = 256;
+// 模型投影预算与落盘回执预览一致（6 KiB / 1500 tokens，接近 2000 tokens 内联预算），
+// 中等结果不必再花几轮 file_system read 读回。持久 UI/历史缩略图另有 1 KiB/256 tokens 预算。
+const FILE_RESULT_PREVIEW_BYTES = 6 * 1024;
+const FILE_RESULT_PREVIEW_TOKENS = 1_500;
 const TOOL_RESULT_SEMANTIC_KEYS = new Set([
   "ok",
   "error",
@@ -173,6 +175,8 @@ function projectFileToolResultForApi(value: Record<string, unknown>): Record<str
       ...(capture.reason ? { reason: String(capture.reason) } : {}),
     };
   }
+  // 落盘回执的续读指引：告诉模型用 file_system read 分段读取，而不是把整个正文塞回上下文。
+  if (typeof value.readHint === "string") projectedFile.readHint = value.readHint.slice(0, 256);
   return projectedFile;
 }
 

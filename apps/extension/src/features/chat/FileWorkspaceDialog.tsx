@@ -24,6 +24,21 @@ function textFile(file: WorkspaceFile): boolean {
   );
 }
 
+/**
+ * 工具落盘时把调用 ID 拼在文件名前（`outputs/tool_<uuid>-audit-note.md`），
+ * 那是内部去重前缀，对用户没有意义。列表与预览标题只显示真实文件名，
+ * 完整原始路径仍保留在 `title` 与次要元信息里。
+ */
+const INTERNAL_CALL_PREFIX =
+  /^(?:tool|call)_[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}-/iu;
+
+export function fileNameForDisplay(path: string): string {
+  const segments = path.split("/");
+  const name = segments.pop() ?? path;
+  const stripped = name.replace(INTERNAL_CALL_PREFIX, "");
+  return stripped || name || path;
+}
+
 function ConfirmDialog({
   message,
   onCancel,
@@ -72,10 +87,10 @@ function PreviewDialog({
       className="wa-file-workspace-preview"
       role="dialog"
       aria-modal="true"
-      aria-label={`预览 ${preview.file.path}`}
+      aria-label={`预览 ${fileNameForDisplay(preview.file.path)}`}
     >
       <header>
-        <strong>{preview.file.path}</strong>
+        <strong title={preview.file.path}>{fileNameForDisplay(preview.file.path)}</strong>
         <button type="button" onClick={onClose} aria-label="关闭预览">
           <X size={14} aria-hidden="true" />
         </button>
@@ -246,8 +261,8 @@ export function FileWorkspaceDialog({
             page?.entries.map((file) => (
               <div className="wa-file-workspace-row" key={file.fileRef}>
                 <div className="wa-file-workspace-meta">
-                  <strong title={file.path}>{file.path}</strong>
-                  <small>
+                  <strong title={file.path}>{fileNameForDisplay(file.path)}</strong>
+                  <small title={file.path}>
                     {sizeLabel(file.bytes)} · {file.contentType || "文件"} · revision{" "}
                     {file.revision.slice(0, 8)}
                   </small>
@@ -268,7 +283,7 @@ export function FileWorkspaceDialog({
                             setError(cause instanceof Error ? cause.message : "预览文件失败"),
                           )
                       }
-                      aria-label={`预览 ${file.path}`}
+                      aria-label={`预览 ${fileNameForDisplay(file.path)}`}
                       title="预览"
                     >
                       <Eye size={14} aria-hidden="true" />
@@ -278,7 +293,7 @@ export function FileWorkspaceDialog({
                     type="button"
                     disabled={busyRef === file.fileRef}
                     onClick={() => void download(file)}
-                    aria-label={`下载 ${file.path}`}
+                    aria-label={`下载 ${fileNameForDisplay(file.path)}`}
                     title="下载"
                   >
                     <Download size={14} aria-hidden="true" />
@@ -289,11 +304,11 @@ export function FileWorkspaceDialog({
                     disabled={busyRef === file.fileRef}
                     onClick={() =>
                       setConfirmation({
-                        message: `确认删除 ${file.path}？此操作会删除当前版本。`,
+                        message: `确认删除 ${fileNameForDisplay(file.path)}？此操作会删除当前版本。`,
                         action: async () => remove(file),
                       })
                     }
-                    aria-label={`删除 ${file.path}`}
+                    aria-label={`删除 ${fileNameForDisplay(file.path)}`}
                     title="删除"
                   >
                     <Trash2 size={14} aria-hidden="true" />

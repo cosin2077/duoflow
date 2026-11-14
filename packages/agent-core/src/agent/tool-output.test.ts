@@ -38,8 +38,10 @@ function extractFunction(source: string, name: string): string {
 
 const upstreamProjectFileToolResult = runInNewContext(
   `(() => {
-    const TOOL_RESULT_PREVIEW_BYTES = 1024;
-    const TOOL_RESULT_PREVIEW_TOKENS = 256;
+    // 上游 f481192 把落盘/投影预览预算提到 6 KiB / 1500 tokens（此前 1 KiB / 256）。
+    // 这里用同一组常量跑上游实现，差分才继续有意义。
+    const TOOL_RESULT_PREVIEW_BYTES = 6 * 1024;
+    const TOOL_RESULT_PREVIEW_TOKENS = 1500;
     const FILE_PREVIEW_MAX_CHARS = 1024;
     const FILE_PREVIEW_DATA_URL_MAX_CHARS = 120000;
     const TOOL_RESULT_SEMANTIC_KEYS = new Set([
@@ -299,6 +301,62 @@ describe("projectToolOutput", () => {
       expect(envelope.payload).not.toContain("privateBody");
     },
   );
+
+  it("projects a 6 KiB / 1500-token preview and passes the read hint through", () => {
+    const readHint =
+      '完整内容已落盘；用 file_system read 分段读取（action:"read"，path 见上），续读只传返回的 nextCursor 即可';
+    const preview = "abcdefgh".repeat(2_000);
+    const envelope = JSON.parse(
+      projectToolOutput({
+        tool: "file_system",
+        trust: "generated-data",
+        observation: JSON.stringify({ ok: true, resultType: "file", preview, readHint }),
+      }),
+    ) as { payload: string };
+    const projected = JSON.parse(envelope.payload) as {
+      preview: string;
+      previewTruncated: boolean;
+      readHint: string;
+    };
+
+    expect(new TextEncoder().encode(projected.preview).byteLength).toBeLessThanOrEqual(6 * 1024);
+    expect(projected.preview.length).toBeGreaterThan(1_024);
+    expect(projected.previewTruncated).toBe(true);
+    expect(projected.readHint).toBe(readHint);
+
+    // 旧预算（1 KiB/256 tokens）会在此长度前截断；新预算必须完整保留这份中等预览。
+    const medium = "x".repeat(5_000);
+    const mediumEnvelope = JSON.parse(
+      projectToolOutput({
+        tool: "file_system",
+        trust: "generated-data",
+        observation: JSON.stringify({ ok: true, resultType: "file", preview: medium }),
+      }),
+    ) as { payload: string };
+    expect(JSON.parse(mediumEnvelope.payload)).toMatchObject({
+      preview: medium,
+      previewTruncated: false,
+    });
+    // 超长 readHint 仍受 256 字符上限约束，未提供时也不臆造字段。
+    const project = (value: Record<string, unknown>) =>
+      JSON.parse(
+        (
+          JSON.parse(
+            projectToolOutput({
+              tool: "file_system",
+              trust: "generated-data",
+              observation: JSON.stringify(value),
+            }),
+          ) as { payload: string }
+        ).payload,
+      ) as Record<string, unknown>;
+    expect(
+      project({ ok: true, resultType: "file", preview: "", readHint: "h".repeat(400) }).readHint,
+    ).toHaveLength(256);
+    const absent = project({ ok: true, resultType: "file", preview: "hi" });
+    expect(absent).not.toHaveProperty("readHint");
+    expect(absent).toMatchObject({ preview: "hi", previewTruncated: false });
+  });
 
   it("leaves non-file tool observations unchanged", () => {
     const observation = JSON.stringify({

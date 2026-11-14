@@ -78,6 +78,93 @@ function isRuntimeEnvelope(content: string): boolean {
   }
 }
 
+/**
+ * 超过 8 KiB 的 page_snapshot 会被外置成
+ * `{resultType:"file", fileRef, preview:"{\"title\":...,\"nodes\":[...`，
+ * 节点 JSON 只在 preview 里以截断前缀存在。测试只关心节点，不必关心完整性，
+ * 因此这里从 preview 中逐字符扫出完整的节点对象，跳过未闭合的末尾片段。
+ */
+function snapshotNodesFromPreview(preview: string): Array<Record<string, unknown>> {
+  const marker = /"nodes"\s*:\s*\[/u.exec(preview);
+  if (!marker) return [];
+  const nodes: Array<Record<string, unknown>> = [];
+  let index = marker.index + marker[0].length;
+  while (index < preview.length) {
+    while (index < preview.length && /[\s,]/u.test(preview[index] as string)) index += 1;
+    if (preview[index] !== "{") break;
+    const start = index;
+    let depth = 0;
+    let inString = false;
+    let escaped = false;
+    let closed = false;
+    for (; index < preview.length; index += 1) {
+      const character = preview[index] as string;
+      if (inString) {
+        if (escaped) escaped = false;
+        else if (character === "\\") escaped = true;
+        else if (character === '"') inString = false;
+        continue;
+      }
+      if (character === '"') {
+        inString = true;
+        continue;
+      }
+      if (character === "{") depth += 1;
+      else if (character === "}" && --depth === 0) {
+        index += 1;
+        closed = true;
+        break;
+      }
+    }
+    if (!closed) break;
+    const slice = preview.slice(start, index);
+    try {
+      const value: unknown = JSON.parse(slice);
+      if (value && typeof value === "object" && !Array.isArray(value))
+        nodes.push(value as Record<string, unknown>);
+    } catch {
+      break;
+    }
+  }
+  return nodes;
+}
+
+/**
+ * 把一条 tool 消息的正文还原成测试可直接读的 snapshot 对象：
+ * 内联结果直接取 payload，被外置的文件结果从 preview 前缀里还原 nodes。
+ */
+function snapshotEnvelope(content: unknown):
+  | {
+      truncated?: boolean;
+      nodes?: Array<Record<string, unknown>>;
+    }
+  | undefined {
+  if (typeof content !== "string") return undefined;
+  let envelope: unknown;
+  try {
+    envelope = JSON.parse(content);
+  } catch {
+    return undefined;
+  }
+  if (!envelope || typeof envelope !== "object") return undefined;
+  const payloadRaw = (envelope as { payload?: unknown }).payload;
+  let payload: unknown = payloadRaw;
+  if (typeof payloadRaw === "string") {
+    try {
+      payload = JSON.parse(payloadRaw);
+    } catch {
+      return undefined;
+    }
+  }
+  if (!payload || typeof payload !== "object") return undefined;
+  const value = payload as { resultType?: unknown; preview?: unknown; nodes?: unknown };
+  if (value.resultType === "file") {
+    const preview = typeof value.preview === "string" ? value.preview : "";
+    return { truncated: true, nodes: snapshotNodesFromPreview(preview) };
+  }
+  return value as { truncated?: boolean; nodes?: Array<Record<string, unknown>> };
+}
+
 function html(title: string, body: string): string {
   return `<!doctype html><html><head><meta charset="utf-8"><title>${title}</title></head><body>${body}</body></html>`;
 }
@@ -1035,9 +1122,11 @@ export class ProviderFixtureServer {
         );
       }
       if (prompt === "DOM_SNAPSHOT_STATE") {
-        this.capturedPageSnapshots.push(
-          ...messages.filter((message) => message.role === "tool").map(({ content }) => content),
-        );
+        for (const message of messages) {
+          if (message.role !== "tool") continue;
+          const snapshot = snapshotEnvelope(message.content);
+          if (snapshot) this.capturedPageSnapshots.push(snapshot);
+        }
       }
       const count = (this.requests.get(prompt) ?? 0) + 1;
       this.requests.set(prompt, count);

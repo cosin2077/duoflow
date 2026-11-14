@@ -316,15 +316,12 @@ test("sends bounded, accessible, redacted DOM snapshot state to the Provider", a
   await expect(extension.page.getByText("快照语义已采集")).toBeVisible();
   await check();
 
-  const snapshots = providerServer.capturedPageSnapshots.map((content) => {
-    const envelope =
-      typeof content === "string"
-        ? (JSON.parse(content) as { payload?: unknown })
-        : (content as { payload?: unknown });
-    return (
-      typeof envelope.payload === "string" ? JSON.parse(envelope.payload) : envelope.payload
-    ) as { truncated?: boolean; nodes?: Array<Record<string, unknown>> };
-  });
+  // ProviderFixtureServer 已把内联与被外置（resultType:"file" + preview）的
+  // page_snapshot 统一还原为 { truncated, nodes }。
+  const snapshots = providerServer.capturedPageSnapshots as Array<{
+    truncated?: boolean;
+    nodes?: Array<Record<string, unknown>>;
+  }>;
   const nodes = snapshots.flatMap((snapshot) => snapshot.nodes ?? []);
   expect(nodes).toEqual(
     expect.arrayContaining([
