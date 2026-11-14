@@ -1,5 +1,40 @@
 # 当前验证记录
 
+## 2026-11-14 Batch 1 & Batch 2 交互体验与协议对齐验证
+
+完成产品方案与 UX 审查两批改进收敛：
+
+1. **协议与文件系统**：
+   - `TOOL_RESULT_PREVIEW_BYTES` (6144) 与 `TOOL_RESULT_PREVIEW_TOKENS` (1500) 扩容对齐上游 `f481192`。
+   - `file_system read` 裸 `nextCursor` 游标连续读取放行。
+   - `run_js` eval 执行语义与语法错误自愈指引。
+   - `agent.files.read` RPC 多窗口分页隔离。
+   - `FileWorkspaceDialog` 剥离临时前缀。
+   - 定向验证：`artifacts/tool-result.test.ts`、`agent-core/tool-output.test.ts`、`file-system.test.ts`、`enhanced-control/tool.test.ts` 全绿。
+
+2. **页内面板、阅读宽度与操作指针**：
+   - 恢复页内自适应宽度 `--wa-reading-width: clamp(560px, calc(56cqi + 192px), 880px)` 与 32px 基础留白，彻底解决 `e2e/r7-page-modes.spec.ts:132` 历史失败（实机 8/8 全绿）。
+   - 操作指针区分 `passive` / `interactive` 模式，终态 3 秒淡出；全方向避让浮动面板并保障接管暂停按钮在窄视口下可见（`e2e/operation-pointer.spec.ts` 6/6 全绿，`e2e/frame-operation-pointer.spec.ts` 5/5 全绿）。
+   - Inline 摘录失效会话自动清理并自愈重建；跨 `<mark>` 连续选区放行。
+   - Composer 0 秒已接受状态即时呈现运行控件；Trace 与审批卡友好格式化。
+
+3. **设置面板、数据导入与服务连接**：
+   - 便携备份 v6/v7 导入 DomainError 异常解包，排除陈旧非租约任务假死阻塞（`backup.test.ts`、`surfaces.test.tsx` 全绿）。
+   - Options 概览状态卡片可键盘导航直达对应配置段（`ConfigurationStatus.tsx`、`SettingsView.test.tsx` 全绿）。
+   - 390px 堆叠状态卡片右边框修复。
+   - `ServerView` 探测失败显式输出「Server 连接失败」与红标（`ServerView.test.tsx` 全绿）。
+   - `ProviderForm` LLM 自定义 Headers 实时 JSON 校验（`ProviderFormDraft.test.tsx` 全绿）。
+   - `LifecycleHooksView` 新建脚本重名自动消歧（`LifecycleHooksView.test.tsx` 全绿）。
+   - `SidePanelChat` 扩展内部页友好标签与抑制注入红标（`SidePanelChat.test.tsx` 全绿）。
+
+4. **全套门禁验收**：
+   - `pnpm exec biome check --diagnostic-level=error`：0 errors。
+   - `pnpm typecheck`：全工作区 6/6 包 0 errors。
+   - `node scripts/check-style-tokens.mjs`：PASS。
+   - `node scripts/check-button-accessible-names.mjs`：377 个按钮全通过。
+   - `pnpm audit:repo` & `pnpm audit:upstream`：PASS。
+   - `pnpm --filter @web-assist/extension build`：生产构建成功（0.86.4，8.08 MB）。
+
 ## 2026-11-13 设置说明与搜索排版
 
 AnySearch 密钥控件、识别反馈、测试行分别布局，反馈显式放入第 3 行，修复与 textarea 同处第 2 行造成的重叠。纯说明型 details（字段帮助、诊断详情、存储说明）改为共用 SettingsHelp：hover/focus 显示、Esc 关闭、不占表单高度，浮层限位视口且使用 shared.css 注入 ShadowRoot。密钥显隐、自动保存不变。真正含配置控件的高级区域仍保留折叠。搜索结果跳转优先 focus 实际输入字段，避免说明按钮抢焦点。

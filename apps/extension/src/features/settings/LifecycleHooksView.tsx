@@ -276,7 +276,8 @@ export function LifecycleHooksView({ siteOrigin }: { siteOrigin?: string }) {
       const normalized = LifecycleHookInputSchema.parse(input) as LifecycleHook;
       const next = existing
         ? hooks.map((hook) => (hook.id === existing.id ? normalized : hook))
-        : [...hooks, normalized];      setPendingReview({ hook: normalized, next });
+        : [...hooks, normalized];
+      setPendingReview({ hook: normalized, next });
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "保存 JS 脚本失败");
     } finally {
@@ -752,12 +753,7 @@ export function LifecycleHooksView({ siteOrigin }: { siteOrigin?: string }) {
             </button>
           </SettingsRow>
           <SettingsRow title="新建脚本">
-            <button
-              className="wa-set-btn"
-              type="button"
-              disabled={busy}
-              onClick={newDraft}
-            >
+            <button className="wa-set-btn" type="button" disabled={busy} onClick={newDraft}>
               新建脚本
             </button>
           </SettingsRow>

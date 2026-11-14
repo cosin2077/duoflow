@@ -166,6 +166,9 @@ describe("ServerView connection lifecycle", () => {
 describe("ServerView probe failure", () => {
   it("reports a failed probe instead of falling back to 未检测", async () => {
     const source: ServerSource = {
+      health: vi.fn(async () => {
+        throw new Error("boom");
+      }),
       status: vi.fn(async () => {
         throw new Error("boom");
       }),
@@ -222,6 +225,9 @@ describe("ServerView probe failure", () => {
 
   it("clears a failed probe once the address changes", async () => {
     const source: ServerSource = {
+      health: vi.fn(async () => {
+        throw new Error("boom");
+      }),
       status: vi.fn(async () => {
         throw new Error("boom");
       }),

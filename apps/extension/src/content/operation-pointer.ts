@@ -614,8 +614,12 @@ export function createAgentOperationPointer(
         ) {
           if (rect.left - statusWidth - padding >= padding) {
             left = rect.left - statusWidth - padding;
-          } else {
-            top = Math.max(padding, rect.top - statusHeight - padding);
+          } else if (rect.right + padding + statusWidth <= width - padding) {
+            left = rect.right + padding;
+          } else if (rect.top - statusHeight - padding >= padding) {
+            top = rect.top - statusHeight - padding;
+          } else if (rect.bottom + padding + statusHeight <= height - padding) {
+            top = rect.bottom + padding;
           }
         }
       }
@@ -634,10 +638,13 @@ export function createAgentOperationPointer(
     status.style.setProperty("left", `${left}px`, "important");
     status.style.setProperty("top", `${top}px`, "important");
     // A page-sized panel leaves no gutter for the independent status pill. Keep the
-    // operation cursor, but hide the pill while it cannot clear the panel (including its logo).
+    // operation cursor, but hide the pill while a page-filling panel leaves no gutter.
+    const coversPage = (rect: DOMRect) => rect.width >= width - 24 && rect.height >= height - 24;
     status.style.setProperty(
       "visibility",
-      protectedRects.some((rect) => intersects(left, top, statusWidth, statusHeight, rect))
+      protectedRects.some(
+        (rect) => coversPage(rect) && intersects(left, top, statusWidth, statusHeight, rect),
+      )
         ? "hidden"
         : "inherit",
       "important",

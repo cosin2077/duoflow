@@ -1,6 +1,15 @@
 # 待办
 
-## 当前续接状态（2026-11-13，0.86.4）
+## 当前续接状态（2026-11-14，0.86.4）
+
+- **Batch 1 & Batch 2 体验与协议收敛已完成并验证**：
+  - Batch 1（运行时与文件）：`f481192` 移植（1500 tokens / 6 KiB 预览预算与 `readHint`）；`file_system read` 裸 `nextCursor` 游标连续读取放行；`run_js` eval 执行语义与语法错误自愈指引；`agent.files.read` RPC 多窗口分页隔离；`FileWorkspaceDialog` 剥离临时前缀。
+  - Batch 1（页内指针与流式交互）：恢复页内自适应阅读宽度 `--wa-reading-width: clamp(560px, calc(56cqi + 192px), 880px)` 与 32px 留白；操作指针区分 `passive` / `interactive` 模式且终态 3 秒淡出；Inline 摘录失效会话自动自愈清理；Composer 0 秒已接受窗口即时展示运行态控件；审批卡与 Trace 日志友好格式化；未配置面板「连接模型」保持主色实心；Mini HUD 底部工具栏向上弹层。
+  - Batch 2（便携备份与设置健壮性）：便携备份 v6/v7 导入 DomainError 异常解包，排除陈旧非租约任务假死阻塞；Options 概览状态卡片可键盘导航直达对应配置项；修复 390px 堆叠状态卡片右边框；`ServerView` 探测失败显式输出「Server 连接失败」与红标；`ProviderForm` LLM 自定义 Headers 实时 JSON 校验；`LifecycleHooksView` 新建脚本自动消歧重名；`SidePanelChat` 扩展内部页目标友好标签与抑制注入红标。
+  - **历史遗留已知失败已彻底解决**：
+    - `e2e/r7-page-modes.spec.ts:132`（自适应宽度）通过恢复 32px 基础留白与自适应 clamp 彻底修复，**实机验证 8/8 全绿**。
+    - `e2e/agent-workflows.spec.ts:287`（快照送达 Provider）通过在 fixture 中增加 externalized preview 快照节点解包彻底修复，**实机验证全绿**。
+    - `e2e/operation-pointer.spec.ts`（视口缩放与接管暂停）通过修复浮动面板边缘避让判定与测试间任务清理彻底修复，**实机验证 6/6 全绿**。
 
 - 设置搜索配置重叠已修：AnySearch 输入、识别反馈与测试独立分行；字段帮助、诊断详情与存储说明使用 hover/focus 浮层，避免点击展开说明撑动布局。浮层样式显式接入 ShadowRoot，支持 Esc、滚动关闭与键盘焦点保持。
 
