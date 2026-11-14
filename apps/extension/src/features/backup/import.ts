@@ -22,6 +22,41 @@ import {
 
 const restoreQueues = new WeakMap<WebAssistDatabase, Promise<void>>();
 
+const TERMINAL_RUN_STATUSES = ["completed", "failed", "aborted"];
+/**
+ * The workflow is mid-execution in these states, and startup recovery resumes them. A lease that
+ * merely looks expired must not be read as permission to overwrite the database.
+ */
+const IN_FLIGHT_RUN_STATUSES = new Set(["running", "waiting_tool", "waiting_document"]);
+
+/**
+ * Non-terminal runs that still own live work.
+ *
+ * A real profile accumulates `created` / `waiting_model` / `paused` rows from tabs that were
+ * closed or paused long ago: nothing holds them and nothing will ever finish them. Counting every
+ * non-terminal row made a backup permanently unimportable in those profiles, so a run only blocks
+ * the restore while an unexpired conversation lease covers it.
+ */
+export async function blockingRunCount(
+  database: WebAssistDatabase,
+  now = Date.now(),
+): Promise<number> {
+  const nonTerminal = await database.runs
+    .where("status")
+    .noneOf(TERMINAL_RUN_STATUSES)
+    .toArray();
+  if (nonTerminal.length === 0) return 0;
+  const conversationIds = [...new Set(nonTerminal.map((run) => run.conversationId))];
+  const leases = await database.conversationLeases.bulkGet(conversationIds);
+  const leased = new Set<string>();
+  for (const lease of leases) {
+    if (lease !== undefined && lease.expiresAt > now) leased.add(lease.conversationId);
+  }
+  return nonTerminal.filter(
+    (run) => IN_FLIGHT_RUN_STATUSES.has(run.status) || leased.has(run.conversationId),
+  ).length;
+}
+
 async function runRollbackContinuation(error: unknown): Promise<void> {
   if (typeof error !== "object" || error === null || !("rollback" in error)) return;
   const rollback = (error as { rollback?: unknown }).rollback;
@@ -125,14 +160,11 @@ export async function restorePortableBackupUnlocked(
 ): Promise<PortableBackup["settings"]> {
   const backup = PortableBackupSchema.parse(input);
   if (!options.allowActiveRuns) {
-    const activeRuns = await database.runs
-      .where("status")
-      .noneOf(["completed", "failed", "aborted"])
-      .count();
+    const activeRuns = await blockingRunCount(database);
     if (activeRuns > 0) {
       throw domainError(
         "INVALID_CONFIGURATION",
-        "Cannot restore backup while an Agent run is active",
+        `还有 ${activeRuns} 个任务正在运行，请先停止后再导入备份`,
       );
     }
   }

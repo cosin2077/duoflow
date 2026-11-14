@@ -16,6 +16,20 @@ function formatBytes(bytes: number): string {
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
 
+/**
+ * `domainError()` builds a plain `{ code, message, retryable }` object, not an `Error`, so an
+ * `instanceof Error` check dropped every actionable restore message ("备份密码错误" replaced by
+ * "数据操作失败"). Accept both shapes and keep the generic fallback for anything else.
+ */
+export function dataOperationMessage(cause: unknown, fallback = "数据操作失败"): string {
+  if (cause instanceof Error && cause.message) return cause.message;
+  if (cause !== null && typeof cause === "object") {
+    const message = (cause as { message?: unknown }).message;
+    if (typeof message === "string" && message.trim()) return message;
+  }
+  return fallback;
+}
+
 export function DataSettingsView({
   source,
   diagnosticsSource,
@@ -34,7 +48,7 @@ export function DataSettingsView({
     setStatus(undefined);
     void operation()
       .then(setStatus)
-      .catch((cause: unknown) => setError(cause instanceof Error ? cause.message : "数据操作失败"));
+      .catch((cause: unknown) => setError(dataOperationMessage(cause)));
   };
   const requirePassphrase = () => {
     if (passphrase.length < 8) throw new Error("备份密码至少需要 8 个字符");

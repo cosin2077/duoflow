@@ -273,3 +273,40 @@ describe("ProviderForm draft synchronization", () => {
     );
   });
 });
+
+describe("ProviderForm custom Headers validation", () => {
+  it.each([false, true])("flags malformed JSON while typing (sidepanel=%s)", (sidepanel) => {
+    vi.useFakeTimers();
+    const onSave = vi.fn();
+    renderForm({ onSave }, false, sidepanel);
+    const headers = screen.getByLabelText("LLM 自定义 Headers");
+    expect(headers).toHaveAttribute("aria-invalid", "false");
+
+    input("LLM 自定义 Headers", "{ bad json");
+    expect(headers).toHaveAttribute("aria-invalid", "true");
+    expect(screen.getByRole("alert")).toHaveTextContent("有效的 JSON 字符串对象");
+    // The half-typed draft must not be persisted either.
+    flushAutoSave();
+    expect(onSave).not.toHaveBeenCalled();
+
+    input("LLM 自定义 Headers", '{"x-org":"org_1"}');
+    expect(headers).toHaveAttribute("aria-invalid", "false");
+    expect(screen.queryByRole("alert")).toBeNull();
+    flushAutoSave();
+    expect(onSave.mock.calls[0]?.[0]).toMatchObject({ customHeaders: { "x-org": "org_1" } });
+  });
+
+  it("rejects a JSON array and treats an empty box as no headers", () => {
+    vi.useFakeTimers();
+    renderForm();
+    const headers = screen.getByLabelText("LLM 自定义 Headers");
+
+    input("LLM 自定义 Headers", '["x-org"]');
+    expect(headers).toHaveAttribute("aria-invalid", "true");
+    expect(screen.getByRole("alert")).toHaveTextContent("必须是一个 JSON 对象");
+
+    input("LLM 自定义 Headers", "");
+    expect(headers).toHaveAttribute("aria-invalid", "false");
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+});

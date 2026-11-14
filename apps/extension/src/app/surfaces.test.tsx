@@ -9,6 +9,7 @@ import {
   CanonicalMessageSchema,
   ConversationSchema,
   createId,
+  domainError,
   ProviderProfileSchema,
   SettingsSnapshotSchema,
   ToolCallSchema,
@@ -648,5 +649,50 @@ describe("DataSettingsView", () => {
 
     expect(await screen.findByRole("status")).toHaveTextContent("已导出诊断 96 B");
     expect(diagnosticsSource.exportDiagnostics).toHaveBeenCalledOnce();
+  });
+});
+
+describe("DataSettingsView error surfacing", () => {
+  it("shows the DomainError message instead of a generic failure", async () => {
+    const user = userEvent.setup();
+    const source = {
+      exportBackup: vi.fn(async () => ({ fileName: "x", bytes: 1 })),
+      importBackup: vi.fn(async () => {
+        // domainError() returns a plain object, not an Error instance.
+        throw domainError("INVALID_CONFIGURATION", "无法解密备份：请核对备份密码");
+      }),
+      estimateStorage: vi.fn(async () => ({ usage: 0, quota: 1 })),
+    };
+    render(<DataSettingsView source={source} />);
+    await user.type(screen.getByLabelText("备份密码"), "secure passphrase");
+    await user.upload(
+      screen.getByLabelText("选择加密备份文件"),
+      new File(["encrypted"], "backup.webassist", { type: "application/json" }),
+    );
+    await user.click(screen.getByRole("button", { name: "导入备份" }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "无法解密备份：请核对备份密码",
+    );
+    expect(screen.queryByText("数据操作失败")).toBeNull();
+  });
+
+  it("falls back to a generic message for non-describing failures", async () => {
+    const user = userEvent.setup();
+    const source = {
+      exportBackup: vi.fn(async () => ({ fileName: "x", bytes: 1 })),
+      importBackup: vi.fn(async () => {
+        throw { code: "INTERNAL" };
+      }),
+      estimateStorage: vi.fn(async () => ({ usage: 0, quota: 1 })),
+    };
+    render(<DataSettingsView source={source} />);
+    await user.type(screen.getByLabelText("备份密码"), "secure passphrase");
+    await user.upload(
+      screen.getByLabelText("选择加密备份文件"),
+      new File(["encrypted"], "backup.webassist", { type: "application/json" }),
+    );
+    await user.click(screen.getByRole("button", { name: "导入备份" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("数据操作失败");
   });
 });
