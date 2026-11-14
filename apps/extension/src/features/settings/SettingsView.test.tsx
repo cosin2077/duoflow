@@ -2341,3 +2341,36 @@ it("waits for an older pending save before closing and preserves its failure des
   expect(await screen.findByText("部分配置未保存，请返回设置核对后重试")).toBeVisible();
   expect(screen.queryByRole("button", { name: "重试保存并关闭" })).toBeNull();
 });
+
+describe("Options overview shortcuts", () => {
+  it("turns the configuration status cards into navigation shortcuts", async () => {
+    const initial = snapshot({
+      services: {
+        ...snapshot().services,
+        server: { ...snapshot().services.server, url: "https://server.example" },
+      },
+    });
+    const user = userEvent.setup();
+    render(<OptionsApp settingsSource={sourceFor(initial)} />);
+
+    const modelCard = await screen.findByRole("button", { name: /^模型：/u });
+    expect(modelCard).toHaveAccessibleName(/前往设置/u);
+    expect(screen.getByRole("button", { name: /^服务：/u })).toBeVisible();
+    expect(screen.getByRole("button", { name: /^Google Drive：/u })).toBeVisible();
+
+    await user.click(modelCard);
+    expect(await screen.findByLabelText("主模型")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "模型" })).toHaveAttribute("aria-current", "true");
+  });
+
+  it("keeps the Drive card on the services category", async () => {
+    const user = userEvent.setup();
+    render(<OptionsApp settingsSource={sourceFor(snapshot())} />);
+
+    await user.click(await screen.findByRole("button", { name: /^Google Drive：/u }));
+    expect(screen.getByRole("button", { name: "服务与备份" })).toHaveAttribute(
+      "aria-current",
+      "true",
+    );
+  });
+});

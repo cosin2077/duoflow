@@ -104,6 +104,22 @@ function createHookId(): string {
   return `hook_${suffix}`.slice(0, 64);
 }
 
+const UNTITLED_SCRIPT_NAME = "新建页面脚本";
+
+/**
+ * Every "新建脚本" draft starts with the same name, so saving without renaming produced a list of
+ * indistinguishable rows. Pick the first free suffix (`新建页面脚本 2`, `3`, ...) at the moment the
+ * draft is opened; an explicit name chosen by the user is never rewritten.
+ */
+export function uniqueScriptName(base: string, taken: readonly string[]): string {
+  const names = new Set(taken);
+  if (!names.has(base)) return base;
+  for (let index = 2; ; index += 1) {
+    const candidate = `${base} ${index}`;
+    if (!names.has(candidate)) return candidate;
+  }
+}
+
 function scopeLabel(hook: LifecycleHook): string {
   if (typeof hook.scope === "string" || hook.scope.type === "global") return "全局 · 所有网站";
   return `本站 · ${hook.scope.origin}`;
@@ -185,6 +201,16 @@ export function LifecycleHooksView({ siteOrigin }: { siteOrigin?: string }) {
   const updateDraft = <K extends keyof Draft>(key: K, value: Draft[K]) =>
     setDraft((current) => (current === undefined ? current : { ...current, [key]: value }));
 
+  /** A fresh draft whose default name does not collide with the scripts already stored. */
+  const newDraft = () =>
+    setDraft({
+      ...draftFromHook(undefined, siteOrigin),
+      name: uniqueScriptName(
+        UNTITLED_SCRIPT_NAME,
+        hooks.map((hook) => hook.name),
+      ),
+    });
+
   const persist = async (next: LifecycleHook[], deletedIds: string[] = []) => {
     await rpc.call("settings.lifecycle-hooks.save", {
       hooks: next,
@@ -210,13 +236,19 @@ export function LifecycleHooksView({ siteOrigin }: { siteOrigin?: string }) {
       const existing = selected;
       const origin = siteOrigin ?? (typeof location !== "undefined" ? location.origin : "");
       const existingScope = existing?.scope;
+      // Opening the draft already disambiguated the default name; this catches a user who typed
+      // it back or a draft built from another entry point.
+      const name = uniqueScriptName(
+        draft.name.trim(),
+        hooks.filter((hook) => hook.id !== existing?.id).map((hook) => hook.name),
+      );
       const input = {
         type: draft.type,
         ...(draft.type === "callable"
           ? { description: draft.description, parameters: JSON.parse(draft.parameters) }
           : {}),
         id: existing?.id ?? createHookId(),
-        name: draft.name.trim(),
+        name,
         scope:
           existingScope !== undefined
             ? existingScope
@@ -244,8 +276,7 @@ export function LifecycleHooksView({ siteOrigin }: { siteOrigin?: string }) {
       const normalized = LifecycleHookInputSchema.parse(input) as LifecycleHook;
       const next = existing
         ? hooks.map((hook) => (hook.id === existing.id ? normalized : hook))
-        : [...hooks, normalized];
-      setPendingReview({ hook: normalized, next });
+        : [...hooks, normalized];      setPendingReview({ hook: normalized, next });
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "保存 JS 脚本失败");
     } finally {
@@ -725,7 +756,7 @@ export function LifecycleHooksView({ siteOrigin }: { siteOrigin?: string }) {
               className="wa-set-btn"
               type="button"
               disabled={busy}
-              onClick={() => setDraft(draftFromHook(undefined, siteOrigin))}
+              onClick={newDraft}
             >
               新建脚本
             </button>
@@ -752,7 +783,7 @@ export function LifecycleHooksView({ siteOrigin }: { siteOrigin?: string }) {
                 className={sidepanel ? "wa-set-btn" : "wa-settings-button wa-primary-command"}
                 type="button"
                 disabled={busy}
-                onClick={() => setDraft(draftFromHook(undefined, siteOrigin))}
+                onClick={newDraft}
               >
                 新建脚本
               </button>

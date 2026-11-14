@@ -238,6 +238,25 @@ export function ProviderForm({
     defaultValues: providerFormValues(profile),
   });
   const kind = watch("kind");
+  const customHeadersText = watch("customHeaders");
+  /**
+   * Auto-save deliberately skips malformed JSON in silence, so a typo in the Headers box used to
+   * look like a successful save. Surface the parse result as soon as there is something to parse;
+   * an empty box means "no custom headers" and is not an input error.
+   */
+  const customHeadersIssue = useMemo(() => {
+    const text = customHeadersText.trim();
+    if (!text) return undefined;
+    try {
+      const parsed: unknown = JSON.parse(text);
+      if (parsed === null || typeof parsed !== "object" || Array.isArray(parsed))
+        return "LLM Headers 必须是一个 JSON 对象";
+      return undefined;
+    } catch {
+      return "LLM Headers 必须是有效的 JSON 字符串对象";
+    }
+  }, [customHeadersText]);
+  const customHeadersError = customHeadersIssue ?? errors.customHeaders?.message;
   const testSearch = async () => {
     setTestingSearch(true);
     setSearchStatus(undefined);
@@ -1122,14 +1141,14 @@ export function ProviderForm({
                 label="LLM 自定义 Headers"
                 id="wa-provider-custom-headers"
                 actions={siteToggle("customHeaders", "LLM 自定义 Headers")}
-                error={errors.customHeaders?.message}
+                error={customHeadersError}
                 help="JSON 对象，最多 32 项；不允许鉴权与浏览器管理字段。"
                 advanced
               >
                 <SecretTextarea
                   id="wa-provider-custom-headers"
                   label="LLM 自定义 Headers"
-                  aria-invalid={Boolean(errors.customHeaders)}
+                  aria-invalid={Boolean(customHeadersError)}
                   rows={4}
                   spellCheck={false}
                   placeholder={'{\n  "X-Org-Id": "org_…",\n  "X-Trace-Source": "web-assist"\n}'}
@@ -1283,7 +1302,7 @@ export function ProviderForm({
                 <SecretTextarea
                   id="wa-provider-custom-headers"
                   label="LLM 自定义 Headers"
-                  aria-invalid={Boolean(errors.customHeaders)}
+                  aria-invalid={Boolean(customHeadersError)}
                   rows={4}
                   spellCheck={false}
                   data-provider-field="true"
@@ -1295,8 +1314,8 @@ export function ProviderForm({
                   {...register("customHeaders")}
                 />
                 {siteToggle("customHeaders", "LLM 自定义 Headers")}
-                {errors.customHeaders ? (
-                  <small role="alert">{errors.customHeaders.message}</small>
+                {customHeadersError ? (
+                  <small role="alert">{customHeadersError}</small>
                 ) : null}
                 <small>
                   JSON 对象，最多 32 项；可覆盖默认的

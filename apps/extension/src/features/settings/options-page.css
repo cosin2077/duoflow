@@ -1558,8 +1558,21 @@
 .wa-settings-options .wa-status-section .wa-status-grid {
   grid-template-columns: repeat(3, minmax(0, 1fr));
 }
-.wa-settings-options .wa-status-section .wa-status-grid > div {
+.wa-settings-options .wa-status-section .wa-status-grid > div,
+.wa-settings-options .wa-status-section .wa-status-grid > button {
   min-width: 0;
+}
+/* Mobile Options stacks the cards into full-width rows; a right border would only
+   trace the outside of the stack, so separate the rows instead. */
+@media (max-width: 640px) {
+  .wa-settings-options .wa-status-section .wa-status-grid > div,
+  .wa-settings-options .wa-status-section .wa-status-grid > button {
+    border-right: 0;
+    border-bottom: 1px solid var(--wa-settings-line);
+  }
+  .wa-settings-options .wa-status-section .wa-status-grid > :last-child {
+    border-bottom: 0;
+  }
 }
 .wa-settings-options .wa-extension-master-card[data-enabled="true"] {
   border-color: var(--wa-line-subtle);
@@ -1602,12 +1615,15 @@
   font-weight: 500;
   line-height: 20px;
 }
+/* The controls span both left-column rows, so an even row split pushed the description
+   halfway down the column. Pin the title/description pair to the top instead. */
 .wa-settings-view.wa-settings-options
   .wa-provider-form
   .wa-field.wa-search-settings
   > .wa-search-description {
   grid-column: 1;
   grid-row: 2;
+  align-self: start;
   margin: 2px 0 0;
   color: var(--wa-ink-soft);
   font-size: var(--wa-font-xs);
@@ -1836,6 +1852,12 @@
 }
 .wa-settings-options .wa-service-status.is-ready .wa-service-status-dot {
   background: var(--wa-settings-success);
+}
+.wa-settings-options .wa-service-status.is-error {
+  color: var(--wa-error-ink);
+}
+.wa-settings-options .wa-service-status.is-error .wa-service-status-dot {
+  background: var(--wa-error-ink);
 }
 .wa-settings-options .wa-service-box + .wa-service-box {
   margin-top: 0;
@@ -2117,6 +2139,9 @@
 @media (min-width: 1200px) {
   .wa-settings-view.wa-settings-options .wa-provider-form .wa-field.wa-search-settings {
     grid-template-columns: 240px minmax(0, 480px);
+    /* The controls span both label rows, so equal auto rows split their height and
+       pushed the description ~100px below its title. Let the flexible row absorb it. */
+    grid-template-rows: auto 1fr;
     column-gap: 40px;
   }
   .wa-settings-view.wa-settings-options .wa-provider-form .wa-field.wa-search-settings > legend {

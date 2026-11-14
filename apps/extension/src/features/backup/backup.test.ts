@@ -266,7 +266,86 @@ describe("encrypted backup", () => {
 
     await expect(restorePortableBackup(destination, payload)).rejects.toMatchObject({
       code: "INVALID_CONFIGURATION",
-      message: "Cannot restore backup while an Agent run is active",
+      message: "还有 1 个任务正在运行，请先停止后再导入备份",
+    });
+  });
+
+  it("imports a backup when leftover paused and waiting_model runs have no live lease", async () => {
+    const source = new WebAssistDatabase(`backup-source-${crypto.randomUUID()}`);
+    const destination = new WebAssistDatabase(`backup-destination-${crypto.randomUUID()}`);
+    databases.push(source, destination);
+    // Real profiles keep rows from tabs that were closed or paused long ago; nothing will ever
+    // finish them, so they must not make the backup permanently unimportable.
+    for (const [index, status] of (["created", "waiting_model", "paused"] as const).entries()) {
+      await destination.runs.add(
+        AgentRunSchema.parse({
+          id: createId("run"),
+          sessionId: createId("session"),
+          conversationId: createId("conversation"),
+          mode: "guarded",
+          status,
+          ...(status === "waiting_model"
+            ? {
+                target: {
+                  tabId: 1,
+                  frameId: 0,
+                  documentId: "document-1",
+                  url: "https://example.test/",
+                },
+              }
+            : {}),
+          revision: 1,
+          eventSequence: 1,
+          createdAt: index,
+          updatedAt: index,
+        }),
+      );
+    }
+    await destination.conversationLeases.put({
+      conversationId: createId("conversation"),
+      owner: "closed-tab",
+      token: "expired",
+      kind: "running",
+      expiresAt: 1,
+      updatedAt: 1,
+    });
+
+    const payload = await createPortableBackup(source, settings, 100);
+    await expect(restorePortableBackup(destination, payload)).resolves.toBeDefined();
+    await expect(destination.runs.count()).resolves.toBe(0);
+    await expect(destination.conversationLeases.count()).resolves.toBe(0);
+  });
+
+  it("still refuses a restore while a paused run holds an unexpired lease", async () => {
+    const source = new WebAssistDatabase(`backup-source-${crypto.randomUUID()}`);
+    const destination = new WebAssistDatabase(`backup-destination-${crypto.randomUUID()}`);
+    databases.push(source, destination);
+    const conversationId = createId("conversation");
+    await destination.runs.add(
+      AgentRunSchema.parse({
+        id: createId("run"),
+        sessionId: createId("session"),
+        conversationId,
+        mode: "guarded",
+        status: "paused",
+        revision: 1,
+        eventSequence: 1,
+        createdAt: 1,
+        updatedAt: 1,
+      }),
+    );
+    await destination.conversationLeases.put({
+      conversationId,
+      owner: "live-worker",
+      token: "token",
+      kind: "running",
+      expiresAt: Date.now() + 60_000,
+      updatedAt: Date.now(),
+    });
+
+    const payload = await createPortableBackup(source, settings, 100);
+    await expect(restorePortableBackup(destination, payload)).rejects.toMatchObject({
+      code: "INVALID_CONFIGURATION",
     });
   });
 
