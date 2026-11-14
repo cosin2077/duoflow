@@ -39,6 +39,8 @@ export interface ComposerProps {
   permission?: ConversationPermissionProps | undefined;
   running?: boolean;
   stopping?: boolean;
+  /** A send was accepted but the run has not reported a status yet (the 0s window). */
+  starting?: boolean;
   activityPhase?: ConversationActivityPhase | undefined;
   disabled?: boolean;
   conversationId: ConversationId;
@@ -78,6 +80,7 @@ function ComposerSession({
   permission,
   running = false,
   stopping = false,
+  starting = false,
   activityPhase,
   disabled = false,
   conversationId,
@@ -129,6 +132,8 @@ function ComposerSession({
   }, [stopRequest, stop.request]);
   const hasText = Boolean(draft.text.trim());
   const autoSteering = activityPhase === "steering";
+  /** Between an accepted send and the run's first status the composer still looked idle. */
+  const startingRun = starting && !running && !autoSteering && !stopping;
   const taskState = stopping
     ? "stopping"
     : activityPhase === "approval"
@@ -137,15 +142,20 @@ function ComposerSession({
         ? "running"
         : autoSteering
           ? "steering"
-          : "idle";
+          : startingRun
+            ? "starting"
+            : "idle";
   const [sendMode, setSendMode] = useState<"queue" | "steer">("queue");
   useEffect(() => {
     if (!running) setSendMode("queue");
   }, [running]);
-  const locked = stopping || taskState === "approval" || stop.open || compacting;
-  const active = running || autoSteering || stopping || taskState === "approval";
+  // While the accepted send is still starting the run there is nothing to submit against, so the
+  // visible running controls stay inert instead of firing a second message or stopping a stale run.
+  const locked = stopping || taskState === "approval" || stop.open || compacting || startingRun;
+  const active = running || autoSteering || stopping || taskState === "approval" || startingRun;
   // Sidepanel run controls stay stable while the user types; an empty send has no action.
-  const showSendModeSegment = active && !autoSteering && (variant !== "sidepanel" || !locked);
+  const showSendModeSegment =
+    (active && !autoSteering && (variant !== "sidepanel" || !locked)) || startingRun;
   const reserveSidepanelModeSegment = variant === "sidepanel" && active && !showSendModeSegment;
   const steerMode = autoSteering || (running && sendMode === "steer");
   const sendLabel = active ? (steerMode ? "插话" : "排队") : "发送指令";
@@ -153,7 +163,8 @@ function ComposerSession({
     ? "⌘+Enter 插话"
     : "Ctrl+Enter 插话";
   const stopVisible =
-    onStop !== undefined && (running || autoSteering || taskState === "approval" || stopping);
+    onStop !== undefined &&
+    (running || autoSteering || taskState === "approval" || stopping || startingRun);
   const sendButtonVisible = !locked && (!active || hasText || autoSteering);
   const reserveSidepanelSendButton =
     variant === "sidepanel" && active && locked && !sendButtonVisible;
@@ -518,19 +529,21 @@ function ComposerSession({
                 ? "压缩完成后可继续对话"
                 : stopping
                   ? "正在停止，可先输入下一条"
-                  : variant === "sidepanel" && active
-                    ? "继续补充指令"
-                    : taskState === "approval"
-                      ? "先处理上方确认"
-                      : active
-                        ? steerMode
-                          ? "补充指令，按所选方式发送"
+                  : startingRun
+                    ? "正在启动任务…"
+                    : variant === "sidepanel" && active
+                      ? "继续补充指令"
+                      : taskState === "approval"
+                        ? "先处理上方确认"
+                        : active
+                          ? steerMode
+                            ? "补充指令，按所选方式发送"
+                            : variant === "sidepanel"
+                              ? "继续补充指令"
+                              : "补充指令，任务完成后发送"
                           : variant === "sidepanel"
-                            ? "继续补充指令"
-                            : "补充指令，任务完成后发送"
-                        : variant === "sidepanel"
-                          ? "询问当前页面，或输入 / 使用命令"
-                          : "告诉我你想在这页面上做什么…"
+                            ? "询问当前页面，或输入 / 使用命令"
+                            : "告诉我你想在这页面上做什么…"
             }
             rows={1}
             value={draft.text}
@@ -694,12 +707,14 @@ function ComposerSession({
         {stopping
           ? "停止后排队项保留，可继续发送或删除"
           : taskState === "approval"
-            ? "—"
-            : running
-              ? "↵ 按所选方式发送 · ⇧↵ 换行"
-              : steerMode
-                ? "↵ 发送 · ⇧↵ 换行"
-                : "↵ 发送 · ⇧↵ 换行"}
+            ? "等待工具审批…"
+            : startingRun
+              ? "正在启动任务…"
+              : running
+                ? "↵ 按所选方式发送 · ⇧↵ 换行"
+                : steerMode
+                  ? "↵ 发送 · ⇧↵ 换行"
+                  : "↵ 发送 · ⇧↵ 换行"}
       </div>
     </form>
   );

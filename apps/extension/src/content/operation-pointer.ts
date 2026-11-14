@@ -37,6 +37,11 @@ const POINTER_STYLE_ID = "webassist-agent-pointer-style";
 const POINTER_ROOT_ID = "webassist-agent-pointer";
 const POINTER_POSITION_KEY = "wa_agent_operation_pointer_position_v1";
 /**
+ * After a run reaches a terminal phase the pill still reports the outcome, but only for a few
+ * seconds — leaving "Agent · 已完成" parked over the page forever reads as a stuck overlay.
+ */
+const TERMINAL_HIDE_DELAY_MS = 3_000;
+/**
  * The top-left corner belongs to the host page's heading, and the bottom-right corner to the
  * FAB. The idle pointer parks just inside the FAB corner, offset far enough that the status
  * pill (drawn at the pointer plus a fixed gap) stays clear of both.
@@ -216,6 +221,13 @@ function styleText(): string {
 :host(.is-visible.is-operating:not([data-temporary-close="1"])) .wa-agent-operation-pointer__ambient::before{animation-play-state:running!important}
 :host([data-temporary-close="1"]) .wa-agent-operation-pointer__ambient{opacity:0!important}
 :host .wa-agent-operation-pointer__cursor{position:absolute!important;left:0!important;top:0!important;width:44px!important;height:50px!important;transform-origin:5px 3px!important;will-change:transform!important}
+/* Passive mode: the run is only thinking/reading, so no page element is being pointed at. The
+   compact status pill stays (it carries pause/hide), but the large arrow and the viewport glow
+   would claim a target that does not exist. */
+:host([data-mode="passive"]) .wa-agent-operation-pointer__icon{opacity:0!important;visibility:hidden!important;transition:opacity 160ms ease,visibility 0s linear 160ms!important}
+:host([data-mode="passive"]) .wa-agent-operation-pointer__ring{opacity:0!important;visibility:hidden!important}
+:host([data-mode="passive"]) .wa-agent-operation-pointer__ambient{opacity:0!important}
+:host([data-mode="passive"]) .wa-agent-operation-pointer__highlight{display:none!important}
 :host(.is-hud-overlap) .wa-agent-operation-pointer__icon{opacity:0!important;visibility:hidden!important;transition:opacity 300ms ease,visibility 0s linear 300ms!important}
 :host(.is-hud-overlap) .wa-agent-operation-pointer__ring{opacity:0!important;transition:opacity 300ms ease!important}
 :host(:not(.is-hud-overlap)) .wa-agent-operation-pointer__icon{transition:opacity 300ms ease,transform 220ms cubic-bezier(.16,1,.3,1),visibility 0s!important}
@@ -694,6 +706,29 @@ export function createAgentOperationPointer(
     );
     root.style.setProperty("visibility", "visible", "important");
   };
+  /**
+   * `passive` while the run only thinks/reads; `interactive` once something is actually being
+   * pointed at on the page. CSS hides the big arrow and edge glow in passive mode, keeping the
+   * compact status pill. Callers that leave interactive mode clear the highlight themselves.
+   */
+  let pointerMode: "passive" | "interactive" = "passive";
+  root.dataset.mode = pointerMode;
+  const setPointerMode = (mode: "passive" | "interactive") => {
+    if (pointerMode === mode) return;
+    pointerMode = mode;
+    root.dataset.mode = mode;
+    // Leaving interactive means no live target remains; drop the stale highlight with it.
+    if (mode === "passive") {
+      if (highlightTimer !== undefined) clearTimeout(highlightTimer);
+      if (highlightRemoveTimer !== undefined) clearTimeout(highlightRemoveTimer);
+      highlightTimer = undefined;
+      highlightRemoveTimer = undefined;
+      highlight.classList.remove("is-active", "is-fading");
+      highlight.replaceChildren();
+    }
+  };
+  /** Page-pointing activity only exists while a page tool is being executed. */
+  const ACTIVE_TARGET_PHASES = new Set(["tool"]);
   const renderActivity = () => {
     root.dataset.runId = activity.runId ?? "";
     root.dataset.surface = activity.surface ?? "";
@@ -849,6 +884,7 @@ export function createAgentOperationPointer(
     root.classList.remove("is-visible", "is-clicking");
     root.style.setProperty("opacity", "0", "important");
     root.style.setProperty("visibility", "hidden", "important");
+    setPointerMode("passive");
   };
   const initialize = () => {
     if (disposed || !enabled) return false;
@@ -901,7 +937,8 @@ export function createAgentOperationPointer(
     // instead of flashing it for a few seconds. A run that just ended still shows its
     // final state briefly, then leaves.
     if (!activity.active) {
-      if (root.classList.contains("is-visible")) hideTimer = setTimeout(hideNow, 4_000);
+      if (root.classList.contains("is-visible"))
+        hideTimer = setTimeout(hideNow, TERMINAL_HIDE_DELAY_MS);
       else hideNow();
     }
     if (action !== undefined) root.dataset.action = action;
@@ -931,6 +968,7 @@ export function createAgentOperationPointer(
         rect.height > 0,
     );
     if (visibleRects.length === 0) return false;
+    setPointerMode("interactive");
     removeHighlight(true);
     highlight.dataset.action = action;
     for (const rect of visibleRects) {
@@ -989,6 +1027,7 @@ export function createAgentOperationPointer(
       return false;
     }
     relocating = false;
+    setPointerMode("interactive");
     const moved = moveTo(
       point?.x ?? rect.left + rect.width / 2,
       point?.y ?? rect.top + rect.height / 2,
@@ -1007,19 +1046,23 @@ export function createAgentOperationPointer(
       if (disposed || temporaryClosed) return;
       renderActivity();
       if (!enabled) return;
+      // A run that is only thinking, streaming or reading has nothing on the page to point at;
+      // drop back to the compact pill until a tool actually targets something.
+      if (!ACTIVE_TARGET_PHASES.has(activity.phase)) setPointerMode("passive");
       // Only stay on the page while the Agent is working; once the run ends
       // (idle/completed/failed) show the final state briefly, then get out of the way.
       if (activity.active) {
         clearTimer(hideTimer);
         hideTimer = undefined;
         reveal();
-      } else if (root.classList.contains("is-visible")) {
-        clearTimer(hideTimer);
-        // R8 #6: a pointer sitting on the mini HUD is in the way the moment the run ends;
-        // fade it out quickly instead of lingering for the usual idle window.
-        const overHud = root.classList.contains("is-hud-overlap");
-        hideTimer = setTimeout(hideNow, overHud ? 300 : 4_000);
+        return;
       }
+      if (!root.classList.contains("is-visible")) return;
+      clearTimer(hideTimer);
+      // R8 #6: a pointer sitting on the mini HUD is in the way the moment the run ends;
+      // fade it out quickly instead of lingering for the usual idle window.
+      const overHud = root.classList.contains("is-hud-overlap");
+      hideTimer = setTimeout(hideNow, overHud ? 300 : TERMINAL_HIDE_DELAY_MS);
     },
     cancelTemporaryClose,
     setEnabled(value) {
@@ -1045,6 +1088,7 @@ export function createAgentOperationPointer(
     },
     setAction(action) {
       if (disposed || !enabled || temporaryClosed) return;
+      setPointerMode("interactive");
       root.dataset.action = action;
       removeHighlight(true);
       if (activity.active) reveal();

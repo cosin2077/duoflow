@@ -3798,6 +3798,63 @@ export function PageAgentApp({
         });
         setSelection(undefined);
       };
+      // Existing anchors are handled first: reopening one never needs a live anchor source.
+      const selectionAnchor = current.anchor;
+      const selectionRange = current.range;
+      const startFresh =
+        browserAgentSource && selectionAnchor && selectionRange
+          ? () => {
+              const operationMarker = beginSelectionOperationMarker(selectionRange, "conversation");
+              setSelection(undefined);
+              void (async () => {
+                let draft: AgentSessionSnapshot | undefined;
+                try {
+                  draft = await browserAgentSource.create();
+                  if (window.location.href !== pageUrl) {
+                    await browserAgentSource.delete(draft.run.id).catch(() => undefined);
+                    return;
+                  }
+                  const anchor = await source.createResearchAnchor({
+                    kind: "agent",
+                    pageUrl,
+                    anchor: selectionAnchor,
+                    conversationId: draft.conversation.id,
+                  });
+                  if (window.location.href !== pageUrl) {
+                    await source
+                      .deleteResearchAnchor(anchor.id, anchor.pageKey)
+                      .catch(() => undefined);
+                    await browserAgentSource.delete(draft.run.id).catch(() => undefined);
+                    return;
+                  }
+                  upsertSnapshot(draft);
+                  setResearchAnchors((records) => [...records, anchor]);
+                  setSiteResearchAnchors((records) => [...records, anchor]);
+                  if (!isCurrent()) return;
+                  setInlineAgent(
+                    inlineStateFromSnapshot(
+                      {
+                        mode: "question",
+                        selectedText: current.text,
+                        position: current.position,
+                        conversationId: draft.conversation.id,
+                        anchor: selectionAnchor,
+                        range: selectionRange,
+                        researchAnchorId: anchor.id,
+                      },
+                      draft,
+                    ),
+                  );
+                } catch (error: unknown) {
+                  if (draft) await browserAgentSource.delete(draft.run.id).catch(() => undefined);
+                  if (isCurrent())
+                    pushPageToast("error", visibleError(error, "无法创建 Inline 对话锚点，请重试"));
+                } finally {
+                  operationMarker?.clear();
+                }
+              })();
+            }
+          : undefined;
       if (existingAnchor) {
         void (async () => {
           let anchoredSession = conversations.find(
@@ -3816,15 +3873,35 @@ export function PageAgentApp({
                 ({ conversation }) => conversation.id === existingAnchor.conversationId,
               );
             } catch {
-              // Report the missing canonical session below; do not create a duplicate anchor.
+              // Fall through to the stale-anchor cleanup below.
             }
           }
           if (!isCurrent()) return;
-          setSelection(undefined);
           if (!anchoredSession) {
-            pushPageToast("error", "未找到这段 Inline 对话，请从摘录中检查其会话状态");
+            // The anchor outlived its Inline conversation (deleted elsewhere, archive restored…).
+            // Refusing here used to block the same text forever; drop the stale record instead
+            // and start a fresh conversation on this selection.
+            try {
+              await source.deleteResearchAnchor(existingAnchor.id, existingAnchor.pageKey);
+            } catch (error: unknown) {
+              if (isCurrent())
+                pushPageToast("error", visibleError(error, "无法清理失效的 Inline 摘录，请重试"));
+              return;
+            }
+            if (!isCurrent()) return;
+            setResearchAnchors((records) =>
+              records.filter((record) => record.id !== existingAnchor.id),
+            );
+            setSiteResearchAnchors((records) =>
+              records.filter((record) => record.id !== existingAnchor.id),
+            );
+            pushPageToast("info", "已清理失效的 Inline 摘录，正在创建新对话");
+            // The stale-path selection came from the same guarded input, so a starter exists.
+            if (startFresh) startFresh();
+            else fallback();
             return;
           }
+          setSelection(undefined);
           setInlineAgent(
             inlineStateFromSnapshot(
               {
@@ -3841,59 +3918,9 @@ export function PageAgentApp({
         })();
         return;
       }
-      if (!browserAgentSource || !current.anchor || !current.range) {
-        fallback();
-        return;
-      }
-      const selectionAnchor = current.anchor;
-      const selectionRange = current.range;
-      const operationMarker = beginSelectionOperationMarker(selectionRange, "conversation");
-      setSelection(undefined);
-      void (async () => {
-        let draft: AgentSessionSnapshot | undefined;
-        try {
-          draft = await browserAgentSource.create();
-          if (window.location.href !== pageUrl) {
-            await browserAgentSource.delete(draft.run.id).catch(() => undefined);
-            return;
-          }
-          const anchor = await source.createResearchAnchor({
-            kind: "agent",
-            pageUrl,
-            anchor: selectionAnchor,
-            conversationId: draft.conversation.id,
-          });
-          if (window.location.href !== pageUrl) {
-            await source.deleteResearchAnchor(anchor.id, anchor.pageKey).catch(() => undefined);
-            await browserAgentSource.delete(draft.run.id).catch(() => undefined);
-            return;
-          }
-          upsertSnapshot(draft);
-          setResearchAnchors((records) => [...records, anchor]);
-          setSiteResearchAnchors((records) => [...records, anchor]);
-          if (!isCurrent()) return;
-          setInlineAgent(
-            inlineStateFromSnapshot(
-              {
-                mode: "question",
-                selectedText: current.text,
-                position: current.position,
-                conversationId: draft.conversation.id,
-                anchor: selectionAnchor,
-                range: selectionRange,
-                researchAnchorId: anchor.id,
-              },
-              draft,
-            ),
-          );
-        } catch (error: unknown) {
-          if (draft) await browserAgentSource.delete(draft.run.id).catch(() => undefined);
-          if (isCurrent())
-            pushPageToast("error", visibleError(error, "无法创建 Inline 对话锚点，请重试"));
-        } finally {
-          operationMarker?.clear();
-        }
-      })();
+      // No anchor yet: start a real Inline conversation if the page/tooling allow it.
+      if (startFresh) startFresh();
+      else fallback();
     },
     [
       browserAgentSource,
@@ -4144,6 +4171,11 @@ export function PageAgentApp({
 
   useEffect(() => {
     const onResearchMarkClick = (event: MouseEvent) => {
+      // Dragging a new selection across an existing highlight ends with a click whose target is
+      // one of its <mark> elements. Treating that as "open the saved anchor" would swallow the
+      // selection the user just made, so only a plain click (no text selected) opens it.
+      const selection = document.getSelection();
+      if (selection && selection.rangeCount > 0 && !selection.isCollapsed) return;
       const target =
         event.target instanceof Element
           ? event.target.closest<HTMLElement>("mark[data-web-assist-research]")

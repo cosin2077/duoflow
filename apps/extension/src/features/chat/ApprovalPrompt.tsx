@@ -55,6 +55,16 @@ function siteHost(formAction: string | undefined): string | undefined {
   }
 }
 
+/**
+ * Root-path destinations already read as the site itself ("提交查询到 127.0.0.1:4173"), so
+ * appending "站点 127.0.0.1:4173" repeated the host with no separating space. A deeper path
+ * ("提交表单到 httpbin.org/post") still leaves the site worth naming on its own.
+ */
+function siteNamedInAction(action: string, formAction: string | undefined): boolean {
+  const host = siteHost(formAction);
+  return host !== undefined && action.trim().endsWith(host);
+}
+
 function preventAccidentalApprovalKey(event: ReactKeyboardEvent<HTMLButtonElement>): void {
   const native = event.nativeEvent;
   if (
@@ -113,6 +123,17 @@ export function ApprovalPrompt({
     };
   }, [call.name, conversationIdsKey, requestedIdsKey]);
 
+  const commitContext =
+    call.approvalContext?.kind === "page_commit" ? call.approvalContext : undefined;
+  const commitHost = siteHost(commitContext?.formAction);
+  // Only name the site separately when the action sentence has not already named it.
+  const commitSite =
+    commitContext &&
+    commitHost &&
+    !siteNamedInAction(commitContext.action, commitContext.formAction)
+      ? commitHost
+      : undefined;
+
   return (
     <section
       className={`wa-approval-prompt${compact ? " is-compact" : ""}${allowConversation && isConversationManager(call.name) ? " wa-approval-conversation" : ""}`}
@@ -147,12 +168,7 @@ export function ApprovalPrompt({
             {!compact ? (
               <p className="wa-approval-target">
                 <code>{call.approvalContext.action}</code>
-                {siteHost(call.approvalContext.formAction) ? (
-                  <span className="wa-approval-site">
-                    {compact ? "· " : "站点 "}
-                    {siteHost(call.approvalContext.formAction)}
-                  </span>
-                ) : null}
+                {commitSite ? <span className="wa-approval-site">站点 {commitSite}</span> : null}
               </p>
             ) : null}
             <details className="wa-approval-technical">

@@ -88,3 +88,44 @@ it("supports smooth height transition with hidden and collapsed state (WA-065)",
   expect(body).not.toBeNull();
   expect(body).toHaveAttribute("hidden");
 });
+
+it("summarizes a failed tool with its error sentence instead of the raw JSON envelope", () => {
+  const call: CanonicalToolCall = {
+    id: "call-invalid",
+    name: "click_element",
+    arguments: { idx: 4 },
+    status: "failed",
+  };
+  const { container } = render(
+    <Trace
+      compact
+      toolCalls={[call]}
+      toolResults={[
+        {
+          id: "result-invalid",
+          conversationId: "conversation-1",
+          runId: "run-1",
+          role: "tool",
+          kind: "tool",
+          status: "error",
+          content: "",
+          createdAt: 1,
+          toolResult: {
+            toolCallId: call.id,
+            status: "failed",
+            outputTrust: "untrusted",
+            result: JSON.stringify({
+              ok: false,
+              code: "invalid_arguments",
+              error: "元素编号已过期，请重新获取页面快照",
+            }),
+          },
+        } as never,
+      ]}
+    />,
+  );
+  const summary = container.querySelector(".wa-trace-inline-head");
+  expect(summary?.textContent).toContain("元素编号已过期，请重新获取页面快照");
+  expect(summary?.textContent).not.toContain("{");
+  expect(summary?.textContent).not.toContain("invalid_arguments");
+});

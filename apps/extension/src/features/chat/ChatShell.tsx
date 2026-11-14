@@ -551,10 +551,28 @@ export function ChatShell({
     active.includes(status) ||
     stopping ||
     (activity !== undefined && !["idle", "completed", "failed"].includes(activity.phase));
+  /**
+   * The composer clears the draft as soon as a send is accepted, while the run itself may still
+   * be `created`/`paused` for a tick. Without this the send button vanishes with nothing in its
+   * place; the running controls take over immediately instead.
+   */
+  const [startingRun, setStartingRun] = useState(false);
+  useEffect(() => {
+    if (!startingRun) return;
+    if (active.includes(status) || stopping) {
+      setStartingRun(false);
+      return;
+    }
+    const timer = window.setTimeout(() => setStartingRun(false), 20_000);
+    return () => window.clearTimeout(timer);
+  }, [startingRun, status, stopping]);
+  const starting = startingRun && !active.includes(status) && !stopping;
   const handleSend = async (draft: import("@web-assist/contracts").ConversationDraft) => {
     if (editorDisabled) return false;
+    setStartingRun(true);
     const accepted = await onSend(draft);
-    if (accepted !== false) setFollowRequest((current) => current + 1);
+    if (accepted === false) setStartingRun(false);
+    else setFollowRequest((current) => current + 1);
     return accepted;
   };
   const lastMessage = messages.at(-1);
@@ -1238,6 +1256,7 @@ export function ChatShell({
                   permission={permission}
                   running={active.includes(status)}
                   stopping={stopping}
+                  starting={starting}
                   activityPhase={activity?.phase}
                   conversationId={conversationId}
                   draft={draftView.draft}

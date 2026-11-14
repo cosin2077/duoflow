@@ -252,3 +252,35 @@ describe("touch message actions and hit targets (WA-066)", () => {
     );
   });
 });
+
+describe("in-page reading column contract (R7 P1)", () => {
+  it("keeps the adaptive reading width clamp instead of a fixed 800px column", () => {
+    expect(tokens).toMatch(
+      /--wa-reading-width:\s*clamp\(560px,\s*calc\(56cqi \+ 192px\),\s*880px\)/u,
+    );
+  });
+
+  it("insets the in-page columns by 32px, and by 24px below 400px", () => {
+    expect(tokens).toMatch(
+      /\.wa-chat-shell:not\(\.is-sidepanel\) \.wa-chat-composer-slot[\s\S]*?width:\s*min\(calc\(100% - 32px\),\s*var\(--wa-reading-width\)\)/u,
+    );
+    const narrow = tokens.match(/@container\s*\(max-width:\s*399px\)\s*\{([\s\S]*?)\n\}/u)?.[1];
+    expect(narrow).toBeDefined();
+    expect(narrow).toMatch(/width:\s*calc\(100% - 24px\)/u);
+  });
+});
+
+describe("mini HUD surface and tooltip direction", () => {
+  it("gives the answer area an opaque surface so the page cannot bleed through", () => {
+    const rule = tokens.match(/\.wa-root \[data-mini-hud\] \.mini-answer\s*\{([^}]*)\}/u)?.[1];
+    expect(rule).toBeDefined();
+    expect(rule).toMatch(/background:\s*var\(--wa-paper-raised\)/u);
+  });
+
+  it("opens mini HUD tooltips upward at the viewport bottom edge", () => {
+    const rule = tokens.match(/\[data-mini-hud\][^{]*\[data-tip\]::after\s*\{([^}]*)\}/u)?.[1];
+    expect(rule).toBeDefined();
+    expect(rule).toMatch(/top:\s*auto/u);
+    expect(rule).toMatch(/bottom:\s*calc\(100% \+ 4px\)/u);
+  });
+});
