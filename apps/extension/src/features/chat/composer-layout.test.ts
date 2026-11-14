@@ -343,7 +343,13 @@ describe("in-page reading column alignment (source CSS, real Chromium)", () => {
     await browser?.close();
   });
 
-  for (const width of [420, 1200]) {
+  // Reading width follows `--wa-reading-width: clamp(560px, calc(56cqi + 192px), 880px)`
+  // against the shell's content box (1px border each side in this fixture), inset by the 32px
+  // gutter. Mirrors the panel contract in e2e/r7-page-modes.spec.ts.
+  for (const [width, expected] of [
+    [420, 386],
+    [1200, 863],
+  ] as const) {
     it(`aligns the welcome content and composer at ${width}px`, async () => {
       if (!browser) throw new Error("chromium did not start");
       const page = await browser.newPage({ viewport: { width, height: 760 } });
@@ -370,7 +376,7 @@ describe("in-page reading column alignment (source CSS, real Chromium)", () => {
           };
         });
         expect(boxes.welcome).toEqual(boxes.composer);
-        expect(boxes.composer.width).toBe(width === 420 ? 370 : 800);
+        expect(boxes.composer.width).toBe(expected);
       } finally {
         await page.close();
       }

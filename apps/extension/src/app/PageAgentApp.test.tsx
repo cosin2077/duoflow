@@ -2569,6 +2569,56 @@ describe("PageAgentApp agent workflow", () => {
     document.getSelection()?.removeAllRanges();
   });
 
+  it("drops an anchor whose Inline conversation is gone and starts a fresh one", async () => {
+    document.body.replaceChildren();
+    const article = document.createElement("p");
+    article.textContent = "没有会话的残留摘录";
+    document.body.append(article);
+    const stale = ResearchAnchorRecordSchema.parse({
+      id: createId("research"),
+      kind: "agent",
+      pageKey: location.href,
+      anchor: { exact: "没有会话的残留摘录", prefix: "", suffix: "", start: 0, end: 9 },
+      conversationId: createId("conversation"),
+      createdAt: 1,
+      updatedAt: 1,
+    });
+    const draft = session("created", []);
+    const agents = agentSource({
+      create: vi.fn(async () => draft),
+      list: vi.fn(async () => []),
+    });
+    const research = researchSource({
+      listResearchAnchors: vi.fn(async () => [stale]),
+      listLibrary: vi.fn(async () => ({ annotations: [], researchAnchors: [stale] })),
+    });
+    const user = userEvent.setup();
+    render(<PageAgentApp agentSource={agents} researchSource={research} />);
+
+    await waitFor(() =>
+      expect(document.querySelector("mark[data-web-assist-research]")).not.toBeNull(),
+    );
+    const mark = document.querySelector<HTMLElement>("mark[data-web-assist-research]");
+    const text = mark?.firstChild;
+    if (!(mark instanceof HTMLElement) || !(text instanceof Text)) {
+      throw new Error("anchor marker text is missing");
+    }
+    const range = document.createRange();
+    range.selectNodeContents(text);
+    document.getSelection()?.removeAllRanges();
+    document.getSelection()?.addRange(range);
+    fireEvent.pointerUp(document);
+    await user.click(await screen.findByRole("button", { name: "问 Agent" }));
+
+    await waitFor(() =>
+      expect(research.deleteResearchAnchor).toHaveBeenCalledWith(stale.id, location.href),
+    );
+    await waitFor(() => expect(agents.create).toHaveBeenCalled());
+    expect(await screen.findByRole("dialog", { name: "Inline Agent" })).toBeInTheDocument();
+    article.remove();
+    document.getSelection()?.removeAllRanges();
+  });
+
   it("persists an Inline anchor and draft before the first question is sent", async () => {
     document.body.replaceChildren();
     const article = document.createElement("p");

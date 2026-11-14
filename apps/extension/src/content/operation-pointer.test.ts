@@ -619,13 +619,54 @@ describe("Agent operation pointer", () => {
         canPause: false,
       });
       expect(pointer.root.classList.contains("is-visible")).toBe(true);
-      vi.advanceTimersByTime(3_999);
+      vi.advanceTimersByTime(2_999);
       expect(pointer.root.classList.contains("is-visible")).toBe(true);
       vi.advanceTimersByTime(1);
       expect(pointer.root.classList.contains("is-visible")).toBe(false);
     } finally {
       pointer.dispose();
       vi.useRealTimers();
+    }
+  });
+
+  it("keeps the compact pill but hides the cursor arrow and glow for passive phases", () => {
+    const pointer = createAgentOperationPointer({ document, window, reducedMotion: true });
+    try {
+      expect(pointer.root.dataset.mode).toBe("passive");
+      pointer.setAgentActivity({
+        phase: "streaming",
+        label: "Agent · 模型处理中",
+        active: true,
+        canPause: true,
+      });
+      expect(pointer.root.dataset.mode).toBe("passive");
+      // Following a concrete element is what promotes the pointer back to interactive.
+      document.body.innerHTML = '<button id="target">Target</button>';
+      const target = document.querySelector("#target");
+      if (!target) throw new Error("target missing");
+      Object.defineProperty(target, "getBoundingClientRect", {
+        configurable: true,
+        value: () => ({ left: 40, top: 60, width: 120, height: 32, right: 160, bottom: 92 }),
+      });
+      Object.defineProperty(target, "getClientRects", {
+        configurable: true,
+        value: () => [{ left: 40, top: 60, width: 120, height: 32, right: 160, bottom: 92 }],
+      });
+      expect(pointer.showForElement(target, "点击")).toBe(true);
+      expect(pointer.root.dataset.mode).toBe("interactive");
+      pointer.setAgentActivity({
+        phase: "streaming",
+        label: "Agent · 模型处理中",
+        active: true,
+        canPause: true,
+      });
+      expect(pointer.root.dataset.mode).toBe("passive");
+      expect(
+        pointer.root.shadowRoot?.querySelectorAll(".wa-agent-operation-pointer__highlight-rect"),
+      ).toHaveLength(0);
+    } finally {
+      pointer.dispose();
+      document.body.innerHTML = "";
     }
   });
 
