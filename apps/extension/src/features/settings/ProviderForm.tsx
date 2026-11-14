@@ -1314,9 +1314,7 @@ export function ProviderForm({
                   {...register("customHeaders")}
                 />
                 {siteToggle("customHeaders", "LLM 自定义 Headers")}
-                {customHeadersError ? (
-                  <small role="alert">{customHeadersError}</small>
-                ) : null}
+                {customHeadersError ? <small role="alert">{customHeadersError}</small> : null}
                 <small>
                   JSON 对象，最多 32 项；可覆盖默认的
                   x-session-id（空字符串关闭）。不允许鉴权与浏览器管理字段。仅保存在本地。

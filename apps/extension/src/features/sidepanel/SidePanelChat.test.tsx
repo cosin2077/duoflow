@@ -1868,7 +1868,9 @@ describe("SidePanelChat on extension pages", () => {
         />,
       );
 
-      expect(await screen.findByText("Web Assist 设置", { selector: ".wa-target-label" })).toBeVisible();
+      expect(
+        await screen.findByText("Web Assist 设置", { selector: ".wa-target-label" }),
+      ).toBeVisible();
       expect(screen.queryByText(extensionId)).toBeNull();
       // No red banner: the page could never register an executor in the first place.
       expect(screen.queryByText("读不到这个标签页的会话")).toBeNull();

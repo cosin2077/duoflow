@@ -41,10 +41,7 @@ export async function blockingRunCount(
   database: WebAssistDatabase,
   now = Date.now(),
 ): Promise<number> {
-  const nonTerminal = await database.runs
-    .where("status")
-    .noneOf(TERMINAL_RUN_STATUSES)
-    .toArray();
+  const nonTerminal = await database.runs.where("status").noneOf(TERMINAL_RUN_STATUSES).toArray();
   if (nonTerminal.length === 0) return 0;
   const conversationIds = [...new Set(nonTerminal.map((run) => run.conversationId))];
   const leases = await database.conversationLeases.bulkGet(conversationIds);

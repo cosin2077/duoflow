@@ -671,9 +671,7 @@ describe("DataSettingsView error surfacing", () => {
     );
     await user.click(screen.getByRole("button", { name: "导入备份" }));
 
-    expect(await screen.findByRole("alert")).toHaveTextContent(
-      "无法解密备份：请核对备份密码",
-    );
+    expect(await screen.findByRole("alert")).toHaveTextContent("无法解密备份：请核对备份密码");
     expect(screen.queryByText("数据操作失败")).toBeNull();
   });
 

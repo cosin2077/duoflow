@@ -1,5 +1,13 @@
 # Chrome 原生增强
 
+## 运行时协议、数据导入与设置体验优化（Batch 1 & Batch 2，2026-11-14）
+
+- **大结果预览预算与自愈指引**：将 `TOOL_RESULT_PREVIEW_BYTES` 扩至 6 KiB，`TOOL_RESULT_PREVIEW_TOKENS` 扩至 1500 tokens（对齐上游 `f481192`）；文件落盘回执新增 `readHint`，提示模型使用 `file_system read` 分段续读；`file_system read` 支持无 `path` / `fileRef` 时的纯 `nextCursor` 游标连续读取；`run_js` 工具描述明确声明 eval 执行语义，并在语法错误时给出结构化自愈建议；`agent.files.read` UI RPC 的 operationId 参数化，消除多窗口分页冲突；`FileWorkspaceDialog` 剥离临时 `tool_<uuid>-` 前缀展示规范文件名。
+- **便携备份兼容与健壮导入**：修复 v6/v7 便携备份在 Dexie 表事务写入冲突时的 DomainError 错误解包，向用户准确提示具体原因（如密码错误）；导入前活跃任务检查增加会话租约判定，排除无心跳租约的陈旧非终态任务，杜绝陈旧任务假死永久阻塞备份导入。
+- **设置概览导航与边框优化**：Options 概览状态卡片升级为带键盘焦点导航的交互入口，可按无障碍契约（Home/End/Enter）直接跳转对应配置段（模型、本地服务）；修复在 390px 视口下状态卡片堆叠时右侧边框丢失的问题。
+- **本地服务探测与自定义 Headers 校验**：`ServerView` 在连接探测失败时显式输出「Server 连接失败」错误状态与 `.is-error` 红标徽章，并在地址变动时及时重置；`ProviderForm` 对「LLM 自定义 Headers」增加实时 JSON 语法校验与即时错误提示，阻止非对象或语法错误提交；`LifecycleHooksView` 新建用户脚本时增加重名自动消歧（如「未命名脚本 2」）；`SidePanelChat` 在直接浏览扩展内部页面（`chrome-extension://`）时显示「Web Assist 设置」/「扩展页面」友好目标标签，并静默抑制无法注入执行器的红色报错横幅。
+- **操作指针视口限位与全方向避让**：修复窄视口（如 600x500）下浮动面板遮挡部分状态条时，状态条错误判定全页最大化而隐藏暂停按钮的缺陷；新增全方向（左、右、上、下）边缘避让计算，在保留 2147483643 顶层层级的同时，确保关键接管按钮「暂停 Agent 并由我接管」在任何窗口缩放下稳定可见并可信暂停。
+
 ## 页内面板与操作指针收敛（2026-11-14）
 
 - 页内阅读宽度恢复自适应：`--wa-reading-width` 回到 `clamp(560px, calc(56cqi + 192px), 880px)`，页内列表/输入区基础留白回到 32px、400px 以下回到 24px；`composer-layout.test.ts` 的真 Chromium 断言同步到 420→386 / 1200→863。
