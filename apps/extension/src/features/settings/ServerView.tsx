@@ -102,6 +102,9 @@ export function ServerView({
   const [busy, setBusy] = useState<string>();
   const [message, setMessage] = useState<string>();
   const [error, setError] = useState<string>();
+  // Separate from `error`: a failed probe must survive later field edits, while `error` is
+  // cleared on any change so a stale "保存失败" cannot outlive the value it described.
+  const [probeError, setProbeError] = useState<string>();
   const [tokenDraft, setTokenDraft] = useState("");
   const [passwordDraft, setPasswordDraft] = useState("");
   const credentialResetSignalRef = useRef(resetSignal);
@@ -116,10 +119,18 @@ export function ServerView({
   );
   const serviceStatusText = health
     ? `已连接 · ${health.version}${toolDiagnostics.length > 0 ? " · 有工具诊断" : ""}`
-    : server.url
-      ? "未检测"
-      : "未配置";
-  const serviceStatusClass = health ? "is-ready" : server.url ? "is-unchecked" : "is-unconfigured";
+    : probeError
+      ? "连接失败"
+      : server.url
+        ? "未检测"
+        : "未配置";
+  const serviceStatusClass = health
+    ? "is-ready"
+    : probeError
+      ? "is-error"
+      : server.url
+        ? "is-unchecked"
+        : "is-unconfigured";
   useEffect(() => {
     if (remoteControlEnabled) setClientName(remoteClientName);
   }, [remoteClientName, remoteControlEnabled]);
@@ -139,6 +150,7 @@ export function ServerView({
     requestGeneration.current += 1;
     setBusy(undefined);
     setError(undefined);
+    setProbeError(undefined);
     setMessage(undefined);
     setHealth(undefined);
     setToolCount(undefined);
@@ -159,10 +171,15 @@ export function ServerView({
       );
     setBusy(name);
     setError(undefined);
+    setProbeError(undefined);
     setMessage(undefined);
     void operation(isCurrent)
       .catch((cause: unknown) => {
-        if (isCurrent()) setError(connectionErrorMessage(cause));
+        if (!isCurrent()) return;
+        // A probe reports its own failure: the status badge must not fall back to 未检测 once
+        // the user has actually tested the connection and it did not work.
+        if (name === "health") setProbeError(connectionErrorMessage(cause));
+        else setError(connectionErrorMessage(cause));
       })
       .finally(() => {
         if (generation === requestGeneration.current) setBusy(undefined);
@@ -211,10 +228,11 @@ export function ServerView({
             title="测试连接"
             description={
               <span
-                role={error ? "alert" : "status"}
-                title={error ?? (health ? `已连接 · ${health.version}` : "")}
+                role={error || probeError ? "alert" : "status"}
+                title={probeError ?? error ?? (health ? `已连接 · ${health.version}` : "")}
               >
-                {error ??
+                {probeError ??
+                  error ??
                   (health
                     ? `已连接 · ${health.version}${toolCount === undefined ? "" : ` · 可用工具 ${toolCount}`}`
                     : "未检测")}
@@ -502,10 +520,13 @@ export function ServerView({
             <span>{busy === "health" ? "检测中" : "测试"}</span>
           </button>
           <div
-            className={error ? "wa-server-test-status is-error" : "wa-server-test-status"}
+            className={
+              error || probeError ? "wa-server-test-status is-error" : "wa-server-test-status"
+            }
             aria-live="polite"
           >
-            {error ??
+            {probeError ??
+              error ??
               (health
                 ? `已连接 · ${health.version}${toolCount === undefined ? "" : ` · 可用工具 ${toolCount}`}`
                 : "尚未测试")}

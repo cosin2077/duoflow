@@ -162,3 +162,91 @@ describe("ServerView connection lifecycle", () => {
     expect(onArchiveChange).toHaveBeenCalledWith({ backupProvider: "", autoBackup: false });
   });
 });
+
+describe("ServerView probe failure", () => {
+  it("reports a failed probe instead of falling back to 未检测", async () => {
+    const source: ServerSource = {
+      status: vi.fn(async () => {
+        throw new Error("boom");
+      }),
+    };
+    render(
+      <SettingsDesignContext value={false}>
+        <ServerView
+          settings={{
+            url: "https://server.example",
+            authMode: "token",
+            token: "",
+            username: "",
+            password: "",
+          }}
+          source={source}
+          onSave={async () => undefined}
+        />
+      </SettingsDesignContext>,
+    );
+
+    const status = screen.getByRole("status");
+    expect(status).toHaveTextContent("未检测");
+    fireEvent.click(screen.getByRole("button", { name: "检测连接" }));
+    await waitFor(() => expect(status).toHaveTextContent("连接失败"));
+    expect(screen.getByText("Server 连接失败")).toHaveClass("is-error");
+    expect(status).toHaveClass("is-error");
+  });
+
+  it("reports a failed probe in the side panel status row", async () => {
+    const source: ServerSource = {
+      health: vi.fn(async () => {
+        throw new Error("boom");
+      }),
+    };
+    render(
+      <SettingsDesignContext value={true}>
+        <ServerView
+          settings={{
+            url: "https://server.example",
+            authMode: "token",
+            token: "",
+            username: "",
+            password: "",
+          }}
+          source={source}
+          onSave={async () => undefined}
+        />
+      </SettingsDesignContext>,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "检测连接" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Server 连接失败");
+  });
+
+  it("clears a failed probe once the address changes", async () => {
+    const source: ServerSource = {
+      status: vi.fn(async () => {
+        throw new Error("boom");
+      }),
+    };
+    render(
+      <SettingsDesignContext value={false}>
+        <ServerView
+          settings={{
+            url: "https://server.example",
+            authMode: "token",
+            token: "",
+            username: "",
+            password: "",
+          }}
+          source={source}
+          onSave={async () => undefined}
+        />
+      </SettingsDesignContext>,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "检测连接" }));
+    await waitFor(() => expect(screen.getByRole("status")).toHaveTextContent("连接失败"));
+    fireEvent.change(screen.getByLabelText("Server 地址"), {
+      target: { value: "https://other.example" },
+    });
+    await waitFor(() => expect(screen.getByRole("status")).toHaveTextContent("未检测"));
+  });
+});

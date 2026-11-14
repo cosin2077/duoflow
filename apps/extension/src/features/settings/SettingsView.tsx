@@ -778,6 +778,22 @@ export function SettingsView({
       {error}
     </div>
   ) : null;
+  /**
+   * Overview status cards are shortcuts into a category, so they share one handler with the nav
+   * buttons: clearing the search is what un-hides the target sections in the first place.
+   */
+  const navigateToCategory = (category: string) => {
+    setSettingsQuery("");
+    setActiveCategory(category);
+    if (desktopOptionsLayout) {
+      window.scrollTo({ top: 0, behavior: "instant" });
+    } else {
+      const section = settingsFlow.current?.querySelector<HTMLElement>(
+        `[data-settings-category="${category}"]`,
+      );
+      section?.scrollIntoView?.({ block: "start", behavior: "instant" });
+    }
+  };
   const settingsContent = (
     <div className="wa-settings-flow" ref={settingsFlow}>
       <header className="wa-settings-group" data-settings-group="basic">
@@ -785,7 +801,11 @@ export function SettingsView({
         <small>先把模型配好、选好外观，就可以开始使用。</small>
       </header>
       {surface !== "sidepanel" ? (
-        <ConfigurationStatus settings={settings} loaded={settingsLoaded} />
+        <ConfigurationStatus
+          settings={settings}
+          loaded={settingsLoaded}
+          onNavigate={navigateToCategory}
+        />
       ) : null}
       <section
         className="wa-settings-section"
@@ -1234,18 +1254,7 @@ export function SettingsView({
                         key={key}
                         type="button"
                         aria-current={activeCategory === key ? "true" : "false"}
-                        onClick={() => {
-                          setSettingsQuery("");
-                          setActiveCategory(key);
-                          if (desktopOptionsLayout) {
-                            window.scrollTo({ top: 0, behavior: "instant" });
-                          } else {
-                            const section = settingsFlow.current?.querySelector<HTMLElement>(
-                              `[data-settings-category="${key}"]`,
-                            );
-                            section?.scrollIntoView?.({ block: "start", behavior: "instant" });
-                          }
-                        }}
+                        onClick={() => navigateToCategory(key)}
                       >
                         {label}
                       </button>

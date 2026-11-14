@@ -1387,7 +1387,8 @@ input:focus-visible,
 .wa-status-grid {
   display: contents;
 }
-.wa-status-grid > div {
+.wa-status-grid > div,
+.wa-status-grid > button {
   box-sizing: border-box;
   display: flex;
   min-height: 48px;
@@ -1397,7 +1398,24 @@ input:focus-visible,
   padding: var(--wa-sm) var(--wa-md);
   font: 13px / 1.65 var(--wa-font-body);
 }
-.wa-status-grid > div:last-child {
+.wa-status-grid > button {
+  margin: 0;
+  border-top: 0;
+  border-bottom: 0;
+  border-left: 0;
+  color: inherit;
+  background: transparent;
+  text-align: start;
+  cursor: pointer;
+}
+.wa-status-grid > button:hover {
+  background: var(--wa-fill);
+}
+.wa-status-grid > button:focus-visible {
+  outline: var(--wa-focus-ring);
+  outline-offset: -2px;
+}
+.wa-status-grid > :last-child {
   border-right: 0;
 }
 .wa-status-icon {
@@ -1415,13 +1433,17 @@ input:focus-visible,
   height: 17px;
 }
 .wa-status-grid > div.is-ready .wa-status-icon,
-.wa-status-grid > div.is-ready small {
+.wa-status-grid > div.is-ready small,
+.wa-status-grid > button.is-ready .wa-status-icon,
+.wa-status-grid > button.is-ready small {
   color: var(--wa-success-ink);
 }
-.wa-status-grid > div.is-ready .wa-status-icon {
+.wa-status-grid > div.is-ready .wa-status-icon,
+.wa-status-grid > button.is-ready .wa-status-icon {
   background: color-mix(in oklab, var(--wa-success) 10%, var(--wa-paper-raised));
 }
-.wa-status-grid > div > span:not(.wa-status-icon) {
+.wa-status-grid > div > span:not(.wa-status-icon),
+.wa-status-grid > button > span:not(.wa-status-icon) {
   display: flex;
   flex-direction: column;
   min-width: 0;
@@ -3514,6 +3536,14 @@ input:focus-visible,
 .wa-settings-sidepanel .wa-status-grid {
   grid-template-columns: 1fr;
 }
+.wa-settings-sidepanel .wa-status-grid > div,
+.wa-settings-sidepanel .wa-status-grid > button {
+  border-right: 0;
+  border-bottom: 1px solid var(--wa-settings-line);
+}
+.wa-settings-sidepanel .wa-status-grid > :last-child {
+  border-bottom: 0;
+}
 .wa-settings-sidepanel .wa-status-section {
   align-items: stretch;
 }
@@ -3700,6 +3730,16 @@ input:focus-visible,
   }
   .wa-status-grid {
     grid-template-columns: 1fr;
+  }
+  /* Stacked cards are full width, so the three-column right border would draw an
+     edge on only some rows. Separate them with a bottom border instead. */
+  .wa-status-grid > div,
+  .wa-status-grid > button {
+    border-right: 0;
+    border-bottom: 1px solid var(--wa-settings-line);
+  }
+  .wa-status-grid > :last-child {
+    border-bottom: 0;
   }
   /* Keep the mobile capability copy width aligned with the upstream narrow
      settings surface; desktop uses the denser native layout above. */
