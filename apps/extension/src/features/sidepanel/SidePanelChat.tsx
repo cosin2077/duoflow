@@ -60,6 +60,40 @@ function sameTab(a: FollowedTab | undefined, b: FollowedTab | undefined): boolea
   return a?.id === b?.id && a?.url === b?.url;
 }
 
+/**
+ * `chrome-extension://` pages have a 32-char hostname that is the extension ID — showing it as a
+ * site name is noise. The PDF viewer is an extension page too, but it has its own, more useful
+ * explanation, so it keeps the generic path.
+ */
+const PDF_VIEWER_EXTENSION_ID = "mhjfbmdgcfjbbpaeojofohoefgiehjai";
+
+export function isExtensionPageUrl(rawUrl: string | undefined): boolean {
+  if (!rawUrl) return false;
+  try {
+    const url = new URL(rawUrl);
+    return url.protocol === "chrome-extension:" && url.hostname !== PDF_VIEWER_EXTENSION_ID;
+  } catch {
+    return false;
+  }
+}
+
+/** Friendly label for a page the Agent cannot run on; `undefined` means a readable page. */
+export function extensionPageLabel(
+  rawUrl: string | undefined,
+  ownExtensionId: string | undefined,
+): string | undefined {
+  if (!isExtensionPageUrl(rawUrl)) return undefined;
+  try {
+    const { hostname, pathname } = new URL(rawUrl ?? "");
+    if (ownExtensionId !== undefined && hostname === ownExtensionId) {
+      return pathname.endsWith("/options.html") ? "Web Assist 设置" : "Web Assist 扩展页面";
+    }
+  } catch {
+    // Fall through to the generic label; an unparsable extension URL is still an extension page.
+  }
+  return "扩展页面";
+}
+
 function pageLabel(tab: FollowedTab | undefined): string {
   return tab?.title?.trim() || tab?.url || "未命名页面";
 }
@@ -269,6 +303,9 @@ export function SidePanelChat({
     empty?: true;
   }>();
   const hasChrome = typeof chrome !== "undefined";
+  const ownExtensionId = hasChrome ? chrome.runtime?.id : undefined;
+  /** Set when the followed tab is an extension page; the Agent cannot run there. */
+  const extensionPage = extensionPageLabel(tab?.url, ownExtensionId);
   const source = useMemo(
     () => agentSource ?? (hasChrome ? createChromeAgentSource(tab?.id) : undefined),
     [agentSource, hasChrome, tab?.id],
@@ -507,6 +544,14 @@ export function SidePanelChat({
       setLoadingTabId(undefined);
       return;
     }
+    // Extension pages never register a content executor, so every read here would reject and
+    // paint a red "读不到这个标签页的会话" banner for a page the Agent was never able to use.
+    if (extensionPage !== undefined) {
+      sessionRef.current = undefined;
+      setSession(undefined);
+      setLoadingTabId(undefined);
+      return;
+    }
     let active = true;
     const requestedRunId = loadRequest?.tabId === tabId ? loadRequest.runId : undefined;
     const saved = requestedRunId ? undefined : visitedTabs.current.get(tabId)?.session;
@@ -546,7 +591,7 @@ export function SidePanelChat({
     return () => {
       active = false;
     };
-  }, [loadRequest, loadRetry, refreshHistory, source, tab?.id]);
+  }, [extensionPage, loadRequest, loadRetry, refreshHistory, source, tab?.id]);
 
   const retryLoad = useCallback(() => {
     setLoadError(undefined);
@@ -1351,7 +1396,10 @@ export function SidePanelChat({
       .catch((cause: unknown) => setError(errorText(cause, "无法交接草稿")))
       .finally(() => setStartingHandoff(false));
   };
-  const pageUnavailableHint = unavailablePageHint(tab?.url);
+  const pageUnavailableHint =
+    extensionPage !== undefined
+      ? `${extensionPage}不支持页面读取与操作。请打开普通网页后重试；如需处理此页内容，请复制文字，在普通网页的对话中粘贴。`
+      : unavailablePageHint(tab?.url);
   const focusTarget = () => {
     const target = targetRef.current;
     if (!target || typeof chrome === "undefined" || !chrome.tabs?.update) {
@@ -1455,13 +1503,18 @@ export function SidePanelChat({
             }
           >
             <span id={targetDescriptionId} className="wa-sr-only">
-              任务目标：{pageLabel(tab)}
+              任务目标：{extensionPage ?? pageLabel(tab)}
             </span>
             {tab?.url ? (
               <TargetFavicon key={`${tab.id}:${tab.url}:${tab.favIconUrl ?? ""}`} tab={tab} />
             ) : null}
             <span className="wa-target-label">
-              {tab?.url ? (
+              {extensionPage !== undefined ? (
+                <>
+                  <span className="wa-target-context">当前页面 · </span>
+                  {extensionPage}
+                </>
+              ) : tab?.url ? (
                 <>
                   <span className="wa-target-context">当前页面 · </span>
                   {(() => {

@@ -968,7 +968,8 @@ describe("SidePanelChat", () => {
     );
     const input = await screen.findByRole("combobox", { name: "给 Agent 的指令" });
     await user.type(input, "请总结当前扩展设置页面。");
-    expect(await screen.findByTitle(/浏览器内部页不支持/u)).toBeVisible();
+    // Extension pages get a friendly label instead of the 32-char extension ID.
+    expect(await screen.findByTitle(/扩展页面不支持/u)).toBeVisible();
     await user.keyboard("{Enter}");
     expect(input).toHaveValue("请总结当前扩展设置页面。");
     expect(create).not.toHaveBeenCalled();
@@ -1844,5 +1845,53 @@ describe("SidePanelChat edit and regenerate wiring", () => {
       await screen.findByText("重写的回答", { selector: ".wa-message-content" }),
     ).toBeVisible();
     expect(screen.queryByText("第二轮回答")).not.toBeInTheDocument();
+  });
+});
+
+describe("SidePanelChat on extension pages", () => {
+  it("labels its own options page instead of showing the 32-char extension ID", async () => {
+    const extensionId = "cabddeonkaifnggblignemmdbgcddnbb";
+    vi.stubGlobal("chrome", { runtime: { id: extensionId } });
+    try {
+      const current = vi.fn(async () => {
+        throw new Error("sender document is not registered");
+      });
+      render(
+        <SidePanelChat
+          {...props()}
+          agentSource={source({ current })}
+          tabSource={tabs({
+            id: 1,
+            title: "Web Assist 设置",
+            url: `chrome-extension://${extensionId}/options.html`,
+          })}
+        />,
+      );
+
+      expect(await screen.findByText("Web Assist 设置", { selector: ".wa-target-label" })).toBeVisible();
+      expect(screen.queryByText(extensionId)).toBeNull();
+      // No red banner: the page could never register an executor in the first place.
+      expect(screen.queryByText("读不到这个标签页的会话")).toBeNull();
+      expect(current).not.toHaveBeenCalled();
+      // The soft hint still explains why nothing can run here.
+      expect(await screen.findByTitle(/Web Assist 设置不支持/u)).toBeVisible();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("falls back to a generic label for another extension's page", async () => {
+    render(
+      <SidePanelChat
+        {...props()}
+        agentSource={source({})}
+        tabSource={tabs({
+          id: 1,
+          url: "chrome-extension://someotherextensionidhereabcd/panel.html",
+        })}
+      />,
+    );
+    expect(await screen.findByText("扩展页面", { selector: ".wa-target-label" })).toBeVisible();
+    expect(screen.queryByText("someotherextensionidhereabcd")).toBeNull();
   });
 });
