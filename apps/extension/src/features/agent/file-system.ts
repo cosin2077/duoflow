@@ -1125,7 +1125,15 @@ export class FileSystemService {
         result = { file: metadata(await this.versionFor(raw, ctx)) };
         break;
       case "read": {
-        const version = await this.versionFor(raw, ctx);
+        // nextCursor 自含 fileRef/revision：只传 cursor 续读时先从游标解出目标文件，
+        // 否则 versionFor 的"path 与 fileRef 二选一"校验会把纯 cursor 续读误拒。
+        let target: { path?: string; fileRef?: string } = raw;
+        if (raw.cursor !== undefined && raw.path === undefined && raw.fileRef === undefined) {
+          const cursor = decodeCursor(raw.cursor);
+          if (cursor.kind !== "read") throw fsError("cursor_invalid", "FileSystem cursor 无效");
+          target = { fileRef: String(cursor.fileRef || "") };
+        }
+        const version = await this.versionFor(target, ctx);
         const content = await this.textFor(version, ctx);
         if (content === null) result = { file: metadata(version), content: null };
         else {

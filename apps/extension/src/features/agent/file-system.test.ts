@@ -702,6 +702,42 @@ describe("FileSystemService", () => {
     expect(pages.join("")).toBe(content);
   });
 
+  it("accepts a bare nextCursor read continuation without path or fileRef", async () => {
+    const service = create();
+    const context = { workspaceId: "workspace-read-cursor-only" };
+    const content = `${"中".repeat(80)}${"abc🙂".repeat(30)}`;
+    const created = (await service.execute(
+      { action: "write", path: "notes/cursor-only.txt", content },
+      context,
+    )) as { file: { fileRef: string } };
+
+    const pages: string[] = [];
+    let cursor: string | undefined;
+    for (let index = 0; index < 20; index += 1) {
+      // 续读只传 nextCursor：游标自含 fileRef/revision，不再要求同时给 path/fileRef。
+      const page = (await service.execute(
+        {
+          action: "read",
+          ...(cursor === undefined ? { fileRef: created.file.fileRef } : { cursor }),
+          maxOutputTokens: 32,
+          maxBytes: 64,
+        },
+        context,
+      )) as { content: string; complete: boolean; nextCursor: string | null };
+      pages.push(page.content);
+      if (page.complete) break;
+      if (!page.nextCursor) throw new Error("Incomplete read page did not provide a cursor");
+      cursor = page.nextCursor;
+    }
+
+    expect(pages.length).toBeGreaterThan(1);
+    expect(pages.join("")).toBe(content);
+
+    await expect(
+      service.execute({ action: "read", cursor: "not-a-cursor" }, context),
+    ).rejects.toMatchObject({ code: "cursor_invalid" });
+  });
+
   it("按行读取时不把末尾换行计入下一行", async () => {
     const service = create();
     const context = { workspaceId: "workspace-line-range" };

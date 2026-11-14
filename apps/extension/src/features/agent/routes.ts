@@ -702,6 +702,16 @@ export function createAgentMessageHandler(options: AgentMessageHandlerOptions) {
         case "agent.files.read": {
           const input = FilesReadSchema.parse(request.params);
           const { snapshot, filesystem } = await authorizeFilesRun(input.runId);
+          // operationId 会参与 FileSystem 的幂等输入指纹比对。固定为
+          // `ui:file-read:<fileRef>` 时，同一文件读第二段（offset 不同）会命中
+          // "operationId 已用于另一份输入"，文件工作区分页读取直接失败。
+          const readKey = [
+            input.range?.offset ?? 0,
+            input.range?.limit ?? "",
+            input.range?.startLine ?? "",
+            input.range?.endLine ?? "",
+            input.maxChars ?? "",
+          ].join(":");
           return success(
             request,
             await filesystem.execute(
@@ -711,7 +721,7 @@ export function createAgentMessageHandler(options: AgentMessageHandlerOptions) {
                 ...(input.range === undefined ? {} : { range: input.range as FileRange }),
                 ...(input.maxChars === undefined ? {} : { maxChars: input.maxChars }),
               },
-              fileContext(snapshot, `ui:file-read:${input.fileRef}`),
+              fileContext(snapshot, `ui:file-read:${input.fileRef}:${readKey}`),
             ),
           );
         }

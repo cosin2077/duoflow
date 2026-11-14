@@ -1558,6 +1558,7 @@ describe("runAgent", () => {
     const toolMessage = provider.requests[1]?.messages.at(-1);
     const envelope = JSON.parse(String(toolMessage?.content)) as { payload: string };
     const projected = JSON.parse(envelope.payload) as Record<string, unknown>;
+    // 模型投影预览预算 6 KiB / 1500 tokens：2 KiB 落盘预览现在完整保留。
     expect(projected).toMatchObject({
       ok: true,
       resultType: "file",
@@ -1566,8 +1567,8 @@ describe("runAgent", () => {
       path: "outputs/report.txt",
       revision: "revision_1",
       bytes: 4_096,
-      preview: "A".repeat(1_024),
-      previewTruncated: true,
+      preview,
+      previewTruncated: false,
     });
     expect(envelope.payload).not.toContain("full file body");
     expect(envelope.payload).not.toContain("data:image/png");

@@ -754,6 +754,7 @@ describe("bounded ordinary tool results", () => {
       preview: string;
       bytes: number;
       saved: boolean;
+      readHint: string;
     };
 
     expect(receipt).toMatchObject({
@@ -763,8 +764,12 @@ describe("bounded ordinary tool results", () => {
     });
     expect(receipt.fileRef).toBeTruthy();
     expect(receipt.bytes).toBeGreaterThan(12_000);
-    expect(receipt.preview.length).toBeLessThan(2_000);
-    expect(result.observation.length).toBeLessThan(5_000);
+    // 预览预算提到 6 KiB / 1500 tokens：中等落盘结果靠预览即可直接用，不必再读回。
+    expect(receipt.preview.length).toBeGreaterThan(5_000);
+    expect(new TextEncoder().encode(receipt.preview).byteLength).toBeLessThanOrEqual(6 * 1024);
+    expect(receipt.readHint).toContain("file_system read");
+    expect(receipt.readHint).toContain("nextCursor");
+    expect(result.observation.length).toBeLessThan(10_000);
     expect(budget.consumed).toBeGreaterThan(0);
     expect(budget.remaining).toBeLessThan(8_000);
 

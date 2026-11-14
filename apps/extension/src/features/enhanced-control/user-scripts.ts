@@ -48,6 +48,26 @@ function runPrefix(runId: RunId): string {
 const RUN_SCRIPT_PREFIX = "web-assist-run_";
 const MAX_SCRIPT_RESULT_CHARS = 200_000;
 const ABORT_CONFIRMATION_TIMEOUT_MS = 2_000;
+// eval 语义高频误用（顶层 return/await）直接给出改法，避免模型盲试重试。
+const EVAL_SEMANTICS_HINT =
+  "（code 按浏览器 console 语义执行：不支持顶层 return/await，用最后一个表达式作为返回值，或用 IIFE 包装，如 (async()=>{...})()）";
+const EVAL_SEMANTICS_PATTERN = /illegal return statement|await is only valid/iu;
+
+function evalSemanticsHint(message: string): string {
+  return EVAL_SEMANTICS_PATTERN.test(message) ? EVAL_SEMANTICS_HINT : "";
+}
+
+/** 浏览器在注入阶段抛出 SyntaxError 时也走同一条自愈提示路径。 */
+function thrownExecutionFailure(error: unknown): unknown {
+  if (!(error instanceof Error)) return error;
+  if (error.name === "AbortError" || "code" in error) return error;
+  const hint = evalSemanticsHint(error.message);
+  if (!hint) return error;
+  return domainError("INTERNAL", `User script execution failed: ${error.message}${hint}`, false, {
+    error: error.message,
+    evalSemanticsHint: EVAL_SEMANTICS_HINT,
+  });
+}
 
 function uncertainPageScriptCancellation(): ReturnType<typeof domainError> {
   return domainError(
@@ -158,6 +178,11 @@ export class UserScriptExecutor {
         world: request.world,
         ...(request.worldId === undefined ? {} : { worldId: request.worldId }),
       });
+      // 注入阶段的 SyntaxError（顶层 return/await）也要带上自愈提示，而不是原样抛给模型。
+      const settle = <T>(promise: Promise<T>): Promise<T> =>
+        promise.catch((error: unknown) => {
+          throw thrownExecutionFailure(error);
+        });
       let results: UserScriptInjectionResult[];
       if (context.signal !== undefined && request.abortCode !== undefined) {
         let abortConfirmation: Promise<ReturnType<typeof domainError> | undefined> | undefined;
@@ -207,20 +232,27 @@ export class UserScriptExecutor {
           }
         })();
         try {
-          results = await Promise.race([guardedExecution, cancelled]);
+          results = await settle(Promise.race([guardedExecution, cancelled]));
         } finally {
           removeAbortListener();
         }
       } else {
-        results = await execution;
+        results = await settle(execution);
       }
       context.signal?.throwIfAborted();
       const failure = results.find((result) => result.error !== undefined);
       if (failure?.error !== undefined) {
-        throw domainError("INTERNAL", "User script execution failed", false, {
-          error: failure.error,
-          frameId: failure.frameId,
-        });
+        const raw = typeof failure.error === "string" ? failure.error : String(failure.error);
+        throw domainError(
+          "INTERNAL",
+          `User script execution failed: ${raw}${evalSemanticsHint(raw)}`,
+          false,
+          {
+            error: raw,
+            frameId: failure.frameId,
+            ...(evalSemanticsHint(raw) ? { evalSemanticsHint: EVAL_SEMANTICS_HINT } : {}),
+          },
+        );
       }
       if (brokerResult !== undefined) {
         const result = await brokerResult;

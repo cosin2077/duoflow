@@ -493,6 +493,42 @@ describe("UserScriptExecutor", () => {
     expect(userScripts.resetWorldConfiguration).toHaveBeenCalledWith("wa-custom-fixture");
   });
 
+  it("appends the eval-semantics hint when injected code fails with a top-level return/await syntax error", async () => {
+    const userScripts = api();
+    const failing = (error: string) => [
+      { documentId: "doc_1", frameId: 0, error, result: undefined },
+    ];
+    userScripts.execute = vi.fn(async () => failing("SyntaxError: Illegal return statement"));
+    const executor = new UserScriptExecutor(userScripts, async () => ({
+      enabled: true,
+      acknowledgedAt: 10,
+    }));
+
+    await expect(
+      executor.execute({ world: "USER_SCRIPT", code: "return document.title" }, context),
+    ).rejects.toMatchObject({
+      code: "INTERNAL",
+      message: expect.stringContaining("不支持顶层 return/await"),
+      details: { error: "SyntaxError: Illegal return statement" },
+    });
+
+    userScripts.execute = vi.fn(async () =>
+      failing("SyntaxError: await is only valid in async functions"),
+    );
+    await expect(
+      executor.execute({ world: "USER_SCRIPT", code: "await fetch('/')" }, context),
+    ).rejects.toMatchObject({ message: expect.stringContaining("IIFE") });
+
+    userScripts.execute = vi.fn(async () => failing("TypeError: cannot read properties of null"));
+    const unrelated = await executor
+      .execute({ world: "USER_SCRIPT", code: "null.x" }, context)
+      .then(
+        () => undefined,
+        (error: unknown) => error as { message?: string },
+      );
+    expect(unrelated?.message).not.toContain("不支持顶层 return/await");
+  });
+
   it("rejects MAIN world execution without a verified run-scoped grant", async () => {
     const executor = new UserScriptExecutor(api(), async () => ({
       enabled: true,

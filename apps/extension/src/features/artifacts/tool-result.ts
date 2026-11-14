@@ -14,8 +14,10 @@ const MAX_IMAGE_BYTES = 15 * 1024 * 1024;
 const MAX_OBSERVATION_CHARS = 200_000;
 const TOOL_RESULT_EXTERNALIZE_BYTES = 8 * 1024;
 const TOOL_RESULT_EXTERNALIZE_TOKENS = 2_000;
-const TOOL_RESULT_PREVIEW_BYTES = 1_024;
-const TOOL_RESULT_PREVIEW_TOKENS = 256;
+// 预览预算接近内联预算（2000 tokens）：中等长度的落盘结果靠预览即可直接使用，
+// 避免为 4~6KB 的内容再花 2-3 轮 file_system read 读回。
+const TOOL_RESULT_PREVIEW_BYTES = 6 * 1024;
+const TOOL_RESULT_PREVIEW_TOKENS = 1_500;
 const RESULT_SEMANTIC_KEYS = [
   "ok",
   "error",
@@ -231,7 +233,13 @@ function fileProjection(
     capture: resultCapture(source),
     ...(saved === undefined
       ? { saved: false, toolReturned: true, retryRecommended: false }
-      : { saved: true, fileRef: saved.fileRef, revision: saved.revision }),
+      : {
+          saved: true,
+          fileRef: saved.fileRef,
+          revision: saved.revision,
+          readHint:
+            '完整内容已落盘；用 file_system read 分段读取（action:"read"，path 见上），续读只传返回的 nextCursor 即可',
+        }),
     ...(storageError === undefined ? {} : { storageError: storageError.slice(0, 512) }),
   };
   const available = budget === undefined ? null : Math.max(0, Math.floor(budget.remaining));

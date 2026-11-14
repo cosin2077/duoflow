@@ -15,7 +15,7 @@ const ExecuteScriptArgumentsSchema = z
 const runJavaScript = ToolDefinitionSchema.parse({
   name: "run_js",
   description:
-    "Execute explicitly approved JavaScript in the current page through Chrome User Scripts",
+    "Execute explicitly approved JavaScript in the current page through Chrome User Scripts. Code runs with eval/script expression semantics (returns the value of the last expression; top-level return/await is not supported—wrap in an IIFE like (async()=>{...})() when needed).",
   parameters: {
     type: "object",
     properties: {

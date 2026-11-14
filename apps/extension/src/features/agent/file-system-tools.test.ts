@@ -52,6 +52,77 @@ describe("registerFileSystemTool", () => {
     expect(observation.complete).toBe(false);
   });
 
+  it("accepts a bare nextCursor read continuation through the tool schema", async () => {
+    const database = new WebAssistDatabase(`file-system-tools-cursor-${crypto.randomUUID()}`);
+    databases.push(database);
+    const service = new FileSystemService(database);
+    const registry = registerFileSystemTool(new ToolRegistry(), service);
+    const tool = registry.get("file_system");
+    if (!tool) throw new Error("FileSystem tool was not registered");
+    const context = {
+      site: "https://files.example/",
+      conversationId: "conversation-cursor-only",
+    };
+    const workspaceId = "origin:https://files.example:conversation:conversation-cursor-only";
+    const content = `${"中".repeat(200)}${"tail".repeat(50)}`;
+    const created = (await service.execute(
+      { action: "write", path: "notes/cursor.txt", content },
+      { workspaceId },
+    )) as { file: { fileRef: string } };
+    const first = JSON.parse(
+      (
+        await tool.execute(
+          {
+            id: "tool_read_cursor_first",
+            runId: "run_read_cursor",
+            arguments: {
+              action: "read",
+              fileRef: created.file.fileRef,
+              maxOutputTokens: 32,
+              maxBytes: 64,
+            },
+          } as unknown as ToolCall,
+          context,
+        )
+      ).observation,
+    ) as { content: string; complete: boolean; nextCursor: string | null };
+    expect(first.complete).toBe(false);
+    expect(first.nextCursor).toEqual(expect.any(String));
+
+    // 续读只传 nextCursor（无 path/fileRef）：schema 与执行层都必须放行，直到读完整份正文。
+    const pages = [first.content];
+    let cursor = first.nextCursor;
+    for (let index = 0; index < 40 && cursor; index += 1) {
+      const page = JSON.parse(
+        (
+          await tool.execute(
+            {
+              id: `tool_read_cursor_page_${index}`,
+              runId: "run_read_cursor",
+              arguments: { action: "read", cursor, maxOutputTokens: 32, maxBytes: 64 },
+            } as unknown as ToolCall,
+            context,
+          )
+        ).observation,
+      ) as { content: string; complete: boolean; nextCursor: string | null };
+      pages.push(page.content);
+      if (page.complete) break;
+      cursor = page.nextCursor;
+    }
+    expect(pages.join("")).toBe(content);
+
+    await expect(
+      tool.execute(
+        {
+          id: "tool_read_cursor_invalid",
+          runId: "run_read_cursor",
+          arguments: { action: "read", cursor: "not-a-cursor" },
+        } as unknown as ToolCall,
+        context,
+      ),
+    ).rejects.toMatchObject({ code: "cursor_invalid" });
+  });
+
   it("shares a model-round FileSystem read budget across separate tool calls", async () => {
     const execute = vi.fn(async () => ({ ok: true, content: "x", complete: true }));
     const service = { execute } as unknown as FileSystemService;
