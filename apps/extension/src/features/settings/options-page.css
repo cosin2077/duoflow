@@ -21,7 +21,8 @@
   position: relative;
   display: block;
   width: 100%;
-  max-width: none;
+  max-width: 1280px;
+  margin-inline: auto;
   min-height: 100vh;
   height: auto;
   max-height: none;
@@ -52,7 +53,7 @@
 }
 
 .wa-settings-options > .wa-settings-card > .wa-settings-header > .wa-save-footer {
-  position: fixed;
+  position: absolute;
   z-index: calc(var(--wa-z-sticky) + 1);
   top: 8px;
   right: 76px;
@@ -76,6 +77,15 @@
   width: 8px;
   height: 8px;
   box-shadow: none;
+}
+
+@media (min-width: 769px) {
+  .wa-settings-options > .wa-settings-card > .wa-settings-header > .wa-icon-command {
+    position: absolute;
+    top: 12px;
+    right: 24px;
+    margin: 0;
+  }
 }
 .wa-settings-options .wa-save-copy-short {
   display: none;
