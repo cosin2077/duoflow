@@ -2413,3 +2413,203 @@
     margin-inline-end: 44px;
   }
 }
+
+/* Options is a workspace rather than an edge-to-edge form. Keep the mobile layout native to
+   the viewport, and give larger windows one calm reading surface with a distinct navigation rail. */
+.wa-settings-view.wa-settings-options {
+  --wa-options-canvas: #eef1f7;
+  --wa-options-rail: #f7f8fc;
+  --wa-options-content: #fcfcff;
+  --wa-options-border: #dde2ed;
+  background: var(--wa-options-canvas);
+}
+.wa-settings-options > .wa-settings-card {
+  background: var(--wa-options-content);
+}
+.wa-settings-options > .wa-settings-card > .wa-settings-header {
+  background: var(--wa-settings-surface);
+  box-shadow: none;
+}
+.wa-settings-options .wa-options-layout {
+  grid-template-columns: 228px minmax(0, 1fr);
+}
+.wa-settings-options .wa-settings-discovery {
+  background: var(--wa-options-rail);
+  border-right-color: var(--wa-options-border);
+  padding: 32px 16px;
+}
+.wa-settings-options .wa-options-nav-heading {
+  display: grid;
+  gap: 2px;
+  padding: 0 12px 18px;
+  color: var(--wa-settings-text);
+  font-size: 14px;
+  font-weight: 700;
+  line-height: 1.4;
+}
+.wa-settings-options .wa-options-nav-heading small {
+  color: var(--wa-settings-muted);
+  font-size: 11px;
+  font-weight: 400;
+}
+.wa-settings-options .wa-settings-category-nav {
+  gap: 4px;
+}
+.wa-settings-options .wa-settings-category-nav button {
+  min-height: 42px;
+  border-radius: 9px;
+  padding-inline: 13px;
+  color: var(--wa-settings-muted);
+  font-size: 13px;
+  font-weight: 520;
+  transition:
+    background-color 140ms ease,
+    color 140ms ease;
+}
+.wa-settings-options .wa-settings-category-nav button[aria-current="true"] {
+  color: var(--wa-settings-accent);
+  background: var(--wa-settings-accent-soft);
+  font-weight: 650;
+}
+.wa-settings-options .wa-settings-category-nav button:focus-visible {
+  outline: 2px solid var(--wa-settings-accent);
+  outline-offset: 2px;
+}
+.wa-settings-options .wa-options-content {
+  width: min(100%, 940px);
+  gap: 20px;
+  padding: 32px clamp(24px, 3vw, 42px) 72px;
+}
+.wa-settings-options .wa-options-page-heading {
+  display: grid;
+  gap: 5px;
+  padding-bottom: 6px;
+}
+.wa-settings-options .wa-options-page-eyebrow {
+  color: var(--wa-settings-accent);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.13em;
+}
+.wa-settings-options .wa-options-page-heading h2 {
+  margin: 0;
+  color: var(--wa-settings-text);
+  font-size: 27px;
+  font-weight: 720;
+  letter-spacing: -0.035em;
+  line-height: 1.25;
+}
+.wa-settings-options .wa-options-page-heading p {
+  margin: 0;
+  color: var(--wa-settings-muted);
+  font-size: 13px;
+  line-height: 1.55;
+}
+.wa-settings-options .wa-settings-toolbar {
+  gap: 16px;
+  padding-bottom: 4px;
+}
+.wa-settings-options .wa-settings-search-wrap input {
+  border-color: var(--wa-options-border);
+  background: var(--wa-settings-surface);
+  box-shadow: 0 1px 3px rgb(22 32 58 / 0.04);
+}
+.wa-settings-options .wa-extension-master-card,
+.wa-settings-options .wa-extension-master-card[data-enabled="true"] {
+  border-color: var(--wa-options-border);
+  border-radius: 14px;
+  background: var(--wa-settings-surface);
+  box-shadow: 0 3px 12px rgb(28 38 66 / 0.035);
+}
+.wa-settings-options .wa-settings-flow {
+  gap: 28px;
+}
+.wa-settings-options .wa-status-section .wa-status-grid {
+  gap: 10px;
+}
+.wa-settings-options .wa-status-section .wa-status-grid > button {
+  border: 1px solid var(--wa-options-border);
+  border-radius: 11px;
+  background: var(--wa-settings-surface);
+  transition:
+    border-color 140ms ease,
+    box-shadow 140ms ease;
+}
+.wa-settings-options .wa-status-section .wa-status-grid > button:hover,
+.wa-settings-options .wa-status-section .wa-status-grid > button:focus-visible {
+  border-color: var(--wa-settings-accent);
+  box-shadow: 0 2px 10px rgb(72 61 166 / 0.08);
+}
+.wa-settings-options .wa-settings-section > h2,
+.wa-settings-options .wa-section-heading h2 {
+  color: var(--wa-settings-text);
+  font-size: 17px;
+  font-weight: 670;
+}
+
+@media (min-width: 1200px) {
+  .wa-settings-view.wa-settings-options {
+    padding: 24px;
+  }
+  .wa-settings-options > .wa-settings-card {
+    min-height: calc(100vh - 48px);
+    border: 1px solid var(--wa-options-border);
+    border-radius: 18px;
+    box-shadow:
+      0 20px 60px rgb(27 39 77 / 0.07),
+      0 2px 8px rgb(27 39 77 / 0.035);
+  }
+  .wa-settings-options > .wa-settings-card > .wa-settings-body {
+    min-height: calc(100vh - 104px);
+  }
+  .wa-settings-options > .wa-settings-card > .wa-settings-header {
+    border-radius: 17px 17px 0 0;
+  }
+  .wa-settings-options .wa-settings-discovery {
+    height: calc(100vh - 104px);
+    border-radius: 0 0 0 17px;
+  }
+}
+@media (max-width: 768px) {
+  .wa-settings-view.wa-settings-options {
+    background: var(--wa-settings-bg);
+  }
+  .wa-settings-options .wa-options-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .wa-settings-options .wa-settings-discovery {
+    padding: 12px 16px 8px;
+    background: var(--wa-settings-surface);
+    border-right: 0;
+  }
+  .wa-settings-options .wa-options-nav-heading {
+    display: none;
+  }
+  .wa-settings-options .wa-options-content {
+    gap: 16px;
+    padding: 20px 16px 40px;
+  }
+  .wa-settings-options .wa-options-page-eyebrow {
+    display: none;
+  }
+  .wa-settings-options .wa-options-page-heading h2 {
+    font-size: 23px;
+  }
+}
+@media (prefers-color-scheme: dark) {
+  .wa-settings-view.wa-settings-options {
+    --wa-options-canvas: #131622;
+    --wa-options-rail: #1c2030;
+    --wa-options-content: #191d2b;
+    --wa-options-border: #343a50;
+  }
+  .wa-settings-options .wa-settings-search-wrap input,
+  .wa-settings-options .wa-extension-master-card,
+  .wa-settings-options .wa-status-section .wa-status-grid > button {
+    box-shadow: none;
+  }
+  .wa-settings-options .wa-settings-category-nav button[aria-current="true"] {
+    color: #c5bfff;
+    background: #30304c;
+  }
+}

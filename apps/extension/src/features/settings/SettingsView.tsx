@@ -83,6 +83,16 @@ const settingsCategories = [
   ["services", "服务与备份"],
 ] as const;
 
+const optionsCategoryDescriptions: Record<string, string> = {
+  overview: "查看运行状态与关键配置，快速找到下一步。",
+  model: "连接模型服务，管理搜索来源与默认能力。",
+  agent: "控制页面访问、执行权限与安全边界。",
+  interaction: "调整对话界面、快捷键与交互习惯。",
+  extensions: "管理脚本、工具与页面扩展能力。",
+  tasks: "查看任务设置与运行安排。",
+  services: "连接本地服务，管理数据与备份。",
+};
+
 const categoryBySection: Record<string, (typeof settingsCategories)[number][0]> = {
   status: "overview",
   about: "overview",
@@ -1248,6 +1258,10 @@ export function SettingsView({
             <div className="wa-settings-body">
               <div className="wa-options-layout">
                 <aside className="wa-settings-discovery" aria-label="设置导航">
+                  <div className="wa-options-nav-heading" aria-hidden="true">
+                    <span>设置中心</span>
+                    <small>按类别浏览</small>
+                  </div>
                   <nav className="wa-settings-category-nav" aria-label="设置分类">
                     {settingsCategories.map(([key, label]) => (
                       <button
@@ -1265,6 +1279,11 @@ export function SettingsView({
                   </small>
                 </aside>
                 <div className="wa-options-content">
+                  <header className="wa-options-page-heading">
+                    <span className="wa-options-page-eyebrow">WEB ASSIST / SETTINGS</span>
+                    <h2>{settingsCategories.find(([key]) => key === activeCategory)?.[1]}</h2>
+                    <p>{optionsCategoryDescriptions[activeCategory]}</p>
+                  </header>
                   <div className="wa-settings-toolbar">
                     <label className="wa-settings-search-wrap">
                       <span className="wa-sr-only">搜索设置</span>
