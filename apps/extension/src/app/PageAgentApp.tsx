@@ -501,6 +501,16 @@ function isOlderSnapshot(
   );
 }
 
+function isSameOriginSnapshot(snapshot: AgentSessionSnapshot, currentOrigin: string): boolean {
+  const targetUrl = snapshot.run.target?.url;
+  if (!targetUrl) return true;
+  try {
+    return new URL(targetUrl).origin === currentOrigin;
+  } catch {
+    return true;
+  }
+}
+
 function inlineStateFromSnapshot(
   current: InlineAgentState,
   snapshot: AgentSessionSnapshot,
@@ -4523,19 +4533,21 @@ export function PageAgentApp({
             title={session?.conversation.title ?? "新对话"}
             activity={session?.run.activity}
             onLoadArtifact={loadArtifactPreview}
-            conversations={conversations.map(({ run, conversation, messages: history }) => ({
-              runId: run.id,
-              conversationId: conversation.id,
-              title: conversation.title,
-              status: run.status,
-              updatedAt: conversation.updatedAt,
-              ...(run.activity === undefined ? {} : { activity: run.activity }),
-              ...(run.taskError === undefined ? {} : { taskError: run.taskError }),
-              recoveryPending: recoveryRunIds.has(run.id),
-              messages: history,
-              fileCount: conversationFileCount(history),
-              queueCount: queueCounts[conversation.id] ?? 0,
-            }))}
+            conversations={conversations
+              .filter((item) => isSameOriginSnapshot(item, window.location.origin))
+              .map(({ run, conversation, messages: history }) => ({
+                runId: run.id,
+                conversationId: conversation.id,
+                title: conversation.title,
+                status: run.status,
+                updatedAt: conversation.updatedAt,
+                ...(run.activity === undefined ? {} : { activity: run.activity }),
+                ...(run.taskError === undefined ? {} : { taskError: run.taskError }),
+                recoveryPending: recoveryRunIds.has(run.id),
+                messages: history,
+                fileCount: conversationFileCount(history),
+                queueCount: queueCounts[conversation.id] ?? 0,
+              }))}
             activeRunId={session?.run.id}
             onStartTrajectoryRecording={
               browserTrajectorySource === undefined

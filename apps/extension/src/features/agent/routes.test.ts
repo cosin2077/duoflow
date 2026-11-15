@@ -921,6 +921,66 @@ describe("agent message routes", () => {
     expect(workflow.resolveRecovery).toHaveBeenCalledWith(draftRun.id, "resume");
   });
 
+  it("filters cross-origin conversations when agent.list is called from untrusted content pages", async () => {
+    const hnRun = {
+      ...run(7),
+      target: { tabId: 7, url: "https://news.ycombinator.com/item", documentId: "doc-hn" },
+    };
+    const hnSnapshot = AgentSessionSnapshotSchema.parse({
+      run: hnRun,
+      conversation: {
+        id: hnRun.conversationId,
+        title: "HN 会话",
+        messageIds: [],
+        createdAt: 1,
+        updatedAt: 1,
+        revision: 0,
+      },
+      messages: [],
+    });
+    const exampleRun = {
+      ...run(7),
+      target: { tabId: 7, url: "https://example.test/article", documentId: "doc-ex" },
+    };
+    const exampleSnapshot = AgentSessionSnapshotSchema.parse({
+      run: exampleRun,
+      conversation: {
+        id: exampleRun.conversationId,
+        title: "Example 会话",
+        messageIds: [],
+        createdAt: 1,
+        updatedAt: 1,
+        revision: 0,
+      },
+      messages: [],
+    });
+    const workflow = {
+      ...unusedConversationMethods(),
+      start: vi.fn(),
+      getSnapshot: vi.fn(),
+      findLatestForTab: vi.fn(),
+      steer: vi.fn(),
+      stop: vi.fn(),
+      listForTab: vi.fn(async () => [hnSnapshot, exampleSnapshot]),
+    };
+    const handler = createAgentMessageHandler({
+      workflow: Promise.resolve(workflow),
+      documents: { get: () => undefined },
+      extensionId: "extension-id",
+    });
+    const sender = {
+      id: "extension-id",
+      url: "https://example.test/page",
+      frameId: 0,
+      tab: { id: 7, windowId: 1 },
+    };
+    const response = await handler(request("agent.list", {}), sender);
+    expect(response).toMatchObject({
+      ok: true,
+      value: [exampleSnapshot],
+    });
+  });
+
   it("routes durable queue operations independently from immediate steering", async () => {
     const activeRun = run(7);
     const snapshot = AgentSessionSnapshotSchema.parse({

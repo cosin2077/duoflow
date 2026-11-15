@@ -925,6 +925,8 @@ export function ChatShell({
     <section
       className={`wa-chat-shell${sidepanel ? " is-sidepanel" : ""}${attachmentDrop.dragging ? " is-attachment-dragging" : ""}${providerNotConfigured ? " has-provider-onboarding" : ""}`}
       aria-label="Web Assist 对话"
+      tabIndex={-1}
+      style={{ outline: "none" }}
       {...attachmentDrop.handlers}
       onKeyDown={(event) => {
         // Esc (userscript parity): leave a focused field first, then minimise the panel.
@@ -945,6 +947,7 @@ export function ChatShell({
         if (target instanceof HTMLTextAreaElement || target instanceof HTMLInputElement) {
           if (target.value) {
             target.blur();
+            event.currentTarget.focus();
             event.preventDefault();
             return;
           }

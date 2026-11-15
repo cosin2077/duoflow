@@ -218,12 +218,28 @@ function hitDescription(element: Element): string {
 }
 
 function clickTargetRisk(element: Element): ClickAtTargetResolution["risk"] {
-  if (element.closest("a[href]")) return "navigation";
-  const control = element.closest("button,input,select,textarea,[role='button']") ?? element;
+  const control =
+    element.closest("button,input,select,textarea,a[href],[role='button'],[role='link']") ??
+    element;
   const tag = control.tagName.toLowerCase();
   const type = control.getAttribute("type")?.toLowerCase() ?? "";
-  if (type === "submit" || type === "password" || type === "file") return "page-commit";
-  if (tag === "button" && (!type || type === "submit") && control.closest("form")) {
+  if (type === "submit" || type === "password" || type === "file" || type === "image") {
+    return "page-commit";
+  }
+  const form =
+    control.closest("form") ??
+    (control.getAttribute("form")
+      ? element.ownerDocument.getElementById(control.getAttribute("form")!)
+      : null);
+  if (tag === "button" && (!type || type === "submit") && form) {
+    return "page-commit";
+  }
+  if (
+    form &&
+    (form.getAttribute("method")?.toLowerCase() === "post" ||
+      control.getAttribute("formmethod")?.toLowerCase() === "post") &&
+    (tag === "button" || tag === "input" || control.getAttribute("role") === "button")
+  ) {
     return "page-commit";
   }
   const semantics = [
@@ -235,11 +251,15 @@ function clickTargetRisk(element: Element): ClickAtTargetResolution["risk"] {
   ]
     .filter(Boolean)
     .join(" ");
-  return /(?:submit|send|delete|remove|purchase|checkout|pay|buy|upload|confirm|提交|发送|删除|移除|购买|支付|上传|确认)/iu.test(
-    semantics,
-  )
-    ? "page-commit"
-    : "page-reversible";
+  if (
+    /(?:submit|send|delete|remove|purchase|checkout|pay|buy|upload|confirm|提交|发送|删除|移除|购买|支付|上传|确认)/iu.test(
+      semantics,
+    )
+  ) {
+    return "page-commit";
+  }
+  if (element.closest("a[href]")) return "navigation";
+  return "page-reversible";
 }
 
 /** Enter on a form field (or Ctrl/Cmd+Enter in a textarea/editor) can submit; treat as a commit. */
@@ -1583,6 +1603,12 @@ export class ContentPageExecutor {
     ) {
       throw new PageControlError("STALE_TARGET", "审批后坐标命中目标已变化，请重新截图并重试");
     }
+    if (command.expectedTargetToken === undefined && resolution.risk === "page-commit") {
+      throw new PageControlError(
+        "PERMISSION_DENIED",
+        "该坐标点击可能提交表单或产生不可撤销操作，需要用户批准后执行",
+      );
+    }
     const pointer = this.getOperationPointer();
     if (pointer) {
       pointer.moveTo(clientX, clientY);
@@ -1696,7 +1722,11 @@ export class ContentPageExecutor {
       clientY,
       resolution: {
         hit: hitDescription(target),
-        risk: clickTargetRisk(target),
+        risk:
+          clickTargetRisk(actionTarget) === "page-commit" ||
+          clickTargetRisk(target) === "page-commit"
+            ? "page-commit"
+            : clickTargetRisk(actionTarget),
         targetToken: tokenEntry.token,
       },
     };
