@@ -3267,7 +3267,8 @@ describe("ChatShell", () => {
     const user = userEvent.setup();
     render(<DraftChatShell messages={[]} status="paused" onSend={() => undefined} />);
 
-    expect(screen.getByText("从当前页面开始")).toBeVisible();
+    expect(screen.getByText("想在这个页面上做点什么？")).toBeVisible();
+    expect(screen.getByText("我能阅读并操作当前页面，具体权限由当前会话设置决定。")).toBeVisible();
     expect(screen.getByRole("button", { name: "总结当前页" })).toBeVisible();
     expect(screen.getByRole("button", { name: "帮我填写表单" })).toBeVisible();
     expect(screen.getByRole("button", { name: "翻译成中文" })).toBeVisible();

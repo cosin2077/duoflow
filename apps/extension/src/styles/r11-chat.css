@@ -750,7 +750,9 @@
   flex-direction: column;
 }
 /* The drawer is a child of the header. Hide the header chrome without hiding the drawer. */
-.wa-chat-shell.is-sidepanel:has(.wa-conversation-popover) > .wa-chat-header > :not(.wa-r9-header-actions),
+.wa-chat-shell.is-sidepanel:has(.wa-conversation-popover)
+  > .wa-chat-header
+  > :not(.wa-r9-header-actions),
 .wa-chat-shell.is-sidepanel:has(.wa-conversation-popover)
   > .wa-chat-header
   .wa-r9-header-actions
@@ -1264,5 +1266,217 @@
   .wa-composer-stop > .wa-composer-stop-ring,
   .wa-composer[data-task-state="stopping"] .wa-composer-stop > svg:not(.wa-composer-stop-ring) {
     animation: none;
+  }
+}
+
+/* The page panel's empty conversation follows the spacious two-column welcome layout. The
+   native side panel keeps its compact list, and active conversations keep their reading width. */
+.wa-page-panel .wa-chat-shell:not(.is-sidepanel):has(.wa-conversation-empty-state) {
+  --wa-accent: #315fff;
+  --wa-accent-strong: #254bd9;
+  --wa-accent-soft: #eaf0ff;
+  background: var(--wa-paper-muted);
+}
+.wa-page-panel .wa-chat-shell:not(.is-sidepanel):has(.wa-conversation-empty-state) .wa-chat-header {
+  background: var(--wa-paper-raised);
+}
+.wa-page-panel
+  .wa-chat-shell:not(.is-sidepanel):has(.wa-conversation-empty-state)
+  .wa-chat-identity {
+  display: flex;
+  flex: 1 1 auto;
+  align-items: center;
+  gap: 10px;
+}
+.wa-page-panel .wa-chat-shell:not(.is-sidepanel):has(.wa-conversation-empty-state) .wa-chat-mark {
+  margin-right: 0;
+}
+.wa-page-panel
+  .wa-chat-shell:not(.is-sidepanel):has(.wa-conversation-empty-state)
+  .wa-chat-header
+  h1 {
+  flex: none;
+  margin: 0;
+}
+.wa-page-panel .wa-chat-shell:not(.is-sidepanel) .wa-conversation-empty-state {
+  width: min(calc(100% - 48px), 732px);
+  min-height: 100%;
+  height: auto;
+  justify-content: center;
+  gap: 0;
+  padding: 28px 0 42px;
+}
+.wa-page-panel .wa-chat-shell:not(.is-sidepanel) .wa-conversation-empty-state > strong:first-child {
+  font-size: clamp(21px, 3.4cqi, 28px);
+  font-weight: 700;
+  line-height: 1.25;
+  letter-spacing: -0.025em;
+}
+.wa-page-panel .wa-chat-shell:not(.is-sidepanel) .wa-r9-empty-hint {
+  margin-top: 8px;
+  color: var(--wa-ink-soft);
+  font-size: 15px;
+  line-height: 1.6;
+}
+.wa-page-panel
+  .wa-chat-shell:not(.is-sidepanel)
+  .wa-conversation-empty-state
+  > .wa-r9-template-heading {
+  margin: 44px 0 14px;
+  color: var(--wa-ink);
+  font-size: 14px;
+  font-weight: 600;
+}
+.wa-page-panel .wa-chat-shell:not(.is-sidepanel) .wa-r9-template-heading button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  color: var(--wa-accent);
+  font-size: 13px;
+  font-weight: 500;
+}
+.wa-page-panel
+  .wa-chat-shell:not(.is-sidepanel)
+  .wa-conversation-empty-state
+  > .wa-r9-template-list {
+  width: 100%;
+  margin: 0;
+  gap: 14px;
+}
+.wa-page-panel .wa-chat-shell:not(.is-sidepanel) .wa-r9-template-list > button {
+  min-height: 80px;
+  align-items: center;
+  gap: 14px;
+  padding: 14px 16px;
+  border: 1px solid var(--wa-line);
+  border-radius: 14px;
+  background: var(--wa-paper-raised);
+}
+.wa-page-panel .wa-chat-shell:not(.is-sidepanel) .wa-r9-template-list > button:hover,
+.wa-page-panel .wa-chat-shell:not(.is-sidepanel) .wa-r9-template-list > button:focus-visible {
+  border-color: var(--wa-accent);
+  background: var(--wa-paper-raised);
+  box-shadow: 0 2px 10px rgb(49 95 255 / 0.08);
+}
+.wa-page-panel .wa-chat-shell:not(.is-sidepanel) .wa-r9-template-list > button > svg {
+  width: 40px;
+  height: 40px;
+  margin: 0;
+  padding: 11px;
+  border-radius: 11px;
+  color: var(--wa-accent);
+  background: var(--wa-accent-soft);
+}
+.wa-page-panel .wa-chat-shell:not(.is-sidepanel) .wa-r9-template-list > button b {
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1.5;
+}
+.wa-page-panel .wa-chat-shell:not(.is-sidepanel) .wa-r9-template-list > button i {
+  font-size: 13px;
+  line-height: 1.5;
+}
+.wa-page-panel
+  .wa-chat-shell:not(.is-sidepanel):has(.wa-conversation-empty-state)
+  .wa-chat-composer-slot {
+  width: min(calc(100% - 48px), 732px);
+  padding: 0 0 16px;
+}
+.wa-page-panel
+  .wa-chat-shell:not(.is-sidepanel):has(.wa-conversation-empty-state)
+  .wa-composer-card {
+  gap: 0;
+  padding: 18px 18px 11px;
+  border-color: var(--wa-line-strong);
+  border-radius: 18px;
+  background: var(--wa-paper-raised);
+  box-shadow:
+    0 10px 24px rgb(31 45 80 / 0.07),
+    0 2px 6px rgb(31 45 80 / 0.04);
+}
+.wa-page-panel
+  .wa-chat-shell:not(.is-sidepanel):has(.wa-conversation-empty-state)
+  .wa-composer-card
+  textarea {
+  min-height: 50px;
+  font-size: 15px;
+  line-height: 1.5;
+}
+.wa-page-panel
+  .wa-chat-shell:not(.is-sidepanel):has(.wa-conversation-empty-state)
+  .wa-composer-toolbar {
+  height: 42px;
+  margin-top: 7px;
+}
+.wa-page-panel
+  .wa-chat-shell:not(.is-sidepanel):has(.wa-conversation-empty-state)
+  .wa-composer-hint {
+  margin-top: 10px;
+  text-align: center;
+}
+@container (min-width: 700px) {
+  .wa-page-panel
+    .wa-chat-shell:not(.is-sidepanel)
+    .wa-conversation-empty-state
+    > .wa-r9-template-list {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .wa-page-panel
+    .wa-chat-shell:not(.is-sidepanel):has(.wa-conversation-empty-state)
+    .wa-chat-header {
+    min-height: 60px;
+    padding-inline: 16px;
+  }
+  .wa-page-panel .wa-chat-shell:not(.is-sidepanel):has(.wa-conversation-empty-state) .wa-chat-mark,
+  .wa-page-panel
+    .wa-chat-shell:not(.is-sidepanel):has(.wa-conversation-empty-state)
+    .wa-chat-mark
+    img {
+    width: 30px;
+    height: 30px;
+  }
+  .wa-page-panel
+    .wa-chat-shell:not(.is-sidepanel):has(.wa-conversation-empty-state)
+    .wa-chat-header
+    h1 {
+    font-size: 16px;
+  }
+}
+@container (max-width: 699px) {
+  .wa-page-panel .wa-chat-shell:not(.is-sidepanel) .wa-conversation-empty-state {
+    width: calc(100% - 32px);
+    padding-block: 22px 28px;
+  }
+  .wa-page-panel
+    .wa-chat-shell:not(.is-sidepanel)
+    .wa-conversation-empty-state
+    > .wa-r9-template-heading {
+    margin-top: 28px;
+  }
+  .wa-page-panel .wa-chat-shell:not(.is-sidepanel) .wa-r9-template-list > button {
+    min-height: 66px;
+    padding: 10px 12px;
+  }
+  .wa-page-panel
+    .wa-chat-shell:not(.is-sidepanel):has(.wa-conversation-empty-state)
+    .wa-chat-composer-slot {
+    width: calc(100% - 32px);
+  }
+  .wa-page-panel
+    .wa-chat-shell:not(.is-sidepanel):has(.wa-conversation-empty-state)
+    .wa-composer-card {
+    padding-inline: 12px;
+  }
+  .wa-page-panel .wa-chat-shell:not(.is-sidepanel):has(.wa-conversation-empty-state) .wa-composer {
+    padding-left: env(safe-area-inset-left, 0px);
+    padding-right: env(safe-area-inset-right, 0px);
+  }
+}
+@media (prefers-color-scheme: dark) {
+  .wa-page-panel .wa-chat-shell:not(.is-sidepanel):has(.wa-conversation-empty-state) {
+    --wa-accent: #9bb2ff;
+    --wa-accent-strong: #bed0ff;
+    --wa-accent-soft: #293557;
   }
 }

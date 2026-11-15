@@ -1,4 +1,4 @@
-import { BookOpen, FileText, Languages, type LucideProps, Search } from "lucide-react";
+import { BookOpen, FileText, Languages, type LucideProps, Search, Table2 } from "lucide-react";
 import type { ComponentType } from "react";
 
 function FormTemplateIcon(props: LucideProps) {
@@ -39,8 +39,8 @@ const DEFAULT_STARTER_TEMPLATES_VISUALS: Readonly<
 > = {
   "总结这个页面|总结当前页面": { icon: FileText, desc: "提炼要点与结论", legacyName: "总结当前页" },
   "帮我填写表单|帮我填写表单": { icon: FormTemplateIcon, desc: "根据你提供的信息自动填写" },
-  "翻译成中文|把页面内容翻译成中文": { icon: Languages, desc: "保留原有排版" },
-  "提取页面数据|提取页面数据": { icon: Search, desc: "表格、列表导出为 CSV" },
+  "翻译成中文|把页面内容翻译成中文": { icon: Languages, desc: "按你的语言设置，保留原有排版" },
+  "提取页面数据|提取页面数据": { icon: Table2, desc: "表格、列表导出为 CSV" },
 };
 
 /** 非默认模板的图标按 label 关键词近似，不匹配则按序回退基础集合。 */
