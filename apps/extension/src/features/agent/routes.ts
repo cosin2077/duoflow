@@ -57,6 +57,7 @@ interface AgentRouteWorkflow {
     environment?: StartAgentInput["environment"],
   ): Promise<AgentSessionSnapshot>;
   listForTab(tabId: number): Promise<AgentSessionSnapshot[]>;
+  listTaskTitles?(): Promise<Array<{ runId: AgentRun["id"]; title?: string }>>;
   renameConversation(runId: AgentRun["id"], title: string): Promise<AgentSessionSnapshot>;
   setMessageCollapsed(
     runId: AgentRun["id"],
@@ -892,6 +893,18 @@ export function createAgentMessageHandler(options: AgentMessageHandlerOptions) {
               conversationId: snapshot.conversation.id,
               title: snapshot.conversation.title,
             }),
+          );
+        }
+        case "agent.task-titles": {
+          EmptySchema.parse(request.params);
+          if (!trustedPage || !workflow.listTaskTitles) {
+            throw domainError("PERMISSION_DENIED", "Task titles are only available to the extension");
+          }
+          return success(
+            request,
+            z
+              .array(z.object({ runId: RunIdSchema, title: z.string().min(1).max(200).optional() }).strict())
+              .parse(await workflow.listTaskTitles()),
           );
         }
         case "agent.list": {

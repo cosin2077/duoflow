@@ -749,6 +749,10 @@
   display: flex;
   flex-direction: column;
 }
+.wa-chat-shell.is-sidepanel:has(.wa-conversation-popover) > .wa-chat-header {
+  visibility: hidden;
+  pointer-events: none;
+}
 .wa-chat-shell.is-sidepanel .wa-conversation-popover-title {
   display: flex;
   flex: none;

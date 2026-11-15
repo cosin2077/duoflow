@@ -31,7 +31,7 @@ import {
 } from "./annotation-renderer";
 import { AnnotationService } from "./annotations";
 import { completeResearchRequest } from "./completion";
-import { avoidFloatingOverlap, positionResearchPopover } from "./floating-position";
+import { avoidFloatingOverlap, clampResearchCard, positionResearchPopover } from "./floating-position";
 import { createInlineAgentSession, InlineAgentCard, TranslationCard } from "./inline-agent";
 import { MemoryService, type MemorySummarizer, type MemorySummaryInput } from "./memory";
 import { ResearchAnchorService } from "./research-anchors";
@@ -204,6 +204,19 @@ describe("text quote anchors", () => {
     // 窄视口下工具栏按 CSS 收缩为 100vw - 1rem，起点固定贴左 8px
     expect(narrow.x).toBe(8);
     expect(narrow.x + Math.min(320, 320 - 16)).toBeLessThanOrEqual(320);
+  });
+
+  it("keeps an above-selection Inline Agent inside the viewport", () => {
+    const placed = positionResearchPopover({ left: 420, top: 40, bottom: 70, width: 80 }, 1280);
+    const clamped = clampResearchCard(
+      { position: placed },
+      { width: 320, height: 280, minWidth: 320, minHeight: 280, maxWidth: 640 },
+      { width: 1280, height: 900 },
+    );
+    expect(clamped.position.y).toBeGreaterThanOrEqual(8);
+    expect(clamped.position.y + 280).toBeLessThanOrEqual(900 - 8);
+    expect(clamped.position.alignment).toBe("left");
+    expect(clamped.position.placement).toBe("bottom");
   });
 
   it("moves an overlapping Inline Agent to the nearest visible side of the main panel", () => {

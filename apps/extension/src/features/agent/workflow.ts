@@ -1526,6 +1526,52 @@ export class AgentWorkflow {
     return started;
   }
 
+  /** Titles for every non-ephemeral conversation. Trusted side panel only. */
+  async listTaskTitles(): Promise<
+    Array<{
+      runId: AgentRun["id"];
+      title?: string;
+    }>
+  > {
+    const [conversations, runs] = await Promise.all([
+      this.options.database.conversations.toArray(),
+      this.options.supervisor.listRuns(),
+    ]);
+    const latestRun = new Map<string, AgentRun>();
+    for (const run of runs) {
+      const current = latestRun.get(run.conversationId);
+      if (!current || run.updatedAt >= current.updatedAt) latestRun.set(run.conversationId, run);
+    }
+    const titled: Array<{ runId: AgentRun["id"]; title?: string }> = [];
+    for (const conversation of conversations) {
+      if (conversation.ephemeralTask === true) continue;
+      const run = latestRun.get(conversation.id);
+      if (!run) continue;
+      const title = await this.taskTitleFor(conversation);
+      titled.push(title ? { runId: run.id, title } : { runId: run.id });
+    }
+    return titled;
+  }
+
+  private async taskTitleFor(conversation: Conversation): Promise<string | undefined> {
+    if (conversation.titleSource === "manual") return conversation.title;
+    const goal = conversation.agentStatus?.goal.trim();
+    if (goal) return goal;
+    const [firstUser] = await this.options.database.messages
+      .where("conversationId")
+      .equals(conversation.id)
+      .filter((message) => message.role === "user" && message.content.trim().length > 0)
+      .sortBy("createdAt");
+    const text = firstUser?.content.replace(/\s+/g, " ").trim();
+    if (!text) {
+      return conversation.titleSource && conversation.titleSource !== "default"
+        ? conversation.title
+        : undefined;
+    }
+    const characters = Array.from(text);
+    return characters.length > 20 ? `${characters.slice(0, 20).join("")}…` : text;
+  }
+
   async listForTab(tabId: number): Promise<AgentSessionSnapshot[]> {
     const seenConversations = new Set<string>();
     const runs = (await this.options.supervisor.listRuns()).filter((run) => {

@@ -42,6 +42,54 @@ function overlaps(left: FloatingRectangle, right: FloatingRectangle): boolean {
   );
 }
 
+export function clampResearchCard<
+  T extends { position: ResearchPopoverPosition; size?: { width: number; height: number } },
+>(
+  current: T,
+  defaults: {
+    width: number;
+    height: number;
+    minWidth: number;
+    minHeight: number;
+    maxWidth: number;
+  },
+  viewport = { width: window.innerWidth, height: window.innerHeight },
+): T {
+  const minimumWidth = Math.min(defaults.minWidth, Math.max(0, viewport.width - 16));
+  const minimumHeight = Math.min(defaults.minHeight, Math.max(0, viewport.height - 16));
+  const width = current.size
+    ? Math.min(
+        Math.max(minimumWidth, current.size.width),
+        Math.min(defaults.maxWidth, Math.max(minimumWidth, viewport.width - 16)),
+      )
+    : defaults.width;
+  const height = current.size
+    ? Math.min(
+        Math.max(minimumHeight, current.size.height),
+        Math.max(minimumHeight, viewport.height - 16),
+      )
+    : defaults.height;
+  // `.is-top` shifts the card up by its own height. Measure from the top edge so
+  // that shift cannot leave the card above the viewport.
+  const left =
+    current.position.alignment === "left" ? current.position.x : current.position.x - width / 2;
+  const top =
+    current.position.alignment === "left" || current.position.placement === "bottom"
+      ? current.position.y
+      : current.position.y - height;
+  const position: ResearchPopoverPosition = {
+    x: Math.min(Math.max(8, left), Math.max(8, viewport.width - width - 8)),
+    y: Math.min(Math.max(8, top), Math.max(8, viewport.height - height - 8)),
+    placement: "bottom",
+    alignment: "left",
+  };
+  return {
+    ...current,
+    position,
+    ...(current.size === undefined ? {} : { size: { width, height } }),
+  };
+}
+
 export function avoidFloatingOverlap(
   floating: FloatingRectangle,
   occupied: FloatingRectangle,

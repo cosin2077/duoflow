@@ -430,6 +430,10 @@
 .wa-root .wa-fab-anchor[data-hidden-tab] * {
   animation-play-state: paused;
 }
+.wa-root .wa-fab-anchor[data-hidden-tab] {
+  visibility: hidden;
+  pointer-events: none;
+}
 /* Review: while the panel is open the FAB retires; the panel itself is the entry point. */
 .wa-fab-anchor[data-expanded] {
   opacity: 0;

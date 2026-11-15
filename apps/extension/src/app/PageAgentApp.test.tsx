@@ -1250,6 +1250,28 @@ describe("PageAgentApp agent workflow", () => {
     expect(panel).toHaveStyle({ left: "140px", top: "96px", width: "520px", height: "580px" });
   });
 
+  it("restores an open page panel after the tab reloads", async () => {
+    window.sessionStorage.setItem(`wa:page-panel-open:${location.href}`, "1");
+    render(<PageAgentApp />);
+    expect(await screen.findByRole("region", { name: "Web Assist 对话" })).toBeInTheDocument();
+    window.sessionStorage.clear();
+  });
+
+  it("covers a narrow viewport instead of leaving a gap above the panel", async () => {
+    const originalInnerWidth = Object.getOwnPropertyDescriptor(window, "innerWidth");
+    Object.defineProperty(window, "innerWidth", { configurable: true, value: 390 });
+    try {
+      render(<PageAgentApp />);
+      await userEvent.setup().click(await screen.findByRole("button", { name: "打开 Web Assist" }));
+      const panel = screen.getByRole("region", { name: "Web Assist 对话" }).parentElement;
+      expect(panel).toHaveStyle({ top: "0px", height: "100dvh", width: "100vw" });
+    } finally {
+      window.sessionStorage.clear();
+      if (originalInnerWidth) Object.defineProperty(window, "innerWidth", originalInnerWidth);
+      else Reflect.deleteProperty(window, "innerWidth");
+    }
+  });
+
   it("lifts the mobile page Agent while the visual viewport is covered by the keyboard", async () => {
     const originalInnerWidth = Object.getOwnPropertyDescriptor(window, "innerWidth");
     const originalInnerHeight = Object.getOwnPropertyDescriptor(window, "innerHeight");
@@ -1260,6 +1282,7 @@ describe("PageAgentApp agent workflow", () => {
       offsetTop: { configurable: true, get: () => 0 },
       height: { configurable: true, get: () => visualHeight },
     });
+    window.sessionStorage.clear();
     Object.defineProperty(window, "innerWidth", { configurable: true, value: 390 });
     Object.defineProperty(window, "innerHeight", { configurable: true, value: 844 });
     Object.defineProperty(window, "visualViewport", {
@@ -1282,8 +1305,7 @@ describe("PageAgentApp agent workflow", () => {
       visualHeight = 844;
       act(() => visualViewport.dispatchEvent(new Event("resize")));
       await waitFor(() => {
-        expect(panel?.style.bottom).toBe("");
-        expect(panel?.style.height).toBe("");
+        expect(panel).toHaveStyle({ top: "0px", height: "100dvh" });
       });
     } finally {
       if (originalInnerWidth) Object.defineProperty(window, "innerWidth", originalInnerWidth);

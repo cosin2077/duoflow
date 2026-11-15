@@ -76,7 +76,10 @@ describe("WelcomeApp [WP7 WA-043]", () => {
   it("copies the example prompt and opens the side panel on a normal tab", async () => {
     const sidePanelOpen = vi.fn(async () => undefined);
     installChrome(
-      { query: vi.fn(async () => [{ id: 8, url: "https://example.test/" }]) },
+      {
+        query: vi.fn(async () => [{ id: 8, url: "https://example.test/" }]),
+        update: vi.fn(async () => ({})),
+      },
       sidePanelOpen,
     );
     const user = userEvent.setup();
@@ -91,12 +94,17 @@ describe("WelcomeApp [WP7 WA-043]", () => {
     expect(await screen.findByRole("button", { name: "已复制，侧栏已打开" })).toBeInTheDocument();
   });
 
-  it("falls back to opening the options page when no normal tab is available", async () => {
+  it("opens an example page when no normal tab is available", async () => {
     const tabsCreate = vi.fn(async () => ({ id: 9 }));
-    installChrome({
-      query: vi.fn(async () => [{ id: 7, url: "chrome://newtab/" }]),
-      create: tabsCreate,
-    });
+    const sidePanelOpen = vi.fn(async () => undefined);
+    installChrome(
+      {
+        query: vi.fn(async () => [{ id: 7, url: "chrome://newtab/" }]),
+        create: tabsCreate,
+        update: vi.fn(async () => ({})),
+      },
+      sidePanelOpen,
+    );
     const user = userEvent.setup();
     render(<WelcomeApp />);
 
@@ -106,8 +114,29 @@ describe("WelcomeApp [WP7 WA-043]", () => {
 
     await waitFor(() =>
       expect(tabsCreate).toHaveBeenCalledWith(
-        expect.objectContaining({ url: "chrome-extension://test/options.html" }),
+        expect.objectContaining({ url: "https://example.com", active: true }),
       ),
     );
+    expect(sidePanelOpen).toHaveBeenCalledWith({ tabId: 9 });
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  it("tells the user when the side panel cannot be opened", async () => {
+    installChrome(
+      {
+        query: vi.fn(async () => [{ id: 8, url: "https://example.test/" }]),
+        update: vi.fn(async () => ({})),
+      },
+      vi.fn(async () => {
+        throw new Error("side panel unavailable");
+      }),
+    );
+    const user = userEvent.setup();
+    render(<WelcomeApp />);
+
+    const taskButtons = await screen.findAllByRole("button", { name: "复制指令并打开侧栏" });
+    await user.click(taskButtons[0] as HTMLElement);
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("没能打开侧栏");
   });
 });

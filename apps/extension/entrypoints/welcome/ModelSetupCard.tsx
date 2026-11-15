@@ -83,6 +83,11 @@ export function ModelSetupCard({
           </button>
           。
         </p>
+        {status ? (
+          <output className={status.ok ? "is-ok" : "is-error"} role={status.ok ? "status" : "alert"}>
+            {status.text}
+          </output>
+        ) : null}
       </section>
     );
   }

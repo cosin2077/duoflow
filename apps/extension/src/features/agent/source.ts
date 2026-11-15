@@ -21,6 +21,7 @@ export interface AgentSource {
   getTabId?(): Promise<number | undefined>;
   current(): Promise<AgentSessionSnapshot | undefined>;
   list(): Promise<AgentSessionSnapshot[]>;
+  listTaskTitles?(): Promise<Array<{ runId: AgentRun["id"]; title?: string }>>;
   create(
     conversationId?: import("@web-assist/contracts").ConversationId,
     options?: { reuseEmpty?: boolean },
@@ -158,6 +159,15 @@ export function createChromeAgentSource(targetTabId?: number): AgentSource {
     },
     async current() {
       return parseOptionalSnapshot(await client().call("agent.current", {}));
+    },
+    async listTaskTitles() {
+      const entries = z
+        .array(z.object({ runId: z.string(), title: z.string().optional() }).strict())
+        .parse(await client().call("agent.task-titles", {}));
+      return entries.map((entry) => ({
+        runId: entry.runId as AgentRun["id"],
+        ...(entry.title === undefined ? {} : { title: entry.title }),
+      }));
     },
     async list() {
       const entries = z.array(z.unknown()).parse(await client().call("agent.list", {}));

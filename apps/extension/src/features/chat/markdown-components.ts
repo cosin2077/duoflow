@@ -1,5 +1,19 @@
-import { type ComponentProps, createElement } from "react";
+import { Children, type ComponentProps, createElement, type ReactNode } from "react";
 import type { ExtraProps } from "react-markdown";
+
+const BREAK_TAG = /<br\s*\/?\s*>/giu;
+
+/** A model-written break tag inside a table cell becomes a line break. Other HTML stays text. */
+export function tableCellChildren(children: ReactNode): ReactNode {
+  return Children.map(children, (child) => {
+    if (typeof child !== "string" || !BREAK_TAG.test(child)) return child;
+    BREAK_TAG.lastIndex = 0;
+    const parts = child.split(BREAK_TAG);
+    return parts.flatMap((part, index) =>
+      index === 0 ? [part] : [createElement("br", { key: `br-${index}` }), part],
+    );
+  });
+}
 
 export function MarkdownTable({
   node: _node,
@@ -14,12 +28,24 @@ export function MarkdownTable({
 }
 export function MarkdownTableHeader({
   node: _node,
+  children,
   style,
   ...props
 }: ComponentProps<"th"> & ExtraProps) {
-  return createElement("th", {
-    ...props,
-    scope: "col",
-    style: { ...style, textAlign: style?.textAlign ?? "left" },
-  });
+  return createElement(
+    "th",
+    {
+      ...props,
+      scope: "col",
+      style: { ...style, textAlign: style?.textAlign ?? "left" },
+    },
+    tableCellChildren(children),
+  );
+}
+export function MarkdownTableCell({
+  node: _node,
+  children,
+  ...props
+}: ComponentProps<"td"> & ExtraProps) {
+  return createElement("td", props, tableCellChildren(children));
 }

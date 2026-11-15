@@ -42,6 +42,7 @@ import {
 } from "../features/agent/operation-pointer-state";
 import { isDeepResearchRequest, stripDeepResearchCommand } from "../features/agent/research-mode";
 import { type AgentSource, chromeAgentSource } from "../features/agent/source";
+import { RpcClientError } from "../platform/messaging/client";
 import { currentTaskCycleId } from "../features/agent/task-usage";
 import { ArtifactPreviewDialog, downloadArtifactFile } from "../features/artifacts/preview";
 import type { ResolvedArtifact } from "../features/artifacts/service";
@@ -124,6 +125,7 @@ import {
 import { buildClipEntries, type ClipEntry } from "../features/research/clips";
 import {
   avoidFloatingOverlap,
+  clampResearchCard,
   positionResearchPopover,
   type ResearchPopoverPosition,
 } from "../features/research/floating-position";
@@ -226,6 +228,12 @@ function isTextEntryTarget(event: KeyboardEvent): boolean {
       candidate instanceof HTMLInputElement ||
       (candidate instanceof HTMLElement && candidate.isContentEditable),
   );
+}
+
+/** A stop that arrives after the run has already ended is success, not a failure. */
+function stopAlreadyFinished(error: unknown): boolean {
+  if (!(error instanceof RpcClientError) || error.code !== "NOT_FOUND") return false;
+  return /not active|not available/i.test(error.message);
 }
 
 function visibleError(error: unknown, fallback: string): string {
@@ -541,51 +549,13 @@ function viewportSize() {
   return { width: window.innerWidth, height: window.innerHeight };
 }
 
-function clampResearchCard<
-  T extends { position: ResearchPopoverPosition; size?: { width: number; height: number } },
->(
-  current: T,
-  defaults: {
-    width: number;
-    height: number;
-    minWidth: number;
-    minHeight: number;
-    maxWidth: number;
-  },
-): T {
-  const viewport = viewportSize();
-  const minimumWidth = Math.min(defaults.minWidth, Math.max(0, viewport.width - 16));
-  const minimumHeight = Math.min(defaults.minHeight, Math.max(0, viewport.height - 16));
-  const width = current.size
-    ? Math.min(
-        Math.max(minimumWidth, current.size.width),
-        Math.min(defaults.maxWidth, Math.max(minimumWidth, viewport.width - 16)),
-      )
-    : defaults.width;
-  const height = current.size
-    ? Math.min(
-        Math.max(minimumHeight, current.size.height),
-        Math.max(minimumHeight, viewport.height - 16),
-      )
-    : defaults.height;
-  const left =
-    current.position.alignment === "left" ? current.position.x : current.position.x - width / 2;
-  const top =
-    current.position.alignment === "left" || current.position.placement === "bottom"
-      ? current.position.y
-      : current.position.y - height;
-  const position: ResearchPopoverPosition = {
-    x: Math.min(Math.max(8, left), Math.max(8, viewport.width - width - 8)),
-    y: Math.min(Math.max(8, top), Math.max(8, viewport.height - height - 8)),
-    placement: "bottom",
-    alignment: "left",
-  };
-  return {
-    ...current,
-    position,
-    ...(current.size === undefined ? {} : { size: { width, height } }),
-  };
-}
+const INLINE_CARD_DEFAULTS = {
+  width: 320,
+  height: 280,
+  minWidth: 320,
+  minHeight: 280,
+  maxWidth: 640,
+} as const;
 
 function avoidMainPanelOverlap(current: InlineAgentState, panel: PanelGeometry): InlineAgentState {
   if (window.innerWidth <= 480) return current;
@@ -713,7 +683,14 @@ export function PageAgentApp({
   const browserRuntimeTaskSource =
     runtimeTaskSource ?? (typeof chrome === "undefined" ? undefined : chromeRuntimeTaskSource);
   const rootRef = useRef<HTMLDivElement>(null);
-  const [open, setOpen] = useState(false);
+  const panelSessionKey = `wa:page-panel-open:${location.href}`;
+  const [open, setOpen] = useState(() => {
+    try {
+      return window.sessionStorage.getItem(panelSessionKey) === "1";
+    } catch {
+      return false;
+    }
+  });
   const [uiMode, setUiMode] = useState<"full" | "mini">("full");
   const [panelOpacity, setPanelOpacity] = useState(100);
   const [miniPosition, setMiniPosition] = useState<{ left: number; bottom: number } | null>(null);
@@ -773,6 +750,13 @@ export function PageAgentApp({
   }, [closing, open]);
   const panelOpenRef = useRef(false);
   panelOpenRef.current = open;
+  useEffect(() => {
+    try {
+      window.sessionStorage.setItem(panelSessionKey, open ? "1" : "0");
+    } catch {
+      // Private mode can reject storage; the panel still works for this load.
+    }
+  }, [open, panelSessionKey]);
   const uiModeRef = useRef(uiMode);
   uiModeRef.current = uiMode;
   const togglePanel = useCallback(() => {
@@ -1452,7 +1436,11 @@ export function PageAgentApp({
       setRunStopping(runId, true);
       void browserAgentSource
         .stop(runId)
-        .catch((error: unknown) => setAgentError(visibleError(error, "无法停止运行")))
+        .then(() => setAgentError(undefined))
+        .catch((error: unknown) => {
+          if (stopAlreadyFinished(error)) setAgentError(undefined);
+          else setAgentError(visibleError(error, "无法停止运行"));
+        })
         .finally(() => setRunStopping(runId, false));
     },
     [browserAgentSource, setRunStopping],
@@ -1776,7 +1764,11 @@ export function PageAgentApp({
   }, []);
   useEffect(() => {
     const handleResize = () => {
-      if (window.innerWidth <= 480 && inlineAgent) setOpen(false);
+      if (window.innerWidth <= 480 && inlineAgent) {
+        setOpen(false);
+        return;
+      }
+      if (window.innerWidth <= 480) return;
       setPanel((current) => {
         const viewport = viewportSize();
         let next = clampPanel(current, viewport);
@@ -1798,15 +1790,7 @@ export function PageAgentApp({
         return next;
       });
       setInlineAgent((current) =>
-        current
-          ? clampResearchCard(current, {
-              width: 320,
-              height: 280,
-              minWidth: 320,
-              minHeight: 280,
-              maxWidth: 640,
-            })
-          : current,
+        current ? clampResearchCard(current, INLINE_CARD_DEFAULTS) : current,
       );
       setTranslationCard((current) =>
         current
@@ -3798,14 +3782,19 @@ export function PageAgentApp({
           )
         : undefined;
       const fallback = () => {
-        setInlineAgent({
-          mode: "question",
-          selectedText: current.text,
-          position: current.position,
-          conversationId: createId("conversation"),
-          ...(current.anchor === undefined ? {} : { anchor: current.anchor }),
-          ...(current.range === undefined ? {} : { range: current.range }),
-        });
+        setInlineAgent(
+          clampResearchCard(
+            {
+              mode: "question" as const,
+              selectedText: current.text,
+              position: current.position,
+              conversationId: createId("conversation"),
+              ...(current.anchor === undefined ? {} : { anchor: current.anchor }),
+              ...(current.range === undefined ? {} : { range: current.range }),
+            },
+            INLINE_CARD_DEFAULTS,
+          ),
+        );
         setSelection(undefined);
       };
       // Existing anchors are handled first: reopening one never needs a live anchor source.
@@ -4468,13 +4457,15 @@ export function PageAgentApp({
                     height: panel.height,
                   }
                 : {
-                    ...mobilePanelViewport,
                     opacity: panelOpacity / 100,
-                    // The sheet's height is a CSS variable so the drag gesture can drive it
-                    // without fighting the desktop inline geometry.
-                    ...(sheetHeight === undefined
-                      ? {}
-                      : ({ "--wa-sheet-height": `${sheetHeight}dvh` } as React.CSSProperties)),
+                    top: 0,
+                    right: 0,
+                    bottom: 0,
+                    left: 0,
+                    width: "100vw",
+                    height: "100dvh",
+                    // A covering keyboard replaces the full-height sheet with the visible viewport.
+                    ...mobilePanelViewport,
                   }
           }
         >
@@ -5419,7 +5410,11 @@ export function PageAgentApp({
           draftController={draftController}
           {...(visibleInlineAgent.size === undefined ? {} : { size: visibleInlineAgent.size })}
           onPositionChange={(position) =>
-            setInlineAgent((current) => (current ? { ...current, position } : current))
+            setInlineAgent((current) =>
+              current
+                ? clampResearchCard({ ...current, position }, INLINE_CARD_DEFAULTS)
+                : current,
+            )
           }
           onSizeChange={(size) =>
             setInlineAgent((current) => (current ? { ...current, size } : current))
@@ -5716,7 +5711,8 @@ export function PageAgentApp({
                   setRunStopping(runId, true);
                   void browserAgentSource
                     .stop(runId)
-                    .catch((error: unknown) =>
+                    .catch((error: unknown) => {
+                      if (stopAlreadyFinished(error)) return;
                       setInlineAgent((current) =>
                         current
                           ? {
@@ -5725,8 +5721,8 @@ export function PageAgentApp({
                               response: visibleError(error, "无法停止 Inline Agent"),
                             }
                           : current,
-                      ),
-                    )
+                      );
+                    })
                     .finally(() => setRunStopping(runId, false));
                 }
               : undefined
@@ -5858,7 +5854,7 @@ export function PageAgentApp({
         position={launcher}
         status={launcherStatus}
         expanded={(uiMode === "full" || expandedForApproval) && open}
-        hiddenTab={!pageVisible}
+        hiddenTab={!pageVisible || (uiMode === "mini" && miniHudOpen)}
         holdReady={fabHoldReady}
         onToggle={togglePanel}
         onTools={openCustomTools}

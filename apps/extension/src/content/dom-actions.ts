@@ -1,4 +1,5 @@
 import { PageControlError } from "../features/page-control/types";
+import { constrainedInputHint, formatConstrainedInput } from "./input-value";
 import { isSensitiveField } from "./redaction";
 
 type Modifier = "shift" | "ctrl" | "alt" | "meta";
@@ -172,7 +173,25 @@ export function inputElement(element: Element, value: string): void {
         : HTMLTextAreaElement.prototype;
     const setter = Object.getOwnPropertyDescriptor(prototype, "value")?.set;
     if (!setter) throw new PageControlError("NOT_FOUND", "The input value setter is unavailable");
-    setter.call(element, value);
+    const written =
+      element instanceof HTMLInputElement
+        ? formatConstrainedInput(element.type, value, {
+            min: element.min,
+            max: element.max,
+            step: element.step,
+          })
+        : value;
+    setter.call(element, written);
+    if (element instanceof HTMLInputElement && written !== value && element.value !== written) {
+      throw new PageControlError(
+        "NOT_FOUND",
+        `The ${element.type} field rejected "${value}". Use ${constrainedInputHint(element.type, {
+          min: element.min,
+          max: element.max,
+          step: element.step,
+        })}.`,
+      );
+    }
   } else if (element instanceof HTMLSelectElement) {
     const setter = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, "value")?.set;
     if (!setter) throw new PageControlError("NOT_FOUND", "The select value setter is unavailable");
