@@ -11,7 +11,13 @@ test("centers the complete Options layout on wide displays", async ({ extension 
       const element = root.querySelector<HTMLElement>(selector);
       if (!element) throw new Error(`Missing ${selector}`);
       const rect = element.getBoundingClientRect();
-      return { left: rect.left, right: rect.right, width: rect.width };
+      return {
+        left: rect.left,
+        right: rect.right,
+        top: rect.top,
+        bottom: rect.bottom,
+        width: rect.width,
+      };
     };
     return {
       card: box(".wa-settings-view > .wa-settings-card"),
@@ -24,16 +30,42 @@ test("centers the complete Options layout on wide displays", async ({ extension 
   });
   expect(geometry.card.width).toBe(1280);
   expect(Math.abs(geometry.card.left - (1920 - geometry.card.width) / 2)).toBeLessThan(1);
-  expect(geometry.header.left).toBe(geometry.card.left);
-  expect(geometry.header.right).toBe(geometry.card.right);
+  expect(geometry.card.top).toBe(24);
+  expect(geometry.card.bottom).toBeLessThanOrEqual(1060);
+  expect(geometry.header.left - geometry.card.left).toBeLessThanOrEqual(1);
+  expect(geometry.card.right - geometry.header.right).toBeLessThanOrEqual(1);
   expect(geometry.nav.left).toBeGreaterThanOrEqual(geometry.card.left);
   expect(geometry.content.right).toBeLessThanOrEqual(geometry.card.right);
   expect(geometry.save.right).toBeLessThan(geometry.card.right);
   expect(geometry.close.right).toBeGreaterThan(geometry.save.right);
+  await expect(page.getByRole("heading", { name: "概览", exact: true })).toBeVisible();
   await page.screenshot({ path: testInfo.outputPath("options-wide-1920.png") });
+
+  await page
+    .getByRole("navigation", { name: "设置分类" })
+    .getByRole("button", { name: "模型" })
+    .click();
+  await expect(page.getByRole("heading", { name: "模型", exact: true })).toBeVisible();
+  await page.screenshot({ path: testInfo.outputPath("options-model-1920.png") });
 
   await page.setViewportSize({ width: 1024, height: 900 });
   await expect.poll(async () => card.evaluate((el) => el.getBoundingClientRect().width)).toBe(1024);
+  await page.setViewportSize({ width: 400, height: 900 });
+  await expect.poll(async () => card.evaluate((el) => el.getBoundingClientRect().width)).toBe(400);
+  await page.screenshot({ path: testInfo.outputPath("options-model-400.png") });
+
+  await page.setViewportSize({ width: 1920, height: 1080 });
+  await page.emulateMedia({ colorScheme: "dark" });
+  await expect(page.locator(".wa-options-page-heading h2")).toHaveText("模型");
+  await expect
+    .poll(() =>
+      page
+        .getByRole("navigation", { name: "设置分类" })
+        .getByRole("button", { name: "模型" })
+        .evaluate((element) => getComputedStyle(element).backgroundColor),
+    )
+    .toBe("rgb(48, 48, 76)");
+  await page.screenshot({ path: testInfo.outputPath("options-model-dark-1920.png") });
 });
 
 test("desktop options navigation, fixed layout, and narrow layouts", async ({

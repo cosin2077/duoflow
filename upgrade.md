@@ -1,5 +1,9 @@
 # Chrome 原生增强
 
+## Options 设置工作区视觉调整（2026-11-15）
+
+- 延续 1280px 最大宽度，为宽屏 Options 增加独立页面外框、分层导航、各分类页首说明、清晰的状态卡与表单节奏；窄屏仍使用全宽导航和单列内容。修正宽屏外边距与旧 `100vh` 叠加导致的底部溢出，并复核深色模式。截图与验证边界见 [Options 视觉调整](docs/reviews/options-visual-20261115/README.md)。
+
 ## Options 宽屏内容宽度（2026-11-15）
 
 - `options.html` 的顶栏、分类导航和正文统一限制在居中的 1280px 容器内；较窄窗口保持全宽，保存状态与关闭按钮跟随容器右缘。宽屏截图和验证边界见 [Options 宽屏布局](docs/reviews/options-maxwidth-20261115/README.md)。
