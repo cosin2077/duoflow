@@ -749,7 +749,16 @@
   display: flex;
   flex-direction: column;
 }
-.wa-chat-shell.is-sidepanel:has(.wa-conversation-popover) > .wa-chat-header {
+/* The drawer is a child of the header. Hide the header chrome without hiding the drawer. */
+.wa-chat-shell.is-sidepanel:has(.wa-conversation-popover) > .wa-chat-header > :not(.wa-r9-header-actions),
+.wa-chat-shell.is-sidepanel:has(.wa-conversation-popover)
+  > .wa-chat-header
+  .wa-r9-header-actions
+  > :not(.wa-header-actions),
+.wa-chat-shell.is-sidepanel:has(.wa-conversation-popover)
+  > .wa-chat-header
+  .wa-header-actions
+  > :not(.wa-conversation-menu) {
   visibility: hidden;
   pointer-events: none;
 }
