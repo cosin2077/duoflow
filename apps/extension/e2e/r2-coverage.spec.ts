@@ -243,7 +243,7 @@ test("page shell remains in the viewport under transformed body and direct-child
       await input.fill("R2_VIEWPORT_DRAFT");
       await send.click({ trial: true });
       await input.fill("");
-      await page.getByText("从当前页面开始", { exact: true }).click();
+      await page.getByText("想在这个页面上做点什么？", { exact: true }).click();
       await page.mouse.move(1, 1);
       await page.screenshot({
         path: testInfo.outputPath(`body-style-${colorScheme}-${width}.png`),

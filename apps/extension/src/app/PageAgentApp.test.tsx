@@ -4543,7 +4543,9 @@ describe("PageAgentApp agent workflow", () => {
 
     await user.click(screen.getByRole("button", { name: "新建会话" }));
     await waitFor(() => expect(source.create).toHaveBeenCalledOnce());
-    expect(screen.getByTestId("message-scroll-boundary")).toHaveTextContent("从当前页面开始");
+    expect(screen.getByTestId("message-scroll-boundary")).toHaveTextContent(
+      "想在这个页面上做点什么？",
+    );
     expect(screen.getByRole("button", { name: "总结当前页" })).toBeInTheDocument();
 
     await user.click(screen.getByRole("button", { name: "工作台" }));

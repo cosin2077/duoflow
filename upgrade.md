@@ -1,5 +1,9 @@
 # Chrome 原生增强
 
+## 页内空会话设计收敛（2026-11-15）
+
+- 页内主面板空会话按宽度呈现双列或单列快捷卡，统一欢迎文案、图标、输入区与头部视觉；宽面板的次要操作收进“更多”菜单，窄面板保留原直达控件。文案说明操作权限由当前会话设置决定，不将自动执行误称为一律先审批。复验截图与边界见 [页内空会话设计复验](docs/reviews/page-welcome-20261115/README.md)。
+
 ## 实机体验与交互安全第一批缺陷修复（2026-11-15）
 
 - **页内设置稳定呼起与跨进程契约**：修复页内工作台点击「设置」齿轮时因 Content Script 丢失 User Gesture 导致 Service Worker `openExtensionSurface` / `sidePanel.open` 静默失败的缺陷，改为通过原生 `chrome.tabs.create` 直接定位并打开 `options.html`，支持携带会话上下文参数并自动聚焦。

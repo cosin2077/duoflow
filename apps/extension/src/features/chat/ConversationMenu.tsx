@@ -475,7 +475,11 @@ export function ConversationMenu({
         data-tip={triggerLabel}
         onClick={() => setOpen((current) => !current)}
       >
-        <WebAssistIcon name="menu" aria-hidden="true" />
+        {sidepanel ? (
+          <WebAssistIcon name="menu" aria-hidden="true" />
+        ) : (
+          <Clock3 aria-hidden="true" size={16} />
+        )}
       </button>
       {open ? (
         <div

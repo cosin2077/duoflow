@@ -41,9 +41,12 @@ test("R1 panel geometry and approved narrow history layout", async ({
       expect((closeBox?.x ?? 0) + (closeBox?.width ?? 0)).toBeLessThanOrEqual(width);
       const titleBox = await panel.locator(".wa-chat-header h1").boundingBox();
       expect(titleBox?.width ?? 0, `header title at ${width}px`).toBeGreaterThanOrEqual(72);
-      const emptySubtitle = panel.getByText("我能阅读并操作当前页面。", { exact: true });
+      const emptySubtitle = panel.getByText(
+        "我能阅读并操作当前页面，具体权限由当前会话设置决定。",
+        { exact: true },
+      );
       await expect(emptySubtitle).toBeVisible();
-      await expect(emptySubtitle).toHaveCSS("font-size", "13px");
+      await expect(emptySubtitle).toHaveCSS("font-size", "15px");
       const visibleHeaderButtons = await panel
         .locator(".wa-chat-header .wa-header-actions button:visible")
         .evaluateAll((buttons) => buttons.map((button) => button.getBoundingClientRect().toJSON()));
@@ -262,36 +265,24 @@ test("R1 panel geometry and approved narrow history layout", async ({
       expect(permissionGeometry.iconWidth).toBe(14);
       if (width === 400) {
         const typography = await composer.evaluate((root) => {
-          const research = root.querySelector<HTMLElement>(".wa-deep-research-toggle");
-          const researchLabel = root.querySelector<HTMLElement>(".wa-r9-tool-label");
           const permissionButton = root.querySelector<HTMLElement>(
             ".wa-permission-control .wa-more-button",
           );
           const permissionLabel = root.querySelector<HTMLElement>(".wa-r9-permission-label");
-          if (!research || !researchLabel || !permissionButton || !permissionLabel) {
-            throw new Error("Composer labels missing");
-          }
-          const researchStyle = getComputedStyle(researchLabel);
+          if (!permissionButton || !permissionLabel) throw new Error("Permission label missing");
           const permissionStyle = getComputedStyle(permissionLabel);
-          const icon = research.querySelector<SVGElement>("svg");
           const shield = permissionButton.querySelector<SVGElement>("svg");
-          if (!icon || !shield) throw new Error("Composer icons missing");
+          if (!shield) throw new Error("Permission icon missing");
           return {
-            researchSize: researchStyle.fontSize,
-            researchWeight: researchStyle.fontWeight,
             permissionSize: permissionStyle.fontSize,
             permissionWeight: permissionStyle.fontWeight,
-            researchColor: researchStyle.color,
-            permissionColor: permissionStyle.color,
             shieldGap:
               permissionLabel.getBoundingClientRect().left - shield.getBoundingClientRect().right,
           };
         });
-        expect(typography.researchSize).toBe("13px");
-        expect(typography.researchWeight).toBe("400");
+        await expect(composer.locator(".wa-deep-research-toggle")).toHaveCount(0);
         expect(typography.permissionSize).toBe("13px");
         expect(typography.permissionWeight).toBe("400");
-        expect(typography.researchColor).toBe(typography.permissionColor);
         expect(typography.shieldGap).toBe(4);
       }
       await page.screenshot({ path: resolve(shotDir, `permission-tip-${theme}-${width}.png`) });

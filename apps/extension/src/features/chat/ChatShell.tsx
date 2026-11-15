@@ -21,6 +21,7 @@ import {
   PenLine,
   Pin,
   Settings,
+  SlidersHorizontal,
 } from "lucide-react";
 import {
   type PointerEventHandler,
@@ -551,6 +552,8 @@ export function ChatShell({
     active.includes(status) ||
     stopping ||
     (activity !== undefined && !["idle", "completed", "failed"].includes(activity.phase));
+  const emptyPageConversation = !sidepanel && messages.length === 0 && !hasConversationProgress;
+  const wideWelcomeHeader = emptyPageConversation && expandedHeader;
   /**
    * The composer clears the draft as soon as a send is accepted, while the run itself may still
    * be `created`/`paused` for a tick. Without this the send button vanishes with nothing in its
@@ -624,7 +627,7 @@ export function ChatShell({
   );
   const headerActions = (
     <div className="wa-header-actions">
-      {!sidepanel && transferLabel && onTransferElsewhere ? (
+      {!sidepanel && !wideWelcomeHeader && transferLabel && onTransferElsewhere ? (
         <button
           type="button"
           className="wa-r9-secondary-action"
@@ -637,6 +640,7 @@ export function ChatShell({
         </button>
       ) : null}
       {sidepanel ? newConversationButton : null}
+      {wideWelcomeHeader ? newConversationButton : null}
       <ConversationMenu
         sidepanel={sidepanel}
         triggerLabel={sidepanel ? "打开历史会话" : "工作台"}
@@ -682,8 +686,8 @@ export function ChatShell({
         onOpenClipConversation={onOpenClipConversation}
         onDeleteClip={onDeleteClip}
       />
-      {!sidepanel ? newConversationButton : null}
-      {!sidepanel && wideHeader && onToggleDocked ? (
+      {!sidepanel && !wideWelcomeHeader ? newConversationButton : null}
+      {!sidepanel && wideHeader && !wideWelcomeHeader && onToggleDocked ? (
         <button
           type="button"
           className="wa-header-button"
@@ -706,13 +710,17 @@ export function ChatShell({
             onOpenSettings?.();
           }}
         >
-          <WebAssistIcon name="settings" aria-hidden="true" />
+          {wideWelcomeHeader ? (
+            <SlidersHorizontal size={16} aria-hidden="true" />
+          ) : (
+            <WebAssistIcon name="settings" aria-hidden="true" />
+          )}
         </button>
       ) : null}
       <ActionMenu
         label="更多对话操作"
         nestSecondary={sidepanel}
-        inline={!sidepanel && expandedHeader}
+        inline={!sidepanel && expandedHeader && !wideWelcomeHeader}
       >
         {!sidepanel && transferLabel && onTransferElsewhere ? (
           <button
@@ -799,7 +807,7 @@ export function ChatShell({
             <span>{transferLabel}</span>
           </button>
         ) : null}
-        {!sidepanel && !wideHeader && onToggleDocked ? (
+        {!sidepanel && (!wideHeader || wideWelcomeHeader) && onToggleDocked ? (
           <button
             type="button"
             className="wa-header-button"
