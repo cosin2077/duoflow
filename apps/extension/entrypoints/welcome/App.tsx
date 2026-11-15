@@ -45,9 +45,10 @@ export function WelcomeApp() {
   const runExample = async (index: number) => {
     const prompt = exampleTasks[index]?.prompt;
     if (prompt === undefined) return;
+    let copiedPrompt = false;
     try {
       await navigator.clipboard.writeText(prompt);
-      setCopied(index);
+      copiedPrompt = true;
     } catch {
       // 剪贴板不可用时仍然尝试打开目标网页与侧栏。
     }
@@ -57,6 +58,7 @@ export function WelcomeApp() {
       if (normalTab?.id !== undefined) {
         await chrome.tabs.update(normalTab.id, { active: true });
         await chrome.sidePanel.open({ tabId: normalTab.id });
+        if (copiedPrompt) setCopied(index);
         setSidebarError(undefined);
         return;
       }
@@ -67,6 +69,7 @@ export function WelcomeApp() {
         return;
       }
       await chrome.sidePanel.open({ tabId: tab.id });
+      if (copiedPrompt) setCopied(index);
       setSidebarError(undefined);
     } catch {
       setSidebarError("没能打开侧栏。请打开任意网页，再点击扩展图标。");

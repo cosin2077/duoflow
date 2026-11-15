@@ -138,5 +138,7 @@ describe("WelcomeApp [WP7 WA-043]", () => {
     await user.click(taskButtons[0] as HTMLElement);
 
     expect(await screen.findByRole("alert")).toHaveTextContent("没能打开侧栏");
+    expect(screen.queryByRole("button", { name: "已复制，侧栏已打开" })).not.toBeInTheDocument();
+    expect(screen.getAllByRole("button", { name: "复制指令并打开侧栏" }).length).toBeGreaterThan(0);
   });
 });
