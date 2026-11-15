@@ -1,5 +1,41 @@
 import { expect, test } from "./fixtures/extension";
 
+test("centers the complete Options layout on wide displays", async ({ extension }, testInfo) => {
+  const page = await extension.openExtensionPage("options.html");
+  await page.setViewportSize({ width: 1920, height: 1080 });
+  const card = page.locator(".wa-settings-view > .wa-settings-card");
+  await expect(card).toBeVisible();
+  const geometry = await page.evaluate(() => {
+    const root = document.querySelector<HTMLElement>("#root")?.shadowRoot ?? document;
+    const box = (selector: string) => {
+      const element = root.querySelector<HTMLElement>(selector);
+      if (!element) throw new Error(`Missing ${selector}`);
+      const rect = element.getBoundingClientRect();
+      return { left: rect.left, right: rect.right, width: rect.width };
+    };
+    return {
+      card: box(".wa-settings-view > .wa-settings-card"),
+      header: box(".wa-settings-header"),
+      nav: box(".wa-settings-discovery"),
+      content: box(".wa-options-content"),
+      save: box(".wa-settings-header > .wa-save-footer"),
+      close: box(".wa-settings-header > .wa-icon-command"),
+    };
+  });
+  expect(geometry.card.width).toBe(1280);
+  expect(Math.abs(geometry.card.left - (1920 - geometry.card.width) / 2)).toBeLessThan(1);
+  expect(geometry.header.left).toBe(geometry.card.left);
+  expect(geometry.header.right).toBe(geometry.card.right);
+  expect(geometry.nav.left).toBeGreaterThanOrEqual(geometry.card.left);
+  expect(geometry.content.right).toBeLessThanOrEqual(geometry.card.right);
+  expect(geometry.save.right).toBeLessThan(geometry.card.right);
+  expect(geometry.close.right).toBeGreaterThan(geometry.save.right);
+  await page.screenshot({ path: testInfo.outputPath("options-wide-1920.png") });
+
+  await page.setViewportSize({ width: 1024, height: 900 });
+  await expect.poll(async () => card.evaluate((el) => el.getBoundingClientRect().width)).toBe(1024);
+});
+
 test("desktop options navigation, fixed layout, and narrow layouts", async ({
   extension,
 }, testInfo) => {
