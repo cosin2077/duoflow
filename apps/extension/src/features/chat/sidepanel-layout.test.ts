@@ -288,6 +288,87 @@ describe("R9 sidepanel narrow geometry (source CSS, real Chromium)", () => {
     }
   });
 
+  it("keeps the inline card action row above its own composer at 320px", async () => {
+    const page = await browser.newPage({ viewport: { width: 360, height: 640 } });
+    try {
+      await page.setContent(`<html><head><style>${css()}</style></head><body style="margin:0">
+        <div class="wa-root">
+          <section class="wa-inline-agent is-bottom is-left" style="position:relative;width:320px;height:442px">
+            <header><h2>选区对话，不是当前主会话</h2></header>
+            <p class="wa-inline-selection">This domain is for use in documentation examples.</p>
+            <div class="wa-inline-messages">
+              <div class="wa-message-scroll"><ol class="wa-message-list">
+                <li class="wa-message wa-message-assistant">
+                  <div class="wa-message-bubble"><div class="wa-message-content-inner"><p>example.com 是 IANA 保留的示例域名。</p></div></div>
+                  <fieldset class="wa-message-actions" aria-label="消息操作">
+                    <button aria-label="复制这条消息"><svg width="14" height="14"></svg></button>
+                    <button aria-label="重新生成这条回复"><svg width="14" height="14"></svg></button>
+                    <button aria-label="从这条消息分叉"><svg width="14" height="14"></svg></button>
+                    <time class="wa-message-time"><span class="wa-message-time-full">2026-11-15 10:37:09</span><span class="wa-message-time-short">10:37</span></time>
+                  </fieldset>
+                </li>
+              </ol></div>
+            </div>
+            <div class="wa-inline-composer-slot">
+              <form>
+                <div class="wa-composer-input-wrap"><textarea aria-label="围绕选区提问"></textarea></div>
+                <label class="wa-icon-button wa-inline-attach-action">附件</label>
+                <fieldset class="wa-inline-composer-actions">
+                  <button class="wa-icon-button" type="button" aria-label="单次深度调研"></button>
+                  <button class="wa-icon-button wa-inline-submit" type="submit" aria-label="发送 Inline 问题"></button>
+                </fieldset>
+              </form>
+            </div>
+            <button class="wa-inline-resize" type="button" aria-label="调整 Inline Agent 大小"></button>
+          </section>
+        </div>
+      </body></html>`);
+      const boxes = await page.evaluate(() => {
+        const box = (selector: string) => {
+          const node = document.querySelector(selector);
+          if (!node) throw new Error(`missing ${selector}`);
+          const rect = node.getBoundingClientRect();
+          return {
+            top: Math.round(rect.top),
+            bottom: Math.round(rect.bottom),
+            left: Math.round(rect.left),
+            right: Math.round(rect.right),
+            height: Math.round(rect.height),
+          };
+        };
+        const time = getComputedStyle(document.querySelector(".wa-message-time-full") as Element);
+        const short = getComputedStyle(document.querySelector(".wa-message-time-short") as Element);
+        return {
+          actions: box(".wa-message-actions"),
+          button: box(".wa-message-actions button"),
+          composer: box(".wa-inline-agent form"),
+          input: box("textarea"),
+          submit: box(".wa-inline-submit"),
+          timeFull: time.display,
+          timeShort: short.display,
+          resize: box(".wa-inline-resize"),
+          attach: box(".wa-inline-attach-action"),
+          card: box(".wa-inline-agent"),
+        };
+      });
+      const overlaps = (
+        a: { top: number; bottom: number; left: number; right: number },
+        b: { top: number; bottom: number; left: number; right: number },
+      ) => a.top < b.bottom && a.bottom > b.top && a.left < b.right && a.right > b.left;
+      expect(boxes.button.height).toBeLessThanOrEqual(boxes.actions.height);
+      expect(boxes.actions.bottom).toBeLessThanOrEqual(boxes.composer.top);
+      expect(boxes.input.bottom).toBeLessThanOrEqual(boxes.submit.top);
+      expect(boxes.resize.left).toBeLessThanOrEqual(boxes.card.left + 8);
+      expect(boxes.resize.bottom).toBeGreaterThanOrEqual(boxes.card.bottom - 8);
+      expect(overlaps(boxes.resize, boxes.submit)).toBe(false);
+      expect(overlaps(boxes.resize, boxes.attach)).toBe(false);
+      expect(boxes.timeFull).toBe("none");
+      expect(boxes.timeShort).not.toBe("none");
+    } finally {
+      await page.close();
+    }
+  });
+
   for (const width of [280, 320, 360, 420]) {
     it(`keeps the expanded text and toggle at the same horizontal position at ${width}px`, async () => {
       const page = await browser.newPage({ viewport: { width, height: 600 } });

@@ -2342,8 +2342,7 @@
   position: relative;
 }
 .wa-inline-agent form > .wa-composer-input-wrap {
-  grid-column: 2;
-  grid-row: 1;
+  grid-area: input;
 }
 .wa-inline-agent .wa-composer-input-wrap textarea {
   width: 100%;
@@ -4615,17 +4614,22 @@ mark.wa-research-text.is-pending {
   position: relative;
   margin-top: auto;
   border-top: 1px solid var(--wa-line);
-  padding: 0.55rem var(--wa-md) var(--wa-md);
+  /* Bottom padding clears the corner resize grip so the tool row does not sit on it. */
+  padding: 0.55rem var(--wa-md) calc(var(--wa-md) + 0.35rem);
   display: grid;
-  grid-template-columns: auto minmax(0, 1fr) auto;
-  align-items: end;
+  grid-template-columns: auto minmax(0, 1fr);
+  grid-template-areas:
+    "input input"
+    "attach actions";
+  align-items: center;
   gap: var(--wa-sm);
 }
 .wa-inline-composer-actions {
   display: flex;
-  grid-column: 3;
+  grid-area: actions;
   min-width: 0;
   align-items: center;
+  justify-content: flex-end;
   flex: none;
   gap: var(--wa-sm);
   padding: 0;
@@ -4640,12 +4644,13 @@ mark.wa-research-text.is-pending {
   min-height: 2rem;
 }
 .wa-inline-agent .wa-inline-attach-action {
-  align-self: end;
-  grid-column: 1;
-  grid-row: 1;
+  align-self: center;
+  grid-area: attach;
+  margin-left: 0.85rem;
 }
-.wa-inline-agent form > textarea {
-  grid-column: 2;
+.wa-inline-agent form > textarea,
+.wa-inline-agent form > .wa-composer-input-wrap {
+  grid-area: input;
 }
 .wa-inline-agent .wa-research-mode-toggle {
   display: inline-flex;
@@ -4718,6 +4723,18 @@ mark.wa-research-text.is-pending {
   background: transparent;
   cursor: nwse-resize;
 }
+/* The submit sits bottom-right. The grip stays bottom-left, but only the
+   painted corner is a hit target so it does not cover the attach button. */
+.wa-inline-agent .wa-inline-resize {
+  right: auto;
+  left: 0.15rem;
+  bottom: 0.15rem;
+  width: 0.7rem;
+  min-width: 0.7rem;
+  height: 0.7rem;
+  min-height: 0.7rem;
+  cursor: nesw-resize;
+}
 .wa-inline-agent .wa-inline-resize::after,
 .wa-xlate-card .wa-xlate-resize::after {
   position: absolute;
@@ -4729,6 +4746,12 @@ mark.wa-research-text.is-pending {
   border-bottom: 2px solid var(--wa-ink-soft);
   content: "";
 }
+.wa-inline-agent .wa-inline-resize::after {
+  right: auto;
+  left: 0.2rem;
+  border-right: 0;
+  border-left: 2px solid var(--wa-ink-soft);
+}
 .wa-inline-agent .wa-inline-error {
   color: var(--wa-error-ink);
 }
@@ -4738,6 +4761,32 @@ mark.wa-research-text.is-pending {
   max-height: 18rem;
   overflow: hidden;
   border-block: 1px solid var(--wa-line);
+  container-type: inline-size;
+  container-name: wa-inline-transcript;
+}
+/* The card is 320px by default. A 36px action row shares that edge with the
+   composer and reads as one broken toolbar, so keep the actions inside the bubble. */
+.wa-root .wa-inline-messages .wa-message-actions {
+  height: auto;
+  min-height: 28px;
+  flex-wrap: wrap;
+  align-items: center;
+  row-gap: 0;
+}
+.wa-root .wa-inline-messages .wa-message-actions button {
+  width: 28px;
+  min-width: 28px;
+  height: 28px;
+  min-height: 28px;
+}
+.wa-root .wa-inline-messages .wa-message-time {
+  margin-left: auto;
+}
+.wa-root .wa-inline-messages .wa-message-time-full {
+  display: none;
+}
+.wa-root .wa-inline-messages .wa-message-time-short {
+  display: inline;
 }
 .wa-xlate-card {
   display: flex;
@@ -5125,13 +5174,20 @@ mark.wa-research-text.is-pending {
     padding-left: max(var(--wa-md), env(safe-area-inset-left, 0px));
     padding-right: max(var(--wa-md), env(safe-area-inset-right, 0px));
   }
-  /* Message and queue actions are tapped with a thumb too. */
+  /* Message and queue actions are tapped with a thumb too.
+     The 320px inline card keeps its own 28px row; 44px targets collide with the composer. */
   .wa-message-actions button,
   .wa-attachment-tray button,
   .wa-queue-actions button,
   .wa-activity-stop {
     min-width: 44px;
     min-height: 44px;
+  }
+  .wa-root .wa-inline-messages .wa-message-actions button {
+    width: 28px;
+    min-width: 28px;
+    height: 28px;
+    min-height: 28px;
   }
   .wa-panel-resize {
     display: none;
@@ -5172,19 +5228,20 @@ mark.wa-research-text.is-pending {
     place-items: center;
   }
   .wa-inline-agent form {
-    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-columns: auto minmax(0, 1fr);
+    grid-template-areas:
+      "input input"
+      "attach actions";
   }
-  .wa-inline-agent form > textarea {
-    grid-column: 1 / -1;
-    grid-row: 1;
+  .wa-inline-agent form > textarea,
+  .wa-inline-agent form > .wa-composer-input-wrap {
+    grid-area: input;
   }
   .wa-inline-agent .wa-inline-attach-action {
-    grid-column: 1;
-    grid-row: 2;
+    grid-area: attach;
   }
   .wa-inline-agent .wa-inline-composer-actions {
-    grid-column: 2;
-    grid-row: 2;
+    grid-area: actions;
     justify-self: end;
   }
   .wa-inline-agent .wa-research-mode-toggle span {
@@ -5195,12 +5252,17 @@ mark.wa-research-text.is-pending {
     clip-path: inset(50%);
     white-space: nowrap;
   }
-  .wa-inline-agent .wa-inline-resize,
   .wa-xlate-card .wa-xlate-resize {
     width: 2.75rem;
     min-width: 2.75rem;
     height: 2.75rem;
     min-height: 2.75rem;
+  }
+  .wa-inline-agent .wa-inline-resize {
+    width: 1.25rem;
+    min-width: 1.25rem;
+    height: 1.25rem;
+    min-height: 1.25rem;
   }
 }
 @keyframes wa-sheet-enter {
