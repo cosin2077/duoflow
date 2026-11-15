@@ -114,31 +114,42 @@ describe("R9 sidepanel narrow geometry (source CSS, real Chromium)", () => {
       const drawer = `<div class="wa-conversation-popover" style="position:fixed;left:0;right:0;bottom:0">
         <div class="wa-conversation-popover-title"><button class="wa-history-back" aria-label="返回对话">返回</button><h2>历史会话</h2><div class="wa-history-header-actions"><button class="wa-header-button" aria-label="新建会话">新建</button><button class="wa-header-button" aria-label="更多历史操作">更多</button></div></div>
       </div>`;
+      // The live menu renders the drawer inside the header, so the hide rule must spare it.
       const openMarkup = markup.replace(
-        `<div class="wa-conversation-menu"><button class="wa-header-button" aria-label="打开历史会话"><svg width="15" height="15"></svg></button></div>`,
-        `<div class="wa-conversation-menu"><button class="wa-header-button" aria-label="打开历史会话"><svg width="15" height="15"></svg></button>${drawer}</div>`,
+        `<div class="wa-header-actions"><button class="wa-header-button" aria-label="新建会话"><svg width="15" height="15"></svg></button><div class="wa-conversation-menu"><button class="wa-header-button" aria-label="打开历史会话"><svg width="15" height="15"></svg></button></div>`,
+        `<div class="wa-header-actions"><button class="wa-header-button" aria-label="新建会话"><svg width="15" height="15"></svg></button><div class="wa-conversation-menu"><button class="wa-header-button" aria-label="打开历史会话"><svg width="15" height="15"></svg></button>${drawer}</div>`,
       );
       await page.setContent(
         `<html><head><style>${sidepanelCss()}</style></head><body style="margin:0">${openMarkup}</body></html>`,
       );
       const overlap = await page.evaluate(() => {
-        const header = document.querySelector(".wa-chat-header") as HTMLElement | null;
-        const back = document.querySelector(".wa-history-back")?.getBoundingClientRect();
+        const identity = document.querySelector(".wa-chat-identity") as HTMLElement | null;
+        const menu = document.querySelector(".wa-conversation-menu") as HTMLElement | null;
+        const back = document.querySelector(".wa-history-back") as HTMLElement | null;
         const title = document.querySelector(".wa-chat-identity button")?.getBoundingClientRect();
-        if (!header || !back || !title) return { inert: false, hidden: false };
-        const style = getComputedStyle(header);
+        const backBox = back?.getBoundingClientRect();
+        if (!identity || !menu || !back || !title || !backBox) {
+          return { titleHidden: false, drawerVisible: false, covered: false };
+        }
+        const titleStyle = getComputedStyle(identity);
+        const backStyle = getComputedStyle(back);
+        const menuStyle = getComputedStyle(menu);
         const intersects =
-          back.top < title.bottom &&
-          back.bottom > title.top &&
-          back.left < title.right &&
-          back.right > title.left;
+          backBox.top < title.bottom &&
+          backBox.bottom > title.top &&
+          backBox.left < title.right &&
+          backBox.right > title.left;
         return {
-          inert: style.visibility === "hidden" && style.pointerEvents === "none",
-          hidden: intersects && style.visibility === "hidden",
+          titleHidden: titleStyle.visibility === "hidden" && titleStyle.pointerEvents === "none",
+          drawerVisible:
+            menuStyle.visibility === "visible" &&
+            menuStyle.pointerEvents !== "none" &&
+            backStyle.visibility === "visible" &&
+            backStyle.pointerEvents !== "none",
+          covered: intersects && titleStyle.visibility === "hidden",
         };
       });
-      expect(overlap.inert).toBe(true);
-      expect(overlap.hidden).toBe(true);
+      expect(overlap).toEqual({ titleHidden: true, drawerVisible: true, covered: true });
     } finally {
       await page.close();
     }
