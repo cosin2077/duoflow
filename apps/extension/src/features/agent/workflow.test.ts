@@ -5920,6 +5920,7 @@ describe("AgentWorkflow", () => {
 
     const draft = await workflow.createDraft(target());
     expect(draft).toMatchObject({ run: { status: "created" }, messages: [] });
+    await expect(workflow.listTaskTitles()).resolves.toEqual([{ runId: draft.run.id }]);
     await expect(workflow.listForTab(target().tabId)).resolves.toEqual([
       expect.objectContaining({ run: expect.objectContaining({ id: draft.run.id }) }),
     ]);
@@ -5947,6 +5948,7 @@ describe("AgentWorkflow", () => {
 
     const ephemeral = await workflow.createEphemeralDraft(target());
     expect(ephemeral.conversation.ephemeralTask).toBe(true);
+    await expect(workflow.listTaskTitles()).resolves.toEqual([]);
     await expect(workflow.listForTab(target().tabId)).resolves.toEqual([]);
     await expect(workflow.enforceConversationLimit(0)).resolves.toBe(0);
     await expect(database.conversations.get(ephemeral.conversation.id)).resolves.toMatchObject({
@@ -6129,6 +6131,9 @@ describe("AgentWorkflow", () => {
     });
     await expect(workflow.listForTab(target().tabId)).resolves.toMatchObject([
       { run: { id: continued.run.id }, conversation: { id: started.conversation.id } },
+    ]);
+    await expect(workflow.listTaskTitles()).resolves.toEqual([
+      { runId: continued.run.id, title: "读取标题" },
     ]);
 
     await workflow.deleteConversation(continued.run.id);

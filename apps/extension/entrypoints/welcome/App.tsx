@@ -25,6 +25,7 @@ const exampleTasks = [
 export function WelcomeApp() {
   const [providerConfigured, setProviderConfigured] = useState<boolean>();
   const [copied, setCopied] = useState<number>();
+  const [sidebarError, setSidebarError] = useState<string>();
 
   useEffect(() => {
     let active = true;
@@ -56,15 +57,19 @@ export function WelcomeApp() {
       if (normalTab?.id !== undefined) {
         await chrome.tabs.update(normalTab.id, { active: true });
         await chrome.sidePanel.open({ tabId: normalTab.id });
+        setSidebarError(undefined);
         return;
       }
       // 找不到可用的普通网页时新建示例网页并在其上打开侧栏，避免谎称“侧栏已打开”却跳转设置页。
       const tab = await chrome.tabs.create({ url: "https://example.com", active: true });
-      if (tab.id !== undefined) {
-        await chrome.sidePanel.open({ tabId: tab.id });
+      if (tab.id === undefined) {
+        setSidebarError("没能打开侧栏。请打开任意网页，再点击扩展图标。");
+        return;
       }
+      await chrome.sidePanel.open({ tabId: tab.id });
+      setSidebarError(undefined);
     } catch {
-      // 无法通过 API 唤起侧栏时引导用户在任意网页点击扩展图标。
+      setSidebarError("没能打开侧栏。请打开任意网页，再点击扩展图标。");
     }
   };
 
@@ -107,6 +112,7 @@ export function WelcomeApp() {
         <p className="wa-welcome-note">
           示例指令会复制到剪贴板并打开侧栏；粘贴到侧栏输入框发送即可开始。
         </p>
+        {sidebarError ? <p role="alert">{sidebarError}</p> : null}
       </section>
 
       <section className="wa-welcome-card">

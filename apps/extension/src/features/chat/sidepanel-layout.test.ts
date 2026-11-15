@@ -108,6 +108,42 @@ describe("R9 sidepanel narrow geometry (source CSS, real Chromium)", () => {
     });
   }
 
+  it("opens the history drawer below the chat header", async () => {
+    const page = await browser.newPage({ viewport: { width: 360, height: 820 } });
+    try {
+      const drawer = `<div class="wa-conversation-popover" style="position:fixed;left:0;right:0;bottom:0">
+        <div class="wa-conversation-popover-title"><button class="wa-history-back" aria-label="返回对话">返回</button><h2>历史会话</h2><div class="wa-history-header-actions"><button class="wa-header-button" aria-label="新建会话">新建</button><button class="wa-header-button" aria-label="更多历史操作">更多</button></div></div>
+      </div>`;
+      const openMarkup = markup.replace(
+        `<div class="wa-conversation-menu"><button class="wa-header-button" aria-label="打开历史会话"><svg width="15" height="15"></svg></button></div>`,
+        `<div class="wa-conversation-menu"><button class="wa-header-button" aria-label="打开历史会话"><svg width="15" height="15"></svg></button>${drawer}</div>`,
+      );
+      await page.setContent(
+        `<html><head><style>${sidepanelCss()}</style></head><body style="margin:0">${openMarkup}</body></html>`,
+      );
+      const overlap = await page.evaluate(() => {
+        const header = document.querySelector(".wa-chat-header") as HTMLElement | null;
+        const back = document.querySelector(".wa-history-back")?.getBoundingClientRect();
+        const title = document.querySelector(".wa-chat-identity button")?.getBoundingClientRect();
+        if (!header || !back || !title) return { inert: false, hidden: false };
+        const style = getComputedStyle(header);
+        const intersects =
+          back.top < title.bottom &&
+          back.bottom > title.top &&
+          back.left < title.right &&
+          back.right > title.left;
+        return {
+          inert: style.visibility === "hidden" && style.pointerEvents === "none",
+          hidden: intersects && style.visibility === "hidden",
+        };
+      });
+      expect(overlap.inert).toBe(true);
+      expect(overlap.hidden).toBe(true);
+    } finally {
+      await page.close();
+    }
+  });
+
   for (const width of [320, 360, 400]) {
     it(`centers provider onboarding in the ${width}px empty state`, async () => {
       const page = await browser.newPage({ viewport: { width, height: 820 } });

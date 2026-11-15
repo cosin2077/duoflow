@@ -62,7 +62,9 @@ function structure(html: string) {
     quotes: [...node.querySelectorAll("blockquote")].map((item) =>
       item.textContent?.replace(/\s+/gu, ""),
     ),
-    code: [...node.querySelectorAll("code")].map((item) => item.textContent?.trimEnd()),
+    code: [...node.querySelectorAll("pre code, :not(pre) > code")].map((item) =>
+      item.textContent?.trimEnd(),
+    ),
     links: [...node.querySelectorAll("a")].map((item) => [
       item.textContent,
       item.getAttribute("href"),
@@ -145,6 +147,24 @@ describe("committed upstream Markdown behavior", () => {
     const sources = [...node.querySelectorAll("img")].map((item) => item.getAttribute("src"));
     expect(sources).toContain(bitmap);
     expect(sources).not.toContain(vector);
+  });
+  it("turns a literal table break tag into a line break and leaves other HTML as text", () => {
+    const text = "| 策略 |\n| --- |\n| ① 强缓存<br>Caching Headers |\n| <script>alert(1)</script> |";
+    const node = document.createElement("div");
+    node.innerHTML = renderToStaticMarkup(<SafeMarkdown>{text}</SafeMarkdown>);
+    expect(node.querySelector("td br")).not.toBeNull();
+    expect(node.textContent).toContain("Caching Headers");
+    expect(node.textContent).not.toContain("<br>");
+    expect(node.querySelector("script")).toBeNull();
+    expect(node.textContent).toContain("<script>");
+  });
+  it("gives each fenced code block its own copy control", () => {
+    const text = "说明\n\n```ts\nconst value = 1;\n```";
+    const node = document.createElement("div");
+    node.innerHTML = renderToStaticMarkup(<SafeMarkdown>{text}</SafeMarkdown>);
+    expect(node.querySelector(".wa-code-block-lang")?.textContent).toBe("ts");
+    expect(node.querySelector("button")?.getAttribute("aria-label")).toBe("复制代码");
+    expect(node.querySelector("code")?.textContent).toContain("const value = 1;");
   });
   it("does not auto-link raw email addresses (WA-027)", () => {
     const text = "联系方式：alice@example.com 或访问 https://example.com";

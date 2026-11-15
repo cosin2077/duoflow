@@ -1,10 +1,13 @@
-import { Minus, Plus, X } from "lucide-react";
+import { Check, Copy, Minus, Plus, X } from "lucide-react";
 import {
+  Children,
   type ComponentProps,
+  isValidElement,
   type ReactNode,
   useCallback,
   useEffect,
   useMemo,
+  useRef,
   useState,
 } from "react";
 import { createPortal } from "react-dom";
@@ -17,7 +20,7 @@ import ReactMarkdown, {
 import remarkGfm from "remark-gfm";
 import { lockDocumentScroll, useUiRoot } from "../../platform/ui/ui-root";
 import { useManagedDialog } from "../../platform/ui/use-managed-dialog";
-import { MarkdownTable, MarkdownTableHeader } from "./markdown-components";
+import { MarkdownTable, MarkdownTableCell, MarkdownTableHeader } from "./markdown-components";
 import { prepareMarkdownTables } from "./markdown-tables";
 
 // Bitmap-only on purpose: every consumer today is <img src>, but a future "open image in a new
@@ -45,6 +48,50 @@ interface LightboxImage {
 
 type MarkdownImageProps = ComponentProps<"img"> & ExtraProps;
 type MarkdownAnchorProps = ComponentProps<"a"> & ExtraProps;
+
+function fenceLanguage(className: string | undefined): string {
+  const match = /language-([\w#+.-]+)/u.exec(className ?? "");
+  return match?.[1] ?? "";
+}
+
+function MarkdownCodeBlock({
+  children,
+  className,
+  ...props
+}: ComponentProps<"pre"> & ExtraProps) {
+  const host = useRef<HTMLPreElement>(null);
+  const [copied, setCopied] = useState(false);
+  const language = Children.toArray(children).reduce((found, node) => {
+    if (found || !isValidElement<{ className?: string }>(node)) return found;
+    return fenceLanguage(node.props.className);
+  }, "");
+  const copy = () => {
+    const text = host.current?.querySelector("code")?.textContent ?? "";
+    const write = navigator.clipboard?.writeText(text);
+    if (!write) return;
+    void write.then(
+      () => {
+        setCopied(true);
+        window.setTimeout(() => setCopied(false), 1500);
+      },
+      () => setCopied(false),
+    );
+  };
+  return (
+    <div className="wa-code-block">
+      <div className="wa-code-block-bar">
+        {language ? <span className="wa-code-block-lang">{language}</span> : <span />}
+        <button type="button" aria-label={copied ? "已复制" : "复制代码"} onClick={copy}>
+          {copied ? <Check aria-hidden="true" size={14} /> : <Copy aria-hidden="true" size={14} />}
+          {copied ? "已复制" : "复制代码"}
+        </button>
+      </div>
+      <pre ref={host} className={className} {...props}>
+        {children}
+      </pre>
+    </div>
+  );
+}
 
 function MarkdownLink({ node: _node, href, children, ...props }: MarkdownAnchorProps) {
   // WA-027: disable email autolink so email addresses remain plain text
@@ -211,6 +258,8 @@ export function SafeMarkdown({
           ...components,
           img: safeImage,
           th: MarkdownTableHeader,
+          td: MarkdownTableCell,
+          pre: MarkdownCodeBlock,
           table: MarkdownTable,
         }}
         urlTransform={safeMarkdownUrlTransform}

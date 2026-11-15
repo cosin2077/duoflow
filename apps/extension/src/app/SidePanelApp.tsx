@@ -394,6 +394,8 @@ export function RunsView({
 
   const displayTitles = useMemo(() => {
     const result = new Map([...titles].map(([id, title]) => [id, displayConversationTitle(title)]));
+    // Page titles only fill the task that belongs to the page currently shown.
+    // A cross-site row keeps its own title, or "未命名任务" when it has none.
     for (const run of runs) {
       const page = pageTitles.get(run.id);
       if (!result.has(run.id) && page && page.url === run.target?.url)
@@ -404,20 +406,36 @@ export function RunsView({
 
   useEffect(() => {
     void titleKey; // Refresh generated titles when the visible run revisions advance.
+    const listTitles = (
+      conversationSource as Partial<Pick<AgentSource, "listTaskTitles" | "list">> | undefined
+    )?.listTaskTitles;
     const list = (conversationSource as Partial<Pick<AgentSource, "list">> | undefined)?.list;
-    if (!list) return;
+    if (!listTitles && !list) return;
     let active = true;
-    void list()
-      .then((snapshots) => {
-        if (!active) return;
-        const next = new Map<string, string>();
-        for (const snapshot of snapshots) {
-          const title = snapshotTaskTitle(snapshot);
-          if (title) next.set(snapshot.run.id, title);
-        }
-        setTitles(next);
-      })
-      .catch(() => undefined);
+    const apply = (entries: Array<{ runId: string; title?: string }>) => {
+      if (!active) return;
+      const next = new Map<string, string>();
+      for (const entry of entries) {
+        if (entry.title) next.set(entry.runId, entry.title);
+      }
+      setTitles(next);
+    };
+    if (listTitles) {
+      void listTitles()
+        .then(apply)
+        .catch(() => undefined);
+    } else if (list) {
+      void list()
+        .then((snapshots) =>
+          apply(
+            snapshots.flatMap((snapshot) => {
+              const title = snapshotTaskTitle(snapshot);
+              return title ? [{ runId: snapshot.run.id, title }] : [];
+            }),
+          ),
+        )
+        .catch(() => undefined);
+    }
     return () => {
       active = false;
     };

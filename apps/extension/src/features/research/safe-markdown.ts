@@ -8,7 +8,11 @@ import ReactMarkdown, {
 } from "react-markdown";
 
 import remarkGfm from "remark-gfm";
-import { MarkdownTable, MarkdownTableHeader } from "../chat/markdown-components";
+import {
+  MarkdownTable,
+  MarkdownTableCell,
+  MarkdownTableHeader,
+} from "../chat/markdown-components";
 import { prepareMarkdownTables } from "../chat/markdown-tables";
 
 const safeUrlTransform: UrlTransform = (url, key, node) => {
@@ -25,6 +29,7 @@ const safeUrlTransform: UrlTransform = (url, key, node) => {
 
 const markdownComponents: Components = {
   th: MarkdownTableHeader,
+  td: MarkdownTableCell,
   table: MarkdownTable,
   a({ node: _node, href, children }: ComponentProps<"a"> & ExtraProps) {
     if (!href) return createElement("span", null, children);

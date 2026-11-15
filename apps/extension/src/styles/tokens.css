@@ -1001,6 +1001,49 @@
 .wa-message-content-inner > :first-child {
   margin-top: 0;
 }
+.wa-code-block {
+  position: relative;
+  margin: 0 0 var(--wa-sm);
+}
+.wa-code-block-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--wa-sm);
+  min-height: 28px;
+  padding: 2px var(--wa-sm);
+  border: 1px solid var(--wa-line);
+  border-bottom: 0;
+  border-radius: var(--wa-radius-sm) var(--wa-radius-sm) 0 0;
+  background: var(--wa-paper);
+}
+.wa-code-block-lang {
+  color: var(--wa-ink-soft);
+  font-size: var(--wa-font-2xs);
+}
+.wa-code-block-bar button {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  border: 0;
+  border-radius: var(--wa-radius-sm);
+  padding: 2px 6px;
+  color: var(--wa-ink-soft);
+  background: transparent;
+  font-size: var(--wa-font-2xs);
+  cursor: pointer;
+}
+.wa-code-block-bar button:hover {
+  color: var(--wa-ink);
+  background: var(--wa-accent-soft);
+}
+.wa-code-block pre {
+  margin: 0;
+  overflow: auto;
+  border: 1px solid var(--wa-line);
+  border-radius: 0 0 var(--wa-radius-sm) var(--wa-radius-sm);
+  padding: var(--wa-sm);
+}
 .wa-message-source-tag {
   display: inline-flex;
   margin-bottom: var(--wa-xs);
@@ -4962,17 +5005,16 @@ mark.wa-research-text.is-pending {
   }
   .wa-page-panel {
     position: fixed;
-    top: auto;
+    top: 0;
     right: 0;
     bottom: 0;
     left: 0;
     width: 100vw;
     min-width: 0;
-    /* A real bottom sheet: full height minus the collapsed peek, never taller than the viewport. */
-    height: var(--wa-sheet-height, 88dvh);
+    height: 100dvh;
     min-height: 0;
     max-height: 100dvh;
-    border-radius: var(--wa-radius-lg) var(--wa-radius-lg) 0 0;
+    border-radius: 0;
     animation-name: wa-sheet-enter;
     animation-duration: 320ms;
     animation-timing-function: cubic-bezier(0.16, 1, 0.3, 1);

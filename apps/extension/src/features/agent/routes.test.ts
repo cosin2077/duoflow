@@ -56,6 +56,7 @@ function unusedConversationMethods() {
     createDraft: vi.fn(unused),
     continueDraft: vi.fn(unused),
     listForTab: vi.fn(async () => []),
+    listTaskTitles: vi.fn(async () => []),
     renameConversation: vi.fn(unused),
     setMessageCollapsed: vi.fn(unused),
     getAutoSteeringPrompt: vi.fn(async () => ({ text: "", source: "builtin" as const })),
@@ -979,6 +980,41 @@ describe("agent message routes", () => {
       ok: true,
       value: [exampleSnapshot],
     });
+  });
+
+  it("returns task titles to the trusted side panel and refuses them on a web page", async () => {
+    const workflow = {
+      ...unusedConversationMethods(),
+      start: vi.fn(),
+      getSnapshot: vi.fn(),
+      findLatestForTab: vi.fn(),
+      steer: vi.fn(),
+      stop: vi.fn(),
+      listTaskTitles: vi.fn(async () => {
+        const runId = createId("run");
+        return [{ runId, title: "整理新闻" }];
+      }),
+    };
+    const handler = createAgentMessageHandler({
+      workflow: Promise.resolve(workflow),
+      documents: { get: () => undefined },
+      extensionId: "extension-id",
+    });
+    const trusted = await handler(request("agent.task-titles", {}), {
+      id: "extension-id",
+      url: "chrome-extension://extension-id/sidepanel.html",
+    });
+    expect(trusted).toMatchObject({
+      ok: true,
+      value: [{ title: "整理新闻" }],
+    });
+    const page = await handler(request("agent.task-titles", {}), {
+      id: "extension-id",
+      url: "https://example.test/page",
+      frameId: 0,
+      tab: { id: 7, windowId: 1 },
+    });
+    expect(page).toMatchObject({ ok: false, error: { code: "PERMISSION_DENIED" } });
   });
 
   it("routes durable queue operations independently from immediate steering", async () => {
