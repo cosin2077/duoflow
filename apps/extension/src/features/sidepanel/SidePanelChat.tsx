@@ -544,12 +544,13 @@ export function SidePanelChat({
       setLoadingTabId(undefined);
       return;
     }
-    // Extension pages never register a content executor, so every read here would reject and
+    // Extension pages and unsupported pages never register a content executor, so every read here would reject and
     // paint a red "读不到这个标签页的会话" banner for a page the Agent was never able to use.
-    if (extensionPage !== undefined) {
+    if (extensionPage !== undefined || unavailablePageHint(tab.url) !== undefined) {
       sessionRef.current = undefined;
       setSession(undefined);
       setLoadingTabId(undefined);
+      setLoadError(undefined);
       return;
     }
     let active = true;
@@ -591,7 +592,7 @@ export function SidePanelChat({
     return () => {
       active = false;
     };
-  }, [extensionPage, loadRequest, loadRetry, refreshHistory, source, tab?.id]);
+  }, [extensionPage, loadRequest, loadRetry, refreshHistory, source, tab?.id, tab?.url]);
 
   const retryLoad = useCallback(() => {
     setLoadError(undefined);
@@ -782,6 +783,7 @@ export function SidePanelChat({
         )
           return;
         explicitSelection.current = undefined;
+        setLoadError(undefined);
         switchTarget(next);
         if (copiedId) {
           sessionRef.current = undefined;
@@ -1336,7 +1338,6 @@ export function SidePanelChat({
       !browsedTab ||
       browsedTab.id === tab?.id ||
       loadingTabId !== undefined ||
-      loadError !== undefined ||
       changingTask ||
       starting ||
       handoff.busy ||
@@ -1355,7 +1356,6 @@ export function SidePanelChat({
     tab?.id,
     session,
     loadingTabId,
-    loadError,
     changingTask,
     starting,
     handoff.busy,
@@ -1390,6 +1390,18 @@ export function SidePanelChat({
           await chrome.tabs.update(owner.tabId, { active: true });
         } catch {
           setError("草稿已交给页面，但无法切换到该网页。请手动打开目标标签页。");
+        }
+      } else {
+        // 交接回侧栏时锁定当前任务目标，避免紧接着跟随到其他浏览中的标签页
+        if (
+          browsedTabRef.current &&
+          targetRef.current &&
+          browsedTabRef.current.id !== targetRef.current.id
+        ) {
+          explicitSelection.current = {
+            targetId: targetRef.current.id,
+            browsed: browsedTabRef.current,
+          };
         }
       }
     })()

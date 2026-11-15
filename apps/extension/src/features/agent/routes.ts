@@ -896,7 +896,26 @@ export function createAgentMessageHandler(options: AgentMessageHandlerOptions) {
         }
         case "agent.list": {
           EmptySchema.parse(request.params);
-          return success(request, await workflow.listForTab(requireTab(sender)));
+          const allSnapshots = await workflow.listForTab(requireTab(sender));
+          if (trustedPage || !sender.url) return success(request, allSnapshots);
+          const senderOrigin = (() => {
+            try {
+              return new URL(sender.url).origin;
+            } catch {
+              return undefined;
+            }
+          })();
+          if (!senderOrigin) return success(request, allSnapshots);
+          const filtered = allSnapshots.filter((snapshot) => {
+            const targetUrl = snapshot.run.target?.url;
+            if (!targetUrl) return true;
+            try {
+              return new URL(targetUrl).origin === senderOrigin;
+            } catch {
+              return true;
+            }
+          });
+          return success(request, filtered);
         }
         case "agent.new": {
           const { conversationId, reuseEmpty } = z

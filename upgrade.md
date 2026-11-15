@@ -1,5 +1,14 @@
 # Chrome 原生增强
 
+## 实机体验与交互安全第一批缺陷修复（2026-11-15）
+
+- **页内设置稳定呼起与跨进程契约**：修复页内工作台点击「设置」齿轮时因 Content Script 丢失 User Gesture 导致 Service Worker `openExtensionSurface` / `sidePanel.open` 静默失败的缺陷，改为通过原生 `chrome.tabs.create` 直接定位并打开 `options.html`，支持携带会话上下文参数并自动聚焦。
+- **ShadowRoot 键盘焦点闭环自愈**：修复页内工作台输入框按 Esc 时，组件在清空文本并执行 `.blur()` 后导致焦点滑出 ShadowRoot 丢失到宿主页 `document.body`、进而导致第二次 Esc 无法关闭面板的问题；通过为 ChatShell 容器增加 `tabIndex={-1}` 并在失焦后主动接回焦点，实现「首击清空/失焦、次击收起面板」的连贯体验。
+- **欢迎页示例与侧栏交互规范**：修复新手欢迎页快捷示例卡片逻辑，遇到非可注入普通网页时自动新建 `example.com` 示例标签页并引导打开 Side Panel，杜绝提示侧栏已打开却实际跳转 options 设置页的行为。
+- **侧栏内部页防护与会话交接锁定**：当侧栏随激活标签自动跟随切换至 `chrome://` 或 `chrome-extension://` 等不可注入扩展的内部页面时，静默跳过执行器探测，抑制无意义的红色错误横幅；在用户主动点击「在侧边栏继续」夺回控制权时锁定目标 Tab，防止自动跟随机制把进行中的会话错误切到当前浏览标签。
+- **跨站会话隐私隔离**：修复页内工作台在跨站点页面注入时会看到其他所有站点历史会话标题的隐私泄露风险；在 `agent.list` 处理中引入基于 `sender.url` 的 origin 判定与快照过滤，确保网页宿主只能看到当前站点的历史会话。
+- **表单提交与坐标点击 Fail-Closed 防护**：加固 `executor.ts`，扩展 `clickTargetRisk` 递归校验关联 `<form>` 的提交方式，将所有 POST 提交按钮均纳入 `page-commit` 风险动作；在 `clickAt` 执行前增加强制校验，对 `page-commit` 目标若未携带合法审批凭证（`expectedTargetToken`）则一律抛出 `PERMISSION_DENIED`，彻底杜绝坐标点击绕过审批卡。
+
 ## 运行时协议、数据导入与设置体验优化（Batch 1 & Batch 2，2026-11-14）
 
 - **大结果预览预算与自愈指引**：将 `TOOL_RESULT_PREVIEW_BYTES` 扩至 6 KiB，`TOOL_RESULT_PREVIEW_TOKENS` 扩至 1500 tokens（对齐上游 `f481192`）；文件落盘回执新增 `readHint`，提示模型使用 `file_system read` 分段续读；`file_system read` 支持无 `path` / `fileRef` 时的纯 `nextCursor` 游标连续读取；`run_js` 工具描述明确声明 eval 执行语义，并在语法错误时给出结构化自愈建议；`agent.files.read` UI RPC 的 operationId 参数化，消除多窗口分页冲突；`FileWorkspaceDialog` 剥离临时 `tool_<uuid>-` 前缀展示规范文件名。

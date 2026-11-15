@@ -48,19 +48,24 @@ export function WelcomeApp() {
       await navigator.clipboard.writeText(prompt);
       setCopied(index);
     } catch {
-      // 剪贴板不可用时仍然打开侧栏。
+      // 剪贴板不可用时仍然尝试打开目标网页与侧栏。
     }
     try {
-      const tabs = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
+      const tabs = await chrome.tabs.query({ currentWindow: true });
       const normalTab = tabs.find((tab) => tab.url?.startsWith("http"));
       if (normalTab?.id !== undefined) {
+        await chrome.tabs.update(normalTab.id, { active: true });
         await chrome.sidePanel.open({ tabId: normalTab.id });
         return;
       }
+      // 找不到可用的普通网页时新建示例网页并在其上打开侧栏，避免谎称“侧栏已打开”却跳转设置页。
+      const tab = await chrome.tabs.create({ url: "https://example.com", active: true });
+      if (tab.id !== undefined) {
+        await chrome.sidePanel.open({ tabId: tab.id });
+      }
     } catch {
-      // 找不到可用的普通页面时退回完整设置页。
+      // 无法通过 API 唤起侧栏时引导用户在任意网页点击扩展图标。
     }
-    await chrome.tabs.create({ url: chrome.runtime.getURL("options.html") });
   };
 
   return (

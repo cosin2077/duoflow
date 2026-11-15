@@ -279,7 +279,7 @@ import {
   registerTrustedPort,
 } from "../src/platform/messaging/ports";
 import { RpcRouter } from "../src/platform/messaging/router";
-import { configureSidePanel, openExtensionSurface } from "../src/platform/side-panel";
+import { configureSidePanel } from "../src/platform/side-panel";
 import { chromeSidePanelIntentSource } from "../src/platform/side-panel-intent";
 import { WebAssistDatabase } from "../src/platform/storage/database";
 import {
@@ -3603,20 +3603,17 @@ export default defineBackground(() => {
     extensionId: chrome.runtime.id,
     pagePluginRoute,
     pageSiteToolRoute,
-    openSettings: (tabId, focus, conversationId) => {
-      if (focus === "custom-tools" || focus === "trajectory") {
-        const query = new URLSearchParams({ focus });
-        if (focus === "trajectory" && conversationId !== undefined) {
-          query.set("conversationId", conversationId);
-        }
-        return chrome.tabs
-          .create({
-            url: `${chrome.runtime.getURL("options.html")}?${query.toString()}`,
-            active: true,
-          })
-          .then(() => undefined);
+    openSettings: (_tabId, focus, conversationId) => {
+      const query = new URLSearchParams();
+      if (focus !== undefined) {
+        query.set("focus", focus);
       }
-      return openExtensionSurface(chrome.sidePanel, chrome.runtime, tabId);
+      if (focus === "trajectory" && conversationId !== undefined) {
+        query.set("conversationId", conversationId);
+      }
+      const qs = query.toString();
+      const url = `${chrome.runtime.getURL("options.html")}${qs ? `?${qs}` : ""}`;
+      return chrome.tabs.create({ url, active: true }).then(() => undefined);
     },
     openUrl: (url) => chrome.tabs.create({ url, active: true }),
     captureVisible: (windowId) => chrome.tabs.captureVisibleTab(windowId, { format: "png" }),
