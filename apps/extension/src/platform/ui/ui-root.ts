@@ -183,12 +183,16 @@ function installTooltipPlacement(root: HTMLElement | ShadowRoot): void {
         target.style.setProperty("--wa-tip-viewport-left", `${left}px`);
       }
     }
-    // Instant tooltip line-height plus its 4px gap; flip before either reaches the viewport edge.
-    if (rect.bottom + 28 > view.innerHeight) target.dataset.tipPlacement = "top";
+    // Instant tooltip line-height plus its 4px gap, and the space a downward tip needs below.
+    const TIP_HEIGHT = 28;
+    // An upward tip would leave the viewport top: flip it down instead.
+    if (rect.top - TIP_HEIGHT < 0) target.dataset.tipPlacement = "bottom";
+    // A downward tip would reach past the viewport bottom: the stylesheet default is upward.
+    else if (rect.bottom + TIP_HEIGHT > view.innerHeight) target.dataset.tipPlacement = "top";
     else delete target.dataset.tipPlacement;
     target.style.setProperty(
       "--wa-tip-viewport-top",
-      `${target.dataset.tipPlacement === "top" ? rect.top - 28 : rect.bottom + 4}px`,
+      `${target.dataset.tipPlacement === "bottom" ? rect.bottom + 4 : rect.top - TIP_HEIGHT}px`,
     );
   };
   root.addEventListener("pointerover", update, true);
