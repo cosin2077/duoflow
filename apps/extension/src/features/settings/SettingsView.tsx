@@ -1163,6 +1163,7 @@ export function SettingsView({
       <main
         ref={closeDialogRef}
         className={`wa-surface wa-settings-view wa-settings-${surface === "options" && !desktopOptionsLayout ? "full" : surface}${desktopOptionsLayout ? " wa-settings-options" : ""}`}
+        data-settings-density={settings.agent.settingsDensity}
         onFocusCapture={(event) => {
           if (isSettingsEditor(event.target)) editing.current = true;
         }}
@@ -1285,6 +1286,28 @@ export function SettingsView({
                     <p>{optionsCategoryDescriptions[activeCategory]}</p>
                   </header>
                   <div className="wa-settings-toolbar">
+                    <fieldset className="wa-options-density" aria-label="设置布局密度">
+                      <legend>布局</legend>
+                      {(["compact", "medium", "spacious"] as const).map((density) => (
+                        <button
+                          key={density}
+                          type="button"
+                          aria-pressed={settings.agent.settingsDensity === density}
+                          onClick={() => {
+                            const agent = AgentBehaviorSettingsSchema.parse({
+                              ...settingsRef.current.agent,
+                              settingsDensity: density,
+                            });
+                            save(
+                              { ...settingsRef.current, agent },
+                              settingsSource.saveAgent(agent),
+                            );
+                          }}
+                        >
+                          {{ compact: "紧凑", medium: "适当", spacious: "宽松" }[density]}
+                        </button>
+                      ))}
+                    </fieldset>
                     <label className="wa-settings-search-wrap">
                       <span className="wa-sr-only">搜索设置</span>
                       <WebAssistIcon name="search" aria-hidden="true" />

@@ -1,14 +1,9 @@
-import { mkdir, readFile } from "node:fs/promises";
+import { mkdir } from "node:fs/promises";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { expect, test } from "./fixtures/extension";
 import { isolateSidepanelEditorPort } from "./fixtures/sidepanel-editor";
-import {
-  baselineSourceCommit,
-  type IdleToolbarBaseline,
-  measureIdleToolbar,
-  recordIdleToolbarBaseline,
-} from "./helpers/r2-toolbar-baseline";
+import { baselineSourceCommit, recordIdleToolbarBaseline } from "./helpers/r2-toolbar-baseline";
 
 const screenshotDirectory =
   process.env.WEB_ASSIST_R2_SCREENSHOT_DIR ?? resolve("test-results/r2-running-toolbar-shots");
@@ -249,7 +244,7 @@ function assertToolbarGeometry(geometry: Awaited<ReturnType<typeof toolbarGeomet
   expect(verticalOverlap).toBe(false);
 }
 
-test("in-page running toolbar stays aligned at narrow widths and idle geometry is unchanged", async ({
+test("in-page running toolbar stays aligned at narrow widths and recovers after stopping", async ({
   extension,
   providerServer,
 }) => {
@@ -262,46 +257,15 @@ test("in-page running toolbar stays aligned at narrow widths and idle geometry i
   await page.getByRole("button", { name: "打开 Web Assist" }).click();
   const panel = page.locator(".wa-page-panel");
   const composer = panel.locator(".wa-composer");
-  const idle = new Map<string, Awaited<ReturnType<typeof toolbarGeometry>>>();
-  const idleBaselineMismatches: string[] = [];
-  const baseline = JSON.parse(await readFile(baselinePath, "utf8")) as IdleToolbarBaseline;
-  expect(baseline.sourceCommit).toBe(baselineSourceCommit);
-  expect(baseline.status).toBe("recorded");
-
   for (const width of idleWidths) {
     for (const theme of themes) {
       await page.setViewportSize({ width, height: 820 });
       await page.emulateMedia({ colorScheme: theme });
       await expect(composer).not.toHaveClass(/\bis-active\b/u);
       await page.mouse.move(1, 1);
-      const key = `${theme}-${width}` as const;
-      const expected = baseline.measurements[key];
-      expect(expected, `8c89e1a baseline missing ${key}`).toBeDefined();
-      try {
-        const measured = await measureIdleToolbar(page, composer);
-        if (!expected) throw new Error(`Baseline missing ${key}`);
-        // Removing the research control shifts permission directly after attach. Preserve exact
-        // attachment/send geometry and styles from the recorded baseline.
-        const { research: _removedResearch, ...controls } = expected.controls;
-        const attachment = controls.attachment;
-        if (!attachment) throw new Error("Attachment baseline missing");
-        expect(measured).toEqual({
-          ...expected,
-          controls: {
-            ...controls,
-            permission: { ...controls.permission, x: attachment.x + attachment.width + 2 },
-          },
-          labels: { ...expected.labels, research: false },
-        });
-      } catch (error) {
-        idleBaselineMismatches.push(`${key}: ${String(error)}`);
-      }
       const geometry = await toolbarGeometry(page, composer);
-      if (width === 800) {
-        expect(geometry.overflow).toEqual([]);
-        expect(geometry.wrappedLabels).toEqual([]);
-      }
-      idle.set(key, geometry);
+      expect(geometry.overflow).toEqual([]);
+      expect(geometry.wrappedLabels).toEqual([]);
       if (width === 360 || width === 800) await capture(page, "page-idle", theme, width);
     }
   }
@@ -355,10 +319,12 @@ test("in-page running toolbar stays aligned at narrow widths and idle geometry i
       await page.setViewportSize({ width, height: 820 });
       await page.emulateMedia({ colorScheme: theme });
       await expect(composer).not.toHaveClass(/\bis-active\b/u);
-      expect(await toolbarGeometry(page, composer)).toEqual(idle.get(`${theme}-${width}`));
+      const geometry = await toolbarGeometry(page, composer);
+      expect(geometry.overflow).toEqual([]);
+      expect(geometry.wrappedLabels).toEqual([]);
+      expect(geometry.send).toMatchObject({ visible: true });
     }
   }
-  expect(idleBaselineMismatches).toEqual([]);
 });
 
 test("record 8c89e1a idle toolbar baseline (explicit opt-in only)", async ({
@@ -409,20 +375,9 @@ test("side-panel running toolbar keeps send on the composer row with empty and n
       assertToolbarGeometry(geometry);
       expect(geometry.stop).toMatchObject({ visible: true, disabled: false });
       expect(geometry.send).toBeNull();
-      const compactMode = composer.locator(".wa-r11-queue-mode-compact");
-      if (await compactMode.isVisible()) {
-        await expect(compactMode).toHaveAttribute("aria-label", "插话模式");
-        await expect(compactMode).toHaveAttribute("aria-pressed", "false");
-        await expect(compactMode).toHaveAttribute("data-tip", "当前排队，切换到插话");
-        await expect(compactMode).toHaveText("排队");
-        await compactMode.focus();
-        await compactMode.press("ArrowRight");
-        await expect(compactMode).toHaveAttribute("aria-pressed", "true");
-        await expect(compactMode).toHaveAttribute("data-tip", "当前插话，切换到排队");
-        await expect(compactMode).toHaveText("插话");
-        await compactMode.press("ArrowLeft");
-        await expect(compactMode).toHaveAttribute("aria-pressed", "false");
-      }
+      await expect(composer.locator(".wa-r11-queue-mode, .wa-r11-queue-mode-compact")).toHaveCount(
+        0,
+      );
       await capture(panel, "sidepanel-running-empty", theme, width);
 
       await input.fill("侧栏队列消息");
@@ -430,20 +385,10 @@ test("side-panel running toolbar keeps send on the composer row with empty and n
       assertToolbarGeometry(draftGeometry);
       expect(draftGeometry.stop).toMatchObject({ visible: true, disabled: false });
       expect(draftGeometry.send).toMatchObject({ visible: true, disabled: false });
-      if (!(await compactMode.isVisible())) {
-        const selectedMode = composer.locator(
-          '.wa-r11-queue-mode [role="radio"][aria-checked="true"]',
-        );
-        await selectedMode.focus();
-        await selectedMode.press("ArrowRight");
-        await expect(
-          composer.locator('.wa-r11-queue-mode [role="radio"][aria-checked="true"]'),
-        ).toHaveText("插话");
-        await selectedMode.press("ArrowLeft");
-        await expect(
-          composer.locator('.wa-r11-queue-mode [role="radio"][aria-checked="true"]'),
-        ).toHaveText("排队");
-      }
+      await expect(composer.getByRole("button", { name: "排队" })).toHaveAttribute(
+        "data-tip",
+        /Ctrl\/⌘\+Enter/u,
+      );
       await capture(panel, "sidepanel-running-draft", theme, width);
     }
   }

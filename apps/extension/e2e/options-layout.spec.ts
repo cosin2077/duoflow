@@ -73,9 +73,13 @@ test("desktop options navigation, fixed layout, and narrow layouts", async ({
 }, testInfo) => {
   const page = await extension.openExtensionPage("options.html");
   await expect(page.locator(".wa-settings-view")).toBeVisible();
-  await expect(page.getByRole("button", { name: "紧凑" })).toHaveCount(0);
-  await expect(page.getByRole("button", { name: "中等" })).toHaveCount(0);
-  await expect(page.getByRole("button", { name: "宽松" })).toHaveCount(0);
+  const density = page.getByRole("group", { name: "设置布局密度" });
+  await expect(density.getByRole("button", { name: "紧凑" })).toBeVisible();
+  await expect(density.getByRole("button", { name: "适当" })).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+  await expect(density.getByRole("button", { name: "宽松" })).toBeVisible();
   const card = page.locator(".wa-settings-view > .wa-settings-card");
   const categoryNav = page.getByRole("navigation", { name: "设置分类" });
 

@@ -22,7 +22,6 @@ import {
   Pin,
   Plus,
   Settings,
-  SlidersHorizontal,
 } from "lucide-react";
 import {
   type PointerEventHandler,
@@ -232,9 +231,11 @@ function webAssistLogoUrl(): string {
 function RunErrorBar({
   error,
   onOpenSettings,
+  onDismiss,
 }: {
   error: string;
   onOpenSettings?: (() => void) | undefined;
+  onDismiss: () => void;
 }) {
   const presented = presentError(error);
   const [detailsOpen, setDetailsOpen] = useState(false);
@@ -244,6 +245,14 @@ function RunErrorBar({
     <div className="wa-agent-error" role="alert">
       <div className="wa-error-card">
         <strong>{presented.summary}</strong>
+        <button
+          type="button"
+          className="wa-error-dismiss"
+          aria-label="关闭错误提示"
+          onClick={onDismiss}
+        >
+          <WebAssistIcon name="x" aria-hidden="true" />
+        </button>
         {presented.hint ? <span className="wa-error-hint">{presented.hint}</span> : null}
         {showSettings || showDetail ? (
           <div className="wa-error-actions">
@@ -568,8 +577,6 @@ export function ChatShell({
     active.includes(status) ||
     stopping ||
     (activity !== undefined && !["idle", "completed", "failed"].includes(activity.phase));
-  const emptyPageConversation = !sidepanel && messages.length === 0 && !hasConversationProgress;
-  const wideWelcomeHeader = emptyPageConversation && expandedHeader;
   /**
    * The composer clears the draft as soon as a send is accepted, while the run itself may still
    * be `created`/`paused` for a tick. Without this the send button vanishes with nothing in its
@@ -627,6 +634,11 @@ export function ChatShell({
       </button>
     ) : null;
   const displayTitle = displayConversationTitle(title);
+  const [dismissedErrorKey, setDismissedErrorKey] = useState<string>();
+  const errorKey = error ? `${activeRunId ?? "draft"}:${error}` : undefined;
+  useEffect(() => {
+    if (!error) setDismissedErrorKey(undefined);
+  }, [error]);
   const runningConversationCount = conversations.filter((conversation) =>
     active.includes(conversation.status),
   ).length;
@@ -643,7 +655,7 @@ export function ChatShell({
   );
   const headerActions = (
     <div className="wa-header-actions">
-      {!sidepanel && !wideWelcomeHeader && transferLabel && onTransferElsewhere ? (
+      {!sidepanel && transferLabel && onTransferElsewhere ? (
         <button
           type="button"
           className="wa-r9-secondary-action"
@@ -655,9 +667,7 @@ export function ChatShell({
           <ArrowRightLeft size={16} aria-hidden="true" />
         </button>
       ) : null}
-      {sidepanel ? newConversationButton : null}
-      {wideWelcomeHeader ? newConversationButton : null}
-      {!sidepanel && !wideWelcomeHeader ? newConversationButton : null}
+      {newConversationButton}
       <ConversationMenu
         sidepanel={sidepanel}
         triggerLabel={sidepanel ? "打开历史会话" : "工作台"}
@@ -703,7 +713,7 @@ export function ChatShell({
         onOpenClipConversation={onOpenClipConversation}
         onDeleteClip={onDeleteClip}
       />
-      {!sidepanel && wideHeader && !wideWelcomeHeader && onToggleDocked ? (
+      {!sidepanel && wideHeader && onToggleDocked ? (
         <button
           type="button"
           className="wa-header-button"
@@ -726,17 +736,13 @@ export function ChatShell({
             onOpenSettings?.();
           }}
         >
-          {wideWelcomeHeader ? (
-            <SlidersHorizontal size={16} aria-hidden="true" />
-          ) : (
-            <WebAssistIcon name="settings" aria-hidden="true" />
-          )}
+          <WebAssistIcon name="settings" aria-hidden="true" />
         </button>
       ) : null}
       <ActionMenu
         label="更多对话操作"
         nestSecondary={sidepanel}
-        inline={!sidepanel && expandedHeader && !wideWelcomeHeader}
+        inline={!sidepanel && expandedHeader}
       >
         {!sidepanel && transferLabel && onTransferElsewhere ? (
           <button
@@ -823,7 +829,7 @@ export function ChatShell({
             <span>{transferLabel}</span>
           </button>
         ) : null}
-        {!sidepanel && (!wideHeader || wideWelcomeHeader) && onToggleDocked ? (
+        {!sidepanel && !wideHeader && onToggleDocked ? (
           <button
             type="button"
             className="wa-header-button"
@@ -1150,8 +1156,12 @@ export function ChatShell({
           </div>
         </div>
       ) : null}
-      {error && !lastMessageIsError ? (
-        <RunErrorBar error={error} onOpenSettings={onOpenSettings} />
+      {error && errorKey !== dismissedErrorKey && !lastMessageIsError ? (
+        <RunErrorBar
+          error={error}
+          onOpenSettings={onOpenSettings}
+          onDismiss={() => setDismissedErrorKey(errorKey)}
+        />
       ) : null}
       {shortcutError ? (
         <p className="wa-agent-error" role="alert">

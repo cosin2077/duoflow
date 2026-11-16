@@ -422,6 +422,7 @@ function ComposerSession({
         className={`wa-send-button${reserveSidepanelSendButton ? " is-reserved" : ""}`}
         type="submit"
         aria-label={sendLabel}
+        data-tip={active ? `${sendLabel}发送 · Ctrl/⌘+Enter 插话` : "发送"}
         aria-hidden={reserveSidepanelSendButton || undefined}
         tabIndex={reserveSidepanelSendButton ? -1 : undefined}
         disabled={
@@ -598,18 +599,14 @@ function ComposerSession({
           )}
         </div>
       </div>
-      <div className="wa-composer-hint">
+      <div className="wa-composer-hint" hidden={running || autoSteering}>
         {stopping
           ? "停止后排队项保留，可继续发送或删除"
           : taskState === "approval"
             ? "等待工具审批…"
             : startingRun
               ? "正在启动任务…"
-              : running
-                ? "↵ 按默认方式发送 · Ctrl/⌘↵ 插话 · ⇧↵ 换行"
-                : steerMode
-                  ? "↵ 发送 · ⇧↵ 换行"
-                  : "↵ 发送 · ⇧↵ 换行"}
+              : "↵ 发送 · ⇧↵ 换行"}
       </div>
     </form>
   );

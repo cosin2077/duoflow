@@ -445,15 +445,30 @@ describe("SettingsView", () => {
     }
   });
 
-  it("uses one fixed options layout without density controls", async () => {
-    render(<OptionsApp settingsSource={sourceFor(snapshot())} />);
+  it("saves and applies compact, medium and spacious options density", async () => {
+    const settingsSource = sourceFor(snapshot());
+    render(<OptionsApp settingsSource={settingsSource} />);
 
     await screen.findByRole("navigation", { name: "设置分类" });
-    expect(screen.queryByRole("button", { name: "紧凑" })).not.toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "中等" })).not.toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "宽松" })).not.toBeInTheDocument();
-    expect(document.querySelector(".wa-settings-view")).not.toHaveAttribute(
+    const density = screen.getByRole("group", { name: "设置布局密度" });
+    expect(within(density).getByRole("button", { name: "适当" })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+    await userEvent.click(within(density).getByRole("button", { name: "紧凑" }));
+    await waitFor(() =>
+      expect(settingsSource.saveAgent).toHaveBeenCalledWith(
+        expect.objectContaining({ settingsDensity: "compact" }),
+      ),
+    );
+    expect(document.querySelector(".wa-settings-view")).toHaveAttribute(
       "data-settings-density",
+      "compact",
+    );
+    await userEvent.click(within(density).getByRole("button", { name: "宽松" }));
+    expect(document.querySelector(".wa-settings-view")).toHaveAttribute(
+      "data-settings-density",
+      "spacious",
     );
     expect(screen.getByRole("switch", { name: "启用 Web Assist" })).toBeVisible();
   });

@@ -2035,15 +2035,19 @@ export class AgentWorkflow {
         }
         prompt = input.prompt.trim();
       } else {
-        if (snapshot.messages[selectedIndex]?.role !== "assistant") {
-          throw domainError("INVALID_MESSAGE", "Only assistant messages can be regenerated");
-        }
-        userIndex = -1;
-        for (let index = selectedIndex - 1; index >= 0; index -= 1) {
-          if (snapshot.messages[index]?.role === "user") {
-            userIndex = index;
-            break;
+        if (snapshot.messages[selectedIndex]?.role === "assistant") {
+          userIndex = -1;
+          for (let index = selectedIndex - 1; index >= 0; index -= 1) {
+            if (snapshot.messages[index]?.role === "user") {
+              userIndex = index;
+              break;
+            }
           }
+        } else if (
+          snapshot.messages[selectedIndex]?.role !== "user" ||
+          snapshot.messages[selectedIndex]?.kind === "background-tab-outcome"
+        ) {
+          throw domainError("INVALID_MESSAGE", "Only conversation messages can be regenerated");
         }
         if (userIndex < 0) {
           throw domainError("INVALID_MESSAGE", "No user message precedes this reply");
