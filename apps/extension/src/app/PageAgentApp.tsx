@@ -922,24 +922,29 @@ export function PageAgentApp({
     if (!narrowViewport || panelMaximized) return;
     return lockDocumentScroll(document);
   }, [dismissed, open, closing, narrowViewport, panelMaximized]);
-  const lastViewportRef = useRef(viewportSize());
+  // Last viewport at which the panel was still a docked window (not the narrow full-bleed drawer).
+  const lastDockedViewportRef = useRef(viewportSize());
   useEffect(() => {
     const refresh = () => {
       const next = viewportSize();
-      const previous = lastViewportRef.current;
-      lastViewportRef.current = next;
       setPageViewportWidth(window.innerWidth);
-      setPanel((current) =>
-        followsDefaultPanelWidth(current.width, previous) || isLegacyDefaultPanel(current, previous)
-          ? withDefaultPanelWidth(current, next)
-          : clampPanel(current, next),
-      );
       setMaximizedViewport({
         x: window.visualViewport?.offsetLeft ?? 0,
         y: window.visualViewport?.offsetTop ?? 0,
         width: window.visualViewport?.width ?? window.innerWidth,
         height: window.visualViewport?.height ?? window.innerHeight,
       });
+      // While the panel is the narrow drawer it renders full-bleed, so its inline geometry no
+      // longer describes the docked window. Writing the drawer width back would later look like
+      // a user-chosen size and strand the panel at the left clamp once the viewport widens again.
+      if (next.width <= 480) return;
+      const docked = lastDockedViewportRef.current;
+      lastDockedViewportRef.current = next;
+      setPanel((current) =>
+        followsDefaultPanelWidth(current.width, docked) || isLegacyDefaultPanel(current, docked)
+          ? withDefaultPanelWidth(current, next)
+          : clampPanel(current, next),
+      );
     };
     window.addEventListener("resize", refresh);
     window.visualViewport?.addEventListener("resize", refresh);

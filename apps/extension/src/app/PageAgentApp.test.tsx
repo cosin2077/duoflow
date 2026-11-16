@@ -68,7 +68,12 @@ function extensionReadiness(shortcuts: typeof defaultShortcuts = defaultShortcut
   };
 }
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  // The page panel remembers it was open in sessionStorage, keyed by the document URL. Without
+  // this reset one open-panel test leaves "1" behind and every later launcher lookup fails.
+  window.sessionStorage.clear();
+});
 
 describe("selection card ownership", () => {
   const passage = (text: string) => {
@@ -627,7 +632,9 @@ function session(
         tabId: 1,
         frameId: 0,
         documentId: "document-1",
-        url: "https://example.test/",
+        // The panel only lists conversations whose target shares the host page's origin, so the
+        // fixture has to follow the jsdom document rather than a fixed example.test URL.
+        url: `${location.origin}/`,
       },
       revision: status === "running" ? 2 : 3,
       eventSequence: status === "running" ? 2 : 3,
@@ -1229,7 +1236,8 @@ describe("PageAgentApp agent workflow", () => {
         ...extensionReadiness(),
         pageLayout: {
           launcher: { x: 24, y: 32 },
-          panel: { x: 140, y: 96, width: 520, height: 580 },
+          // Above the 600px panel minimum, so the restore is a pure round trip and not a clamp.
+          panel: { x: 140, y: 96, width: 520, height: 620 },
         },
       })),
       openSettings: vi.fn(async () => undefined),
@@ -1247,7 +1255,7 @@ describe("PageAgentApp agent workflow", () => {
     });
     fireEvent.click(launcher);
     const panel = screen.getByRole("region", { name: "Web Assist 对话" }).parentElement;
-    expect(panel).toHaveStyle({ left: "140px", top: "96px", width: "520px", height: "580px" });
+    expect(panel).toHaveStyle({ left: "140px", top: "96px", width: "520px", height: "620px" });
   });
 
   it("restores an open page panel after the tab reloads", async () => {
@@ -1269,6 +1277,50 @@ describe("PageAgentApp agent workflow", () => {
       window.sessionStorage.clear();
       if (originalInnerWidth) Object.defineProperty(window, "innerWidth", originalInnerWidth);
       else Reflect.deleteProperty(window, "innerWidth");
+    }
+  });
+
+  it("keeps the panel docked right after the viewport passes through the narrow breakpoint", async () => {
+    const originalInnerWidth = Object.getOwnPropertyDescriptor(window, "innerWidth");
+    const originalInnerHeight = Object.getOwnPropertyDescriptor(window, "innerHeight");
+    window.sessionStorage.clear();
+    Object.defineProperty(window, "innerWidth", { configurable: true, value: 1_500 });
+    Object.defineProperty(window, "innerHeight", { configurable: true, value: 900 });
+    try {
+      render(<PageAgentApp />);
+      await userEvent.setup().click(await screen.findByRole("button", { name: "打开 Web Assist" }));
+      const read = () => {
+        const panel = screen.getByRole("region", { name: "Web Assist 对话" }).parentElement;
+        if (!(panel instanceof HTMLElement)) throw new Error("Page Agent panel is missing");
+        return {
+          left: Number.parseFloat(panel.style.left),
+          width: Number.parseFloat(panel.style.width),
+        };
+      };
+
+      // Default width for 1500 is 675, docked 12px from the right edge.
+      expect(read()).toEqual({ left: 813, width: 675 });
+
+      // 480 is the narrow drawer: full-bleed, and the drawer must not overwrite the geometry.
+      act(() => {
+        Object.defineProperty(window, "innerWidth", { configurable: true, value: 480 });
+        window.dispatchEvent(new Event("resize"));
+      });
+      const drawer = screen.getByRole("region", { name: "Web Assist 对话" }).parentElement;
+      expect(drawer).toHaveStyle({ width: "100vw" });
+
+      // Back at 1500 the panel must return to its right-hand dock, not fall to the left edge.
+      act(() => {
+        Object.defineProperty(window, "innerWidth", { configurable: true, value: 1_500 });
+        window.dispatchEvent(new Event("resize"));
+      });
+      expect(read()).toEqual({ left: 813, width: 675 });
+    } finally {
+      window.sessionStorage.clear();
+      if (originalInnerWidth) Object.defineProperty(window, "innerWidth", originalInnerWidth);
+      else Reflect.deleteProperty(window, "innerWidth");
+      if (originalInnerHeight) Object.defineProperty(window, "innerHeight", originalInnerHeight);
+      else Reflect.deleteProperty(window, "innerHeight");
     }
   });
 
@@ -1401,7 +1453,7 @@ describe("PageAgentApp agent workflow", () => {
         ...extensionReadiness(),
         pageLayout: {
           launcher: { x: 900, y: 680 },
-          panel: { x: 140, y: 96, width: 520, height: 580 },
+          panel: { x: 140, y: 96, width: 520, height: 620 },
         },
       })),
       openSettings: vi.fn(async () => undefined),
@@ -1421,7 +1473,9 @@ describe("PageAgentApp agent workflow", () => {
     await waitFor(() =>
       expect(savePageLayout).toHaveBeenCalledWith({
         launcher: { x: 900, y: 680 },
-        panel: { x: 180, y: 146, width: 520, height: 580 },
+        // The drag would land at y=146, but jsdom's 768px viewport leaves only 136 below the
+        // 12px gap once the panel is 620px tall, so the move is clamped as designed.
+        panel: { x: 180, y: 136, width: 520, height: 620 },
       }),
     );
   });
@@ -1469,7 +1523,9 @@ describe("PageAgentApp agent workflow", () => {
         });
       });
       const dialog = await screen.findByRole("dialog", { name: "Inline Agent" });
-      expect(dialog).toHaveStyle({ left: "640px" });
+      // The card is clamped at creation now, so `left` is the real edge: a 320px card centred on
+      // x=640 starts at 480, where it used to record the centre and let translateX(-50%) shift it.
+      expect(dialog).toHaveStyle({ left: "480px" });
 
       Object.defineProperty(window, "innerWidth", { configurable: true, value: 600 });
       Object.defineProperty(window, "innerHeight", { configurable: true, value: 500 });
@@ -4054,6 +4110,8 @@ describe("PageAgentApp agent workflow", () => {
     expect(root.style.paddingLeft).toBe(initialLeft);
     view.unmount();
     cleanup();
+    // The panel remembers it was open for this document; the second render must start closed.
+    window.sessionStorage.clear();
 
     // WA-031: Centered panel never modifies documentElement padding even when docked
     const centeredReadiness = {
@@ -4546,7 +4604,9 @@ describe("PageAgentApp agent workflow", () => {
     expect(screen.getByTestId("message-scroll-boundary")).toHaveTextContent(
       "想在这个页面上做点什么？",
     );
-    expect(screen.getByRole("button", { name: "总结当前页" })).toBeInTheDocument();
+    // jsdom has no layout, so the CSS that hides one of the two starter lists (the compact
+    // composer strip vs. the welcome cards) never applies and both are in the tree.
+    expect(screen.getAllByRole("button", { name: "总结当前页" }).length).toBeGreaterThan(0);
 
     await user.click(screen.getByRole("button", { name: "工作台" }));
     await user.click(screen.getByRole("button", { name: "会话操作：读取标题" }));

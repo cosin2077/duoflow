@@ -115,4 +115,76 @@ describe("ui root helpers", () => {
 
     expect(getFocusableElements(dialog)).toEqual([visible]);
   });
+
+  describe("instant tooltip placement", () => {
+    const mountComposerButton = (): HTMLButtonElement => {
+      const host = document.createElement("div");
+      const shadowRoot = host.attachShadow({ mode: "open" });
+      const uiRoot = document.createElement("div");
+      uiRoot.className = "wa-root";
+      const composer = document.createElement("div");
+      composer.className = "wa-composer";
+      const button = document.createElement("button");
+      button.type = "button";
+      button.setAttribute("data-tip", "跟随全局设置 · 当前：按需确认");
+      composer.append(button);
+      uiRoot.append(composer);
+      shadowRoot.append(uiRoot);
+      document.body.append(host);
+      ensureUiOverlayContainer(uiRoot);
+      return button;
+    };
+
+    const place = (element: HTMLElement, top: number, bottom: number) => {
+      element.getBoundingClientRect = () =>
+        ({
+          left: 100,
+          right: 140,
+          width: 40,
+          height: bottom - top,
+          top,
+          bottom,
+          x: 100,
+          y: top,
+          toJSON: () => ({}),
+        }) as DOMRect;
+      element.dispatchEvent(new Event("pointerover", { bubbles: true, composed: true }));
+    };
+
+    it("keeps the composer's upward tip while it still fits above the control", () => {
+      const button = mountComposerButton();
+
+      place(button, 500, 540);
+
+      // Undefined means "whatever the stylesheet does", which for the composer is upward.
+      expect(button.dataset.tipPlacement).toBeUndefined();
+    });
+
+    it("flips a composer tip downward when opening upward would leave the viewport", () => {
+      const button = mountComposerButton();
+
+      place(button, 10, 50);
+
+      // The send hint sits below the composer, so this flip is the last resort, not the default.
+      expect(button.dataset.tipPlacement).toBe("bottom");
+    });
+
+    it("flips a default downward tip upward when the control sits near the viewport bottom", () => {
+      const host = document.createElement("div");
+      const shadowRoot = host.attachShadow({ mode: "open" });
+      const uiRoot = document.createElement("div");
+      uiRoot.className = "wa-root";
+      const button = document.createElement("button");
+      button.type = "button";
+      button.setAttribute("data-tip", "关闭");
+      uiRoot.append(button);
+      shadowRoot.append(uiRoot);
+      document.body.append(host);
+      ensureUiOverlayContainer(uiRoot);
+
+      place(button, window.innerHeight - 40, window.innerHeight - 4);
+
+      expect(button.dataset.tipPlacement).toBe("top");
+    });
+  });
 });

@@ -7051,6 +7051,14 @@ summary[data-tip]:focus-visible::after {
   top: auto;
   bottom: calc(100% + 4px);
 }
+/* Listed after the upward defaults above so an explicit flip from ui-root still wins: a tip opens
+   downward only when the control has no room above it in the viewport. */
+[data-tip][data-tip-placement="bottom"]:is(button, label, summary):hover::after,
+[data-tip][data-tip-placement="bottom"]:is(button, label, summary):focus-visible::after,
+.wa-composer [data-tip][data-tip-placement="bottom"]::after {
+  top: calc(100% + 4px);
+  bottom: auto;
+}
 /* An expanded trigger's popup already provides context. Suppress both shared
    data-tip labels and the header's aria-label fallback, for pointer and keyboard. */
 .wa-composer [aria-haspopup][aria-expanded="true"]::after,
@@ -7773,14 +7781,9 @@ summary[data-tip]:focus-visible::after {
   left: var(--wa-tip-viewport-left, 0px);
   bottom: auto;
 }
-.wa-composer :is(button, label, summary)[data-tip]::after {
-  top: calc(100% + 4px);
-  bottom: auto;
-}
-.wa-composer .wa-permission-control :is(button, label, summary)[data-tip]::after {
-  top: calc(100% + 4px);
-  bottom: auto;
-}
+/* The composer sits directly above the send hint, so a downward tip would cover it. The upward
+   placement is defined with the shared data-tip rules; `ui-root` flips a tip back down only when
+   opening upward would leave the viewport. */
 /* Later than the composer overrides above so the bottom-anchored Mini HUD keeps opening upward. */
 [data-mini-hud] :is(button, label, summary)[data-tip]::after {
   top: auto;
