@@ -421,6 +421,21 @@ export function SettingsShell({
                   />
                   <small>仅对完整面板生效，拖动时实时预览。</small>
                 </label>
+                <label className="wa-settings-shell-field" htmlFor="wa-shell-running-send-mode">
+                  <span>运行中发送消息</span>
+                  <Select
+                    id="wa-shell-running-send-mode"
+                    aria-label="运行中发送消息"
+                    value={settings.agent.runningSendMode}
+                    onChange={(value) =>
+                      patch({ agent: { runningSendMode: value as "queue" | "steer" } })
+                    }
+                  >
+                    <option value="queue">默认排队</option>
+                    <option value="steer">默认插话</option>
+                  </Select>
+                  <small>运行时按 Ctrl+Enter 或 ⌘+Enter 可直接插话。</small>
+                </label>
                 <label className="wa-settings-shell-field" htmlFor="wa-shell-history-display">
                   <span>历史消息显示</span>
                   <Select

@@ -180,11 +180,16 @@ function installTooltipPlacement(root: HTMLElement | ShadowRoot): void {
           Math.min(rect.left + rect.width / 2 - width / 2, view.innerWidth - 8 - width),
         );
         target.style.setProperty("--wa-tip-left", `${left - rect.left}px`);
+        target.style.setProperty("--wa-tip-viewport-left", `${left}px`);
       }
     }
     // Instant tooltip line-height plus its 4px gap; flip before either reaches the viewport edge.
     if (rect.bottom + 28 > view.innerHeight) target.dataset.tipPlacement = "top";
     else delete target.dataset.tipPlacement;
+    target.style.setProperty(
+      "--wa-tip-viewport-top",
+      `${target.dataset.tipPlacement === "top" ? rect.top - 28 : rect.bottom + 4}px`,
+    );
   };
   root.addEventListener("pointerover", update, true);
   root.addEventListener("focusin", update, true);

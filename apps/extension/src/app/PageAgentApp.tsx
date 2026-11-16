@@ -42,7 +42,6 @@ import {
 } from "../features/agent/operation-pointer-state";
 import { isDeepResearchRequest, stripDeepResearchCommand } from "../features/agent/research-mode";
 import { type AgentSource, chromeAgentSource } from "../features/agent/source";
-import { RpcClientError } from "../platform/messaging/client";
 import { currentTaskCycleId } from "../features/agent/task-usage";
 import { ArtifactPreviewDialog, downloadArtifactFile } from "../features/artifacts/preview";
 import type { ResolvedArtifact } from "../features/artifacts/service";
@@ -151,6 +150,7 @@ import { chromePublicSettingsSource, type PublicSettingsSource } from "../featur
 import { SettingsShell } from "../features/settings/SettingsShell";
 import { chromeExtensionSource, type ExtensionSource } from "../features/shell/source";
 import { chromeTrajectorySource, type TrajectorySource } from "../features/trajectory/source";
+import { RpcClientError } from "../platform/messaging/client";
 import { type PageUiState, pageUiStateFor } from "../platform/ui/page-ui-state";
 import { preferredScrollBehavior } from "../platform/ui/reduced-motion";
 import { deepActiveElement, lockDocumentScroll } from "../platform/ui/ui-root";
@@ -815,6 +815,7 @@ export function PageAgentApp({
   const [stoppingRunIds, setStoppingRunIds] = useState<Set<string>>(() => new Set());
   const [providerConfigured, setProviderConfigured] = useState<boolean>();
   const [historyDisplayMode, setHistoryDisplayMode] = useState<"context" | "full">("context");
+  const [runningSendMode, setRunningSendMode] = useState<"queue" | "steer">("queue");
   const [holdToExplainEnabled, setHoldToExplainEnabled] = useState(true);
   const [selectionSpeakEnabled, setSelectionSpeakEnabled] = useState(false);
   const [fabHoldReady, setFabHoldReady] = useState(false);
@@ -1094,6 +1095,7 @@ export function PageAgentApp({
           : readiness.defaultConversationExecutionMode,
       );
       setHistoryDisplayMode(readiness.historyDisplayMode);
+      setRunningSendMode(readiness.runningSendMode ?? "queue");
       // 等本页模式保存结束后继续跟随其他标签页；显隐是设置项，刷新跟随持久化值
       // （普通刷新不会重开用户隐藏的 HUD；显式切入 mini 由 changeUiMode 归一为打开）。
       if (userUiMode.current === undefined) {
@@ -4471,6 +4473,7 @@ export function PageAgentApp({
         >
           {editorHandoff.readOnly ? <div role="status">正在侧栏编辑</div> : null}
           <ChatShell
+            runningSendMode={runningSendMode}
             notificationSlot={toastPlacement === "page-panel" ? toastViewport : undefined}
             starterTemplates={starterTemplates}
             onSaveStarterTemplates={
@@ -5411,9 +5414,7 @@ export function PageAgentApp({
           {...(visibleInlineAgent.size === undefined ? {} : { size: visibleInlineAgent.size })}
           onPositionChange={(position) =>
             setInlineAgent((current) =>
-              current
-                ? clampResearchCard({ ...current, position }, INLINE_CARD_DEFAULTS)
-                : current,
+              current ? clampResearchCard({ ...current, position }, INLINE_CARD_DEFAULTS) : current,
             )
           }
           onSizeChange={(size) =>

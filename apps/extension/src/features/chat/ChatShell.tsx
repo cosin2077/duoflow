@@ -20,6 +20,7 @@ import {
   LoaderCircle,
   PenLine,
   Pin,
+  Plus,
   Settings,
   SlidersHorizontal,
 } from "lucide-react";
@@ -43,12 +44,7 @@ import { AttachmentDropOverlay, useAttachmentDrop } from "./AttachmentDropZone";
 import { CompactionActivity, useCompactionFeedback } from "./CompactionFeedback";
 import { Composer, type ComposerProps } from "./Composer";
 import { type ConversationListItem, ConversationMenu } from "./ConversationMenu";
-import {
-  conversationJson,
-  conversationMarkdown,
-  downloadText,
-  exportFileBase,
-} from "./conversation-download";
+import { conversationMarkdown, downloadText, exportFileBase } from "./conversation-download";
 import { displayConversationTitle } from "./display-title";
 import type { ConversationDraftController } from "./draft-controller";
 import { presentError } from "./error-presentation";
@@ -154,6 +150,7 @@ export interface ChatShellProps {
   ): Promise<boolean | undefined> | boolean | undefined;
   queuedInstructions?: QueuedInstruction[];
   onQueue?: ((message: string) => Promise<boolean | undefined> | boolean | undefined) | undefined;
+  runningSendMode?: "queue" | "steer";
   onSteer?: ((message: string) => Promise<boolean | undefined> | boolean | undefined) | undefined;
   onAutoSteerPrompt?: ComposerProps["onAutoSteerPrompt"] | undefined;
   onModel?: ComposerProps["onModel"] | undefined;
@@ -424,6 +421,7 @@ export function ChatShell({
   onSend,
   queuedInstructions = [],
   onQueue,
+  runningSendMode = "queue",
   onSteer,
   onAutoSteerPrompt,
   onModel,
@@ -462,6 +460,21 @@ export function ChatShell({
   const pushChatToast = useCallback((toast: Omit<Toast, "id">) => {
     setChatToasts((current) => upsertToast(current, toast));
   }, []);
+  const exportConversationPayload = async () => {
+    if (!activeRunId || !onExportLatestRequest) {
+      pushChatToast({ kind: "error", title: "当前会话没有可导出的 LLM 请求" });
+      return;
+    }
+    try {
+      await onExportLatestRequest(activeRunId);
+      pushChatToast({ kind: "success", title: "已导出上一轮 LLM 请求和返回" });
+    } catch (error) {
+      pushChatToast({
+        kind: "error",
+        title: error instanceof Error ? error.message : "无法导出 LLM 请求和返回",
+      });
+    }
+  };
   useEffect(() => {
     onToastReady?.(pushChatToast);
   }, [onToastReady, pushChatToast]);
@@ -622,7 +635,7 @@ export function ChatShell({
       data-tip="新建会话"
       onClick={onNewConversation}
     >
-      <WebAssistIcon name="pen" strokeWidth={1.6} aria-hidden="true" />
+      <Plus strokeWidth={1.8} size={17} aria-hidden="true" />
     </SidePanelButton>
   );
   const headerActions = (
@@ -641,6 +654,7 @@ export function ChatShell({
       ) : null}
       {sidepanel ? newConversationButton : null}
       {wideWelcomeHeader ? newConversationButton : null}
+      {!sidepanel && !wideWelcomeHeader ? newConversationButton : null}
       <ConversationMenu
         sidepanel={sidepanel}
         triggerLabel={sidepanel ? "打开历史会话" : "工作台"}
@@ -686,7 +700,6 @@ export function ChatShell({
         onOpenClipConversation={onOpenClipConversation}
         onDeleteClip={onDeleteClip}
       />
-      {!sidepanel && !wideWelcomeHeader ? newConversationButton : null}
       {!sidepanel && wideHeader && !wideWelcomeHeader && onToggleDocked ? (
         <button
           type="button"
@@ -838,13 +851,7 @@ export function ChatShell({
           className="wa-r9-secondary-action"
           aria-label="导出会话为 JSON"
           disabled={messages.length === 0}
-          onClick={() =>
-            downloadText(
-              `${exportFileBase(title ?? "Web Assist")}.json`,
-              conversationJson(title ?? "Web Assist 会话", messages),
-              "application/json",
-            )
-          }
+          onClick={() => void exportConversationPayload()}
         >
           <FileJson size={16} aria-hidden="true" />
         </button>
@@ -1275,6 +1282,7 @@ export function ChatShell({
                   draftController={draftController}
                   onSend={handleSend}
                   onQueue={onQueue}
+                  runningSendMode={runningSendMode}
                   onSteer={onSteer}
                   {...(onAutoSteerPrompt === undefined ? {} : { onAutoSteerPrompt })}
                   {...(onModel === undefined ? {} : { onModel })}
@@ -1288,13 +1296,10 @@ export function ChatShell({
                   onExport={(format) => {
                     const base = exportFileBase(title ?? "Web Assist");
                     const markdown = conversationMarkdown(title ?? "Web Assist", messages);
-                    if (format === "json")
-                      downloadText(
-                        `${base}.json`,
-                        conversationJson(title ?? "Web Assist", messages),
-                        "application/json;charset=utf-8",
-                      );
-                    else if (format === "markdown")
+                    if (format === "json") {
+                      void exportConversationPayload();
+                      return;
+                    } else if (format === "markdown")
                       downloadText(`${base}.md`, markdown, "text/markdown;charset=utf-8");
                     else {
                       const escaped = markdown

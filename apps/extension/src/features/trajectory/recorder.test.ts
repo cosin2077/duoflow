@@ -81,6 +81,51 @@ afterEach(async () => {
 });
 
 describe("TrajectoryRecorder", () => {
+  it("keeps the matching response and reasoning with the latest wire request", async () => {
+    const database = createDatabase();
+    const configured = settings(false);
+    configured.agent.llmRequestRecordingEnabled = true;
+    const recorder = new TrajectoryRecorder(database, configured);
+    const agentRun = run("request-response");
+    const context = recorder.startRun({
+      run: agentRun,
+      messages: messages(agentRun.conversationId),
+    });
+    if (!context) throw Error("missing context");
+    recorder.record(context, "model.http_request", {
+      requestId: "attempt-1",
+      body: {
+        model: "fixture",
+        messages: [{ role: "system", content: "rules" }],
+        tools: [{ type: "function", function: { name: "search" } }],
+      },
+    });
+    recorder.record(context, "model.response", {
+      requestId: "attempt-1",
+      status: "completed",
+      reasoning: "reasoning text",
+      response: {
+        choices: [
+          {
+            message: { role: "assistant", content: "answer", reasoning_content: "reasoning text" },
+          },
+        ],
+        capture: { complete: true },
+      },
+    });
+    recorder.endRun(agentRun.id);
+    await recorder.flush();
+    const exported = (await recorder.latestRequest(agentRun.conversationId)).record;
+    expect(exported.body).toMatchObject({
+      messages: [{ role: "system", content: "rules" }],
+      tools: [{ function: { name: "search" } }],
+    });
+    expect(exported.response).toMatchObject({
+      reasoning: "reasoning text",
+      response: { choices: [{ message: { reasoning_content: "reasoning text" } }] },
+    });
+    await recorder.dispose();
+  });
   it("settles a closing recording within five seconds when auxiliary work never finishes", async () => {
     const database = createDatabase(),
       recorder = new TrajectoryRecorder(database, settings(true));

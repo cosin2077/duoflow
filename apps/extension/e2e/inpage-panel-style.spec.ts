@@ -234,7 +234,7 @@ test("page panel shares R11 empty state, sized icons, and compact header actions
       separation: labelBox.left - iconBox.right,
     };
   });
-  expect(templateLayout.iconWidth).toBe(16);
+  expect(templateLayout.iconWidth).toBe(40);
   expect(templateLayout.gap).toBeGreaterThanOrEqual(8);
   expect(templateLayout.separation).toBeGreaterThanOrEqual(templateLayout.gap);
   await capture(page, "page-empty-400.png");
@@ -260,6 +260,12 @@ test("page panel shares R11 empty state, sized icons, and compact header actions
           height: rect.height,
           iconWidth: iconRect?.width,
           iconHeight: iconRect?.height,
+          centerDeltaX: iconRect
+            ? Math.abs((iconRect.left + iconRect.right - rect.left - rect.right) / 2)
+            : undefined,
+          centerDeltaY: iconRect
+            ? Math.abs((iconRect.top + iconRect.bottom - rect.top - rect.bottom) / 2)
+            : undefined,
         };
       })
       .filter((metric) => metric.width > 0 && metric.height > 0),
@@ -271,6 +277,8 @@ test("page panel shares R11 empty state, sized icons, and compact header actions
     if (metric.iconWidth !== undefined) {
       expect(metric.iconWidth, metric.name ?? "header icon").toBe(16);
       expect(metric.iconHeight, metric.name ?? "header icon").toBe(16);
+      expect(metric.centerDeltaX, metric.name ?? "header icon horizontal center").toBeLessThan(1);
+      expect(metric.centerDeltaY, metric.name ?? "header icon vertical center").toBeLessThan(1);
     }
   }
   await capture(page, "page-header-320.png");
@@ -324,6 +332,28 @@ test("page panel shares R11 empty state, sized icons, and compact header actions
   }
   await page.keyboard.press("Escape");
   await expect(page.getByRole("menu")).toBeHidden();
+
+  await panel.getByRole("combobox", { name: "给 Agent 的指令" }).fill("检查 tooltip 布局");
+  await panel.getByRole("button", { name: "发送指令" }).click();
+  const messageActions = panel.locator(".wa-message-actions").first();
+  await expect(messageActions).toBeAttached();
+  const action = messageActions.locator("button[data-tip]").first();
+  await messageActions.locator("xpath=..").hover();
+  const scrollBoundary = panel.locator('[data-testid="message-scroll-boundary"]');
+  const beforeHover = await scrollBoundary.evaluate((element) => ({
+    width: element.scrollWidth,
+    height: element.scrollHeight,
+  }));
+  await action.hover();
+  const afterHover = await scrollBoundary.evaluate((element) => ({
+    width: element.scrollWidth,
+    height: element.scrollHeight,
+  }));
+  expect(afterHover).toEqual(beforeHover);
+  expect(await action.evaluate((button) => getComputedStyle(button, "::before").content)).toBe(
+    "none",
+  );
+  await capture(page, "page-message-action-tooltip-320.png");
 
   await panel.getByRole("button", { name: "更多对话操作" }).click();
   await page.getByRole("menuitem", { name: "打开设置" }).click();

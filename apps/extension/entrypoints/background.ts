@@ -266,6 +266,7 @@ import { approvalSitePattern, GrantService } from "../src/features/tools/grants"
 import type { ToolRegistry } from "../src/features/tools/registry";
 import { createSessionToolCallProtection } from "../src/features/tools/tool-call-protection";
 import { buildTrajectoryZip, trajectoryFilename } from "../src/features/trajectory/export";
+import { nextRequestContext } from "../src/features/trajectory/next-request-context";
 import { ObservationCoordinator } from "../src/features/trajectory/observation-coordinator";
 import { instrumentModelProvider } from "../src/features/trajectory/provider";
 import { TrajectoryRecorder } from "../src/features/trajectory/recorder";
@@ -3130,15 +3131,43 @@ export default defineBackground(() => {
     exportLatestRequest: async ({ conversationId, title }) => {
       const recorder = await trajectoryRecorder;
       const latest = await recorder.latestRequest(conversationId);
+      if (!latest.record.response)
+        throw domainError(
+          "INVALID_CONFIGURATION",
+          "最新请求的完整返回尚未记录；请在设置中启用 LLM 请求记录并完成一轮对话",
+        );
+      const recordedResponse = latest.record.response as Record<string, unknown>;
+      const captured = recordedResponse.response as Record<string, unknown> | undefined;
+      const capture = captured?.capture as Record<string, unknown> | undefined;
+      if (!captured || recordedResponse.truncated === true || capture?.complete !== true)
+        throw domainError("INVALID_MESSAGE", "最新 LLM 返回记录不完整，无法导出完整 JSON");
       const stem =
         title
           .replace(/[\\/:*?"<>|\p{Cc}]/gu, "-")
           .trim()
           .slice(0, 80) || "conversation";
-      const blob = new Blob([JSON.stringify(latest.record, null, 2)], {
-        type: "application/json;charset=utf-8",
-      });
-      const downloadId = await persistentDownloads.download(blob, `${stem}-llm-request.json`);
+      const context = nextRequestContext(
+        latest.record.body as Record<string, unknown>,
+        recordedResponse,
+      );
+      const blob = new Blob(
+        [
+          JSON.stringify(
+            {
+              schemaVersion: 1,
+              note: "nextRequestContext 是下一轮请求中已知的上下文前缀；工具结果、新用户输入及运行时设置会在实际发送时补入。",
+              ...latest.record,
+              ...(context ? { nextRequestContext: context } : {}),
+            },
+            null,
+            2,
+          ),
+        ],
+        {
+          type: "application/json;charset=utf-8",
+        },
+      );
+      const downloadId = await persistentDownloads.download(blob, `${stem}-llm-exchange.json`);
       return {
         downloadId,
         messageCount: latest.messageCount,
@@ -3686,6 +3715,7 @@ export default defineBackground(() => {
         providerConfigured: status.providerConfigured,
         defaultConversationExecutionMode: snapshot.agent.defaultConversationExecutionMode,
         historyDisplayMode: snapshot.agent.historyDisplayMode,
+        runningSendMode: snapshot.agent.runningSendMode,
         uiMode: snapshot.agent.uiMode,
         starterTemplates: snapshot.agent.starterTemplates,
         executionMode: snapshot.agent.executionMode,

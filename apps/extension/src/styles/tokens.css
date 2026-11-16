@@ -5934,7 +5934,7 @@ button[aria-busy="true"]:not([data-busy-cancellable]):not([data-busy-label])::af
 }
 
 .wa-message-actions {
-  height: 28px;
+  min-height: 36px;
 }
 .wa-message-actions button {
   width: 36px;
@@ -7345,31 +7345,11 @@ summary[data-tip]:focus-visible::after {
   left: var(--wa-tip-left, 50%);
   transform: none;
 }
-button[data-tip]:hover::before,
-button[data-tip]:focus-visible::before,
-label[data-tip]:hover::before,
-label[data-tip]:focus-visible::before,
-summary[data-tip]:hover::before,
-summary[data-tip]:focus-visible::before {
-  content: "";
-  position: absolute;
-  left: 50%;
-  top: calc(100% + 1px);
-  z-index: var(--wa-z-overlay);
-  width: 7px;
-  height: 7px;
-  background: var(--wa-ink);
-  transform: translateX(-50%) rotate(45deg);
-  pointer-events: none;
-}
-[data-tip][data-tip-placement="top"]:is(button, label, summary):hover::before,
-[data-tip][data-tip-placement="top"]:is(button, label, summary):focus-visible::before,
-.wa-composer :is(button, label, summary)[data-tip]:hover::before,
-.wa-composer :is(button, label, summary)[data-tip]:focus-visible::before,
-[data-mini-hud] :is(button, label, summary)[data-tip]:hover::before,
-[data-mini-hud] :is(button, label, summary)[data-tip]:focus-visible::before {
-  top: auto;
-  bottom: calc(100% + 1px);
+.wa-message-actions button[data-tip]:is(:hover, :focus-visible)::after {
+  position: fixed;
+  top: var(--wa-tip-viewport-top, 0px);
+  left: var(--wa-tip-viewport-left, 0px);
+  bottom: auto;
 }
 .wa-composer :is(button, label, summary)[data-tip]::after {
   top: calc(100% + 4px);

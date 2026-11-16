@@ -39,7 +39,7 @@ export function instrumentModelProvider(
         let attempt = 0;
         const mode = captureMode(runId);
         const response =
-          mode === "full" ? createResponseAccumulator(target.profile.kind) : undefined;
+          mode !== "off" ? createResponseAccumulator(target.profile.kind) : undefined;
         const observeFrame: Parameters<ModelProvider["stream"]>[2] = (frame) => {
           try {
             callerFrame?.(frame);
@@ -121,15 +121,15 @@ export function instrumentModelProvider(
               started,
               observe,
             )) {
-              if (mode === "full" && event.type === "text") {
+              if (mode !== "off" && event.type === "text") {
                 const accepted = event.delta.slice(0, Math.max(0, 4_000_000 - text.length));
                 text += accepted;
                 truncated ||= accepted.length < event.delta.length;
-              } else if (mode === "full" && event.type === "reasoning") {
+              } else if (mode !== "off" && event.type === "reasoning") {
                 const accepted = event.delta.slice(0, Math.max(0, 1_000_000 - reasoning.length));
                 reasoning += accepted;
                 truncated ||= accepted.length < event.delta.length;
-              } else if (mode === "full" && event.type === "tool-call") {
+              } else if (mode !== "off" && event.type === "tool-call") {
                 if (toolCalls.length < 128) toolCalls.push(event);
                 else truncated = true;
               } else if (event.type === "usage") usage = event;

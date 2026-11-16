@@ -734,7 +734,7 @@ describe("Composer", () => {
     expect(onStop).not.toHaveBeenCalled();
   });
 
-  it("ignores IME and Escape while running, and Enter follows the selected mode", async () => {
+  it("ignores IME and Escape while running, and Ctrl+Enter steers", async () => {
     const onSteer = vi.fn();
     const onQueue = vi.fn();
     const onStop = vi.fn();
@@ -754,8 +754,7 @@ describe("Composer", () => {
     expect(onQueue).not.toHaveBeenCalled();
     expect(onSteer).not.toHaveBeenCalled();
     expect(onStop).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByRole("radio", { name: "插话" }));
-    fireEvent.keyDown(input, { key: "Enter" });
+    fireEvent.keyDown(input, { key: "Enter", ctrlKey: true });
     await waitFor(() => expect(onSteer).toHaveBeenCalledWith("先看校验"));
   });
 
@@ -1943,17 +1942,36 @@ describe("ChatShell", () => {
     expect(onStop).toHaveBeenCalledOnce();
   });
 
-  it("offers an explicit steer-now button next to 排队 while running", async () => {
+  it("uses Command+Enter to steer while running", async () => {
     const onSteer = vi.fn(async () => true);
     const onQueue = vi.fn();
     render(<DraftComposer running onSend={vi.fn()} onQueue={onQueue} onSteer={onSteer} />);
     const textbox = await screen.findByRole("combobox", { name: "给 Agent 的补充指令" });
     fireEvent.change(textbox, { target: { value: "改查价格" } });
     await waitFor(() => expect(textbox).toHaveValue("改查价格"));
-    fireEvent.click(screen.getByRole("radio", { name: "插话" }));
-    fireEvent.click(await screen.findByRole("button", { name: "插话" }));
+    fireEvent.keyDown(textbox, { key: "Enter", metaKey: true });
     await waitFor(() => expect(onSteer).toHaveBeenCalledWith("改查价格"));
     expect(onQueue).not.toHaveBeenCalled();
+  });
+
+  it("uses the global running send mode for ordinary Enter", async () => {
+    const onSteer = vi.fn(async () => true);
+    const onQueue = vi.fn();
+    render(
+      <DraftComposer
+        running
+        runningSendMode="steer"
+        onSend={vi.fn()}
+        onQueue={onQueue}
+        onSteer={onSteer}
+      />,
+    );
+    const input = await screen.findByRole("combobox", { name: "给 Agent 的补充指令" });
+    fireEvent.change(input, { target: { value: "立即调整" } });
+    fireEvent.keyDown(input, { key: "Enter" });
+    await waitFor(() => expect(onSteer).toHaveBeenCalledWith("立即调整"));
+    expect(onQueue).not.toHaveBeenCalled();
+    expect(screen.queryByRole("radiogroup", { name: "运行中发送方式" })).toBeNull();
   });
 
   it("keeps streamed reasoning collapsed and renders content deltas incrementally", () => {
@@ -2047,7 +2065,7 @@ describe("ChatShell", () => {
     );
     const input = await screen.findByPlaceholderText("先处理上方确认");
     expect(input.closest(".wa-composer")).toHaveAttribute("data-task-state", "approval");
-    expect(screen.getByRole("radio", { name: "排队" })).toBeDisabled();
+    expect(screen.queryByRole("radiogroup", { name: "运行中发送方式" })).toBeNull();
     await userEvent.click(screen.getByRole("button", { name: "停止任务" }));
     expect(onStop).not.toHaveBeenCalled();
     await userEvent.click(screen.getByRole("button", { name: "确认停止" }));
@@ -2071,10 +2089,7 @@ describe("ChatShell", () => {
     const composer = textbox.closest(".wa-composer");
     if (!(composer instanceof HTMLElement)) throw new Error("composer fixture is missing");
     // One stop control, and the running state is now text rather than a second clickable stop.
-    expect(within(composer).getByRole("radio", { name: "排队" })).toHaveAttribute(
-      "aria-checked",
-      "true",
-    );
+    expect(within(composer).queryByRole("radiogroup", { name: "运行中发送方式" })).toBeNull();
     expect(
       within(composer).queryByRole("button", { name: "任务运行中，点击停止" }),
     ).not.toBeInTheDocument();
@@ -2105,11 +2120,7 @@ describe("ChatShell", () => {
     expect(composer.querySelector(".wa-submit-group")).toBeNull();
     const stop = within(composer).getByRole("button", { name: "停止任务" });
     expect(within(composer).queryByText("任务运行中")).not.toBeInTheDocument();
-    expect(within(composer).getByRole("radiogroup", { name: "运行中发送方式" })).toBeVisible();
-    const compactMode = within(composer).getByRole("button", { name: "插话模式" });
-    expect(compactMode).toHaveTextContent("排队");
-    expect(compactMode).toHaveAttribute("aria-pressed", "false");
-    expect(compactMode).toHaveAttribute("data-tip", "当前排队，切换到插话");
+    expect(within(composer).queryByRole("radiogroup", { name: "运行中发送方式" })).toBeNull();
     const send = composer.querySelector<HTMLButtonElement>(".wa-send-button");
     expect(send).toBeNull();
     await userEvent.setup().click(stop);
@@ -2137,10 +2148,7 @@ describe("ChatShell", () => {
     let composer = (await screen.findByRole("combobox", { name: "给 Agent 的补充指令" })).closest(
       ".wa-composer",
     ) as HTMLElement;
-    let mode = composer.querySelector<HTMLElement>(".wa-r11-queue-mode");
     let send = composer.querySelector<HTMLButtonElement>(".wa-send-button");
-    expect(mode).toHaveClass("is-reserved");
-    expect(mode).toHaveAttribute("aria-hidden", "true");
     expect(composer.querySelector(".wa-r11-queue-mode-compact")).toBeNull();
     expect(send).toHaveClass("is-reserved");
     expect(send).toHaveAttribute("aria-hidden", "true");
@@ -2155,10 +2163,7 @@ describe("ChatShell", () => {
     composer = (await screen.findByRole("combobox", { name: "给 Agent 的补充指令" })).closest(
       ".wa-composer",
     ) as HTMLElement;
-    mode = composer.querySelector<HTMLElement>(".wa-r11-queue-mode");
     send = composer.querySelector<HTMLButtonElement>(".wa-send-button");
-    expect(mode).toHaveClass("is-reserved");
-    expect(mode).toHaveAttribute("aria-hidden", "true");
     expect(composer.querySelector(".wa-r11-queue-mode-compact")).toBeNull();
     expect(send).not.toHaveClass("is-reserved");
     expect(send).not.toHaveAttribute("aria-hidden");
@@ -2185,17 +2190,13 @@ describe("ChatShell", () => {
     const textbox = composer.querySelector("textarea") as HTMLTextAreaElement;
     const hint = composer.querySelector(".wa-composer-hint") as HTMLElement;
     expect(composer).toHaveClass("is-active");
-    expect(hint).toHaveTextContent("↵ 按所选方式发送 · ⇧↵ 换行");
-    expect(hint.textContent).not.toMatch(/排队|插话/u);
+    expect(hint).toHaveTextContent("Ctrl/⌘↵ 插话");
     expect(textbox.placeholder).not.toMatch(/排队|插话/u);
     expect(composer.querySelector(".wa-attach-button")).toBeInTheDocument();
     expect(
       within(composer).queryByRole("button", { name: "单次深度调研" }),
     ).not.toBeInTheDocument();
-    expect(composer.querySelector(".wa-send-mode [data-tip]")).toHaveAttribute(
-      "data-tip",
-      expect.stringMatching(/^(?:Ctrl|⌘)\+Enter 插话$/u),
-    );
+    expect(composer.querySelector(".wa-send-mode")).toBeNull();
     await user.type(textbox, "改看第二段");
     const stop = within(composer).getByRole("button", { name: "停止任务" });
     const send = within(composer).getByRole("button", { name: "排队" });
@@ -2204,11 +2205,9 @@ describe("ChatShell", () => {
     expect(stop.compareDocumentPosition(send)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
     const permission = composer.querySelector(".wa-composer-permission");
     const spacer = composer.querySelector(".wa-composer-toolbar-spacer");
-    const mode = composer.querySelector(".wa-send-mode");
-    if (!permission || !spacer || !mode) throw new Error("Running toolbar controls are missing");
+    if (!permission || !spacer) throw new Error("Running toolbar controls are missing");
     expect(permission.compareDocumentPosition(spacer)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
-    expect(spacer.compareDocumentPosition(mode)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
-    expect(mode?.compareDocumentPosition(stop)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+    expect(spacer.compareDocumentPosition(stop)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
     await user.click(stop);
     expect(onStop).not.toHaveBeenCalled();
     await userEvent.click(screen.getByRole("button", { name: "确认停止" }));

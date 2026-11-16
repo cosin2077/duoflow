@@ -17,6 +17,7 @@ const ReadinessSchema = z
       .enum(["inherit", "read_only", "guarded", "autonomous"])
       .optional(),
     historyDisplayMode: z.enum(["context", "full"]),
+    runningSendMode: z.enum(["queue", "steer"]).optional(),
     uiMode: z.enum(["full", "mini"]),
     panelOpacity: z.number().min(20).max(100).optional(),
     miniAnswerExpanded: z.boolean().optional(),
