@@ -461,14 +461,6 @@ export function SettingsView({
       // and blank the entire side-panel surface.
       setSaveState("error");
       setError("设置值无效，请修正标红项后重试");
-      setToasts((current) =>
-        upsertToast(current, {
-          id: "settings:invalid",
-          key: "settings-save",
-          kind: "error",
-          title: "设置值无效，请修正标红项后重试",
-        }),
-      );
       void operation.catch(() => undefined);
       return;
     }
@@ -482,14 +474,7 @@ export function SettingsView({
     setSaveState("saving");
     setError(undefined);
     setClosePreferenceError(undefined);
-    setToasts((current) =>
-      upsertToast(current, {
-        id: `settings:${sequence}:saving`,
-        key: "settings-save",
-        kind: "loading",
-        title: "正在保存…",
-      }),
-    );
+    setToasts((current) => dismissToast(current, "settings-save"));
     void operation
       .then((saved) => {
         pendingSaves.current.delete(operation);
@@ -506,14 +491,6 @@ export function SettingsView({
         if (syncAdvanced) setShowAdvanced(optimistic.agent.showAdvancedSettings);
         setSaveState("saved");
         savingClosePreference.current = false;
-        setToasts((current) =>
-          upsertToast(current, {
-            id: `settings:${sequence}:saved`,
-            key: "settings-save",
-            kind: "success",
-            title: `${scope}配置已保存`,
-          }),
-        );
       })
       .catch(async (cause: unknown) => {
         pendingSaves.current.delete(operation);

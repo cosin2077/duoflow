@@ -1473,6 +1473,14 @@
     font-size: 16px;
   }
 }
+@container (min-width: 520px) and (max-width: 699px) {
+  .wa-page-panel
+    .wa-chat-shell:not(.is-sidepanel)
+    .wa-conversation-empty-state
+    > .wa-r9-template-list {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
 @container (max-width: 699px) {
   .wa-page-panel .wa-chat-shell:not(.is-sidepanel) .wa-conversation-empty-state {
     width: calc(100% - 32px);
@@ -1503,10 +1511,291 @@
     padding-right: env(safe-area-inset-right, 0px);
   }
 }
+@container (max-width: 520px) {
+  .wa-page-panel .wa-chat-shell:not(.is-sidepanel) .wa-r9-template-list > button {
+    min-height: 54px;
+    gap: 10px;
+    padding-block: 8px;
+  }
+  .wa-page-panel .wa-chat-shell:not(.is-sidepanel) .wa-r9-template-list > button > svg {
+    width: 34px;
+    height: 34px;
+    padding: 8px;
+  }
+  .wa-page-panel .wa-chat-shell:not(.is-sidepanel) .wa-r9-template-list > button i {
+    display: none;
+  }
+}
+@media (max-height: 620px) {
+  .wa-page-panel .wa-chat-shell:not(.is-sidepanel) .wa-conversation-empty-state {
+    justify-content: flex-start;
+    padding-block: 16px 24px;
+  }
+  .wa-page-panel
+    .wa-chat-shell:not(.is-sidepanel)
+    .wa-conversation-empty-state
+    > .wa-r9-template-heading {
+    margin-top: 18px;
+  }
+  .wa-page-panel .wa-chat-shell:not(.is-sidepanel) .wa-r9-template-list > button {
+    min-height: 54px;
+  }
+  .wa-page-panel .wa-chat-shell:not(.is-sidepanel) .wa-r9-template-list > button i {
+    display: none;
+  }
+}
+@media (max-height: 620px) {
+  @container (max-width: 520px) {
+    .wa-page-panel
+      .wa-chat-shell:not(.is-sidepanel)
+      .wa-conversation-empty-state
+      > .wa-r9-template-list {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 8px;
+    }
+    .wa-page-panel .wa-chat-shell:not(.is-sidepanel) .wa-r9-template-list > button {
+      min-height: 48px;
+      gap: 6px;
+      padding: 6px 8px;
+    }
+    .wa-page-panel .wa-chat-shell:not(.is-sidepanel) .wa-r9-template-list > button > svg {
+      width: 28px;
+      height: 28px;
+      padding: 6px;
+    }
+    .wa-page-panel .wa-chat-shell:not(.is-sidepanel) .wa-r9-template-list > button b {
+      font-size: 12px;
+      line-height: 1.3;
+    }
+  }
+}
+
+
 @media (prefers-color-scheme: dark) {
   .wa-page-panel .wa-chat-shell:not(.is-sidepanel):has(.wa-conversation-empty-state) {
     --wa-accent: #9bb2ff;
     --wa-accent-strong: #bed0ff;
     --wa-accent-soft: #293557;
+  }
+}
+
+/* Keep a keyboard cue without the browser's hard rectangular outline on controls. */
+.wa-root :is(button, summary):focus-visible,
+.wa-settings-view :is(button, summary):focus-visible {
+  outline: none;
+  box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--wa-accent) 35%, transparent);
+}
+
+.wa-compact-starters {
+  display: none;
+}
+.wa-chat-shell .wa-conversation-empty-state > .wa-welcome-title-compact,
+.wa-chat-shell .wa-conversation-empty-state > .wa-welcome-hint-compact {
+  display: none;
+}
+
+/* One quiet composer surface across page and side panel. */
+.wa-chat-shell .wa-composer:not(.is-active) .wa-composer-card {
+  border-color: #dbe3ef;
+  border-radius: 16px;
+  box-shadow: 0 5px 14px rgb(31 45 80 / 0.07);
+}
+.wa-chat-shell .wa-composer:not(.is-active) .wa-composer-card:focus-within {
+  border-color: #b8c9e6;
+  box-shadow: 0 5px 14px rgb(31 45 80 / 0.07), 0 0 0 2px rgb(81 119 204 / 0.08);
+}
+.wa-chat-shell .wa-composer:not(.is-active) .wa-composer-toolbar {
+  gap: 8px;
+}
+.wa-chat-shell .wa-composer:not(.is-active) .wa-composer-card .wa-attach-button,
+.wa-chat-shell .wa-composer:not(.is-active) .wa-composer-card .wa-permission-control .wa-more-button,
+.wa-chat-shell .wa-composer-page-context {
+  min-height: 34px;
+  border: 1px solid #dce4ef;
+  border-radius: 9px;
+  background: #f8fafd;
+  color: #42536e;
+}
+.wa-root .wa-chat-shell .wa-composer-card .wa-attach-button {
+  border-color: #dce4ef !important;
+}
+.wa-chat-shell .wa-composer:not(.is-active) .wa-composer-toolbar :is(button, label):focus-visible,
+.wa-chat-shell .wa-composer:not(.is-active) .wa-composer-toolbar :is(button, label):focus-within {
+  outline: none;
+  box-shadow: none;
+  background: var(--wa-accent-soft);
+  color: var(--wa-accent-strong);
+}
+.wa-chat-shell .wa-composer-page-context {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+  padding: 0 10px;
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.wa-chat-shell .wa-composer-page-context > svg {
+  flex: none;
+}
+.wa-root.wa-page-root .wa-chat-shell .wa-composer:not(.is-active) .wa-composer-card .wa-attach-button {
+  width: 34px;
+  min-width: 34px;
+  max-width: 34px;
+  height: 34px;
+  min-height: 34px;
+}
+.wa-root.wa-page-root .wa-chat-shell .wa-composer:not(.is-active) .wa-composer-card .wa-permission-control .wa-more-button {
+  width: auto;
+  min-width: 34px;
+  max-width: none;
+  height: 34px;
+  min-height: 34px;
+  gap: 5px;
+  padding-inline: 10px;
+}
+.wa-root.wa-page-root .wa-chat-shell .wa-composer:not(.is-active) .wa-composer-card .wa-r9-permission-label,
+.wa-root.wa-page-root .wa-chat-shell .wa-composer:not(.is-active) .wa-composer-card .wa-r9-chevron {
+  display: inline;
+}
+.wa-root.wa-page-root .wa-chat-shell .wa-composer:not(.is-active) .wa-composer-card .wa-send-button {
+  background: #f0f4fa;
+  color: #93a4bf;
+  box-shadow: none;
+}
+.wa-root.wa-page-root .wa-chat-shell .wa-composer:not(.is-active) .wa-composer-card .wa-send-button:not(:disabled) {
+  background: var(--wa-accent);
+  color: var(--wa-on-accent);
+}
+.wa-chat-shell .wa-composer:not(.is-active) .wa-composer-hint {
+  color: #8b9bb4;
+}
+@container idle-toolbar (max-width: 355px) {
+  .wa-root.wa-page-root .wa-chat-shell .wa-composer-page-context > span {
+    display: none;
+  }
+  .wa-root.wa-page-root .wa-chat-shell .wa-composer-page-context {
+    width: 34px;
+    min-width: 34px;
+    justify-content: center;
+    padding: 0;
+  }
+  .wa-root.wa-page-root .wa-chat-shell .wa-composer:not(.is-active) .wa-composer-card .wa-r9-permission-label,
+  .wa-root.wa-page-root .wa-chat-shell .wa-composer:not(.is-active) .wa-composer-card .wa-r9-chevron {
+    display: none;
+  }
+  .wa-root.wa-page-root .wa-chat-shell .wa-composer:not(.is-active) .wa-composer-card .wa-permission-control .wa-more-button {
+    width: 34px;
+    min-width: 34px;
+    max-width: 34px;
+    padding: 0;
+  }
+}
+@media (prefers-color-scheme: dark) {
+  .wa-chat-shell .wa-composer:not(.is-active) .wa-composer-card {
+    border-color: var(--wa-line);
+  }
+  .wa-chat-shell .wa-composer:not(.is-active) .wa-composer-card .wa-attach-button,
+  .wa-chat-shell .wa-composer:not(.is-active) .wa-composer-card .wa-permission-control .wa-more-button,
+  .wa-chat-shell .wa-composer-page-context {
+    border-color: var(--wa-line);
+    background: var(--wa-paper-muted);
+    color: var(--wa-ink-soft);
+  }
+  .wa-root .wa-chat-shell .wa-composer-card .wa-attach-button {
+    border-color: var(--wa-line) !important;
+  }
+}
+@media (max-height: 620px) {
+  @container (max-width: 520px) {
+    .wa-chat-shell.has-compact-starters .wa-conversation-empty-state > .wa-r9-template-list {
+      display: none;
+    }
+    .wa-chat-shell.has-compact-starters .wa-compact-starters {
+      display: flex;
+      min-width: 0;
+      gap: 8px;
+      overflow-x: auto;
+      overflow-y: hidden;
+      overscroll-behavior-inline: contain;
+      scrollbar-width: none;
+      padding: 0 0 9px;
+    }
+    .wa-chat-shell.has-compact-starters .wa-compact-starters::-webkit-scrollbar {
+      display: none;
+    }
+    .wa-chat-shell.has-compact-starters .wa-compact-starters > button {
+      display: inline-flex;
+      min-height: 34px;
+      flex: none;
+      align-items: center;
+      gap: 6px;
+      border: 1px solid var(--wa-line);
+      border-radius: 999px;
+      padding: 0 12px;
+      color: var(--wa-ink);
+      background: var(--wa-paper-raised);
+      font: 500 12px / 1 var(--wa-font-body);
+      white-space: nowrap;
+      cursor: pointer;
+    }
+    .wa-chat-shell.has-compact-starters .wa-compact-starters > button:hover {
+      border-color: var(--wa-accent);
+      background: var(--wa-accent-soft);
+    }
+    .wa-chat-shell.has-compact-starters .wa-compact-starters > button > svg {
+      flex: none;
+      color: var(--wa-accent);
+    }
+    .wa-chat-shell.has-compact-starters .wa-conversation-empty-state {
+      min-height: 100%;
+      gap: 4px;
+      padding-block: 12px;
+    }
+    .wa-chat-shell.has-compact-starters .wa-conversation-empty-state > .wa-welcome-title,
+    .wa-chat-shell.has-compact-starters .wa-conversation-empty-state > .wa-r9-empty-hint,
+    .wa-chat-shell.has-compact-starters .wa-r9-template-heading > span {
+      display: none;
+    }
+    .wa-chat-shell.has-compact-starters .wa-conversation-empty-state > .wa-welcome-title-compact {
+      display: block;
+      font-size: 18px;
+      line-height: 1.3;
+    }
+    .wa-chat-shell.has-compact-starters .wa-conversation-empty-state > .wa-welcome-hint-compact {
+      display: block;
+      color: var(--wa-ink-soft);
+      font-size: 12px;
+      line-height: 1.4;
+    }
+    .wa-chat-shell.has-compact-starters .wa-conversation-empty-state > .wa-r9-template-heading {
+      justify-content: flex-end;
+      margin: 4px 0 0;
+    }
+  }
+}
+
+/* A browser viewport smaller than the panel minimum still needs a usable input. */
+@media (max-height: 380px) {
+  @container (max-width: 520px) {
+    .wa-chat-shell.has-compact-starters .wa-composer-hint,
+    .wa-chat-shell.has-compact-starters .wa-conversation-empty-state > .wa-welcome-hint-compact,
+    .wa-chat-shell.has-compact-starters .wa-conversation-empty-state > .wa-r9-template-heading {
+      display: none;
+    }
+    .wa-chat-shell.has-compact-starters .wa-chat-composer-slot {
+      padding-bottom: 4px;
+    }
+    .wa-chat-shell.has-compact-starters .wa-composer-card {
+      padding-top: 10px;
+      padding-bottom: 7px;
+    }
+    .wa-chat-shell.has-compact-starters .wa-composer-card textarea {
+      min-height: 32px;
+    }
+    .wa-chat-shell.has-compact-starters .wa-conversation-empty-state {
+      padding-block: 4px;
+    }
   }
 }

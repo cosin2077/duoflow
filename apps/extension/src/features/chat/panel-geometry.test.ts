@@ -71,8 +71,8 @@ describe("page Agent panel geometry", () => {
 
     expect(resizePanel(panel, -500, -500, { width: 1280, height: 900 })).toEqual({
       ...panel,
-      width: 360,
-      height: 320,
+      width: 400,
+      height: 600,
     });
     expect(resizePanel(panel, 2_000, 2_000, { width: 1280, height: 900 })).toEqual({
       ...panel,
@@ -85,6 +85,15 @@ describe("page Agent panel geometry", () => {
     expect(
       clampPanel({ x: 700, y: 200, width: 500, height: 700 }, { width: 390, height: 844 }),
     ).toEqual({ x: 12, y: 132, width: 366, height: 700 });
+  });
+
+  it("uses the available viewport when the browser itself is smaller than the panel minimum", () => {
+    expect(clampPanel({ x: 0, y: 0, width: 400, height: 600 }, { width: 320, height: 320 })).toEqual({
+      x: 12,
+      y: 12,
+      width: 296,
+      height: 296,
+    });
   });
 
   it("lifts and resizes the mobile panel above the virtual keyboard", () => {
@@ -143,37 +152,37 @@ describe("page Agent panel geometry", () => {
   });
 
   it("resizes from every edge without moving its opposite edge", () => {
-    const panel = { x: 500, y: 300, width: 500, height: 400 };
+    const panel = { x: 500, y: 200, width: 500, height: 640 };
     const viewport = { width: 1440, height: 900 };
     expect(resizePanel(panel, -2000, -2000, viewport, "nw")).toEqual({
       x: 12,
       y: 12,
       width: 988,
-      height: 688,
+      height: 828,
     });
     expect(resizePanel(panel, 2000, 2000, viewport, "nw")).toEqual({
-      x: 640,
-      y: 380,
-      width: 360,
-      height: 320,
+      x: 600,
+      y: 240,
+      width: 400,
+      height: 600,
     });
     expect(resizePanel(panel, 2000, 2000, viewport, "se")).toEqual({
       x: 500,
-      y: 300,
+      y: 200,
       width: 928,
-      height: 588,
+      height: 688,
     });
     expect(resizePanel(panel, -2000, 2000, viewport, "sw")).toEqual({
       x: 12,
-      y: 300,
+      y: 200,
       width: 988,
-      height: 588,
+      height: 688,
     });
     expect(resizePanel(panel, 2000, -2000, viewport, "ne")).toEqual({
       x: 500,
       y: 12,
       width: 928,
-      height: 688,
+      height: 828,
     });
     for (const direction of ["n", "s"] as const) {
       expect(resizePanel(panel, 100, 30, viewport, direction)).toMatchObject({
@@ -183,8 +192,8 @@ describe("page Agent panel geometry", () => {
     }
     for (const direction of ["e", "w"] as const) {
       expect(resizePanel(panel, 30, 100, viewport, direction)).toMatchObject({
-        y: 300,
-        height: 400,
+        y: 200,
+        height: 640,
       });
     }
   });

@@ -936,7 +936,6 @@ export function SidePanelChat({
           try {
             publish(await source.setConversationPermission(current.run.id, mode));
             if (isCurrent()) setDefaultConversationMode(mode);
-            toastPush.current?.({ kind: "success", title: "会话权限已更新" });
           } catch (cause) {
             toastPush.current?.({ kind: "error", title: "会话权限保存失败，请重试" });
             const committed = await source.get(current.run.id).catch(() => undefined);
@@ -1207,10 +1206,10 @@ export function SidePanelChat({
     const report = (operation: Promise<boolean>) =>
       operation
         .then((accepted) => {
-          if (accepted)
+          if (accepted && kind === "steer")
             toastPush.current?.({
               kind: "success",
-              title: kind === "queue" ? "已加入待运行队列" : "已插话，下一步生效",
+              title: "已插话，下一步生效",
             });
           return accepted;
         })
@@ -1833,13 +1832,6 @@ export function SidePanelChat({
                 );
                 sessionRef.current = updated;
                 setSession(updated);
-                toastPush.current?.({
-                  kind: "success",
-                  title:
-                    command.kind === "clear"
-                      ? "已恢复默认模型"
-                      : `本会话后续任务将使用 ${command.model}`,
-                });
                 return true;
               }
             : undefined
@@ -1862,13 +1854,6 @@ export function SidePanelChat({
                 );
                 sessionRef.current = updated;
                 setSession(updated);
-                toastPush.current?.({
-                  kind: "success",
-                  title:
-                    command.kind === "clear"
-                      ? "已清除本会话自动续跑规则"
-                      : "已更新本会话自动续跑规则",
-                });
                 return true;
               }
             : undefined

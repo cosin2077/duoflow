@@ -17,3 +17,27 @@ it("renders the full cleaned history title while preserving stored title", () =>
   expect(title).toHaveAttribute("title", "这是超过九个字的完整历史会话名称");
   expect(screen.getByRole("menuitem", { name: `切换到 ${stored}` })).toContainElement(title);
 });
+
+it("keeps the side panel running marker and prioritizes unsaved status", () => {
+  const runningId = createId("run");
+  const unsavedId = createId("run");
+  render(
+    <ConversationMenu
+      sidepanel
+      triggerLabel="打开历史会话"
+      conversations={[
+        { runId: runningId, title: "运行中的会话", status: "running", updatedAt: 2 },
+        {
+          runId: unsavedId,
+          title: "待保存会话",
+          status: "completed",
+          storageStatus: "dirty",
+          updatedAt: 1,
+        },
+      ]}
+    />,
+  );
+  fireEvent.click(screen.getByRole("button", { name: "打开历史会话" }));
+  expect(screen.getByRole("img", { name: "运行中" })).toBeInTheDocument();
+  expect(screen.getByText("· 未保存")).toBeInTheDocument();
+});

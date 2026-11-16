@@ -136,7 +136,7 @@ test("options save toast remains fixed while the options body is scrolled", asyn
   }
 });
 
-test("side-panel conversation shows a toast after saving conversation permission", async ({
+test("side-panel conversation reflects permission without a redundant success toast", async ({
   extension,
   providerServer,
 }) => {
@@ -158,8 +158,8 @@ test("side-panel conversation shows a toast after saving conversation permission
     if (await continueHere.isVisible()) await continueHere.click();
     await panel.locator(".wa-permission-control button").click();
     await panel.getByRole("menuitemradio", { name: "只读" }).click();
-    const stack = panel.locator(".wa-page-toasts");
-    await expect(stack.getByText("会话权限已更新")).toBeVisible();
+    await expect(panel.locator(".wa-permission-control button")).toContainText("只读");
+    await expect(panel.locator(".wa-page-toasts").getByText("会话权限已更新")).toHaveCount(0);
     await capture(panel, "sidepanel-toast-live.png");
   } finally {
     await panel.close();

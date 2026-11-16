@@ -82,11 +82,6 @@ export function useCompactionFeedback({
         ]);
         if (relevant()) {
           setFeedback(undefined);
-          onToast({
-            key: "compaction",
-            kind: "success",
-            title: mode === "super" ? "已彻底压缩上下文（模型侧仅保留摘要）" : "已压缩上下文",
-          });
         }
       } catch (cause) {
         if (relevant()) {

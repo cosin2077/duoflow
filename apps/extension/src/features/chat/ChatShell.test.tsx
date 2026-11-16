@@ -3323,12 +3323,14 @@ describe("ChatShell", () => {
 
     expect(screen.getByText("想在这个页面上做点什么？")).toBeVisible();
     expect(screen.getByText("我能阅读并操作当前页面，具体权限由当前会话设置决定。")).toBeVisible();
-    expect(screen.getByRole("button", { name: "总结当前页" })).toBeVisible();
-    expect(screen.getByRole("button", { name: "帮我填写表单" })).toBeVisible();
-    expect(screen.getByRole("button", { name: "翻译成中文" })).toBeVisible();
-    expect(screen.getByRole("button", { name: "提取页面数据" })).toBeVisible();
+    const starters = document.querySelector(".wa-r9-template-list");
+    if (!(starters instanceof HTMLElement)) throw new Error("starter list missing");
+    expect(within(starters).getByRole("button", { name: "总结当前页" })).toBeVisible();
+    expect(within(starters).getByRole("button", { name: "帮我填写表单" })).toBeVisible();
+    expect(within(starters).getByRole("button", { name: "翻译成中文" })).toBeVisible();
+    expect(within(starters).getByRole("button", { name: "提取页面数据" })).toBeVisible();
 
-    await user.click(screen.getByRole("button", { name: "提取页面数据" }));
+    await user.click(within(starters).getByRole("button", { name: "提取页面数据" }));
 
     expect(await screen.findByRole("combobox", { name: "给 Agent 的指令" })).toHaveValue(
       "提取页面数据",
@@ -3373,9 +3375,11 @@ describe("ChatShell", () => {
 
     // The provider IS configured here: showing the "connect a model" card would be a lie, and the
     // composer must stay available. Only the shortcut target changes.
-    const chip = await screen.findByRole("button", { name: "总结当前页" });
+    const starters = document.querySelector(".wa-r9-template-list");
+    if (!(starters instanceof HTMLElement)) throw new Error("starter list missing");
+    const chip = within(starters).getByRole("button", { name: "总结当前页" });
     expect(screen.queryByText("连接一个模型")).not.toBeInTheDocument();
-    expect(screen.getByPlaceholderText("告诉我你想在这页面上做什么…")).toBeVisible();
+    expect(await screen.findByPlaceholderText("告诉我你想在这页面上做什么…")).toBeVisible();
     await user.click(chip);
     expect(onOpenSettings).toHaveBeenCalledOnce();
     expect(onSend).not.toHaveBeenCalled();

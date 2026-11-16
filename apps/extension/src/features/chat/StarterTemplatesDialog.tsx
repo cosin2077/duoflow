@@ -27,7 +27,13 @@ export function StarterTemplatesDialog({
   const nameInput = useRef<HTMLInputElement>(null);
   const rows = useRef(new Map<number, HTMLButtonElement>());
   const returnFocusId = useRef<number | undefined>(undefined);
-  const draggingId = useRef<number | undefined>(undefined);
+  const dragging = useRef<{
+    id: number;
+    pointerId: number;
+    startX: number;
+    startY: number;
+    active: boolean;
+  } | undefined>(undefined);
   const [draft, setDraft] = useState<DraftTemplate[]>(() =>
     templates.map((item, id) => ({ ...item, id })),
   );
@@ -100,23 +106,30 @@ export function StarterTemplatesDialog({
         aria-modal="true"
         aria-label="首屏预设模板"
         onPointerMove={(event) => {
-          const movingId = draggingId.current;
-          if (movingId === undefined || (event.buttons & 1) === 0) return;
-          const target =
-            event.target instanceof Element
-              ? event.target.closest<HTMLElement>(".wa-starter-item")
-              : null;
+          const moving = dragging.current;
+          if (!moving || moving.pointerId !== event.pointerId || (event.buttons & 1) === 0)
+            return;
+          if (!moving.active) {
+            moving.active = Math.hypot(event.clientX - moving.startX, event.clientY - moving.startY) >= 6;
+            if (!moving.active) return;
+          }
+          const rootNode = event.currentTarget.getRootNode();
+          const hit =
+            rootNode instanceof ShadowRoot
+              ? rootNode.elementFromPoint(event.clientX, event.clientY)
+              : event.currentTarget.ownerDocument.elementFromPoint(event.clientX, event.clientY);
+          const target = hit?.closest<HTMLElement>(".wa-starter-item");
           const targetIdValue = target?.dataset.templateId;
           const targetId = Number(targetIdValue);
-          if (targetIdValue !== undefined && Number.isFinite(targetId) && targetId !== movingId) {
-            reorderBefore(movingId, targetId);
+          if (targetIdValue !== undefined && Number.isFinite(targetId) && targetId !== moving.id) {
+            reorderBefore(moving.id, targetId);
           }
         }}
         onPointerUp={() => {
-          draggingId.current = undefined;
+          dragging.current = undefined;
         }}
         onPointerCancel={() => {
-          draggingId.current = undefined;
+          dragging.current = undefined;
         }}
         onSubmit={(event) => {
           event.preventDefault();
@@ -198,7 +211,14 @@ export function StarterTemplatesDialog({
                         if (event.button !== 0) return;
                         event.preventDefault();
                         event.stopPropagation();
-                        draggingId.current = item.id;
+                        dragging.current = {
+                          id: item.id,
+                          pointerId: event.pointerId,
+                          startX: event.clientX,
+                          startY: event.clientY,
+                          active: false,
+                        };
+                        event.currentTarget.setPointerCapture(event.pointerId);
                       }}
                       onKeyDown={(event) => {
                         if (event.key === "ArrowUp") {
@@ -210,7 +230,7 @@ export function StarterTemplatesDialog({
                         }
                       }}
                     >
-                      <GripVertical size={16} aria-hidden="true" />
+                      <GripVertical size={10} aria-hidden="true" />
                     </button>
                     <button
                       type="button"
@@ -366,7 +386,7 @@ export function StarterTemplatesDialog({
             )}
           </div>
         </footer>
-        <span className="wa-visually-hidden" aria-live="polite" aria-atomic="true">
+        <span className="wa-sr-only" aria-live="polite" aria-atomic="true">
           {announcement}
         </span>
       </form>

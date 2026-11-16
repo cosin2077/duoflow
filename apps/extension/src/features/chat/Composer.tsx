@@ -4,7 +4,7 @@ import type {
   ConversationId,
   RunMode,
 } from "@web-assist/contracts";
-import { ArrowUp, LoaderCircle, Zap } from "lucide-react";
+import { ArrowUp, Link2, LoaderCircle, Zap } from "lucide-react";
 
 /** R11: 发送键统一为向上箭头，设计稿的 ↑。 */
 function ArrowUpIcon() {
@@ -576,6 +576,12 @@ function ComposerSession({
               />
             </label>
           </fieldset>
+          {variant === "page" && !active ? (
+            <span className="wa-composer-page-context" title="当前网页已关联到本次对话">
+              <Link2 size={15} aria-hidden="true" />
+              <span>@关联页面</span>
+            </span>
+          ) : null}
           <div className={`wa-composer-permission${active ? " is-running" : ""}`}>
             <ConversationPermission
               {...activePermission}

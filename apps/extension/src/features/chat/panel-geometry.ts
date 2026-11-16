@@ -22,8 +22,8 @@ export interface MobilePanelViewport {
 }
 
 const EDGE_GAP = 12;
-const MIN_WIDTH = 360;
-const MIN_HEIGHT = 320;
+const MIN_WIDTH = 400;
+const MIN_HEIGHT = 600;
 const DEFAULT_WIDTH = 420;
 const DEFAULT_WIDTH_RATIO = 0.45;
 const MAX_DEFAULT_WIDTH = 860;

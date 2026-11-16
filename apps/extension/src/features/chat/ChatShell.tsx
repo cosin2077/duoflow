@@ -10,6 +10,7 @@ import type {
   RuntimeTask,
   ToolCall,
 } from "@web-assist/contracts";
+import { DEFAULT_STARTER_TEMPLATES } from "@web-assist/contracts";
 import {
   ArrowRightLeft,
   Code2,
@@ -52,6 +53,7 @@ import { type MessageActionResult, MessageList } from "./MessageList";
 import { MessageQueue } from "./MessageQueue";
 import { StopConfirmBar, useStopConfirmation } from "./StopConfirmBar";
 import { composerCommandHelp, parseComposerSlashCommand } from "./slash-commands";
+import { starterTemplateVisual } from "./starter-template-visual";
 import type { UserInputChange } from "./UserInputCard";
 import { useConversationDraftState } from "./use-conversation-draft";
 import { WebAssistIcon } from "./WebAssistIcon";
@@ -577,6 +579,25 @@ export function ChatShell({
     active.includes(status) ||
     stopping ||
     (activity !== undefined && !["idle", "completed", "failed"].includes(activity.phase));
+  const welcomeTemplates = starterTemplates ?? DEFAULT_STARTER_TEMPLATES;
+  const welcomeTemplateOccurrences = new Map<string, number>();
+  const showCompactStarters =
+    messages.length === 0 &&
+    !hasConversationProgress &&
+    !providerNotConfigured &&
+    welcomeTemplates.length > 0;
+  const sendStarterPrompt = (prompt: string) => {
+    if (editorDisabled) return;
+    if (providerNotConfigured || routeEmptyChipsToSettings) {
+      onOpenSettings?.();
+      return;
+    }
+    setShortcutError(undefined);
+    void draftController
+      .setText(conversationId, prompt)
+      .then(({ draft }) => handleSend(draft))
+      .catch(() => setShortcutError("无法发送快捷指令"));
+  };
   /**
    * The composer clears the draft as soon as a send is accepted, while the run itself may still
    * be `created`/`paused` for a tick. Without this the send button vanishes with nothing in its
@@ -947,7 +968,7 @@ export function ChatShell({
   );
   return (
     <section
-      className={`wa-chat-shell${sidepanel ? " is-sidepanel" : ""}${attachmentDrop.dragging ? " is-attachment-dragging" : ""}${providerNotConfigured ? " has-provider-onboarding" : ""}`}
+      className={`wa-chat-shell${sidepanel ? " is-sidepanel" : ""}${attachmentDrop.dragging ? " is-attachment-dragging" : ""}${providerNotConfigured ? " has-provider-onboarding" : ""}${showCompactStarters ? " has-compact-starters" : ""}`}
       aria-label="Web Assist 对话"
       tabIndex={-1}
       style={{ outline: "none" }}
@@ -1112,20 +1133,7 @@ export function ChatShell({
         starterTemplates={starterTemplates}
         onSaveStarterTemplates={onSaveStarterTemplates}
         providerNotConfigured={providerNotConfigured}
-        onEmptyPrompt={(prompt) => {
-          if (editorDisabled) return;
-          // 未配置模型时快捷项改成打开设置；provider 状态只在这一处参与路由，不再伪装成引导卡。
-          if (providerNotConfigured || routeEmptyChipsToSettings) {
-            onOpenSettings?.();
-            return;
-          }
-          setShortcutError(undefined);
-          // Userscript parity: a starter chip fills the input and sends right away.
-          void draftController
-            .setText(conversationId, prompt)
-            .then(({ draft }) => handleSend(draft))
-            .catch(() => setShortcutError("无法发送快捷指令"));
-        }}
+        onEmptyPrompt={sendStarterPrompt}
       />
       {/* R3-A/Q3: no separate "已停止" divider. Stop semantics live in the assistant trace chip
           (and RunList); when a stop happens before any output the composer simply re-enables. */}
@@ -1283,6 +1291,28 @@ export function ChatShell({
             hidden={editorDisabled && !editorTransferring}
             inert={editorTransferring}
           >
+            {showCompactStarters ? (
+              <div className="wa-compact-starters">
+                {welcomeTemplates.map((template, index) => {
+                  const visual = starterTemplateVisual(template.label, template.prompt, index);
+                  const TemplateIcon = visual.icon;
+                  const identity = JSON.stringify([template.label, template.prompt]);
+                  const occurrence = welcomeTemplateOccurrences.get(identity) ?? 0;
+                  welcomeTemplateOccurrences.set(identity, occurrence + 1);
+                  return (
+                    <button
+                      key={JSON.stringify([identity, occurrence])}
+                      type="button"
+                      aria-label={visual.accessibleName}
+                      onClick={() => sendStarterPrompt(template.prompt)}
+                    >
+                      <TemplateIcon size={15} aria-hidden="true" />
+                      <span>{template.label}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            ) : null}
             {draftView && !providerNotConfigured ? (
               <>
                 {sidepanel && targetChip ? (

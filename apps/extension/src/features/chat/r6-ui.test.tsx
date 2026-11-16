@@ -252,11 +252,8 @@ describe("R6 compression acceptance 9", () => {
     expect(screen.getByText("正在压缩 24 条消息…")).toBeVisible();
     expect(onCompact.mock.calls).toEqual([["super"], ["super"]]);
     await act(async () => resolve());
-    expect(onToast).toHaveBeenLastCalledWith({
-      key: "compaction",
-      kind: "success",
-      title: "已彻底压缩上下文（模型侧仅保留摘要）",
-    });
+    expect(onToast).toHaveBeenCalledTimes(1);
+    expect(onToast).not.toHaveBeenCalledWith(expect.objectContaining({ kind: "success" }));
   });
 
   it("warns without calling compression for short histories", async () => {

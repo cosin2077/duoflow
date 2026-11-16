@@ -10,6 +10,7 @@ it("shows each permission mode and its consequences", async () => {
   render(<ConversationPermission mode="guarded" onChange={async () => undefined} />);
   const trigger = screen.getByRole("button", { name: "会话运行权限：按需确认" });
   expect(trigger).toHaveTextContent("按需确认");
+  expect(trigger.querySelector(".lucide-shield")).not.toBeNull();
   expect(trigger).not.toHaveAttribute("title");
   expect(trigger).not.toHaveAttribute("data-tip");
   await user.click(trigger);
@@ -22,8 +23,10 @@ it("shows each permission mode and its consequences", async () => {
     "浏览与普通交互直接执行；提交、写入和代码需确认",
   );
   expect(screen.getAllByRole("menuitemradio")).toHaveLength(4);
-  // Descriptions stay accessible without bloating every option into two rows.
-  expect(screen.getByRole("menuitemradio", { name: "只读" })).toHaveTextContent(/^只读$/);
+  // Each option now shows its consequence directly, alongside the accessible description.
+  expect(screen.getByRole("menuitemradio", { name: "只读" })).toHaveTextContent(
+    "仅允许读取，不修改页面或数据",
+  );
   expect(
     screen.getByRole("menuitemradio", { name: "按需确认" }).querySelector(".lucide-check"),
   ).not.toBeNull();
@@ -54,6 +57,12 @@ it("explains why the side-panel permission control is disabled before model conn
   expect(trigger).toHaveAttribute("aria-description", "请先连接模型后再设置会话权限。");
 });
 
+it("uses the read-only icon for a read-only conversation", () => {
+  render(<ConversationPermission mode="read_only" onChange={async () => undefined} />);
+  const trigger = screen.getByRole("button", { name: "会话运行权限：只读" });
+  expect(trigger.querySelector(".lucide-eye")).not.toBeNull();
+});
+
 it("does not use a media play triangle for the autonomous mode", async () => {
   // R3-A/Q2: "▷" read as play/pause; the autonomous entry must not render a Play triangle.
   const user = userEvent.setup();
@@ -61,7 +70,7 @@ it("does not use a media play triangle for the autonomous mode", async () => {
     <ConversationPermission mode="autonomous" onChange={async () => undefined} />,
   );
   const trigger = screen.getByRole("button", { name: "会话运行权限：自动执行" });
-  expect(trigger.querySelector("svg")).not.toBeNull();
+  expect(trigger.querySelector(".lucide-zap")).not.toBeNull();
   expect(trigger.querySelector("svg")).not.toHaveAttribute(
     "class",
     expect.stringContaining("lucide-play"),
@@ -80,7 +89,7 @@ it.each(["read_only", "guarded", "autonomous"] as const)(
     );
     const trigger = screen.getByRole("button", { name: "会话运行权限：跟随全局设置" });
     expect(trigger).toHaveTextContent("跟随全局");
-    expect(trigger.querySelector(".lucide-shield")).not.toBeNull();
+    expect(trigger.querySelector(".lucide-settings")).not.toBeNull();
     expect(trigger).toHaveAttribute("aria-description", expect.stringContaining("当前生效："));
     expect(trigger).toHaveAttribute("data-tip", expect.stringContaining("当前："));
     expect(trigger).not.toHaveAttribute("title");
