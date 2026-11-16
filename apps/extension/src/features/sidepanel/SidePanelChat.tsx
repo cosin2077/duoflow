@@ -143,6 +143,7 @@ const chromePanelReadiness = {
         readiness.defaultConversationExecutionMode !== "inherit"
           ? readiness.defaultConversationExecutionMode
           : readiness.executionMode,
+      runningSendMode: readiness.runningSendMode,
     };
   },
 };
@@ -216,6 +217,7 @@ export interface SidePanelChatProps {
       status: { providerConfigured: boolean };
       starterTemplates?: readonly StarterTemplate[] | undefined;
       executionMode?: RunMode | undefined;
+      runningSendMode?: "queue" | "steer";
     }>;
   };
   readinessRevision?: number;
@@ -313,6 +315,7 @@ export function SidePanelChat({
   const tabs = tabSource ?? (hasChrome ? chromeActiveTabSource : undefined);
   const configuration = readinessSource ?? (hasChrome ? chromePanelReadiness : undefined);
   const [providerConfigured, setProviderConfigured] = useState<boolean>();
+  const [runningSendMode, setRunningSendMode] = useState<"queue" | "steer">("queue");
   const [starterTemplates, setStarterTemplates] =
     useState<readonly StarterTemplate[]>(DEFAULT_STARTER_TEMPLATES);
   const [settingsRevision, setSettingsRevision] = useState(0);
@@ -338,6 +341,7 @@ export function SidePanelChat({
         if (active) {
           setProviderConfigured(settings.status.providerConfigured);
           setInheritedExecutionMode(settings.executionMode);
+          setRunningSendMode(settings.runningSendMode ?? "queue");
           if (settings.starterTemplates) setStarterTemplates(settings.starterTemplates);
         }
       })
@@ -1481,6 +1485,7 @@ export function SidePanelChat({
           )
         : null}
       <ChatShell
+        runningSendMode={runningSendMode}
         runStartedAt={
           session?.messages.findLast((message) => message.role === "user")?.createdAt ??
           session?.run.activity?.startedAt
@@ -1781,6 +1786,7 @@ export function SidePanelChat({
         extensionPaused={extensionPaused}
         onResumeExtension={onResumeExtension}
         onExportTrajectory={(runId) => chromeTrajectorySource.exportConversation(runId)}
+        onExportLatestRequest={chromeTrajectorySource.exportLatestRequest}
         {...(providerConfigured === false ? { providerNotConfigured: true } : {})}
         onCompact={
           session

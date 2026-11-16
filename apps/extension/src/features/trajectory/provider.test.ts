@@ -20,6 +20,40 @@ const stream = (data: string) =>
 const good =
   'data: {"choices":[{"delta":{"content":"done"},"finish_reason":"stop"}]}\n\ndata: [DONE]\n\n';
 describe("provider actual-attempt recording", () => {
+  it("captures a complete response in request recording mode", async () => {
+    const record = vi.fn();
+    const provider = new OpenAiCompatibleProvider(
+      profile,
+      vi.fn(async () =>
+        stream(
+          'data: {"choices":[{"delta":{"content":"answer","reasoning_content":"thinking"},"finish_reason":"stop"}]}\n\ndata: [DONE]\n\n',
+        ),
+      ) as typeof fetch,
+    );
+    const wrapped = instrumentModelProvider(
+      provider,
+      () => createId("run"),
+      record,
+      () => "requests",
+    );
+    for await (const _event of wrapped.stream(
+      { messages: [{ role: "user", content: "question" }], tools: [] },
+      new AbortController().signal,
+    )) {
+      // Drain the actual provider stream.
+    }
+    const completed = record.mock.calls.find(
+      ([, type]) => type === "model.response",
+    )?.[2] as Record<string, unknown>;
+    expect(completed).toMatchObject({
+      text: "answer",
+      reasoning: "thinking",
+      response: {
+        choices: [{ message: { content: "answer", reasoning_content: "thinking" } }],
+        capture: { complete: true },
+      },
+    });
+  });
   it("captures exact submitted bodies, retry IDs and one final aggregate without modifying transport", async () => {
     const bodies: string[] = [];
     const http = vi.fn(async (_url: unknown, init?: RequestInit) => {

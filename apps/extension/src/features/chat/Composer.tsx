@@ -4,7 +4,7 @@ import type {
   ConversationId,
   RunMode,
 } from "@web-assist/contracts";
-import { ArrowUp, Clock, LoaderCircle, Zap } from "lucide-react";
+import { ArrowUp, LoaderCircle, Zap } from "lucide-react";
 
 /** R11: 发送键统一为向上箭头，设计稿的 ↑。 */
 function ArrowUpIcon() {
@@ -50,6 +50,7 @@ export interface ComposerProps {
   onSend(draft: ConversationDraft): Promise<boolean | undefined> | boolean | undefined;
   onQueue?: ((message: string) => Promise<boolean | undefined> | boolean | undefined) | undefined;
   onSteer?: ((message: string) => Promise<boolean | undefined> | boolean | undefined) | undefined;
+  runningSendMode?: "queue" | "steer";
   onAutoSteerPrompt?: (command: {
     kind: "get" | "clear" | "set";
     prompt?: string;
@@ -90,6 +91,7 @@ function ComposerSession({
   onSend,
   onQueue,
   onSteer,
+  runningSendMode = "queue",
   onAutoSteerPrompt,
   onModel,
   onNewConversation,
@@ -145,23 +147,13 @@ function ComposerSession({
           : startingRun
             ? "starting"
             : "idle";
-  const [sendMode, setSendMode] = useState<"queue" | "steer">("queue");
-  useEffect(() => {
-    if (!running) setSendMode("queue");
-  }, [running]);
   // While the accepted send is still starting the run there is nothing to submit against, so the
   // visible running controls stay inert instead of firing a second message or stopping a stale run.
   const locked = stopping || taskState === "approval" || stop.open || compacting || startingRun;
   const active = running || autoSteering || stopping || taskState === "approval" || startingRun;
   // Sidepanel run controls stay stable while the user types; an empty send has no action.
-  const showSendModeSegment =
-    (active && !autoSteering && (variant !== "sidepanel" || !locked)) || startingRun;
-  const reserveSidepanelModeSegment = variant === "sidepanel" && active && !showSendModeSegment;
-  const steerMode = autoSteering || (running && sendMode === "steer");
+  const steerMode = autoSteering || (running && runningSendMode === "steer");
   const sendLabel = active ? (steerMode ? "插话" : "排队") : "发送指令";
-  const steerShortcut = /Mac|iPhone|iPad/.test(navigator.platform)
-    ? "⌘+Enter 插话"
-    : "Ctrl+Enter 插话";
   const stopVisible =
     onStop !== undefined &&
     (running || autoSteering || taskState === "approval" || stopping || startingRun);
@@ -587,109 +579,6 @@ function ComposerSession({
             />
           </div>
           <div className="wa-composer-toolbar-spacer" aria-hidden="true" />
-          {active && variant !== "sidepanel" && !autoSteering ? (
-            <div
-              className="wa-send-mode"
-              role="radiogroup"
-              aria-label="运行中发送方式"
-              aria-disabled={locked}
-              {...(showSendModeSegment ? {} : { hidden: true })}
-            >
-              {(["queue", "steer"] as const).map((mode) => (
-                // biome-ignore lint/a11y/useSemanticElements: Explicit ARIA radio buttons match the segmented-control design and roving focus.
-                <button
-                  key={mode}
-                  type="button"
-                  role="radio"
-                  aria-checked={sendMode === mode}
-                  tabIndex={sendMode === mode ? 0 : -1}
-                  disabled={locked || disabled}
-                  className={mode === "steer" ? "is-steer" : undefined}
-                  data-tip={mode === "steer" ? steerShortcut : undefined}
-                  onClick={() => setSendMode(mode)}
-                  onKeyDown={(event) => {
-                    if (
-                      event.nativeEvent.isComposing ||
-                      !["ArrowLeft", "ArrowRight"].includes(event.key)
-                    )
-                      return;
-                    event.preventDefault();
-                    const next = sendMode === "queue" ? "steer" : "queue";
-                    setSendMode(next);
-                    event.currentTarget.parentElement
-                      ?.querySelectorAll<HTMLButtonElement>("button")
-                      [next === "queue" ? 0 : 1]?.focus();
-                  }}
-                >
-                  <span className="wa-send-mode-visual">
-                    {mode === "queue" ? (
-                      <Clock strokeWidth={1.75} size={12} aria-hidden="true" />
-                    ) : (
-                      <Zap strokeWidth={1.75} size={12} aria-hidden="true" />
-                    )}
-                    {mode === "queue" ? "排队" : "插话"}
-                  </span>
-                </button>
-              ))}
-            </div>
-          ) : null}
-          {variant === "sidepanel" && (showSendModeSegment || reserveSidepanelModeSegment) ? (
-            <div
-              className={`wa-r11-queue-mode${reserveSidepanelModeSegment ? " is-reserved" : ""}`}
-              role="radiogroup"
-              aria-label="运行中发送方式"
-              aria-hidden={reserveSidepanelModeSegment || undefined}
-            >
-              {(["queue", "steer"] as const).map((mode) => (
-                // biome-ignore lint/a11y/useSemanticElements: Radio buttons share the existing keyboard send mode state.
-                <button
-                  type="button"
-                  role="radio"
-                  key={mode}
-                  aria-checked={sendMode === mode}
-                  tabIndex={!reserveSidepanelModeSegment && sendMode === mode ? 0 : -1}
-                  onKeyDown={(event) => {
-                    if (
-                      !event.nativeEvent.isComposing &&
-                      ["ArrowLeft", "ArrowRight"].includes(event.key)
-                    ) {
-                      event.preventDefault();
-                      const next = sendMode === "queue" ? "steer" : "queue";
-                      setSendMode(next);
-                      event.currentTarget.parentElement
-                        ?.querySelectorAll<HTMLButtonElement>("button")
-                        [next === "queue" ? 0 : 1]?.focus();
-                    }
-                  }}
-                  onClick={() => setSendMode(mode)}
-                  disabled={reserveSidepanelModeSegment || locked || disabled}
-                >
-                  {mode === "queue" ? "排队" : "插话"}
-                </button>
-              ))}
-            </div>
-          ) : null}
-          {variant === "sidepanel" && showSendModeSegment ? (
-            <button
-              type="button"
-              className="wa-r11-queue-mode-compact"
-              aria-label="插话模式"
-              aria-pressed={sendMode === "steer"}
-              data-tip={sendMode === "queue" ? "当前排队，切换到插话" : "当前插话，切换到排队"}
-              onClick={() => setSendMode((mode) => (mode === "queue" ? "steer" : "queue"))}
-              onKeyDown={(event) => {
-                if (
-                  !event.nativeEvent.isComposing &&
-                  ["ArrowLeft", "ArrowRight"].includes(event.key)
-                ) {
-                  event.preventDefault();
-                  setSendMode(event.key === "ArrowRight" ? "steer" : "queue");
-                }
-              }}
-            >
-              {sendMode === "queue" ? "排队" : "插话"}
-            </button>
-          ) : null}
           {variant === "sidepanel" ? (
             <>
               {sendButton}
@@ -711,7 +600,7 @@ function ComposerSession({
             : startingRun
               ? "正在启动任务…"
               : running
-                ? "↵ 按所选方式发送 · ⇧↵ 换行"
+                ? "↵ 按默认方式发送 · Ctrl/⌘↵ 插话 · ⇧↵ 换行"
                 : steerMode
                   ? "↵ 发送 · ⇧↵ 换行"
                   : "↵ 发送 · ⇧↵ 换行"}

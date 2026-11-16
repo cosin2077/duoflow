@@ -16,20 +16,43 @@ export function ConversationExportView({
       aria-labelledby="conversation-export-title"
       data-settings-section="conversation-export"
       data-settings-category="interaction"
-      title="对话导出"
+      title="对话交互与导出"
       heading={
         <header className="wa-section-heading">
           <Download aria-hidden="true" />
-          <h2 id="conversation-export-title">对话导出</h2>
+          <h2 id="conversation-export-title">对话交互与导出</h2>
         </header>
       }
     >
+      <SettingsField
+        label="运行中发送方式"
+        id="wa-running-send-mode"
+        optionsTag="label"
+        optionsClassName="wa-field"
+        help={<>新消息默认排队或插话；按 Ctrl+Enter / ⌘+Enter 总是立即插话。</>}
+      >
+        <Select
+          id="wa-running-send-mode"
+          aria-label="运行中发送方式"
+          value={agent.runningSendMode}
+          onChange={(value) =>
+            onAgentChange({
+              ...agent,
+              runningSendMode: value as AgentBehaviorSettings["runningSendMode"],
+            })
+          }
+        >
+          <option value="queue">默认排队</option>
+          <option value="steer">默认插话</option>
+        </Select>
+      </SettingsField>
       <SettingsField
         label="导出格式"
         id="wa-export-format"
         optionsTag="label"
         optionsClassName="wa-field"
         advanced
+        help={<>聊天中的 JSON 导出使用已记录的实际 LLM 请求和返回；需先开启 LLM 请求记录。</>}
       >
         <Select
           id="wa-export-format"

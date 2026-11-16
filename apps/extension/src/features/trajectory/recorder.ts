@@ -878,7 +878,10 @@ export class TrajectoryRecorder {
       if (
         context.captureMode === "requests" &&
         !lifecycle &&
-        !(this.settings.agent.llmRequestRecordingEnabled && type.startsWith("model.http_request"))
+        !(
+          this.settings.agent.llmRequestRecordingEnabled &&
+          (type.startsWith("model.http_request") || type === "model.response")
+        )
       )
         return false;
       if (context.captureMode === "full" && !this.settings.agent.trajectoryEnabled) return false;
@@ -1550,6 +1553,28 @@ export class TrajectoryRecorder {
         }
         if (!body || typeof body !== "object" || Array.isArray(body))
           throw new LatestRequestError("最新LLM请求正文不是对象");
+        const responses = await this.database.trajectoryEvents
+          .where("traceRecordId")
+          .equals(latest.traceRecordId)
+          .toArray();
+        const completed = responses
+          .filter((event) => event.type === "model.response" && event.runId === latest.runId)
+          .sort((a, b) => a.sequence - b.sequence)
+          .findLast((event) => {
+            const data = decodeTrajectoryValue(
+              event.data,
+              payloadCache.get(event.traceRecordId) ?? new Map(),
+            );
+            return (
+              data &&
+              typeof data === "object" &&
+              "requestId" in data &&
+              data.requestId === value.requestId
+            );
+          });
+        const response = completed
+          ? decodeTrajectoryValue(completed.data, await payloadsFor(completed.traceRecordId))
+          : undefined;
         return {
           record: {
             timestamp: new Date(latest.timestamp).toISOString(),
@@ -1560,6 +1585,7 @@ export class TrajectoryRecorder {
             logicalRequestId: value.logicalRequestId,
             attempt: value.attempt,
             body,
+            ...(response && typeof response === "object" ? { response } : {}),
           },
           title: traces.find((trace) => trace.id === latest.traceRecordId)?.title ?? "conversation",
           messageCount: Array.isArray(body.messages)

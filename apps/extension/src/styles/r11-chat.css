@@ -166,7 +166,8 @@
   gap: var(--wa-xs);
 }
 .wa-chat-shell .wa-header-actions > .wa-header-button,
-.wa-chat-shell .wa-header-actions > .wa-r9-secondary-action {
+.wa-chat-shell .wa-header-actions > .wa-r9-secondary-action,
+.wa-chat-shell .wa-header-actions > .wa-conversation-menu > .wa-header-button {
   display: inline-grid;
   width: var(--wa-2xl);
   min-width: var(--wa-2xl);
@@ -178,7 +179,8 @@
   place-items: center;
 }
 .wa-chat-shell .wa-header-actions > .wa-header-button > svg,
-.wa-chat-shell .wa-header-actions > .wa-r9-secondary-action > svg {
+.wa-chat-shell .wa-header-actions > .wa-r9-secondary-action > svg,
+.wa-chat-shell .wa-header-actions > .wa-conversation-menu > .wa-header-button > svg {
   display: block;
   width: var(--wa-lg);
   height: var(--wa-lg);
@@ -860,10 +862,6 @@
 }
 .wa-r1-compact-history {
   margin-bottom: 0;
-}
-.wa-chat-shell:not(.is-sidepanel) .wa-header-actions > .wa-conversation-menu > .wa-header-button,
-.wa-chat-shell:not(.is-sidepanel) .wa-header-actions > .wa-r9-secondary-action {
-  display: inline-flex;
 }
 .wa-action-popover[aria-label="更多对话操作"]:not(.wa-sidepanel-more) {
   box-sizing: border-box;
