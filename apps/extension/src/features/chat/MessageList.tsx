@@ -665,14 +665,16 @@ export function MessageList({
               </div>
             ) : (
               <>
-                <strong>
+                <strong className="wa-welcome-title">
                   {editStarterTemplatesInSettings ? "有什么可以帮你？" : "想在这个页面上做点什么？"}
                 </strong>
+                <strong className="wa-welcome-title-compact">想做什么？</strong>
                 <span className="wa-r9-empty-hint">
                   {editStarterTemplatesInSettings
                     ? "我能阅读并操作当前页面。"
                     : "我能阅读并操作当前页面，具体权限由当前会话设置决定。"}
                 </span>
+                <span className="wa-welcome-hint-compact">直接输入，或选下方快捷操作</span>
                 <div className="wa-r9-template-heading">
                   <span>快速开始</span>
                   {onSaveStarterTemplates ? (

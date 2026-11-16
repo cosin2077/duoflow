@@ -157,8 +157,12 @@ test("sidepanel keeps composer placement at 320, 360 and 600 in both themes", as
         await panel
           .getByRole("menuitemradio", { name: width === 360 ? "自动执行" : "只读", exact: true })
           .click();
+        await expect(panel.locator(".wa-page-toasts").getByText("会话权限已更新")).toHaveCount(0);
+        const input = panel.getByRole("combobox", { name: "给 Agent 的指令" });
+        await input.fill("/model");
+        await panel.getByRole("button", { name: "发送指令" }).click();
         const toast = panel.locator(".wa-toast-placement-sidepanel .wa-page-toast");
-        await expect(toast).toContainText("会话权限已更新");
+        await expect(toast).toContainText("本会话模型");
         await toast.evaluate(async (element) => {
           await Promise.all(
             element.getAnimations().map((animation) => animation.finished.catch(() => {})),

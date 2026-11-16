@@ -7082,6 +7082,16 @@ body,
   color: var(--wa-ink);
   font: 400 var(--wa-font-xs) / 18px var(--wa-font-body);
 }
+.wa-starter-settings-error {
+  margin: 0 4px;
+  border: 1px solid color-mix(in srgb, var(--wa-error) 25%, var(--wa-line));
+  border-radius: var(--wa-radius-md);
+  padding: 8px 10px;
+  color: var(--wa-error-ink);
+  background: var(--wa-error-soft);
+  font-size: var(--wa-font-xs);
+  line-height: 1.5;
+}
 
 /* R9 settings refinement: keep shared rows readable and stable at narrow widths. */
 .wa-settings-sidepanel .wa-set-tabs-wrap {

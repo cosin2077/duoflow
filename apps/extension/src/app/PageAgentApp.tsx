@@ -1483,7 +1483,6 @@ export function PageAgentApp({
         .then((created) => {
           setAnnotations((current) => [...current, ...created]);
           setSiteAnnotations((current) => [...current, ...created]);
-          pushPageToast("success", "已高亮选中文本");
         })
         .catch((error: unknown) =>
           pushPageToast("error", visibleError(error, "高亮失败，请重新选择文本后重试")),
@@ -1586,7 +1585,6 @@ export function PageAgentApp({
           if (!current || !currentRecord) return;
           const selectedColor = shortcuts.highlightColor;
           if (currentRecord.presentation.color === selectedColor) {
-            pushPageToast("success", "已高亮选中文本");
             return;
           }
           operationMarker?.clear();
@@ -1607,7 +1605,6 @@ export function PageAgentApp({
             ...records.filter((record) => record.id !== updated.id),
             updated,
           ]);
-          pushPageToast("success", "已更新标注颜色");
         } else {
           operationMarker?.clear();
           setManagingAnnotationCandidates(matchedAnnotations);
@@ -3109,7 +3106,6 @@ export function PageAgentApp({
         upsertSnapshot(latest);
         setQueuedInstructions(queued);
         setConversationQueueCount(conversationId, queued.length);
-        pushPageToast("success", "问题已排入原会话");
       })().catch((error: unknown) => {
         setAgentError(visibleError(error, "无法向原会话提问"));
       });
@@ -5352,7 +5348,6 @@ export function PageAgentApp({
                 setEditingPageAnnotation((active) =>
                   active?.record.id === current.id ? undefined : active,
                 );
-                pushPageToast("success", "已更新注释");
               })
               .catch((error: unknown) => {
                 if (normalizePageKey(window.location.href) !== current.pageKey) return;
@@ -5684,7 +5679,6 @@ export function PageAgentApp({
               rememberSelection(visibleInlineAgent.session);
               upsertSnapshot(visibleInlineAgent.session);
               closeInlineAgent();
-              pushPageToast("success", "已打开同一主会话");
               return;
             }
             sendMessage(

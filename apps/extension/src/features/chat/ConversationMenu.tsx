@@ -484,7 +484,7 @@ export function ConversationMenu({
       {open ? (
         <div
           ref={menuRef}
-          className="wa-conversation-popover"
+          className={`wa-conversation-popover${sidepanel ? " is-sidepanel-history" : " is-workbench"}`}
           role="dialog"
           aria-label={historyTitle}
           onKeyDown={(event) => {
@@ -659,14 +659,19 @@ export function ConversationMenu({
               {sidepanel ? (
                 <Search className="wa-history-search-icon" size={16} aria-hidden="true" />
               ) : null}
-              <input
-                type="search"
-                className="wa-conversation-search"
-                aria-label="搜索会话"
-                placeholder="搜索会话"
-                value={conversationQuery}
-                onChange={(event) => setConversationQuery(event.target.value)}
-              />
+              <div className="wa-conversation-search-wrap">
+                {!sidepanel ? (
+                  <Search className="wa-history-search-icon" size={16} aria-hidden="true" />
+                ) : null}
+                <input
+                  type="search"
+                  className="wa-conversation-search"
+                  aria-label="搜索会话"
+                  placeholder="搜索会话…"
+                  value={conversationQuery}
+                  onChange={(event) => setConversationQuery(event.target.value)}
+                />
+              </div>
               <fieldset className="wa-conversation-filters">
                 <legend className="wa-sr-only">按会话状态筛选</legend>
                 {(
@@ -684,53 +689,34 @@ export function ConversationMenu({
                     className={conversationStatus === value ? "is-active" : ""}
                     onClick={() => setConversationStatus(value)}
                   >
+                    {value === "running" || value === "completed" ? (
+                      <span
+                        className={`wa-conversation-filter-dot is-${value}`}
+                        aria-hidden="true"
+                      />
+                    ) : null}
                     {label}
                   </button>
                 ))}
               </fieldset>
-              <div className="wa-conversation-trajectory-actions">
+              {selectedRunActive && onStartTrajectoryRecording ? (
                 <button
                   type="button"
-                  aria-busy={trajectoryBusy === "export"}
+                  className="wa-trajectory-record"
                   disabled={
-                    !selectedConversation || !onExportTrajectory || trajectoryBusy !== undefined
+                    trajectoryBusy !== undefined ||
+                    trajectoryRecordingRunId === selectedConversation?.runId
                   }
-                  onClick={() => void exportSelectedTrajectory()}
-                >
-                  <Download aria-hidden="true" size={14} />
-                  {trajectoryBusy === "export" ? "正在导出" : "导出本会话轨迹"}
-                </button>
-                {selectedRunActive ? (
-                  <button
-                    type="button"
-                    disabled={
-                      !onStartTrajectoryRecording ||
-                      trajectoryBusy !== undefined ||
-                      trajectoryRecordingRunId === selectedConversation?.runId
-                    }
-                    onClick={() => void startSelectedTrajectory()}
-                  >
-                    <Activity aria-hidden="true" size={14} />
-                    {trajectoryRecordingRunId === selectedConversation?.runId
-                      ? "正在记录"
-                      : trajectoryBusy === "start"
-                        ? "正在启动"
-                        : "从现在开始记录"}
-                  </button>
-                ) : null}
-                <button
-                  type="button"
-                  disabled={!onManageTrajectory}
-                  onClick={() => {
-                    if (!onManageTrajectory) return;
-                    setOpen(false);
-                    onManageTrajectory(selectedConversation?.conversationId);
-                  }}
+                  onClick={() => void startSelectedTrajectory()}
                 >
                   <Activity aria-hidden="true" size={14} />
-                  管理执行轨迹
+                  {trajectoryRecordingRunId === selectedConversation?.runId
+                    ? "正在记录"
+                    : trajectoryBusy === "start"
+                      ? "正在启动"
+                      : "从现在开始记录"}
                 </button>
-              </div>
+              ) : null}
               {trajectoryMessage ? (
                 <p className="wa-trajectory-menu-status" role="status">
                   {trajectoryMessage}
@@ -775,7 +761,9 @@ export function ConversationMenu({
                         : formatConversationDay(previousTimestamp, Date.now(), compactHistory);
                     return (
                       <Fragment key={conversation.runId}>
-                        {day !== previousDay ? <h3 className="wa-r9-history-day">{day}</h3> : null}
+                        {sidepanel && day !== previousDay ? (
+                          <h3 className="wa-r9-history-day">{day}</h3>
+                        ) : null}
                         <div className="wa-conversation-row">
                           {renamingId === conversation.runId ? (
                             <form
@@ -818,6 +806,14 @@ export function ConversationMenu({
                               >
                                 <span className="wa-conversation-item-copy">
                                   <span className="wa-conversation-title-line">
+                                    {!sidepanel &&
+                                    (activeStatuses.includes(conversation.status) ||
+                                      conversation.status === "completed") ? (
+                                      <span
+                                        className={`wa-conversation-state-dot is-${activeStatuses.includes(conversation.status) ? "running" : "completed"}`}
+                                        aria-hidden="true"
+                                      />
+                                    ) : null}
                                     <strong title={displayConversationTitle(conversation.title)}>
                                       {displayConversationTitle(conversation.title)}
                                     </strong>
@@ -841,20 +837,26 @@ export function ConversationMenu({
                                         aria-label="运行中"
                                       />
                                     ) : null}
-                                    <span className="wa-history-status-text">
-                                      {activeStatuses.includes(conversation.status)
-                                        ? "运行中"
-                                        : "已保存"}
-                                      {" · "}
-                                    </span>
                                     <time
                                       className="wa-conversation-time"
                                       dateTime={new Date(conversation.updatedAt).toISOString()}
                                     >
                                       {compactHistory
                                         ? formatHistoryDate(conversation.updatedAt)
-                                        : formatConversationTime(conversation.updatedAt)}
+                                        : formatWorkbenchDate(conversation.updatedAt)}
                                     </time>
+                                    <span
+                                      className={`wa-history-status-text${conversation.storageStatus === "dirty" || conversation.storageStatus === "saving" ? " is-unsaved" : conversation.status === "completed" ? " is-completed" : ""}`}
+                                    >
+                                      {conversation.storageStatus === "dirty" ||
+                                      conversation.storageStatus === "saving"
+                                        ? " · 未保存"
+                                        : activeStatuses.includes(conversation.status)
+                                          ? " · 运行中"
+                                          : conversation.status === "completed"
+                                            ? " · 已完成"
+                                            : ""}
+                                    </span>
                                   </small>
                                   {snippet ? (
                                     <small className="wa-conversation-snippet">{snippet}</small>
@@ -1169,6 +1171,33 @@ export function ConversationMenu({
               )}
             </div>
           </div>
+          {!sidepanel ? (
+            <div className="wa-conversation-footer">
+              <button
+                type="button"
+                aria-busy={trajectoryBusy === "export"}
+                disabled={
+                  !selectedConversation || !onExportTrajectory || trajectoryBusy !== undefined
+                }
+                onClick={() => void exportSelectedTrajectory()}
+              >
+                <Download aria-hidden="true" size={16} />
+                <span>{trajectoryBusy === "export" ? "正在导出" : "导出本会话轨迹"}</span>
+              </button>
+              <button
+                type="button"
+                disabled={!onManageTrajectory}
+                onClick={() => {
+                  if (!onManageTrajectory) return;
+                  setOpen(false);
+                  onManageTrajectory(selectedConversation?.conversationId);
+                }}
+              >
+                <Activity aria-hidden="true" size={16} />
+                <span>管理执行轨迹</span>
+              </button>
+            </div>
+          ) : null}
         </div>
       ) : null}
     </div>
@@ -1199,6 +1228,12 @@ export function formatConversationTime(timestamp: number, now = Date.now()): str
   return date.getFullYear() === today.getFullYear()
     ? `${day} ${time}`
     : `${date.getFullYear()}年${day}`;
+}
+
+function formatWorkbenchDate(timestamp: number): string {
+  const date = new Date(timestamp);
+  const pad = (value: number) => String(value).padStart(2, "0");
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}`;
 }
 
 function formatHistoryDate(timestamp: number, now = Date.now()): string {

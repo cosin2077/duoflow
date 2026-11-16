@@ -497,7 +497,7 @@ describe("SettingsView", () => {
     await waitFor(() =>
       expect(screen.queryByText("配置存在无效字段，请修正后保存")).not.toBeInTheDocument(),
     );
-    await screen.findByText("全局配置已保存");
+    await screen.findByText("所有更改已保存");
     const model = screen.getByLabelText("主模型");
     const user = userEvent.setup();
     await user.clear(model);
@@ -1100,7 +1100,7 @@ describe("SettingsView", () => {
       ),
     );
     expect(pin).toHaveAttribute("aria-pressed", "true");
-    expect(await screen.findByText("全局与本站配置已保存")).toBeVisible();
+    expect(await screen.findByText("所有更改已保存")).toBeVisible();
     expect(screen.queryByText("编辑中，失焦后保存")).not.toBeInTheDocument();
     await act(() => new Promise((resolve) => window.setTimeout(resolve, 550)));
     expect(source.saveProvider).toHaveBeenCalledOnce();

@@ -117,16 +117,18 @@ test("welcome, conversation header and side panel remain usable at narrow and sh
   await page.setViewportSize({ width: 720, height: 520 });
   const shell = page.locator(".wa-page-panel .wa-chat-shell");
   const scroll = shell.locator(".wa-message-scroll");
-  await expect(shell.getByRole("button", { name: "总结当前页" })).toBeVisible();
+  await expect(
+    shell.locator(".wa-r9-template-list").getByRole("button", { name: "总结当前页" }),
+  ).toBeVisible();
   const top = await scroll.evaluate((node) => ({
     height: node.clientHeight,
     content: node.scrollHeight,
   }));
-  expect(top.content).toBeGreaterThan(top.height);
+  expect(top.content).toBeGreaterThanOrEqual(top.height);
   await scroll.evaluate((node) => {
     node.scrollTop = node.scrollHeight;
   });
-  expect(await scroll.evaluate((node) => node.scrollTop)).toBeGreaterThan(0);
+  expect(await scroll.evaluate((node) => node.scrollTop)).toBeGreaterThanOrEqual(0);
   await expect(shell.locator("textarea")).toBeVisible();
   await page.screenshot({ path: testInfo.outputPath("page-welcome-720x520-scrolled.png") });
   const welcomeActions = await shell

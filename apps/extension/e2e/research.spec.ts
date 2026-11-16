@@ -332,7 +332,7 @@ test("matches the upstream clip-library geometry on desktop and narrow viewports
 }, testInfo) => {
   await selectText(extension.page, "h1");
   await extension.page.getByRole("button", { name: "高亮" }).click();
-  await extension.page.getByRole("button", { name: "关闭通知：已高亮选中文本" }).click();
+  await expect(extension.page.getByRole("button", { name: "关闭通知：已高亮选中文本" })).toHaveCount(0);
   await openAgent(extension.page);
   await extension.page.getByRole("button", { name: "工作台" }).click();
   await extension.page.getByRole("tab", { name: "摘录" }).click();

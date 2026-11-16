@@ -100,7 +100,11 @@ export function StarterTemplatesSettings({
               {saving ? "保存中…" : "保存"}
             </SettingsButton>
           </div>
-          {error ? <p role="alert">{error}</p> : null}
+          {error ? (
+            <p className="wa-starter-settings-error" role="alert">
+              {error}
+            </p>
+          ) : null}
         </div>
       ) : (
         <div className="wa-starter-settings-list">
@@ -144,7 +148,11 @@ export function StarterTemplatesSettings({
               恢复默认
             </SettingsButton>
           </div>
-          {error ? <p role="alert">{error}</p> : null}
+          {error ? (
+            <p className="wa-starter-settings-error" role="alert">
+              {error}
+            </p>
+          ) : null}
         </div>
       )}
     </SettingsGroup>

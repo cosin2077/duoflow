@@ -126,7 +126,7 @@ test("eight resize handles reach viewport bounds, respect the minimum and show l
   await expect(panel.locator(".wa-panel-size-badge")).toHaveCount(0);
   await resize(page, panel.locator('[data-edge="se"]'), -2000, -2000);
   await page.mouse.up();
-  await expect.poll(() => rect(panel)).toEqual([12, 12, 360, 320]);
+  await expect.poll(() => rect(panel)).toEqual([12, 12, 400, 600]);
 });
 
 test("message and input columns share the adaptive width at every acceptance size", async ({
