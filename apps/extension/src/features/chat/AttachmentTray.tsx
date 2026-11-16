@@ -33,11 +33,13 @@ export function AttachmentTray({
   onRemove,
   onLoad,
   onPreview,
+  disabled = false,
 }: {
   artifacts: readonly StoredArtifact[];
   onLoad?: ((id: string) => Promise<ResolvedArtifact>) | undefined;
   onPreview?: ((id: string) => void) | undefined;
   onRemove(id: StoredArtifact["id"]): void;
+  disabled?: boolean;
 }) {
   if (artifacts.length === 0) return null;
   return (
@@ -64,6 +66,7 @@ export function AttachmentTray({
             type="button"
             className="wa-attachment-remove"
             aria-label={`移除附件 ${artifact.name ?? "未命名附件"}`}
+            disabled={disabled}
             onClick={() => onRemove(artifact.id)}
           >
             <X aria-hidden="true" size={13} />

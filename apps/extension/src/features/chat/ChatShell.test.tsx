@@ -49,6 +49,32 @@ it("shows a recoverable composer when the persisted draft cannot be loaded", asy
 });
 
 describe("editor handoff recovery", () => {
+  it("keeps the source draft visible but locked while its input ownership transfers", async () => {
+    const { conversationId, controller } = createDraftTestHarness();
+    await controller.setText(conversationId, "尚未发送的草稿");
+    await controller.addFiles(conversationId, [new File(["attachment"], "pending.txt")]);
+    render(
+      <ChatShell
+        conversationId={conversationId}
+        draftController={controller}
+        messages={[]}
+        status="created"
+        onSend={vi.fn()}
+        editorDisabled
+        editorBusy
+        editorTransferring
+      />,
+    );
+    const input = await screen.findByRole("combobox", { name: "给 Agent 的指令" });
+    expect(input).toBeDisabled();
+    expect(input).toHaveValue("尚未发送的草稿");
+    const content = input.closest(".wa-chat-composer-content");
+    expect(content).toHaveAttribute("inert");
+    expect(content?.querySelector('input[type="file"]')).toBeDisabled();
+    expect(content?.querySelector(".wa-attachment-remove")).toBeDisabled();
+    expect(screen.getByRole("status", { name: "正在切换输入位置" })).toBeVisible();
+    expect(screen.queryByText("正在接管输入…")).toBeNull();
+  });
   it("closes confirmation when its editor surface changes so no hidden dialog keeps focus", async () => {
     const user = userEvent.setup();
     const onStop = vi.fn();

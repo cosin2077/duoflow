@@ -5936,6 +5936,18 @@ button[aria-busy="true"]:not([data-busy-cancellable]):not([data-busy-label])::af
 .wa-message-actions {
   min-height: 36px;
 }
+.wa-editor-transfer-status {
+  display: flex;
+  align-items: center;
+  gap: var(--wa-xs);
+  padding: var(--wa-xs) var(--wa-md);
+  color: var(--wa-ink-soft);
+  font-size: var(--wa-font-xs);
+}
+.wa-editor-transfer-status svg {
+  flex: none;
+  animation: wa-spin 1s linear infinite;
+}
 .wa-message-actions button {
   width: 36px;
   height: 36px;

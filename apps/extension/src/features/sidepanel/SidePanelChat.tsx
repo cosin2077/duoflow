@@ -1292,9 +1292,19 @@ export function SidePanelChat({
       let previousSession = sessionRef.current;
       const previousDraft = draftIdRef.current;
       const oldConversation = previousSession?.conversation.id ?? previousDraft;
-      const oldDraft = await draftController.flush(oldConversation);
+      const oldDraft =
+        oldConversation === conversation.conversationId &&
+        previousSession &&
+        !draftController.hasPendingChanges(oldConversation)
+          ? undefined
+          : await draftController.flush(oldConversation);
       signal.throwIfAborted();
-      if (!previousSession && (oldDraft.draft.text || oldDraft.draft.artifactIds.length) && source)
+      if (
+        !previousSession &&
+        oldDraft &&
+        (oldDraft.draft.text || oldDraft.draft.artifactIds.length) &&
+        source
+      )
         previousSession = await source.create(oldConversation);
       signal.throwIfAborted();
       const incoming = await createChromeAgentSource(conversation.tabId).get(conversation.runId);
@@ -1384,7 +1394,6 @@ export function SidePanelChat({
       const current = sessionRef.current ?? (await source.create(conversationRef.current));
       sessionRef.current = current;
       setSession(current);
-      await draftController.flush(current.conversation.id);
       // Read-only means the page owns typing, so "(在侧栏输入)" takes it back here; otherwise the
       // side panel owns it and the action moves typing to the page.
       const owner = await handoff.transfer(current.run.id, handoff.readOnly ? "sidepanel" : "page");
@@ -1566,6 +1575,12 @@ export function SidePanelChat({
         }
         editorDisabled={editorStatus.current.busy || handoff.readOnly}
         editorBusy={editorStatus.current.busy || handoff.pending}
+        editorTransferring={
+          (handoff.busy || startingHandoff) &&
+          !handoff.readOnly &&
+          !handoff.needsRecovery &&
+          !handoff.connectionLost
+        }
         {...(handoff.pending ? { editorNotice: "正在确认草稿归属，请稍候…" } : {})}
         {...(handoff.needsRecovery
           ? {
