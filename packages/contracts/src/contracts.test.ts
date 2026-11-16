@@ -842,6 +842,7 @@ describe("shared contracts", () => {
       autoSteerPrompt: "",
       maxConversations: 10_000,
       historyDisplayMode: "context",
+      runningSendMode: "queue",
       uiMode: "full",
       panelOpacity: 100,
       miniAnswerExpanded: true,
