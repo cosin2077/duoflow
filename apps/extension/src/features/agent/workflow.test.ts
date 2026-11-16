@@ -6878,6 +6878,58 @@ describe("AgentWorkflow", () => {
     });
   });
 
+  it("regenerates from the user message after stopping before an assistant reply", async () => {
+    const database = createDatabase();
+    const supervisor = await AgentSupervisor.open(database);
+    let requestStarted!: () => void;
+    const startedRequest = new Promise<void>((resolve) => {
+      requestStarted = resolve;
+    });
+    let attempts = 0;
+    const workflow = new AgentWorkflow({
+      database,
+      supervisor,
+      loadProviderProfile: async () => profile,
+      createProvider: () => ({
+        profile,
+        async *stream(_request, signal) {
+          attempts += 1;
+          if (attempts === 1) {
+            requestStarted();
+            await new Promise<void>((_resolve, reject) => {
+              const abort = () =>
+                reject(signal.reason ?? new DOMException("stopped", "AbortError"));
+              if (signal.aborted) abort();
+              else signal.addEventListener("abort", abort, { once: true });
+            });
+          }
+          yield { type: "text", delta: "重新生成的回答" };
+          yield { type: "finish", reason: "stop" };
+        },
+      }),
+      tools: [],
+      dispatchTool: vi.fn(),
+    });
+    const started = await workflow.start({ prompt: "检查页面", target: target() });
+    await startedRequest;
+    await workflow.stop(started.run.id, { kind: "user", code: "USER_STOPPED" });
+    await workflow.waitForIdle(started.run.id);
+    const stopped = await workflow.getSnapshot(started.run.id);
+    const prompt = stopped?.messages.find((message) => message.role === "user");
+    if (!prompt) throw new Error("user message missing after stop");
+    const restarted = await workflow.restartConversation(
+      started.run.id,
+      prompt.id,
+      { action: "regenerate" },
+      target(),
+    );
+    await workflow.waitForIdle(restarted.run.id);
+    expect((await workflow.getSnapshot(restarted.run.id))?.messages).toEqual([
+      expect.objectContaining({ role: "user", content: "检查页面" }),
+      expect.objectContaining({ role: "assistant", content: "重新生成的回答" }),
+    ]);
+  });
+
   it("keeps the transcript unchanged when another worker owns the restart lease", async () => {
     const database = createDatabase();
     const supervisor = await AgentSupervisor.open(database);

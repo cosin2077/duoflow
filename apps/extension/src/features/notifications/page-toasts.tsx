@@ -598,7 +598,13 @@ export function ToastViewport({
         }
       }}
     >
-      <ToastSummary count={collapsed} reducedMotion={reducedMotion} onClear={clearAll} />
+      <ToastSummary
+        count={collapsed}
+        hiddenToasts={toasts.filter((toast) => !dismissed.has(toast.id)).slice(0, -toastLimit)}
+        reducedMotion={reducedMotion}
+        onClear={clearAll}
+        onDismiss={dismiss}
+      />
       {rows.map((toast) => {
         const leaving = dismissed.has(toast.id) || !desiredIds.has(toast.id);
         return (
@@ -627,25 +633,56 @@ export const PageToastViewport = ToastViewport;
 
 function ToastSummary({
   count,
+  hiddenToasts,
   reducedMotion,
   onClear,
+  onDismiss,
 }: {
   count: number;
+  hiddenToasts: readonly Toast[];
   reducedMotion: boolean;
   onClear(): void;
+  onDismiss(id: string): void;
 }) {
   const [shownCount, setShownCount] = useState(count);
+  const [expanded, setExpanded] = useState(false);
   useEffect(() => {
     if (count > 0) setShownCount(count);
+    else setExpanded(false);
   }, [count]);
   if (!shownCount) return null;
   return (
     <ToastRow leaving={count === 0} reducedMotion={reducedMotion} onExited={() => setShownCount(0)}>
       <div className={`wa-page-toast-more${count === 0 ? " is-leaving" : ""}`}>
-        <span>还有 {shownCount} 条通知</span>
-        <button type="button" onClick={onClear}>
-          全部清除
-        </button>
+        <div className="wa-page-toast-more-bar">
+          <span>还有 {shownCount} 条通知</span>
+          <button
+            type="button"
+            aria-expanded={expanded}
+            onClick={() => setExpanded((value) => !value)}
+          >
+            {expanded ? "收起" : "查看"}
+          </button>
+          <button type="button" onClick={onClear}>
+            全部清除
+          </button>
+        </div>
+        {expanded && hiddenToasts.length > 0 ? (
+          <ul className="wa-page-toast-older" aria-label="较早的通知">
+            {hiddenToasts.map((toast) => (
+              <li key={toast.id}>
+                <span>{toast.title}</span>
+                <button
+                  type="button"
+                  aria-label={`关闭通知：${toast.title}`}
+                  onClick={() => onDismiss(toast.id)}
+                >
+                  <X size={14} aria-hidden="true" />
+                </button>
+              </li>
+            ))}
+          </ul>
+        ) : null}
       </div>
     </ToastRow>
   );

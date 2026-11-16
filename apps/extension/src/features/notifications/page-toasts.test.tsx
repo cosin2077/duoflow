@@ -1,5 +1,13 @@
 import "@testing-library/jest-dom/vitest";
-import { act, cleanup, createEvent, fireEvent, render, screen } from "@testing-library/react";
+import {
+  act,
+  cleanup,
+  createEvent,
+  fireEvent,
+  render,
+  screen,
+  within,
+} from "@testing-library/react";
 import { useState } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
@@ -308,6 +316,22 @@ describe("ToastViewport", () => {
     render(<ToastViewport toasts={items} onDismiss={vi.fn()} onClear={onClear} />);
     fireEvent.click(screen.getByRole("button", { name: "全部清除" }));
     expect(onClear).toHaveBeenCalledOnce();
+  });
+
+  it("lets users inspect and dismiss older persistent notifications individually", () => {
+    const onDismiss = vi.fn();
+    const items = [1, 2, 3, 4, 5].map((n) => ({
+      id: String(n),
+      kind: "error" as const,
+      title: `错误 ${n}`,
+    }));
+    render(<ToastViewport toasts={items} onDismiss={onDismiss} />);
+    fireEvent.click(screen.getByRole("button", { name: "查看" }));
+    const older = screen.getByRole("list", { name: "较早的通知" });
+    expect(older).toHaveTextContent("错误 1");
+    expect(older).toHaveTextContent("错误 2");
+    fireEvent.click(within(older).getByRole("button", { name: "关闭通知：错误 1" }));
+    expect(onDismiss).toHaveBeenCalledExactlyOnceWith("1");
   });
 
   it("deduplicates identical kind and title with a count and moves it to the newest position", () => {

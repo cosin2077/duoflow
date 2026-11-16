@@ -548,7 +548,8 @@
 .wa-message-scroll:has(.wa-conversation-empty-state) {
   display: flex;
   padding: var(--wa-md);
-  overflow: hidden;
+  overflow-x: hidden;
+  overflow-y: auto;
 }
 .wa-message-list {
   display: flex;
@@ -3728,11 +3729,9 @@ label.wa-attach-button:focus-within {
   animation: wa-toast-spin 0.9s linear infinite;
 }
 .wa-page-toast-more {
-  display: flex;
-  height: 28px;
-  align-items: center;
-  justify-content: space-between;
-  padding: 0 4px 0 12px;
+  display: block;
+  min-height: 28px;
+  padding: 2px 4px 2px 12px;
   border: 1px solid var(--wa-line-subtle);
   border-radius: var(--wa-radius-md);
   color: var(--wa-ink-soft);
@@ -3741,6 +3740,36 @@ label.wa-attach-button:focus-within {
   font-size: var(--wa-font-xs);
   pointer-events: auto;
   animation: wa-toast-fade-in 120ms linear;
+}
+.wa-page-toast-more-bar {
+  display: flex;
+  min-height: 24px;
+  align-items: center;
+  gap: 4px;
+}
+.wa-page-toast-more-bar > span {
+  min-width: 0;
+  flex: 1;
+}
+.wa-page-toast-older {
+  display: grid;
+  max-height: min(40vh, 240px);
+  overflow: auto;
+  gap: 2px;
+  padding: 4px 0 2px;
+  margin: 0;
+  list-style: none;
+}
+.wa-page-toast-older li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 2px 2px 2px 0;
+}
+.wa-page-toast-older li > span {
+  min-width: 0;
+  flex: 1;
+  overflow-wrap: anywhere;
 }
 .wa-root .wa-page-toast-more button {
   height: 24px;
@@ -6399,8 +6428,30 @@ button[aria-busy="true"]:not([data-busy-cancellable]):not([data-busy-label])::af
 
 /* Consolidated failure card (single error surface). */
 .wa-error-card {
+  position: relative;
+  padding-right: 36px;
   display: grid;
   gap: var(--wa-xs);
+}
+.wa-error-card .wa-error-dismiss {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  display: grid;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  place-items: center;
+  border: 0;
+  border-radius: var(--wa-radius-sm);
+  color: var(--wa-ink-soft);
+  background: transparent;
+  cursor: pointer;
+}
+.wa-error-card .wa-error-dismiss:hover,
+.wa-error-card .wa-error-dismiss:focus-visible {
+  color: var(--wa-ink);
+  background: var(--wa-paper-muted);
 }
 .wa-error-card > strong {
   font-weight: 600;

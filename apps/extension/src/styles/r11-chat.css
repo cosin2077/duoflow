@@ -22,6 +22,11 @@
   height: var(--wa-lg);
   stroke-width: 1.6;
 }
+@media (prefers-color-scheme: dark) {
+  .wa-chat-shell.is-sidepanel .wa-header-actions .wa-header-button {
+    color: var(--wa-ink);
+  }
+}
 .wa-chat-shell.is-sidepanel .wa-r9-page-context {
   padding: 0 var(--wa-md) var(--wa-sm);
   gap: 0;
@@ -295,6 +300,33 @@
   height: 10px;
   background: currentColor;
   border-radius: var(--wa-radius-underline);
+}
+/* The running composer keeps one primary send action; stopping stays quiet but reachable. */
+.wa-chat-shell .wa-composer.is-active .wa-composer-card .wa-composer-stop {
+  color: var(--wa-ink-soft);
+  background: radial-gradient(circle 18px at center, var(--wa-fill) 98%, transparent 100%);
+  box-shadow: none;
+}
+.wa-chat-shell .wa-composer.is-active .wa-composer-card .wa-composer-stop:hover:not(:disabled) {
+  color: var(--wa-error);
+  background: radial-gradient(circle 18px at center, var(--wa-error-soft) 98%, transparent 100%);
+}
+.wa-chat-shell .wa-composer.is-active .wa-composer-card .wa-send-button {
+  box-shadow: none;
+}
+.wa-chat-shell.is-sidepanel .wa-composer.is-active .wa-composer-card .wa-send-button {
+  background: radial-gradient(circle 18px at center, var(--wa-accent) 98%, transparent 100%);
+}
+.wa-chat-shell.is-sidepanel .wa-composer.is-active .wa-composer-card .wa-send-button:disabled {
+  background: radial-gradient(circle 18px at center, var(--wa-fill) 98%, transparent 100%);
+}
+.wa-chat-shell .wa-composer.is-active .wa-composer-stop > .wa-composer-stop-ring {
+  inset: 5px;
+  width: calc(100% - 10px);
+  height: calc(100% - 10px);
+}
+.wa-chat-shell .wa-composer.is-active .wa-composer-hint[hidden] {
+  display: none;
 }
 .wa-r11-queue-mode {
   display: inline-flex;
@@ -1300,7 +1332,7 @@
   width: min(calc(100% - 48px), 732px);
   min-height: 100%;
   height: auto;
-  justify-content: center;
+  justify-content: safe center;
   gap: 0;
   padding: 28px 0 42px;
 }

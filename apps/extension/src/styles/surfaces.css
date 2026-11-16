@@ -804,9 +804,64 @@ input:focus-visible,
 }
 .wa-settings-toolbar {
   display: grid;
-  grid-template-columns: minmax(180px, 1fr) auto minmax(220px, 260px);
+  grid-template-columns: auto minmax(180px, 1fr) auto;
   align-items: center;
   gap: var(--wa-sm);
+}
+.wa-settings-options .wa-settings-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+}
+.wa-settings-options .wa-settings-search-wrap {
+  flex: 1 1 140px;
+}
+.wa-settings-options .wa-settings-advanced-control {
+  flex: none;
+}
+.wa-settings-options[data-settings-density="compact"] .wa-settings-advanced-control {
+  flex-basis: 100%;
+  justify-content: flex-end;
+  width: auto;
+}
+.wa-options-density {
+  display: inline-flex;
+  align-items: center;
+  min-width: 0;
+  gap: 2px;
+  margin: 0;
+  padding: 3px;
+  border: 1px solid var(--wa-settings-line);
+  border-radius: var(--wa-radius-md);
+  background: var(--wa-settings-surface);
+}
+.wa-options-density legend {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+.wa-options-density button {
+  min-width: 40px;
+  min-height: 28px;
+  padding: 0 4px;
+  border: 0;
+  border-radius: calc(var(--wa-radius-md) - 3px);
+  background: transparent;
+  color: var(--wa-settings-muted);
+  font: 12px / 1 var(--wa-font-body);
+  cursor: pointer;
+}
+.wa-options-density button[aria-pressed="true"] {
+  background: var(--wa-settings-bg);
+  color: var(--wa-settings-text);
+  box-shadow: var(--wa-shadow-sm);
+  font-weight: 600;
+}
+.wa-options-density button:focus-visible {
+  outline: 2px solid var(--wa-accent);
+  outline-offset: 1px;
 }
 .wa-settings-search-wrap {
   position: relative;
@@ -4715,6 +4770,10 @@ input:focus-visible,
   .wa-settings-toolbar {
     grid-template-columns: minmax(0, 1fr) auto;
   }
+  .wa-options-density {
+    grid-column: 1 / -1;
+    justify-self: start;
+  }
   .wa-settings-toolbar > .wa-density-toolbar {
     grid-column: 1 / -1;
   }
@@ -6399,22 +6458,13 @@ body,
 .wa-chat-shell.is-sidepanel .wa-conversation-menu > button {
   display: none;
 }
-.wa-chat-shell.is-sidepanel .wa-conversation-menu > button::before {
-  content: "";
-  width: 14px;
-  height: 14px;
-  border: 1.6px solid currentColor;
-  border-radius: var(--wa-radius-xs);
+.wa-chat-shell.is-sidepanel .wa-header-actions > .wa-conversation-menu > .wa-header-button,
+.wa-chat-shell.is-sidepanel .wa-header-actions > .wa-action-menu > .wa-header-button {
+  display: inline-grid;
+  place-items: center;
 }
-.wa-chat-shell.is-sidepanel .wa-conversation-menu > button::after {
-  content: "";
-  position: absolute;
-  width: 6px;
-  height: 6px;
-  margin: 7px 0 0 4px;
-  border-right: 1.5px solid currentColor;
-  border-bottom: 1.5px solid currentColor;
-  transform: rotate(45deg);
+.wa-chat-shell.is-sidepanel .wa-header-actions > .wa-conversation-menu > .wa-header-button::before {
+  content: none;
 }
 .wa-chat-shell.is-sidepanel .wa-header-actions > .wa-action-menu > .wa-header-button {
   font-size: 0;

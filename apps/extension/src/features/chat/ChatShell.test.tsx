@@ -449,6 +449,34 @@ describe("slash command behavior", () => {
 });
 
 describe("run error bar", () => {
+  it("lets the user close a failed regeneration hint until a new error arrives", async () => {
+    const user = userEvent.setup();
+    const { rerender } = render(
+      <DraftChatShell
+        messages={[]}
+        status="failed"
+        error="无法重新生成回复"
+        onSend={() => undefined}
+      />,
+    );
+    expect(screen.getByRole("alert")).toHaveTextContent("无法重新生成回复");
+    await user.click(screen.getByRole("button", { name: "关闭错误提示" }));
+    expect(screen.queryByRole("alert")).toBeNull();
+    rerender(<DraftChatShell messages={[]} status="created" onSend={() => undefined} />);
+    rerender(
+      <DraftChatShell
+        messages={[]}
+        status="failed"
+        error="无法重新生成回复"
+        onSend={() => undefined}
+      />,
+    );
+    expect(screen.getByRole("alert")).toHaveTextContent("无法重新生成回复");
+    rerender(
+      <DraftChatShell messages={[]} status="failed" error="另一条错误" onSend={() => undefined} />,
+    );
+    expect(screen.getByRole("alert")).toHaveTextContent("另一条错误");
+  });
   it("keeps a raw transport failure out of the alert and behind 详情", async () => {
     // The real pipeline: transport TypeError → normalizeProviderError → presentError → bar.
     const error = normalizeProviderError(new TypeError("Failed to fetch")).message;
@@ -2216,7 +2244,7 @@ describe("ChatShell", () => {
     const textbox = composer.querySelector("textarea") as HTMLTextAreaElement;
     const hint = composer.querySelector(".wa-composer-hint") as HTMLElement;
     expect(composer).toHaveClass("is-active");
-    expect(hint).toHaveTextContent("Ctrl/⌘↵ 插话");
+    expect(hint).toHaveAttribute("hidden");
     expect(textbox.placeholder).not.toMatch(/排队|插话/u);
     expect(composer.querySelector(".wa-attach-button")).toBeInTheDocument();
     expect(
@@ -2226,6 +2254,7 @@ describe("ChatShell", () => {
     await user.type(textbox, "改看第二段");
     const stop = within(composer).getByRole("button", { name: "停止任务" });
     const send = within(composer).getByRole("button", { name: "排队" });
+    expect(send).toHaveAttribute("data-tip", "排队发送 · Ctrl/⌘+Enter 插话");
     expect(stop).toBeVisible();
     expect(send).toBeVisible();
     expect(stop.compareDocumentPosition(send)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
