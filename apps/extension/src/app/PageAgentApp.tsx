@@ -4255,9 +4255,14 @@ export function PageAgentApp({
       let previous = selectedSession.current;
       const wasOpen = panelOpenRef.current;
       const oldConversation = previous?.conversation.id ?? newConversationId;
-      const oldDraft = await draftController.flush(oldConversation);
+      const oldDraft =
+        oldConversation === conversation.conversationId &&
+        previous &&
+        !draftController.hasPendingChanges(oldConversation)
+          ? undefined
+          : await draftController.flush(oldConversation);
       signal.throwIfAborted();
-      if (!previous && (oldDraft.draft.text || oldDraft.draft.artifactIds.length)) {
+      if (!previous && oldDraft && (oldDraft.draft.text || oldDraft.draft.artifactIds.length)) {
         previous = await browserAgentSource.create(oldConversation);
         upsertSnapshot(previous);
       }
@@ -4321,7 +4326,6 @@ export function PageAgentApp({
         selectedSession.current ?? (await browserAgentSource.create(newConversationId));
       rememberSelection(current);
       upsertSnapshot(current);
-      await draftController.flush(current.conversation.id);
       await editorHandoff.transfer(current.run.id, target);
     })()
       .catch((error: unknown) =>
@@ -4493,6 +4497,12 @@ export function PageAgentApp({
             }}
             editorDisabled={startingHandoff || editorHandoff.busy || editorHandoff.readOnly}
             editorBusy={startingHandoff || editorHandoff.busy || editorHandoff.pending}
+            editorTransferring={
+              (startingHandoff || editorHandoff.busy) &&
+              !editorHandoff.readOnly &&
+              !editorHandoff.needsRecovery &&
+              !editorHandoff.connectionLost
+            }
             {...(providerConfigured === false ? { providerNotConfigured: true } : {})}
             {...(editorHandoff.pending ? { editorNotice: "正在确认草稿归属，请稍候…" } : {})}
             {...(editorHandoff.needsRecovery

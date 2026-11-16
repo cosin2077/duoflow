@@ -61,6 +61,24 @@ function setup() {
 }
 
 describe("conversation editor handoff", () => {
+  it("flushes the requester when an old owner is no longer connected", async () => {
+    const { service, page, panel, conversation, stored } = setup();
+    stored.set(conversation.conversationId, {
+      surface: "page",
+      windowId: 9,
+      tabId: 99,
+      conversationId: conversation.conversationId,
+      transferId: "stale-owner",
+    });
+    await service.transfer(page.id, conversation.runId, "sidepanel");
+    expect(page.prepare).toHaveBeenCalledWith(expect.any(String), "outgoing", conversation);
+    expect(panel.prepare).toHaveBeenCalledWith(
+      expect.any(String),
+      "incoming",
+      conversation,
+      expect.any(Number),
+    );
+  });
   it("opening another editor preserves the existing owner without preparing a transfer", async () => {
     const { service, page, panel, conversation } = setup();
     const owner = await service.select(page.id, conversation.runId, true);

@@ -351,6 +351,7 @@ function ComposerSession({
   };
   const addFiles = useCallback(
     (files: readonly File[]) => {
+      if (disabled) return;
       if (active) {
         setAttachmentError("带附件的消息请等待当前运行结束");
         return;
@@ -364,7 +365,7 @@ function ComposerSession({
         )
         .finally(() => setPendingAttachments((count) => count - 1));
     },
-    [conversationId, draftController, active],
+    [conversationId, draftController, active, disabled],
   );
   /**
    * The draft round-trips through the background (slower from the side panel), so Enter right
@@ -496,16 +497,18 @@ function ComposerSession({
       </label>
       <div className="wa-composer-card">
         <AttachmentTray
+          disabled={disabled}
           onPreview={onPreviewAttachment}
           onLoad={onLoadArtifact}
           artifacts={attachments}
-          onRemove={(artifactId) =>
+          onRemove={(artifactId) => {
+            if (disabled) return;
             void draftController
               .removeAttachment(conversationId, artifactId)
               .catch((error: unknown) =>
                 setAttachmentError(error instanceof Error ? error.message : "无法移除附件"),
-              )
-          }
+              );
+          }}
         />
         <div className="wa-composer-input-wrap">
           {autocomplete.ghost}
@@ -565,6 +568,7 @@ function ComposerSession({
                 type="file"
                 multiple
                 aria-label="添加附件"
+                disabled={disabled}
                 onChange={(event) => {
                   addFiles([...(event.currentTarget.files ?? [])]);
                 }}
@@ -574,7 +578,9 @@ function ComposerSession({
           <div className={`wa-composer-permission${active ? " is-running" : ""}`}>
             <ConversationPermission
               {...activePermission}
-              disabled={activePermission.disabled || active || activityPhase === "compacting"}
+              disabled={
+                disabled || activePermission.disabled || active || activityPhase === "compacting"
+              }
               onSaving={setPermissionSaving}
             />
           </div>

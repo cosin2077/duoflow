@@ -120,6 +120,8 @@ export interface ChatShellProps {
   onClose?: (() => void) | undefined;
   editorDisabled?: boolean;
   editorBusy?: boolean;
+  /** Keep the source draft visible, but locked, until the other surface accepts input ownership. */
+  editorTransferring?: boolean;
   editorNotice?: string;
   onRetryEditor?: () => void | Promise<void>;
   /** Re-open the handoff port after it dropped (WA-057). */
@@ -301,7 +303,7 @@ function FollowCard({
   const description = lost
     ? "草稿已保留在本地；重新连接后可以继续。"
     : (notice ??
-      (busy ? "同步草稿与附件，通常不到 1 秒。" : "草稿会自动同步；回复与进度在这里实时显示。"));
+      (busy ? "正在等待草稿保存和另一界面确认。" : "草稿会自动同步；回复与进度在这里实时显示。"));
   const actionLabel = lost ? "重新连接" : continueLabel;
   const action = lost ? onReconnect : onContinue;
   return (
@@ -399,6 +401,7 @@ export function ChatShell({
   onClose,
   editorDisabled = false,
   editorBusy = false,
+  editorTransferring = false,
   editorNotice,
   onRetryEditor,
   onReconnectEditor,
@@ -1243,23 +1246,32 @@ export function ChatShell({
           />
         ) : null}
         {sidebarChip}
-        <div hidden={editorDisabled || providerNotConfigured}>
-          <MessageQueue
-            stopped={status === "failed" || status === "aborted"}
-            onRunNext={
-              activeRunId && onRunQueuedConversation
-                ? () => onRunQueuedConversation(activeRunId)
-                : undefined
-            }
-            items={queuedInstructions}
-            onSteer={onSteerQueued}
-            onUpdate={onUpdateQueued}
-            onRemove={onRemoveQueued}
-            onReorder={onReorderQueue}
-          />
+        <div hidden={providerNotConfigured}>
+          <div hidden={editorDisabled}>
+            <MessageQueue
+              stopped={status === "failed" || status === "aborted"}
+              onRunNext={
+                activeRunId && onRunQueuedConversation
+                  ? () => onRunQueuedConversation(activeRunId)
+                  : undefined
+              }
+              items={queuedInstructions}
+              onSteer={onSteerQueued}
+              onUpdate={onUpdateQueued}
+              onRemove={onRemoveQueued}
+              onReorder={onReorderQueue}
+            />
+          </div>
+          {editorTransferring ? (
+            <div className="wa-editor-transfer-status" role="status" aria-label="正在切换输入位置">
+              <LoaderCircle size={14} aria-hidden="true" />
+              <span>正在切换输入位置，当前草稿已锁定等待确认…</span>
+            </div>
+          ) : null}
           <div
             className="wa-chat-composer-content"
-            hidden={editorDisabled || providerNotConfigured}
+            hidden={editorDisabled && !editorTransferring}
+            inert={editorTransferring}
           >
             {draftView && !providerNotConfigured ? (
               <>
@@ -1288,7 +1300,7 @@ export function ChatShell({
                   {...(onModel === undefined ? {} : { onModel })}
                   onNewConversation={onNewConversation}
                   onCompact={handleCompact}
-                  onStop={onStop}
+                  onStop={editorTransferring ? undefined : onStop}
                   stopRequest={stopRequest}
                   compacting={compacting}
                   historyMessageCount={messages.length}
@@ -1335,9 +1347,9 @@ export function ChatShell({
             ) : null}
           </div>
         </div>
-        {/* R7/P3: the read-only follow card replaces the composer in place (no X, no second
-            stop button). It is the only exit, so it must never disappear on its own. */}
-        {editorDisabled && !providerNotConfigured ? (
+        {/* A follower sees the handoff card. The current editor keeps its disabled draft visible
+            until ownership moves; recovery and connection loss still use the actionable card. */}
+        {editorDisabled && !editorTransferring && !providerNotConfigured ? (
           <FollowCard
             variant={variant}
             busy={editorBusy}

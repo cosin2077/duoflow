@@ -208,9 +208,10 @@ export class EditorHandoffService {
         });
         reserve(destination);
         const previous = await this.dependencies.owners.get(conversation.conversationId);
-        const source = previous
-          ? [...this.peers.values()].find((peer) => matches(peer, previous))
-          : requester;
+        const source =
+          (previous
+            ? [...this.peers.values()].find((peer) => matches(peer, previous))
+            : undefined) ?? requester;
         let revision = await this.dependencies.draftRevision(conversation.conversationId);
         if (source) {
           reserve(source);
