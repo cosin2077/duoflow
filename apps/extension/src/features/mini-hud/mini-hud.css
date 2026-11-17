@@ -175,11 +175,12 @@
 .mini-link:focus-visible {
   outline: var(--wa-focus-ring);
 }
-/* R10: 运行提示附着在输入条上沿，不占用答案卡空间。 */
+/* Only queued messages need a separate status above the composer. */
 .mini-queued {
   position: fixed;
   box-sizing: border-box;
-  width: min(calc(var(--mini-hud-width, 500px) - 24px), calc(100vw - 56px));
+  width: max-content;
+  max-width: min(calc(var(--mini-hud-width, 500px) - 24px), calc(100vw - 56px));
   min-height: 28px;
   display: flex;
   align-items: center;
@@ -204,17 +205,7 @@
   background: var(--wa-accent);
 }
 .mini-queued-count {
-  margin-left: auto;
-  padding: 2px 8px;
-  border-radius: var(--wa-radius-sm);
-  background: var(--wa-accent-soft);
   color: var(--wa-accent-strong);
-}
-.mini-queued > span:nth-child(2) {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 /* R8 #8: 运行中的三点打字动画。 */
 .mini-typing {

@@ -326,14 +326,10 @@ export function MiniHud({
     position: currentPosition,
     viewport,
     answerHeight,
-    composerHeight: composerHeight + (running ? MINI_QUEUE_STRIP_HEIGHT : 0),
+    composerHeight:
+      composerHeight + (running && (queuedCount ?? 0) > 0 ? MINI_QUEUE_STRIP_HEIGHT : 0),
     focusedRect: focusedInputRect,
   });
-  const progressLabel =
-    [...entries]
-      .reverse()
-      .find((entry) => entry.role === "assistant")
-      ?.content.trim() || "正在处理任务";
   const hasAnswer =
     entries.length > 0 || Boolean(providerNotConfigured || approvalPending || error);
   const toggleExpanded = () => {
@@ -467,7 +463,7 @@ export function MiniHud({
           ) : null}
         </div>
       </div>
-      {running ? (
+      {running && (queuedCount ?? 0) > 0 ? (
         <div
           className="mini-queued"
           role="status"
@@ -477,10 +473,7 @@ export function MiniHud({
           }}
         >
           <span className="mini-queued-dot" aria-hidden="true" />
-          <span>{progressLabel}</span>
-          {(queuedCount ?? 0) > 0 ? (
-            <span className="mini-queued-count">排队中 · {queuedCount} 条</span>
-          ) : null}
+          <span className="mini-queued-count">排队中 · {queuedCount} 条</span>
         </div>
       ) : null}
       <div
@@ -532,7 +525,6 @@ export function MiniHud({
             className="mini-collapse"
             aria-label={expanded ? "折叠答案区" : "展开答案区"}
             aria-expanded={expanded}
-            data-tip={expanded ? "折叠答案区" : "展开答案区"}
             onClick={toggleExpanded}
           >
             {expanded ? <ChevronDown size={16} /> : <ChevronUp size={16} />}
@@ -547,7 +539,7 @@ export function MiniHud({
             type="button"
             className="mini-drag"
             aria-label="拖动迷你助手"
-            data-tip="拖动调整位置，双击复位，方向键微调"
+            aria-description="双击复位，方向键微调"
             onPointerDown={(event) => {
               if (event.button !== 0) return;
               setDragging(true);
@@ -640,7 +632,6 @@ export function MiniHud({
             type="button"
             className="mini-action"
             aria-label="设置"
-            data-tip="设置"
             onClick={() => onOpenSettings?.()}
           >
             <Settings2 size={15} />
@@ -650,7 +641,6 @@ export function MiniHud({
               type="button"
               className="mini-action mini-maximize"
               aria-label="展开为窗口"
-              data-tip="展开为窗口"
               onClick={onMaximizePanel}
             >
               <Maximize2 size={14} />
@@ -660,7 +650,6 @@ export function MiniHud({
             type="button"
             className={`mini-action mini-send${running ? " mini-stop" : ""}`}
             aria-label={running ? "停止任务" : "发送指令"}
-            data-tip={running ? "停止任务" : "发送指令"}
             disabled={running ? stopping || stop.open : !draft.trim() || stop.open}
             onClick={running ? stop.request : onSubmit}
           >

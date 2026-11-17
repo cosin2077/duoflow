@@ -276,6 +276,7 @@ describe("MiniHud", () => {
   it("shows queued instructions while running", () => {
     setup({ running: true, queuedCount: 2 });
     expect(screen.getByText("排队中 · 2 条")).toBeInTheDocument();
+    expect(screen.queryByText("正在处理任务")).not.toBeInTheDocument();
     cleanup();
     // 空闲或没有排队时不显示。
     setup({ running: false, queuedCount: 2 });
@@ -283,6 +284,17 @@ describe("MiniHud", () => {
     cleanup();
     setup({ running: true, queuedCount: 0 });
     expect(screen.queryByText(/排队中/)).not.toBeInTheDocument();
+    expect(document.querySelector(".mini-queued")).toBeNull();
+  });
+
+  it("keeps accessible control names without hover tooltips", () => {
+    setup({ running: true });
+    expect(document.querySelector("[data-mini-hud] [data-tip]")).toBeNull();
+    expect(screen.getByRole("button", { name: "停止任务" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "拖动迷你助手" })).toHaveAttribute(
+      "aria-description",
+      "双击复位，方向键微调",
+    );
   });
 
   it("shows the typing dots only while running", () => {
