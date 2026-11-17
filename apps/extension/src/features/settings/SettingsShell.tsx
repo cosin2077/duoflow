@@ -267,7 +267,10 @@ export function SettingsShell({
   const openTrustedSettings = () => {
     setTrustedSettingsError(undefined);
     const operation = onOpenTrustedSettings ?? source.openTrustedSettings;
-    if (operation === undefined) return;
+    if (operation === undefined) {
+      setTrustedSettingsError(TRUSTED_SETTINGS_ERROR);
+      return;
+    }
     void Promise.resolve()
       .then(() => operation())
       .catch(() => {
@@ -518,9 +521,11 @@ export function SettingsShell({
               <span>
                 {saveState === "saving"
                   ? "正在保存"
-                  : saveState === "saved"
-                    ? "已保存"
-                    : "即时保存"}
+                  : saveState === "error"
+                    ? "保存失败"
+                    : saveState === "saved"
+                      ? "已保存"
+                      : "即时保存"}
               </span>
               {saveError ? <strong role="alert">{saveError}</strong> : null}
               {trustedSettingsError ? <strong role="alert">{trustedSettingsError}</strong> : null}
