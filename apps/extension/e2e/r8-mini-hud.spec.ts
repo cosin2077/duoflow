@@ -365,10 +365,10 @@ test("approval pending forces the answer open with a warning bar and 去审批 b
   await expect(page.locator(".wa-page-panel")).toBeVisible();
 });
 
-test("running state shows typing dots, pulsing bar and a stop control", async ({
+test("running state shows typing dots, a flowing border and a stop control", async ({
   extension,
   providerServer,
-}) => {
+}, testInfo) => {
   const page = await enterMini(extension, providerServer);
   providerServer.agentResponder = ({ prompt }) =>
     prompt === "RUN_MINI" ? { hold: true, progress: "正在分析页面结构…" } : undefined;
@@ -383,7 +383,34 @@ test("running state shows typing dots, pulsing bar and a stop control", async ({
   // The exit button is the single 展开为窗口 control (#16).
   await expect(composer.getByRole("button", { name: "展开为窗口" })).toBeVisible();
   await expect(composer.getByRole("button", { name: "切换到完整面板" })).toHaveCount(0);
-  await capture(page, "running-state");
+  const runningBorder = await composer.evaluate((node) => {
+    const style = getComputedStyle(node, "::before");
+    return { animation: style.animationName, background: style.backgroundImage };
+  });
+  expect(runningBorder.animation).toContain("wa-mini-border-flow");
+  expect(runningBorder.background).toContain("conic-gradient");
+  const startAngle = await composer.evaluate((node) =>
+    getComputedStyle(node, "::before").getPropertyValue("--mini-running-angle").trim(),
+  );
+  await expect
+    .poll(() =>
+      composer.evaluate((node) =>
+        getComputedStyle(node, "::before").getPropertyValue("--mini-running-angle").trim(),
+      ),
+    )
+    .not.toBe(startAngle);
+  await page.screenshot({ path: testInfo.outputPath("mini-running-light.png") });
+  await page.setViewportSize({ width: 320, height: 520 });
+  await page.emulateMedia({ colorScheme: "dark" });
+  await expect(composer).toBeVisible();
+  await expect
+    .poll(() => composer.evaluate((node) => getComputedStyle(node, "::before").animationName))
+    .toContain("wa-mini-border-flow");
+  await page.screenshot({ path: testInfo.outputPath("mini-running-dark-320.png") });
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await expect
+    .poll(() => composer.evaluate((node) => getComputedStyle(node, "::before").animationName))
+    .toBe("none");
 
   // Exiting via 展开为窗口 lands in plain window mode (not page-maximized).
   await composer.getByRole("button", { name: "展开为窗口" }).click();

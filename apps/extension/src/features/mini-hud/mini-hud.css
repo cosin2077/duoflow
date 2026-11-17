@@ -324,17 +324,54 @@
   border-color: color-mix(in srgb, var(--wa-accent) 45%, var(--wa-line));
   box-shadow: var(--wa-focus-halo), var(--wa-shadow);
 }
-/* R8 #8: 运行中边框流光脉冲（reduced-motion 下静止）。 */
-[data-mini-hud][data-running] .mini-composer {
-  animation: wa-mini-running-pulse 2.4s var(--wa-ease-out) infinite;
+@property --mini-running-angle {
+  syntax: "<angle>";
+  inherits: false;
+  initial-value: 0deg;
 }
-@keyframes wa-mini-running-pulse {
-  0%,
-  100% {
-    border-color: color-mix(in srgb, var(--wa-accent) 28%, var(--wa-line));
-  }
-  50% {
-    border-color: color-mix(in srgb, var(--wa-accent) 62%, var(--wa-line));
+/* A narrow moving light band follows the composer edge without covering its controls. */
+[data-mini-hud][data-running] .mini-composer {
+  border-color: color-mix(in srgb, var(--wa-accent) 38%, var(--wa-line));
+  box-shadow:
+    0 0 0 1px color-mix(in srgb, var(--wa-accent) 14%, transparent),
+    0 0 18px color-mix(in srgb, var(--wa-accent) 18%, transparent),
+    var(--wa-shadow);
+}
+[data-mini-hud][data-running] .mini-composer::before,
+[data-mini-hud][data-running] .mini-composer::after {
+  position: absolute;
+  inset: -2px;
+  padding: 2px;
+  border-radius: inherit;
+  background: conic-gradient(
+    from var(--mini-running-angle, 0deg),
+    transparent 0%,
+    transparent 38%,
+    #6dd6ff 52%,
+    #efd0ff 61%,
+    #a588ff 69%,
+    transparent 82%,
+    transparent 100%
+  );
+  content: "";
+  pointer-events: none;
+  -webkit-mask:
+    linear-gradient(#000 0 0) content-box,
+    linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask:
+    linear-gradient(#000 0 0) content-box,
+    linear-gradient(#000 0 0);
+  mask-composite: exclude;
+  animation: wa-mini-border-flow 3.6s linear infinite;
+}
+[data-mini-hud][data-running] .mini-composer::before {
+  filter: blur(6px);
+  opacity: 0.65;
+}
+@keyframes wa-mini-border-flow {
+  to {
+    --mini-running-angle: 360deg;
   }
 }
 /* R8 #11: 拖动中更强的阴影（复用既有取值）。 */
@@ -587,7 +624,8 @@
   .mini-composer[data-multiline] .mini-input {
     transition: none;
   }
-  [data-mini-hud][data-running] .mini-composer {
+  [data-mini-hud][data-running] .mini-composer::before,
+  [data-mini-hud][data-running] .mini-composer::after {
     animation: none;
   }
   .mini-typing i {
