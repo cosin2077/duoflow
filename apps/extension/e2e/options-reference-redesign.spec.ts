@@ -51,12 +51,21 @@ test("standalone and side panel settings use the new responsive layout", async (
   const sideSettings = panel.locator(".wa-settings-sidepanel");
   await expect(sideSettings.getByRole("heading", { name: "快捷配置" })).toBeVisible();
   await expect(sideSettings.getByRole("button", { name: "在新标签页打开完整设置" })).toBeVisible();
-  await expect(sideSettings.locator(".wa-set-context .wa-save-footer")).toBeVisible();
+  await expect(sideSettings.getByRole("status")).toContainText(/自动保存|已保存/u);
   const tabs = sideSettings.getByRole("navigation", { name: "设置分类" });
   await expect(tabs.getByRole("button", { name: "模型" })).toBeVisible();
   await panel.screenshot({ path: testInfo.outputPath("sidepanel-model-340.png") });
   await tabs.getByRole("button", { name: "Agent 与安全" }).click();
-  await expect(sideSettings.getByRole("combobox", { name: "工具执行模式" })).toBeVisible();
+  const executionModes = sideSettings.getByRole("group", { name: "工具执行模式" });
+  await expect(executionModes).toBeVisible();
+  await expect(executionModes.getByRole("button")).toHaveCount(3);
+  await expect(executionModes.getByRole("button", { name: "只读" })).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+  await expect(sideSettings.locator(".wa-sidepanel-execution-help")).toContainText(
+    "仅读取页面并回答，不执行页面写入或代码工具。",
+  );
   await panel.screenshot({ path: testInfo.outputPath("sidepanel-agent-340.png") });
   await panel.setViewportSize({ width: 440, height: 760 });
   await panel.screenshot({ path: testInfo.outputPath("sidepanel-agent-440.png") });
@@ -69,8 +78,8 @@ test("standalone and side panel settings use the new responsive layout", async (
   await tabs.getByRole("button", { name: "Agent 与安全" }).click();
   await panel.emulateMedia({ colorScheme: "dark" });
   await expect(sideSettings.getByRole("button", { name: "在新标签页打开完整设置" })).toHaveCSS(
-    "background-color",
-    "rgb(48, 44, 85)",
+    "color",
+    "rgb(177, 165, 255)",
   );
   await panel.screenshot({ path: testInfo.outputPath("sidepanel-agent-dark-440.png") });
   const overflow = await sideSettings.evaluate(

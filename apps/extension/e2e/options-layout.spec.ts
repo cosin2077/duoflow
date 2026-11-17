@@ -206,6 +206,61 @@ test("desktop options navigation, fixed layout, and narrow layouts", async ({
   }
 });
 
+test("narrow Options keeps shortcut labels above usable controls and full-access copy clear", async ({
+  extension,
+}) => {
+  const page = await extension.openExtensionPage("options.html");
+  const navigation = page.getByRole("navigation", { name: "设置分类" });
+  await navigation.getByRole("button", { name: "交互", exact: true }).click();
+
+  for (const width of [320, 360, 390]) {
+    await page.setViewportSize({ width, height: 900 });
+    for (const theme of ["light", "dark"] as const) {
+      await page.emulateMedia({ colorScheme: theme });
+      const rows = page.locator(
+        '[data-settings-section="shortcuts"] .wa-shortcuts-layout > div:not(.wa-r11-quick)',
+      );
+      await expect(rows).toHaveCount(3);
+      for (let index = 0; index < 3; index += 1) {
+        const row = rows.nth(index);
+        const title = row.locator(".wa-subtitle");
+        const titleBox = await title.boundingBox();
+        const input = row.locator(".wa-shortcut-main input");
+        const inputBox = await input.boundingBox();
+        expect(titleBox).not.toBeNull();
+        expect(inputBox).not.toBeNull();
+        expect(titleBox!.height).toBeLessThanOrEqual(24);
+        expect(inputBox!.y).toBeGreaterThanOrEqual(titleBox!.y + titleBox!.height);
+        await expect(input).toBeVisible();
+        await expect(input).toBeEnabled();
+        await input.click();
+        await expect(input).toBeFocused();
+      }
+      const screenshotMode = page.getByRole("combobox", { name: "截图识别模式" });
+      await expect(screenshotMode).toBeVisible();
+      await expect(screenshotMode).toBeEnabled();
+    }
+  }
+
+  await navigation.getByRole("button", { name: "Agent 与安全", exact: true }).click();
+  for (const width of [320, 360]) {
+    await page.setViewportSize({ width, height: 900 });
+    const risk = page.locator(".wa-capability-row.wa-risk").filter({ hasText: "完全访问权限" });
+    const copy = risk.locator(".wa-capability-copy");
+    const switchControl = risk.getByRole("switch", { name: "完全访问权限" });
+    const rowBox = await risk.boundingBox();
+    const copyBox = await copy.boundingBox();
+    const switchBox = await switchControl.boundingBox();
+    expect(rowBox).not.toBeNull();
+    expect(copyBox).not.toBeNull();
+    expect(switchBox).not.toBeNull();
+    expect(copyBox!.width).toBeGreaterThanOrEqual(rowBox!.width - 4);
+    expect(switchBox!.y).toBeGreaterThanOrEqual(copyBox!.y + copyBox!.height);
+    await expect(switchControl).toBeVisible();
+    await expect(switchControl).toBeEnabled();
+  }
+});
+
 test("options honors dark theme tokens and keeps settings text readable", async ({ extension }) => {
   const page = await extension.openExtensionPage("options.html");
   await page.emulateMedia({ colorScheme: "dark" });

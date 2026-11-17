@@ -3052,6 +3052,33 @@
     row-gap: 7px;
   }
 
+  .wa-settings-options
+    [data-settings-section="shortcuts"]
+    .wa-shortcuts-layout
+    > div:not(.wa-r11-quick) {
+    grid-template-columns: minmax(0, 1fr);
+    row-gap: 7px;
+  }
+
+  .wa-settings-options
+    [data-settings-section="shortcuts"]
+    .wa-shortcuts-layout
+    > div
+    > .wa-subtitle {
+    grid-column: 1;
+    grid-row: 1;
+  }
+
+  .wa-settings-options [data-settings-section="shortcuts"] .wa-shortcut-main {
+    grid-column: 1;
+    grid-row: 2;
+  }
+
+  .wa-settings-options [data-settings-section="shortcuts"] .wa-shot-mode {
+    grid-column: 1;
+    grid-row: 3;
+  }
+
   .wa-settings-options .wa-provider-form .wa-field > :is(.wa-field-label, span:first-child),
   .wa-settings-options .wa-settings-section .wa-capability-mode > span:first-child,
   .wa-settings-options .wa-settings-section .wa-set-field > .wa-set-field-head,
@@ -3084,6 +3111,22 @@
 
   .wa-settings-options .wa-options-page-heading p {
     font-size: 12px;
+  }
+}
+
+@media (max-width: 400px) {
+  .wa-settings-options .wa-capability-row.wa-risk {
+    grid-template-columns: minmax(0, 1fr) auto;
+    row-gap: 8px;
+  }
+
+  .wa-settings-options .wa-capability-row.wa-risk > .wa-capability-copy {
+    grid-column: 1 / -1;
+  }
+
+  .wa-settings-options .wa-capability-row.wa-risk > .wa-switch {
+    grid-column: 2;
+    grid-row: 2;
   }
 }
 

@@ -369,8 +369,15 @@ test("all category controls use group boxes; reviewed pages fit three widths", a
         );
         await expect(executionHelp).toHaveCSS("white-space", "normal");
         await panel.keyboard.press("Escape");
-        await expect(panel.getByRole("combobox", { name: "工具执行模式" })).toContainText(
-          "按需确认（推荐）",
+        const executionModes = panel.getByRole("group", { name: "工具执行模式" });
+        await expect(executionModes.getByRole("button")).toHaveCount(3);
+        await expect(executionModes.getByRole("button", { name: "按需确认" })).toHaveAttribute(
+          "aria-pressed",
+          "true",
+        );
+        await expect(panel.locator(".wa-sidepanel-execution-recommendation")).toHaveText("推荐");
+        await expect(panel.locator(".wa-sidepanel-execution-help")).toContainText(
+          "只读操作直接执行；提交、持久化写入和代码工具先确认。",
         );
         await expect(panel.getByText(/不可用原因/)).toBeVisible();
       }
