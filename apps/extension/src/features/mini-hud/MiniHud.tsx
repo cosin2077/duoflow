@@ -158,21 +158,16 @@ export function MiniHud({
     if (lastAssistantLength > seenAssistantLength.current) setUnseen(true);
   }, [lastAssistantLength, expanded]);
 
-  // 草稿长度变化会改变文本域高度，需要在每次 draft 更新后重算。
-  // biome-ignore lint/correctness/useExhaustiveDependencies: draft 是重算触发器，函数体不读取它
+  // 草稿长度变化会改变文本域高度，需要在每次 draft 更新后重算；多行判定同样来自这次
+  // 测量（resize 前的 scrollHeight 才反映换行需求，渲染期读到的几何已被上次 resize
+  // 抹平，比较 scrollHeight 与 clientHeight 永远滞后一拍，长文本会一直被钉在胶囊上）。
+  const [multiline, setMultiline] = useState(() => draft.includes("\n"));
   useLayoutEffect(() => {
-    if (inputRef.current) resizeComposerTextarea(inputRef.current);
-  }, [draft]);
-
-  // R8 #4: 多行草稿时输入条从胶囊切换为圆角卡片，首行不被裁切。
-  const multiline = (() => {
-    // 空草稿一定是单行：placeholder 与窄视口会让 scrollHeight 轻微大于 clientHeight，
-    // 直接比较会在 320px 把输入条误判成多行（实测高度 44 → 51）。
-    if (!draft.trim()) return false;
     const input = inputRef.current;
-    if (!input) return draft.includes("\n");
-    return input.scrollHeight > input.clientHeight + 2 || draft.includes("\n");
-  })();
+    if (!input) return;
+    const metrics = resizeComposerTextarea(input);
+    setMultiline(draft.trim() !== "" && (draft.includes("\n") || metrics.lines >= 2));
+  }, [draft]);
   const [multilineVisual, setMultilineVisual] = useState(false);
   const [inputScrolled, setInputScrolled] = useState(false);
   useLayoutEffect(() => {

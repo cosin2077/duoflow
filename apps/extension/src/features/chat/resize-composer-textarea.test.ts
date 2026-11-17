@@ -69,4 +69,28 @@ describe("resizeComposerTextarea", () => {
     expect(textarea.style.overflowY).toBe("auto");
     textarea.remove();
   });
+
+  it("reports the wrapped line count from an unanimated measurement", () => {
+    const textarea = createTextarea(44);
+    textarea.value = "two wrapped lines";
+    // Hosts such as the Mini HUD opt into `interpolate-size: allow-keywords`, letting the
+    // height transition animate to/from `auto`. A mid-transition read latches the previous
+    // state, so the measurement must run with the transition suspended.
+    textarea.style.transition = "height 120ms ease-out";
+
+    const metrics = resizeComposerTextarea(textarea);
+
+    // 44px content − 8px vertical padding over a 20px line = 2 lines.
+    expect(metrics.lines).toBe(2);
+    expect(textarea.style.transition).toBe("height 120ms ease-out");
+    textarea.remove();
+  });
+
+  it("reports one line for content that fits", () => {
+    const textarea = createTextarea(20);
+    textarea.value = "x";
+
+    expect(resizeComposerTextarea(textarea).lines).toBe(1);
+    textarea.remove();
+  });
 });
