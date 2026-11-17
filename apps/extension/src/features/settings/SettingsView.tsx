@@ -226,6 +226,7 @@ export function SettingsView({
   const onCloseRef = useRef(effectiveClose);
   onCloseRef.current = effectiveClose;
   const [saveState, setSaveState] = useState<SaveState>("idle");
+  const [pendingSaveCount, setPendingSaveCount] = useState(0);
   const [pendingSiteDrafts, setPendingSiteDrafts] = useState({
     provider: false,
     systemPrompt: false,
@@ -256,6 +257,8 @@ export function SettingsView({
       : availablePermissions,
   );
   const saveSequence = useRef(0);
+  const saveFailureEpoch = useRef(0);
+  const latestSuccessFailureEpoch = useRef(0);
   const saving = useRef(false);
   const editing = useRef(false);
   const showAdvancedDirty = useRef(false);
@@ -439,10 +442,12 @@ export function SettingsView({
     const previous = settingsRef.current;
     const scope = settingsSaveScope(previous, optimistic);
     const sequence = ++saveSequence.current;
+    const failureEpochAtStart = saveFailureEpoch.current;
     settingsRef.current = optimistic;
     setSettings(optimistic);
     saving.current = true;
     pendingSaves.current.add(operation);
+    setPendingSaveCount(pendingSaves.current.size);
     setSaveState("saving");
     setError(undefined);
     setClosePreferenceError(undefined);
@@ -450,35 +455,46 @@ export function SettingsView({
     void operation
       .then((saved) => {
         pendingSaves.current.delete(operation);
+        setPendingSaveCount(pendingSaves.current.size);
+        saving.current = pendingSaves.current.size > 0;
         if (closeAfterSave.current && pendingSaves.current.size === 0) {
           closeAfterSave.current = false;
           onCloseRef.current();
         }
-        if (sequence !== saveSequence.current) return;
-        saving.current = false;
-        showAdvancedDirty.current = false;
-        queuedExternalSettings.current = undefined;
-        settingsRef.current = saved;
-        setSettings(saved);
-        if (syncAdvanced) setShowAdvanced(optimistic.agent.showAdvancedSettings);
-        setSaveState("saved");
-        savingClosePreference.current = false;
+        if (sequence === saveSequence.current) {
+          showAdvancedDirty.current = false;
+          queuedExternalSettings.current = undefined;
+          settingsRef.current = saved;
+          setSettings(saved);
+          if (syncAdvanced) setShowAdvanced(optimistic.agent.showAdvancedSettings);
+          latestSuccessFailureEpoch.current = failureEpochAtStart;
+          savingClosePreference.current = false;
+        }
+        if (pendingSaves.current.size > 0) setSaveState("saving");
+        else if (latestSuccessFailureEpoch.current === saveFailureEpoch.current)
+          setSaveState("saved");
+        else setSaveState("error");
       })
       .catch(async (cause: unknown) => {
         pendingSaves.current.delete(operation);
+        setPendingSaveCount(pendingSaves.current.size);
+        saving.current = pendingSaves.current.size > 0;
+        saveFailureEpoch.current += 1;
+        setSaveState("error");
+        const failureMessage = cause instanceof Error ? cause.message : "设置保存失败";
+        setError(failureMessage);
         if (cause instanceof RpcClientError && cause.details?.settingsPersisted === true) {
           const persisted = await settingsSource
             .load()
             .catch(() => queuedExternalSettings.current ?? optimistic);
           if (sequence !== saveSequence.current) return;
-          saving.current = false;
           showAdvancedDirty.current = false;
           savingClosePreference.current = false;
           queuedExternalSettings.current = undefined;
           settingsRef.current = persisted;
           setSettings(persisted);
           if (syncAdvanced) setShowAdvanced(persisted.agent.showAdvancedSettings);
-          setSaveState("saved");
+          setSaveState("error");
           setError(cause.message);
           setToasts((current) =>
             upsertToast(current, {
@@ -495,6 +511,7 @@ export function SettingsView({
           return;
         }
         if (closeAfterSave.current || operation === closePreferenceOperation.current) {
+          setCloseConfirmation(true);
           setClosePreferenceError(
             operation === closePreferenceOperation.current
               ? "关闭提醒偏好保存失败，请重试"
@@ -508,7 +525,6 @@ export function SettingsView({
           setClosePreferenceError("关闭提醒偏好保存失败，请重试");
         closeAfterSave.current = false;
         savingClosePreference.current = false;
-        saving.current = false;
         showAdvancedDirty.current = false;
         const restored = queuedExternalSettings.current ?? previous;
         queuedExternalSettings.current = undefined;
@@ -517,7 +533,7 @@ export function SettingsView({
         if (syncAdvanced) setShowAdvanced(restored.agent.showAdvancedSettings);
         setFormResetRevision((revision) => revision + 1);
         setSaveState("error");
-        setError(cause instanceof Error ? cause.message : "设置保存失败");
+        setError(failureMessage);
         const retrySave = () => {
           if (retryOperation) return retryOperation();
           if (JSON.stringify(previous.providers) !== JSON.stringify(optimistic.providers)) {
@@ -577,12 +593,33 @@ export function SettingsView({
             action: {
               label: "重试",
               onClick: async () => {
-                const saved = await retrySave();
-                settingsRef.current = saved;
-                setSettings(saved);
-                if (syncAdvanced) setShowAdvanced(saved.agent.showAdvancedSettings);
-                setSaveState("saved");
+                const retryFailureEpoch = saveFailureEpoch.current;
+                const retryOperation = retrySave();
+                pendingSaves.current.add(retryOperation);
+                setPendingSaveCount(pendingSaves.current.size);
+                saving.current = true;
+                setSaveState("saving");
                 setError(undefined);
+                try {
+                  const saved = await retryOperation;
+                  pendingSaves.current.delete(retryOperation);
+                  setPendingSaveCount(pendingSaves.current.size);
+                  saving.current = pendingSaves.current.size > 0;
+                  settingsRef.current = saved;
+                  setSettings(saved);
+                  if (syncAdvanced) setShowAdvanced(saved.agent.showAdvancedSettings);
+                  latestSuccessFailureEpoch.current = retryFailureEpoch;
+                  if (pendingSaves.current.size > 0) setSaveState("saving");
+                  else if (saveFailureEpoch.current === retryFailureEpoch) setSaveState("saved");
+                  else setSaveState("error");
+                } catch (retryCause) {
+                  pendingSaves.current.delete(retryOperation);
+                  setPendingSaveCount(pendingSaves.current.size);
+                  saving.current = pendingSaves.current.size > 0;
+                  saveFailureEpoch.current += 1;
+                  setSaveState("error");
+                  setError(retryCause instanceof Error ? retryCause.message : "设置保存失败");
+                }
               },
             },
           }),
@@ -689,22 +726,22 @@ export function SettingsView({
     commitProvider(nextProfile, siteOverride, options);
   const saveStatusFullText = hasInvalidSettings
     ? "配置存在无效字段，请修正后保存"
-    : saveState === "error"
+    : error || saveState === "error"
       ? "部分更改未保存"
       : pendingSiteDrafts.provider || pendingSiteDrafts.systemPrompt
         ? "编辑中，失焦后保存"
-        : saveState === "saving"
+        : saveState === "saving" || pendingSaveCount > 0
           ? "正在保存更改"
           : saveState === "saved"
             ? "所有更改已保存"
             : "更改会自动保存";
   const saveStatusShortText =
-    hasInvalidSettings || saveState === "error"
+    hasInvalidSettings || error !== undefined || saveState === "error"
       ? "保存失败"
       : pendingSiteDrafts.provider || pendingSiteDrafts.systemPrompt
-        ? "编辑中"
-        : saveState === "saving"
-          ? "保存中"
+        ? "正在保存"
+        : saveState === "saving" || pendingSaveCount > 0
+          ? "正在保存"
           : saveState === "saved"
             ? "已保存"
             : "自动保存";
@@ -713,11 +750,13 @@ export function SettingsView({
       className={`wa-save-footer is-${
         hasInvalidSettings
           ? "invalid"
-          : saveState === "error"
+          : error !== undefined || saveState === "error"
             ? "error"
             : pendingSiteDrafts.provider || pendingSiteDrafts.systemPrompt
               ? "pending"
-              : saveState
+              : pendingSaveCount > 0
+                ? "saving"
+                : saveState
       }`}
       role="status"
       aria-live="polite"
@@ -725,10 +764,16 @@ export function SettingsView({
     >
       <span className="wa-save-dot" aria-hidden="true" />
       <span className="wa-save-copy">
-        <span className="wa-save-copy-full">{saveStatusFullText}</span>
-        <span className="wa-save-copy-short" aria-hidden="true" title={saveStatusFullText}>
-          {saveStatusShortText}
-        </span>
+        {surface === "sidepanel" ? (
+          saveStatusShortText
+        ) : (
+          <>
+            <span className="wa-save-copy-full">{saveStatusFullText}</span>
+            <span className="wa-save-copy-short" aria-hidden="true" title={saveStatusFullText}>
+              {saveStatusShortText}
+            </span>
+          </>
+        )}
       </span>
     </div>
   );
@@ -1002,10 +1047,11 @@ export function SettingsView({
             onArchiveChange={(archive) => saveServices({ archive })}
             onRestore={(restored) => {
               saveSequence.current += 1;
+              latestSuccessFailureEpoch.current = saveFailureEpoch.current;
               settingsRef.current = restored;
               setSettings(restored);
               setFormResetRevision((revision) => revision + 1);
-              setSaveState("saved");
+              setSaveState(pendingSaves.current.size > 0 ? "saving" : "saved");
               setError(undefined);
             }}
           />
@@ -1017,10 +1063,11 @@ export function SettingsView({
             onRestore={async () => {
               const restored = await settingsSource.load();
               saveSequence.current += 1;
+              latestSuccessFailureEpoch.current = saveFailureEpoch.current;
               settingsRef.current = restored;
               setSettings(restored);
               setFormResetRevision((revision) => revision + 1);
-              setSaveState("saved");
+              setSaveState(pendingSaves.current.size > 0 ? "saving" : "saved");
               setError(undefined);
             }}
           />
@@ -1191,6 +1238,7 @@ export function SettingsView({
                 save({ ...settingsRef.current, agent }, settingsSource.saveAgent(agent), true);
               }}
               onOpenFullSettings={onOpenFullSettings}
+              onBackToWorkbench={effectiveClose}
               onError={(text) =>
                 setToasts((current) =>
                   upsertToast(current, {

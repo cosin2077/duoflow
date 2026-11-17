@@ -3,7 +3,12 @@ import "@testing-library/jest-dom/vitest";
 
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { domainError, type SettingsSnapshot, SettingsSnapshotSchema } from "@web-assist/contracts";
+import {
+  domainError,
+  ProviderProfileSchema,
+  type SettingsSnapshot,
+  SettingsSnapshotSchema,
+} from "@web-assist/contracts";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { OptionsApp as OptionsAppComponent } from "../../app/OptionsApp";
 import { RpcClientError } from "../../platform/messaging/client";
@@ -192,6 +197,160 @@ function serverSourceWithDiagnostics(restored: SettingsSnapshot): ServerSource {
 }
 
 describe("SettingsView", () => {
+  it("keeps the production Options model basics visible and gates advanced fields", async () => {
+    const initial = snapshot();
+    initial.providers = {
+      ...initial.providers,
+      activeProfileId: "primary",
+      profiles: [
+        ProviderProfileSchema.parse({
+          id: "primary",
+          name: "主模型",
+          kind: "openai-compatible",
+          baseUrl: "https://provider.example/v1",
+          model: "main-model",
+          contextWindow: 123_456,
+          maxOutputTokens: 8192,
+          translationModel: "translation-model",
+          visionModel: "vision-model",
+        }),
+      ],
+    };
+    initial.services.search = { ...initial.services.search, provider: "anysearch", apiKey: "" };
+    const user = userEvent.setup();
+    render(
+      <SettingsView
+        desktopOptionsLayout
+        initialCategory="model"
+        settingsSource={sourceFor(initial)}
+      />,
+    );
+
+    expect(await screen.findByLabelText("API Base")).toBeVisible();
+    expect(screen.getByLabelText("API Key")).toBeVisible();
+    expect(screen.getByLabelText("主模型")).toBeVisible();
+    expect(screen.getByRole("group", { name: "联网搜索" })).toBeVisible();
+    expect(screen.getByLabelText("搜索 API Key")).toBeVisible();
+    expect(screen.getByRole("button", { name: "测试搜索" })).toBeVisible();
+    for (const label of [
+      "Context 窗口",
+      "单轮输出上限",
+      "压缩超时（秒）",
+      "最大会话数",
+      "翻译模型（可选）",
+      "视觉模型（可选）",
+      "Auto Steering 判断模型（可选）",
+      "Auto Steering 连续上限",
+      "Auto Steering 自定义提示词",
+      "LLM 自定义 Headers",
+    ]) {
+      expect(screen.getByLabelText(label)).not.toBeVisible();
+    }
+    expect(screen.getByText("Chrome Provider 高级设置")).not.toBeVisible();
+
+    await user.click(screen.getByRole("checkbox", { name: "显示高级选项" }));
+    expect(await screen.findByLabelText("Context 窗口")).toBeVisible();
+    expect(screen.getByLabelText("单轮输出上限")).toBeVisible();
+    expect(screen.getByLabelText("LLM 自定义 Headers")).toBeVisible();
+    expect(screen.getByText("Chrome Provider 高级设置")).toBeVisible();
+  });
+
+  it("preserves advanced provider values when saving visible basic fields", async () => {
+    const initial = snapshot();
+    initial.providers = {
+      ...initial.providers,
+      activeProfileId: "primary",
+      profiles: [
+        ProviderProfileSchema.parse({
+          id: "primary",
+          name: "主模型",
+          kind: "openai-compatible",
+          baseUrl: "https://provider.example/v1",
+          model: "original-model",
+          contextWindow: 123_456,
+          maxOutputTokens: 8192,
+          translationModel: "translation-model",
+          visionModel: "vision-model",
+        }),
+      ],
+    };
+    const source = sourceFor(initial);
+    vi.mocked(source.loadContext).mockResolvedValue({});
+    const user = userEvent.setup();
+    render(<SettingsView desktopOptionsLayout initialCategory="model" settingsSource={source} />);
+    const model = await screen.findByLabelText("主模型");
+    expect(screen.getByLabelText("Context 窗口")).not.toBeVisible();
+    await user.clear(model);
+    await user.type(model, "updated-model");
+    await waitFor(() =>
+      expect(source.saveProvider).toHaveBeenCalledWith(
+        expect.objectContaining({
+          model: "updated-model",
+          contextWindow: 123_456,
+          maxOutputTokens: 8192,
+          translationModel: "translation-model",
+          visionModel: "vision-model",
+        }),
+        undefined,
+      ),
+    );
+  });
+
+  it("does not report saved while another save is pending or after it fails", async () => {
+    const source = sourceFor(snapshot());
+    const olderSave = Promise.withResolvers<SettingsSnapshot>();
+    const newerSave = Promise.withResolvers<SettingsSnapshot>();
+    vi.mocked(source.saveAgent)
+      .mockImplementationOnce(() => olderSave.promise)
+      .mockImplementationOnce(() => newerSave.promise);
+    const user = userEvent.setup();
+    const { container } = render(<OptionsApp settingsSource={source} />);
+    const advanced = await screen.findByRole("checkbox", { name: "显示高级选项" });
+    await user.click(advanced);
+    await waitFor(() => expect(source.saveAgent).toHaveBeenCalledTimes(1));
+    await user.click(advanced);
+    await waitFor(() => expect(source.saveAgent).toHaveBeenCalledTimes(2));
+    const status = container.querySelector<HTMLElement>(".wa-save-footer");
+    if (!status) throw new Error("Options save status is missing");
+
+    await act(async () => newerSave.resolve(snapshot()));
+    expect(status).toHaveTextContent("正在保存更改");
+    await act(async () => olderSave.reject(new Error("older write failed")));
+    await waitFor(() => expect(status).toHaveTextContent("保存失败"));
+    expect(status).not.toHaveTextContent("所有更改已保存");
+
+    await user.click(advanced);
+    await waitFor(() => expect(status).toHaveTextContent("所有更改已保存"));
+  });
+
+  it("renders one short Side Panel save label and treats persisted cleanup errors as failures", async () => {
+    const source = sourceFor(snapshot());
+    const pending = Promise.withResolvers<SettingsSnapshot>();
+    vi.mocked(source.saveAgent).mockImplementationOnce(() => pending.promise);
+    const user = userEvent.setup();
+    const { container } = render(<SettingsView surface="sidepanel" settingsSource={source} />);
+    const status = container.querySelector<HTMLElement>(".wa-save-footer");
+    if (!status) throw new Error("Side Panel save status is missing");
+    expect(status).toHaveTextContent(/^自动保存$/u);
+    expect(status.querySelector(".wa-save-copy-full")).toBeNull();
+
+    await user.click(await screen.findByRole("switch", { name: "显示高级选项" }));
+    await waitFor(() => expect(status).toHaveTextContent(/^正在保存$/u));
+    await act(async () =>
+      pending.reject(
+        new RpcClientError(
+          domainError("INTERNAL", "配置已保存，但会话清理未完成", false, {
+            settingsPersisted: true,
+          }),
+        ),
+      ),
+    );
+    await waitFor(() => expect(status).toHaveTextContent(/^保存失败$/u));
+    expect(status).not.toHaveTextContent(/已保存/u);
+    expect(status.querySelector(".wa-save-copy-full")).toBeNull();
+    expect(screen.getAllByText("配置已保存，但会话清理未完成").length).toBeGreaterThan(0);
+  });
+
   it("switches side-panel categories with arrow keys and reserves Escape for close confirmation", async () => {
     const user = userEvent.setup();
     const source = sourceFor(snapshot());
@@ -211,6 +370,8 @@ describe("SettingsView", () => {
     // Without search, Escape stays reserved for the editor blur / close confirmation flow.
     await user.keyboard("{Escape}");
     expect(onClose).not.toHaveBeenCalled();
+    await user.click(screen.getByRole("button", { name: "返回工作台" }));
+    expect(onClose).toHaveBeenCalledOnce();
   });
 
   it("does not silently clamp and autosave an out-of-range provider number", async () => {
@@ -586,9 +747,9 @@ describe("SettingsView", () => {
     if (!status) throw new Error("Sidepanel save status is missing");
     expect(status).not.toHaveAttribute("hidden");
     await user.click(advanced);
-    expect(status).toHaveTextContent("正在保存更改");
+    expect(status).toHaveTextContent("正在保存");
     await act(async () => pending.reject(new Error("storage unavailable")));
-    await waitFor(() => expect(status).toHaveTextContent("部分更改未保存"));
+    await waitFor(() => expect(status).toHaveTextContent("保存失败"));
     expect(advanced).not.toBeChecked();
     expect(screen.getByText("storage unavailable")).toBeVisible();
     await user.click(screen.getByRole("button", { name: "重试" }));
@@ -2060,7 +2221,7 @@ describe("SettingsView", () => {
     const status = document.querySelector<HTMLElement>(".wa-save-footer");
     expect(status).not.toBeNull();
     await waitFor(() =>
-      expect(status?.querySelector(".wa-save-copy-short")).toHaveTextContent("保存中"),
+      expect(status?.querySelector(".wa-save-copy-short")).toHaveTextContent("正在保存"),
     );
     expect(status?.querySelector(".wa-save-copy-short")).toHaveAttribute("aria-hidden", "true");
     expect(status?.querySelector(".wa-save-copy-full")).toHaveTextContent("正在保存更改");
@@ -2372,7 +2533,10 @@ it("waits for an older pending save before closing and preserves its failure des
   expect(close).not.toHaveBeenCalled();
   await act(async () => rejectFirst(new Error("earlier save failed")));
   expect(close).not.toHaveBeenCalled();
-  expect(await screen.findByText("部分配置未保存，请返回设置核对后重试")).toBeVisible();
+  const saveStatus = document.querySelector<HTMLElement>(".wa-save-footer");
+  expect(saveStatus).toHaveTextContent("部分更改未保存");
+  expect(saveStatus).not.toHaveTextContent("所有更改已保存");
+  expect(screen.getByText("earlier save failed")).toBeVisible();
   expect(screen.queryByRole("button", { name: "重试保存并关闭" })).toBeNull();
 });
 
