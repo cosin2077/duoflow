@@ -1,65 +1,9 @@
 /* Native side panel settings. Shared field behavior stays in SettingsDesign;
    this stylesheet owns the complete side panel layout, including narrow widths. */
 .wa-settings-sidepanel {
-  --wa-surface: #fff;
-  --wa-settings-bg: #fff;
-  --wa-settings-surface: #fff;
-  --wa-settings-surface-soft: #f7f7f8;
-  --wa-settings-text: #18181b;
-  --wa-settings-muted: #52525b;
-  --wa-settings-label: #18181b;
-  --wa-settings-line: #ececef;
-  --wa-settings-code: #52525b;
-  --wa-settings-accent: #4f46e5;
-  --wa-settings-accent-soft: #eef0ff;
-  --wa-settings-placeholder: #8e8e96;
   --wa-settings-control-height: 36px;
   --wa-settings-body-size: var(--wa-font-sm);
   --wa-settings-caption-size: var(--wa-font-xs);
-  --wa-settings-success: #168046;
-  --wa-settings-success-soft: #eaf7ef;
-  --wa-success-ink: #1f7a49;
-  --wa-paper: #fff;
-  --wa-paper-raised: #fff;
-  --wa-paper-muted: #f7f7f8;
-  --wa-fill: #f0f0f2;
-  --wa-ink: #18181b;
-  --wa-ink-soft: #52525b;
-  --wa-ink-faint: #767680;
-  --wa-line: #ececef;
-  --wa-accent: #4f46e5;
-  --wa-accent-soft: #eef0ff;
-  --wa-success: #168046;
-}
-@media (prefers-color-scheme: dark) {
-  .wa-settings-sidepanel {
-    --wa-surface: #161618;
-    --wa-settings-bg: #161618;
-    --wa-settings-surface: #161618;
-    --wa-settings-surface-soft: #1f1f22;
-    --wa-settings-text: #f4f4f5;
-    --wa-settings-muted: #b4b4bb;
-    --wa-settings-label: #f4f4f5;
-    --wa-settings-line: #303036;
-    --wa-settings-code: #b4b4bb;
-    --wa-settings-accent: #a39eff;
-    --wa-settings-accent-soft: #29264b;
-    --wa-settings-placeholder: #9b9ba5;
-    --wa-settings-success: #55ca82;
-    --wa-settings-success-soft: #173523;
-    --wa-success-ink: #55ca82;
-    --wa-paper: #161618;
-    --wa-paper-raised: #161618;
-    --wa-paper-muted: #1f1f22;
-    --wa-fill: #29292d;
-    --wa-ink: #f4f4f5;
-    --wa-ink-soft: #b4b4bb;
-    --wa-ink-faint: #9b9ba5;
-    --wa-line: #303036;
-    --wa-accent: #a39eff;
-    --wa-accent-soft: #29264b;
-    --wa-success: #55ca82;
-  }
 }
 .wa-settings-view.wa-settings-sidepanel {
   background: var(--wa-settings-bg);
@@ -164,8 +108,8 @@
   background: var(--wa-fill);
 }
 .wa-settings-view.wa-settings-sidepanel .wa-set-tabs button[aria-current="page"] {
-  background: var(--wa-ink);
-  color: var(--wa-settings-surface);
+  background: var(--wa-settings-accent-soft);
+  color: var(--wa-settings-accent-ink);
   font-weight: 600;
 }
 .wa-settings-sidepanel .wa-set-tabs button[aria-current="page"]::after {

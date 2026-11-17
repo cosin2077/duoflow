@@ -1,0 +1,141 @@
+import { expect, test } from "./fixtures/extension";
+import { isolateSidepanelEditorPort } from "./fixtures/sidepanel-editor";
+
+const themeTokens = ["--wa-paper", "--wa-ink", "--wa-accent", "--wa-line", "--wa-font-body"];
+
+test("page, side panel and settings share one visual language", async ({
+  extension,
+  providerServer,
+}, testInfo) => {
+  await extension.configureProvider(providerServer.primaryUrl);
+  const page = extension.page;
+  await page.goto(`${providerServer.primaryUrl}/basic`);
+  await page.setViewportSize({ width: 400, height: 820 });
+  await page.getByRole("button", { name: "打开 Web Assist" }).click();
+  await isolateSidepanelEditorPort(page);
+  const sidepanel = await extension.openExtensionPage("sidepanel.html");
+  await sidepanel.setViewportSize({ width: 400, height: 820 });
+  const options = await extension.openExtensionPage("options.html");
+  await options.setViewportSize({ width: 400, height: 820 });
+
+  for (const theme of ["light", "dark"] as const) {
+    for (const surface of [page, sidepanel, options])
+      await surface.emulateMedia({ colorScheme: theme });
+    const pageTokens = await page
+      .locator(".wa-page-root")
+      .evaluate(
+        (element, names) =>
+          names.map((name) => getComputedStyle(element).getPropertyValue(name).trim()),
+        themeTokens,
+      );
+    const sidepanelTokens = await sidepanel
+      .locator(".wa-extension-shell.is-chat")
+      .evaluate(
+        (element, names) =>
+          names.map((name) => getComputedStyle(element).getPropertyValue(name).trim()),
+        themeTokens,
+      );
+    expect(sidepanelTokens, `${theme} side panel theme`).toEqual(pageTokens);
+    expect(
+      await page
+        .locator(".wa-page-panel .wa-chat-shell")
+        .evaluate((shell) => getComputedStyle(shell).getPropertyValue("--wa-accent").trim()),
+      `${theme} chat accent`,
+    ).toBe(
+      await sidepanel
+        .locator(".wa-chat-shell.is-sidepanel")
+        .evaluate((shell) => getComputedStyle(shell).getPropertyValue("--wa-accent").trim()),
+    );
+    await expect(sidepanel.locator(".wa-chat-header .wa-chat-mark img")).toBeVisible();
+    const starter = sidepanel.locator(".wa-r9-template-list > button").first();
+    await expect(starter).toHaveCSS("border-top-width", "1px");
+    await expect(starter.locator("svg")).toHaveCSS("width", "30px");
+    await page.screenshot({ path: testInfo.outputPath(`page-${theme}-400.png`) });
+    await sidepanel.screenshot({ path: testInfo.outputPath(`sidepanel-${theme}-400.png`) });
+    await options.screenshot({ path: testInfo.outputPath(`options-${theme}-400.png`) });
+  }
+
+  await sidepanel.emulateMedia({ colorScheme: "light" });
+  await sidepanel.setViewportSize({ width: 320, height: 600 });
+  const narrowLayout = await sidepanel.locator(".wa-chat-shell.is-sidepanel").evaluate((shell) => {
+    const width = shell.getBoundingClientRect().width;
+    const header = shell.querySelector(".wa-chat-header") as HTMLElement;
+    const composer = shell.querySelector(".wa-composer-card") as HTMLElement;
+    return {
+      shellOverflow: shell.scrollWidth - shell.clientWidth,
+      headerOverflow: header.scrollWidth - header.clientWidth,
+      composerRight: composer.getBoundingClientRect().right,
+      width,
+    };
+  });
+  expect(narrowLayout.shellOverflow).toBeLessThanOrEqual(1);
+  expect(narrowLayout.headerOverflow).toBeLessThanOrEqual(1);
+  expect(narrowLayout.composerRight).toBeLessThanOrEqual(narrowLayout.width);
+  await expect(sidepanel.locator(".wa-chat-header .wa-chat-mark")).toBeHidden();
+  await sidepanel.screenshot({ path: testInfo.outputPath("sidepanel-light-320.png") });
+  await sidepanel.setViewportSize({ width: 400, height: 820 });
+
+  await sidepanel.getByRole("button", { name: "更多对话操作" }).click();
+  await sidepanel.getByRole("menuitem", { name: "设置" }).click();
+  const sideSettings = sidepanel.locator(".wa-settings-sidepanel");
+  const optionSettings = options.locator(".wa-settings-options");
+  await expect(sideSettings).toBeVisible();
+  const selectedSideCategory = sidepanel.locator(
+    '.wa-settings-sidepanel .wa-set-tabs button[aria-current="page"]',
+  );
+  const selectedOptionCategory = options.locator(
+    '.wa-settings-options .wa-settings-category-nav button[aria-current="true"]',
+  );
+  for (const theme of ["light", "dark"] as const) {
+    await sidepanel.emulateMedia({ colorScheme: theme });
+    await options.emulateMedia({ colorScheme: theme });
+    const names = [
+      "--wa-settings-surface",
+      "--wa-settings-text",
+      "--wa-settings-accent",
+      "--wa-settings-line",
+    ];
+    const read = (element: Element, tokens: string[]) =>
+      tokens.map((name) => getComputedStyle(element).getPropertyValue(name).trim());
+    expect(await sideSettings.evaluate(read, names), `${theme} side panel settings theme`).toEqual(
+      await optionSettings.evaluate(read, names),
+    );
+    await selectedOptionCategory.evaluate(async (button) => {
+      await Promise.all(
+        button.getAnimations().map((animation) => animation.finished.catch(() => {})),
+      );
+    });
+    expect(
+      await selectedSideCategory.evaluate((button) => getComputedStyle(button).backgroundColor),
+    ).toBe(
+      await selectedOptionCategory.evaluate((button) => getComputedStyle(button).backgroundColor),
+    );
+    expect(await selectedSideCategory.evaluate((button) => getComputedStyle(button).color)).toBe(
+      await selectedOptionCategory.evaluate((button) => getComputedStyle(button).color),
+    );
+    const selectedContrast = await selectedSideCategory.evaluate((button) => {
+      const luminance = (value: string) => {
+        const channels = (
+          value
+            .match(/[\d.]+/gu)
+            ?.slice(0, 3)
+            .map(Number) ?? []
+        ).map((number) => {
+          const normalized = number / 255;
+          return normalized <= 0.04045 ? normalized / 12.92 : ((normalized + 0.055) / 1.055) ** 2.4;
+        });
+        return (
+          (channels[0] ?? 0) * 0.2126 + (channels[1] ?? 0) * 0.7152 + (channels[2] ?? 0) * 0.0722
+        );
+      };
+      const style = getComputedStyle(button);
+      const foreground = luminance(style.color);
+      const background = luminance(style.backgroundColor);
+      return (Math.max(foreground, background) + 0.05) / (Math.min(foreground, background) + 0.05);
+    });
+    expect(selectedContrast).toBeGreaterThanOrEqual(4.5);
+    await sidepanel.screenshot({
+      path: testInfo.outputPath(`sidepanel-settings-${theme}-400.png`),
+    });
+  }
+});

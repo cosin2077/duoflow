@@ -2467,7 +2467,7 @@
     color 140ms ease;
 }
 .wa-settings-options .wa-settings-category-nav button[aria-current="true"] {
-  color: var(--wa-settings-accent);
+  color: var(--wa-settings-accent-ink);
   background: var(--wa-settings-accent-soft);
   font-weight: 650;
 }
@@ -2607,9 +2607,5 @@
   .wa-settings-options .wa-extension-master-card,
   .wa-settings-options .wa-status-section .wa-status-grid > button {
     box-shadow: none;
-  }
-  .wa-settings-options .wa-settings-category-nav button[aria-current="true"] {
-    color: #c5bfff;
-    background: #30304c;
   }
 }

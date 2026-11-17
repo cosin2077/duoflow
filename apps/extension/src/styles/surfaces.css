@@ -629,6 +629,7 @@ input:focus-visible,
   --wa-settings-line: #e2e4ee;
   --wa-settings-code: #62677b;
   --wa-settings-accent: #5747ee;
+  --wa-settings-accent-ink: var(--wa-settings-accent);
   --wa-settings-accent-soft: #eeecff;
   --wa-settings-success: #23814c;
   --wa-settings-success-soft: #eaf8ef;
@@ -3634,6 +3635,7 @@ input:focus-visible,
     --wa-settings-line: #393d4f;
     --wa-settings-code: #b5b9ca;
     --wa-settings-accent: #9187ff;
+    --wa-settings-accent-ink: #b1a5ff;
     --wa-settings-accent-soft: #302c55;
     --wa-settings-success: #65d696;
     --wa-settings-success-soft: #203c30;
@@ -4930,6 +4932,7 @@ input:focus-visible,
 .wa-chat-shell.is-sidepanel {
   border: 0;
   border-radius: 0;
+  background: var(--wa-paper-muted);
   box-shadow: none;
 }
 .wa-chat-shell.is-sidepanel .wa-chat-header[hidden] {
@@ -5027,8 +5030,8 @@ body,
 /* Approved sidepanel settings design. Dimensions are independent of options density. */
 .wa-settings-sidepanel {
   --wa-paper-muted: var(--wa-settings-bg);
-  --wa-settings-surface: var(--wa-surface);
-  --wa-settings-line: var(--wa-line-subtle);
+  --wa-surface: var(--wa-settings-surface);
+  --wa-line-subtle: var(--wa-settings-line);
   --wa-success-ink: var(--wa-settings-success);
   color: var(--wa-ink);
   font: 400 var(--wa-font-md) / 20px var(--wa-font-body);
@@ -6311,28 +6314,13 @@ body,
   font-size: var(--wa-font-xs);
 }
 
-/* R9 side panel: a restrained, single-row shell. Variables extend the existing --wa-* system. */
+/* The narrow shell keeps its own type hierarchy and inherits the shared palette and spacing. */
 .wa-r9-tool-label,
 .wa-r9-permission-label {
   display: none;
 }
 .wa-extension-shell.is-chat {
-  --wa-accent: #4f46e5;
-  --wa-accent-strong: #4338ca;
-  --wa-accent-soft: #eef0ff;
-  --wa-radius-xs: 6px;
-  --wa-radius-sm: 6px;
-  --wa-radius-md: 10px;
-  --wa-radius-lg: 16px;
   --wa-font-lg: 20px;
-  --wa-font-md: 14px;
-  --wa-font-sm: 13px;
-  --wa-font-xs: 12px;
-  --wa-xs: 4px;
-  --wa-sm: 8px;
-  --wa-md: 12px;
-  --wa-lg: 16px;
-  --wa-xl: 24px;
   background: var(--wa-paper);
 }
 .wa-extension-shell > .wa-extension-nav {
@@ -6680,10 +6668,7 @@ body,
   gap: var(--wa-xs);
   padding: 0 var(--wa-sm);
 }
-.wa-extension-shell.is-chat
-  .wa-composer-card
-  .wa-permission-control
-  .wa-more-button {
+.wa-extension-shell.is-chat .wa-composer-card .wa-permission-control .wa-more-button {
   width: auto !important;
   min-width: 0 !important;
   max-width: none !important;
@@ -6711,22 +6696,6 @@ body,
 .wa-r9-sub-header + .wa-side-panel {
   min-height: 0;
   flex: 1;
-}
-@media (prefers-color-scheme: dark) {
-  .wa-extension-shell.is-chat {
-    --wa-paper: #161618;
-    --wa-paper-raised: #161618;
-    --wa-paper-muted: #1f1f22;
-    --wa-fill: #29292d;
-    --wa-fill-strong: #2c2c30;
-    --wa-ink: #f4f4f5;
-    --wa-ink-soft: #b4b4bb;
-    --wa-ink-faint: #7c7c85;
-    --wa-line: #2c2c30;
-    --wa-accent: #8b85ff;
-    --wa-accent-strong: #a8a2ff;
-    --wa-accent-soft: #26244a;
-  }
 }
 @media (max-width: 370px) {
   .wa-chat-shell.is-sidepanel h1 {

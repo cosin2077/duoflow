@@ -1034,11 +1034,9 @@ export function ChatShell({
         }
       >
         <div className="wa-chat-identity">
-          {!sidepanel ? (
-            <span className="wa-chat-mark" aria-hidden="true">
-              <img src={webAssistLogoUrl()} alt="" draggable={false} width={24} height={24} />
-            </span>
-          ) : null}
+          <span className="wa-chat-mark" aria-hidden="true">
+            <img src={webAssistLogoUrl()} alt="" draggable={false} width={24} height={24} />
+          </span>
           <h1 title={displayTitle}>
             {sidepanel ? (
               <button
