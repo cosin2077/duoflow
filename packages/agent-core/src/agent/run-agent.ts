@@ -698,7 +698,17 @@ export async function runAgent(options: RunAgentOptions): Promise<RunAgentResult
     }
     for (const steer of options.steering?.drain() ?? []) {
       const message = CanonicalMessageSchema.parse({
-        ...createMessage(conversationId, "user", steer.message),
+        ...createMessage(
+          conversationId,
+          "user",
+          steer.message,
+          [],
+          undefined,
+          steer.artifactIds,
+          undefined,
+          undefined,
+          steer.artifactIds,
+        ),
         promptEnvelope: steer.promptEnvelope,
       });
       transcript.push(message);

@@ -143,6 +143,31 @@ describe("RunQueueRepository", () => {
     });
   });
 
+  it("persists the attachments of a queued instruction", async () => {
+    const { queue } = harness();
+    const conversationId = ConversationIdSchema.parse(createId("conversation"));
+    const artifactId = createId("artifact");
+
+    const instruction = await queue.enqueue(conversationId, "结合截图检查", undefined, [artifactId]);
+
+    expect(instruction).toMatchObject({ artifactIds: [artifactId] });
+    await expect(queue.list(conversationId)).resolves.toMatchObject([
+      { content: "结合截图检查", artifactIds: [artifactId] },
+    ]);
+  });
+
+  it("keeps queued attachments when only the text is edited", async () => {
+    const { queue } = harness();
+    const conversationId = ConversationIdSchema.parse(createId("conversation"));
+    const artifactId = createId("artifact");
+    const instruction = await queue.enqueue(conversationId, "结合截图检查", undefined, [artifactId]);
+
+    await expect(queue.update(instruction.id, "改为检查日志")).resolves.toMatchObject({
+      content: "改为检查日志",
+      artifactIds: [artifactId],
+    });
+  });
+
   it("takes one instruction atomically and compacts the remaining positions", async () => {
     const { queue } = harness();
     const conversationId = ConversationIdSchema.parse(createId("conversation"));

@@ -4043,6 +4043,53 @@ describe("AgentWorkflow", () => {
     });
   });
 
+  it("keeps the attachments of a steered message on the injected user turn", async () => {
+    const database = createDatabase();
+    const supervisor = await AgentSupervisor.open(database);
+    const agentRequests: Array<Parameters<ModelProvider["stream"]>[0]> = [];
+    const firstRound = Promise.withResolvers<void>();
+    const releaseFirst = Promise.withResolvers<void>();
+    const artifactIds = [createId("artifact")];
+    const workflow = new AgentWorkflow({
+      database,
+      supervisor,
+      loadProviderProfile: async () => profile,
+      createProvider: (selected) => ({
+        profile: selected,
+        async *stream(request, signal) {
+          agentRequests.push(request);
+          if (agentRequests.length === 1) {
+            firstRound.resolve();
+            await releaseFirst.promise;
+            if (signal.aborted) throw signal.reason;
+          }
+          yield { type: "text" as const, delta: `Agent 回答 ${agentRequests.length}` };
+          yield { type: "finish" as const, reason: "stop" };
+        },
+      }),
+      tools: [],
+      dispatchTool: vi.fn(),
+    });
+
+    const started = await workflow.start({ prompt: "检查页面", target: target() });
+    await firstRound.promise;
+    workflow.steer(started.run.id, "结合截图检查", artifactIds);
+    releaseFirst.resolve();
+    await workflow.waitForIdle(started.run.id);
+
+    expect(agentRequests).toHaveLength(2);
+    await expect(workflow.getSnapshot(started.run.id)).resolves.toMatchObject({
+      messages: expect.arrayContaining([
+        expect.objectContaining({
+          role: "user",
+          artifactIds,
+          modelArtifactIds: artifactIds,
+          promptEnvelope: expect.objectContaining({ source: "user-steer" }),
+        }),
+      ]),
+    });
+  });
+
   it("discards a stale Auto Steering judge result when the conversation changes", async () => {
     const database = createDatabase();
     const supervisor = await AgentSupervisor.open(database);

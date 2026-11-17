@@ -626,7 +626,7 @@ describe("SidePanelChat", () => {
     const confirm = await screen.findByRole("button", { name: /在.*Example 页面.*上执行/u });
     expect(steer).not.toHaveBeenCalled();
     await user.click(confirm);
-    await waitFor(() => expect(steer).toHaveBeenCalledWith(running.run.id, "调整方向"));
+    await waitFor(() => expect(steer).toHaveBeenCalledWith(running.run.id, "调整方向", []));
     await waitFor(() => expect(input).toHaveValue(""));
     await waitFor(() => expect(screen.getAllByText("已插话，下一步生效")).toHaveLength(1));
   });

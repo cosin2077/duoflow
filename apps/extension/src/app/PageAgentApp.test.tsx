@@ -3013,7 +3013,12 @@ describe("PageAgentApp agent workflow", () => {
     await user.click(screen.getByRole("button", { name: "发送 Inline 问题" }));
 
     await waitFor(() =>
-      expect(agents.enqueue).toHaveBeenCalledWith(started.run.id, "补充核对链接来源"),
+      expect(agents.enqueue).toHaveBeenCalledWith(
+        started.run.id,
+        "补充核对链接来源",
+        undefined,
+        [],
+      ),
     );
     expect(screen.getByRole("region", { name: "排队中的指令" })).toHaveTextContent(
       "补充核对链接来源",
@@ -3021,11 +3026,20 @@ describe("PageAgentApp agent workflow", () => {
     expect(agents.start).toHaveBeenCalledTimes(1);
   });
 
-  it("keeps an Inline message and attachment while its Agent run is active", async () => {
+  it("queues an Inline message together with its attachment while the run is active", async () => {
     const started = session("running", ["正在核对选区"]);
+    const enqueue = vi.fn(async (_runId: string, content: string) => ({
+      id: createId("queue"),
+      conversationId: started.conversation.id,
+      content,
+      artifactIds: [] as never[],
+      position: 0,
+      createdAt: 1,
+      updatedAt: 1,
+    }));
     const agents = agentSource({
       start: vi.fn(async () => started),
-      enqueue: vi.fn(),
+      enqueue,
     });
     const user = userEvent.setup();
     render(<PageAgentApp agentSource={agents} researchSource={researchSource()} />);
@@ -3045,10 +3059,14 @@ describe("PageAgentApp agent workflow", () => {
     await user.type(composer, "结合图片继续核对");
     await user.click(screen.getByRole("button", { name: "发送 Inline 问题" }));
 
-    expect(agents.enqueue).not.toHaveBeenCalled();
-    expect(screen.getByRole("alert")).toHaveTextContent("带附件的消息请等待当前运行结束");
-    expect(composer).toHaveValue("结合图片继续核对");
-    expect(screen.getByText("inline-evidence.png")).toBeInTheDocument();
+    await waitFor(() => expect(enqueue).toHaveBeenCalledOnce());
+    expect(enqueue).toHaveBeenCalledWith(
+      started.run.id,
+      "结合图片继续核对",
+      undefined,
+      expect.arrayContaining([expect.stringMatching(/^artifact_/)]),
+    );
+    expect(screen.queryByText("带附件的消息请等待当前运行结束")).not.toBeInTheDocument();
   });
 
   it("adds pasted images to the Inline attachment tray and lets the user remove them", async () => {

@@ -37,6 +37,7 @@ import {
   type AgentSessionSnapshot,
   type AgentStopRequest,
   AgentStopRequestSchema,
+  type ArtifactId,
   ArtifactIdSchema,
   type AutoSteeringContinueReason,
   type CanonicalMessage,
@@ -3232,12 +3233,13 @@ export class AgentWorkflow {
     runId: AgentRun["id"],
     content: string,
     researchMode?: boolean,
+    artifactIds: readonly ArtifactId[] = [],
   ): Promise<QueuedInstruction> {
     const snapshot = await this.requireSnapshot(runId);
     if (!this.active.has(runId)) {
       throw domainError("INVALID_CONFIGURATION", "Instructions can only queue for an active run");
     }
-    return this.queue.enqueue(snapshot.conversation.id, content, researchMode);
+    return this.queue.enqueue(snapshot.conversation.id, content, researchMode, artifactIds);
   }
 
   async enqueueRuntimeInstruction(
@@ -3679,11 +3681,15 @@ export class AgentWorkflow {
     }
   }
 
-  steer(runId: AgentRun["id"], message: string): void {
+  steer(runId: AgentRun["id"], message: string, artifactIds: readonly ArtifactId[] = []): void {
     const active = this.active.get(runId);
     if (!active) throw domainError("NOT_FOUND", "The run is not active");
-    this.recordTrajectory(runId, "user.steer_received", { text: message, queued: false });
-    active.steering.push(message);
+    this.recordTrajectory(runId, "user.steer_received", {
+      text: message,
+      queued: false,
+      ...(artifactIds.length === 0 ? {} : { artifactCount: artifactIds.length }),
+    });
+    active.steering.push(message, undefined, artifactIds);
     active.autoSteeringJudge?.abort(
       new DOMException("User steering interrupted Auto Steering", "AbortError"),
     );
