@@ -79,7 +79,7 @@ test("side panel uses a consistent unconfigured status and settings surface", as
   await expectNoDuplicateInstantTooltips(sidepanel);
   await expect(status).toContainText("未连接模型");
   await expect(status).not.toContainText("就绪");
-  await expect(status.locator("i")).toHaveCSS("background-color", "rgb(217, 119, 6)");
+  await expect(status.locator("i")).toHaveCSS("background-color", "rgb(138, 90, 16)");
   await capture(sidepanel, "sidepanel-empty-400.png");
 
   await sidepanel.emulateMedia({ colorScheme: "dark" });

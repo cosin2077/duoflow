@@ -64,7 +64,7 @@ test("centers the complete Options layout on wide displays", async ({ extension 
         .getByRole("button", { name: "模型" })
         .evaluate((element) => getComputedStyle(element).backgroundColor),
     )
-    .toBe("rgb(48, 48, 76)");
+    .toBe("rgb(48, 44, 85)");
   await page.screenshot({ path: testInfo.outputPath("options-model-dark-1920.png") });
 });
 
