@@ -193,23 +193,41 @@ export function PermissionsView({
               <SettingsField
                 label="工具执行模式"
                 id="wa-permissionsview-1"
-                optionsTag="div"
-                optionsClassName="wa-field wa-capability-mode"
                 help={<>按需确认只在提交、持久化写入和执行代码前确认；子代理与翻译始终只读。</>}
               >
-                <SettingsSelect
-                  id="wa-permissionsview-1"
-                  ariaLabel="工具执行模式"
-                  value={agent.executionMode}
-                  options={[
-                    { value: "guarded", label: "按需确认（推荐）" },
-                    { value: "read_only", label: "只读" },
-                    { value: "autonomous", label: "自动执行" },
-                  ]}
-                  onChange={(value) =>
-                    changeExecutionMode(value as AgentBehaviorSettings["executionMode"])
-                  }
-                />
+                <div className="wa-sidepanel-execution-mode">
+                  <fieldset id="wa-permissionsview-1" className="wa-sidepanel-execution-segments">
+                    <legend className="wa-sr-only">工具执行模式</legend>
+                    {(
+                      [
+                        ["read_only", "只读"],
+                        ["guarded", "按需确认"],
+                        ["autonomous", "自动执行"],
+                      ] as const
+                    ).map(([value, label]) => (
+                      <button
+                        key={value}
+                        type="button"
+                        aria-pressed={agent.executionMode === value}
+                        onClick={() => changeExecutionMode(value)}
+                      >
+                        {label}
+                      </button>
+                    ))}
+                  </fieldset>
+                  <p className="wa-sidepanel-execution-help">
+                    {agent.executionMode === "read_only" ? (
+                      "仅读取页面并回答，不执行页面写入或代码工具。"
+                    ) : agent.executionMode === "guarded" ? (
+                      <>
+                        <span className="wa-sidepanel-execution-recommendation">推荐</span>
+                        只读操作直接执行；提交、持久化写入和代码工具先确认。
+                      </>
+                    ) : (
+                      "主 Agent 可直接执行高风险操作；仍受硬性安全规则限制。"
+                    )}
+                  </p>
+                </div>
               </SettingsField>
             ) : (
               <fieldset className="wa-execution-presets" aria-label="工具执行模式">

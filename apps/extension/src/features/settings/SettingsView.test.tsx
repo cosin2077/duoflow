@@ -471,6 +471,29 @@ describe("SettingsView", () => {
     expect(autonomous).toHaveAttribute("aria-pressed", "true");
   });
 
+  it("shows compact Side Panel execution choices and confirms autonomous mode", async () => {
+    const settingsSource = sourceFor(snapshot());
+    const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
+    const user = userEvent.setup();
+    render(<SettingsView settingsSource={settingsSource} surface="sidepanel" />);
+
+    await user.click(await screen.findByRole("button", { name: "Agent 与安全" }));
+    const modes = screen.getByRole("group", { name: "工具执行模式" });
+    expect(within(modes).getAllByRole("button")).toHaveLength(3);
+    expect(within(modes).getByRole("button", { name: "按需确认" })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+    expect(screen.getByText("推荐")).toBeVisible();
+    expect(screen.getByText(/只读操作直接执行/u)).toBeVisible();
+
+    await user.click(within(modes).getByRole("button", { name: "自动执行" }));
+    expect(confirm).toHaveBeenCalledOnce();
+    expect(settingsSource.saveAgent).not.toHaveBeenCalledWith(
+      expect.objectContaining({ executionMode: "autonomous" }),
+    );
+  });
+
   it("marks invalid shortcuts and model drafts in the save status and recovers after correction", async () => {
     const initial = SettingsSnapshotSchema.parse({
       providers: {
@@ -559,7 +582,7 @@ describe("SettingsView", () => {
     const { container } = render(<SettingsView settingsSource={source} surface="sidepanel" />);
     const user = userEvent.setup();
     const advanced = await screen.findByRole("switch", { name: "显示高级选项" });
-    const status = container.querySelector<HTMLElement>(".wa-set-context .wa-save-footer");
+    const status = container.querySelector<HTMLElement>(".wa-set-heading-actions .wa-save-footer");
     if (!status) throw new Error("Sidepanel save status is missing");
     expect(status).not.toHaveAttribute("hidden");
     await user.click(advanced);

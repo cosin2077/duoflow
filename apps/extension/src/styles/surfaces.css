@@ -7390,3 +7390,63 @@ body,
   border-color: var(--wa-line-subtle);
   background: var(--wa-fill);
 }
+
+/* Compact, persistent execution choices for the narrow Side Panel. */
+.wa-settings-sidepanel .wa-sidepanel-execution-mode {
+  display: grid;
+  gap: 8px;
+}
+.wa-settings-sidepanel .wa-sidepanel-execution-segments {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 3px;
+  min-height: 36px;
+  border: 1px solid var(--wa-line-subtle);
+  border-radius: var(--wa-radius-field);
+  padding: 3px;
+  background: var(--wa-fill);
+}
+.wa-settings-sidepanel .wa-sidepanel-execution-segments button {
+  min-width: 0;
+  min-height: 28px;
+  border: 1px solid transparent;
+  border-radius: calc(var(--wa-radius-field) - 3px);
+  padding: 0 4px;
+  background: transparent;
+  color: var(--wa-ink-soft);
+  font: inherit;
+  font-size: var(--wa-font-xs);
+  font-weight: 550;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.wa-settings-sidepanel .wa-sidepanel-execution-segments button[aria-pressed="true"] {
+  border-color: var(--wa-line-subtle);
+  background: var(--wa-surface);
+  box-shadow: var(--wa-shadow-sm);
+  color: var(--wa-ink);
+}
+.wa-settings-sidepanel .wa-sidepanel-execution-segments button:focus-visible {
+  outline: 2px solid var(--wa-accent);
+  outline-offset: 1px;
+}
+.wa-settings-sidepanel .wa-sidepanel-execution-help {
+  margin: 0;
+  color: var(--wa-ink-soft);
+  font-size: var(--wa-font-xs);
+  line-height: 1.5;
+}
+.wa-settings-sidepanel .wa-sidepanel-execution-recommendation {
+  display: inline-flex;
+  align-items: center;
+  margin-right: 5px;
+  border: 1px solid color-mix(in srgb, var(--wa-accent) 24%, transparent);
+  border-radius: var(--wa-radius-xs);
+  padding: 1px 5px;
+  background: var(--wa-settings-accent-soft);
+  color: var(--wa-settings-accent-ink);
+  font-size: var(--wa-font-2xs);
+  font-weight: 600;
+  line-height: 1.35;
+  vertical-align: 1px;
+}
