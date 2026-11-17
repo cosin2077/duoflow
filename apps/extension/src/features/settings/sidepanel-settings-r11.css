@@ -23,13 +23,43 @@
 .wa-settings-sidepanel .wa-set-top-inner {
   max-width: none;
 }
-.wa-settings-sidepanel .wa-set-heading-row {
+.wa-settings-sidepanel .wa-set-topbar {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: var(--wa-sm);
   min-width: 0;
   padding: 8px var(--wa-lg) 5px;
+}
+.wa-settings-sidepanel .wa-set-topbar-spacer {
+  min-width: 0;
+  flex: 1;
+}
+.wa-settings-view.wa-settings-sidepanel .wa-set-back-workbench {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  min-height: 24px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: var(--wa-radius-xs);
+  background: transparent;
+  color: var(--wa-ink-soft);
+  font: 500 var(--wa-font-2xs) / 1.25 var(--wa-font-body);
+  white-space: nowrap;
+  cursor: pointer;
+}
+.wa-settings-sidepanel .wa-set-back-workbench:hover {
+  color: var(--wa-ink);
+  background: color-mix(in srgb, var(--wa-settings-surface-soft) 76%, transparent);
+}
+.wa-settings-sidepanel .wa-set-back-workbench:focus-visible {
+  outline: 2px solid var(--wa-accent);
+  outline-offset: 2px;
+}
+.wa-settings-sidepanel .wa-set-heading-row {
+  padding: 0 var(--wa-lg) 5px;
 }
 .wa-settings-sidepanel .wa-set-heading-row h1 {
   min-width: 0;
@@ -45,7 +75,7 @@
   gap: var(--wa-sm);
   min-width: 0;
 }
-.wa-settings-view.wa-settings-sidepanel .wa-set-context .wa-save-footer {
+.wa-settings-view.wa-settings-sidepanel .wa-set-heading-actions .wa-save-footer {
   position: static;
   display: inline-flex;
   flex: none;
@@ -64,7 +94,7 @@
   line-height: 1.2;
   white-space: nowrap;
 }
-.wa-settings-sidepanel .wa-set-context .wa-save-copy-full {
+.wa-settings-sidepanel .wa-set-heading-actions .wa-save-copy-full {
   position: absolute;
   width: 1px;
   height: 1px;
@@ -73,17 +103,18 @@
   clip-path: inset(50%);
   white-space: nowrap;
 }
-.wa-settings-sidepanel .wa-set-context .wa-save-copy-short {
+.wa-settings-sidepanel .wa-set-heading-actions .wa-save-copy-short {
   display: inline;
 }
-.wa-settings-sidepanel .wa-set-context .wa-save-footer.is-error,
-.wa-settings-sidepanel .wa-set-context .wa-save-footer.is-invalid {
+.wa-settings-sidepanel .wa-set-heading-actions .wa-save-footer.is-error,
+.wa-settings-sidepanel .wa-set-heading-actions .wa-save-footer.is-invalid {
   border-color: color-mix(in srgb, var(--wa-error-ink) 24%, transparent);
   background: var(--wa-settings-surface-soft);
   color: var(--wa-error-ink);
 }
-.wa-settings-sidepanel .wa-set-context .wa-save-footer.is-pending,
-.wa-settings-sidepanel .wa-set-context .wa-save-footer.is-saving {
+.wa-settings-sidepanel .wa-set-heading-actions .wa-save-footer.is-pending,
+.wa-settings-sidepanel .wa-set-heading-actions .wa-save-footer.is-saving,
+.wa-settings-sidepanel .wa-set-heading-actions .wa-save-footer.is-idle {
   border-color: var(--wa-line);
   background: var(--wa-settings-surface-soft);
   color: var(--wa-ink-soft);

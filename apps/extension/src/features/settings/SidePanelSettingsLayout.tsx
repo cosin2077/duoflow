@@ -1,4 +1,4 @@
-import { ExternalLink } from "lucide-react";
+import { ArrowLeft } from "lucide-react";
 import { type ReactNode, type RefObject, useRef } from "react";
 import "./sidepanel-settings-r11.css";
 
@@ -20,17 +20,7 @@ const categoryDescriptions: Record<string, string> = {
   services: "连接服务、管理备份与本机数据",
 };
 
-export function SidePanelSettingsLayout({
-  children,
-  flow,
-  category,
-  onCategory,
-  showAdvanced,
-  onAdvanced,
-  onOpenFullSettings,
-  onError,
-  saveStatus,
-}: {
+export function SidePanelSettingsLayout(props: {
   children: ReactNode;
   flow: RefObject<HTMLDivElement | null>;
   category: string;
@@ -38,9 +28,21 @@ export function SidePanelSettingsLayout({
   showAdvanced: boolean;
   onAdvanced(value: boolean): void;
   onOpenFullSettings?: (() => unknown) | undefined;
+  onBackToWorkbench?: (() => void) | undefined;
   onError(message: string): void;
   saveStatus: ReactNode;
 }) {
+  const {
+    children,
+    category,
+    onCategory,
+    showAdvanced,
+    onAdvanced,
+    onOpenFullSettings,
+    onBackToWorkbench,
+    onError,
+    saveStatus,
+  } = props;
   const body = useRef<HTMLDivElement>(null);
   const tabs = useRef<HTMLElement>(null);
   const categoryLabel = settingsCategories.find(([key]) => key === category)?.[1] ?? "设置";
@@ -54,8 +56,15 @@ export function SidePanelSettingsLayout({
     <div className="wa-set-layout wa-set-redesign">
       <div className="wa-set-top wa-settings-discovery">
         <div className="wa-set-top-inner">
-          <div className="wa-set-heading-row">
-            <h1>快捷配置</h1>
+          <div className="wa-set-topbar">
+            {onBackToWorkbench ? (
+              <button className="wa-set-back-workbench" type="button" onClick={onBackToWorkbench}>
+                <ArrowLeft size={14} aria-hidden="true" />
+                <span>返回工作台</span>
+              </button>
+            ) : (
+              <span className="wa-set-topbar-spacer" aria-hidden="true" />
+            )}
             <div className="wa-set-heading-actions">
               {saveStatus}
               {onOpenFullSettings ? (
@@ -70,10 +79,13 @@ export function SidePanelSettingsLayout({
                   }}
                 >
                   <span>完整设置</span>
-                  <ExternalLink size={13} aria-hidden="true" />
+                  <span aria-hidden="true">↗</span>
                 </button>
               ) : null}
             </div>
+          </div>
+          <div className="wa-set-heading-row">
+            <h1>快捷配置</h1>
           </div>
           <nav className="wa-set-tabs wa-settings-category-nav" aria-label="设置分类" ref={tabs}>
             {settingsCategories.map(([key, label], index) => (

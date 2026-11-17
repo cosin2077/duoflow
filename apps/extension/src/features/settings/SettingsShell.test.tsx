@@ -189,6 +189,35 @@ describe("SettingsShell", () => {
     expect(source.openTrustedSettings).not.toHaveBeenCalled();
   });
 
+  it("reports when the trusted settings action has no available opener", async () => {
+    const source = sourceFor();
+    delete source.openTrustedSettings;
+    const user = userEvent.setup();
+    render(<SettingsShell source={source} onClose={() => undefined} />);
+
+    await user.click(await screen.findByRole("button", { name: "打开完整设置" }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("无法打开完整设置，请重试");
+  });
+
+  it("keeps the save label accurate while a patch is pending and after it fails", async () => {
+    const source = sourceFor();
+    const patch = deferred<ReturnType<typeof snapshot>>();
+    vi.mocked(source.patch).mockImplementationOnce(() => patch.promise);
+    const user = userEvent.setup();
+    render(<SettingsShell source={source} onClose={() => undefined} />);
+
+    await user.click(await screen.findByRole("checkbox", { name: "显示使用统计" }));
+    await waitFor(() => expect(source.patch).toHaveBeenCalledOnce());
+    const status = screen.getByRole("status");
+    expect(status).toHaveTextContent("正在保存");
+    expect(status).not.toHaveTextContent("已保存");
+
+    patch.reject(new Error("storage unavailable"));
+    await waitFor(() => expect(status).toHaveTextContent("保存失败"));
+    expect(status).not.toHaveTextContent("已保存");
+  });
+
   it("shows a save error and retries the last patch", async () => {
     const source = sourceFor();
     const patch = vi
