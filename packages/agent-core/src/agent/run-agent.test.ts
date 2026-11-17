@@ -471,15 +471,56 @@ describe("runAgent", () => {
       (checkpoint): checkpoint is Extract<AgentCheckpoint, { message: unknown }> =>
         checkpoint.type === "assistant-stream" || checkpoint.type === "assistant",
     );
+    // Both deltas arrive inside one coalesce window: one streaming checkpoint, the final
+    // "assistant" checkpoint carries the complete content with the same message id.
     expect(
       assistantCheckpoints.map(({ type, message }) => [type, message.content, message.status]),
     ).toEqual([
       ["assistant-stream", "第一段", "streaming"],
-      ["assistant-stream", "第一段第二段", "streaming"],
       ["assistant", "第一段第二段", "complete"],
     ]);
     expect(new Set(assistantCheckpoints.map(({ message }) => message.id)).size).toBe(1);
     expect(result.messages).toEqual([original, assistantCheckpoints.at(-1)?.message]);
+  });
+
+  it("coalesces rapid streaming checkpoints to a bounded cadence", async () => {
+    const checkpoints: AgentCheckpoint[] = [];
+    const deltas = Array.from({ length: 60 }, (_, i) => ({
+      type: "text" as const,
+      delta: `字${i}`,
+    }));
+
+    const result = await runAgent({
+      runId: createId("run"),
+      messages: [userMessage()],
+      tools: [],
+      provider: new FixtureProvider([[...deltas, { type: "finish", reason: "stop" }]]),
+      dispatcher: {
+        async dispatch() {
+          return { ok: true };
+        },
+      },
+      async checkpoint(checkpoint) {
+        checkpoints.push(checkpoint);
+      },
+    });
+
+    const stream = checkpoints.filter(
+      (checkpoint): checkpoint is Extract<AgentCheckpoint, { type: "assistant-stream" }> =>
+        checkpoint.type === "assistant-stream",
+    );
+    // All 60 deltas arrive inside one coalesce window (120ms): one leading write; the round's
+    // final "assistant" checkpoint reuses the same message id with the complete content.
+    expect(stream).toHaveLength(1);
+    expect(stream[0]?.message.content).toBe("字0");
+    const assistants = checkpoints.filter(
+      (checkpoint): checkpoint is Extract<AgentCheckpoint, { type: "assistant" }> =>
+        checkpoint.type === "assistant",
+    );
+    expect(assistants).toHaveLength(1);
+    expect(assistants[0]?.message.content).toBe(deltas.map((d) => d.delta).join(""));
+    expect(new Set([...stream, ...assistants].map(({ message }) => message.id)).size).toBe(1);
+    expect(result.messages.at(-1)?.content).toBe(deltas.map((d) => d.delta).join(""));
   });
 
   it.each(["context", "image"])(

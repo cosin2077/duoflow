@@ -839,10 +839,7 @@ describe("Composer", () => {
     await user.click(screen.getByRole("button", { name: "排队" }));
 
     await waitFor(() => expect(onQueue).toHaveBeenCalledOnce());
-    const [message, artifactIds] = onQueue.mock.calls[0] as unknown as [
-      string,
-      readonly string[],
-    ];
+    const [message, artifactIds] = onQueue.mock.calls[0] as unknown as [string, readonly string[]];
     expect(message).toBe("结合截图继续检查");
     expect(artifactIds).toHaveLength(1);
     expect(screen.queryByText("带附件的消息请等待当前运行结束")).not.toBeInTheDocument();
@@ -870,10 +867,7 @@ describe("Composer", () => {
     fireEvent.keyDown(input, { key: "Enter", ctrlKey: true });
 
     await waitFor(() => expect(onSteer).toHaveBeenCalledOnce());
-    const [message, artifactIds] = onSteer.mock.calls[0] as unknown as [
-      string,
-      readonly string[],
-    ];
+    const [message, artifactIds] = onSteer.mock.calls[0] as unknown as [string, readonly string[]];
     expect(message).toBe("先看这张图");
     expect(artifactIds).toHaveLength(1);
     expect(screen.queryByText("带附件的消息请等待当前运行结束")).not.toBeInTheDocument();
@@ -2104,7 +2098,7 @@ describe("ChatShell", () => {
     expect(screen.queryByRole("radiogroup", { name: "运行中发送方式" })).toBeNull();
   });
 
-  it("keeps streamed reasoning collapsed and renders content deltas incrementally", () => {
+  it("keeps streamed reasoning collapsed and renders content deltas incrementally", async () => {
     const user = message("user", "介绍杭州");
     const base = message("assistant", "");
     const frame = (content: string, reasoning: string) =>
@@ -2134,10 +2128,13 @@ describe("ChatShell", () => {
       view.rerender(
         <DraftChatShell messages={[user, frame(content, "先想想杭州的历史与西湖。")]} {...props} />,
       );
-      // Each delta is on screen before the stream completes.
-      expect(screen.getByText(content)).toBeInTheDocument();
       expect(screen.queryByText("思考中…")).toBeNull();
     }
+    // Streaming content is presented on a coalesced cadence rather than per delta; whatever the
+    // last frame was, the final content must be on screen once the stream settles.
+    await waitFor(() =>
+      expect(screen.getByText("杭州是浙江省会，以西湖闻名。")).toBeInTheDocument(),
+    );
   });
 
   it("renders streaming activity inside the active assistant message", () => {
