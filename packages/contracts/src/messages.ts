@@ -116,6 +116,18 @@ export const AgentEnvironmentContextSchema = z
       )
       .max(5)
       .optional(),
+    relatedPages: z
+      .array(
+        z
+          .object({
+            title: z.string().trim().max(240),
+            url: z.string().url(),
+            text: z.string().max(12_000),
+          })
+          .strict(),
+      )
+      .max(3)
+      .optional(),
   })
   .strict();
 export const ContextSummaryBoundarySchema = z

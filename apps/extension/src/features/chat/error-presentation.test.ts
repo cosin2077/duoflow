@@ -2,6 +2,13 @@ import { describe, expect, it } from "vitest";
 import { presentError } from "./error-presentation";
 
 describe("presentError", () => {
+  it("explains a stale stop receipt without exposing raw English in the alert", () => {
+    expect(presentError("The run is not active")).toMatchObject({
+      summary: "任务状态已更新",
+      detail: "The run is not active",
+      settingsRelated: false,
+    });
+  });
   it("maps raw English provider failures to one Chinese summary with raw details", () => {
     expect(presentError("请求失败：Provider HTTP 401: unauthorized")).toMatchObject({
       summary: "API 密钥无效或已过期",

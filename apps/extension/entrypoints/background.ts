@@ -3069,6 +3069,47 @@ export default defineBackground(() => {
     taskOutcomes,
     documents,
     extensionId: chrome.runtime.id,
+    listContextTabs: async () =>
+      (await chrome.tabs.query({})).flatMap((tab) =>
+        tab.id === undefined || !tab.url || !/^https?:\/\//iu.test(tab.url)
+          ? []
+          : [{ id: tab.id, title: tab.title?.trim() || new URL(tab.url).host, url: tab.url }],
+      ),
+    readContextTab: async (tabId) => {
+      const before = await chrome.tabs.get(tabId);
+      if (!before.url || !/^https?:\/\//iu.test(before.url))
+        throw domainError("PERMISSION_DENIED", "仅支持普通网页");
+      const beforeFrame = await chrome.webNavigation.getFrame({ tabId, frameId: 0 });
+      const [result] = await chrome.scripting.executeScript({
+        target: { tabId },
+        world: "ISOLATED",
+        func: () => {
+          const clone = document.body?.cloneNode(true);
+          if (!(clone instanceof HTMLElement)) return "";
+          clone
+            .querySelectorAll(
+              "script,style,noscript,[data-web-assist-root],[data-web-assist-modification]",
+            )
+            .forEach((node) => {
+              node.remove();
+            });
+          return (clone.textContent ?? "").replace(/\s+/gu, " ").trim().slice(0, 12_000);
+        },
+      });
+      const after = await chrome.tabs.get(tabId);
+      const afterFrame = await chrome.webNavigation.getFrame({ tabId, frameId: 0 });
+      if (
+        !after.url ||
+        after.url !== before.url ||
+        beforeFrame?.documentId !== afterFrame?.documentId
+      )
+        throw domainError("STALE_TARGET", "关联页面读取期间已导航");
+      return {
+        title: after.title?.trim() || new URL(after.url).host,
+        url: after.url,
+        text: result?.result ?? "",
+      };
+    },
     approvalViewIntent: (view) => conversationApprovals.noteView(view),
     activateApprovalView: async (view) => {
       if (!(await isCurrentApprovalView(view))) throw domainError("STALE_TARGET", "审批界面已关闭");

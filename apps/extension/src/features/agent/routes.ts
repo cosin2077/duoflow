@@ -174,6 +174,8 @@ export interface AgentMessageHandlerOptions {
   workflow: Promise<AgentRouteWorkflow>;
   documents: AgentRouteDocuments;
   extensionId: string;
+  listContextTabs?: () => Promise<Array<{ id: number; title: string; url: string }>>;
+  readContextTab?: (tabId: number) => Promise<{ title: string; url: string; text: string }>;
   activateApprovalView?(view: ConversationApprovalView): Promise<void>;
   approvalViewIntent?(view: ConversationApprovalView): Promise<void>;
   getFileSystem?: () => FileSystemService | undefined;
@@ -583,6 +585,43 @@ export function createAgentMessageHandler(options: AgentMessageHandlerOptions) {
         return { snapshot, filesystem };
       };
       switch (request.method) {
+        case "agent.context.tabs": {
+          z.object({}).strict().parse(request.params);
+          const currentTab = await targetForSender(
+            sender,
+            options.documents,
+            options.recoverDocument,
+          );
+          if (!options.listContextTabs) return success(request, []);
+          const tabs = await options.listContextTabs();
+          return success(
+            request,
+            tabs.filter(
+              (tab) =>
+                tab.id !== currentTab.tabId &&
+                /^https?:\/\//iu.test(tab.url) &&
+                tab.title.trim().length > 0,
+            ),
+          );
+        }
+        case "agent.context.read": {
+          const { tabId } = z
+            .object({ tabId: z.number().int().nonnegative() })
+            .strict()
+            .parse(request.params);
+          const currentTab = await targetForSender(
+            sender,
+            options.documents,
+            options.recoverDocument,
+          );
+          if (tabId === currentTab.tabId)
+            throw domainError("PERMISSION_DENIED", "当前页面已经作为任务目标");
+          if (!options.readContextTab) throw domainError("NOT_FOUND", "页面上下文不可用");
+          const page = await options.readContextTab(tabId);
+          if (!/^https?:\/\//iu.test(page.url))
+            throw domainError("PERMISSION_DENIED", "仅支持普通网页");
+          return success(request, { ...page, text: page.text.slice(0, 12_000) });
+        }
         case "agent.reflections.count":
         case "agent.reflections.export": {
           z.object({}).strict().parse(request.params);
@@ -898,12 +937,19 @@ export function createAgentMessageHandler(options: AgentMessageHandlerOptions) {
         case "agent.task-titles": {
           EmptySchema.parse(request.params);
           if (!trustedPage || !workflow.listTaskTitles) {
-            throw domainError("PERMISSION_DENIED", "Task titles are only available to the extension");
+            throw domainError(
+              "PERMISSION_DENIED",
+              "Task titles are only available to the extension",
+            );
           }
           return success(
             request,
             z
-              .array(z.object({ runId: RunIdSchema, title: z.string().min(1).max(200).optional() }).strict())
+              .array(
+                z
+                  .object({ runId: RunIdSchema, title: z.string().min(1).max(200).optional() })
+                  .strict(),
+              )
               .parse(await workflow.listTaskTitles()),
           );
         }

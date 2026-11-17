@@ -1082,7 +1082,10 @@ export function SidePanelChat({
   };
 
   const startDraft = useCallback(
-    async (draft: ConversationDraft): Promise<boolean> => {
+    async (
+      draft: ConversationDraft,
+      relatedPage?: { title: string; url: string; text: string },
+    ): Promise<boolean> => {
       if (
         !source ||
         editorStatus.current.busy ||
@@ -1105,7 +1108,7 @@ export function SidePanelChat({
           draft.text,
           current && RESUMABLE.has(current.run.status) ? current.run.id : undefined,
           draft.artifactIds,
-          undefined,
+          relatedPage ? { relatedPages: [relatedPage] } : undefined,
           draft.conversationId,
         );
         rememberRun(started.run.id, targetId);
@@ -1136,7 +1139,10 @@ export function SidePanelChat({
   );
 
   const onSend = useCallback(
-    async (draft: ConversationDraft): Promise<boolean> => {
+    async (
+      draft: ConversationDraft,
+      relatedPage?: { title: string; url: string; text: string },
+    ): Promise<boolean> => {
       if (!source || editorStatus.current.busy || editorStatus.current.readOnly) return false;
       const unavailable = unavailablePageHint(browsedTabRef.current?.url);
       if (unavailable) {
@@ -1147,8 +1153,9 @@ export function SidePanelChat({
         setError(PROVIDER_NOT_CONFIGURED_ERROR);
         return false;
       }
-      if (!checkSendTarget((confirmed) => void startDraft(confirmed), draft)) return false;
-      return startDraft(draft);
+      if (!checkSendTarget((confirmed) => void startDraft(confirmed, relatedPage), draft))
+        return false;
+      return startDraft(draft, relatedPage);
     },
     [checkSendTarget, providerConfigured, source, startDraft],
   );
@@ -1743,7 +1750,18 @@ export function SidePanelChat({
           session
             ? () => {
                 setStopping(true);
-                run(() => source?.stop(session.run.id) ?? Promise.resolve(), "无法停止任务");
+                void (source?.stop(session.run.id) ?? Promise.resolve())
+                  .then(() => setError(undefined))
+                  .catch((cause: unknown) => {
+                    const message = errorText(cause, "无法停止任务");
+                    if (/the run is not active|the run is not available/iu.test(message)) {
+                      setError(undefined);
+                      void source?.get(session.run.id).then((latest) => {
+                        if (latest) setSession(latest);
+                      });
+                    } else setError(message);
+                  })
+                  .finally(() => setStopping(false));
               }
             : undefined
         }
@@ -1862,6 +1880,8 @@ export function SidePanelChat({
         draftController={draftController}
         permission={permission}
         onSend={onSend}
+        onListContextTabs={source?.listContextTabs}
+        onReadContextTab={source?.readContextTab}
       />
       {previewArtifact ? (
         <ArtifactPreviewDialog

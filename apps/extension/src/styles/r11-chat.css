@@ -216,9 +216,18 @@
   white-space: normal;
 }
 .wa-chat-shell.is-sidepanel .wa-composer-toolbar {
-  gap: var(--wa-xs) var(--wa-sm);
+  gap: 6px;
   flex-wrap: wrap;
   min-height: var(--wa-size-send);
+  margin-left: 0;
+}
+.wa-chat-shell.is-sidepanel .wa-composer-card .wa-attach-button,
+.wa-chat-shell.is-sidepanel .wa-composer-card .wa-permission-control .wa-more-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 34px;
+  height: 34px;
 }
 .wa-chat-shell.is-sidepanel .wa-composer-card .wa-r9-permission-label {
   display: inline;
@@ -774,6 +783,18 @@
 }
 .wa-chat-shell.is-sidepanel .wa-composer-toolbar {
   gap: var(--wa-xs) var(--wa-sm);
+}
+@media (max-width: 380px) {
+  .wa-chat-shell.is-sidepanel .wa-composer-page-context {
+    flex: none;
+    width: 34px;
+    min-width: 34px;
+    padding: 0;
+    justify-content: center;
+  }
+  .wa-chat-shell.is-sidepanel .wa-composer-page-context > span {
+    display: none;
+  }
 }
 .wa-chat-shell.is-sidepanel .wa-composer-hint {
   padding-inline: var(--wa-md);
@@ -1570,7 +1591,6 @@
   }
 }
 
-
 @media (prefers-color-scheme: dark) {
   .wa-page-panel .wa-chat-shell:not(.is-sidepanel):has(.wa-conversation-empty-state) {
     --wa-accent: #9bb2ff;
@@ -1602,13 +1622,19 @@
 }
 .wa-chat-shell .wa-composer:not(.is-active) .wa-composer-card:focus-within {
   border-color: #b8c9e6;
-  box-shadow: 0 5px 14px rgb(31 45 80 / 0.07), 0 0 0 2px rgb(81 119 204 / 0.08);
+  box-shadow:
+    0 5px 14px rgb(31 45 80 / 0.07),
+    0 0 0 2px rgb(81 119 204 / 0.08);
 }
 .wa-chat-shell .wa-composer:not(.is-active) .wa-composer-toolbar {
   gap: 8px;
 }
 .wa-chat-shell .wa-composer:not(.is-active) .wa-composer-card .wa-attach-button,
-.wa-chat-shell .wa-composer:not(.is-active) .wa-composer-card .wa-permission-control .wa-more-button,
+.wa-chat-shell
+  .wa-composer:not(.is-active)
+  .wa-composer-card
+  .wa-permission-control
+  .wa-more-button,
 .wa-chat-shell .wa-composer-page-context {
   min-height: 34px;
   border: 1px solid #dce4ef;
@@ -1639,14 +1665,23 @@
 .wa-chat-shell .wa-composer-page-context > svg {
   flex: none;
 }
-.wa-root.wa-page-root .wa-chat-shell .wa-composer:not(.is-active) .wa-composer-card .wa-attach-button {
+.wa-root.wa-page-root
+  .wa-chat-shell
+  .wa-composer:not(.is-active)
+  .wa-composer-card
+  .wa-attach-button {
   width: 34px;
   min-width: 34px;
   max-width: 34px;
   height: 34px;
   min-height: 34px;
 }
-.wa-root.wa-page-root .wa-chat-shell .wa-composer:not(.is-active) .wa-composer-card .wa-permission-control .wa-more-button {
+.wa-root.wa-page-root
+  .wa-chat-shell
+  .wa-composer:not(.is-active)
+  .wa-composer-card
+  .wa-permission-control
+  .wa-more-button {
   width: auto;
   min-width: 34px;
   max-width: none;
@@ -1655,16 +1690,28 @@
   gap: 5px;
   padding-inline: 10px;
 }
-.wa-root.wa-page-root .wa-chat-shell .wa-composer:not(.is-active) .wa-composer-card .wa-r9-permission-label,
+.wa-root.wa-page-root
+  .wa-chat-shell
+  .wa-composer:not(.is-active)
+  .wa-composer-card
+  .wa-r9-permission-label,
 .wa-root.wa-page-root .wa-chat-shell .wa-composer:not(.is-active) .wa-composer-card .wa-r9-chevron {
   display: inline;
 }
-.wa-root.wa-page-root .wa-chat-shell .wa-composer:not(.is-active) .wa-composer-card .wa-send-button {
+.wa-root.wa-page-root
+  .wa-chat-shell
+  .wa-composer:not(.is-active)
+  .wa-composer-card
+  .wa-send-button {
   background: #f0f4fa;
   color: #93a4bf;
   box-shadow: none;
 }
-.wa-root.wa-page-root .wa-chat-shell .wa-composer:not(.is-active) .wa-composer-card .wa-send-button:not(:disabled) {
+.wa-root.wa-page-root
+  .wa-chat-shell
+  .wa-composer:not(.is-active)
+  .wa-composer-card
+  .wa-send-button:not(:disabled) {
   background: var(--wa-accent);
   color: var(--wa-on-accent);
 }
@@ -1681,11 +1728,24 @@
     justify-content: center;
     padding: 0;
   }
-  .wa-root.wa-page-root .wa-chat-shell .wa-composer:not(.is-active) .wa-composer-card .wa-r9-permission-label,
-  .wa-root.wa-page-root .wa-chat-shell .wa-composer:not(.is-active) .wa-composer-card .wa-r9-chevron {
+  .wa-root.wa-page-root
+    .wa-chat-shell
+    .wa-composer:not(.is-active)
+    .wa-composer-card
+    .wa-r9-permission-label,
+  .wa-root.wa-page-root
+    .wa-chat-shell
+    .wa-composer:not(.is-active)
+    .wa-composer-card
+    .wa-r9-chevron {
     display: none;
   }
-  .wa-root.wa-page-root .wa-chat-shell .wa-composer:not(.is-active) .wa-composer-card .wa-permission-control .wa-more-button {
+  .wa-root.wa-page-root
+    .wa-chat-shell
+    .wa-composer:not(.is-active)
+    .wa-composer-card
+    .wa-permission-control
+    .wa-more-button {
     width: 34px;
     min-width: 34px;
     max-width: 34px;
@@ -1697,7 +1757,11 @@
     border-color: var(--wa-line);
   }
   .wa-chat-shell .wa-composer:not(.is-active) .wa-composer-card .wa-attach-button,
-  .wa-chat-shell .wa-composer:not(.is-active) .wa-composer-card .wa-permission-control .wa-more-button,
+  .wa-chat-shell
+    .wa-composer:not(.is-active)
+    .wa-composer-card
+    .wa-permission-control
+    .wa-more-button,
   .wa-chat-shell .wa-composer-page-context {
     border-color: var(--wa-line);
     background: var(--wa-paper-muted);

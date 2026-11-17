@@ -853,7 +853,8 @@ function environmentMessages(
     (!selection &&
       !environment.page &&
       !environment.annotations?.length &&
-      !environment.notifications?.length)
+      !environment.notifications?.length &&
+      !environment.relatedPages?.length)
   )
     return [];
   return [
@@ -878,6 +879,7 @@ function environmentMessages(
           : null,
         annotations: environment.annotations ?? [],
         notifications: environment.notifications ?? [],
+        relatedPages: environment.relatedPages ?? [],
       }),
       createdAt: now,
       updatedAt: now,
@@ -3725,10 +3727,8 @@ export class AgentWorkflow {
       // Nothing is pending, so a stop that lands after the run already finished (for
       // example a second click) is a no-op success rather than a request failure.
       if (terminalStatuses.has(snapshot.run.status)) return;
-      // An approval pause deliberately ends the active executor while preserving the pending
-      // call. It is still stoppable even though there is no active controller to abort.
-      if (!(await this.getPendingApproval(runId)))
-        throw domainError("NOT_FOUND", "The run is not active");
+      // A service worker restart also loses the active controller. The persisted non-terminal
+      // run remains authoritative: stop it durably even before recovery can launch an executor.
     }
     // The stop is written first so the model stream is cut only after the frozen state and the
     // `aborted` event are durable. The abort itself lives in `finally`: a stop must never leave
