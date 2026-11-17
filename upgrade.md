@@ -6,6 +6,11 @@
 - 三层修复：`runAgent` 的 `assistant-stream` checkpoint 改为 120ms 前沿节流（轮末 `assistant` 终稿复用同一消息 id，跳过的中间态不会丢失）；新增 `createRunUpdateCoalescer`（120ms、按 runId 去重、dispose 后不投递），页内面板订阅接入，与侧栏既有合并 flush 对齐；`CollapsibleAssistantContent` 按 id/updatedAt/status/content/reasoning/collapsed memo 化，历史消息不再因无关 flush 重解析，流式消息内容同步限频 250ms（前沿 + 单个尾随定时器，结束立即呈现终稿）。
 - 回归测试：agent-core 60 个快速 delta 只落 1 次流式 checkpoint 且终稿完整；coalescer 窗口去重与 dispose 单测；MessageList 以 mock SafeMarkdown 计数断言历史消息仅解析 1 次、流式 20 帧 ≤2 次同步、结束呈现终稿。
 - 验证：agent-core 319/319；extension 全量 3999 通过（12 个失败均为 HEAD 基线既有：sidepanel-layout 真浏览器 5、research 3、SidePanelChat 4）；typecheck、Biome（改动文件无新增错误）、生产构建通过。同回路实测：渲染进程 CPU 110–126% → 44–59%，扩展 SW 40–54% → 16–20%，主线程工作量从超过流时长（2.3–2.7s/2.0s）降到不超过流时长（1.7–2.2s/2.1s），吐字不再落后于流速。后续可选：把整条消息条目提取成 memo 组件、快照 revision 增量协议。
+## 侧栏输入区控件跨运行态统一（0.86.10）
+
+- 原生侧栏的输入工具栏在空闲与任务运行中保持同一套控件规格：附件按钮、权限胶囊、发送圆钮和停止圆钮不再因运行状态改变大小、底色或是否显示文字。此前运行态被整段重写成 44×44 触控档并隐藏标签，工具栏高度从 36px 跳到 44px，视觉上像换了一套控件。
+- 44px 触控目标仍只属于页面内抽屉与触控界面；侧栏在 280–400px 宽度下保持 32/34px 的桌面规格。停止按钮改为与发送按钮同尺寸的中性圆盘，悬停时才显示红色错误态。
+- 回归改用真实 Chromium 对比空闲与运行中两种状态的实际盒模型（宽高、底色、圆角、列间距），并在 320/360/400 三档宽度下断言工具栏高度、附件按钮、权限胶囊、文字标签与发送按钮完全一致。
 
 ## 面板跨断点归位与输入区提示层（2026-11-16）
 
