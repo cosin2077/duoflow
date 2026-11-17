@@ -1,5 +1,5 @@
 import type { CanonicalMessage, ToolCall } from "@web-assist/contracts";
-import { AlertTriangle, Shield } from "lucide-react";
+import { Shield } from "lucide-react";
 import { type KeyboardEvent as ReactKeyboardEvent, useEffect, useState } from "react";
 import { chromeArtifactSource } from "../artifacts/source";
 import { type ApprovalScope, isConversationManager } from "../tools/approval-scope";
@@ -139,8 +139,8 @@ export function ApprovalPrompt({
       className={`wa-approval-prompt${compact ? " is-compact" : ""}${allowConversation && isConversationManager(call.name) ? " wa-approval-conversation" : ""}`}
       aria-labelledby={`approval-title-${call.id}`}
     >
-      <AlertTriangle aria-hidden="true" />
-      <div>
+      <Shield aria-hidden="true" />
+      <div className="wa-approval-content">
         <h3
           id={`approval-title-${call.id}`}
           className={compact ? "wa-approval-title" : undefined}
@@ -159,7 +159,10 @@ export function ApprovalPrompt({
               </span>
             </>
           ) : (
-            "Agent 请求权限"
+            <>
+              Agent 请求权限
+              <span className="wa-approval-badge">待确认</span>
+            </>
           )}
         </h3>
         {call.approvalContext?.kind === "page_commit" ? (

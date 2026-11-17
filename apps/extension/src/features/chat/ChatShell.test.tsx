@@ -858,8 +858,8 @@ describe("MessageList", () => {
     expect(progress.querySelector("strong")).not.toBeInTheDocument();
     expect(progress.querySelector("time")).toHaveTextContent("已等待");
     expect(container.querySelectorAll("[data-message-id]")).toHaveLength(1);
-    // Waiting phases show a skeleton placeholder below the progress row.
-    expect(container.querySelector(".wa-waiting-skeleton")).not.toBeNull();
+    // The progress row alone communicates waiting; it does not reserve a fake reply block.
+    expect(container.querySelector(".wa-waiting-skeleton")).toBeNull();
 
     rerender(
       <MessageList
