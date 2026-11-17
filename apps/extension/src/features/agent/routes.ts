@@ -2,6 +2,7 @@ import {
   AgentEnvironmentContextSchema,
   type AgentRun,
   type AgentSessionSnapshot,
+  type ArtifactId,
   ArtifactIdSchema,
   ConversationIdSchema,
   DomainErrorSchema,
@@ -109,12 +110,13 @@ interface AgentRouteWorkflow {
   ): Promise<AgentSessionSnapshot>;
   findLatestForTab(tabId: number): Promise<AgentSessionSnapshot | undefined>;
   resumeAutomation(conversationId: z.infer<typeof ConversationIdSchema>): Promise<void>;
-  steer(runId: AgentRun["id"], message: string): void;
+  steer(runId: AgentRun["id"], message: string, artifactIds?: readonly ArtifactId[]): void;
   listQueuedInstructions(runId: AgentRun["id"]): Promise<unknown>;
   enqueueInstruction(
     runId: AgentRun["id"],
     content: string,
     researchMode?: boolean,
+    artifactIds?: readonly ArtifactId[],
   ): Promise<unknown>;
   updateQueuedInstruction(
     runId: AgentRun["id"],
@@ -251,13 +253,18 @@ const RestartSchema = z.discriminatedUnion("action", [
     .strict(),
 ]);
 const SteerSchema = z
-  .object({ runId: RunIdSchema, message: z.string().trim().min(1).max(100_000) })
+  .object({
+    runId: RunIdSchema,
+    message: z.string().trim().min(1).max(100_000),
+    artifactIds: z.array(ArtifactIdSchema).max(20).default([]),
+  })
   .strict();
 const QueueInstructionSchema = z
   .object({
     runId: RunIdSchema,
     content: z.string().trim().min(1).max(100_000),
     researchMode: z.boolean().optional(),
+    artifactIds: z.array(ArtifactIdSchema).max(20).default([]),
   })
   .strict();
 const QueueItemSchema = z
@@ -1246,10 +1253,12 @@ export function createAgentMessageHandler(options: AgentMessageHandlerOptions) {
             );
           }
           if (request.method === "agent.queue.add") {
-            const { content, researchMode } = QueueInstructionSchema.parse(request.params);
+            const { content, researchMode, artifactIds } = QueueInstructionSchema.parse(
+              request.params,
+            );
             return success(
               request,
-              await workflow.enqueueInstruction(runId, content, researchMode),
+              await workflow.enqueueInstruction(runId, content, researchMode, artifactIds),
             );
           }
           if (request.method === "agent.queue.update") {
@@ -1282,7 +1291,7 @@ export function createAgentMessageHandler(options: AgentMessageHandlerOptions) {
           if (request.method === "agent.steer") {
             const steer = SteerSchema.parse(request.params);
             await workflow.resumeAutomation(snapshot.conversation.id);
-            workflow.steer(steer.runId, steer.message);
+            workflow.steer(steer.runId, steer.message, steer.artifactIds);
             return success(request, { accepted: true });
           }
           await workflow.stop(runId, { kind: "user", code: "USER_STOPPED" });

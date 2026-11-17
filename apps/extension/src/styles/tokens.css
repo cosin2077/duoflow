@@ -2069,6 +2069,14 @@
   width: 100%;
   margin-inline: 0;
 }
+/* The tray is the composer card's extension, so it must share the card's side gutters. Without
+   this, `.wa-chat-shell .wa-message-queue { width: 100% }` makes it 12px wider on each side than
+   the card the composer itself insets. The page panel only injects tokens.css, so the rule lives
+   here rather than in r11-chat.css. */
+.wa-chat-shell .wa-chat-composer-slot > .wa-message-queue {
+  width: auto;
+  margin-inline: var(--wa-md);
+}
 /* Below 400px use the narrow gutter; 400px retains the §8 368px acceptance width. */
 @container (max-width: 399px) {
   .wa-chat-shell:not(.is-sidepanel) .wa-chat-composer-slot,
@@ -2596,6 +2604,18 @@
   color: var(--wa-accent);
   font-size: 11px;
   line-height: 20px;
+}
+/* A queued instruction can carry files; the badge keeps that visible before it runs. */
+.wa-queue-attachments {
+  flex: none;
+  padding: 0 6px;
+  height: 20px;
+  border-radius: var(--wa-radius-sm);
+  background: var(--wa-line-subtle);
+  color: var(--wa-ink-soft);
+  font-size: 11px;
+  line-height: 20px;
+  white-space: nowrap;
 }
 .wa-queue-actions {
   display: flex;

@@ -31,7 +31,7 @@ export interface AgentSource {
   start(
     prompt: string,
     draftRunId?: AgentRun["id"],
-    artifactIds?: CanonicalMessage["artifactIds"],
+    artifactIds?: readonly CanonicalMessage["artifactIds"][number][],
     environment?: AgentEnvironmentContext,
     conversationId?: import("@web-assist/contracts").ConversationId,
   ): Promise<AgentSessionSnapshot>;
@@ -75,12 +75,17 @@ export interface AgentSource {
     runId: AgentRun["id"],
     decision: "resume" | "discard",
   ): Promise<AgentSessionSnapshot>;
-  steer(runId: AgentRun["id"], message: string): Promise<boolean | void>;
+  steer(
+    runId: AgentRun["id"],
+    message: string,
+    artifactIds?: readonly CanonicalMessage["artifactIds"][number][],
+  ): Promise<boolean | void>;
   listQueue(runId: AgentRun["id"]): Promise<QueuedInstruction[]>;
   enqueue(
     runId: AgentRun["id"],
     content: string,
     researchMode?: boolean,
+    artifactIds?: readonly CanonicalMessage["artifactIds"][number][],
   ): Promise<QueuedInstruction>;
   updateQueued(
     runId: AgentRun["id"],
@@ -274,8 +279,12 @@ export function createChromeAgentSource(targetTabId?: number): AgentSource {
         await client().call("agent.recovery.resolve", { runId, decision }),
       );
     },
-    async steer(runId, message) {
-      const response = await client().call("agent.steer", { runId, message });
+    async steer(runId, message, artifactIds) {
+      const response = await client().call("agent.steer", {
+        runId,
+        message,
+        ...(artifactIds === undefined || artifactIds.length === 0 ? {} : { artifactIds }),
+      });
       return z.object({ accepted: z.boolean() }).parse(response).accepted;
     },
     async listQueue(runId) {
@@ -283,12 +292,13 @@ export function createChromeAgentSource(targetTabId?: number): AgentSource {
         await client().call("agent.queue.list", { runId }),
       );
     },
-    async enqueue(runId, content, researchMode) {
+    async enqueue(runId, content, researchMode, artifactIds) {
       return QueuedInstructionSchema.parse(
         await client().call("agent.queue.add", {
           runId,
           content,
           ...(researchMode === undefined ? {} : { researchMode }),
+          ...(artifactIds === undefined || artifactIds.length === 0 ? {} : { artifactIds }),
         }),
       );
     },

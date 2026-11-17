@@ -1769,6 +1769,40 @@ describe("runAgent", () => {
     });
   });
 
+  it("carries a steering message's attachments into its checkpointed user turn", async () => {
+    const steering = new SteeringQueue();
+    const artifactId = createId("artifact");
+    steering.push("结合截图检查", undefined, [artifactId]);
+    const checkpoints: AgentCheckpoint[] = [];
+    const provider = new FixtureProvider([
+      [
+        { type: "text", delta: "Done" },
+        { type: "finish", reason: "stop" },
+      ],
+    ]);
+
+    await runAgent({
+      runId: createId("run"),
+      messages: [userMessage()],
+      tools: [],
+      provider,
+      dispatcher: {
+        async dispatch() {
+          return { ok: true, observation: "" };
+        },
+      },
+      steering,
+      async checkpoint(checkpoint) {
+        checkpoints.push(checkpoint);
+      },
+    });
+
+    const steered = checkpoints.find(({ type }) => type === "steering");
+    expect(steered).toMatchObject({
+      message: { role: "user", content: "结合截图检查", artifactIds: [artifactId] },
+    });
+  });
+
   it("continues when steering arrives during a terminal model round", async () => {
     const steering = new SteeringQueue();
     const requests: ModelRequest[] = [];

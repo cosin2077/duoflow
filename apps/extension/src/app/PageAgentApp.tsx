@@ -3290,18 +3290,10 @@ export function PageAgentApp({
         return false;
       }
       if (current.session && activeRunStatuses.has(current.session.run.status)) {
-        if (input.draft.artifactIds.length > 0) {
-          operationMarker?.clear();
-          setInlineAgent({
-            ...current,
-            queueError: "带附件的消息请等待当前运行结束；输入与附件已保留",
-          });
-          return false;
-        }
         const inlineRunId = current.session.run.id;
         setInlineAgent(withoutInlineQueueError({ ...current, mode: "loading" }));
         void browserAgentSource
-          .enqueue(inlineRunId, input.draft.text)
+          .enqueue(inlineRunId, input.draft.text, undefined, input.draft.artifactIds)
           .then((instruction) =>
             setInlineAgent((active) =>
               active && active.session?.run.id === inlineRunId
@@ -5039,9 +5031,9 @@ export function PageAgentApp({
             queuedInstructions={queuedInstructions}
             onQueue={
               session && browserAgentSource
-                ? async (message) => {
+                ? async (message, artifactIds) => {
                     await browserAgentSource
-                      .enqueue(session.run.id, message)
+                      .enqueue(session.run.id, message, undefined, artifactIds)
                       .then((instruction) =>
                         setQueuedInstructions((current) => [...current, instruction]),
                       );
@@ -5051,9 +5043,13 @@ export function PageAgentApp({
             }
             onSteer={
               session && browserAgentSource
-                ? async (message) => {
+                ? async (message, artifactIds) => {
                     try {
-                      const accepted = await browserAgentSource.steer(session.run.id, message);
+                      const accepted = await browserAgentSource.steer(
+                        session.run.id,
+                        message,
+                        artifactIds,
+                      );
                       if (accepted === false) throw new Error("任务已结束");
                       pushPageToast("info", "已插话，下一步生效", {
                         key: "steer",

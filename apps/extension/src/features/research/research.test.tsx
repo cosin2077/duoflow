@@ -1782,13 +1782,13 @@ describe("translation and inline agent", () => {
 
     fireEvent.keyDown(textbox, { key: "Enter", metaKey: true });
 
-    await waitFor(() => expect(onSteer).toHaveBeenCalledWith("立即核对另一处证据"));
+    await waitFor(() => expect(onSteer).toHaveBeenCalledWith("立即核对另一处证据", []));
     expect(onAsk).not.toHaveBeenCalled();
     await waitFor(() => expect(textbox).toHaveValue(""));
   });
 
-  it("keeps Inline attachments and text when immediate steering is requested", async () => {
-    const onSteer = vi.fn();
+  it("steers an Inline message together with its attachments", async () => {
+    const onSteer = vi.fn(async () => true);
     const user = userEvent.setup();
     render(
       <DraftInlineAgentCard
@@ -1811,10 +1811,14 @@ describe("translation and inline agent", () => {
 
     fireEvent.keyDown(textbox, { key: "Enter", ctrlKey: true });
 
-    expect(onSteer).not.toHaveBeenCalled();
-    expect(await screen.findByRole("alert")).toHaveTextContent("带附件的消息请等待当前运行结束");
-    expect(textbox).toHaveValue("结合附件重新检查");
-    expect(screen.getByText("evidence.txt")).toBeVisible();
+    await waitFor(() => expect(onSteer).toHaveBeenCalledOnce());
+    const [message, artifactIds] = onSteer.mock.calls[0] as unknown as [
+      string,
+      readonly string[],
+    ];
+    expect(message).toBe("结合附件重新检查");
+    expect(artifactIds).toHaveLength(1);
+    expect(screen.queryByText("带附件的消息请等待当前运行结束")).not.toBeInTheDocument();
   });
 
   it("stores arbitrary dropped files in the shared Inline Draft", async () => {

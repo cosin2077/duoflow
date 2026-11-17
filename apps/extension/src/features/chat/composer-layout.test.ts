@@ -329,6 +329,92 @@ describe("sidepanel running composer controls (source CSS, real Chromium)", () =
   });
 });
 
+/**
+ * The queue tray sits in the same shell as the composer, so it must share the composer card's
+ * width and gutters. Before this contract it spanned the full slot (the global
+ * `.wa-chat-shell .wa-message-queue { margin-inline: 0 }`) while `.wa-composer` carried its own
+ * 12px side padding: the tray stuck out past the card on both sides.
+ */
+describe("sidepanel queue tray alignment (source CSS, real Chromium)", () => {
+  let browser: Browser | undefined;
+
+  beforeAll(async () => {
+    browser = await chromium.launch({
+      executablePath: chromium.executablePath(),
+      args: ["--no-sandbox"],
+    });
+  });
+
+  afterAll(async () => {
+    await browser?.close();
+  });
+
+  const queueMarkup = (width: number) => `
+    <html><head><style>${loadSidepanelStylesheet()}</style></head>
+    <body style="margin:0"><main class="wa-root wa-extension-shell is-chat" style="width:${width}px;height:820px">
+      <section class="wa-chat-shell is-sidepanel" style="display:flex;width:100%;height:100%;flex-direction:column">
+        <div style="flex:1"></div>
+        <div class="wa-chat-composer-slot">
+          <section class="wa-message-queue" aria-label="排队中的指令">
+            <header><strong>排队 1</strong><span>当前任务完成后依次发送</span></header>
+            <ol><li>
+              <span class="wa-queue-number">1</span>
+              <span class="wa-queue-text">需要你帮我作为一个认知脚手架</span>
+            </li></ol>
+          </section>
+          <div class="wa-chat-composer-content">
+            <div class="wa-r9-page-context"><button class="wa-target-chip" type="button">
+              <span class="wa-target-favicon"></span><span class="wa-target-label">当前页面 · www.nber.org</span>
+            </button></div>
+            <form class="wa-composer" data-task-state="running"><div class="wa-composer-card">
+              <div class="wa-composer-input-wrap"><textarea rows="1" placeholder="继续补充指令"></textarea></div>
+            </div></form>
+          </div>
+        </div>
+      </section>
+    </main></body></html>`;
+
+  for (const width of [320, 360, 480]) {
+    it(`aligns the queued tray with the composer card at ${width}px`, async () => {
+      if (!browser) throw new Error("chromium did not start");
+      const page = await browser.newPage({ viewport: { width, height: 820 } });
+      try {
+        await page.setContent(queueMarkup(width));
+        const boxes = await page.evaluate(() => {
+          const rect = (selector: string) => {
+            const element = document.querySelector(selector);
+            if (!element) throw new Error(`missing ${selector}`);
+            const { left, right, width, top, bottom } = element.getBoundingClientRect();
+            return {
+              left: Math.round(left),
+              right: Math.round(right),
+              width: Math.round(width),
+              top: Math.round(top),
+              bottom: Math.round(bottom),
+            };
+          };
+          return {
+            tray: rect(".wa-message-queue"),
+            card: rect(".wa-composer-card"),
+            chip: rect(".wa-target-chip"),
+            documentWidth: document.documentElement.scrollWidth,
+          };
+        });
+
+        // Same left/right edges as the card: the tray is the card's extension, not a wider band.
+        expect(boxes.tray.left).toBe(boxes.card.left);
+        expect(boxes.tray.right).toBe(boxes.card.right);
+        // No horizontal overflow at any supported width.
+        expect(boxes.documentWidth).toBeLessThanOrEqual(width);
+        // The target chip is its own row and must not overlap the tray above it.
+        expect(boxes.chip.top).toBeGreaterThanOrEqual(boxes.tray.bottom);
+      } finally {
+        await page.close();
+      }
+    });
+  }
+});
+
 describe("in-page reading column alignment (source CSS, real Chromium)", () => {
   let browser: Browser | undefined;
 
@@ -390,6 +476,71 @@ describe("in-page reading column alignment (source CSS, real Chromium)", () => {
  * also be hidden there. Otherwise the 38-44px page controls squeeze each
  * character onto its own line and the text runs over the placeholder.
  */
+/**
+ * The page panel injects ONLY tokens.css (`PageAgentApp.tsx` imports `tokens.css?inline`), so the
+ * tray alignment it needs must live there as well — not just in the side panel's r11-chat.css.
+ */
+describe("in-page panel queue tray alignment (tokens.css only, real Chromium)", () => {
+  let browser: Browser | undefined;
+
+  beforeAll(async () => {
+    browser = await chromium.launch({
+      executablePath: chromium.executablePath(),
+      args: ["--no-sandbox"],
+    });
+  });
+
+  afterAll(async () => {
+    await browser?.close();
+  });
+
+  for (const width of [320, 400, 480]) {
+    it(`aligns the queued tray with the composer card at ${width}px`, async () => {
+      if (!browser) throw new Error("chromium did not start");
+      const page = await browser.newPage({ viewport: { width, height: 700 } });
+      try {
+        await page.setContent(
+          `<html><head><style>${readFileSync(TOKENS, "utf-8")}</style></head><body style="margin:0">
+            <main class="wa-root wa-page-root" style="width:${width}px;height:700px">
+              <section class="wa-chat-shell" style="display:flex;width:100%;height:100%;flex-direction:column">
+                <div style="flex:1"></div>
+                <div class="wa-chat-composer-slot">
+                  <section class="wa-message-queue" aria-label="排队中的指令">
+                    <header><strong>排队 1</strong><span>当前任务完成后依次发送</span></header>
+                    <ol><li><span class="wa-queue-number">1</span>
+                      <span class="wa-queue-text">帮我做一个认知脚手架</span></li></ol>
+                  </section>
+                  <div class="wa-chat-composer-content">
+                    <form class="wa-composer" data-task-state="running"><div class="wa-composer-card">
+                      <div class="wa-composer-input-wrap"><textarea rows="1" placeholder="继续补充指令"></textarea></div>
+                    </div></form>
+                  </div>
+                </div>
+              </section>
+            </main></body></html>`,
+        );
+        const boxes = await page.evaluate(() => {
+          const rect = (selector: string) => {
+            const element = document.querySelector(selector);
+            if (!element) throw new Error(`missing ${selector}`);
+            const { left, right } = element.getBoundingClientRect();
+            return { left: Math.round(left), right: Math.round(right) };
+          };
+          return {
+            tray: rect(".wa-message-queue"),
+            card: rect(".wa-composer-card"),
+            documentWidth: document.documentElement.scrollWidth,
+          };
+        });
+        expect(boxes.tray).toEqual(boxes.card);
+        expect(boxes.documentWidth).toBeLessThanOrEqual(width);
+      } finally {
+        await page.close();
+      }
+    });
+  }
+});
+
 describe("in-page panel composer labels (tokens.css only, real Chromium)", () => {
   const pagePanelMarkup = `
     <div class="wa-root wa-page-root">
