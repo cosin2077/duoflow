@@ -252,14 +252,7 @@ export function SidePanelSettingsLayout({
                   )
                     return;
                   event.preventDefault();
-                  const offset =
-                    event.key === "ArrowUp"
-                      ? -3
-                      : event.key === "ArrowDown"
-                        ? 3
-                        : event.key === "ArrowLeft"
-                          ? -1
-                          : 1;
+                  const offset = event.key === "ArrowUp" || event.key === "ArrowLeft" ? -1 : 1;
                   const nextIndex =
                     event.key === "Home"
                       ? 0

@@ -1176,7 +1176,7 @@ export function ProviderForm({
             >
               {(
                 [
-                  ["openai-compatible", "OpenAI-compatible"],
+                  ["openai-compatible", "OpenAI 兼容"],
                   ["anthropic", "Anthropic"],
                   ["gemini", "Gemini"],
                 ] as const

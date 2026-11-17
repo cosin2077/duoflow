@@ -79,21 +79,27 @@
   color: var(--wa-ink-soft);
 }
 .wa-settings-view.wa-settings-sidepanel .wa-set-tabs {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  display: flex;
+  flex-wrap: nowrap;
   gap: var(--wa-xs);
-  height: auto;
-  overflow: visible;
+  height: 40px;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: none;
   padding: 0 var(--wa-lg) var(--wa-sm);
   margin: 0;
 }
+.wa-settings-view.wa-settings-sidepanel .wa-set-tabs::-webkit-scrollbar {
+  display: none;
+}
 .wa-settings-view.wa-settings-sidepanel .wa-set-tabs button,
 .wa-settings-view.wa-settings-sidepanel .wa-set-tabs button[data-category="agent"] {
-  width: 100%;
+  flex: none;
+  width: auto;
   min-width: 0;
   height: 32px;
   min-height: 32px;
-  padding: 0 var(--wa-xs);
+  padding: 0 var(--wa-md);
   margin: 0;
   border: 0;
   border-radius: var(--wa-radius-sm);

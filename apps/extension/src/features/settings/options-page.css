@@ -247,6 +247,9 @@
   font-size: 14px;
   overflow-wrap: anywhere;
 }
+.wa-settings-options .wa-extension-master-status {
+  display: none;
+}
 
 .wa-settings-options .wa-extension-master .wa-switch,
 .wa-settings-options .wa-extension-master .wa-switch input {
@@ -2594,6 +2597,23 @@
   }
   .wa-settings-options .wa-options-page-heading h2 {
     font-size: 23px;
+  }
+}
+@media (max-width: 360px) {
+  .wa-settings-options .wa-extension-master {
+    grid-template-columns: 32px minmax(0, 1fr) 40px;
+    gap: 10px;
+    min-height: 56px;
+    padding: 10px 12px;
+  }
+  .wa-settings-options .wa-extension-master-mark {
+    width: 32px;
+    height: 32px;
+    border-radius: var(--wa-radius-md);
+  }
+  .wa-settings-options .wa-extension-master .wa-capability-copy > span,
+  .wa-settings-options .wa-extension-master-status {
+    display: none;
   }
 }
 @media (prefers-color-scheme: dark) {

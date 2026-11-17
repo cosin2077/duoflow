@@ -48,9 +48,29 @@ test("side panel associates two pages above the composer and sends both in one r
   await panel.setViewportSize({ width: 360, height: 640 });
   const composer = panel.locator(".wa-composer");
   const input = composer.getByRole("combobox", { name: "给 Agent 的指令" });
+  await input.fill("/");
+  await expect(composer.getByRole("listbox", { name: "斜杠命令" })).toBeVisible();
+  await composer.getByRole("button", { name: "关联其他页面" }).click();
+  await expect(composer.getByRole("listbox", { name: "选择关联页面" })).toBeVisible();
+  await expect(composer.getByRole("listbox", { name: "斜杠命令" })).toHaveCount(0);
+  await composer.getByRole("button", { name: "关联其他页面" }).click();
   await input.fill("请对比 @");
+  const relatedListId = await input.getAttribute("aria-controls");
+  expect(relatedListId).toBeTruthy();
+  await expect(input).toHaveAttribute("aria-expanded", "true");
+  await expect(composer.getByRole("listbox", { name: "选择关联页面" })).toHaveAttribute(
+    "id",
+    relatedListId ?? "",
+  );
   const longOption = composer.getByRole("option", { name: /当前项目的整体情况/u });
   await expect(longOption).toBeVisible();
+  await input.press("ArrowDown");
+  const activeOptionId = await input.getAttribute("aria-activedescendant");
+  expect(activeOptionId).toBeTruthy();
+  await expect(composer.locator(`[id="${activeOptionId}"]`)).toHaveAttribute(
+    "aria-selected",
+    "true",
+  );
   const longTitleLayout = await longOption.locator("strong").evaluate((title) => ({
     clipped: title.scrollWidth > title.clientWidth,
     overflow: getComputedStyle(title).textOverflow,
@@ -61,6 +81,7 @@ test("side panel associates two pages above the composer and sends both in one r
   const contextTrigger = composer.getByRole("button", { name: "关联其他页面" });
   await panel.locator(".wa-chat-header").click({ position: { x: 5, y: 5 } });
   await expect(contextMenu).toHaveCount(0);
+  await expect(input).toHaveAttribute("aria-expanded", "false");
   await contextTrigger.click();
   await expect(contextMenu).toBeVisible();
   await contextTrigger.click();
