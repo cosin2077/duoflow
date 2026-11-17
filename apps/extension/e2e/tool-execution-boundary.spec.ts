@@ -174,7 +174,7 @@ test("externalizes a large result and lets the model read the same FileSystem fi
 test("a repeated trusted Enter cannot approve the next tool request", async ({
   extension,
   providerServer,
-}) => {
+}, testInfo) => {
   await extension.configureProvider(providerServer.primaryUrl);
   const prompt = "APPROVAL_REPEAT_KEY";
   providerServer.agentResponder = ({ messages }) => {
@@ -193,6 +193,14 @@ test("a repeated trusted Enter cannot approve the next tool request", async ({
     await expect(extension.page.locator(".wa-approval-prompt:visible")).toBeVisible();
 
     const promptCard = extension.page.locator(".wa-approval-prompt:visible");
+    await expect(promptCard.locator(".wa-approval-action")).toBeVisible();
+    await extension.page.screenshot({ path: testInfo.outputPath("approval-card.png") });
+    await extension.page.setViewportSize({ width: 400, height: 640 });
+    await expect
+      .poll(async () => (await extension.page.locator(".wa-page-panel").boundingBox())?.x)
+      .toBeLessThanOrEqual(1);
+    await expect(promptCard.getByRole("button", { name: "批准并继续" })).toBeVisible();
+    await extension.page.screenshot({ path: testInfo.outputPath("approval-card-400.png") });
     const detailsSummary = promptCard.getByText("技术信息", { exact: true });
     const approve = promptCard.getByRole("button", { name: "批准并继续", exact: true });
     await detailsSummary.focus();

@@ -1,6 +1,6 @@
 # Chrome 扩展对齐油猴实现 & 原生能力优化计划
 
-本计划写于油猴 0.81.0 阶段，保留为执行历史；当前基线已推进到油猴 Client 0.83.0 / Server 0.23.0 @ `7ad6548`、扩展 0.86.6，现状与剩余缺口以 [alignment.md](alignment.md) 和 [todo.md](../todo.md) 为准。原文基线：油猴 `web-assist-server/userscript/tampermonkey.web-assist.js` v0.81.0（Server 0.23.0 @ 515c4a4）；扩展 `apps/extension` v0.81.0（WXT MV3）。
+本计划写于油猴 0.81.0 阶段，保留为执行历史；当前基线已推进到油猴 Client 0.83.0 / Server 0.23.0 @ `7ad6548`、扩展 0.86.7，现状与剩余缺口以 [alignment.md](alignment.md) 和 [todo.md](../todo.md) 为准。原文基线：油猴 `web-assist-server/userscript/tampermonkey.web-assist.js` v0.81.0（Server 0.23.0 @ 515c4a4）；扩展 `apps/extension` v0.81.0（WXT MV3）。
 既有 [alignment.md](alignment.md) 已逐项登记 74 个上游工具的入口；本计划只记录**真实运行中暴露的缺口**与**扩展原生体验**的优化顺序。
 
 ## 0. 运行环境（本机验证）

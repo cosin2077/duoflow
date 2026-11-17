@@ -299,17 +299,31 @@
 }
 .wa-approval-prompt {
   display: grid;
-  grid-template-columns: auto minmax(0, 1fr);
-  gap: var(--wa-md);
-  padding: var(--wa-lg);
-  border-block: 1px solid color-mix(in oklab, var(--wa-error) 40%, var(--wa-line));
+  grid-template-columns: 34px minmax(0, 1fr);
+  gap: 12px;
+  margin: 8px 12px;
+  padding: 16px;
+  border: 1px solid var(--wa-line);
+  border-radius: 16px;
   color: var(--wa-ink);
-  background: color-mix(in oklab, var(--wa-error) 7%, var(--wa-paper-raised));
+  background: var(--wa-paper-raised);
+  box-shadow: 0 4px 16px color-mix(in srgb, var(--wa-ink) 5%, transparent);
+}
+.wa-approval-prompt:not(.is-compact) > svg {
+  box-sizing: content-box;
+  width: 18px;
+  height: 18px;
+  padding: 8px;
+  border-radius: 10px;
+  color: var(--wa-warning-ink-strong);
+  background: var(--wa-warning);
+}
+.wa-approval-content {
+  min-width: 0;
 }
 
 .wa-approval-conversation {
-  border-color: color-mix(in oklab, var(--wa-warning-ink) 40%, var(--wa-line));
-  background: var(--wa-warning);
+  border-color: color-mix(in srgb, var(--wa-warning-ink) 25%, var(--wa-line));
 }
 .wa-approval-conversation > svg {
   color: var(--wa-warning-ink);
@@ -317,7 +331,18 @@
 
 .wa-approval-prompt h3,
 .wa-approval-prompt p {
-  margin: 0 0 var(--wa-sm);
+  margin: 0 0 8px;
+}
+.wa-approval-prompt:not(.is-compact) h3 {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  min-height: 34px;
+  margin: 0 0 8px;
+  font-size: var(--wa-font-sm);
+  font-weight: 650;
+  line-height: 1.25;
 }
 
 .wa-approval-prompt pre {
@@ -336,31 +361,56 @@
   font-size: var(--wa-font-sm);
 }
 .wa-approval-technical {
-  margin: 0 0 var(--wa-sm);
+  margin: 12px 0 0;
 }
 .wa-approval-technical summary {
   cursor: pointer;
   color: var(--wa-ink-soft);
   font-size: var(--wa-font-sm);
 }
+.wa-approval-prompt:not(.is-compact) .wa-approval-technical summary:hover {
+  color: var(--wa-accent);
+}
 .wa-approval-actions {
   display: flex;
   flex-wrap: wrap;
   justify-content: flex-end;
   gap: var(--wa-sm);
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px solid var(--wa-line);
 }
 .wa-approval-actions button {
-  min-height: 2rem;
-  padding: var(--wa-xs) var(--wa-sm);
+  min-height: 40px;
+  padding: 0 14px;
   border: 1px solid var(--wa-line);
-  border-radius: var(--wa-radius-sm);
+  border-radius: 9px;
   color: var(--wa-ink);
-  background: var(--wa-paper);
+  background: var(--wa-paper-raised);
   font: inherit;
+  font-size: var(--wa-font-sm);
+  font-weight: 550;
+  cursor: pointer;
+}
+.wa-approval-prompt:not(.is-compact) .wa-approval-actions > button[aria-label="批准并继续"] {
+  border-color: var(--wa-accent);
+  color: var(--wa-on-accent);
+  background: var(--wa-accent);
+}
+.wa-approval-prompt:not(.is-compact) .wa-approval-actions > button:hover {
+  filter: brightness(0.96);
+}
+.wa-approval-prompt:not(.is-compact) .wa-approval-actions > button:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 3px var(--wa-accent-soft);
 }
 .wa-approval-conversation .wa-approval-actions button:last-child {
   border-color: var(--wa-warning-ink);
   color: var(--wa-warning-ink);
+}
+.wa-approval-prompt.is-compact .wa-approval-actions {
+  padding-top: 0;
+  border-top: 0;
 }
 
 .wa-recovery-prompt {
@@ -641,45 +691,6 @@
 .wa-conversation-progress-stop:focus-visible {
   outline: var(--wa-focus-ring);
   outline-offset: 2px;
-}
-/* Waiting skeleton: a visible in-progress placeholder that yields once the reply arrives. */
-.wa-waiting-skeleton {
-  display: grid;
-  gap: var(--wa-md);
-  margin-top: 2px;
-  padding: var(--wa-md);
-  border-radius: var(--wa-radius-md);
-}
-.wa-waiting-skeleton-line {
-  display: block;
-  width: 100%;
-  height: 12px;
-  border-radius: var(--wa-radius-sm);
-  background: var(--wa-paper-muted);
-  background-image: linear-gradient(
-    90deg,
-    transparent 0%,
-    color-mix(in srgb, var(--wa-accent) 12%, transparent) 50%,
-    transparent 100%
-  );
-  background-size: 220% 100%;
-  background-position: 120% 0;
-  animation: wa-skeleton-sweep 1.6s ease-in-out infinite;
-}
-.wa-waiting-skeleton-line.is-title {
-  width: 42%;
-  height: 14px;
-}
-.wa-waiting-skeleton-line.is-short {
-  width: 64%;
-}
-@keyframes wa-skeleton-sweep {
-  from {
-    background-position: 120% 0;
-  }
-  to {
-    background-position: -100% 0;
-  }
 }
 .wa-conversation-empty-state {
   display: flex;
@@ -5563,10 +5574,6 @@ mark.wa-research-text.is-pending {
   .wa-message.wa-message-new {
     animation: none;
   }
-  .wa-waiting-skeleton-line {
-    animation: none;
-    background-image: none;
-  }
   .wa-conversation-progress-dot {
     animation: none;
   }
@@ -6596,6 +6603,58 @@ button[aria-busy="true"]:not([data-busy-cancellable]):not([data-busy-label])::af
 .wa-approval-action {
   display: block;
   font-size: var(--wa-font-md);
+}
+.wa-approval-prompt:not(.is-compact) .wa-approval-action {
+  margin-bottom: 6px;
+  font-size: var(--wa-font-md);
+  font-weight: 650;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+.wa-approval-prompt:not(.is-compact) .wa-approval-scope {
+  width: fit-content;
+  max-width: 100%;
+  margin-bottom: 10px;
+  padding: 3px 8px;
+  border: 1px solid var(--wa-line);
+  border-radius: var(--wa-radius-pill);
+  color: var(--wa-ink-soft);
+  background: var(--wa-paper-muted);
+  font-size: var(--wa-font-xs);
+}
+.wa-approval-prompt:not(.is-compact) .wa-approval-content > p {
+  color: var(--wa-ink-soft);
+  font-size: var(--wa-font-sm);
+  line-height: 1.5;
+}
+.wa-approval-prompt:not(.is-compact) .wa-approval-content > p[role="alert"] {
+  color: var(--wa-error-ink);
+}
+.wa-approval-prompt:not(.is-compact) .wa-approval-badge {
+  padding: 2px 7px;
+  border-radius: var(--wa-radius-pill);
+  color: var(--wa-warning-ink-strong);
+  background: var(--wa-warning);
+  font-size: var(--wa-font-2xs);
+  font-weight: 600;
+}
+@container (max-width: 420px) {
+  .wa-approval-prompt:not(.is-compact) {
+    grid-template-columns: 1fr;
+    gap: 8px;
+    margin-inline: 8px;
+    padding: 14px;
+  }
+  .wa-approval-prompt:not(.is-compact) > svg {
+    display: none;
+  }
+  .wa-approval-prompt:not(.is-compact) h3 {
+    min-height: 0;
+  }
+  .wa-approval-prompt:not(.is-compact) .wa-approval-actions > button {
+    flex: 1 1 auto;
+    min-height: 42px;
+  }
 }
 
 .wa-header-text {

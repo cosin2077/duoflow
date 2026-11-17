@@ -1,6 +1,6 @@
 # 待办
 
-## 当前续接状态（2026-11-17，0.86.6）
+## 当前续接状态（2026-11-17，0.86.7）
 
 - **Batch 1 & Batch 2 体验与协议收敛已完成并验证**：
   - Batch 1（运行时与文件）：`f481192` 移植（1500 tokens / 6 KiB 预览预算与 `readHint`）；`file_system read` 裸 `nextCursor` 游标连续读取放行；`run_js` eval 执行语义与语法错误自愈指引；`agent.files.read` RPC 多窗口分页隔离；`FileWorkspaceDialog` 剥离临时前缀。

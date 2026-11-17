@@ -1126,16 +1126,6 @@ export function MessageList({
                   ) : null}
                 </li>
               ) : null}
-              {!compact &&
-              showConversationProgress &&
-              ["requesting", "waiting", "retrying"].includes(activityProjection.phase) ? (
-                <li className="wa-waiting-skeleton" aria-hidden="true">
-                  <span className="wa-waiting-skeleton-line is-title" />
-                  <span className="wa-waiting-skeleton-line" />
-                  <span className="wa-waiting-skeleton-line" />
-                  <span className="wa-waiting-skeleton-line is-short" />
-                </li>
-              ) : null}
             </ol>
           </>
         )}
