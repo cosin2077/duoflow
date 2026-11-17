@@ -1,4 +1,5 @@
 import type {
+  ArtifactId,
   ConversationActivityPhase,
   ConversationDraft,
   ConversationId,
@@ -57,8 +58,18 @@ export interface ComposerProps {
     draft: ConversationDraft,
     relatedPage?: { title: string; url: string; text: string },
   ): Promise<boolean | undefined> | boolean | undefined;
-  onQueue?: ((message: string) => Promise<boolean | undefined> | boolean | undefined) | undefined;
-  onSteer?: ((message: string) => Promise<boolean | undefined> | boolean | undefined) | undefined;
+  onQueue?:
+    | ((
+        message: string,
+        artifactIds: readonly ArtifactId[],
+      ) => Promise<boolean | undefined> | boolean | undefined)
+    | undefined;
+  onSteer?:
+    | ((
+        message: string,
+        artifactIds: readonly ArtifactId[],
+      ) => Promise<boolean | undefined> | boolean | undefined)
+    | undefined;
   runningSendMode?: "queue" | "steer";
   onAutoSteerPrompt?: (command: {
     kind: "get" | "clear" | "set";
@@ -209,7 +220,9 @@ function ComposerSession({
   const stopVisible =
     onStop !== undefined &&
     (running || autoSteering || taskState === "approval" || stopping || startingRun);
-  const sendButtonVisible = !locked && (!active || hasText || autoSteering);
+  // Attachments travel with the accepted message, so a running send is actionable with files only.
+  const sendButtonVisible =
+    !locked && (!active || hasText || autoSteering || attachments.length > 0);
   const reserveSidepanelSendButton =
     variant === "sidepanel" && active && locked && !sendButtonVisible;
   // WA-023: an empty send does nothing, so it must not look actionable.
@@ -262,10 +275,6 @@ function ComposerSession({
     const message =
       (liveText ?? draft.text).trim() || (attachments.length > 0 ? "请分析这些附件" : "");
     if (!message || disabled || locked || pendingAttachments > 0 || permissionSaving) return;
-    if (running && attachments.length > 0) {
-      setAttachmentError("带附件的消息请等待当前运行结束");
-      return;
-    }
     const parsed = parseComposerSlashCommand(message);
     if (parsed && !parsed.command.acceptsArgs && parsed.args) {
       setAttachmentError(`${parsed.command.name} 不接受参数`);
@@ -386,20 +395,33 @@ function ComposerSession({
         parsed?.command.action === "research" || isDeepResearchRequest(prompt);
       const researchPrompt =
         researchMessage && !isDeepResearchRequest(prompt) ? `/research ${prompt}` : prompt;
-      const prepared = (await draftController.prepareSubmission(conversationId, researchPrompt))
-        .draft;
+      const preparedView = await draftController.prepareSubmission(conversationId, researchPrompt);
+      const prepared = preparedView.draft;
       const context = contextPage;
+      // A running send now carries its files, so the accepted message consumes them from the draft.
+      const acceptedAttachments = active ? prepared.artifactIds : [];
       const accepted = await (forceSteer || steerMode
-        ? onSteer?.(researchPrompt)
+        ? onSteer?.(researchPrompt, acceptedAttachments)
         : running
-          ? onQueue?.(researchPrompt)
+          ? onQueue?.(researchPrompt, acceptedAttachments)
           : onSend(
               prepared,
               context ? { title: context.title, url: context.url, text: context.text } : undefined,
             ));
       if (accepted === false) return;
       if (context && !running && !forceSteer && !steerMode) setContextPage(undefined);
-      if (running || autoSteering) await draftController.setText(conversationId, "");
+      if (running || autoSteering) {
+        if (acceptedAttachments.length === 0) await draftController.setText(conversationId, "");
+        else
+          await draftController
+            .consume(conversationId, prepared.revision, {
+              text: prepared.text,
+              artifactIds: acceptedAttachments,
+            })
+            .catch(async () => {
+              await draftController.setText(conversationId, "").catch(() => undefined);
+            });
+      }
       setAttachmentError(undefined);
       if (fileInput.current) fileInput.current.value = "";
     })().catch((error: unknown) =>
@@ -408,11 +430,9 @@ function ComposerSession({
   };
   const addFiles = useCallback(
     (files: readonly File[]) => {
+      // Attachments are staged in the draft and only leave it with an accepted message, so they are
+      // safe to add while a run is active.
       if (disabled) return;
-      if (active) {
-        setAttachmentError("带附件的消息请等待当前运行结束");
-        return;
-      }
       setPendingAttachments((count) => count + 1);
       void draftController
         .addFiles(conversationId, files)
@@ -422,7 +442,7 @@ function ComposerSession({
         )
         .finally(() => setPendingAttachments((count) => count - 1));
     },
-    [conversationId, draftController, active, disabled],
+    [conversationId, draftController, disabled],
   );
   /**
    * The draft round-trips through the background (slower from the side panel), so Enter right
@@ -487,18 +507,13 @@ function ComposerSession({
           permissionSaving ||
           disabled ||
           pendingAttachments > 0 ||
-          !canSubmit ||
-          (active && attachments.length > 0)
+          !canSubmit
         }
       >
         {steerMode ? <Zap strokeWidth={1.6} size={16} aria-hidden="true" /> : <ArrowUpIcon />}
       </button>
     ) : null;
   const steerNow = () => {
-    if (attachments.length > 0) {
-      setAttachmentError("带附件的消息请等待当前运行结束");
-      return;
-    }
     submit(composerInput.current?.value, true);
   };
   const handleKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
@@ -540,10 +555,6 @@ function ComposerSession({
     if (event.key !== "Enter" || event.shiftKey || event.nativeEvent.isComposing) return;
     event.preventDefault();
     if (running && (event.ctrlKey || event.metaKey)) {
-      if (attachments.length > 0) {
-        setAttachmentError("带附件的消息请等待当前运行结束");
-        return;
-      }
       if (parseComposerSlashCommand(composerInput.current?.value ?? "")) submitLive(true);
       else steerNow();
       return;

@@ -1,4 +1,5 @@
 import {
+  type ArtifactId,
   type ConversationId,
   createId,
   type QueuedInstruction,
@@ -27,8 +28,9 @@ export class RunQueueRepository {
     conversationId: ConversationId,
     contentInput: string,
     researchMode?: boolean,
+    artifactIds: readonly ArtifactId[] = [],
   ): Promise<QueuedInstruction> {
-    return this.enqueueInternal(conversationId, contentInput, researchMode);
+    return this.enqueueInternal(conversationId, contentInput, researchMode, artifactIds);
   }
 
   async enqueueRuntimeOccurrence(
@@ -84,6 +86,7 @@ export class RunQueueRepository {
     conversationId: ConversationId,
     contentInput: string,
     researchMode?: boolean,
+    artifactIds: readonly ArtifactId[] = [],
   ): Promise<QueuedInstruction> {
     const enableResearchMode = researchMode === true || isDeepResearchRequest(contentInput);
     const content =
@@ -97,6 +100,7 @@ export class RunQueueRepository {
         conversationId,
         content,
         ...(enableResearchMode ? { researchMode: true } : {}),
+        ...(artifactIds.length === 0 ? {} : { artifactIds: [...artifactIds] }),
         position: existing.length,
         createdAt: timestamp,
         updatedAt: timestamp,

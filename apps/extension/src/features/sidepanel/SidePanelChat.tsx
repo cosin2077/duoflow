@@ -1,6 +1,7 @@
 import {
   type AgentRun,
   type AgentSessionSnapshot,
+  type ArtifactId,
   type ConversationDraft,
   type ConversationId,
   ConversationIdSchema,
@@ -1177,7 +1178,11 @@ export function SidePanelChat({
     void queueVersion;
     reloadQueue();
   }, [reloadQueue, queueVersion]);
-  const sendRunInstruction = async (message: string, kind: "queue" | "steer") => {
+  const sendRunInstruction = async (
+    message: string,
+    kind: "queue" | "steer",
+    artifactIds: readonly string[] = [],
+  ) => {
     if (!session || !source || editorStatus.current.busy || editorStatus.current.readOnly)
       return false;
     const runId = session.run.id;
@@ -1187,10 +1192,10 @@ export function SidePanelChat({
         throw new Error("任务状态已变化，请重新发送");
       }
       if (kind === "queue") {
-        await source.enqueue(runId, message);
+        await source.enqueue(runId, message, undefined, artifactIds as ArtifactId[]);
         reloadQueue();
       } else {
-        const accepted = await source.steer(runId, message);
+        const accepted = await source.steer(runId, message, artifactIds as ArtifactId[]);
         if (accepted === false) {
           toastPush.current?.({
             kind: "error",

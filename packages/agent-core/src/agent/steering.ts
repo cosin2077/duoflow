@@ -1,7 +1,11 @@
-import type { PromptEnvelopeProjection } from "@web-assist/contracts";
+import type { ArtifactId, PromptEnvelopeProjection } from "@web-assist/contracts";
+
+/** Text used when a user steers with attachments but no instruction. */
+export const ATTACHMENT_ONLY_INSTRUCTION = "请分析这些附件";
 
 export interface SteeringInstruction {
   message: string;
+  artifactIds: ArtifactId[];
   promptEnvelope: PromptEnvelopeProjection;
 }
 
@@ -20,14 +24,20 @@ const userSteeringEnvelope = (message: string): PromptEnvelopeProjection => ({
 export class SteeringQueue {
   private readonly pending: SteeringInstruction[] = [];
 
-  push(message: string, promptEnvelope?: PromptEnvelopeProjection): void {
-    const content = message.trim();
-    if (content) {
-      this.pending.push({
-        message: content,
-        promptEnvelope: promptEnvelope ?? userSteeringEnvelope(content),
-      });
-    }
+  push(
+    message: string,
+    promptEnvelope?: PromptEnvelopeProjection,
+    artifactIds: readonly ArtifactId[] = [],
+  ): void {
+    const trimmed = message.trim();
+    // A steering message may now carry files on its own; only drop it when it has neither.
+    if (!trimmed && artifactIds.length === 0) return;
+    const content = trimmed || ATTACHMENT_ONLY_INSTRUCTION;
+    this.pending.push({
+      message: content,
+      artifactIds: [...artifactIds],
+      promptEnvelope: promptEnvelope ?? userSteeringEnvelope(content),
+    });
   }
 
   hasPending(): boolean {

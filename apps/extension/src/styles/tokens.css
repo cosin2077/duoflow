@@ -2597,6 +2597,18 @@
   font-size: 11px;
   line-height: 20px;
 }
+/* A queued instruction can carry files; the badge keeps that visible before it runs. */
+.wa-queue-attachments {
+  flex: none;
+  padding: 0 6px;
+  height: 20px;
+  border-radius: var(--wa-radius-sm);
+  background: var(--wa-line-subtle);
+  color: var(--wa-ink-soft);
+  font-size: 11px;
+  line-height: 20px;
+  white-space: nowrap;
+}
 .wa-queue-actions {
   display: flex;
   width: 0;

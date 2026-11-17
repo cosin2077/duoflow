@@ -673,7 +673,7 @@ describe("Composer", () => {
     await user.click(screen.getByRole("button", { name: "排队" }));
 
     expect(onSend).not.toHaveBeenCalled();
-    expect(onQueue).toHaveBeenCalledWith("先看第二段");
+    expect(onQueue).toHaveBeenCalledWith("先看第二段", []);
     // No stop handler here, so the status stays a disabled button rather than split text.
     expect(screen.queryByRole("button", { name: "排队" })).not.toBeInTheDocument();
   });
@@ -747,7 +747,8 @@ describe("Composer", () => {
         getData: () => "",
       },
     });
-    expect(screen.getByText("带附件的消息请等待当前运行结束")).toBeInTheDocument();
+    // The upload is still in flight, so nothing is staged in the draft yet and the send stays inert.
+    expect(screen.queryByText("pending.txt")).not.toBeInTheDocument();
     const stop = await screen.findByRole("button", { name: "停止任务" });
     expect(stop).toBeEnabled();
     await user.click(stop);
@@ -768,7 +769,7 @@ describe("Composer", () => {
 
     fireEvent.keyDown(textbox, { key: "Enter", ctrlKey: true });
 
-    await waitFor(() => expect(onSteer).toHaveBeenCalledWith("立即改为检查来源"));
+    await waitFor(() => expect(onSteer).toHaveBeenCalledWith("立即改为检查来源", []));
     expect(onQueue).not.toHaveBeenCalled();
     expect(onSend).not.toHaveBeenCalled();
     await waitFor(() => expect(textbox).toHaveValue(""));
@@ -809,12 +810,12 @@ describe("Composer", () => {
     expect(onSteer).not.toHaveBeenCalled();
     expect(onStop).not.toHaveBeenCalled();
     fireEvent.keyDown(input, { key: "Enter", ctrlKey: true });
-    await waitFor(() => expect(onSteer).toHaveBeenCalledWith("先看校验"));
+    await waitFor(() => expect(onSteer).toHaveBeenCalledWith("先看校验", []));
   });
 
-  it("preserves the running message and attachments instead of dropping them into a text queue", async () => {
+  it("queues a running message together with its attachments and clears the draft", async () => {
     const onSend = vi.fn();
-    const onQueue = vi.fn();
+    const onQueue = vi.fn(async () => true);
     const file = new File(["image"], "running.png", { type: "image/png" });
     const user = userEvent.setup();
     render(<DraftComposer running onSend={onSend} onQueue={onQueue} />);
@@ -828,13 +829,72 @@ describe("Composer", () => {
       },
     });
     const textbox = screen.getByRole("combobox", { name: "给 Agent 的补充指令" });
+    await waitFor(() => expect(screen.getByText("running.png")).toBeInTheDocument());
     await user.type(textbox, "结合截图继续检查");
-    expect(screen.getByRole("button", { name: "排队" })).toBeEnabled();
+    await user.click(screen.getByRole("button", { name: "排队" }));
+
+    await waitFor(() => expect(onQueue).toHaveBeenCalledOnce());
+    const [message, artifactIds] = onQueue.mock.calls[0] as unknown as [
+      string,
+      readonly string[],
+    ];
+    expect(message).toBe("结合截图继续检查");
+    expect(artifactIds).toHaveLength(1);
+    expect(screen.queryByText("带附件的消息请等待当前运行结束")).not.toBeInTheDocument();
+    await waitFor(() => expect(textbox).toHaveValue(""));
+    await waitFor(() => expect(screen.queryByText("running.png")).not.toBeInTheDocument());
     expect(onSend).not.toHaveBeenCalled();
-    expect(onQueue).not.toHaveBeenCalled();
-    expect(textbox).toHaveValue("结合截图继续检查");
-    expect(screen.queryByText("running.png")).not.toBeInTheDocument();
-    expect(screen.getByText("带附件的消息请等待当前运行结束")).toBeInTheDocument();
+  });
+
+  it("steers with attachments instead of refusing the shortcut", async () => {
+    const onSteer = vi.fn(async () => true);
+    const file = new File(["image"], "steer.png", { type: "image/png" });
+    const user = userEvent.setup();
+    render(<DraftComposer running onSend={vi.fn()} onSteer={onSteer} />);
+
+    const input = await screen.findByRole("combobox", { name: "给 Agent 的补充指令" });
+    fireEvent.paste(input, {
+      clipboardData: {
+        files: [file],
+        items: [{ kind: "file", getAsFile: () => file }],
+        getData: () => "",
+      },
+    });
+    await waitFor(() => expect(screen.getByText("steer.png")).toBeInTheDocument());
+    await user.type(input, "先看这张图");
+    fireEvent.keyDown(input, { key: "Enter", ctrlKey: true });
+
+    await waitFor(() => expect(onSteer).toHaveBeenCalledOnce());
+    const [message, artifactIds] = onSteer.mock.calls[0] as unknown as [
+      string,
+      readonly string[],
+    ];
+    expect(message).toBe("先看这张图");
+    expect(artifactIds).toHaveLength(1);
+    expect(screen.queryByText("带附件的消息请等待当前运行结束")).not.toBeInTheDocument();
+  });
+
+  it("accepts a new attachment while the run is active", async () => {
+    const user = userEvent.setup();
+    render(<DraftComposer running onSend={vi.fn()} onQueue={async () => true} />);
+
+    const input = await screen.findByRole("combobox", { name: "给 Agent 的补充指令" });
+    fireEvent.paste(input, {
+      clipboardData: {
+        files: [new File(["image"], "late.png", { type: "image/png" })],
+        items: [
+          {
+            kind: "file",
+            getAsFile: () => new File(["image"], "late.png", { type: "image/png" }),
+          },
+        ],
+        getData: () => "",
+      },
+    });
+
+    await waitFor(() => expect(screen.getByText("late.png")).toBeInTheDocument());
+    expect(screen.queryByText("带附件的消息请等待当前运行结束")).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: /移除附件 late\.png|预览附件 late\.png/ }));
   });
 });
 
@@ -1646,6 +1706,17 @@ describe("ChatShell", () => {
     await screen.findByText("evidence.json");
   });
 
+  it("accepts a file dropped while the run is active", async () => {
+    render(<DraftChatShell messages={[]} status="running" onSend={() => undefined} />);
+    const shell = screen.getByRole("region", { name: "Web Assist 对话" });
+    const file = new File(["image"], "dropped-while-running.png", { type: "image/png" });
+
+    fireEvent.drop(shell, { dataTransfer: { files: [file], types: ["Files"] } });
+
+    expect(await screen.findByText("dropped-while-running.png")).toBeVisible();
+    expect(screen.queryByText("带附件的消息请等待当前运行结束")).not.toBeInTheDocument();
+  });
+
   it("reports the shared attachment limits for whole-panel drops", async () => {
     render(<DraftChatShell messages={[]} status="paused" onSend={() => undefined} />);
     const oversized = new File(["large"], "large.bin");
@@ -2004,7 +2075,7 @@ describe("ChatShell", () => {
     fireEvent.change(textbox, { target: { value: "改查价格" } });
     await waitFor(() => expect(textbox).toHaveValue("改查价格"));
     fireEvent.keyDown(textbox, { key: "Enter", metaKey: true });
-    await waitFor(() => expect(onSteer).toHaveBeenCalledWith("改查价格"));
+    await waitFor(() => expect(onSteer).toHaveBeenCalledWith("改查价格", []));
     expect(onQueue).not.toHaveBeenCalled();
   });
 
@@ -2023,7 +2094,7 @@ describe("ChatShell", () => {
     const input = await screen.findByRole("combobox", { name: "给 Agent 的补充指令" });
     fireEvent.change(input, { target: { value: "立即调整" } });
     fireEvent.keyDown(input, { key: "Enter" });
-    await waitFor(() => expect(onSteer).toHaveBeenCalledWith("立即调整"));
+    await waitFor(() => expect(onSteer).toHaveBeenCalledWith("立即调整", []));
     expect(onQueue).not.toHaveBeenCalled();
     expect(screen.queryByRole("radiogroup", { name: "运行中发送方式" })).toBeNull();
   });
@@ -2366,7 +2437,7 @@ describe("ChatShell", () => {
     await user.type(textbox, "改查第二部分");
     await user.click(screen.getByRole("button", { name: "插话" }));
 
-    expect(onSteer).toHaveBeenCalledWith("改查第二部分");
+    expect(onSteer).toHaveBeenCalledWith("改查第二部分", []);
     expect(textbox).toHaveValue("");
   });
 
@@ -2421,6 +2492,21 @@ describe("ChatShell", () => {
 
     expect(onSteerQueued).toHaveBeenCalledWith(instruction.id);
     expect(onRemoveQueued).toHaveBeenCalledWith(instruction.id);
+  });
+
+  it("shows how many attachments a queued instruction will send", () => {
+    const item = QueuedInstructionSchema.parse({
+      id: createId("queue"),
+      conversationId: createId("conversation"),
+      content: "结合截图检查",
+      artifactIds: [createId("artifact"), createId("artifact")],
+      position: 0,
+      createdAt: 1,
+      updatedAt: 1,
+    });
+    render(<MessageQueue items={[item]} />);
+
+    expect(screen.getByText("附 2 个文件")).toBeVisible();
   });
 
   it("announces keyboard queue reordering and exposes item positions", () => {

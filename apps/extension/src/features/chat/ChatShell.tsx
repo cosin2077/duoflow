@@ -155,9 +155,9 @@ export interface ChatShellProps {
   onListContextTabs?: ComposerProps["onListContextTabs"];
   onReadContextTab?: ComposerProps["onReadContextTab"];
   queuedInstructions?: QueuedInstruction[];
-  onQueue?: ((message: string) => Promise<boolean | undefined> | boolean | undefined) | undefined;
+  onQueue?: ComposerProps["onQueue"];
   runningSendMode?: "queue" | "steer";
-  onSteer?: ((message: string) => Promise<boolean | undefined> | boolean | undefined) | undefined;
+  onSteer?: ComposerProps["onSteer"];
   onAutoSteerPrompt?: ComposerProps["onAutoSteerPrompt"] | undefined;
   onModel?: ComposerProps["onModel"] | undefined;
   permission?: ComposerProps["permission"] | undefined;
@@ -566,8 +566,6 @@ export function ChatShell({
   const attachmentDrop = useAttachmentDrop({
     onFiles: async (files) => {
       if (editorDisabled) throw new Error("请先在这里继续编辑，再添加附件");
-      if (active.includes(status) || stopping || activity?.phase === "steering")
-        throw new Error("带附件的消息请等待当前运行结束");
       const view = await draftController.addFiles(conversationId, files);
       if (view.attachmentWarnings?.length) throw new Error(view.attachmentWarnings.join("；"));
     },
