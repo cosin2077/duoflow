@@ -779,6 +779,38 @@ function publicSettingsSnapshot() {
 }
 
 describe("PageAgentApp agent workflow", () => {
+  it("selects another tab with @ and sends its text as separate environment context", async () => {
+    const start = vi.fn(async () => session("running", ["关联页面已接收"]));
+    const source = agentSource({
+      start,
+      listContextTabs: vi.fn(async () => [
+        { id: 9, title: "参考页", url: "https://reference.test/" },
+      ]),
+      readContextTab: vi.fn(async () => ({
+        title: "参考页",
+        url: "https://reference.test/",
+        text: "参考页正文",
+      })),
+    });
+    render(<PageAgentApp agentSource={source} />);
+    await userEvent.setup().click(screen.getByRole("button", { name: "打开 Web Assist" }));
+    const input = screen.getByRole("combobox", { name: "给 Agent 的指令" });
+    await userEvent.setup().type(input, "总结 @");
+    await userEvent.setup().click(await screen.findByRole("option", { name: /参考页/u }));
+    await waitFor(() => expect(input).toHaveValue("总结 "));
+    await userEvent.setup().click(screen.getByRole("button", { name: "发送指令" }));
+    await waitFor(() =>
+      expect(start).toHaveBeenCalledWith(
+        "总结",
+        undefined,
+        [],
+        expect.objectContaining({
+          relatedPages: [{ title: "参考页", url: "https://reference.test/", text: "参考页正文" }],
+        }),
+        expect.any(String),
+      ),
+    );
+  });
   it("dismisses only this document's UI, keeps live tasks subscribed and blocks reopening until a new document", async () => {
     const pageUiState = new PageUiState();
     const running = session("running", ["后台继续"]);

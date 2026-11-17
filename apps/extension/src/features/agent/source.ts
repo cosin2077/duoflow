@@ -19,6 +19,8 @@ import { type TaskCriterion, type TaskOutcome, TaskOutcomeSchema } from "./task-
 
 export interface AgentSource {
   getTabId?(): Promise<number | undefined>;
+  listContextTabs?(): Promise<Array<{ id: number; title: string; url: string }>>;
+  readContextTab?(tabId: number): Promise<{ title: string; url: string; text: string }>;
   current(): Promise<AgentSessionSnapshot | undefined>;
   list(): Promise<AgentSessionSnapshot[]>;
   listTaskTitles?(): Promise<Array<{ runId: AgentRun["id"]; title?: string }>>;
@@ -117,6 +119,16 @@ function parseOptionalSnapshot(value: unknown): AgentSessionSnapshot | undefined
 export function createChromeAgentSource(targetTabId?: number): AgentSource {
   const client = () => createChromeRpcClient(targetTabId);
   return {
+    async listContextTabs() {
+      return z
+        .array(z.object({ id: z.number(), title: z.string(), url: z.string() }))
+        .parse(await client().call("agent.context.tabs", {}));
+    },
+    async readContextTab(tabId) {
+      return z
+        .object({ title: z.string(), url: z.string(), text: z.string() })
+        .parse(await client().call("agent.context.read", { tabId }));
+    },
     async getTabId() {
       return targetTabId ?? (await chrome.runtime.sendMessage({ type: "wa.active-run.tab" }));
     },

@@ -102,6 +102,13 @@ export function presentError(raw: string | undefined): PresentedError {
   const detail = String(raw ?? "")
     .replace(PREFIX, "")
     .trim();
+  if (/the run is not active|the run is not available/iu.test(detail))
+    return {
+      summary: "任务状态已更新",
+      hint: "这次任务已结束或正在恢复，请查看对话中的最新状态。",
+      detail,
+      settingsRelated: false,
+    };
   for (const rule of TRANSPORT_RULES) {
     if (rule.test.test(detail))
       return {

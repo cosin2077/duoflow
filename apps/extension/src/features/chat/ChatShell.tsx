@@ -150,7 +150,10 @@ export interface ChatShellProps {
   draftController: ConversationDraftController;
   onSend(
     draft: import("@web-assist/contracts").ConversationDraft,
+    relatedPage?: { title: string; url: string; text: string },
   ): Promise<boolean | undefined> | boolean | undefined;
+  onListContextTabs?: ComposerProps["onListContextTabs"];
+  onReadContextTab?: ComposerProps["onReadContextTab"];
   queuedInstructions?: QueuedInstruction[];
   onQueue?: ((message: string) => Promise<boolean | undefined> | boolean | undefined) | undefined;
   runningSendMode?: "queue" | "steer";
@@ -244,7 +247,7 @@ function RunErrorBar({
   const showDetail = presented.detail.length > 0 && presented.detail !== presented.summary;
   const showSettings = onOpenSettings !== undefined && presented.settingsRelated;
   return (
-    <div className="wa-agent-error" role="alert">
+    <div className="wa-agent-error has-card" role="alert">
       <div className="wa-error-card">
         <strong>{presented.summary}</strong>
         <button
@@ -433,6 +436,8 @@ export function ChatShell({
   conversationId,
   draftController,
   onSend,
+  onListContextTabs,
+  onReadContextTab,
   queuedInstructions = [],
   onQueue,
   runningSendMode = "queue",
@@ -614,10 +619,13 @@ export function ChatShell({
     return () => window.clearTimeout(timer);
   }, [startingRun, status, stopping]);
   const starting = startingRun && !active.includes(status) && !stopping;
-  const handleSend = async (draft: import("@web-assist/contracts").ConversationDraft) => {
+  const handleSend = async (
+    draft: import("@web-assist/contracts").ConversationDraft,
+    relatedPage?: { title: string; url: string; text: string },
+  ) => {
     if (editorDisabled) return false;
     setStartingRun(true);
-    const accepted = await onSend(draft);
+    const accepted = await onSend(draft, relatedPage);
     if (accepted === false) setStartingRun(false);
     else setFollowRequest((current) => current + 1);
     return accepted;
@@ -1105,6 +1113,14 @@ export function ChatShell({
               onResolve={onResolveApproval}
               compact
             />
+          ) : !sidepanel && pendingApproval && onResolveApproval ? (
+            <ApprovalPrompt
+              call={pendingApproval}
+              allowConversation={allowConversationApproval}
+              messages={messages}
+              error={approvalError}
+              onResolve={onResolveApproval}
+            />
           ) : undefined
         }
         onUserInputChange={onUserInputChange}
@@ -1137,15 +1153,6 @@ export function ChatShell({
       />
       {/* R3-A/Q3: no separate "已停止" divider. Stop semantics live in the assistant trace chip
           (and RunList); when a stop happens before any output the composer simply re-enables. */}
-      {!sidepanel && pendingApproval && onResolveApproval ? (
-        <ApprovalPrompt
-          call={pendingApproval}
-          allowConversation={allowConversationApproval}
-          messages={messages}
-          error={approvalError}
-          onResolve={onResolveApproval}
-        />
-      ) : null}
       {recoveryPending ? (
         <div className="wa-recovery-prompt" role="alert">
           <div>
@@ -1333,6 +1340,8 @@ export function ChatShell({
                   attachments={draftView.attachments}
                   draftController={draftController}
                   onSend={handleSend}
+                  onListContextTabs={onListContextTabs}
+                  onReadContextTab={onReadContextTab}
                   onQueue={onQueue}
                   runningSendMode={runningSendMode}
                   onSteer={onSteer}

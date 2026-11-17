@@ -290,24 +290,37 @@
   font-size: var(--wa-font-2xs);
 }
 .wa-agent-error {
-  margin: 0;
-  padding: var(--wa-sm) var(--wa-lg);
-  border-top: 1px solid color-mix(in oklab, var(--wa-error) 45%, var(--wa-line));
-  color: var(--wa-error-ink);
-  background: color-mix(in oklab, var(--wa-error) 8%, var(--wa-paper-raised));
+  width: min(calc(100% - 32px), var(--wa-reading-width));
+  max-width: 100%;
+  margin: 8px auto;
+  padding: 12px 14px;
+  border: 1px solid color-mix(in srgb, var(--wa-error) 20%, var(--wa-line));
+  border-radius: 12px;
+  color: var(--wa-ink);
+  background: var(--wa-paper-raised);
   font-size: var(--wa-font-xs);
+  box-shadow: var(--wa-shadow-sm);
+}
+.wa-agent-error.has-card {
+  padding: 0;
 }
 .wa-approval-prompt {
   display: grid;
   grid-template-columns: 34px minmax(0, 1fr);
   gap: 12px;
-  margin: 8px 12px;
+  margin: 0;
   padding: 16px;
   border: 1px solid var(--wa-line);
   border-radius: 16px;
   color: var(--wa-ink);
   background: var(--wa-paper-raised);
   box-shadow: 0 4px 16px color-mix(in srgb, var(--wa-ink) 5%, transparent);
+}
+.wa-message-approval {
+  list-style: none;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
 }
 .wa-approval-prompt:not(.is-compact) > svg {
   box-sizing: content-box;
@@ -746,9 +759,15 @@
   background: var(--wa-warning);
 }
 .wa-message-notice.is-error {
-  border-color: color-mix(in oklab, var(--wa-error) 28%, var(--wa-line));
-  color: var(--wa-error-ink);
-  background: color-mix(in oklab, var(--wa-error) 7%, var(--wa-paper-raised));
+  width: min(100%, 480px);
+  box-sizing: border-box;
+  padding: 0;
+  border-color: var(--wa-line);
+  border-left: 3px solid var(--wa-error);
+  border-radius: 12px;
+  color: var(--wa-ink);
+  background: var(--wa-paper-raised);
+  box-shadow: var(--wa-shadow-sm);
 }
 .wa-history-load {
   display: block;
@@ -6452,7 +6471,7 @@ button[aria-busy="true"]:not([data-busy-cancellable]):not([data-busy-label])::af
 /* Consolidated failure card (single error surface). */
 .wa-error-card {
   position: relative;
-  padding-right: 36px;
+  padding: 12px 42px 12px 14px;
   display: grid;
   gap: var(--wa-xs);
 }
@@ -6477,7 +6496,8 @@ button[aria-busy="true"]:not([data-busy-cancellable]):not([data-busy-label])::af
   background: var(--wa-paper-muted);
 }
 .wa-error-card > strong {
-  font-weight: 600;
+  color: var(--wa-error-ink);
+  font-weight: 650;
 }
 .wa-error-hint {
   color: var(--wa-ink-soft);
@@ -6490,21 +6510,15 @@ button[aria-busy="true"]:not([data-busy-cancellable]):not([data-busy-label])::af
   margin-top: var(--wa-xs);
 }
 .wa-error-actions button {
-  border: 1px solid var(--wa-line);
-  border-radius: var(--wa-radius-sm);
-  /* 原来只有 2px 纵向内边距，点按目标约 20px 高，在侧栏里很容易点偏
-     却看不出反应；加到 28px 高，让鼠标点按落在按钮上的概率大得多。 */
-  min-height: 28px;
-  padding: 6px var(--wa-md);
-  color: var(--wa-ink);
-  background: var(--wa-paper-raised);
+  border: 0;
+  border-radius: 7px;
+  min-height: 32px;
+  padding: 5px 8px;
+  color: var(--wa-accent-strong);
+  background: var(--wa-accent-soft);
   font: inherit;
   font-size: var(--wa-font-xs);
   cursor: pointer;
-}
-.wa-error-actions button:first-child {
-  border-color: var(--wa-accent);
-  color: var(--wa-accent-strong);
 }
 .wa-error-detail {
   max-height: 10rem;
@@ -6516,6 +6530,65 @@ button[aria-busy="true"]:not([data-busy-cancellable]):not([data-busy-label])::af
   font-size: var(--wa-font-2xs);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
+}
+.wa-composer-context-menu {
+  display: grid;
+  gap: 4px;
+  max-height: 210px;
+  overflow-y: auto;
+  margin: 4px 0 8px;
+  padding: 6px;
+  border: 1px solid var(--wa-line);
+  border-radius: 10px;
+  background: var(--wa-paper);
+}
+.wa-composer-context-menu > button {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+  padding: 8px;
+  border: 0;
+  border-radius: 7px;
+  color: var(--wa-ink);
+  background: transparent;
+  text-align: left;
+  cursor: pointer;
+}
+.wa-composer-context-menu > button:hover,
+.wa-composer-context-menu > button[aria-selected="true"],
+.wa-composer-context-menu > button:focus-visible {
+  outline: none;
+  background: var(--wa-accent-soft);
+}
+.wa-composer-context-menu small {
+  overflow: hidden;
+  color: var(--wa-ink-soft);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.wa-composer-context-selected {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: fit-content;
+  max-width: 100%;
+  padding: 3px 7px;
+  border-radius: 7px;
+  background: var(--wa-accent-soft);
+  color: var(--wa-accent-strong);
+  font-size: var(--wa-font-xs);
+}
+.wa-composer-context-selected span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.wa-composer-context-selected button {
+  flex: none;
+  border: 0;
+  color: inherit;
+  background: transparent;
+  cursor: pointer;
 }
 
 /* Instant header labels use the accessible name and avoid duplicate native title bubbles. */
@@ -6642,7 +6715,7 @@ button[aria-busy="true"]:not([data-busy-cancellable]):not([data-busy-label])::af
   .wa-approval-prompt:not(.is-compact) {
     grid-template-columns: 1fr;
     gap: 8px;
-    margin-inline: 8px;
+    margin-inline: 0;
     padding: 14px;
   }
   .wa-approval-prompt:not(.is-compact) > svg {

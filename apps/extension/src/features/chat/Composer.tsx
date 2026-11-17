@@ -34,6 +34,12 @@ import { useSlashCommandAutocomplete } from "./use-slash-command-autocomplete";
 import { WebAssistIcon } from "./WebAssistIcon";
 
 export interface ComposerProps {
+  onListContextTabs?:
+    | (() => Promise<Array<{ id: number; title: string; url: string }>>)
+    | undefined;
+  onReadContextTab?:
+    | ((tabId: number) => Promise<{ title: string; url: string; text: string }>)
+    | undefined;
   onPreviewAttachment?: ((id: string) => void) | undefined;
   onLoadArtifact?: ((id: string) => Promise<ResolvedArtifact>) | undefined;
   permission?: ConversationPermissionProps | undefined;
@@ -47,7 +53,10 @@ export interface ComposerProps {
   draft: ConversationDraft;
   attachments: readonly StoredArtifact[];
   draftController: ConversationDraftController;
-  onSend(draft: ConversationDraft): Promise<boolean | undefined> | boolean | undefined;
+  onSend(
+    draft: ConversationDraft,
+    relatedPage?: { title: string; url: string; text: string },
+  ): Promise<boolean | undefined> | boolean | undefined;
   onQueue?: ((message: string) => Promise<boolean | undefined> | boolean | undefined) | undefined;
   onSteer?: ((message: string) => Promise<boolean | undefined> | boolean | undefined) | undefined;
   runningSendMode?: "queue" | "steer";
@@ -76,6 +85,8 @@ export function Composer({ ...props }: ComposerProps) {
 }
 
 function ComposerSession({
+  onListContextTabs,
+  onReadContextTab,
   onPreviewAttachment,
   onLoadArtifact,
   permission,
@@ -113,9 +124,50 @@ function ComposerSession({
     },
   };
   const [attachmentError, setAttachmentError] = useState<string>();
+  const [contextTabs, setContextTabs] = useState<Array<{ id: number; title: string; url: string }>>(
+    [],
+  );
+  const [contextOpen, setContextOpen] = useState(false);
+  const [contextBusy, setContextBusy] = useState(false);
+  const [contextIndex, setContextIndex] = useState(0);
+  const [contextPage, setContextPage] = useState<{
+    id: number;
+    title: string;
+    url: string;
+    text: string;
+  }>();
   const [pendingAttachments, setPendingAttachments] = useState(0);
   const fileInput = useRef<HTMLInputElement>(null);
   const composerInput = useRef<HTMLTextAreaElement>(null);
+  const openContextTabs = () => {
+    if (!onListContextTabs || active || disabled) return;
+    setContextBusy(true);
+    setContextOpen(true);
+    setContextIndex(0);
+    void onListContextTabs()
+      .then(setContextTabs)
+      .catch((error: unknown) =>
+        setAttachmentError(error instanceof Error ? error.message : "无法列出页面"),
+      )
+      .finally(() => setContextBusy(false));
+  };
+  const selectContextTab = (tab: { id: number; title: string; url: string }) => {
+    if (!onReadContextTab || contextBusy) return;
+    setContextBusy(true);
+    void onReadContextTab(tab.id)
+      .then((page) => {
+        setContextPage({ id: tab.id, ...page });
+        setContextOpen(false);
+        const current = composerInput.current?.value ?? draft.text;
+        if (current.endsWith("@"))
+          void draftController.setText(conversationId, current.slice(0, -1));
+        composerInput.current?.focus();
+      })
+      .catch((error: unknown) =>
+        setAttachmentError(error instanceof Error ? error.message : "无法读取关联页面"),
+      )
+      .finally(() => setContextBusy(false));
+  };
   const stop = useStopConfirmation({
     running: !disabled && (running || activityPhase === "steering" || activityPhase === "approval"),
     inputRef: composerInput,
@@ -336,12 +388,17 @@ function ComposerSession({
         researchMessage && !isDeepResearchRequest(prompt) ? `/research ${prompt}` : prompt;
       const prepared = (await draftController.prepareSubmission(conversationId, researchPrompt))
         .draft;
+      const context = contextPage;
       const accepted = await (forceSteer || steerMode
         ? onSteer?.(researchPrompt)
         : running
           ? onQueue?.(researchPrompt)
-          : onSend(prepared));
+          : onSend(
+              prepared,
+              context ? { title: context.title, url: context.url, text: context.text } : undefined,
+            ));
       if (accepted === false) return;
+      if (context && !running && !forceSteer && !steerMode) setContextPage(undefined);
       if (running || autoSteering) await draftController.setText(conversationId, "");
       setAttachmentError(undefined);
       if (fileInput.current) fileInput.current.value = "";
@@ -451,6 +508,29 @@ function ComposerSession({
       autocomplete.composing
     )
       return;
+    if (contextOpen) {
+      if (event.key === "Escape") {
+        event.preventDefault();
+        setContextOpen(false);
+        return;
+      }
+      if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+        event.preventDefault();
+        setContextIndex((index) =>
+          contextTabs.length === 0
+            ? 0
+            : (index + (event.key === "ArrowDown" ? 1 : -1) + contextTabs.length) %
+              contextTabs.length,
+        );
+        return;
+      }
+      if (event.key === "Enter" && !event.shiftKey) {
+        event.preventDefault();
+        const tab = contextTabs[contextIndex];
+        if (tab) selectContextTab(tab);
+        return;
+      }
+    }
     autocomplete.onKeyDown(event);
     if (event.defaultPrevented) return;
     if (event.key === "Escape") {
@@ -543,13 +623,16 @@ function ComposerSession({
             }
             rows={1}
             value={draft.text}
-            onChange={(event) =>
+            onChange={(event) => {
+              const value = event.currentTarget.value;
+              if (value.endsWith("@") && !contextOpen) openContextTabs();
+              else if (!value.endsWith("@") && contextOpen) setContextOpen(false);
               void draftController
-                .setText(conversationId, event.currentTarget.value)
+                .setText(conversationId, value)
                 .catch((error: unknown) =>
                   setAttachmentError(error instanceof Error ? error.message : "无法保存草稿"),
-                )
-            }
+                );
+            }}
             onKeyDown={handleKeyDown}
             onPaste={(event) => {
               const files = clipboardAttachmentFiles(event.clipboardData);
@@ -559,6 +642,44 @@ function ComposerSession({
             }}
           />
         </div>
+        {contextOpen ? (
+          <div className="wa-composer-context-menu" role="listbox" aria-label="选择关联页面">
+            {contextBusy ? (
+              <span>正在查找打开的页面…</span>
+            ) : contextTabs.length === 0 ? (
+              <span>没有可关联的其他网页</span>
+            ) : (
+              contextTabs.map((tab, index) => (
+                <button
+                  key={tab.id}
+                  type="button"
+                  role="option"
+                  aria-selected={index === contextIndex}
+                  onMouseEnter={() => setContextIndex(index)}
+                  onClick={() => selectContextTab(tab)}
+                >
+                  <strong>{tab.title}</strong>
+                  <small>{tab.url}</small>
+                </button>
+              ))
+            )}
+          </div>
+        ) : null}
+        {contextPage ? (
+          <div className="wa-composer-context-selected">
+            <span>
+              {active ? "下次新任务关联：" : "已关联："}
+              {contextPage.title}
+            </span>
+            <button
+              type="button"
+              aria-label="移除关联页面"
+              onClick={() => setContextPage(undefined)}
+            >
+              ×
+            </button>
+          </div>
+        ) : null}
         <div className="wa-composer-toolbar">
           <fieldset className="wa-composer-actions">
             <legend className="wa-sr-only">消息发送选项</legend>
@@ -576,11 +697,16 @@ function ComposerSession({
               />
             </label>
           </fieldset>
-          {variant === "page" && !active ? (
-            <span className="wa-composer-page-context" title="当前网页已关联到本次对话">
+          {!active && onListContextTabs ? (
+            <button
+              type="button"
+              className="wa-composer-page-context"
+              aria-label="关联其他页面"
+              onClick={openContextTabs}
+            >
               <Link2 size={15} aria-hidden="true" />
               <span>@关联页面</span>
-            </span>
+            </button>
           ) : null}
           <div className={`wa-composer-permission${active ? " is-running" : ""}`}>
             <ConversationPermission

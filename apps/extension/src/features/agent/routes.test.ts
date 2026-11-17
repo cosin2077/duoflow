@@ -20,6 +20,54 @@ import { createAgentMessageHandler } from "./routes";
 
 const databases: WebAssistDatabase[] = [];
 
+it("lists other web tabs and reads only an explicitly selected tab", async () => {
+  const handler = createAgentMessageHandler({
+    workflow: Promise.resolve({
+      ...unusedConversationMethods(),
+      start: vi.fn(),
+      getSnapshot: vi.fn(),
+      findLatestForTab: vi.fn(),
+      steer: vi.fn(),
+      stop: vi.fn(),
+    }),
+    documents: {
+      get: () => ({
+        tabId: 7,
+        frameId: 0,
+        documentId: "doc-7",
+        url: "https://main.test/",
+        navigationEpoch: 1,
+        registeredAt: 1,
+      }),
+    },
+    extensionId: "extension-id",
+    listContextTabs: async () => [
+      { id: 7, title: "Current", url: "https://main.test/" },
+      { id: 8, title: "Other", url: "https://other.test/" },
+      { id: 9, title: "Internal", url: "chrome://settings" },
+    ],
+    readContextTab: async (id) => ({
+      title: "Other",
+      url: "https://other.test/",
+      text: `tab ${id}`,
+    }),
+  });
+  const sender = { id: "extension-id", url: "https://main.test/", tab: { id: 7 } };
+  const tabs = await handler(request("agent.context.tabs", {}), sender);
+  expect(tabs.ok).toBe(true);
+  if (!tabs.ok) throw new Error(tabs.error.message);
+  expect(tabs.value).toEqual([
+    { id: 8, title: "Other", url: "https://other.test/" },
+  ]);
+  const page = await handler(request("agent.context.read", { tabId: 8 }), sender);
+  expect(page.ok).toBe(true);
+  if (!page.ok) throw new Error(page.error.message);
+  expect(page.value).toMatchObject({
+    text: "tab 8",
+  });
+  expect((await handler(request("agent.context.read", { tabId: 7 }), sender)).ok).toBe(false);
+});
+
 afterEach(async () => {
   await Promise.all(databases.splice(0).map((database) => database.delete()));
 });

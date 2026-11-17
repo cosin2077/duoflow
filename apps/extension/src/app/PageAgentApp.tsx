@@ -2957,7 +2957,11 @@ export function PageAgentApp({
     agentError ??
     (session?.run.status === "failed" ? "Agent 运行失败，请检查模型配置和网络后重试" : undefined);
   const sendDraft = useCallback(
-    async (draft: ConversationDraft, forceNew = false): Promise<boolean> => {
+    async (
+      draft: ConversationDraft,
+      relatedPage?: { title: string; url: string; text: string },
+      forceNew = false,
+    ): Promise<boolean> => {
       const content = draft.text;
       setAgentError(undefined);
       if (providerConfigured === false) {
@@ -2965,7 +2969,10 @@ export function PageAgentApp({
         openSettings(true);
         return false;
       }
-      const environment = environmentForSelection(selection, siteAnnotations);
+      const environment = {
+        ...environmentForSelection(selection, siteAnnotations),
+        ...(relatedPage ? { relatedPages: [relatedPage] } : {}),
+      };
       try {
         if (!browserAgentSource) {
           addLocalUserMessage(content, draft.artifactIds);
@@ -3040,7 +3047,7 @@ export function PageAgentApp({
             ? current.draft
             : draftController.setText(conversationId, content).then(({ draft }) => draft),
         )
-        .then((draft) => sendDraft(draft, forceNew));
+        .then((draft) => sendDraft(draft, undefined, forceNew));
       return true;
     },
     [draftController, newConversationId, sendDraft, session?.conversation.id],
@@ -5027,6 +5034,8 @@ export function PageAgentApp({
             }
             {...(visibleAgentError === undefined ? {} : { error: visibleAgentError })}
             onSend={sendDraft}
+            onListContextTabs={browserAgentSource?.listContextTabs}
+            onReadContextTab={browserAgentSource?.readContextTab}
             queuedInstructions={queuedInstructions}
             onQueue={
               session && browserAgentSource
