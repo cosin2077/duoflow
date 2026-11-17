@@ -90,14 +90,17 @@ test("sidepanel provider edits announce saved state and survive reopening", asyn
   const model = panel.getByRole("textbox", { name: "主模型", exact: true });
   await model.fill("r2-saved-model");
   await panel.getByRole("heading", { name: "快捷配置" }).click();
-  await expect(panel.locator(".wa-set-context .wa-save-footer")).toContainText("所有更改已保存");
+  const saveStatus = panel.getByRole("status");
+  await expect(saveStatus).toHaveText("已保存");
+  await expect(saveStatus).toHaveAttribute("aria-live", "polite");
+  await expect(saveStatus).not.toHaveAttribute("aria-label");
   await panel.reload();
   await panel.getByRole("button", { name: "更多对话操作" }).click();
   await panel.getByRole("menuitem", { name: "设置", exact: true }).click();
   await expect(panel.getByRole("textbox", { name: "主模型", exact: true })).toHaveValue(
     "r2-saved-model",
   );
-  await expect(panel.locator(".wa-set-context .wa-save-footer")).toBeVisible();
+  await expect(panel.getByRole("status")).toBeVisible();
 });
 
 test("sends the original request with no explicit research controls", async ({

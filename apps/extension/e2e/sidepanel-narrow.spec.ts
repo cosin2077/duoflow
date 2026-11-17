@@ -35,6 +35,51 @@ test("unconfigured provider onboarding stays centered at narrow sidepanel widths
   }
 });
 
+test("native Side execution mode stacks its label above three usable segments from 320 to 600px", async ({
+  extension,
+}) => {
+  const panel = await extension.openExtensionPage("sidepanel.html");
+  await panel.getByRole("button", { name: "更多对话操作" }).click();
+  await panel.getByRole("menuitem", { name: "设置", exact: true }).click();
+  await panel
+    .getByRole("navigation", { name: "设置分类" })
+    .getByRole("button", { name: "Agent 与安全", exact: true })
+    .click();
+  const mode = panel.locator(
+    '.wa-set-body:not([hidden]) .wa-set-field[data-settings-label="工具执行模式"]',
+  );
+  const labels = ["只读", "按需确认", "自动执行"];
+
+  for (const width of [320, 340, 360, 380, 400, 440, 600]) {
+    await panel.setViewportSize({ width, height: 900 });
+    for (const theme of ["light", "dark"] as const) {
+      await panel.emulateMedia({ colorScheme: theme });
+      await expect(mode).toBeVisible();
+      const label = mode.locator(".wa-set-field-head > label");
+      const labelBox = await label.boundingBox();
+      const control = mode.locator(".wa-sidepanel-execution-segments");
+      const controlBox = await control.boundingBox();
+      expect(labelBox).not.toBeNull();
+      expect(controlBox).not.toBeNull();
+      expect(labelBox!.height).toBeLessThanOrEqual(24);
+      expect(controlBox!.y).toBeGreaterThanOrEqual(labelBox!.y + labelBox!.height);
+      expect(controlBox!.width).toBeGreaterThanOrEqual(width - 36);
+
+      const buttons = control.getByRole("button");
+      await expect(buttons).toHaveCount(3);
+      for (let index = 0; index < labels.length; index += 1) {
+        const button = buttons.nth(index);
+        await expect(button).toHaveText(labels[index]!);
+        await expect(button).toBeVisible();
+        await expect(button).toBeEnabled();
+        const box = await button.boundingBox();
+        expect(box?.width ?? 0).toBeGreaterThanOrEqual(60);
+        expect(box?.height ?? 0).toBeGreaterThanOrEqual(28);
+      }
+    }
+  }
+});
+
 test("slash menu stays input-card width and switches to two-line rows at 320px", async ({
   extension,
   providerServer,
@@ -134,6 +179,7 @@ test("native extension page keeps header, attachments, settings and tasks inside
     expect(controls.map((control) => control.name)).toEqual([
       "会话标题：打开历史与重命名",
       "新建会话",
+      "打开历史会话",
       "更多对话操作",
     ]);
     expect(controls.every((control) => control.height === 32)).toBe(true);

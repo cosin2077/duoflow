@@ -285,7 +285,7 @@ test("keeps editing and invalid save states on one narrow header row", async ({
     await navigation.getByRole("button", { name: "模型", exact: true }).click();
     const base = page.getByRole("textbox", { name: "API Base" }).first();
     await base.fill(`https://draft-${width}.example/v1`);
-    await expectNarrowSaveHeader(page, width, "编辑中", "编辑中，失焦后保存");
+    await expectNarrowSaveHeader(page, width, "正在保存", "编辑中，失焦后保存");
 
     await base.fill("not-a-valid-url");
     await base.blur();
