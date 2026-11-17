@@ -47,6 +47,67 @@ function setup(overrides: Partial<ComponentProps<typeof MiniHud>> = {}) {
 }
 
 describe("MiniHud", () => {
+  it("switches to the multiline card when wrapped text needs two lines even after resize", () => {
+    // jsdom 不做布局：把 textarea 的 scrollHeight 与 clientHeight 都模拟为两行内容所需
+    // 高度（40px，line-height 20px），即 resizeComposerTextarea 已把高度调到刚好容纳
+    // 内容后的贴合状态。旧实现在渲染期比较 scrollHeight > clientHeight + 2 —— 贴合后
+    // 永远为 false，输入条被钉在 44px 胶囊上，两行文本纵向溢出被裁切。
+    const proto = HTMLTextAreaElement.prototype;
+    const descriptor = Object.getOwnPropertyDescriptor(proto, "scrollHeight");
+    const clientDescriptor = Object.getOwnPropertyDescriptor(proto, "clientHeight");
+    Object.defineProperty(proto, "scrollHeight", {
+      configurable: true,
+      get() {
+        return 40;
+      },
+    });
+    Object.defineProperty(proto, "clientHeight", {
+      configurable: true,
+      get() {
+        return 40;
+      },
+    });
+    try {
+      const longDraft = "开弦弓村，比如我一个外省人，想去定居，应该怎么做？想买宅基地，能实现吗？";
+      setup({ draft: longDraft });
+      const input = screen.getByRole("textbox", { name: "给 Agent 的指令" });
+      expect(input.closest(".mini-composer")).toHaveAttribute("data-multiline");
+    } finally {
+      if (descriptor) Object.defineProperty(proto, "scrollHeight", descriptor);
+      else delete (proto as { scrollHeight?: unknown }).scrollHeight;
+      if (clientDescriptor) Object.defineProperty(proto, "clientHeight", clientDescriptor);
+      else delete (proto as { clientHeight?: unknown }).clientHeight;
+    }
+  });
+
+  it("keeps the compact pill while the draft fits one line", () => {
+    const proto = HTMLTextAreaElement.prototype;
+    const descriptor = Object.getOwnPropertyDescriptor(proto, "scrollHeight");
+    const clientDescriptor = Object.getOwnPropertyDescriptor(proto, "clientHeight");
+    Object.defineProperty(proto, "scrollHeight", {
+      configurable: true,
+      get() {
+        return 20;
+      },
+    });
+    Object.defineProperty(proto, "clientHeight", {
+      configurable: true,
+      get() {
+        return 20;
+      },
+    });
+    try {
+      setup({ draft: "你好" });
+      const input = screen.getByRole("textbox", { name: "给 Agent 的指令" });
+      expect(input.closest(".mini-composer")).not.toHaveAttribute("data-multiline");
+    } finally {
+      if (descriptor) Object.defineProperty(proto, "scrollHeight", descriptor);
+      else delete (proto as { scrollHeight?: unknown }).scrollHeight;
+      if (clientDescriptor) Object.defineProperty(proto, "clientHeight", clientDescriptor);
+      else delete (proto as { clientHeight?: unknown }).clientHeight;
+    }
+  });
+
   it("renders only user and assistant text", () => {
     setup();
     expect(screen.getByText("总结这一页")).toBeInTheDocument();

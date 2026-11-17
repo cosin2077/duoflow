@@ -1,5 +1,11 @@
 # Chrome 原生增强
 
+## Mini HUD 输入条多行判定（0.87.0，2026-11-17）
+
+- 修复长长草稿在迷你条里纵向溢出被裁切（文字压在圆角边界外、工具栏错位）：多行判定原来在**渲染期**比较 `scrollHeight > clientHeight + 2`，但 `resizeComposerTextarea` 已在 layout effect 里把 textarea 高度调到刚好容纳内容，比较双方被抹平后永远是「单行」，输入条一直钉在 44px 胶囊上。现在判定改用 `resizeComposerTextarea` 返回的 `lines`（同一次测量里的换行需求），删除回单行时正常回到胶囊。
+- 附带修掉测量本身的隐藏缺陷：`.mini-composer` 打开 `interpolate-size: allow-keywords` 后，textarea 的 `transition: height` 会把 `40px → auto` 变成真动画，动画中途读 `scrollHeight` 得到的是被撑住的旧高度（单行草稿读成 40px 两行）。测量期间临时禁用该元素的 `height` 过渡，测完复原。
+- 回归测试：MiniHud 新增「已 resize 贴合（scrollHeight == clientHeight）后仍能识别两行」与「单行保持胶囊」；helper 新增 `lines` 单测（含过渡动画中途测量的复现）。真浏览器验证：长草稿 → 109px 多行卡片且 textarea 完整落在容器内（PASS），删回单行 → 44px 胶囊（PASS）。
+
 ## 流式输出全链路节流（0.86.9，2026-11-17）
 
 - 修复 Agent 吐字期间面板进程 CPU 饱和（真实生产构建 + 本地 fixture 实测 110–126%，GC 占采样 40–67%）：根因是每个 SSE delta 触发三级全量放大——整条消息 Dexie 重写 + run 事件/全量 AgentRun 广播、页内面板无节流的全量快照重拉、MessageList 全列表重渲染且每条消息全文重跑 markdown 解析（react-markdown v10 组件无内部 memo）。
