@@ -6680,7 +6680,7 @@ body,
   gap: var(--wa-xs);
   padding: 0 var(--wa-sm);
 }
-.wa-extension-shell.is-chat:not(:has(.wa-composer.is-active))
+.wa-extension-shell.is-chat
   .wa-composer-card
   .wa-permission-control
   .wa-more-button {
