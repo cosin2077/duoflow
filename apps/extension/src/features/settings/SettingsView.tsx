@@ -1342,7 +1342,7 @@ export function SettingsView({
                         </strong>
                         <span>
                           {settings.agent.extensionEnabled
-                            ? "正在注入页面并响应快捷键，随时可在侧栏对话。"
+                            ? "页面助手与快捷键已开启。"
                             : "已暂停：不注入页面、不响应快捷键。"}
                         </span>
                       </label>

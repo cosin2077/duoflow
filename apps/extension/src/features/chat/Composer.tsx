@@ -17,6 +17,7 @@ import {
   type KeyboardEvent,
   useCallback,
   useEffect,
+  useId,
   useLayoutEffect,
   useRef,
   useState,
@@ -145,6 +146,8 @@ function ComposerSession({
   const [contextBusy, setContextBusy] = useState(false);
   const [contextIndex, setContextIndex] = useState(0);
   const [contextPages, setContextPages] = useState<Array<RelatedPage & { id: number }>>([]);
+  const contextListId = useId();
+  const contextStatusId = useId();
   const [pendingAttachments, setPendingAttachments] = useState(0);
   const fileInput = useRef<HTMLInputElement>(null);
   const composerInput = useRef<HTMLTextAreaElement>(null);
@@ -156,6 +159,7 @@ function ComposerSession({
     setContextBusy(true);
     setContextOpen(true);
     setContextIndex(0);
+    composerInput.current?.focus();
     void onListContextTabs()
       .then(setContextTabs)
       .catch((error: unknown) =>
@@ -604,7 +608,7 @@ function ComposerSession({
       onSubmit={handleSubmit}
     >
       {attachmentError ? <p className="wa-attachment-error">{attachmentError}</p> : null}
-      {autocomplete.menu}
+      {!contextOpen ? autocomplete.menu : null}
       {stop.open ? (
         <StopConfirmBar
           inputRef={composerInput}
@@ -659,9 +663,20 @@ function ComposerSession({
           }}
         />
         <div className="wa-composer-input-wrap">
-          {autocomplete.ghost}
+          {!contextOpen ? autocomplete.ghost : null}
           <textarea
             {...autocomplete.inputProps}
+            role="combobox"
+            aria-controls={contextOpen ? contextListId : autocomplete.inputProps["aria-controls"]}
+            aria-expanded={contextOpen || autocomplete.inputProps["aria-expanded"]}
+            aria-activedescendant={
+              contextOpen
+                ? !contextBusy && contextTabs[contextIndex]
+                  ? `${contextListId}-${contextIndex}`
+                  : undefined
+                : autocomplete.inputProps["aria-activedescendant"]
+            }
+            aria-describedby={contextOpen ? contextStatusId : undefined}
             ref={composerInput}
             id="wa-agent-composer"
             aria-label={running ? "给 Agent 的补充指令" : "给 Agent 的指令"}
@@ -710,35 +725,46 @@ function ComposerSession({
           />
         </div>
         {contextOpen ? (
-          <div
-            ref={contextMenu}
-            className="wa-composer-context-menu"
-            role="listbox"
-            aria-label="选择关联页面"
-          >
-            {contextBusy ? (
-              <span>正在查找打开的页面…</span>
-            ) : contextTabs.length === 0 ? (
-              <span>没有可关联的其他网页</span>
-            ) : (
-              contextTabs.map((tab, index) => (
-                <button
-                  key={tab.id}
-                  type="button"
-                  role="option"
-                  aria-selected={index === contextIndex}
-                  onMouseEnter={() => setContextIndex(index)}
-                  onClick={() => selectContextTab(tab)}
-                >
-                  <strong>
-                    {contextPages.some((page) => page.id === tab.id) ? "✓ " : ""}
-                    {tab.title}
-                  </strong>
-                  <small>{tab.url}</small>
-                </button>
-              ))
-            )}
-          </div>
+          <>
+            <span className="wa-sr-only" id={contextStatusId} role="status">
+              {contextBusy
+                ? "正在查找打开的页面"
+                : contextTabs.length > 0
+                  ? `找到 ${contextTabs.length} 个页面，使用方向键选择，回车关联`
+                  : "没有可关联的其他网页"}
+            </span>
+            <div
+              ref={contextMenu}
+              id={contextListId}
+              className="wa-composer-context-menu"
+              role="listbox"
+              aria-label="选择关联页面"
+            >
+              {contextBusy ? (
+                <span>正在查找打开的页面…</span>
+              ) : contextTabs.length === 0 ? (
+                <span>没有可关联的其他网页</span>
+              ) : (
+                contextTabs.map((tab, index) => (
+                  <button
+                    key={tab.id}
+                    id={`${contextListId}-${index}`}
+                    type="button"
+                    role="option"
+                    aria-selected={index === contextIndex}
+                    onMouseEnter={() => setContextIndex(index)}
+                    onClick={() => selectContextTab(tab)}
+                  >
+                    <strong>
+                      {contextPages.some((page) => page.id === tab.id) ? "✓ " : ""}
+                      {tab.title}
+                    </strong>
+                    <small>{tab.url}</small>
+                  </button>
+                ))
+              )}
+            </div>
+          </>
         ) : null}
         <div className="wa-composer-toolbar">
           <fieldset className="wa-composer-actions">

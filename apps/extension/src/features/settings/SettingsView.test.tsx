@@ -312,7 +312,7 @@ describe("SettingsView", () => {
     const section = await screen.findByRole("region", { name: "模型与 API" });
     const baseUrl = within(section).getByLabelText("API Base");
     const advanced = screen.getByText("Chrome Provider 高级设置").closest("details");
-    for (const name of ["OpenAI-compatible", "Anthropic", "Gemini"]) {
+    for (const name of ["OpenAI 兼容", "Anthropic", "Gemini"]) {
       const radio = within(section).getByRole("radio", { name });
       expect(radio).toBeVisible();
       expect(
@@ -586,7 +586,7 @@ describe("SettingsView", () => {
     expect(source.saveAgent).toHaveBeenCalledTimes(2);
   });
 
-  it("keeps all six categories reachable by arrows, Home and End without a scrolling rail", async () => {
+  it("keeps all six categories reachable in visual order with arrows, Home and End", async () => {
     render(<SettingsView settingsSource={sourceFor(snapshot())} surface="sidepanel" />);
     const navigation = await screen.findByRole("navigation", { name: "设置分类" });
     const user = userEvent.setup();
@@ -594,6 +594,8 @@ describe("SettingsView", () => {
     expect(screen.queryByRole("button", { name: "向后滚动设置分类" })).not.toBeInTheDocument();
     await user.click(within(navigation).getByRole("button", { name: "模型" }));
     await user.keyboard("{ArrowDown}");
+    expect(within(navigation).getByRole("button", { name: "Agent 与安全" })).toHaveFocus();
+    await user.keyboard("{ArrowRight}{ArrowRight}");
     expect(within(navigation).getByRole("button", { name: "扩展" })).toHaveFocus();
     expect(screen.getByRole("switch", { name: "页面源码" })).toBeVisible();
     await user.keyboard("{End}");

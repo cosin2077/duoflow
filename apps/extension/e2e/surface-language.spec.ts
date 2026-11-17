@@ -71,7 +71,7 @@ test("page, side panel and settings share one visual language", async ({
   expect(narrowLayout.shellOverflow).toBeLessThanOrEqual(1);
   expect(narrowLayout.headerOverflow).toBeLessThanOrEqual(1);
   expect(narrowLayout.composerRight).toBeLessThanOrEqual(narrowLayout.width);
-  await expect(sidepanel.locator(".wa-chat-header .wa-chat-mark")).toBeHidden();
+  await expect(sidepanel.locator(".wa-chat-header .wa-chat-mark img")).toBeVisible();
   await sidepanel.screenshot({ path: testInfo.outputPath("sidepanel-light-320.png") });
   await sidepanel.setViewportSize({ width: 400, height: 820 });
 
@@ -138,4 +138,83 @@ test("page, side panel and settings share one visual language", async ({
       path: testInfo.outputPath(`sidepanel-settings-${theme}-400.png`),
     });
   }
+});
+
+test("small side panel groups its welcome actions and keeps settings navigation on one row", async ({
+  extension,
+  providerServer,
+}, testInfo) => {
+  await extension.configureProvider(providerServer.primaryUrl);
+  const panel = await extension.openExtensionPage("sidepanel.html");
+  await panel.setViewportSize({ width: 320, height: 600 });
+  const welcome = panel.locator(".wa-conversation-empty-state");
+  const shortcuts = panel.locator(".wa-compact-starters");
+  await expect(welcome.getByText("想做什么？")).toBeVisible();
+  await expect(shortcuts).toBeVisible();
+  const welcomeGap = await panel.evaluate(() => {
+    const root = document.querySelector("#root")?.shadowRoot;
+    const title = root?.querySelector(".wa-welcome-title-compact")?.getBoundingClientRect();
+    const shortcuts = root?.querySelector(".wa-compact-starters")?.getBoundingClientRect();
+    if (!title || !shortcuts) throw new Error("Compact welcome controls are missing");
+    return shortcuts.top - title.bottom;
+  });
+  expect(welcomeGap).toBeLessThanOrEqual(72);
+  await panel.screenshot({ path: testInfo.outputPath("compact-welcome-320.png") });
+
+  await panel.getByRole("button", { name: "更多对话操作" }).click();
+  await panel.getByRole("menuitem", { name: "设置" }).click();
+  const categories = panel.getByRole("navigation", { name: "设置分类" });
+  await expect(categories).toBeVisible();
+  const navHeight = await categories.evaluate((node) => node.getBoundingClientRect().height);
+  expect(navHeight).toBeLessThanOrEqual(42);
+  await categories.getByRole("button", { name: "备份" }).click();
+  await expect(categories.getByRole("button", { name: "备份" })).toHaveAttribute(
+    "aria-current",
+    "page",
+  );
+  await categories.getByRole("button", { name: "备份" }).press("ArrowLeft");
+  await expect(categories.getByRole("button", { name: "任务" })).toHaveAttribute(
+    "aria-current",
+    "page",
+  );
+  await categories.getByRole("button", { name: "任务" }).press("End");
+  await expect(categories.getByRole("button", { name: "备份" })).toHaveAttribute(
+    "aria-current",
+    "page",
+  );
+  const tabsLayout = await categories.evaluate((node) => ({
+    scrollWidth: node.scrollWidth,
+    clientWidth: node.clientWidth,
+    scrollLeft: node.scrollLeft,
+  }));
+  expect(tabsLayout.scrollWidth).toBeGreaterThan(tabsLayout.clientWidth);
+  expect(tabsLayout.scrollLeft).toBeGreaterThan(0);
+  await panel.screenshot({ path: testInfo.outputPath("compact-settings-320.png") });
+});
+
+test("narrow options model controls keep readable labels", async ({ extension }, testInfo) => {
+  const options = await extension.openExtensionPage("options.html");
+  await options.setViewportSize({ width: 320, height: 720 });
+  await options
+    .getByRole("navigation", { name: "设置分类" })
+    .getByRole("button", { name: "模型" })
+    .click();
+  await expect(options.getByRole("heading", { name: "模型", exact: true })).toBeVisible();
+  const overflow = await options.evaluate(() => document.documentElement.scrollWidth - innerWidth);
+  expect(overflow).toBeLessThanOrEqual(1);
+  const statusCard = options.getByRole("region", { name: "Web Assist 运行状态" });
+  await expect(statusCard.getByRole("switch", { name: "启用 Web Assist" })).toBeVisible();
+  expect(
+    await statusCard.evaluate((node) => node.getBoundingClientRect().height),
+  ).toBeLessThanOrEqual(88);
+  const protocolLabels = await options
+    .locator(".wa-provider-protocol-options label")
+    .evaluateAll((labels) =>
+      labels.map((label) => ({
+        height: label.getBoundingClientRect().height,
+        lines: getComputedStyle(label).lineHeight,
+      })),
+    );
+  expect(new Set(protocolLabels.map((label) => Math.round(label.height))).size).toBe(1);
+  await options.screenshot({ path: testInfo.outputPath("options-model-320.png") });
 });
