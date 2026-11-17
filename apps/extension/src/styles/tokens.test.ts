@@ -228,13 +228,12 @@ describe("design system tokens and contrast assertions", () => {
   });
 });
 
-describe("touch message actions and hit targets (WA-066)", () => {
-  it("persists message actions on touch devices under hover: none", () => {
-    const touchBlock = tokens.match(/@media\s*\(hover:\s*none\)\s*\{([\s\S]*?)\n\}/u)?.[1];
-    expect(touchBlock).toBeDefined();
-    expect(touchBlock).toMatch(/\.wa-message-actions\s*\{[^}]*opacity:\s*1/u);
-    expect(touchBlock).toMatch(/\.wa-message-actions\s*\{[^}]*visibility:\s*visible/u);
-    expect(touchBlock).toMatch(/\.wa-message-actions\s*\{[^}]*transition:\s*none/u);
+describe("persistent message actions and hit targets (WA-066)", () => {
+  it("shows message actions without hover or focus", () => {
+    expect(tokens).toMatch(
+      /\.wa-message-actions\s*\{[^}]*opacity:\s*1;[^}]*visibility:\s*visible/u,
+    );
+    expect(tokens).not.toMatch(/\.wa-message:hover \.wa-message-actions/u);
   });
 
   it("ensures message action buttons meet touch hit target standards (>= 28px)", () => {

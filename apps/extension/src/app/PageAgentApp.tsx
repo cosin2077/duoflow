@@ -4485,7 +4485,6 @@ export function PageAgentApp({
                   }
           }
         >
-          {editorHandoff.readOnly ? <div role="status">正在侧栏编辑</div> : null}
           <ChatShell
             runningSendMode={runningSendMode}
             notificationSlot={toastPlacement === "page-panel" ? toastViewport : undefined}

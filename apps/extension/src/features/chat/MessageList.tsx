@@ -875,6 +875,9 @@ export function MessageList({
                     key={message.id}
                   >
                     <div className="wa-message-bubble">
+                      {message.role === "assistant" ? (
+                        <span className="wa-message-speaker">Agent</span>
+                      ) : null}
                       {message.kind === "background-tab-outcome" ? (
                         <span className="wa-message-source-tag">后台任务</span>
                       ) : null}
