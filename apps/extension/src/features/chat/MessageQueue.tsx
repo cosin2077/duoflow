@@ -258,6 +258,9 @@ export function MessageQueue({
                 <span className="wa-queue-text" title={item.content}>
                   {item.content}
                 </span>
+                {item.artifactIds?.length ? (
+                  <span className="wa-queue-attachments">{`附 ${item.artifactIds.length} 个文件`}</span>
+                ) : null}
 
                 <div className="wa-queue-actions">
                   <button

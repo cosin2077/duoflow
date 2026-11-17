@@ -1,4 +1,5 @@
 import {
+  type ArtifactId,
   type CanonicalMessage,
   CanonicalMessageSchema,
   type ConversationDraft,
@@ -133,7 +134,12 @@ export function InlineAgentCard({
   position: ResearchPopoverPosition;
   size?: { width: number; height: number };
   onAsk(draft: ConversationDraft): Promise<boolean | undefined> | boolean | undefined;
-  onSteer?: ((message: string) => Promise<boolean | undefined> | boolean | undefined) | undefined;
+  onSteer?:
+    | ((
+        message: string,
+        artifactIds?: readonly ArtifactId[],
+      ) => Promise<boolean | undefined> | boolean | undefined)
+    | undefined;
   onEdit?: ((message: CanonicalMessage, content: string) => MessageActionResult) | undefined;
   onRegenerate?: ((message: CanonicalMessage) => MessageActionResult) | undefined;
   onUserInputChange?: UserInputChange | undefined;
@@ -692,10 +698,6 @@ export function InlineAgentCard({
                   return;
                 }
                 event.preventDefault();
-                if ((draftView?.attachments.length ?? 0) > 0) {
-                  setAttachmentError("带附件的消息请等待当前运行结束");
-                  return;
-                }
                 const message = draftView?.draft.text.trim();
                 if (!message || pendingAttachments > 0 || !onSteer) return;
                 if (parseComposerSlashCommand(message) || isDeepResearchRequest(message)) {
@@ -708,10 +710,22 @@ export function InlineAgentCard({
                   return;
                 }
                 void (async () => {
-                  await draftController.prepareSubmission(conversationId, message);
-                  const accepted = await onSteer(message);
+                  const prepared = await draftController.prepareSubmission(conversationId, message);
+                  // Steering now carries the draft's files, so they leave the draft with the message.
+                  const acceptedAttachments = prepared.draft.artifactIds;
+                  const accepted = await onSteer(message, acceptedAttachments);
                   if (accepted === false) return;
-                  await draftController.setText(conversationId, "");
+                  if (acceptedAttachments.length === 0)
+                    await draftController.setText(conversationId, "");
+                  else
+                    await draftController
+                      .consume(conversationId, prepared.draft.revision, {
+                        text: prepared.draft.text,
+                        artifactIds: acceptedAttachments,
+                      })
+                      .catch(async () => {
+                        await draftController.setText(conversationId, "").catch(() => undefined);
+                      });
                   setAttachmentError(undefined);
                 })().catch((error: unknown) =>
                   setAttachmentError(error instanceof Error ? error.message : "无法立即调整方向"),

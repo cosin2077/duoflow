@@ -1065,6 +1065,59 @@ describe("agent message routes", () => {
     expect(page).toMatchObject({ ok: false, error: { code: "PERMISSION_DENIED" } });
   });
 
+  it("routes queued attachments and steering attachments through to the workflow", async () => {
+    const activeRun = run(7);
+    const snapshot = AgentSessionSnapshotSchema.parse({
+      run: activeRun,
+      conversation: {
+        id: activeRun.conversationId,
+        title: "Queue",
+        messageIds: [],
+        createdAt: 1,
+        updatedAt: 1,
+        revision: 1,
+      },
+      messages: [],
+    });
+    const workflow = {
+      ...unusedConversationMethods(),
+      start: vi.fn(),
+      getSnapshot: vi.fn(async () => snapshot),
+      findLatestForTab: vi.fn(),
+      steer: vi.fn(),
+      stop: vi.fn(),
+    };
+    const handler = createAgentMessageHandler({
+      workflow: Promise.resolve(workflow),
+      documents: { get: vi.fn() },
+      extensionId: "extension-id",
+    });
+    const sender = { id: "extension-id", url: "https://example.test/", tab: { id: 7 } };
+    const artifactId = ArtifactIdSchema.parse(createId("artifact"));
+
+    await handler(
+      request("agent.queue.add", {
+        runId: activeRun.id,
+        content: "结合截图检查",
+        artifactIds: [artifactId],
+      }),
+      sender,
+    );
+    await handler(
+      request("agent.steer", {
+        runId: activeRun.id,
+        message: "结合日志检查",
+        artifactIds: [artifactId],
+      }),
+      sender,
+    );
+
+    expect(workflow.enqueueInstruction).toHaveBeenCalledWith(activeRun.id, "结合截图检查", undefined, [
+      artifactId,
+    ]);
+    expect(workflow.steer).toHaveBeenCalledWith(activeRun.id, "结合日志检查", [artifactId]);
+  });
+
   it("routes durable queue operations independently from immediate steering", async () => {
     const activeRun = run(7);
     const snapshot = AgentSessionSnapshotSchema.parse({
@@ -1118,7 +1171,7 @@ describe("agent message routes", () => {
     );
     await handler(request("agent.queue.steer", { runId: activeRun.id, instructionId }), sender);
 
-    expect(workflow.enqueueInstruction).toHaveBeenCalledWith(activeRun.id, "下一步", true);
+    expect(workflow.enqueueInstruction).toHaveBeenCalledWith(activeRun.id, "下一步", true, []);
     expect(workflow.updateQueuedInstruction).toHaveBeenCalledWith(
       activeRun.id,
       instructionId,
