@@ -636,9 +636,12 @@ function ComposerSession({
                 <button
                   type="button"
                   aria-label={`移除关联页面：${page.title}`}
-                  onClick={() =>
-                    setContextPages((pages) => pages.filter((item) => item.id !== page.id))
-                  }
+                  onClick={() => {
+                    setContextPages((pages) => pages.filter((item) => item.id !== page.id));
+                    setAttachmentError((error) =>
+                      error === `最多关联 ${MAX_RELATED_PAGES} 个页面` ? undefined : error,
+                    );
+                  }}
                 >
                   <X size={12} aria-hidden="true" />
                 </button>

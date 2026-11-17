@@ -515,8 +515,8 @@
   padding: var(--wa-sm) var(--wa-md);
   border-radius: var(--wa-radius-lg);
   border-bottom-right-radius: var(--wa-radius-sm);
-  background: var(--wa-fill);
-  color: var(--wa-ink);
+  background: var(--wa-user-bg);
+  color: var(--wa-user-fg);
   font-size: var(--wa-font-sm);
 }
 .wa-chat-shell.is-sidepanel .wa-message-assistant > .wa-message-bubble {
@@ -542,8 +542,7 @@
   display: none;
 }
 .wa-chat-shell.is-sidepanel .wa-message-actions {
-  /* Hover fades the row in, but the box keeps its space in flow. Collapsing it to height 0 and
-     expanding on hover made the whole transcript jump under the cursor. */
+  /* Keep actions visible and in flow, including without hover or keyboard focus. */
   position: static;
   display: flex;
   height: auto;
@@ -551,29 +550,10 @@
   overflow: visible;
   translate: none;
   margin: var(--wa-xs) 0 0;
-  opacity: 0;
-  visibility: hidden;
-  background: transparent;
-  pointer-events: none;
-  transition:
-    opacity 120ms var(--wa-ease-out),
-    visibility 0s 120ms;
-}
-.wa-chat-shell.is-sidepanel .wa-message:hover .wa-message-actions,
-.wa-chat-shell.is-sidepanel .wa-message:focus-within .wa-message-actions {
   opacity: 1;
   visibility: visible;
+  background: transparent;
   pointer-events: auto;
-  transition:
-    opacity 120ms var(--wa-ease-out),
-    visibility 0s;
-}
-@media (hover: none) {
-  .wa-chat-shell.is-sidepanel .wa-message-actions {
-    opacity: 1;
-    visibility: visible;
-    pointer-events: auto;
-  }
 }
 .wa-chat-shell.is-sidepanel .wa-message-actions button {
   width: var(--wa-2xl);

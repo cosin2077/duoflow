@@ -5429,3 +5429,47 @@ it("recovers when the handoff port drops and keeps clickable exits for reconnect
     cleanup();
   }
 });
+
+it("shows one contained handoff status when the side panel owns page typing", async () => {
+  const activeSession = session("completed", ["测试会话"]);
+  const sidePanelOwner = {
+    surface: "sidepanel" as const,
+    windowId: 1,
+    tabId: 7,
+    conversationId: activeSession.conversation.id,
+    transferId: "sidepanel-owner",
+  };
+  let callbacks: import("../features/chat/editor-handoff-client").EditorClientCallbacks | undefined;
+  const bridge: import("../features/chat/editor-handoff-client").EditorHandoffClient = {
+    select: vi.fn(async () => sidePanelOwner),
+    clear: vi.fn(),
+    transfer: vi.fn(async () => sidePanelOwner),
+    reconnect: vi.fn(),
+    close: vi.fn(),
+  };
+  render(
+    <PageAgentApp
+      agentSource={agentSource({
+        getTabId: async () => 7,
+        current: vi.fn(async () => activeSession),
+        list: vi.fn(async () => [activeSession]),
+        get: vi.fn(async () => activeSession),
+      })}
+      researchSource={researchSource()}
+      draftSource={createMemoryConversationDraftSource()}
+      artifactSource={createMemoryArtifactSource()}
+      handoffEnabled={true}
+      connectHandoff={(value) => {
+        callbacks = value;
+        return bridge;
+      }}
+    />,
+  );
+  await userEvent.setup().click(screen.getByRole("button", { name: /打开 Web Assist/u }));
+  await screen.findAllByText("测试会话");
+  act(() => callbacks?.connected({ windowId: 1, tabId: 7 }));
+  const card = await screen.findByRole("status", { name: "正在侧栏中输入" });
+  expect(card).toHaveClass("wa-handoff-card");
+  expect(screen.getAllByRole("status")).toEqual([card]);
+  expect(within(card).getByRole("button", { name: "在页面输入" })).toBeInTheDocument();
+});

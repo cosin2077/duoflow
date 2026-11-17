@@ -228,7 +228,7 @@ describe("R9 sidepanel narrow geometry (source CSS, real Chromium)", () => {
     }
   });
 
-  it("fades the assistant action row in on hover without moving the transcript", async () => {
+  it("keeps the assistant action row visible without moving the transcript", async () => {
     const page = await browser.newPage({ viewport: { width: 360, height: 795 } });
     try {
       await page.setContent(`<html><head><style>${sidepanelCss()}</style></head><body style="margin:0">
@@ -271,15 +271,14 @@ describe("R9 sidepanel narrow geometry (source CSS, real Chromium)", () => {
         });
       const idle = await layout();
       expect(idle.actionPosition).toBe("static");
-      expect(idle.actionOpacity).toBe("0");
-      expect(idle.actionVisibility).toBe("hidden");
+      expect(idle.actionOpacity).toBe("1");
+      expect(idle.actionVisibility).toBe("visible");
 
       await page.locator(".wa-message-assistant").hover();
-      await page.waitForTimeout(250);
       const hovered = await layout();
       expect(hovered.actionOpacity).toBe("1");
       expect(hovered.actionVisibility).toBe("visible");
-      // The row keeps its space, so hovering fades it in instead of shifting the transcript.
+      // Hovering does not shift the row or the next message.
       expect(hovered.actionsBottom).toBe(idle.actionsBottom);
       expect(hovered.nextTop).toBe(idle.nextTop);
       expect(hovered.actionsBottom).toBeLessThanOrEqual(hovered.nextTop);

@@ -36,11 +36,16 @@ test("side panel associates two pages above the composer and sends both in one r
   const first = await extension.context.newPage();
   const second = await extension.context.newPage();
   const longTitlePage = await extension.context.newPage();
+  const extraPage = await extension.context.newPage();
   await first.goto(`${providerServer.primaryUrl}/annotation-retry`);
   await second.goto(`${providerServer.primaryUrl}/reading-aid-cancel`);
   await longTitlePage.goto(`${providerServer.primaryUrl}/basic`);
   await longTitlePage.evaluate(() => {
     document.title = "当前项目的整体情况与设置页面 Side Panel 多人对话运行状态的详细说明";
+  });
+  await extraPage.goto(`${providerServer.primaryUrl}/basic`);
+  await extraPage.evaluate(() => {
+    document.title = "额外页面";
   });
   await extension.page.goto(`${providerServer.primaryUrl}/basic`);
   await isolateSidepanelEditorPort(extension.page);
@@ -100,6 +105,22 @@ test("side panel associates two pages above the composer and sends both in one r
   await expect(
     selected.getByRole("button", { name: "移除关联页面：Reading Aid Cancel E2E" }),
   ).toBeVisible();
+  await contextTrigger.click();
+  await composer.getByRole("option", { name: /当前项目的整体情况/u }).click();
+  await contextTrigger.click();
+  await composer.getByRole("option", { name: /额外页面/u }).click();
+  await expect(composer.getByText("最多关联 3 个页面")).toBeVisible();
+  await selected
+    .getByRole("button", {
+      name: "移除关联页面：当前项目的整体情况与设置页面 Side Panel 多人对话运行状态的详细说明",
+    })
+    .click();
+  await expect(composer.getByText("最多关联 3 个页面")).toHaveCount(0);
+  await panel.screenshot({ path: testInfo.outputPath("sidepanel-limit-cleared-360.png") });
+  await contextTrigger.click();
+  await composer.getByRole("option", { name: /额外页面/u }).click();
+  await expect(selected.getByRole("button", { name: "移除关联页面：额外页面" })).toBeVisible();
+  await selected.getByRole("button", { name: "移除关联页面：额外页面" }).click();
   const positions = await composer.evaluate((root) => {
     const selected = root.querySelector(".wa-composer-context-selected")?.getBoundingClientRect();
     const card = root.querySelector(".wa-composer-card")?.getBoundingClientRect();
@@ -152,4 +173,5 @@ test("side panel associates two pages above the composer and sends both in one r
   await first.close();
   await second.close();
   await longTitlePage.close();
+  await extraPage.close();
 });
