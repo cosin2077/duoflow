@@ -28,8 +28,15 @@
   }
 }
 .wa-chat-shell.is-sidepanel .wa-r9-page-context {
-  padding: 0 var(--wa-md) var(--wa-sm);
+  padding: 0 var(--wa-md) var(--wa-xs);
   gap: 0;
+}
+.wa-chat-shell.is-sidepanel .wa-composer-context-selected {
+  margin-inline: var(--wa-md);
+  margin-bottom: var(--wa-sm);
+}
+.wa-chat-shell.is-sidepanel .wa-composer-context-chip {
+  max-width: min(100%, 220px);
 }
 .wa-chat-shell.is-sidepanel .wa-r9-page-context .wa-target-chip {
   display: inline-flex;
@@ -243,7 +250,7 @@
 }
 .wa-chat-shell.is-sidepanel .wa-composer-toolbar {
   gap: 6px;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   min-height: var(--wa-size-send);
   margin-left: 0;
 }
@@ -275,8 +282,8 @@
   height: 34px;
   min-height: 34px;
   padding: 0;
-  border: 0;
-  background: transparent;
+  border: 1px solid var(--wa-line-subtle);
+  background: var(--wa-paper-muted);
 }
 .wa-chat-shell.is-sidepanel .wa-composer-card .wa-attach-button svg {
   width: var(--wa-lg);
@@ -407,7 +414,6 @@
    Run state only reflows the toolbar: controls keep their box, surface and labels. */
 .wa-chat-shell.is-sidepanel .wa-composer.is-active .wa-composer-toolbar {
   container: sidepanel-running-toolbar / inline-size;
-  flex-wrap: nowrap;
 }
 .wa-chat-shell.is-sidepanel .wa-composer.is-active .wa-composer-actions,
 .wa-chat-shell.is-sidepanel .wa-composer.is-active .wa-composer-permission {

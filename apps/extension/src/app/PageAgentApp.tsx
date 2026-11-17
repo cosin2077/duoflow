@@ -2969,7 +2969,7 @@ export function PageAgentApp({
   const sendDraft = useCallback(
     async (
       draft: ConversationDraft,
-      relatedPage?: { title: string; url: string; text: string },
+      relatedPages?: Array<{ title: string; url: string; text: string }>,
       forceNew = false,
     ): Promise<boolean> => {
       const content = draft.text;
@@ -2981,7 +2981,7 @@ export function PageAgentApp({
       }
       const environment = {
         ...environmentForSelection(selection, siteAnnotations),
-        ...(relatedPage ? { relatedPages: [relatedPage] } : {}),
+        ...(relatedPages?.length ? { relatedPages } : {}),
       };
       try {
         if (!browserAgentSource) {

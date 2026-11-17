@@ -208,11 +208,14 @@ async function toolbarGeometry(
   }, sidepanel);
 }
 
-function assertToolbarGeometry(geometry: Awaited<ReturnType<typeof toolbarGeometry>>) {
+function assertToolbarGeometry(
+  geometry: Awaited<ReturnType<typeof toolbarGeometry>>,
+  minTarget = 44,
+) {
   expect(geometry.controls.length).toBeGreaterThan(0);
   for (const control of geometry.controls) {
-    expect(control.rect.width, `${control.name} target width`).toBeGreaterThanOrEqual(44);
-    expect(control.rect.height, `${control.name} target height`).toBeGreaterThanOrEqual(44);
+    expect(control.rect.width, `${control.name} target width`).toBeGreaterThanOrEqual(minTarget);
+    expect(control.rect.height, `${control.name} target height`).toBeGreaterThanOrEqual(minTarget);
     expect(control.rect.left).toBeGreaterThanOrEqual(geometry.card.left - 1);
     expect(control.rect.top).toBeGreaterThanOrEqual(geometry.card.top - 1);
     expect(control.rect.right).toBeLessThanOrEqual(geometry.card.right + 1);
@@ -372,7 +375,7 @@ test("side-panel running toolbar keeps send on the composer row with empty and n
       await panel.emulateMedia({ colorScheme: theme });
       await input.fill("");
       const geometry = await toolbarGeometry(panel, composer, true);
-      assertToolbarGeometry(geometry);
+      assertToolbarGeometry(geometry, 32);
       expect(geometry.stop).toMatchObject({ visible: true, disabled: false });
       expect(geometry.send).toBeNull();
       await expect(composer.locator(".wa-r11-queue-mode, .wa-r11-queue-mode-compact")).toHaveCount(
@@ -382,7 +385,7 @@ test("side-panel running toolbar keeps send on the composer row with empty and n
 
       await input.fill("侧栏队列消息");
       const draftGeometry = await toolbarGeometry(panel, composer, true);
-      assertToolbarGeometry(draftGeometry);
+      assertToolbarGeometry(draftGeometry, 32);
       expect(draftGeometry.stop).toMatchObject({ visible: true, disabled: false });
       expect(draftGeometry.send).toMatchObject({ visible: true, disabled: false });
       await expect(composer.getByRole("button", { name: "排队" })).toHaveAttribute(

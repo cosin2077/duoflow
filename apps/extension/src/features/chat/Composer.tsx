@@ -5,7 +5,7 @@ import type {
   ConversationId,
   RunMode,
 } from "@web-assist/contracts";
-import { ArrowUp, Link2, LoaderCircle, Zap } from "lucide-react";
+import { ArrowUp, Link2, LoaderCircle, X, Zap } from "lucide-react";
 
 /** R11: 发送键统一为向上箭头，设计稿的 ↑。 */
 function ArrowUpIcon() {
@@ -34,6 +34,9 @@ import { expandComposerSlashPrompt, parseComposerSlashCommand } from "./slash-co
 import { useSlashCommandAutocomplete } from "./use-slash-command-autocomplete";
 import { WebAssistIcon } from "./WebAssistIcon";
 
+type RelatedPage = { title: string; url: string; text: string };
+const MAX_RELATED_PAGES = 3;
+
 export interface ComposerProps {
   onListContextTabs?:
     | (() => Promise<Array<{ id: number; title: string; url: string }>>)
@@ -56,7 +59,7 @@ export interface ComposerProps {
   draftController: ConversationDraftController;
   onSend(
     draft: ConversationDraft,
-    relatedPage?: { title: string; url: string; text: string },
+    relatedPages?: RelatedPage[],
   ): Promise<boolean | undefined> | boolean | undefined;
   onQueue?:
     | ((
@@ -141,15 +144,13 @@ function ComposerSession({
   const [contextOpen, setContextOpen] = useState(false);
   const [contextBusy, setContextBusy] = useState(false);
   const [contextIndex, setContextIndex] = useState(0);
-  const [contextPage, setContextPage] = useState<{
-    id: number;
-    title: string;
-    url: string;
-    text: string;
-  }>();
+  const [contextPages, setContextPages] = useState<Array<RelatedPage & { id: number }>>([]);
   const [pendingAttachments, setPendingAttachments] = useState(0);
   const fileInput = useRef<HTMLInputElement>(null);
   const composerInput = useRef<HTMLTextAreaElement>(null);
+  const contextMenu = useRef<HTMLDivElement>(null);
+  const contextTrigger = useRef<HTMLButtonElement>(null);
+  const contextEnabled = useRef(true);
   const openContextTabs = () => {
     if (!onListContextTabs || active || disabled) return;
     setContextBusy(true);
@@ -163,11 +164,20 @@ function ComposerSession({
       .finally(() => setContextBusy(false));
   };
   const selectContextTab = (tab: { id: number; title: string; url: string }) => {
-    if (!onReadContextTab || contextBusy) return;
+    if (!onReadContextTab || contextBusy || !contextEnabled.current) return;
     setContextBusy(true);
     void onReadContextTab(tab.id)
       .then((page) => {
-        setContextPage({ id: tab.id, ...page });
+        if (!contextEnabled.current) return;
+        setContextPages((pages) => {
+          if (pages.some((item) => item.id === tab.id)) return pages;
+          if (pages.length >= MAX_RELATED_PAGES) {
+            setAttachmentError(`最多关联 ${MAX_RELATED_PAGES} 个页面`);
+            return pages;
+          }
+          setAttachmentError(undefined);
+          return [...pages, { id: tab.id, ...page }];
+        });
         setContextOpen(false);
         const current = composerInput.current?.value ?? draft.text;
         if (current.endsWith("@"))
@@ -214,6 +224,33 @@ function ComposerSession({
   // visible running controls stay inert instead of firing a second message or stopping a stale run.
   const locked = stopping || taskState === "approval" || stop.open || compacting || startingRun;
   const active = running || autoSteering || stopping || taskState === "approval" || startingRun;
+  useLayoutEffect(() => {
+    contextEnabled.current = !active && !disabled;
+    if (active || disabled) setContextOpen(false);
+  }, [active, disabled]);
+  useEffect(() => {
+    if (!contextOpen) return;
+    const insideMenu = (event: Event) => {
+      const path = event.composedPath();
+      return [contextMenu.current, contextTrigger.current, composerInput.current].some(
+        (node) => node && path.includes(node),
+      );
+    };
+    const dismissOutside = (event: Event) => {
+      if (!insideMenu(event)) setContextOpen(false);
+    };
+    const dismissEscape = (event: globalThis.KeyboardEvent) => {
+      if (event.key === "Escape") setContextOpen(false);
+    };
+    document.addEventListener("pointerdown", dismissOutside, true);
+    document.addEventListener("focusin", dismissOutside, true);
+    document.addEventListener("keydown", dismissEscape, true);
+    return () => {
+      document.removeEventListener("pointerdown", dismissOutside, true);
+      document.removeEventListener("focusin", dismissOutside, true);
+      document.removeEventListener("keydown", dismissEscape, true);
+    };
+  }, [contextOpen]);
   // Sidepanel run controls stay stable while the user types; an empty send has no action.
   const steerMode = autoSteering || (running && runningSendMode === "steer");
   const sendLabel = active ? (steerMode ? "插话" : "排队") : "发送指令";
@@ -397,19 +434,16 @@ function ComposerSession({
         researchMessage && !isDeepResearchRequest(prompt) ? `/research ${prompt}` : prompt;
       const preparedView = await draftController.prepareSubmission(conversationId, researchPrompt);
       const prepared = preparedView.draft;
-      const context = contextPage;
+      const context = contextPages.map(({ title, url, text }) => ({ title, url, text }));
       // A running send now carries its files, so the accepted message consumes them from the draft.
       const acceptedAttachments = active ? prepared.artifactIds : [];
       const accepted = await (forceSteer || steerMode
         ? onSteer?.(researchPrompt, acceptedAttachments)
         : running
           ? onQueue?.(researchPrompt, acceptedAttachments)
-          : onSend(
-              prepared,
-              context ? { title: context.title, url: context.url, text: context.text } : undefined,
-            ));
+          : onSend(prepared, context.length > 0 ? context : undefined));
       if (accepted === false) return;
-      if (context && !running && !forceSteer && !steerMode) setContextPage(undefined);
+      if (context.length > 0 && !running && !forceSteer && !steerMode) setContextPages([]);
       if (running || autoSteering) {
         if (acceptedAttachments.length === 0) await draftController.setText(conversationId, "");
         else
@@ -587,6 +621,28 @@ function ComposerSession({
       <label className="wa-sr-only" htmlFor="wa-agent-composer">
         {running ? "给 Agent 的补充指令" : "给 Agent 的指令"}
       </label>
+      {contextPages.length > 0 ? (
+        <fieldset className="wa-composer-context-selected" aria-label="已关联页面">
+          <legend className="wa-composer-context-label">关联页面</legend>
+          <div className="wa-composer-context-chips">
+            {contextPages.map((page) => (
+              <span className="wa-composer-context-chip" key={page.id}>
+                <Link2 size={13} aria-hidden="true" />
+                <span title={page.title}>{page.title}</span>
+                <button
+                  type="button"
+                  aria-label={`移除关联页面：${page.title}`}
+                  onClick={() =>
+                    setContextPages((pages) => pages.filter((item) => item.id !== page.id))
+                  }
+                >
+                  <X size={12} aria-hidden="true" />
+                </button>
+              </span>
+            ))}
+          </div>
+        </fieldset>
+      ) : null}
       <div className="wa-composer-card">
         <AttachmentTray
           disabled={disabled}
@@ -654,7 +710,12 @@ function ComposerSession({
           />
         </div>
         {contextOpen ? (
-          <div className="wa-composer-context-menu" role="listbox" aria-label="选择关联页面">
+          <div
+            ref={contextMenu}
+            className="wa-composer-context-menu"
+            role="listbox"
+            aria-label="选择关联页面"
+          >
             {contextBusy ? (
               <span>正在查找打开的页面…</span>
             ) : contextTabs.length === 0 ? (
@@ -669,26 +730,14 @@ function ComposerSession({
                   onMouseEnter={() => setContextIndex(index)}
                   onClick={() => selectContextTab(tab)}
                 >
-                  <strong>{tab.title}</strong>
+                  <strong>
+                    {contextPages.some((page) => page.id === tab.id) ? "✓ " : ""}
+                    {tab.title}
+                  </strong>
                   <small>{tab.url}</small>
                 </button>
               ))
             )}
-          </div>
-        ) : null}
-        {contextPage ? (
-          <div className="wa-composer-context-selected">
-            <span>
-              {active ? "下次新任务关联：" : "已关联："}
-              {contextPage.title}
-            </span>
-            <button
-              type="button"
-              aria-label="移除关联页面"
-              onClick={() => setContextPage(undefined)}
-            >
-              ×
-            </button>
           </div>
         ) : null}
         <div className="wa-composer-toolbar">
@@ -708,12 +757,17 @@ function ComposerSession({
               />
             </label>
           </fieldset>
-          {!active && onListContextTabs ? (
+          {onListContextTabs ? (
             <button
+              ref={contextTrigger}
               type="button"
               className="wa-composer-page-context"
               aria-label="关联其他页面"
-              onClick={openContextTabs}
+              aria-description={active ? "运行中的排队和插话暂不支持关联页面" : undefined}
+              aria-haspopup="listbox"
+              aria-expanded={contextOpen}
+              disabled={active || disabled}
+              onClick={() => (contextOpen ? setContextOpen(false) : openContextTabs())}
             >
               <Link2 size={15} aria-hidden="true" />
               <span>@关联页面</span>

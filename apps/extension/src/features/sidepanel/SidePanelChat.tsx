@@ -1081,7 +1081,7 @@ export function SidePanelChat({
   const startDraft = useCallback(
     async (
       draft: ConversationDraft,
-      relatedPage?: { title: string; url: string; text: string },
+      relatedPages?: Array<{ title: string; url: string; text: string }>,
     ): Promise<boolean> => {
       if (
         !source ||
@@ -1105,7 +1105,7 @@ export function SidePanelChat({
           draft.text,
           current && RESUMABLE.has(current.run.status) ? current.run.id : undefined,
           draft.artifactIds,
-          relatedPage ? { relatedPages: [relatedPage] } : undefined,
+          relatedPages?.length ? { relatedPages } : undefined,
           draft.conversationId,
         );
         rememberRun(started.run.id, targetId);
@@ -1138,7 +1138,7 @@ export function SidePanelChat({
   const onSend = useCallback(
     async (
       draft: ConversationDraft,
-      relatedPage?: { title: string; url: string; text: string },
+      relatedPages?: Array<{ title: string; url: string; text: string }>,
     ): Promise<boolean> => {
       if (!source || editorStatus.current.busy || editorStatus.current.readOnly) return false;
       const unavailable = unavailablePageHint(browsedTabRef.current?.url);
@@ -1150,9 +1150,9 @@ export function SidePanelChat({
         setError(PROVIDER_NOT_CONFIGURED_ERROR);
         return false;
       }
-      if (!checkSendTarget((confirmed) => void startDraft(confirmed, relatedPage), draft))
+      if (!checkSendTarget((confirmed) => void startDraft(confirmed, relatedPages), draft))
         return false;
-      return startDraft(draft, relatedPage);
+      return startDraft(draft, relatedPages);
     },
     [checkSendTarget, providerConfigured, source, startDraft],
   );

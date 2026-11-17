@@ -1,6 +1,7 @@
 import { execFileSync } from "node:child_process";
 import { dirname } from "node:path";
 import type { Page } from "@playwright/test";
+import { WEB_ASSIST_VERSION } from "../src/version";
 import { expect, test } from "./fixtures/extension";
 
 // An optional external reservation lets shared hosts bind and check this test's actual tab.
@@ -49,7 +50,7 @@ test("persists templates, opacity, and Mini HUD layout in an isolated extension"
   check();
   expect(
     await (await extension.worker()).evaluate(() => chrome.runtime.getManifest().version),
-  ).toBe("0.86.10");
+  ).toBe(WEB_ASSIST_VERSION);
   await extension.configureProvider(providerServer.primaryUrl);
   const miniHudAnswerPrompt = "MINI_HUD_COLLAPSE_FIXTURE";
   const miniHudAnswer = "迷你助手折叠持久化测试答案";

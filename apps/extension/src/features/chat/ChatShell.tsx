@@ -150,7 +150,7 @@ export interface ChatShellProps {
   draftController: ConversationDraftController;
   onSend(
     draft: import("@web-assist/contracts").ConversationDraft,
-    relatedPage?: { title: string; url: string; text: string },
+    relatedPages?: Array<{ title: string; url: string; text: string }>,
   ): Promise<boolean | undefined> | boolean | undefined;
   onListContextTabs?: ComposerProps["onListContextTabs"];
   onReadContextTab?: ComposerProps["onReadContextTab"];
@@ -619,11 +619,11 @@ export function ChatShell({
   const starting = startingRun && !active.includes(status) && !stopping;
   const handleSend = async (
     draft: import("@web-assist/contracts").ConversationDraft,
-    relatedPage?: { title: string; url: string; text: string },
+    relatedPages?: Array<{ title: string; url: string; text: string }>,
   ) => {
     if (editorDisabled) return false;
     setStartingRun(true);
-    const accepted = await onSend(draft, relatedPage);
+    const accepted = await onSend(draft, relatedPages);
     if (accepted === false) setStartingRun(false);
     else setFollowRequest((current) => current + 1);
     return accepted;
