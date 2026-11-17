@@ -606,7 +606,10 @@ describe("Composer", () => {
     await user.type(input, "核对浏览器 API");
     await user.click(screen.getByRole("button", { name: "发送指令" }));
     await waitFor(() =>
-      expect(onSend).toHaveBeenCalledWith(expect.objectContaining({ text: "核对浏览器 API" })),
+      expect(onSend).toHaveBeenCalledWith(
+        expect.objectContaining({ text: "核对浏览器 API" }),
+        undefined,
+      ),
     );
   });
 
@@ -626,6 +629,7 @@ describe("Composer", () => {
         text: "分析附件",
         artifactIds: [expect.stringMatching(/^artifact_/)],
       }),
+      undefined,
     );
   });
 
@@ -656,6 +660,7 @@ describe("Composer", () => {
     await waitFor(() =>
       expect(onSend).toHaveBeenCalledWith(
         expect.objectContaining({ text: "检查标题", artifactIds: [] }),
+        undefined,
       ),
     );
   });
