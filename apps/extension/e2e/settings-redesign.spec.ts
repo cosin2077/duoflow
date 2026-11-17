@@ -75,22 +75,28 @@ for (const width of [320, 360, 400]) {
     await expect(panel.locator(".wa-set-top")).toBeVisible();
     await expect(panel.locator('.wa-site-toggle[data-site-key="model"]')).toBeEnabled();
     await panel.bringToFront();
-    // R11 replaces the 40px capsule strip with 24px pills and a 12px bottom gap,
-    // so assert the strip's structure instead of the old fixed height.
+    // The settings header keeps a compact segmented navigation and a persistent search field.
     const strip = await panel.locator(".wa-set-top").evaluate((top) => {
       const tabs = top.querySelector<HTMLElement>(".wa-set-tabs");
       const pill = tabs?.querySelector<HTMLElement>("button");
-      if (!tabs || !pill) throw new Error("Category strip missing");
-      const style = getComputedStyle(tabs);
+      const heading = top.querySelector<HTMLElement>(".wa-set-heading-row h1");
+      const search = top.querySelector<HTMLInputElement>('.wa-set-search input[type="search"]');
+      const fullSettings = top.querySelector<HTMLElement>(".wa-set-open-full");
+      if (!tabs || !pill || !heading || !search || !fullSettings)
+        throw new Error("Compact settings header is incomplete");
       return {
-        height: top.getBoundingClientRect().height,
-        pill: pill.getBoundingClientRect().height,
-        bottom: Number.parseFloat(style.paddingBottom),
+        title: heading.textContent?.trim(),
+        tabsHeight: tabs.getBoundingClientRect().height,
+        pillHeight: pill.getBoundingClientRect().height,
+        searchVisible: getComputedStyle(search).display !== "none",
+        fullSettingsLabel: fullSettings.textContent?.trim(),
       };
     });
-    expect(strip.pill).toBe(24);
-    expect(strip.bottom).toBe(12);
-    expect(strip.height).toBe(strip.pill + strip.bottom);
+    expect(strip.title).toBe("快捷配置");
+    expect(strip.tabsHeight).toBe(34);
+    expect(strip.pillHeight).toBe(28);
+    expect(strip.searchVisible).toBe(true);
+    expect(strip.fullSettingsLabel).toContain("完整设置");
     await panel.getByRole("combobox", { name: "搜索服务" }).click();
     await panel.getByRole("option", { name: "Tavily", exact: true }).click();
     const key = panel.getByRole("textbox", { name: "主模型", exact: true });
@@ -116,7 +122,7 @@ for (const width of [320, 360, 400]) {
     await apiKey.focus();
     // R11 paints inputs with --wa-settings-surface (white in light mode), matching the
     // design sheet; the pre-R11 lavender fill is gone.
-    await expect(apiKey).toHaveCSS("background-color", "rgb(255, 255, 255)");
+    await expect(apiKey).toHaveCSS("background-color", "rgb(253, 253, 255)");
     const fieldMetrics = await apiKey.evaluate((node) => {
       const style = getComputedStyle(node);
       const label = node.closest(".wa-set-field")?.querySelector(".wa-set-field-head > label");
@@ -135,9 +141,9 @@ for (const width of [320, 360, 400]) {
     // R11 uses the 32px control grid with 6px corners; masked input text keeps the
     // pre-R11 2px letter spacing, and the fill is --wa-settings-surface (white).
     expect(fieldMetrics.letterSpacing).toBe("2px");
-    expect(fieldMetrics.height).toBe(32);
+    expect(fieldMetrics.height).toBe(40);
     expect(fieldMetrics.radius).toBe("6px");
-    expect(fieldMetrics.background).toBe("rgb(255, 255, 255)");
+    expect(fieldMetrics.background).toBe("rgb(253, 253, 255)");
     expect(fieldMetrics.outline).not.toBe("none");
     const metrics = await panel.locator(".wa-set-top").evaluate((top) => {
       const root = top.getRootNode() as ShadowRoot;
@@ -164,7 +170,6 @@ for (const width of [320, 360, 400]) {
     await expect(panel.locator(".wa-page-toast")).toHaveCount(0, { timeout: 10_000 });
     await capture("model");
     const tabs = panel.getByRole("navigation", { name: "设置分类" });
-    await panel.getByRole("button", { name: "搜索设置", exact: true }).click();
     let search = panel.getByRole("searchbox", { name: "搜索设置" });
     await search.fill("模型");
     await expect(panel.getByRole("listbox", { name: "搜索结果" }).getByRole("option")).toHaveCount(
@@ -177,8 +182,8 @@ for (const width of [320, 360, 400]) {
     await search.press("Enter");
     await expect(panel.getByRole("switch", { name: "显示高级选项" })).toBeChecked();
     await expect(panel.getByRole("textbox", { name: "翻译模型（可选）" })).toBeFocused();
-    await expect(search).toHaveCount(0);
-    await panel.getByRole("button", { name: "搜索设置", exact: true }).click();
+    await expect(search).toBeVisible();
+    await expect(search).toHaveValue("");
     search = panel.getByRole("searchbox", { name: "搜索设置" });
     await search.fill("模型");
     await search.press("Escape");
@@ -187,11 +192,12 @@ for (const width of [320, 360, 400]) {
     await search.press("Escape");
     await expect(tabs).toBeVisible();
     await expect(panel.getByRole("alertdialog")).toHaveCount(0);
-    await panel.getByRole("button", { name: "搜索设置", exact: true }).click();
     search = panel.getByRole("searchbox", { name: "搜索设置" });
     await search.fill("模型");
     await panel.locator(".wa-set-scroll").click({ position: { x: 2, y: 500 } });
-    await expect(search).toHaveCount(0);
+    await expect(search).toHaveValue("模型");
+    await search.press("Escape");
+    await expect(search).toHaveValue("");
     await expect(tabs).toBeVisible();
     await expect(panel.getByRole("alertdialog")).toHaveCount(0);
     for (const category of ["模型", "Agent 与安全", "交互", "扩展", "任务", "备份"]) {
@@ -561,7 +567,7 @@ test("all category controls use group boxes; reviewed pages fit three widths", a
         if (await textareas.count()) {
           // R11 control grid: 6px corners on the white surface-contrast fields.
           await expect(textareas.first()).toHaveCSS("border-radius", "6px");
-          await expect(textareas.first()).toHaveCSS("background-color", "rgb(255, 255, 255)");
+          await expect(textareas.first()).toHaveCSS("background-color", "rgb(253, 253, 255)");
         }
         const group = panel.getByRole("region", { name: "自定义扩展", exact: true });
         await expect(group.locator(".wa-info-band")).toHaveCount(0);

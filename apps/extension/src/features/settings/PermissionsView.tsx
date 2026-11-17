@@ -4,6 +4,7 @@ import type {
   PermissionDomain,
   PermissionSettings,
 } from "@web-assist/contracts";
+import { useId } from "react";
 import { WebAssistIcon } from "../chat/WebAssistIcon";
 import type { PermissionAvailability, PermissionName } from "./permission-state";
 import {
@@ -158,6 +159,18 @@ export function PermissionsView({
   onAgentChange(settings: AgentBehaviorSettings): void;
 }) {
   const sidepanel = useSettingsDesign();
+  const modeDescriptionId = useId();
+  const changeExecutionMode = (executionMode: AgentBehaviorSettings["executionMode"]) => {
+    if (
+      executionMode === "autonomous" &&
+      !window.confirm(
+        "自动执行模式会让主 Agent 在不逐项确认的情况下执行页面提交、持久化写入和代码工具。确认启用？",
+      )
+    ) {
+      return;
+    }
+    onAgentChange({ ...agent, executionMode });
+  };
   return (
     <SettingsSection
       className="wa-settings-section"
@@ -166,7 +179,7 @@ export function PermissionsView({
       title="能力开关"
       groupedChildren={sidepanel}
       heading={
-        <header className="wa-section-heading">
+        <header className={`wa-section-heading${sidepanel ? "" : " wa-sr-only"}`}>
           <WebAssistIcon name="puzzle" aria-hidden="true" />
           <h2 id="capabilities-title">能力开关</h2>
         </header>
@@ -174,43 +187,70 @@ export function PermissionsView({
     >
       <div className="wa-capability-list">
         <section className="wa-capability-subgroup" aria-label="执行与权限">
-          <div className="wa-capability-group-title">执行与权限</div>
+          {sidepanel ? <div className="wa-capability-group-title">执行与权限</div> : null}
           <div className="wa-capability-subgroup-card wa-set-group-box">
-            <SettingsField
-              label="工具执行模式"
-              id="wa-permissionsview-1"
-              optionsTag="div"
-              optionsClassName="wa-field wa-capability-mode"
-              help={<>按需确认只在提交、持久化写入和执行代码前确认；子代理与翻译始终只读。</>}
-            >
-              <SettingsSelect
+            {sidepanel ? (
+              <SettingsField
+                label="工具执行模式"
                 id="wa-permissionsview-1"
-                ariaLabel="工具执行模式"
-                value={agent.executionMode}
-                options={[
-                  { value: "guarded", label: "按需确认（推荐）" },
-                  { value: "read_only", label: "只读" },
-                  { value: "autonomous", label: "自动执行" },
-                ]}
-                onChange={(value) => {
-                  const executionMode = value as AgentBehaviorSettings["executionMode"];
-                  if (
-                    executionMode === "autonomous" &&
-                    !window.confirm(
-                      "自动执行模式会让主 Agent 在不逐项确认的情况下执行页面提交、持久化写入和代码工具。确认启用？",
-                    )
-                  ) {
-                    return;
+                optionsTag="div"
+                optionsClassName="wa-field wa-capability-mode"
+                help={<>按需确认只在提交、持久化写入和执行代码前确认；子代理与翻译始终只读。</>}
+              >
+                <SettingsSelect
+                  id="wa-permissionsview-1"
+                  ariaLabel="工具执行模式"
+                  value={agent.executionMode}
+                  options={[
+                    { value: "guarded", label: "按需确认（推荐）" },
+                    { value: "read_only", label: "只读" },
+                    { value: "autonomous", label: "自动执行" },
+                  ]}
+                  onChange={(value) =>
+                    changeExecutionMode(value as AgentBehaviorSettings["executionMode"])
                   }
-                  onAgentChange({ ...agent, executionMode });
-                }}
-              />
-            </SettingsField>
+                />
+              </SettingsField>
+            ) : (
+              <fieldset className="wa-execution-presets" aria-label="工具执行模式">
+                <legend>全局执行模式</legend>
+                <div className="wa-execution-preset-grid">
+                  {(
+                    [
+                      ["read_only", "只读", "只读取页面并回答，不执行页面写入或代码工具。"],
+                      [
+                        "guarded",
+                        "按需确认",
+                        "只读操作直接执行；提交、持久化写入和代码工具先确认。",
+                      ],
+                      [
+                        "autonomous",
+                        "自动执行",
+                        "主 Agent 可直接执行高风险操作；仍受硬性安全规则限制。",
+                      ],
+                    ] as const
+                  ).map(([value, title, description]) => (
+                    <button
+                      key={value}
+                      type="button"
+                      aria-label={title}
+                      aria-describedby={`${modeDescriptionId}-${value}`}
+                      aria-pressed={agent.executionMode === value}
+                      onClick={() => changeExecutionMode(value)}
+                    >
+                      <strong>{title}</strong>
+                      {value === "guarded" ? <small>推荐</small> : null}
+                      <span id={`${modeDescriptionId}-${value}`}>{description}</span>
+                    </button>
+                  ))}
+                </div>
+              </fieldset>
+            )}
             <CapabilityRow
               id="wa-full-access"
               label="完全访问权限"
-              description="允许主 Agent 自动执行页面提交、持久化写入、代码工具、Server 文件与命令等高风险操作；仍受硬性安全规则限制。"
-              riskNote="只在本会话选择跟随全局、且全局不是只读时生效。本会话若选了自动执行，不会打开完全访问。"
+              description="允许主 Agent 自动执行页面提交、持久化写入、代码工具及 Server 文件/命令等高风险操作；仍受硬性安全规则限制。"
+              riskNote="仅在本会话跟随全局且全局非只读时生效；会话单独选择自动执行不会启用此权限。"
               checked={agent.fullAccessEnabled}
               risk
               onChange={(fullAccessEnabled) => {

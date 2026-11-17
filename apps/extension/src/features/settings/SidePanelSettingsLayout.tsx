@@ -167,6 +167,26 @@ export function SidePanelSettingsLayout({
     >
       <div className="wa-set-top wa-settings-discovery">
         <div className="wa-set-top-inner">
+          <div className="wa-set-heading-row">
+            <h1>快捷配置</h1>
+            <div className="wa-set-heading-actions">
+              {onOpenFullSettings ? (
+                <button
+                  className="wa-set-open-full"
+                  type="button"
+                  aria-label="在新标签页打开完整设置"
+                  onClick={() => {
+                    void Promise.resolve()
+                      .then(onOpenFullSettings)
+                      .catch(() => onError("无法打开完整设置，请重试"));
+                  }}
+                >
+                  <span>完整设置</span>
+                  <ExternalLink size={13} aria-hidden="true" />
+                </button>
+              ) : null}
+            </div>
+          </div>
           <div className="wa-set-search-row">
             <div className="wa-set-search">
               <Search size={16} aria-hidden="true" />
@@ -212,21 +232,6 @@ export function SidePanelSettingsLayout({
                 </button>
               ) : null}
             </div>
-            {onOpenFullSettings ? (
-              <button
-                className="wa-set-icon-btn wa-set-open-full"
-                type="button"
-                aria-label="在新标签页打开完整设置"
-                data-tip="打开完整设置"
-                onClick={() => {
-                  void Promise.resolve()
-                    .then(onOpenFullSettings)
-                    .catch(() => onError("无法打开完整设置，请重试"));
-                }}
-              >
-                <ExternalLink size={16} aria-hidden="true" />
-              </button>
-            ) : null}
           </div>
           <nav className="wa-set-tabs wa-settings-category-nav" aria-label="设置分类" ref={tabs}>
             {settingsCategories.map(([key, label], index) => (
