@@ -2604,16 +2604,21 @@ export class AgentWorkflow {
   async findLatestForTab(tabId: number): Promise<AgentSessionSnapshot | undefined> {
     // The public conversation list hides ephemeral background-tab transcripts,
     // but the owning tab still needs to reopen its live child run after a
-    // navigation or reload. Resolve the latest tab run from the full run set
-    // here, then let the list surface keep its privacy filter.
+    // navigation or reload. Choose the run from metadata only: materializing a
+    // snapshot for every run on the tab made each tab switch, and every tab
+    // load, pay for that tab's whole history. One snapshot is enough.
     const runs = (await this.options.supervisor.listRuns())
       .filter((run) => run.target?.tabId === tabId)
       .sort((left, right) => right.updatedAt - left.updatedAt);
-    const snapshots = await Promise.all(runs.map((run) => this.getSnapshot(run.id)));
+    const chosen = runs.find((run) => !terminalStatuses.has(run.status)) ?? runs[0];
+    if (!chosen) return undefined;
+    const snapshot = await this.getSnapshot(chosen.id);
+    const fallback = runs[0];
     return (
-      snapshots.find(
-        (snapshot) => snapshot !== undefined && !terminalStatuses.has(snapshot.run.status),
-      ) ?? snapshots.find((snapshot) => snapshot !== undefined)
+      snapshot ??
+      (fallback === undefined || fallback.id === chosen.id
+        ? undefined
+        : this.getSnapshot(fallback.id))
     );
   }
 
