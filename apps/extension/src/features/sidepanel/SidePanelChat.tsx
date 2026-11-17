@@ -254,14 +254,10 @@ export function SidePanelChat({
   const [tab, setTab] = useState<FollowedTab>();
   const [browsedTab, setBrowsedTab] = useState<FollowedTab>();
   const browsedTabRef = useRef<FollowedTab | undefined>(undefined);
-  const [loadingTabId, setLoadingTabId] = useState<number>();
   const [starting, setStarting] = useState(false);
   const startingRef = useRef(false);
   const switchingRef = useRef(false);
   const failedFollow = useRef<string | undefined>(undefined);
-  const explicitSelection = useRef<{ targetId: number; browsed: FollowedTab } | undefined>(
-    undefined,
-  );
   const panelRef = useRef<HTMLElement>(null);
   const targetDescriptionId = useId();
   const [contextHost, setContextHost] = useState<HTMLElement>();
@@ -386,16 +382,19 @@ export function SidePanelChat({
     undefined,
   );
   const [inheritedExecutionMode, setInheritedExecutionMode] = useState<RunMode>();
-  const tabRef = useRef<FollowedTab | undefined>(undefined);
-  tabRef.current = tab;
+  // The bound target tab, mirrored for async callbacks: RPC replies and the tab follower
+  // resolve after the render that started them, so they must read the live value rather
+  // than the closed-over one. One mirror, not two — `tabRef` and `targetRef` were always
+  // the same value.
+  const targetRef = useRef(tab);
+  targetRef.current = tab;
+  const tabRef = targetRef;
   const sessionRef = useRef<AgentSessionSnapshot | undefined>(undefined);
   sessionRef.current = session;
   const currentReadVersion = useRef(0);
   const snapshotReadVersion = useRef(0);
   const editorStatus = useRef({ busy: false, readOnly: false });
   const [changingTask, setChangingTask] = useState(false);
-  const targetRef = useRef(tab);
-  targetRef.current = tab;
   // The page the user last accepted as the task target. Same-tab navigation keeps the old entry,
   // so the next send can ask again instead of silently running on the new page.
   const confirmedTarget = useRef<
@@ -456,7 +455,6 @@ export function SidePanelChat({
       setPendingApproval(undefined);
       setError(undefined);
       setLoadRequest(undefined);
-      setLoadingTabId(next?.id);
       setTab(next);
     },
     [acceptTarget],
@@ -475,7 +473,6 @@ export function SidePanelChat({
       setBrowsedTab(next);
       if (!sameTab(previousBrowse, next)) {
         failedFollow.current = undefined;
-        explicitSelection.current = undefined;
         confirmationRef.current = undefined;
         setConfirmation(undefined);
         if (retargetRef.current) updateRetarget(undefined);
@@ -541,12 +538,10 @@ export function SidePanelChat({
     setPendingApproval(undefined);
     setLoadError(undefined);
     if (!source || tab?.id === undefined) {
-      setLoadingTabId(undefined);
       return;
     }
     const tabId = tab.id;
     if (loadRequest?.tabId === tabId && loadRequest.empty) {
-      setLoadingTabId(undefined);
       return;
     }
     // Extension pages and unsupported pages never register a content executor, so every read here would reject and
@@ -554,7 +549,6 @@ export function SidePanelChat({
     if (extensionPage !== undefined || unavailablePageHint(tab.url) !== undefined) {
       sessionRef.current = undefined;
       setSession(undefined);
-      setLoadingTabId(undefined);
       setLoadError(undefined);
       return;
     }
@@ -589,9 +583,6 @@ export function SidePanelChat({
           snapshotReadVersion.current === readVersion
         )
           setLoadError("读不到这个标签页的会话");
-      })
-      .finally(() => {
-        if (active && tabRef.current?.id === tabId) setLoadingTabId(undefined);
       });
     void refreshHistory(tabId);
     return () => {
@@ -724,6 +715,16 @@ export function SidePanelChat({
   const conversationId = session?.conversation.id ?? draftConversationId;
   const conversationRef = useRef(conversationId);
   conversationRef.current = conversationId;
+  /**
+   * Persist the draft we are leaving, and give an unsent draft a backend task so the old
+   * tab keeps its conversation in history.
+   *
+   * Task creation stays awaited on both paths. It only runs for a non-empty draft with no
+   * task yet, and skipping it would either drop that tab's history entry or — because the
+   * target is resolved from the sending tab — risk binding the old conversation to a page
+   * the tab has since navigated to. What no longer gates a tab switch is the history
+   * refresh at the end, which is a menu cache and a full snapshot fan-out.
+   */
   const preserveCurrentDraft = useCallback(async () => {
     const id = conversationRef.current;
     const target = tabRef.current;
@@ -751,7 +752,10 @@ export function SidePanelChat({
         setSession(created);
       }
     }
-    if (targetId !== undefined) await refreshHistory(targetId);
+    // The history list belongs to the tab we are leaving and is only a menu cache;
+    // waiting for it here delayed every tab switch behind a full snapshot fan-out.
+    // `refreshHistory` swallows its own errors and the load effect refreshes the new tab.
+    if (targetId !== undefined) void refreshHistory(targetId);
     return view;
   }, [draftController, refreshHistory, source]);
   const selectBrowsedTab = useCallback(
@@ -787,7 +791,6 @@ export function SidePanelChat({
           (automatic && (startingRef.current || isTargetLocked(sessionRef.current)))
         )
           return;
-        explicitSelection.current = undefined;
         setLoadError(undefined);
         switchTarget(next);
         if (copiedId) {
@@ -868,13 +871,6 @@ export function SidePanelChat({
         }
       }
       if (version !== currentReadVersion.current) return;
-      if (
-        request.kind === "open" &&
-        browsedTabRef.current &&
-        browsedTabRef.current.id !== nextTab.id
-      )
-        explicitSelection.current = { targetId: nextTab.id, browsed: browsedTabRef.current };
-      else explicitSelection.current = undefined;
       switchTarget(resolvedTab);
       rememberRun(snapshot?.run.id, nextTab.id);
       setLoadRequest({ tabId: nextTab.id, empty: true });
@@ -1358,20 +1354,24 @@ export function SidePanelChat({
     busy: handoff.busy || startingHandoff || changingTask,
     readOnly: handoff.readOnly,
   };
+  // Follow the browsed tab only while the panel has nothing of its own to show. Once a
+  // conversation is open, browsing is not an instruction to replace it: the side panel is
+  // the surface that keeps working across tabs, and silently swapping its content is what
+  // used to need a pile of locks (running, pinned, failed) to stay predictable. Switching
+  // to another page's conversation stays available as an explicit action on the chip.
+  //
+  // `handoff.readOnly` is deliberately not a lock here: it says the page owns typing, which
+  // is a statement about the input, not about which page the panel follows. Following is
+  // already limited to a blank draft, and a draft the page owns is not blank for us.
   useEffect(() => {
     if (
       !browsedTab ||
       browsedTab.id === tab?.id ||
-      loadingTabId !== undefined ||
+      session !== undefined ||
       changingTask ||
       starting ||
       handoff.busy ||
       startingHandoff ||
-      handoff.readOnly ||
-      isTargetLocked(session) ||
-      (explicitSelection.current !== undefined &&
-        explicitSelection.current.targetId === tab?.id &&
-        sameTab(explicitSelection.current.browsed, browsedTab)) ||
       failedFollow.current === `${tab?.id}:${browsedTab.id}`
     )
       return;
@@ -1380,11 +1380,9 @@ export function SidePanelChat({
     browsedTab,
     tab?.id,
     session,
-    loadingTabId,
     changingTask,
     starting,
     handoff.busy,
-    handoff.readOnly,
     startingHandoff,
     selectBrowsedTab,
   ]);
@@ -1415,18 +1413,6 @@ export function SidePanelChat({
         } catch {
           setError("草稿已交给页面，但无法切换到该网页。请手动打开目标标签页。");
         }
-      } else {
-        // 交接回侧栏时锁定当前任务目标，避免紧接着跟随到其他浏览中的标签页
-        if (
-          browsedTabRef.current &&
-          targetRef.current &&
-          browsedTabRef.current.id !== targetRef.current.id
-        ) {
-          explicitSelection.current = {
-            targetId: targetRef.current.id,
-            browsed: browsedTabRef.current,
-          };
-        }
       }
     })()
       .catch((cause: unknown) => setError(errorText(cause, "无法交接草稿")))
@@ -1448,6 +1434,13 @@ export function SidePanelChat({
       await chrome.tabs.update(target.id, { active: true });
     })().catch(() => setError("无法切换到目标网页，请手动打开该标签页"));
   };
+  // The panel keeps the open conversation while the user browses. Say so, and offer the
+  // explicit switch, instead of silently following (the old behaviour) or silently
+  // ignoring the user (the old locks). Skipped while a confirmation is on screen: that
+  // card already explains the difference and owns the user's decision.
+  const browsedElsewhere =
+    session !== undefined && browsedTab !== undefined && browsedTab.id !== tab?.id && !starting;
+
   return (
     <section ref={panelRef} className="wa-sidepanel-chat" aria-label="侧边栏对话">
       {loadError !== undefined ? (
@@ -1500,6 +1493,25 @@ export function SidePanelChat({
                   {error}
                 </p>
               ) : null}
+            </section>,
+            contextHost,
+          )
+        : null}
+      {contextHost && browsedElsewhere && !confirmation && !retarget
+        ? createPortal(
+            <section className="wa-task-context">
+              <section
+                className="wa-editor-handoff-notice"
+                aria-label="当前浏览页面另有会话"
+                aria-live="polite"
+              >
+                <span>
+                  正在查看「{pageLabel(tab)}」的会话；当前浏览的是「{pageLabel(browsedTab)}」。
+                </span>
+                <button type="button" onClick={() => selectBrowsedTab(true)}>
+                  切换到当前页
+                </button>
+              </section>
             </section>,
             contextHost,
           )

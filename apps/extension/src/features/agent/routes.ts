@@ -1002,8 +1002,10 @@ export function createAgentMessageHandler(options: AgentMessageHandlerOptions) {
         }
         case "agent.current": {
           EmptySchema.parse(request.params);
-          const latest = await workflow.findLatestForTab(requireTab(sender));
-          const current = latest ? await workflow.getSnapshot(latest.run.id, true) : undefined;
+          // Opening a tab must not wait for a context-size estimate: that path loads the
+          // provider profile, the runtime context (10s budget) and re-projects the whole
+          // conversation. `agent.get` still serves the estimate on demand.
+          const current = await workflow.findLatestForTab(requireTab(sender));
           if (current && current.run.target?.tabId !== requireTab(sender))
             throw domainError("PERMISSION_DENIED", "Run belongs to another tab");
           return success(request, current ?? null);

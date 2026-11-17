@@ -355,7 +355,7 @@ describe("SidePanelChat", () => {
     expect(start.mock.calls[0]?.[4]).not.toBe(old.conversation.id);
   });
 
-  it("follows the browsed tab while idle and restores the former session on return", async () => {
+  it("keeps the open session while browsing and offers the browsed page explicitly", async () => {
     const first = snapshot(1, "completed", ["总结页面", "这是摘要"]);
     const second = snapshot(2, "completed", ["第二个标签页", "另一段回复"]);
     const tabSource = tabs();
@@ -365,16 +365,19 @@ describe("SidePanelChat", () => {
     expect(await screen.findByText("这是摘要")).toBeInTheDocument();
     current = second;
     act(() => tabSource.emit({ id: 2, title: "Tab 2", url: "https://second.test/" }));
-    expect(await screen.findByText("另一段回复")).toBeInTheDocument();
-    expect(
-      await screen.findByRole("button", {
-        name: /切换到当前网页|回到该页/u,
-        description: /任务目标：Tab 2/u,
-      }),
-    ).toBeInTheDocument();
-    current = first;
-    act(() => tabSource.emit({ id: 1, title: "Example 页面", url: "https://example.test/" }));
+    // Browsing is not an instruction to replace an open conversation.
     expect(await screen.findByText("这是摘要")).toBeInTheDocument();
+    expect(screen.queryByText("另一段回复")).toBeNull();
+    expect(await screen.findByRole("region", { name: "当前浏览页面另有会话" })).toHaveTextContent(
+      "当前浏览的是「Tab 2」",
+    );
+    expect(agent.current).toHaveBeenCalledTimes(1);
+    // Returning to the first tab restores nothing new, and the notice goes away.
+    act(() => tabSource.emit({ id: 1, title: "Example 页面", url: "https://example.test/" }));
+    await waitFor(() =>
+      expect(screen.queryByRole("region", { name: "当前浏览页面另有会话" })).toBeNull(),
+    );
+    expect(screen.getByText("这是摘要")).toBeInTheDocument();
   });
 
   it("patches only the streaming run's history entry instead of re-listing the library", async () => {
@@ -509,13 +512,17 @@ describe("SidePanelChat", () => {
       await waitFor(() => expect(focusTab).toHaveBeenCalledWith(1, { active: true }));
       expect(focusWindow).toHaveBeenCalledWith(7, { focused: true });
       act(() => update(completed.run));
+      // Finishing the run does not swap the panel to the browsed page either: switching to
+      // that page's conversation stays an explicit choice.
+      expect(await screen.findByRole("region", { name: "当前浏览页面另有会话" })).toBeVisible();
       expect(
-        await screen.findByRole("button", {
+        screen.getByRole("button", {
           name: /切换到当前网页|回到该页/u,
-          description: /任务目标：第二页/u,
+          description: /任务目标：原页面/u,
         }),
       ).toBeVisible();
-      expect(await screen.findByRole("heading", { name: "第二个任务" })).toBeVisible();
+      expect(screen.queryByRole("heading", { name: "第二个任务" })).toBeNull();
+      expect(await screen.findByRole("heading", { name: "正在运行" })).toBeVisible();
     } finally {
       cleanup();
       vi.unstubAllGlobals();
@@ -926,6 +933,28 @@ describe("SidePanelChat", () => {
       cleanup();
       vi.unstubAllGlobals();
     }
+  });
+
+  it("follows the browsed tab while the panel has no conversation of its own", async () => {
+    const tabSource = tabs();
+    const current = vi.fn(async () => undefined);
+    render(<SidePanelChat {...props()} agentSource={source({ current })} tabSource={tabSource} />);
+    await screen.findByRole("combobox", { name: "给 Agent 的指令" });
+    expect(current).toHaveBeenCalledTimes(1);
+    act(() => tabSource.emit({ id: 2, title: "第二页", url: "https://second.test/" }));
+    // A blank panel has nothing to protect, so it follows and reads the new tab's session.
+    await waitFor(() =>
+      expect(
+        screen.getByRole("button", {
+          name: /切换到当前网页|回到该页/u,
+          description: /任务目标：第二页/u,
+        }),
+      ).toBeVisible(),
+    );
+    expect(current).toHaveBeenCalledTimes(2);
+    expect(screen.queryByRole("region", { name: "当前浏览页面另有会话" })).toBeNull();
+    // Nothing was typed, so there is no draft to carry across either.
+    expect(screen.getByRole("combobox", { name: "给 Agent 的指令" })).toHaveValue("");
   });
 
   it("preserves an unsent draft while automatically following tabs", async () => {
