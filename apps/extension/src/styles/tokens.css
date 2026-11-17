@@ -2069,6 +2069,14 @@
   width: 100%;
   margin-inline: 0;
 }
+/* The tray is the composer card's extension, so it must share the card's side gutters. Without
+   this, `.wa-chat-shell .wa-message-queue { width: 100% }` makes it 12px wider on each side than
+   the card the composer itself insets. The page panel only injects tokens.css, so the rule lives
+   here rather than in r11-chat.css. */
+.wa-chat-shell .wa-chat-composer-slot > .wa-message-queue {
+  width: auto;
+  margin-inline: var(--wa-md);
+}
 /* Below 400px use the narrow gutter; 400px retains the §8 368px acceptance width. */
 @container (max-width: 399px) {
   .wa-chat-shell:not(.is-sidepanel) .wa-chat-composer-slot,

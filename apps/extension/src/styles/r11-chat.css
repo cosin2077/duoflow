@@ -197,6 +197,32 @@
   border: 0;
   gap: 0;
 }
+/* The queue tray belongs to the composer card, so it shares the composer's side gutters instead
+   of spanning the full slot width that the global `.wa-chat-shell .wa-message-queue` rule gives it.
+   That rule sets `width: 100%`, which must be released here or the margins push it past the slot. */
+.wa-chat-shell.is-sidepanel .wa-message-queue {
+  width: auto;
+  margin-inline: var(--wa-md);
+  border: 1px solid var(--wa-line-subtle);
+  border-bottom: 0;
+  border-radius: var(--wa-radius-field) var(--wa-radius-field) 0 0;
+}
+/* With the target chip between the tray and the card, the tray is no longer glued to the card and
+   has to close on its own instead of looking cut off. */
+.wa-chat-shell.is-sidepanel
+  .wa-chat-composer-slot:has(> .wa-chat-composer-content > .wa-r9-page-context)
+  .wa-message-queue {
+  border-bottom: 1px solid var(--wa-line-subtle);
+  border-radius: var(--wa-radius-field);
+}
+/* The chip row already opens with its own top padding; keep the gap to the closed tray equal. */
+.wa-chat-shell.is-sidepanel
+  .wa-chat-composer-slot:has(> .wa-chat-composer-content > .wa-r9-page-context)
+  .wa-message-queue
+  + .wa-chat-composer-content
+  > .wa-r9-page-context {
+  padding-top: var(--wa-sm);
+}
 .wa-chat-shell.is-sidepanel .wa-composer-card {
   padding: var(--wa-sm) var(--wa-sm) var(--wa-sm) var(--wa-md);
   gap: 0;
