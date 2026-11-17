@@ -75,27 +75,24 @@ for (const width of [320, 360, 400]) {
     await expect(panel.locator(".wa-set-top")).toBeVisible();
     await expect(panel.locator('.wa-site-toggle[data-site-key="model"]')).toBeEnabled();
     await panel.bringToFront();
-    // The settings header keeps a compact segmented navigation and a persistent search field.
+    // The settings header keeps a compact segmented navigation.
     const strip = await panel.locator(".wa-set-top").evaluate((top) => {
       const tabs = top.querySelector<HTMLElement>(".wa-set-tabs");
       const pill = tabs?.querySelector<HTMLElement>("button");
       const heading = top.querySelector<HTMLElement>(".wa-set-heading-row h1");
-      const search = top.querySelector<HTMLInputElement>('.wa-set-search input[type="search"]');
       const fullSettings = top.querySelector<HTMLElement>(".wa-set-open-full");
-      if (!tabs || !pill || !heading || !search || !fullSettings)
+      if (!tabs || !pill || !heading || !fullSettings)
         throw new Error("Compact settings header is incomplete");
       return {
         title: heading.textContent?.trim(),
         tabsHeight: tabs.getBoundingClientRect().height,
         pillHeight: pill.getBoundingClientRect().height,
-        searchVisible: getComputedStyle(search).display !== "none",
         fullSettingsLabel: fullSettings.textContent?.trim(),
       };
     });
     expect(strip.title).toBe("快捷配置");
     expect(strip.tabsHeight).toBe(34);
     expect(strip.pillHeight).toBe(28);
-    expect(strip.searchVisible).toBe(true);
     expect(strip.fullSettingsLabel).toContain("完整设置");
     await panel.getByRole("combobox", { name: "搜索服务" }).click();
     await panel.getByRole("option", { name: "Tavily", exact: true }).click();
@@ -170,36 +167,9 @@ for (const width of [320, 360, 400]) {
     await expect(panel.locator(".wa-page-toast")).toHaveCount(0, { timeout: 10_000 });
     await capture("model");
     const tabs = panel.getByRole("navigation", { name: "设置分类" });
-    let search = panel.getByRole("searchbox", { name: "搜索设置" });
-    await search.fill("模型");
-    await expect(panel.getByRole("listbox", { name: "搜索结果" }).getByRole("option")).toHaveCount(
-      4,
-    );
     await resize(720);
     await expect(panel.locator(".wa-page-toast")).toHaveCount(0, { timeout: 10_000 });
-    await capture("search");
-    await search.press("ArrowDown");
-    await search.press("Enter");
-    await expect(panel.getByRole("switch", { name: "显示高级选项" })).toBeChecked();
-    await expect(panel.getByRole("textbox", { name: "翻译模型（可选）" })).toBeFocused();
-    await expect(search).toBeVisible();
-    await expect(search).toHaveValue("");
-    search = panel.getByRole("searchbox", { name: "搜索设置" });
-    await search.fill("模型");
-    await search.press("Escape");
-    await expect(search).toHaveValue("");
-    await expect(panel.getByRole("alertdialog")).toHaveCount(0);
-    await search.press("Escape");
-    await expect(tabs).toBeVisible();
-    await expect(panel.getByRole("alertdialog")).toHaveCount(0);
-    search = panel.getByRole("searchbox", { name: "搜索设置" });
-    await search.fill("模型");
-    await panel.locator(".wa-set-scroll").click({ position: { x: 2, y: 500 } });
-    await expect(search).toHaveValue("模型");
-    await search.press("Escape");
-    await expect(search).toHaveValue("");
-    await expect(tabs).toBeVisible();
-    await expect(panel.getByRole("alertdialog")).toHaveCount(0);
+    await capture("categories");
     for (const category of ["模型", "Agent 与安全", "交互", "扩展", "任务", "备份"]) {
       await tabs.getByRole("button", { name: category, exact: true }).click();
       const check = await panel.locator(".wa-set-body:not([hidden])").evaluate((body) => {

@@ -192,39 +192,24 @@ function serverSourceWithDiagnostics(restored: SettingsSnapshot): ServerSource {
 }
 
 describe("SettingsView", () => {
-  it("searches advanced fields, jumps with arrows and handles Escape before close confirmation", async () => {
+  it("switches side-panel categories with arrow keys and reserves Escape for close confirmation", async () => {
     const user = userEvent.setup();
     const source = sourceFor(snapshot());
     const onClose = vi.fn();
     render(<SettingsView surface="sidepanel" settingsSource={source} onClose={onClose} />);
-    const search = await screen.findByRole("searchbox", { name: "搜索设置" });
-    await user.click(search);
-    expect(screen.getByRole("navigation", { name: "设置分类" })).toBeVisible();
-    expect(screen.getByRole("region", { name: "模型与 API" })).toBeVisible();
-    await user.type(search, "模型");
-    await waitFor(() => expect(screen.getAllByRole("option")).toHaveLength(4));
-    expect(screen.getAllByRole("option")[0]).toHaveAttribute("aria-selected", "true");
-    await user.keyboard("{ArrowDown}{Enter}");
+    await screen.findByRole("region", { name: "模型与 API" });
+    const nav = screen.getByRole("navigation", { name: "设置分类" });
+    await user.click(within(nav).getByRole("button", { name: "模型" }));
+    await user.keyboard("{ArrowRight}");
     await waitFor(() =>
-      expect(source.saveAgent).toHaveBeenCalledWith(
-        expect.objectContaining({ showAdvancedSettings: true }),
+      expect(within(nav).getByRole("button", { name: "Agent 与安全" })).toHaveAttribute(
+        "aria-current",
+        "page",
       ),
     );
-    await waitFor(() => expect(search).toHaveValue(""));
-    await user.click(search);
-    await user.type(search, "模型");
+    expect(screen.getByRole("region", { name: "Agent 与安全" })).toBeVisible();
+    // Without search, Escape stays reserved for the editor blur / close confirmation flow.
     await user.keyboard("{Escape}");
-    expect(search).toHaveValue("");
-    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
-    await user.keyboard("{Escape}");
-    expect(search).not.toHaveFocus();
-    expect(screen.getByRole("navigation", { name: "设置分类" })).toBeVisible();
-    await user.click(search);
-    await user.type(search, "模型");
-    await user.click(screen.getByRole("button", { name: "交互" }));
-    expect(search).toHaveValue("");
-    expect(search).toBeInTheDocument();
-    expect(screen.getByRole("navigation", { name: "设置分类" })).toBeVisible();
     expect(onClose).not.toHaveBeenCalled();
   });
 
@@ -370,7 +355,6 @@ describe("SettingsView", () => {
     expect(screen.queryByText("插件设置")).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "关闭设置" })).not.toBeInTheDocument();
     expect(screen.queryByText("所有更改已保存")).not.toBeInTheDocument();
-    expect(screen.getByRole("searchbox", { name: "搜索设置" })).toBeVisible();
     expect(screen.queryByRole("button", { name: "紧凑" })).not.toBeInTheDocument();
     expect(screen.queryByRole("switch", { name: "页面源码" })).not.toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "扩展" }));
@@ -535,7 +519,7 @@ describe("SettingsView", () => {
     expect(source.saveAgent).not.toHaveBeenCalled();
   });
 
-  it("provides the upstream category navigation, text search, and advanced disclosure", async () => {
+  it("provides the upstream category navigation and advanced disclosure", async () => {
     render(<OptionsApp settingsSource={sourceFor(snapshot())} />);
 
     const navigation = await screen.findByRole("navigation", { name: "设置分类" });
@@ -556,16 +540,6 @@ describe("SettingsView", () => {
     expect(annotationOptions).toHaveAttribute("data-settings-level", "advanced");
     expect(annotationOptions).not.toBeVisible();
 
-    const search = screen.getByRole("searchbox", { name: "搜索设置" });
-    fireEvent.change(search, { target: { value: "Context 窗口" } });
-    expect(contextWindow).toBeVisible();
-    expect(document.querySelector('[data-settings-category="services"]')).not.toBeVisible();
-    expect(screen.getByText("没有匹配的设置")).not.toBeVisible();
-
-    fireEvent.change(search, { target: { value: "完全不存在的设置" } });
-    expect(screen.getByText("没有匹配的设置")).toBeVisible();
-
-    fireEvent.change(search, { target: { value: "" } });
     fireEvent.click(screen.getByRole("checkbox", { name: "显示高级选项" }));
     expect(contextWindow).toBeVisible();
     expect(hostSelection).toBeVisible();

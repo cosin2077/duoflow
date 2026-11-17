@@ -236,7 +236,6 @@ export function SettingsView({
   const [siteKey, setSiteKey] = useState<string>();
   const [siteOrigin, setSiteOrigin] = useState<string>();
   const [companionOpen, setCompanionOpen] = useState(false);
-  const [settingsQuery, setSettingsQuery] = useState("");
   const [showAdvanced, setShowAdvanced] = useState(false);
   const [hasInvalidSettings, setHasInvalidSettings] = useState(false);
   const [activeCategory, setActiveCategory] = useState(
@@ -263,7 +262,6 @@ export function SettingsView({
   const queuedExternalSettings = useRef<SettingsSnapshot | undefined>(undefined);
   const blurTimer = useRef<number | undefined>(undefined);
   const settingsFlow = useRef<HTMLDivElement>(null);
-  const settingsSearchEmpty = useRef<HTMLParagraphElement>(null);
   const settingsRef = useRef(settings);
   settingsRef.current = settings;
   const closeDialogRef = useSettingsEscape((event) => {
@@ -374,8 +372,6 @@ export function SettingsView({
   useEffect(() => {
     const flow = settingsFlow.current;
     if (!flow) return;
-    const query = settingsQuery.trim().toLocaleLowerCase();
-    let visibleSections = 0;
     for (const section of flow.querySelectorAll<HTMLElement>("[data-settings-section]")) {
       const sectionKey = section.dataset.settingsSection ?? "";
       const category =
@@ -392,49 +388,25 @@ export function SettingsView({
         (unit) =>
           !unit.parentElement?.closest(".wa-set-field,.wa-field,.wa-switch-line,.wa-toggle-row"),
       );
-      if (!query) {
-        for (const unit of units) {
-          unit.hidden = unit.dataset.settingsLevel === "advanced" && !showAdvanced;
-        }
-        // Full page only, conversation-export only: every one of its
-        // fields is advanced, so with advanced options off it would
-        // otherwise render as a header-only empty card. Hide the whole
-        // section instead. This is deliberately scoped: the unit
-        // selector is a heuristic and other sections contain content
-        // it does not count, so a generic "all units hidden" rule
-        // would hide sections that still have visible content
-        // (e.g. shortcuts). The side panel keeps its own filtering.
-        const allUnitsHidden = units.length > 0 && units.every((unit) => unit.hidden);
-        section.hidden =
-          ((surface === "sidepanel" || (surface === "options" && desktopOptionsLayout)) &&
-            (category !== activeCategory || (advancedSection && !showAdvanced))) ||
-          (surface !== "sidepanel" && sectionKey === "conversation-export" && allUnitsHidden);
-        if (!section.hidden) visibleSections += 1;
-        continue;
-      }
-      const heading = section.querySelector("h2,summary");
-      const headingMatches = heading?.textContent?.toLocaleLowerCase().includes(query) ?? false;
-      let matchingUnits = 0;
       for (const unit of units) {
-        const matches = unit.textContent?.toLocaleLowerCase().includes(query) ?? false;
-        unit.hidden = !headingMatches && !matches;
-        if (matches) matchingUnits += 1;
+        unit.hidden = unit.dataset.settingsLevel === "advanced" && !showAdvanced;
       }
-      const sectionMatches = section.textContent?.toLocaleLowerCase().includes(query) ?? false;
-      section.hidden = !headingMatches && matchingUnits === 0 && !sectionMatches;
-      if (!section.hidden) visibleSections += 1;
-    }
-    if (settingsSearchEmpty.current) {
-      settingsSearchEmpty.current.hidden = !query || visibleSections > 0;
+      // Full page only, conversation-export only: every one of its fields is advanced, so
+      // with advanced options off it would render as a header-only empty card. Hide the
+      // whole section instead. The unit selector is a heuristic; other sections contain
+      // content it does not count, so a generic "all units hidden" rule would hide
+      // sections that still have visible content (e.g. shortcuts).
+      const allUnitsHidden = units.length > 0 && units.every((unit) => unit.hidden);
+      section.hidden =
+        ((surface === "sidepanel" || (surface === "options" && desktopOptionsLayout)) &&
+          (category !== activeCategory || (advancedSection && !showAdvanced))) ||
+        (surface !== "sidepanel" && sectionKey === "conversation-export" && allUnitsHidden);
     }
     // Category navigation owns the options hierarchy; legacy group labels would duplicate it.
     for (const group of flow.querySelectorAll<HTMLElement>("[data-settings-group]")) {
-      group.hidden =
-        Boolean(query) ||
-        surface === "sidepanel" ||
-        (surface === "options" && desktopOptionsLayout);
+      group.hidden = surface === "sidepanel" || (surface === "options" && desktopOptionsLayout);
     }
-  }, [activeCategory, desktopOptionsLayout, settingsQuery, showAdvanced, surface]);
+  }, [activeCategory, desktopOptionsLayout, showAdvanced, surface]);
   useEffect(() => {
     const flow = settingsFlow.current;
     if (!flow || (!initialCategory && !initialSection && !initialExtensionSection)) return;
@@ -767,10 +739,9 @@ export function SettingsView({
   ) : null;
   /**
    * Overview status cards are shortcuts into a category, so they share one handler with the nav
-   * buttons: clearing the search is what un-hides the target sections in the first place.
+   * buttons.
    */
   const navigateToCategory = (category: string) => {
-    setSettingsQuery("");
     setActiveCategory(category);
     if (desktopOptionsLayout) {
       window.scrollTo({ top: 0, behavior: "instant" });
@@ -1284,17 +1255,6 @@ export function SettingsView({
                     <p>{optionsCategoryDescriptions[activeCategory]}</p>
                   </header>
                   <div className="wa-settings-toolbar">
-                    <label className="wa-settings-search-wrap">
-                      <span className="wa-sr-only">搜索设置</span>
-                      <WebAssistIcon name="search" aria-hidden="true" />
-                      <input
-                        type="search"
-                        aria-label="搜索设置"
-                        placeholder="搜索设置"
-                        value={settingsQuery}
-                        onChange={(event) => setSettingsQuery(event.currentTarget.value)}
-                      />
-                    </label>
                     <label className="wa-settings-advanced-control">
                       <input
                         type="checkbox"
@@ -1368,9 +1328,6 @@ export function SettingsView({
                       </label>
                     </div>
                   </section>
-                  <p ref={settingsSearchEmpty} className="wa-settings-search-empty" hidden>
-                    没有匹配的设置
-                  </p>
                   {settingsContent}
                 </div>
               </div>

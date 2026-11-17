@@ -4,7 +4,7 @@ async function openSettings(extension: ExtensionHarness) {
   const panel = await extension.openExtensionPage("sidepanel.html");
   await panel.getByRole("button", { name: "更多对话操作" }).click();
   await panel.getByRole("menuitem", { name: "设置", exact: true }).click();
-  await expect(panel.getByRole("searchbox", { name: "搜索设置" })).toBeVisible();
+  await expect(panel.getByRole("navigation", { name: "设置分类" })).toBeVisible();
   return panel;
 }
 
@@ -53,49 +53,31 @@ test("all settings categories remain visible while their fields scroll at narrow
         const before = await top.boundingBox();
         await scroller.hover();
         await panel.mouse.wheel(0, 1200);
-        await expect(panel.getByRole("searchbox", { name: "搜索设置" })).toBeVisible();
+        await expect(panel.locator(".wa-set-top")).toBeVisible();
         expect((await top.boundingBox())?.y).toBe(before?.y);
       }
     }
   }
 });
 
-test("persistent search jumps to advanced fields, preserves navigation, and supports keyboard recovery", async ({
+test("category tabs recover focus with keyboard navigation", async ({
   extension,
   providerServer,
 }, testInfo) => {
   await extension.configureProvider(providerServer.primaryUrl);
   const panel = await openSettings(extension);
   await panel.setViewportSize({ width: 320, height: 760 });
-  const search = panel.getByRole("searchbox", { name: "搜索设置" });
   const nav = panel.getByRole("navigation", { name: "设置分类" });
-  await search.click();
-  await expect(panel.getByRole("region", { name: "模型与 API" })).toBeVisible();
-  await expect(
-    panel.getByRole("textbox", { name: "翻译模型（可选）", includeHidden: true }),
-  ).toBeHidden();
-  await search.fill("压缩超时");
-  await expect(panel.getByRole("option").filter({ hasText: "压缩超时" })).toBeVisible();
-  await expect(nav).toBeVisible();
-  await search.press("Enter");
-  const timeout = panel.getByRole("spinbutton", { name: "压缩超时（秒）" });
-  await expect(timeout).toBeFocused();
-  await expect(panel.getByRole("switch", { name: "显示高级选项" })).toBeChecked();
-  await expect(search).toHaveValue("");
-  await search.fill("不存在的配置项 xyz");
-  await expect(panel.getByRole("heading", { name: "没有匹配的设置" })).toBeVisible();
-  await search.press("Escape");
-  await expect(search).toHaveValue("");
-  await expect(nav).toBeVisible();
   const model = nav.getByRole("button", { name: "模型", exact: true });
+  await expect(panel.getByRole("region", { name: "模型与 API" })).toBeVisible();
   await model.focus();
-  await panel.keyboard.press("ArrowDown");
-  await expect(nav.getByRole("button", { name: "扩展", exact: true })).toBeFocused();
+  await panel.keyboard.press("ArrowRight");
+  await expect(nav.getByRole("button", { name: "Agent 与安全", exact: true })).toBeFocused();
   await panel.keyboard.press("End");
   await expect(nav.getByRole("button", { name: "备份", exact: true })).toBeFocused();
   await panel.keyboard.press("Home");
   await expect(model).toBeFocused();
-  await panel.screenshot({ path: testInfo.outputPath("search-keyboard-recovered.png") });
+  await panel.screenshot({ path: testInfo.outputPath("settings-keyboard-recovered.png") });
 });
 
 test("sidepanel provider edits announce saved state and survive reopening", async ({
@@ -107,7 +89,7 @@ test("sidepanel provider edits announce saved state and survive reopening", asyn
   await panel.setViewportSize({ width: 360, height: 900 });
   const model = panel.getByRole("textbox", { name: "主模型", exact: true });
   await model.fill("r2-saved-model");
-  await panel.getByRole("searchbox", { name: "搜索设置" }).click();
+  await panel.getByRole("heading", { name: "快捷配置" }).click();
   await expect(panel.locator(".wa-set-context .wa-save-footer")).toContainText("所有更改已保存");
   await panel.reload();
   await panel.getByRole("button", { name: "更多对话操作" }).click();

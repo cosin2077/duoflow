@@ -18,8 +18,6 @@ for (const width of [320, 360, 600]) {
     await expect(discovery).toBeVisible();
     const bounds = await discovery.boundingBox();
     expect(bounds?.height).toBe(88);
-    const tools = await panel.locator(".wa-set-search").boundingBox();
-    expect(tools?.height).toBeLessThanOrEqual(36);
     expect(bounds && bounds.x + bounds.width).toBeLessThanOrEqual(width);
     const tabs = panel.getByRole("navigation", { name: "设置分类" });
     const tops = await tabs
@@ -45,9 +43,6 @@ for (const width of [320, 360, 600]) {
     const sticky = await discovery.boundingBox();
     if (!card || !sticky) throw new Error("Missing settings geometry");
     expect(card.y).toBeGreaterThanOrEqual(sticky.y + sticky.height);
-    await panel.getByRole("searchbox", { name: "搜索设置" }).focus();
-    await expect(panel.getByRole("button", { name: "取消", exact: true })).toBeVisible();
-    await panel.getByRole("button", { name: "取消", exact: true }).click();
     expect((await discovery.boundingBox())?.height).toBe(88);
     await panel.screenshot({ path: testInfo.outputPath(`settings-${width}.png`) });
     await nav.getByRole("button", { name: "对话", exact: true }).click();
