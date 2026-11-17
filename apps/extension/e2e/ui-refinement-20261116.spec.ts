@@ -62,27 +62,16 @@ test("options density and older notifications work in the loaded extension", asy
   await extension.configureProvider(providerServer.primaryUrl);
   const options = await extension.openExtensionPage("options.html");
   await options.setViewportSize({ width: 1280, height: 820 });
-  const density = options.getByRole("group", { name: "设置布局密度" });
-  for (const [value, label] of [
-    ["compact", "紧凑"],
-    ["medium", "适当"],
-    ["spacious", "宽松"],
-  ] as const) {
-    await density.getByRole("button", { name: label }).click();
-    await expect(options.locator(".wa-settings-view")).toHaveAttribute(
-      "data-settings-density",
-      value,
-    );
-    await expect(options.getByText("所有更改已保存", { exact: true })).toBeVisible();
-    await expect(options.locator(".wa-page-toasts")).toHaveCount(0, { timeout: 10_000 });
-    await options.screenshot({ path: testInfo.outputPath(`options-${value}-1280.png`) });
-  }
+  await expect(options.getByRole("group", { name: "设置布局密度" })).toHaveCount(0);
+  await expect(options.locator(".wa-settings-view")).toHaveAttribute(
+    "data-settings-density",
+    "medium",
+  );
+  await options.screenshot({ path: testInfo.outputPath("options-unified-1280.png") });
   await options.emulateMedia({ colorScheme: "dark" });
-  await options.screenshot({ path: testInfo.outputPath("options-spacious-dark-1280.png") });
+  await options.screenshot({ path: testInfo.outputPath("options-unified-dark-1280.png") });
   await options.reload();
-  await expect(
-    options.getByRole("group", { name: "设置布局密度" }).getByRole("button", { name: "宽松" }),
-  ).toHaveAttribute("aria-pressed", "true");
+  await expect(options.getByRole("group", { name: "设置布局密度" })).toHaveCount(0);
 
   const page = extension.page;
   await page.goto(`${providerServer.primaryUrl}/basic`);

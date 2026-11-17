@@ -28,10 +28,10 @@ test("centers the complete Options layout on wide displays", async ({ extension 
       close: box(".wa-settings-header > .wa-icon-command"),
     };
   });
-  expect(geometry.card.width).toBe(1280);
+  expect(geometry.card.width).toBe(860);
   expect(Math.abs(geometry.card.left - (1920 - geometry.card.width) / 2)).toBeLessThan(1);
-  expect(geometry.card.top).toBe(24);
-  expect(geometry.card.bottom).toBeLessThanOrEqual(1060);
+  expect(geometry.card.top).toBe(0);
+  expect(geometry.card.bottom).toBeGreaterThanOrEqual(1080);
   expect(geometry.header.left - geometry.card.left).toBeLessThanOrEqual(1);
   expect(geometry.card.right - geometry.header.right).toBeLessThanOrEqual(1);
   expect(geometry.nav.left).toBeGreaterThanOrEqual(geometry.card.left);
@@ -49,7 +49,7 @@ test("centers the complete Options layout on wide displays", async ({ extension 
   await page.screenshot({ path: testInfo.outputPath("options-model-1920.png") });
 
   await page.setViewportSize({ width: 1024, height: 900 });
-  await expect.poll(async () => card.evaluate((el) => el.getBoundingClientRect().width)).toBe(1024);
+  await expect.poll(async () => card.evaluate((el) => el.getBoundingClientRect().width)).toBe(860);
   await page.setViewportSize({ width: 400, height: 900 });
   await expect.poll(async () => card.evaluate((el) => el.getBoundingClientRect().width)).toBe(400);
   await page.screenshot({ path: testInfo.outputPath("options-model-400.png") });
@@ -64,7 +64,7 @@ test("centers the complete Options layout on wide displays", async ({ extension 
         .getByRole("button", { name: "模型" })
         .evaluate((element) => getComputedStyle(element).backgroundColor),
     )
-    .toBe("rgb(48, 44, 85)");
+    .toBe("rgb(17, 17, 19)");
   await page.screenshot({ path: testInfo.outputPath("options-model-dark-1920.png") });
 });
 
@@ -73,13 +73,7 @@ test("desktop options navigation, fixed layout, and narrow layouts", async ({
 }, testInfo) => {
   const page = await extension.openExtensionPage("options.html");
   await expect(page.locator(".wa-settings-view")).toBeVisible();
-  const density = page.getByRole("group", { name: "设置布局密度" });
-  await expect(density.getByRole("button", { name: "紧凑" })).toBeVisible();
-  await expect(density.getByRole("button", { name: "适当" })).toHaveAttribute(
-    "aria-pressed",
-    "true",
-  );
-  await expect(density.getByRole("button", { name: "宽松" })).toBeVisible();
+  await expect(page.getByRole("group", { name: "设置布局密度" })).toHaveCount(0);
   const card = page.locator(".wa-settings-view > .wa-settings-card");
   const categoryNav = page.getByRole("navigation", { name: "设置分类" });
 
@@ -192,13 +186,8 @@ test("desktop options navigation, fixed layout, and narrow layouts", async ({
   await expect(disabledAction).toHaveCSS("cursor", "not-allowed");
   await categoryNav.getByRole("button", { name: "交互" }).click();
 
-  const toast = page.locator(".wa-toast-placement-settings");
-  await expect(toast).toBeVisible();
-  const toastRect = await toast.evaluate((element) => element.getBoundingClientRect().toJSON());
-  expect(toastRect.width).toBeLessThanOrEqual(360);
-  expect(
-    Math.abs((await page.evaluate(() => innerWidth)) - toastRect.right - 16),
-  ).toBeLessThanOrEqual(2);
+  // Visible save feedback stays in the header; category navigation has no duplicate toast.
+  await expect(page.locator(".wa-toast-placement-settings")).toHaveCount(0);
   await expect(page.locator(".wa-page-toasts")).toHaveCount(0, { timeout: 8_000 });
 
   for (const [width, height, name] of [
@@ -209,8 +198,7 @@ test("desktop options navigation, fixed layout, and narrow layouts", async ({
     [1440, 1000, "options-maximized.png"],
   ] as const) {
     await page.setViewportSize({ width, height });
-    if (width <= 400)
-      await expect(page.getByText("左右滑动查看更多分类", { exact: true })).toBeVisible();
+    if (width <= 400) await expect(categoryNav).toBeVisible();
     await expect(card).toBeVisible();
     const pageWidth = await page.evaluate(() => document.documentElement.scrollWidth);
     expect(pageWidth).toBeLessThanOrEqual(width);

@@ -1140,7 +1140,7 @@ export function SettingsView({
       <main
         ref={closeDialogRef}
         className={`wa-surface wa-settings-view wa-settings-${surface === "options" && !desktopOptionsLayout ? "full" : surface}${desktopOptionsLayout ? " wa-settings-options" : ""}`}
-        data-settings-density={settings.agent.settingsDensity}
+        data-settings-density="medium"
         onFocusCapture={(event) => {
           if (isSettingsEditor(event.target)) editing.current = true;
         }}
@@ -1252,6 +1252,27 @@ export function SettingsView({
                       </button>
                     ))}
                   </nav>
+                  <section className="wa-options-nav-summary" aria-label="当前配置摘要">
+                    <strong>当前配置</strong>
+                    <div>
+                      <span>执行模式</span>
+                      <span>
+                        {settings.agent.executionMode === "read_only"
+                          ? "只读"
+                          : settings.agent.executionMode === "autonomous"
+                            ? "自动执行"
+                            : "按需确认"}
+                      </span>
+                    </div>
+                    <div>
+                      <span>默认模型</span>
+                      <span title={profile?.model ?? "未配置"}>{profile?.model ?? "未配置"}</span>
+                    </div>
+                    <div>
+                      <span>扩展状态</span>
+                      <span>{settings.agent.extensionEnabled ? "运行中" : "已暂停"}</span>
+                    </div>
+                  </section>
                   <small className="wa-options-nav-hint" aria-hidden="true">
                     左右滑动查看更多分类
                   </small>
@@ -1263,28 +1284,6 @@ export function SettingsView({
                     <p>{optionsCategoryDescriptions[activeCategory]}</p>
                   </header>
                   <div className="wa-settings-toolbar">
-                    <fieldset className="wa-options-density" aria-label="设置布局密度">
-                      <legend>布局</legend>
-                      {(["compact", "medium", "spacious"] as const).map((density) => (
-                        <button
-                          key={density}
-                          type="button"
-                          aria-pressed={settings.agent.settingsDensity === density}
-                          onClick={() => {
-                            const agent = AgentBehaviorSettingsSchema.parse({
-                              ...settingsRef.current.agent,
-                              settingsDensity: density,
-                            });
-                            save(
-                              { ...settingsRef.current, agent },
-                              settingsSource.saveAgent(agent),
-                            );
-                          }}
-                        >
-                          {{ compact: "紧凑", medium: "适当", spacious: "宽松" }[density]}
-                        </button>
-                      ))}
-                    </fieldset>
                     <label className="wa-settings-search-wrap">
                       <span className="wa-sr-only">搜索设置</span>
                       <WebAssistIcon name="search" aria-hidden="true" />

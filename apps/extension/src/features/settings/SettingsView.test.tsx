@@ -445,32 +445,46 @@ describe("SettingsView", () => {
     }
   });
 
-  it("saves and applies compact, medium and spacious options density", async () => {
-    const settingsSource = sourceFor(snapshot());
+  it("uses one consistent settings layout regardless of saved density", async () => {
+    const initial = snapshot();
+    const settingsSource = sourceFor({
+      ...initial,
+      agent: { ...initial.agent, settingsDensity: "spacious" },
+    });
     render(<OptionsApp settingsSource={settingsSource} />);
 
     await screen.findByRole("navigation", { name: "设置分类" });
-    const density = screen.getByRole("group", { name: "设置布局密度" });
-    expect(within(density).getByRole("button", { name: "适当" })).toHaveAttribute(
-      "aria-pressed",
-      "true",
-    );
-    await userEvent.click(within(density).getByRole("button", { name: "紧凑" }));
-    await waitFor(() =>
-      expect(settingsSource.saveAgent).toHaveBeenCalledWith(
-        expect.objectContaining({ settingsDensity: "compact" }),
-      ),
-    );
+    expect(screen.queryByRole("group", { name: "设置布局密度" })).not.toBeInTheDocument();
     expect(document.querySelector(".wa-settings-view")).toHaveAttribute(
       "data-settings-density",
-      "compact",
-    );
-    await userEvent.click(within(density).getByRole("button", { name: "宽松" }));
-    expect(document.querySelector(".wa-settings-view")).toHaveAttribute(
-      "data-settings-density",
-      "spacious",
+      "medium",
     );
     expect(screen.getByRole("switch", { name: "启用 Web Assist" })).toBeVisible();
+  });
+
+  it("requires confirmation before the full-page autonomous preset is saved", async () => {
+    const settingsSource = sourceFor(snapshot());
+    const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
+    render(<OptionsApp settingsSource={settingsSource} />);
+    const presets = await screen.findByRole("group", { name: "工具执行模式" });
+    const autonomous = within(presets).getByRole("button", { name: "自动执行" });
+    expect(autonomous).toHaveAccessibleDescription(
+      "主 Agent 可直接执行高风险操作；仍受硬性安全规则限制。",
+    );
+    await userEvent.click(autonomous);
+    expect(confirm).toHaveBeenCalledOnce();
+    expect(autonomous).toHaveAttribute("aria-pressed", "false");
+    expect(settingsSource.saveAgent).not.toHaveBeenCalledWith(
+      expect.objectContaining({ executionMode: "autonomous" }),
+    );
+    confirm.mockReturnValue(true);
+    await userEvent.click(autonomous);
+    await waitFor(() =>
+      expect(settingsSource.saveAgent).toHaveBeenCalledWith(
+        expect.objectContaining({ executionMode: "autonomous" }),
+      ),
+    );
+    expect(autonomous).toHaveAttribute("aria-pressed", "true");
   });
 
   it("marks invalid shortcuts and model drafts in the save status and recovers after correction", async () => {
@@ -1408,12 +1422,15 @@ describe("SettingsView", () => {
 
     await screen.findByRole("region", { name: "能力开关" });
     await user.click(screen.getByRole("checkbox", { name: "显示高级选项" }));
-    const executionMode = screen.getByLabelText("工具执行模式");
-    expect(executionMode).toHaveTextContent("按需确认（推荐）");
+    const executionMode = screen.getByRole("group", { name: "工具执行模式" });
+    expect(within(executionMode).getByRole("button", { name: /按需确认/u })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
     expect(executionMode).not.toHaveTextContent("智能保护");
     expect(
       screen.getByText(
-        "只在本会话选择跟随全局、且全局不是只读时生效。本会话若选了自动执行，不会打开完全访问。",
+        "仅在本会话跟随全局且全局非只读时生效；会话单独选择自动执行不会启用此权限。",
       ),
     ).toBeVisible();
     const recovery = screen.getByRole("switch", {
@@ -1432,13 +1449,16 @@ describe("SettingsView", () => {
     expect(autoSteerOnComplete).not.toBeChecked();
     expect(failureReflection).not.toBeChecked();
     expect(notifications).toBeChecked();
-    expect(executionMode).toHaveValue("guarded");
+    expect(within(executionMode).getByRole("button", { name: /按需确认/u })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
     const requestTransport = screen.getByLabelText("LLM 请求通道");
     expect(requestTransport).toHaveValue("fetch");
     expect(requestTransport).toHaveAttribute("aria-disabled", "true");
     expect(requestTransport).toBeDisabled();
 
-    await selectOption(user, executionMode, "read_only");
+    await user.click(within(executionMode).getByRole("button", { name: "只读" }));
     await waitFor(() =>
       expect(source.saveAgent).toHaveBeenCalledWith(
         expect.objectContaining({ executionMode: "read_only" }),
