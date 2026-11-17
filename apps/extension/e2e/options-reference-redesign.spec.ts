@@ -68,10 +68,6 @@ test("standalone and side panel settings use the new responsive layout", async (
   }
   await tabs.getByRole("button", { name: "Agent 与安全" }).click();
   await panel.emulateMedia({ colorScheme: "dark" });
-  await expect(sideSettings.locator(".wa-set-search")).toHaveCSS(
-    "background-color",
-    "rgb(43, 46, 62)",
-  );
   await expect(sideSettings.getByRole("button", { name: "在新标签页打开完整设置" })).toHaveCSS(
     "background-color",
     "rgb(48, 44, 85)",

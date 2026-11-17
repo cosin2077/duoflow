@@ -55,7 +55,7 @@ test("search keys and hover explanations fit the side panel without shifting fie
         await dismiss.click();
       if (theme === "light" && width === 400)
         await group.screenshot({ path: testInfo.outputPath("search-config-clean-400.png") });
-      await expect(panel.getByRole("searchbox", { name: "搜索设置" })).toBeVisible();
+      await expect(panel.getByRole("navigation", { name: "设置分类" })).toBeVisible();
     }
   }
   await input.focus();
