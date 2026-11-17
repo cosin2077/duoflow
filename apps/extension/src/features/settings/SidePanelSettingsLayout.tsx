@@ -57,6 +57,7 @@ export function SidePanelSettingsLayout({
           <div className="wa-set-heading-row">
             <h1>快捷配置</h1>
             <div className="wa-set-heading-actions">
+              {saveStatus}
               {onOpenFullSettings ? (
                 <button
                   className="wa-set-open-full"
@@ -119,7 +120,6 @@ export function SidePanelSettingsLayout({
           </nav>
           <div className="wa-set-context">
             <span className="wa-set-context-description">{categoryDescriptions[category]}</span>
-            {saveStatus}
           </div>
         </div>
       </div>
