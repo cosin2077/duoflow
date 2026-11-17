@@ -2560,7 +2560,31 @@
 .wa-settings-options .wa-execution-preset-grid > button[aria-pressed="true"] {
   border-color: var(--wa-settings-accent);
   background: color-mix(in srgb, var(--wa-settings-accent-soft) 70%, var(--wa-options-content));
-  box-shadow: 0 0 0 1px color-mix(in srgb, var(--wa-settings-accent) 22%, transparent);
+  box-shadow:
+    0 0 0 2px color-mix(in srgb, var(--wa-settings-accent) 22%, transparent),
+    0 4px 14px color-mix(in srgb, var(--wa-settings-accent) 9%, transparent);
+}
+
+.wa-settings-options .wa-settings-category-nav button[aria-current="true"] {
+  border: 1px solid var(--wa-options-border);
+  background: var(--wa-settings-surface);
+  box-shadow:
+    var(--wa-shadow-sm),
+    inset 0 0 0 1px var(--wa-settings-accent-soft);
+  color: var(--wa-settings-text);
+}
+.wa-settings-options .wa-settings-category-nav button:focus-visible,
+.wa-settings-options .wa-execution-preset-grid > button:focus-visible {
+  outline: 2px solid var(--wa-settings-accent);
+  outline-offset: 2px;
+}
+.wa-settings-options > .wa-settings-card > .wa-settings-header > .wa-save-footer {
+  min-height: 30px;
+  border: 1px solid color-mix(in srgb, var(--wa-settings-success) 22%, transparent);
+  border-radius: 999px;
+  padding-inline: 10px;
+  background: color-mix(in srgb, var(--wa-settings-success) 8%, var(--wa-settings-surface));
+  font-size: 12px;
 }
 
 .wa-settings-options .wa-execution-preset-grid > button > strong:first-child {
