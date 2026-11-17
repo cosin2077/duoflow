@@ -43,26 +43,24 @@ const MARKUP = `
 /** Composer's running controls keep their slots while the draft is empty or non-empty. */
 const WIDTHS = [320, 360, 400, 480];
 
+/**
+ * Mirrors the real composer toolbar (Composer.tsx): attach fieldset, page context, permission
+ * trigger, spacer, then send and stop in the side panel's order. The retired
+ * `.wa-r11-queue-mode` control is not rendered any more, so it is not modelled here.
+ */
 function runningSidePanelMarkup(
   hasText: boolean,
   state: "running" | "locked" | "steering" = "running",
 ): string {
-  const reserveMode = state !== "running";
   const reserveSend = state === "locked";
-  const queueMode = `<div class="wa-r11-queue-mode${reserveMode ? " is-reserved" : ""}" role="radiogroup" aria-label="运行中发送方式"${reserveMode ? ' aria-hidden="true"' : ""}>
-        <button role="radio" aria-checked="true"${reserveMode ? ' tabindex="-1" disabled' : ""}>排队</button><button role="radio" aria-checked="false"${reserveMode ? ' tabindex="-1" disabled' : ""}>插话</button>
-      </div>`;
   const sendButton =
     hasText || state !== "running"
       ? `<button class="wa-send-button${reserveSend ? " is-reserved" : ""}" aria-label="排队"${reserveSend ? ' aria-hidden="true" tabindex="-1" disabled' : ""}><svg width="16" height="16"></svg></button>`
       : "";
-  const compactMode = reserveMode
-    ? ""
-    : '<button class="wa-r11-queue-mode-compact" aria-label="插话模式" aria-pressed="false">排队</button>';
   return `
   <main class="wa-root wa-extension-shell is-chat">
-    <section class="wa-chat-shell is-sidepanel">
-      <form class="wa-composer is-active" data-task-state="running">
+    <section class="wa-chat-shell is-sidepanel" style="display:flex;width:100%">
+      <form class="wa-composer is-active" data-task-state="${state === "steering" ? "steering" : "running"}">
         <div class="wa-composer-card">
           <div class="wa-composer-input-wrap"><textarea id="sidepanel-box" rows="1">${hasText ? "补充一句" : ""}</textarea></div>
           <div class="wa-composer-toolbar">
@@ -70,13 +68,11 @@ function runningSidePanelMarkup(
               <label class="wa-icon-button wa-attach-button"><svg width="16" height="16"></svg></label>
             </fieldset>
             <div class="wa-composer-permission is-running"><div class="wa-permission-control">
-              <button class="wa-more-button"><svg width="16" height="16"></svg><span class="wa-r9-permission-label">权限</span></button>
+              <button class="wa-more-button"><svg width="14" height="14"></svg><span class="wa-r9-permission-label">跟随全局</span><svg class="wa-r9-chevron" width="12" height="12"></svg></button>
             </div></div>
             <div class="wa-composer-toolbar-spacer" aria-hidden="true"></div>
-            ${queueMode}
-            ${compactMode}
             ${sendButton}
-            <button class="wa-composer-stop" aria-label="停止任务"><svg class="wa-composer-stop-ring" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10" /></svg><span class="wa-composer-stop-square"></span></button>
+            <button class="wa-composer-stop" aria-label="停止任务"${state === "locked" ? "" : ""}><svg class="wa-composer-stop-ring" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10" /></svg><span class="wa-composer-stop-square"></span></button>
           </div>
         </div>
       </form>
@@ -123,19 +119,23 @@ async function measureRunningSidepanel(page: Page) {
       controls: controls.map(rect),
       stop: rect(stop),
       send: send ? rect(send) : null,
-      modeReserved: pick(".wa-r11-queue-mode")?.getAttribute("aria-hidden") === "true",
       sendReserved: pick(".wa-send-button")?.getAttribute("aria-hidden") === "true",
     };
   });
 }
 
+/**
+ * The side panel's running toolbar keeps desktop sizing: 44px is the in-page drawer's touch
+ * contract, not the side panel's. What must hold instead is that every control fits inside the
+ * card, keeps its own box, and stays ordered without overlapping.
+ */
 function expectRunningSidepanelFits(bounds: Awaited<ReturnType<typeof measureRunningSidepanel>>) {
   expect(bounds.documentWidth).toBeLessThanOrEqual(bounds.viewportWidth);
   expect(bounds.toolbarScrollWidth).toBeLessThanOrEqual(bounds.toolbarWidth + 1);
   expect(bounds.controls.length).toBeGreaterThanOrEqual(3);
   for (const control of bounds.controls) {
-    expect(control.width).toBeGreaterThanOrEqual(44);
-    expect(control.height).toBeGreaterThanOrEqual(44);
+    expect(control.width).toBeGreaterThanOrEqual(28);
+    expect(control.height).toBeGreaterThanOrEqual(28);
     expect(control.left).toBeGreaterThanOrEqual(bounds.card.left);
     expect(control.right).toBeLessThanOrEqual(bounds.card.right);
     expect(control.top).toBeGreaterThanOrEqual(bounds.card.top);
@@ -319,7 +319,6 @@ describe("sidepanel running composer controls (source CSS, real Chromium)", () =
         );
         const bounds = await measureRunningSidepanel(page);
         expectRunningSidepanelFits(bounds);
-        expect(bounds.modeReserved).toBe(state !== "running");
         expect(bounds.sendReserved).toBe(state === "locked");
         expect(Boolean(bounds.send)).toBe(state !== "running");
       }
@@ -335,6 +334,106 @@ describe("sidepanel running composer controls (source CSS, real Chromium)", () =
  * `.wa-chat-shell .wa-message-queue { margin-inline: 0 }`) while `.wa-composer` carried its own
  * 12px side padding: the tray stuck out past the card on both sides.
  */
+/**
+ * The side panel keeps one control scale whether or not a run is active. The 44px touch target
+ * contract belongs to the in-page drawer (`.wa-page-root`), not to the side panel: restating it as
+ * a bare `.is-sidepanel .is-active` rule made every idle 28/32px control jump to 44px, drop its
+ * background and label, and grow the toolbar from 36px to 44px mid-run.
+ */
+describe("sidepanel toolbar keeps one scale across run states (source CSS, real Chromium)", () => {
+  let browser: Browser | undefined;
+
+  beforeAll(async () => {
+    browser = await chromium.launch({
+      executablePath: chromium.executablePath(),
+      args: ["--no-sandbox"],
+    });
+  });
+
+  afterAll(async () => {
+    await browser?.close();
+  });
+
+  const idleMarkup = `
+    <html><head><style>${loadSidepanelStylesheet()}</style></head><body style="margin:0">
+      <main class="wa-root wa-extension-shell is-chat">
+        <section class="wa-chat-shell is-sidepanel" style="display:flex;width:100%">
+          <form class="wa-composer" data-task-state="idle">
+            <div class="wa-composer-card">
+              <div class="wa-composer-input-wrap"><textarea id="idle-box" rows="1"></textarea></div>
+              <div class="wa-composer-toolbar">
+                <fieldset class="wa-composer-actions">
+                  <label class="wa-icon-button wa-attach-button"><svg width="16" height="16"></svg></label>
+                </fieldset>
+                <div class="wa-composer-permission"><div class="wa-permission-control">
+                  <button class="wa-more-button"><svg width="14" height="14"></svg><span class="wa-r9-permission-label">跟随全局</span><svg class="wa-r9-chevron" width="12" height="12"></svg></button>
+                </div></div>
+                <div class="wa-composer-toolbar-spacer" aria-hidden="true"></div>
+                <button class="wa-send-button" aria-label="发送指令"><svg width="16" height="16"></svg></button>
+              </div>
+            </div>
+          </form>
+        </section>
+      </main></body></html>`;
+
+  const readToolbar = () => {
+    const read = (selector: string) => {
+      const element = document.querySelector<HTMLElement>(selector);
+      if (!element || element.getClientRects().length === 0) return null;
+      const rect = element.getBoundingClientRect();
+      const style = getComputedStyle(element);
+      return {
+        width: Math.round(rect.width),
+        height: Math.round(rect.height),
+        background: style.backgroundColor,
+        radius: style.borderRadius,
+      };
+    };
+    const toolbar = document.querySelector<HTMLElement>(".wa-composer-toolbar");
+    return {
+      toolbarHeight: toolbar ? Math.round(toolbar.getBoundingClientRect().height) : 0,
+      // Compare the horizontal rhythm only: a two-value gap keeps the same column spacing.
+      toolbarGap: toolbar ? getComputedStyle(toolbar).columnGap : "",
+      attach: read(".wa-attach-button"),
+      permission: read(".wa-permission-control .wa-more-button"),
+      permissionLabel: read(".wa-r9-permission-label"),
+      send: read(".wa-send-button"),
+      stop: read(".wa-composer-stop"),
+    };
+  };
+
+  for (const width of [320, 360, 400]) {
+    it(`keeps the idle control scale while running at ${width}px`, async () => {
+      if (!browser) throw new Error("chromium did not start");
+      const page = await browser.newPage({ viewport: { width, height: 820 } });
+      try {
+        await page.setContent(idleMarkup);
+        const idle = await page.evaluate(readToolbar);
+
+        await page.setContent(
+          `<html><head><style>${loadSidepanelStylesheet()}</style></head><body style="margin:0">${runningSidePanelMarkup(true)}</body></html>`,
+        );
+        const running = await page.evaluate(readToolbar);
+
+        // Same toolbar rhythm: no height jump when a run starts or ends.
+        expect(running.toolbarHeight).toBe(idle.toolbarHeight);
+        expect(running.toolbarGap).toBe(idle.toolbarGap);
+        // The same controls keep the same box, surface and label.
+        expect(running.attach).toEqual(idle.attach);
+        expect(running.permission).toEqual(idle.permission);
+        expect(running.permissionLabel).toEqual(idle.permissionLabel);
+        expect(running.send).toEqual(idle.send);
+        // The stop control is the send slot's twin, so it matches the send box.
+        expect(running.stop?.width).toBe(idle.send?.width);
+        expect(running.stop?.height).toBe(idle.send?.height);
+        expect(running.stop?.radius).toBe(idle.send?.radius);
+      } finally {
+        await page.close();
+      }
+    });
+  }
+});
+
 describe("sidepanel queue tray alignment (source CSS, real Chromium)", () => {
   let browser: Browser | undefined;
 

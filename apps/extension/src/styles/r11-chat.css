@@ -265,11 +265,15 @@
   gap: var(--wa-xs);
   flex: none;
 }
-.wa-chat-shell.is-sidepanel .wa-composer:not(.is-active) .wa-composer-card .wa-attach-button {
-  width: var(--wa-size-tool) !important;
-  min-width: var(--wa-size-tool) !important;
-  height: var(--wa-size-tool);
-  min-height: var(--wa-size-tool);
+/* The attachment button keeps one box whether or not a run is active; only the toolbar's reflow
+   changes. Scoping the size to `:not(.is-active)` let it drift mid-run, which read as a different
+   control set. Width/height stay here so both states resolve to the same square. */
+.wa-chat-shell.is-sidepanel .wa-composer-card .wa-attach-button {
+  width: 34px;
+  min-width: 34px;
+  max-width: 34px;
+  height: 34px;
+  min-height: 34px;
   padding: 0;
   border: 0;
   background: transparent;
@@ -281,18 +285,19 @@
 }
 .wa-chat-shell.is-sidepanel .wa-composer-card .wa-deep-research-toggle,
 .wa-chat-shell.is-sidepanel .wa-composer-card .wa-permission-control .wa-more-button {
-  height: var(--wa-size-tool);
-  min-height: var(--wa-size-tool);
+  /* The permission trigger is a labelled pill in both states; the toolbar only reflows. */
+  height: 34px;
+  min-height: 34px;
   padding: 0 var(--wa-sm);
   gap: var(--wa-xs);
-  border: 0;
   color: var(--wa-ink-soft);
-  background: transparent;
   font-size: var(--wa-font-xs);
   font-weight: 400;
 }
+/* Keep the permission trigger in the toolbar flow while a run is active. Flipping the wrapper to
+   `block` changed which rule set matched the button, so the pill lost its surface and shrank. */
 .wa-chat-shell.is-sidepanel .wa-composer-permission.is-running {
-  display: block;
+  display: contents;
 }
 .wa-chat-shell.is-sidepanel .wa-composer-card .wa-r9-chevron {
   width: var(--wa-md);
@@ -337,23 +342,23 @@
   border-radius: var(--wa-radius-underline);
 }
 /* The running composer keeps one primary send action; stopping stays quiet but reachable. */
+/* Stopping is the send slot's twin: same disc, neutral surface, error tint on hover only. */
 .wa-chat-shell .wa-composer.is-active .wa-composer-card .wa-composer-stop {
   color: var(--wa-ink-soft);
-  background: radial-gradient(circle 18px at center, var(--wa-fill) 98%, transparent 100%);
+  background: var(--wa-fill);
   box-shadow: none;
 }
 .wa-chat-shell .wa-composer.is-active .wa-composer-card .wa-composer-stop:hover:not(:disabled) {
   color: var(--wa-error);
-  background: radial-gradient(circle 18px at center, var(--wa-error-soft) 98%, transparent 100%);
+  background: var(--wa-error-soft);
 }
 .wa-chat-shell .wa-composer.is-active .wa-composer-card .wa-send-button {
   box-shadow: none;
 }
-.wa-chat-shell.is-sidepanel .wa-composer.is-active .wa-composer-card .wa-send-button {
-  background: radial-gradient(circle 18px at center, var(--wa-accent) 98%, transparent 100%);
-}
+/* The send disc keeps the same solid accent surface in both states; the radial fade made the
+   running button look like a smaller, different control. */
 .wa-chat-shell.is-sidepanel .wa-composer.is-active .wa-composer-card .wa-send-button:disabled {
-  background: radial-gradient(circle 18px at center, var(--wa-fill) 98%, transparent 100%);
+  background: var(--wa-fill);
 }
 .wa-chat-shell .wa-composer.is-active .wa-composer-stop > .wa-composer-stop-ring {
   inset: 5px;
@@ -397,46 +402,20 @@
 .wa-r11-queue-mode-compact {
   display: none;
 }
+/* The side panel keeps the idle control scale while a run is active; the 44px touch target
+   contract belongs to the in-page drawer (`.wa-page-root`), which restates it separately.
+   Run state only reflows the toolbar: controls keep their box, surface and labels. */
 .wa-chat-shell.is-sidepanel .wa-composer.is-active .wa-composer-toolbar {
   container: sidepanel-running-toolbar / inline-size;
   flex-wrap: nowrap;
-  gap: 0;
-  height: 44px;
-  min-height: 44px;
 }
-.wa-chat-shell.is-sidepanel .wa-composer.is-active .wa-composer-actions {
-  flex: none;
-  gap: 0;
-}
+.wa-chat-shell.is-sidepanel .wa-composer.is-active .wa-composer-actions,
 .wa-chat-shell.is-sidepanel .wa-composer.is-active .wa-composer-permission {
   flex: none;
 }
 .wa-chat-shell.is-sidepanel .wa-composer.is-active .wa-composer-toolbar-spacer {
   flex: 1 1 0;
   min-width: 0;
-}
-.wa-chat-shell.is-sidepanel .wa-composer.is-active .wa-composer-card .wa-r9-tool-label,
-.wa-chat-shell.is-sidepanel .wa-composer.is-active .wa-composer-card .wa-r9-permission-label {
-  display: none;
-}
-.wa-chat-shell.is-sidepanel .wa-composer.is-active .wa-composer-card .wa-attach-button,
-.wa-chat-shell.is-sidepanel .wa-composer.is-active .wa-composer-card .wa-deep-research-toggle,
-.wa-chat-shell.is-sidepanel
-  .wa-composer.is-active
-  .wa-composer-card
-  .wa-permission-control
-  .wa-more-button,
-.wa-chat-shell.is-sidepanel .wa-composer.is-active .wa-composer-card .wa-composer-stop,
-.wa-chat-shell.is-sidepanel .wa-composer.is-active .wa-composer-card .wa-send-button {
-  box-sizing: border-box;
-  flex: none;
-  width: 44px;
-  min-width: 44px;
-  max-width: 44px;
-  height: 44px;
-  min-height: 44px;
-  max-height: 44px;
-  padding: 0;
 }
 .wa-chat-shell.is-sidepanel .wa-composer.is-active .wa-composer-card .wa-r11-queue-mode {
   box-sizing: border-box;
@@ -1655,12 +1634,11 @@
 .wa-chat-shell .wa-composer:not(.is-active) .wa-composer-toolbar {
   gap: 8px;
 }
-.wa-chat-shell .wa-composer:not(.is-active) .wa-composer-card .wa-attach-button,
-.wa-chat-shell
-  .wa-composer:not(.is-active)
-  .wa-composer-card
-  .wa-permission-control
-  .wa-more-button,
+/* One pill surface for the composer's secondary controls, in idle and while a run is active.
+   Scoping this to `:not(.is-active)` made every attachment and permission pill lose its surface
+   the moment a run started, which read as a different control set rather than the same one. */
+.wa-chat-shell .wa-composer-card .wa-attach-button,
+.wa-chat-shell .wa-composer-card .wa-permission-control .wa-more-button,
 .wa-chat-shell .wa-composer-page-context {
   min-height: 34px;
   border: 1px solid #dce4ef;
@@ -1671,8 +1649,8 @@
 .wa-root .wa-chat-shell .wa-composer-card .wa-attach-button {
   border-color: #dce4ef !important;
 }
-.wa-chat-shell .wa-composer:not(.is-active) .wa-composer-toolbar :is(button, label):focus-visible,
-.wa-chat-shell .wa-composer:not(.is-active) .wa-composer-toolbar :is(button, label):focus-within {
+.wa-chat-shell .wa-composer-toolbar :is(button, label):focus-visible,
+.wa-chat-shell .wa-composer-toolbar :is(button, label):focus-within {
   outline: none;
   box-shadow: none;
   background: var(--wa-accent-soft);
