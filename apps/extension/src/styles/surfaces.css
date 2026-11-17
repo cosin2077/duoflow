@@ -7451,3 +7451,44 @@ body,
   line-height: 1.35;
   vertical-align: 1px;
 }
+
+@media (max-width: 380px) {
+  .wa-settings-sidepanel
+    .wa-capability-subgroup-card
+    > .wa-set-field[data-settings-label="工具执行模式"] {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    align-items: start;
+    gap: 8px;
+  }
+  .wa-settings-sidepanel
+    .wa-capability-subgroup-card
+    > .wa-set-field[data-settings-label="工具执行模式"]
+    > .wa-set-field-head {
+    grid-column: 1;
+    grid-row: auto;
+    min-width: 0;
+    margin: 0;
+  }
+  .wa-settings-sidepanel
+    .wa-capability-subgroup-card
+    > .wa-set-field[data-settings-label="工具执行模式"]
+    > .wa-set-field-head
+    > label {
+    white-space: nowrap;
+  }
+  .wa-settings-sidepanel
+    .wa-capability-subgroup-card
+    > .wa-set-field[data-settings-label="工具执行模式"]
+    > .wa-sidepanel-execution-mode {
+    grid-column: 1;
+    grid-row: auto;
+    width: 100%;
+    min-width: 0;
+  }
+  .wa-settings-sidepanel .wa-sidepanel-execution-segments button {
+    min-height: 32px;
+    padding-inline: 6px;
+    font-size: var(--wa-font-xs);
+  }
+}
