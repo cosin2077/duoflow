@@ -49,7 +49,7 @@ test("persists templates, opacity, and Mini HUD layout in an isolated extension"
   check();
   expect(
     await (await extension.worker()).evaluate(() => chrome.runtime.getManifest().version),
-  ).toBe("0.86.5");
+  ).toBe("0.86.6");
   await extension.configureProvider(providerServer.primaryUrl);
   const miniHudAnswerPrompt = "MINI_HUD_COLLAPSE_FIXTURE";
   const miniHudAnswer = "迷你助手折叠持久化测试答案";
