@@ -753,7 +753,7 @@ describe("SettingsView", () => {
     expect(advanced).not.toBeChecked();
     expect(screen.getByText("storage unavailable")).toBeVisible();
     await user.click(screen.getByRole("button", { name: "重试" }));
-    await waitFor(() => expect(status).toHaveTextContent("所有更改已保存"));
+    await waitFor(() => expect(status).toHaveTextContent(/^已保存$/u));
     expect(advanced).toBeChecked();
     expect(source.saveAgent).toHaveBeenCalledTimes(2);
   });
