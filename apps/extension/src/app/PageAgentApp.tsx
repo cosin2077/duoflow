@@ -41,6 +41,7 @@ import {
   selectOperationPointerActivity,
 } from "../features/agent/operation-pointer-state";
 import { isDeepResearchRequest, stripDeepResearchCommand } from "../features/agent/research-mode";
+import { createRunUpdateCoalescer } from "../features/agent/run-update-coalescer";
 import { type AgentSource, chromeAgentSource } from "../features/agent/source";
 import { currentTaskCycleId } from "../features/agent/task-usage";
 import { ArtifactPreviewDialog, downloadArtifactFile } from "../features/artifacts/preview";
@@ -2077,14 +2078,9 @@ export function PageAgentApp({
       run: AgentSessionSnapshot["run"];
       eventType?: RunEventType;
     }> = [];
-    const processRun = (run: AgentSessionSnapshot["run"], eventType?: RunEventType) => {
-      if (!hydrated) {
-        pendingRuns.push({ run, ...(eventType === undefined ? {} : { eventType }) });
-        return;
-      }
-      observeLiveRun(run, eventType);
+    const fetchRunSnapshot = (runId: AgentSessionSnapshot["run"]["id"]) => {
       void browserAgentSource
-        .get(run.id)
+        .get(runId)
         .then((updated) => {
           if (!active || !updated) return;
           upsertSnapshot(updated);
@@ -2092,7 +2088,7 @@ export function PageAgentApp({
           // started a new run in it, so both views stay live.
           const selected = selectedSession.current;
           if (
-            selectedRunId.current === run.id ||
+            selectedRunId.current === runId ||
             selected?.conversation.id === updated.conversation.id
           )
             selectSnapshot(updated);
@@ -2114,6 +2110,19 @@ export function PageAgentApp({
             .catch(() => undefined);
         })
         .catch(() => undefined);
+    };
+    // Streaming emits one run event per checkpoint; without coalescing each one triggers a
+    // full snapshot refetch plus a full conversation re-render and saturates this renderer.
+    const runUpdateCoalescer = createRunUpdateCoalescer(120, (updates) => {
+      for (const { run } of updates) fetchRunSnapshot(run.id);
+    });
+    const processRun = (run: AgentSessionSnapshot["run"], eventType?: RunEventType) => {
+      if (!hydrated) {
+        pendingRuns.push({ run, ...(eventType === undefined ? {} : { eventType }) });
+        return;
+      }
+      observeLiveRun(run, eventType);
+      runUpdateCoalescer.push(run, eventType);
     };
     void Promise.all([
       (async () => {
@@ -2154,6 +2163,7 @@ export function PageAgentApp({
     const unsubscribe = browserAgentSource.subscribe(processRun);
     return () => {
       active = false;
+      runUpdateCoalescer.dispose();
       unsubscribe();
     };
   }, [

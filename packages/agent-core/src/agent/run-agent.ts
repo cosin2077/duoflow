@@ -778,6 +778,35 @@ export async function runAgent(options: RunAgentOptions): Promise<RunAgentResult
       createdAt: Date.now(),
     };
     let emittedProgress = false;
+    // Streaming checkpoints drive the live UI for growing assistant output. Deltas can arrive
+    // far faster than any UI can render, and each checkpoint lands as a message write, a run
+    // event and a full-snapshot broadcast. Coalesce them with a leading-edge throttle: within
+    // the window further checkpoints are skipped, and the round's final "assistant" checkpoint
+    // reuses the same message id with the complete content, always superseding whatever
+    // intermediate checkpoints were skipped.
+    const STREAM_CHECKPOINT_INTERVAL_MS = 120;
+    let lastStreamCheckpointAt = Number.NEGATIVE_INFINITY;
+    const streamCheckpointMessage = (
+      progress: Pick<CollectedRound, "content" | "reasoning" | "calls">,
+    ) =>
+      createMessage(
+        conversationId,
+        "assistant",
+        progress.content,
+        [],
+        progress.reasoning,
+        [],
+        progress.calls.length > 0
+          ? progress.calls.map(({ id, name, arguments: callArguments }) => ({
+              id,
+              name,
+              arguments: callArguments,
+            }))
+          : undefined,
+        undefined,
+        [],
+        { ...assistantIdentity, status: "streaming" },
+      );
     const checkpointProgress = async (
       progress: Pick<CollectedRound, "content" | "reasoning" | "calls">,
     ) => {
@@ -785,26 +814,14 @@ export async function runAgent(options: RunAgentOptions): Promise<RunAgentResult
         return;
       }
       emittedProgress = true;
+      const now = Date.now();
+      if (now - lastStreamCheckpointAt < STREAM_CHECKPOINT_INTERVAL_MS) {
+        return;
+      }
+      lastStreamCheckpointAt = now;
       await options.checkpoint({
         type: "assistant-stream",
-        message: createMessage(
-          conversationId,
-          "assistant",
-          progress.content,
-          [],
-          progress.reasoning,
-          [],
-          progress.calls.length > 0
-            ? progress.calls.map(({ id, name, arguments: callArguments }) => ({
-                id,
-                name,
-                arguments: callArguments,
-              }))
-            : undefined,
-          undefined,
-          [],
-          { ...assistantIdentity, status: "streaming" },
-        ),
+        message: streamCheckpointMessage(progress),
       });
     };
     const contextWindow = resolveProviderContextWindow(options.provider.profile);
