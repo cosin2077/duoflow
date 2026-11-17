@@ -154,11 +154,13 @@ test("R10 running stop stays in send slot and queued strip attaches to HUD top",
   await expect(page.locator("[data-mini-hud]")).toHaveAttribute("data-running", "", {
     timeout: 15_000,
   });
+  await expect(page.locator(".mini-queued")).toHaveCount(0);
+  await expect(page.locator("[data-mini-hud] [data-tip]")).toHaveCount(0);
   await input.fill("排队补充内容\n第二行");
   await input.press("Enter");
   const queuedStatus = page.locator(".mini-queued");
   await expect(queuedStatus.locator(".mini-queued-count")).toContainText("排队中 · 1 条");
-  await expect(queuedStatus).toContainText("正在读取页面 · 第 3 步");
+  await expect(queuedStatus).not.toContainText("正在读取页面 · 第 3 步");
   await expect
     .poll(async () => {
       const answer = await page.locator(".mini-answer").boundingBox();
