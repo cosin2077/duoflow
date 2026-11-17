@@ -694,7 +694,8 @@ input:focus-visible,
 /* Hidden advanced/search-filtered settings units must never be overridden by
    display rules on .wa-field etc. (upstream relies on the same hidden attribute). */
 .wa-settings-view [hidden] {
-  display: none;
+  /* biome-ignore lint/complexity/noImportantStyles: preserve the native hidden contract over component display rules. */
+  display: none !important;
 }
 .wa-settings-header,
 .wa-settings-flow {

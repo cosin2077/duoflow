@@ -1,8 +1,14 @@
 import { defineConfig } from "wxt";
+import { writeBuildInfo } from "./scripts/build-info.mjs";
 import { WEB_ASSIST_VERSION } from "./src/version";
 
 export default defineConfig({
   modules: ["@wxt-dev/module-react"],
+  hooks: {
+    "build:done": async () => {
+      await writeBuildInfo();
+    },
+  },
   manifest: {
     name: "Web Assist",
     short_name: "Web Assist",

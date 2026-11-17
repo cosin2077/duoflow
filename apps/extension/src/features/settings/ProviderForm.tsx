@@ -1515,7 +1515,7 @@ export function NativeProviderSettings({
       data-settings-section="native-provider"
       data-settings-level={sidepanel ? "advanced" : undefined}
     >
-      <details className="wa-advanced-settings">
+      <details className="wa-advanced-settings" data-settings-level="advanced">
         <summary>Chrome Provider 高级设置</summary>
         <div className="wa-form-grid">
           <label className="wa-field">
