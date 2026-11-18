@@ -3088,7 +3088,6 @@ describe("ChatShell", () => {
     );
 
     await user.click(screen.getByRole("button", { name: "更多对话操作" }));
-    await user.click(screen.getByRole("menuitem", { name: "更多操作" }));
     const transfer = screen.getByRole("menuitem", { name: "在页面输入" });
     expect(transfer).toBeVisible();
     expect(transfer).not.toHaveAttribute("title");
@@ -4170,7 +4169,6 @@ it("keeps native sidepanel chrome compact and cleans the title", async () => {
   expect(screen.queryByRole("button", { name: "打开设置" })).toBeNull();
   expect(container.querySelector(".wa-action-inline")).toBeNull();
   await userEvent.setup().click(screen.getByRole("button", { name: "更多对话操作" }));
-  expect(screen.queryByRole("menuitem", { name: "导出会话为 Markdown" })).not.toBeInTheDocument();
-  await userEvent.setup().click(screen.getByRole("menuitem", { name: "更多操作" }));
   expect(screen.getByRole("menuitem", { name: "导出会话为 Markdown" })).toBeVisible();
+  expect(screen.queryByRole("menuitem", { name: "更多操作" })).not.toBeInTheDocument();
 });

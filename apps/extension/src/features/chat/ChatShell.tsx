@@ -20,7 +20,6 @@ import {
   ListChecks,
   LoaderCircle,
   PenLine,
-  Pin,
   Plus,
   Settings,
 } from "lucide-react";
@@ -114,7 +113,6 @@ export interface ChatShellProps {
   onOpenSettings?: (() => void) | undefined;
   onOpenTasks?: (() => void) | undefined;
   onOpenPageSource?: (() => void) | undefined;
-  onPinToTab?: (() => void | Promise<void>) | undefined;
   extensionPaused?: boolean | undefined;
   onResumeExtension?: (() => void) | undefined;
   /** 只有显式 false 才是未配置；undefined 表示仍在加载，不得显示引导或锁输入。 */
@@ -412,7 +410,6 @@ export function ChatShell({
   onOpenSettings,
   onOpenTasks,
   onOpenPageSource,
-  onPinToTab,
   extensionPaused = false,
   onResumeExtension,
   starterTemplates,
@@ -800,7 +797,7 @@ export function ChatShell({
       ) : null}
       <ActionMenu
         label="更多对话操作"
-        nestSecondary={sidepanel}
+        compact={sidepanel}
         inline={!sidepanel && expandedHeader}
       >
         {!sidepanel && transferLabel && onTransferElsewhere ? (
@@ -848,16 +845,6 @@ export function ChatShell({
           <SidePanelButton type="button" aria-label="页面源码" onClick={onOpenPageSource}>
             <Code2 aria-hidden="true" size={16} />
             页面源码
-          </SidePanelButton>
-        ) : null}
-        {sidepanel && onPinToTab ? (
-          <SidePanelButton
-            type="button"
-            aria-label="固定到此标签页"
-            onClick={() => void onPinToTab()}
-          >
-            <Pin aria-hidden="true" size={16} />
-            固定到此标签页
           </SidePanelButton>
         ) : null}
         {sidepanel && onExportTrajectory ? (

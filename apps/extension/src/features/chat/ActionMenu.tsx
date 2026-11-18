@@ -1,4 +1,4 @@
-import { ChevronLeft, ChevronRight, MoreHorizontal } from "lucide-react";
+import { MoreHorizontal } from "lucide-react";
 import "./sidepanel-menus.css";
 import {
   Children,
@@ -42,7 +42,7 @@ export function ActionMenu({
   tooltip = true,
   disabled = false,
   disabledDescription,
-  nestSecondary = false,
+  compact = false,
   inline = false,
   description,
   align = "end",
@@ -53,7 +53,8 @@ export function ActionMenu({
   tooltip?: boolean | string;
   disabled?: boolean;
   disabledDescription?: string | undefined;
-  nestSecondary?: boolean;
+  /** Tight 220px rows used by the native side panel. */
+  compact?: boolean;
   inline?: boolean;
   description?: string | undefined;
   align?: "start" | "end";
@@ -62,7 +63,6 @@ export function ActionMenu({
   const uiRoot = useUiRoot();
   const trigger = useRef<HTMLButtonElement>(null);
   const [open, setOpen] = useState(false);
-  const [moreOpen, setMoreOpen] = useState(false);
   const [keyboard, setKeyboard] = useState(false);
   useEffect(() => {
     if (inline) return;
@@ -78,10 +78,7 @@ export function ActionMenu({
     };
   }, [inline]);
   const menu = useManagedDialog<HTMLDivElement>(
-    () => {
-      if (moreOpen) setMoreOpen(false);
-      else setOpen(false);
-    },
+    () => setOpen(false),
     '[role^="menuitem"]:not(:disabled)',
     { enabled: open, trigger: trigger.current, modal: false, trapFocus: false },
   );
@@ -90,19 +87,11 @@ export function ActionMenu({
     if (disabled || inline) setOpen(false);
   }, [disabled, inline]);
   const buttons = Children.toArray(children).filter(isValidElement) as ActionButton[];
-  const sidePanelMenu = nestSecondary;
-  const isSecondary = (button: ActionButton) =>
-    button.props.className?.includes("wa-r9-secondary-action") ||
-    button.props["aria-label"] === "在页面输入";
-  const hasSecondary =
-    sidePanelMenu && buttons.some(isSecondary) && buttons.some((b) => !isSecondary(b));
   const close = (restore = false) => {
     setOpen(false);
-    setMoreOpen(false);
     if (restore) trigger.current?.focus({ preventScroll: true });
   };
   useLayoutEffect(() => {
-    void moreOpen; // Reposition and focus the first item when replacing a submenu.
     if (!open || !menu.current || !trigger.current) return;
     const rect = trigger.current.getBoundingClientRect();
     // Entrance scale transforms must not shift the final anchor.
@@ -123,7 +112,7 @@ export function ActionMenu({
     menu.current
       .querySelector<HTMLButtonElement>("button:not(:disabled)")
       ?.focus({ preventScroll: true });
-  }, [open, moreOpen, menu, align]);
+  }, [open, menu, align]);
   useEffect(() => {
     if (!open) return;
     const document = trigger.current?.ownerDocument;
@@ -187,7 +176,6 @@ export function ActionMenu({
         onClick={() => {
           if (open) close(true);
           else {
-            setMoreOpen(false);
             trigger.current?.ownerDocument.dispatchEvent(
               new CustomEvent("wa-action-menu-open", { detail: id }),
             );
@@ -204,7 +192,6 @@ export function ActionMenu({
           }
           if (event.key === "ArrowDown") {
             event.preventDefault();
-            setMoreOpen(false);
             trigger.current?.ownerDocument.dispatchEvent(
               new CustomEvent("wa-action-menu-open", { detail: id }),
             );
@@ -219,7 +206,7 @@ export function ActionMenu({
             <div
               ref={menu}
               id={id}
-              className={`wa-action-popover${hasSecondary ? " wa-sidepanel-more" : ""}${keyboard ? "" : " wa-pointer-focus"}`}
+              className={`wa-action-popover${compact ? " wa-sidepanel-menu" : ""}${keyboard ? "" : " wa-pointer-focus"}`}
               data-action-menu
               role="menu"
               aria-label={label}
@@ -236,8 +223,7 @@ export function ActionMenu({
                 if (event.key === "Escape") {
                   event.preventDefault();
                   event.stopPropagation();
-                  if (moreOpen) setMoreOpen(false);
-                  else close(true);
+                  close(true);
                   return;
                 }
                 if (event.key === "Tab") {
@@ -265,67 +251,7 @@ export function ActionMenu({
                 enabled[next]?.focus();
               }}
             >
-              {hasSecondary && moreOpen ? (
-                <button
-                  type="button"
-                  role="menuitem"
-                  aria-label="返回更多对话操作"
-                  onClick={(event) => {
-                    event.stopPropagation();
-                    setMoreOpen(false);
-                  }}
-                >
-                  <ChevronLeft aria-hidden="true" size={16} />
-                  返回
-                </button>
-              ) : null}
-              {(() => {
-                let secondaryStarted = false;
-                return buttons
-                  .filter((button) => !hasSecondary || Boolean(isSecondary(button)) === moreOpen)
-                  .map((button) => {
-                    const secondary = button.props.className?.includes("wa-r9-secondary-action");
-                    const secondaryFirst = secondary && !secondaryStarted;
-                    if (secondary) secondaryStarted = true;
-                    const accessibleName = button.props["aria-label"] ?? button.props.title;
-                    const hasText = hasVisibleText(button.props.children);
-                    return cloneElement(button, {
-                      "aria-label": accessibleName,
-                      role:
-                        button.props.role === "menuitemcheckbox"
-                          ? "menuitemcheckbox"
-                          : button.props["aria-checked"] === undefined
-                            ? "menuitem"
-                            : "menuitemradio",
-                      title: undefined,
-                      "data-tip": undefined,
-                      className:
-                        `${button.props.className ?? ""}${secondaryFirst ? " wa-r9-secondary-action-first" : ""}`.trim(),
-                      children: (
-                        <>
-                          {button.props.children}
-                          {hasText ? null : <span>{accessibleName}</span>}
-                        </>
-                      ),
-                    });
-                  });
-              })()}
-              {hasSecondary && !moreOpen ? (
-                <button
-                  type="button"
-                  role="menuitem"
-                  aria-label="更多操作"
-                  aria-haspopup="menu"
-                  onClick={(event) => {
-                    event.stopPropagation();
-                    setMoreOpen(true);
-                  }}
-                >
-                  <MoreHorizontal aria-hidden="true" size={16} />
-                  <span>更多操作</span>
-                  <ChevronRight className="wa-submenu-chevron" aria-hidden="true" size={16} />
-                </button>
-              ) : null}
+              {renderItems(buttons)}
             </div>,
             uiRoot.getOverlayContainer(trigger.current),
           )
@@ -333,3 +259,41 @@ export function ActionMenu({
     </div>
   );
 }
+
+/**
+ * One flat list: every action is a first-level row, matching the rest of the product's menus.
+ * Icon-only rows get their accessible name printed as the label; the first of a run of
+ * trailing file actions carries the divider class so the groups stay visually separated.
+ */
+const renderItems = (buttons: ActionButton[]) => {
+  const isSecondary = (button: ActionButton) =>
+    button.props.className?.includes("wa-r9-secondary-action");
+  const hasSecondary = buttons.some((button) => !isSecondary(button));
+  let secondaryStarted = false;
+  return buttons.map((button) => {
+    const secondary = isSecondary(button);
+    const secondaryFirst = hasSecondary && secondary && !secondaryStarted;
+    if (secondary) secondaryStarted = true;
+    const accessibleName = button.props["aria-label"] ?? button.props.title;
+    const hasText = hasVisibleText(button.props.children);
+    return cloneElement(button, {
+      "aria-label": accessibleName,
+      role:
+        button.props.role === "menuitemcheckbox"
+          ? "menuitemcheckbox"
+          : button.props["aria-checked"] === undefined
+            ? "menuitem"
+            : "menuitemradio",
+      title: undefined,
+      "data-tip": undefined,
+      className:
+        `${button.props.className ?? ""}${secondaryFirst ? " wa-r9-secondary-action-first" : ""}`.trim(),
+      children: (
+        <>
+          {button.props.children}
+          {hasText ? null : <span>{accessibleName}</span>}
+        </>
+      ),
+    });
+  });
+};
