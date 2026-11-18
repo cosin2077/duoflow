@@ -49,6 +49,28 @@ it("shows a recoverable composer when the persisted draft cannot be loaded", asy
 });
 
 describe("editor handoff recovery", () => {
+  it("groups the sidebar sync status with its target and removes it when the peer leaves", async () => {
+    const { conversationId, controller } = createDraftTestHarness();
+    const options = {
+      variant: "sidepanel",
+      conversationId,
+      draftController: controller,
+      messages: [],
+      status: "created",
+      onSend: vi.fn(),
+      targetChip: <button type="button">回到该页</button>,
+    } satisfies ChatShellProps;
+    const view = render(<ChatShell {...options} editorPeerOnline />);
+    const target = await screen.findByRole("button", { name: "回到该页" });
+    const status = screen.getByText("页面同步查看中");
+    expect(target.parentElement).toHaveClass("wa-r9-page-context");
+    expect(status.parentElement).toBe(target.parentElement);
+    expect(status).not.toHaveRole("button");
+    view.rerender(<ChatShell {...options} />);
+    expect(screen.queryByText("页面同步查看中")).not.toBeInTheDocument();
+    expect(target).toBeVisible();
+  });
+
   it("keeps the source draft visible but locked while its input ownership transfers", async () => {
     const { conversationId, controller } = createDraftTestHarness();
     await controller.setText(conversationId, "尚未发送的草稿");
@@ -796,9 +818,7 @@ describe("Composer", () => {
     const onQueue = vi.fn(async () => true);
     const onSteer = vi.fn(async () => true);
     const user = userEvent.setup();
-    render(
-      <DraftComposer running onSend={vi.fn()} onQueue={onQueue} onSteer={onSteer} />,
-    );
+    render(<DraftComposer running onSend={vi.fn()} onQueue={onQueue} onSteer={onSteer} />);
     await user.type(await screen.findByRole("combobox", { name: "给 Agent 的补充指令" }), "补一句");
     // Queue is the default mode; holding the modifier previews immediate steering.
     fireEvent.keyDown(window, { key: "Control", ctrlKey: true });
@@ -820,7 +840,10 @@ describe("Composer", () => {
         onSteer={onSteer}
       />,
     );
-    await user.type(await screen.findByRole("combobox", { name: "给 Agent 的补充指令" }), "再补一句");
+    await user.type(
+      await screen.findByRole("combobox", { name: "给 Agent 的补充指令" }),
+      "再补一句",
+    );
     expect(screen.getByRole("button", { name: "插话发送" })).toBeInTheDocument();
     fireEvent.keyDown(window, { key: "Control", ctrlKey: true });
     expect(screen.getByRole("button", { name: "排队发送" })).toBeInTheDocument();

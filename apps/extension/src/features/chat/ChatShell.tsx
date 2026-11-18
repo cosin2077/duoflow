@@ -660,15 +660,22 @@ export function ChatShell({
   // exists while that surface is online and never replaces the composer.
   const sidebarChip =
     editorPeerOnline && !editorDisabled ? (
-      <button
-        type="button"
-        className="wa-sync-viewer-chip"
-        onClick={() => onFocusPeer?.()}
-        disabled={!onFocusPeer}
-      >
-        <span aria-hidden="true" className="wa-sync-viewer-dot" />
-        {sidepanel ? "页面同步查看中" : "侧栏同步查看中"}
-      </button>
+      sidepanel && targetChip ? (
+        <span className="wa-sync-viewer-chip">
+          <span aria-hidden="true" className="wa-sync-viewer-dot" />
+          页面同步查看中
+        </span>
+      ) : (
+        <button
+          type="button"
+          className="wa-sync-viewer-chip"
+          onClick={() => onFocusPeer?.()}
+          disabled={!onFocusPeer}
+        >
+          <span aria-hidden="true" className="wa-sync-viewer-dot" />
+          {sidepanel ? "页面同步查看中" : "侧栏同步查看中"}
+        </button>
+      )
     ) : null;
   const displayTitle = displayConversationTitle(title);
   const [dismissedErrorKey, setDismissedErrorKey] = useState<string>();
@@ -1266,7 +1273,7 @@ export function ChatShell({
             placement="sidepanel"
           />
         ) : null}
-        {sidebarChip}
+        {sidepanel && targetChip ? null : sidebarChip}
         {actionNotice ? (
           <InlineNotice notice={actionNotice} onDismiss={dismissActionNotice} />
         ) : null}
@@ -1322,7 +1329,10 @@ export function ChatShell({
             {draftView && !providerNotConfigured ? (
               <>
                 {sidepanel && targetChip ? (
-                  <div className="wa-r9-page-context">{targetChip}</div>
+                  <div className="wa-r9-page-context">
+                    {targetChip}
+                    {sidebarChip}
+                  </div>
                 ) : null}
                 <Composer
                   onPreviewAttachment={onPreviewArtifact}

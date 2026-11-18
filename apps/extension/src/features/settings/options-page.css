@@ -2321,7 +2321,7 @@
     > button:not(.wa-site-toggle):not(.wa-secret-clear) {
     right: 88px;
   }
-  .wa-settings-options .wa-secret-input > .wa-secret-clear {
+  .wa-settings-options .wa-secret-input > button.wa-secret-clear {
     right: 0;
   }
   .wa-settings-options .wa-secret-input:has(.wa-site-toggle) > .wa-site-toggle {

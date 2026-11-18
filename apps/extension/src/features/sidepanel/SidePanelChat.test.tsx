@@ -134,6 +134,48 @@ const props = () => ({
 });
 
 describe("SidePanelChat", () => {
+  it("shows only the summary after super compaction unless full history is selected", async () => {
+    const user = userEvent.setup();
+    const original = snapshot(1, "completed", ["旧指令", "旧回复", "压缩前最后一条"]);
+    const summary = CanonicalMessageSchema.parse({
+      id: createId("message"),
+      conversationId: original.conversation.id,
+      role: "system",
+      content: "压缩后的上下文",
+      contextSummary: {
+        mode: "super",
+        throughMessageId: original.messages.at(-1)?.id,
+        originalMessageCount: original.messages.length,
+        estimatedTokens: 20,
+      },
+      createdAt: 5,
+      updatedAt: 5,
+    });
+    const compacted = { ...original, messages: [...original.messages, summary] };
+    const compact = vi.fn<AgentSource["compact"]>(async () => compacted);
+    const agent = source({ current: async () => original, compact });
+    const dependencies = { ...props(), agentSource: agent, tabSource: tabs() };
+    const view = render(<SidePanelChat {...dependencies} />);
+    expect(await screen.findByText("旧回复")).toBeVisible();
+    const input = await screen.findByRole("combobox", { name: "给 Agent 的指令" });
+    await user.type(input, "/super-compact{Enter}");
+    await waitFor(() => expect(compact).toHaveBeenCalledExactlyOnceWith(original.run.id, "super"));
+    expect(await screen.findByText("较早对话摘要")).toBeVisible();
+    expect(screen.queryByText("旧回复")).not.toBeInTheDocument();
+    expect(screen.queryByText("压缩前最后一条")).not.toBeInTheDocument();
+
+    view.rerender(
+      <SidePanelChat
+        {...dependencies}
+        readinessSource={{
+          load: async () => ({ status: { providerConfigured: true }, historyDisplayMode: "full" }),
+        }}
+      />,
+    );
+    expect(await screen.findByText("旧回复")).toBeVisible();
+    expect(screen.getByText("较早对话摘要")).toBeVisible();
+  });
+
   it("disables conversation permission and explains the missing model connection", async () => {
     const agent = source({});
     render(
