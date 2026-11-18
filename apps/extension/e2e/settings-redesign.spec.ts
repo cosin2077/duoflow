@@ -91,7 +91,8 @@ for (const width of [320, 360, 400]) {
       };
     });
     expect(strip.title).toBe("快捷配置");
-    expect(strip.tabsHeight).toBe(34);
+    // 36px = 28px tab targets + 6px vertical padding + 2px border.
+    expect(strip.tabsHeight).toBe(36);
     expect(strip.pillHeight).toBe(28);
     expect(strip.fullSettingsLabel).toContain("完整设置");
     await panel.getByRole("combobox", { name: "搜索服务" }).click();

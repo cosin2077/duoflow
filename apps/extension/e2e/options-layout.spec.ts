@@ -140,6 +140,10 @@ test("desktop options navigation, fixed layout, and narrow layouts", async ({
   expect(suffixWidths.length).toBeGreaterThan(1);
   expect(new Set(suffixWidths).size).toBe(1);
   await categoryNav.getByRole("button", { name: "Agent 与安全" }).click();
+  await checkbox.check();
+  await expect(
+    page.locator('.wa-capability-transport-control [aria-label="LLM 请求通道"]'),
+  ).toBeVisible();
   const permissionSwitch = page.locator('.wa-switch-line input[role="switch"]').first();
   const permissionSwitchStyle = await permissionSwitch.evaluate((element) => {
     const style = getComputedStyle(element);
@@ -155,16 +159,37 @@ test("desktop options navigation, fixed layout, and narrow layouts", async ({
     if (!select || !pin) return null;
     const selectRect = select.getBoundingClientRect();
     const pinRect = pin.getBoundingClientRect();
+    const control = select.closest<HTMLElement>(".wa-capability-transport-control");
+    const selectStyle = getComputedStyle(select);
+    const pinStyle = getComputedStyle(pin);
     return {
       centerDelta: Math.abs(
         pinRect.top + pinRect.height / 2 - (selectRect.top + selectRect.height / 2),
       ),
       arrowClearance: selectRect.right - pinRect.right,
+      selectRect: selectRect.toJSON(),
+      pinRect: pinRect.toJSON(),
+      controlRect: control?.getBoundingClientRect().toJSON() ?? null,
+      selectStyle: {
+        width: selectStyle.width,
+        paddingRight: selectStyle.paddingRight,
+        borderRightWidth: selectStyle.borderRightWidth,
+      },
+      pinStyle: {
+        right: pinStyle.right,
+        width: pinStyle.width,
+        position: pinStyle.position,
+      },
     };
+  });
+  await testInfo.attach("transport-geometry.json", {
+    body: Buffer.from(JSON.stringify(transportGeometry, null, 2)),
+    contentType: "application/json",
   });
   expect(transportGeometry).not.toBeNull();
   expect(transportGeometry?.centerDelta).toBeLessThanOrEqual(1);
   expect(transportGeometry?.arrowClearance).toBeGreaterThanOrEqual(24);
+  await checkbox.uncheck();
 
   await categoryNav.getByRole("button", { name: "服务与备份" }).click();
   const nativeServices = page.locator('[data-settings-section="native-services"]');
